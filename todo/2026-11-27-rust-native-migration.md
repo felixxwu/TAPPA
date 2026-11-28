@@ -53,7 +53,7 @@ spec items still applies.
 
 **Phase 3 — Renderer, build spike, go/no-go**
 - [ ] 3.1 Viewer draws what the Godot frame draws
-- [ ] 3.2 Build spike (Jolt binding, WebAssembly, threads, determinism)
+- [x] 3.2 Build spike (Jolt binding, WebAssembly, threads, determinism) — R1–R7 green in CI 2026-11-28; device runs still yours
 - [ ] 3.3 Runs on every browser and native target
 - [ ] 3.4 Rust replay benchmark
 - [ ] 3.5 Like-for-like comparison
