@@ -14,5 +14,8 @@ cargo "+$NIGHTLY" build -p app --lib --release --target wasm32-unknown-unknown -
 rm -rf "$OUT"
 mkdir -p "$OUT"
 wasm-bindgen target/wasm32-unknown-unknown/release/app.wasm --out-dir "$OUT" --out-name viewer --target web
+# The rayon worker imports the package root, which a plain static server doesn't resolve; point it at the module file.
+sed -i.bak "s|import('../../..')|import('../../../viewer.js')|" "$OUT"/snippets/wasm-bindgen-rayon-*/src/workerHelpers.js
+rm -f "$OUT"/snippets/wasm-bindgen-rayon-*/src/workerHelpers.js.bak
 cp web/viewer/index.html "$OUT/index.html"
 echo "built $OUT"
