@@ -1,0 +1,30 @@
+# Rust crates and the Phase 3 build spike
+
+The Rust side of the native migration (`todo/2026-11-27-rust-native-migration.md`, plan in `todo/2026-11-28-phase-3-plan.md`): small crates plus CI jobs that prove each risky assumption before more is built on it.
+
+| Crate | Role |
+|---|---|
+| `crates/assets` | Reads the neutral `.tapn` files (see [neutral-format.md](neutral-format.md)); `asset_check` bin. No GPU/window deps. |
+| `crates/physics` | Jolt 5.4.0 (submodule `third_party/JoltPhysics`) through a C++ shim built by `build.rs`; cross-platform-deterministic; `spike.rs` is the R1 box-drop scene. |
+| `crates/render` | wgpu 25 `Gpu`, WGSL shaders, `cull_cpu` reference and the GPU `Probe` (R5/R6). |
+| `crates/platform` | The only native-vs-web fork: `Workers::spawn(..).join().await`, `sleep_ms`, `load`. |
+| `crates/app` | `viewer` bin (native) and wasm lib; `viewer --check=<jolt\|jolt_worker\|gpu>` runs one check natively or in the browser (`checks.rs`). |
+
+`tools/dep_guard.sh` forbids wgpu/winit/cpal/web-sys in the `assets` and `physics` trees.
+
+## Web build (`tools/build_viewer_web.sh`)
+- Pinned nightly with build-std + atomics; Jolt's C++ is compiled by wasi-sdk 25 (`tools/wasi_sdk.sh`) for `wasm32-wasip1-threads` and linked into `wasm32-unknown-unknown` with shared, imported memory. `JPH_PLATFORM_WASM` is defined by hand.
+- `wasm-bindgen` 0.2.104 (older versions panic on C++ static constructors). Output goes to `build/viewer/`.
+- `crates/physics/src/wasm_stubs.rs` stubs the five WASI imports and no-ops `atexit`/`__cxa_*`, otherwise wasm-ld's dtors wrapper traps during init.
+- The script rewrites the rayon worker's `import('../../..')` to `viewer.js` so a plain static server works.
+- `web/viewer/index.html` needs COOP/COEP (`crossOriginIsolated`); it starts the rayon pool only for `?check=jolt_worker`.
+
+## CI risk jobs (`.github/workflows/test.yml`)
+| Job | Proves |
+|---|---|
+| Rust native | R1 (Jolt drop trace identical across runs), R1b, R6 on lavapipe |
+| Rust web | R2 shared memory + no stray WASI imports, R3 wasm trace == native, R4 shape built on a worker, R5 WebGPU probe on SwiftShader. Runs on ubuntu-24.04 (Playwright 1.52 has no 26.04). `tools/web_check.mjs` drives headless Chromium with a 4 min hard timeout. |
+| Rust Windows | R6 on WARP |
+| Rust Apple / Android | R7 builds (iOS needs `IPHONEOS_DEPLOYMENT_TARGET=16.0`) |
+
+Probe tests are gated by env: `TAPPA_GPU=1`, `TAPPA_GPU_FALLBACK=1`, `TAPPA_GPU_ADAPTER=llvmpipe`.
