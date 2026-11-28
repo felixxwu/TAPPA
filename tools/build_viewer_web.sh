@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 NIGHTLY="${NIGHTLY:-nightly-2026-11-10}" # CI reads this default (grep) so there is one pin
 OUT=build/viewer
 export WASI_SDK="${WASI_SDK:-$(tools/wasi_sdk.sh)}"
-export RUSTFLAGS="--cfg=web_sys_unstable_apis -C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--import-memory -C link-arg=--max-memory=2147483648 -C link-arg=--export=__heap_base -C link-arg=--export=__data_end -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base"
+export RUSTFLAGS="--cfg=web_sys_unstable_apis -C target-feature=+atomics,+bulk-memory,+mutable-globals -C link-arg=--shared-memory -C link-arg=--import-memory -C link-arg=--max-memory=2147483648 -C link-arg=--export=__heap_base -C link-arg=--export=__data_end -C link-arg=--export=__wasm_init_tls -C link-arg=--export=__tls_size -C link-arg=--export=__tls_align -C link-arg=--export=__tls_base -C link-arg=--entry=_initialize"
 
 cargo "+$NIGHTLY" build -p app --lib --release --target wasm32-unknown-unknown -Z build-std=std,panic_abort
 
@@ -15,7 +15,11 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 wasm-bindgen target/wasm32-unknown-unknown/release/app.wasm --out-dir "$OUT" --out-name viewer --target web
 # The rayon worker imports the package root, which a plain static server doesn't resolve; point it at the module file.
-sed -i.bak "s|import('../../..')|import('../../../viewer.js')|" "$OUT"/snippets/wasm-bindgen-rayon-*/src/workerHelpers.js
+W="$OUT"/snippets/wasm-bindgen-rayon-*/src/workerHelpers.js
+sed -i.bak "s|import('../../..')|import('../../../viewer.js')|" $W
+# Stage messages so a hung initThreadPool shows how far each worker got (index.html logs them).
+sed -i.bak -e "s|const pkg = await import|postMessage({ type: 'wbr_stage', s: 'importing' }); const pkg = await import|" \
+  -e "s|await pkg.default(init);|postMessage({ type: 'wbr_stage', s: 'imported' }); await pkg.default(init); postMessage({ type: 'wbr_stage', s: 'wasm ready' });|" $W
 rm -f "$OUT"/snippets/wasm-bindgen-rayon-*/src/workerHelpers.js.bak
 cp web/viewer/index.html "$OUT/index.html"
 echo "built $OUT"

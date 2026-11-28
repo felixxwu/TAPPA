@@ -13,7 +13,7 @@ import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe } 
 
 const RealWorker = Worker;
 self.Worker = class extends RealWorker {
-  constructor(...a) { super(...a); this.addEventListener('error', (e) => console.log('worker error: ' + e.message + ' ' + e.filename + ':' + e.lineno)); this.addEventListener('messageerror', () => console.log('worker messageerror')); }
+  constructor(...a) { super(...a); this.addEventListener('error', (e) => console.log('worker error: ' + e.message + ' ' + e.filename + ':' + e.lineno)); this.addEventListener('message', (e) => { if (e.data?.type === 'wbr_stage') console.log('worker stage: ' + e.data.s); }); this.addEventListener('messageerror', () => console.log('worker messageerror')); }
 };
 
 const runs = { jolt: run_jolt_trace, jolt_worker: run_jolt_worker, gpu: run_gpu_probe };

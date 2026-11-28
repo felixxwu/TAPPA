@@ -45,3 +45,8 @@ pub extern "C" fn __cxa_atexit(_: *mut u8, _: *mut u8, _: *mut u8) -> i32 {
 pub extern "C" fn atexit(_: *mut u8) -> i32 {
     0
 }
+
+// With --entry=_initialize wasm-ld treats the module as a reactor and stops wrapping every export in
+// __wasm_call_ctors/__wasm_call_dtors (which re-ran C++ static constructors on every call, in every worker).
+#[no_mangle]
+pub extern "C" fn _initialize() {}
