@@ -28,6 +28,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let inst = instances[i];
+    if (inst.draw_distance <= 0.0) {
+        return;
+    }
     let c = vec3<f32>(inst.r0.w, inst.r1.w, inst.r2.w);
     let radius = camera.pos_radius.w;
     for (var p = 0u; p < 6u; p = p + 1u) {
@@ -40,7 +43,24 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (d.x * d.x + d.y * d.y + d.z * d.z > inst.draw_distance * inst.draw_distance) {
         return;
     }
-    let b = inst.mesh_id;
+    let d2 = d.x * d.x + d.y * d.y + d.z * d.z;
+    let extra = inst.mesh_id >> 24u;
+    var b = inst.mesh_id & 0xFFFFFFu;
+    if (extra > 0u && inst.lod_range > 0.0) {
+        let r2 = inst.lod_range * inst.lod_range;
+        var k = 0u;
+        loop {
+            if (k >= extra) {
+                break;
+            }
+            let t = f32(k + 1u);
+            if (d2 < t * t * r2) {
+                break;
+            }
+            k = k + 1u;
+        }
+        b = b + k;
+    }
     let slot = atomicAdd(&args[b * 5u + 1u], 1u);
     visible[b * camera.info.x + slot] = i;
 }

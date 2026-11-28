@@ -6,7 +6,7 @@ The Rust side of the native migration (`todo/2026-11-27-rust-native-migration.md
 |---|---|
 | `crates/assets` | Reads the neutral `.tapn` files (see [neutral-format.md](neutral-format.md)); `asset_check` bin. No GPU/window deps. |
 | `crates/physics` | Jolt 5.4.0 (submodule `third_party/JoltPhysics`) through a C++ shim built by `build.rs`; cross-platform-deterministic; `spike.rs` is the R1 box-drop scene. |
-| `crates/render` | wgpu 25 `Gpu`, WGSL shaders, `cull_cpu` reference and the GPU `Probe` (R5/R6). |
+| `crates/render` | wgpu 25 `Gpu`, WGSL shaders, `cull_cpu` reference and the GPU `Probe` (R5/R6). Renderer core: [renderer.md](renderer.md). |
 | `crates/platform` | The only native-vs-web fork: `Workers::spawn(..).join().await`, `sleep_ms`, `load`. |
 | `crates/app` | `viewer` bin (native) and wasm lib; `viewer --check=<jolt\|jolt_worker\|gpu>` runs one check natively or in the browser (`checks.rs`). |
 

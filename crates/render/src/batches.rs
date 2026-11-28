@@ -1,0 +1,117 @@
+//! What the renderer is given to draw (`Assets`) and the batch table built from it: one batch per mesh level of detail or terrain level.
+
+use bytemuck::{Pod, Zeroable};
+
+/// Static-mesh vertex as the shaders read it from a storage buffer (two vec4 worth).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
+pub struct Vertex {
+    pub pos: [f32; 3],
+    pub u: f32,
+    pub normal: [f32; 3],
+    pub v: f32,
+}
+
+/// A static mesh: shared vertices and one index list per level of detail, finest first.
+pub struct MeshSource {
+    pub vertices: Vec<Vertex>,
+    pub lods: Vec<Vec<u32>>,
+}
+
+/// One terrain level of detail: every chunk has `vertex_count` vertices of `vertex_bytes` in total and shares `indices`.
+pub struct TerrainLevel {
+    pub vertex_count: u32,
+    pub vertex_bytes: u32,
+    pub indices: Vec<u32>,
+    pub slots: u32,
+}
+
+#[derive(Default)]
+pub struct Assets {
+    pub meshes: Vec<MeshSource>,
+    pub terrain: Vec<TerrainLevel>,
+    pub textures: Vec<assets::texture::Texture>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Mesh,
+    Terrain(u32),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Batch {
+    pub kind: Kind,
+    pub first_index: u32,
+    pub index_count: u32,
+    pub base_vertex: i32,
+}
+
+#[derive(Default)]
+pub struct Batches {
+    pub list: Vec<Batch>,
+    mesh_first: Vec<u32>,
+    mesh_lods: Vec<u32>,
+    terrain_first: Vec<u32>,
+}
+
+impl Batches {
+    /// The batch table plus the merged vertex and index data every batch points into.
+    pub fn build(assets: &Assets) -> Result<(Batches, Vec<Vertex>, Vec<u32>), String> {
+        let mut out = Batches::default();
+        let mut vertices = Vec::new();
+        let mut indices = Vec::new();
+        for (i, m) in assets.meshes.iter().enumerate() {
+            if m.lods.is_empty() || m.lods.len() > 256 {
+                return Err(format!("mesh {i}: needs 1..=256 levels of detail"));
+            }
+            out.mesh_first.push(out.list.len() as u32);
+            out.mesh_lods.push(m.lods.len() as u32);
+            let base_vertex = vertices.len() as i32;
+            vertices.extend_from_slice(&m.vertices);
+            for lod in &m.lods {
+                out.list.push(Batch {
+                    kind: Kind::Mesh,
+                    first_index: indices.len() as u32,
+                    index_count: lod.len() as u32,
+                    base_vertex,
+                });
+                indices.extend_from_slice(lod);
+            }
+        }
+        for (i, t) in assets.terrain.iter().enumerate() {
+            if t.vertex_bytes % 4 != 0 {
+                return Err(format!("terrain level {i}: vertex_bytes must be a multiple of 4"));
+            }
+            out.terrain_first.push(out.list.len() as u32);
+            out.list.push(Batch {
+                kind: Kind::Terrain(i as u32),
+                first_index: indices.len() as u32,
+                index_count: t.indices.len() as u32,
+                base_vertex: 0,
+            });
+            indices.extend_from_slice(&t.indices);
+        }
+        if out.list.len() >= 1 << 24 {
+            return Err("too many batches".into());
+        }
+        Ok((out, vertices, indices))
+    }
+
+    /// The `Instance::mesh_id` that makes an instance step through all of mesh `mesh`'s levels of detail.
+    pub fn mesh_id(&self, mesh: usize) -> u32 {
+        self.mesh_first[mesh] | ((self.mesh_lods[mesh] - 1) << 24)
+    }
+
+    pub fn terrain_id(&self, level: usize) -> u32 {
+        self.terrain_first[level]
+    }
+
+    /// The `draw_indexed_indirect` records, five u32 per batch, with every instance count zero.
+    pub fn args(&self) -> Vec<u32> {
+        self.list
+            .iter()
+            .flat_map(|b| [b.index_count, 0, b.first_index, b.base_vertex as u32, 0])
+            .collect()
+    }
+}

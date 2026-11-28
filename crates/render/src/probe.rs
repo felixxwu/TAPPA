@@ -314,7 +314,7 @@ impl Probe {
     }
 }
 
-fn staging(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+pub(crate) fn staging(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("staging"),
         size,
@@ -324,7 +324,7 @@ fn staging(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 }
 
 // Natively `poll` blocks until the map is done; on web it is a no-op and the await does the waiting.
-async fn read_back(device: &wgpu::Device, buf: &wgpu::Buffer) -> Vec<u8> {
+pub(crate) async fn read_back(device: &wgpu::Device, buf: &wgpu::Buffer) -> Vec<u8> {
     let (tx, rx) = futures_channel::oneshot::channel();
     buf.slice(..).map_async(wgpu::MapMode::Read, move |r| {
         let _ = tx.send(r);
