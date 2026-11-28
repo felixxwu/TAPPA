@@ -26,6 +26,7 @@ async function loadPlaywright() {
   }
 }
 
+setTimeout(() => { console.log(JSON.stringify({ ok: false, detail: 'hard timeout' })); process.exit(1); }, 240000).unref();
 const server = spawn('python3', ['tools/bench_collector.py', 'build/viewer', String(port), 'build/bench-results'], { stdio: 'ignore' });
 let result = { ok: false, detail: 'did not finish' };
 let exitCode = 1;
