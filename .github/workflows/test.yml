@@ -17,7 +17,7 @@ on:
   # Direct pushes to main that touch goldens/ still get the bless guard and the golden checks.
   push:
     branches: [main]
-    paths: ["goldens/**", "crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "third_party/**", "web/viewer/**", "tools/build_viewer_web.sh", "tools/web_check.mjs", "tools/wasi_sdk.sh", "tools/dep_guard.sh", "tools/neutral_*", "scripts/level_bake.gd", "scripts/neutral_file.gd"]
+    paths: ["goldens/**", ".github/workflows/test.yml", "crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "third_party/**", "web/viewer/**", "tools/build_viewer_web.sh", "tools/web_check.mjs", "tools/wasi_sdk.sh", "tools/dep_guard.sh", "tools/neutral_*", "scripts/level_bake.gd", "scripts/neutral_file.gd"]
   workflow_dispatch:
     inputs:
       bless:
