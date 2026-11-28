@@ -19,7 +19,7 @@ try {
   console.log('stage: init');
   await init();
   console.log('stage: pool');
-  await initThreadPool(Math.max(2, navigator.hardwareConcurrency || 2));
+  if (name === 'jolt_worker') await initThreadPool(Math.max(2, navigator.hardwareConcurrency || 2));
   console.log('stage: run ' + name);
   if (!name) {
     out.textContent = 'viewer ready (no ?check=)';

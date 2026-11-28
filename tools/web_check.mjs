@@ -40,6 +40,9 @@ try {
   });
   const page = await browser.newPage();
   page.on('console', (m) => console.error(`[page] ${m.text()}`));
+  page.on('worker', (w) => { console.error(`[worker] start ${w.url()}`); w.on('close', () => console.error('[worker] close')); });
+  page.on('requestfailed', (r) => console.error(`[reqfail] ${r.url()} ${r.failure()?.errorText}`));
+  page.on('response', (r) => { if (r.status() >= 400) console.error(`[http ${r.status()}] ${r.url()}`); });
   page.on('pageerror', (e) => console.error(`[pageerror] ${e}`));
   await page.goto(`http://localhost:${port}/?check=${check}`);
   await page.waitForFunction(() => window.__check, null, { timeout: 120000 });
