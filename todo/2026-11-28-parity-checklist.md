@@ -61,6 +61,8 @@ The checks, by name:
 | [level-editor.md](../features/level-editor.md) | events (deliveries, discovery); scene counts | todo (WP3/WP5) | none |
 | [level-streamer.md](../features/level-streamer.md) | golden replay (chunk counts per tick); scene counts | done (1.1); todo (WP5) | Streaming order and timing may differ in normal play; the drained golden result may not |
 | [neutral-format.md](../features/neutral-format.md) | neutral manifest diff (`tools/neutral_check.sh`, Phase 2): decoded data equals Godot's in memory | todo (Phase 2 WP7) | Lossy WebP decoding and LOD generation may differ by platform |
+| [rust-spike.md](../features/rust-spike.md) | Rust crates and Phase 3 build-spike CI (R1–R7): Jolt native and wasm traces equal, wgpu probe equals `cull_cpu` | CI jobs `rust-*` | Infrastructure only, no player-visible behaviour |
+| [renderer.md](../features/renderer.md) | Rust renderer core: GPU cull counts equal `cull_cpu`; frame equals the Godot frame (Phase 3 comparison) | `crates/render/tests/renderer.rs` (counts); pixel comparison todo (Phase 3 WP13) | Terrain and trees not drawn yet (WP10, WP11) |
 | [loading.md](../features/loading.md) | device targets (load time) | allowed | Load time may differ (expected faster); the loading cover by visual review |
 | [loot.md](../features/loot.md) | events (`bought_part`); save round-trip; menu flow (shop pages) | todo (WP3/WP4/WP6) | none |
 | [menu-navigation.md](../features/menu-navigation.md) | menu flow, keyboard and gamepad | todo (WP6) | none |
