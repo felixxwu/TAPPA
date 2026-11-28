@@ -427,7 +427,7 @@ jobs:
         run: |
           set -euo pipefail
           wasm-tools print build/viewer/viewer_bg.wasm > build/viewer/viewer.wat
-          grep -E '\(import "[^"]+" "memory" \(memory [^)]*shared' build/viewer/viewer.wat
+          grep -E '\(import "[^"]+" "memory" \(memory .* shared\)' build/viewer/viewer.wat
           if grep -E 'import "wasi_snapshot_preview1"' build/viewer/viewer.wat; then echo "stray wasi imports"; exit 1; fi
           grep -oE '\(import "[^"]+"' build/viewer/viewer.wat | sort | uniq -c | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Native reference trace for R3
