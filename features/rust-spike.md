@@ -16,6 +16,7 @@ The Rust side of the native migration (`todo/2026-11-27-rust-native-migration.md
 - Pinned nightly with build-std + atomics; Jolt's C++ is compiled by wasi-sdk 25 (`tools/wasi_sdk.sh`) for `wasm32-wasip1-threads` and linked into `wasm32-unknown-unknown` with shared, imported memory. `JPH_PLATFORM_WASM` is defined by hand.
 - `wasm-bindgen` 0.2.104 (older versions panic on C++ static constructors). Output goes to `build/viewer/`.
 - `crates/physics/src/wasm_stubs.rs` stubs the five WASI imports and no-ops `atexit`/`__cxa_*`, otherwise wasm-ld's dtors wrapper traps during init.
+- Linked with `--entry=_initialize`, so wasm-ld doesn't wrap every export in `__wasm_call_ctors`/dtors (that re-ran Jolt's static constructors in every rayon worker and hung `initThreadPool` intermittently); `crates/app/src/web.rs` runs the constructors once from a `#[wasm_bindgen(start)]`.
 - The script rewrites the rayon worker's `import('../../..')` to `viewer.js` so a plain static server works.
 - `web/viewer/index.html` needs COOP/COEP (`crossOriginIsolated`); it starts the rayon pool only for `?check=jolt_worker`.
 
