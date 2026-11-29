@@ -126,7 +126,7 @@ GDScript's. It used C as a stand-in for Rust, since Rust isn't installed (same L
 - **The streaming spikes are mostly not script time.** In the 19–31 ms frames, tracked scripts add up
   to 4–8 ms; the other 10–17 ms is untracked, probably Godot creating meshes, collision shapes and
   nodes. In our own engine that's a buffer upload and a Jolt shape, under our control, but nothing has
-  measured it yet. Phase 3 step 6 attributes it.
+  measured it yet. Phase 3 step 6 attributes it: on 2026-11-29 the 2026-11-27 replay shows the spike frames (46 of 2986, median 20 ms busy against 7.6) spend +10 ms in the process phase outside tracked scripts, with draw and physics unchanged, and 44 of 46 had a chunk build in flight, consistent with engine-side upload work. Which engine call owns it is not split yet (needs a capture around `_upload` and the shape and node calls); see `features/level-streamer.md`.
 - **Of the ~5 ms of non-draw main-thread time**, maths-heavy scripts should become nearly free, while
   scripts that mostly call the engine gain less. A rough guess is a 2.5–3.5 ms saving; splitting the
   `scripts_ms` keys into maths and engine calls would pin it down.
@@ -584,8 +584,10 @@ of entry dictionaries, `MenuPage`'s body box and action row):
   scroll areas, icons. Layout is a simple measure-then-place pass in whole pixels.
 - **Text:** Jersey 10 is a pixel font, drawn from a pre-rasterised 18 px glyph atlas. 36 and 54 px are
   the same glyphs scaled by exactly 2 and 3, nearest-neighbour, so there's no font rasteriser at
-  runtime and no blurry sizes can exist. The font API only takes a multiple of 18. Phase 3 checks that
-  Godot's 36 px Jersey 10 matches a 2× scale of its 18 px glyphs. The shop signs (`Label3D` today) use
+  runtime and no blurry sizes can exist. The font API only takes a multiple of 18. Phase 3 checked that
+  (2026-11-29, `asset_check --font-scale build/neutral`): it does not. 224 glyphs differ, with the
+  36 px bitmaps and advances larger than 2× the 18 px ones (e.g. `!` 6x21 against 4x12 doubled), so the UI needs a separate 36 px atlas (and 54 px)
+  rather than a scaled 18 px one. The shop signs (`Label3D` today) use
   the same atlas on quads in the world.
 - **Navigation:** `MenuNav`'s rules built in: focus lands on the first item (or `opts.first`), is
   re-grabbed when a page shows again, moves with WASD / arrows / D-pad / stick, Back routes to the

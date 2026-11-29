@@ -540,17 +540,20 @@ pub struct Options {
     pub ticks: usize,
 }
 
-/// Flies the camera path, timing each frame. `present` copies the frame to a canvas; without it the GPU is waited on instead.
+const WARMUP_FRAMES: usize = 60;
+
+/// Flies the camera path, timing each frame after 60 unsampled warm-up frames held at tick 0, as `LevelReplay.WARMUP_FRAMES`. `present` copies the frame to a canvas; without it the GPU is waited on instead.
 pub async fn replay(gpu: &Gpu, world: &mut World, present: Option<(&render::present::Present, &wgpu::Surface<'_>)>, opts: &Options) -> Perf {
     let total = if opts.ticks == 0 { world.ticks() } else { opts.ticks.min(world.ticks()) };
     let mut perf = Perf::default();
-    let t0 = platform::now_ms();
+    let mut t0 = platform::now_ms();
     let mut prev_end = t0;
     let mut frame = 0usize;
+    let mut warm = WARMUP_FRAMES;
     let mut best_draws = 0u64;
     loop {
         let start = platform::now_ms();
-        let tick = if opts.fixed { frame } else { ((start - t0) / 1000.0 * world.hz()) as usize };
+        let tick = if warm > 0 { 0 } else if opts.fixed { frame } else { ((start - t0) / 1000.0 * world.hz()) as usize };
         if tick >= total {
             break;
         }
@@ -572,6 +575,14 @@ pub async fn replay(gpu: &Gpu, world: &mut World, present: Option<(&render::pres
         let _ = gpu.device.poll(wgpu::PollType::Wait);
         platform::next_frame().await;
         let end = platform::now_ms();
+        if warm > 0 {
+            warm -= 1;
+            if warm == 0 {
+                t0 = end;
+            }
+            prev_end = end;
+            continue;
+        }
         perf.frame_ms.push(end - prev_end);
         perf.busy_ms.push(busy);
         perf.draw_phase_ms.push(draw_ms);

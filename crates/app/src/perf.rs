@@ -11,6 +11,8 @@ pub struct Perf {
     pub peak: Option<Value>,
 }
 
+const SPIKE_MS: f64 = 28.0;
+
 fn mean(v: &[f64]) -> f64 {
     if v.is_empty() {
         0.0
@@ -43,6 +45,8 @@ impl Perf {
         s.insert("frame_p95_ms".into(), json!(percentile(&self.frame_ms, 0.95)));
         s.insert("frame_p99_ms".into(), json!(p99));
         s.insert("frame_max_ms".into(), json!(peak(&self.frame_ms)));
+        s.insert("spikes".into(), json!(self.frame_ms.iter().filter(|f| **f >= SPIKE_MS).count()));
+        s.insert("spike_ms".into(), json!(SPIKE_MS));
         s.insert("disabled".into(), json!([]));
         for (name, v) in [("busy", &self.busy_ms), ("draw_phase", &self.draw_phase_ms)] {
             s.insert(format!("{name}_avg_ms"), json!(mean(v)));

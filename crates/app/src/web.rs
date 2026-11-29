@@ -57,6 +57,6 @@ pub async fn run_replay(assets: String, levels: String, label: String, until: u3
     let present = render::present::Present::new(&gpu.device, world.renderer.color_view(), format);
     let perf = viewer::replay(&gpu, &mut world, Some((&present, &surface)), &Options { fixed: false, ticks: until as usize }).await;
     let report = perf.report(&label, &platform::iso_now(), viewer::device_info(&gpu, true)).to_string();
-    platform::post("/bench", report.clone()).await.map_err(err)?;
+    let _ = platform::post("/bench", report.clone()).await;
     Ok(report)
 }
