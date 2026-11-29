@@ -65,6 +65,10 @@ cp project.godot project.godot.bak
 cp export_presets.cfg export_presets.cfg.bak
 sed -i.tmp "s|^config/version=.*|config/version=\"${VERSION}\"|" project.godot && rm -f project.godot.tmp
 sed -i.tmp "s|^application/short_version=.*|application/short_version=\"0.${COMMITS}\"|; s|^application/version=.*|application/version=\"${COMMITS}\"|; s|^application/app_store_team_id=.*|application/app_store_team_id=\"${APPLE_TEAM_ID}\"|" export_presets.cfg && rm -f export_presets.cfg.tmp
+PROFILE_UUID="${GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_RELEASE:-}"
+if [[ -n "$PROFILE_UUID" ]]; then
+  sed -i.tmp "s|^application/provisioning_profile_uuid_release=.*|application/provisioning_profile_uuid_release=\"${PROFILE_UUID}\"|" export_presets.cfg && rm -f export_presets.cfg.tmp
+fi
 echo "=== build version: ${VERSION} (iOS build ${COMMITS}) ==="
 # ---------------------------------------------------------------------------
 
