@@ -259,6 +259,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          submodules: true
 
       - name: Install Godot ${{ env.GODOT_VERSION }} (headless)
         run: |
@@ -454,7 +456,7 @@ jobs:
           if grep -E 'import "wasi_snapshot_preview1"' build/viewer/viewer.wat; then echo "stray wasi imports"; exit 1; fi
           grep -oE '\(import "[^"]+"' build/viewer/viewer.wat | sort | uniq -c | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Sim crates compile for wasm
-        run: cargo build --target wasm32-unknown-unknown -p synth -p terrain -p engine_sim -p level
+        run: cargo "+$NIGHTLY" build --target wasm32-unknown-unknown -p synth -p terrain -p engine_sim -p level
       - name: Native reference trace for R3
         run: |
           mkdir -p build
