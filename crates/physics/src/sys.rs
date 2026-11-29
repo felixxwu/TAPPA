@@ -41,6 +41,10 @@ extern "C" {
     pub fn cast_ray(w: *mut World, from: *const f32, to: *const f32, mask: u32, exclude: u32, out: *mut f32, body_out: *mut u32) -> u32;
     pub fn contact_count(w: *mut World) -> u32;
     pub fn contact_get(w: *mut World, i: u32, out: *mut f32, ids: *mut u32);
+    pub fn shape_box_r(half: *const f32, radius: f32) -> *mut Shape;
+    pub fn shape_convex_hull(points: *const f32, n: u32, radius: f32) -> *mut Shape;
+    pub fn shape_compound_boxes(half: *const f32, radii: *const f32, centers: *const f32, rots: *const f32, ids: *const u32, n: u32) -> *mut Shape;
+    pub fn body_set_shape(w: *mut World, id: u32, s: *const Shape);
 }
 
 // Each block is preceded by a 16-byte header holding (total size, alignment) so free needs no layout.

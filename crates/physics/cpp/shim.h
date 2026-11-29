@@ -41,6 +41,11 @@ TappaShape *shape_scaled(const TappaShape *inner, const float scale[3]);
 TappaShape *shape_with_com(const TappaShape *inner, const float com[3]);
 TappaShape *shape_transformed(const TappaShape *inner, const float pos[3], const float rot[4]);
 
+TappaShape *shape_box_r(const float half[3], float radius);
+TappaShape *shape_convex_hull(const float *points, uint32_t n, float radius);
+TappaShape *shape_compound_boxes(const float *half, const float *radii, const float *centers, const float *rots, const uint32_t *ids, uint32_t n);
+void body_set_shape(TappaWorld *w, uint32_t id, const TappaShape *s);
+
 // flags: 1 allow sleeping, 2 linear cast (CCD), 4 reports contacts. mass <= 0 keeps the shape's own mass.
 uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float pos[3], const float rot[4], uint32_t motion, uint32_t layer, uint32_t mask, float mass, uint32_t flags);
 void body_remove(TappaWorld *w, uint32_t id);
@@ -63,7 +68,8 @@ uint32_t cast_ray(TappaWorld *w, const float from[3], const float to[3], uint32_
 
 // Contacts reported by the last world_step (cleared at the next one). out = point on a(3), normal a->b(3), penetration depth(1).
 uint32_t contact_count(TappaWorld *w);
-void contact_get(TappaWorld *w, uint32_t i, float out[7], uint32_t ids[2]);
+// ids = body a, body b, then the user data of the sub shape each touched (a compound box reports its own id; others 0).
+void contact_get(TappaWorld *w, uint32_t i, float out[7], uint32_t ids[4]);
 
 #ifdef __cplusplus
 }

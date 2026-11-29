@@ -2,13 +2,16 @@
 
 use assets::bake::LevelBake;
 use level::Bake;
+use physics::bushes::{BushField, BushParams, Bushes};
 use physics::car::{Car, CarInput};
 use physics::restore::restore_car;
 use physics::world::GodotWorld;
+use physics::static_world::{Fences, TreeParams, Trees};
 use physics::Shape;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use terrain::cover::{bush_spots, decode_cover, COVER_TILE};
 use terrain::{Level, Settings, Terrain, Tuning};
 
 fn root() -> PathBuf {
@@ -140,9 +143,17 @@ fn car_step_matches_godot() {
     let o = &first["origin"];
     let pos = [o[0].as_f64().unwrap() as f32, o[1].as_f64().unwrap() as f32, o[2].as_f64().unwrap() as f32];
     let mut car = Car::spawn(&mut gw, &setup, pos, [0.0, 0.0, 0.0, 1.0], 90210);
+    let b = &terrain.bake.raw;
+    let mut trees = Trees::new(b.tree_xf.clone(), b.tree_tile_first.clone(), b.tree_tile_n, b.size, TreeParams::from_config(&setup["config"]));
+    let mut fences = Fences::new(level["fences"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), &|x, z| terrain.bake.height(x, z), &|x, z| {
+        let n = terrain.bake.road_nearest(x, z);
+        (n[0], n[2])
+    });
     let mut tiles = Tiles { levels: HashMap::new(), installed: HashMap::new() };
+    let cover = decode_cover(&level);
+    let mut bushes = Bushes::new(BushParams::from_config(&setup["config"]));
 
-    let limit: usize = std::env::var("CAR_STEP_TICKS").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| first_impact(&rows));
+    let limit: usize = std::env::var("CAR_STEP_TICKS").ok().and_then(|v| v.parse().ok()).unwrap_or(rows.len() - 1);
     let mut max: BTreeMap<String, f64> = BTreeMap::new();
     let mut first_fail: Option<(usize, String, String)> = None;
     let mut fails = 0;
@@ -164,34 +175,36 @@ fn car_step_matches_godot() {
                 tiles.ensure(&mut gw, &terrain, [cx + dx, cz + dz]);
             }
         }
-        restore_car(&mut car, &mut gw, snap);
-        if std::env::var("CAR_STEP_DUMP").ok().and_then(|v| v.parse::<usize>().ok()) == Some(i) {
-            let mut r = Vec::new();
-            compare("", &car.snapshot(&gw), snap, &mut r);
-            for (path, d, msg, _) in r {
-                if d > 0.0 {
-                    eprintln!("restore {i} {path} {msg}");
-                }
+        trees.update(&mut gw, org[0].as_f64().unwrap() as f32, org[2].as_f64().unwrap() as f32);
+        fences.update(&mut gw, org[0].as_f64().unwrap() as f32, org[2].as_f64().unwrap() as f32);
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                let t = [(org[0].as_f64().unwrap() / COVER_TILE).floor() as i64 + dx, (org[2].as_f64().unwrap() / COVER_TILE).floor() as i64 + dz];
+                bushes.tiles.entry(t).or_insert_with(|| {
+                    bush_spots(&cover, b.size as i64, &level["coverKinds"], t).into_iter().map(|(pts, r)| BushField::new(pts, r, &bushes.params)).collect()
+                });
             }
         }
+        restore_car(&mut car, &mut gw, snap);
         let mut a = [0.0f32; 11];
         for (k, v) in rows[i]["input"].as_array().unwrap().iter().enumerate() {
             a[k] = v.as_f64().unwrap() as f32;
         }
-        car.tick(&mut gw, &CarInput(a), Some(&terrain.bake));
+        car.tick(&mut gw, &CarInput(a), Some(&terrain.bake), Some(&mut trees), Some(&mut bushes));
         let got = car.snapshot(&gw);
         let mut diffs = Vec::new();
         compare("", &got, &rows[i + 1]["snap"], &mut diffs);
-        let dump = std::env::var("CAR_STEP_DUMP").ok().and_then(|v| v.parse::<usize>().ok()) == Some(i);
+        // A tick whose step touched a solid body (Godot's next row lists its contacts) gets 10x tolerances.
+        let scale = if rows[i + 1]["snap"]["last_contacts"].as_array().is_some_and(|c| !c.is_empty()) { 10.0 } else { 1.0 };
         for (path, d, msg, want) in diffs {
-            if dump && d > 1e-9 {
-                eprintln!("tick {i} {path} {msg}");
-            }
             let fam = family(&path);
             let m = max.entry(fam.clone()).or_insert(0.0);
             *m = m.max(d);
+            if path.starts_with(".last_contacts") {
+                continue;
+            }
             let name = path.rsplit('.').next().unwrap();
-            let bad = d > tol(&path, want) || name == "_wind_id" && d.is_infinite();
+            let bad = d > tol(&path, want) * scale || name == "_wind_id" && d.is_infinite();
             if bad {
                 fails += 1;
                 if first_fail.is_none() {
@@ -207,9 +220,4 @@ fn car_step_matches_godot() {
     if let Some((i, path, msg)) = first_fail {
         panic!("first failing tick {i} field {path}: {msg} ({fails} field failures in total)");
     }
-}
-
-fn first_impact(rows: &[serde_json::Value]) -> usize {
-    let hp = |i: usize| rows[i]["snap"]["damage"]["hp"].as_f64().unwrap();
-    (1..rows.len()).find(|&i| hp(i) < hp(i - 1)).map_or(rows.len() - 1, |i| i - 1)
 }

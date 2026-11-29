@@ -138,7 +138,7 @@ func _write_setup(dt: Drivetrain) -> void:
 	for s in _car.find_children("*", "CollisionShape3D", false):
 		var shape: Shape3D = s.shape
 		var d := {"class": shape.get_class(), "transform": s.transform}
-		for key in ["size", "radius", "height"]:
+		for key in ["size", "radius", "height", "points"]:
 			if key in shape:
 				d[key] = shape.get(key)
 		shapes.append(d)

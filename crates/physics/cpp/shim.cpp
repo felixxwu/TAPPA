@@ -10,6 +10,8 @@
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
@@ -54,6 +56,7 @@ public:
 
 struct Contact {
 	uint32 a, b;
+	uint32 sub_a, sub_b;
 	float v[7];
 };
 
@@ -76,6 +79,8 @@ private:
 		Contact c;
 		c.a = a.GetID().GetIndexAndSequenceNumber();
 		c.b = b.GetID().GetIndexAndSequenceNumber();
+		c.sub_a = (uint32)a.GetShape()->GetSubShapeUserData(m.mSubShapeID1);
+		c.sub_b = (uint32)b.GetShape()->GetSubShapeUserData(m.mSubShapeID2);
 		RVec3 p = m.GetWorldSpaceContactPointOn1(0);
 		float v[7] = {(float)p.GetX(), (float)p.GetY(), (float)p.GetZ(), m.mWorldSpaceNormal.GetX(), m.mWorldSpaceNormal.GetY(), m.mWorldSpaceNormal.GetZ(), m.mPenetrationDepth};
 		for (int i = 0; i < 7; i++) {
@@ -330,6 +335,38 @@ TappaShape *shape_transformed(const TappaShape *inner, const float pos[3], const
 	return r.HasError() ? nullptr : own(r.Get());
 }
 
+TappaShape *shape_box_r(const float half[3], float radius) {
+	init_jolt();
+	return own(new BoxShape(v3(half), radius));
+}
+
+TappaShape *shape_convex_hull(const float *points, uint32_t n, float radius) {
+	init_jolt();
+	Array<Vec3> pts;
+	for (uint32_t i = 0; i < n; i++) {
+		pts.push_back(Vec3(points[i * 3], points[i * 3 + 1], points[i * 3 + 2]));
+	}
+	ConvexHullShapeSettings s(pts, radius);
+	ShapeSettings::ShapeResult r = s.Create();
+	return r.HasError() ? nullptr : own(r.Get());
+}
+
+// One static compound of n boxes; box i has half extents half[i*3], convex radius radii[i], centre centers[i*3], rotation rots[i*4] and reports user data ids[i].
+TappaShape *shape_compound_boxes(const float *half, const float *radii, const float *centers, const float *rots, const uint32_t *ids, uint32_t n) {
+	init_jolt();
+	StaticCompoundShapeSettings s;
+	for (uint32_t i = 0; i < n; i++) {
+		ShapeRefC box = new BoxShape(Vec3(half[i * 3], half[i * 3 + 1], half[i * 3 + 2]), radii[i]);
+		s.AddShape(Vec3(centers[i * 3], centers[i * 3 + 1], centers[i * 3 + 2]), Quat(rots[i * 4], rots[i * 4 + 1], rots[i * 4 + 2], rots[i * 4 + 3]), box, ids[i]);
+	}
+	ShapeSettings::ShapeResult r = s.Create();
+	return r.HasError() ? nullptr : own(r.Get());
+}
+
+void body_set_shape(TappaWorld *w, uint32_t id, const TappaShape *s) {
+	w->system.GetBodyInterface().SetShape(BodyID(id), (const Shape *)s, false, EActivation::DontActivate);
+}
+
 uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float p[3], const float q[4], uint32_t motion, uint32_t layer, uint32_t mask, float mass, uint32_t flags) {
 	EMotionType type = motion == 0 ? EMotionType::Static : motion == 1 ? EMotionType::Kinematic : EMotionType::Dynamic;
 	BodyCreationSettings bcs((const Shape *)s, RVec3(p[0], p[1], p[2]), Quat(q[0], q[1], q[2], q[3]), type, motion == 0 ? kStatic : kMoving);
@@ -480,13 +517,15 @@ uint32_t cast_ray(TappaWorld *w, const float from[3], const float to[3], uint32_
 
 uint32_t contact_count(TappaWorld *w) { return (uint32_t)w->contacts.list.size(); }
 
-void contact_get(TappaWorld *w, uint32_t i, float out[7], uint32_t ids[2]) {
+void contact_get(TappaWorld *w, uint32_t i, float out[7], uint32_t ids[4]) {
 	const Contact &c = w->contacts.list[i];
 	for (int k = 0; k < 7; k++) {
 		out[k] = c.v[k];
 	}
 	ids[0] = c.a;
 	ids[1] = c.b;
+	ids[2] = c.sub_a;
+	ids[3] = c.sub_b;
 }
 
 }

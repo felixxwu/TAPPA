@@ -1,7 +1,10 @@
 //! The player car as a whole: `scripts/car.gd`'s per-tick driving logic on top of the drivetrain, damage model and `vehicle.rs` suspension, driving one Jolt body.
-//! Gaps against the game: wind (dry only), deep-snow drag, tree felling and contact reports (the body reports no contacts), the `reset_to` teleport; the collision hull is a box with the recorded inertia.
+//! Gaps against the game: wind (dry only), deep-snow drag, `last_contacts` recording, the `reset_to` teleport.
 
 use crate::damage::{Damage, DamageConfig, WHEEL_NAMES};
+use crate::bushes::Bushes;
+use crate::static_world::Trees;
+use crate::tree_fall::{plough_keep, plough_restore_velocity, should_fell_sized, TreeFallConfig};
 use crate::vehicle::{arr, Vehicle, WheelParams, STEP};
 use crate::world::{DynamicRules, GodotWorld};
 use crate::{BodySpec, Shape};
@@ -15,6 +18,7 @@ use serde_json::{json, Value};
 const LEVEL_ASSIST_DAMPING: f32 = 0.35;
 const SPIN_ASSIST_DAMPING: f64 = 0.35;
 const GRAVITY: f64 = 9.8;
+/// The project default (`physics/3d/default_angular_damp`), which the body adds to its own 0 in combine mode.
 const ANGULAR_DAMP: f32 = 0.1;
 
 /// One physics tick of driver input in `TickInput` layout: ten action strengths, then a bitmask of the actions that went down this tick.
@@ -195,6 +199,7 @@ pub struct Car {
     pub controls_locked: bool,
     pub handbrake_locked: bool,
     pub approach_velocity: Vec3,
+    fall: TreeFallConfig,
     pub weather: String,
     front_axle: Vec3,
     rear_axle: Vec3,
@@ -207,16 +212,9 @@ impl Car {
         let body = &setup["body"];
         let mass = body["mass"].as_f64().unwrap() as f32;
         let com = vec3_of(&body["center_of_mass"]);
-        let inv: Vec<f64> = body["inverse_inertia"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-        let m = mass as f64;
-        let c = [com.x as f64, com.y as f64, com.z as f64];
-        let ixx = 1.0 / inv[0] - m * (c[1] * c[1] + c[2] * c[2]);
-        let iyy = 1.0 / inv[1] - m * (c[0] * c[0] + c[2] * c[2]);
-        let izz = 1.0 / inv[2] - m * (c[0] * c[0] + c[1] * c[1]);
-        let (yz, xz, xy) = (3.0 * ixx / m, 3.0 * iyy / m, 3.0 * izz / m);
-        let total = (yz + xz + xy) / 2.0;
-        let half = [(total - yz).sqrt() as f32, (total - xz).sqrt() as f32, (total - xy).sqrt() as f32];
-        let shape = Shape::boxed(half).with_center_of_mass(arr(com));
+        let hull: Vec<[f32; 3]> = body["shapes"][0]["points"].as_array().expect("car_setup.json has no hull points").iter().map(|p| [0, 1, 2].map(|i| p[i].as_f64().unwrap() as f32)).collect();
+        let min_extent = (0..3).map(|k| hull.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - hull.iter().map(|p| p[k]).fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
+        let shape = Shape::convex_hull(&hull, crate::static_world::margin(min_extent)).with_center_of_mass(arr(com));
         let id = gw.add_dynamic(&shape, pos, rot, BodySpec { mass, ..BodySpec::default() }, DynamicRules { angular_damp: ANGULAR_DAMP, ..DynamicRules::default() });
 
         let wheels = setup["wheels"].as_array().unwrap();
@@ -298,6 +296,7 @@ impl Car {
             controls_locked: false,
             handbrake_locked: false,
             approach_velocity: Vec3::ZERO,
+            fall: TreeFallConfig { tree_fell_speed_kmh: config["tree_fell_speed_kmh"].as_f64().unwrap(), tree_plough_keep_max: config["tree_plough_keep_max"].as_f64().unwrap() },
             weather: config["weather"].as_str().unwrap_or("dry").to_string(),
             front_axle: front,
             rear_axle: rear,
@@ -576,9 +575,16 @@ impl Car {
     }
 
     /// What follows the Jolt step: `car.gd _integrate_forces` (impact damage, regen, thermal) then the suspension sync.
-    pub fn after_step(&mut self, gw: &mut GodotWorld) {
-        let s = gw.world.body_state(self.id);
-        let state_lv = Vec3::new(s[7], s[8], s[9]);
+    pub fn after_step(&mut self, gw: &mut GodotWorld, mut trees: Option<&mut Trees>) {
+        let mut s = gw.world.body_state(self.id);
+        let mut state_lv = Vec3::new(s[7], s[8], s[9]);
+        if let Some(trees) = trees.as_deref_mut() {
+            if let Some(v) = self.react_to_trees(gw, trees, state_lv) {
+                gw.world.set_body_state(self.id, [s[0], s[1], s[2]], [s[3], s[4], s[5], s[6]], arr(v), [s[10], s[11], s[12]]);
+                s = gw.world.body_state(self.id);
+                state_lv = v;
+            }
+        }
         let step = STEP as f64;
         if self.suppress_impact_frames > 0 {
             self.suppress_impact_frames -= 1;
@@ -594,11 +600,39 @@ impl Car {
         self.vehicle.sync(gw);
     }
 
+    /// The tree half of `_integrate_forces`: fell every tree the hull touched fast enough, and give back some of the shed forward speed when nothing solid is left. Returns the new linear velocity when it changes.
+    fn react_to_trees(&mut self, gw: &mut GodotWorld, trees: &mut Trees, state_lv: Vec3) -> Option<Vec3> {
+        let approach = self.approach_velocity;
+        let speed = approach.length() as f64;
+        let mut keep = 1.0f64;
+        let mut any_felled = false;
+        let mut solid = false;
+        let mut felled = Vec::new();
+        for c in gw.world.contacts() {
+            let (other, sub) = if c.a == self.id { (c.b, c.sub_b) } else if c.b == self.id { (c.a, c.sub_a) } else { continue };
+            let Some((idx, size)) = trees.hit(other, sub) else { continue };
+            if should_fell_sized(speed, size, &self.fall) {
+                felled.push(idx);
+                keep = keep.min(plough_keep(size, &self.fall));
+                any_felled = true;
+            } else {
+                solid = true;
+            }
+        }
+        for idx in felled {
+            trees.fell(gw, idx);
+        }
+        (any_felled && !solid).then(|| plough_restore_velocity(approach, state_lv, keep, speed))
+    }
+
     /// One whole game tick: `physics_process`, the Jolt step, then `after_step`.
-    pub fn tick(&mut self, gw: &mut GodotWorld, input: &CarInput, surface: Option<&dyn Surface>) {
+    pub fn tick(&mut self, gw: &mut GodotWorld, input: &CarInput, surface: Option<&dyn Surface>, trees: Option<&mut Trees>, bushes: Option<&mut Bushes>) {
         self.physics_process(gw, input, surface);
+        if let Some(b) = bushes {
+            b.step(self, gw);
+        }
         gw.step(STEP);
-        self.after_step(gw);
+        self.after_step(gw, trees);
     }
 
     /// The `Car.snapshot()` dictionary the Godot replay records at the top of a tick.

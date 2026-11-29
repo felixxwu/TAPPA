@@ -97,6 +97,52 @@ pub fn hash2(x: i64, y: i64, s: i64) -> f64 {
     ((h ^ (h >> 16)) & M) as f64 / 4294967296.0
 }
 
+pub const COVER_TILE: f64 = 32.0;
+const MAX_PER_LAYER: f64 = 15.0;
+
+/// `ground_cover.gd bush_spots` for one 32 m cover tile: each bush layer's XZ points and bush radius, in Godot's order.
+pub fn bush_spots(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2]) -> Vec<(Vec<[f32; 2]>, f64)> {
+    let half = grid as f64 / 2.0;
+    let (x0, z0) = (tile[0] as f64 * COVER_TILE, tile[1] as f64 * COVER_TILE);
+    let c0 = ((x0 + half).floor() as i64).max(0);
+    let c1 = ((x0 + COVER_TILE + half).ceil() as i64 - 1).min(grid - 1);
+    let r0 = ((z0 + half).floor() as i64).max(0);
+    let r1 = ((z0 + COVER_TILE + half).ceil() as i64 - 1).min(grid - 1);
+    let mut keys: Vec<(i64, usize)> = Vec::new();
+    let mut lists: Vec<(Vec<[f32; 2]>, f64)> = Vec::new();
+    for rr in r0..=r1 {
+        for cc in c0..=c1 {
+            let id = cov.get((rr * grid + cc) as usize).copied().unwrap_or(0) as i64;
+            let Some(layers) = (id != 0).then(|| kinds.get(id.to_string())).flatten().and_then(|v| v.as_array()) else { continue };
+            for (li, layer) in layers.iter().enumerate() {
+                let recipe = &layer[0];
+                if recipe.get("shape").and_then(|v| v.as_str()).unwrap_or("blades") != "bush" {
+                    continue;
+                }
+                let salt = (id * 8 + li as i64 + 1) * 64;
+                let n = MAX_PER_LAYER.min((layer[1].as_f64().unwrap_or(0.0) + hash2(cc, rr, salt + 63)).floor()) as i64;
+                if n <= 0 {
+                    continue;
+                }
+                let at = match keys.iter().position(|k| *k == (id, li)) {
+                    Some(i) => i,
+                    None => {
+                        keys.push((id, li));
+                        lists.push((Vec::new(), recipe["bushRadius"].as_f64().unwrap_or(0.0)));
+                        lists.len() - 1
+                    }
+                };
+                for k in 0..n {
+                    let x = cc as f64 - half + hash2(cc, rr, salt + k * 4);
+                    let z = rr as f64 - half + hash2(cc, rr, salt + k * 4 + 1);
+                    lists[at].0.push([x as f32, z as f32]);
+                }
+            }
+        }
+    }
+    lists
+}
+
 pub fn cover_id(cov: &[u8], grid: i64, x: f64, z: f64) -> i64 {
     let half = grid as f64 / 2.0;
     let (hx, hz) = ((x * 2.0).floor() as i64, (z * 2.0).floor() as i64);
@@ -132,6 +178,19 @@ pub fn ground_multiplier(cov: &[u8], grid: i64, tints: &HashMap<i64, Color>, x: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bush_spots_scatter_only_bush_layers_inside_the_tile() {
+        let grid = 128;
+        let cov = vec![1u8; (grid * grid) as usize];
+        let kinds = serde_json::json!({"1": [[{"shape": "blades"}, 3.0], [{"shape": "bush", "bushRadius": 0.7}, 2.0]]});
+        let spots = bush_spots(&cov, grid, &kinds, [1, -1]);
+        assert_eq!(spots.len(), 1);
+        let (pts, r) = &spots[0];
+        assert_eq!(*r, 0.7);
+        assert!(pts.len() >= 2 * 32 * 32);
+        assert!(pts.iter().all(|p| (32.0..=64.0).contains(&p[0]) && (-32.0..=0.0).contains(&p[1])), "a bush left its tile");
+    }
 
     #[test]
     fn rle_expands_runs_and_ignores_overflow() {

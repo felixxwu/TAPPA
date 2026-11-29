@@ -1,8 +1,10 @@
 //! Safe Rust wrapper over our Jolt shim (the physics engine Godot's project uses), plus the R1 spike scene.
+pub mod bushes;
 pub mod car;
 pub mod damage;
 pub mod restore;
 pub mod spike;
+pub mod static_world;
 pub mod sys;
 pub mod testing;
 pub mod tree_fall;
@@ -41,6 +43,9 @@ impl World {
     /// Layers and masks are Godot's collision bits; `mass <= 0` keeps the shape's own mass.
     pub fn add_body_ex(&mut self, shape: &Shape, pos: [f32; 3], rot: [f32; 4], motion: Motion, spec: BodySpec) -> u32 {
         unsafe { sys::body_add_ex(self.0, shape.0, pos.as_ptr(), rot.as_ptr(), motion as u32, spec.layer, spec.mask, spec.mass, spec.flags()) }
+    }
+    pub fn set_body_shape(&mut self, id: u32, shape: &Shape) {
+        unsafe { sys::body_set_shape(self.0, id, shape.0) }
     }
     pub fn remove_body(&mut self, id: u32) {
         unsafe { sys::body_remove(self.0, id) }
@@ -99,9 +104,9 @@ impl World {
         (0..unsafe { sys::contact_count(self.0) })
             .map(|i| {
                 let mut o = [0.0f32; 7];
-                let mut ids = [0u32; 2];
+                let mut ids = [0u32; 4];
                 unsafe { sys::contact_get(self.0, i, o.as_mut_ptr(), ids.as_mut_ptr()) };
-                Contact { a: ids[0], b: ids[1], point: [o[0], o[1], o[2]], normal: [o[3], o[4], o[5]], depth: o[6] }
+                Contact { a: ids[0], b: ids[1], sub_a: ids[2], sub_b: ids[3], point: [o[0], o[1], o[2]], normal: [o[3], o[4], o[5]], depth: o[6] }
             })
             .collect()
     }
@@ -118,6 +123,16 @@ impl World {
         unsafe { sys::body_state(self.0, id, out.as_mut_ptr()) };
         out
     }
+}
+
+/// One box of a compound shape.
+#[derive(Clone, Copy, Debug)]
+pub struct BoxPart {
+    pub half: [f32; 3],
+    pub radius: f32,
+    pub center: [f32; 3],
+    pub rot: [f32; 4],
+    pub id: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -162,6 +177,9 @@ pub struct RayHit {
 pub struct Contact {
     pub a: u32,
     pub b: u32,
+    /// The user data of the sub shape each body touched: a felled-tree box's tree index, 0 for plain shapes.
+    pub sub_a: u32,
+    pub sub_b: u32,
     pub point: [f32; 3],
     pub normal: [f32; 3],
     pub depth: f32,
@@ -176,6 +194,28 @@ impl Drop for World {
 impl Shape {
     pub fn boxed(half_extents: [f32; 3]) -> Shape {
         Shape(unsafe { sys::shape_box(half_extents.as_ptr()) })
+    }
+    /// A box with an explicit convex radius (Godot shrinks it for thin boxes).
+    pub fn boxed_r(half_extents: [f32; 3], radius: f32) -> Shape {
+        Shape(unsafe { sys::shape_box_r(half_extents.as_ptr(), radius) })
+    }
+    /// The convex hull of `points`, like Godot's `ConvexPolygonShape3D`.
+    pub fn convex_hull(points: &[[f32; 3]], radius: f32) -> Shape {
+        let flat: Vec<f32> = points.iter().flatten().copied().collect();
+        let p = unsafe { sys::shape_convex_hull(flat.as_ptr(), points.len() as u32, radius) };
+        assert!(!p.is_null(), "Jolt rejected the hull");
+        Shape(p)
+    }
+    /// Boxes placed in one body; each reports its `id` in contacts. Needs at least one.
+    pub fn compound_boxes(boxes: &[BoxPart]) -> Shape {
+        let half: Vec<f32> = boxes.iter().flat_map(|b| b.half).collect();
+        let radii: Vec<f32> = boxes.iter().map(|b| b.radius).collect();
+        let centers: Vec<f32> = boxes.iter().flat_map(|b| b.center).collect();
+        let rots: Vec<f32> = boxes.iter().flat_map(|b| b.rot).collect();
+        let ids: Vec<u32> = boxes.iter().map(|b| b.id).collect();
+        let p = unsafe { sys::shape_compound_boxes(half.as_ptr(), radii.as_ptr(), centers.as_ptr(), rots.as_ptr(), ids.as_ptr(), ids.len() as u32) };
+        assert!(!p.is_null(), "Jolt rejected the compound");
+        Shape(p)
     }
     /// `n * n` samples, row-major; point (x, y) is `offset + scale * (x, samples[y * n + x], y)`.
     pub fn heightfield(samples: &[f32], n: u32, scale: [f32; 3], offset: [f32; 3]) -> Shape {
