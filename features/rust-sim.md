@@ -36,7 +36,7 @@ Parity: `tools/parity/synth.gd` expands `tools/parity/synth_cases.json` (idle, s
 - `Bake` (`bake.rs`) is `LevelBake`'s `height` / `grid_height` / `cell` / `frame_texel` / `frame_tarmac` / `road_nearest` / `nearest_sample` / `surface_at` / `patch_distance` / `spawn_pose` / `road_pose`.
 - `Roads` (`roads.rs`) is the `LevelData` that `LevelBake._roads()` builds (`bucket_samples`, `bucket_patches`, `nearest_sample`, `nearest`, `road_frame` with no junctions, `patch_at`, `polygon_distance`, `surface_at`, `road_pose`). `Roads::new` takes the arrays, so tests build a synthetic one.
 - Number rules (`vec.rs`): GDScript scalars are f64 and Vector2/3/4 components are f32, so each query rounds to f32 exactly where Godot does. `looking_at` returns the identity for a zero or `up`-parallel target, as Godot does after its error (a zero-length road segment hits this). Plain f32/f64 maths, not `gdcompat`.
-- Parity: `tools/parity/level_queries.gd` writes `level_queries.bin` (Godot's answers at a grid, road-side and patch-corner points on Hafren); `crates/parity/tests/level.rs` reads `tools/levels/hafren_5km.bake.bin` (from `tools/fetch_bakes.sh`) and requires `height` / `grid_height` / `frame_tarmac` / `nearest_sample` exact, the rest within 1 ulp of f32, and prints the count of 1-ulp cases.
+- Parity: `tools/parity/level_queries.gd` writes `level_queries.bin` (Godot's answers at a grid, road-side and patch-corner points on Hafren); `crates/parity/tests/level.rs` reads the Hafren bake (fetched by `tools/fetch_bakes.sh`) and requires `height` / `grid_height` / `frame_tarmac` / `nearest_sample` exact, the rest within 1 ulp of f32, and prints the count of 1-ulp cases.
 - Unit tests (`cargo test -p level`) run on a tiny synthetic bake.
 
 ## terrain
