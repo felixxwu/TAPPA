@@ -14,7 +14,7 @@ command -v xcodegen >/dev/null || brew install xcodegen
 (cd ios && xcodegen generate)
 if [[ "$MODE" == sim ]]; then
   xcodebuild -project ios/Viewer.xcodeproj -scheme Viewer -sdk iphonesimulator -configuration Release \
-    -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios-viewer CODE_SIGNING_ALLOWED=NO build
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath build/ios-viewer ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
 else
   xcodebuild -project ios/Viewer.xcodeproj -scheme Viewer -sdk iphoneos -configuration Release \
     -derivedDataPath build/ios-viewer -allowProvisioningUpdates build

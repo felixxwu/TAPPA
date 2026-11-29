@@ -580,7 +580,8 @@ jobs:
         run: cargo ndk -t arm64-v8a build -p app --lib -p synth -p terrain -p engine_sim -p level
       - name: Build the viewer APK (android-activity, cargo-apk2)
         run: |
-          cargo install --locked cargo-apk2
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android
+          cargo +stable install --locked cargo-apk2
           cargo apk2 build --release -p app --lib
           find target -name '*.apk' -print
       - name: Upload the viewer APK

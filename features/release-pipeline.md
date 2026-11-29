@@ -108,7 +108,7 @@ from a data folder and writes `report.json` there):
 
 - Android: `rust-android` runs `cargo apk2 build` (`android-activity`, manifest in
   `crates/app/Cargo.toml` `[package.metadata.android]`) and uploads `viewer-apk`.
-  Push the data to `/sdcard/Android/data/game.tappa.viewer/files/{neutral,levels}`.
+  Push the data to `the app's external files directory under Android/data, in `neutral` and `levels``.
 - iOS: `ios/project.yml` (xcodegen) plus `ios/Viewer/main.m`, linking `libapp.a` from
   `tools/build_viewer_ios.sh`. `rust-apple` builds it for the simulator unsigned;
   `export-ios-viewer` (gated on `vars.APPLE_TEAM_ID`) builds the signed device app.

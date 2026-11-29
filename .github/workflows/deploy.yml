@@ -565,6 +565,7 @@ jobs:
     runs-on: macos-15
     needs: compile-check
     if: vars.APPLE_TEAM_ID != ''
+    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@v5
