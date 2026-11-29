@@ -88,9 +88,19 @@ mod tests {
         let status = status.to_string();
         std::thread::spawn(move || {
             let (mut s, _) = l.accept().unwrap();
+            let mut raw = Vec::new();
             let mut buf = [0u8; 1024];
-            let n = s.read(&mut buf).unwrap();
-            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            loop {
+                let n = s.read(&mut buf).unwrap();
+                raw.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&raw).to_lowercase();
+                let Some(head) = text.find("\r\n\r\n") else { continue };
+                let want = text.split("content-length: ").nth(1).and_then(|r| r.split("\r\n").next()).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
+                if raw.len() >= head + 4 + want || n == 0 {
+                    break;
+                }
+            }
+            let req = String::from_utf8_lossy(&raw).to_string();
             let reply = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{req}", req.len());
             s.write_all(reply.as_bytes()).unwrap();
         });

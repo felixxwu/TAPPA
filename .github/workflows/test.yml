@@ -516,6 +516,8 @@ jobs:
           grep -oE '\(import "[^"]+"' build/viewer/viewer.wat | sort | uniq -c | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Sim crates compile for wasm
         run: cargo "+$NIGHTLY" build --target wasm32-unknown-unknown -p synth -p terrain -p engine_sim -p level
+      - name: libudev for the native build (gilrs)
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev
       - name: Native reference trace for R3
         run: |
           mkdir -p build
