@@ -85,7 +85,7 @@ impl Renderer {
         let draw_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("draw0"),
             entries: &[
-                layout_entry(0, vertex, uniform, false),
+                layout_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, uniform, false),
                 layout_entry(1, vertex, ro, false),
                 layout_entry(2, vertex, ro, false),
                 layout_entry(3, vertex, ro, false),
@@ -361,6 +361,7 @@ impl Renderer {
         }
         let mut pass = self.begin_main_pass(enc);
         pass.set_bind_group(2, &self.materials.bind_group, &[]);
+        pass.set_index_buffer(self.buffers.indices.slice(..), wgpu::IndexFormat::Uint32);
         let mut current: Option<Pipe> = None;
         for (b, batch) in self.batches.list.iter().enumerate() {
             if current != Some(batch.pipe) {
