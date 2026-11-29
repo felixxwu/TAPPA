@@ -45,3 +45,6 @@ target_sdk_version = 34
 label = "Tappa viewer"
 [package.metadata.android.application.activity]
 config_changes = "orientation|keyboardHidden|screenSize"
+[package.metadata.android.signing.release]
+path = "../../build/viewer.keystore"
+keystore_password = "android"

@@ -581,6 +581,8 @@ jobs:
       - name: Build the viewer APK (android-activity, cargo-apk)
         run: |
           rustup toolchain install stable --profile minimal --target aarch64-linux-android
+          mkdir -p build
+          keytool -genkeypair -keystore build/viewer.keystore -storepass android -keypass android -alias androiddebugkey -dname 'CN=viewer' -keyalg RSA -keysize 2048 -validity 10000
           cargo +stable install --locked cargo-apk
           cargo apk build --release -p app --lib
           find target -name '*.apk' -print
