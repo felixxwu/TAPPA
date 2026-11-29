@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
-[dev-dependencies]
+[dependencies]
 serde_json = "=1.0.149"
 gdcompat = { path = "../gdcompat" }
 synth = { path = "../synth" }

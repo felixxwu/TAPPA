@@ -64,7 +64,7 @@ spec items still applies.
 - [x] 4.1 Engine audio synthesis (2026-11-29, synth parity to 7e-7 on the Mac)
 - [x] 4.2 Terrain chunk building and level decode (2026-11-29, level queries and all 1453 chunk arrays bit-exact)
 - [x] 4.3 Engine and drivetrain (2026-11-29, 2202 recorded drive rows exact)
-- [x] 4.4 The car (2026-11-29, car-step golden matches all 2201 ticks; not yet ported: wind, reset_to, buildings/shops/log piles as colliders, drift bin; GUT behaviour tests partly ported)
+- [x] 4.4 The car (2026-11-29, car-step golden matches all 2201 ticks; wind, reset_to, deep snow, drift bin and the behaviour tests ported; not yet: buildings/shops/log piles as colliders, `last_contacts`)
 - [ ] **Exit:** every crate matches Godot's recorded output; the car passes the car step golden
 
 **Phase 5 — The new shell**

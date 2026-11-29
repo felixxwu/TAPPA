@@ -37,6 +37,7 @@ pub fn restore_car(car: &mut Car, gw: &mut GodotWorld, s: &Value) {
     car.hold_anchor_set = s["_hold_anchor_set"].as_bool().unwrap();
     car.hold_anchor_yaw = s["_hold_anchor_yaw"].as_f64().unwrap();
     car.suppress_impact_frames = s["_suppress_impact_frames"].as_i64().unwrap();
+    car.wind_odometer = s["_wind_odometer"].as_f64().unwrap_or(0.0);
     car.controls_locked = s["controls_locked"].as_bool().unwrap();
     car.handbrake_locked = s["handbrake_locked"].as_bool().unwrap();
     car.drivetrain.restore(&s["drivetrain"]);

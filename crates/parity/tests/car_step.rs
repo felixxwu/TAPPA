@@ -1,22 +1,8 @@
 //! The car port against the recorded Hafren drive: restore each golden row, run one Rust tick, compare the next row.
 
-use assets::bake::LevelBake;
-use level::Bake;
-use physics::bushes::{BushField, BushParams, Bushes};
-use physics::car::{Car, CarInput};
-use physics::restore::restore_car;
-use physics::world::GodotWorld;
-use physics::static_world::{Fences, TreeParams, Trees};
-use physics::Shape;
+use parity::carrun::CarRun;
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
-use terrain::cover::{bush_spots, decode_cover, COVER_TILE};
-use terrain::{Level, Settings, Terrain, Tuning};
-
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
+use std::collections::BTreeMap;
 
 fn tol(path: &str, want: f64) -> f64 {
     let ulps = want.abs() * 2.4e-7;
@@ -92,106 +78,19 @@ fn family(path: &str) -> String {
     s
 }
 
-struct Tiles {
-    levels: HashMap<[i64; 2], i64>,
-    installed: HashMap<[i64; 2], (i64, u32)>,
-}
-
-impl Tiles {
-    fn ensure(&mut self, gw: &mut GodotWorld, terrain: &Terrain, t: [i64; 2]) {
-        let want = *self.levels.get(&t).unwrap_or(&0);
-        if self.installed.get(&t).is_some_and(|(l, _)| *l == want) {
-            return;
-        }
-        if let Some((_, id)) = self.installed.remove(&t) {
-            gw.remove(id);
-        }
-        let level = if want == 1 { Level::Mid } else { Level::Near };
-        let c = terrain.collision_tile(t, level);
-        let shape = Shape::height_map_godot(&c.samples, c.n as u32, c.n as u32).scaled([c.stride as f32, 1.0, c.stride as f32]);
-        let id = gw.add_static(&shape, c.position, 1, 1);
-        self.installed.insert(t, (want, id));
-    }
-}
-
-fn tile_of(x: f64) -> i64 {
-    (x / 24.0).floor() as i64
-}
-
 #[test]
 fn car_step_matches_godot() {
-    let golden_file = root().join("goldens/car_step.jsonl.gz");
-    let bake_file = root().join("tools/levels/hafren_5km.bake.bin");
-    let json_file = root().join("tools/levels/hafren_5km.json");
-    let (Some(setup_p), Some(drive_p)) = (parity::reference("car_setup.json"), parity::reference("drive.jsonl")) else { return };
-    for f in [&golden_file, &bake_file, &json_file] {
-        if !f.is_file() {
-            assert!(!parity::required(), "{} is missing", f.display());
-            return;
-        }
-    }
-    let setup: Value = serde_json::from_slice(&std::fs::read(setup_p).unwrap()).unwrap();
-    let text = String::from_utf8(std::process::Command::new("gzip").arg("-dc").arg(&golden_file).output().unwrap().stdout).unwrap();
-    let rows: Vec<Value> = text.lines().skip(1).map(|l| serde_json::from_str(l).unwrap()).collect();
-    let drive: Vec<Value> = std::fs::read_to_string(drive_p).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-    let bake = Bake::new(LevelBake::load(&std::fs::read(bake_file).unwrap()).unwrap());
-    let level: Value = serde_json::from_slice(&std::fs::read(json_file).unwrap()).unwrap();
-    let terrain = Terrain::new(bake, &level, Settings::default(), Tuning::default());
-
-    let mut gw = GodotWorld::new();
-    let first = &rows[0]["snap"];
-    let o = &first["origin"];
-    let pos = [o[0].as_f64().unwrap() as f32, o[1].as_f64().unwrap() as f32, o[2].as_f64().unwrap() as f32];
-    let mut car = Car::spawn(&mut gw, &setup, pos, [0.0, 0.0, 0.0, 1.0], 90210);
-    let b = &terrain.bake.raw;
-    let mut trees = Trees::new(b.tree_xf.clone(), b.tree_tile_first.clone(), b.tree_tile_n, b.size, TreeParams::from_config(&setup["config"]));
-    let mut fences = Fences::new(level["fences"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), &|x, z| terrain.bake.height(x, z), &|x, z| {
-        let n = terrain.bake.road_nearest(x, z);
-        (n[0], n[2])
-    });
-    let mut tiles = Tiles { levels: HashMap::new(), installed: HashMap::new() };
-    let cover = decode_cover(&level);
-    let mut bushes = Bushes::new(BushParams::from_config(&setup["config"]));
-
+    let Some(mut run) = CarRun::load() else { return };
+    let rows = run.rows.clone();
     let limit: usize = std::env::var("CAR_STEP_TICKS").ok().and_then(|v| v.parse().ok()).unwrap_or(rows.len() - 1);
     let mut max: BTreeMap<String, f64> = BTreeMap::new();
     let mut first_fail: Option<(usize, String, String)> = None;
     let mut fails = 0;
     for i in 0..limit.min(rows.len() - 1) {
-        if let Some(d) = drive.get(i) {
-            for (w, lvl) in d["wheels"].as_array().unwrap().iter().zip(d["tile_levels"].as_array().unwrap()) {
-                let l = lvl.as_i64().unwrap();
-                if l >= 0 && w["in_contact"].as_bool().unwrap() {
-                    let cp = &w["cp"];
-                    tiles.levels.insert([tile_of(cp[0].as_f64().unwrap()), tile_of(cp[2].as_f64().unwrap())], l);
-                }
-            }
-        }
-        let snap = &rows[i]["snap"];
-        let org = &snap["origin"];
-        let (cx, cz) = (tile_of(org[0].as_f64().unwrap()), tile_of(org[2].as_f64().unwrap()));
-        for dx in -1..=1 {
-            for dz in -1..=1 {
-                tiles.ensure(&mut gw, &terrain, [cx + dx, cz + dz]);
-            }
-        }
-        trees.update(&mut gw, org[0].as_f64().unwrap() as f32, org[2].as_f64().unwrap() as f32);
-        fences.update(&mut gw, org[0].as_f64().unwrap() as f32, org[2].as_f64().unwrap() as f32);
-        for dx in -1..=1 {
-            for dz in -1..=1 {
-                let t = [(org[0].as_f64().unwrap() / COVER_TILE).floor() as i64 + dx, (org[2].as_f64().unwrap() / COVER_TILE).floor() as i64 + dz];
-                bushes.tiles.entry(t).or_insert_with(|| {
-                    bush_spots(&cover, b.size as i64, &level["coverKinds"], t).into_iter().map(|(pts, r)| BushField::new(pts, r, &bushes.params)).collect()
-                });
-            }
-        }
-        restore_car(&mut car, &mut gw, snap);
-        let mut a = [0.0f32; 11];
-        for (k, v) in rows[i]["input"].as_array().unwrap().iter().enumerate() {
-            a[k] = v.as_f64().unwrap() as f32;
-        }
-        car.tick(&mut gw, &CarInput(a), Some(&terrain.bake), Some(&mut trees), Some(&mut bushes));
-        let got = car.snapshot(&gw);
+        run.restore(i);
+        let input = run.input(i);
+        run.tick(&input);
+        let got = run.car.snapshot(&run.gw);
         let mut diffs = Vec::new();
         compare("", &got, &rows[i + 1]["snap"], &mut diffs);
         // A tick whose step touched a solid body (Godot's next row lists its contacts) gets 10x tolerances.

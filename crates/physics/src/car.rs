@@ -1,18 +1,18 @@
 //! The player car as a whole: `scripts/car.gd`'s per-tick driving logic on top of the drivetrain, damage model and `vehicle.rs` suspension, driving one Jolt body.
-//! Gaps against the game: wind (dry only), deep-snow drag, `last_contacts` recording, the `reset_to` teleport.
+//! Gap against the game: `last_contacts` recording.
 
 use crate::damage::{Damage, DamageConfig, WHEEL_NAMES};
 use crate::bushes::Bushes;
 use crate::static_world::Trees;
 use crate::tree_fall::{plough_keep, plough_restore_velocity, should_fell_sized, TreeFallConfig};
-use crate::vehicle::{arr, Vehicle, WheelParams, STEP};
+use crate::vehicle::{arr, quat_from_basis, Vehicle, WheelParams, STEP};
 use crate::world::{DynamicRules, GodotWorld};
 use crate::{BodySpec, Shape};
 use engine_sim::drivetrain::{
     engine_config_from_json, Chassis, Controls, DriveMode, Drivetrain, DrivetrainConfig, WheelIn, WheelSpec,
 };
 use engine_sim::surface::Surface;
-use gdcompat::{clampf, move_toward, wrapf, Basis, Vec3};
+use gdcompat::{clampf, move_toward, wrapf, Basis, Transform3D, Vec3};
 use serde_json::{json, Value};
 
 const LEVEL_ASSIST_DAMPING: f32 = 0.35;
@@ -82,6 +82,42 @@ pub struct Tuning {
     pub level_assist_torque: f64,
     pub level_assist_grounded: f64,
     pub redline_rpm: f64,
+    pub deep_snow_drag: f64,
+    pub crosswind_gust_wavelength_m: f64,
+    pub crosswind_nose_on_fraction: f64,
+}
+
+/// A weather condition's crosswind, as `Crosswind.wind_params` resolves it: a steady push plus a seeded gust along a world heading.
+#[derive(Clone, Copy, Debug)]
+pub struct Wind {
+    pub strength: f64,
+    pub gust: f64,
+    pub dir_deg: f64,
+    pub seed: i64,
+}
+
+/// `Crosswind.magnitude_at`: signed force along the wind heading, a pure function of metres driven and the seed.
+pub fn wind_magnitude(distance_m: f64, seed: i64, strength: f64, gust: f64, wavelength_m: f64) -> f64 {
+    if gust == 0.0 {
+        return strength;
+    }
+    let mut wl = if wavelength_m > 0.0 { wavelength_m } else { 1.0 };
+    let (mut amp, mut sum, mut norm) = (1.0, 0.0, 0.0);
+    for k in 0..3i64 {
+        sum += amp * (std::f64::consts::TAU * distance_m / wl + wind_phase(seed, k)).sin();
+        norm += amp;
+        amp *= 0.5;
+        wl *= 0.5;
+    }
+    strength + gust * (sum / norm)
+}
+
+fn wind_phase(seed: i64, k: i64) -> f64 {
+    let mask = 0x7FFF_FFFFi64;
+    let mut h = seed.wrapping_mul(2654435761).wrapping_add((k + 1) * 2246822519) & mask;
+    h = ((h ^ (h >> 15)).wrapping_mul(668265263)) & mask;
+    h = (h ^ (h >> 13)) & mask;
+    h as f64 / 2147483648.0 * std::f64::consts::TAU
 }
 
 fn num(c: &Value, k: &str) -> f64 {
@@ -112,6 +148,9 @@ impl Tuning {
             level_assist_torque: num(c, "level_assist_torque"),
             level_assist_grounded: num(c, "level_assist_grounded"),
             redline_rpm: num(c, "redline_rpm"),
+            deep_snow_drag: num(c, "deep_snow_drag"),
+            crosswind_gust_wavelength_m: num(c, "crosswind_gust_wavelength_m"),
+            crosswind_nose_on_fraction: num(c, "crosswind_nose_on_fraction"),
         }
     }
 }
@@ -201,6 +240,9 @@ pub struct Car {
     pub approach_velocity: Vec3,
     fall: TreeFallConfig,
     pub weather: String,
+    pub wind: Option<Wind>,
+    pub wind_odometer: f64,
+    pending_reset: Option<Transform3D>,
     front_axle: Vec3,
     rear_axle: Vec3,
 }
@@ -298,6 +340,14 @@ impl Car {
             approach_velocity: Vec3::ZERO,
             fall: TreeFallConfig { tree_fell_speed_kmh: config["tree_fell_speed_kmh"].as_f64().unwrap(), tree_plough_keep_max: config["tree_plough_keep_max"].as_f64().unwrap() },
             weather: config["weather"].as_str().unwrap_or("dry").to_string(),
+            wind: (config["weather"].as_str() == Some("storm")).then(|| Wind {
+                strength: num(config, "storm_wind_strength"),
+                gust: num(config, "storm_wind_gust"),
+                dir_deg: num(config, "storm_wind_dir_deg"),
+                seed: config["track_seed"].as_i64().unwrap_or(0),
+            }),
+            wind_odometer: 0.0,
+            pending_reset: None,
             front_axle: front,
             rear_axle: rear,
         }
@@ -356,7 +406,7 @@ impl Car {
             gw.world.add_force_at(self.id, arr(f), arr(offset));
         }
 
-        self.apply_aero(gw);
+        self.apply_aero(gw, delta);
         self.update_steering(delta, steer_input, steer_demand);
         self.apply_spin_protection(gw, inputs.handbrake);
         self.apply_level_assist(gw);
@@ -472,13 +522,15 @@ impl Car {
         gw.world.add_torque(self.id, arr(scale(yaw_inertia, accel)));
     }
 
-    fn apply_aero(&mut self, gw: &mut GodotWorld) {
+    fn apply_aero(&mut self, gw: &mut GodotWorld, delta: f64) {
         let t = &self.tuning;
         let lv = self.vehicle.linear_velocity;
         let id = self.id;
         gw.world.add_force(id, arr(scale(scale(-lv, lv.length() as f64), t.drag_coefficient)));
         let rolling = t.rolling_resistance * self.mass() * 9.8 * self.vehicle.wheels_in_contact() as f64 / 4.0;
         gw.world.add_force(id, arr(scale(-lv.limit_length(1.0), rolling)));
+        self.apply_deep_snow_drag(gw);
+        let (t, id) = (&self.tuning, self.id);
         let v2 = lv.length_squared() as f64;
         let basis = self.vehicle.transform.basis;
         let down = -basis.column(1);
@@ -486,6 +538,54 @@ impl Car {
         let rear = scale(scale(down, v2), t.downforce_rear);
         gw.world.add_force_at(id, arr(front), arr(basis.xform(self.front_axle)));
         gw.world.add_force_at(id, arr(rear), arr(basis.xform(self.rear_axle)));
+        self.apply_crosswind(gw, delta);
+    }
+
+    /// Deep-snow bog, per wheel at its contact, weighted by how far off the road that wheel is.
+    fn apply_deep_snow_drag(&mut self, gw: &mut GodotWorld) {
+        let drag = self.tuning.deep_snow_drag;
+        let n = self.vehicle.wheels.len();
+        if drag <= 0.0 || n == 0 {
+            return;
+        }
+        let per_wheel = drag / n as f64;
+        let origin = self.vehicle.transform.origin;
+        let (lv, av) = (self.vehicle.linear_velocity, self.vehicle.angular_velocity);
+        for &i in self.drivetrain.live_contacts() {
+            let c = &self.drivetrain.contacts[i];
+            let offset = c.cp - origin;
+            let f = engine_sim::drivetrain::deep_snow_force(lv, av, offset, c.road_weight, per_wheel);
+            if f != Vec3::ZERO {
+                gw.world.add_force_at(self.id, arr(f), arr(offset));
+            }
+        }
+    }
+
+    /// The storm's lateral push: fixed world heading, stronger the more broadside the car is.
+    fn apply_crosswind(&mut self, gw: &mut GodotWorld, delta: f64) {
+        let Some(w) = self.wind else { return };
+        let lv = self.vehicle.linear_velocity;
+        self.wind_odometer += ((lv.x * lv.x + lv.z * lv.z) as f64).sqrt() * delta;
+        let magnitude = wind_magnitude(self.wind_odometer, w.seed, w.strength, w.gust, self.tuning.crosswind_gust_wavelength_m);
+        let rad = w.dir_deg.to_radians();
+        let dir = Vec3::new(rad.cos() as f32, 0.0, rad.sin() as f32);
+        let nose_on = self.tuning.crosswind_nose_on_fraction;
+        let exposure = nose_on + (1.0 - nose_on) * (dir.dot(self.vehicle.transform.basis.column(0)) as f64).abs();
+        gw.world.add_force(self.id, arr(scale(dir, magnitude * exposure)));
+    }
+
+    /// `car.gd reset_to`: queue a teleport applied after the next step, zero motion and release the parking hold.
+    pub fn reset_to(&mut self, gw: &mut GodotWorld, xform: Transform3D) {
+        gw.world.set_active(self.id, true);
+        gw.world.set_body_state(self.id, arr(xform.origin), quat_from_basis(&xform.basis), [0.0; 3], [0.0; 3]);
+        self.pending_reset = Some(xform);
+        self.suppress_impact_frames = 2;
+        self.steering = 0.0;
+        self.hold_anchor_set = false;
+        self.drivetrain.rear_omega = 0.0;
+        self.drivetrain.front_omega.iter_mut().for_each(|o| *o = 0.0);
+        self.drivetrain.engine.reset();
+        self.vehicle.sync(gw);
     }
 
     fn counter_steer_speed(&self) -> f64 {
@@ -577,6 +677,12 @@ impl Car {
     /// What follows the Jolt step: `car.gd _integrate_forces` (impact damage, regen, thermal) then the suspension sync.
     pub fn after_step(&mut self, gw: &mut GodotWorld, mut trees: Option<&mut Trees>) {
         let mut s = gw.world.body_state(self.id);
+        if let Some(x) = self.pending_reset.take() {
+            gw.world.set_body_state(self.id, arr(x.origin), quat_from_basis(&x.basis), [s[7], s[8], s[9]], [s[10], s[11], s[12]]);
+            self.suppress_impact_frames = 2;
+            self.vehicle.sync(gw);
+            return;
+        }
         let mut state_lv = Vec3::new(s[7], s[8], s[9]);
         if let Some(trees) = trees.as_deref_mut() {
             if let Some(v) = self.react_to_trees(gw, trees, state_lv) {
@@ -672,9 +778,9 @@ impl Car {
             "_hold_anchor_set": self.hold_anchor_set,
             "_hold_anchor_yaw": self.hold_anchor_yaw,
             "_suppress_impact_frames": self.suppress_impact_frames,
-            "_pending_reset": false,
-            "_wind_odometer": 0.0,
-            "_wind_gust": 0.0,
+            "_pending_reset": self.pending_reset.is_some(),
+            "_wind_odometer": self.wind_odometer,
+            "_wind_gust": self.wind.map_or(0.0, |w| w.gust),
             "_wind_id": self.weather,
             "controls_locked": self.controls_locked,
             "handbrake_locked": self.handbrake_locked,

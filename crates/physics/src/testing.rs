@@ -95,6 +95,28 @@ pub fn baseline_car() -> CarConfig {
     car
 }
 
+/// A `car_setup.json`-shaped value for a synthetic car: body, hull and wheel geometry come from `car`, every other tunable from `template` (a recorded setup, so tests never name a catalogue car).
+pub fn synthetic_setup(car: &CarConfig, template: &serde_json::Value) -> serde_json::Value {
+    use serde_json::json;
+    let mut s = template.clone();
+    let [hx, hy, hz] = car.body.map(|v| v * 0.5);
+    let corners: Vec<[f32; 3]> = [-1.0f32, 1.0].iter().flat_map(|&x| [-1.0f32, 1.0].iter().flat_map(move |&y| [-1.0f32, 1.0].iter().map(move |&z| [x * hx, y * hy, z * hz]))).collect();
+    s["body"]["mass"] = json!(car.mass);
+    s["body"]["shapes"] = json!([{"class": "ConvexPolygonShape3D", "points": corners}]);
+    s["body"]["center_of_mass"] = json!([0.0, -0.2, 0.0]);
+    s["drive_mode"] = json!(car.drive_mode);
+    let hp = car.wheel_hardpoints();
+    for (i, w) in s["wheels"].as_array_mut().unwrap().iter_mut().enumerate() {
+        w["hardpoint"] = json!([hp[i][0], 0.05, hp[i][1]]);
+        let p = &mut w["props"];
+        p["wheel_radius"] = json!(car.wheel_radius);
+        p["suspension_travel"] = json!(car.suspension_travel);
+        p["wheel_rest_length"] = json!(car.suspension_travel);
+        p["suspension_stiffness"] = json!(car.suspension_stiffness);
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
