@@ -3,3 +3,9 @@ name = "terrain"
 version = "0.1.0"
 edition = "2021"
 publish = false
+
+[dependencies]
+gdcompat = { path = "../gdcompat" }
+level = { path = "../level" }
+assets = { path = "../assets" }
+serde_json = { version = "=1.0.149", features = ["float_roundtrip"] }

@@ -20,7 +20,7 @@ static func export(dir: String) -> PackedStringArray:
 	LevelStreamer.on_chunk_built = func(level: int, coord: Vector2i, n: int, mask: int, arrays: Array) -> void:
 		var at := "%d,%d,%d" % [level, coord.x, coord.y]
 		current[at] = "%s,%d" % [at, mask]
-		chunks[current[at]] = [level, coord, n, mask, arrays]
+		chunks[current[at]] = [level, coord, n, mask, arrays.map(func(a): return a.duplicate() if a != null else a)]
 	GroundCover.on_layer_built = func(t: Vector2i, key: String, far: bool, buf: PackedFloat32Array, mesh: ArrayMesh) -> void:
 		cover["%d,%d,%s,%s" % [t.x, t.y, key, far]] = [t, key, far, buf]
 		tufts["%s,%s" % [key, far]] = [key, far, mesh]

@@ -25,6 +25,11 @@ extends RefCounted
 
 const SPIN_SUBSTEPS := 8
 
+# Off by default. When valid, step() calls it once at the end with (drivetrain, [delta, throttle, brake,
+# handbrake, declutch], snapshot before, snapshot after, [[force, offset], ...] it applied), which is how
+# benchmark/parity_out.gd records the drivetrain for the Rust port. Nothing else reads it.
+static var on_step := Callable()
+
 # ABS release-scale groupings (see _abs_release_scale): which wheels' abs_active
 # latches count when deciding whether to release a given brake-torque figure.
 enum { ABS_GROUP_REAR, ABS_GROUP_FRONT, ABS_GROUP_ALL }
@@ -220,6 +225,9 @@ func step(delta: float, throttle: float, brake: float, handbrake: bool, declutch
 	var cfg: GameConfig = car.config
 	readouts.clear()
 	var r := cfg.wheel_radius
+	var hooked := on_step.is_valid()
+	var before: Dictionary = snapshot() if hooked else {}
+	var applied_forces := []
 
 	# Per-wheel contact context, fixed for the whole tick (chassis state is
 	# held constant across substeps; only the spin states evolve). Filled into the
@@ -398,6 +406,9 @@ func step(delta: float, throttle: float, brake: float, handbrake: bool, declutch
 		var rolled_offset: Vector3 = (offset - vertical) + vertical * cfg.wheel_roll_influence
 		car.apply_force(long_force, rolled_offset)
 		car.apply_force(lat_force, rolled_offset)
+		if hooked:
+			applied_forces.append([long_force, rolled_offset])
+			applied_forces.append([lat_force, rolled_offset])
 		# Recorded unconditionally (NOT behind publish_readouts): the tire-mark opacity
 		# reads this every tick in every build, exactly like slip_use. The debug overlay's
 		# `applied` is the same vector, so the readout and the marks cannot disagree.
@@ -415,6 +426,8 @@ func step(delta: float, throttle: float, brake: float, handbrake: bool, declutch
 
 	for wheel in hardpoints:
 		spin_angle[wheel] = fmod(spin_angle[wheel] + _omega_of(wheel) * delta, TAU)
+	if hooked:
+		on_step.call(self, [delta, throttle, brake, handbrake, declutch], before, snapshot(), applied_forces)
 	_update_visuals()
 
 

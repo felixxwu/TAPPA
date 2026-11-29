@@ -286,6 +286,8 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 name = "engine_sim"
 version = "0.1.0"
 dependencies = [
+ "gdcompat",
+ "level",
  "serde_json",
 ]
 
@@ -725,11 +727,13 @@ name = "parity"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "engine_sim",
  "gdcompat",
  "level",
  "physics",
  "serde_json",
  "synth",
+ "terrain",
 ]
 
 [[package]]
@@ -1076,6 +1080,12 @@ dependencies = [
 [[package]]
 name = "terrain"
 version = "0.1.0"
+dependencies = [
+ "assets",
+ "gdcompat",
+ "level",
+ "serde_json",
+]
 
 [[package]]
 name = "thiserror"

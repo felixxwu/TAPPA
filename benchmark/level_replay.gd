@@ -73,6 +73,8 @@ var _car_trace: FileAccess
 var _camera_path := ""  # --camera-out=<file>: a golden run writes the camera and car pose per tick (tools/neutral_camera.gd)
 var _camera_rows := PackedFloat32Array()
 var _car_rows := PackedFloat32Array()
+var _parity_dir := ""  # --parity-out=<dir>: records the drivetrain steps for the Rust parity test (benchmark/parity_out.gd)
+var _parity: ParityOut
 var _events_path := ""  # --events=<file>: a golden run writes GameTrace events, audio rows and the final save
 var _events: FileAccess
 var _game_script: Array = []  # --game-script=<json>: [{tick, do, args}] run through GameTrace.act
@@ -137,6 +139,8 @@ func _ready() -> void:
 			_car_trace_path = arg.get_slice("=", 1)
 		elif arg.begins_with("--camera-out="):
 			_camera_path = arg.get_slice("=", 1)
+		elif arg.begins_with("--parity-out="):
+			_parity_dir = arg.get_slice("=", 1)
 		elif arg.begins_with("--events="):
 			_events_path = arg.get_slice("=", 1)
 		elif arg.begins_with("--game-script="):
@@ -238,6 +242,12 @@ func _ready() -> void:
 	if _events != null:
 		_events.store_line(JSON.stringify(_golden_header(), "", true, true))
 		GameTrace.listen()
+	if _parity_dir != "":
+		DirAccess.make_dir_recursive_absolute(_parity_dir)
+		_parity = ParityOut.new(_parity_dir, _car, _level.get_node("Level"))
+		if not _parity.start():
+			get_tree().quit(1)
+			return
 	_started = true
 
 
@@ -660,6 +670,8 @@ func _finish() -> void:
 	if _car_trace != null:
 		_car_trace.close()
 		print("level replay: car trace written to %s" % _car_trace_path)
+	if _parity != null:
+		_parity.stop()
 	if _events != null:
 		_events_tick(_tick)  # what the last tick did
 		_events.store_line(JSON.stringify({"tick": _tick, "kind": "final_save", "save": GameTrace.final_save()}, "", true, true))

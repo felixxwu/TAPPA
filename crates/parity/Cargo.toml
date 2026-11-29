@@ -12,3 +12,5 @@ synth = { path = "../synth" }
 level = { path = "../level" }
 assets = { path = "../assets" }
 physics = { path = "../physics" }
+terrain = { path = "../terrain" }
+engine_sim = { path = "../engine_sim" }

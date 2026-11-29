@@ -6,3 +6,5 @@ publish = false
 
 [dependencies]
 serde_json = "1"
+gdcompat = { path = "../gdcompat" }
+level = { path = "../level" }

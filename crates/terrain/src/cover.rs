@@ -1,0 +1,195 @@
+//! The ground-cover reads the terrain build needs, ported from `ground_cover.gd`: the cover raster, tints, bush shade and the biome mask.
+
+use assets::level_json::{base64_to_raw, decode_cover as decode_webp};
+use gdcompat::Color;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+
+pub const TINT_GAIN: f64 = 2.0;
+pub const BIOME_CELL: f64 = 10.0;
+pub const BIOME_SNOW: u8 = 1;
+
+pub fn decode_cover(d: &Value) -> Vec<u8> {
+    if d["coverWebp"].is_string() {
+        return decode_webp(d).unwrap_or_default();
+    }
+    if let Some(s) = d["coverRle"].as_str() {
+        let size = d["size"].as_f64().unwrap_or(600.0) as i64;
+        return rle_decode(&base64_to_raw(s).unwrap_or_default(), (size * size) as usize);
+    }
+    d["cover"].as_str().map(|s| base64_to_raw(s).unwrap_or_default()).unwrap_or_default()
+}
+
+pub fn rle_decode(b: &[u8], length: usize) -> Vec<u8> {
+    let mut out = vec![0u8; length];
+    let (mut i, mut o) = (0, 0);
+    while i < b.len() {
+        let t = b[i];
+        i += 1;
+        let (mut n, mut shift, mut v) = (0usize, 0, 128u8);
+        while v & 128 != 0 {
+            v = b.get(i).copied().unwrap_or(0);
+            i += 1;
+            n |= ((v & 127) as usize) << shift;
+            shift += 7;
+        }
+        for k in 0..n {
+            if let Some(slot) = out.get_mut(o + k) {
+                *slot = t;
+            }
+        }
+        o += n;
+    }
+    out
+}
+
+pub fn decode_biome(d: &Value, size: f64) -> Vec<u8> {
+    let Some(s) = d["biomeRle"].as_str() else { return Vec::new() };
+    let n = (size / BIOME_CELL).ceil() as usize;
+    rle_decode(&base64_to_raw(s).unwrap_or_default(), n * n)
+}
+
+fn layers<'a>(kinds: &'a Value, id: &str) -> Vec<&'a Value> {
+    kinds[id].as_array().map(|a| a.iter().collect()).unwrap_or_default()
+}
+
+fn kind_ids(kinds: &Value) -> Vec<&String> {
+    kinds.as_object().map(|o| o.keys().collect()).unwrap_or_default()
+}
+
+pub fn tints(kinds: &Value) -> HashMap<i64, Color> {
+    let mut out = HashMap::new();
+    for id in kind_ids(kinds) {
+        let (mut sum, mut w) = ([0.0f32; 3], 0.0f64);
+        for layer in layers(kinds, id) {
+            let recipe = &layer[0];
+            let d = layer[1].as_f64().unwrap_or(0.0);
+            let base = Color::html(recipe["base"].as_str().unwrap_or(""));
+            let tip = Color::html(recipe["tip"].as_str().unwrap_or(""));
+            let mix = |a: f32, b: f32| (a + b) * 0.5 * d as f32;
+            sum[0] += mix(base.r, tip.r);
+            sum[1] += mix(base.g, tip.g);
+            sum[2] += mix(base.b, tip.b);
+            w += d;
+        }
+        if w > 0.0 {
+            let c = |v: f32| (v as f64 / w) as f32;
+            out.insert(id.parse().unwrap_or(0), Color { r: c(sum[0]), g: c(sum[1]), b: c(sum[2]), a: 1.0 });
+        }
+    }
+    out
+}
+
+pub fn bush_ids(kinds: &Value) -> HashSet<i64> {
+    let mut out = HashSet::new();
+    for id in kind_ids(kinds) {
+        if layers(kinds, id).iter().any(|l| l[0].get("bushRadius").is_some()) {
+            out.insert(id.parse().unwrap_or(0));
+        }
+    }
+    out
+}
+
+pub fn hash2(x: i64, y: i64, s: i64) -> f64 {
+    const M: i64 = 0xFFFF_FFFF;
+    let mut h = (x.wrapping_mul(374761393) ^ y.wrapping_mul(668265263) ^ s.wrapping_mul(2147483647)) & M;
+    h = ((h ^ (h >> 13)).wrapping_mul(1274126177)) & M;
+    ((h ^ (h >> 16)) & M) as f64 / 4294967296.0
+}
+
+pub fn cover_id(cov: &[u8], grid: i64, x: f64, z: f64) -> i64 {
+    let half = grid as f64 / 2.0;
+    let (hx, hz) = ((x * 2.0).floor() as i64, (z * 2.0).floor() as i64);
+    let cx = (x + half + (hash2(hx, hz, 901) - 0.5) * 1.2).floor() as i64;
+    let cz = (z + half + (hash2(hx, hz, 902) - 0.5) * 1.2).floor() as i64;
+    if cx < 0 || cz < 0 || cx >= grid || cz >= grid {
+        return 0;
+    }
+    cov.get((cz * grid + cx) as usize).copied().unwrap_or(0) as i64
+}
+
+pub fn bush_shade(cov: &[u8], grid: i64, ids: &HashSet<i64>, x: f64, z: f64, strength: f64) -> f64 {
+    if cov.is_empty() || ids.is_empty() {
+        return 1.0;
+    }
+    if ids.contains(&cover_id(cov, grid, x, z)) {
+        1.0 - strength
+    } else {
+        1.0
+    }
+}
+
+pub fn ground_multiplier(cov: &[u8], grid: i64, tints: &HashMap<i64, Color>, x: f64, z: f64) -> Color {
+    let white = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+    if cov.is_empty() {
+        return white;
+    }
+    let Some(t) = tints.get(&cover_id(cov, grid, x, z)) else { return white };
+    let gain = |c: f32| (c as f64 * TINT_GAIN).min(1.5) as f32;
+    Color { r: gain(t.r), g: gain(t.g), b: gain(t.b), a: 1.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rle_expands_runs_and_ignores_overflow() {
+        assert_eq!(rle_decode(&[7, 3, 9, 2], 5), vec![7, 7, 7, 9, 9]);
+        assert_eq!(rle_decode(&[7, 5], 3), vec![7, 7, 7]);
+    }
+
+    #[test]
+    fn rle_reads_multi_byte_run_lengths() {
+        let out = rle_decode(&[4, 0x80 | 1, 1], 129);
+        assert!(out.iter().all(|&v| v == 4));
+    }
+
+    #[test]
+    fn hash2_is_a_unit_fraction_and_depends_on_every_input() {
+        let h = hash2(3, -4, 901);
+        assert!((0.0..1.0).contains(&h));
+        assert_eq!(h, hash2(3, -4, 901));
+        assert_ne!(h, hash2(3, -4, 902));
+        assert_ne!(h, hash2(4, -4, 901));
+    }
+
+    #[test]
+    fn cover_id_is_zero_off_the_grid_and_the_cell_value_on_it() {
+        let cov = vec![5u8; 16];
+        assert_eq!(cover_id(&cov, 4, 100.0, 0.0), 0);
+        assert_eq!(cover_id(&cov, 4, -100.0, 0.0), 0);
+        assert_eq!(cover_id(&cov, 4, 0.0, 0.0), 5);
+    }
+
+    #[test]
+    fn tints_average_the_layers_by_density_and_bush_ids_need_a_radius() {
+        let kinds: Value = serde_json::from_str(
+            r##"{"1":[[{"base":"#ff0000","tip":"#ff0000","bushRadius":0.5},1]],"2":[[{"base":"#000000","tip":"#000000"},0]]}"##,
+        )
+        .unwrap();
+        let t = tints(&kinds);
+        assert_eq!(t[&1].r, 1.0);
+        assert_eq!(t[&1].g, 0.0);
+        assert!(!t.contains_key(&2));
+        assert_eq!(bush_ids(&kinds), HashSet::from([1]));
+    }
+
+    #[test]
+    fn ground_is_white_off_cover_and_tint_is_gained_and_capped() {
+        let tints = HashMap::from([(5, Color { r: 0.25, g: 1.0, b: 0.0, a: 1.0 })]);
+        let on = ground_multiplier(&[5u8; 16], 4, &tints, 0.0, 0.0);
+        assert_eq!((on.r, on.g, on.b), (0.5, 1.5, 0.0));
+        let off = ground_multiplier(&[0u8; 16], 4, &tints, 0.0, 0.0);
+        assert_eq!((off.r, off.g, off.b), (1.0, 1.0, 1.0));
+        assert_eq!(ground_multiplier(&[], 4, &tints, 0.0, 0.0).r, 1.0);
+    }
+
+    #[test]
+    fn bush_shade_darkens_only_under_bush_cover() {
+        let ids = HashSet::from([5]);
+        assert_eq!(bush_shade(&[5u8; 16], 4, &ids, 0.0, 0.0, 0.25), 0.75);
+        assert_eq!(bush_shade(&[1u8; 16], 4, &ids, 0.0, 0.0, 0.25), 1.0);
+        assert_eq!(bush_shade(&[], 4, &ids, 0.0, 0.0, 0.25), 1.0);
+    }
+}
