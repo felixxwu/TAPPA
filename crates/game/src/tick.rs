@@ -1,6 +1,6 @@
 //! `Game::tick`: the call list of one physics tick, in the order the Godot nodes ran (Phase 1.1 audit).
 
-use crate::trace::{self, CarTrace};
+use crate::trace::{self, ActHost, CarTrace};
 use crate::Game;
 use physics::car::CarInput;
 use physics::vehicle::{arr, quat_from_basis};
@@ -36,18 +36,35 @@ impl TickInput {
 
 impl Game {
     /// Advances the game one physics tick. A paused game does nothing; `present` and the UI still run.
+    ///
+    /// The call list is `tools/parity/tick_order.gd`'s: the replay node (priority -100), then every node
+    /// of `level_view.tscn` with a `_physics_process`, all at priority 0, in tree order. Each stub names its node.
     pub fn tick(&mut self, input: &TickInput) {
         if self.paused {
             return;
         }
         let tick = self.tick_no;
-        // level_replay.gd _play_tick (priority -100): the recorded pose, written before the car moves
-        self.feed_pose(tick as usize);
-        // VehicleBody3D (Car.tick): _physics_process, bush step, the physics step, after_step
-        self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
-        // streamer.apply_finished(): not ported yet (WP8)
-        // game_trace.gd read / diff
         self.trace_tick(tick);
+        self.run_script(tick);
+        self.feed_pose(tick as usize);
+        self.node_level_view();
+        self.stream_world();
+        self.felled.step(1.0 / 60.0);
+        self.node_bush_fields();
+        self.node_spectators();
+        self.node_level_map();
+        self.node_car(input);
+        self.node_wheel_force_debug();
+        self.node_chase_camera();
+        self.node_wheel_particles();
+        self.node_dust_puffs();
+        self.node_engine_smoke();
+        self.node_tire_marks();
+        self.node_exhaust_flames();
+        self.node_car_lamps();
+        self.node_car_shadow();
+        self.node_level_weather();
+        self.node_road_recovery();
         self.tick_no += 1;
     }
 
@@ -70,6 +87,7 @@ impl Game {
         self.car.vehicle.sync(&mut self.world);
     }
 
+    /// `level_replay.gd` `_events_tick`: the state as the previous tick left it, diffed and tagged with this tick; tick 0 only sets the baseline.
     fn trace_tick(&mut self, tick: i64) {
         let e = &self.car.drivetrain.engine;
         self.trace_state.car = Some(CarTrace {
@@ -82,10 +100,94 @@ impl Game {
             misfires: e.misfire_count,
             limiter_cuts: e.limiter_cut_count,
         });
-        let now = trace::read(&self.trace_state);
+        let now = trace::read(&self.profile, &self.trace_state);
         if let Some(prev) = &self.prev {
             self.events.extend(trace::diff(prev, &now, tick));
         }
         self.prev = Some(now);
+    }
+
+    /// `GameTrace.act` for every scripted step due this tick, after the event diff.
+    fn run_script(&mut self, tick: i64) {
+        while let Some(step) = self.script.get(self.script_step).cloned() {
+            let at = step["tick"].as_i64().unwrap_or(0);
+            if at > tick {
+                break;
+            }
+            if at == tick {
+                if let Err(e) = trace::act(self, &step) {
+                    panic!("{e}");
+                }
+            }
+            self.script_step += 1;
+        }
+    }
+
+    /// `level_view.gd`: the delivery check, cargo mass, snow grip. Not ported.
+    fn node_level_view(&mut self) {}
+
+    /// `bush_field.gd` (one per cover tile): runs inside `Car::tick` here.
+    fn node_bush_fields(&mut self) {}
+
+    /// `level_spectators.gd`: steps the crowd groups. Not ported.
+    fn node_spectators(&mut self) {}
+
+    /// `level_map.gd` (the map page's discovery update). Not ported.
+    fn node_level_map(&mut self) {}
+
+    /// `car.gd` (the VehicleBody3D): its `_physics_process`, the bush step, the physics step, `after_step`.
+    fn node_car(&mut self, input: &TickInput) {
+        self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
+    }
+
+    /// `wheel_force_debug.gd`: the debug overlay; never ported.
+    fn node_wheel_force_debug(&mut self) {}
+
+    /// `chase_camera.gd`. Not ported into the tick yet.
+    fn node_chase_camera(&mut self) {}
+
+    /// `wheel_particles.gd`. Not ported.
+    fn node_wheel_particles(&mut self) {}
+
+    /// `dust_puffs.gd` (tick side). Not ported; the renderer steps its own copy per frame.
+    fn node_dust_puffs(&mut self) {}
+
+    /// `engine_smoke.gd`. Not ported.
+    fn node_engine_smoke(&mut self) {}
+
+    /// `tire_marks.gd` (tick side). Not ported; the renderer steps its own copy per frame.
+    fn node_tire_marks(&mut self) {}
+
+    /// `exhaust_flames.gd`. Not ported.
+    fn node_exhaust_flames(&mut self) {}
+
+    /// `car_lamps.gd`. Not ported.
+    fn node_car_lamps(&mut self) {}
+
+    /// `car_shadow.gd`. Not ported.
+    fn node_car_shadow(&mut self) {}
+
+    /// `level_weather.gd`. Not ported.
+    fn node_level_weather(&mut self) {}
+
+    /// `road_recovery.gd`. Not ported.
+    fn node_road_recovery(&mut self) {}
+}
+
+impl ActHost for Game {
+    fn start_delivery(&mut self, _teleport: usize, _delivery: usize) {}
+    fn buy_part(&mut self, _shop: usize, _item: usize) {}
+    fn buy_car(&mut self, _shop: usize, _item: usize) {}
+
+    fn set_rally(&mut self, name: &str) {
+        self.trace_state.rally = name.to_string();
+    }
+
+    fn set_money(&mut self, amount: i64) {
+        self.profile.money = amount;
+    }
+
+    fn wreck(&mut self, hp: f64) {
+        self.car.damage.apply_loss(hp);
     }
 }

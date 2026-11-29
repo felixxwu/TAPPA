@@ -236,3 +236,86 @@ fn the_recorded_hafren_drive_decodes() {
     assert!(!rec.is_empty());
     assert_eq!(rec.ticks.len() % STRIDE, 0);
 }
+
+fn quiet_game() -> Option<Game> {
+    let (gw, car) = flat_car()?;
+    Some(Game::new(gw, car))
+}
+
+#[test]
+fn a_change_made_during_a_tick_is_reported_at_the_next_tick() {
+    let Some(mut game) = quiet_game() else { return };
+    game.profile.money = 10;
+    game.tick(&TickInput::default());
+    assert!(game.events.is_empty(), "tick 0 only sets the baseline");
+    game.profile.money = 25;
+    game.tick(&TickInput::default());
+    assert_eq!(kinds(&game.events), ["money"]);
+    assert_eq!(game.events[0].tick, 1);
+}
+
+#[test]
+fn a_scripted_step_runs_after_the_diff_so_its_effect_shows_a_tick_later() {
+    let Some(mut game) = quiet_game() else { return };
+    game.script = vec![json!({"tick": 2, "do": "money", "args": {"amount": 50}})];
+    for _ in 0..3 {
+        game.tick(&TickInput::default());
+    }
+    assert!(game.events.is_empty(), "the step ran during tick 2, after tick 2's diff");
+    game.tick(&TickInput::default());
+    assert_eq!(kinds(&game.events), ["money"]);
+    assert_eq!(game.events[0].tick, 3);
+    assert_eq!(game.profile.money, 50);
+}
+
+#[test]
+fn the_snapshot_reads_money_cars_and_parts_from_the_profile() {
+    let mut profile = game::Profile::default();
+    profile.money = 70;
+    profile.cars = vec![json!("a")];
+    let now = trace::read(&profile, &Default::default());
+    assert_eq!(now["money"], 70);
+    assert_eq!(now["cars"], json!(["a"]));
+}
+
+#[test]
+fn loading_garbage_level_files_is_an_error_not_a_panic() {
+    let Some(setup) = std::fs::read(parity::reference("car_setup.json").unwrap_or_default()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return };
+    let catalogue = config::Catalogue::authored();
+    let authored = config::Config::defaults();
+    let mut cfg = authored.clone();
+    let car = catalogue.apply_car(&mut cfg, &authored, 0).with_geometry(setup["wheels"].clone(), setup["body"].clone());
+    let files = game::LevelFiles { bake: b"nope", level: b"{}", buildings: b"" };
+    assert!(Game::load(&files, cfg, &car, game::Spawn { pos: [0.0; 3], rot: [0.0, 0.0, 0.0, 1.0] }, 1).is_err());
+}
+
+#[test]
+fn the_loaded_level_holds_the_car_up_and_builds_its_own_ground() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let read = |p: &str| std::fs::read(format!("{root}/{p}")).ok();
+    let (Some(setup_path), Some(bake), Some(level), Some(buildings), Some(rec)) = (
+        parity::reference("car_setup.json"),
+        read("tools/levels/hafren_5km.bake.bin"),
+        read("tools/levels/hafren_5km.json"),
+        read("tools/levels/hafren_5km.buildings.bin"),
+        read("benchmark/runs/hafren.rec"),
+    ) else {
+        return;
+    };
+    let setup: Value = serde_json::from_slice(&std::fs::read(setup_path).unwrap()).unwrap();
+    let rec = Recording::parse(&rec).unwrap();
+    let catalogue = config::Catalogue::authored();
+    let authored = config::Config::defaults();
+    let mut cfg = authored.clone();
+    let car = catalogue.apply_car(&mut cfg, &authored, 0).with_geometry(setup["wheels"].clone(), setup["body"].clone());
+    let first = rec.pose(0).unwrap();
+    let spawn = game::Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
+    let start_y = spawn.pos[1];
+    let mut game = Game::load(&game::LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).unwrap();
+    assert!(game.level.as_ref().unwrap().ground.len() > 0);
+    for _ in 0..180 {
+        game.tick(&TickInput::default());
+    }
+    let y = game.car.vehicle.transform.origin.y;
+    assert!((y - start_y).abs() < 3.0, "the car should rest on the streamed ground, not fall: {start_y} -> {y}");
+}

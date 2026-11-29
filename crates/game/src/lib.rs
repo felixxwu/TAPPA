@@ -9,17 +9,23 @@ pub mod streamer;
 pub mod trace;
 pub mod trees;
 pub mod log_piles;
+pub mod profile;
 pub mod world;
 
+mod load;
 mod tick;
 
 pub use events::GameEvent;
+pub use load::{LevelFiles, LevelState, Spawn};
+pub use profile::Profile;
 pub use tick::{TickInput, ACTIONS};
 
+use camera::{CameraManager, ChaseCamera};
+use config::Config;
 use engine_sim::surface::Surface;
 use physics::bushes::Bushes;
 use physics::car::Car;
-use physics::static_world::Trees;
+use physics::static_world::{Fences, Trees};
 use physics::world::GodotWorld;
 
 /// Everything one run of the game holds. Systems that are not ported yet are absent, not stubbed with fake state.
@@ -29,6 +35,17 @@ pub struct Game {
     pub surface: Option<Box<dyn Surface>>,
     pub trees: Option<Trees>,
     pub bushes: Option<Bushes>,
+    pub fences: Option<Fences>,
+    pub streamer: Option<streamer::Streamer>,
+    pub level: Option<LevelState>,
+    pub felled: trees::Felled,
+    pub crowd: Vec<crowd::Group>,
+    pub chase: Option<ChaseCamera>,
+    pub cameras: Option<CameraManager>,
+    pub config: Config,
+    pub profile: Profile,
+    pub script: Vec<serde_json::Value>,
+    pub(crate) script_step: usize,
     pub tick_no: i64,
     pub paused: bool,
     pub events: Vec<GameEvent>,
@@ -40,6 +57,6 @@ pub struct Game {
 
 impl Game {
     pub fn new(world: GodotWorld, car: Car) -> Game {
-        Game { world, car, surface: None, trees: None, bushes: None, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), prev: None }
+        Game { world, car, surface: None, trees: None, bushes: None, fences: None, streamer: None, level: None, felled: Default::default(), crowd: Vec::new(), chase: None, cameras: None, config: Config::defaults(), profile: Profile::default(), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), prev: None }
     }
 }

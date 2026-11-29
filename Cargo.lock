@@ -108,6 +108,7 @@ dependencies = [
  "android_logger",
  "assets",
  "bytemuck",
+ "config",
  "game",
  "glam",
  "level",

@@ -103,7 +103,8 @@ impl Trees {
     /// Builds the tiles within `collision_m` of the car and drops those past twice that.
     pub fn update(&mut self, gw: &mut GodotWorld, x: f32, z: f32) {
         let near = self.params.collision_m;
-        let far: Vec<usize> = self.tiles.keys().copied().filter(|&i| self.distance_to(i, x, z) > near * 2.0).collect();
+        let mut far: Vec<usize> = self.tiles.keys().copied().filter(|&i| self.distance_to(i, x, z) > near * 2.0).collect();
+        far.sort_unstable();
         for i in far {
             gw.remove(self.tiles.remove(&i).unwrap().body);
         }
@@ -237,11 +238,13 @@ impl Fences {
             let dz = (oz - z).max(z - (oz + CHUNK_M)).max(0.0);
             (dx * dx + dz * dz).sqrt()
         };
-        let far: Vec<(i32, i32)> = self.live.keys().copied().filter(|k| dist(k) > FENCE_REACH_M * 2.0).collect();
+        let mut far: Vec<(i32, i32)> = self.live.keys().copied().filter(|k| dist(k) > FENCE_REACH_M * 2.0).collect();
+        far.sort_unstable();
         for k in far {
             gw.remove(self.live.remove(&k).unwrap());
         }
-        let near: Vec<(i32, i32)> = self.chunks.keys().copied().filter(|k| dist(k) <= FENCE_REACH_M && !self.live.contains_key(k)).collect();
+        let mut near: Vec<(i32, i32)> = self.chunks.keys().copied().filter(|k| dist(k) <= FENCE_REACH_M && !self.live.contains_key(k)).collect();
+        near.sort_unstable();
         for k in near {
             let id = gw.add_static(&Shape::compound_boxes(&self.chunks[&k]), [0.0; 3], 1, 1);
             self.live.insert(k, id);

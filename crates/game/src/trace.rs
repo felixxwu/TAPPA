@@ -1,6 +1,7 @@
 //! Port of `benchmark/game_trace.gd`: snapshot the game's state, turn two snapshots into events, same keys and order.
 
 use crate::events::{same, GameEvent};
+use crate::profile::Profile;
 use serde_json::{json, Map, Value};
 
 /// Keys stamped from the real clock, so they differ every run.
@@ -19,14 +20,11 @@ pub struct CarTrace {
     pub limiter_cuts: i64,
 }
 
-/// What `GameTrace.read` collects. `discovery_hash` is the MD5 hex of the discovery grid, computed by the caller.
+/// The half of `GameTrace.read` that is not the profile. `discovery_hash` is the MD5 hex of the discovery grid, computed by the caller.
 #[derive(Default)]
 pub struct TraceState {
-    pub money: i64,
     pub delivery: Value,
     pub done: Vec<Value>,
-    pub cars: Vec<Value>,
-    pub parts: Value,
     pub weather: String,
     pub weather_setting: String,
     pub discovered: i64,
@@ -41,9 +39,9 @@ pub fn discovered_count(grid: &[u8]) -> i64 {
     grid.iter().filter(|&&c| c != 0).count() as i64
 }
 
-pub fn read(s: &TraceState) -> Value {
+pub fn read(profile: &Profile, s: &TraceState) -> Value {
     let mut now = json!({
-        "money": s.money, "delivery": s.delivery, "done": s.done, "cars": s.cars, "parts": s.parts,
+        "money": profile.money, "delivery": s.delivery, "done": s.done, "cars": profile.cars, "parts": profile.parts,
         "weather": s.weather, "weather_setting": s.weather_setting, "discovered": s.discovered,
         "discovery_hash": s.discovery_hash, "rally": s.rally, "beeps": s.beeps,
     });

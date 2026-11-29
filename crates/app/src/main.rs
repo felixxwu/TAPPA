@@ -58,7 +58,7 @@ mod native {
             (viewer::replay(&gpu, &mut world, None, &opts).await, "camera-path")
         } else {
             let d = GameFiles::default();
-            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup) };
+            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels) };
             game_loop::replay_auto(&gpu, &mut world, &files, None, &opts).await
         };
         let label = args.value("label").unwrap_or_else(|| "rust-game".into());

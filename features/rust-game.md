@@ -32,10 +32,28 @@ Each work package adds one `## <area>` section below (with Edit, never a full re
 
 `crates/game/src/`: `lib.rs` (`Game`: physics world, car, optional surface/trees/bushes, `events`, `replay`, `trace_state`), `tick.rs` (`Game::tick`, `Game::tick_replay`, `TickInput`, `ACTIONS`), `events.rs` (`GameEvent`, `same` = GDScript `==` so 100 equals 100.0), `trace.rs` (port of `benchmark/game_trace.gd`: `read`, `diff`, `audio_row`, `final_save`, `act` through the `ActHost` trait), `replay.rs` (`Recording::parse` decodes the Godot `store_var` `.rec` file, formats 1 and 2; `pose(i)`).
 
-- `tick` order: pose feed (replay only, `Game.pose_feed`), `Car::tick`, (streamer: WP8, not yet), trace diff, `tick_no += 1`. A paused game skips all of it. Events are tagged with the tick that just ran; the first tick only sets the baseline snapshot, so it emits none (check against `goldens/events.jsonl.gz` when `parity/tests/events.rs` lands).
+- `tick` order is `tools/parity/tick_order.gd`'s (see "tick order" below). Events are tagged like `level_replay.gd` `_events_tick`: `trace_tick` reads and diffs at the START of tick i (so it reports what tick i-1 changed) and tags it i; tick 0 only sets the baseline. Then `run_script` runs the due `{tick, do, args}` steps through `trace::act` (`Game` implements `ActHost`: money, rally and wreck are real, the shop and delivery steps are no-ops until those systems land). A paused game skips all of it.
 - `TickInput` is the 11-float row (10 strengths + just-pressed bitmask) and `.car()` hands it to `physics::car::CarInput` unchanged.
-- Not here yet: `Config`/`Profile` (WP2 and later), input actions (WP7 owns `src/input/`), the streamer, world statics and crowd (WP8/9). `trace::TraceState` holds the non-car half of the snapshot until those systems fill it; `discovery_hash` (MD5) is supplied by the caller until `gdcompat` has md5.
-- Tests: `crates/game/tests/game.rs` (W drives forward on flat ground, `Game::tick` equals `Car::tick` snapshot for snapshot, the event diff, `.rec` decoding). They need `car_setup.json` from the Godot exporters and skip without it.
+- `Profile` (`profile.rs`) owns money, owned cars and parts; empty until the shop, delivery and save work lands. `trace::read(&Profile, &TraceState)` builds the snapshot from it, so the trace never holds those fields itself; new save state goes in `Profile`, not `TraceState`.
+- Not here yet: settings/discovery in `Profile` (WP14-16), input actions (WP7 owns `src/input/`), the streamer, world statics and crowd (WP8/9). `trace::TraceState` holds the non-car half of the snapshot until those systems fill it; `discovery_hash` (MD5) is supplied by the caller until `gdcompat` has md5.
+- Tests: `crates/game/tests/game.rs` (event tagging and scripted steps, `Game::load` on the real level, W drives forward on flat ground, `Game::tick` equals `Car::tick` snapshot for snapshot, the event diff, `.rec` decoding). They need `car_setup.json` from the Godot exporters and skip without it.
+
+### Game::load and what Game owns
+
+`load.rs`: `Game::load(&LevelFiles { bake, level, buildings }, Config, &CarSetup, Spawn, seed)` builds the whole game headless. `Game` then owns the physics world with the static scenery (`world::scenery`, incl. log piles and the edge wall) and the car (`Car::spawn_from`), `Streamer` (its ground meshes, plus the heightfield bodies it keeps in the world: `level.ground`, added and removed in sorted coordinate order), `Trees`, `Fences`, `Bushes` (cover tiles streamed in around the car), `trees::Felled`, `crowd` groups (empty: nothing spawns them yet), `ChaseCamera` + `CameraManager`, `Config` and `Profile`. The terrain `Surface` is `Terrain.bake`. `stream_world` runs once per tick; it builds up to 2 ground jobs on the tick thread (the app can later hand `Work` to `platform::Workers`), derives the planner clock from `tick_no` (never wall time), and calls `guard_collision`. The app's `load_game` uses it with `apply_car` + `with_geometry` from `car_setup.json`, spawned at the recording's first pose.
+
+### tick order
+
+Exporter: `godot --headless --path . res://tools/parity_export.tscn -- --only=tick_order` writes `build/parity/tick_order.json`, the live `level_view.tscn` nodes that run per physics tick in Godot's call order (priority, then tree order; consecutive nodes of one script collapse into one entry with a `count`). All priorities are 0 except the replay node (-100) and an input tail node (after everything). `Game::tick` has one method per entry, in this order; a WP that ports a system fills in its stub and must not move it:
+
+1. replay node (-100): `trace_tick` (events), `run_script`, `feed_pose`
+2. `level_view.gd` (`node_level_view`: delivery check, cargo mass, snow grip). Then `stream_world` and `Felled::step`: in Godot these are frame side (`level_streamer.gd` and `level_trees.gd` run in `_process`), so they are not nodes here.
+3. `bush_field.gd` x N (`node_bush_fields`; the Rust bush step runs inside `Car::tick`)
+4. `level_spectators.gd` (`node_spectators`), 5. `level_map.gd` (`node_level_map`)
+6. `car.gd` (`node_car` = `Car::tick`), 7. `wheel_force_debug.gd` (debug only)
+8. `chase_camera.gd`, 9. `wheel_particles.gd`, 10. `dust_puffs.gd`, 11. `engine_smoke.gd`, 12. `tire_marks.gd`, 13. `exhaust_flames.gd`, 14. `car_lamps.gd`, 15. `car_shadow.gd`, 16. `level_weather.gd`, 17. `road_recovery.gd`
+
+`tire_marks` and `dust_puffs` are tick side; today `render::Effects` steps its own copies per frame.
 
 ## config (WP2: tunables, catalogues, car setup)
 
@@ -50,7 +68,7 @@ Each work package adds one `## <area>` section below (with Edit, never a full re
 `crates/app/src/`: `game_loop.rs`, `present.rs`, plus the older `viewer.rs` (camera-only viewer, kept as `--viewer` / `?viewer=1`).
 
 - `game_loop::Clock` is the fixed 60 Hz accumulator: whole ticks per frame, at most `MAX_TICKS_PER_FRAME` (8), a bigger backlog is dropped. `run_frame` runs the due ticks (none while `Sim::paused`, and the backlog is reset) then always calls `present`. `Sim` is implemented by `game::Game` (steps `tick_replay`) and by `PathSim` (camera path only, when no car setup loads).
-- `game_loop::replay` is the benchmark loop (60 unsampled warm-up frames at tick 0, then timed frames). `replay_auto` loads `Game` from `GameFiles` (`benchmark/runs/hafren.rec`, `build/parity/car_setup.json`; on web `hafren.rec` and `car_setup.json` beside the page) and falls back to `PathSim`. The car is on a flat ground box with `pose_feed` on, so poses come from the recording until WP8/9 give it the level's colliders. `device.sim` in the report says which ran.
+- `game_loop::replay` is the benchmark loop (60 unsampled warm-up frames at tick 0, then timed frames). `replay_auto` loads `Game` from `GameFiles` (`benchmark/runs/hafren.rec`, `build/parity/car_setup.json`, `tools/levels/hafren_5km.{json,bake.bin,buildings.bin}`; on web `hafren.rec` and `car_setup.json` beside the page) and falls back to `PathSim`. The car is the recording's catalogue car on the real level (`Game::load`) with `pose_feed` on, so poses still come from the recording. `device.sim` in the report says which ran.
 - `present::frame` draws the scene at a tick and shows it; the camera still comes from the recorded path (the game camera is WP10).
 - The report is `Perf::report` (`rally-bench/1`): `scripts` (per `Perf::track` name: `game.tick`, `present`, `draw`, ms per frame), `frames.{scripts_ms,physics_ms,...}`, `draw_breakdown` at the draw-call peak.
 - CLI: `viewer --replay [--viewer] [--rec=] [--car-setup=] [--ticks=N] [--fixed] [--software] [--out=] [--label=]`; web `?replay=1&full=1` (add `&viewer=1` for the camera-only replay). The page is `web/game/index.html`.

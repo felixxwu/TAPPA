@@ -3,11 +3,9 @@
 use crate::perf::Perf;
 use crate::present;
 use crate::viewer::{Options, World};
-use game::Game;
-use physics::car::Car;
+use config::{Catalogue, Config, Value};
+use game::{Game, LevelFiles, Spawn};
 use physics::vehicle::{arr, quat_from_basis};
-use physics::world::GodotWorld;
-use physics::Shape;
 use render::Gpu;
 
 pub const TICK_S: f64 = 1.0 / 60.0;
@@ -170,30 +168,40 @@ pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: O
     perf
 }
 
-/// Where the replay's game inputs live: the recording and a car setup JSON.
+/// Where the replay's game inputs live: the recording, a car setup JSON (its wheel and body geometry) and the level's files.
 #[derive(Clone)]
 pub struct GameFiles {
     pub rec: String,
     pub car_setup: String,
+    pub levels: String,
 }
 
 impl Default for GameFiles {
     fn default() -> GameFiles {
-        GameFiles { rec: "benchmark/runs/hafren.rec".into(), car_setup: "build/parity/car_setup.json".into() }
+        GameFiles { rec: "benchmark/runs/hafren.rec".into(), car_setup: "build/parity/car_setup.json".into(), levels: "tools/levels".into() }
     }
 }
 
-/// The recorded car on flat ground with the recording's poses fed in; the level's colliders arrive with the streamer.
+const LEVEL: &str = "hafren_5km";
+
+/// The recorded car on the real level, spawned from the catalogue with the recording's poses fed in.
 pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
     let rec = game::replay::Recording::parse(&platform::load(&files.rec).await?)?;
-    let template: serde_json::Value = serde_json::from_slice(&platform::load(&files.car_setup).await?).map_err(|e| format!("car setup: {e}"))?;
-    let setup = physics::testing::synthetic_setup(&physics::testing::baseline_car(), &template);
+    let dump: serde_json::Value = serde_json::from_slice(&platform::load(&files.car_setup).await?).map_err(|e| format!("car setup: {e}"))?;
+    let catalogue = Catalogue::authored();
+    let index = catalogue.cars.iter().position(|c| c.get("id").and_then(Value::as_str) == Some(rec.car.as_str())).ok_or_else(|| format!("no car '{}' in the catalogue", rec.car))?;
+    let authored = Config::defaults();
+    let mut cfg = authored.clone();
+    let setup = catalogue.apply_car(&mut cfg, &authored, index).with_geometry(dump["wheels"].clone(), dump["body"].clone());
     let first = rec.pose(0).ok_or("recording has no poses")?;
     let at = arr(first.origin());
-    let mut gw = GodotWorld::new();
-    gw.add_static(&Shape::boxed([3000.0, 1.0, 3000.0]), [at[0], at[1] - 2.0, at[2]], 1, 1);
-    let car = Car::spawn(&mut gw, &setup, at, quat_from_basis(&first.basis()), rec.seed);
-    let mut game = Game::new(gw, car);
+    let spawn = Spawn { pos: at, rot: quat_from_basis(&first.basis()) };
+    let (bake, level, buildings) = (
+        platform::load(&format!("{}/{LEVEL}.bake.bin", files.levels)).await?,
+        platform::load(&format!("{}/{LEVEL}.json", files.levels)).await?,
+        platform::load(&format!("{}/{LEVEL}.buildings.bin", files.levels)).await?,
+    );
+    let mut game = Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &setup, spawn, rec.seed)?;
     game.pose_feed = true;
     game.replay = Some(rec);
     Ok(game)

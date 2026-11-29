@@ -1,0 +1,136 @@
+//! `Game::load`: builds a whole game (level, car, streamer, statics, cameras) from the level files and a car setup, and streams the world around the car each tick.
+
+use crate::camera::{CameraManager, ChaseCamera, ChaseParams};
+use crate::streamer::Streamer;
+use crate::Game;
+use assets::bake::LevelBake;
+use config::{CarSetup, Config};
+use engine_sim::surface::Surface;
+use level::Bake;
+use physics::bushes::{BushField, BushParams, Bushes};
+use physics::car::Car;
+use physics::static_world::{Fences, TreeParams, Trees};
+use physics::statics::StaticBodies;
+use physics::world::GodotWorld;
+use physics::Shape;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use terrain::cover::{bush_spots, decode_cover, COVER_TILE};
+use terrain::planner::{Coord, PlanSettings};
+use terrain::{Settings, Terrain, Tuning};
+
+/// Godot's `physics/3d/default_gravity`, which `ChaseCamera` reads.
+const GRAVITY: f64 = 9.8;
+/// Ground jobs built on the tick thread per tick, until the app hands them to workers.
+const JOBS_PER_TICK: usize = 2;
+const TICK_US: i64 = 1_000_000 / 60;
+
+/// The bytes of one level's files: the bake, the level JSON and the `.buildings.bin`.
+pub struct LevelFiles<'a> {
+    pub bake: &'a [u8],
+    pub level: &'a [u8],
+    pub buildings: &'a [u8],
+}
+
+/// Where the car starts: position and orientation quaternion.
+pub struct Spawn {
+    pub pos: [f32; 3],
+    pub rot: [f32; 4],
+}
+
+/// The level-side state `Game` streams: the level JSON, the bush cover grid, the static scenery and the ground collision bodies in the physics world.
+pub struct LevelState {
+    pub json: Value,
+    pub cover: Vec<u8>,
+    pub statics: StaticBodies,
+    pub ground: BTreeMap<Coord, u32>,
+}
+
+struct TerrainSurface(Arc<Terrain>);
+
+impl Surface for TerrainSurface {
+    fn surface_at(&self, x: f64, z: f64) -> [f32; 2] {
+        self.0.bake.surface_at(x, z)
+    }
+}
+
+impl Game {
+    /// `config` is the live tunables; `setup` is the car from `config::apply_car` with its geometry. The ground around `spawn` is built before this returns.
+    pub fn load(files: &LevelFiles, config: Config, setup: &CarSetup, spawn: Spawn, seed: i64) -> Result<Game, String> {
+        let raw = LevelBake::load(files.bake).map_err(|e| format!("bake: {e}"))?;
+        let json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
+        let terrain = Arc::new(Terrain::new(Bake::new(raw), &json, Settings::default(), Tuning::default()));
+        let car_json = setup.to_json();
+        let mut gw = GodotWorld::new();
+        let mut statics = StaticBodies::new(crate::world::scenery(&terrain.bake, &json, files.buildings)?);
+        statics.add_to(&mut gw);
+        let car = Car::spawn_from(&mut gw, setup, spawn.pos, spawn.rot, seed);
+        let b = &terrain.bake.raw;
+        let trees = Trees::new(b.tree_xf.clone(), b.tree_tile_first.clone(), b.tree_tile_n, b.size, TreeParams::from_config(&car_json["config"]));
+        let fences = Fences::new(json["fences"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), &|x, z| terrain.bake.height(x, z), &|x, z| {
+            let n = terrain.bake.road_nearest(x, z);
+            (n[0], n[2])
+        });
+        let mut game = Game::new(gw, car);
+        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new() });
+        game.surface = Some(Box::new(TerrainSurface(terrain.clone())));
+        game.trees = Some(trees);
+        game.fences = Some(fences);
+        game.bushes = Some(Bushes::new(BushParams::from_config(&car_json["config"])));
+        game.chase = Some(ChaseCamera::new(ChaseParams::from_config(&config, GRAVITY)));
+        game.cameras = Some(CameraManager::new(&config, None));
+        game.config = config;
+        let mut streamer = Streamer::new(terrain, PlanSettings::default());
+        let (here, vel) = game.focus();
+        streamer.settle(here, vel, 0);
+        game.streamer = Some(streamer);
+        game.stream_world();
+        Ok(game)
+    }
+
+    fn focus(&self) -> ([f64; 2], [f64; 2]) {
+        let (o, v) = (self.car.vehicle.transform.origin, self.car.vehicle.linear_velocity);
+        ([o.x as f64, o.z as f64], [v.x as f64, v.z as f64])
+    }
+
+    /// Keeps terrain, trees, fences and bush fields built around the car; does nothing for a game made with `Game::new`.
+    pub(crate) fn stream_world(&mut self) {
+        let (here, vel) = self.focus();
+        let (Some(streamer), Some(level)) = (self.streamer.as_mut(), self.level.as_mut()) else { return };
+        let now_us = self.tick_no * TICK_US;
+        for work in streamer.tick(here, vel, 1.0 / 60.0, now_us, JOBS_PER_TICK) {
+            let (id, built) = work.run(&streamer.terrain);
+            streamer.finish(id, built);
+        }
+        streamer.guard_collision(here, vel);
+        let gone: Vec<Coord> = level.ground.keys().filter(|t| !streamer.bodies.contains_key(*t)).copied().collect();
+        for t in gone {
+            self.world.remove(level.ground.remove(&t).unwrap());
+        }
+        let added: BTreeMap<Coord, _> = streamer.bodies.iter().filter(|(t, _)| !level.ground.contains_key(*t)).map(|(t, c)| (*t, c)).collect();
+        for (t, c) in added {
+            let shape = Shape::height_map_godot(&c.samples, c.n as u32, c.n as u32).scaled([c.stride as f32, 1.0, c.stride as f32]);
+            level.ground.insert(t, self.world.add_static(&shape, c.position, 1, 1));
+        }
+        let (x, z) = (here[0] as f32, here[1] as f32);
+        if let Some(trees) = self.trees.as_mut() {
+            trees.update(&mut self.world, x, z);
+        }
+        if let Some(fences) = self.fences.as_mut() {
+            fences.update(&mut self.world, x, z);
+        }
+        if let Some(bushes) = self.bushes.as_mut() {
+            let size = streamer.terrain.bake.raw.size as i64;
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    let t = [(here[0] / COVER_TILE).floor() as i64 + dx, (here[1] / COVER_TILE).floor() as i64 + dz];
+                    if !bushes.tiles.contains_key(&t) {
+                        let fields = bush_spots(&level.cover, size, &level.json["coverKinds"], t).into_iter().map(|(pts, r)| BushField::new(pts, r, &bushes.params)).collect();
+                        bushes.tiles.insert(t, fields);
+                    }
+                }
+            }
+        }
+    }
+}
