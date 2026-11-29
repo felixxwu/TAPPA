@@ -13,7 +13,7 @@ pub fn get_text() -> Option<String> {
 // Web reads are async and permission-gated, so only writing is offered there.
 #[cfg(target_arch = "wasm32")]
 pub fn set_text(text: &str) -> bool {
-    use wasm_bindgen::JsValue;
+    use wasm_bindgen::{JsCast, JsValue};
     let get = |o: &JsValue, k: &str| js_sys::Reflect::get(o, &JsValue::from_str(k)).ok();
     let Some(w) = web_sys::window() else { return false };
     let Some(clip) = get(&w.navigator(), "clipboard").filter(|c| !c.is_undefined()) else { return false };

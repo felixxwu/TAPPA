@@ -322,7 +322,7 @@ jobs:
           WGPU_BACKEND: vulkan
         run: |
           set -o pipefail
-          sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libgl1-mesa-dri python3-pil
+          sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libgl1-mesa-dri python3-pil libudev-dev
           xvfb-run -a tools/viewer_compare.sh | tee build/compare-summary.log
           { echo "### Viewer vs Godot"; grep '^tick' build/compare-summary.log; } >> "$GITHUB_STEP_SUMMARY"
 
@@ -390,8 +390,13 @@ jobs:
           printf "\n[editor]\nimport/use_multiple_threads=false\n" >> project.godot
           timeout 600 godot --headless --import --quit || true
           tools/fetch_bakes.sh
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
+      - name: Neutral export and bake (the parity tests read build/neutral and the .bake.bin)
+        env:
+          GODOT: /usr/local/bin/godot
+        run: tools/neutral_check.sh
       - name: Godot exports, then game tests
         env:
           GODOT: /usr/local/bin/godot
@@ -443,7 +448,7 @@ jobs:
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
       - name: Install lavapipe
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libudev-dev
       - name: Dependency guard
         run: tools/dep_guard.sh
       - name: No wall clock in the sim crates
