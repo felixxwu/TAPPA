@@ -774,6 +774,9 @@ name = "physics"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "engine_sim",
+ "gdcompat",
+ "serde_json",
  "sha2",
 ]
 

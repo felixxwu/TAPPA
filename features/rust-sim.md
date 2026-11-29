@@ -47,7 +47,7 @@ Parity: `tools/parity/synth.gd` expands `tools/parity/synth_cases.json` (idle, s
 - `job(Level, coord)` gives a `Job` (origin as f32 like `Vector2`, size, stride, `n`, halo: 1 except far). `heights(&job)` is `_compute_heights`; `build(&job, mask)` is `_compute_arrays` + `_stitch` + `_finish_arrays` and returns `Chunk { heights, arrays (verts, colors, uvs, uv2s), stitch }`. `mask` only applies to near tiles. `snow_at`, `stitch`, `collision_tile(tile, Near | Mid)` (the samples `_collide_tile` cuts, plus stride and body position).
 - Free functions (`mesh.rs`): `perimeter`, `edge_cell`, `indices_for`, `covered`, `coarse_mesh` (holes and skirts; `cells` replaces the bit mask for horizon blocks), `tile_samples`, `stitch_mask(tile, near_coming)`, `mesh_height`. `cover.rs`: `decode_cover` (webp via `assets::level_json`, else rle or raw), `rle_decode`, `decode_biome`, `tints`, `bush_ids`, `cover_id`, `hash2`, `bush_shade`, `ground_multiplier`.
 - Number rules: heights are f32, `bake.height` f64 as in GDScript, vertex maths in f32 through `gdcompat::Vec3` (normal, sun dot), colour maths through f64 as GDScript does; the stitch adds `w * delta` in f64 and rounds back to f32.
-- Parity: `crates/parity/tests/terrain.rs` rebuilds every chunk variant (level, coord, n, stitch mask) of `build/neutral/level_geometry.tapn` from `tools/levels/hafren_5km.bake.bin` and `.json` and requires vertex, colour, uv and uv2 arrays bit-identical and the index lists equal. Skips when a file is missing (panics with `TAPPA_PARITY_REQUIRED`).
+- Parity: `crates/parity/tests/terrain.rs` rebuilds every chunk variant (level, coord, n, stitch mask) of `build/neutral/level_geometry.tapn` from the Hafren bake from `tools/fetch_bakes.sh` and `.json` and requires vertex, colour, uv and uv2 arrays bit-identical and the index lists equal. Skips when a file is missing (panics with `TAPPA_PARITY_REQUIRED`).
 - Unit tests (`cargo test -p terrain`) run on a synthetic bake: stitch, stitch mask, `covered`, hole index counts and skirts, a fully covered chunk drawing nothing, snow, collision from near and mid grids.
 
 ## engine_sim
@@ -73,3 +73,22 @@ Parity: `tools/parity/synth.gd` expands `tools/parity/synth_cases.json` (idle, s
 - `world::GodotWorld` adds Godot's own per-tick rules: damping `v *= max(1 - damp * dt, 0)` and gravity as a force, both before the Jolt update, for active bodies only.
 - Parity probe: `tools/parity/jolt_probe.gd` writes `build/parity/jolt_probe.json` (f32 bit patterns). `crates/parity/tests/jolt_probe.rs` checks R1 (a free box with custom centre of mass and scripted forces: per-tick restore within 1e-5, free run within 1e-3, inverse inertia within 1e-6) and R2 (2,000 wheel rays on real Hafren near and mid tiles cut with `LevelStreamer.tile_samples`: same hit or miss, point and normal within 1e-5).
 - Known gaps: Godot's double-sided height map wrapper is not ported (it matters for body contacts only; rays already hit back faces). No sleeping scenario in the probe yet. `tools/godot_ref.sh` should also fetch the jolt double_sided, shape_3d, project_settings, direct_space_state and body/object/shaped_object files that were read for this.
+
+## physics damage
+
+- `damage.rs` -> `Damage` / `DamageConfig` / `DamageSnapshot`: whole port of `scripts/damage_model.gd` (state in f64 like GDScript floats; the wheel-toe RNG is gdcompat's `Rng`, seeded `fnv1a32("{game_seed}/damage/0")` like `RngStreams.make("damage")`). `DamageConfig` is a plain struct holding the `GameConfig` knobs it reads (script defaults, plus `gravity` = 9.8 since `project.godot` doesn't override it). Signals become return values: `register_deceleration` returns the HP lost (the caller emits the impact cue with the contact point), `gave_up_count` counts `gave_up` emissions. `snapshot` / `restore` mirror `DamageModel.snapshot()` (toe is an array in `WHEEL_NAMES` order, not a dict).
+- `tree_fall.rs`: only `should_fell_sized`, `plough_keep`, `plough_restore_velocity` (with `TreeFallConfig`); the animation helpers stay Godot-side.
+- `testing.rs`: data and builders only (`FlatGround`, `CarConfig`, `fixture_cars()` from `car_fixtures.gd`, `baseline_car()`), for the car port's behaviour tests.
+- Tests (`#[cfg(test)]` in each file): behaviour ports of `test_damage_model.gd`, synthetic input, no pinned tuning values.
+- Skipped from `test_damage_model.gd`: the `Save` profile setup/teardown (persistence is Godot-side); `damaged` signal payload assertions (no signals in Rust; the return value is checked instead); `has_signal("wrecked")` and `watch_signals` / `assert_signal_*` (replaced by `gave_up_count`); `test_thermal ... misfire_level(Config.data)` (uses the ambient config; ported against the synthetic one); `fell_speed_kmh`/`fall_angle` and the rest of `tree_fall.gd` (not ported). Not skipped but not run on the Mac: no Rust toolchain here, so these compile and run first in CI.
+- Rust dependency added: `physics` now depends on `gdcompat` (`crates/physics/Cargo.toml`).
+
+## physics car
+
+`crates/physics/src/{vehicle,car,restore}.rs` port `VehicleBody3D` suspension and `scripts/car.gd` (`_timed_physics_process`, `_integrate_forces`, snapshot) onto the Jolt shim. `crates/parity/tests/car_step.rs` restores golden row i, runs one Rust tick, and compares with row i+1 (first failing tick and a max|delta| table are printed).
+
+- Restore (`restore::restore_car`) sets the golden pose and the node's cached velocity, then runs `Vehicle::sync` once: the true Jolt velocity is the cached one plus the suspension impulses.
+- Hull is a box (the shim has no convex hull): half extents come from the recorded inverse inertia minus the centre-of-mass parallel-axis term. Off-diagonal inertia of the real hull is unknown. Angular damp is 0.1 (found by fit).
+- Wheel `position` tolerance is 5e-4: f32 quantisation at world coordinates around 1700.
+- Damage uses `physics::damage::Damage` directly from `Car::after_step` (impact, regen, thermal).
+- The test stops at the first golden hp drop (`first_impact`, tick 1898): that is a tree/obstacle hit, and trees are not in the Rust world. Gaps: tree collisions and `last_contacts`, wind, `reset_to`, wheel rotation and friction (zeroed in this game), deep-snow drag.

@@ -1,6 +1,12 @@
 //! Safe Rust wrapper over our Jolt shim (the physics engine Godot's project uses), plus the R1 spike scene.
+pub mod car;
+pub mod damage;
+pub mod restore;
 pub mod spike;
 pub mod sys;
+pub mod testing;
+pub mod tree_fall;
+pub mod vehicle;
 pub mod world;
 #[cfg(target_arch = "wasm32")]
 mod wasm_stubs;

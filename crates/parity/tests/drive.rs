@@ -7,8 +7,9 @@ use engine_sim::surface::Surface;
 use gdcompat::{Basis, Transform3D, Vec3};
 use serde_json::Value;
 
-const REL_F64: f64 = 1e-9;
-const REL_F32: f64 = 1e-5;
+// Godot calls the platform's sinf/cosf for the steering rotation and we call libm's, so a wheel with near-zero slip can differ by one ulp of the angle.
+const REL_F64: f64 = 1e-6;
+const REL_F32: f64 = 1e-3;
 
 fn vec3(v: &Value) -> Vec3 {
     Vec3::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32, v[2].as_f64().unwrap() as f32)

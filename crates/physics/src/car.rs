@@ -1,0 +1,657 @@
+//! The player car as a whole: `scripts/car.gd`'s per-tick driving logic on top of the drivetrain, damage model and `vehicle.rs` suspension, driving one Jolt body.
+//! Gaps against the game: wind (dry only), deep-snow drag, tree felling and contact reports (the body reports no contacts), the `reset_to` teleport; the collision hull is a box with the recorded inertia.
+
+use crate::damage::{Damage, DamageConfig, WHEEL_NAMES};
+use crate::vehicle::{arr, Vehicle, WheelParams, STEP};
+use crate::world::{DynamicRules, GodotWorld};
+use crate::{BodySpec, Shape};
+use engine_sim::drivetrain::{
+    engine_config_from_json, Chassis, Controls, DriveMode, Drivetrain, DrivetrainConfig, WheelIn, WheelSpec,
+};
+use engine_sim::surface::Surface;
+use gdcompat::{clampf, move_toward, wrapf, Basis, Vec3};
+use serde_json::{json, Value};
+
+const LEVEL_ASSIST_DAMPING: f32 = 0.35;
+const SPIN_ASSIST_DAMPING: f64 = 0.35;
+const GRAVITY: f64 = 9.8;
+const ANGULAR_DAMP: f32 = 0.1;
+
+/// One physics tick of driver input in `TickInput` layout: ten action strengths, then a bitmask of the actions that went down this tick.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CarInput(pub [f32; 11]);
+
+impl CarInput {
+    const ACCELERATE: usize = 0;
+    const BRAKE_REVERSE: usize = 1;
+    const STEER_LEFT: usize = 2;
+    const STEER_RIGHT: usize = 3;
+    const HANDBRAKE: usize = 4;
+    const SHIFT_UP: usize = 5;
+    const SHIFT_DOWN: usize = 6;
+    const NITROUS: usize = 7;
+
+    fn down(&self, i: usize) -> bool {
+        (self.0[10] as u32) >> i & 1 == 1
+    }
+
+    fn strength(&self, i: usize) -> f32 {
+        if self.0[i] > 0.0 {
+            self.0[i]
+        } else if self.down(i) {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    fn pressed(&self, i: usize) -> bool {
+        self.0[i] > 0.0 || self.down(i)
+    }
+
+    fn axis(&self, neg: usize, pos: usize) -> f64 {
+        (self.strength(pos) - self.strength(neg)) as f64
+    }
+}
+
+/// The `GameConfig` fields `car.gd` reads each tick.
+#[derive(Clone, Debug, Default)]
+pub struct Tuning {
+    pub drag_coefficient: f64,
+    pub rolling_resistance: f64,
+    pub downforce_front: f64,
+    pub downforce_rear: f64,
+    pub steer_limit: f64,
+    pub steer_speed: f64,
+    pub steer_deadzone: f64,
+    pub tire_norm_floor: f64,
+    pub counter_steer_fwd: f64,
+    pub counter_steer_rwd: f64,
+    pub counter_steer_awd: f64,
+    pub handbrake_lock_speed: f64,
+    pub parking_hold_stiffness: f64,
+    pub parking_hold_damping: f64,
+    pub parking_hold_grip: f64,
+    pub parking_hold_slack: f64,
+    pub spin_assist_torque: f64,
+    pub spin_assist_angle: f64,
+    pub level_assist_torque: f64,
+    pub level_assist_grounded: f64,
+    pub redline_rpm: f64,
+}
+
+fn num(c: &Value, k: &str) -> f64 {
+    c[k].as_f64().unwrap_or_else(|| panic!("config key {k} missing"))
+}
+
+impl Tuning {
+    pub fn from_json(c: &Value) -> Tuning {
+        Tuning {
+            drag_coefficient: num(c, "drag_coefficient"),
+            rolling_resistance: num(c, "rolling_resistance"),
+            downforce_front: num(c, "downforce_front"),
+            downforce_rear: num(c, "downforce_rear"),
+            steer_limit: num(c, "steer_limit"),
+            steer_speed: num(c, "steer_speed"),
+            steer_deadzone: num(c, "steer_deadzone"),
+            tire_norm_floor: num(c, "tire_norm_floor"),
+            counter_steer_fwd: num(c, "counter_steer_speed_fwd"),
+            counter_steer_rwd: num(c, "counter_steer_speed_rwd"),
+            counter_steer_awd: num(c, "counter_steer_speed_awd"),
+            handbrake_lock_speed: num(c, "handbrake_lock_speed"),
+            parking_hold_stiffness: num(c, "parking_hold_stiffness"),
+            parking_hold_damping: num(c, "parking_hold_damping"),
+            parking_hold_grip: num(c, "parking_hold_grip"),
+            parking_hold_slack: num(c, "parking_hold_slack"),
+            spin_assist_torque: num(c, "spin_assist_torque"),
+            spin_assist_angle: num(c, "spin_assist_angle"),
+            level_assist_torque: num(c, "level_assist_torque"),
+            level_assist_grounded: num(c, "level_assist_grounded"),
+            redline_rpm: num(c, "redline_rpm"),
+        }
+    }
+}
+
+pub fn damage_config_from_json(c: &Value) -> DamageConfig {
+    DamageConfig {
+        gravity: GRAVITY,
+        impact_threshold_g: num(c, "impact_threshold_g"),
+        impact_ref_speed_kmh: num(c, "impact_ref_speed_kmh"),
+        impact_ref_hp_loss: num(c, "impact_ref_hp_loss"),
+        impact_max_loss: num(c, "impact_max_loss"),
+        cooling_failure_hp_fraction: num(c, "cooling_failure_hp_fraction"),
+        overheat_temp_threshold_c: num(c, "overheat_temp_threshold_c"),
+        engine_temp_max_c: num(c, "engine_temp_max_c"),
+        engine_heat_c_per_s: num(c, "engine_heat_c_per_s"),
+        engine_cooling_retain_per_s: num(c, "engine_cooling_retain_per_s"),
+        overheat_hp_drain_per_s: num(c, "overheat_hp_drain_per_s"),
+        damage_regen_hp_per_s: num(c, "damage_regen_hp_per_s"),
+        damage_misfire_health_threshold: num(c, "damage_misfire_health_threshold"),
+        damage_misfire_level_max: num(c, "damage_misfire_level_max"),
+        damage_rev_limit_min_fraction: num(c, "damage_rev_limit_min_fraction"),
+        damage_wheel_toe_gain: num(c, "damage_wheel_toe_gain"),
+        damage_wheel_toe_max: num(c, "damage_wheel_toe_max"),
+    }
+}
+
+fn vec3_of(v: &Value) -> Vec3 {
+    Vec3::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32, v[2].as_f64().unwrap() as f32)
+}
+
+fn signf(x: f64) -> f64 {
+    if x > 0.0 {
+        1.0
+    } else if x < 0.0 {
+        -1.0
+    } else {
+        0.0
+    }
+}
+
+fn scale(v: Vec3, s: f64) -> Vec3 {
+    v * (s as f32)
+}
+
+/// `Car.longitudinal_demand_scale`: shrink a pedal demand so it and the steering demand fit one friction circle.
+pub fn longitudinal_demand_scale(long_demand: f64, steer_demand: f64) -> f64 {
+    let (a, b) = (long_demand as f32, steer_demand as f32);
+    let mag = (a * a + b * b).sqrt() as f64;
+    if mag > 1.0 {
+        1.0 / mag
+    } else {
+        1.0
+    }
+}
+
+pub fn lateral_grip_share(steer_demand: f64, long_used: f64) -> f64 {
+    let spent = clampf(long_used.abs(), 0.0, 1.0);
+    steer_demand * longitudinal_demand_scale(spent, steer_demand)
+}
+
+pub fn grip_servo_step(usage_error: f64, slip_peak: f64) -> f64 {
+    usage_error * slip_peak
+}
+
+struct DriveInputs {
+    drive: f64,
+    brake_input: f64,
+    handbrake: bool,
+    declutch: bool,
+    pinned: bool,
+}
+
+pub struct Car {
+    pub id: u32,
+    pub vehicle: Vehicle,
+    pub drivetrain: Drivetrain,
+    pub damage: Damage,
+    pub dcfg: DamageConfig,
+    pub tuning: Tuning,
+    pub steering: f64,
+    pub hold_anchor: Vec3,
+    pub hold_anchor_set: bool,
+    pub hold_anchor_yaw: f64,
+    pub suppress_impact_frames: i64,
+    pub controls_locked: bool,
+    pub handbrake_locked: bool,
+    pub approach_velocity: Vec3,
+    pub weather: String,
+    front_axle: Vec3,
+    rear_axle: Vec3,
+}
+
+impl Car {
+    /// Builds the car from the `car_setup.json` the Godot run wrote and drops its body into `gw` at `pos`/`rot`.
+    pub fn spawn(gw: &mut GodotWorld, setup: &Value, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
+        let config = &setup["config"];
+        let body = &setup["body"];
+        let mass = body["mass"].as_f64().unwrap() as f32;
+        let com = vec3_of(&body["center_of_mass"]);
+        let inv: Vec<f64> = body["inverse_inertia"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let m = mass as f64;
+        let c = [com.x as f64, com.y as f64, com.z as f64];
+        let ixx = 1.0 / inv[0] - m * (c[1] * c[1] + c[2] * c[2]);
+        let iyy = 1.0 / inv[1] - m * (c[0] * c[0] + c[2] * c[2]);
+        let izz = 1.0 / inv[2] - m * (c[0] * c[0] + c[1] * c[1]);
+        let (yz, xz, xy) = (3.0 * ixx / m, 3.0 * iyy / m, 3.0 * izz / m);
+        let total = (yz + xz + xy) / 2.0;
+        let half = [(total - yz).sqrt() as f32, (total - xz).sqrt() as f32, (total - xy).sqrt() as f32];
+        let shape = Shape::boxed(half).with_center_of_mass(arr(com));
+        let id = gw.add_dynamic(&shape, pos, rot, BodySpec { mass, ..BodySpec::default() }, DynamicRules { angular_damp: ANGULAR_DAMP, ..DynamicRules::default() });
+
+        let wheels = setup["wheels"].as_array().unwrap();
+        let params: Vec<WheelParams> = wheels
+            .iter()
+            .map(|w| {
+                let p = &w["props"];
+                let f = |k: &str| p[k].as_f64().unwrap() as f32;
+                WheelParams {
+                    name: w["name"].as_str().unwrap().to_string(),
+                    hardpoint: vec3_of(&w["hardpoint"]),
+                    radius: f("wheel_radius"),
+                    rest_length: f("wheel_rest_length"),
+                    travel: f("suspension_travel"),
+                    stiffness: f("suspension_stiffness"),
+                    damping_compression: f("damping_compression"),
+                    damping_relaxation: f("damping_relaxation"),
+                    max_force: f("suspension_max_force"),
+                    roll_influence: f("wheel_roll_influence"),
+                    steers: p["use_as_steering"].as_bool().unwrap(),
+                    traction: p["use_as_traction"].as_bool().unwrap(),
+                }
+            })
+            .collect();
+        let specs: Vec<WheelSpec> = params
+            .iter()
+            .zip(wheels)
+            .map(|(p, w)| {
+                let q = &w["props"];
+                let f = |k: &str| q[k].as_f64().unwrap();
+                WheelSpec {
+                    name: p.name.clone(),
+                    use_as_traction: p.traction,
+                    use_as_steering: p.steers,
+                    hardpoint: p.hardpoint,
+                    wheel_radius: f("wheel_radius"),
+                    rest_length: f("wheel_rest_length"),
+                    suspension_stiffness: f("suspension_stiffness"),
+                    damping_compression: f("damping_compression"),
+                    damping_relaxation: f("damping_relaxation"),
+                }
+            })
+            .collect();
+        let (mut front, mut rear, mut nf, mut nr) = (Vec3::ZERO, Vec3::ZERO, 0.0f32, 0.0f32);
+        for p in &params {
+            if p.traction {
+                nr += 1.0;
+            } else {
+                nf += 1.0;
+            }
+        }
+        for p in &params {
+            if p.traction {
+                rear = rear + p.hardpoint / nr;
+            } else {
+                front = front + p.hardpoint / nf;
+            }
+        }
+
+        let mode = DriveMode::from_index(setup["drive_mode"].as_i64().unwrap());
+        let drivetrain = Drivetrain::new(
+            DrivetrainConfig::from_json(config, &setup["weather_grip"]),
+            engine_config_from_json(config),
+            mode,
+            specs,
+        );
+        Car {
+            id,
+            vehicle: Vehicle::new(id, mass, params),
+            drivetrain,
+            damage: Damage::new(game_seed),
+            dcfg: damage_config_from_json(config),
+            tuning: Tuning::from_json(config),
+            steering: 0.0,
+            hold_anchor: Vec3::ZERO,
+            hold_anchor_set: false,
+            hold_anchor_yaw: 0.0,
+            suppress_impact_frames: 2,
+            controls_locked: false,
+            handbrake_locked: false,
+            approach_velocity: Vec3::ZERO,
+            weather: config["weather"].as_str().unwrap_or("dry").to_string(),
+            front_axle: front,
+            rear_axle: rear,
+        }
+    }
+
+    fn mass(&self) -> f64 {
+        self.vehicle.mass as f64
+    }
+
+    pub fn is_grounded(&self) -> bool {
+        self.vehicle.wheels_in_contact() >= 3
+    }
+
+    /// `car.gd _physics_process`: read the input, step the drivetrain and queue every force and torque the car adds before Jolt steps.
+    pub fn physics_process(&mut self, gw: &mut GodotWorld, input: &CarInput, surface: Option<&dyn Surface>) {
+        let delta = 1.0 / 60.0;
+        let lv = self.vehicle.linear_velocity;
+        self.approach_velocity = lv;
+        let live = !self.controls_locked;
+        {
+            let engine = &mut self.drivetrain.engine;
+            engine.nitrous_active = live && input.pressed(CarInput::NITROUS);
+            if live && !engine.auto {
+                if input.down(CarInput::SHIFT_UP) {
+                    engine.request_shift(1);
+                }
+                if input.down(CarInput::SHIFT_DOWN) {
+                    engine.request_shift(-1);
+                }
+            }
+        }
+        let speed = lv.length() as f64;
+        let steer_input = if live { input.axis(CarInput::STEER_RIGHT, CarInput::STEER_LEFT) } else { 0.0 };
+        let steer_demand = steer_input.abs();
+        let inputs = self.resolve_drive_inputs(input, speed, steer_demand);
+
+        self.apply_parking_hold(gw, inputs.handbrake || inputs.pinned, speed, delta);
+        self.drivetrain.engine.misfire_level = self.damage.misfire_level(&self.dcfg);
+        self.drivetrain.engine.set_rev_limit_scale(self.damage.rev_limit_fraction(&self.dcfg));
+
+        let chassis = Chassis {
+            transform: self.vehicle.transform,
+            linear_velocity: lv,
+            angular_velocity: self.vehicle.angular_velocity,
+            mass: self.mass(),
+        };
+        let wheels: Vec<WheelIn> = self
+            .vehicle
+            .wheels
+            .iter()
+            .map(|w| WheelIn { in_contact: w.in_contact, contact_point: w.contact_point, contact_normal: w.contact_normal, steering: w.steering })
+            .collect();
+        let ctl = Controls { throttle: inputs.drive, brake: inputs.brake_input, handbrake: inputs.handbrake, declutch: inputs.declutch };
+        let out = self.drivetrain.step(&chassis, &wheels, surface, delta, &ctl);
+        for (f, offset) in out.forces {
+            gw.world.add_force_at(self.id, arr(f), arr(offset));
+        }
+
+        self.apply_aero(gw);
+        self.update_steering(delta, steer_input, steer_demand);
+        self.apply_spin_protection(gw, inputs.handbrake);
+        self.apply_level_assist(gw);
+    }
+
+    fn resolve_drive_inputs(&mut self, input: &CarInput, speed: f64, steer_demand: f64) -> DriveInputs {
+        let live = !self.controls_locked;
+        let throttle = if live { input.axis(CarInput::BRAKE_REVERSE, CarInput::ACCELERATE) } else { 0.0 };
+        let fwd_pedal = throttle.max(0.0);
+        let rev_pedal = (-throttle).max(0.0);
+        let lv = self.vehicle.linear_velocity;
+        let nose = -self.vehicle.transform.basis.column(2);
+        let forward_speed = lv.dot(nose) as f64;
+        let moving_forward = forward_speed > 1.0;
+        let rear_omega = self.drivetrain.rear_omega;
+        let engine = &mut self.drivetrain.engine;
+        let (mut drive, mut brake_input, mut brake_hold) = (0.0f64, 0.0f64, false);
+        if engine.auto {
+            if rev_pedal > 0.0 && moving_forward {
+                brake_input = 1.0;
+            } else if rev_pedal > 0.0 {
+                if engine.select_reverse(rear_omega) {
+                    drive = rev_pedal;
+                } else {
+                    brake_input = 1.0;
+                }
+            } else if fwd_pedal > 0.0 {
+                if engine.select_forward(rear_omega) {
+                    drive = fwd_pedal;
+                } else {
+                    brake_input = 1.0;
+                }
+            } else if speed < 2.0 {
+                brake_input = 1.0;
+                brake_hold = true;
+            }
+            engine.update_auto(drive, forward_speed.max(0.0));
+        } else {
+            if engine.gear < 0 {
+                drive = rev_pedal;
+                brake_input = fwd_pedal;
+            } else {
+                drive = fwd_pedal;
+                brake_input = rev_pedal;
+            }
+            if drive < 0.01 && brake_input < 0.01 && speed < 2.0 {
+                brake_input = 1.0;
+                brake_hold = true;
+            }
+        }
+        let handbrake = self.controls_locked || self.handbrake_locked || input.pressed(CarInput::HANDBRAKE);
+        let pinned = brake_input >= 1.0;
+        if !brake_hold {
+            let front_driven = self.drivetrain.front_axle_driven();
+            let long_scale = longitudinal_demand_scale(brake_input + if front_driven { drive } else { 0.0 }, steer_demand);
+            if long_scale < 1.0 {
+                brake_input *= long_scale;
+                if front_driven {
+                    drive *= long_scale;
+                }
+            }
+        }
+        DriveInputs { drive, brake_input, handbrake, declutch: handbrake, pinned }
+    }
+
+    fn yaw(&self) -> f64 {
+        let fwd = self.vehicle.transform.basis.column(2);
+        (fwd.x as f64).atan2(fwd.z as f64)
+    }
+
+    fn apply_parking_hold(&mut self, gw: &mut GodotWorld, braked: bool, speed: f64, delta: f64) {
+        let t = self.tuning.clone();
+        if !(braked && speed < t.handbrake_lock_speed && self.is_grounded()) || delta <= 0.0 {
+            self.hold_anchor_set = false;
+            return;
+        }
+        let position = self.vehicle.transform.origin;
+        if !self.hold_anchor_set {
+            self.hold_anchor = position;
+            self.hold_anchor_yaw = self.yaw();
+            self.hold_anchor_set = true;
+        }
+        self.apply_heading_hold(gw);
+        let mut offset = position - self.hold_anchor;
+        offset.y = 0.0;
+        let lv = self.vehicle.linear_velocity;
+        let v_h = Vec3::new(lv.x, 0.0, lv.z);
+        let accel = scale(-offset, t.parking_hold_stiffness) - scale(v_h, t.parking_hold_damping);
+        let mut hold = scale(accel, self.mass());
+        let cap = t.parking_hold_grip * self.mass() * GRAVITY;
+        if hold.length() as f64 > cap {
+            hold = scale(hold.normalized(), cap);
+            self.hold_anchor = position - scale(offset.normalized(), t.parking_hold_slack);
+            self.hold_anchor.y = position.y;
+        }
+        gw.world.add_force(self.id, arr(hold));
+    }
+
+    fn apply_heading_hold(&mut self, gw: &mut GodotWorld) {
+        let k = self.tuning.parking_hold_stiffness;
+        if k <= 0.0 {
+            return;
+        }
+        let error = wrapf(self.hold_anchor_yaw - self.yaw(), -std::f64::consts::PI, std::f64::consts::PI);
+        let rate = self.vehicle.angular_velocity.y as f64;
+        let accel = error * k - rate * 2.0 * k.sqrt();
+        let m = gw.world.mass_state(self.id).inv_inertia_world;
+        let inv_tensor = Basis { rows: m };
+        if inv_tensor.determinant() == 0.0 {
+            return;
+        }
+        let yaw_inertia = inv_tensor.inverse().xform(Vec3::UP);
+        gw.world.add_torque(self.id, arr(scale(yaw_inertia, accel)));
+    }
+
+    fn apply_aero(&mut self, gw: &mut GodotWorld) {
+        let t = &self.tuning;
+        let lv = self.vehicle.linear_velocity;
+        let id = self.id;
+        gw.world.add_force(id, arr(scale(scale(-lv, lv.length() as f64), t.drag_coefficient)));
+        let rolling = t.rolling_resistance * self.mass() * 9.8 * self.vehicle.wheels_in_contact() as f64 / 4.0;
+        gw.world.add_force(id, arr(scale(-lv.limit_length(1.0), rolling)));
+        let v2 = lv.length_squared() as f64;
+        let basis = self.vehicle.transform.basis;
+        let down = -basis.column(1);
+        let front = scale(scale(down, v2), t.downforce_front);
+        let rear = scale(scale(down, v2), t.downforce_rear);
+        gw.world.add_force_at(id, arr(front), arr(basis.xform(self.front_axle)));
+        gw.world.add_force_at(id, arr(rear), arr(basis.xform(self.rear_axle)));
+    }
+
+    fn counter_steer_speed(&self) -> f64 {
+        match self.drivetrain.drive_mode {
+            DriveMode::Fwd => self.tuning.counter_steer_fwd,
+            DriveMode::Awd => self.tuning.counter_steer_awd,
+            _ => self.tuning.counter_steer_rwd,
+        }
+    }
+
+    fn update_steering(&mut self, delta: f64, steer_input: f64, steer_demand: f64) {
+        let t = self.tuning.clone();
+        let front = self.drivetrain.front_axle_state();
+        let mut target;
+        let mut null_angle = 0.0;
+        if !front.in_contact || front.slip_peak <= 0.0 {
+            target = steer_input * t.steer_limit;
+        } else {
+            null_angle = self.steering + front.slip_angle;
+            if steer_demand <= t.steer_deadzone {
+                let mut travel = 1.0;
+                if t.tire_norm_floor > 0.0 {
+                    travel = clampf(front.v_long.abs() / t.tire_norm_floor, 0.0, 1.0);
+                }
+                target = null_angle * travel;
+            } else {
+                let setpoint = lateral_grip_share(steer_demand, front.long_used);
+                let step = grip_servo_step(setpoint - front.lat_used, front.slip_peak);
+                target = null_angle + signf(steer_input) * (front.slip_angle.abs() + step);
+            }
+        }
+        let counter_steering = self.steering != null_angle
+            && (signf(target - null_angle) != signf(self.steering - null_angle) || (target - null_angle).abs() < (self.steering - null_angle).abs());
+        let rate = if counter_steering { self.counter_steer_speed() } else { t.steer_speed };
+        self.steering = clampf(move_toward(self.steering, target, rate * delta), -t.steer_limit, t.steer_limit);
+        let _ = &mut target;
+        for (p, w) in self.vehicle.params.iter().zip(self.vehicle.wheels.iter_mut()) {
+            let toe = WHEEL_NAMES.iter().position(|n| *n == p.name).map_or(0.0, |i| self.damage.wheel_toe[i]);
+            let base = if p.traction { 0.0 } else { self.steering };
+            w.steering = (base + toe) as f32;
+        }
+    }
+
+    fn chassis_slip_angle(&self) -> f64 {
+        let local = self.vehicle.transform.basis.transposed().xform(self.vehicle.linear_velocity);
+        if local.x * local.x + local.z * local.z <= 4.0 || local.z >= 0.0 {
+            return 0.0;
+        }
+        ((-local.x) as f64).atan2((-local.z) as f64)
+    }
+
+    fn apply_spin_protection(&mut self, gw: &mut GodotWorld, handbrake: bool) {
+        let t = &self.tuning;
+        if t.spin_assist_torque > 0.0 && t.spin_assist_angle > 0.0 && !handbrake {
+            let slip = self.chassis_slip_angle();
+            let excess = slip.abs() - t.spin_assist_angle;
+            if excess > 0.0 {
+                let spin_scale = clampf(excess / t.spin_assist_angle, 0.0, 1.0);
+                let up = self.vehicle.transform.basis.column(1);
+                let yaw_rate = self.vehicle.angular_velocity.dot(up) as f64;
+                let yaw = spin_scale * t.spin_assist_torque * (signf(slip) - yaw_rate * SPIN_ASSIST_DAMPING);
+                gw.world.add_torque(self.id, arr(scale(up, yaw)));
+            }
+        }
+    }
+
+    fn apply_level_assist(&mut self, gw: &mut GodotWorld) {
+        let t = &self.tuning;
+        if t.level_assist_torque <= 0.0 {
+            return;
+        }
+        let mut strength = t.level_assist_torque;
+        let mut reference_up = Vec3::UP;
+        if self.vehicle.wheels.iter().all(|w| w.in_contact) {
+            strength *= t.level_assist_grounded;
+            if strength <= 0.0 {
+                return;
+            }
+            let sum = self.vehicle.wheels.iter().filter(|w| w.in_contact).fold(Vec3::ZERO, |a, w| a + w.contact_normal);
+            reference_up = if sum.is_zero_approx() { Vec3::UP } else { sum.normalized() };
+        }
+        let up = self.vehicle.transform.basis.column(1);
+        let av = self.vehicle.angular_velocity;
+        let roll_pitch_rate = av - up * av.dot(up);
+        let torque = scale(up.cross(reference_up), strength) - scale(scale(roll_pitch_rate, strength), LEVEL_ASSIST_DAMPING as f64);
+        gw.world.add_torque(self.id, arr(torque));
+    }
+
+    /// What follows the Jolt step: `car.gd _integrate_forces` (impact damage, regen, thermal) then the suspension sync.
+    pub fn after_step(&mut self, gw: &mut GodotWorld) {
+        let s = gw.world.body_state(self.id);
+        let state_lv = Vec3::new(s[7], s[8], s[9]);
+        let step = STEP as f64;
+        if self.suppress_impact_frames > 0 {
+            self.suppress_impact_frames -= 1;
+        } else {
+            let dv = (self.approach_velocity - state_lv).length() as f64;
+            self.damage.register_deceleration(dv, step, Vec3::new(s[0], s[1], s[2]), &self.dcfg);
+        }
+        self.damage.regen(step, &self.dcfg);
+        if self.damage.thermal {
+            let red = self.tuning.redline_rpm.max(1.0);
+            self.damage.thermal_step(step, self.drivetrain.engine.rpm() / red, &self.dcfg);
+        }
+        self.vehicle.sync(gw);
+    }
+
+    /// One whole game tick: `physics_process`, the Jolt step, then `after_step`.
+    pub fn tick(&mut self, gw: &mut GodotWorld, input: &CarInput, surface: Option<&dyn Surface>) {
+        self.physics_process(gw, input, surface);
+        gw.step(STEP);
+        self.after_step(gw);
+    }
+
+    /// The `Car.snapshot()` dictionary the Godot replay records at the top of a tick.
+    pub fn snapshot(&self, gw: &GodotWorld) -> Value {
+        let t = &self.vehicle.transform;
+        let col = |i: usize| t.basis.column(i);
+        let mut basis = Vec::new();
+        for i in 0..3 {
+            let c = col(i);
+            basis.extend([c.x as f64, c.y as f64, c.z as f64]);
+        }
+        let mut wheels = serde_json::Map::new();
+        for (p, w) in self.vehicle.params.iter().zip(&self.vehicle.wheels) {
+            wheels.insert(
+                p.name.clone(),
+                json!({
+                    "in_contact": w.in_contact,
+                    "contact_point": [w.contact_point.x, w.contact_point.y, w.contact_point.z],
+                    "contact_normal": [w.contact_normal.x, w.contact_normal.y, w.contact_normal.z],
+                    "steering": w.steering,
+                    "position": [w.position.x, w.position.y, w.position.z],
+                }),
+            );
+        }
+        let d = self.damage.snapshot();
+        let toe: serde_json::Map<String, Value> = WHEEL_NAMES.iter().zip(d.wheel_toe).map(|(n, v)| (n.to_string(), json!(v))).collect();
+        let a = self.hold_anchor;
+        json!({
+            "basis": basis,
+            "origin": [t.origin.x, t.origin.y, t.origin.z],
+            "linear_velocity": [self.vehicle.linear_velocity.x, self.vehicle.linear_velocity.y, self.vehicle.linear_velocity.z],
+            "angular_velocity": [self.vehicle.angular_velocity.x, self.vehicle.angular_velocity.y, self.vehicle.angular_velocity.z],
+            "sleeping": !gw.world.is_active(self.id),
+            "steering": self.steering,
+            "mass": self.mass(),
+            "_hold_anchor": [a.x, a.y, a.z],
+            "_hold_anchor_set": self.hold_anchor_set,
+            "_hold_anchor_yaw": self.hold_anchor_yaw,
+            "_suppress_impact_frames": self.suppress_impact_frames,
+            "_pending_reset": false,
+            "_wind_odometer": 0.0,
+            "_wind_gust": 0.0,
+            "_wind_id": self.weather,
+            "controls_locked": self.controls_locked,
+            "handbrake_locked": self.handbrake_locked,
+            "wheels": wheels,
+            "last_contacts": [],
+            "drivetrain": self.drivetrain.snapshot(),
+            "damage": {
+                "_gave_up": d.gave_up, "cooling_broken": d.cooling_broken, "engine_temp": d.engine_temp, "hp": d.hp,
+                "invulnerable": d.invulnerable, "max_hp": d.max_hp, "rng_state": d.rng_state as i64, "thermal": d.thermal,
+                "wheel_toe": toe,
+            },
+        })
+    }
+}
