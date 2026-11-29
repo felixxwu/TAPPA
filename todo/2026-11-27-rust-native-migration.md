@@ -40,7 +40,7 @@ spec items still applies.
 - [x] 1.5 Menu-flow, layout and touch replays (2026-11-28) (blessed on CI; the flow found and we fixed 4 menu nav bugs)
 - [x] 1.6 Scene counts (2026-11-28) (blessed on CI)
 - [x] 1.7 Save round-trip (2026-11-28)
-- [ ] 1.8 Device targets (in progress: `tools/device_targets.py` built 2026-11-28; Pixel 8 real-device web numbers 2026-11-29: Godot `off-viewer` busy p95 77.3 / p99 98.6 ms, Rust viewer busy p95 98.6 / p99 200.5 ms (USB-attached, portrait window; native Android and iPhone still open))
+- [ ] 1.8 Device targets (in progress: `tools/device_targets.py` built 2026-11-28; Pixel 8 real-device web numbers 2026-11-29: Godot `off-viewer` busy p95 77.3 / p99 98.6 ms, Rust viewer busy p95 98.6 / p99 200.5 ms (USB-attached, portrait window; Pixel 8 on the tappa.felixwu.me/viewer/ Pages page (Chrome Android): Rust viewer busy p95 110.2 / p99 202.4 ms; native Android Rust viewer APK (game.tappa.viewer, Mali-G715, 1297 frames): busy p95 82.7 / p99 142.9 ms, frame p99 616 ms; Godot native Android and iPhone still open))
 - [x] 1.9 Re-bless rule for Godot changes during Phases 1–3 (2026-11-29) (`bless.sh`, CI bless input, `bless-guard` job and the CLAUDE.md Goldens rule)
 - [x] 1.10 Parity checklist written (2026-11-28)
 - [ ] **Exit:** every golden in CI and blessed; numbers recorded for every device class
