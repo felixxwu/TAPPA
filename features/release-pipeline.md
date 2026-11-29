@@ -106,7 +106,7 @@ read `window.__replay` instead.
 Phone and desktop builds of the viewer (`crates/app/src/mobile.rs`: it replays offscreen
 from a data folder and writes `report.json` there):
 
-- Android: `rust-android` runs `cargo apk2 build` (`android-activity`, manifest in
+- Android: `rust-android` runs `cargo apk build` (`android-activity`, manifest in
   `crates/app/Cargo.toml` `[package.metadata.android]`) and uploads `viewer-apk`.
   Push the data to `the app's external files directory under Android/data, in `neutral` and `levels``.
 - iOS: `ios/project.yml` (xcodegen) plus `ios/Viewer/main.m`, linking `libapp.a` from
