@@ -17,6 +17,7 @@ game = { path = "../game" }
 render = { path = "../render" }
 platform = { path = "../platform" }
 assets = { path = "../assets" }
+level = { path = "../level" }
 bytemuck = "=1.22.0"
 glam = "=0.30.0"
 wgpu = "=25.0.2"

@@ -12,11 +12,15 @@ use glam::{Mat4, Vec3};
 use render::car::{CarSource, Shadow};
 use render::params::{self, Look};
 use render::post::Grade;
+use render::{props, Beacons, PropsSource};
 use render::{Assets, Camera, Config, Gpu, Instance, Material, MeshSource, Pipe, Renderer, TerrainLevel, Vertex};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 
 const LEVEL: &str = "hafren_5km";
+const LOG_CLEAR_M: f32 = 7.0;
+const TELEPORT_TINT: [f32; 3] = [1.0, 0.8269, 0.2127];
+const SHOP_TINT: [f32; 3] = [0.45, 0.12, 0.5];
 const NEAR_TILE_M: f32 = 24.0;
 const CHUNK_M: f32 = 96.0;
 const CULL_SLACK_M: f32 = 120.0;
@@ -35,6 +39,12 @@ const CAR_SCENE: &str = "car.tscn.tapn";
 const SHADOW_ALPHA: f32 = 0.55;
 const SHADOW_SOFT_M: f32 = 0.3;
 const SHADOW_FADE_M: f32 = 6.0;
+const PRIME_TICKS: usize = 240;
+const WHEEL_GRIP_SLIDE_MPS: f32 = 2.0;
+// The drawn road sits about half a metre above the baked height grid, so effects are lifted to match.
+const ROAD_SURFACE_LIFT_M: f32 = 0.5;
+const GRAVEL_RUT_STRENGTH: f32 = 0.6;
+const FRAME_RANGE_M: f32 = 16.0;
 const ATLAS: &str = "tools/levels/buildings_atlas.png";
 
 const TERRAIN: u64 = 1 << 60;
@@ -66,6 +76,7 @@ pub struct Inputs {
     sheets: Vec<Texture>,
     sky: Texture,
     car: CarSource,
+    props: PropsSource,
 }
 
 async fn read(root: &str, file: &str) -> Result<Vec<u8>, String> {
@@ -101,7 +112,63 @@ pub async fn load(paths: &Paths) -> Result<Inputs, String> {
     }
     let sky = texture(a, SKY).await?;
     let car = load_car(a, &path.car).await?;
-    Ok(Inputs { geo, bake, path, buildings, textures, sheets, sky, car })
+    let props = load_props(l).await;
+    Ok(Inputs { geo, bake, path, buildings, textures, sheets, sky, car, props })
+}
+
+/// Fences, hedges, log piles and beacons from the level's save; none if the save is not shipped beside the bake.
+async fn load_props(levels: &str) -> PropsSource {
+    let (Ok(json), Ok(bake)) = (read(levels, &format!("{LEVEL}.json")).await, read(levels, &format!("{LEVEL}.bake.bin")).await) else {
+        return PropsSource::default();
+    };
+    let (Ok(data), Ok(raw)) = (serde_json::from_slice::<Value>(&json), LevelBake::load(&bake)) else {
+        return PropsSource::default();
+    };
+    build_props(&data, &level::Bake::new(raw))
+}
+
+fn points(list: &Value) -> Vec<[f32; 2]> {
+    list.as_array().map_or_else(Vec::new, |a| a.iter().map(|p| [p[0].as_f64().unwrap_or(0.0) as f32, p[1].as_f64().unwrap_or(0.0) as f32]).collect())
+}
+
+fn xz(list: &Value) -> Vec<(f32, f32)> {
+    list.as_array().map_or_else(Vec::new, |a| a.iter().map(|p| (p["x"].as_f64().unwrap_or(0.0) as f32, p["z"].as_f64().unwrap_or(0.0) as f32)).collect())
+}
+
+fn build_props(data: &Value, bake: &level::Bake) -> PropsSource {
+    let height = |x: f32, z: f32| bake.height(x as f64, z as f64) as f32;
+    let clear = |x: f32, z: f32| {
+        let n = bake.road_nearest(x as f64, z as f64);
+        props::clear_of_road(n[0], n[2])
+    };
+    let lines: Vec<(bool, Vec<[f32; 2]>)> =
+        data["fences"].as_array().map_or_else(Vec::new, |a| a.iter().map(|f| (f["kind"] == "hedge", points(&f["pts"]))).collect());
+    let mut meshes = props::fences(&lines, &height, &clear, TREE_DRAW_M);
+    for (i, (x, z)) in xz(&data["logPiles"]).into_iter().enumerate() {
+        let i = i as i64;
+        let (rows, base, sections) = (4 + i % 3, 7 + i % 4, 1 + i % 2);
+        let road = bake.road_pose([x, z], [0.0, 0.0, -1.0], &|x, z| bake.height(x, z));
+        let mut at = glam::Vec2::new(x, z);
+        let from_road = at - glam::Vec2::new(road.origin[0], road.origin[2]);
+        if from_road.length() < LOG_CLEAR_M {
+            at = glam::Vec2::new(road.origin[0], road.origin[2]) + from_road.normalize_or_zero() * LOG_CLEAR_M;
+        }
+        let basis = glam::Mat3::from_cols_array_2d(&road.basis);
+        let turned = glam::Mat3::from_rotation_y(std::f32::consts::FRAC_PI_2) * orthonormal(basis);
+        let y = height(at.x, at.y) - 0.1;
+        let rows3 = [0, 1, 2].map(|r| [turned.col(0)[r], turned.col(1)[r], turned.col(2)[r], [at.x, y, at.y][r]]);
+        let mesh = props::log_pile(i + 1, i % 2 == 1, rows as i32, base as i32, 4.0, 0.16, sections as i32, &rows3);
+        meshes.push(props::PropMesh::new(props::Surface::Bark, mesh, TREE_DRAW_M));
+    }
+    let spots = |key: &str| xz(&data[key]).into_iter().map(|(x, z)| props::beacon_spot(x, height(x, z), z)).collect();
+    let beacons = vec![Beacons { tint: TELEPORT_TINT, spots: spots("teleports") }, Beacons { tint: SHOP_TINT, spots: spots("shops") }];
+    PropsSource { meshes, beacons }
+}
+
+fn orthonormal(m: glam::Mat3) -> glam::Mat3 {
+    let x = m.x_axis.normalize_or_zero();
+    let y = (m.y_axis - x * m.y_axis.dot(x)).normalize_or_zero();
+    glam::Mat3::from_cols(x, y, x.cross(y))
 }
 
 /// The body node for a car id: the `...Body` top-level node whose name holds the id (beast -> TheBeastBody).
@@ -225,6 +292,18 @@ fn building_mesh(b: &Building) -> MeshSource {
     }
     let n = vertices.len() as u32;
     MeshSource { vertices, lods: vec![(0..n).collect()], pipe: Pipe::Prop }
+}
+
+/// (road weight, tarmac weight) under a point, read from the nearest road-frame texel as LevelData.surface_at does.
+fn surface(b: &LevelBake, x: f32, z: f32) -> (f32, f32) {
+    let n = b.frame_n as usize;
+    let cell = b.size as f32 / (n - 1) as f32;
+    let at = |v: f32| ((v + b.size as f32 / 2.0) / cell).round().clamp(0.0, n as f32 - 1.0) as usize;
+    let o = (at(z) * n + at(x)) * 4;
+    let t = &b.frame[o..o + 4];
+    let across = (t[0] as f32 / 255.0 * 2.0 - 1.0) * FRAME_RANGE_M;
+    let half = t[1] as f32 / 255.0 * FRAME_RANGE_M;
+    (1.0 - smoothstep(half - 0.5, half + 0.5, across.abs()), (t[3] >> 4) as f32 / 15.0)
 }
 
 /// Bilinear on the baked height grid, as LevelBake.height.
@@ -408,6 +487,8 @@ pub struct World {
     live: Live,
     params: Vec<[f32; 4]>,
     footprint: [f32; 2],
+    wheels: Vec<([f32; 3], f32, f32)>,
+    fx_tick: Option<usize>,
     sample: usize,
     row: i64,
 }
@@ -422,13 +503,16 @@ impl World {
         layout.mesh_ids = (0..assets.meshes.len()).map(|m| renderer.batches.mesh_id(m)).collect();
         let mut renderer = renderer;
         renderer.set_sky(&inp.sky)?;
+        renderer.set_props(&inp.props)?;
         renderer.set_car(&inp.car)?;
         let vr = &inp.path.config["virtual_resolution"];
         let virtual_resolution = [vr[0].as_f64().unwrap_or(480.0) as f32, vr[1].as_f64().unwrap_or(360.0) as f32];
         renderer.set_post(virtual_resolution, &Grade::default());
         let footprint = car_footprint(&inp.car);
+        let wheels = render::effects::wheel_layout(&inp.car);
+        renderer.set_effects();
         let live = Live::new(renderer.instance_capacity());
-        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, sample: usize::MAX, row: -2 })
+        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, wheels, fx_tick: None, sample: usize::MAX, row: -2 })
     }
 
     pub fn ticks(&self) -> usize {
@@ -550,6 +634,7 @@ impl World {
             (self.sample, self.row) = (sample, row);
         }
         self.pose_car(tick);
+        self.run_effects(tick);
         params::set_time(&mut self.params, seconds);
         self.renderer.set_params(&self.params);
         self.renderer.frame(&cam, &changes, enc);
@@ -563,6 +648,50 @@ impl World {
             car.pose = pose;
             car.shadow = shadow;
         }
+    }
+
+    fn car_pose_at(&self, tick: usize) -> [f32; 12] {
+        self.inp.path.car_pose[tick.min(self.ticks() - 1) * 12..][..12].try_into().unwrap()
+    }
+
+    fn wheels_at(&self, tick: usize) -> Vec<render::Wheel> {
+        let dt = 1.0 / self.hz() as f32;
+        let (now, before) = (self.car_pose_at(tick), self.car_pose_at(tick.saturating_sub(1)));
+        let (m, m0) = (render::car::pose_matrix(&now), render::car::pose_matrix(&before));
+        let right = m.transform_vector3(Vec3::X);
+        self.wheels
+            .iter()
+            .map(|&(local, radius, width)| {
+                let (c, c0) = (m.transform_point3(Vec3::from(local)), m0.transform_point3(Vec3::from(local)));
+                let v = (c - c0) / dt;
+                let (road, tarmac) = surface(&self.inp.bake, c.x, c.z);
+                let slide = (v.dot(right) / WHEEL_GRIP_SLIDE_MPS).abs();
+                render::Wheel { centre: [c.x, ground(&self.inp.bake, c.x, c.z) + ROAD_SURFACE_LIFT_M + radius, c.z], radius, width, velocity: v.to_array(), in_contact: true, road, tarmac, grip_usage: slide, gravel_force: GRAVEL_RUT_STRENGTH }
+            })
+            .collect()
+    }
+
+    /// Steps the effects to `tick`; a jump replays the ticks before it so a still shot already has its trail.
+    fn run_effects(&mut self, tick: usize) {
+        let tick = tick.min(self.ticks() - 1);
+        let from = match self.fx_tick {
+            Some(t) if t == tick => return,
+            Some(t) if t + 1 == tick => tick,
+            _ => {
+                if let Some(fx) = self.renderer.effects_mut() {
+                    fx.fx = render::Effects::new();
+                }
+                tick.saturating_sub(PRIME_TICKS)
+            }
+        };
+        let dt = 1.0 / self.hz() as f32;
+        for t in from..=tick {
+            let wheels = self.wheels_at(t);
+            if let Some(fx) = self.renderer.effects_mut() {
+                fx.fx.update(dt, &wheels, false);
+            }
+        }
+        self.fx_tick = Some(tick);
     }
 
     /// Frames of `tick` until every queued upload has landed, so a still shows the whole scene.

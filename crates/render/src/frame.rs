@@ -4,7 +4,9 @@ use crate::batches::{Assets, Batches, Kind, Pipe};
 use crate::buffers::Buffers;
 use crate::car::{Car, CarSource};
 use crate::cull::Camera;
+use crate::effects::EffectsPass;
 use crate::post::{Grade, Post};
+use crate::props::{Props, PropsSource};
 use crate::sky::Sky;
 use crate::material::Materials;
 use crate::probe::{read_back, staging};
@@ -49,6 +51,8 @@ pub struct Renderer {
     depth_view: wgpu::TextureView,
     sky: Option<Sky>,
     car: Option<Car>,
+    props: Option<Props>,
+    effects: Option<EffectsPass>,
     post: Option<Post>,
 }
 
@@ -232,6 +236,8 @@ impl Renderer {
             depth_view,
             sky: None,
             car: None,
+            props: None,
+            effects: None,
             post: None,
         };
         renderer.warm();
@@ -255,6 +261,9 @@ impl Renderer {
             for p in &self.pipelines {
                 pass.set_pipeline(p);
                 pass.draw(0..3, 0..1);
+            }
+            if let Some(props) = &self.props {
+                props.draw(&mut pass);
             }
             if let Some(car) = &self.car {
                 car.draw(&mut pass);
@@ -284,11 +293,20 @@ impl Renderer {
     /// Replaces the material numbers (see `params.rs`), e.g. the clock the tree sway reads.
     pub fn set_params(&self, params: &[[f32; 4]]) {
         self.materials.set_params(&self.queue, params);
+        if let Some(props) = &self.props {
+            props.set_params(params);
+        }
     }
 
     /// Draws the panorama behind the level; call again to swap it (weather).
     pub fn set_sky(&mut self, panorama: &assets::texture::Texture) -> Result<(), String> {
         self.sky = Some(Sky::new(&self.device, &self.queue, panorama)?);
+        Ok(())
+    }
+
+    /// Adds the hand-built props (fences, hedges, log piles, beacons) to every frame.
+    pub fn set_props(&mut self, source: &PropsSource) -> Result<(), String> {
+        self.props = Some(Props::new(&self.device, &self.queue, source)?);
         Ok(())
     }
 
@@ -301,6 +319,15 @@ impl Renderer {
 
     pub fn car_mut(&mut self) -> Option<&mut Car> {
         self.car.as_mut()
+    }
+
+    /// Adds dust, tyre marks and rain to every frame; feed it through `effects_mut`.
+    pub fn set_effects(&mut self) {
+        self.effects = Some(EffectsPass::new(&self.device));
+    }
+
+    pub fn effects_mut(&mut self) -> Option<&mut EffectsPass> {
+        self.effects.as_mut()
     }
 
     /// Runs the PS1 grade and dither over every frame; `virtual_resolution` is the dither grid, not a render size.
@@ -402,8 +429,15 @@ impl Renderer {
         if let Some(sky) = &self.sky {
             sky.set_camera(&self.queue, &cam);
         }
+        if let Some(props) = &mut self.props {
+            props.upload(&self.queue, &cam);
+        }
         if let Some(car) = &self.car {
             car.upload(&self.queue, &cam.view_proj);
+        }
+        if let Some(fx) = &mut self.effects {
+            let light = self.car.as_ref().map(|c| c.light).unwrap_or_default();
+            fx.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]], &light);
         }
         let mut pass = self.begin_main_pass(enc);
         if let Some(sky) = &self.sky {
@@ -423,6 +457,12 @@ impl Renderer {
             }
             pass.set_bind_group(1, &self.batch_bg, &[b as u32 * 256]);
             pass.draw_indexed_indirect(&self.buffers.args, b as u64 * 20);
+        }
+        if let Some(fx) = &self.effects {
+            fx.draw(&mut pass);
+        }
+        if let Some(props) = &self.props {
+            props.draw(&mut pass);
         }
         if let Some(car) = &self.car {
             car.draw(&mut pass);
