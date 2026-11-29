@@ -53,9 +53,9 @@ impl Game {
 
     /// One tick of the loaded recording, driven by its own input row; false when it has ended.
     pub fn tick_replay(&mut self) -> bool {
-        let Some(input) = self.replay.as_ref().and_then(|r| r.inputs.get(self.tick_no as usize)).copied() else {
-            return false;
-        };
+        let at = self.tick_no as usize;
+        let Some(rec) = self.replay.as_ref().filter(|r| at < r.len()) else { return false };
+        let input = rec.inputs.get(at).copied().unwrap_or_default();
         self.tick(&input);
         true
     }
