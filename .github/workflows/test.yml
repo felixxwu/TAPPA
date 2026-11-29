@@ -17,7 +17,7 @@ on:
   # Direct pushes to main that touch goldens/ still get the bless guard and the golden checks.
   push:
     branches: [main]
-    paths: ["goldens/**", ".github/workflows/test.yml", "crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "third_party/**", "web/viewer/**", "tools/build_viewer_web.sh", "tools/web_check.mjs", "tools/wasi_sdk.sh", "tools/dep_guard.sh", "tools/neutral_*", "scripts/level_bake.gd", "scripts/neutral_file.gd"]
+    paths: ["goldens/**", ".github/workflows/test.yml", "crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "third_party/**", "web/viewer/**", "tools/build_viewer_web.sh", "tools/web_check.mjs", "tools/wasi_sdk.sh", "tools/dep_guard.sh", "tools/neutral_*", "tools/parity*", "tools/godot_ref.sh", "clippy.toml", "benchmark/parity_out.gd", "scripts/level_bake.gd", "scripts/neutral_file.gd"]
   workflow_dispatch:
     inputs:
       bless:
@@ -253,7 +253,7 @@ jobs:
   # Phase 2 parity (features/neutral-format.md): Godot exports the neutral files, Rust reads them, manifests must match.
   # Until a neutral bake is published, the job exports its own from the fetched .bake.res.
   neutral:
-    name: Neutral format
+    name: Neutral format and Phase 4 parity
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -304,6 +304,25 @@ jobs:
         env:
           GODOT: /usr/local/bin/godot
         run: tools/neutral_check.sh
+
+      - name: Phase 4 parity (Godot exports, Rust compares)
+        env:
+          GODOT: /usr/local/bin/godot
+        run: |
+          set -o pipefail
+          tools/godot_ref.sh
+          tools/parity_check.sh | tee build/parity-summary.log
+          { echo "### Phase 4 parity"; grep '^parity_check' build/parity-summary.log; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload parity data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity
+          path: |
+            build/parity/
+            build/parity-summary.log
+          if-no-files-found: ignore
 
       - name: The published bake is the one this export writes
         if: steps.published.outputs.found == 'true'
@@ -371,6 +390,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
       - name: Dependency guard
         run: tools/dep_guard.sh
+      - name: No wall clock in the sim crates
+        run: |
+          rustup component add clippy
+          cargo clippy -p gdcompat -p synth -p level -p terrain -p engine_sim -p physics -- -D clippy::disallowed_methods
       - name: Workspace tests (GPU probe on lavapipe)
         env:
           TAPPA_GPU: "1"
@@ -430,6 +453,8 @@ jobs:
           grep -E '\(import "[^"]+" "memory" \(memory .* shared\)' build/viewer/viewer.wat
           if grep -E 'import "wasi_snapshot_preview1"' build/viewer/viewer.wat; then echo "stray wasi imports"; exit 1; fi
           grep -oE '\(import "[^"]+"' build/viewer/viewer.wat | sort | uniq -c | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Sim crates compile for wasm
+        run: cargo build --target wasm32-unknown-unknown -p synth -p terrain -p engine_sim -p level
       - name: Native reference trace for R3
         run: |
           mkdir -p build
@@ -496,6 +521,7 @@ jobs:
         run: |
           cargo build -p app --lib --target aarch64-apple-ios
           cargo build -p app --lib --target aarch64-apple-ios-sim
+          cargo build -p synth -p terrain -p engine_sim -p level --target aarch64-apple-ios
       - name: Probe on macOS (Metal; skipped when the runner has no adapter)
         env:
           TAPPA_GPU: "1"
@@ -522,7 +548,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo install --locked cargo-ndk@3.5.4
       - name: Build for arm64-v8a with the runner's NDK
-        run: cargo ndk -t arm64-v8a build -p app --lib
+        run: cargo ndk -t arm64-v8a build -p app --lib -p synth -p terrain -p engine_sim -p level
       - name: Upload Cargo.lock
         if: always()
         uses: actions/upload-artifact@v4

@@ -37,20 +37,20 @@ The checks, by name:
 | [camera.md](../features/camera.md) | visual review; camera cycle in menu flow (settings page) | todo (WP6) | Smoothing may differ within what the eye can't tell |
 | [car-cargo.md](../features/car-cargo.md) | events (`cargo_hp` via delivery); visual review | todo (WP3/WP10) | none |
 | [car-lamps.md](../features/car-lamps.md) | visual review | todo | Halo shading within a loose perceptual diff |
-| [car-physics.md](../features/car-physics.md) | car step; drift report | todo (WP1/WP9/WP11) | Float tolerance per tick, wider on contact ticks |
+| [car-physics.md](../features/car-physics.md) | car step; drift report | todo (Phase 4 WP8/WP9) | Float tolerance per tick, wider on contact ticks |
 | [car-scanning.md](../features/car-scanning.md) | none: offline tool | n/a | — |
 | [car-shadow.md](../features/car-shadow.md) | visual review | todo | Loose perceptual diff |
 | [card-carousel.md](../features/card-carousel.md) | menu flow (focus, boxes) | todo (WP6) | Car-card 3D preview by visual review only |
 | [cloud-save.md](../features/cloud-save.md) | save round-trip (same JSON schema); manual sign-in test | todo (WP4) | iOS and Play Store builds open the email link in the app instead of pasting a code (Phase 0.3) |
 | [configuration.md](../features/configuration.md) | every golden pins `GameConfig` values through behaviour | todo (WP9) | none |
 | [controls.md](../features/controls.md) | car step inputs (`TickInput`); menu flow; touch flow | todo (WP2/WP6/WP7) | none |
-| [damage.md](../features/damage.md) | events (`hp`, `wrecked`); car step (`damage` snapshot) | todo (WP3/WP9) | HP within a stated tolerance; events derived from it exact |
+| [damage.md](../features/damage.md) | events (`hp`, `wrecked`); car step (`damage` snapshot) | todo (Phase 4 WP8/WP9) | HP within a stated tolerance; events derived from it exact |
 | [debug-tools.md](../features/debug-tools.md) | none: developer overlays | allowed | Dev keys and arrows may differ or be absent |
 | [determinism.md](../features/determinism.md) | golden replay (RNG stream states per tick) | done | none; Rust ports PCG32 and `fnv1a32` exactly |
-| [drivetrain-and-tires.md](../features/drivetrain-and-tires.md) | car step | todo (WP1/WP9) | Float tolerance per tick |
+| [drivetrain-and-tires.md](../features/drivetrain-and-tires.md) | car step | todo (Phase 4 WP5/WP9) | Float tolerance per tick |
 | [dust-puffs.md](../features/dust-puffs.md) | visual review (seeded stream `dust_puffs`) | todo | Loose perceptual diff |
-| [engine-and-transmission.md](../features/engine-and-transmission.md) | car step (`engine` snapshot); events (`engine_sfx`) | todo (WP1/WP3) | Float tolerance per tick |
-| [engine-audio.md](../features/engine-audio.md) | audio synth | todo (Phase 4) | Within a tolerance on the samples |
+| [engine-and-transmission.md](../features/engine-and-transmission.md) | car step (`engine` snapshot); events (`engine_sfx`) | todo (Phase 4 WP5/WP9) | Float tolerance per tick |
+| [engine-audio.md](../features/engine-audio.md) | audio synth | todo (Phase 4 WP3) | Within a tolerance on the samples |
 | [engine-smoke.md](../features/engine-smoke.md) | visual review | todo | Loose perceptual diff |
 | [engine-swap.md](../features/engine-swap.md) | events (`bought_part`); save round-trip; car step for the swapped engine | todo (WP3/WP4) | none |
 | [exhaust-flames.md](../features/exhaust-flames.md) | visual review (frames seeded by `fnv1a32`) | todo | Loose perceptual diff |
@@ -59,8 +59,9 @@ The checks, by name:
 | [hud.md](../features/hud.md) | visual review | todo | Layout matches by eye; pixel font at the same sizes |
 | [level-ao.md](../features/level-ao.md) | visual review | todo | Loose perceptual diff |
 | [level-editor.md](../features/level-editor.md) | events (deliveries, discovery); scene counts | todo (WP3/WP5) | none |
-| [level-streamer.md](../features/level-streamer.md) | golden replay (chunk counts per tick); scene counts | done (1.1); todo (WP5) | Streaming order and timing may differ in normal play; the drained golden result may not |
+| [level-streamer.md](../features/level-streamer.md) | golden replay (chunk counts per tick); scene counts | done (1.1); todo (WP5; Phase 4 WP4/WP6) | Streaming order and timing may differ in normal play; the drained golden result may not |
 | [neutral-format.md](../features/neutral-format.md) | neutral manifest diff (`tools/neutral_check.sh`, Phase 2): decoded data equals Godot's in memory | todo (Phase 2 WP7) | Lossy WebP decoding and LOD generation may differ by platform |
+| [rust-sim.md](../features/rust-sim.md) | Phase 4 parity harness (`tools/parity_check.sh`, `crates/parity`) | CI job `neutral` | Infrastructure only |
 | [rust-spike.md](../features/rust-spike.md) | Rust crates and Phase 3 build-spike CI (R1–R7): Jolt native and wasm traces equal, wgpu probe equals `cull_cpu` | CI jobs `rust-*` | Infrastructure only, no player-visible behaviour |
 | [renderer.md](../features/renderer.md) | Rust renderer core: GPU cull counts equal `cull_cpu`; frame equals the Godot frame (Phase 3 comparison) | `crates/render/tests/renderer.rs` (counts); pixel comparison todo (Phase 3 WP13) | Terrain and trees not drawn yet (WP10, WP11) |
 | [loading.md](../features/loading.md) | device targets (load time) | allowed | Load time may differ (expected faster); the loading cover by visual review |

@@ -1,0 +1,5 @@
+disallowed-methods = [
+    { path = "std::time::Instant::now", reason = "the sim is driven by ticks, never the wall clock" },
+    { path = "std::time::SystemTime::now", reason = "the sim is driven by ticks, never the wall clock" },
+    { path = "std::thread::sleep", reason = "the sim is driven by ticks, never the wall clock" },
+]
