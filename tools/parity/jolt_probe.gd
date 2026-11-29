@@ -17,7 +17,8 @@ const MID_TILES := 2
 
 static func export(dir: String) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	var out := {"dt": 1.0 / float(Engine.physics_ticks_per_second), "gravity": float(ProjectSettings.get_setting("physics/3d/default_gravity"))}
+	var out := {"dt": _bits(1.0 / float(Engine.physics_ticks_per_second)), "gravity": float(ProjectSettings.get_setting("physics/3d/default_gravity"))}
+	await tree.process_frame
 	out["r1"] = await _free_body(tree)
 	out["r2"] = await _rays(tree)
 	var f := FileAccess.open(dir.path_join(FILE), FileAccess.WRITE)

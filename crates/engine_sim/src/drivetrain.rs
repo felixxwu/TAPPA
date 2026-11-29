@@ -640,13 +640,25 @@ impl Drivetrain {
 
     pub fn wheel_forward(&self, ch: &Chassis, w: &WheelIn) -> Vec3 {
         let n = w.contact_normal;
-        let fwd = (-ch.transform.basis.column(2)).rotated(ch.transform.basis.column(1), w.steering);
+        let fwd = rotated(-ch.transform.basis.column(2), ch.transform.basis.column(1), w.steering);
         (fwd - n * n.dot(fwd)).normalized()
     }
 
     pub fn wheel_side(&self, ch: &Chassis, w: &WheelIn) -> Vec3 {
         self.wheel_forward(ch, w).cross(w.contact_normal).normalized()
     }
+}
+
+/// `Vector3.rotated` with Godot's `sinf`/`cosf` (the `libm` crate), not the platform's, which differ by an ulp on some angles.
+fn rotated(v: Vec3, axis: Vec3, angle: f32) -> Vec3 {
+    let (cosine, sine) = (libm::cosf(angle), libm::sinf(angle));
+    let t = 1.0 - cosine;
+    let (xy, xz, yz) = (axis.x * axis.y * t, axis.x * axis.z * t, axis.y * axis.z * t);
+    let (xs, ys, zs) = (axis.x * sine, axis.y * sine, axis.z * sine);
+    let row0 = Vec3::new(axis.x * axis.x + cosine * (1.0 - axis.x * axis.x), xy - zs, xz + ys);
+    let row1 = Vec3::new(xy + zs, axis.y * axis.y + cosine * (1.0 - axis.y * axis.y), yz - xs);
+    let row2 = Vec3::new(xz - ys, yz + xs, axis.z * axis.z + cosine * (1.0 - axis.z * axis.z));
+    Vec3::new(row0.dot(v), row1.dot(v), row2.dot(v))
 }
 
 /// The chassis-derived half of a contact's slip state, resolved once per tick; `tire_force` needs it filled first.

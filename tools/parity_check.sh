@@ -15,7 +15,7 @@ failed=()
 for t in crates/parity/tests/*.rs; do
 	[[ -e $t ]] || continue
 	name=$(basename "$t" .rs)
-	if cargo test -p parity --test "$name" -- --nocapture 2>&1 | tee "$OUT/$name.log"; then
+	if set -o pipefail; cargo test -p parity --test "$name" -- --nocapture 2>&1 | tee "$OUT/$name.log"; then
 		echo "parity_check: $name ok"
 	else
 		echo "parity_check: $name FAILED"

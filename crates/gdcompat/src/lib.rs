@@ -292,12 +292,12 @@ impl Basis {
     pub fn axis_angle(axis: Vec3, angle: f32) -> Basis {
         let mut r = [[0.0f32; 3]; 3];
         let sq = Vec3::new(axis.x * axis.x, axis.y * axis.y, axis.z * axis.z);
-        let cosine = angle.cos();
+        let cosine = libm::cosf(angle);
         r[0][0] = sq.x + cosine * (1.0 - sq.x);
         r[1][1] = sq.y + cosine * (1.0 - sq.y);
         r[2][2] = sq.z + cosine * (1.0 - sq.z);
 
-        let sine = angle.sin();
+        let sine = libm::sinf(angle);
         let t = 1.0 - cosine;
 
         let mut xyzt = axis.x * axis.y * t;
