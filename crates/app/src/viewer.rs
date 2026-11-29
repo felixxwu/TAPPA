@@ -1,0 +1,625 @@
+//! The Godot-free viewer: loads the level's neutral files, builds what the renderer draws, and flies the recorded camera path.
+
+use crate::perf::Perf;
+use crate::stream::{Live, Want};
+use assets::bake::LevelBake;
+use assets::buildings::{self, Building};
+use assets::camera::{self, CameraPath};
+use assets::geometry::{self, Chunk, Geometry};
+use assets::texture::Texture;
+use glam::{Mat4, Vec3};
+use render::params::{self, Look};
+use render::{Assets, Camera, Config, Gpu, Instance, Material, MeshSource, Pipe, Renderer, TerrainLevel, Vertex};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashSet};
+
+const LEVEL: &str = "hafren_5km";
+const NEAR_TILE_M: f32 = 24.0;
+const CHUNK_M: f32 = 96.0;
+const CULL_SLACK_M: f32 = 120.0;
+const TREE_DRAW_M: f32 = 1500.0;
+const TREE_FADE_M: f32 = 60.0;
+const FOG_END_M: f32 = 1500.0;
+const FOG_CURVE: f32 = 1.5;
+const COVER_REACH_M: [f32; 2] = [120.0, 200.0];
+const BUILDING_BASE_DARK: f32 = 0.35;
+const BUILDING_BASE_HEIGHT_M: f32 = 2.5;
+const TERRAIN_DROP_M: [f32; 3] = [0.0, 0.4, 1.2];
+const STAR_CARDS: usize = 6;
+const GROUND_TEXTURES: [&str; 4] = ["textures/grass.jpg", "textures/gravel-forest.png", "textures/tarmac.png", "textures/snow-ground.jpg"];
+const ATLAS: &str = "tools/levels/buildings_atlas.png";
+
+const TERRAIN: u64 = 1 << 60;
+const COVER: u64 = 2 << 60;
+const TREE: u64 = 3 << 60;
+const BUILDING: u64 = 4 << 60;
+const KIND_MASK: u64 = 0xF << 60;
+
+/// Where the neutral files live: `assets` holds what tools/neutral_*.gd wrote, `levels` the level's bake files.
+#[derive(Clone)]
+pub struct Paths {
+    pub assets: String,
+    pub levels: String,
+}
+
+impl Default for Paths {
+    fn default() -> Paths {
+        Paths { assets: "build/neutral".into(), levels: "tools/levels".into() }
+    }
+}
+
+/// Everything read from disk (or the network on web), decoded but not yet on the GPU.
+pub struct Inputs {
+    geo: Geometry,
+    bake: LevelBake,
+    path: CameraPath,
+    buildings: Vec<Building>,
+    textures: Vec<Texture>,
+    sheets: Vec<Texture>,
+}
+
+async fn read(root: &str, file: &str) -> Result<Vec<u8>, String> {
+    platform::load(&format!("{root}/{file}")).await
+}
+
+async fn texture(root: &str, source: &str) -> Result<Texture, String> {
+    Texture::load(&read(root, &format!("{source}.tapn")).await?).map_err(|e| format!("{source}: {e}"))
+}
+
+fn tree_source(kind: &str) -> String {
+    if kind.contains('/') {
+        format!("tools/{kind}")
+    } else {
+        format!("textures/{kind}")
+    }
+}
+
+pub async fn load(paths: &Paths) -> Result<Inputs, String> {
+    let (a, l) = (paths.assets.as_str(), paths.levels.as_str());
+    let path = CameraPath::load(&read(a, camera::FILE).await?).map_err(|e| format!("camera path: {e}"))?;
+    let geo = Geometry::load(&read(a, geometry::FILE).await?).map_err(|e| format!("geometry: {e}"))?;
+    let bake = LevelBake::load(&read(l, &format!("{LEVEL}.bake.bin")).await?).map_err(|e| format!("bake: {e}"))?;
+    let buildings = buildings::parse_bin(&read(l, &format!("{LEVEL}.buildings.bin")).await?)?;
+    let mut textures = Vec::new();
+    for source in GROUND_TEXTURES {
+        textures.push(texture(a, source).await?);
+    }
+    textures.push(texture(a, ATLAS).await?);
+    let mut sheets = Vec::new();
+    for kind in &bake.tree_kinds {
+        sheets.push(texture(a, &tree_source(kind)).await?);
+    }
+    Ok(Inputs { geo, bake, path, buildings, textures, sheets })
+}
+
+fn tree_tint(kind: &str) -> [f32; 3] {
+    match kind.rsplit('/').next().unwrap_or(kind) {
+        "sitka_spruce.png" => [0.3, 0.38, 0.32],
+        "young_spruce.png" => [0.34, 0.42, 0.34],
+        "birch.png" | "rowan.png" => [0.82, 0.86, 0.72],
+        "alder.png" => [0.8, 0.86, 0.72],
+        "scrub.png" => [0.8, 0.85, 0.72],
+        _ => [0.85, 0.85, 0.85],
+    }
+}
+
+/// The tree sheets share one array texture, so each is stretched to the tallest and padded clear to the widest.
+fn padded_sheets(sheets: &[Texture]) -> (Vec<Texture>, Vec<f32>) {
+    let w = sheets.iter().map(|t| t.width).max().unwrap_or(1).max(1);
+    let h = sheets.iter().map(|t| t.height).max().unwrap_or(1).max(1);
+    let mut out = Vec::new();
+    let mut scales = Vec::new();
+    for t in sheets {
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            let sy = y * t.height / h;
+            let src = (sy * t.width * 4) as usize;
+            let dst = (y * w * 4) as usize;
+            let n = (t.width * 4) as usize;
+            px[dst..dst + n].copy_from_slice(&t.pixels[src..src + n]);
+        }
+        out.push(Texture::rgba8(&t.source, w, h, px));
+        scales.push(t.width as f32 / w as f32);
+    }
+    (out, scales)
+}
+
+fn tuft_mesh(geo: &Geometry, i: usize) -> Option<MeshSource> {
+    let pos = geo.tuft_floats(i, "vertex");
+    let count = pos.len() / 3;
+    if count == 0 {
+        return None;
+    }
+    let (normal, color, uv) = (geo.tuft_floats(i, "normal"), geo.tuft_floats(i, "color"), geo.tuft_floats(i, "uv"));
+    let vertices = (0..count)
+        .map(|k| Vertex {
+            pos: [pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]],
+            u: uv.get(k * 2).copied().unwrap_or(0.0),
+            normal: if normal.len() >= count * 3 { [normal[k * 3], normal[k * 3 + 1], normal[k * 3 + 2]] } else { [0.0, 1.0, 0.0] },
+            v: uv.get(k * 2 + 1).copied().unwrap_or(0.0),
+            color: if color.len() >= count * 4 { [color[k * 4], color[k * 4 + 1], color[k * 4 + 2], color[k * 4 + 3]] } else { [1.0; 4] },
+        })
+        .collect();
+    let index: Vec<u32> = geo.tuft_indices(i).into_iter().map(|v| v as u32).collect();
+    let index = if index.is_empty() { (0..count as u32).collect() } else { index };
+    Some(MeshSource { vertices, lods: vec![index], pipe: Pipe::Cover })
+}
+
+/// Six crossed cards, as Foliage._alpha_card_mesh: card i shows the i-th sixth of a tree sheet.
+fn star_card() -> MeshSource {
+    let corners = [[0.0f32, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    let mut vertices = Vec::new();
+    for i in 0..STAR_CARDS {
+        let theta = (i as f32 * 60.0).to_radians();
+        let right = [theta.cos(), -theta.sin()];
+        let normal = [theta.sin(), 0.0, theta.cos()];
+        for c in corners {
+            vertices.push(Vertex {
+                pos: [right[0] * (c[0] - 0.5), 1.0 - c[1], right[1] * (c[0] - 0.5)],
+                u: (i as f32 + c[0]) / STAR_CARDS as f32,
+                normal,
+                v: c[1],
+                color: [1.0; 4],
+            });
+        }
+    }
+    let n = vertices.len() as u32;
+    MeshSource { vertices, lods: vec![(0..n).collect()], pipe: Pipe::Tree }
+}
+
+fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// A baked building as LevelBuildings._convert: winding and V flipped for Godot, darkened toward the ground.
+fn building_mesh(b: &Building) -> MeshSource {
+    let mut vertices = Vec::new();
+    for t in (0..b.p.len() / 3).step_by(3) {
+        for k in [t, t + 2, t + 1] {
+            let y = b.p[k * 3 + 1];
+            let shade = 1.0 - BUILDING_BASE_DARK * (1.0 - smoothstep(0.0, BUILDING_BASE_HEIGHT_M, y));
+            vertices.push(Vertex {
+                pos: [b.p[k * 3], y, b.p[k * 3 + 2]],
+                u: b.uv[k * 2],
+                normal: [b.n[k * 3], b.n[k * 3 + 1], b.n[k * 3 + 2]],
+                v: 1.0 - b.uv[k * 2 + 1],
+                color: [b.c[k * 3] * shade, b.c[k * 3 + 1] * shade, b.c[k * 3 + 2] * shade, 1.0],
+            });
+        }
+    }
+    let n = vertices.len() as u32;
+    MeshSource { vertices, lods: vec![(0..n).collect()], pipe: Pipe::Prop }
+}
+
+/// Bilinear on the baked height grid, as LevelBake.height.
+fn ground(b: &LevelBake, x: f32, z: f32) -> f32 {
+    let (n, size) = (b.n as usize, b.size as f32);
+    let cell = size / (n - 1) as f32;
+    let at = |ix: usize, iz: usize| {
+        let o = (iz * n + ix) * 2;
+        b.height_base as f32 + u16::from_le_bytes([b.heights[o], b.heights[o + 1]]) as f32 / 100.0
+    };
+    let fc = ((x + size / 2.0) / cell).clamp(0.0, n as f32 - 1.0);
+    let fr = ((z + size / 2.0) / cell).clamp(0.0, n as f32 - 1.0);
+    let (c, r) = ((fc as usize).min(n - 2), (fr as usize).min(n - 2));
+    let (u, v) = (fc - c as f32, fr - r as f32);
+    let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    lerp(lerp(at(c, r), at(c + 1, r), u), lerp(at(c, r + 1), at(c + 1, r + 1), u), v)
+}
+
+fn yaw_rows(angle: f32, at: [f32; 3]) -> [[f32; 4]; 3] {
+    let (s, c) = angle.sin_cos();
+    [[c, 0.0, s, at[0]], [0.0, 1.0, 0.0, at[1]], [-s, 0.0, c, at[2]]]
+}
+
+fn translation(at: [f32; 3]) -> [[f32; 4]; 3] {
+    yaw_rows(0.0, at)
+}
+
+/// Where a baked building or shop stands: its rows in the world, or none for a start line.
+fn building_rows(head: &Value, bake: &LevelBake) -> Option<[[f32; 4]; 3]> {
+    let f = |k: &str| head[k].as_f64().unwrap_or(0.0) as f32;
+    let h = |x: f32, z: f32| ground(bake, x, z);
+    match head["kind"].as_str().unwrap_or("") {
+        "start_line" => None,
+        "shop" => Some(yaw_rows(f("yaw"), [f("x"), h(f("x"), f("z")), f("z")])),
+        _ => {
+            let (rot, half_l, half_w) = (f("rot"), f("L") / 2.0, f("W") / 2.0);
+            let (s, c) = rot.sin_cos();
+            let mut ground = f32::INFINITY;
+            for (kx, kz) in [(0.0, 0.0), (1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                let (ox, oz) = (kx * half_l, kz * half_w);
+                ground = ground.min(h(f("x") + ox * c - oz * s, f("z") + ox * s + oz * c));
+            }
+            Some(yaw_rows(-rot, [f("x"), ground - 0.1, f("z")]))
+        }
+    }
+}
+
+struct Layout {
+    levels: BTreeMap<i64, usize>,
+    terrain_ids: Vec<u32>,
+    mesh_ids: Vec<u32>,
+    tufts: Vec<Option<usize>>,
+    card: usize,
+    buildings: Vec<(usize, [[f32; 4]; 3])>,
+}
+
+fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
+    let geo = &inp.geo;
+    let mut a = Assets::default();
+    let mut levels = BTreeMap::new();
+    for c in geo.chunks.iter().filter(|c| c.level <= 2) {
+        if levels.contains_key(&c.level) {
+            continue;
+        }
+        let count = c.vertex.len() / 3;
+        let index = geo.indices.get(&c.n).ok_or("a chunk has no index list")?;
+        levels.insert(c.level, a.terrain.len());
+        a.terrain.push(TerrainLevel { vertex_count: count as u32, vertex_bytes: count as u32 * render::TERRAIN_VERTEX_BYTES, indices: index.iter().map(|&i| i as u32).collect(), slots: 0 });
+    }
+    for c in geo.chunks.iter().filter(|c| c.level <= 2) {
+        if c.vertex.len() / 3 != a.terrain[levels[&c.level]].vertex_count as usize {
+            return Err("chunks of one level differ in vertex count".into());
+        }
+    }
+    for s in &geo.samples {
+        let mut per = vec![0u32; a.terrain.len()];
+        for &i in &s.chunks {
+            if let Some(&l) = levels.get(&geo.chunks[i].level) {
+                per[l] += 1;
+            }
+        }
+        for (t, n) in a.terrain.iter_mut().zip(per) {
+            t.slots = t.slots.max(n + 2);
+        }
+    }
+    let tufts: Vec<Option<usize>> = (0..geo.tufts.len())
+        .map(|i| {
+            tuft_mesh(geo, i).map(|m| {
+                a.meshes.push(m);
+                a.meshes.len() - 1
+            })
+        })
+        .collect();
+    a.meshes.push(star_card());
+    let card = a.meshes.len() - 1;
+    let mut placed = Vec::new();
+    for b in &inp.buildings {
+        if let Some(rows) = building_rows(&b.head, &inp.bake) {
+            a.meshes.push(building_mesh(b));
+            placed.push((a.meshes.len() - 1, rows));
+        }
+    }
+
+    let frame = Texture::rgba8("road frame", inp.bake.frame_n, inp.bake.frame_n, inp.bake.frame.clone());
+    let mut textures = std::mem::take(&mut inp.textures);
+    let atlas = textures.pop().ok_or("no atlas")?;
+    textures.push(frame);
+    textures.push(atlas);
+    let first_sheet = textures.len();
+    let (sheets, scales) = padded_sheets(&inp.sheets);
+    textures.extend(sheets);
+    a.material = Material {
+        params: params::table(&Look {
+            frame_size_m: inp.bake.size as f32,
+            frame_n: inp.bake.frame_n as f32,
+            tree_draw_m: TREE_DRAW_M,
+            tree_fade_m: TREE_FADE_M,
+            fog_end_m: FOG_END_M,
+            fog_curve: FOG_CURVE,
+            trees: inp.bake.tree_kinds.iter().zip(&scales).map(|(k, s)| (tree_tint(k), *s)).collect(),
+        }),
+        slots: [Some(0), Some(1), Some(2), Some(3), Some(4), Some(5)],
+        layers: (first_sheet..textures.len()).collect(),
+    };
+    a.textures = textures;
+    Ok((a, Layout { levels, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed }))
+}
+
+fn chunk_origin(c: &Chunk) -> [f32; 2] {
+    let size = if c.level == 0 { NEAR_TILE_M } else { CHUNK_M };
+    [c.coord[0] as f32 * size, c.coord[1] as f32 * size]
+}
+
+/// A chunk's vertices as the terrain shader reads them, centred on the chunk's own middle; also returns that centre in the world.
+fn pack_chunk(c: &Chunk) -> (Vec<u8>, [f32; 2]) {
+    let count = c.vertex.len() / 3;
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for v in c.vertex.chunks_exact(3) {
+        lo = [lo[0].min(v[0]), lo[1].min(v[2])];
+        hi = [hi[0].max(v[0]), hi[1].max(v[2])];
+    }
+    let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+    let stride = (c.color.len() / count.max(1)).max(3);
+    let mut out: Vec<[f32; 4]> = Vec::with_capacity(count * 3);
+    for i in 0..count {
+        let (v, uv, uv2) = (&c.vertex[i * 3..i * 3 + 3], &c.uv[i * 2..i * 2 + 2], &c.uv2[i * 2..i * 2 + 2]);
+        out.push([v[0] - mid[0], v[1], v[2] - mid[1], uv[0]]);
+        out.push([c.color[i * stride], c.color[i * stride + 1], c.color[i * stride + 2], if stride > 3 { c.color[i * stride + 3] } else { 1.0 }]);
+        out.push([uv[1], uv2[0], uv2[1], 0.0]);
+    }
+    let o = chunk_origin(c);
+    (bytemuck::cast_slice(&out).to_vec(), [o[0] + mid[0], o[1] + mid[1]])
+}
+
+fn camera_at(f: &[f32], aspect: f32, batches: u32) -> (Camera, [f32; 3]) {
+    let col = |i: usize, w: f32| Vec3::new(f[i], f[i + 1], f[i + 2]).extend(w);
+    let eye = Vec3::new(f[9], f[10], f[11]);
+    let view = Mat4::from_cols(col(0, 0.0), col(3, 0.0), col(6, 0.0), col(9, 1.0)).inverse();
+    let vp = Mat4::perspective_rh(f[12].to_radians(), aspect, f[13], f[14]) * view;
+    let (r0, r1, r2, r3) = (vp.row(0), vp.row(1), vp.row(2), vp.row(3));
+    let planes = [r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2].map(|p| (p / p.truncate().length()).to_array());
+    let cam = Camera { planes, pos_radius: [eye.x, eye.y, eye.z, CULL_SLACK_M], view_proj: vp.to_cols_array_2d(), info: [0, batches, 0, 0] };
+    (cam, eye.to_array())
+}
+
+pub struct World {
+    pub renderer: Renderer,
+    pub size: (u32, u32),
+    inp: Inputs,
+    layout: Layout,
+    live: Live,
+    params: Vec<[f32; 4]>,
+    sample: usize,
+    row: i64,
+}
+
+impl World {
+    pub fn new(gpu: &Gpu, mut inp: Inputs, width: u32, height: u32) -> Result<World, String> {
+        let logical = inp.path.logical_size;
+        let (width, height) = if width == 0 || height == 0 { (logical[0] as u32, logical[1] as u32) } else { (width, height) };
+        let (assets, mut layout) = assemble(&mut inp)?;
+        let renderer = Renderer::with_config(&gpu.device, &gpu.queue, &assets, Config { width, height, ..Config::default() })?;
+        layout.terrain_ids = (0..assets.terrain.len()).map(|l| renderer.batches.terrain_id(l)).collect();
+        layout.mesh_ids = (0..assets.meshes.len()).map(|m| renderer.batches.mesh_id(m)).collect();
+        let live = Live::new(renderer.instance_capacity());
+        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, sample: usize::MAX, row: -2 })
+    }
+
+    pub fn ticks(&self) -> usize {
+        self.inp.path.ticks as usize
+    }
+
+    pub fn hz(&self) -> f64 {
+        self.inp.path.hz as f64
+    }
+
+    pub fn logical_size(&self) -> (u32, u32) {
+        let s = self.inp.path.logical_size;
+        (s[0] as u32, s[1] as u32)
+    }
+
+    /// "x,z,tx,tz" of the camera at `tick`: the pose format tools/level_view_capture.gd takes in CAP_POSES.
+    pub fn pose(&self, tick: usize) -> String {
+        let f = &self.inp.path.camera[tick.min(self.ticks() - 1) * 15..][..15];
+        format!("{},{},{},{}", f[9], f[11], f[9] - f[6] * 50.0, f[11] - f[8] * 50.0)
+    }
+
+    pub fn dropped(&self) -> u32 {
+        self.live.dropped
+    }
+
+    fn nearest_sample(&self, at: [f32; 3]) -> usize {
+        let d = |p: &[f64; 3]| (p[0] - at[0] as f64).powi(2) + (p[2] - at[2] as f64).powi(2);
+        let samples = &self.inp.geo.samples;
+        (0..samples.len()).min_by(|&a, &b| d(&samples[a].pos).total_cmp(&d(&samples[b].pos))).unwrap_or(0)
+    }
+
+    fn tree_row(&self, at: [f32; 3]) -> i64 {
+        let b = &self.inp.bake;
+        if b.vis_row_count() == 0 {
+            return -1;
+        }
+        let d = |i: usize| (b.sx[i] - at[0]).powi(2) + (b.sz[i] - at[2]).powi(2);
+        let nearest = (0..b.sx.len()).min_by(|&x, &y| d(x).total_cmp(&d(y))).unwrap_or(0);
+        nearest as i64 / b.vis_every.max(1)
+    }
+}
+
+fn tuft_of(inp: &Inputs, layout: &Layout, layer: &str, far: bool) -> Option<usize> {
+    let i = inp.geo.tufts.iter().position(|t| t.layer == layer && t.far == far)?;
+    layout.tufts[i]
+}
+
+fn wanted(inp: &Inputs, layout: &Layout, sample: usize, row: i64) -> HashSet<u64> {
+    let geo = &inp.geo;
+    let mut keys = HashSet::new();
+    let live = &geo.samples[sample];
+    let mids: HashSet<[i64; 2]> = live.chunks.iter().map(|&i| &geo.chunks[i]).filter(|c| c.level == 1).map(|c| c.coord).collect();
+    for &i in &live.chunks {
+        let c = &geo.chunks[i];
+        if c.level <= 2 && !(c.level == 2 && mids.contains(&c.coord)) {
+            keys.insert(TERRAIN | i as u64);
+        }
+    }
+    for &i in &live.cover {
+        let cover = &geo.cover[i];
+        if tuft_of(inp, layout, &cover.layer, cover.far).is_some() {
+            for k in 0..cover.count as u64 {
+                keys.insert(COVER | (i as u64) << 24 | k);
+            }
+        }
+    }
+    for id in inp.bake.decoded_row(row) {
+        keys.insert(TREE | id as u64);
+    }
+    for i in 0..layout.buildings.len() {
+        keys.insert(BUILDING | i as u64);
+    }
+    keys
+}
+
+fn want(inp: &Inputs, layout: &Layout, key: u64) -> Want {
+    let (geo, bake) = (&inp.geo, &inp.bake);
+    let at = key & !KIND_MASK;
+    let mesh = |m: usize| layout.mesh_ids[m];
+    let rows12 = |f: &[f32]| [[f[0], f[1], f[2], f[3]], [f[4], f[5], f[6], f[7]], [f[8], f[9], f[10], f[11]]];
+    let inst = |rows, mesh_id, draw_distance, custom| Instance { rows, mesh_id, draw_distance, lod_range: 0.0, custom };
+    match key & KIND_MASK {
+        TERRAIN => {
+            let c = &geo.chunks[at as usize];
+            let level = layout.levels[&c.level];
+            let (bytes, mid) = pack_chunk(c);
+            let rows = translation([mid[0], -TERRAIN_DROP_M[c.level as usize], mid[1]]);
+            Want { instance: inst(rows, layout.terrain_ids[level], 1.0e6, 0.0), terrain: Some((level, bytes)) }
+        }
+        COVER => {
+            let (layer, k) = ((at >> 24) as usize, (at & 0xFF_FFFF) as usize);
+            let cover = &geo.cover[layer];
+            let m = tuft_of(inp, layout, &cover.layer, cover.far).unwrap_or(0);
+            let far = cover.far as usize;
+            Want { instance: inst(rows12(&cover.data[k * 12..k * 12 + 12]), mesh(m), COVER_REACH_M[far], far as f32), terrain: None }
+        }
+        TREE => {
+            let id = at as usize;
+            Want { instance: inst(rows12(&bake.tree_xf[id * 12..id * 12 + 12]), mesh(layout.card), TREE_DRAW_M, bake.tree_kind[id] as f32), terrain: None }
+        }
+        _ => {
+            let (m, rows) = layout.buildings[at as usize];
+            Want { instance: inst(rows, mesh(m), TREE_DRAW_M, 0.0), terrain: None }
+        }
+    }
+}
+
+impl World {
+    /// Records one frame of the camera at `tick`, bringing the live set to what the recording had there; `seconds` drives the sway.
+    pub fn draw_tick(&mut self, tick: usize, seconds: f32, enc: &mut wgpu::CommandEncoder) {
+        let aspect = self.size.0 as f32 / self.size.1 as f32;
+        let (cam, eye) = camera_at(&self.inp.path.camera[tick.min(self.ticks() - 1) * 15..][..15], aspect, self.renderer.batch_count());
+        let (sample, row) = (self.nearest_sample(eye), self.tree_row(eye));
+        let mut changes = Vec::new();
+        if sample != self.sample || row != self.row {
+            let keys = wanted(&self.inp, &self.layout, sample, row);
+            let (inp, layout) = (&self.inp, &self.layout);
+            changes = self.live.update(&mut self.renderer, &keys, &mut |k| want(inp, layout, k));
+            (self.sample, self.row) = (sample, row);
+        }
+        params::set_time(&mut self.params, seconds);
+        self.renderer.set_params(&self.params);
+        self.renderer.frame(&cam, &changes, enc);
+    }
+
+    /// Frames of `tick` until every queued upload has landed, so a still shows the whole scene.
+    pub fn settle(&mut self, gpu: &Gpu, tick: usize) {
+        for _ in 0..10_000 {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            self.draw_tick(tick, 0.0, &mut enc);
+            gpu.queue.submit([enc.finish()]);
+            if self.renderer.pending() == 0 {
+                break;
+            }
+        }
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        self.draw_tick(tick, 0.0, &mut enc);
+        gpu.queue.submit([enc.finish()]);
+    }
+
+    /// The batches that drew anything in the last frame, by pipeline: the counterpart of the Godot report's per-node list.
+    pub async fn breakdown(&self, t_s: f64) -> Value {
+        let counts = self.renderer.read_counts().await;
+        let mut by_owner = serde_json::Map::new();
+        let mut draws = 0;
+        for (b, n) in counts.iter().enumerate().filter(|(_, n)| **n > 0) {
+            let batch = &self.renderer.batches.list[b];
+            let name = match batch.kind {
+                render::batches::Kind::Terrain(l) => format!("Terrain.{l}"),
+                render::batches::Kind::Mesh => format!("{:?}", batch.pipe),
+            };
+            let cur = by_owner.get(&name).and_then(Value::as_u64).unwrap_or(0);
+            by_owner.insert(name, json!(cur + *n as u64));
+            draws += 1;
+        }
+        json!({ "draws": draws, "t_s": t_s, "by_owner": by_owner })
+    }
+}
+
+pub struct Options {
+    pub fixed: bool,
+    pub ticks: usize,
+}
+
+/// Flies the camera path, timing each frame. `present` copies the frame to a canvas; without it the GPU is waited on instead.
+pub async fn replay(gpu: &Gpu, world: &mut World, present: Option<(&render::present::Present, &wgpu::Surface<'_>)>, opts: &Options) -> Perf {
+    let total = if opts.ticks == 0 { world.ticks() } else { opts.ticks.min(world.ticks()) };
+    let mut perf = Perf::default();
+    let t0 = platform::now_ms();
+    let mut prev_end = t0;
+    let mut frame = 0usize;
+    let mut best_draws = 0u64;
+    loop {
+        let start = platform::now_ms();
+        let tick = if opts.fixed { frame } else { ((start - t0) / 1000.0 * world.hz()) as usize };
+        if tick >= total {
+            break;
+        }
+        let t_s = tick as f64 / world.hz();
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let drawn = platform::now_ms();
+        world.draw_tick(tick, t_s as f32, &mut enc);
+        let draw_ms = platform::now_ms() - drawn;
+        let shown = present.and_then(|(p, s)| s.get_current_texture().ok().map(|t| (p, t)));
+        if let Some((p, t)) = &shown {
+            p.draw(&mut enc, &t.texture.create_view(&Default::default()));
+        }
+        gpu.queue.submit([enc.finish()]);
+        if let Some((_, t)) = shown {
+            t.present();
+        }
+        let busy = platform::now_ms() - start;
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = gpu.device.poll(wgpu::PollType::Wait);
+        platform::next_frame().await;
+        let end = platform::now_ms();
+        perf.frame_ms.push(end - prev_end);
+        perf.busy_ms.push(busy);
+        perf.draw_phase_ms.push(draw_ms);
+        perf.t_s.push((end - t0) / 1000.0);
+        frame += 1;
+        if frame % 30 == 0 {
+            let b = world.breakdown(t_s).await;
+            let draws = b["draws"].as_u64().unwrap_or(0);
+            if draws > best_draws {
+                (best_draws, perf.peak) = (draws, Some(b));
+            }
+        }
+        prev_end = platform::now_ms();
+    }
+    perf
+}
+
+pub fn device_info(gpu: &Gpu, web: bool) -> Value {
+    json!({ "os": if web { "web" } else { std::env::consts::OS }, "model": gpu.adapter_name, "web": web })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sheets_pad_to_one_size_and_report_their_share() {
+        let a = Texture::rgba8("a", 2, 2, vec![255; 16]);
+        let b = Texture::rgba8("b", 4, 4, vec![255; 64]);
+        let (out, scales) = padded_sheets(&[a, b]);
+        assert!(out.iter().all(|t| (t.width, t.height) == (4, 4) && t.pixels.len() == 64));
+        assert_eq!(scales, [0.5, 1.0]);
+        assert_eq!(out[0].pixels[8..16], [0; 8]);
+    }
+
+    #[test]
+    fn star_card_is_six_quads_across_the_sheet() {
+        let m = star_card();
+        assert_eq!(m.vertices.len(), STAR_CARDS * 6);
+        assert!(m.vertices.iter().all(|v| (0.0..=1.0).contains(&v.u)));
+    }
+
+    #[test]
+    fn identity_camera_looks_down_minus_z() {
+        let f = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 60.0, 0.1, 100.0];
+        let (cam, eye) = camera_at(&f, 1.0, 3);
+        assert_eq!(eye, [0.0; 3]);
+        let front = cam.planes.iter().map(|p| p[2] * -10.0 + p[3]).fold(f32::MAX, f32::min);
+        assert!(front >= 0.0);
+    }
+}

@@ -119,6 +119,14 @@ impl Geometry {
         Ok(Geometry { sample_m: crate::neutral::float(&h, "sample_m")?, chunks, indices, cover, tufts, samples, sections })
     }
 
+    pub fn tuft_floats(&self, tuft: usize, array: &str) -> Vec<f32> {
+        section(&self.sections, &format!("tuft.{tuft}.{array}")).map(f32s).unwrap_or_default()
+    }
+
+    pub fn tuft_indices(&self, tuft: usize) -> Vec<i32> {
+        section(&self.sections, &format!("tuft.{tuft}.index")).map(i32s).unwrap_or_default()
+    }
+
     /// NeutralGeometry's lines: the SHA-256 of every section's raw bytes.
     pub fn manifest(&self, file: &str) -> Vec<String> {
         let mut lines = section_lines(file, &self.sections);

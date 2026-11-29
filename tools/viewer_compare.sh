@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Runs the Godot level replay without the level (--off=viewer), then Godot and the Rust viewer shots of the same camera ticks, and writes side-by-side + diff images to build/compare/<tick>.png.
+# Usage: tools/viewer_compare.sh [tick,tick,...]   (needs build/neutral, xvfb-run, lavapipe, Pillow)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.cargo/bin:$PATH"
+GODOT="${GODOT:-godot}"
+TICKS="${1:-0,600,1200,1800}"
+OUT=build/compare
+rm -rf "$OUT"; mkdir -p "$OUT/godot" "$OUT/viewer"
+
+"$GODOT" --path . res://benchmark/level_replay.tscn -- --off=viewer || echo "godot replay failed (label level-replay-hafren-off-viewer)"
+
+cargo build --release -p app --bin viewer
+LOG="$OUT/viewer.log"
+target/release/viewer --shot="$TICKS" --out="$OUT/viewer" --software | tee "$LOG"
+POSES=$(awk '/^pose /{printf "%s%s", sep, $3; sep=";"}' "$LOG")
+CAP_POSES="$POSES" CAP_OUT="$PWD/$OUT/godot" xvfb-run -a "$GODOT" --path . res://tools/level_view_capture.tscn
+
+python3 - "$OUT" "$TICKS" <<'PY'
+import sys
+from PIL import Image, ImageChops
+out, ticks = sys.argv[1], sys.argv[2].split(",")
+for i, t in enumerate(ticks):
+    g = Image.open(f"{out}/godot/{i}.png").convert("RGB")
+    v = Image.open(f"{out}/viewer/{t}.png").convert("RGB").resize(g.size)
+    d = ImageChops.difference(g, v)
+    sheet = Image.new("RGB", (g.width * 3, g.height))
+    for k, im in enumerate((g, v, d.point(lambda x: min(255, x * 4)))):
+        sheet.paste(im, (k * g.width, 0))
+    sheet.save(f"{out}/{t}.png")
+    mean = sum(sum(px) for px in d.resize((32, 32)).getdata()) / (32 * 32 * 3)
+    print(f"tick {t}: mean diff {mean:.1f}/255 -> {out}/{t}.png")
+PY

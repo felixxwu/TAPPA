@@ -21,6 +21,10 @@ impl Workers {
 }
 
 impl<T> Job<T> {
+    pub fn try_take(&self) -> Option<T> {
+        self.0.try_recv().ok()
+    }
+
     // Polls instead of blocking: the web main thread may not wait on a worker.
     pub async fn join(self) -> T {
         loop {
@@ -70,4 +74,70 @@ pub async fn load(path: &str) -> Result<Vec<u8>, String> {
         .await
         .map_err(|e| format!("{path}: {e:?}"))?;
     Ok(js_sys::Uint8Array::new(&buf).to_vec())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn now_ms() -> f64 {
+    use std::sync::OnceLock;
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn now_ms() -> f64 {
+    web_sys::window().and_then(|w| w.performance()).map_or(0.0, |p| p.now())
+}
+
+/// Resolves on the next screen refresh on web; natively frames aren't paced, so it returns at once.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn next_frame() {}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn next_frame() {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        let _ = web_sys::window().expect("next_frame runs on the main thread").request_animation_frame(&resolve);
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn post(url: &str, _body: String) -> Result<(), String> {
+    Err(format!("{url}: native builds write files instead of posting"))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn post(url: &str, body: String) -> Result<(), String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    let init = js_sys::Object::new();
+    for (k, v) in [("method", "POST"), ("body", body.as_str())] {
+        js_sys::Reflect::set(&init, &JsValue::from_str(k), &JsValue::from_str(v)).map_err(|e| format!("{e:?}"))?;
+    }
+    let init: web_sys::RequestInit = init.unchecked_into();
+    let window = web_sys::window().ok_or("no window")?;
+    wasm_bindgen_futures::JsFuture::from(window.fetch_with_str_and_init(url, &init))
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("{url}: {e:?}"))
+}
+
+/// UTC wall time as `YYYY-MM-DDTHH:MM:SS`, the form the Godot reports use.
+#[cfg(target_arch = "wasm32")]
+pub fn iso_now() -> String {
+    String::from(js_sys::Date::new_0().to_iso_string()).split('.').next().unwrap_or("").to_string()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn iso_now() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
+    let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + (month <= 2) as i64;
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
 }

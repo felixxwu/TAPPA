@@ -1,0 +1,52 @@
+//! The table of numbers the level shaders read (`Materials` binding 0): what each vec4 holds, filled with the game's defaults.
+
+pub const TIME: (usize, usize) = (3, 3);
+pub const TREE_TINTS: usize = 9;
+pub const MAX_TREE_KINDS: usize = crate::material::PARAM_VEC4S - TREE_TINTS;
+
+/// Per-level inputs; everything else in the table is a tuning default of the game.
+pub struct Look {
+    pub frame_size_m: f32,
+    pub frame_n: f32,
+    pub tree_draw_m: f32,
+    pub tree_fade_m: f32,
+    pub fog_end_m: f32,
+    pub fog_curve: f32,
+    /// Per tree sheet in the array: tint, and the share of the padded width the sheet fills.
+    pub trees: Vec<([f32; 3], f32)>,
+}
+
+pub fn table(look: &Look) -> Vec<[f32; 4]> {
+    let mut t = vec![
+        [look.frame_size_m, look.frame_n, 0.0, 0.0],
+        [50.0, 112.0, 160.0, 200.0],
+        [0.4, 0.6, look.tree_draw_m, look.tree_fade_m],
+        [0.6, 0.6, 0.35, 0.0],
+        [0.45, 0.35, 0.0, 0.0],
+        [1.0, 0.0, 0.0, 0.0],
+        [1.0, 1.0, 1.0, 0.0],
+        [0.58, 0.62, 0.64, look.fog_end_m],
+        [look.fog_curve, 0.0, 0.0, 0.0],
+    ];
+    for (tint, scale) in look.trees.iter().take(MAX_TREE_KINDS) {
+        t.push([tint[0], tint[1], tint[2], *scale]);
+    }
+    t
+}
+
+pub fn set_time(table: &mut [[f32; 4]], seconds: f32) {
+    table[TIME.0][TIME.1] = seconds;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn table_fits_the_uniform_and_carries_the_clock() {
+        let mut t = table(&Look { frame_size_m: 600.0, frame_n: 601.0, tree_draw_m: 1500.0, tree_fade_m: 60.0, fog_end_m: 1500.0, fog_curve: 1.5, trees: vec![] });
+        assert!(t.len() <= crate::material::PARAM_VEC4S);
+        set_time(&mut t, 2.5);
+        assert_eq!(t[3][3], 2.5);
+    }
+}

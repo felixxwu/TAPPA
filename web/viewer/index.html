@@ -7,9 +7,10 @@
 <style>body{margin:0;background:#111;color:#ddd;font:14px monospace}pre{margin:16px;white-space:pre-wrap;word-break:break-all}</style>
 </head>
 <body>
+<canvas id="view" style="display:block;margin:16px;image-rendering:pixelated"></canvas>
 <pre id="out">loading</pre>
 <script type="module">
-import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe } from './viewer.js';
+import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe, run_replay } from './viewer.js';
 
 const RealWorker = Worker;
 self.Worker = class extends RealWorker {
@@ -17,7 +18,8 @@ self.Worker = class extends RealWorker {
 };
 
 const runs = { jolt: run_jolt_trace, jolt_worker: run_jolt_worker, gpu: run_gpu_probe };
-const name = new URLSearchParams(location.search).get('check');
+const query = new URLSearchParams(location.search);
+const name = query.get('check');
 const out = document.getElementById('out');
 try {
   if (!crossOriginIsolated) throw new Error('not cross-origin isolated (needs COOP/COEP)');
@@ -26,7 +28,12 @@ try {
   console.log('stage: pool');
   if (name === 'jolt_worker') await initThreadPool(Math.max(2, navigator.hardwareConcurrency || 2));
   console.log('stage: run ' + name);
-  if (!name) {
+  if (query.get('replay')) {
+    const until = Number(query.get('until') || 0) || (query.get('full') ? 0 : 1800);
+    const report = JSON.parse(await run_replay(query.get('assets') || 'neutral', query.get('levels') || 'levels', query.get('label') || 'rust-viewer', until));
+    window.__replay = report;
+    out.textContent = 'replay done: ' + report.stats.frames + ' frames, busy p95 ' + report.stats.busy_p95_ms.toFixed(1) + ' ms';
+  } else if (!name) {
     out.textContent = 'viewer ready (no ?check=)';
   } else if (!runs[name]) {
     throw new Error('unknown check ' + name);

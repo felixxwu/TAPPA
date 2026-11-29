@@ -13,11 +13,12 @@ fn tri(scale: f32) -> Vec<Vertex> {
 fn assets() -> Assets {
     Assets {
         meshes: vec![
-            MeshSource { vertices: tri(1.0), lods: vec![vec![0, 1, 2], vec![0, 1, 2], vec![0, 1, 2]] },
-            MeshSource { vertices: tri(2.0), lods: vec![vec![0, 1, 2]] },
+            MeshSource { vertices: tri(1.0), lods: vec![vec![0, 1, 2], vec![0, 1, 2], vec![0, 1, 2]], ..Default::default() },
+            MeshSource { vertices: tri(2.0), lods: vec![vec![0, 1, 2]], ..Default::default() },
         ],
         terrain: vec![TerrainLevel { vertex_count: 3, vertex_bytes: 96, indices: vec![0, 1, 2], slots: 4 }],
         textures: vec![],
+        ..Default::default()
     }
 }
 

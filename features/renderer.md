@@ -15,3 +15,18 @@ GPU-driven wgpu renderer core (Phase 3, WP9): buffers, culling, batches, streami
 Rules baked in: `Instance::mesh_id` low 24 bits = finest-LOD batch, high 8 bits = number of coarser batches after it, stepped every `lod_range` metres (`lod_range <= 0`: no LOD); `draw_distance <= 0` = unused record (`Clear` writes zeros). Every args record has `firstInstance = 0`; the vertex shader reads `visible[batch_base + instance_index]` with `batch_base` a dynamic-offset uniform (256 B stride). Terrain batches are counted by the cull but not drawn yet (WP10). Camera `info.x/info.y` are overwritten by the renderer (capacity, batch count).
 
 Tests: `crates/render/tests/renderer.rs` (`TAPPA_GPU=1`: GPU per-batch counts == `cull_cpu` at 5 cameras; slot pool and stream budget run everywhere), `tests/wgsl_valid.rs` (naga validates every `.wgsl`), `tests/probe.rs`.
+
+
+## Pipelines and the viewer (WP10, WP11, WP13)
+
+| File | Role |
+|---|---|
+| `shaders/terrain.wgsl`, `cover.wgsl`, `tree.wgsl`, `prop.wgsl`, `blit.wgsl` | Terrain (4-layer splat, road frame, snow), ground-cover tufts (sway, near/far via `custom`), star-card trees (tint and sheet scale from the params table, distance fade), merged-atlas props (buildings), the present blit. |
+| `src/material.rs` | `Materials` (group 2): params uniform, six 2D slots, tree-sheet array, nearest sampler. |
+| `src/params.rs` | `Look` -> `table(&Look)` and `set_time`: the 32-vec4 uniform the shaders read. |
+| `src/present.rs` | `configure` and `Present`: copies `color_view()` to a surface. |
+| `crates/app/src/viewer.rs` | `load`, `assemble` (neutral files -> `Assets`), `World::draw_tick` (camera path tick -> live set of the nearest geometry sample -> `Renderer::frame`), `replay`. |
+| `crates/app/src/stream.rs` | `Live`: keys -> instances, terrain slot allocation, drops counted in `dropped`. |
+| `crates/app/src/perf.rs`, `shot.rs` | Report writer, PNG encoder. |
+
+Known gaps against Godot: terrain hole cuts are replaced by a per-level y-drop (`TERRAIN_DROP_M`) and FAR chunks under a MID chunk are skipped; HORIZON is not drawn; AO and headlight terms are skipped; one draw per building (culling is centre-based); instances beyond the 262144 cap are dropped.

@@ -20,10 +20,12 @@ struct Vertex {
     u: f32,
     normal: vec3<f32>,
     v: f32,
+    color: vec4<f32>,
 }
 
 struct Batch {
     base: u32,
+    vertex_count: u32,
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;

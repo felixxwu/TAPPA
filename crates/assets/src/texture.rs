@@ -16,6 +16,11 @@ pub struct Texture {
 }
 
 impl Texture {
+    /// A texture built in memory (the road frame, a padded tree sheet), single mip.
+    pub fn rgba8(source: &str, width: i64, height: i64, pixels: Vec<u8>) -> Texture {
+        Texture { source: source.to_string(), width, height, mipmaps: 1, format: "rgba8".into(), pixels, ..Default::default() }
+    }
+
     pub fn load(bytes: &[u8]) -> Result<Texture, String> {
         let (h, sections) = open(bytes, "texture")?;
         let blocks = sections.iter().filter(|(n, _)| n.starts_with("blocks.")).cloned().collect();

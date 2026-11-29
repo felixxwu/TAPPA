@@ -272,3 +272,11 @@ Needs a window: `xvfb-run -a godot --path . --rendering-driver opengl3 res://too
 (terrain chunks ~154, ground cover ~64, trees ~15, buildings 1, log piles ~2, sky/car/UI the rest). The horizon terrain level then
 added ~46 (296); doubling the level's chunks to 96 m (`LevelStreamer.Settings`) took it to 180 (terrain: near 17, mid 8,
 far 39, horizon 17). The probe prints that per-level split as `ground_near` / `_mid` / `_far` / `_horizon`.
+
+
+## Comparing with the Rust viewer
+
+`crates/app` (`viewer --replay`, or `?replay=1&full=1&until=<ticks>` on the web viewer) flies `camera_path.tapn` with the Rust renderer and writes the same `rally-bench/1` report (`perf.rs` -> `Perf::report`), label `rust-viewer`; on web it posts to `/bench` like Godot. `tools/device_targets.py` lists it as variant `rust-viewer` (`variant()`).
+
+- `./run_level_replay.sh --off=viewer` is the Godot run with the level not drawn (label `level-replay-hafren-off-viewer`): the non-rendering baseline to subtract.
+- `tools/viewer_compare.sh [tick,...]` runs that, then shots of the same ticks from Godot (`tools/level_view_capture.gd` under xvfb, poses from the viewer's `pose` lines) and the viewer (`viewer --shot=<ticks> --out=<dir> --software`, lavapipe), and writes side-by-side plus a loose Pillow diff to `build/compare/<tick>.png`. Visual review is by eye; the diff is only an alarm.

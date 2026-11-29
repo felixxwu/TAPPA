@@ -2,7 +2,7 @@
 
 use bytemuck::{Pod, Zeroable};
 
-/// Static-mesh vertex as the shaders read it from a storage buffer (two vec4 worth).
+/// Static-mesh vertex as the shaders read it from a storage buffer (three vec4 worth).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub struct Vertex {
@@ -10,12 +10,37 @@ pub struct Vertex {
     pub u: f32,
     pub normal: [f32; 3],
     pub v: f32,
+    pub color: [f32; 4],
+}
+
+/// Which pipeline draws a batch: the placeholder shader, or one of the level's looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pipe {
+    #[default]
+    Plain,
+    Terrain,
+    Cover,
+    Tree,
+    Prop,
 }
 
 /// A static mesh: shared vertices and one index list per level of detail, finest first.
+#[derive(Default)]
 pub struct MeshSource {
     pub vertices: Vec<Vertex>,
     pub lods: Vec<Vec<u32>>,
+    pub pipe: Pipe,
+}
+
+/// Bytes of one terrain vertex in a slot: three vec4 (position and snow, light colour, lift and tarmac weight).
+pub const TERRAIN_VERTEX_BYTES: u32 = 48;
+
+/// What the level pipelines read: a table of numbers (see `params.rs`), six 2D textures by slot and the tree sheets.
+#[derive(Default)]
+pub struct Material {
+    pub params: Vec<[f32; 4]>,
+    pub slots: [Option<usize>; 6],
+    pub layers: Vec<usize>,
 }
 
 /// One terrain level of detail: every chunk has `vertex_count` vertices of `vertex_bytes` in total and shares `indices`.
@@ -31,6 +56,7 @@ pub struct Assets {
     pub meshes: Vec<MeshSource>,
     pub terrain: Vec<TerrainLevel>,
     pub textures: Vec<assets::texture::Texture>,
+    pub material: Material,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +68,7 @@ pub enum Kind {
 #[derive(Clone, Copy, Debug)]
 pub struct Batch {
     pub kind: Kind,
+    pub pipe: Pipe,
     pub first_index: u32,
     pub index_count: u32,
     pub base_vertex: i32,
@@ -53,6 +80,7 @@ pub struct Batches {
     mesh_first: Vec<u32>,
     mesh_lods: Vec<u32>,
     terrain_first: Vec<u32>,
+    terrain_vertices: Vec<u32>,
 }
 
 impl Batches {
@@ -72,6 +100,7 @@ impl Batches {
             for lod in &m.lods {
                 out.list.push(Batch {
                     kind: Kind::Mesh,
+                    pipe: m.pipe,
                     first_index: indices.len() as u32,
                     index_count: lod.len() as u32,
                     base_vertex,
@@ -84,8 +113,10 @@ impl Batches {
                 return Err(format!("terrain level {i}: vertex_bytes must be a multiple of 4"));
             }
             out.terrain_first.push(out.list.len() as u32);
+            out.terrain_vertices.push(t.vertex_count);
             out.list.push(Batch {
                 kind: Kind::Terrain(i as u32),
+                pipe: Pipe::Terrain,
                 first_index: indices.len() as u32,
                 index_count: t.indices.len() as u32,
                 base_vertex: 0,
@@ -101,6 +132,14 @@ impl Batches {
     /// The `Instance::mesh_id` that makes an instance step through all of mesh `mesh`'s levels of detail.
     pub fn mesh_id(&self, mesh: usize) -> u32 {
         self.mesh_first[mesh] | ((self.mesh_lods[mesh] - 1) << 24)
+    }
+
+    /// Vertices per slot of the terrain level that batch `b` draws; 0 for any other batch.
+    pub fn slot_vertices(&self, b: usize) -> u32 {
+        match self.list[b].kind {
+            Kind::Terrain(l) => self.terrain_vertices[l as usize],
+            Kind::Mesh => 0,
+        }
     }
 
     pub fn terrain_id(&self, level: usize) -> u32 {

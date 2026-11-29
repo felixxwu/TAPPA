@@ -27,6 +27,8 @@ def device_class(report: dict) -> str:
 
 def variant(report: dict) -> str:
     label = str(report.get("label", ""))
+    if label.startswith("rust-viewer"):
+        return "rust-viewer"
     return label[label.index("-off-") + 1:] if "-off-" in label else "full"
 
 
@@ -74,12 +76,14 @@ def self_test() -> None:
         rep("2026-01-01", "level-replay-hafren", True, 20.0),
         rep("2026-01-02", "level-replay-hafren", True, 30.0),
         rep("2026-01-01", "level-replay-hafren-off-GroundCover", True, 15.0),
+        rep("2026-01-01", "rust-viewer", True, 6.0),
         rep("2026-01-01", "level-replay-hafren", False, 9.0),
     ]).splitlines()
-    assert len(out) == 5, out
+    assert len(out) == 6, out
     assert "| iOS/X (web) | full | 10.0 | 30.0 | 4.0 | - |" in out[2], out
     assert "| iOS/X (web) | off-GroundCover |" in out[3], out
-    assert out[4].startswith("| macOS/X | full |"), out
+    assert "| iOS/X (web) | rust-viewer |" in out[4], out
+    assert out[5].startswith("| macOS/X | full |"), out
     print("self-test ok")
 
 

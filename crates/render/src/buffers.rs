@@ -79,6 +79,7 @@ impl Buffers {
         let mut base = vec![0u32; (count as usize * 64).max(64)];
         for b in 0..count as usize {
             base[b * 64] = b as u32 * capacity;
+            base[b * 64 + 1] = batches.slot_vertices(b);
         }
         let storage = wgpu::BufferUsages::STORAGE;
         let terrain = assets

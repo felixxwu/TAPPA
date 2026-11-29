@@ -1,8 +1,9 @@
 //! The `Renderer`: builds and warms pipelines at boot, then each frame uploads within budget, culls on the GPU and draws the batches.
 
-use crate::batches::{Assets, Batches, Kind};
+use crate::batches::{Assets, Batches, Kind, Pipe};
 use crate::buffers::Buffers;
 use crate::cull::Camera;
+use crate::material::Materials;
 use crate::probe::{read_back, staging};
 use crate::stream::{InstanceChange, Stream};
 use crate::texture::upload_rgba8;
@@ -36,8 +37,10 @@ pub struct Renderer {
     high_water: u32,
     cull_pipeline: wgpu::ComputePipeline,
     cull_bg: wgpu::BindGroup,
-    mesh_pipeline: wgpu::RenderPipeline,
+    pipelines: Vec<wgpu::RenderPipeline>,
+    materials: Materials,
     draw_bg: wgpu::BindGroup,
+    terrain_bgs: Vec<wgpu::BindGroup>,
     batch_bg: wgpu::BindGroup,
     color_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
@@ -97,11 +100,16 @@ impl Renderer {
             layout: &cull_bgl,
             entries: &[bind(0, &buffers.camera), bind(1, &buffers.instances), bind(2, &buffers.visible), bind(3, &buffers.args)],
         });
-        let draw_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("draw0"),
-            layout: &draw_bgl,
-            entries: &[bind(0, &buffers.camera), bind(1, &buffers.instances), bind(2, &buffers.visible), bind(3, &buffers.vertices)],
-        });
+        let draw_group = |vertices: &wgpu::Buffer| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("draw0"),
+                layout: &draw_bgl,
+                entries: &[bind(0, &buffers.camera), bind(1, &buffers.instances), bind(2, &buffers.visible), bind(3, vertices)],
+            })
+        };
+        let draw_bg = draw_group(&buffers.vertices);
+        let terrain_bgs = buffers.terrain.iter().map(|t| draw_group(&t.buffer)).collect();
+        let materials = Materials::new(device, queue, assets, &textures)?;
         let batch_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("draw1"),
             layout: &batch_bgl,
@@ -110,7 +118,7 @@ impl Renderer {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                     buffer: &buffers.base,
                     offset: 0,
-                    size: wgpu::BufferSize::new(4),
+                    size: wgpu::BufferSize::new(8),
                 }),
             }],
         });
@@ -119,7 +127,13 @@ impl Renderer {
             device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) })
         };
         let cull_module = module("cull", include_str!("../shaders/cull.wgsl"));
-        let mesh_module = module("mesh", include_str!("../shaders/mesh.wgsl"));
+        let modules = [
+            module("mesh", include_str!("../shaders/mesh.wgsl")),
+            module("terrain", include_str!("../shaders/terrain.wgsl")),
+            module("cover", include_str!("../shaders/cover.wgsl")),
+            module("tree", include_str!("../shaders/tree.wgsl")),
+            module("prop", include_str!("../shaders/prop.wgsl")),
+        ];
         let cull_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cull"),
             bind_group_layouts: &[&cull_bgl],
@@ -127,7 +141,7 @@ impl Renderer {
         });
         let draw_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("draw"),
-            bind_group_layouts: &[&draw_bgl, &batch_bgl],
+            bind_group_layouts: &[&draw_bgl, &batch_bgl, &materials.layout],
             push_constant_ranges: &[],
         });
         let cull_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -138,33 +152,39 @@ impl Renderer {
             compilation_options: Default::default(),
             cache: None,
         });
-        let mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("mesh"),
-            layout: Some(&draw_layout),
-            vertex: wgpu::VertexState {
-                module: &mesh_module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Less,
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &mesh_module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview: None,
-            cache: None,
-        });
+        let pipelines = modules
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let one_sided = i == Pipe::Terrain as usize || i == Pipe::Tree as usize;
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("level"),
+                    layout: Some(&draw_layout),
+                    vertex: wgpu::VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: one_sided.then_some(wgpu::Face::Back),
+                        front_face: wgpu::FrontFace::Cw,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DEPTH,
+                        depth_write_enabled: true,
+                        depth_compare: wgpu::CompareFunction::Less,
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: m,
+                        entry_point: Some("fs"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    }),
+                    multiview: None,
+                    cache: None,
+                })
+            })
+            .collect();
 
         let target = |label, format| {
             device.create_texture(&wgpu::TextureDescriptor {
@@ -197,8 +217,10 @@ impl Renderer {
             high_water: 0,
             cull_pipeline,
             cull_bg,
-            mesh_pipeline,
+            pipelines,
+            materials,
             draw_bg,
+            terrain_bgs,
             batch_bg,
             color_view,
             depth_view,
@@ -218,10 +240,13 @@ impl Renderer {
         }
         {
             let mut pass = self.begin_main_pass(&mut enc);
-            pass.set_pipeline(&self.mesh_pipeline);
             pass.set_bind_group(0, &self.draw_bg, &[]);
             pass.set_bind_group(1, &self.batch_bg, &[0]);
-            pass.draw(0..3, 0..1);
+            pass.set_bind_group(2, &self.materials.bind_group, &[]);
+            for p in &self.pipelines {
+                pass.set_pipeline(p);
+                pass.draw(0..3, 0..1);
+            }
         }
         self.queue.submit([enc.finish()]);
     }
@@ -242,6 +267,34 @@ impl Renderer {
             timestamp_writes: None,
             occlusion_query_set: None,
         })
+    }
+
+    /// Replaces the material numbers (see `params.rs`), e.g. the clock the tree sway reads.
+    pub fn set_params(&self, params: &[[f32; 4]]) {
+        self.materials.set_params(&self.queue, params);
+    }
+
+    pub fn color_view(&self) -> &wgpu::TextureView {
+        &self.color_view
+    }
+
+    /// The last frame's colour as tightly packed RGBA8 rows.
+    pub async fn read_color(&self) -> Vec<u8> {
+        let (w, h) = (self.color.width() as usize, self.color.height() as usize);
+        let row = (w * 4).next_multiple_of(256);
+        let read = staging(&self.device, (row * h) as u64);
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &self.color, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &read,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row as u32), rows_per_image: Some(h as u32) },
+            },
+            wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
+        );
+        self.queue.submit([enc.finish()]);
+        let bytes = read_back(&self.device, &read).await;
+        (0..h).flat_map(|y| bytes[y * row..y * row + w * 4].iter().copied()).collect()
     }
 
     pub fn batch_count(&self) -> u32 {
@@ -307,13 +360,19 @@ impl Renderer {
             pass.dispatch_workgroups(self.high_water.div_ceil(64), 1, 1);
         }
         let mut pass = self.begin_main_pass(enc);
-        pass.set_pipeline(&self.mesh_pipeline);
-        pass.set_bind_group(0, &self.draw_bg, &[]);
+        pass.set_bind_group(2, &self.materials.bind_group, &[]);
+        let mut current: Option<Pipe> = None;
         for (b, batch) in self.batches.list.iter().enumerate() {
-            if batch.kind == Kind::Mesh {
-                pass.set_bind_group(1, &self.batch_bg, &[b as u32 * 256]);
-                pass.draw_indexed_indirect(&self.buffers.args, b as u64 * 20);
+            if current != Some(batch.pipe) {
+                pass.set_pipeline(&self.pipelines[batch.pipe as usize]);
+                current = Some(batch.pipe);
             }
+            match batch.kind {
+                Kind::Mesh => pass.set_bind_group(0, &self.draw_bg, &[]),
+                Kind::Terrain(level) => pass.set_bind_group(0, &self.terrain_bgs[level as usize], &[]),
+            }
+            pass.set_bind_group(1, &self.batch_bg, &[b as u32 * 256]);
+            pass.draw_indexed_indirect(&self.buffers.args, b as u64 * 20);
         }
     }
 

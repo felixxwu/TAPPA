@@ -22,6 +22,9 @@ extends Node
 const DEFAULT_PATH := "res://benchmark/runs/hafren.rec"
 const REPORT_PATH := "user://level_replay_report.json"  # a native replay's full report (the web one goes to the collector)
 const NeutralCam := preload("res://tools/neutral_camera.gd")
+# What the Rust viewer doesn't draw; `--off=viewer` hides all of it (tools/viewer_compare.sh).
+const VIEWER_OFF: PackedStringArray = ["HUD", "MobileControls", "SpeedLines", "WheelParticles", "DustPuffs", "EngineSmoke", "TireMarks",
+	"ExhaustFlames", "CarLamps", "Spectators", "Fences", "LogPile*", "EngineAudioSynth", "MusicDirector"]
 const STRIDE := 21  # per tick: basis 9, origin 3, linear velocity 3, angular velocity 3, throttle, steer, handbrake
 const WARMUP_FRAMES := 60  # unsampled frames after the warm-up, while the first views settle
 const DEFAULT_UNTIL_S := 15.0  # enough to compare one change; --full replays all of it
@@ -56,6 +59,7 @@ var _process_start_usec := 0  # this frame's process step began (process_frame),
 var _draw_start_usec := 0
 var _until_s := DEFAULT_UNTIL_S
 var _off: PackedStringArray = []
+var _off_label := ""
 var _flat_sky := false
 var _record_car := ""  # --car=<id>: record with this car instead of the save's
 var _record_at := ""  # --at=<teleport name>: record from this teleport point
@@ -138,7 +142,10 @@ func _ready() -> void:
 		elif arg.begins_with("--game-script="):
 			_game_script_path = arg.get_slice("=", 1)
 		elif arg.begins_with("--off="):
-			_off = arg.get_slice("=", 1).split(",")
+			_off_label = arg.get_slice("=", 1).replace(",", "+").replace("*", "")
+			_off = []
+			for name: String in arg.get_slice("=", 1).split(","):
+				_off.append_array(VIEWER_OFF if name == "viewer" else PackedStringArray([name]))
 	if not _recording and DisplayServer.get_name() == "headless":
 		push_warning("level replay: headless draws nothing, so these numbers leave out all rendering")
 	process_physics_priority = -100  # before the car reads its inputs this tick
@@ -705,7 +712,7 @@ func _report(stats: Dictionary, scripts: Dictionary) -> Dictionary:
 	var device := BenchmarkReport.probe_device()
 	var label := "level-replay-" + _path.get_file().get_basename()
 	if not _off.is_empty():
-		label += "-off-" + "+".join(_off).replace("*", "")
+		label += "-off-" + _off_label
 	if _flat_sky:
 		label += "-flatsky"
 	if _no_timers:
