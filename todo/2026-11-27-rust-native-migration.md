@@ -53,7 +53,7 @@ spec items still applies.
 
 **Phase 3 — Renderer and build spike**
 - [ ] 3.1 Viewer draws what the Godot frame draws
-- [x] 3.2 Build spike (Jolt binding, WebAssembly, threads, determinism) — R1–R7 green in CI 2026-11-28; device runs still yours
+- [x] 3.2 Build spike (Jolt binding, WebAssembly, threads, determinism) — R1–R7 green in CI 2026-11-28; real Pixel 8 (Android 17, Chrome 158) 2026-11-29: `?check=jolt` trace byte-identical to the native Mac trace, `?check=gpu` ok; still open: iPhone, jolt_worker on phone
 - [ ] 3.3 Runs on every browser and native target
 - [ ] 3.4 Rust replay benchmark
 - [ ] 3.5 Like-for-like comparison
@@ -61,10 +61,10 @@ spec items still applies.
 - [ ] **Exit:** build spike works; the viewer draws the full replay (the phone-web 2× headroom gate was dropped 2026-11-29: the user chose to continue through every phase without it)
 
 **Phase 4 — Simulation core in Rust**
-- [ ] 4.1 Engine audio synthesis
-- [ ] 4.2 Terrain chunk building and level decode
-- [ ] 4.3 Engine and drivetrain
-- [ ] 4.4 The car
+- [x] 4.1 Engine audio synthesis (2026-11-29, synth parity to 7e-7 on the Mac)
+- [x] 4.2 Terrain chunk building and level decode (2026-11-29, level queries and all 1453 chunk arrays bit-exact)
+- [x] 4.3 Engine and drivetrain (2026-11-29, 2202 recorded drive rows exact)
+- [x] 4.4 The car (2026-11-29, car-step golden matches all 2201 ticks; not yet ported: wind, reset_to, buildings/shops/log piles as colliders, drift bin; GUT behaviour tests partly ported)
 - [ ] **Exit:** every crate matches Godot's recorded output; the car passes the car step golden
 
 **Phase 5 — The new shell**
