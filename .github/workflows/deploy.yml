@@ -488,6 +488,9 @@ jobs:
           cp "$PROFILE" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
           echo "GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_RELEASE=$UUID" >> "$GITHUB_ENV"
 
+      - name: Select Xcode 26 (App Store Connect needs the iOS 26 SDK)
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
       - name: Import project (build resource cache)
         run: |
           printf "\n[editor]\nimport/use_multiple_threads=false\n" >> project.godot
