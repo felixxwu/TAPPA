@@ -178,6 +178,12 @@ func _ready() -> void:
 	if _recording:  # start at the spawn teleport, not wherever the level view was last left
 		Save.set_setting(LevelView.SAVED_POSE_KEY, null)
 		LevelView.recording = true
+		# Adaptive graphics would apply this device's learned settings, crowds off included; a replay runs everything at full.
+		Config.data.adaptive_enabled = false
+		# The world the car meets (crowds, tree hitboxes, terrain) is built the way the golden free replay builds it.
+		Benchmark.golden = true
+		Config.data.threaded_chunk_build = false
+		Config.data.threaded_tree_build = false
 	_level = load(Scenes.WORLD).instantiate()
 	add_child(_level)
 	_car = _level.get_node("Car")
@@ -280,6 +286,9 @@ func _place_at_teleport(view: LevelView, point: String) -> void:
 		if String(t.get("name", "")) == point:
 			var pose := view.teleport_pose(Vector2(float(t["x"]), float(t["z"])), Vector3.FORWARD)
 			_car.reset_to(pose)
+			# The crowds here were placed while the level loaded, which takes a different time when recording and replaying.
+			if view._spectators != null:
+				view._spectators.restart(Vector2(pose.origin.x, pose.origin.z))
 			print("level replay: recording from teleport %s at %s (Benchmark.active=%s)" % [point, pose.origin, Benchmark.active])
 			return
 	push_warning("level replay: no teleport named '%s'; starting where the level put the car (%s)" % [point, _car.global_position])

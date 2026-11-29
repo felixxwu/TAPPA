@@ -77,6 +77,19 @@ func _exit_tree() -> void:
 	_pending.clear()
 
 
+# Drops every crowd and places the ones near `car_xz` afresh, so a recorded drive and its replay start with the same crowds.
+func restart(car_xz: Vector2) -> void:
+	for job: Dictionary in _pending.values():
+		WorkerThreadPool.wait_for_task_completion(job["task"])
+	_pending.clear()
+	for g: Variant in _live.values():
+		if is_instance_valid(g):
+			g.free()
+	_live.clear()
+	_since = 0.0
+	refresh(car_xz)
+
+
 # Spawns the groups the car has come near and frees the ones it has left.
 func refresh(car_xz: Vector2) -> void:
 	var cfg: GameConfig = Config.data

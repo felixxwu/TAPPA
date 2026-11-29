@@ -121,7 +121,11 @@ A recording is format 2 (`level_replay.gd` → `FORMAT`): `file.store_var` of a 
 auto_gearbox}` plus `ticks` (the format 1 pose stride, so pose-fed replays still work) and `inputs` (one `TickInput`
 row per tick). `_load` still reads format 1 (`hafren.rec`, which stays the perf benchmark). Recording now needs
 `--car=<id>` and, like a replay, starts from the blank fixture profile and `RngStreams.reseed(Benchmark.RNG_SEED)`, so a
-recording and its free replay start from the same profile, car, seed, gearbox setting and teleport.
+recording and its free replay start from the same profile, car, seed, gearbox setting and teleport. Recording also turns
+adaptive graphics off (its learned per-device state had switched the crowds off, so a live drive met no spectators
+that the replay then hit) and sets `Benchmark.golden` with threaded chunk and tree builds off, so crowds, tree hitboxes
+and terrain are built as the golden free replay builds them; `_place_at_teleport` calls `LevelSpectators.restart` so
+both start with freshly placed crowds rather than ones placed during a load of a different length.
 `--free` replays a format 2 file with no pose writes: the car stays player-driven (`ai_controlled` off), is placed at
 the recorded teleport, and `level_replay.gd` → `_start_free_inputs` presses each tick's row at the END of the tick
 before it (a late `_Tail` node; row 0 before ticks start). A press made during a physics tick only reads as
