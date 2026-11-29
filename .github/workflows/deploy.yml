@@ -94,6 +94,7 @@ jobs:
           # commit count (0.<count>). The default shallow clone (depth 1) would
           # make every deploy report 0.1.
           fetch-depth: 0
+          submodules: true
 
       - name: Install Godot ${{ env.GODOT_VERSION }} (headless) + export templates
         run: |
@@ -153,6 +154,7 @@ jobs:
 
       - name: Export the viewer's data (neutral files and bake)
         continue-on-error: true
+        timeout-minutes: 15
         env:
           GODOT: /usr/local/bin/godot
         run: tools/neutral_check.sh
