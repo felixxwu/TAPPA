@@ -3,7 +3,7 @@
 use crate::manifest::line_int;
 use crate::neutral::{int, open, section, section_lines, Sections};
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 pub struct Texture {
     pub source: String,
     pub width: i64,

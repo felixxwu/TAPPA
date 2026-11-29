@@ -1,14 +1,17 @@
-//! The wgpu renderer: device setup, the GPU culling pass, and a probe that proves both work on any adapter.
+//! The wgpu renderer: device setup, the GPU culling pass, the level pipelines, sky, car and post-process, and a probe that proves the GPU parts work.
 
 pub mod batches;
 pub mod buffers;
+pub mod car;
 pub mod cull;
 pub mod frame;
 pub mod gpu;
 pub mod material;
 pub mod params;
+pub mod post;
 pub mod present;
 pub mod probe;
+pub mod sky;
 pub mod stream;
 pub mod texture;
 
@@ -18,3 +21,5 @@ pub use probe::{Probe, ProbeResult};
 pub use batches::{Assets, Batches, Material, MeshSource, Pipe, TerrainLevel, Vertex, TERRAIN_VERTEX_BYTES};
 pub use frame::{Config, Renderer};
 pub use stream::InstanceChange;
+pub use car::{Car, CarSource, Light, Shadow};
+pub use post::Grade;

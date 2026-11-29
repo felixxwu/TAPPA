@@ -1,9 +1,15 @@
 //! The game: tick, events, profile and actions (Phase 5 WP6). `Game` owns the simulated state and `Game::tick` advances it one physics step.
 
+pub mod camera;
+pub mod crowd;
 pub mod events;
 pub mod input;
 pub mod replay;
+pub mod streamer;
 pub mod trace;
+pub mod trees;
+pub mod log_piles;
+pub mod world;
 
 mod tick;
 

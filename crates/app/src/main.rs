@@ -1,5 +1,6 @@
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
+    use app::game_loop::{self, GameFiles};
     use app::viewer::{self, Options, Paths, World};
     use std::path::PathBuf;
 
@@ -23,7 +24,7 @@ mod native {
             return if out.ok { Ok(()) } else { Err(out.detail) };
         }
         if !args.flag("replay") && args.value("shot").is_none() {
-            return Err("usage: viewer --check=<jolt|jolt_worker|gpu> | --replay | --shot=<tick>,... [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--label=name] [--software]".into());
+            return Err("usage: viewer --check=<jolt|jolt_worker|gpu> | --replay [--viewer] [--rec=file] [--car-setup=file] | --shot=<tick>,... [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--label=name] [--software]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -53,10 +54,18 @@ mod native {
             return Ok(());
         }
         let opts = Options { fixed: args.flag("fixed"), ticks: args.value("ticks").and_then(|t| t.parse().ok()).unwrap_or(0) };
-        let perf = viewer::replay(&gpu, &mut world, None, &opts).await;
-        let label = args.value("label").unwrap_or_else(|| "rust-viewer".into());
+        let (perf, sim) = if args.flag("viewer") {
+            (viewer::replay(&gpu, &mut world, None, &opts).await, "camera-path")
+        } else {
+            let d = GameFiles::default();
+            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup) };
+            game_loop::replay_auto(&gpu, &mut world, &files, None, &opts).await
+        };
+        let label = args.value("label").unwrap_or_else(|| "rust-game".into());
         let stamp = platform::iso_now();
-        let report = perf.report(&label, &stamp, viewer::device_info(&gpu, false));
+        let mut device = viewer::device_info(&gpu, false);
+        device["sim"] = sim.into();
+        let report = perf.report(&label, &stamp, device);
         let file = out.join(format!("{}-{label}.json", stamp.replace(['-', ':'], "")));
         std::fs::write(&file, serde_json::to_string_pretty(&report).unwrap()).map_err(|e| format!("{}: {e}", file.display()))?;
         println!("wrote {} ({} frames, dropped {} instances)", file.display(), perf.frame_ms.len(), world.dropped());

@@ -1,5 +1,6 @@
 //! Phone entry points: both run the Hafren replay offscreen from a data folder and write the report next to it.
 
+use crate::game_loop::{self, GameFiles};
 use crate::viewer::{self, Options, Paths, World};
 
 /// Reads `<dir>/neutral` and `<dir>/levels`, writes `<dir>/report.json`.
@@ -8,8 +9,11 @@ pub fn run_replay(dir: &str) -> Result<String, String> {
         let gpu = render::Gpu::new(false).await?;
         let inputs = viewer::load(&Paths { assets: format!("{dir}/neutral"), levels: format!("{dir}/levels") }).await?;
         let mut world = World::new(&gpu, inputs, 0, 0)?;
-        let perf = viewer::replay(&gpu, &mut world, None, &Options { fixed: false, ticks: 0 }).await;
-        let report = perf.report("rust-viewer-phone", &platform::iso_now(), viewer::device_info(&gpu, false));
+        let files = GameFiles { rec: format!("{dir}/hafren.rec"), car_setup: format!("{dir}/car_setup.json") };
+        let (perf, sim) = game_loop::replay_auto(&gpu, &mut world, &files, None, &Options { fixed: false, ticks: 0 }).await;
+        let mut device = viewer::device_info(&gpu, false);
+        device["sim"] = sim.into();
+        let report = perf.report("rust-game-phone", &platform::iso_now(), device);
         let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
         let file = format!("{dir}/report.json");
         std::fs::write(&file, &text).map_err(|e| format!("{file}: {e}"))?;

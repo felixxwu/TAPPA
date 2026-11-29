@@ -6,9 +6,12 @@ use assets::bake::LevelBake;
 use assets::buildings::{self, Building};
 use assets::camera::{self, CameraPath};
 use assets::geometry::{self, Chunk, Geometry};
+use assets::scene::Scene;
 use assets::texture::Texture;
 use glam::{Mat4, Vec3};
+use render::car::{CarSource, Shadow};
 use render::params::{self, Look};
+use render::post::Grade;
 use render::{Assets, Camera, Config, Gpu, Instance, Material, MeshSource, Pipe, Renderer, TerrainLevel, Vertex};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -27,6 +30,11 @@ const BUILDING_BASE_HEIGHT_M: f32 = 2.5;
 const TERRAIN_DROP_M: [f32; 3] = [0.0, 0.4, 1.2];
 const STAR_CARDS: usize = 6;
 const GROUND_TEXTURES: [&str; 4] = ["textures/grass.jpg", "textures/gravel-forest.png", "textures/tarmac.png", "textures/snow-ground.jpg"];
+const SKY: &str = "textures/sky_field.png";
+const CAR_SCENE: &str = "car.tscn.tapn";
+const SHADOW_ALPHA: f32 = 0.55;
+const SHADOW_SOFT_M: f32 = 0.3;
+const SHADOW_FADE_M: f32 = 6.0;
 const ATLAS: &str = "tools/levels/buildings_atlas.png";
 
 const TERRAIN: u64 = 1 << 60;
@@ -56,6 +64,8 @@ pub struct Inputs {
     buildings: Vec<Building>,
     textures: Vec<Texture>,
     sheets: Vec<Texture>,
+    sky: Texture,
+    car: CarSource,
 }
 
 async fn read(root: &str, file: &str) -> Result<Vec<u8>, String> {
@@ -89,7 +99,32 @@ pub async fn load(paths: &Paths) -> Result<Inputs, String> {
     for kind in &bake.tree_kinds {
         sheets.push(texture(a, &tree_source(kind)).await?);
     }
-    Ok(Inputs { geo, bake, path, buildings, textures, sheets })
+    let sky = texture(a, SKY).await?;
+    let car = load_car(a, &path.car).await?;
+    Ok(Inputs { geo, bake, path, buildings, textures, sheets, sky, car })
+}
+
+/// The body node for a car id: the `...Body` top-level node whose name holds the id (beast -> TheBeastBody).
+fn body_node<'a>(scene: &'a Scene, id: &str) -> Option<&'a str> {
+    let top = |p: &'a str| p.split('/').next().unwrap_or(p);
+    scene.nodes.iter().map(|n| top(n.path.as_str())).find(|p| p.ends_with("Body") && p.to_lowercase().contains(id))
+}
+
+async fn load_car(root: &str, id: &str) -> Result<CarSource, String> {
+    let scene = Scene::load(&read(root, CAR_SCENE).await?).map_err(|e| format!("car scene: {e}"))?;
+    let body = body_node(&scene, id).ok_or_else(|| format!("car scene has no body for {id}"))?.to_string();
+    let mut wanted = Vec::new();
+    render::car::from_scene(&scene, &body, |t| {
+        wanted.push(t.to_string());
+        None
+    })?;
+    let mut loaded = BTreeMap::new();
+    for t in wanted {
+        if let Ok(tex) = texture(root, &t).await {
+            loaded.insert(t, tex);
+        }
+    }
+    render::car::from_scene(&scene, &body, |t| loaded.get(t).cloned())
 }
 
 fn tree_tint(kind: &str) -> [f32; 3] {
@@ -355,6 +390,16 @@ fn camera_at(f: &[f32], aspect: f32, batches: u32) -> (Camera, [f32; 3]) {
     (cam, eye.to_array())
 }
 
+/// Width and length of the car's parts in car space, which is what the shadow quad covers.
+fn car_footprint(car: &CarSource) -> [f32; 2] {
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for v in car.parts.iter().flat_map(|p| p.vertices.iter()) {
+        lo = [lo[0].min(v.pos[0]), lo[1].min(v.pos[2])];
+        hi = [hi[0].max(v.pos[0]), hi[1].max(v.pos[2])];
+    }
+    [(hi[0] - lo[0]).max(0.0), (hi[1] - lo[1]).max(0.0)]
+}
+
 pub struct World {
     pub renderer: Renderer,
     pub size: (u32, u32),
@@ -362,6 +407,7 @@ pub struct World {
     layout: Layout,
     live: Live,
     params: Vec<[f32; 4]>,
+    footprint: [f32; 2],
     sample: usize,
     row: i64,
 }
@@ -374,8 +420,15 @@ impl World {
         let renderer = Renderer::with_config(&gpu.device, &gpu.queue, &assets, Config { width, height, ..Config::default() })?;
         layout.terrain_ids = (0..assets.terrain.len()).map(|l| renderer.batches.terrain_id(l)).collect();
         layout.mesh_ids = (0..assets.meshes.len()).map(|m| renderer.batches.mesh_id(m)).collect();
+        let mut renderer = renderer;
+        renderer.set_sky(&inp.sky)?;
+        renderer.set_car(&inp.car)?;
+        let vr = &inp.path.config["virtual_resolution"];
+        let virtual_resolution = [vr[0].as_f64().unwrap_or(480.0) as f32, vr[1].as_f64().unwrap_or(360.0) as f32];
+        renderer.set_post(virtual_resolution, &Grade::default());
+        let footprint = car_footprint(&inp.car);
         let live = Live::new(renderer.instance_capacity());
-        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, sample: usize::MAX, row: -2 })
+        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, sample: usize::MAX, row: -2 })
     }
 
     pub fn ticks(&self) -> usize {
@@ -496,9 +549,20 @@ impl World {
             changes = self.live.update(&mut self.renderer, &keys, &mut |k| want(inp, layout, k));
             (self.sample, self.row) = (sample, row);
         }
+        self.pose_car(tick);
         params::set_time(&mut self.params, seconds);
         self.renderer.set_params(&self.params);
         self.renderer.frame(&cam, &changes, enc);
+    }
+
+    fn pose_car(&mut self, tick: usize) {
+        let pose: [f32; 12] = self.inp.path.car_pose[tick.min(self.ticks() - 1) * 12..][..12].try_into().unwrap();
+        let hit = [pose[9], ground(&self.inp.bake, pose[9], pose[11]), pose[11]];
+        let shadow = Shadow::under(&pose, hit, [0.0, 1.0, 0.0], self.footprint, SHADOW_SOFT_M, SHADOW_ALPHA, SHADOW_FADE_M);
+        if let Some(car) = self.renderer.car_mut() {
+            car.pose = pose;
+            car.shadow = shadow;
+        }
     }
 
     /// Frames of `tick` until every queued upload has landed, so a still shows the whole scene.

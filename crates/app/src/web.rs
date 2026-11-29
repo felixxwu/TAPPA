@@ -1,4 +1,4 @@
-//! The wasm entry points the page calls (web/viewer/index.html).
+//! The wasm entry points the page calls (web/game/index.html).
 
 use wasm_bindgen::prelude::*;
 
@@ -37,9 +37,10 @@ pub async fn run_gpu_probe() -> String {
     json("gpu").await
 }
 
-/// `?replay=1`: flies the Hafren path on the page's `<canvas id="view">` and posts the report to `/bench`; `until` ticks (0 = all).
+/// `?replay=1`: plays the Hafren recording through the game on the page's `<canvas id="view">` and posts the report to `/bench`; `until` ticks (0 = all). `viewer` selects the camera-only replay (`?viewer=1`).
 #[wasm_bindgen]
-pub async fn run_replay(assets: String, levels: String, label: String, until: u32) -> Result<String, JsValue> {
+pub async fn run_replay(assets: String, levels: String, label: String, until: u32, viewer: bool) -> Result<String, JsValue> {
+    use crate::game_loop::{self, GameFiles};
     use crate::viewer::{self, Options, Paths, World};
     let err = |e: String| JsValue::from_str(&e);
     let canvas: web_sys::HtmlCanvasElement = web_sys::window()
@@ -55,8 +56,17 @@ pub async fn run_replay(assets: String, levels: String, label: String, until: u3
     canvas.set_height(world.size.1);
     let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, world.size.0, world.size.1);
     let present = render::present::Present::new(&gpu.device, world.renderer.color_view(), format);
-    let perf = viewer::replay(&gpu, &mut world, Some((&present, &surface)), &Options { fixed: false, ticks: until as usize }).await;
-    let report = perf.report(&label, &platform::iso_now(), viewer::device_info(&gpu, true)).to_string();
+    let opts = Options { fixed: false, ticks: until as usize };
+    let target = Some((&present, &surface));
+    let (perf, sim) = if viewer {
+        (viewer::replay(&gpu, &mut world, target, &opts).await, "camera-path")
+    } else {
+        let files = GameFiles { rec: "hafren.rec".into(), car_setup: "car_setup.json".into() };
+        game_loop::replay_auto(&gpu, &mut world, &files, target, &opts).await
+    };
+    let mut device = viewer::device_info(&gpu, true);
+    device["sim"] = sim.into();
+    let report = perf.report(&label, &platform::iso_now(), device).to_string();
     let _ = platform::post("/bench", report.clone()).await;
     Ok(report)
 }

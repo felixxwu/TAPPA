@@ -108,6 +108,7 @@ dependencies = [
  "android_logger",
  "assets",
  "bytemuck",
+ "game",
  "glam",
  "log",
  "physics",
@@ -725,11 +726,15 @@ checksum = "92d699e522242e69e3003b94ecc1f960f3a5e015aa7c5d7486e65ad01dd94f5e"
 name = "game"
 version = "0.1.0"
 dependencies = [
+ "assets",
+ "config",
  "engine_sim",
  "gdcompat",
+ "level",
  "parity",
  "physics",
  "serde_json",
+ "terrain",
 ]
 
 [[package]]
@@ -1794,6 +1799,7 @@ dependencies = [
  "assets",
  "config",
  "engine_sim",
+ "game",
  "gdcompat",
  "level",
  "physics",
@@ -2116,6 +2122,7 @@ dependencies = [
  "glam",
  "naga",
  "pollster",
+ "serde_json",
  "wgpu",
 ]
 

@@ -1,7 +1,9 @@
-//! The viewer app: the Hafren replay (`viewer --replay`, `?replay=1` on web) and the spike checks (`--check=<name>`, `?check=<name>`).
+//! The app: the whole-game Hafren replay (`viewer --replay`, `?replay=1` on web), the older camera-only viewer (`--viewer`, `?viewer=1`) and the spike checks (`--check=<name>`, `?check=<name>`).
 
 pub mod checks;
+pub mod game_loop;
 pub mod perf;
+pub mod present;
 pub mod shot;
 pub mod stream;
 pub mod viewer;

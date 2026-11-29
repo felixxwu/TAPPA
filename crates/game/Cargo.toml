@@ -8,7 +8,11 @@ publish = false
 physics = { path = "../physics" }
 engine_sim = { path = "../engine_sim" }
 gdcompat = { path = "../gdcompat" }
+config = { path = "../config" }
+terrain = { path = "../terrain" }
 serde_json = "=1.0.149"
+level = { path = "../level" }
+assets = { path = "../assets" }
 
 [dev-dependencies]
 parity = { path = "../parity" }

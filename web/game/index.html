@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rally viewer</title>
+<title>Rally game</title>
 <style>body{margin:0;background:#111;color:#ddd;font:14px monospace}pre{margin:16px;white-space:pre-wrap;word-break:break-all}</style>
 </head>
 <body>
@@ -30,7 +30,7 @@ try {
   console.log('stage: run ' + name);
   if (query.get('replay')) {
     const until = Number(query.get('until') || 0) || (query.get('full') ? 0 : 1800);
-    const report = JSON.parse(await run_replay(query.get('assets') || 'neutral', query.get('levels') || 'levels', query.get('label') || 'rust-viewer', until));
+    const report = JSON.parse(await run_replay(query.get('assets') || 'neutral', query.get('levels') || 'levels', query.get('label') || (query.get('viewer') ? 'rust-viewer' : 'rust-game'), until, !!query.get('viewer')));
     window.__replay = report;
     out.textContent = 'replay done: ' + report.stats.frames + ' frames, busy p95 ' + report.stats.busy_p95_ms.toFixed(1) + ' ms';
   } else if (!name) {

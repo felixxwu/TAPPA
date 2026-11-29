@@ -1,9 +1,11 @@
 //! Safe Rust wrapper over our Jolt shim (the physics engine Godot's project uses), plus the R1 spike scene.
 pub mod bushes;
 pub mod car;
+pub mod contacts;
 pub mod damage;
 pub mod restore;
 pub mod spike;
+pub mod statics;
 pub mod static_world;
 pub mod sys;
 pub mod testing;

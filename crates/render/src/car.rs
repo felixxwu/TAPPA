@@ -1,0 +1,503 @@
+//! The player's car: body and wheels baked from `car.tscn.tapn` into a few merged parts, plus the soft ground shadow under it.
+
+use crate::batches::Vertex;
+use crate::frame::{COLOR, DEPTH};
+use crate::texture::upload_rgba8;
+use assets::scene::Scene;
+use assets::texture::Texture;
+use bytemuck::{cast_slice, Pod, Zeroable};
+use glam::{Mat4, Vec3, Vec4};
+
+/// One draw: every triangle of the car that shares a texture, colour and kind, already posed in car space.
+/// A wheel part keeps its pre-pose normal's y in `Vertex::color[3]`, which is how the shader finds the flat caps.
+pub struct CarPart {
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u32>,
+    pub texture: Option<Texture>,
+    pub color: [f32; 4],
+    pub wheel: bool,
+}
+
+pub struct CarSource {
+    pub parts: Vec<CarPart>,
+}
+
+fn rotate(m: &[f64], v: [f32; 3]) -> [f32; 3] {
+    let v = [v[0] as f64, v[1] as f64, v[2] as f64];
+    let c = |i: usize| m[i] * v[0] + m[3 + i] * v[1] + m[6 + i] * v[2];
+    [c(0) as f32, c(1) as f32, c(2) as f32]
+}
+
+fn color_of(material: &serde_json::Value) -> [f32; 4] {
+    let key = if material["class"] == "ShaderMaterial" { "shader_parameter/albedo_color" } else { "albedo_color" };
+    let mut out = [1.0; 4];
+    if let Some(a) = material[key].as_array() {
+        for (o, v) in out.iter_mut().zip(a) {
+            *o = v.as_f64().unwrap_or(1.0) as f32;
+        }
+    }
+    out
+}
+
+fn texture_of(material: &serde_json::Value) -> Option<String> {
+    let key = if material["class"] == "ShaderMaterial" { "shader_parameter/albedo_texture" } else { "albedo_texture" };
+    material[key].as_str().and_then(|s| s.strip_prefix("res://")).map(String::from)
+}
+
+/// Builds the car for the body node `body` (e.g. `TheBeastBody`) and the four wheels; `load` fetches a texture by its `res://`-less path.
+pub fn from_scene(scene: &Scene, body: &str, mut load: impl FnMut(&str) -> Option<Texture>) -> Result<CarSource, String> {
+    let prefix = format!("{body}/");
+    let mut keys: Vec<(Option<String>, [u32; 4], bool)> = Vec::new();
+    let mut parts: Vec<CarPart> = Vec::new();
+    let mut body_dir = String::new();
+    let mut found = false;
+    for node in scene.nodes.iter().filter(|n| n.path == body || n.path.starts_with(&prefix)) {
+        found = true;
+        if let Some(dir) = node.materials.first().and_then(|&m| texture_of(&scene.materials[m as usize])).and_then(|t| t.rsplit_once('/').map(|d| d.0.to_string())) {
+            body_dir = dir;
+        }
+    }
+    if !found {
+        return Err(format!("car scene has no body node {body}"));
+    }
+    for node in &scene.nodes {
+        let wheel = node.path.starts_with("Wheel") && node.path.ends_with("/Tire");
+        if !(wheel || node.path == body || node.path.starts_with(&prefix)) || node.mesh < 0 {
+            continue;
+        }
+        let m = node.mesh as usize;
+        for (s, surface) in scene.meshes[m].iter().enumerate() {
+            let material = &scene.materials[node.materials.get(s).copied().unwrap_or(surface.material).max(0) as usize];
+            let mut tex = texture_of(material);
+            if wheel {
+                tex = Some(format!("{body_dir}/wheel.png")).filter(|_| !body_dir.is_empty()).or(tex);
+            }
+            let color = color_of(material);
+            let key = (tex.clone(), color.map(f32::to_bits), wheel);
+            let at = match keys.iter().position(|k| *k == key) {
+                Some(i) => i,
+                None => {
+                    keys.push(key);
+                    parts.push(CarPart { vertices: vec![], indices: vec![], texture: tex.as_deref().and_then(&mut load), color, wheel });
+                    parts.len() - 1
+                }
+            };
+            let pos = scene.floats(m, s, "vertex")?;
+            let normal = scene.floats(m, s, "normal").unwrap_or_default();
+            let uv = scene.floats(m, s, "uv").unwrap_or_default();
+            let vcolor = scene.floats(m, s, "color").unwrap_or_default();
+            let part = &mut parts[at];
+            let base = part.vertices.len() as u32;
+            for i in 0..pos.len() / 3 {
+                let n = if normal.len() >= pos.len() { [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]] } else { [0.0, 1.0, 0.0] };
+                let p = rotate(&node.transform, [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]);
+                let o = &node.transform[9..12];
+                let w = rotate(&node.transform, n);
+                let len = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt().max(1e-6);
+                let rgb = if vcolor.len() >= (i + 1) * 4 { [vcolor[i * 4], vcolor[i * 4 + 1], vcolor[i * 4 + 2]] } else { [1.0; 3] };
+                part.vertices.push(Vertex {
+                    pos: [p[0] + o[0] as f32, p[1] + o[1] as f32, p[2] + o[2] as f32],
+                    u: uv.get(i * 2).copied().unwrap_or(0.0),
+                    normal: [w[0] / len, w[1] / len, w[2] / len],
+                    v: uv.get(i * 2 + 1).copied().unwrap_or(0.0),
+                    color: [rgb[0], rgb[1], rgb[2], if wheel { n[1] } else { 1.0 }],
+                });
+            }
+            part.indices.extend(scene.indices(m, s)?.iter().map(|&i| base + i as u32));
+        }
+    }
+    Ok(CarSource { parts })
+}
+
+/// The fake car lighting (colours as authored, sRGB); `Default` is GameConfig's.
+#[derive(Clone, Copy, Debug)]
+pub struct Light {
+    pub dir: [f32; 3],
+    pub sun: [f32; 3],
+    pub sky: [f32; 3],
+    pub ground: [f32; 3],
+    pub amount: f32,
+    pub world: [f32; 3],
+}
+
+impl Default for Light {
+    fn default() -> Light {
+        Light { dir: [0.0, 0.184, 0.983], sun: [0.5; 3], sky: [0.5; 3], ground: [0.35; 3], amount: 1.0, world: [1.0; 3] }
+    }
+}
+
+/// The soft shadow quad: `x_axis` and `z_axis` already span the whole quad (footprint plus the blur on each side).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    pub origin: [f32; 3],
+    pub x_axis: [f32; 3],
+    pub z_axis: [f32; 3],
+    pub footprint: [f32; 2],
+    pub soft: f32,
+    pub alpha: f32,
+}
+
+const SHADOW_LIFT_M: f32 = 0.04;
+
+impl Shadow {
+    /// `CarShadow._physics_process`: lays the quad on the ground hit below the car and fades it with the height; `None` when it is invisible.
+    pub fn under(pose: &[f32; 12], hit: [f32; 3], normal: [f32; 3], footprint: [f32; 2], soft: f32, alpha: f32, fade_height: f32) -> Option<Shadow> {
+        let up = Vec3::from(normal).normalize();
+        let car = Vec3::new(pose[9], pose[10], pose[11]);
+        let hit = Vec3::from(hit);
+        let fade = 1.0 - car.distance(hit) / fade_height;
+        if footprint[0] <= 0.0 || fade <= 0.0 {
+            return None;
+        }
+        let back = Vec3::new(pose[6], pose[7], pose[8]);
+        let mut fwd = (-back) - up * (-back).dot(up);
+        if fwd.length_squared() < 1e-6 {
+            fwd = up.cross(Vec3::X);
+        }
+        let z = -fwd.normalize();
+        let x = up.cross(z).normalize();
+        let quad = [footprint[0] + 2.0 * soft, footprint[1] + 2.0 * soft];
+        Some(Shadow {
+            origin: (hit + up * SHADOW_LIFT_M).to_array(),
+            x_axis: (x * quad[0]).to_array(),
+            z_axis: (z * quad[1]).to_array(),
+            footprint,
+            soft,
+            alpha: alpha * fade,
+        })
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct FrameUniform {
+    view_proj: [[f32; 4]; 4],
+    model: [[f32; 4]; 4],
+    light_dir: [f32; 4],
+    sun: [f32; 4],
+    sky: [f32; 4],
+    ground: [f32; 4],
+    world_light: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct PartUniform {
+    color: [f32; 4],
+    flags: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct ShadowUniform {
+    view_proj: [[f32; 4]; 4],
+    origin: [f32; 4],
+    x_axis: [f32; 4],
+    z_axis: [f32; 4],
+    shape: [f32; 4],
+}
+
+fn lin(c: [f32; 3]) -> [f32; 3] {
+    c.map(|c| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) })
+}
+
+fn pad(c: [f32; 3], w: f32) -> [f32; 4] {
+    [c[0], c[1], c[2], w]
+}
+
+/// The car's pose in the world as the camera path stores it: three basis columns, then the origin.
+pub fn pose_matrix(pose: &[f32; 12]) -> Mat4 {
+    let col = |i: usize, w: f32| Vec4::new(pose[i], pose[i + 1], pose[i + 2], w);
+    Mat4::from_cols(col(0, 0.0), col(3, 0.0), col(6, 0.0), col(9, 1.0))
+}
+
+struct Drawn {
+    first_index: u32,
+    index_count: u32,
+    bind_group: wgpu::BindGroup,
+}
+
+pub struct Car {
+    pub pose: [f32; 12],
+    pub light: Light,
+    pub shadow: Option<Shadow>,
+    pub visible: bool,
+    pipeline: wgpu::RenderPipeline,
+    shadow_pipeline: wgpu::RenderPipeline,
+    frame: wgpu::Buffer,
+    frame_bg: wgpu::BindGroup,
+    shadow_buffer: wgpu::Buffer,
+    shadow_bg: wgpu::BindGroup,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    parts: Vec<Drawn>,
+    _textures: Vec<wgpu::Texture>,
+}
+
+fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+        count: None,
+    }
+}
+
+fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: size as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+impl Car {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource) -> Result<Car, String> {
+        let vs_fs = wgpu::ShaderStages::VERTEX_FRAGMENT;
+        let frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("car frame"), entries: &[uniform_entry(0, vs_fs)] });
+        let part_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("car part"),
+            entries: &[
+                uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("car shadow"), entries: &[uniform_entry(0, vs_fs)] });
+
+        let frame = uniform_buffer(device, "car frame", std::mem::size_of::<FrameUniform>());
+        let frame_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("car frame"),
+            layout: &frame_bgl,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }],
+        });
+        let shadow_buffer = uniform_buffer(device, "car shadow", std::mem::size_of::<ShadowUniform>());
+        let shadow_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("car shadow"),
+            layout: &shadow_bgl,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: shadow_buffer.as_entire_binding() }],
+        });
+
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mipmap_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let white = upload_rgba8(device, queue, &Texture::rgba8("white", 1, 1, vec![255; 4]))?;
+        let mut textures = vec![white];
+        let mut vertices: Vec<Vertex> = Vec::new();
+        let mut indices: Vec<u32> = Vec::new();
+        let mut parts = Vec::new();
+        for p in &source.parts {
+            let slot = match &p.texture {
+                Some(t) => {
+                    textures.push(upload_rgba8(device, queue, t)?);
+                    textures.len() - 1
+                }
+                None => 0,
+            };
+            let view = textures[slot].create_view(&Default::default());
+            let buffer = uniform_buffer(device, "car part", std::mem::size_of::<PartUniform>());
+            queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: p.color, flags: [p.wheel as u32 as f32, 0.0, 0.0, 0.0] }]));
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("car part"),
+                layout: &part_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
+                ],
+            });
+            let base = vertices.len() as u32;
+            parts.push(Drawn { first_index: indices.len() as u32, index_count: p.indices.len() as u32, bind_group });
+            vertices.extend_from_slice(&p.vertices);
+            indices.extend(p.indices.iter().map(|i| base + i));
+        }
+        let buffer = |label: &str, usage, bytes: &[u8]| {
+            let b = device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: bytes.len().max(4) as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            queue.write_buffer(&b, 0, bytes);
+            b
+        };
+        let vertex_buffer = buffer("car vertices", wgpu::BufferUsages::VERTEX, cast_slice(&vertices));
+        let index_buffer = buffer("car indices", wgpu::BufferUsages::INDEX, cast_slice(&indices));
+
+        let module = |label: &str, src: &str| device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) });
+        let lit = module("car", include_str!("../shaders/ps1_models_lit.wgsl"));
+        let shade = module("car shadow", include_str!("../shaders/car_shadow.wgsl"));
+        let attrs = [
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 1 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 2 },
+        ];
+        let layout = |groups: &[&wgpu::BindGroupLayout]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("car"), bind_group_layouts: groups, push_constant_ranges: &[] })
+        };
+        let depth = |write| {
+            Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: write,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: Default::default(),
+                bias: Default::default(),
+            })
+        };
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("car"),
+            layout: Some(&layout(&[&frame_bgl, &part_bgl])),
+            vertex: wgpu::VertexState {
+                module: &lit,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Vertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs }],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: depth(true),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &lit,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview: None,
+            cache: None,
+        });
+        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("car shadow"),
+            layout: Some(&layout(&[&shadow_bgl])),
+            vertex: wgpu::VertexState { module: &shade, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: depth(false),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shade,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview: None,
+            cache: None,
+        });
+        Ok(Car {
+            pose: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
+            light: Light::default(),
+            shadow: None,
+            visible: true,
+            pipeline,
+            shadow_pipeline,
+            frame,
+            frame_bg,
+            shadow_buffer,
+            shadow_bg,
+            vertices: vertex_buffer,
+            indices: index_buffer,
+            parts,
+            _textures: textures,
+        })
+    }
+
+    /// Writes this frame's pose, light and shadow; call before `draw`.
+    pub fn upload(&self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4]) {
+        let l = &self.light;
+        let u = FrameUniform {
+            view_proj: *view_proj,
+            model: pose_matrix(&self.pose).to_cols_array_2d(),
+            light_dir: pad(l.dir, l.amount),
+            sun: pad(lin(l.sun), 0.0),
+            sky: pad(lin(l.sky), 0.0),
+            ground: pad(lin(l.ground), 0.0),
+            world_light: pad(l.world, 0.0),
+        };
+        queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
+        if let Some(s) = &self.shadow {
+            let u = ShadowUniform {
+                view_proj: *view_proj,
+                origin: pad(s.origin, 0.0),
+                x_axis: pad(s.x_axis, 0.0),
+                z_axis: pad(s.z_axis, 0.0),
+                shape: [s.footprint[0], s.footprint[1], s.soft, s.alpha],
+            };
+            queue.write_buffer(&self.shadow_buffer, 0, cast_slice(&[u]));
+        }
+    }
+
+    pub fn draw_calls(&self) -> usize {
+        self.parts.len() + self.shadow.is_some() as usize
+    }
+
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if !self.visible {
+            return;
+        }
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.frame_bg, &[]);
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for p in &self.parts {
+            pass.set_bind_group(1, &p.bind_group, &[]);
+            pass.draw_indexed(p.first_index..p.first_index + p.index_count, 0, 0..1);
+        }
+        if self.shadow.is_some() {
+            pass.set_pipeline(&self.shadow_pipeline);
+            pass.set_bind_group(0, &self.shadow_bg, &[]);
+            pass.draw(0..6, 0..1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0];
+
+    #[test]
+    fn shadow_lies_flat_under_the_car_and_fades_with_height() {
+        let s = Shadow::under(&IDENTITY, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.8, 4.0], 0.3, 0.5, 6.0).unwrap();
+        assert!((s.origin[1] - SHADOW_LIFT_M).abs() < 1e-6);
+        assert!((s.x_axis[0].abs() - 2.4).abs() < 1e-5 && (s.z_axis[2].abs() - 4.6).abs() < 1e-5);
+        assert!((s.alpha - 0.5 * (1.0 - 1.0 / 6.0)).abs() < 1e-6);
+        assert!(Shadow::under(&IDENTITY, [0.0, -4.0, 0.0], [0.0, 1.0, 0.0], [1.8, 4.0], 0.3, 0.5, 6.0).is_some());
+        assert!(Shadow::under(&IDENTITY, [0.0, -6.0, 0.0], [0.0, 1.0, 0.0], [1.8, 4.0], 0.3, 0.5, 6.0).is_none());
+        assert!(Shadow::under(&IDENTITY, [0.0; 3], [0.0, 1.0, 0.0], [0.0, 4.0], 0.3, 0.5, 6.0).is_none());
+    }
+
+    #[test]
+    fn shadow_follows_the_car_heading_and_the_slope() {
+        let yawed = [0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.5, 0.0];
+        let s = Shadow::under(&yawed, [0.0; 3], [0.0, 1.0, 0.0], [2.0, 4.0], 0.0, 1.0, 6.0).unwrap();
+        assert!(s.z_axis[0].abs() > 3.9 && s.z_axis[2].abs() < 1e-5);
+        let tilted = Shadow::under(&IDENTITY, [0.0; 3], [0.0, 0.6, 0.8], [1.0, 1.0], 0.0, 1.0, 6.0).unwrap();
+        let (x, z) = (Vec3::from(tilted.x_axis), Vec3::from(tilted.z_axis));
+        assert!(x.dot(Vec3::new(0.0, 0.6, 0.8)).abs() < 1e-5 && z.dot(Vec3::new(0.0, 0.6, 0.8)).abs() < 1e-5);
+    }
+
+    #[test]
+    fn pose_matrix_puts_the_origin_last() {
+        let m = pose_matrix(&[0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 3.0, 4.0, 5.0]);
+        assert_eq!(m.transform_point3(Vec3::ZERO), Vec3::new(3.0, 4.0, 5.0));
+        assert_eq!(m.transform_vector3(Vec3::X), Vec3::Z);
+    }
+
+    #[test]
+    fn rotate_uses_basis_columns() {
+        let m = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        assert_eq!(rotate(&m, [1.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
+    }
+}

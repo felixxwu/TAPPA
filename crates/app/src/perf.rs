@@ -1,6 +1,7 @@
 //! Per-frame timings of a replay, written as the same JSON the Godot benchmark reports (`BenchmarkReport.build`).
 
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Perf {
@@ -8,6 +9,8 @@ pub struct Perf {
     pub busy_ms: Vec<f64>,
     pub draw_phase_ms: Vec<f64>,
     pub t_s: Vec<f64>,
+    pub physics_ms: Vec<f64>,
+    pub scripts: BTreeMap<String, Vec<f64>>,
     pub peak: Option<Value>,
 }
 
@@ -33,6 +36,11 @@ fn peak(v: &[f64]) -> f64 {
 }
 
 impl Perf {
+    /// Adds `ms` to the named per-frame timer, like `PerfLog.track`; call once per name per frame.
+    pub fn track(&mut self, name: &str, ms: f64) {
+        self.scripts.entry(name.into()).or_default().push(ms);
+    }
+
     pub fn stats(&self) -> Value {
         let total: f64 = self.frame_ms.iter().sum();
         let p99 = percentile(&self.frame_ms, 0.99);
@@ -57,6 +65,10 @@ impl Perf {
         Value::Object(s)
     }
 
+    fn scripts_ms(&self) -> Vec<f64> {
+        (0..self.frame_ms.len()).map(|i| self.scripts.values().map(|v| v.get(i).copied().unwrap_or(0.0)).sum()).collect()
+    }
+
     pub fn report(&self, label: &str, timestamp: &str, device: Value) -> Value {
         json!({
             "schema": "rally-bench/1",
@@ -65,7 +77,7 @@ impl Perf {
             "device": device,
             "disabled_toggles": [],
             "stats": self.stats(),
-            "scripts": {},
+            "scripts": self.scripts.iter().map(|(k, v)| (k.clone(), json!(mean(v)))).collect::<Map<_, _>>(),
             "load_ms": {},
             "draw_breakdown": self.peak.clone().unwrap_or(json!({})),
             "frames": {
@@ -73,6 +85,8 @@ impl Perf {
                 "busy_ms": self.busy_ms,
                 "draw_phase_ms": self.draw_phase_ms,
                 "t_s": self.t_s,
+                "physics_ms": self.physics_ms,
+                "scripts_ms": self.scripts_ms(),
             },
         })
     }
@@ -84,12 +98,20 @@ mod tests {
 
     #[test]
     fn report_has_the_godot_report_keys() {
-        let p = Perf { frame_ms: vec![10.0, 20.0, 30.0], busy_ms: vec![1.0, 2.0, 3.0], draw_phase_ms: vec![0.5; 3], t_s: vec![0.0, 0.1, 0.2], peak: None };
+        let mut p = Perf { frame_ms: vec![10.0, 20.0, 30.0], busy_ms: vec![1.0, 2.0, 3.0], draw_phase_ms: vec![0.5; 3], t_s: vec![0.0, 0.1, 0.2], ..Default::default() };
+        for _ in 0..3 {
+            p.track("game.tick", 1.0);
+        }
         let r = p.report("rust-viewer-x", "2026-01-01T00:00:00", json!({"os": "macOS", "model": "m", "web": false}));
         for k in ["busy_avg_ms", "busy_p95_ms", "busy_p99_ms", "busy_max_ms", "draw_phase_p95_ms", "draw_phase_p99_ms"] {
             assert!(r["stats"][k].is_number(), "{k}");
         }
         assert_eq!(r["frames"]["frame_ms"].as_array().unwrap().len(), 3);
         assert_eq!(r["stats"]["frame_p95_ms"], 30.0);
+        assert_eq!(r["scripts"]["game.tick"], 1.0);
+        assert_eq!(r["frames"]["scripts_ms"].as_array().unwrap().len(), 3);
+        for k in ["schema", "timestamp", "label", "device", "disabled_toggles", "stats", "scripts", "load_ms", "draw_breakdown", "frames"] {
+            assert!(r.get(k).is_some(), "{k}");
+        }
     }
 }

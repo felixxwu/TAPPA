@@ -70,9 +70,23 @@ static func _bodies(root: Node, p: Vector3) -> Array:
 				data = {"width": data["width"], "depth": data["depth"], "heights": Array(data["heights"]) if Vector2(at.origin.x - p.x, at.origin.z - p.z).length() < 30.0 else []}
 			shapes.append({"k": k, "type": type, "data": _plain(data), "xf": _flat(at)})
 		if not shapes.is_empty():
-			out.append({"name": str(body.get_path()), "first": first, "layer": PhysicsServer3D.body_get_collision_layer(rid),
+			out.append({"name": str(body.get_path()), "kind": _kind(body), "first": first, "layer": PhysicsServer3D.body_get_collision_layer(rid),
 				"mask": PhysicsServer3D.body_get_collision_mask(rid), "shapes": shapes})
 	return out
+
+
+static func _kind(body: StaticBody3D) -> String:
+	if body.name == &"EdgeWall":
+		return "edge_wall"
+	if str(body.name).begins_with("LogPile"):
+		return "log_pile"
+	var parent := body.get_parent()
+	if parent is LevelBuildings:
+		for s: Dictionary in (parent as LevelBuildings).shops.values():
+			if s.body == body:
+				return "shop"
+		return "building"
+	return ""
 
 
 static func _flat(t: Transform3D) -> Array:

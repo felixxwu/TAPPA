@@ -18,11 +18,12 @@ pub struct GodotWorld {
     pub world: World,
     pub gravity: [f32; 3],
     dynamics: Vec<(u32, DynamicRules)>,
+    names: std::collections::HashMap<u32, String>,
 }
 
 impl GodotWorld {
     pub fn new() -> GodotWorld {
-        GodotWorld { world: World::new_godot(), gravity: [0.0, -9.8, 0.0], dynamics: Vec::new() }
+        GodotWorld { world: World::new_godot(), gravity: [0.0, -9.8, 0.0], dynamics: Vec::new(), names: Default::default() }
     }
 
     pub fn add_static(&mut self, shape: &Shape, pos: [f32; 3], layer: u32, mask: u32) -> u32 {
@@ -36,7 +37,17 @@ impl GodotWorld {
         id
     }
 
+    /// Names a body the way Godot names its node, so recorded contacts can say what the car touched.
+    pub fn set_name(&mut self, id: u32, name: &str) {
+        self.names.insert(id, name.to_string());
+    }
+
+    pub fn name_of(&self, id: u32) -> &str {
+        self.names.get(&id).map_or("", String::as_str)
+    }
+
     pub fn remove(&mut self, id: u32) {
+        self.names.remove(&id);
         self.dynamics.retain(|d| d.0 != id);
         self.world.remove_body(id);
     }

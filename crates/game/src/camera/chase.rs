@@ -1,0 +1,399 @@
+//! The chase camera (port of `chase_camera.gd`): a pure function of the car's pose, velocity and the previous camera state, stepped once per physics tick.
+
+use config::Config;
+use gdcompat::{wrapf, Basis, Transform3D, Vec3};
+
+const MIN_TRAVEL_SPEED: f64 = 1.0;
+const SNAP_M: f64 = 30.0;
+const FORWARD: Vec3 = Vec3::new(0.0, 0.0, -1.0);
+
+/// The `GameConfig` fields the chase camera reads, plus the world's gravity.
+#[derive(Clone, Debug)]
+pub struct ChaseParams {
+    pub distance: f64,
+    pub height_ratio: f64,
+    pub smoothing: f64,
+    pub height_smoothing: f64,
+    pub look_mouse_sens: f64,
+    pub look_touch_sens: f64,
+    pub look_stick_speed: f64,
+    pub look_hold: f64,
+    pub look_return: f64,
+    pub base_fov: f64,
+    pub fov_speed_boost: f64,
+    pub fov_speed: f64,
+    pub fov_nitrous_boost: f64,
+    pub fov_smoothing: f64,
+    pub dolly_mix: f64,
+    pub look_ahead_ratio: f64,
+    pub look_height: f64,
+    pub tilt_roll_gain: f64,
+    pub tilt_pitch_gain: f64,
+    pub tilt_max: f64,
+    pub tilt_smoothing: f64,
+    pub shake_max: f64,
+    pub shake_frequency: f64,
+    pub shake_decay: f64,
+    pub shake_g_threshold: f64,
+    pub shake_g_gain: f64,
+    pub shake_speed_gain: f64,
+    pub shake_wheelspin_gain: f64,
+    pub shake_nitrous_gain: f64,
+    pub gravity: f64,
+}
+
+impl ChaseParams {
+    pub fn from_config(c: &Config, gravity: f64) -> ChaseParams {
+        ChaseParams {
+            distance: c.f64("follow_distance"),
+            height_ratio: c.f64("follow_height_ratio"),
+            smoothing: c.f64("smoothing"),
+            height_smoothing: c.f64("chase_height_smoothing"),
+            look_mouse_sens: c.f64("chase_look_mouse_sensitivity"),
+            look_touch_sens: c.f64("chase_look_touch_sensitivity"),
+            look_stick_speed: c.f64("chase_look_stick_speed").to_radians(),
+            look_hold: c.f64("chase_look_hold_s"),
+            look_return: c.f64("chase_look_return_rate"),
+            base_fov: c.f64("chase_fov"),
+            fov_speed_boost: c.f64("chase_fov_speed_boost"),
+            fov_speed: c.f64("chase_fov_speed"),
+            fov_nitrous_boost: c.f64("chase_fov_nitrous_boost"),
+            fov_smoothing: c.f64("chase_fov_smoothing"),
+            dolly_mix: c.f64("chase_dolly_mix"),
+            look_ahead_ratio: c.f64("chase_look_ahead_ratio"),
+            look_height: c.f64("chase_look_height"),
+            tilt_roll_gain: c.f64("chase_tilt_roll_gain"),
+            tilt_pitch_gain: c.f64("chase_tilt_pitch_gain"),
+            tilt_max: c.f64("chase_tilt_max_deg").to_radians(),
+            tilt_smoothing: c.f64("chase_tilt_smoothing"),
+            shake_max: c.f64("shake_max_deg").to_radians(),
+            shake_frequency: c.f64("shake_frequency"),
+            shake_decay: c.f64("shake_decay"),
+            shake_g_threshold: c.f64("shake_g_threshold"),
+            shake_g_gain: c.f64("shake_g_gain"),
+            shake_speed_gain: c.f64("shake_speed_gain"),
+            shake_wheelspin_gain: c.f64("shake_wheelspin_gain"),
+            shake_nitrous_gain: c.f64("shake_nitrous_gain"),
+            gravity,
+        }
+    }
+}
+
+/// What the camera reads off the car each tick. `wheelspin_excess` is `None` for targets with no drivetrain (replay and ghost bodies).
+#[derive(Clone, Copy, Debug)]
+pub struct Target {
+    pub transform: Transform3D,
+    pub velocity: Vec3,
+    pub half_length: f32,
+    pub nitrous_delivering: bool,
+    pub wheelspin_excess: Option<f64>,
+}
+
+/// Look input for one tick: the right stick axis (-1..1) and whether this is the camera in use (the bonnet camera has no swivel).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LookInput {
+    pub stick: f64,
+    pub current: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ChaseCamera {
+    pub params: ChaseParams,
+    pub transform: Transform3D,
+    pub fov: f32,
+    travel_dir: Vec3,
+    seated_base: f64,
+    look_yaw: f64,
+    look_idle: f64,
+    look_pointer: Option<i32>,
+    roll: f64,
+    pitch: f64,
+    shake_impulse: f64,
+    shake_phase: f64,
+    prev_vel: Vec3,
+    have_prev_vel: bool,
+}
+
+fn slerp(a: Vec3, to: Vec3, weight: f32) -> Vec3 {
+    let (sl, el) = (a.length_squared(), to.length_squared());
+    if sl == 0.0 || el == 0.0 {
+        return a.lerp(to, weight);
+    }
+    let axis = a.cross(to);
+    let axis_sq = axis.length_squared();
+    if axis_sq == 0.0 {
+        return a.lerp(to, weight);
+    }
+    let axis = axis / axis_sq.sqrt();
+    let start = sl.sqrt();
+    let result = start + (el.sqrt() - start) * weight;
+    let angle = a.cross(to).length().atan2(a.dot(to));
+    a.rotated(axis, angle * weight) * (result / start)
+}
+
+fn looking_at(dir: Vec3, up: Vec3) -> Basis {
+    let z = -dir.normalized();
+    let x = up.cross(z).normalized();
+    Basis::from_columns(x, z.cross(x), z)
+}
+
+impl ChaseCamera {
+    pub fn new(params: ChaseParams) -> ChaseCamera {
+        let fov = params.base_fov as f32;
+        ChaseCamera {
+            params,
+            transform: Transform3D::IDENTITY,
+            fov,
+            travel_dir: FORWARD,
+            seated_base: f64::NAN,
+            look_yaw: 0.0,
+            look_idle: f64::INFINITY,
+            look_pointer: None,
+            roll: 0.0,
+            pitch: 0.0,
+            shake_impulse: 0.0,
+            shake_phase: 0.0,
+            prev_vel: Vec3::ZERO,
+            have_prev_vel: false,
+        }
+    }
+
+    pub fn look_yaw(&self) -> f64 {
+        self.look_yaw
+    }
+
+    /// Swivel the view by `yaw` radians and count it as look input.
+    pub fn look_by(&mut self, yaw: f64) {
+        self.look_yaw = wrapf(self.look_yaw + yaw, -std::f64::consts::PI, std::f64::consts::PI);
+        self.look_idle = 0.0;
+    }
+
+    /// Mouse motion; the caller decides `may_look` (always on desktop, a drag or captured pointer on web).
+    pub fn mouse_motion(&mut self, relative_x: f64, may_look: bool, current: bool) {
+        if current && may_look {
+            self.look_by(-relative_x * self.params.look_mouse_sens);
+        }
+    }
+
+    pub fn touch_pressed(&mut self, index: i32, on_controls: bool, current: bool) {
+        if current && (self.look_pointer == Some(index) || self.look_pointer.is_none()) {
+            self.look_pointer = if on_controls { None } else { Some(index) };
+        }
+    }
+
+    pub fn touch_released(&mut self, index: i32, current: bool) {
+        if current && self.look_pointer == Some(index) {
+            self.look_pointer = None;
+        }
+    }
+
+    pub fn touch_drag(&mut self, index: i32, relative_x: f64, current: bool) {
+        if current && self.look_pointer == Some(index) {
+            self.look_by(-relative_x * self.params.look_touch_sens);
+        }
+    }
+
+    /// The game paused: a finger lifted meanwhile sends no release.
+    pub fn paused(&mut self) {
+        self.look_pointer = None;
+    }
+
+    /// The camera now follows a different car: drop the velocity history so the first tick reads no acceleration spike.
+    pub fn retarget(&mut self) {
+        self.have_prev_vel = false;
+    }
+
+    fn update_look(&mut self, look: LookInput, dt: f64) {
+        if !look.current {
+            self.look_yaw = 0.0;
+            self.look_pointer = None;
+            self.look_idle = f64::INFINITY;
+            return;
+        }
+        if look.stick != 0.0 {
+            self.look_by(-look.stick * self.params.look_stick_speed * dt);
+        } else {
+            self.look_idle += dt;
+        }
+        if self.look_pointer.is_none() && self.look_idle > self.params.look_hold {
+            let w = 1.0 - (-self.params.look_return * dt).exp();
+            self.look_yaw += (0.0 - self.look_yaw) * w;
+        }
+    }
+
+    fn eased_base(&mut self, base: f64, dt: f64) -> f64 {
+        if self.seated_base.is_nan() || (base - self.seated_base).abs() > SNAP_M {
+            self.seated_base = base;
+        } else {
+            let w = 1.0 - (-self.params.height_smoothing * dt).exp();
+            self.seated_base += (base - self.seated_base) * w;
+        }
+        self.seated_base
+    }
+
+    fn aim_point(&self, t: &Target) -> Vec3 {
+        let origin = t.transform.origin + Vec3::UP * (self.params.look_height as f32);
+        if self.params.look_ahead_ratio == 0.0 {
+            return origin;
+        }
+        let forward = -t.transform.basis.column(2);
+        origin + forward * ((t.half_length as f64 * self.params.look_ahead_ratio) as f32)
+    }
+
+    fn rotate_local(&mut self, axis: Vec3, angle: f64) {
+        self.transform.basis = self.transform.basis * Basis::axis_angle(axis, angle as f32);
+    }
+
+    /// One physics tick (`_timed_physics_process`).
+    pub fn tick(&mut self, t: &Target, look: LookInput, dt: f64) {
+        let p = self.params.clone();
+        let mut vel = t.velocity;
+        vel.y = 0.0;
+        let mut target_dir = self.travel_dir;
+        if vel.length() as f64 >= MIN_TRAVEL_SPEED {
+            target_dir = vel.normalized();
+        } else {
+            let mut facing = -t.transform.basis.column(2);
+            facing.y = 0.0;
+            if facing.length() > 0.0 {
+                target_dir = facing.normalized();
+            }
+        }
+
+        let weight = 1.0 - (-p.smoothing * dt).exp();
+        self.travel_dir = slerp(self.travel_dir, target_dir, weight as f32).normalized();
+        self.update_look(look, dt);
+        let orbit_dir = self.travel_dir.rotated(Vec3::UP, self.look_yaw as f32);
+
+        let speed = vel.length() as f64;
+        let speed_frac = (speed / p.fov_speed.max(0.001)).clamp(0.0, 1.0);
+        let mut target_fov = p.base_fov + p.fov_speed_boost * speed_frac;
+        if p.fov_nitrous_boost != 0.0 && t.nitrous_delivering {
+            target_fov += p.fov_nitrous_boost;
+        }
+        let fov_weight = 1.0 - (-p.fov_smoothing * dt).exp();
+        let fov_now = self.fov as f64;
+        self.fov = (fov_now + (target_fov - fov_now) * fov_weight) as f32;
+
+        let half_base = p.base_fov.to_radians() * 0.5;
+        let half_now = (self.fov as f64).to_radians() * 0.5;
+        let full_ratio = half_base.tan() / half_now.tan().max(0.0001);
+        let ratio = 1.0 + (full_ratio - 1.0) * p.dolly_mix;
+        let distance = (p.distance + t.half_length as f64) * ratio;
+
+        let origin = t.transform.origin;
+        let height = distance * p.height_ratio;
+        let horizontal = (distance * distance - height * height).max(0.0).sqrt();
+        let mut pos = origin - orbit_dir * (horizontal as f32);
+        pos.y = (self.eased_base(origin.y as f64, dt) + height) as f32;
+        self.transform.origin = pos;
+
+        let aim = self.aim_point(t);
+        let to_target = aim - pos;
+        if to_target.length() > 0.001 && to_target.normalized().dot(Vec3::UP).abs() < 0.999 {
+            self.transform.basis = looking_at(to_target, Vec3::UP);
+        }
+
+        let accel_g = self.apply_gforce_tilt(t, dt);
+        self.update_shake(t, vel, accel_g, dt);
+    }
+
+    fn apply_gforce_tilt(&mut self, t: &Target, dt: f64) -> f64 {
+        let p = self.params.clone();
+        let (mut target_roll, mut target_pitch, mut accel_g) = (0.0, 0.0, 0.0);
+        if dt > 0.0 {
+            let cur = t.velocity;
+            if self.have_prev_vel {
+                let accel = (cur - self.prev_vel) / (dt as f32);
+                accel_g = accel.length() as f64 / p.gravity;
+                let b = t.transform.basis;
+                let lateral = accel.dot(b.column(0)) as f64;
+                let longitudinal = accel.dot(-b.column(2)) as f64;
+                target_roll = (lateral * p.tilt_roll_gain).to_radians().clamp(-p.tilt_max, p.tilt_max);
+                target_pitch = (longitudinal * p.tilt_pitch_gain).to_radians().clamp(-p.tilt_max, p.tilt_max);
+            }
+            self.prev_vel = cur;
+            self.have_prev_vel = true;
+        }
+        let w = 1.0 - (-p.tilt_smoothing * dt).exp();
+        self.roll += (target_roll - self.roll) * w;
+        self.pitch += (target_pitch - self.pitch) * w;
+        self.rotate_local(Vec3::RIGHT, self.pitch);
+        self.rotate_local(FORWARD, self.roll);
+        accel_g
+    }
+
+    /// Rotation-only shake: one intensity from impacts (a decaying envelope) and continuous sources, as three layered sines.
+    fn update_shake(&mut self, t: &Target, flat_vel: Vec3, accel_g: f64, dt: f64) {
+        let p = self.params.clone();
+        if p.shake_max <= 0.0 {
+            return;
+        }
+        let spike = (accel_g - p.shake_g_threshold).max(0.0) * p.shake_g_gain;
+        self.shake_impulse = (self.shake_impulse * (-p.shake_decay * dt).exp()).max(spike).clamp(0.0, 1.0);
+        let mut intensity = self.shake_impulse;
+        intensity += p.shake_speed_gain * (flat_vel.length() as f64 / p.fov_speed.max(0.001)).clamp(0.0, 1.0);
+        if let Some(excess) = t.wheelspin_excess {
+            intensity += p.shake_wheelspin_gain * excess;
+        }
+        if t.nitrous_delivering {
+            intensity += p.shake_nitrous_gain;
+        }
+        let intensity = intensity.clamp(0.0, 1.0);
+        if intensity <= 0.0 {
+            return;
+        }
+        self.shake_phase += dt;
+        let amplitude = p.shake_max * intensity;
+        let w = std::f64::consts::TAU * p.shake_frequency * self.shake_phase;
+        self.rotate_local(Vec3::RIGHT, amplitude * (w * 1.00).sin());
+        self.rotate_local(Vec3::UP, amplitude * (w * 1.37 + 1.7).sin());
+        self.rotate_local(FORWARD, amplitude * (w * 0.83 + 3.1).sin());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cam() -> ChaseCamera {
+        let mut c = Config::defaults();
+        c.set_num("shake_max_deg", 0.0).unwrap();
+        ChaseCamera::new(ChaseParams::from_config(&c, 9.8))
+    }
+
+    fn car(velocity: Vec3) -> Target {
+        Target { transform: Transform3D::IDENTITY, velocity, half_length: 2.0, nitrous_delivering: false, wheelspin_excess: None }
+    }
+
+    #[test]
+    fn a_parked_car_is_followed_from_behind() {
+        let mut c = cam();
+        c.tick(&car(Vec3::ZERO), LookInput { stick: 0.0, current: true }, 1.0 / 60.0);
+        assert!(c.transform.origin.z > 0.0 && c.transform.origin.x.abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_swivel_returns_to_centre_and_is_dropped_off_the_chase_camera() {
+        let mut c = cam();
+        let look = LookInput { stick: 0.0, current: true };
+        c.look_by(1.0);
+        for _ in 0..600 {
+            c.tick(&car(Vec3::ZERO), look, 1.0 / 60.0);
+        }
+        assert!(c.look_yaw().abs() < 1e-3);
+        c.look_by(1.0);
+        c.tick(&car(Vec3::ZERO), LookInput { stick: 0.0, current: false }, 1.0 / 60.0);
+        assert_eq!(c.look_yaw(), 0.0);
+    }
+
+    #[test]
+    fn retarget_drops_the_velocity_history() {
+        let mut c = cam();
+        let look = LookInput { stick: 0.0, current: true };
+        c.tick(&car(Vec3::new(40.0, 0.0, 0.0)), look, 1.0 / 60.0);
+        c.retarget();
+        c.tick(&car(Vec3::ZERO), look, 1.0 / 60.0);
+        assert!(c.transform.basis.column(0).y.abs() < 1e-3, "no tilt spike from the old car's speed");
+    }
+}

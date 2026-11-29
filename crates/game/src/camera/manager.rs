@@ -1,0 +1,131 @@
+//! Which camera is in use (port of `camera_manager.gd`): the cycle order, the saved choice, and the bonnet camera's pose on the car.
+
+use config::Config;
+use gdcompat::{Transform3D, Vec3};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Chase = 0,
+    Bonnet = 1,
+}
+
+/// Cycle order; the first entry is the default for a fresh profile.
+pub const ORDER: [Mode; 2] = [Mode::Chase, Mode::Bonnet];
+
+/// The `Save` setting key the chosen mode is stored under (the mode's integer).
+pub const SETTING_KEY: &str = "camera_mode";
+
+/// Settings-page rows, in cycle order.
+pub const MODES: [(Mode, &str, &str); 2] = [
+    (Mode::Chase, "Chase", "Third-person camera that follows behind the car."),
+    (Mode::Bonnet, "Bonnet", "Hood-mounted view looking straight ahead."),
+];
+
+/// A camera's pose and field of view for the renderer.
+#[derive(Clone, Copy, Debug)]
+pub struct View {
+    pub transform: Transform3D,
+    pub fov: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct CameraManager {
+    index: usize,
+    bonnet_offset: Vec3,
+    bonnet_fov: f32,
+}
+
+fn vec3(c: &Config, name: &str) -> Vec3 {
+    let l = c.get(name).and_then(|v| v.as_list()).unwrap_or_else(|| panic!("config field {name} is missing or not a list"));
+    let n = |i: usize| l[i].as_f64().unwrap_or_else(|| panic!("config field {name}[{i}] is not a number")) as f32;
+    Vec3::new(n(0), n(1), n(2))
+}
+
+impl CameraManager {
+    /// `saved` is the profile's `camera_mode`, or `None` when unset; an unknown value falls back to the default.
+    pub fn new(cfg: &Config, saved: Option<i64>) -> CameraManager {
+        let mut m = CameraManager { index: 0, bonnet_offset: Vec3::ZERO, bonnet_fov: 0.0 };
+        m.refresh_bonnet(cfg);
+        m.activate_current(saved);
+        m
+    }
+
+    pub fn mode(&self) -> Mode {
+        ORDER[self.index]
+    }
+
+    pub fn index(&self) -> usize {
+        self.index
+    }
+
+    /// Advance to the next mode, wrapping. The caller persists `mode() as i64` under `SETTING_KEY`.
+    pub fn cycle(&mut self) -> Mode {
+        self.index = (self.index + 1) % ORDER.len();
+        self.mode()
+    }
+
+    /// Jump to `mode` (the settings page). An integer that is not a mode changes nothing and returns `false`.
+    pub fn set_mode(&mut self, mode: i64) -> bool {
+        match ORDER.iter().position(|m| *m as i64 == mode) {
+            Some(i) => {
+                self.index = i;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Hand control back to the player's chosen mode after another system borrowed the view; re-reads the saved choice.
+    pub fn activate_current(&mut self, saved: Option<i64>) {
+        self.index = saved.and_then(|s| ORDER.iter().position(|m| *m as i64 == s)).unwrap_or(0);
+    }
+
+    /// Re-read the bonnet offset and fov from the config.
+    pub fn refresh_bonnet(&mut self, cfg: &Config) {
+        self.bonnet_offset = vec3(cfg, "bonnet_offset");
+        self.bonnet_fov = cfg.f64("bonnet_fov") as f32;
+    }
+
+    /// The bonnet camera: the car's transform times the shared offset plus the car's own `bonnet_cam_offset` (car-local).
+    pub fn bonnet_view(&self, car: &Transform3D, per_car_offset: Vec3) -> View {
+        let local = Transform3D::new(gdcompat::Basis::IDENTITY, self.bonnet_offset + per_car_offset);
+        View { transform: *car * local, fov: self.bonnet_fov }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cycle_visits_every_mode_and_wraps() {
+        let mut m = CameraManager::new(&Config::defaults(), None);
+        assert_eq!(m.mode(), ORDER[0]);
+        let seen: Vec<Mode> = (0..ORDER.len()).map(|_| m.cycle()).collect();
+        assert_eq!(seen.last(), Some(&ORDER[0]));
+        for mode in ORDER {
+            assert!(seen.contains(&mode));
+        }
+    }
+
+    #[test]
+    fn set_mode_and_saved_choice_ignore_unknown_values() {
+        let mut m = CameraManager::new(&Config::defaults(), Some(Mode::Bonnet as i64));
+        assert_eq!(m.mode(), Mode::Bonnet);
+        assert!(!m.set_mode(99));
+        assert_eq!(m.mode(), Mode::Bonnet);
+        assert!(m.set_mode(Mode::Chase as i64));
+        assert_eq!(m.mode(), Mode::Chase);
+        m.activate_current(Some(99));
+        assert_eq!(m.mode(), ORDER[0]);
+    }
+
+    #[test]
+    fn bonnet_view_sits_in_the_cars_frame() {
+        let m = CameraManager::new(&Config::defaults(), None);
+        let car = Transform3D::new(gdcompat::Basis::IDENTITY, Vec3::new(10.0, 0.0, 0.0));
+        let a = m.bonnet_view(&car, Vec3::ZERO).transform.origin;
+        let b = m.bonnet_view(&car, Vec3::new(0.0, 1.0, 0.0)).transform.origin;
+        assert!((b.y - a.y - 1.0).abs() < 1e-6 && (a.x - 10.0).abs() < 2.0);
+    }
+}

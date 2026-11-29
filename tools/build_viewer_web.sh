@@ -21,5 +21,8 @@ sed -i.bak "s|import('../../..')|import('../../../viewer.js')|" $W
 sed -i.bak -e "s|const pkg = await import|postMessage({ type: 'wbr_stage', s: 'importing' }); const pkg = await import|" \
   -e "s|await pkg.default(init);|postMessage({ type: 'wbr_stage', s: 'imported' }); await pkg.default(init); postMessage({ type: 'wbr_stage', s: 'wasm ready' });|" $W
 rm -f "$OUT"/snippets/wasm-bindgen-rayon-*/src/workerHelpers.js.bak
-cp web/viewer/index.html "$OUT/index.html"
+cp web/game/index.html "$OUT/index.html"
+# The whole-game replay reads its recording and car setup next to the page; without them it falls back to the camera path.
+cp benchmark/runs/hafren.rec "$OUT/" 2>/dev/null || true
+cp build/parity/car_setup.json "$OUT/" 2>/dev/null || true
 echo "built $OUT"

@@ -18,6 +18,16 @@ fn near(a: f32, b: f32, tol: f32) -> bool {
     (a - b).abs() <= tol * (1.0 + b.abs())
 }
 
+fn quat_matrix(q: [f32; 4]) -> [f32; 9] {
+    let [x, y, z, w] = q;
+    [
+        1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w),
+        2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w),
+        2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y),
+    ]
+}
+
+/// The buildings, shops, log piles and edge wall the live level builds, from the same files.
 #[test]
 fn static_bodies_match_godot() {
     let Some(path) = parity::reference("collision.jsonl") else { return };
@@ -42,6 +52,9 @@ fn static_bodies_match_godot() {
         (n[0], n[2])
     });
 
+    let buildings_file = root().join("tools/levels/hafren_5km.buildings.bin");
+    let scenery = if buildings_file.is_file() { game::world::scenery(&bake, &level, &std::fs::read(&buildings_file).unwrap()).unwrap() } else { Vec::new() };
+    let mut scenery_shapes: std::collections::BTreeMap<String, usize> = Default::default();
     let (mut tree_shapes, mut fence_shapes) = (0, 0);
     let mut other: std::collections::BTreeMap<String, usize> = Default::default();
     for line in std::fs::read_to_string(path).unwrap().lines() {
@@ -50,7 +63,28 @@ fn static_bodies_match_godot() {
             let name = body["name"].as_str().unwrap();
             let leaf = name.rsplit('/').next().unwrap();
             let shapes = body["shapes"].as_array().unwrap();
-            if leaf == "Collision" {
+            if let Some(kind) = body["kind"].as_str().filter(|k| !k.is_empty()) {
+                for s in shapes {
+                    let xf = &s["xf"];
+                    let at = [num(&xf[9]), num(&xf[10]), num(&xf[11])];
+                    let mine = scenery
+                        .iter()
+                        .filter(|b| b.kind.name() == kind)
+                        .flat_map(|b| b.boxes.iter())
+                        .find(|p| (p.center[0] - at[0]).abs() < 0.05 && (p.center[2] - at[2]).abs() < 0.05)
+                        .unwrap_or_else(|| panic!("{kind} at {at:?} is not in the Rust level"));
+                    assert!((mine.center[1] - at[1]).abs() < 0.5, "{kind} at {at:?}: godot y {} vs rust {}", at[1], mine.center[1]);
+                    for a in 0..3 {
+                        assert!(near(num(&s["data"][a]), mine.half[a], 1e-4), "{kind} at {at:?} half {a}: godot {} vs rust {}", num(&s["data"][a]), mine.half[a]);
+                    }
+                    let m = quat_matrix(mine.rot);
+                    let order = [0, 3, 6, 1, 4, 7, 2, 5, 8];
+                    for (k, &o) in order.iter().enumerate() {
+                        assert!((num(&xf[k]) - m[o]).abs() < 1e-4, "{kind} at {at:?} basis {k}: godot {} vs rust {}", num(&xf[k]), m[o]);
+                    }
+                    *scenery_shapes.entry(kind.to_string()).or_default() += 1;
+                }
+            } else if leaf == "Collision" {
                 let first = body["first"].as_u64().unwrap() as u32;
                 for s in shapes {
                     let id = first + s["k"].as_u64().unwrap() as u32;
@@ -85,5 +119,10 @@ fn static_bodies_match_godot() {
         }
     }
     assert!(tree_shapes > 0 && fence_shapes > 0, "the export holds no trees ({tree_shapes}) or fences ({fence_shapes})");
-    eprintln!("compared {tree_shapes} tree boxes and {fence_shapes} fence boxes; not yet built in Rust: {other:?}");
+    if buildings_file.is_file() {
+        for kind in ["building", "shop", "log_pile"] {
+            assert!(scenery_shapes.get(kind).copied().unwrap_or(0) > 0, "the export holds no {kind} to compare: {scenery_shapes:?}");
+        }
+    }
+    eprintln!("compared {scenery_shapes:?} scenery boxes and {tree_shapes} tree boxes and {fence_shapes} fence boxes; not yet built in Rust: {other:?}");
 }

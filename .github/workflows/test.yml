@@ -17,7 +17,7 @@ on:
   # Direct pushes to main that touch goldens/ still get the bless guard and the golden checks.
   push:
     branches: [main]
-    paths: ["goldens/**", ".github/workflows/test.yml", "crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "third_party/**", "web/viewer/**", "tools/build_viewer_web.sh", "tools/web_check.mjs", "tools/wasi_sdk.sh", "tools/dep_guard.sh", "tools/neutral_*", "tools/parity*", "tools/viewer_compare.sh", "tools/build_viewer_ios.sh", "ios/**", "tools/godot_ref.sh", "clippy.toml", "benchmark/parity_out.gd", "scripts/level_bake.gd", "scripts/neutral_file.gd"]
+    paths: ["goldens/**", ".github/workflows/test.yml", "crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "third_party/**", "web/game/**", "tools/build_viewer_web.sh", "tools/web_check.mjs", "tools/wasi_sdk.sh", "tools/dep_guard.sh", "tools/neutral_*", "tools/parity*", "tools/viewer_compare.sh", "tools/build_viewer_ios.sh", "ios/**", "tools/godot_ref.sh", "clippy.toml", "benchmark/parity_out.gd", "scripts/level_bake.gd", "scripts/neutral_file.gd"]
   workflow_dispatch:
     inputs:
       bless:
@@ -325,6 +325,21 @@ jobs:
           sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libgl1-mesa-dri python3-pil libudev-dev
           xvfb-run -a tools/viewer_compare.sh | tee build/compare-summary.log
           { echo "### Viewer vs Godot"; grep '^tick' build/compare-summary.log; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Whole-game replay report (native, software GPU) has every Godot report key
+        env:
+          WGPU_BACKEND: vulkan
+        run: |
+          xvfb-run -a target/release/viewer --replay --ticks=600 --software --out=build/replay-report --label=ci
+          python3 - <<'PY'
+          import glob, json
+          r = json.load(open(sorted(glob.glob("build/replay-report/*-ci.json"))[-1]))
+          need = ["schema", "timestamp", "label", "device", "disabled_toggles", "stats", "scripts", "load_ms", "draw_breakdown", "frames"]
+          missing = [k for k in need if k not in r] + [k for k in ["frame_ms", "busy_ms", "t_s", "scripts_ms"] if k not in r["frames"]]
+          assert not missing, missing
+          assert r["stats"]["frames"] > 0 and r["scripts"], r["stats"]
+          print("replay report ok, sim:", r["device"].get("sim"))
+          PY
 
       - name: Upload viewer comparison
         if: always()

@@ -1,5 +1,5 @@
 //! The player car as a whole: `scripts/car.gd`'s per-tick driving logic on top of the drivetrain, damage model and `vehicle.rs` suspension, driving one Jolt body.
-//! Gap against the game: `last_contacts` recording.
+//! Gap against the game: contact impulses (`last_contacts` records them as zero).
 
 use crate::damage::{Damage, DamageConfig, WHEEL_NAMES};
 use crate::bushes::Bushes;
@@ -233,6 +233,7 @@ pub struct Car {
     pub steering: f64,
     pub hold_anchor: Vec3,
     pub hold_anchor_set: bool,
+    pub record_contacts: bool,
     pub hold_anchor_yaw: f64,
     pub suppress_impact_frames: i64,
     pub controls_locked: bool,
@@ -338,6 +339,7 @@ impl Car {
             steering: 0.0,
             hold_anchor: Vec3::ZERO,
             hold_anchor_set: false,
+            record_contacts: false,
             hold_anchor_yaw: 0.0,
             suppress_impact_frames: 2,
             controls_locked: false,
@@ -790,7 +792,7 @@ impl Car {
             "controls_locked": self.controls_locked,
             "handbrake_locked": self.handbrake_locked,
             "wheels": wheels,
-            "last_contacts": [],
+            "last_contacts": if self.record_contacts { crate::contacts::last_contacts(gw, self.id) } else { json!([]) },
             "drivetrain": self.drivetrain.snapshot(),
             "damage": {
                 "_gave_up": d.gave_up, "cooling_broken": d.cooling_broken, "engine_temp": d.engine_temp, "hp": d.hp,

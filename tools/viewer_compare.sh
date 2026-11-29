@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the Godot level replay without the level (--off=viewer), then Godot and the Rust viewer shots of the same camera ticks, and writes side-by-side + diff images to build/compare/<tick>.png.
 # Usage: tools/viewer_compare.sh [tick,tick,...]   (needs build/neutral, xvfb-run, lavapipe, Pillow)
-# Report-only by default: the viewer has no sky, props or UI yet, so its diff to Godot is ~100/255. Set MAX_DIFF to make a tick's mean diff fail.
+# Godot's camera and car come from camera_path.tapn, the same 15 camera floats the viewer flies. Report-only by default: the viewer has no props, effects or UI yet. Set MAX_DIFF to make a tick's mean diff fail.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -15,8 +15,7 @@ rm -rf "$OUT"; mkdir -p "$OUT/godot" "$OUT/viewer"
 cargo build --release -p app --bin viewer
 LOG="$OUT/viewer.log"
 target/release/viewer --shot="$TICKS" --out="$OUT/viewer" --software | tee "$LOG"
-POSES=$(awk '/^pose /{printf "%s%s", sep, $3; sep=";"}' "$LOG")
-CAP_POSES="$POSES" CAP_OUT="$PWD/$OUT/godot" xvfb-run -a "$GODOT" --path . res://tools/level_view_capture.tscn
+CAP_CAMERA="build/neutral/camera_path.tapn" CAP_TICKS="$TICKS" CAP_OUT="$PWD/$OUT/godot" xvfb-run -a "$GODOT" --path . res://tools/level_view_capture.tscn
 
 python3 - "$OUT" "$TICKS" "${MAX_DIFF:-256}" <<'PY'
 import sys

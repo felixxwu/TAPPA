@@ -2,15 +2,18 @@
 
 use crate::batches::{Assets, Batches, Kind, Pipe};
 use crate::buffers::Buffers;
+use crate::car::{Car, CarSource};
 use crate::cull::Camera;
+use crate::post::{Grade, Post};
+use crate::sky::Sky;
 use crate::material::Materials;
 use crate::probe::{read_back, staging};
 use crate::stream::{InstanceChange, Stream};
 use crate::texture::upload_rgba8;
 use bytemuck::{cast_slice, Zeroable};
 
-const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub(crate) const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 pub struct Config {
     pub width: u32,
@@ -44,6 +47,9 @@ pub struct Renderer {
     batch_bg: wgpu::BindGroup,
     color_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
+    sky: Option<Sky>,
+    car: Option<Car>,
+    post: Option<Post>,
 }
 
 fn layout_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wgpu::BufferBindingType, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
@@ -224,6 +230,9 @@ impl Renderer {
             batch_bg,
             color_view,
             depth_view,
+            sky: None,
+            car: None,
+            post: None,
         };
         renderer.warm();
         Ok(renderer)
@@ -247,6 +256,9 @@ impl Renderer {
                 pass.set_pipeline(p);
                 pass.draw(0..3, 0..1);
             }
+            if let Some(car) = &self.car {
+                car.draw(&mut pass);
+            }
         }
         self.queue.submit([enc.finish()]);
     }
@@ -255,7 +267,7 @@ impl Renderer {
         enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("main"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.color_view,
+                view: self.post.as_ref().map_or(&self.color_view, |p| p.view()),
                 resolve_target: None,
                 ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
             })],
@@ -272,6 +284,34 @@ impl Renderer {
     /// Replaces the material numbers (see `params.rs`), e.g. the clock the tree sway reads.
     pub fn set_params(&self, params: &[[f32; 4]]) {
         self.materials.set_params(&self.queue, params);
+    }
+
+    /// Draws the panorama behind the level; call again to swap it (weather).
+    pub fn set_sky(&mut self, panorama: &assets::texture::Texture) -> Result<(), String> {
+        self.sky = Some(Sky::new(&self.device, &self.queue, panorama)?);
+        Ok(())
+    }
+
+    /// Adds the car to every frame; pose it through `car_mut`.
+    pub fn set_car(&mut self, source: &CarSource) -> Result<(), String> {
+        self.car = Some(Car::new(&self.device, &self.queue, source)?);
+        self.warm();
+        Ok(())
+    }
+
+    pub fn car_mut(&mut self) -> Option<&mut Car> {
+        self.car.as_mut()
+    }
+
+    /// Runs the PS1 grade and dither over every frame; `virtual_resolution` is the dither grid, not a render size.
+    pub fn set_post(&mut self, virtual_resolution: [f32; 2], grade: &Grade) {
+        match &self.post {
+            Some(p) => p.set(&self.queue, virtual_resolution, grade),
+            None => {
+                let size = (self.color.width(), self.color.height());
+                self.post = Some(Post::new(&self.device, &self.queue, size, virtual_resolution, grade));
+            }
+        }
     }
 
     pub fn color_view(&self) -> &wgpu::TextureView {
@@ -359,7 +399,16 @@ impl Renderer {
             pass.set_bind_group(0, &self.cull_bg, &[]);
             pass.dispatch_workgroups(self.high_water.div_ceil(64), 1, 1);
         }
+        if let Some(sky) = &self.sky {
+            sky.set_camera(&self.queue, &cam);
+        }
+        if let Some(car) = &self.car {
+            car.upload(&self.queue, &cam.view_proj);
+        }
         let mut pass = self.begin_main_pass(enc);
+        if let Some(sky) = &self.sky {
+            sky.draw(&mut pass);
+        }
         pass.set_bind_group(2, &self.materials.bind_group, &[]);
         pass.set_index_buffer(self.buffers.indices.slice(..), wgpu::IndexFormat::Uint32);
         let mut current: Option<Pipe> = None;
@@ -374,6 +423,13 @@ impl Renderer {
             }
             pass.set_bind_group(1, &self.batch_bg, &[b as u32 * 256]);
             pass.draw_indexed_indirect(&self.buffers.args, b as u64 * 20);
+        }
+        if let Some(car) = &self.car {
+            car.draw(&mut pass);
+        }
+        drop(pass);
+        if let Some(post) = &self.post {
+            post.run(enc, &self.color_view);
         }
     }
 

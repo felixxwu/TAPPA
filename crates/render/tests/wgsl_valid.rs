@@ -4,6 +4,7 @@ use naga::valid::{Capabilities, ValidationFlags, Validator};
 fn every_wgsl_parses_and_validates() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/shaders");
     let mut seen = 0;
+    let mut names = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().and_then(|e| e.to_str()) != Some("wgsl") {
@@ -15,7 +16,11 @@ fn every_wgsl_parses_and_validates() {
         Validator::new(ValidationFlags::all(), Capabilities::empty())
             .validate(&module)
             .unwrap_or_else(|e| panic!("{}: {e:?}", path.display()));
+        names.push(path.file_stem().unwrap().to_string_lossy().into_owned());
         seen += 1;
     }
     assert!(seen > 0);
+    for shader in ["sky", "ps1_post_process", "ps1_models_lit", "car_shadow"] {
+        assert!(names.iter().any(|n| n == shader), "{shader}.wgsl is missing");
+    }
 }

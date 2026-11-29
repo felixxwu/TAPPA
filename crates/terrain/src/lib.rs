@@ -1,6 +1,8 @@
 //! Pure ground-chunk building: heights, vertex arrays, stitching and holes, ported from `level_streamer.gd`'s build path (no scheduling, no scene).
 
 pub mod cover;
+pub mod placement;
+pub mod planner;
 mod mesh;
 
 pub use mesh::{
