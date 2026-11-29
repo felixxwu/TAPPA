@@ -2,8 +2,12 @@
 
 pub mod checks;
 pub mod game_loop;
+pub mod link;
+#[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+pub mod play;
 pub mod perf;
 pub mod present;
+pub mod shell;
 pub mod shot;
 pub mod stream;
 pub mod viewer;

@@ -10,6 +10,13 @@ pub struct PauseModel {
     pub extras: Vec<String>,
 }
 
+impl PauseModel {
+    /// The level's pause menu: Map, Garage, Parts and Tune car after Resume.
+    pub fn level() -> PauseModel {
+        PauseModel { after_resume: ["Map", "Garage", "Parts", "Tune car"].map(String::from).to_vec(), extras: vec![] }
+    }
+}
+
 pub fn entries(m: &PauseModel) -> Vec<Entry> {
     let mut e = vec![Entry::new("Resume", "Resume")];
     e.extend(m.after_resume.iter().map(|l| Entry::new(l, l)));
@@ -23,12 +30,11 @@ pub fn entries(m: &PauseModel) -> Vec<Entry> {
 pub fn build(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
     let entries = entries(m);
     let selected = entries.iter().position(|e| e.key == selected).unwrap_or(0);
-    card_page(tree, &CardSpec { title: "Paused".into(), entries, selected, back_key: Some("Resume".into()), ..Default::default() })
+    card_page(tree, &CardSpec { title: "Paused".into(), entries, selected, back_key: Some("Resume".into()), backdrop: true, ..Default::default() })
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {
-    let m = PauseModel { after_resume: vec!["Map".into(), "Garage".into(), "Parts".into(), "Tune car".into()], extras: vec![] };
-    build(tree, &m, "Resume").root
+    build(tree, &PauseModel::level(), "Resume").root
 }
 
 /// What the host must do after a press.

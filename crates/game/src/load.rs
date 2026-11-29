@@ -116,9 +116,17 @@ impl Game {
     pub(crate) fn stream_world_at(&mut self, here: [f64; 2], vel: [f64; 2]) {
         let (Some(streamer), Some(level)) = (self.streamer.as_mut(), self.level.as_mut()) else { return };
         let now_us = self.tick_no * TICK_US;
-        for work in streamer.tick(here, vel, 1.0 / 60.0, now_us, JOBS_PER_TICK) {
-            let (id, built) = work.run(&streamer.terrain);
+        for (id, built) in std::mem::take(&mut self.stream_done) {
             streamer.finish(id, built);
+        }
+        for work in streamer.tick(here, vel, 1.0 / 60.0, now_us, JOBS_PER_TICK) {
+            match self.stream_out.as_mut() {
+                Some(out) => out.push(work),
+                None => {
+                    let (id, built) = work.run(&streamer.terrain);
+                    streamer.finish(id, built);
+                }
+            }
         }
         streamer.guard_collision(here, vel);
         let gone: Vec<Coord> = level.ground.keys().filter(|t| !streamer.bodies.contains_key(*t)).copied().collect();

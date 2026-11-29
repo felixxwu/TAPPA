@@ -141,12 +141,15 @@ dependencies = [
  "pollster",
  "render",
  "serde_json",
+ "synth",
  "terrain",
+ "ui",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "wasm-bindgen-rayon",
  "web-sys",
  "wgpu",
+ "winit",
 ]
 
 [[package]]

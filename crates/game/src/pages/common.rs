@@ -52,6 +52,9 @@ impl Page {
         if let Some(i) = cards.iter().position(|&c| tree.is_ancestor_of(c, f)) {
             let x = carousel_x(i);
             tree.m(row).offsets = [x, 0.0, x, 0.0];
+            for (j, &card) in cards.iter().enumerate() {
+                tree.m(card).alpha = card_alpha(j == i);
+            }
             tree.dirty_layout = true;
         }
     }
@@ -60,6 +63,18 @@ impl Page {
 pub const CARD_W: f32 = 220.0;
 pub const CARD_H: f32 = 308.0;
 pub const CARD_STEP: f32 = CARD_W + 36.0;
+
+/// The selected card is opaque; the others fade back (`card_carousel_unselected_alpha`).
+fn card_alpha(selected: bool) -> f32 {
+    if selected {
+        1.0
+    } else {
+        0.5
+    }
+}
+
+/// Three lines of body text, the fixed header slot every card page reserves so its cards sit at the same height.
+const HEADER_SLOT_H: f32 = 60.0;
 
 fn carousel_x(selected: usize) -> f32 {
     -CARD_W / 2.0 - selected as f32 * CARD_STEP
@@ -73,6 +88,10 @@ pub struct Frame {
 
 /// `MenuPage`: a panel that hugs its content, centred, with the action buttons in a row under it.
 pub fn frame(tree: &mut Tree, title: &str, width: Option<f32>, dim: bool, alpha: f32) -> Frame {
+    frame_with(tree, title, width, dim, alpha, theme::PANEL_PAD, theme::MARGIN)
+}
+
+fn frame_with(tree: &mut Tree, title: &str, width: Option<f32>, dim: bool, alpha: f32, pad: i32, margin: i32) -> Frame {
     let root = tree.add(None, Kind::Control);
     tree.full_rect(root);
     if dim {
@@ -80,14 +99,14 @@ pub fn frame(tree: &mut Tree, title: &str, width: Option<f32>, dim: bool, alpha:
         tree.full_rect(d);
         tree.m(d).color = theme::MODAL_DIM;
     }
-    let margin = theme::MARGIN as f32;
+    let margin = margin as f32;
     let m = tree.add(Some(root), Kind::Margin([margin; 4]));
     tree.full_rect(m);
     let center = tree.add(Some(m), Kind::Center);
     let col = tree.add(Some(center), Kind::VBox { sep: theme::GAP as f32 });
     let panel = tree.add(Some(col), Kind::Panel);
     tree.m(panel).h_align = Align::Center;
-    tree.m(panel).style = Some(theme::shadowed(theme::panel_box(alpha, theme::PANEL_PAD)));
+    tree.m(panel).style = Some(theme::shadowed(theme::panel_box(alpha, pad)));
     let inner = tree.add(Some(panel), Kind::VBox { sep: theme::GAP as f32 });
     if !title.is_empty() {
         tree.title(inner, title);
@@ -146,14 +165,26 @@ pub struct CardSpec {
     /// The `< Back` action row button, with the key Back reports as; `None` for a page whose Back is the host's.
     pub back: Option<String>,
     pub back_key: Option<String>,
+    /// Dim the game behind the page (the pause overlay's backdrop).
+    pub backdrop: bool,
 }
 
 /// `CardUI.card_page` + `card_list`: a titled row of cards, one focusable title button each, with the cursor on `selected`.
 pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
-    let f = frame(tree, &spec.title, None, true, 1.0);
+    let f = frame_with(tree, &spec.title, None, false, 0.0, 0, 0);
+    if spec.backdrop {
+        let d = tree.add(Some(f.root), Kind::ColorRect);
+        tree.full_rect(d);
+        tree.m(d).color = theme::PANEL_DIM;
+        tree.m(f.root).children.rotate_right(1);
+    }
     let mut page = Page::new(f.root);
+    let slot = tree.add(Some(f.body), Kind::VBox { sep: 0.0 });
+    tree.m(slot).min = [0.0, HEADER_SLOT_H];
+    let fill = tree.add(Some(slot), Kind::Control);
+    tree.m(fill).v_expand = true;
     for h in &spec.header {
-        let l = tree.label(f.body, h, Role::Dim);
+        let l = tree.label(slot, h, Role::Dim);
         if let Kind::Label { center, .. } = &mut tree.m(l).kind {
             *center = true;
         }
@@ -166,6 +197,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     for e in &spec.entries {
         let card = tree.add(Some(row), Kind::Panel);
         tree.m(card).min = [CARD_W, CARD_H];
+        tree.m(card).alpha = card_alpha(buttons.len() == spec.selected);
         let col = tree.add(Some(card), Kind::VBox { sep: theme::GAP_TIGHT as f32 });
         let art = tree.add(Some(col), Kind::Control);
         tree.m(art).min = [0.0, 124.0];

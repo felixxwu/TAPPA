@@ -13,10 +13,16 @@ pub struct Quad {
     pub color: Color,
 }
 
-#[derive(Default)]
 pub struct DrawList {
     pub quads: Vec<Quad>,
     clip: Vec<Rect>,
+    alpha: f32,
+}
+
+impl Default for DrawList {
+    fn default() -> DrawList {
+        DrawList { quads: vec![], clip: vec![], alpha: 1.0 }
+    }
 }
 
 impl DrawList {
@@ -24,7 +30,8 @@ impl DrawList {
         self.push(r, [-1.0, 0.0, 0.0, 0.0], color);
     }
 
-    fn push(&mut self, r: Rect, uv: [f32; 4], color: Color) {
+    fn push(&mut self, r: Rect, uv: [f32; 4], mut color: Color) {
+        color[3] *= self.alpha;
         if color[3] <= 0.0 || r.w <= 0.0 || r.h <= 0.0 {
             return;
         }
@@ -66,7 +73,9 @@ impl DrawList {
     fn style_box(&mut self, r: Rect, b: &BoxStyle) {
         if b.casts_shadow() {
             let o = theme::shadow_offset();
-            self.solid(Rect::new(r.x + o, r.y + o, r.w, r.h), theme::CARD_SHADOW_COLOR);
+            // Only the L that pokes out from under the box, so a see-through box never shows a second layer of shadow behind itself.
+            self.solid(Rect::new(r.right(), r.y + o, o, r.h), theme::CARD_SHADOW_COLOR);
+            self.solid(Rect::new(r.x + o, r.bottom(), r.w - o, o), theme::CARD_SHADOW_COLOR);
         }
         self.solid(r, b.bg);
         if let Some((w, c)) = b.underline {
@@ -82,6 +91,8 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
         return;
     }
     let r = n.rect;
+    let outer_alpha = out.alpha;
+    out.alpha *= n.alpha;
     let mut clipped = false;
     match &n.kind {
         Kind::ColorRect => match n.style {
@@ -139,4 +150,5 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
     if clipped {
         out.clip.pop();
     }
+    out.alpha = outer_alpha;
 }

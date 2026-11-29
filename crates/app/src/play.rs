@@ -1,0 +1,299 @@
+//! The interactive native game: a window, keyboard and gamepad driving `Game` on a fixed 60 Hz clock, with the HUD, pause page, loading page and sound over it.
+
+use crate::game_loop::{self, Clock, GameFiles, Sim};
+use crate::present;
+use crate::shell::Shell;
+use crate::link::Sound;
+use crate::viewer::{self, Paths, World};
+use game::audio::Context;
+use game::tick::TickInput;
+use game::Game;
+use platform::input::{DeviceEvent, PadAxis, PadButton};
+use platform::window::{self, App, WindowConfig};
+use platform::lifecycle::Lifecycle;
+use platform::{Job, Workers};
+use render::present::Present;
+use render::Gpu;
+use std::collections::HashSet;
+use std::sync::Arc;
+use terrain::planner::JobId;
+use terrain::Chunk;
+use winit::window::Window;
+
+pub struct PlayOptions {
+    pub paths: Paths,
+    pub files: GameFiles,
+    /// Quit after this many frames (0 = play until the window closes).
+    pub frames: usize,
+    pub screenshot: Option<String>,
+    /// Holds the throttle down, for unattended runs.
+    pub autodrive: bool,
+}
+
+struct Play {
+    game: Game,
+    input: TickInput,
+}
+
+impl Sim for Play {
+    fn paused(&self) -> bool {
+        self.game.paused
+    }
+    fn step(&mut self) -> bool {
+        self.game.tick(&self.input);
+        self.input.0[10] = 0.0;
+        true
+    }
+    fn tick_no(&self) -> usize {
+        self.game.tick_no as usize
+    }
+    fn game(&self) -> Option<&Game> {
+        Some(&self.game)
+    }
+}
+
+struct Gfx {
+    gpu: Gpu,
+    surface: wgpu::Surface<'static>,
+    present: Present,
+    world: World,
+    shell: Shell,
+}
+
+struct Player {
+    opts: PlayOptions,
+    gfx: Option<Gfx>,
+    play: Option<Play>,
+    sound: Option<Sound>,
+    clock: Clock,
+    keys: HashSet<String>,
+    pad: [f32; 4],
+    pressed: u32,
+    jobs: Vec<Job<(JobId, Chunk)>>,
+    frame_no: usize,
+    last_ms: f64,
+    start_ms: f64,
+    failed: Option<String>,
+}
+
+fn held(keys: &HashSet<String>, names: &[&str]) -> f32 {
+    names.iter().any(|n| keys.contains(*n)) as u8 as f32
+}
+
+fn dead(v: f32) -> f32 {
+    if v.abs() < 0.15 { 0.0 } else { v }
+}
+
+impl Player {
+    fn setup(&mut self, window: Arc<Window>) -> Result<Gfx, String> {
+        pollster::block_on(async {
+            let (gpu, surface) = Gpu::with_surface(wgpu::SurfaceTarget::Window(Box::new(window.clone()))).await?;
+            let inputs = viewer::load(&self.opts.paths).await?;
+            let world = World::new(&gpu, inputs, 0, 0)?;
+            let size = window.inner_size();
+            let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, size.width.max(1), size.height.max(1));
+            let present = Present::new(&gpu.device, world.renderer.color_view(), format);
+            let mut shell = Shell::load(&gpu, &self.opts.paths.assets).await?;
+            shell.begin_loading();
+            if let Ok(mut sound) = Sound::open() {
+                sound.load_music(&self.opts.paths.assets).await;
+                self.sound = Some(sound);
+            }
+            Ok(Gfx { gpu, surface, present, world, shell })
+        })
+    }
+
+    fn load_game(&mut self) -> Result<(), String> {
+        let mut game = pollster::block_on(game_loop::load_game(&self.opts.files))?;
+        game.pose_feed = false;
+        game.replay = None;
+        game.stream_out = Some(Vec::new());
+        if let Some(s) = &mut self.sound {
+            s.attach(&mut game, 1);
+        }
+        let gfx = self.gfx.as_mut().unwrap();
+        gfx.world.settle_game(&gfx.gpu, &game);
+        gfx.shell.end_loading();
+        self.play = Some(Play { game, input: TickInput::default() });
+        Ok(())
+    }
+
+    fn drive_input(&mut self) -> TickInput {
+        let k = &self.keys;
+        let [lx, _, lt, rt] = self.pad;
+        let throttle = held(k, &["KeyW", "ArrowUp"]).max(rt).max(self.opts.autodrive as u8 as f32);
+        let brake = held(k, &["KeyS", "ArrowDown"]).max(lt);
+        let left = held(k, &["KeyA", "ArrowLeft"]).max((-lx).max(0.0));
+        let right = held(k, &["KeyD", "ArrowRight"]).max(lx.max(0.0));
+        let hand = held(k, &["Space"]);
+        let s = [throttle, brake, left, right, hand, 0.0, 0.0, 0.0, 0.0, 0.0];
+        let just: Vec<usize> = (0..10).filter(|i| self.pressed >> i & 1 == 1).collect();
+        self.pressed = 0;
+        TickInput::pack(&s, &just)
+    }
+
+    fn pump_streaming(&mut self) {
+        let Some(play) = &mut self.play else { return };
+        let game = &mut play.game;
+        let terrain = game.streamer.as_ref().map(|s| s.terrain.clone());
+        if let (Some(out), Some(t)) = (game.stream_out.as_mut(), terrain) {
+            for w in out.drain(..) {
+                let t = t.clone();
+                self.jobs.push(Workers::spawn(move || w.run(&t)));
+            }
+        }
+        let done = &mut game.stream_done;
+        self.jobs.retain(|j| match j.try_take() {
+            Some(r) => {
+                done.push(r);
+                false
+            }
+            None => true,
+        });
+    }
+
+    fn finish(&mut self) {
+        if let (Some(path), Some(g)) = (&self.opts.screenshot, &self.gfx) {
+            let rgba = pollster::block_on(g.world.renderer.read_color());
+            let png = crate::shot::encode_png(g.world.size.0, g.world.size.1, &rgba);
+            match std::fs::write(path, png) {
+                Ok(()) => println!("wrote {path}"),
+                Err(e) => eprintln!("{path}: {e}"),
+            }
+        }
+        if let Some(p) = &self.play {
+            let v = &p.game.car.vehicle;
+            println!("ticks {} speed {:.1} m/s at {:.1} {:.1} {:.1}", p.game.tick_no, v.linear_velocity.length(), v.transform.origin.x, v.transform.origin.y, v.transform.origin.z);
+        }
+    }
+}
+
+impl App for Player {
+    fn window_ready(&mut self, window: Arc<Window>) {
+        if self.gfx.is_some() {
+            return;
+        }
+        match self.setup(window) {
+            Ok(g) => self.gfx = Some(g),
+            Err(e) => self.failed = Some(e),
+        }
+        self.start_ms = platform::now_ms();
+        self.last_ms = self.start_ms;
+    }
+
+    fn input(&mut self, ev: DeviceEvent) {
+        match &ev {
+            DeviceEvent::Key { code, pressed } => {
+                if *pressed {
+                    self.keys.insert(code.clone());
+                    if code == "KeyR" {
+                        self.pressed |= 1 << 8;
+                    }
+                } else {
+                    self.keys.remove(code);
+                }
+            }
+            DeviceEvent::PadButton { button, pressed, .. } => match button {
+                PadButton::North if *pressed => self.pressed |= 1 << 8,
+                PadButton::RightTrigger => self.pad[3] = *pressed as u8 as f32,
+                PadButton::LeftTrigger => self.pad[2] = *pressed as u8 as f32,
+                PadButton::West if *pressed => {
+                    self.keys.insert("Space".into());
+                }
+                PadButton::West => {
+                    self.keys.remove("Space");
+                }
+                _ => {}
+            },
+            DeviceEvent::PadAxis { axis, value, .. } => match axis {
+                PadAxis::LeftX => self.pad[0] = dead(*value),
+                PadAxis::LeftTrigger => self.pad[2] = value.max(0.0),
+                PadAxis::RightTrigger => self.pad[3] = value.max(0.0),
+                _ => {}
+            },
+            _ => {}
+        }
+        if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.play) {
+            g.shell.input(&ev, &mut p.game);
+        }
+    }
+
+    fn lifecycle(&mut self, _: Lifecycle) {}
+
+    fn resized(&mut self, width: u32, height: u32) {
+        if let (Some(g), true) = (&self.gfx, width > 0 && height > 0) {
+            render::present::configure(&g.gpu.adapter, &g.gpu.device, &g.surface, width, height);
+        }
+    }
+
+    fn frame(&mut self) -> bool {
+        if let Some(e) = &self.failed {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        let input = self.drive_input();
+        let Some(gfx) = self.gfx.as_mut() else { return true };
+        let now = platform::now_ms();
+        let dt = ((now - self.last_ms) / 1000.0).min(0.25);
+        self.last_ms = now;
+        let seconds = ((now - self.start_ms) / 1000.0) as f32;
+        let target = Some((&gfx.present, &gfx.surface));
+
+        if self.play.is_none() {
+            // The loading page gets two frames on screen before the blocking load starts.
+            gfx.shell.prepare(&gfx.gpu, None, gfx.world.size, dt as f32, seconds);
+            let shell = &gfx.shell;
+            present::frame(&gfx.gpu, &mut gfx.world, None, target, 0, seconds, &mut |p| shell.draw(p));
+            self.frame_no += 1;
+            if self.frame_no >= 2 {
+                if let Err(e) = self.load_game() {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
+            }
+            return true;
+        }
+
+        let play = self.play.as_mut().unwrap();
+        if !play.game.paused {
+            play.input = input;
+        }
+        let size = gfx.world.size;
+        game_loop::run_frame(&mut self.clock, dt, play, &mut |s| {
+            gfx.shell.prepare(&gfx.gpu, s.game(), size, dt as f32, seconds);
+            let shell = &gfx.shell;
+            present::frame(&gfx.gpu, &mut gfx.world, s.game(), target, s.tick_no(), seconds, &mut |p| shell.draw(p));
+        });
+        if let Some(sound) = &mut self.sound {
+            let menu_open = play.game.paused;
+            sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading: false });
+        }
+        self.pump_streaming();
+        self.frame_no += 1;
+        if self.opts.frames > 0 && self.frame_no >= self.opts.frames {
+            self.finish();
+            return false;
+        }
+        true
+    }
+}
+
+/// Opens the window and plays until it is closed (or `opts.frames` frames have run).
+pub fn run(opts: PlayOptions) -> Result<(), String> {
+    let player = Player {
+        opts,
+        gfx: None,
+        play: None,
+        sound: None,
+        clock: Clock::default(),
+        keys: HashSet::new(),
+        pad: [0.0; 4],
+        pressed: 0,
+        jobs: Vec::new(),
+        frame_no: 0,
+        last_ms: 0.0,
+        start_ms: 0.0,
+        failed: None,
+    };
+    window::run(player, WindowConfig { title: "Tappa".into(), width: 960, height: 720 })
+}

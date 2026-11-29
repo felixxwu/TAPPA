@@ -15,6 +15,8 @@ path = "src/main.rs"
 physics = { path = "../physics" }
 game = { path = "../game" }
 config = { path = "../config" }
+synth = { path = "../synth" }
+ui = { path = "../ui" }
 render = { path = "../render" }
 platform = { path = "../platform" }
 assets = { path = "../assets" }
@@ -25,6 +27,7 @@ bytemuck = "=1.22.0"
 glam = "=0.30.0"
 wgpu = "=25.0.2"
 serde_json = "=1.0.149"
+winit = "0.30"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 pollster = "=0.4.0"

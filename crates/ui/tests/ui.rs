@@ -530,3 +530,25 @@ fn first_focusable_skips_dying_hidden_and_disabled() {
     assert_eq!(first_focusable(&t, root), Some(bs[3]));
     assert!(check_navigable(&mut t, nav).is_empty());
 }
+
+#[test]
+fn a_dimmed_node_fades_its_fill_and_its_shadow_without_stacking_layers() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let p = t.add(Some(root), Kind::Panel);
+    t.m(p).min = [60.0, 60.0];
+    t.m(p).h_align = Align::Begin;
+    t.m(p).v_align = Align::Begin;
+    t.m(p).alpha = 0.5;
+    t.layout(root, Rect::new(0.0, 0.0, 200.0, 100.0), &font());
+    let mut d = DrawList::default();
+    paint(&t, root, &font(), &mut d);
+    let fill = d.quads.iter().find(|q| q.rect == [0.0, 0.0, 60.0, 60.0]).expect("the panel fill");
+    assert_eq!(fill.color[3], 0.5);
+    let shadows: Vec<_> = d.quads.iter().filter(|q| q.color == [0.0, 0.0, 0.0, theme::CARD_SHADOW_COLOR[3] * 0.5]).collect();
+    assert_eq!(shadows.len(), 2, "the right and bottom strips");
+    for s in shadows {
+        let overlaps = s.rect[0] < 60.0 && s.rect[0] + s.rect[2] > 0.0 && s.rect[1] < 60.0 && s.rect[1] + s.rect[3] > 0.0;
+        assert!(!overlaps, "a shadow strip never sits behind its own box");
+    }
+}

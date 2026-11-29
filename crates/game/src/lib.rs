@@ -21,7 +21,7 @@ pub mod world;
 pub mod world_systems;
 
 mod load;
-mod tick;
+pub mod tick;
 
 pub use events::GameEvent;
 pub use load::{LevelFiles, LevelState, Spawn};
@@ -64,10 +64,13 @@ pub struct Game {
     pub trace_state: trace::TraceState,
     pub systems: world_systems::WorldSystems,
     prev: Option<serde_json::Value>,
+    /// With `Some`, ground builds queue here for the app to run on workers instead of running inline; it hands them back through `stream_done`.
+    pub stream_out: Option<Vec<streamer::Work>>,
+    pub stream_done: Vec<(terrain::planner::JobId, terrain::Chunk)>,
 }
 
 impl Game {
     pub fn new(world: GodotWorld, car: Car) -> Game {
-        Game { world, car, surface: None, trees: None, bushes: None, fences: None, streamer: None, level: None, felled: Default::default(), crowd: Vec::new(), chase: None, cameras: None, half_length: 0.0, config: Config::defaults(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None }
+        Game { world, car, surface: None, trees: None, bushes: None, fences: None, streamer: None, level: None, felled: Default::default(), crowd: Vec::new(), chase: None, cameras: None, half_length: 0.0, config: Config::defaults(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
     }
 }

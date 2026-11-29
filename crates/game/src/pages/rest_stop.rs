@@ -93,7 +93,7 @@ pub fn spec(view: View, m: &RestStopModel, selected: usize) -> CardSpec {
         View::Tune => ("Tune car", vec![]),
     };
     let header = if m.header.is_empty() { vec![] } else { vec![m.header.clone()] };
-    CardSpec { title: title.into(), header, entries, selected, back: Some("< Back".into()), back_key: Some("back".into()) }
+    CardSpec { title: title.into(), header, entries, selected, back: Some("< Back".into()), back_key: Some("back".into()), ..Default::default() }
 }
 
 fn part_entries(m: &RestStopModel, kind: PartKind, stock_first: bool) -> Vec<Entry> {

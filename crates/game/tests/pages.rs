@@ -40,6 +40,36 @@ fn pause_opens_on_resume_and_back_resumes() {
 }
 
 #[test]
+fn pause_cards_are_see_through_with_the_unselected_ones_faded() {
+    let Some(font) = font() else { return };
+    let mut tree = Tree::new();
+    let page = pause::build(&mut tree, &PauseModel::level(), "Resume");
+    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    let labels: Vec<_> = pause::entries(&PauseModel::level()).iter().map(|e| e.key.clone()).collect();
+    for l in ["Resume", "Map", "Garage", "Parts", "Tune car", "Reset to road", "Photo Mode", "Settings"] {
+        assert!(labels.iter().any(|k| k == l), "{l} card");
+    }
+    fn card_of(tree: &Tree, page: &game::pages::common::Page, key: &str) -> usize {
+        let b = page.node(key).unwrap();
+        tree.n(b).parent.and_then(|col| tree.n(col).parent).unwrap()
+    }
+    assert_eq!(tree.n(card_of(&tree, &page, "Resume")).alpha, 1.0);
+    assert!(tree.n(card_of(&tree, &page, "Map")).alpha < 1.0);
+    let mut d = ui::DrawList::default();
+    ui::paint(&tree, page.root, &font, &mut d);
+    let screen = d.quads.iter().filter(|q| q.rect[2] >= 1280.0 && q.rect[3] >= 720.0).count();
+    assert_eq!(screen, 1, "only the dim backdrop covers the screen; no opaque panel hides the game");
+    let sel = page.node("Resume").unwrap();
+    let nav = N::of(&tree, page.root).unwrap();
+    N::update(&mut tree, nav);
+    assert_eq!(tree.focus, Some(sel));
+    N::handle(&mut tree, nav, Nav::Right);
+    page.sync_carousel(&mut tree);
+    assert!(tree.n(card_of(&tree, &page, "Resume")).alpha < 1.0);
+    assert_eq!(tree.n(card_of(&tree, &page, "Map")).alpha, 1.0);
+}
+
+#[test]
 fn pause_state_machine_follows_the_godot_menu() {
     let mut p = Pause::default();
     assert_eq!(p.input(PauseInput::Pause, false), PauseEffect::None, "inert until armed");

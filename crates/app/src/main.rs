@@ -23,8 +23,18 @@ mod native {
             println!("{}", out.to_json());
             return if out.ok { Ok(()) } else { Err(out.detail) };
         }
+        if args.flag("play") {
+            let (d, f) = (Paths::default(), GameFiles::default());
+            return app::play::run(app::play::PlayOptions {
+                paths: Paths { assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels) },
+                files: GameFiles { rec: args.value("rec").unwrap_or(f.rec), car_setup: args.value("car-setup").unwrap_or(f.car_setup), levels: args.value("levels").unwrap_or(f.levels) },
+                frames: args.value("frames").and_then(|n| n.parse().ok()).unwrap_or(0),
+                screenshot: args.value("screenshot"),
+                autodrive: args.flag("autodrive"),
+            });
+        }
         if !args.flag("replay") && args.value("shot").is_none() && args.value("game-shot").is_none() {
-            return Err("usage: viewer --check=<jolt|jolt_worker|gpu> | --replay [--viewer] [--rec=file] [--car-setup=file] | --shot=<tick>,... | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--label=name] [--software]".into());
+            return Err("usage: viewer --play [--frames=N] [--screenshot=file] [--autodrive] | --check=<jolt|jolt_worker|gpu> | --replay [--viewer] [--rec=file] [--car-setup=file] | --shot=<tick>,... | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--label=name] [--software] [--ui=hud|pause|loading]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -45,9 +55,22 @@ mod native {
             let d = GameFiles::default();
             let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels) };
             let mut game = game_loop::load_game(&files).await?;
+            let ui = args.value("ui");
+            let mut shell = match ui {
+                Some(_) => Some(app::shell::Shell::load(&gpu, &paths.assets).await?),
+                None => None,
+            };
             for tick in ticks.split(',').filter_map(|t| t.trim().parse::<usize>().ok()) {
                 while (game.tick_no as usize) < tick && game.tick_replay() {}
                 world.settle_game(&gpu, &game);
+                if let Some(shell) = &mut shell {
+                    match ui.as_deref() {
+                        Some("pause") => shell.open_pause(&mut game),
+                        Some("loading") => shell.begin_loading(),
+                        _ => {}
+                    }
+                    shell.overlay(&gpu, &world.renderer, &game, world.size);
+                }
                 let rgba = world.renderer.read_color().await;
                 let png = app::shot::encode_png(world.size.0, world.size.1, &rgba);
                 let file = out.join(format!("game-{tick}.png"));

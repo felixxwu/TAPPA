@@ -100,6 +100,8 @@ pub struct Node {
     pub style: Option<BoxStyle>,
     pub focus_style: Option<BoxStyle>,
     pub color: Color,
+    /// Opacity of this node and everything under it (a dimmed card).
+    pub alpha: f32,
     pub rect: Rect,
 }
 
@@ -131,6 +133,7 @@ impl Node {
             style: None,
             focus_style: None,
             color,
+            alpha: 1.0,
             rect: Rect::default(),
         }
     }
