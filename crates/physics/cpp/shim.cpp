@@ -353,6 +353,13 @@ uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float p[3], const
 		mp.mInertia(3, 3) = 1.0f;
 		bcs.mOverrideMassProperties = EOverrideMassProperties::MassAndInertiaProvided;
 		bcs.mMassPropertiesOverride = mp;
+	} else {
+		// Mesh and height-field shapes have no mass; a static body still gets motion properties and Jolt asserts on zero mass.
+		MassProperties mp;
+		mp.mMass = 1.0f;
+		mp.mInertia = Mat44::sIdentity();
+		bcs.mOverrideMassProperties = EOverrideMassProperties::MassAndInertiaProvided;
+		bcs.mMassPropertiesOverride = mp;
 	}
 	BodyID id = w->system.GetBodyInterface().CreateAndAddBody(bcs, motion == 0 ? EActivation::DontActivate : EActivation::Activate);
 	return id.GetIndexAndSequenceNumber();
