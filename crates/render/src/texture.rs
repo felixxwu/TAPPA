@@ -9,15 +9,21 @@ pub fn upload_rgba8(device: &wgpu::Device, queue: &wgpu::Queue, t: &Texture) -> 
     }
     let (w, h) = (t.width as u32, t.height as u32);
     let level = |l: u32| ((w >> l).max(1), (h >> l).max(1));
-    let size = |n: u32| (0..n).map(|l| level(l)).map(|(a, b)| a as usize * b as usize * 4).sum::<usize>();
+    let size = |n: u32, bpp: usize| (0..n).map(|l| level(l)).map(|(a, b)| a as usize * b as usize * bpp).sum::<usize>();
     let max_levels = 32 - w.max(h).leading_zeros();
-    let want = (t.mipmaps.max(1) as u32).min(max_levels);
-    let levels = if t.pixels.len() == size(want) {
-        want
-    } else if t.pixels.len() == size(1) {
-        1
+    let want = (t.mipmaps.max(0) as u32 + 1).min(max_levels);
+    let len = t.pixels.len();
+    let (bpp, levels) = [(4, want), (4, 1), (3, want), (3, 1)]
+        .into_iter()
+        .find(|&(bpp, n)| len == size(n, bpp))
+        .ok_or_else(|| format!("{}: {len} pixel bytes match no RGBA8 or RGB8 mip chain of {w}x{h}", t.source))?;
+    // The neutral header's `format` key holds the file version, so RGB8 (JPG sources) is told apart by its byte count.
+    let expanded: Vec<u8>;
+    let pixels: &[u8] = if bpp == 3 {
+        expanded = t.pixels.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+        &expanded
     } else {
-        return Err(format!("{}: {} pixel bytes match no RGBA8 mip chain of {w}x{h}", t.source, t.pixels.len()));
+        &t.pixels
     };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(&t.source),
@@ -40,7 +46,7 @@ pub fn upload_rgba8(device: &wgpu::Device, queue: &wgpu::Queue, t: &Texture) -> 
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &t.pixels[offset..offset + bytes],
+            &pixels[offset..offset + bytes],
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(lw * 4), rows_per_image: Some(lh) },
             wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
         );

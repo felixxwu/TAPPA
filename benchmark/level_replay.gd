@@ -21,7 +21,7 @@ extends Node
 
 const DEFAULT_PATH := "res://benchmark/runs/hafren.rec"
 const REPORT_PATH := "user://level_replay_report.json"  # a native replay's full report (the web one goes to the collector)
-const NeutralCam := preload("res://tools/neutral_camera.gd")
+const NeutralCam := preload("res://scripts/neutral_camera.gd")
 # What the Rust viewer doesn't draw; `--off=viewer` hides all of it (tools/viewer_compare.sh).
 const VIEWER_OFF: PackedStringArray = ["HUD", "MobileControls", "SpeedLines", "WheelParticles", "DustPuffs", "EngineSmoke", "TireMarks",
 	"ExhaustFlames", "CarLamps", "Spectators", "Fences", "LogPile*", "EngineAudioSynth", "MusicDirector"]
@@ -70,7 +70,7 @@ var _trace: FileAccess
 var _frame_skew := -1   # process frames minus physics frames at the first traced tick; must never change
 var _car_trace_path := ""  # --car-trace=<file>: a free golden run writes {tick, input, snap, world} per tick
 var _car_trace: FileAccess
-var _camera_path := ""  # --camera-out=<file>: a golden run writes the camera and car pose per tick (tools/neutral_camera.gd)
+var _camera_path := ""  # --camera-out=<file>: a golden run writes the camera and car pose per tick (scripts/neutral_camera.gd)
 var _camera_rows := PackedFloat32Array()
 var _car_rows := PackedFloat32Array()
 var _parity_dir := ""  # --parity-out=<dir>: records the drivetrain steps for the Rust parity test (benchmark/parity_out.gd)

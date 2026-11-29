@@ -40,7 +40,7 @@ spec items still applies.
 - [x] 1.5 Menu-flow, layout and touch replays (2026-11-28) (blessed on CI; the flow found and we fixed 4 menu nav bugs)
 - [x] 1.6 Scene counts (2026-11-28) (blessed on CI)
 - [x] 1.7 Save round-trip (2026-11-28)
-- [ ] 1.8 Device targets (in progress: `tools/device_targets.py` built 2026-11-28; left: real device runs, needs the user)
+- [ ] 1.8 Device targets (in progress: `tools/device_targets.py` built 2026-11-28; Pixel 8 real-device web numbers 2026-11-29: Godot `off-viewer` busy p95 77.3 / p99 98.6 ms, Rust viewer busy p95 98.6 / p99 200.5 ms (USB-attached, portrait window; native Android and iPhone still open))
 - [x] 1.9 Re-bless rule for Godot changes during Phases 1–3 (2026-11-29) (`bless.sh`, CI bless input, `bless-guard` job and the CLAUDE.md Goldens rule)
 - [x] 1.10 Parity checklist written (2026-11-28)
 - [ ] **Exit:** every golden in CI and blessed; numbers recorded for every device class
@@ -53,7 +53,7 @@ spec items still applies.
 
 **Phase 3 — Renderer and build spike**
 - [ ] 3.1 Viewer draws what the Godot frame draws
-- [x] 3.2 Build spike (Jolt binding, WebAssembly, threads, determinism) — R1–R7 green in CI 2026-11-28; real Pixel 8 (Android 17, Chrome 158) 2026-11-29: `?check=jolt` trace byte-identical to the native Mac trace, `?check=gpu` ok; still open: iPhone, jolt_worker on phone
+- [x] 3.2 Build spike (Jolt binding, WebAssembly, threads, determinism) — R1–R7 green in CI 2026-11-28; real Pixel 8 (Android 17, Chrome 158) 2026-11-29: `?check=jolt` (HEAD viewer build) trace byte-identical to the native Mac trace, `?check=jolt_worker` and `?check=gpu` ok; still open: iPhone
 - [ ] 3.3 Runs on every browser and native target (viewer on Pages, APK, iOS app and .exe written 2026-11-29, CI-unverified; devices and TestFlight are the user's)
 - [ ] 3.4 Rust replay benchmark
 - [ ] 3.5 Like-for-like comparison
