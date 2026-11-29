@@ -89,6 +89,36 @@ keep the Android build template on target API 36.
   ../build/pages-r2/index.wasm --content-encoding gzip --local` (and the pck), then
   `npx wrangler@4 pages dev`.
 
+### The Rust viewer at /viewer/
+
+`export-web` also builds the threaded wasm viewer (`tools/build_viewer_web.sh`) and
+the data it fetches (`tools/neutral_check.sh` writes `build/neutral` and the bakes).
+Those steps are `continue-on-error`: if they fail, `deploy_pages.sh` deploys the game
+without `/viewer/`. When `build/viewer` and `build/neutral` exist it stages the page at
+`/viewer/index.html` (its module import and the `assets`/`levels` defaults rewritten to
+`/b/<id>/viewer/...`) and everything else under `/b/<id>/viewer/`: `viewer.js`,
+`viewer_bg.wasm`, `neutral/` (camera path, level geometry, top-level textures, tree
+sheets) and `levels/` (bake, buildings). `put()` in the script sends any file over
+25 MiB (`level_geometry.tapn`, `*.bake.bin`) to R2 gzipped, like the engine files.
+Open `/viewer/?replay=1&full=1`; the report POST to `/bench` goes nowhere on Pages,
+read `window.__replay` instead.
+
+Phone and desktop builds of the viewer (`crates/app/src/mobile.rs`: it replays offscreen
+from a data folder and writes `report.json` there):
+
+- Android: `rust-android` runs `cargo apk2 build` (`android-activity`, manifest in
+  `crates/app/Cargo.toml` `[package.metadata.android]`) and uploads `viewer-apk`.
+  Push the data to `/sdcard/Android/data/game.tappa.viewer/files/{neutral,levels}`.
+- iOS: `ios/project.yml` (xcodegen) plus `ios/Viewer/main.m`, linking `libapp.a` from
+  `tools/build_viewer_ios.sh`. `rust-apple` builds it for the simulator unsigned;
+  `export-ios-viewer` (gated on `vars.APPLE_TEAM_ID`) builds the signed device app.
+  The data goes in the app's Documents folder (file sharing is on).
+- Windows: `rust-windows` uploads `viewer-windows` (`viewer.exe`).
+
+`viewer_compare.sh` runs in the `neutral` job and uploads `viewer-compare`; it fails
+above `MAX_DIFF` (default 60/255 mean diff, which only catches a blank or broken
+frame; tighten it from the scores the first CI run prints in the step summary).
+
 ### One-off Cloudflare setup (by hand, once)
 
 Run with a logged-in wrangler (`npx wrangler@4 login`) or the same token CI uses:

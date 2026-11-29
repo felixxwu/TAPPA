@@ -54,7 +54,7 @@ spec items still applies.
 **Phase 3 — Renderer and build spike**
 - [ ] 3.1 Viewer draws what the Godot frame draws
 - [x] 3.2 Build spike (Jolt binding, WebAssembly, threads, determinism) — R1–R7 green in CI 2026-11-28; real Pixel 8 (Android 17, Chrome 158) 2026-11-29: `?check=jolt` trace byte-identical to the native Mac trace, `?check=gpu` ok; still open: iPhone, jolt_worker on phone
-- [ ] 3.3 Runs on every browser and native target
+- [ ] 3.3 Runs on every browser and native target (viewer on Pages, APK, iOS app and .exe written 2026-11-29, CI-unverified; devices and TestFlight are the user's)
 - [ ] 3.4 Rust replay benchmark
 - [ ] 3.5 Like-for-like comparison
 - [ ] 3.6 Check the Architecture's assumptions

@@ -17,7 +17,7 @@ on:
   # Direct pushes to main that touch goldens/ still get the bless guard and the golden checks.
   push:
     branches: [main]
-    paths: ["goldens/**", ".github/workflows/test.yml", "crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "third_party/**", "web/viewer/**", "tools/build_viewer_web.sh", "tools/web_check.mjs", "tools/wasi_sdk.sh", "tools/dep_guard.sh", "tools/neutral_*", "tools/parity*", "tools/godot_ref.sh", "clippy.toml", "benchmark/parity_out.gd", "scripts/level_bake.gd", "scripts/neutral_file.gd"]
+    paths: ["goldens/**", ".github/workflows/test.yml", "crates/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "third_party/**", "web/viewer/**", "tools/build_viewer_web.sh", "tools/web_check.mjs", "tools/wasi_sdk.sh", "tools/dep_guard.sh", "tools/neutral_*", "tools/parity*", "tools/viewer_compare.sh", "tools/build_viewer_ios.sh", "ios/**", "tools/godot_ref.sh", "clippy.toml", "benchmark/parity_out.gd", "scripts/level_bake.gd", "scripts/neutral_file.gd"]
   workflow_dispatch:
     inputs:
       bless:
@@ -316,6 +316,24 @@ jobs:
           tools/parity_check.sh | tee build/parity-summary.log
           { echo "### Phase 4 parity"; grep '^parity_check' build/parity-summary.log; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Viewer against Godot (shots on lavapipe and llvmpipe; fails above tools/viewer_compare.sh's MAX_DIFF)
+        env:
+          GODOT: /usr/local/bin/godot
+          WGPU_BACKEND: vulkan
+        run: |
+          set -o pipefail
+          sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libgl1-mesa-dri python3-pil
+          xvfb-run -a tools/viewer_compare.sh | tee build/compare-summary.log
+          { echo "### Viewer vs Godot"; grep '^tick' build/compare-summary.log; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload viewer comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: viewer-compare
+          path: build/compare/
+          if-no-files-found: ignore
+
       - name: Upload parity data
         if: always()
         uses: actions/upload-artifact@v4
@@ -499,6 +517,13 @@ jobs:
           TAPPA_GPU_FALLBACK: "1"
           WGPU_BACKEND: dx12
         run: cargo test -p render -- --nocapture
+      - name: Build the viewer .exe
+        run: cargo build -p app --bin viewer --release
+      - name: Upload the viewer .exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: viewer-windows
+          path: target/release/viewer.exe
       - name: Upload Cargo.lock
         if: always()
         uses: actions/upload-artifact@v4
@@ -524,6 +549,8 @@ jobs:
           cargo build -p app --lib --target aarch64-apple-ios
           cargo build -p app --lib --target aarch64-apple-ios-sim
           cargo build -p synth -p terrain -p engine_sim -p level --target aarch64-apple-ios
+      - name: Build the ios/Viewer app for the simulator (unsigned)
+        run: tools/build_viewer_ios.sh sim
       - name: Probe on macOS (Metal; skipped when the runner has no adapter)
         env:
           TAPPA_GPU: "1"
@@ -551,6 +578,17 @@ jobs:
       - run: cargo install --locked cargo-ndk@3.5.4
       - name: Build for arm64-v8a with the runner's NDK
         run: cargo ndk -t arm64-v8a build -p app --lib -p synth -p terrain -p engine_sim -p level
+      - name: Build the viewer APK (android-activity, cargo-apk2)
+        run: |
+          cargo install --locked cargo-apk2
+          cargo apk2 build --release -p app --lib
+          find target -name '*.apk' -print
+      - name: Upload the viewer APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: viewer-apk
+          path: target/release/apk/*.apk
+          if-no-files-found: error
       - name: Upload Cargo.lock
         if: always()
         uses: actions/upload-artifact@v4

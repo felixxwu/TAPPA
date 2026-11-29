@@ -7,3 +7,5 @@ pub mod stream;
 pub mod viewer;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+pub mod mobile;

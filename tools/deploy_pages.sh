@@ -10,6 +10,8 @@
 # level bake) go to the R2 bucket instead, gzipped, since Cloudflare doesn't compress
 # them on the way out; cloudflare/functions/b/[[path]].js serves them from the same
 # origin. See features/release-pipeline.md.
+# If build/viewer (tools/build_viewer_web.sh) and build/neutral (tools/neutral_check.sh) exist, the
+# Rust viewer goes up too: its page at /viewer/, its files and data under /b/<build-id>/viewer/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -52,6 +54,37 @@ for f in "$WEB"/index.*; do
       fi ;;
   esac
 done
+
+# Copies one file under /b/<id>/<rel>, or gzips it to R2 when Pages would refuse it.
+put() {
+  local src="$1" rel="$2" name
+  if (( $(wc -c < "$src") > LIMIT )); then
+    name="$(echo "$rel" | tr / _)"
+    gzip -9 -c "$src" > "$GZ/$name"
+    run "${WRANGLER[@]}" r2 object put "$BUCKET/b/$BUILD_ID/$rel" --file "$GZ/$name" --content-encoding gzip --remote
+  else
+    mkdir -p "$OUT/b/$BUILD_ID/$(dirname "$rel")"
+    cp "$src" "$OUT/b/$BUILD_ID/$rel"
+  fi
+}
+
+if [[ -f build/viewer/viewer.js && -f build/neutral/level_geometry.tapn ]]; then
+  while IFS= read -r f; do put "$f" "viewer/${f#build/viewer/}"; done < <(find build/viewer -type f ! -name index.html)
+  for f in build/neutral/camera_path.tapn build/neutral/level_geometry.tapn build/neutral/textures/*.tapn; do put "$f" "viewer/neutral/${f#build/neutral/}"; done
+  while IFS= read -r f; do put "$f" "viewer/neutral/${f#build/neutral/}"; done < <(find build/neutral/tools -type f)
+  for f in tools/levels/*.bake.bin tools/levels/*.buildings.bin; do put "$f" "viewer/levels/$(basename "$f")"; done
+  mkdir -p "$OUT/viewer"
+  V="/b/$BUILD_ID/viewer"
+  sed -e "s|from './viewer.js'|from '$V/viewer.js'|" \
+      -e "s|query.get('assets') \|\| 'neutral'|query.get('assets') \|\| '$V/neutral'|" \
+      -e "s|query.get('levels') \|\| 'levels'|query.get('levels') \|\| '$V/levels'|" \
+      build/viewer/index.html > "$OUT/viewer/index.html"
+  for want in "from '$V/viewer.js'" "|| '$V/neutral'" "|| '$V/levels'"; do
+    grep -qF -- "$want" "$OUT/viewer/index.html" || { echo "error: viewer index.html rewrite missed $want" >&2; exit 1; }
+  done
+else
+  echo "note: no build/viewer or build/neutral, deploying without the viewer"
+fi
 
 # Point Godot's loader at /b/<id>/: it fetches <executable>.js/.wasm/.pck and the audio worklets.
 P="b/$BUILD_ID"

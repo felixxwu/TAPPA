@@ -7,6 +7,7 @@ name: Release
 #   - export-windows  -> itch.io (.exe)
 #   - publish-play    -> Google Play Console (.aab)
 #   - export-ios      -> TestFlight (.ipa; skipped until vars.APPLE_TEAM_ID is set)
+#   - export-ios-viewer -> the Rust viewer .app (same switch)
 #   - deploy-rules    -> Firestore security rules (only when they change)
 #
 # Required repository secrets (Settings -> Secrets and variables -> Actions):
@@ -127,6 +128,34 @@ jobs:
           set -euo pipefail
           ./build_web.sh
           ls -la build/web
+
+      # The Rust viewer at /viewer/ (features/release-pipeline.md). Every step is allowed to fail:
+      # the game deploy below never waits on it, and deploy_pages.sh adds only what was built.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Rust toolchain for the viewer
+        continue-on-error: true
+        run: |
+          N=$(grep -oE 'nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}' tools/build_viewer_web.sh | head -1)
+          echo "NIGHTLY=$N" >> "$GITHUB_ENV"
+          echo "WGBG=$(grep -E '^wasm-bindgen = ' crates/app/Cargo.toml | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')" >> "$GITHUB_ENV"
+          rustup toolchain install "$N" --profile minimal --component rust-src --target wasm32-unknown-unknown
+          rustup show
+
+      - name: Build the web viewer
+        continue-on-error: true
+        run: |
+          cargo install wasm-bindgen-cli@"$WGBG" --locked
+          tools/wasi_sdk.sh
+          tools/build_viewer_web.sh
+
+      - name: Export the viewer's data (neutral files and bake)
+        continue-on-error: true
+        env:
+          GODOT: /usr/local/bin/godot
+        run: tools/neutral_check.sh
 
       # Big files to R2, the rest to Pages; see features/release-pipeline.md.
       - name: Deploy to Cloudflare Pages
@@ -528,6 +557,54 @@ jobs:
           echo "$ASC_KEY_P8_B64" | base64 -d > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           xcrun altool --upload-app --type ios --file build/ios/tappa.ipa \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+  # The Rust viewer as an iOS app (ios/project.yml, tools/build_viewer_ios.sh). Same switch and
+  # signing secrets as export-ios; uploaded to TestFlight once 0.6 gives it a store record.
+  export-ios-viewer:
+    name: Build the iOS viewer
+    runs-on: macos-15
+    needs: compile-check
+    if: vars.APPLE_TEAM_ID != ''
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Install the signing certificate and provisioning profile
+        env:
+          IOS_DIST_CERT_P12_B64: ${{ secrets.IOS_DIST_CERT_P12_B64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$IOS_DIST_CERT_P12_B64" | base64 -d > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$IOS_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+
+      - name: Select Xcode 26
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
+      - run: rustup show
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the signed device app
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: tools/build_viewer_ios.sh device
+
+      - name: Upload the .app
+        uses: actions/upload-artifact@v6
+        with:
+          name: viewer-ios-app
+          path: build/ios-viewer/Build/Products/Release-iphoneos/Viewer.app
+          if-no-files-found: error
 
   deploy-pages:
     name: Deploy /docs to GitHub Pages

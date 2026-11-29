@@ -100,3 +100,5 @@ __pycache__/
 
 # Rust build output
 /target/
+ios/lib/
+ios/Viewer.xcodeproj/

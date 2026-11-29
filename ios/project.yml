@@ -1,0 +1,20 @@
+# Generated into ios/Viewer.xcodeproj by `xcodegen` (CI does this); links libapp.a built by tools/build_viewer_ios.sh.
+name: Viewer
+options:
+  bundleIdPrefix: game.tappa
+targets:
+  Viewer:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources: [Viewer]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: game.tappa.viewer
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        UIFileSharingEnabled: YES
+        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/lib/$(PLATFORM_NAME)"
+        OTHER_LDFLAGS: ["-lapp", "-lc++", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "Foundation"]
+        DEVELOPMENT_TEAM: "$(APPLE_TEAM_ID)"
+        ENABLE_BITCODE: NO
