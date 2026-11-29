@@ -3,6 +3,9 @@
 
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
+pub mod hash;
+pub mod streams;
+
 const CMP_EPSILON: f64 = 0.00001;
 const PCG_MULT: u64 = 6364136223846793005;
 const PCG_DEFAULT_INC: u64 = 1442695040888963407;

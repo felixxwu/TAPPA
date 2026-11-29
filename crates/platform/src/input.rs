@@ -1,0 +1,240 @@
+//! Raw device events (keys, mouse, touch, gamepad) in engine-independent form; the app maps them to actions.
+
+use winit::event::{ElementState, MouseButton, TouchPhase, WindowEvent};
+use winit::keyboard::PhysicalKey;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadButton {
+    South,
+    East,
+    West,
+    North,
+    LeftShoulder,
+    RightShoulder,
+    LeftTrigger,
+    RightTrigger,
+    Select,
+    Start,
+    Mode,
+    LeftStick,
+    RightStick,
+    DPadUp,
+    DPadDown,
+    DPadLeft,
+    DPadRight,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadAxis {
+    LeftX,
+    LeftY,
+    RightX,
+    RightY,
+    LeftTrigger,
+    RightTrigger,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Right,
+    Middle,
+    Other(u16),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchKind {
+    Down,
+    Move,
+    Up,
+    Cancel,
+}
+
+/// `code` is the physical key position named like the DOM `KeyboardEvent.code` ("KeyW", "ArrowUp", "Space").
+#[derive(Clone, Debug, PartialEq)]
+pub enum DeviceEvent {
+    Key { code: String, pressed: bool },
+    MouseMove { x: f32, y: f32 },
+    MouseDelta { dx: f32, dy: f32 },
+    MouseButton { button: Button, pressed: bool },
+    Wheel { dx: f32, dy: f32 },
+    Touch { id: u64, kind: TouchKind, x: f32, y: f32 },
+    PadButton { pad: usize, button: PadButton, pressed: bool },
+    PadAxis { pad: usize, axis: PadAxis, value: f32 },
+    PadConnected { pad: usize, connected: bool },
+}
+
+pub fn key_code(key: PhysicalKey) -> Option<String> {
+    match key {
+        PhysicalKey::Code(c) => Some(format!("{c:?}")),
+        PhysicalKey::Unidentified(_) => None,
+    }
+}
+
+pub fn translate_button(b: MouseButton) -> Button {
+    match b {
+        MouseButton::Left => Button::Left,
+        MouseButton::Right => Button::Right,
+        MouseButton::Middle => Button::Middle,
+        MouseButton::Back => Button::Other(3),
+        MouseButton::Forward => Button::Other(4),
+        MouseButton::Other(n) => Button::Other(n),
+    }
+}
+
+pub fn translate_touch(phase: TouchPhase) -> TouchKind {
+    match phase {
+        TouchPhase::Started => TouchKind::Down,
+        TouchPhase::Moved => TouchKind::Move,
+        TouchPhase::Ended => TouchKind::Up,
+        TouchPhase::Cancelled => TouchKind::Cancel,
+    }
+}
+
+/// Window input events become `DeviceEvent`s; everything else (resize, focus, close) is not input.
+pub fn translate_window_event(ev: &WindowEvent) -> Option<DeviceEvent> {
+    Some(match ev {
+        WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
+            DeviceEvent::Key { code: key_code(event.physical_key)?, pressed: event.state == ElementState::Pressed }
+        }
+        WindowEvent::CursorMoved { position, .. } => DeviceEvent::MouseMove { x: position.x as f32, y: position.y as f32 },
+        WindowEvent::MouseInput { state, button, .. } => {
+            DeviceEvent::MouseButton { button: translate_button(*button), pressed: *state == ElementState::Pressed }
+        }
+        WindowEvent::MouseWheel { delta, .. } => match delta {
+            winit::event::MouseScrollDelta::LineDelta(dx, dy) => DeviceEvent::Wheel { dx: *dx, dy: *dy },
+            winit::event::MouseScrollDelta::PixelDelta(p) => DeviceEvent::Wheel { dx: p.x as f32, dy: p.y as f32 },
+        },
+        WindowEvent::Touch(t) => {
+            DeviceEvent::Touch { id: t.id, kind: translate_touch(t.phase), x: t.location.x as f32, y: t.location.y as f32 }
+        }
+        _ => return None,
+    })
+}
+
+pub fn translate_pad_button(b: gilrs::Button) -> Option<PadButton> {
+    use gilrs::Button as B;
+    Some(match b {
+        B::South => PadButton::South,
+        B::East => PadButton::East,
+        B::West => PadButton::West,
+        B::North => PadButton::North,
+        B::LeftTrigger => PadButton::LeftShoulder,
+        B::RightTrigger => PadButton::RightShoulder,
+        B::LeftTrigger2 => PadButton::LeftTrigger,
+        B::RightTrigger2 => PadButton::RightTrigger,
+        B::Select => PadButton::Select,
+        B::Start => PadButton::Start,
+        B::Mode => PadButton::Mode,
+        B::LeftThumb => PadButton::LeftStick,
+        B::RightThumb => PadButton::RightStick,
+        B::DPadUp => PadButton::DPadUp,
+        B::DPadDown => PadButton::DPadDown,
+        B::DPadLeft => PadButton::DPadLeft,
+        B::DPadRight => PadButton::DPadRight,
+        _ => return None,
+    })
+}
+
+pub fn translate_pad_axis(a: gilrs::Axis) -> Option<PadAxis> {
+    use gilrs::Axis as A;
+    Some(match a {
+        A::LeftStickX => PadAxis::LeftX,
+        A::LeftStickY => PadAxis::LeftY,
+        A::RightStickX => PadAxis::RightX,
+        A::RightStickY => PadAxis::RightY,
+        A::LeftZ => PadAxis::LeftTrigger,
+        A::RightZ => PadAxis::RightTrigger,
+        _ => return None,
+    })
+}
+
+pub fn translate_pad_event(id: usize, ev: gilrs::EventType) -> Option<DeviceEvent> {
+    use gilrs::EventType as E;
+    Some(match ev {
+        E::ButtonPressed(b, _) => DeviceEvent::PadButton { pad: id, button: translate_pad_button(b)?, pressed: true },
+        E::ButtonReleased(b, _) => DeviceEvent::PadButton { pad: id, button: translate_pad_button(b)?, pressed: false },
+        E::AxisChanged(a, v, _) => DeviceEvent::PadAxis { pad: id, axis: translate_pad_axis(a)?, value: v },
+        E::Connected => DeviceEvent::PadConnected { pad: id, connected: true },
+        E::Disconnected => DeviceEvent::PadConnected { pad: id, connected: false },
+        _ => return None,
+    })
+}
+
+/// Gamepads, polled once per frame. Missing backends (iOS, Android) leave it empty rather than failing.
+pub struct Gamepads(Option<gilrs::Gilrs>);
+
+impl Gamepads {
+    pub fn new() -> Self {
+        Self(gilrs::Gilrs::new().ok())
+    }
+
+    pub fn poll(&mut self, out: &mut Vec<DeviceEvent>) {
+        let Some(g) = &mut self.0 else { return };
+        while let Some(ev) = g.next_event() {
+            if let Some(e) = translate_pad_event(usize::from(ev.id), ev.event) {
+                out.push(e);
+            }
+        }
+    }
+}
+
+impl Default for Gamepads {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Device tilt as (pitch, roll) in degrees: `deviceorientation` on web; Android sensors and iOS CoreMotion are stubs.
+#[cfg(target_arch = "wasm32")]
+pub fn tilt() -> Option<(f32, f32)> {
+    use wasm_bindgen::{closure::Closure, JsCast};
+    use std::cell::Cell;
+    thread_local! {
+        static TILT: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
+        static INSTALLED: Cell<bool> = const { Cell::new(false) };
+    }
+    if !INSTALLED.with(|i| i.replace(true)) {
+        let cb = Closure::<dyn FnMut(web_sys::DeviceOrientationEvent)>::new(|e: web_sys::DeviceOrientationEvent| {
+            let g = |v: Option<f64>| v.unwrap_or(0.0) as f32;
+            TILT.with(|t| t.set(Some((g(e.beta()), g(e.gamma())))));
+        });
+        if let Some(w) = web_sys::window() {
+            let _ = w.add_event_listener_with_callback("deviceorientation", cb.as_ref().unchecked_ref());
+        }
+        cb.forget();
+    }
+    TILT.with(|t| t.get())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn tilt() -> Option<(f32, f32)> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winit::keyboard::{KeyCode, NativeKeyCode};
+
+    #[test]
+    fn keys_use_dom_code_names() {
+        assert_eq!(key_code(PhysicalKey::Code(KeyCode::KeyW)).as_deref(), Some("KeyW"));
+        assert_eq!(key_code(PhysicalKey::Code(KeyCode::ArrowUp)).as_deref(), Some("ArrowUp"));
+        assert_eq!(key_code(PhysicalKey::Unidentified(NativeKeyCode::Unidentified)), None);
+    }
+
+    #[test]
+    fn pad_events_translate_and_unknowns_drop() {
+        assert_eq!(translate_pad_event(2, gilrs::EventType::Connected), Some(DeviceEvent::PadConnected { pad: 2, connected: true }));
+        assert_eq!(translate_pad_button(gilrs::Button::South), Some(PadButton::South));
+        assert_eq!(translate_pad_button(gilrs::Button::C), None);
+        assert_eq!(translate_pad_axis(gilrs::Axis::LeftStickX), Some(PadAxis::LeftX));
+    }
+
+    #[test]
+    fn touch_phases_map() {
+        assert_eq!(translate_touch(TouchPhase::Cancelled), TouchKind::Cancel);
+        assert_eq!(translate_button(MouseButton::Back), Button::Other(3));
+    }
+}

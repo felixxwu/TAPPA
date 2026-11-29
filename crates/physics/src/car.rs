@@ -248,6 +248,11 @@ pub struct Car {
 }
 
 impl Car {
+    /// `spawn` for a `CarSetup` built by the `config` crate.
+    pub fn spawn_from(gw: &mut GodotWorld, setup: &config::CarSetup, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
+        Car::spawn(gw, &setup.to_json(), pos, rot, game_seed)
+    }
+
     /// Builds the car from the `car_setup.json` the Godot run wrote and drops its body into `gw` at `pos`/`rot`.
     pub fn spawn(gw: &mut GodotWorld, setup: &Value, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
         let config = &setup["config"];

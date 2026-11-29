@@ -1,0 +1,124 @@
+//! Fire-and-poll HTTP: `request` returns at once and the reply is picked up with `try_take` each frame.
+
+use std::sync::mpsc::{channel, Receiver};
+
+pub struct Reply {
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+/// Transport failures (no connection, bad URL) are `Err`; any HTTP status, even 4xx/5xx, is `Ok`.
+pub struct Pending(Receiver<Result<Reply, String>>);
+
+impl Pending {
+    pub fn try_take(&self) -> Option<Result<Reply, String>> {
+        self.0.try_recv().ok()
+    }
+}
+
+pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<Vec<u8>>) -> Pending {
+    let (tx, rx) = channel();
+    let (method, url) = (method.to_string(), url.to_string());
+    let headers: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    #[cfg(not(target_arch = "wasm32"))]
+    std::thread::spawn(move || {
+        let _ = tx.send(native(&method, &url, &headers, body));
+    });
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_futures::spawn_local(async move {
+        let _ = tx.send(web(&method, &url, &headers, body).await);
+    });
+    Pending(rx)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn native(method: &str, url: &str, headers: &[(String, String)], body: Option<Vec<u8>>) -> Result<Reply, String> {
+    use std::io::Read;
+    let mut req = ureq::request(method, url);
+    for (k, v) in headers {
+        req = req.set(k, v);
+    }
+    let res = match body {
+        Some(b) => req.send_bytes(&b),
+        None => req.call(),
+    };
+    let res = match res {
+        Ok(r) | Err(ureq::Error::Status(_, r)) => r,
+        Err(e) => return Err(format!("{url}: {e}")),
+    };
+    let status = res.status();
+    let mut body = Vec::new();
+    res.into_reader().read_to_end(&mut body).map_err(|e| format!("{url}: {e}"))?;
+    Ok(Reply { status, body })
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn web(method: &str, url: &str, headers: &[(String, String)], body: Option<Vec<u8>>) -> Result<Reply, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    let err = |e: JsValue| format!("{url}: {e:?}");
+    let init = web_sys::RequestInit::new();
+    init.set_method(method);
+    let h = web_sys::Headers::new().map_err(err)?;
+    for (k, v) in headers {
+        h.set(k, v).map_err(err)?;
+    }
+    init.set_headers(&h);
+    if let Some(b) = body {
+        init.set_body(&js_sys::Uint8Array::from(b.as_slice()));
+    }
+    let window = web_sys::window().ok_or("no window")?;
+    let resp: web_sys::Response = JsFuture::from(window.fetch_with_str_and_init(url, &init))
+        .await
+        .map_err(err)?
+        .dyn_into()
+        .map_err(|_| "not a Response".to_string())?;
+    let buf = JsFuture::from(resp.array_buffer().map_err(err)?).await.map_err(err)?;
+    Ok(Reply { status: resp.status(), body: js_sys::Uint8Array::new(&buf).to_vec() })
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    fn serve(status: &str) -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", l.local_addr().unwrap());
+        let status = status.to_string();
+        std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = [0u8; 1024];
+            let n = s.read(&mut buf).unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let reply = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{req}", req.len());
+            s.write_all(reply.as_bytes()).unwrap();
+        });
+        url
+    }
+
+    fn wait(p: &Pending) -> Result<Reply, String> {
+        loop {
+            if let Some(r) = p.try_take() {
+                return r;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn post_sends_method_header_body_and_reads_reply() {
+        let r = wait(&request("POST", &serve("200 OK"), &[("X-Test", "1")], Some(b"hello".to_vec()))).unwrap();
+        let echoed = String::from_utf8(r.body).unwrap();
+        assert_eq!(r.status, 200);
+        assert!(echoed.starts_with("POST /"));
+        assert!(echoed.to_lowercase().contains("x-test: 1"));
+        assert!(echoed.ends_with("hello"));
+    }
+
+    #[test]
+    fn error_status_is_a_reply_and_dead_host_is_err() {
+        assert_eq!(wait(&request("GET", &serve("404 Not Found"), &[], None)).unwrap().status, 404);
+        assert!(wait(&request("GET", "http://127.0.0.1:1/", &[], None)).is_err());
+    }
+}

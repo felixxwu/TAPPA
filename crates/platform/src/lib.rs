@@ -1,6 +1,14 @@
 //! The only crate that knows native from web: a worker pool, async sleep and file loading behind one API.
 
+pub mod http;
+pub mod storage;
+
 use std::sync::mpsc::{channel, Receiver};
+
+pub mod clipboard;
+pub mod input;
+pub mod lifecycle;
+pub mod window;
 
 pub struct Workers;
 

@@ -10,6 +10,7 @@ deterministic = []
 
 [dependencies]
 gdcompat = { path = "../gdcompat" }
+config = { path = "../config" }
 engine_sim = { path = "../engine_sim" }
 serde_json = "=1.0.149"
 sha2 = "=0.10.9"

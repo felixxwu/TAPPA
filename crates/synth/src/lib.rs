@@ -70,42 +70,6 @@ fn db_to_linear(db: f64) -> f64 {
     libm::exp(db * 0.115_129_254_649_702_28)
 }
 
-/// Godot's `RandomPCG` (PCG32, default increment), only what the noise table needs.
-struct Pcg {
-    state: u64,
-    inc: u64,
-}
-
-impl Pcg {
-    const MULT: u64 = 6_364_136_223_846_793_005;
-    const DEFAULT_INC: u64 = 1_442_695_040_888_963_407;
-
-    fn seeded(seed: u64) -> Self {
-        let mut p = Pcg { state: 0, inc: (Self::DEFAULT_INC << 1) | 1 };
-        p.rand();
-        p.state = p.state.wrapping_add(seed);
-        p.rand();
-        p
-    }
-
-    fn rand(&mut self) -> u32 {
-        let old = self.state;
-        self.state = old.wrapping_mul(Self::MULT).wrapping_add(self.inc);
-        let xorshifted = (((old >> 18) ^ old) >> 27) as u32;
-        let rot = (old >> 59) as u32;
-        (xorshifted >> rot) | (xorshifted << (rot.wrapping_neg() & 31))
-    }
-
-    fn randf(&mut self) -> f32 {
-        let proto = self.rand();
-        if proto == 0 {
-            return 0.0;
-        }
-        let sig = (self.rand() | 0x8000_0001) as f32;
-        libm::ldexpf(sig, -32 - proto.leading_zeros() as i32)
-    }
-}
-
 /// The fields of `GameConfig` that `EngineAudioSynth._init` reads.
 #[derive(Clone, Debug)]
 pub struct SynthConfig {
@@ -355,7 +319,7 @@ impl Synth {
             prev_nitrous: false,
         };
         s.build_whistle_table();
-        let mut rng = Pcg::seeded(1);
+        let mut rng = gdcompat::Rng::new(1);
         s.noise_table = (0..NOISE_TABLE_SIZE).map(|_| (rng.randf() as f64 * 2.0 - 1.0) as f32).collect();
         s.build_voice_bank(&cfg.firing_phases(), cfg.engine_harmonics.max(0) as usize);
         s

@@ -1,0 +1,14 @@
+[package]
+name = "game"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+physics = { path = "../physics" }
+engine_sim = { path = "../engine_sim" }
+gdcompat = { path = "../gdcompat" }
+serde_json = "=1.0.149"
+
+[dev-dependencies]
+parity = { path = "../parity" }

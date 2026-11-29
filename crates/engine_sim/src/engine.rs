@@ -2,59 +2,13 @@
 
 use crate::config::EngineConfig;
 use serde_json::{json, Value};
+use gdcompat::Rng;
 use std::f64::consts::TAU;
 
 pub const BOV_BOOST_THRESHOLD: f64 = 0.3;
 pub const THROTTLE_DEADBAND: f64 = 0.001;
 pub const TORQUE_RAMP_TIME: f64 = 0.1;
 pub const MIN_REDLINE_IDLE_RATIO: f64 = 1.5;
-
-const PCG_MULT: u64 = 6364136223846793005;
-const PCG_DEFAULT_INC: u64 = 1442695040888963407;
-
-/// Private PCG32 matching Godot's `RandomPCG` until `gdcompat::Rng` lands.
-#[derive(Clone, Debug)]
-pub struct Pcg32 {
-    pub state: u64,
-    inc: u64,
-}
-
-impl Pcg32 {
-    pub fn new(seed: u64) -> Self {
-        let mut r = Pcg32 { state: 0, inc: (PCG_DEFAULT_INC << 1) | 1 };
-        r.seed(seed);
-        r
-    }
-
-    pub fn seed(&mut self, seed: u64) {
-        self.state = 0;
-        self.rand();
-        self.state = self.state.wrapping_add(seed);
-        self.rand();
-    }
-
-    pub fn rand(&mut self) -> u32 {
-        let old = self.state;
-        self.state = old.wrapping_mul(PCG_MULT).wrapping_add(self.inc);
-        let xorshifted = (((old >> 18) ^ old) >> 27) as u32;
-        let rot = (old >> 59) as u32;
-        xorshifted.rotate_right(rot)
-    }
-
-    pub fn randf(&mut self) -> f32 {
-        let proto = self.rand();
-        if proto == 0 {
-            return 0.0;
-        }
-        let n = 32 + proto.leading_zeros();
-        let scale = f32::from_bits((127 - n) << 23);
-        ((self.rand() | 0x8000_0001) as f32) * scale
-    }
-
-    pub fn randf_range(&mut self, from: f32, to: f32) -> f32 {
-        self.randf() * (to - from) + from
-    }
-}
 
 fn lerpf(a: f64, b: f64, t: f64) -> f64 {
     a + (b - a) * t
@@ -107,7 +61,7 @@ pub struct Engine {
     rev_limit_scale: f64,
     pub misfire_count: i64,
     pub limiter_cut_count: i64,
-    pub rng: Pcg32,
+    pub rng: Rng,
     pub shift_up_speeds: Vec<f64>,
 }
 
@@ -143,7 +97,7 @@ impl Engine {
             rev_limit_scale: 1.0,
             misfire_count: 0,
             limiter_cut_count: 0,
-            rng: Pcg32::new(0),
+            rng: Rng::new(0),
             shift_up_speeds: Vec::new(),
             config,
         };
@@ -474,7 +428,7 @@ impl Engine {
             "_prev_shifting": self.prev_shifting, "misfire_level": self.misfire_level,
             "_misfire_timer": self.misfire_timer, "rev_limit_scale": self.rev_limit_scale,
             "misfire_count": self.misfire_count, "limiter_cut_count": self.limiter_cut_count,
-            "rng_state": self.rng.state as i64,
+            "rng_state": self.rng.state() as i64,
         })
     }
 
@@ -508,7 +462,7 @@ impl Engine {
         self.misfire_timer = f("_misfire_timer");
         self.misfire_count = i("misfire_count");
         self.limiter_cut_count = i("limiter_cut_count");
-        self.rng.state = i("rng_state") as u64;
+        self.rng.set_state(i("rng_state") as u64);
         self.set_rev_limit_scale(f("rev_limit_scale"));
     }
 }
@@ -599,14 +553,14 @@ mod tests {
 
     #[test]
     fn pcg_reseed_and_state_round_trip_reproduce() {
-        let mut a = Pcg32::new(1);
+        let mut a = Rng::new(1);
         let first: Vec<f32> = (0..4).map(|_| a.randf()).collect();
-        let mut b = Pcg32::new(1);
+        let mut b = Rng::new(1);
         assert_eq!(first, (0..4).map(|_| b.randf()).collect::<Vec<_>>());
-        let st = b.state;
+        let st = b.state();
         let next = b.randf();
-        let mut c = Pcg32::new(99);
-        c.state = st;
+        let mut c = Rng::new(99);
+        c.set_state(st);
         assert_eq!(c.randf(), next);
         assert!(first.iter().all(|x| (0.0..=1.0).contains(x)));
     }
@@ -955,7 +909,7 @@ mod tests {
         let mut snap = e.snapshot();
         snap["rng_state"] = json!(-8118860953540874668i64);
         e.restore(&snap);
-        assert_eq!(e.rng.state, (-8118860953540874668i64) as u64);
+        assert_eq!(e.rng.state(), (-8118860953540874668i64) as u64);
         assert_eq!(e.snapshot()["rng_state"], snap["rng_state"]);
     }
 }

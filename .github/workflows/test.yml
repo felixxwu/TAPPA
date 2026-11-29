@@ -365,6 +365,42 @@ jobs:
           path: Cargo.lock
           if-no-files-found: ignore
 
+  # Phase 5 (todo/2026-11-29-phase-5-plan.md, section 1): the game crates against Godot's own exports.
+  game:
+    name: Game crates (Phase 5)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+      - name: Install Godot ${{ env.GODOT_VERSION }} (headless)
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o godot.zip "${BASE}/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          chmod +x /usr/local/bin/godot
+      - name: Import project and fetch level bakes
+        env:
+          GODOT: /usr/local/bin/godot
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf "\n[editor]\nimport/use_multiple_threads=false\n" >> project.godot
+          timeout 600 godot --headless --import --quit || true
+          tools/fetch_bakes.sh
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - name: Godot exports, then game tests
+        env:
+          GODOT: /usr/local/bin/godot
+          TAPPA_PARITY_REQUIRED: "1"
+        run: |
+          tools/godot_ref.sh
+          tools/parity_check.sh
+          cargo test -p parity -p game -p ui -p config
+
   # A commit that changes goldens/ must say why on a "Bless:" line in its message.
   bless-guard:
     name: Bless guard
@@ -413,7 +449,7 @@ jobs:
       - name: No wall clock in the sim crates
         run: |
           rustup component add clippy
-          cargo clippy -p gdcompat -p synth -p level -p terrain -p engine_sim -p physics -- -D clippy::disallowed_methods
+          cargo clippy -p gdcompat -p synth -p level -p terrain -p engine_sim -p physics -p config -p ui -p game -- -D clippy::disallowed_methods
       - name: Workspace tests (GPU probe on lavapipe)
         env:
           TAPPA_GPU: "1"

@@ -10,6 +10,7 @@ gdcompat = { path = "../gdcompat" }
 synth = { path = "../synth" }
 
 level = { path = "../level" }
+config = { path = "../config" }
 assets = { path = "../assets" }
 physics = { path = "../physics" }
 terrain = { path = "../terrain" }

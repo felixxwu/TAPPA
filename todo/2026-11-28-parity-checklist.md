@@ -61,6 +61,7 @@ The checks, by name:
 | [level-editor.md](../features/level-editor.md) | events (deliveries, discovery); scene counts | todo (WP3/WP5) | none |
 | [level-streamer.md](../features/level-streamer.md) | golden replay (chunk counts per tick); scene counts | done (1.1); todo (WP5; Phase 4 WP4/WP6) | Streaming order and timing may differ in normal play; the drained golden result may not |
 | [neutral-format.md](../features/neutral-format.md) | neutral manifest diff (`tools/neutral_check.sh`, Phase 2): decoded data equals Godot's in memory | todo (Phase 2 WP7) | Lossy WebP decoding and LOD generation may differ by platform |
+| [rust-game.md](../features/rust-game.md) | Phase 5 game crates (`config`, `ui`, `game`): CI job `game` runs `cargo test -p parity -p game -p ui -p config` with `TAPPA_PARITY_REQUIRED=1` | todo (Phase 5 WP2/WP6/WP13) | Infrastructure only |
 | [rust-sim.md](../features/rust-sim.md) | Phase 4 parity harness (`tools/parity_check.sh`, `crates/parity`) | CI job `neutral` | Infrastructure only |
 | [rust-spike.md](../features/rust-spike.md) | Rust crates and Phase 3 build-spike CI (R1–R7): Jolt native and wasm traces equal, wgpu probe equals `cull_cpu` | CI jobs `rust-*` | Infrastructure only, no player-visible behaviour |
 | [renderer.md](../features/renderer.md) | Rust renderer core: GPU cull counts equal `cull_cpu`; frame equals the Godot frame (Phase 3 comparison) | `crates/render/tests/renderer.rs` (counts); pixel comparison todo (Phase 3 WP13) | Terrain and trees not drawn yet (WP10, WP11) |
