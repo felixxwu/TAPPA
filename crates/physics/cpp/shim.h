@@ -29,6 +29,42 @@ uint32_t body_add(TappaWorld *w, const TappaShape *s, const float pos[3], const 
 // out = position(3), rotation xyzw(4), linear velocity(3), angular velocity(3).
 void body_state(TappaWorld *w, uint32_t id, float out[13]);
 
+// A world set up like Godot 4.6.3's JoltSpace3D (project defaults, zero Jolt gravity, 64 MB temp buffer).
+TappaWorld *world_new_godot(void);
+// Applies Godot's JoltBody3D::_integrate_forces damping to an active body. Returns 0 if the body is asleep.
+uint32_t body_pre_step(TappaWorld *w, uint32_t id, float linear_factor, float angular_factor, float *inv_mass_out);
+
+// Godot's JoltHeightMapShape3D::_build: width*depth samples, row-major, unit cells centred on the origin.
+TappaShape *shape_height_map_godot(const float *samples, uint32_t width, uint32_t depth);
+TappaShape *shape_scaled(const TappaShape *inner, const float scale[3]);
+// Makes the body's centre of mass `com` in the inner shape's frame (JoltShape3D::with_center_of_mass).
+TappaShape *shape_with_com(const TappaShape *inner, const float com[3]);
+TappaShape *shape_transformed(const TappaShape *inner, const float pos[3], const float rot[4]);
+
+// flags: 1 allow sleeping, 2 linear cast (CCD), 4 reports contacts. mass <= 0 keeps the shape's own mass.
+uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float pos[3], const float rot[4], uint32_t motion, uint32_t layer, uint32_t mask, float mass, uint32_t flags);
+void body_remove(TappaWorld *w, uint32_t id);
+// pos(3) is the body origin, not the centre of mass.
+void body_set_state(TappaWorld *w, uint32_t id, const float pos[3], const float rot[4], const float lin[3], const float ang[3]);
+uint32_t body_is_active(TappaWorld *w, uint32_t id);
+void body_set_active(TappaWorld *w, uint32_t id, uint32_t active);
+void body_add_force(TappaWorld *w, uint32_t id, const float f[3]);
+void body_add_force_at(TappaWorld *w, uint32_t id, const float f[3], const float point[3]);
+void body_add_torque(TappaWorld *w, uint32_t id, const float t[3]);
+void body_add_impulse(TappaWorld *w, uint32_t id, const float i[3]);
+void body_add_impulse_at(TappaWorld *w, uint32_t id, const float i[3], const float point[3]);
+void body_add_torque_impulse(TappaWorld *w, uint32_t id, const float i[3]);
+// out = local-space inverse inertia diagonal(3), world-space inverse inertia 3x3 row-major(9), inverse mass(1), centre of mass position(3).
+void body_mass_state(TappaWorld *w, uint32_t id, float out[16]);
+
+// Closest hit, Godot's intersect_ray settings (back faces hit, convex shapes hollow). Bodies whose layer
+// shares a bit with `mask` are hit; `exclude` is a body id or 0xFFFFFFFF. out = point(3), normal(3), fraction(1).
+uint32_t cast_ray(TappaWorld *w, const float from[3], const float to[3], uint32_t mask, uint32_t exclude, float out[7], uint32_t *body_out);
+
+// Contacts reported by the last world_step (cleared at the next one). out = point on a(3), normal a->b(3), penetration depth(1).
+uint32_t contact_count(TappaWorld *w);
+void contact_get(TappaWorld *w, uint32_t i, float out[7], uint32_t ids[2]);
+
 #ifdef __cplusplus
 }
 #endif

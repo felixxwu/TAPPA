@@ -1,0 +1,226 @@
+//! The level bake plus its road queries: ported from LevelBake's height grid, road frame and pose functions.
+
+use crate::roads::Roads;
+use crate::vec::{lerpf, looking_at, Pose};
+use assets::bake::LevelBake;
+
+pub const FRAME_RANGE: f64 = 16.0;
+pub const ALONG_PERIOD: f64 = 64.0;
+
+pub struct Bake {
+    pub raw: LevelBake,
+    pub roads: Roads,
+}
+
+impl Bake {
+    pub fn new(raw: LevelBake) -> Bake {
+        let roads = Roads::new(raw.sx.clone(), raw.sz.clone(), raw.sw.clone(), raw.sh.clone(), raw.sa.clone(), raw.sc.clone(), raw.st.clone(), raw.patches.clone());
+        Bake { raw, roads }
+    }
+
+    pub fn cell(&self) -> f64 {
+        self.raw.size / (self.raw.n - 1) as f64
+    }
+
+    pub fn grid_height(&self, ix: i64, iz: i64) -> f64 {
+        let n = self.raw.n;
+        let o = ((iz.clamp(0, n - 1) * n + ix.clamp(0, n - 1)) * 2) as usize;
+        let v = u16::from_le_bytes([self.raw.heights[o], self.raw.heights[o + 1]]);
+        self.raw.height_base + v as f64 / 100.0
+    }
+
+    /// Bilinear on the baked grid; outside the square the edge heights repeat outwards.
+    pub fn height(&self, x: f64, z: f64) -> f64 {
+        let n = self.raw.n;
+        let half = self.raw.size / 2.0;
+        let fc = ((x + half) / self.cell()).clamp(0.0, n as f64 - 1.0);
+        let fr = ((z + half) / self.cell()).clamp(0.0, n as f64 - 1.0);
+        let c = (fc as i64).min(n - 2);
+        let r = (fr as i64).min(n - 2);
+        let u = fc - c as f64;
+        let v = fr - r as f64;
+        lerpf(
+            lerpf(self.grid_height(c, r), self.grid_height(c + 1, r), u),
+            lerpf(self.grid_height(c, r + 1), self.grid_height(c + 1, r + 1), u),
+            v,
+        )
+    }
+
+    fn frame_offset(&self, ix: i64, iz: i64) -> usize {
+        let n = self.raw.frame_n;
+        ((iz.clamp(0, n - 1) * n + ix.clamp(0, n - 1)) * 4) as usize
+    }
+
+    /// (across, half-width, along, junction weight) of one road frame texel, dequantised.
+    pub fn frame_texel(&self, ix: i64, iz: i64) -> [f32; 4] {
+        let o = self.frame_offset(ix, iz);
+        let f = &self.raw.frame;
+        [
+            (f[o] as f64 / 255.0 * 2.0 * FRAME_RANGE - FRAME_RANGE) as f32,
+            (f[o + 1] as f64 / 255.0 * FRAME_RANGE) as f32,
+            (f[o + 2] as f64 / 255.0 * ALONG_PERIOD) as f32,
+            ((f[o + 3] & 15) as f64 / 15.0) as f32,
+        ]
+    }
+
+    pub fn frame_tarmac(&self, ix: i64, iz: i64) -> f64 {
+        (self.raw.frame[self.frame_offset(ix, iz) + 3] >> 4) as f64 / 15.0
+    }
+
+    pub fn nearest_sample(&self, x: f64, z: f64) -> usize {
+        self.roads.nearest_sample(x, z)
+    }
+
+    pub fn road_nearest(&self, x: f64, z: f64) -> [f32; 4] {
+        self.roads.nearest(x, z)
+    }
+
+    pub fn surface_at(&self, x: f64, z: f64) -> [f32; 2] {
+        self.roads.surface_at(x, z)
+    }
+
+    pub fn patch_distance(&self, x: f64, z: f64) -> f64 {
+        self.roads.patch_at(x, z)[0] as f64
+    }
+
+    /// On the first road's first node, facing the second, a metre above `height`.
+    pub fn spawn_pose(&self, height: &dyn Fn(f64, f64) -> f64) -> Pose {
+        let s = &self.raw.spawn_nodes;
+        if s.len() < 2 {
+            let y = (height(0.0, 0.0) + 1.0) as f32;
+            return Pose { basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], origin: [0.0, y, 0.0] };
+        }
+        let (ax, az) = (s[0][0] as f32, s[0][1] as f32);
+        let (bx, bz) = (s[1][0] as f32, s[1][1] as f32);
+        let ay = (height(ax as f64, az as f64) + 1.0) as f32;
+        let d = [bx - ax, 0.0 - ay, bz - az];
+        Pose { basis: looking_at([d[0], d[1] * 0.0, d[2]], [0.0, 1.0, 0.0]), origin: [ax, ay, az] }
+    }
+
+    pub fn road_pose(&self, p: [f32; 2], facing: [f32; 3], height: &dyn Fn(f64, f64) -> f64) -> Pose {
+        if self.roads.sx.len() < 2 {
+            return self.spawn_pose(height);
+        }
+        self.roads.road_pose(p, facing, height)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::polygon_distance;
+
+    fn bake() -> Bake {
+        let n = 11usize;
+        let mut raw = LevelBake { size: 100.0, step: 10.0, n: n as i64, height_base: 5.0, frame_n: 51, ..Default::default() };
+        for _iz in 0..n {
+            for ix in 0..n {
+                raw.heights.extend_from_slice(&((ix * 100) as u16).to_le_bytes());
+            }
+        }
+        raw.frame = vec![0; 51 * 51 * 4];
+        raw.frame[0..4].copy_from_slice(&[255, 128, 64, 0xF8]);
+        let xs = [-40.0f32, -20.0, 0.0, 20.0, 40.0];
+        raw.sx = xs.to_vec();
+        raw.sz = vec![0.0; 5];
+        raw.sw = vec![3.0; 5];
+        raw.sh = vec![2.0; 5];
+        raw.sa = xs.iter().map(|x| x + 40.0).collect();
+        raw.sc = vec![0; 5];
+        raw.st = vec![1.0; 5];
+        raw.patches = vec![vec![[30.0, 20.0], [40.0, 20.0], [40.0, 30.0], [30.0, 30.0]]];
+        raw.spawn_nodes = vec![[-40.0, 0.0], [40.0, 0.0]];
+        Bake::new(raw)
+    }
+
+    #[test]
+    fn height_is_the_grid_at_nodes_and_linear_between() {
+        let b = bake();
+        assert_eq!(b.height(-50.0, 0.0), 5.0);
+        assert_eq!(b.height(0.0, 17.0), 10.0);
+        assert!((b.height(-45.0, 3.0) - 5.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn height_repeats_the_edge_outside_the_square() {
+        let b = bake();
+        assert_eq!(b.height(5000.0, -5000.0), b.height(50.0, -50.0));
+        assert_eq!(b.height(-5000.0, 5000.0), b.height(-50.0, 50.0));
+    }
+
+    #[test]
+    fn grid_and_frame_indices_clamp() {
+        let b = bake();
+        assert_eq!(b.grid_height(-3, 99), b.grid_height(0, 10));
+        assert_eq!(b.frame_texel(-5, -5), b.frame_texel(0, 0));
+        assert_eq!(b.frame_texel(0, 0)[0], 16.0);
+        assert_eq!(b.frame_texel(0, 0)[3], 8.0 / 15.0);
+        assert_eq!(b.frame_tarmac(0, 0), 15.0 / 15.0);
+    }
+
+    #[test]
+    fn nearest_reports_distance_height_halfwidth_and_tarmac() {
+        let b = bake();
+        assert_eq!(b.road_nearest(10.0, 4.0), [4.0, 2.0, 3.0, 1.0]);
+        assert!(b.road_nearest(10.0, 400.0)[0].is_infinite());
+        assert_eq!(b.nearest_sample(25.0, 1.0), 3);
+    }
+
+    #[test]
+    fn nearest_sample_far_from_the_road_scans_every_segment() {
+        let b = bake();
+        assert_eq!(b.nearest_sample(-500.0, 900.0), 0);
+        assert_eq!(b.nearest_sample(500.0, 900.0), 3);
+    }
+
+    #[test]
+    fn surface_is_road_on_the_road_and_gravel_off_it() {
+        let b = bake();
+        assert_eq!(b.surface_at(0.0, 0.0), [1.0, 1.0]);
+        assert_eq!(b.surface_at(0.0, 10.0), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_gravel_patch_is_road_weight_but_not_tarmac() {
+        let b = bake();
+        let s = b.surface_at(35.0, 25.0);
+        assert_eq!(s, [1.0, 0.0]);
+        assert!(b.patch_distance(35.0, 25.0) < 0.0);
+        assert_eq!(b.patch_distance(45.0, 25.0), 5.0);
+        assert!(b.patch_distance(-100.0, -100.0).is_infinite());
+    }
+
+    #[test]
+    fn polygon_distance_is_negative_inside() {
+        let sq = [[0.0f32, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]];
+        assert_eq!(polygon_distance(&sq, 1.0, 2.0), -1.0);
+        assert_eq!(polygon_distance(&sq, 7.0, 2.0), 3.0);
+    }
+
+    #[test]
+    fn spawn_pose_starts_on_the_first_node_facing_the_second() {
+        let b = bake();
+        let p = b.spawn_pose(&|_, _| 3.0);
+        assert_eq!(p.origin, [-40.0, 4.0, 0.0]);
+        assert_eq!(p.basis[2], [-1.0, 0.0, 0.0]);
+        assert_eq!(p.basis[1], [0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn road_pose_faces_the_way_nearest_the_request_and_sits_above_the_height() {
+        let b = bake();
+        let fwd = b.road_pose([5.0, 3.0], [1.0, 0.0, 0.0], &|_, _| 7.0);
+        let back = b.road_pose([5.0, 3.0], [-1.0, 0.0, 0.0], &|_, _| 7.0);
+        assert_eq!(fwd.origin, [5.0, 8.0, 0.0]);
+        assert_eq!(fwd.basis[2], [-1.0, 0.0, 0.0]);
+        assert_eq!(back.basis[2], [1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn a_bake_without_road_poses_at_the_spawn() {
+        let mut raw = LevelBake { size: 10.0, n: 2, heights: vec![0; 8], ..Default::default() };
+        raw.frame_n = 1;
+        let b = Bake::new(raw);
+        assert_eq!(b.road_pose([1.0, 1.0], [0.0, 0.0, 1.0], &|_, _| 2.0).origin, [0.0, 3.0, 0.0]);
+    }
+}

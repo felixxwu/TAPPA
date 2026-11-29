@@ -1148,6 +1148,16 @@ func _collide(job: ChunkJob) -> void:
 			_collide_tile(t)
 
 
+# The n x n collision samples of one tile, cut out of a (m x m) height grid that carries a one-sample border.
+static func tile_samples(heights: PackedFloat32Array, m: int, n: int, off: Vector2i) -> PackedFloat32Array:
+	var samples := PackedFloat32Array()
+	samples.resize(n * n)
+	for gz in n:
+		for gx in n:
+			samples[gz * n + gx] = heights[(off.y + gz + 1) * m + off.x + gx + 1]
+	return samples
+
+
 # Tile `t`'s collision from the finest grid there, replacing collision built from a coarser one.
 func _collide_tile(t: Vector2i) -> void:
 	var ts := _tile(t)
@@ -1168,12 +1178,7 @@ func _collide_tile(t: Vector2i) -> void:
 	if ts.body != null and ts.body_level <= level:
 		return
 	var n := int(settings.near_tile_m / stride) + 1
-	var m := grid_n + 2
-	var samples := PackedFloat32Array()
-	samples.resize(n * n)
-	for gz in n:
-		for gx in n:
-			samples[gz * n + gx] = heights[(off.y + gz + 1) * m + off.x + gx + 1]
+	var samples := tile_samples(heights, grid_n + 2, n, off)
 	var t0 := Time.get_ticks_usec()
 	var shape := HeightMapShape3D.new()
 	shape.map_width = n

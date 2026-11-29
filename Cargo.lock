@@ -285,6 +285,9 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 [[package]]
 name = "engine_sim"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "equivalent"
@@ -572,6 +575,9 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 [[package]]
 name = "level"
 version = "0.1.0"
+dependencies = [
+ "assets",
+]
 
 [[package]]
 name = "libc"
@@ -717,6 +723,14 @@ dependencies = [
 [[package]]
 name = "parity"
 version = "0.1.0"
+dependencies = [
+ "assets",
+ "gdcompat",
+ "level",
+ "physics",
+ "serde_json",
+ "synth",
+]
 
 [[package]]
 name = "parking_lot"
@@ -1046,6 +1060,9 @@ dependencies = [
 [[package]]
 name = "synth"
 version = "0.1.0"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "termcolor"

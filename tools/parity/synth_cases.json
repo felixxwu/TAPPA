@@ -1,0 +1,79 @@
+{
+  "mix_rate": 22050,
+  "cases": [
+    {
+      "name": "idle",
+      "config": {},
+      "blocks": [[22050, {"rpm": 850, "chunk": 441}]]
+    },
+    {
+      "name": "sweep_limiter",
+      "config": {"engine_low_octave_mix": 0.3},
+      "blocks": [
+        [14700, {"rpm": 1000, "throttle": 1, "chunk": 441, "ramp": {"rpm": 6800}}],
+        [2205, {"rpm": 7000, "throttle": 1, "fuel_cut": true, "limiting": true}],
+        [2205, {"rpm": 6900, "throttle": 1}],
+        [2205, {"rpm": 7000, "throttle": 1, "fuel_cut": true, "limiting": true}],
+        [2205, {"rpm": 6900, "throttle": 1}],
+        [2205, {"rpm": 7000, "throttle": 1, "fuel_cut": true}]
+      ]
+    },
+    {
+      "name": "throttle_shift",
+      "config": {"engine_cylinders": 6, "engine_firing_angles": []},
+      "blocks": [
+        [3000, {"rpm": 2000, "throttle": 0}],
+        [3000, {"rpm": 2500, "throttle": 1}],
+        [1500, {"rpm": 3500, "throttle": 1, "shift_cut": true}],
+        [3000, {"rpm": 3000, "throttle": 1}],
+        [3000, {"rpm": 3200, "throttle": 0.4, "chunk": 300}],
+        [3000, {"rpm": 2800, "throttle": 0}],
+        [2550, {"rpm": 2800, "throttle": 0.7, "chunk": 150, "ramp": {"rpm": 4000}}]
+      ]
+    },
+    {
+      "name": "turbo",
+      "config": {
+        "engine_turbo_whistle_gain": 1,
+        "engine_turbo_bov_gain": 1,
+        "engine_turbo_antilag_bang_gain": 1,
+        "engine_limiter_crackle": 0.05
+      },
+      "blocks": [
+        [6615, {"rpm": 2500, "throttle": 1, "boost": 0.1, "turbo_spin": 0.1, "chunk": 441, "ramp": {"rpm": 5500, "boost": 1, "turbo_spin": 1}}],
+        [441, {"rpm": 5500, "throttle": 0, "boost": 0.9, "turbo_spin": 0.9, "bov": true}],
+        [4410, {"rpm": 5000, "throttle": 0, "boost": 0.7, "turbo_spin": 0.8, "chunk": 441}],
+        [1000, {"rpm": 5000, "throttle": 0.2, "boost": 0.5, "turbo_spin": 0.8, "shift_cut": true, "bov": true}],
+        [4410, {"rpm": 4500, "throttle": 0, "boost": 0.6, "turbo_spin": 0.7, "antilag": true, "chunk": 441}],
+        [5000, {"rpm": 4500, "throttle": 1, "boost": 0.2, "turbo_spin": 0.3, "limiting": true, "fuel_cut": true, "chunk": 500}]
+      ]
+    },
+    {
+      "name": "supercharger",
+      "config": {
+        "supercharger_enabled": true,
+        "engine_supercharger_whine_gain": 1,
+        "engine_gear_whine_gain": 1,
+        "engine_harmonics": 4
+      },
+      "blocks": [
+        [8820, {"rpm": 1500, "throttle": 0.3, "wheel_speed": 3, "chunk": 441, "ramp": {"rpm": 5000, "throttle": 1, "wheel_speed": 30}}],
+        [4410, {"rpm": 5000, "throttle": 1, "wheel_speed": -30}],
+        [8820, {"rpm": 5000, "throttle": 0, "wheel_speed": 30, "chunk": 441, "ramp": {"rpm": 1500, "wheel_speed": 0}}]
+      ]
+    },
+    {
+      "name": "nitrous",
+      "config": {"engine_nitrous_hiss_gain": 1},
+      "blocks": [
+        [2205, {"rpm": 3000, "throttle": 1}],
+        [441, {"rpm": 3200, "throttle": 1, "nitrous_on": true, "nitrous_trigger": true}],
+        [6615, {"rpm": 3500, "throttle": 1, "nitrous_on": true, "chunk": 441, "ramp": {"rpm": 5500}}],
+        [4410, {"rpm": 5500, "throttle": 1, "chunk": 441}],
+        [2205, {"rpm": 5000, "throttle": 1, "nitrous_on": true, "nitrous_trigger": true}],
+        [2205, {"rpm": 5200, "throttle": 1, "nitrous_on": true}],
+        [4410, {"rpm": 5400, "throttle": 1, "nitrous_empty": true, "chunk": 441}]
+      ]
+    }
+  ]
+}

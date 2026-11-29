@@ -1,6 +1,7 @@
 //! Safe Rust wrapper over our Jolt shim (the physics engine Godot's project uses), plus the R1 spike scene.
 pub mod spike;
 pub mod sys;
+pub mod world;
 #[cfg(target_arch = "wasm32")]
 mod wasm_stubs;
 
@@ -27,12 +28,137 @@ impl World {
     pub fn add_body(&mut self, shape: &Shape, pos: [f32; 3], rot: [f32; 4], motion: Motion) -> u32 {
         unsafe { sys::body_add(self.0, shape.0, pos.as_ptr(), rot.as_ptr(), motion as u32) }
     }
+    /// Set up like Godot 4.6.3's `JoltSpace3D`: its default simulation settings, no Jolt gravity.
+    pub fn new_godot() -> World {
+        World(unsafe { sys::world_new_godot() })
+    }
+    /// Layers and masks are Godot's collision bits; `mass <= 0` keeps the shape's own mass.
+    pub fn add_body_ex(&mut self, shape: &Shape, pos: [f32; 3], rot: [f32; 4], motion: Motion, spec: BodySpec) -> u32 {
+        unsafe { sys::body_add_ex(self.0, shape.0, pos.as_ptr(), rot.as_ptr(), motion as u32, spec.layer, spec.mask, spec.mass, spec.flags()) }
+    }
+    pub fn remove_body(&mut self, id: u32) {
+        unsafe { sys::body_remove(self.0, id) }
+    }
+    /// `pos` is the body origin (Godot's `global_position`), not its centre of mass.
+    pub fn set_body_state(&mut self, id: u32, pos: [f32; 3], rot: [f32; 4], lin: [f32; 3], ang: [f32; 3]) {
+        unsafe { sys::body_set_state(self.0, id, pos.as_ptr(), rot.as_ptr(), lin.as_ptr(), ang.as_ptr()) }
+    }
+    pub fn is_active(&self, id: u32) -> bool {
+        unsafe { sys::body_is_active(self.0, id) != 0 }
+    }
+    pub fn set_active(&mut self, id: u32, active: bool) {
+        unsafe { sys::body_set_active(self.0, id, active as u32) }
+    }
+    pub fn add_force(&mut self, id: u32, f: [f32; 3]) {
+        unsafe { sys::body_add_force(self.0, id, f.as_ptr()) }
+    }
+    /// `offset` is relative to the body origin, as in Godot's `apply_force(force, position)`.
+    pub fn add_force_at(&mut self, id: u32, f: [f32; 3], offset: [f32; 3]) {
+        let point = self.origin_plus(id, offset);
+        unsafe { sys::body_add_force_at(self.0, id, f.as_ptr(), point.as_ptr()) }
+    }
+    pub fn add_torque(&mut self, id: u32, t: [f32; 3]) {
+        unsafe { sys::body_add_torque(self.0, id, t.as_ptr()) }
+    }
+    pub fn add_impulse(&mut self, id: u32, i: [f32; 3]) {
+        unsafe { sys::body_add_impulse(self.0, id, i.as_ptr()) }
+    }
+    /// `offset` is relative to the body origin, as in Godot's `apply_impulse(impulse, position)`.
+    pub fn add_impulse_at(&mut self, id: u32, i: [f32; 3], offset: [f32; 3]) {
+        let point = self.origin_plus(id, offset);
+        unsafe { sys::body_add_impulse_at(self.0, id, i.as_ptr(), point.as_ptr()) }
+    }
+    pub fn add_torque_impulse(&mut self, id: u32, i: [f32; 3]) {
+        unsafe { sys::body_add_torque_impulse(self.0, id, i.as_ptr()) }
+    }
+    pub fn mass_state(&self, id: u32) -> MassState {
+        let mut o = [0.0f32; 16];
+        unsafe { sys::body_mass_state(self.0, id, o.as_mut_ptr()) };
+        MassState {
+            inv_inertia_local: [o[0], o[1], o[2]],
+            inv_inertia_world: [[o[3], o[4], o[5]], [o[6], o[7], o[8]], [o[9], o[10], o[11]]],
+            inv_mass: o[12],
+            center_of_mass: [o[13], o[14], o[15]],
+        }
+    }
+    /// Closest hit along `from -> to` among bodies whose layer shares a bit with `mask`; back faces count.
+    pub fn cast_ray(&self, from: [f32; 3], to: [f32; 3], mask: u32, exclude: Option<u32>) -> Option<RayHit> {
+        let mut o = [0.0f32; 7];
+        let mut body = 0u32;
+        let hit = unsafe { sys::cast_ray(self.0, from.as_ptr(), to.as_ptr(), mask, exclude.unwrap_or(u32::MAX), o.as_mut_ptr(), &mut body) };
+        (hit != 0).then(|| RayHit { point: [o[0], o[1], o[2]], normal: [o[3], o[4], o[5]], fraction: o[6], body })
+    }
+    /// Contacts the last `step` found, in Jolt's report order.
+    pub fn contacts(&self) -> Vec<Contact> {
+        (0..unsafe { sys::contact_count(self.0) })
+            .map(|i| {
+                let mut o = [0.0f32; 7];
+                let mut ids = [0u32; 2];
+                unsafe { sys::contact_get(self.0, i, o.as_mut_ptr(), ids.as_mut_ptr()) };
+                Contact { a: ids[0], b: ids[1], point: [o[0], o[1], o[2]], normal: [o[3], o[4], o[5]], depth: o[6] }
+            })
+            .collect()
+    }
+    pub(crate) fn raw(&self) -> *mut sys::World {
+        self.0
+    }
+    fn origin_plus(&self, id: u32, offset: [f32; 3]) -> [f32; 3] {
+        let s = self.body_state(id);
+        [s[0] + offset[0], s[1] + offset[1], s[2] + offset[2]]
+    }
     /// Position(3), rotation xyzw(4), linear velocity(3), angular velocity(3).
     pub fn body_state(&self, id: u32) -> [f32; 13] {
         let mut out = [0.0f32; 13];
         unsafe { sys::body_state(self.0, id, out.as_mut_ptr()) };
         out
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BodySpec {
+    pub layer: u32,
+    pub mask: u32,
+    pub mass: f32,
+    pub allow_sleeping: bool,
+    pub linear_cast: bool,
+    pub reports_contacts: bool,
+}
+
+impl Default for BodySpec {
+    fn default() -> Self {
+        BodySpec { layer: 1, mask: 1, mass: 0.0, allow_sleeping: true, linear_cast: false, reports_contacts: false }
+    }
+}
+
+impl BodySpec {
+    fn flags(&self) -> u32 {
+        self.allow_sleeping as u32 | (self.linear_cast as u32) << 1 | (self.reports_contacts as u32) << 2
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MassState {
+    pub inv_inertia_local: [f32; 3],
+    pub inv_inertia_world: [[f32; 3]; 3],
+    pub inv_mass: f32,
+    pub center_of_mass: [f32; 3],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RayHit {
+    pub point: [f32; 3],
+    pub normal: [f32; 3],
+    pub fraction: f32,
+    pub body: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Contact {
+    pub a: u32,
+    pub b: u32,
+    pub point: [f32; 3],
+    pub normal: [f32; 3],
+    pub depth: f32,
 }
 
 impl Drop for World {
@@ -50,6 +176,32 @@ impl Shape {
         assert_eq!(samples.len(), (n * n) as usize);
         let p = unsafe { sys::shape_heightfield(samples.as_ptr(), n, scale.as_ptr(), offset.as_ptr()) };
         assert!(!p.is_null(), "Jolt rejected the heightfield");
+        Shape(p)
+    }
+}
+
+impl Shape {
+    /// Godot's `JoltHeightMapShape3D`: `width * depth` samples, row-major, unit cells centred on the origin.
+    pub fn height_map_godot(samples: &[f32], width: u32, depth: u32) -> Shape {
+        assert_eq!(samples.len(), (width * depth) as usize);
+        let p = unsafe { sys::shape_height_map_godot(samples.as_ptr(), width, depth) };
+        assert!(!p.is_null(), "Jolt rejected the height map");
+        Shape(p)
+    }
+    pub fn scaled(&self, scale: [f32; 3]) -> Shape {
+        let p = unsafe { sys::shape_scaled(self.0, scale.as_ptr()) };
+        assert!(!p.is_null(), "Jolt rejected the scale");
+        Shape(p)
+    }
+    /// Puts the centre of mass at `com` in this shape's frame.
+    pub fn with_center_of_mass(&self, com: [f32; 3]) -> Shape {
+        let p = unsafe { sys::shape_with_com(self.0, com.as_ptr()) };
+        assert!(!p.is_null());
+        Shape(p)
+    }
+    pub fn transformed(&self, pos: [f32; 3], rot: [f32; 4]) -> Shape {
+        let p = unsafe { sys::shape_transformed(self.0, pos.as_ptr(), rot.as_ptr()) };
+        assert!(!p.is_null());
         Shape(p)
     }
 }

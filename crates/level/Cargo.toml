@@ -3,3 +3,6 @@ name = "level"
 version = "0.1.0"
 edition = "2021"
 publish = false
+
+[dependencies]
+assets = { path = "../assets" }

@@ -19,6 +19,28 @@ extern "C" {
     pub fn shape_free(s: *mut Shape);
     pub fn body_add(w: *mut World, s: *const Shape, pos: *const f32, rot: *const f32, motion: u32) -> u32;
     pub fn body_state(w: *mut World, id: u32, out: *mut f32);
+
+    pub fn world_new_godot() -> *mut World;
+    pub fn body_pre_step(w: *mut World, id: u32, linear_factor: f32, angular_factor: f32, inv_mass_out: *mut f32) -> u32;
+    pub fn shape_height_map_godot(samples: *const f32, width: u32, depth: u32) -> *mut Shape;
+    pub fn shape_scaled(inner: *const Shape, scale: *const f32) -> *mut Shape;
+    pub fn shape_with_com(inner: *const Shape, com: *const f32) -> *mut Shape;
+    pub fn shape_transformed(inner: *const Shape, pos: *const f32, rot: *const f32) -> *mut Shape;
+    pub fn body_add_ex(w: *mut World, s: *const Shape, pos: *const f32, rot: *const f32, motion: u32, layer: u32, mask: u32, mass: f32, flags: u32) -> u32;
+    pub fn body_remove(w: *mut World, id: u32);
+    pub fn body_set_state(w: *mut World, id: u32, pos: *const f32, rot: *const f32, lin: *const f32, ang: *const f32);
+    pub fn body_is_active(w: *mut World, id: u32) -> u32;
+    pub fn body_set_active(w: *mut World, id: u32, active: u32);
+    pub fn body_add_force(w: *mut World, id: u32, f: *const f32);
+    pub fn body_add_force_at(w: *mut World, id: u32, f: *const f32, point: *const f32);
+    pub fn body_add_torque(w: *mut World, id: u32, t: *const f32);
+    pub fn body_add_impulse(w: *mut World, id: u32, i: *const f32);
+    pub fn body_add_impulse_at(w: *mut World, id: u32, i: *const f32, point: *const f32);
+    pub fn body_add_torque_impulse(w: *mut World, id: u32, i: *const f32);
+    pub fn body_mass_state(w: *mut World, id: u32, out: *mut f32);
+    pub fn cast_ray(w: *mut World, from: *const f32, to: *const f32, mask: u32, exclude: u32, out: *mut f32, body_out: *mut u32) -> u32;
+    pub fn contact_count(w: *mut World) -> u32;
+    pub fn contact_get(w: *mut World, i: u32, out: *mut f32, ids: *mut u32);
 }
 
 // Each block is preceded by a 16-byte header holding (total size, alignment) so free needs no layout.
