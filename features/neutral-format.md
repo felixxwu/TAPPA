@@ -57,7 +57,7 @@ For a `.tapn`, `<file>` is its path under `build/neutral/` and each section's li
   texture_index]` for U+0020-U+00FF (px, UV in atlas pixels); `textures` is `{width, height, format}` per atlas.
   Sections `ttf`, `atlas.<size>.<i>`. Manifest: `glyphs.<size>` (the rows as f64), `ascent.<size>`, `descent.<size>`, sections.
   `asset_check --font-scale <dir>` (run by `tools/neutral_check.sh`, report only) lists glyphs whose 36 px bitmap or advance isn't the 18 px one scaled 2x (`Font::scale_check`).
-- **Camera path** `camera_path.tapn` (kind `camera_path`, `tools/neutral_camera.gd`, `crates/assets/src/camera.rs`): the
+- **Camera path** `camera_path.tapn` (kind `camera_path`, `scripts/neutral_camera.gd`, `crates/assets/src/camera.rs`): the
   Hafren replay's camera and car pose entering each physics tick. Header `hz, ticks, car, logical_size` (window 1920x1080
   through `DisplayStretch.logical_size`), `horizontal_stretch`, `config` (the `GameConfig` fields the renderer reads:
   `virtual_resolution`, `horizontal_stretch`; add names to `NeutralCamera.CONFIG_FIELDS`). Sections `camera` (f32 x 15 per

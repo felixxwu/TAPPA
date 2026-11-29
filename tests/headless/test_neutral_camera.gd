@@ -1,7 +1,7 @@
 extends GutTest
 # Bare-logic checks of the geometry samples and camera path writers; no world is booted.
 
-const Camera := preload("res://tools/neutral_camera.gd")
+const Camera := preload("res://scripts/neutral_camera.gd")
 const Geometry := preload("res://tools/neutral_geometry.gd")
 
 

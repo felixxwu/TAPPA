@@ -29,7 +29,7 @@ func _ready() -> void:
 				lines = await _call_optional("res://tools/neutral_geometry.gd", "export", dir)
 			"--camera":
 				dir = _abs(kv[1])
-				lines = await _call_optional("res://tools/neutral_camera.gd", "export", dir)
+				lines = await _call_optional("res://scripts/neutral_camera.gd", "export", dir)
 			_:
 				printerr("neutral_export: unknown option %s" % kv[0])
 				code = 1
