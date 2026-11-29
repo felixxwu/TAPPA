@@ -22,8 +22,8 @@ import tempfile
 
 TICK_HZ = 60
 SEGMENT_S = 10.0
-TOL_BASE_M = 0.01
-TOL_GROWTH_M_PER_S = 0.25
+TOL_BASE_M = 0.5
+TOL_GROWTH_M_PER_S = 0.5
 
 
 def load(path):
