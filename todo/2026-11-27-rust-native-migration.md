@@ -51,14 +51,14 @@ spec items still applies.
 - [x] 2.3 Every other imported asset, plus the built level geometry (2026-11-28) (10,734 manifest lines match between Godot and Rust on CI; see `features/neutral-format.md`)
 - [ ] **Exit:** Rust loads every asset; checksums and decoded data match Godot
 
-**Phase 3 — Renderer, build spike, go/no-go**
+**Phase 3 — Renderer and build spike**
 - [ ] 3.1 Viewer draws what the Godot frame draws
 - [x] 3.2 Build spike (Jolt binding, WebAssembly, threads, determinism) — R1–R7 green in CI 2026-11-28; device runs still yours
 - [ ] 3.3 Runs on every browser and native target
 - [ ] 3.4 Rust replay benchmark
 - [ ] 3.5 Like-for-like comparison
 - [ ] 3.6 Check the Architecture's assumptions
-- [ ] **Gate:** build spike works and at least 2× headroom on phone web (go / no-go, with your call)
+- [ ] **Exit:** build spike works; the viewer draws the full replay (the phone-web 2× headroom gate was dropped 2026-11-29: the user chose to continue through every phase without it)
 
 **Phase 4 — Simulation core in Rust**
 - [ ] 4.1 Engine audio synthesis
@@ -109,7 +109,7 @@ What it means for the plan:
 - **The other ~5 ms of the frame is scripts and physics, and the p99 spikes are streaming.** The
   renderer doesn't touch those. Only the Rust port of the game code (Phases 4–5) and streaming on
   worker threads do, so the payoff on web depends on them as much as on the renderer.
-- **This was one fast Mac.** The case should be stronger on phone CPUs. The Phase 3 gate measures there.
+- **This was one fast Mac.** The case should be stronger on phone CPUs. The phone numbers are not measured any more (the Phase 3 gate was dropped).
 
 A second spike (`spikes/rust_port/`) ported two hot paths line for line and checked the output matched
 GDScript's. It used C as a stand-in for Rust, since Rust isn't installed (same LLVM backend):
@@ -896,7 +896,7 @@ Today the level's offline bake is a Godot resource (`tools/levels/hafren_5km.bak
 load exactly. The Rust loader's decoded textures and meshes (pixels, and vertex arrays after
 decompression) equal Godot's in-memory data, read from a tool scene.
 
-### Phase 3 — Renderer and build spike, and the go/no-go gate
+### Phase 3 — Renderer and build spike
 
 **Driven by:** Opus. The Architecture section above is settled. The build spike, the stutter measurement and the assumption checks are research rather than implementation. Sonnet can build the viewer's drawing once the renderer design is settled. **Your steps:** the go/no-go decision, TestFlight install.
 
@@ -939,10 +939,7 @@ A standalone wgpu viewer, not yet a game. It loads Phase 2's data and flies the 
      node creation), as set out under "What the speed gain comes from".
    - Confirm Godot's 36 px Jersey 10 equals a 2× scale of the 18 px glyphs (see the UI section).
 
-**Gate:** the build spike works, and on the phone-web device the viewer's main-thread time (p95) is at
-most half the matching Godot replay's. If either fails, stop here. At most Phase 0, Phase 1.8 and Phase 2 have been
-spent. Phases 0 and 1 are useful on their own (an iOS release, working cloud sign-in, regression
-goldens); Phase 2 isn't.
+**Gate dropped (2026-11-29):** the user chose to continue through every phase without the phone-web 2× headroom check. Phase 3 is done when the build spike works and the viewer draws the full replay; the speed comparison (3.4, 3.5) is still built and run on desktop, for information only.
 
 ### Phase 4 — Port the simulation core as plain Rust crates
 
@@ -1144,8 +1141,8 @@ Pixels and performance can't be shared, because the two renderers will never mat
   set. Phase 2 needs only the cleanup and can run alongside Phases 0 and 1.
 - Phase 1.8 (the device numbers) needs only Phase 0.6, the iOS build, not the rest of Phase 0.
 - Phase 3 needs Phase 2's data, Phase 0's iOS signing, and only Phase 1.8, not the rest of Phase 1. So
-  the go/no-go gate doesn't wait for the determinism work or App Store review.
-- Phase 4 needs Phase 1's goldens, Phase 2's format and Phase 3's gate to have passed.
+  Phase 3 doesn't wait for the determinism work or App Store review.
+- Phase 4 needs Phase 1's goldens, Phase 2's format and Phase 3 to be done.
 - Phase 5 needs Phase 4's car piece to be done.
 - Phase 6 needs Phase 5.
 
