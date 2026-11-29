@@ -319,3 +319,23 @@ fn the_loaded_level_holds_the_car_up_and_builds_its_own_ground() {
     let y = game.car.vehicle.transform.origin.y;
     assert!((y - start_y).abs() < 3.0, "the car should rest on the streamed ground, not fall: {start_y} -> {y}");
 }
+
+#[test]
+fn the_chase_camera_steps_each_tick_and_the_view_follows_it() {
+    let Some(mut game) = quiet_game() else { return };
+    assert!(game.view().is_none(), "a game with no cameras has no view");
+    let cfg = config::Config::defaults();
+    game.chase = Some(game::camera::ChaseCamera::new(game::camera::ChaseParams::from_config(&cfg, 9.8)));
+    game.cameras = Some(game::camera::CameraManager::new(&cfg, None));
+    let before = game.chase.as_ref().unwrap().transform.origin;
+    for _ in 0..30 {
+        game.tick(&gas());
+    }
+    let car = game.car.vehicle.transform.origin;
+    let view = game.view().unwrap();
+    assert_ne!(view.transform.origin, before);
+    assert!((view.transform.origin - car).length() < 30.0, "the camera trails the car");
+    game.cameras.as_mut().unwrap().set_mode(game::camera::Mode::Bonnet as i64);
+    let bonnet = game.view().unwrap();
+    assert!((bonnet.transform.origin - car).length() < 5.0, "the bonnet view sits on the car");
+}

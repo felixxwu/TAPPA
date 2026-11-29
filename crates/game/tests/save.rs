@@ -1,0 +1,73 @@
+//! Save loading rules (`save_manager.gd`): fallbacks, refusing newer files, keeping unknown keys, and the rolling backup.
+
+use game::profile::Profile;
+use game::save::{load_or_new, MemStore, Store, SCHEMA_VERSION};
+use serde_json::json;
+
+const KEY: &str = "profile.json";
+
+#[test]
+fn a_corrupt_primary_falls_back_to_the_backup_and_keeps_a_copy() {
+    let store = MemStore::default();
+    store.set(KEY, "{not json").unwrap();
+    store.set("profile.json.bak", &json!({"schema_version": SCHEMA_VERSION, "next_instance_id": 9}).to_string()).unwrap();
+    let doc = load_or_new(&store, KEY, None);
+    assert_eq!(doc["next_instance_id"], 9);
+    assert_eq!(store.get("profile.json.corrupt.bak").as_deref(), Some("{not json"));
+}
+
+#[test]
+fn a_newer_file_starts_fresh_but_is_kept_aside() {
+    let store = MemStore::default();
+    let newer = json!({"schema_version": SCHEMA_VERSION + 1, "next_instance_id": 9}).to_string();
+    store.set(KEY, &newer).unwrap();
+    let doc = load_or_new(&store, KEY, None);
+    assert_eq!(doc["next_instance_id"], 1);
+    assert!(store.get("profile.json.newer.bak").is_some());
+}
+
+#[test]
+fn missing_keys_are_backfilled_and_unknown_keys_survive() {
+    let store = MemStore::default();
+    store.set(KEY, &json!({"schema_version": SCHEMA_VERSION, "future_thing": [1, 2]}).to_string()).unwrap();
+    let doc = load_or_new(&store, KEY, None);
+    assert_eq!(doc["future_thing"], json!([1, 2]));
+    assert!(doc.contains_key("cars") && doc.contains_key("settings"));
+}
+
+#[test]
+fn unknown_cars_are_dropped_when_a_roster_is_given() {
+    let store = MemStore::default();
+    let cars = json!([{"instance_id": 1, "model_id": "kept"}, {"instance_id": 2, "model_id": "gone"}]);
+    store.set(KEY, &json!({"schema_version": SCHEMA_VERSION, "cars": cars}).to_string()).unwrap();
+    let known = ["kept".to_string()].into_iter().collect();
+    let doc = load_or_new(&store, KEY, Some(&known));
+    assert_eq!(doc["cars"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn saving_twice_leaves_the_previous_file_as_the_backup() {
+    let store = MemStore::default();
+    let mut p = Profile::default();
+    p.load_or_new(&store);
+    p.grant_car("x", 1.0);
+    p.save_now(&store);
+    p.grant_car("x", 2.0);
+    p.save_now(&store);
+    let bak: serde_json::Value = serde_json::from_str(&store.get("profile.json.bak").unwrap()).unwrap();
+    assert_eq!(bak["cars"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_new_game_keeps_settings_and_cloud_bookkeeping() {
+    let store = MemStore::default();
+    let mut p = Profile::default();
+    p.load_or_new(&store);
+    p.set_setting("volume", json!(0.3), 1.0);
+    p.doc.insert("cloud_revision".into(), json!(4));
+    p.grant_car("x", 1.0);
+    p.reset_new_game(&store);
+    assert_eq!(p.get_setting("volume"), Some(&json!(0.3)));
+    assert_eq!(p.doc["cloud_revision"], 4);
+    assert!(p.doc["cars"].as_array().unwrap().is_empty());
+}

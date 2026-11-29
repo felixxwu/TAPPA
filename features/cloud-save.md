@@ -575,3 +575,5 @@ Record results here as they land.
 The local web round-trip in `todo/web-save-persistence.md` is still
 unverified. Do that one **first** — a broken local IndexedDB flush would make
 the two-device check ambiguous.
+
+Rust port: see the Save and cloud bullet in rust-game.md (`crates/game/src/{save.rs,cloud/}`).

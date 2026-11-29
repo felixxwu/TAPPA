@@ -1,0 +1,532 @@
+use ui::layout::{Align, Focus, Grow, Kind, NodeId, Rect, Tree};
+use ui::nav::{check_navigable, first_focusable, input_blocked, verify_pages, Action, Nav, Opts, Outcome, PageDef};
+use ui::text::test_font;
+use ui::theme::{self, Role};
+use ui::{paint, DrawList};
+
+fn font() -> ui::FontMetrics {
+    test_font(8.0)
+}
+
+fn page(t: &mut Tree) -> NodeId {
+    let root = t.add(None, Kind::Control);
+    t.full_rect(root);
+    root
+}
+
+fn column(t: &mut Tree, n: usize) -> (NodeId, Vec<NodeId>) {
+    let root = page(t);
+    let v = t.add(Some(root), Kind::VBox { sep: 0.0 });
+    t.full_rect(v);
+    let bs = (0..n)
+        .map(|i| {
+            let b = t.row_button(v, &format!("OPT {i}"));
+            t.m(b).min = [120.0, 30.0];
+            b
+        })
+        .collect();
+    (root, bs)
+}
+
+fn attached(t: &mut Tree, root: NodeId, opts: Opts) -> usize {
+    let nav = Nav::attach(t, root, opts);
+    t.layout(root, Rect::new(0.0, 0.0, 400.0, 300.0), &font());
+    Nav::update(t, nav);
+    nav
+}
+
+fn back() -> Opts {
+    Opts { has_back: true, ..Default::default() }
+}
+
+#[test]
+fn map_action_row_resolves_to_godots_boxes() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let row = t.add(Some(root), Kind::HBox { sep: theme::FONT_SIZE as f32 });
+    {
+        let n = t.m(row);
+        n.anchors = [0.0, 1.0, 0.0, 1.0];
+        n.offsets = [theme::FONT_SIZE as f32, -(theme::FONT_SIZE + theme::MENU_ROW_H) as f32, 0.0, -theme::FONT_SIZE as f32];
+        n.grow[1] = Grow::Begin;
+    }
+    for text in ["< BACK", "ALL DELIVERY JOBS"] {
+        let b = t.row_button(row, text);
+        t.m(b).min = [theme::BUTTON_MIN_W as f32, theme::MENU_ROW_H as f32];
+    }
+    t.layout(root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font());
+    let got: Vec<(String, [f32; 4])> = t.boxes(root).into_iter().map(|(n, r)| (n, [r.x, r.y, r.w, r.h])).collect();
+    let want = [
+        ("Control", [0.0, 0.0, 1280.0, 720.0]),
+        ("HBoxContainer", [18.0, 648.0, 666.0, 54.0]),
+        ("< BACK", [18.0, 648.0, 324.0, 54.0]),
+        ("ALL DELIVERY JOBS", [360.0, 648.0, 324.0, 54.0]),
+    ];
+    assert_eq!(got, want.map(|(n, r)| (n.to_string(), r)));
+}
+
+#[test]
+fn box_container_shares_leftover_by_ratio_and_keeps_minimums() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let h = t.add(Some(root), Kind::HBox { sep: 10.0 });
+    t.full_rect(h);
+    let ids: Vec<NodeId> = [(100.0, true, 1.0), (50.0, true, 3.0), (30.0, false, 1.0)]
+        .iter()
+        .map(|&(w, expand, ratio)| {
+            let c = t.add(Some(h), Kind::Control);
+            let n = t.m(c);
+            n.min = [w, 10.0];
+            n.h_expand = expand;
+            n.ratio = ratio;
+            c
+        })
+        .collect();
+    t.layout(root, Rect::new(0.0, 0.0, 400.0, 100.0), &font());
+    let w: Vec<f32> = ids.iter().map(|&i| t.n(i).rect.w).collect();
+    assert_eq!(w[2], 30.0);
+    assert_eq!(w[0] + w[1] + w[2] + 20.0, 400.0, "children and separations fill the box");
+    assert!(w[0] >= 100.0 && w[1] >= 50.0);
+    assert!((w[1] / w[0] - 3.0).abs() < 1e-3 || w[0] == 100.0, "ratio holds unless a minimum wins");
+}
+
+#[test]
+fn panel_margin_center_and_alignment() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let p = t.add(Some(root), Kind::Panel);
+    t.full_rect(p);
+    t.m(p).style = Some(theme::panel_box(1.0, 10));
+    let c = t.add(Some(p), Kind::Center);
+    let leaf = t.add(Some(c), Kind::Control);
+    t.m(leaf).min = [21.0, 11.0];
+    t.layout(root, Rect::new(0.0, 0.0, 200.0, 100.0), &font());
+    assert_eq!(t.n(c).rect, Rect::new(10.0, 10.0, 180.0, 80.0));
+    assert_eq!(t.n(leaf).rect, Rect::new(10.0 + 79.0, 10.0 + 34.0, 21.0, 11.0), "centred on whole pixels");
+
+    let mut t = Tree::new();
+    let v = t.add(None, Kind::VBox { sep: 0.0 });
+    let kid = t.add(Some(v), Kind::Control);
+    t.m(kid).min = [20.0, 10.0];
+    t.m(kid).h_align = Align::End;
+    t.layout(v, Rect::new(0.0, 0.0, 100.0, 50.0), &font());
+    assert_eq!(t.n(kid).rect, Rect::new(80.0, 0.0, 20.0, 10.0));
+}
+
+#[test]
+fn scroll_container_clips_and_clamps() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let s = t.add(Some(root), Kind::Scroll { follow_focus: false, scroll_y: 9999.0 });
+    t.full_rect(s);
+    let v = t.add(Some(s), Kind::VBox { sep: 0.0 });
+    for _ in 0..10 {
+        let b = t.row_button(v, "X");
+        t.m(b).min = [10.0, 30.0];
+    }
+    t.layout(root, Rect::new(0.0, 0.0, 100.0, 100.0), &font());
+    assert_eq!(t.n(v).rect.y, -240.0, "scrolled to the end, not past it");
+    let mut d = DrawList::default();
+    paint(&t, root, &font(), &mut d);
+    assert!(!d.quads.is_empty());
+    assert!(d.quads.iter().all(|q| q.rect[1] >= 0.0 && q.rect[1] + q.rect[3] <= 100.0 + theme::shadow_offset()));
+}
+
+#[test]
+fn the_whole_page_is_one_quad_list_and_text_uses_whole_multiples() {
+    let mut t = Tree::new();
+    let (root, _) = column(&mut t, 2);
+    t.title(root, "paused");
+    t.layout(root, Rect::new(0.0, 0.0, 400.0, 300.0), &font());
+    let mut d = DrawList::default();
+    paint(&t, root, &font(), &mut d);
+    let glyph_quads = d.quads.iter().filter(|q| q.uv[0] >= 0.0);
+    for q in glyph_quads {
+        let (w, h) = (q.rect[2], q.rect[3]);
+        assert!(w.fract() == 0.0 && h.fract() == 0.0 && q.rect[0].fract() == 0.0 && q.rect[1].fract() == 0.0, "whole pixels");
+        assert!(h % 12.0 == 0.0 && w / (q.uv[2]) == h / q.uv[3], "scaled by a whole multiple of the 18 px glyph");
+    }
+}
+
+#[test]
+fn real_font_metrics_match_godots() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral/fonts/Jersey10.ttf.tapn");
+    let Ok(bytes) = std::fs::read(path) else { return };
+    let f = ui::FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap();
+    assert_eq!(f.height(1), 20.0);
+    assert_eq!(f.height(2), 39.0, "the 36 px label height in the menus golden");
+    assert_eq!(f.atlas.coverage.len(), (f.atlas.width * f.atlas.height) as usize);
+    assert!(f.width("RESUME", 1) > 0.0);
+}
+
+#[test]
+fn theme_helpers_follow_the_house_rules() {
+    assert_eq!(theme::FONT_SIZE, theme::px(10.0));
+    assert_eq!(theme::MENU_ROW_H, theme::px(30.0));
+    assert_eq!(theme::px(0.0), 0);
+    assert_eq!(theme::FONT_SIZE % 18, 0, "text is only drawn at 18 px or a multiple");
+    assert_eq!(theme::TITLE_FONT_SIZE, theme::FONT_SIZE * 2);
+    assert_eq!(theme::caps("Continue"), "CONTINUE");
+
+    let mut t = Tree::new();
+    let root = t.add(None, Kind::VBox { sep: 0.0 });
+    let b = t.button(root, "Settings");
+    assert!(matches!(&t.n(b).kind, Kind::Button { text, .. } if text == "SETTINGS"));
+    assert_eq!(t.n(b).min[1], theme::MENU_ROW_H as f32);
+    assert_eq!(t.n(b).focus, Focus::None, "menu buttons take no cursor until a nav attaches");
+    let m = t.label(root, "$88,052", Role::Gold);
+    assert_eq!(t.n(m).color, theme::GOLD);
+    let ti = t.title(root, "Choose a name");
+    assert!(matches!(&t.n(ti).kind, Kind::Label { mult: 2, text, .. } if text == "CHOOSE A NAME"));
+}
+
+#[test]
+fn box_styles() {
+    let (sel, color) = theme::mark_selected(true);
+    assert_eq!(sel.underline, Some((3.0, theme::GREEN)));
+    assert_eq!(color, theme::GREEN);
+    assert_eq!(theme::mark_selected(false).0.underline, None);
+    let p = theme::panel_box(0.9, 18);
+    assert_eq!(p.bg, [0.0, 0.0, 0.0, 0.9]);
+    assert_eq!(p.margin, [18.0; 4]);
+    assert!(theme::shadowed(theme::panel_box(1.0, 4)).casts_shadow());
+    assert!(!theme::shadowed(theme::panel_box(0.0, 4)).casts_shadow(), "a transparent box casts nothing");
+    assert!(!theme::BoxStyle::EMPTY.casts_shadow());
+    assert_eq!(theme::shadowed(theme::panel_box(0.0, 4)).margin, theme::panel_box(0.0, 4).margin);
+    assert_eq!(theme::format_time(-1, "--:--"), "--:--");
+    assert_eq!(theme::format_time(83_450, "-"), "1:23.45");
+}
+
+#[test]
+fn fit_body_scroll_never_exceeds_what_the_frame_leaves() {
+    assert_eq!(theme::fit_body_scroll(100.0, 720.0, 150.0), 100.0);
+    let h = theme::fit_body_scroll(2000.0, 720.0, 2100.0);
+    assert!(h < 720.0 && h >= 40.0);
+}
+
+#[test]
+fn stretch_logic() {
+    use ui::stretch::*;
+    assert_eq!(logical_size([1920, 1080], 1.0, 720.0), [1280, 720]);
+    assert_eq!(logical_size([1920, 1080], 2.0, 720.0)[0], 640);
+    assert_eq!(logical_size([100, 0], 1.0, 400.0), [400, 400]);
+    assert_eq!(benchmark_window_size([720, 1280], true), [1280, 720]);
+    assert_eq!(benchmark_window_size([720, 1280], false), [720, 1280]);
+    assert_eq!(design_height_for([800, 600], false, 0, 0), 600.0);
+    assert_eq!(design_height_for([800, 600], true, 360, 480), 360.0);
+    assert_eq!(safe_insets([100, 100], [0, 0, 0, 0], [50, 50]), [[0.0; 2]; 2]);
+    let i = safe_insets([2000, 1000], [100, 0, 1800, 1000], [1000, 500]);
+    assert_eq!(i, [[50.0, 0.0], [50.0, 0.0]]);
+    assert_eq!(safe_shift([1.0, 0.0], [10.0, 20.0], [30.0, 40.0]), [-30.0, 20.0]);
+}
+
+#[test]
+fn attach_makes_buttons_focusable_and_grabs_first_on_the_next_update() {
+    let mut t = Tree::new();
+    let (root, bs) = column(&mut t, 3);
+    let nav = Nav::attach(&mut t, root, Opts::default());
+    assert_eq!(t.focus, None, "the grab is deferred, like Godot's call_deferred");
+    Nav::update(&mut t, nav);
+    assert!(bs.iter().all(|&b| t.n(b).focus == Focus::All));
+    assert_eq!(t.focus, Some(bs[0]));
+}
+
+#[test]
+fn skip_nav_widgets_stay_unfocusable() {
+    let mut t = Tree::new();
+    let (root, bs) = column(&mut t, 2);
+    t.m(bs[1]).skip_nav = true;
+    attached(&mut t, root, Opts::default());
+    assert_eq!(t.n(bs[1]).focus, Focus::None);
+}
+
+#[test]
+fn attach_enables_scroll_follow_and_is_idempotent() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let s = t.add(Some(root), Kind::Scroll { follow_focus: false, scroll_y: 0.0 });
+    t.row_button(s, "A");
+    let a = Nav::attach(&mut t, root, Opts::default());
+    assert!(matches!(t.n(s).kind, Kind::Scroll { follow_focus: true, .. }));
+    let b = Nav::attach(&mut t, root, back());
+    assert_eq!(a, b);
+    assert_eq!(t.navs.len(), 1);
+    assert!(t.navs[b].has_back);
+}
+
+#[test]
+fn directions_move_the_cursor_and_stop_at_the_ends() {
+    let mut t = Tree::new();
+    let (root, bs) = column(&mut t, 3);
+    let nav = attached(&mut t, root, Opts::default());
+    assert_eq!(Nav::handle(&mut t, nav, Action::Up), Outcome::Ignored);
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Moved(bs[1]));
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Moved(bs[2]));
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Ignored);
+    assert_eq!(t.focus, Some(bs[2]));
+}
+
+#[test]
+fn disabled_and_hidden_rows_are_stepped_over() {
+    let mut t = Tree::new();
+    let (root, bs) = column(&mut t, 3);
+    let nav = attached(&mut t, root, Opts::default());
+    if let Kind::Button { disabled, .. } = &mut t.m(bs[1]).kind {
+        *disabled = true;
+    }
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Moved(bs[2]));
+    t.focus = Some(bs[0]);
+    t.set_visible(bs[2], false);
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Ignored);
+}
+
+#[test]
+fn explicit_rows_give_a_grid() {
+    let mut t = Tree::new();
+    let (root, bs) = column(&mut t, 5);
+    let order = vec![vec![bs[0], bs[1]], vec![bs[2]], vec![bs[3], bs[4]]];
+    let nav = attached(&mut t, root, Opts { order, ..Default::default() });
+    assert_eq!(Nav::handle(&mut t, nav, Action::Right), Outcome::Moved(bs[1]));
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Moved(bs[2]), "a shorter row takes the nearest column");
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Moved(bs[3]));
+    assert_eq!(Nav::handle(&mut t, nav, Action::Right), Outcome::Moved(bs[4]));
+    assert_eq!(Nav::handle(&mut t, nav, Action::Up), Outcome::Moved(bs[2]));
+}
+
+#[test]
+fn back_is_reported_only_when_the_page_has_a_handler_and_is_on_screen() {
+    let mut t = Tree::new();
+    let (root, _) = column(&mut t, 2);
+    let nav = attached(&mut t, root, back());
+    assert_eq!(Nav::handle(&mut t, nav, Action::Back), Outcome::Back);
+    t.set_visible(root, false);
+    assert_eq!(Nav::handle(&mut t, nav, Action::Back), Outcome::Ignored, "a hidden page does not consume back");
+
+    let mut t = Tree::new();
+    let (root, _) = column(&mut t, 2);
+    let nav = attached(&mut t, root, Opts::default());
+    assert_eq!(Nav::handle(&mut t, nav, Action::Back), Outcome::Ignored, "no handler leaves back to the host");
+}
+
+#[test]
+fn accept_activates_the_focused_button_but_not_a_disabled_one() {
+    let mut t = Tree::new();
+    let (root, bs) = column(&mut t, 2);
+    let nav = attached(&mut t, root, Opts::default());
+    assert_eq!(Nav::handle(&mut t, nav, Action::Accept), Outcome::Activated(bs[0]));
+    if let Kind::Button { disabled, .. } = &mut t.m(bs[0]).kind {
+        *disabled = true;
+    }
+    assert_eq!(Nav::handle(&mut t, nav, Action::Accept), Outcome::Ignored);
+}
+
+#[test]
+fn left_right_on_a_slider_adjusts_it_and_up_down_leave_it() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let v = t.add(Some(root), Kind::VBox { sep: 0.0 });
+    let s = t.add(Some(v), Kind::Slider { value: 0.5, min: 0.0, max: 1.0, step: 0.0, editable: true });
+    t.m(s).min = [100.0, 20.0];
+    let b = t.row_button(v, "BACK");
+    let nav = attached(&mut t, root, Opts::default());
+    assert_eq!(t.focus, Some(s));
+    assert_eq!(Nav::handle(&mut t, nav, Action::Right), Outcome::Adjusted(s, 0.55));
+    for _ in 0..40 {
+        Nav::handle(&mut t, nav, Action::Left);
+    }
+    assert!(matches!(t.n(s).kind, Kind::Slider { value, .. } if value == 0.0), "clamped at the minimum");
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Moved(b));
+}
+
+#[test]
+fn a_page_behind_a_modal_is_deaf_and_the_modal_is_not() {
+    let mut t = Tree::new();
+    let (root, bs) = column(&mut t, 3);
+    let nav = attached(&mut t, root, back());
+    assert!(!input_blocked(&t, root));
+
+    let modal = page(&mut t);
+    let ok = t.row_button(modal, "OK");
+    let modal_nav = attached(&mut t, modal, back());
+    t.focus = Some(bs[0]);
+    t.modals.push(modal);
+
+    assert!(input_blocked(&t, root), "a page behind an open modal ignores menu input");
+    assert!(!input_blocked(&t, ok) && !input_blocked(&t, modal), "the modal's own widgets keep theirs");
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Ignored);
+    assert_eq!(Nav::handle(&mut t, nav, Action::Back), Outcome::Ignored);
+    assert_eq!(t.focus, Some(bs[0]), "the cursor stays behind the modal");
+
+    t.focus = Some(ok);
+    assert_eq!(Nav::handle(&mut t, modal_nav, Action::Back), Outcome::Back);
+
+    t.queue_free(modal);
+    assert!(!input_blocked(&t, root), "a modal on its way out no longer blocks");
+}
+
+#[test]
+fn back_on_a_text_field_stops_typing_first_then_leaves() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let v = t.add(Some(root), Kind::VBox { sep: 0.0 });
+    let f = t.add(Some(v), Kind::TextField { text: String::new() });
+    t.m(f).min = [100.0, 20.0];
+    let b = t.row_button(v, "NEXT");
+    let nav = attached(&mut t, root, back());
+    assert_eq!(Nav::handle(&mut t, nav, Action::Accept), Outcome::StartedTyping(f));
+    assert!(input_blocked(&t, root), "blocked while the player is typing");
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Ignored);
+    assert_eq!(Nav::handle(&mut t, nav, Action::Back), Outcome::StoppedTyping(f));
+    assert_eq!(t.focus, Some(f), "the cursor stays on the field");
+    assert_eq!(Nav::handle(&mut t, nav, Action::Back), Outcome::Back, "a second Back, merely resting on the field, leaves");
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Moved(b));
+}
+
+#[test]
+fn an_empty_card_list_hands_the_opening_cursor_to_back() {
+    let mut t = Tree::new();
+    let (root, bs) = column(&mut t, 2);
+    let cards = t.add(Some(root), Kind::Control);
+    let nav = attached(&mut t, root, Opts { first: Some(cards), ..Default::default() });
+    assert_eq!(t.navs[nav].first, Some(bs[0]));
+    assert_eq!(t.focus, Some(bs[0]));
+}
+
+#[test]
+fn showing_a_page_again_regrabs_its_first_widget() {
+    let mut t = Tree::new();
+    let (root, bs) = column(&mut t, 2);
+    let nav = attached(&mut t, root, Opts::default());
+    t.focus = Some(bs[1]);
+    t.set_visible(root, false);
+    assert_eq!(t.focus, None, "hiding the page drops the cursor");
+    Nav::update(&mut t, nav);
+    assert_eq!(t.focus, None);
+    t.set_visible(root, true);
+    Nav::update(&mut t, nav);
+    assert_eq!(t.focus, Some(bs[0]));
+}
+
+#[test]
+fn a_page_in_a_hidden_layer_is_off_screen_but_in_the_control_chain() {
+    let mut t = Tree::new();
+    let layer = t.add(None, Kind::Layer);
+    let root = t.add(Some(layer), Kind::Control);
+    let b = t.row_button(root, "A");
+    t.set_visible(layer, false);
+    assert!(t.control_visible(b) && !t.on_screen(b));
+    let nav = Nav::attach(&mut t, root, Opts { no_grab: true, ..Default::default() });
+    Nav::update(&mut t, nav);
+    assert_eq!(t.focus, None, "no_grab keeps a parked page from stealing the cursor");
+    assert_eq!(Nav::handle(&mut t, nav, Action::Down), Outcome::Ignored);
+}
+
+#[test]
+fn moving_onto_a_row_below_the_fold_scrolls_it_into_view() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let s = t.add(Some(root), Kind::Scroll { follow_focus: false, scroll_y: 0.0 });
+    t.full_rect(s);
+    let v = t.add(Some(s), Kind::VBox { sep: 0.0 });
+    let bs: Vec<NodeId> = (0..10).map(|_| {
+        let b = t.row_button(v, "X");
+        t.m(b).min = [10.0, 30.0];
+        b
+    }).collect();
+    let nav = Nav::attach(&mut t, root, Opts::default());
+    t.layout(root, Rect::new(0.0, 0.0, 100.0, 100.0), &font());
+    Nav::update(&mut t, nav);
+    for _ in 0..5 {
+        Nav::handle(&mut t, nav, Action::Down);
+        if std::mem::take(&mut t.dirty_layout) {
+            t.layout(root, Rect::new(0.0, 0.0, 100.0, 100.0), &font());
+        }
+    }
+    let r = t.n(bs[5]).rect;
+    assert!(r.y >= 0.0 && r.bottom() <= 100.0, "the focused row is inside the viewport: {r:?}");
+}
+
+#[test]
+fn anchors_grow_and_full_rect() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let c = t.add(Some(root), Kind::Control);
+    {
+        let n = t.m(c);
+        n.anchors = [1.0, 1.0, 1.0, 1.0];
+        n.offsets = [-10.0, -10.0, 0.0, 0.0];
+        n.min = [30.0, 20.0];
+        n.grow = [Grow::Begin, Grow::Both];
+    }
+    t.layout(root, Rect::new(0.0, 0.0, 200.0, 100.0), &font());
+    assert_eq!(t.n(c).rect, Rect::new(170.0, 85.0, 30.0, 20.0));
+}
+
+fn build_list(t: &mut Tree) -> NodeId {
+    let (root, bs) = column(t, 4);
+    t.title(root, "list");
+    Nav::attach(t, root, Opts { first: Some(bs[1]), has_back: true, ..Default::default() });
+    root
+}
+
+fn build_settings(t: &mut Tree) -> NodeId {
+    let root = page(t);
+    let v = t.add(Some(root), Kind::VBox { sep: 4.0 });
+    let s = t.add(Some(v), Kind::Scroll { follow_focus: false, scroll_y: 0.0 });
+    let inner = t.add(Some(s), Kind::VBox { sep: 0.0 });
+    for _ in 0..3 {
+        let sl = t.add(Some(inner), Kind::Slider { value: 0.5, min: 0.0, max: 1.0, step: 0.1, editable: true });
+        t.m(sl).min = [100.0, 20.0];
+    }
+    let field = t.add(Some(inner), Kind::TextField { text: String::new() });
+    t.m(field).min = [100.0, 20.0];
+    let row = t.add(Some(v), Kind::HBox { sep: 4.0 });
+    let a = t.button(row, "apply");
+    let b = t.button(row, "back");
+    Nav::attach(t, root, Opts { has_back: true, order: vec![vec![a, b]], ..Default::default() });
+    root
+}
+
+fn build_grid(t: &mut Tree) -> NodeId {
+    let (root, bs) = column(t, 4);
+    Nav::attach(t, root, Opts { has_back: true, order: vec![vec![bs[0], bs[1]], vec![bs[2], bs[3]]], ..Default::default() });
+    root
+}
+
+#[test]
+fn every_registered_page_is_navigable() {
+    let pages = [
+        PageDef { id: "list", build: build_list },
+        PageDef { id: "grid", build: build_grid },
+    ];
+    assert_eq!(verify_pages(&pages, &font()), Vec::<String>::new());
+}
+
+#[test]
+fn the_harness_flags_a_page_that_leaves_a_widget_unreachable() {
+    let pages = [PageDef { id: "settings", build: build_settings }];
+    let problems = verify_pages(&pages, &font());
+    assert!(problems.iter().any(|p| p.contains("cannot be reached")), "sliders left out of the explicit order are reported: {problems:?}");
+}
+
+#[test]
+fn the_harness_flags_a_page_with_no_nav() {
+    fn bare(t: &mut Tree) -> NodeId {
+        column(t, 1).0
+    }
+    assert_eq!(verify_pages(&[PageDef { id: "bare", build: bare }], &font()), vec!["bare: no nav attached".to_string()]);
+}
+
+#[test]
+fn first_focusable_skips_dying_hidden_and_disabled() {
+    let mut t = Tree::new();
+    let (root, bs) = column(&mut t, 4);
+    t.queue_free(bs[0]);
+    t.set_visible(bs[1], false);
+    if let Kind::Button { disabled, .. } = &mut t.m(bs[2]).kind {
+        *disabled = true;
+    }
+    let nav = Nav::attach(&mut t, root, Opts::default());
+    assert_eq!(first_focusable(&t, root), Some(bs[3]));
+    assert!(check_navigable(&mut t, nav).is_empty());
+}

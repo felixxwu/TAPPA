@@ -1,0 +1,534 @@
+//! The page tree and Godot's container layout for the subset the menus use, resolved to exact rectangles.
+
+use crate::text::FontMetrics;
+use crate::theme::{self, BoxStyle, Color};
+
+pub type NodeId = usize;
+pub type Vec2 = [f32; 2];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    pub fn new(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect { x, y, w, h }
+    }
+    pub fn right(&self) -> f32 {
+        self.x + self.w
+    }
+    pub fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
+    pub fn center(&self) -> Vec2 {
+        [self.x + self.w / 2.0, self.y + self.h / 2.0]
+    }
+    pub fn contains(&self, p: Vec2) -> bool {
+        p[0] >= self.x && p[0] < self.right() && p[1] >= self.y && p[1] < self.bottom()
+    }
+    pub fn intersect(&self, o: &Rect) -> Rect {
+        let (x, y) = (self.x.max(o.x), self.y.max(o.y));
+        Rect::new(x, y, (self.right().min(o.right()) - x).max(0.0), (self.bottom().min(o.bottom()) - y).max(0.0))
+    }
+    fn inset(&self, m: [f32; 4]) -> Rect {
+        Rect::new(self.x + m[0], self.y + m[1], self.w - m[0] - m[2], self.h - m[1] - m[3])
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Align {
+    Fill,
+    Begin,
+    Center,
+    End,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Grow {
+    Begin,
+    End,
+    Both,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Focus {
+    None,
+    All,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    Control,
+    ColorRect,
+    VBox { sep: f32 },
+    HBox { sep: f32 },
+    Margin([f32; 4]),
+    Panel,
+    Center,
+    Scroll { follow_focus: bool, scroll_y: f32 },
+    Label { text: String, mult: u32, wrap: bool, center: bool },
+    Button { text: String, disabled: bool, mult: u32 },
+    Slider { value: f32, min: f32, max: f32, step: f32, editable: bool },
+    TextField { text: String },
+    Layer,
+}
+
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub kind: Kind,
+    pub name: String,
+    pub parent: Option<NodeId>,
+    pub children: Vec<NodeId>,
+    pub visible: bool,
+    pub dying: bool,
+    pub min: Vec2,
+    pub h_align: Align,
+    pub v_align: Align,
+    pub h_expand: bool,
+    pub v_expand: bool,
+    pub ratio: f32,
+    pub anchors: [f32; 4],
+    pub offsets: [f32; 4],
+    pub grow: [Grow; 2],
+    pub focus: Focus,
+    pub skip_nav: bool,
+    pub style: Option<BoxStyle>,
+    pub focus_style: Option<BoxStyle>,
+    pub color: Color,
+    pub rect: Rect,
+}
+
+impl Node {
+    fn new(kind: Kind) -> Node {
+        let color = match kind {
+            Kind::ColorRect => theme::BLACK,
+            _ => theme::INK,
+        };
+        Node {
+            kind,
+            name: String::new(),
+            parent: None,
+            children: vec![],
+            visible: true,
+            dying: false,
+            min: [0.0; 2],
+            h_align: Align::Fill,
+            v_align: Align::Fill,
+            h_expand: false,
+            v_expand: false,
+            ratio: 1.0,
+            anchors: [0.0; 4],
+            offsets: [0.0; 4],
+            grow: [Grow::End; 2],
+            focus: Focus::None,
+            skip_nav: false,
+            style: None,
+            focus_style: None,
+            color,
+            rect: Rect::default(),
+        }
+    }
+
+    pub fn is_widget(&self) -> bool {
+        matches!(self.kind, Kind::Button { .. } | Kind::Slider { .. } | Kind::TextField { .. })
+    }
+
+    pub fn disabled(&self) -> bool {
+        match self.kind {
+            Kind::Button { disabled, .. } => disabled,
+            Kind::Slider { editable, .. } => !editable,
+            _ => false,
+        }
+    }
+
+    /// What `menu_flow.gd` -> `boxes` calls it: the text for a label or button, else the Godot class.
+    pub fn box_name(&self) -> String {
+        match &self.kind {
+            Kind::Label { text, .. } | Kind::Button { text, .. } => text.clone(),
+            Kind::Control | Kind::Layer => "Control".into(),
+            Kind::ColorRect => "ColorRect".into(),
+            Kind::VBox { .. } => "VBoxContainer".into(),
+            Kind::HBox { .. } => "HBoxContainer".into(),
+            Kind::Margin(_) => "MarginContainer".into(),
+            Kind::Panel => "PanelContainer".into(),
+            Kind::Center => "CenterContainer".into(),
+            Kind::Scroll { .. } => "ScrollContainer".into(),
+            Kind::Slider { .. } => "HSlider".into(),
+            Kind::TextField { .. } => "LineEdit".into(),
+        }
+    }
+
+    pub fn panel_style(&self) -> BoxStyle {
+        self.style.unwrap_or_else(|| theme::shadowed(theme::panel_box(1.0, theme::PANEL_PAD)))
+    }
+}
+
+/// Every node of the UI, pages and modals alike, plus what the viewport owns: the focused node and whether it is being typed into.
+#[derive(Default)]
+pub struct Tree {
+    pub nodes: Vec<Node>,
+    pub focus: Option<NodeId>,
+    pub editing: bool,
+    pub modals: Vec<NodeId>,
+    pub navs: Vec<crate::nav::Nav>,
+    pub dirty_layout: bool,
+}
+
+impl Tree {
+    pub fn new() -> Tree {
+        Tree::default()
+    }
+
+    pub fn add(&mut self, parent: Option<NodeId>, kind: Kind) -> NodeId {
+        let id = self.nodes.len();
+        let mut n = Node::new(kind);
+        n.parent = parent;
+        self.nodes.push(n);
+        if let Some(p) = parent {
+            self.nodes[p].children.push(id);
+        }
+        id
+    }
+
+    pub fn n(&self, id: NodeId) -> &Node {
+        &self.nodes[id]
+    }
+    pub fn m(&mut self, id: NodeId) -> &mut Node {
+        &mut self.nodes[id]
+    }
+
+    pub fn label(&mut self, parent: NodeId, text: &str, role: theme::Role) -> NodeId {
+        let id = self.add(Some(parent), Kind::Label { text: theme::caps(text), mult: theme::BODY, wrap: false, center: false });
+        self.m(id).color = theme::role_color(role);
+        id
+    }
+
+    pub fn title(&mut self, parent: NodeId, text: &str) -> NodeId {
+        let id = self.label(parent, text, theme::Role::Ink);
+        if let Kind::Label { mult, center, .. } = &mut self.m(id).kind {
+            *mult = theme::TITLE;
+            *center = true;
+        }
+        id
+    }
+
+    /// A menu button: uppercased, the fixed row height and minimum width, not yet focusable until a nav attaches.
+    pub fn button(&mut self, parent: NodeId, text: &str) -> NodeId {
+        let id = self.add(Some(parent), Kind::Button { text: theme::caps(text), disabled: false, mult: theme::BODY });
+        self.m(id).min = [theme::BUTTON_MIN_W as f32, theme::MENU_ROW_H as f32];
+        id
+    }
+
+    pub fn row_button(&mut self, parent: NodeId, text: &str) -> NodeId {
+        self.add(Some(parent), Kind::Button { text: text.to_string(), disabled: false, mult: theme::BODY })
+    }
+
+    pub fn set_text(&mut self, id: NodeId, new: &str) {
+        match &mut self.m(id).kind {
+            Kind::Label { text, .. } | Kind::Button { text, .. } | Kind::TextField { text } => *text = new.to_string(),
+            _ => {}
+        }
+    }
+
+    pub fn set_visible(&mut self, id: NodeId, v: bool) {
+        self.m(id).visible = v;
+        if let Some(f) = self.focus {
+            if !self.control_visible(f) {
+                self.focus = None;
+                self.editing = false;
+            }
+        }
+    }
+
+    pub fn queue_free(&mut self, id: NodeId) {
+        self.m(id).dying = true;
+        if let Some(f) = self.focus {
+            if self.in_dying_subtree(f) {
+                self.focus = None;
+                self.editing = false;
+            }
+        }
+    }
+
+    /// Modals that are up (not freed, not hidden), the oldest first.
+    pub fn modal_open(&self) -> Option<NodeId> {
+        self.modals.iter().copied().find(|&m| !self.in_dying_subtree(m) && self.n(m).visible)
+    }
+
+    /// Is the player typing into a text field right now? A field the cursor merely rests on does not count.
+    pub fn is_text_editing(&self) -> bool {
+        self.editing && self.focus.is_some_and(|f| matches!(self.n(f).kind, Kind::TextField { .. }))
+    }
+
+    pub fn in_dying_subtree(&self, id: NodeId) -> bool {
+        self.ancestors(id).any(|a| self.n(a).dying)
+    }
+
+    /// `id` then each parent up to the root.
+    pub fn ancestors(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        std::iter::successors(Some(id), move |&i| self.n(i).parent)
+    }
+
+    pub fn is_ancestor_of(&self, anc: NodeId, id: NodeId) -> bool {
+        id != anc && self.ancestors(id).any(|a| a == anc)
+    }
+
+    /// Visible by the control chain only: a hidden `Layer` above it does not count, as in Godot.
+    pub fn control_visible(&self, id: NodeId) -> bool {
+        self.ancestors(id).all(|a| self.n(a).visible || matches!(self.n(a).kind, Kind::Layer))
+    }
+
+    /// Visible by every ancestor, layers included: actually on screen.
+    pub fn on_screen(&self, id: NodeId) -> bool {
+        self.ancestors(id).all(|a| self.n(a).visible)
+    }
+
+    /// Descendants of `root` (not `root` itself) in tree order.
+    pub fn descendants(&self, root: NodeId) -> Vec<NodeId> {
+        let mut out = vec![];
+        let mut stack: Vec<NodeId> = self.n(root).children.iter().rev().copied().collect();
+        while let Some(i) = stack.pop() {
+            out.push(i);
+            stack.extend(self.n(i).children.iter().rev());
+        }
+        out
+    }
+
+    /// Every visible node under `root` as `(name, rect)`, in tree order, the way `menu_flow.gd` -> `boxes` lists them.
+    pub fn boxes(&self, root: NodeId) -> Vec<(String, Rect)> {
+        let mut out = vec![];
+        let mut stack = vec![root];
+        while let Some(i) = stack.pop() {
+            if !self.n(i).visible {
+                continue;
+            }
+            out.push((self.n(i).box_name(), self.n(i).rect));
+            stack.extend(self.n(i).children.iter().rev());
+        }
+        out
+    }
+
+    fn visible_children(&self, id: NodeId) -> Vec<NodeId> {
+        self.n(id).children.iter().copied().filter(|&c| self.n(c).visible).collect()
+    }
+
+    pub fn min_size(&self, id: NodeId, font: &FontMetrics) -> Vec2 {
+        let n = self.n(id);
+        let kids = self.visible_children(id);
+        let inner: Vec2 = match &n.kind {
+            Kind::Control | Kind::ColorRect | Kind::Layer | Kind::Slider { .. } | Kind::TextField { .. } => [0.0; 2],
+            Kind::VBox { sep } | Kind::HBox { sep } => {
+                let vertical = matches!(n.kind, Kind::VBox { .. });
+                let (a, c) = if vertical { (1, 0) } else { (0, 1) };
+                let mut m = [0.0f32; 2];
+                for &k in &kids {
+                    let s = self.min_size(k, font);
+                    m[a] += s[a];
+                    m[c] = m[c].max(s[c]);
+                }
+                m[a] += sep * kids.len().saturating_sub(1) as f32;
+                m
+            }
+            Kind::Margin(mg) => add(self.largest_child(&kids, font), [mg[0] + mg[2], mg[1] + mg[3]]),
+            Kind::Panel => add(self.largest_child(&kids, font), n.panel_style().min_size()),
+            Kind::Center => self.largest_child(&kids, font),
+            Kind::Scroll { .. } => [self.largest_child(&kids, font)[0], 0.0],
+            Kind::Label { text, mult, wrap, .. } => {
+                if *wrap {
+                    let w = n.rect.w;
+                    let lines = if w > 0.0 { font.wrap(text, *mult, w).len() } else { 1 };
+                    [0.0, font.height(*mult) * lines as f32]
+                } else {
+                    [font.width(text, *mult), font.height(*mult)]
+                }
+            }
+            Kind::Button { text, mult, .. } => {
+                let m = theme::btn_box(theme::BLACK, false).min_size();
+                [font.width(text, *mult) + m[0], font.height(*mult) + m[1]]
+            }
+        };
+        [inner[0].max(n.min[0]), inner[1].max(n.min[1])]
+    }
+
+    fn largest_child(&self, kids: &[NodeId], font: &FontMetrics) -> Vec2 {
+        kids.iter().fold([0.0; 2], |m, &k| {
+            let s = self.min_size(k, font);
+            [m[0].max(s[0]), m[1].max(s[1])]
+        })
+    }
+
+    /// Lays out `root` to fill `area`, then every descendant by its parent's rules.
+    pub fn layout(&mut self, root: NodeId, area: Rect, font: &FontMetrics) {
+        self.place(root, area, font);
+    }
+
+    fn place(&mut self, id: NodeId, r: Rect, font: &FontMetrics) {
+        self.m(id).rect = r;
+        let kids = self.visible_children(id);
+        match self.n(id).kind.clone() {
+            Kind::Control | Kind::Layer => {
+                for k in kids {
+                    let kr = self.anchored(k, r, font);
+                    self.place(k, kr, font);
+                }
+            }
+            Kind::VBox { sep } => self.place_box(&kids, r, sep, true, font),
+            Kind::HBox { sep } => self.place_box(&kids, r, sep, false, font),
+            Kind::Margin(m) => self.fit_all(&kids, r.inset(m), font),
+            Kind::Panel => {
+                let m = self.n(id).panel_style().margin;
+                self.fit_all(&kids, r.inset(m), font)
+            }
+            Kind::Center => {
+                for k in kids {
+                    let s = self.min_size(k, font);
+                    let kr = Rect::new(r.x + ((r.w - s[0]) / 2.0).floor(), r.y + ((r.h - s[1]) / 2.0).floor(), s[0], s[1]);
+                    self.place(k, kr, font);
+                }
+            }
+            Kind::Scroll { scroll_y, .. } => {
+                for k in kids {
+                    let s = self.min_size(k, font);
+                    let h = r.h.max(s[1]);
+                    let sy = scroll_y.clamp(0.0, (h - r.h).max(0.0));
+                    if let Kind::Scroll { scroll_y, .. } = &mut self.m(id).kind {
+                        *scroll_y = sy;
+                    }
+                    self.place(k, Rect::new(r.x, r.y - sy, r.w.max(s[0]), h), font);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn fit_all(&mut self, kids: &[NodeId], r: Rect, font: &FontMetrics) {
+        for &k in kids {
+            let kr = self.fit(k, r, font);
+            self.place(k, kr, font);
+        }
+    }
+
+    /// Godot's `fit_child_in_rect`: fill or shrink-and-align the child inside `r`, never below its minimum size.
+    fn fit(&self, k: NodeId, r: Rect, font: &FontMetrics) -> Rect {
+        let n = self.n(k);
+        let s = self.min_size(k, font);
+        let axis = |start: f32, avail: f32, min: f32, a: Align| -> (f32, f32) {
+            let size = if a == Align::Fill { avail.max(min) } else { min };
+            let off = match a {
+                Align::Center => (avail - size) / 2.0,
+                Align::End => avail - size,
+                _ => 0.0,
+            };
+            (start + off, size)
+        };
+        let (x, w) = axis(r.x, r.w, s[0], n.h_align);
+        let (y, h) = axis(r.y, r.h, s[1], n.v_align);
+        Rect::new(x, y, w, h)
+    }
+
+    fn anchored(&self, k: NodeId, parent: Rect, font: &FontMetrics) -> Rect {
+        let n = self.n(k);
+        let s = self.min_size(k, font);
+        let (a, o) = (n.anchors, n.offsets);
+        let (l, t) = (parent.x + parent.w * a[0] + o[0], parent.y + parent.h * a[1] + o[1]);
+        let (rr, b) = (parent.x + parent.w * a[2] + o[2], parent.y + parent.h * a[3] + o[3]);
+        let span = |lo: f32, hi: f32, min: f32, g: Grow| -> (f32, f32) {
+            if hi - lo >= min {
+                return (lo, hi - lo);
+            }
+            match g {
+                Grow::End => (lo, min),
+                Grow::Begin => (hi - min, min),
+                Grow::Both => ((lo + hi) / 2.0 - min / 2.0, min),
+            }
+        };
+        let (x, w) = span(l, rr, s[0], n.grow[0]);
+        let (y, h) = span(t, b, s[1], n.grow[1]);
+        Rect::new(x, y, w, h)
+    }
+
+    /// Godot's `BoxContainer` resort: minimums first, the leftover shared among expanding children by ratio (children that would end below their minimum keep it).
+    fn place_box(&mut self, kids: &[NodeId], r: Rect, sep: f32, vertical: bool, font: &FontMetrics) {
+        let axis = if vertical { 1 } else { 0 };
+        let mins: Vec<f32> = kids.iter().map(|&k| self.min_size(k, font)[axis]).collect();
+        let expand: Vec<bool> = kids.iter().map(|&k| if vertical { self.n(k).v_expand } else { self.n(k).h_expand }).collect();
+        let ratio: Vec<f32> = kids.iter().map(|&k| self.n(k).ratio).collect();
+        let total = if vertical { r.h } else { r.w };
+        let mut avail = total - sep * kids.len().saturating_sub(1) as f32;
+        let mut ratio_sum = 0.0;
+        for i in 0..kids.len() {
+            if expand[i] {
+                ratio_sum += ratio[i];
+            } else {
+                avail -= mins[i];
+            }
+        }
+        let mut pinned = vec![false; kids.len()];
+        loop {
+            let mut done = true;
+            for i in 0..kids.len() {
+                if expand[i] && !pinned[i] && avail * ratio[i] / ratio_sum < mins[i] {
+                    avail -= mins[i];
+                    ratio_sum -= ratio[i];
+                    pinned[i] = true;
+                    done = false;
+                }
+            }
+            if done {
+                break;
+            }
+        }
+        let mut at = if vertical { r.y } else { r.x };
+        for (i, &k) in kids.iter().enumerate() {
+            let size = if !expand[i] || pinned[i] { mins[i] } else { avail * ratio[i] / ratio_sum };
+            let cell = if vertical { Rect::new(r.x, at, r.w, size) } else { Rect::new(at, r.y, size, r.h) };
+            let mut kr = self.fit(k, cell, font);
+            if vertical {
+                kr.h = size.max(mins[i]);
+            } else {
+                kr.w = size.max(mins[i]);
+            }
+            self.place(k, kr, font);
+            at += size + sep;
+        }
+    }
+
+    pub fn full_rect(&mut self, id: NodeId) {
+        self.m(id).anchors = [0.0, 0.0, 1.0, 1.0];
+    }
+
+    /// Scrolls the nearest following `Scroll` ancestors just far enough to show `id`, then relays out is the caller's job.
+    pub fn reveal(&mut self, id: NodeId) -> bool {
+        let target = self.n(id).rect;
+        let mut moved = false;
+        let mut cur = self.n(id).parent;
+        while let Some(s) = cur {
+            if let Kind::Scroll { follow_focus: true, scroll_y } = self.n(s).kind {
+                let view = self.n(s).rect;
+                let delta = if target.y < view.y {
+                    target.y - view.y
+                } else if target.bottom() > view.bottom() {
+                    target.bottom() - view.bottom()
+                } else {
+                    0.0
+                };
+                if delta != 0.0 {
+                    if let Kind::Scroll { scroll_y: sy, .. } = &mut self.m(s).kind {
+                        *sy = (scroll_y + delta).max(0.0);
+                    }
+                    moved = true;
+                }
+            }
+            cur = self.n(s).parent;
+        }
+        moved
+    }
+}
+
+fn add(a: Vec2, b: Vec2) -> Vec2 {
+    [a[0] + b[0], a[1] + b[1]]
+}

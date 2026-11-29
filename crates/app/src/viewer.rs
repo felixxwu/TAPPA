@@ -15,7 +15,8 @@ use render::post::Grade;
 use render::{props, Beacons, PropsSource};
 use render::{Assets, Camera, Config, Gpu, Instance, Material, MeshSource, Pipe, Renderer, TerrainLevel, Vertex};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use game::Game;
 
 const LEVEL: &str = "hafren_5km";
 const LOG_CLEAR_M: f32 = 7.0;
@@ -353,6 +354,7 @@ fn building_rows(head: &Value, bake: &LevelBake) -> Option<[[f32; 4]; 3]> {
 
 struct Layout {
     levels: BTreeMap<i64, usize>,
+    vertex_counts: Vec<usize>,
     terrain_ids: Vec<u32>,
     mesh_ids: Vec<u32>,
     tufts: Vec<Option<usize>>,
@@ -429,7 +431,8 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
         layers: (first_sheet..textures.len()).collect(),
     };
     a.textures = textures;
-    Ok((a, Layout { levels, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed }))
+    let vertex_counts = a.terrain.iter().map(|t| t.vertex_count as usize).collect();
+    Ok((a, Layout { levels, vertex_counts, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed }))
 }
 
 fn chunk_origin(c: &Chunk) -> [f32; 2] {
@@ -489,6 +492,9 @@ pub struct World {
     footprint: [f32; 2],
     wheels: Vec<([f32; 3], f32, f32)>,
     fx_tick: Option<usize>,
+    game_fx: Option<(i64, [f32; 12])>,
+    game_terrain: HashSet<u64>,
+    clip: [f32; 2],
     sample: usize,
     row: i64,
 }
@@ -512,7 +518,9 @@ impl World {
         let wheels = render::effects::wheel_layout(&inp.car);
         renderer.set_effects();
         let live = Live::new(renderer.instance_capacity());
-        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, wheels, fx_tick: None, sample: usize::MAX, row: -2 })
+        let path = &inp.path.camera;
+        let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
+        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, wheels, fx_tick: None, game_fx: None, game_terrain: HashSet::new(), clip, sample: usize::MAX, row: -2 })
     }
 
     pub fn ticks(&self) -> usize {
@@ -560,15 +568,20 @@ fn tuft_of(inp: &Inputs, layout: &Layout, layer: &str, far: bool) -> Option<usiz
     layout.tufts[i]
 }
 
-fn wanted(inp: &Inputs, layout: &Layout, sample: usize, row: i64) -> HashSet<u64> {
+fn wanted(inp: &Inputs, layout: &Layout, sample: usize, row: i64, ground: Option<&HashSet<u64>>) -> HashSet<u64> {
     let geo = &inp.geo;
     let mut keys = HashSet::new();
     let live = &geo.samples[sample];
     let mids: HashSet<[i64; 2]> = live.chunks.iter().map(|&i| &geo.chunks[i]).filter(|c| c.level == 1).map(|c| c.coord).collect();
-    for &i in &live.chunks {
-        let c = &geo.chunks[i];
-        if c.level <= 2 && !(c.level == 2 && mids.contains(&c.coord)) {
-            keys.insert(TERRAIN | i as u64);
+    match ground {
+        Some(g) => keys.extend(g),
+        None => {
+            for &i in &live.chunks {
+                let c = &geo.chunks[i];
+                if c.level <= 2 && !(c.level == 2 && mids.contains(&c.coord)) {
+                    keys.insert(TERRAIN | i as u64);
+                }
+            }
         }
     }
     for &i in &live.cover {
@@ -588,13 +601,14 @@ fn wanted(inp: &Inputs, layout: &Layout, sample: usize, row: i64) -> HashSet<u64
     keys
 }
 
-fn want(inp: &Inputs, layout: &Layout, key: u64) -> Want {
+fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), terrain::Chunk>>, key: u64) -> Want {
     let (geo, bake) = (&inp.geo, &inp.bake);
     let at = key & !KIND_MASK;
     let mesh = |m: usize| layout.mesh_ids[m];
     let rows12 = |f: &[f32]| [[f[0], f[1], f[2], f[3]], [f[4], f[5], f[6], f[7]], [f[8], f[9], f[10], f[11]]];
     let inst = |rows, mesh_id, draw_distance, custom| Instance { rows, mesh_id, draw_distance, lod_range: 0.0, custom };
     match key & KIND_MASK {
+        TERRAIN if chunks.is_some() => chunks.and_then(|c| game_terrain(layout, c, at)).unwrap_or_else(|| Want { instance: bytemuck::Zeroable::zeroed(), terrain: None }),
         TERRAIN => {
             let c = &geo.chunks[at as usize];
             let level = layout.levels[&c.level];
@@ -620,6 +634,57 @@ fn want(inp: &Inputs, layout: &Layout, key: u64) -> Want {
     }
 }
 
+const COORD_BIAS: i64 = 1 << 19;
+
+fn ground_key(level: u8, coord: [i64; 2], stitch: i64) -> u64 {
+    TERRAIN | (level as u64) << 48 | ((stitch & 0xFF) as u64) << 40 | ((coord[0] + COORD_BIAS) as u64 & 0xFFFFF) << 20 | ((coord[1] + COORD_BIAS) as u64 & 0xFFFFF)
+}
+
+fn ground_of(at: u64) -> (u8, [i64; 2]) {
+    let c = |shift: u32| (at >> shift & 0xFFFFF) as i64 - COORD_BIAS;
+    ((at >> 48 & 0x3) as u8, [c(20), c(0)])
+}
+
+/// The streamer's near, mid and far chunks as live-set keys; a far chunk under a mid one at the same coord is left out, as in the recorded set.
+fn ground_keys(chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk>, layout: &Layout) -> HashSet<u64> {
+    chunks
+        .iter()
+        .filter(|((level, coord), _)| layout.levels.contains_key(&(*level as i64)) && !(*level == 2 && chunks.contains_key(&(1, *coord))))
+        .map(|((level, coord), c)| ground_key(*level, *coord, c.stitch))
+        .collect()
+}
+
+fn game_terrain(layout: &Layout, chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk>, at: u64) -> Option<Want> {
+    let (level, coord) = ground_of(at);
+    let c = chunks.get(&(level, coord))?;
+    let l = *layout.levels.get(&(level as i64))?;
+    let a = &c.arrays;
+    if a.verts.len() != layout.vertex_counts[l] {
+        return None;
+    }
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for v in &a.verts {
+        lo = [lo[0].min(v[0]), lo[1].min(v[2])];
+        hi = [hi[0].max(v[0]), hi[1].max(v[2])];
+    }
+    let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+    let mut out: Vec<[f32; 4]> = Vec::with_capacity(a.verts.len() * 3);
+    for i in 0..a.verts.len() {
+        let (v, uv, uv2) = (a.verts[i], a.uvs[i], a.uv2s[i]);
+        out.push([v[0] - mid[0], v[1], v[2] - mid[1], uv[0]]);
+        out.push(a.colors[i]);
+        out.push([uv[1], uv2[0], uv2[1], 0.0]);
+    }
+    let rows = translation([c.job.origin[0] + mid[0], -TERRAIN_DROP_M[level as usize], c.job.origin[1] + mid[1]]);
+    let instance = Instance { rows, mesh_id: layout.terrain_ids[l], draw_distance: 1.0e6, lod_range: 0.0, custom: 0.0 };
+    Some(Want { instance, terrain: Some((l, bytemuck::cast_slice(&out).to_vec())) })
+}
+
+fn game_pose(t: &gdcompat::Transform3D) -> [f32; 12] {
+    let (x, y, z) = (t.basis.column(0), t.basis.column(1), t.basis.column(2));
+    [x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, t.origin.x, t.origin.y, t.origin.z]
+}
+
 impl World {
     /// Records one frame of the camera at `tick`, bringing the live set to what the recording had there; `seconds` drives the sway.
     pub fn draw_tick(&mut self, tick: usize, seconds: f32, enc: &mut wgpu::CommandEncoder) {
@@ -628,9 +693,9 @@ impl World {
         let (sample, row) = (self.nearest_sample(eye), self.tree_row(eye));
         let mut changes = Vec::new();
         if sample != self.sample || row != self.row {
-            let keys = wanted(&self.inp, &self.layout, sample, row);
+            let keys = wanted(&self.inp, &self.layout, sample, row, None);
             let (inp, layout) = (&self.inp, &self.layout);
-            changes = self.live.update(&mut self.renderer, &keys, &mut |k| want(inp, layout, k));
+            changes = self.live.update(&mut self.renderer, &keys, &mut |k| want(inp, layout, None, k));
             (self.sample, self.row) = (sample, row);
         }
         self.pose_car(tick);
@@ -640,8 +705,56 @@ impl World {
         self.renderer.frame(&cam, &changes, enc);
     }
 
+    /// Records one frame of what `game` holds: its camera, its car and the ground its streamer has built; the grass, trees and buildings come from the level files around the camera.
+    pub fn draw_game(&mut self, game: &Game, seconds: f32, enc: &mut wgpu::CommandEncoder) {
+        let Some(view) = game.view() else { return self.draw_tick(game.tick_no as usize, seconds, enc) };
+        let (b, o) = (&view.transform.basis, view.transform.origin);
+        let f = [b.column(0).x, b.column(0).y, b.column(0).z, b.column(1).x, b.column(1).y, b.column(1).z, b.column(2).x, b.column(2).y, b.column(2).z, o.x, o.y, o.z, view.fov, self.clip[0], self.clip[1]];
+        let aspect = self.size.0 as f32 / self.size.1 as f32;
+        let (cam, eye) = camera_at(&f, aspect, self.renderer.batch_count());
+        let (sample, row) = (self.nearest_sample(eye), self.tree_row(eye));
+        let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &self.layout));
+        let mut changes = Vec::new();
+        if sample != self.sample || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) {
+            let keys = wanted(&self.inp, &self.layout, sample, row, ground.as_ref());
+            let (inp, layout) = (&self.inp, &self.layout);
+            let chunks = game.streamer.as_ref().map(|s| &s.chunks);
+            changes = self.live.update(&mut self.renderer, &keys, &mut |k| want(inp, layout, chunks, k));
+            (self.sample, self.row) = (sample, row);
+            self.game_terrain = ground.unwrap_or_default();
+        }
+        let pose = game_pose(&game.car.vehicle.transform);
+        self.set_car_pose(pose);
+        self.run_game_effects(game.tick_no, pose);
+        params::set_time(&mut self.params, seconds);
+        self.renderer.set_params(&self.params);
+        self.renderer.frame(&cam, &changes, enc);
+    }
+
+    fn run_game_effects(&mut self, tick: i64, pose: [f32; 12]) {
+        match self.game_fx.replace((tick, pose)) {
+            Some((t0, before)) if tick > t0 && tick - t0 <= 8 => {
+                let dt = (tick - t0) as f32 / 60.0;
+                let wheels = self.wheels_between(&pose, &before, dt);
+                if let Some(fx) = self.renderer.effects_mut() {
+                    fx.fx.update(dt, &wheels, false);
+                }
+            }
+            Some((t0, _)) if tick == t0 => {}
+            _ => {
+                if let Some(fx) = self.renderer.effects_mut() {
+                    fx.fx = render::Effects::new();
+                }
+            }
+        }
+    }
+
     fn pose_car(&mut self, tick: usize) {
         let pose: [f32; 12] = self.inp.path.car_pose[tick.min(self.ticks() - 1) * 12..][..12].try_into().unwrap();
+        self.set_car_pose(pose);
+    }
+
+    fn set_car_pose(&mut self, pose: [f32; 12]) {
         let hit = [pose[9], ground(&self.inp.bake, pose[9], pose[11]), pose[11]];
         let shadow = Shadow::under(&pose, hit, [0.0, 1.0, 0.0], self.footprint, SHADOW_SOFT_M, SHADOW_ALPHA, SHADOW_FADE_M);
         if let Some(car) = self.renderer.car_mut() {
@@ -656,8 +769,12 @@ impl World {
 
     fn wheels_at(&self, tick: usize) -> Vec<render::Wheel> {
         let dt = 1.0 / self.hz() as f32;
-        let (now, before) = (self.car_pose_at(tick), self.car_pose_at(tick.saturating_sub(1)));
-        let (m, m0) = (render::car::pose_matrix(&now), render::car::pose_matrix(&before));
+        self.wheels_between(&self.car_pose_at(tick), &self.car_pose_at(tick.saturating_sub(1)), dt)
+    }
+
+    /// The wheel records for the car at `now`, with velocities from where it was `dt` seconds before at `before`.
+    fn wheels_between(&self, now: &[f32; 12], before: &[f32; 12], dt: f32) -> Vec<render::Wheel> {
+        let (m, m0) = (render::car::pose_matrix(now), render::car::pose_matrix(before));
         let right = m.transform_vector3(Vec3::X);
         self.wheels
             .iter()
@@ -706,6 +823,21 @@ impl World {
         }
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         self.draw_tick(tick, 0.0, &mut enc);
+        gpu.queue.submit([enc.finish()]);
+    }
+
+    /// `settle` for a live game: frames of its current state until every queued upload has landed.
+    pub fn settle_game(&mut self, gpu: &Gpu, game: &Game) {
+        for _ in 0..10_000 {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            self.draw_game(game, 0.0, &mut enc);
+            gpu.queue.submit([enc.finish()]);
+            if self.renderer.pending() == 0 {
+                break;
+            }
+        }
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        self.draw_game(game, 0.0, &mut enc);
         gpu.queue.submit([enc.finish()]);
     }
 

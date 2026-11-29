@@ -210,3 +210,7 @@ touches the network.
 
 A menu change that moves focus or a widget shows up as the first differing line's `focus` or `boxes`; if the
 change was meant, re-bless.
+
+## Rust port (`crates/ui`)
+
+`nav.rs` ports `MenuNav` as `Nav::attach` / `Nav::update` (the deferred and re-show grab) / `Nav::handle(Action)` returning an `Outcome` the host acts on (`Back`, `Activated`, `Adjusted`, ...). Focus order is explicit rows (`Opts::order`), not Godot's spatial search. `input_blocked` and the modal carve-out are `nav::input_blocked` over `Tree::modals`. Not ported: a widget that owns its own left/right (`menu_nav_handles_side`, the CardCarousel), which WP15 needs to add.

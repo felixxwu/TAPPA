@@ -23,8 +23,8 @@ mod native {
             println!("{}", out.to_json());
             return if out.ok { Ok(()) } else { Err(out.detail) };
         }
-        if !args.flag("replay") && args.value("shot").is_none() {
-            return Err("usage: viewer --check=<jolt|jolt_worker|gpu> | --replay [--viewer] [--rec=file] [--car-setup=file] | --shot=<tick>,... [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--label=name] [--software]".into());
+        if !args.flag("replay") && args.value("shot").is_none() && args.value("game-shot").is_none() {
+            return Err("usage: viewer --check=<jolt|jolt_worker|gpu> | --replay [--viewer] [--rec=file] [--car-setup=file] | --shot=<tick>,... | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--label=name] [--software]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -41,6 +41,21 @@ mod native {
         let mut world = World::new(&gpu, inputs, w, h)?;
         let out = PathBuf::from(args.value("out").unwrap_or_else(|| "build/bench-results".into()));
         std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+        if let Some(ticks) = args.value("game-shot") {
+            let d = GameFiles::default();
+            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels) };
+            let mut game = game_loop::load_game(&files).await?;
+            for tick in ticks.split(',').filter_map(|t| t.trim().parse::<usize>().ok()) {
+                while (game.tick_no as usize) < tick && game.tick_replay() {}
+                world.settle_game(&gpu, &game);
+                let rgba = world.renderer.read_color().await;
+                let png = app::shot::encode_png(world.size.0, world.size.1, &rgba);
+                let file = out.join(format!("game-{tick}.png"));
+                std::fs::write(&file, png).map_err(|e| format!("{}: {e}", file.display()))?;
+                println!("wrote {}", file.display());
+            }
+            return Ok(());
+        }
         if let Some(ticks) = args.value("shot") {
             for tick in ticks.split(',').filter_map(|t| t.trim().parse::<usize>().ok()) {
                 world.settle(&gpu, tick);

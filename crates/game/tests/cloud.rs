@@ -1,0 +1,318 @@
+//! The cloud save scenarios from tests/headless (sync, conflicts, auth, deletion) against an in-memory fake Firebase; no network.
+
+use game::cloud::net::{Poller, Raw, Req, Transport};
+use game::cloud::sync::Status;
+use game::cloud::{codec::Config, Cloud, Event, Out};
+use game::profile::Profile;
+use game::save::{MemStore, Store};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+#[derive(Default)]
+struct Server {
+    docs: HashMap<String, Value>,
+    users: Vec<String>,
+    offline: bool,
+    refuse_refresh: bool,
+    log: Vec<(String, String, Option<Value>)>,
+}
+
+struct Fake(Rc<RefCell<Server>>);
+
+fn reply(status: u16, body: Value) -> Result<Raw, String> {
+    Ok(Raw { status, body: body.to_string().into_bytes() })
+}
+
+impl Transport for Fake {
+    fn start(&self, req: Req) -> Poller {
+        let mut s = self.0.borrow_mut();
+        let body: Option<Value> = req.body.as_ref().and_then(|b| serde_json::from_slice(b).ok());
+        s.log.push((req.method.clone(), req.url.clone(), body.clone()));
+        let out = if s.offline { Err("down".to_string()) } else { s.route(&req, body) };
+        let mut out = Some(out);
+        Box::new(move || out.take())
+    }
+}
+
+impl Server {
+    fn route(&mut self, req: &Req, body: Option<Value>) -> Result<Raw, String> {
+        let url = req.url.as_str();
+        if url.contains("accounts:sendOobCode") {
+            return reply(200, json!({}));
+        }
+        if url.contains("accounts:signInWithEmailLink") {
+            let b = body.unwrap();
+            if b["oobCode"] == "bad" {
+                return reply(400, json!({"error": {"message": "INVALID_OOB_CODE"}}));
+            }
+            let email = b["email"].as_str().unwrap().to_string();
+            let uid = format!("uid-{email}");
+            if !self.users.contains(&uid) {
+                self.users.push(uid.clone());
+            }
+            return reply(200, json!({"localId": uid, "idToken": "id", "refreshToken": format!("r-{uid}"), "email": email, "expiresIn": "3600"}));
+        }
+        if url.contains("accounts:delete") {
+            self.users.clear();
+            return reply(200, json!({}));
+        }
+        if url.contains("securetoken") {
+            if self.refuse_refresh {
+                return reply(400, json!({"error": {"message": "TOKEN_EXPIRED"}}));
+            }
+            let form = String::from_utf8(req.body.clone().unwrap()).unwrap();
+            let token = form.split("refresh_token=").nth(1).unwrap().to_string();
+            return reply(200, json!({"id_token": "id2", "refresh_token": token, "user_id": token.trim_start_matches("r-"), "expires_in": "3600"}));
+        }
+        let uid = url.split("/users/").nth(1).unwrap().split('?').next().unwrap().to_string();
+        match req.method.as_str() {
+            "GET" => match self.docs.get(&uid) {
+                Some(d) => reply(200, d.clone()),
+                None => reply(404, json!({})),
+            },
+            "PATCH" => {
+                self.docs.insert(uid, body.unwrap());
+                reply(200, json!({}))
+            }
+            _ => {
+                self.docs.remove(&uid);
+                reply(200, json!({}))
+            }
+        }
+    }
+}
+
+struct Device {
+    cloud: Cloud,
+    profile: Profile,
+    store: Rc<MemStore>,
+    now: f64,
+}
+
+impl Device {
+    fn new(server: &Rc<RefCell<Server>>, config: Config) -> Device {
+        let store = Rc::new(MemStore::default());
+        let mut profile = Profile::default();
+        profile.load_or_new(&*store);
+        let cloud = Cloud::new(Rc::new(Fake(server.clone())), store.clone(), config);
+        Device { cloud, profile, store, now: 1000.0 }
+    }
+
+    fn run(&mut self, seconds: f64) {
+        for _ in 0..(seconds * 10.0) as usize {
+            self.now += 0.1;
+            self.cloud.tick(&mut self.profile, self.now);
+        }
+    }
+
+    fn finish(&mut self, op: game::cloud::net::Op<Out>) -> Out {
+        for _ in 0..600 {
+            self.run(0.1);
+            if let Some(o) = op.take() {
+                return o;
+            }
+        }
+        panic!("operation never finished");
+    }
+
+    fn sign_in(&mut self, email: &str) {
+        let sent = self.cloud.send_sign_in_link(email);
+        assert!(self.finish(sent).ok);
+        let op = self.cloud.sign_in_with_link("code", email);
+        assert!(self.finish(op).ok);
+        self.run(2.0);
+    }
+
+    fn earn(&mut self, cars: usize) {
+        for _ in 0..cars {
+            self.profile.grant_car("fixture", self.now);
+        }
+    }
+
+    fn revision(&self) -> i64 {
+        self.profile.doc["cloud_revision"].as_i64().unwrap_or(0)
+    }
+}
+
+fn setup() -> (Rc<RefCell<Server>>, Device) {
+    let server = Rc::new(RefCell::new(Server::default()));
+    let d = Device::new(&server, Config::new(false, "linux", false));
+    (server, d)
+}
+
+fn remote_profile(server: &Rc<RefCell<Server>>, uid: &str) -> Value {
+    let f = server.borrow().docs[uid]["fields"]["profile"]["stringValue"].as_str().unwrap().to_string();
+    serde_json::from_str(&f).unwrap()
+}
+
+#[test]
+fn first_sign_in_creates_the_document_without_settings() {
+    let (server, mut d) = setup();
+    d.profile.set_setting("volume", json!(0.5), d.now);
+    d.sign_in("a@b.co");
+    assert_eq!(d.cloud.sync_status(), Status::Synced);
+    let blob = remote_profile(&server, "uid-a@b.co");
+    assert!(blob.get("settings").is_none());
+    assert_eq!(d.revision(), 1);
+    assert_eq!(d.profile.get_setting("volume"), Some(&json!(0.5)));
+}
+
+#[test]
+fn progress_uploads_after_the_debounce_with_a_higher_revision() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    d.earn(2);
+    d.run(2.0);
+    assert_eq!(d.revision(), 1);
+    d.run(10.0);
+    assert_eq!(d.revision(), 2);
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 2);
+    assert!(!d.profile.has_unsynced());
+}
+
+#[test]
+fn another_device_adopts_the_cloud_copy() {
+    let (server, mut a) = setup();
+    a.sign_in("a@b.co");
+    a.earn(2);
+    a.run(12.0);
+    let mut b = Device::new(&server, Config::new(false, "linux", false));
+    b.profile.set_setting("volume", json!(0.2), b.now);
+    b.sign_in("a@b.co");
+    assert_eq!(b.profile.doc["cars"].as_array().unwrap().len(), 2);
+    assert_eq!(b.profile.get_setting("volume"), Some(&json!(0.2)));
+    assert!(b.cloud.take_events().contains(&Event::ProfileReplaced));
+}
+
+#[test]
+fn both_sides_moving_raises_a_conflict_that_either_choice_resolves() {
+    let (server, mut a) = setup();
+    a.sign_in("a@b.co");
+    let mut b = Device::new(&server, Config::new(false, "linux", false));
+    b.sign_in("a@b.co");
+    a.earn(2);
+    a.run(12.0);
+    b.earn(3);
+    b.run(12.0);
+    assert_eq!(b.cloud.sync_status(), Status::Conflict);
+    assert!(b.cloud.take_events().iter().any(|e| matches!(e, Event::ConflictDetected(_))));
+
+    let keep = b.cloud.resolve_keep_local();
+    assert!(b.finish(keep).ok);
+    assert!(b.store.get("profile.json.conflict.bak").is_some());
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 3);
+
+    a.earn(1);
+    a.run(12.0);
+    assert_eq!(a.cloud.sync_status(), Status::Conflict);
+    let take = a.cloud.resolve_use_cloud();
+    assert!(a.finish(take).ok);
+    assert_eq!(a.profile.doc["cars"].as_array().unwrap().len(), 3);
+    assert_eq!(a.cloud.sync_status(), Status::Synced);
+}
+
+#[test]
+fn going_offline_retries_with_backoff_until_it_lands() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    server.borrow_mut().offline = true;
+    d.earn(2);
+    d.run(12.0);
+    assert_eq!(d.cloud.sync_status(), Status::Offline);
+    server.borrow_mut().offline = false;
+    d.run(90.0);
+    assert_eq!(d.cloud.sync_status(), Status::Synced);
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_refused_refresh_signs_out_and_says_why() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    d.cloud.take_events();
+    server.borrow_mut().refuse_refresh = true;
+    d.run(4000.0);
+    d.earn(2);
+    d.run(12.0);
+    assert!(!d.cloud.is_signed_in());
+    assert!(d.cloud.take_events().iter().any(|e| matches!(e, Event::AuthLost(_))));
+}
+
+#[test]
+fn a_wrong_code_fails_with_a_readable_message() {
+    let (_server, mut d) = setup();
+    let op = d.cloud.sign_in_with_link("bad", "a@b.co");
+    let out = d.finish(op);
+    assert!(!out.ok && out.error.contains("expired"));
+}
+
+#[test]
+fn a_session_survives_a_restart() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    let mut again = Device::new(&server, Config::new(false, "linux", false));
+    for k in d.store.keys() {
+        again.store.set(&k, &d.store.get(&k).unwrap()).unwrap();
+    }
+    again.profile.load_or_new(&*again.store);
+    again.cloud.boot(None);
+    again.run(5.0);
+    assert!(again.cloud.is_signed_in());
+    assert_eq!(again.cloud.sync_status(), Status::Synced);
+}
+
+#[test]
+fn deleting_a_recent_account_removes_the_document_and_signs_out() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    let op = d.cloud.start_account_deletion();
+    assert!(d.finish(op).ok);
+    assert!(server.borrow().docs.is_empty() && server.borrow().users.is_empty());
+    assert!(!d.cloud.is_signed_in());
+}
+
+#[test]
+fn deleting_a_stale_account_asks_for_a_fresh_link_first() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    d.run(600.0);
+    let op = d.cloud.start_account_deletion();
+    let out = d.finish(op);
+    assert!(out.ok && out.needs_link);
+    assert!(!server.borrow().docs.is_empty());
+    let confirm = d.cloud.confirm_account_deletion("code");
+    assert!(d.finish(confirm).ok);
+    assert!(server.borrow().docs.is_empty());
+    assert!(!d.cloud.is_signed_in());
+}
+
+#[test]
+fn a_code_for_another_account_deletes_nothing() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    d.run(600.0);
+    let op = d.cloud.start_account_deletion();
+    d.finish(op);
+    server.borrow_mut().users.clear();
+    let wrong = d.cloud.confirm_account_deletion("bad");
+    assert!(!d.finish(wrong).ok);
+    assert!(!server.borrow().docs.is_empty());
+}
+
+#[test]
+fn store_builds_ask_for_an_app_link_and_other_builds_a_pasted_code() {
+    let server = Rc::new(RefCell::new(Server::default()));
+    let mut phone = Device::new(&server, Config::new(false, "android", true));
+    let op = phone.cloud.send_sign_in_link("a@b.co");
+    phone.finish(op);
+    let mut desktop = Device::new(&server, Config::new(false, "linux", false));
+    let op = desktop.cloud.send_sign_in_link("a@b.co");
+    desktop.finish(op);
+    let log = server.borrow();
+    let bodies: Vec<&Value> = log.log.iter().filter(|(_, u, _)| u.contains("sendOobCode")).map(|(_, _, b)| b.as_ref().unwrap()).collect();
+    assert_eq!(bodies[0]["androidPackageName"], "tappa.game");
+    assert!(bodies[0].get("linkDomain").is_some());
+    assert!(bodies[1].get("androidPackageName").is_none() && bodies[1].get("linkDomain").is_none());
+}

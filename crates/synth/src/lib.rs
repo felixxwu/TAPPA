@@ -2,6 +2,8 @@
 //!
 //! Floats are `f64` like GDScript's; the tables and the output buffer are `f32` like Godot's packed arrays.
 
+pub mod mix;
+
 use std::f64::consts::{PI, TAU};
 
 const RPM_TO_REV_PER_SEC: f64 = 1.0 / 60.0;

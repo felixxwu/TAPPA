@@ -1,5 +1,7 @@
 //! The game: tick, events, profile and actions (Phase 5 WP6). `Game` owns the simulated state and `Game::tick` advances it one physics step.
 
+pub mod adaptive;
+pub mod audio;
 pub mod camera;
 pub mod crowd;
 pub mod events;
@@ -10,6 +12,9 @@ pub mod trace;
 pub mod trees;
 pub mod log_piles;
 pub mod profile;
+pub mod save;
+pub mod cloud;
+pub mod shell;
 pub mod world;
 
 mod load;
@@ -42,8 +47,10 @@ pub struct Game {
     pub crowd: Vec<crowd::Group>,
     pub chase: Option<ChaseCamera>,
     pub cameras: Option<CameraManager>,
+    pub half_length: f32,
     pub config: Config,
     pub profile: Profile,
+    pub audio: audio::Audio,
     pub script: Vec<serde_json::Value>,
     pub(crate) script_step: usize,
     pub tick_no: i64,
@@ -57,6 +64,6 @@ pub struct Game {
 
 impl Game {
     pub fn new(world: GodotWorld, car: Car) -> Game {
-        Game { world, car, surface: None, trees: None, bushes: None, fences: None, streamer: None, level: None, felled: Default::default(), crowd: Vec::new(), chase: None, cameras: None, config: Config::defaults(), profile: Profile::default(), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), prev: None }
+        Game { world, car, surface: None, trees: None, bushes: None, fences: None, streamer: None, level: None, felled: Default::default(), crowd: Vec::new(), chase: None, cameras: None, half_length: 0.0, config: Config::defaults(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), prev: None }
     }
 }

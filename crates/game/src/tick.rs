@@ -1,7 +1,9 @@
 //! `Game::tick`: the call list of one physics tick, in the order the Godot nodes ran (Phase 1.1 audit).
 
+use crate::camera::{LookInput, Mode, Target, View};
 use crate::trace::{self, ActHost, CarTrace};
 use crate::Game;
+use gdcompat::Vec3;
 use physics::car::CarInput;
 use physics::vehicle::{arr, quat_from_basis};
 
@@ -100,6 +102,7 @@ impl Game {
             misfires: e.misfire_count,
             limiter_cuts: e.limiter_cut_count,
         });
+        self.trace_state.beeps = self.audio.take_beeps();
         let now = trace::read(&self.profile, &self.trace_state);
         if let Some(prev) = &self.prev {
             self.events.extend(trace::diff(prev, &now, tick));
@@ -143,8 +146,28 @@ impl Game {
     /// `wheel_force_debug.gd`: the debug overlay; never ported.
     fn node_wheel_force_debug(&mut self) {}
 
-    /// `chase_camera.gd`. Not ported into the tick yet.
-    fn node_chase_camera(&mut self) {}
+    /// `chase_camera.gd`: follows the car after the physics step; the bonnet camera is not a node, it is read off the car by `view`.
+    pub(crate) fn node_chase_camera(&mut self) {
+        let (Some(chase), Some(cameras)) = (self.chase.as_mut(), self.cameras.as_ref()) else { return };
+        let car = &self.car;
+        let target = Target {
+            transform: car.vehicle.transform,
+            velocity: car.vehicle.linear_velocity,
+            half_length: self.half_length,
+            nitrous_delivering: car.drivetrain.engine.nitrous_delivering,
+            wheelspin_excess: Some(car.drivetrain.drive_wheelspin_excess()),
+        };
+        chase.tick(&target, LookInput { stick: 0.0, current: cameras.mode() == Mode::Chase }, 1.0 / 60.0);
+    }
+
+    /// The camera the player sees through, after this tick; `None` for a game made without cameras.
+    pub fn view(&self) -> Option<View> {
+        let (chase, cameras) = (self.chase.as_ref()?, self.cameras.as_ref()?);
+        Some(match cameras.mode() {
+            Mode::Chase => View { transform: chase.transform, fov: chase.fov },
+            Mode::Bonnet => cameras.bonnet_view(&self.car.vehicle.transform, Vec3::ZERO),
+        })
+    }
 
     /// `wheel_particles.gd`. Not ported.
     fn node_wheel_particles(&mut self) {}

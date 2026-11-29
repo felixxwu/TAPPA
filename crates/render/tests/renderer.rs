@@ -118,3 +118,25 @@ fn stream_releases_in_order_within_budget() {
     assert_eq!(stream.take().len(), 1);
     assert_eq!(stream.pending(), 0);
 }
+
+#[test]
+fn offscreen_target_and_ui_hook_draw_into_their_textures() {
+    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
+        return;
+    }
+    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let target = render::TextureTarget::new(&gpu.device, (4, 2));
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    drop(target.pass(&mut enc, Some(wgpu::Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 })));
+    gpu.queue.submit([enc.finish()]);
+    let px = pollster::block_on(target.read(&gpu.device, &gpu.queue));
+    assert_eq!(px.len(), 4 * 2 * 4);
+    assert_eq!(&px[..4], &[255, 0, 0, 255]);
+
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, &assets()).unwrap();
+    let mut ran = 0;
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    renderer.draw_over(&mut enc, &mut |_| ran += 1);
+    gpu.queue.submit([enc.finish()]);
+    assert_eq!(ran, 1);
+}

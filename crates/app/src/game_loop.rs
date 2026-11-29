@@ -41,6 +41,9 @@ pub trait Sim {
     /// One tick; false when there is nothing left to play.
     fn step(&mut self) -> bool;
     fn tick_no(&self) -> usize;
+    fn game(&self) -> Option<&Game> {
+        None
+    }
 }
 
 impl Sim for Game {
@@ -54,6 +57,10 @@ impl Sim for Game {
 
     fn tick_no(&self) -> usize {
         self.tick_no as usize
+    }
+
+    fn game(&self) -> Option<&Game> {
+        Some(self)
     }
 }
 
@@ -121,13 +128,13 @@ pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: O
         let mut draw_ms = 0.0;
         let stepped = if warm > 0 {
             let at = platform::now_ms();
-            draw_ms = present::frame(gpu, world, target, sim.tick_no(), t_s as f32);
+            draw_ms = present::frame(gpu, world, sim.game(), target, sim.tick_no(), t_s as f32, &mut |_| {});
             present_ms = platform::now_ms() - at;
             Frame { ticks: 0, ended: false }
         } else {
             run_frame(&mut clock, dt, sim, &mut |s| {
                 let at = platform::now_ms();
-                draw_ms = present::frame(gpu, world, target, s.tick_no(), t_s as f32);
+                draw_ms = present::frame(gpu, world, s.game(), target, s.tick_no(), t_s as f32, &mut |_| {});
                 present_ms = platform::now_ms() - at;
             })
         };

@@ -15,7 +15,9 @@ pub mod probe;
 pub mod props;
 pub mod sky;
 pub mod stream;
+pub mod target;
 pub mod texture;
+pub mod ui;
 
 pub use cull::{cull_cpu, Camera, Instance};
 pub use gpu::Gpu;
@@ -25,5 +27,7 @@ pub use frame::{Config, Renderer};
 pub use stream::InstanceChange;
 pub use car::{Car, CarSource, Light, Shadow};
 pub use post::Grade;
+pub use target::TextureTarget;
+pub use ui::UiPass;
 pub use props::{Beacons, PropMesh, Props, PropsSource};
 pub use effects::{Effects, EffectsPass, Wheel};

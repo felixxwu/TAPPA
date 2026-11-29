@@ -55,6 +55,12 @@ impl Surface for TerrainSurface {
     }
 }
 
+fn hull_half_length(body: &Value) -> f32 {
+    let zs: Vec<f64> = body["shapes"].as_array().into_iter().flatten().flat_map(|s| s["points"].as_array().into_iter().flatten()).filter_map(|p| p[2].as_f64()).collect();
+    let (lo, hi) = zs.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &z| (lo.min(z), hi.max(z)));
+    if zs.is_empty() { 0.0 } else { ((hi - lo) * 0.5) as f32 }
+}
+
 impl Game {
     /// `config` is the live tunables; `setup` is the car from `config::apply_car` with its geometry. The ground around `spawn` is built before this returns.
     pub fn load(files: &LevelFiles, config: Config, setup: &CarSetup, spawn: Spawn, seed: i64) -> Result<Game, String> {
@@ -80,6 +86,7 @@ impl Game {
         game.bushes = Some(Bushes::new(BushParams::from_config(&car_json["config"])));
         game.chase = Some(ChaseCamera::new(ChaseParams::from_config(&config, GRAVITY)));
         game.cameras = Some(CameraManager::new(&config, None));
+        game.half_length = hull_half_length(&setup.body);
         game.config = config;
         let mut streamer = Streamer::new(terrain, PlanSettings::default());
         let (here, vel) = game.focus();

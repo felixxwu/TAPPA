@@ -1,5 +1,6 @@
 //! The only crate that knows native from web: a worker pool, async sleep and file loading behind one API.
 
+pub mod audio;
 pub mod http;
 pub mod storage;
 

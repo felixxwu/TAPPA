@@ -1,0 +1,560 @@
+//! Keeps the local profile and the player's one Firestore document in step (`cloud_sync.gd`): revision counters instead of clocks, a conflict prompt when both sides moved, debounce and backoff.
+
+use super::auth::Auth;
+use super::codec::{document, fields_of, int_field, string_field, update_mask, Config, Field};
+use super::net::{json_headers, yield_now, Clock, Rest};
+use super::{Event, Events, Out};
+use crate::profile::Profile;
+use crate::save::{iso_utc, Doc, Store, KEY_CARS, KEY_WORLD, SCHEMA_VERSION};
+use gdcompat::Rng;
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// A disk write is free, a network round trip is not: bursts of progress collapse into one upload.
+pub const PUSH_DEBOUNCE_SEC: f64 = 8.0;
+pub const BACKOFF_START_SEC: f64 = 2.0;
+pub const BACKOFF_MAX_SEC: f64 = 60.0;
+const DOC_FIELDS: [&str; 5] = ["profile", "schema_version", "revision", "updated_utc", "device"];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Status {
+    Idle,
+    Working,
+    Synced,
+    Offline,
+    Error,
+    Conflict,
+}
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Remote {
+    pub profile: String,
+    pub schema_version: i64,
+    pub revision: i64,
+    pub updated_utc: String,
+    pub device: String,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct ConflictSummary {
+    pub local: String,
+    pub cloud: String,
+    pub cloud_device: String,
+    pub cloud_updated_utc: String,
+}
+
+pub struct State {
+    pub status: Status,
+    pub status_message: String,
+    pub last_sync_utc: String,
+    pub pending: bool,
+    pub blocked_by_conflict: bool,
+    pub enabled: bool,
+    /// Held while something else (a benchmark's throwaway world) owns the profile.
+    pub suspended: bool,
+    pub debounce_due: Option<f64>,
+    pub retry_due: Option<f64>,
+    backoff: f64,
+    remote_refused: bool,
+    busy: bool,
+    pulling: bool,
+    changes: u64,
+    conflict: Option<Remote>,
+    rng: Rng,
+}
+
+pub struct Sync {
+    pub st: RefCell<State>,
+    pub profile: Rc<RefCell<Profile>>,
+    pub auth: Rc<Auth>,
+    rest: Rc<Rest>,
+    store: Rc<dyn Store>,
+    cfg: Rc<Config>,
+    clock: Clock,
+    events: Events,
+}
+
+pub fn to_document(profile_json: &str, schema_version: i64, revision: i64, updated_utc: &str, device: &str) -> Value {
+    document(&[("profile", Field::Str(profile_json)), ("schema_version", Field::Int(schema_version)), ("revision", Field::Int(revision)), ("updated_utc", Field::Str(updated_utc)), ("device", Field::Str(device))])
+}
+
+/// `None` when the document has no `profile` field (unreadable).
+pub fn from_document(doc: &Value) -> Option<Remote> {
+    let f = fields_of(doc);
+    f.contains_key("profile").then(|| Remote { profile: string_field(&f, "profile"), schema_version: int_field(&f, "schema_version"), revision: int_field(&f, "revision"), updated_utc: string_field(&f, "updated_utc"), device: string_field(&f, "device") })
+}
+
+/// Real progress is more than the starting garage and a couple of checkpoints; used to avoid overwriting a career with a blank world.
+pub fn has_progress(p: &Doc) -> bool {
+    let lit = p.get(KEY_WORLD).and_then(|w| w.get("lit")).and_then(Value::as_array).map_or(0, Vec::len);
+    let cars = p.get(KEY_CARS).and_then(Value::as_array).cloned().unwrap_or_default();
+    lit > 2 || cars.len() > 1 || cars.iter().any(|c| c.get("parts").and_then(Value::as_array).is_some_and(|p| !p.is_empty()))
+}
+
+pub fn describe_profile(p: &Doc) -> String {
+    let cars = p.get(KEY_CARS).and_then(Value::as_array).map_or(0, Vec::len);
+    let world = p.get(KEY_WORLD);
+    let stops = world.and_then(|w| w.get("lit")).and_then(Value::as_array).map_or(0, Vec::len);
+    let minutes = (world.and_then(|w| w.get("drive_time")).and_then(Value::as_f64).unwrap_or(0.0) / 60.0) as i64;
+    format!("{cars} {}, {stops} {}, {minutes} min driven", if cars == 1 { "car" } else { "cars" }, if stops == 1 { "checkpoint" } else { "checkpoints" })
+}
+
+fn parse_profile(blob: &str) -> Option<Doc> {
+    match serde_json::from_str(blob) {
+        Ok(Value::Object(m)) => Some(m),
+        _ => None,
+    }
+}
+
+impl Sync {
+    pub fn new(profile: Rc<RefCell<Profile>>, auth: Rc<Auth>, rest: Rc<Rest>, store: Rc<dyn Store>, cfg: Rc<Config>, clock: Clock, events: Events) -> Sync {
+        let st = State { status: Status::Idle, status_message: String::new(), last_sync_utc: String::new(), pending: false, blocked_by_conflict: false, enabled: true, suspended: false, debounce_due: None, retry_due: None, backoff: BACKOFF_START_SEC, remote_refused: false, busy: false, pulling: false, changes: 0, conflict: None, rng: gdcompat::streams::make_stream(0, "cloud_sync", 0) };
+        Sync { st: RefCell::new(st), profile, auth, rest, store, cfg, clock, events }
+    }
+
+    pub fn can_sync(&self) -> bool {
+        let st = self.st.borrow();
+        st.enabled && !st.suspended && self.auth.is_signed_in()
+    }
+
+    pub fn request_push(&self) {
+        if !self.can_sync() {
+            return;
+        }
+        let now = self.clock.get();
+        let mut st = self.st.borrow_mut();
+        st.pending = true;
+        st.changes += 1;
+        st.debounce_due.get_or_insert(now + PUSH_DEBOUNCE_SEC);
+    }
+
+    /// True when the debounce or retry timer has fired and a background upload should start now.
+    pub fn due(&self) -> bool {
+        let now = self.clock.get();
+        let mut st = self.st.borrow_mut();
+        let fired = st.debounce_due.is_some_and(|d| now >= d) | st.retry_due.is_some_and(|d| now >= d);
+        if fired {
+            st.debounce_due = None;
+            st.retry_due = None;
+        }
+        drop(st);
+        fired && self.should_upload()
+    }
+
+    /// The last chance to upload (app closing); true when a pull should start now.
+    pub fn flush(&self) -> bool {
+        if !self.can_sync() || !self.st.borrow().pending {
+            return false;
+        }
+        self.st.borrow_mut().debounce_due = None;
+        self.should_upload()
+    }
+
+    fn should_upload(&self) -> bool {
+        let now = self.clock.get();
+        let (pending, blocked, refused, busy) = {
+            let st = self.st.borrow();
+            (st.pending, st.blocked_by_conflict, st.remote_refused, st.busy || st.pulling)
+        };
+        if !pending || blocked || refused || !self.can_sync() {
+            return false;
+        }
+        if busy {
+            self.st.borrow_mut().debounce_due = Some(now + PUSH_DEBOUNCE_SEC);
+            return false;
+        }
+        true
+    }
+
+    pub fn reset_for_account(&self) {
+        {
+            let mut st = self.st.borrow_mut();
+            st.debounce_due = None;
+            st.retry_due = None;
+            st.conflict = None;
+            st.blocked_by_conflict = false;
+            st.remote_refused = false;
+            st.pending = false;
+            st.enabled = true;
+            st.backoff = BACKOFF_START_SEC;
+        }
+        self.set_status(Status::Idle, "");
+    }
+
+    /// Turns sync off and waits out any round trip already under way.
+    pub async fn stop(&self) {
+        {
+            let mut st = self.st.borrow_mut();
+            st.enabled = false;
+            st.debounce_due = None;
+            st.retry_due = None;
+        }
+        while {
+            let st = self.st.borrow();
+            st.busy || st.pulling
+        } {
+            yield_now().await;
+        }
+    }
+
+    pub async fn delete_document(&self) -> Out {
+        if !self.auth.is_signed_in() {
+            return Out::fail("Not signed in.");
+        }
+        let fresh = self.auth.ensure_fresh_token().await;
+        if !fresh.ok {
+            return self.fail_from_auth(fresh);
+        }
+        let r = self.rest.request_json("DELETE", &self.cfg.user_doc(&self.auth.uid()), json_headers(&self.auth.id_token()), None).await;
+        if !r.ok && r.status != 404 {
+            return self.fail_from_response(r.status, r.network, &r.error);
+        }
+        Out::ok()
+    }
+
+    pub async fn pull(&self) -> Out {
+        while self.st.borrow().busy {
+            yield_now().await;
+        }
+        self.st.borrow_mut().pulling = true;
+        let out = self.pull_inner().await;
+        self.st.borrow_mut().pulling = false;
+        out
+    }
+
+    async fn pull_inner(&self) -> Out {
+        if !self.can_sync() {
+            return Out::state(false, "offline", "Not signed in.");
+        }
+        self.set_status(Status::Working, "Checking…");
+        let fresh = self.auth.ensure_fresh_token().await;
+        if !fresh.ok {
+            return self.fail_from_auth(fresh);
+        }
+        let r = self.rest.request_json("GET", &self.cfg.user_doc(&self.auth.uid()), json_headers(&self.auth.id_token()), None).await;
+        if !self.can_sync() {
+            return Out::state(false, "offline", "Not syncing now.");
+        }
+        if !r.ok && r.status != 404 {
+            return self.fail_from_response(r.status, r.network, &r.error);
+        }
+        {
+            let mut st = self.st.borrow_mut();
+            st.conflict = None;
+            st.blocked_by_conflict = false;
+        }
+        if r.status == 404 {
+            self.st.borrow_mut().remote_refused = false;
+            let pushed = self.push(true).await;
+            return Out { state: "no_cloud".into(), ..pushed };
+        }
+        let Some(remote) = from_document(&r.json) else {
+            return self.refuse("unreadable", "Cloud save is unreadable.");
+        };
+        if remote.schema_version > SCHEMA_VERSION {
+            return self.refuse("newer_schema", "Cloud save needs a newer version of the game.");
+        }
+        self.st.borrow_mut().remote_refused = false;
+        if remote.schema_version < SCHEMA_VERSION {
+            self.adopt_bookkeeping(remote.revision);
+            self.st.borrow_mut().pending = true;
+            let replaced = self.push(true).await;
+            return Out { state: "obsolete".into(), ..replaced };
+        }
+        let agreed = self.agreed_revision();
+        let local_moved = self.profile.borrow().has_unsynced();
+        let pending = self.st.borrow().pending;
+        if remote.revision <= agreed {
+            if (local_moved || pending) && self.local_is_wiped() && remote_has_progress(&remote) {
+                return self.raise_conflict(remote);
+            }
+            if local_moved || pending {
+                let pushed = self.push(true).await;
+                return Out { state: "pushed".into(), ..pushed };
+            }
+            self.set_status(Status::Synced, "Up to date");
+            return Out::state(true, "up_to_date", "");
+        }
+        if !local_moved {
+            return self.applied_or_refused(&remote, false);
+        }
+        if self.local_is_wiped() && remote_has_progress(&remote) {
+            let recovered = self.apply_remote(&remote, true);
+            if recovered.ok {
+                self.set_status(Status::Synced, "Up to date");
+                return Out::state(true, "applied", "");
+            }
+        }
+        self.raise_conflict(remote)
+    }
+
+    fn applied_or_refused(&self, remote: &Remote, backup: bool) -> Out {
+        let applied = self.apply_remote(remote, backup);
+        if !applied.ok {
+            self.st.borrow_mut().remote_refused = true;
+            self.set_status(Status::Error, &applied.error);
+            return Out::state(false, "apply_failed", &applied.error);
+        }
+        self.set_status(Status::Synced, "Up to date");
+        Out::state(true, "applied", "")
+    }
+
+    fn refuse(&self, state: &str, message: &str) -> Out {
+        self.st.borrow_mut().remote_refused = true;
+        self.set_status(Status::Error, message);
+        Out::state(false, state, message)
+    }
+
+    fn adopt_bookkeeping(&self, revision: i64) {
+        let uid = self.auth.uid();
+        let mut p = self.profile.borrow_mut();
+        p.doc.insert("cloud_revision".into(), json!(revision));
+        p.doc.insert("cloud_uid".into(), json!(uid));
+    }
+
+    fn raise_conflict(&self, remote: Remote) -> Out {
+        {
+            let mut st = self.st.borrow_mut();
+            st.conflict = Some(remote);
+            st.blocked_by_conflict = true;
+        }
+        self.set_status(Status::Conflict, "Your progress differs from the cloud.");
+        self.events.borrow_mut().push(Event::ConflictDetected(self.conflict_summary().unwrap()));
+        Out::state(false, "conflict", "")
+    }
+
+    pub async fn push(&self, force: bool) -> Out {
+        if !self.can_sync() {
+            return Out::fail("Not signed in.");
+        }
+        {
+            let st = self.st.borrow();
+            if st.blocked_by_conflict && !force {
+                return Out::fail("Resolve the sync conflict first.");
+            }
+            if st.remote_refused && !force {
+                return Out::fail("The cloud save can't be replaced by this version.");
+            }
+            if st.busy || (!st.pending && !force) {
+                return Out::ok();
+            }
+        }
+        self.st.borrow_mut().busy = true;
+        let out = self.push_inner().await;
+        self.st.borrow_mut().busy = false;
+        out
+    }
+
+    async fn push_inner(&self) -> Out {
+        self.set_status(Status::Working, "Saving to cloud…");
+        let fresh = self.auth.ensure_fresh_token().await;
+        if !fresh.ok {
+            return self.fail_from_auth(fresh);
+        }
+        if !self.can_sync() {
+            return Out::fail("Not syncing now.");
+        }
+        let uid = self.auth.uid();
+        let revision = self.agreed_revision() + 1;
+        let stamp = iso_utc(self.clock.get());
+        let changes_uploaded = self.st.borrow().changes;
+        let mut blob = self.profile.borrow().doc.clone();
+        blob.insert("unsynced".into(), json!(false));
+        blob.insert("cloud_revision".into(), json!(revision));
+        blob.insert("cloud_uid".into(), json!(uid));
+        blob.remove("settings");
+        let payload = to_document(&Value::Object(blob).to_string(), SCHEMA_VERSION, revision, &stamp, &self.cfg.device_tag());
+        let url = format!("{}{}", self.cfg.user_doc(&uid), update_mask(&DOC_FIELDS));
+        let r = self.rest.request_json("PATCH", &url, json_headers(&self.auth.id_token()), Some(payload.to_string())).await;
+        if !r.ok {
+            return self.fail_from_response(r.status, r.network, &r.error);
+        }
+        self.adopt_bookkeeping(revision);
+        let caught_up = self.st.borrow().changes == changes_uploaded;
+        if caught_up {
+            self.profile.borrow_mut().mark_synced(&*self.store);
+            self.st.borrow_mut().pending = false;
+        } else {
+            self.st.borrow_mut().debounce_due = Some(self.clock.get() + PUSH_DEBOUNCE_SEC);
+        }
+        {
+            let mut st = self.st.borrow_mut();
+            st.last_sync_utc = stamp;
+            st.backoff = BACKOFF_START_SEC;
+        }
+        self.set_status(Status::Synced, "Up to date");
+        Out::ok()
+    }
+
+    /// Uploads a freshly wiped profile above the old cloud copy, discarding any waiting conflict.
+    pub async fn push_wipe(&self) -> Out {
+        while self.st.borrow().busy {
+            yield_now().await;
+        }
+        {
+            let mut st = self.st.borrow_mut();
+            st.conflict = None;
+            st.blocked_by_conflict = false;
+            st.pending = true;
+        }
+        self.push(true).await
+    }
+
+    fn local_is_wiped(&self) -> bool {
+        !has_progress(&self.profile.borrow().doc)
+    }
+
+    pub fn conflict_summary(&self) -> Option<ConflictSummary> {
+        let st = self.st.borrow();
+        let c = st.conflict.as_ref()?;
+        Some(ConflictSummary {
+            local: describe_profile(&self.profile.borrow().doc),
+            cloud: describe_profile(&parse_profile(&c.profile).unwrap_or_default()),
+            cloud_device: if c.device.is_empty() { "another device".into() } else { c.device.clone() },
+            cloud_updated_utc: c.updated_utc.clone(),
+        })
+    }
+
+    pub async fn resolve_keep_local(&self) -> Out {
+        let Some(conflict) = self.st.borrow().conflict.clone() else { return Out::fail("No conflict to resolve.") };
+        let fresh = self.auth.ensure_fresh_token().await;
+        if !fresh.ok {
+            return unresolved(self.fail_from_auth(fresh));
+        }
+        let r = self.rest.request_json("GET", &self.cfg.user_doc(&self.auth.uid()), json_headers(&self.auth.id_token()), None).await;
+        if !r.ok && r.status != 404 {
+            return unresolved(self.fail_from_response(r.status, r.network, &r.error));
+        }
+        if r.ok {
+            let latest = from_document(&r.json);
+            if latest.as_ref().is_none_or(|l| l.schema_version > SCHEMA_VERSION) {
+                let refusal = if latest.is_none() { "Cloud save is unreadable." } else { "Cloud save needs a newer version of the game." };
+                self.st.borrow_mut().remote_refused = true;
+                self.set_status(Status::Error, refusal);
+                return Out::fail(refusal);
+            }
+            let latest = latest.unwrap();
+            if latest.revision != conflict.revision {
+                self.st.borrow_mut().conflict = Some(latest);
+                self.events.borrow_mut().push(Event::ConflictDetected(self.conflict_summary().unwrap()));
+                return Out::fail("The cloud save changed again. Choose again.");
+            }
+        }
+        if let Some(overwritten) = parse_profile(&conflict.profile) {
+            self.profile.borrow().write_conflict_backup(&*self.store, Some(&overwritten));
+        }
+        self.adopt_bookkeeping(conflict.revision);
+        {
+            let mut st = self.st.borrow_mut();
+            st.conflict = None;
+            st.blocked_by_conflict = false;
+            st.pending = true;
+        }
+        self.push(true).await
+    }
+
+    pub fn resolve_use_cloud(&self) -> Out {
+        let Some(remote) = self.st.borrow_mut().conflict.take() else { return Out::fail("No conflict to resolve.") };
+        self.st.borrow_mut().blocked_by_conflict = false;
+        let applied = self.apply_remote(&remote, true);
+        if !applied.ok {
+            self.set_status(Status::Error, &applied.error);
+            return applied;
+        }
+        self.set_status(Status::Synced, "Up to date");
+        Out::ok()
+    }
+
+    pub fn resolve_later(&self) {
+        self.st.borrow_mut().blocked_by_conflict = true;
+        self.set_status(Status::Conflict, "Sync paused — your progress differs from the cloud.");
+    }
+
+    /// Replaces the local profile with the cloud's copy, optionally backing the old one up first.
+    pub fn apply_remote(&self, remote: &Remote, backup: bool) -> Out {
+        let Some(parsed) = parse_profile(&remote.profile) else { return Out::fail("Cloud save is unreadable.") };
+        let uid = self.auth.uid();
+        {
+            let mut p = self.profile.borrow_mut();
+            if backup {
+                p.write_conflict_backup(&*self.store, None);
+            }
+            if !p.adopt_profile(&parsed) {
+                return Out::fail("Cloud save is from a different version of the game.");
+            }
+            p.doc.insert("cloud_revision".into(), json!(remote.revision));
+            p.doc.insert("cloud_uid".into(), json!(uid));
+        }
+        {
+            let mut st = self.st.borrow_mut();
+            st.pending = false;
+            st.last_sync_utc = remote.updated_utc.clone();
+        }
+        self.profile.borrow_mut().mark_synced(&*self.store);
+        self.events.borrow_mut().push(Event::ProfileReplaced);
+        Out::ok()
+    }
+
+    fn agreed_revision(&self) -> i64 {
+        let p = self.profile.borrow();
+        if p.doc.get("cloud_uid").and_then(Value::as_str).unwrap_or("") != self.auth.uid() {
+            return 0;
+        }
+        p.doc.get("cloud_revision").and_then(Value::as_f64).unwrap_or(0.0) as i64
+    }
+
+    fn fail_from_auth(&self, r: Out) -> Out {
+        if r.network {
+            self.go_offline(&r.error);
+            return Out::state(false, "offline", &r.error);
+        }
+        self.set_status(Status::Error, &r.error);
+        Out::state(false, "auth", &r.error)
+    }
+
+    fn fail_from_response(&self, status: u16, network: bool, error: &str) -> Out {
+        if network || status == 429 || status >= 500 {
+            self.go_offline("No connection — will retry.");
+            return Out::state(false, "offline", "No connection — will retry.");
+        }
+        if status == 401 || status == 403 {
+            let m = format!("Cloud sync was refused ({status}). Check the Firestore rules.");
+            self.set_status(Status::Error, &m);
+            return Out::state(false, "denied", &m);
+        }
+        let m = format!("Cloud sync failed ({}).", if error.is_empty() { "unknown" } else { error });
+        self.set_status(Status::Error, &m);
+        Out::state(false, "error", &m)
+    }
+
+    fn go_offline(&self, message: &str) {
+        self.set_status(Status::Offline, message);
+        let now = self.clock.get();
+        let mut st = self.st.borrow_mut();
+        if st.pending {
+            let jitter = st.rng.randf_range(0.8, 1.2) as f64;
+            st.retry_due = Some(now + st.backoff * jitter);
+            st.backoff = (st.backoff * 2.0).min(BACKOFF_MAX_SEC);
+        }
+    }
+
+    fn set_status(&self, status: Status, message: &str) {
+        let mut st = self.st.borrow_mut();
+        st.status = status;
+        st.status_message = message.to_string();
+        drop(st);
+        self.events.borrow_mut().push(Event::StateChanged);
+    }
+}
+
+fn remote_has_progress(remote: &Remote) -> bool {
+    parse_profile(&remote.profile).is_some_and(|p| has_progress(&p))
+}
+
+fn unresolved(mut failure: Out) -> Out {
+    if failure.state == "offline" {
+        failure.error = "No connection. Nothing changed; you'll be asked again.".into();
+    }
+    failure
+}
