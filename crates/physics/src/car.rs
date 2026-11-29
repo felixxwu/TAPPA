@@ -243,6 +243,8 @@ pub struct Car {
     pub weather: String,
     pub wind: Option<Wind>,
     pub wind_odometer: f64,
+    /// Tree indices the car felled since the game last drained this.
+    pub felled_trees: Vec<u32>,
     pending_reset: Option<Transform3D>,
     front_axle: Vec3,
     rear_axle: Vec3,
@@ -354,6 +356,7 @@ impl Car {
                 seed: config["track_seed"].as_i64().unwrap_or(0),
             }),
             wind_odometer: 0.0,
+            felled_trees: Vec::new(),
             pending_reset: None,
             front_axle: front,
             rear_axle: rear,
@@ -734,6 +737,7 @@ impl Car {
         }
         for idx in felled {
             trees.fell(gw, idx);
+            self.felled_trees.push(idx as u32);
         }
         (any_felled && !solid).then(|| plough_restore_velocity(approach, state_lv, keep, speed))
     }

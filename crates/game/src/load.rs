@@ -6,6 +6,7 @@ use crate::Game;
 use assets::bake::LevelBake;
 use config::{CarSetup, Config};
 use engine_sim::surface::Surface;
+use gdcompat::Vec3;
 use level::Bake;
 use physics::bushes::{BushField, BushParams, Bushes};
 use physics::car::Car;
@@ -24,7 +25,7 @@ use terrain::{Settings, Terrain, Tuning};
 const GRAVITY: f64 = 9.8;
 /// Ground jobs built on the tick thread per tick, until the app hands them to workers.
 const JOBS_PER_TICK: usize = 2;
-const TICK_US: i64 = 1_000_000 / 60;
+pub(crate) const TICK_US: i64 = 1_000_000 / 60;
 
 /// The bytes of one level's files: the bake, the level JSON and the `.buildings.bin`.
 pub struct LevelFiles<'a> {
@@ -93,6 +94,11 @@ impl Game {
         streamer.settle(here, vel, 0);
         game.streamer = Some(streamer);
         game.stream_world();
+        let facing = game.car.vehicle.transform.basis.column(2);
+        if let Some(c) = game.chase.as_mut() {
+            c.set_travel_dir(Vec3::new(-facing.x, -facing.y, -facing.z));
+        }
+        game.start_world_systems(seed);
         Ok(game)
     }
 
@@ -104,6 +110,10 @@ impl Game {
     /// Keeps terrain, trees, fences and bush fields built around the car; does nothing for a game made with `Game::new`.
     pub(crate) fn stream_world(&mut self) {
         let (here, vel) = self.focus();
+        self.stream_world_at(here, vel);
+    }
+
+    pub(crate) fn stream_world_at(&mut self, here: [f64; 2], vel: [f64; 2]) {
         let (Some(streamer), Some(level)) = (self.streamer.as_mut(), self.level.as_mut()) else { return };
         let now_us = self.tick_no * TICK_US;
         for work in streamer.tick(here, vel, 1.0 / 60.0, now_us, JOBS_PER_TICK) {

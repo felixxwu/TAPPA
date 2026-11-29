@@ -158,6 +158,11 @@ impl ChaseCamera {
         }
     }
 
+    /// Which way the car is travelling, before it has moved (the camera starts behind it).
+    pub fn set_travel_dir(&mut self, dir: Vec3) {
+        self.travel_dir = dir;
+    }
+
     pub fn look_yaw(&self) -> f64 {
         self.look_yaw
     }

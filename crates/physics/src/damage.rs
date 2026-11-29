@@ -77,6 +77,8 @@ pub struct Damage {
     pub engine_temp: f64,
     pub gave_up: bool,
     pub gave_up_count: u32,
+    /// HP lost to impacts so far (what Godot's `damaged` signal carries); the game reads the difference per tick.
+    pub impact_loss_total: f64,
     rng: Rng,
 }
 
@@ -93,6 +95,7 @@ impl Damage {
             engine_temp: 0.0,
             gave_up: false,
             gave_up_count: 0,
+            impact_loss_total: 0.0,
             rng: Rng::new(fnv1a32(&format!("{}/damage/0", game_seed)) as u64),
         }
     }
@@ -222,6 +225,7 @@ impl Damage {
         let loss = loss.min(cfg.impact_max_loss);
         self.nudge_wheels(loss, cfg);
         self.apply_loss(loss);
+        self.impact_loss_total += loss;
         loss
     }
 

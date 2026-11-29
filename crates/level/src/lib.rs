@@ -6,4 +6,4 @@ mod vec;
 
 pub use bake::{Bake, ALONG_PERIOD, FRAME_RANGE};
 pub use roads::{polygon_distance, Roads};
-pub use vec::Pose;
+pub use vec::{looking_at, Pose};

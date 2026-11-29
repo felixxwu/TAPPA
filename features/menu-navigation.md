@@ -214,3 +214,9 @@ change was meant, re-bless.
 ## Rust port (`crates/ui`)
 
 `nav.rs` ports `MenuNav` as `Nav::attach` / `Nav::update` (the deferred and re-show grab) / `Nav::handle(Action)` returning an `Outcome` the host acts on (`Back`, `Activated`, `Adjusted`, ...). Focus order is explicit rows (`Opts::order`), not Godot's spatial search. `input_blocked` and the modal carve-out are `nav::input_blocked` over `Tree::modals`. Not ported: a widget that owns its own left/right (`menu_nav_handles_side`, the CardCarousel), which WP15 needs to add.
+
+## Rust pages (`crates/game/src/pages/`)
+
+WP15 ports the Godot pages to `ui::Tree` builders, one file per page: `pause` (card carousel plus the arm/open/resume state machine), `settings` (list, audio, display, camera, schemes, reset), `confirm` (modal popup, `open` refuses a second unless `allow_stack`), `conflict`, `loading` (tips, dots), `title` (boot decision), `rest_stop` (shop cards and back targets), `tuning`, `deliveries`, `wreck`, `garage`, `npc_dialogue` and `npc_lines` (typewriter), `flow` (menu-flow rows). `common.rs` holds `Page`, `Intent` and the shared card/frame builders. `pages::registry()` lists every page for `ui::nav::verify_pages` (`crates/game/tests/pages.rs`); `crates/parity/tests/menus.rs` compares text-node boxes against `goldens/menus.jsonl.gz`.
+
+Not ported: account page, control-scheme diagram, key-binding and dev pages, card art and previews, carousel scrolling, the scroll safety net. Exact box parity is only checked for the settings list, display and camera text nodes and the pause card columns.

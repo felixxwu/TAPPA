@@ -66,7 +66,7 @@ impl Game {
         self.node_car_lamps();
         self.node_car_shadow();
         self.node_level_weather();
-        self.node_road_recovery();
+        self.node_road_recovery(input);
         self.tick_no += 1;
     }
 
@@ -127,7 +127,11 @@ impl Game {
     }
 
     /// `level_view.gd`: the delivery check, cargo mass, snow grip. Not ported.
-    fn node_level_view(&mut self) {}
+    fn node_level_view(&mut self) {
+        if self.level.is_some() {
+            self.tick_level_view();
+        }
+    }
 
     /// `bush_field.gd` (one per cover tile): runs inside `Car::tick` here.
     fn node_bush_fields(&mut self) {}
@@ -140,7 +144,10 @@ impl Game {
 
     /// `car.gd` (the VehicleBody3D): its `_physics_process`, the bush step, the physics step, `after_step`.
     fn node_car(&mut self, input: &TickInput) {
+        let idle = TickInput::default();
+        let input = if self.driverless() { &idle } else { input };
         self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
+        self.after_car();
     }
 
     /// `wheel_force_debug.gd`: the debug overlay; never ported.
@@ -191,16 +198,34 @@ impl Game {
     fn node_car_shadow(&mut self) {}
 
     /// `level_weather.gd`. Not ported.
-    fn node_level_weather(&mut self) {}
+    fn node_level_weather(&mut self) {
+        if self.level.is_some() {
+            self.tick_weather();
+        }
+    }
 
     /// `road_recovery.gd`. Not ported.
-    fn node_road_recovery(&mut self) {}
+    fn node_road_recovery(&mut self, input: &TickInput) {
+        if input.just_pressed(8) && !self.systems.wrecked {
+            self.reset_to_road();
+        }
+        let locked = self.car.controls_locked || self.car.handbrake_locked;
+        self.tick_road_recovery(input.0[0] > 0.5 && !locked);
+    }
 }
 
 impl ActHost for Game {
-    fn start_delivery(&mut self, _teleport: usize, _delivery: usize) {}
-    fn buy_part(&mut self, _shop: usize, _item: usize) {}
-    fn buy_car(&mut self, _shop: usize, _item: usize) {}
+    fn start_delivery(&mut self, teleport: usize, delivery: usize) {
+        self.start_delivery_at(teleport, delivery);
+    }
+
+    fn buy_part(&mut self, shop: usize, item: usize) {
+        self.buy_part_at(shop, item);
+    }
+
+    fn buy_car(&mut self, shop: usize, item: usize) {
+        self.buy_car_at(shop, item);
+    }
 
     fn set_rally(&mut self, name: &str) {
         self.trace_state.rally = name.to_string();

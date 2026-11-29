@@ -1,0 +1,121 @@
+//! The modal popup (`ConfirmPopup`): a title, a body, and a row of buttons; one at a time, Back picks the back action.
+
+use super::common::Page;
+use ui::layout::{Align, Kind};
+use ui::nav::{Nav, Opts};
+use ui::theme::{self, Role};
+use ui::{NodeId, Tree};
+
+#[derive(Clone, Debug)]
+pub struct Action {
+    pub label: String,
+    pub key: String,
+    pub disabled: bool,
+}
+
+impl Action {
+    pub fn new(label: &str, key: &str) -> Action {
+        Action { label: label.into(), key: key.into(), disabled: false }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ConfirmSpec {
+    pub title: String,
+    pub body: String,
+    pub actions: Vec<Action>,
+    pub default_index: usize,
+    /// The action Back triggers; a negative or out-of-range index means the first one.
+    pub back_index: i32,
+}
+
+pub const PANEL_WIDTH: f32 = 280.0 * theme::UI_SCALE;
+const POPUP_PAD: f32 = 20.0;
+
+/// Opens the popup unless a modal is already up; `None` means refused.
+pub fn open(tree: &mut Tree, spec: &ConfirmSpec, allow_stack: bool) -> Option<Page> {
+    if !allow_stack && tree.modal_open().is_some() {
+        return None;
+    }
+    Some(build(tree, spec))
+}
+
+pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
+    let root = tree.add(None, Kind::Layer);
+    tree.full_rect(root);
+    let dim = tree.add(Some(root), Kind::ColorRect);
+    tree.full_rect(dim);
+    tree.m(dim).color = theme::MODAL_DIM;
+    let center = tree.add(Some(root), Kind::Center);
+    tree.full_rect(center);
+    let panel = tree.add(Some(center), Kind::Panel);
+    tree.m(panel).style = Some(theme::shadowed(theme::panel_box(1.0, POPUP_PAD as i32)));
+    let v = tree.add(Some(panel), Kind::VBox { sep: theme::GAP as f32 });
+    tree.m(v).min[0] = PANEL_WIDTH;
+    tree.title(v, &spec.title);
+    let body = tree.label(v, &spec.body, Role::Ink);
+    if let Kind::Label { wrap, center, .. } = &mut tree.m(body).kind {
+        *wrap = true;
+        *center = true;
+    }
+    let row = tree.add(Some(v), Kind::HBox { sep: theme::GAP as f32 });
+    tree.m(row).h_align = Align::Center;
+    let mut page = Page::new(root);
+    let mut buttons = vec![];
+    for a in &spec.actions {
+        let b = tree.row_button(row, &theme::caps(&a.label));
+        tree.m(b).min[1] = theme::MENU_ROW_H as f32;
+        if let Kind::Button { disabled, .. } = &mut tree.m(b).kind {
+            *disabled = a.disabled;
+        }
+        page.key(b, &a.key);
+        buttons.push(b);
+    }
+    let usable = |i: usize| spec.actions.get(i).is_some_and(|a| !a.disabled);
+    let first = if usable(spec.default_index) { Some(buttons[spec.default_index]) } else { spec.actions.iter().position(|a| !a.disabled).map(|i| buttons[i]) };
+    let back = if spec.back_index >= 0 { spec.back_index as usize } else { 0 };
+    page.back_key = spec.actions.get(back).map(|a| a.key.clone());
+    tree.modals.push(root);
+    Nav::attach(tree, root, Opts { first, has_back: true, order: vec![buttons], no_grab: false });
+    page
+}
+
+/// Takes the popup down: it stops being a modal and is freed.
+pub fn dismiss(tree: &mut Tree, page: &Page) {
+    tree.modals.retain(|&m| m != page.root);
+    tree.queue_free(page.root);
+}
+
+pub fn default_build(tree: &mut Tree) -> NodeId {
+    build(tree, &abandon_delivery()).root
+}
+
+pub fn abandon_delivery() -> ConfirmSpec {
+    ConfirmSpec {
+        title: "Abandon delivery?".into(),
+        body: "Teleporting drops the cargo you are carrying.".into(),
+        actions: vec![Action::new("No", "no"), Action::new("Yes", "yes")],
+        default_index: 0,
+        back_index: 0,
+    }
+}
+
+pub fn cant_afford(cost: i64, money: i64) -> ConfirmSpec {
+    ConfirmSpec {
+        title: "Can't afford it".into(),
+        body: format!("That costs £{cost}. You have £{money}."),
+        actions: vec![Action::new("OK", "ok")],
+        default_index: 0,
+        back_index: 0,
+    }
+}
+
+pub fn wipe_progress(body: &str) -> ConfirmSpec {
+    ConfirmSpec {
+        title: "Wipe all progress?".into(),
+        body: body.into(),
+        actions: vec![Action::new("Cancel", "cancel"), Action::new("Wipe", "wipe")],
+        default_index: 0,
+        back_index: 0,
+    }
+}

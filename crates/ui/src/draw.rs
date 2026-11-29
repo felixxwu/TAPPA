@@ -110,8 +110,13 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
             out.style_box(r, &b);
             let c = r.center();
             let color = if *disabled { theme::MUTED } else { n.color };
-            let (tw, th) = (font.width(text, *mult), font.height(*mult));
-            out.shadowed_text(font, text, (c[0] - tw / 2.0).floor(), (c[1] - th / 2.0).floor(), *mult, color);
+            let th = font.height(*mult);
+            let lines = if n.wrap_text { font.wrap(text, *mult, r.w) } else { vec![text.clone()] };
+            let top = c[1] - th * lines.len() as f32 / 2.0;
+            for (i, l) in lines.iter().enumerate() {
+                let tw = font.width(l, *mult);
+                out.shadowed_text(font, l, (c[0] - tw / 2.0).floor(), (top + i as f32 * th).floor(), *mult, color);
+            }
         }
         Kind::Slider { value, min, max, .. } => {
             let t = if max > min { (value - min) / (max - min) } else { 0.0 };

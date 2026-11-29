@@ -1,0 +1,29 @@
+//! The garage car list: the cars the player owns as cards, with a stats line each.
+
+use super::common::{card_page, CardSpec, Entry, Page};
+use ui::{NodeId, Tree};
+
+#[derive(Clone, Debug)]
+pub struct CarRow {
+    pub key: String,
+    pub name: String,
+    pub hp: f32,
+    pub mass: f32,
+    pub drive: String,
+    pub current: bool,
+}
+
+pub fn stats_line(hp: f32, mass: f32, drive: &str) -> String {
+    format!("{} hp · {} kg · {}", hp.round() as i64, mass.round() as i64, drive)
+}
+
+pub fn build(tree: &mut Tree, cars: &[CarRow]) -> Page {
+    let selected = cars.iter().position(|c| c.current).unwrap_or(0);
+    let entries = cars.iter().map(|c| Entry::new(&c.key, &c.name).sub(&stats_line(c.hp, c.mass, &c.drive)).extra(if c.current { "Driving" } else { "" }, false)).collect();
+    card_page(tree, &CardSpec { title: "Garage".into(), entries, selected, back: Some("< Back".into()), back_key: Some("back".into()), ..Default::default() })
+}
+
+pub fn default_build(tree: &mut Tree) -> NodeId {
+    let cars = [CarRow { key: "car:0".into(), name: "Actus".into(), hp: 46.0, mass: 780.0, drive: "AWD".into(), current: true }];
+    build(tree, &cars).root
+}

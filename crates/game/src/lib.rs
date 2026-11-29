@@ -5,17 +5,20 @@ pub mod audio;
 pub mod camera;
 pub mod crowd;
 pub mod events;
+pub mod hud;
 pub mod input;
 pub mod replay;
 pub mod streamer;
 pub mod trace;
 pub mod trees;
 pub mod log_piles;
+pub mod pages;
 pub mod profile;
 pub mod save;
 pub mod cloud;
 pub mod shell;
 pub mod world;
+pub mod world_systems;
 
 mod load;
 mod tick;
@@ -59,11 +62,12 @@ pub struct Game {
     pub replay: Option<replay::Recording>,
     pub pose_feed: bool,
     pub trace_state: trace::TraceState,
+    pub systems: world_systems::WorldSystems,
     prev: Option<serde_json::Value>,
 }
 
 impl Game {
     pub fn new(world: GodotWorld, car: Car) -> Game {
-        Game { world, car, surface: None, trees: None, bushes: None, fences: None, streamer: None, level: None, felled: Default::default(), crowd: Vec::new(), chase: None, cameras: None, half_length: 0.0, config: Config::defaults(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), prev: None }
+        Game { world, car, surface: None, trees: None, bushes: None, fences: None, streamer: None, level: None, felled: Default::default(), crowd: Vec::new(), chase: None, cameras: None, half_length: 0.0, config: Config::defaults(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None }
     }
 }

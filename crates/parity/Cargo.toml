@@ -16,3 +16,4 @@ physics = { path = "../physics" }
 terrain = { path = "../terrain" }
 engine_sim = { path = "../engine_sim" }
 game = { path = "../game" }
+ui = { path = "../ui" }

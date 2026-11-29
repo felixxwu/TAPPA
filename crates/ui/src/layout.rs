@@ -96,6 +96,7 @@ pub struct Node {
     pub grow: [Grow; 2],
     pub focus: Focus,
     pub skip_nav: bool,
+    pub wrap_text: bool,
     pub style: Option<BoxStyle>,
     pub focus_style: Option<BoxStyle>,
     pub color: Color,
@@ -126,6 +127,7 @@ impl Node {
             grow: [Grow::End; 2],
             focus: Focus::None,
             skip_nav: false,
+            wrap_text: false,
             style: None,
             focus_style: None,
             color,
@@ -348,7 +350,13 @@ impl Tree {
             }
             Kind::Button { text, mult, .. } => {
                 let m = theme::btn_box(theme::BLACK, false).min_size();
-                [font.width(text, *mult) + m[0], font.height(*mult) + m[1]]
+                if n.wrap_text {
+                    let w = n.rect.w - m[0];
+                    let lines = if w > 0.0 { font.wrap(text, *mult, w).len() } else { 1 };
+                    [m[0], font.height(*mult) * lines as f32 + m[1]]
+                } else {
+                    [font.width(text, *mult) + m[0], font.height(*mult) + m[1]]
+                }
             }
         };
         [inner[0].max(n.min[0]), inner[1].max(n.min[1])]

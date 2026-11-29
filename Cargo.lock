@@ -855,6 +855,7 @@ dependencies = [
  "serde_json",
  "synth",
  "terrain",
+ "ui",
 ]
 
 [[package]]
@@ -2034,6 +2035,7 @@ dependencies = [
  "serde_json",
  "synth",
  "terrain",
+ "ui",
 ]
 
 [[package]]
