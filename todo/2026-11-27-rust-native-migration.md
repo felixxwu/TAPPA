@@ -34,20 +34,20 @@ spec items still applies.
 
 **Phase 1 — Yardsticks**
 - [x] 1.1 Deterministic replays (2026-11-28) (whole drive matches on Mac and CI; break test caught a wall-clock read in the weather clock at tick 1 and threaded crowd placement at tick 31; audit recorded in `todo/2026-11-28-parity-checklist.md`; see `todo/2026-11-28-phase-1-1-determinism-plan.md`)
-- [ ] 1.2 Car step golden (in progress: snapshot, input recording, free replay and `--car-golden` built 2026-11-28, two runs match and a 1% air-density change is caught; blessed on CI with a scripted stand-in drive; left: the hand-recorded drive `benchmark/runs/hafren_free.rec` (needs the user), then re-bless)
-- [ ] 1.3 Car drift report (in progress: `tools/drift_report.py` built 2026-11-28; left: the user reviews its tolerances against the hand drive)
+- [x] 1.2 Car step golden (2026-11-29) (blessed from a hand-recorded 36.7 s Hafren drive, mx5, no nitrous; recording now builds the same world as replay, so it replays bit for bit; a second drive with a tree hit and a hard landing is still to add)
+- [x] 1.3 Car drift report (2026-11-29) (`tools/drift_report.py`; tolerance 0.5 m + 0.5 m/s per 10 s segment, reviewed by the user)
 - [x] 1.4 Game-state trace (2026-11-28) (blessed on CI; a CI-only flake from the map painter thread was fixed first)
 - [x] 1.5 Menu-flow, layout and touch replays (2026-11-28) (blessed on CI; the flow found and we fixed 4 menu nav bugs)
 - [x] 1.6 Scene counts (2026-11-28) (blessed on CI)
 - [x] 1.7 Save round-trip (2026-11-28)
 - [ ] 1.8 Device targets (in progress: `tools/device_targets.py` built 2026-11-28; left: real device runs, needs the user)
-- [ ] 1.9 Re-bless rule for Godot changes during Phases 1–3 (in progress: `bless.sh`, CI bless input and `bless-guard` job built 2026-11-28; left: the CLAUDE.md rule, waiting on the user)
+- [x] 1.9 Re-bless rule for Godot changes during Phases 1–3 (2026-11-29) (`bless.sh`, CI bless input, `bless-guard` job and the CLAUDE.md Goldens rule)
 - [x] 1.10 Parity checklist written (2026-11-28)
 - [ ] **Exit:** every golden in CI and blessed; numbers recorded for every device class
 
 **Phase 2 — Neutral data format**
 - [x] 2.1 Level bake in a neutral binary (2026-11-28) (Rust and Godot manifests match on CI)
-- [ ] 2.2 Publish and fetch it like the current bake (in progress: key, `publish_bake.sh` and `fetch_neutral_bake.sh` built 2026-11-28; left: the user runs `tools/publish_bake.sh` once to publish the first `.bake.bin`)
+- [x] 2.2 Publish and fetch it like the current bake (2026-11-29) (`.bake.bin` published to the `bakes` release by `tools/publish_bake.sh`)
 - [x] 2.3 Every other imported asset, plus the built level geometry (2026-11-28) (10,734 manifest lines match between Godot and Rust on CI; see `features/neutral-format.md`)
 - [ ] **Exit:** Rust loads every asset; checksums and decoded data match Godot
 
