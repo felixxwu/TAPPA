@@ -313,7 +313,7 @@ jobs:
           WGPU_BACKEND: vulkan
         run: |
           set -o pipefail
-          sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libgl1-mesa-dri python3-pil python3-numpy
+          sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libgl1-mesa-dri python3-pil python3-numpy libudev-dev libasound2-dev
           tools/godot_ref.sh
           tools/parity_check.sh | tee build/parity-summary.log
           { echo "### Phase 4 parity"; grep '^parity_check' build/parity-summary.log; } >> "$GITHUB_STEP_SUMMARY"
