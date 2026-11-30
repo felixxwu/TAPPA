@@ -43,7 +43,7 @@ spec items still applies.
 - [x] ~~1.8 Device targets~~ dropped 2026-11-30 (the 2× gate it fed was dropped; Pixel 8 numbers kept as the record: `tools/device_targets.py` built 2026-11-28; Pixel 8 real-device web numbers 2026-11-29: Godot `off-viewer` busy p95 77.3 / p99 98.6 ms, Rust viewer busy p95 98.6 / p99 200.5 ms (USB-attached, portrait window; Pixel 8 on the tappa.felixwu.me/viewer/ Pages page (Chrome Android): Rust viewer busy p95 110.2 / p99 202.4 ms; native Android Rust viewer APK (game.tappa.viewer, Mali-G715, 1297 frames): busy p95 82.7 / p99 142.9 ms, frame p99 616 ms; Godot native Android and iPhone still open))
 - [x] 1.9 Re-bless rule for Godot changes during Phases 1–3 (2026-11-29) (`bless.sh`, CI bless input, `bless-guard` job and the CLAUDE.md Goldens rule)
 - [x] 1.10 Parity checklist written (2026-11-28)
-- [ ] **Exit:** every golden in CI and blessed; Pixel 8 numbers recorded (1.8 dropped)
+- [x] **Exit:** Pixel 8 numbers recorded (1.8 dropped); parity checklist written (2026-11-30; the golden criterion was dropped with the goldens)
 
 **Phase 2 — Neutral data format**
 - [x] 2.1 Level bake in a neutral binary (2026-11-28) (Rust and Godot manifests match on CI)
@@ -65,7 +65,7 @@ spec items still applies.
 - [x] 4.2 Terrain chunk building and level decode (2026-11-29, level queries and all 1453 chunk arrays bit-exact)
 - [x] 4.3 Engine and drivetrain (2026-11-29, 2202 recorded drive rows exact)
 - [x] 4.4 The car (2026-11-29, car-step golden matches all 2201 ticks; wind, reset_to, deep snow, drift bin and the behaviour tests ported; not yet: buildings/shops/log piles as colliders, `last_contacts`)
-- [ ] **Exit:** every crate matches Godot's recorded output; the car passes the car step golden
+- [x] **Exit:** every crate matches Godot's recorded output (2026-11-30; the car step golden criterion was dropped with the goldens)
 
 **Phase 5 — The new shell**
 - [x] 5.1 Game loop, input, cameras, streaming
@@ -861,9 +861,8 @@ deleting the account work on every platform. The native iPhone frame-time number
    re-blesses the goldens, with your go-ahead.
 10. **The parity checklist.** Write it, with one row per feature file.
 
-**Exit:** every golden above (car step, drift report, game-state trace, menu flow, scene counts, save
-round-trip) runs in CI, is blessed on the CI runner image, and is documented in `features/testing.md`.
-The parity checklist exists.
+**Exit:** the parity checklist exists. (The goldens criterion was dropped 2026-11-30, when the goldens
+and CI were deleted.)
 
 ### Phase 2 — A neutral data format
 
@@ -971,9 +970,7 @@ Port order, from easiest to check to riskiest:
 
 The Godot feature freeze (see "The parity contract") starts here.
 
-**Exit for each piece:** its outputs match the ones recorded from Godot (the car's against the car
-step golden), and the GUT tests that cover it have Rust equivalents that pass. The car piece must pass
-the car step golden before Phase 5 starts.
+**Exit for each piece:** its outputs match the ones recorded from Godot and the GUT tests that cover it have Rust equivalents that pass.
 
 ### Phase 5 — The new shell
 
