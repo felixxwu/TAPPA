@@ -44,9 +44,18 @@ impl<A: App> Runner<A> {
 impl<A: App> ApplicationHandler for Runner<A> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_none() {
-            let attrs = Window::default_attributes()
-                .with_title(self.cfg.title.clone())
-                .with_inner_size(winit::dpi::LogicalSize::new(self.cfg.width, self.cfg.height));
+            let attrs = Window::default_attributes().with_title(self.cfg.title.clone());
+            #[cfg(not(target_arch = "wasm32"))]
+            let attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(self.cfg.width, self.cfg.height));
+            // On web the page's `<canvas id="view">` is the window and its CSS sets the size.
+            #[cfg(target_arch = "wasm32")]
+            let attrs = {
+                use wasm_bindgen::JsCast;
+                use winit::platform::web::WindowAttributesExtWebSys;
+                let canvas = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("view")).and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok());
+                let append = canvas.is_none();
+                attrs.with_canvas(canvas).with_append(append)
+            };
             match el.create_window(attrs) {
                 Ok(w) => self.window = Some(Arc::new(w)),
                 Err(_) => return el.exit(),

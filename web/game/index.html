@@ -10,7 +10,7 @@
 <canvas id="view" style="display:block;margin:16px;image-rendering:pixelated"></canvas>
 <pre id="out">loading</pre>
 <script type="module">
-import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe, run_replay } from './viewer.js';
+import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe, run_replay, run_game } from './viewer.js';
 
 const RealWorker = Worker;
 self.Worker = class extends RealWorker {
@@ -34,7 +34,14 @@ try {
     window.__replay = report;
     out.textContent = 'replay done: ' + report.stats.frames + ' frames, busy p95 ' + report.stats.busy_p95_ms.toFixed(1) + ' ms';
   } else if (!name) {
-    out.textContent = 'viewer ready (no ?check=)';
+    const view = document.getElementById('view');
+    document.body.style.overflow = 'hidden';
+    view.style.cssText = 'display:block;position:fixed;inset:0;width:100vw;height:100vh;outline:none';
+    out.style.cssText = 'position:fixed;left:0;top:0;margin:16px';
+    out.textContent = '';
+    run_game(query.get('assets') || 'neutral', query.get('levels') || 'levels');
+    view.focus();
+    view.addEventListener('pointerdown', () => view.focus());
   } else if (!runs[name]) {
     throw new Error('unknown check ' + name);
   } else {

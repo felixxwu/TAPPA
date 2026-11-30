@@ -2,6 +2,8 @@
 
 use wasm_bindgen::prelude::*;
 
+// Re-exported so wasm-bindgen emits `initThreadPool` for the page; nothing in Rust calls it.
+#[allow(unused_imports)]
 pub use wasm_bindgen_rayon::init_thread_pool;
 
 extern "C" {
@@ -35,6 +37,16 @@ pub async fn run_jolt_worker() -> String {
 #[wasm_bindgen]
 pub async fn run_gpu_probe() -> String {
     json("gpu").await
+}
+
+/// The default page: the playable game on `<canvas id="view">`, keyboard and gamepad driven; returns at once and runs on the browser's frames.
+#[wasm_bindgen]
+pub fn run_game(assets: String, levels: String) -> Result<(), JsValue> {
+    use crate::game_loop::GameFiles;
+    use crate::play::{run, PlayOptions};
+    use crate::viewer::Paths;
+    let files = GameFiles { rec: "hafren.rec".into(), car_setup: "car_setup.json".into(), levels: levels.clone(), car: None };
+    run(PlayOptions { paths: Paths { assets, levels }, files, frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false }).map_err(|e| JsValue::from_str(&e))
 }
 
 /// `?replay=1`: plays the Hafren recording through the game on the page's `<canvas id="view">` and posts the report to `/bench`; `until` ticks (0 = all). `viewer` selects the camera-only replay (`?viewer=1`).

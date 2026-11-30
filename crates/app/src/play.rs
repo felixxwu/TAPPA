@@ -1,4 +1,4 @@
-//! The interactive native game: a window, keyboard and gamepad driving `Game` on a fixed 60 Hz clock, with the HUD, pause page, loading page and sound over it.
+//! The interactive game, native and web: a window (the page's canvas on web), keyboard and gamepad driving `Game` on a fixed 60 Hz clock, with the HUD, pause page, loading page and sound over it.
 
 use crate::game_loop::{self, Clock, GameFiles, Sim};
 use crate::present;
@@ -15,6 +15,8 @@ use platform::{Job, Workers};
 use render::present::Present;
 use render::Gpu;
 use std::collections::HashSet;
+use std::future::Future;
+use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use terrain::planner::JobId;
 use terrain::Chunk;
@@ -78,6 +80,9 @@ struct Gfx {
 
 struct Player {
     opts: PlayOptions,
+    window: Option<Arc<Window>>,
+    gfx_rx: Option<Receiver<Result<(Gfx, Option<Sound>), String>>>,
+    game_rx: Option<Receiver<Result<Game, String>>>,
     gfx: Option<Gfx>,
     play: Option<Play>,
     sound: Option<Sound>,
@@ -89,7 +94,6 @@ struct Player {
     frame_no: usize,
     last_ms: f64,
     start_ms: f64,
-    failed: Option<String>,
     snapshot: bool,
 }
 
@@ -101,33 +105,64 @@ fn dead(v: f32) -> f32 {
     if v.abs() < 0.15 { 0.0 } else { v }
 }
 
-impl Player {
-    fn setup(&mut self, window: Arc<Window>) -> Result<Gfx, String> {
-        pollster::block_on(async {
-            let (gpu, surface) = Gpu::with_surface(wgpu::SurfaceTarget::Window(Box::new(window.clone()))).await?;
-            let inputs = viewer::load(&self.opts.paths).await?;
-            let mut world = World::new(&gpu, inputs, 0, 0)?;
-            world.cam = self.opts.cam.clone();
-            let size = window.inner_size();
-            let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, size.width.max(1), size.height.max(1));
-            world.fit_window((size.width.max(1), size.height.max(1)));
-            let present = Present::new(&gpu.device, world.renderer.color_view(), format);
-            let mut shell = Shell::load(&gpu, &self.opts.paths.assets).await?;
-            shell.begin_loading();
-            if let Ok(mut sound) = Sound::open() {
-                sound.load_music(&self.opts.paths.assets).await;
-                self.sound = Some(sound);
-            }
-            shell.set_window((size.width.max(1), size.height.max(1)));
-            Ok(Gfx { gpu, surface, present, world, shell })
-        })
-    }
+/// Runs `f` to the end: blocking natively, in the background on web (where the result lands on a later frame).
+fn later<T: 'static>(f: impl Future<Output = T> + 'static) -> Receiver<T> {
+    let (tx, rx) = channel();
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = tx.send(pollster::block_on(f));
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_futures::spawn_local(async move {
+        let _ = tx.send(f.await);
+    });
+    rx
+}
 
-    fn load_game(&mut self) -> Result<(), String> {
-        let mut game = pollster::block_on(game_loop::load_game(&self.opts.files))?;
+#[cfg(not(target_arch = "wasm32"))]
+fn fail(e: &str) -> bool {
+    eprintln!("{e}");
+    std::process::exit(1);
+}
+
+#[cfg(target_arch = "wasm32")]
+fn fail(e: &str) -> bool {
+    if let Some(out) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("out")) {
+        out.set_text_content(Some(e));
+    }
+    false
+}
+
+async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>) -> Result<(Gfx, Option<Sound>), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let target = wgpu::SurfaceTarget::Window(Box::new(window.clone()));
+    #[cfg(target_arch = "wasm32")]
+    let target = {
+        use winit::platform::web::WindowExtWebSys;
+        wgpu::SurfaceTarget::Canvas(window.canvas().ok_or("the window has no canvas")?)
+    };
+    let (gpu, surface) = Gpu::with_surface(target).await?;
+    let inputs = viewer::load(&paths).await?;
+    let mut world = World::new(&gpu, inputs, 0, 0)?;
+    world.cam = cam;
+    let size = window.inner_size();
+    let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, size.width.max(1), size.height.max(1));
+    world.fit_window((size.width.max(1), size.height.max(1)));
+    let present = Present::new(&gpu.device, world.renderer.color_view(), format);
+    let mut shell = Shell::load(&gpu, &paths.assets).await?;
+    shell.begin_loading();
+    let mut sound = Sound::open().ok();
+    if let Some(s) = &mut sound {
+        s.load_music(&paths.assets).await;
+    }
+    shell.set_window((size.width.max(1), size.height.max(1)));
+    Ok((Gfx { gpu, surface, present, world, shell }, sound))
+}
+
+impl Player {
+    fn start_play(&mut self, mut game: Game) {
         game.pose_feed = false;
         game.replay = None;
-        game.stream_out = Some(Vec::new());
+        // The web build has no worker pool started, so terrain is built inline there.
+        game.stream_out = (!cfg!(target_arch = "wasm32")).then(Vec::new);
         if let Some(s) = &mut self.sound {
             s.attach(&mut game, 1);
         }
@@ -146,7 +181,6 @@ impl Player {
         gfx.world.settle_game(&gfx.gpu, &game);
         gfx.shell.end_loading();
         self.play = Some(Play { game, input: TickInput::default(), log: Vec::new(), replay });
-        Ok(())
     }
 
     fn drive_input(&mut self) -> TickInput {
@@ -183,7 +217,11 @@ impl Player {
         });
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn save_snapshot(&mut self) {}
+
     /// F9: writes `snapshots/<unix seconds>/` with the car's physics state, the recent inputs and a screenshot, for debugging.
+    #[cfg(not(target_arch = "wasm32"))]
     fn save_snapshot(&mut self) {
         let (Some(p), Some(g)) = (&self.play, &self.gfx) else { return };
         let dir = std::path::PathBuf::from(format!("snapshots/{}", platform::now_ms() as u64 / 1000));
@@ -215,6 +253,7 @@ impl Player {
     }
 
     fn finish(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
         if let (Some(path), Some(g)) = (&self.opts.screenshot, &self.gfx) {
             let rgba = pollster::block_on(g.world.renderer.read_color());
             let png = crate::shot::encode_png(g.world.size.0, g.world.size.1, &rgba);
@@ -232,13 +271,11 @@ impl Player {
 
 impl App for Player {
     fn window_ready(&mut self, window: Arc<Window>) {
-        if self.gfx.is_some() {
+        if self.window.is_some() {
             return;
         }
-        match self.setup(window) {
-            Ok(g) => self.gfx = Some(g),
-            Err(e) => self.failed = Some(e),
-        }
+        self.window = Some(window.clone());
+        self.gfx_rx = Some(later(setup(window, self.opts.paths.clone(), self.opts.cam.clone())));
         self.start_ms = platform::now_ms();
         self.last_ms = self.start_ms;
     }
@@ -295,9 +332,18 @@ impl App for Player {
     }
 
     fn frame(&mut self) -> bool {
-        if let Some(e) = &self.failed {
-            eprintln!("{e}");
-            std::process::exit(1);
+        if self.gfx.is_none() {
+            match self.gfx_rx.as_ref().map(|rx| rx.try_recv()) {
+                Some(Ok(Ok((g, sound)))) => {
+                    self.gfx = Some(g);
+                    self.sound = sound;
+                    if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
+                        self.resized(size.width, size.height);
+                    }
+                }
+                Some(Ok(Err(e))) => return fail(&e),
+                _ => return true,
+            }
         }
         let input = self.drive_input();
         let Some(gfx) = self.gfx.as_mut() else { return true };
@@ -308,16 +354,19 @@ impl App for Player {
         let target = Some((&gfx.present, &gfx.surface));
 
         if self.play.is_none() {
-            // The loading page gets two frames on screen before the blocking load starts.
+            // The loading page gets two frames on screen before the (natively blocking) load starts.
             gfx.shell.prepare(&gfx.gpu, None, gfx.world.size, dt as f32, seconds);
             let shell = &gfx.shell;
             present::frame(&gfx.gpu, &mut gfx.world, None, target, 0, seconds, &mut |p| shell.draw(p));
             self.frame_no += 1;
-            if self.frame_no >= 2 {
-                if let Err(e) = self.load_game() {
-                    eprintln!("{e}");
-                    std::process::exit(1);
-                }
+            if self.frame_no >= 2 && self.game_rx.is_none() {
+                let files = self.opts.files.clone();
+                self.game_rx = Some(later(async move { game_loop::load_game(&files).await }));
+            }
+            match self.game_rx.as_ref().map(|rx| rx.try_recv()) {
+                Some(Ok(Ok(game))) => self.start_play(game),
+                Some(Ok(Err(e))) => return fail(&e),
+                _ => {}
             }
             return true;
         }
@@ -361,6 +410,9 @@ impl App for Player {
 pub fn run(opts: PlayOptions) -> Result<(), String> {
     let player = Player {
         opts,
+        window: None,
+        gfx_rx: None,
+        game_rx: None,
         gfx: None,
         play: None,
         sound: None,
@@ -372,7 +424,6 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         frame_no: 0,
         last_ms: 0.0,
         start_ms: 0.0,
-        failed: None,
         snapshot: false,
     };
     window::run(player, WindowConfig { title: "Tappa".into(), width: 960, height: 720 })
