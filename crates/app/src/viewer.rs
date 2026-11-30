@@ -1039,13 +1039,13 @@ impl World {
         car.cone = render::Cone::new(&game.config, &game_pose(&game.car.vehicle.transform), width, game.headlight_amount());
     }
 
-    // Drawn wheels are matched to the physics ones by side and axle.
+    // Drawn wheels are matched to the physics ones by the side and axle of their authored mount (a pose's own hub is overwritten every frame).
     fn pose_wheels(&mut self, game: &Game) {
         let poses = game::car_visual::wheel_poses(&game.car, game.config.f64("hidden_bump_travel"));
         let v = &game.car.vehicle;
         let Some(car) = self.renderer.car_mut() else { return };
-        for pose in car.wheels.iter_mut() {
-            let same_corner = |p: &physics::vehicle::WheelParams| (p.hardpoint.x > 0.0) == (pose.hub[0] > 0.0) && (p.hardpoint.z > 0.0) == (pose.hub[2] > 0.0);
+        for (pose, mount) in car.wheels.iter_mut().zip(&self.inp.car.wheels) {
+            let same_corner = |p: &physics::vehicle::WheelParams| (p.hardpoint.x > 0.0) == (mount.hub[0] > 0.0) && (p.hardpoint.z > 0.0) == (mount.hub[2] > 0.0);
             if let Some(w) = v.params.iter().position(same_corner) {
                 (pose.hub, pose.steer, pose.spin) = (poses[w].hub, poses[w].steer, poses[w].spin);
             }

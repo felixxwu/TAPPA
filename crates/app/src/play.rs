@@ -28,12 +28,17 @@ pub struct PlayOptions {
     pub screenshot: Option<String>,
     /// Holds the throttle down, for unattended runs.
     pub autodrive: bool,
+    /// A snapshot's `inputs.txt`: replayed tick by tick in place of the keyboard.
+    pub inputs: Option<String>,
+    /// `side|front|rear|three_quarter`: a fixed camera on the car instead of the game camera.
+    pub cam: Option<String>,
 }
 
 struct Play {
     game: Game,
     input: TickInput,
     log: Vec<TickInput>,
+    replay: Vec<TickInput>,
 }
 
 const LOG_TICKS: usize = 36_000;
@@ -43,6 +48,9 @@ impl Sim for Play {
         self.game.paused
     }
     fn step(&mut self) -> bool {
+        if let Some(t) = self.replay.get(self.game.tick_no as usize) {
+            self.input = *t;
+        }
         self.game.tick(&self.input);
         if self.log.len() >= LOG_TICKS {
             self.log.drain(..LOG_TICKS / 2);
@@ -97,7 +105,8 @@ impl Player {
         pollster::block_on(async {
             let (gpu, surface) = Gpu::with_surface(wgpu::SurfaceTarget::Window(Box::new(window.clone()))).await?;
             let inputs = viewer::load(&self.opts.paths).await?;
-            let world = World::new(&gpu, inputs, 0, 0)?;
+            let mut world = World::new(&gpu, inputs, 0, 0)?;
+            world.cam = self.opts.cam.clone();
             let size = window.inner_size();
             let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, size.width.max(1), size.height.max(1));
             let present = Present::new(&gpu.device, world.renderer.color_view(), format);
@@ -119,10 +128,21 @@ impl Player {
         if let Some(s) = &mut self.sound {
             s.attach(&mut game, 1);
         }
+        let replay = self.opts.inputs.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(Vec::new, |text| {
+            text.lines()
+                .map(|l| {
+                    let mut t = TickInput::default();
+                    for (slot, v) in t.0.iter_mut().zip(l.split_whitespace()) {
+                        *slot = v.parse().unwrap_or(0.0);
+                    }
+                    t
+                })
+                .collect()
+        });
         let gfx = self.gfx.as_mut().unwrap();
         gfx.world.settle_game(&gfx.gpu, &game);
         gfx.shell.end_loading();
-        self.play = Some(Play { game, input: TickInput::default(), log: Vec::new() });
+        self.play = Some(Play { game, input: TickInput::default(), log: Vec::new(), replay });
         Ok(())
     }
 

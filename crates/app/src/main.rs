@@ -31,6 +31,8 @@ mod native {
                 frames: args.value("frames").and_then(|n| n.parse().ok()).unwrap_or(0),
                 screenshot: args.value("screenshot"),
                 autodrive: args.flag("autodrive"),
+                inputs: args.value("inputs"),
+                cam: args.value("cam"),
             });
         }
         if let Some(name) = args.value("ui-shot") {
@@ -49,7 +51,7 @@ mod native {
             return Ok(());
         }
         if !args.flag("replay") && args.value("shot").is_none() && args.value("game-shot").is_none() {
-            return Err("usage: viewer --play [--frames=N] [--screenshot=file] [--autodrive] | --check=<jolt|jolt_worker|gpu> | --replay [--viewer] [--rec=file] [--car-setup=file] | --shot=<tick>,... | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter] [--drive=lock_brake] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir]".into());
+            return Err("usage: viewer --play [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] | --check=<jolt|jolt_worker|gpu> | --replay [--viewer] [--rec=file] [--car-setup=file] | --shot=<tick>,... | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter] [--drive=lock_brake] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir]".into());
         }
         pollster::block_on(drive(&args))
     }
