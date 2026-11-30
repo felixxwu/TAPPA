@@ -17,6 +17,8 @@ pub enum MapInput {
     Up(V),
     Zoom(f32),
     Pan(V),
+    /// Two fingers moved from `from` to `to`: zoom by their spread, and the map point between them follows their midpoint.
+    Pinch { from: [V; 2], to: [V; 2] },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +63,21 @@ impl MapPage {
         self.dirty = true;
     }
 
+    pub fn pinch_by(&mut self, from: [V; 2], to: [V; 2], size: V, size_m: f32) {
+        let gap = |p: [V; 2]| (p[0][0] - p[1][0]).hypot(p[0][1] - p[1][1]);
+        let mid = |p: [V; 2]| [(p[0][0] + p[1][0]) / 2.0, (p[0][1] + p[1][1]) / 2.0];
+        if gap(from) < 1.0 {
+            return;
+        }
+        let v = self.view(size, size_m);
+        let w = v.to_world(mid(from));
+        let at = mid(to);
+        self.zoom = (self.zoom * gap(to) / gap(from)).clamp(v.fit_zoom() * 0.5, ZOOM_MAX);
+        self.center = [w[0] - (at[0] - size[0] / 2.0) / self.zoom, w[1] - (at[1] - size[1] / 2.0) / self.zoom];
+        self.down = None;
+        self.dirty = true;
+    }
+
     /// What `s` picks: a found teleport point first, else a found shop.
     pub fn pick(&self, size: V, size_m: f32, teleports: &[V], shops: &[V], s: V) -> Option<Picked> {
         let v = self.view(size, size_m);
@@ -74,6 +91,7 @@ impl MapPage {
             MapInput::Toggle | MapInput::Cancel => self.open = false,
             MapInput::Wheel { dy, at } => self.zoom_by(1.2f32.powf(dy.signum() * dy.abs().min(3.0)), at, size, size_m),
             MapInput::Zoom(f) => self.zoom_by(f, mid, size, size_m),
+            MapInput::Pinch { from, to } => self.pinch_by(from, to, size, size_m),
             MapInput::Pan(d) => {
                 self.center = [self.center[0] + d[0] / self.zoom, self.center[1] + d[1] / self.zoom];
                 self.dirty = true;

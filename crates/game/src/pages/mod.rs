@@ -14,6 +14,7 @@ pub mod npc_lines;
 pub mod pause;
 pub mod rest_stop;
 pub mod settings;
+pub mod store;
 pub mod title;
 pub mod tuning;
 pub mod wreck;
@@ -38,6 +39,7 @@ pub fn registry() -> Vec<PageDef> {
         PageDef { id: "loading", build: loading::default_build },
         PageDef { id: "rest_stop.shop", build: rest_stop::default_build },
         PageDef { id: "rest_stop.upgrades", build: rest_stop::default_build_upgrades },
+        PageDef { id: "store", build: store::default_build },
         PageDef { id: "tuning", build: tuning::default_build },
         PageDef { id: "deliveries", build: deliveries::default_build },
         PageDef { id: "wreck", build: wreck::default_build },

@@ -3,7 +3,7 @@
 use super::common::{card_page, CardSpec, Entry, Page};
 use ui::{NodeId, Tree};
 
-/// Host rows beside the built-in ones: the level puts "Map", "Garage", "Parts", "Tune car" after Resume.
+/// Host rows beside the built-in ones: the level puts "Map", "Deliveries", "Garage", "Parts", "Tune car" after Resume.
 #[derive(Clone, Debug, Default)]
 pub struct PauseModel {
     pub after_resume: Vec<String>,
@@ -11,9 +11,9 @@ pub struct PauseModel {
 }
 
 impl PauseModel {
-    /// The level's pause menu: Map, Garage, Parts and Tune car after Resume.
+    /// The level's pause menu: Map, Deliveries, Garage, Parts and Tune car after Resume.
     pub fn level() -> PauseModel {
-        PauseModel { after_resume: ["Map", "Garage", "Parts", "Tune car"].map(String::from).to_vec(), extras: vec![] }
+        PauseModel { after_resume: ["Map", "Deliveries", "Garage", "Parts", "Tune car"].map(String::from).to_vec(), extras: vec![] }
     }
 }
 
@@ -21,6 +21,7 @@ impl PauseModel {
 fn host_icon(label: &str) -> &'static str {
     match label {
         "Map" => "map",
+        "Deliveries" => "generic",
         "Garage" => "car",
         "Parts" => "parts",
         "Tune car" => "tune",

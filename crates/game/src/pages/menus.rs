@@ -1,9 +1,18 @@
 //! The menu controller: which page is up (pause, settings, garage, tune, a popup over any), and what each press on it does.
 
 use super::common::{Glide, Intent, Page};
+use super::deliveries::{self, Row};
 use super::confirm::{self, Action as PopupAction, ConfirmSpec};
 use super::garage::{self, CarRow};
 use super::pause::{self, Pause, PauseEffect, PauseModel};
+use super::rest_stop::{self, BackTo, PartKind, PartRow, RestStopModel};
+use super::store::{self, StoreModel, StoreRow};
+use crate::cloud::busy::Busy;
+use crate::input::actions::Ev;
+use crate::input::bindings::describe;
+use crate::input::remap::{bindings_from_json, bindings_to_json, Remap, REBINDABLE, SLOT_CONTROLLER, SLOT_KEYBOARD};
+use crate::world_systems::loot;
+use serde_json::{json, Value};
 use super::account::{self, Cmd, Driver};
 use super::conflict;
 use super::settings::{self, AccountModel, Settings, SettingsModel, SettingsPage};
@@ -24,6 +33,10 @@ pub enum Effect {
     Scheme(i64),
     Tune([f32; 3]),
     WipeProgress,
+    Buy(StoreRow),
+    Bindings(Value),
+    StartDelivery { teleport: usize, delivery: usize },
+    PhotoMode,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,6 +45,9 @@ enum View {
     Settings,
     Garage,
     Tune,
+    Parts(rest_stop::View),
+    Store,
+    Deliveries,
 }
 
 struct Drag {
@@ -50,6 +66,16 @@ pub struct Menus {
     pub cars: Vec<CarRow>,
     pub glide: Option<Glide>,
     pub account: Driver,
+    pub store: Option<StoreModel>,
+    pub remap: Remap,
+    deliveries: Vec<Row>,
+    capture: Option<(usize, usize)>,
+    busy: Option<Busy>,
+    busy_until: f64,
+    parts: Vec<Value>,
+    parts_header: String,
+    keep_at: usize,
+    pending: Option<usize>,
     popup: Option<(Page, ConfirmSpec)>,
     view: View,
     drag: Option<Drag>,
@@ -60,8 +86,15 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        Menus { tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, pressed: None }
+        let mut m = Menus { remap: Remap::default(), deliveries: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, parts: vec![], parts_header: String::new(), keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, pressed: None };
+        m.refresh_binds();
+        m
     }
+}
+
+/// Whether a text field's caret is in the lit half of its blink.
+pub fn caret_visible(seconds: f64) -> bool {
+    (seconds / 0.65) as u64 % 2 == 0
 }
 
 fn notice(body: &str) -> ConfirmSpec {
@@ -74,7 +107,13 @@ impl Menus {
     }
 
     pub fn open(&mut self) {
+        self.open_at("Resume");
+    }
+
+    /// Opens the pause menu with the cursor on card `card`.
+    pub fn open_at(&mut self, card: &str) {
         if self.pause.open_menu() == PauseEffect::Open {
+            self.pause.return_card = card.into();
             self.view = View::Pause;
             self.popup = None;
             self.show(None);
@@ -106,7 +145,20 @@ impl Menus {
             View::Settings => settings::build(&mut self.tree, self.settings.page, &self.model),
             View::Garage => garage::build(&mut self.tree, &self.cars),
             View::Tune => tuning::build(&mut self.tree, self.tune),
+            View::Parts(v) => {
+                let m = self.parts_model();
+                rest_stop::build(&mut self.tree, v, &m, self.keep_at)
+            }
+            View::Deliveries => {
+                let jobs: Vec<_> = self.deliveries.iter().map(|r| r.job.clone()).collect();
+                deliveries::build(&mut self.tree, "All Delivery Jobs", &jobs, true)
+            }
+            View::Store => match &self.store {
+                Some(m) => store::build(&mut self.tree, m, self.keep_at),
+                None => pause::build(&mut self.tree, &PauseModel::level(), &self.pause.return_card),
+            },
         };
+        self.keep_at = 0;
         if let Some(spec) = self.popup.as_ref().map(|p| p.1.clone()) {
             self.popup = Some((confirm::build(&mut self.tree, &spec), spec));
         }
@@ -172,6 +224,24 @@ impl Menus {
                 self.show(None);
                 vec![]
             }
+            View::Store => self.close_effects(),
+            View::Deliveries => {
+                self.pause.return_card = "Deliveries".into();
+                self.view = View::Pause;
+                self.show(None);
+                vec![]
+            }
+            View::Parts(v) => {
+                match rest_stop::back_target(v, rest_stop::View::Shop) {
+                    BackTo::Show(to) => self.view = View::Parts(to),
+                    BackTo::Close => {
+                        self.pause.return_card = "Parts".into();
+                        self.view = View::Pause;
+                    }
+                }
+                self.show(None);
+                vec![]
+            }
             View::Garage | View::Tune => {
                 self.pause.return_card = if self.view == View::Garage { "Garage" } else { "Tune car" }.into();
                 self.view = View::Pause;
@@ -189,6 +259,10 @@ impl Menus {
     fn popup_key(&mut self, key: &str) -> Vec<Effect> {
         self.popup = None;
         self.show(None);
+        if key == "buy_yes" {
+            let row = self.pending.take().and_then(|i| self.store.as_ref()?.rows.get(i).cloned());
+            return row.map(Effect::Buy).into_iter().collect();
+        }
         let cmd = match key {
             "wipe" => {
                 self.account.cmds.push(Cmd::Wipe);
@@ -289,6 +363,9 @@ impl Menus {
             View::Pause => self.pause_key(key),
             View::Settings => self.settings_key(key),
             View::Garage => vec![],
+            View::Deliveries => self.deliveries_key(key),
+            View::Parts(v) => self.parts_key(v, key),
+            View::Store => self.store_key(key),
             View::Tune => match key {
                 "back" => self.back(),
                 "reset" => {
@@ -319,6 +396,16 @@ impl Menus {
                 self.show(None);
                 vec![]
             }
+            "Deliveries" => {
+                self.view = View::Deliveries;
+                self.show(None);
+                vec![]
+            }
+            "Photo Mode" => {
+                self.pause.return_card = key.into();
+                self.close();
+                vec![Effect::PhotoMode]
+            }
             "Garage" => {
                 self.view = View::Garage;
                 self.show(None);
@@ -329,16 +416,173 @@ impl Menus {
                 self.show(None);
                 vec![]
             }
-            other => {
-                self.pause.return_card = other.into();
-                let what = match other {
-                    "Map" => "The map page",
-                    "Parts" => "The parts shop",
-                    _ => "Photo mode",
-                };
-                self.notice(&format!("{what} is not built yet."))
+            "Parts" => {
+                self.view = View::Parts(rest_stop::View::Shop);
+                self.show(None);
+                vec![]
+            }
+            _ => vec![],
+        }
+    }
+
+    fn parts_model(&self) -> RestStopModel {
+        let row = |p: &Value| {
+            let id = p["id"].as_str().unwrap_or("");
+            let kind = if loot::is_tire(p) { PartKind::Tire } else if loot::is_drivetrain(p) { PartKind::Drivetrain } else { PartKind::Upgrade };
+            PartRow { kind, title: store::part_name(id), desc: String::new(), on: loot::is_on(p) }
+        };
+        RestStopModel { header: self.parts_header.clone(), parts: self.parts.iter().map(row).collect(), engines: vec![] }
+    }
+
+    /// Takes the car being driven and the parts bought for it; each part's On or Off survives a refresh, a new one starts On.
+    pub fn set_parts(&mut self, header: &str, bought: &[String]) {
+        let mut parts: Vec<Value> = vec![];
+        for id in bought {
+            match self.parts.iter().find(|p| p["id"] == json!(id)) {
+                Some(p) => parts.push(p.clone()),
+                None => {
+                    parts.push(json!({"kind": "part", "id": id, "on": false}));
+                    parts = loot::toggled(&parts, parts.len() - 1, &|_| String::new());
+                }
             }
         }
+        self.parts = parts;
+        self.parts_header = header.into();
+        if self.is_open() && matches!(self.view, View::Parts(_)) {
+            self.rebuild_in_place();
+        }
+    }
+
+    fn rebuild_in_place(&mut self) {
+        self.keep_at = self.page.as_ref().and_then(|p| p.selected_card(&self.tree)).unwrap_or(0);
+        self.show(None);
+    }
+
+    fn parts_key(&mut self, v: rest_stop::View, key: &str) -> Vec<Effect> {
+        use rest_stop::View as V;
+        let to = match key {
+            "back" => return self.back(),
+            "view:upgrades" => Some(V::Upgrades),
+            "view:tires" => Some(V::Tires),
+            "view:drivetrains" => Some(V::Drivetrains),
+            _ => None,
+        };
+        if let Some(to) = to {
+            self.view = View::Parts(to);
+            self.show(None);
+            return vec![];
+        }
+        if key == "stock_tires" {
+            self.parts = loot::on_stock_tires(&self.parts);
+        } else if let Some(i) = key.strip_prefix("toggle:").and_then(|i| i.parse::<usize>().ok()).filter(|&i| i < self.parts.len()) {
+            self.parts = loot::toggled(&self.parts, i, &|_| String::new());
+        }
+        self.view = View::Parts(v);
+        self.rebuild_in_place();
+        vec![]
+    }
+
+    /// Opens (or refreshes, after a buy) a shop's stock page over the game, whether or not the pause menu is up.
+    pub fn open_store(&mut self, m: StoreModel) {
+        if self.view == View::Store && self.is_open() {
+            self.store = Some(m);
+            self.rebuild_in_place();
+            return;
+        }
+        self.open();
+        self.store = Some(m);
+        self.view = View::Store;
+        self.show(None);
+    }
+
+    fn store_key(&mut self, key: &str) -> Vec<Effect> {
+        if key == "back" {
+            return self.back();
+        }
+        let Some(i) = key.strip_prefix("buy:").and_then(|i| i.parse::<usize>().ok()) else { return vec![] };
+        let Some(m) = &self.store else { return vec![] };
+        let Some(row) = m.rows.get(i) else { return vec![] };
+        let spec = store::confirm_spec(row, m.money);
+        self.pending = Some(i);
+        self.open_popup(spec);
+        vec![]
+    }
+
+    /// Starts waiting for the key or pad press to bind to a `slot:action` button; false if `key` isn't one.
+    fn start_capture(&mut self, key: &str) -> bool {
+        let Some((slot, action)) = key.split_once(':') else { return false };
+        let Some(i) = settings::BINDINGS.iter().position(|b| b.0 == action) else { return false };
+        let Some(s) = [SLOT_KEYBOARD, SLOT_CONTROLLER].iter().position(|x| *x == slot) else { return false };
+        self.capture = Some((i, s));
+        self.model.capturing = Some(key.into());
+        self.show(Some(key));
+        true
+    }
+
+    pub fn is_capturing(&self) -> bool {
+        self.capture.is_some()
+    }
+
+    pub fn cancel_capture(&mut self) {
+        if let Some((i, s)) = self.capture.take() {
+            self.model.capturing = None;
+            self.show(Some(&format!("{}:{}", [SLOT_KEYBOARD, SLOT_CONTROLLER][s], settings::BINDINGS[i].0)));
+        }
+    }
+
+    /// The press the player made while a binding button waited; a press from the other kind of device keeps waiting.
+    pub fn capture(&mut self, ev: Ev) -> Vec<Effect> {
+        let Some((i, s)) = self.capture else { return vec![] };
+        let slot = [SLOT_KEYBOARD, SLOT_CONTROLLER][s];
+        if !self.remap.rebind(REBINDABLE[i].0, slot, ev) {
+            return vec![];
+        }
+        self.capture = None;
+        self.model.capturing = None;
+        self.refresh_binds();
+        self.show(Some(&format!("{slot}:{}", settings::BINDINGS[i].0)));
+        vec![Effect::Bindings(bindings_to_json(&self.remap.bindings))]
+    }
+
+    /// Takes the saved `input_bindings` setting.
+    pub fn set_bindings(&mut self, saved: &Value) {
+        self.remap.bindings = bindings_from_json(saved);
+        self.refresh_binds();
+    }
+
+    fn refresh_binds(&mut self) {
+        self.model.binds = REBINDABLE.iter().map(|(a, _)| [SLOT_KEYBOARD, SLOT_CONTROLLER].map(|s| describe(self.remap.current_event(*a, s)))).collect();
+    }
+
+    /// Takes the jobs the Deliveries page lists.
+    pub fn set_deliveries(&mut self, rows: Vec<Row>) {
+        self.deliveries = rows;
+    }
+
+    fn deliveries_key(&mut self, key: &str) -> Vec<Effect> {
+        if key == "back" {
+            return self.back();
+        }
+        let Some(r) = key.strip_prefix("job:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| self.deliveries.get(i)) else { return vec![] };
+        let fx = Effect::StartDelivery { teleport: r.teleport, delivery: r.delivery };
+        self.close();
+        vec![fx]
+    }
+
+    /// Once per frame with the clock in seconds: the cloud cover goes up with the account request and stays at least `MIN_COVER_VISIBLE_SEC`.
+    pub fn tick_busy(&mut self, now: f64) {
+        match (&mut self.busy, self.model.account.busy) {
+            (None, true) => self.busy = Some(Busy::cover(now)),
+            (Some(b), false) if b.showing() => self.busy_until = now + b.end(now),
+            _ => {}
+        }
+        if self.busy.as_ref().is_some_and(|b| !b.showing()) && now >= self.busy_until {
+            self.busy = None;
+        }
+    }
+
+    pub fn busy_visible(&self) -> bool {
+        self.busy.is_some()
     }
 
     fn notice(&mut self, body: &str) -> Vec<Effect> {
@@ -384,7 +628,14 @@ impl Menus {
                 vec![]
             }
             "email" | "code" | "send_link" | "sign_in" | "sync" | "sign_out" | "delete" | "confirm_delete" | "cancel_delete" | "conflict" if self.settings.page == SettingsPage::Account => self.account_key(key),
-            _ => self.notice("Rebinding keys and the dev actions are not built yet."),
+            "reset_bindings" if self.settings.page == SettingsPage::Controls => {
+                self.remap.reset_defaults();
+                self.refresh_binds();
+                self.show(Some(key));
+                vec![Effect::Bindings(bindings_to_json(&self.remap.bindings))]
+            }
+            k if self.settings.page == SettingsPage::Controls && self.start_capture(k) => vec![],
+            _ => self.notice("The dev actions are not built yet."),
         }
     }
 
@@ -417,6 +668,7 @@ impl Menus {
 
     /// A press: starts a card drag on a card page, else puts the cursor on the widget under `p` (a slider also jumps to `p`).
     pub fn pointer_down(&mut self, p: [f32; 2]) -> Vec<Effect> {
+        self.cancel_capture();
         self.drag = None;
         self.glide = None;
         self.pressed = None;

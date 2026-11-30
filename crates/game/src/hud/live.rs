@@ -17,6 +17,7 @@ const HUD_GAP: f32 = 18.0;
 const SAVE_EVERY_S: f32 = 30.0;
 const MAP_PX: i32 = 768;
 const SHOP: Color = [0.95, 0.75, 0.25, 1.0];
+const SHOP_NAME: Color = [0.97, 0.85, 0.55, 1.0];
 const TELEPORT: Color = [0.4, 0.85, 1.0, 1.0];
 
 /// What a pick on the map asks the host to do.
@@ -45,6 +46,11 @@ pub struct LiveHud {
 fn car_of(game: &Game) -> (V, V) {
     let t = &game.car.vehicle.transform;
     ([t.origin.x, t.origin.z], [-t.basis.column(2).x, -t.basis.column(2).z])
+}
+
+fn name_at(json: Option<&Value>, key: &str, p: V) -> String {
+    let at = |t: &Value| [t["x"].as_f64().unwrap_or(0.0) as f32, t["z"].as_f64().unwrap_or(0.0) as f32] == p;
+    json.and_then(|j| j[key].as_array()).and_then(|a| a.iter().find(|t| at(t))).and_then(|t| t["name"].as_str()).unwrap_or("").to_string()
 }
 
 fn rgba(pic: &[[f32; 3]]) -> Vec<u8> {
@@ -143,19 +149,28 @@ impl LiveHud {
         let (car, _) = car_of(game);
         out.disc(v.to_screen(car), 5.0, theme::RED);
         let at = self.page.cursor.unwrap_or([screen[0] / 2.0, screen[1] / 2.0]);
-        let names = game.level.as_ref().map(|l| &l.json["teleports"]);
+        let json = game.level.as_ref().map(|l| &l.json);
         let hover = v.hovered(&teleports, at);
-        let label = match (hover, self.confirm) {
-            (Some(_), Some(_)) => "Teleporting drops your cargo. Pick again to confirm".to_string(),
-            (Some(p), _) => names.and_then(|n| n.as_array()).and_then(|a| a.iter().find(|t| [t["x"].as_f64().unwrap_or(0.0) as f32, t["z"].as_f64().unwrap_or(0.0) as f32] == p)).and_then(|t| t["name"].as_str()).unwrap_or("").to_string(),
-            _ => String::new(),
-        };
-        if !label.is_empty() {
+        let first = hover.and_then(|h| teleports.iter().position(|&t| t == h));
+        let marks: Vec<V> = teleports.iter().chain(&shops).copied().collect();
+        let names: Vec<String> = teleports.iter().map(|&p| name_at(json, "teleports", p)).chain(shops.iter().map(|&p| name_at(json, "shops", p))).collect();
+        let anchors: Vec<V> = marks.iter().map(|&p| v.to_screen(p)).collect();
+        let widths: Vec<f32> = names.iter().map(|n| if n.is_empty() { 0.0 } else { font.width(n, theme::BODY) }).collect();
+        let boxes = map::place_names(&anchors, &widths, font.height(theme::BODY), [0.0, 0.0, screen[0], screen[1]], first);
+        for (i, r) in boxes.iter().enumerate() {
+            let Some(r) = r else { continue };
+            let pad = map::NAME_PAD_PX;
+            out.solid(Rect::new(r[0] - pad, r[1] - pad, r[2] + 2.0 * pad, r[3] + 2.0 * pad), theme::PANEL_DIM);
+            let color = if Some(i) == first { TELEPORT } else if i >= teleports.len() { SHOP_NAME } else { theme::INK };
+            out.shadowed_text(font, &names[i], r[0], r[1], theme::BODY, color);
+        }
+        if hover.is_some() && self.confirm.is_some() {
+            let label = "Teleporting drops your cargo. Pick again to confirm";
             let pad = theme::px(4.0) as f32;
-            let w = font.width(&label, theme::BODY) + 2.0 * pad;
-            let r = Rect::new((screen[0] - w) / 2.0, screen[1] - 90.0, w, font.height(theme::BODY) + 2.0 * pad);
+            let w = font.width(label, theme::BODY) + 2.0 * pad;
+            let r = Rect::new(((screen[0] - w) / 2.0).round(), screen[1] - 90.0, w, font.height(theme::BODY) + 2.0 * pad);
             out.solid(r, theme::BLACK);
-            out.shadowed_text(font, &label, (r.x + pad).round(), (r.y + pad).round(), theme::BODY, theme::INK);
+            out.shadowed_text(font, label, (r.x + pad).round(), (r.y + pad).round(), theme::BODY, theme::INK);
         }
         chrome::paint_money(screen, game.profile.money, font, out);
     }

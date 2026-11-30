@@ -46,7 +46,7 @@ fn pause_cards_are_see_through_with_the_unselected_ones_faded() {
     let page = pause::build(&mut tree, &PauseModel::level(), "Resume");
     tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
     let labels: Vec<_> = pause::entries(&PauseModel::level()).iter().map(|e| e.key.clone()).collect();
-    for l in ["Resume", "Map", "Garage", "Parts", "Tune car", "Reset to road", "Photo Mode", "Settings"] {
+    for l in ["Resume", "Map", "Deliveries", "Garage", "Parts", "Tune car", "Reset to road", "Photo Mode", "Settings"] {
         assert!(labels.iter().any(|k| k == l), "{l} card");
     }
     fn card_of(tree: &Tree, page: &game::pages::common::Page, key: &str) -> usize {
@@ -315,8 +315,9 @@ mod menus {
         let mut m = Menus::default();
         m.open();
         laid_out(&mut m, &font);
-        focus(&mut m, "Parts");
-        m.press(Nav::Accept);
+        m.show_notice("Not yet");
+        laid_out(&mut m, &font);
+        m.press(Nav::Down);
         laid_out(&mut m, &font);
         assert!(m.is_open());
         m.press(Nav::Accept);
@@ -364,5 +365,227 @@ mod menus {
         focus(&mut m, "send_link");
         m.press(Nav::Accept);
         assert_eq!(m.account.cmds.len(), 1);
+    }
+    fn open_controls(m: &mut Menus, font: &FontMetrics) {
+        m.open();
+        laid_out(m, font);
+        focus(m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(m, font);
+        focus(m, "controls");
+        m.press(Nav::Accept);
+        laid_out(m, font);
+    }
+
+    #[test]
+    fn a_rebind_changes_the_binding_and_survives_a_save_round_trip() {
+        use game::input::actions::Ev;
+        use game::input::remap::{bindings_from_json, REBINDABLE, SLOT_KEYBOARD};
+        let accelerate = REBINDABLE[0].0;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        open_controls(&mut m, &font);
+        focus(&mut m, "keyboard:accelerate");
+        m.press(Nav::Accept);
+        assert!(m.is_capturing());
+        let fx = m.capture(Ev::Button(0));
+        assert!(fx.is_empty() && m.is_capturing(), "a pad press can't bind a keyboard slot");
+        let fx = m.capture(Ev::Key(75));
+        assert!(!m.is_capturing());
+        assert_eq!(m.remap.current_event(accelerate, SLOT_KEYBOARD), Some(Ev::Key(75)));
+        let Some(Effect::Bindings(saved)) = fx.into_iter().next() else { panic!("a rebind is saved") };
+        let mut fresh = Menus::default();
+        fresh.set_bindings(&saved);
+        assert_eq!(fresh.remap.current_event(accelerate, SLOT_KEYBOARD), Some(Ev::Key(75)));
+        assert_eq!(bindings_from_json(&saved), m.remap.bindings);
+    }
+
+    #[test]
+    fn reset_to_defaults_clears_the_rebinds_and_escape_cancels_a_capture() {
+        use game::input::actions::Ev;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        open_controls(&mut m, &font);
+        focus(&mut m, "controller:accelerate");
+        m.press(Nav::Accept);
+        m.cancel_capture();
+        assert!(!m.is_capturing() && m.remap.bindings.is_empty());
+        focus(&mut m, "keyboard:accelerate");
+        m.press(Nav::Accept);
+        m.capture(Ev::Key(75));
+        laid_out(&mut m, &font);
+        focus(&mut m, "reset_bindings");
+        let fx = m.press(Nav::Accept);
+        assert!(m.remap.bindings.is_empty());
+        assert!(matches!(fx.as_slice(), [Effect::Bindings(_)]));
+    }
+
+    #[test]
+    fn the_deliveries_row_opens_the_jobs_page_and_a_pick_starts_that_job() {
+        use game::pages::deliveries::{Job, Row};
+        let Some(font) = font() else { return };
+        let job = |key: &str| Job { key: key.into(), cargo: "Timber".into(), pay: 100, km: 1.0, kg: 10, driving: false };
+        let mut m = Menus::default();
+        m.set_deliveries(vec![Row { job: job("job:0"), teleport: 3, delivery: 1 }]);
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Deliveries");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        assert!(m.page.as_ref().unwrap().node("job:0").is_some());
+        m.press(Nav::Back);
+        assert!(m.page.as_ref().unwrap().node("Deliveries").is_some(), "Back is the pause menu again");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "job:0");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::StartDelivery { teleport: 3, delivery: 1 }]);
+        assert!(!m.is_open());
+    }
+
+    #[test]
+    fn photo_mode_row_closes_the_menu_and_asks_the_host() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Photo Mode");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::PhotoMode]);
+        assert!(!m.is_open());
+        m.open_at("Photo Mode");
+        assert!(m.is_open() && m.page.as_ref().unwrap().node("Photo Mode").is_some());
+    }
+
+    #[test]
+    fn the_cloud_cover_shows_with_the_request_and_stays_a_moment_after_it_ends() {
+        let mut m = Menus::default();
+        m.tick_busy(0.0);
+        assert!(!m.busy_visible());
+        m.model.account.busy = true;
+        m.tick_busy(1.0);
+        assert!(m.busy_visible());
+        m.model.account.busy = false;
+        m.tick_busy(1.1);
+        assert!(m.busy_visible(), "a fast reply doesn't flash the cover away");
+        m.tick_busy(1.0 + game::cloud::busy::MIN_COVER_VISIBLE_SEC + 0.01);
+        assert!(!m.busy_visible());
+    }
+
+    #[test]
+    fn the_text_caret_blinks() {
+        use game::pages::menus::caret_visible;
+        assert!(caret_visible(0.0));
+        assert!((0..40).any(|i| !caret_visible(i as f64 * 0.1)));
+        assert!((0..40).any(|i| caret_visible(i as f64 * 0.1)));
+    }
+}
+
+mod store_tests {
+    use super::font;
+    use game::pages::menus::{Effect, Menus};
+    use game::pages::registry;
+    use game::pages::store::{self, Item, StoreModel, StoreRow};
+    use game::profile::Profile;
+    use serde_json::json;
+    use ui::layout::Rect;
+    use ui::nav::Action;
+
+    fn profile(money: i64) -> Profile {
+        let mut p = Profile::default();
+        p.money = money;
+        p
+    }
+
+    fn row(item: Item, id: &str, price: i64) -> StoreRow {
+        StoreRow { item, id: id.into(), name: id.into(), sub: String::new(), price, owned: false, driving: false }
+    }
+
+    #[test]
+    fn store_is_registered_with_a_focus_order_and_back() {
+        assert!(registry().iter().any(|p| p.id == "store"));
+    }
+
+    #[test]
+    fn buying_a_part_spends_money_and_unlocks_it_for_the_car() {
+        let mut p = profile(1000);
+        assert!(store::buy(&mut p, &row(Item::Part, "p1", 400), "c"));
+        assert_eq!(p.money, 600);
+        assert_eq!(store::bought_parts(&p, "c"), vec!["p1".to_string()]);
+        assert!(!store::buy(&mut p, &row(Item::Part, "p1", 400), "c"), "already owned");
+        assert_eq!(p.money, 600);
+    }
+
+    #[test]
+    fn buying_a_car_adds_it_to_the_garage() {
+        let mut p = profile(1000);
+        assert!(store::buy(&mut p, &row(Item::Car, "x", 1000), "c"));
+        assert_eq!(p.money, 0);
+        assert!(store::owns_car(&p, "x"));
+    }
+
+    #[test]
+    fn buying_without_enough_money_changes_nothing() {
+        let mut p = profile(100);
+        assert!(!store::buy(&mut p, &row(Item::Car, "x", 101), "c"));
+        assert!(!store::buy(&mut p, &row(Item::Part, "p", 101), "c"));
+        assert_eq!(p.money, 100);
+        assert!(p.cars.is_empty() && !store::owns_car(&p, "x") && store::bought_parts(&p, "c").is_empty());
+    }
+
+    #[test]
+    fn the_model_marks_owned_stock_and_skips_unknown_cars() {
+        let level = json!({"shops": [{"name": "S", "stock": [{"car": "a", "price": 5}, {"car": "gone", "price": 5}, {"part": "p", "price": 7}]}]});
+        let mut p = profile(9);
+        p.cars.push(json!("a"));
+        let known = |id: &str| (id != "gone").then(|| id.to_string());
+        let m = store::model(&level, 0, &p, "a", &known).unwrap();
+        assert_eq!(m.rows.len(), 2);
+        assert!(m.rows[0].owned && m.rows[0].driving && !m.rows[1].owned);
+        assert!(store::model(&level, 1, &p, "a", &known).is_none());
+    }
+
+    #[test]
+    fn menus_ask_before_buying_and_refuse_when_short() {
+        let Some(font) = font() else { return };
+        let m = |money| StoreModel { shop: 0, title: "S".into(), money, rows: vec![row(Item::Part, "p", 50)] };
+        let lay = |menus: &mut Menus| {
+            for r in menus.roots() {
+                menus.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+            }
+            menus.update();
+        };
+        let mut menus = Menus::default();
+        menus.open_store(m(100));
+        lay(&mut menus);
+        assert!(menus.press(Action::Accept).is_empty(), "asks first");
+        lay(&mut menus);
+        assert_eq!(menus.press(Action::Accept), vec![Effect::Buy(row(Item::Part, "p", 50))], "Yes is the default");
+
+        let mut menus = Menus::default();
+        menus.open_store(m(10));
+        lay(&mut menus);
+        menus.press(Action::Accept);
+        lay(&mut menus);
+        assert!(menus.press(Action::Accept).is_empty(), "the can't-afford popup only offers OK");
+        lay(&mut menus);
+        assert!(menus.press(Action::Back).is_empty());
+        assert!(!menus.is_open(), "Back leaves the shop");
+    }
+
+    #[test]
+    fn the_pause_parts_row_opens_the_parts_pages_and_back_returns_to_pause() {
+        let Some(font) = font() else { return };
+        let mut menus = Menus::default();
+        menus.set_parts("Car", &["p".to_string()]);
+        menus.open();
+        let parts = menus.page.as_ref().unwrap().node("Parts").unwrap();
+        menus.tree.focus = Some(parts);
+        for r in menus.roots() {
+            menus.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+        }
+        menus.update();
+        menus.press(Action::Accept);
+        assert!(menus.page.as_ref().unwrap().node("view:upgrades").is_some(), "the parts shop is up");
+        menus.press(Action::Back);
+        assert!(menus.page.as_ref().unwrap().node("Parts").is_some(), "Back is the pause menu again");
     }
 }

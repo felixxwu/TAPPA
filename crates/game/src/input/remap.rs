@@ -29,6 +29,34 @@ pub fn slot_for_event(ev: Ev) -> &'static str {
     }
 }
 
+/// The saved `input_bindings` setting as JSON: `{action: {slot: {"type": "key", "keycode": 75}}}`.
+pub fn bindings_to_json(b: &Bindings) -> serde_json::Value {
+    let dict = |d: &super::bindings::Dict| -> serde_json::Value {
+        d.iter().map(|(k, v)| (k.clone(), match v {
+            super::bindings::DictVal::Str(s) => serde_json::json!(s),
+            super::bindings::DictVal::Num(n) => serde_json::json!(n),
+        })).collect::<serde_json::Map<_, _>>().into()
+    };
+    b.iter().map(|(a, slots)| (a.clone(), slots.iter().map(|(s, d)| (s.clone(), dict(d))).collect::<serde_json::Map<_, _>>().into())).collect::<serde_json::Map<_, _>>().into()
+}
+
+/// Reads the saved setting back; anything that isn't an action, slot and event object is skipped.
+pub fn bindings_from_json(v: &serde_json::Value) -> Bindings {
+    use super::bindings::{Dict, DictVal};
+    let mut out = Bindings::new();
+    for (action, slots) in v.as_object().into_iter().flatten() {
+        for (slot, d) in slots.as_object().into_iter().flatten() {
+            let d: Dict = d.as_object().into_iter().flatten().filter_map(|(k, x)| Some((k.clone(), match x {
+                serde_json::Value::String(s) => DictVal::Str(s.clone()),
+                serde_json::Value::Number(n) => DictVal::Num(n.as_f64()?),
+                _ => return None,
+            }))).collect();
+            out.entry(action.clone()).or_default().insert(slot.clone(), d);
+        }
+    }
+    out
+}
+
 #[derive(Default, Clone, Debug)]
 pub struct Remap {
     pub bindings: Bindings,

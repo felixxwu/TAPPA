@@ -361,3 +361,36 @@ fn map_accept_picks_what_is_under_the_middle_and_prefers_teleports() {
     assert_eq!(m.input(MapInput::Accept, SCREEN, LEVEL_M, &[centre], &[centre]), Some(Picked::Teleport(centre)));
     assert_eq!(m.input(MapInput::Accept, SCREEN, LEVEL_M, &[], &[]), None);
 }
+
+#[test]
+fn pinch_keeps_the_point_between_the_fingers_fixed() {
+    use game::hud::map_page::{MapInput, MapPage};
+    let (size, size_m) = ([800.0, 600.0], 5000.0);
+    let mut page = MapPage::default();
+    page.open_at([1200.0, -900.0], size, size_m);
+    page.zoom_by(4.0, [400.0, 300.0], size, size_m);
+    let (from, to) = ([[300.0, 250.0], [500.0, 350.0]], [[250.0, 240.0], [650.0, 400.0]]);
+    let mid = |p: [[f32; 2]; 2]| [(p[0][0] + p[1][0]) / 2.0, (p[0][1] + p[1][1]) / 2.0];
+    let world = page.view(size, size_m).to_world(mid(from));
+    let before = page.zoom;
+    page.input(MapInput::Pinch { from, to }, size, size_m, &[], &[]);
+    let back = page.view(size, size_m).to_screen(world);
+    assert!((back[0] - mid(to)[0]).abs() < 0.01 && (back[1] - mid(to)[1]).abs() < 0.01, "{back:?}");
+    assert!(page.zoom > before, "fingers spread apart zoom in");
+}
+
+#[test]
+fn pinch_zoom_is_clamped_and_ignores_fingers_on_one_spot() {
+    use game::hud::map_page::MapPage;
+    let (size, size_m) = ([800.0, 600.0], 5000.0);
+    let mut page = MapPage::default();
+    page.open_at([0.0, 0.0], size, size_m);
+    let fit = page.view(size, size_m).fit_zoom();
+    page.pinch_by([[400.0, 300.0], [401.0, 300.0]], [[0.0, 300.0], [800.0, 300.0]], size, size_m);
+    assert!(page.zoom <= 20.0 + 1e-3);
+    page.pinch_by([[0.0, 300.0], [800.0, 300.0]], [[399.0, 300.0], [401.0, 300.0]], size, size_m);
+    assert!(page.zoom >= fit * 0.5 - 1e-6);
+    let (z, c) = (page.zoom, page.center);
+    page.pinch_by([[10.0, 10.0], [10.0, 10.0]], [[0.0, 0.0], [90.0, 0.0]], size, size_m);
+    assert_eq!((page.zoom, page.center), (z, c));
+}

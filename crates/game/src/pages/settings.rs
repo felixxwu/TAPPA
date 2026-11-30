@@ -116,6 +116,10 @@ pub struct SettingsModel {
     pub dev_rally: String,
     pub teleport_anywhere: bool,
     pub account: AccountModel,
+    /// The keyboard and controller text of each `BINDINGS` row; empty shows the factory text.
+    pub binds: Vec<[String; 2]>,
+    /// The binding button waiting for a key or pad press.
+    pub capturing: Option<String>,
 }
 
 /// What the account page shows and what the player has typed into it.
@@ -135,7 +139,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { master: 1.0, music: 0.45, fps: 60, camera: 0, scheme: 1, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), teleport_anywhere: false, account: AccountModel::default() }
+        SettingsModel { master: 1.0, music: 0.45, fps: 60, camera: 0, scheme: 1, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), teleport_anywhere: false, account: AccountModel::default(), binds: vec![], capturing: None }
     }
 }
 
@@ -217,16 +221,18 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
                     *center = true;
                 }
             }
-            for (action, name, binds) in BINDINGS {
+            for (i, (action, name, binds)) in BINDINGS.into_iter().enumerate() {
                 let row = tree.add(Some(page_box), Kind::HBox { sep: 8.0 });
                 let l = tree.label(row, name, Role::Ink);
                 tree.m(l).h_expand = true;
                 tree.m(l).v_align = Align::Center;
                 let mut ids = vec![];
-                for (slot, text) in ["keyboard", "controller"].into_iter().zip(binds.split('|')) {
+                for (s, (slot, text)) in ["keyboard", "controller"].into_iter().zip(binds.split('|')).enumerate() {
+                    let key = format!("{slot}:{action}");
+                    let text = if m.capturing.as_deref() == Some(&key) { "Press a key..." } else { m.binds.get(i).map_or(text, |b| b[s].as_str()) };
                     let b = back_button(tree, row, text);
                     tree.m(b).min[0] = w;
-                    page.key(b, &format!("{slot}:{action}"));
+                    page.key(b, &key);
                     ids.push(b);
                 }
                 order.push(ids);

@@ -1,0 +1,171 @@
+//! A shop's stock page (`LevelView.open_store`): a card per car or part with its price, and the buy that spends `Profile.money`.
+
+use super::common::{card_page, CardSpec, Entry, Page};
+use super::confirm::{Action, ConfirmSpec};
+use crate::profile::Profile;
+use crate::Game;
+use serde_json::{json, Value};
+use ui::{NodeId, Tree};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Item {
+    Car,
+    Part,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoreRow {
+    pub item: Item,
+    pub id: String,
+    pub name: String,
+    pub sub: String,
+    pub price: i64,
+    pub owned: bool,
+    pub driving: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StoreModel {
+    pub shop: usize,
+    pub title: String,
+    pub money: i64,
+    pub rows: Vec<StoreRow>,
+}
+
+/// "gravel" tires and "rwd" kits get readable names; any other part id is shown capitalised (the boost labels are not ported).
+pub fn part_name(id: &str) -> String {
+    let cap = |s: &str| {
+        let s = s.replace('_', " ");
+        let mut c = s.chars();
+        c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+    };
+    match id.split_once(':') {
+        Some(("tire", k)) => format!("{} tires", cap(k)),
+        Some(("drivetrain", m)) => format!("{} kit", m.to_uppercase()),
+        _ => cap(id),
+    }
+}
+
+pub fn part_icon(id: &str) -> &'static str {
+    match id.split_once(':') {
+        Some(("tire", _)) => "tire",
+        Some(("drivetrain", _)) => "drivetrain",
+        _ => "parts",
+    }
+}
+
+pub fn spec(m: &StoreModel, selected: usize) -> CardSpec {
+    let mut entries: Vec<Entry> = m
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let key = if r.owned { String::new() } else { format!("buy:{i}") };
+            let icon = if r.item == Item::Car { "car" } else { part_icon(&r.id) };
+            let e = Entry::new(&key, &r.name).icon(icon).desc(&format!("£{}", r.price)).sub(&r.sub);
+            match (r.owned, r.driving) {
+                (true, true) => e.extra("Driving", false),
+                (true, false) => e.extra("Owned", false),
+                _ => e,
+            }
+        })
+        .collect();
+    let header = if entries.is_empty() { vec![] } else { vec![format!("£{}", m.money)] };
+    if entries.is_empty() {
+        entries.push(Entry::new("", "Nothing for sale").icon("stash"));
+    }
+    CardSpec { title: m.title.clone(), header, entries, selected, back: Some("< Back".into()), back_key: Some("back".into()), ..Default::default() }
+}
+
+pub fn build(tree: &mut Tree, m: &StoreModel, selected: usize) -> Page {
+    card_page(tree, &spec(m, selected))
+}
+
+pub fn default_build(tree: &mut Tree) -> NodeId {
+    let row = |item, id: &str, name: &str, owned| StoreRow { item, id: id.into(), name: name.into(), sub: String::new(), price: 500, owned, driving: false };
+    let m = StoreModel {
+        shop: 0,
+        title: "Shop".into(),
+        money: 1000,
+        rows: vec![row(Item::Car, "a", "Actus", false), row(Item::Part, "tire:gravel", "Gravel tires", false), row(Item::Part, "turbo", "Turbo", true)],
+    };
+    build(tree, &m, 0).root
+}
+
+/// The confirm popup for a row: "Can't afford it" when `money` is short, else a No / Yes (default Yes) buy question.
+pub fn confirm_spec(r: &StoreRow, money: i64) -> ConfirmSpec {
+    if money < r.price {
+        return super::confirm::cant_afford(r.price, money);
+    }
+    ConfirmSpec {
+        title: format!("Buy {} for £{}?", r.name, r.price),
+        body: format!("You have £{money}."),
+        actions: vec![Action::new("No", "no"), Action::new("Yes", "buy_yes")],
+        default_index: 1,
+        back_index: 0,
+    }
+}
+
+fn has_part(profile: &Profile, car_id: &str, id: &str) -> bool {
+    profile.parts.get(car_id).and_then(Value::as_array).is_some_and(|a| a.iter().any(|p| p.as_str() == Some(id)))
+}
+
+pub fn owns_car(profile: &Profile, id: &str) -> bool {
+    profile.cars.iter().any(|c| c.as_str() == Some(id))
+}
+
+/// Shop `shop`'s stock from the level file: cars the catalogue (`car_name`) knows, and parts, each marked owned or driving by `profile`.
+pub fn model(level: &Value, shop: usize, profile: &Profile, car_id: &str, car_name: &dyn Fn(&str) -> Option<String>) -> Option<StoreModel> {
+    let s = level["shops"].get(shop)?;
+    let mut rows = vec![];
+    for it in s["stock"].as_array().into_iter().flatten() {
+        let price = it["price"].as_i64().unwrap_or(0);
+        if let Some(id) = it["car"].as_str() {
+            let Some(name) = car_name(id) else { continue };
+            let owned = owns_car(profile, id);
+            rows.push(StoreRow { item: Item::Car, id: id.into(), name, sub: String::new(), price, owned, driving: owned && id == car_id });
+        } else if let Some(id) = it["part"].as_str() {
+            rows.push(StoreRow { item: Item::Part, id: id.into(), name: part_name(id), sub: String::new(), price, owned: has_part(profile, car_id, id), driving: false });
+        }
+    }
+    Some(StoreModel { shop, title: s["name"].as_str().unwrap_or("Shop").into(), money: profile.money, rows })
+}
+
+/// The shop's page for the running game.
+pub fn model_for(game: &Game, shop: usize) -> Option<StoreModel> {
+    let car_id = game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let cars = config::Catalogue::authored().cars;
+    let name = |id: &str| config::Catalogue::by_id(&cars, id).map(|c| c.get("name").and_then(|n| n.as_str()).unwrap_or(id).to_string());
+    model(&game.level.as_ref()?.json, shop, &game.profile, &car_id, &name)
+}
+
+/// `_confirm_spend` then `_got_car` / `_got_part`: spends the price and unlocks the item (a part for `car_id`); false and nothing changed when already owned or too dear.
+pub fn buy(profile: &mut Profile, r: &StoreRow, car_id: &str) -> bool {
+    let owned = match r.item {
+        Item::Car => owns_car(profile, &r.id),
+        Item::Part => has_part(profile, car_id, &r.id),
+    };
+    if owned || profile.money < r.price {
+        return false;
+    }
+    profile.money -= r.price;
+    match r.item {
+        Item::Car => profile.cars.push(json!(r.id)),
+        Item::Part => {
+            if !profile.parts.is_object() {
+                profile.parts = json!({});
+            }
+            let list = &mut profile.parts[car_id];
+            match list.as_array_mut() {
+                Some(a) => a.push(json!(r.id)),
+                None => *list = json!([r.id]),
+            }
+        }
+    }
+    true
+}
+
+/// The parts bought for `car_id`, in the order they were bought.
+pub fn bought_parts(profile: &Profile, car_id: &str) -> Vec<String> {
+    profile.parts.get(car_id).and_then(Value::as_array).into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect()
+}

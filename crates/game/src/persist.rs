@@ -10,9 +10,12 @@ const MONEY: &str = "level_money";
 const CARS: &str = "level_cars";
 const PARTS: &str = "level_parts";
 const DONE: &str = "level_deliveries_done";
+const CAR: &str = "level_car";
+const POSE: &str = "level_pose";
+const POSE_EVERY_S: f64 = 5.0;
 
 /// The progress the game holds in memory, in the shape Godot keeps it under `settings`.
-type Progress = (i64, Vec<Value>, Value, Vec<Value>);
+type Progress = (i64, Vec<Value>, Value, Vec<Value>, Value);
 
 pub struct Persist {
     store: Rc<dyn Store>,
@@ -20,16 +23,48 @@ pub struct Persist {
     pub events: Vec<Event>,
     written: Progress,
     seen_replacements: u64,
+    pose_at: f64,
+}
+
+fn driven_id(g: &Game) -> String {
+    g.config.get("level_car_id").and_then(config::Value::as_str).unwrap_or("").to_string()
+}
+
+/// The car being driven in the shape of Godot's `level_car`: its owned entry, else just its model id; `Null` when the game has no car id.
+fn car_value(g: &Game) -> Value {
+    let id = driven_id(g);
+    if id.is_empty() {
+        return Value::Null;
+    }
+    let owned = g.profile.cars.iter().find(|c| c.get("model_id").and_then(Value::as_str) == Some(id.as_str()));
+    owned.cloned().unwrap_or_else(|| json!({"model_id": id}))
 }
 
 fn progress(g: &Game) -> Progress {
-    (g.profile.money, g.profile.cars.clone(), g.profile.parts.clone(), g.trace_state.done.clone())
+    (g.profile.money, g.profile.cars.clone(), g.profile.parts.clone(), g.trace_state.done.clone(), car_value(g))
+}
+
+fn pose_value(g: &Game) -> Value {
+    let t = &g.car.vehicle.transform;
+    let (o, z) = (t.origin, t.basis.column(2));
+    let level = g.config.get("level_path").and_then(config::Value::as_str).unwrap_or("");
+    json!({"level": level, "x": o.x, "z": o.z, "yaw": z.x.atan2(z.z)})
+}
+
+/// The saved spot (x, z, yaw) if it was saved on this level and is finite; anything else is no pose.
+fn saved_pose(v: Option<&Value>, level: &str) -> Option<(f64, f64, f32)> {
+    let v = v?.as_object()?;
+    if v.get("level")?.as_str()? != level {
+        return None;
+    }
+    let n = |k: &str| v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite());
+    Some((n("x")?, n("z")?, n("yaw").unwrap_or(0.0) as f32))
 }
 
 impl Persist {
     pub fn new(store: Rc<dyn Store>, transport: Rc<dyn Transport>, cfg: Config) -> Persist {
         let cloud = Cloud::new(transport, store.clone(), cfg);
-        Persist { store, cloud, events: Vec::new(), written: (0, Vec::new(), Value::Null, Vec::new()), seen_replacements: 0 }
+        Persist { store, cloud, events: Vec::new(), written: (0, Vec::new(), Value::Null, Vec::new(), Value::Null), seen_replacements: 0, pose_at: 0.0 }
     }
 
     /// Call once the level is loaded: reads the save, applies the stored progress, restores the cloud session and finishes a sign-in whose code came in on the page URL.
@@ -41,10 +76,28 @@ impl Persist {
         self.cloud.open_link(page_query);
     }
 
+    /// The model id of the car saved last time, for choosing which car to build before the game exists.
+    pub fn saved_car(&self) -> Option<String> {
+        let mut p = crate::profile::Profile::default();
+        p.load_or_new(&*self.store);
+        p.get_setting(CAR)?.get("model_id")?.as_str().map(String::from)
+    }
+
+    /// Puts the car where it was parked last time, if that was on this level; otherwise leaves it at the normal spawn.
+    pub fn place_saved(&self, game: &mut Game) {
+        let level = game.config.get("level_path").and_then(config::Value::as_str).unwrap_or("").to_string();
+        if let Some((x, z, yaw)) = saved_pose(game.profile.get_setting(POSE), &level) {
+            game.place_car_at(x, z, yaw);
+        }
+    }
+
     /// Call every frame with the wall clock in seconds.
     pub fn frame(&mut self, game: &mut Game, now: f64) {
         if progress(game) != self.written {
             self.record(game, now);
+        }
+        if now - self.pose_at >= POSE_EVERY_S {
+            self.record_pose(game, now);
         }
         game.profile.tick_save(&*self.store, now);
         self.cloud.tick(&mut game.profile, now);
@@ -63,6 +116,7 @@ impl Persist {
     /// The window is closing, hidden or paused: write everything now and let the cloud try a last upload.
     pub fn flush(&mut self, game: &mut Game, now: f64) {
         self.record(game, now);
+        self.record_pose(game, now);
         game.profile.flush_and_sync(&*self.store);
     }
 
@@ -77,14 +131,25 @@ impl Persist {
         self.cloud.open_link(url);
     }
 
+    fn record_pose(&mut self, game: &mut Game, now: f64) {
+        self.pose_at = now;
+        let pose = pose_value(game);
+        if game.profile.get_setting(POSE) != Some(&pose) {
+            game.profile.set_setting(POSE, pose, now);
+        }
+    }
+
     fn record(&mut self, game: &mut Game, now: f64) {
-        let (money, cars, parts, done) = progress(game);
+        let (money, cars, parts, done, car) = progress(game);
         let p = &mut game.profile;
         p.set_setting(MONEY, json!(money), now);
         p.set_setting(CARS, Value::Array(cars.clone()), now);
         p.set_setting(PARTS, parts.clone(), now);
         p.set_setting(DONE, Value::Array(done.clone()), now);
-        self.written = (money, cars, parts, done);
+        if !car.is_null() {
+            p.set_setting(CAR, car.clone(), now);
+        }
+        self.written = (money, cars, parts, done, car);
     }
 
     fn apply(&mut self, game: &mut Game) {

@@ -70,3 +70,59 @@ fn a_save_without_progress_keeps_the_games_own_starting_state() {
     assert_eq!(saved["future_key"], 1);
     assert_eq!(saved["settings"]["fps"], 30);
 }
+
+fn stand(g: &Game) -> (f32, f32, f32) {
+    let t = &g.car.vehicle.transform;
+    let z = t.basis.column(2);
+    (t.origin.x, t.origin.z, z.x.atan2(z.z))
+}
+
+#[test]
+fn the_selected_car_and_parked_pose_come_back_after_a_restart() {
+    let (Some(mut a), Some(mut b)) = (game(), game()) else { return };
+    let store = Rc::new(MemStore::default());
+    let mut p = persist(&store);
+    p.start(&mut a, "");
+    a.config.set("level_car_id", config::Value::Str("car_x".into())).unwrap();
+    a.place_car_at(60.0, -40.0, 1.2);
+    p.frame(&mut a, 10.0);
+    p.flush(&mut a, 12.0);
+
+    let saved: Value = serde_json::from_str(&store.get("profile.json").unwrap()).unwrap();
+    assert_eq!(saved["settings"]["level_car"]["model_id"], "car_x");
+    assert_eq!(saved["settings"]["level_pose"]["level"], "res://tools/levels/hafren_5km.json");
+
+    let mut q = persist(&store);
+    assert_eq!(q.saved_car().as_deref(), Some("car_x"));
+    q.start(&mut b, "");
+    q.place_saved(&mut b);
+    let (x, z, yaw) = stand(&b);
+    assert!((x - 60.0).abs() < 0.5 && (z + 40.0).abs() < 0.5 && (yaw - 1.2).abs() < 0.05, "{x} {z} {yaw}");
+}
+
+#[test]
+fn a_missing_or_invalid_pose_leaves_the_car_at_the_normal_spawn() {
+    let Some(base) = game() else { return };
+    let spawn = stand(&base);
+    let poses = [
+        None,
+        Some(json!("junk")),
+        Some(json!({"level": "res://other.json", "x": 5.0, "z": 5.0, "yaw": 0.0})),
+        Some(json!({"level": "res://tools/levels/hafren_5km.json", "x": "left", "z": 5.0})),
+    ];
+    for pose in poses {
+        let mut g = game().unwrap();
+        let store = Rc::new(MemStore::default());
+        let mut settings = json!({});
+        if let Some(v) = pose {
+            settings["level_pose"] = v;
+        }
+        store.set("profile.json", &json!({"schema_version": 8, "settings": settings}).to_string()).unwrap();
+        let q = persist(&store);
+        assert_eq!(q.saved_car(), None);
+        let mut q = q;
+        q.start(&mut g, "");
+        q.place_saved(&mut g);
+        assert_eq!(stand(&g), spawn);
+    }
+}

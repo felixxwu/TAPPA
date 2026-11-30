@@ -684,7 +684,7 @@ pub struct World {
     fx_tick: Option<usize>,
     game_fx: Option<(i64, [f32; 12])>,
     game_terrain: Keys,
-    clip: [f32; 2],
+    pub clip: [f32; 2],
     sample: usize,
     row: i64,
     trees: usize,

@@ -123,6 +123,10 @@ fn later<T: 'static>(f: impl Future<Output = T> + 'static) -> Receiver<T> {
     rx
 }
 
+fn gfx_shot(g: &mut Option<Gfx>) -> bool {
+    g.as_mut().is_some_and(|g| g.shell.take_photo_shot())
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn fail(e: &str) -> bool {
     eprintln!("{e}");
@@ -188,6 +192,9 @@ impl Player {
         gfx.world.settle_game(&gfx.gpu, &game);
         gfx.shell.end_loading();
         self.persist.start(&mut game, &platform::storage::take_page_query());
+        if self.opts.inputs.is_none() {
+            self.persist.place_saved(&mut game);
+        }
         self.persist.cloud.set_suspended(self.opts.inputs.is_some());
         self.play = Some(Play { game, input: TickInput::default(), log: Vec::new(), replay });
     }
@@ -231,6 +238,24 @@ impl Player {
 
     #[cfg(target_arch = "wasm32")]
     fn save_snapshot(&mut self) {}
+
+    #[cfg(target_arch = "wasm32")]
+    fn save_photo(&mut self) {}
+
+    /// Photo mode's shot: the last frame as a PNG in the Pictures folder under "Rally Photos".
+    #[cfg(not(target_arch = "wasm32"))]
+    fn save_photo(&mut self) {
+        let Some(g) = &mut self.gfx else { return };
+        let rgba = pollster::block_on(g.world.renderer.read_color());
+        let png = crate::shot::encode_png(g.world.size.0, g.world.size.1, &rgba);
+        let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_else(|_| ".".into());
+        let dir = std::path::PathBuf::from(home).join("Pictures").join("Rally Photos");
+        let file = dir.join(format!("rally_{}.png", platform::now_ms() as u64 / 1000));
+        match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, png)) {
+            Ok(()) => g.shell.banner.show("Photo saved", &file.display().to_string()),
+            Err(e) => g.shell.banner.show("Photo failed", &e.to_string()),
+        }
+    }
 
     /// F9: writes `snapshots/<unix seconds>/` with the car's physics state, the recent inputs and a screenshot, for debugging.
     #[cfg(not(target_arch = "wasm32"))]
@@ -386,7 +411,11 @@ impl App for Player {
             present::frame(&gfx.gpu, &mut gfx.world, None, target, 0, seconds, &mut |p| shell.draw(p));
             self.frame_no += 1;
             if self.frame_no >= 2 && self.game_rx.is_none() {
-                let files = self.opts.files.clone();
+                let mut files = self.opts.files.clone();
+                let known = |id: &String| config::Catalogue::authored().cars.iter().any(|c| c.get("id").and_then(|v| v.as_str()) == Some(id.as_str()));
+                if files.car.is_none() && self.opts.inputs.is_none() {
+                    files.car = self.persist.saved_car().filter(known);
+                }
                 self.game_rx = Some(later(async move { game_loop::load_game(&files).await }));
             }
             match self.game_rx.as_ref().map(|rx| rx.try_recv()) {
@@ -400,6 +429,9 @@ impl App for Player {
         let play = self.play.as_mut().unwrap();
         if !play.game.paused {
             play.input = input;
+        }
+        if let Some(eye) = gfx.shell.photo_eye(gfx.world.clip) {
+            gfx.world.eye = eye;
         }
         let size = gfx.world.size;
         let started = platform::now_ms();
@@ -429,6 +461,9 @@ impl App for Player {
         self.pump_streaming();
         if std::mem::take(&mut self.snapshot) {
             self.save_snapshot();
+        }
+        if gfx_shot(&mut self.gfx) {
+            self.save_photo();
         }
         self.frame_no += 1;
         if self.opts.frames > 0 && self.frame_no >= self.opts.frames {

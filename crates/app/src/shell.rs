@@ -5,9 +5,14 @@ use game::hud::chrome;
 use game::hud::dial;
 use game::hud::live::{LiveHud, MapOut, SEEN_KEY};
 use game::hud::hud::{gear_text, Damage as HudDamage, Hud};
+use game::input::remap::SETTING_KEY as BINDINGS_KEY;
+use game::pages::deliveries;
 use game::pages::loading::{self, Loading, LoadingPage};
-use game::pages::menus::{Effect, Menus};
+use game::pages::menus::{caret_visible, Effect, Menus};
+use game::shell::photo::{pad_move, PhotoCamera, PhotoParams, STICK_DEADZONE};
+use game::pages::store;
 use game::Game;
+use gdcompat::Vec3;
 use platform::input::{Button, DeviceEvent, PadAxis, PadButton, TouchKind};
 use render::{FrameStats, Gpu, Renderer, UiPass};
 use ui::nav::Action;
@@ -52,6 +57,7 @@ pub struct Shell {
     tree: Tree,
     loading: Option<(Loading, LoadingPage)>,
     menus: Menus,
+    map_touch: crate::map_input::MapTouch,
     stick: [i8; 2],
     mods: [bool; 2],
     pub banner: Banner,
@@ -62,7 +68,30 @@ pub struct Shell {
     window: (u32, u32),
     screen: [f32; 2],
     perf: Perf,
+    photo: Option<Photo>,
+    eye_set: bool,
 }
+
+/// Photo mode's free camera and the keys, sticks and drag that steer it (`photo_mode.gd`).
+struct Photo {
+    cam: PhotoCamera,
+    held: std::collections::HashSet<String>,
+    pad: [f32; 6],
+    drag: Option<[f32; 2]>,
+    look: [f64; 2],
+    legend: bool,
+    shot: Shot,
+}
+
+/// A photo asked for, then the frame drawn without the legend, then handed to the app to save.
+#[derive(PartialEq)]
+enum Shot {
+    Idle,
+    Asked,
+    Ready,
+}
+
+const PHOTO_LEGEND: [&str; 2] = ["Photo mode   WASD move   Shift / Ctrl up / down   drag look   wheel zoom   B boost", "P photo   H hide this   Esc exit        Pad: sticks move and look, triggers up / down, X photo, Start exit"];
 
 /// The P overlay, cycled off, perf page, adaptive page like `level_stats.gd`: frame times, what the renderer drew and how the terrain streams.
 #[derive(Default)]
@@ -160,7 +189,7 @@ impl Shell {
         let font = load_font(assets).await?;
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default() })
+        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false })
     }
 
     /// Whether the perf page is up, so the renderer should read back its draw counts.
@@ -184,7 +213,28 @@ impl Shell {
         }
     }
 
+    /// Hands the menus the car being driven and the parts bought for it, for the Parts page.
+    fn sync_parts(&mut self, game: &Game) {
+        let id = game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("");
+        let cars = config::Catalogue::authored().cars;
+        let name = config::Catalogue::by_id(&cars, id).and_then(|c| c.get("name")).and_then(|n| n.as_str()).unwrap_or(id);
+        self.menus.set_parts(name, &store::bought_parts(&game.profile, id));
+    }
+
+    /// Hands the menus the jobs for the Deliveries page.
+    fn sync_deliveries(&mut self, game: &mut Game) {
+        if let Some(l) = &self.live {
+            let rows = deliveries::rows(game, &l.disc);
+            self.menus.set_deliveries(rows);
+        }
+    }
+
     pub fn open_pause(&mut self, game: &mut Game) {
+        self.sync_parts(game);
+        self.sync_deliveries(game);
+        if let Some(v) = game.profile.get_setting(BINDINGS_KEY) {
+            self.menus.set_bindings(v);
+        }
         self.menus.open();
         game.paused = self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open);
     }
@@ -206,11 +256,37 @@ impl Shell {
         if self.loading.is_some() {
             return;
         }
+        if self.menus.busy_visible() {
+            return;
+        }
+        if self.photo.is_some() {
+            if self.photo_input(ev) {
+                self.photo = None;
+                self.sync_parts(game);
+                self.menus.open_at("Photo Mode");
+                game.paused = true;
+            }
+            return;
+        }
+        if self.menus.is_capturing() {
+            if let DeviceEvent::Key { code, pressed: true } = ev {
+                if code == "Escape" {
+                    self.menus.cancel_capture();
+                    return;
+                }
+            }
+            if let Some(e) = event_from_device(ev) {
+                let fx = self.menus.capture(e);
+                self.apply(fx, game);
+                return;
+            }
+        }
         if self.typed(ev) {
             return;
         }
         if !self.menus.is_open() && self.live.is_some() {
-            if let Some(m) = crate::map_input::map_input(ev, self.logical(self.mouse)) {
+            let k = self.screen[0] / self.window.0.max(1) as f32;
+            if let Some(m) = self.map_touch.feed(ev, k).or_else(|| crate::map_input::map_input(ev, self.logical(self.mouse))) {
                 let screen = self.screen;
                 let live = self.live.as_mut().unwrap();
                 let was_open = live.page.open;
@@ -219,7 +295,12 @@ impl Shell {
                         game.trace_state.delivery = serde_json::json!({});
                         game.place_car_on([p[0] as f64, p[1] as f64]);
                     }
-                    Some(MapOut::Shop(_)) => self.menus.show_notice("The shop is not available yet."),
+                    Some(MapOut::Shop(i)) => {
+                        self.sync_parts(game);
+                        if let Some(m) = store::model_for(game, i) {
+                            self.menus.open_store(m);
+                        }
+                    }
                     None => {}
                 }
                 game.paused = self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open);
@@ -354,10 +435,118 @@ impl Shell {
                         c.set_mode(m);
                     }
                 }
+                Effect::Buy(row) => {
+                    let car = game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    store::buy(&mut game.profile, &row, &car);
+                    if let Some(m) = self.menus.store.as_ref().and_then(|m| store::model_for(game, m.shop)) {
+                        self.sync_parts(game);
+                        self.menus.open_store(m);
+                    }
+                }
+                Effect::Bindings(v) => game.profile.set_setting(BINDINGS_KEY, v, platform::now_ms() / 1000.0),
+                Effect::StartDelivery { teleport, delivery } => {
+                    let at = game.level.as_ref().map(|l| &l.json["teleports"][teleport]).map(|t| [t["x"].as_f64().unwrap_or(0.0), t["z"].as_f64().unwrap_or(0.0)]);
+                    if let Some(p) = at {
+                        game.trace_state.delivery = serde_json::json!({});
+                        game.place_car_on(p);
+                        game.start_delivery_at(teleport, delivery);
+                    }
+                }
+                Effect::PhotoMode => {
+                    if let Some(v) = game.view() {
+                        let cam = PhotoCamera::enter(PhotoParams::from_config(&game.config), &v.transform, v.fov as f64);
+                        self.photo = Some(Photo { cam, held: Default::default(), pad: [0.0; 6], drag: None, look: [game.config.f64("photo_look_sensitivity"), game.config.f64("photo_touch_look_sensitivity")], legend: true, shot: Shot::Idle });
+                    }
+                }
                 Effect::Fps(_) | Effect::Scheme(_) | Effect::Tune(_) | Effect::WipeProgress => {}
             }
         }
-        game.paused = self.menus.is_open();
+        game.paused = self.menus.is_open() || self.photo.is_some();
+    }
+
+    /// One photo-mode event; true when the player left photo mode.
+    fn photo_input(&mut self, ev: &DeviceEvent) -> bool {
+        let Some(p) = &mut self.photo else { return false };
+        let look = |p: &mut Photo, to: [f32; 2], k: f64| {
+            if let Some(from) = p.drag.replace(to) {
+                p.cam.look_by(-(to[0] - from[0]) as f64 * k, -(to[1] - from[1]) as f64 * k);
+            }
+        };
+        match ev {
+            DeviceEvent::Key { code, pressed } => {
+                if *pressed {
+                    p.held.insert(code.clone());
+                } else {
+                    p.held.remove(code);
+                }
+                match (code.as_str(), *pressed) {
+                    ("Escape", true) => return true,
+                    ("KeyP", true) => p.shot = Shot::Asked,
+                    ("KeyH", true) => p.legend = !p.legend,
+                    ("KeyB", _) => p.cam.boost = *pressed,
+                    _ => {}
+                }
+            }
+            DeviceEvent::PadButton { button, pressed, .. } => match (button, *pressed) {
+                (PadButton::Start, true) => return true,
+                (PadButton::West, true) => p.shot = Shot::Asked,
+                (PadButton::LeftStick, b) => p.cam.boost = b,
+                _ => {}
+            },
+            DeviceEvent::PadAxis { axis, value, .. } => p.pad[*axis as usize] = *value,
+            DeviceEvent::Wheel { dy, .. } => p.cam.wheel(*dy > 0.0),
+            DeviceEvent::MouseButton { button: Button::Left, pressed } if !*pressed => p.drag = None,
+            DeviceEvent::MouseButton { button: Button::Left, .. } => p.drag = Some(self.mouse),
+            DeviceEvent::MouseMove { x, y } => {
+                self.mouse = [*x, *y];
+                if p.drag.is_some() {
+                    let k = p.look[0];
+                    look(p, [*x, *y], k);
+                }
+            }
+            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => p.drag = Some([*x, *y]),
+            DeviceEvent::Touch { kind: TouchKind::Move, x, y, .. } => {
+                let k = p.look[1];
+                look(p, [*x, *y], k);
+            }
+            DeviceEvent::Touch { kind: TouchKind::Up | TouchKind::Cancel, .. } => p.drag = None,
+            _ => {}
+        }
+        false
+    }
+
+    fn photo_step(&mut self, dt: f32) {
+        let Some(p) = &mut self.photo else { return };
+        let dead = |v: f32| if v.abs() < STICK_DEADZONE { 0.0 } else { v };
+        let k = |c: &str| p.held.contains(c) as u8 as f32;
+        let held = Vec3::new(k("KeyD") - k("KeyA"), k("ShiftLeft") - k("ControlLeft"), k("KeyW") - k("KeyS"));
+        let [lx, ly, rx, ry, lt, rt] = p.pad;
+        let a = pad_move(dead(lx), -dead(ly), lt, rt);
+        p.cam.apply_move(Vec3::new(a.x + held.x, a.y + held.y, a.z + held.z), dt as f64);
+        p.cam.look_stick(dead(rx), -dead(ry), dt as f64);
+        if p.shot == Shot::Asked {
+            p.shot = Shot::Ready;
+        }
+    }
+
+    /// The renderer's eye while photo mode is up (`Some(Some)`), and one `Some(None)` when it ends so the game camera returns.
+    pub fn photo_eye(&mut self, clip: [f32; 2]) -> Option<Option<[f32; 15]>> {
+        let Some(p) = &self.photo else { return std::mem::take(&mut self.eye_set).then_some(None) };
+        self.eye_set = true;
+        let (t, o) = (p.cam.transform(), p.cam.position);
+        let c = |i| t.basis.column(i);
+        Some(Some([c(0).x, c(0).y, c(0).z, c(1).x, c(1).y, c(1).z, c(2).x, c(2).y, c(2).z, o.x, o.y, o.z, p.cam.fov as f32, clip[0], clip[1]]))
+    }
+
+    /// True once after a photo was asked for and a legend-free frame was drawn; the app then saves the picture.
+    pub fn take_photo_shot(&mut self) -> bool {
+        match &mut self.photo {
+            Some(p) if p.shot == Shot::Ready => {
+                p.shot = Shot::Idle;
+                true
+            }
+            _ => false,
+        }
     }
 
     fn logical(&self, p: [f32; 2]) -> [f32; 2] {
@@ -368,7 +557,7 @@ impl Shell {
     /// Whether window-pixel point `p` is on the drive screen's pause button (the menu being closed).
     pub fn pause_button_hit(&self, p: [f32; 2]) -> bool {
         let k = self.screen[0] / self.window.0.max(1) as f32;
-        !self.menus.is_open() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && chrome::pause_button(self.screen).contains([p[0] * k, p[1] * k])
+        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && chrome::pause_button(self.screen).contains([p[0] * k, p[1] * k])
     }
 
     /// The real window's pixel size, which pointer positions are in.
@@ -383,6 +572,8 @@ impl Shell {
         self.screen = screen;
         self.list.quads.clear();
         self.perf.tick(dt);
+        self.menus.tick_busy(seconds as f64);
+        self.photo_step(dt);
         if let Some((l, p)) = &mut self.loading {
             l.tick(dt, &mut pick);
             loading::sync(&mut self.tree, p, l);
@@ -390,7 +581,7 @@ impl Shell {
             self.paint_tree(root, screen);
         } else {
             self.menus.glide_tick(dt);
-            if let Some(g) = game {
+            if let (Some(g), None) = (game, &self.photo) {
                 self.paint_hud(g, screen, dt, seconds);
             }
             self.menus.update();
@@ -398,6 +589,18 @@ impl Shell {
                 self.menus.tree.layout(root, Rect::new(0.0, 0.0, screen[0], screen[1]), &self.font);
                 paint(&self.menus.tree, root, &self.font, &mut self.list);
             }
+        }
+        self.paint_caret(seconds);
+        if self.photo.as_ref().is_some_and(|p| p.legend && p.shot == Shot::Idle) {
+            for (i, line) in PHOTO_LEGEND.iter().enumerate() {
+                self.list.shadowed_text(&self.font, line, 18.0, 18.0 + i as f32 * (self.font.height(1) + ui::theme::LINE_SPACING), 1, ui::theme::GREEN);
+            }
+        }
+        if self.menus.busy_visible() {
+            self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [0.0, 0.0, 0.0, 0.6]);
+            let text = "Syncing your progress...";
+            let w = self.font.width(text, 2);
+            self.list.shadowed_text(&self.font, text, ((screen[0] - w) / 2.0).round(), ((screen[1] - self.font.height(2)) / 2.0).round(), 2, ui::theme::GREEN);
         }
         if self.perf.page != PerfPage::Off {
             let step = self.font.height(1) + ui::theme::LINE_SPACING;
@@ -409,6 +612,16 @@ impl Shell {
             self.pass.set_image(&gpu.device, &gpu.queue, *d, *d, rgba);
         }
         self.pass.prepare(&gpu.device, &gpu.queue, &self.list.quads, screen);
+    }
+
+    /// A blinking caret at the end of the text field being edited.
+    fn paint_caret(&mut self, seconds: f32) {
+        let Some(f) = self.menus.tree.focus.filter(|_| self.menus.is_typing() && caret_visible(seconds as f64)) else { return };
+        let n = self.menus.tree.n(f);
+        let ui::Kind::TextField { text } = &n.kind else { return };
+        let x = n.rect.x + ui::theme::btn_box(ui::theme::BLACK, false).margin[0] + self.font.width(text, 1);
+        let y = n.rect.y + ((n.rect.h - self.font.height(1)) / 2.0).floor();
+        self.list.solid(Rect::new(x.round(), y, 2.0, self.font.height(1)), n.color);
     }
 
     fn paint_tree(&mut self, root: ui::NodeId, screen: [f32; 2]) {
@@ -474,6 +687,21 @@ impl Shell {
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         renderer.draw_over(&mut enc, &mut |p| self.draw(p));
         gpu.queue.submit([enc.finish()]);
+    }
+}
+
+/// The binding a raw key, pad button or pushed stick or trigger stands for, in the saved Godot numbering.
+fn event_from_device(ev: &DeviceEvent) -> Option<game::input::actions::Ev> {
+    use game::input::actions::Ev;
+    use game::input::bindings::{code_to_godot_key, pad_axis_to_godot, pad_button_to_godot};
+    match ev {
+        DeviceEvent::Key { code, pressed: true } => code_to_godot_key(code).map(Ev::Key),
+        DeviceEvent::PadButton { button, pressed: true, .. } => pad_button_to_godot(&format!("{button:?}")).map(Ev::Button),
+        DeviceEvent::PadAxis { axis, value, .. } if value.abs() > 0.6 => {
+            let (axis, sign) = pad_axis_to_godot(&format!("{axis:?}"))?;
+            Some(Ev::Motion { axis, value: value.signum() * sign })
+        }
+        _ => None,
     }
 }
 
