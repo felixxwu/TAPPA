@@ -106,8 +106,16 @@ fn fill(out: &mut DrawList, lo: [f32; 2], hi: [f32; 2], color: [f32; 4], inside:
 /// A flat-ended band of `w` centred on radius `r`, from angle `from` to `to` (either order).
 fn arc(out: &mut DrawList, c: [f32; 2], r: f32, from: f32, to: f32, w: f32, color: [f32; 4]) {
     let (lo, hi) = (from.min(to), from.max(to));
-    let o = r + w * 0.5;
-    fill(out, [c[0] - o, c[1] - o], [c[0] + o, c[1] + o], color, |x, y| {
+    let (inner, o) = ((r - w * 0.5).max(0.0), r + w * 0.5);
+    let at = |a: f32, k: f32| [c[0] + a.cos() * k, c[1] + a.sin() * k];
+    let quarter = (lo / (PI * 0.5)).ceil() as i32..=(hi / (PI * 0.5)).floor() as i32;
+    let corners = [at(lo, inner), at(lo, o), at(hi, inner), at(hi, o)].into_iter().chain(quarter.map(|k| at(k as f32 * PI * 0.5, o)));
+    let (mut bl, mut bh) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for p in corners {
+        bl = [bl[0].min(p[0] - 1.0), bl[1].min(p[1] - 1.0)];
+        bh = [bh[0].max(p[0] + 1.0), bh[1].max(p[1] + 1.0)];
+    }
+    fill(out, bl, bh, color, |x, y| {
         let (dx, dy) = (x - c[0], y - c[1]);
         let d = dx.hypot(dy);
         if (d - r).abs() > w * 0.5 {

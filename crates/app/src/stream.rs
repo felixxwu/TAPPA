@@ -3,6 +3,9 @@
 use render::{Instance, InstanceChange, Renderer};
 use std::collections::{HashMap, HashSet};
 
+/// Live-set keys; tens of thousands are rebuilt and diffed as the camera moves, so they use a fast hash.
+pub type Keys = HashSet<u64, foldhash::fast::FixedState>;
+
 /// One thing to draw; a terrain chunk also carries its level and vertex bytes, and gets its slot here.
 pub struct Want {
     pub instance: Instance,
@@ -10,7 +13,7 @@ pub struct Want {
 }
 
 pub struct Live {
-    held: HashMap<u64, (u32, Option<(usize, u32)>)>,
+    held: HashMap<u64, (u32, Option<(usize, u32)>), foldhash::fast::FixedState>,
     free: Vec<u32>,
     next: u32,
     capacity: u32,
@@ -21,7 +24,7 @@ pub struct Live {
 
 impl Live {
     pub fn new(capacity: u32) -> Live {
-        Live { held: HashMap::new(), free: Vec::new(), next: 0, capacity, fresh: Vec::new(), released: Vec::new(), dropped: 0 }
+        Live { held: HashMap::default(), free: Vec::new(), next: 0, capacity, fresh: Vec::new(), released: Vec::new(), dropped: 0 }
     }
 
     pub fn len(&self) -> usize {
@@ -42,7 +45,7 @@ impl Live {
     }
 
     /// Removes what left `keys`, then adds what is new, asking `make` for each.
-    pub fn update(&mut self, r: &mut Renderer, keys: &HashSet<u64>, make: &mut dyn FnMut(u64) -> Want) -> Vec<InstanceChange> {
+    pub fn update(&mut self, r: &mut Renderer, keys: &Keys, make: &mut dyn FnMut(u64) -> Want) -> Vec<InstanceChange> {
         let mut out = self.retarget(keys);
         out.extend(self.fill(r, make, usize::MAX));
         out
@@ -54,7 +57,7 @@ impl Live {
     }
 
     /// Clears what left `keys` now and queues what is new for `fill`, most important first.
-    pub fn retarget(&mut self, keys: &HashSet<u64>) -> Vec<InstanceChange> {
+    pub fn retarget(&mut self, keys: &Keys) -> Vec<InstanceChange> {
         let mut out = Vec::new();
         let gone: Vec<u64> = self.held.keys().filter(|k| !keys.contains(k)).copied().collect();
         for k in gone {

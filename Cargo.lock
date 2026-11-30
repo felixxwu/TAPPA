@@ -131,6 +131,7 @@ dependencies = [
  "assets",
  "bytemuck",
  "config",
+ "foldhash",
  "game",
  "gdcompat",
  "glam",

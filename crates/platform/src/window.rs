@@ -104,7 +104,8 @@ impl<A: App> ApplicationHandler for Runner<A> {
 /// Blocks until the window closes (natively); on web it hands control to the browser and returns at once.
 pub fn run<A: App + 'static>(app: A, cfg: WindowConfig) -> Result<(), String> {
     let el = EventLoop::new().map_err(|e| e.to_string())?;
-    el.set_control_flow(ControlFlow::Poll);
+    // Frames are driven by each redraw requesting the next; on web, Poll would also spin the main thread between frames.
+    el.set_control_flow(if cfg!(target_arch = "wasm32") { ControlFlow::Wait } else { ControlFlow::Poll });
     let runner = Runner { app, cfg, window: None, pads: Gamepads::new(), buf: Vec::new() };
     #[cfg(target_arch = "wasm32")]
     {

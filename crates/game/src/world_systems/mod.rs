@@ -163,7 +163,8 @@ impl Game {
 
     /// `LevelView.set_snow`: grip and snow depth follow how snowy the ground under the car is.
     pub fn set_snow(&mut self, snow: f64) {
-        let base = config::Config::defaults();
+        static BASE: std::sync::OnceLock<config::Config> = std::sync::OnceLock::new();
+        let base = BASE.get_or_init(config::Config::defaults);
         let mix = |name: &str, snow_name: &str| {
             let (a, b) = (base.f64(name), self.config.f64(snow_name));
             a + (b - a) * snow

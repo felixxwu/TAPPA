@@ -1,7 +1,7 @@
 //! The Godot-free viewer: loads the level's neutral files, builds what the renderer draws, and flies the recorded camera path.
 
 use crate::perf::Perf;
-use crate::stream::{Live, Want};
+use crate::stream::{Keys, Live, Want};
 use assets::bake::LevelBake;
 use assets::buildings::{self, Building};
 use assets::camera::{self, CameraPath};
@@ -666,7 +666,7 @@ pub struct World {
     wheels: Vec<([f32; 3], f32, f32)>,
     fx_tick: Option<usize>,
     game_fx: Option<(i64, [f32; 12])>,
-    game_terrain: HashSet<u64>,
+    game_terrain: Keys,
     clip: [f32; 2],
     sample: usize,
     row: i64,
@@ -698,7 +698,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, wheels, fx_tick: None, game_fx: None, game_terrain: HashSet::new(), clip, sample: usize::MAX, row: -2 })
+        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, wheels, fx_tick: None, game_fx: None, game_terrain: Keys::default(), clip, sample: usize::MAX, row: -2 })
     }
 
     pub fn ticks(&self) -> usize {
@@ -738,10 +738,14 @@ impl World {
         (0..samples.len()).min_by(|&a, &b| d(&samples[a].pos).total_cmp(&d(&samples[b].pos))).unwrap_or(0)
     }
 
-    fn tree_row(&self, at: [f32; 3]) -> i64 {
+    /// The tree visibility row for a camera at `at`; with the game's level bake it uses that bake's indexed road lookup, as `level_trees.gd` does.
+    fn tree_row(&self, at: [f32; 3], indexed: Option<&level::Bake>) -> i64 {
         let b = &self.inp.bake;
         if b.vis_row_count() == 0 {
             return -1;
+        }
+        if let Some(lb) = indexed {
+            return lb.nearest_sample(at[0] as f64, at[2] as f64) as i64 / b.vis_every.max(1);
         }
         let d = |i: usize| (b.sx[i] - at[0]).powi(2) + (b.sz[i] - at[2]).powi(2);
         let nearest = (0..b.sx.len()).min_by(|&x, &y| d(x).total_cmp(&d(y))).unwrap_or(0);
@@ -754,9 +758,9 @@ fn tuft_of(inp: &Inputs, layout: &Layout, layer: &str, far: bool) -> Option<usiz
     layout.tufts[i]
 }
 
-fn wanted(inp: &Inputs, layout: &Layout, sample: usize, row: i64, ground: Option<&HashSet<u64>>, cuts: &mut Cuts) -> HashSet<u64> {
+fn wanted(inp: &Inputs, layout: &Layout, sample: usize, row: i64, ground: Option<&Keys>, cuts: &mut Cuts, size: usize) -> Keys {
     let geo = &inp.geo;
-    let mut keys = HashSet::new();
+    let mut keys = Keys::with_capacity_and_hasher(size, Default::default());
     let live = &geo.samples[sample];
     let mids: HashSet<[i64; 2]> = live.chunks.iter().map(|&i| &geo.chunks[i]).filter(|c| c.level == 1).map(|c| c.coord).collect();
     match ground {
@@ -843,7 +847,7 @@ fn ground_of(at: u64) -> (u8, [i64; 2]) {
 }
 
 /// The streamer's near, mid and far chunks as live-set keys; a far chunk under a mid one at the same coord is left out, as in the recorded set.
-fn ground_keys(chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk>, horizon_cut: &BTreeMap<[i64; 2], Vec<u8>>, layout: &Layout, cuts: &mut Cuts) -> HashSet<u64> {
+fn ground_keys(chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk>, horizon_cut: &BTreeMap<[i64; 2], Vec<u8>>, layout: &Layout, cuts: &mut Cuts) -> Keys {
     chunks
         .iter()
         .filter(|((level, coord), _)| layout.levels.contains_key(&(*level as i64)) && !(*level == 2 && chunks.contains_key(&(1, *coord))))
@@ -859,7 +863,7 @@ fn ground_keys(chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk>, horizon_cut: &B
         .collect()
 }
 
-type Cuts = HashMap<u64, Vec<u8>>;
+type Cuts = HashMap<u64, Vec<u8>, foldhash::fast::FixedState>;
 
 /// Horizon cells (one per chunk, 1 = a finer mesh draws that chunk), from the chunk coords that have a mid or far mesh.
 fn horizon_cut(block: [i64; 2], has_finer: impl Fn([i64; 2]) -> bool) -> Vec<u8> {
@@ -947,11 +951,11 @@ impl World {
     pub fn draw_tick(&mut self, tick: usize, seconds: f32, enc: &mut wgpu::CommandEncoder) {
         let aspect = self.size.0 as f32 / self.size.1 as f32;
         let (cam, eye) = camera_at(&self.inp.path.camera[tick.min(self.ticks() - 1) * 15..][..15], aspect, self.renderer.batch_count());
-        let (sample, row) = (self.nearest_sample(eye), self.tree_row(eye));
+        let (sample, row) = (self.nearest_sample(eye), self.tree_row(eye, None));
         let mut changes = Vec::new();
         if sample != self.sample || row != self.row {
-            let mut cuts = Cuts::new();
-            let keys = wanted(&self.inp, &self.layout, sample, row, None, &mut cuts);
+            let mut cuts = Cuts::default();
+            let keys = wanted(&self.inp, &self.layout, sample, row, None, &mut cuts, self.live.len());
             let (inp, layout) = (&self.inp, &self.layout);
             changes = self.live.update(&mut self.renderer, &keys, &mut |k| want(inp, layout, None, &cuts, k));
             (self.sample, self.row) = (sample, row);
@@ -975,12 +979,12 @@ impl World {
         }
         let aspect = self.size.0 as f32 / self.size.1 as f32;
         let (cam, eye) = camera_at(&f, aspect, self.renderer.batch_count());
-        let (sample, row) = (self.nearest_sample(eye), self.tree_row(eye));
-        let mut cuts = Cuts::new();
+        let (sample, row) = (self.nearest_sample(eye), self.tree_row(eye, game.streamer.as_ref().map(|s| &s.terrain.bake)));
+        let mut cuts = Cuts::default();
         let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &s.horizon_cut, &self.layout, &mut cuts));
         let mut changes = Vec::new();
         if sample != self.sample || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) {
-            let keys = wanted(&self.inp, &self.layout, sample, row, ground.as_ref(), &mut cuts);
+            let keys = wanted(&self.inp, &self.layout, sample, row, ground.as_ref(), &mut cuts, self.live.len());
             changes = self.live.retarget(&keys);
             (self.sample, self.row) = (sample, row);
             self.game_terrain = ground.unwrap_or_default();
