@@ -50,7 +50,7 @@ pub async fn run_replay(assets: String, levels: String, label: String, until: u3
         .dyn_into()
         .map_err(|_| err("#view isn't a canvas".into()))?;
     let (gpu, surface) = render::Gpu::with_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())).await.map_err(err)?;
-    let inputs = viewer::load(&Paths { assets, levels: levels.clone(), car: None }).await.map_err(err)?;
+    let inputs = viewer::load(&Paths { assets, levels: levels.clone() }).await.map_err(err)?;
     let mut world = World::new(&gpu, inputs, 0, 0).map_err(err)?;
     canvas.set_width(world.size.0);
     canvas.set_height(world.size.1);
