@@ -1,6 +1,5 @@
 struct U {
-    inv_vp: mat4x4<f32>,
-    eye: vec4<f32>,
+    ray: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: U;
@@ -21,8 +20,7 @@ fn vs(@builtin(vertex_index) vi: u32) -> VOut {
 // Godot's panorama sky: longitude from atan(x, -z), latitude from the angle to straight up.
 @fragment
 fn fs(v: VOut) -> @location(0) vec4<f32> {
-    let far = u.inv_vp * vec4<f32>(v.ndc, 1.0, 1.0);
-    let dir = normalize(far.xyz / far.w - u.eye.xyz);
+    let dir = normalize((u.ray * vec4<f32>(v.ndc, 1.0, 0.0)).xyz);
     let uv = vec2<f32>(atan2(dir.x, -dir.z) * 0.15915494, acos(clamp(dir.y, -1.0, 1.0)) * 0.31830988);
     return vec4<f32>(textureSampleLevel(tex, samp, uv, 0.0).rgb, 1.0);
 }

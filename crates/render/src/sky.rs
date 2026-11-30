@@ -5,13 +5,20 @@ use crate::frame::{COLOR, DEPTH};
 use crate::texture::upload_rgba8;
 use assets::texture::Texture;
 use bytemuck::{cast_slice, Pod, Zeroable};
-use glam::Mat4;
+use glam::{DMat3, DVec3};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Uniform {
-    inv_vp: [[f32; 4]; 4],
-    eye: [f32; 4],
+    ray: [[f32; 4]; 4],
+}
+
+/// Turns a screen point (x, y, 1) into a world-space view direction. It uses only the rotation and projection in `view_proj`, never its translation, so a camera far from the origin gets no float rounding jitter.
+fn ray_matrix(view_proj: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
+    let col = |c: usize| DVec3::new(view_proj[c][0] as f64, view_proj[c][1] as f64, view_proj[c][3] as f64);
+    let inv = DMat3::from_cols(col(0), col(1), col(2)).inverse();
+    let c = |v: DVec3| [v.x as f32, v.y as f32, v.z as f32, 0.0];
+    [c(inv.x_axis), c(inv.y_axis), c(inv.z_axis), [0.0; 4]]
 }
 
 pub struct Sky {
@@ -109,8 +116,7 @@ impl Sky {
     }
 
     pub fn set_camera(&self, queue: &wgpu::Queue, camera: &Camera) {
-        let inv = Mat4::from_cols_array_2d(&camera.view_proj).inverse();
-        let u = Uniform { inv_vp: inv.to_cols_array_2d(), eye: [camera.pos_radius[0], camera.pos_radius[1], camera.pos_radius[2], 0.0] };
+        let u = Uniform { ray: ray_matrix(&camera.view_proj) };
         queue.write_buffer(&self.uniform, 0, cast_slice(&[u]));
     }
 
@@ -118,5 +124,21 @@ impl Sky {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{DMat4, DVec3};
+
+    #[test]
+    fn view_direction_is_exact_for_a_camera_far_from_the_origin() {
+        let (eye, fwd) = (DVec3::new(448.5, -62.2, -1715.8), DVec3::new(0.3, 0.1, -1.0).normalize());
+        let view = DMat4::look_to_rh(eye, fwd, DVec3::Y);
+        let vp = (DMat4::perspective_rh(1.0, 1.5, 0.1, 4000.0) * view).as_mat4().to_cols_array_2d();
+        let m = ray_matrix(&vp);
+        let got = glam::Vec3::new(m[2][0], m[2][1], m[2][2]).normalize();
+        assert!((got - fwd.as_vec3()).length() < 1e-5, "{got:?} vs {fwd:?}");
     }
 }
