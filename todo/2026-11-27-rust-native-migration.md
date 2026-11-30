@@ -40,16 +40,16 @@ spec items still applies.
 - [x] 1.5 Menu-flow, layout and touch replays (2026-11-28) (blessed on CI; the flow found and we fixed 4 menu nav bugs)
 - [x] 1.6 Scene counts (2026-11-28) (blessed on CI)
 - [x] 1.7 Save round-trip (2026-11-28)
-- [ ] 1.8 Device targets (in progress: `tools/device_targets.py` built 2026-11-28; Pixel 8 real-device web numbers 2026-11-29: Godot `off-viewer` busy p95 77.3 / p99 98.6 ms, Rust viewer busy p95 98.6 / p99 200.5 ms (USB-attached, portrait window; Pixel 8 on the tappa.felixwu.me/viewer/ Pages page (Chrome Android): Rust viewer busy p95 110.2 / p99 202.4 ms; native Android Rust viewer APK (game.tappa.viewer, Mali-G715, 1297 frames): busy p95 82.7 / p99 142.9 ms, frame p99 616 ms; Godot native Android and iPhone still open))
+- [x] ~~1.8 Device targets~~ dropped 2026-11-30 (the 2× gate it fed was dropped; Pixel 8 numbers kept as the record: `tools/device_targets.py` built 2026-11-28; Pixel 8 real-device web numbers 2026-11-29: Godot `off-viewer` busy p95 77.3 / p99 98.6 ms, Rust viewer busy p95 98.6 / p99 200.5 ms (USB-attached, portrait window; Pixel 8 on the tappa.felixwu.me/viewer/ Pages page (Chrome Android): Rust viewer busy p95 110.2 / p99 202.4 ms; native Android Rust viewer APK (game.tappa.viewer, Mali-G715, 1297 frames): busy p95 82.7 / p99 142.9 ms, frame p99 616 ms; Godot native Android and iPhone still open))
 - [x] 1.9 Re-bless rule for Godot changes during Phases 1–3 (2026-11-29) (`bless.sh`, CI bless input, `bless-guard` job and the CLAUDE.md Goldens rule)
 - [x] 1.10 Parity checklist written (2026-11-28)
-- [ ] **Exit:** every golden in CI and blessed; numbers recorded for every device class
+- [ ] **Exit:** every golden in CI and blessed; Pixel 8 numbers recorded (1.8 dropped)
 
 **Phase 2 — Neutral data format**
 - [x] 2.1 Level bake in a neutral binary (2026-11-28) (Rust and Godot manifests match on CI)
 - [x] 2.2 Publish and fetch it like the current bake (2026-11-29) (`.bake.bin` published to the `bakes` release by `tools/publish_bake.sh`)
 - [x] 2.3 Every other imported asset, plus the built level geometry (2026-11-28) (10,734 manifest lines match between Godot and Rust on CI; see `features/neutral-format.md`)
-- [ ] **Exit:** Rust loads every asset; checksums and decoded data match Godot
+- [x] **Exit:** Rust loads every asset; checksums and decoded data match Godot (2026-11-30, `tools/neutral_check.sh` on Mac: 11,704 manifest lines identical)
 
 **Phase 3 — Renderer and build spike**
 - [ ] 3.1 Viewer draws what the Godot frame draws
@@ -76,7 +76,7 @@ spec items still applies.
 - [ ] 5.6 Save and cloud, with links that open the app
 - [x] 5.7 Input actions and bindings
 - [x] 5.8 Everything else
-- [ ] **Exit:** every comparison matches Godot; frame-time targets met; visual review signed off; parity checklist done
+- [ ] **Exit:** every comparison matches Godot; not slower than Godot on the devices we have; visual review signed off; parity checklist done
 
 **Phase 6 — Platforms and switch-over**
 - [ ] 6.1 CI builds for every platform
@@ -853,7 +853,7 @@ deleting the account work on every platform. The native iPhone frame-time number
    not the text: Godot's `JSON.stringify` and serde order keys and print floats differently. In
    Phase 5 the same fixtures go Godot → Rust → Godot, because cloud saves move between the two
    versions and the Godot build stays available for one release after switch-over.
-8. **Device targets.** Set frame-time targets for each device class (phone web, Android, iPhone,
+8. **Device targets.** *Dropped 2026-11-30; the Pixel 8 numbers in Progress are the record.* Set frame-time targets for each device class (phone web, Android, iPhone,
    desktop) and record the Godot numbers beside them. Record both the whole frame (`busy_ms` p95 /
    p99) and the draw phase (`draw_phase`), plus a replay with the game-script nodes turned off
    (`--off=`, the `-off-<nodes>` report variant in `features/benchmark.md`) for the Phase 3 gate.
@@ -863,7 +863,7 @@ deleting the account work on every platform. The native iPhone frame-time number
 
 **Exit:** every golden above (car step, drift report, game-state trace, menu flow, scene counts, save
 round-trip) runs in CI, is blessed on the CI runner image, and is documented in `features/testing.md`.
-Godot's numbers are recorded for every device class. The parity checklist exists.
+The parity checklist exists.
 
 ### Phase 2 — A neutral data format
 
@@ -934,7 +934,7 @@ A standalone wgpu viewer, not yet a game. It loads Phase 2's data and flies the 
    harness into the game.
 5. Compare like with like. The viewer runs no game scripts, so compare its frame time against the
    Godot replay with the game-script nodes turned off, and its draw cost against Godot's draw phase
-   (Phase 1.8).
+   (the Pixel 8 numbers recorded under 1.8).
 
 6. **Check the Architecture's assumptions**, before the streaming design is finalised:
    - Attribute the untracked 10–17 ms in Godot's streaming spikes (engine-side mesh, collision-shape and
@@ -1019,7 +1019,7 @@ Build the game around the Rust crates without Godot:
 **Exit:** the new shell plays the Phase 1 recordings and produces the same car steps, game-state trace,
 menu-flow log and scene counts as Godot, and you've reviewed the drift report. Saves round-trip
 Godot → Rust → Godot unchanged. The layout and touch logs match, and the cloud scenarios pass against
-the Firebase emulators. The Phase 1.8 frame-time targets are met on every device class,
+the Firebase emulators. The game is not slower than Godot on the devices we have,
 measured with the Rust replay benchmark. You've signed off the side-by-side visual review. Every row of
 the parity checklist is done. The Rust performance budget (see Testing) is then set from these runs.
 
@@ -1037,8 +1037,8 @@ the parity checklist is done. The Rust performance budget (see Testing) is then 
    Update `features/release-pipeline.md`.
 2. **iOS release.** The store listing, signing and macOS CI exist from Phase 0, and the Xcode project
    from Phase 3, so this is swapping the build: ship it as an update to the same App Store app, with
-   the privacy manifest carried over. Choose the minimum iOS version: the oldest one whose devices meet
-   the phone frame-time target, not the oldest one Metal supports.
+   the privacy manifest carried over. Choose the minimum iOS version: the oldest one whose devices run
+   the game no slower than Godot, not the oldest one Metal supports.
 3. Port the GDScript tools that are still needed to Rust command-line tools: `tools/bake_level.gd`,
    `tools/bake_key.gd` (unless Phase 2 already replaced it), `tools/build_ui_theme.gd`,
    `tools/bake_ui_palette.gd`, `tools/build_vegetation.gd` and the capture scenes. The browser labs
@@ -1052,7 +1052,7 @@ the parity checklist is done. The Rust performance budget (see Testing) is then 
    unlocking on the first tap, fullscreen on and off, safe areas on a notched iPhone, the save
    surviving a closed tab or killed app, an email sign-in link opened from the device's mail app, and typing the email and pasting the code.
    Keep it in `features/release-pipeline.md`.
-6. Switch over once Phase 5's exit checks, including the frame-time targets, pass on every platform, and
+6. Switch over once Phase 5's exit checks, pass on every platform, and
    the device checklist passes: ship the Rust build, keep the
    Godot build buildable for one release, then delete Godot, GUT and the GDScript. There's no
    parallel beta period, because nobody is playing the game yet; the scripted goldens are the
@@ -1141,8 +1141,7 @@ Pixels and performance can't be shared, because the two renderers will never mat
 - Phase 0 needs the Hafren-only cleanup (done 2026-11-28) to be done. Phase 1
   needs Phase 0, so the goldens are recorded once, with the final feature
   set. Phase 2 needs only the cleanup and can run alongside Phases 0 and 1.
-- Phase 1.8 (the device numbers) needs only Phase 0.6, the iOS build, not the rest of Phase 0.
-- Phase 3 needs Phase 2's data, Phase 0's iOS signing, and only Phase 1.8, not the rest of Phase 1. So
+- Phase 3 needs Phase 2's data, Phase 0's iOS signing, and none of Phase 1. So
   Phase 3 doesn't wait for the determinism work or App Store review.
 - Phase 4 needs Phase 1's goldens, Phase 2's format and Phase 3 to be done.
 - Phase 5 needs Phase 4's car piece to be done.
