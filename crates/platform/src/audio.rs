@@ -1,4 +1,4 @@
-//! Audio output and `.ogg` decoding: the device callback that runs `synth::mix::Mixer` (cpal natively; web, Android and iOS are stubs for now), and the handle the game talks to it through.
+//! Audio output and `.ogg` decoding: the device callback that runs `synth::mix::Mixer` (cpal natively, an AudioWorklet on web; Android and iOS are stubs for now), and the handle the game talks to it through.
 
 use std::sync::Arc;
 use synth::mix::{ring, Command, EngineFrame, Mixer, Sender, Slot, Track};
@@ -66,8 +66,84 @@ pub fn open() -> Result<(AudioOut, AudioHandle), String> {
     Ok((AudioOut { _stream: Box::new(stream) }, handle))
 }
 
-/// Web needs an AudioWorklet that runs the same `Mixer` on the shared wasm memory; not built yet.
-#[cfg(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))]
+/// A worker thread runs the mixer into a ring in the shared wasm memory, and an AudioWorklet plays the ring; needs the page's `initThreadPool`.
+#[cfg(target_arch = "wasm32")]
+pub fn open() -> Result<(AudioOut, AudioHandle), String> {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    const FRAMES: usize = 4096;
+    const BLOCK: usize = 128;
+    // How far the mixer renders ahead of the speaker: the delay on every sound, and the slack before a busy worker crackles.
+    const AHEAD: u32 = 2048;
+    let ring: &'static mut [[f32; 2]] = Box::leak(vec![[0.0f32; 2]; FRAMES].into_boxed_slice());
+    let cursors: &'static [AtomicU32; 2] = Box::leak(Box::new([AtomicU32::new(0), AtomicU32::new(0)]));
+    let rate = web::start_audio(wasm_bindgen::memory(), ring.as_ptr() as u32, cursors.as_ptr() as u32, FRAMES as u32);
+    let (handle, mut mixer) = detached(rate);
+    rayon::spawn(move || {
+        let mut block = [[0.0f32; 2]; BLOCK];
+        loop {
+            let (read, write) = (cursors[0].load(Ordering::Acquire), cursors[1].load(Ordering::Relaxed));
+            if write.wrapping_sub(read) + BLOCK as u32 > AHEAD {
+                // Keeps draining commands while the browser holds the sound back (no click yet), so the ring never fills up.
+                mixer.render(&mut []);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                continue;
+            }
+            mixer.render(&mut block);
+            for (i, f) in block.iter().enumerate() {
+                ring[(write as usize + i) % FRAMES] = *f;
+            }
+            cursors[1].store(write.wrapping_add(BLOCK as u32), Ordering::Release);
+        }
+    });
+    Ok((AudioOut { _stream: Box::new(()) }, handle))
+}
+
+#[cfg(target_arch = "wasm32")]
+mod web {
+    use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen(inline_js = r#"
+const PROCESSOR = `registerProcessor('ring-player', class extends AudioWorkletProcessor {
+  constructor(o) {
+    super();
+    const { memory, ring, cursors, frames } = o.processorOptions;
+    this.ring = new Float32Array(memory, ring, frames * 2);
+    this.cursors = new Uint32Array(memory, cursors, 2);
+    this.frames = frames;
+  }
+  process(_, outputs) {
+    const [l, r] = outputs[0];
+    const read = Atomics.load(this.cursors, 0);
+    const have = Math.min((Atomics.load(this.cursors, 1) - read) >>> 0, l.length);
+    for (let i = 0; i < have; i++) {
+      const j = ((read + i) % this.frames) * 2;
+      l[i] = this.ring[j];
+      r[i] = this.ring[j + 1];
+    }
+    Atomics.store(this.cursors, 0, (read + have) >>> 0);
+    return true;
+  }
+});`;
+
+export function start_audio(memory, ring, cursors, frames) {
+  const ctx = new AudioContext({ latencyHint: 'interactive' });
+  window.__audio = ctx;
+  const resume = () => { if (ctx.state !== 'running') ctx.resume(); };
+  for (const e of ['keydown', 'pointerdown', 'touchend']) addEventListener(e, resume, { capture: true });
+  const url = URL.createObjectURL(new Blob([PROCESSOR], { type: 'text/javascript' }));
+  ctx.audioWorklet.addModule(url).then(() => {
+    const node = new AudioWorkletNode(ctx, 'ring-player', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { memory: memory.buffer, ring, cursors, frames } });
+    node.connect(ctx.destination);
+  }).catch((e) => console.error('audio worklet failed: ' + e));
+  return ctx.sampleRate;
+}
+"#)]
+    extern "C" {
+        pub fn start_audio(memory: JsValue, ring: u32, cursors: u32, frames: u32) -> f64;
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
 pub fn open() -> Result<(AudioOut, AudioHandle), String> {
     Err("audio output is not built for this platform yet".into())
 }

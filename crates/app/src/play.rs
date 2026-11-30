@@ -161,7 +161,7 @@ impl Player {
     fn start_play(&mut self, mut game: Game) {
         game.pose_feed = false;
         game.replay = None;
-        // The web build has no worker pool started, so terrain is built inline there.
+        // Web builds terrain inline: its small worker pool is kept for the sound mixer and music decoding.
         game.stream_out = (!cfg!(target_arch = "wasm32")).then(Vec::new);
         if let Some(s) = &mut self.sound {
             s.attach(&mut game, 1);

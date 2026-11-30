@@ -27,6 +27,7 @@ try {
   await init();
   console.log('stage: pool');
   if (name === 'jolt_worker') await initThreadPool(Math.max(2, navigator.hardwareConcurrency || 2));
+  else if (!name && !query.get('replay')) await initThreadPool(Math.max(2, Math.min(4, navigator.hardwareConcurrency || 2)));
   console.log('stage: run ' + name);
   if (query.get('replay')) {
     const until = Number(query.get('until') || 0) || (query.get('full') ? 0 : 1800);
