@@ -70,6 +70,7 @@ fn drawn_wheels_match_godot_under_scripted_driving() {
     let mut bad = Vec::new();
     let mut lamp_bad = Vec::new();
     let (mut lamp_rows, mut lamp_misses, mut braked) = (0, 0, 0);
+    let mut top_speed = 0.0f32;
     let tail_running = authored.f64("lamp_tail_running") as f32;
     let mut compared = 0;
     let (mut checked, mut failed) = (0, 0);
@@ -114,6 +115,7 @@ fn drawn_wheels_match_godot_under_scripted_driving() {
         let b = floats(&row["body"]);
         let basis = gdcompat::Basis::from_columns(gdcompat::Vec3::new(b[0], b[1], b[2]), gdcompat::Vec3::new(b[3], b[4], b[5]), gdcompat::Vec3::new(b[6], b[7], b[8]));
         let (lv, av) = (floats(&row["lv"]), floats(&row["av"]));
+        top_speed = top_speed.max((lv[0] * lv[0] + lv[1] * lv[1] + lv[2] * lv[2]).sqrt());
         spins_before = Some(spins);
         body_before = Some(([b[9], b[10], b[11]], physics::vehicle::quat_from_basis(&basis), [lv[0], lv[1], lv[2]], [av[0], av[1], av[2]]));
         synced = Some(f(&row["wheels"][0]["steer"]));
@@ -146,7 +148,7 @@ fn drawn_wheels_match_godot_under_scripted_driving() {
     println!("compared {compared} ticks, worst: body {worst_body} hub {worst_hub} basis {worst_basis} spin {worst_spin}");
     assert!(compared >= MIN_TICKS, "only {compared} ticks compared");
     println!("lamps: {lamp_misses} of {lamp_rows} ticks off, {braked} braking");
-    assert!(braked > 50, "the script never brakes: {braked} ticks");
+    assert!(braked > 50, "the script never brakes: {braked} ticks (Godot car top speed {top_speed} m/s)");
     assert!(lamp_misses as f32 <= MAX_LAMP_MISSES * lamp_rows as f32, "{lamp_misses} of {lamp_rows} lamp states off:\n{}", lamp_bad.join("\n"));
     assert!(failed as f32 <= MAX_FAILED * checked as f32, "{failed} of {checked} wheel poses off:\n{}", bad.join("\n"));
 }

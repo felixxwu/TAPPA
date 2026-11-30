@@ -71,6 +71,7 @@ fn crowd_matches_godot_through_a_hit_and_a_departure() {
 
     let (mut worst_pos, mut worst_yaw, mut worst_body) = (0.0f32, 0.0f32, 0.0f32);
     let (mut group_ticks, mut knock_ticks, mut bodies_seen) = (0, 0, 0);
+    let mut top_speed = 0.0f32;
     let mut bad = Vec::new();
     let mut born: Vec<u64> = Vec::new();
     let mut worst_flight = 0.0f32;
@@ -84,6 +85,8 @@ fn crowd_matches_godot_through_a_hit_and_a_departure() {
         }
         feed(&mut game, &prev);
         game.tick(&TickInput::default());
+        let v = floats(&row["car"]["v"]);
+        top_speed = top_speed.max((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt());
         prev = row["car"].clone();
         let sp = game.spectators.as_ref().unwrap();
         let live: Vec<usize> = row["live"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect();
@@ -158,6 +161,6 @@ fn crowd_matches_godot_through_a_hit_and_a_departure() {
     }
     println!("crowd_hit: {group_ticks} ticks with the group, {knock_ticks} with ragdolls ({bodies_seen} poses); worst pos {worst_pos} yaw {worst_yaw} ragdoll in flight {worst_flight}, after {worst_body}");
     assert!(group_ticks > 100, "the target group was alive for only {group_ticks} ticks");
-    assert!(knock_ticks > 0, "the car knocked nobody down; the export never hit the group");
+    assert!(knock_ticks > 0, "the car knocked nobody down; the export never hit the group (Godot car top speed {top_speed} m/s)");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
