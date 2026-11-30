@@ -111,7 +111,7 @@ from a data folder and writes `report.json` there):
   Push the data to `the app's external files directory under Android/data, in `neutral` and `levels``.
 - iOS: `ios/project.yml` (xcodegen) plus `ios/Viewer/main.m`, linking `libapp.a` from
   `tools/build_viewer_ios.sh`. `rust-apple` builds it for the simulator unsigned;
-  `export-ios-viewer` (gated on `vars.APPLE_TEAM_ID`) builds the signed device app.
+  `export-ios-viewer` (gated on `vars.APPLE_TEAM_ID`) signs, archives and exports the device `.ipa` (`build_viewer_ios.sh ipa`) and uploads it to TestFlight; see "The Rust viewer on TestFlight" below.
   The data goes in the app's Documents folder (file sharing is on).
 - Windows: `rust-windows` uploads `viewer-windows` (`viewer.exe`).
 
@@ -208,6 +208,7 @@ them too.
 | `FIREBASE_SERVICE_ACCOUNT` | `deploy-rules` (a *different* project + far narrower role) |
 | `IOS_DIST_CERT_P12_B64` / `IOS_DIST_CERT_PASSWORD` | `export-ios` (the Apple Distribution certificate + private key, as a base64 `.p12`) |
 | `IOS_PROVISIONING_PROFILE_B64` | `export-ios` (the App Store provisioning profile for `tappa.game`, base64) |
+| `IOS_VIEWER_PROVISIONING_PROFILE_B64` | `export-ios-viewer` (the App Store profile for `game.tappa.viewer`, base64) |
 | `APP_STORE_CONNECT_KEY_ID` / `APP_STORE_CONNECT_ISSUER_ID` / `APP_STORE_CONNECT_KEY_P8_B64` | `export-ios` (an App Store Connect API key, role *App Manager*, for the TestFlight upload) |
 
 Plus one **repository variable** (the *Variables* tab, not *Secrets*): `APPLE_TEAM_ID`,
@@ -242,6 +243,8 @@ Google Actions replacement — `google-github-actions/upload-google-play` does
 not exist, despite sounding like it should.
 
 ## iOS and TestFlight
+
+**The Rust viewer on TestFlight.** `export-ios-viewer` reuses the same keychain, certificate and App Store Connect secrets, and installs `IOS_VIEWER_PROVISIONING_PROFILE_B64` the same way (its UUID goes to `VIEWER_PROFILE_UUID`). `tools/build_viewer_ios.sh ipa` archives `ios/project.yml` (manual signing, "Apple Distribution", `APPLE_TEAM_ID`) and runs `xcodebuild -exportArchive` (method `app-store-connect`) to `build/ios-viewer/Viewer.ipa`; `altool` uploads it. Version `0.<commit count>`, build number the commit count, passed on the xcodebuild command line. The project carries what App Store Connect validates: `ITSAppUsesNonExemptEncryption = false`, a 1024px opaque icon in `ios/Viewer/Assets.xcassets`, generated launch screen, portrait only. The job is still `continue-on-error` until a first upload has been seen to succeed. The bundle needs an App Store Connect app record first.
 
 `export-ios` runs on a `macos-15` runner (Xcode is needed to sign and archive), installs
 the macOS Godot editor and the export templates, imports the signing certificate into a

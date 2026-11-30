@@ -1,10 +1,13 @@
-//! Phone entry points: both run the Hafren replay offscreen from a data folder and write the report next to it.
+//! Phone entry points: Android runs the Hafren replay offscreen from a data folder and writes the report next to it; iOS plays the game full-screen from the app bundle.
 
-use crate::game_loop::{self, GameFiles};
-use crate::viewer::{self, Options, Paths, World};
+use crate::game_loop::GameFiles;
+use crate::viewer::Paths;
 
-/// Reads `<dir>/neutral` and `<dir>/levels`, writes `<dir>/report.json`.
+/// Android only: reads `<dir>/neutral` and `<dir>/levels`, writes `<dir>/report.json`.
+#[cfg(target_os = "android")]
 pub fn run_replay(dir: &str) -> Result<String, String> {
+    use crate::game_loop;
+    use crate::viewer::{self, Options, World};
     pollster::block_on(async {
         let gpu = render::Gpu::new(false).await?;
         let inputs = viewer::load(&Paths { assets: format!("{dir}/neutral"), levels: format!("{dir}/levels") }).await?;
@@ -36,15 +39,17 @@ fn android_main(app: android_activity::AndroidApp) {
     }
 }
 
-/// Called from ios/Viewer/main.m with the app's Documents folder; returns 0 on success.
+/// Called from ios/Viewer/main.m with the app bundle's `data` folder: opens the full-screen game and returns only when the app exits.
 #[cfg(target_os = "ios")]
 #[no_mangle]
-pub extern "C" fn viewer_run_replay(dir: *const std::os::raw::c_char) -> i32 {
+pub extern "C" fn viewer_play(dir: *const std::os::raw::c_char) -> i32 {
     let dir = unsafe { std::ffi::CStr::from_ptr(dir) }.to_string_lossy().into_owned();
-    match run_replay(&dir) {
-        Ok(_) => 0,
+    let files = GameFiles { rec: format!("{dir}/hafren.rec"), car_setup: format!("{dir}/car_setup.json"), levels: format!("{dir}/levels"), car: None };
+    let paths = Paths { assets: format!("{dir}/neutral"), levels: format!("{dir}/levels") };
+    match crate::play::run(crate::play::PlayOptions { paths, files, frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false }) {
+        Ok(()) => 0,
         Err(e) => {
-            eprintln!("replay failed: {e}");
+            eprintln!("play failed: {e}");
             1
         }
     }

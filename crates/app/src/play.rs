@@ -1,4 +1,4 @@
-//! The interactive game, native and web: a window (the page's canvas on web), keyboard and gamepad driving `Game` on a fixed 60 Hz clock, with the HUD, pause page, loading page and sound over it.
+//! The interactive game, native, web and iOS: a window (the page's canvas on web), keyboard, gamepad and touch (hold = throttle, left/right of the screen steers, two fingers brake) driving `Game` on a fixed 60 Hz clock, with the HUD, pause page, loading page and sound over it.
 
 use crate::game_loop::{self, Clock, GameFiles, Sim};
 use crate::present;
@@ -8,13 +8,13 @@ use crate::viewer::{self, Paths, World};
 use game::audio::Context;
 use game::tick::TickInput;
 use game::Game;
-use platform::input::{DeviceEvent, PadAxis, PadButton};
+use platform::input::{DeviceEvent, PadAxis, PadButton, TouchKind};
 use platform::window::{self, App, WindowConfig};
 use platform::lifecycle::Lifecycle;
 use platform::{Job, Workers};
 use render::present::Present;
 use render::Gpu;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -88,6 +88,7 @@ struct Player {
     sound: Option<Sound>,
     clock: Clock,
     keys: HashSet<String>,
+    touches: HashMap<u64, f32>,
     pad: [f32; 4],
     pressed: u32,
     jobs: Vec<Job<(JobId, Chunk)>>,
@@ -187,10 +188,13 @@ impl Player {
     fn drive_input(&mut self) -> TickInput {
         let k = &self.keys;
         let [lx, _, lt, rt] = self.pad;
-        let throttle = held(k, &["KeyW", "ArrowUp"]).max(rt).max(self.opts.autodrive as u8 as f32);
-        let brake = held(k, &["KeyS", "ArrowDown"]).max(lt);
-        let left = held(k, &["KeyA", "ArrowLeft"]).max((-lx).max(0.0));
-        let right = held(k, &["KeyD", "ArrowRight"]).max(lx.max(0.0));
+        let width = self.window.as_ref().map_or(1.0, |w| w.inner_size().width.max(1) as f32);
+        let side = |left: bool| self.touches.values().any(|x| if left { *x < width * 0.4 } else { *x > width * 0.6 }) as u8 as f32;
+        let two = self.touches.len() >= 2;
+        let throttle = held(k, &["KeyW", "ArrowUp"]).max(rt).max(self.opts.autodrive as u8 as f32).max((!self.touches.is_empty() && !two) as u8 as f32);
+        let brake = held(k, &["KeyS", "ArrowDown"]).max(lt).max(two as u8 as f32);
+        let left = held(k, &["KeyA", "ArrowLeft"]).max((-lx).max(0.0)).max(side(true));
+        let right = held(k, &["KeyD", "ArrowRight"]).max(lx.max(0.0)).max(side(false));
         let hand = held(k, &["Space"]);
         let s = [throttle, brake, left, right, hand, 0.0, 0.0, 0.0, 0.0, 0.0];
         let just: Vec<usize> = (0..10).filter(|i| self.pressed >> i & 1 == 1).collect();
@@ -294,6 +298,13 @@ impl App for Player {
                     }
                 } else {
                     self.keys.remove(code);
+                }
+            }
+            DeviceEvent::Touch { id, kind, x, .. } => {
+                if matches!(kind, TouchKind::Up | TouchKind::Cancel) {
+                    self.touches.remove(id);
+                } else {
+                    self.touches.insert(*id, *x);
                 }
             }
             DeviceEvent::PadButton { button, pressed, .. } => match button {
@@ -424,6 +435,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         sound: None,
         clock: Clock::default(),
         keys: HashSet::new(),
+        touches: HashMap::new(),
         pad: [0.0; 4],
         pressed: 0,
         jobs: Vec::new(),

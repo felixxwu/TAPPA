@@ -107,3 +107,4 @@ ios/Viewer.xcodeproj/
 # Scratch debug captures
 /dbg1/
 /snapshots/
+ios/data/

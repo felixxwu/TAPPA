@@ -1,4 +1,4 @@
-# Generated into ios/Viewer.xcodeproj by `xcodegen` (CI does this); links libapp.a built by tools/build_viewer_ios.sh.
+# Generated into ios/Viewer.xcodeproj by `xcodegen` (CI does this); links libapp.a and bundles ios/data (both staged by tools/build_viewer_ios.sh).
 name: Viewer
 options:
   bundleIdPrefix: game.tappa
@@ -7,12 +7,25 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: "16.0"
-    sources: [Viewer]
+    sources:
+      - Viewer
+      - path: data
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: game.tappa.viewer
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        INFOPLIST_KEY_CFBundleDisplayName: TAPPA Rust
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
+        INFOPLIST_KEY_UIStatusBarHidden: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
         UIFileSharingEnabled: YES
         LIBRARY_SEARCH_PATHS: "$(SRCROOT)/lib/$(PLATFORM_NAME)"
         OTHER_LDFLAGS: ["-lapp", "-lc++", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "Foundation"]
