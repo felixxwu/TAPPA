@@ -26,7 +26,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Config {
-        Config { width: 640, height: 360, max_instances: 262_144, upload_budget_bytes: 4 << 20 }
+        Config { width: 640, height: 360, max_instances: 262_144, upload_budget_bytes: 1 << 20 }
     }
 }
 
@@ -422,35 +422,55 @@ impl Renderer {
         self.stream.pending()
     }
 
-    fn apply(&mut self, change: InstanceChange) {
+    /// Applies one frame's changes; instance slots that sit side by side go up in a single write, because thousands of tiny writes cost far more than the bytes.
+    fn apply_all(&mut self, changes: Vec<InstanceChange>) {
         let record = std::mem::size_of::<crate::cull::Instance>() as u64;
-        match change {
-            InstanceChange::Set(i, inst) if i < self.buffers.capacity => {
-                self.queue.write_buffer(&self.buffers.instances, i as u64 * record, cast_slice(&[inst]));
-                self.high_water = self.high_water.max(i + 1);
-            }
-            InstanceChange::Clear(i) if i < self.buffers.capacity => {
-                let zero = crate::cull::Instance::zeroed();
-                self.queue.write_buffer(&self.buffers.instances, i as u64 * record, cast_slice(&[zero]));
-            }
-            InstanceChange::TerrainVertices { level, slot, mut bytes } => {
-                let Some(t) = self.buffers.terrain.get(level as usize) else { return };
-                if slot as u64 * t.slot_bytes >= t.buffer.size() || bytes.len() as u64 > t.slot_bytes {
-                    return;
+        let mut slots: Vec<(u32, crate::cull::Instance)> = Vec::new();
+        for change in changes {
+            match change {
+                InstanceChange::Set(i, inst) if i < self.buffers.capacity => {
+                    self.high_water = self.high_water.max(i + 1);
+                    slots.push((i, inst));
                 }
-                bytes.resize(bytes.len().next_multiple_of(4), 0);
-                self.queue.write_buffer(&t.buffer, slot as u64 * t.slot_bytes, &bytes);
+                InstanceChange::Clear(i) if i < self.buffers.capacity => slots.push((i, crate::cull::Instance::zeroed())),
+                InstanceChange::TerrainVertices { level, slot, mut bytes } => {
+                    let Some(t) = self.buffers.terrain.get(level as usize) else { continue };
+                    if slot as u64 * t.slot_bytes >= t.buffer.size() || bytes.len() as u64 > t.slot_bytes {
+                        continue;
+                    }
+                    bytes.resize(bytes.len().next_multiple_of(4), 0);
+                    self.queue.write_buffer(&t.buffer, slot as u64 * t.slot_bytes, &bytes);
+                }
+                _ => {}
             }
-            _ => {}
+        }
+        slots.sort_by_key(|s| s.0);
+        let mut run: Vec<crate::cull::Instance> = Vec::new();
+        let mut start = 0;
+        for (n, (i, inst)) in slots.iter().enumerate() {
+            let last_of_slot = slots.get(n + 1).is_none_or(|next| next.0 != *i);
+            if !last_of_slot {
+                continue;
+            }
+            if !run.is_empty() && start + run.len() as u32 != *i {
+                self.queue.write_buffer(&self.buffers.instances, start as u64 * record, cast_slice(&run));
+                run.clear();
+            }
+            if run.is_empty() {
+                start = *i;
+            }
+            run.push(*inst);
+        }
+        if !run.is_empty() {
+            self.queue.write_buffer(&self.buffers.instances, start as u64 * record, cast_slice(&run));
         }
     }
 
     /// Records this frame's uploads, the cull pass and the main pass into `enc`; the caller submits it.
     pub fn frame(&mut self, camera: &Camera, changes: &[InstanceChange], enc: &mut wgpu::CommandEncoder) {
         self.stream.push(changes);
-        for change in self.stream.take() {
-            self.apply(change);
-        }
+        let taken = self.stream.take();
+        self.apply_all(taken);
         let mut cam = *camera;
         cam.info[0] = self.buffers.capacity;
         cam.info[1] = self.batch_count();

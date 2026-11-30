@@ -32,6 +32,7 @@ pub struct PlayOptions {
     pub inputs: Option<String>,
     /// `side|front|rear|three_quarter`: a fixed camera on the car instead of the game camera.
     pub cam: Option<String>,
+    pub spikes: bool,
 }
 
 struct Play {
@@ -326,11 +327,19 @@ impl App for Player {
             play.input = input;
         }
         let size = gfx.world.size;
+        let started = platform::now_ms();
+        let mut draw_ms = 0.0;
         game_loop::run_frame(&mut self.clock, dt, play, &mut |s| {
             gfx.shell.prepare(&gfx.gpu, s.game(), size, dt as f32, seconds);
             let shell = &gfx.shell;
+            let at = platform::now_ms();
             present::frame(&gfx.gpu, &mut gfx.world, s.game(), target, s.tick_no(), seconds, &mut |p| shell.draw(p));
+            draw_ms += platform::now_ms() - at;
         });
+        let frame_ms = platform::now_ms() - started;
+        if self.opts.spikes && frame_ms > 25.0 {
+            eprintln!("spike tick {} frame {:.1} ms (draw+present {:.1}, sim and prepare {:.1})", play.game.tick_no, frame_ms, draw_ms, frame_ms - draw_ms);
+        }
         if let Some(sound) = &mut self.sound {
             let menu_open = play.game.paused;
             sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading: false });
