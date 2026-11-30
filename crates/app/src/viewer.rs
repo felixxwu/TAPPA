@@ -767,8 +767,13 @@ fn wanted(inp: &Inputs, layout: &Layout, sample: usize, row: i64, ground: Option
     for &i in &live.cover {
         let cover = &geo.cover[i];
         if tuft_of(inp, layout, &cover.layer, cover.far).is_some() {
+            let reach = (COVER_REACH_M[cover.far as usize] as f64 + geo.sample_m).powi(2);
             for k in 0..cover.count as u64 {
-                keys.insert(COVER | (i as u64) << 24 | k);
+                let at = &cover.data[k as usize * 12..];
+                let (dx, dz) = (at[3] as f64 - live.pos[0], at[11] as f64 - live.pos[2]);
+                if dx * dx + dz * dz <= reach {
+                    keys.insert(COVER | (i as u64) << 24 | k);
+                }
             }
         }
     }
