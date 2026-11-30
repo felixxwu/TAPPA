@@ -56,6 +56,11 @@ impl Storage {
 }
 
 /// Godot's `user://` folder for this game, so a save Godot wrote is picked up as it is. Mobile builds pass their own app folder instead.
+#[cfg(target_arch = "wasm32")]
+pub fn godot_user_dir() -> std::path::PathBuf {
+    std::path::PathBuf::new()
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn godot_user_dir() -> std::path::PathBuf {
     let env = |k: &str| std::env::var_os(k).map(std::path::PathBuf::from);
