@@ -47,7 +47,7 @@ BUDGETS = {
     "hud": (0.007, 0.8),
     "tune": (0.006, 1.0),
     "settings_audio": (0.004, 1.2),
-    "wreck": (0.012, 1.0), "settings_schemes": (0.25, 14.0),
+    "wreck": (0.012, 1.0), "settings_schemes": (0.012, 1.6),
     "settings_list": (0.006, 1.4),
     "garage": (0.006, 1.2),
     "pause_resume": (0.005, 1.2),

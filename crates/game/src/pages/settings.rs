@@ -80,12 +80,12 @@ pub const CAMERA_OPTIONS: [(i64, &str, &str); 2] = [
 ];
 
 pub const SCHEME_OPTIONS: [(i64, &str, &str); 6] = [
-    (1, "Buttons, gas and brake", "Left and right steer buttons, with gas and brake pedals."),
-    (0, "Slider, gas and brake", "A steering slider, with gas and brake pedals."),
-    (3, "Buttons, auto gas", "Steer buttons and brake; the throttle is automatic."),
-    (2, "Slider, auto gas", "A steering slider and brake; the throttle is automatic."),
-    (4, "Tap to steer", "Tap the left or right half to steer; both at once brakes."),
-    (5, "Tilt", "Tilt the phone to steer, with gas and brake pedals."),
+    (1, "Steer buttons + Gas/Brake", "Left/Right buttons steer; tap Gas and Brake."),
+    (0, "Slider + Gas/Brake", "Drag the slider to steer; tap Gas and Brake."),
+    (2, "Slider + Brake (auto gas)", "Drag the slider to steer; auto throttle, tap Brake."),
+    (3, "Steer buttons + Brake (auto gas)", "Left/Right buttons steer; auto throttle, tap Brake."),
+    (4, "Simple Left / Right (auto gas)", "Tap the left/right side to steer; both = brake; auto throttle."),
+    (5, "Tilt steering + Gas/Brake", "Tilt the phone to steer; tap Gas and Brake."),
 ];
 
 pub const BINDINGS: [(&str, &str, &str); 9] = [
@@ -175,9 +175,9 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
                 order.push(vec![s]);
             }
         }
-        SettingsPage::Display => options(tree, &mut page, page_box, "Display", "Limit the frame rate:", &FPS_OPTIONS, m.fps, &mut order),
-        SettingsPage::Camera => options(tree, &mut page, page_box, "Camera", "Pick your camera angle:", &CAMERA_OPTIONS, m.camera, &mut order),
-        SettingsPage::Schemes => options(tree, &mut page, page_box, "Mobile controls", "Pick how the touch controls work:", &SCHEME_OPTIONS, m.scheme, &mut order),
+        SettingsPage::Display => options(tree, &mut page, page_box, "Display", "Limit the frame rate:", &FPS_OPTIONS, m.fps, &mut order, false),
+        SettingsPage::Camera => options(tree, &mut page, page_box, "Camera", "Pick your camera angle:", &CAMERA_OPTIONS, m.camera, &mut order, false),
+        SettingsPage::Schemes => options(tree, &mut page, page_box, "Mobile controls", "Pick a touch layout:", &SCHEME_OPTIONS, m.scheme, &mut order, true),
         SettingsPage::Reset => {
             heading(tree, page_box, "Reset progress", None);
             let w = tree.label(page_box, RESET_WARNING, Role::Ink);
@@ -255,11 +255,11 @@ fn heading(tree: &mut Tree, parent: NodeId, title: &str, sub: Option<&str>) {
 
 /// The name-and-blurb rows of the display, camera and scheme pages; the chosen one is highlighted and opens the cursor.
 #[allow(clippy::too_many_arguments)]
-fn options(tree: &mut Tree, page: &mut Page, parent: NodeId, title: &str, sub: &str, opts: &[(i64, &str, &str)], chosen: i64, order: &mut Vec<Vec<NodeId>>) {
+fn options(tree: &mut Tree, page: &mut Page, parent: NodeId, title: &str, sub: &str, opts: &[(i64, &str, &str)], chosen: i64, order: &mut Vec<Vec<NodeId>>, diagrams: bool) {
     heading(tree, parent, title, Some(sub));
     for (value, name, desc) in opts {
         let row = tree.add(Some(parent), Kind::Control);
-        tree.m(row).min[1] = theme::px(64.0) as f32;
+        tree.m(row).min[1] = theme::px(if diagrams { 92.0 } else { 64.0 }) as f32;
         let b = tree.add(Some(row), Kind::Button { text: String::new(), disabled: false, mult: theme::BODY });
         tree.full_rect(b);
         if *value == chosen {
@@ -267,13 +267,100 @@ fn options(tree: &mut Tree, page: &mut Page, parent: NodeId, title: &str, sub: &
         }
         for (i, (t, role)) in [(name, Role::Ink), (desc, Role::Ink)].into_iter().enumerate() {
             let l = tree.label(row, t, role);
-            let y = 8.0 + 24.0 * i as f32;
+            let (x, y) = if diagrams { (DIAGRAM_W as f32 + 24.0, 75.0 + 25.0 * i as f32) } else { (12.0, 8.0 + 24.0 * i as f32) };
             tree.m(l).anchors = [0.0, 0.0, 1.0, 0.0];
-            tree.m(l).offsets = [12.0, y, -12.0, y];
+            tree.m(l).offsets = [x, y, -12.0, y];
             tree.m(l).h_align = Align::Fill;
+        }
+        if diagrams {
+            scheme_diagram(tree, row, *value);
         }
         page.key(b, &format!("option:{value}"));
         order.push(vec![b]);
+    }
+}
+
+const DIAGRAM_W: i32 = 317;
+const DIAGRAM_H: i32 = 180;
+
+/// A miniature phone screen showing one touch-control scheme (ids as in `SCHEME_OPTIONS`), beside the row's text.
+fn scheme_diagram(tree: &mut Tree, row: NodeId, scheme: i64) {
+    let (w, h) = (DIAGRAM_W as f32, DIAGRAM_H as f32);
+    let root = tree.add(Some(row), Kind::Control);
+    tree.m(root).anchors = [0.0; 4];
+    tree.m(root).offsets = [10.0, 8.0, 10.0 + w, 8.0 + h];
+    let rect = |tree: &mut Tree, x: f32, y: f32, rw: f32, rh: f32, c: theme::Color| {
+        let id = tree.add(Some(root), Kind::ColorRect);
+        tree.m(id).anchors = [0.0; 4];
+        tree.m(id).offsets = [x.round(), y.round(), (x + rw).round(), (y + rh).round()];
+        tree.m(id).color = c;
+        id
+    };
+    let text = |tree: &mut Tree, cx: f32, cy: f32, t: &str, c: theme::Color, mult: u32| {
+        let id = tree.label(root, t, Role::Ink);
+        let fs = (theme::FONT_SIZE as u32 * mult) as f32;
+        if let Kind::Label { mult: m, center, .. } = &mut tree.m(id).kind {
+            *m = mult;
+            *center = true;
+        }
+        tree.m(id).color = c;
+        tree.m(id).anchors = [0.0; 4];
+        let (x, y) = (cx.round(), (cy - fs * 0.5).round());
+        tree.m(id).offsets = [x - 100.0, y, x + 100.0, y + fs];
+    };
+    let boxed = |tree: &mut Tree, x: f32, y: f32, bw: f32, bh: f32, c: theme::Color, t: &str| {
+        rect(tree, x - 1.0, y - 1.0, bw + 2.0, bh + 2.0, BORDER);
+        rect(tree, x, y, bw, bh, c);
+        text(tree, x + bw * 0.5, y + bh * 0.5, t, [1.0, 1.0, 1.0, 0.92], 1);
+    };
+    const BORDER: theme::Color = [0.5, 0.52, 0.55, 1.0];
+    const STEER: theme::Color = [0.57, 0.68, 0.92, 1.0];
+    const SHADE: theme::Color = [0.185, 0.225, 0.29, 1.0];
+    let gas = [0.39, 0.78, 0.34, 1.0];
+    let brake = [0.8, 0.26, 0.19, 1.0];
+    rect(tree, 0.0, 0.0, w, h, BORDER);
+    rect(tree, 2.0, 2.0, w - 4.0, h - 4.0, [0.09, 0.11, 0.15, 1.0]);
+    let m = w * 0.05;
+    let (pw, ph) = (w * 0.18, h * 0.22);
+    let px = w - m - pw;
+    let brake_y = h - m - ph;
+    let gas_y = brake_y - h * 0.06 - ph;
+    let slider = matches!(scheme, 0 | 2);
+    let buttons = matches!(scheme, 1 | 3);
+    let auto = matches!(scheme, 2 | 3 | 4);
+    if slider {
+        let (sw, sh) = (w * 0.42, h * 0.14);
+        rect(tree, m, h - m - sh, sw, sh, SHADE);
+        rect(tree, m + sw * 0.5 - sh * 0.5, h - m - sh, sh, sh, STEER);
+    }
+    if buttons {
+        let (bw, bh, gap) = (w * 0.15, h * 0.22, w * 0.025);
+        boxed(tree, m, h - m - bh, bw, bh, STEER, "<");
+        boxed(tree, m + bw + gap, h - m - bh, bw, bh, STEER, ">");
+    }
+    if matches!(scheme, 0 | 1 | 5) {
+        boxed(tree, px, gas_y, pw, ph, gas, "GAS");
+    }
+    if matches!(scheme, 0 | 1 | 2 | 3 | 5) {
+        boxed(tree, px, brake_y, pw, ph, brake, "BRK");
+    }
+    if auto && scheme != 4 {
+        text(tree, h * 0.95, h * 0.12, "AUTO GAS", theme::GREEN, 1);
+    }
+    if scheme == 4 {
+        let top = h * 0.18;
+        rect(tree, 2.0, top, w * 0.5 - 2.0, h - top - 2.0, SHADE);
+        rect(tree, w * 0.5, top, w * 0.5 - 2.0, h - top - 2.0, SHADE);
+        rect(tree, w * 0.5, top, 1.0, h - top - 2.0, BORDER);
+        text(tree, w * 0.25, top + (h - top) * 0.5, "<", STEER, 2);
+        text(tree, w * 0.75, top + (h - top) * 0.5, ">", STEER, 2);
+        text(tree, w * 0.5, h * 0.12, "BOTH = BRAKE", theme::RED, 1);
+        text(tree, h * 0.95, h * 0.12 + 0.0, "AUTO GAS", theme::GREEN, 1);
+    }
+    if scheme == 5 {
+        rect(tree, w * 0.14, h * 0.33, w * 0.26, h * 0.44, SHADE);
+        text(tree, w * 0.27, h * 0.2, "< >", STEER, 1);
+        text(tree, w * 0.27, h * 0.9, "TILT", [1.0, 1.0, 1.0, 0.92], 1);
     }
 }
 
