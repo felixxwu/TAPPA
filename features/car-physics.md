@@ -541,5 +541,5 @@ exists in the lap-time model and a rival never leaves the road. See
 `car.gd` → `snapshot()` returns every piece of per-tick car state (pose, velocities, sleeping, steering, mass,
 parking-hold anchor, reset/impact counters, crosswind odometer, locks, each wheel's contact by name,
 `last_contacts`, then `drivetrain.snapshot()` and `damage.snapshot()`) as JSON-safe plain values, for the
-replay goldens and a future port to restore. `last_contacts` is only filled while `record_contacts` is on
+replay traces and a future port to restore. `last_contacts` is only filled while `record_contacts` is on
 (`_record_contacts`), so normal play allocates nothing. Tests: `tests/headless/test_car_snapshot.gd`.

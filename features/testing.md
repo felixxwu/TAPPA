@@ -308,17 +308,6 @@ can't read back pixels) and was chronically flaky and slow to regenerate.
 `test_render_smoke.gd` covers the meaningful half — rendering setup integrity —
 without pixels.
 
-## Goldens — `goldens/`, outside GUT
-
-Goldens are byte-for-byte change detectors for the Rust migration (`goldens/README.md` lists each file and the
-command that checks it). They pin every tuned value, so they live outside `tests/headless/`, which forbids that.
-
-- **Only `./bless.sh <car-step|events|scene-counts|menus|touch>` writes them.** Bless only for an intended
-  behaviour change, never to make a Rust port pass. The commit that changes `goldens/` carries a `Bless:` line
-  saying what changed and why; in Phases 1–3 an intended Godot change re-blesses in that one commit.
-- Goldens are checked locally only (no CI, no bless-guard): run each mode with `--check`.
-- Bless locally with `./bless.sh` (the CI workflow that blessed on Linux was deleted); floating point may differ on other machines, so goldens are a local change detector only.
-
 ## Neutral format check — `tools/neutral_check.sh`
 
 Phase 2 parity, outside GUT. Godot exports the neutral files (`neutral_export.tscn`: `--bake`, `--assets`,

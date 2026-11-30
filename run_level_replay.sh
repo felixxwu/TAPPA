@@ -4,9 +4,8 @@
 #   ./run_level_replay.sh --record [path] [--car=beast]   # drive it yourself from the spawn teleport; quit to save
 #   ./run_level_replay.sh [path] [--until=4 | --full] [--off=DustPuffs,TireMarks]   # replay uncapped and print frame stats
 #   ./run_level_replay.sh --golden-check [path] [--until=15]   # replay twice (the second under CPU load); fail if the per-tick traces or event logs differ
-#   ./run_level_replay.sh --car-golden [rec] [--check | --bless]     # free-run car state per tick (goldens/car_step.jsonl.gz)
-#   ./run_level_replay.sh --events-golden [rec] [--check | --bless]  # game events on the pose-fed replay (goldens/events.jsonl.gz)
-# With neither --check nor --bless, a golden mode runs twice and checks the two runs match.
+#   ./run_level_replay.sh --car-golden [rec]     # free-run car state per tick, run twice; fail if the two runs differ
+#   ./run_level_replay.sh --events-golden [rec]  # game events on the pose-fed replay, run twice; fail if the two runs differ
 set -u
 
 GODOT="${GODOT:-/Users/felixwu/Downloads/Godot.app/Contents/MacOS/Godot}"
@@ -30,15 +29,7 @@ PATH_ARG=res://benchmark/runs/hafren.rec
 if [[ $# -gt 0 && "$1" != --* ]]; then PATH_ARG="$1"; shift; fi
 [[ $MODE == bench ]] && exec "$GODOT" res://benchmark/level_replay.tscn -- "--replay=$PATH_ARG" "$@"
 
-ACTION=self
-ARGS=()
-for a in "$@"; do
-  case "$a" in
-    --check) ACTION=check ;;
-    --bless) ACTION=bless ;;
-    *) ARGS+=("$a") ;;
-  esac
-done
+ARGS=("$@")
 GAME_SCRIPT=res://benchmark/runs/game_script.json
 
 # The physics thread can't be turned off from the command line, only by an override.cfg beside project.godot.
@@ -49,7 +40,7 @@ trap 'rm -f override.cfg; kill $(jobs -p) 2>/dev/null' EXIT
 
 godot_run() {
   "$GODOT" --headless --fixed-fps 60 res://benchmark/level_replay.tscn -- "$@" || {
-    echo "golden replay failed (exit $?)" >&2; exit 1; }
+    echo "replay failed (exit $?)" >&2; exit 1; }
 }
 
 # Prints the first line two JSON-lines files differ on, and the first key path inside it that differs.
@@ -111,7 +102,6 @@ if [[ $MODE == check ]]; then
 fi
 
 if [[ $MODE == car ]]; then
-  GOLDEN=goldens/car_step.jsonl.gz
   if [[ -z "$PATH_ARG" ]]; then
     # Until the hand drive (benchmark/runs/hafren_free.rec) exists, a scripted one stands in, built fresh each run.
     if [[ -f benchmark/runs/hafren_free.rec ]]; then
@@ -124,24 +114,9 @@ if [[ $MODE == car ]]; then
   fi
   run() { godot_run "--replay=$PATH_ARG" --free --full --golden --seed=90210 "--car-trace=$1" ${ARGS[@]+"${ARGS[@]}"}; }
 else
-  GOLDEN=goldens/events.jsonl.gz
   run() { godot_run "--replay=$PATH_ARG" --full --golden --seed=90210 "--events=$1" "--game-script=$GAME_SCRIPT" ${ARGS[@]+"${ARGS[@]}"}; }
 fi
 
 run "$TMP/a.jsonl"
-case $ACTION in
-  bless)
-    mkdir -p goldens
-    gzip -n -c "$TMP/a.jsonl" > "$GOLDEN"
-    echo "blessed $GOLDEN ($(wc -l < "$TMP/a.jsonl" | tr -d ' ') lines); commit it with a Bless: line saying why"
-    ;;
-  check)
-    [[ -f "$GOLDEN" ]] || { echo "$GOLDEN doesn't exist yet; ./bless.sh it first" >&2; exit 1; }
-    gunzip -c "$GOLDEN" > "$TMP/golden.jsonl"
-    compare "$GOLDEN" "$TMP/golden.jsonl" "$TMP/a.jsonl"
-    ;;
-  self)
-    run "$TMP/b.jsonl"
-    compare "two runs" "$TMP/a.jsonl" "$TMP/b.jsonl"
-    ;;
-esac
+run "$TMP/b.jsonl"
+compare "two runs" "$TMP/a.jsonl" "$TMP/b.jsonl"

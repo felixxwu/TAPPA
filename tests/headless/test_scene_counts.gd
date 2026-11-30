@@ -1,5 +1,5 @@
 extends GutTest
-# SceneCounts.match_items, the 1 cm matcher the scene counts golden is checked with (features/benchmark.md).
+# SceneCounts.match_items, the 1 cm matcher the scene counts check uses (features/benchmark.md).
 
 
 func _items() -> Array:

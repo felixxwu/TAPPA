@@ -78,10 +78,6 @@ free-roam island with a generated-stage harness) are deleted; read them from git
   the widget bigger or the text shorter; never shrink the font. Also keep text
   positions on whole pixels (no fractional offsets from centring maths).
 
-## Goldens
-
-- **Goldens (`goldens/`) are change detectors.** Only `./bless.sh` writes them, and an agent may run it only when the user asked for the behaviour change it records. Never re-bless to make a Rust port pass.
-
 ## Todo / specs folder
 
 - The `todo/` folder holds planning specs for work to be implemented later

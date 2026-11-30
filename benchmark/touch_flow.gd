@@ -1,33 +1,27 @@
 class_name TouchFlow
 extends Node
-# Touch and tilt golden: plays one recorded set of screen touches and phone tilts through every touch-control scheme
+# Touch and tilt flow: plays one recorded set of screen touches and phone tilts through every touch-control scheme
 # and logs, per physics tick, the gameplay actions the overlay is holding (TickInput.sample), so a port or refactor of
-# the touch controls can be checked to turn the same fingers into the same inputs. NOT part of the test suite. Run on
+# the touch controls can be compared to turn the same fingers into the same inputs. NOT part of the test suite. Run on
 # demand (features/mobile-controls.md):
 #
-#   godot --headless --fixed-fps 60 res://benchmark/touch_flow.tscn -- [--golden] [--seed=90210] [--out=<file>] [--check[=<golden>]] [--bless]
+#   godot --headless --fixed-fps 60 res://benchmark/touch_flow.tscn -- [--golden] [--seed=90210] [--out=<file>] [--check=<earlier out file>]
 
 const FLOW_PATH := "res://benchmark/flows/touch.json"
 # Touch points in the flow are fractions of this screen; the rects are laid out for it, not for the headless window.
 const SCREEN := Vector2(1280, 720)
 const DEFAULT_OUT := "user://touch_flow.jsonl"
-const GOLDEN_PATH := "res://goldens/touch.jsonl.gz"  # written only by ./bless.sh touch (--bless)
 
 
 func _ready() -> void:
 	var out_path := DEFAULT_OUT
 	var check_path := ""
-	var bless := false
 	var rng_seed := Benchmark.RNG_SEED
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			out_path = arg.get_slice("=", 1)
-		elif arg == "--check":
-			check_path = GOLDEN_PATH
 		elif arg.begins_with("--check="):
 			check_path = arg.get_slice("=", 1)
-		elif arg == "--bless":
-			bless = true
 		elif arg.begins_with("--seed="):
 			rng_seed = int(arg.get_slice("=", 1))
 	Save.save_disabled = true
@@ -44,7 +38,7 @@ func _ready() -> void:
 		for row in rows:
 			lines.append(JSON.stringify(row, "", true, true))
 	var text := "\n".join(lines) + "\n"
-	if not _write(out_path, text) or (bless and not _write(GOLDEN_PATH, text)):
+	if not _write(out_path, text):
 		get_tree().quit(1)
 		return
 	get_tree().quit(0 if check_path == "" or _check(lines, check_path) else 1)
@@ -108,16 +102,16 @@ func _write(path: String, text: String) -> bool:
 	return true
 
 
-# Compares every tick's row with the golden's (the header is skipped, since it names the Godot build) and prints the
+# Compares every tick's row with the earlier file's (the header is skipped, since it names the Godot build) and prints the
 # first that differs.
-func _check(lines: PackedStringArray, golden_path: String) -> bool:
-	var golden := SceneCounts._read(golden_path).strip_edges().split("\n")
-	if golden.size() != lines.size():
-		push_error("touch flow: %s has %d rows, this run %d" % [golden_path, golden.size() - 1, lines.size() - 1])
+func _check(lines: PackedStringArray, other_path: String) -> bool:
+	var other := SceneCounts._read(other_path).strip_edges().split("\n")
+	if other.size() != lines.size():
+		push_error("touch flow: %s has %d rows, this run %d" % [other_path, other.size() - 1, lines.size() - 1])
 		return false
 	for i in range(1, lines.size()):
-		if golden[i] != lines[i]:
-			print("touch flow: differs from %s\n  golden:   %s\n  this run: %s" % [golden_path, golden[i], lines[i]])
+		if other[i] != lines[i]:
+			print("touch flow: differs from %s\n  earlier:   %s\n  this run: %s" % [other_path, other[i], lines[i]])
 			return false
-	print("touch flow: matches %s" % golden_path)
+	print("touch flow: matches %s" % other_path)
 	return true

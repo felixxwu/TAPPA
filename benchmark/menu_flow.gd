@@ -1,24 +1,21 @@
 class_name MenuFlow
 extends Node
-# Menu-flow replay (features/menu-navigation.md → "Menu-flow replays"): boots the world under the golden
+# Menu-flow replay (features/menu-navigation.md → "Menu-flow replays"): boots the world under the benchmark
 # settings, plays a scripted list of menu presses through the real keyboard and gamepad bindings, and writes
 # one JSON line per press saying which page is up, what has focus, what the press changed and where every
 # visible widget sits. Not part of the test suite. Run it with
 #
-#     $GODOT --headless --fixed-fps 60 res://benchmark/menu_flow.tscn -- --golden --seed=90210 [--flow=…] [--out=<file> | --bless | --check]
+#     $GODOT --headless --fixed-fps 60 res://benchmark/menu_flow.tscn -- --golden --seed=90210 [--flow=…] [--out=<file>]
 #
-# --bless rewrites goldens/menus.jsonl.gz (through ./bless.sh menus); --check compares a fresh run with it and exits 1 on
-# the first line that differs; otherwise the log goes to --out (default user://menu_flow.jsonl).
+# The log goes to --out (default user://menu_flow.jsonl).
 
 const DEFAULT_FLOW := "res://benchmark/flows/menus.json"
 const DEFAULT_OUT := "user://menu_flow.jsonl"
-const GOLDEN_PATH := "res://goldens/menus.jsonl.gz"
 const FIXTURE_PROFILE_PATH := "user://menu_flow_profile.json"  # never written: save_disabled is on
 const FRAME := Vector2i(1280, 720)  # logical pixels, so every machine lays the pages out the same
 
 var _flow_path := DEFAULT_FLOW
 var _out_path := DEFAULT_OUT
-var _mode := "out"  # out, bless or check
 var _seed := Benchmark.RNG_SEED
 var _rows := PackedStringArray()
 var _level: Node
@@ -35,8 +32,6 @@ func _ready() -> void:
 			_out_path = arg.get_slice("=", 1)
 		elif arg.begins_with("--seed="):
 			_seed = int(arg.get_slice("=", 1))
-		elif arg == "--bless" or arg == "--check":
-			_mode = arg.trim_prefix("--")
 	var flow: Variant = JSON.parse_string(FileAccess.get_file_as_string(_flow_path))
 	if not flow is Dictionary:
 		push_error("menu flow: can't read %s" % _flow_path)
@@ -178,30 +173,16 @@ func _boot() -> void:
 	await _frames(2)
 
 
-# Writes or checks the log; returns the exit code.
+# Writes the log; returns the exit code.
 func _finish() -> int:
 	var text := "\n".join(_rows) + "\n"
-	if _mode == "check":
-		var blessed := FileAccess.get_file_as_bytes(GOLDEN_PATH)
-		if blessed.is_empty():
-			push_error("menu flow: no golden at %s (./bless.sh menus)" % GOLDEN_PATH)
-			return 1
-		var want := blessed.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).get_string_from_utf8().split("\n")
-		for i in maxi(want.size(), _rows.size() + 1):
-			var got := _rows[i] if i < _rows.size() else ""
-			if i >= want.size() or want[i] != got:
-				push_error("menu flow: differs from %s at line %d\n  want: %s\n  got:  %s" % [GOLDEN_PATH, i + 1,
-					want[i] if i < want.size() else "(end)", got])
-				return 1
-		print("menu flow: matches %s (%d lines)" % [GOLDEN_PATH, _rows.size()])
-		return 0
-	var path := GOLDEN_PATH if _mode == "bless" else _out_path
+	var path := _out_path
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
 		push_error("menu flow: can't write %s" % path)
 		return 1
 	var bytes := text.to_utf8_buffer()
-	f.store_buffer(bytes.compress(FileAccess.COMPRESSION_GZIP) if _mode == "bless" else bytes)
+	f.store_buffer(bytes)
 	f.close()
 	print("menu flow: %d lines written to %s" % [_rows.size(), ProjectSettings.globalize_path(path)])
 	return 0

@@ -1,6 +1,6 @@
 extends GutTest
 # TouchFlow plays recorded touches and tilts through the touch-control overlay and logs the actions it holds per tick,
-# which is what the touch golden (benchmark/touch_flow.tscn) records.
+# which is what the touch flow (benchmark/touch_flow.tscn) records.
 
 var _controls: MobileControls
 

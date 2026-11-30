@@ -54,11 +54,11 @@ Under `golden` the world streams by frame count, not time: `LevelStreamer.prefil
 `LevelTrees` drain everything due each frame, and `LevelSpectators` places crowds inline. The plan
 for making the check pass is `todo/2026-11-28-phase-1-1-determinism-plan.md`.
 
-## Scene counts (golden)
+## Scene counts
 
 `benchmark/scene_counts.gd` (`SceneCounts`), run with
-`godot --headless --fixed-fps 60 res://benchmark/scene_counts.tscn -- [--golden] [--seed=90210] [--out=<file>] [--check[=<golden>]] [--bless]`
-(`./bless.sh scene_counts` passes `--golden --seed=90210 --bless`, which also writes `goldens/scene_counts.jsonl.gz`), lists what
+`godot --headless --fixed-fps 60 res://benchmark/scene_counts.tscn -- [--golden] [--seed=90210] [--out=<file>] [--check=<earlier out file>]`
+lists what
 stands near four pinned road spots (`SPOTS`, fractions of the road samples, picked as `tools/level_draw_calls.gd`
 picks them) once streaming has finished and before anything moves. It boots `Scenes.WORLD` on the blank fixture
 profile with `Benchmark.golden` and `RngStreams.reseed`, pauses the tree once the level has loaded, then per spot
@@ -69,8 +69,8 @@ as `[type, x, y, z]`: trees (`tree:<species>`, from the bake, minus felled ones)
 boxes in `LevelFences.bodies`), log piles (the `LogPile*` bodies, where `_log_pile` really put them) and spectators
 (each live group's `_pos` and `_home`). Flat items have y = 0. The output is JSON lines: a header
 (`format`, `level_path`, `seed`, `godot_version`, `platform`, `radius_m`, `spots`), then one line per spot
-(default `user://scene_counts.jsonl`). `--check` pairs each spot's items with the golden's through
-`SceneCounts.match_items` (bare `--check` reads `goldens/scene_counts.jsonl.gz`; a `.gz` path is gzipped; same type within `TOLERANCE_M`, 1 cm, nearest first, on a 1 cm grid; positions aren't
+(default `user://scene_counts.jsonl`). `--check=<file>` pairs each spot's items with an earlier output file's through
+`SceneCounts.match_items` (same type within `TOLERANCE_M`, 1 cm, nearest first, on a 1 cm grid; positions aren't
 rounded, so values either side of a rounding boundary still match), prints every unmatched item and exits 1 on any.
 Tests: `tests/headless/test_scene_counts.gd` (the matcher).
 
@@ -101,10 +101,9 @@ changed since the last one) and that tick's scripted steps. The last line is `{k
 `GameTrace.act` opens the page each handler expects: the jobs page for `start_delivery` (with no `_menu_point`, so the
 car isn't moved) and the map's remote shop for the buys (left open, since closing it after a car purchase reloads
 the level). A buy goes straight to `_got_*`, so no money is taken.
-**Events golden:** `./run_level_replay.sh --events-golden [rec] [--check | --bless]` runs this on the pose-fed
-`hafren.rec`, `--full`, with `benchmark/runs/game_script.json`. `--check` compares against `goldens/events.jsonl.gz`
-and prints the first differing line and key; `--bless` (from `./bless.sh events`) rewrites it; neither runs it twice and
-compares the runs.
+**Events check:** `./run_level_replay.sh --events-golden [rec]` runs this on the pose-fed
+`hafren.rec`, `--full`, with `benchmark/runs/game_script.json`. It runs twice and prints the first differing
+line and key if the runs differ.
 Tests: `tests/headless/test_game_trace.gd`.
 
 ## Input recording and free replay
@@ -140,28 +139,15 @@ holds, and the run exits 1 if that reaches `off_road_reset_timeout_s` or `RoadRe
 `distance_m` comes from the car's own positions, since there are no recorded poses.
 Tests: `tests/headless/test_tick_input.gd`.
 
-### Car-step golden
+### Car-step trace
 `--free --golden --car-trace=<file>` writes a golden header line, then per tick, before the tick runs,
 `{tick, input, snap, world}`: the `TickInput` row being played, `Car.snapshot()` (with `record_contacts` on, so
 `last_contacts` holds the previous step's contact impulses) and `world` (`fallen_trees`, sorted `LevelTrees._fallen`
 ids, and every live ragdoll's pose, velocities and sleep state). Tick `i`'s result is row `i+1`'s `snap`.
-`tools/drift_report.py` reads this shape. `./run_level_replay.sh --car-golden [rec] [--check | --bless]` runs it over the
+`./run_level_replay.sh --car-golden [rec]` runs it over the
 whole recording: `rec` defaults to `benchmark/runs/hafren_free.rec` (the hand drive) or, until that exists, a
 synthetic one built fresh from `benchmark/runs/car_golden_script.json` (manual gearbox, shifts, nitrous, brake,
-handbrake). `--check` compares with `goldens/car_step.jsonl.gz`, `--bless` (`./bless.sh car-step`) rewrites it, and
-neither runs it twice and compares.
-
-## Car drift report
-
-`python3 tools/drift_report.py <golden> <candidate> [--svg out.svg] [--segment 10] [--hz 60]` compares two car
-traces (the `--car-trace` JSON lines from the free replay, gzipped or not; rows without a `snap` such as the header
-are skipped). It matches the runs on their shared ticks, so a run restored from a mid-run snapshot is compared from
-that tick, and cuts them into `SEGMENT_S` segments. Per segment it prints the max and end distance between the two
-`snap.origin`s against a tolerance of `TOL_BASE_M + TOL_GROWTH_M_PER_S × seconds into the segment`, the first tick
-over it, the time each run takes to cover the golden's segment distance, top speeds and end positions; the SVG
-overlays the two paths from above and plots deviation against tolerance. It is a report for review, not a gate:
-it exits 0 whatever the drift. Stdlib only. `--self-test` checks it on synthetic circles (self-compare is zero
-drift, a 1% slower run drifts more as each segment goes on).
+handbrake). It runs twice and compares the two runs.
 
 ## The report
 

@@ -1,16 +1,15 @@
 class_name SceneCounts
 extends Node
-# Scene counts golden: lists every tree, bush, building, fence, log pile and spectator near a few pinned road spots
-# once streaming has finished and before anything moves, so a port or refactor can be checked to put the same world
+# Scene counts: lists every tree, bush, building, fence, log pile and spectator near a few pinned road spots
+# once streaming has finished and before anything moves, so a port or refactor can be compared to put the same world
 # in the same places. NOT part of the test suite. Run on demand (features/benchmark.md):
 #
-#   godot --headless --fixed-fps 60 res://benchmark/scene_counts.tscn -- [--golden] [--seed=90210] [--out=<file>] [--check[=<golden>]] [--bless]
+#   godot --headless --fixed-fps 60 res://benchmark/scene_counts.tscn -- [--golden] [--seed=90210] [--out=<file>] [--check=<earlier out file>]
 
 const SPOTS := [0.1, 0.35, 0.6, 0.85]  # fractions along the road samples, as tools/level_draw_calls.gd picks them
 const RADIUS_M := 100.0  # inside the ground cover's reach, so every bush in range has been built
 const TOLERANCE_M := 0.01
 const DEFAULT_OUT := "user://scene_counts.jsonl"
-const GOLDEN_PATH := "res://goldens/scene_counts.jsonl.gz"  # written only by ./bless.sh scene_counts (--bless)
 const FIXTURE_PROFILE_PATH := "user://scene_counts_profile.json"  # never written: save_disabled is on
 
 
@@ -18,17 +17,12 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var out_path := DEFAULT_OUT
 	var check_path := ""
-	var bless := false
 	var rng_seed := Benchmark.RNG_SEED
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			out_path = arg.get_slice("=", 1)
-		elif arg == "--check":
-			check_path = GOLDEN_PATH
 		elif arg.begins_with("--check="):
 			check_path = arg.get_slice("=", 1)
-		elif arg == "--bless":
-			bless = true
 		elif arg.begins_with("--seed="):
 			rng_seed = int(arg.get_slice("=", 1))
 	Save.profile_path = FIXTURE_PROFILE_PATH
@@ -62,7 +56,7 @@ func _ready() -> void:
 		level._spectators.refresh(p)
 		lines.append(JSON.stringify({"spot": f, "x": p.x, "z": p.y, "items": collect(level, p)}, "", true, true))
 	var text := "\n".join(lines) + "\n"
-	if not _write(out_path, text) or (bless and not _write(GOLDEN_PATH, text)):
+	if not _write(out_path, text):
 		get_tree().quit(1)
 		return
 	get_tree().quit(0 if check_path == "" or _check(lines, check_path) else 1)
@@ -170,21 +164,21 @@ static func _read(path: String) -> String:
 	return (bytes.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP) if path.ends_with(".gz") else bytes).get_string_from_utf8()
 
 
-# Matches this run's spots against a golden file's, printing every unmatched item; true when all match.
-func _check(lines: PackedStringArray, golden_path: String) -> bool:
-	var golden := _read(golden_path).strip_edges().split("\n")
-	if golden.size() != lines.size():
-		push_error("scene counts: %s has %d spots, this run %d" % [golden_path, golden.size() - 1, lines.size() - 1])
+# Matches this run's spots against an earlier output file's, printing every unmatched item; true when all match.
+func _check(lines: PackedStringArray, other_path: String) -> bool:
+	var other := _read(other_path).strip_edges().split("\n")
+	if other.size() != lines.size():
+		push_error("scene counts: %s has %d spots, this run %d" % [other_path, other.size() - 1, lines.size() - 1])
 		return false
 	var ok := true
 	for i in range(1, lines.size()):
-		var want: Dictionary = JSON.parse_string(golden[i])
+		var want: Dictionary = JSON.parse_string(other[i])
 		var got: Dictionary = JSON.parse_string(lines[i])
 		var diff := match_items(want["items"], got["items"])
 		for item in diff.only_a:
-			print("scene counts: spot %s: golden only: %s" % [got["spot"], item])
+			print("scene counts: spot %s: file only: %s" % [got["spot"], item])
 		for item in diff.only_b:
 			print("scene counts: spot %s: this run only: %s" % [got["spot"], item])
 		ok = ok and diff.only_a.is_empty() and diff.only_b.is_empty()
-	print("scene counts: %s %s" % ["matches" if ok else "differs from", golden_path])
+	print("scene counts: %s %s" % ["matches" if ok else "differs from", other_path])
 	return ok

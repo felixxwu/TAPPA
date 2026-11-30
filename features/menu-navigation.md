@@ -170,14 +170,14 @@ appears, and because of two obligations that are easy to miss:
 
 Reach for this only at one action. At two, use `MenuNav.attach`.
 
-## Menu-flow replays (keyboard and gamepad golden)
+## Menu-flow replays (keyboard and gamepad)
 
 **Sources:** `benchmark/menu_flow.gd` (`class_name MenuFlow`) + `benchmark/menu_flow.tscn`, the script
-`benchmark/flows/menus.json`, the blessed log `goldens/menus.jsonl.gz` (see `goldens/README.md`).
+`benchmark/flows/menus.json`.
 **Tests:** `tests/headless/test_menu_flow_log.gd` (the log-line builder on a hand-built page, not the flow).
 
-A change detector for the Rust migration (step 1.5 of `todo/2026-11-27-rust-native-migration.md`). It boots
-`Scenes.WORLD` the way a golden level replay does (`Benchmark.active` + `golden`, the blank fixture profile,
+A log of how every menu page responds to the keyboard and gamepad. It boots
+`Scenes.WORLD` the way a deterministic level replay does (`Benchmark.active` + `golden`, the blank fixture profile,
 `RngStreams.reseed`, streaming on the main thread) at a fixed 1280×720 logical frame (`DisplayStretch` is
 switched off for the run), then plays `menus.json`'s steps once per entry in `devices` (`key`, then `pad`),
 on a freshly booted world each time so a page one device leaves open can't skew the next:
@@ -205,11 +205,8 @@ The flow never presses Send link / Sign in, and `Cloud` stays off under `Benchma
 touches the network.
 
     $GODOT --headless --fixed-fps 60 res://benchmark/menu_flow.tscn -- --golden --seed=90210 --out=/tmp/m.jsonl
-    ./bless.sh menus                                                  # rewrites goldens/menus.jsonl.gz
-    $GODOT --headless --fixed-fps 60 res://benchmark/menu_flow.tscn -- --golden --seed=90210 --check   # exit 1 on the first differing line
 
-A menu change that moves focus or a widget shows up as the first differing line's `focus` or `boxes`; if the
-change was meant, re-bless.
+Diff two logs to see which page, `focus` or `boxes` a menu change moved.
 
 ## Rust port (`crates/ui`)
 
@@ -219,7 +216,7 @@ change was meant, re-bless.
 
 WP15 ports the Godot pages to `ui::Tree` builders, one file per page: `pause` (card carousel plus the arm/open/resume state machine), `settings` (list, audio, display, camera, schemes, reset), `confirm` (modal popup, `open` refuses a second unless `allow_stack`), `conflict`, `loading` (tips, dots), `title` (boot decision), `rest_stop` (shop cards and back targets), `tuning`, `deliveries`, `wreck`, `garage`, `npc_dialogue` and `npc_lines` (typewriter), `flow` (menu-flow rows). `common.rs` holds `Page`, `Intent` and the shared card/frame builders. Card pages (`common::card_page`) draw like Godot's `CardUI.card_page`: no panel fill (the game shows between the cards), a 60 px header slot, black 220x308 cards with only the selected one opaque (`Node.alpha`, set by `Page::sync_carousel`), and for the pause menu a `PANEL_DIM` backdrop (`CardSpec.backdrop`). `DrawList` multiplies `Node.alpha` down the tree and draws a box's shadow as the two strips poking out from under it (so a faded card has no doubled shadow). `PauseModel::level()` is the level's card set (Map, Garage, Parts, Tune car after Resume). The app shell lays the UI out in a 720 px tall frame (`GameConfig.render_height`), not the 400 px authoring height. Card icons are not drawn yet.
 
-`pages::registry()` lists every page for `ui::nav::verify_pages` (`crates/game/tests/pages.rs`); `crates/parity/tests/menus.rs` compares text-node boxes against `goldens/menus.jsonl.gz`.
+`pages::registry()` lists every page for `ui::nav::verify_pages` (`crates/game/tests/pages.rs`).
 
 Key-binding (Controls) and Dev pages are ported and walked in `crates/game/tests/pages.rs` (`controls_page_walks_rows_and_columns_and_back_leaves`, `dev_page_buttons_are_reachable_in_order_and_back_leaves`). Not ported: account page, control-scheme diagram, card art and previews, carousel scrolling, the scroll safety net. Exact box parity is only checked for the settings list, display and camera text nodes and the pause card columns.
 

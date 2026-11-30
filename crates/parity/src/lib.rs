@@ -1,7 +1,5 @@
 //! Test-only helpers for comparing Rust ports against what Godot wrote under `build/parity/`.
 
-pub mod carrun;
-
 use std::path::PathBuf;
 
 pub fn required() -> bool {

@@ -13,7 +13,7 @@ extends Node
 #     ... --script=<json> --record=<path> --car=<id>   # writes a synthetic format 2 recording and quits
 #     ... --free --golden --car-trace=<file>   # writes the car's full state per tick (the car-step golden)
 #     ... --golden --events=<file> --game-script=<json>   # writes game events, audio rows and the final save
-#     ./run_level_replay.sh --car-golden | --events-golden [rec] [--check | --bless]   # compare with or rewrite goldens/
+#     ./run_level_replay.sh --car-golden | --events-golden [rec]   # run twice and compare the two runs
 #
 # Each physics tick stores the car's pose, velocities and the driver's inputs. The replay feeds the
 # inputs back through the car's AI controls and snaps the pose each tick, so the car (and its dust,

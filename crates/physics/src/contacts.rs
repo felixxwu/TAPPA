@@ -1,4 +1,4 @@
-//! `car.gd _record_contacts`: the last step's body contacts of one body, in the shape the replay goldens store them.
+//! `car.gd _record_contacts`: the last step's body contacts of one body, in the shape the car-step trace stores them.
 use crate::world::GodotWorld;
 use serde_json::{json, Value};
 

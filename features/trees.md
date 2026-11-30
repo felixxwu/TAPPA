@@ -7,7 +7,7 @@ used by `tools/bake_level.gd`), `scripts/tree_fall.gd` (`class_name TreeFall`, t
 maths), `scripts/obstacle_body.gd` (the hitbox body), `scripts/wind_sway.gd`
 (`class_name WindSway`) + `shaders/wind_sway.gdshaderinc` (the wind sway). Ground-cover bushes
 are `scripts/ground_cover.gd` + `scripts/bush_field.gd` ([level-editor.md](level-editor.md)). Where trees and
-bushes stand is pinned by the scene counts golden (`benchmark/scene_counts.gd`, [benchmark.md](benchmark.md)).
+bushes stand is pinned by the scene counts check (`benchmark/scene_counts.gd`, [benchmark.md](benchmark.md)).
 
 `GroundCover.on_layer_built` (static, unset in the game) reports each built tile layer's buffer and tuft mesh to the neutral geometry export ([level-streamer.md](level-streamer.md)).
 

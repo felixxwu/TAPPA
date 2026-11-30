@@ -134,7 +134,7 @@ The audio thread side is `synth::mix` (`Slot` seqlock for the engine frame, `rin
 ## ui crate (WP13)
 
 - `crates/ui`: GPU-free. `theme.rs` (`ui_theme.gd`: palette, `px`, `BoxStyle`, `mark_selected`, `fit_body_scroll`), `stretch.rs` (`display_stretch.gd` statics), `text.rs` (`FontMetrics` from `assets::font`; sizes are a multiplier of 18 px, never a pixel size), `layout.rs` (`Tree` arena plus Godot's Control anchors, VBox/HBox, Margin, Panel, Center, Scroll, Label and Button min sizes, resolved to exact rects; `Tree::boxes` matches `menu_flow.gd` `boxes`), `nav.rs` (`Nav::attach/update/handle`, `input_blocked`, the modal list `Tree::modals`, scroll follow via `Tree::dirty_layout`, explicit focus rows `Opts::order`, `PageDef` + `verify_pages` for the "every registered page is navigable" check), `draw.rs` (`paint` -> `DrawList` of `Quad`s, scroll clipped on the CPU).
-- R1: `tests/ui.rs` `map_action_row_resolves_to_godots_boxes` reproduces the 4 boxes of the level map's action row from `goldens/menus.jsonl.gz` step 0. Not yet checked: pages with ScrollContainer scrollbars, Label autowrap min sizes, button min sizes from the real theme (`theme/ui_theme.tres` margins are assumed to be `btn_box`'s), Label/Button text kerning.
+- R1: `tests/ui.rs` `map_action_row_resolves_to_godots_boxes` reproduces the 4 boxes of the level map's action row as Godot laid them out. Not yet checked: pages with ScrollContainer scrollbars, Label autowrap min sizes, button min sizes from the real theme (`theme/ui_theme.tres` margins are assumed to be `btn_box`'s), Label/Button text kerning.
 - Hosts register pages as `PageDef`s and call `verify_pages` in a test; WP15 owns the pages themselves.
 
 ### hud (WP14: HUD, minimap, map, discovery)
