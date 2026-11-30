@@ -109,6 +109,11 @@ impl Input {
             .fold(0.0, f32::max)
     }
 
+    /// Whether `ev` is one of the events `action` currently responds to.
+    pub fn binds(&self, action: usize, ev: Ev) -> bool {
+        self.events[action].contains(&ev)
+    }
+
     pub fn pressed(&self, action: usize) -> bool {
         self.down >> action & 1 == 1
     }

@@ -5,14 +5,13 @@ use super::deliveries::{self, Row};
 use super::confirm::{self, Action as PopupAction, ConfirmSpec};
 use super::garage::{self, CarRow};
 use super::pause::{self, Pause, PauseEffect, PauseModel};
-use super::rest_stop::{self, BackTo, PartKind, PartRow, RestStopModel};
+use super::rest_stop::{self, BackTo, RestStopModel};
 use super::store::{self, StoreModel, StoreRow};
 use crate::cloud::busy::Busy;
 use crate::input::actions::Ev;
 use crate::input::bindings::describe;
 use crate::input::remap::{bindings_from_json, bindings_to_json, Remap, REBINDABLE, SLOT_CONTROLLER, SLOT_KEYBOARD};
-use crate::world_systems::loot;
-use serde_json::{json, Value};
+use serde_json::Value;
 use super::account::{self, Cmd, Driver};
 use super::conflict;
 use super::settings::{self, AccountModel, Settings, SettingsModel, SettingsPage};
@@ -32,6 +31,9 @@ pub enum Effect {
     Camera(i64),
     Scheme(i64),
     Tune([f32; 3]),
+    TogglePart(usize),
+    StockTires,
+    FitEngine(String),
     WipeProgress,
     Buy(StoreRow),
     Bindings(Value),
@@ -72,8 +74,7 @@ pub struct Menus {
     capture: Option<(usize, usize)>,
     busy: Option<Busy>,
     busy_until: f64,
-    parts: Vec<Value>,
-    parts_header: String,
+    garage: RestStopModel,
     keep_at: usize,
     pending: Option<usize>,
     popup: Option<(Page, ConfirmSpec)>,
@@ -86,7 +87,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { remap: Remap::default(), deliveries: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, parts: vec![], parts_header: String::new(), keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, pressed: None };
+        let mut m = Menus { remap: Remap::default(), deliveries: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, pressed: None };
         m.refresh_binds();
         m
     }
@@ -146,8 +147,7 @@ impl Menus {
             View::Garage => garage::build(&mut self.tree, &self.cars),
             View::Tune => tuning::build(&mut self.tree, self.tune),
             View::Parts(v) => {
-                let m = self.parts_model();
-                rest_stop::build(&mut self.tree, v, &m, self.keep_at)
+                rest_stop::build(&mut self.tree, v, &self.garage, self.keep_at)
             }
             View::Deliveries => {
                 let jobs: Vec<_> = self.deliveries.iter().map(|r| r.job.clone()).collect();
@@ -425,32 +425,16 @@ impl Menus {
         }
     }
 
-    fn parts_model(&self) -> RestStopModel {
-        let row = |p: &Value| {
-            let id = p["id"].as_str().unwrap_or("");
-            let kind = if loot::is_tire(p) { PartKind::Tire } else if loot::is_drivetrain(p) { PartKind::Drivetrain } else { PartKind::Upgrade };
-            PartRow { kind, title: store::part_name(id), desc: String::new(), on: loot::is_on(p) }
-        };
-        RestStopModel { header: self.parts_header.clone(), parts: self.parts.iter().map(row).collect(), engines: vec![] }
-    }
-
-    /// Takes the car being driven and the parts bought for it; each part's On or Off survives a refresh, a new one starts On.
-    pub fn set_parts(&mut self, header: &str, bought: &[String]) {
-        let mut parts: Vec<Value> = vec![];
-        for id in bought {
-            match self.parts.iter().find(|p| p["id"] == json!(id)) {
-                Some(p) => parts.push(p.clone()),
-                None => {
-                    parts.push(json!({"kind": "part", "id": id, "on": false}));
-                    parts = loot::toggled(&parts, parts.len() - 1, &|_| String::new());
-                }
-            }
-        }
-        self.parts = parts;
-        self.parts_header = header.into();
+    /// Takes the driven car's parts page from the game: header, parts and engine rows.
+    pub fn set_parts(&mut self, m: RestStopModel) {
+        self.garage = m;
         if self.is_open() && matches!(self.view, View::Parts(_)) {
             self.rebuild_in_place();
         }
+    }
+
+    pub fn set_tune(&mut self, t: [f32; 3]) {
+        self.tune = t;
     }
 
     fn rebuild_in_place(&mut self) {
@@ -465,6 +449,7 @@ impl Menus {
             "view:upgrades" => Some(V::Upgrades),
             "view:tires" => Some(V::Tires),
             "view:drivetrains" => Some(V::Drivetrains),
+            "view:engines" => Some(V::Engines),
             _ => None,
         };
         if let Some(to) = to {
@@ -472,14 +457,18 @@ impl Menus {
             self.show(None);
             return vec![];
         }
-        if key == "stock_tires" {
-            self.parts = loot::on_stock_tires(&self.parts);
-        } else if let Some(i) = key.strip_prefix("toggle:").and_then(|i| i.parse::<usize>().ok()).filter(|&i| i < self.parts.len()) {
-            self.parts = loot::toggled(&self.parts, i, &|_| String::new());
-        }
+        let fx = if key == "stock_tires" {
+            vec![Effect::StockTires]
+        } else if let Some(i) = key.strip_prefix("toggle:").and_then(|i| i.parse::<usize>().ok()).filter(|&i| i < self.garage.parts.len()) {
+            vec![Effect::TogglePart(i)]
+        } else if let Some(id) = key.strip_prefix("fit:") {
+            vec![Effect::FitEngine(id.into())]
+        } else {
+            vec![]
+        };
         self.view = View::Parts(v);
         self.rebuild_in_place();
-        vec![]
+        fx
     }
 
     /// Opens (or refreshes, after a buy) a shop's stock page over the game, whether or not the pause menu is up.

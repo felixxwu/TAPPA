@@ -36,8 +36,10 @@ fn car_value(g: &Game) -> Value {
     if id.is_empty() {
         return Value::Null;
     }
-    let owned = g.profile.cars.iter().find(|c| c.get("model_id").and_then(Value::as_str) == Some(id.as_str()));
-    owned.cloned().unwrap_or_else(|| json!({"model_id": id}))
+    if g.profile.owned["model_id"].as_str() == Some(id.as_str()) {
+        return g.profile.owned.clone();
+    }
+    json!({"model_id": id})
 }
 
 fn progress(g: &Game) -> Progress {
@@ -163,8 +165,15 @@ impl Persist {
         if let Some(parts) = p.get_setting(PARTS).filter(|v| v.is_object()) {
             p.parts = parts.clone();
         }
+        let saved = p.get_setting(CAR).filter(|c| c["model_id"].as_str().is_some_and(|m| game.catalogue.cars.iter().any(|s| s.get("id").and_then(config::Value::as_str) == Some(m)))).cloned();
         if let Some(d) = p.get_setting(DONE).and_then(Value::as_array) {
             game.trace_state.done = d.clone();
+        }
+        if let Some(car) = saved {
+            let id = car["model_id"].as_str().unwrap_or("").to_string();
+            let _ = game.config.set("level_car_id", config::Value::Str(id));
+            game.profile.owned = car;
+            crate::fitting::start(game);
         }
         self.written = progress(game);
     }

@@ -14,6 +14,8 @@ bushes stand is pinned by the scene counts check (`benchmark/scene_counts.gd`, [
 **Tests:** `tests/headless/test_foliage.gd`, `tests/headless/test_level_trees.gd`,
 `tests/headless/test_tree_fall.gd`, `tests/headless/test_wind_sway.gd`
 
+The Rust viewer picks a visibility row in `viewer.rs` → `row_of`: a row is seen from its first sample, so a road's first samples (whose block starts on the previous road) use the next row, else the trees near the car vanish for a few frames.
+
 How the level bakes, streams and draws its trees is in [level-editor.md](level-editor.md)
 ("Tree tiles"). This file covers felling, wind sway, the labs the tree art comes from and the
 star-card layout.

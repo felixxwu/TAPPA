@@ -575,7 +575,7 @@ mod store_tests {
     fn the_pause_parts_row_opens_the_parts_pages_and_back_returns_to_pause() {
         let Some(font) = font() else { return };
         let mut menus = Menus::default();
-        menus.set_parts("Car", &["p".to_string()]);
+        menus.set_parts(Default::default());
         menus.open();
         let parts = menus.page.as_ref().unwrap().node("Parts").unwrap();
         menus.tree.focus = Some(parts);

@@ -215,10 +215,9 @@ impl Shell {
 
     /// Hands the menus the car being driven and the parts bought for it, for the Parts page.
     fn sync_parts(&mut self, game: &Game) {
-        let id = game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("");
-        let cars = config::Catalogue::authored().cars;
-        let name = config::Catalogue::by_id(&cars, id).and_then(|c| c.get("name")).and_then(|n| n.as_str()).unwrap_or(id);
-        self.menus.set_parts(name, &store::bought_parts(&game.profile, id));
+        self.menus.set_parts(game::fitting::garage(game));
+        let t = &game.profile.owned["tuning"];
+        self.menus.set_tune(["grip_balance", "brake_bias", "aero_balance"].map(|k| t[k].as_f64().unwrap_or(0.0) as f32));
     }
 
     /// Hands the menus the jobs for the Deliveries page.
@@ -284,6 +283,10 @@ impl Shell {
         if self.typed(ev) {
             return;
         }
+        if let DeviceEvent::MouseMove { x, y } = ev {
+            self.mouse = [*x, *y];
+        }
+        self.map_touch.track(ev);
         if !self.menus.is_open() && self.live.is_some() {
             let k = self.screen[0] / self.window.0.max(1) as f32;
             if let Some(m) = self.map_touch.feed(ev, k).or_else(|| crate::map_input::map_input(ev, self.logical(self.mouse))) {
@@ -436,8 +439,7 @@ impl Shell {
                     }
                 }
                 Effect::Buy(row) => {
-                    let car = game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    store::buy(&mut game.profile, &row, &car);
+                    store::buy_in_game(game, &row);
                     if let Some(m) = self.menus.store.as_ref().and_then(|m| store::model_for(game, m.shop)) {
                         self.sync_parts(game);
                         self.menus.open_store(m);
@@ -458,7 +460,23 @@ impl Shell {
                         self.photo = Some(Photo { cam, held: Default::default(), pad: [0.0; 6], drag: None, look: [game.config.f64("photo_look_sensitivity"), game.config.f64("photo_touch_look_sensitivity")], legend: true, shot: Shot::Idle });
                     }
                 }
-                Effect::Fps(_) | Effect::Scheme(_) | Effect::Tune(_) | Effect::WipeProgress => {}
+                Effect::TogglePart(i) => {
+                    game::fitting::toggle(game, i);
+                    self.sync_parts(game);
+                }
+                Effect::StockTires => {
+                    game::fitting::stock_tires(game);
+                    self.sync_parts(game);
+                }
+                Effect::FitEngine(id) => {
+                    game::fitting::fit_engine(game, &id);
+                    self.sync_parts(game);
+                }
+                Effect::Tune(t) => {
+                    game::fitting::tune(game, t);
+                    self.sync_parts(game);
+                }
+                Effect::Fps(_) | Effect::Scheme(_) | Effect::WipeProgress => {}
             }
         }
         game.paused = self.menus.is_open() || self.photo.is_some();
@@ -666,6 +684,9 @@ impl Shell {
         }
         if self.seen.is_none() {
             self.seen = live.take_save(LEVEL);
+        }
+        if !self.menus.is_open() {
+            live.page.pan_held(self.map_touch.pan_dir(), dt);
         }
         if !live.page.open {
             chrome::paint_pause_button(screen, &mut self.list);

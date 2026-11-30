@@ -394,3 +394,66 @@ fn pinch_zoom_is_clamped_and_ignores_fingers_on_one_spot() {
     page.pinch_by([[10.0, 10.0], [10.0, 10.0]], [[0.0, 0.0], [90.0, 0.0]], size, size_m);
     assert_eq!((page.zoom, page.center), (z, c));
 }
+
+#[test]
+fn wheel_zoom_keeps_the_world_point_under_the_cursor() {
+    use game::hud::map_page::{wheel_factor, MapInput, MapPage};
+    let (size, size_m) = ([1024.0, 576.0], 5000.0);
+    let mut page = MapPage::default();
+    page.open_at([300.0, -700.0], size, size_m);
+    for (dy, at) in [(1.0, [900.0, 100.0]), (-1.0, [50.0, 500.0]), (1.0, [900.0, 100.0]), (14.5, [300.0, 300.0]), (-0.4, [10.0, 10.0])] {
+        let w = page.view(size, size_m).to_world(at);
+        page.input(MapInput::Wheel { dy, at }, size, size_m, &[], &[]);
+        let back = page.view(size, size_m).to_screen(w);
+        assert!((back[0] - at[0]).abs() < 0.05 && (back[1] - at[1]).abs() < 0.05, "{back:?} vs {at:?}");
+    }
+    assert!(wheel_factor(1.0) > 1.0 && wheel_factor(-1.0) < 1.0 && wheel_factor(0.5) > 1.0);
+}
+
+#[test]
+fn reopening_keeps_the_zoom_and_never_opens_below_the_fit() {
+    let mut m = open_map();
+    let fit = m.view(SCREEN, LEVEL_M).fit_zoom();
+    assert!(m.zoom >= fit);
+    m.zoom_by(3.0, [640.0, 360.0], SCREEN, LEVEL_M);
+    let zoomed = m.zoom;
+    m.open_at([0.0, 0.0], SCREEN, LEVEL_M);
+    assert_eq!(m.zoom, zoomed);
+    m.zoom = 0.0;
+    m.open_at([0.0, 0.0], SCREEN, LEVEL_M);
+    assert_eq!(m.zoom, fit);
+}
+
+#[test]
+fn held_pan_moves_the_centre_every_frame_and_slower_when_zoomed_in() {
+    let mut m = open_map();
+    let c = m.center;
+    for _ in 0..30 {
+        m.pan_held([1.0, 0.0], 1.0 / 60.0);
+    }
+    let moved = m.center[0] - c[0];
+    assert!(moved > 0.0 && m.center[1] == c[1]);
+    m.zoom *= 2.0;
+    let c = m.center;
+    for _ in 0..30 {
+        m.pan_held([1.0, 0.0], 1.0 / 60.0);
+    }
+    assert!((m.center[0] - c[0] - moved / 2.0).abs() < 1e-3);
+    let c = m.center;
+    m.pan_held([0.0, 0.0], 1.0);
+    assert_eq!(m.center, c);
+    m.open = false;
+    m.pan_held([1.0, 0.0], 1.0);
+    assert_eq!(m.center, c);
+}
+
+#[test]
+fn hovering_then_clicking_a_teleport_spot_picks_it() {
+    let mut m = open_map();
+    let tele = [[130.0, -20.0]];
+    let spot = m.view(SCREEN, LEVEL_M).to_screen(tele[0]);
+    m.input(MapInput::Move([spot[0] + 3.0, spot[1] - 2.0]), SCREEN, LEVEL_M, &tele, &[]);
+    assert_eq!(m.view(SCREEN, LEVEL_M).hovered(&tele, m.cursor.unwrap()), Some(tele[0]));
+    m.input(MapInput::Down(spot), SCREEN, LEVEL_M, &tele, &[]);
+    assert_eq!(m.input(MapInput::Up(spot), SCREEN, LEVEL_M, &tele, &[]), Some(Picked::Teleport(tele[0])));
+}

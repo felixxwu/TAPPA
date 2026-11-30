@@ -1,9 +1,9 @@
 //! Turns a device event into what the full map reacts to; `mouse` is the pointer in logical screen pixels.
 
 use game::hud::map_page::MapInput;
-use platform::input::{Button, DeviceEvent, PadButton, TouchKind};
+use platform::input::{Button, DeviceEvent, PadAxis, PadButton, TouchKind};
+use std::collections::HashSet;
 
-const PAN_PX: f32 = 60.0;
 const STEP: f32 = 1.5;
 
 pub fn map_input(ev: &DeviceEvent, mouse: [f32; 2]) -> Option<MapInput> {
@@ -14,10 +14,6 @@ pub fn map_input(ev: &DeviceEvent, mouse: [f32; 2]) -> Option<MapInput> {
             "Enter" | "NumpadEnter" | "Space" => MapInput::Accept,
             "Equal" | "NumpadAdd" => MapInput::Zoom(STEP),
             "Minus" | "NumpadSubtract" => MapInput::Zoom(1.0 / STEP),
-            "ArrowLeft" | "KeyA" => MapInput::Pan([-PAN_PX, 0.0]),
-            "ArrowRight" | "KeyD" => MapInput::Pan([PAN_PX, 0.0]),
-            "ArrowUp" | "KeyW" => MapInput::Pan([0.0, -PAN_PX]),
-            "ArrowDown" | "KeyS" => MapInput::Pan([0.0, PAN_PX]),
             _ => return None,
         },
         DeviceEvent::PadButton { button, pressed: true, .. } => match button {
@@ -26,10 +22,6 @@ pub fn map_input(ev: &DeviceEvent, mouse: [f32; 2]) -> Option<MapInput> {
             PadButton::South => MapInput::Accept,
             PadButton::RightShoulder => MapInput::Zoom(STEP),
             PadButton::LeftShoulder => MapInput::Zoom(1.0 / STEP),
-            PadButton::DPadLeft => MapInput::Pan([-PAN_PX, 0.0]),
-            PadButton::DPadRight => MapInput::Pan([PAN_PX, 0.0]),
-            PadButton::DPadUp => MapInput::Pan([0.0, -PAN_PX]),
-            PadButton::DPadDown => MapInput::Pan([0.0, PAN_PX]),
             _ => return None,
         },
         DeviceEvent::Wheel { dy, .. } => MapInput::Wheel { dy: *dy, at: mouse },
@@ -45,9 +37,40 @@ pub fn map_input(ev: &DeviceEvent, mouse: [f32; 2]) -> Option<MapInput> {
 pub struct MapTouch {
     fingers: Vec<(u64, [f32; 2])>,
     pinched: bool,
+    held: HashSet<String>,
+    stick: [f32; 2],
 }
 
 impl MapTouch {
+    /// Remembers which pan keys, D-pad buttons and stick directions are down (call for every event).
+    pub fn track(&mut self, ev: &DeviceEvent) {
+        match ev {
+            DeviceEvent::Key { code, pressed } => self.set(code.clone(), *pressed),
+            DeviceEvent::PadButton { button, pressed, .. } => self.set(format!("{button:?}"), *pressed),
+            DeviceEvent::PadAxis { axis: PadAxis::LeftX, value, .. } => self.stick[0] = *value,
+            DeviceEvent::PadAxis { axis: PadAxis::LeftY, value, .. } => self.stick[1] = *value,
+            _ => {}
+        }
+    }
+
+    fn set(&mut self, name: String, down: bool) {
+        if down {
+            self.held.insert(name);
+        } else {
+            self.held.remove(&name);
+        }
+    }
+
+    /// The pan direction now held: arrows, WASD, D-pad and left stick together, at most unit length (y grows downward).
+    pub fn pan_dir(&self) -> [f32; 2] {
+        let k = |names: &[&str]| names.iter().any(|n| self.held.contains(*n)) as u8 as f32;
+        let dead = |v: f32| if v.abs() < 0.2 { 0.0 } else { v };
+        let x = k(&["ArrowRight", "KeyD", "DPadRight"]) - k(&["ArrowLeft", "KeyA", "DPadLeft"]) + dead(self.stick[0]);
+        let y = k(&["ArrowDown", "KeyS", "DPadDown"]) - k(&["ArrowUp", "KeyW", "DPadUp"]) + dead(self.stick[1]);
+        let len = x.hypot(y);
+        if len > 1.0 { [x / len, y / len] } else { [x, y] }
+    }
+
     pub fn feed(&mut self, ev: &DeviceEvent, k: f32) -> Option<MapInput> {
         let DeviceEvent::Touch { id, kind, x, y } = ev else { return None };
         let p = [x * k, y * k];
@@ -86,6 +109,21 @@ mod tests {
 
     fn touch(id: u64, kind: TouchKind, x: f32, y: f32) -> DeviceEvent {
         DeviceEvent::Touch { id, kind, x, y }
+    }
+
+    #[test]
+    fn held_keys_and_stick_make_one_pan_direction() {
+        let mut t = MapTouch::default();
+        let key = |code: &str, pressed| DeviceEvent::Key { code: code.into(), pressed };
+        t.track(&key("KeyD", true));
+        t.track(&key("ArrowDown", true));
+        let d = t.pan_dir();
+        assert!(d[0] > 0.0 && d[1] > 0.0 && d[0].hypot(d[1]) <= 1.0 + 1e-6);
+        t.track(&key("KeyD", false));
+        t.track(&key("ArrowDown", false));
+        assert_eq!(t.pan_dir(), [0.0, 0.0]);
+        t.track(&DeviceEvent::PadAxis { pad: 0, axis: PadAxis::LeftX, value: -1.0 });
+        assert_eq!(t.pan_dir(), [-1.0, 0.0]);
     }
 
     #[test]

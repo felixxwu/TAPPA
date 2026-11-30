@@ -60,7 +60,7 @@ pub fn spec(m: &StoreModel, selected: usize) -> CardSpec {
         .iter()
         .enumerate()
         .map(|(i, r)| {
-            let key = if r.owned { String::new() } else { format!("buy:{i}") };
+            let key = if r.owned || r.sub.starts_with("Already") { String::new() } else { format!("buy:{i}") };
             let icon = if r.item == Item::Car { "car" } else { part_icon(&r.id) };
             let e = Entry::new(&key, &r.name).icon(icon).desc(&format!("£{}", r.price)).sub(&r.sub);
             match (r.owned, r.driving) {
@@ -131,12 +131,41 @@ pub fn model(level: &Value, shop: usize, profile: &Profile, car_id: &str, car_na
     Some(StoreModel { shop, title: s["name"].as_str().unwrap_or("Shop").into(), money: profile.money, rows })
 }
 
-/// The shop's page for the running game.
+/// The shop's page for the running game: catalogue names and blurbs, tires and kits only for what the driven car can take, and why a part is no use to it.
 pub fn model_for(game: &Game, shop: usize) -> Option<StoreModel> {
-    let car_id = game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let cars = config::Catalogue::authored().cars;
-    let name = |id: &str| config::Catalogue::by_id(&cars, id).map(|c| c.get("name").and_then(|n| n.as_str()).unwrap_or(id).to_string());
-    model(&game.level.as_ref()?.json, shop, &game.profile, &car_id, &name)
+    let car_id = crate::fitting::car_id(game);
+    let cat = &game.catalogue;
+    let name = |id: &str| config::Catalogue::by_id(&cat.cars, id).map(|c| c.get("name").and_then(|n| n.as_str()).unwrap_or(id).to_string());
+    let mut m = model(&game.level.as_ref()?.json, shop, &game.profile, &car_id, &name)?;
+    let pool: Vec<String> = crate::fitting::parts_for(cat, &car_id).iter().filter_map(|p| p["id"].as_str().map(String::from)).collect();
+    let car = json!({"model_id": car_id});
+    m.rows.retain(|r| r.item == Item::Car || car_id.is_empty() || !(r.id.starts_with("tire:") || r.id.starts_with("drivetrain:")) || pool.contains(&r.id));
+    for r in m.rows.iter_mut().filter(|r| r.item == Item::Part) {
+        (r.name, r.sub) = crate::fitting::part_label(cat, &r.id);
+        let why = crate::fitting::block_reason(cat, &car, &json!({"id": r.id}));
+        if !why.is_empty() {
+            r.sub = why;
+        }
+    }
+    Some(m)
+}
+
+/// Buys `r` for the running game: spends, then applies it the way `_got_car` / `_got_part` do (the first car bought is driven; a part for the driven car goes on).
+pub fn buy_in_game(game: &mut Game, r: &StoreRow) -> bool {
+    let car_id = crate::fitting::car_id(game);
+    if r.item == Item::Part && !crate::fitting::block_reason(&game.catalogue, &json!({"model_id": car_id}), &json!({"id": r.id})).is_empty() {
+        return false;
+    }
+    let first = game.profile.cars.is_empty();
+    if !buy(&mut game.profile, r, &car_id) {
+        return false;
+    }
+    match r.item {
+        Item::Car if first => crate::fitting::drive(game, &r.id),
+        Item::Part => crate::fitting::got_part(game, &r.id),
+        Item::Car => {}
+    }
+    true
 }
 
 /// `_confirm_spend` then `_got_car` / `_got_part`: spends the price and unlocks the item (a part for `car_id`); false and nothing changed when already owned or too dear.

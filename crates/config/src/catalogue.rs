@@ -1,4 +1,4 @@
-//! The authored tables (cars, engines, weather, regions) as data, loaded from `config/catalogue/*.json`.
+//! The authored tables (cars, engines, weather, regions, parts) as data, loaded from `config/catalogue/*.json`.
 
 use crate::Value;
 
@@ -8,6 +8,8 @@ pub struct Catalogue {
     pub engines: Vec<Value>,
     pub weather: Vec<Value>,
     pub regions: Vec<Value>,
+    /// `boosts`, `tires` and `kits`: the parts the shops sell and the config fields each one writes.
+    pub parts: Value,
     /// Engine layout name -> crank angles.
     pub firing: Value,
     /// Config fields that scale tyre grip per surface; a car fielding resets them to 1.0.
@@ -30,6 +32,7 @@ impl Catalogue {
             engines: rows(include_str!("../../../config/catalogue/engines.json")),
             weather: rows(include_str!("../../../config/catalogue/weather.json")),
             regions: rows(include_str!("../../../config/catalogue/regions.json")),
+            parts: table(include_str!("../../../config/catalogue/parts.json")),
             firing: tables.get("firing").expect("tables has firing").clone(),
             tire_axes: tables.get("tire_axes").and_then(Value::as_list).expect("tables has tire_axes").iter().map(|v| v.as_str().unwrap().to_string()).collect(),
         }

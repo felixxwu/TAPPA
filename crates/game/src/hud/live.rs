@@ -15,8 +15,6 @@ use ui::{DrawList, FontMetrics, Rect};
 pub const SEEN_KEY: &str = "level_map_seen";
 const HUD_GAP: f32 = 18.0;
 const SAVE_EVERY_S: f32 = 30.0;
-const MAP_PX: i32 = 768;
-const SHOP: Color = [0.95, 0.75, 0.25, 1.0];
 const SHOP_NAME: Color = [0.97, 0.85, 0.55, 1.0];
 const TELEPORT: Color = [0.4, 0.85, 1.0, 1.0];
 
@@ -51,6 +49,17 @@ fn car_of(game: &Game) -> (V, V) {
 fn name_at(json: Option<&Value>, key: &str, p: V) -> String {
     let at = |t: &Value| [t["x"].as_f64().unwrap_or(0.0) as f32, t["z"].as_f64().unwrap_or(0.0) as f32] == p;
     json.and_then(|j| j[key].as_array()).and_then(|a| a.iter().find(|t| at(t))).and_then(|t| t["name"].as_str()).unwrap_or("").to_string()
+}
+
+/// The map picture's side in pixels: even, and covering the screen's longer edge.
+pub fn map_side(screen: V) -> f32 {
+    ((screen[0].max(screen[1]) / 2.0).ceil() * 2.0).max(2.0)
+}
+
+/// Where the map picture's top-left sits on the screen: centred, so its middle texel is the view's centre.
+pub fn map_origin(screen: V) -> V {
+    let side = map_side(screen);
+    [(screen[0] - side) / 2.0, (screen[1] - side) / 2.0]
 }
 
 fn rgba(pic: &[[f32; 3]]) -> Vec<u8> {
@@ -104,14 +113,14 @@ impl LiveHud {
         self.image = Some((minimap_paint::warp(&self.picture, &self.cfg, &frame, d as usize), d as u32));
     }
 
+    /// The picture is as many texels as it has screen pixels (the image quad reads one texel per pixel), so it lines up with `MapView::to_screen`.
     fn map_picture(&mut self, screen: V) {
-        let cfg = MinimapCfg { texture_px: MAP_PX, ..self.cfg };
-        let side = screen[0].max(screen[1]);
+        let side = map_side(screen);
+        let cfg = MinimapCfg { texture_px: side as i32, ..self.cfg };
         let pic_m = side / self.page.zoom;
-        let zm = MAP_PX as f32 / pic_m;
-        let frame = Frame { redraw: true, car_uv: [0.5; 2], pic_m, turn: 0.0, car_depth: 0.0, xf: [zm, 0.0, 0.0] };
+        let frame = Frame { redraw: true, car_uv: [0.5; 2], pic_m, turn: 0.0, car_depth: 0.0, xf: [self.page.zoom, 0.0, 0.0] };
         let pic = minimap_paint::paint_picture(&self.data, Some(&self.disc), &cfg, &frame, self.page.center, side * 0.7 * cfg.view_m / pic_m, &self.nav.line);
-        self.image = Some((rgba(&pic), MAP_PX as u32));
+        self.image = Some((rgba(&pic), side as u32));
         self.page.dirty = false;
     }
 
@@ -135,23 +144,28 @@ impl LiveHud {
         if self.page.dirty || self.image.is_none() {
             self.map_picture(screen);
         }
-        let side = screen[0].max(screen[1]);
-        out.image(Rect::new((screen[0] - side) / 2.0, (screen[1] - side) / 2.0, side, side));
+        let (side, at) = (map_side(screen), map_origin(screen));
+        out.image(Rect::new(at[0], at[1], side, side));
         let v = self.view(screen);
         let (teleports, shops) = (map::known(&self.disc, &self.data.teleports), map::known(&self.disc, &self.data.shops));
-        for &p in &teleports {
-            out.disc(v.to_screen(p), 6.0, TELEPORT);
-        }
-        for &p in &shops {
-            let c = v.to_screen(p);
-            out.solid(Rect::new(c[0] - 5.0, c[1] - 5.0, 10.0, 10.0), SHOP);
-        }
         let (car, _) = car_of(game);
         out.disc(v.to_screen(car), 5.0, theme::RED);
         let at = self.page.cursor.unwrap_or([screen[0] / 2.0, screen[1] / 2.0]);
         let json = game.level.as_ref().map(|l| &l.json);
         let hover = v.hovered(&teleports, at);
         let first = hover.and_then(|h| teleports.iter().position(|&t| t == h));
+        if let Some(h) = hover {
+            let c = v.to_screen(h);
+            for i in 0..24 {
+                let a = i as f32 * std::f32::consts::TAU / 24.0;
+                out.disc([(c[0] + 12.0 * a.cos()).round(), (c[1] + 12.0 * a.sin()).round()], 1.5, theme::INK);
+            }
+        }
+        if self.page.cursor.is_none() {
+            let (x, y) = ((screen[0] / 2.0).round(), (screen[1] / 2.0).round());
+            out.solid(Rect::new(x - 8.0, y - 1.0, 16.0, 2.0), theme::INK);
+            out.solid(Rect::new(x - 1.0, y - 8.0, 2.0, 16.0), theme::INK);
+        }
         let marks: Vec<V> = teleports.iter().chain(&shops).copied().collect();
         let names: Vec<String> = teleports.iter().map(|&p| name_at(json, "teleports", p)).chain(shops.iter().map(|&p| name_at(json, "shops", p))).collect();
         let anchors: Vec<V> = marks.iter().map(|&p| v.to_screen(p)).collect();

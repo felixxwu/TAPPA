@@ -98,3 +98,51 @@ impl Remap {
         self.events(action).into_iter().find(|e| slot_for_event(*e) == slot)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::actions::Input;
+
+    #[test]
+    fn rebound_key_drives_the_action_and_the_old_key_does_not() {
+        let mut r = Remap::default();
+        assert!(r.rebind(ACCELERATE, SLOT_KEYBOARD, Ev::Key(75)));
+        let mut i = Input::new(&r);
+        i.key("KeyW", true);
+        assert!(!i.pressed(ACCELERATE));
+        i.key("KeyK", true);
+        assert_eq!(i.strength(ACCELERATE), 1.0);
+        assert!(i.take_tick_edges().just_pressed(ACCELERATE));
+    }
+
+    #[test]
+    fn rebind_applies_live_and_survives_the_saved_json() {
+        let mut r = Remap::default();
+        let mut i = Input::new(&r);
+        i.key("KeyR", true);
+        assert!(i.pressed(RESET_TO_ROAD));
+        r.rebind(RESET_TO_ROAD, SLOT_CONTROLLER, Ev::Button(3));
+        r.rebind(CYCLE_CAMERA, SLOT_KEYBOARD, Ev::Key(86));
+        i.set_bindings(&Remap::new(bindings_from_json(&bindings_to_json(&r.bindings))));
+        assert!(i.pressed(RESET_TO_ROAD), "the keyboard slot was not rebound");
+        i.pad_button("North", true);
+        assert!(i.binds(RESET_TO_ROAD, Ev::Button(3)));
+        i.pad_button("North", false);
+        i.key("KeyC", true);
+        assert!(!i.pressed(CYCLE_CAMERA));
+        i.key("KeyV", true);
+        assert!(i.pressed(CYCLE_CAMERA));
+    }
+
+    #[test]
+    fn rebound_pad_button_replaces_the_default_one() {
+        let mut r = Remap::default();
+        r.rebind(HANDBRAKE, SLOT_CONTROLLER, Ev::Button(2));
+        let mut i = Input::new(&r);
+        i.pad_button("South", true);
+        assert!(!i.pressed(HANDBRAKE));
+        i.pad_button("West", true);
+        assert!(i.pressed(HANDBRAKE));
+    }
+}

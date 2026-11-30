@@ -9,15 +9,18 @@ use platform::storage::Storage;
 use std::rc::Rc;
 use crate::viewer::{self, Paths, World};
 use game::audio::Context;
+use game::input::actions::{Ev, Input};
+use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
+use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT, TOGGLE_MAP};
 use game::tick::TickInput;
 use game::Game;
-use platform::input::{DeviceEvent, PadAxis, PadButton, TouchKind};
+use platform::input::{DeviceEvent, PadButton, TouchKind};
 use platform::window::{self, App, WindowConfig};
 use platform::lifecycle::Lifecycle;
 use platform::{Job, Workers};
 use render::present::Present;
 use render::Gpu;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -90,10 +93,10 @@ struct Player {
     play: Option<Play>,
     sound: Option<Sound>,
     clock: Clock,
-    keys: HashSet<String>,
+    controls: Input,
+    /// The `input_bindings` setting last handed to `controls`, to notice a rebind.
+    bound: Option<serde_json::Value>,
     touches: HashMap<u64, f32>,
-    pad: [f32; 4],
-    pressed: u32,
     jobs: Vec<Job<(JobId, Chunk)>>,
     frame_no: usize,
     last_ms: f64,
@@ -103,12 +106,14 @@ struct Player {
     pub persist: Persist,
 }
 
-fn held(keys: &HashSet<String>, names: &[&str]) -> f32 {
-    names.iter().any(|n| keys.contains(*n)) as u8 as f32
-}
-
-fn dead(v: f32) -> f32 {
-    if v.abs() < 0.15 { 0.0 } else { v }
+/// The binding a raw press stands for, in the saved Godot numbering.
+fn raw_binding(ev: &DeviceEvent) -> Option<Ev> {
+    use game::input::bindings::{code_to_godot_key, pad_button_to_godot};
+    match ev {
+        DeviceEvent::Key { code, pressed: true } => code_to_godot_key(code).map(Ev::Key),
+        DeviceEvent::PadButton { button, pressed: true, .. } => pad_button_to_godot(&format!("{button:?}")).map(Ev::Button),
+        _ => None,
+    }
 }
 
 /// Runs `f` to the end: blocking natively, in the background on web (where the result lands on a later frame).
@@ -199,21 +204,43 @@ impl Player {
         self.play = Some(Play { game, input: TickInput::default(), log: Vec::new(), replay });
     }
 
+    /// Picks up a changed `input_bindings` setting, so a rebind applies at once and saved bindings apply at startup.
+    fn sync_bindings(&mut self) {
+        let Some(p) = &self.play else { return };
+        let saved = p.game.profile.get_setting(BINDINGS_KEY);
+        if saved != self.bound.as_ref() {
+            self.bound = saved.cloned();
+            self.controls.set_bindings(&Remap::new(saved.map(bindings_from_json).unwrap_or_default()));
+        }
+    }
+
+    /// Pause and map are opened by the shell on Escape / Start and M / Select; this makes the bound input stand in for them.
+    fn shell_event(&self, ev: &DeviceEvent) -> Option<DeviceEvent> {
+        let paused = self.play.as_ref().is_none_or(|p| p.game.paused);
+        let Some(raw) = raw_binding(ev).filter(|_| !paused) else { return Some(ev.clone()) };
+        for (action, code, button) in [(PAUSE, "Escape", PadButton::Start), (TOGGLE_MAP, "KeyM", PadButton::Select)] {
+            let stock = matches!(ev, DeviceEvent::Key { code: c, .. } if c == code) || matches!(ev, DeviceEvent::PadButton { button: b, .. } if *b == button);
+            match (self.controls.binds(action, raw), stock) {
+                (true, false) => return Some(DeviceEvent::Key { code: code.into(), pressed: true }),
+                (false, true) => return None,
+                _ => {}
+            }
+        }
+        Some(ev.clone())
+    }
+
     fn drive_input(&mut self) -> TickInput {
-        let k = &self.keys;
-        let [lx, _, lt, rt] = self.pad;
+        let c = &self.controls;
         let width = self.window.as_ref().map_or(1.0, |w| w.inner_size().width.max(1) as f32);
         let side = |left: bool| self.touches.values().any(|x| if left { *x < width * 0.4 } else { *x > width * 0.6 }) as u8 as f32;
         let two = self.touches.len() >= 2;
-        let throttle = held(k, &["KeyW", "ArrowUp"]).max(rt).max(self.opts.autodrive as u8 as f32).max((!self.touches.is_empty() && !two) as u8 as f32);
-        let brake = held(k, &["KeyS", "ArrowDown"]).max(lt).max(two as u8 as f32);
-        let left = held(k, &["KeyA", "ArrowLeft"]).max((-lx).max(0.0)).max(side(true));
-        let right = held(k, &["KeyD", "ArrowRight"]).max(lx.max(0.0)).max(side(false));
-        let hand = held(k, &["Space"]);
-        let s = [throttle, brake, left, right, hand, 0.0, 0.0, 0.0, 0.0, 0.0];
-        let just: Vec<usize> = (0..10).filter(|i| self.pressed >> i & 1 == 1).collect();
-        self.pressed = 0;
-        TickInput::pack(&s, &just)
+        let throttle = c.strength(ACCELERATE).max(self.opts.autodrive as u8 as f32).max((!self.touches.is_empty() && !two) as u8 as f32);
+        let brake = c.strength(BRAKE_REVERSE).max(two as u8 as f32);
+        let left = c.strength(STEER_LEFT).max(side(true));
+        let right = c.strength(STEER_RIGHT).max(side(false));
+        let s = [throttle, brake, left, right, c.strength(HANDBRAKE), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS), 0.0, 0.0];
+        let reset = self.controls.take_tick_edges().just_pressed(RESET_TO_ROAD);
+        TickInput::pack(&s, if reset { &[8] } else { &[] })
     }
 
     fn pump_streaming(&mut self) {
@@ -320,16 +347,9 @@ impl App for Player {
     fn input(&mut self, ev: DeviceEvent) {
         match &ev {
             DeviceEvent::Key { code, pressed } => {
-                if *pressed {
-                    self.keys.insert(code.clone());
-                    if code == "F9" {
-                        self.snapshot = true;
-                    }
-                    if code == "KeyR" {
-                        self.pressed |= 1 << 8;
-                    }
-                } else {
-                    self.keys.remove(code);
+                self.controls.key(code, *pressed);
+                if *pressed && code == "F9" {
+                    self.snapshot = true;
                 }
             }
             DeviceEvent::Touch { id, kind, x, .. } => {
@@ -339,26 +359,14 @@ impl App for Player {
                     self.touches.insert(*id, *x);
                 }
             }
-            DeviceEvent::PadButton { button, pressed, .. } => match button {
-                PadButton::North if *pressed => self.pressed |= 1 << 8,
-                PadButton::RightTrigger => self.pad[3] = *pressed as u8 as f32,
-                PadButton::LeftTrigger => self.pad[2] = *pressed as u8 as f32,
-                PadButton::West if *pressed => {
-                    self.keys.insert("Space".into());
-                }
-                PadButton::West => {
-                    self.keys.remove("Space");
-                }
-                _ => {}
-            },
-            DeviceEvent::PadAxis { axis, value, .. } => match axis {
-                PadAxis::LeftX => self.pad[0] = dead(*value),
-                PadAxis::LeftTrigger => self.pad[2] = value.max(0.0),
-                PadAxis::RightTrigger => self.pad[3] = value.max(0.0),
-                _ => {}
-            },
+            DeviceEvent::PadButton { button: b @ (PadButton::LeftTrigger | PadButton::RightTrigger), pressed, .. } => {
+                self.controls.pad_axis(&format!("{b:?}"), *pressed as u8 as f32);
+            }
+            DeviceEvent::PadButton { button, pressed, .. } => self.controls.pad_button(&format!("{button:?}"), *pressed),
+            DeviceEvent::PadAxis { axis, value, .. } => self.controls.pad_axis(&format!("{axis:?}"), *value),
             _ => {}
         }
+        let Some(ev) = self.shell_event(&ev) else { return };
         if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.play) {
             g.shell.input(&ev, &mut p.game);
         }
@@ -396,7 +404,9 @@ impl App for Player {
                 _ => return true,
             }
         }
+        self.sync_bindings();
         let input = self.drive_input();
+        let edges = self.controls.take_frame_edges();
         let Some(gfx) = self.gfx.as_mut() else { return true };
         let now = platform::now_ms();
         let dt = ((now - self.last_ms) / 1000.0).min(0.25);
@@ -429,6 +439,10 @@ impl App for Player {
         let play = self.play.as_mut().unwrap();
         if !play.game.paused {
             play.input = input;
+            if let (true, Some(c)) = (edges.just_pressed(CYCLE_CAMERA), play.game.cameras.as_mut()) {
+                let mode = c.cycle() as i64;
+                play.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), now / 1000.0);
+            }
         }
         if let Some(eye) = gfx.shell.photo_eye(gfx.world.clip) {
             gfx.world.eye = eye;
@@ -485,10 +499,9 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         play: None,
         sound: None,
         clock: Clock::default(),
-        keys: HashSet::new(),
+        controls: Input::new(&Remap::default()),
+        bound: None,
         touches: HashMap::new(),
-        pad: [0.0; 4],
-        pressed: 0,
         jobs: Vec::new(),
         frame_no: 0,
         last_ms: 0.0,
