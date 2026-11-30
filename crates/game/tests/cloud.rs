@@ -316,3 +316,17 @@ fn store_builds_ask_for_an_app_link_and_other_builds_a_pasted_code() {
     assert!(bodies[0].get("linkDomain").is_some());
     assert!(bodies[1].get("androidPackageName").is_none() && bodies[1].get("linkDomain").is_none());
 }
+
+#[test]
+fn an_opened_link_signs_in_with_the_code_it_carries() {
+    let (_server, mut d) = setup();
+    let sent = d.cloud.send_sign_in_link("a@b.co");
+    assert!(d.finish(sent).ok);
+    d.cloud.open_link("https://tappa.felixwu.me/sign-in?mode=signIn&oobCode=abc123&apiKey=k");
+    d.run(3.0);
+    assert!(d.cloud.is_signed_in());
+    d.cloud.sign_out();
+    d.cloud.open_link("https://tappa.felixwu.me/sign-in");
+    d.run(1.0);
+    assert!(!d.cloud.is_signed_in());
+}

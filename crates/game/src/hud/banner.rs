@@ -65,3 +65,28 @@ impl Banner {
         }
     }
 }
+
+/// Watches the delivery job and the car's money and health between frames, and says which banner (title, subtitle) a change earns (`level_view.gd` `_picked_up`, `_on_car_damaged`, the drop-off).
+#[derive(Default)]
+pub struct DeliveryWatch {
+    primed: bool,
+    cargo: Option<String>,
+    money: i64,
+    hp: f32,
+}
+
+impl DeliveryWatch {
+    pub fn update(&mut self, delivery: &serde_json::Value, money: i64, hp: f32) -> Option<(String, String)> {
+        let cargo = delivery.get("cargo").and_then(|c| c.as_str()).map(str::to_lowercase);
+        let to = delivery.get("to").and_then(|t| t.as_str()).unwrap_or("");
+        let out = match (&self.cargo, &cargo) {
+            _ if !self.primed => None,
+            (None, Some(c)) => Some(("Delivery started".to_string(), format!("Take the {c} to {to}"))),
+            (Some(_), None) if money > self.money => Some(("Delivery complete".to_string(), format!("+\u{a3}{}", money - self.money))),
+            (Some(c), None) if hp < self.hp => Some(("Cargo destroyed".to_string(), format!("The {c} didn't make it"))),
+            _ => None,
+        };
+        (self.primed, self.cargo, self.money, self.hp) = (true, cargo, money, hp);
+        out
+    }
+}

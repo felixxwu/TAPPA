@@ -3,7 +3,10 @@
 use crate::game_loop::{self, Clock, GameFiles, Sim};
 use crate::present;
 use crate::shell::Shell;
-use crate::link::Sound;
+use crate::link::{HttpTransport, PlatformStore, Sound};
+use game::persist::Persist;
+use platform::storage::Storage;
+use std::rc::Rc;
 use crate::viewer::{self, Paths, World};
 use game::audio::Context;
 use game::tick::TickInput;
@@ -96,6 +99,8 @@ struct Player {
     last_ms: f64,
     start_ms: f64,
     snapshot: bool,
+    /// Save and cloud session; the account page reaches the cloud through `persist.cloud`.
+    pub persist: Persist,
 }
 
 fn held(keys: &HashSet<String>, names: &[&str]) -> f32 {
@@ -182,6 +187,8 @@ impl Player {
         let gfx = self.gfx.as_mut().unwrap();
         gfx.world.settle_game(&gfx.gpu, &game);
         gfx.shell.end_loading();
+        self.persist.start(&mut game, &platform::storage::take_page_query());
+        self.persist.cloud.set_suspended(self.opts.inputs.is_some());
         self.play = Some(Play { game, input: TickInput::default(), log: Vec::new(), replay });
     }
 
@@ -332,7 +339,14 @@ impl App for Player {
         }
     }
 
-    fn lifecycle(&mut self, _: Lifecycle) {}
+    fn lifecycle(&mut self, ev: Lifecycle) {
+        if matches!(ev, Lifecycle::Resumed | Lifecycle::Shown) {
+            self.persist.cloud.resume();
+        }
+        if let (true, Some(p)) = (ev.should_flush(), &mut self.play) {
+            self.persist.flush(&mut p.game, platform::now_ms() / 1000.0);
+        }
+    }
 
     fn resized(&mut self, width: u32, height: u32) {
         if let (Some(g), true) = (&mut self.gfx, width > 0 && height > 0) {
@@ -410,6 +424,8 @@ impl App for Player {
             let building = play.game.stream_out.is_some().then_some(self.jobs.len());
             gfx.shell.feed_perf(gfx.world.renderer.poll_stats(), building, gfx.world.scenery_counts());
         }
+        self.persist.frame(&mut play.game, now / 1000.0);
+        gfx.shell.drive_cloud(&mut play.game, &mut self.persist);
         self.pump_streaming();
         if std::mem::take(&mut self.snapshot) {
             self.save_snapshot();
@@ -443,6 +459,11 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         last_ms: 0.0,
         start_ms: 0.0,
         snapshot: false,
+        persist: Persist::new(
+            Rc::new(PlatformStore(Storage::new(platform::storage::godot_user_dir()))),
+            Rc::new(HttpTransport),
+            game::cloud::codec::Config::new(cfg!(target_arch = "wasm32"), std::env::consts::OS, cfg!(any(target_os = "ios", target_os = "android"))).with_emulators_from_env(),
+        ),
     };
     window::run(player, WindowConfig { title: "Tappa".into(), width: 960, height: 720 })
 }

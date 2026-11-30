@@ -55,9 +55,46 @@ impl Storage {
     }
 }
 
+/// Godot's `user://` folder for this game, so a save Godot wrote is picked up as it is. Mobile builds pass their own app folder instead.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn godot_user_dir() -> std::path::PathBuf {
+    let env = |k: &str| std::env::var_os(k).map(std::path::PathBuf::from);
+    let home = env("HOME").or_else(|| env("USERPROFILE")).unwrap_or_else(|| ".".into());
+    let base = if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/Godot")
+    } else if cfg!(windows) {
+        env("APPDATA").unwrap_or(home).join("Godot")
+    } else {
+        env("XDG_DATA_HOME").unwrap_or(home.join(".local/share")).join("godot")
+    };
+    base.join("app_userdata/TAPPA")
+}
+
+/// The page URL's query string (`?oobCode=...` after an emailed sign-in link opened the web game), removed from the address bar once read. Empty off the web.
+pub fn take_page_query() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsValue;
+        let Some(window) = web_sys::window() else { return String::new() };
+        let query = js_sys::Reflect::get(&window, &JsValue::from_str("location")).and_then(|l| js_sys::Reflect::get(&l, &JsValue::from_str("search"))).ok().and_then(|v| v.as_string()).unwrap_or_default();
+        if !query.is_empty() {
+            let _ = js_sys::eval("history.replaceState(null, '', location.pathname)");
+        }
+        query
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    String::new()
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_dir_is_godots_app_userdata() {
+        assert!(godot_user_dir().ends_with("app_userdata/TAPPA"));
+        assert_eq!(take_page_query(), "");
+    }
 
     #[test]
     fn round_trip_overwrite_remove() {

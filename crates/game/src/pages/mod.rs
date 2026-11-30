@@ -1,5 +1,6 @@
 //! Menu pages as data on the `ui` tree: one file per page, each building its tree, attaching its nav and mapping presses to intents.
 
+pub mod account;
 pub mod common;
 pub mod confirm;
 pub mod conflict;
@@ -7,6 +8,7 @@ pub mod deliveries;
 pub mod flow;
 pub mod garage;
 pub mod loading;
+pub mod menus;
 pub mod npc_dialogue;
 pub mod npc_lines;
 pub mod pause;
@@ -29,6 +31,7 @@ pub fn registry() -> Vec<PageDef> {
         PageDef { id: "settings.schemes", build: settings::build_schemes },
         PageDef { id: "settings.controls", build: settings::build_controls },
         PageDef { id: "settings.dev", build: settings::build_dev },
+        PageDef { id: "settings.account", build: settings::build_account },
         PageDef { id: "settings.reset", build: settings::build_reset },
         PageDef { id: "confirm", build: confirm::default_build },
         PageDef { id: "conflict", build: conflict::default_build },

@@ -1,0 +1,106 @@
+//! The full-screen level map's state and input: open or closed, pan and zoom, what a click or Accept picks (`level_map.gd` `_input`, `zoom_by`, `pick`).
+
+use super::map::{MapView, V};
+
+const CLICK_PX: f32 = 6.0;
+const ZOOM_MAX: f32 = 20.0;
+
+/// The input the map reacts to, already told apart from driving keys; positions are logical screen pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MapInput {
+    Toggle,
+    Cancel,
+    Accept,
+    Wheel { dy: f32, at: V },
+    Down(V),
+    Move(V),
+    Up(V),
+    Zoom(f32),
+    Pan(V),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Picked {
+    Teleport(V),
+    Shop(V),
+}
+
+pub struct MapPage {
+    pub open: bool,
+    pub center: V,
+    pub zoom: f32,
+    pub cursor: Option<V>,
+    pub dirty: bool,
+    down: Option<V>,
+    last: V,
+}
+
+impl Default for MapPage {
+    fn default() -> Self {
+        MapPage { open: false, center: [0.0; 2], zoom: 0.0, cursor: None, dirty: true, down: None, last: [0.0; 2] }
+    }
+}
+
+impl MapPage {
+    pub fn view(&self, size: V, size_m: f32) -> MapView {
+        MapView { size, center: self.center, zoom: self.zoom, size_m }
+    }
+
+    pub fn open_at(&mut self, car: V, size: V, size_m: f32) {
+        self.open = true;
+        self.center = car;
+        self.zoom = self.zoom.max(self.view(size, size_m).fit_zoom());
+        self.dirty = true;
+    }
+
+    pub fn zoom_by(&mut self, f: f32, at: V, size: V, size_m: f32) {
+        let v = self.view(size, size_m);
+        let w = v.to_world(at);
+        self.zoom = (self.zoom * f).clamp(v.fit_zoom() * 0.5, ZOOM_MAX);
+        self.center = [w[0] - (at[0] - size[0] / 2.0) / self.zoom, w[1] - (at[1] - size[1] / 2.0) / self.zoom];
+        self.dirty = true;
+    }
+
+    /// What `s` picks: a found teleport point first, else a found shop.
+    pub fn pick(&self, size: V, size_m: f32, teleports: &[V], shops: &[V], s: V) -> Option<Picked> {
+        let v = self.view(size, size_m);
+        v.hovered(teleports, s).map(Picked::Teleport).or_else(|| v.hovered(shops, s).map(Picked::Shop))
+    }
+
+    /// Applies one input to an open map; returns what a click or Accept picked.
+    pub fn input(&mut self, ev: MapInput, size: V, size_m: f32, teleports: &[V], shops: &[V]) -> Option<Picked> {
+        let mid = [size[0] / 2.0, size[1] / 2.0];
+        match ev {
+            MapInput::Toggle | MapInput::Cancel => self.open = false,
+            MapInput::Wheel { dy, at } => self.zoom_by(1.2f32.powf(dy.signum() * dy.abs().min(3.0)), at, size, size_m),
+            MapInput::Zoom(f) => self.zoom_by(f, mid, size, size_m),
+            MapInput::Pan(d) => {
+                self.center = [self.center[0] + d[0] / self.zoom, self.center[1] + d[1] / self.zoom];
+                self.dirty = true;
+            }
+            MapInput::Down(p) => {
+                self.down = Some(p);
+                self.last = p;
+            }
+            MapInput::Move(p) => {
+                self.cursor = Some(p);
+                if self.down.is_some() {
+                    self.center = [self.center[0] - (p[0] - self.last[0]) / self.zoom, self.center[1] - (p[1] - self.last[1]) / self.zoom];
+                    self.dirty = true;
+                }
+                self.last = p;
+            }
+            MapInput::Up(p) => {
+                let click = self.down.take().is_some_and(|d| (d[0] - p[0]).hypot(d[1] - p[1]) < CLICK_PX);
+                if click {
+                    return self.pick(size, size_m, teleports, shops, p);
+                }
+            }
+            MapInput::Accept => {
+                self.cursor = None;
+                return self.pick(size, size_m, teleports, shops, mid);
+            }
+        }
+        None
+    }
+}

@@ -15,6 +15,7 @@ pub mod trace;
 pub mod trees;
 pub mod log_piles;
 pub mod pages;
+pub mod persist;
 pub mod profile;
 pub mod save;
 pub mod cloud;

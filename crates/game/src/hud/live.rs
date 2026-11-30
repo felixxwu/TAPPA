@@ -1,0 +1,197 @@
+//! Everything the playing HUD needs beyond the gauges: the live minimap, the full map page, the sat nav, discovery fog and delivery banners.
+
+use super::banner::DeliveryWatch;
+use super::map::{self, MapView, V};
+use super::map_page::{MapInput, MapPage, Picked};
+use super::minimap::{self, Frame, Minimap, MinimapCfg};
+use super::minimap_paint::{self, MapData};
+use super::nav::Nav;
+use super::{chrome, discovery::Discovery};
+use crate::Game;
+use serde_json::Value;
+use ui::theme::{self, Color};
+use ui::{DrawList, FontMetrics, Rect};
+
+pub const SEEN_KEY: &str = "level_map_seen";
+const HUD_GAP: f32 = 18.0;
+const SAVE_EVERY_S: f32 = 30.0;
+const MAP_PX: i32 = 768;
+const SHOP: Color = [0.95, 0.75, 0.25, 1.0];
+const TELEPORT: Color = [0.4, 0.85, 1.0, 1.0];
+
+/// What a pick on the map asks the host to do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MapOut {
+    Teleport(V),
+    Shop(usize),
+}
+
+pub struct LiveHud {
+    data: MapData,
+    pub disc: Discovery,
+    mini: Minimap,
+    cfg: MinimapCfg,
+    revealed_at: Option<V>,
+    reveal_t: f32,
+    picture: Vec<[f32; 3]>,
+    pub image: Option<(Vec<u8>, u32)>,
+    pub nav: Nav,
+    pub page: MapPage,
+    watch: DeliveryWatch,
+    confirm: Option<V>,
+    save_t: f32,
+}
+
+fn car_of(game: &Game) -> (V, V) {
+    let t = &game.car.vehicle.transform;
+    ([t.origin.x, t.origin.z], [-t.basis.column(2).x, -t.basis.column(2).z])
+}
+
+fn rgba(pic: &[[f32; 3]]) -> Vec<u8> {
+    pic.iter().flat_map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8).into_iter().chain([255])).collect()
+}
+
+impl LiveHud {
+    pub fn new(game: &Game) -> Option<LiveHud> {
+        let (level, streamer) = (game.level.as_ref()?, game.streamer.as_ref()?);
+        let data = MapData::new(&streamer.terrain.bake.raw, &level.json, &level.cover);
+        let disc = Discovery::new(data.size_m as f64, map::REVEAL_CELL_M);
+        Some(LiveHud { data, disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: vec![], image: None, nav: Nav::default(), page: MapPage::default(), watch: DeliveryWatch::default(), confirm: None, save_t: 0.0 })
+    }
+
+    pub fn load_save(&mut self, saved: &Value, level: &str) {
+        self.disc.load_save(saved, level);
+    }
+
+    /// The fog to store when it changed and it has been a while since the last store; the host writes it to `SEEN_KEY`.
+    pub fn take_save(&mut self, level: &str) -> Option<Value> {
+        if !self.disc.changed || self.save_t < SAVE_EVERY_S {
+            return None;
+        }
+        self.disc.changed = false;
+        self.save_t = 0.0;
+        Some(self.disc.to_save(level))
+    }
+
+    /// Steps discovery, the sat nav and the delivery watcher; returns a banner (title, subtitle) when a delivery starts or ends.
+    pub fn update(&mut self, game: &Game, dt: f32) -> Option<(String, String)> {
+        self.save_t += dt;
+        self.reveal_t += dt;
+        let (pos, _) = car_of(game);
+        if self.reveal_t >= map::REVEAL_TICK_S {
+            self.reveal_t = 0.0;
+            map::reveal_at_car(&mut self.disc, &mut self.revealed_at, pos);
+        }
+        self.nav.update(game, dt);
+        self.watch.update(&game.trace_state.delivery, game.profile.money, game.car.damage.hp as f32)
+    }
+
+    fn paint_minimap_image(&mut self, game: &Game, screen: V) {
+        let (pos, fwd) = car_of(game);
+        let d = minimap::home_rect(screen, self.cfg.size_frac, HUD_GAP)[2];
+        let to = Nav::target(game).to_string();
+        let due = self.mini.route_due(&self.cfg, pos, &to);
+        let frame = self.mini.refresh(&self.cfg, pos, fwd, due);
+        if frame.redraw {
+            self.picture = minimap_paint::paint_picture(&self.data, Some(&self.disc), &self.cfg, &frame, pos, d, &self.nav.line);
+        }
+        self.image = Some((minimap_paint::warp(&self.picture, &self.cfg, &frame, d as usize), d as u32));
+    }
+
+    fn map_picture(&mut self, screen: V) {
+        let cfg = MinimapCfg { texture_px: MAP_PX, ..self.cfg };
+        let side = screen[0].max(screen[1]);
+        let pic_m = side / self.page.zoom;
+        let zm = MAP_PX as f32 / pic_m;
+        let frame = Frame { redraw: true, car_uv: [0.5; 2], pic_m, turn: 0.0, car_depth: 0.0, xf: [zm, 0.0, 0.0] };
+        let pic = minimap_paint::paint_picture(&self.data, Some(&self.disc), &cfg, &frame, self.page.center, side * 0.7 * cfg.view_m / pic_m, &self.nav.line);
+        self.image = Some((rgba(&pic), MAP_PX as u32));
+        self.page.dirty = false;
+    }
+
+    fn view(&self, screen: V) -> MapView {
+        self.page.view(screen, self.data.size_m)
+    }
+
+    pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
+        let to = Nav::target(game);
+        if !to.is_empty() && !self.page.open {
+            let cargo = game.trace_state.delivery.get("cargo").and_then(Value::as_str).unwrap_or("");
+            let text = if cargo.is_empty() { format!("Drive to {to}") } else { format!("Deliver {} to {to}", cargo.to_lowercase()) };
+            chrome::paint_delivery_label(screen, &text, font, out);
+        }
+        if !self.page.open {
+            self.nav.paint_arrow(game, screen, out);
+            self.paint_minimap_image(game, screen);
+            chrome::paint_minimap(screen, out);
+            return;
+        }
+        if self.page.dirty || self.image.is_none() {
+            self.map_picture(screen);
+        }
+        let side = screen[0].max(screen[1]);
+        out.image(Rect::new((screen[0] - side) / 2.0, (screen[1] - side) / 2.0, side, side));
+        let v = self.view(screen);
+        let (teleports, shops) = (map::known(&self.disc, &self.data.teleports), map::known(&self.disc, &self.data.shops));
+        for &p in &teleports {
+            out.disc(v.to_screen(p), 6.0, TELEPORT);
+        }
+        for &p in &shops {
+            let c = v.to_screen(p);
+            out.solid(Rect::new(c[0] - 5.0, c[1] - 5.0, 10.0, 10.0), SHOP);
+        }
+        let (car, _) = car_of(game);
+        out.disc(v.to_screen(car), 5.0, theme::RED);
+        let at = self.page.cursor.unwrap_or([screen[0] / 2.0, screen[1] / 2.0]);
+        let names = game.level.as_ref().map(|l| &l.json["teleports"]);
+        let hover = v.hovered(&teleports, at);
+        let label = match (hover, self.confirm) {
+            (Some(_), Some(_)) => "Teleporting drops your cargo. Pick again to confirm".to_string(),
+            (Some(p), _) => names.and_then(|n| n.as_array()).and_then(|a| a.iter().find(|t| [t["x"].as_f64().unwrap_or(0.0) as f32, t["z"].as_f64().unwrap_or(0.0) as f32] == p)).and_then(|t| t["name"].as_str()).unwrap_or("").to_string(),
+            _ => String::new(),
+        };
+        if !label.is_empty() {
+            let pad = theme::px(4.0) as f32;
+            let w = font.width(&label, theme::BODY) + 2.0 * pad;
+            let r = Rect::new((screen[0] - w) / 2.0, screen[1] - 90.0, w, font.height(theme::BODY) + 2.0 * pad);
+            out.solid(r, theme::BLACK);
+            out.shadowed_text(font, &label, (r.x + pad).round(), (r.y + pad).round(), theme::BODY, theme::INK);
+        }
+        chrome::paint_money(screen, game.profile.money, font, out);
+    }
+
+    /// Opens the map on the car; the host calls this for the map key or the pause page's Map row.
+    pub fn open(&mut self, game: &Game, screen: V) {
+        let (car, _) = car_of(game);
+        self.confirm = None;
+        self.page.open_at(car, screen, self.data.size_m);
+    }
+
+    /// Applies map input while it is open; a pick that teleports or opens a shop comes back for the host to carry out.
+    pub fn input(&mut self, ev: MapInput, game: &Game, screen: V) -> Option<MapOut> {
+        if !self.page.open {
+            if ev == MapInput::Toggle {
+                self.open(game, screen);
+            }
+            return None;
+        }
+        let known = (map::known(&self.disc, &self.data.teleports), map::known(&self.disc, &self.data.shops));
+        let pick = self.page.input(ev, screen, self.data.size_m, &known.0, &known.1)?;
+        match pick {
+            Picked::Teleport(p) => {
+                let busy = game.trace_state.delivery.get("cargo").is_some();
+                if busy && self.confirm != Some(p) {
+                    self.confirm = Some(p);
+                    return None;
+                }
+                self.page.open = false;
+                Some(MapOut::Teleport(p))
+            }
+            Picked::Shop(p) => {
+                self.page.open = false;
+                self.data.shops.iter().position(|&s| s == p).map(MapOut::Shop)
+            }
+        }
+    }
+}
+

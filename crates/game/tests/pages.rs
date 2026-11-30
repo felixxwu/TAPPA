@@ -230,3 +230,139 @@ fn dev_page_buttons_are_reachable_in_order_and_back_leaves() {
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("dev_unlock".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
 }
+
+mod menus {
+    use super::*;
+    use game::pages::menus::{Effect, Menus};
+    use game::pages::settings::AccountModel;
+
+    fn laid_out(m: &mut Menus, font: &FontMetrics) {
+        m.update();
+        for r in m.roots() {
+            m.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), font);
+        }
+    }
+
+    fn focus(m: &mut Menus, key: &str) {
+        let n = m.page.as_ref().unwrap().node(key).unwrap();
+        m.tree.focus = Some(n);
+    }
+
+    #[test]
+    fn accept_on_the_first_card_resumes_and_closes() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        assert!(m.is_open());
+        m.press(Nav::Accept);
+        assert!(!m.is_open());
+    }
+
+    #[test]
+    fn accept_opens_settings_and_back_returns_to_pause_then_closes() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        assert!(m.page.as_ref().unwrap().node("Settings").is_none());
+        m.press(Nav::Back);
+        laid_out(&mut m, &font);
+        assert!(m.page.as_ref().unwrap().node("Settings").is_some());
+        m.press(Nav::Back);
+        assert!(!m.is_open());
+    }
+
+    #[test]
+    fn reset_to_road_closes_and_asks_the_host() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Reset to road");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::ResetToRoad]);
+        assert!(!m.is_open());
+    }
+
+    #[test]
+    fn the_map_row_closes_the_menu_and_asks_the_host_to_open_the_map() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Map");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::OpenMap]);
+        assert!(!m.is_open());
+    }
+
+    #[test]
+    fn escape_opens_the_menu_and_steps_back_out_of_it() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.toggle();
+        laid_out(&mut m, &font);
+        assert!(m.is_open());
+        m.toggle();
+        assert!(!m.is_open());
+    }
+
+    #[test]
+    fn a_popup_takes_the_presses_until_it_is_answered() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Parts");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        assert!(m.is_open());
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        assert!(m.is_open());
+        assert!(m.page.as_ref().unwrap().node("Resume").is_some());
+    }
+
+    #[test]
+    fn typing_goes_into_the_focused_account_field() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "account");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "email");
+        m.press(Nav::Accept);
+        assert!(m.is_typing());
+        m.type_text("a@b");
+        m.backspace();
+        m.type_text("c");
+        assert_eq!(m.model.account.email, "a@c");
+        m.press(Nav::Accept);
+        assert!(!m.is_typing());
+    }
+
+    #[test]
+    fn account_buttons_queue_cloud_requests() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.model.account = AccountModel { email: "x@y.z".into(), ..AccountModel::default() };
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "account");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "send_link");
+        m.press(Nav::Accept);
+        assert_eq!(m.account.cmds.len(), 1);
+    }
+}

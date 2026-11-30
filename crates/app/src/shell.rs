@@ -3,23 +3,20 @@
 use game::hud::banner::Banner;
 use game::hud::chrome;
 use game::hud::dial;
-use game::hud::discovery::Discovery;
-use game::hud::map;
-use game::hud::minimap::{self, Minimap, MinimapCfg};
-use game::hud::minimap_paint::{self, MapData};
+use game::hud::live::{LiveHud, MapOut, SEEN_KEY};
 use game::hud::hud::{gear_text, Damage as HudDamage, Hud};
-use game::pages::common::{Glide, Intent, Page};
 use game::pages::loading::{self, Loading, LoadingPage};
-use game::pages::pause::{self, Pause, PauseEffect, PauseInput, PauseModel};
+use game::pages::menus::{Effect, Menus};
 use game::Game;
-use platform::input::{Button, DeviceEvent, PadButton, TouchKind};
+use platform::input::{Button, DeviceEvent, PadAxis, PadButton, TouchKind};
 use render::{FrameStats, Gpu, Renderer, UiPass};
-use ui::nav::{Action, Nav};
+use ui::nav::Action;
 use ui::{paint, DrawList, FontMetrics, Rect, Tree};
 
 const FONT: &str = "fonts/Jersey10.ttf.tapn";
 /// `GameConfig.render_height`: the UI is laid out in a frame this tall (sizes are authored at 400 and scaled by `theme::UI_SCALE`).
 const RENDER_HEIGHT: f32 = 720.0;
+const LEVEL: &str = "res://tools/levels/hafren_5km.json";
 const HUD_GAP: f32 = 18.0;
 
 /// Which full-screen UI is up besides the HUD.
@@ -48,41 +45,23 @@ pub async fn load_font(assets: &str) -> Result<FontMetrics, String> {
     Ok(font)
 }
 
-/// The live minimap's state: the level's drawable features, what the car has seen, and the last north-up picture.
-struct MinimapState {
-    data: MapData,
-    discovery: Discovery,
-    map: Minimap,
-    cfg: MinimapCfg,
-    revealed_at: Option<[f32; 2]>,
-    picture: Vec<[f32; 3]>,
-    image: Option<(Vec<u8>, u32)>,
-}
-
 pub struct Shell {
     font: FontMetrics,
     pass: UiPass,
     list: DrawList,
     tree: Tree,
-    page: Option<Page>,
     loading: Option<(Loading, LoadingPage)>,
-    pause: Pause,
+    menus: Menus,
+    stick: [i8; 2],
+    mods: [bool; 2],
     pub banner: Banner,
     hud: Hud,
-    minimap: Option<MinimapState>,
+    live: Option<LiveHud>,
+    seen: Option<serde_json::Value>,
     mouse: [f32; 2],
     window: (u32, u32),
     screen: [f32; 2],
     perf: Perf,
-    drag: Option<Drag>,
-    glide: Option<Glide>,
-}
-
-/// A pointer press on the pause page: where it began, and the card row's slide then.
-struct Drag {
-    start: [f32; 2],
-    row_x: f32,
-    moved: bool,
 }
 
 /// The P overlay, cycled off, perf page, adaptive page like `level_stats.gd`: frame times, what the renderer drew and how the terrain streams.
@@ -181,9 +160,7 @@ impl Shell {
         let font = load_font(assets).await?;
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        let mut pause = Pause::default();
-        pause.set_armed(true);
-        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), page: None, loading: None, pause, banner: Banner::default(), hud: Hud::default(), minimap: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), drag: None, glide: None })
+        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default() })
     }
 
     /// Whether the perf page is up, so the renderer should read back its draw counts.
@@ -200,7 +177,7 @@ impl Shell {
     pub fn screen(&self) -> Screen {
         if self.loading.is_some() {
             Screen::Loading
-        } else if self.pause.open {
+        } else if self.menus.is_open() {
             Screen::Pause
         } else {
             Screen::Hud
@@ -208,8 +185,8 @@ impl Shell {
     }
 
     pub fn open_pause(&mut self, game: &mut Game) {
-        self.pause.open_menu();
-        self.show_pause(game);
+        self.menus.open();
+        game.paused = self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open);
     }
 
     pub fn begin_loading(&mut self) {
@@ -224,85 +201,163 @@ impl Shell {
         self.tree = Tree::new();
     }
 
-    fn show_pause(&mut self, game: &mut Game) {
-        game.paused = self.pause.open;
-        self.glide = None;
-        self.tree = Tree::new();
-        self.page = self.pause.open.then(|| pause::build(&mut self.tree, &PauseModel::level(), "Resume"));
-    }
-
-    /// Esc and Start toggle the pause menu; arrows, WASD, the D-pad, Enter and A move and press while it is open.
+    /// Esc, Start and Backspace/East go back or open the menu; arrows, WASD, D-pad, stick, Enter, Space and A move and press; the mouse and touch click, drag and tap.
     pub fn input(&mut self, ev: &DeviceEvent, game: &mut Game) {
         if self.loading.is_some() {
             return;
         }
-        match ev {
-            DeviceEvent::Key { code, pressed: true } if code == "KeyP" => self.perf.cycle(),
+        if self.typed(ev) {
+            return;
+        }
+        if !self.menus.is_open() && self.live.is_some() {
+            if let Some(m) = crate::map_input::map_input(ev, self.logical(self.mouse)) {
+                let screen = self.screen;
+                let live = self.live.as_mut().unwrap();
+                let was_open = live.page.open;
+                match live.input(m, game, screen) {
+                    Some(MapOut::Teleport(p)) => {
+                        game.trace_state.delivery = serde_json::json!({});
+                        game.place_car_on([p[0] as f64, p[1] as f64]);
+                    }
+                    Some(MapOut::Shop(_)) => self.menus.show_notice("The shop is not available yet."),
+                    None => {}
+                }
+                game.paused = self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open);
+                if was_open || self.live.as_ref().is_some_and(|l| l.page.open) {
+                    return;
+                }
+            }
+        }
+        let fx = match ev {
+            DeviceEvent::Key { code, pressed: true } if code == "KeyP" => {
+                self.perf.cycle();
+                vec![]
+            }
             DeviceEvent::MouseMove { x, y } => {
                 self.mouse = [*x, *y];
-                self.pointer_move(self.mouse);
+                let p = self.logical(self.mouse);
+                self.menus.pointer_move(p)
             }
             DeviceEvent::MouseButton { button: Button::Left, pressed: true } if self.pause_button_hit(self.mouse) => {
                 self.open_pause(game);
                 return;
             }
-            DeviceEvent::MouseButton { button: Button::Left, pressed: true } => self.pointer_down(self.mouse),
-            DeviceEvent::MouseButton { button: Button::Left, pressed: false } => {
-                if let Some(key) = self.pointer_up(self.mouse) {
-                    let fx = self.pause.pick(&key);
-                    self.apply(fx, game);
-                }
-                return;
+            DeviceEvent::MouseButton { button: Button::Left, pressed: true } => {
+                let p = self.logical(self.mouse);
+                self.menus.pointer_down(p)
             }
-            DeviceEvent::Touch { kind: TouchKind::Move, x, y, .. } => self.pointer_move([*x, *y]),
+            DeviceEvent::MouseButton { button: Button::Left, pressed: false } => {
+                let p = self.logical(self.mouse);
+                self.menus.pointer_up(p)
+            }
+            DeviceEvent::Touch { kind: TouchKind::Move, x, y, .. } => {
+                let p = self.logical([*x, *y]);
+                self.menus.pointer_move(p)
+            }
             DeviceEvent::Touch { kind: TouchKind::Up, x, y, .. } => {
-                if let Some(key) = self.pointer_up([*x, *y]) {
-                    let fx = self.pause.pick(&key);
-                    self.apply(fx, game);
-                }
-                return;
+                let p = self.logical([*x, *y]);
+                self.menus.pointer_up(p)
             }
             DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } if self.pause_button_hit([*x, *y]) => {
                 self.open_pause(game);
                 return;
             }
-            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => self.pointer_down([*x, *y]),
+            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => {
+                let p = self.logical([*x, *y]);
+                self.menus.pointer_down(p)
+            }
+            DeviceEvent::PadAxis { axis: PadAxis::LeftX | PadAxis::LeftY, .. } => match self.stick_action(ev) {
+                Some(a) => self.menus.press(a),
+                None => vec![],
+            },
+            _ if is_toggle(ev) => self.menus.toggle(),
+            _ => match action(ev) {
+                Some(a) => self.menus.press(a),
+                None => vec![],
+            },
+        };
+        self.apply(fx, game);
+    }
+
+    /// Feeds keys to the text field being edited; Enter and Esc fall through so they end the edit.
+    fn typed(&mut self, ev: &DeviceEvent) -> bool {
+        let DeviceEvent::Key { code, pressed } = ev else { return false };
+        match code.as_str() {
+            "ShiftLeft" | "ShiftRight" => self.mods[0] = *pressed,
+            "ControlLeft" | "ControlRight" | "MetaLeft" | "MetaRight" => self.mods[1] = *pressed,
             _ => {}
         }
-        let toggle = matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Escape") || matches!(ev, DeviceEvent::PadButton { button: PadButton::Start, pressed: true, .. });
-        let intent = if toggle {
-            let fx = self.pause.input(PauseInput::Pause, false);
-            self.apply(fx, game);
-            return;
-        } else if let (Some(a), Some(page)) = (action(ev), &self.page) {
-            Nav::of(&self.tree, page.root).map(|n| {
-                let out = Nav::handle(&mut self.tree, n, a);
-                self.glide = page.glide_from(&self.tree);
-                page.intent(out)
-            })
-        } else {
-            None
+        if !self.menus.is_typing() || code == "Enter" || code == "Escape" {
+            return false;
+        }
+        if *pressed {
+            match code.as_str() {
+                "Backspace" => self.menus.backspace(),
+                "KeyV" if self.mods[1] => {
+                    if let Some(t) = platform::clipboard::get_text() {
+                        self.menus.type_text(t.trim());
+                    }
+                }
+                c => {
+                    if let Some(ch) = key_char(c, self.mods[0]) {
+                        self.menus.type_text(&ch.to_string());
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// Runs the account page's cloud requests; call once a frame with the game's save and cloud.
+    pub fn drive_cloud(&mut self, game: &mut Game, persist: &mut game::persist::Persist) {
+        game::pages::account::drive(&mut self.menus, game, persist);
+        if let Some(v) = self.seen.take() {
+            game.profile.set_setting(SEEN_KEY, v, platform::now_ms() / 1000.0);
+        }
+        game.paused |= self.live.as_ref().is_some_and(|l| l.page.open);
+    }
+
+    /// The left stick as a direction press when it crosses the half-way mark (once per push).
+    fn stick_action(&mut self, ev: &DeviceEvent) -> Option<Action> {
+        let DeviceEvent::PadAxis { axis, value, .. } = ev else { return None };
+        let (i, neg, pos) = match axis {
+            PadAxis::LeftX => (0, Action::Left, Action::Right),
+            _ => (1, Action::Up, Action::Down),
         };
-        match intent {
-            Some(Intent::Press(key)) => {
-                let fx = self.pause.pick(&key);
-                self.apply(fx, game);
-            }
-            Some(Intent::Back) => {
-                let fx = self.pause.input(PauseInput::Cancel, false);
-                self.apply(fx, game);
-            }
-            _ => {}
+        let now = if *value > 0.5 { 1 } else if *value < -0.5 { -1 } else { 0 };
+        let was = std::mem::replace(&mut self.stick[i], now);
+        match now {
+            1 if was != 1 => Some(pos),
+            -1 if was != -1 => Some(neg),
+            _ => None,
         }
     }
 
-    fn glide_tick(&mut self, dt: f32) {
-        let (Some(g), Some(page)) = (&mut self.glide, &self.page) else { return };
-        let (x, done) = g.step(dt);
-        page.set_row_x(&mut self.tree, x);
-        if done {
-            self.glide = None;
+    fn apply(&mut self, fx: Vec<Effect>, game: &mut Game) {
+        for e in fx {
+            match e {
+                Effect::ResetToRoad => game.reset_to_road(),
+                Effect::OpenMap => {
+                    let screen = self.screen;
+                    if let Some(l) = &mut self.live {
+                        l.open(game, screen);
+                    }
+                }
+                Effect::Master(v) => {
+                    game.audio.set_master_volume(v as f64);
+                }
+                Effect::Music(v) => {
+                    game.audio.set_music_volume(v as f64);
+                }
+                Effect::Camera(m) => {
+                    if let Some(c) = game.cameras.as_mut() {
+                        c.set_mode(m);
+                    }
+                }
+                Effect::Fps(_) | Effect::Scheme(_) | Effect::Tune(_) | Effect::WipeProgress => {}
+            }
         }
+        game.paused = self.menus.is_open();
     }
 
     fn logical(&self, p: [f32; 2]) -> [f32; 2] {
@@ -310,61 +365,10 @@ impl Shell {
         [p[0] * k, p[1] * k]
     }
 
-    /// A press on the open pause page starts a drag of the card row.
-    fn pointer_down(&mut self, p: [f32; 2]) {
-        self.drag = None;
-        self.glide = None;
-        if let (true, Some(page)) = (self.pause.open, &self.page) {
-            self.drag = Some(Drag { start: self.logical(p), row_x: page.row_x(&self.tree), moved: false });
-        }
-    }
-
-    fn pointer_move(&mut self, p: [f32; 2]) {
-        let at = self.logical(p);
-        let (Some(d), Some(page)) = (&mut self.drag, &self.page) else { return };
-        let dx = at[0] - d.start[0];
-        if d.moved || dx.abs() > 4.0 {
-            d.moved = true;
-            page.set_row_x(&mut self.tree, d.row_x + dx);
-        }
-    }
-
-    /// A release ends the drag and snaps to a card; a release that never moved is a tap: it centres the card, or presses the centred one. Returns the card key to press.
-    fn pointer_up(&mut self, p: [f32; 2]) -> Option<String> {
-        let (d, page) = (self.drag.take()?, self.page.as_ref()?);
-        let selected = page.selected_card(&self.tree);
-        if d.moved {
-            let x = page.row_x(&self.tree);
-            page.end_drag(&mut self.tree, selected.unwrap_or(0), x);
-            self.glide = page.glide_from(&self.tree);
-            return None;
-        }
-        let i = page.card_at(&self.tree, self.logical(p))?;
-        if Some(i) == selected {
-            let f = self.tree.focus?;
-            return page.keys.iter().find(|(n, _)| *n == f).map(|(_, k)| k.clone());
-        }
-        page.select_card(&mut self.tree, i);
-        self.glide = page.glide_from(&self.tree);
-        None
-    }
-
     /// Whether window-pixel point `p` is on the drive screen's pause button (the menu being closed).
     pub fn pause_button_hit(&self, p: [f32; 2]) -> bool {
         let k = self.screen[0] / self.window.0.max(1) as f32;
-        !self.pause.open && self.loading.is_none() && chrome::pause_button(self.screen).contains([p[0] * k, p[1] * k])
-    }
-
-    /// Settings, photo mode and the extra pages have no native page yet, so they leave the menu where it is.
-    fn apply(&mut self, fx: PauseEffect, game: &mut Game) {
-        match fx {
-            PauseEffect::ShowSettings => {
-                self.pause.leave_settings();
-            }
-            PauseEffect::PhotoMode | PauseEffect::Extra(_) => self.pause.returned(),
-            _ => {}
-        }
-        self.show_pause(game);
+        !self.menus.is_open() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && chrome::pause_button(self.screen).contains([p[0] * k, p[1] * k])
     }
 
     /// The real window's pixel size, which pointer positions are in.
@@ -385,15 +389,14 @@ impl Shell {
             let root = p.page.root;
             self.paint_tree(root, screen);
         } else {
-            self.glide_tick(dt);
+            self.menus.glide_tick(dt);
             if let Some(g) = game {
                 self.paint_hud(g, screen, dt, seconds);
             }
-            if let Some(root) = self.page.as_ref().map(|p| p.root) {
-                if let Some(n) = Nav::of(&self.tree, root) {
-                    Nav::update(&mut self.tree, n);
-                }
-                self.paint_tree(root, screen);
+            self.menus.update();
+            for root in self.menus.roots() {
+                self.menus.tree.layout(root, Rect::new(0.0, 0.0, screen[0], screen[1]), &self.font);
+                paint(&self.menus.tree, root, &self.font, &mut self.list);
             }
         }
         if self.perf.page != PerfPage::Off {
@@ -402,7 +405,7 @@ impl Shell {
                 self.list.shadowed_text(&self.font, line, 4.0, 4.0 + i as f32 * step, 1, ui::theme::GREEN);
             }
         }
-        if let Some((rgba, d)) = self.minimap.as_ref().and_then(|m| m.image.as_ref()) {
+        if let Some((rgba, d)) = self.live.as_ref().and_then(|m| m.image.as_ref()) {
             self.pass.set_image(&gpu.device, &gpu.queue, *d, *d, rgba);
         }
         self.pass.prepare(&gpu.device, &gpu.queue, &self.list.quads, screen);
@@ -438,32 +441,27 @@ impl Shell {
         }
         self.banner.tick(dt);
         self.banner.paint(screen, &self.font, &mut self.list);
-        chrome::paint_pause_button(screen, &mut self.list);
-        if self.pause.open {
+        if self.live.is_none() {
+            self.live = LiveHud::new(game);
+            if let Some(l) = &mut self.live {
+                l.load_save(game.profile.get_setting(SEEN_KEY).unwrap_or(&serde_json::Value::Null), LEVEL);
+            }
+        }
+        let Some(live) = &mut self.live else { return };
+        if let Some((t, s)) = live.update(game, dt) {
+            self.banner.show(&t, &s);
+        }
+        if self.seen.is_none() {
+            self.seen = live.take_save(LEVEL);
+        }
+        if !live.page.open {
+            chrome::paint_pause_button(screen, &mut self.list);
+        }
+        if self.menus.is_open() {
             chrome::paint_money(screen, game.profile.money, &self.font, &mut self.list);
         } else {
-            self.paint_minimap(game, screen);
+            live.paint(game, screen, &self.font, &mut self.list);
         }
-    }
-
-    /// The round minimap: the picture is repainted when the car has moved far enough, the heading-up image every frame.
-    fn paint_minimap(&mut self, game: &Game, screen: [f32; 2]) {
-        let (Some(level), Some(streamer)) = (&game.level, &game.streamer) else { return };
-        let st = self.minimap.get_or_insert_with(|| {
-            let raw = &streamer.terrain.bake.raw;
-            let data = MapData::new(raw, &level.json, &level.cover);
-            MinimapState { discovery: Discovery::new(data.size_m as f64, map::REVEAL_CELL_M), data, map: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, picture: vec![], image: None }
-        });
-        let t = &game.car.vehicle.transform;
-        let (pos, fwd) = ([t.origin.x as f32, t.origin.z as f32], [-t.basis.column(2).x as f32, -t.basis.column(2).z as f32]);
-        map::reveal_at_car(&mut st.discovery, &mut st.revealed_at, pos);
-        let d = minimap::home_rect(screen, st.cfg.size_frac, HUD_GAP)[2];
-        let frame = st.map.refresh(&st.cfg, pos, fwd, false);
-        if frame.redraw {
-            st.picture = minimap_paint::paint_picture(&st.data, Some(&st.discovery), &st.cfg, &frame, pos, d, &[]);
-        }
-        st.image = Some((minimap_paint::warp(&st.picture, &st.cfg, &frame, d as usize), d as u32));
-        chrome::paint_minimap(screen, &mut self.list);
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -477,6 +475,33 @@ impl Shell {
         renderer.draw_over(&mut enc, &mut |p| self.draw(p));
         gpu.queue.submit([enc.finish()]);
     }
+}
+
+fn key_char(code: &str, shift: bool) -> Option<char> {
+    let c = if let Some(l) = code.strip_prefix("Key") {
+        let l = l.chars().next()?.to_ascii_lowercase();
+        if shift { l.to_ascii_uppercase() } else { l }
+    } else if let Some(d) = code.strip_prefix("Digit") {
+        let d = d.chars().next()?;
+        if shift { ")!@#$%^&*(".chars().nth(d.to_digit(10)? as usize)? } else { d }
+    } else {
+        match (code, shift) {
+            ("Period", false) => '.',
+            ("Comma", false) => ',',
+            ("Minus", false) => '-',
+            ("Minus", true) => '_',
+            ("Equal", false) => '=',
+            ("Equal", true) => '+',
+            ("Slash", false) => '/',
+            ("Space", _) => ' ',
+            _ => return None,
+        }
+    };
+    Some(c)
+}
+
+fn is_toggle(ev: &DeviceEvent) -> bool {
+    matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Escape") || matches!(ev, DeviceEvent::PadButton { button: PadButton::Start, pressed: true, .. })
 }
 
 fn action(ev: &DeviceEvent) -> Option<Action> {
@@ -506,6 +531,23 @@ fn action(ev: &DeviceEvent) -> Option<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_type_letters_digits_and_the_at_sign() {
+        assert_eq!(key_char("KeyA", false), Some('a'));
+        assert_eq!(key_char("KeyA", true), Some('A'));
+        assert_eq!(key_char("Digit2", true), Some('@'));
+        assert_eq!(key_char("Digit7", false), Some('7'));
+        assert_eq!(key_char("Enter", false), None);
+    }
+
+    #[test]
+    fn escape_and_start_toggle_but_enter_does_not() {
+        let key = |c: &str| DeviceEvent::Key { code: c.into(), pressed: true };
+        assert!(is_toggle(&key("Escape")));
+        assert!(is_toggle(&DeviceEvent::PadButton { pad: 0, button: PadButton::Start, pressed: true }));
+        assert!(!is_toggle(&key("Enter")));
+    }
 
     #[test]
     fn keys_and_pad_map_to_the_same_actions() {

@@ -10,3 +10,6 @@ pub mod map;
 pub mod minimap;
 pub mod minimap_paint;
 pub mod route_arrow;
+pub mod map_page;
+pub mod nav;
+pub mod live;

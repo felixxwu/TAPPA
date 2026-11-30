@@ -1,0 +1,509 @@
+//! The menu controller: which page is up (pause, settings, garage, tune, a popup over any), and what each press on it does.
+
+use super::common::{Glide, Intent, Page};
+use super::confirm::{self, Action as PopupAction, ConfirmSpec};
+use super::garage::{self, CarRow};
+use super::pause::{self, Pause, PauseEffect, PauseModel};
+use super::account::{self, Cmd, Driver};
+use super::conflict;
+use super::settings::{self, AccountModel, Settings, SettingsModel, SettingsPage};
+use super::tuning;
+use ui::layout::{Kind, NodeId};
+use ui::nav::{self, Action, Nav};
+use ui::Tree;
+
+/// What the host must apply after a press; the menus own their own state, the game owns the rest.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    ResetToRoad,
+    OpenMap,
+    Master(f32),
+    Music(f32),
+    Fps(i64),
+    Camera(i64),
+    Scheme(i64),
+    Tune([f32; 3]),
+    WipeProgress,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum View {
+    Pause,
+    Settings,
+    Garage,
+    Tune,
+}
+
+struct Drag {
+    start: [f32; 2],
+    row_x: f32,
+    moved: bool,
+}
+
+pub struct Menus {
+    pub tree: Tree,
+    pub page: Option<Page>,
+    pub pause: Pause,
+    pub settings: Settings,
+    pub model: SettingsModel,
+    pub tune: [f32; 3],
+    pub cars: Vec<CarRow>,
+    pub glide: Option<Glide>,
+    pub account: Driver,
+    popup: Option<(Page, ConfirmSpec)>,
+    view: View,
+    drag: Option<Drag>,
+    pressed: Option<NodeId>,
+}
+
+impl Default for Menus {
+    fn default() -> Self {
+        let mut pause = Pause::default();
+        pause.set_armed(true);
+        Menus { tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, pressed: None }
+    }
+}
+
+fn notice(body: &str) -> ConfirmSpec {
+    ConfirmSpec { title: "Not available yet".into(), body: body.into(), actions: vec![PopupAction::new("OK", "ok")], default_index: 0, back_index: 0 }
+}
+
+impl Menus {
+    pub fn is_open(&self) -> bool {
+        self.pause.open
+    }
+
+    pub fn open(&mut self) {
+        if self.pause.open_menu() == PauseEffect::Open {
+            self.view = View::Pause;
+            self.popup = None;
+            self.show(None);
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.pause.resume();
+        self.popup = None;
+        self.page = None;
+        self.glide = None;
+        self.drag = None;
+        self.tree = Tree::new();
+    }
+
+    /// The page that takes presses: the popup if one is up, else the main page.
+    fn top(&self) -> Option<&Page> {
+        self.popup.as_ref().map(|p| &p.0).or(self.page.as_ref())
+    }
+
+    /// Rebuilds the tree for the current view; the cursor lands on `focus` (a page key) when it still exists.
+    fn show(&mut self, focus: Option<&str>) {
+        self.tree = Tree::new();
+        self.glide = None;
+        self.drag = None;
+        self.pressed = None;
+        let page = match self.view {
+            View::Pause => pause::build(&mut self.tree, &PauseModel::level(), &self.pause.return_card),
+            View::Settings => settings::build(&mut self.tree, self.settings.page, &self.model),
+            View::Garage => garage::build(&mut self.tree, &self.cars),
+            View::Tune => tuning::build(&mut self.tree, self.tune),
+        };
+        if let Some(spec) = self.popup.as_ref().map(|p| p.1.clone()) {
+            self.popup = Some((confirm::build(&mut self.tree, &spec), spec));
+        }
+        for i in 0..self.tree.navs.len() {
+            Nav::update(&mut self.tree, i);
+        }
+        if let (Some(k), None) = (focus, &self.popup) {
+            if let Some(n) = page.node(k) {
+                nav::focus_grab(&mut self.tree, n);
+            }
+        }
+        self.page = Some(page);
+    }
+
+    /// Esc or Start: opens the menu from the drive screen, else steps back like Back does.
+    pub fn toggle(&mut self) -> Vec<Effect> {
+        if self.is_open() {
+            self.press(Action::Back)
+        } else {
+            self.open();
+            vec![]
+        }
+    }
+
+    /// One direction, accept or back press.
+    pub fn press(&mut self, a: Action) -> Vec<Effect> {
+        if a == Action::Accept && self.is_typing() {
+            self.tree.editing = false;
+            return vec![];
+        }
+        let Some(root) = self.top().map(|p| p.root) else { return vec![] };
+        let Some(n) = Nav::of(&self.tree, root) else { return vec![] };
+        let out = Nav::handle(&mut self.tree, n, a);
+        let intent = self.top().map_or(Intent::None, |p| p.intent(out));
+        if matches!(out, nav::Outcome::Moved(_)) {
+            if let Some(page) = &self.page {
+                if self.popup.is_none() {
+                    self.glide = page.glide_from(&self.tree);
+                }
+            }
+        }
+        self.run(intent)
+    }
+
+    fn run(&mut self, intent: Intent) -> Vec<Effect> {
+        match intent {
+            Intent::None => vec![],
+            Intent::Press(key) if self.popup.is_some() => self.popup_key(&key),
+            Intent::Back => self.back(),
+            Intent::Press(key) => self.page_key(&key),
+            Intent::Set(key, v) => self.set(&key, v),
+        }
+    }
+
+    fn back(&mut self) -> Vec<Effect> {
+        match self.view {
+            View::Pause => self.close_effects(),
+            View::Settings => {
+                if !self.settings.go_back() {
+                    self.pause.leave_settings();
+                    self.view = View::Pause;
+                }
+                self.show(None);
+                vec![]
+            }
+            View::Garage | View::Tune => {
+                self.pause.return_card = if self.view == View::Garage { "Garage" } else { "Tune car" }.into();
+                self.view = View::Pause;
+                self.show(None);
+                vec![]
+            }
+        }
+    }
+
+    fn close_effects(&mut self) -> Vec<Effect> {
+        self.close();
+        vec![]
+    }
+
+    fn popup_key(&mut self, key: &str) -> Vec<Effect> {
+        self.popup = None;
+        self.show(None);
+        let cmd = match key {
+            "wipe" => {
+                self.account.cmds.push(Cmd::Wipe);
+                return vec![Effect::WipeProgress];
+            }
+            "later" => Cmd::Later,
+            "use_cloud" => Cmd::UseCloud,
+            "keep_local" => Cmd::KeepLocal,
+            "delete_yes" => Cmd::StartDelete,
+            _ => return vec![],
+        };
+        self.account.cmds.push(cmd);
+        vec![]
+    }
+
+    /// Puts the cloud's two diverged saves in front of the player, opening the menu if it is closed.
+    pub fn show_conflict(&mut self, s: &conflict::Summary) {
+        self.open();
+        self.open_popup(conflict::spec(s));
+    }
+
+    pub fn show_notice(&mut self, body: &str) {
+        self.open();
+        self.open_popup(notice(body));
+    }
+
+    /// Takes the cloud's current state for the account page, rebuilding it only when something shown changed.
+    pub fn set_account(&mut self, a: AccountModel) {
+        let a = AccountModel { email: std::mem::take(&mut self.model.account.email), code: std::mem::take(&mut self.model.account.code), ..a };
+        if a == self.model.account {
+            return;
+        }
+        self.model.account = a;
+        if self.is_open() && self.view == View::Settings && self.settings.page == SettingsPage::Account {
+            let focus = self.focused_key();
+            self.show(focus.as_deref());
+        }
+    }
+
+    fn focused_key(&self) -> Option<String> {
+        let f = self.tree.focus?;
+        self.page.as_ref()?.keys.iter().find(|(n, _)| *n == f).map(|(_, k)| k.clone())
+    }
+
+    pub fn is_typing(&self) -> bool {
+        self.tree.is_text_editing()
+    }
+
+    fn edit_text(&mut self, f: impl FnOnce(&mut String)) {
+        let (Some(n), Some(key)) = (self.tree.focus, self.focused_key()) else { return };
+        let field = match key.as_str() {
+            "email" => &mut self.model.account.email,
+            "code" => &mut self.model.account.code,
+            _ => return,
+        };
+        f(field);
+        let text = field.clone();
+        self.tree.set_text(n, &text);
+    }
+
+    pub fn type_text(&mut self, text: &str) {
+        self.edit_text(|s| s.push_str(text));
+    }
+
+    pub fn backspace(&mut self) {
+        self.edit_text(|s| {
+            s.pop();
+        });
+    }
+
+    fn account_key(&mut self, key: &str) -> Vec<Effect> {
+        let a = &self.model.account;
+        let cmd = match key {
+            "send_link" => Cmd::SendLink(a.email.trim().to_string()),
+            "sign_in" => Cmd::SignIn(a.code.trim().to_string(), a.email.trim().to_string()),
+            "sync" => Cmd::SyncNow,
+            "sign_out" => Cmd::SignOut,
+            "confirm_delete" => Cmd::ConfirmDelete(a.code.trim().to_string()),
+            "cancel_delete" => Cmd::CancelDelete,
+            "conflict" => Cmd::ShowConflict,
+            "delete" => {
+                self.open_popup(account::delete_confirm());
+                return vec![];
+            }
+            _ => return vec![],
+        };
+        self.account.cmds.push(cmd);
+        vec![]
+    }
+
+    fn open_popup(&mut self, spec: ConfirmSpec) {
+        self.popup = Some((Page::new(0), spec));
+        self.show(None);
+    }
+
+    fn page_key(&mut self, key: &str) -> Vec<Effect> {
+        match self.view {
+            View::Pause => self.pause_key(key),
+            View::Settings => self.settings_key(key),
+            View::Garage => vec![],
+            View::Tune => match key {
+                "back" => self.back(),
+                "reset" => {
+                    self.tune = [0.0; 3];
+                    self.show(Some("reset"));
+                    vec![Effect::Tune(self.tune)]
+                }
+                _ => vec![],
+            },
+        }
+    }
+
+    fn pause_key(&mut self, key: &str) -> Vec<Effect> {
+        match key {
+            "Resume" => self.close_effects(),
+            "Reset to road" => {
+                self.close();
+                vec![Effect::ResetToRoad]
+            }
+            "Map" => {
+                self.close();
+                vec![Effect::OpenMap]
+            }
+            "Settings" => {
+                self.pause.pick(key);
+                self.settings.page = SettingsPage::List;
+                self.view = View::Settings;
+                self.show(None);
+                vec![]
+            }
+            "Garage" => {
+                self.view = View::Garage;
+                self.show(None);
+                vec![]
+            }
+            "Tune car" => {
+                self.view = View::Tune;
+                self.show(None);
+                vec![]
+            }
+            other => {
+                self.pause.return_card = other.into();
+                let what = match other {
+                    "Map" => "The map page",
+                    "Parts" => "The parts shop",
+                    _ => "Photo mode",
+                };
+                self.notice(&format!("{what} is not built yet."))
+            }
+        }
+    }
+
+    fn notice(&mut self, body: &str) -> Vec<Effect> {
+        self.open_popup(notice(body));
+        vec![]
+    }
+
+    fn settings_key(&mut self, key: &str) -> Vec<Effect> {
+        if key == "back" {
+            return self.back();
+        }
+        if let Some(v) = key.strip_prefix("option:").and_then(|v| v.parse::<i64>().ok()) {
+            let fx = match self.settings.page {
+                SettingsPage::Display => {
+                    self.model.fps = v;
+                    Effect::Fps(v)
+                }
+                SettingsPage::Camera => {
+                    self.model.camera = v;
+                    Effect::Camera(v)
+                }
+                _ => {
+                    self.model.scheme = v;
+                    Effect::Scheme(v)
+                }
+            };
+            self.show(Some(key));
+            return vec![fx];
+        }
+        match key {
+            "wipe" => {
+                self.open_popup(confirm::wipe_progress(settings::RESET_WARNING));
+                vec![]
+            }
+            "dev_teleport" => {
+                self.model.teleport_anywhere = !self.model.teleport_anywhere;
+                self.show(Some(key));
+                vec![]
+            }
+            k if settings::CATEGORIES.iter().any(|(c, _)| *c == k) || k == "dev" => {
+                self.settings.open(k);
+                self.show(None);
+                vec![]
+            }
+            "email" | "code" | "send_link" | "sign_in" | "sync" | "sign_out" | "delete" | "confirm_delete" | "cancel_delete" | "conflict" if self.settings.page == SettingsPage::Account => self.account_key(key),
+            _ => self.notice("Rebinding keys and the dev actions are not built yet."),
+        }
+    }
+
+    fn set(&mut self, key: &str, v: f32) -> Vec<Effect> {
+        let fx = match (self.view, key) {
+            (View::Settings, "master") => {
+                self.model.master = v;
+                Effect::Master(v)
+            }
+            (View::Settings, "music") => {
+                self.model.music = v;
+                Effect::Music(v)
+            }
+            (View::Tune, k) => {
+                let Some(i) = tuning::AXES.iter().position(|a| a.key == k) else { return vec![] };
+                self.tune[i] = v;
+                Effect::Tune(self.tune)
+            }
+            _ => return vec![],
+        };
+        self.show(Some(key));
+        vec![fx]
+    }
+
+    /// The widget under `p` (logical pixels) that can take the cursor, topmost first.
+    fn hit(&self, p: [f32; 2]) -> Option<NodeId> {
+        let root = self.top()?.root;
+        self.tree.descendants(root).into_iter().rev().find(|&i| nav::is_focusable(&self.tree, i) && self.tree.n(i).rect.contains(p))
+    }
+
+    /// A press: starts a card drag on a card page, else puts the cursor on the widget under `p` (a slider also jumps to `p`).
+    pub fn pointer_down(&mut self, p: [f32; 2]) -> Vec<Effect> {
+        self.drag = None;
+        self.glide = None;
+        self.pressed = None;
+        if self.popup.is_none() {
+            if let Some(page) = self.page.as_ref().filter(|pg| pg.carousel.is_some()) {
+                self.drag = Some(Drag { start: p, row_x: page.row_x(&self.tree), moved: false });
+                return vec![];
+            }
+        }
+        let Some(n) = self.hit(p) else { return vec![] };
+        self.tree.focus = Some(n);
+        self.tree.editing = false;
+        self.pressed = Some(n);
+        self.slide_to(n, p)
+    }
+
+    fn slide_to(&mut self, n: NodeId, p: [f32; 2]) -> Vec<Effect> {
+        let rect = self.tree.n(n).rect;
+        let Kind::Slider { min, max, step, editable: true, .. } = self.tree.n(n).kind else { return vec![] };
+        let t = ((p[0] - rect.x) / rect.w.max(1.0)).clamp(0.0, 1.0);
+        let mut v = min + (max - min) * t;
+        if step > 0.0 {
+            v = (min + ((v - min) / step).round() * step).clamp(min, max);
+        }
+        let Some(key) = self.top().and_then(|pg| pg.keys.iter().find(|(i, _)| *i == n).map(|(_, k)| k.clone())) else { return vec![] };
+        self.set(&key, v)
+    }
+
+    pub fn pointer_move(&mut self, p: [f32; 2]) -> Vec<Effect> {
+        if let (Some(d), Some(page)) = (&mut self.drag, &self.page) {
+            let dx = p[0] - d.start[0];
+            if d.moved || dx.abs() > 4.0 {
+                d.moved = true;
+                page.set_row_x(&mut self.tree, d.row_x + dx);
+            }
+            return vec![];
+        }
+        match self.pressed {
+            Some(n) if matches!(self.tree.n(n).kind, Kind::Slider { .. }) && self.tree.focus == Some(n) => self.slide_to(n, p),
+            _ => vec![],
+        }
+    }
+
+    /// A release: ends a card drag (snapping to a card), presses the card or button that was tapped.
+    pub fn pointer_up(&mut self, p: [f32; 2]) -> Vec<Effect> {
+        if let Some(d) = self.drag.take() {
+            let Some(page) = &self.page else { return vec![] };
+            let selected = page.selected_card(&self.tree);
+            if d.moved {
+                let x = page.row_x(&self.tree);
+                page.end_drag(&mut self.tree, selected.unwrap_or(0), x);
+                self.glide = page.glide_from(&self.tree);
+                return vec![];
+            }
+            let Some(i) = page.card_at(&self.tree, p) else { return vec![] };
+            if Some(i) == selected {
+                return self.press(Action::Accept);
+            }
+            page.select_card(&mut self.tree, i);
+            self.glide = page.glide_from(&self.tree);
+            return vec![];
+        }
+        let Some(n) = self.pressed.take() else { return vec![] };
+        if self.hit(p) == Some(n) && matches!(self.tree.n(n).kind, Kind::Button { .. }) {
+            return self.press(Action::Accept);
+        }
+        vec![]
+    }
+
+    /// Steps the card row's slide.
+    pub fn glide_tick(&mut self, dt: f32) {
+        let (Some(g), Some(page)) = (&mut self.glide, &self.page) else { return };
+        let (x, done) = g.step(dt);
+        page.set_row_x(&mut self.tree, x);
+        if done {
+            self.glide = None;
+        }
+    }
+
+    /// Once per frame: the opening cursor grabs of every page in the tree.
+    pub fn update(&mut self) {
+        for i in 0..self.tree.navs.len() {
+            Nav::update(&mut self.tree, i);
+        }
+    }
+
+    pub fn roots(&self) -> Vec<NodeId> {
+        self.page.iter().map(|p| p.root).chain(self.popup.iter().map(|p| p.0.root)).collect()
+    }
+}

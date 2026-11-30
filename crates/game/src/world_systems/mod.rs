@@ -296,7 +296,7 @@ impl Game {
     }
 
     /// `LevelView.place_car_on`: the ground around `p` is built before the car lands there.
-    fn place_car_on(&mut self, p: [f64; 2]) {
+    pub fn place_car_on(&mut self, p: [f64; 2]) {
         if let Some(s) = self.streamer.as_mut() {
             s.settle(p, [0.0, 0.0], self.tick_no * crate::load::TICK_US);
         }

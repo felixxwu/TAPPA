@@ -115,11 +115,27 @@ pub struct SettingsModel {
     pub dev_weather: String,
     pub dev_rally: String,
     pub teleport_anywhere: bool,
+    pub account: AccountModel,
+}
+
+/// What the account page shows and what the player has typed into it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AccountModel {
+    pub signed_in: bool,
+    pub label: String,
+    pub status: String,
+    pub conflict: bool,
+    pub deleting: bool,
+    pub needs_code: bool,
+    pub email: String,
+    pub code: String,
+    pub message: String,
+    pub busy: bool,
 }
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { master: 1.0, music: 0.45, fps: 60, camera: 0, scheme: 1, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), teleport_anywhere: false }
+        SettingsModel { master: 1.0, music: 0.45, fps: 60, camera: 0, scheme: 1, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), teleport_anywhere: false, account: AccountModel::default() }
     }
 }
 
@@ -235,7 +251,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             }
         }
         SettingsPage::Account => {
-            heading(tree, page_box, "Not built yet", None);
+            account_page(tree, &mut page, page_box, &m.account, &mut order);
         }
     }
     let back = back_button(tree, col, "< Back");
@@ -244,6 +260,61 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
     order.push(vec![back]);
     Nav::attach(tree, root, Opts { first, has_back: true, no_grab: false, order });
     page
+}
+
+fn field(tree: &mut Tree, page: &mut Page, parent: NodeId, key: &str, text: &str, order: &mut Vec<Vec<NodeId>>) {
+    let f = tree.add(Some(parent), Kind::TextField { text: text.to_string() });
+    tree.m(f).min = [0.0, theme::MENU_ROW_H as f32];
+    page.key(f, key);
+    order.push(vec![f]);
+}
+
+fn action(tree: &mut Tree, page: &mut Page, parent: NodeId, text: &str, key: &str, order: &mut Vec<Vec<NodeId>>) {
+    let b = back_button(tree, parent, text);
+    page.key(b, key);
+    order.push(vec![b]);
+}
+
+fn account_page(tree: &mut Tree, page: &mut Page, parent: NodeId, a: &AccountModel, order: &mut Vec<Vec<NodeId>>) {
+    if a.deleting {
+        heading(tree, parent, "Delete account", Some("Your cloud save and sign-in are removed for good."));
+        if a.needs_code {
+            tree.label(parent, "Enter the code from the email we just sent.", Role::Dim);
+        }
+    } else if a.signed_in {
+        heading(tree, parent, "Account", Some(&a.label));
+    } else {
+        heading(tree, parent, "Account", Some("Sign in to keep your progress in the cloud."));
+    }
+    if !a.status.is_empty() {
+        tree.label(parent, &a.status, Role::Dim);
+    }
+    if !a.message.is_empty() {
+        tree.label(parent, &a.message, Role::Ink);
+    }
+    if a.busy {
+        tree.label(parent, "Working...", Role::Dim);
+        return;
+    }
+    if a.deleting {
+        if a.needs_code {
+            field(tree, page, parent, "code", &a.code, order);
+            action(tree, page, parent, "Delete account", "confirm_delete", order);
+        }
+        action(tree, page, parent, "Cancel", "cancel_delete", order);
+    } else if a.signed_in {
+        if a.conflict {
+            action(tree, page, parent, "Resolve sync conflict", "conflict", order);
+        }
+        action(tree, page, parent, "Sync now", "sync", order);
+        action(tree, page, parent, "Sign out", "sign_out", order);
+        action(tree, page, parent, "Delete account", "delete", order);
+    } else {
+        field(tree, page, parent, "email", &a.email, order);
+        action(tree, page, parent, "Email me a sign-in link", "send_link", order);
+        field(tree, page, parent, "code", &a.code, order);
+        action(tree, page, parent, "Sign in", "sign_in", order);
+    }
 }
 
 fn heading(tree: &mut Tree, parent: NodeId, title: &str, sub: Option<&str>) {
@@ -378,6 +449,9 @@ pub fn build_camera(tree: &mut Tree) -> NodeId {
 }
 pub fn build_schemes(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Schemes, &SettingsModel::default()).root
+}
+pub fn build_account(tree: &mut Tree) -> NodeId {
+    build(tree, SettingsPage::Account, &SettingsModel::default()).root
 }
 pub fn build_reset(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Reset, &SettingsModel::default()).root

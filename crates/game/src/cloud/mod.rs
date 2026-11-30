@@ -98,6 +98,14 @@ impl Cloud {
         }
     }
 
+    /// A sign-in link, or a page query holding its `oobCode`, reached the app (an app link, or the web page's own URL); anything else is ignored.
+    pub fn open_link(&mut self, url: &str) {
+        if url.contains("oobCode=") {
+            let (core, code) = (self.core.clone(), auth::code_from(url));
+            drop(self.tasks.spawn(async move { core.finish_link_from_page(code).await }));
+        }
+    }
+
     /// The app came back to the foreground.
     pub fn resume(&mut self) {
         if self.core.auth.is_signed_in() {

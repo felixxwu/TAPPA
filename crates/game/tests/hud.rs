@@ -1,4 +1,6 @@
-use game::hud::banner::Banner;
+use game::hud::banner::{Banner, DeliveryWatch};
+use game::hud::map_page::{MapInput, MapPage, Picked};
+use game::hud::route_arrow::{corners, fill_triangle, project};
 use game::hud::codec::{base64_decode, base64_encode, zlib_inflate, zlib_store};
 use game::hud::dial;
 use game::hud::discovery::Discovery;
@@ -251,4 +253,111 @@ fn damage_drives_the_rim_flash_and_cooling_warning() {
     assert!(h.dial.hp < 0.0);
     h.update_damage(None, true, 0.3, 0.1);
     assert!(h.dial.temp < 0.0 && h.cooling_text.is_empty());
+}
+
+#[test]
+fn delivery_watch_announces_start_finish_and_loss() {
+    let mut w = DeliveryWatch::default();
+    let job = json!({"cargo": "Logs", "to": "Harbour"});
+    assert_eq!(w.update(&json!({}), 0, 100.0), None);
+    let (title, sub) = w.update(&job, 0, 100.0).unwrap();
+    assert_eq!(title, "Delivery started");
+    assert!(sub.contains("logs") && sub.contains("Harbour"));
+    assert_eq!(w.update(&job, 0, 100.0), None);
+    assert_eq!(w.update(&json!({}), 50, 100.0).unwrap().0, "Delivery complete");
+    w.update(&job, 50, 100.0);
+    assert_eq!(w.update(&json!({}), 50, 40.0).unwrap().0, "Cargo destroyed");
+}
+
+#[test]
+fn delivery_watch_stays_quiet_on_the_first_look() {
+    let mut w = DeliveryWatch::default();
+    assert_eq!(w.update(&json!({"cargo": "Logs", "to": "x"}), 0, 100.0), None);
+}
+
+#[test]
+fn arrow_faces_the_eye_and_projects_in_front_only() {
+    let pts = corners([0.0, 0.0, -10.0], [1.0, 0.0], [0.0, 5.0, 0.0]);
+    assert!(pts.iter().all(|p| p.iter().all(|v| v.is_finite())));
+    let basis = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let mid = project(basis, [0.0; 3], 60.0, [800.0, 600.0], [0.0, 0.0, -10.0]).unwrap();
+    assert!((mid[0] - 400.0).abs() < 1e-3 && (mid[1] - 300.0).abs() < 1e-3);
+    let right = project(basis, [0.0; 3], 60.0, [800.0, 600.0], [2.0, 0.0, -10.0]).unwrap();
+    assert!(right[0] > mid[0]);
+    assert_eq!(project(basis, [0.0; 3], 60.0, [800.0, 600.0], [0.0, 0.0, 10.0]), None);
+}
+
+#[test]
+fn filled_triangle_covers_its_area_with_rows() {
+    let mut out = DrawList::default();
+    fill_triangle(&mut out, [[0.0, 0.0], [20.0, 0.0], [0.0, 20.0]], theme::INK);
+    assert!(out.quads.len() >= 15);
+    let mut none = DrawList::default();
+    fill_triangle(&mut none, [[0.0, 0.0], [10.0, 10.0], [20.0, 20.0]], theme::INK);
+    assert!(none.quads.is_empty());
+}
+
+const SCREEN: [f32; 2] = [1280.0, 720.0];
+const LEVEL_M: f32 = 4000.0;
+
+fn open_map() -> MapPage {
+    let mut m = MapPage::default();
+    m.open_at([100.0, -50.0], SCREEN, LEVEL_M);
+    m
+}
+
+#[test]
+fn map_opens_on_the_car_and_toggles_closed() {
+    let mut m = open_map();
+    assert!(m.open && m.center == [100.0, -50.0]);
+    assert!(m.zoom > 0.0);
+    m.input(MapInput::Toggle, SCREEN, LEVEL_M, &[], &[]);
+    assert!(!m.open);
+}
+
+#[test]
+fn map_wheel_zoom_keeps_the_spot_under_the_cursor() {
+    let mut m = open_map();
+    let at = [900.0, 200.0];
+    let before = m.view(SCREEN, LEVEL_M).to_world(at);
+    m.input(MapInput::Wheel { dy: -1.0, at }, SCREEN, LEVEL_M, &[], &[]);
+    let after = m.view(SCREEN, LEVEL_M).to_world(at);
+    assert!((before[0] - after[0]).abs() < 0.01 && (before[1] - after[1]).abs() < 0.01);
+}
+
+#[test]
+fn map_zoom_stays_in_range() {
+    let mut m = open_map();
+    let fit = m.view(SCREEN, LEVEL_M).fit_zoom();
+    for _ in 0..60 {
+        m.input(MapInput::Zoom(1.5), SCREEN, LEVEL_M, &[], &[]);
+    }
+    assert!(m.zoom <= 20.0);
+    for _ in 0..60 {
+        m.input(MapInput::Zoom(1.0 / 1.5), SCREEN, LEVEL_M, &[], &[]);
+    }
+    assert!(m.zoom >= fit * 0.5 - 1e-6);
+}
+
+#[test]
+fn map_drag_pans_but_a_click_picks() {
+    let mut m = open_map();
+    let tele = [[100.0, -50.0]];
+    let mid = m.view(SCREEN, LEVEL_M).to_screen(tele[0]);
+    m.input(MapInput::Down(mid), SCREEN, LEVEL_M, &tele, &[]);
+    m.input(MapInput::Move([mid[0] + 100.0, mid[1]]), SCREEN, LEVEL_M, &tele, &[]);
+    assert!(m.center[0] < 100.0);
+    assert_eq!(m.input(MapInput::Up([mid[0] + 100.0, mid[1]]), SCREEN, LEVEL_M, &tele, &[]), None);
+    let mid = m.view(SCREEN, LEVEL_M).to_screen(tele[0]);
+    m.input(MapInput::Down(mid), SCREEN, LEVEL_M, &tele, &[]);
+    assert_eq!(m.input(MapInput::Up(mid), SCREEN, LEVEL_M, &tele, &[]), Some(Picked::Teleport(tele[0])));
+}
+
+#[test]
+fn map_accept_picks_what_is_under_the_middle_and_prefers_teleports() {
+    let mut m = open_map();
+    let centre = m.center;
+    assert_eq!(m.input(MapInput::Accept, SCREEN, LEVEL_M, &[], &[centre]), Some(Picked::Shop(centre)));
+    assert_eq!(m.input(MapInput::Accept, SCREEN, LEVEL_M, &[centre], &[centre]), Some(Picked::Teleport(centre)));
+    assert_eq!(m.input(MapInput::Accept, SCREEN, LEVEL_M, &[], &[]), None);
 }
