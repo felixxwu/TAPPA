@@ -57,7 +57,8 @@ impl CarRun {
         let mut gw = GodotWorld::new();
         let o = &rows[0]["snap"]["origin"];
         let pos = [o[0].as_f64().unwrap() as f32, o[1].as_f64().unwrap() as f32, o[2].as_f64().unwrap() as f32];
-        let car = Car::spawn(&mut gw, &setup, pos, [0.0, 0.0, 0.0, 1.0], 90210);
+        let mut car = Car::spawn(&mut gw, &setup, pos, [0.0, 0.0, 0.0, 1.0], 90210);
+        car.record_contacts = true;
         let b = &terrain.bake.raw;
         let trees = Trees::new(b.tree_xf.clone(), b.tree_tile_first.clone(), b.tree_tile_n, b.size, TreeParams::from_config(&setup["config"]));
         let fences = Fences::new(level["fences"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), &|x, z| terrain.bake.height(x, z), &|x, z| {
@@ -114,6 +115,17 @@ impl CarRun {
         self.stream();
         let snap = self.rows[row]["snap"].clone();
         restore_car(&mut self.car, &mut self.gw, &snap);
+    }
+
+    /// Takes the trees Godot had already felled by `row` out of the world, so a restored car meets what it met.
+    pub fn pre_fell(&mut self, row: usize) {
+        for id in self.fallen_at(row) {
+            self.trees.fell(&mut self.gw, id);
+        }
+    }
+
+    pub fn fallen_at(&self, row: usize) -> Vec<u32> {
+        self.rows[row]["world"]["fallen_trees"].as_array().into_iter().flatten().map(|v| v.as_u64().unwrap() as u32).collect()
     }
 
     pub fn input(&self, row: usize) -> CarInput {

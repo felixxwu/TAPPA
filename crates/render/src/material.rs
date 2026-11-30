@@ -1,4 +1,4 @@
-//! The level pipelines' shared inputs (group 2): a table of numbers, six 2D texture slots, the tree sheets and one sampler.
+//! The level pipelines' shared inputs (group 2): a table of numbers, seven 2D texture slots, the tree sheets and one sampler.
 
 use crate::batches::Assets;
 
@@ -65,6 +65,7 @@ impl Materials {
         entries.extend((1..=6).map(|b| entry(b, texture_type(flat))));
         entries.push(entry(7, texture_type(array)));
         entries.push(entry(8, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)));
+        entries.push(entry(9, texture_type(flat)));
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("material"), entries: &entries });
 
         let sheet = match m.layers.first() {
@@ -111,7 +112,7 @@ impl Materials {
         });
         let mut bg = vec![wgpu::BindGroupEntry { binding: 0, resource: params.as_entire_binding() }];
         bg.extend(slot_views.iter().enumerate().map(|(i, v)| wgpu::BindGroupEntry {
-            binding: i as u32 + 1,
+            binding: if i < 6 { i as u32 + 1 } else { 9 },
             resource: wgpu::BindingResource::TextureView(v),
         }));
         bg.push(wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&sheet_view) });

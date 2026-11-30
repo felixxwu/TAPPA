@@ -9,6 +9,9 @@ extends Node
 # ground, CAP_FOV vertical degrees; CAP_LEVEL overrides the level file) at each x,z looking at tx,tz, into CAP_OUT/<n>.png.
 # Camera-path mode: CAP_CAMERA=<camera_path.tapn> CAP_TICKS=0,600,... places the camera (all 15 floats: transform, fov, near, far)
 # and the car exactly as the recording had them at each tick, with the intro dialogue and spectators dismissed.
+# Car-camera mode: CAP_DRIVE=lock_brake CAP_CAM=side|front|rear|three_quarter CAP_CAMERA=<camera_path.tapn> CAP_OUT=<dir> uses the car where the level spawns it (the real start line, like the Rust viewer), holds full left lock plus brake for 45 ticks (what the Rust viewer's --drive=lock_brake does) and photographs it from beside the car into CAP_OUT/0.png.
+# CAP_CAR=<id> overrides the car the path was recorded with.
+# CAP_CROWD="x,z" also parks the (hidden) car there and re-places the crowds around it just before each photo, so the spectators stand where they spawn.
 # CAP_SPAWN="road,node[,face]" parks the car on that road node instead of GameConfig.level_spawn.
 
 func _ready() -> void:
@@ -25,6 +28,18 @@ func _ready() -> void:
 	await (world.get_node("Level") as LevelView).loaded
 	for _i in 240:
 		await get_tree().process_frame
+	if OS.get_environment("CAP_FOG") != "":
+		var env := (world.get_node("WorldEnvironment") as WorldEnvironment).environment
+		print("fog density %s end %s curve %s sky_affect %s colour %s" % [env.fog_density, env.fog_depth_end, env.fog_depth_curve, env.fog_sky_affect, env.fog_light_color])
+		if OS.get_environment("CAP_FOG") != "print":
+			env.fog_density = float(OS.get_environment("CAP_FOG"))
+	if OS.get_environment("CAP_GRADE") != "":
+		for post in world.find_children("*", "PostProcessView", true, false):
+			(post.material as ShaderMaterial).set_shader_parameter("grade_amount", float(OS.get_environment("CAP_GRADE")))
+	if OS.get_environment("CAP_DRIVE") == "lock_brake":
+		await _lock_brake(world)
+		get_tree().quit()
+		return
 	if OS.get_environment("CAP_CAMERA") != "":
 		await _camera_path(world, OS.get_environment("CAP_CAMERA"), OS.get_environment("CAP_TICKS"))
 		get_tree().quit()
@@ -46,6 +61,48 @@ func _ready() -> void:
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png("user://level_view_capture_1.png")
 	get_tree().quit()
+
+
+func _lock_brake(world: Node) -> void:
+	var car := world.get_node("Car") as VehicleBody3D
+	var header: Dictionary = JSON.parse_string(FileAccess.get_file_as_bytes(OS.get_environment("CAP_CAMERA")).slice(4, 4 + FileAccess.get_file_as_bytes(OS.get_environment("CAP_CAMERA")).decode_u32(0)).get_string_from_utf8())
+	car.apply_car(maxi(CarLibrary.index_of(OS.get_environment("CAP_CAR") if OS.get_environment("CAP_CAR") != "" else header["car"]), 0))
+	car.reset_to((world.get_node("Level") as LevelView).spawn_pose())
+	for _i in 120:
+		await get_tree().process_frame
+	for _i in 60:
+		await get_tree().physics_frame
+	for _i in 45:
+		TickInput.apply(TickInput.pack({"steer_left": 1.0, "brake_reverse": 1.0}, []))
+		await get_tree().physics_frame
+	car.freeze = true
+	for puffs in world.find_children("*", "DustPuffs", true, false):
+		puffs.visible = false
+	var t := car.global_transform
+	for w in car.find_children("*", "VehicleWheel3D", false):
+		var tire := w.get_node("Visual/Tire") as MeshInstance3D
+		print("WHEEL ", t.affine_inverse() * (w.get_node("Visual") as Node3D).global_position, " r ", w.wheel_radius, " mesh ", tire.mesh.get("top_radius"), " h ", tire.mesh.get("height"), " steer ", w.steering, " susp ", w.get_rpm())
+	var target := t.origin + Vector3.UP * 0.5
+	var dir := t.basis.x
+	match OS.get_environment("CAP_CAM"):
+		"front":
+			dir = -t.basis.z
+		"rear":
+			dir = t.basis.z
+		"three_quarter":
+			dir = (t.basis.x - t.basis.z).normalized()
+	var eye := target + dir * 5.5 + Vector3.UP
+	var cam := Camera3D.new()
+	world.add_child(cam)
+	cam.fov = _path_section(FileAccess.get_file_as_bytes(OS.get_environment("CAP_CAMERA")), "camera")[12]
+	cam.global_transform = Transform3D(Basis.looking_at(target - eye), eye)
+	cam.make_current()
+	(world.get_node("Level") as LevelView)._streamer.focus = cam
+	for layer in world.find_children("*", "CanvasLayer", true, false):
+		layer.visible = layer.name == &"PostProcess"
+	for _i in 240:
+		await get_tree().process_frame
+	get_viewport().get_texture().get_image().save_png("%s/0.png" % OS.get_environment("CAP_OUT"))
 
 
 func _photo_match(world: Node, poses: String) -> void:
@@ -70,6 +127,18 @@ func _photo_match(world: Node, poses: String) -> void:
 		cam.global_transform = Transform3D(Basis.looking_at(tgt - eye), eye)
 		for _i in 120:
 			await get_tree().process_frame
+		if OS.get_environment("CAP_CROWD") != "":
+			var at := OS.get_environment("CAP_CROWD").split(",")
+			var car := world.get_node("Car") as VehicleBody3D
+			var spot := Vector2(float(at[0]), float(at[1]))
+			car.reset_to(level.teleport_pose(spot, Vector3.FORWARD))
+			await get_tree().physics_frame
+			Benchmark.golden = true
+			Config.data.adaptive_enabled = false
+			Config.data.spectators_enabled = true
+			level._spectators.restart(spot)
+			for _i in 3:
+				await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png("%s/%s.png" % [out, v[4] if v.size() > 4 else str(n)])
 		n += 1
 

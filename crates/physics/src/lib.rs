@@ -3,6 +3,7 @@ pub mod bushes;
 pub mod car;
 pub mod contacts;
 pub mod damage;
+pub mod ragdoll;
 pub mod restore;
 pub mod spike;
 pub mod statics;
@@ -55,6 +56,10 @@ impl World {
     /// `pos` is the body origin (Godot's `global_position`), not its centre of mass.
     pub fn set_body_state(&mut self, id: u32, pos: [f32; 3], rot: [f32; 4], lin: [f32; 3], ang: [f32; 3]) {
         unsafe { sys::body_set_state(self.0, id, pos.as_ptr(), rot.as_ptr(), lin.as_ptr(), ang.as_ptr()) }
+    }
+    /// Ragdoll bodies (layer `1 << 4`) pass through `id`, like the collision exception Godot gives each ragdoll with the car.
+    pub fn ragdolls_ignore(&mut self, id: u32) {
+        unsafe { sys::world_ragdoll_skip(self.0, id) }
     }
     pub fn is_active(&self, id: u32) -> bool {
         unsafe { sys::body_is_active(self.0, id) != 0 }
@@ -109,6 +114,17 @@ impl World {
                 let mut ids = [0u32; 4];
                 unsafe { sys::contact_get(self.0, i, o.as_mut_ptr(), ids.as_mut_ptr()) };
                 Contact { a: ids[0], b: ids[1], sub_a: ids[2], sub_b: ids[3], point: [o[0], o[1], o[2]], normal: [o[3], o[4], o[5]], depth: o[6] }
+            })
+            .collect()
+    }
+    /// Every manifold point of the last `step`, with Godot's impulse estimate (what `get_contact_impulse` reports).
+    pub fn contact_points(&self) -> Vec<ContactPoint> {
+        (0..unsafe { sys::contact_point_count(self.0) })
+            .map(|i| {
+                let mut o = [0.0f32; 12];
+                let mut ids = [0u32; 4];
+                unsafe { sys::contact_point_get(self.0, i, o.as_mut_ptr(), ids.as_mut_ptr()) };
+                ContactPoint { a: ids[0], b: ids[1], sub_a: ids[2], sub_b: ids[3], point_a: [o[0], o[1], o[2]], point_b: [o[3], o[4], o[5]], impulse_on_b: [o[6], o[7], o[8]], normal: [o[9], o[10], o[11]] }
             })
             .collect()
     }
@@ -187,6 +203,20 @@ pub struct Contact {
     pub depth: f32,
 }
 
+/// One point of a contact manifold. The impulse acts on body `b`; body `a` feels the negative.
+#[derive(Clone, Copy, Debug)]
+pub struct ContactPoint {
+    pub a: u32,
+    pub b: u32,
+    pub sub_a: u32,
+    pub sub_b: u32,
+    pub point_a: [f32; 3],
+    pub point_b: [f32; 3],
+    pub impulse_on_b: [f32; 3],
+    /// World-space normal pointing from `a` toward `b`.
+    pub normal: [f32; 3],
+}
+
 impl Drop for World {
     fn drop(&mut self) {
         unsafe { sys::world_free(self.0) }
@@ -196,6 +226,10 @@ impl Drop for World {
 impl Shape {
     pub fn boxed(half_extents: [f32; 3]) -> Shape {
         Shape(unsafe { sys::shape_box(half_extents.as_ptr()) })
+    }
+    /// Godot's `CapsuleShape3D`: `height` is the full length including both caps.
+    pub fn capsule(radius: f32, height: f32) -> Shape {
+        Shape(unsafe { sys::shape_capsule(radius, height) })
     }
     /// A box with an explicit convex radius (Godot shrinks it for thin boxes).
     pub fn boxed_r(half_extents: [f32; 3], radius: f32) -> Shape {

@@ -1,9 +1,8 @@
 //! The tune-car page: three handling sliders in [-1, 1] and a reset button.
 
-use super::common::{back_button, frame, Page};
-use ui::layout::Kind;
+use super::common::{back_button, frame, slider_row, Page};
 use ui::nav::{Nav, Opts};
-use ui::theme::{self, Role};
+use ui::theme;
 use ui::{NodeId, Tree};
 
 pub struct Axis {
@@ -27,23 +26,13 @@ pub fn signed(v: f32) -> String {
 
 pub fn build(tree: &mut Tree, values: [f32; 3]) -> Page {
     let f = frame(tree, "Tune car", Some(theme::px(560.0) as f32), true, 0.0);
+    if let ui::layout::Kind::VBox { sep } = &mut tree.m(f.body).kind {
+        *sep = 8.0;
+    }
     let mut page = Page::new(f.root);
     let mut order: Vec<Vec<NodeId>> = vec![];
     for (axis, v) in AXES.iter().zip(values) {
-        let row = tree.add(Some(f.body), Kind::Panel);
-        let h = tree.add(Some(row), Kind::HBox { sep: theme::GAP as f32 });
-        let names = tree.add(Some(h), Kind::VBox { sep: 0.0 });
-        tree.m(names).min[0] = 234.0;
-        tree.label(names, axis.name, Role::Ink);
-        tree.label(names, &signed(v), Role::Dim);
-        let right = tree.add(Some(h), Kind::VBox { sep: 2.0 });
-        tree.m(right).h_expand = true;
-        let s = tree.add(Some(right), Kind::Slider { value: v, min: -1.0, max: 1.0, step: SLIDER_STEP, editable: true });
-        tree.m(s).min[1] = 16.0;
-        let ends = tree.add(Some(right), Kind::HBox { sep: 0.0 });
-        let lo = tree.label(ends, axis.lo, Role::Dim);
-        tree.m(lo).h_expand = true;
-        tree.label(ends, axis.hi, Role::Dim);
+        let (s, _) = slider_row(tree, f.body, axis.name, v, -1.0, 1.0, SLIDER_STEP, &signed(v), (axis.lo, axis.hi));
         page.key(s, axis.key);
         order.push(vec![s]);
     }

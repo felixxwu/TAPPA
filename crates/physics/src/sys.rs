@@ -28,6 +28,7 @@ extern "C" {
     pub fn shape_transformed(inner: *const Shape, pos: *const f32, rot: *const f32) -> *mut Shape;
     pub fn body_add_ex(w: *mut World, s: *const Shape, pos: *const f32, rot: *const f32, motion: u32, layer: u32, mask: u32, mass: f32, flags: u32) -> u32;
     pub fn body_remove(w: *mut World, id: u32);
+    pub fn world_ragdoll_skip(w: *mut World, id: u32);
     pub fn body_set_state(w: *mut World, id: u32, pos: *const f32, rot: *const f32, lin: *const f32, ang: *const f32);
     pub fn body_is_active(w: *mut World, id: u32) -> u32;
     pub fn body_set_active(w: *mut World, id: u32, active: u32);
@@ -41,6 +42,9 @@ extern "C" {
     pub fn cast_ray(w: *mut World, from: *const f32, to: *const f32, mask: u32, exclude: u32, out: *mut f32, body_out: *mut u32) -> u32;
     pub fn contact_count(w: *mut World) -> u32;
     pub fn contact_get(w: *mut World, i: u32, out: *mut f32, ids: *mut u32);
+    pub fn contact_point_count(w: *mut World) -> u32;
+    pub fn contact_point_get(w: *mut World, i: u32, out: *mut f32, ids: *mut u32);
+    pub fn shape_capsule(radius: f32, height: f32) -> *mut Shape;
     pub fn shape_box_r(half: *const f32, radius: f32) -> *mut Shape;
     pub fn shape_convex_hull(points: *const f32, n: u32, radius: f32) -> *mut Shape;
     pub fn shape_compound_boxes(half: *const f32, radii: *const f32, centers: *const f32, rots: *const f32, ids: *const u32, n: u32) -> *mut Shape;

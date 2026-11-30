@@ -50,7 +50,7 @@ pub async fn run_replay(assets: String, levels: String, label: String, until: u3
         .dyn_into()
         .map_err(|_| err("#view isn't a canvas".into()))?;
     let (gpu, surface) = render::Gpu::with_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())).await.map_err(err)?;
-    let inputs = viewer::load(&Paths { assets, levels: levels.clone() }).await.map_err(err)?;
+    let inputs = viewer::load(&Paths { assets, levels: levels.clone(), car: None }).await.map_err(err)?;
     let mut world = World::new(&gpu, inputs, 0, 0).map_err(err)?;
     canvas.set_width(world.size.0);
     canvas.set_height(world.size.1);
@@ -61,7 +61,7 @@ pub async fn run_replay(assets: String, levels: String, label: String, until: u3
     let (perf, sim) = if viewer {
         (viewer::replay(&gpu, &mut world, target, &opts).await, "camera-path")
     } else {
-        let files = GameFiles { rec: "hafren.rec".into(), car_setup: "car_setup.json".into(), levels: levels.clone() };
+        let files = GameFiles { rec: "hafren.rec".into(), car_setup: "car_setup.json".into(), levels: levels.clone(), car: None };
         game_loop::replay_auto(&gpu, &mut world, &files, target, &opts).await
     };
     let mut device = viewer::device_info(&gpu, true);

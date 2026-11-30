@@ -10,7 +10,7 @@ pub const BLOBS: [&str; 11] = [
     "z_vis_add", "z_vis_rem", "z_vis_add_start", "z_vis_rem_start",
 ];
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 pub struct LevelBake {
     pub source_key: String,
     pub size: f64,

@@ -23,6 +23,9 @@ fn base_tol(path: &str) -> f64 {
             "linear_velocity" | "angular_velocity" | "contact_point" => 1e-4,
             "position" => 5e-4,
             "contact_normal" => 1e-5,
+            "impulse" => 0.05,
+            "local_pos" => 1e-3,
+            "normal" if path.starts_with(".last_contacts") => 1e-4,
             _ => 1e-6,
         }
     }
@@ -99,9 +102,6 @@ fn car_step_matches_godot() {
             let fam = family(&path);
             let m = max.entry(fam.clone()).or_insert(0.0);
             *m = m.max(d);
-            if path.starts_with(".last_contacts") {
-                continue;
-            }
             let name = path.rsplit('.').next().unwrap();
             let bad = d > tol(&path, want) * scale || name == "_wind_id" && d.is_infinite();
             if bad {

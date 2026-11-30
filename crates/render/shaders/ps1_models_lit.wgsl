@@ -12,6 +12,7 @@ struct Frame {
 struct Part {
     color: vec4<f32>,
     flags: vec4<f32>, // x 1 for a wheel
+    local: mat4x4<f32>, // the wheel's hub, steering and spin; identity for the body
 }
 
 @group(0) @binding(0) var<uniform> f: Frame;
@@ -27,20 +28,11 @@ struct VOut {
     @location(3) local_ny: f32,
 }
 
-fn lin(c: vec3<f32>) -> vec3<f32> {
-    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
-}
-
-fn enc(c: vec3<f32>) -> vec3<f32> {
-    let x = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    return select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3<f32>(0.0031308));
-}
-
 // a: position and u, b: normal and v, c: vertex colour and (wheels only) the normal's y before the part was posed.
 @vertex
 fn vs(@location(0) a: vec4<f32>, @location(1) b: vec4<f32>, @location(2) c: vec4<f32>) -> VOut {
-    let world = f.model * vec4<f32>(a.xyz, 1.0);
-    let wn = normalize((f.model * vec4<f32>(b.xyz, 0.0)).xyz);
+    let world = f.model * part.local * vec4<f32>(a.xyz, 1.0);
+    let wn = normalize((f.model * part.local * vec4<f32>(b.xyz, 0.0)).xyz);
     let ambient = mix(f.ground.rgb, f.sky.rgb, wn.y * 0.5 + 0.5);
     let ndl = max(dot(wn, normalize(f.light_dir.xyz)), 0.0);
     let lit = ambient + f.sun.rgb * ndl;
@@ -54,10 +46,10 @@ fn fs(v: VOut) -> @location(0) vec4<f32> {
     if part.flags.x > 0.5 {
         let cap = smoothstep(0.7, 0.9, abs(v.local_ny));
         let cap_uv = vec2<f32>((v.uv.x - 0.5) * 2.0, v.uv.y * 2.0);
-        let textured = lin(textureSample(tex, samp, cap_uv).rgb);
-        rgb = mix(lin(part.color.rgb), textured, cap);
+        let textured = textureSample(tex, samp, cap_uv).rgb;
+        rgb = mix(part.color.rgb, textured, cap);
     } else {
-        rgb = lin(textureSample(tex, samp, v.uv).rgb) * lin(part.color.rgb);
+        rgb = textureSample(tex, samp, v.uv).rgb * part.color.rgb;
     }
-    return vec4<f32>(enc(rgb * v.color * v.light), 1.0);
+    return vec4<f32>(clamp(rgb * v.color * v.light, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }

@@ -88,6 +88,20 @@ pub const SCHEME_OPTIONS: [(i64, &str, &str); 6] = [
     (5, "Tilt", "Tilt the phone to steer, with gas and brake pedals."),
 ];
 
+pub const BINDINGS: [(&str, &str, &str); 9] = [
+    ("accelerate", "Accelerate", "W|Right trigger"),
+    ("brake_reverse", "Brake / Reverse", "S|Left trigger"),
+    ("steer_left", "Steer left", "A|Left stick left"),
+    ("steer_right", "Steer right", "D|Left stick right"),
+    ("handbrake", "Handbrake", "Space|A / Cross"),
+    ("nitrous", "Nitrous", "Shift|X / Square"),
+    ("cycle_camera", "Cycle camera", "C|Y / Triangle"),
+    ("reset_to_road", "Reset to road", "R|Left Bumper"),
+    ("pause", "Pause", "Escape|Start"),
+];
+
+pub const DEV_MONEY_GRANT: i64 = 10000;
+
 pub const RESET_WARNING: &str = "Start a brand new game. Your world, cars, parts, money and checkpoints are erased — on this device and, while you are signed in, in the cloud. This cannot be undone.";
 
 #[derive(Clone, Debug)]
@@ -98,11 +112,14 @@ pub struct SettingsModel {
     pub camera: i64,
     pub scheme: i64,
     pub dev: bool,
+    pub dev_weather: String,
+    pub dev_rally: String,
+    pub teleport_anywhere: bool,
 }
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { master: 1.0, music: 0.45, fps: 60, camera: 0, scheme: 1, dev: false }
+        SettingsModel { master: 1.0, music: 0.45, fps: 60, camera: 0, scheme: 1, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), teleport_anywhere: false }
     }
 }
 
@@ -120,7 +137,10 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
     let margin = tree.add(Some(root), Kind::Margin([24.0; 4]));
     tree.full_rect(margin);
     let col = tree.add(Some(margin), Kind::VBox { sep: 12.0 });
-    tree.title(col, "Settings");
+    let title = tree.title(col, "Settings");
+    if let ui::layout::Kind::Label { center, .. } = &mut tree.m(title).kind {
+        *center = false;
+    }
     let scroll = tree.add(Some(col), Kind::Scroll { follow_focus: false, scroll_y: 0.0 });
     tree.m(scroll).v_expand = true;
     let menu = tree.add(Some(scroll), Kind::VBox { sep: 0.0 });
@@ -128,7 +148,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
     let page_box = tree.add(Some(menu), Kind::VBox { sep: 10.0 });
     let mut page = Page::new(root);
     let mut order: Vec<Vec<NodeId>> = vec![];
-    let mut first = None;
+    let first = None;
     match which {
         SettingsPage::List => {
             let mut cats: Vec<(&str, &str)> = CATEGORIES.to_vec();
@@ -150,14 +170,14 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
         SettingsPage::Audio => {
             heading(tree, page_box, "Audio", Some("Set the volume levels:"));
             for (key, name, v) in [("master", "Master", m.master), ("music", "Music", m.music)] {
-                let (s, _) = slider_row(tree, page_box, name, v, 0.0, 1.0, 0.05, &percent(v));
+                let (s, _) = slider_row(tree, page_box, name, v, 0.0, 1.0, 0.05, &percent(v), ("", ""));
                 page.key(s, key);
                 order.push(vec![s]);
             }
         }
-        SettingsPage::Display => options(tree, &mut page, page_box, "Display", "Limit the frame rate:", &FPS_OPTIONS, m.fps, &mut order, &mut first),
-        SettingsPage::Camera => options(tree, &mut page, page_box, "Camera", "Pick your camera angle:", &CAMERA_OPTIONS, m.camera, &mut order, &mut first),
-        SettingsPage::Schemes => options(tree, &mut page, page_box, "Mobile controls", "Pick how the touch controls work:", &SCHEME_OPTIONS, m.scheme, &mut order, &mut first),
+        SettingsPage::Display => options(tree, &mut page, page_box, "Display", "Limit the frame rate:", &FPS_OPTIONS, m.fps, &mut order),
+        SettingsPage::Camera => options(tree, &mut page, page_box, "Camera", "Pick your camera angle:", &CAMERA_OPTIONS, m.camera, &mut order),
+        SettingsPage::Schemes => options(tree, &mut page, page_box, "Mobile controls", "Pick how the touch controls work:", &SCHEME_OPTIONS, m.scheme, &mut order),
         SettingsPage::Reset => {
             heading(tree, page_box, "Reset progress", None);
             let w = tree.label(page_box, RESET_WARNING, Role::Ink);
@@ -168,7 +188,53 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             page.key(b, "wipe");
             order.push(vec![b]);
         }
-        SettingsPage::Controls | SettingsPage::Account | SettingsPage::Dev => {
+        SettingsPage::Controls => {
+            heading(tree, page_box, "Key bindings", Some("Tap a binding, then press a key or button. Esc cancels."));
+            let w = theme::px(168.0) as f32;
+            let head = tree.add(Some(page_box), Kind::HBox { sep: 8.0 });
+            let spacer = tree.add(Some(head), Kind::Control);
+            tree.m(spacer).h_expand = true;
+            for caption in ["Keyboard", "Controller"] {
+                let l = tree.label(head, caption, Role::Ink);
+                tree.m(l).min[0] = w;
+                if let Kind::Label { center, .. } = &mut tree.m(l).kind {
+                    *center = true;
+                }
+            }
+            for (action, name, binds) in BINDINGS {
+                let row = tree.add(Some(page_box), Kind::HBox { sep: 8.0 });
+                let l = tree.label(row, name, Role::Ink);
+                tree.m(l).h_expand = true;
+                tree.m(l).v_align = Align::Center;
+                let mut ids = vec![];
+                for (slot, text) in ["keyboard", "controller"].into_iter().zip(binds.split('|')) {
+                    let b = back_button(tree, row, text);
+                    tree.m(b).min[0] = w;
+                    page.key(b, &format!("{slot}:{action}"));
+                    ids.push(b);
+                }
+                order.push(ids);
+            }
+            let b = back_button(tree, page_box, "Reset to defaults");
+            page.key(b, "reset_bindings");
+            order.push(vec![b]);
+        }
+        SettingsPage::Dev => {
+            heading(tree, page_box, "Dev", Some("Developer actions."));
+            let teleport = format!("Teleport anywhere: {}", if m.teleport_anywhere { "on" } else { "off" });
+            for (key, text) in [
+                ("dev_money", format!("Add \u{a3}{DEV_MONEY_GRANT}")),
+                ("dev_unlock", "Unlock whole map".to_string()),
+                ("dev_weather", format!("Weather: {}", m.dev_weather)),
+                ("dev_rally", format!("Rally: {}", m.dev_rally)),
+                ("dev_teleport", teleport),
+            ] {
+                let b = back_button(tree, page_box, &text);
+                page.key(b, key);
+                order.push(vec![b]);
+            }
+        }
+        SettingsPage::Account => {
             heading(tree, page_box, "Not built yet", None);
         }
     }
@@ -189,7 +255,7 @@ fn heading(tree: &mut Tree, parent: NodeId, title: &str, sub: Option<&str>) {
 
 /// The name-and-blurb rows of the display, camera and scheme pages; the chosen one is highlighted and opens the cursor.
 #[allow(clippy::too_many_arguments)]
-fn options(tree: &mut Tree, page: &mut Page, parent: NodeId, title: &str, sub: &str, opts: &[(i64, &str, &str)], chosen: i64, order: &mut Vec<Vec<NodeId>>, first: &mut Option<NodeId>) {
+fn options(tree: &mut Tree, page: &mut Page, parent: NodeId, title: &str, sub: &str, opts: &[(i64, &str, &str)], chosen: i64, order: &mut Vec<Vec<NodeId>>) {
     heading(tree, parent, title, Some(sub));
     for (value, name, desc) in opts {
         let row = tree.add(Some(parent), Kind::Control);
@@ -198,9 +264,8 @@ fn options(tree: &mut Tree, page: &mut Page, parent: NodeId, title: &str, sub: &
         tree.full_rect(b);
         if *value == chosen {
             tree.m(b).style = Some(theme::mark_selected(true).0);
-            *first = Some(b);
         }
-        for (i, (t, role)) in [(name, Role::Ink), (desc, Role::Dim)].into_iter().enumerate() {
+        for (i, (t, role)) in [(name, Role::Ink), (desc, Role::Ink)].into_iter().enumerate() {
             let l = tree.label(row, t, role);
             let y = 8.0 + 24.0 * i as f32;
             tree.m(l).anchors = [0.0, 0.0, 1.0, 0.0];
@@ -229,4 +294,10 @@ pub fn build_schemes(tree: &mut Tree) -> NodeId {
 }
 pub fn build_reset(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Reset, &SettingsModel::default()).root
+}
+pub fn build_controls(tree: &mut Tree) -> NodeId {
+    build(tree, SettingsPage::Controls, &SettingsModel::default()).root
+}
+pub fn build_dev(tree: &mut Tree) -> NodeId {
+    build(tree, SettingsPage::Dev, &SettingsModel::default()).root
 }

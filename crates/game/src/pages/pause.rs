@@ -17,13 +17,25 @@ impl PauseModel {
     }
 }
 
+/// `PauseMenu.EXTRA_ICONS`: the card icon of a host row.
+fn host_icon(label: &str) -> &'static str {
+    match label {
+        "Map" => "map",
+        "Garage" => "car",
+        "Parts" => "parts",
+        "Tune car" => "tune",
+        _ => "generic",
+    }
+}
+
 pub fn entries(m: &PauseModel) -> Vec<Entry> {
-    let mut e = vec![Entry::new("Resume", "Resume")];
-    e.extend(m.after_resume.iter().map(|l| Entry::new(l, l)));
-    e.push(Entry::new("Reset to road", "Reset to road"));
-    e.push(Entry::new("Photo Mode", "Photo Mode"));
-    e.extend(m.extras.iter().map(|l| Entry::new(l, l)));
-    e.push(Entry::new("Settings", "Settings"));
+    let host = |l: &String| Entry::new(l, l).icon(host_icon(l));
+    let mut e = vec![Entry::new("Resume", "Resume").icon("resume_run")];
+    e.extend(m.after_resume.iter().map(host));
+    e.push(Entry::new("Reset to road", "Reset to road").icon("reset_road"));
+    e.push(Entry::new("Photo Mode", "Photo Mode").icon("photo"));
+    e.extend(m.extras.iter().map(host));
+    e.push(Entry::new("Settings", "Settings").icon("settings"));
     e
 }
 

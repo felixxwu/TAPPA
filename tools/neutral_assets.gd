@@ -9,6 +9,7 @@ const SCENES := ["res://car.tscn"]
 const FONT_SIZES := [18, 36]
 const GLYPH_FIRST := 0x20
 const GLYPH_LAST := 0xFF
+const GLYPH_EXTRA := [0x2014]  # the em dash the menus' prose uses
 const ARRAYS := {"vertex": Mesh.ARRAY_VERTEX, "normal": Mesh.ARRAY_NORMAL, "tangent": Mesh.ARRAY_TANGENT,
 	"color": Mesh.ARRAY_COLOR, "uv": Mesh.ARRAY_TEX_UV, "uv2": Mesh.ARRAY_TEX_UV2, "index": Mesh.ARRAY_INDEX}
 
@@ -235,9 +236,11 @@ static func font(f: FontFile) -> Dictionary:
 	for size: int in FONT_SIZES:
 		var sz := Vector2i(size, 0)
 		ts.font_render_range(rid, sz, GLYPH_FIRST, GLYPH_LAST)
+		for cp: int in GLYPH_EXTRA:
+			ts.font_render_range(rid, sz, cp, cp)
 		var glyphs := []
 		var flat := PackedFloat64Array()
-		for cp in range(GLYPH_FIRST, GLYPH_LAST + 1):
+		for cp in range(GLYPH_FIRST, GLYPH_LAST + 1) + GLYPH_EXTRA:
 			var g := ts.font_get_glyph_index(rid, size, cp, 0)
 			if g == 0:
 				continue

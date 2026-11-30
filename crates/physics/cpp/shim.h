@@ -50,6 +50,7 @@ void body_set_shape(TappaWorld *w, uint32_t id, const TappaShape *s);
 uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float pos[3], const float rot[4], uint32_t motion, uint32_t layer, uint32_t mask, float mass, uint32_t flags);
 void body_remove(TappaWorld *w, uint32_t id);
 // pos(3) is the body origin, not the centre of mass.
+void world_ragdoll_skip(TappaWorld *w, uint32_t id);
 void body_set_state(TappaWorld *w, uint32_t id, const float pos[3], const float rot[4], const float lin[3], const float ang[3]);
 uint32_t body_is_active(TappaWorld *w, uint32_t id);
 void body_set_active(TappaWorld *w, uint32_t id, uint32_t active);
@@ -70,6 +71,12 @@ uint32_t cast_ray(TappaWorld *w, const float from[3], const float to[3], uint32_
 uint32_t contact_count(TappaWorld *w);
 // ids = body a, body b, then the user data of the sub shape each touched (a compound box reports its own id; others 0).
 void contact_get(TappaWorld *w, uint32_t i, float out[7], uint32_t ids[4]);
+
+// Manifold points of the last step with Godot's contact impulse estimate. out = point on a(3), point on b(3), impulse on b(3) (a gets the negative), normal a->b(3).
+uint32_t contact_point_count(TappaWorld *w);
+void contact_point_get(TappaWorld *w, uint32_t i, float out[12], uint32_t ids[4]);
+// Godot's CapsuleShape3D: `height` is the full length including both caps.
+TappaShape *shape_capsule(float radius, float height);
 
 #ifdef __cplusplus
 }

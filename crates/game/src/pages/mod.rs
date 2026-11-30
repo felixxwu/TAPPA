@@ -27,6 +27,8 @@ pub fn registry() -> Vec<PageDef> {
         PageDef { id: "settings.display", build: settings::build_display },
         PageDef { id: "settings.camera", build: settings::build_camera },
         PageDef { id: "settings.schemes", build: settings::build_schemes },
+        PageDef { id: "settings.controls", build: settings::build_controls },
+        PageDef { id: "settings.dev", build: settings::build_dev },
         PageDef { id: "settings.reset", build: settings::build_reset },
         PageDef { id: "confirm", build: confirm::default_build },
         PageDef { id: "conflict", build: conflict::default_build },

@@ -310,6 +310,13 @@ impl Renderer {
         Ok(())
     }
 
+    /// Poses the spectators drawn from `PropsSource::crowd`; see `Props::set_crowd`.
+    pub fn set_crowd(&mut self, rows: &[Vec<f32>]) {
+        if let Some(props) = &mut self.props {
+            props.set_crowd(&self.queue, rows);
+        }
+    }
+
     /// Adds the car to every frame; pose it through `car_mut`.
     pub fn set_car(&mut self, source: &CarSource) -> Result<(), String> {
         self.car = Some(Car::new(&self.device, &self.queue, source)?);
@@ -449,7 +456,7 @@ impl Renderer {
             props.upload(&self.queue, &cam);
         }
         if let Some(car) = &self.car {
-            car.upload(&self.queue, &cam.view_proj);
+            car.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]]);
         }
         if let Some(fx) = &mut self.effects {
             let light = self.car.as_ref().map(|c| c.light).unwrap_or_default();
@@ -484,6 +491,9 @@ impl Renderer {
             car.draw(&mut pass);
         }
         drop(pass);
+        if let Some(car) = &self.car {
+            car.draw_cone(&self.device, enc, self.post.as_ref().map_or(&self.color_view, |p| p.view()), &self.depth_view);
+        }
         if let Some(post) = &self.post {
             post.run(enc, &self.color_view);
         }

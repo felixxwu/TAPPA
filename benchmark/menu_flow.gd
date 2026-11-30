@@ -59,6 +59,7 @@ func _ready() -> void:
 				"recording": _flow_path, "godot_version": Engine.get_version_info()["string"], "platform": OS.get_name(),
 				"frame": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y]})
 		_state = _snapshot()
+		await _shot(device, -1)
 		for step: Dictionary in flow.get("steps", []):
 			if step.get("only", device) != device:
 				continue
@@ -70,11 +71,93 @@ func _ready() -> void:
 			row["device"] = device
 			row["press"] = what
 			_write(row)
+			await _shot(device, n)
 			_state = now
 			n += 1
 		_level.free()
 		get_tree().paused = false
+	if not OS.get_environment("UI_SHOTS").is_empty():
+		await _boot()
+		await _hud_states()
+		_level.free()
+		await _boot()
+		await _extra_pages()
+		_level.free()
 	get_tree().quit(_finish())
+
+
+# UI pixel-parity capture (tools/ui_pixel_check.sh): with UI_SHOTS=<dir>, saves the frame after every key-device step as <dir>/step_<n>.png
+# (-1 is before any press) with the 3D world off, so only the UI is drawn over a flat clear colour.
+func _shot(device: String, n: int) -> void:
+	if device == "key":
+		await _save("step_%d" % n)
+
+
+# Poses the HUD dial and its overlays from benchmark/flows/hud_states.json (the Rust side reads the same file) and saves one image per state.
+func _hud_states() -> void:
+	if OS.get_environment("UI_SHOTS").is_empty():
+		return
+	var spec: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://benchmark/flows/hud_states.json"))
+	var hud := _level.get_node("HUD")
+	hud.process_mode = Node.PROCESS_MODE_DISABLED
+	var dial: HudDial = hud._dial
+	var redline: float = spec["redline"]
+	for name: String in spec["states"]:
+		var st: Dictionary = spec["states"][name]
+		dial.redline_rpm = redline
+		dial.scale_rpm = HudDial.scale_for(redline)
+		dial.rpm = st["rpm"]
+		var gear := int(st["gear"])
+		dial.gear_text = "R" if gear < 0 else ("N" if gear == 0 else str(gear))
+		dial.hp = st["hp"]
+		dial.hp_color = hud._gauge_color(dial.hp * 0.33)
+		dial.boost = st.get("boost", -1.0)
+		dial.nitrous = st.get("nitrous", -1.0)
+		dial.nitrous_on = st.get("nitrous_on", false)
+		dial.temp = st.get("temp", -1.0)
+		dial.overheating = st.get("overheating", false)
+		hud._cooling_label.visible = st.has("cooling")
+		hud._cooling_label.text = st.get("cooling", "")
+		hud._impact_flash.color.a = st.get("flash", 0.0)
+		dial.queue_redraw()
+		LevelView.delivery = {"to": st["route_to"]} if st.has("route_to") else {}
+		if st.has("banner"):
+			_view.banner.show_band(st["banner"][0], st["banner"][1])
+			await _frames(60)
+		await _save(name, st.get("overheating", false))
+		if st.has("banner"):
+			_view.banner._banner_done()
+	LevelView.delivery = {}
+
+
+# Pages the menu flow never opens (the Dev page, the confirm dialog), opened directly for the pixel check.
+func _extra_pages() -> void:
+	var pause: PauseMenu = _level.get_node("PauseMenu")
+	pause.open()
+	pause._show_settings(true)
+	var settings: SettingsMenu = _level.find_children("*", "SettingsMenu", true, false)[0]
+	settings.show_dev()
+	await _frames(2)
+	await _save("settings_dev")
+	settings.show_page("reset")
+	settings._prompt_wipe_progress()
+	await _frames(2)
+	await _save("confirm")
+
+
+func _save(name: String, wait_blink := false) -> void:
+	var dir := OS.get_environment("UI_SHOTS")
+	if dir.is_empty():
+		return
+	for post in _level.find_children("*", "PostProcessView", true, false):
+		(post as CanvasItem).visible = false
+	RenderingServer.set_default_clear_color(Color(0.25, 0.3, 0.35))
+	await _frames(40)  # a card carousel slides to its selected card
+	while wait_blink and not (_level.get_node("HUD")._dial as HudDial)._blink():
+		await _frames(1)
+	await RenderingServer.frame_post_draw
+	DirAccess.make_dir_recursive_absolute(dir)
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [dir, name])
 
 
 # The same footing as a golden level replay: no cloud, a blank profile, fixed seeds, the world built on the main thread.

@@ -70,7 +70,7 @@ impl BushField {
 }
 
 /// `car.gd apply_soft_drag`: a central impulse shedding `strength` of the horizontal velocity Godot last synced.
-fn soft_drag(car: &Car, gw: &mut GodotWorld, strength: f64) {
+pub fn soft_drag(car: &Car, gw: &mut GodotWorld, strength: f64) {
     if strength <= 0.0 {
         return;
     }

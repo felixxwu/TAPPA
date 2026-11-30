@@ -1,0 +1,18 @@
+{
+	"redline": 7000.0,
+	"states": {
+		"hud_cruise": {"rpm": 3200, "gear": 3, "hp": 1.0},
+		"hud_redline": {"rpm": 7400, "gear": 5, "hp": 0.8},
+		"hud_reverse": {"rpm": 1800, "gear": -1, "hp": 1.0},
+		"hud_neutral": {"rpm": 900, "gear": 0, "hp": 1.0},
+		"hud_boost": {"rpm": 5200, "gear": 4, "hp": 1.0, "boost": 0.7},
+		"hud_nitrous": {"rpm": 6100, "gear": 4, "hp": 1.0, "boost": 0.3, "nitrous": 0.6, "nitrous_on": true},
+		"hud_warm": {"rpm": 3000, "gear": 3, "hp": 0.9, "temp": 0.7, "cooling": "RADIATOR DAMAGED"},
+		"hud_hot": {"rpm": 4000, "gear": 3, "hp": 0.5, "temp": 0.95, "overheating": true, "cooling": "OVERHEATING — REACH A CHECKPOINT"},
+		"hud_damaged": {"rpm": 2500, "gear": 2, "hp": 0.2},
+		"hud_flash": {"rpm": 3500, "gear": 3, "hp": 0.6, "flash": 0.5},
+		"hud_delivery": {"rpm": 3000, "gear": 3, "hp": 1.0, "banner": ["Delivery started", "Take the cargo to Clywedog"]},
+		"hud_route": {"rpm": 3000, "gear": 3, "hp": 1.0, "route_to": "Clywedog Car Park"},
+		"hud_wrecked": {"rpm": 0, "gear": 1, "hp": 0.0, "banner": ["Cargo destroyed", "The cargo didn't make it"]}
+	}
+}

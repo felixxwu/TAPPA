@@ -19,7 +19,7 @@ pub fn stats_line(hp: f32, mass: f32, drive: &str) -> String {
 
 pub fn build(tree: &mut Tree, cars: &[CarRow]) -> Page {
     let selected = cars.iter().position(|c| c.current).unwrap_or(0);
-    let entries = cars.iter().map(|c| Entry::new(&c.key, &c.name).sub(&stats_line(c.hp, c.mass, &c.drive)).extra(if c.current { "Driving" } else { "" }, false)).collect();
+    let entries = cars.iter().map(|c| Entry::new(&c.key, &c.name).icon("car").sub(&stats_line(c.hp, c.mass, &c.drive)).extra(if c.current { "Driving" } else { "" }, false)).collect();
     card_page(tree, &CardSpec { title: "Garage".into(), entries, selected, back: Some("< Back".into()), back_key: Some("back".into()), ..Default::default() })
 }
 

@@ -1,13 +1,18 @@
 //! The in-game UI on the native frame: HUD, pause menu and loading page painted as quads over the scene, steered by keyboard and gamepad.
 
 use game::hud::banner::Banner;
+use game::hud::chrome;
 use game::hud::dial::{self, Dial};
+use game::hud::discovery::Discovery;
+use game::hud::map;
+use game::hud::minimap::{self, Minimap, MinimapCfg};
+use game::hud::minimap_paint::{self, MapData};
 use game::hud::hud::gear_text;
 use game::pages::common::{Intent, Page};
 use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::pause::{self, Pause, PauseEffect, PauseInput, PauseModel};
 use game::Game;
-use platform::input::{DeviceEvent, PadButton};
+use platform::input::{Button, DeviceEvent, PadButton, TouchKind};
 use render::{Gpu, Renderer, UiPass};
 use ui::nav::{Action, Nav};
 use ui::{paint, DrawList, FontMetrics, Rect, Tree};
@@ -15,13 +20,42 @@ use ui::{paint, DrawList, FontMetrics, Rect, Tree};
 const FONT: &str = "fonts/Jersey10.ttf.tapn";
 /// `GameConfig.render_height`: the UI is laid out in a frame this tall (sizes are authored at 400 and scaled by `theme::UI_SCALE`).
 const RENDER_HEIGHT: f32 = 720.0;
-const HUD_GAP: f32 = 16.0;
+const HUD_GAP: f32 = 18.0;
 
 /// Which full-screen UI is up besides the HUD.
 pub enum Screen {
     Hud,
     Pause,
     Loading,
+}
+
+/// The `icons/cards/` names pages draw in their cards (`Entry::icon`).
+const CARD_ICONS: [&str; 9] = ["generic", "resume_run", "map", "car", "parts", "tune", "reset_road", "photo", "settings"];
+
+/// The Jersey 10 metrics with the card icons packed under the glyph atlas, ready for `UiPass::new`.
+pub async fn load_font(assets: &str) -> Result<FontMetrics, String> {
+    let bytes = platform::load(&format!("{assets}/{FONT}")).await?;
+    let mut font = FontMetrics::from_font(&assets::font::Font::load(&bytes)?)?;
+    for name in CARD_ICONS {
+        let bytes = platform::load(&format!("{assets}/icons/cards/{name}.png.tapn")).await?;
+        let t = assets::texture::Texture::load(&bytes)?;
+        let (w, h) = (t.width as usize, t.height as usize);
+        let step = t.pixels.len() / (w * h).max(1);
+        let alpha: Vec<u8> = t.pixels.chunks_exact(step.max(1)).map(|p| if step == 4 { p[3] } else { p[0] }).collect();
+        font.add_icon(name, w as u32, h as u32, &alpha);
+    }
+    Ok(font)
+}
+
+/// The live minimap's state: the level's drawable features, what the car has seen, and the last north-up picture.
+struct MinimapState {
+    data: MapData,
+    discovery: Discovery,
+    map: Minimap,
+    cfg: MinimapCfg,
+    revealed_at: Option<[f32; 2]>,
+    picture: Vec<[f32; 3]>,
+    image: Option<(Vec<u8>, u32)>,
 }
 
 pub struct Shell {
@@ -33,6 +67,10 @@ pub struct Shell {
     loading: Option<(Loading, LoadingPage)>,
     pause: Pause,
     pub banner: Banner,
+    minimap: Option<MinimapState>,
+    mouse: [f32; 2],
+    window: (u32, u32),
+    screen: [f32; 2],
 }
 
 fn pick(len: usize) -> usize {
@@ -41,13 +79,12 @@ fn pick(len: usize) -> usize {
 
 impl Shell {
     pub async fn load(gpu: &Gpu, assets: &str) -> Result<Shell, String> {
-        let bytes = platform::load(&format!("{assets}/{FONT}")).await?;
-        let font = FontMetrics::from_font(&assets::font::Font::load(&bytes)?)?;
+        let font = load_font(assets).await?;
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         let mut pause = Pause::default();
         pause.set_armed(true);
-        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), page: None, loading: None, pause, banner: Banner::default() })
+        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), page: None, loading: None, pause, banner: Banner::default(), minimap: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0] })
     }
 
     pub fn screen(&self) -> Screen {
@@ -88,6 +125,18 @@ impl Shell {
         if self.loading.is_some() {
             return;
         }
+        match ev {
+            DeviceEvent::MouseMove { x, y } => self.mouse = [*x, *y],
+            DeviceEvent::MouseButton { button: Button::Left, pressed: true } if self.pause_button_hit(self.mouse) => {
+                self.open_pause(game);
+                return;
+            }
+            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } if self.pause_button_hit([*x, *y]) => {
+                self.open_pause(game);
+                return;
+            }
+            _ => {}
+        }
         let toggle = matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Escape") || matches!(ev, DeviceEvent::PadButton { button: PadButton::Start, pressed: true, .. });
         let intent = if toggle {
             let fx = self.pause.input(PauseInput::Pause, false);
@@ -111,6 +160,12 @@ impl Shell {
         }
     }
 
+    /// Whether window-pixel point `p` is on the drive screen's pause button (the menu being closed).
+    pub fn pause_button_hit(&self, p: [f32; 2]) -> bool {
+        let k = self.screen[0] / self.window.0.max(1) as f32;
+        !self.pause.open && self.loading.is_none() && chrome::pause_button(self.screen).contains([p[0] * k, p[1] * k])
+    }
+
     /// Settings, photo mode and the extra pages have no native page yet, so they leave the menu where it is.
     fn apply(&mut self, fx: PauseEffect, game: &mut Game) {
         match fx {
@@ -127,6 +182,8 @@ impl Shell {
     pub fn prepare(&mut self, gpu: &Gpu, game: Option<&Game>, size: (u32, u32), dt: f32, seconds: f32) {
         let logical = ui::stretch::logical_size([size.0 as i32, size.1 as i32], 1.0, RENDER_HEIGHT);
         let screen = [logical[0] as f32, logical[1] as f32];
+        self.window = size;
+        self.screen = screen;
         self.list.quads.clear();
         if let Some((l, p)) = &mut self.loading {
             l.tick(dt, &mut pick);
@@ -144,6 +201,9 @@ impl Shell {
                 self.paint_tree(root, screen);
             }
         }
+        if let Some((rgba, d)) = self.minimap.as_ref().and_then(|m| m.image.as_ref()) {
+            self.pass.set_image(&gpu.device, &gpu.queue, *d, *d, rgba);
+        }
         self.pass.prepare(&gpu.device, &gpu.queue, &self.list.quads, screen);
     }
 
@@ -160,6 +220,32 @@ impl Shell {
         d.paint([r[0], r[1]], &self.font, seconds, &mut self.list);
         self.banner.tick(dt);
         self.banner.paint(screen, &self.font, &mut self.list);
+        chrome::paint_pause_button(screen, &mut self.list);
+        if self.pause.open {
+            chrome::paint_money(screen, game.profile.money, &self.font, &mut self.list);
+        } else {
+            self.paint_minimap(game, screen);
+        }
+    }
+
+    /// The round minimap: the picture is repainted when the car has moved far enough, the heading-up image every frame.
+    fn paint_minimap(&mut self, game: &Game, screen: [f32; 2]) {
+        let (Some(level), Some(streamer)) = (&game.level, &game.streamer) else { return };
+        let st = self.minimap.get_or_insert_with(|| {
+            let raw = &streamer.terrain.bake.raw;
+            let data = MapData::new(raw, &level.json, &level.cover);
+            MinimapState { discovery: Discovery::new(data.size_m as f64, map::REVEAL_CELL_M), data, map: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, picture: vec![], image: None }
+        });
+        let t = &game.car.vehicle.transform;
+        let (pos, fwd) = ([t.origin.x as f32, t.origin.z as f32], [-t.basis.column(2).x as f32, -t.basis.column(2).z as f32]);
+        map::reveal_at_car(&mut st.discovery, &mut st.revealed_at, pos);
+        let d = minimap::home_rect(screen, st.cfg.size_frac, HUD_GAP)[2];
+        let frame = st.map.refresh(&st.cfg, pos, fwd, false);
+        if frame.redraw {
+            st.picture = minimap_paint::paint_picture(&st.data, Some(&st.discovery), &st.cfg, &frame, pos, d, &[]);
+        }
+        st.image = Some((minimap_paint::warp(&st.picture, &st.cfg, &frame, d as usize), d as u32));
+        chrome::paint_minimap(screen, &mut self.list);
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {

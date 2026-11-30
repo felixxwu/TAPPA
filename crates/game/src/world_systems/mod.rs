@@ -147,6 +147,11 @@ impl Game {
         self.trace_state.weather_setting = id.to_string();
     }
 
+    /// `HeadlightCone.amount`: how strongly the shown weather switches the headlights on.
+    pub fn headlight_amount(&self) -> f32 {
+        crate::car_visual::headlight_amount(&self.config, &self.systems.weather_rows, &self.systems.shown)
+    }
+
     /// `level_weather.gd`: the drive clock runs and a new hold slot swaps the weather.
     pub(crate) fn tick_weather(&mut self) {
         self.systems.drive_time += DT;

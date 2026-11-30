@@ -181,22 +181,39 @@ pub struct GameFiles {
     pub rec: String,
     pub car_setup: String,
     pub levels: String,
+    /// A catalogue car id to drive instead of the recording's.
+    pub car: Option<String>,
 }
 
 impl Default for GameFiles {
     fn default() -> GameFiles {
-        GameFiles { rec: "benchmark/runs/hafren.rec".into(), car_setup: "build/parity/car_setup.json".into(), levels: "tools/levels".into() }
+        GameFiles { rec: "benchmark/runs/hafren.rec".into(), car_setup: "build/parity/car_setup.json".into(), levels: "tools/levels".into(), car: None }
     }
 }
 
 const LEVEL: &str = "hafren_5km";
 
+/// Godot's `car_setups/<id>.json` beside the `car_setup.json` file; a car with no file of its own falls back to that one file's (wrong-sized) geometry.
+async fn load_car_dump(files: &GameFiles, id: &str) -> Result<serde_json::Value, String> {
+    let dir = files.car_setup.rsplit_once('/').map_or(String::new(), |(d, _)| format!("{d}/"));
+    let own = platform::load(&format!("{dir}car_setups/{id}.json")).await;
+    let bytes = match own {
+        Ok(b) => b,
+        Err(_) => {
+            eprintln!("car setup: no {dir}car_setups/{id}.json, using the single {} (wheel geometry will not match the car)", files.car_setup);
+            platform::load(&files.car_setup).await?
+        }
+    };
+    serde_json::from_slice(&bytes).map_err(|e| format!("car setup: {e}"))
+}
+
 /// The recorded car on the real level, spawned from the catalogue with the recording's poses fed in.
 pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
     let rec = game::replay::Recording::parse(&platform::load(&files.rec).await?)?;
-    let dump: serde_json::Value = serde_json::from_slice(&platform::load(&files.car_setup).await?).map_err(|e| format!("car setup: {e}"))?;
+    let id = files.car.clone().unwrap_or_else(|| rec.car.clone());
+    let dump = load_car_dump(files, &id).await?;
     let catalogue = Catalogue::authored();
-    let index = catalogue.cars.iter().position(|c| c.get("id").and_then(Value::as_str) == Some(rec.car.as_str())).ok_or_else(|| format!("no car '{}' in the catalogue", rec.car))?;
+    let index = catalogue.cars.iter().position(|c| c.get("id").and_then(Value::as_str) == Some(id.as_str())).ok_or_else(|| format!("no car '{id}' in the catalogue"))?;
     let authored = Config::defaults();
     let mut cfg = authored.clone();
     let setup = catalogue.apply_car(&mut cfg, &authored, index).with_geometry(dump["wheels"].clone(), dump["body"].clone());
@@ -209,6 +226,9 @@ pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
         platform::load(&format!("{}/{LEVEL}.buildings.bin", files.levels)).await?,
     );
     let mut game = Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &setup, spawn, rec.seed)?;
+    if let (Some(sp), Ok(bytes)) = (game.spectators.as_mut(), platform::load("build/neutral/models/spectators/spectators.glb.tapn").await) {
+        sp.set_models(game::spectators::Models::from_neutral(&bytes)?, &game.config);
+    }
     game.pose_feed = true;
     game.replay = Some(rec);
     Ok(game)

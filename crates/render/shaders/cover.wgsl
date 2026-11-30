@@ -28,21 +28,12 @@ struct Batch {
 @group(2) @binding(0) var<uniform> P: array<vec4<f32>, 32>;
 @group(2) @binding(8) var samp: sampler;
 
-fn lin(c: vec3<f32>) -> vec3<f32> {
-    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
-}
-
-fn enc(c: vec3<f32>) -> vec3<f32> {
-    let x = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    return select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3<f32>(0.0031308));
-}
-
 fn fog_amount(world: vec3<f32>) -> f32 {
-    return pow(clamp(distance(world, camera.pos_radius.xyz) / P[7].w, 0.0, 1.0), P[8].x);
+    return pow(clamp(distance(world, camera.pos_radius.xyz) / P[7].w, 0.0, 1.0), P[8].x) * P[8].y;
 }
 
 fn finish(c: vec3<f32>, fog: f32) -> vec4<f32> {
-    return vec4<f32>(enc(mix(c, lin(P[7].xyz), fog)), 1.0);
+    return vec4<f32>(clamp(mix(c, P[7].xyz, fog), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 
 fn place(inst: Instance, p: vec3<f32>) -> vec3<f32> {
@@ -101,6 +92,9 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
     return out;
 }
 
+// Godot's tuft shader is lit but the level has no lights, so only the sky's ambient (the overcast panorama's mean colour) reaches it.
+const SKY_AMBIENT = vec3<f32>(0.73, 0.77, 0.86);
+
 fn hash3(p: vec3<f32>) -> f32 {
     return fract(sin(dot(p, vec3<f32>(127.1, 311.7, 74.7))) * 43758.5453);
 }
@@ -121,5 +115,5 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
         let n = hash3(floor(q)) * 0.6 + hash3(floor(q * 2.0 + 17.0)) * 0.4;
         base = base * mix(0.75, 1.15, smoothstep(0.3, 0.7, n));
     }
-    return finish(base * P[6].xyz, fog_amount(in.world));
+    return finish(base * P[6].xyz * SKY_AMBIENT, fog_amount(in.world));
 }

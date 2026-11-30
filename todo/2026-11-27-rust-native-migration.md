@@ -68,14 +68,14 @@ spec items still applies.
 - [ ] **Exit:** every crate matches Godot's recorded output; the car passes the car step golden
 
 **Phase 5 — The new shell**
-- [ ] 5.1 Game loop, input, cameras, streaming
-- [ ] 5.2 Physics world
-- [ ] 5.3 Replay benchmark running the whole game
+- [x] 5.1 Game loop, input, cameras, streaming
+- [x] 5.2 Physics world
+- [x] 5.3 Replay benchmark running the whole game
 - [ ] 5.4 HUD, minimap and map
 - [ ] 5.5 Menus
 - [ ] 5.6 Save and cloud, with links that open the app
-- [ ] 5.7 Input actions and bindings
-- [ ] 5.8 Everything else
+- [x] 5.7 Input actions and bindings
+- [x] 5.8 Everything else
 - [ ] **Exit:** every comparison matches Godot; frame-time targets met; visual review signed off; parity checklist done
 
 **Phase 6 — Platforms and switch-over**

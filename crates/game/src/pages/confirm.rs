@@ -114,7 +114,7 @@ pub fn wipe_progress(body: &str) -> ConfirmSpec {
     ConfirmSpec {
         title: "Wipe all progress?".into(),
         body: body.into(),
-        actions: vec![Action::new("Cancel", "cancel"), Action::new("Wipe", "wipe")],
+        actions: vec![Action::new("Cancel", "cancel"), Action::new("Wipe everything", "wipe")],
         default_index: 0,
         back_index: 0,
     }

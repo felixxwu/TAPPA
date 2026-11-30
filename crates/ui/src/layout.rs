@@ -75,6 +75,8 @@ pub enum Kind {
     Slider { value: f32, min: f32, max: f32, step: f32, editable: bool },
     TextField { text: String },
     Layer,
+    /// A 1-bit pixel-art icon from `FontMetrics::add_icon`, drawn at the largest whole-number scale that fits.
+    Icon { name: String },
 }
 
 #[derive(Clone, Debug)]
@@ -154,7 +156,7 @@ impl Node {
     pub fn box_name(&self) -> String {
         match &self.kind {
             Kind::Label { text, .. } | Kind::Button { text, .. } => text.clone(),
-            Kind::Control | Kind::Layer => "Control".into(),
+            Kind::Control | Kind::Layer | Kind::Icon { .. } => "Control".into(),
             Kind::ColorRect => "ColorRect".into(),
             Kind::VBox { .. } => "VBoxContainer".into(),
             Kind::HBox { .. } => "HBoxContainer".into(),
@@ -325,7 +327,7 @@ impl Tree {
         let n = self.n(id);
         let kids = self.visible_children(id);
         let inner: Vec2 = match &n.kind {
-            Kind::Control | Kind::ColorRect | Kind::Layer | Kind::Slider { .. } | Kind::TextField { .. } => [0.0; 2],
+            Kind::Control | Kind::ColorRect | Kind::Layer | Kind::Icon { .. } | Kind::Slider { .. } | Kind::TextField { .. } => [0.0; 2],
             Kind::VBox { sep } | Kind::HBox { sep } => {
                 let vertical = matches!(n.kind, Kind::VBox { .. });
                 let (a, c) = if vertical { (1, 0) } else { (0, 1) };
@@ -346,13 +348,13 @@ impl Tree {
                 if *wrap {
                     let w = n.rect.w;
                     let lines = if w > 0.0 { font.wrap(text, *mult, w).len() } else { 1 };
-                    [0.0, font.height(*mult) * lines as f32]
+                    [0.0, (font.height(*mult) + theme::LINE_SPACING) * lines as f32 - theme::LINE_SPACING]
                 } else {
                     [font.width(text, *mult), font.height(*mult)]
                 }
             }
             Kind::Button { text, mult, .. } => {
-                let m = theme::btn_box(theme::BLACK, false).min_size();
+                let m = n.style.unwrap_or_else(|| theme::btn_box(theme::BLACK, false)).min_size();
                 if n.wrap_text {
                     let w = n.rect.w - m[0];
                     let lines = if w > 0.0 { font.wrap(text, *mult, w).len() } else { 1 };
@@ -409,7 +411,8 @@ impl Tree {
                     if let Kind::Scroll { scroll_y, .. } = &mut self.m(id).kind {
                         *scroll_y = sy;
                     }
-                    self.place(k, Rect::new(r.x, r.y - sy, r.w.max(s[0]), h), font);
+                    let bar = if s[1] > r.h { SCROLLBAR_W } else { 0.0 };
+                    self.place(k, Rect::new(r.x, r.y - sy, (r.w - bar).max(s[0]), h), font);
                 }
             }
             _ => {}
@@ -543,3 +546,6 @@ impl Tree {
 fn add(a: Vec2, b: Vec2) -> Vec2 {
     [a[0] + b[0], a[1] + b[1]]
 }
+
+/// Width of the vertical scrollbar a `Scroll` reserves when its content is taller than it.
+pub const SCROLLBAR_W: f32 = 8.0;

@@ -3,11 +3,13 @@
 pub mod adaptive;
 pub mod audio;
 pub mod camera;
+pub mod car_visual;
 pub mod crowd;
 pub mod events;
 pub mod hud;
 pub mod input;
 pub mod replay;
+pub mod spectators;
 pub mod streamer;
 pub mod trace;
 pub mod trees;
@@ -47,10 +49,13 @@ pub struct Game {
     pub streamer: Option<streamer::Streamer>,
     pub level: Option<LevelState>,
     pub felled: trees::Felled,
-    pub crowd: Vec<crowd::Group>,
+    pub spectators: Option<spectators::Spectators>,
     pub chase: Option<ChaseCamera>,
     pub cameras: Option<CameraManager>,
     pub half_length: f32,
+    pub exhaust: Vec<[f32; 4]>,
+    pub smoke_local: [f32; 3],
+    pub lamps: (Vec<[f32; 3]>, Vec<[f32; 3]>),
     pub config: Config,
     pub profile: Profile,
     pub audio: audio::Audio,
@@ -71,6 +76,6 @@ pub struct Game {
 
 impl Game {
     pub fn new(world: GodotWorld, car: Car) -> Game {
-        Game { world, car, surface: None, trees: None, bushes: None, fences: None, streamer: None, level: None, felled: Default::default(), crowd: Vec::new(), chase: None, cameras: None, half_length: 0.0, config: Config::defaults(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
+        Game { world, car, surface: None, trees: None, bushes: None, fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], lamps: Default::default(), config: Config::defaults(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
     }
 }

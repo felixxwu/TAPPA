@@ -118,6 +118,7 @@ impl Trees {
                 continue;
             }
             let body = gw.add_static(&self.shape(&ids), [0.0; 3], 1, 1);
+            gw.set_name(body, "Collision");
             self.tiles.insert(i, TileBody { body, ids });
         }
     }
@@ -247,6 +248,7 @@ impl Fences {
         near.sort_unstable();
         for k in near {
             let id = gw.add_static(&Shape::compound_boxes(&self.chunks[&k]), [0.0; 3], 1, 1);
+            gw.set_name(id, "Collision");
             self.live.insert(k, id);
         }
     }

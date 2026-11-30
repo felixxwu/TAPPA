@@ -17,3 +17,7 @@ terrain = { path = "../terrain" }
 engine_sim = { path = "../engine_sim" }
 game = { path = "../game" }
 ui = { path = "../ui" }
+
+[dev-dependencies]
+render = { path = "../render" }
+glam = "=0.30.0"

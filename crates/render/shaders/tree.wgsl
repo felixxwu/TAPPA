@@ -28,21 +28,12 @@ struct Batch {
 @group(2) @binding(0) var<uniform> P: array<vec4<f32>, 32>;
 @group(2) @binding(8) var samp: sampler;
 
-fn lin(c: vec3<f32>) -> vec3<f32> {
-    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
-}
-
-fn enc(c: vec3<f32>) -> vec3<f32> {
-    let x = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    return select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3<f32>(0.0031308));
-}
-
 fn fog_amount(world: vec3<f32>) -> f32 {
-    return pow(clamp(distance(world, camera.pos_radius.xyz) / P[7].w, 0.0, 1.0), P[8].x);
+    return pow(clamp(distance(world, camera.pos_radius.xyz) / P[7].w, 0.0, 1.0), P[8].x) * P[8].y;
 }
 
 fn finish(c: vec3<f32>, fog: f32) -> vec4<f32> {
-    return vec4<f32>(enc(mix(c, lin(P[7].xyz), fog)), 1.0);
+    return vec4<f32>(clamp(mix(c, P[7].xyz, fog), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 
 fn place(inst: Instance, p: vec3<f32>) -> vec3<f32> {
@@ -110,8 +101,8 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     if (tex.a < 0.5 || in.keep < bayer4(in.clip)) {
         discard;
     }
-    var c = mix(vec3<f32>(P[3].z), lin(tex.rgb), P[3].y);
+    var c = mix(vec3<f32>(P[3].z), tex.rgb, P[3].y);
     c = mix(vec3<f32>(dot(c, vec3<f32>(0.299, 0.587, 0.114))), c, P[3].x);
     let shade = mix(1.0 - P[4].x, 1.0, smoothstep(0.0, P[4].y, in.height));
-    return finish(P[6].xyz * c * lin(tint.rgb) * shade, in.fog);
+    return finish(P[6].xyz * c * tint.rgb * shade, in.fog);
 }

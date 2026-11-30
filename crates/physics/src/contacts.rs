@@ -2,27 +2,26 @@
 use crate::world::GodotWorld;
 use serde_json::{json, Value};
 
-/// Each contact as `{collider, shape, local_pos, normal, impulse}`. The normal points from the other body toward `id`; the shim reports no impulses, so they are zero.
+/// Each manifold point as `{collider, shape, local_pos, normal, impulse}`, like Godot's `get_contact_*`. The normal points from the other body toward `id`; the impulse is Jolt's `EstimateCollisionResponse` for that point, as Godot's contact listener stores it.
 pub fn last_contacts(gw: &GodotWorld, id: u32) -> Value {
     let list: Vec<Value> = gw
         .world
-        .contacts()
+        .contact_points()
         .into_iter()
-        .filter_map(|c| {
-            let (other, sub, sign) = if c.a == id {
-                (c.b, c.sub_b, -1.0)
-            } else if c.b == id {
-                (c.a, c.sub_a, 1.0)
+        .filter_map(|p| {
+            let (other, sub, sign, pos) = if p.a == id {
+                (p.b, p.sub_b, -1.0, p.point_a)
+            } else if p.b == id {
+                (p.a, p.sub_a, 1.0, p.point_b)
             } else {
                 return None;
             };
-            let n = c.normal.map(|v| v * sign);
             Some(json!({
                 "collider": gw.name_of(other),
                 "shape": sub,
-                "local_pos": c.point,
-                "normal": n,
-                "impulse": [0.0, 0.0, 0.0],
+                "local_pos": pos,
+                "normal": p.normal.map(|v| v * sign),
+                "impulse": p.impulse_on_b.map(|v| v * sign),
             }))
         })
         .collect();

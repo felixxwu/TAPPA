@@ -25,4 +25,5 @@ cp web/game/index.html "$OUT/index.html"
 # The whole-game replay reads its recording and car setup next to the page; without them it falls back to the camera path.
 cp benchmark/runs/hafren.rec "$OUT/" 2>/dev/null || true
 cp build/parity/car_setup.json "$OUT/" 2>/dev/null || true
+cp -r build/parity/car_setups "$OUT/" 2>/dev/null || true
 echo "built $OUT"

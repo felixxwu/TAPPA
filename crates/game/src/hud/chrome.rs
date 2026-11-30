@@ -1,0 +1,64 @@
+//! The two fixed boxes in the top-right corner of the drive screen: the pause button and the money readout (`pause_menu.gd`, `level_view.gd`).
+
+use ui::theme;
+use ui::{DrawList, FontMetrics, Rect};
+
+pub const PAUSE_BUTTON: [f32; 4] = [-58.0, 8.0, 50.0, 40.0];
+
+/// The glyph's two bars, relative to the button's top-left.
+const BARS: [[f32; 4]; 2] = [[18.0, 13.0, 6.0, 14.0], [26.0, 13.0, 6.0, 14.0]];
+
+pub fn pause_button(screen: [f32; 2]) -> Rect {
+    Rect::new(screen[0] + PAUSE_BUTTON[0], PAUSE_BUTTON[1], PAUSE_BUTTON[2], PAUSE_BUTTON[3])
+}
+
+pub fn paint_pause_button(screen: [f32; 2], out: &mut DrawList) {
+    let r = pause_button(screen);
+    out.style_box(r, &theme::default_button_box(false, false));
+    for b in BARS {
+        out.solid(Rect::new(r.x + b[0], r.y + b[1], b[2], b[3]), theme::INK);
+    }
+}
+
+pub fn money_text(money: i64) -> String {
+    format!("\u{a3}{money}")
+}
+
+/// Gold amount in a black box hugging the text, `FONT_SIZE` in from the top-right corner.
+pub fn paint_money(screen: [f32; 2], money: i64, font: &FontMetrics, out: &mut DrawList) {
+    let s = money_text(money);
+    let pad = theme::px(4.0) as f32;
+    let (w, h) = (font.width(&s, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
+    let r = Rect::new((screen[0] - 18.0 - w).round(), 18.0, w, h);
+    out.solid(r, theme::BLACK);
+    out.shadowed_text(font, &s, r.x + pad, r.y + pad, theme::BODY, theme::GOLD);
+}
+
+/// The delivery objective in a black box hugging the text, centred `FONT_SIZE` down from the top.
+pub fn paint_delivery_label(screen: [f32; 2], text: &str, font: &FontMetrics, out: &mut DrawList) {
+    let pad = theme::px(4.0) as f32;
+    let (w, h) = (font.width(text, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
+    let r = Rect::new(((screen[0] - w) * 0.5).round(), 18.0, w, h);
+    out.solid(r, theme::BLACK);
+    out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, theme::INK);
+}
+
+/// The minimap's square on screen; it shows the image given to `UiPass::set_image`.
+pub fn paint_minimap(screen: [f32; 2], out: &mut DrawList) {
+    let r = super::minimap::home_rect(screen, super::minimap::MinimapCfg::default().size_frac, 18.0);
+    out.image(Rect::new(r[0], r[1], r[2], r[3]));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pause_button_sits_in_the_top_right_corner() {
+        let screen = [1280.0, 720.0];
+        let r = pause_button(screen);
+        assert!(r.contains([r.x + 1.0, r.y + 1.0]));
+        assert!(!r.contains([10.0, 10.0]));
+        assert!(r.right() <= screen[0] && r.y >= 0.0);
+    }
+}

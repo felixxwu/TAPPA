@@ -8,6 +8,8 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
+#include <Jolt/Physics/Collision/EstimateCollisionResponse.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
@@ -60,22 +62,56 @@ struct Contact {
 	float v[7];
 };
 
+// One manifold point as Godot's contact listener reports it: both world points and the impulse on body b (a gets the negative).
+struct ContactPoint {
+	uint32 a, b;
+	uint32 sub_a, sub_b;
+	float v[12];
+};
+
 uint32 layer_of(const Body &b) { return (uint32)(b.GetUserData() & 0xFFFFFFFFu); }
 uint32 mask_of(const Body &b) { return (uint32)(b.GetUserData() >> 32); }
 
 class Contacts final : public ContactListener {
 public:
 	std::vector<Contact> list;
+	std::vector<ContactPoint> points;
+	uint32_t ragdoll_skip = 0xFFFFFFFFu;
 
 	ValidateResult OnContactValidate(const Body &a, const Body &b, RVec3Arg, const CollideShapeResult &) override {
+		if (ragdoll_skip != 0xFFFFFFFFu) {
+			bool a_rag = (layer_of(a) & 16u) != 0, b_rag = (layer_of(b) & 16u) != 0;
+			if ((a_rag && b.GetID().GetIndexAndSequenceNumber() == ragdoll_skip) || (b_rag && a.GetID().GetIndexAndSequenceNumber() == ragdoll_skip)) {
+				return ValidateResult::RejectAllContactsForThisBodyPair;
+			}
+		}
 		bool hit = (layer_of(a) & mask_of(b)) != 0 || (layer_of(b) & mask_of(a)) != 0;
 		return hit ? ValidateResult::AcceptAllContactsForThisBodyPair : ValidateResult::RejectAllContactsForThisBodyPair;
 	}
-	void OnContactAdded(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &) override { push(a, b, m); }
-	void OnContactPersisted(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &) override { push(a, b, m); }
+	void OnContactAdded(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &s) override { push(a, b, m, s); }
+	void OnContactPersisted(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &s) override { push(a, b, m, s); }
 
 private:
-	void push(const Body &a, const Body &b, const ContactManifold &m) {
+	void push(const Body &a, const Body &b, const ContactManifold &m, const ContactSettings &s) {
+		// Godot's JoltContactListener3D::_try_add_contacts: the solver's estimate of each point's impulse.
+		CollisionEstimationResult est;
+		EstimateCollisionResponse(a, b, m, est, s.mCombinedFriction, s.mCombinedRestitution, 1.0f, 5);
+		for (uint i = 0; i < m.mRelativeContactPointsOn1.size(); i++) {
+			ContactPoint cp;
+			cp.a = a.GetID().GetIndexAndSequenceNumber();
+			cp.b = b.GetID().GetIndexAndSequenceNumber();
+			cp.sub_a = (uint32)a.GetShape()->GetSubShapeUserData(m.mSubShapeID1);
+			cp.sub_b = (uint32)b.GetShape()->GetSubShapeUserData(m.mSubShapeID2);
+			RVec3 p1 = m.mBaseOffset + m.mRelativeContactPointsOn1[i];
+			RVec3 p2 = m.mBaseOffset + m.mRelativeContactPointsOn2[i];
+			const CollisionEstimationResult::Impulse &im = est.mImpulses[i];
+			Vec3 imp = m.mWorldSpaceNormal * im.mContactImpulse + est.mTangent1 * im.mFrictionImpulse1 + est.mTangent2 * im.mFrictionImpulse2;
+			float v[12] = {(float)p1.GetX(), (float)p1.GetY(), (float)p1.GetZ(), (float)p2.GetX(), (float)p2.GetY(), (float)p2.GetZ(), imp.GetX(), imp.GetY(), imp.GetZ(), m.mWorldSpaceNormal.GetX(), m.mWorldSpaceNormal.GetY(), m.mWorldSpaceNormal.GetZ()};
+			for (int k = 0; k < 12; k++) {
+				cp.v[k] = v[k];
+			}
+			points.push_back(cp);
+		}
 		Contact c;
 		c.a = a.GetID().GetIndexAndSequenceNumber();
 		c.b = b.GetID().GetIndexAndSequenceNumber();
@@ -143,6 +179,7 @@ void world_free(TappaWorld *w) { delete w; }
 
 void world_step(TappaWorld *w, float dt) {
 	w->contacts.list.clear();
+	w->contacts.points.clear();
 	w->system.Update(dt, 1, &w->temp, &w->jobs);
 }
 
@@ -402,6 +439,10 @@ uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float p[3], const
 	return id.GetIndexAndSequenceNumber();
 }
 
+void world_ragdoll_skip(TappaWorld *w, uint32_t id) {
+	w->contacts.ragdoll_skip = id;
+}
+
 void body_remove(TappaWorld *w, uint32_t id) {
 	BodyInterface &bi = w->system.GetBodyInterface();
 	bi.RemoveBody(BodyID(id));
@@ -526,6 +567,31 @@ void contact_get(TappaWorld *w, uint32_t i, float out[7], uint32_t ids[4]) {
 	ids[1] = c.b;
 	ids[2] = c.sub_a;
 	ids[3] = c.sub_b;
+}
+
+}
+
+extern "C" {
+
+uint32_t contact_point_count(TappaWorld *w) { return (uint32_t)w->contacts.points.size(); }
+
+void contact_point_get(TappaWorld *w, uint32_t i, float out[12], uint32_t ids[4]) {
+	const ContactPoint &c = w->contacts.points[i];
+	for (int k = 0; k < 12; k++) {
+		out[k] = c.v[k];
+	}
+	ids[0] = c.a;
+	ids[1] = c.b;
+	ids[2] = c.sub_a;
+	ids[3] = c.sub_b;
+}
+
+// Godot's CapsuleShape3D: `height` is the full length including both caps.
+TappaShape *shape_capsule(float radius, float height) {
+	init_jolt();
+	const Shape *s = new CapsuleShape(0.5f * (height - 2.0f * radius), radius);
+	s->AddRef();
+	return (TappaShape *)s;
 }
 
 }

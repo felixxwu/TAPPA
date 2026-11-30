@@ -27,14 +27,29 @@ mod native {
             let (d, f) = (Paths::default(), GameFiles::default());
             return app::play::run(app::play::PlayOptions {
                 paths: Paths { assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels) },
-                files: GameFiles { rec: args.value("rec").unwrap_or(f.rec), car_setup: args.value("car-setup").unwrap_or(f.car_setup), levels: args.value("levels").unwrap_or(f.levels) },
+                files: GameFiles { rec: args.value("rec").unwrap_or(f.rec), car_setup: args.value("car-setup").unwrap_or(f.car_setup), levels: args.value("levels").unwrap_or(f.levels), car: args.value("car") },
                 frames: args.value("frames").and_then(|n| n.parse().ok()).unwrap_or(0),
                 screenshot: args.value("screenshot"),
                 autodrive: args.flag("autodrive"),
             });
         }
+        if let Some(name) = args.value("ui-shot") {
+            let assets = args.value("assets").unwrap_or(Paths::default().assets);
+            let out = PathBuf::from(args.value("out").unwrap_or_else(|| "build/visual_diff/ui/rust".into()));
+            std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+            let levels = args.value("levels").unwrap_or(Paths::default().levels);
+            let gpu = pollster::block_on(render::Gpu::new(args.flag("software")))?;
+            let names: Vec<String> = if name == "all" { app::ui_shot::names() } else { vec![name] };
+            for n in names {
+                let rgba = pollster::block_on(app::ui_shot::render(&gpu, &assets, &levels, &n))?;
+                let file = out.join(format!("{n}.png"));
+                std::fs::write(&file, app::shot::encode_png(1280, 720, &rgba)).map_err(|e| format!("{}: {e}", file.display()))?;
+                println!("wrote {}", file.display());
+            }
+            return Ok(());
+        }
         if !args.flag("replay") && args.value("shot").is_none() && args.value("game-shot").is_none() {
-            return Err("usage: viewer --play [--frames=N] [--screenshot=file] [--autodrive] | --check=<jolt|jolt_worker|gpu> | --replay [--viewer] [--rec=file] [--car-setup=file] | --shot=<tick>,... | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--label=name] [--software] [--ui=hud|pause|loading]".into());
+            return Err("usage: viewer --play [--frames=N] [--screenshot=file] [--autodrive] | --check=<jolt|jolt_worker|gpu> | --replay [--viewer] [--rec=file] [--car-setup=file] | --shot=<tick>,... | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter] [--drive=lock_brake] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -43,25 +58,36 @@ mod native {
         let defaults = Paths::default();
         let paths = Paths { assets: args.value("assets").unwrap_or(defaults.assets), levels: args.value("levels").unwrap_or(defaults.levels) };
         let gpu = render::Gpu::new(args.flag("software")).await?;
-        let inputs = viewer::load(&paths).await?;
+        let inputs = viewer::load_car_as(&paths, args.value("car").as_deref()).await?;
         let (w, h) = match args.value("size").and_then(|s| s.split_once('x').map(|(a, b)| (a.parse().ok(), b.parse().ok()))) {
             Some((Some(w), Some(h))) => (w, h),
             _ => (0, 0),
         };
         let mut world = World::new(&gpu, inputs, w, h)?;
+        world.cam = args.value("cam");
         let out = PathBuf::from(args.value("out").unwrap_or_else(|| "build/bench-results".into()));
         std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
         if let Some(ticks) = args.value("game-shot") {
             let d = GameFiles::default();
-            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels) };
+            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
             let mut game = game_loop::load_game(&files).await?;
+            if let Some(spec) = args.value("eye") {
+                world.aim_at_crowd(&mut game, &spec)?;
+            }
             let ui = args.value("ui");
             let mut shell = match ui {
                 Some(_) => Some(app::shell::Shell::load(&gpu, &paths.assets).await?),
                 None => None,
             };
+            if args.value("drive").as_deref() == Some("lock_brake") {
+                game.replay = None;
+                let held = game::TickInput::pack(&[0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+                for t in 0..105 {
+                    game.tick(&if t < 60 { game::TickInput::default() } else { held });
+                }
+            }
             for tick in ticks.split(',').filter_map(|t| t.trim().parse::<usize>().ok()) {
-                while (game.tick_no as usize) < tick && game.tick_replay() {}
+                while args.value("drive").is_none() && (game.tick_no as usize) < tick && game.tick_replay() {}
                 world.settle_game(&gpu, &game);
                 if let Some(shell) = &mut shell {
                     match ui.as_deref() {
@@ -96,7 +122,7 @@ mod native {
             (viewer::replay(&gpu, &mut world, None, &opts).await, "camera-path")
         } else {
             let d = GameFiles::default();
-            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels) };
+            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
             game_loop::replay_auto(&gpu, &mut world, &files, None, &opts).await
         };
         let label = args.value("label").unwrap_or_else(|| "rust-game".into());

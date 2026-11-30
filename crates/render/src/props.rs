@@ -44,9 +44,10 @@ pub enum Surface {
     Bark,
     Plain,
     Net,
+    Crowd,
 }
 
-const SURFACES: [Surface; 4] = [Surface::Leaf, Surface::Bark, Surface::Plain, Surface::Net];
+const SURFACES: [Surface; 5] = [Surface::Leaf, Surface::Bark, Surface::Plain, Surface::Net, Surface::Crowd];
 
 /// `extra` is (1 on a cut log end, log radius, height above the pile's ground), read by the bark pattern only.
 #[repr(C)]
@@ -93,7 +94,11 @@ pub struct Beacons {
 pub struct PropsSource {
     pub meshes: Vec<PropMesh>,
     pub beacons: Vec<Beacons>,
+    /// One mesh per spectator model, feet at y 0; posed each frame by `Props::set_crowd`.
+    pub crowd: Vec<Vec<PropVertex>>,
 }
+
+const CROWD_CAPACITY: usize = 1024;
 
 fn hash(x: f64, z: f64) -> f32 {
     let v = (x * 12.9898 + z * 78.233).sin() * 43758.5453;
@@ -500,6 +505,7 @@ struct Draw {
     instance_count: u32,
     bounds: Option<([f32; 3], f32, f32)>,
     spots: Vec<[f32; 3]>,
+    crowd: bool,
 }
 
 pub struct Props {
@@ -561,8 +567,9 @@ impl Props {
             white.clone(),
             white,
             with_mips("fence net", 16, 128, net_pixels()),
+            Texture::rgba8("props white", 1, 1, vec![255; 4]),
         ];
-        let modes = [[0.0, 0.0, 0.0, 0.0], [2.0, 0.0, LOG_BASE_DARK, LOG_BASE_HEIGHT_M], [1.0, 0.0, 0.0, 0.0], [0.0, 0.25, 0.0, 0.0]];
+        let modes = [[0.0, 0.0, 0.0, 0.0], [2.0, 0.0, LOG_BASE_DARK, LOG_BASE_HEIGHT_M], [1.0, 0.0, 0.0, 0.0], [0.0, 0.25, 0.0, 0.0], [3.0, 0.0, 0.0, 0.0]];
         let mut textures = Vec::new();
         let mut surfaces = Vec::new();
         for (picture, mode) in pictures.iter().zip(modes) {
@@ -619,21 +626,24 @@ impl Props {
         let rows_identity: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
         let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
         let mut draws = Vec::new();
-        let mut make = |vertices: &[PropVertex], surface: Surface, bounds: Option<([f32; 3], f32, f32)>, spots: Vec<[f32; 3]>| {
+        let mut make = |vertices: &[PropVertex], surface: Surface, bounds: Option<([f32; 3], f32, f32)>, spots: Vec<[f32; 3]>, crowd: bool| {
             let vb = buffer(device, "props vertices", usage, std::mem::size_of_val(vertices) as u64);
             queue.write_buffer(&vb, 0, cast_slice(vertices));
-            let n = spots.len().max(1);
-            let ib = buffer(device, "props instances", usage, n as u64 * 48);
+            let n = if crowd { 0 } else { spots.len().max(1) };
+            let ib = buffer(device, "props instances", usage, if crowd { CROWD_CAPACITY } else { n } as u64 * 48);
             if spots.is_empty() {
                 queue.write_buffer(&ib, 0, cast_slice(&rows_identity));
             }
-            draws.push(Draw { surface: surface as usize, vertices: vb, count: vertices.len() as u32, instances: ib, instance_count: n as u32, bounds, spots });
+            draws.push(Draw { surface: surface as usize, vertices: vb, count: vertices.len() as u32, instances: ib, instance_count: n as u32, bounds, spots, crowd });
         };
         for m in &source.meshes {
-            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), Vec::new());
+            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), Vec::new(), false);
         }
         for b in &source.beacons {
-            make(&obelisk(b.tint), Surface::Plain, None, b.spots.clone());
+            make(&obelisk(b.tint), Surface::Plain, None, b.spots.clone(), false);
+        }
+        for m in &source.crowd {
+            make(m, Surface::Crowd, None, Vec::new(), true);
         }
         let n = draws.len();
         Ok(Props {
@@ -675,7 +685,7 @@ impl Props {
                     let c = Vec3::from(center);
                     c.distance(eye) - radius < range_end && camera.planes.iter().all(|p| p[0] * c.x + p[1] * c.y + p[2] * c.z + p[3] > -radius)
                 }
-                None => !d.spots.is_empty(),
+                None => !d.spots.is_empty() || (d.crowd && d.instance_count > 0),
             };
             if d.spots.is_empty() {
                 continue;
@@ -690,6 +700,17 @@ impl Props {
                 })
                 .collect();
             queue.write_buffer(&d.instances, 0, cast_slice(&rows));
+        }
+    }
+
+    /// Poses the crowd: `rows[model]` holds one 12-float affine row set per person of that model.
+    pub fn set_crowd(&mut self, queue: &wgpu::Queue, rows: &[Vec<f32>]) {
+        for (d, rows) in self.draws.iter_mut().filter(|d| d.crowd).zip(rows) {
+            let n = (rows.len() / 12).min(CROWD_CAPACITY);
+            d.instance_count = n as u32;
+            if n > 0 {
+                queue.write_buffer(&d.instances, 0, cast_slice(&rows[..n * 12]));
+            }
         }
     }
 

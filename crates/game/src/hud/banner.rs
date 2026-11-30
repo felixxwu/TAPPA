@@ -15,7 +15,7 @@ pub struct Banner {
 impl Banner {
     pub fn show(&mut self, text: &str, subtitle: &str) {
         self.text = theme::caps(text);
-        self.subtitle = subtitle.to_string();
+        self.subtitle = theme::caps(subtitle);
         self.t = Some(0.0);
     }
 
@@ -57,11 +57,11 @@ impl Banner {
         let big = font.height(4);
         let sub_h = if self.subtitle.is_empty() { 0.0 } else { font.height(1) };
         let top = (y + (h - big - sub_h) / 2.0).round();
-        out.shadowed_text(font, &self.text, ((screen[0] - font.width(&self.text, 4)) / 2.0).round(), top, 4, gold);
+        out.shadowed_text(font, &self.text, ((screen[0] - font.width(&self.text, 4)) / 2.0).floor() - 1.0, top, 4, gold);
         if sub_h > 0.0 {
             let mut ink = theme::INK;
             ink[3] *= a;
-            out.shadowed_text(font, &self.subtitle, ((screen[0] - font.width(&self.subtitle, 1)) / 2.0).round(), top + big, 1, ink);
+            out.shadowed_text(font, &self.subtitle, ((screen[0] - font.width(&self.subtitle, 1)) / 2.0).floor() - 1.0, top + big, 1, ink);
         }
     }
 }

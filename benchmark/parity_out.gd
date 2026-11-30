@@ -123,6 +123,13 @@ func _tile_level(p: Vector3) -> int:
 
 
 func _write_setup(dt: Drivetrain) -> void:
+	var f := FileAccess.open(_dir.path_join(SETUP), FileAccess.WRITE)
+	f.store_string(JSON.stringify(convert_value(setup_of(dt)), "", true, true))
+	f.close()
+
+
+# The car_setup.json content for the car `dt` drives: config, drive layout, weather grip, wheel hardpoints and properties, body and hull.
+func setup_of(dt: Drivetrain) -> Dictionary:
 	var cfg: GameConfig = _car.config
 	var wheels := []
 	for wheel: VehicleWheel3D in dt.all_wheels:
@@ -149,8 +156,5 @@ func _write_setup(dt: Drivetrain) -> void:
 		"linear_damp_mode": _car.linear_damp_mode, "angular_damp_mode": _car.angular_damp_mode,
 		"collision_layer": _car.collision_layer, "collision_mask": _car.collision_mask, "shapes": shapes,
 	}
-	var setup := {"config": cfg.snapshot_values(), "drive_mode": int(dt.drive_mode), "weather_grip": weather_grip,
+	return {"config": cfg.snapshot_values(), "drive_mode": int(dt.drive_mode), "weather_grip": weather_grip,
 		"wheels": wheels, "body": body}
-	var f := FileAccess.open(_dir.path_join(SETUP), FileAccess.WRITE)
-	f.store_string(JSON.stringify(convert_value(setup), "", true, true))
-	f.close()

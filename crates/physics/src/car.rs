@@ -1,5 +1,4 @@
 //! The player car as a whole: `scripts/car.gd`'s per-tick driving logic on top of the drivetrain, damage model and `vehicle.rs` suspension, driving one Jolt body.
-//! Gap against the game: contact impulses (`last_contacts` records them as zero).
 
 use crate::damage::{Damage, DamageConfig, WHEEL_NAMES};
 use crate::bushes::Bushes;
@@ -239,6 +238,10 @@ pub struct Car {
     pub controls_locked: bool,
     pub handbrake_locked: bool,
     pub approach_velocity: Vec3,
+    /// How far each wheel node turned this tick from ground roll (radians, forward positive); Godot's wheel node does this on its own and the drawn tyre ends up offset by it.
+    pub wheel_roll: Vec<f32>,
+    /// Brake lamp level 0..1: the driver's foot brake before it is scaled for steering, not the automatic hold that parks a stopped car (`car.gd` `brake_lamp`).
+    pub brake_lamp: f64,
     fall: TreeFallConfig,
     pub weather: String,
     pub wind: Option<Wind>,
@@ -347,6 +350,8 @@ impl Car {
             controls_locked: false,
             handbrake_locked: false,
             approach_velocity: Vec3::ZERO,
+            wheel_roll: Vec::new(),
+            brake_lamp: 0.0,
             fall: TreeFallConfig { tree_fell_speed_kmh: config["tree_fell_speed_kmh"].as_f64().unwrap(), tree_plough_keep_max: config["tree_plough_keep_max"].as_f64().unwrap() },
             weather: config["weather"].as_str().unwrap_or("dry").to_string(),
             wind: (config["weather"].as_str() == Some("storm")).then(|| Wind {
@@ -467,6 +472,7 @@ impl Car {
                 brake_hold = true;
             }
         }
+        self.brake_lamp = if brake_hold { 0.0 } else { brake_input };
         let handbrake = self.controls_locked || self.handbrake_locked || input.pressed(CarInput::HANDBRAKE);
         let pinned = brake_input >= 1.0;
         if !brake_hold {
@@ -714,6 +720,24 @@ impl Car {
             self.damage.thermal_step(step, self.drivetrain.engine.rpm() / red, &self.dcfg);
         }
         self.vehicle.sync(gw);
+        self.update_wheel_roll();
+    }
+
+    /// `VehicleBody3D`'s own wheel turn: ground speed along the steered wheel's forward over the radius; an airborne wheel keeps its last turn, fading by 1% a tick.
+    fn update_wheel_roll(&mut self) {
+        let v = &self.vehicle;
+        self.wheel_roll.resize(v.wheels.len(), 0.0);
+        for ((r, w), p) in self.wheel_roll.iter_mut().zip(&v.wheels).zip(&v.params) {
+            if !w.in_contact {
+                *r *= 0.99;
+                continue;
+            }
+            let (s, c) = w.steering.sin_cos();
+            let mut forward = v.transform.basis.xform(Vec3::new(-s, 0.0, -c));
+            forward = forward - w.contact_normal * forward.dot(w.contact_normal);
+            let velocity = self.approach_velocity + v.angular_velocity.cross(w.contact_point - v.transform.origin);
+            *r = forward.dot(velocity) * STEP / p.radius;
+        }
     }
 
     /// The tree half of `_integrate_forces`: fell every tree the hull touched fast enough, and give back some of the shed forward speed when nothing solid is left. Returns the new linear velocity when it changes.

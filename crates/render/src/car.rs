@@ -7,6 +7,7 @@ use assets::scene::Scene;
 use assets::texture::Texture;
 use bytemuck::{cast_slice, Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
+use std::cell::Cell;
 
 /// One draw: every triangle of the car that shares a texture, colour and kind, already posed in car space.
 /// A wheel part keeps its pre-pose normal's y in `Vertex::color[3]`, which is how the shader finds the flat caps.
@@ -16,10 +17,35 @@ pub struct CarPart {
     pub texture: Option<Texture>,
     pub color: [f32; 4],
     pub wheel: bool,
+    /// Which `CarSource::wheels` entry a wheel part belongs to; its vertices sit around that wheel's hub.
+    pub wheel_index: usize,
+}
+
+/// Where one wheel's hub rests in car space and how big its tyre is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelMount {
+    pub hub: [f32; 3],
+    pub radius: f32,
+    pub width: f32,
+    pub front: bool,
 }
 
 pub struct CarSource {
     pub parts: Vec<CarPart>,
+    pub wheels: Vec<WheelMount>,
+}
+
+/// The car spec's wheel numbers (`scripts/car.gd` `_relocate_wheels`): each wheel goes to (+-track/2, scene hub y + drop, +-wheelbase/2).
+/// `drop_*` is how far the hub rests below the scene's mount (spring travel less the static sag), per axle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelSpec {
+    pub track: f32,
+    pub wheelbase: f32,
+    pub radius: f32,
+    pub width_front: f32,
+    pub width_rear: f32,
+    pub drop_front: f32,
+    pub drop_rear: f32,
 }
 
 fn rotate(m: &[f64], v: [f32; 3]) -> [f32; 3] {
@@ -44,10 +70,11 @@ fn texture_of(material: &serde_json::Value) -> Option<String> {
     material[key].as_str().and_then(|s| s.strip_prefix("res://")).map(String::from)
 }
 
-/// Builds the car for the body node `body` (e.g. `TheBeastBody`) and the four wheels; `load` fetches a texture by its `res://`-less path.
-pub fn from_scene(scene: &Scene, body: &str, mut load: impl FnMut(&str) -> Option<Texture>) -> Result<CarSource, String> {
+/// Builds the car for the body node `body` (e.g. `TheBeastBody`) and the four wheels sized and placed by `spec`; `load` fetches a texture by its `res://`-less path.
+pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, mut load: impl FnMut(&str) -> Option<Texture>) -> Result<CarSource, String> {
     let prefix = format!("{body}/");
-    let mut keys: Vec<(Option<String>, [u32; 4], bool)> = Vec::new();
+    let mut keys: Vec<(Option<String>, [u32; 4], Option<usize>)> = Vec::new();
+    let mut wheels: Vec<WheelMount> = Vec::new();
     let mut parts: Vec<CarPart> = Vec::new();
     let mut body_dir = String::new();
     let mut found = false;
@@ -62,10 +89,21 @@ pub fn from_scene(scene: &Scene, body: &str, mut load: impl FnMut(&str) -> Optio
     }
     for node in &scene.nodes {
         let wheel = node.path.starts_with("Wheel") && node.path.ends_with("/Tire");
-        if !(wheel || node.path == body || node.path.starts_with(&prefix)) || node.mesh < 0 {
+        let wing = node.path.rsplit('/').next().is_some_and(|n| n.contains("_aero"));
+        if !(wheel || node.path == body || node.path.starts_with(&prefix)) || node.mesh < 0 || wing {
             continue;
         }
         let m = node.mesh as usize;
+        let wheel_index = wheel.then(|| {
+            let (front, right) = (node.transform[11] < 0.0, node.transform[9] > 0.0);
+            let (width, drop) = if front { (spec.width_front, spec.drop_front) } else { (spec.width_rear, spec.drop_rear) };
+            let hub = [if right { 0.5 } else { -0.5 } * spec.track, node.transform[10] as f32 + drop, if front { -0.5 } else { 0.5 } * spec.wheelbase];
+            let mount = WheelMount { hub, radius: spec.radius, width, front };
+            wheels.iter().position(|w| *w == mount).unwrap_or_else(|| {
+                wheels.push(mount);
+                wheels.len() - 1
+            })
+        });
         for (s, surface) in scene.meshes[m].iter().enumerate() {
             let material = &scene.materials[node.materials.get(s).copied().unwrap_or(surface.material).max(0) as usize];
             let mut tex = texture_of(material);
@@ -73,12 +111,12 @@ pub fn from_scene(scene: &Scene, body: &str, mut load: impl FnMut(&str) -> Optio
                 tex = Some(format!("{body_dir}/wheel.png")).filter(|_| !body_dir.is_empty()).or(tex);
             }
             let color = color_of(material);
-            let key = (tex.clone(), color.map(f32::to_bits), wheel);
+            let key = (tex.clone(), color.map(f32::to_bits), wheel_index);
             let at = match keys.iter().position(|k| *k == key) {
                 Some(i) => i,
                 None => {
                     keys.push(key);
-                    parts.push(CarPart { vertices: vec![], indices: vec![], texture: tex.as_deref().and_then(&mut load), color, wheel });
+                    parts.push(CarPart { vertices: vec![], indices: vec![], texture: tex.as_deref().and_then(&mut load), color, wheel, wheel_index: wheel_index.unwrap_or(0) });
                     parts.len() - 1
                 }
             };
@@ -88,10 +126,13 @@ pub fn from_scene(scene: &Scene, body: &str, mut load: impl FnMut(&str) -> Optio
             let vcolor = scene.floats(m, s, "color").unwrap_or_default();
             let part = &mut parts[at];
             let base = part.vertices.len() as u32;
+            let (radial, height) = tyre_size(&pos);
+            let (rs, hs) = (spec.radius / radial, wheel_index.map_or(1.0, |w| wheels[w].width / height));
             for i in 0..pos.len() / 3 {
                 let n = if normal.len() >= pos.len() { [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]] } else { [0.0, 1.0, 0.0] };
-                let p = rotate(&node.transform, [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]);
-                let o = &node.transform[9..12];
+                let (sx, sy, sz) = if wheel { (rs, hs, rs) } else { (1.0, 1.0, 1.0) };
+                let p = rotate(&node.transform, [pos[i * 3] * sx, pos[i * 3 + 1] * sy, pos[i * 3 + 2] * sz]);
+                let o: &[f64] = if wheel { &[0.0; 3] } else { &node.transform[9..12] };
                 let w = rotate(&node.transform, n);
                 let len = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt().max(1e-6);
                 let rgb = if vcolor.len() >= (i + 1) * 4 { [vcolor[i * 4], vcolor[i * 4 + 1], vcolor[i * 4 + 2]] } else { [1.0; 3] };
@@ -106,7 +147,14 @@ pub fn from_scene(scene: &Scene, body: &str, mut load: impl FnMut(&str) -> Optio
             part.indices.extend(scene.indices(m, s)?.iter().map(|&i| base + i as u32));
         }
     }
-    Ok(CarSource { parts })
+    Ok(CarSource { parts, wheels })
+}
+
+/// A cylinder mesh's radius and height (its axis is y), so a tyre can be rescaled to the spec's.
+fn tyre_size(pos: &[f32]) -> (f32, f32) {
+    let radial = pos.chunks_exact(3).map(|v| v[0].hypot(v[2])).fold(0.0f32, f32::max).max(1e-6);
+    let (lo, hi) = pos.chunks_exact(3).fold((f32::MAX, f32::MIN), |a, v| (a.0.min(v[1]), a.1.max(v[1])));
+    (radial, (hi - lo).max(1e-6))
 }
 
 /// The fake car lighting (colours as authored, sRGB); `Default` is GameConfig's.
@@ -122,7 +170,131 @@ pub struct Light {
 
 impl Default for Light {
     fn default() -> Light {
-        Light { dir: [0.0, 0.184, 0.983], sun: [0.5; 3], sky: [0.5; 3], ground: [0.35; 3], amount: 1.0, world: [1.0; 3] }
+        static LIGHT: std::sync::OnceLock<Light> = std::sync::OnceLock::new();
+        *LIGHT.get_or_init(|| Light::from_config(&config::Config::defaults()))
+    }
+}
+
+impl Light {
+    /// `car_light_amount`, `sun_direction`, `sun_color`, `sky_color` and `ground_color` of a `GameConfig`.
+    pub fn from_config(c: &config::Config) -> Light {
+        let triple = |name: &str| {
+            let list = c.get(name).and_then(|v| v.as_list()).unwrap_or(&[]);
+            [0, 1, 2].map(|i| list.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32)
+        };
+        Light { dir: triple("sun_direction"), sun: triple("sun_color"), sky: triple("sky_color"), ground: triple("ground_color"), amount: c.f64("car_light_amount") as f32, world: [1.0; 3] }
+    }
+}
+
+/// How the lamp flares look and what colour they are (`GameConfig.lamp_*`).
+#[derive(Clone, Copy, Debug)]
+pub struct LampLook {
+    pub head_color: [f32; 3],
+    pub tail_color: [f32; 3],
+    pub size: f32,
+    pub core_radius: f32,
+    pub halo: f32,
+    pub streak: f32,
+    pub depth_bias: f32,
+}
+
+impl Default for LampLook {
+    fn default() -> LampLook {
+        static LOOK: std::sync::OnceLock<LampLook> = std::sync::OnceLock::new();
+        *LOOK.get_or_init(|| LampLook::from_config(&config::Config::defaults()))
+    }
+}
+
+impl LampLook {
+    pub fn from_config(c: &config::Config) -> LampLook {
+        let rgb = |name: &str| {
+            let list = c.get(name).and_then(|v| v.as_list()).unwrap_or(&[]);
+            [0, 1, 2].map(|i| list.get(i).and_then(|v| v.as_f64()).unwrap_or(1.0) as f32)
+        };
+        LampLook {
+            head_color: rgb("lamp_head_color"),
+            tail_color: rgb("lamp_tail_color"),
+            size: c.f64("lamp_size_m") as f32,
+            core_radius: c.f64("lamp_core_radius") as f32,
+            halo: c.f64("lamp_halo") as f32,
+            streak: c.f64("lamp_streak") as f32,
+            depth_bias: c.f64("lamp_depth_bias_m") as f32,
+        }
+    }
+}
+
+/// The lamps for this frame: where each sits in car space and how brightly it glows (0 is off).
+#[derive(Clone, Debug, Default)]
+pub struct Lamps {
+    pub head: Vec<[f32; 3]>,
+    pub tail: Vec<[f32; 3]>,
+    pub head_level: f32,
+    pub tail_level: f32,
+    pub look: LampLook,
+}
+
+const MAX_LAMPS: usize = 16;
+
+impl Lamps {
+    /// One instance per glowing lamp: (x, y, z, size), (colour, facing along car z), (level, 0, 0, 0).
+    fn instances(&self) -> Vec<[[f32; 4]; 3]> {
+        let l = &self.look;
+        let one = |kind: &[[f32; 3]], color: [f32; 3], facing: f32, level: f32| -> Vec<[[f32; 4]; 3]> {
+            if level <= 0.0 {
+                return vec![];
+            }
+            kind.iter().map(|p| [[p[0], p[1], p[2], l.size], [color[0], color[1], color[2], facing], [level, 0.0, 0.0, 0.0]]).collect()
+        };
+        let mut out = one(&self.head, l.head_color, -1.0, self.head_level);
+        out.extend(one(&self.tail, l.tail_color, 1.0, self.tail_level));
+        out.truncate(MAX_LAMPS);
+        out
+    }
+}
+
+/// The fake headlight cone as the shaders read it (`HeadlightCone.params`), all in world space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cone {
+    pub apex: [f32; 3],
+    pub dir: [f32; 3],
+    pub right: [f32; 3],
+    pub separation: f32,
+    pub color: [f32; 3],
+    pub range: f32,
+    pub cos_inner: f32,
+    pub cos_outer: f32,
+    pub amount: f32,
+}
+
+impl Cone {
+    /// `None` when `amount` is 0 (lights off). `pose` is the car's pose, `car_width` its body width in metres.
+    pub fn new(c: &config::Config, pose: &[f32; 12], car_width: f32, amount: f32) -> Option<Cone> {
+        if amount <= 0.0 {
+            return None;
+        }
+        let vec3 = |name: &str| {
+            let list = c.get(name).and_then(|v| v.as_list()).unwrap_or(&[]);
+            [0, 1, 2].map(|i| list.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32)
+        };
+        let (x, y, z) = (Vec3::new(pose[0], pose[1], pose[2]), Vec3::new(pose[3], pose[4], pose[5]), Vec3::new(pose[6], pose[7], pose[8]));
+        let forward = -z.normalize();
+        let off = vec3("headlight_offset_m");
+        let apex = Vec3::new(pose[9], pose[10], pose[11]) + x * off[0] + y * off[1] + forward * off[2];
+        let right = x.normalize();
+        let dir = glam::Quat::from_axis_angle(right, -c.f64("headlight_pitch_deg").to_radians() as f32) * forward;
+        let inner = c.f64("headlight_inner_deg");
+        let outer = c.f64("headlight_outer_deg").max(inner + 0.5);
+        Some(Cone {
+            apex: apex.to_array(),
+            dir: dir.to_array(),
+            right: right.to_array(),
+            separation: car_width.max(0.0) * c.f64("headlight_separation_frac") as f32,
+            color: vec3("headlight_color"),
+            range: (c.f64("headlight_range_m") as f32).max(0.001),
+            cos_inner: inner.to_radians().cos() as f32,
+            cos_outer: outer.to_radians().cos() as f32,
+            amount,
+        })
     }
 }
 
@@ -185,6 +357,39 @@ struct FrameUniform {
 struct PartUniform {
     color: [f32; 4],
     flags: [f32; 4],
+    local: [[f32; 4]; 4],
+}
+
+/// One wheel as the car draws it this frame: the hub in car space, steering about y and spin about the axle (radians).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelPose {
+    pub hub: [f32; 3],
+    pub steer: f32,
+    pub spin: f32,
+}
+
+pub fn wheel_matrix(p: &WheelPose) -> Mat4 {
+    Mat4::from_translation(Vec3::from(p.hub)) * Mat4::from_rotation_y(p.steer) * Mat4::from_rotation_x(p.spin)
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct FlareUniform {
+    view_proj: [[f32; 4]; 4],
+    model: [[f32; 4]; 4],
+    eye: [f32; 4],
+    look: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct ConeUniform {
+    inv_view_proj: [[f32; 4]; 4],
+    apex: [f32; 4],
+    dir: [f32; 4],
+    right: [f32; 4],
+    color: [f32; 4],
+    extra: [f32; 4],
 }
 
 #[repr(C)]
@@ -195,10 +400,6 @@ struct ShadowUniform {
     x_axis: [f32; 4],
     z_axis: [f32; 4],
     shape: [f32; 4],
-}
-
-fn lin(c: [f32; 3]) -> [f32; 3] {
-    c.map(|c| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) })
 }
 
 fn pad(c: [f32; 3], w: f32) -> [f32; 4] {
@@ -215,6 +416,9 @@ struct Drawn {
     first_index: u32,
     index_count: u32,
     bind_group: wgpu::BindGroup,
+    buffer: wgpu::Buffer,
+    color: [f32; 4],
+    wheel: Option<usize>,
 }
 
 pub struct Car {
@@ -222,6 +426,21 @@ pub struct Car {
     pub light: Light,
     pub shadow: Option<Shadow>,
     pub visible: bool,
+    pub wheels: Vec<WheelPose>,
+    pub lamps: Lamps,
+    /// Car width in metres; the headlight pair is spaced by a fraction of it.
+    pub width: f32,
+    /// The headlight cone for this frame, set by the game side before `upload`.
+    pub cone: Option<Cone>,
+    flare_pipeline: wgpu::RenderPipeline,
+    flare_buffer: wgpu::Buffer,
+    flare_bg: wgpu::BindGroup,
+    flare_instances: wgpu::Buffer,
+    flare_count: Cell<u32>,
+    cone_pipeline: wgpu::RenderPipeline,
+    cone_buffer: wgpu::Buffer,
+    cone_bgl: wgpu::BindGroupLayout,
+    cone_on: Cell<bool>,
     pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
     frame: wgpu::Buffer,
@@ -259,7 +478,7 @@ impl Car {
         let part_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("car part"),
             entries: &[
-                uniform_entry(0, wgpu::ShaderStages::FRAGMENT),
+                uniform_entry(0, vs_fs),
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -314,7 +533,9 @@ impl Car {
             };
             let view = textures[slot].create_view(&Default::default());
             let buffer = uniform_buffer(device, "car part", std::mem::size_of::<PartUniform>());
-            queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: p.color, flags: [p.wheel as u32 as f32, 0.0, 0.0, 0.0] }]));
+            let wheel = p.wheel.then_some(p.wheel_index);
+            let local = wheel.and_then(|w| source.wheels.get(w)).map_or(Mat4::IDENTITY, |m| wheel_matrix(&WheelPose { hub: m.hub, steer: 0.0, spin: 0.0 }));
+            queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: p.color, flags: [p.wheel as u32 as f32, 0.0, 0.0, 0.0], local: local.to_cols_array_2d() }]));
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("car part"),
                 layout: &part_bgl,
@@ -325,7 +546,7 @@ impl Car {
                 ],
             });
             let base = vertices.len() as u32;
-            parts.push(Drawn { first_index: indices.len() as u32, index_count: p.indices.len() as u32, bind_group });
+            parts.push(Drawn { first_index: indices.len() as u32, index_count: p.indices.len() as u32, bind_group, buffer, color: p.color, wheel });
             vertices.extend_from_slice(&p.vertices);
             indices.extend(p.indices.iter().map(|i| base + i));
         }
@@ -394,7 +615,97 @@ impl Car {
             multiview: None,
             cache: None,
         });
+        let lamp_module = module("car lamps", include_str!("../shaders/car_lamps.wgsl"));
+        let flare_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("car flare"), entries: &[uniform_entry(0, vs_fs)] });
+        let flare_buffer = uniform_buffer(device, "car flare", std::mem::size_of::<FlareUniform>());
+        let flare_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("car flare"),
+            layout: &flare_bgl,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: flare_buffer.as_entire_binding() }],
+        });
+        let flare_instances = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("car flares"),
+            size: (MAX_LAMPS * std::mem::size_of::<[[f32; 4]; 3]>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let flare_attrs = [
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 1 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 2 },
+        ];
+        let additive = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent::OVER,
+        };
+        let flare_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("car flare"),
+            layout: Some(&layout(&[&flare_bgl])),
+            vertex: wgpu::VertexState {
+                module: &lamp_module,
+                entry_point: Some("flare_vs"),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout { array_stride: 48, step_mode: wgpu::VertexStepMode::Instance, attributes: &flare_attrs }],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: depth(false),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &lamp_module,
+                entry_point: Some("flare_fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(additive), write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview: None,
+            cache: None,
+        });
+        let cone_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("car cone"),
+            entries: &[
+                uniform_entry(0, vs_fs),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    count: None,
+                },
+            ],
+        });
+        let cone_buffer = uniform_buffer(device, "car cone", std::mem::size_of::<ConeUniform>());
+        // Multiplies what is drawn by 1 + light: the lit surface's colour already holds its own light, so adding the cone on top is scaling it up.
+        let scale_up = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Dst, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent::OVER,
+        };
+        let cone_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("car cone"),
+            layout: Some(&layout(&[&cone_bgl])),
+            vertex: wgpu::VertexState { module: &lamp_module, entry_point: Some("cone_vs"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &lamp_module,
+                entry_point: Some("cone_fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(scale_up), write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview: None,
+            cache: None,
+        });
         Ok(Car {
+            lamps: Lamps::default(),
+            width: 0.0,
+            cone: None,
+            flare_pipeline,
+            flare_buffer,
+            flare_bg,
+            flare_instances,
+            flare_count: Cell::new(0),
+            cone_pipeline,
+            cone_buffer,
+            cone_bgl,
+            cone_on: Cell::new(false),
             pose: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
             light: Light::default(),
             shadow: None,
@@ -408,23 +719,28 @@ impl Car {
             vertices: vertex_buffer,
             indices: index_buffer,
             parts,
+            wheels: source.wheels.iter().map(|m| WheelPose { hub: m.hub, steer: 0.0, spin: 0.0 }).collect(),
             _textures: textures,
         })
     }
 
     /// Writes this frame's pose, light and shadow; call before `draw`.
-    pub fn upload(&self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4]) {
+    pub fn upload(&self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3]) {
         let l = &self.light;
         let u = FrameUniform {
             view_proj: *view_proj,
             model: pose_matrix(&self.pose).to_cols_array_2d(),
             light_dir: pad(l.dir, l.amount),
-            sun: pad(lin(l.sun), 0.0),
-            sky: pad(lin(l.sky), 0.0),
-            ground: pad(lin(l.ground), 0.0),
+            sun: pad(l.sun, 0.0),
+            sky: pad(l.sky, 0.0),
+            ground: pad(l.ground, 0.0),
             world_light: pad(l.world, 0.0),
         };
         queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
+        for d in self.parts.iter().filter(|d| d.wheel.is_some()) {
+            let local = d.wheel.and_then(|w| self.wheels.get(w)).map_or(Mat4::IDENTITY, wheel_matrix);
+            queue.write_buffer(&d.buffer, 0, cast_slice(&[PartUniform { color: d.color, flags: [1.0, 0.0, 0.0, 0.0], local: local.to_cols_array_2d() }]));
+        }
         if let Some(s) = &self.shadow {
             let u = ShadowUniform {
                 view_proj: *view_proj,
@@ -435,10 +751,35 @@ impl Car {
             };
             queue.write_buffer(&self.shadow_buffer, 0, cast_slice(&[u]));
         }
+        let flares = self.lamps.instances();
+        self.flare_count.set(flares.len() as u32);
+        if !flares.is_empty() {
+            let look = &self.lamps.look;
+            let u = FlareUniform {
+                view_proj: *view_proj,
+                model: pose_matrix(&self.pose).to_cols_array_2d(),
+                eye: pad(eye, 0.0),
+                look: [look.core_radius, look.halo, look.streak, look.depth_bias],
+            };
+            queue.write_buffer(&self.flare_buffer, 0, cast_slice(&[u]));
+            queue.write_buffer(&self.flare_instances, 0, cast_slice(&flares));
+        }
+        self.cone_on.set(self.cone.is_some());
+        if let Some(c) = &self.cone {
+            let u = ConeUniform {
+                inv_view_proj: Mat4::from_cols_array_2d(view_proj).inverse().to_cols_array_2d(),
+                apex: pad(c.apex, c.separation),
+                dir: pad(c.dir, c.range),
+                right: pad(c.right, c.amount),
+                color: pad(c.color, c.cos_inner),
+                extra: [c.cos_outer, self.light.world[0], 0.0, 0.0],
+            };
+            queue.write_buffer(&self.cone_buffer, 0, cast_slice(&[u]));
+        }
     }
 
     pub fn draw_calls(&self) -> usize {
-        self.parts.len() + self.shadow.is_some() as usize
+        self.parts.len() + self.shadow.is_some() as usize + (self.flare_count.get() > 0) as usize + self.cone_on.get() as usize
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -458,6 +799,38 @@ impl Car {
             pass.set_bind_group(0, &self.shadow_bg, &[]);
             pass.draw(0..6, 0..1);
         }
+        let flares = self.flare_count.get();
+        if flares > 0 {
+            pass.set_pipeline(&self.flare_pipeline);
+            pass.set_bind_group(0, &self.flare_bg, &[]);
+            pass.set_vertex_buffer(0, self.flare_instances.slice(..));
+            pass.draw(0..6, 0..flares);
+        }
+    }
+
+    /// Adds the headlight cone to the finished frame in `target`, lighting every pixel `depth` says is within reach; one draw, none when the lights are off.
+    pub fn draw_cone(&self, device: &wgpu::Device, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, depth: &wgpu::TextureView) {
+        if !self.visible || !self.cone_on.get() {
+            return;
+        }
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("car cone"),
+            layout: &self.cone_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.cone_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(depth) },
+            ],
+        });
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("headlight cone"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        pass.set_pipeline(&self.cone_pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        pass.draw(0..3, 0..1);
     }
 }
 
@@ -489,6 +862,28 @@ mod tests {
     }
 
     #[test]
+    fn only_glowing_lamps_are_drawn_and_tail_lamps_face_backwards() {
+        let mut l = Lamps { head: vec![[-0.5, 0.2, -1.7], [0.5, 0.2, -1.7]], tail: vec![[0.0, 0.2, 1.8]], ..Default::default() };
+        assert!(l.instances().is_empty());
+        l.tail_level = 0.5;
+        let on = l.instances();
+        assert_eq!((on.len(), on[0][1][3], on[0][2][0]), (1, 1.0, 0.5));
+        l.head_level = 1.0;
+        let on = l.instances();
+        assert_eq!((on.len(), on[0][1][3], on[2][1][3]), (3, -1.0, 1.0));
+    }
+
+    #[test]
+    fn cone_sits_ahead_of_the_car_aimed_down_and_is_off_without_strength() {
+        let c = config::Config::defaults();
+        assert!(Cone::new(&c, &IDENTITY, 1.8, 0.0).is_none());
+        let cone = Cone::new(&c, &IDENTITY, 1.8, 1.0).unwrap();
+        assert!(cone.apex[2] < 0.0 && cone.dir[2] < 0.0 && cone.dir[1] < 0.0);
+        assert!((Vec3::from(cone.dir).length() - 1.0).abs() < 1e-5);
+        assert!(cone.cos_outer < cone.cos_inner && cone.separation > 0.0);
+    }
+
+    #[test]
     fn pose_matrix_puts_the_origin_last() {
         let m = pose_matrix(&[0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 3.0, 4.0, 5.0]);
         assert_eq!(m.transform_point3(Vec3::ZERO), Vec3::new(3.0, 4.0, 5.0));
@@ -499,5 +894,28 @@ mod tests {
     fn rotate_uses_basis_columns() {
         let m = [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         assert_eq!(rotate(&m, [1.0, 0.0, 0.0]), [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn default_light_is_the_authored_car_light() {
+        let c = config::Config::defaults();
+        let l = Light::default();
+        assert_eq!(l.amount, c.f64("car_light_amount") as f32);
+        assert_eq!(l.dir[2], c.get("sun_direction").and_then(|v| v.as_list()).unwrap()[2].as_f64().unwrap() as f32);
+    }
+
+    #[test]
+    fn wheel_matrix_steers_about_y_and_spins_about_the_axle() {
+        let m = wheel_matrix(&WheelPose { hub: [1.0, 2.0, 3.0], steer: std::f32::consts::FRAC_PI_2, spin: 0.0 });
+        assert!((m.transform_point3(Vec3::new(1.0, 0.0, 0.0)) - Vec3::new(1.0, 2.0, 2.0)).length() < 1e-5);
+        let m = wheel_matrix(&WheelPose { hub: [0.0; 3], steer: 0.0, spin: std::f32::consts::FRAC_PI_2 });
+        assert!((m.transform_point3(Vec3::X) - Vec3::X).length() < 1e-5);
+        assert!((m.transform_point3(Vec3::Y) - Vec3::Z).length() < 1e-5);
+    }
+
+    #[test]
+    fn tyre_size_reads_radius_and_height_of_an_upright_cylinder() {
+        let (r, h) = tyre_size(&[0.3, 0.1, 0.0, 0.0, -0.1, 0.3, -0.2, 0.0, 0.0]);
+        assert!((r - 0.3).abs() < 1e-6 && (h - 0.2).abs() < 1e-6);
     }
 }

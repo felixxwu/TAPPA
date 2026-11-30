@@ -28,6 +28,9 @@ pub const SHADOW_OFFSET: i32 = (2.0 * UI_SCALE + 0.5) as i32;
 pub const BODY_SCROLL_MARGIN: f32 = 32.0 * UI_SCALE;
 const CARD_SHADOW_AUTHORED: f32 = 5.0;
 
+/// Godot's default extra gap between the lines of a wrapped label.
+pub const LINE_SPACING: f32 = 3.0;
+
 /// Authored (400 px design height) pixels to this build's pixels.
 pub fn px(authored: f32) -> i32 {
     (authored * UI_SCALE).round() as i32

@@ -28,21 +28,13 @@ struct Batch {
 @group(2) @binding(0) var<uniform> P: array<vec4<f32>, 32>;
 @group(2) @binding(8) var samp: sampler;
 
-fn lin(c: vec3<f32>) -> vec3<f32> {
-    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
-}
-
-fn enc(c: vec3<f32>) -> vec3<f32> {
-    let x = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    return select(1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - 0.055, x * 12.92, x <= vec3<f32>(0.0031308));
-}
-
 fn fog_amount(world: vec3<f32>) -> f32 {
-    return pow(clamp(distance(world, camera.pos_radius.xyz) / P[7].w, 0.0, 1.0), P[8].x);
+    return pow(clamp(distance(world, camera.pos_radius.xyz) / P[7].w, 0.0, 1.0), P[8].x) * P[8].y;
 }
 
+// Godot's 3D viewport shows its numbers as they are, with no sRGB decode or encode, so the ground is shaded in display space too.
 fn finish(c: vec3<f32>, fog: f32) -> vec4<f32> {
-    return vec4<f32>(enc(mix(c, lin(P[7].xyz), fog)), 1.0);
+    return vec4<f32>(clamp(mix(c, P[7].xyz, fog), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 
 fn place(inst: Instance, p: vec3<f32>) -> vec3<f32> {
@@ -56,6 +48,7 @@ fn place(inst: Instance, p: vec3<f32>) -> vec3<f32> {
 @group(2) @binding(3) var tarmac_t: texture_2d<f32>;
 @group(2) @binding(4) var snow_t: texture_2d<f32>;
 @group(2) @binding(5) var frame_t: texture_2d<f32>;
+@group(2) @binding(9) var ao_t: texture_2d<f32>;
 
 const UV_PER_M = 0.125;
 const GRASS_SATURATION = 0.65;
@@ -63,6 +56,7 @@ const GRAVEL_TILE_M = 6.4;
 const TARMAC_TILE_M = 3.2;
 const ROCK_START_DEG = 30.0;
 const ROCK_FULL_DEG = 45.0;
+const TREE_AO_STRENGTH = 0.35;
 const FRAME_RANGE = 16.0;
 const ALONG_PERIOD = 64.0;
 
@@ -132,7 +126,7 @@ fn tarmac_edge(w: vec2<f32>, half_w: f32) -> f32 {
 }
 
 fn snow_at(w: vec2<f32>) -> vec3<f32> {
-    return lin(textureSampleGrad(snow_t, samp, w * UV_PER_M, gdx * UV_PER_M, gdy * UV_PER_M).rgb);
+    return textureSampleGrad(snow_t, samp, w * UV_PER_M, gdx * UV_PER_M, gdy * UV_PER_M).rgb;
 }
 
 fn gravel(w: vec2<f32>, lat: f32, half_w: f32, along: f32, junc: f32, snow: f32) -> vec3<f32> {
@@ -143,7 +137,7 @@ fn gravel(w: vec2<f32>, lat: f32, half_w: f32, along: f32, junc: f32, snow: f32)
     let verge = smoothstep(half_w - 1.0, half_w - 0.15, a) * (1.0 - junc);
     let loose = clamp(1.0 - rut * 0.9 + verge * 0.4, 0.0, 1.0);
     let t = textureSampleGrad(gravel_t, samp, w / GRAVEL_TILE_M, gdx / GRAVEL_TILE_M, gdy / GRAVEL_TILE_M);
-    let tc = lin(t.rgb);
+    let tc = t.rgb;
     let n = gn(w * 0.07);
     var col = vec3<f32>(0.53, 0.5, 0.45) * (0.88 + 0.24 * n);
     col = mix(col, tc, smoothstep(t.a - 0.05, t.a + 0.05, 0.15 + loose * 0.75));
@@ -163,7 +157,7 @@ fn tarmac(w: vec2<f32>, lat: f32, half_w: f32, along: f32, junc: f32, snow: f32)
     let oil = exp(-od * od) * (1.0 - junc) * gnp(vec2<f32>(along * 0.25, a), 16.0);
     let verge = smoothstep(half_w - 0.7, half_w - 0.1, a) * (1.0 - 0.6 * junc);
     let t = textureSampleGrad(tarmac_t, samp, w / TARMAC_TILE_M, gdx / TARMAC_TILE_M, gdy / TARMAC_TILE_M);
-    let tc = lin(t.rgb);
+    let tc = t.rgb;
     let n = gn(w * 0.09);
     let wear = 0.25 + 0.55 * track + 0.2 * n + 0.25 * junc;
     let binder = vec3<f32>(0.16, 0.16, 0.17) * (0.9 + 0.2 * gn(w * 0.6));
@@ -193,8 +187,40 @@ fn rock(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 }
 
 fn grass_at(uv: vec2<f32>) -> vec3<f32> {
-    let c = lin(textureSampleLevel(grass_t, samp, uv, 0.0).rgb);
+    let c = textureSampleLevel(grass_t, samp, uv, 0.0).rgb;
     return mix(vec3<f32>(dot(c, vec3<f32>(0.299, 0.587, 0.114))), c, GRASS_SATURATION);
+}
+
+// The ground AO map (level/src/ao.rs, same texel grid as the road frame) blended between the four texels round u, edges clamped.
+fn ao_at(u: vec2<f32>, hi: vec2<i32>) -> f32 {
+    let f = fract(u);
+    let c = vec2<i32>(floor(u));
+    let a = textureLoad(ao_t, clamp(c, vec2<i32>(0), hi), 0).r;
+    let b = textureLoad(ao_t, clamp(c + vec2<i32>(1, 0), vec2<i32>(0), hi), 0).r;
+    let d = textureLoad(ao_t, clamp(c + vec2<i32>(0, 1), vec2<i32>(0), hi), 0).r;
+    let e = textureLoad(ao_t, clamp(c + vec2<i32>(1, 1), vec2<i32>(0), hi), 0).r;
+    return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+}
+
+// Each tree's patch sits in one texel (offset in G, radius in B); the 3x3 texels round the pixel are checked.
+fn tree_ao(world: vec2<f32>, u: vec2<f32>, frame_n: i32, cell_m: f32) -> f32 {
+    let tc = vec2<i32>(floor(u + 0.5));
+    var ao = 1.0;
+    for (var k = 0; k < 9; k = k + 1) {
+        let c = tc + vec2<i32>(k % 3 - 1, k / 3 - 1);
+        if (c.x < 0 || c.y < 0 || c.x >= frame_n || c.y >= frame_n) {
+            continue;
+        }
+        let t = textureLoad(ao_t, c, 0);
+        if (t.b > 0.0) {
+            let b = i32(t.g * 255.0 + 0.5);
+            let q = vec2<f32>(f32(b >> 4u), f32(b & 15));
+            let pos = (vec2<f32>(c) + (q + 0.5) / 16.0 - 0.5) * cell_m - P[0].x * 0.5;
+            let fall = max(1.0 - length(world - pos) / (t.b * cell_m), 0.0);
+            ao = min(ao, 1.0 - TREE_AO_STRENGTH * fall * fall);
+        }
+    }
+    return ao;
 }
 
 // The road frame (across, half-width, along, junction and tarmac weights) is read as four nearest texels blended by hand.
@@ -271,6 +297,7 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
         }
         surface = mix(surface, mix(road, vec3<f32>(1.0), P[0].w * in.snow), road_t);
     }
+    surface = surface * tree_ao(world.xz, u, frame_n, cell_m) * ao_at(u, hi);
     var lit = surface * (in.color.rgb * P[6].xyz);
     if (in.skirt < -0.5) {
         lit = grass_at((floor(world.xz / 8.0) + 0.5) * 8.0 * UV_PER_M) * (in.color.rgb * P[6].xyz);

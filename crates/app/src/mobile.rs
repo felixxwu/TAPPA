@@ -7,9 +7,9 @@ use crate::viewer::{self, Options, Paths, World};
 pub fn run_replay(dir: &str) -> Result<String, String> {
     pollster::block_on(async {
         let gpu = render::Gpu::new(false).await?;
-        let inputs = viewer::load(&Paths { assets: format!("{dir}/neutral"), levels: format!("{dir}/levels") }).await?;
+        let inputs = viewer::load(&Paths { assets: format!("{dir}/neutral"), levels: format!("{dir}/levels"), car: None }).await?;
         let mut world = World::new(&gpu, inputs, 0, 0)?;
-        let files = GameFiles { rec: format!("{dir}/hafren.rec"), car_setup: format!("{dir}/car_setup.json"), levels: format!("{dir}/levels") };
+        let files = GameFiles { rec: format!("{dir}/hafren.rec"), car_setup: format!("{dir}/car_setup.json"), levels: format!("{dir}/levels"), car: None };
         let (perf, sim) = game_loop::replay_auto(&gpu, &mut world, &files, None, &Options { fixed: false, ticks: 0 }).await;
         let mut device = viewer::device_info(&gpu, false);
         device["sim"] = sim.into();

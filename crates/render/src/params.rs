@@ -26,7 +26,7 @@ pub fn table(look: &Look) -> Vec<[f32; 4]> {
         [1.0, 0.0, 0.0, 0.0],
         [1.0, 1.0, 1.0, 0.0],
         [0.58, 0.62, 0.64, look.fog_end_m],
-        [look.fog_curve, 0.0, 0.0, 0.0],
+        [look.fog_curve, 1.0, 0.0, 0.0],
     ];
     for (tint, scale) in look.trees.iter().take(MAX_TREE_KINDS) {
         t.push([tint[0], tint[1], tint[2], *scale]);
@@ -48,5 +48,11 @@ mod tests {
         assert!(t.len() <= crate::material::PARAM_VEC4S);
         set_time(&mut t, 2.5);
         assert_eq!(t[3][3], 2.5);
+    }
+
+    #[test]
+    fn fog_is_godots_depth_fog_at_full_density() {
+        let t = table(&Look { frame_size_m: 600.0, frame_n: 601.0, tree_draw_m: 1500.0, tree_fade_m: 60.0, fog_end_m: 1500.0, fog_curve: 1.5, trees: vec![] });
+        assert_eq!((t[8][0], t[8][1]), (1.5, 1.0));
     }
 }

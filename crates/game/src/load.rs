@@ -45,7 +45,8 @@ pub struct LevelState {
     pub json: Value,
     pub cover: Vec<u8>,
     pub statics: StaticBodies,
-    pub ground: BTreeMap<Coord, u32>,
+    /// Each tile's body and the sample stride it was built at, so a finer rebuild replaces a coarse one.
+    pub ground: BTreeMap<Coord, (u32, f64)>,
 }
 
 struct TerrainSurface(Arc<Terrain>);
@@ -79,6 +80,7 @@ impl Game {
             let n = terrain.bake.road_nearest(x, z);
             (n[0], n[2])
         });
+        let json_spectators = json.clone();
         let mut game = Game::new(gw, car);
         game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new() });
         game.surface = Some(Box::new(TerrainSurface(terrain.clone())));
@@ -87,7 +89,11 @@ impl Game {
         game.bushes = Some(Bushes::new(BushParams::from_config(&car_json["config"])));
         game.chase = Some(ChaseCamera::new(ChaseParams::from_config(&config, GRAVITY)));
         game.cameras = Some(CameraManager::new(&config, None));
+        game.spectators = Some(crate::spectators::Spectators::new(crate::spectators::defs_from_json(&json_spectators), crate::spectators::footprint_points(files.buildings)?, Default::default(), &config));
         game.half_length = hull_half_length(&setup.body);
+        game.exhaust = crate::car_visual::exhaust_locals(&config, &setup.id, setup.wheelbase);
+        game.smoke_local = crate::car_visual::smoke_local(&config, setup.wheelbase, setup.engine_pos);
+        game.lamps = crate::car_visual::lamp_locals(&config, &setup.id);
         game.config = config;
         let mut streamer = Streamer::new(terrain, PlanSettings::default());
         let (here, vel) = game.focus();
@@ -131,12 +137,15 @@ impl Game {
         streamer.guard_collision(here, vel);
         let gone: Vec<Coord> = level.ground.keys().filter(|t| !streamer.bodies.contains_key(*t)).copied().collect();
         for t in gone {
-            self.world.remove(level.ground.remove(&t).unwrap());
+            self.world.remove(level.ground.remove(&t).unwrap().0);
         }
-        let added: BTreeMap<Coord, _> = streamer.bodies.iter().filter(|(t, _)| !level.ground.contains_key(*t)).map(|(t, c)| (*t, c)).collect();
+        let added: BTreeMap<Coord, _> = streamer.bodies.iter().filter(|(t, c)| level.ground.get(*t).map(|g| g.1) != Some(c.stride)).map(|(t, c)| (*t, c)).collect();
         for (t, c) in added {
+            if let Some((old, _)) = level.ground.remove(&t) {
+                self.world.remove(old);
+            }
             let shape = Shape::height_map_godot(&c.samples, c.n as u32, c.n as u32).scaled([c.stride as f32, 1.0, c.stride as f32]);
-            level.ground.insert(t, self.world.add_static(&shape, c.position, 1, 1));
+            level.ground.insert(t, (self.world.add_static(&shape, c.position, 1, 1), c.stride));
         }
         let (x, z) = (here[0] as f32, here[1] as f32);
         if let Some(trees) = self.trees.as_mut() {

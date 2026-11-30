@@ -76,19 +76,73 @@ pub fn blink(seconds: f32) -> bool {
 }
 
 fn dot(out: &mut DrawList, c: [f32; 2], r: f32, color: [f32; 4]) {
-    out.solid(Rect::new((c[0] - r).round(), (c[1] - r).round(), r * 2.0, r * 2.0), color);
+    out.disc(c, r, color);
 }
 
-fn line(out: &mut DrawList, a: [f32; 2], b: [f32; 2], w: f32, color: [f32; 4]) {
-    let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / (w * 0.5)).ceil().max(1.0) as usize;
-    for i in 0..=n {
-        let t = i as f32 / n as f32;
-        dot(out, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], w * 0.5, color);
+fn fill(out: &mut DrawList, lo: [f32; 2], hi: [f32; 2], color: [f32; 4], inside: impl Fn(f32, f32) -> bool) {
+    let mut y = lo[1].floor();
+    while y < hi[1].ceil() {
+        let mut run: Option<f32> = None;
+        let mut x = lo[0].floor();
+        while x <= hi[0].ceil() {
+            let on = inside(x + 0.5, y + 0.5);
+            match (on, run) {
+                (true, None) => run = Some(x),
+                (false, Some(x0)) => {
+                    out.solid(Rect::new(x0, y, x - x0, 1.0), color);
+                    run = None;
+                }
+                _ => {}
+            }
+            x += 1.0;
+        }
+        if let Some(x0) = run {
+            out.solid(Rect::new(x0, y, x - x0, 1.0), color);
+        }
+        y += 1.0;
     }
 }
 
+/// A flat-ended band of `w` centred on radius `r`, from angle `from` to `to` (either order).
+fn arc(out: &mut DrawList, c: [f32; 2], r: f32, from: f32, to: f32, w: f32, color: [f32; 4]) {
+    let (lo, hi) = (from.min(to), from.max(to));
+    let o = r + w * 0.5;
+    fill(out, [c[0] - o, c[1] - o], [c[0] + o, c[1] + o], color, |x, y| {
+        let (dx, dy) = (x - c[0], y - c[1]);
+        let d = dx.hypot(dy);
+        if (d - r).abs() > w * 0.5 {
+            return false;
+        }
+        let mut a = dy.atan2(dx);
+        while a < lo {
+            a += TAU;
+        }
+        while a > lo + TAU {
+            a -= TAU;
+        }
+        a <= hi
+    });
+}
+
+/// A flat-ended line of width `w`.
+fn line(out: &mut DrawList, a: [f32; 2], b: [f32; 2], w: f32, color: [f32; 4]) {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len = dx.hypot(dy);
+    let (ux, uy) = (dx / len, dy / len);
+    let h = w * 0.5;
+    let (x0, x1) = (a[0].min(b[0]) - h, a[0].max(b[0]) + h);
+    let (y0, y1) = (a[1].min(b[1]) - h, a[1].max(b[1]) + h);
+    fill(out, [x0, y0], [x1, y1], color, |x, y| {
+        let (px, py) = (x - a[0], y - a[1]);
+        let t = px * ux + py * uy;
+        (0.0..=len).contains(&t) && (px * uy - py * ux).abs() <= h
+    });
+}
+
 fn centred(out: &mut DrawList, font: &FontMetrics, s: &str, c: [f32; 2], mult: u32, color: [f32; 4]) {
-    out.shadowed_text(font, s, (c[0] - font.width(s, mult) / 2.0).round(), (c[1] - font.height(mult) / 2.0).round(), mult, color);
+    let (x, y) = ((c[0] - font.width(s, mult) / 2.0).round(), (c[1] - font.height(mult) / 2.0).round());
+    out.text(font, s, x + 2.0, y + 2.0, mult, theme::SHADOW);
+    out.text(font, s, x, y, mult, color);
 }
 
 impl Dial {
@@ -97,7 +151,7 @@ impl Dial {
         let c = [origin[0] + SIZE / 2.0, origin[1] + SIZE / 2.0];
         let r = RADIUS;
         let rim = rim_color(self.temp);
-        for i in (0..6).rev() {
+        for i in 0..6 {
             let t = i as f32 / 5.0;
             let col = [rim[0] * (1.0 - t), rim[1] * (1.0 - t), rim[2] * (1.0 - t), 1.0];
             let k = (r + 3.0) * (1.0 - 0.4 * t);
@@ -105,17 +159,14 @@ impl Dial {
         }
         if self.hp >= 0.0 {
             let lit = bezel_lit(self.hp);
+            let step = TAU / BEZEL_SEGMENTS as f32;
             for i in 0..BEZEL_SEGMENTS {
-                let a = PI * 0.5 + (i as f32 + 0.5) * TAU / BEZEL_SEGMENTS as f32;
-                let p = [c[0] + a.cos() * (r + BEZEL_W), c[1] + a.sin() * (r + BEZEL_W)];
-                dot(out, p, BEZEL_W * 0.5, if i < lit { self.hp_color } else { DEAD_BEZEL });
+                let a = PI * 0.5 + i as f32 * step + 0.02;
+                arc(out, c, r + BEZEL_W, a, a + step - 0.04, BEZEL_W, if i < lit { self.hp_color } else { DEAD_BEZEL });
             }
         }
         let red_from = (self.redline_rpm / self.scale_rpm).clamp(0.0, 1.0);
-        for i in 0..=24 {
-            let a = angle_at(red_from + (1.0 - red_from) * i as f32 / 24.0);
-            dot(out, [c[0] + a.cos() * (r - 5.0), c[1] + a.sin() * (r - 5.0)], 4.0, theme::RED);
-        }
+        arc(out, c, r - 5.0, angle_at(red_from), angle_at(1.0), 8.0, theme::RED);
         let thousands = (self.scale_rpm / 1000.0).round() as i32;
         let label_every = if thousands <= 10 { 1 } else { 2 };
         for i in 0..=thousands * 2 {
@@ -133,10 +184,9 @@ impl Dial {
         if self.boost >= 0.0 {
             let (from, to) = (0.75 * PI - 0.1, 0.25 * PI + 0.1);
             let v = self.boost.clamp(0.0, 1.0);
-            for i in 0..=16 {
-                let t = i as f32 / 16.0;
-                let a = from - (from - to) * t;
-                dot(out, [c[0] + a.cos() * (r - 6.0), c[1] + a.sin() * (r - 6.0)], 3.5, if t <= v { self.boost_color } else { OFF });
+            arc(out, c, r - 6.0, to, from, 7.0, OFF);
+            if v > 0.001 {
+                arc(out, c, r - 6.0, from, from - (from - to) * v, 7.0, self.boost_color);
             }
             centred(out, font, "BOOST", [c[0], c[1] + r - 24.0], 1, theme::INK_DIM);
         }

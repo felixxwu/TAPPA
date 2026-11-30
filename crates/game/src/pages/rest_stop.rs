@@ -66,13 +66,13 @@ pub fn spec(view: View, m: &RestStopModel, selected: usize) -> CardSpec {
     let (title, entries): (&str, Vec<Entry>) = match view {
         View::Shop => {
             let mut e = vec![
-                Entry::new("view:upgrades", "Upgrades").sub(&applied(m, PartKind::Upgrade)),
-                Entry::new("view:tires", "Tires").sub(&applied(m, PartKind::Tire)),
+                Entry::new("view:upgrades", "Upgrades").icon("parts").sub(&applied(m, PartKind::Upgrade)),
+                Entry::new("view:tires", "Tires").icon("tire").sub(&applied(m, PartKind::Tire)),
             ];
             if !m.engines.is_empty() {
-                e.push(Entry::new("view:engines", "Engine swaps"));
+                e.push(Entry::new("view:engines", "Engine swaps").icon("engine_swap"));
             }
-            e.push(Entry::new("view:drivetrains", "Drivetrain").sub(&applied(m, PartKind::Drivetrain)));
+            e.push(Entry::new("view:drivetrains", "Drivetrain").icon("drivetrain").sub(&applied(m, PartKind::Drivetrain)));
             ("Shop", e)
         }
         View::Upgrades => ("Upgrades", part_entries(m, PartKind::Upgrade, false)),
@@ -100,13 +100,13 @@ fn part_entries(m: &RestStopModel, kind: PartKind, stock_first: bool) -> Vec<Ent
     let mut e = vec![];
     if stock_first {
         let none_on = !m.parts.iter().any(|p| p.kind == PartKind::Tire && p.on);
-        e.push(Entry::new(if none_on { "" } else { "stock_tires" }, "Stock tires").desc("What it came with.").extra(if none_on { "On" } else { "Off" }, !none_on));
+        e.push(Entry::new(if none_on { "" } else { "stock_tires" }, "Stock tires").icon("tire").desc("What it came with.").extra(if none_on { "On" } else { "Off" }, !none_on));
     }
     for (i, p) in m.parts.iter().enumerate().filter(|(_, p)| p.kind == kind) {
         e.push(Entry::new(&format!("toggle:{i}"), &p.title).desc(&p.desc).extra(if p.on { "On" } else { "Off" }, !p.on));
     }
     if e.is_empty() {
-        e.push(Entry::new("", "No parts yet").sub("Buy some at a shop"));
+        e.push(Entry::new("", "No parts yet").icon("stash").sub("Buy some at a shop"));
     }
     e
 }

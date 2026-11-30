@@ -182,6 +182,23 @@ mod tests {
     }
 
     #[test]
+    fn default_grade_is_the_authored_config() {
+        let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../config/game.toml")).unwrap();
+        let value = |key: &str| -> Vec<f32> {
+            let line = toml.lines().find(|l| l.starts_with(&format!("{key} "))).unwrap();
+            line.split_once('=').unwrap().1.trim().trim_matches(|c| c == '[' || c == ']').split(',').map(|v| v.trim().parse().unwrap()).collect()
+        };
+        let g = Grade::default();
+        assert_eq!(value("grade_amount"), [g.amount]);
+        assert_eq!(value("grade_saturation"), [g.saturation]);
+        assert_eq!(value("grade_contrast"), [g.contrast]);
+        assert_eq!(value("grade_shadow_tint")[..3], g.shadow_tint);
+        assert_eq!(value("grade_highlight_tint")[..3], g.highlight_tint);
+        assert_eq!(value("grade_vignette_strength"), [g.vignette_strength]);
+        assert_eq!(value("grade_vignette_radius"), [g.vignette_radius]);
+    }
+
+    #[test]
     fn grade_lands_in_the_uniform() {
         let u = uniform([480.0, 360.0], &Grade { amount: 0.3, ..Default::default() });
         assert_eq!(u.a[..3], [480.0, 360.0, 0.3]);

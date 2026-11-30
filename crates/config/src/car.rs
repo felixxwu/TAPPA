@@ -7,6 +7,9 @@ use serde_json::Value as Json;
 /// (hull, hardpoints, wheel properties); until that is ported they come from a Godot `car_setup.json`.
 #[derive(Clone, Debug)]
 pub struct CarSetup {
+    pub id: String,
+    pub wheelbase: f64,
+    pub engine_pos: f64,
     pub name: String,
     pub max_hp: Option<f64>,
     pub drive_mode: i64,
@@ -132,6 +135,9 @@ impl Catalogue {
             })
             .collect();
         CarSetup {
+            id: spec.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
+            wheelbase: spec.get("wheelbase").and_then(Value::as_f64).unwrap_or(2.5),
+            engine_pos: spec.get("engine_pos").or_else(|| spec.get("weight_front")).and_then(Value::as_f64).unwrap_or(0.5),
             name: spec.get("name").and_then(Value::as_str).unwrap().to_string(),
             max_hp: spec.get("max_hp").and_then(Value::as_f64),
             drive_mode,

@@ -12,6 +12,7 @@ for f in tools/parity/*.gd; do
 	"$GODOT" --headless --path . res://tools/parity_export.tscn -- --only="$name" --out="$OUT" || { echo "parity_check: exporter $name failed"; exit 1; }
 done
 failed=()
+tools/ui_pixel_check.sh capture || echo "parity_check: ui pixel capture failed, ui_pixels will skip"
 for t in crates/parity/tests/*.rs; do
 	[[ -e $t ]] || continue
 	name=$(basename "$t" .rs)

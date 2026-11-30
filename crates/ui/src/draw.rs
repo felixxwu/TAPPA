@@ -4,7 +4,7 @@ use crate::layout::{Kind, NodeId, Rect, Tree};
 use crate::text::FontMetrics;
 use crate::theme::{self, BoxStyle, Color};
 
-/// One screen rectangle: `rect` is x, y, w, h in logical pixels; `uv` is x, y, w, h in glyph-atlas texels, or `uv[0] < 0` for a solid fill.
+/// One screen rectangle: `rect` is x, y, w, h in logical pixels; `uv` is x, y, w, h in glyph-atlas texels, or `uv[0] < 0 (solid; <= -2 draws the image)` for a solid fill.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Quad {
@@ -30,6 +30,25 @@ impl DrawList {
         self.push(r, [-1.0, 0.0, 0.0, 0.0], color);
     }
 
+    /// The picture given to `UiPass::set_image`, one texel per pixel from its top-left corner at `r`.
+    pub fn image(&mut self, r: Rect) {
+        self.push(r, [-2.0, 0.0, 0.0, 0.0], [1.0; 4]);
+    }
+
+    /// A filled circle as one-pixel rows (no anti-aliasing).
+    pub fn disc(&mut self, c: [f32; 2], r: f32, color: Color) {
+        let mut y = (c[1] - r).floor();
+        while y < c[1] + r {
+            let dy = y + 0.5 - c[1];
+            if dy.abs() < r {
+                let half = (r * r - dy * dy).sqrt();
+                let (x0, x1) = ((c[0] - half).round(), (c[0] + half).round());
+                self.solid(Rect::new(x0, y, x1 - x0, 1.0), color);
+            }
+            y += 1.0;
+        }
+    }
+
     fn push(&mut self, r: Rect, uv: [f32; 4], mut color: Color) {
         color[3] *= self.alpha;
         if color[3] <= 0.0 || r.w <= 0.0 || r.h <= 0.0 {
@@ -51,12 +70,11 @@ impl DrawList {
     }
 
     pub fn text(&mut self, font: &FontMetrics, s: &str, x: f32, y: f32, mult: u32, color: Color) {
-        let m = mult as f32;
         let base = y + font.ascent(mult);
         let mut pen = x;
         for c in s.chars() {
-            if let Some(g) = font.glyph(c) {
-                let r = Rect::new(pen + g[3] as f32 * m, base + g[4] as f32 * m, g[5] as f32 * m, g[6] as f32 * m);
+            if let Some((g, k)) = font.glyph(c, mult) {
+                let r = Rect::new(pen + g[3] as f32 * k, base + g[4] as f32 * k, g[5] as f32 * k, g[6] as f32 * k);
                 self.push(r, [g[7] as f32, g[8] as f32, g[9] as f32, g[10] as f32], color);
             }
             pen += font.advance(c, mult);
@@ -70,7 +88,7 @@ impl DrawList {
         self.text(font, s, x, y, mult, color);
     }
 
-    fn style_box(&mut self, r: Rect, b: &BoxStyle) {
+    pub fn style_box(&mut self, r: Rect, b: &BoxStyle) {
         if b.casts_shadow() {
             let o = theme::shadow_offset();
             // Only the L that pokes out from under the box, so a see-through box never shows a second layer of shadow behind itself.
@@ -99,7 +117,10 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
             Some(b) => out.style_box(r, &b),
             None => out.solid(r, n.color),
         },
-        Kind::Panel => out.style_box(r, &n.panel_style()),
+        Kind::Panel => {
+            let lit = n.focus_style.filter(|_| tree.focus.is_some_and(|f| tree.is_ancestor_of(root, f)));
+            out.style_box(r, &lit.unwrap_or_else(|| n.panel_style()))
+        }
         Kind::Scroll { .. } => {
             out.clip.push(match out.clip.last() {
                 Some(c) => r.intersect(c),
@@ -111,7 +132,7 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
             let lines = if *wrap { font.wrap(text, *mult, r.w) } else { vec![text.clone()] };
             for (i, l) in lines.iter().enumerate() {
                 let x = if *center { r.x + ((r.w - font.width(l, *mult)) / 2.0).floor() } else { r.x };
-                out.shadowed_text(font, l, x, r.y + i as f32 * font.height(*mult), *mult, n.color);
+                out.shadowed_text(font, l, x, r.y + i as f32 * (font.height(*mult) + theme::LINE_SPACING), *mult, n.color);
             }
         }
         Kind::Button { text, disabled, mult } => {
@@ -131,16 +152,29 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
         }
         Kind::Slider { value, min, max, .. } => {
             let t = if max > min { (value - min) / (max - min) } else { 0.0 };
-            let mid = (r.y + r.h / 2.0).floor();
-            out.solid(Rect::new(r.x, mid - 1.0, r.w, 3.0), theme::INK_DIM);
-            out.solid(Rect::new(r.x, mid - 1.0, (r.w * t).floor(), 3.0), theme::GREEN);
-            let focused = tree.focus == Some(root);
-            out.solid(Rect::new(r.x + ((r.w - 6.0) * t).floor(), r.y, 6.0, r.h), if focused { theme::GREEN } else { theme::INK });
+            let grab = 14.0;
+            let x = r.x + ((r.w - grab) * t).floor();
+            let mid = r.y + (r.h / 2.0).floor();
+            out.solid(Rect::new(r.x, mid - 5.0, r.w, 10.0), [0.098, 0.118, 0.098, 1.0]);
+            out.solid(Rect::new(r.x, mid - 5.0, x + grab / 2.0 - r.x, 10.0), theme::GREEN);
+            for i in 0..14 {
+                let dy = i as f32 - 6.5;
+                let half = (49.0 - dy * dy).sqrt().round();
+                out.solid(Rect::new(x + 7.0 - half, mid - 7.0 + i as f32, half, 1.0), [0.855, 0.965, 0.84, 1.0]);
+                out.solid(Rect::new(x + 7.0, mid - 7.0 + i as f32, half, 1.0), [0.773, 0.776, 0.773, 1.0]);
+            }
         }
         Kind::TextField { text } => {
             out.style_box(r, &n.style.unwrap_or(theme::default_button_box(tree.focus == Some(root), false)));
             let m = theme::btn_box(theme::BLACK, false).margin;
             out.shadowed_text(font, text, r.x + m[0], r.y + ((r.h - font.height(1)) / 2.0).floor(), 1, n.color);
+        }
+        Kind::Icon { name } => {
+            if let Some(uv) = font.icon(name) {
+                let k = (r.w / uv[2]).min(r.h / uv[3]).floor().max(1.0);
+                let (w, h) = (uv[2] * k, uv[3] * k);
+                out.push(Rect::new((r.x + (r.w - w) / 2.0).round(), (r.y + (r.h - h) / 2.0).round(), w, h), uv, n.color);
+            }
         }
         _ => {}
     }
@@ -149,6 +183,16 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
     }
     if clipped {
         out.clip.pop();
+        if let (Kind::Scroll { scroll_y, .. }, Some(&k)) = (&n.kind, n.children.first()) {
+            let content = tree.n(k).rect.h;
+            if content > r.h {
+                let x = r.right() - crate::layout::SCROLLBAR_W;
+                let thumb = (r.h * r.h / content).round();
+                let y = r.y + ((r.h - thumb) * scroll_y / (content - r.h)).round();
+                out.solid(Rect::new(x, r.y, crate::layout::SCROLLBAR_W, r.h), [0.09, 0.098, 0.102, 1.0]);
+                out.solid(Rect::new(x, y, crate::layout::SCROLLBAR_W, thumb), [0.455, 0.463, 0.47, 1.0]);
+            }
+        }
     }
     out.alpha = outer_alpha;
 }

@@ -155,4 +155,25 @@ mod tests {
         let c = w.world.contacts();
         assert!(!c.is_empty() && c.iter().all(|c| c.a == g || c.b == g));
     }
+
+    #[test]
+    fn a_landing_box_reports_an_impulse_that_pushes_it_up() {
+        let mut w = GodotWorld::new();
+        let g = w.add_static(&flat(17, 0.0), REST, 1, 1);
+        let cube = Shape::boxed([0.5; 3]);
+        let spec = BodySpec { reports_contacts: true, mass: 50.0, ..BodySpec::default() };
+        let id = w.add_dynamic(&cube, [0.0, 0.52, 0.0], [0.0, 0.0, 0.0, 1.0], spec, DynamicRules::default());
+        w.world.set_body_state(id, [0.0, 0.52, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0, -5.0, 0.0], [0.0; 3]);
+        w.step(1.0 / 60.0);
+        let pts = w.world.contact_points();
+        assert!(!pts.is_empty());
+        let up: f32 = pts
+            .iter()
+            .map(|p| {
+                assert!(p.a == g || p.b == g);
+                if p.b == id { p.impulse_on_b[1] } else { -p.impulse_on_b[1] }
+            })
+            .sum();
+        assert!(up > 50.0, "impulse on the box {up}");
+    }
 }

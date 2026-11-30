@@ -32,7 +32,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let c = vec3<f32>(inst.r0.w, inst.r1.w, inst.r2.w);
-    let radius = camera.pos_radius.w;
+    let radius = camera.pos_radius.w + select(0.0, inst.lod_range, (inst.mesh_id >> 24u) == 0u);
     for (var p = 0u; p < 6u; p = p + 1u) {
         let pl = camera.planes[p];
         if (c.x * pl.x + c.y * pl.y + c.z * pl.z + pl.w < -radius) {

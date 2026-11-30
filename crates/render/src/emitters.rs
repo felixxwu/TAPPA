@@ -1,0 +1,779 @@
+//! The driving effects' logic with no GPU: when dust, tyre marks, wheel debris, engine smoke and exhaust flames are born and how they age.
+//! Each emitter is a port of the Godot node of the same job (`dust_puffs.gd`, `tire_marks.gd`, `wheel_particles.gd`, `engine_smoke.gd`, `exhaust_flames.gd`), draws the same random numbers in the same order, and is compared with it in `crates/parity/tests/effects.rs`.
+//! GDScript floats are f64 and the packed arrays are f32, so counters that decide when something is born keep that split.
+
+use config::{Config, Value};
+use gdcompat::streams::make_stream;
+use gdcompat::Rng;
+use glam::{Mat3, Quat, Vec2, Vec3, Vec4};
+use std::collections::VecDeque;
+
+const TAU: f32 = std::f32::consts::TAU;
+const ROAD_WEIGHT_MIN: f32 = 0.5;
+const TARMAC_WEIGHT_MAX: f32 = 0.5;
+const MARK_ROAD_MIN: f32 = 0.05;
+
+fn num(c: &Config, name: &str) -> f64 {
+    c.f64(name)
+}
+
+fn color(c: &Config, name: &str) -> [f32; 4] {
+    let list = c.get(name).and_then(Value::as_list).unwrap_or_else(|| panic!("config field {name} is not a colour"));
+    let at = |i: usize| list.get(i).and_then(Value::as_f64).unwrap_or(1.0) as f32;
+    [at(0), at(1), at(2), at(3)]
+}
+
+/// Every tunable the emitters read, copied out of `Config` once.
+#[derive(Clone, Debug)]
+pub struct Params {
+    pub wheel_radius: f64,
+    pub wheel_width_front: f64,
+    pub wheel_width_rear: f64,
+    pub deep_snow_drag: f64,
+    pub sun_mult: f32,
+    pub wet: bool,
+
+    pub dust_enabled: bool,
+    pub dust_max: usize,
+    pub dust_size: f64,
+    pub dust_growth: f64,
+    pub dust_lifetime: f64,
+    pub dust_spacing: f64,
+    pub dust_min_speed: f64,
+    pub dust_inherit: f32,
+    pub dust_slip_throw: f32,
+    pub dust_rise: f32,
+    pub dust_scatter: f32,
+    pub dust_drag: f64,
+    pub dust_jitter: f32,
+    pub dust_tarmac_min_grip: f64,
+    pub dust_color: [f32; 4],
+    pub dust_tarmac_color: [f32; 4],
+    pub dust_snow_color: [f32; 4],
+    pub dust_dither_start: f32,
+    pub dust_hide_m: f32,
+    pub dust_show_m: f32,
+
+    pub marks_enabled: bool,
+    pub mark_color: [f32; 4],
+    pub mark_tarmac_color: [f32; 4],
+    pub mark_width: f64,
+    pub mark_min_speed: f64,
+    pub mark_step: f64,
+    pub mark_max_segments: usize,
+    pub mark_ground_offset: f64,
+    pub mark_alpha_enabled: bool,
+    pub mark_gravel_full_force: f64,
+    pub mark_grip_min: f64,
+    pub mark_grip_max: f64,
+    pub mark_min_alpha: f64,
+
+    pub debris_enabled: bool,
+    pub debris_max: usize,
+    pub debris_size: f64,
+    pub debris_grass_color: [f32; 4],
+    pub debris_grass_width: f64,
+    pub debris_grass_length: f64,
+    pub debris_jitter: f64,
+    pub debris_min_long_grip: f64,
+    pub debris_lifetime: f64,
+    pub debris_speed_scale: f64,
+    pub debris_up_speed: f64,
+    pub debris_gravity: f64,
+    pub debris_air_resistance: f64,
+    pub debris_spawn_count: i64,
+    pub debris_spread: f64,
+
+    pub smoke_enabled: bool,
+    pub smoke_max: usize,
+    pub smoke_per_cut: i64,
+    pub smoke_max_per_tick: i64,
+    pub smoke_color: [f32; 4],
+    pub smoke_size: f32,
+    pub smoke_local: [f32; 3],
+    pub smoke_growth: f64,
+    pub smoke_lifetime: f64,
+    pub smoke_rise: f32,
+    pub smoke_scatter: f32,
+
+    pub flames_enabled: bool,
+    pub flame_frames: usize,
+    pub flame_frame_seconds: f64,
+    pub flame_texture_px: usize,
+    pub flame_pop_seconds: f64,
+    pub flame_length: f32,
+    pub flame_width: f32,
+    pub flame_wobble: f64,
+    pub flame_core_fraction: f64,
+    pub flame_tint: [f32; 4],
+    pub flame_hot: [f32; 4],
+    pub flame_cool: [f32; 4],
+    pub flash_s: f64,
+}
+
+impl Params {
+    pub fn from_config(c: &Config) -> Params {
+        let (n, f) = (|k: &str| num(c, k), |k: &str| num(c, k) as f32);
+        Params {
+            wheel_radius: n("wheel_radius"),
+            wheel_width_front: n("wheel_width_front"),
+            wheel_width_rear: n("wheel_width_rear"),
+            deep_snow_drag: n("deep_snow_drag"),
+            sun_mult: 1.0,
+            wet: false,
+            dust_enabled: c.bool("dust_puffs_enabled"),
+            dust_max: c.i64("dust_puff_max").max(1) as usize,
+            dust_size: n("dust_puff_size_m"),
+            dust_growth: n("dust_puff_growth"),
+            dust_lifetime: n("dust_puff_lifetime_s"),
+            dust_spacing: n("dust_puff_spacing_m").max(0.05),
+            dust_min_speed: n("dust_puff_min_speed_mps"),
+            dust_inherit: f("dust_puff_inherit"),
+            dust_slip_throw: f("dust_puff_slip_throw"),
+            dust_rise: f("dust_puff_rise_mps"),
+            dust_scatter: f("dust_puff_scatter_mps"),
+            dust_drag: n("dust_puff_drag"),
+            dust_jitter: f("dust_puff_color_jitter"),
+            dust_tarmac_min_grip: n("dust_puff_tarmac_min_grip"),
+            dust_color: color(c, "dust_puff_color"),
+            dust_tarmac_color: color(c, "dust_puff_tarmac_color"),
+            dust_snow_color: color(c, "dust_puff_snow_color"),
+            dust_dither_start: f("dust_puff_dither_start"),
+            dust_hide_m: f("dust_puff_camera_hide_m"),
+            dust_show_m: f("dust_puff_camera_show_m"),
+            marks_enabled: c.bool("tire_marks_enabled"),
+            mark_color: color(c, "tire_mark_color"),
+            mark_tarmac_color: color(c, "tire_mark_tarmac_color"),
+            mark_width: n("tire_mark_width_m"),
+            mark_min_speed: n("tire_mark_min_speed_mps"),
+            mark_step: n("tire_mark_segment_step_m"),
+            mark_max_segments: c.i64("tire_mark_max_segments").max(2) as usize,
+            mark_ground_offset: n("tire_mark_ground_offset_m"),
+            mark_alpha_enabled: c.bool("tire_mark_alpha_enabled"),
+            mark_gravel_full_force: n("tire_mark_gravel_full_force_n"),
+            mark_grip_min: n("tire_mark_tarmac_grip_min"),
+            mark_grip_max: n("tire_mark_tarmac_grip_max"),
+            mark_min_alpha: n("tire_mark_min_alpha"),
+            debris_enabled: c.bool("wheel_particles_enabled"),
+            debris_max: c.i64("wheel_particle_max").max(1) as usize,
+            debris_size: n("wheel_particle_size_m"),
+            debris_grass_color: color(c, "wheel_particle_grass_color"),
+            debris_grass_width: n("wheel_particle_grass_width_m"),
+            debris_grass_length: n("wheel_particle_grass_length_m"),
+            debris_jitter: n("wheel_particle_color_jitter"),
+            debris_min_long_grip: n("wheel_particle_min_long_grip"),
+            debris_lifetime: n("wheel_particle_lifetime_s"),
+            debris_speed_scale: n("wheel_particle_speed_scale"),
+            debris_up_speed: n("wheel_particle_up_speed_mps"),
+            debris_gravity: n("wheel_particle_gravity_mps2"),
+            debris_air_resistance: n("wheel_particle_air_resistance"),
+            debris_spawn_count: c.i64("wheel_particle_spawn_count"),
+            debris_spread: n("wheel_particle_spread"),
+            smoke_enabled: c.bool("engine_smoke_enabled"),
+            smoke_max: c.i64("engine_smoke_max").max(1) as usize,
+            smoke_per_cut: c.i64("engine_smoke_per_cut"),
+            smoke_max_per_tick: c.i64("engine_smoke_max_puffs_per_tick"),
+            smoke_color: color(c, "engine_smoke_color"),
+            smoke_size: f("engine_smoke_size_m"),
+            smoke_local: {
+                let v = color(c, "engine_smoke_offset");
+                [v[0], v[1], v[2]]
+            },
+            smoke_growth: n("engine_smoke_growth"),
+            smoke_lifetime: n("engine_smoke_lifetime_s"),
+            smoke_rise: f("engine_smoke_rise_mps"),
+            smoke_scatter: f("engine_smoke_scatter_mps"),
+            flames_enabled: c.bool("exhaust_flames_enabled"),
+            flame_frames: c.i64("exhaust_flame_frames").max(1) as usize,
+            flame_frame_seconds: n("exhaust_flame_frame_seconds"),
+            flame_texture_px: c.i64("exhaust_flame_texture_px").max(8) as usize,
+            flame_pop_seconds: n("exhaust_flame_pop_seconds"),
+            flame_length: f("exhaust_flame_length_m"),
+            flame_width: f("exhaust_flame_width_m"),
+            flame_wobble: n("exhaust_flame_wobble"),
+            flame_core_fraction: n("exhaust_flame_core_fraction").clamp(0.0, 1.0),
+            flame_tint: color(c, "exhaust_flame_tint"),
+            flame_hot: color(c, "exhaust_flame_color_hot"),
+            flame_cool: color(c, "exhaust_flame_color_cool"),
+            flash_s: n("exhaust_flash_s"),
+        }
+    }
+
+    pub fn defaults() -> Params {
+        Params::from_config(&Config::defaults())
+    }
+
+    /// `GameConfig.weather_lit`: the weather's sun dimming applied to an authored colour.
+    pub fn lit(&self, c: [f32; 4]) -> [f32; 4] {
+        [c[0] * self.sun_mult, c[1] * self.sun_mult, c[2] * self.sun_mult, c[3]]
+    }
+}
+
+/// What one wheel is doing this tick, as the drivetrain reports it.
+#[derive(Clone, Copy, Debug)]
+pub struct WheelIn {
+    pub contact: bool,
+    /// The hub, in world space.
+    pub pos: Vec3,
+    /// The car's velocity at the contact patch (`Drivetrain.velocity_at`).
+    pub vel: Vec3,
+    /// The direction the tread rolls (`Drivetrain.wheel_forward`).
+    pub forward: Vec3,
+    pub omega: f64,
+    pub grip_usage: f64,
+    pub long_grip_usage: f64,
+    pub force_n: f64,
+    pub driven: bool,
+    pub front: bool,
+    /// `terrain.surface_at`: road weight, tarmac weight.
+    pub surf: [f32; 2],
+}
+
+/// The car as the engine effects see it.
+#[derive(Clone, Copy, Debug)]
+pub struct CarIn {
+    pub basis: Mat3,
+    pub origin: Vec3,
+    pub vel: Vec3,
+    pub misfires: i64,
+    pub limiter_cuts: i64,
+    pub nitrous: bool,
+}
+
+impl CarIn {
+    pub fn at_rest(origin: Vec3) -> CarIn {
+        CarIn { basis: Mat3::IDENTITY, origin, vel: Vec3::ZERO, misfires: 0, limiter_cuts: 0, nitrous: false }
+    }
+}
+
+/// A fixed ring of particles: when it is full the oldest one is overwritten.
+pub struct Ring<T> {
+    pub items: Vec<T>,
+    next: usize,
+}
+
+impl<T: Copy + Default> Ring<T> {
+    pub fn new(max: usize) -> Ring<T> {
+        Ring { items: vec![T::default(); max.max(1)], next: 0 }
+    }
+
+    /// Writes into the next slot and returns its index.
+    pub fn emit(&mut self, t: T) -> usize {
+        let i = self.next;
+        self.items[i] = t;
+        self.next = (self.next + 1) % self.items.len();
+        i
+    }
+}
+
+fn age_life(life: &mut f32, dt: f64) -> bool {
+    *life = (*life as f64 - dt) as f32;
+    *life > 0.0
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Puff {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub life: f32,
+    pub max_life: f32,
+    pub shape: Mat3,
+    pub color: Vec3,
+}
+
+/// Puff radius at life fraction `t`: billows quickly, then hangs (`DustPuffs.size_at`).
+pub fn puff_size(p: &Params, t: f64) -> f32 {
+    let e = 1.0 - (1.0 - t) * (1.0 - t);
+    (p.dust_size * gdcompat::lerpf(1.0, p.dust_growth, e.clamp(0.0, 1.0))) as f32
+}
+
+impl Puff {
+    pub fn age(&self) -> f64 {
+        1.0 - self.life as f64 / self.max_life as f64
+    }
+
+    /// The MultiMesh instance Godot would hold: basis rows times size, origin, colour, age.
+    pub fn buffer(&self, p: &Params) -> [f32; 16] {
+        let (t, s) = (self.age(), puff_size(p, self.age()));
+        let row = |r: usize| [self.shape.col(0)[r] * s, self.shape.col(1)[r] * s, self.shape.col(2)[r] * s];
+        let (a, b, c) = (row(0), row(1), row(2));
+        [a[0], a[1], a[2], self.pos.x, b[0], b[1], b[2], self.pos.y, c[0], c[1], c[2], self.pos.z, self.color.x, self.color.y, self.color.z, t as f32]
+    }
+}
+
+/// Tyre dust (`DustPuffs`): a puff every `dust_puff_spacing_m` of tread over the road.
+pub struct Dust {
+    pub pool: Ring<Puff>,
+    travel: Vec<f32>,
+    rng: Rng,
+}
+
+impl Dust {
+    pub fn new(p: &Params, seed: i64) -> Dust {
+        Dust { pool: Ring::new(p.dust_max), travel: Vec::new(), rng: make_stream(seed, "dust_puffs", 0) }
+    }
+
+    pub fn live(&self) -> usize {
+        self.pool.items.iter().filter(|p| p.life > 0.0).count()
+    }
+
+    pub fn tick(&mut self, p: &Params, dt: f64, wheels: &[WheelIn]) -> Vec<usize> {
+        if !p.dust_enabled {
+            return Vec::new();
+        }
+        self.advance(p, dt);
+        self.emit(p, dt, wheels)
+    }
+
+    fn advance(&mut self, p: &Params, dt: f64) {
+        let drag = (1.0 - p.dust_drag * dt).max(0.0) as f32;
+        for puff in self.pool.items.iter_mut().filter(|q| q.life > 0.0) {
+            if !age_life(&mut puff.life, dt) {
+                continue;
+            }
+            puff.vel *= drag;
+            puff.pos += puff.vel * dt as f32;
+        }
+    }
+
+    fn emit(&mut self, p: &Params, dt: f64, wheels: &[WheelIn]) -> Vec<usize> {
+        if self.travel.len() != wheels.len() {
+            self.travel = vec![0.0; wheels.len()];
+        }
+        let mut born = Vec::new();
+        for (k, w) in wheels.iter().enumerate().filter(|(_, w)| w.contact) {
+            let cp = Vec3::new(w.pos.x, (w.pos.y as f64 - p.wheel_radius) as f32, w.pos.z);
+            let scrub = w.vel - w.forward * (w.omega * p.wheel_radius) as f32;
+            let sliding = w.grip_usage >= p.dust_tarmac_min_grip;
+            let mut rate = Vec2::new(w.vel.x, w.vel.z).length() as f64;
+            if rate < p.dust_min_speed {
+                rate = 0.0;
+            }
+            if sliding {
+                rate = rate.max(scrub.length() as f64);
+            }
+            let mut tint = None;
+            if rate > 0.0 && !p.wet {
+                tint = self.colour_for(p, w.surf);
+                if w.surf[1] > TARMAC_WEIGHT_MAX && !sliding {
+                    tint = None;
+                }
+            }
+            let Some(tint) = tint else {
+                self.travel[k] = 0.0;
+                continue;
+            };
+            self.travel[k] = (self.travel[k] as f64 + rate * dt) as f32;
+            while self.travel[k] as f64 >= p.dust_spacing {
+                self.travel[k] = (self.travel[k] as f64 - p.dust_spacing) as f32;
+                born.push(self.puff(p, cp, w.vel * p.dust_inherit + scrub * p.dust_slip_throw, tint));
+            }
+        }
+        born
+    }
+
+    fn colour_for(&self, p: &Params, surf: [f32; 2]) -> Option<[f32; 4]> {
+        if surf[0] < ROAD_WEIGHT_MIN {
+            return None;
+        }
+        if p.deep_snow_drag > 0.0 && surf[0] < 1.0 {
+            return Some(p.dust_snow_color);
+        }
+        Some(if surf[1] > TARMAC_WEIGHT_MAX { p.dust_tarmac_color } else { p.dust_color })
+    }
+
+    fn puff(&mut self, p: &Params, cp: Vec3, base_vel: Vec3, c: [f32; 4]) -> usize {
+        let r = &mut self.rng;
+        let s = p.dust_scatter;
+        let vel = base_vel + Vec3::new(r.randf_range(-s, s), p.dust_rise + r.randf_range(0.0, s), r.randf_range(-s, s));
+        let pos = cp + Vec3::new(r.randf_range(-0.25, 0.25), p.dust_size as f32, r.randf_range(-0.25, 0.25));
+        let life = (p.dust_lifetime * r.randf_range(0.8, 1.2) as f64) as f32;
+        let stretch = Vec3::new(r.randf_range(0.75, 1.25), r.randf_range(0.7, 1.0), r.randf_range(0.75, 1.25)) * r.randf_range(0.7, 1.3);
+        let q = Quat::from_xyzw(r.randf_range(-1.0, 1.0), r.randf_range(-1.0, 1.0), r.randf_range(-1.0, 1.0), r.randf_range(-1.0, 1.0));
+        let q = if q.length_squared() > 1e-12 { q.normalize() } else { Quat::IDENTITY };
+        let f = 1.0 + r.randf_range(-p.dust_jitter, p.dust_jitter);
+        let color = Vec3::new(c[0] * f, c[1] * f, c[2] * f);
+        self.pool.emit(Puff { pos, vel, life, max_life: life, shape: Mat3::from_quat(q) * Mat3::from_diagonal(stretch), color })
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Point {
+    pub left: Vec3,
+    pub right: Vec3,
+    pub connected: bool,
+    pub alpha: f32,
+}
+
+/// One wheel's ribbon: points along the ground, each bridged to the one before unless the ribbon was broken.
+#[derive(Default)]
+pub struct Ribbon {
+    pub points: VecDeque<Point>,
+    last: Option<Vec2>,
+}
+
+impl Ribbon {
+    pub fn cut(&mut self) {
+        self.last = None;
+    }
+
+    pub fn quads(&self) -> usize {
+        self.points.iter().skip(1).filter(|p| p.connected).count()
+    }
+
+    /// Lays a point at the wheel unless it has not moved `step` since the last one (`TireMarks._timed_physics_process`).
+    pub fn lay(&mut self, p: &Params, wheel: Vec3, car: &CarIn, width: f32, alpha: f32) -> Option<Point> {
+        let wxz = Vec2::new(wheel.x, wheel.z);
+        if let Some(l) = self.last {
+            if (wxz.distance(l) as f64) < p.mark_step {
+                return None;
+            }
+        }
+        let across = self.across(wxz, car);
+        let y = (wheel.y as f64 - p.wheel_radius + p.mark_ground_offset) as f32;
+        let (centre, half) = (Vec3::new(wheel.x, y, wheel.z), Vec3::new(across.x, 0.0, across.y) * (width * 0.5));
+        let point = Point { left: centre + half, right: centre - half, connected: self.last.is_some(), alpha };
+        self.points.push_back(point);
+        while self.points.len() > p.mark_max_segments {
+            self.points.pop_front();
+        }
+        self.last = Some(wxz);
+        Some(point)
+    }
+
+    fn across(&self, wxz: Vec2, car: &CarIn) -> Vec2 {
+        let perp = |d: Vec2| {
+            let n = d.normalize();
+            Vec2::new(-n.y, n.x)
+        };
+        if let Some(l) = self.last {
+            let travel = wxz - l;
+            if travel.length() > 0.0001 {
+                return perp(travel);
+            }
+        }
+        let v = Vec2::new(car.vel.x, car.vel.z);
+        if v.length() > 0.0001 {
+            return perp(v);
+        }
+        let right = Vec2::new(car.basis.x_axis.x, car.basis.x_axis.z);
+        if right.length() < 0.001 {
+            Vec2::new(0.0, 1.0)
+        } else {
+            right.normalize()
+        }
+    }
+}
+
+/// Tyre marks (`TireMarks`): one ribbon per wheel.
+#[derive(Default)]
+pub struct Marks {
+    pub ribbons: Vec<Ribbon>,
+}
+
+impl Marks {
+    pub fn cut(&mut self) {
+        self.ribbons.iter_mut().for_each(Ribbon::cut);
+    }
+
+    /// Returns the points laid this tick, with their wheel.
+    pub fn tick(&mut self, p: &Params, car: &CarIn, wheels: &[WheelIn]) -> Vec<(usize, Point)> {
+        self.ribbons.resize_with(wheels.len(), Ribbon::default);
+        let mut laid = Vec::new();
+        if !p.marks_enabled {
+            return laid;
+        }
+        if (car.vel.length() as f64) < p.mark_min_speed {
+            self.cut();
+            return laid;
+        }
+        for (k, w) in wheels.iter().enumerate() {
+            if !w.contact {
+                self.ribbons[k].cut();
+                continue;
+            }
+            let mut colour = p.mark_color;
+            let mut strength = if p.mark_gravel_full_force <= 0.0 { 1.0 } else { (w.force_n / p.mark_gravel_full_force).clamp(0.0, 1.0) };
+            if w.surf[0] <= MARK_ROAD_MIN {
+                self.ribbons[k].cut();
+                continue;
+            }
+            if w.surf[1] > TARMAC_WEIGHT_MAX {
+                colour = p.mark_tarmac_color;
+                let usage = w.grip_usage;
+                strength = if p.mark_grip_max <= p.mark_grip_min {
+                    if usage >= p.mark_grip_max { 1.0 } else { 0.0 }
+                } else {
+                    ((usage - p.mark_grip_min) / (p.mark_grip_max - p.mark_grip_min)).clamp(0.0, 1.0)
+                };
+            }
+            if strength <= p.mark_min_alpha {
+                self.ribbons[k].cut();
+                continue;
+            }
+            let alpha = if p.mark_alpha_enabled { (colour[3] as f64 * strength) as f32 } else { colour[3] };
+            let tyre = if w.front { p.wheel_width_front } else { p.wheel_width_rear };
+            let width = if tyre <= 0.0 { p.mark_width } else { tyre };
+            if let Some(pt) = self.ribbons[k].lay(p, w.pos, car, width as f32, alpha) {
+                laid.push((k, pt));
+            }
+        }
+        laid
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Debris {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub life: f32,
+    pub roll: f32,
+    pub half: [f32; 2],
+    pub color: [f32; 4],
+}
+
+impl Debris {
+    pub fn buffer(&self) -> [f32; 16] {
+        let (c, s) = (self.roll.cos(), self.roll.sin());
+        let (w, h) = (self.half[0], self.half[1]);
+        [c * w, -s * h, 0.0, self.pos.x, s * w, c * h, 0.0, self.pos.y, 0.0, 0.0, 1.0, self.pos.z, self.color[0], self.color[1], self.color[2], self.color[3]]
+    }
+}
+
+/// Off-road debris (`WheelParticles`): grass blades thrown by a driven wheel that has lost longitudinal grip.
+pub struct WheelDebris {
+    pub pool: Ring<Debris>,
+    rng: Rng,
+}
+
+impl WheelDebris {
+    pub fn new(p: &Params, seed: i64) -> WheelDebris {
+        WheelDebris { pool: Ring::new(p.debris_max), rng: make_stream(seed, "wheel_particles", 0) }
+    }
+
+    pub fn live(&self) -> usize {
+        self.pool.items.iter().filter(|d| d.life > 0.0).count()
+    }
+
+    pub fn tick(&mut self, p: &Params, dt: f64, wheels: &[WheelIn]) -> Vec<usize> {
+        if !p.debris_enabled {
+            return Vec::new();
+        }
+        self.advance(p, dt);
+        let mut born = Vec::new();
+        for w in wheels.iter().filter(|w| w.driven && w.contact) {
+            if w.long_grip_usage < p.debris_min_long_grip || w.surf[0] >= ROAD_WEIGHT_MIN {
+                continue;
+            }
+            self.spray(p, w, &mut born);
+        }
+        born
+    }
+
+    fn advance(&mut self, p: &Params, dt: f64) {
+        let drag = (1.0 - p.debris_air_resistance * dt).max(0.0) as f32;
+        for d in self.pool.items.iter_mut().filter(|d| d.life > 0.0) {
+            if !age_life(&mut d.life, dt) {
+                continue;
+            }
+            d.vel.y = (d.vel.y as f64 - p.debris_gravity * dt) as f32;
+            d.vel *= drag;
+            d.pos += d.vel * dt as f32;
+        }
+    }
+
+    fn spray(&mut self, p: &Params, w: &WheelIn, born: &mut Vec<usize>) {
+        let cp = Vec3::new(w.pos.x, (w.pos.y as f64 - p.wheel_radius) as f32, w.pos.z);
+        let surface_speed = (w.omega * p.wheel_radius) as f32;
+        let scrub = w.vel - w.forward * surface_speed;
+        let dir = if scrub.length() > 0.01 { scrub.normalize() } else { -w.forward };
+        let throw = (surface_speed.abs() as f64 * p.debris_speed_scale) as f32;
+        let base = dir * throw + Vec3::Y * p.debris_up_speed as f32;
+        let spread = (p.debris_spread * throw as f64) as f32;
+        let half = [(p.debris_grass_width * 0.5) as f32, (p.debris_grass_length * 0.5) as f32];
+        for _ in 0..p.debris_spawn_count.max(1) {
+            let r = &mut self.rng;
+            let jitter = Vec3::new(r.randf_range(-1.0, 1.0), r.randf_range(0.0, 1.0), r.randf_range(-1.0, 1.0)) * spread;
+            let pos = cp + Vec3::new(r.randf_range(-0.1, 0.1), r.randf_range(0.0, 0.05), r.randf_range(-0.1, 0.1));
+            let roll = r.randf_range(0.0, TAU);
+            let f = if p.debris_jitter > 0.0 { 1.0 + r.randf_range(-p.debris_jitter as f32, p.debris_jitter as f32) } else { 1.0 };
+            let g = p.debris_grass_color;
+            let color = p.lit([g[0] * f, g[1] * f, g[2] * f, g[3]]);
+            born.push(self.pool.emit(Debris { pos, vel: base + jitter, life: p.debris_lifetime as f32, roll, half, color }));
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Smoke {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub life: f32,
+    pub max_life: f32,
+}
+
+impl Smoke {
+    pub fn fraction(&self) -> f64 {
+        1.0 - self.life as f64 / (self.max_life as f64).max(1e-6)
+    }
+
+    pub fn scale(&self, p: &Params) -> f32 {
+        gdcompat::lerpf(1.0, p.smoke_growth, self.fraction()) as f32
+    }
+
+    pub fn alpha(&self, p: &Params) -> f32 {
+        (p.smoke_color[3] as f64 * (1.0 - self.fraction())) as f32
+    }
+
+    pub fn buffer(&self, p: &Params) -> [f32; 16] {
+        let (s, c) = (self.scale(p), p.lit(p.smoke_color));
+        [s, 0.0, 0.0, self.pos.x, 0.0, s, 0.0, self.pos.y, 0.0, 0.0, s, self.pos.z, c[0], c[1], c[2], self.alpha(p)]
+    }
+}
+
+/// Engine smoke (`EngineSmoke`): puffs from the bonnet for every cylinder the engine cuts when it misfires.
+pub struct EngineSmoke {
+    pub pool: Ring<Smoke>,
+    last_misfires: i64,
+    rng: Rng,
+}
+
+impl EngineSmoke {
+    pub fn new(p: &Params, seed: i64, misfires: i64) -> EngineSmoke {
+        EngineSmoke { pool: Ring::new(p.smoke_max), last_misfires: misfires, rng: make_stream(seed, "engine_smoke", 0) }
+    }
+
+    pub fn live(&self) -> usize {
+        self.pool.items.iter().filter(|s| s.life > 0.0).count()
+    }
+
+    /// `local` is the exhaust-side point on the car where the smoke leaves.
+    pub fn tick(&mut self, p: &Params, dt: f64, car: &CarIn, local: Vec3) -> Vec<usize> {
+        if !p.smoke_enabled {
+            return Vec::new();
+        }
+        for s in self.pool.items.iter_mut().filter(|s| s.life > 0.0) {
+            if age_life(&mut s.life, dt) {
+                s.pos += s.vel * dt as f32;
+            }
+        }
+        let new_cuts = car.misfires - self.last_misfires;
+        self.last_misfires = car.misfires;
+        let mut born = Vec::new();
+        if new_cuts <= 0 {
+            return born;
+        }
+        let origin = car.basis * local + car.origin;
+        for _ in 0..new_cuts.min(p.smoke_max_per_tick) {
+            for _ in 0..p.smoke_per_cut.max(1) {
+                let r = &mut self.rng;
+                let scatter = Vec3::new(r.randf_range(-1.0, 1.0), r.randf_range(0.0, 0.5), r.randf_range(-1.0, 1.0)) * p.smoke_scatter;
+                let vel = Vec3::Y * p.smoke_rise + scatter;
+                let pos = origin + Vec3::new(r.randf_range(-0.1, 0.1), r.randf_range(-0.05, 0.05), r.randf_range(-0.1, 0.1));
+                let life = p.smoke_lifetime as f32;
+                born.push(self.pool.emit(Smoke { pos, vel, life, max_life: life }));
+            }
+        }
+        born
+    }
+}
+
+/// One frame of the flame texture (`ExhaustFlames._draw_frame`), `size` x `size` RGBA bytes, top row first.
+pub fn flame_frame(p: &Params, index: usize) -> Vec<[u8; 4]> {
+    let size = p.flame_texture_px;
+    let mut rng = make_stream_raw(&format!("exhaust_flame_{index}"));
+    let reach = rng.randf_range(0.82, 1.0) as f64;
+    let phase = rng.randf_range(0.0, TAU) as f64;
+    let freq = rng.randf_range(1.6, 3.2) as f64;
+    let (hot, cool) = (p.flame_hot.map(f64::from), p.flame_cool.map(f64::from));
+    let core = p.flame_core_fraction;
+    let mut px = vec![[0u8; 4]; size * size];
+    let last = (size - 1) as f64;
+    for y in 0..size {
+        let along = 1.0 - y as f64 / last;
+        if along > reach {
+            continue;
+        }
+        let t = along / reach.max(1e-5);
+        let half_w = (0.30 + 0.70 * (t.powf(0.6) * std::f64::consts::PI).sin()) * (1.0 - t.powf(2.2)) * 0.5;
+        if half_w <= 0.0 {
+            continue;
+        }
+        let centre = 0.5 + (t * std::f64::consts::PI * freq + phase).sin() * p.flame_wobble * t;
+        for x in 0..size {
+            let dx = x as f64 / last - centre;
+            let edge = dx.abs() / half_w;
+            if edge >= 1.0 {
+                continue;
+            }
+            let alpha = (1.0 - edge).powf(1.6) * (1.0 - t).powf(0.55);
+            let mut c: [f64; 4] = std::array::from_fn(|i| hot[i] + (cool[i] - hot[i]) * t);
+            if edge < core && t < 0.55 {
+                let k = (1.0 - edge / core.max(1e-5)) * (1.0 - t / 0.55);
+                c = std::array::from_fn(|i| c[i] + (1.0 - c[i]) * k);
+            }
+            let byte = |v: f64| (v * 255.0).clamp(0.0, 255.0) as u8;
+            px[y * size + x] = [byte(c[0]), byte(c[1]), byte(c[2]), byte(alpha * c[3])];
+        }
+    }
+    px
+}
+
+fn make_stream_raw(name: &str) -> Rng {
+    Rng::new(gdcompat::fnv1a32(name) as u64)
+}
+
+/// The flame at the tail pipes (`ExhaustFlames`): lit for a moment after each rev-limiter cut, and while nitrous flows.
+pub struct Flames {
+    pub pipes: Vec<Vec4>,
+    pub lit: bool,
+    pub burn: f64,
+    pub frame: usize,
+    pub flash_left: f64,
+    pub flash_pos: Vec3,
+    frame_timer: f64,
+    last_cuts: i64,
+    rng: Rng,
+}
+
+impl Flames {
+    pub fn new(seed: i64, pipes: Vec<Vec4>, cuts: i64) -> Flames {
+        Flames { pipes, lit: false, burn: 0.0, frame: 0, flash_left: 0.0, flash_pos: Vec3::ZERO, frame_timer: 0.0, last_cuts: cuts, rng: make_stream(seed, "exhaust_flames", 0) }
+    }
+
+    pub fn tick(&mut self, p: &Params, dt: f64, car: &CarIn) {
+        if !p.flames_enabled {
+            self.lit = false;
+            return;
+        }
+        let fresh = car.limiter_cuts > self.last_cuts;
+        self.last_cuts = car.limiter_cuts;
+        if fresh {
+            self.burn = p.flame_pop_seconds;
+        } else if self.burn > 0.0 {
+            self.burn = (self.burn - dt).max(0.0);
+        }
+        let lit = self.burn > 0.0 || car.nitrous;
+        let was_lit = self.lit;
+        self.lit = lit;
+        if lit && (!was_lit || fresh) {
+            self.flash_left = p.flash_s;
+            let sum: Vec3 = self.pipes.iter().map(|q| car.basis * q.truncate() + car.origin).sum();
+            self.flash_pos = sum / self.pipes.len().max(1) as f32;
+        }
+        if self.flash_left > 0.0 {
+            self.flash_left = (self.flash_left - dt).max(0.0);
+            if lit && self.burn <= 0.0 {
+                self.flash_left = p.flash_s;
+            }
+        }
+        if lit && p.flame_frames >= 2 {
+            self.frame_timer += dt;
+            if self.frame_timer >= p.flame_frame_seconds.max(1e-4) {
+                self.frame_timer = 0.0;
+                let step = self.rng.randi_range(1, p.flame_frames as i32 - 1) as usize;
+                self.frame = (self.frame + step) % p.flame_frames;
+            }
+        }
+    }
+}

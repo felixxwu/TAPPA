@@ -51,10 +51,10 @@ impl Live {
             out.push(InstanceChange::Clear(id));
             self.free.push(id);
         }
-        for &k in keys {
-            if self.held.contains_key(&k) {
-                continue;
-            }
+        let mut fresh: Vec<u64> = keys.iter().copied().filter(|k| !self.held.contains_key(k)).collect();
+        // A full table should lose grass tufts first: ground (tag 1), buildings (4), trees (3), then tufts (2).
+        fresh.sort_by_key(|k| (match k >> 60 { 1 => 0, 4 => 1, 3 => 2, _ => 3 }, *k));
+        for k in fresh {
             let Some(id) = self.take_id() else {
                 self.dropped += 1;
                 continue;

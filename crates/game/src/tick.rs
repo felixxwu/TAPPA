@@ -136,8 +136,16 @@ impl Game {
     /// `bush_field.gd` (one per cover tile): runs inside `Car::tick` here.
     fn node_bush_fields(&mut self) {}
 
-    /// `level_spectators.gd`: steps the crowd groups. Not ported.
-    fn node_spectators(&mut self) {}
+    /// `level_spectators.gd` and its groups: refresh by distance, steer, knock and ragdoll. Runs before the car, so it sees last tick's pose.
+    fn node_spectators(&mut self) {
+        let (Some(s), Some(streamer)) = (self.spectators.as_mut(), self.streamer.as_ref()) else { return };
+        let pose = crate::spectators::CarPose::of(&self.car);
+        let knocks = s.tick(1.0 / 60.0, &pose, &self.config, &streamer.terrain.bake, &mut self.world);
+        let strength = self.config.f64("spectator_drag_strength");
+        for _ in 0..knocks {
+            physics::bushes::soft_drag(&self.car, &mut self.world, strength);
+        }
+    }
 
     /// `level_map.gd` (the map page's discovery update). Not ported.
     fn node_level_map(&mut self) {}
