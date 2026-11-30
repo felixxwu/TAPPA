@@ -52,7 +52,7 @@ spec items still applies.
 - [x] **Exit:** Rust loads every asset; checksums and decoded data match Godot (2026-11-30, `tools/neutral_check.sh` on Mac: 11,704 manifest lines identical)
 
 **Phase 3 — Renderer and build spike**
-- [ ] 3.1 Viewer draws what the Godot frame draws
+- [x] 3.1 Viewer draws what the Godot frame draws (2026-11-30, signed off by the user from Mac side-by-sides at ticks 0/600/1200/1800; known gaps: dust puffs flat white, leaves show sky from inside a canopy, pale far-tree streaks, no HUD yet)
 - [x] 3.2 Build spike (Jolt binding, WebAssembly, threads, determinism) — R1–R7 green in CI 2026-11-28; real Pixel 8 (Android 17, Chrome 158) 2026-11-29: `?check=jolt` (HEAD viewer build) trace byte-identical to the native Mac trace, `?check=jolt_worker` and `?check=gpu` ok; still open: iPhone
 - [ ] 3.3 Runs on every browser and native target (viewer on Pages, APK, iOS app and .exe written 2026-11-29, CI-unverified; devices and TestFlight are the user's)
 - [x] 3.4 Rust replay benchmark (2026-11-30, Mac: `viewer --replay` writes `build/bench-results/*-rust-game.json`, 12,826 frames over the same 50.4 s drive)
