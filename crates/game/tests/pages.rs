@@ -196,3 +196,37 @@ fn boot_sends_the_web_queries_to_the_benchmarks_and_else_the_world() {
     assert_eq!(title::boot(true, "?vtf=1", true), title::Boot::VtfProbe);
     assert_eq!(title::boot(false, "?replay=1", false), title::Boot::World { new_world: true });
 }
+
+fn settings_page(which: SettingsPage) -> Option<(Tree, game::pages::common::Page, usize)> {
+    let font = font()?;
+    let mut tree = Tree::new();
+    let page = game::pages::settings::build(&mut tree, which, &game::pages::settings::SettingsModel::default());
+    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    let nav = N::of(&tree, page.root).unwrap();
+    N::update(&mut tree, nav);
+    Some((tree, page, nav))
+}
+
+#[test]
+fn controls_page_walks_rows_and_columns_and_back_leaves() {
+    let Some((mut tree, page, nav)) = settings_page(SettingsPage::Controls) else { return };
+    let first = game::pages::settings::BINDINGS[0].0;
+    let second = game::pages::settings::BINDINGS[1].0;
+    assert_eq!(tree.focus, page.node(&format!("keyboard:{first}")));
+    N::handle(&mut tree, nav, Nav::Right);
+    assert_eq!(tree.focus, page.node(&format!("controller:{first}")));
+    N::handle(&mut tree, nav, Nav::Down);
+    assert_eq!(tree.focus, page.node(&format!("controller:{second}")));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press(format!("controller:{second}")));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
+}
+
+#[test]
+fn dev_page_buttons_are_reachable_in_order_and_back_leaves() {
+    let Some((mut tree, page, nav)) = settings_page(SettingsPage::Dev) else { return };
+    assert_eq!(tree.focus, page.node("dev_money"));
+    N::handle(&mut tree, nav, Nav::Down);
+    assert_eq!(tree.focus, page.node("dev_unlock"));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("dev_unlock".into()));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
+}

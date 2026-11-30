@@ -221,6 +221,6 @@ WP15 ports the Godot pages to `ui::Tree` builders, one file per page: `pause` (c
 
 `pages::registry()` lists every page for `ui::nav::verify_pages` (`crates/game/tests/pages.rs`); `crates/parity/tests/menus.rs` compares text-node boxes against `goldens/menus.jsonl.gz`.
 
-Not ported: account page, control-scheme diagram, key-binding and dev pages, card art and previews, carousel scrolling, the scroll safety net. Exact box parity is only checked for the settings list, display and camera text nodes and the pause card columns.
+Key-binding (Controls) and Dev pages are ported and walked in `crates/game/tests/pages.rs` (`controls_page_walks_rows_and_columns_and_back_leaves`, `dev_page_buttons_are_reachable_in_order_and_back_leaves`). Not ported: account page, control-scheme diagram, card art and previews, carousel scrolling, the scroll safety net. Exact box parity is only checked for the settings list, display and camera text nodes and the pause card columns.
 
 - Rust drive screen: the pause button (top right, `chrome::pause_button`) opens the pause menu on mouse click or touch down (`Shell::pause_button_hit`); Esc and gamepad Start already toggle it.
