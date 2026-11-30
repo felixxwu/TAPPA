@@ -161,7 +161,7 @@ impl Player {
     }
 
     /// F9: writes `snapshots/<unix seconds>/` with the car's physics state, the recent inputs and a screenshot, for debugging.
-    fn save_snapshot(&self) {
+    fn save_snapshot(&mut self) {
         let (Some(p), Some(g)) = (&self.play, &self.gfx) else { return };
         let dir = std::path::PathBuf::from(format!("snapshots/{}", platform::now_ms() as u64 / 1000));
         let v = &p.game.car.vehicle;
@@ -178,9 +178,16 @@ impl Player {
             .and_then(|_| std::fs::write(dir.join("state.txt"), state))
             .and_then(|_| std::fs::write(dir.join("inputs.txt"), inputs))
             .and_then(|_| std::fs::write(dir.join("screenshot.png"), png));
+        let Some(g) = &mut self.gfx else { return };
         match written {
-            Ok(()) => println!("snapshot saved to {}", dir.display()),
-            Err(e) => eprintln!("snapshot failed: {e}"),
+            Ok(()) => {
+                println!("snapshot saved to {}", dir.display());
+                g.shell.banner.show("Snapshot saved", &dir.display().to_string());
+            }
+            Err(e) => {
+                eprintln!("snapshot failed: {e}");
+                g.shell.banner.show("Snapshot failed", &e.to_string());
+            }
         }
     }
 
