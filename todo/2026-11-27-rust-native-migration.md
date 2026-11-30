@@ -55,8 +55,15 @@ spec items still applies.
 - [ ] 3.1 Viewer draws what the Godot frame draws
 - [x] 3.2 Build spike (Jolt binding, WebAssembly, threads, determinism) — R1–R7 green in CI 2026-11-28; real Pixel 8 (Android 17, Chrome 158) 2026-11-29: `?check=jolt` (HEAD viewer build) trace byte-identical to the native Mac trace, `?check=jolt_worker` and `?check=gpu` ok; still open: iPhone
 - [ ] 3.3 Runs on every browser and native target (viewer on Pages, APK, iOS app and .exe written 2026-11-29, CI-unverified; devices and TestFlight are the user's)
-- [ ] 3.4 Rust replay benchmark
-- [ ] 3.5 Like-for-like comparison
+- [x] 3.4 Rust replay benchmark (2026-11-30, Mac: `viewer --replay` writes `build/bench-results/*-rust-game.json`, 12,826 frames over the same 50.4 s drive)
+- [x] 3.5 Like-for-like comparison (2026-11-30, Mac desktop, same 50.4 s Hafren replay, for information only; Rust still lacks the HUD and menus)
+
+  | ms | Godot avg / p95 / p99 | Rust avg / p95 / p99 |
+  |---|---|---|
+  | busy (main thread) | 7.19 / 10.65 / 16.62 | 0.88 / 3.90 / 7.42 |
+  | draw phase | 4.90 / 6.60 / 10.26 | 0.78 / 3.54 / 6.87 |
+  | frame | 7.31 / 10.71 / 17.88 | 3.93 / 7.63 / 12.20 |
+  | spikes > 28 ms | 2 | 0 |
 - [x] 3.6 Check the Architecture's assumptions (2026-11-30: font 36 px isn't 2x of 18 px, so one atlas per size; streaming spikes are GL mesh upload, not mesh, shape or node creation, see "What the speed gain comes from")
 - [ ] **Exit:** build spike works; the viewer draws the full replay (the phone-web 2× headroom gate was dropped 2026-11-29: the user chose to continue through every phase without it)
 
