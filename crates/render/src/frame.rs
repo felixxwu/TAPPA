@@ -69,6 +69,25 @@ fn bind(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() }
 }
 
+fn frame_targets(device: &wgpu::Device, (width, height): (u32, u32)) -> (wgpu::Texture, wgpu::TextureView, wgpu::TextureView) {
+    let target = |label, format| {
+        device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        })
+    };
+    let color = target("color", COLOR);
+    let color_view = color.create_view(&Default::default());
+    let depth_view = target("depth", DEPTH).create_view(&Default::default());
+    (color, color_view, depth_view)
+}
+
 impl Renderer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, assets: &Assets) -> Result<Renderer, String> {
         Renderer::with_config(device, queue, assets, Config::default())
@@ -196,23 +215,7 @@ impl Renderer {
             })
             .collect();
 
-        let target = |label, format| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d { width: cfg.width, height: cfg.height, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            })
-        };
-        let color = target("color", COLOR);
-        let color_view = color.create_view(&Default::default());
-        let depth_view = target("depth", DEPTH).create_view(&Default::default());
+        let (color, color_view, depth_view) = frame_targets(device, (cfg.width, cfg.height));
 
         let args_template = batches.args();
         let mut renderer = Renderer {
@@ -335,6 +338,17 @@ impl Renderer {
 
     pub fn effects_mut(&mut self) -> Option<&mut EffectsPass> {
         self.effects.as_mut()
+    }
+
+    /// Re-makes the colour, depth and post targets at `size`; whoever shows `color_view` must rebind it.
+    pub fn resize(&mut self, size: (u32, u32)) {
+        if size == (self.color.width(), self.color.height()) || size.0 == 0 || size.1 == 0 {
+            return;
+        }
+        (self.color, self.color_view, self.depth_view) = frame_targets(&self.device, size);
+        if let Some(p) = &mut self.post {
+            p.resize(&self.device, size);
+        }
     }
 
     /// Runs the PS1 grade and dither over every frame; `virtual_resolution` is the dither grid, not a render size.

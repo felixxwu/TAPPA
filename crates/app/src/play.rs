@@ -109,6 +109,7 @@ impl Player {
             world.cam = self.opts.cam.clone();
             let size = window.inner_size();
             let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, size.width.max(1), size.height.max(1));
+            world.fit_window((size.width.max(1), size.height.max(1)));
             let present = Present::new(&gpu.device, world.renderer.color_view(), format);
             let mut shell = Shell::load(&gpu, &self.opts.paths.assets).await?;
             shell.begin_loading();
@@ -116,6 +117,7 @@ impl Player {
                 sound.load_music(&self.opts.paths.assets).await;
                 self.sound = Some(sound);
             }
+            shell.set_window((size.width.max(1), size.height.max(1)));
             Ok(Gfx { gpu, surface, present, world, shell })
         })
     }
@@ -283,8 +285,11 @@ impl App for Player {
     fn lifecycle(&mut self, _: Lifecycle) {}
 
     fn resized(&mut self, width: u32, height: u32) {
-        if let (Some(g), true) = (&self.gfx, width > 0 && height > 0) {
+        if let (Some(g), true) = (&mut self.gfx, width > 0 && height > 0) {
             render::present::configure(&g.gpu.adapter, &g.gpu.device, &g.surface, width, height);
+            g.world.fit_window((width, height));
+            g.present.set_source(&g.gpu.device, g.world.renderer.color_view());
+            g.shell.set_window((width, height));
         }
     }
 

@@ -2,6 +2,7 @@
 
 pub struct Present {
     pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
 }
 
@@ -70,7 +71,16 @@ impl Present {
             multiview: None,
             cache: None,
         });
-        Present { pipeline, bind_group }
+        Present { pipeline, layout, bind_group }
+    }
+
+    /// Points the blit at a new source texture, after the renderer re-made its colour target.
+    pub fn set_source(&mut self, device: &wgpu::Device, source: &wgpu::TextureView) {
+        self.bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("blit"),
+            layout: &self.layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(source) }],
+        });
     }
 
     pub fn draw(&self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {

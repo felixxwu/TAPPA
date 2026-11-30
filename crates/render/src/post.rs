@@ -58,9 +58,35 @@ pub fn logical_size(window: (u32, u32), stretch: f32, design_height: f32) -> (u3
     (w.max(1.0) as u32, h as u32)
 }
 
+fn scene_view(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("scene"),
+        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: COLOR,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    texture.create_view(&Default::default())
+}
+
+fn bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &wgpu::Buffer, scene: &wgpu::TextureView) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("post"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(scene) },
+        ],
+    })
+}
+
 /// The scene is drawn into `view()`; `run` grades and dithers it onto the final colour texture.
 pub struct Post {
     pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
     scene: wgpu::TextureView,
@@ -68,17 +94,7 @@ pub struct Post {
 
 impl Post {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32), virtual_resolution: [f32; 2], grade: &Grade) -> Post {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("scene"),
-            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: COLOR,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let scene = texture.create_view(&Default::default());
+        let scene = scene_view(device, size);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("post"),
             size: std::mem::size_of::<Uniform>() as u64,
@@ -107,14 +123,7 @@ impl Post {
                 },
             ],
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("post"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&scene) },
-            ],
-        });
+        let bind_group = bind_group(device, &layout, &buffer, &scene);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("post"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/ps1_post_process.wgsl").into()),
@@ -140,7 +149,13 @@ impl Post {
             multiview: None,
             cache: None,
         });
-        Post { pipeline, bind_group, uniform: buffer, scene }
+        Post { pipeline, layout, bind_group, uniform: buffer, scene }
+    }
+
+    /// Gives the scene a new size, keeping the pipeline and grade.
+    pub fn resize(&mut self, device: &wgpu::Device, size: (u32, u32)) {
+        self.scene = scene_view(device, size);
+        self.bind_group = bind_group(device, &self.layout, &self.uniform, &self.scene);
     }
 
     pub fn set(&self, queue: &wgpu::Queue, virtual_resolution: [f32; 2], grade: &Grade) {

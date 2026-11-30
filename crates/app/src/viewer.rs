@@ -710,6 +710,15 @@ impl World {
         render_size(&self.inp.path)
     }
 
+    /// Re-sizes the frame to what a window of this size shows: `render_height` tall, as wide as its aspect allows after the horizontal stretch.
+    pub fn fit_window(&mut self, window: (u32, u32)) {
+        let path = &self.inp.path;
+        let height = path.config["render_height"].as_f64().unwrap_or(RENDER_HEIGHT);
+        let size = render::post::logical_size(window, path.horizontal_stretch as f32, height as f32);
+        self.size = size;
+        self.renderer.resize(size);
+    }
+
     /// "x,z,tx,tz" of the camera at `tick`: the pose format tools/level_view_capture.gd takes in CAP_POSES.
     pub fn pose(&self, tick: usize) -> String {
         let f = &self.inp.path.camera[tick.min(self.ticks() - 1) * 15..][..15];

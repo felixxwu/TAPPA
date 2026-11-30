@@ -178,11 +178,15 @@ impl Shell {
         self.show_pause(game);
     }
 
+    /// The real window's pixel size, which pointer positions are in.
+    pub fn set_window(&mut self, size: (u32, u32)) {
+        self.window = size;
+    }
+
     /// Lays out and paints this frame's UI and uploads it; `ui_draw` then draws it inside `Renderer::draw_over`.
     pub fn prepare(&mut self, gpu: &Gpu, game: Option<&Game>, size: (u32, u32), dt: f32, seconds: f32) {
         let logical = ui::stretch::logical_size([size.0 as i32, size.1 as i32], 1.0, RENDER_HEIGHT);
         let screen = [logical[0] as f32, logical[1] as f32];
-        self.window = size;
         self.screen = screen;
         self.list.quads.clear();
         if let Some((l, p)) = &mut self.loading {
