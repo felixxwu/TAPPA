@@ -330,7 +330,7 @@ command that checks it). They pin every tuned value, so they live outside `tests
 Phase 2 parity, outside GUT. Godot exports the neutral files (`neutral_export.tscn`: `--bake`, `--assets`,
 `--geometry`) and writes `build/neutral/godot.manifest`; `cargo test -p assets` and the `asset_check` binary
 read them back into `rust.manifest`; the two must be equal line for line (the script prints the first 20
-differing lines). The `neutral` CI job runs it, needs no `xvfb`, exports its own `.bake.bin` from the fetched
+differing lines). It is local only now (the `neutral` and `game` parity CI jobs were removed); it needs no `xvfb`, exports its own `.bake.bin` from the fetched
 `.bake.res` until one is published (`tools/publish_bake.sh`), and once published also `cmp`s the published bake
 against the fresh export. On failure it uploads the manifests; it always uploads `Cargo.lock` as an artifact
 (until it's committed). It also runs on pushes to `main` touching `crates/**` or the neutral export files.

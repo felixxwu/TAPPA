@@ -115,9 +115,8 @@ from a data folder and writes `report.json` there):
   The data goes in the app's Documents folder (file sharing is on).
 - Windows: `rust-windows` uploads `viewer-windows` (`viewer.exe`).
 
-`viewer_compare.sh` runs in the `neutral` job and uploads `viewer-compare`; it fails
-above `MAX_DIFF` (default 60/255 mean diff, which only catches a blank or broken
-frame; tighten it from the scores the first CI run prints in the step summary).
+`viewer_compare.sh` runs locally only (the Godot parity jobs were taken out of CI); it fails
+above `MAX_DIFF` (default 60/255 mean diff, which only catches a blank or broken frame).
 
 ### One-off Cloudflare setup (by hand, once)
 
