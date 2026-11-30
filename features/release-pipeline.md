@@ -89,18 +89,18 @@ keep the Android build template on target API 36.
   ../build/pages-r2/index.wasm --content-encoding gzip --local` (and the pck), then
   `npx wrangler@4 pages dev`.
 
-### The Rust viewer at /viewer/
+### The Rust viewer at /rust/
 
 `export-web` also builds the threaded wasm viewer (`tools/build_viewer_web.sh`) and
 the data it fetches (`tools/neutral_check.sh` writes `build/neutral` and the bakes).
 Those steps are `continue-on-error`: if they fail, `deploy_pages.sh` deploys the game
-without `/viewer/`. When `build/viewer` and `build/neutral` exist it stages the page at
-`/viewer/index.html` (its module import and the `assets`/`levels` defaults rewritten to
-`/b/<id>/viewer/...`) and everything else under `/b/<id>/viewer/`: `viewer.js`,
+without `/rust/`. When `build/viewer` and `build/neutral` exist it stages the page at
+`/rust/index.html` (its module import and the `assets`/`levels` defaults rewritten to
+`/b/<id>/rust/...`) and everything else under `/b/<id>/rust/`: `viewer.js`,
 `viewer_bg.wasm`, `neutral/` (all of build/neutral but the manifest: car, models, fonts, icons, music, camera path, level geometry, textures, tree
 sheets) and `levels/` (bake, buildings). `put()` in the script sends any file over
 25 MiB (`level_geometry.tapn`, `*.bake.bin`) to R2 gzipped, like the engine files.
-Open `/viewer/?replay=1&full=1`; the report POST to `/bench` goes nowhere on Pages,
+Open `/rust/?replay=1&full=1`; the report POST to `/bench` goes nowhere on Pages,
 read `window.__replay` instead.
 
 Phone and desktop builds of the viewer (`crates/app/src/mobile.rs`: it replays offscreen

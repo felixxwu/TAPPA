@@ -130,7 +130,7 @@ jobs:
           ./build_web.sh
           ls -la build/web
 
-      # The Rust viewer at /viewer/ (features/release-pipeline.md). Every step is allowed to fail:
+      # The Rust viewer at /rust/ (features/release-pipeline.md). Every step is allowed to fail:
       # the game deploy below never waits on it, and deploy_pages.sh adds only what was built.
       - uses: actions/setup-node@v4
         with:

@@ -11,7 +11,7 @@
 # them on the way out; cloudflare/functions/b/[[path]].js serves them from the same
 # origin. See features/release-pipeline.md.
 # If build/viewer (tools/build_viewer_web.sh) and build/neutral (tools/neutral_check.sh) exist (all of neutral but the manifest: play mode loads the car, models, fonts, icons and music), the
-# Rust viewer goes up too: its page at /viewer/, its files and data under /b/<build-id>/viewer/.
+# Rust viewer goes up too: its page at /rust/, its files and data under /b/<build-id>/rust/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -69,17 +69,17 @@ put() {
 }
 
 if [[ -f build/viewer/viewer.js && -f build/neutral/level_geometry.tapn ]]; then
-  while IFS= read -r f; do put "$f" "viewer/${f#build/viewer/}"; done < <(find build/viewer -type f ! -name index.html)
-  while IFS= read -r f; do put "$f" "viewer/neutral/${f#build/neutral/}"; done < <(find build/neutral -type f ! -name godot.manifest)
-  for f in tools/levels/*.bake.bin tools/levels/*.buildings.bin; do put "$f" "viewer/levels/$(basename "$f")"; done
-  mkdir -p "$OUT/viewer"
-  V="/b/$BUILD_ID/viewer"
+  while IFS= read -r f; do put "$f" "rust/${f#build/viewer/}"; done < <(find build/viewer -type f ! -name index.html)
+  while IFS= read -r f; do put "$f" "rust/neutral/${f#build/neutral/}"; done < <(find build/neutral -type f ! -name godot.manifest)
+  for f in tools/levels/*.bake.bin tools/levels/*.buildings.bin; do put "$f" "rust/levels/$(basename "$f")"; done
+  mkdir -p "$OUT/rust"
+  V="/b/$BUILD_ID/rust"
   sed -e "s|from './viewer.js'|from '$V/viewer.js'|" \
       -e "s|query.get('assets') \|\| 'neutral'|query.get('assets') \|\| '$V/neutral'|" \
       -e "s|query.get('levels') \|\| 'levels'|query.get('levels') \|\| '$V/levels'|" \
-      build/viewer/index.html > "$OUT/viewer/index.html"
+      build/viewer/index.html > "$OUT/rust/index.html"
   for want in "from '$V/viewer.js'" "|| '$V/neutral'" "|| '$V/levels'"; do
-    grep -qF -- "$want" "$OUT/viewer/index.html" || { echo "error: viewer index.html rewrite missed $want" >&2; exit 1; }
+    grep -qF -- "$want" "$OUT/rust/index.html" || { echo "error: viewer index.html rewrite missed $want" >&2; exit 1; }
   done
 else
   echo "note: no build/viewer or build/neutral, deploying without the viewer"
