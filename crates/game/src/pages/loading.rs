@@ -1,7 +1,7 @@
 //! The loading screen: its headline, animated dots and rotating tip as plain state stepped by the frame time.
 
 use super::common::Page;
-use ui::layout::Kind;
+use ui::layout::{Align, Kind};
 use ui::nav::{Nav, Opts};
 use ui::theme::{self, Role};
 use ui::{NodeId, Tree};
@@ -119,10 +119,12 @@ pub fn build(tree: &mut Tree, l: &Loading) -> LoadingPage {
     tree.full_rect(root);
     let bg = tree.add(Some(root), Kind::ColorRect);
     tree.full_rect(bg);
-    let center = tree.add(Some(root), Kind::Center);
+    let center = tree.add(Some(root), Kind::Margin([0.0; 4]));
     tree.full_rect(center);
     let col = tree.add(Some(center), Kind::VBox { sep: 0.0 });
+    tree.m(col).v_align = Align::Center;
     let head = tree.add(Some(col), Kind::HBox { sep: 0.0 });
+    tree.m(head).h_align = Align::Center;
     let title = tree.title(head, &l.title);
     let dots = tree.title(head, &l.dots_text());
     tree.m(dots).min[0] = 33.0;
