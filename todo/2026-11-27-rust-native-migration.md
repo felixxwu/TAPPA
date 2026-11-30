@@ -29,7 +29,7 @@ spec items still applies.
 - [x] 0.3 Email link sign-in (2026-11-28)
 - [x] 0.4 Account deletion (2026-11-28)
 - [x] 0.5 Cloud tests against the Firebase emulators (2026-11-28)
-- [ ] 0.6 iOS export
+- [x] 0.6 iOS export (2026-11-30, TestFlight build 1451 installed and running on a tester's iPhone)
 - [ ] **Exit:** live on the App Store and Cloudflare Pages; sign-in and deletion work everywhere
 
 **Phase 1 — Yardsticks**
