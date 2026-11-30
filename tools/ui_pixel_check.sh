@@ -6,10 +6,13 @@
 cd "$(dirname "$0")/.." || exit 1
 GODOT=${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}
 OUT=build/visual_diff/ui
+HEADLESS=""
+SOFT=""
+[[ $(uname) == Linux ]] && HEADLESS="xvfb-run -a" SOFT="--software"
 mode=${1:-all}
 if [[ $mode == all || $mode == capture ]]; then
 	rm -rf "$OUT/godot" "$OUT/rust" && mkdir -p "$OUT/godot" "$OUT/rust"
-	UI_SHOTS=$PWD/$OUT/godot "$GODOT" --path . --fixed-fps 60 res://benchmark/menu_flow.tscn -- --golden --seed=90210 --out="$PWD/$OUT/menu_flow.jsonl" >"$OUT/godot.log" 2>&1 || { tail -40 "$OUT/godot.log"; echo "ui_pixel_check: godot capture failed"; exit 1; }
-	cargo run --release -q -p app --bin viewer -- --ui-shot=all --out="$OUT/rust" || { echo "ui_pixel_check: rust capture failed"; exit 1; }
+	UI_SHOTS=$PWD/$OUT/godot $HEADLESS "$GODOT" --path . --fixed-fps 60 res://benchmark/menu_flow.tscn -- --golden --seed=90210 --out="$PWD/$OUT/menu_flow.jsonl" >"$OUT/godot.log" 2>&1 || { tail -40 "$OUT/godot.log"; echo "ui_pixel_check: godot capture failed"; exit 1; }
+	$HEADLESS cargo run --release -q -p app --bin viewer -- $SOFT --ui-shot=all --out="$OUT/rust" || { echo "ui_pixel_check: rust capture failed"; exit 1; }
 fi
 [[ $mode == all || $mode == compare ]] && python3 tools/ui_pixels.py "${@:2}"

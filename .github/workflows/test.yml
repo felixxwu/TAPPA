@@ -310,8 +310,10 @@ jobs:
       - name: Phase 4 parity (Godot exports, Rust compares)
         env:
           GODOT: /usr/local/bin/godot
+          WGPU_BACKEND: vulkan
         run: |
           set -o pipefail
+          sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libgl1-mesa-dri python3-pil python3-numpy
           tools/godot_ref.sh
           tools/parity_check.sh | tee build/parity-summary.log
           { echo "### Phase 4 parity"; grep '^parity_check' build/parity-summary.log; } >> "$GITHUB_STEP_SUMMARY"
@@ -405,7 +407,7 @@ jobs:
           printf "\n[editor]\nimport/use_multiple_threads=false\n" >> project.godot
           timeout 600 godot --headless --import --quit || true
           tools/fetch_bakes.sh
-      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev
+      - run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libgl1-mesa-dri python3-pil python3-numpy libudev-dev libasound2-dev
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
       - name: Neutral export and bake (the parity tests read build/neutral and the .bake.bin)
@@ -416,6 +418,7 @@ jobs:
         env:
           GODOT: /usr/local/bin/godot
           TAPPA_PARITY_REQUIRED: "1"
+          WGPU_BACKEND: vulkan
         run: |
           tools/godot_ref.sh
           tools/parity_check.sh

@@ -106,6 +106,7 @@ static func _drive(dir: String) -> void:
 	Save.set_setting(LevelView.SAVED_POSE_KEY, null)
 	Config.data.adaptive_enabled = false
 	Benchmark.golden = true
+	Benchmark.active = true
 	Config.data.threaded_chunk_build = false
 	Config.data.threaded_tree_build = false
 	var world: Node = load(Scenes.WORLD).instantiate()
