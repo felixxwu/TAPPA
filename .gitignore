@@ -102,3 +102,6 @@ __pycache__/
 /target/
 ios/lib/
 ios/Viewer.xcodeproj/
+
+# Scratch debug captures
+/dbg1/
