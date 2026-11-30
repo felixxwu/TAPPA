@@ -97,7 +97,7 @@ Those steps are `continue-on-error`: if they fail, `deploy_pages.sh` deploys the
 without `/viewer/`. When `build/viewer` and `build/neutral` exist it stages the page at
 `/viewer/index.html` (its module import and the `assets`/`levels` defaults rewritten to
 `/b/<id>/viewer/...`) and everything else under `/b/<id>/viewer/`: `viewer.js`,
-`viewer_bg.wasm`, `neutral/` (camera path, level geometry, top-level textures, tree
+`viewer_bg.wasm`, `neutral/` (all of build/neutral but the manifest: car, models, fonts, icons, music, camera path, level geometry, textures, tree
 sheets) and `levels/` (bake, buildings). `put()` in the script sends any file over
 25 MiB (`level_geometry.tapn`, `*.bake.bin`) to R2 gzipped, like the engine files.
 Open `/viewer/?replay=1&full=1`; the report POST to `/bench` goes nowhere on Pages,

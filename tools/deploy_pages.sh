@@ -10,7 +10,7 @@
 # level bake) go to the R2 bucket instead, gzipped, since Cloudflare doesn't compress
 # them on the way out; cloudflare/functions/b/[[path]].js serves them from the same
 # origin. See features/release-pipeline.md.
-# If build/viewer (tools/build_viewer_web.sh) and build/neutral (tools/neutral_check.sh) exist, the
+# If build/viewer (tools/build_viewer_web.sh) and build/neutral (tools/neutral_check.sh) exist (all of neutral but the manifest: play mode loads the car, models, fonts, icons and music), the
 # Rust viewer goes up too: its page at /viewer/, its files and data under /b/<build-id>/viewer/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -70,8 +70,7 @@ put() {
 
 if [[ -f build/viewer/viewer.js && -f build/neutral/level_geometry.tapn ]]; then
   while IFS= read -r f; do put "$f" "viewer/${f#build/viewer/}"; done < <(find build/viewer -type f ! -name index.html)
-  for f in build/neutral/camera_path.tapn build/neutral/level_geometry.tapn build/neutral/textures/*.tapn; do put "$f" "viewer/neutral/${f#build/neutral/}"; done
-  while IFS= read -r f; do put "$f" "viewer/neutral/${f#build/neutral/}"; done < <(find build/neutral/tools -type f)
+  while IFS= read -r f; do put "$f" "viewer/neutral/${f#build/neutral/}"; done < <(find build/neutral -type f ! -name godot.manifest)
   for f in tools/levels/*.bake.bin tools/levels/*.buildings.bin; do put "$f" "viewer/levels/$(basename "$f")"; done
   mkdir -p "$OUT/viewer"
   V="/b/$BUILD_ID/viewer"
