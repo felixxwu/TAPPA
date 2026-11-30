@@ -96,7 +96,7 @@ the data it fetches (`tools/neutral_check.sh` writes `build/neutral` and the bak
 Those steps are `continue-on-error`: if they fail, `deploy_pages.sh` deploys the game
 without `/rust/`. When `build/viewer` and `build/neutral` exist it stages the page at
 `/rust/index.html` (its module import and the `assets`/`levels` defaults rewritten to
-`/b/<id>/rust/...`) and everything else under `/b/<id>/rust/`: `viewer.js` (plus `hafren.rec`, `car_setup.json` and `car_setups/` beside the page itself, since the game fetches them relative to it),
+`/b/<id>/rust/...`) and everything else under `/b/<id>/rust/`: `viewer.js` (plus `hafren.rec`, `car_setup.json` and `car_setups/` beside the page itself, since the game fetches them relative to it; the car data is the committed snapshot `web/game/data`, because the Godot export that makes `build/parity` no longer runs in CI),
 `viewer_bg.wasm`, `neutral/` (all of build/neutral but the manifest: car, models, fonts, icons, music, camera path, level geometry, textures, tree
 sheets) and `levels/` (bake, buildings, level json). `put()` in the script sends any file over
 25 MiB (`level_geometry.tapn`, `*.bake.bin`) to R2 gzipped, like the engine files.

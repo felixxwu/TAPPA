@@ -24,6 +24,8 @@ rm -f "$OUT"/snippets/wasm-bindgen-rayon-*/src/workerHelpers.js.bak
 cp web/game/index.html "$OUT/index.html"
 # The whole-game replay reads its recording and car setup next to the page; without them it falls back to the camera path.
 cp benchmark/runs/hafren.rec "$OUT/" 2>/dev/null || true
-cp build/parity/car_setup.json "$OUT/" 2>/dev/null || true
-cp -r build/parity/car_setups "$OUT/" 2>/dev/null || true
+# The car data is a committed snapshot of the Godot export (web/game/data); a fresh local export (build/parity) wins.
+D=web/game/data; [ -f build/parity/car_setup.json ] && D=build/parity
+cp "$D/car_setup.json" "$OUT/"
+mkdir -p "$OUT/car_setups" && cp -R "$D/car_setups/." "$OUT/car_setups/"
 echo "built $OUT"
