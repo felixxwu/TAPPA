@@ -45,24 +45,95 @@ impl Page {
         }
     }
 
-    /// Slides the card row so the focused card sits in the middle, as the carousel does.
-    pub fn sync_carousel(&self, tree: &mut Tree) {
-        let (Some(row), Some(f)) = (self.carousel, tree.focus) else { return };
-        let cards = tree.n(row).children.clone();
-        if let Some(i) = cards.iter().position(|&c| tree.is_ancestor_of(c, f)) {
-            let x = carousel_x(i);
-            tree.m(row).offsets = [x, CARD_VIEW_PAD, x, CARD_VIEW_PAD];
-            for (j, &card) in cards.iter().enumerate() {
-                tree.m(card).alpha = card_alpha(j == i);
-            }
-            tree.dirty_layout = true;
+    /// The card under logical point `p`, if the page has a carousel.
+    pub fn card_at(&self, tree: &Tree, p: [f32; 2]) -> Option<usize> {
+        let row = self.carousel?;
+        tree.n(row).children.iter().position(|&c| tree.n(c).rect.contains(p))
+    }
+
+    /// Puts the cursor on card `i`'s button; `glide_from` then slides the row to it.
+    pub fn select_card(&self, tree: &mut Tree, i: usize) {
+        let Some(row) = self.carousel else { return };
+        let Some(&card) = tree.n(row).children.get(i) else { return };
+        if let Some(b) = tree.descendants(card).into_iter().find(|&d| matches!(tree.n(d).kind, Kind::Button { .. })) {
+            tree.focus = Some(b);
+            tree.editing = false;
         }
+    }
+
+    /// The row's current slide offset, for a drag to start from.
+    pub fn row_x(&self, tree: &Tree) -> f32 {
+        self.carousel.map_or(0.0, |r| tree.n(r).offsets[0])
+    }
+
+    /// Puts the row `x` pixels along and fades each card by how close it is to the middle.
+    pub fn set_row_x(&self, tree: &mut Tree, x: f32) {
+        let Some(row) = self.carousel else { return };
+        tree.m(row).offsets[0] = x;
+        tree.m(row).offsets[2] = x;
+        for (j, card) in tree.n(row).children.clone().into_iter().enumerate() {
+            let near = (1.0 - (x - carousel_x(j)).abs() / CARD_STEP).clamp(0.0, 1.0);
+            tree.m(card).alpha = card_alpha(false) + (card_alpha(true) - card_alpha(false)) * near;
+        }
+        tree.dirty_layout = true;
+    }
+
+    /// A slide from where the row is now to the card holding the cursor, if it is not already there.
+    pub fn glide_from(&self, tree: &Tree) -> Option<Glide> {
+        let to = carousel_x(self.selected_card(tree)?);
+        let from = self.row_x(tree);
+        ((to - from).abs() > 0.01).then_some(Glide { from, to, t: 0.0 })
+    }
+
+    /// Drag release: a drag past `CARD_DRAG_STEP` of a card from the selected one steps that many cards (`end_drag_and_snap`).
+    pub fn end_drag(&self, tree: &mut Tree, selected: usize, row_x: f32) {
+        let Some(row) = self.carousel else { return };
+        let n = tree.n(row).children.len();
+        let from = (carousel_x(selected) - row_x) / CARD_STEP;
+        let moved = if from > CARD_DRAG_STEP { from.ceil() } else if from < -CARD_DRAG_STEP { from.floor() } else { 0.0 };
+        let to = (selected as f32 + moved).clamp(0.0, n.saturating_sub(1) as f32) as usize;
+        self.select_card(tree, to);
+    }
+
+    /// Index of the card holding the cursor.
+    pub fn selected_card(&self, tree: &Tree) -> Option<usize> {
+        let (row, f) = (self.carousel?, tree.focus?);
+        tree.n(row).children.iter().position(|&c| tree.is_ancestor_of(c, f))
+    }
+
+    /// Jumps the card row so the focused card sits in the middle.
+    pub fn sync_carousel(&self, tree: &mut Tree) {
+        if let Some(i) = self.selected_card(tree) {
+            self.set_row_x(tree, carousel_x(i));
+        }
+    }
+}
+
+/// `card_carousel_snap_duration_s`: how long the row takes to slide to a card.
+const GLIDE_S: f32 = 0.22;
+
+/// The row's slide between two offsets, eased out cubically (`TRANS_CUBIC`, `EASE_OUT`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glide {
+    pub from: f32,
+    pub to: f32,
+    pub t: f32,
+}
+
+impl Glide {
+    /// Advances by `dt` seconds; returns the offset now and whether the slide is over.
+    pub fn step(&mut self, dt: f32) -> (f32, bool) {
+        self.t = (self.t + dt / GLIDE_S).min(1.0);
+        let k = 1.0 - (1.0 - self.t).powi(3);
+        (self.from + (self.to - self.from) * k, self.t >= 1.0)
     }
 }
 
 pub const CARD_W: f32 = 220.0;
 pub const CARD_H: f32 = 308.0;
 pub const CARD_STEP: f32 = CARD_W + 36.0;
+/// `card_carousel_drag_step_fraction`.
+const CARD_DRAG_STEP: f32 = 0.35;
 
 /// The selected card is opaque; the others fade back (`card_carousel_unselected_alpha`).
 fn card_alpha(selected: bool) -> f32 {

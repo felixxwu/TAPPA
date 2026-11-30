@@ -10,6 +10,7 @@ use crate::props::{Props, PropsSource};
 use crate::sky::Sky;
 use crate::material::Materials;
 use crate::probe::{read_back, staging};
+use crate::stats::{tally, FrameStats, Readback};
 use crate::stream::{InstanceChange, Stream};
 use crate::texture::upload_rgba8;
 use bytemuck::{cast_slice, Zeroable};
@@ -55,6 +56,9 @@ pub struct Renderer {
     props: Option<Props>,
     effects: Option<EffectsPass>,
     post: Option<Post>,
+    /// Set while the P overlay's perf page is up: each frame then copies the draw arguments for `poll_stats` when no read is in flight.
+    pub stats_on: bool,
+    stats: Option<Readback>,
 }
 
 fn layout_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wgpu::BufferBindingType, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
@@ -248,6 +252,8 @@ impl Renderer {
             props: None,
             effects: None,
             post: None,
+            stats_on: false,
+            stats: None,
         };
         renderer.warm();
         Ok(renderer)
@@ -535,6 +541,21 @@ impl Renderer {
         if let Some(post) = &self.post {
             post.run(enc, &self.color_view);
         }
+        if self.stats_on {
+            let size = (self.args_template.len() as u64 * 4).max(4);
+            let rb = self.stats.get_or_insert_with(|| Readback::new(staging(&self.device, size)));
+            if rb.take_copy_slot() {
+                enc.copy_buffer_to_buffer(&self.buffers.args, 0, &rb.buf, 0, size);
+            }
+        }
+    }
+
+    /// The stats of a frame drawn a few frames ago once its read-back lands, else `None`; call once a frame after the frame is submitted.
+    pub fn poll_stats(&self) -> Option<FrameStats> {
+        let words = self.stats.as_ref()?.poll(&self.device)?;
+        let car = self.car.as_ref().filter(|c| c.visible).map_or(0, |c| c.draw_calls());
+        let extra = self.sky.is_some() as usize + self.effects.as_ref().map_or(0, |f| f.draw_calls()) + self.props.as_ref().map_or(0, |p| p.draw_count()) + car;
+        Some(tally(&self.batches.list, &words, extra as u32))
     }
 
     /// Visible instances per batch from the last submitted frame.

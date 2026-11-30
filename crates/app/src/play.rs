@@ -393,6 +393,11 @@ impl App for Player {
             let menu_open = play.game.paused;
             sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading: false });
         }
+        gfx.world.renderer.stats_on = gfx.shell.perf_wants_stats();
+        if gfx.world.renderer.stats_on {
+            let building = play.game.stream_out.is_some().then_some(self.jobs.len());
+            gfx.shell.feed_perf(gfx.world.renderer.poll_stats(), building, gfx.world.scenery_counts());
+        }
         self.pump_streaming();
         if std::mem::take(&mut self.snapshot) {
             self.save_snapshot();

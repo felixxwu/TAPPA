@@ -8,12 +8,12 @@ use game::hud::map;
 use game::hud::minimap::{self, Minimap, MinimapCfg};
 use game::hud::minimap_paint::{self, MapData};
 use game::hud::hud::{gear_text, Damage as HudDamage, Hud};
-use game::pages::common::{Intent, Page};
+use game::pages::common::{Glide, Intent, Page};
 use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::pause::{self, Pause, PauseEffect, PauseInput, PauseModel};
 use game::Game;
 use platform::input::{Button, DeviceEvent, PadButton, TouchKind};
-use render::{Gpu, Renderer, UiPass};
+use render::{FrameStats, Gpu, Renderer, UiPass};
 use ui::nav::{Action, Nav};
 use ui::{paint, DrawList, FontMetrics, Rect, Tree};
 
@@ -73,40 +73,102 @@ pub struct Shell {
     window: (u32, u32),
     screen: [f32; 2],
     perf: Perf,
+    drag: Option<Drag>,
+    glide: Option<Glide>,
 }
 
-/// The P overlay: fps, average and worst frame time over the last quarter second.
+/// A pointer press on the pause page: where it began, and the card row's slide then.
+struct Drag {
+    start: [f32; 2],
+    row_x: f32,
+    moved: bool,
+}
+
+/// The P overlay, cycled off, perf page, adaptive page like `level_stats.gd`: frame times, what the renderer drew and how the terrain streams.
 #[derive(Default)]
 struct Perf {
-    on: bool,
+    page: PerfPage,
     accum: f32,
     count: u32,
     worst: f32,
+    feed: PerfFeed,
     text: String,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+enum PerfPage {
+    #[default]
+    Off,
+    Stats,
+    Adaptive,
+}
+
+/// What the perf page shows besides frame times: the last GPU read-back, terrain jobs in flight (`None` when terrain builds on the frame thread) and the trees packed and cover tiles around the camera.
+#[derive(Default, Clone, Copy)]
+struct PerfFeed {
+    gpu: Option<FrameStats>,
+    building: Option<usize>,
+    trees_packed: usize,
+    cover_tiles: usize,
 }
 
 impl Perf {
     const REFRESH_S: f32 = 0.25;
 
     fn tick(&mut self, dt: f32) {
-        if !self.on {
+        if self.page == PerfPage::Off {
             return;
         }
         self.accum += dt;
         self.count += 1;
         self.worst = self.worst.max(dt);
         if self.accum >= Self::REFRESH_S {
-            let avg = self.accum / self.count as f32;
-            self.text = format!("{} fps  avg {:.1} ms  worst {:.1} ms", (1.0 / avg).round(), avg * 1000.0, self.worst * 1000.0);
+            let frame = (self.accum / self.count as f32, self.worst);
+            self.text = if self.page == PerfPage::Adaptive { adaptive_text() } else { perf_text(frame, &self.feed) };
             self.accum = 0.0;
             self.count = 0;
             self.worst = 0.0;
         }
     }
 
-    fn toggle(&mut self) {
-        *self = Perf { on: !self.on, ..Perf::default() };
+    fn cycle(&mut self) {
+        let page = match self.page {
+            PerfPage::Off => PerfPage::Stats,
+            PerfPage::Stats => PerfPage::Adaptive,
+            PerfPage::Adaptive => PerfPage::Off,
+        };
+        *self = Perf { page, ..Perf::default() };
     }
+}
+
+fn kilo(n: u64) -> String {
+    if n >= 10_000 {
+        format!("{:.1}k", n as f64 / 1000.0)
+    } else {
+        n.to_string()
+    }
+}
+
+/// The perf page from one refresh's mean and worst frame time (seconds) and the latest feed.
+fn perf_text((avg, worst): (f32, f32), f: &PerfFeed) -> String {
+    let mut lines = vec![format!("{} fps  avg {:.1} ms  worst {:.1} ms", (1.0 / avg).round(), avg * 1000.0, worst * 1000.0)];
+    if let Some(g) = &f.gpu {
+        lines.push(format!("tris {}  draws {} ({} drew)  objects {}", kilo(g.tris), g.draws, g.drew, g.objects));
+    }
+    lines.push(match f.building {
+        Some(n) => format!("threads on  {n} chunks building"),
+        None => "threads off".into(),
+    });
+    if let Some(g) = &f.gpu {
+        lines.push(format!("trees {} drawn ({} packed)  tris {}", g.trees[0], f.trees_packed, kilo(g.trees[1])));
+        lines.push(format!("cover {} tiles  {} tufts drawn  tris {}", f.cover_tiles, g.cover[0], kilo(g.cover[1])));
+    }
+    lines.join("\n")
+}
+
+/// `LevelStats.adaptive_text` with no controller: the app does not run adaptive graphics yet.
+fn adaptive_text() -> String {
+    "adaptive graphics: not running".into()
 }
 
 fn pick(len: usize) -> usize {
@@ -120,7 +182,18 @@ impl Shell {
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         let mut pause = Pause::default();
         pause.set_armed(true);
-        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), page: None, loading: None, pause, banner: Banner::default(), hud: Hud::default(), minimap: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default() })
+        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), page: None, loading: None, pause, banner: Banner::default(), hud: Hud::default(), minimap: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), drag: None, glide: None })
+    }
+
+    /// Whether the perf page is up, so the renderer should read back its draw counts.
+    pub fn perf_wants_stats(&self) -> bool {
+        self.perf.page == PerfPage::Stats
+    }
+
+    /// Hands the perf page its numbers; a `None` read-back keeps the last one.
+    pub fn feed_perf(&mut self, gpu: Option<FrameStats>, building: Option<usize>, (trees_packed, cover_tiles): (usize, usize)) {
+        let gpu = gpu.or(self.perf.feed.gpu);
+        self.perf.feed = PerfFeed { gpu, building, trees_packed, cover_tiles };
     }
 
     pub fn screen(&self) -> Screen {
@@ -152,6 +225,7 @@ impl Shell {
 
     fn show_pause(&mut self, game: &mut Game) {
         game.paused = self.pause.open;
+        self.glide = None;
         self.tree = Tree::new();
         self.page = self.pause.open.then(|| pause::build(&mut self.tree, &PauseModel::level(), "Resume"));
     }
@@ -162,16 +236,36 @@ impl Shell {
             return;
         }
         match ev {
-            DeviceEvent::Key { code, pressed: true } if code == "KeyP" => self.perf.toggle(),
-            DeviceEvent::MouseMove { x, y } => self.mouse = [*x, *y],
+            DeviceEvent::Key { code, pressed: true } if code == "KeyP" => self.perf.cycle(),
+            DeviceEvent::MouseMove { x, y } => {
+                self.mouse = [*x, *y];
+                self.pointer_move(self.mouse);
+            }
             DeviceEvent::MouseButton { button: Button::Left, pressed: true } if self.pause_button_hit(self.mouse) => {
                 self.open_pause(game);
+                return;
+            }
+            DeviceEvent::MouseButton { button: Button::Left, pressed: true } => self.pointer_down(self.mouse),
+            DeviceEvent::MouseButton { button: Button::Left, pressed: false } => {
+                if let Some(key) = self.pointer_up(self.mouse) {
+                    let fx = self.pause.pick(&key);
+                    self.apply(fx, game);
+                }
+                return;
+            }
+            DeviceEvent::Touch { kind: TouchKind::Move, x, y, .. } => self.pointer_move([*x, *y]),
+            DeviceEvent::Touch { kind: TouchKind::Up, x, y, .. } => {
+                if let Some(key) = self.pointer_up([*x, *y]) {
+                    let fx = self.pause.pick(&key);
+                    self.apply(fx, game);
+                }
                 return;
             }
             DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } if self.pause_button_hit([*x, *y]) => {
                 self.open_pause(game);
                 return;
             }
+            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => self.pointer_down([*x, *y]),
             _ => {}
         }
         let toggle = matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Escape") || matches!(ev, DeviceEvent::PadButton { button: PadButton::Start, pressed: true, .. });
@@ -180,7 +274,11 @@ impl Shell {
             self.apply(fx, game);
             return;
         } else if let (Some(a), Some(page)) = (action(ev), &self.page) {
-            Nav::of(&self.tree, page.root).map(|n| page.intent(Nav::handle(&mut self.tree, n, a)))
+            Nav::of(&self.tree, page.root).map(|n| {
+                let out = Nav::handle(&mut self.tree, n, a);
+                self.glide = page.glide_from(&self.tree);
+                page.intent(out)
+            })
         } else {
             None
         };
@@ -195,6 +293,59 @@ impl Shell {
             }
             _ => {}
         }
+    }
+
+    fn glide_tick(&mut self, dt: f32) {
+        let (Some(g), Some(page)) = (&mut self.glide, &self.page) else { return };
+        let (x, done) = g.step(dt);
+        page.set_row_x(&mut self.tree, x);
+        if done {
+            self.glide = None;
+        }
+    }
+
+    fn logical(&self, p: [f32; 2]) -> [f32; 2] {
+        let k = self.screen[0] / self.window.0.max(1) as f32;
+        [p[0] * k, p[1] * k]
+    }
+
+    /// A press on the open pause page starts a drag of the card row.
+    fn pointer_down(&mut self, p: [f32; 2]) {
+        self.drag = None;
+        self.glide = None;
+        if let (true, Some(page)) = (self.pause.open, &self.page) {
+            self.drag = Some(Drag { start: self.logical(p), row_x: page.row_x(&self.tree), moved: false });
+        }
+    }
+
+    fn pointer_move(&mut self, p: [f32; 2]) {
+        let at = self.logical(p);
+        let (Some(d), Some(page)) = (&mut self.drag, &self.page) else { return };
+        let dx = at[0] - d.start[0];
+        if d.moved || dx.abs() > 4.0 {
+            d.moved = true;
+            page.set_row_x(&mut self.tree, d.row_x + dx);
+        }
+    }
+
+    /// A release ends the drag and snaps to a card; a release that never moved is a tap: it centres the card, or presses the centred one. Returns the card key to press.
+    fn pointer_up(&mut self, p: [f32; 2]) -> Option<String> {
+        let (d, page) = (self.drag.take()?, self.page.as_ref()?);
+        let selected = page.selected_card(&self.tree);
+        if d.moved {
+            let x = page.row_x(&self.tree);
+            page.end_drag(&mut self.tree, selected.unwrap_or(0), x);
+            self.glide = page.glide_from(&self.tree);
+            return None;
+        }
+        let i = page.card_at(&self.tree, self.logical(p))?;
+        if Some(i) == selected {
+            let f = self.tree.focus?;
+            return page.keys.iter().find(|(n, _)| *n == f).map(|(_, k)| k.clone());
+        }
+        page.select_card(&mut self.tree, i);
+        self.glide = page.glide_from(&self.tree);
+        None
     }
 
     /// Whether window-pixel point `p` is on the drive screen's pause button (the menu being closed).
@@ -233,6 +384,7 @@ impl Shell {
             let root = p.page.root;
             self.paint_tree(root, screen);
         } else {
+            self.glide_tick(dt);
             if let Some(g) = game {
                 self.paint_hud(g, screen, dt, seconds);
             }
@@ -243,8 +395,11 @@ impl Shell {
                 self.paint_tree(root, screen);
             }
         }
-        if self.perf.on {
-            self.list.shadowed_text(&self.font, &self.perf.text, 4.0, 4.0, 1, ui::theme::GREEN);
+        if self.perf.page != PerfPage::Off {
+            let step = self.font.height(1) + ui::theme::LINE_SPACING;
+            for (i, line) in self.perf.text.lines().enumerate() {
+                self.list.shadowed_text(&self.font, line, 4.0, 4.0 + i as f32 * step, 1, ui::theme::GREEN);
+            }
         }
         if let Some((rgba, d)) = self.minimap.as_ref().and_then(|m| m.image.as_ref()) {
             self.pass.set_image(&gpu.device, &gpu.queue, *d, *d, rgba);
@@ -359,5 +514,29 @@ mod tests {
         assert_eq!(action(&key("Enter")), action(&pad(PadButton::South)));
         assert_eq!(action(&key("KeyQ")), None);
         assert_eq!(action(&DeviceEvent::Key { code: "Enter".into(), pressed: false }), None);
+    }
+
+    #[test]
+    fn p_cycles_off_perf_adaptive_off() {
+        let mut p = Perf::default();
+        let mut seen = vec![];
+        for _ in 0..4 {
+            p.cycle();
+            seen.push(p.page);
+        }
+        assert_eq!(seen, [PerfPage::Stats, PerfPage::Adaptive, PerfPage::Off, PerfPage::Stats]);
+    }
+
+    #[test]
+    fn perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands() {
+        let mut f = PerfFeed { gpu: None, building: None, trees_packed: 40, cover_tiles: 6 };
+        let before = perf_text((0.01, 0.02), &f);
+        assert_eq!(before, "100 fps  avg 10.0 ms  worst 20.0 ms\nthreads off");
+        f.gpu = Some(FrameStats { draws: 12, drew: 7, tris: 25_000, objects: 300, trees: [30, 900], cover: [200, 2400] });
+        f.building = Some(2);
+        let text = perf_text((0.01, 0.02), &f);
+        for want in ["tris 25.0k  draws 12 (7 drew)  objects 300", "threads on  2 chunks building", "trees 30 drawn (40 packed)  tris 900", "cover 6 tiles  200 tufts drawn  tris 2400"] {
+            assert!(text.contains(want), "{want} in {text}");
+        }
     }
 }

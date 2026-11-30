@@ -670,6 +670,7 @@ pub struct World {
     clip: [f32; 2],
     sample: usize,
     row: i64,
+    trees: usize,
 }
 
 /// A 16:9 window's frame at `GameConfig.render_height`, narrowed by the horizontal stretch, which is what Godot really renders (the path's own 400-tall logical size is only the project's design height).
@@ -698,7 +699,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, wheels, fx_tick: None, game_fx: None, game_terrain: Keys::default(), clip, sample: usize::MAX, row: -2 })
+        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, wheels, fx_tick: None, game_fx: None, game_terrain: Keys::default(), clip, sample: usize::MAX, row: -2, trees: 0 })
     }
 
     pub fn ticks(&self) -> usize {
@@ -732,6 +733,11 @@ impl World {
         self.live.dropped
     }
 
+    /// For the P overlay: the trees packed into the live set and the ground-cover tiles around the camera.
+    pub fn scenery_counts(&self) -> (usize, usize) {
+        (self.trees, self.inp.geo.samples.get(self.sample).map_or(0, |s| s.cover.len()))
+    }
+
     fn nearest_sample(&self, at: [f32; 3]) -> usize {
         let d = |p: &[f64; 3]| (p[0] - at[0] as f64).powi(2) + (p[2] - at[2] as f64).powi(2);
         let samples = &self.inp.geo.samples;
@@ -758,7 +764,8 @@ fn tuft_of(inp: &Inputs, layout: &Layout, layer: &str, far: bool) -> Option<usiz
     layout.tufts[i]
 }
 
-fn wanted(inp: &Inputs, layout: &Layout, sample: usize, row: i64, ground: Option<&Keys>, cuts: &mut Cuts, size: usize) -> Keys {
+/// The keys to draw around `sample`, and how many of them are trees.
+fn wanted(inp: &Inputs, layout: &Layout, sample: usize, row: i64, ground: Option<&Keys>, cuts: &mut Cuts, size: usize) -> (Keys, usize) {
     let geo = &inp.geo;
     let mut keys = Keys::with_capacity_and_hasher(size, Default::default());
     let live = &geo.samples[sample];
@@ -793,13 +800,12 @@ fn wanted(inp: &Inputs, layout: &Layout, sample: usize, row: i64, ground: Option
             }
         }
     }
-    for id in inp.bake.decoded_row(row) {
-        keys.insert(TREE | id as u64);
-    }
+    let trees = inp.bake.decoded_row(row);
+    keys.extend(trees.iter().map(|&id| TREE | id as u64));
     for i in 0..layout.buildings.len() {
         keys.insert(BUILDING | i as u64);
     }
-    keys
+    (keys, trees.len())
 }
 
 fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), terrain::Chunk>>, cuts: &Cuts, key: u64) -> Want {
@@ -955,7 +961,8 @@ impl World {
         let mut changes = Vec::new();
         if sample != self.sample || row != self.row {
             let mut cuts = Cuts::default();
-            let keys = wanted(&self.inp, &self.layout, sample, row, None, &mut cuts, self.live.len());
+            let keys;
+            (keys, self.trees) = wanted(&self.inp, &self.layout, sample, row, None, &mut cuts, self.live.len());
             let (inp, layout) = (&self.inp, &self.layout);
             changes = self.live.update(&mut self.renderer, &keys, &mut |k| want(inp, layout, None, &cuts, k));
             (self.sample, self.row) = (sample, row);
@@ -984,7 +991,8 @@ impl World {
         let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &s.horizon_cut, &self.layout, &mut cuts));
         let mut changes = Vec::new();
         if sample != self.sample || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) {
-            let keys = wanted(&self.inp, &self.layout, sample, row, ground.as_ref(), &mut cuts, self.live.len());
+            let keys;
+            (keys, self.trees) = wanted(&self.inp, &self.layout, sample, row, ground.as_ref(), &mut cuts, self.live.len());
             changes = self.live.retarget(&keys);
             (self.sample, self.row) = (sample, row);
             self.game_terrain = ground.unwrap_or_default();
