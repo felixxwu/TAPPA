@@ -57,7 +57,7 @@ spec items still applies.
 - [ ] 3.3 Runs on every browser and native target (viewer on Pages, APK, iOS app and .exe written 2026-11-29, CI-unverified; devices and TestFlight are the user's)
 - [ ] 3.4 Rust replay benchmark
 - [ ] 3.5 Like-for-like comparison
-- [ ] 3.6 Check the Architecture's assumptions
+- [x] 3.6 Check the Architecture's assumptions (2026-11-30: font 36 px isn't 2x of 18 px, so one atlas per size; streaming spikes are GL mesh upload, not mesh, shape or node creation, see "What the speed gain comes from")
 - [ ] **Exit:** build spike works; the viewer draws the full replay (the phone-web 2× headroom gate was dropped 2026-11-29: the user chose to continue through every phase without it)
 
 **Phase 4 — Simulation core in Rust**
@@ -126,7 +126,7 @@ GDScript's. It used C as a stand-in for Rust, since Rust isn't installed (same L
 - **The streaming spikes are mostly not script time.** In the 19–31 ms frames, tracked scripts add up
   to 4–8 ms; the other 10–17 ms is untracked, probably Godot creating meshes, collision shapes and
   nodes. In our own engine that's a buffer upload and a Jolt shape, under our control, but nothing has
-  measured it yet. Phase 3 step 6 attributes it: on 2026-11-29 the 2026-11-27 replay shows the spike frames (46 of 2986, median 20 ms busy against 7.6) spend +10 ms in the process phase outside tracked scripts, with draw and physics unchanged, and 44 of 46 had a chunk build in flight, consistent with engine-side upload work. Which engine call owns it is not split yet (needs a capture around `_upload` and the shape and node calls); see `features/level-streamer.md`.
+  measured it yet. Phase 3 step 6 attributes it: on 2026-11-29 the 2026-11-27 replay shows the spike frames (46 of 2986, median 20 ms busy against 7.6) spend +10 ms in the process phase outside tracked scripts, with draw and physics unchanged, and 44 of 46 had a chunk build in flight, consistent with engine-side upload work. On 2026-11-30 a full Mac desktop replay with the `stream_mesh`, `stream_shape`, `stream_node` and `cover_mesh` timers split it: those calls are cheap (each under 0.5 ms in nearly every frame), and after warm-up the 32 spike frames (median 20.7 ms busy against 6.8) sit in the draw phase (17.4 ms against 5.0), not the process phase, with chunks and ground cover building. On the 2026-11-27 web run the same spikes sat in the process phase instead. Both fit the GL driver uploading newly streamed meshes (deferred to the first draw on desktop, done at creation on WebGL); in our renderer that's the GPU buffer write the streamer already spreads under a budget. The web run hasn't been repeated with the new timers; see `features/level-streamer.md`.
 - **Of the ~5 ms of non-draw main-thread time**, maths-heavy scripts should become nearly free, while
   scripts that mostly call the engine gain less. A rough guess is a 2.5–3.5 ms saving; splitting the
   `scripts_ms` keys into maths and engine calls would pin it down.
