@@ -72,6 +72,41 @@ pub struct Shell {
     mouse: [f32; 2],
     window: (u32, u32),
     screen: [f32; 2],
+    perf: Perf,
+}
+
+/// The P overlay: fps, average and worst frame time over the last quarter second.
+#[derive(Default)]
+struct Perf {
+    on: bool,
+    accum: f32,
+    count: u32,
+    worst: f32,
+    text: String,
+}
+
+impl Perf {
+    const REFRESH_S: f32 = 0.25;
+
+    fn tick(&mut self, dt: f32) {
+        if !self.on {
+            return;
+        }
+        self.accum += dt;
+        self.count += 1;
+        self.worst = self.worst.max(dt);
+        if self.accum >= Self::REFRESH_S {
+            let avg = self.accum / self.count as f32;
+            self.text = format!("{} fps  avg {:.1} ms  worst {:.1} ms", (1.0 / avg).round(), avg * 1000.0, self.worst * 1000.0);
+            self.accum = 0.0;
+            self.count = 0;
+            self.worst = 0.0;
+        }
+    }
+
+    fn toggle(&mut self) {
+        *self = Perf { on: !self.on, ..Perf::default() };
+    }
 }
 
 fn pick(len: usize) -> usize {
@@ -85,7 +120,7 @@ impl Shell {
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         let mut pause = Pause::default();
         pause.set_armed(true);
-        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), page: None, loading: None, pause, banner: Banner::default(), hud: Hud::default(), minimap: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0] })
+        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), page: None, loading: None, pause, banner: Banner::default(), hud: Hud::default(), minimap: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default() })
     }
 
     pub fn screen(&self) -> Screen {
@@ -127,6 +162,7 @@ impl Shell {
             return;
         }
         match ev {
+            DeviceEvent::Key { code, pressed: true } if code == "KeyP" => self.perf.toggle(),
             DeviceEvent::MouseMove { x, y } => self.mouse = [*x, *y],
             DeviceEvent::MouseButton { button: Button::Left, pressed: true } if self.pause_button_hit(self.mouse) => {
                 self.open_pause(game);
@@ -190,6 +226,7 @@ impl Shell {
         let screen = [logical[0] as f32, logical[1] as f32];
         self.screen = screen;
         self.list.quads.clear();
+        self.perf.tick(dt);
         if let Some((l, p)) = &mut self.loading {
             l.tick(dt, &mut pick);
             loading::sync(&mut self.tree, p, l);
@@ -205,6 +242,9 @@ impl Shell {
                 }
                 self.paint_tree(root, screen);
             }
+        }
+        if self.perf.on {
+            self.list.shadowed_text(&self.font, &self.perf.text, 4.0, 4.0, 1, ui::theme::GREEN);
         }
         if let Some((rgba, d)) = self.minimap.as_ref().and_then(|m| m.image.as_ref()) {
             self.pass.set_image(&gpu.device, &gpu.queue, *d, *d, rgba);
