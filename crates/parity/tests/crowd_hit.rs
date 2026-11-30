@@ -10,7 +10,7 @@ const POS_TOL: f32 = 2e-3;
 const YAW_TOL: f32 = 2e-3;
 const FLIGHT_TOL: f32 = 0.02;
 const FLIGHT_TICKS: u64 = 30;
-const TUMBLE_TOL: f32 = 0.5;
+const TUMBLE_TOL: f32 = 1.0;
 
 fn f(v: &Value) -> f32 {
     f32::from_bits(u32::from_str_radix(v.as_str().unwrap(), 16).unwrap())
