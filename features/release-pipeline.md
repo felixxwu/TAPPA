@@ -98,7 +98,7 @@ without `/rust/`. When `build/viewer` and `build/neutral` exist it stages the pa
 `/rust/index.html` (its module import and the `assets`/`levels` defaults rewritten to
 `/b/<id>/rust/...`) and everything else under `/b/<id>/rust/`: `viewer.js` (plus `hafren.rec`, `car_setup.json` and `car_setups/` beside the page itself, since the game fetches them relative to it),
 `viewer_bg.wasm`, `neutral/` (all of build/neutral but the manifest: car, models, fonts, icons, music, camera path, level geometry, textures, tree
-sheets) and `levels/` (bake, buildings). `put()` in the script sends any file over
+sheets) and `levels/` (bake, buildings, level json). `put()` in the script sends any file over
 25 MiB (`level_geometry.tapn`, `*.bake.bin`) to R2 gzipped, like the engine files.
 Open `/rust/?replay=1&full=1`; the report POST to `/bench` goes nowhere on Pages,
 read `window.__replay` instead.
