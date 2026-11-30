@@ -54,7 +54,7 @@ spec items still applies.
 **Phase 3 — Renderer and build spike**
 - [x] 3.1 Viewer draws what the Godot frame draws (2026-11-30, signed off by the user from Mac side-by-sides at ticks 0/600/1200/1800; known gaps: dust puffs flat white, leaves show sky from inside a canopy, pale far-tree streaks, no HUD yet)
 - [x] 3.2 Build spike (Jolt binding, WebAssembly, threads, determinism) — R1–R7 green in CI 2026-11-28; real Pixel 8 (Android 17, Chrome 158) 2026-11-29: `?check=jolt` (HEAD viewer build) trace byte-identical to the native Mac trace, `?check=jolt_worker` and `?check=gpu` ok; still open: iPhone
-- [ ] 3.3 Runs on every browser and native target (viewer on Pages, APK, iOS app and .exe written 2026-11-29, CI-unverified; devices and TestFlight are the user's)
+- [ ] 3.3 Runs on every browser and native target (2026-11-30: Mac native `--check=gpu` ok; web build + `web_check.mjs` gpu/jolt/jolt_worker ok in headless Chrome; Mac Safari on Pages: gpu, jolt, jolt_worker ok with the native hash, full replay 1530 frames at Safari's Low Power Mode 30 fps cap, busy p95 9.8 ms; Pixel 8 Chrome and APK done 2026-11-29. Open: iPhone (TAPPA Rust on TestFlight, the playable game) and Windows .exe)
 - [x] 3.4 Rust replay benchmark (2026-11-30, Mac: `viewer --replay` writes `build/bench-results/*-rust-game.json`, 12,826 frames over the same 50.4 s drive)
 - [x] 3.5 Like-for-like comparison (2026-11-30, Mac desktop, same 50.4 s Hafren replay, for information only; Rust still lacks the HUD and menus)
 
