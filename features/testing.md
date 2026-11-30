@@ -13,9 +13,8 @@ emulators. `./run_tests.sh` leaves it out; `./run_tests.sh --emulator` runs it i
 `--fixed-fps`, because `HTTPRequest`'s timeout counts game time and a fixed-fps loop would time
 real requests out almost at once. Details in [cloud-save.md](cloud-save.md) › Tests.
 
-**CI** (`.github/workflows/test.yml`, on every PR to `main`) runs three jobs: `headless`
-(`./run_tests.sh`), `emulator` (the suite above) and `replay-determinism`
-(`./run_level_replay.sh --golden-check --full`: replays `benchmark/runs/hafren.rec` twice, the
+**There is no test CI** (`test.yml` was deleted in November 2026; only `deploy.yml` ships). Run the suites locally: `./run_tests.sh`, the emulator suite above, and
+`./run_level_replay.sh --golden-check --full` (replays `benchmark/runs/hafren.rec` twice, the
 second under CPU load, and fails if the per-tick traces differ; see [benchmark.md](benchmark.md)).
 
 > Per CLAUDE.md: run `./run_tests.sh` in the **background**, wait for the
@@ -317,13 +316,8 @@ command that checks it). They pin every tuned value, so they live outside `tests
 - **Only `./bless.sh <car-step|events|scene-counts|menus|touch>` writes them.** Bless only for an intended
   behaviour change, never to make a Rust port pass. The commit that changes `goldens/` carries a `Bless:` line
   saying what changed and why; in Phases 1–3 an intended Godot change re-blesses in that one commit.
-- **CI** (`.github/workflows/test.yml`): the `goldens` job reruns each mode with `--check` and uploads the logs
-  (with the first differing line) as the `golden-diffs` artifact on failure; a golden not yet blessed is skipped
-  with a notice. The `bless-guard` job fails any commit in the PR or push range that touches `goldens/` without a
-  `Bless:` line.
-- **Bless on CI's Linux image**, since floating point may differ elsewhere: run the Tests workflow by hand
-  (Actions tab, `bless` = one golden or `all`). It skips the checks, writes the goldens and uploads them as the
-  `goldens` artifact; review them, then commit them with a `Bless:` line.
+- Goldens are checked locally only (no CI, no bless-guard): run each mode with `--check`.
+- Bless locally with `./bless.sh` (the CI workflow that blessed on Linux was deleted); floating point may differ on other machines, so goldens are a local change detector only.
 
 ## Neutral format check — `tools/neutral_check.sh`
 

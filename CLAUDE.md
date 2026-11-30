@@ -80,7 +80,7 @@ free-roam island with a generated-stage harness) are deleted; read them from git
 
 ## Goldens
 
-- **Goldens (`goldens/`) are change detectors.** Only `./bless.sh` writes them, and an agent may run it only when the user asked for the behaviour change it records. The commit that changes `goldens/` says why on a `Bless:` line (CI's `bless-guard` enforces it). Never re-bless to make a Rust port pass.
+- **Goldens (`goldens/`) are change detectors.** Only `./bless.sh` writes them, and an agent may run it only when the user asked for the behaviour change it records. Never re-bless to make a Rust port pass.
 
 ## Todo / specs folder
 

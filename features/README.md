@@ -148,7 +148,7 @@ git history has them. The island's parts shop survives as the level's part pages
 | Tree wind sway | `shaders/wind_sway.gdshaderinc` (the shared `global uniform` block + `wind_sway_offset()`, included by `level_tree`), `scripts/wind_sway.gd` (`WindSway` — `strength` / `direction_deg` / `params` / `push` / `base` / `reset`), the weather table's `foliage_wind` key (`scripts/weather_library.gd`), `project.godot` `[shader_globals]`, `scripts/level_view.gd` (`apply_weather` / `_exit_tree`) — see [trees.md](trees.md), [weather.md](weather.md) |
 | Weather dimming of fake-lit materials | `scripts/game_config.gd` (`weather_lit` — the rule; `apply_car_light`; the runtime `weather_sun_mult`) — see [weather.md](weather.md), [rendering.md](rendering.md) |
 | Sky panorama | `scripts/level_weather.gd` (`LevelWeather` — `GameConfig.default_sky_panorama`, overridden by a condition's `sky_panorama` key; only night has one, `night_sky_panorama` / `textures/sky-night.jpg`), `level_view.tscn` (`WorldEnvironment`'s `PanoramaSkyMaterial`) — see [weather.md](weather.md) |
-| Rust crates / build spike | `crates/`, `tools/build_viewer_web.sh`, `tools/web_check.mjs`, `.github/workflows/test.yml` Rust jobs — see [rust-spike.md](rust-spike.md) |
+| Rust crates / build spike | `crates/`, `tools/build_viewer_web.sh`, `tools/web_check.mjs`  — see [rust-spike.md](rust-spike.md) |
 | Debug | `scripts/wheel_force_debug.gd`, `scripts/level_stats.gd` |
 | Benchmark | `benchmark/level_replay.gd`, `run_level_replay.sh`, `scripts/benchmark_mode.gd` (`Benchmark` autoload), `scripts/benchmark_stats.gd`, `scripts/benchmark_report.gd` |
 | Tests | `tests/`, `run_tests.sh` |

@@ -556,7 +556,7 @@ Firestore emulator's `Bearer owner` token reads documents past the rules.
 
 It is not part of `./run_tests.sh`; it skips itself when the emulator variables are unset. Run it
 with `firebase emulators:exec --only auth,firestore "./run_tests.sh --emulator"` (needs
-firebase-tools and Java 21). CI runs it in the `emulator` job of `.github/workflows/test.yml`.
+firebase-tools and Java 21). It runs locally only.
 
 ## Manual verification (needs a human)
 

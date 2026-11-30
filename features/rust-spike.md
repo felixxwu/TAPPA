@@ -20,7 +20,7 @@ The Rust side of the native migration (`todo/2026-11-27-rust-native-migration.md
 - The script rewrites the rayon worker's `import('../../..')` to `viewer.js` so a plain static server works.
 - `web/game/index.html` needs COOP/COEP (`crossOriginIsolated`); it starts the rayon pool only for `?check=jolt_worker`.
 
-## CI risk jobs (`.github/workflows/test.yml`)
+## CI risk jobs (formerly `.github/workflows/test.yml`, deleted; see `git log -- .github/workflows/test.yml`)
 | Job | Proves |
 |---|---|
 | Rust native | R1 (Jolt drop trace identical across runs), R1b, R6 on lavapipe |

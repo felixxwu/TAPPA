@@ -233,7 +233,7 @@ content.
 
 Nothing else in this sweep looks at how the game actually ships.
 
-- **CI** — `.github/workflows/test.yml` (suite) and `deploy.yml` (ship). Check
+- **CI** — only `deploy.yml` (ship); there is no test workflow. Check
   the last few runs (`gh run list -L 5`)
   (`gh run list -L 5`) and surface failures. Per the `google-play-publishing`
   auto-memory a first Play publish is still pending; note anything blocking it.

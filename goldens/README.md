@@ -21,6 +21,6 @@ each mode, given `--bless`, writes its own file above. Bless only when a behavio
 make a Rust port pass, and commit it with a `Bless:` line in the message saying what changed and why. Goldens are
 blessed on the CI image (x86 Linux), since floating point may differ on other machines: run the Tests workflow by
 hand with `bless` set, and commit the `goldens` artifact it uploads. CI's `goldens` job checks every blessed file
-(skipping unblessed ones), and `bless-guard` fails a commit that changes this folder without a `Bless:` line.
+(skipping unblessed ones).
 
 Which feature each golden covers is in `todo/2026-11-28-parity-checklist.md`.
