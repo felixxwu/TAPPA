@@ -17,6 +17,28 @@ self.Worker = class extends RealWorker {
   constructor(...a) { super(...a); this.addEventListener('error', (e) => console.log('worker error: ' + e.message + ' ' + e.filename + ':' + e.lineno)); this.addEventListener('message', (e) => { if (e.data?.type === 'wbr_stage') console.log('worker stage: ' + e.data.s); }); this.addEventListener('messageerror', () => console.log('worker messageerror')); }
 };
 
+// Portrait gate (port of Godot's WebFullscreen): while the page is taller than wide, cover it with a
+// tap-to-play prompt whose tap goes fullscreen and locks landscape. Play path only.
+function portraitGate(view) {
+  const gate = document.createElement('div');
+  gate.tabIndex = 0;
+  gate.style.cssText = 'position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;text-align:center;padding:16px;background:rgba(0,0,0,.85);color:#fff;font:bold 24px monospace;cursor:pointer';
+  gate.innerHTML = 'TAP TO PLAY<br><br><span style="font-weight:normal;font-size:16px">rotate your phone to landscape</span>';
+  document.body.appendChild(gate);
+  const lock = () => { try { if (document.fullscreenElement) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} };
+  const go = async () => {
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) {}
+    lock();
+    view.focus();
+  };
+  const update = () => { gate.style.display = innerHeight > innerWidth ? 'flex' : 'none'; if (gate.style.display === 'flex') gate.focus(); else view.focus(); };
+  gate.addEventListener('click', go);
+  gate.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') go(); });
+  document.addEventListener('fullscreenchange', lock);
+  addEventListener('resize', update);
+  update();
+}
+
 const runs = { jolt: run_jolt_trace, jolt_worker: run_jolt_worker, gpu: run_gpu_probe };
 const query = new URLSearchParams(location.search);
 const name = query.get('check');
@@ -43,6 +65,7 @@ try {
     run_game(query.get('assets') || 'neutral', query.get('levels') || 'levels');
     view.focus();
     view.addEventListener('pointerdown', () => view.focus());
+    portraitGate(view);
   } else if (!runs[name]) {
     throw new Error('unknown check ' + name);
   } else {
