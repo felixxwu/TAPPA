@@ -2,12 +2,12 @@
 
 use game::hud::banner::Banner;
 use game::hud::chrome;
-use game::hud::dial::{self, Dial};
+use game::hud::dial;
 use game::hud::discovery::Discovery;
 use game::hud::map;
 use game::hud::minimap::{self, Minimap, MinimapCfg};
 use game::hud::minimap_paint::{self, MapData};
-use game::hud::hud::gear_text;
+use game::hud::hud::{gear_text, Damage as HudDamage, Hud};
 use game::pages::common::{Intent, Page};
 use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::pause::{self, Pause, PauseEffect, PauseInput, PauseModel};
@@ -67,6 +67,7 @@ pub struct Shell {
     loading: Option<(Loading, LoadingPage)>,
     pause: Pause,
     pub banner: Banner,
+    hud: Hud,
     minimap: Option<MinimapState>,
     mouse: [f32; 2],
     window: (u32, u32),
@@ -84,7 +85,7 @@ impl Shell {
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         let mut pause = Pause::default();
         pause.set_armed(true);
-        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), page: None, loading: None, pause, banner: Banner::default(), minimap: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0] })
+        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), page: None, loading: None, pause, banner: Banner::default(), hud: Hud::default(), minimap: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0] })
     }
 
     pub fn screen(&self) -> Screen {
@@ -219,9 +220,26 @@ impl Shell {
     fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
         let e = &game.car.drivetrain.engine;
         let redline = e.config.redline_rpm as f32;
-        let d = Dial { rpm: e.rpm() as f32, scale_rpm: dial::scale_for(redline), redline_rpm: redline, gear_text: gear_text(e.gear), ..Dial::default() };
+        let (dm, dc) = (&game.car.damage, &game.car.dcfg);
+        let dmg = HudDamage { hp: dm.hp as f32, max_hp: dm.max_hp as f32, thermal: dm.thermal, cooling_broken: dm.cooling_broken, temp_fraction: dm.temp_fraction(dc) as f32, overheating: dm.is_overheating(dc) };
+        self.hud.update_damage(Some(dmg), game.config.bool("hud_hp_enabled"), game.config.f64("hud_low_hp_warn_frac") as f32, dt);
+        let d = &mut self.hud.dial;
+        d.rpm = e.rpm() as f32;
+        d.scale_rpm = dial::scale_for(game.config.f64("redline_rpm") as f32);
+        d.redline_rpm = redline;
+        d.gear_text = gear_text(e.gear);
+        d.boost = if e.config.has_forced_induction() { e.boost_reading().clamp(0.0, 1.0) as f32 } else { -1.0 };
+        d.nitrous = if e.config.has_nitrous() { e.nitrous_fraction().clamp(0.0, 1.0) as f32 } else { -1.0 };
+        d.nitrous_on = e.nitrous_delivering;
         let r = dial::home_rect(screen, HUD_GAP);
-        d.paint([r[0], r[1]], &self.font, seconds, &mut self.list);
+        if self.hud.impact_flash > 0.0 {
+            self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [1.0, 0.15, 0.1, self.hud.impact_flash]);
+        }
+        self.hud.dial.paint([r[0], r[1]], &self.font, seconds, &mut self.list);
+        if !self.hud.cooling_text.is_empty() {
+            let w = self.font.width(&self.hud.cooling_text, 1);
+            self.list.shadowed_text(&self.font, &self.hud.cooling_text, (r[0] + dial::SIZE - w).round(), r[1] - self.font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
+        }
         self.banner.tick(dt);
         self.banner.paint(screen, &self.font, &mut self.list);
         chrome::paint_pause_button(screen, &mut self.list);
