@@ -140,14 +140,15 @@ async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>) -> Result
         wgpu::SurfaceTarget::Canvas(window.canvas().ok_or("the window has no canvas")?)
     };
     let (gpu, surface) = Gpu::with_surface(target).await?;
-    let inputs = viewer::load(&paths).await?;
+    let (inputs, shell) = platform::join2(viewer::load(&paths), Shell::load(&gpu, &paths.assets)).await;
+    let inputs = inputs?;
     let mut world = World::new(&gpu, inputs, 0, 0)?;
     world.cam = cam;
     let size = window.inner_size();
     let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, size.width.max(1), size.height.max(1));
     world.fit_window((size.width.max(1), size.height.max(1)));
     let present = Present::new(&gpu.device, world.renderer.color_view(), format);
-    let mut shell = Shell::load(&gpu, &paths.assets).await?;
+    let mut shell = shell?;
     shell.begin_loading();
     let mut sound = Sound::open().ok();
     if let Some(s) = &mut sound {

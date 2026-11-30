@@ -58,8 +58,10 @@ impl Sound {
     /// Reads every song segment under `assets` and decodes it on a worker; tracks reach the mixer as they finish.
     pub async fn load_music(&mut self, assets: &str) {
         let rate = self.handle.rate;
-        for (id, file) in authored_files() {
-            if let Ok(bytes) = platform::load(&format!("{assets}/{file}")).await {
+        let files = authored_files();
+        let paths: Vec<String> = files.iter().map(|(_, f)| format!("{assets}/{f}")).collect();
+        for ((id, _), bytes) in files.into_iter().zip(platform::load_many(&paths).await) {
+            if let Ok(bytes) = bytes {
                 self.decoding.push((id, Workers::spawn(move || decode_ogg(&bytes, rate))));
             }
         }

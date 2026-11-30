@@ -85,6 +85,47 @@ pub async fn load(path: &str) -> Result<Vec<u8>, String> {
     Ok(js_sys::Uint8Array::new(&buf).to_vec())
 }
 
+/// Loads every path at once (on web all fetches are in flight together, started in list order) and returns the results in the same order.
+pub async fn load_many(paths: &[String]) -> Vec<Result<Vec<u8>, String>> {
+    use std::{future::Future, pin::Pin, task::Poll};
+    let mut futs: Vec<Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + '_>>> = paths.iter().map(|p| Box::pin(load(p)) as _).collect();
+    let mut out: Vec<Option<Result<Vec<u8>, String>>> = paths.iter().map(|_| None).collect();
+    std::future::poll_fn(|cx| {
+        for (f, o) in futs.iter_mut().zip(out.iter_mut()) {
+            if o.is_none() {
+                if let Poll::Ready(r) = f.as_mut().poll(cx) {
+                    *o = Some(r);
+                }
+            }
+        }
+        if out.iter().all(Option::is_some) { Poll::Ready(()) } else { Poll::Pending }
+    })
+    .await;
+    out.into_iter().flatten().collect()
+}
+
+/// Runs two futures together so their fetches overlap; both results come back once both finish.
+pub async fn join2<A: std::future::Future, B: std::future::Future>(a: A, b: B) -> (A::Output, B::Output) {
+    use std::{pin::pin, task::Poll};
+    let (mut a, mut b) = (pin!(a), pin!(b));
+    let (mut ra, mut rb) = (None, None);
+    std::future::poll_fn(|cx| {
+        if ra.is_none() {
+            if let Poll::Ready(r) = a.as_mut().poll(cx) {
+                ra = Some(r);
+            }
+        }
+        if rb.is_none() {
+            if let Poll::Ready(r) = b.as_mut().poll(cx) {
+                rb = Some(r);
+            }
+        }
+        if ra.is_some() && rb.is_some() { Poll::Ready(()) } else { Poll::Pending }
+    })
+    .await;
+    (ra.unwrap(), rb.unwrap())
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn now_ms() -> f64 {
     use std::sync::OnceLock;

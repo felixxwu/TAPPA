@@ -209,8 +209,17 @@ async fn load_car_dump(files: &GameFiles, id: &str) -> Result<serde_json::Value,
 
 /// The recorded car on the real level, spawned from the catalogue with the recording's poses fed in.
 pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
-    let rec = game::replay::Recording::parse(&platform::load(&files.rec).await?)?;
-    let id = files.car.clone().unwrap_or_else(|| rec.car.clone());
+    let paths = [
+        format!("{}/{LEVEL}.bake.bin", files.levels),
+        files.rec.clone(),
+        format!("{}/{LEVEL}.json", files.levels),
+        format!("{}/{LEVEL}.buildings.bin", files.levels),
+        "build/neutral/models/spectators/spectators.glb.tapn".to_string(),
+    ];
+    let (mut got, rec_car) = (platform::load_many(&paths).await.into_iter(), files.car.clone());
+    let (bake, rec_bytes, level, buildings, spectators) = (got.next().unwrap()?, got.next().unwrap()?, got.next().unwrap()?, got.next().unwrap()?, got.next().unwrap());
+    let rec = game::replay::Recording::parse(&rec_bytes)?;
+    let id = rec_car.unwrap_or_else(|| rec.car.clone());
     let dump = load_car_dump(files, &id).await?;
     let catalogue = Catalogue::authored();
     let index = catalogue.cars.iter().position(|c| c.get("id").and_then(Value::as_str) == Some(id.as_str())).ok_or_else(|| format!("no car '{id}' in the catalogue"))?;
@@ -220,13 +229,8 @@ pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
     let first = rec.pose(0).ok_or("recording has no poses")?;
     let at = arr(first.origin());
     let spawn = Spawn { pos: at, rot: quat_from_basis(&first.basis()) };
-    let (bake, level, buildings) = (
-        platform::load(&format!("{}/{LEVEL}.bake.bin", files.levels)).await?,
-        platform::load(&format!("{}/{LEVEL}.json", files.levels)).await?,
-        platform::load(&format!("{}/{LEVEL}.buildings.bin", files.levels)).await?,
-    );
     let mut game = Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &setup, spawn, rec.seed)?;
-    if let (Some(sp), Ok(bytes)) = (game.spectators.as_mut(), platform::load("build/neutral/models/spectators/spectators.glb.tapn").await) {
+    if let (Some(sp), Ok(bytes)) = (game.spectators.as_mut(), spectators) {
         sp.set_models(game::spectators::Models::from_neutral(&bytes)?, &game.config);
     }
     game.pose_feed = true;

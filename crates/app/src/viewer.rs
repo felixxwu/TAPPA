@@ -88,14 +88,6 @@ pub struct Inputs {
     ground_ao: Texture,
 }
 
-async fn read(root: &str, file: &str) -> Result<Vec<u8>, String> {
-    platform::load(&format!("{root}/{file}")).await
-}
-
-async fn texture(root: &str, source: &str) -> Result<Texture, String> {
-    Texture::load(&read(root, &format!("{source}.tapn")).await?).map_err(|e| format!("{source}: {e}"))
-}
-
 fn tree_source(kind: &str) -> String {
     if kind.contains('/') {
         format!("tools/{kind}")
@@ -111,23 +103,47 @@ pub async fn load(paths: &Paths) -> Result<Inputs, String> {
 /// `load` drawing the car `car` (a catalogue id) instead of the one the camera path was recorded with.
 pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, String> {
     let (a, l) = (paths.assets.as_str(), paths.levels.as_str());
-    let path = CameraPath::load(&read(a, camera::FILE).await?).map_err(|e| format!("camera path: {e}"))?;
-    let geo = Geometry::load(&read(a, geometry::FILE).await?).map_err(|e| format!("geometry: {e}"))?;
-    let bake = LevelBake::load(&read(l, &format!("{LEVEL}.bake.bin")).await?).map_err(|e| format!("bake: {e}"))?;
-    let buildings = buildings::parse_bin(&read(l, &format!("{LEVEL}.buildings.bin")).await?)?;
+    let paths = [
+        format!("{l}/{LEVEL}.bake.bin"),
+        format!("{a}/{}", geometry::FILE),
+        format!("{a}/{}", camera::FILE),
+        format!("{l}/{LEVEL}.buildings.bin"),
+        format!("{l}/{LEVEL}.json"),
+        format!("{a}/{SPECTATORS_SCENE}"),
+        format!("{a}/{CAR_SCENE}"),
+        format!("{a}/{SKY}.tapn"),
+        format!("{a}/{ATLAS}.tapn"),
+    ]
+    .into_iter()
+    .chain(GROUND_TEXTURES.iter().map(|t| format!("{a}/{t}.tapn")))
+    .collect::<Vec<_>>();
+    let mut got = platform::load_many(&paths).await.into_iter();
+    let mut next = || got.next().expect("one result per path");
+    let (bake_raw, geo_raw, path_raw, buildings_raw, json, crowd_raw, car_scene, sky_raw, atlas_raw) = (next(), next(), next(), next(), next(), next(), next(), next(), next());
+    let ground_raw: Vec<_> = GROUND_TEXTURES.iter().map(|_| next()).collect();
+    let path = CameraPath::load(&path_raw?).map_err(|e| format!("camera path: {e}"))?;
+    let geo = Geometry::load(&geo_raw?).map_err(|e| format!("geometry: {e}"))?;
+    let bake = LevelBake::load(bake_raw.as_ref().map_err(String::clone)?).map_err(|e| format!("bake: {e}"))?;
+    let buildings = buildings::parse_bin(&buildings_raw?)?;
+    let tex = |source: &str, raw: Result<Vec<u8>, String>| Texture::load(&raw?).map_err(|e| format!("{source}: {e}"));
     let mut textures = Vec::new();
-    for source in GROUND_TEXTURES {
-        textures.push(texture(a, source).await?);
+    for (source, raw) in GROUND_TEXTURES.iter().zip(ground_raw) {
+        textures.push(tex(source, raw)?);
     }
-    textures.push(texture(a, ATLAS).await?);
+    textures.push(tex(ATLAS, atlas_raw)?);
+    let sky = tex(SKY, sky_raw)?;
+    let car_id = car.unwrap_or(&path.car);
+    let (scene_bytes, tree_raw) = (car_scene?, {
+        let tree_paths: Vec<String> = bake.tree_kinds.iter().map(|k| format!("{a}/{}.tapn", tree_source(k))).collect();
+        platform::load_many(&tree_paths).await
+    });
     let mut sheets = Vec::new();
-    for kind in &bake.tree_kinds {
-        sheets.push(texture(a, &tree_source(kind)).await?);
+    for (kind, raw) in bake.tree_kinds.iter().zip(tree_raw) {
+        sheets.push(tex(&tree_source(kind), raw)?);
     }
-    let sky = texture(a, SKY).await?;
-    let car = load_car(a, car.unwrap_or(&path.car)).await?;
-    let props = load_props(a, l).await;
-    let ground_ao = ground_ao(&bake, &buildings, read(l, &format!("{LEVEL}.json")).await.ok().and_then(|j| serde_json::from_slice(&j).ok()).as_ref());
+    let car = load_car(a, car_id, &scene_bytes).await?;
+    let props = props_from(crowd_raw, &json, &bake_raw);
+    let ground_ao = ground_ao(&bake, &buildings, json.as_ref().ok().and_then(|j| serde_json::from_slice(j).ok()).as_ref());
     Ok(Inputs { geo, bake, path, buildings, textures, sheets, sky, car, props, ground_ao })
 }
 
@@ -168,12 +184,12 @@ fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> 
 }
 
 /// Fences, hedges, log piles and beacons from the level's save; none if the save is not shipped beside the bake.
-async fn load_props(assets: &str, levels: &str) -> PropsSource {
-    let crowd = match read(assets, SPECTATORS_SCENE).await {
+fn props_from(crowd: Result<Vec<u8>, String>, json: &Result<Vec<u8>, String>, bake: &Result<Vec<u8>, String>) -> PropsSource {
+    let crowd = match crowd {
         Ok(bytes) => spectator_meshes(&bytes).unwrap_or_default(),
         Err(_) => Vec::new(),
     };
-    let (Ok(json), Ok(bake)) = (read(levels, &format!("{LEVEL}.json")).await, read(levels, &format!("{LEVEL}.bake.bin")).await) else {
+    let (Ok(json), Ok(bake)) = (json, bake) else {
         return PropsSource { crowd, ..PropsSource::default() };
     };
     let (Ok(data), Ok(raw)) = (serde_json::from_slice::<Value>(&json), LevelBake::load(&bake)) else {
@@ -288,9 +304,9 @@ fn wheel_spec(id: &str) -> Result<WheelSpec, String> {
     Ok(WheelSpec { track: num("track"), wheelbase: num("wheelbase"), radius: num("wheel_radius"), width_front: num("wheel_width_front"), width_rear: num("wheel_width_rear"), drop_front: drop("suspension_travel_front"), drop_rear: drop("suspension_travel_rear") })
 }
 
-async fn load_car(root: &str, id: &str) -> Result<CarSource, String> {
+async fn load_car(root: &str, id: &str, scene_bytes: &[u8]) -> Result<CarSource, String> {
     let spec = wheel_spec(id)?;
-    let scene = Scene::load(&read(root, CAR_SCENE).await?).map_err(|e| format!("car scene: {e}"))?;
+    let scene = Scene::load(scene_bytes).map_err(|e| format!("car scene: {e}"))?;
     let body = body_node(&scene, id).ok_or_else(|| format!("car scene has no body for {id}"))?.to_string();
     let mut wanted = Vec::new();
     render::car::from_scene(&scene, &body, &spec, |t| {
@@ -298,8 +314,9 @@ async fn load_car(root: &str, id: &str) -> Result<CarSource, String> {
         None
     })?;
     let mut loaded = BTreeMap::new();
-    for t in wanted {
-        if let Ok(tex) = texture(root, &t).await {
+    let paths: Vec<String> = wanted.iter().map(|t| format!("{root}/{t}.tapn")).collect();
+    for (t, raw) in wanted.into_iter().zip(platform::load_many(&paths).await) {
+        if let Some(tex) = raw.ok().and_then(|b| Texture::load(&b).ok()) {
             loaded.insert(t, tex);
         }
     }

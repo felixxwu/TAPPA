@@ -34,10 +34,11 @@ const CARD_ICONS: [&str; 9] = ["generic", "resume_run", "map", "car", "parts", "
 
 /// The Jersey 10 metrics with the card icons packed under the glyph atlas, ready for `UiPass::new`.
 pub async fn load_font(assets: &str) -> Result<FontMetrics, String> {
-    let bytes = platform::load(&format!("{assets}/{FONT}")).await?;
-    let mut font = FontMetrics::from_font(&assets::font::Font::load(&bytes)?)?;
-    for name in CARD_ICONS {
-        let bytes = platform::load(&format!("{assets}/icons/cards/{name}.png.tapn")).await?;
+    let paths: Vec<String> = std::iter::once(format!("{assets}/{FONT}")).chain(CARD_ICONS.iter().map(|n| format!("{assets}/icons/cards/{n}.png.tapn"))).collect();
+    let mut got = platform::load_many(&paths).await.into_iter();
+    let mut font = FontMetrics::from_font(&assets::font::Font::load(&got.next().unwrap()?)?)?;
+    for (name, bytes) in CARD_ICONS.into_iter().zip(got) {
+        let bytes = bytes?;
         let t = assets::texture::Texture::load(&bytes)?;
         let (w, h) = (t.width as usize, t.height as usize);
         let step = t.pixels.len() / (w * h).max(1);
