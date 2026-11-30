@@ -33,7 +33,10 @@ pub struct PlayOptions {
 struct Play {
     game: Game,
     input: TickInput,
+    log: Vec<TickInput>,
 }
+
+const LOG_TICKS: usize = 36_000;
 
 impl Sim for Play {
     fn paused(&self) -> bool {
@@ -41,6 +44,10 @@ impl Sim for Play {
     }
     fn step(&mut self) -> bool {
         self.game.tick(&self.input);
+        if self.log.len() >= LOG_TICKS {
+            self.log.drain(..LOG_TICKS / 2);
+        }
+        self.log.push(self.input);
         self.input.0[10] = 0.0;
         true
     }
@@ -74,6 +81,7 @@ struct Player {
     last_ms: f64,
     start_ms: f64,
     failed: Option<String>,
+    snapshot: bool,
 }
 
 fn held(keys: &HashSet<String>, names: &[&str]) -> f32 {
@@ -114,7 +122,7 @@ impl Player {
         let gfx = self.gfx.as_mut().unwrap();
         gfx.world.settle_game(&gfx.gpu, &game);
         gfx.shell.end_loading();
-        self.play = Some(Play { game, input: TickInput::default() });
+        self.play = Some(Play { game, input: TickInput::default(), log: Vec::new() });
         Ok(())
     }
 
@@ -152,6 +160,30 @@ impl Player {
         });
     }
 
+    /// F9: writes `snapshots/<unix seconds>/` with the car's physics state, the recent inputs and a screenshot, for debugging.
+    fn save_snapshot(&self) {
+        let (Some(p), Some(g)) = (&self.play, &self.gfx) else { return };
+        let dir = std::path::PathBuf::from(format!("snapshots/{}", platform::now_ms() as u64 / 1000));
+        let v = &p.game.car.vehicle;
+        let mut state = format!("tick {}\ntransform {:?}\nlinear_velocity {:?}\nangular_velocity {:?}\nspin_angle {:?}\n", p.game.tick_no, v.transform, v.linear_velocity, v.angular_velocity, p.game.car.drivetrain.spin_angle);
+        for (i, (params, wheel)) in v.params.iter().zip(&v.wheels).enumerate() {
+            state += &format!("wheel {i} params {params:?}\nwheel {i} state {wheel:?}\n");
+        }
+        let inputs: String = p.log.iter().map(|t| t.0.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(" ") + "\n").collect();
+        let png = {
+            let rgba = pollster::block_on(g.world.renderer.read_color());
+            crate::shot::encode_png(g.world.size.0, g.world.size.1, &rgba)
+        };
+        let written = std::fs::create_dir_all(&dir)
+            .and_then(|_| std::fs::write(dir.join("state.txt"), state))
+            .and_then(|_| std::fs::write(dir.join("inputs.txt"), inputs))
+            .and_then(|_| std::fs::write(dir.join("screenshot.png"), png));
+        match written {
+            Ok(()) => println!("snapshot saved to {}", dir.display()),
+            Err(e) => eprintln!("snapshot failed: {e}"),
+        }
+    }
+
     fn finish(&mut self) {
         if let (Some(path), Some(g)) = (&self.opts.screenshot, &self.gfx) {
             let rgba = pollster::block_on(g.world.renderer.read_color());
@@ -186,6 +218,9 @@ impl App for Player {
             DeviceEvent::Key { code, pressed } => {
                 if *pressed {
                     self.keys.insert(code.clone());
+                    if code == "F9" {
+                        self.snapshot = true;
+                    }
                     if code == "KeyR" {
                         self.pressed |= 1 << 8;
                     }
@@ -269,6 +304,9 @@ impl App for Player {
             sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading: false });
         }
         self.pump_streaming();
+        if std::mem::take(&mut self.snapshot) {
+            self.save_snapshot();
+        }
         self.frame_no += 1;
         if self.opts.frames > 0 && self.frame_no >= self.opts.frames {
             self.finish();
@@ -294,6 +332,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         last_ms: 0.0,
         start_ms: 0.0,
         failed: None,
+        snapshot: false,
     };
     window::run(player, WindowConfig { title: "Tappa".into(), width: 960, height: 720 })
 }
