@@ -1039,15 +1039,14 @@ impl World {
         car.cone = render::Cone::new(&game.config, &game_pose(&game.car.vehicle.transform), width, game.headlight_amount());
     }
 
-    // Drawn wheels are matched to the physics ones by the side and axle of their authored mount (a pose's own hub is overwritten every frame).
     fn pose_wheels(&mut self, game: &Game) {
         let poses = game::car_visual::wheel_poses(&game.car, game.config.f64("hidden_bump_travel"));
-        let v = &game.car.vehicle;
+        let hardpoints: Vec<[f32; 3]> = game.car.vehicle.params.iter().map(|p| [p.hardpoint.x, p.hardpoint.y, p.hardpoint.z]).collect();
         let Some(car) = self.renderer.car_mut() else { return };
-        for (pose, mount) in car.wheels.iter_mut().zip(&self.inp.car.wheels) {
-            let same_corner = |p: &physics::vehicle::WheelParams| (p.hardpoint.x > 0.0) == (mount.hub[0] > 0.0) && (p.hardpoint.z > 0.0) == (mount.hub[2] > 0.0);
-            if let Some(w) = v.params.iter().position(same_corner) {
-                (pose.hub, pose.steer, pose.spin) = (poses[w].hub, poses[w].steer, poses[w].spin);
+        let mounts: Vec<[f32; 3]> = self.inp.car.wheels.iter().map(|m| m.hub).collect();
+        for (pose, w) in car.wheels.iter_mut().zip(match_wheels(&mounts, &hardpoints)) {
+            if let Some(p) = w.and_then(|w| poses.get(w)) {
+                (pose.hub, pose.steer, pose.spin) = (p.hub, p.steer, p.spin);
             }
         }
     }
@@ -1256,8 +1255,39 @@ pub fn device_info(gpu: &Gpu, web: bool) -> Value {
     json!({ "os": if web { "web" } else { std::env::consts::OS }, "model": gpu.adapter_name, "web": web })
 }
 
+/// For each drawn wheel mount, the physics wheel it shows: the nearest hardpoint (top view) not already taken, so no two drawn wheels ever share one. Reads only authored positions, never a pose that is rewritten each frame.
+fn match_wheels(mounts: &[[f32; 3]], hardpoints: &[[f32; 3]]) -> Vec<Option<usize>> {
+    let mut taken = vec![false; hardpoints.len()];
+    mounts
+        .iter()
+        .map(|m| {
+            let dist = |h: &[f32; 3]| (h[0] - m[0]).powi(2) + (h[2] - m[2]).powi(2);
+            let best = (0..hardpoints.len()).filter(|&i| !taken[i]).min_by(|&a, &b| dist(&hardpoints[a]).total_cmp(&dist(&hardpoints[b])))?;
+            taken[best] = true;
+            Some(best)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn each_drawn_wheel_gets_its_own_physics_wheel_in_any_order() {
+        let mounts = [[-0.8, 0.3, -1.3], [0.8, 0.3, -1.3], [-0.8, 0.3, 1.3], [0.8, 0.3, 1.3]];
+        let hardpoints = [[0.85, 0.0, 1.25], [-0.85, 0.0, -1.25], [0.85, 0.0, -1.25], [-0.85, 0.0, 1.25]];
+        assert_eq!(match_wheels(&mounts, &hardpoints), vec![Some(1), Some(2), Some(3), Some(0)]);
+    }
+
+    #[test]
+    fn centred_or_duplicate_mounts_never_share_a_physics_wheel() {
+        let hardpoints = [[-1.0, 0.0, -1.0], [1.0, 0.0, -1.0], [-1.0, 0.0, 1.0], [1.0, 0.0, 1.0]];
+        let mounts = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
+        let mut got: Vec<usize> = match_wheels(&mounts, &hardpoints).into_iter().flatten().collect();
+        got.sort();
+        assert_eq!(got, vec![0, 1, 2, 3]);
+        assert_eq!(match_wheels(&mounts, &hardpoints[..2]).iter().filter(|w| w.is_none()).count(), 2);
+    }
+
     use super::*;
 
     #[test]
