@@ -40,6 +40,9 @@ const HORIZON_SINK_M: f32 = 30.0;
 const STAR_CARDS: usize = 6;
 const GROUND_TEXTURES: [&str; 4] = ["textures/grass.jpg", "textures/gravel-forest.png", "textures/tarmac.png", "textures/snow-ground.jpg"];
 const RENDER_HEIGHT: f64 = 720.0;
+
+/// How many new instances a frame builds; a row crossing queues tens of thousands, spread over the next frames.
+const LIVE_PER_FRAME: usize = 4000;
 /// The scene's overcast noise sky (`tools/bake_sky.gd`), which the weather leaves in place unless it is a night stage.
 const SKY: &str = "textures/sky_overcast.png";
 const CAR_SCENE: &str = "car.tscn.tapn";
@@ -978,12 +981,13 @@ impl World {
         let mut changes = Vec::new();
         if sample != self.sample || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) {
             let keys = wanted(&self.inp, &self.layout, sample, row, ground.as_ref(), &mut cuts);
-            let (inp, layout) = (&self.inp, &self.layout);
-            let chunks = game.streamer.as_ref().map(|s| &s.chunks);
-            changes = self.live.update(&mut self.renderer, &keys, &mut |k| want(inp, layout, chunks, &cuts, k));
+            changes = self.live.retarget(&keys);
             (self.sample, self.row) = (sample, row);
             self.game_terrain = ground.unwrap_or_default();
         }
+        let (inp, layout) = (&self.inp, &self.layout);
+        let chunks = game.streamer.as_ref().map(|s| &s.chunks);
+        changes.extend(self.live.fill(&mut self.renderer, &mut |k| want(inp, layout, chunks, &cuts, k), LIVE_PER_FRAME));
         let pose = game_pose(&game.car.vehicle.transform);
         let chunks = game.streamer.as_ref().map(|s| &s.chunks);
         self.set_car_pose(pose, chunks);
@@ -1167,7 +1171,7 @@ impl World {
             let mut enc = gpu.device.create_command_encoder(&Default::default());
             self.draw_game(game, 0.0, &mut enc);
             gpu.queue.submit([enc.finish()]);
-            if self.renderer.pending() == 0 {
+            if self.renderer.pending() == 0 && self.live.backlog() == 0 {
                 break;
             }
         }

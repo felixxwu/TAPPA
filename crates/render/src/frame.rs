@@ -40,6 +40,7 @@ pub struct Renderer {
     stream: Stream,
     args_template: Vec<u32>,
     high_water: u32,
+    mirror: Vec<crate::cull::Instance>,
     cull_pipeline: wgpu::ComputePipeline,
     cull_bg: wgpu::BindGroup,
     pipelines: Vec<wgpu::RenderPipeline>,
@@ -69,6 +70,9 @@ fn bind(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() }
 }
 
+/// Instance slots closer than this go up in one write, the gap re-sent from the mirror.
+const CLUSTER_GAP: u32 = 64;
+
 fn frame_targets(device: &wgpu::Device, (width, height): (u32, u32)) -> (wgpu::Texture, wgpu::TextureView, wgpu::TextureView) {
     let target = |label, format| {
         device.create_texture(&wgpu::TextureDescriptor {
@@ -96,6 +100,7 @@ impl Renderer {
     pub fn with_config(device: &wgpu::Device, queue: &wgpu::Queue, assets: &Assets, cfg: Config) -> Result<Renderer, String> {
         let (batches, vertices, indices) = Batches::build(assets)?;
         let buffers = Buffers::new(device, assets, &batches, &vertices, &indices, cfg.max_instances)?;
+        let capacity = buffers.capacity;
         let textures = assets.textures.iter().map(|t| upload_rgba8(device, queue, t)).collect::<Result<Vec<_>, _>>()?;
 
         let ro = wgpu::BufferBindingType::Storage { read_only: true };
@@ -228,6 +233,7 @@ impl Renderer {
             stream: Stream::new(cfg.upload_budget_bytes),
             args_template,
             high_water: 0,
+            mirror: vec![crate::cull::Instance::zeroed(); capacity as usize],
             cull_pipeline,
             cull_bg,
             pipelines,
@@ -444,25 +450,23 @@ impl Renderer {
                 _ => {}
             }
         }
-        slots.sort_by_key(|s| s.0);
-        let mut run: Vec<crate::cull::Instance> = Vec::new();
-        let mut start = 0;
-        for (n, (i, inst)) in slots.iter().enumerate() {
-            let last_of_slot = slots.get(n + 1).is_none_or(|next| next.0 != *i);
-            if !last_of_slot {
-                continue;
-            }
-            if !run.is_empty() && start + run.len() as u32 != *i {
-                self.queue.write_buffer(&self.buffers.instances, start as u64 * record, cast_slice(&run));
-                run.clear();
-            }
-            if run.is_empty() {
-                start = *i;
-            }
-            run.push(*inst);
+        let mut touched: Vec<u32> = Vec::with_capacity(slots.len());
+        for (i, inst) in slots {
+            self.mirror[i as usize] = inst;
+            touched.push(i);
         }
-        if !run.is_empty() {
-            self.queue.write_buffer(&self.buffers.instances, start as u64 * record, cast_slice(&run));
+        touched.sort_unstable();
+        touched.dedup();
+        let mut n = 0;
+        while n < touched.len() {
+            let start = touched[n];
+            let mut end = start;
+            while n + 1 < touched.len() && touched[n + 1] - end <= CLUSTER_GAP {
+                n += 1;
+                end = touched[n];
+            }
+            n += 1;
+            self.queue.write_buffer(&self.buffers.instances, start as u64 * record, cast_slice(&self.mirror[start as usize..=end as usize]));
         }
     }
 

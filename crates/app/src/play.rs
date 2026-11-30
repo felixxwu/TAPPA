@@ -338,7 +338,7 @@ impl App for Player {
         });
         let frame_ms = platform::now_ms() - started;
         if self.opts.spikes && frame_ms > 25.0 {
-            eprintln!("spike tick {} frame {:.1} ms (draw+present {:.1}, sim and prepare {:.1})", play.game.tick_no, frame_ms, draw_ms, frame_ms - draw_ms);
+            eprintln!("spike tick {} frame {:.1} ms (draw+present {:.1}, sim and prepare {:.1}))", play.game.tick_no, frame_ms, draw_ms, frame_ms - draw_ms);
         }
         if let Some(sound) = &mut self.sound {
             let menu_open = play.game.paused;
