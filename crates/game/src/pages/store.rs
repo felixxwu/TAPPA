@@ -32,6 +32,8 @@ pub struct StoreModel {
     pub title: String,
     pub money: i64,
     pub rows: Vec<StoreRow>,
+    /// The player owns a car; until then the shop has no way out (the shell reopens it), so no button leaves it.
+    pub has_car: bool,
 }
 
 /// "gravel" tires and "rwd" kits get readable names; any other part id is shown capitalised (the boost labels are not ported).
@@ -82,7 +84,7 @@ pub fn spec(m: &StoreModel, selected: usize) -> CardSpec {
     if entries.is_empty() {
         entries.push(Entry::new("", "Nothing for sale").icon("stash"));
     }
-    CardSpec { title: m.title.clone(), header, entries, selected, back: Some("< Back".into()), back_key: Some("back".into()), ..Default::default() }
+    CardSpec { title: m.title.clone(), header, entries, selected, back: m.has_car.then(|| "Drive".into()), back_key: m.has_car.then(|| "back".into()), ..Default::default() }
 }
 
 pub fn build(tree: &mut Tree, m: &StoreModel, selected: usize) -> Page {
@@ -96,6 +98,7 @@ pub fn default_build(tree: &mut Tree) -> NodeId {
         title: "Shop".into(),
         money: 1000,
         rows: vec![row(Item::Car, "a", "Actus", false), row(Item::Part, "tire:gravel", "Gravel tires", false), row(Item::Part, "turbo", "Turbo", true)],
+        has_car: true,
     };
     build(tree, &m, 0).root
 }
@@ -138,7 +141,7 @@ pub fn model(level: &Value, shop: usize, profile: &Profile, car_id: &str, car_na
             rows.push(StoreRow { item: Item::Part, id: id.into(), name: part_name(id), sub: String::new(), price, owned: has_part(profile, car_id, id), driving: false });
         }
     }
-    Some(StoreModel { shop, title: s["name"].as_str().unwrap_or("Shop").into(), money: profile.money, rows })
+    Some(StoreModel { shop, title: s["name"].as_str().unwrap_or("Shop").into(), money: profile.money, rows, has_car: !profile.cars.is_empty() })
 }
 
 /// The shop's page for the running game: catalogue names and blurbs, tires and kits only for what the driven car can take, and why a part is no use to it. The engine swap needs a car and the shop pulled up at (not `remote`, from the map).

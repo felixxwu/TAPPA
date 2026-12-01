@@ -677,10 +677,27 @@ mod store_tests {
     }
 
     #[test]
+    fn the_back_button_is_a_drive_button_that_only_exists_once_a_car_is_owned() {
+        let mut m = StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![row(Item::Car, "c", 5)], has_car: false };
+        let spec = store::spec(&m, 0);
+        assert!(spec.back.is_none() && spec.back_key.is_none(), "no car, no way out");
+        m.has_car = true;
+        let spec = store::spec(&m, 0);
+        assert_eq!(spec.back.as_deref(), Some("Drive"));
+        assert_eq!(spec.back_key.as_deref(), Some("back"));
+        let mut p = profile(0);
+        let level = json!({"shops": [{"name": "S", "stock": []}]});
+        assert!(!store::model(&level, 0, &p, "", &|id: &str| Some(id.to_string())).unwrap().has_car);
+        p.money = 9;
+        assert!(store::buy(&mut p, &row(Item::Car, "x", 1), ""));
+        assert!(store::model(&level, 0, &p, "x", &|id: &str| Some(id.to_string())).unwrap().has_car);
+    }
+
+    #[test]
     fn the_stock_page_is_up_until_a_popup_or_back_covers_it() {
         let mut menus = Menus::default();
         assert!(!menus.store_up());
-        menus.open_store(StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![] });
+        menus.open_store(StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![], has_car: true });
         assert!(menus.store_up());
         menus.close();
         assert!(!menus.store_up());
@@ -750,7 +767,7 @@ mod store_tests {
         let mut menus = Menus::default();
         let mut e = row(Item::EngineSwap, "", 0);
         e.name = "Engine swap".into();
-        menus.open_store(StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![e] });
+        menus.open_store(StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![e], has_car: true });
         lay(&mut menus);
         assert!(menus.press(Action::Accept).is_empty());
         assert!(!menus.store_up(), "the engine page replaced the stock");
@@ -765,7 +782,7 @@ mod store_tests {
     #[test]
     fn menus_ask_before_buying_and_refuse_when_short() {
         let Some(font) = font() else { return };
-        let m = |money| StoreModel { shop: 0, title: "S".into(), money, rows: vec![row(Item::Part, "p", 50)] };
+        let m = |money| StoreModel { shop: 0, title: "S".into(), money, rows: vec![row(Item::Part, "p", 50)], has_car: true };
         let lay = |menus: &mut Menus| {
             for r in menus.roots() {
                 menus.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
