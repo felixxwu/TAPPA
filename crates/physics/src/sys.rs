@@ -46,6 +46,7 @@ extern "C" {
     pub fn contact_point_get(w: *mut World, i: u32, out: *mut f32, ids: *mut u32);
     pub fn shape_capsule(radius: f32, height: f32) -> *mut Shape;
     pub fn shape_box_r(half: *const f32, radius: f32) -> *mut Shape;
+    pub fn shape_triangle_mesh(tris: *const f32, n_tris: u32) -> *mut Shape;
     pub fn shape_convex_hull(points: *const f32, n: u32, radius: f32) -> *mut Shape;
     pub fn shape_compound_boxes(half: *const f32, radii: *const f32, centers: *const f32, rots: *const f32, ids: *const u32, n: u32) -> *mut Shape;
     pub fn body_set_shape(w: *mut World, id: u32, s: *const Shape);

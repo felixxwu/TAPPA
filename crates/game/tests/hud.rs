@@ -1,11 +1,11 @@
 use game::hud::banner::{Banner, DeliveryWatch};
 use game::hud::map_page::{MapInput, MapPage, Picked};
-use game::hud::route_arrow::{corners, fill_triangle, project};
+use game::hud::route_arrow::{corners, rows};
 use game::hud::codec::{base64_decode, base64_encode, zlib_inflate, zlib_store};
 use game::hud::dial;
 use game::hud::discovery::Discovery;
 use game::hud::hud::{corner_index, grip_color, grip_text, Damage, Hud};
-use game::hud::map::{box_of, known, nearest, place_names, reveal_at_car, MapView};
+use game::hud::map::{reveal_now, box_of, known, nearest, place_names, reveal_at_car, MapView};
 use game::hud::minimap::{Minimap, MinimapCfg};
 use game::hud::route_arrow::{ahead, next_junction, nearest_point};
 use game::trace::discovered_count;
@@ -276,25 +276,16 @@ fn delivery_watch_stays_quiet_on_the_first_look() {
 }
 
 #[test]
-fn arrow_faces_the_eye_and_projects_in_front_only() {
-    let pts = corners([0.0, 0.0, -10.0], [1.0, 0.0], [0.0, 5.0, 0.0]);
-    assert!(pts.iter().all(|p| p.iter().all(|v| v.is_finite())));
-    let basis = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-    let mid = project(basis, [0.0; 3], 60.0, [800.0, 600.0], [0.0, 0.0, -10.0]).unwrap();
-    assert!((mid[0] - 400.0).abs() < 1e-3 && (mid[1] - 300.0).abs() < 1e-3);
-    let right = project(basis, [0.0; 3], 60.0, [800.0, 600.0], [2.0, 0.0, -10.0]).unwrap();
-    assert!(right[0] > mid[0]);
-    assert_eq!(project(basis, [0.0; 3], 60.0, [800.0, 600.0], [0.0, 0.0, 10.0]), None);
-}
-
-#[test]
-fn filled_triangle_covers_its_area_with_rows() {
-    let mut out = DrawList::default();
-    fill_triangle(&mut out, [[0.0, 0.0], [20.0, 0.0], [0.0, 20.0]], theme::INK);
-    assert!(out.quads.len() >= 15);
-    let mut none = DrawList::default();
-    fill_triangle(&mut none, [[0.0, 0.0], [10.0, 10.0], [20.0, 20.0]], theme::INK);
-    assert!(none.quads.is_empty());
+fn arrow_points_along_the_road_and_faces_the_eye() {
+    let pos = [0.0, 0.0, -10.0];
+    let r = rows(pos, [1.0, 0.0], [0.0, 5.0, 0.0]);
+    assert!(r.iter().all(|v| v.is_finite()));
+    let tip = corners(pos, [1.0, 0.0], [0.0, 5.0, 0.0])[7];
+    assert!((tip[0] - 2.0).abs() < 1e-5 && tip[1].abs() < 1e-5 && (tip[2] + 10.0).abs() < 1e-5);
+    let wing = corners(pos, [1.0, 0.0], [0.0, 5.0, -10.0])[6];
+    assert!(wing[1].abs() < 1e-5, "seen from straight above the arrow lies flat");
+    let side = corners(pos, [1.0, 0.0], [0.0, 0.0, 5.0])[6];
+    assert!((side[2] + 10.0).abs() < 1e-5 && side[1].abs() > 0.5, "seen from the side it stands up to face the eye");
 }
 
 const SCREEN: [f32; 2] = [1280.0, 720.0];
@@ -456,4 +447,17 @@ fn hovering_then_clicking_a_teleport_spot_picks_it() {
     assert_eq!(m.view(SCREEN, LEVEL_M).hovered(&tele, m.cursor.unwrap()), Some(tele[0]));
     m.input(MapInput::Down(spot), SCREEN, LEVEL_M, &tele, &[]);
     assert_eq!(m.input(MapInput::Up(spot), SCREEN, LEVEL_M, &tele, &[]), Some(Picked::Teleport(tele[0])));
+}
+
+#[test]
+fn fresh_and_teleported_cars_reveal_at_once() {
+    let mut d = Discovery::new(2000.0, 10.0);
+    let mut at = None;
+    assert!(reveal_now(at, [100.0, 50.0]));
+    assert!(reveal_at_car(&mut d, &mut at, [100.0, 50.0]));
+    assert!(d.shown([100.0, 50.0]) > 0.0);
+    assert!(!reveal_now(at, [110.0, 50.0]));
+    assert!(reveal_now(at, [600.0, 50.0]));
+    assert!(reveal_at_car(&mut d, &mut at, [600.0, 50.0]));
+    assert!(d.shown([600.0, 50.0]) > 0.0);
 }

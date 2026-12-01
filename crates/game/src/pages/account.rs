@@ -21,11 +21,13 @@ pub enum Cmd {
     Later,
     ShowConflict,
     Wipe,
+    Reboot,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Tag {
     SendLink,
+    Wipe,
     Other,
 }
 
@@ -35,6 +37,18 @@ pub struct Driver {
     ops: Vec<(Tag, Op<Out>)>,
     message: String,
     conflict: Option<conflict::Summary>,
+    /// A finished cloud wipe (true if it worked), held until the busy cover has gone down.
+    wipe_done: Option<bool>,
+}
+
+pub fn wipe_failed() -> ConfirmSpec {
+    ConfirmSpec {
+        title: "Cloud save not cleared".into(),
+        body: "Wiped on this device, but the cloud copy could not be cleared, so it may come back.".into(),
+        actions: vec![Action::new("OK", "wipe_failed")],
+        default_index: 0,
+        back_index: 0,
+    }
 }
 
 pub fn delete_confirm() -> ConfirmSpec {
@@ -60,7 +74,11 @@ pub fn drive(menus: &mut Menus, game: &mut Game, persist: &mut Persist) {
             Cmd::ConfirmDelete(code) => (Tag::Other, cloud.confirm_account_deletion(&code)),
             Cmd::KeepLocal => (Tag::Other, cloud.resolve_keep_local()),
             Cmd::UseCloud => (Tag::Other, cloud.resolve_use_cloud()),
-            Cmd::Wipe => (Tag::Other, persist.new_game(game)),
+            Cmd::Wipe => (Tag::Wipe, persist.new_game(game)),
+            Cmd::Reboot => {
+                persist.reboot = true;
+                continue;
+            }
             Cmd::SignOut => {
                 cloud.sign_out();
                 continue;
@@ -92,6 +110,10 @@ pub fn drive(menus: &mut Menus, game: &mut Game, persist: &mut Persist) {
             menus.account.ops.push((tag, op));
             continue;
         };
+        if tag == Tag::Wipe {
+            menus.account.wipe_done = Some(out.ok);
+            continue;
+        }
         menus.account.message = if out.needs_link {
             "Enter the code from your sign-in email.".into()
         } else if !out.ok {
@@ -101,6 +123,12 @@ pub fn drive(menus: &mut Menus, game: &mut Game, persist: &mut Persist) {
         } else {
             String::new()
         };
+    }
+
+    if menus.account.wipe_done.is_some() && !menus.busy_visible() {
+        if menus.account.wipe_done.take() != Some(false) || !menus.show_wipe_failed() {
+            persist.reboot = true;
+        }
     }
 
     let mut events = std::mem::take(&mut persist.events);
@@ -131,6 +159,7 @@ pub fn drive(menus: &mut Menus, game: &mut Game, persist: &mut Persist) {
         needs_code: cloud.deletion_needs_link(),
         message: menus.account.message.clone(),
         busy: !menus.account.ops.is_empty(),
+        wiping: menus.account.ops.iter().any(|(t, _)| *t == Tag::Wipe),
         ..AccountModel::default()
     });
     game.paused = menus.is_open();

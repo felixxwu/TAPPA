@@ -4,7 +4,7 @@ use crate::viewer::World;
 use game::Game;
 use render::Gpu;
 
-/// Draws `game` (or, with none, the recorded camera at `tick`), lets `ui` draw over the finished frame at logical size, and with a canvas shows it; returns the ms spent recording the scene draw.
+/// Draws `game` (or, with none, the recorded camera at `tick`), lets `ui` draw over it (on the window surface when there is one, else on the frame at logical size), and with a canvas shows it; returns the ms spent recording the scene draw.
 pub fn frame(
     gpu: &Gpu,
     world: &mut World,
@@ -21,10 +21,11 @@ pub fn frame(
         None => world.draw_tick(tick, seconds, &mut enc),
     }
     let draw_ms = platform::now_ms() - at;
-    world.renderer.draw_over(&mut enc, ui);
     let shown = target.and_then(|(p, s)| s.get_current_texture().ok().map(|t| (p, t)));
     if let Some((p, t)) = &shown {
-        p.draw(&mut enc, &t.texture.create_view(&Default::default()));
+        p.draw(&mut enc, &t.texture.create_view(&Default::default()), ui);
+    } else if target.is_none() {
+        world.renderer.draw_over(&mut enc, ui);
     }
     gpu.queue.submit([enc.finish()]);
     if let Some((_, t)) = shown {

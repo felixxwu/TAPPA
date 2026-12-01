@@ -577,3 +577,7 @@ unverified. Do that one **first** — a broken local IndexedDB flush would make
 the two-device check ambiguous.
 
 Rust port: see the Save and cloud bullet in rust-game.md (`crates/game/src/{save.rs,cloud/}`).
+
+### Rust: wipe confirm, busy cover, failure popup
+
+`pages/menus.rs` `wipe_body(signed_in)` adds `settings::CLOUD_WIPE_NOTE` to the confirm body when signed in. The wipe runs as `account::Cmd::Wipe` (`Tag::Wipe`): `Persist::new_game` resets the state at once (Godot's `forget_progress` + `reset_new_game`), the menu stays open under the busy cover (`Menus::busy_text`: "Wiping your progress…" / "Clearing your cloud save…", drawn in `shell.rs`, input blocked, up at least `MIN_COVER_VISIBLE_SEC`). Like Godot's `_after_cloud_wipe`, nothing else happens until the cover is down (`Driver.wipe_done`): success, or a signed-out wipe, sets `Persist.reboot`; a failure opens `account::wipe_failed()` (OK = key `wipe_failed`, which queues `Cmd::Reboot`), or reboots at once if another popup is already open (`Menus::show_wipe_failed` returns false, like `ConfirmPopup.open` returning null). Rust has no title scene, so the reboot (`play.rs` `frame`, `Shell::reboot`) flushes the save, drops the `Game` and the streaming jobs, shows the loading page and runs the normal launch path again (`load_game` -> `start_play`); `Persist.start` skips the cloud boot the second time, and `car_id` is kept so `sync_car` swaps the shown car to the new-player default.

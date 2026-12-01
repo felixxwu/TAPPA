@@ -400,6 +400,20 @@ TappaShape *shape_compound_boxes(const float *half, const float *radii, const fl
 	return r.HasError() ? nullptr : own(r.Get());
 }
 
+// A concave triangle soup (Godot's ConcavePolygonShape3D): `tris` is n_tris * 9 floats.
+TappaShape *shape_triangle_mesh(const float *tris, uint32_t n_tris) {
+	init_jolt();
+	TriangleList list;
+	for (uint32_t i = 0; i < n_tris; i++) {
+		const float *t = tris + i * 9;
+		list.push_back(Triangle(Float3(t[0], t[1], t[2]), Float3(t[3], t[4], t[5]), Float3(t[6], t[7], t[8])));
+	}
+	MeshShapeSettings settings(list);
+	settings.mActiveEdgeCosThresholdAngle = cosf(deg_to_rad(50.0f));
+	ShapeSettings::ShapeResult r = settings.Create();
+	return r.HasError() ? nullptr : own(r.Get());
+}
+
 void body_set_shape(TappaWorld *w, uint32_t id, const TappaShape *s) {
 	w->system.GetBodyInterface().SetShape(BodyID(id), (const Shape *)s, false, EActivation::DontActivate);
 }

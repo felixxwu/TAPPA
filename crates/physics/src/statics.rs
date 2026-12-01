@@ -13,6 +13,7 @@ pub enum Kind {
     Shop,
     LogPile,
     EdgeWall,
+    ParkedCar,
 }
 
 impl Kind {
@@ -22,6 +23,7 @@ impl Kind {
             Kind::Shop => "shop",
             Kind::LogPile => "log_pile",
             Kind::EdgeWall => "edge_wall",
+            Kind::ParkedCar => "parked_car",
         }
     }
 }
@@ -70,6 +72,27 @@ pub fn shop(x: f64, z: f64, yaw: f64, bx: [f32; 5], height_at: &dyn Fn(f64, f64)
     let center = [x as f32 + c * local[0] + s * local[2], height_at(x, z) as f32 + local[1], z as f32 - s * local[0] + c * local[2]];
     let half = [(bx[1] - bx[0]) / 2.0, bx[4] / 2.0, (bx[3] - bx[2]) / 2.0];
     StaticBody { kind: Kind::Shop, name: "Shop".into(), boxes: vec![part(half, center, yaw_quat(y), 0)] }
+}
+
+/// A for-sale car's box (`park_stock`'s frozen display car): `half` extents about `center`, turned `yaw` about y.
+pub fn parked_car(center: [f32; 3], half: [f32; 3], yaw: f32) -> StaticBody {
+    StaticBody { kind: Kind::ParkedCar, name: "ParkedCar".into(), boxes: vec![part(half, center, yaw_quat(yaw), 0)] }
+}
+
+/// Start line triangles lower than this get no collision, so flat road paint snags no wheel (`LevelBuildings.MIN_SOLID_Y`).
+pub const START_LINE_MIN_SOLID_Y: f32 = 0.3;
+
+/// The collision triangles of a baked start line (`LevelBuildings._start_line`): `p` is its baked points, three per triangle; triangles with any point above the road are kept, with the winding flipped as `_convert` does.
+pub fn start_line_faces(p: &[f32]) -> Vec<[f32; 3]> {
+    let pt = |k: usize| [p[k * 3], p[k * 3 + 1], p[k * 3 + 2]];
+    let mut out = Vec::new();
+    for t in (0..p.len() / 3 / 3 * 3).step_by(3) {
+        let tri = [pt(t), pt(t + 2), pt(t + 1)];
+        if tri.iter().any(|v| v[1] > START_LINE_MIN_SOLID_Y) {
+            out.extend(tri);
+        }
+    }
+    out
 }
 
 pub const LOG_RADIUS_M: f32 = 0.16;
@@ -201,6 +224,13 @@ impl StaticBodies {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_line_keeps_only_triangles_standing_above_the_road_and_flips_winding() {
+        let p = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 2.0, 0.0, 0.0, 0.0, 1.0];
+        let faces = start_line_faces(&p);
+        assert_eq!(faces, vec![[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 2.0, 0.0]]);
+    }
 
     const FLAT: &dyn Fn(f64, f64) -> f64 = &|_, _| 10.0;
 

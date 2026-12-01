@@ -36,11 +36,17 @@ struct Falling {
 pub struct Felled {
     falling: Vec<Falling>,
     pose: HashMap<u32, Transform3D>,
+    rev: u32,
 }
 
 impl Felled {
     pub fn is_fallen(&self, id: u32) -> bool {
         self.pose.contains_key(&id)
+    }
+
+    /// Changes whenever any felled tree's pose does, so a renderer knows when to redraw them.
+    pub fn rev(&self) -> u32 {
+        self.rev
     }
 
     pub fn count(&self) -> usize {
@@ -53,11 +59,15 @@ impl Felled {
             return false;
         }
         self.pose.insert(id, standing);
+        self.rev += 1;
         self.falling.push(Falling { id, up: standing, axis: topple_axis(dir), t: 0.0, dur: duration.max(0.0) });
         true
     }
 
     pub fn step(&mut self, dt: f64) {
+        if !self.falling.is_empty() {
+            self.rev += 1;
+        }
         for r in &mut self.falling {
             r.t += dt;
             let b = Basis::axis_angle(r.axis, fall_angle(r.t, r.dur)) * r.up.basis;
@@ -98,6 +108,20 @@ mod tests {
         assert!(a.y.abs() < 1e-6 && (a.length() - 1.0).abs() < 1e-5);
         assert_eq!(topple_axis(Vec3::UP), Vec3::RIGHT);
         assert_eq!(topple_axis(Vec3::ZERO), Vec3::RIGHT);
+    }
+
+    #[test]
+    fn the_revision_moves_while_trees_fall_and_settles_after() {
+        let mut f = Felled::default();
+        let r0 = f.rev();
+        f.knock_down(1, Transform3D::IDENTITY, Vec3::new(1.0, 0.0, 0.0), 0.2);
+        let r1 = f.rev();
+        f.step(0.1);
+        f.step(0.2);
+        let r2 = f.rev();
+        assert!(r0 != r1 && r1 != r2);
+        f.step(0.1);
+        assert_eq!(f.rev(), r2);
     }
 
     #[test]

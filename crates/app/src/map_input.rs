@@ -71,9 +71,9 @@ impl MapTouch {
         if len > 1.0 { [x / len, y / len] } else { [x, y] }
     }
 
-    pub fn feed(&mut self, ev: &DeviceEvent, k: f32) -> Option<MapInput> {
+    pub fn feed(&mut self, ev: &DeviceEvent, k: [f32; 2]) -> Option<MapInput> {
         let DeviceEvent::Touch { id, kind, x, y } = ev else { return None };
-        let p = [x * k, y * k];
+        let p = [x * k[0], y * k[1]];
         let slot = self.fingers.iter().position(|f| f.0 == *id);
         match kind {
             TouchKind::Down => {
@@ -129,13 +129,13 @@ mod tests {
     #[test]
     fn two_fingers_pinch_and_the_lifted_one_does_not_click() {
         let mut t = MapTouch::default();
-        assert_eq!(t.feed(&touch(1, TouchKind::Down, 100.0, 100.0), 0.5), Some(MapInput::Down([50.0, 50.0])));
-        assert_eq!(t.feed(&touch(2, TouchKind::Down, 200.0, 100.0), 0.5), None);
-        let m = t.feed(&touch(2, TouchKind::Move, 300.0, 100.0), 0.5);
+        assert_eq!(t.feed(&touch(1, TouchKind::Down, 100.0, 100.0), [0.5, 0.5]), Some(MapInput::Down([50.0, 50.0])));
+        assert_eq!(t.feed(&touch(2, TouchKind::Down, 200.0, 100.0), [0.5, 0.5]), None);
+        let m = t.feed(&touch(2, TouchKind::Move, 300.0, 100.0), [0.5, 0.5]);
         assert_eq!(m, Some(MapInput::Pinch { from: [[50.0, 50.0], [100.0, 50.0]], to: [[50.0, 50.0], [150.0, 50.0]] }));
-        assert_eq!(t.feed(&touch(2, TouchKind::Up, 300.0, 100.0), 0.5), None);
-        assert_eq!(t.feed(&touch(1, TouchKind::Move, 90.0, 100.0), 0.5), None);
-        assert_eq!(t.feed(&touch(1, TouchKind::Up, 90.0, 100.0), 0.5), None);
-        assert_eq!(t.feed(&touch(3, TouchKind::Down, 10.0, 10.0), 1.0), Some(MapInput::Down([10.0, 10.0])));
+        assert_eq!(t.feed(&touch(2, TouchKind::Up, 300.0, 100.0), [0.5, 0.5]), None);
+        assert_eq!(t.feed(&touch(1, TouchKind::Move, 90.0, 100.0), [0.5, 0.5]), None);
+        assert_eq!(t.feed(&touch(1, TouchKind::Up, 90.0, 100.0), [0.5, 0.5]), None);
+        assert_eq!(t.feed(&touch(3, TouchKind::Down, 10.0, 10.0), [1.0, 1.0]), Some(MapInput::Down([10.0, 10.0])));
     }
 }

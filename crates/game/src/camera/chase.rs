@@ -393,6 +393,36 @@ mod tests {
     }
 
     #[test]
+    fn the_stick_swivels_and_mouse_only_when_allowed() {
+        let mut c = cam();
+        c.tick(&car(Vec3::ZERO), LookInput { stick: 1.0, current: true }, 0.5);
+        assert!(c.look_yaw() < 0.0);
+        let mut c = cam();
+        c.mouse_motion(10.0, false, true);
+        c.mouse_motion(10.0, true, false);
+        assert_eq!(c.look_yaw(), 0.0);
+        c.mouse_motion(10.0, true, true);
+        assert!(c.look_yaw() < 0.0);
+    }
+
+    #[test]
+    fn only_a_finger_that_landed_off_the_controls_looks() {
+        let mut c = cam();
+        c.touch_pressed(1, true, true);
+        c.touch_drag(1, 10.0, true);
+        assert_eq!(c.look_yaw(), 0.0);
+        c.touch_pressed(2, false, true);
+        c.touch_drag(1, 10.0, true);
+        assert_eq!(c.look_yaw(), 0.0);
+        c.touch_drag(2, 10.0, true);
+        assert!(c.look_yaw() < 0.0);
+        c.touch_released(2, true);
+        let yaw = c.look_yaw();
+        c.touch_drag(2, 10.0, true);
+        assert_eq!(c.look_yaw(), yaw);
+    }
+
+    #[test]
     fn retarget_drops_the_velocity_history() {
         let mut c = cam();
         let look = LookInput { stick: 0.0, current: true };

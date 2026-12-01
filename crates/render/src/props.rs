@@ -70,6 +70,8 @@ pub struct PropMesh {
     pub center: [f32; 3],
     pub radius: f32,
     pub range_end: f32,
+    /// Index into `PropsSource::atlases` when the mesh is lit and textured from one (`car::stock_model`); the vertex `extra` is then its normal.
+    pub atlas: Option<usize>,
 }
 
 impl PropMesh {
@@ -80,7 +82,7 @@ impl PropMesh {
             hi = hi.max(Vec3::from(v.pos));
         }
         let (center, radius) = if vertices.is_empty() { (Vec3::ZERO, 0.0) } else { ((lo + hi) / 2.0, (hi - lo).length() / 2.0) };
-        PropMesh { surface, vertices, center: center.to_array(), radius, range_end }
+        PropMesh { surface, vertices, center: center.to_array(), radius, range_end, atlas: None }
     }
 }
 
@@ -96,6 +98,11 @@ pub struct PropsSource {
     pub beacons: Vec<Beacons>,
     /// One mesh per spectator model, feet at y 0; posed each frame by `Props::set_crowd`.
     pub crowd: Vec<Vec<PropVertex>>,
+    /// The sat-nav arrow's mesh (one draw, one instance, posed by `Props::set_arrow`); empty for none.
+    pub arrow: Vec<PropVertex>,
+    /// For-sale cars in world space, one merged draw each; `Props::set_stock_hidden` drops the ones sold.
+    pub stock: Vec<PropMesh>,
+    pub atlases: Vec<Texture>,
 }
 
 const CROWD_CAPACITY: usize = 1024;
@@ -515,6 +522,9 @@ pub struct Props {
     surfaces: Vec<wgpu::BindGroup>,
     draws: Vec<Draw>,
     visible: Vec<bool>,
+    arrow: Option<usize>,
+    stock_first: usize,
+    stock_hidden: Vec<bool>,
     seconds: Cell<f32>,
     fog: Cell<[[f32; 4]; 3]>,
     _textures: Vec<wgpu::Texture>,
@@ -572,7 +582,8 @@ impl Props {
         let modes = [[0.0, 0.0, 0.0, 0.0], [2.0, 0.0, LOG_BASE_DARK, LOG_BASE_HEIGHT_M], [1.0, 0.0, 0.0, 0.0], [0.0, 0.25, 0.0, 0.0], [3.0, 0.0, 0.0, 0.0]];
         let mut textures = Vec::new();
         let mut surfaces = Vec::new();
-        for (picture, mode) in pictures.iter().zip(modes) {
+        let atlas_modes = source.atlases.iter().map(|_| [4.0, 0.0, 0.0, 0.0]);
+        for (picture, mode) in pictures.iter().chain(&source.atlases).zip(modes.into_iter().chain(atlas_modes)) {
             let texture = upload_rgba8(device, queue, picture)?;
             let view = texture.create_view(&Default::default());
             let buf = buffer(device, "props surface", wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, 16);
@@ -645,8 +656,24 @@ impl Props {
         for m in &source.crowd {
             make(m, Surface::Crowd, None, Vec::new(), true);
         }
+        let arrow = (!source.arrow.is_empty()).then_some(source.meshes.len() + source.beacons.len() + source.crowd.len());
+        if arrow.is_some() {
+            make(&source.arrow, Surface::Plain, None, Vec::new(), true);
+        }
+        let stock_first = source.meshes.len() + source.beacons.len() + source.crowd.len() + arrow.is_some() as usize;
+        for m in &source.stock {
+            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), Vec::new(), false);
+        }
+        for (d, m) in draws[stock_first..].iter_mut().zip(&source.stock) {
+            if let Some(a) = m.atlas {
+                d.surface = SURFACES.len() + a;
+            }
+        }
         let n = draws.len();
         Ok(Props {
+            arrow,
+            stock_first,
+            stock_hidden: vec![false; source.stock.len()],
             pipeline,
             frame,
             frame_bg,
@@ -679,7 +706,11 @@ impl Props {
         };
         queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
         let (s, c) = (seconds * BEACON_SPIN).sin_cos();
-        for (d, show) in self.draws.iter().zip(&mut self.visible) {
+        for (i, (d, show)) in self.draws.iter().zip(&mut self.visible).enumerate() {
+            if self.stock_hidden.get(i.wrapping_sub(self.stock_first)).copied().unwrap_or(false) {
+                *show = false;
+                continue;
+            }
             *show = match d.bounds {
                 Some((center, radius, range_end)) => {
                     let c = Vec3::from(center);
@@ -705,7 +736,7 @@ impl Props {
 
     /// Poses the crowd: `rows[model]` holds one 12-float affine row set per person of that model.
     pub fn set_crowd(&mut self, queue: &wgpu::Queue, rows: &[Vec<f32>]) {
-        for (d, rows) in self.draws.iter_mut().filter(|d| d.crowd).zip(rows) {
+        for (d, rows) in self.draws.iter_mut().enumerate().filter(|(i, d)| d.crowd && Some(*i) != self.arrow).map(|(_, d)| d).zip(rows) {
             let n = (rows.len() / 12).min(CROWD_CAPACITY);
             d.instance_count = n as u32;
             if n > 0 {
@@ -714,11 +745,26 @@ impl Props {
         }
     }
 
+    /// Hides the for-sale cars marked in `hidden` (by `PropsSource::stock` order).
+    pub fn set_stock_hidden(&mut self, hidden: &[bool]) {
+        self.stock_hidden.clear();
+        self.stock_hidden.extend_from_slice(hidden);
+    }
+
+    /// Places the sat-nav arrow (12 floats of affine rows), or hides it with `None`.
+    pub fn set_arrow(&mut self, queue: &wgpu::Queue, rows: Option<[f32; 12]>) {
+        let Some(d) = self.arrow.and_then(|i| self.draws.get_mut(i)) else { return };
+        d.instance_count = rows.is_some() as u32;
+        if let Some(r) = rows {
+            queue.write_buffer(&d.instances, 0, cast_slice(&r));
+        }
+    }
+
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.frame_bg, &[]);
-        for surface in 0..SURFACES.len() {
-            pass.set_bind_group(1, &self.surfaces[surface], &[]);
+        for (surface, bind_group) in self.surfaces.iter().enumerate() {
+            pass.set_bind_group(1, bind_group, &[]);
             for (d, _) in self.draws.iter().zip(&self.visible).filter(|(d, show)| **show && d.surface == surface) {
                 pass.set_vertex_buffer(0, d.vertices.slice(..));
                 pass.set_vertex_buffer(1, d.instances.slice(..));

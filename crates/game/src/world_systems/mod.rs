@@ -3,6 +3,7 @@
 pub mod deliveries;
 pub mod loot;
 pub mod rallies;
+pub mod tutorial;
 pub mod weather;
 
 use crate::Game;
@@ -29,11 +30,14 @@ pub struct WorldSystems {
     pub off_road_s: f64,
     gave_up_seen: u32,
     impact_seen: f64,
-    base_mass: f32,
-    points: Vec<[f64; 2]>,
+    pub(crate) base_mass: f32,
+    pub points: Vec<[f64; 2]>,
+    pub shop_points: Vec<[f64; 2]>,
     names: Vec<String>,
     weather_rows: Vec<Cv>,
     graph: Option<Vec<Vec<usize>>>,
+    pub tutorial: tutorial::Tutorial,
+    pub yard: crate::yard::Yard,
 }
 
 impl WorldSystems {
@@ -54,9 +58,12 @@ impl WorldSystems {
             impact_seen: 0.0,
             base_mass: 0.0,
             points: Vec::new(),
+            shop_points: Vec::new(),
             names: Vec::new(),
             weather_rows: Vec::new(),
             graph: None,
+            tutorial: Default::default(),
+            yard: Default::default(),
         }
     }
 }
@@ -88,10 +95,34 @@ impl Game {
         self.streamer.as_ref().map_or(0.0, |s| s.terrain.bake.height(x, z))
     }
 
-    fn near_point(&self) -> Option<usize> {
+    fn near(&self, points: &[[f64; 2]]) -> Option<usize> {
         let p = self.car_pos();
         let r = self.config.f64("level_service_radius_m");
-        self.systems.points.iter().position(|q| ((q[0] - p.x as f64).powi(2) + (q[1] - p.z as f64).powi(2)).sqrt() <= r)
+        points.iter().position(|q| ((q[0] - p.x as f64).powi(2) + (q[1] - p.z as f64).powi(2)).sqrt() <= r)
+    }
+
+    fn near_point(&self) -> Option<usize> {
+        self.near(&self.systems.points)
+    }
+
+    fn stopped(&self) -> bool {
+        let slow = (self.car.vehicle.linear_velocity.length() as f64) <= self.config.f64("level_service_max_speed");
+        !self.paused && !self.systems.wrecked && slow
+    }
+
+    /// `LevelView.service_at`: the delivery point the car has stopped beside, so its jobs can be opened.
+    pub fn service_at(&self) -> Option<usize> {
+        self.stopped().then(|| self.near_point()).flatten()
+    }
+
+    /// `LevelView.shop_at`: the shop the car has stopped beside, so its stock can be opened.
+    pub fn shop_at(&self) -> Option<usize> {
+        self.stopped().then(|| self.near(&self.systems.shop_points)).flatten()
+    }
+
+    /// The jobs still on offer at teleport point `i` as page rows.
+    pub fn offered_rows(&mut self, i: usize) -> Vec<crate::pages::deliveries::Row> {
+        crate::pages::deliveries::rows_at(self, i)
     }
 
     /// Reads the level's service points and weather table, starts the configured weather and an empty delivery; called once by `load`.
@@ -99,6 +130,9 @@ impl Game {
         let teleports = self.level.as_ref().and_then(|l| l.json["teleports"].as_array().cloned()).unwrap_or_default();
         let s = &mut self.systems;
         s.points = teleports.iter().map(|t| [t["x"].as_f64().unwrap_or(0.0), t["z"].as_f64().unwrap_or(0.0)]).collect();
+        let shops = self.level.as_ref().and_then(|l| l.json["shops"].as_array().cloned()).unwrap_or_default();
+        let s = &mut self.systems;
+        s.shop_points = shops.iter().map(|t| [t["x"].as_f64().unwrap_or(0.0), t["z"].as_f64().unwrap_or(0.0)]).collect();
         s.names = teleports.iter().map(|t| t["name"].as_str().unwrap_or("").to_string()).collect();
         s.weather_rows = Catalogue::authored().weather;
         s.weather_seed = make_stream(seed, "weather", 0).randi() as i64 | 1;
@@ -207,16 +241,27 @@ impl Game {
 
     fn check_delivery(&mut self) {
         let d = &self.trace_state.delivery;
-        let Some(to) = d.get("to").and_then(Value::as_str) else { return };
+        let Some(to) = d.get("to").and_then(Value::as_str).map(str::to_string) else { return };
         let Some(i) = self.near_point() else { return };
         if self.systems.names[i] != to {
             return;
         }
-        if d.get("cargo").is_some() {
-            self.profile.money += d["pay"].as_i64().unwrap_or(0);
-            if let Some(key) = d.get("key") {
-                self.trace_state.done.push(key.clone());
+        if d.get("cargo").is_none() {
+            if self.pickup_waits(i) {
+                return;
             }
+            if self.systems.tutorial.greet_at_pickup {
+                self.greet_at_pickup(&to);
+            }
+            self.trace_state.delivery = json!({});
+            return;
+        }
+        self.profile.money += d["pay"].as_i64().unwrap_or(0);
+        if let Some(key) = d.get("key") {
+            self.trace_state.done.push(key.clone());
+        }
+        if self.systems.tutorial.greet_at_drop {
+            self.thank_at_drop(&to);
         }
         self.trace_state.delivery = json!({});
     }
@@ -322,7 +367,7 @@ impl Game {
         }
     }
 
-    fn respawn_at_spawn(&mut self) {
+    pub fn respawn_at_spawn(&mut self) {
         let name = self.cfg_str("level_spawn_teleport");
         if let Some(p) = self.systems.names.iter().position(|n| *n == name).map(|i| self.systems.points[i]) {
             return self.place_car_on(p);

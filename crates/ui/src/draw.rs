@@ -4,7 +4,7 @@ use crate::layout::{Kind, NodeId, Rect, Tree};
 use crate::text::FontMetrics;
 use crate::theme::{self, BoxStyle, Color};
 
-/// One screen rectangle: `rect` is x, y, w, h in logical pixels; `uv` is x, y, w, h in glyph-atlas texels, or `uv[0] < 0 (solid; <= -2 draws the image)` for a solid fill.
+/// One screen rectangle: `rect` is x, y, w, h in logical pixels; `uv` is x, y, w, h in glyph-atlas texels, or `uv[0] < 0 (solid; <= -2 draws the image; <= -3 the portrait; <= -4 a cell of the car preview strip, whose x offset in texels is `uv[1]`)` for a solid fill.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Quad {
@@ -13,15 +13,23 @@ pub struct Quad {
     pub color: Color,
 }
 
+/// Side in pixels of one car picture in the preview strip, and how many fit in it.
+pub const PREVIEW_PX: f32 = 120.0;
+pub const PREVIEW_CELLS: usize = 8;
+
 pub struct DrawList {
     pub quads: Vec<Quad>,
+    /// The cars `Kind::CarPreview` nodes asked for this frame, in paint order; each one's index is its cell in the strip.
+    pub preview_cells: Vec<String>,
+    /// The cars whose picture is already in the strip; the host sets it before painting. Others show the `car` icon.
+    pub preview_ready: Vec<String>,
     clip: Vec<Rect>,
     alpha: f32,
 }
 
 impl Default for DrawList {
     fn default() -> DrawList {
-        DrawList { quads: vec![], clip: vec![], alpha: 1.0 }
+        DrawList { quads: vec![], preview_cells: vec![], preview_ready: vec![], clip: vec![], alpha: 1.0 }
     }
 }
 
@@ -33,6 +41,38 @@ impl DrawList {
     /// The picture given to `UiPass::set_image`, one texel per pixel from its top-left corner at `r`.
     pub fn image(&mut self, r: Rect) {
         self.push(r, [-2.0, 0.0, 0.0, 0.0], [1.0; 4]);
+    }
+
+    /// The picture given to `UiPass::set_portrait`, one texel per pixel from its top-left corner at `r`.
+    pub fn portrait(&mut self, r: Rect) {
+        self.push(r, [-3.0, 0.0, 0.0, 0.0], [1.0; 4]);
+    }
+
+    /// Cell `cell` of the strip given to `UiPass::set_preview`, `PREVIEW_PX` square from its top-left corner at `r`.
+    pub fn preview(&mut self, r: Rect, cell: usize) {
+        self.push(r, [-4.0, cell as f32 * PREVIEW_PX, 0.0, 0.0], [1.0; 4]);
+    }
+
+    /// Car `id`'s spinning picture centred in `r`, or the `car` icon while it is not ready or the strip is full.
+    fn car_preview(&mut self, font: &FontMetrics, id: &str, r: Rect, color: Color) {
+        let cell = self.preview_cells.iter().position(|c| c == id).or_else(|| {
+            (self.preview_cells.len() < PREVIEW_CELLS).then(|| {
+                self.preview_cells.push(id.to_string());
+                self.preview_cells.len() - 1
+            })
+        });
+        match cell.filter(|_| self.preview_ready.iter().any(|c| c == id)) {
+            Some(cell) => self.preview(Rect::new((r.x + (r.w - PREVIEW_PX) / 2.0).round(), (r.y + (r.h - PREVIEW_PX) / 2.0).round(), PREVIEW_PX, PREVIEW_PX), cell),
+            None => self.icon(font, "car", r, color),
+        }
+    }
+
+    fn icon(&mut self, font: &FontMetrics, name: &str, r: Rect, color: Color) {
+        if let Some(uv) = font.icon(name) {
+            let k = (r.w / uv[2]).min(r.h / uv[3]).floor().max(1.0);
+            let (w, h) = (uv[2] * k, uv[3] * k);
+            self.push(Rect::new((r.x + (r.w - w) / 2.0).round(), (r.y + (r.h - h) / 2.0).round(), w, h), uv, color);
+        }
     }
 
     /// A filled circle as one-pixel rows (no anti-aliasing).
@@ -69,12 +109,14 @@ impl DrawList {
         self.quads.push(Quad { rect: [k.x, k.y, k.w, k.h], uv, color });
     }
 
+    /// Glyphs are placed on whole logical pixels, which are whole device pixels when the frame is drawn at an integer scale.
     pub fn text(&mut self, font: &FontMetrics, s: &str, x: f32, y: f32, mult: u32, color: Color) {
+        let (x, y) = (x.round(), y.round());
         let base = y + font.ascent(mult);
         let mut pen = x;
         for c in s.chars() {
             if let Some((g, k)) = font.glyph(c, mult) {
-                let r = Rect::new(pen + g[3] as f32 * k, base + g[4] as f32 * k, g[5] as f32 * k, g[6] as f32 * k);
+                let r = Rect::new((pen + g[3] as f32 * k).round(), (base + g[4] as f32 * k).round(), (g[5] as f32 * k).round(), (g[6] as f32 * k).round());
                 self.push(r, [g[7] as f32, g[8] as f32, g[9] as f32, g[10] as f32], color);
             }
             pen += font.advance(c, mult);
@@ -122,9 +164,11 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
             out.style_box(r, &lit.unwrap_or_else(|| n.panel_style()))
         }
         Kind::Scroll { .. } => {
+            let (x, y) = (r.x.round(), r.y.round());
+            let snapped = Rect::new(x, y, r.right().round() - x, r.bottom().round() - y);
             out.clip.push(match out.clip.last() {
-                Some(c) => r.intersect(c),
-                None => r,
+                Some(c) => snapped.intersect(c),
+                None => snapped,
             });
             clipped = true;
         }
@@ -169,13 +213,8 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
             let m = theme::btn_box(theme::BLACK, false).margin;
             out.shadowed_text(font, text, r.x + m[0], r.y + ((r.h - font.height(1)) / 2.0).floor(), 1, n.color);
         }
-        Kind::Icon { name } => {
-            if let Some(uv) = font.icon(name) {
-                let k = (r.w / uv[2]).min(r.h / uv[3]).floor().max(1.0);
-                let (w, h) = (uv[2] * k, uv[3] * k);
-                out.push(Rect::new((r.x + (r.w - w) / 2.0).round(), (r.y + (r.h - h) / 2.0).round(), w, h), uv, n.color);
-            }
-        }
+        Kind::Icon { name } => out.icon(font, name, r, n.color),
+        Kind::CarPreview { id } => out.car_preview(font, id, r, n.color),
         _ => {}
     }
     for &c in &n.children {

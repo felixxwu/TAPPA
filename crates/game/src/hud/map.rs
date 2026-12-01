@@ -60,6 +60,11 @@ pub fn nearest(points: &[V], w: V) -> Option<V> {
     points.iter().copied().min_by(|a, b| d2(a).total_cmp(&d2(b)))
 }
 
+/// True when the car should be stamped now rather than at the next tick: nothing stamped yet (fresh start) or it jumped far (teleport, saved pose).
+pub fn reveal_now(revealed_at: Option<V>, at: V) -> bool {
+    revealed_at.map_or(true, |r| ((at[0] - r[0]).powi(2) + (at[1] - r[1]).powi(2)).sqrt() > REVEAL_RADIUS_M as f32 * 0.5)
+}
+
 /// Stamps the car into the grid unless it has moved less than a cell since the last stamp; true if anything new showed.
 pub fn reveal_at_car(d: &mut Discovery, revealed_at: &mut Option<V>, at: V) -> bool {
     if let Some(r) = *revealed_at {

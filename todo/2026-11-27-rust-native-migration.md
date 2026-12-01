@@ -71,16 +71,16 @@ spec items still applies.
 - [x] 4.1 Engine audio synthesis (2026-11-29, synth parity to 7e-7 on the Mac)
 - [x] 4.2 Terrain chunk building and level decode (2026-11-29, level queries and all 1453 chunk arrays bit-exact)
 - [x] 4.3 Engine and drivetrain (2026-11-29, 2202 recorded drive rows exact)
-- [x] 4.4 The car (2026-11-29, car-step golden matches all 2201 ticks; wind, reset_to, deep snow, drift bin and the behaviour tests ported; not yet: buildings/shops/log piles as colliders, `last_contacts`)
+- [x] 4.4 The car (2026-11-29, car-step golden matches all 2201 ticks; wind, reset_to, deep snow, drift bin and the behaviour tests ported; buildings/shops/log piles/EdgeWall colliders and `last_contacts` landed later in Phase 5 WP9, `physics/src/statics.rs` and `contacts.rs`)
 - [x] **Exit:** every crate matches Godot's recorded output (2026-11-30; the car step golden criterion was dropped with the goldens)
 
 **Phase 5 — The new shell**
 - [x] 5.1 Game loop, input, cameras, streaming
 - [x] 5.2 Physics world
 - [x] 5.3 Replay benchmark running the whole game
-- [ ] 5.4 HUD, minimap and map
-- [ ] 5.5 Menus
-- [ ] 5.6 Save and cloud, with links that open the app
+- [x] 5.4 HUD, minimap and map (2026-12-01)
+- [x] 5.5 Menus (2026-12-01)
+- [x] 5.6 Save and cloud, with links that open the app (2026-12-01)
 - [x] 5.7 Input actions and bindings
 - [x] 5.8 Everything else
 - [ ] **Exit:** every comparison matches Godot; not slower than Godot on the devices we have; visual review signed off; parity checklist done

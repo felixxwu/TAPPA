@@ -133,3 +133,52 @@ mod spectators {
         assert_eq!(assign_models(5, 1, 77), vec![0; 5]);
     }
 }
+
+#[test]
+fn rally_lines_cover_both_ends_of_the_named_rally_only() {
+    let level = serde_json::json!({"rallies": [
+        {"name": "A", "start": {"x": 1.0, "z": 2.0, "yaw": 0.5}, "finish": {"x": 3.0, "z": 4.0}},
+        {"name": "B", "start": {"x": 9.0, "z": 9.0}, "finish": {"x": 8.0, "z": 8.0}}]});
+    let seeds = [7, 3];
+    let lines = game::world::rally_lines(&level, "A", &seeds);
+    assert_eq!(lines.len(), 2);
+    assert_eq!((lines[0].1, lines[0].2, lines[0].3), (1.0, 2.0, 0.5));
+    assert_eq!((lines[1].1, lines[1].2, lines[1].3), (3.0, 4.0, 0.0));
+    assert!(lines.iter().all(|l| seeds.contains(&l.0)));
+    assert!(game::world::rally_lines(&level, "", &seeds).is_empty());
+    assert!(game::world::rally_lines(&level, "A", &[]).is_empty());
+}
+
+#[test]
+fn line_labels_turn_with_the_line_and_face_along_their_own_z() {
+    let texts = serde_json::json!([
+        {"text": "HI", "color": "#f00", "w": 2.0, "h": 0.5, "p": [1.0, 3.0, 0.0], "q": [0.0, 0.0, 0.0, 1.0]},
+        {"text": "HI", "color": "#00ff80", "p": [0.0, 3.0, 0.0], "q": [0.0, 1.0, 0.0, 0.0]}]);
+    let l = rallies::line_labels(&texts, 10.0, 5.0, 20.0, std::f64::consts::FRAC_PI_2);
+    assert_eq!(l.len(), 2);
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+    assert!(near(l[0].pos[0], 10.0) && near(l[0].pos[1], 8.0) && near(l[0].pos[2], 19.0));
+    assert!(near(l[0].normal[0], 1.0) && near(l[0].normal[2], 0.0), "+z turned a quarter lands on +x");
+    assert!(near(l[1].normal[0], -1.0), "the back-to-back copy faces the other way");
+    assert_eq!(l[0].color, [1.0, 0.0, 0.0, 1.0]);
+    assert!(near(l[1].color[1], 1.0) && near(l[1].color[2], 128.0 / 255.0));
+}
+
+#[test]
+fn rally_names_list_the_level_rallies_in_order() {
+    let level = serde_json::json!({"rallies": [{"name": "A"}, {"name": "B"}, {}]});
+    assert_eq!(game::world::rally_names(&level), vec!["A".to_string(), "B".to_string()]);
+    assert!(game::world::rally_names(&serde_json::json!({})).is_empty());
+}
+
+#[test]
+fn shop_labels_come_from_shop_entries_only() {
+    let head = |kind: &str| json!({"kind": kind, "np": 0, "x": 4.0, "z": 6.0, "yaw": 0.0, "texts": [{"text": "OPEN", "p": [0.0, 3.0, 0.0], "q": [0.0, 0.0, 0.0, 1.0]}]});
+    let list = serde_json::to_vec(&json!([head("shop"), head("start_line"), head("shop")])).unwrap();
+    let mut bin = (list.len() as u32).to_le_bytes().to_vec();
+    bin.extend(list);
+    let l = game::world::shop_labels(&|_, _| 10.0, &bin).unwrap();
+    assert_eq!(l.len(), 2, "start lines are not shops");
+    assert_eq!(l[0].text, "OPEN");
+    assert!((l[0].pos[0] - 4.0).abs() < 1e-5 && (l[0].pos[1] - 13.0).abs() < 1e-5 && (l[0].pos[2] - 6.0).abs() < 1e-5);
+}

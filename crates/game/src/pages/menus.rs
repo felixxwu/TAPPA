@@ -38,7 +38,9 @@ pub enum Effect {
     Buy(StoreRow),
     Bindings(Value),
     StartDelivery { teleport: usize, delivery: usize },
+    StartDeliveryHere { teleport: usize, delivery: usize },
     PhotoMode,
+    Rally(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,10 +73,14 @@ pub struct Menus {
     pub store: Option<StoreModel>,
     pub remap: Remap,
     deliveries: Vec<Row>,
+    rallies: Vec<String>,
+    at_point: bool,
     capture: Option<(usize, usize)>,
     busy: Option<Busy>,
     busy_until: f64,
     garage: RestStopModel,
+    /// The engine page was opened from a shop's stock, so Back returns there.
+    engines_from_store: bool,
     keep_at: usize,
     pending: Option<usize>,
     popup: Option<(Page, ConfirmSpec)>,
@@ -87,7 +93,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { remap: Remap::default(), deliveries: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, pressed: None };
+        let mut m = Menus { remap: Remap::default(), deliveries: vec![], rallies: vec![], at_point: false, capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), engines_from_store: false, keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, pressed: None };
         m.refresh_binds();
         m
     }
@@ -96,6 +102,11 @@ impl Default for Menus {
 /// Whether a text field's caret is in the lit half of its blink.
 pub fn caret_visible(seconds: f64) -> bool {
     (seconds / 0.65) as u64 % 2 == 0
+}
+
+/// The wipe confirmation's body; the cloud line only when a cloud copy will also go.
+pub fn wipe_body(signed_in: bool) -> String {
+    if signed_in { format!("{}\n\n{}", settings::RESET_WARNING, settings::CLOUD_WIPE_NOTE) } else { settings::RESET_WARNING.into() }
 }
 
 fn notice(body: &str) -> ConfirmSpec {
@@ -122,6 +133,8 @@ impl Menus {
     }
 
     pub fn close(&mut self) {
+        self.at_point = false;
+        self.engines_from_store = false;
         self.pause.resume();
         self.popup = None;
         self.page = None;
@@ -151,7 +164,8 @@ impl Menus {
             }
             View::Deliveries => {
                 let jobs: Vec<_> = self.deliveries.iter().map(|r| r.job.clone()).collect();
-                deliveries::build(&mut self.tree, "All Delivery Jobs", &jobs, true)
+                let title = if self.at_point { "Delivery Jobs" } else { "All Delivery Jobs" };
+                deliveries::build(&mut self.tree, title, &jobs, !self.at_point)
             }
             View::Store => match &self.store {
                 Some(m) => store::build(&mut self.tree, m, self.keep_at),
@@ -225,9 +239,16 @@ impl Menus {
                 vec![]
             }
             View::Store => self.close_effects(),
+            View::Deliveries if self.at_point => self.close_effects(),
             View::Deliveries => {
                 self.pause.return_card = "Deliveries".into();
                 self.view = View::Pause;
+                self.show(None);
+                vec![]
+            }
+            View::Parts(rest_stop::View::Engines) if self.engines_from_store => {
+                self.engines_from_store = false;
+                self.view = View::Store;
                 self.show(None);
                 vec![]
             }
@@ -267,6 +288,10 @@ impl Menus {
             "wipe" => {
                 self.account.cmds.push(Cmd::Wipe);
                 return vec![Effect::WipeProgress];
+            }
+            "wipe_failed" => {
+                self.account.cmds.push(Cmd::Reboot);
+                return self.close_effects();
             }
             "later" => Cmd::Later,
             "use_cloud" => Cmd::UseCloud,
@@ -397,6 +422,7 @@ impl Menus {
                 vec![]
             }
             "Deliveries" => {
+                self.at_point = false;
                 self.view = View::Deliveries;
                 self.show(None);
                 vec![]
@@ -417,6 +443,7 @@ impl Menus {
                 vec![]
             }
             "Parts" => {
+                self.engines_from_store = false;
                 self.view = View::Parts(rest_stop::View::Shop);
                 self.show(None);
                 vec![]
@@ -484,9 +511,25 @@ impl Menus {
         self.show(None);
     }
 
+    /// A delivery point's job list is the page showing (no confirm popup over it).
+    pub fn service_up(&self) -> bool {
+        self.is_open() && self.view == View::Deliveries && self.at_point && self.popup.is_none()
+    }
+
+    /// The shop's stock page is the one showing (no confirm popup over it).
+    pub fn store_up(&self) -> bool {
+        self.is_open() && self.view == View::Store && self.popup.is_none()
+    }
+
     fn store_key(&mut self, key: &str) -> Vec<Effect> {
         if key == "back" {
             return self.back();
+        }
+        if key == "engine" {
+            self.engines_from_store = true;
+            self.view = View::Parts(rest_stop::View::Engines);
+            self.show(None);
+            return vec![];
         }
         let Some(i) = key.strip_prefix("buy:").and_then(|i| i.parse::<usize>().ok()) else { return vec![] };
         let Some(m) = &self.store else { return vec![] };
@@ -543,6 +586,21 @@ impl Menus {
         self.model.binds = REBINDABLE.iter().map(|(a, _)| [SLOT_KEYBOARD, SLOT_CONTROLLER].map(|s| describe(self.remap.current_event(*a, s)))).collect();
     }
 
+    /// Opens the jobs on offer at the delivery point the car has stopped at; picking one starts it there.
+    pub fn open_service(&mut self, rows: Vec<Row>) {
+        self.open();
+        self.deliveries = rows;
+        self.at_point = true;
+        self.view = View::Deliveries;
+        self.show(None);
+    }
+
+    /// Takes the level's rally names for the Dev page's rally button, and the one now showing ("" for none).
+    pub fn set_rallies(&mut self, names: Vec<String>, active: &str) {
+        self.rallies = names;
+        self.model.dev_rally = if active.is_empty() { "None".into() } else { active.to_string() };
+    }
+
     /// Takes the jobs the Deliveries page lists.
     pub fn set_deliveries(&mut self, rows: Vec<Row>) {
         self.deliveries = rows;
@@ -553,7 +611,8 @@ impl Menus {
             return self.back();
         }
         let Some(r) = key.strip_prefix("job:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| self.deliveries.get(i)) else { return vec![] };
-        let fx = Effect::StartDelivery { teleport: r.teleport, delivery: r.delivery };
+        let (teleport, delivery) = (r.teleport, r.delivery);
+        let fx = if self.at_point { Effect::StartDeliveryHere { teleport, delivery } } else { Effect::StartDelivery { teleport, delivery } };
         self.close();
         vec![fx]
     }
@@ -568,6 +627,21 @@ impl Menus {
         if self.busy.as_ref().is_some_and(|b| !b.showing()) && now >= self.busy_until {
             self.busy = None;
         }
+    }
+
+    /// Shows the failure notice; false (nothing shown) when another popup is already up, as `ConfirmPopup.open` refuses to stack.
+    pub fn show_wipe_failed(&mut self) -> bool {
+        if self.popup.is_some() {
+            return false;
+        }
+        self.open();
+        self.open_popup(super::account::wipe_failed());
+        true
+    }
+
+    /// Headline and detail for the cover: the wipe has its own words, other cloud calls a generic one.
+    pub fn busy_text(&self) -> (&'static str, &'static str) {
+        if self.model.account.wiping { ("Wiping your progress…", "Clearing your cloud save…") } else { ("Syncing your progress…", "") }
     }
 
     pub fn busy_visible(&self) -> bool {
@@ -603,8 +677,17 @@ impl Menus {
         }
         match key {
             "wipe" => {
-                self.open_popup(confirm::wipe_progress(settings::RESET_WARNING));
+                self.open_popup(confirm::wipe_progress(&wipe_body(self.model.account.signed_in)));
                 vec![]
+            }
+            "dev_rally" => {
+                let ids: Vec<&str> = std::iter::once("").chain(self.rallies.iter().map(String::as_str)).collect();
+                let now = if self.model.dev_rally == "None" { "" } else { self.model.dev_rally.as_str() };
+                let at = ids.iter().position(|r| *r == now).unwrap_or(0);
+                let next = ids[(at + 1) % ids.len()].to_string();
+                self.model.dev_rally = if next.is_empty() { "None".into() } else { next.clone() };
+                self.show(Some(key));
+                vec![Effect::Rally(next)]
             }
             "dev_teleport" => {
                 self.model.teleport_anywhere = !self.model.teleport_anywhere;
@@ -652,7 +735,9 @@ impl Menus {
     /// The widget under `p` (logical pixels) that can take the cursor, topmost first.
     fn hit(&self, p: [f32; 2]) -> Option<NodeId> {
         let root = self.top()?.root;
-        self.tree.descendants(root).into_iter().rev().find(|&i| nav::is_focusable(&self.tree, i) && self.tree.n(i).rect.contains(p))
+        let t = &self.tree;
+        let clipped = |i: NodeId| t.ancestors(i).any(|a| matches!(t.n(a).kind, Kind::Scroll { .. }) && !t.n(a).rect.contains(p));
+        t.descendants(root).into_iter().rev().find(|&i| nav::is_focusable(t, i) && t.on_screen(i) && t.n(i).rect.contains(p) && !clipped(i))
     }
 
     /// A press: starts a card drag on a card page, else puts the cursor on the widget under `p` (a slider also jumps to `p`).

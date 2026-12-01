@@ -3,14 +3,63 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rally game</title>
-<style>body{margin:0;background:#111;color:#ddd;font:14px monospace}pre{margin:16px;white-space:pre-wrap;word-break:break-all}</style>
+<title>TAPPA</title>
+<style>
+@font-face{font-family:"Jersey 10";src:url(data:font/ttf;base64,__JERSEY10_B64__) format("truetype")}
+body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;white-space:pre-wrap;word-break:break-all}
+#boot{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:18px;box-sizing:border-box;background:#000;color:#ebf2e6;font:18px/1 "Jersey 10",monospace;text-align:center}
+#boot[hidden]{display:none}
+#boot h1{margin:0 0 18px;font:inherit;font-size:36px;letter-spacing:4px;color:#f7cc21;text-shadow:2px 2px 0 #000}
+#boot .bar{width:min(360px,100%);height:18px;box-sizing:border-box;border:2px solid #ebf2e6;background:#1c241c;overflow:hidden}
+#boot .fill{height:100%;width:0;background:#54db5c}
+#boot.indeterminate .fill{width:30%;animation:boot-slide 1.2s linear infinite}
+@keyframes boot-slide{from{margin-left:-30%}to{margin-left:100%}}
+@media (prefers-reduced-motion:reduce){#boot.indeterminate .fill{animation:none;width:100%;opacity:.5}}
+#boot .file{min-height:18px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(235,242,230,.55)}
+#boot .err{color:#e34538;max-width:min(540px,100%);word-break:break-word}
+#boot button{font:inherit;color:#ebf2e6;background:#1c241c;border:2px solid #54db5c;padding:9px 18px;cursor:pointer}
+#boot button:hover,#boot button:focus-visible{background:#54db5c;color:#000;outline:none}
+</style>
 </head>
 <body>
+<div id="boot" role="status" aria-live="polite">
+  <h1>TAPPA</h1>
+  <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="fill"></div></div>
+  <div class="pct">Downloading files</div>
+  <div class="file"></div>
+  <div class="err" hidden></div>
+  <button type="button" hidden>Retry</button>
+</div>
 <canvas id="view" style="display:block;margin:16px;image-rendering:pixelated"></canvas>
 <pre id="out">loading</pre>
 <script type="module">
 import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe, run_replay, run_game } from './viewer.js';
+import { preload, serveFromCache } from './loader.js';
+
+// Where the built files live; the deploy script points this at the build-unique folder.
+const ROOT = './';
+
+const boot = document.getElementById('boot');
+const bootEl = (c) => boot.querySelector(c);
+const fmtMB = (n) => (n / 1048576).toFixed(1);
+function bootProgress(snap, url) {
+  boot.classList.toggle('indeterminate', snap.indeterminate);
+  bootEl('.fill').style.width = snap.indeterminate ? '' : Math.round(snap.fraction * 100) + '%';
+  bootEl('.bar').setAttribute('aria-valuenow', Math.round(snap.fraction * 100));
+  bootEl('.pct').textContent = snap.total ? `${Math.round(snap.fraction * 100)}%  ${fmtMB(snap.loaded)} / ${fmtMB(snap.total)} MB` : 'Downloading files';
+  if (url) bootEl('.file').textContent = url.split('/').slice(-2).join('/');
+}
+function bootFail(message, retry) {
+  boot.classList.remove('indeterminate');
+  bootEl('.pct').textContent = 'Could not load the game';
+  bootEl('.err').textContent = message;
+  bootEl('.err').hidden = false;
+  const b = bootEl('button');
+  b.hidden = false;
+  b.onclick = () => { b.hidden = true; bootEl('.err').hidden = true; retry(); };
+}
+// The game calls this once its first frame is ready.
+window.__gameReady = () => { boot.hidden = true; };
 
 const RealWorker = Worker;
 self.Worker = class extends RealWorker {
@@ -45,6 +94,30 @@ const name = query.get('check');
 const out = document.getElementById('out');
 try {
   if (!crossOriginIsolated) throw new Error('not cross-origin isolated (needs COOP/COEP)');
+  const assets = query.get('assets') || 'neutral';
+  const levels = query.get('levels') || 'levels';
+  const playing = !name && !query.get('replay');
+  if (!playing) boot.hidden = true;
+  else {
+    bootProgress({ total: 0, indeterminate: true });
+    new MutationObserver(() => { if (out.textContent) bootFail(out.textContent, () => location.reload()); }).observe(out, { childList: true, characterData: true, subtree: true });
+    const cache = new Map();
+    const abs = (u) => new URL(u, location.href).href;
+    let manifest = [];
+    try {
+      const r = await fetch(ROOT + 'preload.json', { cache: 'no-cache' });
+      if (r.ok) manifest = (await r.json()).files;
+    } catch (e) {}
+    const files = manifest.map((f) => ({
+      url: f.path === 'viewer_bg.wasm' ? abs(ROOT + f.path) : abs(f.path.replace(/^neutral\//, assets + '/').replace(/^levels\//, levels + '/')),
+      size: f.size,
+    }));
+    for (;;) {
+      try { await preload(files, cache, bootProgress); break; }
+      catch (e) { await new Promise((retry) => bootFail(String(e.message || e), retry)); }
+    }
+    serveFromCache(cache);
+  }
   console.log('stage: init');
   await init();
   console.log('stage: pool');
@@ -53,7 +126,7 @@ try {
   console.log('stage: run ' + name);
   if (query.get('replay')) {
     const until = Number(query.get('until') || 0) || (query.get('full') ? 0 : 1800);
-    const report = JSON.parse(await run_replay(query.get('assets') || 'neutral', query.get('levels') || 'levels', query.get('label') || (query.get('viewer') ? 'rust-viewer' : 'rust-game'), until, !!query.get('viewer')));
+    const report = JSON.parse(await run_replay(assets, levels, query.get('label') || (query.get('viewer') ? 'rust-viewer' : 'rust-game'), until, !!query.get('viewer')));
     window.__replay = report;
     out.textContent = 'replay done: ' + report.stats.frames + ' frames, busy p95 ' + report.stats.busy_p95_ms.toFixed(1) + ' ms';
   } else if (!name) {
@@ -62,7 +135,7 @@ try {
     view.style.cssText = 'display:block;position:fixed;inset:0;width:100vw;height:100vh;outline:none';
     out.style.cssText = 'position:fixed;left:0;top:0;margin:16px';
     out.textContent = '';
-    run_game(query.get('assets') || 'neutral', query.get('levels') || 'levels');
+    run_game(assets, levels);
     view.focus();
     view.addEventListener('pointerdown', () => view.focus());
     portraitGate(view);
@@ -75,6 +148,7 @@ try {
 } catch (e) {
   window.__check = { ok: false, detail: String(e && e.stack || e) };
   out.textContent = window.__check.detail;
+  if (!boot.hidden) bootFail(String(e && e.message || e), () => location.reload());
 }
 </script>
 </body>

@@ -1,4 +1,4 @@
-//! Draws the UI's quad list over the finished frame in one instanced draw: solid fills and glyphs from the font atlas.
+//! Draws the UI's quad list over the finished frame in one instanced draw: solid fills, glyphs from the font atlas, the minimap image, the speaker's portrait and the car preview strip.
 
 use ui::Quad;
 
@@ -6,6 +6,9 @@ pub struct UiPass {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     atlas_view: wgpu::TextureView,
+    image: wgpu::TextureView,
+    portrait: wgpu::TextureView,
+    preview: wgpu::TextureView,
     bind_group: wgpu::BindGroup,
     screen: wgpu::Buffer,
     instances: wgpu::Buffer,
@@ -71,11 +74,33 @@ impl UiPass {
                     },
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let atlas_view = atlas.create_view(&Default::default());
         let image = image_texture(device, queue, 1, 1, &[0, 0, 0, 0]);
-        let bind_group = make_bind_group(device, &layout, &screen, &atlas_view, &image);
+        let portrait = image_texture(device, queue, 1, 1, &[0, 0, 0, 0]);
+        let preview = image_texture(device, queue, 1, 1, &[0, 0, 0, 0]);
+        let bind_group = make_bind_group(device, &layout, &screen, &atlas_view, &image, &portrait, &preview);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("ui"), bind_group_layouts: &[&layout], push_constant_ranges: &[] });
         let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -107,13 +132,25 @@ impl UiPass {
             cache: None,
         });
         let capacity = 1024;
-        UiPass { pipeline, layout, atlas_view, bind_group, screen, instances: instance_buffer(device, capacity), capacity, count: 0 }
+        UiPass { pipeline, layout, atlas_view, image, portrait, preview, bind_group, screen, instances: instance_buffer(device, capacity), capacity, count: 0 }
     }
 
     /// The picture that `DrawList::image` quads show (the live minimap), `width` x `height` RGBA texels drawn at one texel per pixel.
     pub fn set_image(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
-        let image = image_texture(device, queue, width, height, rgba);
-        self.bind_group = make_bind_group(device, &self.layout, &self.screen, &self.atlas_view, &image);
+        self.image = image_texture(device, queue, width, height, rgba);
+        self.bind_group = make_bind_group(device, &self.layout, &self.screen, &self.atlas_view, &self.image, &self.portrait, &self.preview);
+    }
+
+    /// The picture that `DrawList::portrait` quads show (the character speaking), drawn at one texel per pixel.
+    pub fn set_portrait(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
+        self.portrait = image_texture(device, queue, width, height, rgba);
+        self.bind_group = make_bind_group(device, &self.layout, &self.screen, &self.atlas_view, &self.image, &self.portrait, &self.preview);
+    }
+
+    /// The strip of car pictures that `DrawList::preview` quads show, drawn into by `CarPreview` (rebind it whenever that strip is recreated).
+    pub fn set_preview(&mut self, device: &wgpu::Device, view: &wgpu::TextureView) {
+        self.preview = view.clone();
+        self.bind_group = make_bind_group(device, &self.layout, &self.screen, &self.atlas_view, &self.image, &self.portrait, &self.preview);
     }
 
     /// Uploads this frame's quads, laid out for a target of `logical` pixels.
@@ -168,7 +205,7 @@ fn image_texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height:
     tex.create_view(&Default::default())
 }
 
-fn make_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, screen: &wgpu::Buffer, atlas: &wgpu::TextureView, image: &wgpu::TextureView) -> wgpu::BindGroup {
+fn make_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, screen: &wgpu::Buffer, atlas: &wgpu::TextureView, image: &wgpu::TextureView, portrait: &wgpu::TextureView, preview: &wgpu::TextureView) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("ui"),
         layout,
@@ -176,6 +213,8 @@ fn make_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, screen
             wgpu::BindGroupEntry { binding: 0, resource: screen.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(atlas) },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(image) },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(portrait) },
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(preview) },
         ],
     })
 }

@@ -102,6 +102,8 @@ pub const BINDINGS: [(&str, &str, &str); 9] = [
 
 pub const DEV_MONEY_GRANT: i64 = 10000;
 
+pub const CLOUD_WIPE_NOTE: &str = "Your cloud save is cleared as well, so this will not come back on your other devices.";
+
 pub const RESET_WARNING: &str = "Start a brand new game. Your world, cars, parts, money and checkpoints are erased — on this device and, while you are signed in, in the cloud. This cannot be undone.";
 
 #[derive(Clone, Debug)]
@@ -135,6 +137,7 @@ pub struct AccountModel {
     pub code: String,
     pub message: String,
     pub busy: bool,
+    pub wiping: bool,
 }
 
 impl Default for SettingsModel {

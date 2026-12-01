@@ -7,7 +7,7 @@ pub mod stretch;
 pub mod text;
 pub mod theme;
 
-pub use draw::{paint, DrawList, Quad};
+pub use draw::{paint, DrawList, Quad, PREVIEW_CELLS, PREVIEW_PX};
 pub use layout::{Kind, Node, NodeId, Rect, Tree, Vec2};
 pub use nav::{Action, Nav, Opts, Outcome};
 pub use text::FontMetrics;

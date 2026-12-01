@@ -126,3 +126,87 @@ fn a_missing_or_invalid_pose_leaves_the_car_at_the_normal_spawn() {
         assert_eq!(stand(&g), spawn);
     }
 }
+
+#[test]
+fn a_fresh_profile_starts_in_the_default_car_and_a_saved_one_in_its_own() {
+    let store = Rc::new(MemStore::default());
+    let known = |id: &str| id == "starter" || id == "saved";
+    assert_eq!(persist(&store).starting_car(known, "starter").as_deref(), Some("starter"));
+    assert_eq!(persist(&store).starting_car(known, "gone"), None);
+    store.set("profile.json", &json!({"schema_version": 8, "settings": {"level_car": {"model_id": "saved"}}}).to_string()).unwrap();
+    assert_eq!(persist(&store).starting_car(known, "starter").as_deref(), Some("saved"));
+    store.set("profile.json", &json!({"schema_version": 8, "settings": {"level_car": {"model_id": "removed"}}}).to_string()).unwrap();
+    assert_eq!(persist(&store).starting_car(known, "starter").as_deref(), Some("starter"));
+}
+
+#[test]
+fn a_new_game_forgets_every_kind_of_progress_and_keeps_device_settings() {
+    let Some(mut g) = game() else { return };
+    let store = Rc::new(MemStore::default());
+    let mut p = persist(&store);
+    p.start(&mut g, "");
+    g.profile.money = 50;
+    g.profile.cars.push(json!("car_x"));
+    g.trace_state.done.push(json!("d1"));
+    g.systems.tutorial.intro_shown = true;
+    g.profile.set_setting("level_pose", json!({"level": "l", "x": 1.0, "z": 2.0, "yaw": 0.0}), 1.0);
+    g.profile.set_setting("level_map_seen", json!({"a": 1}), 1.0);
+    g.profile.set_setting("master_volume", json!(0.4), 1.0);
+    p.frame(&mut g, 10.0);
+    p.frame(&mut g, 12.0);
+
+    let _ = g.config.set("level_start_money", config::Value::Int(1234));
+    let _ = p.new_game(&mut g);
+    assert!(std::mem::take(&mut p.wiped));
+    assert_eq!(g.profile.money, 1234, "a wiped profile gets the same starting cash as a brand-new one");
+    assert!(g.profile.cars.is_empty());
+    assert!(g.trace_state.done.is_empty());
+    assert!(!g.systems.tutorial.intro_shown);
+
+    let saved: Value = serde_json::from_str(&store.get("profile.json").unwrap()).unwrap();
+    for k in ["level_money", "level_cars", "level_parts", "level_deliveries_done", "level_pose", "level_map_seen"] {
+        assert!(saved["settings"].get(k).is_none(), "{k} survived the wipe");
+    }
+    assert_eq!(saved["settings"]["master_volume"], 0.4);
+
+    let mut after = game().unwrap();
+    let _ = after.config.set("level_start_money", config::Value::Int(1234));
+    after.profile.money = 1234;
+    persist(&store).start(&mut after, "");
+    assert_eq!(after.profile.money, 1234);
+    assert!(after.profile.cars.is_empty());
+}
+
+#[test]
+fn a_signed_out_wipe_asks_for_a_reboot_once_the_cover_is_down() {
+    use game::pages::{account, menus::Menus};
+    let Some(mut g) = game() else { return };
+    let store = Rc::new(MemStore::default());
+    let mut p = persist(&store);
+    p.start(&mut g, "");
+    let mut m = Menus::default();
+    m.account.cmds.push(account::Cmd::Wipe);
+    for _ in 0..5 {
+        p.cloud.tick(&mut g.profile, 0.0);
+        account::drive(&mut m, &mut g, &mut p);
+    }
+    assert!(p.reboot);
+}
+
+#[test]
+fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
+    let (Some(mut a), Some(mut b)) = (game(), game()) else { return };
+    let store = Rc::new(MemStore::default());
+    let mut p = persist(&store);
+    p.start(&mut a, "");
+    a.set_rally("Pen Rhiw");
+    p.frame(&mut a, 10.0);
+    p.frame(&mut a, 12.0);
+    persist(&store).start(&mut b, "");
+    assert_eq!(b.trace_state.rally, "Pen Rhiw");
+
+    let _ = p.new_game(&mut a);
+    assert_eq!(a.trace_state.rally, "");
+    let saved: Value = serde_json::from_str(&store.get("profile.json").unwrap()).unwrap();
+    assert!(saved["settings"].get("level_rally").is_none());
+}

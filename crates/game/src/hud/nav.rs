@@ -1,10 +1,9 @@
 //! The sat nav while a delivery is on: the road route to the drop-off (for the minimap line) and the arrow over the next junction (`route_arrow.gd`).
 
 use super::map::V;
-use super::route_arrow::{ahead, corners, fill_triangle, needs_reroute, nearest_point, next_junction, project, BOB_M, EXIT_M, HEIGHT, SHOW_M};
+use super::route_arrow::{ahead, needs_reroute, nearest_point, next_junction, rows, BOB_M, EXIT_M, HEIGHT, SHOW_M};
 use crate::world_systems::deliveries;
 use crate::Game;
-use ui::DrawList;
 
 #[derive(Default)]
 pub struct Nav {
@@ -54,18 +53,9 @@ impl Nav {
         });
     }
 
-    /// Draws the arrow flattened onto the screen through the game's camera (it ignores buildings in front of it).
-    pub fn paint_arrow(&self, game: &Game, screen: V, out: &mut DrawList) {
-        let (Some((pos, dir)), Some(view)) = (self.arrow, game.view()) else { return };
-        let (b, o) = (&view.transform.basis, view.transform.origin);
-        let cols = [0, 1, 2].map(|i| [b.column(i).x, b.column(i).y, b.column(i).z]);
-        let tris = corners(pos, dir, [o.x, o.y, o.z]);
-        let pts: Vec<Option<V>> = tris.iter().map(|&p| project(cols, [o.x, o.y, o.z], view.fov, screen, p)).collect();
-        for t in pts.chunks(3) {
-            if let [Some(a), Some(b), Some(c)] = t {
-                fill_triangle(out, [*a, *b, *c], super::map::ROUTE);
-            }
-        }
+    /// Instance rows placing the 3D arrow for a camera at `eye`; the renderer draws it (`App` hands them to `World::set_arrow`).
+    pub fn arrow_rows(&self, eye: [f32; 3]) -> Option<[f32; 12]> {
+        self.arrow.map(|(pos, dir)| rows(pos, dir, eye))
     }
 
     pub fn has_arrow(&self) -> bool {

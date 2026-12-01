@@ -281,6 +281,7 @@ fn push(game: &mut Game, f: &Fielded) {
     car.tuning = physics::car::Tuning::from_json(&j);
     car.dcfg = physics::car::damage_config_from_json(&j);
     car.vehicle.mass = f.cfg.f64("mass") as f32;
+    game.systems.base_mass = car.vehicle.mass;
     let toe = car.damage.wheel_toe;
     car.damage.field(f.max_hp, f.max_hp, &toe);
 }
@@ -313,6 +314,7 @@ pub fn drive(game: &mut Game, id: &str) {
     let _ = game.config.set("level_car_id", C::Str(id.into()));
     game.profile.owned = Value::Null;
     start(game);
+    game.car.damage.engine_temp = 0.0;
 }
 
 pub fn toggle(game: &mut Game, index: usize) {

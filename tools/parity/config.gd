@@ -11,8 +11,13 @@ static func defaults() -> Dictionary:
 	return ParityOut.convert_value(GameConfig.new().snapshot_values())
 
 
-# A float written with just enough digits to read back as the same double (JSON.stringify keeps only 15).
+# A float written with just enough digits to read back as the same value: as a 32-bit float when it is one (0.7, not 0.699999988079071), else as the same double.
 static func exact(v: float) -> String:
+	if Vector2(v, 0.0).x == v:
+		for digits in range(1, 20):
+			var short := String.num(v, digits)
+			if Vector2(short.to_float(), 0.0).x == v:
+				return short if "." in short else short + ".0"
 	var s := str(v)
 	if s.to_float() == v:
 		return s if "." in s or "e" in s else s + ".0"
@@ -21,6 +26,16 @@ static func exact(v: float) -> String:
 		if s.to_float() == v:
 			return s
 	return s
+
+
+# Rewrites the long float tokens in JSON text (from JSON.stringify) to their shortest exact form.
+static func shorten(json: String) -> String:
+	var out := ""
+	var at := 0
+	for m in RegEx.create_from_string("-?\\d+\\.\\d{9,}(?:e-?\\d+)?").search_all(json):
+		out += json.substr(at, m.get_start() - at) + exact(m.get_string().to_float())
+		at = m.get_end()
+	return out + json.substr(at)
 
 
 # `inline_tables` writes dictionaries as TOML `{ k = v }`, otherwise as JSON objects.

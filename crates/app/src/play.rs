@@ -11,21 +11,23 @@ use crate::viewer::{self, Paths, World};
 use game::audio::Context;
 use game::input::actions::{Ev, Input};
 use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
-use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT, TOGGLE_MAP};
+use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, LOOK_LEFT, LOOK_RIGHT, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT, TOGGLE_MAP};
 use game::tick::TickInput;
 use game::Game;
-use platform::input::{DeviceEvent, PadButton, TouchKind};
+use platform::input::{Button, DeviceEvent, PadButton, TouchKind};
 use platform::window::{self, App, WindowConfig};
 use platform::lifecycle::Lifecycle;
 use platform::{Job, Workers};
 use render::present::Present;
 use render::Gpu;
-use std::collections::HashMap;
 use std::future::Future;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use terrain::planner::JobId;
 use terrain::Chunk;
+
+/// The finger id the forced-mouse stand-in uses; real touch ids are small.
+const MOUSE_FINGER: u64 = u64::MAX;
 use winit::window::Window;
 
 pub struct PlayOptions {
@@ -89,6 +91,12 @@ struct Player {
     window: Option<Arc<Window>>,
     gfx_rx: Option<Receiver<Result<(Gfx, Option<Sound>), String>>>,
     game_rx: Option<Receiver<Result<Game, String>>>,
+    /// The car model the physics and the renderer currently have, by catalogue id.
+    car_id: String,
+    car_rx: Option<(String, Receiver<Result<(render::car::CarSource, config::CarSetup), String>>)>,
+    /// The car picture being loaded for a menu card, and the ids that failed so they are not asked for again.
+    preview_rx: Option<(String, Receiver<Result<render::car::CarSource, String>>)>,
+    preview_failed: Vec<String>,
     gfx: Option<Gfx>,
     play: Option<Play>,
     sound: Option<Sound>,
@@ -96,7 +104,10 @@ struct Player {
     controls: Input,
     /// The `input_bindings` setting last handed to `controls`, to notice a rebind.
     bound: Option<serde_json::Value>,
-    touches: HashMap<u64, f32>,
+    last_mouse_x: Option<f32>,
+    mouse_pos: [f32; 2],
+    mouse_down: bool,
+    look_touch: Option<(u64, f32)>,
     jobs: Vec<Job<(JobId, Chunk)>>,
     frame_no: usize,
     last_ms: f64,
@@ -146,7 +157,7 @@ fn fail(e: &str) -> bool {
     false
 }
 
-async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>) -> Result<(Gfx, Option<Sound>), String> {
+async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>, car: Option<String>) -> Result<(Gfx, Option<Sound>), String> {
     #[cfg(not(target_arch = "wasm32"))]
     let target = wgpu::SurfaceTarget::Window(Box::new(window.clone()));
     #[cfg(target_arch = "wasm32")]
@@ -155,7 +166,7 @@ async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>) -> Result
         wgpu::SurfaceTarget::Canvas(window.canvas().ok_or("the window has no canvas")?)
     };
     let (gpu, surface) = Gpu::with_surface(target).await?;
-    let (inputs, shell) = platform::join2(viewer::load(&paths), Shell::load(&gpu, &paths.assets)).await;
+    let (inputs, shell) = platform::join2(viewer::load_car_as(&paths, car.as_deref()), Shell::load(&gpu, &paths.assets)).await;
     let inputs = inputs?;
     let mut world = World::new(&gpu, inputs, 0, 0)?;
     world.cam = cam;
@@ -164,6 +175,7 @@ async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>) -> Result
     world.fit_window((size.width.max(1), size.height.max(1)));
     let present = Present::new(&gpu.device, world.renderer.color_view(), format);
     let mut shell = shell?;
+    shell.attach_surface(&gpu, format);
     shell.begin_loading();
     let mut sound = Sound::open().ok();
     if let Some(s) = &mut sound {
@@ -174,7 +186,64 @@ async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>) -> Result
 }
 
 impl Player {
+    /// The car a session opens in: `--car`, else the saved one or the new-player starter (never the recording's); none when replaying inputs.
+    fn start_car(&self) -> Option<String> {
+        if self.opts.files.car.is_some() || self.opts.inputs.is_some() {
+            return self.opts.files.car.clone();
+        }
+        let known = |id: &str| config::Catalogue::authored().cars.iter().any(|c| c.get("id").and_then(|v| v.as_str()) == Some(id));
+        let default = config::Config::defaults().get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        self.persist.starting_car(known, &default)
+    }
+
+    /// Follows the game's chosen car (`level_car_id`): after a wipe, a first purchase or a cloud save with another car, loads that car's model and geometry and swaps both the drawn and the physics car.
+    fn sync_car(&mut self) {
+        let (Some(play), Some(gfx)) = (self.play.as_mut(), self.gfx.as_mut()) else { return };
+        let want = game::fitting::car_id(&play.game);
+        if let Some((id, rx)) = &self.car_rx {
+            let Ok(done) = rx.try_recv() else { return };
+            let id = id.clone();
+            self.car_rx = None;
+            self.car_id = id.clone();
+            match done {
+                Ok((src, setup)) if id == want => {
+                    if let Err(e) = gfx.world.set_car_source(src) {
+                        eprintln!("car {id}: {e}");
+                    }
+                    play.game.swap_car(&setup);
+                }
+                Ok(_) => {}
+                Err(e) => eprintln!("car {id}: {e}"),
+            }
+        } else if !want.is_empty() && want != self.car_id {
+            let (paths, files) = (self.opts.paths.clone(), self.opts.files.clone());
+            let id = want.clone();
+            self.car_rx = Some((want, later(async move { Ok((viewer::load_car_source(&paths, &id).await?, game_loop::load_setup(&files, &id).await?)) })));
+        }
+    }
+
+    /// Loads, one at a time, the cars the page on screen shows in 3D on its cards, and hands each to the shell.
+    fn sync_previews(&mut self) {
+        let Some(gfx) = self.gfx.as_mut() else { return };
+        if let Some((id, rx)) = &self.preview_rx {
+            let Ok(done) = rx.try_recv() else { return };
+            let id = id.clone();
+            self.preview_rx = None;
+            if let Err(e) = done.and_then(|src| gfx.shell.add_preview(&gfx.gpu, &id, &src)) {
+                eprintln!("car preview {id}: {e}");
+                self.preview_failed.push(id);
+            }
+        } else if let Some(id) = gfx.shell.missing_previews().into_iter().find(|id| !self.preview_failed.contains(id)) {
+            let paths = self.opts.paths.clone();
+            let want = id.clone();
+            self.preview_rx = Some((id, later(async move { viewer::load_car_source(&paths, &want).await })));
+        }
+    }
+
     fn start_play(&mut self, mut game: Game) {
+        if self.car_id.is_empty() {
+            self.car_id = game::fitting::car_id(&game);
+        }
         game.pose_feed = false;
         game.replay = None;
         // Web builds terrain inline: its small worker pool is kept for the sound mixer and music decoding.
@@ -194,6 +263,7 @@ impl Player {
                 .collect()
         });
         let gfx = self.gfx.as_mut().unwrap();
+        game.set_yard(gfx.world.yard().to_vec());
         gfx.world.settle_game(&gfx.gpu, &game);
         gfx.shell.end_loading();
         self.persist.start(&mut game, &platform::storage::take_page_query());
@@ -201,6 +271,7 @@ impl Player {
             self.persist.place_saved(&mut game);
         }
         self.persist.cloud.set_suspended(self.opts.inputs.is_some());
+        gfx.shell.touch.active = platform::input::touchscreen() || game.config.bool("mobile_controls_force");
         self.play = Some(Play { game, input: TickInput::default(), log: Vec::new(), replay });
     }
 
@@ -229,16 +300,54 @@ impl Player {
         Some(ev.clone())
     }
 
+    /// Routes one finger: on a control it drives that control, anywhere else it looks around, and it stays with whichever took it until it lifts.
+    fn touch(&mut self, id: u64, kind: TouchKind, window_pos: [f32; 2]) {
+        let (Some(gfx), Some(play)) = (self.gfx.as_mut(), self.play.as_mut()) else { return };
+        if play.game.paused {
+            gfx.shell.touch.clear();
+            self.look_touch = None;
+            return;
+        }
+        let pos = gfx.shell.logical(window_pos);
+        let looking = self.look_touch.is_some_and(|(l, _)| l == id);
+        match kind {
+            TouchKind::Down if gfx.shell.pause_button_hit(window_pos) => {}
+            TouchKind::Down if gfx.shell.touch.owns(pos) => gfx.shell.touch.press(id, pos),
+            TouchKind::Down if self.look_touch.is_none() => {
+                play.game.look_touch_pressed(id, false);
+                self.look_touch = Some((id, pos[0]));
+            }
+            TouchKind::Down => {}
+            TouchKind::Move if looking => {
+                let last = self.look_touch.replace((id, pos[0])).map_or(pos[0], |(_, x)| x);
+                play.game.look_touch_drag(id, (pos[0] - last) as f64);
+            }
+            TouchKind::Move => gfx.shell.touch.drag(id, pos),
+            TouchKind::Up | TouchKind::Cancel => {
+                if looking {
+                    play.game.look_touch_released(id);
+                    self.look_touch = None;
+                }
+                gfx.shell.touch.release(id);
+            }
+        }
+    }
+
     fn drive_input(&mut self) -> TickInput {
         let c = &self.controls;
-        let width = self.window.as_ref().map_or(1.0, |w| w.inner_size().width.max(1) as f32);
-        let side = |left: bool| self.touches.values().any(|x| if left { *x < width * 0.4 } else { *x > width * 0.6 }) as u8 as f32;
-        let two = self.touches.len() >= 2;
-        let throttle = c.strength(ACCELERATE).max(self.opts.autodrive as u8 as f32).max((!self.touches.is_empty() && !two) as u8 as f32);
-        let brake = c.strength(BRAKE_REVERSE).max(two as u8 as f32);
-        let left = c.strength(STEER_LEFT).max(side(true));
-        let right = c.strength(STEER_RIGHT).max(side(false));
-        let s = [throttle, brake, left, right, c.strength(HANDBRAKE), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS), 0.0, 0.0];
+        let t = match self.gfx.as_mut().map(|g| &mut g.shell.touch) {
+            Some(t) if t.active => {
+                let tilt = (t.scheme() == game::touch::SCHEME_TILT_GAS_BRAKE).then(platform::input::tilt).flatten();
+                t.update(tilt.map(|(b, g, a)| game::touch::gravity_from_orientation(b, g, a)))
+            }
+            _ => game::touch::Outputs::default(),
+        };
+        let on = |b: bool| b as u8 as f32;
+        let throttle = c.strength(ACCELERATE).max(on(self.opts.autodrive)).max(on(t.gas));
+        let brake = c.strength(BRAKE_REVERSE).max(on(t.brake));
+        let left = c.strength(STEER_LEFT).max((-t.steer).max(0.0));
+        let right = c.strength(STEER_RIGHT).max(t.steer.max(0.0));
+        let s = [throttle, brake, left, right, c.strength(HANDBRAKE), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS).max(on(t.nitrous)), 0.0, 0.0];
         let reset = self.controls.take_tick_edges().just_pressed(RESET_TO_ROAD);
         TickInput::pack(&s, if reset { &[8] } else { &[] })
     }
@@ -331,6 +440,21 @@ impl Player {
             println!("ticks {} speed {:.1} m/s at {:.1} {:.1} {:.1}", p.game.tick_no, v.linear_velocity.length(), v.transform.origin.x, v.transform.origin.y, v.transform.origin.z);
         }
     }
+
+    /// Touch controls show while the player is using touch, and give way to keyboard or pad (and drop any held finger).
+    fn touch_mode(&mut self, on: bool) {
+        if let Some(g) = &mut self.gfx {
+            if g.shell.touch.active && !on {
+                g.shell.touch.clear();
+            }
+            g.shell.touch.active = on;
+        }
+    }
+
+    /// `mobile_controls_force`: a left-click drag stands in for a finger, so the overlay can be tried on a desktop.
+    fn mouse_forced(&self) -> bool {
+        self.play.as_ref().is_some_and(|p| p.game.config.bool("mobile_controls_force"))
+    }
 }
 
 impl App for Player {
@@ -339,7 +463,7 @@ impl App for Player {
             return;
         }
         self.window = Some(window.clone());
-        self.gfx_rx = Some(later(setup(window, self.opts.paths.clone(), self.opts.cam.clone())));
+        self.gfx_rx = Some(later(setup(window, self.opts.paths.clone(), self.opts.cam.clone(), self.start_car())));
         self.start_ms = platform::now_ms();
         self.last_ms = self.start_ms;
     }
@@ -347,22 +471,40 @@ impl App for Player {
     fn input(&mut self, ev: DeviceEvent) {
         match &ev {
             DeviceEvent::Key { code, pressed } => {
+                self.touch_mode(false);
                 self.controls.key(code, *pressed);
                 if *pressed && code == "F9" {
                     self.snapshot = true;
                 }
             }
-            DeviceEvent::Touch { id, kind, x, .. } => {
-                if matches!(kind, TouchKind::Up | TouchKind::Cancel) {
-                    self.touches.remove(id);
-                } else {
-                    self.touches.insert(*id, *x);
+            DeviceEvent::Touch { id, kind, x, y } => {
+                self.touch_mode(true);
+                self.touch(*id, *kind, [*x, *y]);
+            }
+            DeviceEvent::MouseButton { button: Button::Left, pressed } => {
+                self.mouse_down = *pressed;
+                if self.mouse_forced() {
+                    self.touch_mode(true);
+                    self.touch(MOUSE_FINGER, if *pressed { TouchKind::Down } else { TouchKind::Up }, self.mouse_pos);
+                }
+            }
+            DeviceEvent::MouseMove { x, y } => {
+                self.mouse_pos = [*x, *y];
+                if self.mouse_down && self.mouse_forced() {
+                    self.touch(MOUSE_FINGER, TouchKind::Move, self.mouse_pos);
+                }
+                let dx = self.last_mouse_x.replace(*x).map_or(0.0, |last| (*x - last) as f64);
+                if let Some(p) = &mut self.play {
+                    p.game.look_mouse(dx, !cfg!(target_arch = "wasm32") || self.mouse_down);
                 }
             }
             DeviceEvent::PadButton { button: b @ (PadButton::LeftTrigger | PadButton::RightTrigger), pressed, .. } => {
                 self.controls.pad_axis(&format!("{b:?}"), *pressed as u8 as f32);
             }
-            DeviceEvent::PadButton { button, pressed, .. } => self.controls.pad_button(&format!("{button:?}"), *pressed),
+            DeviceEvent::PadButton { button, pressed, .. } => {
+                self.touch_mode(false);
+                self.controls.pad_button(&format!("{button:?}"), *pressed);
+            }
             DeviceEvent::PadAxis { axis, value, .. } => self.controls.pad_axis(&format!("{axis:?}"), *value),
             _ => {}
         }
@@ -375,6 +517,9 @@ impl App for Player {
     fn lifecycle(&mut self, ev: Lifecycle) {
         if matches!(ev, Lifecycle::Resumed | Lifecycle::Shown) {
             self.persist.cloud.resume();
+        }
+        if let (true, Some(g)) = (ev.should_flush(), &mut self.gfx) {
+            g.shell.touch.clear();
         }
         if let (true, Some(p)) = (ev.should_flush(), &mut self.play) {
             self.persist.flush(&mut p.game, platform::now_ms() / 1000.0);
@@ -406,6 +551,9 @@ impl App for Player {
         }
         self.sync_bindings();
         let input = self.drive_input();
+        if let Some(p) = &mut self.play {
+            p.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
+        }
         let edges = self.controls.take_frame_edges();
         let Some(gfx) = self.gfx.as_mut() else { return true };
         let now = platform::now_ms();
@@ -419,13 +567,11 @@ impl App for Player {
             gfx.shell.prepare(&gfx.gpu, None, gfx.world.size, dt as f32, seconds);
             let shell = &gfx.shell;
             present::frame(&gfx.gpu, &mut gfx.world, None, target, 0, seconds, &mut |p| shell.draw(p));
+            platform::signal_ready();
             self.frame_no += 1;
             if self.frame_no >= 2 && self.game_rx.is_none() {
                 let mut files = self.opts.files.clone();
-                let known = |id: &String| config::Catalogue::authored().cars.iter().any(|c| c.get("id").and_then(|v| v.as_str()) == Some(id.as_str()));
-                if files.car.is_none() && self.opts.inputs.is_none() {
-                    files.car = self.persist.saved_car().filter(known);
-                }
+                files.car = self.start_car();
                 self.game_rx = Some(later(async move { game_loop::load_game(&files).await }));
             }
             match self.game_rx.as_ref().map(|rx| rx.try_recv()) {
@@ -452,6 +598,10 @@ impl App for Player {
         let mut draw_ms = 0.0;
         game_loop::run_frame(&mut self.clock, dt, play, &mut |s| {
             gfx.shell.prepare(&gfx.gpu, s.game(), size, dt as f32, seconds);
+            gfx.world.set_arrow(s.game().and_then(|g| gfx.shell.arrow_rows(g)));
+            if let Some(g) = s.game() {
+                gfx.shell.sync_signs(g, &mut gfx.world);
+            }
             let shell = &gfx.shell;
             let at = platform::now_ms();
             present::frame(&gfx.gpu, &mut gfx.world, s.game(), target, s.tick_no(), seconds, &mut |p| shell.draw(p));
@@ -472,6 +622,16 @@ impl App for Player {
         }
         self.persist.frame(&mut play.game, now / 1000.0);
         gfx.shell.drive_cloud(&mut play.game, &mut self.persist);
+        if std::mem::take(&mut self.persist.reboot) {
+            self.persist.flush(&mut play.game, now / 1000.0);
+            self.play = None;
+            self.game_rx = None;
+            self.jobs.clear();
+            gfx.shell.reboot();
+            return true;
+        }
+        self.sync_car();
+        self.sync_previews();
         self.pump_streaming();
         if std::mem::take(&mut self.snapshot) {
             self.save_snapshot();
@@ -495,13 +655,20 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         window: None,
         gfx_rx: None,
         game_rx: None,
+        car_id: String::new(),
+        car_rx: None,
+        preview_rx: None,
+        preview_failed: vec![],
         gfx: None,
         play: None,
         sound: None,
         clock: Clock::default(),
         controls: Input::new(&Remap::default()),
         bound: None,
-        touches: HashMap::new(),
+        mouse_pos: [0.0; 2],
+        last_mouse_x: None,
+        mouse_down: false,
+        look_touch: None,
         jobs: Vec::new(),
         frame_no: 0,
         last_ms: 0.0,

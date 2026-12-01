@@ -39,6 +39,27 @@ pub struct Row {
     pub delivery: usize,
 }
 
+/// The jobs not yet done at teleport point `at` alone, in the level's order.
+pub fn rows_at(game: &mut Game, at: usize) -> Vec<Row> {
+    let Some(t) = game.level.as_ref().and_then(|l| l.json["teleports"].get(at).cloned()) else { return vec![] };
+    let driving = game.trace_state.delivery["key"].clone();
+    let mut out = vec![];
+    for (di, m) in t["deliveries"].as_array().into_iter().flatten().enumerate() {
+        let k = key(&t, m);
+        if game.trace_state.done.iter().any(|d| d.as_str() == Some(&k)) {
+            continue;
+        }
+        let info = game.delivery_info(&t, m);
+        let job = Job { key: format!("job:{}", out.len()), cargo: info["cargo"].as_str().unwrap_or("").into(), pay: info["pay"].as_i64().unwrap_or(0), km: info["km"].as_f64().unwrap_or(0.0) as f32, kg: info["kg"].as_f64().unwrap_or(0.0) as i64, driving: driving.as_str() == Some(&k) };
+        out.push(Row { job, teleport: at, delivery: di });
+    }
+    out.sort_by(|a, b| a.job.km.total_cmp(&b.job.km));
+    for (i, r) in out.iter_mut().enumerate() {
+        r.job.key = format!("job:{i}");
+    }
+    out
+}
+
 /// The jobs not yet done from the teleport points found so far; those ending at a point not found yet come first, shortest first.
 pub fn rows(game: &mut Game, disc: &Discovery) -> Vec<Row> {
     let Some(points) = game.level.as_ref().and_then(|l| l.json["teleports"].as_array().cloned()) else { return vec![] };

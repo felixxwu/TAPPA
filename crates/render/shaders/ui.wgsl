@@ -6,6 +6,8 @@ struct Screen {
 @group(0) @binding(0) var<uniform> screen: Screen;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var image: texture_2d<f32>;
+@group(0) @binding(3) var portrait: texture_2d<f32>;
+@group(0) @binding(4) var preview: texture_2d<f32>;
 
 struct VIn {
     @builtin(vertex_index) vi: u32,
@@ -27,14 +29,23 @@ fn vs(v: VIn) -> VOut {
     let corner = vec2<f32>(f32(v.vi & 1u), f32(v.vi >> 1u));
     let p = v.rect.xy + corner * v.rect.zw;
     let ndc = vec2<f32>(p.x / screen.size.x * 2.0 - 1.0, 1.0 - p.y / screen.size.y * 2.0);
-    // mode 0 glyph, 1 solid fill (uv.x == -1), 2 the image (uv.x <= -2), whose texels are read at the quad's own pixels.
-    let mode = select(select(0.0, 1.0, v.uv.x < 0.0), 2.0, v.uv.x <= -2.0);
-    return VOut(vec4<f32>(ndc, 0.0, 1.0), select(v.uv.xy + corner * v.uv.zw, corner * v.rect.zw, mode > 1.5), v.color, mode);
+    // mode 0 glyph, 1 solid fill (uv.x == -1), 2 the image (uv.x <= -2), 3 the portrait (uv.x <= -3) and 4 a car preview cell (uv.x <= -4), whose texels are read at the quad's own pixels (a cell's start x is uv.y).
+    let mode = select(select(select(select(0.0, 1.0, v.uv.x < 0.0), 2.0, v.uv.x <= -2.0), 3.0, v.uv.x <= -3.0), 4.0, v.uv.x <= -4.0);
+    let own = corner * v.rect.zw + select(vec2<f32>(0.0), vec2<f32>(v.uv.y, 0.0), mode > 3.5);
+    return VOut(vec4<f32>(ndc, 0.0, 1.0), select(v.uv.xy + corner * v.uv.zw, own, mode > 1.5), v.color, mode);
 }
 
 // Glyphs read the 18 px atlas's coverage at the nearest texel, so a scaled glyph stays a crisp pixel font.
 @fragment
 fn fs(v: VOut) -> @location(0) vec4<f32> {
+    if v.mode > 3.5 {
+        let dims = vec2<i32>(textureDimensions(preview));
+        return textureLoad(preview, clamp(vec2<i32>(floor(v.uv)), vec2<i32>(0), dims - 1), 0) * v.color;
+    }
+    if v.mode > 2.5 {
+        let dims = vec2<i32>(textureDimensions(portrait));
+        return textureLoad(portrait, clamp(vec2<i32>(floor(v.uv)), vec2<i32>(0), dims - 1), 0) * v.color;
+    }
     if v.mode > 1.5 {
         let dims = vec2<i32>(textureDimensions(image));
         return textureLoad(image, clamp(vec2<i32>(floor(v.uv)), vec2<i32>(0), dims - 1), 0) * v.color;

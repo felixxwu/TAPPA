@@ -310,6 +310,91 @@ mod menus {
     }
 
     #[test]
+    fn wipe_progress_asks_first_and_only_the_second_button_wipes() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "reset");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "wipe");
+        assert!(m.press(Nav::Accept).is_empty(), "the button only opens the confirmation");
+        assert!(m.account.cmds.is_empty());
+        laid_out(&mut m, &font);
+        assert!(m.press(Nav::Accept).is_empty(), "the default answer is Cancel");
+        assert!(m.account.cmds.is_empty());
+        laid_out(&mut m, &font);
+        focus(&mut m, "wipe");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        m.press(Nav::Right);
+        assert_eq!(m.press(Nav::Accept), vec![Effect::WipeProgress]);
+        assert_eq!(m.account.cmds.len(), 1);
+    }
+
+    #[test]
+    fn the_dev_rally_button_steps_through_none_and_each_rally() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.model.dev = true;
+        m.set_rallies(vec!["A".into(), "B".into()], "");
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "dev");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        let mut seen = vec![];
+        for _ in 0..3 {
+            focus(&mut m, "dev_rally");
+            seen.push(m.press(Nav::Accept));
+            laid_out(&mut m, &font);
+        }
+        assert_eq!(seen, vec![vec![Effect::Rally("A".into())], vec![Effect::Rally("B".into())], vec![Effect::Rally(String::new())]]);
+        assert_eq!(m.model.dev_rally, "None");
+    }
+
+    #[test]
+    fn the_wipe_confirmation_mentions_the_cloud_only_when_signed_in() {
+        use game::pages::menus::wipe_body;
+        assert!(wipe_body(true).contains(game::pages::settings::CLOUD_WIPE_NOTE));
+        assert!(!wipe_body(false).contains(game::pages::settings::CLOUD_WIPE_NOTE));
+    }
+
+    #[test]
+    fn a_failed_cloud_wipe_pops_a_notice_that_closes_the_menu_by_keyboard() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        assert!(m.show_wipe_failed());
+        laid_out(&mut m, &font);
+        assert!(m.is_open());
+        m.press(Nav::Accept);
+        assert!(!m.is_open());
+        assert!(matches!(m.account.cmds.as_slice(), [game::pages::account::Cmd::Reboot]));
+    }
+
+    #[test]
+    fn a_failed_cloud_wipe_leaves_an_open_popup_alone() {
+        let mut m = Menus::default();
+        assert!(m.show_wipe_failed());
+        assert!(!m.show_wipe_failed());
+    }
+
+    #[test]
+    fn the_cover_says_the_cloud_is_being_cleared_while_wiping() {
+        let mut m = Menus::default();
+        let generic = m.busy_text();
+        m.model.account.wiping = true;
+        assert_ne!(m.busy_text(), generic);
+    }
+
+    #[test]
     fn a_popup_takes_the_presses_until_it_is_answered() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();
@@ -324,6 +409,29 @@ mod menus {
         laid_out(&mut m, &font);
         assert!(m.is_open());
         assert!(m.page.as_ref().unwrap().node("Resume").is_some());
+    }
+
+    #[test]
+    fn a_click_lands_on_the_popup_button_and_never_on_the_page_under_it() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        let under = m.tree.n(m.page.as_ref().unwrap().node("Resume").unwrap()).rect.center();
+        m.show_notice("Not yet");
+        laid_out(&mut m, &font);
+        let popup = *m.roots().last().unwrap();
+        let button = m.tree.descendants(popup).into_iter().find(|&i| matches!(m.tree.n(i).kind, ui::layout::Kind::Button { .. })).unwrap();
+        let r = m.tree.n(button).rect;
+        let corner = [r.x + 1.0, r.bottom() - 1.0];
+
+        m.pointer_down(under);
+        assert!(m.pointer_up(under).is_empty());
+        assert_eq!(m.roots().len(), 2);
+
+        m.pointer_down(corner);
+        m.pointer_up(corner);
+        assert_eq!(m.roots().len(), 1);
     }
 
     #[test]
@@ -443,6 +551,22 @@ mod menus {
     }
 
     #[test]
+    fn a_delivery_point_page_starts_the_job_in_place_and_back_resumes() {
+        use game::pages::deliveries::{Job, Row};
+        let Some(font) = font() else { return };
+        let job = Job { key: "job:0".into(), cargo: "Timber".into(), pay: 100, km: 1.0, kg: 10, driving: false };
+        let mut m = Menus::default();
+        m.open_service(vec![Row { job, teleport: 3, delivery: 1 }]);
+        laid_out(&mut m, &font);
+        focus(&mut m, "job:0");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::StartDeliveryHere { teleport: 3, delivery: 1 }]);
+        assert!(!m.is_open());
+        m.open_service(vec![]);
+        m.press(Nav::Back);
+        assert!(!m.is_open(), "Back leaves the point's page for the game, not the pause menu");
+    }
+
+    #[test]
     fn photo_mode_row_closes_the_menu_and_asks_the_host() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();
@@ -505,6 +629,16 @@ mod store_tests {
     }
 
     #[test]
+    fn the_stock_page_is_up_until_a_popup_or_back_covers_it() {
+        let mut menus = Menus::default();
+        assert!(!menus.store_up());
+        menus.open_store(StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![] });
+        assert!(menus.store_up());
+        menus.close();
+        assert!(!menus.store_up());
+    }
+
+    #[test]
     fn buying_a_part_spends_money_and_unlocks_it_for_the_car() {
         let mut p = profile(1000);
         assert!(store::buy(&mut p, &row(Item::Part, "p1", 400), "c"));
@@ -541,6 +675,43 @@ mod store_tests {
         assert_eq!(m.rows.len(), 2);
         assert!(m.rows[0].owned && m.rows[0].driving && !m.rows[1].owned);
         assert!(store::model(&level, 1, &p, "a", &known).is_none());
+    }
+
+    #[test]
+    fn an_engine_swap_stock_item_becomes_a_free_row_that_is_never_bought() {
+        let level = json!({"shops": [{"name": "S", "stock": [{"engine_swap": true, "price": 0}]}]});
+        let p = profile(9);
+        let m = store::model(&level, 0, &p, "a", &|id: &str| Some(id.to_string())).unwrap();
+        assert_eq!(m.rows.len(), 1);
+        assert_eq!(m.rows[0].item, Item::EngineSwap);
+        let mut p = profile(100);
+        assert!(!store::buy(&mut p, &m.rows[0], "a"));
+        assert_eq!(p.money, 100);
+        assert_eq!(store::spec(&m, 0).entries[0].key, "engine");
+    }
+
+    #[test]
+    fn the_engine_card_opens_the_engine_page_and_back_returns_to_the_stock() {
+        let Some(font) = font() else { return };
+        let lay = |menus: &mut Menus| {
+            for r in menus.roots() {
+                menus.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+            }
+            menus.update();
+        };
+        let mut menus = Menus::default();
+        let mut e = row(Item::EngineSwap, "", 0);
+        e.name = "Engine swap".into();
+        menus.open_store(StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![e] });
+        lay(&mut menus);
+        assert!(menus.press(Action::Accept).is_empty());
+        assert!(!menus.store_up(), "the engine page replaced the stock");
+        lay(&mut menus);
+        assert!(menus.press(Action::Back).is_empty());
+        assert!(menus.store_up(), "Back returns to the shop, not out of the menus");
+        lay(&mut menus);
+        menus.press(Action::Back);
+        assert!(!menus.is_open());
     }
 
     #[test]
@@ -587,5 +758,42 @@ mod store_tests {
         assert!(menus.page.as_ref().unwrap().node("view:upgrades").is_some(), "the parts shop is up");
         menus.press(Action::Back);
         assert!(menus.page.as_ref().unwrap().node("Parts").is_some(), "Back is the pause menu again");
+    }
+}
+
+mod car_cards {
+    use game::pages::common::{card_page, CardSpec, Entry};
+    use ui::layout::Kind;
+    use ui::Tree;
+
+    #[test]
+    fn a_card_with_a_car_shows_a_preview_of_it_and_the_others_keep_their_icon() {
+        let mut tree = Tree::default();
+        let spec = CardSpec { title: "T".into(), entries: vec![Entry::new("a", "A").car("x1"), Entry::new("b", "B").icon("generic")], ..Default::default() };
+        let page = card_page(&mut tree, &spec);
+        let kinds: Vec<_> = tree.descendants(page.root).into_iter().map(|i| tree.n(i).kind.clone()).collect();
+        let previews: Vec<_> = kinds.iter().filter_map(|k| if let Kind::CarPreview { id } = k { Some(id.as_str()) } else { None }).collect();
+        assert_eq!(previews, vec!["x1"]);
+        assert_eq!(page.keys.len(), 2);
+    }
+}
+
+#[test]
+fn every_card_icon_file_is_packed_and_tires_and_kits_resolve_to_one() {
+    use game::pages::common::CARD_ICONS;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../icons/cards");
+    let Ok(read) = std::fs::read_dir(&dir) else { return };
+    for f in read.flatten() {
+        let name = f.file_name().to_string_lossy().to_string();
+        if let Some(stem) = name.strip_suffix(".png") {
+            assert!(CARD_ICONS.contains(&stem), "icons/cards/{name} is not in CARD_ICONS, so it would draw blank");
+        }
+    }
+    for name in CARD_ICONS {
+        assert!(dir.join(format!("{name}.png")).exists(), "CARD_ICONS names {name} but icons/cards has no such png");
+    }
+    for id in ["tire:any", "drivetrain:1"] {
+        let icon = game::pages::store::part_icon(id);
+        assert!(CARD_ICONS.contains(&icon), "{id} -> {icon}");
     }
 }

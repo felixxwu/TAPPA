@@ -91,7 +91,8 @@ impl Sound {
         for c in game.audio.take_commands() {
             self.handle.send(c);
         }
-        if let Some(f) = game.audio.take_engine_frame() {
+        if let Some(mut f) = game.audio.take_engine_frame() {
+            f.silent |= ctx.menu_open;
             self.handle.publish(&f);
         }
     }

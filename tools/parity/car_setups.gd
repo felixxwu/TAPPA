@@ -21,7 +21,7 @@ static func export(dir: String) -> void:
 		await tree.physics_frame
 		var setup := ParityOut.new(out, car, null).setup_of(car.drivetrain)
 		var f := FileAccess.open(out.path_join("%s.json" % cars[i]["id"]), FileAccess.WRITE)
-		f.store_string(JSON.stringify(ParityOut.convert_value(setup), "", true, true))
+		f.store_string(load("res://tools/parity/config.gd").shorten(JSON.stringify(ParityOut.convert_value(setup), "", true, true)))
 		f.close()
 		scene.free()
 	config_node.reset()

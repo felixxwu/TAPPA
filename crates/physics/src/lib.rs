@@ -242,6 +242,16 @@ impl Shape {
         assert!(!p.is_null(), "Jolt rejected the hull");
         Shape(p)
     }
+    /// A concave triangle mesh, like Godot's `ConcavePolygonShape3D`; `tris` is three points per triangle, `None` with no triangles.
+    pub fn triangle_mesh(tris: &[[f32; 3]]) -> Option<Shape> {
+        if tris.len() < 3 {
+            return None;
+        }
+        let flat: Vec<f32> = tris.iter().flatten().copied().collect();
+        let p = unsafe { sys::shape_triangle_mesh(flat.as_ptr(), (tris.len() / 3) as u32) };
+        assert!(!p.is_null(), "Jolt rejected the mesh");
+        Some(Shape(p))
+    }
     /// Boxes placed in one body; each reports its `id` in contacts. Needs at least one.
     pub fn compound_boxes(boxes: &[BoxPart]) -> Shape {
         let half: Vec<f32> = boxes.iter().flat_map(|b| b.half).collect();

@@ -83,7 +83,8 @@ impl Present {
         });
     }
 
-    pub fn draw(&self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
+    /// Blits the frame to `target`, then lets `ui` draw in the same pass at the target's own pixels, so UI text lands on whole device pixels instead of being stretched with the scene.
+    pub fn draw(&self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, ui: &mut dyn FnMut(&mut wgpu::RenderPass<'_>)) {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("present"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -98,5 +99,6 @@ impl Present {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.draw(0..3, 0..1);
+        ui(&mut pass);
     }
 }

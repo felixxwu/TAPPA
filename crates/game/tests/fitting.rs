@@ -131,3 +131,15 @@ fn a_part_the_car_already_has_is_blocked_with_a_reason() {
     assert_eq!(fitting::block_reason(&g.catalogue, &json!({"model_id": id, "parts": []}), &json!({"id": "abs"})), "Already has ABS");
     assert!(fitting::parts_for(&g.catalogue, &id).iter().all(|p| p["id"] != "abs"));
 }
+
+#[test]
+fn swapping_the_car_keeps_it_in_place_and_replaces_the_body() {
+    let Some(mut g) = game() else { return };
+    let template: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json").unwrap()).unwrap()).unwrap();
+    let setup = config::CarSetup { id: fitting::car_id(&g), wheelbase: 2.5, engine_pos: 0.5, name: "x".into(), max_hp: None, drive_mode: 0, config: config::Config::defaults(), weather_grip: vec![], wheels: template["wheels"].clone(), body: template["body"].clone() };
+    let (old_id, at) = (g.car.id, g.car.vehicle.transform.origin);
+    g.swap_car(&setup);
+    assert_ne!(g.car.id, old_id);
+    assert!((g.car.vehicle.transform.origin - at).length() < 1e-3);
+    assert!(g.car.vehicle.mass > 0.0);
+}

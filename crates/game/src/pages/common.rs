@@ -145,6 +145,12 @@ fn card_alpha(selected: bool) -> f32 {
 }
 
 /// Three lines of body text, the fixed header slot every card page reserves so its cards sit at the same height.
+/// Every `icons/cards/*.png` a card can name (`Entry::icon`); the app packs each into the font atlas, so one missing here draws nothing.
+pub const CARD_ICONS: [&str; 30] = [
+    "aero", "brakes", "car", "delivery", "drivetrain", "engine_swap", "gearbox", "generic", "lightweight", "map", "new_run", "nitrous", "parts", "photo", "quit", "radiator", "region", "reset_road", "rest_stop",
+    "resume_run", "rollcage", "settings", "shop", "stash", "stats", "supercharger", "tire", "travel", "tune", "turbo",
+];
+
 /// `CardUI.CARD_ICON_INSET`: how far the icon sits in from the art slot's edges.
 /// Godot's card scroll view is a little taller than the cards (room for its scrollbar), so the cards sit this far in.
 const CARD_VIEW_PAD: f32 = 4.0;
@@ -215,6 +221,8 @@ pub struct Entry {
     pub dim_extra: bool,
     /// An `icons/cards/` name drawn in the card's art slot (`generic` when empty).
     pub icon: String,
+    /// A catalogue car id shown spinning in 3D in the art slot instead of the icon (`CardUI`'s `car` entry key).
+    pub car: String,
 }
 
 impl Entry {
@@ -231,6 +239,10 @@ impl Entry {
     }
     pub fn icon(mut self, s: &str) -> Entry {
         self.icon = s.into();
+        self
+    }
+    pub fn car(mut self, id: &str) -> Entry {
+        self.car = id.into();
         self
     }
     pub fn extra(mut self, s: &str, dim: bool) -> Entry {
@@ -285,7 +297,8 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
         let col = tree.add(Some(card), Kind::VBox { sep: CARD_COL_SEP });
         let art = tree.add(Some(col), Kind::Control);
         tree.m(art).min = [0.0, 124.0];
-        let icon = tree.add(Some(art), Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } });
+        let kind = if e.car.is_empty() { Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } } } else { Kind::CarPreview { id: e.car.clone() } };
+        let icon = tree.add(Some(art), kind);
         tree.m(icon).anchors = [CARD_ICON_INSET, CARD_ICON_INSET * 0.8, 1.0 - CARD_ICON_INSET, 1.0 - CARD_ICON_INSET * 0.8];
         let b = tree.add(Some(col), Kind::Button { text: theme::caps(&e.title), disabled: false, mult: theme::TITLE });
         tree.m(b).wrap_text = true;

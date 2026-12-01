@@ -172,7 +172,42 @@ impl Game {
             nitrous_delivering: car.drivetrain.engine.nitrous_delivering,
             wheelspin_excess: Some(car.drivetrain.drive_wheelspin_excess()),
         };
-        chase.tick(&target, LookInput { stick: 0.0, current: cameras.mode() == Mode::Chase }, 1.0 / 60.0);
+        chase.tick(&target, LookInput { stick: self.look_stick as f64, current: cameras.mode() == Mode::Chase }, 1.0 / 60.0);
+    }
+
+    /// Mouse motion of `dx` pixels swivels the chase camera; `may_look` is false when the pointer is not captured (web without a drag).
+    pub fn look_mouse(&mut self, dx: f64, may_look: bool) {
+        let current = self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Chase);
+        if let Some(chase) = self.chase.as_mut() {
+            chase.mouse_motion(dx, may_look && !self.paused, current);
+        }
+    }
+
+    fn chase_current(&self) -> bool {
+        self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Chase)
+    }
+
+    /// A finger went down; `on_controls` is true when it landed on something that drives the car, so it cannot look.
+    pub fn look_touch_pressed(&mut self, id: u64, on_controls: bool) {
+        let current = self.chase_current();
+        if let Some(chase) = self.chase.as_mut() {
+            chase.touch_pressed(id as i32, on_controls || self.paused, current);
+        }
+    }
+
+    pub fn look_touch_released(&mut self, id: u64) {
+        let current = self.chase_current();
+        if let Some(chase) = self.chase.as_mut() {
+            chase.touch_released(id as i32, current);
+        }
+    }
+
+    /// A look finger moved `dx` pixels.
+    pub fn look_touch_drag(&mut self, id: u64, dx: f64) {
+        let current = self.chase_current();
+        if let Some(chase) = self.chase.as_mut() {
+            chase.touch_drag(id as i32, dx, current && !self.paused);
+        }
     }
 
     /// The camera the player sees through, after this tick; `None` for a game made without cameras.
@@ -209,6 +244,7 @@ impl Game {
     fn node_level_weather(&mut self) {
         if self.level.is_some() {
             self.tick_weather();
+            self.sync_yard();
         }
     }
 
@@ -236,7 +272,7 @@ impl ActHost for Game {
     }
 
     fn set_rally(&mut self, name: &str) {
-        self.trace_state.rally = name.to_string();
+        Game::set_rally(self, name);
     }
 
     fn set_money(&mut self, amount: i64) {

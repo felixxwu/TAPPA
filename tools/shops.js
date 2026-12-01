@@ -20,6 +20,8 @@ const mats = {};
 const M = c => mats[c] ??= new THREE.MeshLambertMaterial({ color: c });
 const T = (c, o) => SOLID ? M(c) : mats[c + "|" + o] ??= new THREE.MeshLambertMaterial({ color: c, transparent: true, opacity: o });
 const box = (g, w, h, d, x, y, z, c, ry = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M(c)); m.position.set(x, y, z); m.rotation.y = ry; g.add(m); return m; };
+// A flat panel whose front face sits f metres off the wall; layers on one wall are 6 cm apart (the wall ribs sit 4 cm under the first) so the depth buffer can tell them apart at a distance.
+const layer = (g, w, h, x, y, z, f, c) => box(g, w, h, f + 0.02, x, y, z + (f - 0.02) / 2, c);
 const tbox = (g, w, h, d, x, y, z, c, o) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), T(c, o)); m.position.set(x, y, z); g.add(m); return m; };
 const cyl = (g, r, h, x, y, z, c, seg = 8, rz = 0) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), M(c)); m.position.set(x, y, z); m.rotation.z = rz; g.add(m); return m; };
 
@@ -57,19 +59,19 @@ function front(g, bw, slots, z, cx = 0) {
   for (const s of slots) { const w = s.w * k; s.fn(g, cx + x + w / 2, w, z); x += w + gap * k; }
 }
 function win(g, x, y, z, w, h, tc) {
-  box(g, w + 0.16, h + 0.16, 0.1, x, y, z + 0.03, tc); box(g, w, h, 0.12, x, y, z + 0.04, "#9fc4d8");
-  box(g, 0.05, h, 0.14, x, y, z + 0.05, tc); box(g, w, 0.05, 0.14, x, y, z + 0.05, tc);
+  layer(g, w + 0.16, h + 0.16, x, y, z, 0.08, tc); layer(g, w, h, x, y, z, 0.14, "#9fc4d8");
+  layer(g, 0.05, h - 0.02, x, y, z, 0.20, tc); layer(g, w - 0.02, 0.05, x, y, z, 0.20, tc);
 }
 const rollerS = (pal, w, h) => ({ w, fn: (g, x, ww, z) => {
-  box(g, ww + 0.2, h + 0.1, 0.12, x, h / 2 + 0.05, z + 0.03, pal.trim); box(g, ww, h, 0.14, x, h / 2, z + 0.05, pal.door);
-  for (let k = 1; k < 7; k++) box(g, ww, 0.03, 0.16, x, k * h / 7, z + 0.06, shade(pal.door, 0.7));
+  layer(g, ww + 0.2, h + 0.1, x, h / 2 + 0.05, z, 0.08, pal.trim); layer(g, ww, h, x, h / 2, z, 0.14, pal.door);
+  for (let k = 1; k < 7; k++) layer(g, ww - 0.02, 0.03, x, k * h / 7, z, 0.20, shade(pal.door, 0.7));
 } });
-const doorS = (pal, c = "#5a3a22") => ({ w: 1.0, fn: (g, x, ww, z) => { box(g, ww, 2.0, 0.12, x, 1.0, z + 0.04, pal.trim); box(g, ww - 0.2, 1.9, 0.14, x, 0.95, z + 0.05, c); } });
+const doorS = (pal, c = "#5a3a22") => ({ w: 1.0, fn: (g, x, ww, z) => { layer(g, ww, 2.0, x, 1.0, z, 0.08, pal.trim); layer(g, ww - 0.2, 1.9, x, 0.95, z, 0.14, c); } });
 const winS = (pal, w = 1.3) => ({ w, fn: (g, x, ww, z) => win(g, x, 1.7, z, ww, 0.9, pal.trim) });
 const barnS = (w, h, c) => ({ w, fn: (g, x, ww, z) => {
-  box(g, ww + 0.3, h + 0.15, 0.14, x, h / 2 + 0.07, z + 0.03, "#2a1e14");
-  for (const s of [-1, 1]) box(g, ww / 2 - 0.03, h, 0.16, x + s * ww / 4, h / 2, z + 0.05, c);
-  box(g, 0.05, h, 0.18, x, h / 2, z + 0.06, "#222");
+  layer(g, ww + 0.3, h + 0.15, x, h / 2 + 0.07, z, 0.08, "#2a1e14");
+  for (const s of [-1, 1]) layer(g, ww / 2 - 0.03, h, x + s * ww / 4, h / 2, z, 0.14, c);
+  layer(g, 0.05, h - 0.02, x, h / 2, z, 0.20, "#222");
 } });
 
 const flue = (g, x, y, z, c) => { cyl(g, 0.2, 1.3, x, y + 0.65, z, c, 8); cyl(g, 0.28, 0.12, x, y + 1.35, z, c, 8); };
@@ -87,7 +89,7 @@ const ARCH = {
   tin: { label: "Corrugated tin workshop", clear: 3, fn(g, R, pal, S, c) {
     const bw = Math.max(9.5, 5 + Math.min(3, Math.max(c.n, 1)) * 2.4 + R() * 2) * S, bd = (6 + R() * 3) * S, wh = (3.2 + R() * 0.8) * S;
     const kind = pick(R, ["gable", "gable", "mono", "curved", "flat"]), dir = R() < 0.5 ? 1 : -1, rh = kind === "flat" ? 0.2 : (kind === "mono" ? 1.0 : 1.4) * S;
-    box(g, bw, wh, bd, 0, wh / 2, 0, pal.wall); ribs(g, bw, wh, bd / 2 + 0.02, shade(pal.wall, 0.82), 0.55);
+    box(g, bw, wh, bd, 0, wh / 2, 0, pal.wall); ribs(g, bw, wh, bd / 2 + 0.01, shade(pal.wall, 0.82), 0.55);
     roof(g, kind, bw, bd, rh, wh, pal.roof, pal.wall, dir);
     const slots = [], rh2 = Math.min(2.8 * S, wh - 1.0);
     for (let i = 1 + Math.floor(R() * Math.min(3, Math.max(c.n, 1))); i > 0; i--) slots.push(rollerS(pal, 3.2 * S, rh2));
@@ -102,7 +104,7 @@ const ARCH = {
     const bw = (9.5 + R() * 3) * S, bd = (7 + R() * 2) * S, wh = 3.3 * S, stone = pick(R, ["#8a8478", "#9c9078", "#7a7a74", "#a39a84"]), slate = pick(R, ["#454c54", "#5a5048", "#3e444a"]);
     const kind = R() < 0.8 ? "gable" : "mono", dir = R() < 0.5 ? 1 : -1, rh = (kind === "gable" ? 2.0 : 1.2) * S;
     box(g, bw, wh, bd, 0, wh / 2, 0, stone);
-    for (let i = 0; i < 26; i++) box(g, 0.4 + R() * 0.5, 0.22 + R() * 0.15, 0.05, (R() - 0.5) * (bw - 0.6), 0.2 + R() * (wh - 0.4), bd / 2 + 0.02, shade(stone, 0.75 + R() * 0.5));
+    for (let i = 0; i < 26; i++) box(g, 0.4 + R() * 0.5, 0.22 + R() * 0.15, 0.05, (R() - 0.5) * (bw - 0.6), 0.2 + R() * (wh - 0.4), bd / 2 + 0.01, shade(stone, 0.75 + R() * 0.5));
     roof(g, kind, bw, bd, rh, wh, slate, stone, dir);
     const slots = [barnS(3.4 * S, wh - 0.8, pick(R, ["#6a4a2c", "#3a4a5a", "#7a3a2a"])), doorS(pal), winS(pal, 0.9)]; if (R() < 0.6) slots.push(winS(pal, 0.9));
     front(g, bw, shuf(R, slots), bd / 2);
@@ -125,9 +127,9 @@ const ARCH = {
     box(g, bw, wh, bd, 0, wh / 2, 0, wallC);
     const gw = bw - 2.6, gx = (R() < 0.5 ? -1 : 1) * 0.4, n = Math.max(1, Math.round(gw / 1.6));
     tbox(g, gw, 2.7 * S, 0.1, gx, 1.5 * S, bd / 2 + 0.05, "#9fc4d8", 0.45);
-    for (let i = 0; i <= n; i++) box(g, 0.07, 2.8 * S, 0.14, gx - gw / 2 + i * gw / n, 1.45 * S, bd / 2 + 0.06, "#333");
-    box(g, gw, 0.07, 0.14, gx, 2.85 * S, bd / 2 + 0.06, "#333"); box(g, gw, 0.2, 0.14, gx, 0.1, bd / 2 + 0.06, "#333");
-    const dx = gx + (gx < 0 ? 1 : -1) * (gw / 2 - 1.1); box(g, 1.3, 2.3, 0.18, dx, 1.15, bd / 2 + 0.06, "#222"); tbox(g, 1.1, 2.1, 0.2, dx, 1.1, bd / 2 + 0.07, "#9fc4d8", 0.6);
+    for (let i = 0; i <= n; i++) box(g, 0.07, 2.8 * S, 0.17, gx - gw / 2 + i * gw / n, 1.45 * S, bd / 2 + 0.075, "#333");
+    box(g, gw, 0.07, 0.17, gx, 2.85 * S, bd / 2 + 0.075, "#333"); box(g, gw, 0.2, 0.17, gx, 0.1, bd / 2 + 0.075, "#333");
+    const dx = gx + (gx < 0 ? 1 : -1) * (gw / 2 - 1.1); box(g, 1.3, 2.3, 0.17, dx, 1.15, bd / 2 + 0.075, "#222"); tbox(g, 1.1, 2.1, 0.22, dx, 1.1, bd / 2 + 0.11, "#9fc4d8", 0.6);
     box(g, 2.2, 0.9, 0.7, gx, 0.45, bd / 2 - 1.0, "#6a4a2c");
     roof(g, "flat", bw, bd, 0.2, wh, shade(wallC, 0.6), wallC);
     box(g, bw + 0.4, 0.18, 1.6, 0, wh - 0.25, bd / 2 + 0.8, pal.accent); box(g, 1.2, 0.6, 0.9, -gx * 4, wh + 0.5, -bd / 4, "#9a9ea0");
@@ -142,7 +144,7 @@ const ARCH = {
     const cw = (5.4 + R() * 1.6) * S, bd = 3.2 * S, ch = 2.7 * S, cc = pick(R, ["#5a6b5a", "#8a9a9e", "#c8c4b4", "#3a5a78"]);
     const W = Math.max(cw + 3, c.perRow * 3.1 + 1.4), cd = c.clear + c.rowL + 0.8, cx = -W / 2 + cw / 2 + 0.2;
     const cg = new THREE.Group(); cg.position.set(cx, 0, 0); g.add(cg);
-    box(cg, cw, ch, bd, 0, ch / 2, 0, cc); ribs(cg, cw, ch, bd / 2 + 0.02, shade(cc, 0.85), 1.2);
+    box(cg, cw, ch, bd, 0, ch / 2, 0, cc); ribs(cg, cw, ch, bd / 2 + 0.01, shade(cc, 0.85), 1.2);
     roof(cg, "mono", cw, bd, 0.25, ch, shade(cc, 0.8), cc, 1);
     front(cg, cw, shuf(R, [doorS(pal, "#3a3a3a"), winS(pal, 1.8), winS(pal, 1.2)]), bd / 2);
     box(cg, 1.4, 0.3, 0.9, 0, 0.15, bd / 2 + 0.5, "#777"); flue(cg, cw / 2 - 0.8, ch + 0.2, -bd / 4, "#444");
@@ -158,7 +160,7 @@ const ARCH = {
   timber: { label: "Timber-clad shed", clear: 3, fn(g, R, pal, S, c) {
     const bw = (8.5 + R() * 3) * S, bd = (6.5 + R() * 2) * S, wh = 3.2 * S, tc = pick(R, ["#6a4a2c", "#2a2a2a", "#7a2a22", "#5a6a58", "#8a7a58"]), rc = pick(R, ["#6d6f70", "#4a3a30", "#3a3a3a"]);
     const kind = R() < 0.7 ? "gable" : "mono", dir = R() < 0.5 ? 1 : -1, rh = (kind === "gable" ? 1.5 : 1.0) * S;
-    box(g, bw, wh, bd, 0, wh / 2, 0, tc); ribs(g, bw, wh, bd / 2 + 0.02, shade(tc, 0.75), 0.3);
+    box(g, bw, wh, bd, 0, wh / 2, 0, tc); ribs(g, bw, wh, bd / 2 + 0.01, shade(tc, 0.75), 0.3);
     roof(g, kind, bw, bd, rh, wh, rc, tc, dir);
     const slots = [barnS(3.0 * S, wh - 0.8, shade(tc, 1.2)), winS(pal)]; if (R() < 0.5) slots.push(doorS(pal)); if (R() < 0.5) slots.push(winS(pal));
     front(g, bw, shuf(R, slots), bd / 2);

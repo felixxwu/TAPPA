@@ -185,31 +185,59 @@ impl Default for Gamepads {
     }
 }
 
-/// Device tilt as (pitch, roll) in degrees: `deviceorientation` on web; Android sensors and iOS CoreMotion are stubs.
+/// Device tilt as (beta, gamma, screen angle) in degrees, from the browser's `deviceorientation` (installed on first call, and the iOS permission asked on the next tap). Native builds have no sensor wired yet.
 #[cfg(target_arch = "wasm32")]
-pub fn tilt() -> Option<(f32, f32)> {
-    use wasm_bindgen::{closure::Closure, JsCast};
+pub fn tilt() -> Option<(f32, f32, f32)> {
     use std::cell::Cell;
+    use wasm_bindgen::{closure::Closure, JsCast};
     thread_local! {
         static TILT: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
         static INSTALLED: Cell<bool> = const { Cell::new(false) };
     }
+    let w = web_sys::window()?;
     if !INSTALLED.with(|i| i.replace(true)) {
         let cb = Closure::<dyn FnMut(web_sys::DeviceOrientationEvent)>::new(|e: web_sys::DeviceOrientationEvent| {
-            let g = |v: Option<f64>| v.unwrap_or(0.0) as f32;
-            TILT.with(|t| t.set(Some((g(e.beta()), g(e.gamma())))));
+            if let (Some(b), Some(g)) = (e.beta(), e.gamma()) {
+                TILT.with(|t| t.set(Some((b as f32, g as f32))));
+            }
         });
-        if let Some(w) = web_sys::window() {
-            let _ = w.add_event_listener_with_callback("deviceorientation", cb.as_ref().unchecked_ref());
-        }
+        let _ = w.add_event_listener_with_callback("deviceorientation", cb.as_ref().unchecked_ref());
         cb.forget();
+        let ask = Closure::<dyn FnMut()>::new(|| {
+            let Some(w) = web_sys::window() else { return };
+            let Ok(ctor) = js_sys::Reflect::get(&w, &"DeviceOrientationEvent".into()) else { return };
+            if let Ok(f) = js_sys::Reflect::get(&ctor, &"requestPermission".into()).and_then(|f| f.dyn_into::<js_sys::Function>()) {
+                let _ = f.call0(&ctor);
+            }
+        });
+        for ev in ["click", "touchend"] {
+            let _ = w.add_event_listener_with_callback_and_bool(ev, ask.as_ref().unchecked_ref(), true);
+        }
+        ask.forget();
     }
-    TILT.with(|t| t.get())
+    let angle = js_sys::Reflect::get(&w, &"screen".into())
+        .and_then(|s| js_sys::Reflect::get(&s, &"orientation".into()))
+        .and_then(|o| js_sys::Reflect::get(&o, &"angle".into()))
+        .ok()
+        .and_then(|a| a.as_f64())
+        .or_else(|| js_sys::Reflect::get(&w, &"orientation".into()).ok().and_then(|a| a.as_f64()).map(|a| -a))
+        .unwrap_or(0.0) as f32;
+    TILT.with(|t| t.get()).map(|(b, g)| (b, g, angle))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn tilt() -> Option<(f32, f32)> {
+pub fn tilt() -> Option<(f32, f32, f32)> {
     None
+}
+
+/// Whether the device has a touchscreen: phones and tablets always, a browser when it reports touch points.
+pub fn touchscreen() -> bool {
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    return true;
+    #[cfg(target_arch = "wasm32")]
+    return web_sys::window().is_some_and(|w| w.navigator().max_touch_points() > 0);
+    #[cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))]
+    false
 }
 
 #[cfg(test)]

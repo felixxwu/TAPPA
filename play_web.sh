@@ -36,6 +36,7 @@ stage() {
   ln -sfn ../neutral "$OUT/neutral"
   ln -sfn ../../tools/levels "$OUT/levels"
   mkdir -p "$OUT/build" && ln -sfn ../../neutral "$OUT/build/neutral"
+  python3 tools/web_manifest.py "$OUT/preload.json" "$OUT" "$OUT/neutral" "$OUT/levels"
   python3 - "$OUT/index.html" <<'PY'
 import sys
 p = sys.argv[1]
@@ -51,7 +52,7 @@ PY
 stage
 
 source_stamp() {
-  find crates web/game Cargo.toml Cargo.lock tools/build_viewer_web.sh tools/levels -type f -exec stat -f '%m %N' {} + 2>/dev/null | md5
+  find crates web/game fonts Cargo.toml Cargo.lock tools/build_viewer_web.sh tools/levels -type f -exec stat -f '%m %N' {} + 2>/dev/null | md5
 }
 
 if [ "$WATCH" = 1 ]; then

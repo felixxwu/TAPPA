@@ -57,7 +57,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         // Fences and hedges use level_prop.gdshader with vertex_color_is_srgb on, so Godot decodes their vertex colour; nothing else does.
         albedo = select(pow((albedo + 0.055) / 1.055, vec3<f32>(2.4)), albedo / 12.92, albedo <= vec3<f32>(0.04045));
     }
-    if kind < 0.5 {
+    if kind < 0.5 || kind > 3.5 {
         let t = textureSample(tex, samp, i.uv);
         if t.a < 0.5 && surface.mode.y > 0.0 {
             discard;
@@ -72,7 +72,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     }
     var light = frame.light.rgb;
     if kind > 2.5 {
-        // The crowd's ps1_models_lit.gdshader with its uniform defaults (used as they are, like everything else in the gamma-space pipeline).
+        // The crowd's (and the for-sale cars') ps1_models_lit.gdshader with its uniform defaults (used as they are, like everything else in the gamma-space pipeline).
         let n = normalize(i.normal);
         let ambient = mix(vec3<f32>(0.35), vec3<f32>(0.5), n.y * 0.5 + 0.5);
         light = (ambient + vec3<f32>(0.5) * max(dot(n, normalize(vec3<f32>(0.4, 0.9, 0.35))), 0.0)) * light;

@@ -4,6 +4,7 @@ pub mod adaptive;
 pub mod audio;
 pub mod camera;
 pub mod car_visual;
+pub mod cover;
 pub mod crowd;
 pub mod events;
 pub mod fitting;
@@ -12,6 +13,7 @@ pub mod input;
 pub mod replay;
 pub mod spectators;
 pub mod streamer;
+pub mod touch;
 pub mod trace;
 pub mod trees;
 pub mod log_piles;
@@ -23,6 +25,7 @@ pub mod cloud;
 pub mod shell;
 pub mod world;
 pub mod world_systems;
+pub mod yard;
 
 mod load;
 pub mod tick;
@@ -47,6 +50,7 @@ pub struct Game {
     pub surface: Option<Box<dyn Surface>>,
     pub trees: Option<Trees>,
     pub bushes: Option<Bushes>,
+    pub cover: cover::Cover,
     pub fences: Option<Fences>,
     pub streamer: Option<streamer::Streamer>,
     pub level: Option<LevelState>,
@@ -55,8 +59,12 @@ pub struct Game {
     pub chase: Option<ChaseCamera>,
     pub cameras: Option<CameraManager>,
     pub half_length: f32,
+    /// Right-stick look this tick, -1..1 (positive swings the chase camera to the right); the app sets it before `tick`.
+    pub look_stick: f32,
     pub exhaust: Vec<[f32; 4]>,
     pub smoke_local: [f32; 3],
+    /// Counts `swap_car` calls, so the renderer can drop the old car's tyre marks and particles.
+    pub car_swaps: u32,
     pub lamps: (Vec<[f32; 3]>, Vec<[f32; 3]>),
     pub config: Config,
     pub authored: Config,
@@ -80,6 +88,6 @@ pub struct Game {
 
 impl Game {
     pub fn new(world: GodotWorld, car: Car) -> Game {
-        Game { world, car, surface: None, trees: None, bushes: None, fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], lamps: Default::default(), config: Config::defaults(), authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
+        Game { world, car, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, look_stick: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
     }
 }

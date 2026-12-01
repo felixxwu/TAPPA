@@ -138,6 +138,21 @@ pub fn now_ms() -> f64 {
     web_sys::window().and_then(|w| w.performance()).map_or(0.0, |p| p.now())
 }
 
+/// Tells the web page the game has drawn its first frame, so it can drop its loading screen (calls `window.__gameReady`); does nothing natively or when the page has no such hook.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn signal_ready() {}
+
+#[cfg(target_arch = "wasm32")]
+pub fn signal_ready() {
+    use wasm_bindgen::JsCast;
+    let Some(window) = web_sys::window() else { return };
+    if let Ok(f) = js_sys::Reflect::get(&window, &"__gameReady".into()) {
+        if let Some(f) = f.dyn_ref::<js_sys::Function>() {
+            let _ = f.call0(&window);
+        }
+    }
+}
+
 /// Resolves on the next screen refresh on web; natively frames aren't paced, so it returns at once.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn next_frame() {}

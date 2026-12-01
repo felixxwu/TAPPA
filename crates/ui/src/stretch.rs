@@ -47,3 +47,15 @@ pub fn design_height_for(window: [i32; 2], bench_active: bool, bench_height: i32
 pub fn safe_shift(anchor: [f32; 2], start: [f32; 2], end: [f32; 2]) -> [f32; 2] {
     [start[0] + (-end[0] - start[0]) * anchor[0], start[1] + (-end[1] - start[1]) * anchor[1]]
 }
+
+/// Whole device pixels per UI pixel for a window `height` px tall: the integer nearest the design height, never below 1, so every glyph pixel covers the same number of device pixels.
+pub fn device_scale(height: u32, design_height: f32) -> u32 {
+    ((height as f32 / design_height.max(1.0)).round() as u32).max(1)
+}
+
+/// The UI frame for a window drawn at an integer scale: (laid-out size in UI px, size the shader maps to the window exactly, scale). The shader size may be fractional, so a UI pixel is always exactly `scale` device pixels.
+pub fn pixel_frame(window: [u32; 2], design_height: f32) -> ([f32; 2], [f32; 2], u32) {
+    let n = device_scale(window[1], design_height);
+    let exact = [window[0].max(1) as f32 / n as f32, window[1].max(1) as f32 / n as f32];
+    ([exact[0].floor().max(1.0), exact[1].floor().max(1.0)], exact, n)
+}

@@ -590,3 +590,7 @@ the cards land at the same screen height on every page. A page built with no tit
 (the longest single word of any title at `TITLE_FONT_SIZE`, plus the card's padding, on whole
 pixels), and `_card_width()` is the larger of that and `card_carousel_card_width`. A list with
 a long word ("SUPERCHARGER") gets slightly wider cards instead of wrapping its last letter.
+
+## Rust port: car previews
+
+Card entries with `Entry::car(id)` (garage, store car cards, rest-stop engine swap) draw `Kind::CarPreview` instead of the icon. `render::CarPreview` (`crates/render/src/preview.rs`) renders up to `ui::PREVIEW_CELLS` cars into one strip texture in one offscreen pass, only on frames where `DrawList.preview_cells` is non-empty; the UI shader reads it in mode 4 (separate from the NPC portrait, mode 3). Framing and spin use the same `card_carousel_car_*` config as Godot. Until a car's mesh is loaded (`play.rs` `sync_previews`, one car per frame via `load_car_source`) the card shows the car icon. Owned-car paint and fitted wheels are not shown yet.

@@ -321,6 +321,39 @@ fn the_loaded_level_holds_the_car_up_and_builds_its_own_ground() {
 }
 
 #[test]
+fn a_new_player_s_start_shop_has_its_near_ground_built_before_the_intro() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let read = |p: &str| std::fs::read(format!("{root}/{p}")).ok();
+    let (Some(setup_path), Some(bake), Some(level), Some(buildings), Some(rec)) = (
+        parity::reference("car_setup.json"),
+        read("tools/levels/hafren_5km.bake.bin"),
+        read("tools/levels/hafren_5km.json"),
+        read("tools/levels/hafren_5km.buildings.bin"),
+        read("benchmark/runs/hafren.rec"),
+    ) else {
+        return;
+    };
+    let setup: Value = serde_json::from_slice(&std::fs::read(setup_path).unwrap()).unwrap();
+    let rec = Recording::parse(&rec).unwrap();
+    let catalogue = config::Catalogue::authored();
+    let authored = config::Config::defaults();
+    let mut cfg = authored.clone();
+    let car = catalogue.apply_car(&mut cfg, &authored, 0).with_geometry(setup["wheels"].clone(), setup["body"].clone());
+    let first = rec.pose(0).unwrap();
+    let spawn = game::Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
+    let mut game = Game::load(&game::LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).unwrap();
+    game.profile.cars.clear();
+    game.begin_tutorial();
+    let Some(shop) = game.start_shop() else { return };
+    let c = game.shop_centre(shop).unwrap();
+    let near = game.streamer.as_ref().unwrap().chunks.iter().any(|((level, _), ch)| {
+        let (j, o) = (&ch.job, ch.job.origin);
+        *level == terrain::Level::Near as u8 && (c.x - o[0]) >= 0.0 && (c.x - o[0]) as f64 <= j.size_m && (c.z - o[1]) >= 0.0 && (c.z - o[1]) as f64 <= j.size_m
+    });
+    assert!(near, "the shop's near ground must be built when the intro starts, or the shop floats over coarse terrain");
+}
+
+#[test]
 fn the_chase_camera_steps_each_tick_and_the_view_follows_it() {
     let Some(mut game) = quiet_game() else { return };
     assert!(game.view().is_none(), "a game with no cameras has no view");
@@ -338,4 +371,54 @@ fn the_chase_camera_steps_each_tick_and_the_view_follows_it() {
     game.cameras.as_mut().unwrap().set_mode(game::camera::Mode::Bonnet as i64);
     let bonnet = game.view().unwrap();
     assert!((bonnet.transform.origin - car).length() < 5.0, "the bonnet view sits on the car");
+}
+
+#[test]
+fn a_shop_opens_only_when_the_car_has_stopped_beside_it() {
+    let Some(mut game) = quiet_game() else { return };
+    let here = [game.car.vehicle.transform.origin.x as f64, game.car.vehicle.transform.origin.z as f64];
+    game.systems.shop_points = vec![[here[0] + 5000.0, here[1]], here];
+    assert_eq!(game.shop_at(), Some(1));
+    game.paused = true;
+    assert_eq!(game.shop_at(), None, "not while a menu is up");
+    game.paused = false;
+    game.systems.shop_points = vec![[here[0] + 5000.0, here[1]]];
+    assert_eq!(game.shop_at(), None, "too far away");
+}
+
+#[test]
+fn the_dispatcher_waits_for_a_stop_at_the_point_and_a_shop_pulled_up_at() {
+    let Some(mut game) = quiet_game() else { return };
+    let here = [game.car.vehicle.transform.origin.x as f64, game.car.vehicle.transform.origin.z as f64];
+    game.systems.points = vec![here];
+    assert!(!game.pickup_waits(0), "nothing to greet yet");
+    game.systems.tutorial.greet_at_pickup = true;
+    assert!(game.pickup_waits(0), "no shop yet");
+    game.entered_shop();
+    assert!(!game.pickup_waits(0));
+    game.paused = true;
+    assert!(game.pickup_waits(0), "only once stopped there, which a menu or a map breaks");
+}
+
+fn parked(car: &str, x: f32) -> game::yard::YardCar {
+    let size = game::yard::CarSize { lo: [-1.0, 0.0, -2.0], hi: [1.0, 1.5, 2.0] };
+    game::yard::YardCar { shop: 0, car: car.into(), pos: [x, 0.0, 0.0], yaw: 0.0, size }
+}
+
+#[test]
+fn a_for_sale_car_leaves_once_its_model_is_owned() {
+    let Some(mut game) = quiet_game() else { return };
+    game.set_yard(vec![parked("a", 10_000.0), parked("b", 20_000.0)]);
+    assert_eq!(game.systems.yard.hidden(), [false, false]);
+    game.profile.cars.push(serde_json::json!("a"));
+    game.sync_yard();
+    assert_eq!(game.systems.yard.hidden(), [true, false], "only the owned model leaves");
+}
+
+#[test]
+fn an_owned_model_is_not_parked_when_the_yard_is_set() {
+    let Some(mut game) = quiet_game() else { return };
+    game.profile.cars.push(serde_json::json!("a"));
+    game.set_yard(vec![parked("a", 10_000.0), parked("b", 20_000.0)]);
+    assert_eq!(game.systems.yard.hidden(), [true, false]);
 }

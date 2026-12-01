@@ -2400,7 +2400,7 @@ func spectator_params() -> Dictionary:
 ## Level view: what a delivery pays per km of road between its two teleport points, in pounds.
 @export var level_delivery_pay_per_km := 500.0
 ## Level view: the money a new player starts with (they start with no car, at level_start_shop).
-@export var level_start_money := 3000
+@export var level_start_money := 3500
 ## Character dialogue: how fast a line types out, in characters a second.
 @export var npc_text_chars_per_s := 40.0
 ## Level view: the shop a player with no car watches (camera orbiting it, its stock open); the first shop if none is named so.

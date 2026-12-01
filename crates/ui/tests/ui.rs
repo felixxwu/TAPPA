@@ -552,3 +552,150 @@ fn a_dimmed_node_fades_its_fill_and_its_shadow_without_stacking_layers() {
         assert!(!overlaps, "a shadow strip never sits behind its own box");
     }
 }
+
+#[test]
+fn a_button_is_its_text_plus_the_button_boxs_margins_unless_its_min_is_larger() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let v = t.add(Some(root), Kind::VBox { sep: 0.0 });
+    let b = t.row_button(v, "HELLO WORLD");
+    let m = theme::btn_box(theme::BLACK, false).min_size();
+    let f = font();
+    assert_eq!(t.min_size(b, &f), [f.width("HELLO WORLD", theme::BODY) + m[0], f.height(theme::BODY) + m[1]]);
+    t.m(b).min = [1000.0, 1.0];
+    assert_eq!(t.min_size(b, &f), [1000.0, f.height(theme::BODY) + m[1]]);
+    assert_eq!(theme::default_button_box(true, false).min_size(), m, "every button state has the same margins, so focus never resizes a row");
+    assert_eq!(theme::default_button_box(false, true).min_size(), m);
+}
+
+#[test]
+fn a_wrapping_label_has_no_minimum_width_and_grows_taller_as_it_narrows() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let v = t.add(Some(root), Kind::VBox { sep: 0.0 });
+    t.full_rect(v);
+    let l = t.label(v, "one two three four five six seven eight", Role::Ink);
+    if let Kind::Label { wrap, .. } = &mut t.m(l).kind {
+        *wrap = true;
+    }
+    let f = font();
+    t.layout(root, Rect::new(0.0, 0.0, 400.0, 600.0), &f);
+    t.layout(root, Rect::new(0.0, 0.0, 400.0, 600.0), &f);
+    let wide = t.min_size(l, &f);
+    assert_eq!(wide[0], 0.0, "a wrapping label never forces its parent wider");
+    t.layout(root, Rect::new(0.0, 0.0, 120.0, 600.0), &f);
+    t.layout(root, Rect::new(0.0, 0.0, 120.0, 600.0), &f);
+    let narrow = t.min_size(l, &f);
+    assert!(narrow[1] > wide[1]);
+    assert_eq!(narrow[1], (f.height(theme::BODY) + theme::LINE_SPACING) * f.wrap("one two three four five six seven eight", theme::BODY, 120.0).len() as f32 - theme::LINE_SPACING);
+}
+
+#[test]
+fn a_scroll_reserves_its_scrollbar_only_when_the_content_overflows() {
+    let f = font();
+    let build = |rows: usize| {
+        let mut t = Tree::new();
+        let root = page(&mut t);
+        let s = t.add(Some(root), Kind::Scroll { follow_focus: false, scroll_y: 0.0 });
+        t.full_rect(s);
+        let v = t.add(Some(s), Kind::VBox { sep: 0.0 });
+        for _ in 0..rows {
+            let b = t.row_button(v, "X");
+            t.m(b).min = [10.0, 30.0];
+        }
+        t.layout(root, Rect::new(0.0, 0.0, 200.0, 100.0), &f);
+        (t.n(v).rect, t.min_size(s, &f))
+    };
+    let (fits, _) = build(2);
+    let (overflows, min) = build(10);
+    assert_eq!(fits.w, 200.0);
+    assert_eq!(overflows.w, 200.0 - ui::layout::SCROLLBAR_W);
+    assert_eq!(min[1], 0.0, "a scroll container never asks its parent for its content's height");
+}
+
+#[test]
+fn text_quads_sit_on_whole_pixels() {
+    let mut list = DrawList::default();
+    let f = font();
+    for mult in [1, 2, 3] {
+        list.text(&f, "ODD", 10.4, 20.6, mult, theme::INK);
+        list.shadowed_text(&f, "ODD", 7.5, 3.25, mult, theme::INK);
+    }
+    assert!(!list.quads.is_empty());
+    for q in &list.quads {
+        assert!(q.rect.iter().all(|v| v.fract() == 0.0), "{:?}", q.rect);
+    }
+
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let l = t.add(Some(root), Kind::Label { text: "ODD".into(), mult: 1, wrap: false, center: true });
+    t.m(l).min = [51.0, 17.0];
+    t.layout(root, Rect::new(0.0, 0.0, 101.0, 77.0), &font());
+    let mut list = DrawList::default();
+    paint(&t, root, &f, &mut list);
+    assert!(list.quads.iter().all(|q| q.rect.iter().all(|v| v.fract() == 0.0)));
+}
+
+#[test]
+fn ui_frame_is_an_integer_device_scale() {
+    for h in [1u32, 400, 719, 720, 1080, 1170, 1440, 2160] {
+        for w in [100u32, 1001, 1921, 2880] {
+            let (screen, exact, n) = ui::stretch::pixel_frame([w, h], 720.0);
+            assert!(n >= 1);
+            assert!(screen[0] <= exact[0] && exact[0] - screen[0] < 1.0);
+            assert_eq!(exact[1] * n as f32, h.max(1) as f32, "a UI pixel is exactly n device pixels");
+            assert_eq!((exact[0] * n as f32).round(), w as f32);
+        }
+    }
+}
+
+mod car_preview {
+    use super::*;
+    use ui::{PREVIEW_CELLS, PREVIEW_PX};
+
+    fn painted(ids: &[String], ready: &[&str]) -> DrawList {
+        let mut t = Tree::default();
+        let root = page(&mut t);
+        let v = t.add(Some(root), Kind::VBox { sep: 0.0 });
+        t.full_rect(v);
+        for id in ids {
+            let n = t.add(Some(v), Kind::CarPreview { id: id.clone() });
+            t.m(n).min = [200.0, 150.0];
+        }
+        t.layout(root, Rect::new(0.0, 0.0, 400.0, 2000.0), &font());
+        let mut out = DrawList::default();
+        out.preview_ready = ready.iter().map(|s| s.to_string()).collect();
+        paint(&t, root, &font(), &mut out);
+        out
+    }
+
+    fn strs(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_ready_car_draws_its_strip_cell_and_an_unready_one_does_not() {
+        let out = painted(&strs(&["a", "b"]), &["b"]);
+        let previews: Vec<_> = out.quads.iter().filter(|q| q.uv[0] == -4.0).collect();
+        assert_eq!(previews.len(), 1);
+        assert_eq!(previews[0].uv[1], PREVIEW_PX);
+        assert_eq!(previews[0].rect[2], PREVIEW_PX);
+    }
+
+    #[test]
+    fn cells_follow_paint_order_and_repeat_ids_share_one() {
+        let out = painted(&strs(&["a", "b", "a"]), &["a", "b"]);
+        assert_eq!(out.preview_cells, strs(&["a", "b"]));
+        let cells: Vec<f32> = out.quads.iter().filter(|q| q.uv[0] == -4.0).map(|q| q.uv[1]).collect();
+        assert_eq!(cells, vec![0.0, PREVIEW_PX, 0.0]);
+    }
+
+    #[test]
+    fn the_strip_holds_a_fixed_number_of_cars() {
+        let ids: Vec<String> = (0..PREVIEW_CELLS + 3).map(|i| format!("c{i}")).collect();
+        let ready: Vec<&str> = ids.iter().map(|s| s.as_str()).collect();
+        let out = painted(&ids, &ready);
+        assert_eq!(out.preview_cells.len(), PREVIEW_CELLS);
+        assert_eq!(out.quads.iter().filter(|q| q.uv[0] == -4.0).count(), PREVIEW_CELLS);
+    }
+}

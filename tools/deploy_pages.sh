@@ -69,6 +69,7 @@ put() {
 }
 
 if [[ -f build/viewer/viewer.js && -f build/neutral/level_geometry.tapn ]]; then
+  python3 tools/web_manifest.py build/viewer/preload.json build/viewer build/neutral tools/levels
   while IFS= read -r f; do put "$f" "rust/${f#build/viewer/}"; done < <(find build/viewer -type f ! -name index.html ! -name hafren.rec ! -name car_setup.json ! -path "build/viewer/car_setups/*")
   while IFS= read -r f; do put "$f" "rust/neutral/${f#build/neutral/}"; done < <(find build/neutral -type f ! -name godot.manifest)
   for f in tools/levels/*.bake.bin tools/levels/*.buildings.bin tools/levels/*.json; do put "$f" "rust/levels/$(basename "$f")"; done
@@ -77,10 +78,12 @@ if [[ -f build/viewer/viewer.js && -f build/neutral/level_geometry.tapn ]]; then
   for f in hafren.rec car_setup.json car_setups; do [[ -e build/viewer/$f ]] && cp -R "build/viewer/$f" "$OUT/rust/"; done
   V="/b/$BUILD_ID/rust"
   sed -e "s|from './viewer.js'|from '$V/viewer.js'|" \
+      -e "s|from './loader.js'|from '$V/loader.js'|" \
+      -e "s|const ROOT = './'|const ROOT = '$V/'|" \
       -e "s|query.get('assets') \|\| 'neutral'|query.get('assets') \|\| '$V/neutral'|" \
       -e "s|query.get('levels') \|\| 'levels'|query.get('levels') \|\| '$V/levels'|" \
       build/viewer/index.html > "$OUT/rust/index.html"
-  for want in "from '$V/viewer.js'" "|| '$V/neutral'" "|| '$V/levels'"; do
+  for want in "from '$V/viewer.js'" "from '$V/loader.js'" "const ROOT = '$V/'" "|| '$V/neutral'" "|| '$V/levels'"; do
     grep -qF -- "$want" "$OUT/rust/index.html" || { echo "error: viewer index.html rewrite missed $want" >&2; exit 1; }
   done
 else

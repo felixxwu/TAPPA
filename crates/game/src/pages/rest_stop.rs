@@ -84,7 +84,7 @@ pub fn spec(view: View, m: &RestStopModel, selected: usize) -> CardSpec {
                 .iter()
                 .map(|r| {
                     let key = if r.fitted { String::new() } else { format!("fit:{}", r.id) };
-                    let e = Entry::new(&key, &r.car_name).desc(&r.engine_name);
+                    let e = Entry::new(&key, &r.car_name).desc(&r.engine_name).car(&r.id);
                     if r.fitted { e.extra("Fitted", false) } else { e }
                 })
                 .collect();

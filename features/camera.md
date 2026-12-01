@@ -78,6 +78,8 @@ the swivel is held at 0. Known limitation: like `PhotoModeControls`, the look to
 engine's touch events, so on a touch web build a dropped release keeps the swivel held until that
 finger index is pressed again. Guarded by `test_chase_camera_look`.
 
+Rust port: `ChaseCamera::touch_*` / `mouse_motion`, driven by `app/src/play.rs` (`Player::touch`; web mouse look needs the left button held). See [rust-game.md](rust-game.md).
+
 ### Behavior (`_physics_process`)
 
 ```

@@ -77,6 +77,8 @@ pub enum Kind {
     Layer,
     /// A 1-bit pixel-art icon from `FontMetrics::add_icon`, drawn at the largest whole-number scale that fits.
     Icon { name: String },
+    /// A spinning 3D car drawn into the slot; `DrawList` falls back to the `car` icon until that car's picture is ready.
+    CarPreview { id: String },
 }
 
 #[derive(Clone, Debug)]
@@ -156,7 +158,7 @@ impl Node {
     pub fn box_name(&self) -> String {
         match &self.kind {
             Kind::Label { text, .. } | Kind::Button { text, .. } => text.clone(),
-            Kind::Control | Kind::Layer | Kind::Icon { .. } => "Control".into(),
+            Kind::Control | Kind::Layer | Kind::Icon { .. } | Kind::CarPreview { .. } => "Control".into(),
             Kind::ColorRect => "ColorRect".into(),
             Kind::VBox { .. } => "VBoxContainer".into(),
             Kind::HBox { .. } => "HBoxContainer".into(),
@@ -327,7 +329,7 @@ impl Tree {
         let n = self.n(id);
         let kids = self.visible_children(id);
         let inner: Vec2 = match &n.kind {
-            Kind::Control | Kind::ColorRect | Kind::Layer | Kind::Icon { .. } | Kind::Slider { .. } | Kind::TextField { .. } => [0.0; 2],
+            Kind::Control | Kind::ColorRect | Kind::Layer | Kind::Icon { .. } | Kind::CarPreview { .. } | Kind::Slider { .. } | Kind::TextField { .. } => [0.0; 2],
             Kind::VBox { sep } | Kind::HBox { sep } => {
                 let vertical = matches!(n.kind, Kind::VBox { .. });
                 let (a, c) = if vertical { (1, 0) } else { (0, 1) };

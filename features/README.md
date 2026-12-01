@@ -60,7 +60,7 @@ git history has them. The island's parts shop survives as the level's part pages
 | [aero-parts.md](aero-parts.md) | Spoiler/splitter meshes tagged `_aero` in a car glb — hidden by default, revealed when the aero kit is enabled |
 | [wheel-customization.md](wheel-customization.md) | Cosmetic wheel swap — any car's wheels on any owned car (free, ungated, texture-only) |
 | [engine-swap.md](engine-swap.md) | `EngineSwap` + `car.gd::_apply_engine_swap`, plus the legacy owned-car `swapped_engine` read path and the engine-detune power knob |
-| [car-cargo.md](car-cargo.md) | Delivery boxes and straps on the car while cargo is aboard — `CarCargo`, authored per car in `tools/cargo_lab.html` |
+| [car-cargo.md](car-cargo.md) | Delivery boxes and straps on the car while cargo is aboard — `CarCargo`, authored per car in `tools/cargo_lab.html`; Rust port in `crates/render/src/cargo.rs` |
 | [damage.md](damage.md) | `DamageModel` — per-car HP, impact attrition, power/steer degradation, misfire + rev cap as HP falls; in free roam 0 HP gives up into the wreck page |
 | [car-physics.md](car-physics.md) | Chassis, suspension, steering, braking, reset |
 | [drivetrain-and-tires.md](drivetrain-and-tires.md) | Custom tire model, wheel spin, RWD/AWD/FWD |

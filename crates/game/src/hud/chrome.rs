@@ -43,10 +43,30 @@ pub fn paint_delivery_label(screen: [f32; 2], text: &str, font: &FontMetrics, ou
     out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, theme::INK);
 }
 
+/// The centred card over a delivery point the car has stopped at: what it is, its name and how to open it.
+pub fn paint_service_prompt(screen: [f32; 2], kind: &str, title: &str, hint: &str, font: &FontMetrics, out: &mut DrawList) {
+    let pad = theme::px(4.0) as f32;
+    let lines = [(kind, 1, theme::INK), (title, 2, theme::INK), (hint, 1, theme::GOLD)];
+    let w = lines.iter().map(|l| font.width(l.0, l.1)).fold(0.0, f32::max) + 4.0 * pad;
+    let h = lines.iter().map(|l| font.height(l.1)).sum::<f32>() + 2.0 * pad;
+    let r = Rect::new(((screen[0] - w) * 0.5).round(), (screen[1] * 0.5 - h * 0.5).round(), w, h);
+    out.solid(r, theme::BLACK);
+    let mut y = r.y + pad;
+    for (text, size, color) in lines {
+        out.shadowed_text(font, text, (r.x + (w - font.width(text, size)) * 0.5).round(), y, size, color);
+        y += font.height(size);
+    }
+}
+
 /// The minimap's square on screen; it shows the image given to `UiPass::set_image`.
 pub fn paint_minimap(screen: [f32; 2], out: &mut DrawList) {
+    paint_minimap_lifted(screen, 0.0, out);
+}
+
+/// The same square, moved up by `lift` (negative) to clear the touch controls.
+pub fn paint_minimap_lifted(screen: [f32; 2], lift: f32, out: &mut DrawList) {
     let r = super::minimap::home_rect(screen, super::minimap::MinimapCfg::default().size_frac, 18.0);
-    out.image(Rect::new(r[0], r[1], r[2], r[3]));
+    out.image(Rect::new(r[0], r[1] + lift, r[2], r[3]));
 }
 
 #[cfg(test)]

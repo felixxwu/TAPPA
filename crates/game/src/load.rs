@@ -47,6 +47,14 @@ pub struct LevelState {
     pub statics: StaticBodies,
     /// Each tile's body and the sample stride it was built at, so a finer rebuild replaces a coarse one.
     pub ground: BTreeMap<Coord, (u32, f64)>,
+    /// Each baked start-line variant's collider by seed, and the bodies of the active rally's lines now in the world.
+    pub lines: Vec<(i64, Shape)>,
+    pub line_bodies: Vec<u32>,
+    /// The sign text of each start-line variant by seed, and where the active rally's lines stand now (what the renderer draws).
+    pub line_texts: Vec<(i64, Value)>,
+    pub active: Vec<crate::world::LinePose>,
+    /// Every shop's sign text in world space.
+    pub shop_labels: Vec<crate::world_systems::rallies::Label>,
 }
 
 struct TerrainSurface(Arc<Terrain>);
@@ -82,7 +90,7 @@ impl Game {
         });
         let json_spectators = json.clone();
         let mut game = Game::new(gw, car);
-        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new() });
+        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new(), lines: crate::world::start_line_shapes(files.buildings)?, line_bodies: Vec::new(), line_texts: crate::world::start_line_texts(files.buildings)?, active: Vec::new(), shop_labels: crate::world::shop_labels(&|x, z| terrain.bake.height(x, z), files.buildings)? });
         game.surface = Some(Box::new(TerrainSurface(terrain.clone())));
         game.trees = Some(trees);
         game.fences = Some(fences);
@@ -107,6 +115,27 @@ impl Game {
         }
         game.start_world_systems(seed);
         Ok(game)
+    }
+
+    /// Puts a different car model (`setup`, geometry included) in the driven car's place, where it stands, then fields it from the profile.
+    pub fn swap_car(&mut self, setup: &CarSetup) {
+        let t = self.car.vehicle.transform;
+        self.world.remove(self.car.id);
+        self.car = Car::spawn_from(&mut self.world, setup, [t.origin.x, t.origin.y, t.origin.z], physics::vehicle::quat_from_basis(&t.basis), self.config.i64("track_seed"));
+        self.world.world.ragdolls_ignore(self.car.id);
+        self.half_length = hull_half_length(&setup.body);
+        self.exhaust = crate::car_visual::exhaust_locals(&self.config, &setup.id, setup.wheelbase);
+        self.smoke_local = crate::car_visual::smoke_local(&self.config, setup.wheelbase, setup.engine_pos);
+        self.lamps = crate::car_visual::lamp_locals(&self.config, &setup.id);
+        let weather = self.systems.shown.clone();
+        if !weather.is_empty() {
+            self.show_weather(&weather);
+        }
+        crate::fitting::start(self);
+        if let Some(c) = self.chase.as_mut() {
+            c.retarget();
+        }
+        self.car_swaps += 1;
     }
 
     /// `LevelView.saved_pose`: the car upright on the ground at (`x`, `z`), turned `yaw` radians about the vertical.
@@ -169,6 +198,9 @@ impl Game {
         if let Some(fences) = self.fences.as_mut() {
             fences.update(&mut self.world, x, z);
         }
+        let far_reach = self.config.f64("ground_cover_far_reach");
+        let bake = &streamer.terrain.bake;
+        self.cover.stream(here, far_reach, bake.raw.size as i64, &level.cover, &level.json["coverKinds"], &|x, z| bake.height(x, z) as f64);
         if let Some(bushes) = self.bushes.as_mut() {
             let size = streamer.terrain.bake.raw.size as i64;
             for dx in -1..=1 {

@@ -55,6 +55,7 @@ pub struct Renderer {
     car: Option<Car>,
     props: Option<Props>,
     effects: Option<EffectsPass>,
+    labels: Option<crate::labels::LabelPass>,
     post: Option<Post>,
     /// Set while the P overlay's perf page is up: each frame then copies the draw arguments for `poll_stats` when no read is in flight.
     pub stats_on: bool,
@@ -251,6 +252,7 @@ impl Renderer {
             car: None,
             props: None,
             effects: None,
+            labels: None,
             post: None,
             stats_on: false,
             stats: None,
@@ -332,6 +334,20 @@ impl Renderer {
         }
     }
 
+    /// Hides the for-sale cars of `PropsSource::stock` marked in `hidden`.
+    pub fn set_stock_hidden(&mut self, hidden: &[bool]) {
+        if let Some(props) = &mut self.props {
+            props.set_stock_hidden(hidden);
+        }
+    }
+
+    /// Places the sat-nav arrow drawn from `PropsSource::arrow`, or hides it.
+    pub fn set_arrow(&mut self, rows: Option<[f32; 12]>) {
+        if let Some(props) = &mut self.props {
+            props.set_arrow(&self.queue, rows);
+        }
+    }
+
     /// Adds the car to every frame; pose it through `car_mut`.
     pub fn set_car(&mut self, source: &CarSource) -> Result<(), String> {
         self.car = Some(Car::new(&self.device, &self.queue, source)?);
@@ -339,8 +355,21 @@ impl Renderer {
         Ok(())
     }
 
+    /// Gives the car its cargo boxes (or none); a fresh `set_car` drops them.
+    pub fn set_car_cargo(&mut self, part: Option<&crate::car::CarPart>) -> Result<(), String> {
+        match (self.car.as_mut(), part) {
+            (Some(car), Some(part)) => car.set_cargo(&self.device, &self.queue, part),
+            _ => Ok(()),
+        }
+    }
+
     pub fn car_mut(&mut self) -> Option<&mut Car> {
         self.car.as_mut()
+    }
+
+    /// Puts `signs` on the world as real text drawn with the scene; replaces the previous set.
+    pub fn set_signs(&mut self, font: &ui::FontMetrics, signs: &[crate::labels::Sign]) {
+        self.labels = (!signs.is_empty()).then(|| crate::labels::LabelPass::new(&self.device, &self.queue, font, signs));
     }
 
     /// Adds dust, tyre marks and rain to every frame; feed it through `effects_mut`.
@@ -506,6 +535,9 @@ impl Renderer {
             let light = self.car.as_ref().map(|c| c.light).unwrap_or_default();
             fx.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]], &light);
         }
+        if let Some(labels) = &mut self.labels {
+            labels.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]]);
+        }
         let mut pass = self.begin_main_pass(enc);
         if let Some(sky) = &self.sky {
             sky.draw(&mut pass);
@@ -531,6 +563,9 @@ impl Renderer {
         if let Some(props) = &self.props {
             props.draw(&mut pass);
         }
+        if let Some(labels) = &self.labels {
+            labels.draw(&mut pass);
+        }
         if let Some(car) = &self.car {
             car.draw(&mut pass);
         }
@@ -554,7 +589,7 @@ impl Renderer {
     pub fn poll_stats(&self) -> Option<FrameStats> {
         let words = self.stats.as_ref()?.poll(&self.device)?;
         let car = self.car.as_ref().filter(|c| c.visible).map_or(0, |c| c.draw_calls());
-        let extra = self.sky.is_some() as usize + self.effects.as_ref().map_or(0, |f| f.draw_calls()) + self.props.as_ref().map_or(0, |p| p.draw_count()) + car;
+        let extra = self.sky.is_some() as usize + self.effects.as_ref().map_or(0, |f| f.draw_calls()) + self.props.as_ref().map_or(0, |p| p.draw_count()) + self.labels.as_ref().map_or(0, |l| l.draw_calls()) + car;
         Some(tally(&self.batches.list, &words, extra as u32))
     }
 

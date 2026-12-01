@@ -39,6 +39,8 @@ pub struct LiveHud {
     watch: DeliveryWatch,
     confirm: Option<V>,
     save_t: f32,
+    /// How far up (negative) the minimap sits to clear the touch controls.
+    pub lift: f32,
 }
 
 fn car_of(game: &Game) -> (V, V) {
@@ -71,11 +73,12 @@ impl LiveHud {
         let (level, streamer) = (game.level.as_ref()?, game.streamer.as_ref()?);
         let data = MapData::new(&streamer.terrain.bake.raw, &level.json, &level.cover);
         let disc = Discovery::new(data.size_m as f64, map::REVEAL_CELL_M);
-        Some(LiveHud { data, disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: vec![], image: None, nav: Nav::default(), page: MapPage::default(), watch: DeliveryWatch::default(), confirm: None, save_t: 0.0 })
+        Some(LiveHud { data, disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: vec![], image: None, nav: Nav::default(), page: MapPage::default(), watch: DeliveryWatch::default(), confirm: None, save_t: 0.0, lift: 0.0 })
     }
 
     pub fn load_save(&mut self, saved: &Value, level: &str) {
         self.disc.load_save(saved, level);
+        self.revealed_at = None;
     }
 
     /// The fog to store when it changed and it has been a while since the last store; the host writes it to `SEEN_KEY`.
@@ -93,7 +96,7 @@ impl LiveHud {
         self.save_t += dt;
         self.reveal_t += dt;
         let (pos, _) = car_of(game);
-        if self.reveal_t >= map::REVEAL_TICK_S {
+        if self.reveal_t >= map::REVEAL_TICK_S || map::reveal_now(self.revealed_at, pos) {
             self.reveal_t = 0.0;
             map::reveal_at_car(&mut self.disc, &mut self.revealed_at, pos);
         }
@@ -136,9 +139,8 @@ impl LiveHud {
             chrome::paint_delivery_label(screen, &text, font, out);
         }
         if !self.page.open {
-            self.nav.paint_arrow(game, screen, out);
             self.paint_minimap_image(game, screen);
-            chrome::paint_minimap(screen, out);
+            chrome::paint_minimap_lifted(screen, self.lift, out);
             return;
         }
         if self.page.dirty || self.image.is_none() {

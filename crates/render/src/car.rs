@@ -150,6 +150,83 @@ pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, mut load: impl Fn
     Ok(CarSource { parts, wheels })
 }
 
+const CELL: usize = 256;
+
+/// Level-0 RGBA8 pixels of a texture (the file may hold RGB8 and a mip chain).
+fn base_rgba(t: &Texture) -> Vec<u8> {
+    let (w, h) = (t.width.max(0) as usize, t.height.max(0) as usize);
+    let rgb = t.pixels.len() < w * h * 4;
+    if rgb {
+        t.pixels.chunks_exact(3).take(w * h).flat_map(|p| [p[0], p[1], p[2], 255]).collect()
+    } else {
+        t.pixels[..w * h * 4].to_vec()
+    }
+}
+
+/// A car as one textured triangle list in car space (normals in `extra`) plus the atlas its uvs address: every distinct body texture stacked, then a row holding the wheel texture and a white cell.
+/// Tyre sides take the part colour from the white cell; hub caps take the wheel texture, as `ps1_models_lit.wgsl` does.
+pub fn stock_model(car: &CarSource) -> (Texture, Vec<crate::props::PropVertex>) {
+    let usable = |t: &Texture| t.width > 0 && t.height > 0 && t.pixels.len() >= (t.width * t.height * 3) as usize;
+    let mut bodies: Vec<&Texture> = Vec::new();
+    for t in car.parts.iter().filter(|p| !p.wheel).filter_map(|p| p.texture.as_ref()).filter(|t| usable(t)) {
+        if !bodies.iter().any(|b| b.source == t.source) {
+            bodies.push(t);
+        }
+    }
+    let wheel_tex = car.parts.iter().filter(|p| p.wheel).find_map(|p| p.texture.as_ref()).filter(|t| usable(t));
+    let w = bodies.first().map_or(CELL * 2, |t| t.width as usize).max(CELL * 2);
+    let h = bodies.first().map_or(CELL, |t| t.height as usize);
+    let total = h * bodies.len().max(1) + CELL;
+    let mut px = vec![255u8; w * total * 4];
+    for (n, t) in bodies.iter().enumerate() {
+        let src = base_rgba(t);
+        for y in 0..h {
+            for x in 0..w {
+                let (sx, sy) = (x * t.width as usize / w, y * t.height as usize / h);
+                let at = ((n * h + y) * w + x) * 4;
+                px[at..at + 4].copy_from_slice(&src[(sy * t.width as usize + sx) * 4..][..4]);
+            }
+        }
+    }
+    if let Some(t) = wheel_tex {
+        let src = base_rgba(t);
+        for y in 0..CELL {
+            for x in 0..CELL {
+                let (sx, sy) = (x * t.width as usize / CELL, y * t.height as usize / CELL);
+                let at = ((h * bodies.len().max(1) + y) * w + x) * 4;
+                px[at..at + 4].copy_from_slice(&src[(sy * t.width as usize + sx) * 4..][..4]);
+            }
+        }
+    }
+    let (wf, hf, base) = (w as f32, total as f32, (h * bodies.len().max(1)) as f32);
+    let white = [(CELL as f32 * 1.5) / wf, (base + CELL as f32 * 0.5) / hf];
+    let mut out = Vec::new();
+    for p in &car.parts {
+        let hub = car.wheels.get(p.wheel_index).filter(|_| p.wheel).map_or(Mat4::IDENTITY, |m| wheel_matrix(&WheelPose { hub: m.hub, steer: 0.0, spin: 0.0 }));
+        let slot = p.texture.as_ref().and_then(|t| bodies.iter().position(|b| b.source == t.source));
+        for &i in &p.indices {
+            let v = &p.vertices[i as usize];
+            let pos = hub.transform_point3(Vec3::from(v.pos)).to_array();
+            let n = Vec3::from(v.normal);
+            let (uv, color) = if p.wheel {
+                if v.color[3].abs() > 0.8 {
+                    let (cu, cv) = (((v.u - 0.5) * 2.0).rem_euclid(1.0).clamp(0.02, 0.98), (v.v * 2.0).rem_euclid(1.0).clamp(0.02, 0.98));
+                    ([cu * CELL as f32 / wf, (base + cv * CELL as f32) / hf], [1.0, 1.0, 1.0, 1.0])
+                } else {
+                    (white, [p.color[0], p.color[1], p.color[2], 1.0])
+                }
+            } else if let Some(n) = slot {
+                let wrap = |t: f32| if (0.0..=1.0).contains(&t) { t } else { t.rem_euclid(1.0) };
+                ([wrap(v.u), (n as f32 + wrap(v.v)) * h as f32 / hf], [p.color[0] * v.color[0], p.color[1] * v.color[1], p.color[2] * v.color[2], 1.0])
+            } else {
+                (white, [p.color[0] * v.color[0], p.color[1] * v.color[1], p.color[2] * v.color[2], 1.0])
+            };
+            out.push(crate::props::PropVertex { pos, uv, color, extra: hub.transform_vector3(n).to_array() });
+        }
+    }
+    (Texture::rgba8("stock car", w as i64, total as i64, px), out)
+}
+
 /// A cylinder mesh's radius and height (its axis is y), so a tyre can be rescaled to the spec's.
 fn tyre_size(pos: &[f32]) -> (f32, f32) {
     let radial = pos.chunks_exact(3).map(|v| v[0].hypot(v[2])).fold(0.0f32, f32::max).max(1e-6);
@@ -312,6 +389,32 @@ pub struct Shadow {
 const SHADOW_LIFT_M: f32 = 0.04;
 
 impl Shadow {
+    /// Fits one plane to the ground under the whole shadow quad (centre plus four corners), as `(hit, normal)` for `under`.
+    /// The plane is raised until every sampled corner is on or below it, so a crowned or sloped road never pokes through and crops the shadow.
+    pub fn ground_plane(pose: &[f32; 12], footprint: [f32; 2], soft: f32, height_at: impl Fn(f32, f32) -> f32) -> ([f32; 3], [f32; 3]) {
+        let (cx, cz) = (pose[9], pose[11]);
+        let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).normalize_or_zero();
+        let mut side = flat(Vec3::new(pose[0], pose[1], pose[2]));
+        let mut fwd = flat(Vec3::new(pose[6], pose[7], pose[8]));
+        if side == Vec3::ZERO || fwd == Vec3::ZERO {
+            (side, fwd) = (Vec3::X, Vec3::Z);
+        }
+        let (hw, hl) = (footprint[0] * 0.5 + soft, footprint[1] * 0.5 + soft);
+        let at = |a: f32, b: f32| {
+            let p = Vec3::new(cx, 0.0, cz) + side * a + fwd * b;
+            Vec3::new(p.x, height_at(p.x, p.z), p.z)
+        };
+        let centre = at(0.0, 0.0);
+        let (l, r, f, b) = (at(-hw, 0.0), at(hw, 0.0), at(0.0, hl), at(0.0, -hl));
+        let normal = (f - b).cross(r - l).normalize_or_zero();
+        let normal = if normal.y > 0.2 { normal } else { Vec3::Y };
+        let raise = [at(-hw, -hl), at(hw, -hl), at(hw, hl), at(-hw, hl), l, r, f, b]
+            .iter()
+            .map(|p| (*p - centre).dot(normal))
+            .fold(0.0, f32::max);
+        ((centre + normal * raise).to_array(), normal.to_array())
+    }
+
     /// `CarShadow._physics_process`: lays the quad on the ground hit below the car and fades it with the height; `None` when it is invisible.
     pub fn under(pose: &[f32; 12], hit: [f32; 3], normal: [f32; 3], footprint: [f32; 2], soft: f32, alpha: f32, fade_height: f32) -> Option<Shadow> {
         let up = Vec3::from(normal).normalize();
@@ -421,8 +524,21 @@ struct Drawn {
     wheel: Option<usize>,
 }
 
+/// The delivery boxes: its own small mesh, drawn only while `Car::cargo_visible`.
+struct Cargo {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    index_count: u32,
+    bind_group: wgpu::BindGroup,
+    _buffer: wgpu::Buffer,
+    _texture: wgpu::Texture,
+}
+
 pub struct Car {
     pub pose: [f32; 12],
+    /// Whether the boxes set by `set_cargo` are drawn; the game switches it on while a delivery's cargo is aboard.
+    pub cargo_visible: bool,
+    cargo: Option<Cargo>,
     pub light: Light,
     pub shadow: Option<Shadow>,
     pub visible: bool,
@@ -575,7 +691,7 @@ impl Car {
                 depth_write_enabled: write,
                 depth_compare: wgpu::CompareFunction::Less,
                 stencil: Default::default(),
-                bias: Default::default(),
+                bias: if write { Default::default() } else { wgpu::DepthBiasState { constant: -2, slope_scale: -2.0, clamp: 0.0 } },
             })
         };
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -710,6 +826,8 @@ impl Car {
             light: Light::default(),
             shadow: None,
             visible: true,
+            cargo_visible: false,
+            cargo: None,
             pipeline,
             shadow_pipeline,
             frame,
@@ -722,6 +840,38 @@ impl Car {
             wheels: source.wheels.iter().map(|m| WheelPose { hub: m.hub, steer: 0.0, spin: 0.0 }).collect(),
             _textures: textures,
         })
+    }
+
+    /// Gives the car its cargo boxes (replacing any), hidden until `cargo_visible`.
+    pub fn set_cargo(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, part: &CarPart) -> Result<(), String> {
+        let texture = upload_rgba8(device, queue, &Texture::rgba8("white", 1, 1, vec![255; 4]))?;
+        let view = texture.create_view(&Default::default());
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
+        let buffer = uniform_buffer(device, "car cargo", std::mem::size_of::<PartUniform>());
+        queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: part.color, flags: [0.0; 4], local: Mat4::IDENTITY.to_cols_array_2d() }]));
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("car cargo"),
+            layout: &self.pipeline.get_bind_group_layout(1),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
+            ],
+        });
+        let make = |label: &str, usage, bytes: &[u8]| {
+            let b = device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: bytes.len().max(4) as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            queue.write_buffer(&b, 0, bytes);
+            b
+        };
+        self.cargo = Some(Cargo {
+            vertices: make("car cargo vertices", wgpu::BufferUsages::VERTEX, cast_slice(&part.vertices)),
+            indices: make("car cargo indices", wgpu::BufferUsages::INDEX, cast_slice(&part.indices)),
+            index_count: part.indices.len() as u32,
+            bind_group,
+            _buffer: buffer,
+            _texture: texture,
+        });
+        Ok(())
     }
 
     /// Writes this frame's pose, light and shadow; call before `draw`.
@@ -778,8 +928,12 @@ impl Car {
         }
     }
 
+    fn cargo_drawn(&self) -> Option<&Cargo> {
+        self.cargo.as_ref().filter(|_| self.cargo_visible)
+    }
+
     pub fn draw_calls(&self) -> usize {
-        self.parts.len() + self.shadow.is_some() as usize + (self.flare_count.get() > 0) as usize + self.cone_on.get() as usize
+        self.parts.len() + self.cargo_drawn().is_some() as usize + self.shadow.is_some() as usize + (self.flare_count.get() > 0) as usize + self.cone_on.get() as usize
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -793,6 +947,12 @@ impl Car {
         for p in &self.parts {
             pass.set_bind_group(1, &p.bind_group, &[]);
             pass.draw_indexed(p.first_index..p.first_index + p.index_count, 0, 0..1);
+        }
+        if let Some(c) = self.cargo_drawn() {
+            pass.set_bind_group(1, &c.bind_group, &[]);
+            pass.set_vertex_buffer(0, c.vertices.slice(..));
+            pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..c.index_count, 0, 0..1);
         }
         if self.shadow.is_some() {
             pass.set_pipeline(&self.shadow_pipeline);
@@ -841,6 +1001,17 @@ mod tests {
     const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0];
 
     #[test]
+    fn stock_model_samples_the_atlas_and_keeps_normals() {
+        let tex = Texture::rgba8("body", 4, 4, vec![200; 64]);
+        let v = |x: f32, u: f32| Vertex { pos: [x, 0.0, 0.0], u, normal: [0.0, 1.0, 0.0], v: 0.5, color: [1.0; 4] };
+        let part = CarPart { vertices: vec![v(0.0, 0.0), v(1.0, 1.0), v(2.0, 0.5)], indices: vec![0, 1, 2], texture: Some(tex), color: [0.5, 0.5, 0.5, 1.0], wheel: false, wheel_index: 0 };
+        let (atlas, tris) = stock_model(&CarSource { parts: vec![part], wheels: vec![] });
+        assert_eq!(tris.len(), 3);
+        assert_eq!(atlas.pixels.len() as i64, atlas.width * atlas.height * 4);
+        assert!(tris.iter().all(|t| t.uv.iter().all(|c| (0.0..=1.0).contains(c)) && t.extra == [0.0, 1.0, 0.0] && t.color[0] == 0.5));
+    }
+
+    #[test]
     fn shadow_lies_flat_under_the_car_and_fades_with_height() {
         let s = Shadow::under(&IDENTITY, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.8, 4.0], 0.3, 0.5, 6.0).unwrap();
         assert!((s.origin[1] - SHADOW_LIFT_M).abs() < 1e-6);
@@ -849,6 +1020,19 @@ mod tests {
         assert!(Shadow::under(&IDENTITY, [0.0, -4.0, 0.0], [0.0, 1.0, 0.0], [1.8, 4.0], 0.3, 0.5, 6.0).is_some());
         assert!(Shadow::under(&IDENTITY, [0.0, -6.0, 0.0], [0.0, 1.0, 0.0], [1.8, 4.0], 0.3, 0.5, 6.0).is_none());
         assert!(Shadow::under(&IDENTITY, [0.0; 3], [0.0, 1.0, 0.0], [0.0, 4.0], 0.3, 0.5, 6.0).is_none());
+    }
+
+    #[test]
+    fn ground_plane_covers_every_sampled_corner() {
+        let slope = |x: f32, _z: f32| 0.3 * x + 0.5 * (x * 3.0).sin().abs();
+        let (hit, n) = Shadow::ground_plane(&IDENTITY, [1.8, 4.0], 0.3, slope);
+        let n = Vec3::from(n);
+        for (x, z) in [(-1.2, -2.3), (1.2, -2.3), (1.2, 2.3), (-1.2, 2.3), (-1.2, 0.0), (1.2, 0.0)] {
+            let ground = Vec3::new(x, slope(x, z), z);
+            assert!((ground - Vec3::from(hit)).dot(n) <= 1e-4, "ground at {x},{z} pokes above the shadow plane");
+        }
+        let (hit, n) = Shadow::ground_plane(&IDENTITY, [1.8, 4.0], 0.3, |_, _| 2.0);
+        assert!((hit[1] - 2.0).abs() < 1e-5 && n[1] > 0.999);
     }
 
     #[test]

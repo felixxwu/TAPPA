@@ -42,6 +42,7 @@ TappaShape *shape_with_com(const TappaShape *inner, const float com[3]);
 TappaShape *shape_transformed(const TappaShape *inner, const float pos[3], const float rot[4]);
 
 TappaShape *shape_box_r(const float half[3], float radius);
+TappaShape *shape_triangle_mesh(const float *tris, uint32_t n_tris);
 TappaShape *shape_convex_hull(const float *points, uint32_t n, float radius);
 TappaShape *shape_compound_boxes(const float *half, const float *radii, const float *centers, const float *rots, const uint32_t *ids, uint32_t n);
 void body_set_shape(TappaWorld *w, uint32_t id, const TappaShape *s);

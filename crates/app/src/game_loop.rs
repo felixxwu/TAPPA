@@ -207,6 +207,15 @@ async fn load_car_dump(files: &GameFiles, id: &str) -> Result<serde_json::Value,
     serde_json::from_slice(&bytes).map_err(|e| format!("car setup: {e}"))
 }
 
+/// The catalogue car `id` with its geometry, for swapping it into a running game.
+pub async fn load_setup(files: &GameFiles, id: &str) -> Result<config::CarSetup, String> {
+    let dump = load_car_dump(files, id).await?;
+    let catalogue = Catalogue::authored();
+    let index = catalogue.cars.iter().position(|c| c.get("id").and_then(Value::as_str) == Some(id)).ok_or_else(|| format!("no car '{id}' in the catalogue"))?;
+    let authored = Config::defaults();
+    Ok(catalogue.apply_car(&mut authored.clone(), &authored, index).with_geometry(dump["wheels"].clone(), dump["body"].clone()))
+}
+
 /// The recorded car on the real level, spawned from the catalogue with the recording's poses fed in.
 pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
     let paths = [

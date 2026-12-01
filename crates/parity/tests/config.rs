@@ -9,13 +9,26 @@ fn dump() -> Option<Json> {
     Some(serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap())
 }
 
+/// Equal as JSON, with numbers that are the same f32 counting as equal (the files now write f32 values as short decimals, Godot dumps them as the long f64).
+fn same(a: &Json, b: &Json) -> bool {
+    match (a, b) {
+        (Json::Number(x), Json::Number(y)) => match (x.as_f64(), y.as_f64()) {
+            (Some(x), Some(y)) => x == y || x as f32 == y as f32,
+            _ => x == y,
+        },
+        (Json::Array(x), Json::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(a, b)| same(a, b)),
+        (Json::Object(x), Json::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same(v, w))),
+        _ => a == b,
+    }
+}
+
 fn differences(got: &Config, want: &Json) -> Vec<String> {
     let want = want.as_object().unwrap();
     let mut out = Vec::new();
     for (k, v) in want {
         match got.get(k) {
             None => out.push(format!("{k} missing from rust")),
-            Some(g) if g.to_json() != *v => out.push(format!("{k}: rust {g:?}, godot {v}")),
+            Some(g) if !same(&g.to_json(), v) => out.push(format!("{k}: rust {g:?}, godot {v}")),
             _ => {}
         }
     }
@@ -52,8 +65,8 @@ fn the_catalogue_equals_godots_tables() {
     let godot: Json = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let catalogue = Catalogue::authored();
     for (name, rows) in [("cars", &catalogue.cars), ("engines", &catalogue.engines), ("weather", &catalogue.weather), ("regions", &catalogue.regions)] {
-        let want: Vec<Value> = godot[name].as_array().unwrap().iter().map(Value::from_json).collect();
-        assert_eq!(*rows, want, "{name} differ from the live tables");
+        let got = Json::Array(rows.iter().map(Value::to_json).collect());
+        assert!(same(&got, &godot[name]), "{name} differ from the live tables");
     }
 }
 

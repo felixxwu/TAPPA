@@ -12,6 +12,7 @@ const PARTS: &str = "level_parts";
 const DONE: &str = "level_deliveries_done";
 const CAR: &str = "level_car";
 const POSE: &str = "level_pose";
+const RALLY: &str = "level_rally";
 const POSE_EVERY_S: f64 = 5.0;
 
 /// The progress the game holds in memory, in the shape Godot keeps it under `settings`.
@@ -24,6 +25,11 @@ pub struct Persist {
     written: Progress,
     seen_replacements: u64,
     pose_at: f64,
+    /// Set by `new_game`; the shell takes it to clear its own state (map fog, open conversation).
+    pub wiped: bool,
+    /// Set once a wipe is fully done (cloud answered, any failure notice dismissed); the app then restarts the game like a fresh launch.
+    pub reboot: bool,
+    booted: bool,
 }
 
 fn driven_id(g: &Game) -> String {
@@ -66,7 +72,7 @@ fn saved_pose(v: Option<&Value>, level: &str) -> Option<(f64, f64, f32)> {
 impl Persist {
     pub fn new(store: Rc<dyn Store>, transport: Rc<dyn Transport>, cfg: Config) -> Persist {
         let cloud = Cloud::new(transport, store.clone(), cfg);
-        Persist { store, cloud, events: Vec::new(), written: (0, Vec::new(), Value::Null, Vec::new(), Value::Null), seen_replacements: 0, pose_at: 0.0 }
+        Persist { store, cloud, events: Vec::new(), written: (0, Vec::new(), Value::Null, Vec::new(), Value::Null), seen_replacements: 0, pose_at: 0.0, wiped: false, reboot: false, booted: false }
     }
 
     /// Call once the level is loaded: reads the save, applies the stored progress, restores the cloud session and finishes a sign-in whose code came in on the page URL.
@@ -74,8 +80,10 @@ impl Persist {
         game.profile.load_or_new(&*self.store);
         self.seen_replacements = game.profile.replacements;
         self.apply(game);
-        self.cloud.boot(None);
-        self.cloud.open_link(page_query);
+        if !std::mem::replace(&mut self.booted, true) {
+            self.cloud.boot(None);
+            self.cloud.open_link(page_query);
+        }
     }
 
     /// The model id of the car saved last time, for choosing which car to build before the game exists.
@@ -83,6 +91,11 @@ impl Persist {
         let mut p = crate::profile::Profile::default();
         p.load_or_new(&*self.store);
         p.get_setting(CAR)?.get("model_id")?.as_str().map(String::from)
+    }
+
+    /// The car a play session starts in: the saved one if the catalogue still has it, else the new-player default (`level_car_id`), never the replay's.
+    pub fn starting_car(&self, known: impl Fn(&str) -> bool, default: &str) -> Option<String> {
+        self.saved_car().filter(|id| known(id)).or_else(|| Some(default.to_string()).filter(|d| known(d)))
     }
 
     /// Puts the car where it was parked last time, if that was on this level; otherwise leaves it at the normal spawn.
@@ -97,6 +110,9 @@ impl Persist {
     pub fn frame(&mut self, game: &mut Game, now: f64) {
         if progress(game) != self.written {
             self.record(game, now);
+        }
+        if game.profile.get_setting(RALLY).and_then(Value::as_str).unwrap_or("") != game.trace_state.rally {
+            game.profile.set_setting(RALLY, json!(game.trace_state.rally), now);
         }
         if now - self.pose_at >= POSE_EVERY_S {
             self.record_pose(game, now);
@@ -122,9 +138,29 @@ impl Persist {
         game.profile.flush_and_sync(&*self.store);
     }
 
-    /// Starts a new game: wipes the career, then uploads the empty save over the cloud copy.
+    /// Starts a new game (`LevelView.forget_progress` + `Save.reset_new_game`): forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (default car at the spawn, tutorial to come), then uploads the empty save over the cloud copy.
     pub fn new_game(&mut self, game: &mut Game) -> crate::cloud::net::Op<crate::cloud::Out> {
+        for k in [MONEY, CARS, PARTS, DONE, CAR, POSE, RALLY, crate::hud::live::SEEN_KEY] {
+            game.profile.erase_setting(k, 0.0);
+        }
         game.profile.reset_new_game(&*self.store);
+        self.seen_replacements = game.profile.replacements;
+        game.profile.money = game.config.get("level_start_money").and_then(config::Value::as_i64).unwrap_or(0);
+        game.profile.cars.clear();
+        game.profile.parts = Value::Null;
+        game.profile.owned = Value::Null;
+        game.trace_state.done.clear();
+        game.trace_state.delivery = json!({});
+        game.systems.tutorial = Default::default();
+        game.set_rally("");
+        let car = game.authored.get("level_car_id").cloned();
+        if let Some(c) = car {
+            let _ = game.config.set("level_car_id", c);
+        }
+        crate::fitting::start(game);
+        game.respawn_at_spawn();
+        self.written = progress(game);
+        self.wiped = true;
         self.cloud.publish_local_wipe()
     }
 
@@ -174,6 +210,9 @@ impl Persist {
             let _ = game.config.set("level_car_id", config::Value::Str(id));
             game.profile.owned = car;
             crate::fitting::start(game);
+        }
+        if let Some(r) = game.profile.get_setting(RALLY).and_then(Value::as_str).map(String::from).filter(|r| *r != game.trace_state.rally) {
+            game.set_rally(&r);
         }
         self.written = progress(game);
     }

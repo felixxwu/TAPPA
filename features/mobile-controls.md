@@ -457,3 +457,11 @@ non-negative device id. So a finger is handled once, and a desktop tester runnin
 > menus and the HQ table-pan *depend* on touch-generated mouse events (see
 > [menus.md](menus.md)); flipping the project setting would break them. Filtering inside
 > `_input` is the safe, local fix.
+
+## Rust port (`crates/game/src/touch.rs`)
+
+`game::touch::Controls` is `mobile_controls.gd` plus `tilt_input.gd`'s maths: the six schemes' hit layouts (`compute_layout`), per-finger ownership (`press`/`drag`/`release`, one finger captures the steering slider, a re-pressed id drops its stale hold), `Outputs {gas, brake, nitrous, steer}` from `update(gravity)` (auto gas = not braking, NOS also counts as gas), `tilt_steer`, `gravity_from_orientation`, `bottom_band_lift`, and `paint`. Scheme is the profile setting `mobile_control_scheme` (`scheme_from_setting`), saved by `Shell` on `Effect::Scheme` and loaded when the pause menu opens. Tuning comes from the `mobile_*` / `tilt_*` config via `Params::from_config`.
+
+Wiring: `Shell.touch` is configured and painted in `Shell::paint_hud` (hidden and cleared while a menu, photo, talk or map page covers it; it lifts the minimap and dial via `LiveHud.lift`). `app/src/play.rs` `Player::touch` converts window pixels with `shell::window_to_logical` (per-axis scale), gives a finger that lands on a control to `Controls`, otherwise to chase-camera free look; `drive_input` merges `Controls::update` with keyboard/pad. Touch events set `touch.active`; any key or pad press clears it (controls hide). `platform::input::touchscreen()` sets the initial state; `mobile_controls_force` makes a left-mouse drag act as a finger. Web tilt: `platform::input::tilt()` returns (beta, gamma, screen angle), asks `DeviceOrientationEvent.requestPermission` on the first tap (iOS).
+
+Deviations: the simple scheme's two halves are drawn only as faint arrows plus a held tint, not Godot's half-screen black panels; no JS pointer watchdog (winit touch phases, Cancel and stale-press clearing replace it); no tilt-sensitivity setting page yet (config only). Unverified: the wasm tilt/permission code has not been compiled (no wasm target installed) and nothing has run on a real device. Tests: `crates/game/tests/touch.rs`, `window_points_scale_per_axis` in `crates/app/src/shell.rs`.

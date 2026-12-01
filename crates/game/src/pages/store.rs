@@ -11,6 +11,8 @@ use ui::{NodeId, Tree};
 pub enum Item {
     Car,
     Part,
+    /// A shop's free "fit an owned car's engine" card; it opens the engine page instead of buying.
+    EngineSwap,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -60,9 +62,15 @@ pub fn spec(m: &StoreModel, selected: usize) -> CardSpec {
         .iter()
         .enumerate()
         .map(|(i, r)| {
+            if r.item == Item::EngineSwap {
+                return Entry::new("engine", &r.name).icon("engine_swap").sub(&r.sub);
+            }
             let key = if r.owned || r.sub.starts_with("Already") { String::new() } else { format!("buy:{i}") };
             let icon = if r.item == Item::Car { "car" } else { part_icon(&r.id) };
-            let e = Entry::new(&key, &r.name).icon(icon).desc(&format!("£{}", r.price)).sub(&r.sub);
+            let mut e = Entry::new(&key, &r.name).icon(icon).desc(&format!("£{}", r.price)).sub(&r.sub);
+            if r.item == Item::Car {
+                e = e.car(&r.id);
+            }
             match (r.owned, r.driving) {
                 (true, true) => e.extra("Driving", false),
                 (true, false) => e.extra("Owned", false),
@@ -124,6 +132,8 @@ pub fn model(level: &Value, shop: usize, profile: &Profile, car_id: &str, car_na
             let Some(name) = car_name(id) else { continue };
             let owned = owns_car(profile, id);
             rows.push(StoreRow { item: Item::Car, id: id.into(), name, sub: String::new(), price, owned, driving: owned && id == car_id });
+        } else if it["engine_swap"].as_bool() == Some(true) {
+            rows.push(StoreRow { item: Item::EngineSwap, id: String::new(), name: "Engine swap".into(), sub: "Fit an owned car's engine.".into(), price: 0, owned: false, driving: false });
         } else if let Some(id) = it["part"].as_str() {
             rows.push(StoreRow { item: Item::Part, id: id.into(), name: part_name(id), sub: String::new(), price, owned: has_part(profile, car_id, id), driving: false });
         }
@@ -131,12 +141,14 @@ pub fn model(level: &Value, shop: usize, profile: &Profile, car_id: &str, car_na
     Some(StoreModel { shop, title: s["name"].as_str().unwrap_or("Shop").into(), money: profile.money, rows })
 }
 
-/// The shop's page for the running game: catalogue names and blurbs, tires and kits only for what the driven car can take, and why a part is no use to it.
-pub fn model_for(game: &Game, shop: usize) -> Option<StoreModel> {
+/// The shop's page for the running game: catalogue names and blurbs, tires and kits only for what the driven car can take, and why a part is no use to it. The engine swap needs a car and the shop pulled up at (not `remote`, from the map).
+pub fn model_for(game: &Game, shop: usize, remote: bool) -> Option<StoreModel> {
     let car_id = crate::fitting::car_id(game);
     let cat = &game.catalogue;
     let name = |id: &str| config::Catalogue::by_id(&cat.cars, id).map(|c| c.get("name").and_then(|n| n.as_str()).unwrap_or(id).to_string());
     let mut m = model(&game.level.as_ref()?.json, shop, &game.profile, &car_id, &name)?;
+    let swap_ok = !remote && !game.profile.cars.is_empty();
+    m.rows.retain(|r| r.item != Item::EngineSwap || swap_ok);
     let pool: Vec<String> = crate::fitting::parts_for(cat, &car_id).iter().filter_map(|p| p["id"].as_str().map(String::from)).collect();
     let car = json!({"model_id": car_id});
     m.rows.retain(|r| r.item == Item::Car || car_id.is_empty() || !(r.id.starts_with("tire:") || r.id.starts_with("drivetrain:")) || pool.contains(&r.id));
@@ -153,6 +165,9 @@ pub fn model_for(game: &Game, shop: usize) -> Option<StoreModel> {
 /// Buys `r` for the running game: spends, then applies it the way `_got_car` / `_got_part` do (the first car bought is driven; a part for the driven car goes on).
 pub fn buy_in_game(game: &mut Game, r: &StoreRow) -> bool {
     let car_id = crate::fitting::car_id(game);
+    if r.item == Item::EngineSwap {
+        return false;
+    }
     if r.item == Item::Part && !crate::fitting::block_reason(&game.catalogue, &json!({"model_id": car_id}), &json!({"id": r.id})).is_empty() {
         return false;
     }
@@ -161,9 +176,12 @@ pub fn buy_in_game(game: &mut Game, r: &StoreRow) -> bool {
         return false;
     }
     match r.item {
-        Item::Car if first => crate::fitting::drive(game, &r.id),
+        Item::Car if first => {
+            crate::fitting::drive(game, &r.id);
+            game.tutor_first_car();
+        }
         Item::Part => crate::fitting::got_part(game, &r.id),
-        Item::Car => {}
+        Item::Car | Item::EngineSwap => {}
     }
     true
 }
@@ -173,6 +191,7 @@ pub fn buy(profile: &mut Profile, r: &StoreRow, car_id: &str) -> bool {
     let owned = match r.item {
         Item::Car => owns_car(profile, &r.id),
         Item::Part => has_part(profile, car_id, &r.id),
+        Item::EngineSwap => return false,
     };
     if owned || profile.money < r.price {
         return false;
@@ -180,6 +199,7 @@ pub fn buy(profile: &mut Profile, r: &StoreRow, car_id: &str) -> bool {
     profile.money -= r.price;
     match r.item {
         Item::Car => profile.cars.push(json!(r.id)),
+        Item::EngineSwap => {}
         Item::Part => {
             if !profile.parts.is_object() {
                 profile.parts = json!({});

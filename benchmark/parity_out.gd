@@ -124,7 +124,7 @@ func _tile_level(p: Vector3) -> int:
 
 func _write_setup(dt: Drivetrain) -> void:
 	var f := FileAccess.open(_dir.path_join(SETUP), FileAccess.WRITE)
-	f.store_string(JSON.stringify(convert_value(setup_of(dt)), "", true, true))
+	f.store_string(load("res://tools/parity/config.gd").shorten(JSON.stringify(convert_value(setup_of(dt)), "", true, true)))
 	f.close()
 
 

@@ -7,10 +7,14 @@ use game::hud::live::{LiveHud, MapOut, SEEN_KEY};
 use game::hud::hud::{gear_text, Damage as HudDamage, Hud};
 use game::input::remap::SETTING_KEY as BINDINGS_KEY;
 use game::pages::deliveries;
+use game::pages::npc_dialogue::{self, Dialogue, DialoguePage};
 use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::menus::{caret_visible, Effect, Menus};
+use game::shell::orbit::Orbit;
 use game::shell::photo::{pad_move, PhotoCamera, PhotoParams, STICK_DEADZONE};
 use game::pages::store;
+use game::world_systems::rallies;
+use game::world_systems::tutorial::Speaker;
 use game::Game;
 use gdcompat::Vec3;
 use platform::input::{Button, DeviceEvent, PadAxis, PadButton, TouchKind};
@@ -31,8 +35,7 @@ pub enum Screen {
     Loading,
 }
 
-/// The `icons/cards/` names pages draw in their cards (`Entry::icon`).
-const CARD_ICONS: [&str; 9] = ["generic", "resume_run", "map", "car", "parts", "tune", "reset_road", "photo", "settings"];
+use game::pages::common::CARD_ICONS;
 
 /// The Jersey 10 metrics with the card icons packed under the glyph atlas, ready for `UiPass::new`.
 pub async fn load_font(assets: &str) -> Result<FontMetrics, String> {
@@ -50,14 +53,34 @@ pub async fn load_font(assets: &str) -> Result<FontMetrics, String> {
     Ok(font)
 }
 
+/// Each speaker's portrait from `textures/npc/`, shrunk to the size it is drawn at; one that fails to load just shows no picture.
+async fn load_portraits(assets: &str) -> Vec<(&'static str, Vec<u8>)> {
+    let names = [Speaker::Tutor, Speaker::Dispatcher, Speaker::Recipient].map(Speaker::portrait);
+    let paths: Vec<String> = names.iter().map(|n| format!("{assets}/textures/npc/{n}.webp.tapn")).collect();
+    let loaded = platform::load_many(&paths).await;
+    let px = npc_dialogue::PORTRAIT_PX as usize;
+    let mut out = vec![];
+    for (name, bytes) in names.into_iter().zip(loaded) {
+        let Some(t) = bytes.ok().and_then(|b| assets::texture::Texture::load(&b).ok()) else { continue };
+        let (w, h) = (t.width as usize, t.height as usize);
+        if t.pixels.len() == w * h * 4 {
+            out.push((name, npc_dialogue::fit_square(&t.pixels, w, h, px)));
+        }
+    }
+    out
+}
+
 pub struct Shell {
     font: FontMetrics,
     pass: UiPass,
+    on_surface: bool,
     list: DrawList,
     tree: Tree,
     loading: Option<(Loading, LoadingPage)>,
     menus: Menus,
     map_touch: crate::map_input::MapTouch,
+    /// The on-screen touch controls; the app feeds them fingers and reads what they hold.
+    pub touch: game::touch::Controls,
     stick: [i8; 2],
     mods: [bool; 2],
     pub banner: Banner,
@@ -70,6 +93,38 @@ pub struct Shell {
     perf: Perf,
     photo: Option<Photo>,
     eye_set: bool,
+    signs_key: Option<(usize, Vec<game::world::LinePose>)>,
+    talk: Option<Talking>,
+    portraits: Vec<(&'static str, Vec<u8>)>,
+    portrait_up: Option<&'static str>,
+    intro_cam: Option<IntroCam>,
+    shop: Option<OpenShop>,
+    service: Option<usize>,
+    previews: Option<render::CarPreview>,
+}
+
+/// The camera circling the start shop while the welcome plays and the shop's stock is open (`LevelView._start_orbit`).
+struct IntroCam {
+    orbit: Orbit,
+    fov: f32,
+    hides_hud: bool,
+}
+
+/// The shop whose stock is up: `remote` when picked on the map (the car is not there); `paused` while Esc has the pause menu over it; `swap` a car bought from the map, driven once the shop closes.
+struct OpenShop {
+    i: usize,
+    remote: bool,
+    paused: bool,
+    swap: Option<String>,
+}
+
+/// A character speaking over the paused game, and the shop to open once they are done.
+struct Talking {
+    d: Dialogue,
+    p: DialoguePage,
+    tree: Tree,
+    then_store: Option<usize>,
+    who: Speaker,
 }
 
 /// Photo mode's free camera and the keys, sticks and drag that steer it (`photo_mode.gd`).
@@ -189,7 +244,41 @@ impl Shell {
         let font = load_font(assets).await?;
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Ok(Shell { font, pass, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false })
+        let portraits = load_portraits(assets).await;
+        Ok(Shell { font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, shop: None, service: None, previews: None })
+    }
+
+    /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
+    pub fn missing_previews(&self) -> Vec<String> {
+        self.list.preview_cells.iter().filter(|id| !self.list.preview_ready.contains(id)).cloned().collect()
+    }
+
+    /// Makes car `id` (its loaded mesh) drawable on the cards that show it.
+    pub fn add_preview(&mut self, gpu: &Gpu, id: &str, source: &render::CarSource) -> Result<(), String> {
+        let strip = self.previews.get_or_insert_with(|| {
+            let strip = render::CarPreview::new(&gpu.device, ui::PREVIEW_CELLS as u32, ui::PREVIEW_PX as u32);
+            self.pass.set_preview(&gpu.device, strip.view());
+            strip
+        });
+        strip.add(&gpu.device, &gpu.queue, id, source)
+    }
+
+    /// Draws this frame's car cards into the strip: one pass, only while a page asks for a car.
+    fn render_previews(&mut self, gpu: &Gpu, seconds: f32) {
+        let Some(strip) = self.previews.as_mut().filter(|_| !self.list.preview_cells.is_empty()) else { return };
+        let c = config::Config::defaults();
+        let yaw = (c.f64("card_carousel_car_spin_deg_per_s") as f32 * seconds).to_radians();
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        strip.render(&gpu.queue, &mut enc, &self.list.preview_cells, yaw, c.f64("card_carousel_car_preview_fov_deg") as f32, c.f64("card_carousel_car_preview_frame_margin") as f32);
+        gpu.queue.submit([enc.finish()]);
+    }
+
+    /// Draws the UI straight onto a window surface of `format` at an integer scale of the window's own pixels, rather than inside the (stretched) scene frame.
+    pub fn attach_surface(&mut self, gpu: &Gpu, format: wgpu::TextureFormat) {
+        let a = &self.font.atlas;
+        self.pass = UiPass::new(&gpu.device, &gpu.queue, format, a.width, a.height, &a.coverage);
+        self.on_surface = true;
+        self.portrait_up = None;
     }
 
     /// Whether the perf page is up, so the renderer should read back its draw counts.
@@ -213,6 +302,13 @@ impl Shell {
         }
     }
 
+    /// Instance rows for the 3D sat-nav arrow, seen from the game camera; `None` when there is none to show or the map is open.
+    pub fn arrow_rows(&self, game: &Game) -> Option<[f32; 12]> {
+        let live = self.live.as_ref().filter(|l| !l.page.open)?;
+        let o = game.view()?.transform.origin;
+        live.nav.arrow_rows([o.x, o.y, o.z])
+    }
+
     /// Hands the menus the car being driven and the parts bought for it, for the Parts page.
     fn sync_parts(&mut self, game: &Game) {
         self.menus.set_parts(game::fitting::garage(game));
@@ -230,12 +326,24 @@ impl Shell {
 
     pub fn open_pause(&mut self, game: &mut Game) {
         self.sync_parts(game);
+        let names = game.level.as_ref().map(|l| game::world::rally_names(&l.json)).unwrap_or_default();
+        self.menus.set_rallies(names, &game.trace_state.rally);
+        self.menus.model.scheme = game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY));
         self.sync_deliveries(game);
         if let Some(v) = game.profile.get_setting(BINDINGS_KEY) {
             self.menus.set_bindings(v);
         }
         self.menus.open();
         game.paused = self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open);
+    }
+
+    /// Back to the loading page with the menus shut, as a fresh launch starts.
+    pub fn reboot(&mut self) {
+        self.menus.close();
+        self.live = None;
+        self.seen = None;
+        self.talk = None;
+        self.begin_loading();
     }
 
     pub fn begin_loading(&mut self) {
@@ -256,6 +364,12 @@ impl Shell {
             return;
         }
         if self.menus.busy_visible() {
+            return;
+        }
+        if let Some(t) = &mut self.talk {
+            if dialogue_go(ev) && t.d.advance() {
+                self.end_talk(game);
+            }
             return;
         }
         if self.photo.is_some() {
@@ -288,7 +402,7 @@ impl Shell {
         }
         self.map_touch.track(ev);
         if !self.menus.is_open() && self.live.is_some() {
-            let k = self.screen[0] / self.window.0.max(1) as f32;
+            let k = [self.screen[0] / self.window.0.max(1) as f32, self.screen[1] / self.window.1.max(1) as f32];
             if let Some(m) = self.map_touch.feed(ev, k).or_else(|| crate::map_input::map_input(ev, self.logical(self.mouse))) {
                 let screen = self.screen;
                 let live = self.live.as_mut().unwrap();
@@ -299,10 +413,7 @@ impl Shell {
                         game.place_car_on([p[0] as f64, p[1] as f64]);
                     }
                     Some(MapOut::Shop(i)) => {
-                        self.sync_parts(game);
-                        if let Some(m) = store::model_for(game, i) {
-                            self.menus.open_store(m);
-                        }
+                        self.open_shop(game, i, true);
                     }
                     None => {}
                 }
@@ -310,6 +421,19 @@ impl Shell {
                 if was_open || self.live.as_ref().is_some_and(|l| l.page.open) {
                     return;
                 }
+            }
+        }
+        if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| !l.page.open) && opens_service(ev) {
+            if let Some(i) = game.service_at() {
+                self.sync_parts(game);
+                self.menus.open_service(game.offered_rows(i));
+                self.service = Some(i);
+                game.paused = true;
+                return;
+            }
+            if let Some(i) = game.shop_at() {
+                self.open_shop(game, i, false);
+                return;
             }
         }
         let fx = match ev {
@@ -354,6 +478,24 @@ impl Shell {
                 Some(a) => self.menus.press(a),
                 None => vec![],
             },
+            _ if is_toggle(ev) && self.menus.store_up() && self.shop.is_some() => {
+                self.menus.close();
+                if let Some(s) = &mut self.shop {
+                    s.paused = true;
+                }
+                self.open_pause(game);
+                return;
+            }
+            _ if is_toggle(ev) && self.menus.service_up() => {
+                self.menus.close();
+                self.service_step(game);
+                self.open_pause(game);
+                return;
+            }
+            _ if is_toggle(ev) && !self.menus.is_open() => {
+                self.open_pause(game);
+                return;
+            }
             _ if is_toggle(ev) => self.menus.toggle(),
             _ => match action(ev) {
                 Some(a) => self.menus.press(a),
@@ -395,10 +537,118 @@ impl Shell {
     /// Runs the account page's cloud requests; call once a frame with the game's save and cloud.
     pub fn drive_cloud(&mut self, game: &mut Game, persist: &mut game::persist::Persist) {
         game::pages::account::drive(&mut self.menus, game, persist);
+        if std::mem::take(&mut persist.wiped) {
+            self.live = None;
+            self.seen = None;
+            self.talk = None;
+            game.paused = false;
+            self.sync_parts(game);
+        }
         if let Some(v) = self.seen.take() {
             game.profile.set_setting(SEEN_KEY, v, platform::now_ms() / 1000.0);
         }
         game.paused |= self.live.as_ref().is_some_and(|l| l.page.open);
+        self.drive_tutorial(game);
+    }
+
+    /// Starts the next queued conversation (the tutorial's, and the road talks) once nothing else is up, and keeps the game paused while one is.
+    fn drive_tutorial(&mut self, game: &mut Game) {
+        if self.loading.is_some() || self.photo.is_some() {
+            return;
+        }
+        if self.talk.is_none() {
+            self.shop_step(game);
+            self.service_step(game);
+        }
+        if self.talk.is_none() && !self.menus.is_open() {
+            game.begin_tutorial();
+            if game.systems.tutorial.on_drive {
+                game.tutor_drive_off();
+            }
+            if let Some(t) = game.next_talk() {
+                let mut tree = Tree::new();
+                let p = npc_dialogue::build(&mut tree);
+                let d = Dialogue::new(t.pages, game.config.f64("npc_text_chars_per_s") as f32);
+                if let Some(i) = t.then_store {
+                    self.start_orbit(game, i);
+                }
+                self.talk = Some(Talking { d, p, tree, then_store: t.then_store, who: t.who });
+            }
+        }
+        if self.talk.is_none() && !self.menus.is_open() && self.shop.is_none() {
+            self.intro_cam = None;
+        }
+        game.paused |= self.talk.is_some();
+    }
+
+    /// The last page was dismissed: the game runs on, or the shop the talk led to opens.
+    fn end_talk(&mut self, game: &mut Game) {
+        let Some(t) = self.talk.take() else { return };
+        game.paused = self.menus.is_open() || self.photo.is_some();
+        if let Some(i) = t.then_store {
+            self.open_shop(game, i, false);
+        }
+    }
+
+    /// The camera circles shop `i` while its stock is up; the HUD is hidden too while the player has no car.
+    fn start_orbit(&mut self, game: &Game, i: usize) {
+        if self.intro_cam.is_some() {
+            return;
+        }
+        if let (Some(centre), Some(v)) = (game.shop_centre(i), game.view()) {
+            let orbit = Orbit::start(&game.config, centre, v.transform.origin, platform::now_ms() / 1000.0);
+            self.intro_cam = Some(IntroCam { orbit, fov: v.fov as f32, hides_hud: game.profile.cars.is_empty() });
+        }
+    }
+
+    /// `LevelView.open_store`: opens shop `i`'s stock. One pulled up at (not `remote`, from the map) counts for the dispatcher and circles the camera.
+    fn open_shop(&mut self, game: &mut Game, i: usize, remote: bool) {
+        if !remote {
+            game.entered_shop();
+            self.start_orbit(game, i);
+        }
+        self.sync_parts(game);
+        if let Some(m) = store::model_for(game, i, remote) {
+            self.menus.open_store(m);
+        }
+        self.shop = Some(OpenShop { i, remote, paused: false, swap: self.shop.take().and_then(|s| s.swap) });
+        game.paused = self.menus.is_open();
+    }
+
+    /// Once the stock page is gone: with no car (or Esc during the first drive's shopping) it comes back, as in Godot; otherwise the shop is done, and a car bought from the map is driven or the car is put back at the shop.
+    fn shop_step(&mut self, game: &mut Game) {
+        let Some(s) = &mut self.shop else { return };
+        if self.menus.is_open() {
+            return;
+        }
+        let keep = game.profile.cars.is_empty() || (s.paused && (s.remote || game.systems.tutorial.on_drive));
+        let (i, remote) = (s.i, s.remote);
+        s.paused = false;
+        if keep {
+            self.open_shop(game, i, remote);
+            return;
+        }
+        let swap = s.swap.take();
+        self.shop = None;
+        if remote {
+            if let Some(id) = swap {
+                game::fitting::drive(game, &id);
+                self.sync_parts(game);
+            }
+        } else {
+            game.park_at_shop(i);
+        }
+        game.paused = self.menus.is_open() || self.photo.is_some();
+    }
+
+    /// Once the delivery point's menu is gone the car stands on the point (`close_service_state`).
+    fn service_step(&mut self, game: &mut Game) {
+        if self.service.is_none() || self.menus.is_open() {
+            return;
+        }
+        if let Some(p) = self.service.take().and_then(|i| game.systems.points.get(i).copied()) {
+            game.place_car_on(p);
+        }
     }
 
     /// The left stick as a direction press when it crosses the half-way mark (once per push).
@@ -421,6 +671,7 @@ impl Shell {
         for e in fx {
             match e {
                 Effect::ResetToRoad => game.reset_to_road(),
+                Effect::Rally(name) => game.set_rally(&name),
                 Effect::OpenMap => {
                     let screen = self.screen;
                     if let Some(l) = &mut self.live {
@@ -439,13 +690,28 @@ impl Shell {
                     }
                 }
                 Effect::Buy(row) => {
-                    store::buy_in_game(game, &row);
-                    if let Some(m) = self.menus.store.as_ref().and_then(|m| store::model_for(game, m.shop)) {
+                    let first = game.profile.cars.is_empty();
+                    if store::buy_in_game(game, &row) && row.item == store::Item::Car && !first {
+                        match &mut self.shop {
+                            Some(s) if s.remote => s.swap = Some(row.id.clone()),
+                            Some(_) => {
+                                game::fitting::drive(game, &row.id);
+                                self.sync_parts(game);
+                                self.menus.close();
+                                continue;
+                            }
+                            None => {}
+                        }
+                    }
+                    if let Some(m) = self.menus.store.as_ref().and_then(|m| store::model_for(game, m.shop, self.shop.as_ref().is_some_and(|s| s.remote))) {
                         self.sync_parts(game);
                         self.menus.open_store(m);
                     }
                 }
                 Effect::Bindings(v) => game.profile.set_setting(BINDINGS_KEY, v, platform::now_ms() / 1000.0),
+                Effect::StartDeliveryHere { teleport, delivery } => {
+                    game.start_delivery_at(teleport, delivery);
+                }
                 Effect::StartDelivery { teleport, delivery } => {
                     let at = game.level.as_ref().map(|l| &l.json["teleports"][teleport]).map(|t| [t["x"].as_f64().unwrap_or(0.0), t["z"].as_f64().unwrap_or(0.0)]);
                     if let Some(p) = at {
@@ -476,7 +742,8 @@ impl Shell {
                     game::fitting::tune(game, t);
                     self.sync_parts(game);
                 }
-                Effect::Fps(_) | Effect::Scheme(_) | Effect::WipeProgress => {}
+                Effect::Scheme(v) => game.profile.set_setting(game::touch::SETTING_KEY, v.into(), platform::now_ms() / 1000.0),
+                Effect::Fps(_) | Effect::WipeProgress => {}
             }
         }
         game.paused = self.menus.is_open() || self.photo.is_some();
@@ -549,7 +816,13 @@ impl Shell {
 
     /// The renderer's eye while photo mode is up (`Some(Some)`), and one `Some(None)` when it ends so the game camera returns.
     pub fn photo_eye(&mut self, clip: [f32; 2]) -> Option<Option<[f32; 15]>> {
-        let Some(p) = &self.photo else { return std::mem::take(&mut self.eye_set).then_some(None) };
+        let Some(p) = &self.photo else {
+            let Some(c) = &self.intro_cam else { return std::mem::take(&mut self.eye_set).then_some(None) };
+            self.eye_set = true;
+            let t = c.orbit.transform(platform::now_ms() / 1000.0);
+            let (b, o) = (|i| t.basis.column(i), t.origin);
+            return Some(Some([b(0).x, b(0).y, b(0).z, b(1).x, b(1).y, b(1).z, b(2).x, b(2).y, b(2).z, o.x, o.y, o.z, c.fov, clip[0], clip[1]]));
+        };
         self.eye_set = true;
         let (t, o) = (p.cam.transform(), p.cam.position);
         let c = |i| t.basis.column(i);
@@ -567,15 +840,14 @@ impl Shell {
         }
     }
 
-    fn logical(&self, p: [f32; 2]) -> [f32; 2] {
-        let k = self.screen[0] / self.window.0.max(1) as f32;
-        [p[0] * k, p[1] * k]
+    /// A window-pixel point in the UI's logical space, scaling each axis by its own ratio.
+    pub fn logical(&self, p: [f32; 2]) -> [f32; 2] {
+        window_to_logical(p, self.window, self.screen)
     }
 
     /// Whether window-pixel point `p` is on the drive screen's pause button (the menu being closed).
     pub fn pause_button_hit(&self, p: [f32; 2]) -> bool {
-        let k = self.screen[0] / self.window.0.max(1) as f32;
-        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && chrome::pause_button(self.screen).contains([p[0] * k, p[1] * k])
+        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && chrome::pause_button(self.screen).contains(self.logical(p))
     }
 
     /// The real window's pixel size, which pointer positions are in.
@@ -585,10 +857,18 @@ impl Shell {
 
     /// Lays out and paints this frame's UI and uploads it; `ui_draw` then draws it inside `Renderer::draw_over`.
     pub fn prepare(&mut self, gpu: &Gpu, game: Option<&Game>, size: (u32, u32), dt: f32, seconds: f32) {
-        let logical = ui::stretch::logical_size([size.0 as i32, size.1 as i32], 1.0, RENDER_HEIGHT);
-        let screen = [logical[0] as f32, logical[1] as f32];
+        let (screen, uniform) = if self.on_surface {
+            let (screen, uniform, _) = ui::stretch::pixel_frame([self.window.0, self.window.1], RENDER_HEIGHT);
+            (screen, uniform)
+        } else {
+            let logical = ui::stretch::logical_size([size.0 as i32, size.1 as i32], 1.0, RENDER_HEIGHT);
+            let screen = [logical[0] as f32, logical[1] as f32];
+            (screen, screen)
+        };
         self.screen = screen;
         self.list.quads.clear();
+        self.list.preview_cells.clear();
+        self.list.preview_ready = self.previews.as_ref().map_or_else(Vec::new, |p| p.ids());
         self.perf.tick(dt);
         self.menus.tick_busy(seconds as f64);
         self.photo_step(dt);
@@ -599,13 +879,27 @@ impl Shell {
             self.paint_tree(root, screen);
         } else {
             self.menus.glide_tick(dt);
-            if let (Some(g), None) = (game, &self.photo) {
+            if let (Some(g), None, false) = (game, &self.photo, self.intro_cam.as_ref().is_some_and(|c| c.hides_hud)) {
                 self.paint_hud(g, screen, dt, seconds);
             }
             self.menus.update();
             for root in self.menus.roots() {
                 self.menus.tree.layout(root, Rect::new(0.0, 0.0, screen[0], screen[1]), &self.font);
                 paint(&self.menus.tree, root, &self.font, &mut self.list);
+            }
+            if let Some(t) = &mut self.talk {
+                if let Some((_, px)) = self.portraits.iter().find(|(n, _)| *n == t.who.portrait()).filter(|_| self.portrait_up != Some(t.who.portrait())) {
+                    let side = npc_dialogue::PORTRAIT_PX;
+                    self.pass.set_portrait(&gpu.device, &gpu.queue, side, side, px);
+                    self.portrait_up = Some(t.who.portrait());
+                }
+                if self.portrait_up == Some(t.who.portrait()) {
+                    self.list.portrait(npc_dialogue::portrait_rect(screen));
+                }
+                t.d.tick(dt);
+                npc_dialogue::sync(&mut t.tree, &t.p, &t.d);
+                t.tree.layout(t.p.page.root, Rect::new(0.0, 0.0, screen[0], screen[1]), &self.font);
+                paint(&t.tree, t.p.page.root, &self.font, &mut self.list);
             }
         }
         self.paint_caret(seconds);
@@ -616,9 +910,12 @@ impl Shell {
         }
         if self.menus.busy_visible() {
             self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [0.0, 0.0, 0.0, 0.6]);
-            let text = "Syncing your progress...";
+            let (text, detail) = self.menus.busy_text();
             let w = self.font.width(text, 2);
-            self.list.shadowed_text(&self.font, text, ((screen[0] - w) / 2.0).round(), ((screen[1] - self.font.height(2)) / 2.0).round(), 2, ui::theme::GREEN);
+            let y = ((screen[1] - self.font.height(2)) / 2.0).round();
+            self.list.shadowed_text(&self.font, text, ((screen[0] - w) / 2.0).round(), y, 2, ui::theme::GREEN);
+            let w = self.font.width(detail, 1);
+            self.list.shadowed_text(&self.font, detail, ((screen[0] - w) / 2.0).round(), y + self.font.height(2) + ui::theme::LINE_SPACING, 1, ui::theme::GREEN);
         }
         if self.perf.page != PerfPage::Off {
             let step = self.font.height(1) + ui::theme::LINE_SPACING;
@@ -629,7 +926,8 @@ impl Shell {
         if let Some((rgba, d)) = self.live.as_ref().and_then(|m| m.image.as_ref()) {
             self.pass.set_image(&gpu.device, &gpu.queue, *d, *d, rgba);
         }
-        self.pass.prepare(&gpu.device, &gpu.queue, &self.list.quads, screen);
+        self.render_previews(gpu, seconds);
+        self.pass.prepare(&gpu.device, &gpu.queue, &self.list.quads, uniform);
     }
 
     /// A blinking caret at the end of the text field being edited.
@@ -647,6 +945,23 @@ impl Shell {
         paint(&self.tree, root, &self.font, &mut self.list);
     }
 
+    /// Hands the renderer the sign text of every shop and of the shown rally's start lines as real text on the signs, whenever that set changes.
+    pub fn sync_signs(&mut self, game: &Game, world: &mut crate::viewer::World) {
+        let Some(level) = &game.level else { return };
+        let key = (level.shop_labels.len(), level.active.clone());
+        if self.signs_key.as_ref() == Some(&key) {
+            return;
+        }
+        let mut labels = Vec::new();
+        for pose in &level.active {
+            let Some((_, texts)) = level.line_texts.iter().find(|t| t.0 == pose.seed) else { continue };
+            labels.extend(rallies::line_labels(texts, pose.x, pose.y, pose.z, pose.yaw));
+        }
+        let signs: Vec<render::Sign> = labels.iter().chain(&level.shop_labels).map(|l| render::Sign { text: l.text.clone(), color: l.color, pos: l.pos, normal: l.normal, w: l.w, h: l.h }).collect();
+        world.set_signs(&self.font, &signs);
+        self.signs_key = Some(key);
+    }
+
     fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
         let e = &game.car.drivetrain.engine;
         let redline = e.config.redline_rpm as f32;
@@ -661,7 +976,14 @@ impl Shell {
         d.boost = if e.config.has_forced_induction() { e.boost_reading().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous = if e.config.has_nitrous() { e.nitrous_fraction().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous_on = e.nitrous_delivering;
-        let r = dial::home_rect(screen, HUD_GAP);
+        let covered = self.menus.is_open() || self.photo.is_some() || self.talk.is_some() || self.live.as_ref().is_some_and(|l| l.page.open);
+        self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, e.config.has_nitrous(), game::touch::Params::from_config(&game.config));
+        if covered {
+            self.touch.clear();
+        }
+        let lift = if self.touch.active && !covered { game::touch::bottom_band_lift(&self.touch.layout().button_rects(), screen, HUD_GAP) } else { 0.0 };
+        let mut r = dial::home_rect(screen, HUD_GAP);
+        r[1] += lift;
         if self.hud.impact_flash > 0.0 {
             self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [1.0, 0.15, 0.1, self.hud.impact_flash]);
         }
@@ -679,6 +1001,7 @@ impl Shell {
             }
         }
         let Some(live) = &mut self.live else { return };
+        live.lift = lift;
         if let Some((t, s)) = live.update(game, dt) {
             self.banner.show(&t, &s);
         }
@@ -691,10 +1014,22 @@ impl Shell {
         if !live.page.open {
             chrome::paint_pause_button(screen, &mut self.list);
         }
+        if self.talk.is_none() && self.photo.is_none() && !self.menus.is_open() && !live.page.open {
+            let json = game.level.as_ref().map(|l| &l.json);
+            let at = |kind: &str, i: Option<usize>| Some(json?[kind][i?]["name"].as_str()?.to_uppercase());
+            if let Some(name) = at("teleports", game.service_at()) {
+                chrome::paint_service_prompt(screen, "DELIVERY POINT", &name, "Press Enter or A", &self.font, &mut self.list);
+            } else if let Some(name) = at("shops", game.shop_at()) {
+                chrome::paint_service_prompt(screen, "SHOP", &name, "Press Enter or A", &self.font, &mut self.list);
+            }
+        }
         if self.menus.is_open() {
             chrome::paint_money(screen, game.profile.money, &self.font, &mut self.list);
         } else {
             live.paint(game, screen, &self.font, &mut self.list);
+        }
+        if !covered {
+            self.touch.paint(&self.font, &mut self.list);
         }
     }
 
@@ -749,8 +1084,20 @@ fn key_char(code: &str, shift: bool) -> Option<char> {
     Some(c)
 }
 
+/// What turns a page of dialogue, as `npc_dialogue.gd`: Enter, Space, Esc, pad A or B, a click or a tap (not Backspace or Start).
+fn dialogue_go(ev: &DeviceEvent) -> bool {
+    matches!(ev, DeviceEvent::Key { code, pressed: true } if matches!(code.as_str(), "Enter" | "NumpadEnter" | "Space" | "Escape"))
+        || matches!(ev, DeviceEvent::PadButton { button: PadButton::South | PadButton::East, pressed: true, .. })
+        || matches!(ev, DeviceEvent::MouseButton { button: Button::Left, pressed: true } | DeviceEvent::Touch { kind: TouchKind::Down, .. })
+}
+
 fn is_toggle(ev: &DeviceEvent) -> bool {
     matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Escape") || matches!(ev, DeviceEvent::PadButton { button: PadButton::Start, pressed: true, .. })
+}
+
+/// Enter or the pad's A button: opens the jobs at the delivery point the car is stopped at.
+fn opens_service(ev: &DeviceEvent) -> bool {
+    matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Enter" || code == "NumpadEnter") || matches!(ev, DeviceEvent::PadButton { button: PadButton::South, pressed: true, .. })
 }
 
 fn action(ev: &DeviceEvent) -> Option<Action> {
@@ -777,8 +1124,32 @@ fn action(ev: &DeviceEvent) -> Option<Action> {
     }
 }
 
+/// Scales a window-pixel point into the UI's logical space; each axis has its own ratio because the window need not match the logical aspect.
+pub fn window_to_logical(p: [f32; 2], window: (u32, u32), screen: [f32; 2]) -> [f32; 2] {
+    [p[0] * screen[0] / window.0.max(1) as f32, p[1] * screen[1] / window.1.max(1) as f32]
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn window_points_scale_per_axis() {
+        assert_eq!(window_to_logical([1000.0, 200.0], (2000, 400), [1280.0, 720.0]), [640.0, 360.0]);
+        assert_eq!(window_to_logical([1000.0, 200.0], (2000, 1000), [1000.0, 500.0]), [500.0, 100.0]);
+        assert_eq!(window_to_logical([5.0, 5.0], (0, 0), [10.0, 10.0]), [50.0, 50.0]);
+    }
+
+    #[test]
+    fn dialogue_turns_on_accept_and_esc_but_not_start_or_backspace() {
+        let key = |c: &str| DeviceEvent::Key { code: c.into(), pressed: true };
+        let pad = |b| DeviceEvent::PadButton { button: b, pressed: true, pad: 0 };
+        for go in [key("Enter"), key("Space"), key("Escape"), pad(PadButton::South), pad(PadButton::East)] {
+            assert!(dialogue_go(&go));
+        }
+        for stay in [key("Backspace"), key("KeyW"), pad(PadButton::Start)] {
+            assert!(!dialogue_go(&stay));
+        }
+    }
+
     use super::*;
 
     #[test]

@@ -38,3 +38,7 @@ into a single vertex-coloured mesh with the car-body shader (lit through
 parents it to the car and `_process` shows it only while cargo is aboard. It has no collider
 and adds no mass (the cargo's `kg` does that, separately). `models/car_cargo.json` is in every
 export preset's `include_filter`.
+
+## In the Rust game
+
+`crates/render/src/cargo.rs` (`part`, `part_from`) builds the same mesh from `models/car_cargo.json` (embedded with `include_str!`) as one vertex-coloured `CarPart`. `Car::set_cargo` (`crates/render/src/car.rs`) uploads it as its own small buffer, drawn with the car pipeline and its white texture: one extra draw call, no shadow caster, only while `Car::cargo_visible`. `game::car_visual::cargo_aboard` (`Game::cargo_aboard`) is true while the active delivery has `cargo_hp`; `viewer.rs` `World::set_lamps` follows the game's car id to set the boxes and sets `cargo_visible` each frame. Tests: `render::cargo` unit tests and `car_visual` `cargo_shows_only_while_a_picked_up_delivery_is_active`. Cargo mass is the delivery `kg` handled in `world_systems`, not by the boxes.
