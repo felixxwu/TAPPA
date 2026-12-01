@@ -1,4 +1,4 @@
-//! The interactive game, native, web and iOS: a window (the page's canvas on web), keyboard, gamepad and touch (hold = throttle, left/right of the screen steers, two fingers brake) driving `Game` on a fixed 60 Hz clock, with the HUD, pause page, loading page and sound over it.
+//! The interactive game, native, web, iOS and Android: a window (the page's canvas on web), keyboard, gamepad and touch (hold = throttle, left/right of the screen steers, two fingers brake) driving `Game` on a fixed 60 Hz clock, with the HUD, pause page, loading page and sound over it.
 
 use crate::game_loop::{self, Clock, GameFiles, Sim};
 use crate::present;
@@ -113,6 +113,7 @@ struct Player {
     last_ms: f64,
     start_ms: f64,
     snapshot: bool,
+    keyboard_up: bool,
     /// Save and cloud session; the account page reaches the cloud through `persist.cloud`.
     pub persist: Persist,
 }
@@ -137,6 +138,26 @@ fn later<T: 'static>(f: impl Future<Output = T> + 'static) -> Receiver<T> {
         let _ = tx.send(f.await);
     });
     rx
+}
+
+/// Android unpacks the game data on a thread while the window opens; the one job lives here until it ends.
+#[cfg(target_os = "android")]
+pub static STARTUP_JOB: std::sync::Mutex<Option<std::thread::JoinHandle<Result<(), String>>>> = std::sync::Mutex::new(None);
+
+/// `None` when nothing is being unpacked, `Ok(false)` while it runs, `Ok(true)` the moment it finishes, `Err` if it failed.
+fn startup_pending() -> Option<Result<bool, String>> {
+    #[cfg(target_os = "android")]
+    {
+        let mut job = STARTUP_JOB.lock().unwrap();
+        let handle = job.take()?;
+        if !handle.is_finished() {
+            *job = Some(handle);
+            return Some(Ok(false));
+        }
+        return Some(handle.join().map_err(|_| "unpacking the game data panicked".to_string()).and_then(|r| r).map(|_| true));
+    }
+    #[cfg(not(target_os = "android"))]
+    None
 }
 
 fn gfx_shot(g: &mut Option<Gfx>) -> bool {
@@ -266,7 +287,8 @@ impl Player {
         game.set_yard(gfx.world.yard().to_vec());
         gfx.world.settle_game(&gfx.gpu, &game);
         gfx.shell.end_loading();
-        self.persist.start(&mut game, &platform::storage::take_page_query());
+        let query = Some(platform::storage::take_page_query()).filter(|q| !q.is_empty()).or_else(platform::storage::take_launch_link).unwrap_or_default();
+        self.persist.start(&mut game, &query);
         if self.opts.inputs.is_none() {
             self.persist.place_saved(&mut game);
         }
@@ -308,7 +330,7 @@ impl Player {
             self.look_touch = None;
             return;
         }
-        let pos = gfx.shell.logical(window_pos);
+        let pos = gfx.shell.hud_logical(window_pos);
         let looking = self.look_touch.is_some_and(|(l, _)| l == id);
         match kind {
             TouchKind::Down if gfx.shell.pause_button_hit(window_pos) => {}
@@ -451,6 +473,19 @@ impl Player {
         }
     }
 
+    /// Android takes the window's native surface away while the app is in the background, so a resume needs a fresh wgpu surface on it.
+    fn recreate_surface(&mut self) {
+        #[cfg(target_os = "android")]
+        if let (Some(g), Some(w)) = (&mut self.gfx, self.window.clone()) {
+            match g.gpu.instance.create_surface(wgpu::SurfaceTarget::Window(Box::new(w.clone()))) {
+                Ok(surface) => g.surface = surface,
+                Err(e) => return eprintln!("surface: {e}"),
+            }
+            let size = w.inner_size();
+            self.resized(size.width, size.height);
+        }
+    }
+
     /// `mobile_controls_force`: a left-click drag stands in for a finger, so the overlay can be tried on a desktop.
     fn mouse_forced(&self) -> bool {
         self.play.as_ref().is_some_and(|p| p.game.config.bool("mobile_controls_force"))
@@ -460,10 +495,13 @@ impl Player {
 impl App for Player {
     fn window_ready(&mut self, window: Arc<Window>) {
         if self.window.is_some() {
+            self.recreate_surface();
             return;
         }
         self.window = Some(window.clone());
-        self.gfx_rx = Some(later(setup(window, self.opts.paths.clone(), self.opts.cam.clone(), self.start_car())));
+        if !cfg!(target_os = "android") {
+            self.gfx_rx = Some(later(setup(window, self.opts.paths.clone(), self.opts.cam.clone(), self.start_car())));
+        }
         self.start_ms = platform::now_ms();
         self.last_ms = self.start_ms;
     }
@@ -512,11 +550,20 @@ impl App for Player {
         if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.play) {
             g.shell.input(&ev, &mut p.game);
         }
+        let toggle = matches!(&ev, DeviceEvent::Key { code, pressed: true } if code == "F11");
+        let asked = self.gfx.as_mut().and_then(|g| g.shell.take_fullscreen_request());
+        let on = asked.or_else(|| toggle.then(|| self.window.as_ref().is_some_and(|w| w.fullscreen().is_none())));
+        if let (Some(on), Some(w)) = (on, &self.window) {
+            w.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
+        }
     }
 
     fn lifecycle(&mut self, ev: Lifecycle) {
         if matches!(ev, Lifecycle::Resumed | Lifecycle::Shown) {
             self.persist.cloud.resume();
+            if let Some(url) = platform::storage::take_launch_link() {
+                self.persist.open_link(&url);
+            }
         }
         if let (true, Some(g)) = (ev.should_flush(), &mut self.gfx) {
             g.shell.touch.clear();
@@ -536,6 +583,13 @@ impl App for Player {
     }
 
     fn frame(&mut self) -> bool {
+        if let (None, None, Some(window)) = (&self.gfx, &self.gfx_rx, self.window.clone()) {
+            match startup_pending() {
+                Some(Ok(false)) => return true,
+                Some(Err(e)) => return fail(&e),
+                _ => self.gfx_rx = Some(later(setup(window, self.opts.paths.clone(), self.opts.cam.clone(), self.start_car()))),
+            }
+        }
         if self.gfx.is_none() {
             match self.gfx_rx.as_ref().map(|rx| rx.try_recv()) {
                 Some(Ok(Ok((g, sound)))) => {
@@ -550,6 +604,15 @@ impl App for Player {
             }
         }
         self.sync_bindings();
+        if let (Some(g), Some(w)) = (&mut self.gfx, &self.window) {
+            g.shell.sync_fullscreen(w.fullscreen().is_some());
+            g.shell.set_safe_area(platform::window::safe_area(w));
+            g.shell.poll_paste();
+            let want = g.shell.wants_keyboard();
+            if std::mem::replace(&mut self.keyboard_up, want) != want {
+                platform::window::set_soft_keyboard(want);
+            }
+        }
         let input = self.drive_input();
         if let Some(p) = &mut self.play {
             p.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
@@ -674,6 +737,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         last_ms: 0.0,
         start_ms: 0.0,
         snapshot: false,
+        keyboard_up: false,
         persist: Persist::new(
             Rc::new(PlatformStore(Storage::new(platform::storage::godot_user_dir()))),
             Rc::new(HttpTransport),
@@ -681,4 +745,31 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         ),
     };
     window::run(player, WindowConfig { title: "Tappa".into(), width: 960, height: 720 })
+}
+
+#[cfg(all(test, target_os = "android"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_pending_reports_running_then_done_then_nothing() {
+        assert!(startup_pending().is_none());
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        *STARTUP_JOB.lock().unwrap() = Some(std::thread::spawn(move || rx.recv().map_err(|e| e.to_string())));
+        assert_eq!(startup_pending(), Some(Ok(false)));
+        tx.send(()).unwrap();
+        while startup_pending() == Some(Ok(false)) {
+            std::thread::yield_now();
+        }
+        assert!(startup_pending().is_none());
+    }
+
+    #[test]
+    fn startup_pending_passes_on_a_failed_unpack() {
+        *STARTUP_JOB.lock().unwrap() = Some(std::thread::spawn(|| Err("disk full".to_string())));
+        while STARTUP_JOB.lock().unwrap().as_ref().is_some_and(|h| !h.is_finished()) {
+            std::thread::yield_now();
+        }
+        assert_eq!(startup_pending(), Some(Err("disk full".to_string())));
+    }
 }

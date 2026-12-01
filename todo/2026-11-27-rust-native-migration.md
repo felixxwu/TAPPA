@@ -89,7 +89,7 @@ spec items still applies.
 - [ ] 6.1 CI builds for every platform (done 2026-12-01: Android APK/AAB with the 16 KB check, Windows; still open: Android is the headless replay and ships no data, no Play/itch upload, jobs not yet seen green)
 - [ ] 6.2 iOS release
 - [x] 6.3 Tool ports
-- [ ] 6.4 Asset importer
+- [x] 6.4 Asset importer (done 2026-12-01: `crates/import`, checked against Godot by `tools/import_check.sh`; see `features/asset-importer.md`)
 - [ ] 6.5 Device checklist (written 2026-12-01 in `features/release-pipeline.md`; still to be run by hand on each platform)
 - [ ] 6.6 Switch over and delete Godot
 

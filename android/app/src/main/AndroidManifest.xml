@@ -5,10 +5,12 @@
     <application
         android:label="TAPPA"
         android:icon="@mipmap/ic_launcher"
-        android:hasCode="false"
+        android:hasCode="true"
         android:allowBackup="false">
         <activity
-            android:name="android.app.NativeActivity"
+            android:name="game.tappa.rust.MainActivity"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true"
             android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|screenLayout|uiMode"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
@@ -16,6 +18,12 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="tapparally.web.app" />
             </intent-filter>
         </activity>
     </application>

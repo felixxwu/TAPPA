@@ -71,6 +71,11 @@ async fn load_portraits(assets: &str) -> Vec<(&'static str, Vec<u8>)> {
 }
 
 pub struct Shell {
+    fullscreen_request: Option<bool>,
+    /// The OS safe area in window pixels (x, y, w, h); empty means the whole window is safe.
+    safe_px: [i32; 4],
+    /// Logical-pixel gaps at the left/top and right/bottom that notches and system bars cover.
+    inset: [[f32; 2]; 2],
     font: FontMetrics,
     pass: UiPass,
     on_surface: bool,
@@ -245,7 +250,7 @@ impl Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         let portraits = load_portraits(assets).await;
-        Ok(Shell { font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, shop: None, service: None, previews: None })
+        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, shop: None, service: None, previews: None })
     }
 
     /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
@@ -507,6 +512,9 @@ impl Shell {
 
     /// Feeds keys to the text field being edited; Enter and Esc fall through so they end the edit.
     fn typed(&mut self, ev: &DeviceEvent) -> bool {
+        if let DeviceEvent::Text(t) = ev {
+            return self.menus.type_if_editing(t);
+        }
         let DeviceEvent::Key { code, pressed } = ev else { return false };
         match code.as_str() {
             "ShiftLeft" | "ShiftRight" => self.mods[0] = *pressed,
@@ -523,6 +531,9 @@ impl Shell {
                     if let Some(t) = platform::clipboard::get_text() {
                         self.menus.type_text(t.trim());
                     }
+                }
+                c if cfg!(target_os = "android") => {
+                    let _ = c;
                 }
                 c => {
                     if let Some(ch) = key_char(c, self.mods[0]) {
@@ -743,6 +754,7 @@ impl Shell {
                     self.sync_parts(game);
                 }
                 Effect::Scheme(v) => game.profile.set_setting(game::touch::SETTING_KEY, v.into(), platform::now_ms() / 1000.0),
+                Effect::Fullscreen(on) => self.fullscreen_request = Some(on),
                 Effect::Fps(_) | Effect::WipeProgress => {}
             }
         }
@@ -845,9 +857,50 @@ impl Shell {
         window_to_logical(p, self.window, self.screen)
     }
 
+    /// Like `logical`, but measured from the safe area's corner, the space the HUD and touch controls are laid out in.
+    pub fn hud_logical(&self, p: [f32; 2]) -> [f32; 2] {
+        let l = self.logical(p);
+        [l[0] - self.inset[0][0], l[1] - self.inset[0][1]]
+    }
+
+    /// The logical size left once the safe-area gaps are cut off.
+    fn safe_size(&self) -> [f32; 2] {
+        [(self.screen[0] - self.inset[0][0] - self.inset[1][0]).max(1.0), (self.screen[1] - self.inset[0][1] - self.inset[1][1]).max(1.0)]
+    }
+
+    /// Sets the OS safe area in window pixels (x, y, w, h); menus and the HUD keep inside it while the 3D picture stays edge to edge.
+    pub fn set_safe_area(&mut self, safe: [i32; 4]) {
+        self.safe_px = safe;
+    }
+
     /// Whether window-pixel point `p` is on the drive screen's pause button (the menu being closed).
     pub fn pause_button_hit(&self, p: [f32; 2]) -> bool {
-        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && chrome::pause_button(self.screen).contains(self.logical(p))
+        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && chrome::pause_button(self.safe_size()).contains(self.hud_logical(p))
+    }
+
+    /// The fullscreen state the settings button asked for since the last call.
+    pub fn take_fullscreen_request(&mut self) -> Option<bool> {
+        self.fullscreen_request.take()
+    }
+
+    /// Whether a text field has focus, so the phone's on-screen keyboard should be up.
+    pub fn wants_keyboard(&self) -> bool {
+        self.menus.is_typing()
+    }
+
+    /// Types in text the browser's async clipboard read delivered since the last call.
+    pub fn poll_paste(&mut self) {
+        if let Some(t) = platform::clipboard::take_pasted() {
+            if self.menus.is_typing() {
+                self.menus.type_text(t.trim());
+            }
+        }
+    }
+
+    /// Tells the Display page whether the window is fullscreen right now (F11 and Esc change it behind the menu's back).
+    pub fn sync_fullscreen(&mut self, on: bool) {
+        self.menus.model.fullscreen = on;
+        self.menus.model.can_fullscreen = !cfg!(any(target_os = "ios", target_os = "android"));
     }
 
     /// The real window's pixel size, which pointer positions are in.
@@ -866,6 +919,9 @@ impl Shell {
             (screen, screen)
         };
         self.screen = screen;
+        self.inset = ui::stretch::safe_insets([self.window.0 as i32, self.window.1 as i32], self.safe_px, [screen[0] as i32, screen[1] as i32]);
+        let (start, safe) = (self.inset[0], self.safe_size());
+        let area = Rect::new(start[0], start[1], safe[0], safe[1]);
         self.list.quads.clear();
         self.list.preview_cells.clear();
         self.list.preview_ready = self.previews.as_ref().map_or_else(Vec::new, |p| p.ids());
@@ -876,15 +932,20 @@ impl Shell {
             l.tick(dt, &mut pick);
             loading::sync(&mut self.tree, p, l);
             let root = p.page.root;
-            self.paint_tree(root, screen);
+            self.paint_tree(root, area);
         } else {
             self.menus.glide_tick(dt);
             if let (Some(g), None, false) = (game, &self.photo, self.intro_cam.as_ref().is_some_and(|c| c.hides_hud)) {
-                self.paint_hud(g, screen, dt, seconds);
+                let from = self.list.quads.len();
+                self.paint_hud(g, safe, dt, seconds);
+                for q in &mut self.list.quads[from..] {
+                    q.rect[0] += start[0];
+                    q.rect[1] += start[1];
+                }
             }
             self.menus.update();
             for root in self.menus.roots() {
-                self.menus.tree.layout(root, Rect::new(0.0, 0.0, screen[0], screen[1]), &self.font);
+                self.menus.tree.layout(root, area, &self.font);
                 paint(&self.menus.tree, root, &self.font, &mut self.list);
             }
             if let Some(t) = &mut self.talk {
@@ -898,7 +959,7 @@ impl Shell {
                 }
                 t.d.tick(dt);
                 npc_dialogue::sync(&mut t.tree, &t.p, &t.d);
-                t.tree.layout(t.p.page.root, Rect::new(0.0, 0.0, screen[0], screen[1]), &self.font);
+                t.tree.layout(t.p.page.root, area, &self.font);
                 paint(&t.tree, t.p.page.root, &self.font, &mut self.list);
             }
         }
@@ -940,8 +1001,8 @@ impl Shell {
         self.list.solid(Rect::new(x.round(), y, 2.0, self.font.height(1)), n.color);
     }
 
-    fn paint_tree(&mut self, root: ui::NodeId, screen: [f32; 2]) {
-        self.tree.layout(root, Rect::new(0.0, 0.0, screen[0], screen[1]), &self.font);
+    fn paint_tree(&mut self, root: ui::NodeId, area: Rect) {
+        self.tree.layout(root, area, &self.font);
         paint(&self.tree, root, &self.font, &mut self.list);
     }
 

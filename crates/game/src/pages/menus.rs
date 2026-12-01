@@ -28,6 +28,7 @@ pub enum Effect {
     Master(f32),
     Music(f32),
     Fps(i64),
+    Fullscreen(bool),
     Camera(i64),
     Scheme(i64),
     Tune([f32; 3]),
@@ -346,6 +347,15 @@ impl Menus {
         f(field);
         let text = field.clone();
         self.tree.set_text(n, &text);
+    }
+
+    /// Types `text` if a field is being edited; false means nothing was listening and the caller should treat it as an ordinary input.
+    pub fn type_if_editing(&mut self, text: &str) -> bool {
+        let editing = self.is_typing();
+        if editing {
+            self.type_text(text);
+        }
+        editing
     }
 
     pub fn type_text(&mut self, text: &str) {
@@ -688,6 +698,11 @@ impl Menus {
                 self.model.dev_rally = if next.is_empty() { "None".into() } else { next.clone() };
                 self.show(Some(key));
                 vec![Effect::Rally(next)]
+            }
+            "fullscreen" => {
+                self.model.fullscreen = !self.model.fullscreen;
+                self.show(Some(key));
+                vec![Effect::Fullscreen(self.model.fullscreen)]
             }
             "dev_teleport" => {
                 self.model.teleport_anywhere = !self.model.teleport_anywhere;

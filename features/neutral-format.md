@@ -37,10 +37,10 @@ For a `.tapn`, `<file>` is its path under `build/neutral/` and each section's li
 - **Texture** `<res path>.tapn` (kind `texture`, for every `importer="texture"`): header `source, width, height,
   mipmaps` (count after the base), `format` (Godot `Image.Format` name of `pixels`), `stored_format` (what Godot held
   before decompressing), `params` (`compress/mode, compress/lossy_quality, mipmaps/generate` from the `.import`),
-  `blocks` (`{s3tc|etc2: {format, width, height, mipmaps}}`, only for VRAM-compressed textures).
-  Sections: `pixels` (all mips, base first, tightly packed) and `blocks.s3tc` / `blocks.etc2` (GPU block data as
-  imported; Rust never decodes it). Manifest: `width, height, mipmaps` and each section.
-- **Scene** `<res path>.tapn` (kind `scene`, every `importer="scene"` GLB and `car.tscn`): header
+  `blocks` (only in Godot-exported files for VRAM-compressed textures; the Rust importer never writes it).
+  Sections: `pixels` (all mips, base first, tightly packed) and, in Godot-exported files only, `blocks.s3tc` /
+  `blocks.etc2` (GPU block data; Rust never decodes it). Manifest: `width, height, mipmaps` and each section.
+- **Scene** `<res path>.tapn` (kind `scene`, every `importer="scene"` GLB and the car, which the Rust importer assembles from `car.json`): header
   `nodes: [{path, transform, mesh, materials, visible}]` (`transform` = 12 floats: basis x, y, z columns' rows as
   `basis.x.x, x.y, x.z, y.x ...` then origin; relative to the root; `materials` is the per-surface index into
   `materials`, -1 none), `meshes: [{surfaces: [{primitive, arrays, lods, aabb, vertex_count, material}]}]` (each mesh
@@ -71,6 +71,12 @@ For a `.tapn`, `<file>` is its path under `build/neutral/` and each section's li
 - **Music** `music/*.ogg`: copied as is, `kind: "ogg"`; manifest `ogg` = SHA-256.
 - **Shader globals** `shader_globals.json`: `{kind, globals: [{name, type, value}]}` from `[shader_globals]`.
 - Level JSON (`json.trees`, `json.height`, `json.cover`) and buildings (`buildings.floats`) lines come from `tools/neutral_export.gd`.
+
+## The Rust importer
+
+`crates/import` writes these same files without Godot (`features/asset-importer.md`). It matches Godot exactly for
+non-image data and lossless textures, within a measured tolerance for lossy textures, SVGs, the font and mesh LODs.
+Its vertex arrays are not quantised the way Godot's are (they stay full f32).
 
 ## Running the export
 

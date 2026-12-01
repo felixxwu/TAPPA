@@ -1,4 +1,4 @@
-//! Audio output and `.ogg` decoding: the device callback that runs `synth::mix::Mixer` (cpal natively, an AudioWorklet on web; Android and iOS are stubs for now), and the handle the game talks to it through.
+//! Audio output and `.ogg` decoding: the device callback that runs `synth::mix::Mixer` (cpal natively, AAudio on Android, an AudioWorklet on web; iOS is a stub for now), and the handle the game talks to it through.
 
 use std::sync::Arc;
 use synth::mix::{ring, Command, EngineFrame, Mixer, Sender, Slot, Track};
@@ -143,7 +143,34 @@ export function start_audio(memory, ring, cursors, frames) {
     }
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
+/// AAudio plays a float stereo stream at 48 kHz (the system resamples if the device runs at another rate).
+#[cfg(target_os = "android")]
+pub fn open() -> Result<(AudioOut, AudioHandle), String> {
+    use ndk::audio::{AudioCallbackResult, AudioDirection, AudioFormat, AudioPerformanceMode, AudioStreamBuilder};
+    const RATE: i32 = 48_000;
+    let (handle, mut mixer) = detached(RATE as f64);
+    let stream = AudioStreamBuilder::new()
+        .and_then(|b| {
+            b.direction(AudioDirection::Output)
+                .format(AudioFormat::PCM_Float)
+                .channel_count(2)
+                .sample_rate(RATE)
+                .performance_mode(AudioPerformanceMode::LowLatency)
+                .data_callback(Box::new(move |_, data, frames| {
+                    // SAFETY: AAudio hands over `frames` interleaved stereo f32 frames to fill.
+                    let out = unsafe { std::slice::from_raw_parts_mut(data as *mut [f32; 2], frames as usize) };
+                    mixer.render(out);
+                    AudioCallbackResult::Continue
+                }))
+                .error_callback(Box::new(|_, e| eprintln!("audio stream error: {e:?}")))
+                .open_stream()
+        })
+        .map_err(|e| format!("{e:?}"))?;
+    stream.request_start().map_err(|e| format!("{e:?}"))?;
+    Ok((AudioOut { _stream: Box::new(stream) }, handle))
+}
+
+#[cfg(target_os = "ios")]
 pub fn open() -> Result<(AudioOut, AudioHandle), String> {
     Err("audio output is not built for this platform yet".into())
 }

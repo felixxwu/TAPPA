@@ -4,7 +4,6 @@ pub mod checks;
 pub mod game_loop;
 pub mod link;
 pub mod map_input;
-#[cfg(not(target_os = "android"))]
 pub mod play;
 pub mod perf;
 pub mod present;

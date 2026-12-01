@@ -91,6 +91,38 @@ pub fn take_page_query() -> String {
     String::new()
 }
 
+/// The sign-in link that opened the Android app (the launch intent's data), cleared once read so it is handled once; `None` elsewhere or when the app was not opened by a link.
+pub fn take_launch_link() -> Option<String> {
+    #[cfg(target_os = "android")]
+    {
+        use jni::objects::{JObject, JString};
+        let ctx = ndk_context::android_context();
+        // SAFETY: android-activity filled `ndk_context` with the live JavaVM and Activity references.
+        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.ok()?;
+        let mut env = vm.attach_current_thread().ok()?;
+        let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
+        let read = (|| -> jni::errors::Result<Option<String>> {
+            let intent = env.call_method(&activity, "getIntent", "()Landroid/content/Intent;", &[])?.l()?;
+            if intent.is_null() {
+                return Ok(None);
+            }
+            let data = env.call_method(&intent, "getDataString", "()Ljava/lang/String;", &[])?.l()?;
+            if data.is_null() {
+                return Ok(None);
+            }
+            let url: String = env.get_string(&JString::from(data))?.into();
+            env.call_method(&intent, "setData", "(Landroid/net/Uri;)Landroid/content/Intent;", &[(&JObject::null()).into()])?;
+            Ok(Some(url))
+        })();
+        if read.is_err() {
+            let _ = env.exception_clear();
+        }
+        read.ok().flatten()
+    }
+    #[cfg(not(target_os = "android"))]
+    None
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
@@ -99,6 +131,7 @@ mod tests {
     fn user_dir_is_godots_app_userdata() {
         assert!(godot_user_dir().ends_with("app_userdata/TAPPA"));
         assert_eq!(take_page_query(), "");
+        assert_eq!(take_launch_link(), None);
     }
 
     #[test]

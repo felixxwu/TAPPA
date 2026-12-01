@@ -2,6 +2,7 @@
 
 pub struct Gpu {
     pub adapter_name: String,
+    pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -41,6 +42,6 @@ impl Gpu {
             })
             .await
             .map_err(|e| format!("no device: {e}"))?;
-        Ok((Gpu { adapter_name: adapter.get_info().name, adapter, device, queue }, surface))
+        Ok((Gpu { adapter_name: adapter.get_info().name, instance, adapter, device, queue }, surface))
     }
 }

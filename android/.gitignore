@@ -4,3 +4,4 @@ app/build/
 app/src/main/jniLibs/
 local.properties
 app/src/main/res/
+app/src/main/assets/

@@ -111,6 +111,9 @@ pub struct SettingsModel {
     pub master: f32,
     pub music: f32,
     pub fps: i64,
+    pub fullscreen: bool,
+    /// Phones are always full-screen, so only desktop and web offer the toggle.
+    pub can_fullscreen: bool,
     pub camera: i64,
     pub scheme: i64,
     pub dev: bool,
@@ -142,7 +145,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { master: 1.0, music: 0.45, fps: 60, camera: 0, scheme: 1, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), teleport_anywhere: false, account: AccountModel::default(), binds: vec![], capturing: None }
+        SettingsModel { master: 1.0, music: 0.45, fps: 60, fullscreen: false, can_fullscreen: false, camera: 0, scheme: 1, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), teleport_anywhere: false, account: AccountModel::default(), binds: vec![], capturing: None }
     }
 }
 
@@ -198,7 +201,14 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
                 order.push(vec![s]);
             }
         }
-        SettingsPage::Display => options(tree, &mut page, page_box, "Display", "Limit the frame rate:", &FPS_OPTIONS, m.fps, &mut order, false),
+        SettingsPage::Display => {
+            options(tree, &mut page, page_box, "Display", "Limit the frame rate:", &FPS_OPTIONS, m.fps, &mut order, false);
+            if m.can_fullscreen {
+                let b = back_button(tree, page_box, &format!("Fullscreen: {}", if m.fullscreen { "on" } else { "off" }));
+                page.key(b, "fullscreen");
+                order.push(vec![b]);
+            }
+        }
         SettingsPage::Camera => options(tree, &mut page, page_box, "Camera", "Pick your camera angle:", &CAMERA_OPTIONS, m.camera, &mut order, false),
         SettingsPage::Schemes => options(tree, &mut page, page_box, "Mobile controls", "Pick a touch layout:", &SCHEME_OPTIONS, m.scheme, &mut order, true),
         SettingsPage::Reset => {

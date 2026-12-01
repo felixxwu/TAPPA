@@ -231,6 +231,33 @@ fn dev_page_buttons_are_reachable_in_order_and_back_leaves() {
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
 }
 
+#[test]
+fn fullscreen_button_shows_only_where_it_works_and_is_reachable_by_nav() {
+    let font = font();
+    let Some(font) = font else { return };
+    let build = |can| {
+        let mut tree = Tree::new();
+        let m = game::pages::settings::SettingsModel { can_fullscreen: can, ..Default::default() };
+        let page = game::pages::settings::build(&mut tree, SettingsPage::Display, &m);
+        tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+        let nav = N::of(&tree, page.root).unwrap();
+        N::update(&mut tree, nav);
+        (tree, page, nav)
+    };
+    assert!(build(false).1.node("fullscreen").is_none());
+    let (mut tree, page, nav) = build(true);
+    let button = page.node("fullscreen");
+    assert!(button.is_some());
+    for _ in 0..20 {
+        if tree.focus == button {
+            break;
+        }
+        N::handle(&mut tree, nav, Nav::Down);
+    }
+    assert_eq!(tree.focus, button);
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("fullscreen".into()));
+}
+
 mod menus {
     use super::*;
     use game::pages::menus::{Effect, Menus};
@@ -455,6 +482,27 @@ mod menus {
         assert_eq!(m.model.account.email, "a@c");
         m.press(Nav::Accept);
         assert!(!m.is_typing());
+    }
+
+    #[test]
+    fn typed_text_lands_only_while_a_field_is_being_edited() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        assert!(!m.type_if_editing("x"));
+        assert_eq!(m.model.account.email, "");
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "account");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "email");
+        assert!(!m.type_if_editing("not yet"));
+        m.press(Nav::Accept);
+        assert!(m.type_if_editing("a@b.c"));
+        assert_eq!(m.model.account.email, "a@b.c");
     }
 
     #[test]

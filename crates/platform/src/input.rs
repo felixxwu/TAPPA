@@ -54,6 +54,8 @@ pub enum TouchKind {
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeviceEvent {
     Key { code: String, pressed: bool },
+    /// Printable text a key produced (Android's soft keyboard), which `Key` codes alone cannot spell.
+    Text(String),
     MouseMove { x: f32, y: f32 },
     MouseDelta { dx: f32, dy: f32 },
     MouseButton { button: Button, pressed: bool },

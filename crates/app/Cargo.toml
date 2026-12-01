@@ -35,6 +35,7 @@ pollster = "=0.4.0"
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-activity = { version = "=0.6.0", features = ["native-activity"] }
+winit = { version = "0.30", features = ["android-native-activity"] }
 log = "=0.4.27"
 android_logger = "=0.15.0"
 

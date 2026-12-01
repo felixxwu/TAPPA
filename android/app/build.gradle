@@ -1,4 +1,4 @@
-// Packages the cargo-ndk-built libapp.so (jniLibs) into an APK or AAB; tools/build_rust_android.sh drives it.
+// Packages the cargo-ndk-built libapp.so (jniLibs) and the staged game data (src/main/assets) into an APK or AAB; tools/build_rust_android.sh drives it.
 plugins { id "com.android.application" }
 
 android {

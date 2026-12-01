@@ -25,8 +25,19 @@ pub struct WindowConfig {
     pub height: u32,
 }
 
+/// Android's event loop needs the `AndroidApp` that `android_main` receives; it is stored here before `run`.
+#[cfg(target_os = "android")]
+static ANDROID_APP: std::sync::OnceLock<winit::platform::android::activity::AndroidApp> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "android")]
+pub fn set_android_app(app: winit::platform::android::activity::AndroidApp) {
+    let _ = ANDROID_APP.set(app);
+}
+
 struct Runner<A: App> {
     app: A,
+    /// False between the OS taking the surface away (`suspended`) and handing it back; no frames are drawn meanwhile.
+    active: bool,
     cfg: WindowConfig,
     window: Option<Arc<Window>>,
     pads: Gamepads,
@@ -61,17 +72,27 @@ impl<A: App> ApplicationHandler for Runner<A> {
                 Err(_) => return el.exit(),
             }
         }
+        self.active = true;
         if let Some(w) = &self.window {
             self.app.window_ready(w.clone());
+            w.request_redraw();
         }
         self.app.lifecycle(Lifecycle::Resumed);
     }
 
     fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.active = false;
         self.app.lifecycle(Lifecycle::Paused);
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
+        #[cfg(target_os = "android")]
+        if let WindowEvent::KeyboardInput { event, .. } = &ev {
+            let text = event.text.as_ref().filter(|t| event.state == winit::event::ElementState::Pressed && !t.is_empty() && t.chars().all(|c| !c.is_control()));
+            if let Some(t) = text {
+                self.app.input(DeviceEvent::Text(t.to_string()));
+            }
+        }
         if let Some(d) = input::translate_window_event(&ev) {
             self.app.input(d);
         }
@@ -81,7 +102,7 @@ impl<A: App> ApplicationHandler for Runner<A> {
         match ev {
             WindowEvent::Resized(s) => self.app.resized(s.width, s.height),
             WindowEvent::CloseRequested => el.exit(),
-            WindowEvent::RedrawRequested => {
+            WindowEvent::RedrawRequested if self.active => {
                 self.pads.poll(&mut self.buf);
                 self.drain();
                 if !self.app.frame() {
@@ -103,10 +124,17 @@ impl<A: App> ApplicationHandler for Runner<A> {
 
 /// Blocks until the window closes (natively); on web it hands control to the browser and returns at once.
 pub fn run<A: App + 'static>(app: A, cfg: WindowConfig) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    let el = {
+        use winit::platform::android::EventLoopBuilderExtAndroid;
+        let app = ANDROID_APP.get().ok_or("set_android_app was not called")?.clone();
+        EventLoop::builder().with_android_app(app).build().map_err(|e| e.to_string())?
+    };
+    #[cfg(not(target_os = "android"))]
     let el = EventLoop::new().map_err(|e| e.to_string())?;
     // Frames are driven by each redraw requesting the next; on web, Poll would also spin the main thread between frames.
     el.set_control_flow(if cfg!(target_arch = "wasm32") { ControlFlow::Wait } else { ControlFlow::Poll });
-    let runner = Runner { app, cfg, window: None, pads: Gamepads::new(), buf: Vec::new() };
+    let runner = Runner { app, cfg, window: None, active: false, pads: Gamepads::new(), buf: Vec::new() };
     #[cfg(target_arch = "wasm32")]
     {
         use winit::platform::web::EventLoopExtWebSys;
@@ -118,4 +146,57 @@ pub fn run<A: App + 'static>(app: A, cfg: WindowConfig) -> Result<(), String> {
         let mut runner = runner;
         el.run_app(&mut runner).map_err(|e| e.to_string())
     }
+}
+
+/// The part of the window (x, y, w, h in pixels) that notches, rounded corners and system bars leave usable; all zeros means no limit is known.
+pub fn safe_area(window: &Window) -> [i32; 4] {
+    #[cfg(target_os = "android")]
+    if let Some(app) = ANDROID_APP.get() {
+        let r = app.content_rect();
+        return [r.left, r.top, r.right - r.left, r.bottom - r.top];
+    }
+    #[cfg(target_os = "ios")]
+    if let Some(a) = ios_safe_area(window) {
+        return a;
+    }
+    let _ = window;
+    [0; 4]
+}
+
+#[cfg(target_os = "ios")]
+fn ios_safe_area(window: &Window) -> Option<[i32; 4]> {
+    use objc2::encode::{Encode, Encoding};
+    use objc2::{msg_send, runtime::AnyObject};
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    #[repr(C)]
+    struct EdgeInsets {
+        top: f64,
+        left: f64,
+        bottom: f64,
+        right: f64,
+    }
+    unsafe impl Encode for EdgeInsets {
+        const ENCODING: Encoding = Encoding::Struct("UIEdgeInsets", &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING]);
+    }
+
+    let RawWindowHandle::UiKit(h) = window.window_handle().ok()?.as_raw() else { return None };
+    let view = h.ui_view.as_ptr() as *mut AnyObject;
+    let i: EdgeInsets = unsafe { msg_send![view, safeAreaInsets] };
+    let (s, size) = (window.scale_factor(), window.inner_size());
+    let (l, t) = ((i.left * s).round() as i32, (i.top * s).round() as i32);
+    Some([l, t, size.width as i32 - l - (i.right * s).round() as i32, size.height as i32 - t - (i.bottom * s).round() as i32])
+}
+
+/// Shows or hides the phone's on-screen keyboard (Android only; elsewhere keys come from hardware).
+pub fn set_soft_keyboard(on: bool) {
+    #[cfg(target_os = "android")]
+    if let Some(app) = ANDROID_APP.get() {
+        if on {
+            app.show_soft_input(true);
+        } else {
+            app.hide_soft_input(true);
+        }
+    }
+    let _ = on;
 }
