@@ -226,7 +226,7 @@ The consequence: **retuning the grade does not update the UI.** Re-bake, then
 regenerate the theme:
 
 ```
-godot --headless --script tools/bake_ui_palette.gd      # prints graded literals
+tools/bake_ui_palette.sh                                  # prints graded literals (Rust, no Godot; bake_ui_palette.gd is the original)
 godot --headless --script tools/build_ui_theme.gd       # → theme/ui_theme.tres
 ```
 

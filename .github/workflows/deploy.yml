@@ -13,6 +13,9 @@ name: Release
 #                                project and the "tappa-builds" R2 bucket (export-web)
 #   FIREBASE_SERVICE_ACCOUNT   - GCP service-account JSON key for the tapparally
 #                                Firebase project, role "Firebase Rules Admin".
+#   ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD - the upload keystore (alias "rally"), same as
+#                                the Godot builds used (export-android; the APK may fall back to an
+#                                ephemeral key, the AAB may not).
 #   IOS_DIST_CERT_P12_B64 / IOS_DIST_CERT_PASSWORD, IOS_PROVISIONING_PROFILE_B64,
 #   IOS_VIEWER_PROVISIONING_PROFILE_B64 (export-ios-viewer),
 #   APP_STORE_CONNECT_KEY_ID / _ISSUER_ID / _KEY_P8_B64 - export-ios; plus the
@@ -184,6 +187,107 @@ jobs:
           echo "$ASC_KEY_P8_B64" | base64 -d > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           xcrun altool --upload-app --type ios --file build/ios-viewer/Viewer.ipa \
             --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+  export-android:
+    name: Build the Android APK and AAB
+    runs-on: ubuntu-latest
+    needs: export-web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Install NDK r28 (16 KB page size by default)
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - run: rustup show
+      - run: rustup target add aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install cargo-ndk --locked
+
+      - name: Prepare signing keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${ANDROID_KEYSTORE_B64}" ]]; then
+            echo "${ANDROID_KEYSTORE_B64}" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            PASS="${ANDROID_KEYSTORE_PASSWORD}"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_B64 secret - signing with an ephemeral keystore (not uploadable to Play)"
+            PASS="ephemeral-$(date +%s)"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.keystore" -alias rally \
+              -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=rally, O=felixxwu"
+          fi
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          echo "::add-mask::$PASS"
+          echo "ANDROID_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+
+      # Builds both packages and runs tools/check_android_16kb.sh on each; the job fails if any native library is not 16 KB aligned.
+      - name: Build the APK and AAB
+        run: tools/build_rust_android.sh both
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: rust-android
+          path: |
+            build/android-rust/tappa.apk
+            build/android-rust/rally.aab
+          if-no-files-found: error
+
+  export-windows:
+    name: Build the Windows game
+    runs-on: windows-latest
+    needs: export-web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build viewer.exe
+        run: cargo build -p app --bin viewer --release
+
+      - name: Fetch the game's data from the web job
+        uses: actions/download-artifact@v5
+        with:
+          name: viewer-data
+          path: data
+
+      - name: Stage the folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/data/levels
+          cp target/release/viewer.exe dist/
+          cp -R data/build/neutral dist/data/neutral
+          cp data/tools/levels/*.bake.bin tools/levels/*.buildings.bin tools/levels/*.json dist/data/levels/
+          cp benchmark/runs/hafren.rec web/game/data/car_setup.json dist/data/
+          cp -R web/game/data/car_setups dist/data/
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: rust-windows
+          path: dist
+          if-no-files-found: error
 
   deploy-pages:
     name: Deploy /docs to GitHub Pages

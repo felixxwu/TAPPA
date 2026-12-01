@@ -86,11 +86,11 @@ spec items still applies.
 - [x] **Exit:** every comparison matches Godot; visual review signed off (2026-12-01); parity checklist done (the "not slower on our devices" gate, the manual device sign-in, the device draw-call run and the renderer pixel comparison were dropped by the user 2026-12-01) (2026-12-01)
 
 **Phase 6 — Platforms and switch-over**
-- [ ] 6.1 CI builds for every platform
+- [ ] 6.1 CI builds for every platform (done 2026-12-01: Android APK/AAB with the 16 KB check, Windows; still open: Android is the headless replay and ships no data, no Play/itch upload, jobs not yet seen green)
 - [ ] 6.2 iOS release
-- [ ] 6.3 Tool ports
+- [x] 6.3 Tool ports
 - [ ] 6.4 Asset importer
-- [ ] 6.5 Device checklist
+- [ ] 6.5 Device checklist (written 2026-12-01 in `features/release-pipeline.md`; still to be run by hand on each platform)
 - [ ] 6.6 Switch over and delete Godot
 
 ## What the speed gain comes from (measured 2026-11-27)
@@ -1043,10 +1043,7 @@ the parity checklist is done. The Rust performance budget (see Testing) is then 
    from Phase 3, so this is swapping the build: ship it as an update to the same App Store app, with
    the privacy manifest carried over. Choose the minimum iOS version: the oldest one whose devices run
    the game no slower than Godot, not the oldest one Metal supports.
-3. Port the GDScript tools that are still needed to Rust command-line tools (done 2026-12-01 for the level bake: `crates/bake` writes the `.bake.bin` and computes its key, `tools/bake_level.sh`, `publish_bake.sh` and `fetch_bakes.sh` use it with no Godot; tree visibility `crates/bake/src/visibility.rs` still to wire in): `tools/bake_level.gd`,
-   `tools/bake_key.gd` (unless Phase 2 already replaced it), `tools/build_ui_theme.gd`,
-   `tools/bake_ui_palette.gd`, `tools/build_vegetation.gd` and the capture scenes. The browser labs
-   (`tools/level_editor_lab.html`, `tools/*_lab.html`) and the JS bake scripts stay as they are.
+3. Port the GDScript tools that are still needed to Rust command-line tools. Done 2026-12-01: the level bake (`crates/bake` writes the `.bake.bin`, computes its key and runs tree visibility from `visibility.rs`, no Godot; `tools/bake_level.sh`, `publish_bake.sh`, `fetch_bakes.sh`) and `tools/bake_ui_palette.sh` (`bake --ui-palette`, same output as `bake_ui_palette.gd`). Not ported, on purpose: `tools/build_ui_theme.gd` (writes `theme/ui_theme.tres`, a Godot Theme the Rust game never reads), `tools/build_vegetation.gd` (no longer exists) and the `tools/*_capture.gd` scenes (they drive Godot scenes; the Rust game has its own screenshot path). The `.gd` tools stay in the tree until Godot is deleted. The browser labs (`tools/level_editor_lab.html`, `tools/*_lab.html`) and the JS bake scripts stay as they are.
 4. **An asset importer.** Phase 2 exports assets through Godot, which is deleted at switch-over, so
    new or changed textures and models need a Rust command-line importer: texture decode and
    compression, mesh LOD generation and vertex compression. Its output must match Phase 2's for the

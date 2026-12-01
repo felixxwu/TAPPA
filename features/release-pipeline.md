@@ -13,6 +13,8 @@ there is no manual upload step in the normal loop.
 |-----|-------------------------|----------|
 | `export-web` | Build & deploy the web game | Cloudflare Pages, https://tappa.felixwu.me (big files in R2) |
 | `export-ios-viewer` | Build the iOS viewer & upload to TestFlight | TestFlight (macOS runner; **skipped until the `APPLE_TEAM_ID` variable is set**) |
+| `export-android` | Build the Android APK and AAB | workflow artifact `rust-android` only (no store upload yet) |
+| `export-windows` | Build the Windows game | workflow artifact `rust-windows` (`viewer.exe` plus its `data/` folder) |
 | `deploy-pages` | Deploy /docs to GitHub Pages | GitHub Pages (a redirect to the game + `version.json`, *not* the game) |
 | `deploy-rules` | Deploy Firestore rules | Firebase, only when the rules changed |
 
@@ -97,14 +99,12 @@ read `window.__replay` instead.
 Phone and desktop builds of the viewer (`crates/app/src/mobile.rs`: it replays offscreen
 from a data folder and writes `report.json` there):
 
-- Android: `rust-android` runs `cargo apk build` (`android-activity`, manifest in
-  `crates/app/Cargo.toml` `[package.metadata.android]`) and uploads `viewer-apk`.
-  Push the data to `the app's external files directory under Android/data, in `neutral` and `levels``.
+- Android: `export-android` runs `tools/build_rust_android.sh`: `cargo ndk` (arm64-v8a, API 28, NDK r28) builds `libapp.so`, and the Gradle project in `android/` (a `NativeActivity` manifest, no Java) packages it as `tappa.apk` (app ID `io.itch.felixxwu.rally`, the old itch APK) and `rally.aab` (`tappa.game`, the old Play bundle). Both are signed with `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD` (alias `rally`, as the Godot jobs did; the APK falls back to a throwaway key if the secret is missing). `versionCode` is the commit count, which is above Godot's last release because the same count fed it. 16 KB pages: NDK r28 plus `-Wl,-z,max-page-size=16384`, and `tools/check_android_16kb.sh` fails the job if any `.so` in the APK/AAB has a LOAD segment aligned under 16384 (or the APK is not zip-aligned to 16 KB). **The Android build is still the headless replay** (`mobile.rs` `android_main`; `play.rs` is not compiled on Android) and carries no game data, so it is not yet a shippable game, and nothing uploads it to Play or itch.
 - iOS: `ios/project.yml` (xcodegen) plus `ios/Viewer/main.m`, linking `libapp.a` from
   `tools/build_viewer_ios.sh`. `rust-apple` builds it for the simulator unsigned;
   `export-ios-viewer` (gated on `vars.APPLE_TEAM_ID`) signs, archives and exports the device `.ipa` (`build_viewer_ios.sh ipa`) and uploads it to TestFlight; see "The Rust viewer on TestFlight" below.
   The data goes in the app's Documents folder (file sharing is on).
-- Windows: `rust-windows` uploads `viewer-windows` (`viewer.exe`).
+- Windows: `export-windows` (windows-latest) builds `viewer.exe` and uploads `rust-windows`: the exe plus a `data/` folder (neutral files, level, recording, car setups) staged from the `viewer-data` artifact; run it with `viewer.exe --play --assets=data/neutral --levels=data/levels`. Unsigned.
 
 `viewer_compare.sh` runs locally only (the Godot parity jobs were taken out of CI); it fails
 above `MAX_DIFF` (default 60/255 mean diff, which only catches a blank or broken frame).
@@ -306,3 +306,21 @@ Store Connect API key. The `.ipa` is also kept as a workflow artifact.
   `gravel.jpg`, `sky_field.png`) on an import worker thread sometimes never returns,
   and the import hung for hours. It has to go in `project.godot` because the editor
   (`--import`) ignores `override.cfg`. `timeout 600` stays as a backstop.
+
+## Device checklist
+
+What CI can't see. Run it by hand on each platform before switching over from Godot and before each later release. Platforms: **Web** (desktop Chrome plus iPhone Safari and Android Chrome against the deployed build), **Android** (a release build from Play internal testing), **iOS** (a TestFlight build on a notched iPhone), **Windows** (the release zip on a real machine). Write down the build number, device and result of each row; a row that can't be run on a platform is marked N/A with the reason, not skipped.
+
+How the game does each thing (so a failure points at the right code): audio is `platform::audio` (web: an `AudioContext` that `start_audio` resumes on the first `keydown`, `pointerdown` or `touchend`), lifecycle is `platform::lifecycle` (`FocusLost`, `Hidden`, `Paused` and `Closing` make `app::play` call `persist.flush`; `Resumed` and `Shown` call `persist.cloud.resume`), saves are `platform::storage::Storage` (files in the app data folder natively, `localStorage` on web; each write goes to a temp file and is renamed), safe-area maths is `game::shell::display::safe_insets`, and sign-in is `game::cloud::auth` (link from `sendOobCode`, code finished by `sign_in_with_link`; see [cloud-save.md](cloud-save.md)).
+
+| # | Check | Steps | Passes when | Web | Android | iOS | Windows |
+|---|---|---|---|---|---|---|---|
+| 1 | Background and resume mid-drive | Start the world, drive at speed. Web: switch tab for 30 s. Phones: go Home (or open another app) for 30 s, then return. Windows: minimise for 30 s. | The game comes back without a restart or black screen; the car is where it was left and not launched or flipped; engine audio returns; touch or key input works at once and no key or throttle stays stuck down; the frame rate recovers within a few seconds. | x | x | x | x |
+| 2 | Web audio unlocks on the first tap | Open the page fresh (hard reload, no prior interaction); do not click. Then tap or press a key once. Repeat on iPhone Safari with the silent switch off. | No sound and no console error before the first input; engine and menu sound start within a second of the first tap, key or click, and keep playing after a tab switch and back. | x | | | |
+| 3 | Fullscreen on and off | Turn fullscreen on in Settings > Display (or the platform's gesture: F11 on desktop), then off. Rotate a phone while on. | The picture fills the screen when on and returns to a window when off, with no stretch, letterbox bars in the wrong place or stale size after rotating; menus and the HUD stay inside the screen; Esc or the setting turns it off again. If the build has no fullscreen toggle yet, record that as a known gap, not a pass. | x | x | x | x |
+| 4 | Safe areas on a notched iPhone | On an iPhone with a notch or Dynamic Island, run in landscape both ways (notch left and right) and in portrait if the build allows it. Open the HUD, pause menu, settings and the touch controls. | No text, button, minimap or touch control sits under the notch, the home indicator or a rounded corner; every menu button is fully tappable; the 3D picture may run edge to edge. Spot-check an Android phone with a camera cut-out the same way. | x | x | x | |
+| 5 | Save survives a closed tab or killed app | Play until the profile changes (buy or change something, earn money). Then end the app the hard way: close the tab without leaving the page by menu, swipe the app away from the app switcher, or kill the process (Windows: End task). Reopen. | The change is still there, the profile is not reset, and nothing reports a corrupt save. Repeat once by killing it a second after the change, to catch a missed flush; losing at most the last few seconds of driving is fine, losing a purchase is not. | x | x | x | x |
+| 6 | Email sign-in link opened from the device's mail app | Settings > Account > Sign in, enter an address you can read on the same device, send. Open the email in the device's mail app and tap the link. Phones: use a store (Play or TestFlight) build, since only those build the link to open the app (`Config::store_build`). Web: the link opens the game itself. | Phone store build: the tap opens the game (not the browser) and signs in. Web: the page loads, signs in, and the address bar no longer shows `?oobCode=` (so a reload doesn't retry a spent code). Windows, and a phone non-store build: the link opens the sign-in landing page showing a code (row 7). All: the account page shows the address as signed in and a cloud save pulls or pushes. A used or expired link shows a plain error and leaves the player signed out. | x | x | x | x |
+| 7 | Typing the email and pasting the code | On the account page, type the email with the on-screen or hardware keyboard, send the link, read the code from the landing page in the mail or browser, copy it, return to the game and paste it, then confirm. Also paste the whole link instead of the bare code. | Typing works with the device keyboard on every platform (letters, `@`, `.`, backspace); the code field accepts a paste (Ctrl or Cmd+V on desktop and web, the keyboard's paste on phones) and a pasted whole link works the same as the bare code (`code_from`); a wrong code shows the "Paste the code from the sign-in page." or an error message and can be retried. Known gap to record, not hide: `platform::clipboard::get_text` returns nothing on web (browser reads are async and permission-gated) and on Android and iOS, so on those the code has to be typed or arrive through the app link (row 6); if that blocks signing in on a phone, the row fails. | x | x | x | x |
+
+Run order that avoids rework: 1 and 5 first (they exercise the same flush path), then 2 to 4 (presentation), then 6 and 7 (they need a signed-out profile and a fresh email each time; reuse of a used link is itself a test).

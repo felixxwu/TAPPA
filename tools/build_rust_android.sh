@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Builds the Rust game for Android: libapp.so with cargo-ndk, packaged by android/ (Gradle) into build/android-rust/tappa.apk (itch, io.itch.felixxwu.rally) and rally.aab (Play, tappa.game).
+# Needs: cargo-ndk, rustup target aarch64-linux-android, NDK r28+ (ANDROID_NDK_HOME), a JDK 17, Gradle, and for signing ANDROID_KEYSTORE_PATH + ANDROID_KEYSTORE_PASSWORD (alias "rally").
+# Usage: tools/build_rust_android.sh [apk|aab|both]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+WHAT="${1:-both}"
+COMMITS="$(git rev-list --count HEAD)"
+VERSION="0.${COMMITS}"
+OUT=build/android-rust
+rm -rf "$OUT" android/app/src/main/jniLibs && mkdir -p "$OUT"
+
+# 16 KB page alignment: NDK r28 does it by default, the flag keeps older NDKs honest.
+RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-z,max-page-size=16384" \
+  cargo ndk -t arm64-v8a -P 28 -o android/app/src/main/jniLibs build -p app --lib --release
+
+mkdir -p android/app/src/main/res/mipmap-xxxhdpi
+cp icons/icon_192.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+# versionCode is the commit count, which already sits above Godot's last release (the same count fed its versionCode).
+run() { (cd android && gradle --no-daemon -PversionCode="$COMMITS" -PversionName="$VERSION" "$@"); }
+if [[ "$WHAT" != aab ]]; then
+  run -PappId=io.itch.felixxwu.rally assembleRelease
+  cp android/app/build/outputs/apk/release/*.apk "$OUT/tappa.apk"
+  tools/check_android_16kb.sh "$OUT/tappa.apk"
+fi
+if [[ "$WHAT" != apk ]]; then
+  run -PappId=tappa.game bundleRelease
+  cp android/app/build/outputs/bundle/release/*.aab "$OUT/rally.aab"
+  tools/check_android_16kb.sh "$OUT/rally.aab"
+fi
