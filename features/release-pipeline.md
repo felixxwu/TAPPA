@@ -12,7 +12,7 @@ there is no manual upload step in the normal loop.
 | Job | Name in the Actions tab | Ships to |
 |-----|-------------------------|----------|
 | `export-web` | Build & deploy the web game | Cloudflare Pages, https://tappa.felixwu.me (big files in R2) |
-| `export-ios-viewer` | Build the iOS viewer & upload to TestFlight | TestFlight (macOS runner; **skipped until the `APPLE_TEAM_ID` variable is set**) |
+| `export-ios-viewer` | Build the iOS game & upload to TestFlight | TestFlight (macOS runner; **skipped until the `APPLE_TEAM_ID` variable is set**) |
 | `export-android` | Build the Android APK and AAB | workflow artifact `rust-android` only (no store upload yet) |
 | `export-windows` | Build the Windows game | workflow artifact `rust-windows` (`viewer.exe` plus its `data/` folder) |
 | `deploy-pages` | Deploy /docs to GitHub Pages | GitHub Pages (a redirect to the game + `version.json`, *not* the game) |
