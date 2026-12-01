@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Deletes from a copy of the importer's output the files the Rust game never loads (the list is tools/neutral_unshipped.txt), so every platform ships the same slimmed data.
+# Deletes from a copy of the importer's output the files the Rust game never loads (the list is tools/neutral_unshipped.txt) and packs every texture to lossy WebP (pack_textures), so every platform ships the same slimmed data.
 # Usage: tools/prune_neutral.sh <neutral dir>   (run it on a staged copy, or in CI on build/neutral after the asset check)
 set -euo pipefail
+DIR="$(cd "${1:?usage: tools/prune_neutral.sh <neutral dir>}" && pwd)"
 cd "$(dirname "$0")/.."
-DIR="${1:?usage: tools/prune_neutral.sh <neutral dir>}"
 LIST=tools/neutral_unshipped.txt
 bytes=0; files=0
 cd "$DIR"
@@ -16,3 +16,5 @@ while IFS= read -r pat; do
   done
 done < "$OLDPWD/$LIST"
 echo "prune_neutral: removed $files files, $((bytes / 1024)) KiB from $DIR"
+cd "$OLDPWD"
+cargo run --release -q -p import --bin pack_textures -- "$DIR"

@@ -69,6 +69,17 @@ free-roam island with a generated-stage harness) are deleted; read them from git
   each, about 3,300 draw calls, the game's worst frame-time spikes on web. See
   `tools/shops.js` / `tools/start_lines.js` and `features/shop-lab.md` for the pattern.
 
+## Shipped images
+
+- **Every image the game ships is lossy WebP at quality 90** (lossless alpha, so cut-out
+  edges stay exact), converted at import/build time. The user compared it against the PNGs
+  (December 2026) and couldn't see a difference; it cuts shipped textures by about 79%.
+- Keep the original source images (PNG/JPG/WebP) in the repo untouched: the build converts
+  from them, so raising the quality later is a one-setting change and a rebuild. Never
+  overwrite a source image with its compressed copy.
+- New images follow the same rule automatically; don't add a lossless or PNG exception
+  without asking the user.
+
 ## UI text
 
 - **Jersey 10 (the game's font) is only ever drawn at 18 px or an exact multiple

@@ -113,40 +113,10 @@ impl Image {
     }
 }
 
-pub fn mip_count(w: usize, h: usize) -> usize {
-    let (mut w, mut h, mut n) = (w, h, 0);
-    while w > 1 || h > 1 {
-        w = (w >> 1).max(1);
-        h = (h >> 1).max(1);
-        n += 1;
-    }
-    n
-}
+pub use assets::texture::mip_count;
 
-/// Image::generate_mipmaps: each level is the 2x2 box average of the one above (integer shift, no rounding), levels laid end to end, largest first.
 pub fn with_mipmaps(img: &Image) -> Vec<u8> {
-    let mut out = img.data.clone();
-    let (mut pw, mut ph) = (img.w, img.h);
-    let (mut start, ch) = (0, img.ch);
-    for _ in 0..mip_count(img.w, img.h) {
-        let (dw, dh) = ((pw >> 1).max(1), (ph >> 1).max(1));
-        let (rs, ds) = (if pw == 1 { 0 } else { ch }, if ph == 1 { 0 } else { pw * ch });
-        let mut next = Vec::with_capacity(dw * dh * ch);
-        for y in 0..dh {
-            for x in 0..dw {
-                let up = start + y * 2 * ds + x * 2 * ch;
-                let down = up + ds;
-                for c in 0..ch {
-                    let sum = out[up + c] as u32 + out[up + rs + c] as u32 + out[down + c] as u32 + out[down + rs + c] as u32;
-                    next.push(((sum + 2) >> 2) as u8);
-                }
-            }
-        }
-        start += pw * ph * ch;
-        out.extend(next);
-        (pw, ph) = (dw, dh);
-    }
-    out
+    assets::texture::mip_chain(&img.data, img.w, img.h, img.ch)
 }
 
 /// Reads one source file and its `.import` settings into the header and sections of its `.tapn`.

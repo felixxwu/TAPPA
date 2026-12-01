@@ -15,3 +15,4 @@ mikktspace = { version = "=0.3.0", default-features = false, features = ["glam"]
 meshopt = "=0.7.0"
 ab_glyph = "=0.2.32"
 tiny-skia = "=0.11.4"
+webp = "=0.3.1"

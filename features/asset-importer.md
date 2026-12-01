@@ -11,6 +11,10 @@ Native-only crate that turns the source assets into the `.tapn` tree the Rust ga
 - Font (`font.rs`): `fonts/Jersey10.ttf` rasterised with `ab_glyph` at 18 and 36 px, 1-bit, into LA8 atlases (white luminance, alpha = ink), glyphs U+0020..U+00FF plus U+2014, one pixel margin per glyph.
 - Hand-edited JSON sources copied through: `theme/ui_theme.tres.json`, `materials/wheel_tire.tres.json`, `shader_globals.json`. Ogg music is copied.
 
+## Shipped textures (`pack_textures`)
+
+`import` still writes full decoded pixels + mips (that is what `import_compare` and `asset_check` compare against Godot). The shipped form is made afterwards by `crates/import/src/bin/pack_textures.rs`, which `tools/prune_neutral.sh` runs on the staged copy (CI `export-data`, `build_rust_android.sh`, `build_viewer_ios.sh`; web and Windows take the CI artifact): each texture `.tapn` keeps its path and header but its `pixels` section becomes a `webp` section, the base level as lossy WebP (`WEBP_QUALITY` = 90, lossless alpha, `exact` so transparent pixels keep their bled colour). `assets::texture::Texture::load` decodes it and rebuilds the mips with `mip_chain`, so every reader sees the same `pixels` layout. Sources in the repo are never touched; raise quality by changing `WEBP_QUALITY` and re-running the prune/pack. Only `Texture::load`'d `.tapn` textures are packed; launcher icons and other non-neutral files are untouched. Packing is lossy, so run it only after `asset_check`/`import_compare`.
+
 ## Checking it
 
 `tools/import_check.sh` (also `.github/workflows/import-check.yml`, which runs only when asset sources or the importer change, or by hand) has Godot export `build/neutral`, runs the importer into `build/import`, then `import_compare` exits 1 outside tolerance:
