@@ -2,6 +2,7 @@ name: Release
 
 # Single release pipeline triggered on every push to main. It ships the Rust game only;
 # the Godot exports are no longer deployed (the Godot project is still in the repo):
+#   - export-data     -> the game's data (Rust asset importer + fetched level bake), shared by every build
 #   - export-web      -> Cloudflare Pages (https://tappa.felixwu.me)
 #   - export-ios-viewer -> the Rust .ipa -> TestFlight (skipped until vars.APPLE_TEAM_ID is set)
 #   - deploy-rules    -> Firestore security rules (only when they change)
@@ -29,11 +30,37 @@ on:
 
 env:
   # Only used to export the neutral asset files the Rust game reads.
-  GODOT_VERSION: "4.6.3"
 
 jobs:
+  export-data:
+    name: Import the game's data
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Fetch level bakes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/fetch_bakes.sh
+
+      - name: Import the assets
+        run: |
+          cargo run --release -p import --bin import -- --out build/neutral
+          cargo run --release -p assets --bin asset_check -- build/neutral > /dev/null
+
+      - name: Hand the data to the build jobs
+        uses: actions/upload-artifact@v6
+        with:
+          name: viewer-data
+          path: |
+            build/neutral
+            tools/levels/hafren_5km.bake.bin
+          if-no-files-found: error
+
   export-web:
     name: Build & deploy the web game
+    needs: export-data
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -44,32 +71,6 @@ jobs:
           # make every deploy report 0.1.
           fetch-depth: 0
           submodules: true
-
-      - name: Install Godot ${{ env.GODOT_VERSION }} (headless) + export templates
-        run: |
-          set -euo pipefail
-          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o godot.zip "${BASE}/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o templates.tpz "${BASE}/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
-          unzip -q godot.zip
-          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
-          chmod +x /usr/local/bin/godot
-          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
-          unzip -q templates.tpz
-          mv templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
-          godot --version
-
-      - name: Import project (build resource cache)
-        run: |
-          printf "\n[editor]\nimport/use_multiple_threads=false\n" >> project.godot
-          timeout 600 godot --headless --import --quit || true
-
-      # Level bakes are built locally and published as release assets (tools/publish_bake.sh). Every export bundles tools/levels (the game starts in the Hafren level), so every export job fetches them.
-      - name: Fetch level bakes
-        env:
-          GODOT: /usr/local/bin/godot
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: tools/fetch_bakes.sh
 
       - uses: actions/setup-node@v4
         with:
@@ -89,20 +90,11 @@ jobs:
           tools/wasi_sdk.sh
           tools/build_viewer_web.sh
 
-      - name: Export the viewer's data (neutral files and bake)
-        timeout-minutes: 15
-        env:
-          GODOT: /usr/local/bin/godot
-        run: tools/neutral_check.sh
-
-      - name: Hand the viewer's data to the iOS build
-        uses: actions/upload-artifact@v6
+      - name: Fetch the game's data
+        uses: actions/download-artifact@v5
         with:
           name: viewer-data
-          path: |
-            build/neutral
-            tools/levels/hafren_5km.bake.bin
-          if-no-files-found: error
+          path: .
 
       # Big files to R2, the rest to Pages; see features/release-pipeline.md.
       - name: Deploy to Cloudflare Pages
@@ -114,7 +106,7 @@ jobs:
   export-ios-viewer:
     name: Build the iOS game & upload to TestFlight
     runs-on: macos-15
-    needs: export-web
+    needs: export-data
     if: vars.APPLE_TEAM_ID != ''
     continue-on-error: true
     concurrency:
@@ -191,13 +183,19 @@ jobs:
   export-android:
     name: Build the Android APK and AAB
     runs-on: ubuntu-latest
-    needs: export-web
+    needs: export-data
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           submodules: true
           fetch-depth: 0
+
+      - name: Fetch the game's data
+        uses: actions/download-artifact@v5
+        with:
+          name: viewer-data
+          path: .
 
       - uses: actions/setup-java@v5
         with:
@@ -253,7 +251,7 @@ jobs:
   export-windows:
     name: Build the Windows game
     runs-on: windows-latest
-    needs: export-web
+    needs: export-data
     steps:
       - name: Checkout
         uses: actions/checkout@v5

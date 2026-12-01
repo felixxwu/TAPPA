@@ -11,6 +11,7 @@ there is no manual upload step in the normal loop.
 
 | Job | Name in the Actions tab | Ships to |
 |-----|-------------------------|----------|
+| `export-data` | Import the game's data | The `viewer-data` artifact every build job uses |
 | `export-web` | Build & deploy the web game | Cloudflare Pages, https://tappa.felixwu.me (big files in R2) |
 | `export-ios-viewer` | Build the iOS game & upload to TestFlight | TestFlight (macOS runner; **skipped until the `APPLE_TEAM_ID` variable is set**) |
 | `export-android` | Build the Android APK and AAB | workflow artifact `rust-android` only (no store upload yet) |
@@ -21,9 +22,10 @@ there is no manual upload step in the normal loop.
 **Only the Rust game ships (since 2026-12-01).** The Godot jobs (`compile-check`, the
 Godot web export, `export-android`, `export-windows`, `publish-play`, `export-ios`) were
 removed from `deploy.yml`; the Godot project and its build scripts are still in the repo,
-and the sections below that describe them are history until Godot is deleted. Godot is
-still installed in `export-web`, only to export the neutral asset files.
-`export-ios-viewer` needs `export-web` for those files; `deploy-pages` waits on
+and the sections below that describe them are history until Godot is deleted. No release job installs Godot:
+`export-data` runs the Rust asset importer (`features/asset-importer.md`) into `build/neutral` and fetches
+the level bake, and uploads both as `viewer-data`. `export-web`, `export-ios-viewer`, `export-android` and
+`export-windows` all need only `export-data`, so they build in parallel and a web failure doesn't skip them; `deploy-pages` waits on
 `export-web` and is `continue-on-error`. `deploy-rules` has no `needs`, so a rules
 failure can't hold up a release — see [cloud-save.md](cloud-save.md) → *Deploying the
 rules*.
@@ -86,7 +88,7 @@ keep the Android build template on target API 36.
 ### The Rust game at the site root
 
 `export-web` builds the threaded wasm game (`tools/build_viewer_web.sh`) and
-the data it fetches (`tools/neutral_check.sh` writes `build/neutral` and the bakes);
+downloads the data from `export-data`;
 `deploy_pages.sh` refuses to deploy without them. It stages the page at
 `/index.html` (`cloudflare/_redirects` sends old `/rust/` links there) (its module import and the `assets`/`levels` defaults rewritten to
 `/b/<id>/rust/...`) and everything else under `/b/<id>/rust/`: `viewer.js` (plus `hafren.rec`, `car_setup.json` and `car_setups/` beside the page itself, since the game fetches them relative to it; the car data is the committed snapshot `web/game/data`, because the Godot export that makes `build/parity` no longer runs in CI),
