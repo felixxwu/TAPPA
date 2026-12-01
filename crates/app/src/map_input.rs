@@ -32,7 +32,7 @@ pub fn map_input(ev: &DeviceEvent, mouse: [f32; 2]) -> Option<MapInput> {
     })
 }
 
-/// Tracks fingers on the open map: one finger drags like the mouse, two pinch-zoom; `k` converts window pixels to logical ones.
+/// Tracks fingers on the open map: one finger drags like the mouse, two pinch-zoom; `k` converts window pixels to logical ones and `off` is the safe area's corner the map is drawn from.
 #[derive(Default)]
 pub struct MapTouch {
     fingers: Vec<(u64, [f32; 2])>,
@@ -71,9 +71,9 @@ impl MapTouch {
         if len > 1.0 { [x / len, y / len] } else { [x, y] }
     }
 
-    pub fn feed(&mut self, ev: &DeviceEvent, k: [f32; 2]) -> Option<MapInput> {
+    pub fn feed(&mut self, ev: &DeviceEvent, k: [f32; 2], off: [f32; 2]) -> Option<MapInput> {
         let DeviceEvent::Touch { id, kind, x, y } = ev else { return None };
-        let p = [x * k[0], y * k[1]];
+        let p = [x * k[0] - off[0], y * k[1] - off[1]];
         let slot = self.fingers.iter().position(|f| f.0 == *id);
         match kind {
             TouchKind::Down => {
@@ -129,13 +129,35 @@ mod tests {
     #[test]
     fn two_fingers_pinch_and_the_lifted_one_does_not_click() {
         let mut t = MapTouch::default();
-        assert_eq!(t.feed(&touch(1, TouchKind::Down, 100.0, 100.0), [0.5, 0.5]), Some(MapInput::Down([50.0, 50.0])));
-        assert_eq!(t.feed(&touch(2, TouchKind::Down, 200.0, 100.0), [0.5, 0.5]), None);
-        let m = t.feed(&touch(2, TouchKind::Move, 300.0, 100.0), [0.5, 0.5]);
+        assert_eq!(t.feed(&touch(1, TouchKind::Down, 100.0, 100.0), [0.5, 0.5], [0.0, 0.0]), Some(MapInput::Down([50.0, 50.0])));
+        assert_eq!(t.feed(&touch(2, TouchKind::Down, 200.0, 100.0), [0.5, 0.5], [0.0, 0.0]), None);
+        let m = t.feed(&touch(2, TouchKind::Move, 300.0, 100.0), [0.5, 0.5], [0.0, 0.0]);
         assert_eq!(m, Some(MapInput::Pinch { from: [[50.0, 50.0], [100.0, 50.0]], to: [[50.0, 50.0], [150.0, 50.0]] }));
-        assert_eq!(t.feed(&touch(2, TouchKind::Up, 300.0, 100.0), [0.5, 0.5]), None);
-        assert_eq!(t.feed(&touch(1, TouchKind::Move, 90.0, 100.0), [0.5, 0.5]), None);
-        assert_eq!(t.feed(&touch(1, TouchKind::Up, 90.0, 100.0), [0.5, 0.5]), None);
-        assert_eq!(t.feed(&touch(3, TouchKind::Down, 10.0, 10.0), [1.0, 1.0]), Some(MapInput::Down([10.0, 10.0])));
+        assert_eq!(t.feed(&touch(2, TouchKind::Up, 300.0, 100.0), [0.5, 0.5], [0.0, 0.0]), None);
+        assert_eq!(t.feed(&touch(1, TouchKind::Move, 90.0, 100.0), [0.5, 0.5], [0.0, 0.0]), None);
+        assert_eq!(t.feed(&touch(1, TouchKind::Up, 90.0, 100.0), [0.5, 0.5], [0.0, 0.0]), None);
+        assert_eq!(t.feed(&touch(3, TouchKind::Down, 10.0, 10.0), [1.0, 1.0], [0.0, 0.0]), Some(MapInput::Down([10.0, 10.0])));
+    }
+
+    #[test]
+    fn a_touch_on_the_close_button_closes_the_open_map_and_a_drag_pans_it() {
+        use game::hud::map_page::MapPage;
+        let (screen, size_m) = ([800.0, 400.0], 1000.0);
+        let mut page = MapPage::default();
+        page.open_at([0.0, 0.0], screen, size_m);
+        let off = [10.0, 20.0];
+        let mut t = MapTouch::default();
+        let before = page.center;
+        for (kind, x, y) in [(TouchKind::Down, 400.0, 200.0), (TouchKind::Move, 380.0, 200.0), (TouchKind::Up, 380.0, 200.0)] {
+            if let Some(m) = t.feed(&touch(1, kind, x + off[0], y + off[1]), [1.0, 1.0], off) {
+                page.input(m, screen, size_m, &[], &[]);
+            }
+        }
+        assert!(page.open && page.center != before);
+        let c = game::hud::chrome::map_close(screen);
+        let (x, y) = (c.x + 5.0 + off[0], c.y + 5.0 + off[1]);
+        let m = t.feed(&touch(2, TouchKind::Down, x, y), [1.0, 1.0], off).unwrap();
+        page.input(m, screen, size_m, &[], &[]);
+        assert!(!page.open);
     }
 }

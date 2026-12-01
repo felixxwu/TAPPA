@@ -189,6 +189,7 @@ impl LiveHud {
             out.shadowed_text(font, label, (r.x + pad).round(), (r.y + pad).round(), theme::BODY, theme::INK);
         }
         chrome::paint_money(screen, game.profile.money, font, out);
+        chrome::paint_map_close(screen, font, out);
     }
 
     /// Opens the map on the car; the host calls this for the map key or the pause page's Map row.

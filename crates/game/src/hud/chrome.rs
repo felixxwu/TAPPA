@@ -12,6 +12,18 @@ pub fn pause_button(screen: [f32; 2]) -> Rect {
     Rect::new(screen[0] + PAUSE_BUTTON[0], PAUSE_BUTTON[1], PAUSE_BUTTON[2], PAUSE_BUTTON[3])
 }
 
+/// The map page's close button, top-left so it clears the money readout; touch and mouse press it like Esc.
+pub fn map_close(_screen: [f32; 2]) -> Rect {
+    Rect::new(8.0, 8.0, 90.0, 40.0)
+}
+
+pub fn paint_map_close(screen: [f32; 2], font: &FontMetrics, out: &mut DrawList) {
+    let r = map_close(screen);
+    out.style_box(r, &theme::default_button_box(false, false));
+    let w = font.width("Close", theme::BODY);
+    out.shadowed_text(font, "Close", (r.x + (r.w - w) / 2.0).round(), (r.y + (r.h - font.height(theme::BODY)) / 2.0).round(), theme::BODY, theme::INK);
+}
+
 pub fn paint_pause_button(screen: [f32; 2], out: &mut DrawList) {
     let r = pause_button(screen);
     out.style_box(r, &theme::default_button_box(false, false));
@@ -43,17 +55,25 @@ pub fn paint_delivery_label(screen: [f32; 2], text: &str, font: &FontMetrics, ou
     out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, theme::INK);
 }
 
+const PROMPT_LINES: [(usize, u32); 3] = [(0, 1), (1, 2), (2, 1)];
+
+/// The box `paint_service_prompt` fills, so a tap on it can open the point.
+pub fn service_prompt_rect(screen: [f32; 2], texts: [&str; 3], font: &FontMetrics) -> Rect {
+    let pad = theme::px(4.0) as f32;
+    let w = PROMPT_LINES.iter().map(|&(i, size)| font.width(texts[i], size)).fold(0.0, f32::max) + 4.0 * pad;
+    let h = PROMPT_LINES.iter().map(|&(_, size)| font.height(size)).sum::<f32>() + 2.0 * pad;
+    Rect::new(((screen[0] - w) * 0.5).round(), (screen[1] * 0.5 - h * 0.5).round(), w, h)
+}
+
 /// The centred card over a delivery point the car has stopped at: what it is, its name and how to open it.
 pub fn paint_service_prompt(screen: [f32; 2], kind: &str, title: &str, hint: &str, font: &FontMetrics, out: &mut DrawList) {
     let pad = theme::px(4.0) as f32;
-    let lines = [(kind, 1, theme::INK), (title, 2, theme::INK), (hint, 1, theme::GOLD)];
-    let w = lines.iter().map(|l| font.width(l.0, l.1)).fold(0.0, f32::max) + 4.0 * pad;
-    let h = lines.iter().map(|l| font.height(l.1)).sum::<f32>() + 2.0 * pad;
-    let r = Rect::new(((screen[0] - w) * 0.5).round(), (screen[1] * 0.5 - h * 0.5).round(), w, h);
+    let texts = [kind, title, hint];
+    let r = service_prompt_rect(screen, texts, font);
     out.solid(r, theme::BLACK);
     let mut y = r.y + pad;
-    for (text, size, color) in lines {
-        out.shadowed_text(font, text, (r.x + (w - font.width(text, size)) * 0.5).round(), y, size, color);
+    for (&(i, size), color) in PROMPT_LINES.iter().zip([theme::INK, theme::INK, theme::GOLD]) {
+        out.shadowed_text(font, texts[i], (r.x + (r.w - font.width(texts[i], size)) * 0.5).round(), y, size, color);
         y += font.height(size);
     }
 }

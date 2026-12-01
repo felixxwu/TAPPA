@@ -878,3 +878,13 @@ fn every_card_icon_file_is_packed_and_tires_and_kits_resolve_to_one() {
         assert!(CARD_ICONS.contains(&icon), "{id} -> {icon}");
     }
 }
+
+#[test]
+fn the_delivery_point_prompt_is_a_tappable_box_in_the_middle_of_the_screen() {
+    let Some(font) = font() else { return };
+    let screen = [800.0, 400.0];
+    let r = game::hud::chrome::service_prompt_rect(screen, ["DELIVERY POINT", "HAFREN", "Tap here"], &font);
+    assert!(r.w > 0.0 && r.h > 0.0);
+    assert!(r.contains([screen[0] * 0.5, screen[1] * 0.5]));
+    assert!(!r.contains([5.0, 5.0]));
+}

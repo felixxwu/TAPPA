@@ -182,3 +182,5 @@ Map held pan and hover: `MapTouch::track` (`map_input.rs`) remembers held arrows
 ## Car previews in menus
 
 Car cards show a rotating 3D car: see "Rust port: car previews" in `card-carousel.md` (`render::preview`, `ui::Kind::CarPreview`, `shell.rs` `render_previews`).
+
+Map on touch: the map is painted and hit-tested in safe-area space (`Shell::safe_size`, `hud_logical`; `MapTouch::feed(ev, k, off)` subtracts the inset), so it lines up under notches. A one-finger drag pans, two fingers pinch-zoom and pan, a tap picks a pin (same click-vs-drag rule as the mouse). `chrome::map_close` / `paint_map_close` is a top-left "Close" button; a Down inside it makes `MapPage::input` do what Esc/M do (`open = false`). Test: `map_input.rs` `a_touch_on_the_close_button_closes_the_open_map_and_a_drag_pans_it`.

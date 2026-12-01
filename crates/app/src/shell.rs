@@ -408,8 +408,8 @@ impl Shell {
         self.map_touch.track(ev);
         if !self.menus.is_open() && self.live.is_some() {
             let k = [self.screen[0] / self.window.0.max(1) as f32, self.screen[1] / self.window.1.max(1) as f32];
-            if let Some(m) = self.map_touch.feed(ev, k).or_else(|| crate::map_input::map_input(ev, self.logical(self.mouse))) {
-                let screen = self.screen;
+            if let Some(m) = self.map_touch.feed(ev, k, self.inset[0]).or_else(|| crate::map_input::map_input(ev, self.hud_logical(self.mouse))) {
+                let screen = self.safe_size();
                 let live = self.live.as_mut().unwrap();
                 let was_open = live.page.open;
                 match live.input(m, game, screen) {
@@ -428,7 +428,7 @@ impl Shell {
                 }
             }
         }
-        if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| !l.page.open) && opens_service(ev) {
+        if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| !l.page.open) && (opens_service(ev) || self.prompt_tapped(ev, game)) {
             if let Some(i) = game.service_at() {
                 self.sync_parts(game);
                 self.menus.open_service(game.offered_rows(i));
@@ -684,7 +684,7 @@ impl Shell {
                 Effect::ResetToRoad => game.reset_to_road(),
                 Effect::Rally(name) => game.set_rally(&name),
                 Effect::OpenMap => {
-                    let screen = self.screen;
+                    let screen = self.safe_size();
                     if let Some(l) = &mut self.live {
                         l.open(game, screen);
                     }
@@ -874,6 +874,31 @@ impl Shell {
     }
 
     /// Whether window-pixel point `p` is on the drive screen's pause button (the menu being closed).
+    /// The card shown at a delivery point or shop the car has stopped at; a tap on it opens that point.
+    fn service_prompt(&self, game: &Game) -> Option<[String; 3]> {
+        let json = game.level.as_ref().map(|l| &l.json)?;
+        let at = |kind: &str, i: Option<usize>| Some(json[kind][i?]["name"].as_str()?.to_uppercase());
+        let hint = if self.touch.active { "Tap here" } else { "Press Enter or A" }.to_string();
+        if let Some(name) = at("teleports", game.service_at()) {
+            Some(["DELIVERY POINT".into(), name, hint])
+        } else {
+            Some(["SHOP".into(), at("shops", game.shop_at())?, hint])
+        }
+    }
+
+    fn service_prompt_hit(&self, game: &Game, p: [f32; 2]) -> bool {
+        let Some(t) = self.service_prompt(game) else { return false };
+        chrome::service_prompt_rect(self.safe_size(), [&t[0], &t[1], &t[2]], &self.font).contains(self.hud_logical(p))
+    }
+
+    fn prompt_tapped(&self, ev: &DeviceEvent, game: &Game) -> bool {
+        match ev {
+            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => self.service_prompt_hit(game, [*x, *y]),
+            DeviceEvent::MouseButton { button: Button::Left, pressed: true } => self.service_prompt_hit(game, self.mouse),
+            _ => false,
+        }
+    }
+
     pub fn pause_button_hit(&self, p: [f32; 2]) -> bool {
         !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && chrome::pause_button(self.safe_size()).contains(self.hud_logical(p))
     }
@@ -1061,6 +1086,7 @@ impl Shell {
                 l.load_save(game.profile.get_setting(SEEN_KEY).unwrap_or(&serde_json::Value::Null), LEVEL);
             }
         }
+        let prompt = self.service_prompt(game);
         let Some(live) = &mut self.live else { return };
         live.lift = lift;
         if let Some((t, s)) = live.update(game, dt) {
@@ -1076,12 +1102,8 @@ impl Shell {
             chrome::paint_pause_button(screen, &mut self.list);
         }
         if self.talk.is_none() && self.photo.is_none() && !self.menus.is_open() && !live.page.open {
-            let json = game.level.as_ref().map(|l| &l.json);
-            let at = |kind: &str, i: Option<usize>| Some(json?[kind][i?]["name"].as_str()?.to_uppercase());
-            if let Some(name) = at("teleports", game.service_at()) {
-                chrome::paint_service_prompt(screen, "DELIVERY POINT", &name, "Press Enter or A", &self.font, &mut self.list);
-            } else if let Some(name) = at("shops", game.shop_at()) {
-                chrome::paint_service_prompt(screen, "SHOP", &name, "Press Enter or A", &self.font, &mut self.list);
+            if let Some([kind, name, hint]) = prompt {
+                chrome::paint_service_prompt(screen, &kind, &name, &hint, &self.font, &mut self.list);
             }
         }
         if self.menus.is_open() {

@@ -114,6 +114,7 @@ impl MapPage {
                 self.center = [self.center[0] + d[0] / self.zoom, self.center[1] + d[1] / self.zoom];
                 self.dirty = true;
             }
+            MapInput::Down(p) if super::chrome::map_close(size).contains(p) => self.open = false,
             MapInput::Down(p) => {
                 self.down = Some(p);
                 self.last = p;
