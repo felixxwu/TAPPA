@@ -1,0 +1,12 @@
+[package]
+name = "bake"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+assets = { path = "../assets" }
+level = { path = "../level" }
+serde_json = { version = "=1.0.149", features = ["float_roundtrip"] }
+image-webp = "=0.2.4"
+png = "=0.18.1"

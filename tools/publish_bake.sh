@@ -1,19 +1,15 @@
 #!/bin/bash
-# Uploads a level's baked .bake.res and its neutral .bake.bin to the `bakes` GitHub release as <name>-<key>.bake.res and <name>-<neutral key>.bake.bin. Usage: tools/publish_bake.sh [tools/levels/<name>.json], defaulting to GameConfig.level_path
+# Uploads a level's neutral .bake.bin to the `bakes` GitHub release as <name>-<key>.bake.bin, the key coming from the bake crate (no Godot). Usage: tools/publish_bake.sh [tools/levels/<name>.json], defaulting to GameConfig.level_path
 cd "$(dirname "$0")/.." || exit 1
-GODOT=${GODOT:-$(ls /Applications/Godot.app/Contents/MacOS/Godot /Users/felixwu/Downloads/Godot.app/Contents/MacOS/Godot 2>/dev/null | head -1)}
 save=${1:-$(grep -o 'var level_path.*"res://[^"]*"' scripts/game_config.gd | grep -o 'res://[^"]*')}
 save=${save#res://}
-read -r _ key status < <("$GODOT" --headless --path . res://tools/bake_key.tscn -- "res://${save#res://}" 2>&1 | grep '^bake_key:')
-[ "$status" = ok ] || { echo "$save: its bake is $status; run tools/bake_level.sh first"; exit 1; }
-"$GODOT" --headless --path . res://tools/neutral_export.tscn -- --bake="res://$save" || { echo "$save: neutral export failed"; exit 1; }
-nkey=$(node tools/neutral_key.js "$save") || exit 1
-name=$(basename "${save%.json}")
-dir=$(mktemp -d)
-asset="$dir/$name-$key.bake.res"
-neutral="$dir/$name-$nkey.bake.bin"
-cp "${save%.json}.bake.res" "$asset"
-cp "${save%.json}.bake.bin" "$neutral" || exit 1 || exit 1
+bin="${save%.json}.bake.bin"
+[ -f "$bin" ] || { echo "$save: no $bin; run tools/bake_level.sh first"; exit 1; }
+key=$(cargo run -q -p bake --release -- --key "$save") || exit 1
+grep -aq "\"neutral_key\":\"$key\"" "$bin" || { echo "$save: $bin is stale (its key is not $key); run tools/bake_level.sh"; exit 1; }
+grep -aq '"vis_every":0[,}]' "$bin" && { echo "$save: $bin has no tree visibility baked yet"; exit 1; }
+asset="$(mktemp -d)/$(basename "${save%.json}")-$key.bake.bin"
+cp "$bin" "$asset"
 gh release view bakes >/dev/null 2>&1 || gh release create bakes --title "Level bakes" --notes "Built by tools/bake_level.sh; fetched by tools/fetch_bakes.sh"
-gh release upload bakes "$asset" "$neutral" --clobber
-echo "published $(basename "$asset") $(basename "$neutral")"
+gh release upload bakes "$asset" --clobber
+echo "published $(basename "$asset")"

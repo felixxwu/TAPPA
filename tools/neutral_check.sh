@@ -1,12 +1,11 @@
 #!/bin/bash
 # Phase 2 parity check: Godot exports the neutral files, the Rust reader reads them, and both manifests must match line for line.
-# Needs godot (set GODOT), node and cargo. Run tools/fetch_bakes.sh first so each level's .bake.res is present.
+# Needs godot (set GODOT) and cargo. Run tools/fetch_bakes.sh first so each level's .bake.res is present.
 cd "$(dirname "$0")/.." || exit 1
 GODOT=${GODOT:-godot}
 OUT=build/neutral
 export_run() { "$GODOT" --headless --path . res://tools/neutral_export.tscn -- "$@"; }
 
-node tools/neutral_key.js --self-test || exit 1
 rm -rf "$OUT" && mkdir -p "$OUT"
 for save in tools/levels/*.json; do
 	[[ $(basename "${save%.json}") == *.* ]] && continue  # a sidecar like <level>.buildings.json, not a level

@@ -1,6 +1,6 @@
 # Neutral data format (Phase 2)
 
-**Source:** `scripts/neutral_file.gd`, `scripts/level_bake.gd` (`save_neutral`, `manifest`), `tools/neutral_assets.gd`, `tools/neutral_export.gd`
+**Source:** `scripts/neutral_file.gd`, `scripts/level_bake.gd` (`save_neutral`, `manifest`), `crates/bake` (the Rust writer: `build.rs` `to_neutral`, `assets::container::{zip, write}`), `tools/neutral_assets.gd`, `tools/neutral_export.gd`
 **Tests:** `tests/headless/test_neutral_file.gd`, `tests/headless/test_neutral_assets.gd`, `tests/headless/test_level_bake.gd`
 
 Godot-free copies of the game's data for the Rust reader (`crates/assets`), plus a text parity manifest that proves
@@ -17,7 +17,7 @@ u32 LE   raw size
 ```
 
 The header always has `format` (1), `kind` and `sections: [{name, bytes, ...}]`. Numbers inside a section are little
-endian. No magic, no offsets: read sections in order. Writer: `NeutralFile.write(path, header, sections)`.
+endian. No magic, no offsets: read sections in order. Writers: `NeutralFile.write(path, header, sections)` and `assets::container::write` (the zstd frames are ruzstd's `Fastest`, so bytes differ from Godot's while decoding identically).
 
 ## Parity manifest
 
@@ -30,8 +30,8 @@ For a `.tapn`, `<file>` is its path under `build/neutral/` and each section's li
 - `tools/levels/<name>.bake.bin` (kind `level_bake`): the bake. Header: `bake_version, source_key, neutral_key,
   size, step, n, height_base, frame_n, tree_tile_n, vis_every, tree_kinds, spawn_nodes` (`[x,z,...]`),
   `FRAME_RANGE, FRAME_CELL, PATCH_HALF, ALONG_PERIOD, TREE_TILE_M, VIS_KEY`. One section per `LevelBake.BLOBS`
-  name with an `encoding`: `delta_u16_planes` (`z_heights`), `delta_i32_planes` (`z_tree_first`, `z_vis_*`), else `raw`.
-  Section bytes are exactly `LevelBake._get(name)`. Manifest: scalars, hashes of the decoded arrays and of
+  name with an `encoding` (the planes are written by `scripts/level_bake.gd` `_zip_heights` / `_zip_ints` and `crates/bake/src/build.rs` `zip_u16_planes` / `zip_i32_planes`): `delta_u16_planes` (`z_heights`), `delta_i32_planes` (`z_tree_first`, `z_vis_*`), else `raw`.
+  Section bytes are exactly `LevelBake._get(name)`. `neutral_key` is `<sha256(save minus ignored keys)[..32]>-v<bake_version>-n1` (`crates/bake/src/key.rs`; `cargo run -p bake -- --key <save>`), and `source_key` is the same hash with `/v<bake_version>`; Godot's md5 keys and `tools/neutral_key.js` are gone. Manifest: scalars, hashes of the decoded arrays and of
   `row.<r>` (`decoded_row`).
 - `build/neutral/index.json`: `{files: [{path, kind, source}]}` of everything below. `build/neutral/shader_globals.json`.
 - **Texture** `<res path>.tapn` (kind `texture`, for every `importer="texture"`): header `source, width, height,

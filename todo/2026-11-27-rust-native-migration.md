@@ -1043,7 +1043,7 @@ the parity checklist is done. The Rust performance budget (see Testing) is then 
    from Phase 3, so this is swapping the build: ship it as an update to the same App Store app, with
    the privacy manifest carried over. Choose the minimum iOS version: the oldest one whose devices run
    the game no slower than Godot, not the oldest one Metal supports.
-3. Port the GDScript tools that are still needed to Rust command-line tools: `tools/bake_level.gd`,
+3. Port the GDScript tools that are still needed to Rust command-line tools (done 2026-12-01 for the level bake: `crates/bake` writes the `.bake.bin` and computes its key, `tools/bake_level.sh`, `publish_bake.sh` and `fetch_bakes.sh` use it with no Godot; tree visibility `crates/bake/src/visibility.rs` still to wire in): `tools/bake_level.gd`,
    `tools/bake_key.gd` (unless Phase 2 already replaced it), `tools/build_ui_theme.gd`,
    `tools/bake_ui_palette.gd`, `tools/build_vegetation.gd` and the capture scenes. The browser labs
    (`tools/level_editor_lab.html`, `tools/*_lab.html`) and the JS bake scripts stay as they are.

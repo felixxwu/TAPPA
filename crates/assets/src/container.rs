@@ -29,6 +29,37 @@ pub fn read(bytes: &[u8]) -> Result<(Value, Vec<(String, Vec<u8>)>), String> {
     Ok((header, sections))
 }
 
+/// NeutralFile.zip: u32 raw size, then one zstd frame (none for empty data). Not byte-equal to Godot's encoder, but any zstd reader decodes it.
+pub fn zip(raw: &[u8]) -> Vec<u8> {
+    let mut z = (raw.len() as u32).to_le_bytes().to_vec();
+    if !raw.is_empty() {
+        z.extend(ruzstd::encoding::compress_to_vec(raw, ruzstd::encoding::CompressionLevel::Fastest));
+    }
+    z
+}
+
+/// NeutralFile.write: `header` (an object; `format` and `sections` are added) then the already zipped sections, each `(name, zipped, extra header fields)`.
+pub fn write(mut header: serde_json::Map<String, Value>, sections: &[(&str, Vec<u8>, Value)]) -> Vec<u8> {
+    header.insert("format".into(), 1.into());
+    let entries: Vec<Value> = sections
+        .iter()
+        .map(|(name, z, extra)| {
+            let mut e = extra.as_object().cloned().unwrap_or_default();
+            e.insert("name".into(), (*name).into());
+            e.insert("bytes".into(), z.len().into());
+            Value::Object(e)
+        })
+        .collect();
+    header.insert("sections".into(), Value::Array(entries));
+    let head = serde_json::to_vec(&Value::Object(header)).expect("header serialises");
+    let mut out = (head.len() as u32).to_le_bytes().to_vec();
+    out.extend(head);
+    for (_, z, _) in sections {
+        out.extend(z);
+    }
+    out
+}
+
 /// LevelBake._unzip: u32 raw size, then a zstd frame (none when the size is 0).
 pub fn unzip(z: &[u8]) -> Result<Vec<u8>, String> {
     let raw_size = if z.len() >= 4 { u32_at(z, 0)? as usize } else { 0 };

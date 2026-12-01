@@ -50,9 +50,8 @@ func _bake(save: String) -> PackedStringArray:
 		printerr("neutral_export: %s has no visibility; finish it with tools/bake_level.sh" % LevelBake.bake_path(save))
 		return PackedStringArray()
 	var output := []
-	var key_js := ProjectSettings.globalize_path("res://tools/neutral_key.js")
-	if OS.execute("node", [key_js, ProjectSettings.globalize_path(save)], output) != 0 or output.is_empty():
-		printerr("neutral_export: node tools/neutral_key.js failed: %s" % "".join(output))
+	if OS.execute("cargo", ["run", "-q", "-p", "bake", "--release", "--", "--key", ProjectSettings.globalize_path(save)], output) != 0 or output.is_empty():
+		printerr("neutral_export: bake --key failed: %s" % "".join(output))
 		return PackedStringArray()
 	var path := LevelBake.neutral_path(save)
 	var err := b.save_neutral(path, String(output[0]).strip_edges())
