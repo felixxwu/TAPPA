@@ -1,92 +1,37 @@
 name: Release
 
-# Single release pipeline triggered on every push to main. One shared
-# compile-check gate, then all export/publish targets run in parallel:
+# Single release pipeline triggered on every push to main. It ships the Rust game only;
+# the Godot exports are no longer deployed (the Godot project is still in the repo):
 #   - export-web      -> Cloudflare Pages (https://tappa.felixwu.me)
-#   - export-android  -> itch.io (sideloadable .apk)
-#   - export-windows  -> itch.io (.exe)
-#   - publish-play    -> Google Play Console (.aab)
-#   - export-ios      -> TestFlight (.ipa; skipped until vars.APPLE_TEAM_ID is set)
-#   - export-ios-viewer -> the Rust viewer .ipa -> TestFlight (same switch)
+#   - export-ios-viewer -> the Rust .ipa -> TestFlight (skipped until vars.APPLE_TEAM_ID is set)
 #   - deploy-rules    -> Firestore security rules (only when they change)
 #
 # Required repository secrets (Settings -> Secrets and variables -> Actions):
-#   BUTLER_API_KEY             - itch.io butler API key (android/windows)
 #   CLOUDFLARE_API_TOKEN       - Cloudflare API token with "Cloudflare Pages: Edit"
 #                                and "Workers R2 Storage: Edit" (export-web)
 #   CLOUDFLARE_ACCOUNT_ID      - the Cloudflare account that owns the "tappa" Pages
 #                                project and the "tappa-builds" R2 bucket (export-web)
-#   ANDROID_KEYSTORE_B64       - base64 of the upload keystore (android + play)
-#   ANDROID_KEYSTORE_PASSWORD  - that keystore's password
-#   PLAY_SERVICE_ACCOUNT_JSON  - full contents of the GCP service-account JSON key
 #   FIREBASE_SERVICE_ACCOUNT   - GCP service-account JSON key for the tapparally
 #                                Firebase project, role "Firebase Rules Admin".
-#                                A DIFFERENT key from PLAY_SERVICE_ACCOUNT_JSON
-#                                (different project, far narrower permissions).
 #   IOS_DIST_CERT_P12_B64 / IOS_DIST_CERT_PASSWORD, IOS_PROVISIONING_PROFILE_B64,
 #   IOS_VIEWER_PROVISIONING_PROFILE_B64 (export-ios-viewer),
 #   APP_STORE_CONNECT_KEY_ID / _ISSUER_ID / _KEY_P8_B64 - export-ios; plus the
 #                                APPLE_TEAM_ID repository VARIABLE that switches it on.
 #                                See features/release-pipeline.md -> iOS and TestFlight.
 #
-# NOTE ON THE FIRST PLAY RELEASE: the Play Developer API refuses the very first
-# upload for a brand-new app. You must upload one build by hand in the Play
-# Console before publish-play will succeed. Also, new *personal* developer
-# accounts must complete a closed test (12+ testers, 14 days) before production
-# access is granted — until then keep TRACK at "internal" or "alpha".
-
 on:
   push:
     branches: [main]
   workflow_dispatch: {}
 
 env:
-  # Pinned to 4.6.3 to match the local editor and guarantee the Android build
-  # template compiles against and targets API level 36 (Android 16) — Google
-  # Play requires target API >= 36 for updates from Aug 31, 2026.
+  # Only used to export the neutral asset files the Rust game reads.
   GODOT_VERSION: "4.6.3"
-  ITCH_USER: felixxwu        # <-- your itch.io username
-  ITCH_GAME: tappa           # itch.io game slug -> https://felixxwu.itch.io/tappa
-  PACKAGE_NAME: tappa.game
-  # Play track to publish to:
-  #   internal   - internal testing (<=100 testers, instant)
-  #   alpha      - closed testing (invite-only groups)
-  #   beta       - open testing (anyone with the opt-in link)
-  #   production - public on the store
-  TRACK: alpha
 
 jobs:
-  compile-check:
-    name: Every script and scene compiles
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Install Godot ${{ env.GODOT_VERSION }} (headless)
-        run: |
-          set -euo pipefail
-          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o godot.zip "${BASE}/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
-          unzip -q godot.zip
-          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
-          chmod +x /usr/local/bin/godot
-          godot --version
-
-      - name: Import project (build resource cache)
-        # Compressing VRAM textures on an import worker thread sometimes never returns on the runners, so CI imports one file at a time
-        # (in project.godot: the editor ignores override.cfg).
-        run: |
-          printf "\n[editor]\nimport/use_multiple_threads=false\n" >> project.godot
-          timeout 600 godot --headless --import --quit || true
-
-      - name: Load every script and scene with the autoloads present
-        run: godot --headless --path . res://tools/compile_check.tscn
-
   export-web:
-    name: Export & deploy web build
+    name: Build & deploy the web game
     runs-on: ubuntu-latest
-    needs: compile-check
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -123,22 +68,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: tools/fetch_bakes.sh
 
-      - name: Export web build (via build_web.sh)
-        env:
-          GODOT: /usr/local/bin/godot
-        run: |
-          set -euo pipefail
-          ./build_web.sh
-          ls -la build/web
-
-      # The Rust viewer at /rust/ (features/release-pipeline.md). Every step is allowed to fail:
-      # the game deploy below never waits on it, and deploy_pages.sh adds only what was built.
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
 
       - name: Rust toolchain for the viewer
-        continue-on-error: true
         run: |
           N=$(grep -oE 'nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}' tools/build_viewer_web.sh | head -1)
           echo "NIGHTLY=$N" >> "$GITHUB_ENV"
@@ -147,21 +81,18 @@ jobs:
           rustup show
 
       - name: Build the web viewer
-        continue-on-error: true
         run: |
           cargo install wasm-bindgen-cli@"$WGBG" --locked
           tools/wasi_sdk.sh
           tools/build_viewer_web.sh
 
       - name: Export the viewer's data (neutral files and bake)
-        continue-on-error: true
         timeout-minutes: 15
         env:
           GODOT: /usr/local/bin/godot
         run: tools/neutral_check.sh
 
       - name: Hand the viewer's data to the iOS build
-        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: viewer-data
@@ -177,407 +108,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: tools/deploy_pages.sh
 
-  export-android:
-    name: Export & deploy Android APK
-    runs-on: ubuntu-latest
-    needs: compile-check
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          # Full history: build_android.sh derives the version name AND the
-          # Android versionCode from the commit count.
-          fetch-depth: 0
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install Godot ${{ env.GODOT_VERSION }} (headless) + export templates
-        run: |
-          set -euo pipefail
-          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o godot.zip "${BASE}/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o templates.tpz "${BASE}/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
-          unzip -q godot.zip
-          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
-          chmod +x /usr/local/bin/godot
-          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
-          unzip -q templates.tpz
-          mv templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
-          godot --version
-
-      - name: Point Godot at the runner's Android SDK + JDK
-        run: |
-          set -euo pipefail
-          # The Ubuntu runner ships an Android SDK at $ANDROID_HOME; Godot reads
-          # the SDK/JDK locations from its editor settings, so write them there.
-          mkdir -p ~/.config/godot
-          cat > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres <<EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/java_sdk_path = "${JAVA_HOME}"
-          export/android/android_sdk_path = "${ANDROID_HOME}"
-          EOF
-
-      - name: Prepare signing keystore
-        env:
-          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          # Prefer a persistent keystore from repo secrets so every APK carries
-          # the same signature (required for install-over-update on devices).
-          # Fall back to an ephemeral keystore so the pipeline still works
-          # before the secrets exist — but warn, because a changing signature
-          # forces players to uninstall before updating.
-          if [[ -n "${ANDROID_KEYSTORE_B64}" ]]; then
-            echo "${ANDROID_KEYSTORE_B64}" | base64 -d > release.keystore
-            PASS="${ANDROID_KEYSTORE_PASSWORD}"
-          else
-            echo "::warning::No ANDROID_KEYSTORE_B64 secret — signing with an ephemeral keystore (APK signature changes every build)"
-            PASS="ephemeral-$(date +%s)"
-            keytool -genkeypair -keystore release.keystore -alias rally \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$PASS" -keypass "$PASS" \
-              -dname "CN=rally, O=felixxwu"
-          fi
-          {
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$PWD/release.keystore"
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=rally"
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$PASS"
-          } >> "$GITHUB_ENV"
-
-      - name: Import project (build resource cache)
-        run: |
-          printf "\n[editor]\nimport/use_multiple_threads=false\n" >> project.godot
-          timeout 600 godot --headless --import --quit || true
-
-      - name: Fetch level bakes
-        env:
-          GODOT: /usr/local/bin/godot
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: tools/fetch_bakes.sh
-
-      - name: Export Android APK (via build_android.sh)
-        env:
-          GODOT: /usr/local/bin/godot
-        run: |
-          set -euo pipefail
-          ./build_android.sh
-          ls -la build/android
-
-      - name: Install butler
-        uses: ./.github/actions/install-butler
-
-      - name: Push to itch.io
-        env:
-          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
-        run: |
-          .github/scripts/butler_push.sh build/android/tappa.apk "${ITCH_USER}/${ITCH_GAME}:android"
-
-  export-windows:
-    name: Export & deploy Windows .exe
-    runs-on: ubuntu-latest
-    needs: compile-check
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          # Full history so build_windows.sh can derive the version from the
-          # real commit count (0.<count>).
-          fetch-depth: 0
-
-      - name: Install Godot ${{ env.GODOT_VERSION }} (headless) + export templates
-        run: |
-          set -euo pipefail
-          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o godot.zip "${BASE}/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o templates.tpz "${BASE}/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
-          unzip -q godot.zip
-          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
-          chmod +x /usr/local/bin/godot
-          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
-          unzip -q templates.tpz
-          mv templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
-          godot --version
-
-      - name: Import project (build resource cache)
-        run: |
-          printf "\n[editor]\nimport/use_multiple_threads=false\n" >> project.godot
-          timeout 600 godot --headless --import --quit || true
-
-      - name: Fetch level bakes
-        env:
-          GODOT: /usr/local/bin/godot
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: tools/fetch_bakes.sh
-
-      - name: Export Windows .exe (via build_windows.sh)
-        env:
-          GODOT: /usr/local/bin/godot
-        run: |
-          set -euo pipefail
-          ./build_windows.sh
-          ls -la build/windows
-
-      - name: Install butler
-        uses: ./.github/actions/install-butler
-
-      - name: Push to itch.io
-        env:
-          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
-        run: |
-          .github/scripts/butler_push.sh build/windows/tappa.exe "${ITCH_USER}/${ITCH_GAME}:windows"
-
-  publish-play:
-    name: Build AAB & upload to Play
-    runs-on: ubuntu-latest
-    needs: compile-check
-    # One Play upload at a time: pushes a minute apart ran three uploads at once, and Play expired
-    # one run's edit under the others ("This edit has expired"). Queued runs wait; only the newest
-    # pending one is kept, which carries the highest versionCode anyway.
-    concurrency:
-      group: play-upload
-      cancel-in-progress: false
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          # Full history so build_android_play.sh can derive the version name
-          # and the monotonic Android versionCode from the commit count.
-          fetch-depth: 0
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install Godot ${{ env.GODOT_VERSION }} (headless) + export templates
-        run: |
-          set -euo pipefail
-          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o godot.zip "${BASE}/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o templates.tpz "${BASE}/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
-          unzip -q godot.zip
-          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
-          chmod +x /usr/local/bin/godot
-          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
-          unzip -q templates.tpz
-          mv templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
-          godot --version
-
-      - name: Point Godot at the runner's Android SDK + JDK
-        run: |
-          set -euo pipefail
-          # The Ubuntu runner ships an Android SDK at $ANDROID_HOME; Godot reads
-          # the SDK/JDK locations from its editor settings, so write them there.
-          mkdir -p ~/.config/godot
-          cat > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres <<EOF
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/java_sdk_path = "${JAVA_HOME}"
-          export/android/android_sdk_path = "${ANDROID_HOME}"
-          EOF
-
-      - name: Install the Godot Android build template (required for AAB/Gradle)
-        run: |
-          set -euo pipefail
-          # An AAB export uses use_gradle_build=true, which needs the Android
-          # build template installed into the project at res://android/build.
-          # The template ships inside the export-templates archive as
-          # android_source.zip; extracting it into android/build is exactly what
-          # the editor's "Install Android Build Template" menu item does.
-          TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-          mkdir -p android/build
-          unzip -q -o "${TPL_DIR}/android_source.zip" -d android/build
-          # Godot checks this version stamp matches the engine version.
-          echo "${GODOT_VERSION}.stable" > android/.build_version
-          ls android/build | head
-
-      - name: Prepare signing keystore
-        env:
-          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          # The upload keystore must be a real, persistent keystore for Play:
-          # Play App Signing verifies every upload against the same upload key.
-          # (Unlike the itch APK job, we do NOT fall back to an ephemeral
-          # keystore — a changing signature would be rejected by Play.)
-          if [[ -z "${ANDROID_KEYSTORE_B64}" ]]; then
-            echo "::error::ANDROID_KEYSTORE_B64 secret is missing — Play requires a stable upload keystore."
-            exit 1
-          fi
-          echo "${ANDROID_KEYSTORE_B64}" | base64 -d > upload.keystore
-          {
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$PWD/upload.keystore"
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=rally"
-            echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}"
-          } >> "$GITHUB_ENV"
-
-      - name: Import project (build resource cache)
-        run: |
-          printf "\n[editor]\nimport/use_multiple_threads=false\n" >> project.godot
-          timeout 600 godot --headless --import --quit || true
-
-      - name: Fetch level bakes
-        env:
-          GODOT: /usr/local/bin/godot
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: tools/fetch_bakes.sh
-
-      - name: Export Android App Bundle (via build_android_play.sh)
-        env:
-          GODOT: /usr/local/bin/godot
-        run: |
-          set -euo pipefail
-          ./build_android_play.sh
-          ls -la build/android-play
-
-      - name: Upload the .aab as a workflow artifact
-        # Captured before the Play upload so you can grab the bundle even when
-        # that step fails — e.g. the first-ever release, which must be uploaded
-        # to the Play Console by hand before the API will accept anything.
-        uses: actions/upload-artifact@v6
-        with:
-          name: rally-aab
-          path: build/android-play/rally.aab
-          if-no-files-found: error
-
-      - name: Upload to Google Play (via fastlane supply)
-        # Switched from r0adkll/upload-google-play@v1 (2026-09-11): that action
-        # wraps the googleapis JS client, which opens a Play "Edit" session and
-        # then performs the .aab upload as a separate call — on a slow upload
-        # the Edit's short server-side TTL lapses mid-upload with
-        # "This edit has expired, please create a new Edit.", and the action
-        # has no retry. Hit twice in a row (runs #648, #651), both failing
-        # ~39s into the upload with the build itself having already succeeded.
-        # fastlane's `supply` is the actively-maintained tool teams migrate to
-        # for exactly this failure mode.
-        env:
-          SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-        run: |
-          set -euo pipefail
-          sudo gem install fastlane -NV
-          fastlane supply \
-            --package_name "${PACKAGE_NAME}" \
-            --aab build/android-play/rally.aab \
-            --track "${TRACK}" \
-            --release_status completed \
-            --skip_upload_apk true \
-            --skip_upload_metadata true \
-            --skip_upload_images true \
-            --skip_upload_screenshots true
-
-  export-ios:
-    name: Export iOS & upload to TestFlight
-    runs-on: macos-15
-    needs: compile-check
-    # Off until the Apple account exists: setting the APPLE_TEAM_ID repository variable
-    # (with the secrets below) switches it on. Job conditions can't read secrets, which
-    # is why the switch is a variable — a team ID isn't secret anyway.
-    if: vars.APPLE_TEAM_ID != ''
-    concurrency:
-      group: testflight-upload
-      cancel-in-progress: false
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          # Full history: the iOS build number is the commit count and must rise every upload.
-          fetch-depth: 0
-
-      - name: Install Godot ${{ env.GODOT_VERSION }} (macOS) + export templates
-        run: |
-          set -euo pipefail
-          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o godot.zip "${BASE}/Godot_v${GODOT_VERSION}-stable_macos.universal.zip"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o templates.tpz "${BASE}/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
-          unzip -q godot.zip -d "$RUNNER_TEMP"
-          echo "GODOT=$RUNNER_TEMP/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
-          TPL="$HOME/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
-          mkdir -p "$TPL"
-          unzip -q templates.tpz
-          mv templates/* "$TPL/"
-          "$RUNNER_TEMP/Godot.app/Contents/MacOS/Godot" --version
-
-      - name: Install the signing certificate and provisioning profile
-        env:
-          IOS_DIST_CERT_P12_B64: ${{ secrets.IOS_DIST_CERT_P12_B64 }}
-          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
-          IOS_PROVISIONING_PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_B64 }}
-        run: |
-          set -euo pipefail
-          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
-          KEYCHAIN_PASSWORD="$(uuidgen)"
-          echo "$IOS_DIST_CERT_P12_B64" | base64 -d > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 21600 "$KEYCHAIN"
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security import "$RUNNER_TEMP/cert.p12" -P "$IOS_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
-          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-          PROFILE="$RUNNER_TEMP/profile.mobileprovision"
-          echo "$IOS_PROVISIONING_PROFILE_B64" | base64 -d > "$PROFILE"
-          UUID="$(/usr/libexec/PlistBuddy -c 'Print UUID' /dev/stdin <<< "$(security cms -D -i "$PROFILE")")"
-          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          cp "$PROFILE" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
-          echo "GODOT_APPLE_PLATFORM_PROVISIONING_PROFILE_UUID_RELEASE=$UUID" >> "$GITHUB_ENV"
-
-      - name: Select Xcode 26 (App Store Connect needs the iOS 26 SDK)
-        run: sudo xcode-select -s /Applications/Xcode_26.3.app
-
-      - name: Import project (build resource cache)
-        run: |
-          printf "\n[editor]\nimport/use_multiple_threads=false\n" >> project.godot
-          "$GODOT" --headless --import --quit || true
-
-      - name: Fetch level bakes
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: tools/fetch_bakes.sh
-
-      - name: Export the .ipa (via build_ios.sh)
-        env:
-          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-        run: |
-          set -euo pipefail
-          ./build_ios.sh
-          ls -la build/ios
-
-      - name: Upload the .ipa as a workflow artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: tappa-ipa
-          path: build/ios/tappa.ipa
-          if-no-files-found: error
-
-      - name: Upload to TestFlight
-        env:
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_KEY_P8_B64: ${{ secrets.APP_STORE_CONNECT_KEY_P8_B64 }}
-        run: |
-          set -euo pipefail
-          # altool looks for the API key under this exact name and folder.
-          mkdir -p "$HOME/.appstoreconnect/private_keys"
-          echo "$ASC_KEY_P8_B64" | base64 -d > "$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
-          xcrun altool --upload-app --type ios --file build/ios/tappa.ipa \
-            --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
-
-  # The Rust viewer as an iOS app (ios/project.yml, tools/build_viewer_ios.sh). Same switch and
-  # signing secrets as export-ios, plus IOS_VIEWER_PROVISIONING_PROFILE_B64 (App Store profile
-  # for game.tappa.viewer); signed, exported to an .ipa and uploaded to TestFlight.
   export-ios-viewer:
     name: Build the iOS viewer & upload to TestFlight
     runs-on: macos-15
-    needs: [compile-check, export-web]
+    needs: export-web
     if: vars.APPLE_TEAM_ID != ''
     continue-on-error: true
     concurrency:
@@ -667,7 +201,7 @@ jobs:
     #
     # This does not slow the release down — the game ships from the export jobs,
     # and Pages was never in that path.
-    needs: [export-web, export-android, export-windows]
+    needs: export-web
     # Never fail the release over this job. It publishes the redirect page only
     # (see the NOTE below) — the playable game ships from export-web to Cloudflare
     # Pages and from publish-play to Play, neither of which touches GitHub Pages. So a stuck

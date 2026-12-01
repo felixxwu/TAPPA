@@ -11,28 +11,20 @@ there is no manual upload step in the normal loop.
 
 | Job | Name in the Actions tab | Ships to |
 |-----|-------------------------|----------|
-| `compile-check` | Every script and scene compiles | nothing — it's the gate |
-| `export-web` | Export & deploy web build | Cloudflare Pages, https://tappa.felixwu.me (big files in R2) |
-| `export-android` | Export & deploy Android APK | itch.io channel `android` (sideload) |
-| `export-windows` | Export & deploy Windows .exe | itch.io channel `windows` |
-| `publish-play` | Build AAB & upload to Play | Google Play, track from `env.TRACK` |
-| `export-ios` | Export iOS & upload to TestFlight | TestFlight (macOS runner; **skipped until the `APPLE_TEAM_ID` variable is set**) |
+| `export-web` | Build & deploy the web game | Cloudflare Pages, https://tappa.felixwu.me (big files in R2) |
+| `export-ios-viewer` | Build the iOS viewer & upload to TestFlight | TestFlight (macOS runner; **skipped until the `APPLE_TEAM_ID` variable is set**) |
 | `deploy-pages` | Deploy /docs to GitHub Pages | GitHub Pages (a redirect to the game + `version.json`, *not* the game) |
 | `deploy-rules` | Deploy Firestore rules | Firebase, only when the rules changed |
 
-`compile-check` gates the four export/publish jobs via `needs`; those four then
-run in parallel. `deploy-pages` waits on the three export jobs — not because it
-ships anything, but because it publishes `docs/version.json`, the document the
-native builds' update check reads, and announcing a build whose itch upload failed
-would point players at a page still serving the old download (see
-[update-check.md](update-check.md); `publish-play` is deliberately excluded — Play
-players are prompted too, but that job's slow/manual failure modes must not mute
-the notification for itch players). It
-stays `continue-on-error`, so a Pages outage still can't turn a good release red,
-and it was never in the path that ships the game. `deploy-rules` has no `needs` at
-all, so a rules failure can't hold up a game release — see
-[cloud-save.md](cloud-save.md) → *Deploying the rules* for why `deploy-rules`
-lives here and how its change-detection works.
+**Only the Rust game ships (since 2026-12-01).** The Godot jobs (`compile-check`, the
+Godot web export, `export-android`, `export-windows`, `publish-play`, `export-ios`) were
+removed from `deploy.yml`; the Godot project and its build scripts are still in the repo,
+and the sections below that describe them are history until Godot is deleted. Godot is
+still installed in `export-web`, only to export the neutral asset files.
+`export-ios-viewer` needs `export-web` for those files; `deploy-pages` waits on
+`export-web` and is `continue-on-error`. `deploy-rules` has no `needs`, so a rules
+failure can't hold up a release — see [cloud-save.md](cloud-save.md) → *Deploying the
+rules*.
 
 The gate loads every script and scene with the autoloads present (`tools/compile_check.tscn`), so a parse error fails the release before anything is exported.
 
@@ -78,7 +70,7 @@ keep the Android build template on target API 36.
   `Cache-Control: no-cache`. R2 uploads go first, so a live `index.html` never
   names a missing file. A `404.html` is staged so Pages doesn't answer unknown
   paths with `index.html` (which would then be cached forever under `/b/`).
-- **The `bakes` release holds the neutral bake too.** `tools/publish_bake.sh` uploads each level's `<name>-<key>.bake.res` and its Godot-free `<name>-<neutral key>.bake.bin` (what the `neutral` CI job and `tools/fetch_neutral_bake.sh` read; `features/neutral-format.md`).
+- **The `bakes` release holds the neutral bake.** `tools/publish_bake.sh` uploads each level's Godot-free `<name>-<neutral key>.bake.bin` (key from `cargo run -p bake -- --key <save>`); `tools/fetch_bakes.sh` downloads it by that key, with no Godot (`features/level-editor.md`, `features/neutral-format.md`).
 - **Other pages.** `docs/sign-in.html` (the email-link landing page, served at
   `/sign-in`; see [cloud-save.md](cloud-save.md)) and `docs/privacy-policy.html`
   are copied in. Pages serves `/x.html` as a redirect to `/x`, query kept.
@@ -89,18 +81,17 @@ keep the Android build template on target API 36.
   ../build/pages-r2/index.wasm --content-encoding gzip --local` (and the pck), then
   `npx wrangler@4 pages dev`.
 
-### The Rust viewer at /rust/
+### The Rust game at the site root
 
-`export-web` also builds the threaded wasm viewer (`tools/build_viewer_web.sh`) and
-the data it fetches (`tools/neutral_check.sh` writes `build/neutral` and the bakes).
-Those steps are `continue-on-error`: if they fail, `deploy_pages.sh` deploys the game
-without `/rust/`. When `build/viewer` and `build/neutral` exist it stages the page at
-`/rust/index.html` (its module import and the `assets`/`levels` defaults rewritten to
+`export-web` builds the threaded wasm game (`tools/build_viewer_web.sh`) and
+the data it fetches (`tools/neutral_check.sh` writes `build/neutral` and the bakes);
+`deploy_pages.sh` refuses to deploy without them. It stages the page at
+`/index.html` (`cloudflare/_redirects` sends old `/rust/` links there) (its module import and the `assets`/`levels` defaults rewritten to
 `/b/<id>/rust/...`) and everything else under `/b/<id>/rust/`: `viewer.js` (plus `hafren.rec`, `car_setup.json` and `car_setups/` beside the page itself, since the game fetches them relative to it; the car data is the committed snapshot `web/game/data`, because the Godot export that makes `build/parity` no longer runs in CI),
 `viewer_bg.wasm`, `neutral/` (all of build/neutral but the manifest: car, models, fonts, icons, music, camera path, level geometry, textures, tree
 sheets) and `levels/` (bake, buildings, level json). `put()` in the script sends any file over
 25 MiB (`level_geometry.tapn`, `*.bake.bin`) to R2 gzipped, like the engine files.
-Open `/rust/?replay=1&full=1`; the report POST to `/bench` goes nowhere on Pages,
+Open `/?replay=1&full=1`; the report POST to `/bench` goes nowhere on Pages,
 read `window.__replay` instead.
 
 Phone and desktop builds of the viewer (`crates/app/src/mobile.rs`: it replays offscreen

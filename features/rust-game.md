@@ -9,7 +9,7 @@ Each work package adds one `## <area>` section below (with Edit, never a full re
 - `config`, `config_derive`: tunables (`GameConfig`), catalogues, car setup. Headless.
 - `ui`: pages, widgets, focus, menu navigation. Headless.
 - `game`: tick, events, profile, actions. Headless. `lib.rs` is owned by WP6.
-- CI: `.github/workflows/game.yml` (job `game`) exports the Godot references and runs `cargo test -p parity -p game -p ui -p config`
+- CI: none runs these tests; run `cargo test -p game -p ui -p config` locally
   with `TAPPA_PARITY_REQUIRED=1`. `tools/dep_guard.sh` keeps these crates free of GPU, window, audio and browser dependencies.
 
 ## input
