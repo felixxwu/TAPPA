@@ -1,7 +1,7 @@
 extends Node
 # Writes the neutral (Godot-free) files and appends Godot's side of the parity manifest that the Rust reader's output is diffed against.
 # Run: godot --headless --path . res://tools/neutral_export.tscn -- --bake=res://tools/levels/x.json | --assets=<dir> | --geometry=<dir> | --camera=<dir>
-# --bake writes <save>.bake.bin beside the save; every mode merges its lines into <dir>/godot.manifest (--out=<dir> for --bake, default build/neutral).
+# --bake adds the save's decoded json and buildings lines; every mode merges its lines into <dir>/godot.manifest (--out=<dir> for --bake, default build/neutral).
 
 
 func _ready() -> void:
@@ -41,27 +41,9 @@ func _ready() -> void:
 	get_tree().quit(code)
 
 
+# The bake itself is Rust's now (crates/bake); Godot only exports what it decodes from the save, for the parity check.
 func _bake(save: String) -> PackedStringArray:
-	var b := LevelBake.load_fresh(save)
-	if b == null:
-		printerr("neutral_export: %s is missing or stale; rebake it first" % LevelBake.bake_path(save))
-		return PackedStringArray()
-	if b.is_incomplete():
-		printerr("neutral_export: %s has no visibility; finish it with tools/bake_level.sh" % LevelBake.bake_path(save))
-		return PackedStringArray()
-	var output := []
-	if OS.execute("cargo", ["run", "-q", "-p", "bake", "--release", "--", "--key", ProjectSettings.globalize_path(save)], output) != 0 or output.is_empty():
-		printerr("neutral_export: bake --key failed: %s" % "".join(output))
-		return PackedStringArray()
-	var path := LevelBake.neutral_path(save)
-	var err := b.save_neutral(path, String(output[0]).strip_edges())
-	if err != OK:
-		printerr("neutral_export: couldn't write %s (%s)" % [path, error_string(err)])
-		return PackedStringArray()
-	print("neutral_export: wrote %s" % path)
-	var lines := b.manifest(path.get_file())
-	lines.append_array(_level_lines(save))
-	return lines
+	return _level_lines(save)
 
 
 # The save's embedded images and tree rows, and the buildings sidecar, decoded the way the game decodes them.
