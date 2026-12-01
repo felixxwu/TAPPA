@@ -1,0 +1,35 @@
+# Files in the importer's output (build/neutral) that the Rust game never loads, so no build ships them. One shell glob per line, relative to the neutral dir; tools/prune_neutral.sh applies it.
+# Add a path here only after checking no code builds it (grep crates/ for the name and for ids that become paths); a miss shows up as a missing-file error in a native `viewer --play` run.
+
+# Import/parity bookkeeping
+godot.manifest
+index.json
+shader_globals.json
+materials/*
+theme/*
+
+# Car models: the car comes from car.tscn.tapn, only its textures are fetched
+blender/*/*.glb.tapn
+blender/*/*.gltf.tapn
+# Textures the car scene never names (duplicates of the used ones, or Godot-side wheel variants)
+blender/*/texture.png.tapn
+blender/f150/f150_texture.png.tapn
+blender/mx5/mx5_texture.png.tapn
+blender/*/wheel_texture.png.tapn
+blender/*/wheel_wheel_texture.png.tapn
+blender/viper/wheel.jpg.tapn
+
+# Skies other than sky_overcast, other biomes' trees and ground, the map backdrops
+textures/sky-*.jpg.tapn
+textures/sky_field.png.tapn
+textures/map_*.jpg.tapn
+textures/tree-*.webp.tapn
+textures/grass-greece.jpg.tapn
+textures/gravel-greece.jpg.tapn
+textures/snow-road.jpg.tapn
+
+# Icons the UI draws itself or never uses
+textures/icons/*
+icons/hud/*
+icons/icon_*.png.tapn
+icons/cards/*.svg.tapn

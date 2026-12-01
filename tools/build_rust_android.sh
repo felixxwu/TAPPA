@@ -13,7 +13,8 @@ rm -rf "$OUT" android/app/src/main/jniLibs && mkdir -p "$OUT"
 # The game data (same files as the iOS bundle) goes in as APK assets. index.txt (version, then every path) lets the app copy them out, since AssetManager cannot list subfolders.
 DATA=android/app/src/main/assets/data
 rm -rf android/app/src/main/assets && mkdir -p "$DATA/levels"
-rsync -a --exclude godot.manifest build/neutral/ "$DATA/neutral/"
+rsync -a build/neutral/ "$DATA/neutral/"
+tools/prune_neutral.sh "$DATA/neutral"
 cp tools/levels/hafren_5km.{bake.bin,buildings.bin,json} "$DATA/levels/"
 cp benchmark/runs/hafren.rec "$DATA/"
 D=web/game/data; [ -f build/parity/car_setup.json ] && D=build/parity

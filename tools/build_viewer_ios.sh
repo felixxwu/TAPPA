@@ -15,7 +15,8 @@ cp target/aarch64-apple-ios/release/libapp.a ios/lib/iphoneos/
 cp target/aarch64-apple-ios-sim/release/libapp.a ios/lib/iphonesimulator/
 # The game's data goes into the .app as the folder reference ios/data (project.yml); viewer_play reads it from <bundle>/data.
 rm -rf ios/data && mkdir -p ios/data/levels
-rsync -a --exclude godot.manifest build/neutral/ ios/data/neutral/
+rsync -a build/neutral/ ios/data/neutral/
+tools/prune_neutral.sh ios/data/neutral
 cp tools/levels/hafren_5km.{bake.bin,buildings.bin,json} ios/data/levels/
 cp benchmark/runs/hafren.rec ios/data/
 D=web/game/data; [ -f build/parity/car_setup.json ] && D=build/parity

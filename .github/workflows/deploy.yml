@@ -48,6 +48,7 @@ jobs:
         run: |
           cargo run --release -p import --bin import -- --out build/neutral
           cargo run --release -p assets --bin asset_check -- build/neutral > /dev/null
+          tools/prune_neutral.sh build/neutral
 
       - name: Hand the data to the build jobs
         uses: actions/upload-artifact@v6
