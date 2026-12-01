@@ -13,7 +13,7 @@ Native-only crate that turns the source assets into the `.tapn` tree the Rust ga
 
 ## Checking it
 
-`tools/import_check.sh` (also the `import-check` job in `deploy.yml`) has Godot export `build/neutral`, runs the importer into `build/import`, then `import_compare` exits 1 outside tolerance:
+`tools/import_check.sh` (also `.github/workflows/import-check.yml`, which runs only when asset sources or the importer change, or by hand) has Godot export `build/neutral`, runs the importer into `build/import`, then `import_compare` exits 1 outside tolerance:
 
 - JSON, ogg, lossless textures: byte-exact.
 - Lossy-source textures: PSNR >= 30 dB (SVG >= 25), premultiplied. Measured 28.7-52 dB across the set; the SVG icons are the lowest.

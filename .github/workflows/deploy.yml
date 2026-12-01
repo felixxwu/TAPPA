@@ -32,33 +32,6 @@ env:
   GODOT_VERSION: "4.6.3"
 
 jobs:
-  import-check:
-    name: Rust importer matches Godot
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          submodules: true
-
-      - name: Install Godot ${{ env.GODOT_VERSION }} (headless)
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
-          unzip -q godot.zip
-          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
-          chmod +x /usr/local/bin/godot
-
-      - name: Import project (build resource cache)
-        run: |
-          printf "\n[editor]\nimport/use_multiple_threads=false\n" >> project.godot
-          timeout 600 godot --headless --import --quit || true
-
-      - name: Compare the importer with Godot
-        timeout-minutes: 20
-        env:
-          GODOT: /usr/local/bin/godot
-        run: tools/import_check.sh
-
   export-web:
     name: Build & deploy the web game
     runs-on: ubuntu-latest
