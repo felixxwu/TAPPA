@@ -43,6 +43,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: tools/fetch_bakes.sh
 
+      - name: Fetch the recorded replay files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p build/neutral
+          gh release download bakes -p camera_path.tapn -p level_geometry.tapn -D build/neutral --clobber
+
       - name: Import the assets
         run: |
           cargo run --release -p import --bin import -- --out build/neutral

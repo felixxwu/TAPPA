@@ -23,8 +23,9 @@ there is no manual upload step in the normal loop.
 Godot web export, `export-android`, `export-windows`, `publish-play`, `export-ios`) were
 removed from `deploy.yml`; the Godot project and its build scripts are still in the repo,
 and the sections below that describe them are history until Godot is deleted. No release job installs Godot:
-`export-data` runs the Rust asset importer (`features/asset-importer.md`) into `build/neutral` and fetches
-the level bake, and uploads both as `viewer-data`. `export-web`, `export-ios-viewer`, `export-android` and
+`export-data` runs the Rust asset importer (`features/asset-importer.md`) into `build/neutral`, fetches
+the level bake, and downloads `camera_path.tapn` and `level_geometry.tapn` from the `bakes` release (recorded once from
+Godot with `tools/neutral_export.tscn -- --camera=/--geometry=`; the game loads both at startup in `viewer.rs` `load_car_as`, and the importer doesn't make them), and uploads both as `viewer-data`. `export-web`, `export-ios-viewer`, `export-android` and
 `export-windows` all need only `export-data`, so they build in parallel and a web failure doesn't skip them; `deploy-pages` waits on
 `export-web` and is `continue-on-error`. `deploy-rules` has no `needs`, so a rules
 failure can't hold up a release — see [cloud-save.md](cloud-save.md) → *Deploying the
