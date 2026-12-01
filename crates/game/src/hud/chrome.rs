@@ -18,10 +18,27 @@ pub fn map_close(_screen: [f32; 2]) -> Rect {
 }
 
 pub fn paint_map_close(screen: [f32; 2], font: &FontMetrics, out: &mut DrawList) {
-    let r = map_close(screen);
+    paint_label_button(map_close(screen), "Close", font, out);
+}
+
+fn paint_label_button(r: Rect, label: &str, font: &FontMetrics, out: &mut DrawList) {
     out.style_box(r, &theme::default_button_box(false, false));
-    let w = font.width("Close", theme::BODY);
-    out.shadowed_text(font, "Close", (r.x + (r.w - w) / 2.0).round(), (r.y + (r.h - font.height(theme::BODY)) / 2.0).round(), theme::BODY, theme::INK);
+    let w = font.width(label, theme::BODY);
+    out.shadowed_text(font, label, (r.x + (r.w - w) / 2.0).round(), (r.y + (r.h - font.height(theme::BODY)) / 2.0).round(), theme::BODY, theme::INK);
+}
+
+/// Photo mode's touch buttons: Exit top-left, Shoot bottom-right, both inside the safe area `screen`.
+pub fn photo_exit(_screen: [f32; 2]) -> Rect {
+    Rect::new(8.0, 8.0, 90.0, 40.0)
+}
+
+pub fn photo_shoot(screen: [f32; 2]) -> Rect {
+    Rect::new(screen[0] - 8.0 - 110.0, screen[1] - 8.0 - 40.0, 110.0, 40.0)
+}
+
+pub fn paint_photo_buttons(screen: [f32; 2], font: &FontMetrics, out: &mut DrawList) {
+    paint_label_button(photo_exit(screen), "Exit", font, out);
+    paint_label_button(photo_shoot(screen), "Shoot", font, out);
 }
 
 pub fn paint_pause_button(screen: [f32; 2], out: &mut DrawList) {
@@ -92,6 +109,16 @@ pub fn paint_minimap_lifted(screen: [f32; 2], lift: f32, out: &mut DrawList) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn photo_buttons_sit_inside_the_safe_area_and_apart() {
+        let screen = [800.0, 360.0];
+        let (e, s) = (photo_exit(screen), photo_shoot(screen));
+        for r in [e, s] {
+            assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= screen[0] && r.bottom() <= screen[1]);
+        }
+        assert!(!e.contains(s.center()) && !s.contains(e.center()));
+    }
 
     #[test]
     fn pause_button_sits_in_the_top_right_corner() {

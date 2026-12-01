@@ -352,7 +352,7 @@ pub fn slider_row(tree: &mut Tree, parent: NodeId, name: &str, value: f32, min: 
     tree.m(right).h_expand = true;
     tree.m(right).min[0] = theme::px(200.0) as f32;
     let s = tree.add(Some(right), Kind::Slider { value, min, max, step, editable: true });
-    tree.m(s).min[1] = 20.0;
+    tree.m(s).min[1] = 36.0;
     let end = tree.add(Some(right), Kind::HBox { sep: 0.0 });
     let lo = tree.label(end, ends.0, Role::Dim);
     tree.m(lo).h_expand = true;

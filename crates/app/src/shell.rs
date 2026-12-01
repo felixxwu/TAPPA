@@ -334,6 +334,7 @@ impl Shell {
         let names = game.level.as_ref().map(|l| game::world::rally_names(&l.json)).unwrap_or_default();
         self.menus.set_rallies(names, &game.trace_state.rally);
         self.menus.model.scheme = game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY));
+        self.menus.model.touch = self.touch.active;
         self.sync_deliveries(game);
         if let Some(v) = game.profile.get_setting(BINDINGS_KEY) {
             self.menus.set_bindings(v);
@@ -450,6 +451,10 @@ impl Shell {
                 self.mouse = [*x, *y];
                 let p = self.logical(self.mouse);
                 self.menus.pointer_move(p)
+            }
+            DeviceEvent::Wheel { dy, .. } if self.menus.is_open() => {
+                self.menus.wheel(-*dy);
+                vec![]
             }
             DeviceEvent::MouseButton { button: Button::Left, pressed: true } if self.pause_button_hit(self.mouse) => {
                 self.open_pause(game);
@@ -763,6 +768,20 @@ impl Shell {
 
     /// One photo-mode event; true when the player left photo mode.
     fn photo_input(&mut self, ev: &DeviceEvent) -> bool {
+        if let DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } = ev {
+            if self.touch.active && self.photo.is_some() {
+                let (safe, at) = (self.safe_size(), self.hud_logical([*x, *y]));
+                if chrome::photo_exit(safe).contains(at) {
+                    return true;
+                }
+                if chrome::photo_shoot(safe).contains(at) {
+                    if let Some(p) = &mut self.photo {
+                        p.shot = Shot::Asked;
+                    }
+                    return false;
+                }
+            }
+        }
         let Some(p) = &mut self.photo else { return false };
         let look = |p: &mut Photo, to: [f32; 2], k: f64| {
             if let Some(from) = p.drag.replace(to) {
@@ -980,7 +999,10 @@ impl Shell {
                     self.portrait_up = Some(t.who.portrait());
                 }
                 if self.portrait_up == Some(t.who.portrait()) {
-                    self.list.portrait(npc_dialogue::portrait_rect(screen));
+                    let mut r = npc_dialogue::portrait_rect(safe);
+                    r.x += start[0];
+                    r.y += start[1];
+                    self.list.portrait(r);
                 }
                 t.d.tick(dt);
                 npc_dialogue::sync(&mut t.tree, &t.p, &t.d);
@@ -989,7 +1011,15 @@ impl Shell {
             }
         }
         self.paint_caret(seconds);
-        if self.photo.as_ref().is_some_and(|p| p.legend && p.shot == Shot::Idle) {
+        if self.touch.active && self.photo.as_ref().is_some_and(|p| p.shot == Shot::Idle) {
+            let from = self.list.quads.len();
+            chrome::paint_photo_buttons(safe, &self.font, &mut self.list);
+            for q in &mut self.list.quads[from..] {
+                q.rect[0] += start[0];
+                q.rect[1] += start[1];
+            }
+        }
+        if !self.touch.active && self.photo.as_ref().is_some_and(|p| p.legend && p.shot == Shot::Idle) {
             for (i, line) in PHOTO_LEGEND.iter().enumerate() {
                 self.list.shadowed_text(&self.font, line, 18.0, 18.0 + i as f32 * (self.font.height(1) + ui::theme::LINE_SPACING), 1, ui::theme::GREEN);
             }

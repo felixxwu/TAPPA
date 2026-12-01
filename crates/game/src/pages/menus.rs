@@ -55,6 +55,17 @@ enum View {
     Deliveries,
 }
 
+const WHEEL_STEP: f32 = 60.0;
+const SCROLL_DRAG_THRESHOLD: f32 = 8.0;
+
+/// A finger dragging a settings list up or down; `moved` once it passed the tap threshold.
+struct ScrollDrag {
+    node: NodeId,
+    start: f32,
+    from: f32,
+    moved: bool,
+}
+
 struct Drag {
     start: [f32; 2],
     row_x: f32,
@@ -87,6 +98,7 @@ pub struct Menus {
     popup: Option<(Page, ConfirmSpec)>,
     view: View,
     drag: Option<Drag>,
+    scroll: Option<ScrollDrag>,
     pressed: Option<NodeId>,
 }
 
@@ -94,7 +106,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { remap: Remap::default(), deliveries: vec![], rallies: vec![], at_point: false, capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), engines_from_store: false, keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, pressed: None };
+        let mut m = Menus { remap: Remap::default(), deliveries: vec![], rallies: vec![], at_point: false, capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), engines_from_store: false, keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, scroll: None, pressed: None };
         m.refresh_binds();
         m
     }
@@ -154,6 +166,7 @@ impl Menus {
         self.tree = Tree::new();
         self.glide = None;
         self.drag = None;
+        self.scroll = None;
         self.pressed = None;
         let page = match self.view {
             View::Pause => pause::build(&mut self.tree, &PauseModel::level(), &self.pause.return_card),
@@ -759,6 +772,7 @@ impl Menus {
     pub fn pointer_down(&mut self, p: [f32; 2]) -> Vec<Effect> {
         self.cancel_capture();
         self.drag = None;
+        self.scroll = None;
         self.glide = None;
         self.pressed = None;
         if self.popup.is_none() {
@@ -768,11 +782,37 @@ impl Menus {
                 return vec![];
             }
         }
-        let Some(n) = self.hit(p) else { return vec![] };
+        let hit = self.hit(p);
+        if !hit.is_some_and(|n| matches!(self.tree.n(n).kind, Kind::Slider { .. })) {
+            self.scroll = self.scroll_at(p);
+        }
+        let Some(n) = hit else { return vec![] };
         self.tree.focus = Some(n);
         self.tree.editing = false;
         self.pressed = Some(n);
         self.slide_to(n, p)
+    }
+
+    fn scroll_at(&self, p: [f32; 2]) -> Option<ScrollDrag> {
+        let root = self.top()?.root;
+        let node = self.tree.descendants(root).into_iter().find(|&i| matches!(self.tree.n(i).kind, Kind::Scroll { .. }) && self.tree.n(i).rect.contains(p))?;
+        let Kind::Scroll { scroll_y, .. } = self.tree.n(node).kind else { return None };
+        Some(ScrollDrag { node, start: p[1], from: scroll_y, moved: false })
+    }
+
+    fn set_scroll(&mut self, node: NodeId, y: f32) {
+        if let Kind::Scroll { scroll_y, .. } = &mut self.tree.m(node).kind {
+            *scroll_y = y.max(0.0);
+        }
+        self.tree.dirty_layout = true;
+    }
+
+    /// A mouse wheel notch (positive `dy` scrolls down) over the page's scroll list.
+    pub fn wheel(&mut self, dy: f32) {
+        let Some(root) = self.top().map(|p| p.root) else { return };
+        let Some(node) = self.tree.descendants(root).into_iter().find(|&i| matches!(self.tree.n(i).kind, Kind::Scroll { .. })) else { return };
+        let Kind::Scroll { scroll_y, .. } = self.tree.n(node).kind else { return };
+        self.set_scroll(node, scroll_y + dy.signum() * WHEEL_STEP);
     }
 
     fn slide_to(&mut self, n: NodeId, p: [f32; 2]) -> Vec<Effect> {
@@ -795,6 +835,15 @@ impl Menus {
                 page.set_row_x(&mut self.tree, d.row_x + dx);
             }
             return vec![];
+        }
+        if let Some(d) = &mut self.scroll {
+            let dy = p[1] - d.start;
+            if d.moved || dy.abs() > SCROLL_DRAG_THRESHOLD {
+                d.moved = true;
+                self.pressed = None;
+                let (node, y) = (d.node, d.from - dy);
+                self.set_scroll(node, y);
+            }
         }
         match self.pressed {
             Some(n) if matches!(self.tree.n(n).kind, Kind::Slider { .. }) && self.tree.focus == Some(n) => self.slide_to(n, p),
@@ -821,8 +870,9 @@ impl Menus {
             self.glide = page.glide_from(&self.tree);
             return vec![];
         }
+        self.scroll = None;
         let Some(n) = self.pressed.take() else { return vec![] };
-        if self.hit(p) == Some(n) && matches!(self.tree.n(n).kind, Kind::Button { .. }) {
+        if self.hit(p) == Some(n) && matches!(self.tree.n(n).kind, Kind::Button { .. } | Kind::TextField { .. }) {
             return self.press(Action::Accept);
         }
         vec![]

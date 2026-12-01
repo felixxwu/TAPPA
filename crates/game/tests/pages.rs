@@ -484,6 +484,70 @@ mod menus {
         assert!(!m.is_typing());
     }
 
+    fn open_settings(m: &mut Menus, font: &FontMetrics) {
+        m.open();
+        laid_out(m, font);
+        focus(m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(m, font);
+    }
+
+    #[test]
+    fn tapping_a_text_field_starts_editing_it() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        open_settings(&mut m, &font);
+        focus(&mut m, "account");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        let at = m.tree.n(m.page.as_ref().unwrap().node("email").unwrap()).rect.center();
+        assert!(!m.is_typing());
+        m.pointer_down(at);
+        m.pointer_up(at);
+        assert!(m.is_typing());
+    }
+
+    #[test]
+    fn dragging_a_settings_list_scrolls_it_without_pressing_what_was_under_the_finger() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        open_settings(&mut m, &font);
+        let root = m.roots()[0];
+        let small = Rect::new(0.0, 0.0, 1280.0, 240.0);
+        m.tree.layout(root, small, &font);
+        let scroll = m.tree.descendants(root).into_iter().find(|&i| matches!(m.tree.n(i).kind, ui::layout::Kind::Scroll { .. })).unwrap();
+        let y = |m: &Menus| match m.tree.n(scroll).kind {
+            ui::layout::Kind::Scroll { scroll_y, .. } => scroll_y,
+            _ => unreachable!(),
+        };
+        let from = m.tree.n(m.page.as_ref().unwrap().node("audio").unwrap()).rect.center();
+        m.pointer_down(from);
+        m.pointer_move([from[0], from[1] - 40.0]);
+        assert!(m.tree.dirty_layout);
+        let fx = m.pointer_up([from[0], from[1] - 40.0]);
+        m.tree.layout(root, small, &font);
+        assert!(fx.is_empty());
+        assert!(y(&m) > 0.0);
+        assert!(m.page.as_ref().unwrap().node("audio").is_some());
+        let before = y(&m);
+        m.wheel(1.0);
+        m.tree.layout(root, small, &font);
+        assert!(y(&m) >= before);
+    }
+
+    #[test]
+    fn key_bindings_entry_is_hidden_on_touch() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.model.touch = true;
+        open_settings(&mut m, &font);
+        assert!(m.page.as_ref().unwrap().node("controls").is_none());
+        assert!(m.page.as_ref().unwrap().node("schemes").is_some());
+        let mut k = Menus::default();
+        open_settings(&mut k, &font);
+        assert!(k.page.as_ref().unwrap().node("controls").is_some());
+    }
+
     #[test]
     fn typed_text_lands_only_while_a_field_is_being_edited() {
         let Some(font) = font() else { return };

@@ -116,6 +116,8 @@ pub struct SettingsModel {
     pub can_fullscreen: bool,
     pub camera: i64,
     pub scheme: i64,
+    /// Touch controls are on, so the keyboard-only Key bindings page is hidden.
+    pub touch: bool,
     pub dev: bool,
     pub dev_weather: String,
     pub dev_rally: String,
@@ -145,7 +147,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { master: 1.0, music: 0.45, fps: 60, fullscreen: false, can_fullscreen: false, camera: 0, scheme: 1, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), teleport_anywhere: false, account: AccountModel::default(), binds: vec![], capturing: None }
+        SettingsModel { master: 1.0, music: 0.45, fps: 60, fullscreen: false, can_fullscreen: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), teleport_anywhere: false, account: AccountModel::default(), binds: vec![], capturing: None }
     }
 }
 
@@ -177,7 +179,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
     let first = None;
     match which {
         SettingsPage::List => {
-            let mut cats: Vec<(&str, &str)> = CATEGORIES.to_vec();
+            let mut cats: Vec<(&str, &str)> = CATEGORIES.iter().copied().filter(|(k, _)| !(m.touch && *k == "controls")).collect();
             if m.dev {
                 cats.push(("dev", "Dev"));
             }
