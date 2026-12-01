@@ -24,6 +24,8 @@ mkdir -p "$DATA/car_setups" && cp -R "$D/car_setups/." "$DATA/car_setups/"
 # 16 KB page alignment: NDK r28 does it by default, the flag keeps older NDKs honest.
 RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-z,max-page-size=16384" \
   cargo ndk -t arm64-v8a -P 28 -o android/app/src/main/jniLibs build -p app --lib --release
+# libapp.so links the NDK's shared C++ runtime, which cargo-ndk doesn't copy; without it the app dies on launch.
+cp "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so android/app/src/main/jniLibs/arm64-v8a/
 
 mkdir -p android/app/src/main/res/mipmap-xxxhdpi
 cp icons/icon_192.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
