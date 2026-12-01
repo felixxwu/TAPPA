@@ -54,6 +54,23 @@ struct Play {
 
 const LOG_TICKS: usize = 36_000;
 
+/// A paused game (menu, map, talk) gets no driver input, so nothing held before the pause lingers in it.
+fn neutral_while_paused(paused: bool, input: TickInput) -> TickInput {
+    if paused { TickInput::default() } else { input }
+}
+
+#[cfg(test)]
+mod pause_tests {
+    use super::*;
+
+    #[test]
+    fn paused_game_gets_neutral_input() {
+        let held = TickInput::pack(&[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0], &[8]);
+        assert_eq!(neutral_while_paused(true, held), TickInput::default());
+        assert_eq!(neutral_while_paused(false, held), held);
+    }
+}
+
 impl Sim for Play {
     fn paused(&self) -> bool {
         self.game.paused
@@ -646,8 +663,8 @@ impl App for Player {
         }
 
         let play = self.play.as_mut().unwrap();
+        play.input = neutral_while_paused(play.game.paused, input);
         if !play.game.paused {
-            play.input = input;
             if let (true, Some(c)) = (edges.just_pressed(CYCLE_CAMERA), play.game.cameras.as_mut()) {
                 let mode = c.cycle() as i64;
                 play.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), now / 1000.0);
