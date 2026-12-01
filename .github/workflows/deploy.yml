@@ -3,7 +3,7 @@ name: Release
 # Single release pipeline triggered on every push to main. It ships the Rust game only;
 # the Godot exports are no longer deployed (the Godot project is still in the repo):
 #   - export-data     -> the game's data (Rust asset importer + fetched level bake), shared by every build
-#   - publish-play    -> the Android AAB -> Google Play internal track
+#   - publish-play    -> the Android AAB -> Google Play closed testing (alpha) track
 #   - export-web      -> Cloudflare Pages (https://tappa.felixwu.me)
 #   - export-ios-viewer -> the Rust .ipa -> TestFlight (skipped until vars.APPLE_TEAM_ID is set)
 #   - deploy-rules    -> Firestore security rules (only when they change)
@@ -251,7 +251,7 @@ jobs:
           if-no-files-found: error
 
   publish-play:
-    name: Upload the AAB to Google Play (internal)
+    name: Upload the AAB to Google Play (closed testing)
     runs-on: ubuntu-latest
     needs: export-android
     # One Play upload at a time: concurrent uploads expire each other's Play edit.
@@ -265,7 +265,7 @@ jobs:
           path: build/android-rust
 
       # fastlane supply, not r0adkll/upload-google-play: that action's edit can expire mid-upload with no retry.
-      - name: Upload to the internal track
+      - name: Upload to the closed testing (alpha) track
         env:
           SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
@@ -274,7 +274,7 @@ jobs:
           fastlane supply \
             --package_name tappa.game \
             --aab build/android-rust/rally.aab \
-            --track internal \
+            --track alpha \
             --release_status completed \
             --skip_upload_apk true \
             --skip_upload_metadata true \
