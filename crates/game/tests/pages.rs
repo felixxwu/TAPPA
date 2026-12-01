@@ -388,6 +388,35 @@ mod menus {
     }
 
     #[test]
+    fn the_dev_buttons_return_their_effects_and_weather_steps_through_the_pool() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.model.dev = true;
+        m.set_weathers(vec!["x".into(), "y".into()], "");
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "dev");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "dev_money");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::DevMoney]);
+        laid_out(&mut m, &font);
+        focus(&mut m, "dev_unlock");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::DevUnlock]);
+        let mut seen = vec![];
+        for _ in 0..3 {
+            laid_out(&mut m, &font);
+            focus(&mut m, "dev_weather");
+            seen.push(m.press(Nav::Accept));
+        }
+        assert_eq!(seen, vec![vec![Effect::DevWeather("x".into())], vec![Effect::DevWeather("y".into())], vec![Effect::DevWeather(String::new())]]);
+        assert_eq!(m.model.dev_weather, "Auto");
+    }
+
+    #[test]
     fn the_wipe_confirmation_mentions_the_cloud_only_when_signed_in() {
         use game::pages::menus::wipe_body;
         assert!(wipe_body(true).contains(game::pages::settings::CLOUD_WIPE_NOTE));

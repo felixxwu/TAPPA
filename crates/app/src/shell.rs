@@ -333,6 +333,8 @@ impl Shell {
         self.sync_parts(game);
         let names = game.level.as_ref().map(|l| game::world::rally_names(&l.json)).unwrap_or_default();
         self.menus.set_rallies(names, &game.trace_state.rally);
+        self.menus.set_weathers(game.dev_weather_ids(), &game.systems.forced_weather);
+        self.menus.model.dev = true;
         self.menus.model.scheme = game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY));
         self.menus.model.touch = self.touch.active;
         self.sync_deliveries(game);
@@ -688,6 +690,13 @@ impl Shell {
             match e {
                 Effect::ResetToRoad => game.reset_to_road(),
                 Effect::Rally(name) => game.set_rally(&name),
+                Effect::DevMoney => game.dev_add_money(game::pages::settings::DEV_MONEY_GRANT),
+                Effect::DevUnlock => {
+                    if let Some(l) = &mut self.live {
+                        l.reveal_all();
+                    }
+                }
+                Effect::DevWeather(id) => game.dev_force_weather(&id),
                 Effect::OpenMap => {
                     let screen = self.safe_size();
                     if let Some(l) = &mut self.live {

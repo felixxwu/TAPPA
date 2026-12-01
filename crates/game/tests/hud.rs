@@ -461,3 +461,12 @@ fn fresh_and_teleported_cars_reveal_at_once() {
     assert!(reveal_at_car(&mut d, &mut at, [600.0, 50.0]));
     assert!(d.shown([600.0, 50.0]) > 0.0);
 }
+
+#[test]
+fn reveal_all_shows_every_spot_and_marks_the_grid_for_saving() {
+    let mut d = Discovery::new(1000.0, 10.0);
+    d.reveal_all();
+    assert!(d.changed);
+    assert_eq!(d.shown([-490.0, 490.0]), 1.0);
+    assert_eq!(d.shown([0.0, 0.0]), 1.0);
+}

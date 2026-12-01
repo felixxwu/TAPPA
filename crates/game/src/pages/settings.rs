@@ -121,6 +121,8 @@ pub struct SettingsModel {
     pub dev: bool,
     pub dev_weather: String,
     pub dev_rally: String,
+    /// What the last Dev action did, shown under the page heading.
+    pub dev_status: String,
     pub teleport_anywhere: bool,
     pub account: AccountModel,
     /// The keyboard and controller text of each `BINDINGS` row; empty shows the factory text.
@@ -147,7 +149,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { master: 1.0, music: 0.45, fps: 60, fullscreen: false, can_fullscreen: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), teleport_anywhere: false, account: AccountModel::default(), binds: vec![], capturing: None }
+        SettingsModel { master: 1.0, music: 0.45, fps: 60, fullscreen: false, can_fullscreen: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), dev_status: String::new(), teleport_anywhere: false, account: AccountModel::default(), binds: vec![], capturing: None }
     }
 }
 
@@ -257,7 +259,8 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             order.push(vec![b]);
         }
         SettingsPage::Dev => {
-            heading(tree, page_box, "Dev", Some("Developer actions."));
+            let sub = if m.dev_status.is_empty() { "Developer actions." } else { m.dev_status.as_str() };
+            heading(tree, page_box, "Dev", Some(sub));
             let teleport = format!("Teleport anywhere: {}", if m.teleport_anywhere { "on" } else { "off" });
             for (key, text) in [
                 ("dev_money", format!("Add \u{a3}{DEV_MONEY_GRANT}")),

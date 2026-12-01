@@ -166,6 +166,22 @@ impl Game {
         weather::resolve(&id, self.snow_here())
     }
 
+    /// The Dev page's "Add money": the persistence layer saves the new balance like any other change.
+    pub fn dev_add_money(&mut self, amount: i64) {
+        self.profile.money += amount;
+    }
+
+    /// The weather ids the level draws from, for the Dev page's weather button.
+    pub fn dev_weather_ids(&self) -> Vec<String> {
+        let known = |id: &str| Catalogue::by_id(&self.systems.weather_rows, id).is_some();
+        weather::parse_pool(&self.cfg_str("level_weather_pool"), &known).into_iter().map(|e| e.0).collect()
+    }
+
+    /// The Dev page's weather button: "" goes back to the level's own draw.
+    pub fn dev_force_weather(&mut self, id: &str) {
+        self.systems.forced_weather = id.to_string();
+    }
+
     /// `LevelView.apply_weather`: the condition goes to the config, the tyres and the crosswind.
     pub fn show_weather(&mut self, id: &str) {
         let _ = self.config.set("weather", Cv::Str(id.to_string()));

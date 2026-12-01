@@ -3,7 +3,6 @@
 use crate::camera::{LookInput, Mode, Target, View};
 use crate::trace::{self, ActHost, CarTrace};
 use crate::Game;
-use gdcompat::Vec3;
 use physics::car::CarInput;
 use physics::vehicle::{arr, quat_from_basis};
 
@@ -215,7 +214,10 @@ impl Game {
         let (chase, cameras) = (self.chase.as_ref()?, self.cameras.as_ref()?);
         Some(match cameras.mode() {
             Mode::Chase => View { transform: chase.transform, fov: chase.fov },
-            Mode::Bonnet => cameras.bonnet_view(&self.car.vehicle.transform, Vec3::ZERO),
+            Mode::Bonnet => {
+                let row = config::Catalogue::by_id(&self.catalogue.cars, &crate::fitting::car_id(self));
+                cameras.bonnet_view(&self.car.vehicle.transform, crate::camera::manager::per_car_offset(row))
+            }
         })
     }
 

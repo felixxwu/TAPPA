@@ -76,6 +76,12 @@ impl LiveHud {
         Some(LiveHud { data, disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: vec![], image: None, nav: Nav::default(), page: MapPage::default(), watch: DeliveryWatch::default(), confirm: None, save_t: 0.0, lift: 0.0 })
     }
 
+    /// Shows the whole map and queues it for saving at once.
+    pub fn reveal_all(&mut self) {
+        self.disc.reveal_all();
+        self.save_t = SAVE_EVERY_S;
+    }
+
     pub fn load_save(&mut self, saved: &Value, level: &str) {
         self.disc.load_save(saved, level);
         self.revealed_at = None;

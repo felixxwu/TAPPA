@@ -51,6 +51,12 @@ impl Discovery {
         any
     }
 
+    /// Shows the whole level (the Dev page's "Unlock whole map").
+    pub fn reveal_all(&mut self) {
+        self.grid.fill(255);
+        self.changed = true;
+    }
+
     /// How shown the world spot is, 0 to 1 (outside the square is hidden).
     pub fn shown(&self, p: [f32; 2]) -> f64 {
         let half = self.size_m / 2.0;

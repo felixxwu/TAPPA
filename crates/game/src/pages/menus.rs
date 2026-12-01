@@ -42,6 +42,10 @@ pub enum Effect {
     StartDeliveryHere { teleport: usize, delivery: usize },
     PhotoMode,
     Rally(String),
+    DevMoney,
+    DevUnlock,
+    /// A weather id to force, or "" to follow the level's own draw.
+    DevWeather(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,6 +90,7 @@ pub struct Menus {
     pub remap: Remap,
     deliveries: Vec<Row>,
     rallies: Vec<String>,
+    weathers: Vec<String>,
     at_point: bool,
     capture: Option<(usize, usize)>,
     busy: Option<Busy>,
@@ -106,7 +111,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { remap: Remap::default(), deliveries: vec![], rallies: vec![], at_point: false, capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), engines_from_store: false, keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, scroll: None, pressed: None };
+        let mut m = Menus { remap: Remap::default(), deliveries: vec![], rallies: vec![], weathers: vec![], at_point: false, capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), engines_from_store: false, keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, scroll: None, pressed: None };
         m.refresh_binds();
         m
     }
@@ -624,6 +629,12 @@ impl Menus {
         self.model.dev_rally = if active.is_empty() { "None".into() } else { active.to_string() };
     }
 
+    /// Takes the weather ids the Dev page's weather button steps through, and the one forced now ("" for Auto).
+    pub fn set_weathers(&mut self, ids: Vec<String>, forced: &str) {
+        self.weathers = ids;
+        self.model.dev_weather = if forced.is_empty() { "Auto".into() } else { forced.to_string() };
+    }
+
     /// Takes the jobs the Deliveries page lists.
     pub fn set_deliveries(&mut self, rows: Vec<Row>) {
         self.deliveries = rows;
@@ -716,6 +727,25 @@ impl Menus {
                 self.model.fullscreen = !self.model.fullscreen;
                 self.show(Some(key));
                 vec![Effect::Fullscreen(self.model.fullscreen)]
+            }
+            "dev_money" => {
+                self.model.dev_status = format!("Added \u{a3}{}.", settings::DEV_MONEY_GRANT);
+                self.show(Some(key));
+                vec![Effect::DevMoney]
+            }
+            "dev_unlock" => {
+                self.model.dev_status = "Map unlocked.".into();
+                self.show(Some(key));
+                vec![Effect::DevUnlock]
+            }
+            "dev_weather" => {
+                let ids: Vec<&str> = std::iter::once("").chain(self.weathers.iter().map(String::as_str)).collect();
+                let now = if self.model.dev_weather == "Auto" { "" } else { self.model.dev_weather.as_str() };
+                let at = ids.iter().position(|w| *w == now).unwrap_or(0);
+                let next = ids[(at + 1) % ids.len()].to_string();
+                self.model.dev_weather = if next.is_empty() { "Auto".into() } else { next.clone() };
+                self.show(Some(key));
+                vec![Effect::DevWeather(next)]
             }
             "dev_teleport" => {
                 self.model.teleport_anywhere = !self.model.teleport_anywhere;

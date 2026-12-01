@@ -41,6 +41,13 @@ fn vec3(c: &Config, name: &str) -> Vec3 {
     Vec3::new(n(0), n(1), n(2))
 }
 
+/// A car's own `bonnet_cam_offset` (car-local metres) from its catalogue row; zero when it has none.
+pub fn per_car_offset(row: Option<&config::Value>) -> Vec3 {
+    let Some(l) = row.and_then(|r| r.get("bonnet_cam_offset")).and_then(|v| v.as_list()) else { return Vec3::ZERO };
+    let n = |i: usize| l.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+    Vec3::new(n(0), n(1), n(2))
+}
+
 impl CameraManager {
     /// `saved` is the profile's `camera_mode`, or `None` when unset; an unknown value falls back to the default.
     pub fn new(cfg: &Config, saved: Option<i64>) -> CameraManager {
@@ -118,6 +125,21 @@ mod tests {
         assert_eq!(m.mode(), Mode::Chase);
         m.activate_current(Some(99));
         assert_eq!(m.mode(), ORDER[0]);
+    }
+
+    #[test]
+    fn per_car_offset_is_read_from_the_cars_catalogue_row() {
+        use config::Value::{Float, List, Map};
+        let row = Map(vec![("bonnet_cam_offset".to_string(), List(vec![Float(0.0), Float(0.4), Float(-1.0)]))]);
+        assert_eq!(per_car_offset(Some(&row)), Vec3::new(0.0, 0.4, -1.0));
+        assert_eq!(per_car_offset(None), Vec3::ZERO);
+    }
+
+    #[test]
+    fn bonnet_sits_above_and_ahead_of_a_synthetic_car() {
+        let m = CameraManager::new(&Config::defaults(), None);
+        let v = m.bonnet_view(&Transform3D::new(gdcompat::Basis::IDENTITY, Vec3::ZERO), Vec3::ZERO).transform.origin;
+        assert!(v.y > 0.2 && v.z < 0.0, "above the car's centre and toward the nose (-Z): {v:?}");
     }
 
     #[test]
