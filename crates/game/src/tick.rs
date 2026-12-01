@@ -147,7 +147,7 @@ impl Game {
         }
     }
 
-    /// `level_map.gd` (the map page's discovery update). Not ported.
+    /// `level_map.gd`: discovery is revealed by the HUD instead (`hud::live` → `map::reveal_at_car`), so this node does nothing.
     fn node_level_map(&mut self) {}
 
     /// `car.gd` (the VehicleBody3D): its `_physics_process`, the bush step, the physics step, `after_step`.

@@ -53,7 +53,7 @@ static func export(dir: String) -> void:
 		var c := ScatterMath.cell_of(p)
 		_line(f, {"op": "cell_of", "in": ["%08x" % _f32_bits(p.x), "%08x" % _f32_bits(p.y)], "out": [c.x, c.y]})
 	for gs in [0, 1, 42, -7, 9007199254740993]:
-		for name in ["engine", "level", "audio/misfire", ""]:
+		for name in ["engine", "level", "world", "audio/misfire", ""]:
 			for id in [0, 1, 7]:
 				RngStreams.reseed(gs)
 				var g := RngStreams.make(name, id)

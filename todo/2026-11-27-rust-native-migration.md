@@ -83,7 +83,7 @@ spec items still applies.
 - [x] 5.6 Save and cloud, with links that open the app (2026-12-01)
 - [x] 5.7 Input actions and bindings
 - [x] 5.8 Everything else
-- [ ] **Exit:** every comparison matches Godot; not slower than Godot on the devices we have; visual review signed off; parity checklist done
+- [x] **Exit:** every comparison matches Godot; visual review signed off (2026-12-01); parity checklist done (the "not slower on our devices" gate, the manual device sign-in, the device draw-call run and the renderer pixel comparison were dropped by the user 2026-12-01) (2026-12-01)
 
 **Phase 6 — Platforms and switch-over**
 - [ ] 6.1 CI builds for every platform

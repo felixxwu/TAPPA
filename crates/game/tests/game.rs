@@ -422,3 +422,42 @@ fn an_owned_model_is_not_parked_when_the_yard_is_set() {
     game.set_yard(vec![parked("a", 10_000.0), parked("b", 20_000.0)]);
     assert_eq!(game.systems.yard.hidden(), [true, false]);
 }
+
+fn cargo_game() -> Option<Game> {
+    let mut game = quiet_game()?;
+    for _ in 0..150 {
+        game.tick(&TickInput::default());
+    }
+    game.car.damage.max_hp = 100.0;
+    game.car.damage.hp = 100.0;
+    game.trace_state.delivery = json!({"to": "B", "key": "k", "cargo": "Post", "kg": 10.0, "cargo_hp": 100.0});
+    Some(game)
+}
+
+#[test]
+fn cargo_loses_the_same_share_of_its_health_as_the_car_loses_of_its_hp() {
+    let Some(mut game) = cargo_game() else { return };
+    let before = game.car.damage.impact_loss_total;
+    game.car.damage.impact_loss_total += 30.0;
+    game.tick(&TickInput::default());
+    let loss = game.car.damage.impact_loss_total - before;
+    let hp = game.trace_state.delivery["cargo_hp"].as_f64().unwrap();
+    assert!((hp - (100.0 - loss / game.car.damage.max_hp * 100.0)).abs() < 1e-9, "cargo_hp {hp} after losing {loss}");
+    assert!(hp < 100.0);
+    game.tick(&TickInput::default());
+    assert_eq!(game.trace_state.delivery["cargo_hp"].as_f64().unwrap(), hp, "no new impact, no new cargo damage");
+}
+
+#[test]
+fn cargo_destroyed_fails_the_delivery_and_a_respawn_mends_cargo_still_aboard() {
+    let Some(mut game) = cargo_game() else { return };
+    game.car.damage.impact_loss_total += 500.0;
+    game.tick(&TickInput::default());
+    assert_eq!(game.trace_state.delivery, json!({}), "cargo at 0 ends the delivery");
+    let mut game = cargo_game().unwrap();
+    game.car.damage.impact_loss_total += 30.0;
+    game.tick(&TickInput::default());
+    assert!(game.trace_state.delivery["cargo_hp"].as_f64().unwrap() < 100.0);
+    game.respawn();
+    assert_eq!(game.trace_state.delivery["cargo_hp"], 100.0);
+}
