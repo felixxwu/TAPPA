@@ -23,7 +23,7 @@ OUT="build/pages"
 BUCKET="tappa-builds"
 LIMIT=$((25 * 1024 * 1024))
 WRANGLER=(npx --yes wrangler@4)
-[[ -f build/viewer/viewer.js && -f build/neutral/index.json ]] || { echo "error: run tools/build_viewer_web.sh and the importer (cargo run -p import --bin import -- --out build/neutral) first" >&2; exit 1; }
+[[ -f build/viewer/viewer.js && -d build/neutral/textures ]] || { echo "error: run tools/build_viewer_web.sh and the importer (cargo run -p import --bin import -- --out build/neutral) first" >&2; exit 1; }
 
 BUILD_ID="$(date -u +%Y%m%d%H%M%S)-$(git rev-parse --short HEAD 2>/dev/null || echo nogit)"
 run() { if $DRY_RUN; then echo "+ $*"; else "$@"; fi; }
