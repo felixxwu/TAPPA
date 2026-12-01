@@ -398,6 +398,16 @@ pub fn engine_rows(game: &Game) -> Vec<crate::pages::rest_stop::EngineRow> {
     }).collect()
 }
 
+/// The Garage page's cars: every owned car in the catalogue, at its stock fit, the driven one marked.
+pub fn garage_cars(game: &Game) -> Vec<crate::pages::garage::CarRow> {
+    let driven = car_id(game);
+    game.profile.cars.iter().filter_map(|c| c.as_str()).filter_map(|id| {
+        let name = car_spec(&game.catalogue, id)?.get("name").and_then(C::as_str).unwrap_or(id).to_string();
+        let (mass, hp, mode, _) = stats(game, &json!({"model_id": id})).unwrap_or((0.0, 0.0, -1, 0.0));
+        Some(crate::pages::garage::CarRow { key: format!("car:{id}"), id: id.into(), name, hp: hp as f32, mass: mass as f32, drive: drive_text(mode).into(), current: id == driven })
+    }).collect()
+}
+
 pub fn garage(game: &Game) -> crate::pages::rest_stop::RestStopModel {
     crate::pages::rest_stop::RestStopModel { header: header(game), parts: part_rows(game), engines: engine_rows(game) }
 }

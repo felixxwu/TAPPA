@@ -317,6 +317,7 @@ impl Shell {
     /// Hands the menus the car being driven and the parts bought for it, for the Parts page.
     fn sync_parts(&mut self, game: &Game) {
         self.menus.set_parts(game::fitting::garage(game));
+        self.menus.set_cars(game::fitting::garage_cars(game));
         let t = &game.profile.owned["tuning"];
         self.menus.set_tune(["grip_balance", "brake_bias", "aero_balance"].map(|k| t[k].as_f64().unwrap_or(0.0) as f32));
     }
@@ -599,10 +600,15 @@ impl Shell {
         game.paused |= self.talk.is_some();
     }
 
+    /// Whether anything on screen should keep the game paused: a menu, photo mode, the map or a conversation.
+    fn holds_pause(&self) -> bool {
+        self.menus.is_open() || self.photo.is_some() || self.talk.is_some() || self.live.as_ref().is_some_and(|l| l.page.open)
+    }
+
     /// The last page was dismissed: the game runs on, or the shop the talk led to opens.
     fn end_talk(&mut self, game: &mut Game) {
         let Some(t) = self.talk.take() else { return };
-        game.paused = self.menus.is_open() || self.photo.is_some();
+        game.paused = self.holds_pause();
         if let Some(i) = t.then_store {
             self.open_shop(game, i, false);
         }
@@ -656,7 +662,7 @@ impl Shell {
         } else {
             game.park_at_shop(i);
         }
-        game.paused = self.menus.is_open() || self.photo.is_some();
+        game.paused = self.holds_pause();
     }
 
     /// Once the delivery point's menu is gone the car stands on the point (`close_service_state`).
@@ -759,6 +765,10 @@ impl Shell {
                     game::fitting::stock_tires(game);
                     self.sync_parts(game);
                 }
+                Effect::Drive(id) => {
+                    game::fitting::drive(game, &id);
+                    self.sync_parts(game);
+                }
                 Effect::FitEngine(id) => {
                     game::fitting::fit_engine(game, &id);
                     self.sync_parts(game);
@@ -772,7 +782,7 @@ impl Shell {
                 Effect::Fps(_) | Effect::WipeProgress => {}
             }
         }
-        game.paused = self.menus.is_open() || self.photo.is_some();
+        game.paused = self.holds_pause();
     }
 
     /// One photo-mode event; true when the player left photo mode.

@@ -276,6 +276,25 @@ mod menus {
     }
 
     #[test]
+    fn the_garage_drives_an_owned_car_picked_from_its_cards_and_ignores_the_current_one() {
+        use game::pages::garage::CarRow;
+        let Some(font) = font() else { return };
+        let row = |id: &str, current| CarRow { key: format!("car:{id}"), id: id.into(), name: id.into(), hp: 100.0, mass: 900.0, drive: "RWD".into(), current };
+        let mut m = Menus::default();
+        m.set_cars(vec![row("a", true), row("b", false)]);
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Garage");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "car:a");
+        assert_eq!(m.press(Nav::Accept), vec![]);
+        focus(&mut m, "car:b");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::Drive("b".into())]);
+        assert!(!m.is_open());
+    }
+
+    #[test]
     fn accept_on_the_first_card_resumes_and_closes() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();
@@ -949,6 +968,44 @@ mod car_cards {
         let previews: Vec<_> = kinds.iter().filter_map(|k| if let Kind::CarPreview { id } = k { Some(id.as_str()) } else { None }).collect();
         assert_eq!(previews, vec!["x1"]);
         assert_eq!(page.keys.len(), 2);
+    }
+
+    fn previews(tree: &Tree, root: ui::NodeId) -> Vec<String> {
+        tree.descendants(root).into_iter().filter_map(|i| if let Kind::CarPreview { id } = &tree.n(i).kind { Some(id.clone()) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_garage_with_two_owned_cars_lists_two_cards_each_previewing_its_car() {
+        use game::pages::garage::{build, CarRow};
+        let row = |id: &str, current| CarRow { key: format!("car:{id}"), id: id.into(), name: id.into(), hp: 100.0, mass: 900.0, drive: "RWD".into(), current };
+        let mut tree = Tree::default();
+        let page = build(&mut tree, &[row("a", true), row("b", false)]);
+        assert_eq!(page.keys.len(), 3);
+        assert!(page.node("car:a").is_some() && page.node("car:b").is_some());
+        assert_eq!(previews(&tree, page.root), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn every_shops_car_stock_asks_for_a_preview_of_each_car() {
+        use game::pages::store::{model, spec};
+        use game::profile::Profile;
+        use serde_json::json;
+        let level = json!({"shops": [
+            {"name": "One", "stock": [{"car": "a", "price": 1}, {"part": "turbo", "price": 2}]},
+            {"name": "Two", "stock": [{"car": "b", "price": 1}, {"car": "c", "price": 1}]},
+            {"name": "Three", "stock": [{"car": "a", "price": 1}, {"car": "d", "price": 1}, {"part": "abs", "price": 1}]},
+        ]});
+        let known = |id: &str| Some(id.to_string());
+        for shop in 0..3 {
+            let m = model(&level, shop, &Profile::default(), "", &known).unwrap();
+            let want: Vec<String> = level["shops"][shop]["stock"].as_array().unwrap().iter().filter_map(|i| i["car"].as_str().map(String::from)).collect();
+            let entries = spec(&m, 0).entries;
+            let got: Vec<String> = entries.iter().filter(|e| !e.car.is_empty()).map(|e| e.car.clone()).collect();
+            assert_eq!(got, want, "shop {shop}");
+            let mut tree = Tree::default();
+            let page = game::pages::store::build(&mut tree, &m, 0);
+            assert_eq!(previews(&tree, page.root), want, "shop {shop}");
+        }
     }
 }
 

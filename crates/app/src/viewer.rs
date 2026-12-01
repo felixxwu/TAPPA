@@ -1550,6 +1550,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_catalogue_car_has_a_body_and_four_wheels_in_the_imported_car_scene() {
+        let paths = Paths { assets: format!("{}/../../build/neutral", env!("CARGO_MANIFEST_DIR")), levels: String::new() };
+        if !std::path::Path::new(&paths.assets).join(CAR_SCENE).exists() {
+            return;
+        }
+        for car in &config::Catalogue::authored().cars {
+            let id = car.get("id").and_then(config::Value::as_str).unwrap();
+            let source = pollster::block_on(load_car_source(&paths, id)).unwrap_or_else(|e| panic!("car {id}: {e}"));
+            assert_eq!(source.wheels.len(), 4, "car {id}");
+            assert!(source.parts.iter().any(|p| !p.wheel && !p.vertices.is_empty()), "car {id} has no body mesh");
+        }
+    }
+
+    #[test]
     fn horizon_sinks_only_inside_covered_cells() {
         let cut = horizon_cut([0, 0], |c| c == [5, 5] || c == [6, 5] || c == [5, 6] || c == [6, 6]);
         let sunk = sunk_vertices(Some(&cut));

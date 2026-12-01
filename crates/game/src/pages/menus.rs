@@ -35,6 +35,7 @@ pub enum Effect {
     TogglePart(usize),
     StockTires,
     FitEngine(String),
+    Drive(String),
     WipeProgress,
     Buy(StoreRow),
     Bindings(Value),
@@ -415,7 +416,16 @@ impl Menus {
         match self.view {
             View::Pause => self.pause_key(key),
             View::Settings => self.settings_key(key),
-            View::Garage => vec![],
+            View::Garage => match key {
+                "back" => self.back(),
+                k => match k.strip_prefix("car:") {
+                    Some(id) if self.cars.iter().any(|c| c.id == id && !c.current) => {
+                        self.close();
+                        vec![Effect::Drive(id.into())]
+                    }
+                    _ => vec![],
+                },
+            },
             View::Deliveries => self.deliveries_key(key),
             View::Parts(v) => self.parts_key(v, key),
             View::Store => self.store_key(key),
@@ -484,6 +494,13 @@ impl Menus {
     pub fn set_parts(&mut self, m: RestStopModel) {
         self.garage = m;
         if self.is_open() && matches!(self.view, View::Parts(_)) {
+            self.rebuild_in_place();
+        }
+    }
+
+    pub fn set_cars(&mut self, cars: Vec<CarRow>) {
+        self.cars = cars;
+        if self.is_open() && self.view == View::Garage {
             self.rebuild_in_place();
         }
     }
