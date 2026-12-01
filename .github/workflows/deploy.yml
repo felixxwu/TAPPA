@@ -139,7 +139,7 @@ jobs:
         run: tools/deploy_pages.sh
 
   export-ios-viewer:
-    name: Build the iOS viewer & upload to TestFlight
+    name: Build the iOS game & upload to TestFlight
     runs-on: macos-15
     needs: export-web
     if: vars.APPLE_TEAM_ID != ''
