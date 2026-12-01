@@ -36,6 +36,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      - uses: Swatinem/rust-cache@v2
+
       - name: Fetch level bakes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -80,6 +82,8 @@ jobs:
           echo "WGBG=$(grep -E '^wasm-bindgen = ' crates/app/Cargo.toml | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')" >> "$GITHUB_ENV"
           rustup toolchain install "$N" --profile minimal --component rust-src --target wasm32-unknown-unknown
           rustup show
+
+      - uses: Swatinem/rust-cache@v2
 
       - name: Build the web viewer
         run: |
