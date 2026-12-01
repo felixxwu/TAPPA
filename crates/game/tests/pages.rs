@@ -694,6 +694,22 @@ mod store_tests {
     }
 
     #[test]
+    fn clicking_drive_under_the_cards_leaves_the_shop() {
+        let Some(font) = font() else { return };
+        let mut menus = Menus::default();
+        menus.open_store(StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![row(Item::Car, "c", 5)], has_car: true });
+        for r in menus.roots() {
+            menus.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+        }
+        menus.update();
+        let b = menus.page.as_ref().unwrap().node("back").unwrap();
+        let at = menus.tree.n(b).rect.center();
+        menus.pointer_down(at);
+        menus.pointer_up(at);
+        assert!(!menus.is_open(), "a click on Drive closes the shop");
+    }
+
+    #[test]
     fn the_stock_page_is_up_until_a_popup_or_back_covers_it() {
         let mut menus = Menus::default();
         assert!(!menus.store_up());

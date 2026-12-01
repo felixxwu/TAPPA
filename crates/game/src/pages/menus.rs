@@ -755,14 +755,15 @@ impl Menus {
         t.descendants(root).into_iter().rev().find(|&i| nav::is_focusable(t, i) && t.on_screen(i) && t.n(i).rect.contains(p) && !clipped(i))
     }
 
-    /// A press: starts a card drag on a card page, else puts the cursor on the widget under `p` (a slider also jumps to `p`).
+    /// A press: starts a card drag on a card page (unless it lands on a button outside the cards, like Back), else puts the cursor on the widget under `p` (a slider also jumps to `p`).
     pub fn pointer_down(&mut self, p: [f32; 2]) -> Vec<Effect> {
         self.cancel_capture();
         self.drag = None;
         self.glide = None;
         self.pressed = None;
         if self.popup.is_none() {
-            if let Some(page) = self.page.as_ref().filter(|pg| pg.carousel.is_some()) {
+            let off_cards = self.hit(p).is_some() && self.page.as_ref().is_some_and(|pg| pg.card_at(&self.tree, p).is_none());
+            if let Some(page) = self.page.as_ref().filter(|pg| pg.carousel.is_some() && !off_cards) {
                 self.drag = Some(Drag { start: p, row_x: page.row_x(&self.tree), moved: false });
                 return vec![];
             }
