@@ -6,7 +6,7 @@ Native-only crate that turns the source assets into the `.tapn` tree the Rust ga
 
 - `.import` files stay the settings source (`ini.rs`): `importer=` picks the class, `[params]` the options. Folders walked: `blender models textures icons fonts tools/levels music` (`run.rs` `FOLDERS`).
 - `texture` (`texture.rs`, `svg.rs`): PNG, JPEG, WebP decoded to RGBA/RGB with mips; SVG rasterised by `tiny-skia` at Godot's scale. Lossy and GPU-compressed sources store the source's decoded pixels (no `blocks.*`).
-- `scene` (`scene.rs`, `mesh.rs`): glTF/GLB with Godot's import steps redone: compacted vertices, flipped winding, mikktspace tangents, meshopt LODs and Godot's index/vertex reordering, sRGB base colours, missing image files become texture `null`.
+- `scene` (`scene.rs`, `mesh.rs`): glTF/GLB with Godot's import steps redone: compacted vertices, flipped winding, mikktspace tangents (a zero tangent from degenerate UVs becomes (0,0,-1), what Godot's 16-bit packing yields), meshopt LODs and Godot's index/vertex reordering, sRGB base colours, missing image files become texture `null`.
 - Car (`car.rs`, source `car.json`): replaces `car.tscn`. Materials, the GLB bodies (hidden) and box/cylinder primitives (Godot's generators reproduced) with their transform chains.
 - Font (`font.rs`): `fonts/Jersey10.ttf` rasterised with `ab_glyph` at 18 and 36 px, 1-bit, into LA8 atlases (white luminance, alpha = ink), glyphs U+0020..U+00FF plus U+2014, one pixel margin per glyph.
 - Hand-edited JSON sources copied through: `theme/ui_theme.tres.json`, `materials/wheel_tire.tres.json`, `shader_globals.json`. Ogg music is copied.

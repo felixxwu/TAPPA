@@ -71,8 +71,10 @@ impl Surface {
         mikktspace::generate_tangents(&mut gen);
         let (tan, bin) = (gen.tangent, gen.binormal);
         self.tangent = (0..n).map(|i| {
+            // Godot packs the tangent into 16 bits, and a zero one (degenerate UVs) comes back as straight down -Z.
+            let tan_i = if dot(tan[i], tan[i]) > 0.0 { tan[i] } else { [0.0, 0.0, -1.0] };
             let d = dot(bin[i], cross(self.normal[i], tan[i]));
-            [tan[i][0], tan[i][1], tan[i][2], if d < 0.0 { -1.0 } else { 1.0 }]
+            [tan_i[0], tan_i[1], tan_i[2], if d < 0.0 { -1.0 } else { 1.0 }]
         }).collect();
     }
 
