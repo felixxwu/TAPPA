@@ -401,6 +401,9 @@ free-roam island with a generated-stage harness) are deleted; read them from git
   the current branch unless the user asks you to branch (or you're in the remote
   environment on a harness-assigned branch). Don't run `git checkout -b`,
   `git switch -c`, or otherwise start a new branch on your own initiative.
+- **After every push, monitor CI until it finishes.** Run `gh run watch <id> --exit-status`
+  in the background for every workflow run the push started, report the result, and fix
+  any failure the push caused.
 - All gameplay/look tuning values live in `scripts/game_config.gd` as plain
   `var` defaults (there is no `.tres` and no editor inspector workflow) —
   change values there, not in other scripts or scenes.

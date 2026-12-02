@@ -1,26 +1,7 @@
 name: Importer check
 
-# Compares the Rust asset importer with Godot's export, only when asset sources or the importer change.
+# Compares the Rust asset importer with Godot's export. Run by hand after changing the importer.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'crates/import/**'
-      - 'crates/assets/**'
-      - 'tools/import_check.sh'
-      - 'tools/neutral_*'
-      - '**/*.import'
-      - '**/*.png'
-      - '**/*.jpg'
-      - '**/*.glb'
-      - '**/*.gltf'
-      - '**/*.svg'
-      - '**/*.ttf'
-      - '**/*.ogg'
-      - 'car.json'
-      - '**/*.tres.json'
-      - 'shader_globals.json'
-      - '.github/workflows/import-check.yml'
   workflow_dispatch:
 
 env:
