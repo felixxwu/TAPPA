@@ -4,7 +4,7 @@
 #   ./play_web.sh 9000         custom port
 #   ./play_web.sh --no-build   serve the existing build/viewer
 #   ./play_web.sh --no-watch   don't rebuild when the code changes
-# While serving, a code change rebuilds in the background and the open tab's title gets a "New build" marker; refresh to load it.
+# While serving, a code change rebuilds in the background and the open tab's title shows "Rebuilding", then the tab reloads itself.
 # The Godot equivalent is ./start_web.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -31,7 +31,7 @@ fi
 ID=build/rust-web/web-build-id
 mkdir -p build/rust-web
 
-# After every build: data folders beside the page, and a poller that marks the tab title when a newer build is ready.
+# After every build: data folders beside the page, and a poller that reloads the tab when a newer build is ready.
 stage() {
   ln -sfn ../neutral "$OUT/neutral"
   ln -sfn ../../tools/levels "$OUT/levels"
@@ -40,9 +40,10 @@ stage() {
   python3 - "$OUT/index.html" <<'PY'
 import sys
 p = sys.argv[1]
-js = ("<script>(function(){var b=null,N='\\u27f3 New build, refresh | ';setInterval(function(){fetch('/build-id',{cache:'no-store'})"
-      ".then(function(r){return r.ok?r.text():null}).then(function(t){if(t===null)return;"
-      "if(b===null)b=t;else if(t!==b&&document.title.indexOf(N)!==0)document.title=N+document.title}).catch(function(){})},1000)})();</script>")
+js = ("<script>(function(){var b=null;setInterval(function(){fetch('/build-id',{cache:'no-store'})"
+      ".then(function(r){return r.ok?r.text():null}).then(function(t){if(t===null)return;t=t.trim();"
+      "var m='';if(t==='building'){m='\\u27f3 Rebuilding\\u2026 | ';if(b===null)b=''}else if(b===null)b=t;else if(t!==b){location.reload();return}"
+      "var n=m+document.title.replace(/^\\u27f3 [^|]*\\| /,'');if(n!==document.title)document.title=n}).catch(function(){})},1000)})();</script>")
 h = open(p, encoding="utf-8").read()
 open(p, "w", encoding="utf-8").write(h.replace("</head>", js + "</head>", 1))
 PY
@@ -62,7 +63,9 @@ if [ "$WATCH" = 1 ]; then
       [ "$(source_stamp)" = "$last" ] && continue
       sleep 1
       echo "[watch] code changed, rebuilding..."
-      if tools/build_viewer_web.sh >/dev/null 2>&1; then stage; echo "[watch] rebuilt; refresh the page."; else echo "[watch] rebuild FAILED (run tools/build_viewer_web.sh to see why)."; fi
+      previous="$(cat "$ID")"
+      echo building > "$ID"
+      if tools/build_viewer_web.sh >/dev/null 2>&1; then stage; echo "[watch] rebuilt."; else echo "$previous" > "$ID"; echo "[watch] rebuild FAILED (run tools/build_viewer_web.sh to see why)."; fi
       last="$(source_stamp)"
     done
   ) &

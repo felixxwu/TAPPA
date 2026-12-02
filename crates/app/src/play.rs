@@ -53,6 +53,8 @@ struct Play {
 }
 
 const LOG_TICKS: usize = 36_000;
+/// How many frames in a row nothing new must be built before the loading page lifts.
+const SETTLED_FRAMES: u32 = 30;
 
 /// A paused game (menu, map, talk) gets no driver input, so nothing held before the pause lingers in it.
 fn neutral_while_paused(paused: bool, input: TickInput) -> TickInput {
@@ -104,6 +106,8 @@ struct Gfx {
 }
 
 struct Player {
+    /// While the loading page waits on streaming: quiet frames so far and the ground cover's last revision.
+    settling: Option<(u32, u32)>,
     opts: PlayOptions,
     window: Option<Arc<Window>>,
     gfx_rx: Option<Receiver<Result<(Gfx, Option<Sound>), String>>>,
@@ -289,8 +293,7 @@ impl Player {
         }
         game.pose_feed = false;
         game.replay = None;
-        // Web builds terrain inline: its small worker pool is kept for the sound mixer and music decoding.
-        game.stream_out = (!cfg!(target_arch = "wasm32")).then(Vec::new);
+        game.stream_out = Some(Vec::new());
         if let Some(s) = &mut self.sound {
             s.attach(&mut game, 1);
         }
@@ -308,7 +311,7 @@ impl Player {
         let gfx = self.gfx.as_mut().unwrap();
         game.set_yard(gfx.world.yard().to_vec());
         gfx.world.settle_game(&gfx.gpu, &game);
-        gfx.shell.end_loading();
+        self.settling = Some((0, 0));
         let query = Some(platform::storage::take_page_query()).filter(|q| !q.is_empty()).or_else(platform::storage::take_launch_link).unwrap_or_default();
         self.persist.start(&mut game, &query);
         if self.opts.inputs.is_none() {
@@ -396,6 +399,18 @@ impl Player {
         TickInput::pack(&s, if reset { &[8] } else { &[] })
     }
 
+    /// The world streams in behind the loading page, which stays up until the ground and its cover stop arriving.
+    fn lift_loading_when_settled(&mut self) {
+        let (Some((quiet, cover_rev)), Some(play), Some(gfx)) = (self.settling, &self.play, &mut self.gfx) else { return };
+        let rev = play.game.cover.rev();
+        let busy = !self.jobs.is_empty() || play.game.streamer.as_ref().is_some_and(|s| !s.planner.queue.is_empty()) || rev != cover_rev;
+        let quiet = if busy { 0 } else { quiet + 1 };
+        self.settling = (quiet < SETTLED_FRAMES).then_some((quiet, rev));
+        if self.settling.is_none() {
+            gfx.shell.end_loading();
+        }
+    }
+
     fn pump_streaming(&mut self) {
         let Some(play) = &mut self.play else { return };
         let game = &mut play.game;
@@ -416,8 +431,16 @@ impl Player {
         });
     }
 
+    /// F9 on web: sends the frame's state to the dev server, which serves it back as `state.json`.
     #[cfg(target_arch = "wasm32")]
-    fn save_snapshot(&mut self) {}
+    fn save_snapshot(&mut self) {
+        let (Some(p), Some(g)) = (&self.play, &mut self.gfx) else { return };
+        let state = g.world.capture(&p.game, ((platform::now_ms() - self.start_ms) / 1000.0) as f32).to_string();
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = platform::post("/state", state).await;
+        });
+        g.shell.banner.show("State sent", "?state=state.json");
+    }
 
     #[cfg(target_arch = "wasm32")]
     fn save_photo(&mut self) {}
@@ -452,7 +475,9 @@ impl Player {
             let rgba = pollster::block_on(g.world.renderer.read_color());
             crate::shot::encode_png(g.world.size.0, g.world.size.1, &rgba)
         };
+        let frame = g.world.capture(&p.game, ((platform::now_ms() - self.start_ms) / 1000.0) as f32).to_string();
         let written = std::fs::create_dir_all(&dir)
+            .and_then(|_| std::fs::write(dir.join("state.json"), frame))
             .and_then(|_| std::fs::write(dir.join("state.txt"), state))
             .and_then(|_| std::fs::write(dir.join("inputs.txt"), inputs))
             .and_then(|_| std::fs::write(dir.join("screenshot.png"), png));
@@ -587,6 +612,9 @@ impl App for Player {
                 self.persist.open_link(&url);
             }
         }
+        if let (Lifecycle::FocusLost | Lifecycle::FocusGained, Some(g)) = (ev, &mut self.gfx) {
+            g.shell.set_away(ev == Lifecycle::FocusLost);
+        }
         if let (true, Some(g)) = (ev.should_flush(), &mut self.gfx) {
             g.shell.touch.clear();
         }
@@ -635,7 +663,8 @@ impl App for Player {
                 platform::window::set_soft_keyboard(want);
             }
         }
-        let input = self.drive_input();
+        // The driver can't see the road behind the loading page.
+        let input = Some(self.drive_input()).filter(|_| self.settling.is_none()).unwrap_or_default();
         if let Some(p) = &mut self.play {
             p.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
         }
@@ -675,7 +704,7 @@ impl App for Player {
                 play.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), now / 1000.0);
             }
         }
-        if let Some(eye) = gfx.shell.photo_eye(gfx.world.clip) {
+        if let Some(eye) = gfx.shell.photo_eye(&play.game, gfx.world.clip) {
             gfx.world.eye = eye;
         }
         let size = gfx.world.size;
@@ -718,6 +747,7 @@ impl App for Player {
         self.sync_car();
         self.sync_previews();
         self.pump_streaming();
+        self.lift_loading_when_settled();
         if let Some(gfx) = &mut self.gfx {
             gfx.shell.feed_busy((platform::now_ms() - now - wait_ms) as f32);
         }
@@ -744,7 +774,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         gfx_rx: None,
         game_rx: None,
         car_id: String::new(),
-        car_rx: None,
+        car_rx: None, settling: None,
         preview_rx: None,
         preview_failed: vec![],
         gfx: None,

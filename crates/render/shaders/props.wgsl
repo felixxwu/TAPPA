@@ -49,16 +49,49 @@ fn ramp(lo: f32, hi: f32, x: f32) -> f32 {
     return clamp((x - lo) / (hi - lo), 0.0, 1.0);
 }
 
+// The same leaf clumps and sky light as leafy bushes in cover.wgsl.
+const SKY_AMBIENT = vec3<f32>(0.73, 0.77, 0.86);
+
+fn hash33(p0: vec3<f32>) -> vec3<f32> {
+    var p = fract(p0 * vec3<f32>(0.1031, 0.1030, 0.0973));
+    p = p + dot(p, p.yxz + 33.33);
+    return fract((p.xxy + p.yxx) * p.zyx);
+}
+
+fn cells(q: vec3<f32>) -> vec3<f32> {
+    let c = floor(q - 0.5);
+    var best = 9.0;
+    var bn = c;
+    var bo = c;
+    for (var i = 0; i < 8; i++) {
+        let n = c + vec3<f32>(f32(i & 1), f32((i >> 1u) & 1), f32((i >> 2u) & 1));
+        let o = n + 0.25 + 0.5 * hash33(n);
+        let e = distance(q, o);
+        if (e < best) {
+            best = e;
+            bn = n;
+            bo = o;
+        }
+    }
+    return vec3<f32>(best, hash33(bn + 29.7).x, (q.y - bo.y) / max(best, 0.001));
+}
+
 @fragment
 fn fs(i: Out) -> @location(0) vec4<f32> {
     var albedo = i.color.rgb;
     let kind = surface.mode.x;
-    if kind < 1.5 {
+    let hedge = kind < 0.5 && i.extra.x > 0.0;
+    if kind < 1.5 && !hedge {
         // Fences and hedges use level_prop.gdshader with vertex_color_is_srgb on, so Godot decodes their vertex colour; nothing else does.
         albedo = select(pow((albedo + 0.055) / 1.055, vec3<f32>(2.4)), albedo / 12.92, albedo <= vec3<f32>(0.04045));
     }
-    if kind < 0.5 || kind > 3.5 {
-        let t = textureSample(tex, samp, i.uv);
+    // Sampled outside the branches: browsers reject textureSample behind a per-pixel condition.
+    let t = textureSample(tex, samp, i.uv);
+    if hedge {
+        let c = cells(i.world * i.extra.x * 3.0);
+        albedo = albedo * mix(0.8, 1.15, c.y) * (0.95 + 0.15 * c.z) * mix(1.0, 0.75, smoothstep(0.45, 0.75, c.x));
+        albedo = albedo * mix(0.6, 1.0, smoothstep(0.0, 0.6, i.extra.y)) * SKY_AMBIENT;
+    } else if kind < 0.5 || kind > 3.5 {
         if t.a < 0.5 && surface.mode.y > 0.0 {
             discard;
         }

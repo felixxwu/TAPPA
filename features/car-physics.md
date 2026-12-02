@@ -160,15 +160,15 @@ for each).
      Trail braking and power-out emerge from this rather than being scripted. It is demand
      arbitration, **not** ABS or traction control: pedal torque is untouched when the player
      isn't steering, so lockup and wheelspin remain.
-   - **Spin protection** (`spin_assist_torque`) is **off by default** (`0.0`) — a deliberate
-     choice: the grip servo plus a lowered centre of mass (`com_height`) and the grounded
+   - **Spin protection** (`spin_assist_accel`, set in `config/game.toml`; `0.0` = off). Without it the grip servo plus a lowered centre of mass (`com_height`) and the grounded
      anti-roll bar (`level_assist_grounded = 1.0`) keep the car recoverable without a yaw aid,
-     so slides are resolved by tyre physics rather than by scripted torque. The code below is
+     are what keep the car recoverable. The code below is
      retained and still correct if a car or difficulty setting ever wants it back. When
      enabled it solves what
      the servo cannot: a player who holds steering *into* a slide until the car rotates past
      recovery. Once the car has rotated further than `spin_assist_angle` from its travel
-     direction, a corrective yaw torque pulls the nose back, ramping in linearly from 0 at the
+     direction, a corrective yaw acceleration (rad/s², scaled by each car's yaw inertia so heavy and light
+     cars get the same help) pulls the nose back, ramping in linearly from 0 at the
      threshold to full at twice it, with a yaw-rate damping term (`SPIN_ASSIST_DAMPING`) so the
      slide settles instead of oscillating. Suppressed while the handbrake is held (so
      deliberate drifts work), and gated by `Car.chassis_slip_angle`'s own 2 m/s
@@ -517,7 +517,7 @@ player put during the countdown (`handbrake_locked` forces the handbrake).
 ## Related config
 
 `mass`, `drag_coefficient`, `downforce_front/rear`, `steer_*`,
-`spin_assist_torque`, `spin_assist_angle`, `level_assist_torque`,
+`spin_assist_accel`, `spin_assist_angle`, `level_assist_torque`,
 `level_assist_grounded`,
 `crosswind_gust_wavelength_m`, `crosswind_nose_on_fraction`,
 `suspension_*`, `brake_torque`, `handbrake_torque`. See

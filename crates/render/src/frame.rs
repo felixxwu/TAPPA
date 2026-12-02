@@ -57,6 +57,7 @@ pub struct Renderer {
     effects: Option<EffectsPass>,
     labels: Option<crate::labels::LabelPass>,
     post: Option<Post>,
+    debug: Option<crate::debug::DebugPass>,
     /// Set while the P overlay's perf page is up: each frame then copies the draw arguments for `poll_stats` when no read is in flight.
     pub stats_on: bool,
     stats: Option<Readback>,
@@ -254,6 +255,7 @@ impl Renderer {
             effects: None,
             labels: None,
             post: None,
+            debug: None,
             stats_on: false,
             stats: None,
         };
@@ -364,6 +366,10 @@ impl Renderer {
         }
     }
 
+    pub fn car(&self) -> Option<&Car> {
+        self.car.as_ref()
+    }
+
     pub fn car_mut(&mut self) -> Option<&mut Car> {
         self.car.as_mut()
     }
@@ -371,6 +377,14 @@ impl Renderer {
     /// Puts `signs` on the world as real text drawn with the scene; replaces the previous set.
     pub fn set_signs(&mut self, font: &ui::FontMetrics, signs: &[crate::labels::Sign]) {
         self.labels = (!signs.is_empty()).then(|| crate::labels::LabelPass::new(&self.device, &self.queue, font, signs));
+    }
+
+    /// The debug view's see-through triangles and lines for the coming frames; `None` draws nothing.
+    pub fn set_debug(&mut self, shapes: Option<(&[crate::debug::DebugVertex], &[crate::debug::DebugVertex])>) {
+        match shapes {
+            Some((triangles, lines)) => self.debug.get_or_insert_with(|| crate::debug::DebugPass::new(&self.device)).set(&self.queue, triangles, lines),
+            None => self.debug = None,
+        }
     }
 
     /// Adds dust, tyre marks and rain to every frame; feed it through `effects_mut`.
@@ -573,6 +587,9 @@ impl Renderer {
         }
         if let Some(car) = &self.car {
             car.draw_flares(&mut pass);
+        }
+        if let Some(debug) = &self.debug {
+            debug.draw(&self.queue, &cam.view_proj, &mut pass);
         }
         drop(pass);
         if let Some(car) = &self.car {

@@ -5,6 +5,7 @@ pub struct Song {
     pub id: String,
     pub bpm: f64,
     pub segments: usize,
+    pub title: String,
 }
 
 pub struct Library {
@@ -13,13 +14,13 @@ pub struct Library {
     pub rally_pool: Vec<String>,
 }
 
-const SONGS: [(&str, f64, &str); 6] = [
-    ("echo_chamber", 168.0, "echochamber"),
-    ("skillz", 170.0, "skillz"),
-    ("deadlock", 174.0, "deadlock"),
-    ("nightandday", 171.0, "nightandday"),
-    ("threaded", 174.0, "threaded"),
-    ("whoyouare", 174.0, "whoyouare"),
+const SONGS: [(&str, f64, &str, &str); 6] = [
+    ("echo_chamber", 168.0, "echochamber", "Echo Chamber"),
+    ("skillz", 170.0, "skillz", "Skillz"),
+    ("deadlock", 174.0, "deadlock", "Deadlock"),
+    ("nightandday", 171.0, "nightandday", "Night and Day"),
+    ("threaded", 174.0, "threaded", "Threaded"),
+    ("whoyouare", 174.0, "whoyouare", "Who You Are"),
 ];
 const SEGMENTS: usize = 4;
 const MENU: [&str; 2] = ["echo_chamber", "skillz"];
@@ -28,7 +29,7 @@ const RALLY: [&str; 5] = ["skillz", "deadlock", "nightandday", "threaded", "whoy
 impl Library {
     pub fn authored() -> Library {
         Library {
-            songs: SONGS.iter().map(|&(id, bpm, _)| Song { id: id.into(), bpm, segments: SEGMENTS }).collect(),
+            songs: SONGS.iter().map(|&(id, bpm, _, title)| Song { id: id.into(), bpm, segments: SEGMENTS, title: title.into() }).collect(),
             menu_pool: MENU.iter().map(|s| s.to_string()).collect(),
             rally_pool: RALLY.iter().map(|s| s.to_string()).collect(),
         }
@@ -47,5 +48,5 @@ impl Library {
 
 /// Every segment file the authored songs need, as `(track id, path under the asset root)`.
 pub fn authored_files() -> Vec<(u16, String)> {
-    SONGS.iter().enumerate().flat_map(|(i, &(_, _, stem))| (0..SEGMENTS).map(move |s| ((i * SEGMENTS + s) as u16, format!("music/{stem}{}.ogg", s + 1)))).collect()
+    SONGS.iter().enumerate().flat_map(|(i, &(_, _, stem, _))| (0..SEGMENTS).map(move |s| ((i * SEGMENTS + s) as u16, format!("music/{stem}{}.ogg", s + 1)))).collect()
 }

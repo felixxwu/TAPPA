@@ -188,3 +188,19 @@ fn a_car_carrying_cargo_cannot_be_changed() {
     fitting::drive(&mut g, &other);
     assert_eq!(fitting::car_id(&g), other);
 }
+
+#[test]
+fn garage_cards_show_each_car_with_its_bought_upgrades() {
+    let Some(mut g) = game() else { return };
+    own(&mut g, &[]);
+    let first = fitting::car_id(&g);
+    let stock = fitting::garage_cars(&g)[0].hp;
+    g.profile.parts = json!({ first.clone(): ["t1"] });
+    fitting::drive(&mut g, &first);
+    let driven = fitting::garage_cars(&g)[0].hp;
+    assert!(driven > stock);
+    let other = g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str)).find(|id| *id != first).unwrap().to_string();
+    g.profile.cars.push(json!(other));
+    fitting::drive(&mut g, &other);
+    assert_eq!(fitting::garage_cars(&g)[0].hp, driven);
+}

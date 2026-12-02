@@ -5,6 +5,7 @@ pub mod audio;
 pub mod camera;
 pub mod car_visual;
 pub mod cover;
+pub mod debug_draw;
 pub mod crowd;
 pub mod events;
 pub mod fitting;
@@ -78,6 +79,8 @@ pub struct Game {
     pub(crate) script_step: usize,
     pub tick_no: i64,
     pub paused: bool,
+    /// The H key's debug view: force arrows, collision hull and dev readouts over a body-less car.
+    pub debug_overlay: bool,
     pub events: Vec<GameEvent>,
     pub replay: Option<replay::Recording>,
     pub pose_feed: bool,
@@ -91,6 +94,6 @@ pub struct Game {
 
 impl Game {
     pub fn new(world: GodotWorld, car: Car) -> Game {
-        Game { world, car, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, half_width: 0.0, look_stick: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), fitted: Config::defaults(), authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
+        Game { world, car, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, half_width: 0.0, look_stick: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), fitted: Config::defaults(), authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, debug_overlay: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
     }
 }

@@ -76,7 +76,7 @@ pub struct Tuning {
     pub parking_hold_damping: f64,
     pub parking_hold_grip: f64,
     pub parking_hold_slack: f64,
-    pub spin_assist_torque: f64,
+    pub spin_assist_accel: f64,
     pub spin_assist_angle: f64,
     pub level_assist_torque: f64,
     pub level_assist_grounded: f64,
@@ -142,7 +142,8 @@ impl Tuning {
             parking_hold_damping: num(c, "parking_hold_damping"),
             parking_hold_grip: num(c, "parking_hold_grip"),
             parking_hold_slack: num(c, "parking_hold_slack"),
-            spin_assist_torque: num(c, "spin_assist_torque"),
+            // Godot dumps have no such key: off.
+            spin_assist_accel: c["spin_assist_accel"].as_f64().unwrap_or(0.0),
             spin_assist_angle: num(c, "spin_assist_angle"),
             level_assist_torque: num(c, "level_assist_torque"),
             level_assist_grounded: num(c, "level_assist_grounded"),
@@ -231,6 +232,10 @@ pub struct Car {
     pub weather: String,
     pub wind: Option<Wind>,
     pub wind_odometer: f64,
+    /// The collision hull's corners in body space, [top, bottom] per corner walked round the car.
+    pub hull_points: Vec<[f32; 3]>,
+    /// This tick's spin-assist yaw torque (N m, positive turns the nose left), for the debug arrows.
+    pub steer_assist_readout: f64,
     /// Tree indices the car felled since the game last drained this.
     pub felled_trees: Vec<u32>,
     pending_reset: Option<Transform3D>,
@@ -350,6 +355,8 @@ impl Car {
                 seed: config["track_seed"].as_i64().unwrap_or(0),
             }),
             wind_odometer: 0.0,
+            hull_points: hull,
+            steer_assist_readout: 0.0,
             felled_trees: Vec::new(),
             pending_reset: None,
             hull: shape,
@@ -430,6 +437,7 @@ impl Car {
 
         self.apply_aero(gw, delta);
         self.update_steering(delta, steer_input, steer_demand);
+        self.steer_assist_readout = 0.0;
         self.apply_spin_protection(gw, inputs.handbrake);
         self.apply_level_assist(gw);
     }
@@ -526,13 +534,26 @@ impl Car {
         let error = wrapf(self.hold_anchor_yaw - self.yaw(), -std::f64::consts::PI, std::f64::consts::PI);
         let rate = self.vehicle.angular_velocity.y as f64;
         let accel = error * k - rate * 2.0 * k.sqrt();
-        let m = gw.world.mass_state(self.id).inv_inertia_world;
-        let inv_tensor = Basis { rows: m };
+        self.add_angular_accel(gw, Vec3::UP, accel);
+    }
+
+    /// Turns the body about `axis` at `accel` rad/s² whatever its inertia, returning the torque that took.
+    fn add_angular_accel(&self, gw: &mut GodotWorld, axis: Vec3, accel: f64) -> f64 {
+        let inv_tensor = Basis { rows: gw.world.mass_state(self.id).inv_inertia_world };
         if inv_tensor.determinant() == 0.0 {
-            return;
+            return 0.0;
         }
-        let yaw_inertia = inv_tensor.inverse().xform(Vec3::UP);
-        gw.world.add_torque(self.id, arr(scale(yaw_inertia, accel)));
+        let torque = scale(inv_tensor.inverse().xform(axis), accel);
+        gw.world.add_torque(self.id, arr(torque));
+        torque.dot(axis) as f64
+    }
+
+    /// The aero downforce as (world point, force) at the front and rear axle.
+    pub fn downforce(&self) -> [(Vec3, Vec3); 2] {
+        let basis = self.vehicle.transform.basis;
+        let per_unit = scale(-basis.column(1), self.vehicle.linear_velocity.length_squared() as f64);
+        let at = |axle: Vec3| self.vehicle.transform.origin + basis.xform(axle);
+        [(at(self.front_axle), scale(per_unit, self.tuning.downforce_front)), (at(self.rear_axle), scale(per_unit, self.tuning.downforce_rear))]
     }
 
     fn apply_aero(&mut self, gw: &mut GodotWorld, delta: f64) {
@@ -653,15 +674,15 @@ impl Car {
 
     fn apply_spin_protection(&mut self, gw: &mut GodotWorld, handbrake: bool) {
         let t = &self.tuning;
-        if t.spin_assist_torque > 0.0 && t.spin_assist_angle > 0.0 && !handbrake {
+        if t.spin_assist_accel > 0.0 && t.spin_assist_angle > 0.0 && !handbrake {
             let slip = self.chassis_slip_angle();
             let excess = slip.abs() - t.spin_assist_angle;
             if excess > 0.0 {
                 let spin_scale = clampf(excess / t.spin_assist_angle, 0.0, 1.0);
                 let up = self.vehicle.transform.basis.column(1);
                 let yaw_rate = self.vehicle.angular_velocity.dot(up) as f64;
-                let yaw = spin_scale * t.spin_assist_torque * (signf(slip) - yaw_rate * SPIN_ASSIST_DAMPING);
-                gw.world.add_torque(self.id, arr(scale(up, yaw)));
+                let yaw = spin_scale * t.spin_assist_accel * (signf(slip) - yaw_rate * SPIN_ASSIST_DAMPING);
+                self.steer_assist_readout += self.add_angular_accel(gw, up, yaw);
             }
         }
     }

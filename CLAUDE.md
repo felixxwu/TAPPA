@@ -16,6 +16,19 @@ to `Scenes.WORLD`. Earlier versions (a rally career, a run-based roguelike, a pr
 free-roam island with a generated-stage harness) are deleted; read them from git history
 (`git log --all -- <path>`) if you need the background.
 
+## Looking at the game
+
+- You can render a game state to a PNG and read it. Use this to check any visual change
+  yourself before reporting it done. Commands run from the repo root, with
+  `cargo run --release -p app --bin viewer --`:
+  - `--state=<state.json> --out=<dir>` draws a state the user saved with F9 (native:
+    `snapshots/<time>/state.json`; web: `build/rust-web/state.json`).
+  - `--game-shot=<tick> [--eye=ex,ez,tx,tz,h,fov] --out=<dir>` draws a moment of the
+    replay, optionally from a free camera, and writes a matching `state-<tick>.json`.
+- The native render doesn't prove the web build works: browsers reject some shaders that
+  native accepts (e.g. `textureSample` inside a per-pixel branch). See
+  `features/debug-tools.md` for what a saved state holds.
+
 ## Feature documentation
 
 - The `features/` folder is the agent-oriented overview of how this project

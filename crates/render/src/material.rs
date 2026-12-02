@@ -1,6 +1,6 @@
 //! The level pipelines' shared inputs (group 2): a table of numbers, seven 2D texture slots, the tree sheets and one sampler.
 
-use crate::batches::Assets;
+use crate::batches::{Assets, SHEET_LEVELS};
 
 pub const PARAM_VEC4S: usize = 32;
 
@@ -23,11 +23,11 @@ fn texture_type(dim: wgpu::TextureViewDimension) -> wgpu::BindingType {
     }
 }
 
-fn texture(device: &wgpu::Device, label: &str, w: u32, h: u32, layers: u32) -> wgpu::Texture {
+fn texture(device: &wgpu::Device, label: &str, w: u32, h: u32, layers: u32, levels: u32) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: layers },
-        mip_level_count: 1,
+        mip_level_count: levels,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8Unorm,
@@ -36,11 +36,11 @@ fn texture(device: &wgpu::Device, label: &str, w: u32, h: u32, layers: u32) -> w
     })
 }
 
-fn write_layer(queue: &wgpu::Queue, t: &wgpu::Texture, layer: u32, w: u32, h: u32, pixels: &[u8]) {
+fn write_layer(queue: &wgpu::Queue, t: &wgpu::Texture, layer: u32, level: u32, w: u32, h: u32, pixels: &[u8]) {
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: t,
-            mip_level: 0,
+            mip_level: level,
             origin: wgpu::Origin3d { x: 0, y: 0, z: layer },
             aspect: wgpu::TextureAspect::All,
         },
@@ -54,8 +54,8 @@ impl Materials {
     /// `uploaded` is `assets.textures` already on the GPU, in the same order.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, assets: &Assets, uploaded: &[wgpu::Texture]) -> Result<Materials, String> {
         let m = &assets.material;
-        let white = texture(device, "white", 1, 1, 1);
-        write_layer(queue, &white, 0, 1, 1, &[255; 4]);
+        let white = texture(device, "white", 1, 1, 1, 1);
+        write_layer(queue, &white, 0, 0, 1, 1, &[255; 4]);
         let flat = wgpu::TextureViewDimension::D2;
         let array = wgpu::TextureViewDimension::D2Array;
         let mut entries = vec![entry(
@@ -70,19 +70,21 @@ impl Materials {
 
         let sheet = match m.layers.first() {
             None => {
-                let t = texture(device, "tree sheets", 1, 1, 1);
-                write_layer(queue, &t, 0, 1, 1, &[0; 4]);
+                let t = texture(device, "tree sheets", 1, 1, 1, 1);
+                write_layer(queue, &t, 0, 0, 1, 1, &[0; 4]);
                 t
             }
-            Some(&first) => {
-                let (w, h) = (assets.textures[first].width as u32, assets.textures[first].height as u32);
-                let t = texture(device, "tree sheets", w, h, m.layers.len() as u32);
-                for (i, &id) in m.layers.iter().enumerate() {
-                    let src = &assets.textures[id];
-                    if src.width as u32 != w || src.height as u32 != h || src.pixels.len() < (w * h * 4) as usize {
-                        return Err(format!("{}: tree sheets must share one size", src.source));
+            Some(first) => {
+                let (w, h) = (first[0].width as u32, first[0].height as u32);
+                let t = texture(device, "tree sheets", w, h, m.layers.len() as u32, SHEET_LEVELS as u32);
+                for (i, levels) in m.layers.iter().enumerate() {
+                    for (level, src) in levels.iter().enumerate() {
+                        let (w, h) = (w >> level, h >> level);
+                        if src.width as u32 != w || src.height as u32 != h || src.pixels.len() < (w * h * 4) as usize {
+                            return Err(format!("{}: tree sheets must share one size", src.source));
+                        }
+                        write_layer(queue, &t, i as u32, level as u32, w, h, &src.pixels[..(w * h * 4) as usize]);
                     }
-                    write_layer(queue, &t, i as u32, w, h, &src.pixels[..(w * h * 4) as usize]);
                 }
                 t
             }

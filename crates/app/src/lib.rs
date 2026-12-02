@@ -9,6 +9,7 @@ pub mod perf;
 pub mod present;
 pub mod shell;
 pub mod shot;
+pub mod state;
 pub mod stream;
 pub mod ui_shot;
 pub mod viewer;

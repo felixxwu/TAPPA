@@ -84,11 +84,11 @@ pub fn open() -> Result<(AudioOut, AudioHandle), String> {
             let (read, write) = (cursors[0].load(Ordering::Acquire), cursors[1].load(Ordering::Relaxed));
             if write.wrapping_sub(read) + BLOCK as u32 > AHEAD {
                 // Keeps draining commands while the browser holds the sound back (no click yet), so the ring never fills up.
-                mixer.render(&mut []);
+                crate::worker_load::timed(|| mixer.render(&mut []));
                 std::thread::sleep(std::time::Duration::from_millis(2));
                 continue;
             }
-            mixer.render(&mut block);
+            crate::worker_load::timed(|| mixer.render(&mut block));
             for (i, f) in block.iter().enumerate() {
                 ring[(write as usize + i) % FRAMES] = *f;
             }

@@ -61,6 +61,9 @@ fn bayer4(p: vec4<f32>) -> f32 {
 
 @group(2) @binding(7) var sheets: texture_2d_array<f32>;
 
+// `render_height` in config/game.toml.
+const FRAME_HEIGHT: f32 = 720.0;
+
 struct Out {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -68,6 +71,7 @@ struct Out {
     @location(2) @interpolate(flat) species: u32,
     @location(3) keep: f32,
     @location(4) fog: f32,
+    @location(5) @interpolate(flat) level: f32,
 }
 
 @vertex
@@ -76,11 +80,11 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
     let v = vertices[vi];
     let origin = vec3<f32>(inst.r0.w, inst.r1.w, inst.r2.w);
     var world = place(inst, v.pos);
+    let tree_height = length(vec3<f32>(inst.r0.y, inst.r1.y, inst.r2.y));
     if (P[4].z > 0.0) {
         let phase = origin.x * 0.37 + origin.z * 0.71;
         let t = P[3].w * P[4].w;
         let sway = sin(t + phase) + 0.3 * sin(t * 2.3 + phase * 1.7);
-        let tree_height = length(vec3<f32>(inst.r0.y, inst.r1.y, inst.r2.y));
         world = world + P[5].xyz * (sway * v.pos.y * v.pos.y * P[4].z * tree_height);
     }
     let d = distance(origin, camera.pos_radius.xyz);
@@ -91,13 +95,17 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
     out.species = u32(inst.custom + 0.5);
     out.keep = select(1.0, clamp((P[2].z - d) / max(P[2].w, 0.001), 0.0, 1.0), P[2].z > 0.0);
     out.fog = fog_amount(world);
+    // The tree's height in pixels of the 720-tall frame, and so the sheet nearest one texel per pixel.
+    let y_scale = length(vec3<f32>(camera.view_proj[0].y, camera.view_proj[1].y, camera.view_proj[2].y));
+    let pixels = tree_height * y_scale * FRAME_HEIGHT * 0.5 / max(d, 1.0);
+    out.level = clamp(round(log2(f32(textureDimensions(sheets).y) / pixels)), 0.0, f32(textureNumLevels(sheets) - 1u));
     return out;
 }
 
 @fragment
 fn fs(in: Out) -> @location(0) vec4<f32> {
     let tint = P[9u + min(in.species, 22u)];
-    let tex = textureSample(sheets, samp, vec2<f32>(in.uv.x * tint.w, in.uv.y), in.species);
+    let tex = textureSampleLevel(sheets, samp, vec2<f32>(in.uv.x * tint.w, in.uv.y), in.species, in.level);
     if (tex.a < 0.5 || in.keep < bayer4(in.clip)) {
         discard;
     }

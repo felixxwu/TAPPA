@@ -507,6 +507,8 @@ pub struct Car {
     pub light: Light,
     pub shadow: Option<Shadow>,
     pub visible: bool,
+    /// Draws only the wheels, so the debug view can show the collision hull.
+    pub body_hidden: bool,
     pub wheels: Vec<WheelPose>,
     pub lamps: Lamps,
     /// Car width in metres; the headlight pair is spaced by a fraction of it.
@@ -791,6 +793,7 @@ impl Car {
             light: Light::default(),
             shadow: None,
             visible: true,
+            body_hidden: false,
             cargo_visible: false,
             cargo: None,
             pipeline,
@@ -910,11 +913,11 @@ impl Car {
         pass.set_bind_group(0, &self.frame_bg, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for p in &self.parts {
+        for p in self.parts.iter().filter(|p| !self.body_hidden || p.wheel.is_some()) {
             pass.set_bind_group(1, &p.bind_group, &[]);
             pass.draw_indexed(p.first_index..p.first_index + p.index_count, 0, 0..1);
         }
-        if let Some(c) = self.cargo_drawn() {
+        if let Some(c) = self.cargo_drawn().filter(|_| !self.body_hidden) {
             pass.set_bind_group(1, &c.bind_group, &[]);
             pass.set_vertex_buffer(0, c.vertices.slice(..));
             pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);

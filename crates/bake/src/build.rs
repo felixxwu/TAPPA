@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-pub const BAKE_VERSION: i64 = 13;
+pub const BAKE_VERSION: i64 = 14;
 pub const FRAME_RANGE: f64 = 16.0;
 pub const FRAME_CELL: f64 = 2.0;
 pub const PATCH_HALF: f64 = 8.0;

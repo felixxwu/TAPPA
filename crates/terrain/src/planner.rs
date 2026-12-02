@@ -16,7 +16,7 @@ pub const NEAR_TOUCH_M: f64 = 4.0;
 pub const NARROW_AT_MPS: f64 = 40.0;
 pub const SKIPPABLE_PRIORITY: f64 = FAR_GAP_PRIORITY - 30.0;
 pub const NEAR_KEEP_CHUNKS: f64 = 1.6;
-pub const NEAR_REACH_M: f64 = 70.0;
+pub const NEAR_REACH_M: f64 = 150.0;
 pub const NEAR_KEEP_MARGIN_M: f64 = 16.0;
 pub const COLLISION_RUSH_PRIORITY: f64 = -3000.0;
 
@@ -43,9 +43,9 @@ impl Default for PlanSettings {
     fn default() -> Self {
         PlanSettings {
             base: Settings::default(),
-            mid_radius: 150.0 / 96.0,
+            mid_radius: 300.0 / 96.0,
             far_radius: 8,
-            horizon_radius_m: 3000.0,
+            horizon_radius_m: 4000.0,
             budget_fraction: 0.5,
             budget_min_fraction: 0.25,
             budget_floor_fps: 60.0,

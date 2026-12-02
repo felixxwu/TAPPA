@@ -41,6 +41,8 @@ pub struct MusicDirector {
     pub audible: bool,
     pub actions: Vec<MusicAction>,
     now: f64,
+    /// The song being left, and when the new one's first beat lands.
+    outgoing: (String, f64),
     rally_song: String,
     menu_song: String,
     loading_active: bool,
@@ -64,6 +66,7 @@ impl MusicDirector {
             audible: false,
             actions: Vec::new(),
             now: 0.0,
+            outgoing: Default::default(),
             rally_song: String::new(),
             menu_song: String::new(),
             loading_active: false,
@@ -102,6 +105,7 @@ impl MusicDirector {
         self.requested_song = id.into();
         self.current_segment = 0;
         self.next_handoff = schedule::seed_handoff(now, self.bpm_for(id));
+        self.outgoing = Default::default();
     }
 
     /// Moves the grid on to `now`; returns the segment to start, if one is due.
@@ -121,6 +125,9 @@ impl MusicDirector {
             return None;
         }
         let late = schedule::late_by(now, start, in_bpm);
+        if next_song != self.current_song {
+            self.outgoing = (self.current_song.clone(), self.next_handoff);
+        }
         self.current_song = next_song.clone();
         self.current_segment = next_seg;
         self.next_handoff = schedule::advance_handoff(self.next_handoff, in_bpm);
@@ -212,6 +219,13 @@ impl MusicDirector {
 
     pub fn suspended(&self) -> bool {
         self.suspended
+    }
+
+    /// The title of the song being heard: a new song takes over on its first beat, not when its lead-in starts.
+    pub fn song_title(&self) -> Option<&str> {
+        let (old, until) = &self.outgoing;
+        let id = if self.now < *until { old } else { &self.current_song };
+        self.library.song(id).map(|s| s.title.as_str())
     }
 
     pub fn trace_state(&self) -> Value {

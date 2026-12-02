@@ -69,6 +69,15 @@ obstacle.
 Config knobs `tree_fell_speed_kmh` / `tree_fell_duration_s` are balance values (see
 Configuration); tests assert the felling *logic*, never the chosen numbers.
 
+## Sheet swapping by distance (Rust)
+
+The tree array texture has six levels, 512 px tall down to 16. `tree.wgsl` picks one per tree:
+`pixels = height × proj_y × 720 / (2 × distance)`, `level = round(log2(512 / pixels))`, so FOV changes are accounted
+for. For a 22 m spruce at 65° FOV the swaps are near 34, 69, 138, 276 and 550 m.
+Only the 512 px sheets ship: `viewer.rs` → `padded_sheets` shrinks them at load, and `keep_coverage` keeps each level
+as solid as the full one so forest doesn't thin or thicken at a swap. The Welsh species' 512 px renders are in
+`tools/levels/trees/512/` (`tools/export_tree_lods.sh`).
+
 ## Wind sway
 
 Standing trees bend in the wind — a per-vertex offset in

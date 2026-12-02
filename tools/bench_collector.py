@@ -62,6 +62,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0].rstrip("/")
+        if path == "/state.json":
+            saved = RESULTS_DIR.parent / "state.json"
+            if not saved.exists():
+                self.send_error(404)
+                return
+            body = saved.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/build-id":
             # start_web.sh rewrites this only once a rebuild is fully exported and patched; the page uses it to retitle its tab.
             stamp = RESULTS_DIR.parent / "web-build-id"
@@ -94,6 +106,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(b'{"ok":true}')
+            return
+        if self.path.rstrip("/") == "/state":
+            saved = RESULTS_DIR.parent / "state.json"
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            saved.write_bytes(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            print(f"[state] saved -> {saved}", flush=True)
+            self.send_response(200)
+            self.end_headers()
             return
         if self.path.rstrip("/") != "/bench":
             self.send_error(404)

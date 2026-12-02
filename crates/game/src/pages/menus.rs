@@ -668,6 +668,10 @@ impl Menus {
     }
 
     /// Every page but the Wrecked one pauses the game; a wreck keeps rolling behind its page.
+    pub fn pause_up(&self) -> bool {
+        self.is_open() && self.view == View::Pause && self.popup.is_none()
+    }
+
     pub fn pauses(&self) -> bool {
         self.is_open() && !self.wreck_up()
     }

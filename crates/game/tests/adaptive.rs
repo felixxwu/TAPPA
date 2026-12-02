@@ -2,8 +2,9 @@
 
 use config::Config;
 use game::adaptive::{level_knobs, Controller, Knob, Params, Sample};
-use game::shell::{display, orbit::Orbit, photo::{pad_move, zoom_look_scale, PhotoCamera, PhotoParams}, update_check as uc};
-use gdcompat::{Transform3D, Vec3};
+use game::camera::manager::View;
+use game::shell::{display, orbit::{IdleOrbit, Orbit}, photo::{pad_move, zoom_look_scale, PhotoCamera, PhotoParams}, update_check as uc};
+use gdcompat::{Basis, Transform3D, Vec3};
 
 const BUDGET: f64 = 1000.0 / 60.0;
 
@@ -257,4 +258,24 @@ fn orbit_holds_its_radius_turns_with_time_and_recognises_its_centre() {
     let look = -a.basis.column(2);
     let to_centre = (centre - a.origin).normalized();
     assert!((look - to_centre).length() < 1e-4);
+}
+
+#[test]
+fn the_idle_orbit_waits_then_fades_in_from_the_driving_camera_and_reset_starts_over() {
+    let c = Config::defaults();
+    let (after, blend) = (c.f64("level_idle_orbit_after_s"), c.f64("level_idle_orbit_blend_s"));
+    let view = View { transform: Transform3D::new(Basis::IDENTITY, Vec3::new(0.0, 2.0, 6.0)), fov: 70.0 };
+    let mut idle = IdleOrbit::default();
+    assert!(idle.step(&c, Vec3::ZERO, &view, 0.0).is_none());
+    let first = idle.step(&c, Vec3::ZERO, &view, after).unwrap();
+    assert!((first.origin - view.transform.origin).length() < 1e-3);
+    let full = idle.step(&c, Vec3::ZERO, &view, after + blend).unwrap();
+    assert!((full.origin - view.transform.origin).length() > 0.1);
+    idle.reset();
+    assert!(idle.step(&c, Vec3::ZERO, &view, after + blend).is_none());
+    idle.set_away(true);
+    idle.reset();
+    assert!(idle.step(&c, Vec3::ZERO, &view, 0.0).is_some());
+    idle.set_away(false);
+    assert!(idle.step(&c, Vec3::ZERO, &view, 0.0).is_none());
 }

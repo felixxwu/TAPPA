@@ -192,9 +192,9 @@ fn downforce_is_inert_at_standstill() {
     assert!((sim.car.vehicle.wheels[2].suspension_length - still.car.vehicle.wheels[2].suspension_length).abs() < 1e-3);
 }
 
-fn yaw_rate_after_slide(torque: f64, handbrake: bool) -> Option<f32> {
+fn yaw_rate_after_slide(accel: f64, handbrake: bool) -> Option<f32> {
     let mut sim = Sim::new(&baseline_car(), |c| {
-        c["spin_assist_torque"] = json!(torque);
+        c["spin_assist_accel"] = json!(accel);
         c["spin_assist_angle"] = json!(0.2);
     })?;
     sim.set_velocity([8.0, 0.0, -8.0]);
@@ -205,13 +205,13 @@ fn yaw_rate_after_slide(torque: f64, handbrake: bool) -> Option<f32> {
 
 #[test]
 fn spin_assist_yaws_the_nose_back_toward_travel() {
-    let (Some(on), Some(off)) = (yaw_rate_after_slide(2000.0, false), yaw_rate_after_slide(0.0, false)) else { return };
+    let (Some(on), Some(off)) = (yaw_rate_after_slide(1.5, false), yaw_rate_after_slide(0.0, false)) else { return };
     assert!(on < off - 0.01, "a car sliding to its left (travel +x) is turned that way: {on} vs {off}");
 }
 
 #[test]
 fn spin_assist_is_suppressed_by_the_handbrake() {
-    let (Some(on), Some(off)) = (yaw_rate_after_slide(2000.0, true), yaw_rate_after_slide(0.0, true)) else { return };
+    let (Some(on), Some(off)) = (yaw_rate_after_slide(1.5, true), yaw_rate_after_slide(0.0, true)) else { return };
     assert!((on - off).abs() < 1e-3, "{on} vs {off}");
 }
 

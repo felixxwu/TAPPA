@@ -424,7 +424,8 @@ function build() {
   const barkTris = bark.geometry.index.count / 3;
   $("stats").textContent = `branches  ${branches.length}\nleaves    ${leaves.length}\ntris      ${barkTris + leafTris}\n  bark    ${barkTris}\n  leaves  ${leafTris}\nsize      ${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)} m\nbuild     ${(performance.now() - t0).toFixed(0)} ms` +
     (imp ? `\n\nstar      ${imp.n * 2} tris\n  sprites ${imp.n} × ${imp.W}×${imp.res} px` : "");
-  if (new URLSearchParams(location.search).get("atlas")) document.body.insertAdjacentHTML("beforeend", `<pre id="atlasOut">${starAtlas().toDataURL()}</pre>`); // read back by a headless export
+  const h = +new URLSearchParams(location.search).get("atlas");
+  if (h) document.body.insertAdjacentHTML("beforeend", `<pre id="atlasOut">${starAtlas(h > 1 ? h : 256).toDataURL()}</pre>`); // read back by a headless export
 }
 
 function resize() { const w = $("wrap").clientWidth, h = $("wrap").clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }

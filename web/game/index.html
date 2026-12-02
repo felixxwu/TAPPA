@@ -40,7 +40,7 @@ body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;whi
 <canvas id="view" style="display:block;margin:16px;image-rendering:pixelated"></canvas>
 <pre id="out">loading</pre>
 <script type="module">
-import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe, run_replay, run_game } from './viewer.js';
+import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe, run_replay, run_game, run_state } from './viewer.js';
 import { preload, serveFromCache } from './loader.js';
 
 // Where the built files live; the deploy script points this at the build-unique folder.
@@ -103,7 +103,8 @@ try {
   if (!crossOriginIsolated) throw new Error('not cross-origin isolated (needs COOP/COEP)');
   const assets = query.get('assets') || 'neutral';
   const levels = query.get('levels') || 'levels';
-  const playing = !name && !query.get('replay');
+  const state = query.get('state');
+  const playing = !name && !query.get('replay') && !state;
   if (!playing) boot.hidden = true;
   else {
     bootProgress({ total: 0, indeterminate: true });
@@ -129,9 +130,15 @@ try {
   await init();
   console.log('stage: pool');
   if (name === 'jolt_worker') await initThreadPool(Math.max(2, navigator.hardwareConcurrency || 2));
-  else if (!name && !query.get('replay')) await initThreadPool(Math.max(2, Math.min(4, navigator.hardwareConcurrency || 2)));
+  else if (playing) await initThreadPool(Math.max(2, Math.min(4, navigator.hardwareConcurrency || 2)));
   console.log('stage: run ' + name);
-  if (query.get('replay')) {
+  if (state) {
+    const view = document.getElementById('view');
+    view.style.cssText = 'display:block;position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain';
+    await run_state(assets, levels, state);
+    out.textContent = '';
+    console.log('stage: state drawn');
+  } else if (query.get('replay')) {
     const until = Number(query.get('until') || 0) || (query.get('full') ? 0 : 1800);
     const report = JSON.parse(await run_replay(assets, levels, query.get('label') || 'rust-game', until));
     window.__replay = report;

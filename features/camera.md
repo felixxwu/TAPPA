@@ -10,6 +10,14 @@ cycle.
 
 **Tests:** `tests/headless/test_camera_manager.gd`, `tests/headless/test_chase_camera_look.gd`, `tests/headless/test_chase_camera_aim.gd`, `tests/headless/test_chase_camera_fov.gd`, `tests/headless/test_chase_camera_ground.gd`, `tests/headless/test_chase_camera_shake.gd`, `tests/headless/test_photo_mode.gd`, `tests/headless/test_photo_mode_controls.gd`
 
+## Idle orbit (Rust)
+
+With the car left standing (`IDLE_SPEED_MPS`) and nothing pressed, the view fades into a slow circle round it
+(`game/src/shell/orbit.rs` → `IdleOrbit`, `level_idle_orbit_*` in `config/game.toml`). Any key, button, click,
+touch or stick push snaps straight back (`app/src/shell.rs` → `is_press`); a mouse move alone doesn't. It never
+runs while paused or during the shop orbit. While the window is unfocused (`Shell::set_away`) there is
+no wait, and regaining focus snaps back.
+
 ## Persistence & the settings page
 
 The chosen mode is **persisted** in the save profile under

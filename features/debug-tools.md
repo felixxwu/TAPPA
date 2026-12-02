@@ -168,3 +168,15 @@ keyboard + gamepad navigable" rule in `CLAUDE.md`.
 from the force readouts. `tests/headless/test_hud.gd` — the grip grid's 2x2 layout, H
 gate, corner mapping and cell formatting; `tests/headless/test_drivetrain.gd` —
 `grip_fraction` against the friction ellipse (and its zero-load guard).
+
+## Rust version
+
+**H** toggles `Game::debug_overlay` (handled in `app/src/shell.rs`): force arrows, the collision hull and ground tile borders with a see-through fill over the drawn ground (white near 24 m tiles, orange mid and magenta far chunks) (`game/src/debug_draw.rs`, drawn by `render/src/debug.rs`), the car body hidden, and the dev readouts with the per-tyre grip grid (`Shell::paint_debug`). In photo mode H still hides the legend.
+
+## Saved game state (look-only)
+
+Reproduces one frame (`crates/app/src/state.rs`): car, wheels, camera, spectators (including fallen), felled trees, parked cars, weather, brake lamp, cargo and tick. Ground and scenery are rebuilt from the level. Nothing keeps simulating; tyre marks, smoke and the HUD are not saved, and the fitted profile is not saved (only the car id).
+
+- Save: F9 in the game. Native writes `snapshots/<time>/state.json`; web posts it to the dev server (`tools/bench_collector.py`), which keeps it in `build/rust-web/state.json`. `--game-shot` also writes `state-<tick>.json` beside each PNG.
+- Draw natively: `viewer --state=path/state.json [--out=dir] [--size=WxH]` writes `state.png`.
+- Draw on web: `http://localhost:8080/?state=state.json` (any URL the server serves works).

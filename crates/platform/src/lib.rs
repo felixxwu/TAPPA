@@ -11,6 +11,7 @@ pub mod input;
 pub mod lifecycle;
 pub mod memory;
 pub mod window;
+pub mod worker_load;
 
 pub struct Workers;
 
@@ -20,7 +21,7 @@ impl Workers {
     pub fn spawn<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Job<T> {
         let (tx, rx) = channel();
         let run = move || {
-            let _ = tx.send(f());
+            let _ = worker_load::timed(|| tx.send(f()));
         };
         #[cfg(target_arch = "wasm32")]
         rayon::spawn(run);

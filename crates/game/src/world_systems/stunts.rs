@@ -1,4 +1,4 @@
-//! Money for risky driving: drifts, speed, jumps, trees passed close and spectators bowled over, paid once each one ends.
+//! Money for risky driving: drifts, reverse entries, speed, jumps, trees passed close and spectators bowled over, paid once each one ends.
 
 use config::Config;
 use std::collections::HashMap;
@@ -34,6 +34,7 @@ struct Tree {
 #[derive(Default)]
 pub struct Stunts {
     drift: Streak,
+    reverse: Streak,
     fast: Streak,
     jump: Streak,
     near: HashMap<u32, Tree>,
@@ -68,10 +69,20 @@ impl Stunts {
         let f = |k: &str| c.f64(k);
         let grounded = r.wheels_down >= 3;
         self.settled |= grounded;
-        let drifting = grounded && r.speed >= f("stunt_drift_min_speed_mps") && r.slip.abs() >= f("stunt_drift_min_angle_deg").to_radians();
+        let sliding = grounded && r.speed >= f("stunt_drift_min_speed_mps");
+        let angle = r.slip.abs().to_degrees();
+        let drifting = sliding && angle >= f("stunt_drift_min_angle_deg") && angle < 90.0;
+        // Travelling tail first but still sideways; dead straight is only reversing.
+        let backwards = sliding && angle >= 90.0 && angle <= f("stunt_reverse_max_angle_deg");
         let fast = r.speed >= f("stunt_fast_speed_mps");
         let jumping = self.settled && r.wheels_down == 0;
         let mut out = Vec::new();
+        // Pays only if the car gets its nose back in front without losing its speed, so a spin-out earns nothing.
+        if let Some(held) = self.reverse.step(dt, backwards, f("stunt_grace_s")) {
+            if held >= f("stunt_reverse_min_s") && sliding && angle < 90.0 {
+                out.push(Payout { label: "Reverse entry", money: (held * f("stunt_reverse_money_per_s")).round() as i64 });
+            }
+        }
         for (label, streak, on, per_s, min_s) in [
             ("Drift", &mut self.drift, drifting, f("stunt_drift_money_per_s"), f("stunt_min_s")),
             ("Speed", &mut self.fast, fast, f("stunt_fast_money_per_s"), f("stunt_min_s")),
@@ -102,9 +113,9 @@ impl Stunts {
         out
     }
 
-    /// A hit spoils the drift, the speed run and the trees close by; a jump survives, as every landing is a hit.
+    /// A hit spoils the drift, the reverse entry, the speed run and the trees close by; a jump survives, as every landing is a hit.
     pub fn hit(&mut self) {
-        (self.drift, self.fast) = Default::default();
+        (self.drift, self.reverse, self.fast) = Default::default();
         self.spoil_near();
     }
 
@@ -114,7 +125,7 @@ impl Stunts {
 
     /// The car was put somewhere else: nothing under way counts.
     pub fn reset(&mut self) {
-        (self.drift, self.fast, self.jump) = Default::default();
+        (self.drift, self.reverse, self.fast, self.jump) = Default::default();
         self.near.clear();
         self.bowled = 0;
         self.settled = false;

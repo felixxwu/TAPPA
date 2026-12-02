@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use synth::mix::{Command, Cue};
 
 fn library() -> Library {
-    let song = |id: &str, bpm: f64| Song { id: id.into(), bpm, segments: 4 };
+    let song = |id: &str, bpm: f64| Song { id: id.into(), bpm, segments: 4, title: id.into() };
     Library { songs: vec![song("a", 170.0), song("b", 160.0), song("m", 168.0), song("n", 150.0)], menu_pool: vec!["m".into(), "n".into()], rally_pool: vec!["a".into(), "b".into()] }
 }
 
@@ -341,4 +341,19 @@ fn the_game_publishes_its_engine_for_the_audio_thread() {
     let f = g.audio.take_engine_frame().unwrap();
     assert!(f.inputs.rpm > 0.0);
     assert!(g.audio.take_engine_frame().is_none());
+}
+
+#[test]
+fn the_title_changes_on_the_new_songs_first_beat_not_its_lead_in() {
+    let songs = ["a", "b"].map(|id| Song { id: id.into(), bpm: 120.0, segments: 4, title: id.into() }).to_vec();
+    let lib = Library { songs, menu_pool: vec![], rally_pool: vec![] };
+    let mut d = MusicDirector::new(lib, make_stream(1, "music", 0), 100.0, 1.0);
+    d.play_song("a");
+    d.play_song("b");
+    let first_beat = d.next_handoff;
+    let ctx = Context::default();
+    d.tick(first_beat - 1.0, ctx);
+    assert_eq!((d.current_song.as_str(), d.song_title()), ("b", Some("a")));
+    d.tick(first_beat, ctx);
+    assert_eq!(d.song_title(), Some("b"));
 }

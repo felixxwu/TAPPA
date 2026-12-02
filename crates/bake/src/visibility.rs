@@ -10,6 +10,8 @@ const SIDES: [f32; 3] = [-1.0, 0.0, 1.0];
 const SIDE_M: f32 = 3.0;
 const EYES: [f32; 2] = [1.2, 3.0];
 const NEAR: f32 = 0.3;
+// The ground hides trees as if it were this much lower, so a tree it only just covers is still drawn.
+const GROUND_SLACK_M: f32 = 0.5;
 const STAR_CARDS: usize = 6;
 const CHUNK: usize = 16;
 const SI: i64 = 256;
@@ -115,7 +117,7 @@ impl Ground {
         let mut g = vec![0.0; nx * nz];
         for z in 0..nz {
             for x in 0..nx {
-                g[z * nx + x] = height(b, (lo[0] + x as f32 * cell).min(hi[0]), (lo[1] + z as f32 * cell).min(hi[1]));
+                g[z * nx + x] = height(b, (lo[0] + x as f32 * cell).min(hi[0]), (lo[1] + z as f32 * cell).min(hi[1])) - GROUND_SLACK_M;
             }
         }
         let mut gr = Ground { lo, hi, nx, nz, g, chunks: Vec::new() };

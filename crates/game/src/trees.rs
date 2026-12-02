@@ -76,6 +76,17 @@ impl Felled {
         self.falling.retain(|r| r.t < r.dur);
     }
 
+    pub fn poses(&self) -> impl Iterator<Item = (u32, &Transform3D)> {
+        self.pose.iter().map(|(id, t)| (*id, t))
+    }
+
+    /// Replaces every felled tree with these, already at rest.
+    pub fn restore(&mut self, poses: Vec<(u32, Transform3D)>) {
+        self.pose = poses.into_iter().collect();
+        self.falling.clear();
+        self.rev += 1;
+    }
+
     pub fn pose(&self, id: u32) -> Option<&Transform3D> {
         self.pose.get(&id)
     }

@@ -58,6 +58,7 @@ pub struct DrivetrainConfig {
     pub tire_norm_floor: f64,
     pub low_speed_grip_boost_kmh: f64,
     pub low_speed_grip_boost_max: f64,
+    pub low_speed_grip_boost_rev_start: f64,
     pub wheel_roll_influence: f64,
     pub tire_slip_peak: f64,
     pub sliding_grip_ratio: f64,
@@ -103,6 +104,8 @@ impl DrivetrainConfig {
             tire_norm_floor: f("tire_norm_floor"),
             low_speed_grip_boost_kmh: f("low_speed_grip_boost_kmh"),
             low_speed_grip_boost_max: f("low_speed_grip_boost_max"),
+            // Godot dumps have no such key: ramp from zero revs.
+            low_speed_grip_boost_rev_start: config["low_speed_grip_boost_rev_start"].as_f64().unwrap_or(0.0),
             wheel_roll_influence: f("wheel_roll_influence"),
             tire_slip_peak: f("tire_slip_peak"),
             sliding_grip_ratio: f("sliding_grip_ratio"),
@@ -598,7 +601,7 @@ impl Drivetrain {
             return (0.0, 0.0);
         }
         let rev = self.engine.omega / self.engine.redline_omega();
-        let mu = c.mu * low_speed_grip_boost(cfg.low_speed_grip_boost_kmh, cfg.low_speed_grip_boost_max, ch.linear_velocity.length() as f64, rev);
+        let mu = c.mu * low_speed_grip_boost(cfg.low_speed_grip_boost_kmh, cfg.low_speed_grip_boost_max, ch.linear_velocity.length() as f64, rev, cfg.low_speed_grip_boost_rev_start);
         let scale = |v: f32| v / s as f32 * mu as f32 * c.n_force as f32 * grip_curve(c.slip_peak, c.slide_ratio, s) as f32;
         let (fx, fy) = (scale(sx), scale(sy));
         let mut f_long = fx as f64 / er;

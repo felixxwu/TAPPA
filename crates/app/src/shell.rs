@@ -5,13 +5,13 @@ use game::hud::banner::Banner;
 use game::hud::chrome;
 use game::hud::dial;
 use game::hud::live::{LiveHud, MapOut, SEEN_KEY};
-use game::hud::hud::{gear_text, Damage as HudDamage, Hud};
+use game::hud::hud::{boost_text, corner_index, gear_text, grip_color, grip_text, seed_text, Damage as HudDamage, Hud, GRIP_CORNERS};
 use game::input::remap::SETTING_KEY as BINDINGS_KEY;
 use game::pages::deliveries;
 use game::pages::npc_dialogue::{self, Dialogue, DialoguePage};
 use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::menus::{caret_visible, Effect, Menus};
-use game::shell::orbit::Orbit;
+use game::shell::orbit::{IdleOrbit, Orbit};
 use game::shell::photo::{pad_move, PhotoCamera, PhotoParams, STICK_DEADZONE};
 use game::pages::store;
 use game::world_systems::rallies;
@@ -105,9 +105,22 @@ pub struct Shell {
     portraits: Vec<(&'static str, Vec<u8>)>,
     portrait_up: Option<&'static str>,
     intro_cam: Option<IntroCam>,
+    idle: IdleOrbit,
     shop: Option<OpenShop>,
     service: Option<usize>,
     previews: Option<render::CarPreview>,
+}
+
+/// Slower than this the car counts as left standing.
+const IDLE_SPEED_MPS: f32 = 0.5;
+
+/// A key, button, click, touch or pushed stick; a resting mouse or drifting stick doesn't count.
+fn is_press(ev: &DeviceEvent) -> bool {
+    match ev {
+        DeviceEvent::MouseMove { .. } => false,
+        DeviceEvent::PadAxis { value, .. } => value.abs() >= STICK_DEADZONE,
+        _ => true,
+    }
 }
 
 /// The camera circling the start shop while the welcome plays and the shop's stock is open (`LevelView._start_orbit`).
@@ -169,6 +182,9 @@ struct Perf {
     /// Memory in use in MB, one value a second, oldest first.
     memory: VecDeque<f32>,
     memory_s: f32,
+    /// Each worker's working time in ms, one value a frame, and its total since the last text refresh.
+    workers: [VecDeque<f32>; platform::worker_load::MAX],
+    worker_ms: [f32; platform::worker_load::MAX],
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
@@ -186,6 +202,8 @@ struct PerfFeed {
     building: Option<usize>,
     trees_packed: usize,
     cover_tiles: usize,
+    /// Share of the last refresh each worker spent working, and how many there are.
+    workers: ([f32; platform::worker_load::MAX], usize),
 }
 
 impl Perf {
@@ -195,6 +213,7 @@ impl Perf {
     const BAR_MAX_PX: f32 = 80.0;
 
     const MEMORY_EVERY_S: f32 = 1.0;
+    const WORKER_BOX_PX: f32 = 40.0;
 
     fn push(history: &mut VecDeque<f32>, value: f32) {
         if history.len() == Self::BARS {
@@ -224,16 +243,23 @@ impl Perf {
     }
 
     /// One pixel-wide bar per value, standing on the bottom of the box whose top-left corner is `(x, y)`.
-    fn bars(history: &VecDeque<f32>, px_per_unit: f32, x: f32, y: f32) -> impl Iterator<Item = Rect> + '_ {
+    fn bars(history: &VecDeque<f32>, px_per_unit: f32, x: f32, y: f32, height: f32) -> impl Iterator<Item = Rect> + '_ {
         history.iter().enumerate().map(move |(i, v)| {
-            let h = (v * px_per_unit).round().clamp(1.0, Self::BAR_MAX_PX);
-            Rect::new(x + i as f32, y + Self::BAR_MAX_PX - h, 1.0, h)
+            let h = (v * px_per_unit).round().clamp(1.0, height);
+            Rect::new(x + i as f32, y + height - h, 1.0, h)
         })
     }
 
     fn tick(&mut self, dt: f32) {
         self.sample_memory(dt);
+        let (ms, count) = platform::worker_load::take();
+        for i in 0..count {
+            Self::push(&mut self.workers[i], ms[i]);
+            self.worker_ms[i] += ms[i];
+        }
+        self.feed.workers.1 = count;
         if self.page == PerfPage::Off {
+            self.worker_ms = Default::default();
             return;
         }
         self.accum += dt;
@@ -241,6 +267,7 @@ impl Perf {
         self.worst = self.worst.max(dt);
         if self.accum >= Self::REFRESH_S {
             let frame = (self.accum / self.count as f32, self.worst);
+            self.feed.workers.0 = std::mem::take(&mut self.worker_ms).map(|ms| ms / (self.accum * 1000.0));
             self.text = if self.page == PerfPage::Adaptive { adaptive_text() } else { perf_text(frame, &self.feed) };
             self.accum = 0.0;
             self.count = 0;
@@ -254,7 +281,7 @@ impl Perf {
             PerfPage::Stats => PerfPage::Adaptive,
             PerfPage::Adaptive => PerfPage::Off,
         };
-        *self = Perf { page, busy: std::mem::take(&mut self.busy), memory: std::mem::take(&mut self.memory), memory_s: self.memory_s, ..Perf::default() };
+        *self = Perf { page, busy: std::mem::take(&mut self.busy), memory: std::mem::take(&mut self.memory), memory_s: self.memory_s, workers: std::mem::take(&mut self.workers), ..Perf::default() };
     }
 }
 
@@ -276,6 +303,11 @@ fn perf_text((avg, worst): (f32, f32), f: &PerfFeed) -> String {
         Some(n) => format!("threads on  {n} chunks building"),
         None => "threads off".into(),
     });
+    let (busy, count) = f.workers;
+    if count > 0 {
+        let each: Vec<String> = busy[..count].iter().map(|b| format!("{:.0}%", b * 100.0)).collect();
+        lines.push(format!("workers busy {}", each.join("  ")));
+    }
     if let Some(g) = &f.gpu {
         lines.push(format!("trees {} drawn ({} packed)  tris {}", g.trees[0], f.trees_packed, kilo(g.trees[1])));
         lines.push(format!("cover {} tiles  {} tufts drawn  tris {}", f.cover_tiles, g.cover[0], kilo(g.cover[1])));
@@ -298,7 +330,7 @@ impl Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         let portraits = load_portraits(assets).await;
-        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), prompt: Default::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, shop: None, service: None, previews: None })
+        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), prompt: Default::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, idle: Default::default(), shop: None, service: None, previews: None })
     }
 
     /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
@@ -342,7 +374,7 @@ impl Shell {
     /// Hands the perf page its numbers; a `None` read-back keeps the last one.
     pub fn feed_perf(&mut self, gpu: Option<FrameStats>, building: Option<usize>, (trees_packed, cover_tiles): (usize, usize)) {
         let gpu = gpu.or(self.perf.feed.gpu);
-        self.perf.feed = PerfFeed { gpu, building, trees_packed, cover_tiles };
+        self.perf.feed = PerfFeed { gpu, building, trees_packed, cover_tiles, workers: self.perf.feed.workers };
     }
 
     /// Hands the histogram one frame's working time, not counting the wait for the screen.
@@ -425,6 +457,9 @@ impl Shell {
 
     /// Esc, Start and Backspace/East go back or open the menu; arrows, WASD, D-pad, stick, Enter, Space and A move and press; the mouse and touch click, drag and tap.
     pub fn input(&mut self, ev: &DeviceEvent, game: &mut Game) {
+        if is_press(ev) {
+            self.idle.reset();
+        }
         if self.loading.is_some() {
             return;
         }
@@ -502,6 +537,10 @@ impl Shell {
             }
         }
         let fx = match ev {
+            DeviceEvent::Key { code, pressed: true } if code == "KeyH" => {
+                game.debug_overlay = !game.debug_overlay;
+                vec![]
+            }
             DeviceEvent::Key { code, pressed: true } if code == "KeyP" => {
                 self.perf.cycle();
                 vec![]
@@ -549,10 +588,10 @@ impl Shell {
             },
             _ if is_toggle(ev) && self.menus.store_up() && self.shop.is_some() => {
                 self.menus.close();
-                if let Some(s) = &mut self.shop {
+                if let Some(s) = self.shop.as_mut().filter(|s| !s.remote) {
                     s.paused = true;
+                    self.open_pause(game);
                 }
-                self.open_pause(game);
                 return;
             }
             _ if is_toggle(ev) && self.menus.service_up() => {
@@ -707,7 +746,7 @@ impl Shell {
         game.paused = self.menus.is_open();
     }
 
-    /// Once the stock page is gone: with no car (or Esc during the first drive's shopping) it comes back, as in Godot; otherwise the shop is done, and a car bought from the map is driven or the car is put back at the shop.
+    /// Once the stock page is gone: with no car (or Esc during the first drive's shopping) it comes back, as in Godot; otherwise the shop is done: one picked on the map leaves the map showing (driving any car just bought), else the car is put back at the shop.
     fn shop_step(&mut self, game: &mut Game) {
         let Some(s) = &mut self.shop else { return };
         if self.menus.is_open() {
@@ -938,14 +977,27 @@ impl Shell {
         }
     }
 
-    /// The renderer's eye while photo mode is up (`Some(Some)`), and one `Some(None)` when it ends so the game camera returns.
-    pub fn photo_eye(&mut self, clip: [f32; 2]) -> Option<Option<[f32; 15]>> {
+    pub fn set_away(&mut self, away: bool) {
+        self.idle.set_away(away);
+    }
+
+    /// The renderer's eye while photo mode is up (`Some(Some)`), or an orbit is running, and one `Some(None)` when it ends so the game camera returns.
+    pub fn photo_eye(&mut self, game: &Game, clip: [f32; 2]) -> Option<Option<[f32; 15]>> {
         let Some(p) = &self.photo else {
-            let Some(c) = &self.intro_cam else { return std::mem::take(&mut self.eye_set).then_some(None) };
+            let now = platform::now_ms() / 1000.0;
+            let car = &game.car.vehicle;
+            let parked = self.loading.is_none() && !game.paused && self.intro_cam.is_none() && car.linear_velocity.length() < IDLE_SPEED_MPS;
+            let idle = match game.view().filter(|_| parked) {
+                Some(v) => self.idle.step(&game.config, car.transform.origin, &v, now).map(|t| (t, v.fov as f32)),
+                None => {
+                    self.idle.reset();
+                    None
+                }
+            };
+            let Some((t, fov)) = self.intro_cam.as_ref().map(|c| (c.orbit.transform(now), c.fov)).or(idle) else { return std::mem::take(&mut self.eye_set).then_some(None) };
             self.eye_set = true;
-            let t = c.orbit.transform(platform::now_ms() / 1000.0);
             let (b, o) = (|i| t.basis.column(i), t.origin);
-            return Some(Some([b(0).x, b(0).y, b(0).z, b(1).x, b(1).y, b(1).z, b(2).x, b(2).y, b(2).z, o.x, o.y, o.z, c.fov, clip[0], clip[1]]));
+            return Some(Some([b(0).x, b(0).y, b(0).z, b(1).x, b(1).y, b(1).z, b(2).x, b(2).y, b(2).z, o.x, o.y, o.z, fov, clip[0], clip[1]]));
         };
         self.eye_set = true;
         let (t, o) = (p.cam.transform(), p.cam.position);
@@ -1103,6 +1155,13 @@ impl Shell {
             }
         }
         self.paint_caret(seconds);
+        if let Some(g) = game.filter(|_| self.menus.pause_up()) {
+            if let Some(title) = g.audio.music.song_title() {
+                let w = self.font.width(title, 1);
+                let y = start[1] + safe[1] - self.font.height(1) - 8.0;
+                self.list.shadowed_text(&self.font, title, (start[0] + (safe[0] - w) / 2.0).round(), y.round(), 1, ui::theme::INK);
+            }
+        }
         if self.touch.active && self.photo.as_ref().is_some_and(|p| p.shot == Shot::Idle) {
             let from = self.list.quads.len();
             chrome::paint_photo_buttons(safe, &self.font, &mut self.list);
@@ -1131,10 +1190,19 @@ impl Shell {
                 self.list.shadowed_text(&self.font, line, 4.0, 4.0 + i as f32 * step, 1, ui::theme::GREEN);
             }
             let mut top = (8.0 + self.perf.text.lines().count() as f32 * step).round();
+            let (x, mut y) = (8.0 + Perf::BARS as f32, top);
+            for (i, history) in self.perf.workers[..self.perf.feed.workers.1].iter().enumerate() {
+                self.list.solid(Rect::new(x, y, Perf::BARS as f32, Perf::WORKER_BOX_PX), [0.0, 0.0, 0.0, 0.6]);
+                for bar in Perf::bars(history, Perf::PX_PER_MS, x, y, Perf::WORKER_BOX_PX) {
+                    self.list.solid(bar, ui::theme::GREEN);
+                }
+                self.list.shadowed_text(&self.font, &format!("worker {}", i + 1), x + 2.0, y, 1, ui::theme::GREEN);
+                y += Perf::WORKER_BOX_PX + 4.0;
+            }
             let label = self.perf.memory.back().map(|mb| format!("memory {mb:.0} MB"));
             for (history, scale, label) in [(&self.perf.busy, Perf::PX_PER_MS, None), (&self.perf.memory, self.perf.memory_scale(), label)] {
                 self.list.solid(Rect::new(4.0, top, Perf::BARS as f32, Perf::BAR_MAX_PX), [0.0, 0.0, 0.0, 0.6]);
-                for bar in Perf::bars(history, scale, 4.0, top) {
+                for bar in Perf::bars(history, scale, 4.0, top, Perf::BAR_MAX_PX) {
                     self.list.solid(bar, ui::theme::GREEN);
                 }
                 top += Perf::BAR_MAX_PX + 4.0;
@@ -1187,6 +1255,34 @@ impl Shell {
         self.signs_key = Some(key);
     }
 
+    /// The debug view's numbers, top left: car readouts, then each tyre's share of its grip in the car's plan view.
+    fn paint_debug(&mut self, game: &Game) {
+        let (d, e) = (&game.car.drivetrain, &game.car.drivetrain.engine);
+        let step = self.font.height(1) + ui::theme::LINE_SPACING;
+        let lines = [
+            format!("{} km/h", (game.car.vehicle.linear_velocity.length() * 3.6).round()),
+            gear_text(e.gear),
+            format!("{} rpm", e.rpm().round()),
+            boost_text(e.config.has_forced_induction(), e.boost_reading() as f32),
+            seed_text(game.config.f64("track_seed") as i64),
+        ];
+        let mut y = 8.0;
+        for line in &lines {
+            self.list.shadowed_text(&self.font, line, 8.0, y, 1, ui::theme::INK);
+            y += step;
+        }
+        let mut grip = [-1.0f32; 4];
+        let t = &game.car.vehicle.transform;
+        for &i in d.live_contacts() {
+            let local_x = (d.contacts[i].cp - t.origin).dot(t.basis.column(0));
+            grip[corner_index(d.specs[i].use_as_traction, local_x)] = d.wheel_grip_usage(i) as f32;
+        }
+        for (i, &fraction) in grip.iter().enumerate() {
+            let at = [8.0 + (i % 2) as f32 * 100.0, y + (i / 2) as f32 * step];
+            self.list.shadowed_text(&self.font, &grip_text(GRIP_CORNERS[i], fraction), at[0], at[1], 1, grip_color(fraction));
+        }
+    }
+
     fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
         let e = &game.car.drivetrain.engine;
         let redline = e.config.redline_rpm as f32;
@@ -1214,6 +1310,9 @@ impl Shell {
             self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [1.0, 0.15, 0.1, self.hud.impact_flash]);
         }
         self.hud.dial.paint([r[0], r[1]], &self.font, seconds, &mut self.list);
+        if game.debug_overlay {
+            self.paint_debug(game);
+        }
         if !self.hud.cooling_text.is_empty() {
             let w = self.font.width(&self.hud.cooling_text, 1);
             self.list.shadowed_text(&self.font, &self.hud.cooling_text, (r[0] + dial::SIZE - w).round(), r[1] - self.font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
@@ -1244,10 +1343,11 @@ impl Shell {
         let clear = self.talk.is_none() && self.photo.is_none() && !self.menus.is_open() && !live.page.open && !self.banner.is_showing();
         self.prompt.tick(prompt.filter(|_| clear), dt);
         self.prompt.paint(screen, &self.font, &mut self.list);
+        if !self.menus.is_open() || (self.shop.is_some() && live.page.open) {
+            live.paint(game, screen, &self.font, &mut self.list);
+        }
         if self.menus.is_open() {
             chrome::paint_money(screen, game.profile.money, &self.font, &mut self.list);
-        } else {
-            live.paint(game, screen, &self.font, &mut self.list);
         }
         if !covered {
             self.touch.paint(&self.font, &mut self.list);
@@ -1350,7 +1450,7 @@ pub fn window_to_logical(p: [f32; 2], window: (u32, u32), screen: [f32; 2]) -> [
     [p[0] * screen[0] / window.0.max(1) as f32, p[1] * screen[1] / window.1.max(1) as f32]
 }
 
-/// Whether the shop comes back once its page is gone: always with no car, and after Resume from Esc while shopping in the first drive. From the map, Resume goes back to driving.
+/// Whether the shop comes back once its page is gone: always with no car, and after Resume from Esc while shopping in the first drive. A shop picked on the map closes back to the map under it.
 fn reopens_shop(no_car: bool, s: &OpenShop, on_drive: bool) -> bool {
     no_car || (s.paused && !s.remote && on_drive)
 }
@@ -1359,7 +1459,7 @@ fn reopens_shop(no_car: bool, s: &OpenShop, on_drive: bool) -> bool {
 mod tests {
 
     #[test]
-    fn resume_leaves_a_shop_opened_from_the_map_unless_there_is_no_car() {
+    fn a_shop_opened_from_the_map_is_not_reopened_unless_there_is_no_car() {
         for on_drive in [false, true] {
             for swap in [None, Some("car".to_string())] {
                 let s = OpenShop { i: 0, remote: true, paused: true, swap };
@@ -1436,12 +1536,12 @@ mod tests {
         for i in 0..Perf::BARS + 5 {
             p.push_busy(if i == Perf::BARS + 4 { 10.0 } else { 1.0 });
         }
-        let bars: Vec<Rect> = Perf::bars(&p.busy, 1.0, 0.0, 0.0).collect();
+        let bars: Vec<Rect> = Perf::bars(&p.busy, 1.0, 0.0, 0.0, Perf::BAR_MAX_PX).collect();
         assert_eq!(bars.len(), Perf::BARS);
         assert!(bars.iter().enumerate().all(|(i, b)| b.x == i as f32 && b.w == 1.0 && b.y + b.h == Perf::BAR_MAX_PX));
         assert!(bars[Perf::BARS - 1].h > bars[0].h);
         p.push_busy(1e6);
-        assert_eq!(Perf::bars(&p.busy, 1.0, 0.0, 0.0).last().unwrap().h, Perf::BAR_MAX_PX);
+        assert_eq!(Perf::bars(&p.busy, 1.0, 0.0, 0.0, Perf::BAR_MAX_PX).last().unwrap().h, Perf::BAR_MAX_PX);
         p.cycle();
         assert_eq!(p.busy.len(), Perf::BARS, "changing page keeps the history");
     }
@@ -1455,13 +1555,13 @@ mod tests {
         p.sample_memory(Perf::MEMORY_EVERY_S);
         assert_eq!(p.memory.len(), 2);
         p.memory = [10.0, 40.0].into();
-        let bars: Vec<Rect> = Perf::bars(&p.memory, p.memory_scale(), 0.0, 0.0).collect();
+        let bars: Vec<Rect> = Perf::bars(&p.memory, p.memory_scale(), 0.0, 0.0, Perf::BAR_MAX_PX).collect();
         assert!(bars[0].h < bars[1].h && bars[1].h == Perf::BAR_MAX_PX);
     }
 
     #[test]
     fn perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands() {
-        let mut f = PerfFeed { gpu: None, building: None, trees_packed: 40, cover_tiles: 6 };
+        let mut f = PerfFeed { gpu: None, building: None, trees_packed: 40, cover_tiles: 6, workers: Default::default() };
         let before = perf_text((0.01, 0.02), &f);
         assert_eq!(before, "100 fps  avg 10.0 ms  worst 20.0 ms\nthreads off");
         f.gpu = Some(FrameStats { draws: 12, drew: 7, tris: 25_000, objects: 300, trees: [30, 900], cover: [200, 2400] });

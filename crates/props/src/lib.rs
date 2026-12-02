@@ -14,7 +14,10 @@ const NET_CELL_M: f32 = 40.0;
 const NET_DRAW_M: f32 = 60.0;
 const POST_COL: [f32; 3] = [0.42, 0.36, 0.28];
 const NET_COL: [f32; 3] = [0.36, 0.37, 0.36];
-const HEDGE_COLS: [[f32; 3]; 7] = [[0.12, 0.19, 0.08], [0.20, 0.30, 0.14], [0.32, 0.46, 0.20], [0.32, 0.46, 0.20], [0.32, 0.46, 0.20], [0.20, 0.30, 0.14], [0.12, 0.19, 0.08]];
+// The big leafy bush's leaf size and its colours darkened 30%.
+const HEDGE_BASE: [f32; 3] = [0.294, 0.368, 0.197];
+const HEDGE_TIP: [f32; 3] = [0.379, 0.456, 0.253];
+const HEDGE_LEAVES_PER_M: f32 = 4.0;
 const LOG_SIDES: usize = 12;
 const LOG_SEGMENTS: usize = 8;
 const BARK: [f32; 3] = [0.42, 0.36, 0.30];
@@ -35,7 +38,7 @@ pub enum Surface {
 }
 
 
-/// `extra` is (1 on a cut log end, log radius, height above the pile's ground), read by the bark pattern only.
+/// `extra` is (1 on a cut log end, log radius, height above the pile's ground) on logs, and (leaves per metre, height above ground, 0) on hedges.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub struct PropVertex {
@@ -180,7 +183,7 @@ impl Fences<'_> {
         }
         line.push(*pts.last().unwrap());
         let last = line.len() - 1;
-        let mut rings: Vec<[(Vec3, [f32; 3]); 7]> = Vec::new();
+        let mut rings: Vec<[(Vec3, [f32; 3], f32); 7]> = Vec::new();
         for i in 0..line.len() {
             let dir = (line[(i + 1).min(last)] - line[i.saturating_sub(1)]).normalize_or_zero();
             let side = Vec2::new(dir.y, -dir.x);
@@ -206,7 +209,9 @@ impl Fences<'_> {
             ];
             rings.push(std::array::from_fn(|j| {
                 let o = side * offs[j][0];
-                (Vec3::new(p.x + o.x, y + offs[j][1], p.y + o.y), shade(HEDGE_COLS[j], 1.0 + (h - 0.5) * 0.16))
+                let up = (offs[j][1] / height).min(1.0) * 0.8;
+                let col = std::array::from_fn(|c| HEDGE_BASE[c] + (HEDGE_TIP[c] - HEDGE_BASE[c]) * up);
+                (Vec3::new(p.x + o.x, y + offs[j][1], p.y + o.y), shade(col, 1.0 + (h - 0.5) * 0.16), offs[j][1] - 0.1)
             }));
         }
         for i in 0..last {
@@ -221,7 +226,7 @@ impl Fences<'_> {
                 let uv = [[u0, v0], [u0 + 1.0, v0], [u0 + 1.0, v0 + 1.0], [u0, v0 + 1.0]];
                 let corner = [a0, a1, b1, b0];
                 for k in [0, 1, 2, 0, 2, 3] {
-                    out.push(vertex(corner[k].0, uv[k], corner[k].1));
+                    out.push(hedge_vertex(corner[k], corner[k].1, uv[k]));
                 }
             }
         }
@@ -232,10 +237,17 @@ impl Fences<'_> {
             let r = &rings[end];
             let out = self.solid.entry(cell(line[end], FENCE_CHUNK_M)).or_default();
             for j in [[0, 1, 5, 6], [1, 2, 4, 5], [2, 3, 3, 4]] {
-                quad(out, [r[j[0]].0, r[j[1]].0, r[j[2]].0, r[j[3]].0], r[j[1]].1, [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]);
+                let uv = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
+                for k in [0, 1, 2, 0, 2, 3] {
+                    out.push(hedge_vertex(r[j[k]], r[j[1]].1, uv[k]));
+                }
             }
         }
     }
+}
+
+fn hedge_vertex((p, _, up): (Vec3, [f32; 3], f32), col: [f32; 3], uv: [f32; 2]) -> PropVertex {
+    PropVertex { extra: [HEDGE_LEAVES_PER_M, up, 0.0], ..vertex(p, uv, col) }
 }
 
 /// The level's `fences` ({kind, pts} as (x, z) lists), standing on `height` and leaving out spans for which `clear` says a road is near. Solid parts are merged per 250 m, netting per 40 m.
@@ -374,7 +386,7 @@ pub fn log_pile(seed: i64, tapered: bool, rows: i32, base: i32, length: f32, r: 
     out
 }
 
-/// The leaf noise the fences and hedges are drawn with, as LevelFences._leaf_texture.
+/// The leaf noise the fence posts are drawn with, as LevelFences._leaf_texture.
 pub fn leaf_pixels() -> Vec<u8> {
     let mut px = Vec::new();
     for y in 0..32 {

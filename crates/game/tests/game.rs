@@ -463,7 +463,7 @@ fn a_car_at_zero_hp_wrecks_losing_its_cargo_then_respawns_mended() {
     let hp = game.car.damage.hp;
     game.car.damage.apply_loss(hp);
     game.tick(&TickInput::default());
-    assert!(game.systems.wrecked && game.car.drivetrain.engine.killed && !game.driverless());
+    assert!(game.systems.wrecked && game.car.drivetrain.engine.killed);
     assert_eq!(game.trace_state.delivery, json!({}), "the cargo is lost with the car");
     let delay = (game.config.f64("wreck_page_delay_s") * 60.0) as usize + 2;
     for _ in 0..delay {

@@ -417,11 +417,11 @@ fn smooth(a: f32, b: f32, x: f32) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::hud::minimap::Minimap;
 
-    fn blank() -> MapData {
+    pub(crate) fn blank() -> MapData {
         MapData { size_m: 1000.0, cover: vec![], cover_grid: 0, palette: vec![GROUND; 256], biome: vec![], trees: vec![], patches: vec![], fences: vec![], chains: vec![([[0.0, 0.0], [0.0, -200.0]].to_vec(), true, 4.0)], buildings: vec![], log_piles: vec![], teleports: vec![], shops: vec![] }
     }
 

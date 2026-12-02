@@ -16,6 +16,7 @@ The island's coins, rings, found cars and rest stops were deleted with the islan
 **Source:** `crates/game/src/world_systems/stunts.rs` (`Stunts`), fed by `world_systems/mod.rs` `tick_stunts` at the end of each car tick; trees come from `physics` `Trees::standing_near`. **Tests:** `crates/game/tests/stunts.rs`, `level_scene.rs`, `crates/physics/tests/trees.rs`. Tuning: `stunt_*` in `config/game.toml`. Brought back from the island's `LootDirector.stunt_step` (git `f9a14e90^`).
 
 - **Drift, Speed, Jump** are streaks (slip angle with three wheels down; holding a speed; all four wheels off the ground). Each pays seconds x rate once it has been off for `stunt_grace_s`, if it lasted long enough.
+- **Reverse entry:** the biggest rate. A streak travelling tail first (slip 90° to `stunt_reverse_max_angle_deg`, so straight reversing doesn't count), paid only if the car ends it nose first and still at drift speed.
 - **Near miss:** a standing tree that came within `stunt_near_miss_radius_m` of the car's side (`Game::half_width`, the car taken as a circle) pays once it is behind, more the closer it came.
 - **Bowling:** each spectator the car knocks down is worth `stunt_bowling_money`; a run of hits pays as one once `stunt_grace_s` passes without another (`Spectators::tick` counts them, `WorldSystems::knocked`).
 - Impact damage spoils everything but a jump and bowling (every landing is a hit); felling a tree spoils the near misses; being placed (reset, teleport, respawn, car swap: `suppress_impact_frames`) clears everything. A wrecked car earns nothing.

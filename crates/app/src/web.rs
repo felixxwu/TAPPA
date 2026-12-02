@@ -78,3 +78,30 @@ pub async fn run_replay(assets: String, levels: String, label: String, until: u3
     let _ = platform::post("/bench", report.clone()).await;
     Ok(report)
 }
+
+/// `?state=<url>`: draws a saved state on `<canvas id="view">` and holds it.
+#[wasm_bindgen]
+pub async fn run_state(assets: String, levels: String, url: String) -> Result<(), JsValue> {
+    use crate::game_loop::GameFiles;
+    use crate::viewer::Paths;
+    let err = |e: String| JsValue::from_str(&e);
+    let canvas: web_sys::HtmlCanvasElement = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id("view"))
+        .ok_or_else(|| err("no <canvas id=view>".into()))?
+        .dyn_into()
+        .map_err(|_| err("#view isn't a canvas".into()))?;
+    let (gpu, surface) = render::Gpu::with_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())).await.map_err(err)?;
+    let files = GameFiles { rec: "hafren.rec".into(), car_setup: "car_setup.json".into(), levels: levels.clone(), car: None };
+    let (mut world, game) = crate::state::load(&gpu, &Paths { assets, levels }, &files, &url, (0, 0)).await.map_err(err)?;
+    canvas.set_width(world.size.0);
+    canvas.set_height(world.size.1);
+    let format = render::present::configure(&gpu.adapter, &gpu.device, &surface, world.size.0, world.size.1);
+    let present = render::present::Present::new(&gpu.device, world.renderer.color_view(), format);
+    world.settle_game(&gpu, &game);
+    for _ in 0..3 {
+        crate::present::frame(&gpu, &mut world, Some(&game), Some((&present, &surface)), 0.0, &mut |_| {});
+        platform::next_frame().await;
+    }
+    Ok(())
+}

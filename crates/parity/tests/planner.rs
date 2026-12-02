@@ -42,7 +42,7 @@ fn a_car_at_rest_wants_exactly_the_tiles_within_reach() {
 #[test]
 fn a_moving_car_also_wants_the_corridor_ahead_with_rising_eta() {
     let p = Planner::new(PlanSettings::default());
-    let (here, vel) = ([0.0, 0.0], [30.0, 0.0]);
+    let (here, vel) = ([0.0, 0.0], [100.0, 0.0]);
     let wanted = p.wanted_near_tiles(here, vel);
     let rest = p.wanted_near_tiles(here, [0.0, 0.0]);
     let ahead: Vec<Coord> = wanted.keys().filter(|t| !rest.contains_key(*t)).copied().collect();

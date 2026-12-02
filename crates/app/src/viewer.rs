@@ -7,6 +7,7 @@ use assets::camera::{self, CameraPath};
 use assets::scene::Scene;
 use assets::texture::Texture;
 use glam::{Mat4, Vec3};
+use render::batches::SHEET_LEVELS;
 use render::car::{CarSource, Shadow, WheelSpec};
 use render::params::{self, Look};
 use render::post::Grade;
@@ -96,6 +97,14 @@ fn tree_source(kind: &str) -> String {
     }
 }
 
+/// The 512 px tall sheet to draw; the Welsh species' originals are half that, so they have a second render.
+fn sheet_source(kind: &str) -> String {
+    match kind.strip_prefix("levels/trees/") {
+        Some(name) => format!("tools/levels/trees/512/{name}"),
+        None => tree_source(kind),
+    }
+}
+
 pub async fn load(paths: &Paths) -> Result<Inputs, String> {
     load_car_as(paths, None).await
 }
@@ -138,12 +147,12 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     let sky = tex(SKY, sky_raw)?;
     let car_id = car.unwrap_or(&path.car);
     let (scene_bytes, tree_raw) = (car_scene?, {
-        let tree_paths: Vec<String> = bake.tree_kinds.iter().map(|k| format!("{a}/{}.tapn", tree_source(k))).collect();
+        let tree_paths: Vec<String> = bake.tree_kinds.iter().map(|k| format!("{a}/{}.tapn", sheet_source(k))).collect();
         platform::load_many(&tree_paths).await
     });
     let mut sheets = Vec::new();
     for (kind, raw) in bake.tree_kinds.iter().zip(tree_raw) {
-        sheets.push(tex(&tree_source(kind), raw)?);
+        sheets.push(tex(&sheet_source(kind), raw)?);
     }
     let car = load_car(a, car_id, &scene_bytes).await?;
     let mut props = props_from(crowd_raw, &json, &bake_raw);
@@ -419,25 +428,64 @@ fn tree_tint(kind: &str) -> [f32; 3] {
     }
 }
 
-/// The tree sheets share one array texture, so each is stretched to the tallest and padded clear to the widest.
-fn padded_sheets(sheets: &[Texture]) -> (Vec<Texture>, Vec<f32>) {
-    let w = sheets.iter().map(|t| t.width).max().unwrap_or(1).max(1);
-    let h = sheets.iter().map(|t| t.height).max().unwrap_or(1).max(1);
-    let mut out = Vec::new();
-    let mut scales = Vec::new();
-    for t in sheets {
-        let mut px = vec![0u8; (w * h * 4) as usize];
+/// The tree sheets share one array texture, so each is stretched to the tallest, padded clear to the widest, and shrunk to every level.
+fn padded_sheets(sheets: &[Texture]) -> (Vec<[Texture; SHEET_LEVELS]>, Vec<f32>) {
+    let size = |t: &Texture| (t.width as usize, t.height as usize);
+    // Multiples of the smallest level's shrink, so every level is exactly half the one above.
+    let step = 1 << (SHEET_LEVELS - 1);
+    let h = sheets.iter().map(|t| size(t).1).max().unwrap_or(step).next_multiple_of(step);
+    let w = sheets.iter().map(|t| size(t).0).max().unwrap_or(step).next_multiple_of(step);
+    let out = sheets.iter().map(|t| {
+        let (tw, th) = size(t);
+        let mut px = vec![0u8; w * h * 4];
         for y in 0..h {
-            let sy = y * t.height / h;
-            let src = (sy * t.width * 4) as usize;
-            let dst = (y * w * 4) as usize;
-            let n = (t.width * 4) as usize;
-            px[dst..dst + n].copy_from_slice(&t.pixels[src..src + n]);
+            let src = y * th / h * tw * 4;
+            px[y * w * 4..][..tw * 4].copy_from_slice(&t.pixels[src..src + tw * 4]);
         }
-        out.push(Texture::rgba8(&t.source, w, h, px));
-        scales.push(t.width as f32 / w as f32);
+        let covered = px.chunks(4).filter(|p| p[3] >= 128).count() as f32 / (w * h) as f32;
+        let mut shrunk = px.clone();
+        std::array::from_fn(|n| {
+            let (w, h) = (w >> n, h >> n);
+            if n > 0 {
+                shrunk = halved(&shrunk, w, h);
+                px = shrunk.clone();
+                keep_coverage(&mut px, covered);
+            }
+            Texture::rgba8(&t.source, w as _, h as _, px.clone())
+        })
+    });
+    (out.collect(), sheets.iter().map(|t| size(t).0 as f32 / w as f32).collect())
+}
+
+/// Averages 2x2 blocks down to `w` x `h`, weighting colour by alpha so clear texels don't darken the edges.
+fn halved(src: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let at = |dx: usize, dy: usize| &src[((y * 2 + dy) * w * 2 + x * 2 + dx) * 4..][..4];
+            let block = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+            let alpha: u32 = block.iter().map(|p| p[3] as u32).sum();
+            for c in 0..3 {
+                out.push((block.iter().map(|p| p[c] as u32 * p[3] as u32).sum::<u32>() / alpha.max(1)) as u8);
+            }
+            out.push((alpha / 4) as u8);
+        }
     }
-    (out, scales)
+    out
+}
+
+/// Trees are cut out at half alpha, so a shrunk sheet makes its most opaque texels solid until as much is covered as at full size.
+fn keep_coverage(px: &mut [u8], covered: f32) {
+    let mut counts = [0usize; 256];
+    px.chunks(4).for_each(|p| counts[p[3] as usize] += 1);
+    let wanted = (covered * (px.len() / 4) as f32).round() as usize;
+    let (mut cut, mut solid) = (256, 0);
+    // Takes the next alpha down only while that lands nearer the wanted count.
+    while cut > 1 && solid + counts[cut - 1] / 2 < wanted {
+        cut -= 1;
+        solid += counts[cut];
+    }
+    px.chunks_mut(4).for_each(|p| p[3] = if p[3] as usize >= cut { 255 } else { 0 });
 }
 
 /// One mesh per ground-cover layer, plus a simpler far one for bushes, built from the level's recipes; keyed as the cover layers are.
@@ -635,7 +683,7 @@ impl Layout {
 }
 
 /// How many chunks of each ground level (near to horizon) fit on the GPU at once.
-const TERRAIN_SLOTS: [u32; 4] = [61, 25, 309, 45];
+const TERRAIN_SLOTS: [u32; 4] = [210, 85, 309, 90];
 
 /// Vertices along one side of a ground chunk of `level`.
 fn ground_n(level: usize) -> usize {
@@ -678,9 +726,7 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
     textures.push(frame);
     textures.push(atlas);
     textures.push(inp.ground_ao.clone());
-    let first_sheet = textures.len();
     let (sheets, scales) = padded_sheets(&inp.sheets);
-    textures.extend(sheets);
     a.material = Material {
         params: params::table(&Look {
             frame_size_m: inp.bake.size as f32,
@@ -692,7 +738,7 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
             trees: inp.bake.tree_kinds.iter().zip(&scales).map(|(k, s)| (tree_tint(k), *s)).collect(),
         }),
         slots: [Some(0), Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)],
-        layers: (first_sheet..textures.len()).collect(),
+        layers: sheets,
     };
     a.textures = textures;
     let vertex_counts = a.terrain.iter().map(|t| t.vertex_count as usize).collect();
@@ -732,6 +778,9 @@ pub struct World {
     pub cam: Option<String>,
     /// Free camera for shots (`--eye`): 15 floats (transform, fov, near, far) used instead of the game's.
     pub eye: Option<[f32; 15]>,
+    /// A loaded state file's values, drawn in place of the game's.
+    pub frozen: Option<crate::state::Frozen>,
+    last_camera: [f32; 15],
     wheels: Vec<([f32; 3], f32, f32)>,
     game_fx: Option<(i64, [f32; 12])>,
     fx_swaps: u32,
@@ -772,7 +821,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, wheels, game_fx: None, fx_swaps: 0, felled_rev: 0, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0, cargo_id: String::new() })
+        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, felled_rev: 0, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0, cargo_id: String::new() })
     }
 
     /// Draws `car` from now on instead of the car the world was built with.
@@ -1089,6 +1138,7 @@ impl World {
         } else if let Some(mode) = &self.cam {
             f[..12].copy_from_slice(&car_cam(&game_pose(&game.car.vehicle.transform), mode));
         }
+        self.last_camera = f;
         let aspect = self.size.0 as f32 / self.size.1 as f32;
         let (cam, eye) = camera_at(&f, aspect, self.renderer.batch_count());
         let row = self.tree_row(eye, game.streamer.as_ref().map(|s| &s.terrain.bake));
@@ -1120,9 +1170,51 @@ impl World {
             self.renderer.set_crowd(&rows);
         }
         self.renderer.set_stock_hidden(&game.systems.yard.hidden());
-        params::set_time(&mut self.params, seconds);
+        if let Some(frozen) = &self.frozen {
+            self.renderer.set_crowd(&frozen.crowd);
+            self.renderer.set_stock_hidden(&frozen.yard_hidden);
+        }
+        if let Some(car) = self.renderer.car_mut() {
+            car.body_hidden = game.debug_overlay;
+        }
+        let shapes = game.debug_overlay.then(|| {
+            let mut lines = game::debug_draw::arrows(&game.car);
+            let mut triangles = Vec::new();
+            if let Some(streamer) = &game.streamer {
+                triangles = game::debug_draw::tile_fills(&game.car, streamer);
+                lines.extend(game::debug_draw::tile_borders(&game.car, streamer));
+            }
+            triangles.extend(game::debug_draw::hull(&game.car));
+            (triangles, lines)
+        });
+        self.renderer.set_debug(shapes.as_ref().map(|(t, l)| (&t[..], &l[..])));
+        params::set_time(&mut self.params, self.frozen.as_ref().map_or(seconds, |f| f.seconds));
         self.renderer.set_params(&self.params);
         self.renderer.frame(&cam, &changes, enc);
+    }
+
+    /// The last drawn frame as a state file (see `state.rs`).
+    pub fn capture(&self, game: &Game, seconds: f32) -> Value {
+        let wheels: Vec<[f32; 5]> = self.renderer.car().map_or_else(Vec::new, |c| c.wheels.iter().map(|w| [w.hub[0], w.hub[1], w.hub[2], w.steer, w.spin]).collect());
+        let crowd = match (&game.spectators, &game.streamer) {
+            (Some(sp), Some(st)) => crowd_rows(sp, &|x, z| st.terrain.bake.height(x, z) as f64, &game.world),
+            _ => Vec::new(),
+        };
+        let felled: Vec<(u32, [f32; 12])> = game.felled.poses().map(|(id, t)| (id, crate::state::xf_to_list(t))).collect();
+        serde_json::json!({
+            "car": game::fitting::car_id(game),
+            "car_pose": crate::state::xf_to_list(&game.car.vehicle.transform),
+            "wheels": wheels,
+            "camera": self.last_camera,
+            "tick": game.tick_no,
+            "seconds": seconds,
+            "weather": game.systems.shown,
+            "brake": game.car.brake_lamp,
+            "cargo": game.cargo_aboard(),
+            "crowd": crowd,
+            "yard_hidden": game.systems.yard.hidden(),
+            "felled": felled,
+        })
     }
 
     /// `--eye=ex,ez,tx,tz[,h,fov]`: looks from `h` m over the ground at (ex, ez) toward (tx, tz) and parks the car 30 m behind the camera, with the crowds placed around it.
@@ -1185,7 +1277,14 @@ impl World {
     fn pose_wheels(&mut self, game: &Game) {
         let poses = game::car_visual::wheel_poses(&game.car, game.config.f64("hidden_bump_travel"));
         let hardpoints: Vec<[f32; 3]> = game.car.vehicle.params.iter().map(|p| [p.hardpoint.x, p.hardpoint.y, p.hardpoint.z]).collect();
+        let frozen = self.frozen.as_ref();
         let Some(car) = self.renderer.car_mut() else { return };
+        if let Some(frozen) = frozen {
+            for (pose, w) in car.wheels.iter_mut().zip(&frozen.wheels) {
+                (pose.hub, pose.steer, pose.spin) = *w;
+            }
+            return;
+        }
         let mounts: Vec<[f32; 3]> = self.inp.car.wheels.iter().map(|m| m.hub).collect();
         for (pose, w) in car.wheels.iter_mut().zip(match_wheels(&mounts, &hardpoints)) {
             if let Some(p) = w.and_then(|w| poses.get(w)) {
@@ -1373,9 +1472,21 @@ mod tests {
         let a = Texture::rgba8("a", 2, 2, vec![255; 16]);
         let b = Texture::rgba8("b", 4, 4, vec![255; 64]);
         let (out, scales) = padded_sheets(&[a, b]);
-        assert!(out.iter().all(|t| (t.width, t.height) == (4, 4) && t.pixels.len() == 64));
-        assert_eq!(scales, [0.5, 1.0]);
-        assert_eq!(out[0].pixels[8..16], [0; 8]);
+        assert!(out.iter().all(|t| (0..SHEET_LEVELS).all(|n| (t[n].width, t[n].height) == (32 >> n, 32 >> n))));
+        assert_eq!(scales, [2.0 / 32.0, 4.0 / 32.0]);
+        assert_eq!(out[0][0].pixels[8..16], [0; 8]);
+    }
+
+    #[test]
+    fn shrunk_sheets_keep_their_coverage() {
+        // Every other column solid: a plain average would be half-clear everywhere.
+        let px: Vec<u8> = (0..64 * 64).flat_map(|i| [9, 9, 9, if i % 2 == 0 { 255 } else { 0 }]).collect();
+        let mut small = halved(&px, 32, 32);
+        small.chunks_mut(4).enumerate().for_each(|(i, p)| p[3] = (i % 100) as u8);
+        keep_coverage(&mut small, 0.5);
+        let covered = small.chunks(4).filter(|p| p[3] == 255).count() as f32 / (32.0 * 32.0);
+        assert!((covered - 0.5).abs() < 0.02, "{covered}");
+        assert_eq!(small[0..3], [9, 9, 9]);
     }
 
     #[test]
@@ -1392,5 +1503,21 @@ mod tests {
         assert_eq!(eye, [0.0; 3]);
         let front = cam.planes.iter().map(|p| p[2] * -10.0 + p[3]).fold(f32::MAX, f32::min);
         assert!(front >= 0.0);
+    }
+}
+
+#[cfg(test)]
+mod slot_tests {
+    #[test]
+    fn every_near_tile_the_planner_keeps_has_a_gpu_slot() {
+        let s = terrain::Settings::default();
+        let (tile, reach) = (s.near_tile_m, terrain::planner::NEAR_REACH_M + terrain::planner::NEAR_KEEP_MARGIN_M);
+        let span = (reach / tile) as i64 + 2;
+        // The car at a few spots inside one tile; a tile counts if its nearest point is in reach.
+        for here in [[0.0, 0.0], [tile / 2.0, 0.0], [tile / 2.0, tile / 2.0], [7.0, 3.0]] {
+            let gap = |t: i64, p: f64| (p - p.clamp(t as f64 * tile, (t + 1) as f64 * tile)).abs();
+            let kept = (-span..span).flat_map(|x| (-span..span).map(move |z| (x, z))).filter(|&(x, z)| gap(x, here[0]).hypot(gap(z, here[1])) <= reach).count();
+            assert!(kept <= super::TERRAIN_SLOTS[0] as usize, "{kept} tiles");
+        }
     }
 }

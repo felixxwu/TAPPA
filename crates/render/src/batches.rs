@@ -35,12 +35,16 @@ pub struct MeshSource {
 /// Bytes of one terrain vertex in a slot: three vec4 (position and snow, light colour, lift and tarmac weight).
 pub const TERRAIN_VERTEX_BYTES: u32 = 48;
 
+/// 512 px tall down to 16.
+pub const SHEET_LEVELS: usize = 6;
+
 /// What the level pipelines read: a table of numbers (see `params.rs`), seven 2D textures by slot (the seventh, the ground AO map, is binding 9) and the tree sheets.
 #[derive(Default)]
 pub struct Material {
     pub params: Vec<[f32; 4]>,
     pub slots: [Option<usize>; 7],
-    pub layers: Vec<usize>,
+    /// One tree sheet per species at each size, each half the one before; the shader picks by size on screen.
+    pub layers: Vec<[assets::texture::Texture; SHEET_LEVELS]>,
 }
 
 /// One terrain level of detail: every chunk has `vertex_count` vertices of `vertex_bytes` in total and shares `indices`.

@@ -249,3 +249,7 @@ song identity) — they assert relationships and logic.
 ## Rust: one segment at a time, lined up by the mixer
 
 The director (`crates/game/src/audio/music_director.rs`) decides *which* segment comes next on a wall-clock beat grid, but the mixer (`crates/synth/src/mix.rs`, `Command::PlayTrack`, `seam_start`) decides exactly *when* it sounds. Each segment is intro + loop + tail; the new segment's intro must end on the sample where the playing segment's tail begins. The mixer knows the playing segment's position by the audio clock, so it skips into the new intro when the request came late, or holds it silent for the right number of frames when it came early. That cancels the device's buffer jitter, the drift between the wall clock and the audio clock, and the stretch on web where the sound is held back until the first key press. The director's `from_sec` estimate is used only when nothing is playing. A request more than a whole loop away from the playing segment's seam can't be lined up: the old segment fades out over `FADE_FRAMES` and the new one starts from the estimate. At most two voices exist (the segment and the previous one's tail). `Sound::attach` (`crates/app/src/link.rs`) sends `StopMusic` so a restarted game never plays over the previous song.
+
+## Rust: song title
+
+The pause menu shows `MusicDirector::song_title` bottom centre. After a song swap it keeps the old title through the incoming lead-in and changes on the new song's first beat.

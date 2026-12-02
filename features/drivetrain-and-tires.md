@@ -102,7 +102,7 @@ effect" at every call site.
 - **Sideways force cap (Rust only):** `drivetrain.rs` `tire_force` limits each tyre's sideways push to half of what would stop its slide in one tick. The car's velocity only changes once per tick, so a looser cap (it used to be per substep, 8x too much) made grippy parked cars overshoot and shake, which the chase camera's roll showed as a flicker. Test: `car_behaviour.rs` `a_grippy_car_dropped_on_the_ground_comes_to_rest`.
 - **Low-speed grip boost** (`Drivetrain.low_speed_grip_boost`, applied to μ in `_tire_force` for every
   car): `GameConfig.low_speed_grip_boost_max` at a standstill, falling linearly to 1.0 at
-  `low_speed_grip_boost_kmh`, none above it. In Rust the extra also scales linearly with engine revs: none at 0 rpm, all of it at the redline (`Engine::redline_omega`).
+  `low_speed_grip_boost_kmh`, none above it. In Rust the extra also scales linearly with engine revs: none at or below `low_speed_grip_boost_rev_start` (fraction of redline, `config/game.toml`), all of it at the redline (`Engine::redline_omega`).
 - Peak grip scaled by `wheel_friction_slip_front` / `_rear` (μ), then by a
   **per-wheel surface multiplier** (`surface_grip`), then by a **per-wheel
   load-sensitivity factor** (`GameConfig.tire_load_factor`, see below).

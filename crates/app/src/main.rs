@@ -51,10 +51,32 @@ mod native {
             }
             return Ok(());
         }
+        if let Some(path) = args.value("state") {
+            return pollster::block_on(state_shot(&args, &path));
+        }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --play [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] [--car-setup=file] | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter] [--drive=lock_brake] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir]".into());
+            return Err("usage: viewer --play [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] [--car-setup=file] | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter] [--drive=lock_brake] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
+    }
+
+    /// Draws a saved state (F9) to `<out>/state.png`.
+    async fn state_shot(args: &Args, path: &str) -> Result<(), String> {
+        let d = Paths::default();
+        let paths = Paths { assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels) };
+        let d = GameFiles::default();
+        let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels), car: None };
+        let size = args.value("size").and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((0, 0));
+        let gpu = render::Gpu::new(args.flag("software")).await?;
+        let (mut world, game) = app::state::load(&gpu, &paths, &files, path, size).await?;
+        world.settle_game(&gpu, &game);
+        let png = app::shot::encode_png(world.size.0, world.size.1, &world.renderer.read_color().await);
+        let out = PathBuf::from(args.value("out").unwrap_or_else(|| "build/bench-results".into()));
+        std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+        let file = out.join("state.png");
+        std::fs::write(&file, png).map_err(|e| format!("{}: {e}", file.display()))?;
+        println!("wrote {}", file.display());
+        Ok(())
     }
 
     async fn drive(args: &Args) -> Result<(), String> {
@@ -105,6 +127,8 @@ mod native {
                 let file = out.join(format!("game-{tick}.png"));
                 std::fs::write(&file, png).map_err(|e| format!("{}: {e}", file.display()))?;
                 println!("wrote {}", file.display());
+                let state = out.join(format!("state-{tick}.json"));
+                std::fs::write(&state, world.capture(&game, 0.0).to_string()).map_err(|e| format!("{}: {e}", state.display()))?;
             }
             return Ok(());
         }

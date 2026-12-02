@@ -9,7 +9,7 @@ use super::nav::Nav;
 use super::{chrome, discovery::Discovery};
 use crate::Game;
 use serde_json::Value;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
@@ -34,7 +34,9 @@ pub struct LiveHud {
     cfg: MinimapCfg,
     revealed_at: Option<V>,
     reveal_t: f32,
-    picture: Vec<[f32; 3]>,
+    picture: Picture,
+    painting_mini: Option<Receiver<Picture>>,
+    mini_due: bool,
     /// A picture not yet uploaded, and its side; the host takes it.
     pub image: Option<(Vec<u8>, u32)>,
     /// What the uploaded map picture shows; `None` until the map has one.
@@ -98,6 +100,14 @@ impl MapShot {
     }
 }
 
+/// A painted minimap picture and the ground it shows: its middle and width in metres.
+#[derive(Default)]
+struct Picture {
+    pix: Vec<[f32; 3]>,
+    at: V,
+    pic_m: f32,
+}
+
 /// Everything needed to paint one map picture away from the main thread.
 struct MapPaint {
     data: Arc<MapData>,
@@ -127,7 +137,11 @@ impl LiveHud {
         let (level, streamer) = (game.level.as_ref()?, game.streamer.as_ref()?);
         let data = MapData::new(&streamer.terrain.bake.raw, &level.json, &level.cover);
         let disc = Discovery::new(data.size_m as f64, map::REVEAL_CELL_M);
-        Some(LiveHud { data: Arc::new(data), disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: vec![], image: None, shot: None, painting: None, job: None, last_view: None, nav: Nav::default(), page: MapPage::default(), watch: DeliveryWatch::default(), confirm: None, save_t: 0.0, lift: 0.0 })
+        Some(LiveHud::with_data(data, disc))
+    }
+
+    fn with_data(data: MapData, disc: Discovery) -> LiveHud {
+        LiveHud { data: Arc::new(data), disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, shot: None, painting: None, job: None, last_view: None, nav: Nav::default(), page: MapPage::default(), watch: DeliveryWatch::default(), confirm: None, save_t: 0.0, lift: 0.0 }
     }
 
     /// Shows the whole map and queues it for saving at once.
@@ -170,10 +184,41 @@ impl LiveHud {
         let to = Nav::target(game).to_string();
         let due = self.mini.route_due(&self.cfg, pos, &to);
         let frame = self.mini.refresh(&self.cfg, pos, fwd, due);
-        if frame.redraw {
-            self.picture = minimap_paint::paint_picture(&self.data, Some(&self.disc), &self.cfg, &frame, pos, d, &self.nav.line);
+        self.repaint_minimap(frame, pos, d);
+        // The picture on screen may be older than the one `frame` asks for, so the car is placed on what it shows.
+        let Picture { pix, at, pic_m } = &self.picture;
+        let car_uv = [0.5 + (pos[0] - at[0]) / pic_m, 0.5 + (pos[1] - at[1]) / pic_m];
+        let frame = Frame { car_uv, pic_m: *pic_m, ..frame };
+        self.image = Some((minimap_paint::warp(pix, &self.cfg, &frame, d as usize), d as u32));
+    }
+
+    /// Painting takes several frames' time, so only the first picture is painted here; later ones go to `take_job`.
+    fn repaint_minimap(&mut self, frame: Frame, pos: V, d: f32) {
+        self.mini_due |= frame.redraw;
+        if let Some(rx) = &self.painting_mini {
+            match rx.try_recv() {
+                Ok(picture) => self.picture = picture,
+                Err(TryRecvError::Empty) => return,
+                // Opening the full map throws away a job that had not started.
+                Err(TryRecvError::Disconnected) => self.mini_due = true,
+            }
+            self.painting_mini = None;
         }
-        self.image = Some((minimap_paint::warp(&self.picture, &self.cfg, &frame, d as usize), d as u32));
+        if !self.mini_due {
+            return;
+        }
+        self.mini_due = false;
+        let (data, disc, cfg, route) = (self.data.clone(), self.disc.clone(), self.cfg, self.nav.line.clone());
+        let paint = move || Picture { pix: minimap_paint::paint_picture(&data, Some(&disc), &cfg, &frame, pos, d, &route), at: pos, pic_m: frame.pic_m };
+        if self.picture.pix.is_empty() {
+            self.picture = paint();
+            return;
+        }
+        let (tx, rx) = channel();
+        self.painting_mini = Some(rx);
+        self.job = Some(Box::new(move || {
+            let _ = tx.send(paint());
+        }));
     }
 
     /// Keeps the map picture up to date: the first one at once, later ones painted by `take_job` while the old one is slid and scaled.
@@ -302,7 +347,7 @@ impl LiveHud {
         self.page.open_at(car, screen, self.data.size_m);
     }
 
-    /// Applies map input while it is open; a pick that teleports or opens a shop comes back for the host to carry out.
+    /// Applies map input while it is open; a pick that teleports or opens a shop comes back for the host to carry out. The map stays open behind a shop.
     pub fn input(&mut self, ev: MapInput, game: &Game, screen: V) -> Option<MapOut> {
         if !self.page.open {
             if ev == MapInput::Toggle {
@@ -323,7 +368,6 @@ impl LiveHud {
                 Some(MapOut::Teleport(p))
             }
             Picked::Shop(p) => {
-                self.page.open = false;
                 self.data.shops.iter().position(|&s| s == p).map(MapOut::Shop)
             }
         }
@@ -334,6 +378,30 @@ impl LiveHud {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_first_minimap_picture_is_painted_on_the_calling_thread() {
+        let data = minimap_paint::tests::blank();
+        let disc = Discovery::new(data.size_m as f64, map::REVEAL_CELL_M);
+        let mut hud = LiveHud::with_data(data, disc);
+        hud.cfg.texture_px = 16;
+        let drive = |hud: &mut LiveHud, x: f32| {
+            let frame = hud.mini.refresh(&hud.cfg, [x, 0.0], [0.0, -1.0], false);
+            hud.repaint_minimap(frame, [x, 0.0], 16.0);
+        };
+        drive(&mut hud, 0.0);
+        assert!(hud.take_job().is_none() && hud.picture.at == [0.0, 0.0]);
+        drive(&mut hud, 100.0);
+        let job = hud.take_job().expect("a repaint job");
+        assert_eq!(hud.picture.at, [0.0, 0.0], "the old picture stays up meanwhile");
+        job();
+        drive(&mut hud, 101.0);
+        assert_eq!(hud.picture.at, [100.0, 0.0]);
+        drive(&mut hud, 200.0);
+        drop(hud.take_job());
+        drive(&mut hud, 201.0);
+        assert!(hud.take_job().is_some(), "a thrown-away job is painted again");
+    }
 
     const SCREEN: V = [1280.0, 720.0];
 

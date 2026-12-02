@@ -11,6 +11,9 @@ fn cfg() -> Config {
         ("stunt_drift_min_angle_deg", 10.0),
         ("stunt_drift_min_speed_mps", 5.0),
         ("stunt_drift_money_per_s", 10.0),
+        ("stunt_reverse_max_angle_deg", 165.0),
+        ("stunt_reverse_money_per_s", 200.0),
+        ("stunt_reverse_min_s", 0.45),
         ("stunt_fast_speed_mps", 50.0),
         ("stunt_fast_money_per_s", 20.0),
         ("stunt_min_s", 0.95),
@@ -60,6 +63,18 @@ fn a_short_drift_or_one_with_wheels_up_pays_nothing() {
     assert!(run(&mut s, &cruise(), 10).is_empty());
     run(&mut s, &Reading { wheels_down: 2, slip: 0.5, speed: 20.0, ..Default::default() }, 20);
     assert!(run(&mut s, &cruise(), 10).iter().all(|p| p.label != "Drift"));
+}
+
+#[test]
+fn a_reverse_entry_pays_only_if_recovered_and_straight_reversing_never_does() {
+    let go = |slip, after: Reading| {
+        let mut s = Stunts::default();
+        run(&mut s, &Reading { slip, ..cruise() }, 10);
+        run(&mut s, &after, 10)
+    };
+    assert_eq!(go(2.0, cruise()), [Payout { label: "Reverse entry", money: 200 }]);
+    assert!(go(2.0, Reading { speed: 1.0, ..cruise() }).is_empty(), "spun to a stop");
+    assert!(go(std::f64::consts::PI, cruise()).is_empty(), "just reversing");
 }
 
 #[test]

@@ -351,7 +351,7 @@ impl Game {
         let (v, p) = (&self.car.vehicle, self.car_pos());
         let local = |k: usize| v.transform.basis.column(k).dot(v.linear_velocity) as f64;
         let (side, back) = (local(0), local(2));
-        let slip = if side.hypot(back) <= 2.0 || back >= 0.0 { 0.0 } else { (-side).atan2(-back) };
+        let slip = if side.hypot(back) <= 2.0 { 0.0 } else { (-side).atan2(-back) };
         let reach = self.config.f64("stunt_near_miss_radius_m");
         let half = self.half_width as f64;
         // ponytail: the car counts as a circle, so a tree off a corner reads a little far; use the hull if that shows.
