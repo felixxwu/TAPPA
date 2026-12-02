@@ -73,7 +73,7 @@ fn db_to_linear(db: f64) -> f64 {
 }
 
 /// The fields of `GameConfig` that `EngineAudioSynth._init` reads.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SynthConfig {
     pub engine_cylinders: i64,
     pub engine_firing_angles: Vec<f64>,

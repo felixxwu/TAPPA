@@ -242,16 +242,21 @@ impl Player {
             let Ok(done) = rx.try_recv() else { return };
             let id = id.clone();
             self.car_rx = None;
-            self.car_id = id.clone();
             match done {
                 Ok((src, setup)) if id == want => {
                     if let Err(e) = gfx.world.set_car_source(src) {
                         eprintln!("car {id}: {e}");
                     }
                     play.game.swap_car(&setup);
+                    self.car_id = id;
                 }
                 Ok(_) => {}
-                Err(e) => eprintln!("car {id}: {e}"),
+                Err(e) => {
+                    eprintln!("car {id}: {e}");
+                    if id == want {
+                        game::fitting::switch_to(&mut play.game, &self.car_id);
+                    }
+                }
             }
         } else if !want.is_empty() && want != self.car_id {
             let (paths, files) = (self.opts.paths.clone(), self.opts.files.clone());
@@ -646,7 +651,7 @@ impl App for Player {
             // The loading page gets two frames on screen before the (natively blocking) load starts.
             gfx.shell.prepare(&gfx.gpu, None, gfx.world.size, dt as f32, seconds);
             let shell = &gfx.shell;
-            present::frame(&gfx.gpu, &mut gfx.world, None, target, 0, seconds, &mut |p| shell.draw(p));
+            present::frame(&gfx.gpu, &mut gfx.world, None, target, seconds, &mut |p| shell.draw(p));
             platform::signal_ready();
             self.frame_no += 1;
             if self.frame_no >= 2 && self.game_rx.is_none() {
@@ -684,7 +689,7 @@ impl App for Player {
             }
             let shell = &gfx.shell;
             let at = platform::now_ms();
-            present::frame(&gfx.gpu, &mut gfx.world, s.game(), target, s.tick_no(), seconds, &mut |p| shell.draw(p));
+            present::frame(&gfx.gpu, &mut gfx.world, s.game(), target, seconds, &mut |p| shell.draw(p));
             draw_ms += platform::now_ms() - at;
         });
         let frame_ms = platform::now_ms() - started;

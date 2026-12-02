@@ -44,13 +44,6 @@ impl Live {
         })
     }
 
-    /// Removes what left `keys`, then adds what is new, asking `make` for each.
-    pub fn update(&mut self, r: &mut Renderer, keys: &Keys, make: &mut dyn FnMut(u64) -> Want) -> Vec<InstanceChange> {
-        let mut out = self.retarget(keys);
-        out.extend(self.fill(r, make, usize::MAX));
-        out
-    }
-
     /// Whether `fill` still has new things to add.
     pub fn backlog(&self) -> usize {
         self.fresh.len()

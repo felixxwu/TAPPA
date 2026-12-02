@@ -80,6 +80,7 @@ for each).
    with the pivot; the behaviour is pinned by
    `tests/headless/test_grip_servo_steering.gd`, and this section is its surviving
    prose account.
+   - **The Rust game no longer servos and never cuts the pedals** (December 2026; `crates/physics/src/car.rs` `update_steering`, `peak_grip_angle`). Held steering aims straight at `null + input * asin(slip_peak)`: the peak-grip angle off the front axle's own travel, whatever throttle or brake are doing, blended toward `input * steer_limit` below `tire_norm_floor` so it still reaches full lock at a standstill. `longitudinal_demand_scale`, `lateral_grip_share` and `grip_servo_step` are gone. Throttle and brake reach the tyres unscaled, so steering under power on a FWD/AWD car understeers through `tire_force`'s own friction ellipse, and braking hard while turning on a car without ABS locks the fronts. Because nothing reads `long_used`, the climbing trap described below cannot return. The bullets below are the Godot version's account. Tests: `crates/parity/tests/car_behaviour.rs` (`throttle_never_changes_where_the_steered_wheels_point`, `steering_holds_its_side_while_sliding_under_power_either_way`).
    - **The zero point.** There is one wheel angle at which the front tires do no sideways
      work: pointing them along the direction they are already travelling. `null = steering +
      slip_angle`, from each front wheel's OWN measured slip angle

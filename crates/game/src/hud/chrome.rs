@@ -65,11 +65,22 @@ pub fn paint_money(screen: [f32; 2], money: i64, font: &FontMetrics, out: &mut D
 
 /// The delivery objective in a black box hugging the text, centred `FONT_SIZE` down from the top.
 pub fn paint_delivery_label(screen: [f32; 2], text: &str, font: &FontMetrics, out: &mut DrawList) {
+    paint_top_label(screen, 18.0, text, font, out);
+}
+
+/// A black box of text centred across the top of the screen at `y`; returns the y just below it.
+pub fn paint_top_label(screen: [f32; 2], y: f32, text: &str, font: &FontMetrics, out: &mut DrawList) -> f32 {
     let pad = theme::px(4.0) as f32;
     let (w, h) = (font.width(text, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
-    let r = Rect::new(((screen[0] - w) * 0.5).round(), 18.0, w, h);
+    let r = Rect::new(((screen[0] - w) * 0.5).round(), y.round(), w, h);
     out.solid(r, theme::BLACK);
     out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, theme::INK);
+    r.y + h
+}
+
+/// The warning while the off-road clock runs: nothing until `warn_after` seconds, then the seconds left before the reset.
+pub fn off_road_text(off_s: f64, warn_after: f64, timeout: f64) -> Option<String> {
+    (off_s >= warn_after).then(|| format!("OFF ROAD - RESET IN {:.1}", (timeout - off_s).max(0.0)))
 }
 
 const PROMPT_LINES: [(usize, u32); 2] = [(0, 1), (1, 2)];
@@ -194,6 +205,31 @@ pub fn edge_point(r: Rect, d: f32) -> [f32; 2] {
 /// The minimap's square on screen; it shows the image given to `UiPass::set_image`.
 pub fn paint_minimap(screen: [f32; 2], out: &mut DrawList) {
     paint_minimap_lifted(screen, 0.0, out);
+}
+
+/// The distance to go, in the bottom middle of the minimap.
+pub fn paint_distance_left(screen: [f32; 2], lift: f32, metres: f32, font: &FontMetrics, out: &mut DrawList) {
+    let cfg = super::minimap::MinimapCfg::default();
+    let r = super::minimap::home_rect(screen, cfg.size_frac, 18.0);
+    let text = distance_text(metres);
+    let (w, h) = (font.width(&text, theme::BODY), font.height(theme::BODY));
+    let (x, y) = ((r[0] + (r[2] - w) * 0.5).round(), (r[1] + lift + r[3] * 0.93 - h).round());
+    out.solid(Rect::new(x - 4.0, y, w + 8.0, h), theme::BLACK);
+    out.text(font, &text, x, y, theme::BODY, theme::INK);
+}
+
+/// The last stunt's pay in a black box just above the minimap.
+pub fn paint_stunt(screen: [f32; 2], lift: f32, text: &str, font: &FontMetrics, out: &mut DrawList) {
+    let m = super::minimap::home_rect(screen, super::minimap::MinimapCfg::default().size_frac, 18.0);
+    let pad = theme::px(4.0) as f32;
+    let (w, h) = (font.width(text, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
+    let r = Rect::new(m[0], (m[1] + lift - 4.0 - h).round(), w, h);
+    out.solid(r, theme::BLACK);
+    out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, theme::GOLD);
+}
+
+pub fn distance_text(metres: f32) -> String {
+    format!("{:.1} km", metres / 1000.0)
 }
 
 /// The same square, moved up by `lift` (negative) to clear the touch controls.

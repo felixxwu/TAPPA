@@ -50,6 +50,10 @@ impl World {
     pub fn set_body_shape(&mut self, id: u32, shape: &Shape) {
         unsafe { sys::body_set_shape(self.0, id, shape.0) }
     }
+    /// Makes a dynamic body weigh `mass` as `base`, plus point masses `[x, y, z, kg]` in its own frame.
+    pub fn set_body_load(&mut self, id: u32, base: &Shape, mass: f32, spots: &[[f32; 4]]) {
+        unsafe { sys::body_set_load(self.0, id, base.0, mass, spots.as_ptr().cast(), spots.len() as u32) }
+    }
     pub fn remove_body(&mut self, id: u32) {
         unsafe { sys::body_remove(self.0, id) }
     }

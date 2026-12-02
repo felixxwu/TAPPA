@@ -68,7 +68,7 @@
 // A hand-editable patch of world: a 2D top-down editor (left) and the same patch rendered in 3D the way the game draws it (right).
 const $ = id => document.getElementById(id);
 
-const WIN_M = 600, WIN_MOVE = 100, CONTOUR_M = 2, FALLOFF = 1, ROAD_FLAT_M = 2; // ROAD_FLAT_M mirrors GameConfig.level_road_flat_margin
+const WIN_M = 600, WIN_MOVE = 100, CONTOUR_M = 2, FALLOFF = 1, ROAD_FLAT_M = 2.5; // ROAD_FLAT_M mirrors level_road_flat_margin in config/game.toml
 // A level is a square of `size` metres (default 600) centred on the origin. N is the saved heightmap's grid (~3 m cells). The 3D ground is rebuilt on a
 // 1.5 m grid like the game's, fine enough to show the 1 m road-edge blend: G cells over the whole square, or over a WIN_M window following the view centre when the square is bigger.
 let SIZE = 600, N = 200, CELL = 3, G = 400, GCELL = 1.5, viewSize = 600;

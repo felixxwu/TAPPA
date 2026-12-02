@@ -100,6 +100,19 @@ pub fn cargo_aboard(delivery: &serde_json::Value) -> bool {
     delivery.get("cargo_hp").is_some()
 }
 
+const CARGO_LAYOUTS: &str = include_str!("../../../models/car_cargo.json");
+
+/// Where car `id`'s cargo boxes sit, as `[x, y, z, volume]` at each box's middle; empty when it has no layout.
+pub fn cargo_spots(id: &str) -> Vec<[f32; 4]> {
+    let all: serde_json::Value = serde_json::from_str(CARGO_LAYOUTS).expect("car_cargo.json");
+    let boxes = all[id]["boxes"].as_array().cloned().unwrap_or_default();
+    let spot = |b: &serde_json::Value| {
+        let n = |k: &str| b[k].as_f64().unwrap_or(0.0) as f32;
+        [n("x"), n("y") + n("h") * 0.5, n("z"), n("w") * n("h") * n("d")]
+    };
+    boxes.iter().map(spot).collect()
+}
+
 impl crate::Game {
     pub fn cargo_aboard(&self) -> bool {
         cargo_aboard(&self.trace_state.delivery)

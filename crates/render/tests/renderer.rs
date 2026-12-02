@@ -140,3 +140,86 @@ fn offscreen_target_and_ui_hook_draw_into_their_textures() {
     gpu.queue.submit([enc.finish()]);
     assert_eq!(ran, 1);
 }
+
+#[test]
+fn smoke_between_the_camera_and_the_car_covers_the_car() {
+    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
+        return;
+    }
+    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let cfg = Config { width: 64, height: 64, ..Default::default() };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
+    let wall = render::car::CarPart {
+        vertices: vec![corner(-5.0, -5.0), corner(5.0, -5.0), corner(5.0, 5.0), corner(-5.0, 5.0)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        texture: None,
+        color: [1.0; 4],
+        wheel: false,
+        wheel_index: 0,
+    };
+    r.set_car(&render::CarSource { parts: vec![wall], wheels: vec![] }).unwrap();
+    r.set_effects();
+    let car = r.car_mut().unwrap();
+    car.pose = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+    car.visible = true;
+    let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
+    let mut centre = |smoke_z: Option<f32>| {
+        let fx = &mut r.effects_mut().unwrap().fx;
+        fx.params.smoke_color = [1.0, 0.0, 0.0, 1.0];
+        fx.params.smoke_size = 2.0;
+        let mut smoke = render::emitters::EngineSmoke::new(&fx.params, 0, 0);
+        if let Some(z) = smoke_z {
+            smoke.pool.emit(render::emitters::Smoke { pos: Vec3::new(0.0, 0.0, z), vel: Vec3::ZERO, life: 1.0, max_life: 1.0 });
+        }
+        fx.smoke = Some(smoke);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        let px = pollster::block_on(r.read_color());
+        px[(32 * 64 + 32) * 4..][..3].to_vec()
+    };
+    let bare = centre(None);
+    assert!(bare.iter().all(|&c| c > 0), "the car wall is not in view: {bare:?}");
+    assert_ne!(centre(Some(3.0)), bare, "smoke in front of the car is hidden");
+    assert_eq!(centre(Some(-6.0)), bare, "smoke behind the car shows through it");
+}
+
+#[test]
+fn the_draped_shadow_darkens_the_ground_under_the_car_and_not_beyond_it() {
+    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
+        return;
+    }
+    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let cfg = Config { width: 64, height: 64, ..Default::default() };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
+    let corner = |x: f32, z: f32| Vertex { pos: [x, 0.0, z], normal: [0.0, 1.0, 0.0], color: [1.0; 4], ..Default::default() };
+    let floor = render::car::CarPart {
+        vertices: vec![corner(-20.0, -20.0), corner(20.0, -20.0), corner(20.0, 20.0), corner(-20.0, 20.0)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        texture: None,
+        color: [0.8; 4],
+        wheel: false,
+        wheel_index: 0,
+    };
+    r.set_car(&render::CarSource { parts: vec![floor], wheels: vec![] }).unwrap();
+    let pose = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+    let cam = camera(Vec3::new(0.0, 10.0, 0.1), Vec3::ZERO, r.batch_count());
+    let mut shot = |shadow: Option<render::Shadow>| {
+        let car = r.car_mut().unwrap();
+        (car.pose, car.visible, car.shadow) = (pose, true, shadow);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        let px = pollster::block_on(r.read_color());
+        move |x: usize, y: usize| px[(y * 64 + x) * 4]
+    };
+    let bare = shot(None);
+    let shaded = shot(render::Shadow::drape(&pose, [1.8, 4.0], 0.3, 0.55, 6.0, |_, _| 0.0));
+    for (x, y) in [(32, 32), (32, 24), (32, 40)] {
+        assert!(shaded(x, y) < bare(x, y), "no shadow at {x},{y}: {} {}", shaded(x, y), bare(x, y));
+    }
+    for (x, y) in [(2, 32), (62, 32), (32, 2), (32, 62)] {
+        assert_eq!(shaded(x, y), bare(x, y), "shadow leaks to {x},{y}");
+    }
+}

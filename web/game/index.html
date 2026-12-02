@@ -133,7 +133,7 @@ try {
   console.log('stage: run ' + name);
   if (query.get('replay')) {
     const until = Number(query.get('until') || 0) || (query.get('full') ? 0 : 1800);
-    const report = JSON.parse(await run_replay(assets, levels, query.get('label') || (query.get('viewer') ? 'rust-viewer' : 'rust-game'), until, !!query.get('viewer')));
+    const report = JSON.parse(await run_replay(assets, levels, query.get('label') || 'rust-game', until));
     window.__replay = report;
     out.textContent = 'replay done: ' + report.stats.frames + ' frames, busy p95 ' + report.stats.busy_p95_ms.toFixed(1) + ' ms';
   } else if (!name) {

@@ -169,7 +169,7 @@ function addLayer(s, placed, seed) {
   const mesh = new THREE.InstancedMesh(geo, tuftMaterial($("wire").checked, s.shape === "bush" ? s.bushHeight : s.height), placed.length);
   placed.forEach((m, i) => mesh.setMatrixAt(i, m));
   scene.add(mesh);
-  layers.push({ mesh, placed, tris: geo.index.count / 3, verts: geo.attributes.position.count });
+  layers.push({ mesh, placed, tris: geo.index.count / 3, verts: geo.attributes.position.count, name: s.name });
 }
 function regen() {
   const seed = +$("seed").value || 0, mix = $("mix").checked, fieldOn = $("field").checked || mix;
@@ -204,7 +204,7 @@ function stats() {
   }
   const one = layers.length === 1 ? layers[0] : null;
   $("stats").textContent =
-    (one ? `triangles / tuft  ${one.tris}\nvertices / tuft   ${one.verts}\n` : layers.map((l, i) => `${MIX[i].preset.replace("Hafren ", "").slice(0, 16).padEnd(17)}${l.tris} tris\n`).join("")) +
+    (one ? `triangles / tuft  ${one.tris}\nvertices / tuft   ${one.verts}\n` : layers.map((l, i) => `${(l.name || MIX[i].preset).replace("Hafren ", "").slice(0, 16).padEnd(17)}${l.tris} tris\n`).join("")) +
     `tufts             ${tufts}\n` +
     `tufts in range    ${near}\n` +
     `tris in range     ${tris.toLocaleString()}\n` +
@@ -238,6 +238,41 @@ $("mix").checked = q.get("scene") === "hafren";
 resize();
 applyPreset(PRESETS[q.get("preset")] ? q.get("preset") : "Hafren verge grass");
 if ($("mix").checked) $("chase").onclick();
+if (q.get("bushcompare")) bushCompare(q.get("view") || "near", +q.get("seed") || 1);
+
+// ?bushcompare=1[&view=near|far]: the current bush (left of the road) beside the proposed leafy bush (right), lit like
+// the game (sky ambient only, no sun, darker at the base, colours written straight out), close up or at 20-40 m.
+function bushCompare(view, seed) {
+  $("side").style.display = "none"; resize();
+  $("wrap").insertAdjacentHTML("beforeend", `<div style="position:absolute;top:8px;width:100%;display:flex;justify-content:space-around;font:bold 16px system-ui;color:#fff;text-shadow:0 1px 3px #000">
+    <span>current</span><span>proposed</span></div>`);
+  renderer.outputEncoding = THREE.LinearEncoding;
+  scene.children.filter(o => o.isLight).forEach(o => scene.remove(o));
+  scene.add(new THREE.AmbientLight(new THREE.Color(0.73, 0.77, 0.86), 1));
+  scene.background = new THREE.Color(0.58, 0.62, 0.64);
+  U.uGame.value = 1; U.uFade.value.set(1e4, 1e4 + 1); $("wind").checked = false;
+  for (const l of layers) scene.remove(l.mesh);
+  layers = [];
+  ground.material.color.set("#5d7a3c"); car.visible = false;
+  road.visible = true; road.position.x = 0;
+  const bushes = Object.keys(PRESETS).filter(n => PRESETS[n].shape === "bush");
+  const m = (x, z, sc, a) => new THREE.Matrix4().compose(V(x, 0, z), new THREE.Quaternion().setFromAxisAngle(UP, a), V(sc, sc, sc));
+  for (const leafy of [false, true]) bushes.forEach((n, i) => {
+    const rnd = mulberry32(seed * 31 + i), sgn = leafy ? 1 : -1, placed = [];
+    if (view === "near") placed.push(m(sgn * (ROAD_HALF + 1 + PRESETS[n].bushRadius), -3 - i * 3.2, 1, i));
+    else for (let k = 0; k < 14; k++) placed.push(m(sgn * (ROAD_HALF + 0.8 + rnd() * 10), -18 - rnd() * 24, 1 - 0.35 * rnd(), rnd() * 6.3));
+    // the heather recipe's stone-grey colours read as rock whatever the shape; the proposed side tries olive with mauve tips
+    const recolour = leafy && n === "Hafren heather" ? { base: "#56603a", tip: "#8a8060" } : {};
+    addLayer({ ...state, ...PRESET_BASE, ...PRESETS[n], ...recolour, leafy, name: (leafy ? "new " : "old ") + n.replace("Hafren ", "") }, placed, seed + i);
+  });
+  for (const leafy of [false, true]) for (const n of bushes) {
+    const t = buildTuft(1, true, { ...PRESET_BASE, ...PRESETS[n], leafy, far: leafy });
+    console.log(`${leafy ? "new" : "old"} ${n}: near ${layers.find(l => l.name === (leafy ? "new " : "old ") + n.replace("Hafren ", "")).tris} tris, far ${leafy ? t.index.count / 3 : 24} tris`);
+  }
+  camera.position.set(0, view === "near" ? 1.4 : 2.2, view === "near" ? 2.5 : 6.5);
+  controls.target.set(0, view === "near" ? 0.5 : 0.6, view === "near" ? -6 : -25);
+  stats();
+}
 </script>
 </body>
 </html>

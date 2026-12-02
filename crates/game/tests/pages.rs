@@ -279,7 +279,7 @@ mod menus {
     fn the_garage_drives_an_owned_car_picked_from_its_cards_and_ignores_the_current_one() {
         use game::pages::garage::CarRow;
         let Some(font) = font() else { return };
-        let row = |id: &str, current| CarRow { key: format!("car:{id}"), id: id.into(), name: id.into(), hp: 100.0, mass: 900.0, drive: "RWD".into(), current };
+        let row = |id: &str, current| CarRow { key: format!("car:{id}"), id: id.into(), name: id.into(), hp: 100.0, mass: 900.0, drive: "RWD".into(), current, locked: false };
         let mut m = Menus::default();
         m.set_cars(vec![row("a", true), row("b", false)]);
         m.open();
@@ -292,6 +292,25 @@ mod menus {
         focus(&mut m, "car:b");
         assert_eq!(m.press(Nav::Accept), vec![Effect::Drive("b".into())]);
         assert!(!m.is_open());
+    }
+
+    #[test]
+    fn a_locked_garage_car_says_why_and_is_not_driven() {
+        use game::pages::garage::CarRow;
+        let Some(font) = font() else { return };
+        let row = |id: &str, current| CarRow { key: format!("car:{id}"), id: id.into(), name: id.into(), hp: 100.0, mass: 900.0, drive: "RWD".into(), current, locked: !current };
+        let mut m = Menus::default();
+        m.set_cars(vec![row("a", true), row("b", false)]);
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Garage");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "car:b");
+        assert_eq!(m.press(Nav::Accept), vec![]);
+        assert!(m.tree.modal_open().is_some() && m.is_open());
+        m.press(Nav::Back);
+        assert!(m.tree.modal_open().is_none() && m.is_open(), "back closes the notice, not the garage");
     }
 
     #[test]
@@ -727,6 +746,22 @@ mod menus {
     }
 
     #[test]
+    fn the_wrecked_page_respawns_on_accept_and_back_without_pausing_the_game() {
+        let Some(font) = font() else { return };
+        for press in [Nav::Accept, Nav::Back] {
+            let mut m = Menus::default();
+            m.open_wreck("");
+            laid_out(&mut m, &font);
+            assert!(m.wreck_up() && !m.pauses());
+            assert_eq!(m.press(press), vec![Effect::Respawn]);
+            assert!(!m.is_open());
+        }
+        let mut m = Menus::default();
+        m.open();
+        assert!(m.pauses());
+    }
+
+    #[test]
     fn photo_mode_row_closes_the_menu_and_asks_the_host() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();
@@ -780,7 +815,7 @@ mod store_tests {
     }
 
     fn row(item: Item, id: &str, price: i64) -> StoreRow {
-        StoreRow { item, id: id.into(), name: id.into(), sub: String::new(), price, owned: false, driving: false }
+        StoreRow { item, id: id.into(), name: id.into(), sub: String::new(), price, owned: false, driving: false, blocked: false }
     }
 
     #[test]
@@ -908,6 +943,41 @@ mod store_tests {
     }
 
     #[test]
+    fn a_blocked_part_is_greyed_out_and_cannot_be_picked() {
+        let mut r = row(Item::Part, "p", 5);
+        r.blocked = true;
+        let spec = store::spec(&StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![r, row(Item::Part, "q", 5)], has_car: true }, 0);
+        assert!(spec.entries[0].greyed && spec.entries[0].key.is_empty());
+        assert!(!spec.entries[1].greyed && !spec.entries[1].key.is_empty());
+    }
+
+    #[test]
+    fn buying_keeps_the_cursor_on_the_card_that_was_bought() {
+        let Some(font) = font() else { return };
+        let m = StoreModel { shop: 0, title: "S".into(), money: 100, rows: vec![row(Item::Part, "a", 5), row(Item::Part, "b", 5), row(Item::Part, "c", 5)], has_car: true };
+        let lay = |menus: &mut Menus| {
+            for r in menus.roots() {
+                menus.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+            }
+            menus.update();
+        };
+        let mut menus = Menus::default();
+        menus.open_store(m.clone());
+        lay(&mut menus);
+        menus.press(Action::Right);
+        menus.press(Action::Right);
+        lay(&mut menus);
+        menus.press(Action::Accept);
+        lay(&mut menus);
+        assert_eq!(menus.page.as_ref().unwrap().selected_card(&menus.tree), None, "the popup holds the cursor");
+        assert_eq!(menus.press(Action::Accept), vec![Effect::Buy(row(Item::Part, "c", 5))]);
+        lay(&mut menus);
+        menus.open_store(m);
+        lay(&mut menus);
+        assert_eq!(menus.page.as_ref().unwrap().selected_card(&menus.tree), Some(2));
+    }
+
+    #[test]
     fn menus_ask_before_buying_and_refuse_when_short() {
         let Some(font) = font() else { return };
         let m = |money| StoreModel { shop: 0, title: "S".into(), money, rows: vec![row(Item::Part, "p", 50)], has_car: true };
@@ -977,7 +1047,7 @@ mod car_cards {
     #[test]
     fn a_garage_with_two_owned_cars_lists_two_cards_each_previewing_its_car() {
         use game::pages::garage::{build, CarRow};
-        let row = |id: &str, current| CarRow { key: format!("car:{id}"), id: id.into(), name: id.into(), hp: 100.0, mass: 900.0, drive: "RWD".into(), current };
+        let row = |id: &str, current| CarRow { key: format!("car:{id}"), id: id.into(), name: id.into(), hp: 100.0, mass: 900.0, drive: "RWD".into(), current, locked: false };
         let mut tree = Tree::default();
         let page = build(&mut tree, &[row("a", true), row("b", false)]);
         assert_eq!(page.keys.len(), 3);

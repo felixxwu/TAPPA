@@ -95,7 +95,7 @@ pub fn block_reason(cat: &Catalogue, owned: &Value, part: &Value) -> String {
         return format!("Already {}", drive_text(mode));
     }
     if id == "abs" && has_abs(cat, car) {
-        return "Already has ABS".into();
+        return "Already fitted".into();
     }
     if owned["parts"].as_array().into_iter().flatten().any(|p| id_of(p) == id) {
         return "Already unlocked".into();
@@ -268,6 +268,7 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
 
 fn push(game: &mut Game, f: &Fielded) {
     let j = f.cfg.to_json();
+    game.fitted = f.cfg.clone();
     let weather = f.setup.to_json()["weather_grip"].clone();
     let car = &mut game.car;
     let live = &car.drivetrain.cfg;
@@ -281,7 +282,6 @@ fn push(game: &mut Game, f: &Fielded) {
     car.tuning = physics::car::Tuning::from_json(&j);
     car.dcfg = physics::car::damage_config_from_json(&j);
     car.vehicle.mass = f.cfg.f64("mass") as f32;
-    game.systems.base_mass = car.vehicle.mass;
     let toe = car.damage.wheel_toe;
     car.damage.field(f.max_hp, f.max_hp, &toe);
 }
@@ -309,8 +309,16 @@ pub fn start(game: &mut Game) {
     apply(game);
 }
 
-/// Makes `id` the driven car, with every part bought for it on.
+/// Makes `id` the driven car, with every part bought for it on; not while cargo is aboard the present one.
 pub fn drive(game: &mut Game, id: &str) {
+    if game.cargo_aboard() {
+        return;
+    }
+    switch_to(game, id);
+}
+
+/// `drive` whatever is aboard.
+pub fn switch_to(game: &mut Game, id: &str) {
     let _ = game.config.set("level_car_id", C::Str(id.into()));
     game.profile.owned = Value::Null;
     start(game);
@@ -404,7 +412,7 @@ pub fn garage_cars(game: &Game) -> Vec<crate::pages::garage::CarRow> {
     game.profile.cars.iter().filter_map(|c| c.as_str()).filter_map(|id| {
         let name = car_spec(&game.catalogue, id)?.get("name").and_then(C::as_str).unwrap_or(id).to_string();
         let (mass, hp, mode, _) = stats(game, &json!({"model_id": id})).unwrap_or((0.0, 0.0, -1, 0.0));
-        Some(crate::pages::garage::CarRow { key: format!("car:{id}"), id: id.into(), name, hp: hp as f32, mass: mass as f32, drive: drive_text(mode).into(), current: id == driven })
+        Some(crate::pages::garage::CarRow { key: format!("car:{id}"), id: id.into(), name, hp: hp as f32, mass: mass as f32, drive: drive_text(mode).into(), current: id == driven, locked: id != driven && game.cargo_aboard() })
     }).collect()
 }
 

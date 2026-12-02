@@ -9,6 +9,9 @@ visual companion to the [damage misfire](damage.md) fuel cut. Since the misfire 
 fires below `damage_misfire_health_threshold`, a healthy car emits no smoke for free
 (no cuts → no puffs), and the smoke naturally thickens as damage worsens (more cuts).
 
+**Rust:** `crates/render/src/emitters.rs` (`EngineSmoke`) and `effects.rs` (`build_smoke`), drawn after the car so
+puffs cover it; test `smoke_between_the_camera_and_the_car_covers_the_car` in `crates/render/tests/renderer.rs`.
+
 ## How it works
 
 `EngineSmoke` is a hand-rolled **CPU particle pool** drawn through **one MultiMesh**

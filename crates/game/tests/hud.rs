@@ -218,6 +218,18 @@ fn dial_scale_and_gauges() {
     let mut out = DrawList::default();
     dial::Dial { hp: 0.5, boost: 0.5, nitrous: 0.5, ..Default::default() }.paint([0.0, 0.0], &font, 0.0, &mut out);
     assert!(out.quads.len() > 50);
+    let glyphs = |speed_mph: f32| {
+        let mut out = DrawList::default();
+        dial::Dial { speed_mph, ..Default::default() }.paint([0.0, 0.0], &font, 0.0, &mut out);
+        out.quads.len()
+    };
+    assert!(glyphs(123.4) > glyphs(1.0), "the dial writes the speed");
+    let last = |speed_mph: f32| {
+        let mut out = DrawList::default();
+        dial::Dial { speed_mph, ..Default::default() }.paint([0.0, 0.0], &font, 0.0, &mut out);
+        format!("{:?}", out.quads.last().unwrap())
+    };
+    assert_eq!(last(8.0), last(123.0), "the mph label stays put");
 }
 
 #[test]
@@ -469,4 +481,31 @@ fn reveal_all_shows_every_spot_and_marks_the_grid_for_saving() {
     assert!(d.changed);
     assert_eq!(d.shown([-490.0, 490.0]), 1.0);
     assert_eq!(d.shown([0.0, 0.0]), 1.0);
+}
+
+#[test]
+fn off_road_warning_waits_then_counts_down_to_zero() {
+    use game::hud::chrome::off_road_text;
+    assert_eq!(off_road_text(0.5, 1.0, 5.0), None);
+    let shown = off_road_text(1.5, 1.0, 5.0).unwrap();
+    assert!(shown.ends_with("3.5"), "{shown}");
+    assert!(off_road_text(9.0, 1.0, 5.0).unwrap().ends_with("0.0"));
+}
+
+#[test]
+fn distance_left_follows_the_route_and_reads_in_km() {
+    use game::hud::chrome::distance_text;
+    use game::hud::nav::route_left;
+    assert_eq!(route_left([0.0, 0.0], &[[300.0, 0.0], [300.0, 400.0]], [300.0, 1000.0]), 1300.0);
+    assert_eq!(route_left([0.0, 0.0], &[], [0.0, 50.0]), 50.0);
+    assert_eq!(distance_text(2449.0), "2.4 km");
+}
+
+#[test]
+fn a_small_touchpad_scroll_zooms_less_than_a_wheel_notch() {
+    use game::hud::map_page::wheel_factor;
+    let (small, notch) = (wheel_factor(0.02), wheel_factor(1.0));
+    assert!(small > 1.0 && small < notch);
+    let many: f32 = (0..50).map(|_| small).product();
+    assert!((many - notch).abs() < 1e-3, "scrolling a notch's worth in pieces zooms the same");
 }

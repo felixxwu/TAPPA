@@ -4,7 +4,7 @@ use crate::layout::{Kind, NodeId, Rect, Tree};
 use crate::text::FontMetrics;
 use crate::theme::{self, BoxStyle, Color};
 
-/// One screen rectangle: `rect` is x, y, w, h in logical pixels; `uv` is x, y, w, h in glyph-atlas texels, or `uv[0] < 0 (solid; <= -2 draws the image; <= -3 the portrait; <= -4 a cell of the car preview strip, whose x offset in texels is `uv[1]`)` for a solid fill.
+/// One screen rectangle: `rect` is x, y, w, h in logical pixels; `uv` is x, y, w, h in glyph-atlas texels, or `uv[0] < 0 (solid; <= -2 draws the image, `uv[1]` texels per pixel; <= -3 the portrait; <= -4 a cell of the car preview strip, whose x offset in texels is `uv[1]`)` for a solid fill.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Quad {
@@ -40,7 +40,12 @@ impl DrawList {
 
     /// The picture given to `UiPass::set_image`, one texel per pixel from its top-left corner at `r`.
     pub fn image(&mut self, r: Rect) {
-        self.push(r, [-2.0, 0.0, 0.0, 0.0], [1.0; 4]);
+        self.image_scaled(r, 1.0);
+    }
+
+    /// The same picture with `scale` texels per pixel.
+    pub fn image_scaled(&mut self, r: Rect, scale: f32) {
+        self.push(r, [-2.0, scale, 0.0, 0.0], [1.0; 4]);
     }
 
     /// The picture given to `UiPass::set_portrait`, one texel per pixel from its top-left corner at `r`.
@@ -84,6 +89,26 @@ impl DrawList {
                 let half = (r * r - dy * dy).sqrt();
                 let (x0, x1) = ((c[0] - half).round(), (c[0] + half).round());
                 self.solid(Rect::new(x0, y, x1 - x0, 1.0), color);
+            }
+            y += 1.0;
+        }
+    }
+
+    /// A filled triangle as one-pixel rows (no anti-aliasing).
+    pub fn triangle(&mut self, p: [[f32; 2]; 3], color: Color) {
+        let (top, bottom) = p.iter().fold((f32::MAX, f32::MIN), |(lo, hi), q| (lo.min(q[1]), hi.max(q[1])));
+        let mut y = top.floor();
+        while y < bottom {
+            let (mut x0, mut x1) = (f32::MAX, f32::MIN);
+            for (a, b) in [(p[0], p[1]), (p[1], p[2]), (p[2], p[0])] {
+                let t = (y + 0.5 - a[1]) / (b[1] - a[1]);
+                if a[1] != b[1] && (0.0..=1.0).contains(&t) {
+                    let x = a[0] + (b[0] - a[0]) * t;
+                    (x0, x1) = (x0.min(x), x1.max(x));
+                }
+            }
+            if x0 < x1 {
+                self.solid(Rect::new(x0.round(), y, x1.round() - x0.round(), 1.0), color);
             }
             y += 1.0;
         }

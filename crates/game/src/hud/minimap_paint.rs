@@ -57,6 +57,11 @@ fn spots(json: &Value, key: &str) -> Vec<V> {
     json[key].as_array().map(|a| a.iter().map(|t| [t["x"].as_f64().unwrap_or(0.0) as f32, t["z"].as_f64().unwrap_or(0.0) as f32]).collect()).unwrap_or_default()
 }
 
+fn footprint_corners(b: &level::Footprint) -> [V; 4] {
+    let (c, ax, az) = (b.centre, b.axis.map(|v| v * b.half[0]), [-b.axis[1] * b.half[1], b.axis[0] * b.half[1]]);
+    [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)].map(|(u, v)| [c[0] + ax[0] * u + az[0] * v, c[1] + ax[1] * u + az[1] * v])
+}
+
 fn width_of(half: f32) -> f32 {
     (2.0 * half / 0.25).round() * 0.25
 }
@@ -101,11 +106,8 @@ impl MapData {
                 a.iter()
                     .map(|b| {
                         let f = |k: &str, d: f64| b[k].as_f64().unwrap_or(d) as f32;
-                        let rot = f("rot", 0.0);
-                        let ax = [rot.cos() * f("L", 8.0) / 2.0, -rot.sin() * f("L", 8.0) / 2.0];
-                        let az = [rot.sin() * f("W", 6.0) / 2.0, rot.cos() * f("W", 6.0) / 2.0];
-                        let c = [f("x", 0.0), f("z", 0.0)];
-                        [[c[0] + ax[0] + az[0], c[1] + ax[1] + az[1]], [c[0] + ax[0] - az[0], c[1] + ax[1] - az[1]], [c[0] - ax[0] - az[0], c[1] - ax[1] - az[1]], [c[0] - ax[0] + az[0], c[1] - ax[1] + az[1]]]
+                        let b = level::Footprint::building(f("x", 0.0), f("z", 0.0), f("rot", 0.0), f("L", 8.0), f("W", 6.0));
+                        footprint_corners(&b)
                     })
                     .collect()
             })
@@ -387,8 +389,7 @@ pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize) -> Vec<
         }
     }
     let df = d as f32;
-    let (pc, fl) = ([(df * 0.5).round(), (df * cfg.car_y).round()], (df * 0.04).round());
-    let tri = [[pc[0], pc[1] - fl], [pc[0] + fl * 0.6, pc[1] + fl * 0.6], [pc[0] - fl * 0.6, pc[1] + fl * 0.6]];
+    let tri = car_arrow([(df * 0.5).round(), (df * cfg.car_y).round()], [0.0, -1.0], df);
     for y in 0..d {
         for x in 0..d {
             let q = [x as f32 + 0.5, y as f32 + 0.5];
@@ -401,6 +402,13 @@ pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize) -> Vec<
         }
     }
     out
+}
+
+/// The car's arrow on both maps: its tip and two tail corners, at `c` and pointing along `fwd` (a unit vector); `d` is the minimap's side.
+pub fn car_arrow(c: V, fwd: V, d: f32) -> [V; 3] {
+    let fl = (d * 0.04).round();
+    let at = |along: f32, across: f32| [c[0] + (fwd[0] * along - fwd[1] * across) * fl, c[1] + (fwd[1] * along + fwd[0] * across) * fl];
+    [at(1.0, 0.0), at(-0.6, 0.6), at(-0.6, -0.6)]
 }
 
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
@@ -427,5 +435,31 @@ mod tests {
         let row = (216.0 * cfg.car_y) as usize - 20;
         let o = (row * 216 + 108) * 4;
         assert_eq!(&img[o..o + 3], &[(TARMAC[0] * 255.0 + 0.5) as u8, (TARMAC[1] * 255.0 + 0.5) as u8, (TARMAC[2] * 255.0 + 0.5) as u8]);
+    }
+
+    #[test]
+    fn the_car_arrow_points_where_the_car_faces() {
+        for fwd in [[0.0, -1.0], [1.0, 0.0], [-0.6, 0.8]] {
+            let [tip, a, b] = car_arrow([50.0, 60.0], fwd, 200.0);
+            let tail = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+            let way = [tip[0] - tail[0], tip[1] - tail[1]];
+            let len = way[0].hypot(way[1]);
+            assert!((way[0] / len - fwd[0]).abs() < 1e-4 && (way[1] / len - fwd[1]).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_turned_building_is_drawn_where_its_solid_box_stands() {
+        let (x, z, rot, l, w) = (30.0, -20.0, 0.6, 18.0, 4.0);
+        let body = physics::statics::building(x, z, rot, l, w, 5.0, &|_, _| 0.0);
+        let b = &body.boxes[0];
+        for [px, pz] in footprint_corners(&level::Footprint::building(x as f32, z as f32, rot as f32, l as f32, w as f32)) {
+            let on_box = [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)].iter().any(|(u, v)| {
+                let (s, c) = (2.0 * b.rot[1].atan2(b.rot[3])).sin_cos();
+                let (hx, hz) = (b.half[0] * u, b.half[2] * v);
+                (b.center[0] + c * hx + s * hz - px).hypot(b.center[2] - s * hx + c * hz - pz) < 0.01
+            });
+            assert!(on_box, "corner {px}, {pz} is not a corner of the box");
+        }
     }
 }

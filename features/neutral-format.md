@@ -64,7 +64,7 @@ For a `.tapn`, `<file>` is its path under `build/neutral/` and each section's li
   tick: 12-float transform as in scenes, then `fov, near, far`) and `car` (f32 x 12). Written by
   `benchmark/level_replay.gd --golden --full --camera-out=<file>`; `neutral_export -- --camera=<dir>` runs that in a child
   Godot (with a temporary `override.cfg`, as `run_level_replay.sh` does) and merges its manifest lines. Manifest: both sections, `ticks`, `hz`.
-- **Level geometry** `level_geometry.tapn` (kind `level_geometry`, `tools/neutral_geometry.gd`): header `samples:
+- **Level geometry** `level_geometry.tapn` (Godot export only; the Rust game has no reader; kind `level_geometry`, `tools/neutral_geometry.gd`): header `samples:
   [{pos, chunks, cover}]` per 50 m of the replay path, indices into the file's own `chunks` / `cover` lists (the live chunk
   variants, one per `(level, coord, stitch mask)`, and the cover layers of the live tiles; only variants some sample names
   are kept). Manifest: sections, plus `samples.pos` (f32 x 3 each) and `samples.live` (i32 `[n, chunk ids..., m, cover ids...]` each).

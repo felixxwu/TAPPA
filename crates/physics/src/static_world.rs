@@ -131,6 +131,21 @@ impl Trees {
         Some((idx, h.clamp(0.0, 1.0) as f64))
     }
 
+    /// Every standing tree with a hitbox within `reach` of a spot, and how far its trunk is.
+    pub fn standing_near(&self, x: f32, z: f32, reach: f32) -> Vec<(u32, f32)> {
+        let mut out = Vec::new();
+        for i in self.cells_near(x, z, reach) {
+            for id in self.boxes(self.tile_first[i] as usize, self.tile_first[i + 1] as usize) {
+                let [tx, _, tz] = self.center(id);
+                let d = (tx - x).hypot(tz - z);
+                if d <= reach {
+                    out.push((id, d));
+                }
+            }
+        }
+        out
+    }
+
     /// Takes the tree's box out of its tile's body.
     pub fn fell(&mut self, gw: &mut GodotWorld, idx: u32) {
         if !self.fallen.insert(idx) {

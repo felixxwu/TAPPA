@@ -219,6 +219,8 @@ pub struct Entry {
     pub desc: String,
     pub extra: String,
     pub dim_extra: bool,
+    /// Shown but can't be picked: the title is drawn in the muted colour.
+    pub greyed: bool,
     /// An `icons/cards/` name drawn in the card's art slot (`generic` when empty).
     pub icon: String,
     /// A catalogue car id shown spinning in 3D in the art slot instead of the icon (`CardUI`'s `car` entry key).
@@ -243,6 +245,10 @@ impl Entry {
     }
     pub fn car(mut self, id: &str) -> Entry {
         self.car = id.into();
+        self
+    }
+    pub fn greyed(mut self) -> Entry {
+        self.greyed = true;
         self
     }
     pub fn extra(mut self, s: &str, dim: bool) -> Entry {
@@ -304,6 +310,9 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
         tree.m(b).wrap_text = true;
         tree.m(b).style = Some(BoxStyle::EMPTY);
         tree.m(b).focus_style = Some(BoxStyle::EMPTY);
+        if e.greyed {
+            tree.m(b).color = theme::MUTED;
+        }
         for (t, role) in [(&e.desc, Role::Dim), (&e.subtitle, Role::Dim), (&e.extra, if e.dim_extra { Role::Dim } else { Role::Gold })] {
             if !t.is_empty() {
                 let l = tree.label(col, t, role);

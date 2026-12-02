@@ -1,7 +1,7 @@
 //! Glue between the game's seams and the platform: cloud transport and save store over `platform`, and the audio thread fed from the game each frame.
 
 use game::audio::library::authored_files;
-use game::audio::{engine_feed::synth_config, Context};
+use game::audio::Context;
 use game::cloud::net::{Poller, Raw, Req, Transport};
 use game::save::Store;
 use game::shell::update_check::{self, Check};
@@ -67,11 +67,11 @@ impl Sound {
         }
     }
 
-    /// Gives `game` real (non-headless) audio and the mixer its engine voice.
+    /// Gives `game` real (non-headless) audio; the engine's voice follows with the next `frame`.
     pub fn attach(&mut self, game: &mut Game, seed: i64) {
         game.audio = game::audio::Audio::new(&game.config, seed, false, true);
-        let synth = synth::Synth::new(&synth_config(&game.config), self.handle.rate);
-        self.handle.send(Command::Engine(Box::new(synth)));
+        // A restart (e.g. after wiping progress) gets a fresh director that knows nothing of the song still playing.
+        self.handle.send(Command::StopMusic);
     }
 
     /// One frame: music decisions, the engine state and everything queued reach the audio thread.
@@ -87,6 +87,9 @@ impl Sound {
         });
         game.audio.update(platform::now_ms() / 1000.0, ctx);
         let camera = game.view().map(|v| [v.transform.origin.x, v.transform.origin.y, v.transform.origin.z]);
+        if let Some(voice) = game.audio.engine.new_voice(&game.fitted) {
+            self.handle.send(Command::Engine(Box::new(synth::Synth::new(&voice, self.handle.rate))));
+        }
         game.update_engine_audio(camera);
         for c in game.audio.take_commands() {
             self.handle.send(c);

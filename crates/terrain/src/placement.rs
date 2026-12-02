@@ -33,6 +33,11 @@ fn is_bush(recipe: &Value) -> bool {
     recipe.get("shape").and_then(|v| v.as_str()).unwrap_or("blades") == "bush"
 }
 
+/// Ground height a bush of base `radius` stands at: the lowest point under its rim, so on a slope it sinks in rather than showing its underside.
+pub fn sunk_height(height: &dyn Fn(f64, f64) -> f64, x: f64, z: f64, radius: f64) -> f64 {
+    (0..8).map(|i| i as f64 * TAU / 8.0).map(|a| height(x + a.cos() * radius, z + a.sin() * radius)).fold(height(x, z), f64::min)
+}
+
 /// `placements`: tufts for every cover cell within `reach` of `centre`, or for the cells of `tile` (position, end in metres) when given.
 /// With `far_reach > 0`, bush layers out to that distance also go to `far`, at the same transforms.
 pub fn placements(
@@ -82,6 +87,7 @@ pub fn placements(
                     continue;
                 }
                 let key = format!("{id}:{li}");
+                let sink_r = (is_bush(&layer[0]) && layer[0]["leafy"].as_bool() == Some(true)).then(|| num(&layer[0], "bushRadius"));
                 let near = cell_d <= reach;
                 let far = far_reach > 0.0 && cell_d <= far_reach && is_bush(&layer[0]);
                 if !near && !far {
@@ -97,7 +103,8 @@ pub fn placements(
                     let yaw = hash2(cc, rr, salt + k * 4 + 2) * TAU;
                     let sc = 0.7 + 0.6 * hash2(cc, rr, salt + k * 4 + 3);
                     let (cy, sy) = (yaw.cos() * sc, yaw.sin() * sc);
-                    let t = [cy, 0.0, sy, x, 0.0, sc, 0.0, height(x, z), -sy, 0.0, cy, z].map(|v| v as f32);
+                    let y = sink_r.map_or_else(|| height(x, z), |r| sunk_height(height, x, z, r * sc));
+                    let t = [cy, 0.0, sy, x, 0.0, sc, 0.0, y, -sy, 0.0, cy, z].map(|v| v as f32);
                     if near {
                         slot(&mut lists, &key).extend(t);
                     }
@@ -162,7 +169,9 @@ fn v3(x: f64, y: f64, z: f64) -> Vec3 {
 pub fn build_tuft(seed: u64, s: &Value) -> Tuft {
     let mut rng = Rng::new(seed);
     let mut g = Tuft::default();
-    if is_bush(s) {
+    if is_bush(s) && s["leafy"].as_bool() == Some(true) {
+        add_leafy_bush(&mut g, &mut rng, s);
+    } else if is_bush(s) {
         add_bush(&mut g, &mut rng, s);
     } else {
         add_blades(&mut g, &mut rng, s);
@@ -177,6 +186,7 @@ pub fn build_far_bush(s: &Value) -> Tuft {
     far["coreSides"] = Value::from(6);
     far["coreRows"] = Value::from(2);
     far["flowers"] = Value::from(0);
+    far["spikes"] = Value::from(0);
     build_tuft(1, &far)
 }
 
@@ -260,6 +270,64 @@ fn add_bush(g: &mut Tuft, rng: &mut Rng, s: &Value) {
     }
 }
 
+/// The leafy bush (`groundcover_tufts.js` `addLeafyBush`): a star-shaped dome whose vertices alternate in and out so
+/// the outline is ragged, peaks lit and hollows shadowed in the vertex colours (the cover shader has no lights), plus
+/// leaf spikes poking out. Its negative uv.x asks `cover.wgsl` for round leaf clumps instead of the blocky noise.
+fn add_leafy_bush(g: &mut Tuft, rng: &mut Rng, s: &Value) {
+    let opt = |k: &str, d: f64| s.get(k).and_then(|v| v.as_f64()).unwrap_or(d);
+    let base = colour(s, "base", "");
+    let tip = colour(s, "tip", "");
+    let (rad, hgt, fuzz, var) = (num(s, "bushRadius"), num(s, "bushHeight"), num(s, "fuzz"), num(s, "colourVar"));
+    let (sides, rows, jag) = (opt("coreSides", 10.0) as i32, opt("coreRows", 4.0) as i32, opt("jag", 0.22));
+    let leaf = [(-1.0 / num(s, "leafSize").max(0.01)) as f32, 0.0];
+    let opaque = |c: Color| Color { a: 1.0, ..c };
+    let dark = opaque(scaled(base, 0.75));
+    let first = g.pos.len() as i32;
+    let p1 = rf(rng) * TAU;
+    let p2 = rf(rng) * TAU;
+    for iy in 0..=rows {
+        let th = iy as f64 / rows as f64 * PI / 2.0;
+        for ix in 0..=sides {
+            let ph = (ix as f64 + (iy % 2) as f64 * 0.5) / sides as f64 * TAU;
+            let d = v3(-ph.cos() * th.sin(), th.cos(), ph.sin() * th.sin());
+            let lump = 1.0 + fuzz * 0.3 * ((3.0 * ph + p1).sin() * (3.0 * th).sin() + 0.5 * (5.0 * ph + p2).sin() * (5.0 * th).sin());
+            let peak = iy > 0 && iy < rows && (ix + iy) % 2 == 0;
+            let out = lump * if peak { 1.0 + jag } else if iy == 0 { 1.0 } else { 1.0 - jag * 0.6 };
+            let pos = v3(d.x as f64 * rad * out, d.y as f64 * hgt * out, d.z as f64 * rad * out);
+            let shade = if peak { lerp_colour(base, tip, 0.4 + d.y as f64 * 0.6) } else { lerp_colour(dark, base, d.y as f64) };
+            let col = opaque(scaled(shade, 1.0 + (rf(rng) * 2.0 - 1.0) * var));
+            g.vert(pos, col, (d + Vec3::UP).normalized(), leaf);
+            if iy == 0 || (iy < rows && ix < sides && rf(rng) < 0.3) {
+                g.tips.push(pos);
+            }
+        }
+    }
+    for iy in 0..rows {
+        for ix in 0..sides {
+            let a = first + iy * (sides + 1) + ix + 1;
+            let b = first + iy * (sides + 1) + ix;
+            let c = first + (iy + 1) * (sides + 1) + ix;
+            g.idx.extend([a, b, c + 1, b, c, c + 1]);
+        }
+    }
+    for _ in 0..opt("spikes", 40.0) as i64 {
+        let th = (0.15 + 0.8 * rf(rng).sqrt()) * PI / 2.0;
+        let ph = rf(rng) * TAU;
+        let d = v3(-ph.cos() * th.sin(), th.cos(), ph.sin() * th.sin());
+        let root = v3(d.x as f64 * rad * 0.9, d.y as f64 * hgt * 0.9, d.z as f64 * rad * 0.9);
+        let len = ((rad + hgt) * 0.5 * (0.2 + 0.2 * rf(rng))) as f32;
+        let dir = (d + Vec3::UP * (0.6 + rf(rng)) as f32).normalized();
+        let side = dir.cross(Vec3::UP);
+        let side = if side.length_squared() < 1e-6 { Vec3::new(1.0, 0.0, 0.0) } else { side.normalized() };
+        let side = side.rotated(dir, ((rf(rng) - 0.5) * 1.2) as f32) * (len * 0.35);
+        let lerp = 0.6 + rf(rng) * 0.8;
+        let c = opaque(scaled(lerp_colour(base, tip, lerp), 1.0 + (rf(rng) * 2.0 - 1.0) * var * 1.5));
+        let n = (d + Vec3::UP).normalized();
+        let ids = [g.vert(root - side, opaque(base), n, [0.0, 0.0]), g.vert(root + side, opaque(base), n, [0.0, 0.0]), g.vert(root + dir * len, c, n, [0.0, 0.0])];
+        g.idx.extend(ids);
+    }
+}
+
 fn add_flowers(g: &mut Tuft, rng: &mut Rng, s: &Value) {
     let c = colour(s, "flowerColour", "#f2d01c");
     let count = (s.get("flowers").and_then(|v| v.as_f64()).unwrap_or(0.0) + rf(rng)).floor() as i64;
@@ -275,5 +343,17 @@ fn add_flowers(g: &mut Tuft, rng: &mut Rng, s: &Value) {
             let i = g.vert(at, c, Vec3::UP, [0.0, 0.0]);
             g.idx.push(i);
         }
+    }
+}
+
+#[cfg(test)]
+mod sink_tests {
+    use super::sunk_height;
+
+    #[test]
+    fn a_bush_on_a_slope_sits_at_the_lowest_ground_under_its_rim() {
+        let slope = |x: f64, _z: f64| x * 0.5;
+        assert!((sunk_height(&slope, 10.0, 0.0, 1.0) - 4.5).abs() < 1e-9);
+        assert_eq!(sunk_height(&|_, _| 3.0, 0.0, 0.0, 1.0), 3.0, "flat ground: no sinking");
     }
 }

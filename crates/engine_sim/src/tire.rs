@@ -17,12 +17,14 @@ pub fn grip_curve(slip_peak: f64, slide_ratio: f64, s: f64) -> f64 {
     lerpf(1.0, slide_ratio, t)
 }
 
-pub fn low_speed_grip_boost(boost_kmh: f64, boost_max: f64, speed_mps: f64) -> f64 {
+/// Extra grip for pulling away: `boost_max` at a standstill with the engine at its limit (`rev` 1), fading to none by `boost_kmh` or at no revs.
+pub fn low_speed_grip_boost(boost_kmh: f64, boost_max: f64, speed_mps: f64, rev: f64) -> f64 {
     let limit_mps = boost_kmh / 3.6;
     if limit_mps <= 0.0 || speed_mps >= limit_mps {
         return 1.0;
     }
-    lerpf(boost_max, 1.0, clampf(speed_mps / limit_mps, 0.0, 1.0))
+    let full = lerpf(1.0, boost_max, clampf(rev, 0.0, 1.0));
+    lerpf(full, 1.0, clampf(speed_mps / limit_mps, 0.0, 1.0))
 }
 
 pub fn load_factor(ref_pressure: f64, sensitivity: f64, normal_force: f64, width: f64) -> f64 {
@@ -70,9 +72,13 @@ mod tests {
 
     #[test]
     fn low_speed_boost_fades_out_at_the_limit() {
-        assert_eq!(low_speed_grip_boost(36.0, 2.0, 0.0), 2.0);
-        assert_eq!(low_speed_grip_boost(36.0, 2.0, 10.0), 1.0);
-        assert_eq!(low_speed_grip_boost(0.0, 2.0, 0.0), 1.0);
+        assert_eq!(low_speed_grip_boost(36.0, 2.0, 0.0, 1.0), 2.0);
+        assert_eq!(low_speed_grip_boost(36.0, 2.0, 0.0, 0.0), 1.0);
+        assert_eq!(low_speed_grip_boost(36.0, 2.0, 0.0, 0.5), 1.5);
+        assert_eq!(low_speed_grip_boost(36.0, 2.0, 5.0, 0.5), 1.25);
+        assert_eq!(low_speed_grip_boost(36.0, 2.0, 0.0, 1.5), 2.0);
+        assert_eq!(low_speed_grip_boost(36.0, 2.0, 10.0, 1.0), 1.0);
+        assert_eq!(low_speed_grip_boost(0.0, 2.0, 0.0, 1.0), 1.0);
     }
 
     #[test]

@@ -129,6 +129,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
+    # The default of 5 waiting connections resets the rest, which a page loading many files sees as "Failed to fetch".
+    request_queue_size = 128
 
 
 with Server(("0.0.0.0", PORT), Handler) as httpd:

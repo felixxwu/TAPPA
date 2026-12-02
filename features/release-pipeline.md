@@ -25,8 +25,8 @@ Godot web export, `export-android`, `export-windows`, `publish-play`, `export-io
 removed from `deploy.yml`; the Godot project and its build scripts are still in the repo,
 and the sections below that describe them are history until Godot is deleted. No release job installs Godot:
 `export-data` runs the Rust asset importer (`features/asset-importer.md`) into `build/neutral`, fetches
-the level bake, and `tools/fetch_bakes.sh` also downloads `camera_path.tapn` and `level_geometry.tapn` from the `bakes` release (recorded once from
-Godot with `tools/neutral_export.tscn -- --camera=/--geometry=`; the game loads both at startup in `viewer.rs` `load_car_as`, and the importer doesn't make them), and uploads both as `viewer-data`. `export-web`, `export-ios-viewer`, `export-android` and
+the level bake, and `tools/fetch_bakes.sh` also downloads `camera_path.tapn` from the `bakes` release (recorded once from
+Godot with `tools/neutral_export.tscn -- --camera=/--geometry=`; the game loads it at startup in `viewer.rs` `load_car_as`, and the importer doesn't make it), and uploads both as `viewer-data`. `export-web`, `export-ios-viewer`, `export-android` and
 `export-windows` all need only `export-data`, so they build in parallel and a web failure doesn't skip them; `deploy-pages` waits on
 `export-web` and is `continue-on-error`. `deploy-rules` has no `needs`, so a rules
 failure can't hold up a release — see [cloud-save.md](cloud-save.md) → *Deploying the
@@ -96,7 +96,7 @@ downloads the data from `export-data`;
 `/b/<id>/rust/...`) and everything else under `/b/<id>/rust/`: `viewer.js` (plus `hafren.rec`, `car_setup.json` and `car_setups/` beside the page itself, since the game fetches them relative to it; the car data is the committed snapshot `web/game/data`, because the Godot export that makes `build/parity` no longer runs in CI),
 `viewer_bg.wasm`, `neutral/` (all of build/neutral but the manifest: car, models, fonts, icons, music, camera path, level geometry, textures, tree
 sheets) and `levels/` (bake, buildings, level json). `put()` in the script sends any file over
-25 MiB (`level_geometry.tapn`, `*.bake.bin`) to R2 gzipped, like the engine files.
+25 MiB (`*.bake.bin`) to R2 gzipped, like the engine files.
 Open `/?replay=1&full=1`; the report POST to `/bench` goes nowhere on Pages,
 read `window.__replay` instead.
 
@@ -109,9 +109,6 @@ from a data folder and writes `report.json` there):
   `export-ios-viewer` (gated on `vars.APPLE_TEAM_ID`) signs, archives and exports the device `.ipa` (`build_viewer_ios.sh ipa`) and uploads it to TestFlight; see "The Rust viewer on TestFlight" below.
   The data goes in the app's Documents folder (file sharing is on).
 - Windows: `export-windows` (windows-latest) builds `viewer.exe` and uploads `rust-windows`: the exe plus a `data/` folder (neutral files, level, recording, car setups) staged from the `viewer-data` artifact; run it with `viewer.exe --play --assets=data/neutral --levels=data/levels`. Unsigned.
-
-`viewer_compare.sh` runs locally only (the Godot parity jobs were taken out of CI); it fails
-above `MAX_DIFF` (default 60/255 mean diff, which only catches a blank or broken frame).
 
 ### One-off Cloudflare setup (by hand, once)
 
@@ -331,4 +328,6 @@ Run order that avoids rework: 1 and 5 first (they exercise the same flush path),
 
 ## What the builds ship
 
-`tools/neutral_unshipped.txt` lists the importer outputs in `build/neutral` the Rust game never loads (Godot-side `.glb`/`.gltf` car models, duplicate car textures, other biomes' skies and trees, the map backdrops, unused icons, theme/index/manifest bookkeeping; about 22 MB). `tools/prune_neutral.sh <dir>` deletes them, then runs `pack_textures` so every shipped texture is lossy WebP q90 (shipped textures 17.4 MB -> 2.8 MB; see `features/asset-importer.md`). CI runs it on `build/neutral` right after the asset check in `export-data`, so web, iOS, Android and Windows all take the pruned artifact; `build_rust_android.sh` and `build_viewer_ios.sh` also prune their staged copy so local builds match. Proof of the list: every game file read goes through `platform::load`, and a play session's loads (cars, skies, trees from the bake's `tree_kinds`, icons, npc art, music) were logged; the remaining set equals the loaded set. A path built from ids the list hides shows up as a missing-file error in a native `viewer --play` run, so add new loads to the game, not the list. Still shipped and suspect: `level_geometry.tapn` (35 MB, 29 MB of it per-sample `cover` recorded along the replay path) and `camera_path.tapn`, both loaded by `viewer::load_car_as`; `hafren.rec` is needed by `game_loop::load_game` (car, spawn, seed).
+`tools/neutral_unshipped.txt` lists the importer outputs in `build/neutral` the Rust game never loads (Godot-side `.glb`/`.gltf` car models, duplicate car textures, other biomes' skies and trees, the map backdrops, unused icons, theme/index/manifest bookkeeping; about 22 MB). `tools/prune_neutral.sh <dir>` deletes them, then runs `pack_textures` so every shipped texture is lossy WebP q90 (shipped textures 17.4 MB -> 2.8 MB; see `features/asset-importer.md`). CI runs it on `build/neutral` right after the asset check in `export-data`, so web, iOS, Android and Windows all take the pruned artifact; `build_rust_android.sh` and `build_viewer_ios.sh` also prune their staged copy so local builds match. Proof of the list: every game file read goes through `platform::load`, and a play session's loads (cars, skies, trees from the bake's `tree_kinds`, icons, npc art, music) were logged; the remaining set equals the loaded set. A path built from ids the list hides shows up as a missing-file error in a native `viewer --play` run, so add new loads to the game, not the list. Still shipped and suspect: `camera_path.tapn`, loaded by `viewer::load_car_as`; `hafren.rec` is needed by `game_loop::load_game` (car, spawn, seed).
+
+**Level files shipped:** `tools/ship_levels.sh <dir>` stages each level's bake, buildings and a copy of the save without `heightWebp` and `treesBin` (the bake replaces them); the iOS, Android and Windows builds and `tools/deploy_pages.sh` use it. The game builds its ground index lists and grass tufts in code (`viewer.rs` `assemble`, `tuft_meshes`).

@@ -117,8 +117,9 @@ impl Audio {
             match a {
                 MusicAction::StopAll => self.commands.push(Command::StopMusic),
                 MusicAction::Launch(f) => {
-                    if let Some(id) = self.music.library.track_id(&f.song, f.segment) {
-                        self.commands.push(Command::PlayTrack { id, from_sec: f.from_offset as f32 });
+                    if let (Some(id), Some(song)) = (self.music.library.track_id(&f.song, f.segment), self.music.library.song(&f.song)) {
+                        let (lead_in_sec, body_sec) = (schedule::lead_in_sec(song.bpm) as f32, schedule::loop_body_sec(song.bpm) as f32);
+                        self.commands.push(Command::PlayTrack { id, from_sec: f.from_offset as f32, lead_in_sec, body_sec });
                     }
                 }
             }
@@ -154,8 +155,8 @@ impl Game {
     pub fn update_engine_audio(&mut self, camera: Option<[f32; 3]>) {
         let o = self.car.vehicle.transform.origin;
         let dist_sq = camera.map(|c| ((c[0] - o.x) as f64).powi(2) + ((c[1] - o.y) as f64).powi(2) + ((c[2] - o.z) as f64).powi(2));
-        let wheel_speed = self.car.drivetrain.driveline_omega() * self.config.f64("wheel_radius");
-        let (frame, cues) = self.audio.engine.frame(&mut self.car.drivetrain.engine, &self.config, wheel_speed, dist_sq);
+        let wheel_speed = self.car.drivetrain.driveline_omega() * self.fitted.f64("wheel_radius");
+        let (frame, cues) = self.audio.engine.frame(&mut self.car.drivetrain.engine, &self.fitted, wheel_speed, dist_sq);
         self.audio.publish_engine(frame, cues);
     }
 }

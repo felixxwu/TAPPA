@@ -16,6 +16,7 @@ use super::account::{self, Cmd, Driver};
 use super::conflict;
 use super::settings::{self, AccountModel, Settings, SettingsModel, SettingsPage};
 use super::tuning;
+use super::wreck;
 use ui::layout::{Kind, NodeId};
 use ui::nav::{self, Action, Nav};
 use ui::Tree;
@@ -24,6 +25,7 @@ use ui::Tree;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     ResetToRoad,
+    Respawn,
     OpenMap,
     Master(f32),
     Music(f32),
@@ -58,6 +60,7 @@ enum View {
     Parts(rest_stop::View),
     Store,
     Deliveries,
+    Wreck,
 }
 
 const WHEEL_STEP: f32 = 60.0;
@@ -93,6 +96,7 @@ pub struct Menus {
     rallies: Vec<String>,
     weathers: Vec<String>,
     at_point: bool,
+    respawn_at: String,
     capture: Option<(usize, usize)>,
     busy: Option<Busy>,
     busy_until: f64,
@@ -112,7 +116,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { remap: Remap::default(), deliveries: vec![], rallies: vec![], weathers: vec![], at_point: false, capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), engines_from_store: false, keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, scroll: None, pressed: None };
+        let mut m = Menus { remap: Remap::default(), deliveries: vec![], rallies: vec![], weathers: vec![], at_point: false, respawn_at: String::new(), capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), engines_from_store: false, keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, scroll: None, pressed: None };
         m.refresh_binds();
         m
     }
@@ -187,12 +191,15 @@ impl Menus {
                 let title = if self.at_point { "Delivery Jobs" } else { "All Delivery Jobs" };
                 deliveries::build(&mut self.tree, title, &jobs, !self.at_point)
             }
+            View::Wreck => wreck::build(&mut self.tree, &self.respawn_at),
             View::Store => match &self.store {
                 Some(m) => store::build(&mut self.tree, m, self.keep_at),
                 None => pause::build(&mut self.tree, &PauseModel::level(), &self.pause.return_card),
             },
         };
-        self.keep_at = 0;
+        if self.popup.is_none() {
+            self.keep_at = 0;
+        }
         if let Some(spec) = self.popup.as_ref().map(|p| p.1.clone()) {
             self.popup = Some((confirm::build(&mut self.tree, &spec), spec));
         }
@@ -259,6 +266,7 @@ impl Menus {
                 vec![]
             }
             View::Store => self.close_effects(),
+            View::Wreck => self.respawn(),
             View::Deliveries if self.at_point => self.close_effects(),
             View::Deliveries => {
                 self.pause.return_card = "Deliveries".into();
@@ -407,7 +415,9 @@ impl Menus {
         vec![]
     }
 
+    /// The page is rebuilt under the popup and again when it closes; both keep the cursor on the card it was on.
     fn open_popup(&mut self, spec: ConfirmSpec) {
+        self.keep_at = self.page.as_ref().and_then(|p| p.selected_card(&self.tree)).unwrap_or(0);
         self.popup = Some((Page::new(0), spec));
         self.show(None);
     }
@@ -419,6 +429,10 @@ impl Menus {
             View::Garage => match key {
                 "back" => self.back(),
                 k => match k.strip_prefix("car:") {
+                    Some(id) if self.cars.iter().any(|c| c.id == id && c.locked) => {
+                        self.show_cant_change_cars("You can't change cars until it's finished.");
+                        vec![]
+                    }
                     Some(id) if self.cars.iter().any(|c| c.id == id && !c.current) => {
                         self.close();
                         vec![Effect::Drive(id.into())]
@@ -427,6 +441,7 @@ impl Menus {
                 },
             },
             View::Deliveries => self.deliveries_key(key),
+            View::Wreck => self.respawn(),
             View::Parts(v) => self.parts_key(v, key),
             View::Store => self.store_key(key),
             View::Tune => match key {
@@ -640,6 +655,28 @@ impl Menus {
         self.show(None);
     }
 
+    /// The Wrecked page, with the point the car goes back to ("" for the spawn).
+    pub fn open_wreck(&mut self, at: &str) {
+        self.open();
+        self.respawn_at = at.into();
+        self.view = View::Wreck;
+        self.show(None);
+    }
+
+    pub fn wreck_up(&self) -> bool {
+        self.is_open() && self.view == View::Wreck && self.popup.is_none()
+    }
+
+    /// Every page but the Wrecked one pauses the game; a wreck keeps rolling behind its page.
+    pub fn pauses(&self) -> bool {
+        self.is_open() && !self.wreck_up()
+    }
+
+    fn respawn(&mut self) -> Vec<Effect> {
+        self.close();
+        vec![Effect::Respawn]
+    }
+
     /// Takes the level's rally names for the Dev page's rally button, and the one now showing ("" for none).
     pub fn set_rallies(&mut self, names: Vec<String>, active: &str) {
         self.rallies = names;
@@ -697,6 +734,10 @@ impl Menus {
 
     pub fn busy_visible(&self) -> bool {
         self.busy.is_some()
+    }
+
+    pub fn show_cant_change_cars(&mut self, body: &str) {
+        self.open_popup(confirm::cant_change_cars(body));
     }
 
     fn notice(&mut self, body: &str) -> Vec<Effect> {

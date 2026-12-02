@@ -51,8 +51,8 @@ mod native {
             }
             return Ok(());
         }
-        if !args.flag("replay") && args.value("shot").is_none() && args.value("game-shot").is_none() {
-            return Err("usage: viewer --play [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--viewer] [--rec=file] [--car-setup=file] | --shot=<tick>,... | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter] [--drive=lock_brake] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir]".into());
+        if !args.flag("replay") && args.value("game-shot").is_none() {
+            return Err("usage: viewer --play [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] [--car-setup=file] | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter] [--drive=lock_brake] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -108,30 +108,14 @@ mod native {
             }
             return Ok(());
         }
-        if let Some(ticks) = args.value("shot") {
-            for tick in ticks.split(',').filter_map(|t| t.trim().parse::<usize>().ok()) {
-                world.settle(&gpu, tick);
-                let rgba = world.renderer.read_color().await;
-                let png = app::shot::encode_png(world.size.0, world.size.1, &rgba);
-                let file = out.join(format!("{tick}.png"));
-                std::fs::write(&file, png).map_err(|e| format!("{}: {e}", file.display()))?;
-                println!("wrote {}", file.display());
-                println!("pose {tick} {}", world.pose(tick));
-            }
-            return Ok(());
-        }
         let opts = Options { fixed: args.flag("fixed"), ticks: args.value("ticks").and_then(|t| t.parse().ok()).unwrap_or(0) };
-        let (perf, sim) = if args.flag("viewer") {
-            (viewer::replay(&gpu, &mut world, None, &opts).await, "camera-path")
-        } else {
-            let d = GameFiles::default();
-            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
-            game_loop::replay_auto(&gpu, &mut world, &files, None, &opts).await
-        };
+        let d = GameFiles::default();
+        let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
+        let perf = game_loop::replay_game(&gpu, &mut world, &files, None, &opts).await?;
         let label = args.value("label").unwrap_or_else(|| "rust-game".into());
         let stamp = platform::iso_now();
         let mut device = viewer::device_info(&gpu, false);
-        device["sim"] = sim.into();
+        device["sim"] = "game".into();
         let report = perf.report(&label, &stamp, device);
         let file = out.join(format!("{}-{label}.json", stamp.replace(['-', ':'], "")));
         std::fs::write(&file, serde_json::to_string_pretty(&report).unwrap()).map_err(|e| format!("{}: {e}", file.display()))?;

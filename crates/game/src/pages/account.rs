@@ -162,5 +162,5 @@ pub fn drive(menus: &mut Menus, game: &mut Game, persist: &mut Persist) {
         wiping: menus.account.ops.iter().any(|(t, _)| *t == Tag::Wipe),
         ..AccountModel::default()
     });
-    game.paused = menus.is_open();
+    game.paused = menus.pauses();
 }

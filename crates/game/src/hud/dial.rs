@@ -23,6 +23,7 @@ pub struct Dial {
     pub scale_rpm: f32,
     pub redline_rpm: f32,
     pub gear_text: String,
+    pub speed_mph: f32,
     pub hp: f32,
     pub hp_color: [f32; 4],
     pub temp: f32,
@@ -36,7 +37,7 @@ pub struct Dial {
 
 impl Default for Dial {
     fn default() -> Self {
-        Dial { rpm: 0.0, scale_rpm: 8000.0, redline_rpm: 6500.0, gear_text: "N".into(), hp: -1.0, hp_color: theme::GREEN, temp: -1.0, overheating: false, boost: -1.0, boost_color: [0.0, 0.0, 1.0, 1.0], nitrous: -1.0, nitrous_color: [0.63, 0.13, 0.94, 1.0], nitrous_on: false }
+        Dial { rpm: 0.0, scale_rpm: 8000.0, redline_rpm: 6500.0, gear_text: "N".into(), speed_mph: 0.0, hp: -1.0, hp_color: theme::GREEN, temp: -1.0, overheating: false, boost: -1.0, boost_color: [0.0, 0.0, 1.0, 1.0], nitrous: -1.0, nitrous_color: [0.63, 0.13, 0.94, 1.0], nitrous_on: false }
     }
 }
 
@@ -216,5 +217,13 @@ impl Dial {
             }
         }
         centred(out, font, &self.gear_text, [c[0], c[1] + 2.0], 3, theme::INK);
+        let speed = format!("{:.0}", self.speed_mph);
+        let x = (c[0] - font.width("000 mph", 1) / 2.0).round();
+        let y = (c[1] + 50.0 - font.height(1) / 2.0).round();
+        // The number ends at a fixed edge so "mph" stays still as the digits change.
+        for (s, left) in [(speed.as_str(), x + font.width("000", 1) - font.width(&speed, 1)), ("mph", x + font.width("000 ", 1))] {
+            out.text(font, s, left.round() + 2.0, y + 2.0, 1, theme::SHADOW);
+            out.text(font, s, left.round(), y, 1, theme::INK);
+        }
     }
 }

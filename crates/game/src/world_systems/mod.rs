@@ -3,6 +3,7 @@
 pub mod deliveries;
 pub mod loot;
 pub mod rallies;
+pub mod stunts;
 pub mod tutorial;
 pub mod weather;
 
@@ -30,7 +31,6 @@ pub struct WorldSystems {
     pub off_road_s: f64,
     gave_up_seen: u32,
     impact_seen: f64,
-    pub(crate) base_mass: f32,
     pub points: Vec<[f64; 2]>,
     pub shop_points: Vec<[f64; 2]>,
     names: Vec<String>,
@@ -38,6 +38,9 @@ pub struct WorldSystems {
     graph: Option<Vec<Vec<usize>>>,
     pub tutorial: tutorial::Tutorial,
     pub yard: crate::yard::Yard,
+    pub stunts: stunts::Stunts,
+    /// Spectators the car knocked down since the stunts last counted them.
+    pub(crate) knocked: usize,
 }
 
 impl WorldSystems {
@@ -56,7 +59,6 @@ impl WorldSystems {
             off_road_s: 0.0,
             gave_up_seen: 0,
             impact_seen: 0.0,
-            base_mass: 0.0,
             points: Vec::new(),
             shop_points: Vec::new(),
             names: Vec::new(),
@@ -64,6 +66,8 @@ impl WorldSystems {
             graph: None,
             tutorial: Default::default(),
             yard: Default::default(),
+            stunts: Default::default(),
+            knocked: 0,
         }
     }
 }
@@ -136,7 +140,6 @@ impl Game {
         s.names = teleports.iter().map(|t| t["name"].as_str().unwrap_or("").to_string()).collect();
         s.weather_rows = Catalogue::authored().weather;
         s.weather_seed = make_stream(seed, "weather", 0).randi() as i64 | 1;
-        s.base_mass = self.car.vehicle.mass;
         self.trace_state.delivery = json!({});
         if let Some(m) = self.config.get("level_start_money").and_then(Cv::as_i64) {
             self.profile.money = m;
@@ -234,7 +237,10 @@ impl Game {
         self.check_delivery();
         let d = &self.trace_state.delivery;
         let cargo_kg = if d.get("cargo_hp").is_some() { d["kg"].as_f64().unwrap_or(0.0) } else { 0.0 };
-        self.car.vehicle.mass = self.systems.base_mass + cargo_kg as f32;
+        if self.car.needs_weighing(cargo_kg as f32) {
+            let spots = crate::car_visual::cargo_spots(&crate::fitting::car_id(self));
+            self.car.set_load(&mut self.world, cargo_kg as f32, &spots);
+        }
         let snow = self.snow_here();
         self.set_snow(snow);
     }
@@ -300,7 +306,11 @@ impl Game {
         let flat = Vec3::new(v.x, 0.0, v.z);
         let dir = if flat.length_squared() > 0.0001 { flat.normalized() } else { Vec3::ZERO };
         let duration = self.config.f64("tree_fell_duration_s");
-        for id in std::mem::take(&mut self.car.felled_trees) {
+        let felled = std::mem::take(&mut self.car.felled_trees);
+        if !felled.is_empty() {
+            self.systems.stunts.spoil_near();
+        }
+        for id in felled {
             let Some(s) = self.streamer.as_ref() else { break };
             let f = &s.terrain.bake.raw.tree_xf[id as usize * 12..id as usize * 12 + 12];
             let standing = Transform3D::new(Basis { rows: [[f[0], f[1], f[2]], [f[4], f[5], f[6]], [f[8], f[9], f[10]]] }, Vec3::new(f[3], f[7], f[11]));
@@ -311,21 +321,65 @@ impl Game {
         self.systems.impact_seen = total;
         if loss > 0.0 {
             self.cargo_damaged(loss);
+            self.systems.stunts.hit();
         }
         if self.car.damage.gave_up_count != self.systems.gave_up_seen {
             self.systems.gave_up_seen = self.car.damage.gave_up_count;
             self.systems.wrecked = true;
             self.systems.wrecked_s = 0.0;
             self.car.drivetrain.engine.killed = true;
+            if self.cargo_aboard() {
+                self.trace_state.delivery = json!({});
+            }
         }
         if self.systems.wrecked {
             self.systems.wrecked_s += DT;
+        }
+        self.tick_stunts();
+    }
+
+    fn tick_stunts(&mut self) {
+        self.systems.stunts.fade(DT);
+        // The car was just placed somewhere, so nothing under way counts.
+        if self.car.suppress_impact_frames > 0 {
+            self.systems.stunts.reset();
+        }
+        if self.systems.wrecked || self.level.is_none() {
+            self.systems.knocked = 0;
+            return;
+        }
+        let (v, p) = (&self.car.vehicle, self.car_pos());
+        let local = |k: usize| v.transform.basis.column(k).dot(v.linear_velocity) as f64;
+        let (side, back) = (local(0), local(2));
+        let slip = if side.hypot(back) <= 2.0 || back >= 0.0 { 0.0 } else { (-side).atan2(-back) };
+        let reach = self.config.f64("stunt_near_miss_radius_m");
+        let half = self.half_width as f64;
+        // ponytail: the car counts as a circle, so a tree off a corner reads a little far; use the hull if that shows.
+        let near = self.trees.as_ref().map_or_else(Default::default, |t| t.standing_near(p.x, p.z, (reach + half) as f32).into_iter().map(|(id, d)| (id, (d as f64 - half).max(0.0))).collect());
+        let reading = stunts::Reading { slip, speed: v.linear_velocity.length() as f64, wheels_down: v.wheels_in_contact(), near, knocked: std::mem::take(&mut self.systems.knocked) };
+        for paid in self.systems.stunts.step(DT, &reading, &self.config) {
+            self.profile.money += paid.money;
+            self.systems.stunts.earned += paid.money;
+            self.systems.stunts.say(format!("{} +\u{a3}{}", paid.label, paid.money), self.config.f64("stunt_message_s"));
+            self.audio.play_beep(self.config.f64("stunt_sfx_freq_hz"), self.config.f64("stunt_sfx_duration_s"), 0.0);
         }
     }
 
     /// True once the wreck page would be up (the delay after the engine gave up): the car then gets no driver input.
     pub fn driverless(&self) -> bool {
         self.systems.wrecked && self.systems.wrecked_s >= self.config.f64("wreck_page_delay_s")
+    }
+
+    /// Where a wreck goes back to, "" when it is the spawn.
+    pub fn respawn_name(&self) -> &str {
+        self.systems.last_point.and_then(|i| self.systems.names.get(i)).map_or("", String::as_str)
+    }
+
+    /// A car put in the old one's place starts its give-up and impact counts at zero.
+    pub(crate) fn new_car_unwrecked(&mut self) {
+        self.systems.gave_up_seen = 0;
+        self.systems.impact_seen = 0.0;
+        self.end_wreck();
     }
 
     fn end_wreck(&mut self) {
@@ -378,9 +432,6 @@ impl Game {
         }
         self.car.damage.repair();
         self.car.damage.engine_temp = 0.0;
-        if self.trace_state.delivery.get("cargo_hp").is_some() {
-            self.trace_state.delivery["cargo_hp"] = json!(100.0);
-        }
     }
 
     pub fn respawn_at_spawn(&mut self) {

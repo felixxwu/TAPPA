@@ -299,6 +299,18 @@ fn the_synth_config_builds_from_the_game_config() {
     assert!(!c.firing_phases().is_empty());
 }
 
+#[test]
+fn the_engine_gets_a_new_voice_when_its_engine_changes_and_only_then() {
+    let mut cfg = Config::defaults();
+    let mut ea = EngineAudio::default();
+    assert!(ea.new_voice(&cfg).is_some(), "the first voice");
+    assert!(ea.new_voice(&cfg).is_none());
+    let cylinders = cfg.i64("engine_cylinders") + 1;
+    cfg.set_num("engine_cylinders", cylinders as f64).unwrap();
+    assert_eq!(ea.new_voice(&cfg).map(|v| v.engine_cylinders), Some(cylinders));
+    assert!(ea.new_voice(&cfg).is_none());
+}
+
 fn game_with_car() -> Option<game::Game> {
     let template: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json")?).unwrap()).unwrap();
     let setup = synthetic_setup(&baseline_car(), &template);

@@ -699,3 +699,13 @@ mod car_preview {
         assert_eq!(out.quads.iter().filter(|q| q.uv[0] == -4.0).count(), PREVIEW_CELLS);
     }
 }
+
+#[test]
+fn a_triangle_fills_its_rows_and_nothing_outside_its_corners() {
+    let mut out = DrawList::default();
+    out.triangle([[10.0, 0.0], [20.0, 10.0], [0.0, 10.0]], [1.0; 4]);
+    assert_eq!(out.quads.len(), 10);
+    let widths: Vec<f32> = out.quads.iter().map(|q| q.rect[2]).collect();
+    assert!(widths.windows(2).all(|w| w[0] < w[1]));
+    assert!(out.quads.iter().all(|q| q.rect[0] >= 0.0 && q.rect[0] + q.rect[2] <= 20.0 && q.rect[3] == 1.0));
+}

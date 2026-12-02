@@ -308,10 +308,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist/data/levels
+          mkdir -p dist/data
           cp target/release/viewer.exe dist/
           cp -R data/build/neutral dist/data/neutral
-          cp data/tools/levels/*.bake.bin tools/levels/*.buildings.bin tools/levels/*.json dist/data/levels/
+          cp data/tools/levels/*.bake.bin tools/levels/
+          tools/ship_levels.sh dist/data/levels
           cp benchmark/runs/hafren.rec web/game/data/car_setup.json dist/data/
           cp -R web/game/data/car_setups dist/data/
 

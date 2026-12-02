@@ -128,7 +128,7 @@ fn a_part_the_car_already_has_is_blocked_with_a_reason() {
     fields.retain(|(k, _)| k != "abs");
     fields.push(("abs".into(), config::Value::Bool(true)));
     g.catalogue.cars[0] = config::Value::Map(fields);
-    assert_eq!(fitting::block_reason(&g.catalogue, &json!({"model_id": id, "parts": []}), &json!({"id": "abs"})), "Already has ABS");
+    assert_eq!(fitting::block_reason(&g.catalogue, &json!({"model_id": id, "parts": []}), &json!({"id": "abs"})), "Already fitted");
     assert!(fitting::parts_for(&g.catalogue, &id).iter().all(|p| p["id"] != "abs"));
 }
 
@@ -142,4 +142,49 @@ fn swapping_the_car_keeps_it_in_place_and_replaces_the_body() {
     assert_ne!(g.car.id, old_id);
     assert!((g.car.vehicle.transform.origin - at).length() < 1e-3);
     assert!(g.car.vehicle.mass > 0.0);
+}
+
+#[test]
+fn fitting_another_engine_gives_the_audio_its_voice() {
+    let Some(mut g) = game() else { return };
+    fitting::start(&mut g);
+    assert!(fitting::apply(&mut g));
+    let first = g.audio.engine.new_voice(&g.fitted).unwrap();
+    let mix = first.engine_low_octave_mix + 0.25;
+    for e in &mut g.catalogue.engines {
+        let config::Value::Map(fields) = e else { panic!() };
+        fields.retain(|(k, _)| k != "low_octave_mix");
+        fields.push(("low_octave_mix".into(), config::Value::Float(mix)));
+    }
+    assert!(fitting::apply(&mut g));
+    assert_eq!(g.audio.engine.new_voice(&g.fitted).map(|v| v.engine_low_octave_mix), Some(mix));
+}
+
+#[test]
+fn no_part_can_be_bought_before_the_first_car() {
+    use game::pages::store::{buy_in_game, Item, StoreRow};
+    let Some(mut g) = game() else { return };
+    g.profile.money = 1000;
+    g.profile.cars.clear();
+    let lw = StoreRow { item: Item::Part, id: "lw".into(), name: "LW".into(), sub: String::new(), price: 10, owned: false, driving: false, blocked: false };
+    assert!(!buy_in_game(&mut g, &lw));
+    assert_eq!(g.profile.money, 1000);
+    g.profile.cars.push(json!(fitting::car_id(&g)));
+    assert!(buy_in_game(&mut g, &lw));
+}
+
+#[test]
+fn a_car_carrying_cargo_cannot_be_changed() {
+    let Some(mut g) = game() else { return };
+    own(&mut g, &[]);
+    let first = fitting::car_id(&g);
+    let other = g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str)).find(|id| *id != first).unwrap().to_string();
+    g.profile.cars.push(json!(other));
+    g.trace_state.delivery = json!({"cargo_hp": 100.0});
+    fitting::drive(&mut g, &other);
+    assert_eq!(fitting::car_id(&g), first);
+    assert!(fitting::garage_cars(&g).iter().all(|c| c.locked != c.current));
+    g.trace_state.delivery = json!({});
+    fitting::drive(&mut g, &other);
+    assert_eq!(fitting::car_id(&g), other);
 }

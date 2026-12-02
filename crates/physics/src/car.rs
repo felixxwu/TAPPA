@@ -194,24 +194,9 @@ fn scale(v: Vec3, s: f64) -> Vec3 {
     v * (s as f32)
 }
 
-/// `Car.longitudinal_demand_scale`: shrink a pedal demand so it and the steering demand fit one friction circle.
-pub fn longitudinal_demand_scale(long_demand: f64, steer_demand: f64) -> f64 {
-    let (a, b) = (long_demand as f32, steer_demand as f32);
-    let mag = (a * a + b * b).sqrt() as f64;
-    if mag > 1.0 {
-        1.0 / mag
-    } else {
-        1.0
-    }
-}
-
-pub fn lateral_grip_share(steer_demand: f64, long_used: f64) -> f64 {
-    let spent = clampf(long_used.abs(), 0.0, 1.0);
-    steer_demand * longitudinal_demand_scale(spent, steer_demand)
-}
-
-pub fn grip_servo_step(usage_error: f64, slip_peak: f64) -> f64 {
-    usage_error * slip_peak
+/// The wheel angle, away from the front axle's own direction of travel, that gives the most cornering grip: where full steering points.
+pub fn peak_grip_angle(slip_peak: f64) -> f64 {
+    slip_peak.clamp(0.0, 1.0).asin()
 }
 
 struct DriveInputs {
@@ -249,6 +234,10 @@ pub struct Car {
     /// Tree indices the car felled since the game last drained this.
     pub felled_trees: Vec<u32>,
     pending_reset: Option<Transform3D>,
+    /// The body without cargo, and the car and cargo mass it was last given.
+    hull: Shape,
+    weighed: (f32, f32),
+    com: Vec3,
     front_axle: Vec3,
     rear_axle: Vec3,
 }
@@ -363,13 +352,30 @@ impl Car {
             wind_odometer: 0.0,
             felled_trees: Vec::new(),
             pending_reset: None,
+            hull: shape,
+            weighed: (mass, 0.0),
+            com,
             front_axle: front,
             rear_axle: rear,
         }
     }
 
-    fn mass(&self) -> f64 {
-        self.vehicle.mass as f64
+    /// The car and its cargo.
+    pub fn mass(&self) -> f64 {
+        (self.vehicle.mass + self.weighed.1) as f64
+    }
+
+    /// Whether the body doesn't yet weigh what the car and `kg` of cargo do.
+    pub fn needs_weighing(&self, kg: f32) -> bool {
+        self.weighed != (self.vehicle.mass, kg)
+    }
+
+    /// Puts `kg` of cargo on the car, shared over `spots` (`[x, y, z, share]`, car-local; none means at the car's own centre of mass).
+    pub fn set_load(&mut self, gw: &mut GodotWorld, kg: f32, spots: &[[f32; 4]]) {
+        let total: f32 = spots.iter().map(|s| s[3]).sum();
+        let at: Vec<[f32; 4]> = if total > 0.0 { spots.iter().map(|s| [s[0], s[1], s[2], s[3] / total * kg]).collect() } else { vec![[self.com.x, self.com.y, self.com.z, kg]] };
+        gw.world.set_body_load(self.id, &self.hull, self.vehicle.mass, &at);
+        self.weighed = (self.vehicle.mass, kg);
     }
 
     pub fn is_grounded(&self) -> bool {
@@ -397,7 +403,7 @@ impl Car {
         let speed = lv.length() as f64;
         let steer_input = if live { input.axis(CarInput::STEER_RIGHT, CarInput::STEER_LEFT) } else { 0.0 };
         let steer_demand = steer_input.abs();
-        let inputs = self.resolve_drive_inputs(input, speed, steer_demand);
+        let inputs = self.resolve_drive_inputs(input, speed);
 
         self.apply_parking_hold(gw, inputs.handbrake || inputs.pinned, speed, delta);
         self.drivetrain.engine.misfire_level = self.damage.misfire_level(&self.dcfg);
@@ -408,6 +414,7 @@ impl Car {
             linear_velocity: lv,
             angular_velocity: self.vehicle.angular_velocity,
             mass: self.mass(),
+            sprung_mass: self.vehicle.mass as f64,
         };
         let wheels: Vec<WheelIn> = self
             .vehicle
@@ -427,7 +434,7 @@ impl Car {
         self.apply_level_assist(gw);
     }
 
-    fn resolve_drive_inputs(&mut self, input: &CarInput, speed: f64, steer_demand: f64) -> DriveInputs {
+    fn resolve_drive_inputs(&mut self, input: &CarInput, speed: f64) -> DriveInputs {
         let live = !self.controls_locked;
         let throttle = if live { input.axis(CarInput::BRAKE_REVERSE, CarInput::ACCELERATE) } else { 0.0 };
         let fwd_pedal = throttle.max(0.0);
@@ -475,16 +482,6 @@ impl Car {
         self.brake_lamp = if brake_hold { 0.0 } else { brake_input };
         let handbrake = self.controls_locked || self.handbrake_locked || input.pressed(CarInput::HANDBRAKE);
         let pinned = brake_input >= 1.0;
-        if !brake_hold {
-            let front_driven = self.drivetrain.front_axle_driven();
-            let long_scale = longitudinal_demand_scale(brake_input + if front_driven { drive } else { 0.0 }, steer_demand);
-            if long_scale < 1.0 {
-                brake_input *= long_scale;
-                if front_driven {
-                    drive *= long_scale;
-                }
-            }
-        }
         DriveInputs { drive, brake_input, handbrake, declutch: handbrake, pinned }
     }
 
@@ -621,16 +618,17 @@ impl Car {
             target = steer_input * t.steer_limit;
         } else {
             null_angle = self.steering + front.slip_angle;
+            let mut travel = 1.0;
+            if t.tire_norm_floor > 0.0 {
+                travel = clampf(front.v_long.abs() / t.tire_norm_floor, 0.0, 1.0);
+            }
             if steer_demand <= t.steer_deadzone {
-                let mut travel = 1.0;
-                if t.tire_norm_floor > 0.0 {
-                    travel = clampf(front.v_long.abs() / t.tire_norm_floor, 0.0, 1.0);
-                }
                 target = null_angle * travel;
             } else {
-                let setpoint = lateral_grip_share(steer_demand, front.long_used);
-                let step = grip_servo_step(setpoint - front.lat_used, front.slip_peak);
-                target = null_angle + signf(steer_input) * (front.slip_angle.abs() + step);
+                // Throttle and brake never change where the wheels point: spending grip on them is the driver's call, and shows up as understeer.
+                // Near a standstill there is no direction of travel to aim from, so the input turns the wheels directly.
+                let aimed = null_angle + steer_input * peak_grip_angle(front.slip_peak);
+                target = aimed * travel + steer_input * t.steer_limit * (1.0 - travel);
             }
         }
         let counter_steering = self.steering != null_angle

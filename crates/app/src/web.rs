@@ -51,7 +51,7 @@ pub fn run_game(assets: String, levels: String) -> Result<(), JsValue> {
 
 /// `?replay=1`: plays the Hafren recording through the game on the page's `<canvas id="view">` and posts the report to `/bench`; `until` ticks (0 = all). `viewer` selects the camera-only replay (`?viewer=1`).
 #[wasm_bindgen]
-pub async fn run_replay(assets: String, levels: String, label: String, until: u32, viewer: bool) -> Result<String, JsValue> {
+pub async fn run_replay(assets: String, levels: String, label: String, until: u32) -> Result<String, JsValue> {
     use crate::game_loop::{self, GameFiles};
     use crate::viewer::{self, Options, Paths, World};
     let err = |e: String| JsValue::from_str(&e);
@@ -70,14 +70,10 @@ pub async fn run_replay(assets: String, levels: String, label: String, until: u3
     let present = render::present::Present::new(&gpu.device, world.renderer.color_view(), format);
     let opts = Options { fixed: false, ticks: until as usize };
     let target = Some((&present, &surface));
-    let (perf, sim) = if viewer {
-        (viewer::replay(&gpu, &mut world, target, &opts).await, "camera-path")
-    } else {
-        let files = GameFiles { rec: "hafren.rec".into(), car_setup: "car_setup.json".into(), levels: levels.clone(), car: None };
-        game_loop::replay_auto(&gpu, &mut world, &files, target, &opts).await
-    };
+    let files = GameFiles { rec: "hafren.rec".into(), car_setup: "car_setup.json".into(), levels: levels.clone(), car: None };
+    let perf = game_loop::replay_game(&gpu, &mut world, &files, target, &opts).await.map_err(err)?;
     let mut device = viewer::device_info(&gpu, true);
-    device["sim"] = sim.into();
+    device["sim"] = "game".into();
     let report = perf.report(&label, &platform::iso_now(), device).to_string();
     let _ = platform::post("/bench", report.clone()).await;
     Ok(report)

@@ -59,6 +59,7 @@ pub struct Game {
     pub chase: Option<ChaseCamera>,
     pub cameras: Option<CameraManager>,
     pub half_length: f32,
+    pub half_width: f32,
     /// Right-stick look this tick, -1..1 (positive swings the chase camera to the right); the app sets it before `tick`.
     pub look_stick: f32,
     pub exhaust: Vec<[f32; 4]>,
@@ -67,6 +68,8 @@ pub struct Game {
     pub car_swaps: u32,
     pub lamps: (Vec<[f32; 3]>, Vec<[f32; 3]>),
     pub config: Config,
+    /// `config` with the driven car, its engine and its fitted parts applied.
+    pub fitted: Config,
     pub authored: Config,
     pub catalogue: config::Catalogue,
     pub profile: Profile,
@@ -88,6 +91,6 @@ pub struct Game {
 
 impl Game {
     pub fn new(world: GodotWorld, car: Car) -> Game {
-        Game { world, car, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, look_stick: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
+        Game { world, car, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, half_width: 0.0, look_stick: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), fitted: Config::defaults(), authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
     }
 }

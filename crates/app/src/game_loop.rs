@@ -64,27 +64,6 @@ impl Sim for Game {
     }
 }
 
-/// Stands in for the game when no car setup is available: it only counts ticks along the camera path.
-#[derive(Default)]
-pub struct PathSim {
-    pub tick: usize,
-}
-
-impl Sim for PathSim {
-    fn paused(&self) -> bool {
-        false
-    }
-
-    fn step(&mut self) -> bool {
-        self.tick += 1;
-        true
-    }
-
-    fn tick_no(&self) -> usize {
-        self.tick
-    }
-}
-
 pub struct Frame {
     pub ticks: u32,
     pub ended: bool,
@@ -128,13 +107,13 @@ pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: O
         let mut draw_ms = 0.0;
         let stepped = if warm > 0 {
             let at = platform::now_ms();
-            draw_ms = present::frame(gpu, world, sim.game(), target, sim.tick_no(), t_s as f32, &mut |_| {});
+            draw_ms = present::frame(gpu, world, sim.game(), target, t_s as f32, &mut |_| {});
             present_ms = platform::now_ms() - at;
             Frame { ticks: 0, ended: false }
         } else {
             run_frame(&mut clock, dt, sim, &mut |s| {
                 let at = platform::now_ms();
-                draw_ms = present::frame(gpu, world, s.game(), target, s.tick_no(), t_s as f32, &mut |_| {});
+                draw_ms = present::frame(gpu, world, s.game(), target, t_s as f32, &mut |_| {});
                 present_ms = platform::now_ms() - at;
             })
         };
@@ -247,12 +226,10 @@ pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
     Ok(game)
 }
 
-/// Replays through the real `Game` when its files load, else along the camera path alone; returns the perf and which one ran.
-pub async fn replay_auto(gpu: &Gpu, world: &mut World, files: &GameFiles, target: Option<(&render::present::Present, &wgpu::Surface<'_>)>, opts: &Options) -> (Perf, &'static str) {
-    match load_game(files).await {
-        Ok(mut game) => (replay(gpu, world, &mut game, target, opts).await, "game"),
-        Err(_) => (replay(gpu, world, &mut PathSim::default(), target, opts).await, "camera-path"),
-    }
+/// `replay` of the recorded drive through the real `Game`.
+pub async fn replay_game(gpu: &Gpu, world: &mut World, files: &GameFiles, target: Option<(&render::present::Present, &wgpu::Surface<'_>)>, opts: &Options) -> Result<Perf, String> {
+    let mut game = load_game(files).await?;
+    Ok(replay(gpu, world, &mut game, target, opts).await)
 }
 
 #[cfg(test)]

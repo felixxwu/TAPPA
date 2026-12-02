@@ -8,7 +8,7 @@ The Rust side of the native migration (`todo/2026-11-27-rust-native-migration.md
 | `crates/physics` | Jolt 5.4.0 (submodule `third_party/JoltPhysics`) through a C++ shim built by `build.rs`; cross-platform-deterministic; `spike.rs` is the R1 box-drop scene. |
 | `crates/render` | wgpu 25 `Gpu`, WGSL shaders, `cull_cpu` reference and the GPU `Probe` (R5/R6). Renderer core: [renderer.md](renderer.md). |
 | `crates/platform` | The only native-vs-web fork: `Workers::spawn(..).join().await`, `sleep_ms`, `load`. |
-| `crates/app` | `viewer` bin (native) and wasm lib; `viewer --check=<jolt\|jolt_worker\|gpu>` runs one check; `viewer --replay` / `--shot=<ticks>` flies the Hafren camera path (`viewer.rs`, see [renderer.md](renderer.md), [benchmark.md](benchmark.md)); web: `?replay=1` (`web.rs` -> `run_replay`). |
+| `crates/app` | `viewer` bin (native) and wasm lib; `viewer --check=<jolt\|jolt_worker\|gpu>` runs one check; `viewer --replay` plays the Hafren recording through the game (`viewer.rs`, see [renderer.md](renderer.md), [benchmark.md](benchmark.md)); web: `?replay=1` (`web.rs` -> `run_replay`). |
 
 `tools/dep_guard.sh` forbids wgpu/winit/cpal/web-sys in the `assets` and `physics` trees.
 

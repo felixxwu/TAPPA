@@ -3,6 +3,7 @@
 use super::codec::{base64_decode, base64_encode, zlib_inflate, zlib_store};
 use serde_json::{json, Value};
 
+#[derive(Clone)]
 pub struct Discovery {
     pub size_m: f64,
     pub cell_m: f64,

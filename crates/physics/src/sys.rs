@@ -50,6 +50,7 @@ extern "C" {
     pub fn shape_convex_hull(points: *const f32, n: u32, radius: f32) -> *mut Shape;
     pub fn shape_compound_boxes(half: *const f32, radii: *const f32, centers: *const f32, rots: *const f32, ids: *const u32, n: u32) -> *mut Shape;
     pub fn body_set_shape(w: *mut World, id: u32, s: *const Shape);
+    pub fn body_set_load(w: *mut World, id: u32, base: *const Shape, mass: f32, spots: *const f32, n: u32);
 }
 
 // Each block is preceded by a 16-byte header holding (total size, alignment) so free needs no layout.

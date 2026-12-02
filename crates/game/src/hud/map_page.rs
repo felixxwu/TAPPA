@@ -28,13 +28,9 @@ pub enum Picked {
     Shop(V),
 }
 
-/// A wheel notch (whole lines) zooms 1.2x like Godot; a trackpad's fine scroll (fractions or pixels) zooms smoothly like its pan gesture.
+/// Zoom for `dy` wheel notches; a touchpad scrolls in small fractions of one.
 pub fn wheel_factor(dy: f32) -> f32 {
-    if dy.fract() == 0.0 && dy.abs() <= 3.0 {
-        1.2f32.powf(dy)
-    } else {
-        1.1f32.powf((dy / 10.0).clamp(-3.0, 3.0))
-    }
+    1.2f32.powf(dy.clamp(-3.0, 3.0))
 }
 
 pub struct MapPage {
@@ -42,14 +38,13 @@ pub struct MapPage {
     pub center: V,
     pub zoom: f32,
     pub cursor: Option<V>,
-    pub dirty: bool,
     down: Option<V>,
     last: V,
 }
 
 impl Default for MapPage {
     fn default() -> Self {
-        MapPage { open: false, center: [0.0; 2], zoom: 1.0, cursor: None, dirty: true, down: None, last: [0.0; 2] }
+        MapPage { open: false, center: [0.0; 2], zoom: 1.0, cursor: None, down: None, last: [0.0; 2] }
     }
 }
 
@@ -62,7 +57,6 @@ impl MapPage {
         self.open = true;
         self.center = car;
         self.zoom = self.zoom.max(self.view(size, size_m).fit_zoom());
-        self.dirty = true;
     }
 
     pub fn zoom_by(&mut self, f: f32, at: V, size: V, size_m: f32) {
@@ -70,14 +64,12 @@ impl MapPage {
         let w = v.to_world(at);
         self.zoom = (self.zoom * f).clamp(v.fit_zoom() * 0.5, ZOOM_MAX);
         self.center = [w[0] - (at[0] - size[0] / 2.0) / self.zoom, w[1] - (at[1] - size[1] / 2.0) / self.zoom];
-        self.dirty = true;
     }
 
     /// Held pan keys or stick (`dir` up to unit length): slides the map at 600 px per second, like `level_map.gd`'s `_process`.
     pub fn pan_held(&mut self, dir: V, dt: f32) {
         if self.open && dir != [0.0; 2] {
             self.center = [self.center[0] + dir[0] * PAN_SPEED_PX * dt / self.zoom, self.center[1] + dir[1] * PAN_SPEED_PX * dt / self.zoom];
-            self.dirty = true;
         }
     }
 
@@ -93,7 +85,6 @@ impl MapPage {
         self.zoom = (self.zoom * gap(to) / gap(from)).clamp(v.fit_zoom() * 0.5, ZOOM_MAX);
         self.center = [w[0] - (at[0] - size[0] / 2.0) / self.zoom, w[1] - (at[1] - size[1] / 2.0) / self.zoom];
         self.down = None;
-        self.dirty = true;
     }
 
     /// What `s` picks: a found teleport point first, else a found shop.
@@ -112,7 +103,6 @@ impl MapPage {
             MapInput::Pinch { from, to } => self.pinch_by(from, to, size, size_m),
             MapInput::Pan(d) => {
                 self.center = [self.center[0] + d[0] / self.zoom, self.center[1] + d[1] / self.zoom];
-                self.dirty = true;
             }
             MapInput::Down(p) if super::chrome::map_close(size).contains(p) => self.open = false,
             MapInput::Down(p) => {
@@ -123,7 +113,6 @@ impl MapPage {
                 self.cursor = Some(p);
                 if self.down.is_some() {
                     self.center = [self.center[0] - (p[0] - self.last[0]) / self.zoom, self.center[1] - (p[1] - self.last[1]) / self.zoom];
-                    self.dirty = true;
                 }
                 self.last = p;
             }

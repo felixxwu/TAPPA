@@ -161,6 +161,8 @@ pub struct Chassis {
     pub linear_velocity: Vec3,
     pub angular_velocity: Vec3,
     pub mass: f64,
+    /// The mass the springs were made for: the car without cargo.
+    pub sprung_mass: f64,
 }
 
 impl Chassis {
@@ -595,7 +597,8 @@ impl Drivetrain {
         if s < 0.0001 {
             return (0.0, 0.0);
         }
-        let mu = c.mu * low_speed_grip_boost(cfg.low_speed_grip_boost_kmh, cfg.low_speed_grip_boost_max, ch.linear_velocity.length() as f64);
+        let rev = self.engine.omega / self.engine.redline_omega();
+        let mu = c.mu * low_speed_grip_boost(cfg.low_speed_grip_boost_kmh, cfg.low_speed_grip_boost_max, ch.linear_velocity.length() as f64, rev);
         let scale = |v: f32| v / s as f32 * mu as f32 * c.n_force as f32 * grip_curve(c.slip_peak, c.slide_ratio, s) as f32;
         let (fx, fy) = (scale(sx), scale(sy));
         let mut f_long = fx as f64 / er;
@@ -604,7 +607,8 @@ impl Drivetrain {
         let spin_mass = cfg.axle_inertia * 0.5 / (cfg.wheel_radius * cfg.wheel_radius);
         let long_cap = s_long_v.abs() * share.min(spin_mass) / h;
         f_long = clampf(f_long, -long_cap, long_cap);
-        let lat_cap = s_lat_v.abs() * share / h;
+        // Never push sideways harder than stops the slide in one tick, or a parked car shakes; half, as a push at the ground also rolls the car.
+        let lat_cap = 0.5 * s_lat_v.abs() * share / (h * SPIN_SUBSTEPS as f64);
         f_lat = clampf(f_lat, -lat_cap, lat_cap);
         (f_long as f32, f_lat as f32)
     }
@@ -635,7 +639,7 @@ impl Drivetrain {
         let compression = spec.rest_length - length;
         let proj_vel = w.contact_normal.dot(ch.velocity_at(cp)) as f64;
         let damping = if proj_vel < 0.0 { spec.damping_compression } else { spec.damping_relaxation };
-        (ch.mass * (spec.suspension_stiffness * compression - damping * proj_vel)).max(0.0)
+        (ch.sprung_mass * (spec.suspension_stiffness * compression - damping * proj_vel)).max(0.0)
     }
 
     pub fn wheel_forward(&self, ch: &Chassis, w: &WheelIn) -> Vec3 {

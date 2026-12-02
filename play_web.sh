@@ -52,7 +52,7 @@ PY
 stage
 
 source_stamp() {
-  find crates web/game fonts Cargo.toml Cargo.lock tools/build_viewer_web.sh tools/levels -type f -exec stat -f '%m %N' {} + 2>/dev/null | md5
+  find crates config models/car_cargo.json web/game fonts Cargo.toml Cargo.lock tools/build_viewer_web.sh tools/levels -type f -exec stat -f '%m %N' {} + 2>/dev/null | md5
 }
 
 if [ "$WATCH" = 1 ]; then
@@ -66,7 +66,8 @@ if [ "$WATCH" = 1 ]; then
       last="$(source_stamp)"
     done
   ) &
-  trap 'kill $! 2>/dev/null' EXIT
+  WATCHER=$!
+  trap 'kill "$WATCHER" 2>/dev/null' EXIT
 fi
 
 URL="http://localhost:$PORT/"

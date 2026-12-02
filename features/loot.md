@@ -7,9 +7,19 @@ pages the level opens), and the level's shops and money in `scripts/level_view.g
 
 **Tests:** `tests/headless/test_loot.gd`, `tests/headless/test_level_shop_specialties.gd`, `tests/headless/test_level_view.gd`
 
-The island's coins, rings, found cars, stunt money and rest stops were deleted with the island
+The island's coins, rings, found cars and rest stops were deleted with the island
 (the November 2026 Hafren-only cleanup). The level keeps its own money
 (`LevelView.MONEY_KEY`) and sells parts at its shops.
+
+## Stunt money (Rust)
+
+**Source:** `crates/game/src/world_systems/stunts.rs` (`Stunts`), fed by `world_systems/mod.rs` `tick_stunts` at the end of each car tick; trees come from `physics` `Trees::standing_near`. **Tests:** `crates/game/tests/stunts.rs`, `level_scene.rs`, `crates/physics/tests/trees.rs`. Tuning: `stunt_*` in `config/game.toml`. Brought back from the island's `LootDirector.stunt_step` (git `f9a14e90^`).
+
+- **Drift, Speed, Jump** are streaks (slip angle with three wheels down; holding a speed; all four wheels off the ground). Each pays seconds x rate once it has been off for `stunt_grace_s`, if it lasted long enough.
+- **Near miss:** a standing tree that came within `stunt_near_miss_radius_m` of the car's side (`Game::half_width`, the car taken as a circle) pays once it is behind, more the closer it came.
+- **Bowling:** each spectator the car knocks down is worth `stunt_bowling_money`; a run of hits pays as one once `stunt_grace_s` passes without another (`Spectators::tick` counts them, `WorldSystems::knocked`).
+- Impact damage spoils everything but a jump and bowling (every landing is a hit); felling a tree spoils the near misses; being placed (reset, teleport, respawn, car swap: `suppress_impact_frames`) clears everything. A wrecked car earns nothing.
+- Pay goes straight into `profile.money` with a beep and "Drift +£n" above the minimap (`chrome::paint_stunt`). `Stunts::earned` is taken off the money `DeliveryWatch` sees, so a payout never reads as a delivery's.
 
 ## Items
 
@@ -46,6 +56,7 @@ never fits (switching its other kit off changes it back). Each part is switched 
 switching on a kit, tire or turbo switches off whichever other one of its kind was on (`LootRules._slot`).
 `fit_block_reason` gives the shop card's label when a part can't go on ("Already RWD",
 "Already has ABS", "Already unlocked"); `can_fit` is just "no reason".
+In the Rust game (`crates/game/src/fitting.rs` `block_reason`, `pages/store.rs` `part_block`) factory ABS reads "Already fitted", and before the first car is bought every part reads "No car yet". A blocked shop card (`StoreRow::blocked`) has no buy key and a greyed title (`Entry::greyed`). The buy popup keeps the cursor on the card it was opened from (`Menus::open_popup` / `keep_at`).
 
 ## The level's part pages (`RestStopPage`)
 

@@ -33,7 +33,7 @@ pub struct YardCar {
 }
 
 pub const ROW_MAX: usize = 4;
-const CAR_GAP_M: f32 = 0.5;
+const CAR_GAP_M: f32 = 1.5;
 const ROW_GAP_M: f32 = 1.8;
 const FRONT_GAP_M: f32 = 3.0;
 

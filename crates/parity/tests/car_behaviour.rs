@@ -3,7 +3,7 @@
 
 use engine_sim::surface::Surface;
 use gdcompat::{Transform3D, Vec3};
-use physics::car::{grip_servo_step, lateral_grip_share, longitudinal_demand_scale, wind_magnitude, Car, CarInput, Wind};
+use physics::car::{peak_grip_angle, wind_magnitude, Car, CarInput, Wind};
 use physics::restore::restore_car;
 use physics::testing::{baseline_car, fixture_cars, synthetic_setup, CarConfig};
 use physics::vehicle::arr;
@@ -351,43 +351,48 @@ fn the_car_still_turns_while_braking_hard() {
     assert!((yaw0 - yaw1).length() > 0.05, "heading changed while braking and steering");
 }
 
-#[test]
-fn servo_step_is_proportional_zero_at_setpoint_and_reverses() {
-    assert_eq!(grip_servo_step(0.0, 0.2), 0.0);
-    assert_eq!(grip_servo_step(0.4, 0.2), 2.0 * grip_servo_step(0.2, 0.2));
-    assert_eq!(grip_servo_step(-0.3, 0.2), -grip_servo_step(0.3, 0.2));
-    assert_eq!(grip_servo_step(0.3, 0.4), 2.0 * grip_servo_step(0.3, 0.2));
+/// How far the front wheels point away from their own direction of travel (positive = left), after `ticks` of `keys` from `v`.
+fn wheel_off_travel(cfg: &CarConfig, v: [f32; 3], keys: &[usize], ticks: usize) -> Option<(f64, f64)> {
+    let mut sim = Sim::new(cfg, |_| {})?;
+    sim.set_velocity(v);
+    sim.run(&input(keys), ticks);
+    let front = sim.car.drivetrain.front_axle_state();
+    Some((-front.slip_angle, peak_grip_angle(front.slip_peak)))
 }
 
 #[test]
-fn a_single_demand_is_left_untouched_and_two_pinned_demands_land_on_the_circle() {
-    assert_eq!(longitudinal_demand_scale(0.6, 0.0), 1.0);
-    assert_eq!(longitudinal_demand_scale(0.0, 0.7), 1.0);
-    let s = longitudinal_demand_scale(1.0, 1.0);
-    assert!((s * 2.0f64.sqrt() - 1.0).abs() < 1e-6);
-}
-
-#[test]
-fn the_scale_never_amplifies_and_more_steering_takes_more_from_the_pedal() {
-    let mut last = 1.0;
-    for k in 0..=10 {
-        let s = longitudinal_demand_scale(1.0, k as f64 / 10.0);
-        assert!(s <= 1.0 && s <= last + 1e-12);
-        last = s;
+fn throttle_never_changes_where_the_steered_wheels_point() {
+    for cfg in fixture_cars() {
+        let Some((coast, peak)) = wheel_off_travel(&cfg, [0.0, 0.0, -15.0], &[STEER_LEFT], 30) else { return };
+        let (power, _) = wheel_off_travel(&cfg, [0.0, 0.0, -15.0], &[FWD_PEDAL, STEER_LEFT], 30).unwrap();
+        assert!((coast - power).abs() < 0.02, "{}: {coast} coasting vs {power} on the throttle", cfg.id);
+        assert!((coast - peak).abs() < 0.02, "{}: full steering sits at the peak-grip angle ({coast} vs {peak})", cfg.id);
     }
 }
 
 #[test]
-fn the_lateral_share_never_amplifies_ignores_sign_and_shrinks_with_spend() {
-    let mut last = f64::MAX;
-    for k in 0..=10 {
-        let spent = k as f64 / 10.0;
-        let share = lateral_grip_share(0.8, spent);
-        assert!(share <= 0.8 + 1e-12 && share > 0.0);
-        assert!(share <= last + 1e-12);
-        assert_eq!(share, lateral_grip_share(0.8, -spent));
-        last = share;
+fn steering_holds_its_side_while_sliding_under_power_either_way() {
+    let steer_after = |cfg: &CarConfig, v: [f32; 3], keys: &[usize]| {
+        let mut sim = Sim::new(cfg, |_| {})?;
+        sim.set_velocity(v);
+        sim.run(&input(keys), 40);
+        Some(sim.car.steering)
+    };
+    for cfg in fixture_cars() {
+        for side in [-2.5, 2.5] {
+            let v = [side, 0.0, -6.0];
+            let Some(left) = steer_after(&cfg, v, &[FWD_PEDAL, STEER_LEFT]) else { return };
+            let free = steer_after(&cfg, v, &[FWD_PEDAL]).unwrap();
+            assert!(left > free + 0.1, "{} sliding {side}: left steering points left of where the wheels would trail ({left} vs {free})", cfg.id);
+        }
     }
+}
+
+#[test]
+fn peak_grip_angle_grows_with_the_peak_slip_and_never_passes_a_right_angle() {
+    assert_eq!(peak_grip_angle(0.0), 0.0);
+    assert!(peak_grip_angle(0.1) < peak_grip_angle(0.2));
+    assert!((peak_grip_angle(5.0) - std::f64::consts::FRAC_PI_2).abs() < 1e-9);
 }
 
 #[test]
@@ -406,4 +411,46 @@ fn snapshot_is_stable_and_round_trips_through_restore() {
     }
     let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
     assert_eq!(keys(&again), keys(&snap));
+}
+
+#[test]
+fn a_grippy_car_dropped_on_the_ground_comes_to_rest() {
+    let Some(mut sim) = Sim::new(&baseline_car(), |c| {
+        c["low_speed_grip_boost_max"] = json!(30.0);
+        c["low_speed_grip_boost_kmh"] = json!(30.0);
+    }) else {
+        return;
+    };
+    let s = sim.gw.world.body_state(sim.car.id);
+    sim.gw.world.set_body_state(sim.car.id, [s[0], s[1] + 1.0, s[2]], [s[3], s[4], s[5], s[6]], [0.3, 0.0, 0.0], [0.0; 3]);
+    sim.run(&CarInput::default(), 300);
+    for _ in 0..30 {
+        sim.run(&CarInput::default(), 1);
+        let v = sim.car.vehicle.linear_velocity.length();
+        assert!(v < 0.02, "still shaking at {v} m/s");
+    }
+}
+
+#[test]
+fn cargo_weighs_the_car_down_where_it_sits_and_comes_off_again() {
+    let Some(mut sim) = Sim::new(&baseline_car(), |_| {}) else { return };
+    sim.run(&CarInput::default(), 200);
+    let ride = |sim: &Sim| {
+        let end = |back: bool| sim.car.vehicle.wheels.iter().zip(&sim.car.vehicle.params).filter(|(_, p)| (p.hardpoint.z > 0.0) == back).map(|(w, _)| w.suspension_length).sum::<f32>() / 2.0;
+        (end(false), end(true))
+    };
+    let mass = |sim: &Sim| sim.gw.world.mass_state(sim.car.id);
+    let (empty, before) = (mass(&sim), ride(&sim));
+    sim.car.set_load(&mut sim.gw, 200.0, &[[0.0, 0.5, 1.5, 1.0], [0.0, 0.5, 1.5, 3.0]]);
+    sim.run(&CarInput::default(), 300);
+    let (loaded, after) = (mass(&sim), ride(&sim));
+    assert!((1.0 / loaded.inv_mass - 1.0 / empty.inv_mass - 200.0).abs() < 0.1);
+    assert!(after.1 < before.1 - 0.01, "the back sinks: {before:?} -> {after:?}");
+    assert!(after.0 > after.1, "the front sits higher than the back");
+    assert!(loaded.inv_inertia_local[1] < empty.inv_inertia_local[1], "harder to turn");
+    sim.car.set_load(&mut sim.gw, 0.0, &[]);
+    sim.run(&CarInput::default(), 300);
+    let (bare, again) = (mass(&sim), ride(&sim));
+    assert!((bare.inv_mass - empty.inv_mass).abs() < 1e-7);
+    assert!((again.1 - before.1).abs() < 0.002);
 }

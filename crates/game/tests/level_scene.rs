@@ -81,6 +81,10 @@ fn teleports_are_uniquely_named_and_every_delivery_goes_to_one() {
 }
 
 fn load() -> Option<Game> {
+    load_with_setup().map(|g| g.0)
+}
+
+fn load_with_setup() -> Option<(Game, config::CarSetup)> {
     let f = files()?;
     let (setup_path, rec) = (parity::reference("car_setup.json")?, read("benchmark/runs/hafren.rec")?);
     let setup: Value = serde_json::from_slice(&std::fs::read(setup_path).unwrap()).unwrap();
@@ -91,7 +95,8 @@ fn load() -> Option<Game> {
     let car = catalogue.apply_car(&mut cfg, &authored, 0).with_geometry(setup["wheels"].clone(), setup["body"].clone());
     let first = rec.pose(0).unwrap();
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
-    Some(Game::load(&LevelFiles { bake: &f.bake, level: &f.level, buildings: &f.buildings }, cfg, &car, spawn, 1).unwrap())
+    let game = Game::load(&LevelFiles { bake: &f.bake, level: &f.level, buildings: &f.buildings }, cfg, &car, spawn, 1).unwrap();
+    Some((game, car))
 }
 
 #[test]
@@ -106,9 +111,10 @@ fn a_delivery_starts_with_whole_cargo_weighs_the_car_and_pays_out_at_its_destina
     let d = game.trace_state.delivery.clone();
     assert_eq!(d["cargo_hp"], 100.0, "the cargo starts whole");
     let (pay, kg) = (d["pay"].as_i64().unwrap(), d["kg"].as_f64().unwrap());
-    let empty_mass = game.car.vehicle.mass;
+    let weight = |g: &Game| 1.0 / g.world.world.mass_state(g.car.id).inv_mass;
+    let empty_mass = weight(&game);
     game.tick(&TickInput::default());
-    assert!((game.car.vehicle.mass - empty_mass - kg as f32).abs() < 1e-3, "cargo adds its weight");
+    assert!((weight(&game) - empty_mass - kg as f32).abs() < 0.1, "cargo adds its weight");
     let money = game.profile.money;
     game.place_car_on([to["x"].as_f64().unwrap(), to["z"].as_f64().unwrap()]);
     game.tick(&TickInput::default());
@@ -116,5 +122,49 @@ fn a_delivery_starts_with_whole_cargo_weighs_the_car_and_pays_out_at_its_destina
     assert_eq!(game.trace_state.delivery, json!({}));
     assert!(game.trace_state.done.contains(&d["key"]));
     game.tick(&TickInput::default());
-    assert!((game.car.vehicle.mass - empty_mass).abs() < 1e-3, "the cargo is off the car");
+    assert!((weight(&game) - empty_mass).abs() < 0.1, "the cargo is off the car");
+}
+
+#[test]
+fn a_loaded_cars_engine_gives_up_at_zero_hp_and_a_swapped_in_car_is_not_wrecked() {
+    let Some((mut game, setup)) = load_with_setup() else { return };
+    for _ in 0..2 {
+        let hp = game.car.damage.hp;
+        game.car.damage.apply_loss(hp);
+        game.tick(&Default::default());
+        assert!(game.systems.wrecked);
+        game.swap_car(&setup);
+        game.tick(&Default::default());
+        assert!(!game.systems.wrecked);
+    }
+}
+
+#[test]
+fn a_jump_in_the_level_pays_money_and_a_reset_mid_air_does_not() {
+    let Some(mut game) = load() else { return };
+    let idle = TickInput::default();
+    let hop = |game: &mut Game| {
+        for _ in 0..200 {
+            game.tick(&idle);
+        }
+        let s = game.world.world.body_state(game.car.id);
+        game.world.world.set_body_state(game.car.id, [s[0], s[1], s[2]], [s[3], s[4], s[5], s[6]], [0.0, 6.0, 0.0], [0.0; 3]);
+        for _ in 0..30 {
+            game.tick(&idle);
+        }
+    };
+    hop(&mut game);
+    let money = game.profile.money;
+    for _ in 0..200 {
+        game.tick(&idle);
+    }
+    assert!(game.profile.money > money, "landing pays");
+    assert_eq!(game.profile.money - money, game.systems.stunts.earned);
+    hop(&mut game);
+    game.reset_to_road();
+    let money = game.profile.money;
+    for _ in 0..200 {
+        game.tick(&idle);
+    }
+    assert_eq!(game.profile.money, money);
 }

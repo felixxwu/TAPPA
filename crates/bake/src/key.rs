@@ -13,6 +13,7 @@ pub fn keys(save: &[u8]) -> Result<(String, String), String> {
         for k in KEY_IGNORES {
             o.remove(k);
         }
+        o.insert("level_road_flat_margin".into(), (*crate::ground::FLAT_MARGIN).into());
     }
     let hash = &sha256(&serde_json::to_vec(&d).map_err(|e| e.to_string())?)[..32];
     Ok((format!("{hash}/v{BAKE_VERSION}"), format!("{hash}-v{BAKE_VERSION}-n1")))

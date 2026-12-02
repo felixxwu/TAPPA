@@ -70,6 +70,7 @@ frame and calls `queue_redraw()`; a **negative** reading means "not shown".
 |---------|----------|--------------------|
 | `rpm`, `scale_rpm`, `redline_rpm` | 270° scale, needle, red zone | `engine.rpm()`; `HudDial.scale_for(cfg.redline_rpm)` (next whole thousand ≥ 1000 rpm past the redline); `engine.redline_omega()`, so a damage-capped engine's red zone creeps down |
 | `gear_text` | big digit in the centre | `_gear_text(engine.gear)` |
+| `speed_mph` (Rust only) | small `N mph` under the gear; the number is right-aligned to a fixed edge so `mph` never moves | car velocity length × 2.237 (`shell.rs` `paint_hud`) |
 | `hp`, `hp_color` | the segmented **rim**; segments go dark as HP drops | `_update_damage`: `hp / max_hp`, hue-graded green → red via `_gauge_color`, alpha-pulsed below `hud_low_hp_warn_frac`. `-1` when `hud_hp_enabled` is off |
 | `temp`, `overheating` | the **face** glows red from the rim inward above half temperature; "x1000" becomes a blinking **HOT** while overheating | `_update_temp`: `DamageModel.temp_fraction` / `is_overheating`. `-1` when the damage model has no `thermal` |
 | `boost` | arc in the empty bottom quarter, labelled BOOST | `maxf` of turbo/blower via `engine.boost_reading()`; `-1` unless `GameConfig.has_forced_induction()` |
@@ -127,3 +128,5 @@ web `.pck`. Editor and test runs fall back to the committed default
 
 `hud_enabled`, `hud_hp_enabled`, `hud_low_hp_warn_frac`.
 See [configuration.md](configuration.md) and [damage.md](damage.md).
+
+In the Rust game the distance left on the sat nav is a small black box in the bottom middle of the minimap (`chrome.rs` `paint_distance_left`); stunt messages sit just above the minimap (`paint_stunt`).

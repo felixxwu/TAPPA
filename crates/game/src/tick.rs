@@ -140,6 +140,7 @@ impl Game {
         let (Some(s), Some(streamer)) = (self.spectators.as_mut(), self.streamer.as_ref()) else { return };
         let pose = crate::spectators::CarPose::of(&self.car);
         let knocks = s.tick(1.0 / 60.0, &pose, &self.config, &streamer.terrain.bake, &mut self.world);
+        self.systems.knocked += knocks;
         let strength = self.config.f64("spectator_drag_strength");
         for _ in 0..knocks {
             physics::bushes::soft_drag(&self.car, &mut self.world, strength);

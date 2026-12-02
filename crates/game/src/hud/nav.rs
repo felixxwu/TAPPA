@@ -14,7 +14,19 @@ pub struct Nav {
     from: Option<V>,
     t: f32,
     pub line: Vec<V>,
+    /// Metres still to drive along the route to the drop-off; None with no destination or no route.
+    pub left_m: Option<f32>,
     arrow: Option<([f32; 3], V)>,
+}
+
+/// Length of the drive from `p` through `pts` to `dest`.
+pub fn route_left(p: V, pts: &[V], dest: V) -> f32 {
+    let mut prev = p;
+    pts.iter().chain([&dest]).map(|q| {
+        let d = (q[0] - prev[0]).hypot(q[1] - prev[1]);
+        prev = *q;
+        d
+    }).sum()
 }
 
 impl Nav {
@@ -44,6 +56,7 @@ impl Nav {
             self.from = Some(p);
         }
         let at = nearest_point(&self.pts, p);
+        self.left_m = at.zip(self.line.last()).map(|(i, &d)| route_left(p, &self.pts[i..], d));
         self.arrow = next_junction(&self.pts, &self.junction, at, SHOW_M).map(|j| {
             let end = self.pts[ahead(&self.pts, j, EXIT_M)];
             let (dx, dz) = (end[0] - self.pts[j][0], end[1] - self.pts[j][1]);

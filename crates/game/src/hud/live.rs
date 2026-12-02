@@ -9,6 +9,8 @@ use super::nav::Nav;
 use super::{chrome, discovery::Discovery};
 use crate::Game;
 use serde_json::Value;
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
 
@@ -26,14 +28,20 @@ pub enum MapOut {
 }
 
 pub struct LiveHud {
-    data: MapData,
+    data: Arc<MapData>,
     pub disc: Discovery,
     mini: Minimap,
     cfg: MinimapCfg,
     revealed_at: Option<V>,
     reveal_t: f32,
     picture: Vec<[f32; 3]>,
+    /// A picture not yet uploaded, and its side; the host takes it.
     pub image: Option<(Vec<u8>, u32)>,
+    /// What the uploaded map picture shows; `None` until the map has one.
+    shot: Option<MapShot>,
+    painting: Option<(MapShot, Receiver<Vec<u8>>)>,
+    job: Option<Box<dyn FnOnce() + Send>>,
+    last_view: Option<(V, f32)>,
     pub nav: Nav,
     pub page: MapPage,
     watch: DeliveryWatch,
@@ -53,15 +61,61 @@ fn name_at(json: Option<&Value>, key: &str, p: V) -> String {
     json.and_then(|j| j[key].as_array()).and_then(|a| a.iter().find(|t| at(t))).and_then(|t| t["name"].as_str()).unwrap_or("").to_string()
 }
 
-/// The map picture's side in pixels: even, and covering the screen's longer edge.
+/// How far the painted map reaches past the screen on each side, so it can slide that far before a new picture is needed.
+const MAP_MARGIN: f32 = 128.0;
+/// A new picture is started while the old one still reaches this far past the screen.
+const MAP_LEAD: f32 = 64.0;
+/// How much the painted map may be enlarged before a sharper one is needed.
+const MAP_STRETCH: f32 = 1.25;
+
+/// The map picture's side in pixels: even, and covering the screen's longer edge and the margin.
 pub fn map_side(screen: V) -> f32 {
-    ((screen[0].max(screen[1]) / 2.0).ceil() * 2.0).max(2.0)
+    ((screen[0].max(screen[1]) / 2.0).ceil() * 2.0).max(2.0) + 2.0 * MAP_MARGIN
 }
 
-/// Where the map picture's top-left sits on the screen: centred, so its middle texel is the view's centre.
-pub fn map_origin(screen: V) -> V {
-    let side = map_side(screen);
-    [(screen[0] - side) / 2.0, (screen[1] - side) / 2.0]
+/// What a painted map picture shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MapShot {
+    pub center: V,
+    pub zoom: f32,
+    pub side: f32,
+}
+
+impl MapShot {
+    /// Where the picture goes on the screen for `view`, and its texels per pixel.
+    pub fn place(&self, view: &MapView) -> (Rect, f32) {
+        let k = view.zoom / self.zoom;
+        let c = view.to_screen(self.center);
+        let w = self.side * k;
+        (Rect::new(c[0] - w / 2.0, c[1] - w / 2.0, w, w), 1.0 / k)
+    }
+
+    /// Whether the picture nearly fails to cover `view`, is stretched too far, or `view` has come to rest (`still`) at another zoom.
+    pub fn stale(&self, view: &MapView, still: bool) -> bool {
+        let (r, scale) = self.place(view);
+        let covers = r.x <= -MAP_LEAD && r.y <= -MAP_LEAD && r.right() >= view.size[0] + MAP_LEAD && r.bottom() >= view.size[1] + MAP_LEAD;
+        self.side != map_side(view.size) || !covers || scale * MAP_STRETCH < 1.0 || (still && scale != 1.0)
+    }
+}
+
+/// Everything needed to paint one map picture away from the main thread.
+struct MapPaint {
+    data: Arc<MapData>,
+    disc: Discovery,
+    cfg: MinimapCfg,
+    shot: MapShot,
+    route: Vec<V>,
+}
+
+impl MapPaint {
+    /// One texel per screen pixel at the shot's zoom, so it lines up with `MapView::to_screen`.
+    fn run(self) -> Vec<u8> {
+        let MapShot { center, zoom, side } = self.shot;
+        let cfg = MinimapCfg { texture_px: side as i32, ..self.cfg };
+        let pic_m = side / zoom;
+        let frame = Frame { redraw: true, car_uv: [0.5; 2], pic_m, turn: 0.0, car_depth: 0.0, xf: [zoom, 0.0, 0.0] };
+        rgba(&minimap_paint::paint_picture(&self.data, Some(&self.disc), &cfg, &frame, center, side * 0.7 * cfg.view_m / pic_m, &self.route))
+    }
 }
 
 fn rgba(pic: &[[f32; 3]]) -> Vec<u8> {
@@ -73,7 +127,7 @@ impl LiveHud {
         let (level, streamer) = (game.level.as_ref()?, game.streamer.as_ref()?);
         let data = MapData::new(&streamer.terrain.bake.raw, &level.json, &level.cover);
         let disc = Discovery::new(data.size_m as f64, map::REVEAL_CELL_M);
-        Some(LiveHud { data, disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: vec![], image: None, nav: Nav::default(), page: MapPage::default(), watch: DeliveryWatch::default(), confirm: None, save_t: 0.0, lift: 0.0 })
+        Some(LiveHud { data: Arc::new(data), disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: vec![], image: None, shot: None, painting: None, job: None, last_view: None, nav: Nav::default(), page: MapPage::default(), watch: DeliveryWatch::default(), confirm: None, save_t: 0.0, lift: 0.0 })
     }
 
     /// Shows the whole map and queues it for saving at once.
@@ -107,7 +161,7 @@ impl LiveHud {
             map::reveal_at_car(&mut self.disc, &mut self.revealed_at, pos);
         }
         self.nav.update(game, dt);
-        self.watch.update(&game.trace_state.delivery, game.profile.money, game.car.damage.hp as f32)
+        self.watch.update(&game.trace_state.delivery, game.profile.money - game.systems.stunts.earned, game.car.damage.hp as f32)
     }
 
     fn paint_minimap_image(&mut self, game: &Game, screen: V) {
@@ -122,15 +176,38 @@ impl LiveHud {
         self.image = Some((minimap_paint::warp(&self.picture, &self.cfg, &frame, d as usize), d as u32));
     }
 
-    /// The picture is as many texels as it has screen pixels (the image quad reads one texel per pixel), so it lines up with `MapView::to_screen`.
+    /// Keeps the map picture up to date: the first one at once, later ones painted by `take_job` while the old one is slid and scaled.
     fn map_picture(&mut self, screen: V) {
-        let side = map_side(screen);
-        let cfg = MinimapCfg { texture_px: side as i32, ..self.cfg };
-        let pic_m = side / self.page.zoom;
-        let frame = Frame { redraw: true, car_uv: [0.5; 2], pic_m, turn: 0.0, car_depth: 0.0, xf: [self.page.zoom, 0.0, 0.0] };
-        let pic = minimap_paint::paint_picture(&self.data, Some(&self.disc), &cfg, &frame, self.page.center, side * 0.7 * cfg.view_m / pic_m, &self.nav.line);
-        self.image = Some((rgba(&pic), side as u32));
-        self.page.dirty = false;
+        let view = self.view(screen);
+        if let Some((shot, rx)) = &self.painting {
+            if let Ok(rgba) = rx.try_recv() {
+                self.image = Some((rgba, shot.side as u32));
+                self.shot = Some(*shot);
+                self.painting = None;
+            }
+        }
+        let now = (view.center, view.zoom);
+        let still = self.last_view.replace(now) == Some(now);
+        if self.painting.is_some() || self.shot.is_some_and(|s| !s.stale(&view, still)) {
+            return;
+        }
+        let shot = MapShot { center: view.center, zoom: view.zoom, side: map_side(screen) };
+        let paint = MapPaint { data: self.data.clone(), disc: self.disc.clone(), cfg: self.cfg, shot, route: self.nav.line.clone() };
+        if self.shot.is_none() {
+            self.image = Some((paint.run(), shot.side as u32));
+            self.shot = Some(shot);
+            return;
+        }
+        let (tx, rx) = channel();
+        self.painting = Some((shot, rx));
+        self.job = Some(Box::new(move || {
+            let _ = tx.send(paint.run());
+        }));
+    }
+
+    /// Map painting for the host to run on a worker.
+    pub fn take_job(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
+        self.job.take()
     }
 
     fn view(&self, screen: V) -> MapView {
@@ -139,29 +216,48 @@ impl LiveHud {
 
     pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
         let to = Nav::target(game);
+        let mut y = 18.0;
+        let c = &game.config;
+        let warning = chrome::off_road_text(game.systems.off_road_s, c.f64("off_road_warning_after_s"), c.f64("off_road_reset_timeout_s"));
+        if let Some(text) = warning.filter(|_| !self.page.open) {
+            y = chrome::paint_top_label(screen, y, &text, font, out) + 9.0;
+        }
         if !to.is_empty() && !self.page.open {
             let cargo = game.trace_state.delivery.get("cargo").and_then(Value::as_str).unwrap_or("");
             let text = if cargo.is_empty() { format!("Drive to {to}") } else { format!("Deliver {} to {to}", cargo.to_lowercase()) };
-            chrome::paint_delivery_label(screen, &text, font, out);
+            chrome::paint_top_label(screen, y, &text, font, out);
         }
         if !self.page.open {
             self.paint_minimap_image(game, screen);
             chrome::paint_minimap_lifted(screen, self.lift, out);
+            if let Some(m) = self.nav.left_m.filter(|_| !to.is_empty()) {
+                chrome::paint_distance_left(screen, self.lift, m, font, out);
+            }
+            if let Some(text) = game.systems.stunts.message() {
+                chrome::paint_stunt(screen, self.lift, text, font, out);
+            }
             return;
         }
-        if self.page.dirty || self.image.is_none() {
-            self.map_picture(screen);
-        }
-        let (side, at) = (map_side(screen), map_origin(screen));
-        out.image(Rect::new(at[0], at[1], side, side));
+        self.map_picture(screen);
+        out.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), map::FOG);
         let v = self.view(screen);
+        if let Some(shot) = &self.shot {
+            let (r, scale) = shot.place(&v);
+            out.image_scaled(r, scale);
+        }
         let (teleports, shops) = (map::known(&self.disc, &self.data.teleports), map::known(&self.disc, &self.data.shops));
-        let (car, _) = car_of(game);
-        out.disc(v.to_screen(car), 5.0, theme::RED);
+        let (car, fwd) = car_of(game);
+        let len = fwd[0].hypot(fwd[1]).max(1e-6);
+        let d = minimap::home_rect(screen, self.cfg.size_frac, HUD_GAP)[2];
+        out.triangle(minimap_paint::car_arrow(v.to_screen(car), [fwd[0] / len, fwd[1] / len], d), [1.0; 4]);
         let at = self.page.cursor.unwrap_or([screen[0] / 2.0, screen[1] / 2.0]);
         let json = game.level.as_ref().map(|l| &l.json);
-        let hover = v.hovered(&teleports, at);
-        let first = hover.and_then(|h| teleports.iter().position(|&t| t == h));
+        let picked = self.page.pick(screen, self.data.size_m, &teleports, &shops, at);
+        let (hover, first) = match picked {
+            Some(Picked::Teleport(p)) => (Some(p), teleports.iter().position(|&t| t == p)),
+            Some(Picked::Shop(p)) => (Some(p), shops.iter().position(|&t| t == p).map(|i| teleports.len() + i)),
+            None => (None, None),
+        };
         if let Some(h) = hover {
             let c = v.to_screen(h);
             for i in 0..24 {
@@ -186,7 +282,7 @@ impl LiveHud {
             let color = if Some(i) == first { TELEPORT } else if i >= teleports.len() { SHOP_NAME } else { theme::INK };
             out.shadowed_text(font, &names[i], r[0], r[1], theme::BODY, color);
         }
-        if hover.is_some() && self.confirm.is_some() {
+        if matches!(picked, Some(Picked::Teleport(_))) && self.confirm.is_some() {
             let label = "Teleporting drops your cargo. Pick again to confirm";
             let pad = theme::px(4.0) as f32;
             let w = font.width(label, theme::BODY) + 2.0 * pad;
@@ -202,6 +298,7 @@ impl LiveHud {
     pub fn open(&mut self, game: &Game, screen: V) {
         let (car, _) = car_of(game);
         self.confirm = None;
+        (self.shot, self.painting, self.job) = (None, None, None);
         self.page.open_at(car, screen, self.data.size_m);
     }
 
@@ -233,3 +330,45 @@ impl LiveHud {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: V = [1280.0, 720.0];
+
+    fn view(center: V, zoom: f32) -> MapView {
+        MapView { size: SCREEN, center, zoom, size_m: 5000.0 }
+    }
+
+    #[test]
+    fn the_slid_and_scaled_picture_lines_up_with_the_view() {
+        let shot = MapShot { center: [100.0, 50.0], zoom: 2.0, side: map_side(SCREEN) };
+        for v in [view([100.0, 50.0], 2.0), view([120.0, 40.0], 2.0), view([90.0, 60.0], 2.3)] {
+            let (r, scale) = shot.place(&v);
+            for spot in [[100.0, 50.0], [300.0, -20.0]] {
+                let texel = [0, 1].map(|i| shot.side / 2.0 + (spot[i] - shot.center[i]) * shot.zoom);
+                let on_screen = v.to_screen(spot);
+                assert!((r.x + texel[0] / scale - on_screen[0]).abs() < 0.01 && (r.y + texel[1] / scale - on_screen[1]).abs() < 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_that_is_not_stale_always_covers_the_screen() {
+        let shot = MapShot { center: [0.0; 2], zoom: 1.0, side: map_side(SCREEN) };
+        for step in -300..300 {
+            for zoom in [0.8f32, 0.9, 0.95, 1.0, 1.2, 1.4] {
+                let v = view([step as f32, -step as f32], zoom);
+                if shot.stale(&v, false) {
+                    continue;
+                }
+                let (r, _) = shot.place(&v);
+                assert!(r.x <= 0.0 && r.y <= 0.0 && r.right() >= SCREEN[0] && r.bottom() >= SCREEN[1], "gap at {step} {zoom}");
+            }
+        }
+        assert!(shot.stale(&view([0.0; 2], 1.1), true), "a resting view is repainted sharp");
+        assert!(!shot.stale(&view([0.0; 2], 1.1), false), "a moving zoom is not");
+        assert!(!shot.stale(&view([0.0; 2], 1.0), true));
+    }
+}

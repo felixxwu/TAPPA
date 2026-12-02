@@ -16,7 +16,8 @@ const BEND_START_RADIUS: f64 = 80.0;
 const BEND_FLAT_RADIUS: f64 = 25.0;
 const BEND_GRADE_KEEP: f64 = 0.15;
 const BEND_SPREAD: f64 = 50.0;
-pub const FLAT_MARGIN: f64 = 2.0;
+/// Metres of ground past a road or gravel patch edge kept flat at its height.
+pub static FLAT_MARGIN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| config::Config::defaults().f64("level_road_flat_margin"));
 
 pub struct Node {
     pub x: f64,
@@ -325,12 +326,12 @@ impl Ground {
         let near = self.roads.nearest(x, z);
         if near[0] != f32::INFINITY {
             let (ny, nz) = (near[1] as f64, near[2] as f64);
-            h = ny - 0.05 + (h - ny + 0.05) * smoothstep(nz + FLAT_MARGIN, nz + FLAT_MARGIN + FALLOFF, near[0] as f64);
+            h = ny - 0.05 + (h - ny + 0.05) * smoothstep(nz + *FLAT_MARGIN, nz + *FLAT_MARGIN + FALLOFF, near[0] as f64);
         }
         let p = self.roads.patch_at(x, z);
-        if (p[0] as f64) < FLAT_MARGIN + PATCH_FALLOFF {
+        if (p[0] as f64) < *FLAT_MARGIN + PATCH_FALLOFF {
             let top = self.patch_h[p[1] as usize] as f64 - 0.05;
-            h = top + (h - top) * smoothstep(FLAT_MARGIN, FLAT_MARGIN + PATCH_FALLOFF, p[0] as f64);
+            h = top + (h - top) * smoothstep(*FLAT_MARGIN, *FLAT_MARGIN + PATCH_FALLOFF, p[0] as f64);
         }
         h
     }

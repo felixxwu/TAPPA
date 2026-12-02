@@ -1,0 +1,137 @@
+//! Money for risky driving: drifts, speed, jumps, trees passed close and spectators bowled over, paid once each one ends.
+
+use config::Config;
+use std::collections::HashMap;
+
+/// What the car is doing this tick; `near` is each tree close by with the gap to the car's side in metres.
+#[derive(Clone, Debug, Default)]
+pub struct Reading {
+    pub slip: f64,
+    pub speed: f64,
+    pub wheels_down: usize,
+    pub near: HashMap<u32, f64>,
+    /// Spectators knocked down this tick.
+    pub knocked: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Payout {
+    pub label: &'static str,
+    pub money: i64,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Streak {
+    held: f64,
+    out: f64,
+}
+
+struct Tree {
+    pays: bool,
+    gap: f64,
+}
+
+#[derive(Default)]
+pub struct Stunts {
+    drift: Streak,
+    fast: Streak,
+    jump: Streak,
+    near: HashMap<u32, Tree>,
+    /// Spectators hit in one go, and the time since the last.
+    bowled: usize,
+    bowl_gap: f64,
+    /// The car has stood on its wheels since it was last placed, so dropping in isn't a jump.
+    settled: bool,
+    /// Everything paid so far, so a delivery's banner can leave it out.
+    pub earned: i64,
+    message: Option<(String, f64)>,
+}
+
+impl Streak {
+    /// Counts the time `on`; once it has been off for `grace` seconds, returns how long it lasted.
+    fn step(&mut self, dt: f64, on: bool, grace: f64) -> Option<f64> {
+        if on {
+            self.held += dt;
+            self.out = 0.0;
+        } else if self.held > 0.0 {
+            self.out += dt;
+            if self.out >= grace {
+                return Some(std::mem::take(self).held);
+            }
+        }
+        None
+    }
+}
+
+impl Stunts {
+    pub fn step(&mut self, dt: f64, r: &Reading, c: &Config) -> Vec<Payout> {
+        let f = |k: &str| c.f64(k);
+        let grounded = r.wheels_down >= 3;
+        self.settled |= grounded;
+        let drifting = grounded && r.speed >= f("stunt_drift_min_speed_mps") && r.slip.abs() >= f("stunt_drift_min_angle_deg").to_radians();
+        let fast = r.speed >= f("stunt_fast_speed_mps");
+        let jumping = self.settled && r.wheels_down == 0;
+        let mut out = Vec::new();
+        for (label, streak, on, per_s, min_s) in [
+            ("Drift", &mut self.drift, drifting, f("stunt_drift_money_per_s"), f("stunt_min_s")),
+            ("Speed", &mut self.fast, fast, f("stunt_fast_money_per_s"), f("stunt_min_s")),
+            ("Jump", &mut self.jump, jumping, f("stunt_jump_money_per_s"), f("stunt_jump_min_s")),
+        ] {
+            if let Some(held) = streak.step(dt, on, f("stunt_grace_s")).filter(|&held| held >= min_s) {
+                out.push(Payout { label, money: (held * per_s).round() as i64 });
+            }
+        }
+        self.bowled += r.knocked;
+        self.bowl_gap = if r.knocked > 0 { 0.0 } else { self.bowl_gap + dt };
+        if self.bowled > 0 && self.bowl_gap >= f("stunt_grace_s") {
+            out.push(Payout { label: "Bowling", money: (std::mem::take(&mut self.bowled) as f64 * f("stunt_bowling_money")).round() as i64 });
+        }
+        let fast_enough = r.speed >= f("stunt_near_miss_min_speed_mps");
+        for (&id, &gap) in &r.near {
+            let t = self.near.entry(id).or_insert(Tree { pays: fast_enough, gap });
+            t.gap = t.gap.min(gap);
+        }
+        let (far, near, radius) = (f("stunt_near_miss_money"), f("stunt_near_miss_max_money"), f("stunt_near_miss_radius_m"));
+        self.near.retain(|id, t| {
+            let here = r.near.contains_key(id);
+            if !here && t.pays {
+                out.push(Payout { label: "Near miss", money: (near + (far - near) * (t.gap / radius).clamp(0.0, 1.0)).round() as i64 });
+            }
+            here
+        });
+        out
+    }
+
+    /// A hit spoils the drift, the speed run and the trees close by; a jump survives, as every landing is a hit.
+    pub fn hit(&mut self) {
+        (self.drift, self.fast) = Default::default();
+        self.spoil_near();
+    }
+
+    pub fn spoil_near(&mut self) {
+        self.near.values_mut().for_each(|t| t.pays = false);
+    }
+
+    /// The car was put somewhere else: nothing under way counts.
+    pub fn reset(&mut self) {
+        (self.drift, self.fast, self.jump) = Default::default();
+        self.near.clear();
+        self.bowled = 0;
+        self.settled = false;
+    }
+
+    pub fn say(&mut self, text: String, seconds: f64) {
+        self.message = Some((text, seconds));
+    }
+
+    pub fn fade(&mut self, dt: f64) {
+        if let Some((_, left)) = &mut self.message {
+            *left -= dt;
+        }
+        self.message.take_if(|m| m.1 <= 0.0);
+    }
+
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_ref().map(|m| m.0.as_str())
+    }
+}

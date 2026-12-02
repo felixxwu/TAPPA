@@ -1,6 +1,6 @@
-//! asset_check [--font-scale] <neutral dir> [levels dir]: reads every neutral file it knows (the neutral dir's index.json and level_geometry.tapn, the levels dir's bakes), prints the parity manifest, exits non-zero naming any file it can't read.
+//! asset_check [--font-scale] <neutral dir> [levels dir]: reads every neutral file it knows (the neutral dir's index.json and camera_path.tapn, the levels dir's bakes), prints the parity manifest, exits non-zero naming any file it can't read.
 
-use assets::{bake::LevelBake, buildings, camera::{self, CameraPath}, font::Font, geometry, geometry::Geometry, level_json, manifest::{line_bytes, sha256}, scene::Scene, texture::Texture};
+use assets::{bake::LevelBake, buildings, camera::{self, CameraPath}, font::Font, level_json, manifest::{line_bytes, sha256}, scene::Scene, texture::Texture};
 use serde_json::Value;
 use std::{fs, path::Path, process::exit};
 
@@ -62,10 +62,6 @@ fn main() {
                 }
             }
         }
-    }
-    let geo = Path::new(dir).join(geometry::FILE);
-    if geo.exists() {
-        check(geo.to_string_lossy().to_string(), fs::read(&geo).map_err(|e| e.to_string()).and_then(|x| Ok(Geometry::load(&x)?.manifest(geometry::FILE))));
     }
     let cam = Path::new(dir).join(camera::FILE);
     if cam.exists() {

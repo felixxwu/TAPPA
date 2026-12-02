@@ -46,6 +46,8 @@ TappaShape *shape_triangle_mesh(const float *tris, uint32_t n_tris);
 TappaShape *shape_convex_hull(const float *points, uint32_t n, float radius);
 TappaShape *shape_compound_boxes(const float *half, const float *radii, const float *centers, const float *rots, const uint32_t *ids, uint32_t n);
 void body_set_shape(TappaWorld *w, uint32_t id, const TappaShape *s);
+// Makes the dynamic body `base` at `mass` plus n point masses: spots is n * (x, y, z, kg) in the body's frame.
+void body_set_load(TappaWorld *w, uint32_t id, const TappaShape *base, float mass, const float *spots, uint32_t n);
 
 // flags: 1 allow sleeping, 2 linear cast (CCD), 4 reports contacts. mass <= 0 keeps the shape's own mass.
 uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float pos[3], const float rot[4], uint32_t motion, uint32_t layer, uint32_t mask, float mass, uint32_t flags);

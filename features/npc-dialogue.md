@@ -58,7 +58,8 @@ pauses the game, and swallows all input (Enter / Space / Esc / pad South, East /
   It keeps circling while the shop menu is open, and when neither talk nor menu is up it is dropped so the chase camera returns. The HUD is hidden meanwhile.
 - Shops: stopping at one (`Game::shop_at`, like `service_at`; `WorldSystems::shop_points`) paints the "SHOP" prompt and Enter / pad A
   opens it (`Shell::open_shop`, local). It counts for the dispatcher (`Game::entered_shop`) and circles the camera; a shop picked on the
-  map (`open_shop(.., remote)`) does neither, and a car bought there is driven once it closes (`OpenShop::swap`). A car bought at a
+  map (`open_shop(.., remote)`) does neither, and a car bought there is driven once it closes (`OpenShop::swap`); Resume from its pause menu
+  goes back to driving, not to the stock (`reopens_shop`). A car bought at a
   local shop is driven at once; on leaving a local shop the car is put on its point (`Game::park_at_shop`, `_menu_point`).
 - Dispatcher: `check_delivery` -> `pickup_waits(i)`: it greets only once the car has stopped at the point (`service_at() == i`) and a local shop was entered since driving off.
 - Intro: `begin_tutorial` parks the car 50 m under the start shop; `IntroCam::hides_hud` hides the HUD while there is no car. With no car

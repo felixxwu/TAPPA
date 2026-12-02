@@ -449,15 +449,29 @@ fn cargo_loses_the_same_share_of_its_health_as_the_car_loses_of_its_hp() {
 }
 
 #[test]
-fn cargo_destroyed_fails_the_delivery_and_a_respawn_mends_cargo_still_aboard() {
+fn cargo_destroyed_fails_the_delivery() {
     let Some(mut game) = cargo_game() else { return };
     game.car.damage.impact_loss_total += 500.0;
     game.tick(&TickInput::default());
     assert_eq!(game.trace_state.delivery, json!({}), "cargo at 0 ends the delivery");
-    let mut game = cargo_game().unwrap();
-    game.car.damage.impact_loss_total += 30.0;
+}
+
+#[test]
+fn a_car_at_zero_hp_wrecks_losing_its_cargo_then_respawns_mended() {
+    let Some(mut game) = cargo_game() else { return };
+    game.car.damage.thermal = true;
+    let hp = game.car.damage.hp;
+    game.car.damage.apply_loss(hp);
     game.tick(&TickInput::default());
-    assert!(game.trace_state.delivery["cargo_hp"].as_f64().unwrap() < 100.0);
+    assert!(game.systems.wrecked && game.car.drivetrain.engine.killed && !game.driverless());
+    assert_eq!(game.trace_state.delivery, json!({}), "the cargo is lost with the car");
+    let delay = (game.config.f64("wreck_page_delay_s") * 60.0) as usize + 2;
+    for _ in 0..delay {
+        game.tick(&TickInput::default());
+    }
+    assert!(game.driverless() && game.systems.wrecked);
     game.respawn();
-    assert_eq!(game.trace_state.delivery["cargo_hp"], 100.0);
+    game.tick(&TickInput::default());
+    assert!(!game.systems.wrecked && !game.car.drivetrain.engine.killed);
+    assert_eq!(game.car.damage.hp, game.car.damage.max_hp);
 }

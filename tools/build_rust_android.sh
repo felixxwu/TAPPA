@@ -15,7 +15,7 @@ DATA=android/app/src/main/assets/data
 rm -rf android/app/src/main/assets && mkdir -p "$DATA/levels"
 rsync -a build/neutral/ "$DATA/neutral/"
 tools/prune_neutral.sh "$DATA/neutral"
-cp tools/levels/hafren_5km.{bake.bin,buildings.bin,json} "$DATA/levels/"
+tools/ship_levels.sh "$DATA/levels"
 cp benchmark/runs/hafren.rec "$DATA/"
 D=web/game/data; [ -f build/parity/car_setup.json ] && D=build/parity
 cp "$D/car_setup.json" "$DATA/"

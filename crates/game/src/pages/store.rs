@@ -24,6 +24,8 @@ pub struct StoreRow {
     pub price: i64,
     pub owned: bool,
     pub driving: bool,
+    /// Can't be bought (the subtitle says why); its card is greyed out.
+    pub blocked: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -67,11 +69,14 @@ pub fn spec(m: &StoreModel, selected: usize) -> CardSpec {
             if r.item == Item::EngineSwap {
                 return Entry::new("engine", &r.name).icon("engine_swap").sub(&r.sub);
             }
-            let key = if r.owned || r.sub.starts_with("Already") { String::new() } else { format!("buy:{i}") };
+            let key = if r.owned || r.blocked { String::new() } else { format!("buy:{i}") };
             let icon = if r.item == Item::Car { "car" } else { part_icon(&r.id) };
             let mut e = Entry::new(&key, &r.name).icon(icon).desc(&format!("£{}", r.price)).sub(&r.sub);
             if r.item == Item::Car {
                 e = e.car(&r.id);
+            }
+            if r.blocked {
+                e = e.greyed();
             }
             match (r.owned, r.driving) {
                 (true, true) => e.extra("Driving", false),
@@ -92,7 +97,7 @@ pub fn build(tree: &mut Tree, m: &StoreModel, selected: usize) -> Page {
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {
-    let row = |item, id: &str, name: &str, owned| StoreRow { item, id: id.into(), name: name.into(), sub: String::new(), price: 500, owned, driving: false };
+    let row = |item, id: &str, name: &str, owned| StoreRow { item, id: id.into(), name: name.into(), sub: String::new(), price: 500, owned, driving: false, blocked: false };
     let m = StoreModel {
         shop: 0,
         title: "Shop".into(),
@@ -134,11 +139,11 @@ pub fn model(level: &Value, shop: usize, profile: &Profile, car_id: &str, car_na
         if let Some(id) = it["car"].as_str() {
             let Some(name) = car_name(id) else { continue };
             let owned = owns_car(profile, id);
-            rows.push(StoreRow { item: Item::Car, id: id.into(), name, sub: String::new(), price, owned, driving: owned && id == car_id });
+            rows.push(StoreRow { item: Item::Car, id: id.into(), name, sub: String::new(), price, owned, driving: owned && id == car_id, blocked: false });
         } else if it["engine_swap"].as_bool() == Some(true) {
-            rows.push(StoreRow { item: Item::EngineSwap, id: String::new(), name: "Engine swap".into(), sub: "Fit an owned car's engine.".into(), price: 0, owned: false, driving: false });
+            rows.push(StoreRow { item: Item::EngineSwap, id: String::new(), name: "Engine swap".into(), sub: "Fit an owned car's engine.".into(), price: 0, owned: false, driving: false, blocked: false });
         } else if let Some(id) = it["part"].as_str() {
-            rows.push(StoreRow { item: Item::Part, id: id.into(), name: part_name(id), sub: String::new(), price, owned: has_part(profile, car_id, id), driving: false });
+            rows.push(StoreRow { item: Item::Part, id: id.into(), name: part_name(id), sub: String::new(), price, owned: has_part(profile, car_id, id), driving: false, blocked: false });
         }
     }
     Some(StoreModel { shop, title: s["name"].as_str().unwrap_or("Shop").into(), money: profile.money, rows, has_car: !profile.cars.is_empty() })
@@ -153,16 +158,24 @@ pub fn model_for(game: &Game, shop: usize, remote: bool) -> Option<StoreModel> {
     let swap_ok = !remote && !game.profile.cars.is_empty();
     m.rows.retain(|r| r.item != Item::EngineSwap || swap_ok);
     let pool: Vec<String> = crate::fitting::parts_for(cat, &car_id).iter().filter_map(|p| p["id"].as_str().map(String::from)).collect();
-    let car = json!({"model_id": car_id});
     m.rows.retain(|r| r.item == Item::Car || car_id.is_empty() || !(r.id.starts_with("tire:") || r.id.starts_with("drivetrain:")) || pool.contains(&r.id));
     for r in m.rows.iter_mut().filter(|r| r.item == Item::Part) {
         (r.name, r.sub) = crate::fitting::part_label(cat, &r.id);
-        let why = crate::fitting::block_reason(cat, &car, &json!({"id": r.id}));
+        let why = part_block(game, &car_id, &r.id);
         if !why.is_empty() {
             r.sub = why;
+            r.blocked = true;
         }
     }
     Some(m)
+}
+
+/// Why part `id` can't be bought for the driven car right now, or "" when it can. Before the first car there is nothing to fit it to.
+fn part_block(game: &Game, car_id: &str, id: &str) -> String {
+    if game.profile.cars.is_empty() {
+        return "No car yet".into();
+    }
+    crate::fitting::block_reason(&game.catalogue, &json!({"model_id": car_id}), &json!({"id": id}))
 }
 
 /// Buys `r` for the running game: spends, then applies it the way `_got_car` / `_got_part` do (the first car bought is driven; a part for the driven car goes on).
@@ -171,7 +184,7 @@ pub fn buy_in_game(game: &mut Game, r: &StoreRow) -> bool {
     if r.item == Item::EngineSwap {
         return false;
     }
-    if r.item == Item::Part && !crate::fitting::block_reason(&game.catalogue, &json!({"model_id": car_id}), &json!({"id": r.id})).is_empty() {
+    if r.item == Item::Part && !part_block(game, &car_id, &r.id).is_empty() {
         return false;
     }
     let first = game.profile.cars.is_empty();

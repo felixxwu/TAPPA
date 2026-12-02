@@ -7,17 +7,8 @@ publish = false
 [dependencies]
 serde_json = "=1.0.149"
 gdcompat = { path = "../gdcompat" }
-synth = { path = "../synth" }
 
-level = { path = "../level" }
 config = { path = "../config" }
-assets = { path = "../assets" }
 physics = { path = "../physics" }
 terrain = { path = "../terrain" }
 engine_sim = { path = "../engine_sim" }
-game = { path = "../game" }
-ui = { path = "../ui" }
-
-[dev-dependencies]
-render = { path = "../render" }
-glam = "=0.30.0"

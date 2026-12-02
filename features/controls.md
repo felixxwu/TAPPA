@@ -91,6 +91,7 @@ Deck / PlayStation, button glyphs follow the SDL standard layout):
     compromise a real pedal can — a pinned pedal would otherwise leave the steering no grip to
     work with. Trail braking and power-out emerge from it. It is **not** ABS or traction
     control: with no steering input the pedal is untouched, so lockup and wheelspin remain.
+    The Rust game dropped this arbitration: pedals are never scaled by steering (see car-physics.md).
 - **Steering on the left stick X axis** — also read via `get_axis`, so stick
   deflection steers proportionally (the 0.2 deadzone ignores stick drift). Note what
   "proportionally" now means: steering input is a **demand on the front tires' available

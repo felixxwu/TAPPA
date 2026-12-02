@@ -24,7 +24,7 @@ const UP = V(0, 1, 0);
 function buildTuft(seed, upNormals, s) {
   const rnd = mulberry32(seed);
   const g = { pos: [], col: [], nrm: [], leaf: [], idx: [], tips: [], rnd, s, upNormals };
-  (s.shape === "bush" ? addBush : addBlades)(g);
+  (s.shape !== "bush" ? addBlades : s.leafy ? addLeafyBush : addBush)(g);
   addFlowers(g);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(g.pos, 3));
@@ -85,6 +85,47 @@ function addBush(g) {
   }
 }
 
+// The proposed leafier bush: a star-shaped dome whose vertices alternate in and out so the outline is ragged, with
+// peaks lit and hollows shadowed in the vertex colours (the game has no lights), plus leaf spikes poking out of it.
+// A negative leaf value asks the shader for round leaf clusters with dark gaps instead of the blocky noise.
+function addLeafyBush(g) {
+  const { rnd, s } = g, base = new THREE.Color(s.base), tip = new THREE.Color(s.tip);
+  const R = s.bushRadius, H = s.bushHeight, sides = s.far ? 6 : 10, rows = s.far ? 2 : 4, jag = s.jag ?? 0.22;
+  const leaf = -1 / Math.max(s.leafSize, 0.01), first = g.pos.length / 3;
+  const dark = base.clone().multiplyScalar(0.75), p1 = rnd() * Math.PI * 2, p2 = rnd() * Math.PI * 2;
+  const shell = [];
+  for (let iy = 0; iy <= rows; iy++) {
+    const th = iy / rows * Math.PI / 2;
+    for (let ix = 0; ix <= sides; ix++) {
+      const ph = (ix + (iy % 2) * 0.5) / sides * Math.PI * 2, d = V(-Math.cos(ph) * Math.sin(th), Math.cos(th), Math.sin(ph) * Math.sin(th));
+      const lump = 1 + s.fuzz * 0.3 * (Math.sin(3 * ph + p1) * Math.sin(3 * th) + 0.5 * Math.sin(5 * ph + p2) * Math.sin(5 * th));
+      const peak = iy > 0 && iy < rows && (ix + iy) % 2 === 0, out = lump * (peak ? 1 + jag : iy === 0 ? 1 : 1 - jag * 0.6);
+      const p = V(d.x * R * out, d.y * H * out, d.z * R * out);
+      const c = (peak ? base.clone().lerp(tip, 0.4 + d.y * 0.6) : dark.clone().lerp(base, d.y)).multiplyScalar(1 + (rnd() * 2 - 1) * s.colourVar);
+      vert(g, p, c, g.upNormals ? d.clone().add(UP).normalize() : d, leaf);
+      if (ix < sides) shell.push({ d, p, iy });
+      if (iy === 0 || (iy < rows && ix < sides && rnd() < 0.3)) g.tips.push(p);
+    }
+  }
+  for (let iy = 0; iy < rows; iy++) for (let ix = 0; ix < sides; ix++) {
+    const a = first + iy * (sides + 1) + ix + 1, b = first + iy * (sides + 1) + ix, c = first + (iy + 1) * (sides + 1) + ix, d = c + 1;
+    g.idx.push(a, b, d, b, c, d);
+  }
+  const spikes = s.far ? 0 : (s.spikes ?? 40);
+  for (let k = 0; k < spikes; k++) {
+    const th = (0.15 + 0.8 * Math.sqrt(rnd())) * Math.PI / 2, ph = rnd() * Math.PI * 2;
+    const d = V(-Math.cos(ph) * Math.sin(th), Math.cos(th), Math.sin(ph) * Math.sin(th));
+    const root = V(d.x * R * 0.9, d.y * H * 0.9, d.z * R * 0.9);
+    const len = (R + H) * 0.5 * (0.2 + 0.2 * rnd()), w = len * 0.35;
+    const dir = d.clone().addScaledVector(UP, 0.6 + rnd()).normalize(), side = V().crossVectors(dir, UP).normalize();
+    if (side.lengthSq() < 0.01) side.set(1, 0, 0);
+    side.applyAxisAngle(dir, (rnd() - 0.5) * 1.2);
+    const c = base.clone().lerp(tip, 0.6 + rnd() * 0.8).multiplyScalar(1 + (rnd() * 2 - 1) * s.colourVar * 1.5), n = g.upNormals ? d.clone().add(UP).normalize() : d;
+    const ids = [vert(g, root.clone().addScaledVector(side, -w), base, n), vert(g, root.clone().addScaledVector(side, w), base, n), vert(g, root.clone().addScaledVector(dir, len), c, n)];
+    g.idx.push(...ids);
+  }
+}
+
 // Flowers are one small flat triangle perched on a random blade tip or leaf.
 function addFlowers(g) {
   const { rnd, s } = g, c = new THREE.Color(s.flowerColour), count = Math.floor(s.flowers + rnd());
@@ -96,7 +137,7 @@ function addFlowers(g) {
 }
 
 // Wind and the distance shrink run in the vertex shader, which is where the game would do them too.
-const U = { uTime: { value: 0 }, uWind: { value: 0 }, uFade: { value: new THREE.Vector2(20, 30) }, uCenter: { value: V() } };
+const U = { uGame: { value: 0 }, uTime: { value: 0 }, uWind: { value: 0 }, uFade: { value: new THREE.Vector2(20, 30) }, uCenter: { value: V() } };
 function tuftMaterial(wire, h) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, wireframe: wire });
   m.onBeforeCompile = sh => {
@@ -111,10 +152,22 @@ function tuftMaterial(wire, h) {
     // three.js lights the back of a two-sided triangle as if its normal pointed the other way (down, for up-normals),
     // which turned every blade seen from behind near-black; light both sides the same instead
     sh.fragmentShader = sh.fragmentShader.replace(/\( gl_FrontFacing \)/g, "( true )");
-    sh.fragmentShader = `varying vec3 vLocal; varying float vLeaf;
+    sh.fragmentShader = `uniform float uGame; varying vec3 vLocal; varying float vLeaf;
       float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+      // a sin-free hash (Dave Hoskins' hash33): three random 0..1 values per cell
+      vec3 hash33(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+      // the nearest of one random point per cell, searching only the 2x2x2 cells around q (points stay in the middle
+      // half of their cell so none outside can be nearer): its distance, its random brightness, and how high on it we
+      // are, so each leaf clump is lit on top and shadowed underneath like a real one
+      vec3 cells(vec3 q) { vec3 c = floor(q - 0.5), bn = c, bo = c; float best = 9.0;
+        for (int i = 0; i <= 1; i++) for (int j = 0; j <= 1; j++) for (int k = 0; k <= 1; k++) {
+          vec3 n = c + vec3(i, j, k), o = n + 0.25 + 0.5 * hash33(n);
+          float e = distance(q, o); if (e < best) { best = e; bn = n; bo = o; } }
+        return vec3(best, hash33(bn + 29.7).x, (q.y - bo.y) / max(best, 0.001)); }
       ` + sh.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
-      if (vLeaf > 0.0) { vec3 q = vLocal * vLeaf * 3.0; diffuseColor.rgb *= mix(0.75, 1.15, smoothstep(0.3, 0.7, hash3(floor(q)) * 0.6 + hash3(floor(q * 2.0 + 17.0)) * 0.4)); }`);
+      if (vLeaf > 0.0) { vec3 q = vLocal * vLeaf * 3.0; diffuseColor.rgb *= mix(0.75, 1.15, smoothstep(0.3, 0.7, hash3(floor(q)) * 0.6 + hash3(floor(q * 2.0 + 17.0)) * 0.4)); }
+      if (vLeaf < 0.0) { vec3 c = cells(vLocal * -vLeaf * 3.0); diffuseColor.rgb *= mix(0.8, 1.15, c.y) * (0.95 + 0.15 * c.z) * mix(1.0, 0.75, smoothstep(0.45, 0.75, c.x)); }
+      if (uGame > 0.5) diffuseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 0.6, vLocal.y));`);
   };
   return m;
 }

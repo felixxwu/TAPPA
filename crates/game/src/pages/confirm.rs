@@ -100,6 +100,10 @@ pub fn abandon_delivery() -> ConfirmSpec {
     }
 }
 
+pub fn cant_change_cars(body: &str) -> ConfirmSpec {
+    ConfirmSpec { title: "You're on a delivery".into(), body: body.into(), actions: vec![Action::new("OK", "ok")], default_index: 0, back_index: 0 }
+}
+
 pub fn cant_afford(cost: i64, money: i64) -> ConfirmSpec {
     ConfirmSpec {
         title: "Can't afford it".into(),

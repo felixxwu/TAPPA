@@ -10,9 +10,20 @@ use synth::{attenuation_db, Inputs, SynthConfig};
 pub struct EngineAudio {
     prev_nitrous_on: bool,
     prev_nitrous_empty: bool,
+    voice: Option<SynthConfig>,
 }
 
 impl EngineAudio {
+    /// The engine's sound settings when they differ from the last ones returned: at the start, and after a new car, engine or part.
+    pub fn new_voice(&mut self, cfg: &Config) -> Option<SynthConfig> {
+        let voice = Some(synth_config(cfg));
+        if voice == self.voice {
+            return None;
+        }
+        self.voice = voice;
+        self.voice.clone()
+    }
+
     /// Reads and clears the engine's one-shot flags. `dist_sq` is camera to car, `None` when there is no camera.
     pub fn frame(&mut self, engine: &mut Engine, cfg: &Config, wheel_speed: f64, dist_sq: Option<f64>) -> (EngineFrame, Vec<Cue>) {
         let floor = cfg.f64("engine_audio_max_attenuation_db");

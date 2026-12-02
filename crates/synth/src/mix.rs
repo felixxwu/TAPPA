@@ -31,7 +31,9 @@ pub struct Track {
 pub enum Command {
     Beep { hz: f32, sec: f32, amp: f32, decay: f32 },
     Track { id: u16, track: Arc<Track> },
-    PlayTrack { id: u16, from_sec: f32 },
+    /// Starts a song segment: an intro of `lead_in_sec`, the main loop of `body_sec`, then a tail that overlaps the next segment's intro.
+    /// The mixer lines it up to the sample with the segment already playing; `from_sec` (the game's own estimate) is only used when nothing is.
+    PlayTrack { id: u16, from_sec: f32, lead_in_sec: f32, body_sec: f32 },
     StopMusic,
     BusDb { bus: Bus, db: f32 },
     BusMute { bus: Bus, mute: bool },
@@ -186,7 +188,9 @@ impl<T> Receiver<T> {
 }
 
 const BEEPS: usize = 8;
-const VOICES: usize = 4;
+// The playing segment and the one before it, whose tail may overlap the new segment's intro; never more.
+const VOICES: usize = 2;
+const FADE_FRAMES: usize = 256;
 const TRACKS: usize = 64;
 const BLOCK: usize = 512;
 
@@ -203,7 +207,34 @@ struct BeepVoice {
 struct MusicVoice {
     track: Option<Arc<Track>>,
     pos: usize,
-    age: u64,
+    fade_left: Option<usize>,
+    /// Frames of silence before it starts, when it was asked for early.
+    wait: usize,
+    /// Where its main loop ends and its tail begins: the moment the next segment's intro must finish.
+    body_end: usize,
+}
+
+/// Where a new segment must be to line up with `old`: (frames to wait, start position), or None when there is nothing to line up with
+/// or they are more than a whole loop apart.
+fn seam_start(old: &MusicVoice, lead: usize, body: usize, len: usize) -> Option<(usize, usize)> {
+    if old.track.is_none() || old.fade_left.is_some() {
+        return None;
+    }
+    let to_handoff = old.body_end as i64 + old.wait as i64 - old.pos as i64;
+    let start = lead as i64 - to_handoff;
+    match start {
+        s if s >= 0 && (s as usize) < len => Some((0, s as usize)),
+        s if s < 0 && -s <= body as i64 => Some(((-s) as usize, 0)),
+        _ => None,
+    }
+}
+
+impl MusicVoice {
+    fn fade_out(&mut self) {
+        if self.track.is_some() && self.fade_left.is_none() {
+            self.fade_left = Some(FADE_FRAMES);
+        }
+    }
 }
 
 /// Mixes the engine, beeps and music through their buses into stereo frames.
@@ -217,7 +248,6 @@ pub struct Mixer {
     tracks: Vec<Option<Arc<Track>>>,
     db: [f32; 4],
     mute: [bool; 4],
-    plays: u64,
     scratch: [[f32; 2]; BLOCK],
     commands: Receiver<Command>,
     slot: Arc<Slot>,
@@ -239,7 +269,6 @@ impl Mixer {
             tracks: vec![None; TRACKS],
             db: [0.0; 4],
             mute: [false; 4],
-            plays: 0,
             scratch: [[0.0; 2]; BLOCK],
             commands,
             slot,
@@ -262,14 +291,19 @@ impl Mixer {
                     *t = Some(track);
                 }
             }
-            Command::PlayTrack { id, from_sec } => {
+            Command::PlayTrack { id, from_sec, lead_in_sec, body_sec } => {
                 let Some(Some(track)) = self.tracks.get(id as usize) else { return };
-                let free = self.voices.iter().position(|v| v.track.is_none());
-                let pick = free.unwrap_or_else(|| (0..VOICES).min_by_key(|&i| self.voices[i].age).unwrap());
-                self.plays += 1;
-                self.voices[pick] = MusicVoice { track: Some(track.clone()), pos: (from_sec.max(0.0) as f64 * self.rate) as usize, age: self.plays };
+                let frames = |sec: f32| (sec.max(0.0) as f64 * self.rate).round() as usize;
+                let (lead, body) = (frames(lead_in_sec), frames(body_sec));
+                let mut old = std::mem::take(&mut self.voices[0]);
+                let (wait, pos) = seam_start(&old, lead, body, track.frames.len()).unwrap_or_else(|| {
+                    old.fade_out();
+                    (0, frames(from_sec))
+                });
+                self.voices[1] = old;
+                self.voices[0] = MusicVoice { track: Some(track.clone()), pos, fade_left: None, wait, body_end: lead + body };
             }
-            Command::StopMusic => self.voices.iter_mut().for_each(|v| v.track = None),
+            Command::StopMusic => self.voices.iter_mut().for_each(MusicVoice::fade_out),
             Command::BusDb { bus, db } => self.db[bus_index(bus)] = db,
             Command::BusMute { bus, mute } => self.mute[bus_index(bus)] = mute,
             Command::Cue(c) => self.cues[c as usize] = true,
@@ -327,14 +361,22 @@ impl Mixer {
         }
         for v in self.voices.iter_mut() {
             let Some(t) = &v.track else { continue };
-            let take = t.frames.len().saturating_sub(v.pos).min(n);
-            for (o, s) in out.iter_mut().zip(&t.frames[v.pos.min(t.frames.len())..]).take(take) {
-                o[0] += s[0] * music;
-                o[1] += s[1] * music;
+            let skip = v.wait.min(n);
+            v.wait -= skip;
+            let room = n - skip;
+            let mut take = t.frames.len().saturating_sub(v.pos).min(room);
+            if let Some(f) = v.fade_left {
+                take = take.min(f);
+            }
+            for (i, (o, s)) in out[skip..].iter_mut().zip(&t.frames[v.pos.min(t.frames.len())..]).take(take).enumerate() {
+                let g = v.fade_left.map_or(music, |f| music * (f - i) as f32 / FADE_FRAMES as f32);
+                o[0] += s[0] * g;
+                o[1] += s[1] * g;
             }
             v.pos += take;
-            if take < n {
-                v.track = None;
+            v.fade_left = v.fade_left.map(|f| f - take);
+            if take < room || v.fade_left == Some(0) {
+                *v = MusicVoice::default();
             }
         }
         for o in out.iter_mut() {
@@ -422,11 +464,85 @@ mod tests {
         let (mut tx, _slot, mut m) = mixer();
         let frames: Vec<[f32; 2]> = (0..1000).map(|i| [i as f32 / 1000.0; 2]).collect();
         tx.push(Command::Track { id: 3, track: Arc::new(Track { frames }) }).ok();
-        tx.push(Command::PlayTrack { id: 3, from_sec: 500.0 / 22050.0 }).ok();
+        tx.push(Command::PlayTrack { id: 3, from_sec: 500.0 / 22050.0, lead_in_sec: 0.0, body_sec: 0.0 }).ok();
         let mut out = vec![[0.0; 2]; 1000];
         m.render(&mut out);
         assert!((out[0][0] - 0.5).abs() < 0.01);
         assert_eq!(out[600][0], 0.0);
+    }
+
+    const R: usize = 22050;
+
+    /// Segments 4 s long (1 s intro, 2 s loop, 1 s tail): track 0 clicks 0.25 where its tail starts, track 1 clicks 0.5 where its loop starts.
+    fn music_mixer() -> (Sender<Command>, Mixer) {
+        let (mut tx, _slot, m) = mixer();
+        for (id, at, v) in [(0, 3 * R, 0.25), (1, R, 0.5)] {
+            let mut frames = vec![[0.0; 2]; 4 * R];
+            frames[at] = [v; 2];
+            tx.push(Command::Track { id, track: Arc::new(Track { frames }) }).ok();
+        }
+        (tx, m)
+    }
+
+    fn play(id: u16, from_sec: f32) -> Command {
+        Command::PlayTrack { id, from_sec, lead_in_sec: 1.0, body_sec: 2.0 }
+    }
+
+    /// Plays track 0 for `played` frames, then asks for track 1 with a wrong estimate; returns where each click landed after the ask.
+    fn seam_after(played: usize) -> Vec<(usize, f32)> {
+        let (mut tx, mut m) = music_mixer();
+        tx.push(play(0, 0.0)).ok();
+        m.render(&mut vec![[0.0; 2]; played]);
+        tx.push(play(1, 0.3)).ok();
+        let mut out = vec![[0.0; 2]; 4 * R];
+        m.render(&mut out);
+        out.iter().enumerate().filter(|(_, f)| f[0] != 0.0).map(|(i, f)| (i, f[0])).collect()
+    }
+
+    #[test]
+    fn a_late_segment_skips_into_its_intro_to_meet_the_old_tail_on_the_sample() {
+        assert_eq!(seam_after(R * 5 / 2), vec![(R / 2, 0.75)]);
+    }
+
+    #[test]
+    fn an_early_segment_waits_to_meet_the_old_tail_on_the_sample() {
+        assert_eq!(seam_after(R / 2), vec![(R * 5 / 2, 0.75)]);
+    }
+
+    #[test]
+    fn a_segment_asked_for_after_the_handoff_starts_inside_its_loop_still_in_step() {
+        let old = |pos| MusicVoice { track: Some(Arc::new(Track { frames: vec![] })), pos, body_end: 3 * R, ..Default::default() };
+        assert_eq!(seam_start(&old(3 * R + 100), R, 2 * R, 4 * R), Some((0, R + 100)));
+        assert_eq!(seam_start(&old(0), R, R, 4 * R), None, "more than a whole loop early");
+        assert_eq!(seam_start(&MusicVoice::default(), R, 2 * R, 4 * R), None);
+    }
+
+    #[test]
+    fn with_nothing_to_line_up_with_it_uses_the_games_estimate_and_fades_the_rest() {
+        let (mut tx, mut m) = music_mixer();
+        tx.push(play(1, 0.5)).ok();
+        let mut out = vec![[0.0; 2]; 4 * R];
+        m.render(&mut out);
+        assert_eq!(out.iter().position(|f| f[0] != 0.0), Some(R / 2));
+        let mut out = vec![[0.0; 2]; 4 * R];
+        tx.push(play(0, 0.0)).ok();
+        tx.push(play(1, 0.0)).ok();
+        tx.push(play(0, 0.0)).ok();
+        m.render(&mut out);
+        assert!(out.iter().all(|f| f[0] <= 0.5), "never more than two segments");
+    }
+
+    #[test]
+    fn stopping_music_fades_to_silence() {
+        let (mut tx, _slot, mut m) = mixer();
+        tx.push(Command::Track { id: 0, track: Arc::new(Track { frames: vec![[0.25; 2]; R] }) }).ok();
+        tx.push(play(0, 0.0)).ok();
+        m.render(&mut vec![[0.0; 2]; 512]);
+        tx.push(Command::StopMusic).ok();
+        let mut out = vec![[0.0; 2]; 1024];
+        m.render(&mut out);
+        assert!(out[0][0] > 0.0 && out[0][0] <= 0.25);
+        assert_eq!(peak(&out[FADE_FRAMES..]), 0.0);
     }
 
     #[test]

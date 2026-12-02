@@ -5,7 +5,11 @@ struct U {
     z_axis: vec4<f32>,
     // xy footprint in metres, z soft edge in metres, w alpha
     shape: vec4<f32>,
+    // ground height at each grid point, row by row
+    heights: array<vec4<f32>, 39>,
 }
+
+const CELLS = vec2<u32>(8u, 16u); // SHADOW_CELLS in car.rs
 
 @group(0) @binding(0) var<uniform> u: U;
 
@@ -16,13 +20,17 @@ struct VOut {
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32) -> VOut {
-    var corners = array<vec2<f32>, 6>(
-        vec2<f32>(-0.5, -0.5), vec2<f32>(0.5, -0.5), vec2<f32>(0.5, 0.5),
-        vec2<f32>(-0.5, -0.5), vec2<f32>(0.5, 0.5), vec2<f32>(-0.5, 0.5),
+    var corners = array<vec2<u32>, 6>(
+        vec2<u32>(0u, 0u), vec2<u32>(1u, 0u), vec2<u32>(1u, 1u),
+        vec2<u32>(0u, 0u), vec2<u32>(1u, 1u), vec2<u32>(0u, 1u),
     );
-    let c = corners[vi];
-    let world = u.origin.xyz + u.x_axis.xyz * c.x + u.z_axis.xyz * c.y;
-    return VOut(u.view_proj * vec4<f32>(world, 1.0), c + 0.5);
+    let cell = vi / 6u;
+    let point = vec2<u32>(cell % CELLS.x, cell / CELLS.x) + corners[vi % 6u];
+    let uv = vec2<f32>(point) / vec2<f32>(CELLS);
+    let at = u.origin.xyz + u.x_axis.xyz * (uv.x - 0.5) + u.z_axis.xyz * (uv.y - 0.5);
+    let i = point.y * (CELLS.x + 1u) + point.x;
+    let world = vec3<f32>(at.x, u.heights[i / 4u][i % 4u], at.z);
+    return VOut(u.view_proj * vec4<f32>(world, 1.0), uv);
 }
 
 @fragment

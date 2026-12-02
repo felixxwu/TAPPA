@@ -65,10 +65,11 @@ impl Surface for TerrainSurface {
     }
 }
 
-fn hull_half_length(body: &Value) -> f32 {
-    let zs: Vec<f64> = body["shapes"].as_array().into_iter().flatten().flat_map(|s| s["points"].as_array().into_iter().flatten()).filter_map(|p| p[2].as_f64()).collect();
-    let (lo, hi) = zs.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &z| (lo.min(z), hi.max(z)));
-    if zs.is_empty() { 0.0 } else { ((hi - lo) * 0.5) as f32 }
+/// Half the hull's size along axis `k` (0 across, 2 along the car).
+fn hull_half(body: &Value, k: usize) -> f32 {
+    let at: Vec<f64> = body["shapes"].as_array().into_iter().flatten().flat_map(|s| s["points"].as_array().into_iter().flatten()).filter_map(|p| p[k].as_f64()).collect();
+    let (lo, hi) = at.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    if at.is_empty() { 0.0 } else { ((hi - lo) * 0.5) as f32 }
 }
 
 impl Game {
@@ -98,10 +99,12 @@ impl Game {
         game.chase = Some(ChaseCamera::new(ChaseParams::from_config(&config, GRAVITY)));
         game.cameras = Some(CameraManager::new(&config, None));
         game.spectators = Some(crate::spectators::Spectators::new(crate::spectators::defs_from_json(&json_spectators), crate::spectators::footprint_points(files.buildings)?, Default::default(), &config));
-        game.half_length = hull_half_length(&setup.body);
+        game.half_length = hull_half(&setup.body, 2);
+        game.half_width = hull_half(&setup.body, 0);
         game.exhaust = crate::car_visual::exhaust_locals(&config, &setup.id, setup.wheelbase);
         game.smoke_local = crate::car_visual::smoke_local(&config, setup.wheelbase, setup.engine_pos);
         game.lamps = crate::car_visual::lamp_locals(&config, &setup.id);
+        game.fitted = config.clone();
         game.config = config;
         let _ = game.config.set("level_car_id", config::Value::Str(setup.id.clone()));
         let mut streamer = Streamer::new(terrain, PlanSettings::default());
@@ -114,6 +117,7 @@ impl Game {
             c.set_travel_dir(Vec3::new(-facing.x, -facing.y, -facing.z));
         }
         game.start_world_systems(seed);
+        game.car.damage.thermal = true;
         Ok(game)
     }
 
@@ -122,8 +126,11 @@ impl Game {
         let t = self.car.vehicle.transform;
         self.world.remove(self.car.id);
         self.car = Car::spawn_from(&mut self.world, setup, [t.origin.x, t.origin.y, t.origin.z], physics::vehicle::quat_from_basis(&t.basis), self.config.i64("track_seed"));
+        self.car.damage.thermal = true;
+        self.new_car_unwrecked();
         self.world.world.ragdolls_ignore(self.car.id);
-        self.half_length = hull_half_length(&setup.body);
+        self.half_length = hull_half(&setup.body, 2);
+        self.half_width = hull_half(&setup.body, 0);
         self.exhaust = crate::car_visual::exhaust_locals(&self.config, &setup.id, setup.wheelbase);
         self.smoke_local = crate::car_visual::smoke_local(&self.config, setup.wheelbase, setup.engine_pos);
         self.lamps = crate::car_visual::lamp_locals(&self.config, &setup.id);

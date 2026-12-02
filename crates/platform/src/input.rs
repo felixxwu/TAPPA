@@ -59,6 +59,7 @@ pub enum DeviceEvent {
     MouseMove { x: f32, y: f32 },
     MouseDelta { dx: f32, dy: f32 },
     MouseButton { button: Button, pressed: bool },
+    /// Scroll in mouse-wheel notches; a touchpad sends fractions of one.
     Wheel { dx: f32, dy: f32 },
     Touch { id: u64, kind: TouchKind, x: f32, y: f32 },
     PadButton { pad: usize, button: PadButton, pressed: bool },
@@ -93,6 +94,9 @@ pub fn translate_touch(phase: TouchPhase) -> TouchKind {
     }
 }
 
+/// Pixels of touchpad scroll that count as one notch of a mouse wheel.
+const WHEEL_NOTCH_PX: f32 = 200.0;
+
 /// Window input events become `DeviceEvent`s; everything else (resize, focus, close) is not input.
 pub fn translate_window_event(ev: &WindowEvent) -> Option<DeviceEvent> {
     Some(match ev {
@@ -105,7 +109,7 @@ pub fn translate_window_event(ev: &WindowEvent) -> Option<DeviceEvent> {
         }
         WindowEvent::MouseWheel { delta, .. } => match delta {
             winit::event::MouseScrollDelta::LineDelta(dx, dy) => DeviceEvent::Wheel { dx: *dx, dy: *dy },
-            winit::event::MouseScrollDelta::PixelDelta(p) => DeviceEvent::Wheel { dx: p.x as f32, dy: p.y as f32 },
+            winit::event::MouseScrollDelta::PixelDelta(p) => DeviceEvent::Wheel { dx: p.x as f32 / WHEEL_NOTCH_PX, dy: p.y as f32 / WHEEL_NOTCH_PX },
         },
         WindowEvent::Touch(t) => {
             DeviceEvent::Touch { id: t.id, kind: translate_touch(t.phase), x: t.location.x as f32, y: t.location.y as f32 }

@@ -70,21 +70,13 @@ fn texture_of(material: &serde_json::Value) -> Option<String> {
     material[key].as_str().and_then(|s| s.strip_prefix("res://")).map(String::from)
 }
 
-/// Builds the car for the body node `body` (e.g. `TheBeastBody`) and the four wheels sized and placed by `spec`; `load` fetches a texture by its `res://`-less path.
-pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, mut load: impl FnMut(&str) -> Option<Texture>) -> Result<CarSource, String> {
+/// Builds the car for the body node `body` (e.g. `TheBeastBody`) and the four wheels sized and placed by `spec` with `wheel_texture` (the catalogue's) on their faces; `load` fetches a texture by its `res://`-less path.
+pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, wheel_texture: Option<&str>, mut load: impl FnMut(&str) -> Option<Texture>) -> Result<CarSource, String> {
     let prefix = format!("{body}/");
     let mut keys: Vec<(Option<String>, [u32; 4], Option<usize>)> = Vec::new();
     let mut wheels: Vec<WheelMount> = Vec::new();
     let mut parts: Vec<CarPart> = Vec::new();
-    let mut body_dir = String::new();
-    let mut found = false;
-    for node in scene.nodes.iter().filter(|n| n.path == body || n.path.starts_with(&prefix)) {
-        found = true;
-        if let Some(dir) = node.materials.first().and_then(|&m| texture_of(&scene.materials[m as usize])).and_then(|t| t.rsplit_once('/').map(|d| d.0.to_string())) {
-            body_dir = dir;
-        }
-    }
-    if !found {
+    if !scene.nodes.iter().any(|n| n.path == body || n.path.starts_with(&prefix)) {
         return Err(format!("car scene has no body node {body}"));
     }
     for node in &scene.nodes {
@@ -108,7 +100,7 @@ pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, mut load: impl Fn
             let material = &scene.materials[node.materials.get(s).copied().unwrap_or(surface.material).max(0) as usize];
             let mut tex = texture_of(material);
             if wheel {
-                tex = Some(format!("{body_dir}/wheel.png")).filter(|_| !body_dir.is_empty()).or(tex);
+                tex = wheel_texture.map(String::from);
             }
             let color = color_of(material);
             let key = (tex.clone(), color.map(f32::to_bits), wheel_index);
@@ -375,12 +367,17 @@ impl Cone {
     }
 }
 
-/// The soft shadow quad: `x_axis` and `z_axis` already span the whole quad (footprint plus the blur on each side).
+/// Cells across and along the shadow, small enough that the ground between two points stays under the lift.
+const SHADOW_CELLS: [usize; 2] = [8, 16];
+const SHADOW_POINTS: usize = (SHADOW_CELLS[0] + 1) * (SHADOW_CELLS[1] + 1);
+
+/// The soft shadow, a grid draped over the ground: `x_axis` and `z_axis` are level and span all of it (footprint plus the blur on each side), `heights` is the ground at each grid point, row by row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
     pub origin: [f32; 3],
     pub x_axis: [f32; 3],
     pub z_axis: [f32; 3],
+    pub heights: [f32; SHADOW_POINTS],
     pub footprint: [f32; 2],
     pub soft: f32,
     pub alpha: f32,
@@ -389,57 +386,24 @@ pub struct Shadow {
 const SHADOW_LIFT_M: f32 = 0.04;
 
 impl Shadow {
-    /// Fits one plane to the ground under the whole shadow quad (centre plus four corners), as `(hit, normal)` for `under`.
-    /// The plane is raised until every sampled corner is on or below it, so a crowned or sloped road never pokes through and crops the shadow.
-    pub fn ground_plane(pose: &[f32; 12], footprint: [f32; 2], soft: f32, height_at: impl Fn(f32, f32) -> f32) -> ([f32; 3], [f32; 3]) {
-        let (cx, cz) = (pose[9], pose[11]);
-        let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).normalize_or_zero();
-        let mut side = flat(Vec3::new(pose[0], pose[1], pose[2]));
-        let mut fwd = flat(Vec3::new(pose[6], pose[7], pose[8]));
-        if side == Vec3::ZERO || fwd == Vec3::ZERO {
-            (side, fwd) = (Vec3::X, Vec3::Z);
-        }
-        let (hw, hl) = (footprint[0] * 0.5 + soft, footprint[1] * 0.5 + soft);
-        let at = |a: f32, b: f32| {
-            let p = Vec3::new(cx, 0.0, cz) + side * a + fwd * b;
-            Vec3::new(p.x, height_at(p.x, p.z), p.z)
-        };
-        let centre = at(0.0, 0.0);
-        let (l, r, f, b) = (at(-hw, 0.0), at(hw, 0.0), at(0.0, hl), at(0.0, -hl));
-        let normal = (f - b).cross(r - l).normalize_or_zero();
-        let normal = if normal.y > 0.2 { normal } else { Vec3::Y };
-        let raise = [at(-hw, -hl), at(hw, -hl), at(hw, hl), at(-hw, hl), l, r, f, b]
-            .iter()
-            .map(|p| (*p - centre).dot(normal))
-            .fold(0.0, f32::max);
-        ((centre + normal * raise).to_array(), normal.to_array())
-    }
-
-    /// `CarShadow._physics_process`: lays the quad on the ground hit below the car and fades it with the height; `None` when it is invisible.
-    pub fn under(pose: &[f32; 12], hit: [f32; 3], normal: [f32; 3], footprint: [f32; 2], soft: f32, alpha: f32, fade_height: f32) -> Option<Shadow> {
-        let up = Vec3::from(normal).normalize();
+    /// Drapes the shadow over the ground under the car and fades it with the car's height; `None` when it is invisible.
+    pub fn drape(pose: &[f32; 12], footprint: [f32; 2], soft: f32, alpha: f32, fade_height: f32, height_at: impl Fn(f32, f32) -> f32) -> Option<Shadow> {
         let car = Vec3::new(pose[9], pose[10], pose[11]);
-        let hit = Vec3::from(hit);
-        let fade = 1.0 - car.distance(hit) / fade_height;
+        let fade = 1.0 - (car.y - height_at(car.x, car.z)).abs() / fade_height;
         if footprint[0] <= 0.0 || fade <= 0.0 {
             return None;
         }
-        let back = Vec3::new(pose[6], pose[7], pose[8]);
-        let mut fwd = (-back) - up * (-back).dot(up);
-        if fwd.length_squared() < 1e-6 {
-            fwd = up.cross(Vec3::X);
-        }
-        let z = -fwd.normalize();
-        let x = up.cross(z).normalize();
-        let quad = [footprint[0] + 2.0 * soft, footprint[1] + 2.0 * soft];
-        Some(Shadow {
-            origin: (hit + up * SHADOW_LIFT_M).to_array(),
-            x_axis: (x * quad[0]).to_array(),
-            z_axis: (z * quad[1]).to_array(),
-            footprint,
-            soft,
-            alpha: alpha * fade,
-        })
+        let back = Vec3::new(pose[6], 0.0, pose[8]);
+        let z = if back.length_squared() < 1e-6 { Vec3::Z } else { back.normalize() };
+        let x = Vec3::Y.cross(z);
+        let (x_axis, z_axis) = (x * (footprint[0] + 2.0 * soft), z * (footprint[1] + 2.0 * soft));
+        let [nx, nz] = SHADOW_CELLS;
+        let heights = std::array::from_fn(|i| {
+            let (u, v) = ((i % (nx + 1)) as f32 / nx as f32 - 0.5, (i / (nx + 1)) as f32 / nz as f32 - 0.5);
+            let p = car + x_axis * u + z_axis * v;
+            height_at(p.x, p.z) + SHADOW_LIFT_M
+        });
+        Some(Shadow { origin: car.to_array(), x_axis: x_axis.to_array(), z_axis: z_axis.to_array(), heights, footprint, soft, alpha: alpha * fade })
     }
 }
 
@@ -503,6 +467,7 @@ struct ShadowUniform {
     x_axis: [f32; 4],
     z_axis: [f32; 4],
     shape: [f32; 4],
+    heights: [[f32; 4]; SHADOW_POINTS.div_ceil(4)],
 }
 
 fn pad(c: [f32; 3], w: f32) -> [f32; 4] {
@@ -898,6 +863,7 @@ impl Car {
                 x_axis: pad(s.x_axis, 0.0),
                 z_axis: pad(s.z_axis, 0.0),
                 shape: [s.footprint[0], s.footprint[1], s.soft, s.alpha],
+                heights: std::array::from_fn(|i| std::array::from_fn(|k| s.heights.get(i * 4 + k).copied().unwrap_or(0.0))),
             };
             queue.write_buffer(&self.shadow_buffer, 0, cast_slice(&[u]));
         }
@@ -957,10 +923,14 @@ impl Car {
         if self.shadow.is_some() {
             pass.set_pipeline(&self.shadow_pipeline);
             pass.set_bind_group(0, &self.shadow_bg, &[]);
-            pass.draw(0..6, 0..1);
+            pass.draw(0..(SHADOW_CELLS[0] * SHADOW_CELLS[1] * 6) as u32, 0..1);
         }
+    }
+
+    /// The lamp glows, drawn after the effects so tyre marks behind a lit lamp don't cut through its glow.
+    pub fn draw_flares(&self, pass: &mut wgpu::RenderPass<'_>) {
         let flares = self.flare_count.get();
-        if flares > 0 {
+        if self.visible && flares > 0 {
             pass.set_pipeline(&self.flare_pipeline);
             pass.set_bind_group(0, &self.flare_bg, &[]);
             pass.set_vertex_buffer(0, self.flare_instances.slice(..));
@@ -1012,37 +982,34 @@ mod tests {
     }
 
     #[test]
-    fn shadow_lies_flat_under_the_car_and_fades_with_height() {
-        let s = Shadow::under(&IDENTITY, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.8, 4.0], 0.3, 0.5, 6.0).unwrap();
-        assert!((s.origin[1] - SHADOW_LIFT_M).abs() < 1e-6);
+    fn shadow_lies_under_the_car_and_fades_with_height() {
+        let drape = |ground: f32, width: f32| Shadow::drape(&IDENTITY, [width, 4.0], 0.3, 0.5, 6.0, |_, _| ground);
+        let s = drape(0.0, 1.8).unwrap();
+        assert!(s.heights.iter().all(|h| (h - SHADOW_LIFT_M).abs() < 1e-6));
         assert!((s.x_axis[0].abs() - 2.4).abs() < 1e-5 && (s.z_axis[2].abs() - 4.6).abs() < 1e-5);
-        assert!((s.alpha - 0.5 * (1.0 - 1.0 / 6.0)).abs() < 1e-6);
-        assert!(Shadow::under(&IDENTITY, [0.0, -4.0, 0.0], [0.0, 1.0, 0.0], [1.8, 4.0], 0.3, 0.5, 6.0).is_some());
-        assert!(Shadow::under(&IDENTITY, [0.0, -6.0, 0.0], [0.0, 1.0, 0.0], [1.8, 4.0], 0.3, 0.5, 6.0).is_none());
-        assert!(Shadow::under(&IDENTITY, [0.0; 3], [0.0, 1.0, 0.0], [0.0, 4.0], 0.3, 0.5, 6.0).is_none());
+        let higher = drape(-4.0, 1.8).unwrap();
+        assert!(higher.alpha > 0.0 && higher.alpha < s.alpha);
+        assert!(drape(-6.0, 1.8).is_none());
+        assert!(drape(0.0, 0.0).is_none());
     }
 
     #[test]
-    fn ground_plane_covers_every_sampled_corner() {
-        let slope = |x: f32, _z: f32| 0.3 * x + 0.5 * (x * 3.0).sin().abs();
-        let (hit, n) = Shadow::ground_plane(&IDENTITY, [1.8, 4.0], 0.3, slope);
-        let n = Vec3::from(n);
-        for (x, z) in [(-1.2, -2.3), (1.2, -2.3), (1.2, 2.3), (-1.2, 2.3), (-1.2, 0.0), (1.2, 0.0)] {
-            let ground = Vec3::new(x, slope(x, z), z);
-            assert!((ground - Vec3::from(hit)).dot(n) <= 1e-4, "ground at {x},{z} pokes above the shadow plane");
+    fn a_bank_beside_the_car_does_not_lift_the_shadow_off_the_ground_elsewhere() {
+        let bank = |x: f32, _z: f32| if x > 0.95 { 2.0 } else { 0.0 };
+        let s = Shadow::drape(&IDENTITY, [1.8, 4.0], 0.3, 0.5, 6.0, bank).unwrap();
+        let across = SHADOW_CELLS[0] + 1;
+        for (i, h) in s.heights.iter().enumerate() {
+            let x = s.origin[0] + s.x_axis[0] * ((i % across) as f32 / SHADOW_CELLS[0] as f32 - 0.5);
+            assert!((h - SHADOW_LIFT_M - bank(x, 0.0)).abs() < 1e-5);
         }
-        let (hit, n) = Shadow::ground_plane(&IDENTITY, [1.8, 4.0], 0.3, |_, _| 2.0);
-        assert!((hit[1] - 2.0).abs() < 1e-5 && n[1] > 0.999);
+        assert!(s.heights.iter().any(|h| *h < 1.0) && s.heights.iter().any(|h| *h > 1.0));
     }
 
     #[test]
-    fn shadow_follows_the_car_heading_and_the_slope() {
+    fn shadow_follows_the_car_heading() {
         let yawed = [0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.5, 0.0];
-        let s = Shadow::under(&yawed, [0.0; 3], [0.0, 1.0, 0.0], [2.0, 4.0], 0.0, 1.0, 6.0).unwrap();
+        let s = Shadow::drape(&yawed, [2.0, 4.0], 0.0, 1.0, 6.0, |_, _| 0.0).unwrap();
         assert!(s.z_axis[0].abs() > 3.9 && s.z_axis[2].abs() < 1e-5);
-        let tilted = Shadow::under(&IDENTITY, [0.0; 3], [0.0, 0.6, 0.8], [1.0, 1.0], 0.0, 1.0, 6.0).unwrap();
-        let (x, z) = (Vec3::from(tilted.x_axis), Vec3::from(tilted.z_axis));
-        assert!(x.dot(Vec3::new(0.0, 0.6, 0.8)).abs() < 1e-5 && z.dot(Vec3::new(0.0, 0.6, 0.8)).abs() < 1e-5);
     }
 
     #[test]

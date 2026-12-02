@@ -284,6 +284,7 @@ impl Renderer {
             }
             if let Some(car) = &self.car {
                 car.draw(&mut pass);
+                car.draw_flares(&mut pass);
             }
         }
         self.queue.submit([enc.finish()]);
@@ -557,9 +558,6 @@ impl Renderer {
             pass.set_bind_group(1, &self.batch_bg, &[b as u32 * 256]);
             pass.draw_indexed_indirect(&self.buffers.args, b as u64 * 20);
         }
-        if let Some(fx) = &self.effects {
-            fx.draw(&mut pass);
-        }
         if let Some(props) = &self.props {
             props.draw(&mut pass);
         }
@@ -568,6 +566,13 @@ impl Renderer {
         }
         if let Some(car) = &self.car {
             car.draw(&mut pass);
+        }
+        // Smoke, flames and rain leave no depth, so anything solid drawn after them would paint over them.
+        if let Some(fx) = &self.effects {
+            fx.draw(&mut pass);
+        }
+        if let Some(car) = &self.car {
+            car.draw_flares(&mut pass);
         }
         drop(pass);
         if let Some(car) = &self.car {

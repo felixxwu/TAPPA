@@ -227,6 +227,7 @@ name = "bake"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "config",
  "image-webp",
  "level",
  "png 0.18.1",
@@ -2151,19 +2152,12 @@ dependencies = [
 name = "parity"
 version = "0.1.0"
 dependencies = [
- "assets",
  "config",
  "engine_sim",
- "game",
  "gdcompat",
- "glam 0.30.0",
- "level",
  "physics",
- "render",
  "serde_json",
- "synth",
  "terrain",
- "ui",
 ]
 
 [[package]]

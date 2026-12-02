@@ -332,6 +332,9 @@ impl Shell {
     }
 
     pub fn open_pause(&mut self, game: &mut Game) {
+        if game.systems.wrecked {
+            return;
+        }
         self.sync_parts(game);
         let names = game.level.as_ref().map(|l| game::world::rally_names(&l.json)).unwrap_or_default();
         self.menus.set_rallies(names, &game.trace_state.rally);
@@ -344,7 +347,7 @@ impl Shell {
             self.menus.set_bindings(v);
         }
         self.menus.open();
-        game.paused = self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open);
+        game.paused = self.holds_pause();
     }
 
     /// Back to the loading page with the menus shut, as a fresh launch starts.
@@ -411,7 +414,7 @@ impl Shell {
             self.mouse = [*x, *y];
         }
         self.map_touch.track(ev);
-        if !self.menus.is_open() && self.live.is_some() {
+        if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| l.page.open || !game.systems.wrecked) {
             let k = [self.screen[0] / self.window.0.max(1) as f32, self.screen[1] / self.window.1.max(1) as f32];
             if let Some(m) = self.map_touch.feed(ev, k, self.inset[0]).or_else(|| crate::map_input::map_input(ev, self.hud_logical(self.mouse))) {
                 let screen = self.safe_size();
@@ -569,6 +572,18 @@ impl Shell {
         }
         game.paused |= self.live.as_ref().is_some_and(|l| l.page.open);
         self.drive_tutorial(game);
+        self.wreck_step(game);
+    }
+
+    /// Puts the Wrecked page up once the wreck has had its moment, and away if the wreck rolls onto a point that mends it.
+    fn wreck_step(&mut self, game: &Game) {
+        if self.menus.wreck_up() {
+            if !game.systems.wrecked {
+                self.menus.close();
+            }
+        } else if game.driverless() && !self.menus.is_open() && !self.holds_pause() && self.loading.is_none() {
+            self.menus.open_wreck(game.respawn_name());
+        }
     }
 
     /// Starts the next queued conversation (the tutorial's, and the road talks) once nothing else is up, and keeps the game paused while one is.
@@ -603,7 +618,7 @@ impl Shell {
 
     /// Whether anything on screen should keep the game paused: a menu, photo mode, the map or a conversation.
     fn holds_pause(&self) -> bool {
-        self.menus.is_open() || self.photo.is_some() || self.talk.is_some() || self.live.as_ref().is_some_and(|l| l.page.open)
+        self.menus.pauses() || self.photo.is_some() || self.talk.is_some() || self.live.as_ref().is_some_and(|l| l.page.open)
     }
 
     /// The last page was dismissed: the game runs on, or the shop the talk led to opens.
@@ -646,7 +661,7 @@ impl Shell {
         if self.menus.is_open() {
             return;
         }
-        let keep = game.profile.cars.is_empty() || (s.paused && (s.remote || game.systems.tutorial.on_drive));
+        let keep = reopens_shop(game.profile.cars.is_empty(), s, game.systems.tutorial.on_drive);
         let (i, remote) = (s.i, s.remote);
         s.paused = false;
         if keep {
@@ -696,6 +711,7 @@ impl Shell {
         for e in fx {
             match e {
                 Effect::ResetToRoad => game.reset_to_road(),
+                Effect::Respawn => game.respawn(),
                 Effect::Rally(name) => game.set_rally(&name),
                 Effect::DevMoney => game.dev_add_money(game::pages::settings::DEV_MONEY_GRANT),
                 Effect::DevUnlock => {
@@ -723,9 +739,11 @@ impl Shell {
                 }
                 Effect::Buy(row) => {
                     let first = game.profile.cars.is_empty();
+                    let mut bought_locked = false;
                     if store::buy_in_game(game, &row) && row.item == store::Item::Car && !first {
                         match &mut self.shop {
                             Some(s) if s.remote => s.swap = Some(row.id.clone()),
+                            _ if game.cargo_aboard() => bought_locked = true,
                             Some(_) => {
                                 game::fitting::drive(game, &row.id);
                                 self.sync_parts(game);
@@ -738,6 +756,9 @@ impl Shell {
                     if let Some(m) = self.menus.store.as_ref().and_then(|m| store::model_for(game, m.shop, self.shop.as_ref().is_some_and(|s| s.remote))) {
                         self.sync_parts(game);
                         self.menus.open_store(m);
+                    }
+                    if bought_locked {
+                        self.menus.show_cant_change_cars("Your new car is in the garage. You can drive it once the delivery is finished.");
                     }
                 }
                 Effect::Bindings(v) => game.profile.set_setting(BINDINGS_KEY, v, platform::now_ms() / 1000.0),
@@ -1058,8 +1079,13 @@ impl Shell {
                 self.list.shadowed_text(&self.font, line, 4.0, 4.0 + i as f32 * step, 1, ui::theme::GREEN);
             }
         }
-        if let Some((rgba, d)) = self.live.as_ref().and_then(|m| m.image.as_ref()) {
-            self.pass.set_image(&gpu.device, &gpu.queue, *d, *d, rgba);
+        if let Some(live) = &mut self.live {
+            if let Some((rgba, d)) = live.image.take() {
+                self.pass.set_image(&gpu.device, &gpu.queue, d, d, &rgba);
+            }
+            if let Some(job) = live.take_job() {
+                platform::Workers::spawn(job);
+            }
         }
         self.render_previews(gpu, seconds);
         self.pass.prepare(&gpu.device, &gpu.queue, &self.list.quads, uniform);
@@ -1108,6 +1134,7 @@ impl Shell {
         d.scale_rpm = dial::scale_for(game.config.f64("redline_rpm") as f32);
         d.redline_rpm = redline;
         d.gear_text = gear_text(e.gear);
+        d.speed_mph = game.car.vehicle.linear_velocity.length() * 2.236_936;
         d.boost = if e.config.has_forced_induction() { e.boost_reading().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous = if e.config.has_nitrous() { e.nitrous_fraction().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous_on = e.nitrous_delivering;
@@ -1147,7 +1174,7 @@ impl Shell {
         if !self.menus.is_open() {
             live.page.pan_held(self.map_touch.pan_dir(), dt);
         }
-        if !live.page.open {
+        if !live.page.open && !game.systems.wrecked {
             chrome::paint_pause_button(screen, &mut self.list);
         }
         let clear = self.talk.is_none() && self.photo.is_none() && !self.menus.is_open() && !live.page.open && !self.banner.is_showing();
@@ -1259,8 +1286,27 @@ pub fn window_to_logical(p: [f32; 2], window: (u32, u32), screen: [f32; 2]) -> [
     [p[0] * screen[0] / window.0.max(1) as f32, p[1] * screen[1] / window.1.max(1) as f32]
 }
 
+/// Whether the shop comes back once its page is gone: always with no car, and after Resume from Esc while shopping in the first drive. From the map, Resume goes back to driving.
+fn reopens_shop(no_car: bool, s: &OpenShop, on_drive: bool) -> bool {
+    no_car || (s.paused && !s.remote && on_drive)
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn resume_leaves_a_shop_opened_from_the_map_unless_there_is_no_car() {
+        for on_drive in [false, true] {
+            for swap in [None, Some("car".to_string())] {
+                let s = OpenShop { i: 0, remote: true, paused: true, swap };
+                assert!(!reopens_shop(false, &s, on_drive));
+                assert!(reopens_shop(true, &s, on_drive), "with no car the shop always comes back");
+            }
+        }
+        let pulled_up = OpenShop { i: 0, remote: false, paused: true, swap: None };
+        assert!(reopens_shop(false, &pulled_up, true));
+        assert!(!reopens_shop(false, &pulled_up, false));
+    }
     #[test]
     fn window_points_scale_per_axis() {
         assert_eq!(window_to_logical([1000.0, 200.0], (2000, 400), [1280.0, 720.0]), [640.0, 360.0]);

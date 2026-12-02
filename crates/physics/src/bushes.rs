@@ -79,7 +79,7 @@ pub fn soft_drag(car: &Car, gw: &mut GodotWorld, strength: f64) {
         return;
     }
     let s = strength.clamp(0.0, 1.0) as f32;
-    let m = car.vehicle.mass;
+    let m = car.mass() as f32;
     gw.world.add_impulse(car.vehicle.id, [-lv.x * s * m, 0.0, -lv.z * s * m]);
 }
 

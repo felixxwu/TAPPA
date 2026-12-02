@@ -19,9 +19,9 @@ pub fn run_replay(dir: &str) -> Result<String, String> {
         let inputs = viewer::load(&Paths { assets: format!("{dir}/neutral"), levels: format!("{dir}/levels") }).await?;
         let mut world = World::new(&gpu, inputs, 0, 0)?;
         let files = GameFiles { rec: format!("{dir}/hafren.rec"), car_setup: format!("{dir}/car_setup.json"), levels: format!("{dir}/levels"), car: None };
-        let (perf, sim) = game_loop::replay_auto(&gpu, &mut world, &files, None, &Options { fixed: false, ticks: 0 }).await;
+        let perf = game_loop::replay_game(&gpu, &mut world, &files, None, &Options { fixed: false, ticks: 0 }).await?;
         let mut device = viewer::device_info(&gpu, false);
-        device["sim"] = sim.into();
+        device["sim"] = "game".into();
         let report = perf.report("rust-game-phone", &platform::iso_now(), device);
         let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
         let file = format!("{dir}/report.json");

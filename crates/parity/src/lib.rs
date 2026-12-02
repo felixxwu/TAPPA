@@ -1,4 +1,4 @@
-//! Test-only helpers for comparing Rust ports against what Godot wrote under `build/parity/`.
+//! Finds the recorded car setup under `build/parity/` that tests build their synthetic cars from.
 
 use std::path::PathBuf;
 

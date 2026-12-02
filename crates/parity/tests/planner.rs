@@ -1,53 +1,13 @@
-//! The streaming planner: its wanted sets against Godot's live streamer (`tools/parity/planner.gd` -> build/parity/planner.jsonl), and its logic on bare synthetic state.
+//! The streaming planner's logic on bare synthetic state.
 
-use serde_json::Value;
 use std::collections::BTreeSet;
 use terrain::planner::{Change, Coord, PlanSettings, Planner, Rush};
 use terrain::Level;
 
 type Set = BTreeSet<Coord>;
 
-fn pairs(v: &Value) -> Set {
-    v.as_array().unwrap().iter().map(|p| [p[0].as_i64().unwrap(), p[1].as_i64().unwrap()]).collect()
-}
-
 fn chunks_with(p: &Planner, f: impl Fn(&terrain::planner::ChunkState) -> bool) -> Set {
     p.chunks.iter().filter(|(_, s)| f(s)).map(|(c, _)| *c).collect()
-}
-
-#[test]
-fn wanted_sets_match_the_live_streamer_along_the_replay_path() {
-    let Some(path) = parity::reference("planner.jsonl") else { return };
-    let mut planner = Planner::new(PlanSettings::default());
-    let mut bad = Vec::new();
-    let text = std::fs::read_to_string(path).unwrap();
-    for (n, line) in text.lines().enumerate() {
-        let row: Value = serde_json::from_str(line).unwrap();
-        let here = [row["pos"][0].as_f64().unwrap(), row["pos"][1].as_f64().unwrap()];
-        let now = row["clock_us"].as_i64().unwrap();
-        planner.plan(here, [0.0, 0.0], now);
-        planner.settle();
-        let wanted: Set = planner.wanted_near_tiles(here, [0.0, 0.0]).keys().copied().collect();
-        let bodies: BTreeSet<(Coord, i64)> = planner.tiles.iter().filter_map(|(t, s)| s.body.map(|l| (*t, l as i64))).collect();
-        let want_bodies: BTreeSet<(Coord, i64)> =
-            row["bodies"].as_array().unwrap().iter().map(|b| ([b[0].as_i64().unwrap(), b[1].as_i64().unwrap()], b[2].as_i64().unwrap())).collect();
-        let horizon: Set = planner.horizon.iter().filter(|(_, s)| s.mesh).map(|(b, _)| *b).collect();
-        for (name, got, want) in [
-            ("wanted", wanted, pairs(&row["wanted"])),
-            ("far", chunks_with(&planner, |s| s.far_mesh), pairs(&row["far"])),
-            ("mid", chunks_with(&planner, |s| s.mid_mesh), pairs(&row["mid"])),
-            ("near", planner.tiles.iter().filter(|(_, s)| s.near_mesh).map(|(t, _)| *t).collect(), pairs(&row["near"])),
-            ("horizon", horizon, pairs(&row["horizon"])),
-        ] {
-            if got != want {
-                bad.push(format!("sample {n} at {here:?}: {name} only in rust {:?}, only in godot {:?}", got.difference(&want).take(4).collect::<Vec<_>>(), want.difference(&got).take(4).collect::<Vec<_>>()));
-            }
-        }
-        if bodies != want_bodies {
-            bad.push(format!("sample {n} at {here:?}: collision bodies differ ({} vs {})", bodies.len(), want_bodies.len()));
-        }
-    }
-    assert!(bad.is_empty(), "{} mismatches:\n{}", bad.len(), bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
 }
 
 fn settled(here: [f64; 2]) -> Planner {

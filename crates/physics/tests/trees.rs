@@ -62,3 +62,12 @@ fn hitboxes_are_dropped_when_the_car_is_far_and_rebuilt_when_it_returns() {
     gw.world.step(1.0 / 60.0);
     assert!(blocked(&gw, 0.0).is_some());
 }
+
+#[test]
+fn trees_near_a_spot_are_the_standing_ones_with_hitboxes_in_reach() {
+    let (mut gw, mut trees) = (GodotWorld::new(), row());
+    assert_eq!(trees.standing_near(-9.0, 0.0, 2.0), vec![(0, 1.0)]);
+    assert!(trees.standing_near(10.0, 0.0, 2.0).is_empty(), "too short for a hitbox");
+    trees.fell(&mut gw, 0);
+    assert!(trees.standing_near(-9.0, 0.0, 2.0).is_empty());
+}
