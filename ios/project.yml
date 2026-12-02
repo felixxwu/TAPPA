@@ -12,6 +12,15 @@ targets:
       - path: data
         type: folder
         buildPhase: resources
+    info:
+      path: Viewer/Info.plist
+      properties:
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: ViewerSceneDelegate
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: game.tappa.viewer
