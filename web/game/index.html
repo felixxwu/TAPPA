@@ -9,6 +9,13 @@
 body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;white-space:pre-wrap;word-break:break-all}
 #boot{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:18px;box-sizing:border-box;background:#000;color:#ebf2e6;font:18px/1 "Jersey 10",monospace;text-align:center}
 #boot[hidden]{display:none}
+#gate{position:fixed;inset:0;z-index:10;display:none;flex-direction:column;align-items:center;justify-content:center;gap:36px;padding:18px;box-sizing:border-box;background:#000;color:#ebf2e6;font:18px/1 "Jersey 10",monospace;text-align:center;cursor:pointer;outline:none}
+#gate .phone{width:54px;height:90px;box-sizing:border-box;border:4px solid #ebf2e6;border-radius:9px;position:relative;animation:gate-turn 2.4s ease-in-out infinite}
+#gate .phone::after{content:"";position:absolute;left:50%;bottom:5px;width:8px;height:4px;margin-left:-4px;background:#ebf2e6}
+@keyframes gate-turn{0%,25%{transform:rotate(0)}50%,85%{transform:rotate(-90deg)}100%{transform:rotate(0)}}
+@media (prefers-reduced-motion:reduce){#gate .phone{animation:none;transform:rotate(-90deg)}}
+#gate h1{margin:0;font:inherit;font-size:36px;letter-spacing:4px;color:#f7cc21;text-shadow:2px 2px 0 #000}
+#gate p{margin:0;color:rgba(235,242,230,.7)}
 #boot h1{margin:0 0 18px;font:inherit;font-size:36px;letter-spacing:4px;color:#f7cc21;text-shadow:2px 2px 0 #000}
 #boot .bar{width:min(360px,100%);height:18px;box-sizing:border-box;border:2px solid #ebf2e6;background:#1c241c;overflow:hidden}
 #boot .fill{height:100%;width:0;background:#54db5c}
@@ -71,8 +78,8 @@ self.Worker = class extends RealWorker {
 function portraitGate(view) {
   const gate = document.createElement('div');
   gate.tabIndex = 0;
-  gate.style.cssText = 'position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;text-align:center;padding:16px;background:rgba(0,0,0,.85);color:#fff;font:bold 24px monospace;cursor:pointer';
-  gate.innerHTML = 'TAP TO PLAY<br><br><span style="font-weight:normal;font-size:16px">rotate your phone to landscape</span>';
+  gate.id = 'gate';
+  gate.innerHTML = '<div class="phone"></div><h1>TAP TO PLAY</h1><p>Turn your phone sideways</p>';
   document.body.appendChild(gate);
   const lock = () => { try { if (document.fullscreenElement) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} };
   const go = async () => {
