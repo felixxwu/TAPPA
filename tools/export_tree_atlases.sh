@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Re-renders the game's tree textures (textures/tree*.png|webp) from GAME_TREES in tools/tree_lab.html.
+# Re-renders the game's tree textures (textures/tree*.png|webp) from gameTrees in crates/models/data/tree_lab.json.
 # Usage, from the repo root: tools/export_tree_atlases.sh [sprite height px, default 512]
 # Needs Google Chrome (WebGL runs on its software renderer) and cwebp (brew install webp).
 set -euo pipefail
 res=${1:-512}
 chrome=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
+tools/build_labs.sh
 out=$(mktemp -d)
 "$chrome" --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --allow-file-access-from-files \
   --virtual-time-budget=60000 --dump-dom "file://$PWD/tools/tree_lab.html?export=$res" 2>/dev/null > "$out/dom.html"

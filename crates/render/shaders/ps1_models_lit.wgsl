@@ -7,6 +7,7 @@ struct Frame {
     sky: vec4<f32>,
     ground: vec4<f32>,
     world_light: vec4<f32>,
+    headlights: Headlights,
 }
 
 struct Part {
@@ -36,7 +37,9 @@ fn vs(@location(0) a: vec4<f32>, @location(1) b: vec4<f32>, @location(2) c: vec4
     let ambient = mix(f.ground.rgb, f.sky.rgb, wn.y * 0.5 + 0.5);
     let ndl = max(dot(wn, normalize(f.light_dir.xyz)), 0.0);
     let lit = ambient + f.sun.rgb * ndl;
-    let light = mix(vec3<f32>(1.0), lit, f.light_dir.w) * f.world_light.rgb;
+    // Panels facing away from the lamps stay dark.
+    let facing = smoothstep(-0.15, 0.4, dot(wn, normalize(f.headlights.apex.xyz - world.xyz)));
+    let light = mix(vec3<f32>(1.0), lit, f.light_dir.w) * f.world_light.rgb + headlight(f.headlights, world.xyz) * facing;
     return VOut(f.view_proj * world, vec2<f32>(a.w, b.w), light, c.rgb, c.w);
 }
 

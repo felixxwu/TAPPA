@@ -111,6 +111,13 @@ means adding it in the same piece of work. This covers world objects, cars, effe
 HUD alike. The overlay is `Perf` in `crates/app/src/shell.rs`, fed by
 `crates/render/src/stats.rs` (see the P overlay entry in `features/rust-game.md`).
 
+## Labs are written in Rust
+
+- **As a rule of thumb every lab (`tools/*_lab.html`) is written in Rust.** Generation, game
+  data and rules live in Rust crates, shared with the game, and reach the page through
+  `crates/labs` (WASM, `tools/build_labs.sh`). The page's JavaScript is only UI and display.
+  A lab never reimplements game logic in JS or reads the Godot project's files.
+
 ## Procedurally generated models (labs)
 
 - **A lab that generates models (`tools/*_lab.html`) must not ship them as exported

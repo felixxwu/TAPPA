@@ -417,6 +417,7 @@ struct FrameUniform {
     sky: [f32; 4],
     ground: [f32; 4],
     world_light: [f32; 4],
+    headlights: [[f32; 4]; 5],
 }
 
 #[repr(C)]
@@ -446,17 +447,6 @@ struct FlareUniform {
     model: [[f32; 4]; 4],
     eye: [f32; 4],
     look: [f32; 4],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Pod, Zeroable)]
-struct ConeUniform {
-    inv_view_proj: [[f32; 4]; 4],
-    apex: [f32; 4],
-    dir: [f32; 4],
-    right: [f32; 4],
-    color: [f32; 4],
-    extra: [f32; 4],
 }
 
 #[repr(C)]
@@ -520,10 +510,6 @@ pub struct Car {
     flare_bg: wgpu::BindGroup,
     flare_instances: wgpu::Buffer,
     flare_count: Cell<u32>,
-    cone_pipeline: wgpu::RenderPipeline,
-    cone_buffer: wgpu::Buffer,
-    cone_bgl: wgpu::BindGroupLayout,
-    cone_on: Cell<bool>,
     pipeline: wgpu::RenderPipeline,
     shadow_pipeline: wgpu::RenderPipeline,
     frame: wgpu::Buffer,
@@ -642,7 +628,7 @@ impl Car {
         let index_buffer = buffer("car indices", wgpu::BufferUsages::INDEX, cast_slice(&indices));
 
         let module = |label: &str, src: &str| device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) });
-        let lit = module("car", include_str!("../shaders/ps1_models_lit.wgsl"));
+        let lit = module("car", concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/ps1_models_lit.wgsl")));
         let shade = module("car shadow", include_str!("../shaders/car_shadow.wgsl"));
         let attrs = [
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 },
@@ -742,40 +728,6 @@ impl Car {
             multiview: None,
             cache: None,
         });
-        let cone_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("car cone"),
-            entries: &[
-                uniform_entry(0, vs_fs),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
-                    count: None,
-                },
-            ],
-        });
-        let cone_buffer = uniform_buffer(device, "car cone", std::mem::size_of::<ConeUniform>());
-        // Multiplies what is drawn by 1 + light: the lit surface's colour already holds its own light, so adding the cone on top is scaling it up.
-        let scale_up = wgpu::BlendState {
-            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Dst, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
-            alpha: wgpu::BlendComponent::OVER,
-        };
-        let cone_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("car cone"),
-            layout: Some(&layout(&[&cone_bgl])),
-            vertex: wgpu::VertexState { module: &lamp_module, entry_point: Some("cone_vs"), compilation_options: Default::default(), buffers: &[] },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &lamp_module,
-                entry_point: Some("cone_fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(scale_up), write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview: None,
-            cache: None,
-        });
         Ok(Car {
             lamps: Lamps::default(),
             width: 0.0,
@@ -785,10 +737,6 @@ impl Car {
             flare_bg,
             flare_instances,
             flare_count: Cell::new(0),
-            cone_pipeline,
-            cone_buffer,
-            cone_bgl,
-            cone_on: Cell::new(false),
             pose: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0],
             light: Light::default(),
             shadow: None,
@@ -853,6 +801,7 @@ impl Car {
             sky: pad(l.sky, 0.0),
             ground: pad(l.ground, 0.0),
             world_light: pad(l.world, 0.0),
+            headlights: self.headlights(),
         };
         queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
         for d in self.parts.iter().filter(|d| d.wheel.is_some()) {
@@ -883,25 +832,18 @@ impl Car {
             queue.write_buffer(&self.flare_buffer, 0, cast_slice(&[u]));
             queue.write_buffer(&self.flare_instances, 0, cast_slice(&flares));
         }
-        self.cone_on.set(self.cone.is_some());
-        if let Some(c) = &self.cone {
-            let u = ConeUniform {
-                inv_view_proj: Mat4::from_cols_array_2d(view_proj).inverse().to_cols_array_2d(),
-                apex: pad(c.apex, c.separation),
-                dir: pad(c.dir, c.range),
-                right: pad(c.right, c.amount),
-                color: pad(c.color, c.cos_inner),
-                extra: [c.cos_outer, self.light.world[0], 0.0, 0.0],
-            };
-            queue.write_buffer(&self.cone_buffer, 0, cast_slice(&[u]));
-        }
+    }
+
+    /// This frame's cone as `Headlights` in headlight.wgsl; all zero (off) without one.
+    pub fn headlights(&self) -> [[f32; 4]; 5] {
+        self.cone.filter(|_| self.visible).map_or_else(Default::default, |c| [pad(c.apex, c.amount), pad(c.dir, c.range), pad(c.right, c.separation), pad(c.color, c.cos_inner), [c.cos_outer, 0.0, 0.0, 0.0]])
     }
 
     fn cargo_drawn(&self) -> Option<&Cargo> {
         self.cargo.as_ref().filter(|_| self.cargo_visible)
     }
 
-    /// A row for each part of the car that `draw`, `draw_flares` and `draw_cone` issue.
+    /// A row for each part of the car that `draw` and `draw_flares` issue.
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
         use crate::stats::add;
         for p in self.parts.iter().filter(|p| !self.body_hidden || p.wheel.is_some()) {
@@ -916,12 +858,10 @@ impl Car {
         }
         let flares = self.flare_count.get() as u64;
         add(rows, "lamp flares", (0, 0), flares, flares * 2, (flares > 0) as u32);
-        let cone = self.cone_on.get() as u64;
-        add(rows, "headlight cone", (0, 0), cone, cone, cone as u32);
     }
 
     pub fn draw_calls(&self) -> usize {
-        self.parts.len() + self.cargo_drawn().is_some() as usize + self.shadow.is_some() as usize + (self.flare_count.get() > 0) as usize + self.cone_on.get() as usize
+        self.parts.len() + self.cargo_drawn().is_some() as usize + self.shadow.is_some() as usize + (self.flare_count.get() > 0) as usize
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -958,31 +898,6 @@ impl Car {
             pass.set_vertex_buffer(0, self.flare_instances.slice(..));
             pass.draw(0..6, 0..flares);
         }
-    }
-
-    /// Adds the headlight cone to the finished frame in `target`, lighting every pixel `depth` says is within reach; one draw, none when the lights are off.
-    pub fn draw_cone(&self, device: &wgpu::Device, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, depth: &wgpu::TextureView) {
-        if !self.visible || !self.cone_on.get() {
-            return;
-        }
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("car cone"),
-            layout: &self.cone_bgl,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: self.cone_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(depth) },
-            ],
-        });
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("headlight cone"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-        pass.set_pipeline(&self.cone_pipeline);
-        pass.set_bind_group(0, &bg, &[]);
-        pass.draw(0..3, 0..1);
     }
 }
 

@@ -3,6 +3,7 @@
 # Writes tools/render_out/tree_lineup/; needs Pillow (pip install -r tools/geo/requirements.txt).
 cd "$(dirname "$0")" && mkdir -p render_out/tree_lineup && cd render_out
 C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+../build_labs.sh || exit 1
 for p in "$@"; do
   f="tree_lineup/$(echo $p | tr ' ()' '___').png"
   "$C" --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --hide-scrollbars --window-size=1080,1000 --virtual-time-budget=20000 --user-data-dir=$PWD/chrome-prof --screenshot=$f "http://127.0.0.1:8941/tools/tree_lab.html?render=1&preset=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))' "$p")" 2>/dev/null

@@ -3,6 +3,8 @@
 use crate::batches::{Assets, SHEET_LEVELS};
 
 pub const PARAM_VEC4S: usize = 32;
+/// The headlights sit after the params (`Headlights` in headlight.wgsl).
+const HEADLIGHT_VEC4S: usize = 5;
 
 pub struct Materials {
     pub layout: wgpu::BindGroupLayout,
@@ -108,7 +110,7 @@ impl Materials {
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("material params"),
-            size: (PARAM_VEC4S * 16) as u64,
+            size: ((PARAM_VEC4S + HEADLIGHT_VEC4S) * 16) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -123,6 +125,10 @@ impl Materials {
         let out = Materials { layout, bind_group, params, textures: vec![white, sheet] };
         out.set_params(queue, &m.params);
         Ok(out)
+    }
+
+    pub fn set_headlights(&self, queue: &wgpu::Queue, headlights: &[[f32; 4]; HEADLIGHT_VEC4S]) {
+        queue.write_buffer(&self.params, (PARAM_VEC4S * 16) as u64, bytemuck::cast_slice(headlights));
     }
 
     pub fn set_params(&self, queue: &wgpu::Queue, params: &[[f32; 4]]) {

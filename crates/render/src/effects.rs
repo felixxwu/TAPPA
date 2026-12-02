@@ -116,6 +116,9 @@ pub struct Effects {
     pub pipes: Vec<Vec4>,
     pub smoke_local: Vec3,
     pub weather: Option<Weather>,
+    pub weather_drawn: usize,
+    /// The condition `weather` was built for.
+    pub weather_id: String,
     seed: i64,
     time: f32,
     car_pose: Option<(Mat3, Vec3)>,
@@ -164,6 +167,8 @@ impl Effects {
             pipes: Vec::new(),
             smoke_local,
             weather: None,
+            weather_drawn: 0,
+            weather_id: String::new(),
             seed,
             time: 0.0,
             car_pose: None,
@@ -222,7 +227,9 @@ impl Effects {
         self.opaque.clear();
         self.blend.clear();
         self.build_marks();
+        let before = self.blend.len();
         self.build_weather(eye);
+        self.weather_drawn = (self.blend.len() - before) / 6;
         self.build_dust(eye, light);
         self.build_debris(eye);
         self.build_smoke();
@@ -391,14 +398,14 @@ impl EffectsPass {
     pub fn new(device: &wgpu::Device) -> EffectsPass {
         let buffer = |label: &str, size: u64, usage| device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let stride = std::mem::size_of::<Vert>() as u64;
-        let uniform = buffer("effects", 64, wgpu::BufferUsages::UNIFORM);
+        let uniform = buffer("effects", 64 + 80, wgpu::BufferUsages::UNIFORM);
         let opaque_buf = buffer("effects opaque", OPAQUE_CAP as u64 * stride, wgpu::BufferUsages::VERTEX);
         let blend_buf = buffer("effects blend", BLEND_CAP as u64 * stride, wgpu::BufferUsages::VERTEX);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("effects"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
                 count: None,
             }],
@@ -408,7 +415,7 @@ impl EffectsPass {
             layout: &layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
         });
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("effects"), source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/effects.wgsl").into()) });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("effects"), source: wgpu::ShaderSource::Wgsl(concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/effects.wgsl")).into()) });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("effects"), bind_group_layouts: &[&layout], push_constant_ranges: &[] });
         let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
         let make = |entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| {
@@ -446,12 +453,13 @@ impl EffectsPass {
         }
     }
 
-    pub fn upload(&mut self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3], light: &Light) {
+    pub fn upload(&mut self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3], light: &Light, headlights: &[[f32; 4]; 5]) {
         self.fx.build(Vec3::from(eye), light);
         let cap = |buf: &wgpu::Buffer| (buf.size() / std::mem::size_of::<Vert>() as u64) as usize;
         let opaque = &self.fx.opaque[..self.fx.opaque.len().min(cap(&self.opaque_buf))];
         let blend = &self.fx.blend[..self.fx.blend.len().min(cap(&self.blend_buf))];
         queue.write_buffer(&self.uniform, 0, cast_slice(view_proj));
+        queue.write_buffer(&self.uniform, 64, cast_slice(headlights));
         queue.write_buffer(&self.opaque_buf, 0, cast_slice(opaque));
         queue.write_buffer(&self.blend_buf, 0, cast_slice(blend));
         self.counts = [opaque.len() as u32, blend.len() as u32];
@@ -472,8 +480,11 @@ impl EffectsPass {
     }
 
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
+        // Rain, snow and dust share the blended draw, so their row adds no draw call.
+        let drops = self.fx.weather_drawn as u64;
+        crate::stats::add(rows, "weather particles", (0, 0), drops, drops * 2, 0);
         for (name, verts) in ["fx solid", "fx blended"].into_iter().zip(self.counts) {
-            let tris = verts as u64 / 3;
+            let tris = verts as u64 / 3 - if name == "fx blended" { drops * 2 } else { 0 };
             crate::stats::add(rows, name, (0, 0), (verts > 0) as u64, tris, (verts > 0) as u32);
         }
     }

@@ -1,10 +1,11 @@
-//! Seeded generators for the level's models (buildings, shops, start lines, spectators), shared by the bakes and the labs.
+//! Seeded generators for the level's models (buildings, shops, start lines, spectators, trees), shared by the bakes and the labs.
 
 pub mod buildings;
 pub mod prims;
 pub mod shops;
 pub mod spectators;
 pub mod start_lines;
+pub mod trees;
 
 /// Every generator returns one of these: flat triangles (3 vertices each, no index), one entry per vertex.
 /// `nrm` (3 floats per vertex) and `uv` (2 per vertex) stay empty when a generator has none (spectators).

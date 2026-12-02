@@ -5,6 +5,40 @@ use gdcompat::streams::hash01;
 pub const SNOW_AT: f64 = 0.5;
 pub const DEFAULT_ID: &str = "dry";
 
+/// What the sky and light look like under one condition, or part-way between two.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Look {
+    pub fog: [f32; 3],
+    pub fog_end: f32,
+    /// How far the sky is tinted toward the fog colour, 0..1.
+    pub sky_affect: f32,
+    pub light: f32,
+    /// How far trees sway, as a fraction of their height.
+    pub sway: f32,
+    pub night_sky: bool,
+}
+
+// The fog closes in this much while the sky is swapped, to hide the jump.
+const SWAP_FOG_SWELL: f32 = 2.5;
+// How far through a fade the driver switches the headlights to suit the new weather.
+pub const LIGHTS_AT: f32 = 0.85;
+
+/// The look `t` (0..1) of the way from one condition to the next.
+pub fn blend(from: &Look, to: &Look, t: f32) -> Look {
+    let k = t * t * (3.0 - 2.0 * t);
+    let mix = |a: f32, b: f32| a + (b - a) * k;
+    let swapping = from.night_sky != to.night_sky;
+    let swell = if swapping { 1.0 + (SWAP_FOG_SWELL - 1.0) * (std::f32::consts::PI * k).sin() } else { 1.0 };
+    Look {
+        fog: std::array::from_fn(|i| mix(from.fog[i], to.fog[i])),
+        fog_end: mix(from.fog_end, to.fog_end) / swell,
+        sky_affect: mix(from.sky_affect, to.sky_affect),
+        light: mix(from.light, to.light),
+        sway: mix(from.sway, to.sway),
+        night_sky: if k < 0.5 { from.night_sky } else { to.night_sky },
+    }
+}
+
 /// A pool string ("dry:4,rain:1") as (id, weight) pairs, dropping unknown ids and empty weights.
 pub fn parse_pool(text: &str, known: &dyn Fn(&str) -> bool) -> Vec<(String, f64)> {
     text.split(',')

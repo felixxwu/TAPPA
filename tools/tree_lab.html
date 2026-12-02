@@ -43,68 +43,13 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+<script src="../build/labs/labs.js" onerror="document.body.prepend(Object.assign(document.createElement('h3'),{textContent:'build/labs/labs.js is missing: run tools/build_labs.sh',style:'color:#f66'}))"></script>
 <script>
-// Procedural tree generator: recursive branches as tapered tubes, alpha-cut leaf cards on the twigs.
+// Controls, preview and sprite renders. The trees, presets and game tree table are Rust (crates/models trees.rs).
 const $ = id => document.getElementById(id);
 
-const PARAMS = [
-  ["Trunk"],
-  ["height", "Trunk height (m)", 1, 30, 8, 0.1],
-  ["radius", "Trunk radius (m)", 0.05, 1.5, 0.3, 0.01],
-  ["flare", "Root flare", 0, 3, 0.8, 0.05],
-  ["taper", "Taper (tip radius share)", 0, 1, 0.2, 0.01],
-  ["bare", "Bare trunk fraction", 0, 0.9, 0.3, 0.01],
-  ["Branching"],
-  ["levels", "Branch levels", 1, 5, 3, 1],
-  ["trunkKids", "Branches on trunk", 0, 60, 12, 1],
-  ["kids", "Branches per branch", 0, 12, 5, 1],
-  ["angle", "Trunk branch angle (deg)", 5, 120, 50, 1],
-  ["subAngle", "Sub-branch angle (deg)", 5, 120, 40, 1],
-  ["angleJitter", "Angle jitter (deg)", 0, 45, 10, 1],
-  ["spiral", "Spiral step (deg)", 0, 360, 137.5, 0.5],
-  ["lenRatio", "Branch length ratio", 0.1, 1.2, 0.6, 0.01],
-  ["radRatio", "Branch radius ratio", 0.2, 1, 0.6, 0.01],
-  ["kidStart", "Sub-branch start", 0, 0.9, 0.25, 0.01],
-  ["Growth"],
-  ["gnarl", "Gnarliness", 0, 1, 0.15, 0.01],
-  ["gravity", "Droop ← → reach up", -1.5, 1, 0.1, 0.01],
-  ["segments", "Segments per branch", 2, 20, 8, 1],
-  ["radial", "Radial sides", 3, 16, 8, 1],
-  ["Leaves"],
-  ["leafCount", "Leaves per twig", 0, 60, 14, 1],
-  ["leafSize", "Leaf size (m)", 0.02, 1.5, 0.25, 0.01],
-  ["leafAspect", "Leaf length / width", 0.3, 8, 1.6, 0.05],
-  ["leafStart", "Leaves start along twig", 0, 1, 0.3, 0.01],
-  ["leafTilt", "Leaf droop", -1, 1, 0.2, 0.01],
-  ["leafVar", "Leaf colour variation", 0, 0.5, 0.12, 0.01],
-  ["Snow"],
-  ["snow", "Snowy leaf share", 0, 1, 0, 0.01],
-  ["snowPads", "Snow clumps per twig", 0, 12, 0, 1],
-  ["snowSize", "Snow clump size (m)", 0.05, 1.5, 0.5, 0.01],
-];
-const SHAPES = { conical: t => 1 - 0.8 * t, spherical: t => 0.25 + 0.75 * Math.sin(Math.PI * t),
-  hemispherical: t => 0.2 + 0.8 * Math.sqrt(1 - t * t),
-  cylindrical: () => 1, flame: t => t < 0.7 ? 0.2 + t / 0.7 * 0.8 : (1 - t) / 0.3, inverse: t => 0.4 + 0.6 * t };
-const LEAF_SHAPES = ["oval", "lobed", "round", "needles", "frond"];
-const EXTRA = { shape: "spherical", leafShape: "oval", bark: "#5b4a3a", leaf: "#4f7a2c" };
-
-const PRESETS = {
-  "Broadleaf (oak-ish)": { height: 4.5, radius: 0.45, flare: 1.2, taper: 0.25, bare: 0.35, levels: 4, trunkKids: 7, kids: 4, angle: 55, subAngle: 45, angleJitter: 15, lenRatio: 0.85, radRatio: 0.55, kidStart: 0.3, gnarl: 0.35, gravity: 0.05, segments: 8, leafCount: 18, leafSize: 0.28, leafAspect: 1.4, leafShape: "lobed", shape: "spherical", leaf: "#4c6e2a", bark: "#4e4237" },
-  "Pine": { height: 14, radius: 0.3, flare: 0.6, taper: 0.05, bare: 0.3, levels: 3, trunkKids: 45, kids: 6, angle: 85, subAngle: 50, angleJitter: 8, lenRatio: 0.3, radRatio: 0.35, kidStart: 0.15, gnarl: 0.08, gravity: -0.15, segments: 6, leafCount: 10, leafSize: 0.35, leafAspect: 2.5, leafShape: "needles", leafTilt: 0, shape: "conical", leaf: "#2f4a2a", bark: "#4a3a30" },
-  "Birch": { height: 11, radius: 0.16, flare: 0.3, taper: 0.1, bare: 0.4, levels: 3, trunkKids: 18, kids: 5, angle: 35, subAngle: 35, angleJitter: 12, lenRatio: 0.4, radRatio: 0.4, kidStart: 0.2, gnarl: 0.18, gravity: -0.35, segments: 8, leafCount: 16, leafSize: 0.12, leafAspect: 1.3, leafShape: "round", shape: "flame", leaf: "#7a9a38", bark: "#d9d4c8" },
-  "Willow": { height: 5, radius: 0.4, flare: 1, taper: 0.2, bare: 0.5, levels: 4, trunkKids: 8, kids: 6, angle: 45, subAngle: 30, angleJitter: 10, lenRatio: 0.9, radRatio: 0.5, kidStart: 0.2, gnarl: 0.2, gravity: -1.2, segments: 12, leafCount: 20, leafSize: 0.18, leafAspect: 4, leafShape: "oval", leafTilt: 0.8, shape: "spherical", leaf: "#7c9640", bark: "#5a4e40" },
-  "Sitka spruce": { height: 22, radius: 0.35, flare: 0.7, taper: 0.03, bare: 0.08, levels: 3, trunkKids: 80, kids: 7, angle: 100, subAngle: 50, angleJitter: 8, lenRatio: 0.3, radRatio: 0.3, kidStart: 0.05, gnarl: 0.05, gravity: -0.35, segments: 6, radial: 6, leafCount: 30, leafSize: 0.5, leafAspect: 2.2, leafShape: "needles", leafStart: 0, leafTilt: 0.3, leafVar: 0.06, shape: "conical", leaf: "#1e3322", bark: "#4a3a30" },
-  "Young spruce (edge)": { height: 10, radius: 0.2, flare: 0.5, taper: 0.04, bare: 0.02, levels: 3, trunkKids: 60, kids: 7, angle: 95, subAngle: 50, angleJitter: 10, lenRatio: 0.38, radRatio: 0.32, kidStart: 0.05, gnarl: 0.06, gravity: -0.2, segments: 6, radial: 6, leafCount: 30, leafSize: 0.45, leafAspect: 2.2, leafShape: "needles", leafStart: 0, leafTilt: 0.25, leafVar: 0.07, shape: "conical", leaf: "#25402a", bark: "#4a3a30" },
-  "Welsh birch": { height: 9, radius: 0.13, flare: 0.3, taper: 0.08, bare: 0.3, levels: 4, trunkKids: 18, kids: 5, angle: 38, subAngle: 35, angleJitter: 15, lenRatio: 0.5, radRatio: 0.42, kidStart: 0.2, gnarl: 0.2, gravity: -0.3, segments: 8, leafCount: 30, leafSize: 0.2, leafAspect: 1.3, leafShape: "round", leafVar: 0.15, shape: "flame", leaf: "#8fbf3c", bark: "#d6d0c4" },
-  "Rowan sapling": { height: 5, radius: 0.13, flare: 0.4, taper: 0.2, bare: 0.35, levels: 4, trunkKids: 9, kids: 5, angle: 45, subAngle: 38, angleJitter: 18, lenRatio: 0.65, radRatio: 0.55, kidStart: 0.25, gnarl: 0.3, gravity: 0.1, segments: 8, leafCount: 42, leafSize: 0.3, leafAspect: 1.5, leafShape: "oval", leafVar: 0.14, shape: "spherical", leaf: "#7cbb35", bark: "#5a5048" },
-  "Alder": { height: 9, radius: 0.28, flare: 0.8, taper: 0.2, bare: 0.25, levels: 4, trunkKids: 12, kids: 5, angle: 42, subAngle: 38, angleJitter: 15, lenRatio: 0.62, radRatio: 0.55, kidStart: 0.3, gnarl: 0.22, gravity: 0.1, segments: 8, leafCount: 45, leafSize: 0.38, leafAspect: 1.2, leafShape: "round", leafVar: 0.12, shape: "spherical", leaf: "#5f9a2e", bark: "#4e4540" },
-  "Roadside scrub": { height: 1.4, radius: 0.08, flare: 0.5, taper: 0.3, bare: 0.02, levels: 4, trunkKids: 12, kids: 4, angle: 60, subAngle: 45, angleJitter: 25, lenRatio: 0.7, radRatio: 0.5, kidStart: 0.1, gnarl: 0.4, gravity: 0.15, segments: 6, leafCount: 18, leafSize: 0.16, leafAspect: 1.2, leafShape: "lobed", leafVar: 0.15, shape: "hemispherical", leaf: "#5f9a2a", bark: "#4e4237" },
-  "Snow-laden spruce": { height: 18, radius: 0.32, flare: 0.6, taper: 0.03, bare: 0.06, levels: 3, trunkKids: 95, kids: 6, angle: 95, subAngle: 50, angleJitter: 12, lenRatio: 0.26, radRatio: 0.3, kidStart: 0.05, gnarl: 0.08, gravity: -0.7, segments: 6, radial: 6, leafCount: 40, leafSize: 0.55, leafAspect: 2.2, leafShape: "needles", leafStart: 0, leafTilt: 0.35, leafVar: 0.06, shape: "conical", leaf: "#1c2a22", bark: "#3e342e", snow: 0.35, snowPads: 5, snowSize: 0.75 },
-  "Snowy young spruce": { height: 7, radius: 0.16, flare: 0.5, taper: 0.04, bare: 0.02, levels: 3, trunkKids: 50, kids: 6, angle: 95, subAngle: 50, angleJitter: 12, lenRatio: 0.42, radRatio: 0.32, kidStart: 0.05, gnarl: 0.08, gravity: -0.6, segments: 6, radial: 6, leafCount: 26, leafSize: 0.4, leafAspect: 2.2, leafShape: "needles", leafStart: 0, leafTilt: 0.3, leafVar: 0.07, shape: "conical", leaf: "#21302a", bark: "#3e342e", snow: 0.45, snowPads: 6, snowSize: 0.6 },
-  "Dusted spruce (far)": { height: 20, radius: 0.33, flare: 0.6, taper: 0.03, bare: 0.08, levels: 3, trunkKids: 95, kids: 6, angle: 95, subAngle: 50, angleJitter: 10, lenRatio: 0.26, radRatio: 0.3, kidStart: 0.05, gnarl: 0.06, gravity: -0.45, segments: 6, radial: 6, leafCount: 38, leafSize: 0.45, leafAspect: 2.2, leafShape: "needles", leafStart: 0, leafTilt: 0.3, leafVar: 0.06, shape: "conical", leaf: "#1b2620", bark: "#3e342e", snow: 0.15, snowPads: 2, snowSize: 0.5 },
-  "Snow-bowed birch": { height: 6, radius: 0.1, flare: 0.3, taper: 0.08, bare: 0.25, levels: 4, trunkKids: 14, kids: 6, angle: 45, subAngle: 35, angleJitter: 15, lenRatio: 0.6, radRatio: 0.42, kidStart: 0.2, gnarl: 0.2, gravity: -1.1, segments: 10, leafCount: 0, shape: "flame", bark: "#4a423c", snowPads: 6, snowSize: 0.14 },
-  "Dead snag": { height: 7, radius: 0.3, flare: 1, taper: 0.1, bare: 0.25, levels: 3, trunkKids: 9, kids: 3, angle: 50, subAngle: 45, angleJitter: 25, lenRatio: 0.45, radRatio: 0.5, kidStart: 0.2, gnarl: 0.6, gravity: 0.15, segments: 8, leafCount: 0, shape: "conical", bark: "#6b6258" },
-};
+const DATA = JSON.parse(LABS.tree_data());
+const { params: PARAMS, shapes: SHAPES, leafShapes: LEAF_SHAPES, extra: EXTRA, presets: PRESETS, gameTrees: GAME_TREES } = DATA;
 
 const state = {};
 const defaults = () => { for (const p of PARAMS) if (p.length > 1) state[p[0]] = p[4]; Object.assign(state, EXTRA); };
@@ -117,7 +62,7 @@ function buildUI() {
     const [k, label, min, max, , step] = p;
     box.insertAdjacentHTML("beforeend", `<label>${label} <span class="val" id="v_${k}"></span></label><input type="range" id="p_${k}" min="${min}" max="${max}" step="${step}">`);
     $("p_" + k).oninput = e => { state[k] = +e.target.value; $("v_" + k).textContent = state[k]; $("preset").value = ""; regen(); };
-    if (k === "bare") box.insertAdjacentHTML("beforeend", `<label>Crown shape</label><select id="p_shape">${Object.keys(SHAPES).map(s => `<option>${s}</option>`).join("")}</select><label>Bark colour</label><input type="color" id="p_bark">`);
+    if (k === "bare") box.insertAdjacentHTML("beforeend", `<label>Crown shape</label><select id="p_shape">${SHAPES.map(s => `<option>${s}</option>`).join("")}</select><label>Bark colour</label><input type="color" id="p_bark">`);
     if (k === "leafCount") box.insertAdjacentHTML("beforeend", `<label>Leaf shape</label><select id="p_leafShape">${LEAF_SHAPES.map(s => `<option>${s}</option>`).join("")}</select><label>Leaf colour</label><input type="color" id="p_leaf">`);
   }
   for (const k of Object.keys(EXTRA)) $("p_" + k).oninput = e => { state[k] = e.target.value; $("preset").value = ""; regen(); };
@@ -139,176 +84,35 @@ function syncUI() {
   for (const k of Object.keys(EXTRA)) $("p_" + k).value = state[k];
 }
 
-// --- generation -------------------------------------------------------------------------
-function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const UP = V(0, 1, 0);
-
-// Each branch is a polyline of points with a radius and a (tangent, normal) frame per point.
-function generate(seed) {
-  const rnd = mulberry32(seed), rs = () => rnd() * 2 - 1;
-  const S = state, branches = [], twigs = [];
-  const shape = SHAPES[S.shape];
-  function grow(origin, dir, length, radius, level, normal) {
-    if (branches.length > 30000) return;
-    const segs = Math.max(2, S.segments - level), step = length / segs;
-    const pts = [origin.clone()], rad = [], tan = [dir.clone()], nor = [];
-    let n = normal.clone().sub(dir.clone().multiplyScalar(normal.dot(dir))).normalize();
-    const tipR = radius * S.taper;
-    const rAt = t => Math.max(0.004, (radius + (tipR - radius) * t) * (level === 0 ? 1 + S.flare * Math.pow(1 - t, 6) : 1));
-    rad.push(rAt(0)); nor.push(n.clone());
-    const d = dir.clone();
-    for (let i = 1; i <= segs; i++) {
-      const pull = level === 0 ? S.gravity * 0.05 : S.gravity * 0.25 * (level / Math.max(1, S.levels - 1));
-      d.add(V(rs(), rs(), rs()).multiplyScalar(S.gnarl * 0.35)).addScaledVector(UP, pull).normalize();
-      if (level === 0 && d.y < 0.3) { d.y = 0.3; d.normalize(); }
-      pts.push(pts[i - 1].clone().addScaledVector(d, step));
-      n.sub(d.clone().multiplyScalar(n.dot(d))).normalize();
-      tan.push(d.clone()); nor.push(n.clone()); rad.push(rAt(i / segs));
-    }
-    const b = { pts, rad, tan, nor, level, length };
-    branches.push(b);
-    const at = t => { const f = t * segs, i = Math.min(segs - 1, Math.floor(f)), u = f - i;
-      return { p: pts[i].clone().lerp(pts[i + 1], u), t: tan[i].clone().lerp(tan[i + 1], u).normalize(), n: nor[i].clone(), r: rad[i] + (rad[i + 1] - rad[i]) * u }; };
-    const last = level === S.levels - 1;
-    if (last || S.levels === 1) twigs.push({ b, at });
-    if (last) return;
-    const count = level === 0 ? S.trunkKids : S.kids, start = level === 0 ? S.bare : S.kidStart;
-    let phase = rnd() * 360;
-    for (let k = 0; k < count; k++) {
-      const t = start + (1 - start) * (k + 0.3 + rnd() * 0.4) / count;
-      const f = at(t);
-      phase += S.spiral + rs() * 10;
-      const side = f.n.clone().applyAxisAngle(f.t, phase * Math.PI / 180);
-      const ang = ((level === 0 ? S.angle : S.subAngle) + rs() * S.angleJitter) * Math.PI / 180;
-      const cd = f.t.clone().multiplyScalar(Math.cos(ang)).addScaledVector(side, Math.sin(ang)).normalize();
-      const len = level === 0 ? length * S.lenRatio * shape((t - start) / Math.max(1e-3, 1 - start)) : length * S.lenRatio * (1 - 0.5 * t);
-      grow(f.p.addScaledVector(cd, f.r * 0.5), cd, len * (0.85 + rnd() * 0.3), Math.min(f.r * 0.95, f.r * S.radRatio), level + 1, f.t.clone().cross(side));
-    }
-  }
-  grow(V(), UP.clone().add(V(rs(), 0, rs()).multiplyScalar(0.03)).normalize(), S.height, S.radius, 0, V(1, 0, 0));
-  const leaves = [];
-  if ($("showLeaves").checked && S.leafCount > 0) for (const { b, at } of twigs) {
-    for (let k = 0; k < S.leafCount; k++) {
-      const t = S.leafCount === 1 ? S.leafStart : S.leafStart + (1 - S.leafStart) * rnd();
-      const f = at(Math.min(t, 0.999));
-      const side = f.n.clone().applyAxisAngle(f.t, rnd() * Math.PI * 2);
-      const dir = f.t.clone().multiplyScalar(0.6).add(side).addScaledVector(UP, -S.leafTilt).normalize();
-      leaves.push({ p: f.p.addScaledVector(side, f.r), dir, spin: rs() * Math.PI, shade: rs() });
-    }
-  }
-  // Snow lies in flat clumps on top of the twigs, which is what makes a laden tree read white from the side.
-  const pads = [];
-  if (S.snowPads > 0) for (const { at } of twigs) for (let k = 0; k < S.snowPads; k++) {
-    const f = at(0.1 + 0.85 * rnd()), dir = V(f.t.x, 0, f.t.z);
-    if (dir.lengthSq() < 1e-4) dir.set(rs(), 0, rs());
-    dir.normalize().applyAxisAngle(UP, rs() * 0.6);
-    const L = S.snowSize * (0.6 + 0.6 * rnd());
-    pads.push({ p: f.p.addScaledVector(UP, f.r + L * 0.1), yaw: Math.atan2(dir.x, dir.z), L });
-  }
-  return { branches, leaves, pads };
-}
-
 // --- meshes -----------------------------------------------------------------------------
-function barkGeometry(branches) {
-  const R = state.radial, pos = [], nrm = [], uv = [], idx = [];
-  for (const b of branches) {
-    const base = pos.length / 3, sides = Math.max(3, R - b.level * 2);
-    let v = 0;
-    for (let i = 0; i < b.pts.length; i++) {
-      if (i) v += b.pts[i].distanceTo(b.pts[i - 1]) / (2 * Math.PI * Math.max(b.rad[0], 0.05));
-      const t = b.tan[i], n = b.nor[i], bn = t.clone().cross(n);
-      for (let j = 0; j <= sides; j++) {
-        const a = j / sides * Math.PI * 2, o = n.clone().multiplyScalar(Math.cos(a)).addScaledVector(bn, Math.sin(a));
-        const p = b.pts[i].clone().addScaledVector(o, b.rad[i]);
-        pos.push(p.x, p.y, p.z); nrm.push(o.x, o.y, o.z); uv.push(j / sides, v);
-      }
-    }
-    for (let i = 0; i < b.pts.length - 1; i++) for (let j = 0; j < sides; j++) {
-      const a = base + i * (sides + 1) + j, c = a + sides + 1;
-      idx.push(a, a + 1, c, a + 1, c + 1, c);
-    }
-  }
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+
+function geometry(t, part) {
   const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
+  for (const [name, data, n] of [["position", t.positions(part), 3], ["normal", t.normals(part), 3], ["uv", t.uvs(part), 2], ["color", t.colors(part), 3]])
+    if (data.length) g.setAttribute(name, new THREE.BufferAttribute(data, n));
+  const idx = t.indices(part);
+  if (idx.length) g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
 
-// Each snow clump is a squashed, flat-shaded icosahedron stretched along its twig.
-function snowGeometry(pads) {
-  const ico = new THREE.IcosahedronGeometry(0.5, 0).toNonIndexed().attributes.position, pos = [], m = new THREE.Matrix4(), v = V();
-  for (const pd of pads) {
-    m.compose(pd.p, new THREE.Quaternion().setFromAxisAngle(UP, pd.yaw), V(pd.L * 0.7, pd.L * 0.5, pd.L));
-    for (let i = 0; i < ico.count; i++) { v.fromBufferAttribute(ico, i).applyMatrix4(m); pos.push(v.x, v.y, v.z); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  return g;
-}
-
-function leafGeometry(leaves) {
-  const pos = [], nrm = [], uv = [], col = [], idx = [];
-  const L = state.leafSize, W = L / state.leafAspect, base = new THREE.Color(state.leaf).convertSRGBToLinear();
-  for (const lf of leaves) {
-    const side = lf.dir.clone().cross(UP);
-    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
-    side.normalize().applyAxisAngle(lf.dir, lf.spin * 0.5);
-    const nn = side.clone().cross(lf.dir).normalize(), i0 = pos.length / 3;
-    const c = base.clone().offsetHSL(lf.shade * state.leafVar * 0.3, lf.shade * state.leafVar * 0.5, lf.shade * state.leafVar * 0.5);
-    for (const [s, l] of [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]]) {
-      const p = lf.p.clone().addScaledVector(side, s * W).addScaledVector(lf.dir, l * L).addScaledVector(nn, l * l * L * 0.15);
-      pos.push(p.x, p.y, p.z); nrm.push(nn.x, nn.y, nn.z); uv.push(s + 0.5, l); col.push(c.r, c.g, c.b);
-    }
-    idx.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
-  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  return g;
-}
-
-// Leaf card art: drawn in light greys so the per-leaf vertex colour tints it. Base of leaf = bottom (v=0).
 function leafTexture(kind) {
   const c = document.createElement("canvas"); c.width = c.height = 256;
-  const g = c.getContext("2d");
+  const g = c.getContext("2d"), art = JSON.parse(LABS.tree_leaf_art(kind));
   g.translate(128, 256); g.scale(1, -1);
-  g.fillStyle = "#e8e8e8"; g.strokeStyle = "#9a9a9a";
-  const leafPath = (w, h, y0) => { g.beginPath(); g.moveTo(0, y0); g.bezierCurveTo(w, y0 + h * 0.25, w * 0.8, y0 + h * 0.8, 0, y0 + h); g.bezierCurveTo(-w * 0.8, y0 + h * 0.8, -w, y0 + h * 0.25, 0, y0); g.fill(); };
-  if (kind === "oval") { leafPath(150, 240, 12); }
-  else if (kind === "round") { g.beginPath(); g.ellipse(0, 130, 112, 112, 0, 0, Math.PI * 2); g.fill(); }
-  else if (kind === "lobed") {
-    g.beginPath();
-    for (let a = 0; a < Math.PI * 2; a += 0.01) { const r = 100 * (0.72 + 0.28 * Math.cos(5 * a)); g.lineTo(Math.sin(a) * r, 128 - Math.cos(a) * r); }
-    g.fill();
-  } else if (kind === "needles") {
-    g.lineWidth = 7; g.lineCap = "round"; g.strokeStyle = "#e0e0e0";
-    for (let i = 0; i < 42; i++) { const a = (i / 41 - 0.5) * 2.4, l = 200 + (i * 37 % 40); g.beginPath(); g.moveTo(0, 10); g.lineTo(Math.sin(a) * l * 0.55, 10 + Math.cos(a) * l); g.stroke(); }
-    return finish(c);
-  } else if (kind === "frond") {
-    g.lineWidth = 9; g.lineCap = "round"; g.strokeStyle = "#e0e0e0";
-    for (let i = 0; i < 26; i++) { const y = 20 + i * 9, l = 120 * Math.sin(Math.PI * (i + 1) / 27);
-      for (const s of [-1, 1]) { g.beginPath(); g.moveTo(0, y); g.lineTo(s * l, y + 60); g.stroke(); } }
-  }
-  g.lineWidth = 5; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, 240); g.stroke();
-  return finish(c);
-  function finish(cv) { const t = new THREE.CanvasTexture(cv); t.anisotropy = 8; return t; }
+  g.fillStyle = "#e8e8e8"; g.lineCap = art.strokes.length ? "round" : "butt";
+  if (art.fill) g.fill(new Path2D(art.fill));
+  g.strokeStyle = "#e0e0e0"; g.lineWidth = art.width;
+  for (const d of art.strokes) g.stroke(new Path2D(d));
+  if (art.rib) { g.strokeStyle = art.rib; g.lineWidth = 5; g.stroke(new Path2D("M0 0L0 240")); }
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 8; return t;
 }
 
 function barkTexture() {
   const c = document.createElement("canvas"); c.width = 128; c.height = 256;
-  const g = c.getContext("2d"), rnd = mulberry32(7);
+  const g = c.getContext("2d"), s = LABS.tree_bark_streaks();
   g.fillStyle = "#c8c8c8"; g.fillRect(0, 0, 128, 256);
-  for (let i = 0; i < 400; i++) {
-    const x = rnd() * 128, y = rnd() * 256, v = 120 + rnd() * 130 | 0;
-    g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, y, 1 + rnd() * 3, 10 + rnd() * 50);
-  }
+  for (let i = 0; i < s.length; i += 5) { g.fillStyle = `rgb(${s[i + 2]},${s[i + 2]},${s[i + 2]})`; g.fillRect(s[i], s[i + 1], s[i + 3], s[i + 4]); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1);
   return t;
 }
@@ -348,6 +152,7 @@ function leafMat(kind) {
 
 const tree = new THREE.Group(); scene.add(tree);
 const impostor = new THREE.Group(); scene.add(impostor);
+let reach = 0.1, crownTop = 0;  // of the tree on show: what the star sheets are framed on
 
 // The back of a card is a separate mesh pushed slightly behind, so where an even star puts two
 // cards on the same plane, the correct front image wins over the mirrored back one.
@@ -361,12 +166,7 @@ function cardMaterial(map, back) {
 function buildImpostor() {
   for (const m of [...impostor.children]) { m.geometry.dispose(); m.material.map.dispose(); m.material.dispose(); m.children[0]?.material.dispose(); impostor.remove(m); }
   if (!$("showImpostor").checked) return null;
-  let R = 0.1, top = 0;
-  for (const m of tree.children) {
-    const a = m.geometry.attributes.position.array;
-    for (let i = 0; i < a.length; i += 3) { R = Math.max(R, Math.hypot(a[i], a[i + 2])); top = Math.max(top, a[i + 1]); }
-  }
-  const H = top * 1.02, cy = H / 2, res = exporting?.res || +$("spriteRes").value, W = Math.max(8, Math.round(res * 2 * R / H));
+  const R = reach, H = crownTop * 1.02, cy = H / 2, res = exporting?.res || +$("spriteRes").value, W = Math.max(8, Math.round(res * 2 * R / H));
   const cam = new THREE.OrthographicCamera(-R, R, H / 2, -H / 2, 0.1, 4 * R + 10);
   const bg = scene.background;
   scene.background = null; ground.visible = false; impostor.visible = false; tree.rotation.z = 0;
@@ -396,33 +196,34 @@ function build() {
   pending = false;
   const t0 = performance.now();
   for (const m of [...tree.children]) { m.geometry.dispose(); tree.remove(m); }
-  const { branches, leaves, pads } = generate(+$("seed").value || 0);
+  const t = LABS.tree(+$("seed").value || 0, JSON.stringify(state), $("showLeaves").checked);
+  const [branches, leaves, pads, R, high, ...size] = t.stats();
+  reach = R; crownTop = high;
   barkMat.color.set(state.bark).convertSRGBToLinear();
-  const bark = new THREE.Mesh(barkGeometry(branches), barkMat);
+  const bark = new THREE.Mesh(geometry(t, 0), barkMat);
   bark.castShadow = bark.receiveShadow = true; bark.name = "bark";
   tree.add(bark);
-  let leafTris = 0;
-  if (leaves.length) {
-    const lm = leafMat(state.leafShape), lmesh = new THREE.Mesh(leafGeometry(leaves), lm.mat);
+  if (leaves) {
+    const lm = leafMat(state.leafShape), lmesh = new THREE.Mesh(geometry(t, 1), lm.mat);
     lmesh.customDepthMaterial = lm.depth; lmesh.castShadow = lmesh.receiveShadow = true; lmesh.name = "leaves";
-    tree.add(lmesh); leafTris = leaves.length * 2;
+    tree.add(lmesh);
   }
-  if (pads.length) {
-    const smesh = new THREE.Mesh(snowGeometry(pads), snowMat);
+  if (pads) {
+    const smesh = new THREE.Mesh(geometry(t, 2), snowMat);
     smesh.castShadow = smesh.receiveShadow = true; smesh.name = "snow";
-    tree.add(smesh); leafTris += pads.length * 20;
+    tree.add(smesh);
   }
-  const box = new THREE.Box3().setFromObject(tree), size = box.getSize(V());
-  if (state.snow) paintSnow(state.snow);
+  t.free();
+  const leafTris = leaves * 2 + pads * 20;
   const imp = buildImpostor();
   if (fitNext) {
     fitNext = false;
-    const h = Math.max(size.x, size.y, size.z) * (imp ? 1.8 : 1), cx = imp ? imp.R * 1.2 : 0;
-    controls.target.set(cx, size.y / 2, 0);
-    camera.position.set(cx, size.y * 0.6, h * 1.7);
+    const h = Math.max(...size) * (imp ? 1.8 : 1), cx = imp ? imp.R * 1.2 : 0;
+    controls.target.set(cx, size[1] / 2, 0);
+    camera.position.set(cx, size[1] * 0.6, h * 1.7);
   }
   const barkTris = bark.geometry.index.count / 3;
-  $("stats").textContent = `branches  ${branches.length}\nleaves    ${leaves.length}\ntris      ${barkTris + leafTris}\n  bark    ${barkTris}\n  leaves  ${leafTris}\nsize      ${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)} m\nbuild     ${(performance.now() - t0).toFixed(0)} ms` +
+  $("stats").textContent = `branches  ${branches}\nleaves    ${leaves}\ntris      ${barkTris + leafTris}\n  bark    ${barkTris}\n  leaves  ${leafTris}\nsize      ${size.map(v => v.toFixed(1)).join(" × ")} m\nbuild     ${(performance.now() - t0).toFixed(0)} ms` +
     (imp ? `\n\nstar      ${imp.n * 2} tris\n  sprites ${imp.n} × ${imp.W}×${imp.res} px` : "");
   const h = +new URLSearchParams(location.search).get("atlas");
   if (h) document.body.insertAdjacentHTML("beforeend", `<pre id="atlasOut">${starAtlas(h > 1 ? h : 256).toDataURL()}</pre>`); // read back by a headless export
@@ -459,12 +260,7 @@ function exportPNG() {
 }
 // The game's star-tree atlas: 6 transparent frames side by side, frame i seen from (sin i·60°, 0, cos i·60°), trunk centred, base at the bottom.
 function starAtlas(H = 256) {
-  let R = 0.1, top = 0;
-  for (const m of tree.children) {
-    const a = m.geometry.attributes.position.array;
-    for (let i = 0; i < a.length; i += 3) { R = Math.max(R, Math.hypot(a[i], a[i + 2])); top = Math.max(top, a[i + 1]); }
-  }
-  const h = top * 1.02, W = Math.round(H * 2 * R / h);
+  const R = reach, h = crownTop * 1.02, W = Math.round(H * 2 * R / h);
   const cam = new THREE.OrthographicCamera(-R, R, h, 0, 0.1, 4 * R + 10);
   const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   r.outputEncoding = THREE.sRGBEncoding; r.setSize(W, H); r.setClearColor(0, 0);
@@ -480,28 +276,8 @@ function starAtlas(H = 256) {
 }
 $("atlas").onclick = () => starAtlas().toBlob(b => download(b, `tree_atlas_${$("seed").value}.png`));
 
-// The game's shipped tree textures, made by `tools/export_tree_atlases.sh` from this table: each is
-// a species' 6 star sprites side by side (frame i seen from i*60 degrees). `res` scales the sprite
-// height (taiga is drawn taller). Retune a species here, then re-run the script.
-const GAME_TREES = [
-  { file: "tree.png", seed: 3,
-    params: { height: 8, radius: 0.16, flare: 0.4, taper: 0.15, bare: 0.3, levels: 3, trunkKids: 18, kids: 5, angle: 55, subAngle: 40, angleJitter: 12, lenRatio: 0.6, radRatio: 0.5, kidStart: 0.2, gnarl: 0.15, gravity: 0.1, segments: 8, leafCount: 36, leafSize: 0.32, leafAspect: 1.2, leafStart: 0.2, leafShape: "round", leafVar: 0.15, shape: "spherical", leaf: "#5e8a3a", bark: "#5a4e44" } },
-  { file: "tree-greece.webp", seed: 7,
-    params: { height: 2.2, radius: 0.2, flare: 0.8, taper: 0.3, bare: 0.15, levels: 3, trunkKids: 14, kids: 5, angle: 60, subAngle: 45, angleJitter: 15, lenRatio: 0.75, radRatio: 0.5, kidStart: 0.15, gnarl: 0.3, gravity: 0.05, segments: 7, leafCount: 34, leafSize: 0.18, leafAspect: 2.6, leafStart: 0.1, leafShape: "oval", leafVar: 0.12, shape: "spherical", leaf: "#4c5c4a", bark: "#5a5048" } },
-  { file: "tree-taiga.webp", seed: 2, res: 1.5,
-    params: { height: 20, radius: 0.22, flare: 0.5, taper: 0.03, bare: 0.12, levels: 3, trunkKids: 60, kids: 4, angle: 88, subAngle: 60, angleJitter: 8, lenRatio: 0.14, radRatio: 0.3, kidStart: 0.15, gnarl: 0.08, gravity: -0.4, segments: 6, leafCount: 26, leafSize: 0.35, leafAspect: 1.6, leafStart: 0.1, leafShape: "needles", leafTilt: 0, leafVar: 0.1, shape: "conical", leaf: "#26332a", bark: "#3e342e" } },
-  { file: "tree-snow.webp", seed: 4, snow: 0.08,
-    params: { height: 12, radius: 0.25, flare: 0.5, taper: 0.03, bare: 0.04, levels: 3, trunkKids: 46, kids: 4, angle: 80, subAngle: 60, angleJitter: 10, lenRatio: 0.4, radRatio: 0.3, kidStart: 0.1, gnarl: 0.1, gravity: -0.5, segments: 6, leafCount: 34, leafSize: 0.42, leafAspect: 1.6, leafStart: 0.05, leafShape: "needles", leafTilt: 0.1, leafVar: 0.1, shape: "conical", leaf: "#29342e", bark: "#3a302a" } },
-  { file: "tree-snow-laden.webp", seed: 9, snow: 0.35,
-    params: { height: 11, radius: 0.28, flare: 0.5, taper: 0.03, bare: 0.05, levels: 3, trunkKids: 40, kids: 4, angle: 82, subAngle: 60, angleJitter: 14, lenRatio: 0.42, radRatio: 0.3, kidStart: 0.1, gnarl: 0.15, gravity: -0.6, segments: 6, leafCount: 34, leafSize: 0.45, leafAspect: 1.6, leafStart: 0.05, leafShape: "needles", leafTilt: 0.1, leafVar: 0.1, shape: "conical", leaf: "#26302a", bark: "#3a302a" } },
-];
+// The game's shipped tree textures are rows of GAME_TREES (tree_lab.json); `res` scales the sprite height.
 let exporting = null; const atlases = {};
-// Snow settles on upward-facing leaves, so flatter leaf cards are more likely to be painted white.
-function paintSnow(share) {
-  const lv = tree.getObjectByName("leaves"); if (!lv) return;
-  const c = lv.geometry.attributes.color, n = lv.geometry.attributes.normal, rnd = mulberry32(5);
-  for (let i = 0; i < c.count; i += 4) if (rnd() < share * (0.5 + Math.abs(n.getY(i)))) for (let k = 0; k < 4; k++) c.setXYZ(i + k, 0.85, 0.88, 0.92);
-}
 function captureFrame(rt, i, n, W, H) {
   if (i === 0) { const c = document.createElement("canvas"); c.width = W * n; c.height = H; atlases[exporting.file] = c; }
   const buf = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(rt, 0, 0, W, H, buf);

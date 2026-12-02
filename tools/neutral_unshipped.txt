@@ -19,8 +19,9 @@ blender/*/wheel_texture.png.tapn
 blender/*/wheel_wheel_texture.png.tapn
 blender/viper/wheel.jpg.tapn
 
-# Skies other than sky_overcast, other biomes' trees and ground, the map backdrops
-textures/sky-*.jpg.tapn
+# Skies other than sky_overcast and sky-night, other biomes' trees and ground, the map backdrops
+textures/sky-greece.jpg.tapn
+textures/sky-snow.jpg.tapn
 textures/sky_field.png.tapn
 textures/map_*.jpg.tapn
 textures/tree-*.webp.tapn

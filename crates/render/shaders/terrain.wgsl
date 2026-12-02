@@ -25,7 +25,11 @@ struct Batch {
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
 @group(1) @binding(0) var<uniform> batch: Batch;
 // Numbers laid out by params.rs: P[0] frame, P[1] cover fade, P[3].w clock, P[6] world light, P[7] and P[8] fog.
-@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 32>;
+@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 37>;
+
+fn lamps(world: vec3<f32>) -> vec3<f32> {
+    return headlight(Headlights(P[32], P[33], P[34], P[35], P[36]), world);
+}
 @group(2) @binding(8) var samp: sampler;
 
 fn fog_amount(world: vec3<f32>) -> f32 {
@@ -298,9 +302,10 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
         surface = mix(surface, mix(road, vec3<f32>(1.0), P[0].w * in.snow), road_t);
     }
     surface = surface * tree_ao(world.xz, u, frame_n, cell_m) * ao_at(u, hi);
-    var lit = surface * (in.color.rgb * P[6].xyz);
+    let beam = lamps(world);
+    var lit = surface * (in.color.rgb * P[6].xyz + beam);
     if (in.skirt < -0.5) {
-        lit = grass_at((floor(world.xz / 8.0) + 0.5) * 8.0 * UV_PER_M) * (in.color.rgb * P[6].xyz);
+        lit = grass_at((floor(world.xz / 8.0) + 0.5) * 8.0 * UV_PER_M) * (in.color.rgb * P[6].xyz + beam);
     }
     return finish(lit, in.fog);
 }

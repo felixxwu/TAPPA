@@ -45,7 +45,6 @@ pub fn apply(world: &mut World, game: &mut Game, state: &Value) -> Result<(), St
     }
     if let Some(weather) = state["weather"].as_str().filter(|w| !w.is_empty()) {
         game.systems.forced_weather = weather.to_string();
-        game.systems.shown = weather.to_string();
         game.show_weather(weather);
     }
     game.tick_no = state["tick"].as_i64().unwrap_or(0);

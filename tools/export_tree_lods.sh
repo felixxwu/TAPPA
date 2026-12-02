@@ -3,6 +3,7 @@
 # to the smaller levels itself, and the 256 px originals are left alone. Needs Google Chrome.
 set -euo pipefail
 chrome=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
+tools/build_labs.sh
 python3 - "$chrome" <<'PY'
 import base64, html, os, re, subprocess, sys, urllib.parse
 chrome, root = sys.argv[1], os.getcwd()

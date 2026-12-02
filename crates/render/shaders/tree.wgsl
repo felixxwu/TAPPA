@@ -25,7 +25,11 @@ struct Batch {
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
 @group(1) @binding(0) var<uniform> batch: Batch;
 // Numbers laid out by params.rs: P[0] frame, P[1] cover fade, P[3].w clock, P[6] world light, P[7] and P[8] fog.
-@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 32>;
+@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 37>;
+
+fn lamps(world: vec3<f32>) -> vec3<f32> {
+    return headlight(Headlights(P[32], P[33], P[34], P[35], P[36]), world);
+}
 @group(2) @binding(8) var samp: sampler;
 
 fn fog_amount(world: vec3<f32>) -> f32 {
@@ -70,6 +74,7 @@ struct Out {
     @location(1) height: f32,
     @location(2) @interpolate(flat) species: u32,
     @location(3) keep: f32,
+    @location(6) lamps: vec3<f32>,
     @location(4) fog: f32,
     @location(5) @interpolate(flat) level: f32,
 }
@@ -95,6 +100,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
     out.species = u32(inst.custom + 0.5);
     out.keep = select(1.0, clamp((P[2].z - d) / max(P[2].w, 0.001), 0.0, 1.0), P[2].z > 0.0);
     out.fog = fog_amount(world);
+    out.lamps = lamps(world);
     // The tree's height in pixels of the 720-tall frame, and so the sheet nearest one texel per pixel.
     let y_scale = length(vec3<f32>(camera.view_proj[0].y, camera.view_proj[1].y, camera.view_proj[2].y));
     let pixels = tree_height * y_scale * FRAME_HEIGHT * 0.5 / max(d, 1.0);
@@ -112,5 +118,5 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     var c = mix(vec3<f32>(P[3].z), tex.rgb, P[3].y);
     c = mix(vec3<f32>(dot(c, vec3<f32>(0.299, 0.587, 0.114))), c, P[3].x);
     let shade = mix(1.0 - P[4].x, 1.0, smoothstep(0.0, P[4].y, in.height));
-    return finish(P[6].xyz * c * tint.rgb * shade, in.fog);
+    return finish((P[6].xyz + in.lamps) * c * tint.rgb * shade, in.fog);
 }

@@ -24,6 +24,11 @@ pub struct WorldSystems {
     slot: i64,
     slot_id: String,
     pub shown: String,
+    /// The condition the headlights suit; it trails `shown` through a fade.
+    lights: String,
+    look: (weather::Look, weather::Look),
+    /// How far the look has faded from the first of `look` to the second, 0..1.
+    fade: f32,
     pub last_point: Option<usize>,
     pub wrecked: bool,
     pub wrecked_s: f64,
@@ -52,6 +57,9 @@ impl WorldSystems {
             slot: -1,
             slot_id: String::new(),
             shown: String::new(),
+            lights: String::new(),
+            look: Default::default(),
+            fade: 1.0,
             last_point: None,
             wrecked: false,
             wrecked_s: 0.0,
@@ -185,8 +193,40 @@ impl Game {
         self.systems.forced_weather = id.to_string();
     }
 
-    /// `LevelView.apply_weather`: the condition goes to the config, the tyres and the crosswind.
+    /// What condition `id` looks like once it has fully arrived.
+    fn look_of(&self, id: &str) -> weather::Look {
+        let row = Catalogue::by_id(&self.systems.weather_rows, id);
+        let named = |block: Option<&Cv>, key: &str| block.and_then(|b| b.get(key)).and_then(Cv::as_str).and_then(|f| self.config.get(f));
+        let num = |v: Option<&Cv>, or: f64| v.and_then(Cv::as_f64).unwrap_or(or) as f32;
+        let look = row.and_then(|r| r.get("look"));
+        // The level's own fog colour (`level_view.tscn`), used when the condition names none.
+        let mut fog = [0.58, 0.62, 0.64];
+        if let Some(c) = named(look, "background_color").and_then(Cv::as_list) {
+            fog = std::array::from_fn(|i| c.get(i).and_then(Cv::as_f64).unwrap_or(0.0) as f32);
+        }
+        weather::Look {
+            fog,
+            // Thicker weather pulls the far end of the fog in.
+            fog_end: self.config.f64("level_fog_end_m") as f32 / num(named(look, "fog_density_mult"), 1.0).max(0.0001),
+            sky_affect: num(named(look, "fog_sky_affect"), 0.0),
+            light: num(named(look, "sun_energy_mult"), 1.0),
+            sway: num(named(row, "foliage_wind"), self.config.f64("foliage_wind_strength")),
+            night_sky: row.is_some_and(|r| r.get("sky_panorama").is_some()),
+        }
+    }
+
+    /// The sky and light to draw this tick.
+    pub fn weather_look(&self) -> weather::Look {
+        let (from, to) = &self.systems.look;
+        weather::blend(from, to, self.systems.fade)
+    }
+
+    /// `LevelView.apply_weather`: the condition goes to the config, the tyres and the crosswind, and its look arrives at once.
     pub fn show_weather(&mut self, id: &str) {
+        let look = self.look_of(id);
+        self.systems.look = (look, look);
+        self.systems.fade = 1.0;
+        self.systems.lights = id.to_string();
         let _ = self.config.set("weather", Cv::Str(id.to_string()));
         self.car.weather = id.to_string();
         self.car.drivetrain.cfg.weather = id.to_string();
@@ -202,7 +242,7 @@ impl Game {
 
     /// `HeadlightCone.amount`: how strongly the shown weather switches the headlights on.
     pub fn headlight_amount(&self) -> f32 {
-        crate::car_visual::headlight_amount(&self.config, &self.systems.weather_rows, &self.systems.shown)
+        crate::car_visual::headlight_amount(&self.config, &self.systems.weather_rows, &self.systems.lights)
     }
 
     /// `level_weather.gd`: the drive clock runs and a new hold slot swaps the weather.
@@ -210,7 +250,17 @@ impl Game {
         self.systems.drive_time += DT;
         let want = self.wanted_weather();
         if want != self.systems.shown {
+            let (from, lights) = (self.weather_look(), self.systems.lights.clone());
             self.show_weather(&want);
+            self.systems.look.0 = from;
+            self.systems.lights = lights;
+            self.systems.fade = 0.0;
+        }
+        if self.systems.fade < 1.0 {
+            self.systems.fade = (self.systems.fade + (DT / self.config.f64("level_weather_fade_s").max(0.01)) as f32).min(1.0);
+            if self.systems.fade >= weather::LIGHTS_AT {
+                self.systems.lights.clone_from(&self.systems.shown);
+            }
         }
     }
 

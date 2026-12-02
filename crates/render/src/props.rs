@@ -26,7 +26,7 @@ const BEACON_BOB_HZ: f32 = 0.4;
 const BEAM_RADIUS: f32 = 1.5;
 const BEAM_HEIGHT: f32 = 400.0;
 const BEAM_GLOW: [f32; 3] = [0.12, 0.114, 0.084];
-const FRAME_BYTES: usize = 96 + 64;
+const FRAME_BYTES: usize = 96 + 64 + 80;
 
 /// Every beacon of one colour: an obelisk spinning and bobbing over each spot.
 pub struct Beacons {
@@ -120,6 +120,7 @@ struct FrameUniform {
     eye_fog_end: [f32; 4],
     fog: [f32; 4],
     light: [f32; 4],
+    headlights: [[f32; 4]; 5],
 }
 
 #[repr(C)]
@@ -230,7 +231,7 @@ impl Props {
             }));
             textures.push(texture);
         }
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props"), source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/props.wgsl").into()) });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("props"), source: wgpu::ShaderSource::Wgsl(concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/props.wgsl")).into()) });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("props"), bind_group_layouts: &[&frame_bgl, &surface_bgl], push_constant_ranges: &[] });
         let attr = |location, offset, format| wgpu::VertexAttribute { format, offset, shader_location: location };
         let f32x = |n: u32| match n {
@@ -356,7 +357,7 @@ impl Props {
     }
 
     /// Writes this frame's camera and fog, poses the beacons and picks the meshes in range and view.
-    pub fn upload(&mut self, queue: &wgpu::Queue, camera: &Camera) {
+    pub fn upload(&mut self, queue: &wgpu::Queue, camera: &Camera, headlights: [[f32; 4]; 5]) {
         let eye = Vec3::new(camera.pos_radius[0], camera.pos_radius[1], camera.pos_radius[2]);
         let (fog, seconds) = (self.fog.get(), self.seconds.get());
         let u = FrameUniform {
@@ -364,6 +365,7 @@ impl Props {
             eye_fog_end: [eye.x, eye.y, eye.z, fog[1][3]],
             fog: [fog[1][0], fog[1][1], fog[1][2], fog[2][0]],
             light: [fog[0][0], fog[0][1], fog[0][2], 0.0],
+            headlights,
         };
         queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
         let (s, c) = (seconds * BEACON_SPIN).sin_cos();

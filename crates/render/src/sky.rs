@@ -11,6 +11,7 @@ use glam::{DMat3, DVec3};
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Uniform {
     ray: [[f32; 4]; 4],
+    fog: [f32; 4],
 }
 
 /// Turns a screen point (x, y, 1) into a world-space view direction. It uses only the rotation and projection in `view_proj`, never its translation, so a camera far from the origin gets no float rounding jitter.
@@ -115,8 +116,8 @@ impl Sky {
         Ok(Sky { pipeline, bind_group, uniform, _texture: texture })
     }
 
-    pub fn set_camera(&self, queue: &wgpu::Queue, camera: &Camera) {
-        let u = Uniform { ray: ray_matrix(&camera.view_proj) };
+    pub fn set_camera(&self, queue: &wgpu::Queue, camera: &Camera, fog: [f32; 4]) {
+        let u = Uniform { ray: ray_matrix(&camera.view_proj), fog };
         queue.write_buffer(&self.uniform, 0, cast_slice(&[u]));
     }
 

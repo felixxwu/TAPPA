@@ -114,13 +114,16 @@ base — a stormy sky, not just a stormy road. This is pure authoring: no
 
 ## Tree Lab (procedural tree playground)
 
-`tools/tree_lab.html` is a standalone browser page (open the file directly, three.js from CDN)
+`tools/tree_lab.html` is a standalone browser page (run `tools/build_labs.sh`, then open the file; three.js from CDN). The generator,
+snow, leaf and bark art, slider ranges, presets and game tree table are Rust (`crates/models/src/trees.rs`,
+`crates/models/data/tree_lab.json`, exposed by `crates/labs/src/trees.rs`); the page paints the canvases,
+previews, renders the sprites and exports. The Rust follows the old JavaScript's maths, so a seed's sheet is unchanged.
 for designing procedural trees: recursive tapered branches with alpha-cut leaf cards, sliders
 for trunk / branching / growth / leaves, presets, and seeds. It exports a `.glb` mesh or a
 transparent side-on PNG. Beside
 the real tree it shows a cheap "star" version, rebuilt on every change (`buildImpostor`): N
 (slider, default 6) transparent renders taken evenly around the tree, each on a double-sided card (mirrored on the back) facing the
-direction it was shot from, all crossing at the trunk. All cards always draw. The game's tree textures were generated with it. `?preset=<name>` opens a preset and `&render=1` hides the star version and sway, for headless screenshots; the Welsh-forest presets (Sitka spruce, young spruce, birch, rowan, alder, roadside scrub) were tuned against a Hafren Forest roadside photo. The Snow section adds snowy leaf cards (`paintSnow`, the same pass the shipped snow atlases use) and low-poly snow clumps sitting on top of every twig (`snowGeometry`); the snow presets (snow-laden / young / dusted spruce, snow-bowed birch) were tuned against a photo of a snowy Nordic forest road. Their atlases are `tools/levels/trees/snow_laden_spruce.png`, `snowy_young_spruce.png`, `dusted_spruce.png` and `snow_bowed_birch.png`, registered (height, `low`) in the lab's `KINDS`, `LevelBake.TREE_HEIGHT` and `tools/tree_low_reach.py`. Their atlases in `tools/levels/trees/` are re-rendered one preset at a time: `--dump-dom` the lab headless with `?preset=<name>&atlas=1` and decode the data URL in `<pre id="atlasOut">` (default seed 1, 256 px tall).
+direction it was shot from, all crossing at the trunk. All cards always draw. The game's tree textures were generated with it. `?preset=<name>` opens a preset and `&render=1` hides the star version and sway, for headless screenshots; the Welsh-forest presets (Sitka spruce, young spruce, birch, rowan, alder, roadside scrub) were tuned against a Hafren Forest roadside photo. The Snow section adds snowy leaf cards (`paint_snow`, the same pass the shipped snow atlases use) and low-poly snow clumps sitting on top of every twig (`snow_mesh`); the snow presets (snow-laden / young / dusted spruce, snow-bowed birch) were tuned against a photo of a snowy Nordic forest road. Their atlases are `tools/levels/trees/snow_laden_spruce.png`, `snowy_young_spruce.png`, `dusted_spruce.png` and `snow_bowed_birch.png`, registered (height, `low`) in `LevelBake.TREE_HEIGHT` and `tools/tree_low_reach.py`. Their atlases in `tools/levels/trees/` are re-rendered one preset at a time: `--dump-dom` the lab headless with `?preset=<name>&atlas=1` and decode the data URL in `<pre id="atlasOut">` (default seed 1, 256 px tall).
 
 ## Ground Cover Lab
 
@@ -152,6 +155,6 @@ frame i, UV.x = (i+u)/6, per-vertex normals set); all draw at once and nothing f
 `level_tree.gdshader` places them with the baked instance transform (which carries each tree's
 yaw); felling composes the topple tilt on top of it. The old
 `tools/gen_*` outputs were replaced by tree_lab atlases. The settings (params + seed + snow share) for every
-shipped tree live in `GAME_TREES` in `tools/tree_lab.html`; `tools/export_tree_atlases.sh [height]`
+shipped tree live in `gameTrees` in `crates/models/data/tree_lab.json`; `tools/export_tree_atlases.sh [height]`
 re-renders all five in headless Chrome and overwrites `textures/` (default 512 px tall frames, taiga
 1.5x).

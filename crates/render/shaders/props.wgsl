@@ -3,6 +3,7 @@ struct Frame {
     eye_fog_end: vec4<f32>,
     fog: vec4<f32>,
     light: vec4<f32>,
+    headlights: Headlights,
 }
 
 struct Surface {
@@ -110,6 +111,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         let ambient = mix(vec3<f32>(0.35), vec3<f32>(0.5), n.y * 0.5 + 0.5);
         light = (ambient + vec3<f32>(0.5) * max(dot(n, normalize(vec3<f32>(0.4, 0.9, 0.35))), 0.0)) * light;
     }
+    light = light + headlight(frame.headlights, i.world);
     let fog = pow(clamp(distance(i.world, frame.eye_fog_end.xyz) / frame.eye_fog_end.w, 0.0, 1.0), frame.fog.w);
     let lit = albedo * light;
     return vec4<f32>(clamp(mix(lit, frame.fog.rgb, fog), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);

@@ -46,6 +46,7 @@ const RENDER_HEIGHT: f64 = 720.0;
 const LIVE_PER_FRAME: usize = 4000;
 /// The scene's overcast noise sky (`tools/bake_sky.gd`), which the weather leaves in place unless it is a night stage.
 const SKY: &str = "textures/sky_overcast.png";
+const NIGHT_SKY: &str = "textures/sky-night.jpg";
 const CAR_SCENE: &str = "car.tscn.tapn";
 const SHADOW_ALPHA: f32 = 0.55;
 const SHADOW_SOFT_M: f32 = 0.3;
@@ -81,6 +82,7 @@ pub struct Inputs {
     textures: Vec<Texture>,
     sheets: Vec<Texture>,
     sky: Texture,
+    night_sky: Texture,
     car: CarSource,
     props: PropsSource,
     ground_ao: Texture,
@@ -145,6 +147,7 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     }
     textures.push(tex(ATLAS, atlas_raw)?);
     let sky = tex(SKY, sky_raw)?;
+    let night_sky = tex(NIGHT_SKY, platform::load_many(&[format!("{a}/{NIGHT_SKY}.tapn")]).await.remove(0))?;
     let car_id = car.unwrap_or(&path.car);
     let (scene_bytes, tree_raw) = (car_scene?, {
         let tree_paths: Vec<String> = bake.tree_kinds.iter().map(|k| format!("{a}/{}.tapn", sheet_source(k))).collect();
@@ -166,7 +169,7 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     let level_json: Option<Value> = json.as_ref().ok().and_then(|j| serde_json::from_slice(j).ok());
     let ground_ao = ground_ao(&bake, &buildings, level_json.as_ref());
     let cover_kinds = level_json.map(|j| j["coverKinds"].clone()).unwrap_or(Value::Null);
-    Ok(Inputs { bake, path, buildings, textures, sheets, sky, car, props, ground_ao, yard: yard.0, cover_kinds })
+    Ok(Inputs { bake, path, buildings, textures, sheets, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds })
 }
 
 /// Far-cull distance of a for-sale car (`visibility_range_end`).
@@ -559,6 +562,15 @@ fn building_mesh(b: &Building) -> MeshSource {
 }
 
 /// (road weight, tarmac weight) under a point, read from the nearest road-frame texel as LevelData.surface_at does.
+/// The particle field the weather table asks for under condition `id`, if any.
+fn weather_particles(game: &Game, id: &str) -> Option<render::effects::Weather> {
+    let rows = config::Catalogue::authored().weather;
+    let row = config::Catalogue::by_id(&rows, id)?;
+    let num = |key: &str| row.get(key).and_then(config::Value::as_str).and_then(|f| game.config.get(f)).and_then(config::Value::as_f64).unwrap_or(0.0);
+    let kind = row.get("particles").and_then(config::Value::as_str)?;
+    render::effects::Weather::spawn(kind, num("particle_count") as usize, num("wind_dir") as f32, num("particle_speed") as f32)
+}
+
 /// What the effects read off the physics car each tick: per-wheel contact state and the car's pose and engine counters.
 fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::emitters::CarIn) {
     let car = &game.car;
@@ -834,6 +846,7 @@ impl World {
         layout.mesh_ids = (0..assets.meshes.len()).map(|m| renderer.batches.mesh_id(m)).collect();
         let mut renderer = renderer;
         renderer.set_sky(&inp.sky)?;
+        renderer.set_night_sky(&inp.night_sky)?;
         renderer.set_props(&inp.props)?;
         renderer.set_places(layout.places());
         renderer.set_car(&inp.car)?;
@@ -1221,6 +1234,7 @@ impl World {
             (triangles, lines)
         });
         self.renderer.set_debug(shapes.as_ref().map(|(t, l)| (&t[..], &l[..])));
+        self.apply_weather(game);
         params::set_time(&mut self.params, self.frozen.as_ref().map_or(seconds, |f| f.seconds));
         self.renderer.set_params(&self.params);
         self.renderer.frame(&cam, &changes, enc);
@@ -1326,6 +1340,23 @@ impl World {
         }
     }
 
+    /// Hands the weather's fog, light, sky, sway and falling particles to the renderer.
+    fn apply_weather(&mut self, game: &Game) {
+        let look = game.weather_look();
+        params::set_weather(&mut self.params, look.fog, look.fog_end, look.light, look.sway, &game.config);
+        self.renderer.set_sky_look(look.night_sky, [look.fog[0], look.fog[1], look.fog[2], look.sky_affect]);
+        if let Some(car) = self.renderer.car_mut() {
+            car.light.world = [look.light; 3];
+        }
+        let id = game.systems.shown.as_str();
+        if let Some(fx) = self.renderer.effects_mut() {
+            if fx.fx.weather_id != id {
+                fx.fx.weather_id = id.to_string();
+                fx.fx.set_weather(weather_particles(game, id));
+            }
+        }
+    }
+
     fn run_game_effects(&mut self, game: &Game) {
         let tick = game.tick_no;
         let fresh = std::mem::replace(&mut self.fx_swaps, game.car_swaps) != game.car_swaps;
@@ -1335,7 +1366,8 @@ impl World {
                 if let Some(fx) = self.renderer.effects_mut() {
                     fx.fx.pipes = game.exhaust.iter().map(|p| glam::Vec4::from(*p)).collect();
                     fx.fx.smoke_local = Vec3::from(game.smoke_local);
-                    fx.fx.tick((tick - t0) as f64 / 60.0, &wheels, &car, false);
+                    let wet = matches!(game.systems.shown.as_str(), "rain" | "storm");
+                    fx.fx.tick((tick - t0) as f64 / 60.0, &wheels, &car, wet);
                 }
             }
             Some((t0, _)) if tick == t0 => {}

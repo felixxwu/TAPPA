@@ -53,6 +53,9 @@ pub struct Renderer {
     color_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
     sky: Option<Sky>,
+    night_sky: Option<Sky>,
+    night: bool,
+    sky_fog: [f32; 4],
     car: Option<Car>,
     props: Option<Props>,
     effects: Option<EffectsPass>,
@@ -172,10 +175,10 @@ impl Renderer {
         let cull_module = module("cull", include_str!("../shaders/cull.wgsl"));
         let modules = [
             module("mesh", include_str!("../shaders/mesh.wgsl")),
-            module("terrain", include_str!("../shaders/terrain.wgsl")),
-            module("cover", include_str!("../shaders/cover.wgsl")),
-            module("tree", include_str!("../shaders/tree.wgsl")),
-            module("prop", include_str!("../shaders/prop.wgsl")),
+            module("terrain", concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/terrain.wgsl"))),
+            module("cover", concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/cover.wgsl"))),
+            module("tree", concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/tree.wgsl"))),
+            module("prop", concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/prop.wgsl"))),
         ];
         let cull_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cull"),
@@ -254,6 +257,9 @@ impl Renderer {
             color_view,
             depth_view,
             sky: None,
+            night_sky: None,
+            night: false,
+            sky_fog: [0.0; 4],
             car: None,
             props: None,
             effects: None,
@@ -328,6 +334,17 @@ impl Renderer {
     pub fn set_sky(&mut self, panorama: &assets::texture::Texture) -> Result<(), String> {
         self.sky = Some(Sky::new(&self.device, &self.queue, panorama)?);
         Ok(())
+    }
+
+    /// A second panorama that `set_sky_look` can swap in.
+    pub fn set_night_sky(&mut self, panorama: &assets::texture::Texture) -> Result<(), String> {
+        self.night_sky = Some(Sky::new(&self.device, &self.queue, panorama)?);
+        Ok(())
+    }
+
+    /// Which panorama the weather wants, and the fog colour and cover laid over it.
+    pub fn set_sky_look(&mut self, night: bool, fog: [f32; 4]) {
+        (self.night, self.sky_fog) = (night, fog);
     }
 
     /// Adds the hand-built props (fences, hedges, log piles, beacons) to every frame.
@@ -570,24 +587,27 @@ impl Renderer {
             pass.set_bind_group(0, &self.cull_bg, &[]);
             pass.dispatch_workgroups(self.high_water.div_ceil(64), 1, 1);
         }
-        if let Some(sky) = &self.sky {
-            sky.set_camera(&self.queue, &cam);
+        let sky = self.night_sky.as_ref().filter(|_| self.night).or(self.sky.as_ref());
+        if let Some(sky) = sky {
+            sky.set_camera(&self.queue, &cam, self.sky_fog);
         }
+        let headlights = self.car.as_ref().map_or_else(Default::default, |c| c.headlights());
+        self.materials.set_headlights(&self.queue, &headlights);
         if let Some(props) = &mut self.props {
-            props.upload(&self.queue, &cam);
+            props.upload(&self.queue, &cam, headlights);
         }
         if let Some(car) = &self.car {
             car.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]]);
         }
         if let Some(fx) = &mut self.effects {
             let light = self.car.as_ref().map(|c| c.light).unwrap_or_default();
-            fx.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]], &light);
+            fx.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]], &light, &headlights);
         }
         if let Some(labels) = &mut self.labels {
             labels.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]]);
         }
         let mut pass = self.begin_main_pass(enc);
-        if let Some(sky) = &self.sky {
+        if let Some(sky) = self.night_sky.as_ref().filter(|_| self.night).or(self.sky.as_ref()) {
             sky.draw(&mut pass);
         }
         pass.set_bind_group(2, &self.materials.bind_group, &[]);
@@ -625,9 +645,6 @@ impl Renderer {
             debug.draw(&self.queue, &cam.view_proj, &mut pass);
         }
         drop(pass);
-        if let Some(car) = &self.car {
-            car.draw_cone(&self.device, enc, self.post.as_ref().map_or(&self.color_view, |p| p.view()), &self.depth_view);
-        }
         if let Some(post) = &self.post {
             post.run(enc, &self.color_view);
         }

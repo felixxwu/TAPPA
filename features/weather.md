@@ -1,5 +1,10 @@
 # Weather (dry / rain / sandstorm / fog / storm / snow / night)
 
+**Rust game:** the draw and drift are `crates/game/src/world_systems/weather.rs` and `mod.rs`
+(`tick_weather`, `show_weather`, `weather_look`); the table is `config/catalogue/weather.json`;
+drawing is `viewer.rs` `apply_weather` (see "Weather looks" in [renderer.md](renderer.md)). Tests:
+`crates/game/tests/world_systems.rs`. The rest of this file describes the Godot version.
+
 On the Hafren level the weather drifts: `LevelWeather` cuts drive time into slots, draws a
 condition for each from a weighted pool, and cross-fades fog, sky and brightness into it.
 Every effect of a condition (grip, particles, crosswind, tree sway, headlights, wet-road

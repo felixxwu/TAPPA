@@ -25,7 +25,11 @@ struct Batch {
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
 @group(1) @binding(0) var<uniform> batch: Batch;
 // Numbers laid out by params.rs: P[0] frame, P[1] cover fade, P[3].w clock, P[6] world light, P[7] and P[8] fog.
-@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 32>;
+@group(2) @binding(0) var<uniform> P: array<vec4<f32>, 37>;
+
+fn lamps(world: vec3<f32>) -> vec3<f32> {
+    return headlight(Headlights(P[32], P[33], P[34], P[35], P[36]), world);
+}
 @group(2) @binding(8) var samp: sampler;
 
 fn fog_amount(world: vec3<f32>) -> f32 {
@@ -66,6 +70,7 @@ struct Out {
     @location(0) uv: vec2<f32>,
     @location(1) color: vec4<f32>,
     @location(2) fog: f32,
+    @location(3) lamps: vec3<f32>,
 }
 
 @vertex
@@ -78,6 +83,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
     out.uv = vec2<f32>(v.u, v.v);
     out.color = v.color;
     out.fog = fog_amount(world);
+    out.lamps = lamps(world);
     return out;
 }
 
@@ -87,5 +93,5 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     if (tex.a * in.color.a < 0.5) {
         discard;
     }
-    return finish(tex.rgb * in.color.rgb * P[6].xyz, in.fog);
+    return finish(tex.rgb * in.color.rgb * (P[6].xyz + in.lamps), in.fog);
 }

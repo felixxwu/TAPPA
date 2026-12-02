@@ -5,9 +5,11 @@ use crate::car::CarPart;
 use glam::{Mat3, Vec3};
 use serde_json::Value;
 
+pub mod layout;
+
 const LAYOUTS: &str = include_str!("../../../models/car_cargo.json");
-const BOX_COLOR: [f32; 3] = [0.62, 0.46, 0.3];
-const STRAP_COLOR: [f32; 3] = [0.95, 0.5, 0.1];
+const BOX_COLOR: [f64; 3] = [0.62, 0.46, 0.3];
+const STRAP_COLOR: [f64; 3] = [0.95, 0.5, 0.1];
 
 /// The authored cargo for car `id`, or `None` when the lab has no layout for it.
 pub fn part(id: &str) -> Option<CarPart> {
@@ -36,8 +38,8 @@ fn vec3(v: &Value) -> Vec3 {
     Vec3::new(at(0), at(1), at(2))
 }
 
-fn color(item: &Value, fallback: [f32; 3]) -> [f32; 4] {
-    let c = item.get("color").filter(|c| c.as_array().is_some_and(|a| a.len() >= 3)).map_or(fallback.into(), vec3);
+fn color(item: &Value, fallback: [f64; 3]) -> [f32; 4] {
+    let c = item.get("color").filter(|c| c.as_array().is_some_and(|a| a.len() >= 3)).map_or(Vec3::from(fallback.map(|c| c as f32)), vec3);
     [c.x, c.y, c.z, 1.0]
 }
 

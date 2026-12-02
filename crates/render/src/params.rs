@@ -34,6 +34,15 @@ pub fn table(look: &Look) -> Vec<[f32; 4]> {
     t
 }
 
+/// Writes the weather's world light, fog and tree sway into the table.
+pub fn set_weather(table: &mut [[f32; 4]], fog: [f32; 3], fog_end: f32, light: f32, sway: f32, c: &config::Config) {
+    let (sin, cos) = (c.f64("foliage_wind_dir_deg") as f32).to_radians().sin_cos();
+    (table[4][2], table[4][3]) = (sway, c.f64("foliage_wind_speed") as f32);
+    table[5] = [cos, 0.0, sin, 0.0];
+    table[6] = [light, light, light, 0.0];
+    table[7] = [fog[0], fog[1], fog[2], fog_end];
+}
+
 pub fn set_time(table: &mut [[f32; 4]], seconds: f32) {
     table[TIME.0][TIME.1] = seconds;
 }

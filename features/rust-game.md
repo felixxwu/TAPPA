@@ -121,7 +121,7 @@ WP8: the streaming planner and ground-cover placement, ported from `level_stream
 - Wreck: `Game::load` and `swap_car` turn `Damage::thermal` on, so 0 HP (impact or overheating) counts a give-up; `after_car` then kills the engine and sets `systems.wrecked`. After `wreck_page_delay_s` (0: at once; `driverless`) `Shell::wreck_step` opens `Menus::open_wreck` (`pages/wreck.rs`; Accept and Back both give `Effect::Respawn`). That page does not pause the game (`Menus::pauses`), so the wreck rolls on and closes it if it reaches a service point. Pause, map and reset to road are refused while wrecked.
 - `Game::respawn` (last service point if wrecked, else the spawn teleport), `start_delivery_at`, `buy_part_at`, `buy_car_at` back the scripted `ActHost` steps (money is not deducted on that path, as in Godot).
 - The edge wall needed no wiring: `world::scenery` bakes it and `Streamer::new` carries it.
-- Not ported: a body mass setter (only `vehicle.mass` changes with cargo), `away_from_dead_end` facing, `upgrade_library` effects, the `car_cargo` mesh, weather particles/looks, `deep_snow_drag`.
+- Not ported: a body mass setter (only `vehicle.mass` changes with cargo), `away_from_dead_end` facing, `upgrade_library` effects, the `car_cargo` mesh, `deep_snow_drag`.
 
 ## Adaptive graphics and shell logic (WP20)
 

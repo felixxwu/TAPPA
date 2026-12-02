@@ -1,6 +1,6 @@
 # Car Cargo
 
-**Source:** `scripts/car_cargo.gd` (`CarCargo`), `tools/cargo_lab.html`, `models/car_cargo.json`.
+**Source:** `crates/render/src/cargo.rs` and `cargo/layout.rs`, `tools/cargo_lab.html`, `models/car_cargo.json`; Godot original `scripts/car_cargo.gd`.
 
 **Tests:** `tests/headless/test_car_cargo.gd`
 
@@ -11,20 +11,22 @@ delivered or how heavy it is.
 
 ## Authoring: the cargo lab
 
-`tools/open_cargo_lab.sh [car_id]` serves the repo and opens `tools/cargo_lab.html` (it needs HTTP
-to load the car models). The lab reads the roster from `scripts/car_library.gd` and each body's
-glb and transform from `car.tscn`, so it works in the game's car-local space (metres, +Y up,
-−Z forward). `?car=all` visits every car once so each gets a first-guess layout.
+`tools/open_cargo_lab.sh [car_id]` builds the labs' WASM, imports `build/neutral/car.tscn.tapn` if it is
+missing, serves the repo and opens `tools/cargo_lab.html`. The page is only picking, editing and saving; the
+roster (`config::Catalogue`), the car body (`render::car::from_scene`, so wheels and wing are left off), the
+rules below (`crates/render/src/cargo/layout.rs`: `first_guess`, `settle`, `drape`) and the box and strap
+meshes (`render::cargo::part_from`) are Rust, exposed by `crates/labs/src/cargo.rs`. `?car=all` visits every
+car once so each gets a first-guess layout.
 
-- **First guess** (`autoLayout`): Roof, Back (rear deck) or Bed (a pickup's floor between its
+- **First guess** (`first_guess`): Roof, Back (rear deck) or Bed (a pickup's floor between its
   rails, found by ray-casting the body; the default for `BED_CARS`, the Acty and F-150). 2–5
   boxes by the patch's area (or the Boxes field), with two straps across them.
 - **Boxes** are `{x, z, w, h, d, yaw, lift, shade}`; their height is not authored: each rests on
-  the highest point under its footprint, the body or a box listed before it (`settleBoxes`),
+  the highest point under its footprint, the body or a box listed before it (`settle`),
   plus `lift`.
 - **Straps** are `{z, yaw, span, width}`: a vertical slice through (0, z) at a heading, always centred on the car's middle line,
   pulled taut `span` either side over whatever lies under it: it bridges gaps and dips and only
-  touches the outermost edges, never bending inward (`drapeStrap`, an upper convex hull). Moving a strap re-drapes it.
+  touches the outermost edges, never bending inward (`drape`, an upper convex hull). Moving a strap re-drapes it.
 - Drag an item to slide it over the car; arrows / Q E / PgUp PgDn nudge it (help in the panel).
 - **Save** writes `models/car_cargo.json` via the browser's file picker (Download as a fallback);
   unsaved edits survive reloads in localStorage until saved or reverted.

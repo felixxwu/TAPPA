@@ -182,3 +182,14 @@ fn shop_labels_come_from_shop_entries_only() {
     assert_eq!(l[0].text, "OPEN");
     assert!((l[0].pos[0] - 4.0).abs() < 1e-5 && (l[0].pos[1] - 13.0).abs() < 1e-5 && (l[0].pos[2] - 6.0).abs() < 1e-5);
 }
+
+#[test]
+fn a_look_fades_between_weathers_and_thickens_the_fog_to_hide_a_sky_swap() {
+    let day = weather::Look { fog_end: 1000.0, light: 1.0, ..Default::default() };
+    let night = weather::Look { fog_end: 1000.0, light: 0.2, night_sky: true, ..Default::default() };
+    assert_eq!(weather::blend(&day, &night, 0.0), day);
+    assert_eq!(weather::blend(&day, &night, 1.0).night_sky, night.night_sky);
+    let half = weather::blend(&day, &night, 0.5);
+    assert!(half.light > night.light && half.light < day.light);
+    assert!(half.fog_end < 1000.0);
+}
