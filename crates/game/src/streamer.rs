@@ -3,8 +3,8 @@
 use physics::statics::{self, StaticBody};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
-use terrain::planner::{Change, Coord, HoleCut, JobId, PlanSettings, Planner, Rush};
-use terrain::{coarse_mesh, Chunk, Job, Level, Mesh, Terrain, TileCollision};
+use terrain::planner::{Change, Coord, JobId, PlanSettings, Planner, Rush};
+use terrain::{Chunk, Job, Level, Terrain, TileCollision};
 
 /// One ground build, `Send`, so the app can run it on a worker and hand the result to `Streamer::finish` at a tick boundary.
 pub struct Work {
@@ -24,7 +24,8 @@ pub struct Streamer {
     pub terrain: Arc<Terrain>,
     pub chunks: HashMap<(u8, Coord), Chunk>,
     pub bodies: HashMap<Coord, TileCollision>,
-    pub holes: BTreeMap<Coord, Option<Mesh>>,
+    /// Per mid/far chunk, a bit per near tile that has a detailed mesh over it (bit = z * tiles_per_chunk + x).
+    pub holes: BTreeMap<Coord, i64>,
     pub horizon_cut: BTreeMap<Coord, Vec<u8>>,
     pub edge_wall: StaticBody,
     inflight: HashSet<JobId>,
@@ -135,19 +136,10 @@ impl Streamer {
         }
         let due = self.planner.run_due();
         for (c, cut) in due.holes {
-            let mesh = self.cut(c, &cut);
-            self.holes.insert(c, mesh);
+            self.holes.insert(c, cut.mask);
         }
         for (b, cut) in due.horizon {
             self.horizon_cut.insert(b, cut.cut);
         }
-    }
-
-    fn cut(&self, c: Coord, cut: &HoleCut) -> Option<Mesh> {
-        let s = &self.terrain.settings;
-        let level = if cut.mid { Level::Mid } else { Level::Far };
-        let src = self.chunks.get(&(level as u8, c))?;
-        let stride = src.job.stride;
-        coarse_mesh(&src.arrays, (s.chunk_m / stride) as usize + 1, (s.near_tile_m / stride) as usize, s.tiles_per_chunk() as usize, cut.mask, level.skirt_drop(), &[])
     }
 }

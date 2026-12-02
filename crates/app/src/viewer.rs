@@ -654,10 +654,12 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
     let geo = &inp.geo;
     let mut a = Assets::default();
     let mut levels = BTreeMap::new();
+    let mut first = BTreeMap::new();
     for c in geo.chunks.iter().filter(|c| c.level <= 3) {
-        if levels.contains_key(&c.level) {
-            continue;
-        }
+        first.entry(c.level).or_insert(c);
+    }
+    // Batches draw in this order: near ground first, so the coarser levels underneath fail the depth test before shading.
+    for c in first.into_values() {
         let count = c.vertex.len() / 3;
         let index = geo.indices.get(&c.n).ok_or("a chunk has no index list")?;
         levels.insert(c.level, a.terrain.len());
@@ -1052,23 +1054,33 @@ fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), t
 
 const COORD_BIAS: i64 = 1 << 19;
 
-fn ground_key(level: u8, coord: [i64; 2], stitch: i64) -> u64 {
-    TERRAIN | (level as u64) << 48 | ((stitch & 0xFF) as u64) << 40 | ((coord[0] + COORD_BIAS) as u64 & 0xFFFFF) << 20 | ((coord[1] + COORD_BIAS) as u64 & 0xFFFFF)
+/// `tag` is what makes a changed chunk a new key: a near tile's stitch, a horizon cut's hash, or a coarse chunk's covered tiles.
+fn ground_key(level: u8, coord: [i64; 2], tag: i64) -> u64 {
+    TERRAIN | (level as u64) << 56 | ((tag & 0xFFFF) as u64) << 40 | ((coord[0] + COORD_BIAS) as u64 & 0xFFFFF) << 20 | ((coord[1] + COORD_BIAS) as u64 & 0xFFFFF)
 }
 
 fn ground_of(at: u64) -> (u8, [i64; 2]) {
     let c = |shift: u32| (at >> shift & 0xFFFFF) as i64 - COORD_BIAS;
-    ((at >> 48 & 0x3) as u8, [c(20), c(0)])
+    ((at >> 56 & 0x3) as u8, [c(20), c(0)])
 }
 
+fn ground_tag(at: u64) -> i64 {
+    (at >> 40 & 0xFFFF) as i64
+}
+
+const TILES_PER_CHUNK: usize = (CHUNK_M / NEAR_TILE_M) as usize;
+const ALL_TILES: i64 = (1 << (TILES_PER_CHUNK * TILES_PER_CHUNK)) - 1;
+
 /// The streamer's near, mid and far chunks as live-set keys; a far chunk under a mid one at the same coord is left out, as in the recorded set.
-fn ground_keys(chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk>, horizon_cut: &BTreeMap<[i64; 2], Vec<u8>>, layout: &Layout, cuts: &mut Cuts) -> Keys {
+/// A mid or far chunk wholly under near tiles is left out; one partly under them carries which tiles in its key.
+fn ground_keys(chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk>, horizon_cut: &BTreeMap<[i64; 2], Vec<u8>>, holes: &BTreeMap<[i64; 2], i64>, layout: &Layout, cuts: &mut Cuts) -> Keys {
+    let covered = |level: u8, coord: &[i64; 2]| if level == 1 || level == 2 { holes.get(coord).copied().unwrap_or(0) } else { 0 };
     chunks
         .iter()
-        .filter(|((level, coord), _)| layout.levels.contains_key(&(*level as i64)) && !(*level == 2 && chunks.contains_key(&(1, *coord))))
+        .filter(|((level, coord), _)| layout.levels.contains_key(&(*level as i64)) && !(*level == 2 && chunks.contains_key(&(1, *coord))) && covered(*level, coord) != ALL_TILES)
         .map(|((level, coord), c)| {
             if *level != 3 {
-                return ground_key(*level, *coord, c.stitch);
+                return ground_key(*level, *coord, if *level == 0 { c.stitch } else { covered(*level, coord) });
             }
             let cut = horizon_cut.get(coord).cloned().unwrap_or_default();
             let key = ground_key(3, *coord, cut_tag(&cut) as i64);
@@ -1112,10 +1124,27 @@ fn sink(sunk: &[bool], i: usize) -> f32 {
     if sunk.get(i).copied().unwrap_or(false) { HORIZON_SINK_M } else { 0.0 }
 }
 
+/// Vertices of a coarse chunk whose surrounding cells all lie under near tiles (`mask`, a bit per tile), skirts following their grid vertex.
+/// Cells past the chunk's edge count as covered, so a covered edge hangs no skirt wall up through the near tiles.
+fn covered_vertices(mask: i64, n: usize, cells_per_tile: usize) -> Vec<bool> {
+    if mask == 0 {
+        return Vec::new();
+    }
+    let cell = |x: i64, z: i64| {
+        let last = n as i64 - 2;
+        x < 0 || z < 0 || x > last || z > last || terrain::covered(mask, x as usize, z as usize, cells_per_tile, TILES_PER_CHUNK)
+    };
+    let mut out: Vec<bool> = (0..n * n).map(|i| { let (x, z) = ((i % n) as i64, (i / n) as i64); cell(x - 1, z - 1) && cell(x, z - 1) && cell(x - 1, z) && cell(x, z) }).collect();
+    let skirts: Vec<bool> = terrain::perimeter(n).iter().map(|&v| out[v as usize]).collect();
+    out.extend(skirts);
+    out
+}
+
 fn game_terrain(layout: &Layout, chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk>, cut: Option<&Vec<u8>>, at: u64) -> Option<Want> {
-    let sunk = sunk_vertices(cut);
     let (level, coord) = ground_of(at);
     let c = chunks.get(&(level, coord))?;
+    let n = (CHUNK_M as f64 / c.job.stride).round() as usize + 1;
+    let (sunk, collapse) = if level == 1 || level == 2 { (covered_vertices(ground_tag(at), n, (NEAR_TILE_M as f64 / c.job.stride).round() as usize), true) } else { (sunk_vertices(cut), false) };
     let l = *layout.levels.get(&(level as i64))?;
     let a = &c.arrays;
     if a.verts.len() != layout.vertex_counts[l] {
@@ -1128,9 +1157,15 @@ fn game_terrain(layout: &Layout, chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk
     }
     let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
     let mut out: Vec<[f32; 4]> = Vec::with_capacity(a.verts.len() * 3);
+    // Covered coarse vertices all go to one point under the chunk, so the triangles between them have no area and draw no pixels.
+    let floor = a.verts.iter().map(|v| v[1]).fold(f32::MAX, f32::min) - HORIZON_SINK_M;
     for i in 0..a.verts.len() {
         let (v, uv, uv2) = (a.verts[i], a.uvs[i], a.uv2s[i]);
-        out.push([v[0] - mid[0], v[1] - sink(&sunk, i), v[2] - mid[1], uv[0]]);
+        if collapse && sunk.get(i).copied().unwrap_or(false) {
+            out.push([0.0, floor, 0.0, uv[0]]);
+        } else {
+            out.push([v[0] - mid[0], v[1] - sink(&sunk, i), v[2] - mid[1], uv[0]]);
+        }
         out.push(a.colors[i]);
         out.push([uv[1], uv2[0], uv2[1], 0.0]);
     }
@@ -1208,7 +1243,7 @@ impl World {
         let (sample, row) = (self.nearest_sample(eye), self.tree_row(eye, game.streamer.as_ref().map(|s| &s.terrain.bake)));
         let cell = [(eye[0] / COVER_CELL_M).floor() as i64, (eye[2] / COVER_CELL_M).floor() as i64];
         let mut cuts = Cuts::default();
-        let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &s.horizon_cut, &self.layout, &mut cuts));
+        let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &s.horizon_cut, &s.holes, &self.layout, &mut cuts));
         let mut changes = Vec::new();
         let lines_changed = self.layout.sync_lines(game.level.as_ref().map_or(&[], |l| &l.active[..]));
         if lines_changed || sample != self.sample || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) || game.felled.rev() != self.felled_rev || game.cover.rev() != self.cover_rev || cell != self.cover_cell {
@@ -1530,6 +1565,29 @@ fn match_wheels(mounts: &[[f32; 3]], hardpoints: &[[f32; 3]]) -> Vec<Option<usiz
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn ground_keys_round_trip_level_coord_and_a_16_bit_tag() {
+        let k = ground_key(2, [-7, 12], 0xBEEF);
+        assert_eq!(ground_of(k & !KIND_MASK), (2, [-7, 12]));
+        assert_eq!(ground_tag(k & !KIND_MASK), 0xBEEF);
+        assert_eq!(k & KIND_MASK, TERRAIN);
+    }
+
+    #[test]
+    fn only_vertices_wholly_inside_covered_tiles_collapse() {
+        let (n, per) = (9, 2);
+        assert!(covered_vertices(0, n, per).is_empty());
+        let one = covered_vertices(1, n, per);
+        assert_eq!(one.len(), n * n + terrain::perimeter(n).len());
+        assert!(one[n + 1], "inside the covered tile");
+        assert!(one[0], "the chunk corner: its outside cells count as covered");
+        assert!(!one[2 * n + 2], "the tile's inner corner is shared with uncovered cells");
+        assert!(!one[4 * n + 4]);
+        let skirt_of_corner = n * n;
+        assert!(one[skirt_of_corner], "a skirt follows its grid vertex");
+    }
+
     #[test]
     fn each_drawn_wheel_gets_its_own_physics_wheel_in_any_order() {
         let mounts = [[-0.8, 0.3, -1.3], [0.8, 0.3, -1.3], [-0.8, 0.3, 1.3], [0.8, 0.3, 1.3]];

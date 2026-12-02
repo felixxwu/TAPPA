@@ -6,7 +6,7 @@ pub mod planner;
 mod mesh;
 
 pub use mesh::{
-    coarse_mesh, covered, edge_cell, indices_for, mesh_height, perimeter, stitch_mask, tile_samples, Arrays, Mesh, STITCH_BLEND_M,
+    covered, edge_cell, indices_for, mesh_height, perimeter, stitch_mask, tile_samples, Arrays, Mesh, STITCH_BLEND_M,
 };
 
 use cover::{BIOME_CELL, BIOME_SNOW};

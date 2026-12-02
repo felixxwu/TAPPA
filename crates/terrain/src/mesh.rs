@@ -1,4 +1,4 @@
-//! Mesh-shaped helpers of the ground build: grid indices and skirts, holes cut in coarse meshes, tile samples and the stitch mask.
+//! Mesh-shaped helpers of the ground build: grid indices and skirts, tile samples and the stitch mask.
 
 pub const STITCH_BLEND_M: f64 = 3.0;
 
@@ -66,64 +66,6 @@ pub fn indices_for(n: usize) -> Vec<i32> {
 pub fn covered(mask: i64, cx: usize, cz: usize, cells_per_tile: usize, tpc: usize) -> bool {
     let bit = (cz / cells_per_tile * tpc + cx / cells_per_tile) as u32;
     mask.checked_shr(bit).unwrap_or(0) & 1 == 1
-}
-
-/// A coarse mesh with the covered cells left out and a skirt hung round each hole; `None` when nothing is left to draw.
-/// `cells` (one byte per cell, 1 = covered) replaces `mask` when not empty.
-pub fn coarse_mesh(src: &Arrays, n: usize, cells_per_tile: usize, tpc: usize, mask: i64, drop: f64, cells: &[u8]) -> Option<Mesh> {
-    let mut a = src.clone();
-    let mut idx = indices_for(n);
-    if mask != 0 || !cells.is_empty() {
-        let is_covered = |cx: usize, cz: usize| {
-            if cells.is_empty() {
-                covered(mask, cx, cz, cells_per_tile, tpc)
-            } else {
-                cells[cz * (n - 1) + cx] == 1
-            }
-        };
-        idx = Vec::new();
-        let ni = n as i32;
-        for zi in 0..n - 1 {
-            for xi in 0..n - 1 {
-                if is_covered(xi, zi) {
-                    continue;
-                }
-                let at = (zi * n + xi) as i32;
-                idx.extend([at, at + 1, at + ni, at + 1, at + ni + 1, at + ni]);
-                let edges = [
-                    (xi + 1, zi, xi + 1, zi + 1, xi + 1 < n - 1 && is_covered(xi + 1, zi)),
-                    (xi, zi, xi, zi + 1, xi > 0 && is_covered(xi - 1, zi)),
-                    (xi, zi + 1, xi + 1, zi + 1, zi + 1 < n - 1 && is_covered(xi, zi + 1)),
-                    (xi, zi, xi + 1, zi, zi > 0 && is_covered(xi, zi - 1)),
-                ];
-                for (x0, z0, x1, z1, hang) in edges {
-                    if !hang {
-                        continue;
-                    }
-                    let (t0, t1) = ((z0 * n + x0) as i32, (z1 * n + x1) as i32);
-                    let s0 = a.verts.len() as i32;
-                    for v in [t0 as usize, t1 as usize] {
-                        a.verts.push([a.verts[v][0], a.verts[v][1] - drop as f32, a.verts[v][2]]);
-                        a.colors.push(a.colors[v]);
-                        a.uvs.push(a.uvs[v]);
-                        a.uv2s.push([-1.0, a.uv2s[v][1]]);
-                    }
-                    idx.extend([t0, t1, s0, t1, s0 + 1, s0, t0, s0, t1, t1, s0, s0 + 1]);
-                }
-            }
-        }
-        let perim = perimeter(n);
-        for k in 0..perim.len() {
-            let (t0, t1) = (perim[k], perim[(k + 1) % perim.len()]);
-            let (cx, cz) = edge_cell(n, t0, t1);
-            if is_covered(cx, cz) {
-                continue;
-            }
-            let (s0, s1) = ((n * n + k) as i32, (n * n + (k + 1) % perim.len()) as i32);
-            idx.extend([t0, t1, s0, t1, s1, s0, t0, s0, t1, t1, s0, s1]);
-        }
-    }
-    (!idx.is_empty()).then_some(Mesh { arrays: a, indices: idx })
 }
 
 /// The n x n collision samples of one tile, cut out of an m x m height grid that carries a one-sample border.

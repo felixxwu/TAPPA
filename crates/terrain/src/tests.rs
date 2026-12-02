@@ -86,51 +86,6 @@ fn perimeter_and_indices_have_the_expected_counts() {
 }
 
 #[test]
-fn holes_leave_out_the_covered_cells_and_hang_skirts_round_them() {
-    let n = 9;
-    let src = dummy(n);
-    let whole = coarse_mesh(&src, n, 4, 2, 0, 6.0, &[]).unwrap();
-    let holed = coarse_mesh(&src, n, 4, 2, 1, 6.0, &[]).unwrap();
-    let covered_cells = 16;
-    let skirt_edges = 2 * (n - 1) / 2;
-    let border_edges = 2 * (n - 1) / 2;
-    assert_eq!(holed.indices.len(), whole.indices.len() - covered_cells * 6 + skirt_edges * 12 - border_edges * 12);
-    assert_eq!(holed.arrays.verts.len(), src.verts.len() + skirt_edges * 2);
-    assert_eq!(src.verts.len(), dummy(n).verts.len(), "the source arrays are left alone");
-}
-
-#[test]
-fn hole_skirts_drop_by_the_given_amount_and_draw_flat() {
-    let n = 9;
-    let holed = coarse_mesh(&dummy(n), n, 4, 2, 1, 6.0, &[]).unwrap();
-    let added = &holed.arrays.verts[n * n + perimeter(n).len()..];
-    assert!(added.iter().all(|v| v[1] == -6.0));
-    assert!(holed.arrays.uv2s[n * n + perimeter(n).len()..].iter().all(|u| u[0] == -1.0));
-}
-
-#[test]
-fn a_chunk_fully_under_near_tiles_draws_nothing_not_even_a_border_skirt() {
-    let n = 9;
-    assert!(coarse_mesh(&dummy(n), n, 4, 2, 0b1111, 6.0, &[]).is_none());
-    assert!(coarse_mesh(&dummy(n), n, 4, 2, 0b0111, 6.0, &[]).is_some());
-}
-
-#[test]
-fn a_cell_byte_mask_cuts_like_the_bit_mask() {
-    let n = 9;
-    let mut cells = vec![0u8; (n - 1) * (n - 1)];
-    for z in 0..4 {
-        for x in 0..4 {
-            cells[z * (n - 1) + x] = 1;
-        }
-    }
-    let by_bits = coarse_mesh(&dummy(n), n, 4, 2, 1, 6.0, &[]).unwrap();
-    let by_cells = coarse_mesh(&dummy(n), n, 1, 1, 0, 6.0, &cells).unwrap();
-    assert_eq!(by_bits, by_cells);
-    assert!(coarse_mesh(&dummy(n), n, 1, 1, 0, 6.0, &vec![1u8; (n - 1) * (n - 1)]).is_none());
-}
-
-#[test]
 fn a_built_chunk_has_flat_skirts_hanging_below_its_border() {
     let t = terrain();
     for level in [Level::Near, Level::Mid, Level::Far, Level::Horizon] {
