@@ -66,9 +66,9 @@ free-roam island with a generated-stage harness) are deleted; read them from git
 ## Procedurally generated models (labs)
 
 - **A lab that generates models (`tools/*_lab.html`) must not ship them as exported
-  `.glb` files.** Put the generator in a shared module under `tools/` (like
-  `tools/buildings.js`, `tools/shops.js`) that the lab page AND the bake script both
-  load, and have `tools/bake_buildings.js` generate the model from its seed into the
+  `.glb` files.** Put the generator in the pure crate `crates/models` (like
+  `buildings.rs`, `shops.rs`) that the lab page (through `crates/labs`, `tools/build_labs.sh`) AND the bake both
+  call, and have `cargo run -p models --release --bin bake_buildings` generate the model from its seed into the
   level's `.buildings.bin`: one material, the shared atlas
   (`tools/levels/buildings_atlas.png`), colour in vertex colours, see-through parts as
   alpha-cut atlas cells. `LevelBuildings` then draws it in the merged mesh (or, if it
@@ -76,7 +76,7 @@ free-roam island with a generated-stage harness) are deleted; read them from git
   material). Why: a `GLTFExporter` export turns every part into its own mesh and every
   colour into its own material — the shops were 240–390 meshes and ~100 materials
   each, about 3,300 draw calls, the game's worst frame-time spikes on web. See
-  `tools/shops.js` / `tools/start_lines.js` and `features/shop-lab.md` for the pattern.
+  `crates/models/src/shops.rs` / `start_lines.rs` and `features/shop-lab.md` for the pattern.
 
 ## Shipped images
 

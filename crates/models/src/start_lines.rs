@@ -1,0 +1,374 @@
+//! Seeded rally stage starts (arch, start control, gazebos, tape, sponsor adverts), flattened into the one mesh the game draws;
+//! port of the old `tools/start_lines.js`. The road runs along z and cars leave towards -z. Signs are flat colour plus a text marker.
+
+use crate::prims::*;
+use crate::{Mesh, Rng};
+use std::f64::consts::PI;
+
+/// The seeds the game bakes (road 7 m wide, 50 m zone); each rally end draws one of these.
+pub const SEEDS: [u32; 5] = [5, 8, 12, 15, 21];
+pub const WIDTH: f64 = 7.0;
+pub const LEN: f64 = 50.0;
+
+const SPONSORS: [&str; 12] = ["Severn Motors", "Clywedog Tyres", "Mid-Wales Fuels", "Dylife Quarry", "Cwm Coffee", "Gethin Autos", "Valley Radio", "Hafren Hire", "Draig Oils", "Kite Brakes", "Llyn Water", "Maesnant Tuning"];
+const BRANDS: [[&str; 3]; 10] = [
+    ["#c8302a", "#fff", "#f0c419"], ["#0f2a5a", "#fff", "#e83a2a"], ["#f0c419", "#111", "#c8302a"], ["#111", "#f0c419", "#fff"], ["#1f6a3a", "#fff", "#e8e4dc"],
+    ["#fff", "#0f2a5a", "#2a9ad8"], ["#e06a1a", "#fff", "#111"], ["#2a9ad8", "#fff", "#0f2a5a"], ["#5b2a78", "#fff", "#f0c419"], ["#e8e4dc", "#7a2f2f", "#1f6a3a"],
+];
+const FONTS: [&str; 5] = ["italic 900 {}px Arial Black, sans-serif", "900 {}px Impact, sans-serif", "bold {}px Georgia, serif", "italic bold {}px sans-serif", "bold {}px Courier New, monospace"];
+const TAGS: [&str; 6] = ["Official Partner", "Since 1974", "Proud to support rallying", "Llanidloes", "Fuel for the stages", "Made in Wales"];
+const EMBLEMS: [&str; 7] = ["roundel", "chevrons", "tyre", "flame", "peak", "star", "none"];
+const CANOPY: [&str; 7] = ["#c8302a", "#2a5aa8", "#e8e4dc", "#1f6a3a", "#e0b030", "#1e1e22", "#e06a1a"];
+const EVENTS: [&str; 5] = ["Hafren Rally", "Severn Stages", "Cambrian Rally", "Plynlimon Stages", "Clywedog Sprint"];
+
+/// A sponsor's advert identity, seeded once; the lab draws it onto a canvas, the game only needs the name and colours.
+#[derive(Clone, Debug)]
+pub struct Sponsor {
+    pub name: String,
+    pub bg: String,
+    pub fg: String,
+    pub ac: String,
+    pub font: String,
+    pub emblem: String,
+    pub back: String,
+    pub tag: String,
+    pub caps: bool,
+}
+
+fn make_sponsor(name: &str, r: &mut Rng) -> Sponsor {
+    let [bg, fg, ac] = *pick(r, &BRANDS);
+    let font = *pick(r, &FONTS);
+    let emblem = *pick(r, &EMBLEMS);
+    let back = *pick(r, &["plain", "stripe", "split", "fade"]);
+    let tag = *pick(r, &TAGS);
+    let caps = r.next() < 0.5;
+    Sponsor { name: name.into(), bg: bg.into(), fg: fg.into(), ac: ac.into(), font: font.into(), emblem: emblem.into(), back: back.into(), tag: tag.into(), caps }
+}
+
+/// A sign face: a flat colour, with the text (and its colour) the game draws on it.
+struct Face<'a> {
+    flat: &'a str,
+    text: Option<(&'a str, &'a str)>,
+}
+
+fn plane(s: &mut Scene, g: &M4, w: f64, h: f64, f: &Face, x: f64, y: f64, z: f64, ry: f64) {
+    let m = group(g, x, y, z, ry);
+    s.emit(&plane_geo(w, h), &m, &[f.flat], None);
+    if let Some((text, fg)) = f.text {
+        s.mark(&mul(&m, &compose([0.0, 0.0, 0.003], [0.0; 3], 1.0)), text, fg, w * 0.9, h * 0.6);
+    }
+}
+
+/// A sign readable from both faces: two planes back to back.
+fn sign2(s: &mut Scene, g: &M4, w: f64, h: f64, f: &Face, x: f64, y: f64, z: f64, ry: f64) {
+    plane(s, g, w, h, f, x, y, z + 0.01, ry);
+    plane(s, g, w, h, f, x, y, z - 0.01, ry + PI);
+}
+
+fn bx(s: &mut Scene, g: &M4, w: f64, h: f64, d: f64, x: f64, y: f64, z: f64, c: &str) {
+    s.bx(g, (w, h, d), (x, y, z), c);
+}
+fn cy(s: &mut Scene, g: &M4, r: f64, h: f64, x: f64, y: f64, z: f64, c: &str, seg: usize) {
+    s.cyl(g, r, h, (x, y, z), c, seg, [0.0; 3]);
+}
+
+enum Ad<'a> {
+    None,
+    Text(&'a str),
+    Sponsor(&'a Sponsor),
+}
+
+/// A pop-up gazebo whose open front (+z) faces the road, with a sponsor name on the front valance.
+fn gazebo(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, r: &mut Rng, col: &str, ad: Ad, size: f64) {
+    let t = group(g, x, 0.0, z, ry);
+    let (h, hs) = (2.1, size / 2.0);
+    for sx in [-1.0, 1.0] {
+        for sz in [-1.0, 1.0] {
+            cy(s, &t, 0.03, h, sx * (hs - 0.05), h / 2.0, sz * (hs - 0.05), "#bbb", 5);
+        }
+    }
+    for sd in [-1.0, 1.0] {
+        bx(s, &t, size, 0.28, 0.02, 0.0, h - 0.12, sd * hs, col);
+        bx(s, &t, 0.02, 0.28, size, sd * hs, h - 0.12, 0.0, col);
+    }
+    s.emit(&cylinder_geo(0.0, hs * 2f64.sqrt(), 0.8, 4), &mul(&t, &compose([0.0, h + 0.4, 0.0], [0.0, PI / 4.0, 0.0], 1.0)), &[col], None);
+    if r.next() < 0.5 {
+        bx(s, &t, size, h, 0.02, 0.0, h / 2.0, -hs, &shade(col, 0.85));
+    }
+    match ad {
+        Ad::Text(text) => {
+            let fg = if col == "#e8e4dc" || col == "#e0b030" { "#111" } else { "#fff" };
+            plane(s, &t, size * 0.9, 0.24, &Face { flat: col, text: Some((text, fg)) }, 0.0, h - 0.12, hs + 0.015, 0.0);
+        }
+        Ad::Sponsor(a) => plane(s, &t, size * 0.96, 0.26, &Face { flat: &a.bg, text: Some((&a.name, &a.fg)) }, 0.0, h - 0.12, hs + 0.015, 0.0),
+        Ad::None => {}
+    }
+    if r.next() < 0.7 {
+        bx(s, &t, 1.8, 0.05, 0.7, 0.0, 0.75, hs - 0.6, "#ddd");
+        for sx in [-0.8, 0.8] {
+            bx(s, &t, 0.04, 0.73, 0.6, sx, 0.37, hs - 0.6, "#888");
+        }
+    }
+}
+
+/// The start-line arch spanning the road, with the event banner hung from it.
+fn arch(s: &mut Scene, g: &M4, kind: &str, span: f64, r: &mut Rng, text: &str, col: &str) {
+    if kind == "none" {
+        return;
+    }
+    if kind == "inflatable" {
+        let rad = span / 2.0;
+        s.emit(&torus_geo(rad, 0.55, 8, 24, PI), &mul(g, &compose([0.0, 0.3, 0.0], [0.0; 3], 1.0)), &[col], None);
+        sign2(s, g, (span * 0.7).min(9.0), 1.0, &Face { flat: "#fff", text: Some((text, "#111")) }, 0.0, rad * 0.82, 0.0, 0.0);
+        return;
+    }
+    let h = 4.6 + r.next() * 0.8;
+    let (q, c) = (0.15, "#c8ccd0");
+    for sd in [-1.0, 1.0] {
+        for dx in [-q, q] {
+            for dz in [-q, q] {
+                cy(s, g, 0.03, h, sd * span / 2.0 + dx, h / 2.0, dz, c, 5);
+            }
+        }
+        let mut y = 0.3;
+        while y < h {
+            bx(s, g, 2.0 * q, 0.03, 0.03, sd * span / 2.0, y, q, c);
+            bx(s, g, 2.0 * q, 0.03, 0.03, sd * span / 2.0, y, -q, c);
+            y += 0.5;
+        }
+        bx(s, g, 0.6, 0.06, 0.6, sd * span / 2.0, 0.03, 0.0, "#555");
+    }
+    for dy in [-q, q] {
+        for dz in [-q, q] {
+            bx(s, g, span + 2.0 * q, 0.06, 0.06, 0.0, h + dy, dz, c);
+        }
+    }
+    let mut x = -span / 2.0;
+    while x < span / 2.0 {
+        bx(s, g, 0.03, 2.0 * q, 0.03, x, h, q, c);
+        bx(s, g, 0.03, 2.0 * q, 0.03, x, h, -q, c);
+        x += 0.5;
+    }
+    sign2(s, g, span * 0.8, 1.1, &Face { flat: col, text: Some((text, "#fff")) }, 0.0, h - 0.85, 0.0, 0.0);
+}
+
+/// A post-mounted square board; time-control boards are plain colour, others carry text.
+fn board(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, f: &Face, size: f64) {
+    let h = 1.6;
+    cy(s, g, 0.04, h, x, h / 2.0, z, "#444", 6);
+    s.bxr(g, (size + 0.04, size + 0.04, 0.03), (x, h + size / 2.0 - 0.1, z - 0.02 * ry.cos()), "#222", [0.0, ry, 0.0]);
+    plane(s, g, size, size, f, x + 0.005 * ry.sin(), h + size / 2.0 - 0.1, z + 0.005 * ry.cos(), ry);
+}
+
+/// The start clock and start lights stand at the roadside facing the arriving car (+z).
+fn start_clock(s: &mut Scene, g: &M4, x: f64, z: f64) {
+    for dx in [-0.35, 0.35] {
+        cy(s, g, 0.04, 1.6, x + dx, 0.8, z, "#333", 6);
+    }
+    bx(s, g, 1.3, 0.7, 0.2, x, 1.9, z, "#111");
+    plane(s, g, 1.2, 0.5, &Face { flat: "#111", text: Some(("00:30", "#ff3020")) }, x, 1.9, z + 0.105, 0.0);
+    for (i, col) in ["#e02020", "#e02020", "#e0c020", "#20c040"].iter().enumerate() {
+        s.cyl(g, 0.08, 0.06, (x - 0.45 + i as f64 * 0.3, 2.45, z + 0.1), col, 10, [PI / 2.0, 0.0, 0.0]);
+    }
+    bx(s, g, 1.4, 0.3, 0.15, x, 2.45, z, "#222");
+}
+
+fn cone(s: &mut Scene, g: &M4, x: f64, z: f64) {
+    s.emit(&cylinder_geo(0.0, 0.18, 0.7, 8), &mul(g, &compose([x, 0.35, z], [0.0; 3], 1.0)), &["#ee6a12"], None);
+    cy(s, g, 0.11, 0.1, x, 0.4, z, "#eee", 8);
+}
+
+/// A feather flag: pole plus a tall banner curving off it.
+fn flag(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, col: &str) {
+    let t = group(g, x, 0.0, z, ry);
+    cy(s, &t, 0.025, 3.4, 0.0, 1.7, 0.0, "#ccc", 5);
+    let mut o = Outline::default();
+    o.line_to(0.0, 0.6);
+    o.line_to(0.6, 0.7);
+    o.quad_to(0.75, 2.8, 0.0, 3.35);
+    o.close();
+    s.emit(&shape_geo(o), &t, &[col], None);
+}
+
+/// Red and white tape strung between stakes along the crowd line, from z0 to z1 at x.
+fn tape(s: &mut Scene, g: &M4, x: f64, z0: f64, z1: f64) {
+    let n = (1.0f64).max(js_round((z1 - z0) / 3.0)) as usize;
+    let step = (z1 - z0) / n as f64;
+    for i in 0..=n {
+        cy(s, g, 0.025, 1.0, x, 0.5, z0 + i as f64 * step, "#ddd", 5);
+    }
+    for i in 0..n * 3 {
+        bx(s, g, 0.01, 0.06, step / 3.0, x, 0.92, z0 + (i as f64 + 0.5) * step / 3.0, if i % 2 == 1 { "#eee" } else { "#d02020" });
+    }
+}
+
+/// A wire-mesh site fence panel with a sponsor banner on its face.
+fn banner(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, ad: &Sponsor) {
+    let t = group(g, x, 0.0, z, ry);
+    for sx in [-1.15, 1.15] {
+        bx(s, &t, 0.05, 2.0, 0.05, sx, 1.0, 0.0, "#999");
+        bx(s, &t, 0.5, 0.12, 0.25, sx, 0.06, 0.0, "#333");
+    }
+    bx(s, &t, 2.3, 0.05, 0.05, 0.0, 1.97, 0.0, "#999");
+    plane(s, &t, 2.2, 0.8, &Face { flat: &ad.bg, text: Some((&ad.name, &ad.fg)) }, 0.0, 1.3, 0.03, 0.0);
+}
+
+fn portaloo(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, col: &str) {
+    let t = group(g, x, 0.0, z, ry);
+    bx(s, &t, 1.1, 2.2, 1.1, 0.0, 1.1, 0.0, col);
+    bx(s, &t, 1.2, 0.1, 1.2, 0.0, 2.25, 0.0, &shade(col, 0.8));
+    bx(s, &t, 0.8, 1.9, 0.02, 0.0, 1.0, 0.56, &shade(col, 0.9));
+}
+
+#[derive(Default)]
+pub struct Options {
+    pub width: f64,
+    pub len: f64,
+    /// "truss", "inflatable", "none", or empty to pick from the seed.
+    pub arch: String,
+    /// Banner text; empty picks one from the seed.
+    pub event: String,
+}
+
+pub struct StartLine {
+    pub mesh: Mesh,
+    pub texts: Vec<Text>,
+    pub event: String,
+    pub arch: String,
+    pub control_left: bool,
+    pub gazebos: usize,
+    pub ads: Vec<Sponsor>,
+    /// How far from the road's centre the dressing reaches.
+    pub outer: f64,
+}
+
+/// One start line at the origin, cars leaving towards -z.
+pub fn build(seed: u32, o: &Options) -> StartLine {
+    let event = if o.event.is_empty() { (*pick(&mut Rng::new(seed.wrapping_add(7)), &EVENTS)).to_uppercase() } else { o.event.to_uppercase() };
+    let mut r = Rng::new(seed);
+    let mut s = Scene::default();
+    let g = IDENTITY;
+    let (w, l, edge) = (o.width, o.len, o.width / 2.0);
+    let mut pool: Vec<&str> = SPONSORS.to_vec();
+    shuf(&mut r, &mut pool);
+    let ads: Vec<Sponsor> = pool.iter().take(5).map(|n| make_sponsor(n, &mut r)).collect();
+    let arch_kind = if o.arch.is_empty() { (*pick(&mut r, &["truss", "truss", "inflatable"])).to_string() } else { o.arch.clone() };
+    let brand = *pick(&mut r, &CANOPY);
+    let tape_off = 0.8 + r.next() * 0.4;
+    let crowd_band = 2.2;
+    let back = edge + tape_off + crowd_band;
+    let cs = if r.next() < 0.5 { -1.0 } else { 1.0 };
+    let (ctl_lo, ctl_hi) = (-4.0, 12.0);
+
+    arch(&mut s, &g, &arch_kind, w + 1.6, &mut r, &event, brand);
+    for sd in [-1.0, 1.0] {
+        s.bxr(&g, (1.2, 0.5, 0.48), (sd * (edge + 1.3), 0.25, 0.75), "#c8a858", [0.0, PI / 2.0, 0.0]);
+        s.bxr(&g, (1.2, 0.5, 0.48), (sd * (edge + 1.3), 0.25, -0.75), "#c8a858", [0.0, PI / 2.0, 0.0]);
+        s.bxr(&g, (1.2, 0.5, 0.48), (sd * (edge + 1.3), 0.75, 0.0), "#c8a858", [0.0, PI / 2.0, 0.0]);
+    }
+
+    start_clock(&mut s, &g, cs * (edge + 0.9), 1.9);
+    gazebo(&mut s, &g, cs * (edge + 2.0), 5.0, -cs * PI / 2.0, &mut r, brand, Ad::Text("START CONTROL"), 3.0);
+    board(&mut s, &g, cs * (edge + 0.5), l * 0.35, 0.0, &Face { flat: "#f0c419", text: None }, 0.7);
+    board(&mut s, &g, cs * (edge + 0.5), 3.0, 0.0, &Face { flat: "#d02020", text: None }, 0.7);
+    board(&mut s, &g, cs * (edge + 0.5), -l * 0.3, 0.0, &Face { flat: "#d8ccb0", text: None }, 0.7);
+    let ss = format!("SS{}", 1 + (r.next() * 9.0).floor() as i32);
+    board(&mut s, &g, -cs * (edge + 0.5), 6.0, 0.0, &Face { flat: "#fff", text: Some((&ss, "#111")) }, 0.8);
+    let mut z = 1.5;
+    while z < 9.0 {
+        cone(&mut s, &g, cs * (edge + 0.25), z);
+        z += 2.5;
+    }
+
+    let bz = 12.0;
+    let nb = (bz * 2.0 / 2.4f64).floor() as usize;
+    for i in 0..nb {
+        let ad = pick(&mut r, &ads);
+        banner(&mut s, &g, -cs * (edge + tape_off), -bz + 1.2 + i as f64 * 2.4, cs * PI / 2.0, ad);
+    }
+    for sd in [-1.0, 1.0] {
+        let x = sd * (edge + tape_off);
+        let skip = if sd == cs { [ctl_lo, ctl_hi] } else { [-bz, bz] };
+        tape(&mut s, &g, x, -l / 2.0, skip[0]);
+        tape(&mut s, &g, x, skip[1], l / 2.0);
+    }
+    let mut i = 0.0;
+    while i < 2.0 + r.next() * 3.0 {
+        let sd = if r.next() < 0.5 { -1.0 } else { 1.0 };
+        let fz = (r.next() - 0.3) * l * 0.4;
+        let ry = r.next() * 6.0;
+        let col = *pick(&mut r, &CANOPY);
+        flag(&mut s, &g, sd * (edge + tape_off - 0.3), fz, ry, col);
+        i += 1.0;
+    }
+
+    let ps = if r.next() < 0.5 { -1.0 } else { 1.0 };
+    let pz = (if r.next() < 0.5 { -1.0 } else { 1.0 }) * l * 0.4;
+    let lc = *pick(&mut r, &["#2a5aa8", "#1f6a3a", "#2a8a9a"]);
+    let n_loo = 2 + (r.next() * 3.0).floor() as usize;
+    for i in 0..n_loo {
+        portaloo(&mut s, &g, ps * (back + 0.6), pz + i as f64 * 1.3, -ps * PI / 2.0, lc);
+    }
+    let mut n_gaz = 0;
+    let mut outer = back + 1.2;
+    for sd in [-1.0, 1.0] {
+        let mut z = -l / 2.0 + 2.0;
+        while z < l / 2.0 - 2.0 {
+            'body: {
+                if sd == cs && z > ctl_lo - 3.0 && z < ctl_hi + 1.0 {
+                    break 'body;
+                }
+                if sd == ps && z > pz - 3.0 && z < pz + n_loo as f64 * 1.3 + 1.5 {
+                    break 'body;
+                }
+                if r.next() < 0.45 {
+                    break 'body;
+                }
+                let big = r.next() < 0.25;
+                let size = if big { 4.0 } else { 3.0 };
+                let gx = sd * (back + size / 2.0 + r.next() * 0.3);
+                let col = *pick(&mut r, &CANOPY);
+                let ad = if r.next() < 0.7 { Ad::Sponsor(pick(&mut r, &ads)) } else { Ad::None };
+                gazebo(&mut s, &g, gx, z, -sd * PI / 2.0, &mut r, col, ad, size);
+                n_gaz += 1;
+                if big {
+                    z += 1.0;
+                }
+                outer = outer.max(back + size + 0.3);
+            }
+            z += 3.6 + r.next() * 6.0;
+        }
+    }
+    s.finish_texts();
+    StartLine { mesh: s.mesh, texts: s.texts, event, arch: arch_kind, control_left: cs < 0.0, gazebos: n_gaz + 1, ads, outer }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opts() -> Options {
+        Options { width: WIDTH, len: LEN, ..Options::default() }
+    }
+
+    #[test]
+    fn same_seed_same_start_line() {
+        assert_eq!(build(5, &opts()).mesh.pos, build(5, &opts()).mesh.pos);
+    }
+
+    #[test]
+    fn every_baked_seed_has_labels_and_five_sponsors() {
+        for seed in SEEDS {
+            let b = build(seed, &opts());
+            assert!(b.mesh.tris() > 100);
+            assert_eq!(b.ads.len(), 5);
+            assert!(b.texts.iter().any(|t| t.text == b.event));
+        }
+    }
+
+    #[test]
+    fn a_chosen_arch_and_event_are_kept() {
+        let b = build(5, &Options { arch: "inflatable".into(), event: "my rally".into(), ..opts() });
+        assert_eq!((b.arch.as_str(), b.event.as_str()), ("inflatable", "MY RALLY"));
+    }
+}

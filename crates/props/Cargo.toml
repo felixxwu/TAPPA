@@ -1,0 +1,10 @@
+[package]
+name = "props"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+bytemuck = { version = "=1.22.0", features = ["derive"] }
+glam = "=0.30.0"
+gdcompat = { path = "../gdcompat" }

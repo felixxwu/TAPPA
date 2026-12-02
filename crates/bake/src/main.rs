@@ -3,11 +3,11 @@
 
 mod build;
 mod compare;
-mod ground;
 mod key;
 mod ui_palette;
 mod visibility;
 
+use bake::ground;
 use std::path::{Path, PathBuf};
 
 fn project_root(save: &Path) -> PathBuf {

@@ -1,5 +1,6 @@
 //! The in-game UI on the native frame: HUD, pause menu and loading page painted as quads over the scene, steered by keyboard and gamepad.
 
+use std::collections::VecDeque;
 use game::hud::banner::Banner;
 use game::hud::chrome;
 use game::hud::dial;
@@ -163,6 +164,11 @@ struct Perf {
     worst: f32,
     feed: PerfFeed,
     text: String,
+    /// Each recent frame's working time in ms, oldest first, for the histogram.
+    busy: VecDeque<f32>,
+    /// Memory in use in MB, one value a second, oldest first.
+    memory: VecDeque<f32>,
+    memory_s: f32,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
@@ -184,8 +190,49 @@ struct PerfFeed {
 
 impl Perf {
     const REFRESH_S: f32 = 0.25;
+    const BARS: usize = 240;
+    const PX_PER_MS: f32 = 2.0;
+    const BAR_MAX_PX: f32 = 80.0;
+
+    const MEMORY_EVERY_S: f32 = 1.0;
+
+    fn push(history: &mut VecDeque<f32>, value: f32) {
+        if history.len() == Self::BARS {
+            history.pop_front();
+        }
+        history.push_back(value);
+    }
+
+    fn push_busy(&mut self, ms: f32) {
+        Self::push(&mut self.busy, ms);
+    }
+
+    fn sample_memory(&mut self, dt: f32) {
+        self.memory_s -= dt;
+        if self.memory_s > 0.0 {
+            return;
+        }
+        self.memory_s = Self::MEMORY_EVERY_S;
+        if let Some(bytes) = platform::memory::used_bytes() {
+            Self::push(&mut self.memory, bytes as f32 / 1e6);
+        }
+    }
+
+    /// Pixels per MB: the history's peak reaches the top of its box.
+    fn memory_scale(&self) -> f32 {
+        Self::BAR_MAX_PX / self.memory.iter().fold(1.0, |a: f32, b| a.max(*b))
+    }
+
+    /// One pixel-wide bar per value, standing on the bottom of the box whose top-left corner is `(x, y)`.
+    fn bars(history: &VecDeque<f32>, px_per_unit: f32, x: f32, y: f32) -> impl Iterator<Item = Rect> + '_ {
+        history.iter().enumerate().map(move |(i, v)| {
+            let h = (v * px_per_unit).round().clamp(1.0, Self::BAR_MAX_PX);
+            Rect::new(x + i as f32, y + Self::BAR_MAX_PX - h, 1.0, h)
+        })
+    }
 
     fn tick(&mut self, dt: f32) {
+        self.sample_memory(dt);
         if self.page == PerfPage::Off {
             return;
         }
@@ -207,7 +254,7 @@ impl Perf {
             PerfPage::Stats => PerfPage::Adaptive,
             PerfPage::Adaptive => PerfPage::Off,
         };
-        *self = Perf { page, ..Perf::default() };
+        *self = Perf { page, busy: std::mem::take(&mut self.busy), memory: std::mem::take(&mut self.memory), memory_s: self.memory_s, ..Perf::default() };
     }
 }
 
@@ -296,6 +343,11 @@ impl Shell {
     pub fn feed_perf(&mut self, gpu: Option<FrameStats>, building: Option<usize>, (trees_packed, cover_tiles): (usize, usize)) {
         let gpu = gpu.or(self.perf.feed.gpu);
         self.perf.feed = PerfFeed { gpu, building, trees_packed, cover_tiles };
+    }
+
+    /// Hands the histogram one frame's working time, not counting the wait for the screen.
+    pub fn feed_busy(&mut self, ms: f32) {
+        self.perf.push_busy(ms);
     }
 
     pub fn screen(&self) -> Screen {
@@ -1078,6 +1130,18 @@ impl Shell {
             for (i, line) in self.perf.text.lines().enumerate() {
                 self.list.shadowed_text(&self.font, line, 4.0, 4.0 + i as f32 * step, 1, ui::theme::GREEN);
             }
+            let mut top = (8.0 + self.perf.text.lines().count() as f32 * step).round();
+            let label = self.perf.memory.back().map(|mb| format!("memory {mb:.0} MB"));
+            for (history, scale, label) in [(&self.perf.busy, Perf::PX_PER_MS, None), (&self.perf.memory, self.perf.memory_scale(), label)] {
+                self.list.solid(Rect::new(4.0, top, Perf::BARS as f32, Perf::BAR_MAX_PX), [0.0, 0.0, 0.0, 0.6]);
+                for bar in Perf::bars(history, scale, 4.0, top) {
+                    self.list.solid(bar, ui::theme::GREEN);
+                }
+                top += Perf::BAR_MAX_PX + 4.0;
+                if let Some(label) = label {
+                    self.list.shadowed_text(&self.font, &label, 4.0, top, 1, ui::theme::GREEN);
+                }
+            }
         }
         if let Some(live) = &mut self.live {
             if let Some((rgba, d)) = live.image.take() {
@@ -1364,6 +1428,35 @@ mod tests {
             seen.push(p.page);
         }
         assert_eq!(seen, [PerfPage::Stats, PerfPage::Adaptive, PerfPage::Off, PerfPage::Stats]);
+    }
+
+    #[test]
+    fn busy_bars_hold_one_pixel_per_frame_drop_the_oldest_and_grow_with_the_time() {
+        let mut p = Perf::default();
+        for i in 0..Perf::BARS + 5 {
+            p.push_busy(if i == Perf::BARS + 4 { 10.0 } else { 1.0 });
+        }
+        let bars: Vec<Rect> = Perf::bars(&p.busy, 1.0, 0.0, 0.0).collect();
+        assert_eq!(bars.len(), Perf::BARS);
+        assert!(bars.iter().enumerate().all(|(i, b)| b.x == i as f32 && b.w == 1.0 && b.y + b.h == Perf::BAR_MAX_PX));
+        assert!(bars[Perf::BARS - 1].h > bars[0].h);
+        p.push_busy(1e6);
+        assert_eq!(Perf::bars(&p.busy, 1.0, 0.0, 0.0).last().unwrap().h, Perf::BAR_MAX_PX);
+        p.cycle();
+        assert_eq!(p.busy.len(), Perf::BARS, "changing page keeps the history");
+    }
+
+    #[test]
+    fn memory_is_sampled_once_per_interval_and_its_peak_fills_the_box() {
+        let mut p = Perf::default();
+        p.sample_memory(0.0);
+        p.sample_memory(Perf::MEMORY_EVERY_S * 0.5);
+        assert_eq!(p.memory.len(), 1);
+        p.sample_memory(Perf::MEMORY_EVERY_S);
+        assert_eq!(p.memory.len(), 2);
+        p.memory = [10.0, 40.0].into();
+        let bars: Vec<Rect> = Perf::bars(&p.memory, p.memory_scale(), 0.0, 0.0).collect();
+        assert!(bars[0].h < bars[1].h && bars[1].h == Perf::BAR_MAX_PX);
     }
 
     #[test]

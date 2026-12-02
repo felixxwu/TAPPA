@@ -113,6 +113,8 @@ pub struct Ground {
     pub roads: Roads,
     patch_h: Vec<f32>,
     junctions: Vec<[f32; 3]>,
+    /// Index of the spline segment (node i to i+1 of its chain) each road sample lies on.
+    pub seg: Vec<i32>,
     jcell: f64,
     jbuckets: HashMap<i64, Vec<usize>>,
 }
@@ -211,6 +213,7 @@ struct Samples {
     sa: Vec<f32>,
     sc: Vec<i32>,
     st: Vec<f32>,
+    seg: Vec<i32>,
 }
 
 impl Samples {
@@ -282,6 +285,16 @@ impl Samples {
 }
 
 impl Ground {
+    /// Each gravel patch's level.
+    pub fn patch_heights(&self) -> &[f32] {
+        &self.patch_h
+    }
+
+    /// Where roads meet: (x, z, half-width).
+    pub fn junctions(&self) -> &[[f32; 3]] {
+        &self.junctions
+    }
+
     fn near_junctions(&self, x: f64, z: f64) -> Vec<usize> {
         let (gx, gz) = (cellf(x, self.jcell), cellf(z, self.jcell));
         let mut out = Vec::new();
@@ -322,6 +335,11 @@ impl Ground {
     }
 
     pub fn ground(&self, x: f64, z: f64) -> f64 {
+        self.ground_near(x, z).0
+    }
+
+    /// The ground height, and `Roads::nearest` at the same point.
+    pub fn ground_near(&self, x: f64, z: f64) -> (f64, [f32; 4]) {
         let mut h = self.terrain.natural(x, z);
         let near = self.roads.nearest(x, z);
         if near[0] != f32::INFINITY {
@@ -333,14 +351,14 @@ impl Ground {
             let top = self.patch_h[p[1] as usize] as f64 - 0.05;
             h = top + (h - top) * smoothstep(*FLAT_MARGIN, *FLAT_MARGIN + PATCH_FALLOFF, p[0] as f64);
         }
-        h
+        (h, near)
     }
 
     /// LevelData._build_road: each chain's Hermite spline, smoothed level, bend flattening, junction and patch levelling.
     pub fn build(terrain: Terrain, all: &[Chain], patches: Vec<Vec<[f32; 2]>>) -> Ground {
         let cs: Vec<&Chain> = all.iter().filter(|c| c.len() >= 2).collect();
         let junctions = find_junctions(&cs);
-        let mut s = Samples { sx: vec![], sz: vec![], sw: vec![], sh: vec![], sa: vec![], sc: vec![], st: vec![] };
+        let mut s = Samples { sx: vec![], sz: vec![], sw: vec![], sh: vec![], sa: vec![], sc: vec![], st: vec![], seg: vec![] };
         for (ci, road) in cs.iter().enumerate() {
             let first = s.sx.len();
             for i in 0..road.len() - 1 {
@@ -369,6 +387,7 @@ impl Ground {
                     s.st.push(lerpf(p1.tarmac as i32 as f64, p2.tarmac as i32 as f64, t) as f32);
                     s.sh.push(terrain.natural(x, z) as f32);
                     s.sc.push(ci as i32);
+                    s.seg.push(i as i32);
                 }
             }
             for _ in 0..3 {
@@ -390,7 +409,7 @@ impl Ground {
         for (ji, j) in junctions.iter().enumerate() {
             jbuckets.entry(key(cellf(j[0] as f64, jcell), cellf(j[1] as f64, jcell))).or_default().push(ji);
         }
-        let mut g = Ground { terrain, roads: Roads::default(), patch_h: vec![], junctions, jcell, jbuckets };
+        let mut g = Ground { terrain, roads: Roads::default(), patch_h: vec![], junctions, seg: vec![], jcell, jbuckets };
         let level_at = g.junction_levels(&s);
         for i in 0..s.sx.len() {
             let (mut best, mut best_d) = (None, JUNCTION_BLEND);
@@ -406,6 +425,7 @@ impl Ground {
             }
         }
         g.level_patches(&mut s, &patches);
+        g.seg = std::mem::take(&mut s.seg);
         g.roads = Roads::new(s.sx, s.sz, s.sw, s.sh, s.sa, s.sc, s.st, patches);
         g
     }

@@ -30,13 +30,14 @@
   <select id="arch"><option value="">Auto (by seed)</option><option value="truss">Aluminium truss</option><option value="inflatable">Inflatable</option><option value="none">None</option></select>
   <div id="stats"></div>
   <div id="ads"></div>
-  <div class="hint">Drag to orbit, scroll to zoom, right-drag to pan. The road runs along z with the start line at the origin; cars drive towards −z. The road and grass are not baked, only the dressing around them. The game bakes seeds from StartLines.SEEDS (tools/bake_buildings.js).</div>
+  <div class="hint">Drag to orbit, scroll to zoom, right-drag to pan. The road runs along z with the start line at the origin; cars drive towards −z. The road and grass are not baked, only the dressing around them. The game bakes the seeds in crates/models start_lines.rs SEEDS.</div>
 </div>
 <div id="wrap"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="start_lines.js"></script>
+<script src="../build/labs/labs.js"></script>
+<script src="scenery.js"></script>
 <script>
 // Preview page that generates a rally stage start (arch, start control, gazebos, tape, sponsor adverts) around a road of a given width.
 const $ = id => document.getElementById(id);
@@ -53,6 +54,32 @@ ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; scene.add(ground);
 
 const box = (g, w, h, d, x, y, z, c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: c })); m.position.set(x, y, z); g.add(m); return m; };
 
+// The sponsor adverts, painted from the colours, font, emblem and tag the model seeds; the game and this page's 3D signs only use the name and colour.
+const shadeHex = (c, k) => "#" + new THREE.Color(c).multiplyScalar(k).getHexString();
+function drawAd(x, a, w, h) {
+  x.fillStyle = a.bg; x.fillRect(0, 0, w, h);
+  if (a.back === "stripe") { x.fillStyle = a.ac; x.beginPath(); x.moveTo(w * 0.62, 0); x.lineTo(w * 0.72, 0); x.lineTo(w * 0.6, h); x.lineTo(w * 0.5, h); x.fill(); }
+  else if (a.back === "split") { x.fillStyle = a.ac; x.fillRect(0, h * 0.82, w, h * 0.18); }
+  else if (a.back === "fade") { const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, a.bg); g.addColorStop(1, shadeHex(a.bg, 0.55)); x.fillStyle = g; x.fillRect(0, 0, w, h); }
+  let tx = 0.06 * h;
+  if (a.emblem !== "none") { drawEmblem(x, a.emblem, h * 0.5, h * 0.5, h * 0.36, a.fg, a.ac); tx = h; }
+  const big = h * (w / h > 5 ? 0.62 : 0.42), withTag = w / h <= 5;
+  x.fillStyle = a.fg; x.font = a.font.replace("{}", Math.round(big)); x.textBaseline = "middle"; x.textAlign = "left";
+  x.fillText(a.caps ? a.name.toUpperCase() : a.name, tx, h * (withTag ? 0.42 : 0.52), w - tx - h * 0.1);
+  if (withTag) { x.fillStyle = a.back === "split" ? a.bg : a.ac; x.font = `bold ${Math.round(h * 0.13)}px sans-serif`; x.fillText(a.tag.toUpperCase(), tx + 4, h * (a.back === "split" ? 0.91 : 0.72), w - tx - h * 0.1); }
+}
+function drawEmblem(x, kind, cx, cy, r, fg, ac) {
+  x.save(); x.translate(cx, cy); x.fillStyle = ac; x.strokeStyle = fg; x.lineWidth = r * 0.16;
+  const path = pts => { x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a * r, b * r) : x.moveTo(a * r, b * r)); x.closePath(); };
+  if (kind === "roundel") { x.beginPath(); x.arc(0, 0, r, 0, 7); x.fill(); x.stroke(); x.fillStyle = fg; x.beginPath(); x.arc(0, 0, r * 0.4, 0, 7); x.fill(); }
+  else if (kind === "chevrons") for (const d of [-0.45, 0.2]) { path([[d - 0.4, -0.9], [d + 0.15, 0], [d - 0.4, 0.9], [d - 0.05, 0.9], [d + 0.5, 0], [d - 0.05, -0.9]]); x.fill(); }
+  else if (kind === "tyre") { x.lineWidth = r * 0.38; x.strokeStyle = "#111"; x.beginPath(); x.arc(0, 0, r * 0.78, 0, 7); x.stroke(); x.fillStyle = "#c0c4c8"; x.beginPath(); x.arc(0, 0, r * 0.45, 0, 7); x.fill(); }
+  else if (kind === "flame") { x.beginPath(); x.moveTo(0, r); x.quadraticCurveTo(-r, r * 0.4, -r * 0.2, -r); x.quadraticCurveTo(0, -r * 0.2, r * 0.3, -r * 0.6); x.quadraticCurveTo(r, r * 0.3, 0, r); x.fill(); }
+  else if (kind === "peak") { path([[-1, 0.8], [-0.2, -0.8], [0.2, -0.1], [0.45, -0.45], [1, 0.8]]); x.fill(); x.fillStyle = fg; path([[-0.2, -0.8], [-0.42, -0.36], [-0.05, -0.5]]); x.fill(); }
+  else if (kind === "star") { const p = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, k = i % 2 ? 0.42 : 1; p.push([Math.cos(a) * k, Math.sin(a) * k]); } path(p); x.fill(); x.stroke(); }
+  x.restore();
+}
+
 let group_ = new THREE.Group(), road = new THREE.Group(); scene.add(group_, road);
 function buildRoad(W, L) {
   scene.remove(road); road = new THREE.Group(); scene.add(road);
@@ -68,13 +95,12 @@ function regen(fit) {
   const seed = +$("seed").value;
   $("widthV").textContent = $("width").value; $("lenV").textContent = $("len").value;
   buildRoad(+$("width").value, +$("len").value);
-  const res = StartLines.build(seed, { width: +$("width").value, len: +$("len").value, arch: $("arch").value, event: $("event").value });
-  group_ = res.root; scene.add(group_);
+  const res = LABS.start_line(seed, JSON.stringify({ width: +$("width").value, len: +$("len").value, arch: $("arch").value, event: $("event").value }));
+  group_ = sceneryObject(res); scene.add(group_);
   if (fit) frame();
-  let tris = 0, meshes = 0; group_.traverse(o => { if (o.isMesh) { meshes++; const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
-  const i = res.info;
+  const tris = res.positions.length / 9, meshes = 1, i = JSON.parse(res.info);
   $("stats").textContent = `banner      ${i.event}\narch        ${i.arch}\ncontrol     ${i.side} side\ngazebos     ${i.gazebos}\nfootprint   ${(2 * i.outer).toFixed(1)} m wide (road ${$("width").value}, ${(i.outer - $("width").value / 2).toFixed(1)} m each side)\nmeshes      ${meshes}\ntriangles   ${tris}\nsponsors`;
-  $("ads").replaceChildren(...i.ads.map(a => { const c = document.createElement("canvas"); c.width = 352; c.height = 128; c.style.cssText = "width:100%;margin-top:6px"; a.draw(c.getContext("2d"), 352, 128); return c; }));
+  $("ads").replaceChildren(...i.ads.map(a => { const c = document.createElement("canvas"); c.width = 352; c.height = 128; c.style.cssText = "width:100%;margin-top:6px"; drawAd(c.getContext("2d"), a, 352, 128); return c; }));
 }
 for (const id of ["seed", "width", "len"]) $(id).addEventListener("input", () => regen(true));
 for (const id of ["event", "arch"]) $(id).addEventListener("input", () => regen(false));

@@ -1428,6 +1428,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "labs"
+version = "0.1.0"
+dependencies = [
+ "bake",
+ "level",
+ "models",
+ "props",
+ "serde_json",
+ "terrain",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1637,6 +1650,14 @@ checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
  "simd-adler32",
+]
+
+[[package]]
+name = "models"
+version = "0.1.0"
+dependencies = [
+ "png 0.18.1",
+ "serde_json",
 ]
 
 [[package]]
@@ -2360,6 +2381,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
+name = "props"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "gdcompat",
+ "glam 0.30.0",
+]
+
+[[package]]
 name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2497,6 +2527,7 @@ dependencies = [
  "glam 0.30.0",
  "naga",
  "pollster",
+ "props",
  "serde_json",
  "ui",
  "wgpu",

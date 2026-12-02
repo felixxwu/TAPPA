@@ -9,6 +9,7 @@ use std::sync::mpsc::{channel, Receiver};
 pub mod clipboard;
 pub mod input;
 pub mod lifecycle;
+pub mod memory;
 pub mod window;
 
 pub struct Workers;

@@ -222,7 +222,7 @@ else in this sweep.
 ### 14. Generated level data
 
 The Hafren level's baked files (`tools/levels/`, the `.buildings.bin` and friends
-from `tools/bake_buildings.js` / `pack_level.js`) are committed generated content.
+from `crates/models` `bake_buildings` / `pack_level.js`) are committed generated content.
 If a generator under `tools/` changed after the bake, the game ships content that no
 longer matches it — invisible in tests. Compare last-commit dates of each baked file
 against the generator that writes it, and flag stale ones (see

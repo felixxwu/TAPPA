@@ -13,7 +13,7 @@ page. A `%d` in a page is filled with a number from the game by `NpcLines.fill` 
 
 ## Portraits
 
-`tools/render_npc.sh <name> <seed> [pose]` renders one limbless spectator from `tools/spectators.js` (the same figures the game's
+`tools/render_npc.sh <name> <seed> [pose]` renders one limbless spectator from `crates/models` (`spectators.rs`, via `build/labs/labs.js`) (the same figures the game's
 crowds use) head and shoulders on a transparent background via headless Chrome (`tools/npc_portrait.html`), and writes
 `textures/npc/<name>.webp` (lossy with alpha, via `cwebp`). Render characters as they're needed.
 

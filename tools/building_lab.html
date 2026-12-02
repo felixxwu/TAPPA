@@ -37,9 +37,9 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
-<script src="buildings.js"></script>
+<script src="../build/labs/labs.js"></script>
 <script>
-// Preview page for tools/buildings.js.
+// Preview page for crates/models buildings (through build/labs/labs.js; run tools/build_labs.sh first).
 const $ = id => document.getElementById(id);
 // --- scene -------------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -53,22 +53,31 @@ const sun = new THREE.DirectionalLight("#fff4e0", 0.9); sun.position.set(8, 14, 
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: "#5a7a38" }));
 ground.rotation.x = -Math.PI / 2; scene.add(ground);
 
-const { TYPES, ATLAS_W, ATLAS_H, PPM } = Buildings, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const atlas = Buildings.paintAtlas();
+const TYPES = LABS.building_types(), ATLAS_W = LABS.atlas_width(), ATLAS_H = LABS.atlas_height(), PPM = LABS.texels_per_metre(), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const atlas = document.createElement("canvas"); atlas.width = ATLAS_W; atlas.height = ATLAS_H;
+atlas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(LABS.atlas_pixels()), ATLAS_W, ATLAS_H), 0, 0);
+function buildingGeometry(type, seed) {
+  const m = LABS.build_building(type, seed), g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(m.positions, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(m.normals, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(m.uvs, 2));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(m.colors, 3));
+  return g;
+}
 const tex = new THREE.CanvasTexture(atlas);
 tex.wrapS = THREE.RepeatWrapping; tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
 const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92, alphaTest: 0.5, side: THREE.DoubleSide });
 $("atlasView").src = atlas.toDataURL();
 
 let group = new THREE.Group(); scene.add(group);
-$("type").innerHTML = Object.keys(TYPES).map(t => `<option>${t}</option>`).join("");
+$("type").innerHTML = TYPES.map(t => `<option>${t}</option>`).join("");
 function regen() {
   scene.remove(group); group.traverse(o => o.geometry?.dispose());
   group = new THREE.Group(); scene.add(group);
-  const seed = +$("seed").value, types = $("lineup").checked ? Object.keys(TYPES) : [$("type").value];
+  const seed = +$("seed").value, types = $("lineup").checked ? TYPES : [$("type").value];
   let x = 0, tris = 0;
   for (const t of types) {
-    const mesh = new THREE.Mesh(Buildings.build(t, seed * 31 + t.length), mat);
+    const mesh = new THREE.Mesh(buildingGeometry(t, seed * 31 + t.length), mat);
     mesh.name = t.replace(/ /g, "_").toLowerCase();
     const size = new THREE.Box3().setFromObject(mesh).getSize(V());
     mesh.position.x = x + size.x / 2; x += size.x + 4;

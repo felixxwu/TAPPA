@@ -38,7 +38,8 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="shops.js"></script>
+<script src="../build/labs/labs.js"></script>
+<script src="scenery.js"></script>
 <script>
 // Preview page that generates a roadside car shop / tuning garage from a seed; cars and prices are not modelled.
 const $ = id => document.getElementById(id);
@@ -47,9 +48,9 @@ renderer.outputEncoding = THREE.sRGBEncoding;
 $("wrap").appendChild(renderer.domElement);
 const scene = new THREE.Scene(); scene.background = new THREE.Color("#a9c3d6");
 const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1000); camera.position.set(16, 9, 22);
-const { PALETTES, STYLE_IDS, ARCH } = Shops;
-$("pal").innerHTML = Object.keys(PALETTES).map(p => `<option>${p}</option>`).join("");
-$("style").innerHTML = '<option value="">Auto (by seed)</option>' + STYLE_IDS.map(k => `<option value="${k}">${ARCH[k].label}</option>`).join("");
+const CATALOGUE = JSON.parse(LABS.shop_catalogue()), LABELS = Object.fromEntries(CATALOGUE.styles.map(s => [s.id, s.label]));
+$("pal").innerHTML = CATALOGUE.palettes.map(p => `<option>${p}</option>`).join("");
+$("style").innerHTML = '<option value="">Auto (by seed)</option>' + CATALOGUE.styles.map(k => `<option value="${k.id}">${k.label}</option>`).join("");
 const controls = new THREE.OrbitControls(camera, renderer.domElement); controls.target.set(0, 1.5, 4);
 scene.add(new THREE.HemisphereLight("#cfe0ef", "#4a5a30", 0.75));
 const sun = new THREE.DirectionalLight("#fff4e0", 0.9); sun.position.set(8, 14, 10); scene.add(sun);
@@ -63,15 +64,14 @@ function frame() {
 }
 function regen(fit) {
   scene.remove(group); group.traverse(o => o.geometry?.dispose());
-  const seed = +$("seed").value, sign = $("sign").value || Shops.defaultSign(seed);
+  const seed = +$("seed").value, sign = $("sign").value || LABS.shop_default_sign(seed);
   $("sizeV").textContent = $("size").value;
-  const res = Shops.build(seed, { pal: $("pal").value, size: +$("size").value, sign, bunting: $("bunting").checked, style: $("style").value });
-  group = res.root; scene.add(group);
+  const res = LABS.shop(seed, JSON.stringify({ pal: $("pal").value, size: +$("size").value, sign, bunting: $("bunting").checked, style: $("style").value }));
+  group = sceneryObject(res); scene.add(group);
   if (fit === true) frame();
-  let tris = 0, meshes = 0; group.traverse(o => { if (o.isMesh) { meshes++; const g = o.geometry; tris += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
-  const i = res.info;
+  const tris = res.positions.length / 9, i = JSON.parse(res.info);
   model = { seed, style: i.style, pal: $("pal").value, size: +$("size").value, sign, bunting: $("bunting").checked };
-  $("stats").textContent = `sign        ${sign}\nstyle       ${ARCH[i.style].label}\n            ${i.desc}\nsign type   ${i.sign}\nfence       ${i.fence}\nmeshes      ${meshes}\ntriangles   ${tris}`;
+  $("stats").textContent = `sign        ${sign}\nstyle       ${LABELS[i.style]}\n            ${i.desc}\nsign type   ${i.sign}\nfence       ${i.fence}\nmeshes      1\ntriangles   ${tris}`;
 }
 for (const id of ["seed", "style", "size"]) $(id).addEventListener("input", () => regen(true));
 for (const id of ["sign", "pal", "bunting"]) $(id).addEventListener("input", () => regen(false));

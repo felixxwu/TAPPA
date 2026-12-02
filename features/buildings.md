@@ -1,6 +1,6 @@
 # Buildings (Building Lab)
 
-The generator lives in `tools/buildings.js` (`Buildings.build(type, seed, {L, W, h})`, `Buildings.paintAtlas`), shared by
+The generator lives in `crates/models/src/buildings.rs` (`build(type, seed, Size{l,w,h})`, `paint_atlas`; labs reach it as `LABS.build_building` / `LABS.atlas_pixels`), shared by
 `tools/building_lab.html` (the preview page) and the level editor lab. `tools/building_lab.html` is a standalone browser page (open the file directly, three.js from CDN, like the
 tree lab) that generates Hafren-Forest-style buildings from a type + seed: stone cottage, rendered cottage,
 stone terrace, timber hut (toilet block, optional solar panel), stone garage (timber gable, roller door) and
@@ -22,9 +22,8 @@ direction in radians on the map, x east / z south). The 24 entries come from the
 square (oriented bounding box of each outline), height from LiDAR DSM - DTM, and a type picked by eye from the
 satellite crop and footprint size. The 30 beside the teleport points added for the delivery career (a farm, cottage and garage, or forestry hut per point) were placed by script along the road, clear of other roads, buildings and shop yards. The level editor lab draws them as footprints in 2D and as meshes in 3D
 (`rebuild3DBuildings`). 
-In the game: `node tools/bake_buildings.js tools/levels/<level>.json` runs `buildings.js` under node (tiny three.js and
-canvas stand-ins) and writes `<level>.buildings.bin` (each building's triangles, already sized: a u32 header length, a JSON header of each entry's fields plus its float count `np`, then every entry's p/n/uv/c as little-endian float32; `LevelBuildings.parse_bin` decodes it with one `to_float32_array`, since parsing the old 8.9 MB JSON dominated the load; `.json` is still read if there is no `.bin`) and
-`tools/levels/buildings_atlas.png`. Re-run it after changing a level's buildings or `buildings.js`. `LevelView.load_level`
+In the game: `cargo run -p models --release --bin bake_buildings tools/levels/<level>.json` (the port of the old Node bake, output checked identical on Hafren) also bakes shops and start lines, and writes `<level>.buildings.bin` (each building's triangles, already sized: a u32 header length, a JSON header of each entry's fields plus its float count `np`, then every entry's p/n/uv/c as little-endian float32; `LevelBuildings.parse_bin` decodes it with one `to_float32_array`, since parsing the old 8.9 MB JSON dominated the load; `.json` is still read if there is no `.bin`) and
+`tools/levels/buildings_atlas.png`. Re-run it after changing a level's buildings or `buildings.rs`. `LevelView.load_level`
 adds a `LevelBuildings` node (`scripts/level_buildings.gd`) that builds one `StaticBody3D` per building: a box collider over
 the footprint, seated on the lowest ground under it. The meshes (unshaded with the baked sun shading in vertex colours,
 nearest-filtered atlas, alpha scissor) are merged, each placed where its body stands, into one `MeshInstance3D`

@@ -50,6 +50,7 @@ Known gaps against Godot: terrain hole cuts are replaced, because every chunk of
 
 ## render (WP12b: props)
 
+- The CPU side of props (`PropVertex`, `PropMesh`, `Surface`, `fences`, `log_pile`, `leaf_pixels`, `net_pixels`) lives in the wgpu-free `crates/props`, which `props.rs` re-exports and the browser labs also use (`crates/labs/src/props.rs`).
 - `props.rs` + `shaders/props.wgsl` draw the hand-built props: fences and hedges (`fences`: posts and hedge ring quads merged per 250 m into `Surface::Leaf` meshes, netting per 40 m into `Surface::Net`, spans near a road left out via `clear_of_road`), roadside log piles (`log_pile`, a port of `LogPile.build` on `gdcompat::Rng`, `Surface::Bark`: sawn-end rings, dark foot) and teleport/shop obelisks (`Beacons`, one instanced draw per colour, spun and bobbed in `Props::upload` from the clock in `params` P[3].w).
 - One pipeline, four surface bind groups (leaf noise / white / white / net texture with CPU-built mips), world-space vertices plus a per-instance 3x4. Each mesh carries a bounding sphere and `range_end`; `Props::upload` culls on those on the CPU. Wired as `Renderer::set_props(&PropsSource)`; `set_params` forwards fog and world light. The viewer builds the source in `viewer.rs` `load_props` from `hafren_5km.json` (needs `level::Bake` for height and road queries).
 - Gaps: no water (the Godot level has none), no beacon icon quads, shadows are not cast by props, and the bark ring/grain pattern is an approximation of `log_pile.gdshader`.

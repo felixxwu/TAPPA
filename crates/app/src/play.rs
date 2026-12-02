@@ -680,7 +680,7 @@ impl App for Player {
         }
         let size = gfx.world.size;
         let started = platform::now_ms();
-        let mut draw_ms = 0.0;
+        let (mut draw_ms, mut wait_ms) = (0.0, 0.0);
         game_loop::run_frame(&mut self.clock, dt, play, &mut |s| {
             gfx.shell.prepare(&gfx.gpu, s.game(), size, dt as f32, seconds);
             gfx.world.set_arrow(s.game().and_then(|g| gfx.shell.arrow_rows(g)));
@@ -689,7 +689,7 @@ impl App for Player {
             }
             let shell = &gfx.shell;
             let at = platform::now_ms();
-            present::frame(&gfx.gpu, &mut gfx.world, s.game(), target, seconds, &mut |p| shell.draw(p));
+            wait_ms += present::frame(&gfx.gpu, &mut gfx.world, s.game(), target, seconds, &mut |p| shell.draw(p)).1;
             draw_ms += platform::now_ms() - at;
         });
         let frame_ms = platform::now_ms() - started;
@@ -718,6 +718,9 @@ impl App for Player {
         self.sync_car();
         self.sync_previews();
         self.pump_streaming();
+        if let Some(gfx) = &mut self.gfx {
+            gfx.shell.feed_busy((platform::now_ms() - now - wait_ms) as f32);
+        }
         if std::mem::take(&mut self.snapshot) {
             self.save_snapshot();
         }

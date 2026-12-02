@@ -30,7 +30,6 @@
   <h3>View</h3>
   <label><input type="checkbox" id="field" checked> Field around the car (off: one tuft)</label>
   <label><input type="checkbox" id="wind" checked> Wind sway</label>
-  <label><input type="checkbox" id="upNormals" checked> Light like the ground (normals point up)</label>
   <label><input type="checkbox" id="wire"> Wireframe</label>
   <button id="chase">Chase-cam view</button>
   <button id="glb">Download tuft .glb</button>
@@ -43,6 +42,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+<script src="../build/labs/labs.js" onerror="document.body.prepend(Object.assign(document.createElement('h3'),{textContent:'build/labs/labs.js is missing: run tools/build_labs.sh',style:'color:#f66'}))"></script>
 <script src="groundcover_tufts.js"></script>
 <script>
 // Opaque ground cover: grass tufts (tapered blades) and bushes (leaf triangles over a solid dome), all plain
@@ -115,7 +115,7 @@ function buildUI() {
   $("preset").onchange = e => { if (e.target.value) applyPreset(e.target.value); };
   $("seed").oninput = () => regen();
   $("rnd").onclick = () => { $("seed").value = Math.floor(Math.random() * 1e6); regen(); };
-  $("field").onchange = $("upNormals").onchange = $("wire").onchange = $("mix").onchange = () => regen();
+  $("field").onchange = $("wire").onchange = $("mix").onchange = () => regen();
   $("chase").onclick = () => { const x = $("mix").checked ? ROAD_X : 0; camera.position.set(x, 2.2, 6.5); controls.target.set(x, 0.6, -6); };
   $("copy").onclick = () => { navigator.clipboard.writeText(JSON.stringify({ seed: +$("seed").value, ...state })); $("copied").textContent = "copied"; setTimeout(() => $("copied").textContent = "", 1500); };
   $("glb").onclick = exportGLB;
@@ -165,7 +165,7 @@ car.position.y = 0.7; scene.add(car);
 
 let layers = [];
 function addLayer(s, placed, seed) {
-  const geo = buildTuft(seed, $("upNormals").checked, s);
+  const geo = buildTuft(seed, true, s);
   const mesh = new THREE.InstancedMesh(geo, tuftMaterial($("wire").checked, s.shape === "bush" ? s.bushHeight : s.height), placed.length);
   placed.forEach((m, i) => mesh.setMatrixAt(i, m));
   scene.add(mesh);
@@ -227,7 +227,7 @@ renderer.setAnimationLoop(() => {
 
 function download(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); }
 function exportGLB() {
-  const mesh = new THREE.Mesh(buildTuft(+$("seed").value || 0, $("upNormals").checked, state), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  const mesh = new THREE.Mesh(buildTuft(+$("seed").value || 0, true, state), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   new THREE.GLTFExporter().parse(mesh, buf => download(new Blob([buf]), `tuft_${$("seed").value}.glb`), { binary: true });
 }
 

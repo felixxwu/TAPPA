@@ -107,13 +107,13 @@ pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: O
         let mut draw_ms = 0.0;
         let stepped = if warm > 0 {
             let at = platform::now_ms();
-            draw_ms = present::frame(gpu, world, sim.game(), target, t_s as f32, &mut |_| {});
+            draw_ms = present::frame(gpu, world, sim.game(), target, t_s as f32, &mut |_| {}).0;
             present_ms = platform::now_ms() - at;
             Frame { ticks: 0, ended: false }
         } else {
             run_frame(&mut clock, dt, sim, &mut |s| {
                 let at = platform::now_ms();
-                draw_ms = present::frame(gpu, world, s.game(), target, t_s as f32, &mut |_| {});
+                draw_ms = present::frame(gpu, world, s.game(), target, t_s as f32, &mut |_| {}).0;
                 present_ms = platform::now_ms() - at;
             })
         };

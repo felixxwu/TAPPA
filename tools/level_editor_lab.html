@@ -60,15 +60,14 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="../build/labs/labs.js"></script>
 <script src="groundcover_tufts.js"></script>
-<script src="buildings.js"></script>
-<script src="shops.js"></script>
-<script src="spectators.js"></script>
 <script>
+if (typeof LABS === "undefined") { document.body.textContent = "build/labs/labs.js is missing: run tools/build_labs.sh, then reload."; throw new Error("labs.js missing"); }
 // A hand-editable patch of world: a 2D top-down editor (left) and the same patch rendered in 3D the way the game draws it (right).
 const $ = id => document.getElementById(id);
 
-const WIN_M = 600, WIN_MOVE = 100, CONTOUR_M = 2, FALLOFF = 1, ROAD_FLAT_M = 2.5; // ROAD_FLAT_M mirrors level_road_flat_margin in config/game.toml
+const WIN_M = 600, WIN_MOVE = 100, CONTOUR_M = 2;
 // A level is a square of `size` metres (default 600) centred on the origin. N is the saved heightmap's grid (~3 m cells). The 3D ground is rebuilt on a
 // 1.5 m grid like the game's, fine enough to show the 1 m road-edge blend: G cells over the whole square, or over a WIN_M window following the view centre when the square is bigger.
 let SIZE = 600, N = 200, CELL = 3, G = 400, GCELL = 1.5, viewSize = 600;
@@ -375,40 +374,19 @@ async function importCover(file) {
 }
 
 // --- the road: a cubic Hermite spline through the nodes, sampled every ~2 m ---------------------
+// A node's handle: its saved tangent, else the neighbours' (the road itself is built in Rust).
 function tangent(road, i) {
   const n = road[i], a = road[Math.max(0, i - 1)], b = road[Math.min(road.length - 1, i + 1)];
   const m = n.m ?? { x: (b.x - a.x) / 2, z: (b.z - a.z) / 2 };
   return { x: m.x * n.tension, z: m.z * n.tension };
 }
-const segSteps = (a, b) => Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2));
+// The game's own road build (crates/labs ground.rs), run once per change; `labGround` answers ground heights too.
+let labGround = null;
+const sampleObjects = f => Array.from({ length: f.length / 8 }, (_, i) => { const o = i * 8; return { x: f[o], z: f[o + 1], w: f[o + 2], h: f[o + 3], t: f[o + 4], c: f[o + 5], seg: f[o + 6], a: f[o + 7], first: i === 0 || f[o + 5] !== f[o - 3] }; });
 function roadSamples(roads) {
-  const out = [];
-  roads.forEach((road, c) => {
-    for (let i = 0; i < road.length - 1; i++) {
-      const p1 = road[i], p2 = road[i + 1], m1 = tangent(road, i), m2 = tangent(road, i + 1), n = segSteps(p1, p2);
-      for (let j = i ? 1 : 0; j <= n; j++) {
-        const t = j / n, t2 = t * t, t3 = t2 * t, h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
-        out.push({ x: h00 * p1.x + h10 * m1.x + h01 * p2.x + h11 * m2.x, z: h00 * p1.z + h10 * m1.z + h01 * p2.z + h11 * m2.z, w: p1.w + (p2.w - p1.w) * t, t: +!!p1.tarmac + (+!!p2.tarmac - +!!p1.tarmac) * t, seg: i, c, first: !i && !j });
-      }
-    }
-  });
+  const l = new LABS.LabGround(JSON.stringify({ roads }), new Float32Array(0), SIZE), out = sampleObjects(l.samples());
+  l.free();
   return out;
-}
-// Where roads meet: chain ends within 0.75 m of each other, or of another chain's node. Centre = mean, half-width = widest member.
-function junctions(roads) {
-  const ends = [], close = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) < 0.75;
-  roads.forEach((r, c) => { if (r.length > 1) ends.push({ n: r[0], c }, { n: r[r.length - 1], c }); });
-  const parent = ends.map((_, k) => k), find = k => parent[k] === k ? k : parent[k] = find(parent[k]), groups = new Map();
-  for (let a = 0; a < ends.length; a++) for (let b = a + 1; b < ends.length; b++) if (close(ends[a].n, ends[b].n)) parent[find(a)] = find(b);
-  ends.forEach((e, k) => {
-    if (!groups.has(find(k))) groups.set(find(k), new Set());
-    const g = groups.get(find(k)); g.add(e.n);
-    roads.forEach((r, c) => { if (c !== e.c && r.length > 1) for (const n of r) if (close(e.n, n)) g.add(n); });
-  });
-  return [...groups.values()].filter(g => g.size > 1).map(g => {
-    const m = [...g];
-    return { x: m.reduce((a, n) => a + n.x, 0) / m.length, z: m.reduce((a, n) => a + n.z, 0) / m.length, w: Math.max(...m.map(n => n.w)) };
-  });
 }
 // Each log pile's footprint as the game lays it (level_view.gd → _log_pile): sawn ends facing the nearest road, its near end kept off it.
 let pileCache = null;
@@ -495,144 +473,32 @@ function vnoise(x, y, s) {
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 const fbm = (x, y, s) => vnoise(x, y, s) * 0.6 + vnoise(x * 2.1, y * 2.1, s + 7) * 0.3 + vnoise(x * 4.3, y * 4.3, s + 13) * 0.1;
-// A level may carry a real height grid (heightmap, row-major (N+1)² over the square); otherwise the ground is seeded noise.
-function natural(x, z) {
-  if (!level.heightmap) return level.relief * (fbm(x / 160 + 3, z / 160 + 3, level.seed) - 0.5) * 2;
-  const fc = Math.max(0, Math.min(N - 1e-6, (x + SIZE / 2) / CELL)), fr = Math.max(0, Math.min(N - 1e-6, (z + SIZE / 2) / CELL));
-  const c = Math.floor(fc), r = Math.floor(fr), u = fc - c, v = fr - r, H = (cc, rr) => level.heightmap[rr * (N + 1) + cc];
-  return (H(c, r) * (1 - u) + H(c + 1, r) * u) * (1 - v) + (H(c, r + 1) * (1 - u) + H(c + 1, r + 1) * u) * v;
+// The height grid the ground is built on: the level's own, or seeded noise sampled on the same ~3 m grid.
+let noiseGrid = null;
+function terrainGrid() {
+  if (level.heightmap) return level.heightmap;
+  const key = `${level.seed}|${level.relief}|${SIZE}|${N}`;
+  if (noiseGrid?.key !== key) noiseGrid = { key, grid: Float32Array.from({ length: (N + 1) ** 2 }, (_, i) => level.relief * (fbm((i % (N + 1) * CELL - SIZE / 2) / 160 + 3, (Math.floor(i / (N + 1)) * CELL - SIZE / 2) / 160 + 3, level.seed) - 0.5) * 2) };
+  return noiseGrid.grid;
 }
+const natural = (x, z) => (labGround ??= makeLab()).natural(x, z);
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-const JUNC_BLEND_M = 25; // road height eases to the junction's level over this distance
-// Gravel patches (level.gravelPatches, [[{x, z}, ...], ...]): level gravel pads by buildings and dead ends (level_data.gd keeps the same maths).
-const PATCH_FALLOFF = 4; // metres past a patch's edge over which the ground blends back
-const PATCH_RAMP = 0.04, PATCH_BLEND_MAX = 80; // a road easing onto a patch steepens by at most this grade, over at most this many metres
-// Signed metres from (x, z) to a polygon's edge, negative inside.
-function polygonDistance(poly, x, z) {
-  let best = Infinity, inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[j], b = poly[i], abx = b.x - a.x, abz = b.z - a.z;
-    const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / Math.max(abx * abx + abz * abz, 1e-9)));
-    best = Math.min(best, Math.hypot(x - a.x - abx * t, z - a.z - abz * t));
-    if ((a.z > z) !== (b.z > z) && x < a.x + (z - a.z) / (b.z - a.z) * abx) inside = !inside;
-  }
-  return inside ? -best : best;
-}
 const patchList = () => (level.gravelPatches ?? []).filter(p => p.length >= 3);
-// The nearest patch to (x, z): { d: signed distance, h: its level }, or null.
-function patchAt(x, z) {
-  let best = null;
-  patchList().forEach((p, i) => { const d = polygonDistance(p, x, z); if (!best || d < best.d) best = { d, h: patchH[i] }; });
-  return best;
-}
+const polygonDistance = (poly, x, z) => LABS.polygon_distance(Float32Array.from(poly.flatMap(q => [q.x, q.z])), x, z);
 let patchH = [];
 let samples = [], juncs = [], roadPath = new Path2D(), heights = new Float32Array(1), roadD = new Float32Array(1); // roadD: metres beyond the road's edge
 const inWin = (x, z, m = 0) => T.full || x > T.x0 - m && x < T.x0 + WW() + m && z > T.z0 - m && z < T.z0 + WW() + m;
-const BEND_SPAN = 3, BEND_START_RADIUS = 80, BEND_FLAT_RADIUS = 25, BEND_GRADE_KEEP = 0.15, BEND_SPREAD = 50;
-// Hairpins climb on their straights, not in the bend: grade is taken out of tight curves and spread onto the
-// straighter road nearby, so each road still starts and ends at the same height (level_data.gd's _flatten_bends matches it).
-function flattenBends(ch) {
-  const n = ch.length;
-  if (n < 3) return;
-  const a = [0];
-  for (let i = 1; i < n; i++) a.push(a[i - 1] + Math.hypot(ch[i].x - ch[i - 1].x, ch[i].z - ch[i - 1].z));
-  const keep = ch.map((s, i) => {
-    const lo = Math.max(0, i - BEND_SPAN), hi = Math.min(n - 1, i + BEND_SPAN), half = (a[hi] - a[lo]) / 2;
-    if (lo === i || hi === i || half <= 0) return 1;
-    let turn = Math.abs(Math.atan2(ch[hi].z - s.z, ch[hi].x - s.x) - Math.atan2(s.z - ch[lo].z, s.x - ch[lo].x));
-    if (turn > Math.PI) turn = 2 * Math.PI - turn;
-    return 1 + (BEND_GRADE_KEEP - 1) * smooth(1 / BEND_START_RADIUS, 1 / BEND_FLAT_RADIUS, turn / half);
-  });
-  const grade = ch.slice(1).map((s, i) => s.h - ch[i].h), out = grade.slice();
-  for (let i = 0; i < n - 1; i++) {
-    const k = (keep[i] + keep[i + 1]) / 2;
-    if (k >= 1) continue;
-    const mid = (a[i] + a[i + 1]) / 2, weights = [];
-    let total = 0;
-    let lo = i, hi = i;
-    while (lo > 0 && mid - a[lo] < BEND_SPREAD) lo--;
-    while (hi < n - 2 && a[hi + 1] - mid < BEND_SPREAD) hi++;
-    for (let j = lo; j <= hi; j++) {
-      const d = Math.abs((a[j] + a[j + 1]) / 2 - mid);
-      if (d >= BEND_SPREAD) continue;
-      const w = (keep[j] + keep[j + 1]) / 2 * (1 - d / BEND_SPREAD);
-      weights.push([j, w]); total += w;
-    }
-    if (total < 1) continue; // no straighter road close by to take the climb, so this bend keeps it
-    const removed = grade[i] * (1 - k);
-    out[i] -= removed;
-    for (const [j, w] of weights) out[j] += removed * w / total;
-  }
-  for (let i = 0; i < n - 1; i++) ch[i + 1].h = ch[i].h + out[i];
-}
+const makeLab = () => new LABS.LabGround(JSON.stringify({ roads: level.roads, gravelPatches: patchList() }), terrainGrid(), SIZE);
 function rebuildRoads() {
-  samples = roadSamples(level.roads); juncs = junctions(level.roads);
-  for (const s of samples) s.h = natural(s.x, s.z);
-  for (let pass = 0; pass < 3; pass++) { // a moving average along each road, so it rolls gently instead of copying every bump
-    const hs = samples.map(s => s.h);
-    samples.forEach((s, i) => { let sum = 0, n = 0; for (let k = -12; k <= 12; k++) if (samples[i + k]?.c === s.c) { sum += hs[i + k]; n++; } s.h = sum / n; });
-  }
-  for (let i = 0; i < samples.length;) { let j = i; while (samples[j]?.c === samples[i].c) j++; flattenBends(samples.slice(i, j)); i = j; }
-  for (const j of juncs) { // the mean of its roads' own smoothed levels, so a road ending on a hillside meets the others halfway
-    const near = new Map();
-    for (const s of samples) { const d = Math.hypot(s.x - j.x, s.z - j.z); if (d < 3 && d < (near.get(s.c)?.d ?? Infinity)) near.set(s.c, { d, h: s.h }); }
-    j.h = near.size ? [...near.values()].reduce((a, v) => a + v.h, 0) / near.size : natural(j.x, j.z);
-  }
-  for (const s of samples) {
-    let best = null, bd = JUNC_BLEND_M;
-    for (const j of juncs) { const d = Math.hypot(s.x - j.x, s.z - j.z); if (d < bd) { bd = d; best = j; } }
-    if (best) { const t = smooth(0, JUNC_BLEND_M, bd); s.h = best.h + (s.h - best.h) * t; }
-  }
-  // each patch sits at its roads' height inside it (else its corners' mean ground); two patches joined by a road are pulled
-  // toward each other until the road between climbs no more than it did; a road entering a patch eases onto it over
-  // JUNC_BLEND_M m (longer with more height to make up) along the road network, through junctions so every road there moves
-  // together, and a road only passing near is left alone (level_data.gd → _level_patches)
-  samples.forEach((s, i) => { s.a = s.first ? 0 : samples[i - 1].a + Math.hypot(s.x - samples[i - 1].x, s.z - samples[i - 1].z); });
-  const pull = samples.map(() => 0), weighed = samples.map(() => 0), weights = samples.map(() => 0), exact = samples.map(() => -1);
-  const insides = patchList().map(p => { const inside = new Set(); samples.forEach((s, i) => { if (polygonDistance(p, s.x, s.z) <= 0) inside.add(i); }); return inside; });
-  const inPatch = samples.map((_, i) => insides.findIndex(set => set.has(i)));
-  patchH = patchList().map((p, k) => insides[k].size ? [...insides[k]].reduce((a, i) => a + samples[i].h, 0) / insides[k].size : p.reduce((a, q) => a + natural(q.x, q.z), 0) / p.length);
-  let lastP = -1, lastI = -1;
-  samples.forEach((s, i) => {
-    if (i > 0 && s.c !== samples[i - 1].c) lastP = -1;
-    const k = inPatch[i];
-    if (k < 0) return;
-    if (lastP >= 0 && k !== lastP) {
-      const diff = patchH[k] - patchH[lastP], excess = Math.abs(diff) - Math.abs(s.h - samples[lastI].h);
-      if (excess > 0) { patchH[k] -= Math.sign(diff) * excess / 2; patchH[lastP] += Math.sign(diff) * excess / 2; }
-    }
-    lastP = k; lastI = i;
-  });
-  // where roads meet: each junction's nearest sample of every road within 3 m, linked to each other's, so easing crosses junctions
-  const links = new Map();
-  if (patchH.length) for (const j of juncs) {
-    const near = new Map();
-    samples.forEach((s, i) => { const d = Math.hypot(s.x - j.x, s.z - j.z); if (d < 3 && d < (near.get(s.c)?.d ?? Infinity)) near.set(s.c, { d, i }); });
-    for (const a of near.values()) for (const b of near.values()) if (a.i !== b.i) { if (!links.has(a.i)) links.set(a.i, []); links.get(a.i).push([b.i, Math.hypot(samples[a.i].x - samples[b.i].x, samples[a.i].z - samples[b.i].z)]); }
-  }
-  insides.forEach((inside, k) => {
-    if (!inside.size) return;
-    const lvl = patchH[k], blend = Math.max(JUNC_BLEND_M, Math.min(PATCH_BLEND_MAX, 1.5 * Math.max(...[...inside].map(i => Math.abs(samples[i].h - lvl))) / PATCH_RAMP));
-    const dist = new Map([...inside].map(i => [i, 0])), open = [...inside];
-    while (open.length) { // metres along the road network from the patch, through junctions
-      let m = 0; for (let q = 1; q < open.length; q++) if (dist.get(open[q]) < dist.get(open[m])) m = q;
-      const i = open.splice(m, 1)[0], next = [...(links.get(i) ?? [])];
-      if (i > 0 && samples[i - 1].c === samples[i].c) next.push([i - 1, samples[i].a - samples[i - 1].a]);
-      if (i < samples.length - 1 && samples[i + 1].c === samples[i].c) next.push([i + 1, samples[i + 1].a - samples[i].a]);
-      for (const [n, w] of next) { const nd = dist.get(i) + w; if (nd < blend && nd < (dist.get(n) ?? Infinity)) { if (!dist.has(n)) open.push(n); dist.set(n, nd); } }
-    }
-    for (const [i, d] of dist) {
-      if (d <= 0) { if (exact[i] < 0) exact[i] = k; }
-      else { const w = 1 - smooth(0, blend, d); pull[i] = Math.max(pull[i], w); weighed[i] += w / (d * d) * lvl; weights[i] += w / (d * d); }
-    }
-  });
-  samples.forEach((s, i) => { // between two patches on one road, their levels blend toward the nearer, so the road never steps
-    if (exact[i] >= 0) s.h = patchH[exact[i]];
-    else if (pull[i] > 0) { const t = weighed[i] / weights[i]; s.h = t + (s.h - t) * (1 - pull[i]); }
-  });
+  labGround?.free();
+  labGround = makeLab();
+  samples = sampleObjects(labGround.samples());
+  const j = labGround.junctions();
+  juncs = Array.from({ length: j.length / 3 }, (_, k) => ({ x: j[k * 3], z: j[k * 3 + 1], w: j[k * 3 + 2] }));
+  patchH = Array.from(labGround.patch_heights());
   roadPath = new Path2D();
-  samples.forEach((s, i) => s.first ? roadPath.moveTo(s.x, s.z) : roadPath.lineTo(s.x, s.z));
+  samples.forEach(s => s.first ? roadPath.moveTo(s.x, s.z) : roadPath.lineTo(s.x, s.z));
 }
 // The 3D ground window follows the view centre, snapped to 24 m so the grid and the grass texture stay put as it moves.
 function placeWindow() {
@@ -641,32 +507,8 @@ function placeWindow() {
   T.x0 = clamp(view.x); T.z0 = clamp(view.z);
 }
 function rebuildGrid() {
-  // ponytail: bucket grid of road segments so each terrain vertex checks only the nearby ones
-  const B = 20, buckets = new Map(), reach = FALLOFF + 14;
-  for (let i = 0; i < samples.length - 1; i++) {
-    if (samples[i + 1].first) continue;
-    const a = samples[i], b = samples[i + 1];
-    if (!inWin(a.x, a.z, reach) && !inWin(b.x, b.z, reach)) continue;
-    for (let gx = Math.floor((Math.min(a.x, b.x) - reach) / B); gx <= Math.floor((Math.max(a.x, b.x) + reach) / B); gx++)
-      for (let gz = Math.floor((Math.min(a.z, b.z) - reach) / B); gz <= Math.floor((Math.max(a.z, b.z) + reach) / B); gz++) {
-        const k = gx * 100003 + gz; if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(i);
-      }
-  }
-  for (let r = 0; r <= G; r++) for (let c = 0; c <= G; c++) {
-    const x = T.x0 + c * GCELL, z = T.z0 + r * GCELL;
-    let h = natural(x, z), best = null;
-    for (const i of buckets.get(Math.floor(x / B) * 100003 + Math.floor(z / B)) || []) {
-      const a = samples[i], b = samples[i + 1], abx = b.x - a.x, abz = b.z - a.z;
-      const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1)));
-      const d = Math.hypot(x - a.x - abx * t, z - a.z - abz * t);
-      if (!best || d < best.d) best = { d, h: a.h + (b.h - a.h) * t, w: a.w + (b.w - a.w) * t };
-    }
-    if (best) h = best.h - 0.05 + (h - best.h + 0.05) * smooth(best.w + ROAD_FLAT_M, best.w + ROAD_FLAT_M + FALLOFF, best.d);
-    const pad = patchH.length && patchAt(x, z);
-    if (pad && pad.d < ROAD_FLAT_M + PATCH_FALLOFF) h = pad.h - 0.05 + (h - pad.h + 0.05) * smooth(ROAD_FLAT_M, ROAD_FLAT_M + PATCH_FALLOFF, pad.d);
-    heights[r * (G + 1) + c] = h;
-    roadD[r * (G + 1) + c] = best ? best.d - best.w : 1000;
-  }
+  const out = labGround.grid(T.x0, T.z0, GCELL, G), m = (G + 1) ** 2;
+  heights = out.subarray(0, m); roadD = out.subarray(m);
 }
 // Outside the ground window (only possible on a big square) there is no road-flattened grid, so the saved ground answers.
 function heightAt(x, z) {
@@ -1558,8 +1400,13 @@ for (const [kind, k] of Object.entries(KINDS)) {
   // the game culls card backs: opposite cards share a plane and would flicker against each other
   treeMats[kind] = new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, color: new THREE.Color(...(k.tint || [0.85, 0.85, 0.85])), side: THREE.FrontSide });
 }
-// Buildings come from tools/buildings.js: { x, z, rot (radians, ridge direction on the map), type, L, W, h, seed }; each is one mesh on a shared atlas.
-const buildingMat = new THREE.MeshBasicMaterial({ map: Object.assign(new THREE.CanvasTexture(Buildings.paintAtlas()), { wrapS: THREE.RepeatWrapping, magFilter: THREE.NearestFilter }), vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide });
+// Buildings come from crates/models (LABS.build_building): { x, z, rot (radians, ridge direction on the map), type, L, W, h, seed }; each is one mesh on a shared atlas.
+function drawnBuildingAtlas() {
+  const c = document.createElement("canvas"), w = LABS.atlas_width(), h = LABS.atlas_height(); c.width = w; c.height = h;
+  c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(LABS.atlas_pixels()), w, h), 0, 0);
+  return c;
+}
+const buildingMat = new THREE.MeshBasicMaterial({ map: Object.assign(new THREE.CanvasTexture(drawnBuildingAtlas()), { wrapS: THREE.RepeatWrapping, magFilter: THREE.NearestFilter }), vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide });
 const buildingGeos = new Map();
 let buildingMeshes = [];
 function rebuild3DBuildings() {
@@ -1568,145 +1415,84 @@ function rebuild3DBuildings() {
   for (const b of level.buildings ?? []) {
     if (!inWin(b.x, b.z, 30)) continue;
     const key = JSON.stringify([b.type, b.seed, b.L, b.W, b.h]);
-    if (!buildingGeos.has(key)) buildingGeos.set(key, Buildings.build(b.type, b.seed, b));
+    if (!buildingGeos.has(key)) {
+      const m = LABS.build_building(b.type, b.seed, b.L, b.W, b.h), g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(m.positions, 3));
+      g.setAttribute("normal", new THREE.Float32BufferAttribute(m.normals, 3));
+      g.setAttribute("uv", new THREE.Float32BufferAttribute(m.uvs, 2));
+      g.setAttribute("color", new THREE.Float32BufferAttribute(m.colors, 3));
+      buildingGeos.set(key, g);
+    }
     const mesh = new THREE.Mesh(buildingGeos.get(key), buildingMat), c = Math.cos(b.rot), s = Math.sin(b.rot);
     const ys = [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([u, v]) => heightAt(b.x + c * u * b.L / 2 - s * v * b.W / 2, b.z + s * u * b.L / 2 + c * v * b.W / 2));
     mesh.position.set(b.x, Math.min(...ys) - 0.1, b.z); mesh.rotation.y = -b.rot;
     scene.add(mesh); buildingMeshes.push(mesh);
   }
 }
-// Log piles as the game stacks them (log_pile.gd → _stack, without its random jitter): even piles upright, odd ones tapered.
-const logGeo = new THREE.CylinderGeometry(1, 1, 1, 10).rotateZ(Math.PI / 2);
-logGeo.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: logGeo.attributes.normal.count }, (_, v) => { const l = 0.7 + 0.3 * logGeo.attributes.normal.getY(v); return [0.42 * l, 0.36 * l, 0.30 * l]; }).flat(), 3));
-const logMat = [new THREE.MeshBasicMaterial({ vertexColors: true }), new THREE.MeshBasicMaterial({ color: 0xdb9e66 }), new THREE.MeshBasicMaterial({ color: 0xdb9e66 })]; // bark, then the two sawn ends
-let pileMesh = null;
+// Log piles as the game builds them (crates/props log_pile through LABS.log_pile_mesh): the game's seeds and jitter.
+const logMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+let pileMeshes = [];
 function rebuild3DLogPiles() {
-  if (pileMesh) { scene.remove(pileMesh); pileMesh.dispose(); pileMesh = null; }
-  const r = 0.16, logs = [], m = new THREE.Matrix4(), place = new THREE.Matrix4();
+  for (const m of pileMeshes) { scene.remove(m); m.geometry.dispose(); }
+  pileMeshes = [];
   pileFootprints().forEach((p, i) => {
     if (!inWin(p.x, p.z, 30)) return;
-    const tapered = i % 2 === 1, rows = 4 + i % 3, sections = 1 + i % 2, y0 = heightAt(p.x, p.z) - 0.1;
-    place.makeRotationY(-p.rot).setPosition(p.x, y0, p.z);
-    for (let sct = 0; sct < sections; sct++) for (let row = 0, count = 7 + i % 4; row < rows && count > 0; row++) {
-      for (let k = 0; k < count; k++) logs.push(m.clone().makeScale(4, r, r).setPosition(0, r + row * r * 1.75, (sct - (sections - 1) / 2) * pileSectionW(7 + i % 4) + (k - (count - 1) / 2) * r * 2.05).premultiply(place));
-      count += tapered || row % 2 === 0 ? -1 : 1;
-    }
+    const mesh = LABS.log_pile_mesh(labGround, i, p.x, p.z, p.rot), g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(mesh.positions, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(mesh.colors, 3));
+    const m = new THREE.Mesh(g, logMat);
+    scene.add(m); pileMeshes.push(m);
   });
-  if (!logs.length) return;
-  pileMesh = new THREE.InstancedMesh(logGeo, logMat, logs.length);
-  logs.forEach((mat, n) => pileMesh.setMatrixAt(n, mat));
-  scene.add(pileMesh);
 }
-// Spectator groups: n people scattered inside each circle, facing the nearest road point, merged into one mesh (tools/spectators.js).
+// Spectator groups: n people scattered inside each circle, facing the nearest road point, merged into one mesh (crates/models through LABS.spectator_crowd).
 const crowdMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
 let crowdMesh = null;
 function rebuild3DSpectators() {
   if (crowdMesh) { scene.remove(crowdMesh); crowdMesh.geometry.dispose(); crowdMesh = null; }
-  const out = new Spectators.Builder(), root = new THREE.Matrix4(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), q = new THREE.Quaternion();
+  const roots = [], seeds = [], root = new THREE.Matrix4(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), q = new THREE.Quaternion();
   (level.spectators ?? []).forEach((g, gi) => {
     if (!inWin(g.x, g.z, g.r + 10)) return;
-    const rnd = Spectators.rng(gi * 7919 + 17);
+    const lr = new LABS.LabRng(gi * 7919 + 17), rnd = () => lr.next();
     let face = 0;
     if (samples.length > 1) { const a = samples[nearestRoad(g.x, g.z, samples).i]; face = Math.atan2(a.x - g.x, a.z - g.z); }
     for (let k = 0; k < g.n; k++) {
       const a = rnd() * Math.PI * 2, d = g.r * Math.sqrt(rnd()), x = g.x + Math.cos(a) * d, z = g.z + Math.sin(a) * d;
       root.compose(pos.set(x, heightAt(x, z), z), q.setFromAxisAngle(UP, face + (rnd() - 0.5) * 0.6), one);
-      Spectators.spectator(out, root, gi * 1000 + k, { limbless: true, pose: "random", rain: false, marshals: true });
+      roots.push(...root.elements); seeds.push(gi * 1000 + k);
     }
   });
-  if (!out.tris) return;
-  crowdMesh = new THREE.Mesh(out.geometry(), crowdMat);
+  if (!seeds.length) return;
+  const m = LABS.spectator_crowd(new Float64Array(roots), new Uint32Array(seeds), JSON.stringify({ limbless: true, pose: "random", rain: false, marshals: true })), g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(m.positions, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(m.colors, 3));
+  crowdMesh = new THREE.Mesh(g, crowdMat);
   scene.add(crowdMesh);
 }
-// Fences and hedges as the game builds them (scripts/level_fences.gd, the source of truth: keep in step). Vertex colours are used raw, as the game's sRGB ones are.
-const fenceHash = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
-const mipTex = c => { const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; return t; };
-const nettingTex = (() => {
-  const c = document.createElement("canvas"); c.width = 16; c.height = 128;
-  const g = c.getContext("2d"); g.fillStyle = "#fff";
-  g.fillRect(0, 0, 1, 128);
-  for (const r of [0, 8, 20, 36, 56, 80, 108, 127]) g.fillRect(0, 127 - r, 16, 1);
-  return mipTex(c);
-})();
-const leafTex = (() => {
-  const c = document.createElement("canvas"); c.width = c.height = 32;
-  const g = c.getContext("2d");
-  for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) { const h = fenceHash(x * 1.7, y * 2.3), v = Math.round(255 * (0.55 + 0.45 * h * h)); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, y, 1, 1); }
-  return mipTex(c);
-})();
+// Fences and hedges as the game builds them (crates/props through LABS.fence_meshes). Vertex colours are used raw, as the game's sRGB ones are.
+const pixelTex = (px, w, h) => { const t = new THREE.DataTexture(px, w, h); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t; };
 // The game hides netting and wire past 60 m; posts and hedges stay.
 const NET_DRAW_M = 60;
-const nettingMat = new THREE.MeshBasicMaterial({ map: nettingTex, alphaTest: 0.25, color: new THREE.Color(0.36, 0.37, 0.36), side: THREE.DoubleSide });
+const nettingMat = new THREE.MeshBasicMaterial({ map: pixelTex(LABS.net_texture(), 16, 128), alphaTest: 0.25, color: new THREE.Color(0.36, 0.37, 0.36), side: THREE.DoubleSide });
 nettingMat.onBeforeCompile = sh => {
   sh.vertexShader = "varying float vDist;\n" + sh.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\nvDist = length(mvPosition.xyz);");
   sh.fragmentShader = "varying float vDist;\n" + sh.fragmentShader.replace("void main() {", `void main() { if (vDist > ${NET_DRAW_M.toFixed(1)}) discard;`);
 };
-const fenceMat = new THREE.MeshBasicMaterial({ map: leafTex, vertexColors: true, side: THREE.DoubleSide });
+const fenceMat = new THREE.MeshBasicMaterial({ map: pixelTex(LABS.leaf_texture(), 32, 32), vertexColors: true, side: THREE.DoubleSide });
 let fenceMeshes = [];
-const nearRoadClear = (x, z) => samples.length > 1 && (() => { const n = nearestRoad(x, z, samples); return n.d < samples[n.i].w + 0.75; })();
-// Points along a polyline: every vertex plus enough evenly spaced ones that no gap exceeds `step`; `v` marks the original vertices.
-function spaced(pts, step) {
-  const out = [{ x: pts[0][0], z: pts[0][1], v: true }];
-  for (let k = 1; k < pts.length; k++) {
-    const [ax, az] = pts[k - 1], [bx, bz] = pts[k], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / step));
-    for (let j = 1; j <= n; j++) out.push({ x: ax + (bx - ax) * j / n, z: az + (bz - az) * j / n, v: j === n });
-  }
-  return out;
-}
-const spanOk = (a, b) => !nearRoadClear(a.x, a.z) && !nearRoadClear(b.x, b.z) && !nearRoadClear((a.x + b.x) / 2, (a.z + b.z) / 2);
-const HEDGE_COLS = [[0.12, 0.19, 0.08], [0.20, 0.30, 0.14], [0.32, 0.46, 0.20], [0.32, 0.46, 0.20], [0.32, 0.46, 0.20], [0.20, 0.30, 0.14], [0.12, 0.19, 0.08]];
 function rebuild3DFences() {
   for (const m of fenceMeshes) { scene.remove(m); m.geometry.dispose(); }
   fenceMeshes = [];
-  const pos = [], col = [], uvs = [], npos = [], nuv = [];
-  const Z2 = [[0, 0], [0, 0], [0, 0], [0, 0]];
-  const quad = (a, b, c, d, cs, uv = Z2) => { for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(...[a, b, c, d][k]); col.push(...(cs[0].length ? cs[k] : cs)); uvs.push(...uv[k]); } };
-  const gy = (x, z) => heightAt(x, z);
-  for (const f of level.fences ?? []) {
-    if (f.pts.length < 2 || !f.pts.some(([x, z]) => inWin(x, z, 30))) continue;
-    if (f.kind === "hedge") {
-      const P = spaced(f.pts, 1), N = P.length;
-      const rings = P.map((p, j) => {
-        const a = P[Math.max(0, j - 1)], b = P[Math.min(N - 1, j + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, sx = (b.z - a.z) / l, sz = -(b.x - a.x) / l;
-        const x = Math.round(p.x * 10) / 10, z = Math.round(p.z * 10) / 10, h = fenceHash(x, z), y = gy(p.x, p.z) - 0.1, H = 1.7 + (h - 0.5) * 0.5, w = (h - 0.5) * 0.3;
-        const bl = (fenceHash(x + 1, z) - 0.5) * 0.5, br = (fenceHash(x, z + 1) - 0.5) * 0.5, tl = (fenceHash(x + 2, z) - 0.5) * 0.5, tc = (fenceHash(x, z + 2) - 0.5) * 0.6, tr = (fenceHash(x + 3, z) - 0.5) * 0.5;
-        const offs = [[0.7 + w, 0], [0.62 + w * 0.8 + bl, H * 0.5], [0.45 + w * 0.6, H + tl * 0.5], [0, H + 0.15 + tc * 0.5], [-0.45 - w * 0.6, H + tr * 0.5], [-0.62 - w * 0.8 - br, H * 0.5], [-0.7 - w, 0]];
-        return offs.map(([o, up], k) => ({ v: [p.x + sx * o, y + up, p.z + sz * o], c: HEDGE_COLS[k].map(c => c * (1 + (h - 0.5) * 0.16)) }));
-      });
-      for (let i = 0; i < N - 1; i++) {
-        if (!spanOk(P[i], P[i + 1])) continue;
-        for (let j = 0; j < 6; j++) {
-          const a0 = rings[i][j], b0 = rings[i][j + 1], a1 = rings[i + 1][j], b1 = rings[i + 1][j + 1];
-          quad(a0.v, a1.v, b1.v, b0.v, [a0.c, a1.c, b1.c, b0.c], [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]);
-        }
-      }
-      for (const e of [0, N - 1]) {
-        if (nearRoadClear(P[e].x, P[e].z)) continue;
-        const r = rings[e];
-        for (const q of [[0, 1, 5, 6], [1, 2, 4, 5], [2, 3, 3, 4]]) quad(r[q[0]].v, r[q[1]].v, r[q[2]].v, r[q[3]].v, r[q[1]].c, [[0, 0], [0, 1], [1, 1], [1, 0]]);
-      }
-    } else {
-      const P = spaced(f.pts, 2.5), N = P.length, ok = P.slice(0, -1).map((p, j) => spanOk(p, P[j + 1]));
-      P.forEach((p, j) => {
-        const a = j > 0 && ok[j - 1], b = j < N - 1 && ok[j];
-        if (nearRoadClear(p.x, p.z) || !(a || b || p.v)) return;
-        const end = p.v || !(a && b), s = end ? 0.08 : 0.05, H = end ? 1.2 : 1.05, y = gy(p.x, p.z) - 0.1, yt = y + H + 0.1, k = 0.9 + 0.2 * fenceHash(p.x, p.z), c = [0.42 * k, 0.36 * k, 0.28 * k];
-        const o = [[-s, -s], [s, -s], [s, s], [-s, s]].map(([dx, dz]) => [p.x + dx, p.z + dz]);
-        for (let i = 0; i < 4; i++) { const u = o[i], w = o[(i + 1) % 4]; quad([u[0], y, u[1]], [w[0], y, w[1]], [w[0], yt, w[1]], [u[0], yt, u[1]], c); }
-        quad([o[0][0], yt, o[0][1]], [o[1][0], yt, o[1][1]], [o[2][0], yt, o[2][1]], [o[3][0], yt, o[3][1]], c);
-      });
-      ok.forEach((o, j) => {
-        if (!o) return;
-        const a = P[j], b = P[j + 1], ya = gy(a.x, a.z), yb = gy(b.x, b.z), u = Math.hypot(b.x - a.x, b.z - a.z) / 0.15;
-        const net = (q, w) => { for (const k of [0, 1, 2, 0, 2, 3]) { npos.push(...q[k]); nuv.push(...w[k]); } };
-        net([[a.x, ya + 0.05, a.z], [b.x, yb + 0.05, b.z], [b.x, yb + 0.85, b.z], [a.x, ya + 0.85, a.z]], [[0, 0], [u, 0], [u, 1], [0, 1]]);
-        net([[a.x, ya + 1.0, a.z], [b.x, yb + 1.0, b.z], [b.x, yb + 1.02, b.z], [a.x, ya + 1.02, a.z]], [[0, 0.004], [0, 0.004], [0, 0.004], [0, 0.004]]);
-      });
-    }
-  }
-  const add = (g, mat) => { const m = new THREE.Mesh(g, mat); scene.add(m); fenceMeshes.push(m); };
-  if (pos.length) { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2)); add(g, fenceMat); }
-  if (npos.length) { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(npos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(nuv, 2)); add(g, nettingMat); }
+  const lines = (level.fences ?? []).filter(f => f.pts.length >= 2 && f.pts.some(([x, z]) => inWin(x, z, 30)));
+  if (!lines.length) return;
+  const r = LABS.fence_meshes(labGround, JSON.stringify(lines)), add = (pos, uv, col, mat) => {
+    if (!pos.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    if (col) g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    const m = new THREE.Mesh(g, mat); scene.add(m); fenceMeshes.push(m);
+  };
+  add(r.positions, r.uvs, r.colors, fenceMat);
+  add(r.net_positions, r.net_uvs, null, nettingMat);
 }
 // Teleport points as the game shows them (teleport_beacons.gd): a black obelisk pointing down, the rest_stop icon on both faces (shops: purple, the shop icon),
 // spinning and bobbing at GameConfig.teleport_beacon_spin / _bob_m / _bob_hz (mirrored here as BEACON_*).
@@ -1732,15 +1518,18 @@ const beaconMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.
 const beaconIcon = new THREE.PlaneGeometry(BEACON.icon, BEACON.icon);
 const beaconIconMat = new THREE.MeshBasicMaterial(served ? { map: loader.load("../icons/cards/rest_stop.png", t => { t.magFilter = THREE.NearestFilter; }), alphaTest: 0.5 } : { color: 0xffffff });
 const shopIconMat = new THREE.MeshBasicMaterial(served ? { map: loader.load("../icons/cards/shop.png", t => { t.magFilter = THREE.NearestFilter; }), alphaTest: 0.5 } : { color: 0xffffff });
-// A shop's model is built from its seed by tools/shops.js, the same generator the bake uses, cached per model.
+// A shop's model is built from its seed by crates/models (LABS.shop), the same generator the bake uses, cached per model; labels are not drawn here.
 const shopModels = new Map();
 function shopModel(m) {
-  const key = JSON.stringify([m.seed, m.style, m.pal, m.size, m.sign, m.bunting]);
   if (m.seed === undefined) return null;
+  const key = JSON.stringify([m.seed, m.style, m.pal, m.size, m.sign, m.bunting]);
   if (!shopModels.has(key)) {
-    const root = Shops.build(m.seed, { ...m, noPad: true, noText: true }).root;
-    root.traverse(o => { if (o.isMesh) o.material = new THREE.MeshBasicMaterial({ color: o.material.color, transparent: o.material.transparent, opacity: o.material.opacity, side: THREE.DoubleSide }); });
-    shopModels.set(key, root);
+    const g = new THREE.BufferGeometry(), r = LABS.shop(m.seed, JSON.stringify({ ...m, noPad: true }));
+    g.setAttribute("position", new THREE.Float32BufferAttribute(r.positions, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(r.normals, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(r.uvs, 2));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(r.colors, 3));
+    shopModels.set(key, new THREE.Mesh(g, buildingMat));
   }
   return shopModels.get(key);
 }

@@ -28,7 +28,7 @@ page, font, out = sys.argv[1:4]
 open(out, "w").write(open(page).read().replace("__JERSEY10_B64__", base64.b64encode(open(font, "rb").read()).decode()))
 PY
 cp web/game/loader.js "$OUT/loader.js"
-# The whole-game replay reads its recording and car setup next to the page; without them it falls back to the camera path.
+# The whole-game replay reads its recording and car setup next to the page, and fails without them.
 cp benchmark/runs/hafren.rec "$OUT/" 2>/dev/null || true
 # The car data is a committed snapshot of the Godot export (web/game/data); a fresh local export (build/parity) wins.
 D=web/game/data; [ -f build/parity/car_setup.json ] && D=build/parity

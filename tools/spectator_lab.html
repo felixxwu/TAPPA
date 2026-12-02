@@ -39,11 +39,10 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
-<script src="spectators.js"></script>
+<script src="../build/labs/labs.js"></script>
 <script>
-// Preview page for tools/spectators.js.
+// Preview page for crates/models spectators (through build/labs/labs.js; run tools/build_labs.sh first).
 const $ = id => document.getElementById(id);
-const { rng, POSES, Builder, spectator } = Spectators;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 // --- scene -------------------------------------------------------------------------------
@@ -59,25 +58,28 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshL
 ground.rotation.x = -Math.PI / 2; scene.add(ground);
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1, side: THREE.DoubleSide });
 
-$("pose").innerHTML = ["random", ...Object.keys(POSES)].map(p => `<option>${p}</option>`).join("");
+$("pose").innerHTML = ["random", ...LABS.spectator_poses()].map(p => `<option>${p}</option>`).join("");
 let crowd = null;
 function regen() {
   if (crowd) { scene.remove(crowd); crowd.geometry.dispose(); }
   const opts = { limbless: $("style").value === "limbless", pose: $("pose").value, hMin: +$("hMin").value, hMax: +$("hMax").value, rain: $("rain").checked, marshals: $("marshals").checked };
   const seed = +$("seed").value, n = Math.max(1, Math.min(200, +$("count").value | 0));
-  const perRow = Math.ceil(Math.sqrt(n * 3)), rows = Math.ceil(n / perRow), out = new Builder();
-  const place = rng(seed * 7919);
+  const perRow = Math.ceil(Math.sqrt(n * 3)), rows = Math.ceil(n / perRow), roots = [], seeds = [];
+  const place = new LABS.LabRng(seed * 7919), next = () => place.next();
   for (let i = 0; i < n; i++) {
     const row = Math.floor(i / perRow), col = i % perRow;
-    const x = (col - (perRow - 1) / 2) * 0.8 + (place() - 0.5) * 0.35 + (row % 2) * 0.4;
-    const z = -row * 1.0 + (place() - 0.5) * 0.3, y = row * 0.3, yaw = (place() - 0.5) * 0.8;
-    const height = opts.hMin + (opts.hMax - opts.hMin) * (place() + place()) / 2;
+    const x = (col - (perRow - 1) / 2) * 0.8 + (next() - 0.5) * 0.35 + (row % 2) * 0.4;
+    const z = -row * 1.0 + (next() - 0.5) * 0.3, y = row * 0.3, yaw = (next() - 0.5) * 0.8;
+    const height = opts.hMin + (opts.hMax - opts.hMin) * (next() + next()) / 2;
     const root = new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), V(1, 1, 1).multiplyScalar(height / 1.75));
-    spectator(out, root, seed * 1000 + i, opts);
+    roots.push(...root.elements); seeds.push(seed * 1000 + i);
   }
-  crowd = new THREE.Mesh(out.geometry(), mat); crowd.name = "spectators"; scene.add(crowd);
+  const m = LABS.spectator_crowd(new Float64Array(roots), new Uint32Array(seeds), JSON.stringify(opts)), g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(m.positions, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(m.colors, 3)); g.computeVertexNormals();
+  const tris = m.positions.length / 9;
+  crowd = new THREE.Mesh(g, mat); crowd.name = "spectators"; scene.add(crowd);
   if (n === 1) { controls.target.set(0, 0.9, 0); camera.position.set(1.2, 1.4, 3.2); }
-  $("stats").textContent = `spectators  ${n}\ntriangles   ${out.tris}\nper person  ${Math.round(out.tris / n)}\ndraw calls  1\nrows        ${rows}`;
+  $("stats").textContent = `spectators  ${n}\ntriangles   ${tris}\nper person  ${Math.round(tris / n)}\ndraw calls  1\nrows        ${rows}`;
 }
 ["seed", "count", "hMin", "hMax"].forEach(id => $(id).oninput = regen);
 ["style", "pose", "rain", "marshals"].forEach(id => $(id).onchange = regen);
