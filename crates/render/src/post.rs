@@ -19,8 +19,8 @@ impl Default for Grade {
     fn default() -> Grade {
         Grade {
             amount: 0.6,
-            saturation: 0.85,
-            contrast: 1.1,
+            saturation: 0.9,
+            contrast: 1.0,
             shadow_tint: [0.75, 0.72, 0.66],
             highlight_tint: [1.0, 0.97, 0.9],
             vignette_strength: 0.6,

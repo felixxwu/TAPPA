@@ -509,3 +509,12 @@ fn a_small_touchpad_scroll_zooms_less_than_a_wheel_notch() {
     let many: f32 = (0..50).map(|_| small).product();
     assert!((many - notch).abs() < 1e-3, "scrolling a notch's worth in pieces zooms the same");
 }
+
+#[test]
+fn teleport_anywhere_picks_empty_ground_only_when_on() {
+    let mut m = MapPage::default();
+    m.open_at([0.0, 0.0], SCREEN, LEVEL_M);
+    assert_eq!(m.input(MapInput::Accept, SCREEN, LEVEL_M, &[], &[]), None);
+    m.anywhere = true;
+    assert_eq!(m.input(MapInput::Accept, SCREEN, LEVEL_M, &[], &[]), Some(Picked::Teleport(m.center)));
+}

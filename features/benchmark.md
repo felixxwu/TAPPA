@@ -222,7 +222,8 @@ one-time self-signed-cert warning) → the report POSTs back → build/bench-res
   title with "⟳ New build, refresh" once it changes.
 - **Rust server.** `play_web.sh` also rebuilds on save, and while rebuilding it writes `building` to
   `/build-id`, so the tab title reads "⟳ Rebuilding…". Unlike `start_web.sh`, the open page then reloads
-  itself when a new build is ready (a failed build leaves it running).
+  itself when a new build is ready. A failed build writes `failed`: the old page keeps running, titled
+  "✗ Build failed".
 
 Web autoplay policy suspends audio until a user gesture, so a replay that boots straight from the URL
 never starts audio.

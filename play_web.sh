@@ -4,7 +4,7 @@
 #   ./play_web.sh 9000         custom port
 #   ./play_web.sh --no-build   serve the existing build/viewer
 #   ./play_web.sh --no-watch   don't rebuild when the code changes
-# While serving, a code change rebuilds in the background and the open tab's title shows "Rebuilding", then the tab reloads itself.
+# While serving, a code change rebuilds in the background and the open tab's title shows "Rebuilding" (then the tab reloads itself) or "Build failed".
 # The Godot equivalent is ./start_web.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -42,8 +42,8 @@ import sys
 p = sys.argv[1]
 js = ("<script>(function(){var b=null;setInterval(function(){fetch('/build-id',{cache:'no-store'})"
       ".then(function(r){return r.ok?r.text():null}).then(function(t){if(t===null)return;t=t.trim();"
-      "var m='';if(t==='building'){m='\\u27f3 Rebuilding\\u2026 | ';if(b===null)b=''}else if(b===null)b=t;else if(t!==b){location.reload();return}"
-      "var n=m+document.title.replace(/^\\u27f3 [^|]*\\| /,'');if(n!==document.title)document.title=n}).catch(function(){})},1000)})();</script>")
+      "var m='';if(t==='building'||t==='failed'){m=t==='failed'?'\\u2717 Build failed | ':'\\u27f3 Rebuilding\\u2026 | ';if(b===null)b=''}else if(b===null)b=t;else if(t!==b){location.reload();return}"
+      "var n=m+document.title.replace(/^[\\u27f3\\u2717] [^|]*\\| /,'');if(n!==document.title)document.title=n}).catch(function(){})},1000)})();</script>")
 h = open(p, encoding="utf-8").read()
 open(p, "w", encoding="utf-8").write(h.replace("</head>", js + "</head>", 1))
 PY
@@ -63,9 +63,8 @@ if [ "$WATCH" = 1 ]; then
       [ "$(source_stamp)" = "$last" ] && continue
       sleep 1
       echo "[watch] code changed, rebuilding..."
-      previous="$(cat "$ID")"
       echo building > "$ID"
-      if tools/build_viewer_web.sh >/dev/null 2>&1; then stage; echo "[watch] rebuilt."; else echo "$previous" > "$ID"; echo "[watch] rebuild FAILED (run tools/build_viewer_web.sh to see why)."; fi
+      if tools/build_viewer_web.sh >/dev/null 2>&1; then stage; echo "[watch] rebuilt."; else echo failed > "$ID"; echo "[watch] rebuild FAILED (run tools/build_viewer_web.sh to see why)."; fi
       last="$(source_stamp)"
     done
   ) &

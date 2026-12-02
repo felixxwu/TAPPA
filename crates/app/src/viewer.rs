@@ -360,8 +360,10 @@ fn build_props(data: &Value, bake: &level::Bake) -> PropsSource {
         let turned = glam::Mat3::from_rotation_y(std::f32::consts::FRAC_PI_2) * orthonormal(basis);
         let y = height(at.x, at.y) - 0.1;
         let rows3 = [0, 1, 2].map(|r| [turned.col(0)[r], turned.col(1)[r], turned.col(2)[r], [at.x, y, at.y][r]]);
-        let mesh = props::log_pile(i + 1, i % 2 == 1, rows as i32, base as i32, 4.0, 0.16, sections as i32, &rows3);
-        meshes.push(props::PropMesh::new(props::Surface::Bark, mesh, TREE_DRAW_M));
+        let pile = |detail| props::log_pile(i + 1, i % 2 == 1, rows as i32, base as i32, 4.0, 0.16, sections as i32, &rows3, detail);
+        let mut mesh = props::PropMesh::new(props::Surface::Bark, pile(0), TREE_DRAW_M);
+        mesh.lods = (1..props::LOG_DETAIL.len()).map(|d| (props::LOG_DETAIL[d].2, pile(d))).collect();
+        meshes.push(mesh);
     }
     let spots = |key: &str| xz(&data[key]).into_iter().map(|(x, z)| props::beacon_spot(x, height(x, z), z)).collect();
     let beacons = vec![Beacons { tint: TELEPORT_TINT, spots: spots("teleports") }, Beacons { tint: SHOP_TINT, spots: spots("shops") }];
@@ -492,7 +494,7 @@ fn keep_coverage(px: &mut [u8], covered: f32) {
 fn tuft_meshes(kinds: &Value) -> Vec<((String, bool), MeshSource)> {
     let mesh = |m: terrain::placement::Tuft| {
         let vertices = (0..m.pos.len()).map(|k| Vertex { pos: m.pos[k], u: m.uv[k][0], normal: m.nrm[k], v: m.uv[k][1], color: m.col[k] }).collect();
-        MeshSource { vertices, lods: vec![m.idx.iter().map(|&i| i as u32).collect()], pipe: Pipe::Cover }
+        MeshSource { vertices, lods: vec![m.idx.iter().map(|&i| i as u32).collect()], pipe: Pipe::Cover, coarse: Vec::new() }
     };
     let mut out = Vec::new();
     for (id, layers) in kinds.as_object().into_iter().flatten() {
@@ -526,7 +528,7 @@ fn star_card() -> MeshSource {
         }
     }
     let n = vertices.len() as u32;
-    MeshSource { vertices, lods: vec![(0..n).collect()], pipe: Pipe::Tree }
+    MeshSource { vertices, lods: vec![(0..n).collect()], pipe: Pipe::Tree, coarse: Vec::new() }
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -551,7 +553,9 @@ fn building_mesh(b: &Building) -> MeshSource {
         }
     }
     let n = vertices.len() as u32;
-    MeshSource { vertices, lods: vec![(0..n).collect()], pipe: Pipe::Prop }
+    let pos: Vec<[f32; 3]> = vertices.iter().map(|v| v.pos).collect();
+    let coarse = props::PART_ERRORS_M.iter().map(|&e| (e, props::big_parts(&pos, e))).collect();
+    MeshSource { vertices, lods: vec![(0..n).collect()], pipe: Pipe::Prop, coarse }
 }
 
 /// (road weight, tarmac weight) under a point, read from the nearest road-frame texel as LevelData.surface_at does.
@@ -565,7 +569,11 @@ fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::e
     let wheels = (0..v.wheels.len())
         .map(|i| {
             let c = &dt.contacts[i];
-            let pos = xf.xform(v.wheels[i].position);
+            let mut pos = xf.xform(v.wheels[i].position);
+            // The effects take the ground to be a radius under the hub, but the drawn hub sits several cm lower than that.
+            if v.wheels[i].in_contact {
+                pos.y = v.wheels[i].contact_point.y + r;
+            }
             let cp = gdcompat::Vec3::new(pos.x, pos.y - r, pos.z);
             let vel = v.linear_velocity + v.angular_velocity.cross(cp - xf.origin);
             let surf = game.surface.as_ref().map_or([1.0, 0.0], |s| s.surface_at(pos.x as f64, pos.z as f64));
@@ -667,9 +675,21 @@ struct Layout {
     active: Vec<(usize, [[f32; 4]; 3])>,
     active_from: Vec<game::world::LinePose>,
     line_rev: u64,
+    /// Each building-like mesh's bounding sphere in its own space, for picking its level of detail.
+    spheres: BTreeMap<usize, (Vec3, f32)>,
 }
 
 impl Layout {
+    /// Where every building and shown start line stands, as `Renderer::set_places` takes it.
+    fn places(&self) -> Vec<(usize, [f32; 3], f32)> {
+        let place = |&(mesh, rows): &(usize, [[f32; 4]; 3])| {
+            let (c, radius) = self.spheres[&mesh];
+            let at = rows.map(|r| r[0] * c.x + r[1] * c.y + r[2] * c.z + r[3]);
+            (mesh, at, radius)
+        };
+        self.buildings.iter().chain(&self.active).map(place).collect()
+    }
+
     /// Follows the shown rally; true when its lines changed and the live set needs retargeting.
     fn sync_lines(&mut self, poses: &[game::world::LinePose]) -> bool {
         if self.active_from == poses {
@@ -742,7 +762,11 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
     };
     a.textures = textures;
     let vertex_counts = a.terrain.iter().map(|t| t.vertex_count as usize).collect();
-    Ok((a, Layout { levels, vertex_counts, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed, lines, active: Vec::new(), active_from: Vec::new(), line_rev: 0 }))
+    let spheres = placed.iter().map(|p| p.0).chain(lines.values().copied()).map(|m| {
+        let (lo, hi) = a.meshes[m].vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(v.pos.into()), hi.max(v.pos.into())));
+        (m, ((lo + hi) / 2.0, (hi - lo).length() / 2.0))
+    }).collect();
+    Ok((a, Layout { spheres, levels, vertex_counts, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed, lines, active: Vec::new(), active_from: Vec::new(), line_rev: 0 }))
 }
 
 fn camera_at(f: &[f32], aspect: f32, batches: u32) -> (Camera, [f32; 3]) {
@@ -811,6 +835,7 @@ impl World {
         let mut renderer = renderer;
         renderer.set_sky(&inp.sky)?;
         renderer.set_props(&inp.props)?;
+        renderer.set_places(layout.places());
         renderer.set_car(&inp.car)?;
         let vr = &inp.path.config["virtual_resolution"];
         let virtual_resolution = [vr[0].as_f64().unwrap_or(480.0) as f32, vr[1].as_f64().unwrap_or(360.0) as f32];
@@ -1123,6 +1148,11 @@ impl World {
         self.renderer.set_signs(font, signs);
     }
 
+    /// Stands the column of light on the sat nav's destination (`None` hides it).
+    pub fn set_beam(&mut self, foot: Option<[f32; 3]>) {
+        self.renderer.set_beam(foot);
+    }
+
     /// Places the sat-nav arrow for the next frame (`None` hides it).
     pub fn set_arrow(&mut self, rows: Option<[f32; 12]>) {
         self.renderer.set_arrow(rows);
@@ -1147,6 +1177,9 @@ impl World {
         let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &s.horizon_cut, &s.holes, &self.layout, &mut cuts));
         let mut changes = Vec::new();
         let lines_changed = self.layout.sync_lines(game.level.as_ref().map_or(&[], |l| &l.active[..]));
+        if lines_changed {
+            self.renderer.set_places(self.layout.places());
+        }
         if lines_changed || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) || game.felled.rev() != self.felled_rev || game.cover.rev() != self.cover_rev || cell != self.cover_cell {
             (self.felled_rev, self.cover_rev, self.cover_cell, self.cover_tiles) = (game.felled.rev(), game.cover.rev(), cell, game.cover.tiles.len());
             let mut keys;

@@ -114,3 +114,9 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     let lit = albedo * light;
     return vec4<f32>(clamp(mix(lit, frame.fog.rgb, fog), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
+
+// Added onto what is behind it; the vertex colour is how much light it adds.
+@fragment
+fn fs_beam(i: Out) -> @location(0) vec4<f32> {
+    return vec4<f32>(i.color.rgb, 0.0);
+}

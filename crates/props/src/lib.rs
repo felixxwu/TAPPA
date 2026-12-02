@@ -6,6 +6,9 @@ use glam::{EulerRot, Mat3, Vec2, Vec3};
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
+mod lod;
+pub use lod::{big_parts, level_for, PART_ERRORS_M};
+
 const FENCE_CHUNK_M: f32 = 250.0;
 const POST_STEP: f32 = 2.5;
 const ROAD_CLEAR_M: f32 = 0.75;
@@ -18,8 +21,11 @@ const NET_COL: [f32; 3] = [0.36, 0.37, 0.36];
 const HEDGE_BASE: [f32; 3] = [0.294, 0.368, 0.197];
 const HEDGE_TIP: [f32; 3] = [0.379, 0.456, 0.253];
 const HEDGE_LEAVES_PER_M: f32 = 4.0;
-const LOG_SIDES: usize = 12;
-const LOG_SEGMENTS: usize = 8;
+const HEDGE_COARSE_STEP: f32 = 4.0;
+// The far hedge loses its bulges and the far fence its posts.
+const FENCE_COARSE_ERROR_M: f32 = 0.35;
+/// A log's (sides, segments, error in metres), full detail first. The error is the flat side's sag plus the lost bow.
+pub const LOG_DETAIL: [(usize, usize, f32); 3] = [(12, 8, 0.0), (8, 2, 0.03), (4, 1, 0.11)];
 const BARK: [f32; 3] = [0.42, 0.36, 0.30];
 const SAPWOOD: [f32; 3] = [0.86, 0.62, 0.40];
 const HEARTWOOD: [f32; 3] = [0.78, 0.50, 0.30];
@@ -61,6 +67,8 @@ pub struct PropMesh {
     pub range_end: f32,
     /// Index into `PropsSource::atlases` when the mesh is lit and textured from one (`car::stock_model`); the vertex `extra` is then its normal.
     pub atlas: Option<usize>,
+    /// Lower-detail stand-ins, finest first: (largest error against `vertices` in metres, triangles).
+    pub lods: Vec<(f32, Vec<PropVertex>)>,
 }
 
 impl PropMesh {
@@ -71,7 +79,7 @@ impl PropMesh {
             hi = hi.max(Vec3::from(v.pos));
         }
         let (center, radius) = if vertices.is_empty() { (Vec3::ZERO, 0.0) } else { ((lo + hi) / 2.0, (hi - lo).length() / 2.0) };
-        PropMesh { surface, vertices, center: center.to_array(), radius, range_end, atlas: None }
+        PropMesh { surface, vertices, center: center.to_array(), radius, range_end, atlas: None, lods: Vec::new() }
     }
 }
 
@@ -121,6 +129,7 @@ struct Fences<'a> {
     clear: &'a dyn Fn(f32, f32) -> bool,
     solid: Cells,
     nets: Cells,
+    coarse: bool,
 }
 
 impl Fences<'_> {
@@ -152,7 +161,7 @@ impl Fences<'_> {
         for i in 0..posts.len() {
             let before = i > 0 && drawn[i - 1];
             let after = i < drawn.len() && drawn[i];
-            if !self.clear(posts[i]) || !(before || after || vertex[i]) {
+            if self.coarse || !self.clear(posts[i]) || !(before || after || vertex[i]) {
                 continue;
             }
             let ground = self.y(posts[i]);
@@ -176,7 +185,7 @@ impl Fences<'_> {
     fn hedge(&mut self, pts: &[Vec2]) {
         let mut line = Vec::new();
         for w in pts.windows(2) {
-            let n = (w[0].distance(w[1]) / HEDGE_STEP).ceil() as usize;
+            let n = (w[0].distance(w[1]) / if self.coarse { HEDGE_COARSE_STEP } else { HEDGE_STEP }).ceil() as usize;
             for k in 0..n {
                 line.push(w[0].lerp(w[1], k as f32 / n as f32));
             }
@@ -220,10 +229,13 @@ impl Fences<'_> {
             }
             let out = self.solid.entry(cell((line[i] + line[i + 1]) / 2.0, FENCE_CHUNK_M)).or_default();
             let u0 = i as f32;
-            for j in 0..6 {
-                let (a0, b0, a1, b1) = (rings[i][j], rings[i][j + 1], rings[i + 1][j], rings[i + 1][j + 1]);
+            let across: &[usize] = if self.coarse { &[0, 2, 4, 6] } else { &[0, 1, 2, 3, 4, 5, 6] };
+            for w in across.windows(2) {
+                let (j, next) = (w[0], w[1]);
+                let (a0, b0, a1, b1) = (rings[i][j], rings[i][next], rings[i + 1][j], rings[i + 1][next]);
                 let v0 = j as f32;
-                let uv = [[u0, v0], [u0 + 1.0, v0], [u0 + 1.0, v0 + 1.0], [u0, v0 + 1.0]];
+                let (u1, v1) = (u0 + 1.0, v0 + (next - j) as f32);
+                let uv = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
                 let corner = [a0, a1, b1, b0];
                 for k in [0, 1, 2, 0, 2, 3] {
                     out.push(hedge_vertex(corner[k], corner[k].1, uv[k]));
@@ -252,7 +264,22 @@ fn hedge_vertex((p, _, up): (Vec3, [f32; 3], f32), col: [f32; 3], uv: [f32; 2]) 
 
 /// The level's `fences` ({kind, pts} as (x, z) lists), standing on `height` and leaving out spans for which `clear` says a road is near. Solid parts are merged per 250 m, netting per 40 m.
 pub fn fences(lines: &[(bool, Vec<[f32; 2]>)], height: &dyn Fn(f32, f32) -> f32, clear: &dyn Fn(f32, f32) -> bool, draw_m: f32) -> Vec<PropMesh> {
-    let mut f = Fences { height, clear, solid: Cells::new(), nets: Cells::new() };
+    let build = |coarse| {
+        let mut f = Fences { height, clear, solid: Cells::new(), nets: Cells::new(), coarse };
+        lay(&mut f, lines);
+        f
+    };
+    let (f, mut far) = (build(false), build(true));
+    let solid = f.solid.into_iter().map(|(cell, v)| {
+        let mut mesh = PropMesh::new(Surface::Leaf, v, draw_m + FENCE_CHUNK_M * 0.71);
+        mesh.lods = vec![(FENCE_COARSE_ERROR_M, far.solid.remove(&cell).unwrap_or_default())];
+        mesh
+    });
+    let nets = f.nets.into_values().map(|v| PropMesh::new(Surface::Net, v, NET_DRAW_M + NET_CELL_M * 0.71));
+    solid.chain(nets).filter(|m| !m.vertices.is_empty()).collect()
+}
+
+fn lay(f: &mut Fences, lines: &[(bool, Vec<[f32; 2]>)]) {
     for (hedge, pts) in lines {
         let pts: Vec<Vec2> = pts.iter().map(|p| Vec2::new(p[0], p[1])).collect();
         if pts.len() < 2 {
@@ -264,9 +291,6 @@ pub fn fences(lines: &[(bool, Vec<[f32; 2]>)], height: &dyn Fn(f32, f32) -> f32,
             f.fence(&pts);
         }
     }
-    let solid = f.solid.into_values().map(|v| PropMesh::new(Surface::Leaf, v, draw_m + FENCE_CHUNK_M * 0.71));
-    let nets = f.nets.into_values().map(|v| PropMesh::new(Surface::Net, v, NET_DRAW_M + NET_CELL_M * 0.71));
-    solid.chain(nets).filter(|m| !m.vertices.is_empty()).collect()
 }
 
 /// Whether a span is clear of the road, from `Roads::nearest`: farther from the road centre than its half width plus a margin.
@@ -311,7 +335,7 @@ fn stack(rng: &mut Rng, logs: &mut Vec<Log>, tapered: bool, rows: i32, base: i32
     }
 }
 
-fn add_log(out: &mut Vec<PropVertex>, rng: &mut Rng, l: &Log) {
+fn add_log(out: &mut Vec<PropVertex>, rng: &mut Rng, l: &Log, (sides, segments): (usize, usize)) {
     let (r, half) = (l.r, l.len * 0.5);
     let at = |p: Vec3| l.basis * p + l.pos;
     let taper = r * rng.randf_range(0.8, 0.92);
@@ -321,12 +345,12 @@ fn add_log(out: &mut Vec<PropVertex>, rng: &mut Rng, l: &Log) {
     let bark = lerp3(BARK, [0.50, 0.44, 0.38], rng.randf() * 0.6);
     let wood = lerp3(SAPWOOD, [0.95, 0.80, 0.60], rng.randf() * 0.5);
     let mut rings = Vec::new();
-    for j in 0..=LOG_SEGMENTS {
-        let t = j as f32 / LOG_SEGMENTS as f32;
+    for j in 0..=segments {
+        let t = j as f32 / segments as f32;
         let centre = bow * (PI * t).sin() + Vec3::new(0.0, 0.0, -half + (half + half) * t);
-        let ring: Vec<Vec3> = (0..=LOG_SIDES)
+        let ring: Vec<Vec3> = (0..=sides)
             .map(|i| {
-                let a = TAU * i as f32 / LOG_SIDES as f32;
+                let a = TAU * i as f32 / sides as f32;
                 let lump = 1.0 + 0.05 * (a * 3.0 + wobble + t * 7.0).sin() * (PI * t).sin();
                 centre + Vec3::new(a.cos(), a.sin(), 0.0) * (r + (taper - r) * t) * lump
             })
@@ -337,17 +361,17 @@ fn add_log(out: &mut Vec<PropVertex>, rng: &mut Rng, l: &Log) {
         let w = at(p);
         out.push(PropVertex { pos: w.to_array(), uv, color: [c[0], c[1], c[2], 1.0], extra: [end, r, w.y] });
     };
-    for j in 0..LOG_SEGMENTS {
-        for i in 0..LOG_SIDES {
+    for j in 0..segments {
+        for i in 0..sides {
             for (qj, qi) in [(j, i), (j, i + 1), (j + 1, i + 1), (j, i), (j + 1, i + 1), (j + 1, i)] {
-                let uv = [qi as f32 / LOG_SIDES as f32, qj as f32 / LOG_SEGMENTS as f32 * l.len];
+                let uv = [qi as f32 / sides as f32, qj as f32 / segments as f32 * l.len];
                 push(out, rings[qj][qi], uv, bark, 0.0);
             }
         }
     }
-    for i in 0..LOG_SIDES {
+    for i in 0..sides {
         let dir = |k: usize| {
-            let a = TAU * k as f32 / LOG_SIDES as f32;
+            let a = TAU * k as f32 / sides as f32;
             Vec3::new(a.cos(), a.sin(), 0.0)
         };
         for (rad, z) in [(r, -half), (taper, half)] {
@@ -368,7 +392,7 @@ fn add_log(out: &mut Vec<PropVertex>, rng: &mut Rng, l: &Log) {
 }
 
 /// One roadside pile as LogPile.build (seed, style 0 stack or 1 tapered, rows, logs in the bottom row, sections), in the pile's own space: origin on the ground at its centre, logs along z. `place` is a 3x4 row-major transform into the world.
-pub fn log_pile(seed: i64, tapered: bool, rows: i32, base: i32, length: f32, r: f32, sections: i32, place: &[[f32; 4]; 3]) -> Vec<PropVertex> {
+pub fn log_pile(seed: i64, tapered: bool, rows: i32, base: i32, length: f32, r: f32, sections: i32, place: &[[f32; 4]; 3], detail: usize) -> Vec<PropVertex> {
     let mut rng = Rng::new(seed as u64);
     let mut logs = Vec::new();
     let width = base as f32 * r * 2.05 + 0.3;
@@ -377,7 +401,7 @@ pub fn log_pile(seed: i64, tapered: bool, rows: i32, base: i32, length: f32, r: 
     }
     let mut out = Vec::new();
     for l in &logs {
-        add_log(&mut out, &mut rng, l);
+        add_log(&mut out, &mut rng, l, (LOG_DETAIL[detail].0, LOG_DETAIL[detail].1));
     }
     for v in &mut out {
         let p = [v.pos[0], v.pos[1], v.pos[2], 1.0];
@@ -454,8 +478,8 @@ mod tests {
 
     #[test]
     fn log_pile_is_deterministic_and_stands_on_the_ground() {
-        let a = log_pile(3, false, 4, 7, 4.0, 0.16, 1, &IDENTITY);
-        let b = log_pile(3, false, 4, 7, 4.0, 0.16, 1, &IDENTITY);
+        let a = log_pile(3, false, 4, 7, 4.0, 0.16, 1, &IDENTITY, 0);
+        let b = log_pile(3, false, 4, 7, 4.0, 0.16, 1, &IDENTITY, 0);
         assert_eq!(bytemuck::cast_slice::<_, u8>(&a), bytemuck::cast_slice::<_, u8>(&b));
         assert!(a.iter().all(|v| v.pos[1] > -0.05 && v.extra[2] == v.pos[1]));
     }
@@ -463,8 +487,8 @@ mod tests {
     #[test]
     fn log_pile_follows_its_placement() {
         let up = [[1.0, 0.0, 0.0, 10.0], [0.0, 1.0, 0.0, 5.0], [0.0, 0.0, 1.0, -2.0]];
-        let a = log_pile(1, true, 3, 5, 4.0, 0.16, 2, &IDENTITY);
-        let b = log_pile(1, true, 3, 5, 4.0, 0.16, 2, &up);
+        let a = log_pile(1, true, 3, 5, 4.0, 0.16, 2, &IDENTITY, 0);
+        let b = log_pile(1, true, 3, 5, 4.0, 0.16, 2, &up, 0);
         assert!((b[0].pos[0] - a[0].pos[0] - 10.0).abs() < 1e-4 && (b[0].extra[2] - a[0].extra[2]).abs() < 1e-6);
     }
 }

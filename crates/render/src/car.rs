@@ -901,6 +901,25 @@ impl Car {
         self.cargo.as_ref().filter(|_| self.cargo_visible)
     }
 
+    /// A row for each part of the car that `draw`, `draw_flares` and `draw_cone` issue.
+    pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
+        use crate::stats::add;
+        for p in self.parts.iter().filter(|p| !self.body_hidden || p.wheel.is_some()) {
+            let name = if p.wheel.is_some() { "car wheels" } else { "car body" };
+            add(rows, name, (0, 0), 1, p.index_count as u64 / 3, 1);
+        }
+        if let Some(c) = self.cargo_drawn().filter(|_| !self.body_hidden) {
+            add(rows, "car cargo", (0, 0), 1, c.index_count as u64 / 3, 1);
+        }
+        if self.shadow.is_some() {
+            add(rows, "car shadow", (0, 0), 1, (SHADOW_CELLS[0] * SHADOW_CELLS[1] * 2) as u64, 1);
+        }
+        let flares = self.flare_count.get() as u64;
+        add(rows, "lamp flares", (0, 0), flares, flares * 2, (flares > 0) as u32);
+        let cone = self.cone_on.get() as u64;
+        add(rows, "headlight cone", (0, 0), cone, cone, cone as u32);
+    }
+
     pub fn draw_calls(&self) -> usize {
         self.parts.len() + self.cargo_drawn().is_some() as usize + self.shadow.is_some() as usize + (self.flare_count.get() > 0) as usize + self.cone_on.get() as usize
     }

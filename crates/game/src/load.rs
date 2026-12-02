@@ -65,6 +65,9 @@ impl Surface for TerrainSurface {
     }
 }
 
+/// How wide a tree too small for a hitbox is to the car, as a bush radius.
+const SAPLING_RADIUS_M: f64 = 1.0;
+
 /// Half the hull's size along axis `k` (0 across, 2 along the car).
 fn hull_half(body: &Value, k: usize) -> f32 {
     let at: Vec<f64> = body["shapes"].as_array().into_iter().flatten().flat_map(|s| s["points"].as_array().into_iter().flatten()).filter_map(|p| p[k].as_f64()).collect();
@@ -214,7 +217,11 @@ impl Game {
                 for dz in -1..=1 {
                     let t = [(here[0] / COVER_TILE).floor() as i64 + dx, (here[1] / COVER_TILE).floor() as i64 + dz];
                     if !bushes.tiles.contains_key(&t) {
-                        let fields = bush_spots(&level.cover, size, &level.json["coverKinds"], t).into_iter().map(|(pts, r)| BushField::new(pts, r, &bushes.params)).collect();
+                        let mut fields: Vec<BushField> = bush_spots(&level.cover, size, &level.json["coverKinds"], t).into_iter().map(|(pts, r)| BushField::new(pts, r, &bushes.params)).collect();
+                        if let Some(trees) = &self.trees {
+                            let min = [(t[0] as f64 * COVER_TILE) as f32, (t[1] as f64 * COVER_TILE) as f32];
+                            fields.push(BushField::new(trees.saplings(min, COVER_TILE as f32), SAPLING_RADIUS_M, &bushes.params));
+                        }
                         bushes.tiles.insert(t, fields);
                     }
                 }

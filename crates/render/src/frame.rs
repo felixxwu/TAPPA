@@ -10,7 +10,7 @@ use crate::props::{Props, PropsSource};
 use crate::sky::Sky;
 use crate::material::Materials;
 use crate::probe::{read_back, staging};
-use crate::stats::{tally, FrameStats, Readback};
+use crate::stats::{add, tally, FrameStats, Readback, Row};
 use crate::stream::{InstanceChange, Stream};
 use crate::texture::upload_rgba8;
 use bytemuck::{cast_slice, Zeroable};
@@ -35,6 +35,7 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pub batches: Batches,
+    places: Vec<(usize, [f32; 3], f32)>,
     pub textures: Vec<wgpu::Texture>,
     pub color: wgpu::Texture,
     buffers: Buffers,
@@ -61,6 +62,8 @@ pub struct Renderer {
     /// Set while the P overlay's perf page is up: each frame then copies the draw arguments for `poll_stats` when no read is in flight.
     pub stats_on: bool,
     stats: Option<Readback>,
+    stats_camera: Option<Camera>,
+    sheet_height: i64,
 }
 
 fn layout_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wgpu::BufferBindingType, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
@@ -238,6 +241,7 @@ impl Renderer {
             buffers,
             stream: Stream::new(cfg.upload_budget_bytes),
             args_template,
+            places: Vec::new(),
             high_water: 0,
             mirror: vec![crate::cull::Instance::zeroed(); capacity as usize],
             cull_pipeline,
@@ -258,6 +262,8 @@ impl Renderer {
             debug: None,
             stats_on: false,
             stats: None,
+            stats_camera: None,
+            sheet_height: assets.material.layers.first().map_or(512, |s| s[0].height as i64),
         };
         renderer.warm();
         Ok(renderer)
@@ -348,6 +354,13 @@ impl Renderer {
     pub fn set_arrow(&mut self, rows: Option<[f32; 12]>) {
         if let Some(props) = &mut self.props {
             props.set_arrow(&self.queue, rows);
+        }
+    }
+
+    /// Stands the sat nav's column of light on the destination, or hides it.
+    pub fn set_beam(&mut self, foot: Option<[f32; 3]>) {
+        if let Some(props) = &mut self.props {
+            props.set_beam(&self.queue, foot);
         }
     }
 
@@ -520,6 +533,26 @@ impl Renderer {
         }
     }
 
+    /// Where each mesh with `coarse` levels stands, as (mesh, centre, radius); one not listed draws in full.
+    pub fn set_places(&mut self, places: Vec<(usize, [f32; 3], f32)>) {
+        self.places = places;
+    }
+
+    /// The indirect args with each such mesh's index range set for its distance.
+    fn args_for(&self, cam: &Camera) -> Vec<u32> {
+        let mut args = self.args_template.clone();
+        let (eye, px) = (glam::Vec3::new(cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]), cam.px_per_m());
+        for c in &self.batches.coarse {
+            let near = self.places.iter().filter(|p| p.0 == c.mesh).map(|p| glam::Vec3::from(p.1).distance(eye) - p.2).fold(f32::MAX, f32::min);
+            if near == f32::MAX {
+                continue;
+            }
+            let (_, first, count) = c.levels[props::level_for(c.levels[1..].iter().map(|l| l.0), near, px)];
+            (args[c.batch * 5], args[c.batch * 5 + 2]) = (count, first);
+        }
+        args
+    }
+
     /// Records this frame's uploads, the cull pass and the main pass into `enc`; the caller submits it.
     pub fn frame(&mut self, camera: &Camera, changes: &[InstanceChange], enc: &mut wgpu::CommandEncoder) {
         self.stream.push(changes);
@@ -529,7 +562,7 @@ impl Renderer {
         cam.info[0] = self.buffers.capacity;
         cam.info[1] = self.batch_count();
         self.queue.write_buffer(&self.buffers.camera, 0, cast_slice(&[cam]));
-        self.queue.write_buffer(&self.buffers.args, 0, cast_slice(&self.args_template));
+        self.queue.write_buffer(&self.buffers.args, 0, cast_slice(&self.args_for(&cam)));
 
         if self.high_water > 0 {
             let mut pass = enc.begin_compute_pass(&Default::default());
@@ -599,6 +632,7 @@ impl Renderer {
             post.run(enc, &self.color_view);
         }
         if self.stats_on {
+            self.stats_camera = Some(cam);
             let size = (self.args_template.len() as u64 * 4).max(4);
             let rb = self.stats.get_or_insert_with(|| Readback::new(staging(&self.device, size)));
             if rb.take_copy_slot() {
@@ -610,9 +644,87 @@ impl Renderer {
     /// The stats of a frame drawn a few frames ago once its read-back lands, else `None`; call once a frame after the frame is submitted.
     pub fn poll_stats(&self) -> Option<FrameStats> {
         let words = self.stats.as_ref()?.poll(&self.device)?;
-        let car = self.car.as_ref().filter(|c| c.visible).map_or(0, |c| c.draw_calls());
-        let extra = self.sky.is_some() as usize + self.effects.as_ref().map_or(0, |f| f.draw_calls()) + self.props.as_ref().map_or(0, |p| p.draw_count()) + self.labels.as_ref().map_or(0, |l| l.draw_calls()) + car;
-        Some(tally(&self.batches.list, &words, extra as u32))
+        let mut rows = self.batch_rows(&words);
+        if self.sky.is_some() {
+            add(&mut rows, "sky", (0, 0), 1, 1, 1);
+        }
+        if let Some(p) = &self.props {
+            p.stats(&mut rows);
+        }
+        if let Some(l) = &self.labels {
+            let n = l.draw_calls() as u32;
+            add(&mut rows, "sign text", (0, 0), n as u64, l.tris(), n);
+        }
+        if let Some(c) = self.car.as_ref().filter(|c| c.visible) {
+            c.stats(&mut rows);
+        }
+        if let Some(f) = &self.effects {
+            f.stats(&mut rows);
+        }
+        if let Some(d) = &self.debug {
+            d.stats(&mut rows);
+        }
+        if self.post.is_some() {
+            add(&mut rows, "post process", (0, 0), 1, 1, 1);
+        }
+        // The batches are counted by `tally`; the rest comes from the rows.
+        let batched: u32 = self.batches.list.len() as u32;
+        let extra = rows.iter().map(|r| r.draws).sum::<u32>().saturating_sub(batched);
+        let mut stats = tally(&self.batches.list, &words, extra);
+        stats.rows = rows;
+        Some(stats)
+    }
+
+    /// Rows for what the batches draw. Trees and ground cover pick their level in the shader, so their split is worked out again here.
+    fn batch_rows(&self, words: &[u32]) -> Vec<Row> {
+        const TERRAIN: usize = 4;
+        const TREE_LEVELS: usize = crate::batches::SHEET_LEVELS;
+        let mut rows = Vec::new();
+        let (mut tree, mut cover) = ([0u64; TREE_LEVELS], [0u64; 2]);
+        if let Some(cam) = &self.stats_camera {
+            let (eye, y) = (glam::Vec3::new(cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]), cam.px_per_m());
+            let sheet = self.sheet_height as f32;
+            for r in self.mirror.iter().filter(|r| r.draw_distance > 0.0) {
+                let batch = &self.batches.list[(r.mesh_id & 0xFF_FFFF) as usize];
+                if !matches!(batch.pipe, Pipe::Tree | Pipe::Cover) {
+                    continue;
+                }
+                let c = glam::Vec3::from(r.center());
+                let d = c.distance(eye);
+                if d > r.draw_distance || cam.planes.iter().any(|p| p[0] * c.x + p[1] * c.y + p[2] * c.z + p[3] < -cam.pos_radius[3]) {
+                    continue;
+                }
+                if batch.pipe == Pipe::Cover {
+                    cover[(r.custom > 0.5) as usize] += 1;
+                } else {
+                    let height = glam::Vec3::new(r.rows[0][1], r.rows[1][1], r.rows[2][1]).length();
+                    let level = (sheet / (height * y / d.max(1.0))).log2().round().clamp(0.0, TREE_LEVELS as f32 - 1.0);
+                    tree[level as usize] += 1;
+                }
+            }
+        }
+        for (b, batch) in self.batches.list.iter().enumerate() {
+            let (count, indices, first) = (words[b * 5 + 1] as u64, words[b * 5], words[b * 5 + 2]);
+            let tris = indices as u64 / 3 * count;
+            match (batch.kind, batch.pipe) {
+                (Kind::Terrain(l), _) => add(&mut rows, "terrain", (l as usize, TERRAIN), count, tris, 1),
+                (_, Pipe::Tree) => add(&mut rows, "trees", (0, 0), count, tris, 1),
+                (_, Pipe::Cover) => add(&mut rows, "ground cover", (0, 0), count, tris, 1),
+                _ => {
+                    let coarse = self.batches.coarse.iter().find(|c| c.batch == b);
+                    let level = coarse.and_then(|c| c.levels.iter().position(|l| (l.1, l.2) == (first, indices))).unwrap_or(0);
+                    add(&mut rows, "buildings", (level, 1 + crate::props::PART_ERRORS_M.len()), count, tris, 1);
+                }
+            }
+        }
+        for r in &mut rows {
+            match r.name {
+                "trees" => r.lods = tree.to_vec(),
+                "ground cover" => r.lods = cover.to_vec(),
+                _ => {}
+            }
+        }
+        rows
     }
 
     /// Visible instances per batch from the last submitted frame.

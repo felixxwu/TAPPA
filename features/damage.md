@@ -179,7 +179,7 @@ per tick, so ploughing a dense line doesn't wildly over-count — no soft-hit co
 needed.
 
 - **Bushes** (`scripts/bush_field.gd`, `BushField`). Bushes are pure visual scatter
-  (`GroundCover` draws them with no collider), so a dedicated node does a
+  (`GroundCover` draws them with no collider; in Rust, trees under `level_tree_min_hitbox_height_m` join the same fields via `Trees::saplings` in `load.rs`), so a dedicated node does a
   per-tick **proximity query**: bush XZ positions binned into a grid (cell = hit
   radius) so only the ~handful in the car's 3×3 neighbourhood are tested. Entering a
   bush (one-shot — tracked in an "inside" set, re-arms on leave) calls

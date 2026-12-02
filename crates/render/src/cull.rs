@@ -32,6 +32,14 @@ pub struct Camera {
     pub info: [u32; 4],
 }
 
+impl Camera {
+    /// Pixels a one-metre object covers at one metre, in a 720 px tall frame.
+    pub fn px_per_m(&self) -> f32 {
+        let m = &self.view_proj;
+        360.0 * (m[0][1] * m[0][1] + m[1][1] * m[1][1] + m[2][1] * m[2][1]).sqrt()
+    }
+}
+
 /// Visible instance count per batch (a batch is a `mesh_id`).
 pub fn cull_cpu(records: &[Instance], camera: &Camera) -> Vec<u32> {
     let mut counts = vec![0u32; camera.info[1] as usize];

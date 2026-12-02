@@ -9,10 +9,12 @@ use glam::Vec3;
 use std::cell::Cell;
 use std::f32::consts::TAU;
 
-pub use props::{clear_of_road, fences, log_pile, PropMesh, PropVertex, Surface};
+pub use props::{big_parts, clear_of_road, fences, log_pile, PropMesh, PropVertex, Surface, LOG_DETAIL, PART_ERRORS_M};
 use props::{leaf_pixels, net_pixels, vertex, LOG_BASE_DARK, LOG_BASE_HEIGHT_M};
 
 const BEACON_WIDTH: f32 = 1.5;
+// Where the 1.5 m width drops under a pixel (565 × 1.5).
+const BEACON_DRAW_M: f32 = 850.0;
 const BEACON_DEPTH: f32 = 0.15;
 const BEACON_BODY: f32 = 2.4;
 const BEACON_TIP: f32 = 0.9;
@@ -20,6 +22,10 @@ const BEACON_HOVER: f32 = 2.2;
 const BEACON_SPIN: f32 = 1.2;
 const BEACON_BOB_M: f32 = 0.25;
 const BEACON_BOB_HZ: f32 = 0.4;
+// The sat nav's column of light over the destination.
+const BEAM_RADIUS: f32 = 1.5;
+const BEAM_HEIGHT: f32 = 400.0;
+const BEAM_GLOW: [f32; 3] = [0.12, 0.114, 0.084];
 const FRAME_BYTES: usize = 96 + 64;
 
 /// Every beacon of one colour: an obelisk spinning and bobbing over each spot.
@@ -73,6 +79,14 @@ fn obelisk(tint: [f32; 3]) -> Vec<PropVertex> {
     out
 }
 
+fn tube(sides: usize) -> Vec<PropVertex> {
+    let at = |i: usize, y: f32| {
+        let (s, c) = (i as f32 / sides as f32 * TAU).sin_cos();
+        vertex(Vec3::new(c * BEAM_RADIUS, y, s * BEAM_RADIUS), [0.0; 2], BEAM_GLOW)
+    };
+    (0..sides).flat_map(|i| [at(i, 0.0), at(i + 1, 0.0), at(i + 1, BEAM_HEIGHT), at(i, 0.0), at(i + 1, BEAM_HEIGHT), at(i, BEAM_HEIGHT)]).collect()
+}
+
 /// Appends the box-filtered mip chain after the base level, as Image.generate_mipmaps.
 fn with_mips(name: &str, w: usize, h: usize, base: Vec<u8>) -> Texture {
     let mut all = base.clone();
@@ -115,18 +129,25 @@ struct SurfaceUniform {
 }
 
 struct Draw {
+    name: &'static str,
     surface: usize,
     vertices: wgpu::Buffer,
     count: u32,
+    /// Each lower level's error and vertex range in `vertices`, and the range to draw this frame.
+    lods: Vec<(f32, std::ops::Range<u32>)>,
+    range: std::ops::Range<u32>,
     instances: wgpu::Buffer,
     instance_count: u32,
     bounds: Option<([f32; 3], f32, f32)>,
     spots: Vec<[f32; 3]>,
     crowd: bool,
+    people: Vec<Vec3>,
 }
 
 pub struct Props {
     pipeline: wgpu::RenderPipeline,
+    beam_pipeline: wgpu::RenderPipeline,
+    beam: usize,
     frame: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
     surfaces: Vec<wgpu::BindGroup>,
@@ -219,7 +240,7 @@ impl Props {
         };
         let vertex_attrs = [attr(0, 0, f32x(3)), attr(1, 12, f32x(2)), attr(2, 20, f32x(4)), attr(3, 36, f32x(3))];
         let instance_attrs = [attr(4, 0, f32x(4)), attr(5, 16, f32x(4)), attr(6, 32, f32x(4))];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_pipeline = |entry, depth_write_enabled, blend| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("props"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -232,52 +253,80 @@ impl Props {
                 ],
             },
             primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: true, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
+            depth_stencil: Some(wgpu::DepthStencilState { format: DEPTH, depth_write_enabled, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fs"),
+                entry_point: Some(entry),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend, write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview: None,
             cache: None,
         });
+        let pipeline = make_pipeline("fs", true, None);
+        let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
+        let beam_pipeline = make_pipeline("fs_beam", false, Some(wgpu::BlendState { color: add, alpha: add }));
 
         let rows_identity: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
         let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
         let mut draws = Vec::new();
-        let mut make = |vertices: &[PropVertex], surface: Surface, bounds: Option<([f32; 3], f32, f32)>, spots: Vec<[f32; 3]>, crowd: bool| {
-            let vb = buffer(device, "props vertices", usage, std::mem::size_of_val(vertices) as u64);
-            queue.write_buffer(&vb, 0, cast_slice(vertices));
+        let mut make = |vertices: &[PropVertex], surface: Surface, bounds: Option<([f32; 3], f32, f32)>, spots: Vec<[f32; 3]>, crowd: bool, coarse: &[(f32, Vec<PropVertex>)]| {
+            let mut all = vertices.to_vec();
+            let lods = coarse
+                .iter()
+                .map(|(e, v)| {
+                    let from = all.len() as u32;
+                    all.extend_from_slice(v);
+                    (*e, from..all.len() as u32)
+                })
+                .collect();
+            let vb = buffer(device, "props vertices", usage, std::mem::size_of_val(all.as_slice()) as u64);
+            queue.write_buffer(&vb, 0, cast_slice(&all));
             let n = if crowd { 0 } else { spots.len().max(1) };
             let ib = buffer(device, "props instances", usage, if crowd { CROWD_CAPACITY } else { n } as u64 * 48);
             if spots.is_empty() {
                 queue.write_buffer(&ib, 0, cast_slice(&rows_identity));
             }
-            draws.push(Draw { surface: surface as usize, vertices: vb, count: vertices.len() as u32, instances: ib, instance_count: n as u32, bounds, spots, crowd });
+            draws.push(Draw { name: "", surface: surface as usize, vertices: vb, count: vertices.len() as u32, lods, range: 0..vertices.len() as u32, instances: ib, instance_count: n as u32, bounds, spots, crowd, people: Vec::new() });
         };
         for m in &source.meshes {
-            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), Vec::new(), false);
+            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), Vec::new(), false, &m.lods);
         }
         for b in &source.beacons {
-            make(&obelisk(b.tint), Surface::Plain, None, b.spots.clone(), false);
+            make(&obelisk(b.tint), Surface::Plain, None, b.spots.clone(), false, &[]);
         }
         for m in &source.crowd {
-            make(m, Surface::Crowd, None, Vec::new(), true);
+            let coarse: Vec<_> = props::PART_ERRORS_M.iter().map(|&e| (e, props::big_parts(&m.iter().map(|v| v.pos).collect::<Vec<_>>(), e).iter().map(|&i| m[i as usize]).collect())).collect();
+            make(m, Surface::Crowd, None, Vec::new(), true, &coarse);
         }
         let arrow = (!source.arrow.is_empty()).then_some(source.meshes.len() + source.beacons.len() + source.crowd.len());
         if arrow.is_some() {
-            make(&source.arrow, Surface::Plain, None, Vec::new(), true);
+            make(&source.arrow, Surface::Plain, None, Vec::new(), true, &[]);
         }
         let stock_first = source.meshes.len() + source.beacons.len() + source.crowd.len() + arrow.is_some() as usize;
         for m in &source.stock {
-            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), Vec::new(), false);
+            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), Vec::new(), false, &[]);
         }
+        // 24 sides near, 8 once their 1.5 m × (1 − cos(π/8)) = 11 cm error is under a pixel.
+        let beam = source.meshes.len() + source.beacons.len() + source.crowd.len() + arrow.is_some() as usize + source.stock.len();
+        make(&tube(24), Surface::Plain, None, Vec::new(), true, &[(0.114, tube(8))]);
         for (d, m) in draws[stock_first..].iter_mut().zip(&source.stock) {
             if let Some(a) = m.atlas {
                 d.surface = SURFACES.len() + a;
             }
+        }
+        for (i, d) in draws.iter_mut().enumerate() {
+            d.name = match source.meshes.get(i).map(|m| m.surface) {
+                Some(Surface::Bark) => "log piles",
+                Some(Surface::Net) => "netting",
+                Some(_) => "fences + hedges",
+                None if i == beam => "nav beam",
+                None if Some(i) == arrow => "nav arrow",
+                None if i >= stock_first => "yard cars",
+                None if d.crowd => "spectators",
+                None => "beacons",
+            };
         }
         let n = draws.len();
         Ok(Props {
@@ -285,6 +334,8 @@ impl Props {
             stock_first,
             stock_hidden: vec![false; source.stock.len()],
             pipeline,
+            beam_pipeline,
+            beam,
             frame,
             frame_bg,
             surfaces,
@@ -316,7 +367,17 @@ impl Props {
         };
         queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
         let (s, c) = (seconds * BEACON_SPIN).sin_cos();
-        for (i, (d, show)) in self.draws.iter().zip(&mut self.visible).enumerate() {
+        let px = camera.px_per_m();
+        for d in self.draws.iter_mut().filter(|d| !d.lods.is_empty()) {
+            // The nearest point of what the draw holds; a crowd model's one draw follows its nearest person.
+            let near = match d.bounds {
+                Some((center, radius, _)) => Vec3::from(center).distance(eye) - radius,
+                None => d.people.iter().map(|p| p.distance(eye)).fold(f32::MAX, f32::min),
+            };
+            let level = props::level_for(d.lods.iter().map(|l| l.0), near, px);
+            d.range = if level == 0 { 0..d.count } else { d.lods[level - 1].1.clone() };
+        }
+        for (i, (d, show)) in self.draws.iter_mut().zip(&mut self.visible).enumerate() {
             if self.stock_hidden.get(i.wrapping_sub(self.stock_first)).copied().unwrap_or(false) {
                 *show = false;
                 continue;
@@ -328,6 +389,8 @@ impl Props {
                 }
                 None => !d.spots.is_empty() || (d.crowd && d.instance_count > 0),
             };
+            // A far level can be empty, and an empty draw still costs a draw call.
+            *show &= !d.range.is_empty();
             if d.spots.is_empty() {
                 continue;
             }
@@ -335,20 +398,24 @@ impl Props {
                 .spots
                 .iter()
                 .enumerate()
+                .filter(|(_, p)| Vec3::from(**p).distance(eye) < BEACON_DRAW_M)
                 .flat_map(|(i, p)| {
                     let y = p[1] + ((seconds * BEACON_BOB_HZ + i as f32 * 0.37) * TAU).sin() * BEACON_BOB_M;
                     [c, 0.0, s, p[0], 0.0, 1.0, 0.0, y, -s, 0.0, c, p[2]]
                 })
                 .collect();
+            d.instance_count = (rows.len() / 12) as u32;
+            *show = d.instance_count > 0;
             queue.write_buffer(&d.instances, 0, cast_slice(&rows));
         }
     }
 
     /// Poses the crowd: `rows[model]` holds one 12-float affine row set per person of that model.
     pub fn set_crowd(&mut self, queue: &wgpu::Queue, rows: &[Vec<f32>]) {
-        for (d, rows) in self.draws.iter_mut().enumerate().filter(|(i, d)| d.crowd && Some(*i) != self.arrow).map(|(_, d)| d).zip(rows) {
+        for (d, rows) in self.draws.iter_mut().enumerate().filter(|(i, d)| d.crowd && Some(*i) != self.arrow && *i != self.beam).map(|(_, d)| d).zip(rows) {
             let n = (rows.len() / 12).min(CROWD_CAPACITY);
             d.instance_count = n as u32;
+            d.people = rows[..n * 12].chunks_exact(12).map(|r| Vec3::new(r[3], r[7], r[11])).collect();
             if n > 0 {
                 queue.write_buffer(&d.instances, 0, cast_slice(&rows[..n * 12]));
             }
@@ -370,16 +437,45 @@ impl Props {
         }
     }
 
+    /// Stands the sat nav's column of light on `foot`, or hides it with `None`.
+    pub fn set_beam(&mut self, queue: &wgpu::Queue, foot: Option<[f32; 3]>) {
+        let d = &mut self.draws[self.beam];
+        d.instance_count = foot.is_some() as u32;
+        d.people = foot.iter().map(|&p| Vec3::from(p)).collect();
+        if let Some([x, y, z]) = foot {
+            let rows: [f32; 12] = [1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, y, 0.0, 0.0, 1.0, z];
+            queue.write_buffer(&d.instances, 0, cast_slice(&rows));
+        }
+    }
+
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.frame_bg, &[]);
         for (surface, bind_group) in self.surfaces.iter().enumerate() {
             pass.set_bind_group(1, bind_group, &[]);
-            for (d, _) in self.draws.iter().zip(&self.visible).filter(|(d, show)| **show && d.surface == surface) {
+            for (d, _) in self.draws.iter().zip(&self.visible).enumerate().filter(|(i, (d, show))| *i != self.beam && **show && d.surface == surface).map(|(_, x)| x) {
                 pass.set_vertex_buffer(0, d.vertices.slice(..));
                 pass.set_vertex_buffer(1, d.instances.slice(..));
-                pass.draw(0..d.count, 0..d.instance_count);
+                pass.draw(d.range.clone(), 0..d.instance_count);
             }
+        }
+        if self.visible[self.beam] {
+            let d = &self.draws[self.beam];
+            pass.set_pipeline(&self.beam_pipeline);
+            pass.set_bind_group(1, &self.surfaces[Surface::Plain as usize], &[]);
+            pass.set_vertex_buffer(0, d.vertices.slice(..));
+            pass.set_vertex_buffer(1, d.instances.slice(..));
+            pass.draw(d.range.clone(), 0..d.instance_count);
+        }
+    }
+
+    /// A row per kind of prop, from what the last `upload` chose to draw.
+    pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
+        for (d, &show) in self.draws.iter().zip(&self.visible) {
+            let n = if show { d.instance_count as u64 } else { 0 };
+            let level = d.lods.iter().position(|l| l.1 == d.range).map_or(0, |i| i + 1);
+            let levels = if d.lods.is_empty() { 0 } else { d.lods.len() + 1 };
+            crate::stats::add(rows, d.name, (level, levels), n, d.range.len() as u64 / 3 * n, show as u32);
         }
     }
 

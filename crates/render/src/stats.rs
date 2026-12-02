@@ -5,14 +5,41 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
 /// Draw calls issued, how many batch draws had anything in them, and visible instances and triangles, in all and for trees and ground cover (`[instances, triangles]`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct FrameStats {
+    /// One line per kind of thing drawn, for the P overlay's list.
+    pub rows: Vec<Row>,
     pub draws: u32,
     pub drew: u32,
     pub tris: u64,
     pub objects: u64,
     pub trees: [u64; 2],
     pub cover: [u64; 2],
+}
+
+/// One kind of thing on screen: how many, how many at each level of detail (finest first; empty if it has none), triangles and draw calls.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Row {
+    pub name: &'static str,
+    pub count: u64,
+    pub lods: Vec<u64>,
+    pub tris: u64,
+    pub draws: u32,
+}
+
+/// Adds to the row called `name`, making it if needed. `levels` is 0 for a thing with no levels of detail.
+pub fn add(rows: &mut Vec<Row>, name: &'static str, (level, levels): (usize, usize), count: u64, tris: u64, draws: u32) {
+    let i = rows.iter().position(|r| r.name == name).unwrap_or_else(|| {
+        rows.push(Row { name, lods: vec![0; levels], ..Row::default() });
+        rows.len() - 1
+    });
+    let r = &mut rows[i];
+    r.count += count;
+    r.tris += tris;
+    r.draws += draws;
+    if let Some(l) = r.lods.get_mut(level) {
+        *l += count;
+    }
 }
 
 /// Folds one frame's indirect draw arguments (five words per batch, the second the visible instance count) into `FrameStats`; `extra_draws` are the passes drawn outside the batches.
@@ -23,7 +50,8 @@ pub fn tally(batches: &[Batch], args: &[u32], extra_draws: u32) -> FrameStats {
         if n == 0 {
             continue;
         }
-        let tris = batch.index_count as u64 / 3 * n;
+        // The index count read back, not the batch's: a mesh with levels of detail changes it.
+        let tris = args[b * 5] as u64 / 3 * n;
         s.drew += 1;
         s.tris += tris;
         s.objects += n;
@@ -103,5 +131,13 @@ mod tests {
         assert_eq!(s.tris, 20 + 10 + 16);
         assert_eq!(s.trees, [5, 10]);
         assert_eq!(s.cover, [4, 16]);
+    }
+
+    #[test]
+    fn rows_merge_by_name_and_split_by_level() {
+        let mut rows = Vec::new();
+        add(&mut rows, "logs", (0, 3), 1, 100, 1);
+        add(&mut rows, "logs", (2, 3), 2, 20, 1);
+        assert_eq!(rows, [Row { name: "logs", count: 3, lods: vec![1, 0, 2], tris: 120, draws: 2 }]);
     }
 }

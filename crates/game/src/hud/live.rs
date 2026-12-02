@@ -360,7 +360,7 @@ impl LiveHud {
         match pick {
             Picked::Teleport(p) => {
                 let busy = game.trace_state.delivery.get("cargo").is_some();
-                if busy && self.confirm != Some(p) {
+                if busy && !self.page.anywhere && self.confirm != Some(p) {
                     self.confirm = Some(p);
                     return None;
                 }

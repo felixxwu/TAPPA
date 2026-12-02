@@ -100,6 +100,22 @@ impl Trees {
         [self.xf[k + 3], self.xf[k + 7] + GROUND_LIFT + self.params.height * 0.5, self.xf[k + 11]]
     }
 
+    /// Spots of the trees too short for a hitbox inside the square at `min`: the car drags through them like bushes.
+    pub fn saplings(&self, min: [f32; 2], size: f32) -> Vec<[f32; 2]> {
+        let reach = size * 0.5;
+        let mut out = Vec::new();
+        for i in self.cells_near(min[0] + reach, min[1] + reach, reach) {
+            for id in self.tile_first[i] as u32..self.tile_first[i + 1] as u32 {
+                let [x, _, z] = self.center(id);
+                let inside = (min[0]..min[0] + size).contains(&x) && (min[1]..min[1] + size).contains(&z);
+                if inside && self.xf[id as usize * 12 + 5] < self.params.min_hitbox_height {
+                    out.push([x, z]);
+                }
+            }
+        }
+        out
+    }
+
     /// Builds the tiles within `collision_m` of the car and drops those past twice that.
     pub fn update(&mut self, gw: &mut GodotWorld, x: f32, z: f32) {
         let near = self.params.collision_m;
@@ -266,5 +282,19 @@ impl Fences {
             gw.set_name(id, "Collision");
             self.live.insert(k, id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_trees_below_the_hitbox_height_are_saplings() {
+        let tree = |x: f32, h: f32| [1.0, 0.0, 0.0, x, 0.0, h, 0.0, 0.0, 0.0, 0.0, 1.0, 10.0];
+        let xf = [tree(10.0, 2.0), tree(20.0, 9.0), tree(80.0, 2.0)].concat();
+        let p = TreeParams { radius: 0.3, height: 3.0, min_hitbox_height: 6.0, full_height: 22.0, collision_m: 60.0 };
+        let trees = Trees::new(xf, vec![0, 3], 1, 100.0, p);
+        assert_eq!(trees.saplings([0.0, 0.0], 50.0), vec![[10.0, 10.0]]);
     }
 }

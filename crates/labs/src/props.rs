@@ -85,7 +85,7 @@ pub fn log_pile_mesh(ground: &LabGround, index: i32, x: f32, z: f32, rot: f32) -
     let phi = std::f32::consts::FRAC_PI_2 - rot;
     let (s, c) = phi.sin_cos();
     let place = [[c, 0.0, s, x], [0.0, 1.0, 0.0, y], [-s, 0.0, c, z]];
-    let vertices = props::log_pile(i + 1, i % 2 == 1, rows as i32, base as i32, 4.0, 0.16, sections as i32, &place);
+    let vertices = props::log_pile(i + 1, i % 2 == 1, rows as i32, base as i32, 4.0, 0.16, sections as i32, &place, 0);
     let mut out = LabProps::default();
     out.add(&props::PropMesh::new(Surface::Bark, vertices, 0.0));
     out

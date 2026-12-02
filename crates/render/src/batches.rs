@@ -30,6 +30,8 @@ pub struct MeshSource {
     pub vertices: Vec<Vertex>,
     pub lods: Vec<Vec<u32>>,
     pub pipe: Pipe,
+    /// Lower levels that share the finest batch and its draw: (largest error in metres, indices), finest first. See `Renderer::set_places`.
+    pub coarse: Vec<(f32, Vec<u32>)>,
 }
 
 /// Bytes of one terrain vertex in a slot: three vec4 (position and snow, light colour, lift and tarmac weight).
@@ -85,6 +87,14 @@ pub struct Batches {
     mesh_lods: Vec<u32>,
     terrain_first: Vec<u32>,
     terrain_vertices: Vec<u32>,
+    pub coarse: Vec<Coarse>,
+}
+
+/// The index ranges a mesh's one batch can switch between: (error, first index, count), full detail first.
+pub struct Coarse {
+    pub mesh: usize,
+    pub batch: usize,
+    pub levels: Vec<(f32, u32, u32)>,
 }
 
 impl Batches {
@@ -110,6 +120,15 @@ impl Batches {
                     base_vertex,
                 });
                 indices.extend_from_slice(lod);
+            }
+            if !m.coarse.is_empty() {
+                let batch = out.mesh_first[i] as usize;
+                let mut levels = vec![(0.0, out.list[batch].first_index, out.list[batch].index_count)];
+                for (error, lod) in &m.coarse {
+                    levels.push((*error, indices.len() as u32, lod.len() as u32));
+                    indices.extend_from_slice(lod);
+                }
+                out.coarse.push(Coarse { mesh: i, batch, levels });
             }
         }
         for (i, t) in assets.terrain.iter().enumerate() {

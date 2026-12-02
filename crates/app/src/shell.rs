@@ -19,6 +19,7 @@ use game::world_systems::tutorial::Speaker;
 use game::Game;
 use gdcompat::Vec3;
 use platform::input::{Button, DeviceEvent, PadAxis, PadButton, TouchKind};
+use render::stats::Row;
 use render::{FrameStats, Gpu, Renderer, UiPass};
 use ui::nav::Action;
 use ui::{paint, DrawList, FontMetrics, Rect, Tree};
@@ -196,7 +197,7 @@ enum PerfPage {
 }
 
 /// What the perf page shows besides frame times: the last GPU read-back, terrain jobs in flight (`None` when terrain builds on the frame thread) and the trees packed and cover tiles around the camera.
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone)]
 struct PerfFeed {
     gpu: Option<FrameStats>,
     building: Option<usize>,
@@ -295,24 +296,59 @@ fn kilo(n: u64) -> String {
 
 /// The perf page from one refresh's mean and worst frame time (seconds) and the latest feed.
 fn perf_text((avg, worst): (f32, f32), f: &PerfFeed) -> String {
-    let mut lines = vec![format!("{} fps  avg {:.1} ms  worst {:.1} ms", (1.0 / avg).round(), avg * 1000.0, worst * 1000.0)];
+    let mut lines = vec![format!("{:>3} fps  avg {:>5.1} ms  worst {:>5.1} ms", (1.0 / avg).round(), avg * 1000.0, worst * 1000.0)];
     if let Some(g) = &f.gpu {
-        lines.push(format!("tris {}  draws {} ({} drew)  objects {}", kilo(g.tris), g.draws, g.drew, g.objects));
+        lines.push(format!("tris {:>6}  draws {:>4} ({:>4} drew)  objects {:>6}", kilo(g.tris), g.draws, g.drew, g.objects));
     }
     lines.push(match f.building {
-        Some(n) => format!("threads on  {n} chunks building"),
+        Some(n) => format!("threads on  {n:>3} chunks building"),
         None => "threads off".into(),
     });
     let (busy, count) = f.workers;
     if count > 0 {
-        let each: Vec<String> = busy[..count].iter().map(|b| format!("{:.0}%", b * 100.0)).collect();
+        let each: Vec<String> = busy[..count].iter().map(|b| format!("{:>3.0}%", b * 100.0)).collect();
         lines.push(format!("workers busy {}", each.join("  ")));
     }
     if let Some(g) = &f.gpu {
-        lines.push(format!("trees {} drawn ({} packed)  tris {}", g.trees[0], f.trees_packed, kilo(g.trees[1])));
-        lines.push(format!("cover {} tiles  {} tufts drawn  tris {}", f.cover_tiles, g.cover[0], kilo(g.cover[1])));
+        lines.push(format!("trees {:>6} drawn ({:>6} packed)  tris {:>6}", g.trees[0], f.trees_packed, kilo(g.trees[1])));
+        lines.push(format!("cover {:>3} tiles  {:>6} tufts drawn  tris {:>6}", f.cover_tiles, g.cover[0], kilo(g.cover[1])));
     }
     lines.join("\n")
+}
+
+/// The columns of the right-hand list: the name, then numbers (count, each level of detail, triangles, draw calls).
+const NAME_PX: f32 = 140.0;
+const CELL_PX: f32 = 52.0;
+const LOD_CELLS: usize = 6;
+
+fn table_head() -> [String; 10] {
+    ["", "count", "lod0", "lod1", "lod2", "lod3", "lod4", "lod5", "tris", "draws"].map(String::from)
+}
+
+fn table_row(r: &Row) -> [String; 10] {
+    let mut cells: [String; 10] = Default::default();
+    cells[0] = r.name.into();
+    cells[1] = kilo(r.count);
+    for (cell, n) in cells[2..2 + LOD_CELLS].iter_mut().zip(&r.lods) {
+        *cell = kilo(*n);
+    }
+    cells[8] = kilo(r.tris);
+    cells[9] = r.draws.to_string();
+    cells
+}
+
+/// Draws `text` with every digit and space as wide as the widest digit, so a changing number doesn't shift what follows it.
+fn steady_text(list: &mut DrawList, font: &FontMetrics, text: &str, mut x: f32, y: f32) {
+    let digit = ('0'..='9').map(|c| font.advance(c, 1)).fold(0.0, f32::max);
+    for c in text.chars() {
+        let fixed = c.is_ascii_digit() || c == ' ';
+        let own = font.advance(c, 1);
+        if c != ' ' {
+            let centred = if fixed { ((digit - own) / 2.0).round() } else { 0.0 };
+            list.shadowed_text(font, c.encode_utf8(&mut [0; 4]), x + centred, y, 1, ui::theme::GREEN);
+        }
+        x += if fixed { digit } else { own };
+    }
 }
 
 /// `LevelStats.adaptive_text` with no controller: the app does not run adaptive graphics yet.
@@ -373,7 +409,7 @@ impl Shell {
 
     /// Hands the perf page its numbers; a `None` read-back keeps the last one.
     pub fn feed_perf(&mut self, gpu: Option<FrameStats>, building: Option<usize>, (trees_packed, cover_tiles): (usize, usize)) {
-        let gpu = gpu.or(self.perf.feed.gpu);
+        let gpu = gpu.or(self.perf.feed.gpu.take());
         self.perf.feed = PerfFeed { gpu, building, trees_packed, cover_tiles, workers: self.perf.feed.workers };
     }
 
@@ -397,6 +433,11 @@ impl Shell {
         let live = self.live.as_ref().filter(|l| !l.page.open)?;
         let o = game.view()?.transform.origin;
         live.nav.arrow_rows([o.x, o.y, o.z])
+    }
+
+    /// Where the column of light over the sat nav's destination stands, if there is one.
+    pub fn beam(&self) -> Option<[f32; 3]> {
+        self.live.as_ref()?.nav.beam
     }
 
     /// Hands the menus the car being driven and the parts bought for it, for the Parts page.
@@ -507,6 +548,7 @@ impl Shell {
                 let screen = self.safe_size();
                 let live = self.live.as_mut().unwrap();
                 let was_open = live.page.open;
+                live.page.anywhere = self.menus.model.teleport_anywhere;
                 match live.input(m, game, screen) {
                     Some(MapOut::Teleport(p)) => {
                         game.trace_state.delivery = serde_json::json!({});
@@ -1184,21 +1226,30 @@ impl Shell {
             let w = self.font.width(detail, 1);
             self.list.shadowed_text(&self.font, detail, ((screen[0] - w) / 2.0).round(), y + self.font.height(2) + ui::theme::LINE_SPACING, 1, ui::theme::GREEN);
         }
+        if self.perf.page == PerfPage::Stats {
+            if let Some(g) = &self.perf.feed.gpu {
+                // The interface is one draw of two triangles a quad, counted before this list adds its own.
+                let quads = self.list.quads.len() as u64;
+                let hud = Row { name: "HUD + menus", count: quads, lods: Vec::new(), tris: quads * 2, draws: 1 };
+                let step = self.font.height(1) + ui::theme::LINE_SPACING;
+                let left = (screen[0] - 4.0 - NAME_PX - CELL_PX * 9.0).round();
+                for (i, cells) in std::iter::once(table_head()).chain(g.rows.iter().chain([&hud]).map(table_row)).enumerate() {
+                    // Starts under the frame text, which can reach this far across a narrow window.
+                    let y = 4.0 + (i + self.perf.text.lines().count()) as f32 * step;
+                    self.list.shadowed_text(&self.font, &cells[0], left, y, 1, ui::theme::GREEN);
+                    for (k, cell) in cells.iter().enumerate().skip(1) {
+                        let x = (left + NAME_PX + CELL_PX * k as f32 - self.font.width(cell, 1)).round();
+                        self.list.shadowed_text(&self.font, cell, x, y, 1, ui::theme::GREEN);
+                    }
+                }
+            }
+        }
         if self.perf.page != PerfPage::Off {
             let step = self.font.height(1) + ui::theme::LINE_SPACING;
             for (i, line) in self.perf.text.lines().enumerate() {
-                self.list.shadowed_text(&self.font, line, 4.0, 4.0 + i as f32 * step, 1, ui::theme::GREEN);
+                steady_text(&mut self.list, &self.font, line, 4.0, 4.0 + i as f32 * step);
             }
             let mut top = (8.0 + self.perf.text.lines().count() as f32 * step).round();
-            let (x, mut y) = (8.0 + Perf::BARS as f32, top);
-            for (i, history) in self.perf.workers[..self.perf.feed.workers.1].iter().enumerate() {
-                self.list.solid(Rect::new(x, y, Perf::BARS as f32, Perf::WORKER_BOX_PX), [0.0, 0.0, 0.0, 0.6]);
-                for bar in Perf::bars(history, Perf::PX_PER_MS, x, y, Perf::WORKER_BOX_PX) {
-                    self.list.solid(bar, ui::theme::GREEN);
-                }
-                self.list.shadowed_text(&self.font, &format!("worker {}", i + 1), x + 2.0, y, 1, ui::theme::GREEN);
-                y += Perf::WORKER_BOX_PX + 4.0;
-            }
             let label = self.perf.memory.back().map(|mb| format!("memory {mb:.0} MB"));
             for (history, scale, label) in [(&self.perf.busy, Perf::PX_PER_MS, None), (&self.perf.memory, self.perf.memory_scale(), label)] {
                 self.list.solid(Rect::new(4.0, top, Perf::BARS as f32, Perf::BAR_MAX_PX), [0.0, 0.0, 0.0, 0.6]);
@@ -1209,6 +1260,16 @@ impl Shell {
                 if let Some(label) = label {
                     self.list.shadowed_text(&self.font, &label, 4.0, top, 1, ui::theme::GREEN);
                 }
+            }
+            // Under the memory graph and its label, clear of the right-hand list.
+            let (x, mut y) = (4.0, (top + step).round());
+            for (i, history) in self.perf.workers[..self.perf.feed.workers.1].iter().enumerate() {
+                self.list.solid(Rect::new(x, y, Perf::BARS as f32, Perf::WORKER_BOX_PX), [0.0, 0.0, 0.0, 0.6]);
+                for bar in Perf::bars(history, Perf::PX_PER_MS, x, y, Perf::WORKER_BOX_PX) {
+                    self.list.solid(bar, ui::theme::GREEN);
+                }
+                self.list.shadowed_text(&self.font, &format!("worker {}", i + 1), x + 2.0, y, 1, ui::theme::GREEN);
+                y += Perf::WORKER_BOX_PX + 4.0;
             }
         }
         if let Some(live) = &mut self.live {
@@ -1562,12 +1623,13 @@ mod tests {
     #[test]
     fn perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands() {
         let mut f = PerfFeed { gpu: None, building: None, trees_packed: 40, cover_tiles: 6, workers: Default::default() };
-        let before = perf_text((0.01, 0.02), &f);
-        assert_eq!(before, "100 fps  avg 10.0 ms  worst 20.0 ms\nthreads off");
-        f.gpu = Some(FrameStats { draws: 12, drew: 7, tris: 25_000, objects: 300, trees: [30, 900], cover: [200, 2400] });
+        let squash = |s: String| s.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+        let before = squash(perf_text((0.01, 0.02), &f));
+        assert_eq!(before, "100 fps avg 10.0 ms worst 20.0 ms\nthreads off");
+        f.gpu = Some(FrameStats { rows: Vec::new(), draws: 12, drew: 7, tris: 25_000, objects: 300, trees: [30, 900], cover: [200, 2400] });
         f.building = Some(2);
-        let text = perf_text((0.01, 0.02), &f);
-        for want in ["tris 25.0k  draws 12 (7 drew)  objects 300", "threads on  2 chunks building", "trees 30 drawn (40 packed)  tris 900", "cover 6 tiles  200 tufts drawn  tris 2400"] {
+        let text = squash(perf_text((0.01, 0.02), &f));
+        for want in ["tris 25.0k draws 12 ( 7 drew) objects 300", "threads on 2 chunks building", "trees 30 drawn ( 40 packed) tris 900", "cover 6 tiles 200 tufts drawn tris 2400"] {
             assert!(text.contains(want), "{want} in {text}");
         }
     }

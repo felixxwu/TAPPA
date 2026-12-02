@@ -17,6 +17,8 @@ pub struct Nav {
     /// Metres still to drive along the route to the drop-off; None with no destination or no route.
     pub left_m: Option<f32>,
     arrow: Option<([f32; 3], V)>,
+    /// The destination's spot on the ground, where the column of light stands.
+    pub beam: Option<[f32; 3]>,
 }
 
 /// Length of the drive from `p` through `pts` to `dest`.
@@ -52,6 +54,7 @@ impl Nav {
             self.pts = ids.iter().map(|&i| [roads.sx[i], roads.sz[i]]).collect();
             self.junction = ids.iter().map(|&i| deliveries::is_junction(adj, i)).collect();
             self.line = dest.filter(|_| !ids.is_empty()).map_or_else(Vec::new, |d| std::iter::once(p).chain(self.pts.iter().copied()).chain([d]).collect());
+            self.beam = dest.map(|d| [d[0], game.ground_height(d[0] as f64, d[1] as f64) as f32, d[1]]);
             self.to = to.to_string();
             self.from = Some(p);
         }

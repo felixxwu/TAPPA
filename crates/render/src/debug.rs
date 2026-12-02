@@ -69,6 +69,12 @@ impl DebugPass {
         self.lines = all.len() as u32 - self.triangles;
     }
 
+    /// The H overlay's arrows and shapes; its lines have no triangles.
+    pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
+        let draws = (self.triangles > 0) as u32 + (self.lines > 0) as u32;
+        crate::stats::add(rows, "debug shapes", (0, 0), draws as u64, self.triangles as u64 / 3, draws);
+    }
+
     pub fn draw(&self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], pass: &mut wgpu::RenderPass<'_>) {
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(view_proj));
         pass.set_bind_group(0, &self.bind_group, &[]);

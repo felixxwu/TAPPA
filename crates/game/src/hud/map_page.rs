@@ -38,13 +38,15 @@ pub struct MapPage {
     pub center: V,
     pub zoom: f32,
     pub cursor: Option<V>,
+    /// Dev setting: picking empty ground teleports there.
+    pub anywhere: bool,
     down: Option<V>,
     last: V,
 }
 
 impl Default for MapPage {
     fn default() -> Self {
-        MapPage { open: false, center: [0.0; 2], zoom: 1.0, cursor: None, down: None, last: [0.0; 2] }
+        MapPage { open: false, center: [0.0; 2], zoom: 1.0, cursor: None, anywhere: false, down: None, last: [0.0; 2] }
     }
 }
 
@@ -87,10 +89,10 @@ impl MapPage {
         self.down = None;
     }
 
-    /// What `s` picks: a found teleport point first, else a found shop.
+    /// What `s` picks: a found teleport point first, else a found shop, else (with `anywhere`) the ground.
     pub fn pick(&self, size: V, size_m: f32, teleports: &[V], shops: &[V], s: V) -> Option<Picked> {
         let v = self.view(size, size_m);
-        v.hovered(teleports, s).map(Picked::Teleport).or_else(|| v.hovered(shops, s).map(Picked::Shop))
+        v.hovered(teleports, s).map(Picked::Teleport).or_else(|| v.hovered(shops, s).map(Picked::Shop)).or_else(|| self.anywhere.then(|| Picked::Teleport(v.to_world(s))))
     }
 
     /// Applies one input to an open map; returns what a click or Accept picked.

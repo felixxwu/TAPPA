@@ -471,6 +471,13 @@ impl EffectsPass {
         }
     }
 
+    pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
+        for (name, verts) in ["fx solid", "fx blended"].into_iter().zip(self.counts) {
+            let tris = verts as u64 / 3;
+            crate::stats::add(rows, name, (0, 0), (verts > 0) as u64, tris, (verts > 0) as u32);
+        }
+    }
+
     pub fn draw_calls(&self) -> usize {
         self.counts.iter().filter(|&&c| c > 0).count()
     }

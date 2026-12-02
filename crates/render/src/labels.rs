@@ -165,6 +165,10 @@ impl LabelPass {
         pass.draw(0..self.count, 0..1);
     }
 
+    pub fn tris(&self) -> u64 {
+        self.count as u64 / 3
+    }
+
     pub fn draw_calls(&self) -> usize {
         (self.count > 0) as usize
     }
