@@ -1030,11 +1030,13 @@ fn every_card_icon_file_is_packed_and_tires_and_kits_resolve_to_one() {
 }
 
 #[test]
-fn the_delivery_point_prompt_is_a_tappable_box_in_the_middle_of_the_screen() {
+fn the_delivery_point_prompt_drops_from_above_the_screen_to_the_top_centre() {
     let Some(font) = font() else { return };
     let screen = [800.0, 400.0];
-    let r = game::hud::chrome::service_prompt_rect(screen, ["DELIVERY POINT", "HAFREN", "Tap here"], &font);
-    assert!(r.w > 0.0 && r.h > 0.0);
-    assert!(r.contains([screen[0] * 0.5, screen[1] * 0.5]));
-    assert!(!r.contains([5.0, 5.0]));
+    let texts = ["DELIVERY POINT", "HAFREN", "Tap here"];
+    let hidden = game::hud::chrome::service_prompt_rect(screen, texts, &font, 0.0);
+    assert!(hidden.bottom() <= 0.0, "tucked above the screen");
+    let r = game::hud::chrome::service_prompt_rect(screen, texts, &font, 1.0);
+    assert!(r.w > 0.0 && r.h > 0.0 && r.y > 0.0 && r.bottom() < screen[1] * 0.5);
+    assert!(r.contains([screen[0] * 0.5, r.y + 1.0]));
 }

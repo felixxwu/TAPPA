@@ -89,6 +89,7 @@ pub struct Shell {
     stick: [i8; 2],
     mods: [bool; 2],
     pub banner: Banner,
+    prompt: chrome::PromptSlide,
     hud: Hud,
     live: Option<LiveHud>,
     seen: Option<serde_json::Value>,
@@ -250,7 +251,7 @@ impl Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         let portraits = load_portraits(assets).await;
-        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, shop: None, service: None, previews: None })
+        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), prompt: Default::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, shop: None, service: None, previews: None })
     }
 
     /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
@@ -925,8 +926,7 @@ impl Shell {
     }
 
     fn service_prompt_hit(&self, game: &Game, p: [f32; 2]) -> bool {
-        let Some(t) = self.service_prompt(game) else { return false };
-        chrome::service_prompt_rect(self.safe_size(), [&t[0], &t[1], &t[2]], &self.font).contains(self.hud_logical(p))
+        self.service_prompt(game).is_some() && self.prompt.rect(self.safe_size(), &self.font).is_some_and(|r| r.contains(self.hud_logical(p)))
     }
 
     fn prompt_tapped(&self, ev: &DeviceEvent, game: &Game) -> bool {
@@ -1150,11 +1150,9 @@ impl Shell {
         if !live.page.open {
             chrome::paint_pause_button(screen, &mut self.list);
         }
-        if self.talk.is_none() && self.photo.is_none() && !self.menus.is_open() && !live.page.open {
-            if let Some([kind, name, hint]) = prompt {
-                chrome::paint_service_prompt(screen, &kind, &name, &hint, &self.font, &mut self.list);
-            }
-        }
+        let clear = self.talk.is_none() && self.photo.is_none() && !self.menus.is_open() && !live.page.open && !self.banner.is_showing();
+        self.prompt.tick(prompt.filter(|_| clear), dt);
+        self.prompt.paint(screen, &self.font, &mut self.list);
         if self.menus.is_open() {
             chrome::paint_money(screen, game.profile.money, &self.font, &mut self.list);
         } else {

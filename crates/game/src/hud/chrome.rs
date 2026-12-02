@@ -72,27 +72,123 @@ pub fn paint_delivery_label(screen: [f32; 2], text: &str, font: &FontMetrics, ou
     out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, theme::INK);
 }
 
-const PROMPT_LINES: [(usize, u32); 3] = [(0, 1), (1, 2), (2, 1)];
+const PROMPT_LINES: [(usize, u32); 2] = [(0, 1), (1, 2)];
+const PROMPT_SLIDE_S: f32 = 0.35;
+const COMET_LAP_S: f32 = 1.6;
+const COMET_W: f32 = 4.0;
 
-/// The box `paint_service_prompt` fills, so a tap on it can open the point.
-pub fn service_prompt_rect(screen: [f32; 2], texts: [&str; 3], font: &FontMetrics) -> Rect {
-    let pad = theme::px(4.0) as f32;
-    let w = PROMPT_LINES.iter().map(|&(i, size)| font.width(texts[i], size)).fold(0.0, f32::max) + 4.0 * pad;
-    let h = PROMPT_LINES.iter().map(|&(_, size)| font.height(size)).sum::<f32>() + 2.0 * pad;
-    Rect::new(((screen[0] - w) * 0.5).round(), (screen[1] * 0.5 - h * 0.5).round(), w, h)
+/// The prompt's slide in from above the screen and its spark clock; it keeps the last texts so it can slide out after the car leaves.
+#[derive(Default)]
+pub struct PromptSlide {
+    drop: f32,
+    clock: f32,
+    texts: Option<[String; 3]>,
 }
 
-/// The centred card over a delivery point the car has stopped at: what it is, its name and how to open it.
-pub fn paint_service_prompt(screen: [f32; 2], kind: &str, title: &str, hint: &str, font: &FontMetrics, out: &mut DrawList) {
+impl PromptSlide {
+    /// `want` is the prompt to show, or None to slide it away (car gone, a banner or menu up).
+    pub fn tick(&mut self, want: Option<[String; 3]>, dt: f32) {
+        let step = dt / PROMPT_SLIDE_S;
+        match want {
+            Some(t) => {
+                self.texts = Some(t);
+                self.drop = (self.drop + step).min(1.0);
+            }
+            None => self.drop = (self.drop - step).max(0.0),
+        }
+        if self.drop == 0.0 {
+            self.texts = None;
+        }
+        self.clock = (self.clock + dt / COMET_LAP_S).fract();
+    }
+
+    /// How far down it has come, with a small overshoot as it lands.
+    pub fn eased(&self) -> f32 {
+        let (c1, x) = (1.70158, self.drop - 1.0);
+        1.0 + (c1 + 1.0) * x * x * x + c1 * x * x
+    }
+
+    pub fn texts(&self) -> Option<&[String; 3]> {
+        self.texts.as_ref()
+    }
+
+    pub fn rect(&self, screen: [f32; 2], font: &FontMetrics) -> Option<Rect> {
+        let t = self.texts.as_ref()?;
+        Some(service_prompt_rect(screen, [&t[0], &t[1], &t[2]], font, self.eased()))
+    }
+
+    pub fn paint(&self, screen: [f32; 2], font: &FontMetrics, out: &mut DrawList) {
+        if let Some(t) = &self.texts {
+            paint_service_prompt(screen, [&t[0], &t[1], &t[2]], font, self.eased(), self.clock, out);
+        }
+    }
+}
+
+fn prompt_button(texts: [&str; 3], font: &FontMetrics) -> [f32; 2] {
     let pad = theme::px(4.0) as f32;
-    let texts = [kind, title, hint];
-    let r = service_prompt_rect(screen, texts, font);
+    [font.width(texts[2], theme::BODY) + 4.0 * pad, font.height(theme::BODY) + 2.0 * pad]
+}
+
+/// The card `paint_service_prompt` fills, `drop` 0 tucked above the screen and 1 resting under the delivery label.
+pub fn service_prompt_rect(screen: [f32; 2], texts: [&str; 3], font: &FontMetrics, drop: f32) -> Rect {
+    let pad = theme::px(4.0) as f32;
+    let button = prompt_button(texts, font);
+    let w = PROMPT_LINES.iter().map(|&(i, size)| font.width(texts[i], size)).fold(button[0], f32::max) + 4.0 * pad;
+    let h = PROMPT_LINES.iter().map(|&(_, size)| font.height(size)).sum::<f32>() + button[1] + 4.0 * pad;
+    let rest = 36.0 + font.height(theme::BODY) + 2.0 * pad;
+    Rect::new(((screen[0] - w) * 0.5).round(), (-h + (rest + h) * drop).round(), w, h)
+}
+
+/// The card over a delivery point or shop the car has stopped at: what it is, its name, and the press hint in a button a gold spark circles.
+pub fn paint_service_prompt(screen: [f32; 2], texts: [&str; 3], font: &FontMetrics, drop: f32, clock: f32, out: &mut DrawList) {
+    let pad = theme::px(4.0) as f32;
+    let r = service_prompt_rect(screen, texts, font, drop);
+    out.solid(Rect::new(r.x + 4.0, r.y + 4.0, r.w, r.h), [0.0, 0.0, 0.0, 0.8]);
     out.solid(r, theme::BLACK);
     let mut y = r.y + pad;
-    for (&(i, size), color) in PROMPT_LINES.iter().zip([theme::INK, theme::INK, theme::GOLD]) {
+    for &(i, size) in &PROMPT_LINES {
+        let color = if i == 0 { theme::INK_DIM } else { theme::INK };
         out.shadowed_text(font, texts[i], (r.x + (r.w - font.width(texts[i], size)) * 0.5).round(), y, size, color);
         y += font.height(size);
     }
+    let [bw, bh] = prompt_button(texts, font);
+    let b = Rect::new((r.x + (r.w - bw) * 0.5).round(), (y + pad).round(), bw, bh);
+    out.style_box(b, &theme::default_button_box(false, false));
+    paint_comet(b, clock, out);
+    out.shadowed_text(font, texts[2], (b.x + 2.0 * pad).round(), b.y + pad, theme::BODY, theme::INK);
+}
+
+/// A white-hot head with a fading gold tail running clockwise round the inside of `r`'s edge; `clock` 0..1 is one lap.
+fn paint_comet(r: Rect, clock: f32, out: &mut DrawList) {
+    let inner = Rect::new(r.x, r.y, r.w - COMET_W, r.h - COMET_W);
+    let perimeter = 2.0 * (inner.w + inner.h);
+    let steps = (perimeter * 0.3 / 2.0) as usize;
+    for i in 0..steps {
+        let fade = 1.0 - i as f32 / steps as f32;
+        let hot = (1.0 - i as f32 / 4.0).max(0.0);
+        let g = theme::GOLD;
+        let c = [g[0] + (1.0 - g[0]) * hot, g[1] + (1.0 - g[1]) * hot, g[2] + (1.0 - g[2]) * hot, fade];
+        let p = edge_point(inner, clock * perimeter - i as f32 * 2.0);
+        out.solid(Rect::new(p[0].round(), p[1].round(), COMET_W, COMET_W), c);
+    }
+}
+
+/// The point `d` along `r`'s edge, clockwise from its top-left corner, wrapping each lap.
+pub fn edge_point(r: Rect, d: f32) -> [f32; 2] {
+    let (w, h) = (r.w, r.h);
+    let mut d = d.rem_euclid(2.0 * (w + h));
+    if d < w {
+        return [r.x + d, r.y];
+    }
+    d -= w;
+    if d < h {
+        return [r.x + w, r.y + d];
+    }
+    d -= h;
+    if d < w {
+        return [r.x + w - d, r.y + h];
+    }
+    [r.x, r.y + h - (d - w)]
 }
 
 /// The minimap's square on screen; it shows the image given to `UiPass::set_image`.
@@ -118,6 +214,30 @@ mod tests {
             assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= screen[0] && r.bottom() <= screen[1]);
         }
         assert!(!e.contains(s.center()) && !s.contains(e.center()));
+    }
+
+    #[test]
+    fn the_spark_walks_the_whole_edge_and_wraps() {
+        let r = Rect::new(2.0, 2.0, 10.0, 4.0);
+        assert_eq!(edge_point(r, 0.0), [2.0, 2.0]);
+        assert_eq!(edge_point(r, 12.0), [12.0, 4.0]);
+        assert_eq!(edge_point(r, 17.0), [9.0, 6.0]);
+        assert_eq!(edge_point(r, 28.0), edge_point(r, 0.0));
+        assert_eq!(edge_point(r, -1.0), [2.0, 3.0]);
+    }
+
+    #[test]
+    fn the_prompt_slides_down_when_wanted_and_back_up_when_not() {
+        let mut p = PromptSlide::default();
+        let t = || Some(["SHOP".to_string(), "GARAGE".to_string(), "Tap here".to_string()]);
+        p.tick(t(), 0.1);
+        assert!(p.texts().is_some() && p.eased() < 1.0);
+        p.tick(t(), 1.0);
+        assert_eq!(p.eased(), 1.0);
+        p.tick(None, 0.1);
+        assert!(p.texts().is_some(), "keeps its words while sliding out");
+        p.tick(None, 1.0);
+        assert!(p.texts().is_none());
     }
 
     #[test]
