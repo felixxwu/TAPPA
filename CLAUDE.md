@@ -1,5 +1,14 @@
 # rally — project rules for Claude
 
+**The Rust version (`crates/`) is the game.** Make every gameplay, HUD, menu and
+rendering change there (`crates/game`, `crates/app`, `crates/render`, …). The Godot
+project (`scripts/`, `scenes/`, `project.godot`, `tests/headless/`) is kept only as a
+read-only reference while porting and will be deleted soon: read it to see how
+something used to work, but never edit it or run its tests unless the user explicitly
+asks for the Godot version. `features/rust-game.md` maps each Godot file to its Rust
+counterpart. Where the rules below name Godot files or `./run_tests.sh`, they apply
+only when the user has asked for Godot work; for Rust, test with `cargo test -p <crate>`.
+
 **The game is driven on one authored level, Hafren Forest** — `Scenes.WORLD`
 (`level_view.tscn`, `LevelView`, `LevelStreamer`, `GameConfig.level_path`; see
 `features/level-editor.md` and `features/level-streamer.md`). Every "enter the world" goes
