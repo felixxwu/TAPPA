@@ -19,8 +19,18 @@
 </head>
 <body>
 <div id="side">
+  <label>Mode</label>
+  <select id="mode"><option value="building">Single building</option><option value="farm">Whole farmstead</option><option value="plot">Crop plot</option></select>
+  <label>Detail (LOD, farm types)</label>
+  <select id="detail"><option value="0">0 (full)</option><option value="1">1</option><option value="2">2 (coarsest)</option></select>
   <label>Type</label>
   <select id="type"></select>
+  <div id="plotOpts" hidden>
+    <label>Crop</label><select id="crop"></select>
+    <label>Plot</label><select id="plotSrc"><option value="rect">Rectangle</option></select>
+    <div class="row"><label>Width m<input id="plotW" type="number" value="30"></label><label>Depth m<input id="plotD" type="number" value="20"></label></div>
+    <label>Rows run (° from north)</label><input id="plotRows" type="number" value="0" step="5">
+  </div>
   <label>Seed</label>
   <div class="row"><input id="seed" type="number" value="1"><button id="rnd" style="width:auto;margin:0">🎲</button></div>
   <label><input type="checkbox" id="lineup"> Show every type in a row</label>
@@ -53,11 +63,31 @@ const sun = new THREE.DirectionalLight("#fff4e0", 0.9); sun.position.set(8, 14, 
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: "#5a7a38" }));
 ground.rotation.x = -Math.PI / 2; scene.add(ground);
 
-const TYPES = LABS.building_types(), ATLAS_W = LABS.atlas_width(), ATLAS_H = LABS.atlas_height(), PPM = LABS.texels_per_metre(), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const CROPS = LABS.crop_types();
+$("crop").innerHTML = CROPS.map(c => `<option>${c}</option>`).join("");
+let levelPlots = [];
+fetch("levels/hafren_5km.json").then(r => r.json()).then(l => {
+  levelPlots = l.plots ?? [];
+  $("plotSrc").innerHTML += levelPlots.map((p, i) => `<option value="${i}">Level plot ${i}${p.crop ? " (" + p.crop + ")" : ""}</option>`).join("");
+  if (q.get("plot") !== null) { $("plotSrc").value = q.get("plot"); $("plotSrc").onchange(); }
+}).catch(() => {});
+function plotGeometry() {
+  const src = $("plotSrc").value;
+  if (src !== "rect") {
+    const p = levelPlots[+src];
+    return LABS.build_crop($("crop").value, +$("seed").value, new Float64Array(p.pts.flatMap(q => [q.x, q.z])), +$("plotRows").value, +$("detail").value);
+  }
+  const w = +$("plotW").value / 2, d = +$("plotD").value / 2;
+  return LABS.build_crop($("crop").value, +$("seed").value, new Float64Array([-w, -d, w, -d, w, d, -w, d]), +$("plotRows").value, +$("detail").value);
+}
+const FARM_TYPES = LABS.farm_building_types(), TYPES = [...LABS.building_types(), ...FARM_TYPES], ATLAS_W = LABS.atlas_width(), ATLAS_H = LABS.atlas_height(), PPM = LABS.texels_per_metre(), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const atlas = document.createElement("canvas"); atlas.width = ATLAS_W; atlas.height = ATLAS_H;
 atlas.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(LABS.atlas_pixels()), ATLAS_W, ATLAS_H), 0, 0);
 function buildingGeometry(type, seed) {
-  const m = LABS.build_building(type, seed), g = new THREE.BufferGeometry();
+  return geometry(FARM_TYPES.includes(type) ? LABS.build_farm_building(type, seed, +$("detail").value) : LABS.build_building(type, seed));
+}
+function geometry(m) {
+  const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(m.positions, 3));
   g.setAttribute("normal", new THREE.Float32BufferAttribute(m.normals, 3));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(m.uvs, 2));
@@ -66,7 +96,7 @@ function buildingGeometry(type, seed) {
 }
 const tex = new THREE.CanvasTexture(atlas);
 tex.wrapS = THREE.RepeatWrapping; tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
-const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92, alphaTest: 0.5, side: THREE.DoubleSide });
+const mat = new THREE.MeshStandardMaterial({ map: tex, vertexColors: true, roughness: 0.92, alphaTest: 0.5, side: THREE.DoubleSide });
 $("atlasView").src = atlas.toDataURL();
 
 let group = new THREE.Group(); scene.add(group);
@@ -75,6 +105,21 @@ function regen() {
   scene.remove(group); group.traverse(o => o.geometry?.dispose());
   group = new THREE.Group(); scene.add(group);
   const seed = +$("seed").value, types = $("lineup").checked ? TYPES : [$("type").value];
+  const farm = $("mode").value === "farm", plot = $("mode").value === "plot";
+  $("plotOpts").hidden = !plot;
+  if (plot) {
+    const mesh = new THREE.Mesh(geometry(plotGeometry()), mat);
+    mesh.name = "plot"; group.add(mesh); group.position.set(0, 0, 0);
+    $("stats").textContent = `triangles   ${mesh.geometry.attributes.position.count / 3}\ndraw calls  1\ncrop        ${$("crop").value}`;
+    return;
+  }
+  if (farm) {
+    const mesh = new THREE.Mesh(geometry(LABS.build_farm(seed, +$("detail").value)), mat);
+    mesh.name = "farm"; group.add(mesh); group.position.set(0, 0, 0);
+    const lay = JSON.parse(LABS.farm_layout(seed));
+    $("stats").textContent = `triangles   ${mesh.geometry.attributes.position.count / 3}\ndraw calls  1\nlayout      ${lay.style}\nbuildings   ${lay.slots.map(s => s.kind).join(", ")}`;
+    return;
+  }
   let x = 0, tris = 0;
   for (const t of types) {
     const mesh = new THREE.Mesh(buildingGeometry(t, seed * 31 + t.length), mat);
@@ -86,7 +131,12 @@ function regen() {
   group.position.x = types.length > 1 ? -x / 2 : -group.children[0].position.x;
   $("stats").textContent = `triangles   ${tris}\ndraw calls  ${types.length}\natlas       ${ATLAS_W}x${ATLAS_H}\ntexel       ${PPM} px/m`;
 }
-$("type").onchange = $("seed").oninput = $("lineup").onchange = regen;
+$("type").onchange = $("seed").oninput = $("lineup").onchange = $("mode").onchange = $("detail").onchange = $("crop").onchange = $("plotW").oninput = $("plotD").oninput = $("plotRows").oninput = regen;
+$("plotSrc").onchange = () => {
+  const p = levelPlots[+$("plotSrc").value];
+  if (p) { $("plotRows").value = p.rows ?? 0; if (p.crop) $("crop").value = p.crop; }
+  regen();
+};
 $("rnd").onclick = () => { $("seed").value = Math.floor(Math.random() * 1e6); regen(); };
 $("pixel").onchange = () => { tex.magFilter = $("pixel").checked ? THREE.NearestFilter : THREE.LinearFilter; tex.needsUpdate = true; };
 $("showAtlas").onchange = () => $("atlasView").style.display = $("showAtlas").checked ? "block" : "none";
@@ -104,6 +154,8 @@ addEventListener("resize", resize); resize();
 const q = new URLSearchParams(location.search);
 if (q.get("type")) $("type").value = q.get("type");
 if (q.get("lineup")) $("lineup").checked = true;
+if (q.get("plot") !== null) { $("mode").value = "plot"; camera.position.set(30, 25, 35); }
+if (q.get("farm")) { $("mode").value = "farm"; camera.position.set(40, 35, 50); }
 regen();
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 </script>

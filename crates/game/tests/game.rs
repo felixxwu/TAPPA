@@ -321,7 +321,7 @@ fn the_loaded_level_holds_the_car_up_and_builds_its_own_ground() {
 }
 
 #[test]
-fn a_new_player_s_start_shop_has_its_near_ground_built_before_the_intro() {
+fn a_new_player_starts_at_the_farm_with_its_near_ground_built() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let read = |p: &str| std::fs::read(format!("{root}/{p}")).ok();
     let (Some(setup_path), Some(bake), Some(level), Some(buildings), Some(rec)) = (
@@ -342,15 +342,19 @@ fn a_new_player_s_start_shop_has_its_near_ground_built_before_the_intro() {
     let first = rec.pose(0).unwrap();
     let spawn = game::Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
     let mut game = Game::load(&game::LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).unwrap();
-    game.profile.cars.clear();
-    game.begin_tutorial();
-    let Some(shop) = game.start_shop() else { return };
-    let c = game.shop_centre(shop).unwrap();
+    game.respawn_at_spawn();
+    let site = &game.level.as_ref().unwrap().json["farmSites"][0];
+    let (sx, sz) = (site["x"].as_f64().unwrap(), site["z"].as_f64().unwrap());
+    let car = game.car.vehicle.transform.origin;
+    assert!((car.x as f64 - sx).abs() < 1.0 && (car.z as f64 - sz).abs() < 1.0, "the car starts on the farm site");
+    assert_eq!(game.farm_at(), Some(0), "parked on the farm site, its view can be opened");
+    assert!(game.farm_camera(0).is_some(), "the farm has a camera");
+    let c = gdcompat::Vec3::new(sx as f32, 0.0, sz as f32);
     let near = game.streamer.as_ref().unwrap().chunks.iter().any(|((level, _), ch)| {
         let (j, o) = (&ch.job, ch.job.origin);
         *level == terrain::Level::Near as u8 && (c.x - o[0]) >= 0.0 && (c.x - o[0]) as f64 <= j.size_m && (c.z - o[1]) >= 0.0 && (c.z - o[1]) as f64 <= j.size_m
     });
-    assert!(near, "the shop's near ground must be built when the intro starts, or the shop floats over coarse terrain");
+    assert!(near, "the farm's near ground must be built when the car lands, or it floats over coarse terrain");
 }
 
 #[test]
@@ -384,20 +388,6 @@ fn a_shop_opens_only_when_the_car_has_stopped_beside_it() {
     game.paused = false;
     game.systems.shop_points = vec![[here[0] + 5000.0, here[1]]];
     assert_eq!(game.shop_at(), None, "too far away");
-}
-
-#[test]
-fn the_dispatcher_waits_for_a_stop_at_the_point_and_a_shop_pulled_up_at() {
-    let Some(mut game) = quiet_game() else { return };
-    let here = [game.car.vehicle.transform.origin.x as f64, game.car.vehicle.transform.origin.z as f64];
-    game.systems.points = vec![here];
-    assert!(!game.pickup_waits(0), "nothing to greet yet");
-    game.systems.tutorial.greet_at_pickup = true;
-    assert!(game.pickup_waits(0), "no shop yet");
-    game.entered_shop();
-    assert!(!game.pickup_waits(0));
-    game.paused = true;
-    assert!(game.pickup_waits(0), "only once stopped there, which a menu or a map breaks");
 }
 
 fn parked(car: &str, x: f32) -> game::yard::YardCar {

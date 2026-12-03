@@ -642,9 +642,9 @@ impl Car {
             Some(wgpu::DepthStencilState {
                 format: DEPTH,
                 depth_write_enabled: write,
-                depth_compare: wgpu::CompareFunction::Less,
+                depth_compare: wgpu::CompareFunction::Greater,
                 stencil: Default::default(),
-                bias: if write { Default::default() } else { wgpu::DepthBiasState { constant: -2, slope_scale: -2.0, clamp: 0.0 } },
+                bias: if write { Default::default() } else { wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 } },
             })
         };
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

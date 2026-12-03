@@ -29,6 +29,26 @@ pub fn parse_bin(bytes: &[u8]) -> Result<Vec<Building>, String> {
     Ok(out)
 }
 
+/// A footprint on the map: centre, ridge direction, length, width and tallest point (0 when unknown).
+pub struct Foot {
+    pub x: f64,
+    pub z: f64,
+    pub rot: f64,
+    pub l: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// The footprints of a building entry: its own, or every part of a farmstead. Shops and start lines have none here.
+pub fn footprints(head: &Value) -> Vec<Foot> {
+    let f = |h: &Value, k: &str| h[k].as_f64().unwrap_or(0.0);
+    match head["kind"].as_str().unwrap_or("") {
+        "shop" | "start_line" | "plot" => vec![],
+        "farm" => head["parts"].as_array().into_iter().flatten().map(|p| Foot { x: f(p, "x"), z: f(p, "z"), rot: f(p, "rot"), l: f(p, "L"), w: f(p, "W"), h: f(p, "h") }).collect(),
+        _ => vec![Foot { x: f(head, "x"), z: f(head, "z"), rot: f(head, "rot"), l: f(head, "L"), w: f(head, "W"), h: 0.0 }],
+    }
+}
+
 /// Every entry's p, n, uv, c in order, which is the float block as stored.
 pub fn manifest(file: &str, list: &[Building]) -> Vec<String> {
     let all: Vec<f32> = list.iter().flat_map(|b| [&b.p, &b.n, &b.uv, &b.c]).flatten().copied().collect();
@@ -38,6 +58,15 @@ pub fn manifest(file: &str, list: &[Building]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_farmstead_has_a_footprint_per_part_and_a_shop_has_none() {
+        let farm = serde_json::json!({"kind": "farm", "x": 0, "z": 0, "parts": [{"x": 1, "z": 2, "rot": 0.5, "L": 10, "W": 7, "h": 6}, {"x": 20, "z": 2, "rot": 0, "L": 4, "W": 4, "h": 3}]});
+        let feet = footprints(&farm);
+        assert_eq!((feet.len(), feet[0].l, feet[1].h), (2, 10.0, 3.0));
+        assert!(footprints(&serde_json::json!({"kind": "shop"})).is_empty());
+        assert_eq!(footprints(&serde_json::json!({"x": 3, "z": 4, "rot": 1, "L": 8, "W": 6}))[0].x, 3.0);
+    }
 
     #[test]
     fn splits_each_entry_into_p_n_uv_c() {

@@ -284,24 +284,21 @@ pub fn tree_points_near(bake: &Bake, centre: V2, reach: f64) -> Vec<V2> {
 pub fn footprint_points(buildings_bin: &[u8]) -> Result<Vec<V2>, String> {
     let mut out = Vec::new();
     for b in assets::buildings::parse_bin(buildings_bin)? {
-        let h = &b.head;
-        if matches!(h["kind"].as_str(), Some("shop") | Some("start_line")) {
-            continue;
-        }
-        let f = |k: &str| h[k].as_f64().ok_or_else(|| format!("building has no {k}"));
-        let centre = V2::new(f("x")? as f32, f("z")? as f32);
-        let rot = f("rot")? as f32;
-        let half = V2::new(f("L")? as f32, f("W")? as f32).div(2.0);
-        let (s, c) = rot.sin_cos();
-        let turn = |v: V2| V2::new(v.x * c - v.y * s, v.x * s + v.y * c);
-        for k in -(half.x as i32)..=(half.x as i32) {
-            for sy in [-half.y, half.y] {
-                out.push(centre.add(turn(V2::new(k as f32, sy))));
+        for foot in assets::buildings::footprints(&b.head) {
+            let centre = V2::new(foot.x as f32, foot.z as f32);
+            let rot = foot.rot as f32;
+            let half = V2::new(foot.l as f32, foot.w as f32).div(2.0);
+            let (s, c) = rot.sin_cos();
+            let turn = |v: V2| V2::new(v.x * c - v.y * s, v.x * s + v.y * c);
+            for k in -(half.x as i32)..=(half.x as i32) {
+                for sy in [-half.y, half.y] {
+                    out.push(centre.add(turn(V2::new(k as f32, sy))));
+                }
             }
-        }
-        for k in -(half.y as i32)..=(half.y as i32) {
-            for sx in [-half.x, half.x] {
-                out.push(centre.add(turn(V2::new(sx, k as f32))));
+            for k in -(half.y as i32)..=(half.y as i32) {
+                for sx in [-half.x, half.x] {
+                    out.push(centre.add(turn(V2::new(sx, k as f32))));
+                }
             }
         }
     }

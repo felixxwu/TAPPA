@@ -1,6 +1,6 @@
 //! Builds a LevelBake from a level save: scripts/level_bake.gd's `bake` and `_bake_trees`, then writes it as a `.bake.bin`.
 
-use crate::ground::{chains, parse_patches, Ground, Terrain};
+use crate::ground::{chains, parse_patches, parse_yards, Ground, Terrain};
 use assets::bake::{LevelBake, VIS_KEY};
 use assets::container;
 use assets::level_json;
@@ -176,11 +176,13 @@ pub fn bake(d: &Value, root: &Path, source_key: &str) -> Result<LevelBake, Strin
     b.n = (size / STEP).round() as i64 + 1;
     let hm = level_json::decode_height(d)?;
     let cs = chains(d);
-    let g = Ground::build(Terrain::new(size, hm), &cs, parse_patches(d));
+    let t0 = std::time::Instant::now();
+    let g = Ground::build(Terrain::new(size, hm), &cs, parse_patches(d), parse_yards(d));
 
     let n = b.n as usize;
     let spacing = size / (b.n - 1) as f64;
-    eprintln!("heights {n}x{n}");
+    eprintln!("Ground::build {:.1}s\nheights {n}x{n}", t0.elapsed().as_secs_f32());
+    let t0 = std::time::Instant::now();
     let hs: Vec<f32> = par_rows(n, |r| (0..n).map(|c| g.ground(c as f64 * spacing - size / 2.0, r as f64 * spacing - size / 2.0) as f32).collect());
     b.height_base = hs.iter().fold(hs[0], |m, &h| m.min(h)) as f64;
     for &h in &hs {
@@ -191,7 +193,8 @@ pub fn bake(d: &Value, root: &Path, source_key: &str) -> Result<LevelBake, Strin
     b.frame_n = (size / FRAME_CELL).round() as i64 + 1;
     let fnn = b.frame_n as usize;
     let fcell = size / (b.frame_n - 1) as f64;
-    eprintln!("frame {fnn}x{fnn}");
+    eprintln!("heights took {:.1}s\nframe {fnn}x{fnn}", t0.elapsed().as_secs_f32());
+    let t0 = std::time::Instant::now();
     b.frame = par_rows(fnn, |r| {
         let mut row = Vec::with_capacity(fnn * 4);
         for c in 0..fnn {
@@ -202,7 +205,10 @@ pub fn bake(d: &Value, root: &Path, source_key: &str) -> Result<LevelBake, Strin
 
     let r = &g.roads;
     (b.sx, b.sz, b.sw, b.sh, b.sa, b.sc, b.st, b.patches) = (r.sx.clone(), r.sz.clone(), r.sw.clone(), r.sh.clone(), r.sa.clone(), r.sc.clone(), r.st.clone(), r.patches.clone());
+    eprintln!("frame took {:.1}s", t0.elapsed().as_secs_f32());
+    let t0 = std::time::Instant::now();
     bake_trees(&mut b, d, root)?;
+    eprintln!("trees took {:.1}s", t0.elapsed().as_secs_f32());
     if let Some(c) = cs.first().filter(|c| c.len() >= 2) {
         b.spawn_nodes = vec![[c[0].x as f32 as f64, c[0].z as f32 as f64], [c[1].x as f32 as f64, c[1].z as f32 as f64]];
     }

@@ -36,6 +36,14 @@ fn driven_id(g: &Game) -> String {
     g.config.get("level_car_id").and_then(config::Value::as_str).unwrap_or("").to_string()
 }
 
+/// A player who owns no car starts with the default one.
+fn give_starter_car(g: &mut Game) {
+    let id = driven_id(g);
+    if g.profile.cars.is_empty() && !id.is_empty() {
+        g.profile.cars.push(json!(id));
+    }
+}
+
 /// The car being driven in the shape of Godot's `level_car`: its owned entry, else just its model id; `Null` when the game has no car id.
 fn car_value(g: &Game) -> Value {
     let id = driven_id(g);
@@ -98,11 +106,13 @@ impl Persist {
         self.saved_car().filter(|id| known(id)).or_else(|| Some(default.to_string()).filter(|d| known(d)))
     }
 
-    /// Puts the car where it was parked last time, if that was on this level; otherwise leaves it at the normal spawn.
+    /// Puts the car where it was parked last time, if that was on this level; otherwise at the new-player spawn (the starting farm).
     pub fn place_saved(&self, game: &mut Game) {
         let level = game.config.get("level_path").and_then(config::Value::as_str).unwrap_or("").to_string();
         if let Some((x, z, yaw)) = saved_pose(game.profile.get_setting(POSE), &level) {
             game.place_car_at(x, z, yaw);
+        } else {
+            game.respawn_at_spawn();
         }
     }
 
@@ -138,7 +148,7 @@ impl Persist {
         game.profile.flush_and_sync(&*self.store);
     }
 
-    /// Starts a new game (`LevelView.forget_progress` + `Save.reset_new_game`): forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (default car at the spawn, tutorial to come), then uploads the empty save over the cloud copy.
+    /// Starts a new game (`LevelView.forget_progress` + `Save.reset_new_game`): forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (the default car at the starting farm), then uploads the empty save over the cloud copy.
     pub fn new_game(&mut self, game: &mut Game) -> crate::cloud::net::Op<crate::cloud::Out> {
         for k in [MONEY, CARS, PARTS, DONE, CAR, POSE, RALLY, crate::hud::live::SEEN_KEY] {
             game.profile.erase_setting(k, 0.0);
@@ -151,12 +161,12 @@ impl Persist {
         game.profile.owned = Value::Null;
         game.trace_state.done.clear();
         game.trace_state.delivery = json!({});
-        game.systems.tutorial = Default::default();
         game.set_rally("");
         let car = game.authored.get("level_car_id").cloned();
         if let Some(c) = car {
             let _ = game.config.set("level_car_id", c);
         }
+        give_starter_car(game);
         crate::fitting::start(game);
         game.respawn_at_spawn();
         self.written = progress(game);
@@ -214,6 +224,7 @@ impl Persist {
         if let Some(r) = game.profile.get_setting(RALLY).and_then(Value::as_str).map(String::from).filter(|r| *r != game.trace_state.rally) {
             game.set_rally(&r);
         }
+        give_starter_car(game);
         self.written = progress(game);
     }
 }

@@ -1,6 +1,6 @@
 //! The level's procedural models (buildings, spectators) for the labs and the editor: crates/models flattened into arrays for three.js.
 
-use models::{buildings, spectators, Mesh, Rng};
+use models::{buildings, crops, farms, spectators, Mesh, Rng};
 use wasm_bindgen::prelude::*;
 
 /// Flat triangle arrays; `normals` and `uvs` are empty for models that have none (spectators).
@@ -99,4 +99,41 @@ impl LabRng {
     pub fn next(&mut self) -> f64 {
         self.0.next()
     }
+}
+
+#[wasm_bindgen]
+pub fn farm_building_types() -> Vec<String> {
+    farms::BUILDINGS.iter().map(|t| t.to_string()).collect()
+}
+
+/// One farm building at LOD `detail` (0 full, 2 coarsest).
+#[wasm_bindgen]
+pub fn build_farm_building(kind: &str, seed: u32, detail: u8) -> Option<LabModel> {
+    farms::build_building(kind, seed, detail).map(LabModel)
+}
+
+/// A whole seeded farmstead merged into one model at LOD `detail`.
+#[wasm_bindgen]
+pub fn build_farm(seed: u32, detail: u8) -> LabModel {
+    LabModel(farms::build(&farms::layout(seed), seed, detail))
+}
+
+/// The seeded farmstead's layout as JSON: `{style, slots: [{x, z, yaw, kind}]}`.
+#[wasm_bindgen]
+pub fn farm_layout(seed: u32) -> String {
+    let l = farms::layout(seed);
+    let slots: Vec<_> = l.slots.iter().map(|s| serde_json::json!({"x": s.x, "z": s.z, "yaw": s.yaw, "kind": s.kind})).collect();
+    serde_json::json!({"style": l.style, "slots": slots}).to_string()
+}
+
+#[wasm_bindgen]
+pub fn crop_types() -> Vec<String> {
+    crops::CROPS.iter().map(|t| t.to_string()).collect()
+}
+
+/// A crop plot over the polygon `pts` (flat x, z pairs, as the level's `plots[].pts`), rows along compass `rows` degrees, at LOD `detail`.
+#[wasm_bindgen]
+pub fn build_crop(crop: &str, seed: u32, pts: &[f64], rows: f64, detail: u8) -> Option<LabModel> {
+    let pts: Vec<(f64, f64)> = pts.chunks(2).map(|p| (p[0], p[1])).collect();
+    crops::build(crop, seed, &pts, rows, detail, &|_, _| 0.0).map(LabModel)
 }

@@ -24,7 +24,7 @@ fn assets() -> Assets {
 
 fn camera(eye: Vec3, target: Vec3, batches: u32) -> Camera {
     let view = Mat4::look_at_rh(eye, target, Vec3::Y);
-    let vp = Mat4::perspective_rh(1.0, 16.0 / 9.0, 0.5, 400.0) * view;
+    let vp = Mat4::perspective_rh(1.0, 16.0 / 9.0, 400.0, 0.5) * view;
     let (r0, r1, r2, r3) = (vp.row(0), vp.row(1), vp.row(2), vp.row(3));
     let planes = [r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2].map(|p| (p / p.truncate().length()).to_array());
     Camera {

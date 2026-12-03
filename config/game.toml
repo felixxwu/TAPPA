@@ -568,7 +568,6 @@ stunt_message_s = 3.0
 stunt_sfx_freq_hz = 1600.0
 stunt_sfx_duration_s = 0.1
 npc_text_chars_per_s = 40.0
-level_start_shop = "Cwmbiga Motors"
 level_shop_orbit_m = 28.0
 level_shop_orbit_rad_s = 0.12
 level_idle_orbit_after_s = 20.0

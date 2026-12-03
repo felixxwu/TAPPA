@@ -10,7 +10,6 @@ pub mod garage;
 pub mod loading;
 pub mod menus;
 pub mod npc_dialogue;
-pub mod npc_lines;
 pub mod pause;
 pub mod rest_stop;
 pub mod settings;

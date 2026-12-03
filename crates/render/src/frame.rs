@@ -16,6 +16,7 @@ use crate::texture::upload_rgba8;
 use bytemuck::{cast_slice, Zeroable};
 
 pub(crate) const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// Depth is reversed (1 at the near plane, 0 at the far one, compared with Greater) so a float depth buffer keeps its precision at distance and thin decals do not z-fight.
 pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 pub struct Config {
@@ -215,7 +216,7 @@ impl Renderer {
                     depth_stencil: Some(wgpu::DepthStencilState {
                         format: DEPTH,
                         depth_write_enabled: true,
-                        depth_compare: wgpu::CompareFunction::Less,
+                        depth_compare: wgpu::CompareFunction::Greater,
                         stencil: Default::default(),
                         bias: Default::default(),
                     }),
@@ -314,7 +315,7 @@ impl Renderer {
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.depth_view,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
                 stencil_ops: None,
             }),
             timestamp_writes: None,

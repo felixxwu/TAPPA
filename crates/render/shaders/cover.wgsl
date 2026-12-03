@@ -71,6 +71,7 @@ struct Out {
     @location(3) bush: f32,
     @location(4) alpha: f32,
     @location(5) @interpolate(flat) far: f32,
+    @location(6) @interpolate(flat) snow: f32,
 }
 
 // Screen-door fade: the near and far tufts share one dither, so where one drops a pixel the other draws it.
@@ -82,6 +83,7 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
     let d = distance(origin.xz, camera.pos_radius.xz);
     let near = 1.0 - smoothstep(P[1].x, P[1].y, d);
     let far = inst.custom > 0.5;
+    let snow = fract(inst.custom) * 4.0;
     let alpha = select(near, (1.0 - near) * (1.0 - smoothstep(P[1].z, P[1].w, d)), far);
     let local = v.pos * step(0.001, alpha);
     let world = place(inst, local);
@@ -92,12 +94,16 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
     out.color = v.color;
     out.bush = v.u;
     out.alpha = alpha;
-    out.far = inst.custom;
+    out.far = select(0.0, 1.0, far);
+    out.snow = snow;
     return out;
 }
 
 // Godot's tuft shader is lit but the level has no lights, so only the sky's ambient (the overcast panorama's mean colour) reaches it.
 const SKY_AMBIENT = vec3<f32>(0.73, 0.77, 0.86);
+
+// What tufts fade toward in the snow biome, so they read as frosted rather than green on white.
+const SNOW_FROST = vec3<f32>(0.78, 0.84, 0.86);
 
 fn hash3(p: vec3<f32>) -> f32 {
     return fract(sin(dot(p, vec3<f32>(127.1, 311.7, 74.7))) * 43758.5453);
@@ -141,6 +147,7 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
         discard;
     }
     var base = in.color.rgb * mix(1.0 - P[2].x, 1.0, smoothstep(0.0, P[2].y, in.local.y));
+    base = mix(base, SNOW_FROST * (0.6 + 0.4 * smoothstep(0.0, P[2].y, in.local.y)), 0.65 * in.snow);
     if (in.bush > 0.0) {
         let q = in.local * in.bush * 3.0;
         let n = hash3(floor(q)) * 0.6 + hash3(floor(q * 2.0 + 17.0)) * 0.4;

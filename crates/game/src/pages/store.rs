@@ -192,10 +192,7 @@ pub fn buy_in_game(game: &mut Game, r: &StoreRow) -> bool {
         return false;
     }
     match r.item {
-        Item::Car if first => {
-            crate::fitting::drive(game, &r.id);
-            game.tutor_first_car();
-        }
+        Item::Car if first => crate::fitting::drive(game, &r.id),
         Item::Part => crate::fitting::got_part(game, &r.id),
         Item::Car | Item::EngineSwap => {}
     }

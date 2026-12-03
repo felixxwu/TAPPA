@@ -1,6 +1,8 @@
 //! Tree visibility along the road, rendered on the CPU: the same views as tools/bake_level.gd, with an exact ID buffer instead of a colour readback.
 
 use assets::bake::LevelBake;
+use assets::manifest::sha256;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -366,35 +368,30 @@ pub fn row_count(b: &LevelBake) -> usize {
     b.sx.len().div_ceil(EVERY)
 }
 
-/// Visible tree ids for every viewpoint row, ascending; `draw_m` is `level_tree_draw_m`, `tree_alpha` maps a tree kind (as in `tree_kinds`) to its sheet's alpha (None draws it solid), `shards` is how many pieces the Godot bake split the road into (1 for none).
-pub fn render(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Option<AlphaMask>, shards: usize) -> Result<Vec<Vec<i32>>, String> {
-    let rows: Vec<usize> = (0..row_count(b)).collect();
-    render_rows(b, draw_m, tree_alpha, shards, &rows)
-}
-
 const WINDOW_M: f32 = 200.0;
 
-/// Which ground window each row is drawn in: the ground mesh is rebuilt, on a grid starting at the window's corner, once the viewpoint is 200 m from the last rebuild.
-fn windows(b: &LevelBake, shards: usize) -> Vec<[f32; 2]> {
-    let rows = row_count(b);
-    let mut out = vec![[0.0; 2]; rows];
-    for shard in 0..shards {
-        let mut at = [f32::INFINITY; 2];
-        for r in rows * shard / shards..rows * (shard + 1) / shards {
-            let c = [b.sx[r * EVERY], b.sz[r * EVERY]];
-            if ((at[0] - c[0]).powi(2) + (at[1] - c[1]).powi(2)).sqrt() >= WINDOW_M || at[0].is_infinite() {
-                at = c;
-            }
-            out[r] = at;
+/// Which ground window each row is drawn in: the ground mesh is rebuilt, on a grid starting at the window's corner, once the viewpoint is 200 m from the last rebuild or a new road starts.
+/// Windows never depend on how many rows other roads have, so editing one road leaves the others' windows alone.
+fn windows(b: &LevelBake) -> Vec<[f32; 2]> {
+    let mut out = vec![[0.0; 2]; row_count(b)];
+    let mut at = [f32::INFINITY; 2];
+    let mut chain = None;
+    for (r, w) in out.iter_mut().enumerate() {
+        let i = r * EVERY;
+        let c = [b.sx[i], b.sz[i]];
+        if chain != Some(b.sc[i]) || ((at[0] - c[0]).powi(2) + (at[1] - c[1]).powi(2)).sqrt() >= WINDOW_M {
+            at = c;
+            chain = Some(b.sc[i]);
         }
+        *w = at;
     }
     out
 }
 
 /// `render` for just the listed rows, in the order given.
-pub fn render_rows(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Option<AlphaMask>, shards: usize, rows: &[usize]) -> Result<Vec<Vec<i32>>, String> {
+pub fn render_rows(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Option<AlphaMask>, rows: &[usize]) -> Result<Vec<Vec<i32>>, String> {
     let scene = Scene::new(b, tree_alpha);
-    let win = windows(b, shards.max(1));
+    let win = windows(b);
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (k, &r) in rows.iter().enumerate() {
         match groups.last_mut() {
@@ -463,4 +460,169 @@ pub fn render_rows(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Opti
         return Err(format!("{impossible} trees were seen from further away than a view can reach, so the ids are corrupt"));
     }
     Ok(all.into_iter().map(|e| e.1).collect())
+}
+
+const BLOCK: usize = 64;
+
+/// What a tree sheet's alpha contributes to a cache key.
+fn kind_digest(kind: &str, mask: Option<AlphaMask>) -> String {
+    let mut bytes = kind.as_bytes().to_vec();
+    if let Some(m) = mask {
+        bytes.extend((m.width as u64).to_le_bytes());
+        bytes.extend((m.height as u64).to_le_bytes());
+        bytes.extend(m.alpha);
+    }
+    sha256(&bytes)
+}
+
+/// One hash per BLOCK² square of the height grid, so a window's key can cover thousands of cells by hashing a few dozen block hashes.
+fn height_blocks(b: &LevelBake) -> (usize, Vec<String>) {
+    let n = b.n as usize;
+    let nb = n.div_ceil(BLOCK);
+    let mut out = Vec::with_capacity(nb * nb);
+    for bz in 0..nb {
+        for bx in 0..nb {
+            let (x0, x1) = (bx * BLOCK, ((bx + 1) * BLOCK).min(n));
+            let mut buf = Vec::new();
+            for z in bz * BLOCK..((bz + 1) * BLOCK).min(n) {
+                buf.extend_from_slice(&b.heights[(z * n + x0) * 2..(z * n + x1) * 2]);
+            }
+            out.push(sha256(&buf));
+        }
+    }
+    (nb, out)
+}
+
+/// `render`, but each ground window (a run of rows drawn on the same ground) is reused from `dir` when nothing it can see has changed; otherwise it is rendered and saved there.
+/// A window's key covers its viewpoints, the ground heights within reach and the trees within reach (by content, not id, so adding a tree elsewhere keeps it valid), and this file's source.
+pub fn render_cached(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Option<AlphaMask>, dir: &Path) -> Result<Vec<Vec<i32>>, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let total = row_count(b);
+    let win = windows(b);
+    let mut groups: Vec<std::ops::Range<usize>> = Vec::new();
+    for r in 0..total {
+        match groups.last_mut() {
+            Some(g) if win[g.start] == win[r] => g.end = r + 1,
+            _ => groups.push(r..r + 1),
+        }
+    }
+    let code = sha256(include_str!("visibility.rs").as_bytes());
+    let kinds: Vec<String> = b.tree_kinds.iter().map(|k| kind_digest(k, tree_alpha(k))).collect();
+    let (nb, blocks) = height_blocks(b);
+    let n = b.n as usize;
+    let half = b.size / 2.0;
+    let cell = b.size / (b.n - 1) as f64;
+    let ground_reach = (draw_m + WINDOW_M + 50.0) as f64;
+    let tree_reach = draw_m + 150.0;
+
+    struct Group {
+        key: String,
+        candidates: Vec<usize>,
+        cached: Option<Vec<Vec<i32>>>,
+    }
+    let mut info: Vec<Group> = Vec::with_capacity(groups.len());
+    for g in &groups {
+        let mut k = Vec::new();
+        k.extend(code.as_bytes());
+        for v in [draw_m as f64, b.size, b.height_base, b.step] {
+            k.extend(v.to_bits().to_le_bytes());
+        }
+        k.extend(b.n.to_le_bytes());
+        for w in win[g.start] {
+            k.extend(w.to_bits().to_le_bytes());
+        }
+        let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for r in g.clone() {
+            let i = r * EVERY;
+            for v in [b.sx[i], b.sz[i], b.sw[i], tangent(b, i)[0], tangent(b, i)[1]] {
+                k.extend(v.to_bits().to_le_bytes());
+            }
+            lo = [lo[0].min(b.sx[i]), lo[1].min(b.sz[i])];
+            hi = [hi[0].max(b.sx[i]), hi[1].max(b.sz[i])];
+        }
+        let w = win[g.start];
+        let span = |c: f32| {
+            let a = (((c as f64 - ground_reach).max(-half) + half) / cell).floor().max(0.0) as usize;
+            let z = (((c as f64 + ground_reach).min(half) + half) / cell).ceil().max(0.0) as usize;
+            (a.saturating_sub(1) / BLOCK, ((z + 1).min(n - 1)) / BLOCK)
+        };
+        let ((bx0, bx1), (bz0, bz1)) = (span(w[0]), span(w[1]));
+        for bz in bz0..=bz1.min(nb - 1) {
+            for bx in bx0..=bx1.min(nb - 1) {
+                k.extend(blocks[bz * nb + bx].as_bytes());
+            }
+        }
+        let candidates: Vec<usize> = (0..b.tree_kind.len())
+            .filter(|&id| {
+                let (x, z) = (b.tree_xf[id * 12 + 3], b.tree_xf[id * 12 + 11]);
+                x >= lo[0] - tree_reach && x <= hi[0] + tree_reach && z >= lo[1] - tree_reach && z <= hi[1] + tree_reach
+            })
+            .collect();
+        for &id in &candidates {
+            k.extend(kinds[b.tree_kind[id] as usize].as_bytes());
+            for f in &b.tree_xf[id * 12..id * 12 + 12] {
+                k.extend(f.to_bits().to_le_bytes());
+            }
+        }
+        let key = sha256(&k)[..32].to_string();
+        let cached = std::fs::read(dir.join(&key)).ok().and_then(|bytes| decode_rows(&bytes, g.len(), &candidates));
+        info.push(Group { key, candidates, cached });
+    }
+
+    let missed: Vec<usize> = groups.iter().zip(&info).filter(|(_, i)| i.cached.is_none()).flat_map(|(g, _)| g.clone()).collect();
+    eprintln!("visibility cache: {} of {} windows reused", groups.len() - groups.iter().zip(&info).filter(|(_, i)| i.cached.is_none()).count(), groups.len());
+    let mut fresh = if missed.is_empty() { Vec::new() } else { render_rows(b, draw_m, tree_alpha, &missed)? }.into_iter();
+    let mut out = Vec::with_capacity(total);
+    for (g, i) in groups.iter().zip(&info) {
+        match &i.cached {
+            Some(rows) => out.extend(rows.iter().cloned()),
+            None => {
+                let rows: Vec<Vec<i32>> = fresh.by_ref().take(g.len()).collect();
+                std::fs::write(dir.join(&i.key), encode_rows(&rows, &i.candidates)?).map_err(|e| e.to_string())?;
+                out.extend(rows);
+            }
+        }
+    }
+    let keep: std::collections::HashSet<&str> = info.iter().map(|i| i.key.as_str()).collect();
+    for f in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+        if !keep.contains(f.file_name().to_string_lossy().as_ref()) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+    Ok(out)
+}
+
+/// Rows as positions in `candidates` (ascending tree ids), so the file stays valid when ids elsewhere shift.
+fn encode_rows(rows: &[Vec<i32>], candidates: &[usize]) -> Result<Vec<u8>, String> {
+    let mut out = (rows.len() as u32).to_le_bytes().to_vec();
+    for row in rows {
+        out.extend((row.len() as u32).to_le_bytes());
+        for &id in row {
+            let at = candidates.binary_search(&(id as usize)).map_err(|_| format!("tree {id} was seen from outside its window's reach"))?;
+            out.extend((at as u32).to_le_bytes());
+        }
+    }
+    Ok(out)
+}
+
+fn decode_rows(bytes: &[u8], want: usize, candidates: &[usize]) -> Option<Vec<Vec<i32>>> {
+    let mut at = 0;
+    let mut next = || {
+        let v = u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?);
+        at += 4;
+        Some(v as usize)
+    };
+    if next()? != want {
+        return None;
+    }
+    let mut rows = Vec::with_capacity(want);
+    for _ in 0..want {
+        let len = next()?;
+        let mut row = Vec::with_capacity(len);
+        for _ in 0..len {
+            row.push(*candidates.get(next()?)? as i32);
+        }
+        rows.push(row);
+    }
+    Some(rows)
 }

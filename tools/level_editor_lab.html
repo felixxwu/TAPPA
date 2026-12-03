@@ -35,7 +35,7 @@
   <button id="random">🎲 Random</button>
   <button id="reset">Reset</button>
   <button id="undo" title="Ctrl/⌘ Z">Undo</button><button id="redo" title="Ctrl/⌘ Shift Z, Ctrl Y">Redo</button>
-  <label>Tool <select id="tool"><option value="pan">Pan</option><option value="tree">Trees</option><option value="road">Roads</option><option value="cover">Ground cover</option><option value="spec">Spectators (P)</option><option value="tele">Teleport (T)</option><option value="shop">Shop (H)</option><option value="fence">Fences (F)</option><option value="patch">Gravel patch (G)</option><option value="biome">Biome</option></select></label>
+  <label>Tool <select id="tool"><option value="pan">Pan</option><option value="tree">Trees</option><option value="road">Roads</option><option value="cover">Ground cover</option><option value="spec">Spectators (P)</option><option value="tele">Teleport (T)</option><option value="shop">Shop (H)</option><option value="fcam">Farm camera (V)</option><option value="fence">Fences (F)</option><option value="patch">Gravel patch (G)</option><option value="biome">Biome</option></select></label>
   <span id="fenceBar" hidden><label>Kind <select id="fenceKind"><option>fence</option><option>hedge</option></select></label> click to add points, Enter or Esc to finish</span>
   <span id="biomeBar" hidden>
     <label>Biome <select id="biomeType"></select></label>
@@ -302,7 +302,7 @@ const COVER_DEFAULT = [
 const coverOverlay = document.createElement("canvas");
 const coverTool = () => $("tool").value === "cover";
 const specTool = () => $("tool").value === "spec";
-const shopTool = () => $("tool").value === "shop";
+const shopTool = () => $("tool").value === "shop", fcamTool = () => $("tool").value === "fcam";
 const teleTool = () => $("tool").value === "tele";
 const fenceTool = () => $("tool").value === "fence";
 let fenceDraft = null; // index of the line being drawn: each click in the Fences tool extends it
@@ -489,7 +489,10 @@ const polygonDistance = (poly, x, z) => LABS.polygon_distance(Float32Array.from(
 let patchH = [];
 let samples = [], juncs = [], roadPath = new Path2D(), heights = new Float32Array(1), roadD = new Float32Array(1); // roadD: metres beyond the road's edge
 const inWin = (x, z, m = 0) => T.full || x > T.x0 - m && x < T.x0 + WW() + m && z > T.z0 - m && z < T.z0 + WW() + m;
-const makeLab = () => new LABS.LabGround(JSON.stringify({ roads: level.roads, gravelPatches: patchList() }), terrainGrid(), SIZE);
+const yardList = () => (level.gravelYards ?? []).filter(p => p.length >= 3);
+// A farm's buildings live in level.farms[].parts (the game merges each farm into one mesh); the lab draws them as ordinary buildings.
+const allBuildings = () => [...(level.buildings ?? []), ...(level.farms ?? []).flatMap(f => f.parts ?? [])];
+const makeLab = () => new LABS.LabGround(JSON.stringify({ roads: level.roads, gravelPatches: patchList(), gravelYards: yardList() }), terrainGrid(), SIZE);
 function rebuildRoads() {
   labGround?.free();
   labGround = makeLab();
@@ -608,6 +611,20 @@ function draw2D() {
     ctx.beginPath(); p.forEach((q, i) => i ? ctx.lineTo(q.x, q.z) : ctx.moveTo(q.x, q.z)); ctx.closePath(); ctx.fill(); ctx.stroke();
     if (view.zoom >= 0.5 || sel?.p === pi) for (const q of p) { ctx.fillStyle = "#7a6c50"; ctx.fillRect(q.x - 3 / view.zoom, q.z - 3 / view.zoom, 6 / view.zoom, 6 / view.zoom); }
   });
+  if (show.patches) yardList().forEach(p => {
+    ctx.fillStyle = "#c9bc9f"; ctx.strokeStyle = "#7a6c50"; ctx.lineWidth = 2 / view.zoom; ctx.setLineDash([6 / view.zoom, 4 / view.zoom]);
+    ctx.beginPath(); p.forEach((q, i) => i ? ctx.lineTo(q.x, q.z) : ctx.moveTo(q.x, q.z)); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+  });
+  if (show.plots) (level.plots ?? []).forEach((pl, pi) => {
+    const pts = pl.pts, h = (pl.rows ?? 0) * Math.PI / 180, dx = Math.sin(h), dz = -Math.cos(h), nx = -dz, nz = dx;
+    ctx.beginPath(); pts.forEach((q, i) => i ? ctx.lineTo(q.x, q.z) : ctx.moveTo(q.x, q.z)); ctx.closePath();
+    ctx.fillStyle = "#b08850"; ctx.fill(); ctx.strokeStyle = sel?.type === "plot" && sel.i === pi ? "#fc6" : "#fff"; ctx.lineWidth = (sel?.type === "plot" && sel.i === pi ? 4 : 2) / view.zoom; ctx.stroke();
+    ctx.save(); ctx.clip(); ctx.strokeStyle = "#3f6b1c"; ctx.lineWidth = Math.max(1.2 / view.zoom, 1.5);
+    const along = pts.reduce((a, q) => a + q.x * dx + q.z * dz, 0) / pts.length, across = pts.map(q => q.x * nx + q.z * nz), lo = Math.floor(Math.min(...across) / 3) * 3, hi = Math.max(...across), len = 400;
+    ctx.beginPath();
+    for (let o = lo; o <= hi; o += 3) { const cx = nx * o + dx * along, cz = nz * o + dz * along; ctx.moveTo(cx - dx * len, cz - dz * len); ctx.lineTo(cx + dx * len, cz + dz * len); }
+    ctx.stroke(); ctx.restore();
+  });
   // road: each sample drawn as its own short stroke, so the width can vary along it
   ctx.lineCap = "round"; ctx.strokeStyle = "#b9ad93";
   const [vx0, vz0] = toWorld(-30, -30), [vx1, vz1] = toWorld(W + 30, H + 30);
@@ -622,7 +639,7 @@ function draw2D() {
   ctx.fillStyle = "rgba(255,150,40,.25)"; ctx.strokeStyle = "#f93"; ctx.lineWidth = 2 / view.zoom;
   if (show.roads) for (const j of juncs) { ctx.beginPath(); ctx.arc(j.x, j.z, j.w, 0, 7); ctx.fill(); ctx.stroke(); }
   ctx.fillStyle = "#8a6a5a"; ctx.strokeStyle = "#000";
-  if (show.buildings) for (const b of level.buildings ?? []) { ctx.save(); ctx.translate(b.x, b.z); ctx.rotate(b.rot); ctx.fillRect(-b.L / 2, -b.W / 2, b.L, b.W); ctx.strokeRect(-b.L / 2, -b.W / 2, b.L, b.W); ctx.restore(); }
+  if (show.buildings) for (const b of allBuildings()) { ctx.save(); ctx.translate(b.x, b.z); ctx.rotate(b.rot); ctx.fillRect(-b.L / 2, -b.W / 2, b.L, b.W); ctx.strokeRect(-b.L / 2, -b.W / 2, b.L, b.W); ctx.restore(); }
   ctx.fillStyle = "#c8873a";
   if (show.logPiles) for (const p of pileFootprints()) { ctx.save(); ctx.translate(p.x, p.z); ctx.rotate(p.rot); ctx.fillRect(-p.L / 2, -p.W / 2, p.L, p.W); ctx.strokeRect(-p.L / 2, -p.W / 2, p.L, p.W); ctx.restore(); }
   if (show.fences) {
@@ -677,6 +694,22 @@ function draw2D() {
     if (q.name) { ctx.fillStyle = "#fff"; ctx.lineWidth = 3; ctx.font = `bold ${12 * devicePixelRatio}px sans-serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
       ctx.strokeText(q.name, sx + r + 4, sz); ctx.fillText(q.name, sx + r + 4, sz); }
   });
+  if (show.farmCameras) (level.farmCameras ?? []).forEach((c, i) => {
+    const on = sel?.type === "fcam" && sel.i === i, [sx, sz] = toScreen(c.x, c.z), [tx, tz] = toScreen(...fcamGround(c)), col = on ? "#fc6" : "#ff9a3c", r = 7 * devicePixelRatio;
+    const site = (level.farmSites ?? []).find(f => f.farm === c.farm);
+    if (site) { const [fx, fz] = toScreen(site.x, site.z); ctx.setLineDash([4 * devicePixelRatio, 4 * devicePixelRatio]); ctx.strokeStyle = "#ff9a3caa"; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(sx, sz); ctx.lineTo(fx, fz); ctx.stroke(); ctx.setLineDash([]); }
+    const a = Math.atan2(tz - sz, tx - sx), half = (c.fov ?? 50) * Math.PI / 360, L = Math.max(30 * devicePixelRatio, Math.hypot(tx - sx, tz - sz));
+    ctx.fillStyle = on ? "rgba(255,204,102,.28)" : "rgba(255,154,60,.2)"; ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(sx, sz); ctx.lineTo(sx + Math.cos(a - half) * L, sz + Math.sin(a - half) * L); ctx.lineTo(sx + Math.cos(a + half) * L, sz + Math.sin(a + half) * L); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = col; ctx.strokeStyle = "#000"; ctx.beginPath(); ctx.arc(sx, sz, r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+  });
+  if (show.farmSites) (level.farmSites ?? []).forEach(q => {
+    const [sx, sz] = toScreen(q.x, q.z), r = 9 * devicePixelRatio;
+    ctx.fillStyle = "#8fe36a"; ctx.strokeStyle = "#000"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(sx, sz, r, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+    if (q.name) { ctx.fillStyle = "#fff"; ctx.lineWidth = 3; ctx.font = `bold ${12 * devicePixelRatio}px sans-serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.strokeText(q.name, sx + r + 4, sz); ctx.fillText(q.name, sx + r + 4, sz); }
+  });
   const vis = !show.trees ? [] : treesInView(vx0 - 10, vz0 - 10, vx1 + 10, vz1 + 10), stride = Math.max(1, Math.ceil(vis.length / TREE_DRAW_MAX));
   if (stride > 1) { // too many to draw one by one: an evenly thinned set of dots
     let last = "";
@@ -728,6 +761,7 @@ function nodesNear(sx, sz) {
   if (show.roads) level.roads.forEach((road, c) => road.forEach((p, i) => { const [px, pz] = toScreen(p.x, p.z), d = Math.hypot(px - sx, pz - sz); if (d < 14 * devicePixelRatio) out.push({ type: "node", c, i, d }); }));
   return out.sort((a, b) => a.d - b.d);
 }
+const inPoly = (x, z, pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) if ((pts[i].z > z) !== (pts[j].z > z) && x < (pts[j].x - pts[i].x) * (z - pts[i].z) / (pts[j].z - pts[i].z) + pts[i].x) c = !c; return c; };
 function hit(sx, sz) {
   const [x, z] = toWorld(sx, sz), near = (wx, wz) => { const [px, pz] = toScreen(wx, wz); return Math.hypot(px - sx, pz - sz) < 14 * devicePixelRatio; };
   if (specTool()) {
@@ -738,6 +772,7 @@ function hit(sx, sz) {
   }
   if (sel?.type === "node" && level.roads[sel.c].length > 1) for (const h of handles(sel.c, sel.i)) if (near(h.x, h.z)) return { type: "handle", c: sel.c, i: sel.i, kind: h.kind };
   if (show.fences) for (let f = (level.fences ?? []).length - 1; f >= 0; f--) { const pts = level.fences[f].pts; for (let i = pts.length - 1; i >= 0; i--) if (near(pts[i][0], pts[i][1])) return { type: "fnode", f, i }; }
+  if (show.farmCameras) { const ts = level.farmCameras ?? []; for (let i = ts.length - 1; i >= 0; i--) if (near(ts[i].x, ts[i].z)) return { type: "fcam", i }; }
   if (show.shops) { const ts = level.shops ?? []; for (let i = ts.length - 1; i >= 0; i--) if (near(ts[i].x, ts[i].z)) return { type: "shop", i }; }
   if (show.teleports) { const ts = level.teleports ?? []; for (let i = ts.length - 1; i >= 0; i--) if (near(ts[i].x, ts[i].z)) return { type: "tele", i }; }
   const best = nodesNear(sx, sz)[0];
@@ -747,6 +782,7 @@ function hit(sx, sz) {
     const t = level.trees[i];
     if (Math.hypot(t.x - x, t.z - z) < Math.max(8 / view.zoom, treeW(t) / 2)) return { type: "tree", i };
   }
+  if (show.plots) { const ps = level.plots ?? []; for (let i = ps.length - 1; i >= 0; i--) if (inPoly(x, z, ps[i].pts)) return { type: "plot", i }; }
   return null;
 }
 
@@ -772,10 +808,11 @@ cv.onpointermove = e => {
   if (Math.hypot(dx, dz) > 4) drag.moved = true;
   if (!drag.moved) return;
   const it = drag.item, [x, z] = toWorld(...px(e));
-  if (!it) { view.x = drag.vx - dx / view.zoom; view.z = drag.vz - dz / view.zoom; changed(); return; }
+  if (!it || it.type === "plot") { view.x = drag.vx - dx / view.zoom; view.z = drag.vz - dz / view.zoom; changed(); return; }
   if (it.type === "tree") { Object.assign(level.trees[it.i], { x, z }); changed(); return; }
   if (it.type === "spec") { Object.assign(level.spectators[it.i], { x, z }); syncPopup(); changed(); return; }
   if (it.type === "tele") { Object.assign(level.teleports[it.i], { x, z }); changed(); return; }
+  if (it.type === "fcam") { Object.assign(level.farmCameras[it.i], { x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10 }); syncPopup(); changed(); return; }
   if (it.type === "shop") { Object.assign(level.shops[it.i], { x, z }); changed(); return; }
   if (it.type === "fnode") { level.fences[it.f].pts[it.i] = [x, z]; syncPopup(); changed(); return; }
   if (it.type === "pv") { Object.assign(level.gravelPatches[it.p][it.i], { x, z }); changed(true); return; }
@@ -801,6 +838,11 @@ cv.onpointerup = e => {
     else if (patchTool()) { const s = 6, q = (dx, dz) => ({ x: Math.round((x + dx) * 10) / 10, z: Math.round((z + dz) * 10) / 10 });
       (level.gravelPatches ??= []).push([q(-s, -s), q(s, -s), q(s, s), q(-s, s)]); select({ type: "pv", p: level.gravelPatches.length - 1, i: 0 }); changed(true); save(); }
     else if (shopTool()) { (level.shops ??= []).push({ x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, stock: [] }); select({ type: "shop", i: level.shops.length - 1 }); changed(); save(); }
+    else if (fcamTool()) {
+      const sites = level.farmSites ?? [], near = sites.reduce((b, f) => !b || Math.hypot(f.x - x, f.z - z) < Math.hypot(b.x - x, b.z - z) ? f : b, null);
+      (level.farmCameras ??= []).push({ farm: near?.farm ?? 0, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, h: 60, yaw: near ? Math.round((Math.atan2(near.x - x, -(near.z - z)) * 180 / Math.PI + 360) % 360) : 0, pitch: 55, fov: 50 });
+      select({ type: "fcam", i: level.farmCameras.length - 1 }); changed(); save();
+    }
     else if (teleTool()) { (level.teleports ??= []).push({ x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10 }); select({ type: "tele", i: level.teleports.length - 1 }); changed(); save(); }
     else if (fenceTool()) addFencePoint(x, z);
     else if (specTool()) { (level.spectators ??= []).push({ x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, r: 8, n: 10 }); select({ type: "spec", i: level.spectators.length - 1 }); changed(); save(); }
@@ -886,6 +928,8 @@ function removeSelected() {
   if (sel.type === "spec") { level.spectators.splice(sel.i, 1); select(null); changed(); save(); return; }
   if (sel.type === "fnode") { const pts = level.fences[sel.f].pts; pts.splice(sel.i, 1); if (pts.length < 2) return removeFence(); fenceDraft = null; select(null); changed(); save(); return; }
   if (sel.type === "shop") { level.shops.splice(sel.i, 1); select(null); changed(); save(); return; }
+  if (sel.type === "fcam") { level.farmCameras.splice(sel.i, 1); select(null); changed(); save(); return; }
+  if (sel.type === "plot") { level.plots.splice(sel.i, 1); select(null); changed(); save(); return; }
   if (sel.type === "tele") { level.teleports.splice(sel.i, 1); select(null); changed(); save(); return; }
   const isNode = sel.type === "node";
   if (isNode) { const road = level.roads[sel.c]; road.splice(sel.i, 1); if (!road.length) level.roads.splice(sel.c, 1); } else level.trees.splice(sel.i, 1);
@@ -927,7 +971,7 @@ function clearRoad() {
   changed(false); save();
 }
 const fenceNode = (f, i) => ({ get x() { return level.fences[f].pts[i][0]; }, get z() { return level.fences[f].pts[i][1]; }, get kind() { return level.fences[f].kind; }, set kind(v) { level.fences[f].kind = v; } });
-const selObj = () => sel.type === "fnode" ? fenceNode(sel.f, sel.i) : sel.type === "tele" ? level.teleports[sel.i] : sel.type === "shop" ? level.shops[sel.i] : sel.type === "pv" ? level.gravelPatches[sel.p][sel.i] : sel.type === "spec" ? level.spectators[sel.i] : sel.type === "tree" ? level.trees[sel.i] : level.roads[sel.c][sel.i];
+const selObj = () => sel.type === "fnode" ? fenceNode(sel.f, sel.i) : sel.type === "tele" ? level.teleports[sel.i] : sel.type === "fcam" ? level.farmCameras[sel.i] : sel.type === "plot" ? level.plots[sel.i] : sel.type === "shop" ? level.shops[sel.i] : sel.type === "pv" ? level.gravelPatches[sel.p][sel.i] : sel.type === "spec" ? level.spectators[sel.i] : sel.type === "tree" ? level.trees[sel.i] : level.roads[sel.c][sel.i];
 
 // --- the details pop-up for the selected tree or road node --------------------------------------
 const pop = $("pop");
@@ -941,6 +985,10 @@ function select(s) {
     ? `<b>${level.fences[sel.f].kind === "hedge" ? "Hedge" : "Fence"} ${sel.f} point ${sel.i}</b><label>Kind <select data-k="kind"><option>fence</option><option>hedge</option></select></label><span>Drag points to move them</span><button data-act="del">Delete point</button><button data-act="delpatch">Delete whole line (shift+Delete)</button>`
     : sel.type === "shop"
     ? `<b>Shop ${sel.i}</b><label>Name <input type="text" data-k="name"></label>${field("heading", "Car faces", 15, "° from north")}<span>Drag to move; a car bought here arrives exactly here, facing the arrow</span><b>Stock (car or part, price $)</b><div id="stock"></div><button data-act="addstock">Add item</button><button data-act="del">Delete shop</button>`
+    : sel.type === "fcam"
+    ? `<b>Farm camera ${sel.i}</b><label>Farm <select data-k="farm">${(level.farmSites ?? []).map(f => `<option value="${f.farm}">${f.name ?? "Farm " + f.farm}</option>`).join("")}</select></label>` + field("x", "X", 1, "m") + field("z", "Z", 1, "m") + field("h", "Height", 1, "m above ground") + field("yaw", "Yaw", 5, "° from north") + field("pitch", "Pitch", 5, "° down") + field("fov", "Field of view", 5, "°") + `<span>The 3D view shows exactly this camera while it is selected; drag to move</span><button data-act="del">Delete camera</button>`
+    : sel.type === "plot"
+    ? `<b>Crop plot ${sel.i}</b><label>Crop <select data-k="crop">${CROPS.map(c => `<option>${c}</option>`).join("")}</select></label>${field("rows", "Rows run", 5, "° from north")}<span>Compass degrees the crop rows run along (0 north, 90 east)</span><button data-act="del">Delete plot</button>`
     : sel.type === "tele"
     ? `<b>Teleport ${sel.i}</b><label>Name <input type="text" data-k="name"></label>${field("heading", "Car faces", 15, "° from north")}<span>Drag to move; the car arrives exactly here, facing the arrow</span><b>Deliveries (target, cargo, weight, pay; blank = automatic)</b><div id="deliveries"></div><button data-act="adddelivery">Add delivery</button><button data-act="del">Delete teleport</button>`
     : sel.type === "spec"
@@ -969,6 +1017,7 @@ function select(s) {
   if (sel.type === "shop") { renderStock(); pop.querySelector("[data-act=addstock]").onclick = () => { (selObj().stock ??= []).push({ car: SHOP_IDS.car[0]?.[0] ?? "", price: 1000 }); renderStock(); changed(); save(); }; }
   if (sel.type === "tele") { renderDeliveries(); pop.querySelector("[data-act=adddelivery]").onclick = () => { (selObj().deliveries ??= []).push({ to: "" }); renderDeliveries(); changed(); save(); }; }
   syncPopup(); mapDirty = true;
+  if (sel.type === "fcam") focusFarmCamera();
 }
 // Shop stock ids: [id, label] pairs read from the game scripts when served over http; empty on file:// (text input fallback).
 const SHOP_IDS = { car: [], part: [] };
@@ -1014,12 +1063,20 @@ function setTarmac(nodes, on) {
 }
 function edit(k, v) {
   const o = selObj();
-  if (k === "kind") o.kind = v;
+  if (sel.type === "fcam") {
+    if (v === "" || !isFinite(+v)) return;
+    const n = +v;
+    o[k] = k === "farm" ? n : k === "yaw" ? ((n % 360) + 360) % 360 : k === "pitch" ? Math.max(1, Math.min(89, n)) : k === "fov" ? Math.max(10, Math.min(120, n)) : k === "h" ? Math.max(0.5, n) : n;
+    focusFarmCamera();
+  }
+  else if (k === "kind") o.kind = v;
   else if (k === "name") {
     const old = o.name, nu = v.trim();
     if (old && nu) for (const t of level.teleports) for (const m of t.deliveries ?? []) if (m.to === old) m.to = nu;
     if (nu) o.name = nu; else delete o.name;
   }
+  else if (k === "crop") o.crop = v;
+  else if (k === "rows") { if (!isFinite(+v) || v === "") return; o.rows = ((Math.round(+v) % 360) + 360) % 360; }
   else if (k === "heading") { if (v === "") delete o.heading; else if (isFinite(+v)) o.heading = ((Math.round(+v) % 360) + 360) % 360; else return; }
   else if (!isFinite(+v) || +v <= 0 && k !== "rot") return;
   else if (sel.type === "spec") o[k] = k === "n" ? Math.min(500, Math.round(+v)) : +v;
@@ -1032,13 +1089,13 @@ function edit(k, v) {
 function syncPopup(skip) {
   if (!sel) return;
   const o = selObj();
-  const vals = sel.type === "pv" ? {} : sel.type === "fnode" ? { kind: o.kind } : sel.type === "shop" ? { name: o.name ?? "", heading: o.heading ?? "" } : sel.type === "tele" ? { name: o.name ?? "", heading: o.heading ?? "" } : sel.type === "spec" ? { r: o.r, n: o.n } : sel.type === "tree" ? { kind: o.kind, rot: Math.round(o.rot), sx: +o.sx.toFixed(2), sy: +o.sy.toFixed(2), width: +treeW(o).toFixed(1), height: +treeH(o).toFixed(1) }
+  const vals = sel.type === "pv" ? {} : sel.type === "plot" ? { rows: o.rows ?? 0, crop: o.crop ?? CROPS[0] } : sel.type === "fcam" ? { farm: o.farm, x: o.x, z: o.z, h: o.h, yaw: o.yaw, pitch: o.pitch, fov: o.fov } : sel.type === "fnode" ? { kind: o.kind } : sel.type === "shop" ? { name: o.name ?? "", heading: o.heading ?? "" } : sel.type === "tele" ? { name: o.name ?? "", heading: o.heading ?? "" } : sel.type === "spec" ? { r: o.r, n: o.n } : sel.type === "tree" ? { kind: o.kind, rot: Math.round(o.rot), sx: +o.sx.toFixed(2), sy: +o.sy.toFixed(2), width: +treeW(o).toFixed(1), height: +treeH(o).toFixed(1) }
                                    : { w: +o.w.toFixed(1), tension: +o.tension.toFixed(2) };
   for (const inp of pop.querySelectorAll("[data-k]")) if (inp !== skip) inp.value = vals[inp.dataset.k];
 }
 function placePopup() {
   if (!sel) return;
-  const o = selObj(), [sx, sz] = toScreen(o.x, o.z);
+  const o = sel.type === "plot" ? { x: selObj().pts.reduce((t, q) => t + q.x, 0) / selObj().pts.length, z: selObj().pts.reduce((t, q) => t + q.z, 0) / selObj().pts.length } : selObj(), [sx, sz] = toScreen(o.x, o.z);
   const box = $("wrap2d"), x = sx / devicePixelRatio + 24, y = sz / devicePixelRatio - 20;
   pop.style.left = Math.round(Math.min(x, box.clientWidth - pop.offsetWidth - 8)) + "px";
   pop.style.top = Math.round(Math.max(8, Math.min(y, box.clientHeight - pop.offsetHeight - 8))) + "px";
@@ -1053,10 +1110,10 @@ $("loadBtn").onclick = () => $("loadFile").click();
 $("loadFile").onchange = async e => { try { level = await unpackAsync(JSON.parse(await e.target.files[0].text())); loaded(); } catch (err) { alert("Not a level file: " + err.message); } };
 $("tool").onchange = () => { fenceDraft = null; $("fenceBar").hidden = !fenceTool(); $("coverBar").hidden = !coverTool(); $("biomeBar").hidden = !biomeTool(); if (paintTool() || specTool()) select(null); mapDirty = true; };
 // The map legend: each layer can be hidden; hidden roads and trees can't be clicked either.
-const LAYERS = { trees: ["Trees", "#4a7a3a"], buildings: ["Buildings", "#8a6a5a"], logPiles: ["Log piles", "#c8873a"], spectators: ["Spectators", "#e65aa0"], teleports: ["Teleports", "#3ad0e6"], shops: ["Shops", "#f0f"], fences: ["Fences", "#7a5a36"], roads: ["Roads", "#b9ad93"], patches: ["Gravel patches", "#c9bc9f"], cover: ["Ground cover", "#6a8a4a"], biome: ["Biome", "#eef4f8"], contours: ["Contours", "#2a3a20"] };
+const LAYERS = { trees: ["Trees", "#4a7a3a"], buildings: ["Buildings", "#8a6a5a"], logPiles: ["Log piles", "#c8873a"], spectators: ["Spectators", "#e65aa0"], teleports: ["Teleports", "#3ad0e6"], shops: ["Shops", "#f0f"], farmSites: ["Farms", "#8fe36a"], farmCameras: ["Farm cameras", "#ff9a3c"], plots: ["Crop plots", "#b08850"], fences: ["Fences", "#7a5a36"], roads: ["Roads", "#b9ad93"], patches: ["Gravel patches", "#c9bc9f"], cover: ["Ground cover", "#6a8a4a"], biome: ["Biome", "#eef4f8"], contours: ["Contours", "#2a3a20"] };
 const show = Object.fromEntries(Object.keys(LAYERS).map(k => [k, true]));
 $("legend").innerHTML = Object.entries(LAYERS).map(([k, [name, col]]) => `<label><input type="checkbox" data-layer="${k}" checked><i style="background:${col}"></i>${name}</label>`).join("");
-$("legend").onchange = e => { show[e.target.dataset.layer] = e.target.checked; if (sel && !show[sel.type === "tree" ? "trees" : sel.type === "spec" ? "spectators" : sel.type === "tele" ? "teleports" : sel.type === "shop" ? "shops" : sel.type === "fnode" ? "fences" : sel.type === "pv" ? "patches" : "roads"]) select(null); mapDirty = true; };
+$("legend").onchange = e => { show[e.target.dataset.layer] = e.target.checked; if (sel && !show[sel.type === "tree" ? "trees" : sel.type === "spec" ? "spectators" : sel.type === "tele" ? "teleports" : sel.type === "plot" ? "plots" : sel.type === "fcam" ? "farmCameras" : sel.type === "shop" ? "shops" : sel.type === "fnode" ? "fences" : sel.type === "pv" ? "patches" : "roads"]) select(null); mapDirty = true; };
 $("brush").oninput = () => { $("v_brush").textContent = $("brush").value + " m"; mapDirty = true; };
 $("v_brush").textContent = $("brush").value + " m";
 $("coverMode").onchange = () => mapDirty = true;
@@ -1075,6 +1132,7 @@ $("undo").onclick = () => stepHistory(-1);
 $("redo").onclick = () => stepHistory(1);
 addEventListener("keydown", e => {
   if (/INPUT|SELECT/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === "KeyV") { $("tool").value = fcamTool() ? "pan" : "fcam"; $("tool").onchange(); }
   if (e.code === "KeyH") { $("tool").value = shopTool() ? "pan" : "shop"; $("tool").onchange(); }
   if (e.code === "KeyP") { $("tool").value = specTool() ? "pan" : "spec"; $("tool").onchange(); }
   if (e.code === "KeyT") { $("tool").value = teleTool() ? "pan" : "tele"; $("tool").onchange(); }
@@ -1359,6 +1417,19 @@ function rebuild3DTerrain() {
     for (const q of poly) { pp.push(q.x, y, q.z); const L = lightAt(gi(q.z, T.z0) * (G + 1) + gi(q.x, T.x0)); pc.push(L, L, L); }
     for (const t of THREE.ShapeUtils.triangulateShape(poly.map(q => new THREE.Vector2(q.x, q.z)), [])) pi.push(base + t[0], base + t[2], base + t[1]);
   });
+  // A yard keeps the terrain's own height: rings of cells round its centre, each vertex on the ground.
+  for (const poly of yardList()) {
+    if (!poly.some(q => inWin(q.x, q.z, 30))) continue;
+    const cx = poly.reduce((a, q) => a + q.x, 0) / poly.length, cz = poly.reduce((a, q) => a + q.z, 0) / poly.length, RINGS = 4, n = poly.length, base = pp.length / 3;
+    for (let r = 0; r <= RINGS; r++) for (const q of poly) {
+      const x = cx + (q.x - cx) * r / RINGS, z = cz + (q.z - cz) * r / RINGS, L = lightAt(gi(z, T.z0) * (G + 1) + gi(x, T.x0));
+      pp.push(x, heightAt(x, z) + 0.05, z); pc.push(L, L, L);
+    }
+    for (let r = 0; r < RINGS; r++) for (let i = 0; i < n; i++) {
+      const a = base + r * n + i, b = base + r * n + (i + 1) % n, c = base + (r + 1) * n + i, d = base + (r + 1) * n + (i + 1) % n;
+      pi.push(a, c, b, b, c, d);
+    }
+  }
   patchMesh.geometry.dispose(); patchMesh.geometry = new THREE.BufferGeometry();
   patchMesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(pp, 3));
   patchMesh.geometry.setAttribute("color", new THREE.Float32BufferAttribute(pc, 3));
@@ -1412,7 +1483,7 @@ let buildingMeshes = [];
 function rebuild3DBuildings() {
   for (const m of buildingMeshes) scene.remove(m);
   buildingMeshes = [];
-  for (const b of level.buildings ?? []) {
+  for (const b of allBuildings()) {
     if (!inWin(b.x, b.z, 30)) continue;
     const key = JSON.stringify([b.type, b.seed, b.L, b.W, b.h]);
     if (!buildingGeos.has(key)) {
@@ -1513,7 +1584,7 @@ const beaconGeoTinted = tint => {
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   return g;
 };
-const beaconGeo = beaconGeoTinted([0, 0, 0]), shopBeaconGeo = beaconGeoTinted([0.45, 0.12, 0.5]); // TeleportBeacons.SHOP_TINT
+const beaconGeo = beaconGeoTinted([0, 0, 0]), shopBeaconGeo = beaconGeoTinted([0.45, 0.12, 0.5]), farmBeaconGeo = beaconGeoTinted([0.56, 0.89, 0.42]); // TeleportBeacons.SHOP_TINT
 const beaconMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
 const beaconIcon = new THREE.PlaneGeometry(BEACON.icon, BEACON.icon);
 const beaconIconMat = new THREE.MeshBasicMaterial(served ? { map: loader.load("../icons/cards/rest_stop.png", t => { t.magFilter = THREE.NearestFilter; }), alphaTest: 0.5 } : { color: 0xffffff });
@@ -1533,22 +1604,49 @@ function shopModel(m) {
   }
   return shopModels.get(key);
 }
+// Farm cameras: the ground point a camera looks at, and the 3D view locked to the selected one.
+const fcamGround = c => { const d = c.h / Math.tan(c.pitch * Math.PI / 180), y = c.yaw * Math.PI / 180; return [c.x + Math.sin(y) * d, c.z - Math.cos(y) * d]; };
+function focusFarmCamera() { [view.x, view.z] = fcamGround(selObj()); windowDirty = true; mapDirty = true; }
+const CROPS = LABS.crop_types(), plotGeos = new Map();
+// A crop plot from crates/models (LABS.build_crop), its plants and ridges lifted onto the terrain.
+function plotMesh(pl, i) {
+  const key = JSON.stringify([pl.crop, pl.pts, pl.rows]);
+  if (!plotGeos.has(key)) {
+    const cx = pl.pts.reduce((t, q) => t + q.x, 0) / pl.pts.length, cz = pl.pts.reduce((t, q) => t + q.z, 0) / pl.pts.length;
+    const r = LABS.build_crop(pl.crop ?? CROPS[0], i + 1, new Float64Array(pl.pts.flatMap(q => [q.x, q.z])), pl.rows ?? 0, 0);
+    if (!r) return null;
+    const pos = Float32Array.from(r.positions);
+    for (let k = 0; k < pos.length; k += 3) pos[k + 1] += heightAt(cx + pos[k], cz + pos[k + 2]) + 0.05;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(r.normals, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(r.uvs, 2));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(r.colors, 3));
+    const mesh = new THREE.Mesh(g, buildingMat); mesh.position.set(cx, 0, cz);
+    plotGeos.set(key, mesh);
+  }
+  return plotGeos.get(key);
+}
 let beacons = [], shopMeshes = [];
 function rebuild3DTeleports() {
   for (const b of beacons) scene.remove(b);
   for (const m of shopMeshes) scene.remove(m);
   beacons = []; shopMeshes = [];
+  (level.plots ?? []).forEach((pl, i) => {
+    const c = pl.pts[0]; if (!inWin(c.x, c.z, 60)) return;
+    const o = plotMesh(pl, i); if (o) { scene.add(o); shopMeshes.push(o); }
+  });
   for (const q of level.shops ?? []) {
     const m = q.model; if (!m || !inWin(m.x, m.z, 40)) continue;
     const src = shopModel(m); if (!src) continue;
     const o = src.clone(); o.position.set(m.x, heightAt(m.x, m.z), m.z); o.rotation.y = m.yaw ?? 0;
     scene.add(o); shopMeshes.push(o);
   }
-  for (const q of [...(level.teleports ?? []), ...(level.shops ?? []).map(sh => ({ ...sh, shop: true }))]) {
+  for (const q of [...(level.teleports ?? []), ...(level.shops ?? []).map(sh => ({ ...sh, shop: true })), ...(level.farmSites ?? []).map(f => ({ ...f, farm: true }))]) {
     if (!inWin(q.x, q.z, 10)) continue;
     const b = new THREE.Group();
-    b.add(new THREE.Mesh(q.shop ? shopBeaconGeo : beaconGeo, beaconMat));
-    for (const side of [1, -1]) {
+    b.add(new THREE.Mesh(q.farm ? farmBeaconGeo : q.shop ? shopBeaconGeo : beaconGeo, beaconMat));
+    for (const side of q.farm ? [] : [1, -1]) {
       const face = new THREE.Mesh(beaconIcon, q.shop ? shopIconMat : beaconIconMat);
       face.position.set(0, BEACON.body * 0.6, side * (BEACON.d / 2 + 0.01));
       if (side < 0) face.rotation.y = Math.PI;
@@ -1669,19 +1767,30 @@ function frame() {
     : "";
   if (mapDirty) { draw2D(); mapDirty = false; }
   if (!wrap.hidden) {
-    const ty = heightAt(view.x, view.z) + 1.5;
-    camera.position.set(view.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, ty + Math.sin(cam.pitch) * cam.dist, view.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist);
-    camera.lookAt(view.x, ty, view.z);
+    const fc = sel?.type === "fcam" && level.farmCameras?.[sel.i], ty = heightAt(view.x, view.z) + 1.5;
+    if (camera.fov !== (fc ? fc.fov : 55)) { camera.fov = fc ? fc.fov : 55; camera.updateProjectionMatrix(); }
+    if (fc) {
+      const y = fc.yaw * Math.PI / 180, p = fc.pitch * Math.PI / 180, py = heightAt(fc.x, fc.z) + fc.h;
+      camera.position.set(fc.x, py, fc.z);
+      camera.lookAt(fc.x + Math.sin(y) * Math.cos(p), py - Math.sin(p), fc.z - Math.cos(y) * Math.cos(p));
+    } else camera.position.set(view.x + Math.sin(cam.yaw) * Math.cos(cam.pitch) * cam.dist, ty + Math.sin(cam.pitch) * cam.dist, view.z + Math.cos(cam.yaw) * Math.cos(cam.pitch) * cam.dist);
+    if (!fc) camera.lookAt(view.x, ty, view.z);
     renderer.render(scene, camera);
   }
+  if (viewRestored) { const v = JSON.stringify(view); if (v !== lastView) localStorage.setItem("levelEditorLabView", lastView = v); }
   requestAnimationFrame(frame);
 }
 
+let viewRestored = false, lastView = "";
+function restoreView() {
+  try { const v = JSON.parse(localStorage.getItem("levelEditorLabView")); if (v && [v.x, v.z, v.zoom].every(Number.isFinite)) { Object.assign(view, v); changed(); } } catch (e) {}
+  viewRestored = true;
+}
 if (!level?.roads?.every(road => road.every(n => "tension" in n)) || !level.trees.every(t => "sx" in t)) level = defaultLevel();
-resize(); loaded(); frame();
-// ?level=levels/foo.json opens that save (relative to this page) instead of the last session
-const levelUrl = new URLSearchParams(location.search).get("level");
-if (levelUrl) fetch(levelUrl).then(r => r.json()).then(async l => { level = await unpackAsync(l); loaded(); }).catch(err => alert("Couldn't load " + levelUrl + ": " + err.message));
+resize(); loaded(); frame(); if (new URLSearchParams(location.search).get("level") === "") restoreView();
+// Opens levels/hafren_5km.json; ?level=levels/foo.json opens that save instead (relative to this page), ?level= keeps the last session
+const params = new URLSearchParams(location.search), levelUrl = params.get("level") ?? "levels/hafren_5km.json";
+if (levelUrl) fetch(levelUrl).then(r => r.json()).then(async l => { level = await unpackAsync(l); loaded(); restoreView(); }).catch(err => { if (params.has("level")) alert("Couldn't load " + levelUrl + ": " + err.message); });
 </script>
 </body>
 </html>

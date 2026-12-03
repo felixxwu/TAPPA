@@ -22,6 +22,7 @@ const LEVEL: &str = "hafren_5km";
 const LOG_CLEAR_M: f32 = 7.0;
 const TELEPORT_TINT: [f32; 3] = [1.0, 0.8269, 0.2127];
 const SHOP_TINT: [f32; 3] = [0.45, 0.12, 0.5];
+const FARM_TINT: [f32; 3] = [0.56, 0.89, 0.42];
 const NEAR_TILE_M: f32 = 24.0;
 const CHUNK_M: f32 = 96.0;
 const CULL_SLACK_M: f32 = 120.0;
@@ -248,7 +249,14 @@ fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> 
                 }
                 level::Footprint::shop(num(h, "x"), num(h, "z"), num(h, "yaw"), [bx[0], bx[1], bx[2], bx[3], bx[4]])
             }
-            "start_line" => continue,
+            "start_line" | "plot" => continue,
+            "farm" => {
+                for p in assets::buildings::footprints(h) {
+                    let foot = level::Footprint::building(p.x as f32, p.z as f32, p.rot as f32, p.l as f32, p.w as f32);
+                    ao.stamp_box(&foot, level::BUILDING_REACH_M, level::BUILDING_STRENGTH);
+                }
+                continue;
+            }
             _ => level::Footprint::building(num(h, "x"), num(h, "z"), num(h, "rot"), num(h, "L"), num(h, "W")),
         };
         ao.stamp_box(&foot, level::BUILDING_REACH_M, level::BUILDING_STRENGTH);
@@ -369,7 +377,7 @@ fn build_props(data: &Value, bake: &level::Bake) -> PropsSource {
         meshes.push(mesh);
     }
     let spots = |key: &str| xz(&data[key]).into_iter().map(|(x, z)| props::beacon_spot(x, height(x, z), z)).collect();
-    let beacons = vec![Beacons { tint: TELEPORT_TINT, spots: spots("teleports") }, Beacons { tint: SHOP_TINT, spots: spots("shops") }];
+    let beacons = vec![Beacons { tint: TELEPORT_TINT, spots: spots("teleports") }, Beacons { tint: SHOP_TINT, spots: spots("shops") }, Beacons { tint: FARM_TINT, spots: spots("farmSites") }];
     PropsSource { meshes, beacons, ..PropsSource::default() }
 }
 
@@ -557,6 +565,12 @@ fn building_mesh(b: &Building) -> MeshSource {
     }
     let n = vertices.len() as u32;
     let pos: Vec<[f32; 3]> = vertices.iter().map(|v| v.pos).collect();
+    if let Some(levels) = b.head["lods"].as_array() {
+        let at = |l: &Value, i: usize| l[i].as_f64().unwrap_or(0.0);
+        let finest = at(&levels[0], 0) as u32;
+        let coarse = levels.iter().map(|l| (at(l, 2) as f32, (at(l, 0) as u32..(at(l, 0) + at(l, 1)) as u32).collect())).collect();
+        return MeshSource { vertices, lods: vec![(0..finest).collect()], pipe: Pipe::Prop, coarse };
+    }
     let coarse = props::PART_ERRORS_M.iter().map(|&e| (e, props::big_parts(&pos, e))).collect();
     MeshSource { vertices, lods: vec![(0..n).collect()], pipe: Pipe::Prop, coarse }
 }
@@ -661,6 +675,7 @@ fn building_rows(head: &Value, bake: &LevelBake) -> Option<[[f32; 4]; 3]> {
     match head["kind"].as_str().unwrap_or("") {
         "start_line" => None,
         "shop" => Some(yaw_rows(f("yaw"), [f("x"), h(f("x"), f("z")), f("z")])),
+        "farm" | "plot" => Some(yaw_rows(0.0, [f("x"), h(f("x"), f("z")), f("z")])),
         _ => {
             let (rot, half_l, half_w) = (f("rot"), f("L") / 2.0, f("W") / 2.0);
             let (s, c) = rot.sin_cos();
@@ -785,7 +800,7 @@ fn camera_at(f: &[f32], aspect: f32, batches: u32) -> (Camera, [f32; 3]) {
     let col = |i: usize, w: f32| Vec3::new(f[i], f[i + 1], f[i + 2]).extend(w);
     let eye = Vec3::new(f[9], f[10], f[11]);
     let view = Mat4::from_cols(col(0, 0.0), col(3, 0.0), col(6, 0.0), col(9, 1.0)).inverse();
-    let vp = Mat4::perspective_rh(f[12].to_radians(), aspect, f[13], f[14]) * view;
+    let vp = Mat4::perspective_rh(f[12].to_radians(), aspect, f[14], f[13]) * view;
     let (r0, r1, r2, r3) = (vp.row(0), vp.row(1), vp.row(2), vp.row(3));
     let planes = [r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2].map(|p| (p / p.truncate().length()).to_array());
     let cam = Camera { planes, pos_radius: [eye.x, eye.y, eye.z, CULL_SLACK_M], view_proj: vp.to_cols_array_2d(), info: [0, batches, 0, 0] };
@@ -985,7 +1000,7 @@ fn game_cover_keys(layout: &Layout, cover: &game::cover::Cover, eye: [f32; 2], k
     }
 }
 
-fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), terrain::Chunk>>, felled: &game::trees::Felled, cover: &game::cover::Cover, cuts: &Cuts, key: u64) -> Want {
+fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), terrain::Chunk>>, felled: &game::trees::Felled, cover: &game::cover::Cover, ground: Option<&terrain::Terrain>, cuts: &Cuts, key: u64) -> Want {
     let bake = &inp.bake;
     let at = key & !KIND_MASK;
     let mesh = |m: usize| layout.mesh_ids[m];
@@ -997,7 +1012,9 @@ fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), t
             let (layer, k) = game_cover_at(cover, at & !(1 << 59)).expect("a cover key outlived its tile");
             let m = tuft_of(layout, &layer.key, layer.far).unwrap_or(0);
             let far = layer.far as usize;
-            Want { instance: inst(rows12(&layer.data[k * 12..k * 12 + 12]), mesh(m), COVER_REACH_M[far], far as f32), terrain: None }
+            let at = &layer.data[k * 12..k * 12 + 12];
+            let snow = ground.map_or(0.0, |t| t.snow_at(at[3] as f64, at[11] as f64));
+            Want { instance: inst(rows12(at), mesh(m), COVER_REACH_M[far], far as f32 + snow as f32 * 0.25), terrain: None }
         }
         TREE => {
             let id = (at & 0xFF_FFFF) as usize;
@@ -1204,7 +1221,8 @@ impl World {
         }
         let (inp, layout) = (&self.inp, &self.layout);
         let chunks = game.streamer.as_ref().map(|s| &s.chunks);
-        changes.extend(self.live.fill(&mut self.renderer, &mut |k| want(inp, layout, chunks, &game.felled, &game.cover, &cuts, k), LIVE_PER_FRAME));
+        let ground_terrain = game.streamer.as_ref().map(|s| &*s.terrain);
+        changes.extend(self.live.fill(&mut self.renderer, &mut |k| want(inp, layout, chunks, &game.felled, &game.cover, ground_terrain, &cuts, k), LIVE_PER_FRAME));
         let pose = game_pose(&game.car.vehicle.transform);
         let chunks = game.streamer.as_ref().map(|s| &s.chunks);
         self.set_car_pose(pose, chunks);

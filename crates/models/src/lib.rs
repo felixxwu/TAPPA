@@ -1,6 +1,8 @@
-//! Seeded generators for the level's models (buildings, shops, start lines, spectators, trees), shared by the bakes and the labs.
+//! Seeded generators for the level's models (buildings, farms, shops, start lines, spectators, trees), shared by the bakes and the labs.
 
 pub mod buildings;
+pub mod crops;
+pub mod farms;
 pub mod prims;
 pub mod shops;
 pub mod spectators;

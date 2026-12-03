@@ -7,7 +7,7 @@ use game::pages::npc_dialogue::Dialogue;
 use game::pages::pause::{self, Pause, PauseEffect, PauseInput, PauseModel};
 use game::pages::rest_stop::{self, BackTo, View};
 use game::pages::settings::{Settings, SettingsPage};
-use game::pages::{npc_lines, registry, title};
+use game::pages::{registry, title};
 use ui::layout::Rect;
 use ui::nav::{verify_pages, Action as Nav, Nav as N, Outcome};
 use ui::{FontMetrics, Tree};
@@ -174,13 +174,6 @@ fn dialogue_types_then_turns_pages_then_finishes() {
     assert!(d.typing());
     d.advance();
     assert!(d.advance(), "past the last page it is done");
-}
-
-#[test]
-fn npc_lines_fill_the_number() {
-    let pages = npc_lines::fill(&npc_lines::WELCOME, 500);
-    assert!(pages[1].contains("£500"));
-    assert!(!pages.iter().any(|p| p.contains("%d")));
 }
 
 #[test]

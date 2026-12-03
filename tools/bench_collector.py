@@ -33,6 +33,18 @@ _START = datetime.now(timezone.utc).strftime("%H%M%S")
 _reload_counter = 0
 
 
+REPO = Path(__file__).resolve().parent.parent
+LAB_FILES = ("/tools/", "/build/labs/", "/models/", "/build/neutral/", "/textures/", "/icons/", "/scripts/")
+
+
+def _lab_page(name: str):
+    """/buildings -> /tools/building_lab.html (name or name minus a trailing s)."""
+    for n in (name, name.rstrip("s")):
+        if n and (REPO / "tools" / f"{n}_lab.html").is_file():
+            return f"/tools/{n}_lab.html"
+    return None
+
+
 def _safe(name: str) -> str:
     return "".join(c if (c.isalnum() or c in "-_.") else "-" for c in name)[:120]
 
@@ -60,8 +72,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=WEB_DIR, **kw)
 
+    def translate_path(self, path):
+        found = super().translate_path(path)
+        url = path.split("?", 1)[0]
+        if not Path(found).exists() and url.startswith(LAB_FILES):
+            return str(REPO / url.lstrip("/"))
+        return found
+
     def do_GET(self):
         path = self.path.split("?", 1)[0].rstrip("/")
+        lab = _lab_page(path.strip("/").removeprefix("lab/")) if path and path.count("/") <= 2 else None
+        if lab and not (Path(WEB_DIR) / path.lstrip("/")).exists():
+            self.send_response(302)
+            self.send_header("Location", lab + ("?" + self.path.split("?", 1)[1] if "?" in self.path else ""))
+            self.end_headers()
+            return
         if path == "/state.json":
             saved = RESULTS_DIR.parent / "state.json"
             if not saved.exists():

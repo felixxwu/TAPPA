@@ -1,4 +1,4 @@
-//! Compares the CPU visibility render with the rows in a Godot bake: vis_check [bake.bin] [step] [draw_m] [shards]
+//! Compares the CPU visibility render with the rows in a Godot bake: vis_check [bake.bin] [step] [draw_m]
 
 #[path = "../src/visibility.rs"]
 mod visibility;
@@ -26,11 +26,10 @@ fn main() {
     let path = a.get(1).cloned().unwrap_or("tools/levels/hafren_5km.bake.bin".into());
     let step: usize = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(40);
     let draw: f32 = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(1500.0);
-    let shards: usize = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(1);
     let b = assets::bake::LevelBake::load(&std::fs::read(path).unwrap()).unwrap();
     let rows: Vec<usize> = (0..visibility::row_count(&b)).step_by(step).collect();
     let t = std::time::Instant::now();
-    let got = visibility::render_rows(&b, draw, &alpha, shards, &rows).unwrap();
+    let got = visibility::render_rows(&b, draw, &alpha, &rows).unwrap();
     println!("{} rows in {:.1}s", rows.len(), t.elapsed().as_secs_f32());
     let (mut miss, mut extra, mut total, mut bad_rows) = (0, 0, 0, 0);
     for (k, &r) in rows.iter().enumerate() {

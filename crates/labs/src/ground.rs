@@ -1,6 +1,6 @@
 //! The level's ground and roads for the editor: one `LabGround` runs the game's own road build and ground height (crates/bake `ground`) and hands JS flat arrays.
 
-use bake::ground::{chains, parse_patches, Ground, Terrain};
+use bake::ground::{chains, parse_patches, parse_yards, Ground, Terrain};
 use wasm_bindgen::prelude::*;
 
 /// The road nearest a point, searched without a distance limit.
@@ -24,7 +24,7 @@ impl LabGround {
         let d: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
         let all = chains(&d);
         let kept = (0..all.len()).filter(|&i| all[i].len() >= 2).collect();
-        LabGround { ground: Ground::build(Terrain::new(size, heightmap), &all, parse_patches(&d)), kept }
+        LabGround { ground: Ground::build(Terrain::new(size, heightmap), &all, parse_patches(&d), parse_yards(&d)), kept }
     }
 
     /// The ground's height with the roads and gravel patches levelled in.
@@ -117,6 +117,34 @@ mod tests {
         let n = 20;
         let hm: Vec<f32> = (0..(n + 1) * (n + 1)).map(|i| ((i % (n + 1)) as f32 * 0.7).sin() * 4.0 + (i / (n + 1)) as f32 * 0.3).collect();
         LabGround::from_json(LEVEL, hm, 200.0)
+    }
+
+    #[test]
+    fn a_gravel_yard_keeps_the_terrain_and_a_patch_levels_it() {
+        let level = LEVEL.replace("\"gravelPatches\"", "\"gravelYards\": [[{\"x\":-60,\"z\":-70},{\"x\":-30,\"z\":-70},{\"x\":-30,\"z\":-40},{\"x\":-60,\"z\":-40}]], \"gravelPatches\"");
+        let n = 20;
+        let hm: Vec<f32> = (0..(n + 1) * (n + 1)).map(|i| ((i % (n + 1)) as f32 * 0.7).sin() * 4.0 + (i / (n + 1)) as f32 * 0.3).collect();
+        let lab = LabGround::from_json(&level, hm, 200.0);
+        let (yx, yz, px, pz) = (-45.0, -55.0, 65.0, -10.0);
+        assert_eq!(lab.ground.ground(yx, yz), lab.ground.terrain.natural(yx, yz));
+        assert_ne!(lab.ground.ground(px, pz), lab.ground.terrain.natural(px, pz));
+        assert!(lab.ground.roads.patch_at(yx, yz)[0] <= 0.0, "the yard still counts as gravel");
+        assert_eq!(lab.patch_heights().len(), 1, "only the patch is levelled");
+    }
+
+    #[test]
+    fn a_road_ending_in_a_yard_meets_the_terrain_there() {
+        let road = r#""roads": [[{"x":-95,"z":-90,"w":3,"tension":1},{"x":-75,"z":-70,"w":3,"tension":1},{"x":-45,"z":-55,"w":3,"tension":1}]]"#;
+        let yard = r#""gravelYards": [[{"x":-60,"z":-70},{"x":-30,"z":-70},{"x":-30,"z":-40},{"x":-60,"z":-40}]]"#;
+        let n = 20;
+        let hm: Vec<f32> = (0..(n + 1) * (n + 1)).map(|i| ((i % (n + 1)) as f32 * 0.7).sin() * 4.0 + (i / (n + 1)) as f32 * 0.3).collect();
+        let gap = |json: String| {
+            let lab = LabGround::from_json(&json, hm.clone(), 200.0);
+            (lab.ground.ground(-45.0, -55.0) - lab.ground.terrain.natural(-45.0, -55.0)).abs()
+        };
+        let (with, without) = (gap(format!("{{{road},{yard}}}")), gap(format!("{{{road}}}")));
+        assert!(with < 0.08, "ledge of {with} m at the end of the road");
+        assert!(without > with, "the ease should change something ({without} vs {with})");
     }
 
     #[test]

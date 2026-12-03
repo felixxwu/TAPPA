@@ -91,7 +91,7 @@ impl CarPreview {
         }
         let distance = radius * margin / (fov_deg.to_radians() * 0.5).tan();
         let eye = EYE_DIRECTION.normalize() * distance;
-        let view_proj = Mat4::perspective_rh(fov_deg.to_radians(), 1.0, (distance - radius * 2.0).max(0.05), distance + radius * 2.0) * Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
+        let view_proj = Mat4::perspective_rh(fov_deg.to_radians(), 1.0, distance + radius * 2.0, (distance - radius * 2.0).max(0.05)) * Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
         let (s, c) = yaw.sin_cos();
         for id in cells {
             let Some(e) = self.cars.iter_mut().find(|e| e.id == *id) else { continue };
@@ -111,7 +111,7 @@ impl CarPreview {
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.depth,
-                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
                 stencil_ops: None,
             }),
             timestamp_writes: None,

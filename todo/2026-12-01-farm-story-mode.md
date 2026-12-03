@@ -1,6 +1,6 @@
 # Farm story mode: grow crops, drive everything
 
-**Status:** brainstorm draft 2026-12-01, not started. **Target: the Rust game** (`crates/game`, `crates/render`), not Godot. Open questions at the bottom need the user's call
+**Status:** brainstorm draft 2026-12-01, started: the starting farm is chosen (farm 2, "Home Farm" in `farmSites`), new players spawn there in the acty and the old new-player tutorial is gone (2026-12-03). **Target: the Rust game** (`crates/game`, `crates/render`), not Godot. Open questions at the bottom need the user's call
 before any code.
 
 **Pitch:** a Stardew-style farming loop where every verb is a drive. You start with a small plot,
@@ -128,6 +128,8 @@ drawing alongside `crates/render/src/props.rs` / `batches.rs`.
    Extend `career_sim.gd` for balance.
 3. **Farm renderer proper** — soil overlay, staged crop meshes from a lab, LOD/far patch, benchmark.
 4. **Buildings & upgrades** — farm building types in `buildings.js`, slots, `farm_lab.html`,
+   (generator done 2026-12-02: `crates/models/src/farms.rs` + the building lab's "Whole farmstead" mode instead of a separate
+   `farm_lab.html`; still to do: bake per farm/slot, build `Layout` from the level's `farms` + save block, show/hide per ownership)
    storage/trailer/greenhouse effects.
 5. **Multiple farms** — site picker, buying farms, farm list in map/pause menu (keyboard+gamepad nav,
    `MenuNav.attach`, nav test).

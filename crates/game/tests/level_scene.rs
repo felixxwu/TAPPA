@@ -35,6 +35,8 @@ fn the_baked_buildings_shops_and_start_lines_match_the_level_data() {
     let level: Value = serde_json::from_slice(&f.level).unwrap();
     let list = assets::buildings::parse_bin(&f.buildings).unwrap();
     assert_eq!(kind_count(&list, ""), len(&level, "buildings"), "one baked box per building");
+    assert_eq!(kind_count(&list, "farm"), len(&level, "farms"), "one baked mesh per farm");
+    assert_eq!(kind_count(&list, "plot"), len(&level, "plots"), "one baked mesh per crop plot");
     assert_eq!(kind_count(&list, "shop"), len(&level, "shops"), "one baked shop per shop");
     let lines = kind_count(&list, "start_line");
     assert!(lines > 0, "rallies need at least one start-line variant");
@@ -49,14 +51,15 @@ fn the_baked_buildings_shops_and_start_lines_match_the_level_data() {
 }
 
 #[test]
-fn the_scenery_has_one_solid_per_building_and_shop_plus_the_log_piles_and_edge_wall() {
+fn the_scenery_has_one_solid_per_building_farm_part_and_shop_plus_the_log_piles_and_edge_wall() {
     let Some(f) = files() else { return };
     let level: Value = serde_json::from_slice(&f.level).unwrap();
     let bake = Bake::new(LevelBake::load(&f.bake).unwrap());
     let list = assets::buildings::parse_bin(&f.buildings).unwrap();
     let piles = game::log_piles::bodies(&bake, &level).len();
     let solids = game::world::scenery(&bake, &level, &f.buildings).unwrap().len();
-    assert_eq!(solids, kind_count(&list, "") + kind_count(&list, "shop") + piles + 1);
+    let farm_parts: usize = list.iter().filter(|b| b.head["kind"] == "farm").map(|b| assets::buildings::footprints(&b.head).len()).sum();
+    assert_eq!(solids, kind_count(&list, "") + farm_parts + kind_count(&list, "shop") + piles + 1);
     let labels = game::world::shop_labels(&|x, z| bake.height(x, z), &f.buildings).unwrap();
     assert!(len(&level, "shops") == 0 || !labels.is_empty(), "shops carry sign text");
 }

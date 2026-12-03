@@ -16,7 +16,6 @@ fn project_root(save: &Path) -> PathBuf {
 }
 
 const TREE_DRAW_M: f32 = 1500.0;
-const VIS_SHARDS: usize = 7;
 
 /// A tree species' alpha channel, from the same file the game draws it with.
 fn tree_alpha(root: &Path, kind: &str) -> Option<visibility::AlphaMask> {
@@ -57,9 +56,14 @@ fn run(args: &[String]) -> Result<(), String> {
             let bytes = std::fs::read(save).map_err(|e| format!("{save}: {e}"))?;
             let (source_key, neutral_key) = key::keys(&bytes)?;
             let d: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+            let t = std::time::Instant::now();
             let mut bake = build::bake(&d, &project_root(Path::new(save)), &source_key)?;
             let root = project_root(Path::new(save));
-            let rows = visibility::render(&bake, TREE_DRAW_M, &|kind| tree_alpha(&root, kind), VIS_SHARDS)?;
+            eprintln!("ground+trees {:.1}s", t.elapsed().as_secs_f32());
+            let t = std::time::Instant::now();
+            let cache = root.join("target/bake-cache").join(Path::new(save).file_stem().unwrap_or_default());
+            let rows = visibility::render_cached(&bake, TREE_DRAW_M, &|kind| tree_alpha(&root, kind), &cache)?;
+            eprintln!("visibility {:.1}s", t.elapsed().as_secs_f32());
             build::set_visibility(&mut bake, visibility::EVERY as i64, &rows);
             let out = Path::new(save).with_extension("bake.bin");
             std::fs::write(&out, build::to_neutral(&bake, &neutral_key)).map_err(|e| format!("{}: {e}", out.display()))?;

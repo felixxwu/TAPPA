@@ -11,6 +11,7 @@ const PATCH_FALLOFF: f64 = 4.0;
 const PATCH_CELL: f64 = 32.0;
 const PATCH_RAMP: f64 = 0.04;
 const PATCH_BLEND_MAX: f64 = 80.0;
+const YARD_EASE_SLOPE: f64 = 0.05;
 const BEND_SPAN: usize = 3;
 const BEND_START_RADIUS: f64 = 80.0;
 const BEND_FLAT_RADIUS: f64 = 25.0;
@@ -66,7 +67,16 @@ pub fn chains(d: &Value) -> Vec<Chain> {
 
 /// LevelData.parse_patches.
 pub fn parse_patches(d: &Value) -> Vec<Vec<[f32; 2]>> {
-    let Some(list) = d["gravelPatches"].as_array() else { return Vec::new() };
+    polygons(&d["gravelPatches"])
+}
+
+/// The save's `gravelYards`: gravel polygons that leave the terrain under them as it is (a farm's courtyard).
+pub fn parse_yards(d: &Value) -> Vec<Vec<[f32; 2]>> {
+    polygons(&d["gravelYards"])
+}
+
+fn polygons(v: &Value) -> Vec<Vec<[f32; 2]>> {
+    let Some(list) = v.as_array() else { return Vec::new() };
     list.iter()
         .filter_map(|p| p.as_array())
         .filter(|p| p.len() >= 3)
@@ -347,7 +357,7 @@ impl Ground {
             h = ny - 0.05 + (h - ny + 0.05) * smoothstep(nz + *FLAT_MARGIN, nz + *FLAT_MARGIN + FALLOFF, near[0] as f64);
         }
         let p = self.roads.patch_at(x, z);
-        if (p[0] as f64) < *FLAT_MARGIN + PATCH_FALLOFF {
+        if (p[0] as f64) < *FLAT_MARGIN + PATCH_FALLOFF && (p[1] as usize) < self.patch_h.len() {
             let top = self.patch_h[p[1] as usize] as f64 - 0.05;
             h = top + (h - top) * smoothstep(*FLAT_MARGIN, *FLAT_MARGIN + PATCH_FALLOFF, p[0] as f64);
         }
@@ -355,7 +365,7 @@ impl Ground {
     }
 
     /// LevelData._build_road: each chain's Hermite spline, smoothed level, bend flattening, junction and patch levelling.
-    pub fn build(terrain: Terrain, all: &[Chain], patches: Vec<Vec<[f32; 2]>>) -> Ground {
+    pub fn build(terrain: Terrain, all: &[Chain], mut patches: Vec<Vec<[f32; 2]>>, yards: Vec<Vec<[f32; 2]>>) -> Ground {
         let cs: Vec<&Chain> = all.iter().filter(|c| c.len() >= 2).collect();
         let junctions = find_junctions(&cs);
         let mut s = Samples { sx: vec![], sz: vec![], sw: vec![], sh: vec![], sa: vec![], sc: vec![], st: vec![], seg: vec![] };
@@ -425,6 +435,8 @@ impl Ground {
             }
         }
         g.level_patches(&mut s, &patches);
+        g.ease_yard_ends(&mut s, &yards);
+        patches.extend(yards);
         g.seg = std::mem::take(&mut s.seg);
         g.roads = Roads::new(s.sx, s.sz, s.sw, s.sh, s.sa, s.sc, s.st, patches);
         g
@@ -524,6 +536,36 @@ impl Ground {
             }
         }
         dist
+    }
+
+    /// A road that ends inside a gravel yard comes down to the terrain's own height there over `YARD_EASE_SLOPE` of climb, since the ground past the road's end keeps its natural height and would otherwise stop at a ledge.
+    fn ease_yard_ends(&self, s: &mut Samples, yards: &[Vec<[f32; 2]>]) {
+        let n = s.sx.len();
+        let mut start = 0;
+        while start < n {
+            let mut end = start;
+            while end + 1 < n && s.sc[end + 1] == s.sc[start] {
+                end += 1;
+            }
+            for (at, step) in [(start, 1i64), (end, -1i64)] {
+                let (x, z) = (s.sx[at] as f64, s.sz[at] as f64);
+                if !yards.iter().any(|y| polygon_distance(y, x, z) <= 3.0) {
+                    continue;
+                }
+                let diff = s.sh[at] as f64 - self.terrain.natural(x, z);
+                let blend = (diff.abs() / YARD_EASE_SLOPE).clamp(20.0, 80.0);
+                let mut i = at as i64;
+                while i >= start as i64 && i <= end as i64 {
+                    let d = (s.sa[i as usize] as f64 - s.sa[at] as f64).abs();
+                    if d >= blend {
+                        break;
+                    }
+                    s.sh[i as usize] = (s.sh[i as usize] as f64 - diff * (1.0 - smoothstep(0.0, blend, d))) as f32;
+                    i += step;
+                }
+            }
+            start = end + 1;
+        }
     }
 
     /// LevelData._level_patches: each patch's level, and the roads easing onto it.

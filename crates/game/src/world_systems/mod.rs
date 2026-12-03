@@ -4,7 +4,7 @@ pub mod deliveries;
 pub mod loot;
 pub mod rallies;
 pub mod stunts;
-pub mod tutorial;
+pub mod talk;
 pub mod weather;
 
 use crate::Game;
@@ -38,10 +38,11 @@ pub struct WorldSystems {
     impact_seen: f64,
     pub points: Vec<[f64; 2]>,
     pub shop_points: Vec<[f64; 2]>,
+    pub farm_points: Vec<[f64; 2]>,
     names: Vec<String>,
     weather_rows: Vec<Cv>,
     graph: Option<Vec<Vec<usize>>>,
-    pub tutorial: tutorial::Tutorial,
+    pub talks: talk::Talks,
     pub yard: crate::yard::Yard,
     pub stunts: stunts::Stunts,
     /// Spectators the car knocked down since the stunts last counted them.
@@ -69,10 +70,11 @@ impl WorldSystems {
             impact_seen: 0.0,
             points: Vec::new(),
             shop_points: Vec::new(),
+            farm_points: Vec::new(),
             names: Vec::new(),
             weather_rows: Vec::new(),
             graph: None,
-            tutorial: Default::default(),
+            talks: Default::default(),
             yard: Default::default(),
             stunts: Default::default(),
             knocked: 0,
@@ -132,6 +134,19 @@ impl Game {
         self.stopped().then(|| self.near(&self.systems.shop_points)).flatten()
     }
 
+    /// The farm site the car has stopped beside, so its top-down view can be opened.
+    pub fn farm_at(&self) -> Option<usize> {
+        self.stopped().then(|| self.near(&self.systems.farm_points)).flatten()
+    }
+
+    /// The first `farmCameras` entry of farm site `i` as the pose it looks from.
+    pub fn farm_camera(&self, i: usize) -> Option<crate::shell::farm_view::Pose> {
+        let json = &self.level.as_ref()?.json;
+        let id = &json["farmSites"].get(i)?["farm"];
+        let cam = json["farmCameras"].as_array()?.iter().find(|c| c["farm"] == *id).and_then(crate::shell::farm_view::FarmCamera::from_json)?;
+        Some(cam.pose(self.ground_height(cam.x, cam.z)))
+    }
+
     /// The jobs still on offer at teleport point `i` as page rows.
     pub fn offered_rows(&mut self, i: usize) -> Vec<crate::pages::deliveries::Row> {
         crate::pages::deliveries::rows_at(self, i)
@@ -145,6 +160,9 @@ impl Game {
         let shops = self.level.as_ref().and_then(|l| l.json["shops"].as_array().cloned()).unwrap_or_default();
         let s = &mut self.systems;
         s.shop_points = shops.iter().map(|t| [t["x"].as_f64().unwrap_or(0.0), t["z"].as_f64().unwrap_or(0.0)]).collect();
+        let farms = self.level.as_ref().and_then(|l| l.json["farmSites"].as_array().cloned()).unwrap_or_default();
+        let s = &mut self.systems;
+        s.farm_points = farms.iter().map(|t| [t["x"].as_f64().unwrap_or(0.0), t["z"].as_f64().unwrap_or(0.0)]).collect();
         s.names = teleports.iter().map(|t| t["name"].as_str().unwrap_or("").to_string()).collect();
         s.weather_rows = Catalogue::authored().weather;
         s.weather_seed = make_stream(seed, "weather", 0).randi() as i64 | 1;
@@ -319,21 +337,12 @@ impl Game {
             return;
         }
         if d.get("cargo").is_none() {
-            if self.pickup_waits(i) {
-                return;
-            }
-            if self.systems.tutorial.greet_at_pickup {
-                self.greet_at_pickup(&to);
-            }
             self.trace_state.delivery = json!({});
             return;
         }
         self.profile.money += d["pay"].as_i64().unwrap_or(0);
         if let Some(key) = d.get("key") {
             self.trace_state.done.push(key.clone());
-        }
-        if self.systems.tutorial.greet_at_drop {
-            self.thank_at_drop(&to);
         }
         self.trace_state.delivery = json!({});
     }
@@ -446,7 +455,7 @@ impl Game {
     pub fn teleport_pose(&self, p: [f64; 2]) -> Transform3D {
         let mut facing = self.car_facing();
         if let Some(j) = self.level.as_ref().map(|l| &l.json) {
-            for t in ["teleports", "shops"].iter().flat_map(|k| j[*k].as_array().into_iter().flatten()) {
+            for t in ["teleports", "shops", "farmSites"].iter().flat_map(|k| j[*k].as_array().into_iter().flatten()) {
                 if t["x"].as_f64() == Some(p[0]) && t["z"].as_f64() == Some(p[1]) {
                     if let Some(h) = t["heading"].as_f64() {
                         let h = h.to_radians() as f32;
@@ -484,7 +493,31 @@ impl Game {
         self.car.damage.engine_temp = 0.0;
     }
 
+    /// The first farm site of the level save: where a new player starts.
+    fn farm_site(&self) -> Option<[f64; 2]> {
+        let f = self.level.as_ref()?.json["farmSites"].get(0)?;
+        Some([f["x"].as_f64()?, f["z"].as_f64()?])
+    }
+
+    /// `LevelView.shop_centre`: the shop's model (else the shop) on the ground, two metres up; what the shop camera circles.
+    pub fn shop_centre(&self, i: usize) -> Option<Vec3> {
+        let s = &self.level.as_ref()?.json["shops"].get(i)?;
+        let m = if s["model"].is_object() { &s["model"] } else { s };
+        let (x, z) = (m["x"].as_f64()?, m["z"].as_f64()?);
+        Some(Vec3::new(x as f32, (self.ground_height(x, z) + 2.0) as f32, z as f32))
+    }
+
+    /// Leaving shop `i`, the car stands on its point.
+    pub fn park_at_shop(&mut self, i: usize) {
+        if let Some(p) = self.systems.shop_points.get(i).copied() {
+            self.place_car_on(p);
+        }
+    }
+
     pub fn respawn_at_spawn(&mut self) {
+        if let Some(p) = self.farm_site() {
+            return self.place_car_on(p);
+        }
         let name = self.cfg_str("level_spawn_teleport");
         if let Some(p) = self.systems.names.iter().position(|n| *n == name).map(|i| self.systems.points[i]) {
             return self.place_car_on(p);
