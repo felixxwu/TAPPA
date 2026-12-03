@@ -15,7 +15,7 @@ pub struct Quad {
 
 /// Side in pixels of one car picture in the preview strip, and how many fit in it.
 pub const PREVIEW_PX: f32 = 120.0;
-pub const PREVIEW_CELLS: usize = 8;
+pub const PREVIEW_CELLS: usize = 16;
 
 pub struct DrawList {
     pub quads: Vec<Quad>,

@@ -50,6 +50,7 @@ pub fn restore_car(car: &mut Car, gw: &mut GodotWorld, s: &Value) {
         max_hp: d["max_hp"].as_f64().unwrap(),
         hp: d["hp"].as_f64().unwrap(),
         wheel_toe: toe,
+        damper_wear: std::array::from_fn(|i| d["damper_wear"][i].as_f64().unwrap_or(0.0)),
         thermal: d["thermal"].as_bool().unwrap(),
         invulnerable: d["invulnerable"].as_bool().unwrap(),
         cooling_broken: d["cooling_broken"].as_bool().unwrap(),

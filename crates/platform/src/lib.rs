@@ -188,6 +188,17 @@ pub async fn post(url: &str, body: String) -> Result<(), String> {
 }
 
 /// UTC wall time as `YYYY-MM-DDTHH:MM:SS`, the form the Godot reports use.
+/// Wall-clock seconds since 1970, for things that carry on while the game is closed.
+#[cfg(target_arch = "wasm32")]
+pub fn unix_s() -> f64 {
+    js_sys::Date::now() / 1000.0
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn unix_s() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
+}
+
 #[cfg(target_arch = "wasm32")]
 pub fn iso_now() -> String {
     String::from(js_sys::Date::new_0().to_iso_string()).split('.').next().unwrap_or("").to_string()

@@ -150,7 +150,7 @@ async fn spawn_minimap(levels: &str, at_teleport: bool, route_to: Option<&str>) 
         None => Vec::new(),
     };
     let pic = minimap_paint::paint_picture(&data, Some(&disc), &cfg, &frame, pos, d as f32, &route);
-    Ok((minimap_paint::warp(&pic, &cfg, &frame, d), d))
+    Ok((minimap_paint::warp(&pic, &cfg, &frame, d, [0.0, -1.0]), d))
 }
 
 /// `assets` holds `fonts/Jersey10.ttf.tapn`, `levels` the level files; returns `FRAME` RGBA pixels.

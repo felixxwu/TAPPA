@@ -90,6 +90,7 @@ pub struct Inputs {
     yard: Vec<game::yard::YardCar>,
     /// The level's `coverKinds`: ground-cover recipes by cover id, each a list of layers.
     cover_kinds: Value,
+    plots: Value,
 }
 
 fn tree_source(kind: &str) -> String {
@@ -169,8 +170,8 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     props.atlases = yard.2;
     let level_json: Option<Value> = json.as_ref().ok().and_then(|j| serde_json::from_slice(j).ok());
     let ground_ao = ground_ao(&bake, &buildings, level_json.as_ref());
-    let cover_kinds = level_json.map(|j| j["coverKinds"].clone()).unwrap_or(Value::Null);
-    Ok(Inputs { bake, path, buildings, textures, sheets, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds })
+    let (cover_kinds, plots) = level_json.map(|mut j| (j["coverKinds"].take(), j["plots"].take())).unwrap_or_default();
+    Ok(Inputs { bake, path, buildings, textures, sheets, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots })
 }
 
 /// Far-cull distance of a for-sale car (`visibility_range_end`).
@@ -697,6 +698,7 @@ struct Layout {
     tufts: HashMap<(String, bool), usize>,
     card: usize,
     buildings: Vec<(usize, [[f32; 4]; 3])>,
+    plots: Vec<PlotSlot>,
     /// Mesh index of each baked start-line variant by seed, the shown rally's lines as (mesh, rows), and the poses they were made from.
     lines: BTreeMap<i64, usize>,
     active: Vec<(usize, [[f32; 4]; 3])>,
@@ -727,6 +729,36 @@ impl Layout {
         self.line_rev += 1;
         true
     }
+}
+
+/// A level plot growing its `crop` as a building mesh: soil and plants following the ground, with its coarser levels.
+fn plot_building(plot: &Value, seed: u32, bake: &LevelBake) -> Option<Building> {
+    let crop = plot["crop"].as_str().unwrap_or(models::crops::CROPS[0]);
+    let pts: Vec<(f64, f64)> = plot["pts"].as_array()?.iter().filter_map(|q| Some((q["x"].as_f64()?, q["z"].as_f64()?))).collect();
+    let n = pts.len() as f64;
+    let (cx, cz) = (pts.iter().map(|q| q.0).sum::<f64>() / n, pts.iter().map(|q| q.1).sum::<f64>() / n);
+    let height = |x: f64, z: f64| ground(bake, x as f32, z as f32) as f64;
+    let mid = height(cx, cz);
+    let (m, lods) = models::crops::build_with_lods(crop, seed, &pts, plot["rows"].as_f64().unwrap_or(0.0), &|x, z| height(cx + x, cz + z) - mid)?;
+    Some(Building { head: json!({ "kind": "plot", "x": cx, "z": cz, "lods": lods }), p: m.pos, n: m.nrm, uv: m.uv, c: m.col })
+}
+
+/// A crop plot's one mesh, with room for any crop state, and the state it holds (`None` is the level's own).
+struct PlotSlot {
+    mesh: usize,
+    shown: Option<String>,
+}
+
+/// Puts plot `i` in crop state `look` into its mesh.
+fn show_plot(renderer: &mut Renderer, inp: &Inputs, i: usize, mesh: usize, look: Option<&str>) {
+    let mut plot = inp.plots[i].clone();
+    if let Some(crop) = look {
+        plot["crop"] = json!(crop);
+    }
+    let Some(b) = plot_building(&plot, i as u32 + 1, &inp.bake) else { return };
+    let m = building_mesh(&b);
+    let coarse: Vec<(f32, u32, u32)> = b.head["lods"].as_array().into_iter().flatten().map(|l| (l[2].as_f64().unwrap_or(0.0) as f32, l[0].as_u64().unwrap_or(0) as u32, l[1].as_u64().unwrap_or(0) as u32)).collect();
+    renderer.rewrite_mesh(mesh, &m.vertices, m.lods[0].len() as u32, &coarse);
 }
 
 /// How many chunks of each ground level (near to horizon) fit on the GPU at once.
@@ -767,6 +799,34 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
         }
     }
 
+    let mut plots = Vec::new();
+    for (i, p) in inp.plots.as_array().into_iter().flatten().enumerate() {
+        // Built in every state once, to reserve room for the biggest and a sphere holding them all.
+        let mut room: Vec<Vertex> = Vec::new();
+        let mut rows = None;
+        let mut corners = Vec::new();
+        for crop in std::iter::once(None).chain(models::crops::CROPS.map(Some)) {
+            let mut state = p.clone();
+            if let Some(crop) = crop {
+                state["crop"] = json!(crop);
+            }
+            let b = plot_building(&state, i as u32 + 1, &inp.bake).ok_or("bad crop plot")?;
+            rows = building_rows(&b.head, &inp.bake);
+            let m = building_mesh(&b);
+            let (lo, hi) = m.vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(v.pos.into()), hi.max(v.pos.into())));
+            corners.extend([lo, hi]);
+            room.resize(room.len().max(m.vertices.len()), Vertex::default());
+        }
+        for (v, c) in room.iter_mut().zip(corners) {
+            v.pos = c.into();
+        }
+        let n = room.len() as u32;
+        plots.push(PlotSlot { mesh: a.meshes.len(), shown: None });
+        placed.push((a.meshes.len(), rows.ok_or("bad crop plot")?));
+        let coarse = models::crops::LOD_ERRORS_M.iter().map(|&e| (e as f32, Vec::new())).collect();
+        a.meshes.push(MeshSource { vertices: room, lods: vec![(0..n).collect()], pipe: Pipe::Prop, coarse });
+    }
+
     let frame = Texture::rgba8("road frame", inp.bake.frame_n, inp.bake.frame_n, inp.bake.frame.clone());
     let mut textures = std::mem::take(&mut inp.textures);
     let atlas = textures.pop().ok_or("no atlas")?;
@@ -793,7 +853,7 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
         let (lo, hi) = a.meshes[m].vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(v.pos.into()), hi.max(v.pos.into())));
         (m, ((lo + hi) / 2.0, (hi - lo).length() / 2.0))
     }).collect();
-    Ok((a, Layout { spheres, levels, vertex_counts, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed, lines, active: Vec::new(), active_from: Vec::new(), line_rev: 0 }))
+    Ok((a, Layout { spheres, levels, vertex_counts, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed, plots, lines, active: Vec::new(), active_from: Vec::new(), line_rev: 0 }))
 }
 
 fn camera_at(f: &[f32], aspect: f32, batches: u32) -> (Camera, [f32; 3]) {
@@ -864,6 +924,9 @@ impl World {
         renderer.set_night_sky(&inp.night_sky)?;
         renderer.set_props(&inp.props)?;
         renderer.set_places(layout.places());
+        for (i, p) in layout.plots.iter().enumerate() {
+            show_plot(&mut renderer, &inp, i, p.mesh, None);
+        }
         renderer.set_car(&inp.car)?;
         let vr = &inp.path.config["virtual_resolution"];
         let virtual_resolution = [vr[0].as_f64().unwrap_or(480.0) as f32, vr[1].as_f64().unwrap_or(360.0) as f32];
@@ -1212,6 +1275,13 @@ impl World {
         let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &s.horizon_cut, &s.holes, &self.layout, &mut cuts));
         let mut changes = Vec::new();
         let lines_changed = self.layout.sync_lines(game.level.as_ref().map_or(&[], |l| &l.active[..]));
+        for (i, p) in self.layout.plots.iter_mut().enumerate() {
+            let look = game.plot_look(i);
+            if look != p.shown.as_deref() {
+                show_plot(&mut self.renderer, &self.inp, i, p.mesh, look);
+                p.shown = look.map(str::to_string);
+            }
+        }
         if lines_changed {
             self.renderer.set_places(self.layout.places());
         }

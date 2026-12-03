@@ -4,7 +4,7 @@
 
 use models::buildings::{build, paint_atlas, Size};
 use models::prims::Text;
-use models::{crops, farms, shops, start_lines};
+use models::{farms, shops, start_lines};
 use models::Mesh;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -56,43 +56,6 @@ fn main() {
         let feet: Vec<Value> = list.iter().zip(&tops).map(|(p, h)| json!({ "x": p["x"], "z": p["z"], "rot": p["rot"], "L": p["L"], "W": p["W"], "h": h })).collect();
         let head = json!({ "kind": "farm", "x": fx, "z": fz, "parts": feet, "np": mesh.pos.len() });
         entries.push((head.to_string(), mesh));
-    }
-
-    // Each crop plot is one entry (one draw) at its polygon's middle, its soil, ridges and plants following the terrain.
-    let plots = level["plots"].as_array().cloned().unwrap_or_default();
-    if !plots.is_empty() {
-        let heights = assets::level_json::decode_height(&level).expect("level heightmap");
-        let size = level["size"].as_f64().unwrap_or(600.0);
-        let n = (heights.len() as f64).sqrt() as usize;
-        let cell = size / (n - 1) as f64;
-        let height = |x: f64, z: f64| {
-            let (fx, fz) = (((x + size / 2.0) / cell).clamp(0.0, (n - 1) as f64 - 1e-6), ((z + size / 2.0) / cell).clamp(0.0, (n - 1) as f64 - 1e-6));
-            let (c, r) = (fx as usize, fz as usize);
-            let (u, v) = (fx - c as f64, fz - r as f64);
-            let h = |c: usize, r: usize| heights[r * n + c] as f64;
-            (h(c, r) * (1.0 - u) + h(c + 1, r) * u) * (1.0 - v) + (h(c, r + 1) * (1.0 - u) + h(c + 1, r + 1) * u) * v
-        };
-        for (i, p) in plots.iter().enumerate() {
-            let pts: Vec<(f64, f64)> = p["pts"].as_array().unwrap().iter().map(|q| (q["x"].as_f64().unwrap(), q["z"].as_f64().unwrap())).collect();
-            let (cx, cz) = (pts.iter().map(|q| q.0).sum::<f64>() / pts.len() as f64, pts.iter().map(|q| q.1).sum::<f64>() / pts.len() as f64);
-            let mid = height(cx, cz);
-            let crop = p["crop"].as_str().unwrap_or(crops::CROPS[0]);
-            let rows = p["rows"].as_f64().unwrap_or(0.0);
-            let ground = |x: f64, z: f64| height(cx + x, cz + z) - mid;
-            let mut mesh = crops::build(crop, i as u32 + 1, &pts, rows, 0, &ground).expect("unknown crop");
-            // Coarser levels are appended to the same mesh; the header says which vertices (from, count) and error (metres) each one has.
-            let mut lods = vec![];
-            for (d, e) in crops::LOD_ERRORS_M.iter().enumerate() {
-                let m = crops::build(crop, i as u32 + 1, &pts, rows, d as u8 + 1, &ground).expect("unknown crop");
-                lods.push(json!([mesh.pos.len() / 3, m.pos.len() / 3, e]));
-                mesh.pos.extend(m.pos);
-                mesh.nrm.extend(m.nrm);
-                mesh.uv.extend(m.uv);
-                mesh.col.extend(m.col);
-            }
-            let head = json!({ "kind": "plot", "x": (cx * 100.0).round() / 100.0, "z": (cz * 100.0).round() / 100.0, "lods": lods, "np": mesh.pos.len() });
-            entries.push((head.to_string(), mesh));
-        }
     }
 
     // Shops (`shops[i].model`) are baked without their ground pad or sign text, which the game draws itself.

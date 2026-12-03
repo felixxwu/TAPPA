@@ -26,6 +26,8 @@ pub struct DamageConfig {
     pub damage_rev_limit_min_fraction: f64,
     pub damage_wheel_toe_gain: f64,
     pub damage_wheel_toe_max: f64,
+    pub damage_damper_wear_gain: f64,
+    pub damage_damper_wear_max: f64,
 }
 
 impl Default for DamageConfig {
@@ -48,6 +50,8 @@ impl Default for DamageConfig {
             damage_rev_limit_min_fraction: 0.6,
             damage_wheel_toe_gain: 0.25,
             damage_wheel_toe_max: 0.48,
+            damage_damper_wear_gain: 0.15,
+            damage_damper_wear_max: 0.35,
         }
     }
 }
@@ -58,6 +62,7 @@ pub struct DamageSnapshot {
     pub max_hp: f64,
     pub hp: f64,
     pub wheel_toe: [f64; 4],
+    pub damper_wear: [f64; 4],
     pub thermal: bool,
     pub invulnerable: bool,
     pub cooling_broken: bool,
@@ -71,6 +76,7 @@ pub struct Damage {
     pub max_hp: f64,
     pub hp: f64,
     pub wheel_toe: [f64; 4],
+    pub damper_wear: [f64; 4],
     pub thermal: bool,
     pub invulnerable: bool,
     pub cooling_broken: bool,
@@ -80,6 +86,8 @@ pub struct Damage {
     /// HP lost to impacts so far (what Godot's `damaged` signal carries); the game reads the difference per tick.
     pub impact_loss_total: f64,
     rng: Rng,
+    // Its own stream, so damper rolls leave the wheel-bend sequence alone.
+    wear_rng: Rng,
 }
 
 impl Damage {
@@ -89,6 +97,7 @@ impl Damage {
             max_hp: 1000.0,
             hp: 1000.0,
             wheel_toe: [0.0; 4],
+            damper_wear: [0.0; 4],
             thermal: false,
             invulnerable: false,
             cooling_broken: false,
@@ -97,6 +106,7 @@ impl Damage {
             gave_up_count: 0,
             impact_loss_total: 0.0,
             rng: Rng::new(fnv1a32(&format!("{}/damage/0", game_seed)) as u64),
+            wear_rng: Rng::new(fnv1a32(&format!("{}/dampers/0", game_seed)) as u64),
         }
     }
 
@@ -111,6 +121,7 @@ impl Damage {
             max_hp: self.max_hp,
             hp: self.hp,
             wheel_toe: self.wheel_toe,
+            damper_wear: self.damper_wear,
             thermal: self.thermal,
             invulnerable: self.invulnerable,
             cooling_broken: self.cooling_broken,
@@ -124,6 +135,7 @@ impl Damage {
         self.max_hp = s.max_hp;
         self.hp = s.hp;
         self.wheel_toe = s.wheel_toe;
+        self.damper_wear = s.damper_wear;
         self.thermal = s.thermal;
         self.invulnerable = s.invulnerable;
         self.cooling_broken = s.cooling_broken;
@@ -155,6 +167,17 @@ impl Damage {
             let dir = if self.rng.randf() < 0.5 { 1.0 } else { -1.0 };
             let delta = dir * base * self.rng.randf_range(0.5, 1.0) as f64;
             *t = clampf(*t + delta, -cfg.damage_wheel_toe_max, cfg.damage_wheel_toe_max);
+        }
+    }
+
+    /// Weakens each damper by a small random amount, scaled like the wheel bend.
+    pub fn wear_dampers(&mut self, hp_loss: f64, cfg: &DamageConfig) {
+        if hp_loss <= 0.0 || self.max_hp <= 0.0 {
+            return;
+        }
+        let base = clampf(hp_loss / self.max_hp, 0.0, 1.0) * cfg.damage_damper_wear_gain;
+        for w in self.damper_wear.iter_mut() {
+            *w = (*w + base * self.wear_rng.randf_range(0.25, 1.0) as f64).min(cfg.damage_damper_wear_max);
         }
     }
 
@@ -224,6 +247,7 @@ impl Damage {
         }
         let loss = loss.min(cfg.impact_max_loss);
         self.nudge_wheels(loss, cfg);
+        self.wear_dampers(loss, cfg);
         self.apply_loss(loss);
         self.impact_loss_total += loss;
         loss
@@ -279,23 +303,29 @@ impl Damage {
         self.cooling_broken = false;
         self.gave_up = false;
         self.reset_wheel_toe();
+        self.damper_wear = [0.0; 4];
     }
 
-    /// The self-heal tick; wheel toe shrinks by the same share of remaining damage as the HP regained. Returns the HP regained.
-    pub fn regen(&mut self, dt: f64, cfg: &DamageConfig) -> f64 {
-        if dt <= 0.0 || cfg.damage_regen_hp_per_s <= 0.0 || self.gave_up {
-            return 0.0;
-        }
+    /// Gives back HP, shrinking wheel toe by the same share of the remaining damage. Returns the HP regained.
+    pub fn heal(&mut self, amount: f64) -> f64 {
         let before = self.hp;
         let missing_before = self.max_hp - self.hp;
-        self.hp = self.max_hp.min(self.hp + cfg.damage_regen_hp_per_s * dt);
+        self.hp = self.max_hp.min(self.hp + amount);
         if missing_before > 0.0 {
             let keep = (self.max_hp - self.hp) / missing_before;
-            for t in self.wheel_toe.iter_mut() {
+            for t in self.wheel_toe.iter_mut().chain(self.damper_wear.iter_mut()) {
                 *t *= keep;
             }
         }
         self.hp - before
+    }
+
+    /// The self-heal tick. Returns the HP regained.
+    pub fn regen(&mut self, dt: f64, cfg: &DamageConfig) -> f64 {
+        if dt <= 0.0 || cfg.damage_regen_hp_per_s <= 0.0 || self.gave_up {
+            return 0.0;
+        }
+        self.heal(cfg.damage_regen_hp_per_s * dt)
     }
 }
 
@@ -512,6 +542,21 @@ mod tests {
             d.nudge_wheels(cfg.impact_max_loss, &cfg);
         }
         assert!(d.wheel_toe.iter().all(|t| t.abs() <= cfg.damage_wheel_toe_max + 1e-9));
+    }
+
+    #[test]
+    fn healing_straightens_the_wheels_as_the_health_climbs() {
+        let mut d = Damage::new(1);
+        d.hp = 500.0;
+        d.wheel_toe = [0.2; 4];
+        d.wear_dampers(500.0, &DamageConfig::default());
+        let worn = d.damper_wear;
+        assert!(worn.iter().all(|w| *w > 0.0));
+        d.heal(250.0);
+        assert_eq!(d.wheel_toe, [0.1; 4]);
+        assert_eq!(d.damper_wear, worn.map(|w| w * 0.5));
+        d.heal(1000.0);
+        assert_eq!((d.hp, d.wheel_toe), (1000.0, [0.0; 4]));
     }
 
     #[test]

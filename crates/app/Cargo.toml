@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 physics = { path = "../physics" }
 game = { path = "../game" }
+models = { path = "../models" }
 config = { path = "../config" }
 synth = { path = "../synth" }
 ui = { path = "../ui" }

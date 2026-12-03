@@ -77,7 +77,7 @@ mod tests {
     #[test]
     fn a_running_process_uses_memory_and_holding_more_raises_it() {
         let before = super::used_bytes().unwrap();
-        let held = vec![1u8; 64 << 20];
+        let held = std::hint::black_box(vec![1u8; 64 << 20]);
         let after = super::used_bytes().unwrap();
         assert!(before > 0 && after > before + (32 << 20), "{before} -> {after} holding {}", held.len());
     }

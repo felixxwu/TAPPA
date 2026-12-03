@@ -563,6 +563,16 @@ impl Renderer {
         self.places = places;
     }
 
+    /// Replaces the vertices of a mesh built with room for them and with `coarse` levels: the first `full` are full detail, each of `coarse` is (error, first vertex, count).
+    /// Its finest index list must count straight up from 0.
+    pub fn rewrite_mesh(&mut self, mesh: usize, vertices: &[crate::batches::Vertex], full: u32, coarse: &[(f32, u32, u32)]) {
+        let Some(c) = self.batches.coarse.iter_mut().find(|c| c.mesh == mesh) else { return };
+        let base = self.batches.list[c.batch].base_vertex as u64;
+        self.queue.write_buffer(&self.buffers.vertices, base * std::mem::size_of::<crate::batches::Vertex>() as u64, cast_slice(vertices));
+        let first = c.levels[0].1;
+        c.levels = std::iter::once((0.0, first, full)).chain(coarse.iter().map(|&(e, from, count)| (e, first + from, count))).collect();
+    }
+
     /// The indirect args with each such mesh's index range set for its distance.
     fn args_for(&self, cam: &Camera) -> Vec<u32> {
         let mut args = self.args_template.clone();

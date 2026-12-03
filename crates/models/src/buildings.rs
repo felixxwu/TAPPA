@@ -370,6 +370,22 @@ pub fn paint_atlas() -> Atlas {
         g.alpha = 1.0;
     }
 
+    // Sown soil for seeded crop plots, in the free space below the detail cut-outs: a drill of pale seeds every 0.5 m.
+    let (y0, free) = (top("detail") + 80.0, sp - 80.0);
+    g.rect(0.0, y0, aw, free, "#d9d0c6");
+    for _ in 0..500 {
+        let (x, y) = (g.rnd(0.0, aw), y0 + g.rnd(0.0, free - 4.0));
+        let w = g.rnd(2.0, 8.0);
+        g.rect(x, y, w, 3.0, "#b4aca4");
+    }
+    for x in (0..ATLAS_W).step_by(16) {
+        g.rect(x as f64 + 4.0, y0, 7.0, free, "#9c948c");
+        for y in (0..free as usize - 8).step_by(8) {
+            let (dx, dy) = (g.rnd(5.0, 7.0), g.rnd(0.0, 3.0));
+            g.rect(x as f64 + dx, y0 + y as f64 + dy, 4.0, 4.0, "#fff4c8");
+        }
+    }
+
     // Fine per-pixel grain so flat colours don't read as plastic.
     for i in (0..g.px.len()).step_by(4) {
         if g.px[i + 3] == 0 {

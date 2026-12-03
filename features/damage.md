@@ -162,6 +162,10 @@ on the `VehicleWheel3D` nodes themselves.
   rest stop's repair straightens them along with the HP
   (`DamageModel.reset_wheel_toe`).
 
+**Damper wear.** The same hit also weakens each damper a little (`Damage::wear_dampers`, `damage_damper_wear_gain` / `_max`,
+its own RNG stream): the wheel's compression and rebound damping are scaled by `1 - damper_wear` (`vehicle.rs`). It heals and
+repairs along with the wheel toe, and like it is not shown on the drive HUD; the H overlay lists each corner's wheel angle and damper loss (`Shell::paint_debug`).
+
 The solid props that arrest the car and so cost HP through the rule above are the
 trees ([trees.md](trees.md)), tagged `OBSTACLE_GROUP` via `ObstacleBody`. Roadside signs are deliberately not
 among them (signs.md (deleted with the free-roam pivot)).
@@ -315,7 +319,7 @@ just the end of a ramp it was already sampling. Only the thermal chain's `gave_u
 same physics step `register_deceleration` measures impacts on. `car.gd` calls it every tick,
 deliberately OUTSIDE the reset/teleport suppression branch — that countdown exists to stop a
 discontinuous velocity reading as a crash, which has nothing to do with mending.
-`damage_regen_hp_per_s` is 0.0 as authored, so this is a no-op unless the config is retuned (the Hafren level heals at its teleport points instead, `LevelView.heal_at_points`).
+`damage_regen_hp_per_s` is 0.0 as authored, so this is a no-op unless the config is retuned (the Hafren level heals at its teleport points and farm instead, `World::heal_at_points`; it calls `Damage::heal`, which straightens the wheels in step with the HP just as below).
 It heals the **wheel alignment** too: each tick every wheel's `wheel_toe` is scaled by the
 missing HP after the tick over the missing HP before it, so the toe shrinks in proportion to
 the HP regained and the wheels are straight exactly when the HP is full (a car already at full

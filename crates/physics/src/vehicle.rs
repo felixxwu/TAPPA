@@ -17,13 +17,28 @@ pub struct WheelParams {
     pub damping_compression: f32,
     pub damping_relaxation: f32,
     pub max_force: f32,
+    /// Compression, as a share of rest length, where the bump stop starts, and how many spring rates it adds at full compression (0 = none).
+    pub bump_start: f32,
+    pub bump_rate: f32,
     pub roll_influence: f32,
     pub steers: bool,
     pub traction: bool,
 }
 
+impl WheelParams {
+    /// The progressive extra push near the end of travel, growing with the square of how far into the stop it is.
+    fn bump_force(&self, compression: f32) -> f32 {
+        let start = self.rest_length * self.bump_start;
+        let zone = (self.rest_length - start).max(0.001);
+        let into = (compression - start).max(0.0);
+        self.bump_rate * self.stiffness * into * into / zone
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct WheelState {
+    /// Share of the damper's strength lost to crashes.
+    pub damper_wear: f32,
     pub in_contact: bool,
     pub contact_point: Vec3,
     pub contact_normal: Vec3,
@@ -170,9 +185,9 @@ impl Vehicle {
                 continue;
             }
             let length_diff = p.rest_length - w.suspension_length;
-            let mut force = p.stiffness * length_diff * w.clipped_inv;
+            let mut force = (p.stiffness * length_diff + p.bump_force(length_diff)) * w.clipped_inv;
             let damping = if w.relative_velocity < 0.0 { p.damping_compression } else { p.damping_relaxation };
-            force -= damping * w.relative_velocity;
+            force -= damping * (1.0 - w.damper_wear) * w.relative_velocity;
             w.suspension_force = (force * self.mass).max(0.0);
         }
 
@@ -181,5 +196,18 @@ impl Vehicle {
             let impulse = w.contact_normal * force * STEP;
             gw.world.add_impulse_at(self.id, arr(impulse), arr(w.contact_point - chassis.origin));
         }
+    }
+}
+
+#[cfg(test)]
+mod bump_tests {
+    use super::*;
+
+    #[test]
+    fn the_bump_stop_pushes_only_near_full_compression_and_progressively() {
+        let p = WheelParams { name: String::new(), hardpoint: Vec3::ZERO, radius: 0.3, rest_length: 1.0, travel: 1.0, stiffness: 10.0, damping_compression: 0.0, damping_relaxation: 0.0, max_force: 1.0, bump_start: 0.5, bump_rate: 2.0, roll_influence: 0.0, steers: false, traction: false };
+        assert_eq!(p.bump_force(0.5), 0.0);
+        let (half, full) = (p.bump_force(0.75), p.bump_force(1.0));
+        assert!(half > 0.0 && full > 2.0 * half);
     }
 }

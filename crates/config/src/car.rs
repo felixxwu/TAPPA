@@ -122,6 +122,7 @@ impl Catalogue {
         cfg.set("abs_enabled", Value::Bool(spec.get("abs").and_then(Value::as_bool).unwrap_or(true))).unwrap();
         cfg.set_num("suspension_travel_front", or_zero("suspension_travel_front")).unwrap();
         cfg.set_num("suspension_travel_rear", or_zero("suspension_travel_rear")).unwrap();
+        cfg.set_num("damping_ratio", or_zero("damping_ratio")).unwrap();
         cfg.set_num("weight_front", spec.get("weight_front").and_then(Value::as_f64).unwrap_or(0.5)).unwrap();
         let drive_mode = spec.get("drive_mode").and_then(Value::as_i64).expect("car has a drive_mode");
         cfg.set("drive_mode", Value::Int(drive_mode)).unwrap();

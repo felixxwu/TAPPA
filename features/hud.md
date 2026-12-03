@@ -129,4 +129,6 @@ web `.pck`. Editor and test runs fall back to the committed default
 `hud_enabled`, `hud_hp_enabled`, `hud_low_hp_warn_frac`.
 See [configuration.md](configuration.md) and [damage.md](damage.md).
 
-In the Rust game the distance left on the sat nav is a small black box in the bottom middle of the minimap (`chrome.rs` `paint_distance_left`); stunt messages sit just above the minimap (`paint_stunt`).
+In the Rust game the minimap turns with the camera (`hud/live.rs` `paint_minimap_image`) and only its car arrow follows the car (`minimap::on_map`), so a drift swings the arrow.
+
+In the Rust game the distance left on the sat nav is a small black box in the bottom middle of the minimap (`chrome.rs` `paint_minimap_readout`); with no destination the same box shows the player's money in gold; stunt messages sit just above the minimap (`paint_stunt`).

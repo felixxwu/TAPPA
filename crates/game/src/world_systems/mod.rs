@@ -3,6 +3,7 @@
 pub mod deliveries;
 pub mod loot;
 pub mod rallies;
+pub mod seeds;
 pub mod stunts;
 pub mod talk;
 pub mod weather;
@@ -47,6 +48,8 @@ pub struct WorldSystems {
     pub stunts: stunts::Stunts,
     /// Spectators the car knocked down since the stunts last counted them.
     pub(crate) knocked: usize,
+    /// The farm site a seed has just been planted at, until the shell shows it.
+    pub planted_at: Option<usize>,
 }
 
 impl WorldSystems {
@@ -78,6 +81,7 @@ impl WorldSystems {
             yard: Default::default(),
             stunts: Default::default(),
             knocked: 0,
+            planted_at: None,
         }
     }
 }
@@ -206,6 +210,15 @@ impl Game {
         self.profile.money += amount;
     }
 
+    /// Turning Dev mode on puts every catalogue car in the player's collection; they stay when it goes off.
+    pub fn dev_own_all_cars(&mut self) {
+        for id in self.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str)) {
+            if !self.profile.cars.contains(&json!(id)) {
+                self.profile.cars.push(json!(id));
+            }
+        }
+    }
+
     /// The weather ids the level draws from, for the Dev page's weather button.
     pub fn dev_weather_ids(&self) -> Vec<String> {
         let known = |id: &str| Catalogue::by_id(&self.systems.weather_rows, id).is_some();
@@ -288,7 +301,7 @@ impl Game {
         }
     }
 
-    /// `LevelView.set_snow`: grip and snow depth follow how snowy the ground under the car is.
+    /// `LevelView.set_snow`: grip, bog drag and snow depth follow how snowy the ground under the car is.
     pub fn set_snow(&mut self, snow: f64) {
         static BASE: std::sync::OnceLock<config::Config> = std::sync::OnceLock::new();
         let base = BASE.get_or_init(config::Config::defaults);
@@ -298,7 +311,9 @@ impl Game {
         };
         let (grass, gravel, tarmac) = (mix("grass_grip", "snow_grass_grip"), mix("gravel_grip", "snow_gravel_grip"), mix("tarmac_grip", "snow_tarmac_grip"));
         let depth = if snow >= 0.5 { self.config.f64("snow_visual_depth_m") } else { 0.0 };
-        for (name, v) in [("grass_grip", grass), ("gravel_grip", gravel), ("tarmac_grip", tarmac), ("deep_snow_depth_m", depth)] {
+        let drag = self.config.f64("level_snow_drag") * snow;
+        self.car.tuning.deep_snow_drag = drag;
+        for (name, v) in [("grass_grip", grass), ("gravel_grip", gravel), ("tarmac_grip", tarmac), ("deep_snow_drag", drag), ("deep_snow_depth_m", depth)] {
             let _ = self.config.set_num(name, v);
         }
         let c = &mut self.car.drivetrain.cfg;
@@ -331,7 +346,7 @@ impl Game {
         let rate = self.config.f64("level_service_heal_hp_s");
         let d = &mut self.car.damage;
         if d.hp < d.max_hp {
-            d.hp = d.max_hp.min(d.hp + rate * DT);
+            d.heal(rate * DT);
             if d.hp >= d.max_hp {
                 d.repair();
             }
@@ -339,6 +354,9 @@ impl Game {
     }
 
     fn check_delivery(&mut self) {
+        if self.trace_state.delivery.get("seed").is_some() {
+            return self.check_seed_delivery();
+        }
         let d = &self.trace_state.delivery;
         let Some(to) = d.get("to").and_then(Value::as_str).map(str::to_string) else { return };
         let Some(i) = self.near_point() else { return };
@@ -540,7 +558,9 @@ impl Game {
         let Some(s) = self.streamer.as_ref() else { return false };
         let margin = self.config.f64("off_road_margin_m");
         let near = s.terrain.bake.road_nearest(x, z);
-        near[0] as f64 > near[2] as f64 + margin && s.terrain.bake.patch_distance(x, z) > margin
+        near[0] as f64 > near[2] as f64 + margin
+            && s.terrain.bake.patch_distance(x, z) > margin
+            && !self.level.as_ref().is_some_and(|l| crate::shell::farm_view::on_a_plot(&l.json, x, z))
     }
 
     /// `RoadRecovery.reset_now`: onto the nearest road point, facing along it the way the car pointed; the nitrous charge is kept.

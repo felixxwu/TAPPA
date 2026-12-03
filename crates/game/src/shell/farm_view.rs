@@ -43,43 +43,57 @@ fn blend(a: &Pose, b: &Pose, w: f32) -> Pose {
     (look(-z, a.0.origin.lerp(b.0.origin, w)), a.1 + (b.1 - a.1) * w)
 }
 
+fn inside(poly: &[(f64, f64)], x: f64, z: f64) -> bool {
+    let mut inside = false;
+    for (i, a) in poly.iter().enumerate() {
+        let b = poly[(i + 1) % poly.len()];
+        if (a.1 > z) != (b.1 > z) && x < a.0 + (z - a.1) / (b.1 - a.1) * (b.0 - a.0) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+/// Whether the ground point (x, z) lies in any of the level save's crop plots.
+pub fn on_a_plot(json: &Value, x: f64, z: f64) -> bool {
+    json["plots"].as_array().into_iter().flatten().any(|p| {
+        let pts: Vec<(f64, f64)> = p["pts"].as_array().into_iter().flatten().filter_map(|q| Some((q["x"].as_f64()?, q["z"].as_f64()?))).collect();
+        inside(&pts, x, z)
+    })
+}
+
 /// A farm's crop plots as ground polygons (x, z), and the one the player has picked.
 #[derive(Default)]
 pub struct Plots {
     pub polys: Vec<Vec<(f64, f64)>>,
     pub sel: Option<usize>,
+    /// Each polygon's index in the level save's `plots`.
+    pub ids: Vec<usize>,
 }
 
 impl Plots {
     /// The plots of farm `farm` in the level save's `plots`, with the first picked.
     pub fn from_json(json: &Value, farm: &Value) -> Plots {
-        let polys: Vec<Vec<(f64, f64)>> = json["plots"]
+        let (ids, polys): (Vec<usize>, Vec<Vec<(f64, f64)>>) = json["plots"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|p| p["farm"] == *farm)
-            .filter_map(|p| p["pts"].as_array()?.iter().map(|q| Some((q["x"].as_f64()?, q["z"].as_f64()?))).collect())
-            .collect();
-        Plots { sel: (!polys.is_empty()).then_some(0), polys }
+            .enumerate()
+            .filter(|(_, p)| p["farm"] == *farm)
+            .filter_map(|(i, p)| Some((i, p["pts"].as_array()?.iter().map(|q| Some((q["x"].as_f64()?, q["z"].as_f64()?))).collect::<Option<_>>()?)))
+            .unzip();
+        Plots { sel: (!polys.is_empty()).then_some(0), polys, ids }
     }
 
-    fn centre(&self, i: usize) -> (f64, f64) {
+    /// The middle of polygon `i` on the ground.
+    pub fn centre(&self, i: usize) -> (f64, f64) {
         let n = self.polys[i].len() as f64;
         (self.polys[i].iter().map(|p| p.0).sum::<f64>() / n, self.polys[i].iter().map(|p| p.1).sum::<f64>() / n)
     }
 
     /// The plot whose polygon holds the ground point (x, z).
     pub fn at(&self, x: f64, z: f64) -> Option<usize> {
-        self.polys.iter().position(|poly| {
-            let mut inside = false;
-            for (i, a) in poly.iter().enumerate() {
-                let b = poly[(i + 1) % poly.len()];
-                if (a.1 > z) != (b.1 > z) && x < a.0 + (z - a.1) / (b.1 - a.1) * (b.0 - a.0) {
-                    inside = !inside;
-                }
-            }
-            inside
-        })
+        self.polys.iter().position(|poly| inside(poly, x, z))
     }
 
     /// Picks the nearest plot lying within 60 degrees of the ground direction (dx, dz) from the picked one; stays put if none does.
@@ -136,6 +150,19 @@ pub fn ground_hit(eye: &Pose, ndc: (f32, f32), aspect: f32, ground: &dyn Fn(f64,
         y = ground(hit.0, hit.1);
     }
     Some(hit)
+}
+
+/// Where world point `p` shows on screen as seen by `eye`, in `ground_hit`'s coordinates; `None` behind the camera.
+pub fn project(eye: &Pose, p: Vec3, aspect: f32) -> Option<(f32, f32)> {
+    let (t, fov) = eye;
+    let h = (fov.to_radians() * 0.5).tan();
+    let d = p - t.origin;
+    let dot = |i: usize| {
+        let c = t.basis.column(i);
+        c.x * d.x + c.y * d.y + c.z * d.z
+    };
+    let ahead = -dot(2);
+    (ahead > 0.0).then(|| (dot(0) / (ahead * h * aspect), dot(1) / (ahead * h)))
 }
 
 /// The camera gliding from where it is to a farm's view, and back to the driving camera.
@@ -199,13 +226,19 @@ mod tests {
 
     fn two_plots() -> Plots {
         let sq = |x: f64| vec![(x, 0.0), (x + 10.0, 0.0), (x + 10.0, 10.0), (x, 10.0)];
-        Plots { polys: vec![sq(0.0), sq(30.0)], sel: Some(0) }
+        Plots { polys: vec![sq(0.0), sq(30.0)], sel: Some(0), ids: vec![0, 1] }
     }
 
     #[test]
     fn points_pick_the_plot_they_are_in() {
         let p = two_plots();
         assert_eq!((p.at(5.0, 5.0), p.at(35.0, 5.0), p.at(20.0, 5.0)), (Some(0), Some(1), None));
+    }
+
+    #[test]
+    fn only_ground_inside_a_saved_plot_is_on_a_plot() {
+        let json = serde_json::json!({ "plots": [{ "pts": [{ "x": 0, "z": 0 }, { "x": 10, "z": 0 }, { "x": 10, "z": 10 }, { "x": 0, "z": 10 }] }] });
+        assert!(on_a_plot(&json, 5.0, 5.0) && !on_a_plot(&json, 15.0, 5.0));
     }
 
     #[test]
@@ -234,6 +267,15 @@ mod tests {
         assert!((hit.0 - 3.0).abs() < 1e-3 && (hit.1 - 4.0).abs() < 1e-3);
         let sky = (look(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 5.0, 0.0)), 60.0);
         assert!(ground_hit(&sky, (0.0, 0.0), 1.5, &|_, _| 0.0).is_none());
+    }
+
+    #[test]
+    fn a_projected_ground_hit_lands_back_on_its_screen_point() {
+        let eye = cam().pose(0.0);
+        let (x, z) = ground_hit(&eye, (0.3, -0.2), 1.5, &|_, _| 0.0).unwrap();
+        let (u, v) = project(&eye, Vec3::new(x as f32, 0.0, z as f32), 1.5).unwrap();
+        assert!((u - 0.3).abs() < 1e-3 && (v + 0.2).abs() < 1e-3);
+        assert!(project(&eye, eye.0.origin + eye.0.basis.column(2), 1.5).is_none());
     }
 
     #[test]

@@ -105,7 +105,7 @@ impl Buffers {
                 storage | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
             ),
             base: init(device, "batch_base", cast_slice(&base), wgpu::BufferUsages::UNIFORM),
-            vertices: init(device, "vertices", cast_slice(vertices), storage),
+            vertices: init(device, "vertices", cast_slice(vertices), storage | wgpu::BufferUsages::COPY_DST),
             indices: init(device, "indices", cast_slice(indices), wgpu::BufferUsages::INDEX),
             terrain,
             capacity,

@@ -207,15 +207,14 @@ pub fn paint_minimap(screen: [f32; 2], out: &mut DrawList) {
     paint_minimap_lifted(screen, 0.0, out);
 }
 
-/// The distance to go, in the bottom middle of the minimap.
-pub fn paint_distance_left(screen: [f32; 2], lift: f32, metres: f32, font: &FontMetrics, out: &mut DrawList) {
+/// A short readout in the bottom middle of the minimap: the distance to go, or the money.
+pub fn paint_minimap_readout(screen: [f32; 2], lift: f32, text: &str, color: [f32; 4], font: &FontMetrics, out: &mut DrawList) {
     let cfg = super::minimap::MinimapCfg::default();
     let r = super::minimap::home_rect(screen, cfg.size_frac, 18.0);
-    let text = distance_text(metres);
-    let (w, h) = (font.width(&text, theme::BODY), font.height(theme::BODY));
+    let (w, h) = (font.width(text, theme::BODY), font.height(theme::BODY));
     let (x, y) = ((r[0] + (r[2] - w) * 0.5).round(), (r[1] + lift + r[3] * 0.93 - h).round());
     out.solid(Rect::new(x - 4.0, y, w + 8.0, h), theme::BLACK);
-    out.text(font, &text, x, y, theme::BODY, theme::INK);
+    out.text(font, text, x, y, theme::BODY, color);
 }
 
 /// The last stunt's pay in a black box just above the minimap.

@@ -1,4 +1,4 @@
-//! `LevelWeather`'s rules: the weighted pool, the seeded pick per hold slot, and rain turning to snow in the snow biome.
+//! `LevelWeather`'s rules: the weighted pool, the seeded pick per hold slot, and a storm turning to snow in the snow biome.
 
 use gdcompat::streams::hash01;
 
@@ -78,7 +78,7 @@ pub fn draw(pool_text: &str, known: &dyn Fn(&str) -> bool, seed: i64, slot: i64,
     id
 }
 
-/// Rain is snow inside the snow biome.
+/// A storm is snow inside the snow biome.
 pub fn resolve(id: &str, snow: f64) -> String {
-    if id == "rain" && snow > SNOW_AT { "snow".to_string() } else { id.to_string() }
+    if id == "storm" && snow > SNOW_AT { "snow".to_string() } else { id.to_string() }
 }

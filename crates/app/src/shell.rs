@@ -5,13 +5,15 @@ use game::hud::banner::Banner;
 use game::hud::chrome;
 use game::hud::dial;
 use game::hud::live::{LiveHud, MapOut, SEEN_KEY};
+use game::hud::seed_map::SeedMap;
+use game::hud::map_page::MapInput;
 use game::hud::hud::{boost_text, corner_index, gear_text, grip_color, grip_text, seed_text, Damage as HudDamage, Hud, GRIP_CORNERS};
 use game::input::remap::SETTING_KEY as BINDINGS_KEY;
 use game::pages::deliveries;
 use game::pages::npc_dialogue::{self, Dialogue, DialoguePage};
 use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::menus::{caret_visible, Effect, Menus};
-use game::shell::farm_view::{ground_hit, Flight, Plots};
+use game::shell::farm_view::{ground_hit, project, Flight, Plots};
 use game::shell::orbit::{IdleOrbit, Orbit};
 use game::shell::photo::{pad_move, PhotoCamera, PhotoParams, STICK_DEADZONE};
 use game::pages::store;
@@ -25,6 +27,13 @@ use render::{FrameStats, Gpu, Renderer, UiPass};
 use ui::nav::Action;
 use ui::{paint, DrawList, FontMetrics, Rect, Tree};
 
+const DEV_MODE_KEY: &str = "dev_mode";
+fn dev_mode(game: &Game) -> bool {
+    game.profile.get_setting(DEV_MODE_KEY).and_then(serde_json::Value::as_bool).unwrap_or(false)
+}
+
+/// How far one press of F in the farm view moves the crops on.
+const SKIP_GROWTH_S: f64 = 30.0;
 const FONT: &str = "fonts/Jersey10.ttf.tapn";
 /// `GameConfig.render_height`: the UI is laid out in a frame this tall (sizes are authored at 400 and scaled by `theme::UI_SCALE`).
 const RENDER_HEIGHT: f32 = 720.0;
@@ -109,6 +118,8 @@ pub struct Shell {
     intro_cam: Option<IntroCam>,
     farm_flight: Option<Flight>,
     farm_plots: Plots,
+    /// The farm site whose top-down view is up.
+    farm_site: usize,
     farm_outline: Vec<[f32; 3]>,
     idle: IdleOrbit,
     shop: Option<OpenShop>,
@@ -364,7 +375,7 @@ impl Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         let portraits = load_portraits(assets).await;
-        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), prompt: Default::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, farm_flight: None, farm_plots: Plots::default(), farm_outline: Vec::new(), idle: Default::default(), shop: None, service: None, previews: None })
+        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), prompt: Default::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, farm_flight: None, farm_plots: Plots::default(), farm_site: 0, farm_outline: Vec::new(), idle: Default::default(), shop: None, service: None, previews: None })
     }
 
     /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
@@ -448,12 +459,15 @@ impl Shell {
     }
 
     /// The farm view's controls: the mouse or arrows / d-pad / stick pick a plot, Esc, Backspace or B leave, and a click or tap away from every plot leaves.
-    fn farm_input(&mut self, ev: &DeviceEvent, game: &Game) {
+    fn farm_input(&mut self, ev: &DeviceEvent, game: &mut Game) {
         let now = platform::now_ms() / 1000.0;
         let Some(v) = game.view() else { return };
         let live = (v.transform, v.fov as f32);
         let leave = matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Escape" || code == "Backspace")
             || matches!(ev, DeviceEvent::PadButton { button: PadButton::East, pressed: true, .. });
+        if matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "KeyF") && dev_mode(game) {
+            game.skip_growth(SKIP_GROWTH_S);
+        }
         let (pointer, click) = match ev {
             DeviceEvent::MouseMove { x, y } => {
                 self.mouse = [*x, *y];
@@ -464,13 +478,17 @@ impl Shell {
             _ => (None, false),
         };
         let mut done = leave;
+        let mut picked = None;
         if let (Some(p), Some(f)) = (pointer, &self.farm_flight) {
             let l = self.logical(p);
             let ndc = (l[0] / self.screen[0] * 2.0 - 1.0, 1.0 - l[1] / self.screen[1] * 2.0);
             let (eye, _) = f.eye(&live, now);
             let hit = ground_hit(&eye, ndc, self.screen[0] / self.screen[1], &|x, z| game.ground_height(x, z)).and_then(|(x, z)| self.farm_plots.at(x, z));
             match hit {
-                Some(i) => self.farm_plots.sel = Some(i),
+                Some(i) => {
+                    self.farm_plots.sel = Some(i);
+                    picked = click.then_some(i);
+                }
                 None => done |= click,
             }
         }
@@ -490,6 +508,12 @@ impl Shell {
             Some(Action::Right) => Some(right),
             _ => None,
         };
+        if stick.or_else(|| action(ev)) == Some(Action::Accept) {
+            picked = self.farm_plots.sel;
+        }
+        if let Some(i) = picked {
+            self.open_plot_map(self.farm_plots.ids[i], game);
+        }
         if let Some((dx, dz)) = step {
             self.farm_plots.step(dx, dz);
         }
@@ -501,6 +525,83 @@ impl Shell {
             self.farm_plots = Plots::default();
             self.farm_outline.clear();
         }
+    }
+
+    /// Each plot's crop, drawn flat over where the plot shows in the farm view.
+    fn paint_plot_labels(&mut self, game: &Game) {
+        let (Some(f), Some(v)) = (&self.farm_flight, game.view()) else { return };
+        let (eye, _) = f.eye(&(v.transform, v.fov as f32), platform::now_ms() / 1000.0);
+        let (w, h) = (self.screen[0], self.screen[1]);
+        for (i, &plot) in self.farm_plots.ids.iter().enumerate() {
+            let (x, z) = self.farm_plots.centre(i);
+            let at = Vec3::new(x as f32, game.ground_height(x, z) as f32, z as f32);
+            let Some((u, v)) = project(&eye, at, w / h) else { continue };
+            let text = game.plot_label(plot);
+            let (tw, th) = (self.font.width(&text, 1), self.font.height(1));
+            let (left, top) = (((u + 1.0) / 2.0 * w - tw / 2.0).round(), ((1.0 - v) / 2.0 * h - th / 2.0).round());
+            self.list.solid(Rect::new(left - 6.0, top - 3.0, tw + 12.0, th + 6.0), ui::theme::BLACK);
+            self.list.shadowed_text(&self.font, &text, left, top, 1, ui::theme::INK);
+        }
+    }
+
+    /// Flies up to farm site `i`'s top-down view.
+    fn open_farm(&mut self, i: usize, game: &Game) -> bool {
+        let (Some(to), Some(v)) = (game.farm_camera(i), game.view()) else { return false };
+        self.farm_plots = game.farm_plots(i);
+        self.farm_site = i;
+        self.refresh_outline(game);
+        self.farm_flight = Some(Flight::start((v.transform, v.fov as f32), to, platform::now_ms() / 1000.0));
+        true
+    }
+
+    /// Puts up the trading map for level plot `plot`: seed sellers if it is empty, buyers if its crop is grown.
+    fn open_plot_map(&mut self, plot: usize, game: &mut Game) {
+        let grown = game.sown(plot).filter(|s| s.left_s == 0.0).map(|s| s.crop.to_string());
+        let offers = match &grown {
+            Some(crop) => game.buyers(self.farm_site, crop),
+            None if game.plot_is_empty(plot) => game.seed_offers(self.farm_site),
+            None => return,
+        };
+        let Some(farm) = game.level.as_ref().map(|l| l.json["farmSites"][self.farm_site].clone()) else { return };
+        let at = [farm["x"].as_f64().unwrap_or(0.0) as f32, farm["z"].as_f64().unwrap_or(0.0) as f32];
+        if let Some(live) = &mut self.live {
+            let mut map = SeedMap::new(self.farm_site, plot, farm["name"].as_str().unwrap_or("").to_string(), at, offers);
+            map.selling = grown.is_some();
+            live.open_seeds(map);
+        }
+    }
+
+    /// The seed map's controls: arrows / d-pad / stick or the pointer choose a seller, Accept or a click buys, Back returns to the farm view.
+    fn seed_input(&mut self, ev: &DeviceEvent, finger: Option<MapInput>, game: &mut Game) {
+        if let DeviceEvent::MouseMove { x, y } = ev {
+            self.mouse = [*x, *y];
+        }
+        let step = match self.stick_action(ev).or_else(|| action(ev)) {
+            Some(Action::Up | Action::Left) => -1,
+            Some(Action::Down | Action::Right) => 1,
+            _ => 0,
+        };
+        let screen = self.safe_size();
+        let input = finger.or_else(|| crate::map_input::map_input(ev, self.hud_logical(self.mouse)));
+        let input = if action(ev) == Some(Action::Back) { Some(MapInput::Cancel) } else { input };
+        let Some(live) = &mut self.live else { return };
+        if step != 0 {
+            if let Some(s) = &mut live.seed {
+                s.step(step);
+            }
+            return;
+        }
+        let Some(seeds) = input.and_then(|m| live.seed_input(m, screen)) else { return };
+        let offer = &seeds.offers[seeds.sel];
+        if seeds.selling {
+            game.sell_crop(seeds.farm, seeds.plot, offer);
+        } else {
+            game.buy_seed(seeds.farm, seeds.plot, offer);
+        }
+        self.farm_flight = None;
+        self.farm_plots = Plots::default();
+        self.farm_outline.clear();
+        game.paused = self.holds_pause();
     }
 
     /// Hands the menus the car being driven and the parts bought for it, for the Parts page.
@@ -528,6 +629,7 @@ impl Shell {
         self.menus.set_rallies(names, &game.trace_state.rally);
         self.menus.set_weathers(game.dev_weather_ids(), &game.systems.forced_weather);
         self.menus.model.dev = true;
+        self.menus.model.dev_mode = dev_mode(game);
         self.menus.model.scheme = game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY));
         self.menus.model.touch = self.touch.active;
         self.sync_deliveries(game);
@@ -575,6 +677,10 @@ impl Shell {
             return;
         }
         if self.farm_flight.is_some() {
+            if self.live.as_ref().is_some_and(|l| l.seed.is_some()) {
+                self.seed_input(ev, finger, game);
+                return;
+            }
             self.farm_input(ev, game);
             return;
         }
@@ -617,14 +723,17 @@ impl Shell {
                 let screen = self.safe_size();
                 let live = self.live.as_mut().unwrap();
                 let was_open = live.page.open;
-                live.page.anywhere = self.menus.model.teleport_anywhere;
+                live.page.anywhere = dev_mode(game);
                 if live.page.anywhere && game.profile.doc.get("used_teleport_anywhere") != Some(&serde_json::json!(true)) {
                     game.profile.doc.insert("used_teleport_anywhere".into(), serde_json::json!(true));
                     game.profile.save(true, platform::now_ms() / 1000.0);
                 }
                 match live.input(m, game, screen) {
                     Some(MapOut::Teleport(p)) => {
-                        game.trace_state.delivery = serde_json::json!({});
+                        // The dev teleport carries the cargo along; a normal one drops it.
+                        if !dev_mode(game) {
+                            game.trace_state.delivery = serde_json::json!({});
+                        }
                         game.place_car_on([p[0] as f64, p[1] as f64]);
                     }
                     Some(MapOut::Shop(i)) => {
@@ -651,10 +760,7 @@ impl Shell {
                 return;
             }
             if let Some(i) = game.farm_at() {
-                if let (Some(to), Some(v)) = (game.farm_camera(i), game.view()) {
-                    self.farm_plots = game.farm_plots(i);
-                    self.refresh_outline(game);
-                    self.farm_flight = Some(Flight::start((v.transform, v.fov as f32), to, platform::now_ms() / 1000.0));
+                if self.open_farm(i, game) {
                     game.paused = true;
                 }
                 return;
@@ -821,6 +927,16 @@ impl Shell {
         if self.talk.is_none() && !self.menus.is_open() && self.shop.is_none() {
             self.intro_cam = None;
         }
+        // A planted seed shows itself: the game keeps running so the car can stop on its handbrake under the view.
+        if let Some(i) = game.systems.planted_at.take() {
+            if self.open_farm(i, game) {
+                game.car.controls_locked = true;
+                self.banner.show("Seed planted", "Your plot is sown");
+            }
+        }
+        if self.farm_flight.is_none() {
+            game.car.controls_locked = false;
+        }
         if self.farm_flight.as_ref().is_some_and(|f| f.landed(platform::now_ms() / 1000.0)) {
             self.farm_flight = None;
             self.farm_plots = Plots::default();
@@ -917,6 +1033,13 @@ impl Shell {
                 Effect::ResetToRoad => game.reset_to_road(),
                 Effect::Respawn => game.respawn(),
                 Effect::Rally(name) => game.set_rally(&name),
+                Effect::DevMode(on) => {
+                    game.profile.set_setting(DEV_MODE_KEY, on.into(), platform::now_ms() / 1000.0);
+                    if on {
+                        game.dev_own_all_cars();
+                        self.sync_parts(game);
+                    }
+                }
                 Effect::DevMoney => game.dev_add_money(game::pages::settings::DEV_MONEY_GRANT),
                 Effect::DevUnlock => {
                     if let Some(l) = &mut self.live {
@@ -1252,6 +1375,22 @@ impl Shell {
                     q.rect[1] += start[1];
                 }
             }
+            // The rest of the HUD is hidden in the farm view, but the seed map opens over it.
+            if let (Some(g), Some(_), Some(live)) = (game, &self.farm_flight, self.live.as_mut().filter(|l| l.seed.is_some())) {
+                let from = self.list.quads.len();
+                live.paint(g, safe, &self.font, &mut self.list);
+                for q in &mut self.list.quads[from..] {
+                    q.rect[0] += start[0];
+                    q.rect[1] += start[1];
+                }
+            }
+            if let (Some(g), Some(_)) = (game, &self.farm_flight) {
+                self.banner.tick(dt);
+                self.banner.paint(self.screen, &self.font, &mut self.list);
+                if self.live.as_ref().map_or(true, |l| l.seed.is_none()) {
+                    self.paint_plot_labels(g);
+                }
+            }
             self.menus.update();
             for root in self.menus.roots() {
                 self.menus.tree.layout(root, area, &self.font);
@@ -1424,6 +1563,13 @@ impl Shell {
             let at = [8.0 + (i % 2) as f32 * 100.0, y + (i / 2) as f32 * step];
             self.list.shadowed_text(&self.font, &grip_text(GRIP_CORNERS[i], fraction), at[0], at[1], 1, grip_color(fraction));
         }
+        let dm = &game.car.damage;
+        y += step * 2.0;
+        for (i, corner) in ["FL", "FR", "RL", "RR"].iter().enumerate() {
+            let line = format!("{corner} wheel {:+.1} deg, damper -{:.1}%", dm.wheel_toe[i].to_degrees(), dm.damper_wear[i] * 100.0);
+            self.list.shadowed_text(&self.font, &line, 8.0, y, 1, ui::theme::INK);
+            y += step;
+        }
     }
 
     fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
@@ -1441,7 +1587,7 @@ impl Shell {
         d.boost = if e.config.has_forced_induction() { e.boost_reading().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous = if e.config.has_nitrous() { e.nitrous_fraction().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous_on = e.nitrous_delivering;
-        let covered = self.menus.is_open() || self.photo.is_some() || self.talk.is_some() || self.live.as_ref().is_some_and(|l| l.page.open);
+        let covered = self.menus.is_open() || self.photo.is_some() || self.talk.is_some() || self.live.as_ref().is_some_and(|l| l.page.open || l.seed.is_some());
         self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, e.config.has_nitrous(), game::touch::Params::from_config(&game.config));
         if covered {
             self.touch.clear();
@@ -1480,7 +1626,7 @@ impl Shell {
         if !self.menus.is_open() {
             live.page.pan_held(self.map_touch.pan_dir(), dt);
         }
-        if !live.page.open && !game.systems.wrecked {
+        if !live.page.open && live.seed.is_none() && !game.systems.wrecked {
             chrome::paint_pause_button(screen, &mut self.list);
         }
         let clear = self.talk.is_none() && self.farm_flight.is_none() && self.photo.is_none() && !self.menus.is_open() && !live.page.open && !self.banner.is_showing();

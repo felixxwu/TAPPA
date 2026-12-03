@@ -6,6 +6,7 @@ use super::map_page::{MapInput, MapPage, Picked};
 use super::minimap::{self, Frame, Minimap, MinimapCfg};
 use super::minimap_paint::{self, MapData};
 use super::nav::Nav;
+use super::seed_map::{SeedMap, SeedOut};
 use super::{chrome, discovery::Discovery};
 use crate::Game;
 use serde_json::Value;
@@ -46,11 +47,19 @@ pub struct LiveHud {
     last_view: Option<(V, f32)>,
     pub nav: Nav,
     pub page: MapPage,
+    /// The seed-buying map while it is up, and whether its ground still needs painting.
+    pub seed: Option<SeedMap>,
+    seed_stale: bool,
     watch: DeliveryWatch,
     confirm: Option<V>,
     save_t: f32,
     /// How far up (negative) the minimap sits to clear the touch controls.
     pub lift: f32,
+}
+
+fn car_arrow_dir(fwd: V) -> V {
+    let len = fwd[0].hypot(fwd[1]).max(1e-6);
+    [fwd[0] / len, fwd[1] / len]
 }
 
 fn car_of(game: &Game) -> (V, V) {
@@ -112,7 +121,7 @@ struct Picture {
 /// Everything needed to paint one map picture away from the main thread.
 struct MapPaint {
     data: Arc<MapData>,
-    disc: Discovery,
+    disc: Option<Discovery>,
     cfg: MinimapCfg,
     shot: MapShot,
     route: Vec<V>,
@@ -125,7 +134,20 @@ impl MapPaint {
         let cfg = MinimapCfg { texture_px: side as i32, ..self.cfg };
         let pic_m = side / zoom;
         let frame = Frame { redraw: true, car_uv: [0.5; 2], pic_m, turn: 0.0, car_depth: 0.0, xf: [zoom, 0.0, 0.0] };
-        rgba(&minimap_paint::paint_picture(&self.data, Some(&self.disc), &cfg, &frame, center, side * 0.7 * cfg.view_m / pic_m, &self.route))
+        let mut out = rgba(&minimap_paint::paint_picture(&self.data, self.disc.as_ref(), &cfg, &frame, center, side * 0.7 * cfg.view_m / pic_m, &self.route));
+        clear_outside(&mut out, &self.shot, self.data.size_m);
+        out
+    }
+}
+
+/// Makes the picture see-through past the level's edge, so the game shows behind the map there.
+fn clear_outside(rgba: &mut [u8], shot: &MapShot, size_m: f32) {
+    let side = shot.side as usize;
+    let off = |i: usize, c: f32| (c + (i as f32 + 0.5 - shot.side / 2.0) / shot.zoom).abs() > size_m / 2.0;
+    for (i, texel) in rgba.chunks_exact_mut(4).enumerate() {
+        if off(i % side, shot.center[0]) || off(i / side, shot.center[1]) {
+            texel.fill(0);
+        }
     }
 }
 
@@ -142,7 +164,7 @@ impl LiveHud {
     }
 
     fn with_data(data: MapData, disc: Discovery) -> LiveHud {
-        LiveHud { data: Arc::new(data), disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, shot: None, painting: None, job: None, last_view: None, nav: Nav::default(), page: MapPage::default(), watch: DeliveryWatch::default(), confirm: None, save_t: 0.0, lift: 0.0 }
+        LiveHud { data: Arc::new(data), disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, shot: None, painting: None, job: None, last_view: None, nav: Nav::default(), page: MapPage::default(), seed: None, seed_stale: false, watch: DeliveryWatch::default(), confirm: None, save_t: 0.0, lift: 0.0 }
     }
 
     /// Shows the whole map and queues it for saving at once.
@@ -181,16 +203,18 @@ impl LiveHud {
 
     fn paint_minimap_image(&mut self, game: &Game, screen: V) {
         let (pos, fwd) = car_of(game);
+        // The map turns with the camera, so in a drift only the car's arrow swings.
+        let look = game.view().map(|v| v.transform.basis.column(2)).map(|z| [-z.x, -z.z]).filter(|l| l[0].hypot(l[1]) > 0.1).unwrap_or(fwd);
         let d = minimap::home_rect(screen, self.cfg.size_frac, HUD_GAP)[2];
         let to = Nav::target(game).to_string();
         let due = self.mini.route_due(&self.cfg, pos, &to);
-        let frame = self.mini.refresh(&self.cfg, pos, fwd, due);
+        let frame = self.mini.refresh(&self.cfg, pos, look, due);
         self.repaint_minimap(frame, pos, d);
         // The picture on screen may be older than the one `frame` asks for, so the car is placed on what it shows.
         let Picture { pix, at, pic_m } = &self.picture;
         let car_uv = [0.5 + (pos[0] - at[0]) / pic_m, 0.5 + (pos[1] - at[1]) / pic_m];
         let frame = Frame { car_uv, pic_m: *pic_m, ..frame };
-        self.image = Some((minimap_paint::warp(pix, &self.cfg, &frame, d as usize), d as u32));
+        self.image = Some((minimap_paint::warp(pix, &self.cfg, &frame, d as usize, minimap::on_map(car_arrow_dir(fwd), frame.turn)), d as u32));
     }
 
     /// Painting takes several frames' time, so only the first picture is painted here; later ones go to `take_job`.
@@ -238,7 +262,7 @@ impl LiveHud {
             return;
         }
         let shot = MapShot { center: view.center, zoom: view.zoom, side: map_side(screen) };
-        let paint = MapPaint { data: self.data.clone(), disc: self.disc.clone(), cfg: self.cfg, shot, route: self.nav.line.clone() };
+        let paint = MapPaint { data: self.data.clone(), disc: Some(self.disc.clone()), cfg: self.cfg, shot, route: self.nav.line.clone() };
         if self.shot.is_none() {
             self.image = Some((paint.run(), shot.side as u32));
             self.shot = Some(shot);
@@ -260,7 +284,44 @@ impl LiveHud {
         self.page.view(screen, self.data.size_m)
     }
 
+    pub fn open_seeds(&mut self, seeds: SeedMap) {
+        (self.shot, self.painting, self.job) = (None, None, None);
+        self.seed = Some(seeds);
+        self.seed_stale = true;
+    }
+
+    /// Applies map input to the seed map, closing it once something is picked or it is cancelled; a pick hands the map back.
+    pub fn seed_input(&mut self, ev: MapInput, screen: V) -> Option<SeedMap> {
+        let size_m = self.data.size_m;
+        match self.seed.as_mut()?.input(ev, screen, size_m)? {
+            SeedOut::Pick => self.seed.take(),
+            SeedOut::Cancel => {
+                self.seed = None;
+                None
+            }
+        }
+    }
+
+    fn paint_seeds(&mut self, screen: V, font: &FontMetrics, out: &mut DrawList) {
+        let Some(seeds) = &self.seed else { return };
+        let v = seeds.view(screen, self.data.size_m);
+        let shot = MapShot { center: v.center, zoom: v.zoom, side: map_side(screen) };
+        if std::mem::take(&mut self.seed_stale) || self.shot != Some(shot) {
+            let paint = MapPaint { data: self.data.clone(), disc: None, cfg: MinimapCfg { marks: false, ..self.cfg }, shot, route: Vec::new() };
+            self.image = Some((paint.run(), shot.side as u32));
+            self.shot = Some(shot);
+        }
+        out.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), theme::PANEL_DIM);
+        let (r, scale) = shot.place(&v);
+        out.image_scaled(r, scale);
+        seeds.paint(&v, font, out);
+        chrome::paint_map_close(screen, font, out);
+    }
+
     pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
+        if self.seed.is_some() {
+            return self.paint_seeds(screen, font, out);
+        }
         let to = Nav::target(game);
         let mut y = 18.0;
         let c = &game.config;
@@ -276,8 +337,13 @@ impl LiveHud {
         if !self.page.open {
             self.paint_minimap_image(game, screen);
             chrome::paint_minimap_lifted(screen, self.lift, out);
-            if let Some(m) = self.nav.left_m.filter(|_| !to.is_empty()) {
-                chrome::paint_distance_left(screen, self.lift, m, font, out);
+            let readout = if to.is_empty() {
+                Some((chrome::money_text(game.profile.money), theme::GOLD))
+            } else {
+                self.nav.left_m.map(|m| (chrome::distance_text(m), theme::INK))
+            };
+            if let Some((text, color)) = readout {
+                chrome::paint_minimap_readout(screen, self.lift, &text, color, font, out);
             }
             if let Some(text) = game.systems.stunts.message() {
                 chrome::paint_stunt(screen, self.lift, text, font, out);
@@ -285,7 +351,7 @@ impl LiveHud {
             return;
         }
         self.map_picture(screen);
-        out.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), map::FOG);
+        out.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), theme::PANEL_DIM);
         let v = self.view(screen);
         if let Some(shot) = &self.shot {
             let (r, scale) = shot.place(&v);
@@ -408,6 +474,15 @@ mod tests {
 
     fn view(center: V, zoom: f32) -> MapView {
         MapView { size: SCREEN, center, zoom, size_m: 5000.0 }
+    }
+
+    #[test]
+    fn only_the_ground_past_the_level_edge_is_see_through() {
+        let shot = MapShot { center: [0.0; 2], zoom: 1.0, side: 8.0 };
+        let mut pix = vec![255u8; 8 * 8 * 4];
+        clear_outside(&mut pix, &shot, 4.0);
+        let alpha = |x: usize, y: usize| pix[(y * 8 + x) * 4 + 3];
+        assert_eq!((alpha(4, 4), alpha(0, 4), alpha(4, 7)), (255, 0, 0));
     }
 
     #[test]

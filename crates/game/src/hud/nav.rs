@@ -47,7 +47,7 @@ impl Nav {
         let p = [o.x, o.z];
         let stuck = self.pts.is_empty() && self.to == to && self.from.is_some_and(|f| (f[0] - p[0]).hypot(f[1] - p[1]) < super::route_arrow::REROUTE_M);
         if !stuck && needs_reroute(&self.pts, self.from, self.to == to, p) {
-            let dest = game.level.as_ref().and_then(|l| l.json["teleports"].as_array()?.iter().find(|t| t["name"] == to).map(|t| [t["x"].as_f64().unwrap_or(0.0) as f32, t["z"].as_f64().unwrap_or(0.0) as f32]));
+            let dest = game.level.as_ref().and_then(|l| ["teleports", "farmSites"].iter().flat_map(|k| l.json[*k].as_array().into_iter().flatten()).find(|t| t["name"] == to).map(|t| [t["x"].as_f64().unwrap_or(0.0) as f32, t["z"].as_f64().unwrap_or(0.0) as f32]));
             let roads = &streamer.terrain.bake.roads;
             let adj = self.graph.get_or_insert_with(|| deliveries::graph(roads));
             let ids = dest.map(|d| deliveries::route_ids(roads, adj, p, d)).unwrap_or_default();

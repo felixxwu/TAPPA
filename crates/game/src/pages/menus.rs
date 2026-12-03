@@ -48,6 +48,7 @@ pub enum Effect {
     DevMoney,
     DevUnlock,
     /// A weather id to force, or "" to follow the level's own draw.
+    DevMode(bool),
     DevWeather(String),
 }
 
@@ -809,10 +810,10 @@ impl Menus {
                 self.show(Some(key));
                 vec![Effect::DevWeather(next)]
             }
-            "dev_teleport" => {
-                self.model.teleport_anywhere = !self.model.teleport_anywhere;
+            "dev_mode" => {
+                self.model.dev_mode = !self.model.dev_mode;
                 self.show(Some(key));
-                vec![]
+                vec![Effect::DevMode(self.model.dev_mode)]
             }
             k if settings::CATEGORIES.iter().any(|(c, _)| *c == k) || k == "dev" => {
                 self.settings.open(k);

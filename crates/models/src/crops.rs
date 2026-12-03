@@ -1,15 +1,15 @@
 //! A crop plot as one merged mesh: tilled soil with rows of plants, for any convex polygon and row direction (the level's `plots`).
 //! Uses the building atlas's white cell and vertex colours, so a plot is one material and one draw; `detail` 0..=2 gives its LODs.
 
-use crate::buildings::{Builder, V3};
+use crate::buildings::{strip_uv, Builder, V3};
 use crate::{Mesh, Rng};
 
-/// "Empty" is bare tilled soil, no rows.
-pub const CROPS: [&str; 7] = ["Wheat", "Maize", "Potatoes", "Cabbages", "Sunflowers", "Oilseed rape", "Empty"];
+/// "Empty" is bare tilled soil; "Seeded" has a grown crop's rows, sown but bare, for any crop still growing.
+pub const CROPS: [&str; 8] = ["Wheat", "Maize", "Potatoes", "Cabbages", "Sunflowers", "Oilseed rape", "Empty", "Seeded"];
 
 /// Largest error against full detail, in metres, of detail levels 1 and 2.
-/// Level 1 replaces single plants by a solid strip per row (~0.3 m, so from 170 m at 65 degrees); level 2 drops the rows' colour variation and gaps (~0.75 m, from 420 m).
-pub const LOD_ERRORS_M: [f64; 2] = [0.3, 0.75];
+/// Level 1 makes each plant one simple shape (leaves and ears ~0.15 m, so from 85 m at 65 degrees); level 2 replaces plants by a solid strip per row (~0.3 m, from 170 m).
+pub const LOD_ERRORS_M: [f64; 2] = [0.15, 0.3];
 
 const SOIL: [f64; 3] = [0.30, 0.20, 0.13];
 const RIDGE: [f64; 3] = [0.48, 0.33, 0.21];
@@ -19,6 +19,8 @@ const SOIL_CELL_M: f64 = 3.0;
 const SOIL_LIFT: f64 = 0.06;
 /// Bare soil between one pair of rows and the next.
 const ALLEY_M: f64 = 1.8;
+/// Width of one repeat of the seed drills in the atlas.
+const DRILL_M: f64 = 0.5;
 
 struct Spec {
     /// Distance between rows and between plants along a row (metres), height and colour of the crop.
@@ -48,7 +50,7 @@ fn spec(crop: &str) -> Option<Spec> {
         "Cabbages" => Spec { gap: 1.0, step: 0.6, height: 0.3, colour: [0.50, 0.68, 0.38] },
         "Sunflowers" => Spec { gap: 1.1, step: 0.5, height: 1.8, colour: [0.28, 0.48, 0.15] },
         "Oilseed rape" => Spec { gap: 0.8, step: 0.0, height: 1.0, colour: [0.95, 0.84, 0.14] },
-        "Empty" => Spec { gap: 1.0, step: 0.0, height: 0.0, colour: SOIL },
+        "Empty" | "Seeded" => Spec { gap: 1.0, step: 0.0, height: 0.0, colour: SOIL },
         _ => return None,
     })
 }
@@ -75,6 +77,87 @@ fn cone(m: &mut Builder, p: V3, r: f64, h: f64, sides: usize, lean: (f64, f64), 
         let (a0, a1) = (i as f64 / sides as f64 * std::f64::consts::TAU, (i + 1) as f64 / sides as f64 * std::f64::consts::TAU);
         tri(m, V3(p.0 + r * a0.cos(), p.1, p.2 + r * a0.sin()), V3(p.0 + r * a1.cos(), p.1, p.2 + r * a1.sin()), tip, inside, tex);
     }
+}
+
+/// A flat leaf, seen from both sides, from a base `w` wide at `p` to a tip `out` along compass angle `turn` and `up` higher.
+fn leaf(m: &mut Builder, p: V3, turn: f64, out: f64, up: f64, w: f64, tex: &str) {
+    let (s, c) = turn.sin_cos();
+    let a = V3(p.0 - s * w / 2.0, p.1, p.2 + c * w / 2.0);
+    let b = V3(p.0 + s * w / 2.0, p.1, p.2 - c * w / 2.0);
+    let tip = V3(p.0 + c * out, p.1 + up, p.2 + s * out);
+    let n = b.plus(a, -1.0).cross(tip.plus(a, -1.0)).norm();
+    face(m, a, b, tip, n, tex);
+    face(m, b, a, tip, n.neg(), tex);
+}
+
+/// One close-up plant of `crop`, about `h` tall, standing at `p`.
+fn plant(m: &mut Builder, crop: &str, p: V3, h: f64, tint: [f64; 3], rng: &mut Rng, tex: &str) {
+    use std::f64::consts::TAU;
+    let turn = rng.next() * TAU;
+    let at = |y: f64| V3(p.0, p.1 + y, p.2);
+    match crop {
+        "Maize" => {
+            cone(m, p, 0.08, h, 4, (0.0, 0.0), tex);
+            for k in 0..5 {
+                leaf(m, at(h * (0.1 + 0.13 * k as f64)), turn + k as f64 * 2.4, 0.55, 0.45, 0.26, tex);
+            }
+            m.tint = Some([0.85, 0.72, 0.30]);
+            for k in 0..3 {
+                leaf(m, at(h * 0.9), turn + k as f64 * TAU / 3.0, 0.14, 0.3, 0.05, tex);
+            }
+            cone(m, at(h * 0.45), 0.06, 0.28, 4, (turn.cos() * 0.1, turn.sin() * 0.1), tex);
+        }
+        "Potatoes" => {
+            cone(m, p, 0.16, h * 0.7, 5, (0.0, 0.0), tex);
+            for k in 0..7 {
+                leaf(m, at(h * (0.2 + 0.08 * (k % 3) as f64)), turn + k as f64 * TAU / 7.0, 0.3, h * (0.25 + rng.next() * 0.5), 0.16, tex);
+            }
+            m.tint = Some([0.93, 0.90, 0.95]);
+            for k in 0..3 {
+                let a = turn + k as f64 * TAU / 3.0;
+                cone(m, V3(p.0 + 0.09 * a.cos(), p.1 + h * 0.75, p.2 + 0.09 * a.sin()), 0.035, 0.04, 4, (0.0, 0.0), tex);
+            }
+        }
+        "Cabbages" => {
+            cone(m, p, 0.17, h * 0.7, 8, (0.0, 0.0), tex);
+            cone(m, at(h * 0.45), 0.11, h * 0.55, 6, (0.0, 0.0), tex);
+            m.tint = Some(tint.map(|c| c * 0.75));
+            for k in 0..7 {
+                leaf(m, at(0.03), turn + k as f64 * TAU / 7.0, 0.3, h * (0.35 + rng.next() * 0.35), 0.28, tex);
+            }
+        }
+        "Sunflowers" => {
+            cone(m, p, 0.07, h, 4, (0.0, 0.0), tex);
+            for k in 0..4 {
+                leaf(m, at(h * (0.25 + 0.17 * k as f64)), turn + k as f64 * 2.4, 0.42, 0.25, 0.36, tex);
+            }
+            m.tint = Some([0.98, 0.78, 0.08]);
+            for k in 0..10 {
+                leaf(m, at(h), k as f64 * TAU / 10.0, 0.32, 0.12, 0.2, tex);
+            }
+            m.tint = Some([0.30, 0.18, 0.08]);
+            cone(m, at(h), 0.13, 0.09, 7, (0.0, 0.0), tex);
+        }
+        // Wheat and oilseed rape: a tuft of stalks, ending in ears or flower heads.
+        _ => {
+            let heads: Vec<(f64, f64, f64)> = (0..3)
+                .map(|k| {
+                    let a = turn + k as f64 * TAU / 3.0;
+                    let r = 0.05 + rng.next() * 0.12;
+                    (r * a.cos(), r * a.sin(), h * (0.85 + rng.next() * 0.3))
+                })
+                .collect();
+            for &(x, z, top) in &heads {
+                leaf(m, p, z.atan2(x), x.hypot(z), top, 0.09, tex);
+            }
+            m.tint = Some(if crop == "Wheat" { [0.92, 0.76, 0.36] } else { [0.98, 0.88, 0.10] });
+            for &(x, z, top) in &heads {
+                let (r, tall) = if crop == "Wheat" { (0.035, 0.18) } else { (0.08, 0.08) };
+                cone(m, V3(p.0 + x, p.1 + top - tall / 2.0, p.2 + z), r, tall, 4, (0.0, 0.0), tex);
+            }
+        }
+    }
+    m.tint = Some(tint);
 }
 
 /// A box lying from `a` to `b`, `w` wide and `h` high, standing on the ground at height `ya` under `a` and `yb` under `b`.
@@ -108,6 +191,28 @@ fn row_strip(m: &mut Builder, a: (f64, f64), b: (f64, f64), w: f64, h: f64, lift
     }
 }
 
+/// A line of seed from `a` to `b` lying on a ridge: one drill's width of the sown soil texture.
+fn drill(m: &mut Builder, a: (f64, f64), b: (f64, f64), ground: &dyn Fn(f64, f64) -> f64) {
+    let len = (b.0 - a.0).hypot(b.1 - a.1);
+    let pieces = (len / PIECE_M).ceil().max(1.0) as usize;
+    let (nx, nz) = (-(b.1 - a.1) / len * DRILL_M / 2.0, (b.0 - a.0) / len * DRILL_M / 2.0);
+    let corner = |k: usize, s: f64| {
+        let f = k as f64 / pieces as f64;
+        let (x, z) = (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f);
+        V3(x + nx * s, ground(x, z) + SOIL_LIFT + 0.16, z + nz * s)
+    };
+    let uv = |um: f64, vm: f64| strip_uv("detail", um, vm).map(f64::from);
+    let along = len / pieces as f64;
+    for k in 0..pieces {
+        let pts = [corner(k, -1.0), corner(k, 1.0), corner(k + 1, 1.0), corner(k + 1, -1.0)];
+        let mut n = pts[1].plus(pts[0], -1.0).cross(pts[3].plus(pts[0], -1.0)).norm();
+        if n.1 < 0.0 {
+            n = n.neg();
+        }
+        m.fan(&pts, &[uv(0.0, 0.0), uv(DRILL_M, 0.0), uv(DRILL_M, along), uv(0.0, along)], n);
+    }
+}
+
 /// The soil sheet over the polygon as rings of triangles from its middle outwards, so it can follow the ground.
 fn soil(m: &mut Builder, pts: &[(f64, f64)], ground: &dyn Fn(f64, f64) -> f64) {
     let reach = pts.iter().map(|p| p.0.hypot(p.1)).fold(0.0, f64::max);
@@ -127,7 +232,9 @@ fn soil(m: &mut Builder, pts: &[(f64, f64)], ground: &dyn Fn(f64, f64) -> f64) {
         let flip = b.plus(a, -1.0).cross(c.plus(a, -1.0)).1 < 0.0;
         let (b, c) = if flip { (c, b) } else { (b, c) };
         let n = b.plus(a, -1.0).cross(c.plus(a, -1.0)).norm();
-        face(m, a, b, c, n, "soil");
+        // Every triangle lays the texture the same way round, or the rings show up as circles in it.
+        let east = V3(1.0, 0.0, 0.0).plus(n, -n.0).norm();
+        m.poly(&[a, b, c], east, n.cross(east), "soil");
     };
     for i in 0..boundary.len() {
         up(V3(0.0, ground(0.0, 0.0) + SOIL_LIFT, 0.0), at(1, i), at(1, i + 1));
@@ -196,11 +303,20 @@ pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u
                 m.tint = Some(RIDGE);
                 row_strip(&mut m, at(t0 - 0.4), at(t1 + 0.4), sp.gap * 0.85, 0.15, SOIL_LIFT, ground, "soil");
                 m.tint = Some(tint);
-                if sp.step == 0.0 || detail >= 1 {
+                if crop == "Seeded" {
+                    drill(&mut m, at(t0), at(t1), ground);
+                } else if detail >= 2 || (detail == 1 && sp.step == 0.0) {
                     let w = sp.gap * 0.4;
                     let hgt = if sp.step == 0.0 { sp.height } else { sp.height * 0.7 } + 0.12;
                     row_strip(&mut m, at(t0), at(t1), w, hgt, SOIL_LIFT, ground, tex);
                 } else {
+                    // Close up, wheat and rape are tufts of stalks over a lower solid strip.
+                    let step = if sp.step == 0.0 {
+                        row_strip(&mut m, at(t0), at(t1), sp.gap * 0.35, sp.height * 0.35 + 0.12, SOIL_LIFT, ground, tex);
+                        0.35
+                    } else {
+                        sp.step
+                    };
                     let mut t = t0;
                     while t <= t1 {
                         let (x, z) = at(t);
@@ -208,18 +324,22 @@ pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u
                         let g = ground(x, z) + SOIL_LIFT + 0.12;
                         let p = V3(x, g, z);
                         let k = 0.85 + rng.next() * 0.3;
-                        match crop {
-                            "Maize" => cone(&mut m, p, 0.2, sp.height * k, 4, ((rng.next() - 0.5) * 0.2, (rng.next() - 0.5) * 0.2), tex),
-                            "Potatoes" => cone(&mut m, p, 0.24, sp.height * k, 5, (0.0, 0.0), tex),
-                            "Cabbages" => cone(&mut m, p, 0.26, sp.height * k, 6, (0.0, 0.0), tex),
-                            _ => {
-                                cone(&mut m, p, 0.05, sp.height * k, 4, (0.0, 0.0), tex);
-                                m.tint = Some([0.95, 0.75, 0.10]);
-                                cone(&mut m, V3(x, g + sp.height * k, z), 0.24, 0.1, 6, (0.0, 0.0), tex);
-                                m.tint = Some(tint);
+                        if detail == 0 {
+                            plant(&mut m, crop, p, sp.height * k, tint, &mut rng, tex);
+                        } else {
+                            match crop {
+                                "Maize" => cone(&mut m, p, 0.2, sp.height * k, 4, ((rng.next() - 0.5) * 0.2, (rng.next() - 0.5) * 0.2), tex),
+                                "Potatoes" => cone(&mut m, p, 0.24, sp.height * k, 5, (0.0, 0.0), tex),
+                                "Cabbages" => cone(&mut m, p, 0.26, sp.height * k, 6, (0.0, 0.0), tex),
+                                _ => {
+                                    cone(&mut m, p, 0.05, sp.height * k, 4, (0.0, 0.0), tex);
+                                    m.tint = Some([0.95, 0.75, 0.10]);
+                                    cone(&mut m, V3(x, g + sp.height * k, z), 0.24, 0.1, 6, (0.0, 0.0), tex);
+                                    m.tint = Some(tint);
+                                }
                             }
                         }
-                        t += sp.step;
+                        t += step;
                     }
                 }
             }
@@ -227,6 +347,21 @@ pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u
         i += 1;
     }
     Some(m.finish())
+}
+
+/// The mesh the game draws: full detail with the coarser levels appended, and each of those as (first vertex, vertex count, error in metres).
+pub fn build_with_lods(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, ground: &dyn Fn(f64, f64) -> f64) -> Option<(Mesh, Vec<(usize, usize, f64)>)> {
+    let mut mesh = build(crop, seed, pts, rows_deg, 0, ground)?;
+    let mut lods = vec![];
+    for (d, e) in LOD_ERRORS_M.iter().enumerate() {
+        let m = build(crop, seed, pts, rows_deg, d as u8 + 1, ground)?;
+        lods.push((mesh.pos.len() / 3, m.pos.len() / 3, *e));
+        mesh.pos.extend(m.pos);
+        mesh.nrm.extend(m.nrm);
+        mesh.uv.extend(m.uv);
+        mesh.col.extend(m.col);
+    }
+    Some((mesh, lods))
 }
 
 #[cfg(test)]
@@ -261,6 +396,19 @@ mod tests {
     }
 
     #[test]
+    fn seed_drills_sample_only_below_the_cut_outs() {
+        use crate::buildings::STRIP_M;
+        let skew = [(0.0, 0.0), (40.0, 6.0), (33.0, 31.0), (-5.0, 22.0)];
+        let (bottom, top) = (strip_uv("detail", 0.0, 0.0)[1], strip_uv("detail", 0.0, STRIP_M - 80.0 / 32.0)[1]);
+        let m = build("Seeded", 1, &skew, 30.0, 0, &FLAT).unwrap();
+        for uv in m.uv.chunks(2) {
+            let soil = strip_uv("soil", 0.0, 0.0)[1];
+            // The detail strip lies above the soil strip in the atlas, so a larger v than soil's whole strip.
+            assert!(uv[1] <= strip_uv("soil", 0.0, STRIP_M)[1].max(soil) + 1e-5 || (uv[1] >= bottom.min(top) - 1e-5 && uv[1] <= bottom.max(top) + 1e-5), "{}", uv[1]);
+        }
+    }
+
+    #[test]
     fn rows_run_along_the_given_direction() {
         let rows = |deg: f64| {
             let m = build("Wheat", 1, &SQUARE, deg, 2, &FLAT).unwrap();
@@ -280,9 +428,9 @@ mod tests {
 
     #[test]
     fn coarser_detail_has_fewer_triangles() {
-        for c in ["Maize", "Cabbages", "Sunflowers", "Potatoes"] {
-            let full = build(c, 1, &SQUARE, 10.0, 0, &FLAT).unwrap().tris();
-            assert!(build(c, 1, &SQUARE, 10.0, 1, &FLAT).unwrap().tris() < full, "{c}");
+        for c in &CROPS[..6] {
+            let tris = |detail| build(c, 1, &SQUARE, 10.0, detail, &FLAT).unwrap().tris();
+            assert!(tris(2) <= tris(1) && tris(1) < tris(0), "{c}");
         }
     }
 

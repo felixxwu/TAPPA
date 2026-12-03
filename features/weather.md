@@ -94,7 +94,9 @@ beside the view and starts it.
   physics tick (`_physics_process`), since `GameConfig.weather` changes grip and wind; only
   the fade (`_step`) runs per frame in `_process`.
 - **Rain is snow in the snow biome.** `LevelWeather.resolve` swaps `rain` for `snow` while
-  `LevelStreamer.snow_at` under the car is above `SNOW_AT`.
+  `LevelStreamer.snow_at` under the car is above `SNOW_AT`. In the Rust game `rain` is no longer
+  in `level_weather_pool` (`config/game.toml`; storm covers it), and it is `storm` that turns to snow in the snow
+  biome instead (`weather::resolve`).
 - **Showing a condition** (`LevelWeather._show`) calls `LevelView.apply_weather`, which seats
   `GameConfig.weather`, pushes `WindSway`, and rebuilds the camera's particle field from the
   entry's `particles` / `particle_count` / `wind_dir` / `particle_speed`

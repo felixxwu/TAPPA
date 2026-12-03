@@ -335,7 +335,7 @@ pub fn paint_picture(data: &MapData, disc: Option<&Discovery>, cfg: &MinimapCfg,
             p.disc(w[1], ROUTE_PX * ui / 2.0, [ROUTE[0], ROUTE[1], ROUTE[2]]);
         }
     }
-    let known = |q: V| disc.map_or(true, |d| d.shown(q) > 0.0);
+    let known = |q: V| cfg.marks && disc.map_or(true, |d| d.shown(q) > 0.0);
     for &t in data.teleports.iter().filter(|&&q| known(q)) {
         let (c, r) = (p.to_px(t), 8.0 * ui);
         p.polygon(&[[c[0], c[1] - r], [c[0] + r, c[1]], [c[0], c[1] + r], [c[0] - r, c[1]]], [ui::theme::GOLD[0], ui::theme::GOLD[1], ui::theme::GOLD[2]], 1.0);
@@ -347,8 +347,8 @@ pub fn paint_picture(data: &MapData, disc: Option<&Discovery>, cfg: &MinimapCfg,
     p.pix
 }
 
-/// The round heading-up image, `d` pixels square (RGBA bytes): the picture scrolled, turned and tilted, cut to a circle with its black rim and the car's arrow.
-pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize) -> Vec<u8> {
+/// The round heading-up image, `d` pixels square (RGBA bytes): the picture scrolled, turned and tilted, cut to a circle with its black rim and the car's arrow, pointing `arrow` on the image (up is [0, -1]).
+pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize, arrow: V) -> Vec<u8> {
     let px = cfg.texture_px as usize;
     let near = cfg.tilt;
     let (c, s) = (frame.turn.cos(), frame.turn.sin());
@@ -389,7 +389,7 @@ pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize) -> Vec<
         }
     }
     let df = d as f32;
-    let tri = car_arrow([(df * 0.5).round(), (df * cfg.car_y).round()], [0.0, -1.0], df);
+    let tri = car_arrow([(df * 0.5).round(), (df * cfg.car_y).round()], arrow, df);
     for y in 0..d {
         for x in 0..d {
             let q = [x as f32 + 0.5, y as f32 + 0.5];
@@ -430,7 +430,7 @@ pub(super) mod tests {
         let cfg = MinimapCfg::default();
         let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
         let pic = paint_picture(&blank(), None, &cfg, &frame, [0.0, 0.0], 216.0, &[]);
-        let img = warp(&pic, &cfg, &frame, 216);
+        let img = warp(&pic, &cfg, &frame, 216, [0.0, -1.0]);
         assert_eq!(img[3], 0, "corner is outside the circle");
         let row = (216.0 * cfg.car_y) as usize - 20;
         let o = (row * 216 + 108) * 4;
@@ -439,6 +439,11 @@ pub(super) mod tests {
 
     #[test]
     fn the_car_arrow_points_where_the_car_faces() {
+        use crate::hud::minimap::on_map;
+        let turn = Minimap::default().refresh(&MinimapCfg::default(), [0.0, 0.0], [1.0, 0.0], false).turn;
+        let (ahead, right) = (on_map([1.0, 0.0], turn), on_map([0.0, 1.0], turn));
+        assert!(ahead[0].abs() < 1e-5 && (ahead[1] + 1.0).abs() < 1e-5, "along the camera is up");
+        assert!((right[0] - 1.0).abs() < 1e-5 && right[1].abs() < 1e-5, "south of an eastward camera is right");
         for fwd in [[0.0, -1.0], [1.0, 0.0], [-0.6, 0.8]] {
             let [tip, a, b] = car_arrow([50.0, 60.0], fwd, 200.0);
             let tail = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];

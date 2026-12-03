@@ -174,6 +174,8 @@ pub fn damage_config_from_json(c: &Value) -> DamageConfig {
         damage_rev_limit_min_fraction: num(c, "damage_rev_limit_min_fraction"),
         damage_wheel_toe_gain: num(c, "damage_wheel_toe_gain"),
         damage_wheel_toe_max: num(c, "damage_wheel_toe_max"),
+        damage_damper_wear_gain: c["damage_damper_wear_gain"].as_f64().unwrap_or(0.0),
+        damage_damper_wear_max: c["damage_damper_wear_max"].as_f64().unwrap_or(0.0),
     }
 }
 
@@ -265,6 +267,12 @@ impl Car {
         let id = gw.add_dynamic(&shape, pos, rot, BodySpec { mass, ..BodySpec::default() }, DynamicRules { angular_damp: ANGULAR_DAMP, ..DynamicRules::default() });
 
         let wheels = setup["wheels"].as_array().unwrap();
+        // A car with a damping ratio gets its dampers worked out from its springs, rebound 1.5 times compression.
+        let ratio = config["damping_ratio"].as_f64().unwrap_or(0.0);
+        let damping = |p: &Value, k: &str, share: f64| match p["suspension_stiffness"].as_f64() {
+            Some(rate) if ratio > 0.0 => (ratio * share * rate.sqrt()) as f32,
+            _ => p[k].as_f64().unwrap() as f32,
+        };
         let params: Vec<WheelParams> = wheels
             .iter()
             .map(|w| {
@@ -277,9 +285,11 @@ impl Car {
                     rest_length: f("wheel_rest_length"),
                     travel: f("suspension_travel"),
                     stiffness: f("suspension_stiffness"),
-                    damping_compression: f("damping_compression"),
-                    damping_relaxation: f("damping_relaxation"),
+                    damping_compression: damping(&w["props"], "damping_compression", 0.8),
+                    damping_relaxation: damping(&w["props"], "damping_relaxation", 1.2),
                     max_force: f("suspension_max_force"),
+                    bump_start: config["bump_stop_start"].as_f64().unwrap_or(0.0) as f32,
+                    bump_rate: config["bump_stop_rate"].as_f64().unwrap_or(0.0) as f32,
                     roll_influence: f("wheel_roll_influence"),
                     steers: p["use_as_steering"].as_bool().unwrap(),
                     traction: p["use_as_traction"].as_bool().unwrap(),
@@ -300,8 +310,8 @@ impl Car {
                     wheel_radius: f("wheel_radius"),
                     rest_length: f("wheel_rest_length"),
                     suspension_stiffness: f("suspension_stiffness"),
-                    damping_compression: f("damping_compression"),
-                    damping_relaxation: f("damping_relaxation"),
+                    damping_compression: p.damping_compression as f64,
+                    damping_relaxation: p.damping_relaxation as f64,
                 }
             })
             .collect();
@@ -661,6 +671,7 @@ impl Car {
             let toe = WHEEL_NAMES.iter().position(|n| *n == p.name).map_or(0.0, |i| self.damage.wheel_toe[i]);
             let base = if p.traction { 0.0 } else { self.steering };
             w.steering = (base + toe) as f32;
+            w.damper_wear = WHEEL_NAMES.iter().position(|n| *n == p.name).map_or(0.0, |i| self.damage.damper_wear[i]) as f32;
         }
     }
 
@@ -845,6 +856,7 @@ impl Car {
                 "_gave_up": d.gave_up, "cooling_broken": d.cooling_broken, "engine_temp": d.engine_temp, "hp": d.hp,
                 "invulnerable": d.invulnerable, "max_hp": d.max_hp, "rng_state": d.rng_state as i64, "thermal": d.thermal,
                 "wheel_toe": toe,
+                "damper_wear": d.damper_wear,
             },
         })
     }

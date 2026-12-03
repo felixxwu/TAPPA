@@ -274,6 +274,11 @@ block ⇒ no wind").
 
 ## Suspension
 
+**Rust: dampers by era and bump stops.** `damping_ratio` in `config/catalogue/cars.json` (old cars low, modern high) replaces the
+recorded dampers in `Car::spawn`: ratio x √rate, x0.8 compression and x1.2 rebound. `bump_stop_start` / `bump_stop_rate` add a
+squared push near full compression (`vehicle.rs` `bump_force`). Rust's `hidden_bump_travel` only affects drawing: the car setup
+dumps already include 0.15 m of it. The next paragraph describes Godot.
+
 Springs configured from `suspension_stiffness` / `suspension_travel`. Damping is
 derived in `GameConfig`: compression = √rate (critically damped), rebound =
 1.5× compression. Per-wheel normal force is computed in

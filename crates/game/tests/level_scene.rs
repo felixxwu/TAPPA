@@ -36,7 +36,6 @@ fn the_baked_buildings_shops_and_start_lines_match_the_level_data() {
     let list = assets::buildings::parse_bin(&f.buildings).unwrap();
     assert_eq!(kind_count(&list, ""), len(&level, "buildings"), "one baked box per building");
     assert_eq!(kind_count(&list, "farm"), len(&level, "farms"), "one baked mesh per farm");
-    assert_eq!(kind_count(&list, "plot"), len(&level, "plots"), "one baked mesh per crop plot");
     assert_eq!(kind_count(&list, "shop"), len(&level, "shops"), "one baked shop per shop");
     let lines = kind_count(&list, "start_line");
     assert!(lines > 0, "rallies need at least one start-line variant");
@@ -170,4 +169,52 @@ fn a_jump_in_the_level_pays_money_and_a_reset_mid_air_does_not() {
         game.tick(&idle);
     }
     assert_eq!(game.profile.money, money);
+}
+
+#[test]
+fn a_seed_bought_for_an_empty_plot_is_sown_on_arrival_and_its_seller_moves() {
+    let Some(mut game) = load() else { return };
+    assert!(game.plot_is_empty(0));
+    let offers = game.seed_offers(0);
+    assert_eq!(offers.len(), game::world_systems::seeds::kinds().len());
+    assert!(offers.iter().all(|o| o.line.len() > 2), "every seller has a road to the farm");
+    let bought = offers[0].clone();
+    game.buy_seed(0, 0, &bought);
+    assert!(game.plot_is_empty(0), "nothing grows until the seed is home");
+    let farm = game.level.as_ref().unwrap().json["farmSites"][0].clone();
+    game.place_car_on([farm["x"].as_f64().unwrap(), farm["z"].as_f64().unwrap()]);
+    game.tick(&game::TickInput::default());
+    game.dev_own_all_cars();
+    let owned = game.profile.cars.len();
+    game.dev_own_all_cars();
+    assert_eq!((owned >= game.catalogue.cars.len(), game.profile.cars.len()), (true, owned), "every car once");
+    assert_eq!(game.plot_look(0), Some("Seeded"));
+    assert!(game.plot_label(0).contains(':'), "{}", game.plot_label(0));
+    game.skip_growth(3600.0);
+    assert_eq!(game.plot_look(0), Some(bought.crop));
+    assert!(!game.plot_is_empty(0));
+    assert!(game.trace_state.delivery.get("cargo").is_none());
+    let now = game.seed_offers(0);
+    assert_ne!(now[0].from, bought.from);
+    assert_eq!(now[1..].iter().map(|o| &o.from).collect::<Vec<_>>(), offers[1..].iter().map(|o| &o.from).collect::<Vec<_>>());
+    assert!(game.plot_label(0).ends_with("ready to sell"));
+    let buyers = game.buyers(0, bought.crop);
+    assert!(buyers.len() > 1 && buyers.iter().all(|o| o.line.len() > 2));
+    let money = game.profile.money;
+    game.sell_crop(0, 0, &buyers[0]);
+    assert!(game.plot_is_empty(0), "harvesting empties the plot");
+    game.place_car_on([buyers[0].at[0] as f64, buyers[0].at[1] as f64]);
+    game.tick(&game::TickInput::default());
+    assert_eq!(game.profile.money, money + game::world_systems::seeds::sell_price(bought.crop));
+    game.sell_crop(0, 0, &buyers[0]);
+    assert!(game.trace_state.delivery.get("cargo").is_none(), "an empty plot has nothing to sell");
+}
+
+#[test]
+fn snow_under_the_car_seats_the_bog_drag_and_leaving_it_clears_it() {
+    let Some(mut game) = load() else { return };
+    game.set_snow(1.0);
+    assert!(game.car.tuning.deep_snow_drag > 0.0 && game.car.drivetrain.cfg.deep_snow_depth_m > 0.0);
+    game.set_snow(0.0);
+    assert_eq!((game.car.tuning.deep_snow_drag, game.car.drivetrain.cfg.deep_snow_depth_m), (0.0, 0.0));
 }

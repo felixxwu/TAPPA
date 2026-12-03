@@ -704,6 +704,7 @@ impl App for Player {
                 play.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), now / 1000.0);
             }
         }
+        play.game.now_s = platform::unix_s();
         if let Some(eye) = gfx.shell.photo_eye(&play.game, gfx.world.clip) {
             gfx.world.eye = eye;
         }

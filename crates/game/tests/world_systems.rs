@@ -22,8 +22,8 @@ fn draw_is_deterministic_never_repeats_and_starts_at_first() {
 
 #[test]
 fn rain_turns_to_snow_only_in_the_snow_biome() {
-    assert_eq!(weather::resolve("rain", 1.0), "snow");
-    assert_eq!(weather::resolve("rain", 0.0), "rain");
+    assert_eq!(weather::resolve("storm", 1.0), "snow");
+    assert_eq!(weather::resolve("storm", 0.0), "storm");
     assert_eq!(weather::resolve("fog", 1.0), "fog");
 }
 
