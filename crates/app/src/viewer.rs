@@ -1183,6 +1183,11 @@ impl World {
         self.renderer.set_beam(foot);
     }
 
+    /// Outlines a crop plot with a glowing band (empty hides it).
+    pub fn set_highlight(&mut self, outline: &[[f32; 3]]) {
+        self.renderer.set_highlight(outline);
+    }
+
     /// Places the sat-nav arrow for the next frame (`None` hides it).
     pub fn set_arrow(&mut self, rows: Option<[f32; 12]>) {
         self.renderer.set_arrow(rows);

@@ -87,6 +87,42 @@ fn tube(sides: usize) -> Vec<PropVertex> {
     (0..sides).flat_map(|i| [at(i, 0.0), at(i + 1, 0.0), at(i + 1, BEAM_HEIGHT), at(i, 0.0), at(i + 1, BEAM_HEIGHT), at(i, BEAM_HEIGHT)]).collect()
 }
 
+const HIGHLIGHT_VERTS: usize = 6144;
+const HIGHLIGHT_GLOW: [f32; 3] = [0.55, 0.5, 0.15];
+/// How far the highlight band reaches in and out from the outline, in metres.
+const HIGHLIGHT_IN_M: f32 = 0.3;
+const HIGHLIGHT_OUT_M: f32 = 1.0;
+
+/// A band hugging a closed outline, mostly outside it, as triangles of glow.
+fn ribbon(p: &[[f32; 3]]) -> Vec<PropVertex> {
+    let n = p.len().min(HIGHLIGHT_VERTS / 6);
+    if n < 3 {
+        return Vec::new();
+    }
+    let p = &p[..n];
+    let area: f32 = (0..n).map(|i| p[i][0] * p[(i + 1) % n][2] - p[(i + 1) % n][0] * p[i][2]).sum();
+    let side = if area > 0.0 { 1.0 } else { -1.0 };
+    let out = |i: usize| {
+        let (a, b) = (p[i], p[(i + 1) % n]);
+        let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+        let l = dx.hypot(dz).max(1e-6);
+        (side * dz / l, -side * dx / l)
+    };
+    let edge = |i: usize, d: f32| {
+        let (a, b) = (out((i + n - 1) % n), out(i));
+        let (x, z) = (a.0 + b.0, a.1 + b.1);
+        let l = x.hypot(z).max(1e-6);
+        vertex(Vec3::new(p[i][0] + x / l * d, p[i][1], p[i][2] + z / l * d), [0.0; 2], HIGHLIGHT_GLOW)
+    };
+    (0..n)
+        .flat_map(|i| {
+            let j = (i + 1) % n;
+            let (ai, ao, bi, bo) = (edge(i, -HIGHLIGHT_IN_M), edge(i, HIGHLIGHT_OUT_M), edge(j, -HIGHLIGHT_IN_M), edge(j, HIGHLIGHT_OUT_M));
+            [ai, ao, bo, ai, bo, bi]
+        })
+        .collect()
+}
+
 /// Appends the box-filtered mip chain after the base level, as Image.generate_mipmaps.
 fn with_mips(name: &str, w: usize, h: usize, base: Vec<u8>) -> Texture {
     let mut all = base.clone();
@@ -149,6 +185,8 @@ pub struct Props {
     pipeline: wgpu::RenderPipeline,
     beam_pipeline: wgpu::RenderPipeline,
     beam: usize,
+    highlight: usize,
+    highlighted: Vec<[f32; 3]>,
     frame: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
     surfaces: Vec<wgpu::BindGroup>,
@@ -312,6 +350,8 @@ impl Props {
         // 24 sides near, 8 once their 1.5 m × (1 − cos(π/8)) = 11 cm error is under a pixel.
         let beam = source.meshes.len() + source.beacons.len() + source.crowd.len() + arrow.is_some() as usize + source.stock.len();
         make(&tube(24), Surface::Plain, None, Vec::new(), true, &[(0.114, tube(8))]);
+        let highlight = beam + 1;
+        make(&vec![PropVertex::default(); HIGHLIGHT_VERTS], Surface::Plain, None, Vec::new(), true, &[]);
         for (d, m) in draws[stock_first..].iter_mut().zip(&source.stock) {
             if let Some(a) = m.atlas {
                 d.surface = SURFACES.len() + a;
@@ -323,6 +363,7 @@ impl Props {
                 Some(Surface::Net) => "netting",
                 Some(_) => "fences + hedges",
                 None if i == beam => "nav beam",
+                None if i == highlight => "plot highlight",
                 None if Some(i) == arrow => "nav arrow",
                 None if i >= stock_first => "yard cars",
                 None if d.crowd => "spectators",
@@ -337,6 +378,8 @@ impl Props {
             pipeline,
             beam_pipeline,
             beam,
+            highlight,
+            highlighted: Vec::new(),
             frame,
             frame_bg,
             surfaces,
@@ -414,7 +457,7 @@ impl Props {
 
     /// Poses the crowd: `rows[model]` holds one 12-float affine row set per person of that model.
     pub fn set_crowd(&mut self, queue: &wgpu::Queue, rows: &[Vec<f32>]) {
-        for (d, rows) in self.draws.iter_mut().enumerate().filter(|(i, d)| d.crowd && Some(*i) != self.arrow && *i != self.beam).map(|(_, d)| d).zip(rows) {
+        for (d, rows) in self.draws.iter_mut().enumerate().filter(|(i, d)| d.crowd && Some(*i) != self.arrow && *i != self.beam && *i != self.highlight).map(|(_, d)| d).zip(rows) {
             let n = (rows.len() / 12).min(CROWD_CAPACITY);
             d.instance_count = n as u32;
             d.people = rows[..n * 12].chunks_exact(12).map(|r| Vec3::new(r[3], r[7], r[11])).collect();
@@ -450,24 +493,41 @@ impl Props {
         }
     }
 
+    /// Draws a glowing band round a crop plot's `outline` (points on the ground), or hides it when empty.
+    pub fn set_highlight(&mut self, queue: &wgpu::Queue, outline: &[[f32; 3]]) {
+        if self.highlighted == outline {
+            return;
+        }
+        self.highlighted = outline.to_vec();
+        let v = ribbon(outline);
+        let d = &mut self.draws[self.highlight];
+        d.range = 0..v.len() as u32;
+        d.instance_count = !v.is_empty() as u32;
+        if !v.is_empty() {
+            queue.write_buffer(&d.vertices, 0, cast_slice(&v));
+        }
+    }
+
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.frame_bg, &[]);
         for (surface, bind_group) in self.surfaces.iter().enumerate() {
             pass.set_bind_group(1, bind_group, &[]);
-            for (d, _) in self.draws.iter().zip(&self.visible).enumerate().filter(|(i, (d, show))| *i != self.beam && **show && d.surface == surface).map(|(_, x)| x) {
+            for (d, _) in self.draws.iter().zip(&self.visible).enumerate().filter(|(i, (d, show))| *i != self.beam && *i != self.highlight && **show && d.surface == surface).map(|(_, x)| x) {
                 pass.set_vertex_buffer(0, d.vertices.slice(..));
                 pass.set_vertex_buffer(1, d.instances.slice(..));
                 pass.draw(d.range.clone(), 0..d.instance_count);
             }
         }
-        if self.visible[self.beam] {
-            let d = &self.draws[self.beam];
-            pass.set_pipeline(&self.beam_pipeline);
-            pass.set_bind_group(1, &self.surfaces[Surface::Plain as usize], &[]);
-            pass.set_vertex_buffer(0, d.vertices.slice(..));
-            pass.set_vertex_buffer(1, d.instances.slice(..));
-            pass.draw(d.range.clone(), 0..d.instance_count);
+        pass.set_pipeline(&self.beam_pipeline);
+        pass.set_bind_group(1, &self.surfaces[Surface::Plain as usize], &[]);
+        for i in [self.beam, self.highlight] {
+            if self.visible[i] {
+                let d = &self.draws[i];
+                pass.set_vertex_buffer(0, d.vertices.slice(..));
+                pass.set_vertex_buffer(1, d.instances.slice(..));
+                pass.draw(d.range.clone(), 0..d.instance_count);
+            }
         }
     }
 

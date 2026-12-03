@@ -4,7 +4,8 @@
 use crate::buildings::{Builder, V3};
 use crate::{Mesh, Rng};
 
-pub const CROPS: [&str; 6] = ["Wheat", "Maize", "Potatoes", "Cabbages", "Sunflowers", "Oilseed rape"];
+/// "Empty" is bare tilled soil, no rows.
+pub const CROPS: [&str; 7] = ["Wheat", "Maize", "Potatoes", "Cabbages", "Sunflowers", "Oilseed rape", "Empty"];
 
 /// Largest error against full detail, in metres, of detail levels 1 and 2.
 /// Level 1 replaces single plants by a solid strip per row (~0.3 m, so from 170 m at 65 degrees); level 2 drops the rows' colour variation and gaps (~0.75 m, from 420 m).
@@ -47,6 +48,7 @@ fn spec(crop: &str) -> Option<Spec> {
         "Cabbages" => Spec { gap: 1.0, step: 0.6, height: 0.3, colour: [0.50, 0.68, 0.38] },
         "Sunflowers" => Spec { gap: 1.1, step: 0.5, height: 1.8, colour: [0.28, 0.48, 0.15] },
         "Oilseed rape" => Spec { gap: 0.8, step: 0.0, height: 1.0, colour: [0.95, 0.84, 0.14] },
+        "Empty" => Spec { gap: 1.0, step: 0.0, height: 0.0, colour: SOIL },
         _ => return None,
     })
 }
@@ -172,6 +174,9 @@ pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u
     let mut m = Builder::default();
     m.tint = Some(SOIL);
     soil(&mut m, &pts, ground);
+    if crop == "Empty" {
+        return Some(m.finish());
+    }
     let tex = texture(crop);
 
     let across: Vec<f64> = pts.iter().map(|p| p.0 * n.0 + p.1 * n.1).collect();

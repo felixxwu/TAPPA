@@ -43,6 +43,101 @@ fn blend(a: &Pose, b: &Pose, w: f32) -> Pose {
     (look(-z, a.0.origin.lerp(b.0.origin, w)), a.1 + (b.1 - a.1) * w)
 }
 
+/// A farm's crop plots as ground polygons (x, z), and the one the player has picked.
+#[derive(Default)]
+pub struct Plots {
+    pub polys: Vec<Vec<(f64, f64)>>,
+    pub sel: Option<usize>,
+}
+
+impl Plots {
+    /// The plots of farm `farm` in the level save's `plots`, with the first picked.
+    pub fn from_json(json: &Value, farm: &Value) -> Plots {
+        let polys: Vec<Vec<(f64, f64)>> = json["plots"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p["farm"] == *farm)
+            .filter_map(|p| p["pts"].as_array()?.iter().map(|q| Some((q["x"].as_f64()?, q["z"].as_f64()?))).collect())
+            .collect();
+        Plots { sel: (!polys.is_empty()).then_some(0), polys }
+    }
+
+    fn centre(&self, i: usize) -> (f64, f64) {
+        let n = self.polys[i].len() as f64;
+        (self.polys[i].iter().map(|p| p.0).sum::<f64>() / n, self.polys[i].iter().map(|p| p.1).sum::<f64>() / n)
+    }
+
+    /// The plot whose polygon holds the ground point (x, z).
+    pub fn at(&self, x: f64, z: f64) -> Option<usize> {
+        self.polys.iter().position(|poly| {
+            let mut inside = false;
+            for (i, a) in poly.iter().enumerate() {
+                let b = poly[(i + 1) % poly.len()];
+                if (a.1 > z) != (b.1 > z) && x < a.0 + (z - a.1) / (b.1 - a.1) * (b.0 - a.0) {
+                    inside = !inside;
+                }
+            }
+            inside
+        })
+    }
+
+    /// Picks the nearest plot lying within 60 degrees of the ground direction (dx, dz) from the picked one; stays put if none does.
+    pub fn step(&mut self, dx: f64, dz: f64) {
+        let Some(from) = self.sel else {
+            self.sel = (!self.polys.is_empty()).then_some(0);
+            return;
+        };
+        let (c, len) = (self.centre(from), dx.hypot(dz).max(1e-9));
+        let best = (0..self.polys.len())
+            .filter(|&j| j != from)
+            .filter_map(|j| {
+                let k = self.centre(j);
+                let (vx, vz) = (k.0 - c.0, k.1 - c.1);
+                let d = vx.hypot(vz).max(1e-9);
+                ((vx * dx + vz * dz) / (d * len) > 0.5).then_some((d, j))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, j)) = best {
+            self.sel = Some(j);
+        }
+    }
+
+    /// The picked plot's edge as points `lift` metres over the ground, at most `spacing` apart.
+    pub fn outline(&self, ground: &dyn Fn(f64, f64) -> f64, spacing: f64, lift: f64) -> Vec<[f32; 3]> {
+        let Some(poly) = self.sel.map(|i| &self.polys[i]) else { return Vec::new() };
+        let mut out = Vec::new();
+        for (i, a) in poly.iter().enumerate() {
+            let b = poly[(i + 1) % poly.len()];
+            let n = ((b.0 - a.0).hypot(b.1 - a.1) / spacing).ceil().max(1.0) as usize;
+            for k in 0..n {
+                let t = k as f64 / n as f64;
+                let (x, z) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+                out.push([x as f32, (ground(x, z) + lift) as f32, z as f32]);
+            }
+        }
+        out
+    }
+}
+
+/// Where the camera ray through screen point `ndc` (x right, y up, both -1..1) meets the ground, or `None` if it points skyward.
+pub fn ground_hit(eye: &Pose, ndc: (f32, f32), aspect: f32, ground: &dyn Fn(f64, f64) -> f64) -> Option<(f64, f64)> {
+    let (t, fov) = eye;
+    let h = (fov.to_radians() * 0.5).tan();
+    let dir = t.basis.column(0) * (ndc.0 * h * aspect) + t.basis.column(1) * (ndc.1 * h) - t.basis.column(2);
+    if dir.y >= -1e-4 {
+        return None;
+    }
+    let mut y = ground(t.origin.x as f64, t.origin.z as f64);
+    let mut hit = (0.0, 0.0);
+    for _ in 0..3 {
+        let k = (y as f32 - t.origin.y) / dir.y;
+        hit = ((t.origin.x + dir.x * k) as f64, (t.origin.z + dir.z * k) as f64);
+        y = ground(hit.0, hit.1);
+    }
+    Some(hit)
+}
+
 /// The camera gliding from where it is to a farm's view, and back to the driving camera.
 pub struct Flight {
     from: Pose,
@@ -100,6 +195,45 @@ mod tests {
         assert!((t.origin.y - 35.0).abs() < 1e-4 && (t.origin.x - 10.0).abs() < 1e-4 && (t.origin.z - 20.0).abs() < 1e-4);
         let forward = -t.basis.column(2);
         assert!(forward.x > 0.5 && forward.y < -0.5 && forward.z.abs() < 1e-4, "east and down: {forward:?}");
+    }
+
+    fn two_plots() -> Plots {
+        let sq = |x: f64| vec![(x, 0.0), (x + 10.0, 0.0), (x + 10.0, 10.0), (x, 10.0)];
+        Plots { polys: vec![sq(0.0), sq(30.0)], sel: Some(0) }
+    }
+
+    #[test]
+    fn points_pick_the_plot_they_are_in() {
+        let p = two_plots();
+        assert_eq!((p.at(5.0, 5.0), p.at(35.0, 5.0), p.at(20.0, 5.0)), (Some(0), Some(1), None));
+    }
+
+    #[test]
+    fn stepping_moves_to_the_plot_in_that_direction_and_stays_when_there_is_none() {
+        let mut p = two_plots();
+        p.step(0.0, -1.0);
+        assert_eq!(p.sel, Some(0));
+        p.step(1.0, 0.0);
+        assert_eq!(p.sel, Some(1));
+        p.step(1.0, 0.0);
+        assert_eq!(p.sel, Some(1));
+        p.step(-1.0, 0.0);
+        assert_eq!(p.sel, Some(0));
+    }
+
+    #[test]
+    fn the_outline_follows_the_ground_and_closes_the_polygon() {
+        let o = two_plots().outline(&|x, _| x, 2.0, 0.5);
+        assert!(o.len() >= 20 && o.iter().all(|p| (p[1] - (p[0] + 0.5)).abs() < 1e-4));
+    }
+
+    #[test]
+    fn a_camera_looking_straight_down_hits_the_ground_under_the_screen_centre() {
+        let eye = (look(Vec3::new(0.0, -1.0, 0.0), Vec3::new(3.0, 50.0, 4.0)), 60.0);
+        let hit = ground_hit(&eye, (0.0, 0.0), 1.5, &|_, _| 0.0).unwrap();
+        assert!((hit.0 - 3.0).abs() < 1e-3 && (hit.1 - 4.0).abs() < 1e-3);
+        let sky = (look(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 5.0, 0.0)), 60.0);
+        assert!(ground_hit(&sky, (0.0, 0.0), 1.5, &|_, _| 0.0).is_none());
     }
 
     #[test]

@@ -11,7 +11,7 @@ use game::pages::deliveries;
 use game::pages::npc_dialogue::{self, Dialogue, DialoguePage};
 use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::menus::{caret_visible, Effect, Menus};
-use game::shell::farm_view::Flight;
+use game::shell::farm_view::{ground_hit, Flight, Plots};
 use game::shell::orbit::{IdleOrbit, Orbit};
 use game::shell::photo::{pad_move, PhotoCamera, PhotoParams, STICK_DEADZONE};
 use game::pages::store;
@@ -108,6 +108,8 @@ pub struct Shell {
     portrait_up: Option<&'static str>,
     intro_cam: Option<IntroCam>,
     farm_flight: Option<Flight>,
+    farm_plots: Plots,
+    farm_outline: Vec<[f32; 3]>,
     idle: IdleOrbit,
     shop: Option<OpenShop>,
     service: Option<usize>,
@@ -362,7 +364,7 @@ impl Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         let portraits = load_portraits(assets).await;
-        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), prompt: Default::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, farm_flight: None, idle: Default::default(), shop: None, service: None, previews: None })
+        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), prompt: Default::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, farm_flight: None, farm_plots: Plots::default(), farm_outline: Vec::new(), idle: Default::default(), shop: None, service: None, previews: None })
     }
 
     /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
@@ -436,6 +438,71 @@ impl Shell {
         self.live.as_ref()?.nav.beam
     }
 
+    /// The glowing outline of the crop plot picked in the farm view, as ground points (empty when none).
+    pub fn highlight(&self) -> &[[f32; 3]] {
+        &self.farm_outline
+    }
+
+    fn refresh_outline(&mut self, game: &Game) {
+        self.farm_outline = self.farm_plots.outline(&|x, z| game.ground_height(x, z), 2.0, 0.3);
+    }
+
+    /// The farm view's controls: the mouse or arrows / d-pad / stick pick a plot, Esc, Backspace or B leave, and a click or tap away from every plot leaves.
+    fn farm_input(&mut self, ev: &DeviceEvent, game: &Game) {
+        let now = platform::now_ms() / 1000.0;
+        let Some(v) = game.view() else { return };
+        let live = (v.transform, v.fov as f32);
+        let leave = matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Escape" || code == "Backspace")
+            || matches!(ev, DeviceEvent::PadButton { button: PadButton::East, pressed: true, .. });
+        let (pointer, click) = match ev {
+            DeviceEvent::MouseMove { x, y } => {
+                self.mouse = [*x, *y];
+                (Some(self.mouse), false)
+            }
+            DeviceEvent::MouseButton { button: Button::Left, pressed: true } => (Some(self.mouse), true),
+            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => (Some([*x, *y]), true),
+            _ => (None, false),
+        };
+        let mut done = leave;
+        if let (Some(p), Some(f)) = (pointer, &self.farm_flight) {
+            let l = self.logical(p);
+            let ndc = (l[0] / self.screen[0] * 2.0 - 1.0, 1.0 - l[1] / self.screen[1] * 2.0);
+            let (eye, _) = f.eye(&live, now);
+            let hit = ground_hit(&eye, ndc, self.screen[0] / self.screen[1], &|x, z| game.ground_height(x, z)).and_then(|(x, z)| self.farm_plots.at(x, z));
+            match hit {
+                Some(i) => self.farm_plots.sel = Some(i),
+                None => done |= click,
+            }
+        }
+        let (up, right) = match &self.farm_flight {
+            Some(f) => {
+                let t = f.eye(&live, now).0 .0;
+                let flat = |c: Vec3| (c.x as f64, c.z as f64);
+                (flat(t.basis.column(1)), flat(t.basis.column(0)))
+            }
+            None => return,
+        };
+        let stick = self.stick_action(ev);
+        let step = match stick.or_else(|| action(ev)) {
+            Some(Action::Up) => Some((up.0, up.1)),
+            Some(Action::Down) => Some((-up.0, -up.1)),
+            Some(Action::Left) => Some((-right.0, -right.1)),
+            Some(Action::Right) => Some(right),
+            _ => None,
+        };
+        if let Some((dx, dz)) = step {
+            self.farm_plots.step(dx, dz);
+        }
+        self.refresh_outline(game);
+        if done {
+            if let Some(f) = &mut self.farm_flight {
+                f.leave(&live, now);
+            }
+            self.farm_plots = Plots::default();
+            self.farm_outline.clear();
+        }
+    }
+
     /// Hands the menus the car being driven and the parts bought for it, for the Parts page.
     fn sync_parts(&mut self, game: &Game) {
         self.menus.set_parts(game::fitting::garage(game));
@@ -504,11 +571,7 @@ impl Shell {
             return;
         }
         if self.farm_flight.is_some() {
-            if dialogue_go(ev) {
-                if let (Some(f), Some(v)) = (&mut self.farm_flight, game.view()) {
-                    f.leave(&(v.transform, v.fov as f32), platform::now_ms() / 1000.0);
-                }
-            }
+            self.farm_input(ev, game);
             return;
         }
         if let Some(t) = &mut self.talk {
@@ -587,6 +650,8 @@ impl Shell {
             }
             if let Some(i) = game.farm_at() {
                 if let (Some(to), Some(v)) = (game.farm_camera(i), game.view()) {
+                    self.farm_plots = game.farm_plots(i);
+                    self.refresh_outline(game);
                     self.farm_flight = Some(Flight::start((v.transform, v.fov as f32), to, platform::now_ms() / 1000.0));
                     game.paused = true;
                 }
@@ -756,6 +821,8 @@ impl Shell {
         }
         if self.farm_flight.as_ref().is_some_and(|f| f.landed(platform::now_ms() / 1000.0)) {
             self.farm_flight = None;
+            self.farm_plots = Plots::default();
+            self.farm_outline.clear();
             game.paused = self.holds_pause();
         }
         game.paused |= self.talk.is_some();

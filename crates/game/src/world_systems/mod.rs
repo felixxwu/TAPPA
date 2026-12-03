@@ -147,6 +147,12 @@ impl Game {
         Some(cam.pose(self.ground_height(cam.x, cam.z)))
     }
 
+    /// The crop plots of farm site `i`, for picking one from its top-down view.
+    pub fn farm_plots(&self, i: usize) -> crate::shell::farm_view::Plots {
+        let Some(json) = self.level.as_ref().map(|l| &l.json) else { return Default::default() };
+        json["farmSites"].get(i).map(|s| crate::shell::farm_view::Plots::from_json(json, &s["farm"])).unwrap_or_default()
+    }
+
     /// The jobs still on offer at teleport point `i` as page rows.
     pub fn offered_rows(&mut self, i: usize) -> Vec<crate::pages::deliveries::Row> {
         crate::pages::deliveries::rows_at(self, i)

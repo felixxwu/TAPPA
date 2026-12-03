@@ -382,6 +382,13 @@ impl Renderer {
         }
     }
 
+    /// Draws a glowing band round the crop plot outlined by `outline` (ground points); empty hides it.
+    pub fn set_highlight(&mut self, outline: &[[f32; 3]]) {
+        if let Some(props) = &mut self.props {
+            props.set_highlight(&self.queue, outline);
+        }
+    }
+
     /// Adds the car to every frame; pose it through `car_mut`.
     pub fn set_car(&mut self, source: &CarSource) -> Result<(), String> {
         self.car = Some(Car::new(&self.device, &self.queue, source)?);

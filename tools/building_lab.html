@@ -21,7 +21,7 @@
 <div id="side">
   <label>Mode</label>
   <select id="mode"><option value="building">Single building</option><option value="farm">Whole farmstead</option><option value="plot">Crop plot</option></select>
-  <label>Detail (LOD, farm types)</label>
+  <label>Detail (LOD: farms, crop plots)</label>
   <select id="detail"><option value="0">0 (full)</option><option value="1">1</option><option value="2">2 (coarsest)</option></select>
   <label>Type</label>
   <select id="type"></select>
@@ -109,8 +109,9 @@ function regen() {
   $("plotOpts").hidden = !plot;
   if (plot) {
     const mesh = new THREE.Mesh(geometry(plotGeometry()), mat);
+    const lod = +$("detail").value;
     mesh.name = "plot"; group.add(mesh); group.position.set(0, 0, 0);
-    $("stats").textContent = `triangles   ${mesh.geometry.attributes.position.count / 3}\ndraw calls  1\ncrop        ${$("crop").value}`;
+    $("stats").textContent = `triangles   ${mesh.geometry.attributes.position.count / 3}\ndraw calls  1\ncrop        ${$("crop").value}\nLOD         ${lod}`;
     return;
   }
   if (farm) {
