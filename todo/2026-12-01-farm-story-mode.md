@@ -1,6 +1,6 @@
 # Farm story mode: grow crops, drive everything
 
-**Status:** brainstorm draft 2026-12-01, started: the starting farm is chosen (farm 2, "Home Farm" in `farmSites`), new players spawn there in the acty and the old new-player tutorial is gone (2026-12-03). **Target: the Rust game** (`crates/game`, `crates/render`), not Godot. Open questions at the bottom need the user's call
+**Status:** brainstorm draft 2026-12-01, started: the starting farm is chosen (farm 2, "Hafod Wen" in `farmSites`), new players spawn there in the acty and the old new-player tutorial is gone (2026-12-03). **Target: the Rust game** (`crates/game`, `crates/render`), not Godot. Open questions at the bottom need the user's call
 before any code.
 
 **Pitch:** a Stardew-style farming loop where every verb is a drive. You start with a small plot,
