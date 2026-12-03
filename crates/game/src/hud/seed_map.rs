@@ -89,7 +89,7 @@ impl SeedMap {
             }
         }
         let marks: Vec<V> = self.offers.iter().map(|o| o.at).chain([self.at]).collect();
-        let label = |o: &Offer| if self.selling { format!("{:.1} km", line_km(&o.line)) } else { format!("{} - {:.1} km", o.crop, line_km(&o.line)) };
+        let label = |o: &Offer| if self.selling { format!("{:.1} km - \u{a3}{}", line_km(&o.line), sell_price(o.crop)) } else { format!("{} - {:.1} km", o.crop, line_km(&o.line)) };
         let names: Vec<String> = self.offers.iter().map(label).chain([self.name.clone()]).collect();
         let anchors: Vec<V> = marks.iter().map(|&p| v.to_screen(p)).collect();
         for (i, &c) in anchors.iter().enumerate() {

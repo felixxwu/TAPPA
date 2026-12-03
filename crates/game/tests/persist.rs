@@ -42,6 +42,7 @@ fn money_cars_parts_and_deliveries_come_back_after_a_restart() {
     a.profile.cars.push(json!("car_x"));
     a.profile.parts = json!({"car_x": ["part_y"]});
     a.trace_state.done.push(json!("d1"));
+    a.trace_state.delivery = json!({"to": "somewhere", "cargo": "eggs", "cargo_hp": 60.0});
     p.frame(&mut a, 10.0);
     p.frame(&mut a, 12.0);
 
@@ -53,6 +54,7 @@ fn money_cars_parts_and_deliveries_come_back_after_a_restart() {
     assert!(b.profile.cars.contains(&json!("car_x")));
     assert_eq!(b.profile.parts, json!({"car_x": ["part_y"]}));
     assert_eq!(b.trace_state.done, vec![json!("d1")]);
+    assert_eq!(b.trace_state.delivery, a.trace_state.delivery);
 }
 
 #[test]

@@ -16,7 +16,7 @@ fn grow_s(crop: &str) -> f64 {
 }
 
 /// Pounds a grown crop sells for, in `kinds` order.
-const SELL_GBP: [i64; 6] = [250, 350, 300, 200, 450, 400];
+const SELL_GBP: [i64; 6] = [2500, 3500, 3000, 2000, 4500, 4000];
 const HARVEST_KG: f64 = 60.0;
 /// How many delivery points offer to buy a harvest.
 const BUYERS: usize = 3;

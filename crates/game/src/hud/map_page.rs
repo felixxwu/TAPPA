@@ -100,7 +100,11 @@ impl MapPage {
         let mid = [size[0] / 2.0, size[1] / 2.0];
         match ev {
             MapInput::Toggle | MapInput::Cancel => self.open = false,
-            MapInput::Wheel { dy, at } => self.zoom_by(wheel_factor(dy), at, size, size_m),
+            MapInput::Wheel { dy, at } => {
+                // A mouse that has not moved yet reports a spot off the screen.
+                let at = if at[0] < 0.0 || at[1] < 0.0 { mid } else { at };
+                self.zoom_by(wheel_factor(dy), at, size, size_m)
+            }
             MapInput::Zoom(f) => self.zoom_by(f, mid, size, size_m),
             MapInput::Pinch { from, to } => self.pinch_by(from, to, size, size_m),
             MapInput::Pan(d) => {

@@ -518,3 +518,13 @@ fn teleport_anywhere_picks_empty_ground_only_when_on() {
     m.anywhere = true;
     assert_eq!(m.input(MapInput::Accept, SCREEN, LEVEL_M, &[], &[]), Some(Picked::Teleport(m.center)));
 }
+
+#[test]
+fn a_wheel_before_the_mouse_has_moved_zooms_about_the_screen_middle() {
+    use game::hud::map_page::{MapInput, MapPage};
+    let (screen, size_m) = ([800.0, 400.0], 1000.0);
+    let mut page = MapPage::default();
+    page.open_at([100.0, 50.0], screen, size_m);
+    page.input(MapInput::Wheel { dy: 1.0, at: [-1.0, -1.0] }, screen, size_m, &[], &[]);
+    assert_eq!(page.center, [100.0, 50.0]);
+}
