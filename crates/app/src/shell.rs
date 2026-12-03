@@ -561,6 +561,10 @@ impl Shell {
 
     /// Esc, Start and Backspace/East go back or open the menu; arrows, WASD, D-pad, stick, Enter, Space and A move and press; the mouse and touch click, drag and tap.
     pub fn input(&mut self, ev: &DeviceEvent, game: &mut Game) {
+        // Fingers are followed even while the map can't use them, or a lift it misses leaves one stuck down.
+        self.map_touch.track(ev);
+        let k = [self.screen[0] / self.window.0.max(1) as f32, self.screen[1] / self.window.1.max(1) as f32];
+        let finger = self.map_touch.feed(ev, k, self.inset[0]);
         if is_press(ev) {
             self.idle.reset();
         }
@@ -608,10 +612,8 @@ impl Shell {
         if let DeviceEvent::MouseMove { x, y } = ev {
             self.mouse = [*x, *y];
         }
-        self.map_touch.track(ev);
         if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| l.page.open || !game.systems.wrecked) {
-            let k = [self.screen[0] / self.window.0.max(1) as f32, self.screen[1] / self.window.1.max(1) as f32];
-            if let Some(m) = self.map_touch.feed(ev, k, self.inset[0]).or_else(|| crate::map_input::map_input(ev, self.hud_logical(self.mouse))) {
+            if let Some(m) = finger.or_else(|| crate::map_input::map_input(ev, self.hud_logical(self.mouse))) {
                 let screen = self.safe_size();
                 let live = self.live.as_mut().unwrap();
                 let was_open = live.page.open;
