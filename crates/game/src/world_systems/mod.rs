@@ -314,8 +314,11 @@ impl Game {
     }
 
     fn heal_at_points(&mut self) {
-        let Some(i) = self.near_point() else { return };
-        self.systems.last_point = Some(i);
+        if let Some(i) = self.near_point() {
+            self.systems.last_point = Some(i);
+        } else if self.near(&self.systems.farm_points).is_none() {
+            return;
+        }
         if self.systems.wrecked {
             self.end_wreck();
         }

@@ -125,7 +125,7 @@ impl MapData {
             chains,
             buildings,
             log_piles: spots(json, "logPiles"),
-            teleports: spots(json, "teleports"),
+            teleports: [spots(json, "teleports"), spots(json, "farmSites")].concat(),
             shops: spots(json, "shops"),
         }
     }

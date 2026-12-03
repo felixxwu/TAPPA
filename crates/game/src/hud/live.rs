@@ -60,7 +60,8 @@ fn car_of(game: &Game) -> (V, V) {
 
 fn name_at(json: Option<&Value>, key: &str, p: V) -> String {
     let at = |t: &Value| [t["x"].as_f64().unwrap_or(0.0) as f32, t["z"].as_f64().unwrap_or(0.0) as f32] == p;
-    json.and_then(|j| j[key].as_array()).and_then(|a| a.iter().find(|t| at(t))).and_then(|t| t["name"].as_str()).unwrap_or("").to_string()
+    let named = |key: &str| json.and_then(|j| j[key].as_array()).and_then(|a| a.iter().find(|t| at(t))).and_then(|t| t["name"].as_str()).map(str::to_string);
+    named(key).or_else(|| if key == "teleports" { named("farmSites") } else { None }).unwrap_or_default()
 }
 
 /// How far the painted map reaches past the screen on each side, so it can slide that far before a new picture is needed.

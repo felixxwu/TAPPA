@@ -4,7 +4,7 @@ use crate::build::BAKE_VERSION;
 use assets::manifest::sha256;
 use serde_json::Value;
 
-const KEY_IGNORES: [&str; 12] = ["coverKinds", "logPiles", "fences", "spectators", "teleports", "shops", "rallies", "biomeRle", "farms", "farmSites", "plots", "farmCameras"];
+const KEY_IGNORES: [&str; 13] = ["coverWebp", "coverKinds", "logPiles", "fences", "spectators", "teleports", "shops", "rallies", "biomeRle", "farms", "farmSites", "plots", "farmCameras"];
 
 /// (source key, neutral key) for a level save's bytes; the neutral key is the name the `.bake.bin` is published under.
 pub fn keys(save: &[u8]) -> Result<(String, String), String> {
