@@ -397,13 +397,18 @@ impl Shell {
         self.live.as_ref()?.nav.beam
     }
 
+    /// Settings shows the Dev page wherever it is opened from: the pause menu or the run screens.
+    fn offer_dev(&mut self, game: &Game) {
+        self.menus.set_weathers(game.dev_weather_ids(), &game.systems.forced_weather);
+        self.menus.model.dev = true;
+        self.menus.model.dev_mode = dev_mode(game);
+    }
+
     pub fn open_pause(&mut self, game: &mut Game) {
         if game.systems.wrecked {
             return;
         }
-        self.menus.set_weathers(game.dev_weather_ids(), &game.systems.forced_weather);
-        self.menus.model.dev = true;
-        self.menus.model.dev_mode = dev_mode(game);
+        self.offer_dev(game);
         self.menus.model.scheme = game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY));
         self.menus.model.touch = self.touch.active;
         if let Some(v) = game.profile.get_setting(BINDINGS_KEY) {
@@ -615,6 +620,7 @@ impl Shell {
         match game.run_page() {
             Some(page) => {
                 self.start_car_orbit(game);
+                self.offer_dev(game);
                 self.menus.open_run(page);
             }
             None => {
