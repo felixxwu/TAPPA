@@ -739,7 +739,8 @@ impl App for Player {
             if let Some(g) = s.game() {
                 gfx.shell.sync_signs(g, &mut gfx.world);
                 gfx.world.set_tape(&game::world_systems::run::game::tape_points(g), &game::world_systems::run::game::coin_points(g));
-                gfx.world.set_racing_line(&game::world_systems::run::game::racing_line_points(g));
+                let chevrons: Vec<_> = game::world_systems::run::game::racing_line_chevrons(g).into_iter().map(|c| render::props::Chevron { at: c.at, dir: c.dir, brake: c.brake }).collect();
+                gfx.world.set_racing_line(&chevrons);
             }
             let shell = &gfx.shell;
             let at = platform::now_ms();

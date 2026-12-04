@@ -423,9 +423,9 @@ impl Renderer {
     }
 
     /// Lays the racing line along `points`; empty hides it.
-    pub fn set_racing_line(&mut self, points: &[([f32; 3], bool)]) {
+    pub fn set_racing_line(&mut self, chevrons: &[crate::props::Chevron]) {
         if let Some(props) = &mut self.props {
-            props.set_racing_line(&self.queue, points);
+            props.set_racing_line(&self.queue, chevrons);
         }
     }
 

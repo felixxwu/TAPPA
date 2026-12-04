@@ -245,6 +245,22 @@ fn the_racing_line_toggle_is_reachable_by_nav() {
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("racing_line".into()));
 }
 
+#[test]
+fn the_stage_pay_counts_in_and_the_coins_burst_then_go() {
+    use game::pages::results::{paint, Results};
+    let Some(font) = font() else { return };
+    let r = Results { title: "Stage 1 cleared".into(), time: "t".into(), lines: vec![("a", 100), ("b", 50)], purse: 400 };
+    assert_eq!(r.total(), 150);
+    let quads = |t| {
+        let mut out = ui::DrawList::default();
+        paint(&r, t, Rect::new(0.0, 0.0, 1280.0, 720.0), &font, &mut out);
+        out.quads.len()
+    };
+    let (early, settled, burst) = (quads(0.1), quads(10.0), quads(2.5));
+    assert!(early < settled, "lines arrive over time");
+    assert!(burst > settled, "coins fly once the total lands, then go");
+}
+
 mod menus {
     use super::*;
     use game::pages::menus::{Effect, Menus};
@@ -386,30 +402,6 @@ mod menus {
         m.press(Nav::Right);
         assert_eq!(m.press(Nav::Accept), vec![Effect::WipeProgress]);
         assert_eq!(m.account.cmds.len(), 1);
-    }
-
-    #[test]
-    fn the_dev_rally_button_steps_through_none_and_each_rally() {
-        let Some(font) = font() else { return };
-        let mut m = Menus::default();
-        m.model.dev = true;
-        m.set_rallies(vec!["A".into(), "B".into()], "");
-        m.open();
-        laid_out(&mut m, &font);
-        focus(&mut m, "Settings");
-        m.press(Nav::Accept);
-        laid_out(&mut m, &font);
-        focus(&mut m, "dev");
-        m.press(Nav::Accept);
-        laid_out(&mut m, &font);
-        let mut seen = vec![];
-        for _ in 0..3 {
-            focus(&mut m, "dev_rally");
-            seen.push(m.press(Nav::Accept));
-            laid_out(&mut m, &font);
-        }
-        assert_eq!(seen, vec![vec![Effect::Rally("A".into())], vec![Effect::Rally("B".into())], vec![Effect::Rally(String::new())]]);
-        assert_eq!(m.model.dev_rally, "None");
     }
 
     #[test]

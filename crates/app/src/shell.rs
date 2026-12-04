@@ -89,6 +89,8 @@ pub struct Shell {
     previews: Option<render::CarPreview>,
     /// The rally-run screen revision last shown.
     run_rev: u64,
+    /// Seconds the stage-cleared picture has been up.
+    results_t: f32,
 }
 
 /// Slower than this the car counts as left standing.
@@ -322,7 +324,7 @@ impl Shell {
         let font = load_font(assets).await?;
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0 })
+        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0 })
     }
 
     /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
@@ -399,8 +401,6 @@ impl Shell {
         if game.systems.wrecked {
             return;
         }
-        let names = game.level.as_ref().map(|l| game::world::rally_names(&l.json)).unwrap_or_default();
-        self.menus.set_rallies(names, &game.trace_state.rally);
         self.menus.set_weathers(game.dev_weather_ids(), &game.systems.forced_weather);
         self.menus.model.dev = true;
         self.menus.model.dev_mode = dev_mode(game);
@@ -527,6 +527,10 @@ impl Shell {
                 Some(a) => self.menus.press(a),
                 None => vec![],
             },
+            DeviceEvent::Key { code, pressed: true } if code == "KeyF" && !self.menus.is_open() && dev_mode(game) => {
+                game.dev_finish_stage();
+                vec![]
+            }
             _ if is_toggle(ev) && !self.menus.is_open() => {
                 self.open_pause(game);
                 return;
@@ -665,7 +669,6 @@ impl Shell {
                 Effect::Respawn => game.respawn(),
                 Effect::RunKey(k) => game.run_key(&k),
                 Effect::QuitRun => game.run_quit(),
-                Effect::Rally(name) => game.set_rally(&name),
                 Effect::DevMode(on) => {
                     game.profile.set_setting(DEV_MODE_KEY, on.into(), platform::now_ms() / 1000.0);
                     if on {
@@ -921,6 +924,13 @@ impl Shell {
             for root in self.menus.roots() {
                 self.menus.tree.layout(root, area, &self.font);
                 paint(&self.menus.tree, root, &self.font, &mut self.list);
+            }
+            match self.menus.results() {
+                Some(r) => {
+                    self.results_t += dt;
+                    game::pages::results::paint(r, self.results_t, area, &self.font, &mut self.list);
+                }
+                None => self.results_t = 0.0,
             }
         }
         self.paint_caret(seconds);

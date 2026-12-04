@@ -1,7 +1,9 @@
 //! The rally-run screens (main, car pick, shop, stage cleared, draft, result): one card list whose content the game supplies.
 
-use super::common::{card_page, CardSpec, Entry, Page};
-use ui::{NodeId, Tree};
+use super::common::{back_button, card_page, CardSpec, Entry, Page};
+use ui::layout::Kind;
+use ui::nav::{Nav, Opts};
+use ui::{theme, NodeId, Tree};
 
 /// What a run screen shows; `Game::run_page` builds it, the menus draw it and send each press back as `Effect::RunKey`.
 #[derive(Clone, Debug, Default)]
@@ -14,11 +16,39 @@ pub struct RunPage {
     pub selected: usize,
     /// What Back means: a card key, or `None` for a screen that can't be left with Back.
     pub back_key: Option<String>,
+    /// Set on the stage-cleared screen, which is painted by `results::paint` over a lone button instead of cards.
+    pub results: Option<super::results::Results>,
 }
 
 pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
+    if p.results.is_some() {
+        return button_page(tree, p);
+    }
     let selected = p.selected.min(p.entries.len().saturating_sub(1));
     card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), backdrop: true })
+}
+
+/// The entries as buttons along the bottom of a dimmed screen.
+fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
+    let root = tree.add(None, Kind::Control);
+    tree.full_rect(root);
+    let dim = tree.add(Some(root), Kind::ColorRect);
+    tree.full_rect(dim);
+    tree.m(dim).color = theme::PANEL_DIM;
+    let margin = tree.add(Some(root), Kind::Margin([24.0; 4]));
+    tree.full_rect(margin);
+    let col = tree.add(Some(margin), Kind::VBox { sep: 12.0 });
+    let spacer = tree.add(Some(col), Kind::Control);
+    tree.m(spacer).v_expand = true;
+    let mut page = Page::new(root);
+    let mut order = vec![];
+    for e in &p.entries {
+        let b = back_button(tree, col, &e.title);
+        page.key(b, &e.key);
+        order.push(vec![b]);
+    }
+    Nav::attach(tree, root, Opts { first: None, has_back: false, no_grab: false, order });
+    page
 }
 
 /// The main screen with a placeholder model, for the navigation check.

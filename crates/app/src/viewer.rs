@@ -1244,8 +1244,8 @@ impl World {
     }
 
     /// Draws the racing line along `points` (empty hides it).
-    pub fn set_racing_line(&mut self, points: &[([f32; 3], bool)]) {
-        self.renderer.set_racing_line(points);
+    pub fn set_racing_line(&mut self, chevrons: &[render::props::Chevron]) {
+        self.renderer.set_racing_line(chevrons);
     }
 
     /// Stretches tape across the junction roads a stage leaves untaken and stands the stage's coins (empty hides them).

@@ -78,6 +78,16 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     game.run_key(&card);
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown, "the next stage is on");
     assert_eq!((game.car.damage.wheel_toe, game.car.damage.damper_wear, game.car.damage.engine_temp), ([0.0; 4], [0.0; 4], 0.0), "a new stage starts with straight wheels, fresh dampers and a cool engine");
+    game.dev_finish_stage();
+    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown, "nothing to skip before the stage is under way");
+    for _ in 0..300 {
+        game.tick(&TickInput::default());
+    }
+    game.dev_finish_stage();
+    for _ in 0..4 {
+        game.tick(&TickInput::default());
+    }
+    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Cleared, "the dev skip clears the stage");
 }
 
 #[test]

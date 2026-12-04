@@ -121,7 +121,6 @@ pub struct SettingsModel {
     pub touch: bool,
     pub dev: bool,
     pub dev_weather: String,
-    pub dev_rally: String,
     /// What the last Dev action did, shown under the page heading.
     pub dev_status: String,
     pub dev_mode: bool,
@@ -150,7 +149,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { master: 1.0, music: 0.45, fps: 60, fullscreen: false, can_fullscreen: false, racing_line: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], capturing: None }
+        SettingsModel { master: 1.0, music: 0.45, fps: 60, fullscreen: false, can_fullscreen: false, racing_line: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], capturing: None }
     }
 }
 
@@ -263,14 +262,13 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             order.push(vec![b]);
         }
         SettingsPage::Dev => {
-            let sub = if m.dev_status.is_empty() { "Developer actions." } else { m.dev_status.as_str() };
+            let sub = if m.dev_status.is_empty() { "With Dev mode on, F jumps to the stage finish." } else { m.dev_status.as_str() };
             heading(tree, page_box, "Dev", Some(sub));
             let dev_mode = format!("Dev mode: {}", if m.dev_mode { "on" } else { "off" });
             for (key, text) in [
                 ("dev_money", format!("Add \u{a3}{DEV_MONEY_GRANT}")),
                 ("dev_unlock", "Unlock whole map".to_string()),
                 ("dev_weather", format!("Weather: {}", m.dev_weather)),
-                ("dev_rally", format!("Rally: {}", m.dev_rally)),
                 ("dev_mode", dev_mode),
             ] {
                 let b = back_button(tree, page_box, &text);

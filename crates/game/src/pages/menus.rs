@@ -31,7 +31,6 @@ pub enum Effect {
     WipeProgress,
     Bindings(Value),
     PhotoMode,
-    Rally(String),
     DevMoney,
     DevUnlock,
     /// A weather id to force, or "" to follow the level's own draw.
@@ -79,7 +78,6 @@ pub struct Menus {
     pub remap: Remap,
     run_page: Option<super::run::RunPage>,
     settings_from_run: bool,
-    rallies: Vec<String>,
     weathers: Vec<String>,
     capture: Option<(usize, usize)>,
     busy: Option<Busy>,
@@ -95,7 +93,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { run_page: None, settings_from_run: false, remap: Remap::default(), rallies: vec![], weathers: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None };
+        let mut m = Menus { run_page: None, settings_from_run: false, remap: Remap::default(), weathers: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None };
         m.refresh_binds();
         m
     }
@@ -396,6 +394,11 @@ impl Menus {
         self.show(None);
     }
 
+    /// The stage-cleared picture to paint, when that screen is up.
+    pub fn results(&self) -> Option<&super::results::Results> {
+        self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.results.as_ref())
+    }
+
     /// Whether a rally-run screen is up.
     pub fn run_up(&self) -> bool {
         self.is_open() && self.view == View::Run && self.popup.is_none()
@@ -498,12 +501,6 @@ impl Menus {
         vec![Effect::Respawn]
     }
 
-    /// Takes the level's rally names for the Dev page's rally button, and the one now showing ("" for none).
-    pub fn set_rallies(&mut self, names: Vec<String>, active: &str) {
-        self.rallies = names;
-        self.model.dev_rally = if active.is_empty() { "None".into() } else { active.to_string() };
-    }
-
     /// Takes the weather ids the Dev page's weather button steps through, and the one forced now ("" for Auto).
     pub fn set_weathers(&mut self, ids: Vec<String>, forced: &str) {
         self.weathers = ids;
@@ -572,15 +569,6 @@ impl Menus {
             "wipe" => {
                 self.open_popup(confirm::wipe_progress(&wipe_body(self.model.account.signed_in)));
                 vec![]
-            }
-            "dev_rally" => {
-                let ids: Vec<&str> = std::iter::once("").chain(self.rallies.iter().map(String::as_str)).collect();
-                let now = if self.model.dev_rally == "None" { "" } else { self.model.dev_rally.as_str() };
-                let at = ids.iter().position(|r| *r == now).unwrap_or(0);
-                let next = ids[(at + 1) % ids.len()].to_string();
-                self.model.dev_rally = if next.is_empty() { "None".into() } else { next.clone() };
-                self.show(Some(key));
-                vec![Effect::Rally(next)]
             }
             "fullscreen" => {
                 self.model.fullscreen = !self.model.fullscreen;

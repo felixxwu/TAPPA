@@ -147,31 +147,43 @@ fn tape_mesh(tapes: &[[[f32; 3]; 2]]) -> Vec<PropVertex> {
     out
 }
 
-/// Room for the stretch of racing line ahead of the car, and the line's colours and half width in metres.
+/// Room for the chevrons of the racing line ahead of the car, and their colours.
 const LINE_VERTS: usize = 2048;
 const LINE_COLOR: [f32; 3] = [0.95, 0.95, 0.95];
 const BRAKE_COLOR: [f32; 3] = [1.0, 0.12, 0.08];
-const LINE_HALF_M: f32 = 0.35;
+/// A chevron's half width, length and the thickness of its arms in metres, and how far a braking one rears up.
+const CHEVRON_HALF_M: f32 = 0.45;
+const CHEVRON_LEN_M: f32 = 0.7;
+const CHEVRON_ARM_M: f32 = 0.28;
+const CHEVRON_TILT: f32 = 0.7;
 
-/// A flat ribbon along `points`, red where marked as braking, which already lie just above the ground; its pieces share their edges, so a see-through ribbon never doubles up at a joint.
-fn line_mesh(points: &[([f32; 3], bool)]) -> Vec<PropVertex> {
-    let n = points.len().min(LINE_VERTS / 6 + 1);
-    let edges: Vec<[Vec3; 2]> = (0..n)
-        .map(|i| {
-            let (a, b) = (Vec3::from(points[i.saturating_sub(1)].0), Vec3::from(points[(i + 1).min(n - 1)].0));
-            let side = Vec3::new(a.z - b.z, 0.0, b.x - a.x).normalize_or_zero() * LINE_HALF_M;
-            [Vec3::from(points[i].0) - side, Vec3::from(points[i].0) + side]
-        })
-        .collect();
-    edges
-        .windows(2)
-        .zip(points)
-        .flat_map(|(w, p)| {
-            let ([a, b], [c, d]) = (w[0], w[1]);
-            let color = if p.1 { BRAKE_COLOR } else { LINE_COLOR };
-            [a, d, c, a, b, d].map(|pos| vertex(pos, [0.0; 2], color))
-        })
-        .collect()
+/// One chevron of the racing line: where its back edge sits, the way along the road (slope included), and how much it says brake (0 to 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chevron {
+    pub at: [f32; 3],
+    pub dir: [f32; 3],
+    pub brake: f32,
+}
+
+/// A V pointing along each chevron's way; braking turns it red and lifts its front.
+fn line_mesh(chevrons: &[Chevron]) -> Vec<PropVertex> {
+    let mut out = Vec::new();
+    for c in chevrons.iter().take(LINE_VERTS / 12) {
+        let along = Vec3::from(c.dir).normalize_or_zero();
+        let side = along.cross(Vec3::Y).normalize_or_zero();
+        let up = side.cross(along);
+        let (sin, cos) = (c.brake * CHEVRON_TILT).sin_cos();
+        let forward = along * cos + up * sin;
+        let color = std::array::from_fn(|i| LINE_COLOR[i] + (BRAKE_COLOR[i] - LINE_COLOR[i]) * c.brake);
+        let at = |x: f32, f: f32| Vec3::from(c.at) + side * x + forward * f;
+        let (w, l, a) = (CHEVRON_HALF_M, CHEVRON_LEN_M, CHEVRON_ARM_M);
+        let (tip, notch) = (at(0.0, l), at(0.0, l - a));
+        for x in [-w, w] {
+            let (front, back) = (at(x, a), at(x, 0.0));
+            out.extend([tip, front, back, tip, back, notch].map(|pos| vertex(pos, [0.0; 2], color)));
+        }
+    }
+    out
 }
 
 const COIN_GOLD: [f32; 3] = [0.95, 0.72, 0.15];
@@ -280,7 +292,7 @@ pub struct Props {
     beam: usize,
     tape: usize,
     line: usize,
-    lined: Vec<([f32; 3], bool)>,
+    lined: Vec<Chevron>,
     taped: (Vec<[[f32; 3]; 2]>, Vec<[f32; 3]>),
     frame: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
@@ -611,13 +623,13 @@ impl Props {
         }
     }
 
-    /// Lays the racing line along `points`, in one draw; empty hides it.
-    pub fn set_racing_line(&mut self, queue: &wgpu::Queue, points: &[([f32; 3], bool)]) {
-        if self.lined == points {
+    /// Lays the racing line's chevrons, in one draw; empty hides them.
+    pub fn set_racing_line(&mut self, queue: &wgpu::Queue, chevrons: &[Chevron]) {
+        if self.lined == chevrons {
             return;
         }
-        self.lined = points.to_vec();
-        let v = line_mesh(points);
+        self.lined = chevrons.to_vec();
+        let v = line_mesh(chevrons);
         let d = &mut self.draws[self.line];
         d.range = 0..v.len() as u32;
         d.instance_count = !v.is_empty() as u32;

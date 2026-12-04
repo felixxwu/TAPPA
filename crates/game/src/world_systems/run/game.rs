@@ -85,37 +85,54 @@ pub fn tape_points(g: &Game) -> Vec<[[f32; 3]; 2]> {
 
 /// The profile setting that hides the racing line when false.
 pub const RACING_LINE_KEY: &str = "racing_line";
-/// How far the line is drawn: seen almost edge-on from the driver's seat, it is under a few pixels past this.
+/// How far ahead and behind the car chevrons are drawn: seen almost edge-on from the driver's seat, they are under a few pixels past this.
 const LINE_AHEAD_M: f32 = 150.0;
+const LINE_BEHIND_M: f32 = 12.0;
 const LINE_LIFT_M: f32 = 0.08;
-/// Longest piece of the ribbon, so it follows the ground.
-const LINE_PIECE_M: f32 = 1.5;
-/// Route samples the line's start moves in steps of, so it isn't rebuilt every tick.
-const LINE_STEP: usize = 8;
+/// Metres from one chevron to the next, and the length their slope is read over.
+const CHEVRON_GAP_M: f32 = 3.0;
+const CHEVRON_SPAN_M: f32 = 0.7;
+/// The range of speed over a chevron's limit across which it turns from go to brake.
+const BRAKE_BLEND_MPS: f64 = 4.0;
+
+/// One chevron of the racing line: its place above the ground, the way it points and how much it says brake (0 to 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chevron {
+    pub at: [f32; 3],
+    pub dir: [f32; 3],
+    pub brake: f32,
+}
 
 /// Whether the racing line is drawn on the road (on unless switched off).
 pub fn racing_line_on(g: &Game) -> bool {
     g.profile.get_setting(RACING_LINE_KEY).and_then(Value::as_bool).unwrap_or(true)
 }
 
-/// The drawn racing line from just behind the car onwards, as points above the ground, each marked when the car is too fast for it and must be braking; empty outside a stage or when switched off.
-pub fn racing_line_points(g: &Game) -> Vec<([f32; 3], bool)> {
+/// The chevrons of the drawn racing line around the car, fixed to the road; empty outside a stage or when switched off.
+pub fn racing_line_chevrons(g: &Game) -> Vec<Chevron> {
     let Some(r) = g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving) && racing_line_on(g)) else { return Vec::new() };
-    let from = (r.progress / LINE_STEP).saturating_sub(1) * LINE_STEP;
-    let at = |p: [f32; 2]| [p[0], g.ground_height(p[0] as f64, p[1] as f64) as f32 + LINE_LIFT_M, p[1]];
     let v = g.car.vehicle.linear_velocity;
     let speed = v.x.hypot(v.z) as f64;
-    let (mut out, mut length) = (Vec::new(), 0.0);
-    for (i, w) in r.shown_line.windows(2).enumerate().skip(from) {
+    let ground = |p: [f32; 2]| g.ground_height(p[0] as f64, p[1] as f64) as f32 + LINE_LIFT_M;
+    let here: f32 = r.shown_line.windows(2).take(r.progress).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+    let (mut out, mut from) = (Vec::new(), 0.0);
+    for (i, w) in r.shown_line.windows(2).enumerate() {
         let d = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
-        let pieces = (d / LINE_PIECE_M).ceil() as usize;
-        for k in 0..pieces {
-            let f = k as f32 / pieces as f32;
-            let limit = r.brake_limit.get(i..i + 2).map_or(f64::MAX, |l| l[0] + (l[1] - l[0]) * f as f64);
-            out.push((at([w[0][0] + (w[1][0] - w[0][0]) * f, w[0][1] + (w[1][1] - w[0][1]) * f]), speed > limit));
+        let mut s = (from / CHEVRON_GAP_M).ceil() * CHEVRON_GAP_M;
+        while s < from + d {
+            if s >= here - LINE_BEHIND_M && s <= here + LINE_AHEAD_M {
+                let f = (s - from) / d;
+                let dir = [(w[1][0] - w[0][0]) / d, (w[1][1] - w[0][1]) / d];
+                let at = [w[0][0] + (w[1][0] - w[0][0]) * f, w[0][1] + (w[1][1] - w[0][1]) * f];
+                let (y, ahead) = (ground(at), ground([at[0] + dir[0] * CHEVRON_SPAN_M, at[1] + dir[1] * CHEVRON_SPAN_M]));
+                let limit = r.brake_limit.get(i..i + 2).map_or(f64::MAX, |l| l[0] + (l[1] - l[0]) * f as f64);
+                let brake = ((speed - limit) / BRAKE_BLEND_MPS + 0.5).clamp(0.0, 1.0) as f32;
+                out.push(Chevron { at: [at[0], y, at[1]], dir: [dir[0] * CHEVRON_SPAN_M, ahead - y, dir[1] * CHEVRON_SPAN_M], brake });
+            }
+            s += CHEVRON_GAP_M;
         }
-        length += d;
-        if length > LINE_AHEAD_M {
+        from += d;
+        if from > here + LINE_AHEAD_M {
             break;
         }
     }
@@ -411,7 +428,7 @@ impl Game {
         self.car.damage.engine_temp = 0.0;
         let h: Vec<f32> = stage.ids.iter().map(|&i| height[i]).collect();
         let (ghost, mut car) = self.run_reference(run.class, run.params.weather_for(run.k));
-        let effort = run.params.effort(run.k);
+        let effort = run.params.effort(run.class, run.k);
         car.grip *= effort;
         car.power_w *= effort;
         let c = &self.config;
@@ -634,8 +651,12 @@ impl Game {
             }
             Screen::Cleared => {
                 let run = self.systems.run.as_ref()?;
-                page.title = format!("Stage {} cleared", run.k + 1);
-                page.header = vec![format!("Time {}   Target {}", time_text(run.elapsed_s), time_text(run.target_s)), format!("Stage {}  Fast {}  Coins {}  Stunts {}", money(run.pay.stage), money(run.pay.fast), money(run.pay.coins), money(run.pay.stunts)), format!("Purse {}", money(self.profile.money))];
+                page.results = Some(crate::pages::results::Results {
+                    title: format!("Stage {} cleared", run.k + 1),
+                    time: format!("Time {}   Target {}", time_text(run.elapsed_s), time_text(run.target_s)),
+                    lines: vec![("Stage pay", run.pay.stage), ("Speed bonus", run.pay.fast), ("Coins", run.pay.coins), ("Stunts", run.pay.stunts)],
+                    purse: self.profile.money,
+                });
                 page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
             }
             Screen::Draft => {
@@ -818,6 +839,16 @@ impl Game {
     pub fn run_hud(&self) -> Option<(String, bool, f64)> {
         let r = self.systems.run.as_ref()?;
         (r.phase == Phase::Driving).then(|| (delta_text(r.delta_s()), r.delta_s() <= 0.0, r.left_m()))
+    }
+
+    /// Dev mode's F: puts the car on the finish line of the stage being driven, which the next tick clears.
+    pub fn dev_finish_stage(&mut self) {
+        let Some(run) = self.systems.run.as_mut().filter(|r| r.phase == Phase::Driving) else { return };
+        let Some(line) = run.stage.as_ref().map(|s| s.line.clone()) else { return };
+        let end = line.len() - 1;
+        run.progress = end;
+        let (a, b) = (line[end.saturating_sub(HEADING_LOOKAHEAD)], line[end]);
+        self.place_car_facing([b[0] as f64, b[1] as f64], [b[0] - a[0], b[1] - a[1]]);
     }
 
     /// During a stage a reset goes back to the last checkpoint, facing along the route; false outside one.

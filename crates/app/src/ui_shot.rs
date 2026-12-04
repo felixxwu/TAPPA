@@ -21,8 +21,8 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 13] = [
-    "settings_controls", "settings_dev", "confirm",
+const PAGES: [&str; 14] = [
+    "settings_controls", "settings_dev", "confirm", "results",
     "settings_display", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
 ];
 const MONEY: i64 = 3000;
@@ -97,6 +97,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "pause_photo" => pause(tree, "Photo Mode"),
         "pause_settings" => pause(tree, "Settings"),
         "settings_list" => settings::build(tree, SettingsPage::List, &SettingsModel::default()),
+        "results" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }),
         "settings_audio" => settings::build(tree, SettingsPage::Audio, &SettingsModel { master: 0.5, music: 0.4, ..SettingsModel::default() }),
         "settings_display" => settings::build(tree, SettingsPage::Display, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
         "settings_camera" => settings::build(tree, SettingsPage::Camera, &SettingsModel::default()),
@@ -164,6 +165,10 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         }
         tree.layout(page.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
         paint(&tree, page.root, &font, &mut list);
+        if name == "results" {
+            // Mid coin burst.
+            game::pages::results::paint(&sample_results(), 2.7, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
+        }
         if name == "confirm" {
             let c = game::pages::confirm::build(&mut tree, &game::pages::confirm::wipe_progress(game::pages::settings::RESET_WARNING));
             tree.layout(c.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
@@ -227,4 +232,8 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
     rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
     let data = read.slice(..).get_mapped_range();
     Ok((0..h as usize).flat_map(|y| data[y * row as usize..y * row as usize + w as usize * 4].iter().copied()).collect())
+}
+
+fn sample_results() -> game::pages::results::Results {
+    game::pages::results::Results { title: "Stage 3 cleared".into(), time: "Time 1:52.4   Target 1:58.0".into(), lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200 }
 }

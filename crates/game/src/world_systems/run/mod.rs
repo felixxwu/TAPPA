@@ -40,8 +40,9 @@ pub struct Params {
     pub clear_m: f32,
     pub tail_m: f32,
     pub countdown_s: f64,
-    pub effort_first: f64,
-    pub effort_step: f64,
+    /// The ghost's effort per class (the outer list) and stage.
+    pub efforts: Vec<Vec<f64>>,
+    pub effort_mult: f64,
     pub pay_base: f64,
     pub pay_growth: f64,
     pub class_pay: Vec<f64>,
@@ -59,6 +60,8 @@ pub struct Params {
     pub weather: Vec<String>,
 }
 
+const CLASSES: i64 = 4;
+
 impl Params {
     pub fn from_config(c: &Config) -> Params {
         let class_pay = c.get("run_class_pay").and_then(config::Value::as_str).unwrap_or("1").split(',').filter_map(|s| s.trim().parse().ok()).collect();
@@ -69,8 +72,9 @@ impl Params {
             clear_m: c.f64("run_route_clear_m") as f32,
             tail_m: c.f64("run_route_tail_m") as f32,
             countdown_s: c.f64("run_countdown_s"),
-            effort_first: c.f64("run_target_effort"),
-            effort_step: c.f64("run_target_effort_step"),
+            efforts: (1..=CLASSES).map(|n| c.get(&format!("run_effort_class{n}")).and_then(config::Value::as_list).into_iter().flatten().filter_map(config::Value::as_f64).collect()).collect(),
+            effort_mult: 1.0,
+            
             pay_base: c.f64("run_stage_pay_base"),
             pay_growth: c.f64("run_stage_pay_growth"),
             class_pay,
@@ -91,9 +95,11 @@ impl Params {
         self.first_m + self.step_m * k as f64
     }
 
-    /// The share of the reference car's grip and power the ghost drives with on stage `k`; its time is the one to beat.
-    pub fn effort(&self, k: usize) -> f64 {
-        self.effort_first + self.effort_step * k as f64
+    /// The share of the reference car's grip and power the ghost drives with on stage `k` of class `class`; its time is the one to beat.
+    /// A short table holds on its last entry.
+    pub fn effort(&self, class: i64, k: usize) -> f64 {
+        let row = self.efforts.get((class.max(1) - 1) as usize).or_else(|| self.efforts.last());
+        row.and_then(|r| r.get(k).or_else(|| r.last())).copied().unwrap_or(1.0) * self.effort_mult
     }
 
     /// The weather of stage `k` ("" leaves the level's own draw).
@@ -126,9 +132,7 @@ impl Params {
             self.coin_reach_m *= c.f64("run_perk_magnet_mult") as f32;
         }
         if has("slack") {
-            let m = c.f64("run_perk_effort_mult");
-            self.effort_first *= m;
-            self.effort_step *= m;
+            self.effort_mult *= c.f64("run_perk_effort_mult");
         }
         self
     }
@@ -376,7 +380,7 @@ mod tests {
 
     fn params() -> Params {
         let mut c = Config::defaults();
-        for (k, v) in [("run_stages", "3"), ("run_stage_first_m", "100"), ("run_stage_step_m", "50"), ("run_route_clear_m", "10"), ("run_route_tail_m", "50"), ("run_countdown_s", "1"), ("run_target_effort", "0.5"), ("run_target_effort_step", "0.1"), ("run_stage_pay_base", "100"), ("run_stage_pay_growth", "2"), ("run_fast_bonus_per_s", "10"), ("run_victory_bonus", "500"), ("run_progress_window", "10"), ("run_cards", "3"), ("run_checkpoint_m", "30"), ("run_coin_gap_m", "25"), ("run_coin_pay", "10"), ("run_coin_reach_m", "3")] {
+        for (k, v) in [("run_stages", "3"), ("run_stage_first_m", "100"), ("run_stage_step_m", "50"), ("run_route_clear_m", "10"), ("run_route_tail_m", "50"), ("run_countdown_s", "1"), ("run_stage_pay_base", "100"), ("run_stage_pay_growth", "2"), ("run_fast_bonus_per_s", "10"), ("run_victory_bonus", "500"), ("run_progress_window", "10"), ("run_cards", "3"), ("run_checkpoint_m", "30"), ("run_coin_gap_m", "25"), ("run_coin_pay", "10"), ("run_coin_reach_m", "3")] {
             c.set_num(k, v.parse().unwrap()).unwrap();
         }
         let mut p = Params::from_config(&c);
@@ -458,9 +462,9 @@ mod tests {
         }
         let base = params();
         let none = base.clone().with_perks(&c, |_| false);
-        assert_eq!((none.cards, none.coin_reach_m, none.effort(2)), (base.cards, base.coin_reach_m, base.effort(2)));
+        assert_eq!((none.cards, none.coin_reach_m, none.effort(1, 2)), (base.cards, base.coin_reach_m, base.effort(1, 2)));
         let all = base.clone().with_perks(&c, |_| true);
-        assert!(all.cards > base.cards && all.coin_reach_m > base.coin_reach_m && all.effort(2) < base.effort(2) && base.effort(2) > base.effort(0));
+        assert!(all.cards > base.cards && all.coin_reach_m > base.coin_reach_m && all.effort(1, 2) < base.effort(1, 2));
     }
 
     #[test]
@@ -518,5 +522,12 @@ mod tests {
         r.pace = (0..50).map(|i| i as f64 * 0.5).collect();
         (r.progress, r.at, r.elapsed_s) = (11, [56.5, -1.0], 5.25);
         assert!(r.delta_s().abs() < 1e-6, "{}", r.delta_s());
+    }
+
+    #[test]
+    fn effort_is_looked_up_by_class_and_stage_and_holds_on_the_last_entry() {
+        let mut p = params();
+        p.efforts = vec![vec![0.5, 0.6], vec![0.7]];
+        assert_eq!((p.effort(1, 0), p.effort(1, 1), p.effort(1, 7), p.effort(2, 3), p.effort(9, 0)), (0.5, 0.6, 0.6, 0.7, 0.7));
     }
 }
