@@ -716,6 +716,7 @@ impl App for Player {
             gfx.world.set_arrow(s.game().and_then(|g| gfx.shell.arrow_rows(g)));
             if let Some(g) = s.game() {
                 gfx.shell.sync_signs(g, &mut gfx.world);
+                gfx.world.set_tape(&game::world_systems::run::game::tape_points(g));
             }
             let shell = &gfx.shell;
             let at = platform::now_ms();

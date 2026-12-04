@@ -87,40 +87,38 @@ fn tube(sides: usize) -> Vec<PropVertex> {
     (0..sides).flat_map(|i| [at(i, 0.0), at(i + 1, 0.0), at(i + 1, BEAM_HEIGHT), at(i, 0.0), at(i + 1, BEAM_HEIGHT), at(i, BEAM_HEIGHT)]).collect()
 }
 
-const HIGHLIGHT_VERTS: usize = 6144;
-const HIGHLIGHT_GLOW: [f32; 3] = [0.55, 0.5, 0.15];
-/// How far the highlight band reaches in and out from the outline, in metres.
-const HIGHLIGHT_IN_M: f32 = 0.3;
-const HIGHLIGHT_OUT_M: f32 = 1.0;
+/// Room for this many tape vertices (about 24 tapes of 24 stripes, two triangles a stripe).
+const TAPE_VERTS: usize = 4096;
+const TAPE_RED: [f32; 3] = [0.85, 0.1, 0.08];
+const TAPE_WHITE: [f32; 3] = [0.95, 0.95, 0.92];
+/// The tape's height and the length of each red or white stripe, in metres.
+const TAPE_HEIGHT_M: f32 = 0.3;
+const TAPE_STRIPE_M: f32 = 0.6;
 
-/// A band hugging a closed outline, mostly outside it, as triangles of glow.
-fn ribbon(p: &[[f32; 3]]) -> Vec<PropVertex> {
-    let n = p.len().min(HIGHLIGHT_VERTS / 6);
-    if n < 3 {
-        return Vec::new();
+/// A red and white ribbon between each pair of points: flat quads facing up (so every one is lit the same), no collision.
+fn tape_mesh(tapes: &[[[f32; 3]; 2]]) -> Vec<PropVertex> {
+    let mut out = Vec::new();
+    for t in tapes {
+        let (a, b) = (Vec3::from(t[0]), Vec3::from(t[1]));
+        let stripes = ((b - a).length() / TAPE_STRIPE_M).ceil().max(1.0) as usize;
+        if out.len() + stripes * 6 > TAPE_VERTS {
+            break;
+        }
+        for i in 0..stripes {
+            let (p, q) = (a + (b - a) * (i as f32 / stripes as f32), a + (b - a) * ((i + 1) as f32 / stripes as f32));
+            let c = if i % 2 == 0 { TAPE_RED } else { TAPE_WHITE };
+            let up = Vec3::new(0.0, TAPE_HEIGHT_M, 0.0);
+            let mut v = |pos: Vec3| {
+                let mut pv = vertex(pos, [0.0; 2], c);
+                pv.extra = [0.0, 1.0, 0.0];
+                out.push(pv);
+            };
+            for pos in [p, q, q + up, p, q + up, p + up] {
+                v(pos);
+            }
+        }
     }
-    let p = &p[..n];
-    let area: f32 = (0..n).map(|i| p[i][0] * p[(i + 1) % n][2] - p[(i + 1) % n][0] * p[i][2]).sum();
-    let side = if area > 0.0 { 1.0 } else { -1.0 };
-    let out = |i: usize| {
-        let (a, b) = (p[i], p[(i + 1) % n]);
-        let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
-        let l = dx.hypot(dz).max(1e-6);
-        (side * dz / l, -side * dx / l)
-    };
-    let edge = |i: usize, d: f32| {
-        let (a, b) = (out((i + n - 1) % n), out(i));
-        let (x, z) = (a.0 + b.0, a.1 + b.1);
-        let l = x.hypot(z).max(1e-6);
-        vertex(Vec3::new(p[i][0] + x / l * d, p[i][1], p[i][2] + z / l * d), [0.0; 2], HIGHLIGHT_GLOW)
-    };
-    (0..n)
-        .flat_map(|i| {
-            let j = (i + 1) % n;
-            let (ai, ao, bi, bo) = (edge(i, -HIGHLIGHT_IN_M), edge(i, HIGHLIGHT_OUT_M), edge(j, -HIGHLIGHT_IN_M), edge(j, HIGHLIGHT_OUT_M));
-            [ai, ao, bo, ai, bo, bi]
-        })
-        .collect()
+    out
 }
 
 /// Appends the box-filtered mip chain after the base level, as Image.generate_mipmaps.
@@ -185,8 +183,8 @@ pub struct Props {
     pipeline: wgpu::RenderPipeline,
     beam_pipeline: wgpu::RenderPipeline,
     beam: usize,
-    highlight: usize,
-    highlighted: Vec<[f32; 3]>,
+    tape: usize,
+    taped: Vec<[[f32; 3]; 2]>,
     frame: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
     surfaces: Vec<wgpu::BindGroup>,
@@ -350,8 +348,8 @@ impl Props {
         // 24 sides near, 8 once their 1.5 m × (1 − cos(π/8)) = 11 cm error is under a pixel.
         let beam = source.meshes.len() + source.beacons.len() + source.crowd.len() + arrow.is_some() as usize + source.stock.len();
         make(&tube(24), Surface::Plain, None, Vec::new(), true, &[(0.114, tube(8))]);
-        let highlight = beam + 1;
-        make(&vec![PropVertex::default(); HIGHLIGHT_VERTS], Surface::Plain, None, Vec::new(), true, &[]);
+        let tape = beam + 1;
+        make(&vec![PropVertex::default(); TAPE_VERTS], Surface::Plain, None, Vec::new(), true, &[]);
         for (d, m) in draws[stock_first..].iter_mut().zip(&source.stock) {
             if let Some(a) = m.atlas {
                 d.surface = SURFACES.len() + a;
@@ -363,7 +361,7 @@ impl Props {
                 Some(Surface::Net) => "netting",
                 Some(_) => "fences + hedges",
                 None if i == beam => "nav beam",
-                None if i == highlight => "plot highlight",
+                None if i == tape => "junction tape",
                 None if Some(i) == arrow => "nav arrow",
                 None if i >= stock_first => "yard cars",
                 None if d.crowd => "spectators",
@@ -378,8 +376,8 @@ impl Props {
             pipeline,
             beam_pipeline,
             beam,
-            highlight,
-            highlighted: Vec::new(),
+            tape,
+            taped: Vec::new(),
             frame,
             frame_bg,
             surfaces,
@@ -457,7 +455,7 @@ impl Props {
 
     /// Poses the crowd: `rows[model]` holds one 12-float affine row set per person of that model.
     pub fn set_crowd(&mut self, queue: &wgpu::Queue, rows: &[Vec<f32>]) {
-        for (d, rows) in self.draws.iter_mut().enumerate().filter(|(i, d)| d.crowd && Some(*i) != self.arrow && *i != self.beam && *i != self.highlight).map(|(_, d)| d).zip(rows) {
+        for (d, rows) in self.draws.iter_mut().enumerate().filter(|(i, d)| d.crowd && Some(*i) != self.arrow && *i != self.beam && *i != self.tape).map(|(_, d)| d).zip(rows) {
             let n = (rows.len() / 12).min(CROWD_CAPACITY);
             d.instance_count = n as u32;
             d.people = rows[..n * 12].chunks_exact(12).map(|r| Vec3::new(r[3], r[7], r[11])).collect();
@@ -493,14 +491,14 @@ impl Props {
         }
     }
 
-    /// Draws a glowing band round a crop plot's `outline` (points on the ground), or hides it when empty.
-    pub fn set_highlight(&mut self, queue: &wgpu::Queue, outline: &[[f32; 3]]) {
-        if self.highlighted == outline {
+    /// Stretches a tape between each pair of ground points (the junction roads a stage leaves untaken); empty hides them.
+    pub fn set_tape(&mut self, queue: &wgpu::Queue, tapes: &[[[f32; 3]; 2]]) {
+        if self.taped == tapes {
             return;
         }
-        self.highlighted = outline.to_vec();
-        let v = ribbon(outline);
-        let d = &mut self.draws[self.highlight];
+        self.taped = tapes.to_vec();
+        let v = tape_mesh(tapes);
+        let d = &mut self.draws[self.tape];
         d.range = 0..v.len() as u32;
         d.instance_count = !v.is_empty() as u32;
         if !v.is_empty() {
@@ -513,7 +511,7 @@ impl Props {
         pass.set_bind_group(0, &self.frame_bg, &[]);
         for (surface, bind_group) in self.surfaces.iter().enumerate() {
             pass.set_bind_group(1, bind_group, &[]);
-            for (d, _) in self.draws.iter().zip(&self.visible).enumerate().filter(|(i, (d, show))| *i != self.beam && *i != self.highlight && **show && d.surface == surface).map(|(_, x)| x) {
+            for (d, _) in self.draws.iter().zip(&self.visible).enumerate().filter(|(i, (d, show))| *i != self.beam && **show && d.surface == surface).map(|(_, x)| x) {
                 pass.set_vertex_buffer(0, d.vertices.slice(..));
                 pass.set_vertex_buffer(1, d.instances.slice(..));
                 pass.draw(d.range.clone(), 0..d.instance_count);
@@ -521,7 +519,7 @@ impl Props {
         }
         pass.set_pipeline(&self.beam_pipeline);
         pass.set_bind_group(1, &self.surfaces[Surface::Plain as usize], &[]);
-        for i in [self.beam, self.highlight] {
+        for i in [self.beam] {
             if self.visible[i] {
                 let d = &self.draws[i];
                 pass.set_vertex_buffer(0, d.vertices.slice(..));
@@ -567,6 +565,17 @@ mod tests {
         let t = with_mips("t", 16, 4, vec![255; 16 * 4 * 4]);
         assert_eq!(t.mipmaps, 5);
         assert_eq!(t.pixels.len(), (64 + 16 + 4 + 2 + 1) * 4);
+    }
+
+    #[test]
+    fn a_tape_is_striped_between_its_ends_and_stays_inside_its_buffer() {
+        let one = tape_mesh(&[[[0.0, 1.0, 0.0], [6.0, 1.0, 0.0]]]);
+        assert!(!one.is_empty() && one.len() % 6 == 0);
+        assert!(one.iter().all(|v| v.pos[0] >= -1e-4 && v.pos[0] <= 6.0 + 1e-4), "no vertex strays past an end");
+        assert!(one.iter().any(|v| v.color[1] > 0.5) && one.iter().any(|v| v.color[1] < 0.5), "red and white stripes");
+        let many = tape_mesh(&vec![[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]]; 1000]);
+        assert!(many.len() <= TAPE_VERTS, "more tapes than fit are dropped, never overflow the buffer");
+        assert!(tape_mesh(&[]).is_empty());
     }
 
     #[test]

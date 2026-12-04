@@ -1245,6 +1245,11 @@ impl World {
         self.renderer.set_beam(foot);
     }
 
+    /// Stretches tape across the junction roads a stage leaves untaken (empty hides them).
+    pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]]) {
+        self.renderer.set_tape(tapes);
+    }
+
     /// Places the sat-nav arrow for the next frame (`None` hides it).
     pub fn set_arrow(&mut self, rows: Option<[f32; 12]>) {
         self.renderer.set_arrow(rows);

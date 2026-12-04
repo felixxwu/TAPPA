@@ -16,6 +16,8 @@ const STATS_KEY: &str = "run_stats";
 const START_TRIES: usize = 60;
 /// Route samples ahead of the start the car's heading is read from.
 const HEADING_LOOKAHEAD: usize = 4;
+/// How far the tape hangs above the ground.
+const TAPE_RISE_M: f32 = 1.0;
 const SEED_MIX: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// Which screen the run menus show.
@@ -67,6 +69,12 @@ fn time_text(s: f64) -> String {
 /// The delta readout: "-1.2" ahead of the target pace, "+3.4" behind.
 pub fn delta_text(delta_s: f64) -> String {
     format!("{}{:.1}s", if delta_s <= 0.0 { "-" } else { "+" }, delta_s.abs())
+}
+
+/// The stage's tapes as pairs of 3D ground points, a metre up from the ground.
+pub fn tape_points(g: &Game) -> Vec<[[f32; 3]; 2]> {
+    let at = |p: [f32; 2]| [p[0], g.ground_height(p[0] as f64, p[1] as f64) as f32 + TAPE_RISE_M, p[1]];
+    g.systems.run_tapes.iter().map(|t| [at(t.a), at(t.b)]).collect()
 }
 
 impl Game {
@@ -145,6 +153,7 @@ impl Game {
     /// Back to the main screen: the run is cleared, the car is mended and put at a random scenic start line.
     fn run_go_main(&mut self) {
         let was_run = self.systems.run.take().is_some();
+        self.clear_tapes();
         self.systems.run_screen = Screen::Main;
         self.systems.knocked = 0;
         self.systems.run_knocked = 0;
@@ -247,8 +256,28 @@ impl Game {
         self.place_car_facing([a[0] as f64, a[1] as f64], [b[0] - a[0], b[1] - a[1]]);
         self.systems.stunt_base = self.systems.stunts.earned;
         self.systems.run_knocked = 0;
+        self.set_tapes(&stage);
         run.begin_stage(stage);
         true
+    }
+
+    /// Tape across every road the route leaves untaken, with a crowd behind each; the crowd is the level's extra spectator groups.
+    fn set_tapes(&mut self, stage: &stage::Stage) {
+        let c = &self.config;
+        let tapes = stage::tapes(&stage.exits, c.f64("run_tape_offset_m") as f32, c.f64("run_tape_half_m") as f32, c.f64("run_tape_crowd_behind_m") as f32);
+        let groups = tapes.iter().map(|t| crate::spectators::GroupDef { x: t.crowd[0] as f64, z: t.crowd[1] as f64, r: crate::world_systems::rallies::CROWD_R, n: crate::world_systems::rallies::CROWD_N }).collect();
+        self.systems.run_tapes = tapes;
+        if let Some(s) = self.spectators.as_mut() {
+            s.set_extra(groups, &mut self.world);
+        }
+    }
+
+    /// The tape and crowd of the stage are gone.
+    fn clear_tapes(&mut self) {
+        self.systems.run_tapes.clear();
+        if let Some(s) = self.spectators.as_mut() {
+            s.set_extra(vec![], &mut self.world);
+        }
     }
 
     /// The part keys a card draw may offer: every boost and drivetrain kit the car can take, never tyres or kits already fitted.

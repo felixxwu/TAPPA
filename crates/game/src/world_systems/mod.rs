@@ -59,6 +59,8 @@ pub struct WorldSystems {
     pub(crate) stunt_base: i64,
     /// The start line the menu backdrop is parked at.
     pub run_scenic: Option<[f32; 2]>,
+    /// The stage's tape across each untaken junction road (no hitbox); the renderer draws them.
+    pub run_tapes: Vec<run::stage::Tape>,
 }
 
 impl WorldSystems {
@@ -96,6 +98,7 @@ impl WorldSystems {
             run_knocked: 0,
             stunt_base: 0,
             run_scenic: None,
+            run_tapes: Vec::new(),
         }
     }
 }

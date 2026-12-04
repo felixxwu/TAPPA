@@ -18,6 +18,26 @@ pub struct Exit {
     pub dir: V,
 }
 
+/// Tape across an untaken road, no hitbox: its two ends and where the crowd stands behind it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tape {
+    pub a: V,
+    pub b: V,
+    pub crowd: V,
+}
+
+/// A tape across each exit `offset_m` down the road, `half_m` either side of its line, with the crowd `behind_m` past it.
+pub fn tapes(exits: &[Exit], offset_m: f32, half_m: f32, behind_m: f32) -> Vec<Tape> {
+    exits
+        .iter()
+        .map(|e| {
+            let (d, perp) = (e.dir, [-e.dir[1], e.dir[0]]);
+            let at = |along: f32, side: f32| [e.at[0] + d[0] * along + perp[0] * side, e.at[1] + d[1] * along + perp[1] * side];
+            Tape { a: at(offset_m, half_m), b: at(offset_m, -half_m), crowd: at(offset_m + behind_m, 0.0) }
+        })
+        .collect()
+}
+
 #[derive(Clone, Debug)]
 pub struct Stage {
     pub ids: Vec<usize>,
@@ -26,6 +46,11 @@ pub struct Stage {
     pub exits: Vec<Exit>,
 }
 
+/// A junction neighbour closer than this is the same junction's other chain.
+const MIN_EXIT_M: f32 = 4.0;
+/// Two untaken exits this close and this parallel are one road.
+const SAME_EXIT_M: f32 = 12.0;
+const SAME_EXIT_DOT: f32 = 0.9;
 /// Steps the search may take before giving up on a start.
 const STEP_BUDGET: usize = 200_000;
 
@@ -152,8 +177,16 @@ fn finish(g: &Graph, ids: Vec<usize>, length_m: f32) -> Stage {
                 continue;
             }
             let (a, b) = (g.pos[n], g.pos[m]);
-            let d = dist(a, b).max(1e-3);
-            exits.push(Exit { at: a, dir: [(b[0] - a[0]) / d, (b[1] - a[1]) / d] });
+            let d = dist(a, b);
+            // A neighbour on top of this sample is the same junction's other chain, not a road leaving it.
+            if d < MIN_EXIT_M {
+                continue;
+            }
+            let dir = [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
+            let twin = |e: &Exit| dist(e.at, a) < SAME_EXIT_M && e.dir[0] * dir[0] + e.dir[1] * dir[1] > SAME_EXIT_DOT;
+            if !exits.iter().any(twin) {
+                exits.push(Exit { at: a, dir });
+            }
         }
     }
     Stage { ids, line, length_m, exits }
@@ -201,6 +234,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn untaken_junction_roads_become_exits_pointing_away_from_the_route() {
+        let (pos, adj) = lattice(30, 10.0);
+        let g = Graph { pos: &pos, adj: &adj };
+        let mut rng = Rng::new(3);
+        let s = build(&g, 15 * 30 + 15, None, 250.0, 15.0, 60.0, &mut rng).unwrap();
+        assert!(!s.exits.is_empty(), "a lattice route passes junctions");
+        for e in &s.exits {
+            let i = s.line.iter().position(|p| *p == e.at).expect("an exit starts on the route");
+            let ahead = [e.at[0] + e.dir[0] * 10.0, e.at[1] + e.dir[1] * 10.0];
+            assert!(!s.line.iter().any(|p| dist(*p, ahead) < 1.0), "the exit road isn't the route (sample {i})");
+        }
+    }
+
+    #[test]
+    fn a_tape_spans_the_road_across_the_exit_with_its_crowd_beyond() {
+        let e = Exit { at: [10.0, 20.0], dir: [1.0, 0.0] };
+        let t = &tapes(&[e], 14.0, 5.0, 4.0)[0];
+        assert!((t.a[0] - 24.0).abs() < 1e-4 && (t.b[0] - 24.0).abs() < 1e-4, "both ends are the offset down the road");
+        assert!((dist(t.a, t.b) - 10.0).abs() < 1e-4, "it spans twice the half width");
+        assert!((t.crowd[0] - 28.0).abs() < 1e-4 && (t.crowd[1] - 20.0).abs() < 1e-4);
     }
 
     #[test]

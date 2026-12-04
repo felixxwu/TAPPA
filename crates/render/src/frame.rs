@@ -420,10 +420,10 @@ impl Renderer {
         }
     }
 
-    /// Draws a glowing band round the crop plot outlined by `outline` (ground points); empty hides it.
-    pub fn set_highlight(&mut self, outline: &[[f32; 3]]) {
+    /// Stretches a tape between each pair of ground points; empty hides them.
+    pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]]) {
         if let Some(props) = &mut self.props {
-            props.set_highlight(&self.queue, outline);
+            props.set_tape(&self.queue, tapes);
         }
     }
 
