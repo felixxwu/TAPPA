@@ -561,6 +561,16 @@ impl Player {
     }
 }
 
+impl Player {
+    /// Left click is gas and right click brake while driving (a Steam Deck's triggers in its desktop layouts); they act as the pad triggers, so remapping applies.
+    fn mouse_pedal(&mut self, trigger: &str, pressed: bool) {
+        let driving = !self.mouse_forced() && self.gfx.as_ref().is_some_and(|g| g.shell.pedal_click(self.mouse_pos));
+        if driving || !pressed {
+            self.controls.pad_axis(trigger, pressed as u8 as f32);
+        }
+    }
+}
+
 impl App for Player {
     fn window_ready(&mut self, window: Arc<Window>) {
         if self.window.is_some() {
@@ -588,7 +598,9 @@ impl App for Player {
                 self.touch_mode(true);
                 self.touch(*id, *kind, [*x, *y]);
             }
+            DeviceEvent::MouseButton { button: Button::Right, pressed } => self.mouse_pedal("LeftTrigger", *pressed),
             DeviceEvent::MouseButton { button: Button::Left, pressed } => {
+                self.mouse_pedal("RightTrigger", *pressed);
                 self.mouse_down = *pressed;
                 if self.mouse_forced() {
                     self.touch_mode(true);

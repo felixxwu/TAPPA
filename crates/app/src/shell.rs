@@ -870,6 +870,11 @@ impl Shell {
         !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && self.menus.model.can_fullscreen && chrome::fullscreen_button(self.safe_size()).contains(self.hud_logical(p))
     }
 
+    /// Whether a mouse click at `p` falls on the drive screen itself, clear of menus and buttons.
+    pub fn pedal_click(&self, p: [f32; 2]) -> bool {
+        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.pause_button_hit(p) && !self.fullscreen_button_hit(p)
+    }
+
     /// The fullscreen state the settings button asked for since the last call.
     pub fn take_fullscreen_request(&mut self) -> Option<bool> {
         self.fullscreen_request.take()
