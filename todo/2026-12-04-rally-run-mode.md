@@ -56,3 +56,4 @@ Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and
 - **Between runs:** menu only, no free roam. Phase 0 also removes free roam (map teleports, service points).
 - **Quitting:** quitting a run loses it; no resume.
 - **Upgrade pool:** Repair + the catalogue's boosts (Lightweight, turbos, supercharger, nitrous, quick shifter, brakes, ABS, aero, radiator, roll cage) and drivetrain kits. Tyres are not in the pool.
+- **Car classes:** every car has a `class` (1, 2 or 3) in `config/catalogue/cars.json`. A run is entered in one class with a car of that class. Each class's target times come from one reference car per class (so a better car within a class makes the run easier). Higher classes pay more per stage. A class's runs become available once you own a car in it. Tests never assert which car is in which class.
