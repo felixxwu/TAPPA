@@ -17,6 +17,7 @@ there is no manual upload step in the normal loop.
 | `export-ios-viewer` | Build the iOS game & upload to TestFlight | TestFlight (macOS runner; **skipped until the `APPLE_TEAM_ID` variable is set**) |
 | `export-android` | Build the Android APK and AAB | workflow artifact `rust-android` only (no store upload yet) |
 | `export-windows` | Build the Windows game | workflow artifact `rust-windows` (`viewer.exe` plus its `data/` folder) |
+| `export-linux` | Build the Linux game | workflow artifact `rust-linux` (`tappa-linux-x86_64.tar.gz`) |
 | `deploy-pages` | Deploy /docs to GitHub Pages | GitHub Pages (a redirect to the game + `version.json`, *not* the game) |
 | `deploy-rules` | Deploy Firestore rules | Firebase, only when the rules changed |
 
@@ -109,6 +110,7 @@ from a data folder and writes `report.json` there):
   `export-ios-viewer` (gated on `vars.APPLE_TEAM_ID`) signs, archives and exports the device `.ipa` (`build_viewer_ios.sh ipa`) and uploads it to TestFlight; see "The Rust viewer on TestFlight" below.
   The data goes in the app's Documents folder (file sharing is on).
 - Windows: `export-windows` (windows-latest) builds `viewer.exe` and uploads `rust-windows`: the exe plus a `data/` folder (neutral files, level, recording, car setups) staged from the `viewer-data` artifact; run it with `viewer.exe --play --assets=data/neutral --levels=data/levels`. Unsigned.
+- Linux: `export-linux` (ubuntu-22.04, so the binary runs on glibc 2.35 and newer) runs `tools/build_rust_linux.sh` and uploads `rust-linux`: a tarball of the viewer, its data, a `tappa` launcher and `install.sh` (copies the game to `~/.local/share/tappa`, adds a menu entry and a `tappa` command in `~/.local/bin`). x86_64 only, unsigned; needs ALSA and Vulkan or OpenGL drivers at runtime.
 
 ### One-off Cloudflare setup (by hand, once)
 

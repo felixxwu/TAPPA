@@ -322,6 +322,33 @@ jobs:
           path: dist
           if-no-files-found: error
 
+  export-linux:
+    name: Build the Linux game
+    runs-on: ubuntu-22.04
+    needs: export-data
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Fetch the game's data
+        uses: actions/download-artifact@v5
+        with:
+          name: viewer-data
+          path: .
+
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+      - run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - run: tools/build_rust_linux.sh
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: rust-linux
+          path: build/linux/tappa-linux-x86_64.tar.gz
+          if-no-files-found: error
+
   deploy-pages:
     name: Deploy /docs to GitHub Pages
     runs-on: ubuntu-latest
