@@ -867,7 +867,7 @@ impl Shell {
     }
 
     pub fn fullscreen_button_hit(&self, p: [f32; 2]) -> bool {
-        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && self.menus.model.can_fullscreen && chrome::fullscreen_button(self.safe_size()).contains(self.hud_logical(p))
+        self.photo.is_none() && self.loading.is_none() && self.menus.model.can_fullscreen && fullscreen_rect(self.menus.is_open(), self.safe_size()).contains(self.hud_logical(p))
     }
 
     /// Whether a mouse click at `p` falls on the drive screen itself, clear of menus and buttons.
@@ -1163,9 +1163,12 @@ impl Shell {
             self.seen = live.take_save(LEVEL);
         }
         if !game.systems.wrecked {
-            chrome::paint_pause_button(screen, &mut self.list);
+            if !self.menus.is_open() {
+                chrome::paint_pause_button(screen, &mut self.list);
+            }
             if self.menus.model.can_fullscreen {
-                chrome::paint_fullscreen_button(screen, &mut self.list);
+                let r = fullscreen_rect(self.menus.is_open(), screen);
+                chrome::paint_fullscreen_button(r, &mut self.list);
             }
         }
         if !self.menus.is_open() {
@@ -1228,6 +1231,11 @@ fn key_char(code: &str, shift: bool) -> Option<char> {
         }
     };
     Some(c)
+}
+
+/// In menus there is no pause button, so fullscreen takes its corner.
+fn fullscreen_rect(in_menu: bool, screen: [f32; 2]) -> Rect {
+    if in_menu { chrome::pause_button(screen) } else { chrome::fullscreen_button(screen) }
 }
 
 fn is_toggle(ev: &DeviceEvent) -> bool {

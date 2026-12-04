@@ -157,7 +157,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             d.paint([r[0], r[1]], &font, 0.0, &mut list);
         }
         if has_money(name) {
-            chrome::paint_pause_button(FRAME, &mut list);
+            chrome::paint_fullscreen_button(chrome::pause_button(FRAME), &mut list);
         }
         let page = page_for(name, &mut tree).ok_or_else(|| format!("unknown --ui-shot={name}, try {:?}", names()))?;
         if let Some(n) = Nav::of(&tree, page.root) {
@@ -177,7 +177,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             }
             tree.layout(c.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
             list.quads.clear();
-            chrome::paint_pause_button(FRAME, &mut list);
+            chrome::paint_fullscreen_button(chrome::pause_button(FRAME), &mut list);
             paint(&tree, page.root, &font, &mut list);
             chrome::paint_money(FRAME, MONEY, &font, &mut list);
             paint(&tree, c.root, &font, &mut list);

@@ -18,8 +18,7 @@ pub fn fullscreen_button(screen: [f32; 2]) -> Rect {
 }
 
 /// Four corner brackets.
-pub fn paint_fullscreen_button(screen: [f32; 2], out: &mut DrawList) {
-    let r = fullscreen_button(screen);
+pub fn paint_fullscreen_button(r: Rect, out: &mut DrawList) {
     out.style_box(r, &theme::default_button_box(false, false));
     for (x, ax) in [(15.0, 15.0), (27.0, 31.0)] {
         for (y, ay) in [(10.0, 10.0), (26.0, 22.0)] {
@@ -61,14 +60,17 @@ pub fn money_text(money: i64) -> String {
     format!("\u{a3}{money}")
 }
 
-/// Gold amount in a black box hugging the text, `FONT_SIZE` in from the top-right corner.
+/// Gold amount centred in a black box as tall as the corner buttons, left of the one in the corner.
 pub fn paint_money(screen: [f32; 2], money: i64, font: &FontMetrics, out: &mut DrawList) {
     let s = money_text(money);
     let pad = theme::px(4.0) as f32;
     let (w, h) = (font.width(&s, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
-    let r = Rect::new((screen[0] - 18.0 - w).round(), 18.0, w, h);
+    let corner = pause_button(screen);
+    let w = w.max(corner.w).round();
+    let r = Rect::new(corner.x - 8.0 - w, corner.y, w, corner.h);
     out.solid(r, theme::BLACK);
-    out.shadowed_text(font, &s, r.x + pad, r.y + pad, theme::BODY, theme::GOLD);
+    let x = (r.x + (r.w - font.width(&s, theme::BODY)) / 2.0).round();
+    out.shadowed_text(font, &s, x, (r.y + (r.h - h) / 2.0 + pad).round(), theme::BODY, theme::GOLD);
 }
 
 /// A black box of text centred across the top of the screen at `y`; returns the y just below it.
