@@ -30,7 +30,7 @@
 ## Phases
 0. Remove the farm story mode, deliveries and world shop visits (code, docs, tests). Farm buildings stay in the level as scenery.
 1. One timed stage on a random DFS route, started from the Dev page, with junction tape and spectators.
-2. Run of chained stages, pay, losing, save/resume.
+2. Run of chained stages, pay, losing.
 3. Upgrade draft.
 4. Pacenotes and checkpoints.
 5. Stage variety, difficulty scaling, coins.
@@ -51,3 +51,7 @@ Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and
 - **Farm story mode and deliveries:** removed first (Phase 0), before any run code. Retire `todo/2026-12-01-farm-story-mode.md`.
 - **Starting a run:** from a menu, no driving to an HQ.
 - **Shops:** cars, parts and perks are bought in the run menu, not at world shops. Shop buildings stay as scenery.
+- **Run:** 8 stages, then victory.
+- **Too slow:** over the target at the finish ends the run.
+- **Between runs:** menu only, no free roam. Phase 0 also removes free roam (map teleports, service points).
+- **Quitting:** quitting a run loses it; no resume.
