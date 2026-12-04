@@ -24,10 +24,10 @@
 ## New
 - `world_systems/run/`: run state, stage builder, target time, pacenotes, card draw, perks.
 - HUD: timer, target, split times, pacenote card.
-- Pages: run start, draft, result. All with keyboard/gamepad nav + tests.
+- Pages: run start (with shop), draft, result. All with keyboard/gamepad nav + tests.
 
 ## Phases
-0. Remove the farm story mode and deliveries (code, docs, tests, level data).
+0. Remove the farm story mode and deliveries (code, docs, tests). Farm buildings stay in the level as scenery.
 1. One timed stage on a random DFS route, started from the Dev page.
 2. Run of chained stages, pay, losing, save/resume.
 3. Upgrade draft.
@@ -49,3 +49,4 @@ Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and
 - **Coins:** yes, as pickups along stages (one instanced draw, LODs, a P-overlay entry).
 - **Farm story mode and deliveries:** removed first (Phase 0), before any run code. Retire `todo/2026-12-01-farm-story-mode.md`.
 - **Starting a run:** from a menu, no driving to an HQ.
+- **Shops:** cars, parts and perks are bought in the run menu, not at world shops.
