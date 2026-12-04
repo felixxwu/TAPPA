@@ -49,4 +49,4 @@ Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and
 - **Coins:** yes, as pickups along stages (one instanced draw, LODs, a P-overlay entry).
 - **Farm story mode and deliveries:** removed first (Phase 0), before any run code. Retire `todo/2026-12-01-farm-story-mode.md`.
 - **Starting a run:** from a menu, no driving to an HQ.
-- **Shops:** cars, parts and perks are bought in the run menu, not at world shops.
+- **Shops:** cars, parts and perks are bought in the run menu, not at world shops. Shop buildings stay as scenery.
