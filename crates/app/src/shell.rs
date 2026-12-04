@@ -115,6 +115,8 @@ pub struct Shell {
     shop: Option<OpenShop>,
     service: Option<usize>,
     previews: Option<render::CarPreview>,
+    /// The rally-run screen revision last shown.
+    run_rev: u64,
 }
 
 /// Slower than this the car counts as left standing.
@@ -365,7 +367,7 @@ impl Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         let portraits = load_portraits(assets).await;
-        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), prompt: Default::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, idle: Default::default(), shop: None, service: None, previews: None })
+        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), prompt: Default::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, idle: Default::default(), shop: None, service: None, previews: None, run_rev: 0 })
     }
 
     /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
@@ -713,8 +715,45 @@ impl Shell {
             game.profile.set_setting(SEEN_KEY, v, platform::now_ms() / 1000.0);
         }
         game.paused |= self.live.as_ref().is_some_and(|l| l.page.open);
+        self.run_step(game);
         self.drive_tutorial(game);
         self.wreck_step(game);
+    }
+
+    /// Shows the rally-run screen the game asks for, over an orbit of the car; away when a stage is on.
+    fn run_step(&mut self, game: &mut Game) {
+        if self.loading.is_some() || self.photo.is_some() {
+            return;
+        }
+        game.run_menu_boot();
+        if self.run_rev == game.systems.run_rev {
+            return;
+        }
+        self.run_rev = game.systems.run_rev;
+        match game.run_page() {
+            Some(page) => {
+                self.start_car_orbit(game);
+                self.menus.open_run(page);
+            }
+            None => {
+                if self.menus.run_up() {
+                    self.menus.close();
+                }
+                self.intro_cam = None;
+            }
+        }
+        game.paused = self.holds_pause();
+    }
+
+    /// The camera circles the car while a run screen is up.
+    fn start_car_orbit(&mut self, game: &Game) {
+        let Some(v) = game.view() else { return };
+        let centre = game.car.vehicle.transform.origin + gdcompat::Vec3::new(0.0, 1.0, 0.0);
+        if self.intro_cam.as_ref().is_some_and(|c| c.orbit.is_for(centre)) {
+            return;
+        }
+        let orbit = Orbit::start(&game.config, centre, v.transform.origin, platform::now_ms() / 1000.0);
+        self.intro_cam = Some(IntroCam { orbit, fov: v.fov as f32 });
     }
 
     /// Puts the Wrecked page up once the wreck has had its moment, and away if the wreck rolls onto a point that mends it.
@@ -837,6 +876,11 @@ impl Shell {
             match e {
                 Effect::ResetToRoad => game.reset_to_road(),
                 Effect::Respawn => game.respawn(),
+                Effect::RunKey(k) => {
+                    game.run_key(&k);
+                    self.sync_parts(game);
+                }
+                Effect::QuitRun => game.run_quit(),
                 Effect::Rally(name) => game.set_rally(&name),
                 Effect::DevMode(on) => {
                     game.profile.set_setting(DEV_MODE_KEY, on.into(), platform::now_ms() / 1000.0);

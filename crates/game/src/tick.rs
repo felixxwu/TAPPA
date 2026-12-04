@@ -66,6 +66,7 @@ impl Game {
         self.node_car_shadow();
         self.node_level_weather();
         self.node_road_recovery(input);
+        self.tick_run();
         self.tick_no += 1;
     }
 
@@ -141,6 +142,7 @@ impl Game {
         let pose = crate::spectators::CarPose::of(&self.car);
         let knocks = s.tick(1.0 / 60.0, &pose, &self.config, &streamer.terrain.bake, &mut self.world);
         self.systems.knocked += knocks;
+        self.systems.run_knocked += knocks;
         let strength = self.config.f64("spectator_drag_strength");
         for _ in 0..knocks {
             physics::bushes::soft_drag(&self.car, &mut self.world, strength);
@@ -153,7 +155,7 @@ impl Game {
     /// `car.gd` (the VehicleBody3D): its `_physics_process`, the bush step, the physics step, `after_step`.
     fn node_car(&mut self, input: &TickInput) {
         let idle = TickInput::default();
-        let input = if self.driverless() { &idle } else { input };
+        let input = if self.driverless() || self.run_held() { &idle } else { input };
         self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
         self.after_car();
     }

@@ -281,28 +281,23 @@ impl LiveHud {
     }
 
     pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
-        let to = Nav::target(game);
         let mut y = 18.0;
         let c = &game.config;
         let warning = chrome::off_road_text(game.systems.off_road_s, c.f64("off_road_warning_after_s"), c.f64("off_road_reset_timeout_s"));
         if let Some(text) = warning.filter(|_| !self.page.open) {
             y = chrome::paint_top_label(screen, y, &text, font, out) + 9.0;
         }
-        if !to.is_empty() && !self.page.open {
-            let cargo = game.trace_state.delivery.get("cargo").and_then(Value::as_str).unwrap_or("");
-            let text = if cargo.is_empty() { format!("Drive to {to}") } else { format!("Deliver {} to {to}", cargo.to_lowercase()) };
-            chrome::paint_top_label(screen, y, &text, font, out);
+        let run = game.run_hud();
+        if let Some((delta, ahead, _)) = &run {
+            chrome::paint_top_label_in(screen, y, delta, if *ahead { theme::GREEN } else { theme::RED }, font, out);
+        } else if let Some(n) = game.run_countdown().filter(|_| !self.page.open) {
+            chrome::paint_top_label_in(screen, y, &n.max(1).to_string(), theme::GOLD, font, out);
         }
         if !self.page.open {
             self.paint_minimap_image(game, screen);
             chrome::paint_minimap_lifted(screen, self.lift, out);
-            let readout = if to.is_empty() {
-                Some((chrome::money_text(game.profile.money), theme::GOLD))
-            } else {
-                self.nav.left_m.map(|m| (chrome::distance_text(m), theme::INK))
-            };
-            if let Some((text, color)) = readout {
-                chrome::paint_minimap_readout(screen, self.lift, &text, color, font, out);
+            if let Some((_, _, left)) = run {
+                chrome::paint_minimap_readout(screen, self.lift, &chrome::distance_text(left as f32), theme::INK, font, out);
             }
             if let Some(text) = game.systems.stunts.message() {
                 chrome::paint_stunt(screen, self.lift, text, font, out);

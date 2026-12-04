@@ -269,41 +269,34 @@ mod menus {
     }
 
     #[test]
-    fn the_garage_drives_an_owned_car_picked_from_its_cards_and_ignores_the_current_one() {
-        use game::pages::garage::CarRow;
+    fn run_screens_send_their_cards_to_the_host_and_only_subscreens_have_a_back() {
+        use game::pages::common::Entry;
+        use game::pages::run::RunPage;
         let Some(font) = font() else { return };
-        let row = |id: &str, current| CarRow { key: format!("car:{id}"), id: id.into(), name: id.into(), hp: 100.0, mass: 900.0, drive: "RWD".into(), current, locked: false };
         let mut m = Menus::default();
-        m.set_cars(vec![row("a", true), row("b", false)]);
-        m.open();
+        let cards = vec![Entry::new("start", "New run"), Entry::new("shop", "Shop")];
+        m.open_run(RunPage { title: "Rally".into(), entries: cards.clone(), ..Default::default() });
         laid_out(&mut m, &font);
-        focus(&mut m, "Garage");
-        m.press(Nav::Accept);
+        assert!(m.run_up());
+        assert_eq!(m.press(Nav::Back), vec![], "the main screen can't be backed out of");
+        assert!(m.run_up());
+        assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey("start".into())]);
+        focus(&mut m, "shop");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey("shop".into())]);
+        m.open_run(RunPage { title: "Shop".into(), entries: cards, back_key: Some("back".into()), ..Default::default() });
         laid_out(&mut m, &font);
-        focus(&mut m, "car:a");
-        assert_eq!(m.press(Nav::Accept), vec![]);
-        focus(&mut m, "car:b");
-        assert_eq!(m.press(Nav::Accept), vec![Effect::Drive("b".into())]);
-        assert!(!m.is_open());
+        assert_eq!(m.press(Nav::Back), vec![Effect::RunKey("back".into())]);
     }
 
     #[test]
-    fn a_locked_garage_car_says_why_and_is_not_driven() {
-        use game::pages::garage::CarRow;
+    fn the_run_pause_menu_quits_the_run() {
         let Some(font) = font() else { return };
-        let row = |id: &str, current| CarRow { key: format!("car:{id}"), id: id.into(), name: id.into(), hp: 100.0, mass: 900.0, drive: "RWD".into(), current, locked: !current };
         let mut m = Menus::default();
-        m.set_cars(vec![row("a", true), row("b", false)]);
         m.open();
         laid_out(&mut m, &font);
-        focus(&mut m, "Garage");
-        m.press(Nav::Accept);
-        laid_out(&mut m, &font);
-        focus(&mut m, "car:b");
-        assert_eq!(m.press(Nav::Accept), vec![]);
-        assert!(m.tree.modal_open().is_some() && m.is_open());
-        m.press(Nav::Back);
-        assert!(m.tree.modal_open().is_none() && m.is_open(), "back closes the notice, not the garage");
+        focus(&mut m, "Quit run");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::QuitRun]);
+        assert!(!m.is_open());
     }
 
     #[test]
@@ -342,17 +335,6 @@ mod menus {
         laid_out(&mut m, &font);
         focus(&mut m, "Reset to road");
         assert_eq!(m.press(Nav::Accept), vec![Effect::ResetToRoad]);
-        assert!(!m.is_open());
-    }
-
-    #[test]
-    fn the_map_row_closes_the_menu_and_asks_the_host_to_open_the_map() {
-        let Some(font) = font() else { return };
-        let mut m = Menus::default();
-        m.open();
-        laid_out(&mut m, &font);
-        focus(&mut m, "Map");
-        assert_eq!(m.press(Nav::Accept), vec![Effect::OpenMap]);
         assert!(!m.is_open());
     }
 
@@ -701,28 +683,6 @@ mod menus {
     }
 
     #[test]
-    fn the_deliveries_row_opens_the_jobs_page_and_a_pick_starts_that_job() {
-        use game::pages::deliveries::{Job, Row};
-        let Some(font) = font() else { return };
-        let job = |key: &str| Job { key: key.into(), cargo: "Timber".into(), pay: 100, km: 1.0, kg: 10, driving: false };
-        let mut m = Menus::default();
-        m.set_deliveries(vec![Row { job: job("job:0"), teleport: 3, delivery: 1 }]);
-        m.open();
-        laid_out(&mut m, &font);
-        focus(&mut m, "Deliveries");
-        m.press(Nav::Accept);
-        laid_out(&mut m, &font);
-        assert!(m.page.as_ref().unwrap().node("job:0").is_some());
-        m.press(Nav::Back);
-        assert!(m.page.as_ref().unwrap().node("Deliveries").is_some(), "Back is the pause menu again");
-        m.press(Nav::Accept);
-        laid_out(&mut m, &font);
-        focus(&mut m, "job:0");
-        assert_eq!(m.press(Nav::Accept), vec![Effect::StartDelivery { teleport: 3, delivery: 1 }]);
-        assert!(!m.is_open());
-    }
-
-    #[test]
     fn a_delivery_point_page_starts_the_job_in_place_and_back_resumes() {
         use game::pages::deliveries::{Job, Row};
         let Some(font) = font() else { return };
@@ -998,23 +958,6 @@ mod store_tests {
         assert!(!menus.is_open(), "Back leaves the shop");
     }
 
-    #[test]
-    fn the_pause_parts_row_opens_the_parts_pages_and_back_returns_to_pause() {
-        let Some(font) = font() else { return };
-        let mut menus = Menus::default();
-        menus.set_parts(Default::default());
-        menus.open();
-        let parts = menus.page.as_ref().unwrap().node("Parts").unwrap();
-        menus.tree.focus = Some(parts);
-        for r in menus.roots() {
-            menus.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-        }
-        menus.update();
-        menus.press(Action::Accept);
-        assert!(menus.page.as_ref().unwrap().node("view:upgrades").is_some(), "the parts shop is up");
-        menus.press(Action::Back);
-        assert!(menus.page.as_ref().unwrap().node("Parts").is_some(), "Back is the pause menu again");
-    }
 }
 
 mod car_cards {

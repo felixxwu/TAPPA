@@ -70,11 +70,16 @@ pub fn paint_delivery_label(screen: [f32; 2], text: &str, font: &FontMetrics, ou
 
 /// A black box of text centred across the top of the screen at `y`; returns the y just below it.
 pub fn paint_top_label(screen: [f32; 2], y: f32, text: &str, font: &FontMetrics, out: &mut DrawList) -> f32 {
+    paint_top_label_in(screen, y, text, theme::INK, font, out)
+}
+
+/// `paint_top_label` in `color`.
+pub fn paint_top_label_in(screen: [f32; 2], y: f32, text: &str, color: theme::Color, font: &FontMetrics, out: &mut DrawList) -> f32 {
     let pad = theme::px(4.0) as f32;
     let (w, h) = (font.width(text, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
     let r = Rect::new(((screen[0] - w) * 0.5).round(), y.round(), w, h);
     out.solid(r, theme::BLACK);
-    out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, theme::INK);
+    out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, color);
     r.y + h
 }
 

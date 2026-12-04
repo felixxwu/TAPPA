@@ -1,7 +1,7 @@
 //! Rally runs: a chain of timed stages on the level's roads, paid by the clock, with one temporary upgrade picked after each.
 //! `Run` is the pure state machine (no game, no catalogue); `game.rs` ties it to the car, the world and the profile.
 
-// pub mod game;
+pub mod game;
 pub mod rng;
 pub mod stage;
 

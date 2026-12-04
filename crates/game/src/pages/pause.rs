@@ -12,6 +12,12 @@ pub struct PauseModel {
 
 impl PauseModel {
     /// The level's pause menu: Map, Deliveries, Garage, Parts and Tune car after Resume.
+    /// The pause menu during a rally run: Quit run beside the usual rows.
+    pub fn run() -> PauseModel {
+        PauseModel { after_resume: vec![], extras: vec!["Quit run".into()] }
+    }
+
+    /// The old free-roam pause menu.
     pub fn level() -> PauseModel {
         PauseModel { after_resume: ["Map", "Deliveries", "Garage", "Parts", "Tune car"].map(String::from).to_vec(), extras: vec![] }
     }
@@ -25,6 +31,7 @@ fn host_icon(label: &str) -> &'static str {
         "Garage" => "car",
         "Parts" => "parts",
         "Tune car" => "tune",
+        "Quit run" => "quit",
         _ => "generic",
     }
 }

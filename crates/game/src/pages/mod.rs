@@ -12,6 +12,7 @@ pub mod menus;
 pub mod npc_dialogue;
 pub mod pause;
 pub mod rest_stop;
+pub mod run;
 pub mod settings;
 pub mod store;
 pub mod title;
@@ -41,6 +42,7 @@ pub fn registry() -> Vec<PageDef> {
         PageDef { id: "store", build: store::default_build },
         PageDef { id: "tuning", build: tuning::default_build },
         PageDef { id: "deliveries", build: deliveries::default_build },
+        PageDef { id: "run", build: run::default_build },
         PageDef { id: "wreck", build: wreck::default_build },
         PageDef { id: "garage", build: garage::default_build },
         PageDef { id: "npc_dialogue", build: npc_dialogue::default_build },

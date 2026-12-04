@@ -50,6 +50,10 @@ pub enum Effect {
     /// A weather id to force, or "" to follow the level's own draw.
     DevMode(bool),
     DevWeather(String),
+    /// A card on a rally-run screen; the game moves the run on.
+    RunKey(String),
+    /// The pause menu's Quit run.
+    QuitRun,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,6 +66,7 @@ enum View {
     Store,
     Deliveries,
     Wreck,
+    Run,
 }
 
 const WHEEL_STEP: f32 = 60.0;
@@ -93,6 +98,8 @@ pub struct Menus {
     pub account: Driver,
     pub store: Option<StoreModel>,
     pub remap: Remap,
+    run_page: Option<super::run::RunPage>,
+    settings_from_run: bool,
     deliveries: Vec<Row>,
     rallies: Vec<String>,
     weathers: Vec<String>,
@@ -117,7 +124,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { remap: Remap::default(), deliveries: vec![], rallies: vec![], weathers: vec![], at_point: false, respawn_at: String::new(), capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), engines_from_store: false, keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, scroll: None, pressed: None };
+        let mut m = Menus { run_page: None, settings_from_run: false, remap: Remap::default(), deliveries: vec![], rallies: vec![], weathers: vec![], at_point: false, respawn_at: String::new(), capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), engines_from_store: false, keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, scroll: None, pressed: None };
         m.refresh_binds();
         m
     }
@@ -180,7 +187,7 @@ impl Menus {
         self.scroll = None;
         self.pressed = None;
         let page = match self.view {
-            View::Pause => pause::build(&mut self.tree, &PauseModel::level(), &self.pause.return_card),
+            View::Pause => pause::build(&mut self.tree, &PauseModel::run(), &self.pause.return_card),
             View::Settings => settings::build(&mut self.tree, self.settings.page, &self.model),
             View::Garage => garage::build(&mut self.tree, &self.cars),
             View::Tune => tuning::build(&mut self.tree, self.tune),
@@ -193,9 +200,13 @@ impl Menus {
                 deliveries::build(&mut self.tree, title, &jobs, !self.at_point)
             }
             View::Wreck => wreck::build(&mut self.tree, &self.respawn_at),
+            View::Run => match &self.run_page {
+                Some(p) => super::run::build(&mut self.tree, p),
+                None => pause::build(&mut self.tree, &PauseModel::run(), &self.pause.return_card),
+            },
             View::Store => match &self.store {
                 Some(m) => store::build(&mut self.tree, m, self.keep_at),
-                None => pause::build(&mut self.tree, &PauseModel::level(), &self.pause.return_card),
+                None => pause::build(&mut self.tree, &PauseModel::run(), &self.pause.return_card),
             },
         };
         if self.popup.is_none() {
@@ -261,13 +272,21 @@ impl Menus {
             View::Settings => {
                 if !self.settings.go_back() {
                     self.pause.leave_settings();
-                    self.view = View::Pause;
+                    self.view = if self.settings_from_run { View::Run } else { View::Pause };
+                    self.settings_from_run = false;
+                    if self.view == View::Run {
+                        self.pause.in_settings = false;
+                    }
                 }
                 self.show(None);
                 vec![]
             }
             View::Store => self.close_effects(),
             View::Wreck => self.respawn(),
+            View::Run => match self.run_page.as_ref().and_then(|p| p.back_key.clone()) {
+                Some(k) => vec![Effect::RunKey(k)],
+                None => vec![],
+            },
             View::Deliveries if self.at_point => self.close_effects(),
             View::Deliveries => {
                 self.pause.return_card = "Deliveries".into();
@@ -443,6 +462,7 @@ impl Menus {
             },
             View::Deliveries => self.deliveries_key(key),
             View::Wreck => self.respawn(),
+            View::Run => self.run_key(key),
             View::Parts(v) => self.parts_key(v, key),
             View::Store => self.store_key(key),
             View::Tune => match key {
@@ -457,12 +477,50 @@ impl Menus {
         }
     }
 
+    fn run_key(&mut self, key: &str) -> Vec<Effect> {
+        if key == "settings" {
+            self.settings_from_run = true;
+            self.settings.page = SettingsPage::List;
+            self.view = View::Settings;
+            self.show(None);
+            return vec![];
+        }
+        let key = if key == "back" { self.run_page.as_ref().and_then(|p| p.back_key.clone()).unwrap_or_else(|| "back".into()) } else { key.to_string() };
+        vec![Effect::RunKey(key)]
+    }
+
+    /// Shows a rally-run screen over the game; the cursor stays on the card it was on when the same screen is refreshed.
+    pub fn open_run(&mut self, page: super::run::RunPage) {
+        let same = self.view == View::Run && self.is_open() && self.run_page.as_ref().is_some_and(|p| p.title == page.title);
+        let keep = if same { self.page.as_ref().and_then(|p| p.selected_card(&self.tree)) } else { None };
+        self.pause.armed = true;
+        self.pause.open = true;
+        self.pause.in_settings = false;
+        self.popup = None;
+        self.settings_from_run = false;
+        self.run_page = Some(page);
+        if let (Some(i), Some(p)) = (keep, self.run_page.as_mut()) {
+            p.selected = i.min(p.entries.len().saturating_sub(1));
+        }
+        self.view = View::Run;
+        self.show(None);
+    }
+
+    /// Whether a rally-run screen is up.
+    pub fn run_up(&self) -> bool {
+        self.is_open() && self.view == View::Run && self.popup.is_none()
+    }
+
     fn pause_key(&mut self, key: &str) -> Vec<Effect> {
         match key {
             "Resume" => self.close_effects(),
             "Reset to road" => {
                 self.close();
                 vec![Effect::ResetToRoad]
+            }
+            "Quit run" => {
+                self.close();
+                vec![Effect::QuitRun]
             }
             "Map" => {
                 self.close();

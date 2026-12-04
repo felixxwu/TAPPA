@@ -47,6 +47,18 @@ pub struct WorldSystems {
     pub stunts: stunts::Stunts,
     /// Spectators the car knocked down since the stunts last counted them.
     pub(crate) knocked: usize,
+    /// The rally run under way (or just ended, its result on screen); `None` at the menus.
+    pub run: Option<run::Run>,
+    pub run_screen: run::game::Screen,
+    /// Bumped whenever the run's screen changes; the shell shows the new page.
+    pub run_rev: u64,
+    pub run_booted: bool,
+    /// Spectators knocked down since the run last counted them.
+    pub(crate) run_knocked: usize,
+    /// The stunt money earned before the stage began.
+    pub(crate) stunt_base: i64,
+    /// The start line the menu backdrop is parked at.
+    pub run_scenic: Option<[f32; 2]>,
 }
 
 impl WorldSystems {
@@ -77,6 +89,13 @@ impl WorldSystems {
             yard: Default::default(),
             stunts: Default::default(),
             knocked: 0,
+            run: None,
+            run_screen: Default::default(),
+            run_rev: 0,
+            run_booted: false,
+            run_knocked: 0,
+            stunt_base: 0,
+            run_scenic: None,
         }
     }
 }
@@ -464,6 +483,21 @@ impl Game {
         let m = level::looking_at([facing.x, facing.y, facing.z], [0.0, 1.0, 0.0]);
         let y = self.ground_height(p[0], p[1]) + 1.0;
         Transform3D::new(basis_of(m), Vec3::new(p[0] as f32, y as f32, p[1] as f32))
+    }
+
+    /// On `p`, facing along `dir` (x, z), the ground around built first.
+    pub fn place_car_facing(&mut self, p: [f64; 2], dir: [f32; 2]) {
+        if let Some(s) = self.streamer.as_mut() {
+            s.settle(p, [0.0, 0.0], self.tick_no * crate::load::TICK_US);
+        }
+        self.stream_world_at(p, [0.0, 0.0]);
+        let len = dir[0].hypot(dir[1]).max(1e-6);
+        let m = level::looking_at([dir[0] / len, 0.0, dir[1] / len], [0.0, 1.0, 0.0]);
+        let y = self.ground_height(p[0], p[1]) + 1.0;
+        self.car.reset_to(&mut self.world, Transform3D::new(basis_of(m), Vec3::new(p[0] as f32, y as f32, p[1] as f32)));
+        if let Some(c) = self.chase.as_mut() {
+            c.set_travel_dir(Vec3::new(dir[0] / len, 0.0, dir[1] / len));
+        }
     }
 
     /// `LevelView.place_car_on`: the ground around `p` is built before the car lands there.
