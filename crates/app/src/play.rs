@@ -704,7 +704,6 @@ impl App for Player {
                 play.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), now / 1000.0);
             }
         }
-        play.game.now_s = platform::unix_s();
         if let Some(eye) = gfx.shell.photo_eye(&play.game, gfx.world.clip) {
             gfx.world.eye = eye;
         }
@@ -714,7 +713,6 @@ impl App for Player {
         game_loop::run_frame(&mut self.clock, dt, play, &mut |s| {
             gfx.shell.prepare(&gfx.gpu, s.game(), size, dt as f32, seconds);
             gfx.world.set_beam(gfx.shell.beam());
-            gfx.world.set_highlight(gfx.shell.highlight());
             gfx.world.set_arrow(s.game().and_then(|g| gfx.shell.arrow_rows(g)));
             if let Some(g) = s.game() {
                 gfx.shell.sync_signs(g, &mut gfx.world);

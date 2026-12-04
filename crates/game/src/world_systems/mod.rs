@@ -3,7 +3,6 @@
 pub mod deliveries;
 pub mod loot;
 pub mod rallies;
-pub mod seeds;
 pub mod stunts;
 pub mod talk;
 pub mod weather;
@@ -39,7 +38,6 @@ pub struct WorldSystems {
     impact_seen: f64,
     pub points: Vec<[f64; 2]>,
     pub shop_points: Vec<[f64; 2]>,
-    pub farm_points: Vec<[f64; 2]>,
     names: Vec<String>,
     weather_rows: Vec<Cv>,
     graph: Option<Vec<Vec<usize>>>,
@@ -48,8 +46,6 @@ pub struct WorldSystems {
     pub stunts: stunts::Stunts,
     /// Spectators the car knocked down since the stunts last counted them.
     pub(crate) knocked: usize,
-    /// The farm site a seed has just been planted at, until the shell shows it.
-    pub planted_at: Option<usize>,
 }
 
 impl WorldSystems {
@@ -73,7 +69,6 @@ impl WorldSystems {
             impact_seen: 0.0,
             points: Vec::new(),
             shop_points: Vec::new(),
-            farm_points: Vec::new(),
             names: Vec::new(),
             weather_rows: Vec::new(),
             graph: None,
@@ -81,7 +76,6 @@ impl WorldSystems {
             yard: Default::default(),
             stunts: Default::default(),
             knocked: 0,
-            planted_at: None,
         }
     }
 }
@@ -138,25 +132,6 @@ impl Game {
         self.stopped().then(|| self.near(&self.systems.shop_points)).flatten()
     }
 
-    /// The farm site the car has stopped beside, so its top-down view can be opened.
-    pub fn farm_at(&self) -> Option<usize> {
-        self.stopped().then(|| self.near(&self.systems.farm_points)).flatten()
-    }
-
-    /// The first `farmCameras` entry of farm site `i` as the pose it looks from.
-    pub fn farm_camera(&self, i: usize) -> Option<crate::shell::farm_view::Pose> {
-        let json = &self.level.as_ref()?.json;
-        let id = &json["farmSites"].get(i)?["farm"];
-        let cam = json["farmCameras"].as_array()?.iter().find(|c| c["farm"] == *id).and_then(crate::shell::farm_view::FarmCamera::from_json)?;
-        Some(cam.pose(self.ground_height(cam.x, cam.z)))
-    }
-
-    /// The crop plots of farm site `i`, for picking one from its top-down view.
-    pub fn farm_plots(&self, i: usize) -> crate::shell::farm_view::Plots {
-        let Some(json) = self.level.as_ref().map(|l| &l.json) else { return Default::default() };
-        json["farmSites"].get(i).map(|s| crate::shell::farm_view::Plots::from_json(json, &s["farm"])).unwrap_or_default()
-    }
-
     /// The jobs still on offer at teleport point `i` as page rows.
     pub fn offered_rows(&mut self, i: usize) -> Vec<crate::pages::deliveries::Row> {
         crate::pages::deliveries::rows_at(self, i)
@@ -170,9 +145,6 @@ impl Game {
         let shops = self.level.as_ref().and_then(|l| l.json["shops"].as_array().cloned()).unwrap_or_default();
         let s = &mut self.systems;
         s.shop_points = shops.iter().map(|t| [t["x"].as_f64().unwrap_or(0.0), t["z"].as_f64().unwrap_or(0.0)]).collect();
-        let farms = self.level.as_ref().and_then(|l| l.json["farmSites"].as_array().cloned()).unwrap_or_default();
-        let s = &mut self.systems;
-        s.farm_points = farms.iter().map(|t| [t["x"].as_f64().unwrap_or(0.0), t["z"].as_f64().unwrap_or(0.0)]).collect();
         s.names = teleports.iter().map(|t| t["name"].as_str().unwrap_or("").to_string()).collect();
         s.weather_rows = Catalogue::authored().weather;
         s.weather_seed = make_stream(seed, "weather", 0).randi() as i64 | 1;
@@ -337,7 +309,7 @@ impl Game {
     fn heal_at_points(&mut self) {
         if let Some(i) = self.near_point() {
             self.systems.last_point = Some(i);
-        } else if self.near(&self.systems.farm_points).is_none() {
+        } else {
             return;
         }
         if self.systems.wrecked {
@@ -354,9 +326,6 @@ impl Game {
     }
 
     fn check_delivery(&mut self) {
-        if self.trace_state.delivery.get("seed").is_some() {
-            return self.check_seed_delivery();
-        }
         let d = &self.trace_state.delivery;
         let Some(to) = d.get("to").and_then(Value::as_str).map(str::to_string) else { return };
         let Some(i) = self.near_point() else { return };
@@ -560,7 +529,6 @@ impl Game {
         let near = s.terrain.bake.road_nearest(x, z);
         near[0] as f64 > near[2] as f64 + margin
             && s.terrain.bake.patch_distance(x, z) > margin
-            && !self.level.as_ref().is_some_and(|l| crate::shell::farm_view::on_a_plot(&l.json, x, z))
     }
 
     /// `RoadRecovery.reset_now`: onto the nearest road point, facing along it the way the car pointed; the nitrous charge is kept.

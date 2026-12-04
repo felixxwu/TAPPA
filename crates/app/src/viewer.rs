@@ -746,7 +746,6 @@ fn plot_building(plot: &Value, seed: u32, bake: &LevelBake) -> Option<Building> 
 /// A crop plot's one mesh, with room for any crop state, and the state it holds (`None` is the level's own).
 struct PlotSlot {
     mesh: usize,
-    shown: Option<String>,
 }
 
 /// Puts plot `i` in crop state `look` into its mesh.
@@ -821,7 +820,7 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
             v.pos = c.into();
         }
         let n = room.len() as u32;
-        plots.push(PlotSlot { mesh: a.meshes.len(), shown: None });
+        plots.push(PlotSlot { mesh: a.meshes.len() });
         placed.push((a.meshes.len(), rows.ok_or("bad crop plot")?));
         let coarse = models::crops::LOD_ERRORS_M.iter().map(|&e| (e as f32, Vec::new())).collect();
         a.meshes.push(MeshSource { vertices: room, lods: vec![(0..n).collect()], pipe: Pipe::Prop, coarse });
@@ -1246,11 +1245,6 @@ impl World {
         self.renderer.set_beam(foot);
     }
 
-    /// Outlines a crop plot with a glowing band (empty hides it).
-    pub fn set_highlight(&mut self, outline: &[[f32; 3]]) {
-        self.renderer.set_highlight(outline);
-    }
-
     /// Places the sat-nav arrow for the next frame (`None` hides it).
     pub fn set_arrow(&mut self, rows: Option<[f32; 12]>) {
         self.renderer.set_arrow(rows);
@@ -1275,13 +1269,6 @@ impl World {
         let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &s.horizon_cut, &s.holes, &self.layout, &mut cuts));
         let mut changes = Vec::new();
         let lines_changed = self.layout.sync_lines(game.level.as_ref().map_or(&[], |l| &l.active[..]));
-        for (i, p) in self.layout.plots.iter_mut().enumerate() {
-            let look = game.plot_look(i);
-            if look != p.shown.as_deref() {
-                show_plot(&mut self.renderer, &self.inp, i, p.mesh, look);
-                p.shown = look.map(str::to_string);
-            }
-        }
         if lines_changed {
             self.renderer.set_places(self.layout.places());
         }

@@ -6,7 +6,6 @@ use super::map_page::{MapInput, MapPage, Picked};
 use super::minimap::{self, Frame, Minimap, MinimapCfg};
 use super::minimap_paint::{self, MapData};
 use super::nav::Nav;
-use super::seed_map::{SeedMap, SeedOut};
 use super::{chrome, discovery::Discovery};
 use crate::Game;
 use serde_json::Value;
@@ -47,9 +46,6 @@ pub struct LiveHud {
     last_view: Option<(V, f32)>,
     pub nav: Nav,
     pub page: MapPage,
-    /// The seed-buying map while it is up, and whether its ground still needs painting.
-    pub seed: Option<SeedMap>,
-    seed_stale: bool,
     watch: DeliveryWatch,
     confirm: Option<V>,
     save_t: f32,
@@ -164,7 +160,7 @@ impl LiveHud {
     }
 
     fn with_data(data: MapData, disc: Discovery) -> LiveHud {
-        LiveHud { data: Arc::new(data), disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, shot: None, painting: None, job: None, last_view: None, nav: Nav::default(), page: MapPage::default(), seed: None, seed_stale: false, watch: DeliveryWatch::default(), confirm: None, save_t: 0.0, lift: 0.0 }
+        LiveHud { data: Arc::new(data), disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, shot: None, painting: None, job: None, last_view: None, nav: Nav::default(), page: MapPage::default(), watch: DeliveryWatch::default(), confirm: None, save_t: 0.0, lift: 0.0 }
     }
 
     /// Shows the whole map and queues it for saving at once.
@@ -284,44 +280,7 @@ impl LiveHud {
         self.page.view(screen, self.data.size_m)
     }
 
-    pub fn open_seeds(&mut self, seeds: SeedMap) {
-        (self.shot, self.painting, self.job) = (None, None, None);
-        self.seed = Some(seeds);
-        self.seed_stale = true;
-    }
-
-    /// Applies map input to the seed map, closing it once something is picked or it is cancelled; a pick hands the map back.
-    pub fn seed_input(&mut self, ev: MapInput, screen: V) -> Option<SeedMap> {
-        let size_m = self.data.size_m;
-        match self.seed.as_mut()?.input(ev, screen, size_m)? {
-            SeedOut::Pick => self.seed.take(),
-            SeedOut::Cancel => {
-                self.seed = None;
-                None
-            }
-        }
-    }
-
-    fn paint_seeds(&mut self, screen: V, font: &FontMetrics, out: &mut DrawList) {
-        let Some(seeds) = &self.seed else { return };
-        let v = seeds.view(screen, self.data.size_m);
-        let shot = MapShot { center: v.center, zoom: v.zoom, side: map_side(screen) };
-        if std::mem::take(&mut self.seed_stale) || self.shot != Some(shot) {
-            let paint = MapPaint { data: self.data.clone(), disc: None, cfg: MinimapCfg { marks: false, ..self.cfg }, shot, route: Vec::new() };
-            self.image = Some((paint.run(), shot.side as u32));
-            self.shot = Some(shot);
-        }
-        out.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), theme::PANEL_DIM);
-        let (r, scale) = shot.place(&v);
-        out.image_scaled(r, scale);
-        seeds.paint(&v, font, out);
-        chrome::paint_map_close(screen, font, out);
-    }
-
     pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
-        if self.seed.is_some() {
-            return self.paint_seeds(screen, font, out);
-        }
         let to = Nav::target(game);
         let mut y = 18.0;
         let c = &game.config;

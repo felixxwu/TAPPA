@@ -347,8 +347,6 @@ fn a_new_player_starts_at_the_farm_with_its_near_ground_built() {
     let (sx, sz) = (site["x"].as_f64().unwrap(), site["z"].as_f64().unwrap());
     let car = game.car.vehicle.transform.origin;
     assert!((car.x as f64 - sx).abs() < 1.0 && (car.z as f64 - sz).abs() < 1.0, "the car starts on the farm site");
-    assert_eq!(game.farm_at(), Some(0), "parked on the farm site, its view can be opened");
-    assert!(game.farm_camera(0).is_some(), "the farm has a camera");
     let c = gdcompat::Vec3::new(sx as f32, 0.0, sz as f32);
     let near = game.streamer.as_ref().unwrap().chunks.iter().any(|((level, _), ch)| {
         let (j, o) = (&ch.job, ch.job.origin);

@@ -10,7 +10,6 @@ const MONEY: &str = "level_money";
 const CARS: &str = "level_cars";
 const PARTS: &str = "level_parts";
 const DONE: &str = "level_deliveries_done";
-const FARM: &str = "farm";
 const CAR: &str = "level_car";
 const POSE: &str = "level_pose";
 const RALLY: &str = "level_rally";
@@ -18,7 +17,7 @@ const DELIVERY: &str = "level_delivery";
 const POSE_EVERY_S: f64 = 5.0;
 
 /// The progress the game holds in memory, in the shape Godot keeps it under `settings`.
-type Progress = (i64, Vec<Value>, Value, Vec<Value>, Value, Value, Value);
+type Progress = (i64, Vec<Value>, Value, Vec<Value>, Value, Value);
 
 pub struct Persist {
     store: Rc<dyn Store>,
@@ -59,7 +58,7 @@ fn car_value(g: &Game) -> Value {
 }
 
 fn progress(g: &Game) -> Progress {
-    (g.profile.money, g.profile.cars.clone(), g.profile.parts.clone(), g.trace_state.done.clone(), car_value(g), g.farm.clone(), g.trace_state.delivery.clone())
+    (g.profile.money, g.profile.cars.clone(), g.profile.parts.clone(), g.trace_state.done.clone(), car_value(g), g.trace_state.delivery.clone())
 }
 
 fn pose_value(g: &Game) -> Value {
@@ -82,7 +81,7 @@ fn saved_pose(v: Option<&Value>, level: &str) -> Option<(f64, f64, f32)> {
 impl Persist {
     pub fn new(store: Rc<dyn Store>, transport: Rc<dyn Transport>, cfg: Config) -> Persist {
         let cloud = Cloud::new(transport, store.clone(), cfg);
-        Persist { store, cloud, events: Vec::new(), written: (0, Vec::new(), Value::Null, Vec::new(), Value::Null, Value::Null, Value::Null), seen_replacements: 0, pose_at: 0.0, wiped: false, reboot: false, booted: false }
+        Persist { store, cloud, events: Vec::new(), written: (0, Vec::new(), Value::Null, Vec::new(), Value::Null, Value::Null), seen_replacements: 0, pose_at: 0.0, wiped: false, reboot: false, booted: false }
     }
 
     /// Call once the level is loaded: reads the save, applies the stored progress, restores the cloud session and finishes a sign-in whose code came in on the page URL.
@@ -152,7 +151,7 @@ impl Persist {
 
     /// Starts a new game (`LevelView.forget_progress` + `Save.reset_new_game`): forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (the default car at the starting farm), then uploads the empty save over the cloud copy.
     pub fn new_game(&mut self, game: &mut Game) -> crate::cloud::net::Op<crate::cloud::Out> {
-        for k in [MONEY, CARS, PARTS, DONE, FARM, CAR, POSE, RALLY, DELIVERY, crate::hud::live::SEEN_KEY] {
+        for k in [MONEY, CARS, PARTS, DONE, CAR, POSE, RALLY, DELIVERY, crate::hud::live::SEEN_KEY] {
             game.profile.erase_setting(k, 0.0);
         }
         game.profile.reset_new_game(&*self.store);
@@ -162,7 +161,6 @@ impl Persist {
         game.profile.parts = Value::Null;
         game.profile.owned = Value::Null;
         game.trace_state.done.clear();
-        game.farm = Value::Null;
         game.trace_state.delivery = json!({});
         game.set_rally("");
         let car = game.authored.get("level_car_id").cloned();
@@ -191,7 +189,7 @@ impl Persist {
     }
 
     fn record(&mut self, game: &mut Game, now: f64) {
-        let (money, cars, parts, done, car, farm, delivery) = progress(game);
+        let (money, cars, parts, done, car, delivery) = progress(game);
         let p = &mut game.profile;
         p.set_setting(MONEY, json!(money), now);
         p.set_setting(CARS, Value::Array(cars.clone()), now);
@@ -200,9 +198,8 @@ impl Persist {
         if !car.is_null() {
             p.set_setting(CAR, car.clone(), now);
         }
-        p.set_setting(FARM, farm.clone(), now);
         p.set_setting(DELIVERY, delivery.clone(), now);
-        self.written = (money, cars, parts, done, car, farm, delivery);
+        self.written = (money, cars, parts, done, car, delivery);
     }
 
     fn apply(&mut self, game: &mut Game) {
@@ -219,9 +216,6 @@ impl Persist {
         let saved = p.get_setting(CAR).filter(|c| c["model_id"].as_str().is_some_and(|m| game.catalogue.cars.iter().any(|s| s.get("id").and_then(config::Value::as_str) == Some(m)))).cloned();
         if let Some(d) = p.get_setting(DONE).and_then(Value::as_array) {
             game.trace_state.done = d.clone();
-        }
-        if let Some(f) = p.get_setting(FARM) {
-            game.farm = f.clone();
         }
         game.trace_state.delivery = p.get_setting(DELIVERY).filter(|d| d.is_object()).cloned().unwrap_or_else(|| json!({}));
         if let Some(car) = saved {
