@@ -444,7 +444,7 @@ impl Shell {
         self.tree = Tree::new();
     }
 
-    /// Esc, Start and Backspace/East go back or open the menu; arrows, WASD, D-pad, stick, Enter, Space and A move and press; the mouse and touch click, drag and tap.
+    /// Esc, Start and Backspace/E/East go back or open the menu; arrows, WASD, D-pad, stick, Enter, Space and A move and press; the mouse and touch click, drag and tap.
     pub fn input(&mut self, ev: &DeviceEvent, game: &mut Game) {
         if is_press(ev) {
             self.idle.reset();
@@ -1250,7 +1250,7 @@ fn action(ev: &DeviceEvent) -> Option<Action> {
             "ArrowLeft" | "KeyA" => Action::Left,
             "ArrowRight" | "KeyD" => Action::Right,
             "Enter" | "NumpadEnter" | "Space" => Action::Accept,
-            "Backspace" => Action::Back,
+            "Backspace" | "KeyE" => Action::Back,
             _ => return None,
         }),
         DeviceEvent::PadButton { button, pressed: true, .. } => Some(match button {
@@ -1307,6 +1307,7 @@ mod tests {
         assert_eq!(action(&key("ArrowDown")), action(&pad(PadButton::DPadDown)));
         assert_eq!(action(&key("Enter")), action(&pad(PadButton::South)));
         assert_eq!(action(&key("KeyQ")), None);
+        assert_eq!(action(&key("KeyE")), Some(Action::Back));
         assert_eq!(action(&DeviceEvent::Key { code: "Enter".into(), pressed: false }), None);
     }
 
