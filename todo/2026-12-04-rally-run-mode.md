@@ -44,7 +44,7 @@ Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and
 - **Stages:** start at an existing rally start or finish point (any of them, turned to face the way the route leaves). From there, a random walk picks left or right at each junction and backs up at dead ends so the route never crosses itself (or comes back near itself). The finish line goes mid-road at exactly the target length, on plain road with no gravel pad. Checked 2026-12-04: Hafren has 89 km of road and 107 junctions; a 2 km stage passes about 4 junctions (0–12), and 400 tries gave 354 different routes.
 - **Between stages:** teleport to the next start.
 - **Spectator hit:** time penalty during a stage.
-- **Length:** 1–2 km at first, longer each stage.
+- **Length:** at least 2 km for the first stage, longer each stage.
 - **Target time:** run a real car simulation (an AI driver along the route) and scale its time by a difficulty multiplier. This is its own piece of work and needs its own plan.
 - **Car:** a stock car each run; progress between runs comes from perks and part levels.
 - **Coins:** yes, as pickups along stages (one instanced draw, LODs, a P-overlay entry).
