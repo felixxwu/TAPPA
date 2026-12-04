@@ -11,10 +11,10 @@ use config::Value as Cv;
 use serde_json::{json, Value};
 
 const DT: f64 = 1.0 / 60.0;
-const STATS_KEY: &str = "run_stats";
+pub(crate) const STATS_KEY: &str = "run_stats";
 /// Profile settings: the perks bought, and the permanent level of each upgrade card.
-const PERKS_KEY: &str = "run_perks";
-const LEVELS_KEY: &str = "run_part_levels";
+pub(crate) const PERKS_KEY: &str = "run_perks";
+pub(crate) const LEVELS_KEY: &str = "run_part_levels";
 /// Tries at finding a start whose roads allow a route of the asked length.
 const START_TRIES: usize = 60;
 /// Route samples ahead of the start the car's heading is read from.

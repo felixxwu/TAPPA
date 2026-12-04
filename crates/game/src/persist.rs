@@ -2,6 +2,7 @@
 
 use crate::cloud::{codec::Config, net::Transport, Cloud, Event};
 use crate::save::Store;
+use crate::world_systems::run::game::{LEVELS_KEY, PERKS_KEY, STATS_KEY};
 use crate::Game;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -150,7 +151,7 @@ impl Persist {
 
     /// Starts a new game (`LevelView.forget_progress` + `Save.reset_new_game`): forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (the default car at the spawn), then uploads the empty save over the cloud copy.
     pub fn new_game(&mut self, game: &mut Game) -> crate::cloud::net::Op<crate::cloud::Out> {
-        for k in RETIRED.into_iter().chain([MONEY, CARS, CAR, POSE, RALLY, crate::hud::live::SEEN_KEY]) {
+        for k in RETIRED.into_iter().chain([MONEY, CARS, CAR, POSE, RALLY, crate::hud::live::SEEN_KEY, STATS_KEY, PERKS_KEY, LEVELS_KEY]) {
             game.profile.erase_setting(k, 0.0);
         }
         game.profile.reset_new_game(&*self.store);

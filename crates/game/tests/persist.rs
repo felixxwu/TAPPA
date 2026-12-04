@@ -193,6 +193,9 @@ fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
     let mut p = persist(&store);
     p.start(&mut a, "");
     a.set_rally("Pen Rhiw");
+    for k in ["run_stats", "run_perks", "run_part_levels"] {
+        a.profile.set_setting(k, serde_json::json!({"x": 1}), 0.0);
+    }
     p.frame(&mut a, 10.0);
     p.frame(&mut a, 12.0);
     persist(&store).start(&mut b, "");
@@ -201,5 +204,7 @@ fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
     let _ = p.new_game(&mut a);
     assert_eq!(a.trace_state.rally, "");
     let saved: Value = serde_json::from_str(&store.get("profile.json").unwrap()).unwrap();
-    assert!(saved["settings"].get("level_rally").is_none());
+    for k in ["level_rally", "run_stats", "run_perks", "run_part_levels"] {
+        assert!(saved["settings"].get(k).is_none(), "{k}");
+    }
 }

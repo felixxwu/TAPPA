@@ -418,6 +418,8 @@ impl Shell {
         self.menus.close();
         self.live = None;
         self.seen = None;
+        // The restarted game counts its screen changes from zero again.
+        self.run_rev = 0;
         self.begin_loading();
     }
 
