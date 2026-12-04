@@ -55,3 +55,4 @@ Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and
 - **Too slow:** over the target at the finish ends the run.
 - **Between runs:** menu only, no free roam. Phase 0 also removes free roam (map teleports, service points).
 - **Quitting:** quitting a run loses it; no resume.
+- **Upgrade pool:** Repair + the catalogue's boosts (Lightweight, turbos, supercharger, nitrous, quick shifter, brakes, ABS, aero, radiator, roll cage) and drivetrain kits. Tyres are not in the pool.
