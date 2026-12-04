@@ -113,17 +113,6 @@ the title screen, the rest-stop page and the world pages (map, stats) — each c
 > **own** the thing that was being refreshed and re-apply it from its own `rebuild()`, so
 > `attach` runs once per build and nobody re-attaches from outside.
 
-**Esc over the map's All Delivery Jobs page.** Esc is bound to both `pause` and `ui_cancel`, and
-the pause menu would take the `pause` half and open over the map. `LevelView._input` catches
-`pause` while that page is up (and no shop / point page owns the screen) and closes the page back
-to the map, the same as `< Back` and pad B. Guarded by `test_level_view.gd`.
-
-## Nested card pages: the level's part pages
-
-`RestStopPage._card_page` gives each page a Back that steps one level: part page → Shop → closed
-(or closes straight away from the page it was opened on). Guarded by `test_level_view.gd` and
-`test_level_shop_specialties.gd`.
-
 ## `TextField` and the WASD/typing seam
 
 `scripts/text_field.gd` (`TextField`) is the project's only text input — a labelled
@@ -227,12 +216,5 @@ Key-binding (Controls) and Dev pages are ported and walked in `crates/game/tests
 - Account page (`pages/settings.rs` `account_page`, `AccountModel`) has two `TextField`s (email, code). `Shell::typed` turns keys into text while a field is being edited (US layout, Shift, Ctrl/Cmd+V paste, Backspace; Enter or Esc end the edit). Buttons queue `account::Cmd`s; `account::drive(menus, game, persist)` runs them against `Persist.cloud` once per frame (`Shell::drive_cloud`), polls the `Op<Out>`s, turns `Event::ConflictDetected` into the conflict popup (`later` / `use_cloud` / `keep_local`) and refreshes the page. Wiping progress calls `Persist::new_game`.
 - Tests: `crates/game/tests/pages.rs` `mod menus` (Enter activates, Back unwinds, popup is modal, typing, account requests), `shell.rs` (key / stick mapping).
 
-### Parts pages and the shop store (Rust)
-
-- While cargo is aboard the other Garage cars are greyed (`CarRow.locked`, "On a delivery"); picking one shows `confirm::cant_change_cars` and `fitting::drive` refuses. A car bought meanwhile goes to the garage with the same popup. If a chosen car's files fail to load, `play.rs` `sync_car` puts the choice back to the car still being driven.
-- The pause **Parts** row opens `rest_stop.rs`'s Shop / Upgrades / Tires / Drivetrain pages inside `Menus` (`View::Parts`); Back steps a sub-page to the Shop, then to pause (`rest_stop::back_target`). `Shell::sync_parts` feeds `Menus::set_parts` `fitting::garage(game)` (stats header, part rows with catalogue names and blurbs, engine rows) and `set_tune` on every pause open and after each change. A press returns `Effect::TogglePart(i)`, `StockTires`, `FitEngine(id)` or `Tune`; `Shell::apply` runs the matching `game::fitting` call, which edits `Profile.owned` (saved as `level_car`), applies the slot rule and refits the driven car. Store buys go through `store::buy_in_game` (first car bought is driven, a part bought is switched on; tire and kit rows are limited to what the car can take and blocked ones show their reason).
-- `MapOut::Shop(i)` calls `Menus::open_store(store::model_for(game, i))`, the `store.rs` page: a card per stock item with its price (`StoreModel`, `StoreRow`; cars only if the catalogue knows them), Owned / Driving tags, a "Buy X for £N?" No/Yes popup (`store::confirm_spec`, default Yes; short of money gives `confirm::cant_afford`). Yes returns `Effect::Buy(row)`; the shell runs `store::buy(&mut game.profile, ..)` (money down, a car pushed to `profile.cars`, a part to `profile.parts[car_id]`, the same shapes `Persist` saves as `level_money` / `level_cars` / `level_parts`), then reopens the page with fresh stock. Back closes the menu. Part names come from the id (`store::part_name`), since the boost labels, blurbs and per-car tire/kit filtering are not ported; a first-ever buy does not start driving the car.
-- Tests: `crates/game/tests/pages.rs` (`store_tests`).
-
 ## Rally-run screens (December 2026)
-The pause menu's Map, Deliveries, Garage, Parts and Tune car rows are gone (`PauseModel::run()`: Resume, Reset to road, Photo Mode, Quit run, Settings; `PauseModel::level()` still holds the old set for the unit tests). Every run screen (main, car pick, car shop, stats, stage cleared, draft, result) is one `pages::run::RunPage` shown by `Menus::open_run` as a `card_page` over an orbiting camera, so keyboard, gamepad and touch navigation come for free; the page is in `pages::registry()` (`run`) for the focus-order check. A press comes back as `Effect::RunKey(key)` (`settings` opens the settings pages, whose Back returns to the run screen via `settings_from_run`); Back on a screen with a `back_key` sends that key, and on the main screen does nothing. Tests: `pages.rs` (`menus::run_screens_send_their_cards_to_the_host_…`, `the_run_pause_menu_quits_the_run`). See [rally-runs.md](rally-runs.md).
+The pause menu's Map, Deliveries, Garage, Parts and Tune car rows are gone (`PauseModel::run()`: Resume, Reset to road, Photo Mode, Quit run, Settings). Every run screen (main, car pick, car shop, stats, stage cleared, draft, result) is one `pages::run::RunPage` shown by `Menus::open_run` as a `card_page` over an orbiting camera, so keyboard, gamepad and touch navigation come for free; the page is in `pages::registry()` (`run`) for the focus-order check. A press comes back as `Effect::RunKey(key)` (`settings` opens the settings pages, whose Back returns to the run screen via `settings_from_run`); Back on a screen with a `back_key` sends that key, and on the main screen does nothing. Tests: `pages.rs` (`menus::run_screens_send_their_cards_to_the_host_…`, `the_run_pause_menu_quits_the_run`). See [rally-runs.md](rally-runs.md).

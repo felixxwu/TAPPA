@@ -19,7 +19,6 @@ const HEDGE: [f32; 3] = [0.16, 0.26, 0.12];
 const FENCE: [f32; 3] = [0.5, 0.38, 0.24];
 const LOG_PILE: [f32; 3] = [0.55, 0.36, 0.2];
 const ROAD_EDGE: [f32; 3] = [0.25, 0.15, 0.08];
-const SHOP: [f32; 3] = [0.62, 0.25, 0.68];
 const BORDER: [f32; 3] = [0.80, 0.78, 0.66];
 const COVER_TINT: f32 = 0.3;
 const ROUTE_PX: f32 = 4.0;
@@ -45,8 +44,6 @@ pub struct MapData {
     chains: Vec<(Vec<V>, bool, f32)>,
     buildings: Vec<[V; 4]>,
     log_piles: Vec<V>,
-    pub teleports: Vec<V>,
-    pub shops: Vec<V>,
 }
 
 fn pts_of(v: &Value) -> Vec<V> {
@@ -125,8 +122,6 @@ impl MapData {
             chains,
             buildings,
             log_piles: spots(json, "logPiles"),
-            teleports: [spots(json, "teleports"), spots(json, "farmSites")].concat(),
-            shops: spots(json, "shops"),
         }
     }
 
@@ -335,20 +330,16 @@ pub fn paint_picture(data: &MapData, disc: Option<&Discovery>, cfg: &MinimapCfg,
             p.disc(w[1], ROUTE_PX * ui / 2.0, [ROUTE[0], ROUTE[1], ROUTE[2]]);
         }
     }
-    let known = |q: V| cfg.marks && disc.map_or(true, |d| d.shown(q) > 0.0);
-    for &t in data.teleports.iter().filter(|&&q| known(q)) {
-        let (c, r) = (p.to_px(t), 8.0 * ui);
-        p.polygon(&[[c[0], c[1] - r], [c[0] + r, c[1]], [c[0], c[1] + r], [c[0] - r, c[1]]], [ui::theme::GOLD[0], ui::theme::GOLD[1], ui::theme::GOLD[2]], 1.0);
-    }
-    for &s in data.shops.iter().filter(|&&q| known(q)) {
-        let (c, r) = (p.to_px(s), 7.0 * ui);
-        p.polygon(&[[c[0] - r, c[1] - r], [c[0] + r, c[1] - r], [c[0] + r, c[1] + r], [c[0] - r, c[1] + r]], SHOP, 1.0);
-    }
     p.pix
 }
 
+const GHOST: [u8; 4] = [90, 200, 255, 255];
+/// How far from the middle, in image widths, an off-map ghost is held.
+const GHOST_RIM: f32 = 0.45;
+
 /// The round heading-up image, `d` pixels square (RGBA bytes): the picture scrolled, turned and tilted, cut to a circle with its black rim and the car's arrow, pointing `arrow` on the image (up is [0, -1]).
-pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize, arrow: V) -> Vec<u8> {
+/// `ghost` is the pace ghost's arrow: metres from the car on the ground, and the way it points on the image.
+pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize, arrow: V, ghost: Option<(V, V)>) -> Vec<u8> {
     let px = cfg.texture_px as usize;
     let near = cfg.tilt;
     let (c, s) = (frame.turn.cos(), frame.turn.sin());
@@ -389,7 +380,28 @@ pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize, arrow: 
         }
     }
     let df = d as f32;
-    let tri = car_arrow([(df * 0.5).round(), (df * cfg.car_y).round()], arrow, df);
+    if let Some((offset, dir)) = ghost {
+        let uv = map_uv(cfg, frame, offset);
+        // A ghost off the map waits on its rim, on the side it is.
+        let (ox, oy) = (uv[0] - 0.5, uv[1] - 0.5);
+        let k = (GHOST_RIM / ox.hypot(oy).max(1e-6)).min(1.0);
+        fill_triangle(&mut out, d, car_arrow([(0.5 + ox * k) * df, (0.5 + oy * k) * df], dir, df), GHOST);
+    }
+    fill_triangle(&mut out, d, car_arrow([(df * 0.5).round(), (df * cfg.car_y).round()], arrow, df), [255; 4]);
+    out
+}
+
+/// Where a ground spot `offset` metres from the car lands on the round image, in 0..1 across it: `warp`'s mapping run backwards.
+fn map_uv(cfg: &MinimapCfg, frame: &Frame, offset: V) -> V {
+    let (s, c) = frame.turn.sin_cos();
+    let local = [c * offset[0] + s * offset[1], c * offset[1] - s * offset[0]];
+    let near = cfg.tilt;
+    let gy = (local[1] / cfg.view_m + frame.car_depth).min(1.5);
+    let y = gy * near / (1.0 - (1.0 - near) * gy);
+    [0.5 + local[0] / cfg.view_m * (near + (1.0 - near) * y) / WIDEN, y]
+}
+
+fn fill_triangle(out: &mut [u8], d: usize, tri: [V; 3], color: [u8; 4]) {
     for y in 0..d {
         for x in 0..d {
             let q = [x as f32 + 0.5, y as f32 + 0.5];
@@ -397,11 +409,10 @@ pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize, arrow: 
             let (e0, e1, e2) = (edge(tri[0], tri[1]), edge(tri[1], tri[2]), edge(tri[2], tri[0]));
             if (e0 >= 0.0 && e1 >= 0.0 && e2 >= 0.0) || (e0 <= 0.0 && e1 <= 0.0 && e2 <= 0.0) {
                 let o = (y * d + x) * 4;
-                out[o..o + 4].copy_from_slice(&[255; 4]);
+                out[o..o + 4].copy_from_slice(&color);
             }
         }
     }
-    out
 }
 
 /// The car's arrow on both maps: its tip and two tail corners, at `c` and pointing along `fwd` (a unit vector); `d` is the minimap's side.
@@ -422,7 +433,7 @@ pub(super) mod tests {
     use crate::hud::minimap::Minimap;
 
     pub(crate) fn blank() -> MapData {
-        MapData { size_m: 1000.0, cover: vec![], cover_grid: 0, palette: vec![GROUND; 256], biome: vec![], trees: vec![], patches: vec![], fences: vec![], chains: vec![([[0.0, 0.0], [0.0, -200.0]].to_vec(), true, 4.0)], buildings: vec![], log_piles: vec![], teleports: vec![], shops: vec![] }
+        MapData { size_m: 1000.0, cover: vec![], cover_grid: 0, palette: vec![GROUND; 256], biome: vec![], trees: vec![], patches: vec![], fences: vec![], chains: vec![([[0.0, 0.0], [0.0, -200.0]].to_vec(), true, 4.0)], buildings: vec![], log_piles: vec![] }
     }
 
     #[test]
@@ -430,7 +441,14 @@ pub(super) mod tests {
         let cfg = MinimapCfg::default();
         let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
         let pic = paint_picture(&blank(), None, &cfg, &frame, [0.0, 0.0], 216.0, &[]);
-        let img = warp(&pic, &cfg, &frame, 216, [0.0, -1.0]);
+        let img = warp(&pic, &cfg, &frame, 216, [0.0, -1.0], None);
+        let near = warp(&pic, &cfg, &frame, 216, [0.0, -1.0], Some(([0.0, -60.0], [0.0, -1.0])));
+        let far = warp(&pic, &cfg, &frame, 216, [0.0, -1.0], Some(([0.0, 5000.0], [0.0, -1.0])));
+        let ghost_rows = |i: &[u8]| (0..216 * 216).filter(|p| i[p * 4..p * 4 + 4] == GHOST).map(|p| p / 216).collect::<Vec<_>>();
+        let car_row = (216.0 * cfg.car_y) as usize;
+        assert!(ghost_rows(&img).is_empty());
+        assert!(!ghost_rows(&near).is_empty() && ghost_rows(&near).iter().all(|&y| y < car_row), "a ghost ahead is above the car");
+        assert!(!ghost_rows(&far).is_empty() && ghost_rows(&far).iter().all(|&y| y > car_row), "one far behind waits on the bottom rim");
         assert_eq!(img[3], 0, "corner is outside the circle");
         let row = (216.0 * cfg.car_y) as usize - 20;
         let o = (row * 216 + 108) * 4;

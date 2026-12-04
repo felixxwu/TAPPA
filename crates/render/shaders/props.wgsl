@@ -122,3 +122,11 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
 fn fs_beam(i: Out) -> @location(0) vec4<f32> {
     return vec4<f32>(i.color.rgb, 0.0);
 }
+
+const LINE_ALPHA = 0.4;
+
+// The racing line: its own colour, see-through.
+@fragment
+fn fs_line(i: Out) -> @location(0) vec4<f32> {
+    return vec4<f32>(i.color.rgb, LINE_ALPHA);
+}

@@ -64,6 +64,7 @@ pub struct Renderer {
     night: bool,
     sky_fog: [f32; 4],
     car: Option<Car>,
+    ghost: Option<Car>,
     props: Option<Props>,
     effects: Option<EffectsPass>,
     labels: Option<crate::labels::LabelPass>,
@@ -297,6 +298,7 @@ impl Renderer {
             night: false,
             sky_fog: [0.0; 4],
             car: None,
+            ghost: None,
             props: None,
             effects: None,
             labels: None,
@@ -420,10 +422,17 @@ impl Renderer {
         }
     }
 
-    /// Stretches a tape between each pair of ground points; empty hides them.
-    pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]]) {
+    /// Lays the racing line along `points`; empty hides it.
+    pub fn set_racing_line(&mut self, points: &[([f32; 3], bool)]) {
         if let Some(props) = &mut self.props {
-            props.set_tape(&self.queue, tapes);
+            props.set_racing_line(&self.queue, points);
+        }
+    }
+
+    /// Stretches a tape between each pair of ground points and stands a coin at each coin point; empty hides them.
+    pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]]) {
+        if let Some(props) = &mut self.props {
+            props.set_tape(&self.queue, tapes, coins);
         }
     }
 
@@ -434,12 +443,14 @@ impl Renderer {
         Ok(())
     }
 
-    /// Gives the car its cargo boxes (or none); a fresh `set_car` drops them.
-    pub fn set_car_cargo(&mut self, part: Option<&crate::car::CarPart>) -> Result<(), String> {
-        match (self.car.as_mut(), part) {
-            (Some(car), Some(part)) => car.set_cargo(&self.device, &self.queue, part),
-            _ => Ok(()),
-        }
+    /// A see-through car drawn after everything solid (the stage's pace ghost); `None` removes it.
+    pub fn set_ghost(&mut self, source: Option<&CarSource>, alpha: f32) -> Result<(), String> {
+        self.ghost = source.map(|s| Car::ghost(&self.device, &self.queue, s, alpha)).transpose()?;
+        Ok(())
+    }
+
+    pub fn ghost_mut(&mut self) -> Option<&mut Car> {
+        self.ghost.as_mut()
     }
 
     pub fn car(&self) -> Option<&Car> {
@@ -667,7 +678,7 @@ impl Renderer {
         if let Some(props) = &mut self.props {
             props.upload(&self.queue, &cam, headlights);
         }
-        if let Some(car) = &self.car {
+        for car in self.car.iter().chain(&self.ghost) {
             car.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]]);
         }
         if let Some(fx) = &mut self.effects {
@@ -727,6 +738,9 @@ impl Renderer {
         if let Some(fx) = &self.effects {
             fx.draw(&mut pass);
         }
+        if let Some(g) = &self.ghost {
+            g.draw(&mut pass);
+        }
         if let Some(car) = &self.car {
             car.draw_flares(&mut pass);
         }
@@ -763,7 +777,7 @@ impl Renderer {
             let n = l.draw_calls() as u32;
             add(&mut rows, "sign text", (0, 0), n as u64, l.tris(), n);
         }
-        if let Some(c) = self.car.as_ref().filter(|c| c.visible) {
+        for c in self.car.iter().chain(&self.ghost).filter(|c| c.visible) {
             c.stats(&mut rows);
         }
         if let Some(f) = &self.effects {

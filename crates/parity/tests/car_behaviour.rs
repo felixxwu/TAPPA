@@ -430,27 +430,3 @@ fn a_grippy_car_dropped_on_the_ground_comes_to_rest() {
         assert!(v < 0.02, "still shaking at {v} m/s");
     }
 }
-
-#[test]
-fn cargo_weighs_the_car_down_where_it_sits_and_comes_off_again() {
-    let Some(mut sim) = Sim::new(&baseline_car(), |_| {}) else { return };
-    sim.run(&CarInput::default(), 200);
-    let ride = |sim: &Sim| {
-        let end = |back: bool| sim.car.vehicle.wheels.iter().zip(&sim.car.vehicle.params).filter(|(_, p)| (p.hardpoint.z > 0.0) == back).map(|(w, _)| w.suspension_length).sum::<f32>() / 2.0;
-        (end(false), end(true))
-    };
-    let mass = |sim: &Sim| sim.gw.world.mass_state(sim.car.id);
-    let (empty, before) = (mass(&sim), ride(&sim));
-    sim.car.set_load(&mut sim.gw, 200.0, &[[0.0, 0.5, 1.5, 1.0], [0.0, 0.5, 1.5, 3.0]]);
-    sim.run(&CarInput::default(), 300);
-    let (loaded, after) = (mass(&sim), ride(&sim));
-    assert!((1.0 / loaded.inv_mass - 1.0 / empty.inv_mass - 200.0).abs() < 0.1);
-    assert!(after.1 < before.1 - 0.01, "the back sinks: {before:?} -> {after:?}");
-    assert!(after.0 > after.1, "the front sits higher than the back");
-    assert!(loaded.inv_inertia_local[1] < empty.inv_inertia_local[1], "harder to turn");
-    sim.car.set_load(&mut sim.gw, 0.0, &[]);
-    sim.run(&CarInput::default(), 300);
-    let (bare, again) = (mass(&sim), ride(&sim));
-    assert!((bare.inv_mass - empty.inv_mass).abs() < 1e-7);
-    assert!((again.1 - before.1).abs() < 0.002);
-}

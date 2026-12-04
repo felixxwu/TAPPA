@@ -242,9 +242,6 @@ pub struct Car {
     pub felled_trees: Vec<u32>,
     pending_reset: Option<Transform3D>,
     /// The body without cargo, and the car and cargo mass it was last given.
-    hull: Shape,
-    weighed: (f32, f32),
-    com: Vec3,
     front_axle: Vec3,
     rear_axle: Vec3,
 }
@@ -369,30 +366,13 @@ impl Car {
             steer_assist_readout: 0.0,
             felled_trees: Vec::new(),
             pending_reset: None,
-            hull: shape,
-            weighed: (mass, 0.0),
-            com,
             front_axle: front,
             rear_axle: rear,
         }
     }
 
-    /// The car and its cargo.
     pub fn mass(&self) -> f64 {
-        (self.vehicle.mass + self.weighed.1) as f64
-    }
-
-    /// Whether the body doesn't yet weigh what the car and `kg` of cargo do.
-    pub fn needs_weighing(&self, kg: f32) -> bool {
-        self.weighed != (self.vehicle.mass, kg)
-    }
-
-    /// Puts `kg` of cargo on the car, shared over `spots` (`[x, y, z, share]`, car-local; none means at the car's own centre of mass).
-    pub fn set_load(&mut self, gw: &mut GodotWorld, kg: f32, spots: &[[f32; 4]]) {
-        let total: f32 = spots.iter().map(|s| s[3]).sum();
-        let at: Vec<[f32; 4]> = if total > 0.0 { spots.iter().map(|s| [s[0], s[1], s[2], s[3] / total * kg]).collect() } else { vec![[self.com.x, self.com.y, self.com.z, kg]] };
-        gw.world.set_body_load(self.id, &self.hull, self.vehicle.mass, &at);
-        self.weighed = (self.vehicle.mass, kg);
+        self.vehicle.mass as f64
     }
 
     pub fn is_grounded(&self) -> bool {

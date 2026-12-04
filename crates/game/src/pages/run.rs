@@ -6,6 +6,8 @@ use ui::{NodeId, Tree};
 /// What a run screen shows; `Game::run_page` builds it, the menus draw it and send each press back as `Effect::RunKey`.
 #[derive(Clone, Debug, Default)]
 pub struct RunPage {
+    /// Which screen this is, so a refresh of the same screen keeps the cursor.
+    pub id: String,
     pub title: String,
     pub header: Vec<String>,
     pub entries: Vec<Entry>,

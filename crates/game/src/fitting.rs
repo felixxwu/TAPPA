@@ -1,15 +1,11 @@
-//! Parts, tuning and the engine swap on the car being driven: works out its config the way `Car.apply_owned` does and pushes it into the running physics car.
+//! Parts and the engine on the car being driven: works out its config the way `Car.apply_owned` does and pushes it into the running physics car.
 
-use crate::pages::store::bought_parts;
 use crate::world_systems::loot;
 use crate::Game;
 use config::{CarSetup, Catalogue, Config, Value as C};
 use engine_sim::drivetrain::{engine_config_from_json, DriveMode, DrivetrainConfig};
 use engine_sim::engine::Engine;
 use serde_json::{json, Value};
-
-const TORQUE_POWER_FALLOFF: f64 = 0.78;
-const KW_KG_TO_HP: f64 = 1.341_02;
 
 pub fn drive_text(mode: i64) -> &'static str {
     match mode {
@@ -85,38 +81,6 @@ pub fn parts_for(cat: &Catalogue, car_id: &str) -> Vec<Value> {
     out.extend(rows(cat, "kits").iter().filter_map(|k| k.get("mode").and_then(C::as_i64)).filter(|m| *m != stock_mode(cat, car_id)).map(|m| json!({"kind": "part", "id": format!("drivetrain:{m}")})));
     out.extend(rows(cat, "tires").iter().filter_map(|t| t.get("id").and_then(C::as_str)).map(|id| json!({"kind": "part", "id": format!("tire:{id}")})));
     out
-}
-
-/// Why `part` can't be unlocked for `owned` ("Already RWD"), or "" when it can.
-pub fn block_reason(cat: &Catalogue, owned: &Value, part: &Value) -> String {
-    let car = owned["model_id"].as_str().unwrap_or("");
-    let id = id_of(part);
-    if let Some(mode) = kit_mode(id).filter(|m| *m == stock_mode(cat, car)) {
-        return format!("Already {}", drive_text(mode));
-    }
-    if id == "abs" && has_abs(cat, car) {
-        return "Already fitted".into();
-    }
-    if owned["parts"].as_array().into_iter().flatten().any(|p| id_of(p) == id) {
-        return "Already unlocked".into();
-    }
-    String::new()
-}
-
-/// Car `id` as it is fielded when swapped to: every part bought for it, the last one bought in a slot left on.
-pub fn swapped_in(cat: &Catalogue, bought: &[String], id: &str) -> Value {
-    let slot = |p: &str| boost_slot(cat, p);
-    let mut parts: Vec<Value> = parts_for(cat, id).into_iter().map(|mut p| {
-        p["on"] = json!(false);
-        p
-    }).collect();
-    for b in bought {
-        if let Some(i) = parts.iter().position(|p| id_of(p) == b).filter(|&i| !loot::is_on(&parts[i])) {
-            parts = loot::toggled(&parts, i, &slot);
-        }
-    }
-    parts.retain(|p| bought.iter().any(|b| b == id_of(p)));
-    json!({"model_id": id, "tuning": {}, "parts": parts})
 }
 
 pub struct Fielded {
@@ -297,27 +261,16 @@ pub fn apply(game: &mut Game) -> bool {
     true
 }
 
-/// Fields the driven car: keeps the saved record if it is this car's, else starts from every part bought for it; then applies it.
+/// Fields the driven car: keeps the saved record if it is this car's, else starts it bare; then applies it.
 pub fn start(game: &mut Game) {
     let id = car_id(game);
-    let bought = bought_parts(&game.profile, &id);
-    let mut owned = if game.profile.owned["model_id"].as_str() == Some(id.as_str()) { game.profile.owned.clone() } else { swapped_in(&game.catalogue, &bought, &id) };
-    if let Some(p) = owned["parts"].as_array_mut() {
-        p.retain(|p| bought.iter().any(|b| b == id_of(p)));
+    if game.profile.owned["model_id"].as_str() != Some(id.as_str()) {
+        game.profile.owned = json!({"model_id": id, "tuning": {}, "parts": []});
     }
-    game.profile.owned = owned;
     apply(game);
 }
 
-/// Makes `id` the driven car, with every part bought for it on; not while cargo is aboard the present one.
-pub fn drive(game: &mut Game, id: &str) {
-    if game.cargo_aboard() {
-        return;
-    }
-    switch_to(game, id);
-}
-
-/// `drive` whatever is aboard.
+/// Makes `id` the driven car, stock.
 pub fn switch_to(game: &mut Game, id: &str) {
     let _ = game.config.set("level_car_id", C::Str(id.into()));
     game.profile.owned = Value::Null;
@@ -332,52 +285,7 @@ pub fn toggle(game: &mut Game, index: usize) {
     apply(game);
 }
 
-pub fn stock_tires(game: &mut Game) {
-    let Some(parts) = game.profile.owned["parts"].as_array() else { return };
-    game.profile.owned["parts"] = Value::Array(loot::on_stock_tires(parts));
-    apply(game);
-}
-
-pub fn tune(game: &mut Game, axes: [f32; 3]) {
-    for (k, v) in ["grip_balance", "brake_bias", "aero_balance"].iter().zip(axes) {
-        game.profile.owned["tuning"][*k] = json!(v);
-    }
-    apply(game);
-}
-
-/// Runs the engine of owned car `from` in the driven car (its own engine when `from` is the driven car).
-pub fn fit_engine(game: &mut Game, from: &str) {
-    let own = game.profile.owned["model_id"].as_str() == Some(from);
-    let owned = &mut game.profile.owned;
-    if own {
-        owned.as_object_mut().map(|o| o.remove("engine_from"));
-    } else {
-        owned["engine_from"] = json!(from);
-    }
-    apply(game);
-}
-
-/// A car's weight, power, driven wheels and health with its parts on, as `LootRules.fitted_stats`.
-pub fn stats(game: &Game, owned: &Value) -> Option<(f64, f64, i64, f64)> {
-    let f = field(&game.catalogue, &game.authored, &game.config, owned)?;
-    let e = Catalogue::by_id(&game.catalogue.engines, &f.engine)?;
-    let hp = num(e.get("peak_torque")) * num(e.get("redline_rpm")) * std::f64::consts::TAU / 60.0 / 1000.0 * TORQUE_POWER_FALLOFF * KW_KG_TO_HP;
-    let boost = (if f.cfg.bool("turbo_enabled") { 1.0 + f.cfg.f64("turbo_boost_gain") } else { 1.0 }) * (if f.cfg.bool("supercharger_enabled") && f.cfg.f64("supercharger_boost_gain") > 0.0 { 1.0 + f.cfg.f64("supercharger_boost_gain") } else { 1.0 });
-    Some((f.cfg.f64("mass"), hp * boost, f.drive_mode, f.max_hp))
-}
-
-/// The Parts page's header: the car, then its weight, power, driven wheels and health.
-pub fn header(game: &Game) -> String {
-    let owned = &game.profile.owned;
-    let id = owned["model_id"].as_str().unwrap_or("");
-    let name = car_spec(&game.catalogue, id).and_then(|s| s.get("name")).and_then(C::as_str).unwrap_or(id);
-    match stats(game, owned) {
-        Some((mass, hp, mode, max_hp)) => format!("{name} · {} kg · {} hp · {} · {} health", mass.round() as i64, hp.round() as i64, drive_text(mode), max_hp.round() as i64),
-        None => name.to_string(),
-    }
-}
-
-/// A part just bought for the driven car joins it switched on, as `_got_part`.
+/// A part taken for the driven car joins it switched on, as `_got_part`.
 pub fn got_part(game: &mut Game, id: &str) {
     let Some(mut item) = parts_for(&game.catalogue, &car_id(game)).into_iter().find(|p| id_of(p) == id) else { return };
     item["on"] = json!(false);
@@ -385,37 +293,4 @@ pub fn got_part(game: &mut Game, id: &str) {
     parts.push(item);
     let last = parts.len() - 1;
     toggle(game, last);
-}
-
-pub fn part_rows(game: &Game) -> Vec<crate::pages::rest_stop::PartRow> {
-    use crate::pages::rest_stop::{PartKind, PartRow};
-    game.profile.owned["parts"].as_array().into_iter().flatten().map(|p| {
-        let kind = if loot::is_tire(p) { PartKind::Tire } else if loot::is_drivetrain(p) { PartKind::Drivetrain } else { PartKind::Upgrade };
-        let (title, desc) = part_label(&game.catalogue, id_of(p));
-        PartRow { kind, title, desc, on: loot::is_on(p) }
-    }).collect()
-}
-
-pub fn engine_rows(game: &Game) -> Vec<crate::pages::rest_stop::EngineRow> {
-    let cat = &game.catalogue;
-    let fitted = game.profile.owned["engine_from"].as_str().or(game.profile.owned["model_id"].as_str()).unwrap_or("");
-    let text = |id: &str, key: &str| car_spec(cat, id).and_then(|s| s.get(key)).and_then(C::as_str).map(String::from);
-    game.profile.cars.iter().filter_map(|c| c.as_str()).filter_map(|id| {
-        let engine = Catalogue::by_id(&cat.engines, &text(id, "engine")?)?.get("name")?.as_str()?.to_string();
-        Some(crate::pages::rest_stop::EngineRow { id: id.into(), car_name: text(id, "name").unwrap_or_else(|| id.into()), engine_name: engine, fitted: id == fitted })
-    }).collect()
-}
-
-/// The Garage page's cars: every owned car in the catalogue with the parts it would be driven with, the driven one marked.
-pub fn garage_cars(game: &Game) -> Vec<crate::pages::garage::CarRow> {
-    let driven = car_id(game);
-    game.profile.cars.iter().filter_map(|c| c.as_str()).filter_map(|id| {
-        let name = car_spec(&game.catalogue, id)?.get("name").and_then(C::as_str).unwrap_or(id).to_string();
-        let (mass, hp, mode, _) = stats(game, &if id == driven { game.profile.owned.clone() } else { swapped_in(&game.catalogue, &bought_parts(&game.profile, id), id) }).unwrap_or((0.0, 0.0, -1, 0.0));
-        Some(crate::pages::garage::CarRow { key: format!("car:{id}"), id: id.into(), name, hp: hp as f32, mass: mass as f32, drive: drive_text(mode).into(), current: id == driven, locked: id != driven && game.cargo_aboard() })
-    }).collect()
-}
-
-pub fn garage(game: &Game) -> crate::pages::rest_stop::RestStopModel {
-    crate::pages::rest_stop::RestStopModel { header: header(game), parts: part_rows(game), engines: engine_rows(game) }
 }

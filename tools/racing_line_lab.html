@@ -1,0 +1,181 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Racing Line Lab</title>
+<style>
+  body { margin: 0; display: flex; font: 13px system-ui, sans-serif; background: #15171a; color: #ddd; height: 100vh; }
+  #side { width: 260px; padding: 12px; overflow-y: auto; background: #1d2024; box-sizing: border-box; flex-shrink: 0; }
+  #side label { display: block; margin: 9px 0 2px; }
+  #side input[type=number], #side input[type=range] { width: 100%; box-sizing: border-box; }
+  #side .row { display: flex; gap: 6px; }
+  #side button { margin-top: 6px; display: block; width: 100%; }
+  #stats { margin-top: 14px; white-space: pre; font-family: ui-monospace, monospace; font-size: 12px; color: #aab; }
+  #wrap { flex: 1; position: relative; }
+  #wrap canvas { display: block; width: 100%; height: 100%; }
+  .hint { color: #889; font-size: 11px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div id="side">
+  <label>Seed</label>
+  <div class="row"><input id="seed" type="number" value="1"><button id="rnd" style="width:auto;margin:0">🎲</button></div>
+  <label>Stage length <span id="lenV"></span> m</label>
+  <input id="len" type="range" min="500" max="6000" step="100" value="2000">
+  <label>run_line_margin_m <span id="marginV"></span></label>
+  <input id="margin" type="range" min="0" max="3" step="0.1" value="0.5">
+  <label>run_line_iters <span id="itersV"></span></label>
+  <input id="iters" type="range" min="0" max="1000" step="10" value="200">
+  <label>run_line_shortness <span id="shortV"></span></label>
+  <input id="short" type="range" min="0" max="1" step="0.05" value="0">
+  <label><input id="dots" type="checkbox" checked> Road samples</label>
+  <button id="fit">Fit stage</button>
+  <div id="stats">loading level…</div>
+  <div class="hint">Hover near the red line to see that point's corridor (blue): the only road the solver lets it use. Drag to pan, wheel to zoom. The grey band is the road at its real width; red is the racing line, white the road centre. Copy the values you like into config/game.toml.</div>
+</div>
+<div id="wrap"><canvas id="c"></canvas></div>
+<script src="../build/labs/labs.js"></script>
+<script>
+// The stage builder and racing line are the game's own (crates/labs/src/stage.rs); this page only draws.
+const $ = id => document.getElementById(id);
+const cv = $("c"), ctx = cv.getContext("2d");
+let lab = null, roads = null, centre = [], line = [];
+let view = { x: 0, z: 0, scale: 0.2 };
+
+function resize() { cv.width = cv.clientWidth * devicePixelRatio; cv.height = cv.clientHeight * devicePixelRatio; draw(); }
+const toScreen = (x, z) => [(x - view.x) * view.scale + cv.width / 2, (z - view.z) * view.scale + cv.height / 2];
+
+function build() {
+  if (!lab) return;
+  $("lenV").textContent = $("len").value;
+  hover = null;
+  const ok = lab.build(+$("seed").value, +$("len").value);
+  centre = ok ? Array.from(lab.centre()) : [];
+  smooth();
+  if (ok) fit();
+}
+
+function smooth() {
+  $("marginV").textContent = $("margin").value;
+  $("itersV").textContent = $("iters").value;
+  $("shortV").textContent = $("short").value;
+  if (!lab || !centre.length) { line = []; stats(); draw(); return; }
+  line = Array.from(lab.line(+$("margin").value, +$("iters").value, +$("short").value));
+  stats();
+  draw();
+}
+
+function stats() {
+  if (!centre.length) { $("stats").textContent = lab ? "no stage found for this seed" : "loading level…"; return; }
+  const [c, r, len] = lab.times(+$("margin").value, +$("iters").value, +$("short").value);
+  let off = 0, over = 0;
+  for (let i = 0; i < centre.length / 3; i++) {
+    const d = Math.hypot(line[i * 2] - centre[i * 3], line[i * 2 + 1] - centre[i * 3 + 1]);
+    off = Math.max(off, d);
+    over = Math.max(over, d - centre[i * 3 + 2]);
+  }
+  const checks = lab.line_checks(+$("margin").value, +$("iters").value, +$("short").value);
+  $("stats").textContent = `length      ${len.toFixed(0)} m\ncentre time ${c.toFixed(1)} s\nline time   ${r.toFixed(1)} s  (${(r - c).toFixed(1)})\nmost off    ${off.toFixed(1)} m from centre\nmost over   ${Math.max(0, over).toFixed(1)} m past the edge\nsharpest    ${checks[0].toFixed(0)}° between points\nleast room  ${checks[1].toFixed(2)} m to the edge`;
+}
+
+function fit() {
+  let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < centre.length; i += 3) { x0 = Math.min(x0, centre[i]); x1 = Math.max(x1, centre[i]); z0 = Math.min(z0, centre[i + 1]); z1 = Math.max(z1, centre[i + 1]); }
+  view.x = (x0 + x1) / 2; view.z = (z0 + z1) / 2;
+  view.scale = 0.9 * Math.min(cv.width / Math.max(x1 - x0, 1), cv.height / Math.max(z1 - z0, 1));
+  draw();
+}
+
+// Strokes a polyline of `stride` numbers per point; a NaN point breaks it, and `width(i)` (metres) sets a band width per segment.
+function stroke(pts, stride, color, width) {
+  ctx.strokeStyle = color; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  for (let i = stride; i < pts.length; i += stride) {
+    const a = i - stride;
+    if (isNaN(pts[a]) || isNaN(pts[i])) continue;
+    const [ax, ay] = toScreen(pts[a], pts[a + 1]), [bx, by] = toScreen(pts[i], pts[i + 1]);
+    if (Math.max(ax, bx) < -50 || Math.min(ax, bx) > cv.width + 50 || Math.max(ay, by) < -50 || Math.min(ay, by) > cv.height + 50) continue;
+    ctx.lineWidth = width(a);
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+  }
+}
+
+function draw() {
+  ctx.fillStyle = "#2b3a24"; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (!roads) return;
+  stroke(roads, 3, "#555a5f", i => Math.max(1, roads[i + 2] * 2 * view.scale));
+  stroke(centre, 3, "#7d8288", i => Math.max(1, centre[i + 2] * 2 * view.scale));
+  stroke(centre, 3, "rgba(255,255,255,0.5)", () => 1);
+  if ($("dots").checked && view.scale > 3) {
+    ctx.fillStyle = "#ddd";
+    for (let i = 0; i < centre.length; i += 3) { const [x, y] = toScreen(centre[i], centre[i + 1]); ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
+  }
+  if (hover !== null) {
+    // The hovered line point's corridor: the stage road within CORRIDOR_M along the route either side, which is all the solver lets it use.
+    const reach = LABS.StageLab.corridor_m();
+    const along = [0];
+    for (let i = 3; i < centre.length; i += 3) along.push(along[along.length - 1] + Math.hypot(centre[i] - centre[i - 3], centre[i + 1] - centre[i - 2]));
+    const mid = along[hover];
+    const part = [];
+    for (let k = 0; k < along.length; k++) if (Math.abs(along[k] - mid) <= reach) part.push(centre[k * 3], centre[k * 3 + 1], centre[k * 3 + 2]);
+    stroke(part, 3, "rgba(80,170,255,0.45)", i => Math.max(1, part[i + 2] * 2 * view.scale));
+    const [hx, hy] = toScreen(line[hover * 2], line[hover * 2 + 1]);
+    ctx.fillStyle = "#5af"; ctx.beginPath(); ctx.arc(hx, hy, 5, 0, 7); ctx.fill();
+  }
+  stroke(line, 2, "#ff3030", () => 1.5 * devicePixelRatio);
+  if (centre.length) {
+    const [sx, sy] = toScreen(centre[0], centre[1]), n = centre.length - 3, [fx, fy] = toScreen(centre[n], centre[n + 1]);
+    ctx.fillStyle = "#3f3"; ctx.beginPath(); ctx.arc(sx, sy, 6, 0, 7); ctx.fill();
+    ctx.fillStyle = "#fd3"; ctx.beginPath(); ctx.arc(fx, fy, 6, 0, 7); ctx.fill();
+  }
+}
+
+let drag = null, hover = null;
+// The line point nearest the mouse, whose corridor is shown.
+cv.addEventListener("mousemove", e => {
+  if (drag || !line.length) return;
+  const r = cv.getBoundingClientRect(), mx = (e.clientX - r.left) * devicePixelRatio, my = (e.clientY - r.top) * devicePixelRatio;
+  let best = null, bd = 30 * devicePixelRatio;
+  for (let i = 0; i < line.length / 2; i++) {
+    const [x, y] = toScreen(line[i * 2], line[i * 2 + 1]), d = Math.hypot(x - mx, y - my);
+    if (d < bd) { bd = d; best = i; }
+  }
+  if (best !== hover) { hover = best; draw(); }
+});
+cv.addEventListener("mousedown", e => drag = [e.clientX, e.clientY]);
+addEventListener("mouseup", () => drag = null);
+addEventListener("mousemove", e => {
+  if (!drag) return;
+  view.x -= (e.clientX - drag[0]) * devicePixelRatio / view.scale;
+  view.z -= (e.clientY - drag[1]) * devicePixelRatio / view.scale;
+  drag = [e.clientX, e.clientY];
+  draw();
+});
+cv.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect(), mx = (e.clientX - r.left) * devicePixelRatio, my = (e.clientY - r.top) * devicePixelRatio;
+  const wx = (mx - cv.width / 2) / view.scale + view.x, wz = (my - cv.height / 2) / view.scale + view.z;
+  view.scale = Math.min(200, Math.max(0.02, view.scale * Math.exp(-e.deltaY * 0.0015)));
+  view.x = wx - (mx - cv.width / 2) / view.scale; view.z = wz - (my - cv.height / 2) / view.scale;
+  draw();
+}, { passive: false });
+
+$("rnd").onclick = () => { $("seed").value = Math.floor(Math.random() * 1e6); build(); };
+$("seed").onchange = build;
+$("len").oninput = build;
+$("margin").oninput = smooth;
+$("iters").oninput = smooth;
+$("short").oninput = smooth;
+$("dots").onchange = draw;
+$("fit").onclick = fit;
+addEventListener("resize", resize);
+resize();
+
+const levelUrl = new URLSearchParams(location.search).get("level") ?? "levels/hafren_5km.json";
+fetch(levelUrl).then(r => r.text()).then(t => {
+  lab = new LABS.StageLab(t);
+  roads = Array.from(lab.roads());
+  build();
+}).catch(e => $("stats").textContent = "couldn't load " + levelUrl + ": " + e.message);
+</script>
+</body>
+</html>

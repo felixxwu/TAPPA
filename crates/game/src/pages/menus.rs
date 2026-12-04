@@ -1,12 +1,8 @@
 //! The menu controller: which page is up (pause, settings, garage, tune, a popup over any), and what each press on it does.
 
 use super::common::{Glide, Intent, Page};
-use super::deliveries::{self, Row};
 use super::confirm::{self, Action as PopupAction, ConfirmSpec};
-use super::garage::{self, CarRow};
 use super::pause::{self, Pause, PauseEffect, PauseModel};
-use super::rest_stop::{self, BackTo, RestStopModel};
-use super::store::{self, StoreModel, StoreRow};
 use crate::cloud::busy::Busy;
 use crate::input::actions::Ev;
 use crate::input::bindings::describe;
@@ -15,7 +11,6 @@ use serde_json::Value;
 use super::account::{self, Cmd, Driver};
 use super::conflict;
 use super::settings::{self, AccountModel, Settings, SettingsModel, SettingsPage};
-use super::tuning;
 use super::wreck;
 use ui::layout::{Kind, NodeId};
 use ui::nav::{self, Action, Nav};
@@ -26,23 +21,15 @@ use ui::Tree;
 pub enum Effect {
     ResetToRoad,
     Respawn,
-    OpenMap,
     Master(f32),
     Music(f32),
     Fps(i64),
     Fullscreen(bool),
+    RacingLine(bool),
     Camera(i64),
     Scheme(i64),
-    Tune([f32; 3]),
-    TogglePart(usize),
-    StockTires,
-    FitEngine(String),
-    Drive(String),
     WipeProgress,
-    Buy(StoreRow),
     Bindings(Value),
-    StartDelivery { teleport: usize, delivery: usize },
-    StartDeliveryHere { teleport: usize, delivery: usize },
     PhotoMode,
     Rally(String),
     DevMoney,
@@ -60,11 +47,6 @@ pub enum Effect {
 enum View {
     Pause,
     Settings,
-    Garage,
-    Tune,
-    Parts(rest_stop::View),
-    Store,
-    Deliveries,
     Wreck,
     Run,
 }
@@ -92,27 +74,16 @@ pub struct Menus {
     pub pause: Pause,
     pub settings: Settings,
     pub model: SettingsModel,
-    pub tune: [f32; 3],
-    pub cars: Vec<CarRow>,
     pub glide: Option<Glide>,
     pub account: Driver,
-    pub store: Option<StoreModel>,
     pub remap: Remap,
     run_page: Option<super::run::RunPage>,
     settings_from_run: bool,
-    deliveries: Vec<Row>,
     rallies: Vec<String>,
     weathers: Vec<String>,
-    at_point: bool,
-    respawn_at: String,
     capture: Option<(usize, usize)>,
     busy: Option<Busy>,
     busy_until: f64,
-    garage: RestStopModel,
-    /// The engine page was opened from a shop's stock, so Back returns there.
-    engines_from_store: bool,
-    keep_at: usize,
-    pending: Option<usize>,
     popup: Option<(Page, ConfirmSpec)>,
     view: View,
     drag: Option<Drag>,
@@ -124,7 +95,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { run_page: None, settings_from_run: false, remap: Remap::default(), deliveries: vec![], rallies: vec![], weathers: vec![], at_point: false, respawn_at: String::new(), capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], cars: vec![], glide: None, account: Driver::default(), store: None, garage: RestStopModel::default(), engines_from_store: false, keep_at: 0, pending: None, popup: None, view: View::Pause, drag: None, scroll: None, pressed: None };
+        let mut m = Menus { run_page: None, settings_from_run: false, remap: Remap::default(), rallies: vec![], weathers: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None };
         m.refresh_binds();
         m
     }
@@ -164,8 +135,6 @@ impl Menus {
     }
 
     pub fn close(&mut self) {
-        self.at_point = false;
-        self.engines_from_store = false;
         self.pause.resume();
         self.popup = None;
         self.page = None;
@@ -189,29 +158,12 @@ impl Menus {
         let page = match self.view {
             View::Pause => pause::build(&mut self.tree, &PauseModel::run(), &self.pause.return_card),
             View::Settings => settings::build(&mut self.tree, self.settings.page, &self.model),
-            View::Garage => garage::build(&mut self.tree, &self.cars),
-            View::Tune => tuning::build(&mut self.tree, self.tune),
-            View::Parts(v) => {
-                rest_stop::build(&mut self.tree, v, &self.garage, self.keep_at)
-            }
-            View::Deliveries => {
-                let jobs: Vec<_> = self.deliveries.iter().map(|r| r.job.clone()).collect();
-                let title = if self.at_point { "Delivery Jobs" } else { "All Delivery Jobs" };
-                deliveries::build(&mut self.tree, title, &jobs, !self.at_point)
-            }
-            View::Wreck => wreck::build(&mut self.tree, &self.respawn_at),
+            View::Wreck => wreck::build(&mut self.tree),
             View::Run => match &self.run_page {
                 Some(p) => super::run::build(&mut self.tree, p),
                 None => pause::build(&mut self.tree, &PauseModel::run(), &self.pause.return_card),
             },
-            View::Store => match &self.store {
-                Some(m) => store::build(&mut self.tree, m, self.keep_at),
-                None => pause::build(&mut self.tree, &PauseModel::run(), &self.pause.return_card),
-            },
         };
-        if self.popup.is_none() {
-            self.keep_at = 0;
-        }
         if let Some(spec) = self.popup.as_ref().map(|p| p.1.clone()) {
             self.popup = Some((confirm::build(&mut self.tree, &spec), spec));
         }
@@ -281,42 +233,11 @@ impl Menus {
                 self.show(None);
                 vec![]
             }
-            View::Store => self.close_effects(),
             View::Wreck => self.respawn(),
             View::Run => match self.run_page.as_ref().and_then(|p| p.back_key.clone()) {
                 Some(k) => vec![Effect::RunKey(k)],
                 None => vec![],
             },
-            View::Deliveries if self.at_point => self.close_effects(),
-            View::Deliveries => {
-                self.pause.return_card = "Deliveries".into();
-                self.view = View::Pause;
-                self.show(None);
-                vec![]
-            }
-            View::Parts(rest_stop::View::Engines) if self.engines_from_store => {
-                self.engines_from_store = false;
-                self.view = View::Store;
-                self.show(None);
-                vec![]
-            }
-            View::Parts(v) => {
-                match rest_stop::back_target(v, rest_stop::View::Shop) {
-                    BackTo::Show(to) => self.view = View::Parts(to),
-                    BackTo::Close => {
-                        self.pause.return_card = "Parts".into();
-                        self.view = View::Pause;
-                    }
-                }
-                self.show(None);
-                vec![]
-            }
-            View::Garage | View::Tune => {
-                self.pause.return_card = if self.view == View::Garage { "Garage" } else { "Tune car" }.into();
-                self.view = View::Pause;
-                self.show(None);
-                vec![]
-            }
         }
     }
 
@@ -328,10 +249,6 @@ impl Menus {
     fn popup_key(&mut self, key: &str) -> Vec<Effect> {
         self.popup = None;
         self.show(None);
-        if key == "buy_yes" {
-            let row = self.pending.take().and_then(|i| self.store.as_ref()?.rows.get(i).cloned());
-            return row.map(Effect::Buy).into_iter().collect();
-        }
         let cmd = match key {
             "wipe" => {
                 self.account.cmds.push(Cmd::Wipe);
@@ -437,7 +354,6 @@ impl Menus {
 
     /// The page is rebuilt under the popup and again when it closes; both keep the cursor on the card it was on.
     fn open_popup(&mut self, spec: ConfirmSpec) {
-        self.keep_at = self.page.as_ref().and_then(|p| p.selected_card(&self.tree)).unwrap_or(0);
         self.popup = Some((Page::new(0), spec));
         self.show(None);
     }
@@ -446,34 +362,8 @@ impl Menus {
         match self.view {
             View::Pause => self.pause_key(key),
             View::Settings => self.settings_key(key),
-            View::Garage => match key {
-                "back" => self.back(),
-                k => match k.strip_prefix("car:") {
-                    Some(id) if self.cars.iter().any(|c| c.id == id && c.locked) => {
-                        self.show_cant_change_cars("You can't change cars until it's finished.");
-                        vec![]
-                    }
-                    Some(id) if self.cars.iter().any(|c| c.id == id && !c.current) => {
-                        self.close();
-                        vec![Effect::Drive(id.into())]
-                    }
-                    _ => vec![],
-                },
-            },
-            View::Deliveries => self.deliveries_key(key),
             View::Wreck => self.respawn(),
             View::Run => self.run_key(key),
-            View::Parts(v) => self.parts_key(v, key),
-            View::Store => self.store_key(key),
-            View::Tune => match key {
-                "back" => self.back(),
-                "reset" => {
-                    self.tune = [0.0; 3];
-                    self.show(Some("reset"));
-                    vec![Effect::Tune(self.tune)]
-                }
-                _ => vec![],
-            },
         }
     }
 
@@ -491,7 +381,7 @@ impl Menus {
 
     /// Shows a rally-run screen over the game; the cursor stays on the card it was on when the same screen is refreshed.
     pub fn open_run(&mut self, page: super::run::RunPage) {
-        let same = self.view == View::Run && self.is_open() && self.run_page.as_ref().is_some_and(|p| p.title == page.title);
+        let same = self.view == View::Run && self.is_open() && self.run_page.as_ref().is_some_and(|p| p.id == page.id);
         let keep = if same { self.page.as_ref().and_then(|p| p.selected_card(&self.tree)) } else { None };
         self.pause.armed = true;
         self.pause.open = true;
@@ -522,20 +412,10 @@ impl Menus {
                 self.close();
                 vec![Effect::QuitRun]
             }
-            "Map" => {
-                self.close();
-                vec![Effect::OpenMap]
-            }
             "Settings" => {
                 self.pause.pick(key);
                 self.settings.page = SettingsPage::List;
                 self.view = View::Settings;
-                self.show(None);
-                vec![]
-            }
-            "Deliveries" => {
-                self.at_point = false;
-                self.view = View::Deliveries;
                 self.show(None);
                 vec![]
             }
@@ -544,119 +424,8 @@ impl Menus {
                 self.close();
                 vec![Effect::PhotoMode]
             }
-            "Garage" => {
-                self.view = View::Garage;
-                self.show(None);
-                vec![]
-            }
-            "Tune car" => {
-                self.view = View::Tune;
-                self.show(None);
-                vec![]
-            }
-            "Parts" => {
-                self.engines_from_store = false;
-                self.view = View::Parts(rest_stop::View::Shop);
-                self.show(None);
-                vec![]
-            }
             _ => vec![],
         }
-    }
-
-    /// Takes the driven car's parts page from the game: header, parts and engine rows.
-    pub fn set_parts(&mut self, m: RestStopModel) {
-        self.garage = m;
-        if self.is_open() && matches!(self.view, View::Parts(_)) {
-            self.rebuild_in_place();
-        }
-    }
-
-    pub fn set_cars(&mut self, cars: Vec<CarRow>) {
-        self.cars = cars;
-        if self.is_open() && self.view == View::Garage {
-            self.rebuild_in_place();
-        }
-    }
-
-    pub fn set_tune(&mut self, t: [f32; 3]) {
-        self.tune = t;
-    }
-
-    fn rebuild_in_place(&mut self) {
-        self.keep_at = self.page.as_ref().and_then(|p| p.selected_card(&self.tree)).unwrap_or(0);
-        self.show(None);
-    }
-
-    fn parts_key(&mut self, v: rest_stop::View, key: &str) -> Vec<Effect> {
-        use rest_stop::View as V;
-        let to = match key {
-            "back" => return self.back(),
-            "view:upgrades" => Some(V::Upgrades),
-            "view:tires" => Some(V::Tires),
-            "view:drivetrains" => Some(V::Drivetrains),
-            "view:engines" => Some(V::Engines),
-            _ => None,
-        };
-        if let Some(to) = to {
-            self.view = View::Parts(to);
-            self.show(None);
-            return vec![];
-        }
-        let fx = if key == "stock_tires" {
-            vec![Effect::StockTires]
-        } else if let Some(i) = key.strip_prefix("toggle:").and_then(|i| i.parse::<usize>().ok()).filter(|&i| i < self.garage.parts.len()) {
-            vec![Effect::TogglePart(i)]
-        } else if let Some(id) = key.strip_prefix("fit:") {
-            vec![Effect::FitEngine(id.into())]
-        } else {
-            vec![]
-        };
-        self.view = View::Parts(v);
-        self.rebuild_in_place();
-        fx
-    }
-
-    /// Opens (or refreshes, after a buy) a shop's stock page over the game, whether or not the pause menu is up.
-    pub fn open_store(&mut self, m: StoreModel) {
-        if self.view == View::Store && self.is_open() {
-            self.store = Some(m);
-            self.rebuild_in_place();
-            return;
-        }
-        self.open();
-        self.store = Some(m);
-        self.view = View::Store;
-        self.show(None);
-    }
-
-    /// A delivery point's job list is the page showing (no confirm popup over it).
-    pub fn service_up(&self) -> bool {
-        self.is_open() && self.view == View::Deliveries && self.at_point && self.popup.is_none()
-    }
-
-    /// The shop's stock page is the one showing (no confirm popup over it).
-    pub fn store_up(&self) -> bool {
-        self.is_open() && self.view == View::Store && self.popup.is_none()
-    }
-
-    fn store_key(&mut self, key: &str) -> Vec<Effect> {
-        if key == "back" {
-            return self.back();
-        }
-        if key == "engine" {
-            self.engines_from_store = true;
-            self.view = View::Parts(rest_stop::View::Engines);
-            self.show(None);
-            return vec![];
-        }
-        let Some(i) = key.strip_prefix("buy:").and_then(|i| i.parse::<usize>().ok()) else { return vec![] };
-        let Some(m) = &self.store else { return vec![] };
-        let Some(row) = m.rows.get(i) else { return vec![] };
-        let spec = store::confirm_spec(row, m.money);
-        self.pending = Some(i);
-        self.open_popup(spec);
-        vec![]
     }
 
     /// Starts waiting for the key or pad press to bind to a `slot:action` button; false if `key` isn't one.
@@ -705,19 +474,8 @@ impl Menus {
         self.model.binds = REBINDABLE.iter().map(|(a, _)| [SLOT_KEYBOARD, SLOT_CONTROLLER].map(|s| describe(self.remap.current_event(*a, s)))).collect();
     }
 
-    /// Opens the jobs on offer at the delivery point the car has stopped at; picking one starts it there.
-    pub fn open_service(&mut self, rows: Vec<Row>) {
+    pub fn open_wreck(&mut self) {
         self.open();
-        self.deliveries = rows;
-        self.at_point = true;
-        self.view = View::Deliveries;
-        self.show(None);
-    }
-
-    /// The Wrecked page, with the point the car goes back to ("" for the spawn).
-    pub fn open_wreck(&mut self, at: &str) {
-        self.open();
-        self.respawn_at = at.into();
         self.view = View::Wreck;
         self.show(None);
     }
@@ -752,22 +510,6 @@ impl Menus {
         self.model.dev_weather = if forced.is_empty() { "Auto".into() } else { forced.to_string() };
     }
 
-    /// Takes the jobs the Deliveries page lists.
-    pub fn set_deliveries(&mut self, rows: Vec<Row>) {
-        self.deliveries = rows;
-    }
-
-    fn deliveries_key(&mut self, key: &str) -> Vec<Effect> {
-        if key == "back" {
-            return self.back();
-        }
-        let Some(r) = key.strip_prefix("job:").and_then(|i| i.parse::<usize>().ok()).and_then(|i| self.deliveries.get(i)) else { return vec![] };
-        let (teleport, delivery) = (r.teleport, r.delivery);
-        let fx = if self.at_point { Effect::StartDeliveryHere { teleport, delivery } } else { Effect::StartDelivery { teleport, delivery } };
-        self.close();
-        vec![fx]
-    }
-
     /// Once per frame with the clock in seconds: the cloud cover goes up with the account request and stays at least `MIN_COVER_VISIBLE_SEC`.
     pub fn tick_busy(&mut self, now: f64) {
         match (&mut self.busy, self.model.account.busy) {
@@ -797,10 +539,6 @@ impl Menus {
 
     pub fn busy_visible(&self) -> bool {
         self.busy.is_some()
-    }
-
-    pub fn show_cant_change_cars(&mut self, body: &str) {
-        self.open_popup(confirm::cant_change_cars(body));
     }
 
     fn notice(&mut self, body: &str) -> Vec<Effect> {
@@ -848,6 +586,11 @@ impl Menus {
                 self.model.fullscreen = !self.model.fullscreen;
                 self.show(Some(key));
                 vec![Effect::Fullscreen(self.model.fullscreen)]
+            }
+            "racing_line" => {
+                self.model.racing_line = !self.model.racing_line;
+                self.show(Some(key));
+                vec![Effect::RacingLine(self.model.racing_line)]
             }
             "dev_money" => {
                 self.model.dev_status = format!("Added \u{a3}{}.", settings::DEV_MONEY_GRANT);
@@ -899,11 +642,6 @@ impl Menus {
             (View::Settings, "music") => {
                 self.model.music = v;
                 Effect::Music(v)
-            }
-            (View::Tune, k) => {
-                let Some(i) = tuning::AXES.iter().position(|a| a.key == k) else { return vec![] };
-                self.tune[i] = v;
-                Effect::Tune(self.tune)
             }
             _ => return vec![],
         };

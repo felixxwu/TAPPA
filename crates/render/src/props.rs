@@ -87,34 +87,128 @@ fn tube(sides: usize) -> Vec<PropVertex> {
     (0..sides).flat_map(|i| [at(i, 0.0), at(i + 1, 0.0), at(i + 1, BEAM_HEIGHT), at(i, 0.0), at(i + 1, BEAM_HEIGHT), at(i, BEAM_HEIGHT)]).collect()
 }
 
-/// Room for this many tape vertices (about 40 tapes of 17 stripes, two triangles a stripe).
-const TAPE_VERTS: usize = 8192;
+/// Room for this many tape vertices (about 40 tapes of posts and sagging ribbon).
+const TAPE_VERTS: usize = 16384;
 const TAPE_RED: [f32; 3] = [0.85, 0.1, 0.08];
 const TAPE_WHITE: [f32; 3] = [0.95, 0.95, 0.92];
-/// The tape's height and the length of each red or white stripe, in metres.
-const TAPE_HEIGHT_M: f32 = 0.3;
-const TAPE_STRIPE_M: f32 = 0.6;
+const POST_COLOR: [f32; 3] = [0.35, 0.25, 0.15];
+/// Ribbon width, stripe length, the gap between posts, the post's height and thickness, and how far the ribbon droops mid-span, in metres.
+const TAPE_HEIGHT_M: f32 = 0.08;
+const TAPE_STRIPE_M: f32 = 0.5;
+const POST_GAP_M: f32 = 3.5;
+const POST_HEIGHT_M: f32 = 1.1;
+const POST_HALF_M: f32 = 0.03;
+const TAPE_SAG_M: f32 = 0.15;
 
-/// A red and white ribbon between each pair of points: flat quads facing up (so every one is lit the same), no collision.
+/// Posts across each pair of ground points with a red and white ribbon drooping between them; no collision.
+/// Ground between the ends is taken as a straight line, fine for the few metres a junction road is wide.
 fn tape_mesh(tapes: &[[[f32; 3]; 2]]) -> Vec<PropVertex> {
     let mut out = Vec::new();
     for t in tapes {
         let (a, b) = (Vec3::from(t[0]), Vec3::from(t[1]));
-        let stripes = ((b - a).length() / TAPE_STRIPE_M).ceil().max(1.0) as usize;
-        if out.len() + stripes * 6 > TAPE_VERTS {
+        let posts = ((b - a).length() / POST_GAP_M).ceil().max(1.0) as usize;
+        let stripes = (((b - a).length() / posts as f32) / TAPE_STRIPE_M).ceil().max(1.0) as usize;
+        if out.len() + (posts + 1) * 24 + posts * stripes * 6 > TAPE_VERTS {
             break;
         }
-        for i in 0..stripes {
-            let (p, q) = (a + (b - a) * (i as f32 / stripes as f32), a + (b - a) * ((i + 1) as f32 / stripes as f32));
+        let mut push = |pos: Vec3, c: [f32; 3], n: Vec3| {
+            let mut pv = vertex(pos, [0.0; 2], c);
+            pv.extra = n.to_array();
+            out.push(pv);
+        };
+        for k in 0..=posts {
+            let g = a + (b - a) * (k as f32 / posts as f32);
+            for (dx, dz) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)] {
+                let n = Vec3::new(dx, 0.0, dz);
+                let side = Vec3::new(-dz, 0.0, dx) * POST_HALF_M;
+                let (p, q) = (g + n * POST_HALF_M - side, g + n * POST_HALF_M + side);
+                let up = Vec3::Y * POST_HEIGHT_M;
+                for pos in [p, q, q + up, p, q + up, p + up] {
+                    push(pos, POST_COLOR, n);
+                }
+            }
+        }
+        let top = |f: f32| {
+            let span = f * posts as f32;
+            let s = span.fract();
+            let s = if span >= posts as f32 { 1.0 } else { s };
+            a + (b - a) * f + Vec3::Y * (POST_HEIGHT_M - TAPE_SAG_M * 4.0 * s * (1.0 - s))
+        };
+        let n = posts * stripes;
+        for i in 0..n {
+            let (p, q) = (top(i as f32 / n as f32), top((i + 1) as f32 / n as f32));
             let c = if i % 2 == 0 { TAPE_RED } else { TAPE_WHITE };
-            let up = Vec3::new(0.0, TAPE_HEIGHT_M, 0.0);
-            let mut v = |pos: Vec3| {
-                let mut pv = vertex(pos, [0.0; 2], c);
-                pv.extra = [0.0, 1.0, 0.0];
-                out.push(pv);
-            };
-            for pos in [p, q, q + up, p, q + up, p + up] {
-                v(pos);
+            let down = Vec3::Y * -TAPE_HEIGHT_M;
+            for pos in [p + down, q + down, q, p + down, q, p] {
+                push(pos, c, Vec3::Y);
+            }
+        }
+    }
+    out
+}
+
+/// Room for the stretch of racing line ahead of the car, and the line's colours and half width in metres.
+const LINE_VERTS: usize = 2048;
+const LINE_COLOR: [f32; 3] = [0.95, 0.95, 0.95];
+const BRAKE_COLOR: [f32; 3] = [1.0, 0.12, 0.08];
+const LINE_HALF_M: f32 = 0.35;
+
+/// A flat ribbon along `points`, red where marked as braking, which already lie just above the ground; its pieces share their edges, so a see-through ribbon never doubles up at a joint.
+fn line_mesh(points: &[([f32; 3], bool)]) -> Vec<PropVertex> {
+    let n = points.len().min(LINE_VERTS / 6 + 1);
+    let edges: Vec<[Vec3; 2]> = (0..n)
+        .map(|i| {
+            let (a, b) = (Vec3::from(points[i.saturating_sub(1)].0), Vec3::from(points[(i + 1).min(n - 1)].0));
+            let side = Vec3::new(a.z - b.z, 0.0, b.x - a.x).normalize_or_zero() * LINE_HALF_M;
+            [Vec3::from(points[i].0) - side, Vec3::from(points[i].0) + side]
+        })
+        .collect();
+    edges
+        .windows(2)
+        .zip(points)
+        .flat_map(|(w, p)| {
+            let ([a, b], [c, d]) = (w[0], w[1]);
+            let color = if p.1 { BRAKE_COLOR } else { LINE_COLOR };
+            [a, d, c, a, b, d].map(|pos| vertex(pos, [0.0; 2], color))
+        })
+        .collect()
+}
+
+const COIN_GOLD: [f32; 3] = [0.95, 0.72, 0.15];
+const COIN_RIM: [f32; 3] = [0.7, 0.5, 0.1];
+/// A coin's radius and half thickness in metres, and its sides: 12 sides miss the circle by r × (1 − cos(π/12)) = 1.4 cm, under a pixel past 8 m.
+const COIN_R_M: f32 = 0.35;
+const COIN_HALF_M: f32 = 0.04;
+const COIN_SIDES: usize = 12;
+
+/// A standing gold disc at each point, its faces towards x; no collision.
+fn coin_mesh(coins: &[[f32; 3]], room: usize) -> Vec<PropVertex> {
+    let mut out = Vec::new();
+    let per = COIN_SIDES * 12;
+    for c in coins.iter().take(room / per) {
+        let c = Vec3::from(*c);
+        let at = |i: usize| {
+            let a = i as f32 / COIN_SIDES as f32 * std::f32::consts::TAU;
+            Vec3::new(0.0, a.sin() * COIN_R_M, a.cos() * COIN_R_M)
+        };
+        let mut push = |pos: Vec3, col: [f32; 3], n: Vec3| {
+            let mut pv = vertex(c + pos, [0.0; 2], col);
+            pv.extra = n.to_array();
+            out.push(pv);
+        };
+        for i in 0..COIN_SIDES {
+            let (p, q) = (at(i), at(i + 1));
+            for (side, n) in [(COIN_HALF_M, Vec3::X), (-COIN_HALF_M, -Vec3::X)] {
+                let o = Vec3::X * side;
+                let tri = if side > 0.0 { [o, o + p, o + q] } else { [o, o + q, o + p] };
+                for pos in tri {
+                    push(pos, COIN_GOLD, n);
+                }
+            }
+            let n = (p + q).normalize();
+            let (f, b) = (Vec3::X * COIN_HALF_M, Vec3::X * -COIN_HALF_M);
+            for pos in [p + b, q + b, q + f, p + b, q + f, p + f] {
+                push(pos, COIN_RIM, n);
             }
         }
     }
@@ -182,9 +276,12 @@ struct Draw {
 pub struct Props {
     pipeline: wgpu::RenderPipeline,
     beam_pipeline: wgpu::RenderPipeline,
+    line_pipeline: wgpu::RenderPipeline,
     beam: usize,
     tape: usize,
-    taped: Vec<[[f32; 3]; 2]>,
+    line: usize,
+    lined: Vec<([f32; 3], bool)>,
+    taped: (Vec<[[f32; 3]; 2]>, Vec<[f32; 3]>),
     frame: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
     surfaces: Vec<wgpu::BindGroup>,
@@ -304,6 +401,7 @@ impl Props {
         let pipeline = make_pipeline("fs", true, None);
         let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
         let beam_pipeline = make_pipeline("fs_beam", false, Some(wgpu::BlendState { color: add, alpha: add }));
+        let line_pipeline = make_pipeline("fs_line", false, Some(wgpu::BlendState::ALPHA_BLENDING));
 
         let rows_identity: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
         let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
@@ -350,6 +448,8 @@ impl Props {
         make(&tube(24), Surface::Plain, None, Vec::new(), true, &[(0.114, tube(8))]);
         let tape = beam + 1;
         make(&vec![PropVertex::default(); TAPE_VERTS], Surface::Plain, None, Vec::new(), true, &[]);
+        let line = tape + 1;
+        make(&vec![PropVertex::default(); LINE_VERTS], Surface::Plain, None, Vec::new(), true, &[]);
         for (d, m) in draws[stock_first..].iter_mut().zip(&source.stock) {
             if let Some(a) = m.atlas {
                 d.surface = SURFACES.len() + a;
@@ -361,7 +461,8 @@ impl Props {
                 Some(Surface::Net) => "netting",
                 Some(_) => "fences + hedges",
                 None if i == beam => "nav beam",
-                None if i == tape => "junction tape",
+                None if i == tape => "stage tape + coins",
+                None if i == line => "racing line",
                 None if Some(i) == arrow => "nav arrow",
                 None if i >= stock_first => "yard cars",
                 None if d.crowd => "spectators",
@@ -375,9 +476,12 @@ impl Props {
             stock_hidden: vec![false; source.stock.len()],
             pipeline,
             beam_pipeline,
+            line_pipeline,
             beam,
             tape,
-            taped: Vec::new(),
+            taped: (Vec::new(), Vec::new()),
+            line,
+            lined: Vec::new(),
             frame,
             frame_bg,
             surfaces,
@@ -455,7 +559,7 @@ impl Props {
 
     /// Poses the crowd: `rows[model]` holds one 12-float affine row set per person of that model.
     pub fn set_crowd(&mut self, queue: &wgpu::Queue, rows: &[Vec<f32>]) {
-        for (d, rows) in self.draws.iter_mut().enumerate().filter(|(i, d)| d.crowd && Some(*i) != self.arrow && *i != self.beam && *i != self.tape).map(|(_, d)| d).zip(rows) {
+        for (d, rows) in self.draws.iter_mut().enumerate().filter(|(i, d)| d.crowd && Some(*i) != self.arrow && *i != self.beam && *i != self.tape && *i != self.line).map(|(_, d)| d).zip(rows) {
             let n = (rows.len() / 12).min(CROWD_CAPACITY);
             d.instance_count = n as u32;
             d.people = rows[..n * 12].chunks_exact(12).map(|r| Vec3::new(r[3], r[7], r[11])).collect();
@@ -491,14 +595,30 @@ impl Props {
         }
     }
 
-    /// Stretches a tape between each pair of ground points (the junction roads a stage leaves untaken); empty hides them.
-    pub fn set_tape(&mut self, queue: &wgpu::Queue, tapes: &[[[f32; 3]; 2]]) {
-        if self.taped == tapes {
+    /// Stretches a tape between each pair of ground points (the junction roads a stage leaves untaken) and stands a coin at each coin point, all in one draw; empty hides them.
+    pub fn set_tape(&mut self, queue: &wgpu::Queue, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]]) {
+        if self.taped.0 == tapes && self.taped.1 == coins {
             return;
         }
-        self.taped = tapes.to_vec();
-        let v = tape_mesh(tapes);
+        self.taped = (tapes.to_vec(), coins.to_vec());
+        let mut v = tape_mesh(tapes);
+        v.extend(coin_mesh(coins, TAPE_VERTS - v.len()));
         let d = &mut self.draws[self.tape];
+        d.range = 0..v.len() as u32;
+        d.instance_count = !v.is_empty() as u32;
+        if !v.is_empty() {
+            queue.write_buffer(&d.vertices, 0, cast_slice(&v));
+        }
+    }
+
+    /// Lays the racing line along `points`, in one draw; empty hides it.
+    pub fn set_racing_line(&mut self, queue: &wgpu::Queue, points: &[([f32; 3], bool)]) {
+        if self.lined == points {
+            return;
+        }
+        self.lined = points.to_vec();
+        let v = line_mesh(points);
+        let d = &mut self.draws[self.line];
         d.range = 0..v.len() as u32;
         d.instance_count = !v.is_empty() as u32;
         if !v.is_empty() {
@@ -511,16 +631,17 @@ impl Props {
         pass.set_bind_group(0, &self.frame_bg, &[]);
         for (surface, bind_group) in self.surfaces.iter().enumerate() {
             pass.set_bind_group(1, bind_group, &[]);
-            for (d, _) in self.draws.iter().zip(&self.visible).enumerate().filter(|(i, (d, show))| *i != self.beam && **show && d.surface == surface).map(|(_, x)| x) {
+            for (d, _) in self.draws.iter().zip(&self.visible).enumerate().filter(|(i, (d, show))| *i != self.beam && *i != self.line && **show && d.surface == surface).map(|(_, x)| x) {
                 pass.set_vertex_buffer(0, d.vertices.slice(..));
                 pass.set_vertex_buffer(1, d.instances.slice(..));
                 pass.draw(d.range.clone(), 0..d.instance_count);
             }
         }
-        pass.set_pipeline(&self.beam_pipeline);
+        // See-through, so after everything solid here, and leaving no depth.
         pass.set_bind_group(1, &self.surfaces[Surface::Plain as usize], &[]);
-        for i in [self.beam] {
+        for (i, pipeline) in [(self.line, &self.line_pipeline), (self.beam, &self.beam_pipeline)] {
             if self.visible[i] {
+                pass.set_pipeline(pipeline);
                 let d = &self.draws[i];
                 pass.set_vertex_buffer(0, d.vertices.slice(..));
                 pass.set_vertex_buffer(1, d.instances.slice(..));
@@ -570,12 +691,17 @@ mod tests {
     #[test]
     fn a_tape_is_striped_between_its_ends_and_stays_inside_its_buffer() {
         let one = tape_mesh(&[[[0.0, 1.0, 0.0], [6.0, 1.0, 0.0]]]);
+        assert!(one.iter().all(|v| v.pos[1] >= 1.0 - 1e-4), "nothing sinks below the ground");
         assert!(!one.is_empty() && one.len() % 6 == 0);
-        assert!(one.iter().all(|v| v.pos[0] >= -1e-4 && v.pos[0] <= 6.0 + 1e-4), "no vertex strays past an end");
+        assert!(one.iter().all(|v| v.pos[0] >= -POST_HALF_M - 1e-4 && v.pos[0] <= 6.0 + POST_HALF_M + 1e-4), "no vertex strays past an end");
         assert!(one.iter().any(|v| v.color[1] > 0.5) && one.iter().any(|v| v.color[1] < 0.5), "red and white stripes");
         let many = tape_mesh(&vec![[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]]; 1000]);
         assert!(many.len() <= TAPE_VERTS, "more tapes than fit are dropped, never overflow the buffer");
         assert!(tape_mesh(&[]).is_empty());
+        let coins = coin_mesh(&[[0.0, 2.0, 0.0]; 3], TAPE_VERTS);
+        assert!(!coins.is_empty() && coins.len() % 3 == 0);
+        assert!(coins.iter().all(|v| (Vec3::from(v.pos) - Vec3::new(0.0, 2.0, 0.0)).length() <= COIN_R_M + COIN_HALF_M + 1e-4));
+        assert!(coin_mesh(&[[0.0; 3]; 10_000], 1000).len() <= 1000, "coins past the room are dropped");
     }
 
     #[test]

@@ -5,13 +5,14 @@ documents one feature area: what it does, where it lives, how the pieces fit
 together, and which config knobs control it. Read this folder first to get
 oriented before diving into source.
 
-`rally` (TAPPA) is a small PS1-aesthetic **rally game** built in **Godot 4.6**
-(GL Compatibility renderer). **The game world is one authored level, Hafren Forest**
-(`Scenes.WORLD` = `level_view.tscn`, see [level-editor.md](level-editor.md)) — the default mode.
+`rally` (TAPPA) is a small PS1-aesthetic **rally roguelike** written in **Rust** (`crates/`; the Godot
+project is a read-only reference being retired, so many pages below still cite its files).
+**The game world is one authored level, Hafren Forest** (see [level-editor.md](level-editor.md)),
+and the game is a run of stages on its roads ([rally-runs.md](rally-runs.md)).
 
 Earlier versions (a rally career, a run-based roguelike, a procedural free-roam island with a
 generated-stage harness) were deleted in November 2026 (the Hafren-only cleanup; its spec is in git history);
-git history has them. The island's parts shop survives as the level's part pages ([loot.md](loot.md)).
+git history has them.
 
 ## How to use this folder
 
@@ -60,7 +61,6 @@ git history has them. The island's parts shop survives as the level's part pages
 | [aero-parts.md](aero-parts.md) | Spoiler/splitter meshes tagged `_aero` in a car glb — hidden by default, revealed when the aero kit is enabled |
 | [wheel-customization.md](wheel-customization.md) | Cosmetic wheel swap — any car's wheels on any owned car (free, ungated, texture-only) |
 | [engine-swap.md](engine-swap.md) | `EngineSwap` + `car.gd::_apply_engine_swap`, plus the legacy owned-car `swapped_engine` read path and the engine-detune power knob |
-| [car-cargo.md](car-cargo.md) | Delivery boxes and straps on the car while cargo is aboard — `CarCargo`, authored per car in `tools/cargo_lab.html`; Rust port in `crates/render/src/cargo.rs` |
 | [damage.md](damage.md) | `DamageModel` — per-car HP, impact attrition, power/steer degradation, misfire + rev cap as HP falls; in free roam 0 HP gives up into the wreck page |
 | [car-physics.md](car-physics.md) | Chassis, suspension, steering, braking, reset |
 | [drivetrain-and-tires.md](drivetrain-and-tires.md) | Custom tire model, wheel spin, RWD/AWD/FWD |
@@ -78,6 +78,7 @@ git history has them. The island's parts shop survives as the level's part pages
 | [geo-pipeline.md](geo-pipeline.md) | `tools/geo/` scripts: fetch Welsh LiDAR, OSM and satellite for a real square, build a level editor save and a ground-cover mask |
 | [buildings.md](buildings.md) | `tools/building_lab.html` — procedural cottages / huts / barns as one-mesh, one-atlas low-poly buildings; `crates/models` + `bake_buildings` + `LevelBuildings` put a level's buildings in the game |
 | [shop-lab.md](shop-lab.md) | `tools/shop_lab.html` — procedural roadside car shop / tuning garage generated from a seed and a level `stock` list (cars on the forecourt, part props, sign, bunting) |
+| [rally-runs.md](rally-runs.md) | `tools/racing_line_lab.html` — a random rally stage on Hafren at real road width with its racing line, for tuning `run_line_*` |
 | [start-lab.md](start-lab.md) | `tools/start_lab.html` + `crates/models/src/start_lines.rs` — procedural rally stage start (baked into the level's buildings.json) (arch, start control, gazebos, tape, seeded sponsor adverts) laid out around a road of a given width |
 | [rallies.md](rallies.md) | `LevelRallies` — the level's named rallies: spot finder (`tools/rally_spots.gd`), baked gravel pads, the active rally's start lines (solid) and crowds, the Dev rally picker |
 | [level-ao.md](level-ao.md) | Fake ambient occlusion in the level view: a ground-darkening map round trees / buildings / log piles, bush-cover vertex shade, and base-darkening on trees, bushes, buildings and log piles |
@@ -131,7 +132,6 @@ git history has them. The island's parts shop survives as the level's part pages
 | Trees & bushes | `scripts/level_trees.gd`, `scripts/foliage.gd`, `shaders/level_tree.gdshader` |
 | Camera | `scripts/chase_camera.gd`, `scripts/camera_manager.gd` (`CameraManager` — modes, cycle, persistence), `tools/bonnet_clearance.gd` (per-car bonnet cam height) |
 | HUD | `scripts/hud.gd` |
-| Character dialogue | `scripts/npc_dialogue.gd` (`NpcDialogue`), `tools/render_npc.sh` (portraits) — see [npc-dialogue.md](npc-dialogue.md) |
 | Config | `scripts/game_config.gd`, `scripts/config.gd` |
 | Player profile / saves | `scripts/save_manager.gd` (`Save` autoload), `scripts/car_library.gd` (car metadata + stable ids) |
 | Regions | `scripts/region_library.gd` (`RegionLibrary` — region catalogue, look overrides) |

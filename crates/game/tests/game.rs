@@ -61,7 +61,7 @@ fn game_tick_matches_ticking_the_car_directly() {
 
 fn state() -> Value {
     json!({
-        "money": 100, "delivery": {}, "done": [], "cars": ["a"], "parts": {"a": []},
+        "money": 100, "cars": ["a"],
         "weather": "dry", "weather_setting": "dry", "discovered": 3, "discovery_hash": "h0", "rally": "",
         "beeps": [], "hp": 1000.0, "engine_temp": 90.0, "wrecked": false,
         "engine_sfx": {"bov": false, "nitrous": false, "emptied": false, "misfires": 0, "limiter_cuts": 0},
@@ -89,10 +89,7 @@ fn equal_states_give_no_events() {
 fn each_kind_fires_once_on_its_change_with_the_tick() {
     let changes = [
         ("money", json!({"money": 150})),
-        ("delivery_started", json!({"delivery": {"to": "B", "key": "k"}})),
-        ("delivered", json!({"done": ["k"]})),
         ("bought_car", json!({"cars": ["a", "b"]})),
-        ("bought_part", json!({"parts": {"a": ["turbo"]}})),
         ("weather", json!({"weather": "rain"})),
         ("discovered", json!({"discovered": 4, "discovery_hash": "h1"})),
         ("rally", json!({"rally": "Hafren"})),
@@ -115,27 +112,6 @@ fn an_integer_and_the_same_float_are_not_a_change() {
 }
 
 #[test]
-fn picking_up_a_delivery_fires_once() {
-    let started = with(json!({"delivery": {"to": "B", "key": "k"}}));
-    let loaded = with(json!({"delivery": {"to": "B", "key": "k", "cargo_hp": 100.0}}));
-    assert_eq!(kinds(&trace::diff(&started, &loaded, 1)), ["picked_up"]);
-    assert!(trace::diff(&loaded, &loaded, 2).is_empty());
-}
-
-#[test]
-fn completing_a_delivery_pays_and_does_not_report_a_drop() {
-    let on = with(json!({"delivery": {"to": "B", "key": "k", "cargo_hp": 100.0}}));
-    let done = with(json!({"money": 200, "done": ["k"]}));
-    assert_eq!(kinds(&trace::diff(&on, &done, 1)), ["money", "delivered"]);
-}
-
-#[test]
-fn dropping_a_delivery_is_reported() {
-    let on = with(json!({"delivery": {"to": "B", "key": "k"}}));
-    assert_eq!(kinds(&trace::diff(&on, &state(), 1)), ["delivery_dropped"]);
-}
-
-#[test]
 fn event_order_is_stable() {
     let now = with(json!({"money": 1, "rally": "R", "hp": 1.0, "weather": "fog", "cars": ["a", "c"]}));
     let first = trace::diff(&state(), &now, 7);
@@ -154,15 +130,6 @@ fn final_save_drops_only_the_wall_clock_keys() {
 struct Log(Vec<String>);
 
 impl ActHost for Log {
-    fn start_delivery(&mut self, t: usize, d: usize) {
-        self.0.push(format!("delivery {t} {d}"));
-    }
-    fn buy_part(&mut self, s: usize, i: usize) {
-        self.0.push(format!("part {s} {i}"));
-    }
-    fn buy_car(&mut self, s: usize, i: usize) {
-        self.0.push(format!("car {s} {i}"));
-    }
     fn set_rally(&mut self, n: &str) {
         self.0.push(format!("rally {n}"));
     }
@@ -177,9 +144,9 @@ impl ActHost for Log {
 #[test]
 fn scripted_steps_reach_the_host_and_unknown_ones_error() {
     let mut log = Log::default();
-    trace::act(&mut log, &json!({"tick": 1, "do": "buy_part", "args": {"shop": 2, "item": 3}})).unwrap();
+    trace::act(&mut log, &json!({"tick": 1, "do": "set_rally", "args": {"name": "R"}})).unwrap();
     trace::act(&mut log, &json!({"tick": 1, "do": "money", "args": {"amount": 50}})).unwrap();
-    assert_eq!(log.0, ["part 2 3", "money 50"]);
+    assert_eq!(log.0, ["rally R", "money 50"]);
     assert!(trace::act(&mut log, &json!({"do": "nope"})).is_err());
 }
 
@@ -269,7 +236,7 @@ fn a_scripted_step_runs_after_the_diff_so_its_effect_shows_a_tick_later() {
 }
 
 #[test]
-fn the_snapshot_reads_money_cars_and_parts_from_the_profile() {
+fn the_snapshot_reads_money_and_cars_from_the_profile() {
     let mut profile = game::Profile::default();
     profile.money = 70;
     profile.cars = vec![json!("a")];
@@ -321,7 +288,7 @@ fn the_loaded_level_holds_the_car_up_and_builds_its_own_ground() {
 }
 
 #[test]
-fn a_new_player_starts_at_the_farm_with_its_near_ground_built() {
+fn a_new_player_starts_at_the_spawn_with_its_near_ground_built() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let read = |p: &str| std::fs::read(format!("{root}/{p}")).ok();
     let (Some(setup_path), Some(bake), Some(level), Some(buildings), Some(rec)) = (
@@ -343,16 +310,13 @@ fn a_new_player_starts_at_the_farm_with_its_near_ground_built() {
     let spawn = game::Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
     let mut game = Game::load(&game::LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).unwrap();
     game.respawn_at_spawn();
-    let site = &game.level.as_ref().unwrap().json["farmSites"][0];
-    let (sx, sz) = (site["x"].as_f64().unwrap(), site["z"].as_f64().unwrap());
-    let car = game.car.vehicle.transform.origin;
-    assert!((car.x as f64 - sx).abs() < 1.0 && (car.z as f64 - sz).abs() < 1.0, "the car starts on the farm site");
+    let (sx, sz) = (game.car.vehicle.transform.origin.x as f64, game.car.vehicle.transform.origin.z as f64);
     let c = gdcompat::Vec3::new(sx as f32, 0.0, sz as f32);
     let near = game.streamer.as_ref().unwrap().chunks.iter().any(|((level, _), ch)| {
         let (j, o) = (&ch.job, ch.job.origin);
         *level == terrain::Level::Near as u8 && (c.x - o[0]) >= 0.0 && (c.x - o[0]) as f64 <= j.size_m && (c.z - o[1]) >= 0.0 && (c.z - o[1]) as f64 <= j.size_m
     });
-    assert!(near, "the farm's near ground must be built when the car lands, or it floats over coarse terrain");
+    assert!(near, "the spawn's near ground must be built when the car lands, or it floats over coarse terrain");
 }
 
 #[test]
@@ -373,19 +337,6 @@ fn the_chase_camera_steps_each_tick_and_the_view_follows_it() {
     game.cameras.as_mut().unwrap().set_mode(game::camera::Mode::Bonnet as i64);
     let bonnet = game.view().unwrap();
     assert!((bonnet.transform.origin - car).length() < 5.0, "the bonnet view sits on the car");
-}
-
-#[test]
-fn a_shop_opens_only_when_the_car_has_stopped_beside_it() {
-    let Some(mut game) = quiet_game() else { return };
-    let here = [game.car.vehicle.transform.origin.x as f64, game.car.vehicle.transform.origin.z as f64];
-    game.systems.shop_points = vec![[here[0] + 5000.0, here[1]], here];
-    assert_eq!(game.shop_at(), Some(1));
-    game.paused = true;
-    assert_eq!(game.shop_at(), None, "not while a menu is up");
-    game.paused = false;
-    game.systems.shop_points = vec![[here[0] + 5000.0, here[1]]];
-    assert_eq!(game.shop_at(), None, "too far away");
 }
 
 fn parked(car: &str, x: f32) -> game::yard::YardCar {
@@ -411,48 +362,24 @@ fn an_owned_model_is_not_parked_when_the_yard_is_set() {
     assert_eq!(game.systems.yard.hidden(), [true, false]);
 }
 
-fn cargo_game() -> Option<Game> {
+fn wreck_game() -> Option<Game> {
     let mut game = quiet_game()?;
     for _ in 0..150 {
         game.tick(&TickInput::default());
     }
     game.car.damage.max_hp = 100.0;
     game.car.damage.hp = 100.0;
-    game.trace_state.delivery = json!({"to": "B", "key": "k", "cargo": "Post", "kg": 10.0, "cargo_hp": 100.0});
     Some(game)
 }
 
 #[test]
-fn cargo_loses_the_same_share_of_its_health_as_the_car_loses_of_its_hp() {
-    let Some(mut game) = cargo_game() else { return };
-    let before = game.car.damage.impact_loss_total;
-    game.car.damage.impact_loss_total += 30.0;
-    game.tick(&TickInput::default());
-    let loss = game.car.damage.impact_loss_total - before;
-    let hp = game.trace_state.delivery["cargo_hp"].as_f64().unwrap();
-    assert!((hp - (100.0 - loss / game.car.damage.max_hp * 100.0)).abs() < 1e-9, "cargo_hp {hp} after losing {loss}");
-    assert!(hp < 100.0);
-    game.tick(&TickInput::default());
-    assert_eq!(game.trace_state.delivery["cargo_hp"].as_f64().unwrap(), hp, "no new impact, no new cargo damage");
-}
-
-#[test]
-fn cargo_destroyed_fails_the_delivery() {
-    let Some(mut game) = cargo_game() else { return };
-    game.car.damage.impact_loss_total += 500.0;
-    game.tick(&TickInput::default());
-    assert_eq!(game.trace_state.delivery, json!({}), "cargo at 0 ends the delivery");
-}
-
-#[test]
-fn a_car_at_zero_hp_wrecks_losing_its_cargo_then_respawns_mended() {
-    let Some(mut game) = cargo_game() else { return };
+fn a_car_at_zero_hp_wrecks_then_respawns_mended() {
+    let Some(mut game) = wreck_game() else { return };
     game.car.damage.thermal = true;
     let hp = game.car.damage.hp;
     game.car.damage.apply_loss(hp);
     game.tick(&TickInput::default());
     assert!(game.systems.wrecked && game.car.drivetrain.engine.killed);
-    assert_eq!(game.trace_state.delivery, json!({}), "the cargo is lost with the car");
     let delay = (game.config.f64("wreck_page_delay_s") * 60.0) as usize + 2;
     for _ in 0..delay {
         game.tick(&TickInput::default());

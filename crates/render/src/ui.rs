@@ -1,4 +1,4 @@
-//! Draws the UI's quad list over the finished frame in one instanced draw: solid fills, glyphs from the font atlas, the minimap image, the speaker's portrait and the car preview strip.
+//! Draws the UI's quad list over the finished frame in one instanced draw: solid fills, glyphs from the font atlas, the minimap image, the car preview strip.
 
 use ui::Quad;
 
@@ -138,12 +138,6 @@ impl UiPass {
     /// The picture that `DrawList::image` quads show (the live minimap), `width` x `height` RGBA texels drawn at one texel per pixel.
     pub fn set_image(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
         self.image = image_texture(device, queue, width, height, rgba);
-        self.bind_group = make_bind_group(device, &self.layout, &self.screen, &self.atlas_view, &self.image, &self.portrait, &self.preview);
-    }
-
-    /// The picture that `DrawList::portrait` quads show (the character speaking), drawn at one texel per pixel.
-    pub fn set_portrait(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
-        self.portrait = image_texture(device, queue, width, height, rgba);
         self.bind_group = make_bind_group(device, &self.layout, &self.screen, &self.atlas_view, &self.image, &self.portrait, &self.preview);
     }
 

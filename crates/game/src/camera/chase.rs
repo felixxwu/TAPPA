@@ -208,7 +208,7 @@ impl ChaseCamera {
         self.have_prev_vel = false;
     }
 
-    fn update_look(&mut self, look: LookInput, dt: f64) {
+    fn update_look(&mut self, look: LookInput, moving: bool, dt: f64) {
         if !look.current {
             self.look_yaw = 0.0;
             self.look_pointer = None;
@@ -220,7 +220,7 @@ impl ChaseCamera {
         } else {
             self.look_idle += dt;
         }
-        if self.look_pointer.is_none() && self.look_idle > self.params.look_hold {
+        if moving && self.look_pointer.is_none() && self.look_idle > self.params.look_hold {
             let w = 1.0 - (-self.params.look_return * dt).exp();
             self.look_yaw += (0.0 - self.look_yaw) * w;
         }
@@ -267,7 +267,7 @@ impl ChaseCamera {
 
         let weight = 1.0 - (-p.smoothing * dt).exp();
         self.travel_dir = slerp(self.travel_dir, target_dir, weight as f32).normalized();
-        self.update_look(look, dt);
+        self.update_look(look, vel.length() as f64 >= MIN_TRAVEL_SPEED, dt);
         let orbit_dir = self.travel_dir.rotated(Vec3::UP, self.look_yaw as f32);
 
         let speed = vel.length() as f64;
@@ -385,6 +385,10 @@ mod tests {
         c.look_by(1.0);
         for _ in 0..600 {
             c.tick(&car(Vec3::ZERO), look, 1.0 / 60.0);
+        }
+        assert_eq!(c.look_yaw(), 1.0);
+        for _ in 0..600 {
+            c.tick(&car(Vec3::new(0.0, 0.0, -10.0)), look, 1.0 / 60.0);
         }
         assert!(c.look_yaw().abs() < 1e-3);
         c.look_by(1.0);

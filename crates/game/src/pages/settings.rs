@@ -114,6 +114,7 @@ pub struct SettingsModel {
     pub fullscreen: bool,
     /// Phones are always full-screen, so only desktop and web offer the toggle.
     pub can_fullscreen: bool,
+    pub racing_line: bool,
     pub camera: i64,
     pub scheme: i64,
     /// Touch controls are on, so the keyboard-only Key bindings page is hidden.
@@ -149,7 +150,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { master: 1.0, music: 0.45, fps: 60, fullscreen: false, can_fullscreen: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], capturing: None }
+        SettingsModel { master: 1.0, music: 0.45, fps: 60, fullscreen: false, can_fullscreen: false, racing_line: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_rally: "None".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], capturing: None }
     }
 }
 
@@ -212,6 +213,9 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
                 page.key(b, "fullscreen");
                 order.push(vec![b]);
             }
+            let b = back_button(tree, page_box, &format!("Racing line: {}", if m.racing_line { "on" } else { "off" }));
+            page.key(b, "racing_line");
+            order.push(vec![b]);
         }
         SettingsPage::Camera => options(tree, &mut page, page_box, "Camera", "Pick your camera angle:", &CAMERA_OPTIONS, m.camera, &mut order, false),
         SettingsPage::Schemes => options(tree, &mut page, page_box, "Mobile controls", "Pick a touch layout:", &SCHEME_OPTIONS, m.scheme, &mut order, true),

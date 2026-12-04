@@ -5,7 +5,7 @@
 #   ./start_web.sh --no-build   serve the existing build/viewer
 #   ./start_web.sh --no-watch   don't rebuild when the code changes
 # While serving, a code change rebuilds in the background and the open tab's title shows "Rebuilding" (then the tab reloads itself) or "Build failed".
-# Labs (tools/<name>_lab.html) are served too: http://localhost:8080/buildings, /trees, /cargo, /shop, ...
+# Labs (tools/<name>_lab.html) are served too: http://localhost:8080/labs lists them all; /buildings, /trees, /shop, ... open one
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -54,7 +54,7 @@ PY
 stage
 
 source_stamp() {
-  find crates config models/car_cargo.json web/game fonts Cargo.toml Cargo.lock tools/build_viewer_web.sh tools/levels -type f -exec stat -f '%m %N' {} + 2>/dev/null | md5
+  find crates config web/game fonts Cargo.toml Cargo.lock tools/build_viewer_web.sh tools/levels -type f -exec stat -f '%m %N' {} + 2>/dev/null | md5
 }
 
 if [ "$WATCH" = 1 ]; then
@@ -75,6 +75,7 @@ fi
 
 URL="http://localhost:$PORT/"
 echo "serving $OUT at $URL"
+echo "labs index: ${URL}labs"
 echo "labs: ${URL}buildings  ${URL}trees  ${URL}cargo  ${URL}shop ... (any tools/<name>_lab.html as /<name>)"
 (sleep 1 && open "$URL" 2>/dev/null || true) &
 python3 tools/bench_collector.py "$OUT" "$PORT" build/rust-web/bench

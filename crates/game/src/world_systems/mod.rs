@@ -1,11 +1,10 @@
-//! The level's gameplay systems (weather, deliveries, shops, service points, wrecks, road recovery) as `Game` steps in Godot's node order.
+//! The level's gameplay systems (weather, wrecks, road recovery, stunts, rally runs) as `Game` steps in Godot's node order.
 
-pub mod deliveries;
 pub mod loot;
 pub mod rallies;
+pub mod roads;
 pub mod run;
 pub mod stunts;
-pub mod talk;
 pub mod weather;
 
 use crate::Game;
@@ -13,7 +12,7 @@ use config::{Catalogue, Value as Cv};
 use gdcompat::streams::make_stream;
 use gdcompat::{Basis, Transform3D, Vec3};
 use physics::car::Wind;
-use serde_json::{json, Value};
+use serde_json::json;
 
 const DT: f64 = 1.0 / 60.0;
 
@@ -30,19 +29,14 @@ pub struct WorldSystems {
     look: (weather::Look, weather::Look),
     /// How far the look has faded from the first of `look` to the second, 0..1.
     fade: f32,
-    pub last_point: Option<usize>,
     pub wrecked: bool,
     pub wrecked_s: f64,
     stuck_s: f64,
     pub off_road_s: f64,
     gave_up_seen: u32,
     impact_seen: f64,
-    pub points: Vec<[f64; 2]>,
-    pub shop_points: Vec<[f64; 2]>,
-    names: Vec<String>,
     weather_rows: Vec<Cv>,
     graph: Option<Vec<Vec<usize>>>,
-    pub talks: talk::Talks,
     pub yard: crate::yard::Yard,
     pub stunts: stunts::Stunts,
     /// Spectators the car knocked down since the stunts last counted them.
@@ -52,9 +46,9 @@ pub struct WorldSystems {
     pub run_screen: run::game::Screen,
     /// Bumped whenever the run's screen changes; the shell shows the new page.
     pub run_rev: u64,
+    /// When set, every run and menu backdrop is drawn from this seed, so tests and replays repeat.
+    pub run_seed: Option<u64>,
     pub run_booted: bool,
-    /// Spectators knocked down since the run last counted them.
-    pub(crate) run_knocked: usize,
     /// The stunt money earned before the stage began.
     pub(crate) stunt_base: i64,
     /// The start line the menu backdrop is parked at.
@@ -75,27 +69,22 @@ impl WorldSystems {
             lights: String::new(),
             look: Default::default(),
             fade: 1.0,
-            last_point: None,
             wrecked: false,
             wrecked_s: 0.0,
             stuck_s: 0.0,
             off_road_s: 0.0,
             gave_up_seen: 0,
             impact_seen: 0.0,
-            points: Vec::new(),
-            shop_points: Vec::new(),
-            names: Vec::new(),
             weather_rows: Vec::new(),
             graph: None,
-            talks: Default::default(),
             yard: Default::default(),
             stunts: Default::default(),
             knocked: 0,
             run: None,
             run_screen: Default::default(),
             run_rev: 0,
+            run_seed: None,
             run_booted: false,
-            run_knocked: 0,
             stunt_base: 0,
             run_scenic: None,
             run_tapes: Vec::new(),
@@ -130,48 +119,11 @@ impl Game {
         self.streamer.as_ref().map_or(0.0, |s| s.terrain.bake.height(x, z))
     }
 
-    fn near(&self, points: &[[f64; 2]]) -> Option<usize> {
-        let p = self.car_pos();
-        let r = self.config.f64("level_service_radius_m");
-        points.iter().position(|q| ((q[0] - p.x as f64).powi(2) + (q[1] - p.z as f64).powi(2)).sqrt() <= r)
-    }
-
-    fn near_point(&self) -> Option<usize> {
-        self.near(&self.systems.points)
-    }
-
-    fn stopped(&self) -> bool {
-        let slow = (self.car.vehicle.linear_velocity.length() as f64) <= self.config.f64("level_service_max_speed");
-        !self.paused && !self.systems.wrecked && slow
-    }
-
-    /// `LevelView.service_at`: the delivery point the car has stopped beside, so its jobs can be opened.
-    pub fn service_at(&self) -> Option<usize> {
-        self.stopped().then(|| self.near_point()).flatten()
-    }
-
-    /// `LevelView.shop_at`: the shop the car has stopped beside, so its stock can be opened.
-    pub fn shop_at(&self) -> Option<usize> {
-        self.stopped().then(|| self.near(&self.systems.shop_points)).flatten()
-    }
-
-    /// The jobs still on offer at teleport point `i` as page rows.
-    pub fn offered_rows(&mut self, i: usize) -> Vec<crate::pages::deliveries::Row> {
-        crate::pages::deliveries::rows_at(self, i)
-    }
-
-    /// Reads the level's service points and weather table, starts the configured weather and an empty delivery; called once by `load`.
+    /// Reads the weather table and starts the configured weather; called once by `load`.
     pub(crate) fn start_world_systems(&mut self, seed: i64) {
-        let teleports = self.level.as_ref().and_then(|l| l.json["teleports"].as_array().cloned()).unwrap_or_default();
         let s = &mut self.systems;
-        s.points = teleports.iter().map(|t| [t["x"].as_f64().unwrap_or(0.0), t["z"].as_f64().unwrap_or(0.0)]).collect();
-        let shops = self.level.as_ref().and_then(|l| l.json["shops"].as_array().cloned()).unwrap_or_default();
-        let s = &mut self.systems;
-        s.shop_points = shops.iter().map(|t| [t["x"].as_f64().unwrap_or(0.0), t["z"].as_f64().unwrap_or(0.0)]).collect();
-        s.names = teleports.iter().map(|t| t["name"].as_str().unwrap_or("").to_string()).collect();
         s.weather_rows = Catalogue::authored().weather;
         s.weather_seed = make_stream(seed, "weather", 0).randi() as i64 | 1;
-        self.trace_state.delivery = json!({});
         if let Some(m) = self.config.get("level_start_money").and_then(Cv::as_i64) {
             self.profile.money = m;
         }
@@ -282,17 +234,7 @@ impl Game {
         self.systems.drive_time += DT;
         let want = self.wanted_weather();
         if want != self.systems.shown {
-            let (from, lights) = (self.weather_look(), self.systems.lights.clone());
             self.show_weather(&want);
-            self.systems.look.0 = from;
-            self.systems.lights = lights;
-            self.systems.fade = 0.0;
-        }
-        if self.systems.fade < 1.0 {
-            self.systems.fade = (self.systems.fade + (DT / self.config.f64("level_weather_fade_s").max(0.01)) as f32).min(1.0);
-            if self.systems.fade >= weather::LIGHTS_AT {
-                self.systems.lights.clone_from(&self.systems.shown);
-            }
         }
     }
 
@@ -315,31 +257,13 @@ impl Game {
         (c.grass_grip, c.gravel_grip, c.tarmac_grip, c.deep_snow_depth_m) = (grass, gravel, tarmac, depth);
     }
 
-    /// `level_view.gd` `_physics_process`: service points heal, a delivery completes, cargo weighs and snow changes the grip.
+    /// `level_view.gd` `_physics_process`: snow changes the grip.
     pub(crate) fn tick_level_view(&mut self) {
-        let d = &self.trace_state.delivery;
-        let cargo_kg = if d.get("cargo_hp").is_some() { d["kg"].as_f64().unwrap_or(0.0) } else { 0.0 };
-        if self.car.needs_weighing(cargo_kg as f32) {
-            let spots = crate::car_visual::cargo_spots(&crate::fitting::car_id(self));
-            self.car.set_load(&mut self.world, cargo_kg as f32, &spots);
-        }
         let snow = self.snow_here();
         self.set_snow(snow);
     }
 
-    /// `LevelView._on_car_damaged`: cargo loses the same share of its health as the car does of its HP; at 0 the delivery fails.
-    fn cargo_damaged(&mut self, loss: f64) {
-        let share = loss / self.car.damage.max_hp * 100.0;
-        let d = &mut self.trace_state.delivery;
-        let Some(hp) = d.get("cargo_hp").and_then(Value::as_f64) else { return };
-        let hp = (hp - share).max(0.0);
-        d["cargo_hp"] = json!(hp);
-        if hp <= 0.0 {
-            *d = json!({});
-        }
-    }
-
-    /// What `car.tick` leaves for the level: felled trees start falling, impact loss reaches the cargo, an engine giving up wrecks the car.
+    /// What `car.tick` leaves for the level: felled trees start falling, an engine giving up wrecks the car.
     pub(crate) fn after_car(&mut self) {
         let v = self.car.approach_velocity;
         let flat = Vec3::new(v.x, 0.0, v.z);
@@ -359,7 +283,6 @@ impl Game {
         let loss = total - self.systems.impact_seen;
         self.systems.impact_seen = total;
         if loss > 0.0 {
-            self.cargo_damaged(loss);
             self.systems.stunts.hit();
         }
         if self.car.damage.gave_up_count != self.systems.gave_up_seen {
@@ -367,9 +290,6 @@ impl Game {
             self.systems.wrecked = true;
             self.systems.wrecked_s = 0.0;
             self.car.drivetrain.engine.killed = true;
-            if self.cargo_aboard() {
-                self.trace_state.delivery = json!({});
-            }
         }
         if self.systems.wrecked {
             self.systems.wrecked_s += DT;
@@ -409,11 +329,6 @@ impl Game {
         self.systems.wrecked && self.systems.wrecked_s >= self.config.f64("wreck_page_delay_s")
     }
 
-    /// Where a wreck goes back to, "" when it is the spawn.
-    pub fn respawn_name(&self) -> &str {
-        self.systems.last_point.and_then(|i| self.systems.names.get(i)).map_or("", String::as_str)
-    }
-
     /// A car put in the old one's place starts its give-up and impact counts at zero.
     pub(crate) fn new_car_unwrecked(&mut self) {
         self.systems.gave_up_seen = 0;
@@ -429,24 +344,6 @@ impl Game {
     fn car_facing(&self) -> Vec3 {
         let z = self.car.vehicle.transform.basis.column(2);
         Vec3::new(-z.x, -z.y, -z.z)
-    }
-
-    /// `LevelView.teleport_pose`: on `p`, facing the point's compass heading, else the car's own facing.
-    pub fn teleport_pose(&self, p: [f64; 2]) -> Transform3D {
-        let mut facing = self.car_facing();
-        if let Some(j) = self.level.as_ref().map(|l| &l.json) {
-            for t in ["teleports", "shops", "farmSites"].iter().flat_map(|k| j[*k].as_array().into_iter().flatten()) {
-                if t["x"].as_f64() == Some(p[0]) && t["z"].as_f64() == Some(p[1]) {
-                    if let Some(h) = t["heading"].as_f64() {
-                        let h = h.to_radians() as f32;
-                        facing = Vec3::new(h.sin(), 0.0, -h.cos());
-                    }
-                }
-            }
-        }
-        let m = level::looking_at([facing.x, facing.y, facing.z], [0.0, 1.0, 0.0]);
-        let y = self.ground_height(p[0], p[1]) + 1.0;
-        Transform3D::new(basis_of(m), Vec3::new(p[0] as f32, y as f32, p[1] as f32))
     }
 
     /// On `p`, facing along `dir` (x, z), the ground around built first.
@@ -470,55 +367,30 @@ impl Game {
             s.settle(p, [0.0, 0.0], self.tick_no * crate::load::TICK_US);
         }
         self.stream_world_at(p, [0.0, 0.0]);
-        let pose = self.teleport_pose(p);
-        self.car.reset_to(&mut self.world, pose);
+        let f = self.car_facing();
+        let m = level::looking_at([f.x, f.y, f.z], [0.0, 1.0, 0.0]);
+        let y = self.ground_height(p[0], p[1]) + 1.0;
+        self.car.reset_to(&mut self.world, Transform3D::new(basis_of(m), Vec3::new(p[0] as f32, y as f32, p[1] as f32)));
     }
 
-    /// `LevelView.respawn`: back at the last service point visited (or the spawn when wrecked), mended and cold.
+    /// `LevelView.respawn`: a wreck goes back to the spawn, mended and cold.
     pub fn respawn(&mut self) {
         if self.systems.wrecked {
-            let point = self.systems.last_point.and_then(|i| self.systems.points.get(i).copied());
-            match point {
-                Some(p) => self.place_car_on(p),
-                None => self.respawn_at_spawn(),
-            }
+            self.respawn_at_spawn();
             self.end_wreck();
         }
         self.car.damage.repair();
         self.car.damage.engine_temp = 0.0;
     }
 
-    /// The first farm site of the level save: where a new player starts.
-    fn farm_site(&self) -> Option<[f64; 2]> {
-        let f = self.level.as_ref()?.json["farmSites"].get(0)?;
-        Some([f["x"].as_f64()?, f["z"].as_f64()?])
-    }
-
-    /// `LevelView.shop_centre`: the shop's model (else the shop) on the ground, two metres up; what the shop camera circles.
-    pub fn shop_centre(&self, i: usize) -> Option<Vec3> {
-        let s = &self.level.as_ref()?.json["shops"].get(i)?;
-        let m = if s["model"].is_object() { &s["model"] } else { s };
-        let (x, z) = (m["x"].as_f64()?, m["z"].as_f64()?);
-        Some(Vec3::new(x as f32, (self.ground_height(x, z) + 2.0) as f32, z as f32))
-    }
-
-    /// Leaving shop `i`, the car stands on its point.
-    pub fn park_at_shop(&mut self, i: usize) {
-        if let Some(p) = self.systems.shop_points.get(i).copied() {
-            self.place_car_on(p);
-        }
-    }
-
     pub fn respawn_at_spawn(&mut self) {
-        if let Some(p) = self.farm_site() {
-            return self.place_car_on(p);
-        }
-        let name = self.cfg_str("level_spawn_teleport");
-        if let Some(p) = self.systems.names.iter().position(|n| *n == name).map(|i| self.systems.points[i]) {
-            return self.place_car_on(p);
-        }
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return };
         let pose = terrain.bake.spawn_pose(&|x, z| terrain.bake.height(x, z));
+        let at = [pose.origin[0] as f64, pose.origin[2] as f64];
+        if let Some(s) = self.streamer.as_mut() {
+            s.settle(at, [0.0, 0.0], self.tick_no * crate::load::TICK_US);
+        }
+        self.stream_world_at(at, [0.0, 0.0]);
         self.car.reset_to(&mut self.world, Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
     }
 
@@ -535,6 +407,9 @@ impl Game {
         self.systems.stuck_s = 0.0;
         self.systems.off_road_s = 0.0;
         if self.car.damage.thermal && self.car.damage.hp <= 0.0 {
+            return;
+        }
+        if self.run_reset_to_checkpoint() {
             return;
         }
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return };
@@ -577,56 +452,6 @@ impl Game {
         let fell = enabled && (p.y as f64) < ground - c.f64("recovery_void_depth_m");
         if stuck || off_done || fell {
             self.reset_to_road();
-        }
-    }
-
-    /// `LevelView.delivery_info`: cargo, weight, road distance and pay of delivery `m` from teleport `t`.
-    pub fn delivery_info(&mut self, t: &Value, m: &Value) -> Value {
-        let target = self.level.as_ref().and_then(|l| l.json["teleports"].as_array().and_then(|a| a.iter().find(|o| o["name"] == m["to"]).cloned()));
-        let mut km = 0.0;
-        if let (Some(o), Some(s)) = (target, self.streamer.as_ref()) {
-            let roads = &s.terrain.bake.roads;
-            let adj = self.systems.graph.get_or_insert_with(|| deliveries::graph(roads));
-            let at = |v: &Value| [v["x"].as_f64().unwrap_or(0.0) as f32, v["z"].as_f64().unwrap_or(0.0) as f32];
-            km = deliveries::line_km(&deliveries::route(roads, adj, at(t), at(&o)));
-        }
-        deliveries::info(t, m, km, self.config.f64("level_delivery_pay_per_km"))
-    }
-
-    /// `LevelView._start_delivery_here`: the job starts picked up, so its cargo is whole.
-    pub fn start_delivery_at(&mut self, teleport: usize, delivery: usize) {
-        let Some(t) = self.level.as_ref().and_then(|l| l.json["teleports"].get(teleport).cloned()) else { return };
-        let Some(m) = t["deliveries"].get(delivery).cloned() else { return };
-        let info = self.delivery_info(&t, &m);
-        self.trace_state.delivery = json!({
-            "from": t["name"], "to": m["to"], "key": deliveries::key(&t, &m),
-            "pay": info["pay"], "cargo": info["cargo"], "kg": info["kg"], "cargo_hp": 100.0,
-        });
-    }
-
-    fn stock_item(&self, shop: usize, item: usize, field: &str) -> Option<String> {
-        let j = &self.level.as_ref()?.json;
-        j["shops"].get(shop)?["stock"].get(item)?[field].as_str().map(str::to_string)
-    }
-
-    /// `LevelView._got_car` for a shop's stock item: the car is owned from now on.
-    pub fn buy_car_at(&mut self, shop: usize, item: usize) {
-        if let Some(id) = self.stock_item(shop, item, "car") {
-            self.profile.cars.push(json!(id));
-        }
-    }
-
-    /// `LevelView._got_part`: the part is unlocked for the car being driven.
-    pub fn buy_part_at(&mut self, shop: usize, item: usize) {
-        let Some(id) = self.stock_item(shop, item, "part") else { return };
-        let car = self.cfg_str("level_car_id");
-        if !self.profile.parts.is_object() {
-            self.profile.parts = json!({});
-        }
-        let list = &mut self.profile.parts[car.as_str()];
-        match list.as_array_mut() {
-            Some(a) => a.push(json!(id)),
-            None => *list = json!([id]),
         }
     }
 }

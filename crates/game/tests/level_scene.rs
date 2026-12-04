@@ -1,10 +1,10 @@
-//! What the Hafren level stands up (building, shop and start-line boxes, rallies, delivery targets) counted from its data files, and cargo health through a delivery.
+//! What the Hafren level stands up (building, shop and start-line boxes, rallies) counted from its data files, and the loaded car through wrecks, jumps and snow.
 
 use assets::bake::LevelBake;
 use game::replay::Recording;
 use game::{Game, LevelFiles, Spawn, TickInput};
 use level::Bake;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashSet;
 
 fn read(p: &str) -> Option<Vec<u8>> {
@@ -63,25 +63,6 @@ fn the_scenery_has_one_solid_per_building_farm_part_and_shop_plus_the_log_piles_
     assert!(len(&level, "shops") == 0 || !labels.is_empty(), "shops carry sign text");
 }
 
-#[test]
-fn teleports_are_uniquely_named_and_every_delivery_goes_to_one() {
-    let Some(f) = files() else { return };
-    let level: Value = serde_json::from_slice(&f.level).unwrap();
-    let teleports = level["teleports"].as_array().unwrap();
-    let names: HashSet<&str> = teleports.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names.len(), teleports.len(), "teleport names are unique");
-    let mut jobs = 0;
-    for t in teleports {
-        for d in t["deliveries"].as_array().into_iter().flatten() {
-            jobs += 1;
-            let to = d["to"].as_str().unwrap();
-            assert!(names.contains(to), "delivery to {to} has no teleport");
-            assert_ne!(to, t["name"].as_str().unwrap(), "a delivery doesn't go back to where it starts");
-        }
-    }
-    assert!(jobs > 0, "the level offers deliveries");
-}
-
 fn load() -> Option<Game> {
     load_with_setup().map(|g| g.0)
 }
@@ -99,32 +80,6 @@ fn load_with_setup() -> Option<(Game, config::CarSetup)> {
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
     let game = Game::load(&LevelFiles { bake: &f.bake, level: &f.level, buildings: &f.buildings }, cfg, &car, spawn, 1).unwrap();
     Some((game, car))
-}
-
-#[test]
-fn a_delivery_starts_with_whole_cargo_weighs_the_car_and_pays_out_at_its_destination() {
-    let Some(mut game) = load() else { return };
-    let level = game.level.as_ref().unwrap().json.clone();
-    let teleports = level["teleports"].as_array().unwrap();
-    let from = teleports.iter().position(|t| t["deliveries"].as_array().is_some_and(|d| !d.is_empty())).unwrap();
-    let to = teleports.iter().find(|t| t["name"] == teleports[from]["deliveries"][0]["to"]).unwrap();
-    game.trace_state.delivery = json!({});
-    game.start_delivery_at(from, 0);
-    let d = game.trace_state.delivery.clone();
-    assert_eq!(d["cargo_hp"], 100.0, "the cargo starts whole");
-    let (pay, kg) = (d["pay"].as_i64().unwrap(), d["kg"].as_f64().unwrap());
-    let weight = |g: &Game| 1.0 / g.world.world.mass_state(g.car.id).inv_mass;
-    let empty_mass = weight(&game);
-    game.tick(&TickInput::default());
-    assert!((weight(&game) - empty_mass - kg as f32).abs() < 0.1, "cargo adds its weight");
-    let money = game.profile.money;
-    game.place_car_on([to["x"].as_f64().unwrap(), to["z"].as_f64().unwrap()]);
-    game.tick(&TickInput::default());
-    assert_eq!(game.profile.money, money + pay, "arriving pays the job");
-    assert_eq!(game.trace_state.delivery, json!({}));
-    assert!(game.trace_state.done.contains(&d["key"]));
-    game.tick(&TickInput::default());
-    assert!((weight(&game) - empty_mass).abs() < 0.1, "the cargo is off the car");
 }
 
 #[test]

@@ -13,13 +13,11 @@ pub struct MinimapCfg {
     pub texture_px: i32,
     pub redraw_move_m: f32,
     pub route_move_m: f32,
-    /// Whether delivery points and shops are marked on the picture.
-    pub marks: bool,
 }
 
 impl Default for MinimapCfg {
     fn default() -> Self {
-        MinimapCfg { size_frac: 0.3, view_m: 400.0, tilt: 0.5, car_y: 0.68, texture_px: 1024, redraw_move_m: 20.0, route_move_m: 50.0, marks: true }
+        MinimapCfg { size_frac: 0.3, view_m: 400.0, tilt: 0.5, car_y: 0.68, texture_px: 1024, redraw_move_m: 20.0, route_move_m: 50.0 }
     }
 }
 

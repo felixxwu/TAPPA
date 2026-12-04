@@ -23,8 +23,6 @@ pub struct CarTrace {
 /// The half of `GameTrace.read` that is not the profile. `discovery_hash` is the MD5 hex of the discovery grid, computed by the caller.
 #[derive(Default)]
 pub struct TraceState {
-    pub delivery: Value,
-    pub done: Vec<Value>,
     pub weather: String,
     pub weather_setting: String,
     pub discovered: i64,
@@ -41,7 +39,7 @@ pub fn discovered_count(grid: &[u8]) -> i64 {
 
 pub fn read(profile: &Profile, s: &TraceState) -> Value {
     let mut now = json!({
-        "money": profile.money, "delivery": s.delivery, "done": s.done, "cars": profile.cars, "parts": profile.parts,
+        "money": profile.money, "cars": profile.cars,
         "weather": s.weather, "weather_setting": s.weather_setting, "discovered": s.discovered,
         "discovery_hash": s.discovery_hash, "rally": s.rally, "beeps": s.beeps,
     });
@@ -76,37 +74,8 @@ pub fn diff(prev: &Value, now: &Value, tick: i64) -> Vec<GameEvent> {
         add("money", json!({"from": or_null(p("money")), "to": or_null(g("money"))}));
     }
     let empty = Value::Object(Map::new());
-    let d0 = p("delivery").unwrap_or(&empty);
-    let d1 = g("delivery").unwrap_or(&empty);
-    let d1_empty = d1.as_object().map_or(true, Map::is_empty);
-    let d0_empty = d0.as_object().map_or(true, Map::is_empty);
-    let id = |d: &Value| d.get("key").or_else(|| d.get("to")).cloned();
-    if !same(id(d1).as_ref(), id(d0).as_ref()) && !d1_empty {
-        let pick = |k: &str, default: Value| d1.get(k).cloned().unwrap_or(default);
-        add("delivery_started", json!({"to": pick("to", json!("")), "key": pick("key", json!("")), "pay": pick("pay", json!(0))}));
-    }
-    if d1.get("cargo_hp").is_some() && (d0.get("cargo_hp").is_none() || !same(d1.get("key"), d0.get("key"))) {
-        add("picked_up", json!({"key": d1.get("key").cloned().unwrap_or(json!(""))}));
-    }
-    let delivered = added(p("done"), g("done"));
-    for key in &delivered {
-        add("delivered", json!({"key": key}));
-    }
-    if d1_empty && !d0_empty && delivered.is_empty() {
-        add("delivery_dropped", json!({"key": d0.get("key").cloned().unwrap_or(json!(""))}));
-    }
     for id in added(p("cars"), g("cars")) {
         add("bought_car", json!({"id": id}));
-    }
-    let no_parts = Map::new();
-    let p0 = p("parts").and_then(Value::as_object).unwrap_or(&no_parts);
-    let p1 = g("parts").and_then(Value::as_object).unwrap_or(&no_parts);
-    let mut car_ids: Vec<&String> = p1.keys().collect();
-    car_ids.sort();
-    for car in car_ids {
-        for id in added(p0.get(car), p1.get(car)) {
-            add("bought_part", json!({"car": car, "id": id}));
-        }
     }
     if !same(g("weather"), p("weather")) || !same(g("weather_setting"), p("weather_setting")) {
         add("weather", json!({"shown": or_null(g("weather")), "setting": or_null(g("weather_setting"))}));
@@ -156,9 +125,6 @@ pub fn final_save(profile: &Value) -> Value {
 
 /// What a scripted step calls into; the game implements it with the same functions the matching menu buttons call.
 pub trait ActHost {
-    fn start_delivery(&mut self, teleport: usize, delivery: usize);
-    fn buy_part(&mut self, shop: usize, item: usize);
-    fn buy_car(&mut self, shop: usize, item: usize);
     fn set_rally(&mut self, name: &str);
     fn set_money(&mut self, amount: i64);
     fn wreck(&mut self, hp: f64);
@@ -169,9 +135,6 @@ pub fn act(host: &mut dyn ActHost, step: &Value) -> Result<(), String> {
     let args = step.get("args").unwrap_or(&Value::Null);
     let int = |k: &str| args.get(k).and_then(Value::as_f64).map(|v| v as i64).ok_or_else(|| format!("step needs args.{k}"));
     match step.get("do").and_then(Value::as_str).unwrap_or("") {
-        "start_delivery" => host.start_delivery(int("teleport")? as usize, int("delivery")? as usize),
-        "buy_part" => host.buy_part(int("shop")? as usize, int("item")? as usize),
-        "buy_car" => host.buy_car(int("shop")? as usize, int("item")? as usize),
         "set_rally" => host.set_rally(args.get("name").and_then(Value::as_str).unwrap_or("")),
         "money" => host.set_money(int("amount")?),
         "wreck" => host.wreck(args.get("hp").and_then(Value::as_f64).ok_or("step needs args.hp")?),

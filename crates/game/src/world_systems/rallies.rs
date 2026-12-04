@@ -36,7 +36,7 @@ pub fn crowd_groups(x: f64, z: f64, yaw: f64) -> Vec<(f64, f64)> {
 
 /// `crowd_groups` as the spectator groups `Spectators::set_extra` takes.
 pub fn crowd_defs(x: f64, z: f64, yaw: f64) -> Vec<crate::spectators::GroupDef> {
-    crowd_groups(x, z, yaw).into_iter().map(|(x, z)| crate::spectators::GroupDef { x, z, r: CROWD_R, n: CROWD_N }).collect()
+    crowd_groups(x, z, yaw).into_iter().map(|(x, z)| crate::spectators::GroupDef { x, z, r: CROWD_R, n: CROWD_N, on_road: false }).collect()
 }
 
 /// One piece of baked sign text standing in the world: `pos` is its centre, `normal` the way it faces, `w` x `h` metres the room it fits in.

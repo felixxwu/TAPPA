@@ -48,11 +48,6 @@ impl DrawList {
         self.push(r, [-2.0, scale, 0.0, 0.0], [1.0; 4]);
     }
 
-    /// The picture given to `UiPass::set_portrait`, one texel per pixel from its top-left corner at `r`.
-    pub fn portrait(&mut self, r: Rect) {
-        self.push(r, [-3.0, 0.0, 0.0, 0.0], [1.0; 4]);
-    }
-
     /// Cell `cell` of the strip given to `UiPass::set_preview`, `PREVIEW_PX` square from its top-left corner at `r`.
     pub fn preview(&mut self, r: Rect, cell: usize) {
         self.push(r, [-4.0, cell as f32 * PREVIEW_PX, 0.0, 0.0], [1.0; 4]);

@@ -1,62 +1,37 @@
 # TAPPA
 
-A PS1-style rally game built in Godot, driven on one hand-built level: **Hafren
-Forest**, a few kilometres of Welsh forestry roads rebuilt from real map data. Drive
-it freely, take on rallies at its start lines, and spend what you earn on parts and
-cars. Earlier versions (a rally career, a run-based roguelike, a procedural island)
-are deleted; git history has them.
+A PS1-style rally roguelike driven on one hand-built level: **Hafren Forest**, a few
+kilometres of Welsh forestry roads rebuilt from real map data. Pick a car, drive a run of
+point-to-point stages against a target time, take a card between stages (repair or a
+boost), and spend what you earn in the car shop and the Workshop. Lose a run, keep the
+money.
 
-**Describing the game anywhere?** [`docs/store-listing.md`](docs/store-listing.md)
-is the single source of truth for the pitch — tagline, short and full store
-descriptions, the words to avoid, and the checklist of every surface (itch.io,
-Google Play, the GitHub About field) that has to be kept in sync.
+The game is written in Rust (`crates/`) and runs natively and on the web (WASM). The Godot
+project at the repository root (`scripts/`, `scenes/`, `project.godot`) is the old
+implementation, kept only as a reference while the port is finished.
 
-## Engine version
+**Describing the game anywhere?** [`docs/store-listing.md`](docs/store-listing.md) is the
+single source of truth for the pitch and the checklist of every surface that has to be
+kept in sync.
 
-Pinned to **Godot 4.6.3** (see `GODOT_VERSION` in
-`.github/workflows/deploy.yml`). Use that version locally to match CI.
-
-## Project layout
-
-The Godot project lives at the **repository root** — `project.godot`,
-`run_tests.sh`, `build_web.sh`, etc. are all directly here. There's no
-subdirectory to `cd` into.
-
-For how the codebase itself works, start at [`features/README.md`](features/README.md) —
-an agent-oriented index of the feature docs (car physics, drivetrain, engine,
-the level, rendering, menus, testing, and more).
-
-## Running the tests
+## Running
 
 ```bash
-./run_tests.sh              # full headless suite (GUT, vendored in addons/gut/)
-./run_tests.sh --fast <name> # only test files matching <name>, for quick iteration
+./rust_start.sh              # native, release build
+./web_start.sh               # web build, served locally
 ```
 
-A full run takes roughly 5 minutes on a development machine (about 9 on a slower
-CI-class container). Set `$GODOT` if your Godot binary
-isn't at one of the runner's default locations. See
-[`features/testing.md`](features/testing.md) for the full test-suite writeup.
-
-## Building
-
-Each script exports one platform locally and stamps a git-derived version
-(`0.<commit count> (<short sha>)`) into `project.godot` for the duration of the
-export, restoring it on exit:
+## Tests
 
 ```bash
-./build_web.sh       # "Web" preset      -> build/web/index.html, zipped to build/rally-web.zip
-./build_android.sh   # "Android" preset  -> build/android/tappa.apk
-./build_windows.sh   # "Windows Desktop" preset -> build/windows/tappa.exe
+cargo test -p game -p ui -p config -p render -p app
+TAPPA_PARITY_REQUIRED=1 cargo test --no-fail-fast -p game -p render -p app   # fail instead of skip when reference files are missing
 ```
 
-Each accepts `--debug` for a debug export (default is `--export-release`). CI
-(`.github/workflows/deploy.yml`) runs these same scripts on every push to
-`main` and pushes the results to itch.io, plus a separate Android App Bundle
-export to Google Play.
+See [`features/testing.md`](features/testing.md).
 
 ## Where to go next
 
-- [`features/README.md`](features/README.md) — the map of how the codebase works.
-- [`CLAUDE.md`](CLAUDE.md) — project rules for working in this repo (docs-in-sync,
-  menu navigation, testing conventions, environment notes).
+- [`features/README.md`](features/README.md): the map of how the codebase works.
+- [`features/rally-runs.md`](features/rally-runs.md): the run mode (stages, cards, perks, target time).
+- [`CLAUDE.md`](CLAUDE.md): project rules for working in this repo.

@@ -1,4 +1,4 @@
-use game::world_systems::{deliveries, loot, rallies, weather};
+use game::world_systems::{loot, rallies, weather};
 use serde_json::json;
 
 fn known(id: &str) -> bool {
@@ -25,23 +25,6 @@ fn rain_turns_to_snow_only_in_the_snow_biome() {
     assert_eq!(weather::resolve("storm", 1.0), "snow");
     assert_eq!(weather::resolve("storm", 0.0), "storm");
     assert_eq!(weather::resolve("fog", 1.0), "fog");
-}
-
-#[test]
-fn cargo_and_key_follow_the_level_or_a_stable_hash() {
-    let t = json!({"name": "A"});
-    let named = json!({"to": "B", "cargo": "logs"});
-    assert_eq!(deliveries::cargo_of(&t, &named), "logs");
-    let plain = json!({"to": "B"});
-    assert_eq!(deliveries::cargo_of(&t, &plain), deliveries::cargo_of(&t, &plain));
-    assert!(deliveries::key(&t, &plain).starts_with("A>B>"));
-    let info = deliveries::info(&t, &json!({"to": "B", "kg": 50.0, "pay": 120.0}), 3.0, 500.0);
-    assert_eq!((info["kg"].as_f64(), info["pay"].as_i64()), (Some(50.0), Some(120)));
-}
-
-#[test]
-fn line_km_adds_segments() {
-    assert!((deliveries::line_km(&[[0.0, 0.0], [300.0, 400.0], [300.0, 1400.0]]) - 1.5).abs() < 1e-9);
 }
 
 #[test]

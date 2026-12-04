@@ -70,4 +70,27 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     assert_eq!(r.phase, Phase::Cleared, "reaching the end well inside the target clears the stage");
     assert_eq!(game.systems.run_screen, Screen::Cleared);
     assert!(game.profile.money > 0);
+    game.car.damage.wheel_toe = [0.2; 4];
+    game.car.damage.damper_wear = [0.2; 4];
+    game.car.damage.engine_temp = 100.0;
+    game.run_key("continue");
+    let card = game.run_page().unwrap().entries.iter().map(|e| e.key.clone()).find(|k| k != "repair").unwrap();
+    game.run_key(&card);
+    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown, "the next stage is on");
+    assert_eq!((game.car.damage.wheel_toe, game.car.damage.damper_wear, game.car.damage.engine_temp), ([0.0; 4], [0.0; 4], 0.0), "a new stage starts with straight wheels, fresh dampers and a cool engine");
+}
+
+#[test]
+fn a_fixed_run_seed_gives_the_same_first_stage() {
+    let first_line = || {
+        let mut game = load()?;
+        let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str)?.to_string();
+        game.profile.cars = vec![json!(car)];
+        game.systems.run_seed = Some(7);
+        game.run_menu_boot();
+        assert!(game.run_start(&car));
+        game.systems.run.as_ref()?.stage.as_ref().map(|s| s.line.clone())
+    };
+    let (Some(a), Some(b)) = (first_line(), first_line()) else { return };
+    assert_eq!(a, b);
 }

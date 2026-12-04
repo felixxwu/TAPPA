@@ -2,8 +2,10 @@
 //! `Run` is the pure state machine (no game, no catalogue); `game.rs` ties it to the car, the world and the profile.
 
 pub mod game;
+pub mod ghost;
 pub mod rng;
 pub mod stage;
+pub mod target;
 
 use config::Config;
 use rng::Rng;
@@ -38,19 +40,21 @@ pub struct Params {
     pub clear_m: f32,
     pub tail_m: f32,
     pub countdown_s: f64,
-    pub speed_mps: f64,
-    pub slack: f64,
-    pub tighten: f64,
-    pub penalty_s: f64,
+    pub effort_first: f64,
+    pub effort_step: f64,
     pub pay_base: f64,
     pub pay_growth: f64,
     pub class_pay: Vec<f64>,
     pub fast_per_s: f64,
     pub victory_bonus: f64,
-    pub repair_first: f64,
-    pub repair_last: f64,
     pub window: usize,
     pub cards: usize,
+    /// Route metres between checkpoints, where a reset puts the car back.
+    pub checkpoint_m: f64,
+    /// Route metres between coins, what each pays (before the class multiplier) and how near the car must pass to take one.
+    pub coin_gap_m: f64,
+    pub coin_pay: f64,
+    pub coin_reach_m: f32,
     /// A weather id per stage; the last one holds for any later stage.
     pub weather: Vec<String>,
 }
@@ -65,19 +69,19 @@ impl Params {
             clear_m: c.f64("run_route_clear_m") as f32,
             tail_m: c.f64("run_route_tail_m") as f32,
             countdown_s: c.f64("run_countdown_s"),
-            speed_mps: c.f64("run_target_speed_mps"),
-            slack: c.f64("run_target_slack"),
-            tighten: c.f64("run_target_tighten"),
-            penalty_s: c.f64("run_spectator_penalty_s"),
+            effort_first: c.f64("run_target_effort"),
+            effort_step: c.f64("run_target_effort_step"),
             pay_base: c.f64("run_stage_pay_base"),
             pay_growth: c.f64("run_stage_pay_growth"),
             class_pay,
             fast_per_s: c.f64("run_fast_bonus_per_s"),
             victory_bonus: c.f64("run_victory_bonus"),
-            repair_first: c.f64("run_repair_frac_first"),
-            repair_last: c.f64("run_repair_frac_last"),
             window: c.f64("run_progress_window") as usize,
             cards: c.f64("run_cards") as usize,
+            checkpoint_m: c.f64("run_checkpoint_m"),
+            coin_gap_m: c.f64("run_coin_gap_m"),
+            coin_pay: c.f64("run_coin_pay"),
+            coin_reach_m: c.f64("run_coin_reach_m") as f32,
             weather: c.get("run_stage_weather").and_then(config::Value::as_str).unwrap_or("").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
         }
     }
@@ -87,9 +91,9 @@ impl Params {
         self.first_m + self.step_m * k as f64
     }
 
-    /// The time to beat on stage `k`: the route at a flat speed, with slack, tightened for each stage done.
-    pub fn target_s(&self, length_m: f64, k: usize) -> f64 {
-        length_m / self.speed_mps.max(0.1) * self.slack * self.tighten.powi(k as i32)
+    /// The share of the reference car's grip and power the ghost drives with on stage `k`; its time is the one to beat.
+    pub fn effort(&self, k: usize) -> f64 {
+        self.effort_first + self.effort_step * k as f64
     }
 
     /// The weather of stage `k` ("" leaves the level's own draw).
@@ -103,10 +107,30 @@ impl Params {
         self.class_pay.get(i).copied().unwrap_or(1.0)
     }
 
-    /// The share of the car's health Repair gives after stage `k`: from `repair_first` down to `repair_last`.
-    pub fn repair_frac(&self, k: usize) -> f64 {
-        let t = if self.stages <= 2 { 0.0 } else { (k as f64 / (self.stages - 1) as f64).min(1.0) };
-        self.repair_first + (self.repair_last - self.repair_first) * t
+}
+
+/// Perks bought between runs: each changes the run's tuning for every run after.
+pub const PERKS: [(&str, &str, &str); 3] = [
+    ("extra_card", "Extra card", "One more upgrade on offer after each stage"),
+    ("magnet", "Coin magnet", "Pick up coins from further away"),
+    ("slack", "Easy targets", "The car you race is a little slower"),
+];
+
+impl Params {
+    /// The tuning with the owned perks (`has`) applied; strengths come from `run_perk_*` in the config.
+    pub fn with_perks(mut self, c: &Config, has: impl Fn(&str) -> bool) -> Params {
+        if has("extra_card") {
+            self.cards += c.f64("run_perk_extra_cards") as usize;
+        }
+        if has("magnet") {
+            self.coin_reach_m *= c.f64("run_perk_magnet_mult") as f32;
+        }
+        if has("slack") {
+            let m = c.f64("run_perk_effort_mult");
+            self.effort_first *= m;
+            self.effort_step *= m;
+        }
+        self
     }
 }
 
@@ -115,18 +139,22 @@ impl Params {
 pub struct Payout {
     pub stage: i64,
     pub fast: i64,
+    pub coins: i64,
     /// Stunt money earned on the stage (already in the purse).
     pub stunts: i64,
 }
 
 impl Payout {
     pub fn total(&self) -> i64 {
-        self.stage + self.fast + self.stunts
+        self.stage + self.fast + self.coins + self.stunts
     }
 }
 
 /// The key of the card that repairs the car.
 pub const REPAIR: &str = "repair";
+
+/// Route samples either side of the car's progress the ghost's line is searched over.
+const PACE_SPAN: usize = 10;
 
 pub struct Run {
     pub class: i64,
@@ -137,9 +165,22 @@ pub struct Run {
     pub stage: Option<Stage>,
     pub progress: usize,
     pub elapsed_s: f64,
-    pub penalty_s: f64,
     pub countdown_s: f64,
     pub target_s: f64,
+    /// Seconds into the stage the target pace reaches each route sample (the last is `target_s`): the delta and the ghost.
+    pub pace: Vec<f64>,
+    /// The catalogue car the pace is set by, drawn as the ghost.
+    pub ghost_car: String,
+    /// The ghost car's cornering limit in g.
+    pub ghost_grip: f64,
+    /// Where the car was last tick.
+    at: [f32; 2],
+    /// The ghost's racing line, one point abreast of each route sample.
+    pub ghost_line: Vec<[f32; 2]>,
+    /// The racing line drawn on the road: like the ghost's, but staying further from the edges.
+    pub shown_line: Vec<[f32; 2]>,
+    /// The speed the player's car may carry at each sample of `shown_line` and still make the bends ahead.
+    pub brake_limit: Vec<f64>,
     pub pay: Payout,
     /// Money the run has earned: stage pay, fast bonuses, stunts and the victory bonus.
     pub earned: i64,
@@ -149,13 +190,16 @@ pub struct Run {
     /// The upgrades taken this run and how many times each.
     pub taken: Vec<(String, i64)>,
     pub params: Params,
+    /// The stage's coins still standing, and how many were taken.
+    pub coins: Vec<[f32; 2]>,
+    pub coins_got: i64,
     cum: Vec<f32>,
     rng: Rng,
 }
 
 impl Run {
     pub fn new(class: i64, car: &str, seed: u64, params: Params) -> Run {
-        Run { class, car: car.into(), k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, countdown_s: 0.0, target_s: 0.0, pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), taken: Vec::new(), params, cum: Vec::new(), rng: Rng::new(seed) }
+        Run { class, car: car.into(), k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_car: String::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), taken: Vec::new(), params, coins: Vec::new(), coins_got: 0, cum: Vec::new(), rng: Rng::new(seed) }
     }
 
     /// The generator the stage builder and the card draw share, so a seed replays the same run.
@@ -163,34 +207,58 @@ impl Run {
         &mut self.rng
     }
 
-    /// Stage `k` starts on `stage`: the clock is zero and the countdown is running.
-    pub fn begin_stage(&mut self, stage: Stage) {
+    /// Stage `k` starts on `stage`, `pace` being the ghost's seconds to each of its samples (the last is the target): the clock is zero and the countdown is running.
+    pub fn begin_stage(&mut self, stage: Stage, pace: Vec<f64>) {
         let mut cum = vec![0.0];
         for w in stage.line.windows(2) {
             let d = ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt();
             cum.push(cum.last().copied().unwrap_or(0.0) + d);
         }
-        self.target_s = self.params.target_s(stage.length_m as f64, self.k);
+        self.target_s = pace.last().copied().unwrap_or(0.0);
+        self.pace = pace;
+        let gap = self.params.coin_gap_m.max(1.0) as f32;
+        let end = cum.last().copied().unwrap_or(0.0);
+        self.coins = stage.line.iter().zip(cum.windows(2)).filter(|(_, c)| (c[0] / gap).floor() != (c[1] / gap).floor() && c[1] < end - gap * 0.5).map(|(p, _)| *p).collect();
+        self.coins_got = 0;
         self.cum = cum;
         self.stage = Some(stage);
         self.progress = 0;
         self.elapsed_s = 0.0;
-        self.penalty_s = 0.0;
         self.countdown_s = self.params.countdown_s;
         self.pay = Payout::default();
         self.phase = Phase::Countdown;
     }
 
-    /// The stage clock including penalties.
-    pub fn time_s(&self) -> f64 {
-        self.elapsed_s + self.penalty_s
-    }
-
     /// How far ahead (negative) or behind (positive) the target pace the run is at this point of the route, in seconds.
     pub fn delta_s(&self) -> f64 {
-        let total = self.cum.last().copied().unwrap_or(0.0).max(1e-3) as f64;
-        let at = self.cum.get(self.progress).copied().unwrap_or(0.0) as f64;
-        self.time_s() - self.target_s * at / total
+        self.elapsed_s - self.pace_here()
+    }
+
+    /// When the ghost passes where the car is. Read off the ghost's own line, whose samples sit up to a few metres along from the road centre's.
+    fn pace_here(&self) -> f64 {
+        let (l, t, p) = (&self.ghost_line, &self.pace, self.at);
+        let n = l.len().min(t.len());
+        let near = (self.progress.saturating_sub(PACE_SPAN)..(self.progress + PACE_SPAN).min(n.saturating_sub(1))).map(|i| {
+            let (a, b) = (l[i], l[i + 1]);
+            let (ux, uz) = (b[0] - a[0], b[1] - a[1]);
+            let f = (((p[0] - a[0]) * ux + (p[1] - a[1]) * uz) / (ux * ux + uz * uz).max(1e-9)).clamp(0.0, 1.0);
+            ((p[0] - a[0] - ux * f).hypot(p[1] - a[1] - uz * f), t[i] + (t[i + 1] - t[i]) * f as f64)
+        });
+        near.min_by(|a, b| a.0.total_cmp(&b.0)).map_or_else(|| t.get(self.progress).copied().unwrap_or(0.0), |x| x.1)
+    }
+
+    /// The route sample of the last checkpoint passed (the start counts as one).
+    pub fn checkpoint(&self) -> usize {
+        let step = self.params.checkpoint_m.max(1.0) as f32;
+        let at = self.cum.get(self.progress).copied().unwrap_or(0.0);
+        let mark = (at / step).floor() * step;
+        self.cum[..=self.progress.min(self.cum.len().saturating_sub(1))].iter().rposition(|c| *c <= mark).unwrap_or(0)
+    }
+
+    /// The car was put back at the last checkpoint: progress goes back with it.
+    pub fn back_to_checkpoint(&mut self) -> usize {
+        self.progress = self.checkpoint();
+        self.progress
     }
 
     /// Metres of route left.
@@ -199,8 +267,8 @@ impl Run {
         (total - self.cum.get(self.progress).copied().unwrap_or(0.0)).max(0.0) as f64
     }
 
-    /// One tick of `dt` seconds with the car at `p`; `hits` is the spectators knocked down this tick and `stunts` the stunt money earned on the stage so far. Returns true when the phase changed.
-    pub fn tick(&mut self, dt: f64, p: [f32; 2], wrecked: bool, hits: usize, stunts: i64) -> bool {
+    /// One tick of `dt` seconds with the car at `p`; `stunts` the stunt money earned on the stage so far. Returns true when the phase changed.
+    pub fn tick(&mut self, dt: f64, p: [f32; 2], wrecked: bool, stunts: i64) -> bool {
         match self.phase {
             Phase::Countdown => {
                 self.countdown_s -= dt;
@@ -212,7 +280,11 @@ impl Run {
             }
             Phase::Driving => {
                 self.elapsed_s += dt;
-                self.penalty_s += hits as f64 * self.params.penalty_s;
+                self.at = p;
+                let reach = self.params.coin_reach_m;
+                let before = self.coins.len();
+                self.coins.retain(|c| (c[0] - p[0]).hypot(c[1] - p[1]) > reach);
+                self.coins_got += (before - self.coins.len()) as i64;
                 if wrecked {
                     self.phase = Phase::Over(Reason::Wrecked);
                     return true;
@@ -231,7 +303,7 @@ impl Run {
 
     fn finish(&mut self, stunts: i64) -> bool {
         let mult = self.params.class_mult(self.class);
-        let spare = self.target_s - self.time_s();
+        let spare = self.target_s - self.elapsed_s;
         if spare < 0.0 {
             self.phase = Phase::Over(Reason::TooSlow);
             return true;
@@ -239,6 +311,7 @@ impl Run {
         self.pay = Payout {
             stage: (self.params.pay_base * self.params.pay_growth.powi(self.k as i32) * mult).round() as i64,
             fast: (spare * self.params.fast_per_s * mult).round() as i64,
+            coins: (self.coins_got as f64 * self.params.coin_pay * mult).round() as i64,
             stunts,
         };
         // Stunt money is already in the purse; the rest is paid by the host from `pay`.
@@ -303,7 +376,7 @@ mod tests {
 
     fn params() -> Params {
         let mut c = Config::defaults();
-        for (k, v) in [("run_stages", "3"), ("run_stage_first_m", "100"), ("run_stage_step_m", "50"), ("run_route_clear_m", "10"), ("run_route_tail_m", "50"), ("run_countdown_s", "1"), ("run_target_speed_mps", "10"), ("run_target_slack", "1.5"), ("run_target_tighten", "1"), ("run_spectator_penalty_s", "5"), ("run_stage_pay_base", "100"), ("run_stage_pay_growth", "2"), ("run_fast_bonus_per_s", "10"), ("run_victory_bonus", "500"), ("run_repair_frac_first", "0.6"), ("run_repair_frac_last", "0.2"), ("run_progress_window", "10"), ("run_cards", "3")] {
+        for (k, v) in [("run_stages", "3"), ("run_stage_first_m", "100"), ("run_stage_step_m", "50"), ("run_route_clear_m", "10"), ("run_route_tail_m", "50"), ("run_countdown_s", "1"), ("run_target_effort", "0.5"), ("run_target_effort_step", "0.1"), ("run_stage_pay_base", "100"), ("run_stage_pay_growth", "2"), ("run_fast_bonus_per_s", "10"), ("run_victory_bonus", "500"), ("run_progress_window", "10"), ("run_cards", "3"), ("run_checkpoint_m", "30"), ("run_coin_gap_m", "25"), ("run_coin_pay", "10"), ("run_coin_reach_m", "3")] {
             c.set_num(k, v.parse().unwrap()).unwrap();
         }
         let mut p = Params::from_config(&c);
@@ -316,18 +389,23 @@ mod tests {
         Stage { ids: (0..n).collect(), length_m: (n - 1) as f32 * 10.0, line, exits: vec![] }
     }
 
+    /// A ghost taking 1.5 s per sample of `straight(n)`.
+    fn steady(n: usize) -> Vec<f64> {
+        (0..n).map(|i| i as f64 * 1.5).collect()
+    }
+
     fn drive(r: &mut Run, speed: f32) {
         let n = r.stage.as_ref().unwrap().line.len();
         for i in 0..n * 100 {
             if r.phase != Phase::Driving && r.phase != Phase::Countdown { break; }
-            r.tick(0.1, [i as f32 * speed * 0.1, 0.0], false, 0, 0);
+            r.tick(0.1, [i as f32 * speed * 0.1, 0.0], false, 0);
         }
     }
 
     #[test]
     fn fast_clear_pays_then_drafts_then_next_stage() {
         let mut r = Run::new(2, "x", 1, params());
-        r.begin_stage(straight(11));
+        r.begin_stage(straight(11), steady(11));
         drive(&mut r, 30.0);
         assert_eq!(r.phase, Phase::Cleared);
         assert!(r.pay.total() > 0);
@@ -342,6 +420,50 @@ mod tests {
     }
 
     #[test]
+    fn checkpoints_are_the_last_mark_passed() {
+        let mut r = Run::new(1, "x", 1, params());
+        r.begin_stage(straight(11), steady(11));
+        assert_eq!(r.checkpoint(), 0);
+        r.progress = 5;
+        assert_eq!(r.checkpoint(), 3);
+        assert_eq!(r.back_to_checkpoint(), 3);
+        assert_eq!(r.progress, 3);
+    }
+
+    #[test]
+    fn coins_stand_along_the_route_and_driving_through_takes_and_pays_them() {
+        let mut r = Run::new(1, "x", 1, params());
+        r.begin_stage(straight(11), steady(11));
+        let n = r.coins.len();
+        assert!(n >= 2, "{:?}", r.coins);
+        r.countdown_s = 0.0;
+        drive(&mut r, 30.0);
+        assert_eq!(r.phase, Phase::Cleared);
+        assert_eq!(r.coins_got, n as i64);
+        assert!(r.coins.is_empty());
+        assert!(r.pay.coins > 0);
+        let mut miss = Run::new(1, "x", 1, params());
+        miss.begin_stage(straight(11), steady(11));
+        miss.countdown_s = 0.0;
+        miss.tick(0.1, [0.0, 50.0], false, 0);
+        miss.tick(0.1, [50.0, 50.0], false, 0);
+        assert_eq!(miss.coins_got, 0, "a coin away from the car stays");
+    }
+
+    #[test]
+    fn perks_change_only_their_own_tuning() {
+        let mut c = Config::defaults();
+        for (k, v) in [("run_perk_extra_cards", "1"), ("run_perk_magnet_mult", "2"), ("run_perk_effort_mult", "0.9")] {
+            c.set_num(k, v.parse().unwrap()).unwrap();
+        }
+        let base = params();
+        let none = base.clone().with_perks(&c, |_| false);
+        assert_eq!((none.cards, none.coin_reach_m, none.effort(2)), (base.cards, base.coin_reach_m, base.effort(2)));
+        let all = base.clone().with_perks(&c, |_| true);
+        assert!(all.cards > base.cards && all.coin_reach_m > base.coin_reach_m && all.effort(2) < base.effort(2) && base.effort(2) > base.effort(0));
+    }
+
+    #[test]
     fn weather_follows_the_stage_and_holds_on_the_last_entry() {
         let mut p = params();
         p.weather = vec!["a".into(), "b".into()];
@@ -353,22 +475,19 @@ mod tests {
     #[test]
     fn too_slow_ends_the_run() {
         let mut r = Run::new(1, "x", 1, params());
-        r.begin_stage(straight(11));
+        r.begin_stage(straight(11), steady(11));
         drive(&mut r, 2.0);
         assert_eq!(r.phase, Phase::Over(Reason::TooSlow));
     }
 
     #[test]
-    fn wreck_and_quit_end_the_run_and_penalties_add_time() {
+    fn wreck_and_quit_end_the_run() {
         let mut r = Run::new(1, "x", 1, params());
-        r.begin_stage(straight(11));
+        r.begin_stage(straight(11), steady(11));
         r.countdown_s = 0.0;
-        r.tick(0.1, [0.0, 0.0], false, 0, 0);
+        r.tick(0.1, [0.0, 0.0], false, 0);
         assert_eq!(r.phase, Phase::Driving);
-        let before = r.time_s();
-        r.tick(0.1, [0.0, 0.0], false, 2, 0);
-        assert!(r.time_s() > before + 2.0 * r.params.penalty_s - 1e-9);
-        r.tick(0.1, [0.0, 0.0], true, 0, 0);
+        r.tick(0.1, [0.0, 0.0], true, 0);
         assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
         let mut q = Run::new(1, "x", 1, params());
         q.quit();
@@ -382,7 +501,7 @@ mod tests {
         for r in [&mut a, &mut b] {
             for k in 0..r.params.stages {
                 r.k = k;
-                r.begin_stage(straight(11));
+                r.begin_stage(straight(11), steady(11));
                 drive(r, 30.0);
                 r.advance(&[]);
                 if k + 1 < r.params.stages { r.pick(REPAIR); }
@@ -390,5 +509,14 @@ mod tests {
             assert_eq!(r.phase, Phase::Victory);
         }
         assert!(b.earned > a.earned);
+    }
+
+    #[test]
+    fn a_car_level_with_the_ghost_reads_no_delta_even_where_its_samples_run_ahead_of_the_road() {
+        let mut r = Run::new(1, "a", 1, params());
+        r.ghost_line = (0..50).map(|i| [i as f32 * 5.0 + 4.0, 1.0]).collect();
+        r.pace = (0..50).map(|i| i as f64 * 0.5).collect();
+        (r.progress, r.at, r.elapsed_s) = (11, [56.5, -1.0], 5.25);
+        assert!(r.delta_s().abs() < 1e-6, "{}", r.delta_s());
     }
 }

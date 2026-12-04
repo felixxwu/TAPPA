@@ -126,7 +126,7 @@ impl Game {
         }
     }
 
-    /// `level_view.gd`: the delivery check, cargo mass, snow grip. Not ported.
+    /// `level_view.gd`: snow grip.
     fn node_level_view(&mut self) {
         if self.level.is_some() {
             self.tick_level_view();
@@ -142,7 +142,6 @@ impl Game {
         let pose = crate::spectators::CarPose::of(&self.car);
         let knocks = s.tick(1.0 / 60.0, &pose, &self.config, &streamer.terrain.bake, &mut self.world);
         self.systems.knocked += knocks;
-        self.systems.run_knocked += knocks;
         let strength = self.config.f64("spectator_drag_strength");
         for _ in 0..knocks {
             physics::bushes::soft_drag(&self.car, &mut self.world, strength);
@@ -155,7 +154,9 @@ impl Game {
     /// `car.gd` (the VehicleBody3D): its `_physics_process`, the bush step, the physics step, `after_step`.
     fn node_car(&mut self, input: &TickInput) {
         let idle = TickInput::default();
-        let input = if self.driverless() || self.run_held() { &idle } else { input };
+        let revving = TickInput::pack(&[input.strength(0), 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+        // On the line the handbrake is held, which declutches, so the throttle only revs the engine.
+        let input = if self.driverless() { &idle } else if self.run_held() { &revving } else { input };
         self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
         self.after_car();
     }
@@ -264,18 +265,6 @@ impl Game {
 }
 
 impl ActHost for Game {
-    fn start_delivery(&mut self, teleport: usize, delivery: usize) {
-        self.start_delivery_at(teleport, delivery);
-    }
-
-    fn buy_part(&mut self, shop: usize, item: usize) {
-        self.buy_part_at(shop, item);
-    }
-
-    fn buy_car(&mut self, shop: usize, item: usize) {
-        self.buy_car_at(shop, item);
-    }
-
     fn set_rally(&mut self, name: &str) {
         Game::set_rally(self, name);
     }

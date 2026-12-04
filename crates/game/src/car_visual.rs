@@ -95,29 +95,7 @@ pub fn lamp_locals(config: &config::Config, id: &str) -> (Vec<[f32; 3]>, Vec<[f3
     (list("head"), list("tail"))
 }
 
-/// Whether a delivery's cargo is aboard: a job in progress that has been picked up carries a `cargo_hp` (`LevelView.delivery.has("cargo_hp")`).
-pub fn cargo_aboard(delivery: &serde_json::Value) -> bool {
-    delivery.get("cargo_hp").is_some()
-}
-
-const CARGO_LAYOUTS: &str = include_str!("../../../models/car_cargo.json");
-
-/// Where car `id`'s cargo boxes sit, as `[x, y, z, volume]` at each box's middle; empty when it has no layout.
-pub fn cargo_spots(id: &str) -> Vec<[f32; 4]> {
-    let all: serde_json::Value = serde_json::from_str(CARGO_LAYOUTS).expect("car_cargo.json");
-    let boxes = all[id]["boxes"].as_array().cloned().unwrap_or_default();
-    let spot = |b: &serde_json::Value| {
-        let n = |k: &str| b[k].as_f64().unwrap_or(0.0) as f32;
-        [n("x"), n("y") + n("h") * 0.5, n("z"), n("w") * n("h") * n("d")]
-    };
-    boxes.iter().map(spot).collect()
-}
-
 impl crate::Game {
-    pub fn cargo_aboard(&self) -> bool {
-        cargo_aboard(&self.trace_state.delivery)
-    }
-
     /// The lamp brightness this tick: the shown weather's headlight strength and the car's brake lamp.
     pub fn lamp_levels(&self) -> LampLevels {
         lamp_levels(self.headlight_amount(), self.car.brake_lamp as f32, self.config.f64("lamp_tail_running") as f32)
@@ -127,13 +105,6 @@ impl crate::Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cargo_shows_only_while_a_picked_up_delivery_is_active() {
-        assert!(!cargo_aboard(&serde_json::json!({})));
-        assert!(!cargo_aboard(&serde_json::json!({"from": "a", "to": "b"})));
-        assert!(cargo_aboard(&serde_json::json!({"to": "b", "cargo": "Post", "cargo_hp": 100.0})));
-    }
 
     #[test]
     fn tail_lamps_follow_the_brake_or_run_dim_at_night() {

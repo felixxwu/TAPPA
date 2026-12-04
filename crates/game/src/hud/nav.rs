@@ -1,8 +1,8 @@
-//! The sat nav while a delivery is on: the road route to the drop-off (for the minimap line) and the arrow over the next junction (`route_arrow.gd`).
+//! The sat nav during a rally stage: the road route to the finish (for the minimap line), the arrow over the next junction and the beam at the finish.
 
 use super::map::V;
-use super::route_arrow::{ahead, needs_reroute, nearest_point, next_junction, rows, BOB_M, EXIT_M, HEIGHT, SHOW_M};
-use crate::world_systems::deliveries;
+use super::route_arrow::{ahead, nearest_point, next_junction, rows, BOB_M, EXIT_M, HEIGHT, SHOW_M};
+use crate::world_systems::roads;
 use crate::Game;
 
 #[derive(Default)]
@@ -10,14 +10,15 @@ pub struct Nav {
     graph: Option<Vec<Vec<usize>>>,
     pts: Vec<V>,
     junction: Vec<bool>,
-    to: String,
+    /// The destination the route leads to; the minimap redraws its line when this changes.
+    pub to: String,
     from: Option<V>,
     t: f32,
     pub line: Vec<V>,
-    /// Metres still to drive along the route to the drop-off; None with no destination or no route.
+    /// Metres still to drive along the route to the finish; None with no destination or no route.
     pub left_m: Option<f32>,
     arrow: Option<([f32; 3], V)>,
-    /// The destination's spot on the ground, where the column of light stands.
+    /// The finish's spot on the ground, where the column of light stands.
     pub beam: Option<[f32; 3]>,
 }
 
@@ -31,33 +32,35 @@ pub fn route_left(p: V, pts: &[V], dest: V) -> f32 {
     }).sum()
 }
 
-impl Nav {
-    pub fn target(game: &Game) -> &str {
-        game.trace_state.delivery.get("to").and_then(|t| t.as_str()).unwrap_or("")
-    }
+/// Starts the route name while a rally stage is on.
+const RUN_ROUTE: &str = "\0run";
 
+impl Nav {
     pub fn update(&mut self, game: &Game, dt: f32) {
         self.t += dt;
-        let to = Self::target(game);
-        let Some(streamer) = game.streamer.as_ref().filter(|_| !to.is_empty()) else {
-            *self = Nav { graph: self.graph.take(), t: self.t, ..Nav::default() };
-            return;
-        };
         let o = game.car.vehicle.transform.origin;
         let p = [o.x, o.z];
-        let stuck = self.pts.is_empty() && self.to == to && self.from.is_some_and(|f| (f[0] - p[0]).hypot(f[1] - p[1]) < super::route_arrow::REROUTE_M);
-        if !stuck && needs_reroute(&self.pts, self.from, self.to == to, p) {
-            let dest = game.level.as_ref().and_then(|l| ["teleports", "farmSites"].iter().flat_map(|k| l.json[*k].as_array().into_iter().flatten()).find(|t| t["name"] == to).map(|t| [t["x"].as_f64().unwrap_or(0.0) as f32, t["z"].as_f64().unwrap_or(0.0) as f32]));
-            let roads = &streamer.terrain.bake.roads;
-            let adj = self.graph.get_or_insert_with(|| deliveries::graph(roads));
-            let ids = dest.map(|d| deliveries::route_ids(roads, adj, p, d)).unwrap_or_default();
-            self.pts = ids.iter().map(|&i| [roads.sx[i], roads.sz[i]]).collect();
-            self.junction = ids.iter().map(|&i| deliveries::is_junction(adj, i)).collect();
-            self.line = dest.filter(|_| !ids.is_empty()).map_or_else(Vec::new, |d| std::iter::once(p).chain(self.pts.iter().copied()).chain([d]).collect());
-            self.beam = dest.map(|d| [d[0], game.ground_height(d[0] as f64, d[1] as f64) as f32, d[1]]);
-            self.to = to.to_string();
-            self.from = Some(p);
+        if let Some(st) = game.run_active().then(|| game.systems.run.as_ref().and_then(|r| r.stage.as_ref())).flatten() {
+            let key = format!("{RUN_ROUTE}{:?}", st.line.first());
+            if self.to != key {
+                let Some(streamer) = game.streamer.as_ref() else { return };
+                let adj = self.graph.get_or_insert_with(|| roads::graph(&streamer.terrain.bake.roads));
+                let kept = crate::world_systems::run::target::cleaned(&st.line);
+                self.pts = kept.iter().map(|&k| st.line[k]).collect();
+                self.junction = kept.iter().map(|&k| roads::is_junction(adj, st.ids[k])).collect();
+                self.line = self.pts.clone();
+                self.beam = st.line.last().map(|d| [d[0], game.ground_height(d[0] as f64, d[1] as f64) as f32, d[1]]);
+                self.to = key;
+                self.from = Some(p);
+            }
+            self.follow(game, p);
+            return;
         }
+        *self = Nav { graph: self.graph.take(), t: self.t, ..Nav::default() };
+    }
+
+    /// Distance left and the junction arrow for the car at `p` on the current route.
+    fn follow(&mut self, game: &Game, p: V) {
         let at = nearest_point(&self.pts, p);
         self.left_m = at.zip(self.line.last()).map(|(i, &d)| route_left(p, &self.pts[i..], d));
         self.arrow = next_junction(&self.pts, &self.junction, at, SHOW_M).map(|j| {

@@ -104,7 +104,7 @@ beside the view and starts it.
   particle amount (graphics setting).
 - **Fade.** `LevelWeather.target_look` builds the target from the scene's own environment
   plus the entry's `look` (background and fog colour, fog sky affect, `sun_energy_mult`) and
-  `sky_panorama`; `_step` lerps to it over `level_weather_fade_s`, swapping the panorama
+  `sky_panorama`; `tick_weather` switches to it at once, swapping the panorama
   halfway behind a swell of fog. Nothing is written between fades.
 - **Fog thickness is the fog's far end, not its density.** The level uses depth fog, which
   ignores `fog_density`, so `fog_depth_end = level_fog_end_m × base density / target density`

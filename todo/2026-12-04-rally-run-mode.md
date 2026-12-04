@@ -1,6 +1,6 @@
 # Rally runs: Roguelike Rally's loop on Hafren
 
-**Status:** 2026-12-04. Phases 1-3 are in (see `features/rally-runs.md`): stages, chained runs, pay, losing, draft, menus, delta HUD. Phase 0 is half done: the farm mode is deleted and the delivery, shop and map entry points are cut, but the old pages' code (`pages/{store,garage,rest_stop,tuning,deliveries}.rs`, the map page, `Menus` views for them) is still there, unreachable. Open: junction tape (phase 1), phases 4-7. Target: the Rust game.
+**Status:** 2026-12-04. Phases 1-6 are in (see `features/rally-runs.md`). Phase 0 is half done: the rest is in `todo/2026-12-04-rally-run-cleanup.md`. Phase 7 is in as a speed profile (see `features/rally-runs.md`, "Target time and ghost"). Target: the Rust game.
 
 ## The loop
 1. Start a run from a menu (title or pause).
@@ -29,14 +29,8 @@
 - Pages: run start (with shop), draft, result. All with keyboard/gamepad nav + tests.
 
 ## Phases
-0. Remove the farm story mode, deliveries and world shop visits (code, docs, tests). Farm buildings stay in the level as scenery.
-1. One timed stage on a random DFS route, started from the Dev page, with junction tape and spectators.
-2. Run of chained stages, pay, losing.
-3. Upgrade draft.
-4. Checkpoints (respawn points).
-5. Stage variety, difficulty scaling, coins.
-6. Perks, part levels, lifetime stats.
-7. Target time from an AI-driver simulation (own plan). Until then: a simple time per km.
+0. (Rest in the clean-up todo.) Remove the farm story mode, deliveries and world shop visits (code, docs, tests). Farm buildings stay in the level as scenery.
+7. Target time from a speed profile of the class reference car, with a ghost (done 2026-12-04; a full physics bot could later calibrate `run_sim_*`).
 
 ## Rules
 Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and a P-overlay entry, and add no draw calls per instance. Update `features/` (new `rally-runs.md`).
@@ -44,7 +38,7 @@ Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and
 ## Decisions (2026-12-04)
 - **Stages:** start at an existing rally start or finish point (any of them, turned to face the way the route leaves). From there, a random walk picks left or right at each junction and backs up at dead ends so the route never crosses itself (or comes back near itself). The finish line goes mid-road at exactly the target length, on plain road with no gravel pad. Checked 2026-12-04: Hafren has 89 km of road and 107 junctions; a 2 km stage passes about 4 junctions (0–12), and 400 tries gave 354 different routes.
 - **Between stages:** teleport to the next start.
-- **Spectator hit:** time penalty during a stage.
+- **Spectator hit:** no time penalty (only the drag of the hit).
 - **Length:** at least 2 km for the first stage, longer each stage.
 - **Target time:** run a real car simulation (an AI driver along the route) and scale its time by a difficulty multiplier. This is its own piece of work and needs its own plan.
 - **Car:** a stock car each run; progress between runs comes from perks and part levels.

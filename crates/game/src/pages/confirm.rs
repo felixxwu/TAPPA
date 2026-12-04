@@ -87,31 +87,7 @@ pub fn dismiss(tree: &mut Tree, page: &Page) {
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {
-    build(tree, &abandon_delivery()).root
-}
-
-pub fn abandon_delivery() -> ConfirmSpec {
-    ConfirmSpec {
-        title: "Abandon delivery?".into(),
-        body: "Teleporting drops the cargo you are carrying.".into(),
-        actions: vec![Action::new("No", "no"), Action::new("Yes", "yes")],
-        default_index: 0,
-        back_index: 0,
-    }
-}
-
-pub fn cant_change_cars(body: &str) -> ConfirmSpec {
-    ConfirmSpec { title: "You're on a delivery".into(), body: body.into(), actions: vec![Action::new("OK", "ok")], default_index: 0, back_index: 0 }
-}
-
-pub fn cant_afford(cost: i64, money: i64) -> ConfirmSpec {
-    ConfirmSpec {
-        title: "Can't afford it".into(),
-        body: format!("That costs £{cost}. You have £{money}."),
-        actions: vec![Action::new("OK", "ok")],
-        default_index: 0,
-        back_index: 0,
-    }
+    build(tree, &wipe_progress("This clears every save.")).root
 }
 
 pub fn wipe_progress(body: &str) -> ConfirmSpec {

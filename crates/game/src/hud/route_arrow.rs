@@ -4,7 +4,6 @@ use super::map::V;
 
 pub const SHOW_M: f32 = 70.0;
 pub const EXIT_M: f32 = 10.0;
-pub const REROUTE_M: f32 = 40.0;
 pub const HEIGHT: f32 = 2.0;
 pub const BOB_M: f32 = 0.2;
 
@@ -46,12 +45,6 @@ pub fn ahead(pts: &[V], mut i: usize, metres: f32) -> usize {
         i += 1;
     }
     i
-}
-
-/// Whether the route must be worked out again: new target, car drove or strayed `REROUTE_M`.
-pub fn needs_reroute(pts: &[V], from: Option<V>, same_target: bool, p: V) -> bool {
-    let near = nearest_point(pts, p).map(|i| dist2(pts[i], p).sqrt());
-    !same_target || from.map_or(true, |f| dist2(p, f).sqrt() > REROUTE_M) || near.map_or(true, |d| d > REROUTE_M * 0.5)
 }
 
 /// A flat arrow 4 m long pointing along +X, lying in the XY plane: three triangles' worth of corners.

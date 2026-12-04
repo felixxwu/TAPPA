@@ -6,7 +6,7 @@ use crate::viewer::{self, Paths, World};
 use gdcompat::{Basis, Transform3D, Vec3};
 use game::Game;
 use render::Gpu;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 pub fn xf_to_list(t: &Transform3D) -> [f32; 12] {
     let (x, y, z, o) = (t.basis.column(0), t.basis.column(1), t.basis.column(2), t.origin);
@@ -51,7 +51,6 @@ pub fn apply(world: &mut World, game: &mut Game, state: &Value) -> Result<(), St
     game.car.vehicle.transform = pose;
     game.car.vehicle.linear_velocity = Vec3::ZERO;
     game.car.brake_lamp = state["brake"].as_f64().unwrap_or(0.0);
-    game.trace_state.delivery = if state["cargo"] == true { json!({ "cargo_hp": 1 }) } else { json!({}) };
     let mut felled = Vec::new();
     for tree in state["felled"].as_array().into_iter().flatten() {
         felled.push((tree[0].as_u64().unwrap_or(0) as u32, xf_from_list(&floats(&tree[1])?)));

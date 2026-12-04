@@ -418,41 +418,6 @@ void body_set_shape(TappaWorld *w, uint32_t id, const TappaShape *s) {
 	w->system.GetBodyInterface().SetShape(BodyID(id), (const Shape *)s, false, EActivation::DontActivate);
 }
 
-void body_set_load(TappaWorld *w, uint32_t id, const TappaShape *base, float mass, const float *spots, uint32_t n) {
-	const Shape *shape = (const Shape *)base;
-	MassProperties mp = shape->GetMassProperties();
-	mp.ScaleToMass(mass);
-	Vec3 own = shape->GetCenterOfMass();
-	Vec3 com = own * mass;
-	float total = mass;
-	for (uint32_t i = 0; i < n; i++) {
-		com += v3(spots + i * 4) * spots[i * 4 + 3];
-		total += spots[i * 4 + 3];
-	}
-	com /= total;
-	auto add = [&](Vec3 at, float kg) {
-		Vec3 d = at - com;
-		for (int r = 0; r < 3; r++) {
-			for (int c = 0; c < 3; c++) {
-				mp.mInertia(r, c) += kg * ((r == c ? d.LengthSq() : 0.0f) - d[r] * d[c]);
-			}
-		}
-	};
-	add(own, mass);
-	for (uint32_t i = 0; i < n; i++) {
-		add(v3(spots + i * 4), spots[i * 4 + 3]);
-	}
-	mp.mMass = total;
-	mp.mInertia(3, 3) = 1.0f;
-	TappaShape *moved = shape_with_com(base, &com.mF32[0]);
-	w->system.GetBodyInterface().SetShape(BodyID(id), (const Shape *)moved, false, EActivation::Activate);
-	((const Shape *)moved)->Release();
-	BodyLockWrite lock(w->system.GetBodyLockInterface(), BodyID(id));
-	if (lock.Succeeded()) {
-		lock.GetBody().GetMotionProperties()->SetMassProperties(EAllowedDOFs::All, mp);
-	}
-}
-
 uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float p[3], const float q[4], uint32_t motion, uint32_t layer, uint32_t mask, float mass, uint32_t flags) {
 	EMotionType type = motion == 0 ? EMotionType::Static : motion == 1 ? EMotionType::Kinematic : EMotionType::Dynamic;
 	BodyCreationSettings bcs((const Shape *)s, RVec3(p[0], p[1], p[2]), Quat(q[0], q[1], q[2], q[3]), type, motion == 0 ? kStatic : kMoving);

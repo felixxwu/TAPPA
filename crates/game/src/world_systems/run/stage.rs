@@ -1,14 +1,15 @@
 //! A stage's route: a random self-avoiding walk over the road graph, with the junction exits it leaves untaken.
 
 use super::rng::Rng;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 type V = [f32; 2];
 
-/// The road samples and which of them join (`deliveries::graph`).
+/// The road samples, which of them join (`roads::graph`) and the ground height at each (empty: flat).
 pub struct Graph<'a> {
     pub pos: &'a [V],
     pub adj: &'a [Vec<usize>],
+    pub height: &'a [f32],
 }
 
 /// A road leaving a junction the route doesn't take: `at` is the junction, `dir` points down the untaken road.
@@ -18,7 +19,7 @@ pub struct Exit {
     pub dir: V,
 }
 
-/// Tape across an untaken road, no hitbox: its two ends and where the crowd stands behind it.
+/// Tape across an untaken road, no hitbox: its two ends and where the crowd stands on the closed road behind it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tape {
     pub a: V,
@@ -48,11 +49,18 @@ pub struct Stage {
 
 /// A junction neighbour closer than this is the same junction's other chain.
 const MIN_EXIT_M: f32 = 4.0;
-/// Two untaken exits this close and this parallel are one road.
+/// Two untaken exits this close and this parallel, or reaching the same spot down their road, are one road.
 const SAME_EXIT_M: f32 = 12.0;
 /// Samples followed down a junction road to find which way it leads.
 const EXIT_WALK_STEPS: usize = 6;
 const SAME_EXIT_DOT: f32 = 0.9;
+/// The road behind the finish that must run straight and level for the finish line to sit well on it.
+const FINISH_RUN_M: f32 = 30.0;
+/// Most the sideways bend and the rise or fall over that stretch may stray from a straight, flat line.
+const FINISH_BEND_M: f32 = 0.6;
+const FINISH_RISE_M: f32 = 0.6;
+/// How much further than its length a stage may run looking for such a stretch before it takes what it has.
+const FINISH_SEARCH_M: f32 = 1500.0;
 /// Steps the search may take before giving up on a start.
 const STEP_BUDGET: usize = 200_000;
 
@@ -157,7 +165,7 @@ pub fn build(g: &Graph, start: usize, heading: Option<V>, target_m: f32, clear_m
             continue;
         }
         w.push(next, at);
-        if at >= target_m {
+        if at >= target_m && (at >= target_m + FINISH_SEARCH_M || straight_and_level(g, &w.path, &w.cum)) {
             return Some(finish(g, w.path, at));
         }
         let from = Some(here);
@@ -166,38 +174,92 @@ pub fn build(g: &Graph, start: usize, heading: Option<V>, target_m: f32, clear_m
     None
 }
 
-/// Follows the road from `m` (a junction neighbour of `n`) away from `n` until it is `MIN_EXIT_M` out; `None` when it never gets there (a stub or a link to the same road).
-fn reach(g: &Graph, n: usize, m: usize) -> Option<V> {
+/// Whether the stage's first `FINISH_RUN_M` run straight and level away from a sample that is no junction, so a start line sits flat there.
+pub fn starts_straight(g: &Graph, s: &Stage) -> bool {
+    if s.ids.first().is_none_or(|&i| g.adj[i].len() > 2) {
+        return false;
+    }
+    let mut cum = vec![0.0];
+    let mut path = vec![s.ids[0]];
+    for w in s.ids.windows(2) {
+        if *cum.last().unwrap() > FINISH_RUN_M {
+            break;
+        }
+        cum.push(cum.last().unwrap() + dist(g.pos[w[0]], g.pos[w[1]]));
+        path.push(w[1]);
+    }
+    path.reverse();
+    let end = *cum.last().unwrap();
+    let cum: Vec<f32> = cum.iter().rev().map(|c| end - c).collect();
+    straight_and_level(g, &path, &cum)
+}
+
+/// Whether the last `FINISH_RUN_M` of the path run straight (no sample strays `FINISH_BEND_M` from the chord) and level (none sits `FINISH_RISE_M` off it, and the ends differ by no more).
+fn straight_and_level(g: &Graph, path: &[usize], cum: &[f32]) -> bool {
+    let end = *cum.last().unwrap_or(&0.0);
+    let Some(from) = cum.iter().rposition(|&c| c <= end - FINISH_RUN_M) else { return false };
+    let (a, b) = (g.pos[path[from]], g.pos[*path.last().unwrap()]);
+    let h = |i: usize| g.height.get(path[i]).copied().unwrap_or(0.0);
+    let (ha, hb) = (h(from), h(path.len() - 1));
+    let len = dist(a, b).max(1e-3);
+    if (hb - ha).abs() > FINISH_RISE_M {
+        return false;
+    }
+    (from..path.len()).all(|i| {
+        let p = g.pos[path[i]];
+        let side = ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])).abs() / len;
+        let t = (cum[i] - cum[from]) / (end - cum[from]).max(1e-3);
+        side < FINISH_BEND_M && (h(i) - (ha + (hb - ha) * t)).abs() < FINISH_RISE_M
+    })
+}
+
+/// Follows the road from `m` (a junction neighbour of `n`) away from `n` until it is `MIN_EXIT_M` out, never stepping onto the route; `None` when it never gets there (a stub or a link to the same road).
+fn reach(g: &Graph, on_route: &HashSet<usize>, n: usize, m: usize) -> Option<V> {
     let (mut prev, mut at) = (n, m);
     for _ in 0..EXIT_WALK_STEPS {
         if dist(g.pos[n], g.pos[at]) >= MIN_EXIT_M {
             return Some(g.pos[at]);
         }
-        let next = g.adj[at].iter().copied().filter(|&q| q != prev && q != n).max_by(|&x, &y| dist(g.pos[n], g.pos[x]).total_cmp(&dist(g.pos[n], g.pos[y])))?;
+        let next = g.adj[at].iter().copied().filter(|&q| q != prev && !on_route.contains(&q)).max_by(|&x, &y| dist(g.pos[n], g.pos[x]).total_cmp(&dist(g.pos[n], g.pos[y])))?;
         (prev, at) = (at, next);
     }
     None
 }
 
+/// Which way the route runs from its sample `k`, read `MIN_EXIT_M` back (`ahead` false) or forward along it.
+/// A junction's roads can join on a sample next to the route's own, so this catches an "exit" that is really the route.
+fn route_dir(g: &Graph, ids: &[usize], k: usize, ahead: bool) -> Option<V> {
+    let a = g.pos[ids[k]];
+    let mut steps = (0..EXIT_WALK_STEPS).map(|j| if ahead { k.checked_add(j + 1).filter(|&i| i < ids.len()) } else { k.checked_sub(j + 1) });
+    let b = steps.find_map(|i| i.map(|i| g.pos[ids[i]]).filter(|&b| dist(a, b) >= MIN_EXIT_M))?;
+    let d = dist(a, b);
+    Some([(b[0] - a[0]) / d, (b[1] - a[1]) / d])
+}
+
 fn finish(g: &Graph, ids: Vec<usize>, length_m: f32) -> Stage {
     let line = ids.iter().map(|&i| g.pos[i]).collect();
-    let mut exits = Vec::new();
+    let on_route: HashSet<usize> = ids.iter().copied().collect();
+    let (mut exits, mut ends) = (Vec::new(), Vec::new());
     for k in 1..ids.len().saturating_sub(1) {
         let n = ids[k];
         if g.adj[n].len() <= 2 {
             continue;
         }
         for &m in &g.adj[n] {
-            if m == ids[k - 1] || m == ids[k + 1] {
+            if on_route.contains(&m) {
                 continue;
             }
             let a = g.pos[n];
-            let Some(b) = reach(g, n, m) else { continue };
+            let Some(b) = reach(g, &on_route, n, m) else { continue };
             let d = dist(a, b);
             let dir = [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
-            let twin = |e: &Exit| dist(e.at, a) < SAME_EXIT_M && e.dir[0] * dir[0] + e.dir[1] * dir[1] > SAME_EXIT_DOT;
-            if !exits.iter().any(twin) {
+            if [route_dir(g, &ids, k, false), route_dir(g, &ids, k, true)].iter().flatten().any(|r| r[0] * dir[0] + r[1] * dir[1] > SAME_EXIT_DOT) {
+                continue;
+            }
+            let twin = |(e, end): (&Exit, &V)| dist(*end, b) < MIN_EXIT_M || (dist(e.at, a) < SAME_EXIT_M && e.dir[0] * dir[0] + e.dir[1] * dir[1] > SAME_EXIT_DOT);
+            if !exits.iter().zip(&ends).any(twin) {
                 exits.push(Exit { at: a, dir });
+                ends.push(b);
             }
         }
     }
@@ -205,10 +267,21 @@ fn finish(g: &Graph, ids: Vec<usize>, length_m: f32) -> Stage {
 }
 
 /// How far along the route (as a sample index) the car is: the nearest sample within `window` of the last one, never going back.
+/// A car that left the route (a reset, a wrong turn) and rejoins it further on is picked up there.
 pub fn progress(line: &[V], from: usize, window: usize, p: V) -> usize {
     let hi = (from + window).min(line.len().saturating_sub(1));
-    (from..=hi).min_by(|&a, &b| dist(line[a], p).total_cmp(&dist(line[b], p))).unwrap_or(from)
+    let near = (from..=hi).min_by(|&a, &b| dist(line[a], p).total_cmp(&dist(line[b], p))).unwrap_or(from);
+    if line.get(near).is_some_and(|&q| dist(q, p) <= REJOIN_M) {
+        return near;
+    }
+    match (hi..line.len()).find(|&i| dist(line[i], p) <= REJOIN_M) {
+        Some(i) => progress(line, i, window, p),
+        None => near,
+    }
 }
+
+/// How close to the route a car off its expected stretch must come to be picked up again; well under the gap the route keeps from itself, so it can't latch onto the wrong part.
+const REJOIN_M: f32 = 7.0;
 
 #[cfg(test)]
 mod tests {
@@ -234,10 +307,13 @@ mod tests {
     #[test]
     fn route_has_the_asked_length_and_never_returns_near_itself() {
         let (pos, adj) = lattice(40, 10.0);
-        let g = Graph { pos: &pos, adj: &adj };
+        let g = Graph { pos: &pos, adj: &adj, height: &[] };
         let mut rng = Rng::new(7);
         let s = build(&g, 20 * 40 + 20, None, 300.0, 15.0, 60.0, &mut rng).expect("a route exists");
-        assert!((s.length_m - 300.0).abs() < 1.0, "length {}", s.length_m);
+        assert!(s.length_m >= 300.0 && s.length_m < 300.0 + FINISH_SEARCH_M, "length {}", s.length_m);
+        let n = s.line.len();
+        let back = &s.line[n - 4..];
+        assert!(back.iter().all(|p| p[0] == back[0][0]) || back.iter().all(|p| p[1] == back[0][1]), "the finish sits on a straight: {back:?}");
         for (i, a) in s.line.iter().enumerate() {
             for b in s.line.iter().skip(i + 1) {
                 let along = s.line.iter().position(|p| p == b).unwrap() as f32 * 10.0;
@@ -251,7 +327,7 @@ mod tests {
     #[test]
     fn untaken_junction_roads_become_exits_pointing_away_from_the_route() {
         let (pos, adj) = lattice(30, 10.0);
-        let g = Graph { pos: &pos, adj: &adj };
+        let g = Graph { pos: &pos, adj: &adj, height: &[] };
         let mut rng = Rng::new(3);
         let s = build(&g, 15 * 30 + 15, None, 250.0, 15.0, 60.0, &mut rng).unwrap();
         assert!(!s.exits.is_empty(), "a lattice route passes junctions");
@@ -260,6 +336,53 @@ mod tests {
             let ahead = [e.at[0] + e.dir[0] * 10.0, e.at[1] + e.dir[1] * 10.0];
             assert!(!s.line.iter().any(|p| dist(*p, ahead) < 1.0), "the exit road isn't the route (sample {i})");
         }
+    }
+
+    #[test]
+    fn a_second_chain_along_the_road_the_route_came_in_on_is_not_an_exit() {
+        // The route runs along x; at its middle sample a side road leaves along z and another chain doubles back alongside the incoming road.
+        let mut pos: Vec<V> = (0..21).map(|i| [i as f32 * 2.0, 0.0]).collect();
+        let mut adj: Vec<Vec<usize>> = (0..21usize).map(|i| [i.checked_sub(1), (i < 20).then_some(i + 1)].into_iter().flatten().collect()).collect();
+        let chain = |pts: Vec<V>, pos: &mut Vec<V>, adj: &mut Vec<Vec<usize>>| {
+            let mut prev = 10;
+            for p in pts {
+                pos.push(p);
+                adj.push(vec![prev]);
+                let i = pos.len() - 1;
+                adj[prev].push(i);
+                prev = i;
+            }
+        };
+        chain((1..6).map(|j| [20.0, j as f32 * 2.0]).collect(), &mut pos, &mut adj);
+        chain((1..6).map(|j| [20.0 - j as f32 * 2.0, 0.5]).collect(), &mut pos, &mut adj);
+        let g = Graph { pos: &pos, adj: &adj, height: &[] };
+        let s = finish(&g, (0..21).collect(), 40.0);
+        assert_eq!(s.exits.len(), 1, "{:?}", s.exits);
+        assert!(s.exits[0].dir[1] > 0.9, "the side road is the only exit");
+    }
+
+    #[test]
+    fn a_side_road_joining_a_main_road_gets_the_tape_and_the_main_road_does_not() {
+        // Three chains meet at (20, 0): the main road in (A) and out (B) along x, and a side road (C) along z.
+        // Like the level's graph, every sample of another chain within 4 m is linked.
+        let a: Vec<V> = (0..=10).map(|i| [i as f32 * 2.0, 0.0]).collect();
+        let b: Vec<V> = (0..=10).map(|i| [20.5 + i as f32 * 2.0, 0.0]).collect();
+        let c: Vec<V> = (0..=10).map(|i| [20.0, 0.5 + i as f32 * 2.0]).collect();
+        let pos: Vec<V> = [a, b, c].concat();
+        let chain = |i: usize| i / 11;
+        let mut adj = vec![Vec::new(); pos.len()];
+        for i in 0..pos.len() {
+            for j in 0..pos.len() {
+                let along = chain(i) == chain(j) && i.abs_diff(j) == 1;
+                if i != j && (along || (chain(i) != chain(j) && dist(pos[i], pos[j]) <= 4.0)) {
+                    adj[i].push(j);
+                }
+            }
+        }
+        let g = Graph { pos: &pos, adj: &adj, height: &[] };
+        let s = finish(&g, (0..22).collect(), 41.0);
+        assert_eq!(s.exits.len(), 1, "{:?}", s.exits);
+        assert!(s.exits[0].dir[1] > 0.9, "the tape goes on the side road: {:?}", s.exits[0]);
     }
 
     #[test]
@@ -274,9 +397,16 @@ mod tests {
     #[test]
     fn impossible_length_gives_none() {
         let (pos, adj) = lattice(3, 10.0);
-        let g = Graph { pos: &pos, adj: &adj };
+        let g = Graph { pos: &pos, adj: &adj, height: &[] };
         let mut rng = Rng::new(1);
         assert!(build(&g, 4, None, 5000.0, 15.0, 60.0, &mut rng).is_none());
+    }
+
+    #[test]
+    fn a_car_rejoining_the_route_far_ahead_is_picked_up_there() {
+        let line: Vec<V> = (0..200).map(|i| [i as f32 * 2.0, 0.0]).collect();
+        assert_eq!(progress(&line, 10, 20, [300.0, 3.0]), 150);
+        assert_eq!(progress(&line, 10, 20, [300.0, 50.0]), 10 + line[10..=30].iter().enumerate().min_by(|a, b| dist(*a.1, [300.0, 50.0]).total_cmp(&dist(*b.1, [300.0, 50.0]))).unwrap().0, "far off the route it stays in its window");
     }
 
     #[test]
@@ -286,5 +416,23 @@ mod tests {
         assert_eq!(a, 4);
         let b = progress(&line, a, 5, [10.0, 0.0]);
         assert!(b >= a);
+    }
+
+    #[test]
+    fn a_start_counts_as_straight_only_off_junctions_on_a_flat_straight() {
+        let line = |pts: Vec<V>| {
+            let adj: Vec<Vec<usize>> = (0..pts.len()).map(|i| [i.checked_sub(1), (i + 1 < pts.len()).then_some(i + 1)].into_iter().flatten().collect()).collect();
+            (pts, adj)
+        };
+        let stage = |n: usize| Stage { ids: (0..n).collect(), length_m: 0.0, line: vec![], exits: vec![] };
+        let (pos, adj) = line((0..40).map(|i| [i as f32 * 2.0, 0.0]).collect());
+        assert!(starts_straight(&Graph { pos: &pos, adj: &adj, height: &[] }, &stage(40)));
+        let rising: Vec<f32> = (0..40).map(|i| i as f32 * 0.2).collect();
+        assert!(!starts_straight(&Graph { pos: &pos, adj: &adj, height: &rising }, &stage(40)));
+        let (pos, adj) = line((0..40).map(|i| { let a = i as f32 * 0.05; [a.sin() * 40.0, a.cos() * 40.0] }).collect());
+        assert!(!starts_straight(&Graph { pos: &pos, adj: &adj, height: &[] }, &stage(40)));
+        let (pos, mut adj) = line((0..40).map(|i| [i as f32 * 2.0, 0.0]).collect());
+        adj[0].extend([38, 39]);
+        assert!(!starts_straight(&Graph { pos: &pos, adj: &adj, height: &[] }, &stage(40)), "a junction");
     }
 }

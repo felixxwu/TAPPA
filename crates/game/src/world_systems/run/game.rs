@@ -5,19 +5,24 @@ use super::{Params, Phase, Reason, Run, REPAIR};
 use crate::fitting;
 use crate::pages::common::Entry;
 use crate::pages::run::RunPage;
-use crate::world_systems::deliveries;
+use crate::world_systems::roads;
 use crate::Game;
 use config::Value as Cv;
 use serde_json::{json, Value};
 
 const DT: f64 = 1.0 / 60.0;
 const STATS_KEY: &str = "run_stats";
+/// Profile settings: the perks bought, and the permanent level of each upgrade card.
+const PERKS_KEY: &str = "run_perks";
+const LEVELS_KEY: &str = "run_part_levels";
 /// Tries at finding a start whose roads allow a route of the asked length.
 const START_TRIES: usize = 60;
 /// Route samples ahead of the start the car's heading is read from.
 const HEADING_LOOKAHEAD: usize = 4;
-/// How far the tape hangs above the ground.
-const TAPE_RISE_M: f32 = 1.0;
+/// How much of the tape's width the crowd behind it spreads over.
+const CROWD_SPREAD: f64 = 0.7;
+/// How high a coin's centre floats over the road.
+const COIN_LIFT_M: f32 = 1.0;
 const SEED_MIX: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// Which screen the run menus show.
@@ -27,6 +32,7 @@ pub enum Screen {
     Main,
     Cars,
     Shop,
+    Workshop,
     Stats,
     /// A stage is on: no screen.
     Stage,
@@ -68,13 +74,110 @@ fn time_text(s: f64) -> String {
 
 /// The delta readout: "-1.2" ahead of the target pace, "+3.4" behind.
 pub fn delta_text(delta_s: f64) -> String {
-    format!("{}{:.1}s", if delta_s <= 0.0 { "-" } else { "+" }, delta_s.abs())
+    format!("Target time: {}{:.2}s", if delta_s <= 0.0 { "-" } else { "+" }, delta_s.abs())
 }
 
-/// The stage's tapes as pairs of 3D ground points, a metre up from the ground.
+/// The stage's tapes as pairs of 3D ground points.
 pub fn tape_points(g: &Game) -> Vec<[[f32; 3]; 2]> {
-    let at = |p: [f32; 2]| [p[0], g.ground_height(p[0] as f64, p[1] as f64) as f32 + TAPE_RISE_M, p[1]];
+    let at = |p: [f32; 2]| [p[0], g.ground_height(p[0] as f64, p[1] as f64) as f32, p[1]];
     g.systems.run_tapes.iter().map(|t| [at(t.a), at(t.b)]).collect()
+}
+
+/// The profile setting that hides the racing line when false.
+pub const RACING_LINE_KEY: &str = "racing_line";
+/// How far the line is drawn: seen almost edge-on from the driver's seat, it is under a few pixels past this.
+const LINE_AHEAD_M: f32 = 150.0;
+const LINE_LIFT_M: f32 = 0.08;
+/// Longest piece of the ribbon, so it follows the ground.
+const LINE_PIECE_M: f32 = 1.5;
+/// Route samples the line's start moves in steps of, so it isn't rebuilt every tick.
+const LINE_STEP: usize = 8;
+
+/// Whether the racing line is drawn on the road (on unless switched off).
+pub fn racing_line_on(g: &Game) -> bool {
+    g.profile.get_setting(RACING_LINE_KEY).and_then(Value::as_bool).unwrap_or(true)
+}
+
+/// The drawn racing line from just behind the car onwards, as points above the ground, each marked when the car is too fast for it and must be braking; empty outside a stage or when switched off.
+pub fn racing_line_points(g: &Game) -> Vec<([f32; 3], bool)> {
+    let Some(r) = g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving) && racing_line_on(g)) else { return Vec::new() };
+    let from = (r.progress / LINE_STEP).saturating_sub(1) * LINE_STEP;
+    let at = |p: [f32; 2]| [p[0], g.ground_height(p[0] as f64, p[1] as f64) as f32 + LINE_LIFT_M, p[1]];
+    let v = g.car.vehicle.linear_velocity;
+    let speed = v.x.hypot(v.z) as f64;
+    let (mut out, mut length) = (Vec::new(), 0.0);
+    for (i, w) in r.shown_line.windows(2).enumerate().skip(from) {
+        let d = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+        let pieces = (d / LINE_PIECE_M).ceil() as usize;
+        for k in 0..pieces {
+            let f = k as f32 / pieces as f32;
+            let limit = r.brake_limit.get(i..i + 2).map_or(f64::MAX, |l| l[0] + (l[1] - l[0]) * f as f64);
+            out.push((at([w[0][0] + (w[1][0] - w[0][0]) * f, w[0][1] + (w[1][1] - w[0][1]) * f]), speed > limit));
+        }
+        length += d;
+        if length > LINE_AHEAD_M {
+            break;
+        }
+    }
+    out
+}
+
+/// The stage's coins still standing, floating above the road.
+pub fn coin_points(g: &Game) -> Vec<[f32; 3]> {
+    let Some(r) = g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving)) else { return Vec::new() };
+    r.coins.iter().map(|p| [p[0], g.ground_height(p[0] as f64, p[1] as f64) as f32 + COIN_LIFT_M, p[1]]).collect()
+}
+
+/// The catalogue id of the car the ghost shows, while a stage is on.
+pub fn ghost_car(g: &Game) -> Option<&str> {
+    g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving) && !r.ghost_car.is_empty()).map(|r| r.ghost_car.as_str())
+}
+
+/// The tyre grip multiplier of the road at `p` (tarmac, gravel and snow), as the player's car gets it: see `Game::set_snow`.
+fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
+    static DRY: std::sync::OnceLock<config::Config> = std::sync::OnceLock::new();
+    let dry = DRY.get_or_init(config::Config::defaults);
+    let (x, z) = (p[0] as f64, p[1] as f64);
+    let snow = g.streamer.as_ref().map_or(0.0, |s| s.terrain.snow_at(x, z));
+    let surface = g.surface.as_ref().map_or([1.0, 0.0], |s| s.surface_at(x, z));
+    let mix = |name: &str, snowed: &str| dry.f64(name) + (g.config.f64(snowed) - dry.f64(name)) * snow;
+    engine_sim::tire::surface_blend(mix("grass_grip", "snow_grass_grip"), mix("gravel_grip", "snow_gravel_grip"), mix("tarmac_grip", "snow_tarmac_grip"), surface) as f32
+}
+
+/// Half the time either side the pace's speed and turn are measured over.
+const GHOST_SAMPLE_S: f64 = 0.25;
+
+/// What the target pace's ghost car is doing, and the stage clock it is read at; `None` outside a stage.
+pub fn ghost_motion(g: &Game) -> Option<(f64, super::ghost::Motion)> {
+    let r = g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))?;
+    let at = |s: f64| super::target::at_time(&r.ghost_line, &r.pace, s);
+    let t = r.elapsed_s;
+    let (here, dir) = at(t)?;
+    let (a, da) = at(t - GHOST_SAMPLE_S)?;
+    let (b, db) = at(t + GHOST_SAMPLE_S)?;
+    let yaw = |d: [f32; 2]| (-d[0]).atan2(-d[1]);
+    let turned = (yaw(db) - yaw(da) + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    let h = GHOST_SAMPLE_S as f32;
+    let (v0, v1) = ((here[0] - a[0]).hypot(here[1] - a[1]) / h, (b[0] - here[0]).hypot(b[1] - here[1]) / h);
+    let surface = g.surface.as_ref().map_or([1.0, 0.0], |s| s.surface_at(here[0] as f64, here[1] as f64));
+    let c = &g.config;
+    let slip = engine_sim::tire::surface_blend(c.f64("grass_slip_peak"), c.f64("gravel_slip_peak"), c.f64("tarmac_slip_peak"), surface);
+    let motion = super::ghost::Motion {
+        at: here,
+        yaw: yaw(dir),
+        yaw_rate: turned / (2.0 * h),
+        speed: (v0 + v1) * 0.5,
+        accel: (v1 - v0) / h,
+        grip: r.ghost_grip as f32 * road_grip(g, here),
+        max_drift: physics::car::peak_grip_angle(slip) as f32,
+    };
+    Some((t, motion))
+}
+
+/// The ghost's suspension and lean tuning (`run_ghost_*`).
+pub fn ghost_tune(g: &Game) -> super::ghost::Tune {
+    let f = |k: &str| g.config.f64(k) as f32;
+    super::ghost::Tune { spring_hz: f("run_ghost_spring_hz"), damping: f("run_ghost_damping"), roll_per_g: f("run_ghost_roll_deg_per_g").to_radians(), pitch_per_g: f("run_ghost_pitch_deg_per_g").to_radians() }
 }
 
 impl Game {
@@ -86,11 +189,52 @@ impl Game {
         self.profile.set_setting(STATS_KEY, s.to_json(), 0.0);
     }
 
+    /// Whether perk `id` is bought.
+    pub fn run_has_perk(&self, id: &str) -> bool {
+        self.profile.get_setting(PERKS_KEY).and_then(|v| v.get(id)).and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    /// The permanent level of upgrade card `key` (0 until one is bought): each card of it starts that much stronger.
+    pub fn run_part_level(&self, key: &str) -> i64 {
+        self.profile.get_setting(LEVELS_KEY).and_then(|v| v.get(key)).and_then(Value::as_i64).unwrap_or(0)
+    }
+
+    fn set_map_setting(&mut self, setting: &str, key: &str, v: Value) {
+        let mut m = self.profile.get_setting(setting).cloned().filter(Value::is_object).unwrap_or_else(|| json!({}));
+        m[key] = v;
+        self.profile.set_setting(setting, m, 0.0);
+    }
+
+    /// What the next level of card `key` costs, or `None` at the top level.
+    fn level_price(&self, key: &str) -> Option<i64> {
+        let c = &self.config;
+        let at = self.run_part_level(key);
+        (at < c.f64("run_level_max") as i64).then(|| (c.f64("run_level_price_base") * c.f64("run_level_price_growth").powi(at as i32)).round() as i64)
+    }
+
+    /// Every card a run can offer in any car, for the workshop's level list.
+    fn workshop_cards(&self) -> Vec<String> {
+        let mut keys: Vec<String> = Vec::new();
+        for id in self.catalogue_ids() {
+            for p in fitting::parts_for(&self.catalogue, &id) {
+                if let Some(k) = p.get("id").and_then(Value::as_str).filter(|k| !k.starts_with("tire:") && !k.starts_with("drivetrain:")) {
+                    if !keys.iter().any(|x| x == k) {
+                        keys.push(k.to_string());
+                    }
+                }
+            }
+        }
+        keys
+    }
+
     fn run_bump(&mut self) {
         self.systems.run_rev += 1;
     }
 
     fn run_seed(&self) -> u64 {
+        if let Some(fixed) = self.systems.run_seed {
+            return fixed;
+        }
         let s = self.run_stats();
         (self.tick_no as u64).wrapping_mul(SEED_MIX) ^ (s.runs as u64).wrapping_mul(SEED_MIX).rotate_left(17) ^ (self.profile.money as u64).rotate_left(5) ^ s.earned as u64
     }
@@ -157,7 +301,6 @@ impl Game {
         self.systems.forced_weather.clear();
         self.systems.run_screen = Screen::Main;
         self.systems.knocked = 0;
-        self.systems.run_knocked = 0;
         if was_run || self.systems.run_scenic.is_none() {
             self.run_scenic();
         }
@@ -199,7 +342,7 @@ impl Game {
             return false;
         }
         let class = self.car_class(id);
-        let params = Params::from_config(&self.config);
+        let params = Params::from_config(&self.config).with_perks(&self.config, |p| self.run_has_perk(p));
         let mut stats = self.run_stats();
         stats.runs += 1;
         self.save_stats(&stats);
@@ -234,7 +377,7 @@ impl Game {
     fn run_place_stage(&mut self, run: &mut Run) -> bool {
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return false };
         let roads = &terrain.bake.roads;
-        let adj = self.systems.graph.get_or_insert_with(|| deliveries::graph(roads)).clone();
+        let adj = self.systems.graph.get_or_insert_with(|| roads::graph(roads)).clone();
         let pos: Vec<[f32; 2]> = roads.sx.iter().zip(&roads.sz).map(|(x, z)| [*x, *z]).collect();
         let starts: Vec<usize> = self.run_points().iter().map(|p| roads.nearest_sample(p[0] as f64, p[1] as f64)).collect();
         if starts.is_empty() || pos.len() < 2 {
@@ -242,41 +385,125 @@ impl Game {
         }
         let target = run.params.stage_m(run.k) as f32;
         let (clear, tail) = (run.params.clear_m, run.params.tail_m);
-        let g = Graph { pos: &pos, adj: &adj };
+        let height: Vec<f32> = pos.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
+        let g = Graph { pos: &pos, adj: &adj, height: &height };
         let mut found = None;
         for _ in 0..START_TRIES {
-            let s = starts[run.rng().below(starts.len())];
-            if let Some(st) = stage::build(&g, s, None, target, clear, tail, run.rng()) {
+            // Most stages start anywhere on the roads, on a straight; some from a rally's own start or finish.
+            let anywhere = run.rng().below(4) != 0;
+            let s = if anywhere { run.rng().below(pos.len()) } else { starts[run.rng().below(starts.len())] };
+            if let Some(st) = stage::build(&g, s, None, target, clear, tail, run.rng()).filter(|st| !anywhere || stage::starts_straight(&g, st)) {
                 found = Some(st);
                 break;
             }
         }
-        let Some(stage) = found else { return false };
+        let Some(stage) = found else {
+            eprintln!("rally run: no {target} m stage found in {START_TRIES} tries");
+            return false;
+        };
         let a = stage.line[0];
         let b = stage.line[HEADING_LOOKAHEAD.min(stage.line.len() - 1)];
         self.place_car_facing([a[0] as f64, a[1] as f64], [b[0] - a[0], b[1] - a[1]]);
         self.systems.stunt_base = self.systems.stunts.earned;
-        self.systems.run_knocked = 0;
+        // Each stage starts with straight wheels, fresh dampers and a cool engine; only lost HP carries over.
+        self.car.damage.reset_wheel_toe();
+        self.car.damage.damper_wear = [0.0; 4];
+        self.car.damage.engine_temp = 0.0;
+        let h: Vec<f32> = stage.ids.iter().map(|&i| height[i]).collect();
+        let (ghost, mut car) = self.run_reference(run.class, run.params.weather_for(run.k));
+        let effort = run.params.effort(run.k);
+        car.grip *= effort;
+        car.power_w *= effort;
+        let c = &self.config;
+        let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 };
+        let widths: Vec<f32> = stage.ids.iter().map(|&i| roads.sw.get(i).copied().unwrap_or(0.0)).collect();
+        let raced = super::target::racing_line(&stage.line, &widths, line);
+        run.shown_line = super::target::racing_line(&stage.line, &widths, super::target::Line { margin_m: c.f64("run_draw_line_margin_m") as f32, ..line });
+        let grip: Vec<f32> = raced.iter().map(|&p| road_grip(self, p)).collect();
+        let pace = super::target::times(&raced, &h, &grip, &car);
+        run.brake_limit = match config::Catalogue::by_id(&self.catalogue.cars, &run.car) {
+            Some(spec) => {
+                let mut own = self.sim_car(spec, run.params.weather_for(run.k)).1;
+                own.grip *= self.config.f64("run_draw_brake_grip");
+                super::target::limits(&run.shown_line, &h, &run.shown_line.iter().map(|&p| road_grip(self, p)).collect::<Vec<_>>(), &own)
+            }
+            None => Vec::new(),
+        };
+        run.ghost_car = ghost;
+        run.ghost_line = raced;
+        run.ghost_grip = car.grip;
         self.set_tapes(&stage);
         self.systems.forced_weather = run.params.weather_for(run.k).to_string();
-        run.begin_stage(stage);
+        run.begin_stage(stage, pace);
         true
+    }
+
+    /// The car that sets class `class`'s pace: the middle one by price, stock, with `weather`'s grip.
+    fn run_reference(&self, class: i64, weather: &str) -> (String, super::target::Car) {
+        let c = &self.config;
+        let mut cars: Vec<&Cv> = self.catalogue.cars.iter().filter(|s| s.get("id").and_then(Cv::as_str).is_some_and(|id| self.car_class(id) == class)).collect();
+        cars.sort_by_key(|s| s.get("price").and_then(Cv::as_i64).unwrap_or(0));
+        let weather_mult = self.catalogue.weather.iter().find(|w| w.get("id").and_then(Cv::as_str) == Some(weather)).and_then(|w| w.get("grip_mult")).and_then(Cv::as_str).map_or(1.0, |k| c.f64(k));
+        let Some(spec) = cars.get(cars.len() / 2) else {
+            return (String::new(), super::target::Car { mass_kg: 1200.0, power_w: 80_000.0, drag: 0.4, grip: c.f64("run_sim_grip") * weather_mult, driven: 0.5, top_mps: 50.0 });
+        };
+        self.sim_car(spec, weather)
+    }
+
+    /// Car `spec` as the speed profile sees it, with `weather`'s grip, and its id.
+    fn sim_car(&self, spec: &Cv, weather: &str) -> (String, super::target::Car) {
+        let c = &self.config;
+        let f = |s: &Cv, k: &str, or: f64| s.get(k).and_then(Cv::as_f64).unwrap_or(or);
+        let weather_mult = self.catalogue.weather.iter().find(|w| w.get("id").and_then(Cv::as_str) == Some(weather)).and_then(|w| w.get("grip_mult")).and_then(Cv::as_str).map_or(1.0, |k| c.f64(k));
+        let id = spec.get("id").and_then(Cv::as_str).unwrap_or("").to_string();
+        let engine = spec.get("engine").and_then(Cv::as_str).and_then(|e| config::Catalogue::by_id(&self.catalogue.engines, e));
+        let torque = engine.map_or(150.0, |e| f(e, "peak_torque", 150.0));
+        let redline = engine.map_or(6000.0, |e| f(e, "redline_rpm", 6000.0));
+        let awd = spec.get("drive_mode").and_then(Cv::as_i64) == Some(1);
+        let car = super::target::Car {
+            mass_kg: f(spec, "mass", 1200.0),
+            power_w: torque * redline * std::f64::consts::TAU / 60.0 * c.f64("run_sim_power_frac"),
+            drag: c.f64("half_air_density") * f(spec, "cd", c.f64("default_cd")) * f(spec, "frontal_area", 2.0),
+            grip: f(spec, "tire_compound", 1.0) * c.f64("run_sim_grip") * weather_mult,
+            driven: if awd { 1.0 } else { f(spec, "weight_front", 0.5).clamp(0.3, 0.7) },
+            top_mps: c.f64("run_sim_top_mps"),
+        };
+        (id, car)
     }
 
     /// Tape across every road the route leaves untaken, with a crowd behind each; the crowd is the level's extra spectator groups.
     fn set_tapes(&mut self, stage: &stage::Stage) {
         let c = &self.config;
         let tapes = stage::tapes(&stage.exits, c.f64("run_tape_offset_m") as f32, c.f64("run_tape_half_m") as f32, c.f64("run_tape_crowd_behind_m") as f32);
-        let groups = tapes.iter().map(|t| crate::spectators::GroupDef { x: t.crowd[0] as f64, z: t.crowd[1] as f64, r: crate::world_systems::rallies::CROWD_R, n: crate::world_systems::rallies::CROWD_N }).collect();
+        let r = c.f64("run_tape_half_m") * CROWD_SPREAD;
+        let mut groups = self.show_lines(&self.stage_lines(stage));
+        groups.extend(tapes.iter().map(|t| crate::spectators::GroupDef { x: t.crowd[0] as f64, z: t.crowd[1] as f64, r, n: crate::world_systems::rallies::CROWD_N, on_road: true }));
         self.systems.run_tapes = tapes;
         if let Some(s) = self.spectators.as_mut() {
             s.set_extra(groups, &mut self.world);
         }
     }
 
-    /// The tape and crowd of the stage are gone.
+    /// A start line where the stage starts and one where it finishes, each facing along the route.
+    fn stage_lines(&self, stage: &stage::Stage) -> Vec<(i64, f64, f64, f64)> {
+        let Some(level) = self.level.as_ref() else { return Vec::new() };
+        let seeds: Vec<i64> = level.lines.iter().map(|l| l.0).collect();
+        let n = stage.line.len();
+        let at = |i: usize, j: usize, end: &str| {
+            let (a, b) = (stage.line[i], stage.line[j]);
+            let seed = crate::world_systems::rallies::variant_for(&format!("{:?}", stage.line[0]), end, &seeds)?;
+            Some((seed, a[0] as f64, a[1] as f64, ((a[0] - b[0]) as f64).atan2((a[1] - b[1]) as f64)))
+        };
+        if n < 2 {
+            return Vec::new();
+        }
+        [at(0, HEADING_LOOKAHEAD.min(n - 1), "start"), at(n - 1, n - 1 - HEADING_LOOKAHEAD.min(n - 1), "finish")].into_iter().flatten().collect()
+    }
+
+    /// The tape, lines and crowds of the stage are gone.
     fn clear_tapes(&mut self) {
         self.systems.run_tapes.clear();
+        self.show_lines(&[]);
         if let Some(s) = self.spectators.as_mut() {
             s.set_extra(vec![], &mut self.world);
         }
@@ -293,15 +520,14 @@ impl Game {
             .collect()
     }
 
-    /// One game tick of the run: clock, progress, penalties, and the end of a stage.
+    /// One game tick of the run: clock, progress, and the end of a stage.
     pub(crate) fn tick_run(&mut self) {
         let Some(mut run) = self.systems.run.take() else { return };
-        let hits = std::mem::take(&mut self.systems.run_knocked);
         let t = self.car.vehicle.transform.origin;
         let stunts = self.systems.stunts.earned - self.systems.stunt_base;
         let wrecked = self.systems.wrecked;
         let was = run.phase;
-        if run.tick(DT, [t.x, t.z], wrecked, hits, stunts) && run.phase != was {
+        if run.tick(DT, [t.x, t.z], wrecked, stunts) && run.phase != was {
             self.run_phase_changed(&mut run);
         }
         self.systems.run = Some(run);
@@ -310,7 +536,7 @@ impl Game {
     fn run_phase_changed(&mut self, run: &mut Run) {
         match run.phase {
             Phase::Cleared => {
-                self.profile.money += run.pay.stage + run.pay.fast;
+                self.profile.money += run.pay.stage + run.pay.fast + run.pay.coins;
                 self.systems.run_screen = Screen::Cleared;
                 self.run_bump();
             }
@@ -336,7 +562,7 @@ impl Game {
     /// The current screen's model; `None` while a stage is on.
     pub fn run_page(&self) -> Option<RunPage> {
         let owned = self.owned_ids();
-        let mut page = RunPage::default();
+        let mut page = RunPage { id: format!("{:?}", self.systems.run_screen), ..Default::default() };
         match self.systems.run_screen {
             Screen::Stage => return None,
             Screen::Main => {
@@ -346,6 +572,7 @@ impl Game {
                 page.entries = vec![
                     Entry::new("start", "New run").icon("new_run").desc("Pick a car and drive the stages"),
                     Entry::new("shop", "Car shop").icon("shop").desc("Buy a car to open its class"),
+                    Entry::new("workshop", "Workshop").icon("tune").desc("Perks and stronger upgrade cards"),
                     Entry::new("stats", "Stats").icon("stats"),
                     Entry::new("settings", "Settings").icon("settings"),
                 ];
@@ -359,20 +586,42 @@ impl Game {
             Screen::Shop => {
                 page.title = "Car shop".into();
                 page.header = vec![money(self.profile.money)];
-                page.entries = self
-                    .catalogue_ids()
+                let mut cars = self.catalogue_ids();
+                cars.sort_by_key(|id| (self.car_class(id), self.car_price(id)));
+                page.entries = cars
                     .iter()
-                    .filter(|id| !owned.contains(id))
                     .map(|id| {
                         let price = self.car_price(id);
+                        let mine = owned.contains(id);
                         let mut e = Entry::new(&format!("buy:{id}"), &self.car_name(id)).sub(&format!("Class {}", self.car_class(id))).car(id);
-                        e.extra = money(price);
-                        e.greyed = price > self.profile.money;
+                        e.extra = if mine { "Owned".into() } else { money(price) };
+                        e.greyed = !mine && price > self.profile.money;
                         e
                     })
                     .collect();
-                if page.entries.is_empty() {
-                    page.entries = vec![Entry::new("back", "Everything owned").icon("generic")];
+                page.back_key = Some("back".into());
+            }
+            Screen::Workshop => {
+                page.title = "Workshop".into();
+                page.header = vec![money(self.profile.money), "Bought for good: every run after has them".into()];
+                let price = self.config.f64("run_perk_price") as i64;
+                page.entries = super::PERKS
+                    .iter()
+                    .map(|(id, name, blurb)| {
+                        let mut e = Entry::new(&format!("perk:{id}"), name).icon("parts").desc(blurb);
+                        let mine = self.run_has_perk(id);
+                        e.extra = if mine { "Owned".into() } else { money(price) };
+                        e.greyed = !mine && price > self.profile.money;
+                        e
+                    })
+                    .collect();
+                for k in self.workshop_cards() {
+                    let (label, blurb) = fitting::part_label(&self.catalogue, &k);
+                    let mut e = Entry::new(&format!("level:{k}"), &label).icon(&fitting::part_icon(&self.catalogue, &k)).desc(&blurb).sub(&format!("Level {}", self.run_part_level(&k)));
+                    let p = self.level_price(&k);
+                    e.extra = p.map_or("Top level".into(), money);
+                    e.greyed = p.is_none_or(|p| p > self.profile.money);
+                    page.entries.push(e);
                 }
                 page.back_key = Some("back".into());
             }
@@ -386,7 +635,7 @@ impl Game {
             Screen::Cleared => {
                 let run = self.systems.run.as_ref()?;
                 page.title = format!("Stage {} cleared", run.k + 1);
-                page.header = vec![format!("Time {}   Target {}", time_text(run.time_s()), time_text(run.target_s)), format!("Stage {}  Fast {}  Stunts {}", money(run.pay.stage), money(run.pay.fast), money(run.pay.stunts)), format!("Purse {}", money(self.profile.money))];
+                page.header = vec![format!("Time {}   Target {}", time_text(run.elapsed_s), time_text(run.target_s)), format!("Stage {}  Fast {}  Coins {}  Stunts {}", money(run.pay.stage), money(run.pay.fast), money(run.pay.coins), money(run.pay.stunts)), format!("Purse {}", money(self.profile.money))];
                 page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
             }
             Screen::Draft => {
@@ -398,13 +647,13 @@ impl Game {
                     .iter()
                     .map(|k| {
                         if k == REPAIR {
-                            let pct = (run.params.repair_frac(run.k) * 100.0).round() as i64;
-                            Entry::new(k, "Repair").icon("reset_road").desc(&format!("Restore {pct}% of the car's health"))
+                            Entry::new(k, "Repair").icon("reset_road").desc("Fully repair the car")
                         } else {
                             let (label, blurb) = fitting::part_label(&self.catalogue, k);
                             let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&blurb);
-                            if run.held(k) > 0 {
-                                e.extra = format!("Level {} -> {}", run.held(k), run.held(k) + 1);
+                            let at = run.held(k) + self.run_part_level(k);
+                            if at > 0 {
+                                e.extra = format!("Level {} -> {}", at, at + 1);
                             }
                             e
                         }
@@ -434,7 +683,13 @@ impl Game {
             (Screen::Main, "start") => self.run_goto(Screen::Cars),
             (Screen::Main, "shop") => self.run_goto(Screen::Shop),
             (Screen::Main, "stats") => self.run_goto(Screen::Stats),
-            (Screen::Cars | Screen::Shop | Screen::Stats, "back") => self.run_goto(Screen::Main),
+            (Screen::Main, "workshop") => self.run_goto(Screen::Workshop),
+            (Screen::Cars | Screen::Shop | Screen::Workshop | Screen::Stats, "back") => self.run_goto(Screen::Main),
+            (Screen::Workshop, k) => {
+                let k = k.to_string();
+                self.run_workshop_buy(&k);
+                self.run_bump();
+            }
             (Screen::Cars, k) => {
                 if let Some(id) = k.strip_prefix("car:") {
                     let id = id.to_string();
@@ -458,6 +713,23 @@ impl Game {
                 self.run_go_main();
             }
             _ => {}
+        }
+    }
+
+    /// Buys perk `perk:<id>` or the next level of card `level:<key>` if the purse allows.
+    fn run_workshop_buy(&mut self, key: &str) {
+        if let Some(id) = key.strip_prefix("perk:") {
+            let price = self.config.f64("run_perk_price") as i64;
+            if super::PERKS.iter().any(|p| p.0 == id) && !self.run_has_perk(id) && self.profile.money >= price {
+                self.profile.money -= price;
+                self.set_map_setting(PERKS_KEY, id, json!(true));
+            }
+        } else if let Some(k) = key.strip_prefix("level:") {
+            if let Some(price) = self.level_price(k).filter(|p| *p <= self.profile.money) {
+                self.profile.money -= price;
+                let next = self.run_part_level(k) + 1;
+                self.set_map_setting(LEVELS_KEY, k, json!(next));
+            }
         }
     }
 
@@ -485,16 +757,19 @@ impl Game {
 
     fn run_pick(&mut self, key: &str) {
         let Some(mut run) = self.systems.run.take() else { return };
-        let frac = run.params.repair_frac(run.k);
         let Some(held) = run.pick(key) else {
             self.systems.run = Some(run);
             return;
         };
         if key == REPAIR {
-            let d = &mut self.car.damage;
-            d.heal(d.max_hp * frac);
+            self.car.damage.repair();
+            self.car.damage.engine_temp = 0.0;
         } else {
+            // Refitting the car mends it, but only Repair should.
+            let lost = self.car.damage.max_hp - self.car.damage.hp;
             self.run_give_part(key, held);
+            let d = &mut self.car.damage;
+            d.hp = (d.max_hp - lost).max(0.0);
         }
         self.systems.run = Some(run);
         self.run_next_stage();
@@ -502,7 +777,7 @@ impl Game {
 
     /// Fits card `id` at level `held` (1 is the first copy): a second copy is the same part one level stronger.
     fn run_give_part(&mut self, id: &str, held: i64) {
-        let level = (held - 1) as f64;
+        let level = (held - 1 + self.run_part_level(id)) as f64;
         let at = self.profile.owned["parts"].as_array().and_then(|a| a.iter().position(|p| p["id"] == id));
         match at {
             Some(i) => {
@@ -543,6 +818,18 @@ impl Game {
     pub fn run_hud(&self) -> Option<(String, bool, f64)> {
         let r = self.systems.run.as_ref()?;
         (r.phase == Phase::Driving).then(|| (delta_text(r.delta_s()), r.delta_s() <= 0.0, r.left_m()))
+    }
+
+    /// During a stage a reset goes back to the last checkpoint, facing along the route; false outside one.
+    pub(crate) fn run_reset_to_checkpoint(&mut self) -> bool {
+        let Some(run) = self.systems.run.as_mut().filter(|r| r.phase == Phase::Driving) else { return false };
+        let i = run.back_to_checkpoint();
+        let Some(line) = run.stage.as_ref().map(|s| s.line.clone()) else { return false };
+        let (a, b) = (line[i], line[(i + HEADING_LOOKAHEAD).min(line.len() - 1)]);
+        let charge = self.car.drivetrain.engine.nitrous_charge;
+        self.place_car_facing([a[0] as f64, a[1] as f64], [b[0] - a[0], b[1] - a[1]]);
+        self.car.drivetrain.engine.nitrous_charge = charge;
+        true
     }
 
     /// The countdown's remaining whole seconds while it runs.

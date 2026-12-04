@@ -3,9 +3,7 @@
 use game::pages::common::Intent;
 use game::pages::confirm::{self, Action, ConfirmSpec};
 use game::pages::loading::{self, Loading};
-use game::pages::npc_dialogue::Dialogue;
 use game::pages::pause::{self, Pause, PauseEffect, PauseInput, PauseModel};
-use game::pages::rest_stop::{self, BackTo, View};
 use game::pages::settings::{Settings, SettingsPage};
 use game::pages::{registry, title};
 use ui::layout::Rect;
@@ -28,14 +26,14 @@ fn every_page_has_a_focus_order_and_a_back_handler() {
 fn pause_opens_on_resume_and_back_resumes() {
     let Some(font) = font() else { return };
     let mut tree = Tree::new();
-    let page = pause::build(&mut tree, &PauseModel { after_resume: vec!["Map".into()], extras: vec![] }, "Resume");
+    let page = pause::build(&mut tree, &PauseModel { extras: vec!["Quit run".into()] }, "Resume");
     tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
     let nav = N::of(&tree, page.root).unwrap();
     N::update(&mut tree, nav);
     assert_eq!(tree.focus, page.node("Resume"));
     let o = N::handle(&mut tree, nav, Nav::Right);
-    assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node("Map")));
-    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("Map".into()));
+    assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node("Reset to road")));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("Reset to road".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("Resume".into()));
 }
 
@@ -43,10 +41,10 @@ fn pause_opens_on_resume_and_back_resumes() {
 fn pause_cards_are_see_through_with_the_unselected_ones_faded() {
     let Some(font) = font() else { return };
     let mut tree = Tree::new();
-    let page = pause::build(&mut tree, &PauseModel::level(), "Resume");
+    let page = pause::build(&mut tree, &PauseModel::run(), "Resume");
     tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    let labels: Vec<_> = pause::entries(&PauseModel::level()).iter().map(|e| e.key.clone()).collect();
-    for l in ["Resume", "Map", "Deliveries", "Garage", "Parts", "Tune car", "Reset to road", "Photo Mode", "Settings"] {
+    let labels: Vec<_> = pause::entries(&PauseModel::run()).iter().map(|e| e.key.clone()).collect();
+    for l in ["Resume", "Reset to road", "Photo Mode", "Quit run", "Settings"] {
         assert!(labels.iter().any(|k| k == l), "{l} card");
     }
     fn card_of(tree: &Tree, page: &game::pages::common::Page, key: &str) -> usize {
@@ -54,7 +52,7 @@ fn pause_cards_are_see_through_with_the_unselected_ones_faded() {
         tree.n(b).parent.and_then(|col| tree.n(col).parent).unwrap()
     }
     assert_eq!(tree.n(card_of(&tree, &page, "Resume")).alpha, 1.0);
-    assert!(tree.n(card_of(&tree, &page, "Map")).alpha < 1.0);
+    assert!(tree.n(card_of(&tree, &page, "Reset to road")).alpha < 1.0);
     let mut d = ui::DrawList::default();
     ui::paint(&tree, page.root, &font, &mut d);
     let screen = d.quads.iter().filter(|q| q.rect[2] >= 1280.0 && q.rect[3] >= 720.0).count();
@@ -66,7 +64,7 @@ fn pause_cards_are_see_through_with_the_unselected_ones_faded() {
     N::handle(&mut tree, nav, Nav::Right);
     page.sync_carousel(&mut tree);
     assert!(tree.n(card_of(&tree, &page, "Resume")).alpha < 1.0);
-    assert_eq!(tree.n(card_of(&tree, &page, "Map")).alpha, 1.0);
+    assert_eq!(tree.n(card_of(&tree, &page, "Reset to road")).alpha, 1.0);
 }
 
 #[test]
@@ -124,12 +122,12 @@ fn a_popup_is_modal_refuses_a_second_and_back_picks_its_back_action() {
 #[test]
 fn a_disabled_default_falls_to_the_first_enabled_button() {
     let mut tree = Tree::new();
-    let mut spec = confirm::abandon_delivery();
+    let mut spec = confirm::wipe_progress("body");
     spec.actions[0].disabled = true;
     let page = confirm::build(&mut tree, &spec);
     let nav = N::of(&tree, page.root).unwrap();
     N::update(&mut tree, nav);
-    assert_eq!(tree.focus, page.node("yes"));
+    assert_eq!(tree.focus, page.node("wipe"));
 }
 
 #[test]
@@ -158,29 +156,6 @@ fn a_tip_never_repeats_the_last() {
     for last in loading::TIPS {
         assert_ne!(loading::random_tip(last, &mut |_| 0), last);
     }
-}
-
-#[test]
-fn dialogue_types_then_turns_pages_then_finishes() {
-    let mut d = Dialogue::new(vec!["Hello".into(), "Bye".into()], 10.0);
-    assert!(d.typing() && !d.more());
-    d.tick(0.2);
-    assert_eq!(d.text(), "He");
-    assert!(!d.advance(), "the first press finishes the page");
-    assert_eq!(d.text(), "Hello");
-    assert!(d.more());
-    assert!(!d.advance());
-    assert_eq!(d.page, 1);
-    assert!(d.typing());
-    d.advance();
-    assert!(d.advance(), "past the last page it is done");
-}
-
-#[test]
-fn rest_stop_back_goes_to_the_shop_unless_it_is_the_root_page() {
-    assert_eq!(rest_stop::back_target(View::Shop, View::Shop), BackTo::Close);
-    assert_eq!(rest_stop::back_target(View::Tires, View::Shop), BackTo::Show(View::Shop));
-    assert_eq!(rest_stop::back_target(View::Engines, View::Engines), BackTo::Close);
 }
 
 #[test]
@@ -251,6 +226,25 @@ fn fullscreen_button_shows_only_where_it_works_and_is_reachable_by_nav() {
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("fullscreen".into()));
 }
 
+#[test]
+fn the_racing_line_toggle_is_reachable_by_nav() {
+    let Some(font) = font() else { return };
+    let mut tree = Tree::new();
+    let page = game::pages::settings::build(&mut tree, SettingsPage::Display, &Default::default());
+    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    let nav = N::of(&tree, page.root).unwrap();
+    N::update(&mut tree, nav);
+    let button = page.node("racing_line");
+    assert!(button.is_some());
+    for _ in 0..20 {
+        if tree.focus == button {
+            break;
+        }
+        N::handle(&mut tree, nav, Nav::Down);
+    }
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("racing_line".into()));
+}
+
 mod menus {
     use super::*;
     use game::pages::menus::{Effect, Menus};
@@ -286,6 +280,24 @@ mod menus {
         m.open_run(RunPage { title: "Shop".into(), entries: cards, back_key: Some("back".into()), ..Default::default() });
         laid_out(&mut m, &font);
         assert_eq!(m.press(Nav::Back), vec![Effect::RunKey("back".into())]);
+    }
+
+    #[test]
+    fn a_refreshed_run_screen_keeps_its_cursor_by_id_not_title() {
+        use game::pages::common::Entry;
+        use game::pages::run::RunPage;
+        let Some(font) = font() else { return };
+        let cards = || vec![Entry::new("a", "A"), Entry::new("b", "B"), Entry::new("c", "C")];
+        let page = |id: &str| RunPage { id: id.into(), title: "Same".into(), entries: cards(), ..Default::default() };
+        let mut m = Menus::default();
+        m.open_run(page("one"));
+        laid_out(&mut m, &font);
+        m.press(Nav::Right);
+        let at = m.page.as_ref().unwrap().selected_card(&m.tree);
+        m.open_run(page("one"));
+        assert_eq!(m.page.as_ref().unwrap().selected_card(&m.tree), at, "same screen keeps the card");
+        m.open_run(page("two"));
+        assert_eq!(m.page.as_ref().unwrap().selected_card(&m.tree), Some(0), "another screen with the same title starts at the first card");
     }
 
     #[test]
@@ -683,27 +695,11 @@ mod menus {
     }
 
     #[test]
-    fn a_delivery_point_page_starts_the_job_in_place_and_back_resumes() {
-        use game::pages::deliveries::{Job, Row};
-        let Some(font) = font() else { return };
-        let job = Job { key: "job:0".into(), cargo: "Timber".into(), pay: 100, km: 1.0, kg: 10, driving: false };
-        let mut m = Menus::default();
-        m.open_service(vec![Row { job, teleport: 3, delivery: 1 }]);
-        laid_out(&mut m, &font);
-        focus(&mut m, "job:0");
-        assert_eq!(m.press(Nav::Accept), vec![Effect::StartDeliveryHere { teleport: 3, delivery: 1 }]);
-        assert!(!m.is_open());
-        m.open_service(vec![]);
-        m.press(Nav::Back);
-        assert!(!m.is_open(), "Back leaves the point's page for the game, not the pause menu");
-    }
-
-    #[test]
     fn the_wrecked_page_respawns_on_accept_and_back_without_pausing_the_game() {
         let Some(font) = font() else { return };
         for press in [Nav::Accept, Nav::Back] {
             let mut m = Menus::default();
-            m.open_wreck("");
+            m.open_wreck();
             laid_out(&mut m, &font);
             assert!(m.wreck_up() && !m.pauses());
             assert_eq!(m.press(press), vec![Effect::Respawn]);
@@ -751,215 +747,6 @@ mod menus {
     }
 }
 
-mod store_tests {
-    use super::font;
-    use game::pages::menus::{Effect, Menus};
-    use game::pages::registry;
-    use game::pages::store::{self, Item, StoreModel, StoreRow};
-    use game::profile::Profile;
-    use serde_json::json;
-    use ui::layout::Rect;
-    use ui::nav::Action;
-
-    fn profile(money: i64) -> Profile {
-        let mut p = Profile::default();
-        p.money = money;
-        p
-    }
-
-    fn row(item: Item, id: &str, price: i64) -> StoreRow {
-        StoreRow { item, id: id.into(), name: id.into(), sub: String::new(), price, owned: false, driving: false, blocked: false }
-    }
-
-    #[test]
-    fn store_is_registered_with_a_focus_order_and_back() {
-        assert!(registry().iter().any(|p| p.id == "store"));
-    }
-
-    #[test]
-    fn the_back_button_is_a_drive_button_that_only_exists_once_a_car_is_owned() {
-        let mut m = StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![row(Item::Car, "c", 5)], has_car: false };
-        let spec = store::spec(&m, 0);
-        assert!(spec.back.is_none() && spec.back_key.is_none(), "no car, no way out");
-        m.has_car = true;
-        let spec = store::spec(&m, 0);
-        assert_eq!(spec.back.as_deref(), Some("Drive"));
-        assert_eq!(spec.back_key.as_deref(), Some("back"));
-        let mut p = profile(0);
-        let level = json!({"shops": [{"name": "S", "stock": []}]});
-        assert!(!store::model(&level, 0, &p, "", &|id: &str| Some(id.to_string())).unwrap().has_car);
-        p.money = 9;
-        assert!(store::buy(&mut p, &row(Item::Car, "x", 1), ""));
-        assert!(store::model(&level, 0, &p, "x", &|id: &str| Some(id.to_string())).unwrap().has_car);
-    }
-
-    #[test]
-    fn clicking_drive_under_the_cards_leaves_the_shop() {
-        let Some(font) = font() else { return };
-        let mut menus = Menus::default();
-        menus.open_store(StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![row(Item::Car, "c", 5)], has_car: true });
-        for r in menus.roots() {
-            menus.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-        }
-        menus.update();
-        let b = menus.page.as_ref().unwrap().node("back").unwrap();
-        let at = menus.tree.n(b).rect.center();
-        menus.pointer_down(at);
-        menus.pointer_up(at);
-        assert!(!menus.is_open(), "a click on Drive closes the shop");
-    }
-
-    #[test]
-    fn the_stock_page_is_up_until_a_popup_or_back_covers_it() {
-        let mut menus = Menus::default();
-        assert!(!menus.store_up());
-        menus.open_store(StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![], has_car: true });
-        assert!(menus.store_up());
-        menus.close();
-        assert!(!menus.store_up());
-    }
-
-    #[test]
-    fn buying_a_part_spends_money_and_unlocks_it_for_the_car() {
-        let mut p = profile(1000);
-        assert!(store::buy(&mut p, &row(Item::Part, "p1", 400), "c"));
-        assert_eq!(p.money, 600);
-        assert_eq!(store::bought_parts(&p, "c"), vec!["p1".to_string()]);
-        assert!(!store::buy(&mut p, &row(Item::Part, "p1", 400), "c"), "already owned");
-        assert_eq!(p.money, 600);
-    }
-
-    #[test]
-    fn buying_a_car_adds_it_to_the_garage() {
-        let mut p = profile(1000);
-        assert!(store::buy(&mut p, &row(Item::Car, "x", 1000), "c"));
-        assert_eq!(p.money, 0);
-        assert!(store::owns_car(&p, "x"));
-    }
-
-    #[test]
-    fn buying_without_enough_money_changes_nothing() {
-        let mut p = profile(100);
-        assert!(!store::buy(&mut p, &row(Item::Car, "x", 101), "c"));
-        assert!(!store::buy(&mut p, &row(Item::Part, "p", 101), "c"));
-        assert_eq!(p.money, 100);
-        assert!(p.cars.is_empty() && !store::owns_car(&p, "x") && store::bought_parts(&p, "c").is_empty());
-    }
-
-    #[test]
-    fn the_model_marks_owned_stock_and_skips_unknown_cars() {
-        let level = json!({"shops": [{"name": "S", "stock": [{"car": "a", "price": 5}, {"car": "gone", "price": 5}, {"part": "p", "price": 7}]}]});
-        let mut p = profile(9);
-        p.cars.push(json!("a"));
-        let known = |id: &str| (id != "gone").then(|| id.to_string());
-        let m = store::model(&level, 0, &p, "a", &known).unwrap();
-        assert_eq!(m.rows.len(), 2);
-        assert!(m.rows[0].owned && m.rows[0].driving && !m.rows[1].owned);
-        assert!(store::model(&level, 1, &p, "a", &known).is_none());
-    }
-
-    #[test]
-    fn an_engine_swap_stock_item_becomes_a_free_row_that_is_never_bought() {
-        let level = json!({"shops": [{"name": "S", "stock": [{"engine_swap": true, "price": 0}]}]});
-        let p = profile(9);
-        let m = store::model(&level, 0, &p, "a", &|id: &str| Some(id.to_string())).unwrap();
-        assert_eq!(m.rows.len(), 1);
-        assert_eq!(m.rows[0].item, Item::EngineSwap);
-        let mut p = profile(100);
-        assert!(!store::buy(&mut p, &m.rows[0], "a"));
-        assert_eq!(p.money, 100);
-        assert_eq!(store::spec(&m, 0).entries[0].key, "engine");
-    }
-
-    #[test]
-    fn the_engine_card_opens_the_engine_page_and_back_returns_to_the_stock() {
-        let Some(font) = font() else { return };
-        let lay = |menus: &mut Menus| {
-            for r in menus.roots() {
-                menus.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-            }
-            menus.update();
-        };
-        let mut menus = Menus::default();
-        let mut e = row(Item::EngineSwap, "", 0);
-        e.name = "Engine swap".into();
-        menus.open_store(StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![e], has_car: true });
-        lay(&mut menus);
-        assert!(menus.press(Action::Accept).is_empty());
-        assert!(!menus.store_up(), "the engine page replaced the stock");
-        lay(&mut menus);
-        assert!(menus.press(Action::Back).is_empty());
-        assert!(menus.store_up(), "Back returns to the shop, not out of the menus");
-        lay(&mut menus);
-        menus.press(Action::Back);
-        assert!(!menus.is_open());
-    }
-
-    #[test]
-    fn a_blocked_part_is_greyed_out_and_cannot_be_picked() {
-        let mut r = row(Item::Part, "p", 5);
-        r.blocked = true;
-        let spec = store::spec(&StoreModel { shop: 0, title: "S".into(), money: 9, rows: vec![r, row(Item::Part, "q", 5)], has_car: true }, 0);
-        assert!(spec.entries[0].greyed && spec.entries[0].key.is_empty());
-        assert!(!spec.entries[1].greyed && !spec.entries[1].key.is_empty());
-    }
-
-    #[test]
-    fn buying_keeps_the_cursor_on_the_card_that_was_bought() {
-        let Some(font) = font() else { return };
-        let m = StoreModel { shop: 0, title: "S".into(), money: 100, rows: vec![row(Item::Part, "a", 5), row(Item::Part, "b", 5), row(Item::Part, "c", 5)], has_car: true };
-        let lay = |menus: &mut Menus| {
-            for r in menus.roots() {
-                menus.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-            }
-            menus.update();
-        };
-        let mut menus = Menus::default();
-        menus.open_store(m.clone());
-        lay(&mut menus);
-        menus.press(Action::Right);
-        menus.press(Action::Right);
-        lay(&mut menus);
-        menus.press(Action::Accept);
-        lay(&mut menus);
-        assert_eq!(menus.page.as_ref().unwrap().selected_card(&menus.tree), None, "the popup holds the cursor");
-        assert_eq!(menus.press(Action::Accept), vec![Effect::Buy(row(Item::Part, "c", 5))]);
-        lay(&mut menus);
-        menus.open_store(m);
-        lay(&mut menus);
-        assert_eq!(menus.page.as_ref().unwrap().selected_card(&menus.tree), Some(2));
-    }
-
-    #[test]
-    fn menus_ask_before_buying_and_refuse_when_short() {
-        let Some(font) = font() else { return };
-        let m = |money| StoreModel { shop: 0, title: "S".into(), money, rows: vec![row(Item::Part, "p", 50)], has_car: true };
-        let lay = |menus: &mut Menus| {
-            for r in menus.roots() {
-                menus.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-            }
-            menus.update();
-        };
-        let mut menus = Menus::default();
-        menus.open_store(m(100));
-        lay(&mut menus);
-        assert!(menus.press(Action::Accept).is_empty(), "asks first");
-        lay(&mut menus);
-        assert_eq!(menus.press(Action::Accept), vec![Effect::Buy(row(Item::Part, "p", 50))], "Yes is the default");
-
-        let mut menus = Menus::default();
-        menus.open_store(m(10));
-        lay(&mut menus);
-        menus.press(Action::Accept);
-        lay(&mut menus);
-        assert!(menus.press(Action::Accept).is_empty(), "the can't-afford popup only offers OK");
-        lay(&mut menus);
-        assert!(menus.press(Action::Back).is_empty());
-        assert!(!menus.is_open(), "Back leaves the shop");
-    }
-
-}
-
 mod car_cards {
     use game::pages::common::{card_page, CardSpec, Entry};
     use ui::layout::Kind;
@@ -976,47 +763,10 @@ mod car_cards {
         assert_eq!(page.keys.len(), 2);
     }
 
-    fn previews(tree: &Tree, root: ui::NodeId) -> Vec<String> {
-        tree.descendants(root).into_iter().filter_map(|i| if let Kind::CarPreview { id } = &tree.n(i).kind { Some(id.clone()) } else { None }).collect()
-    }
-
-    #[test]
-    fn a_garage_with_two_owned_cars_lists_two_cards_each_previewing_its_car() {
-        use game::pages::garage::{build, CarRow};
-        let row = |id: &str, current| CarRow { key: format!("car:{id}"), id: id.into(), name: id.into(), hp: 100.0, mass: 900.0, drive: "RWD".into(), current, locked: false };
-        let mut tree = Tree::default();
-        let page = build(&mut tree, &[row("a", true), row("b", false)]);
-        assert_eq!(page.keys.len(), 3);
-        assert!(page.node("car:a").is_some() && page.node("car:b").is_some());
-        assert_eq!(previews(&tree, page.root), vec!["a", "b"]);
-    }
-
-    #[test]
-    fn every_shops_car_stock_asks_for_a_preview_of_each_car() {
-        use game::pages::store::{model, spec};
-        use game::profile::Profile;
-        use serde_json::json;
-        let level = json!({"shops": [
-            {"name": "One", "stock": [{"car": "a", "price": 1}, {"part": "turbo", "price": 2}]},
-            {"name": "Two", "stock": [{"car": "b", "price": 1}, {"car": "c", "price": 1}]},
-            {"name": "Three", "stock": [{"car": "a", "price": 1}, {"car": "d", "price": 1}, {"part": "abs", "price": 1}]},
-        ]});
-        let known = |id: &str| Some(id.to_string());
-        for shop in 0..3 {
-            let m = model(&level, shop, &Profile::default(), "", &known).unwrap();
-            let want: Vec<String> = level["shops"][shop]["stock"].as_array().unwrap().iter().filter_map(|i| i["car"].as_str().map(String::from)).collect();
-            let entries = spec(&m, 0).entries;
-            let got: Vec<String> = entries.iter().filter(|e| !e.car.is_empty()).map(|e| e.car.clone()).collect();
-            assert_eq!(got, want, "shop {shop}");
-            let mut tree = Tree::default();
-            let page = game::pages::store::build(&mut tree, &m, 0);
-            assert_eq!(previews(&tree, page.root), want, "shop {shop}");
-        }
-    }
 }
 
 #[test]
-fn every_card_icon_file_is_packed_and_tires_and_kits_resolve_to_one() {
+fn every_card_icon_file_is_packed() {
     use game::pages::common::CARD_ICONS;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../icons/cards");
     let Ok(read) = std::fs::read_dir(&dir) else { return };
@@ -1029,20 +779,4 @@ fn every_card_icon_file_is_packed_and_tires_and_kits_resolve_to_one() {
     for name in CARD_ICONS {
         assert!(dir.join(format!("{name}.png")).exists(), "CARD_ICONS names {name} but icons/cards has no such png");
     }
-    for id in ["tire:any", "drivetrain:1"] {
-        let icon = game::pages::store::part_icon(id);
-        assert!(CARD_ICONS.contains(&icon), "{id} -> {icon}");
-    }
-}
-
-#[test]
-fn the_delivery_point_prompt_drops_from_above_the_screen_to_the_top_centre() {
-    let Some(font) = font() else { return };
-    let screen = [800.0, 400.0];
-    let texts = ["DELIVERY POINT", "HAFREN", "Tap here"];
-    let hidden = game::hud::chrome::service_prompt_rect(screen, texts, &font, 0.0);
-    assert!(hidden.bottom() <= 0.0, "tucked above the screen");
-    let r = game::hud::chrome::service_prompt_rect(screen, texts, &font, 1.0);
-    assert!(r.w > 0.0 && r.h > 0.0 && r.y > 0.0 && r.bottom() < screen[1] * 0.5);
-    assert!(r.contains([screen[0] * 0.5, r.y + 1.0]));
 }

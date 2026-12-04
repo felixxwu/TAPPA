@@ -22,6 +22,8 @@ pub struct GroupDef {
     pub z: f64,
     pub r: f64,
     pub n: usize,
+    /// They may stand on the road (a road closed to the car behind tape).
+    pub on_road: bool,
 }
 
 /// The ten baked figures: how far each one's feet sit above its origin, and the ragdoll capsule that fits the largest.
@@ -308,7 +310,7 @@ pub fn footprint_points(buildings_bin: &[u8]) -> Result<Vec<V2>, String> {
 /// The save's `spectators` list: each `{x, z, r, n}`.
 pub fn defs_from_json(level: &Value) -> Vec<GroupDef> {
     let f = |g: &Value, k: &str| g[k].as_f64().unwrap_or(0.0);
-    level["spectators"].as_array().into_iter().flatten().map(|g| GroupDef { x: f(g, "x"), z: f(g, "z"), r: f(g, "r"), n: f(g, "n") as usize }).collect()
+    level["spectators"].as_array().into_iter().flatten().map(|g| GroupDef { x: f(g, "x"), z: f(g, "z"), r: f(g, "r"), n: f(g, "n") as usize, on_road: false }).collect()
 }
 
 /// `GameConfig.spectator_params()` as `Params`.
@@ -449,7 +451,7 @@ impl Spectators {
         let mut p = params_from(cfg);
         let centre = V2::new(g.x as f32, g.z as f32);
         let reach = g.r + p.road_probe_m + 2.0;
-        let (cells, road) = road_cells_near(centre, reach, &|x, z| road_only(bake, x, z));
+        let (cells, road) = if g.on_road { (Vec::new(), RoadCells::new()) } else { road_cells_near(centre, reach, &|x, z| road_only(bake, x, z)) };
         let mut obstacles = tree_points_near(bake, centre, reach + p.tree_avoid_m);
         obstacles.extend(self.footprint.iter().filter(|q| q.distance_to(centre) as f64 <= reach + p.tree_avoid_m));
         let grid = point_grid(&obstacles, p.tree_cell_m);

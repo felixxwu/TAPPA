@@ -117,15 +117,25 @@ impl crate::Game {
     /// Rebuilds the active rally's line colliders, poses (for drawing) and spectator crowds from `trace_state.rally` (`LevelRallies.show_active`).
     pub fn show_rally(&mut self) {
         let name = self.trace_state.rally.clone();
-        let Some(level) = self.level.as_mut() else { return };
+        let Some(level) = self.level.as_ref() else { return };
+        let seeds: Vec<i64> = level.lines.iter().map(|l| l.0).collect();
+        let lines = rally_lines(&level.json, &name, &seeds);
+        let crowd = self.show_lines(&lines);
+        if let Some(s) = self.spectators.as_mut() {
+            s.set_extra(crowd, &mut self.world);
+        }
+    }
+
+    /// Stands the baked start-line variants `(seed, x, z, yaw)` in the world, solid and drawn, in place of any shown before; returns the crowds that line them.
+    pub fn show_lines(&mut self, lines: &[(i64, f64, f64, f64)]) -> Vec<crate::spectators::GroupDef> {
+        let Some(level) = self.level.as_mut() else { return Vec::new() };
         for id in level.line_bodies.drain(..) {
             self.world.remove(id);
         }
         level.active.clear();
-        let seeds: Vec<i64> = level.lines.iter().map(|l| l.0).collect();
         let terrain = self.streamer.as_ref().map(|s| s.terrain.clone());
         let mut crowd = Vec::new();
-        for (seed, x, z, yaw) in rally_lines(&level.json, &name, &seeds) {
+        for &(seed, x, z, yaw) in lines {
             crowd.extend(crate::world_systems::rallies::crowd_defs(x, z, yaw));
             let y = terrain.as_ref().map_or(0.0, |t| t.bake.height(x, z));
             level.active.push(LinePose { seed, x, y, z, yaw });
@@ -135,8 +145,6 @@ impl crate::Game {
                 }
             }
         }
-        if let Some(s) = self.spectators.as_mut() {
-            s.set_extra(crowd, &mut self.world);
-        }
+        crowd
     }
 }

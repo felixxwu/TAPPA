@@ -479,21 +479,8 @@ struct Drawn {
     wheel: Option<usize>,
 }
 
-/// The delivery boxes: its own small mesh, drawn only while `Car::cargo_visible`.
-struct Cargo {
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    index_count: u32,
-    bind_group: wgpu::BindGroup,
-    _buffer: wgpu::Buffer,
-    _texture: wgpu::Texture,
-}
-
 pub struct Car {
     pub pose: [f32; 12],
-    /// Whether the boxes set by `set_cargo` are drawn; the game switches it on while a delivery's cargo is aboard.
-    pub cargo_visible: bool,
-    cargo: Option<Cargo>,
     pub light: Light,
     pub shadow: Option<Shadow>,
     pub visible: bool,
@@ -505,12 +492,17 @@ pub struct Car {
     pub width: f32,
     /// The headlight cone for this frame, set by the game side before `upload`.
     pub cone: Option<Cone>,
+    /// A see-through copy (the stage's pace ghost) at this opacity; `None` for the player's solid car.
+    ghost: Option<f32>,
+    /// The model's lowest point in car space, so a ghost can be stood on the ground.
+    pub min_y: f32,
     flare_pipeline: wgpu::RenderPipeline,
     flare_buffer: wgpu::Buffer,
     flare_bg: wgpu::BindGroup,
     flare_instances: wgpu::Buffer,
     flare_count: Cell<u32>,
     pipeline: wgpu::RenderPipeline,
+    ghost_depth: Option<wgpu::RenderPipeline>,
     shadow_pipeline: wgpu::RenderPipeline,
     frame: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
@@ -542,6 +534,16 @@ fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buff
 
 impl Car {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource) -> Result<Car, String> {
+        Car::build(device, queue, source, None)
+    }
+
+    /// The same model drawn see-through at `alpha`, with no shadow or lamps: the stage's pace ghost.
+    pub fn ghost(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource, alpha: f32) -> Result<Car, String> {
+        Car::build(device, queue, source, Some(alpha))
+    }
+
+    fn build(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource, ghost: Option<f32>) -> Result<Car, String> {
+        let opacity = ghost.unwrap_or(1.0);
         let vs_fs = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("car frame"), entries: &[uniform_entry(0, vs_fs)] });
         let part_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -604,7 +606,7 @@ impl Car {
             let buffer = uniform_buffer(device, "car part", std::mem::size_of::<PartUniform>());
             let wheel = p.wheel.then_some(p.wheel_index);
             let local = wheel.and_then(|w| source.wheels.get(w)).map_or(Mat4::IDENTITY, |m| wheel_matrix(&WheelPose { hub: m.hub, steer: 0.0, spin: 0.0 }));
-            queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: p.color, flags: [p.wheel as u32 as f32, 0.0, 0.0, 0.0], local: local.to_cols_array_2d() }]));
+            queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: p.color, flags: [p.wheel as u32 as f32, opacity, 0.0, 0.0], local: local.to_cols_array_2d() }]));
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("car part"),
                 layout: &part_bgl,
@@ -647,7 +649,7 @@ impl Car {
                 bias: if write { Default::default() } else { wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 } },
             })
         };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let body_pipeline = |depth_stencil, write_mask| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("car"),
             layout: Some(&layout(&[&frame_bgl, &part_bgl])),
             vertex: wgpu::VertexState {
@@ -657,17 +659,21 @@ impl Car {
                 buffers: &[wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Vertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs }],
             },
             primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: depth(true),
+            depth_stencil,
             multisample: wgpu::MultisampleState::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &lit,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: ghost.map(|_| wgpu::BlendState::ALPHA_BLENDING), write_mask })],
             }),
             multiview: None,
             cache: None,
         });
+        // A ghost first lays down depth alone, then colours only its nearest surface: see-through as one shape, not part by part.
+        let ghost_depth = ghost.map(|_| body_pipeline(depth(true), wgpu::ColorWrites::empty()));
+        let nearest = depth(false).map(|d| wgpu::DepthStencilState { depth_compare: wgpu::CompareFunction::GreaterEqual, bias: Default::default(), ..d });
+        let pipeline = body_pipeline(if ghost.is_some() { nearest } else { depth(true) }, wgpu::ColorWrites::ALL);
         let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("car shadow"),
             layout: Some(&layout(&[&shadow_bgl])),
@@ -728,7 +734,10 @@ impl Car {
             multiview: None,
             cache: None,
         });
+        let min_y = source.parts.iter().flat_map(|p| p.vertices.iter()).map(|v| v.pos[1]).fold(f32::MAX, f32::min);
         Ok(Car {
+            ghost,
+            min_y: if min_y.is_finite() { min_y } else { 0.0 },
             lamps: Lamps::default(),
             width: 0.0,
             cone: None,
@@ -742,9 +751,8 @@ impl Car {
             shadow: None,
             visible: true,
             body_hidden: false,
-            cargo_visible: false,
-            cargo: None,
             pipeline,
+            ghost_depth,
             shadow_pipeline,
             frame,
             frame_bg,
@@ -756,38 +764,6 @@ impl Car {
             wheels: source.wheels.iter().map(|m| WheelPose { hub: m.hub, steer: 0.0, spin: 0.0 }).collect(),
             _textures: textures,
         })
-    }
-
-    /// Gives the car its cargo boxes (replacing any), hidden until `cargo_visible`.
-    pub fn set_cargo(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, part: &CarPart) -> Result<(), String> {
-        let texture = upload_rgba8(device, queue, &Texture::rgba8("white", 1, 1, vec![255; 4]))?;
-        let view = texture.create_view(&Default::default());
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor::default());
-        let buffer = uniform_buffer(device, "car cargo", std::mem::size_of::<PartUniform>());
-        queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: part.color, flags: [0.0; 4], local: Mat4::IDENTITY.to_cols_array_2d() }]));
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("car cargo"),
-            layout: &self.pipeline.get_bind_group_layout(1),
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
-            ],
-        });
-        let make = |label: &str, usage, bytes: &[u8]| {
-            let b = device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: bytes.len().max(4) as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-            queue.write_buffer(&b, 0, bytes);
-            b
-        };
-        self.cargo = Some(Cargo {
-            vertices: make("car cargo vertices", wgpu::BufferUsages::VERTEX, cast_slice(&part.vertices)),
-            indices: make("car cargo indices", wgpu::BufferUsages::INDEX, cast_slice(&part.indices)),
-            index_count: part.indices.len() as u32,
-            bind_group,
-            _buffer: buffer,
-            _texture: texture,
-        });
-        Ok(())
     }
 
     /// Writes this frame's pose, light and shadow; call before `draw`.
@@ -806,7 +782,7 @@ impl Car {
         queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
         for d in self.parts.iter().filter(|d| d.wheel.is_some()) {
             let local = d.wheel.and_then(|w| self.wheels.get(w)).map_or(Mat4::IDENTITY, wheel_matrix);
-            queue.write_buffer(&d.buffer, 0, cast_slice(&[PartUniform { color: d.color, flags: [1.0, 0.0, 0.0, 0.0], local: local.to_cols_array_2d() }]));
+            queue.write_buffer(&d.buffer, 0, cast_slice(&[PartUniform { color: d.color, flags: [1.0, self.ghost.unwrap_or(1.0), 0.0, 0.0], local: local.to_cols_array_2d() }]));
         }
         if let Some(s) = &self.shadow {
             let u = ShadowUniform {
@@ -839,19 +815,17 @@ impl Car {
         self.cone.filter(|_| self.visible).map_or_else(Default::default, |c| [pad(c.apex, c.amount), pad(c.dir, c.range), pad(c.right, c.separation), pad(c.color, c.cos_inner), [c.cos_outer, 0.0, 0.0, 0.0]])
     }
 
-    fn cargo_drawn(&self) -> Option<&Cargo> {
-        self.cargo.as_ref().filter(|_| self.cargo_visible)
-    }
-
     /// A row for each part of the car that `draw` and `draw_flares` issue.
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
         use crate::stats::add;
         for p in self.parts.iter().filter(|p| !self.body_hidden || p.wheel.is_some()) {
-            let name = if p.wheel.is_some() { "car wheels" } else { "car body" };
-            add(rows, name, (0, 0), 1, p.index_count as u64 / 3, 1);
-        }
-        if let Some(c) = self.cargo_drawn().filter(|_| !self.body_hidden) {
-            add(rows, "car cargo", (0, 0), 1, c.index_count as u64 / 3, 1);
+            let name = match (self.ghost.is_some(), p.wheel.is_some()) {
+                (true, _) => "ghost car",
+                (false, true) => "car wheels",
+                (false, false) => "car body",
+            };
+            let passes = 1 + self.ghost_depth.is_some() as u32;
+            add(rows, name, (0, 0), 1, p.index_count as u64 / 3 * passes as u64, passes);
         }
         if self.shadow.is_some() {
             add(rows, "car shadow", (0, 0), 1, (SHADOW_CELLS[0] * SHADOW_CELLS[1] * 2) as u64, 1);
@@ -861,26 +835,22 @@ impl Car {
     }
 
     pub fn draw_calls(&self) -> usize {
-        self.parts.len() + self.cargo_drawn().is_some() as usize + self.shadow.is_some() as usize + (self.flare_count.get() > 0) as usize
+        self.parts.len() * (1 + self.ghost_depth.is_some() as usize) + self.shadow.is_some() as usize + (self.flare_count.get() > 0) as usize
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if !self.visible {
             return;
         }
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.frame_bg, &[]);
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for p in self.parts.iter().filter(|p| !self.body_hidden || p.wheel.is_some()) {
-            pass.set_bind_group(1, &p.bind_group, &[]);
-            pass.draw_indexed(p.first_index..p.first_index + p.index_count, 0, 0..1);
-        }
-        if let Some(c) = self.cargo_drawn().filter(|_| !self.body_hidden) {
-            pass.set_bind_group(1, &c.bind_group, &[]);
-            pass.set_vertex_buffer(0, c.vertices.slice(..));
-            pass.set_index_buffer(c.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..c.index_count, 0, 0..1);
+        for pipeline in self.ghost_depth.iter().chain([&self.pipeline]) {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &self.frame_bg, &[]);
+            pass.set_vertex_buffer(0, self.vertices.slice(..));
+            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+            for p in self.parts.iter().filter(|p| !self.body_hidden || p.wheel.is_some()) {
+                pass.set_bind_group(1, &p.bind_group, &[]);
+                pass.draw_indexed(p.first_index..p.first_index + p.index_count, 0, 0..1);
+            }
         }
         if self.shadow.is_some() {
             pass.set_pipeline(&self.shadow_pipeline);

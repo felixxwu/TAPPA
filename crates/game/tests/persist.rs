@@ -33,16 +33,13 @@ fn persist(store: &Rc<MemStore>) -> Persist {
 }
 
 #[test]
-fn money_cars_parts_and_deliveries_come_back_after_a_restart() {
+fn money_and_cars_come_back_after_a_restart() {
     let (Some(mut a), Some(mut b)) = (game(), game()) else { return };
     let store = Rc::new(MemStore::default());
     let mut p = persist(&store);
     p.start(&mut a, "");
     a.profile.money = 321;
     a.profile.cars.push(json!("car_x"));
-    a.profile.parts = json!({"car_x": ["part_y"]});
-    a.trace_state.done.push(json!("d1"));
-    a.trace_state.delivery = json!({"to": "somewhere", "cargo": "eggs", "cargo_hp": 60.0});
     p.frame(&mut a, 10.0);
     p.frame(&mut a, 12.0);
 
@@ -52,9 +49,6 @@ fn money_cars_parts_and_deliveries_come_back_after_a_restart() {
     persist(&store).start(&mut b, "");
     assert_eq!(b.profile.money, 321);
     assert!(b.profile.cars.contains(&json!("car_x")));
-    assert_eq!(b.profile.parts, json!({"car_x": ["part_y"]}));
-    assert_eq!(b.trace_state.done, vec![json!("d1")]);
-    assert_eq!(b.trace_state.delivery, a.trace_state.delivery);
 }
 
 #[test]
@@ -149,7 +143,7 @@ fn a_new_game_forgets_every_kind_of_progress_and_keeps_device_settings() {
     p.start(&mut g, "");
     g.profile.money = 50;
     g.profile.cars.push(json!("car_x"));
-    g.trace_state.done.push(json!("d1"));
+    g.profile.set_setting("level_parts", json!({"car_x": ["part_y"]}), 1.0);
     g.profile.set_setting("level_pose", json!({"level": "l", "x": 1.0, "z": 2.0, "yaw": 0.0}), 1.0);
     g.profile.set_setting("level_map_seen", json!({"a": 1}), 1.0);
     g.profile.set_setting("master_volume", json!(0.4), 1.0);
@@ -161,7 +155,6 @@ fn a_new_game_forgets_every_kind_of_progress_and_keeps_device_settings() {
     assert!(std::mem::take(&mut p.wiped));
     assert_eq!(g.profile.money, 1234, "a wiped profile gets the same starting cash as a brand-new one");
     assert_eq!(g.profile.cars, vec![json!(g.config.get("level_car_id").and_then(config::Value::as_str).unwrap())], "a new player owns just the default car");
-    assert!(g.trace_state.done.is_empty());
 
     let saved: Value = serde_json::from_str(&store.get("profile.json").unwrap()).unwrap();
     for k in ["level_money", "level_cars", "level_parts", "level_deliveries_done", "level_pose", "level_map_seen"] {

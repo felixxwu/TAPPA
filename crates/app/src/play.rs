@@ -117,6 +117,9 @@ struct Player {
     car_rx: Option<(String, Receiver<Result<(render::car::CarSource, config::CarSetup), String>>)>,
     /// The car picture being loaded for a menu card, and the ids that failed so they are not asked for again.
     preview_rx: Option<(String, Receiver<Result<render::car::CarSource, String>>)>,
+    /// The pace ghost's car: the id shown, and a model still loading.
+    ghost_id: String,
+    ghost_rx: Option<(String, Receiver<Result<render::car::CarSource, String>>)>,
     preview_failed: Vec<String>,
     gfx: Option<Gfx>,
     play: Option<Play>,
@@ -266,6 +269,25 @@ impl Player {
             let (paths, files) = (self.opts.paths.clone(), self.opts.files.clone());
             let id = want.clone();
             self.car_rx = Some((want, later(async move { Ok((viewer::load_car_source(&paths, &id).await?, game_loop::load_setup(&files, &id).await?)) })));
+        }
+    }
+
+    /// Loads the model of the car the stage's pace ghost shows, when it changes.
+    fn sync_ghost(&mut self) {
+        let (Some(play), Some(gfx)) = (self.play.as_ref(), self.gfx.as_mut()) else { return };
+        let want = game::world_systems::run::game::ghost_car(&play.game).unwrap_or("").to_string();
+        if let Some((id, rx)) = &self.ghost_rx {
+            let Ok(done) = rx.try_recv() else { return };
+            let id = id.clone();
+            self.ghost_rx = None;
+            if let Err(e) = done.and_then(|src| gfx.world.set_ghost_source(Some(&src))) {
+                eprintln!("ghost car {id}: {e}");
+            }
+            self.ghost_id = id;
+        } else if !want.is_empty() && want != self.ghost_id {
+            let paths = self.opts.paths.clone();
+            let id = want.clone();
+            self.ghost_rx = Some((want, later(async move { viewer::load_car_source(&paths, &id).await })));
         }
     }
 
@@ -716,7 +738,8 @@ impl App for Player {
             gfx.world.set_arrow(s.game().and_then(|g| gfx.shell.arrow_rows(g)));
             if let Some(g) = s.game() {
                 gfx.shell.sync_signs(g, &mut gfx.world);
-                gfx.world.set_tape(&game::world_systems::run::game::tape_points(g));
+                gfx.world.set_tape(&game::world_systems::run::game::tape_points(g), &game::world_systems::run::game::coin_points(g));
+                gfx.world.set_racing_line(&game::world_systems::run::game::racing_line_points(g));
             }
             let shell = &gfx.shell;
             let at = platform::now_ms();
@@ -727,10 +750,6 @@ impl App for Player {
         if self.opts.spikes && frame_ms > 25.0 {
             eprintln!("spike tick {} frame {:.1} ms (draw+present {:.1}, sim and prepare {:.1}))", play.game.tick_no, frame_ms, draw_ms, frame_ms - draw_ms);
         }
-        if let Some(sound) = &mut self.sound {
-            let menu_open = play.game.paused;
-            sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading: false });
-        }
         gfx.world.renderer.stats_on = gfx.shell.perf_wants_stats();
         if gfx.world.renderer.stats_on {
             let building = play.game.stream_out.is_some().then_some(self.jobs.len());
@@ -738,6 +757,11 @@ impl App for Player {
         }
         self.persist.frame(&mut play.game, now / 1000.0);
         gfx.shell.drive_cloud(&mut play.game, &mut self.persist);
+        // After drive_cloud, so the main screen is already open when the loading page lifts; both count as menus.
+        if let Some(sound) = &mut self.sound {
+            let menu_open = play.game.paused || gfx.shell.is_loading();
+            sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading: false });
+        }
         if std::mem::take(&mut self.persist.reboot) {
             self.persist.flush(&mut play.game, now / 1000.0);
             self.play = None;
@@ -748,6 +772,7 @@ impl App for Player {
         }
         self.sync_car();
         self.sync_previews();
+        self.sync_ghost();
         self.pump_streaming();
         self.lift_loading_when_settled();
         if let Some(gfx) = &mut self.gfx {
@@ -778,6 +803,8 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         car_id: String::new(),
         car_rx: None, settling: None,
         preview_rx: None,
+        ghost_id: String::new(),
+        ghost_rx: None,
         preview_failed: vec![],
         gfx: None,
         play: None,

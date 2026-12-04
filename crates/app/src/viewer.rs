@@ -11,18 +11,17 @@ use render::batches::SHEET_LEVELS;
 use render::car::{CarSource, Shadow, WheelSpec};
 use render::params::{self, Look};
 use render::post::Grade;
-use render::{props, Beacons, PropsSource};
+use render::{props, PropsSource};
 use render::{Assets, Camera, Config, Gpu, Instance, Material, MeshSource, Pipe, Renderer, TerrainLevel, Vertex};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use game::Game;
 
+/// How see-through the stage's pace ghost is (0 invisible, 1 solid).
+const GHOST_ALPHA: f32 = 0.35;
 const SPECTATORS_SCENE: &str = "models/spectators/spectators.glb.tapn";
 const LEVEL: &str = "hafren_5km";
 const LOG_CLEAR_M: f32 = 7.0;
-const TELEPORT_TINT: [f32; 3] = [1.0, 0.8269, 0.2127];
-const SHOP_TINT: [f32; 3] = [0.45, 0.12, 0.5];
-const FARM_TINT: [f32; 3] = [0.56, 0.89, 0.42];
 const NEAR_TILE_M: f32 = 24.0;
 const CHUNK_M: f32 = 96.0;
 const CULL_SLACK_M: f32 = 120.0;
@@ -278,7 +277,7 @@ fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> 
     Texture::rgba8("ground ao", bake.frame_n, bake.frame_n, ao.rgba())
 }
 
-/// Fences, hedges, log piles and beacons from the level's save; none if the save is not shipped beside the bake.
+/// Fences, hedges and log piles from the level's save; none if the save is not shipped beside the bake.
 fn props_from(crowd: Result<Vec<u8>, String>, json: &Result<Vec<u8>, String>, bake: &Result<Vec<u8>, String>) -> PropsSource {
     let crowd = match crowd {
         Ok(bytes) => spectator_meshes(&bytes).unwrap_or_default(),
@@ -377,9 +376,7 @@ fn build_props(data: &Value, bake: &level::Bake) -> PropsSource {
         mesh.lods = (1..props::LOG_DETAIL.len()).map(|d| (props::LOG_DETAIL[d].2, pile(d))).collect();
         meshes.push(mesh);
     }
-    let spots = |key: &str| xz(&data[key]).into_iter().map(|(x, z)| props::beacon_spot(x, height(x, z), z)).collect();
-    let beacons = vec![Beacons { tint: TELEPORT_TINT, spots: spots("teleports") }, Beacons { tint: SHOP_TINT, spots: spots("shops") }, Beacons { tint: FARM_TINT, spots: spots("farmSites") }];
-    PropsSource { meshes, beacons, ..PropsSource::default() }
+    PropsSource { meshes, ..PropsSource::default() }
 }
 
 fn orthonormal(m: glam::Mat3) -> glam::Mat3 {
@@ -894,6 +891,9 @@ pub struct World {
     wheels: Vec<([f32; 3], f32, f32)>,
     game_fx: Option<(i64, [f32; 12])>,
     fx_swaps: u32,
+    ghost_body: game::world_systems::run::ghost::GhostBody,
+    ghost_clock: f64,
+    ghost_mounts: Vec<render::car::WheelMount>,
     felled_rev: u32,
     cover_rev: u32,
     cover_cell: [i64; 2],
@@ -902,7 +902,6 @@ pub struct World {
     pub clip: [f32; 2],
     row: i64,
     trees: usize,
-    cargo_id: String,
 }
 
 /// A 16:9 window's frame at `GameConfig.render_height`, narrowed by the horizontal stretch, which is what Godot really renders (the path's own 400-tall logical size is only the project's design height).
@@ -936,13 +935,12 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, felled_rev: 0, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0, cargo_id: String::new() })
+        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), felled_rev: 0, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
     }
 
     /// Draws `car` from now on instead of the car the world was built with.
     pub fn set_car_source(&mut self, car: CarSource) -> Result<(), String> {
         self.renderer.set_car(&car)?;
-        self.cargo_id.clear();
         self.footprint = car_footprint(&car);
         self.wheels = render::effects::wheel_layout(&car);
         self.inp.car = car;
@@ -1245,9 +1243,14 @@ impl World {
         self.renderer.set_beam(foot);
     }
 
-    /// Stretches tape across the junction roads a stage leaves untaken (empty hides them).
-    pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]]) {
-        self.renderer.set_tape(tapes);
+    /// Draws the racing line along `points` (empty hides it).
+    pub fn set_racing_line(&mut self, points: &[([f32; 3], bool)]) {
+        self.renderer.set_racing_line(points);
+    }
+
+    /// Stretches tape across the junction roads a stage leaves untaken and stands the stage's coins (empty hides them).
+    pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]]) {
+        self.renderer.set_tape(tapes, coins);
     }
 
     /// Places the sat-nav arrow for the next frame (`None` hides it).
@@ -1295,6 +1298,7 @@ impl World {
         self.set_car_pose(pose, chunks);
         self.pose_wheels(game);
         self.set_lamps(game);
+        self.pose_ghost(game);
         self.run_game_effects(game);
         if let (Some(sp), Some(streamer)) = (&game.spectators, &game.streamer) {
             let rows = crowd_rows(sp, &|x, z| streamer.terrain.bake.height(x, z) as f64, &game.world);
@@ -1342,7 +1346,6 @@ impl World {
             "seconds": seconds,
             "weather": game.systems.shown,
             "brake": game.car.brake_lamp,
-            "cargo": game.cargo_aboard(),
             "crowd": crowd,
             "yard_hidden": game.systems.yard.hidden(),
             "felled": felled,
@@ -1386,15 +1389,7 @@ impl World {
     fn set_lamps(&mut self, game: &Game) {
         let levels = game.lamp_levels();
         let width = self.footprint[0];
-        let id = game::fitting::car_id(game);
-        if id != self.cargo_id {
-            if let Err(e) = self.renderer.set_car_cargo(render::cargo::part(&id).as_ref()) {
-                eprintln!("cargo {id}: {e}");
-            }
-            self.cargo_id = id;
-        }
         let Some(car) = self.renderer.car_mut() else { return };
-        car.cargo_visible = game.cargo_aboard();
         car.lamps = render::Lamps {
             head: game.lamps.0.clone(),
             tail: game.lamps.1.clone(),
@@ -1462,6 +1457,41 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Places the pace ghost at its point on the route with its faked suspension, lean and drift, lit like the player's car; hidden outside a stage.
+    fn pose_ghost(&mut self, game: &Game) {
+        use game::world_systems::run::game::{ghost_motion, ghost_tune};
+        let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
+        let now = ghost_motion(game);
+        let Some(ghost) = self.renderer.ghost_mut() else { return };
+        ghost.visible = now.is_some();
+        let Some((clock, motion)) = now else { return };
+        // A clock that went back or leapt is a new stage: the body starts again at rest.
+        let mut dt = clock - self.ghost_clock;
+        if !(0.0..0.5).contains(&dt) {
+            (self.ghost_body, dt) = (Default::default(), 0.0);
+        }
+        self.ghost_clock = clock;
+        let (min_y, radius) = (ghost.min_y, self.ghost_mounts.first().map_or(0.3, |m| m.radius));
+        let hubs: Vec<[f32; 3]> = self.ghost_mounts.iter().map(|m| m.hub).collect();
+        let drawn = self.ghost_body.step(dt as f32, motion, &hubs, radius, |x, z| game.ground_height(x as f64, z as f64) as f32, ghost_tune(game));
+        ghost.pose = drawn.pose;
+        // The model's lowest point sits on the ground.
+        ghost.pose[10] -= min_y;
+        ghost.light = light;
+        for ((w, m), lift) in ghost.wheels.iter_mut().zip(&self.ghost_mounts).zip(drawn.lift) {
+            w.hub = [m.hub[0], m.hub[1] + lift, m.hub[2]];
+            w.steer = if m.front { drawn.steer } else { 0.0 };
+            w.spin = drawn.spin;
+        }
+    }
+
+    /// Shows `car` as the see-through pace ghost (`None` removes it).
+    pub fn set_ghost_source(&mut self, car: Option<&CarSource>) -> Result<(), String> {
+        self.ghost_mounts = car.map(|c| c.wheels.clone()).unwrap_or_default();
+        self.ghost_body = Default::default();
+        self.renderer.set_ghost(car, GHOST_ALPHA)
     }
 
     fn set_car_pose(&mut self, pose: [f32; 12], chunks: Option<&Chunks>) {

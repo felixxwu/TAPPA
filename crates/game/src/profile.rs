@@ -7,7 +7,6 @@ use std::collections::HashSet;
 pub struct Profile {
     pub money: i64,
     pub cars: Vec<Value>,
-    pub parts: Value,
     pub owned: Value,
     pub doc: Doc,
     pub key: String,
@@ -27,7 +26,6 @@ impl Default for Profile {
         let mut p = Profile {
             money: 0,
             cars: Vec::new(),
-            parts: Value::Null,
             owned: Value::Null,
             doc: default_profile(),
             key: save::PROFILE_KEY.to_string(),

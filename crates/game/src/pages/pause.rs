@@ -3,43 +3,22 @@
 use super::common::{card_page, CardSpec, Entry, Page};
 use ui::{NodeId, Tree};
 
-/// Host rows beside the built-in ones: the level puts "Map", "Deliveries", "Garage", "Parts", "Tune car" after Resume.
+/// Host rows beside the built-in ones.
 #[derive(Clone, Debug, Default)]
 pub struct PauseModel {
-    pub after_resume: Vec<String>,
     pub extras: Vec<String>,
 }
 
 impl PauseModel {
-    /// The level's pause menu: Map, Deliveries, Garage, Parts and Tune car after Resume.
     /// The pause menu during a rally run: Quit run beside the usual rows.
     pub fn run() -> PauseModel {
-        PauseModel { after_resume: vec![], extras: vec!["Quit run".into()] }
-    }
-
-    /// The old free-roam pause menu.
-    pub fn level() -> PauseModel {
-        PauseModel { after_resume: ["Map", "Deliveries", "Garage", "Parts", "Tune car"].map(String::from).to_vec(), extras: vec![] }
-    }
-}
-
-/// `PauseMenu.EXTRA_ICONS`: the card icon of a host row.
-fn host_icon(label: &str) -> &'static str {
-    match label {
-        "Map" => "map",
-        "Deliveries" => "generic",
-        "Garage" => "car",
-        "Parts" => "parts",
-        "Tune car" => "tune",
-        "Quit run" => "quit",
-        _ => "generic",
+        PauseModel { extras: vec!["Quit run".into()] }
     }
 }
 
 pub fn entries(m: &PauseModel) -> Vec<Entry> {
-    let host = |l: &String| Entry::new(l, l).icon(host_icon(l));
+    let host = |l: &String| Entry::new(l, l).icon(if l == "Quit run" { "quit" } else { "generic" });
     let mut e = vec![Entry::new("Resume", "Resume").icon("resume_run")];
-    e.extend(m.after_resume.iter().map(host));
     e.push(Entry::new("Reset to road", "Reset to road").icon("reset_road"));
     e.push(Entry::new("Photo Mode", "Photo Mode").icon("photo"));
     e.extend(m.extras.iter().map(host));
@@ -54,7 +33,7 @@ pub fn build(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {
-    build(tree, &PauseModel::level(), "Resume").root
+    build(tree, &PauseModel::run(), "Resume").root
 }
 
 /// What the host must do after a press.

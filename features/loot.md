@@ -58,29 +58,3 @@ switching on a kit, tire or turbo switches off whichever other one of its kind w
 `fit_block_reason` gives the shop card's label when a part can't go on ("Already RWD",
 "Already has ABS", "Already unlocked"); `can_fit` is just "no reason".
 In the Rust game (`crates/game/src/fitting.rs` `block_reason`, `pages/store.rs` `part_block`) factory ABS reads "Already fitted", and before the first car is bought every part reads "No car yet". A blocked shop card (`StoreRow::blocked`) has no buy key and a greyed title (`Entry::greyed`). The buy popup keeps the cursor on the card it was opened from (`Menus::open_popup` / `keep_at`).
-
-## The level's part pages (`RestStopPage`)
-
-All card lists ([card-carousel.md](card-carousel.md)); item cards use `LootRules.card_text`
-(a short name, then a one-line note on what it does, the card's `desc`; a boost's note is its `blurb`
-in `BoostLibrary.CATALOGUE`) and `LootRules.icon`. Names and notes must each fit on one line of the card.
-Rebuilding the page you're on (a part switched) keeps the cursor where it was (`RestStopPage._keep_at`).
-`LevelView._rest_page` makes one and sets `owned`, `car` and `engine_cars`; it opens on one of:
-
-- **Shop** (`open_shop`, the service menu's Parts): four cards opening **Upgrades**
-  (`LootRules.is_upgrade`), **Tires**, **Drivetrain** (each "N applied") and **Engine swaps** (only
-  when `engine_cars` isn't empty). Each part page has a card per part of that kind unlocked for this
-  car, labelled "On" or "Off" (pick to switch it, `_toggle_part`). Tires starts with a **Stock
-  tires** card, which isn't a part: it's on when no bought tire is, and picking it switches them off
-  (`LootRules.on_stock_tires`).
-- **Engine swaps** (`open_engines`, a shop's Engine swap): a card per owned car; picking one fits
-  its engine to the car being driven (`engine_from`, free; [engine-swap.md](engine-swap.md)).
-- **Tune car** (`open_tune`): the shared `TuningPanel`.
-
-The header line is the car, its weight, power, driven wheels and max health with the parts switched
-on (`LootRules.shop_header` over `fitted_stats`, which runs the parts through a throwaway
-`GameConfig` via `UpgradeLibrary.apply`; power is at full boost, a stock turbo included, without
-nitrous). Back steps a sub-page → the shop → closed. A change of parts or engine emits `car_changed`
-when the page closes, and the level reloads the car ("Applying parts to your car"), because a live
-body is never re-staged. `LootRules.parts_for(owned)` is the catalogue less the kit for the car's own
-layout and, for a car that came with it, ABS.

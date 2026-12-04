@@ -14,6 +14,8 @@ the server runs over HTTPS. Godot 4.6 web exports refuse to boot outside a
 "secure context", which a plain-HTTP LAN IP is not — so serving the build to a
 phone over the LAN requires HTTPS (see start_web.sh).
 """
+import html
+import re
 import http.server
 import json
 import socketserver
@@ -43,6 +45,18 @@ def _lab_page(name: str):
         if n and (REPO / "tools" / f"{n}_lab.html").is_file():
             return f"/tools/{n}_lab.html"
     return None
+
+
+def _labs_index() -> bytes:
+    """/labs: a page linking every tools/<name>_lab.html by its <title>."""
+    rows = []
+    for f in sorted((REPO / "tools").glob("*_lab.html")):
+        name = f.name.removesuffix("_lab.html")
+        m = re.search(r"<title>(.*?)</title>", f.read_text(encoding="utf-8", errors="ignore"), re.S)
+        rows.append(f'<li><a href="/tools/{f.name}">{html.escape(m.group(1).strip() if m else name)}</a> <code>/{name}</code></li>')
+    return ("<!doctype html><meta charset=utf-8><title>Labs</title>"
+            "<style>body{font:15px system-ui;background:#15171a;color:#ddd;padding:24px}a{color:#8cf}code{color:#889;margin-left:8px}li{margin:8px 0}</style>"
+            "<h1>Labs</h1><ul>" + "".join(rows) + "</ul>").encode()
 
 
 def _safe(name: str) -> str:
@@ -81,6 +95,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0].rstrip("/")
+        if path == "/labs":
+            body = _labs_index()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         lab = _lab_page(path.strip("/").removeprefix("lab/")) if path and path.count("/") <= 2 else None
         if lab and not (Path(WEB_DIR) / path.lstrip("/")).exists():
             self.send_response(302)

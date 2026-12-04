@@ -12,7 +12,7 @@ struct Frame {
 
 struct Part {
     color: vec4<f32>,
-    flags: vec4<f32>, // x 1 for a wheel
+    flags: vec4<f32>, // x 1 for a wheel, y opacity
     local: mat4x4<f32>, // the wheel's hub, steering and spin; identity for the body
 }
 
@@ -54,5 +54,5 @@ fn fs(v: VOut) -> @location(0) vec4<f32> {
     } else {
         rgb = textureSample(tex, samp, v.uv).rgb * part.color.rgb;
     }
-    return vec4<f32>(clamp(rgb * v.color * v.light, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    return vec4<f32>(clamp(rgb * v.color * v.light, vec3<f32>(0.0), vec3<f32>(1.0)), part.flags.y);
 }

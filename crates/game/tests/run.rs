@@ -29,7 +29,7 @@ fn straight() -> Stage {
 
 fn cleared_run(g: &mut Game, car: &str) {
     let mut run = Run::new(1, car, 3, Params::from_config(&g.config));
-    run.begin_stage(straight());
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
     run.phase = Phase::Cleared;
     g.systems.run = Some(run);
     g.systems.run_screen = Screen::Cleared;
@@ -50,7 +50,7 @@ fn the_main_screen_leads_to_the_car_pick_shop_and_stats_and_back() {
 }
 
 #[test]
-fn the_car_pick_lists_exactly_the_owned_cars_and_the_shop_the_rest() {
+fn the_car_pick_lists_exactly_the_owned_cars_and_the_shop_marks_them_owned() {
     let Some(mut g) = game() else { return };
     let all: Vec<String> = g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
     g.profile.cars = vec![json!(all[0])];
@@ -60,8 +60,20 @@ fn the_car_pick_lists_exactly_the_owned_cars_and_the_shop_the_rest() {
     g.run_key("back");
     g.run_key("shop");
     let shop = keys(&g);
-    assert_eq!(shop.len(), all.len() - 1);
-    assert!(!shop.contains(&format!("buy:{}", all[0])));
+    assert_eq!(shop.len(), all.len(), "the shop lists every car");
+    let page = g.run_page().unwrap();
+    let mine = page.entries.iter().find(|e| e.key == format!("buy:{}", all[0])).unwrap();
+    assert_eq!(mine.extra, "Owned");
+}
+
+#[test]
+fn the_shop_lists_cars_by_class() {
+    let Some(mut g) = game() else { return };
+    g.profile.cars = vec![];
+    g.run_menu_boot();
+    g.run_key("shop");
+    let classes: Vec<i64> = keys(&g).iter().filter_map(|k| k.strip_prefix("buy:")).map(|id| g.car_class(id)).collect();
+    assert!(classes.windows(2).all(|w| w[0] <= w[1]), "{classes:?}");
 }
 
 #[test]
@@ -95,8 +107,10 @@ fn a_cleared_stage_goes_to_the_draft_with_repair_first_and_repair_heals() {
     assert_eq!(g.systems.run_screen, Screen::Draft);
     assert_eq!(keys(&g)[0], REPAIR);
     g.car.damage.hp = 1.0;
+    g.car.damage.engine_temp = 100.0;
     g.run_key(REPAIR);
-    assert!(g.car.damage.hp > 1.0, "Repair mends the car");
+    assert_eq!(g.car.damage.hp, g.car.damage.max_hp, "Repair mends the car fully");
+    assert_eq!(g.car.damage.engine_temp, 0.0, "and cools the engine");
 }
 
 #[test]
@@ -115,7 +129,10 @@ fn a_part_card_fits_the_part_and_a_second_copy_makes_it_stronger() {
         g.run_key("continue");
         let run = g.systems.run.as_mut().unwrap();
         run.offer = vec![REPAIR.into(), part.clone()];
+        let lost = g.car.damage.max_hp * 0.5;
+        g.car.damage.hp = g.car.damage.max_hp - lost;
         g.run_key(&part);
+        assert!((g.car.damage.max_hp - g.car.damage.hp - lost).abs() < 1e-6, "an upgrade doesn't mend the car");
         let level = g.profile.owned["parts"].as_array().unwrap().iter().find(|p| p["id"] == part.as_str()).map(|p| p["level"].as_f64().unwrap());
         assert_eq!(level, Some((held - 1) as f64));
     }
@@ -136,4 +153,53 @@ fn quitting_ends_the_run_and_the_result_leads_back_to_the_main_screen() {
     g.run_key("menu");
     assert_eq!(g.systems.run_screen, Screen::Main);
     assert!(g.systems.run.is_none());
+}
+
+#[test]
+fn a_reset_during_a_stage_goes_back_to_the_last_checkpoint() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    let mut p = Params::from_config(&g.config);
+    p.checkpoint_m = 30.0;
+    let mut run = Run::new(1, &car, 3, p);
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.phase = Phase::Driving;
+    run.progress = 8;
+    g.systems.run = Some(run);
+    g.reset_to_road();
+    let o = g.car.vehicle.transform.origin;
+    assert!((o.x - 60.0).abs() < 0.5 && o.z.abs() < 0.5, "car at {o:?}");
+    assert_eq!(g.systems.run.as_ref().unwrap().progress, 6);
+}
+
+#[test]
+fn the_workshop_sells_perks_once_and_card_levels_that_start_cards_stronger() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    g.run_key("workshop");
+    assert_eq!(g.systems.run_screen, Screen::Workshop);
+    let ks = keys(&g);
+    let perk = ks.iter().find(|k| k.starts_with("perk:")).unwrap().clone();
+    let part = ks.iter().find_map(|k| k.strip_prefix("level:")).filter(|k| game::fitting::parts_for(&g.catalogue, &car).iter().any(|p| p["id"] == *k)).unwrap().to_string();
+    g.profile.money = 0;
+    g.run_key(&perk);
+    assert!(!g.run_has_perk(&perk[5..]), "no money, no perk");
+    g.profile.money = 10_000_000;
+    g.run_key(&perk);
+    assert!(g.run_has_perk(&perk[5..]));
+    let after = g.profile.money;
+    g.run_key(&perk);
+    assert_eq!(g.profile.money, after, "a perk is bought once");
+    g.run_key(&format!("level:{part}"));
+    assert_eq!(g.run_part_level(&part), 1);
+    assert!(g.profile.money < after);
+    g.run_key("back");
+    g.profile.owned["parts"] = json!([]);
+    cleared_run(&mut g, &car);
+    g.run_key("continue");
+    g.systems.run.as_mut().unwrap().offer = vec![REPAIR.into(), part.clone()];
+    g.run_key(&part);
+    let level = g.profile.owned["parts"].as_array().unwrap().iter().find(|p| p["id"] == part.as_str()).map(|p| p["level"].as_f64().unwrap());
+    assert_eq!(level, Some(1.0), "the first card starts at the bought level");
 }

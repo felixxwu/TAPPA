@@ -6,15 +6,6 @@ fn id(item: &Value) -> &str {
     item.get("id").and_then(Value::as_str).unwrap_or("")
 }
 
-pub fn item_key(item: &Value) -> String {
-    let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
-    if kind == "part" {
-        format!("part:{}:{}", id(item), item.get("level").and_then(Value::as_i64).unwrap_or(0))
-    } else {
-        format!("{kind}:{}", id(item))
-    }
-}
-
 pub fn is_engine(item: &Value) -> bool {
     id(item).starts_with("engine_swap:")
 }
@@ -25,10 +16,6 @@ pub fn is_drivetrain(item: &Value) -> bool {
 
 pub fn is_tire(item: &Value) -> bool {
     id(item).starts_with("tire:")
-}
-
-pub fn is_upgrade(item: &Value) -> bool {
-    item.get("kind").and_then(Value::as_str) == Some("part") && !is_tire(item) && !is_engine(item) && !is_drivetrain(item)
 }
 
 pub fn is_on(part: &Value) -> bool {
@@ -56,14 +43,6 @@ pub fn toggled(parts: &[Value], index: usize, boost_slot: &dyn Fn(&str) -> Strin
                 out[i]["on"] = json!(false);
             }
         }
-    }
-    out
-}
-
-pub fn on_stock_tires(parts: &[Value]) -> Vec<Value> {
-    let mut out = parts.to_vec();
-    for p in out.iter_mut().filter(|p| is_tire(p)) {
-        p["on"] = json!(false);
     }
     out
 }
