@@ -40,43 +40,44 @@ impl Camera {
     }
 }
 
+/// The batch `r` draws into, or `None` when it is unused or culled: the single source of the test in `shaders/cull.wgsl`.
+pub fn batch_of(r: &Instance, camera: &Camera) -> Option<u32> {
+    if r.draw_distance <= 0.0 {
+        return None;
+    }
+    let c = r.center();
+    let extra = r.mesh_id >> 24;
+    let radius = camera.pos_radius[3] + if extra == 0 { r.lod_range } else { 0.0 };
+    for p in &camera.planes {
+        if c[0] * p[0] + c[1] * p[1] + c[2] * p[2] + p[3] < -radius {
+            return None;
+        }
+    }
+    let d = [c[0] - camera.pos_radius[0], c[1] - camera.pos_radius[1], c[2] - camera.pos_radius[2]];
+    let d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    if d2 > r.draw_distance * r.draw_distance {
+        return None;
+    }
+    let mut b = r.mesh_id & 0xFF_FFFF;
+    if extra > 0 && r.lod_range > 0.0 {
+        let r2 = r.lod_range * r.lod_range;
+        let mut k = 0;
+        while k < extra {
+            let t = (k + 1) as f32;
+            if d2 < t * t * r2 {
+                break;
+            }
+            k += 1;
+        }
+        b += k;
+    }
+    Some(b)
+}
+
 /// Visible instance count per batch (a batch is a `mesh_id`).
 pub fn cull_cpu(records: &[Instance], camera: &Camera) -> Vec<u32> {
     let mut counts = vec![0u32; camera.info[1] as usize];
-    let radius = camera.pos_radius[3];
-    'next: for r in records {
-        if r.draw_distance <= 0.0 {
-            continue;
-        }
-        let c = r.center();
-        for p in &camera.planes {
-            if c[0] * p[0] + c[1] * p[1] + c[2] * p[2] + p[3] < -radius {
-                continue 'next;
-            }
-        }
-        let d = [
-            c[0] - camera.pos_radius[0],
-            c[1] - camera.pos_radius[1],
-            c[2] - camera.pos_radius[2],
-        ];
-        if d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > r.draw_distance * r.draw_distance {
-            continue;
-        }
-        let d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-        let extra = r.mesh_id >> 24;
-        let mut b = r.mesh_id & 0xFF_FFFF;
-        if extra > 0 && r.lod_range > 0.0 {
-            let r2 = r.lod_range * r.lod_range;
-            let mut k = 0;
-            while k < extra {
-                let t = (k + 1) as f32;
-                if d2 < t * t * r2 {
-                    break;
-                }
-                k += 1;
-            }
-            b += k;
-        }
+    for b in records.iter().filter_map(|r| batch_of(r, camera)) {
         counts[b as usize] += 1;
     }
     counts

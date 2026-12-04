@@ -21,8 +21,10 @@ struct Batch {
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;
+//#if storage
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
+//#endif
 @group(1) @binding(0) var<uniform> batch: Batch;
 // Numbers laid out by params.rs: P[0] frame and snow, P[1] cover fade, P[3].w clock, P[6] world light, P[7] and P[8] fog.
 @group(2) @binding(0) var<uniform> P: array<vec4<f32>, 37>;
@@ -46,7 +48,16 @@ fn place(inst: Instance, p: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(dot(inst.r0, q), dot(inst.r1, q), dot(inst.r2, q));
 }
 
+//#if storage
 @group(0) @binding(3) var<storage, read> terrain: array<vec4<f32>>;
+//#else
+@group(0) @binding(3) var terrain_t: texture_2d<f32>;
+
+// Where the chunk slots sit in the texture: gl.rs `TERRAIN_TEX_W` texels per row.
+fn terrain_at(i: u32) -> vec4<f32> {
+    return textureLoad(terrain_t, vec2<i32>(i32(i & 2047u), i32(i >> 11u)), 0);
+}
+//#endif
 @group(2) @binding(1) var grass_t: texture_2d<f32>;
 @group(2) @binding(2) var gravel_t: texture_2d<f32>;
 @group(2) @binding(3) var tarmac_t: texture_2d<f32>;
@@ -74,6 +85,7 @@ struct Out {
 }
 
 // A chunk's vertices sit in its slot of the level's buffer: three vec4 each (position and snow, colour, lift and tarmac weight).
+//#if storage
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
     let inst = instances[visible[batch.base + ii]];
@@ -81,6 +93,15 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
     let a = terrain[at];
     let c = terrain[at + 1u];
     let d = terrain[at + 2u];
+//#else
+@vertex
+fn vs(@builtin(vertex_index) vi: u32, iin: InstanceIn) -> Out {
+    let inst = instance_of(iin);
+    let at = (u32(inst.custom + 0.5) * batch.vertex_count + vi) * 3u;
+    let a = terrain_at(at);
+    let c = terrain_at(at + 1u);
+    let d = terrain_at(at + 2u);
+//#endif
     let world = place(inst, vec3<f32>(a.x, a.y + P[0].z * d.x, a.z));
     var out: Out;
     out.clip = camera.view_proj * vec4<f32>(world, 1.0);

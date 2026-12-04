@@ -34,7 +34,11 @@ impl SlotPool {
 }
 
 pub struct Terrain {
+    /// The chunk slots as a storage buffer; a placeholder in the GL path, which reads `texture` instead.
     pub buffer: wgpu::Buffer,
+    pub texture: Option<wgpu::Texture>,
+    /// Bytes of all the slots together.
+    pub bytes: u64,
     pub pool: SlotPool,
     pub slot_bytes: u64,
 }
@@ -44,6 +48,8 @@ pub struct Buffers {
     pub instances: wgpu::Buffer,
     pub visible: wgpu::Buffer,
     pub args: wgpu::Buffer,
+    /// GL path only: the frame's visible instances, one run per batch (`gl::Culled`), read as vertex attributes. `instances`, `visible` and `args` are placeholders there.
+    pub gl_instances: wgpu::Buffer,
     pub base: wgpu::Buffer,
     pub vertices: wgpu::Buffer,
     pub indices: wgpu::Buffer,
@@ -69,11 +75,12 @@ impl Buffers {
         vertices: &[Vertex],
         indices: &[u32],
         capacity: u32,
+        gl: bool,
     ) -> Result<Buffers, String> {
         let count = batches.list.len() as u64;
         let instance_bytes = capacity as u64 * std::mem::size_of::<Instance>() as u64;
         let visible_bytes = count * capacity as u64 * 4;
-        if instance_bytes > MAX_BINDING || visible_bytes > MAX_BINDING {
+        if !gl && (instance_bytes > MAX_BINDING || visible_bytes > MAX_BINDING) {
             return Err(format!("{capacity} instances over {count} batches exceed the 128 MiB binding limit"));
         }
         let mut base = vec![0u32; (count as usize * 64).max(64)];
@@ -81,14 +88,19 @@ impl Buffers {
             base[b * 64] = b as u32 * capacity;
             base[b * 64 + 1] = batches.slot_vertices(b);
         }
-        let storage = wgpu::BufferUsages::STORAGE;
+        let storage = if gl { wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::STORAGE };
+        let (instance_bytes, visible_bytes, args_bytes) = if gl { (0, 0, 0) } else { (instance_bytes, visible_bytes, count * 20) };
+        let vertex_usage = if gl { wgpu::BufferUsages::VERTEX } else { storage };
         let terrain = assets
             .terrain
             .iter()
             .map(|t| {
                 let slot_bytes = t.vertex_bytes as u64;
+                let bytes = if gl { 0 } else { slot_bytes * t.slots as u64 };
                 Terrain {
-                    buffer: empty(device, "terrain", slot_bytes * t.slots as u64, storage | wgpu::BufferUsages::COPY_DST),
+                    buffer: empty(device, "terrain", bytes, storage | wgpu::BufferUsages::COPY_DST),
+                    bytes: slot_bytes * t.slots as u64,
+                    texture: gl.then(|| crate::gl::terrain_texture(device, t.slots as u64, slot_bytes)),
                     pool: SlotPool::new(t.slots),
                     slot_bytes,
                 }
@@ -98,14 +110,20 @@ impl Buffers {
             camera: empty(device, "camera", 192, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
             instances: empty(device, "instances", instance_bytes, storage | wgpu::BufferUsages::COPY_DST),
             visible: empty(device, "visible", visible_bytes, storage),
+            gl_instances: empty(
+                device,
+                "gl instances",
+                if gl { capacity as u64 * crate::gl::GL_INSTANCE_BYTES } else { 0 },
+                wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            ),
             args: empty(
                 device,
                 "args",
-                count * 20,
-                storage | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+                args_bytes,
+                if gl { storage } else { storage | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC },
             ),
             base: init(device, "batch_base", cast_slice(&base), wgpu::BufferUsages::UNIFORM),
-            vertices: init(device, "vertices", cast_slice(vertices), storage | wgpu::BufferUsages::COPY_DST),
+            vertices: init(device, "vertices", cast_slice(vertices), vertex_usage | wgpu::BufferUsages::COPY_DST),
             indices: init(device, "indices", cast_slice(indices), wgpu::BufferUsages::INDEX),
             terrain,
             capacity,

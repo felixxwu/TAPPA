@@ -916,7 +916,7 @@ impl World {
     pub fn new(gpu: &Gpu, mut inp: Inputs, width: u32, height: u32) -> Result<World, String> {
         let (width, height) = if width == 0 || height == 0 { render_size(&inp.path) } else { (width, height) };
         let (assets, mut layout) = assemble(&mut inp)?;
-        let renderer = Renderer::with_config(&gpu.device, &gpu.queue, &assets, Config { width, height, ..Config::default() })?;
+        let renderer = Renderer::with_config(&gpu.device, &gpu.queue, &assets, Config { width, height, gl: gpu.gl, ..Config::default() })?;
         layout.terrain_ids = (0..assets.terrain.len()).map(|l| renderer.batches.terrain_id(l)).collect();
         layout.mesh_ids = (0..assets.meshes.len()).map(|m| renderer.batches.mesh_id(m)).collect();
         let mut renderer = renderer;
@@ -1526,7 +1526,7 @@ pub struct Options {
 
 
 pub fn device_info(gpu: &Gpu, web: bool) -> Value {
-    json!({ "os": if web { "web" } else { std::env::consts::OS }, "model": gpu.adapter_name, "web": web })
+    json!({ "os": if web { "web" } else { std::env::consts::OS }, "model": gpu.adapter_name, "web": web, "gl": gpu.gl })
 }
 
 /// For each drawn wheel mount, the physics wheel it shows: the nearest hardpoint (top view) not already taken, so no two drawn wheels ever share one. Reads only authored positions, never a pose that is rewritten each frame.

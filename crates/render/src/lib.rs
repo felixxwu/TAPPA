@@ -9,6 +9,7 @@ pub mod debug;
 pub mod effects;
 pub mod emitters;
 pub mod frame;
+pub mod gl;
 pub mod gpu;
 pub mod labels;
 pub mod material;

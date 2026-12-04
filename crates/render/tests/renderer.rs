@@ -57,13 +57,22 @@ fn scene(r: &Renderer, terrain_slot: u32) -> Vec<Instance> {
 
 #[test]
 fn gpu_counts_match_cull_cpu() {
+    counts_match_cull_cpu(false);
+}
+
+#[test]
+fn gl_path_counts_match_cull_cpu() {
+    counts_match_cull_cpu(true);
+}
+
+fn counts_match_cull_cpu(gl: bool) {
     if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
         eprintln!("TAPPA_GPU != 1, skipping");
         return;
     }
     let fallback = std::env::var("TAPPA_GPU_FALLBACK").as_deref() == Ok("1");
     let gpu = pollster::block_on(Gpu::new(fallback)).expect("no adapter");
-    let cfg = Config { max_instances: 4096, ..Default::default() };
+    let cfg = Config { max_instances: 4096, gl, ..Default::default() };
     let mut renderer = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
     let slot = renderer.alloc_slot(0).unwrap();
     let records = scene(&renderer, slot);

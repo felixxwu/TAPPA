@@ -55,6 +55,9 @@ async fn gpu() -> Outcome {
         Ok(g) => g,
         Err(e) => return Outcome::fail(e),
     };
+    if gpu.gl {
+        return Outcome { ok: true, detail: "GL path: the CPU culls, there is no compute probe".into() };
+    }
     let got = render::Probe::run(&gpu.device, &gpu.queue).await;
     let (records, camera) = render::Probe::scene();
     let want = render::cull_cpu(&records, &camera);

@@ -99,7 +99,8 @@ pub struct Coarse {
 
 impl Batches {
     /// The batch table plus the merged vertex and index data every batch points into.
-    pub fn build(assets: &Assets) -> Result<(Batches, Vec<Vertex>, Vec<u32>), String> {
+    /// With `bake_base` each mesh's indices already include its first vertex, for draws that cannot add a base vertex (WebGL2).
+    pub fn build(assets: &Assets, bake_base: bool) -> Result<(Batches, Vec<Vertex>, Vec<u32>), String> {
         let mut out = Batches::default();
         let mut vertices = Vec::new();
         let mut indices = Vec::new();
@@ -110,6 +111,7 @@ impl Batches {
             out.mesh_first.push(out.list.len() as u32);
             out.mesh_lods.push(m.lods.len() as u32);
             let base_vertex = vertices.len() as i32;
+            let shift = if bake_base { base_vertex as u32 } else { 0 };
             vertices.extend_from_slice(&m.vertices);
             for lod in &m.lods {
                 out.list.push(Batch {
@@ -119,14 +121,14 @@ impl Batches {
                     index_count: lod.len() as u32,
                     base_vertex,
                 });
-                indices.extend_from_slice(lod);
+                indices.extend(lod.iter().map(|i| i + shift));
             }
             if !m.coarse.is_empty() {
                 let batch = out.mesh_first[i] as usize;
                 let mut levels = vec![(0.0, out.list[batch].first_index, out.list[batch].index_count)];
                 for (error, lod) in &m.coarse {
                     levels.push((*error, indices.len() as u32, lod.len() as u32));
-                    indices.extend_from_slice(lod);
+                    indices.extend(lod.iter().map(|i| i + shift));
                 }
                 out.coarse.push(Coarse { mesh: i, batch, levels });
             }

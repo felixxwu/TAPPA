@@ -24,11 +24,13 @@ pub struct Config {
     pub height: u32,
     pub max_instances: u32,
     pub upload_budget_bytes: usize,
+    /// Cull on the CPU and draw without storage buffers, compute or indirect draws (`Gpu::gl`).
+    pub gl: bool,
 }
 
 impl Default for Config {
     fn default() -> Config {
-        Config { width: 640, height: 360, max_instances: 262_144, upload_budget_bytes: 1 << 20 }
+        Config { width: 640, height: 360, max_instances: 262_144, upload_budget_bytes: 1 << 20, gl: false }
     }
 }
 
@@ -44,8 +46,12 @@ pub struct Renderer {
     args_template: Vec<u32>,
     high_water: u32,
     mirror: Vec<crate::cull::Instance>,
-    cull_pipeline: wgpu::ComputePipeline,
-    cull_bg: wgpu::BindGroup,
+    cull_pipeline: Option<wgpu::ComputePipeline>,
+    cull_bg: Option<wgpu::BindGroup>,
+    gl: bool,
+    culled: crate::gl::Culled,
+    /// GL path: the last frame's draw records (five words per batch, the second the visible count), standing in for the GPU's args buffer.
+    words: Vec<u32>,
     pipelines: Vec<wgpu::RenderPipeline>,
     materials: Materials,
     draw_bg: wgpu::BindGroup,
@@ -111,8 +117,9 @@ impl Renderer {
     }
 
     pub fn with_config(device: &wgpu::Device, queue: &wgpu::Queue, assets: &Assets, cfg: Config) -> Result<Renderer, String> {
-        let (batches, vertices, indices) = Batches::build(assets)?;
-        let buffers = Buffers::new(device, assets, &batches, &vertices, &indices, cfg.max_instances)?;
+        let (batches, vertices, indices) = Batches::build(assets, cfg.gl)?;
+        let buffers = Buffers::new(device, assets, &batches, &vertices, &indices, cfg.max_instances, cfg.gl)?;
+        let gl = cfg.gl;
         let capacity = buffers.capacity;
         let textures = assets.textures.iter().map(|t| upload_rgba8(device, queue, t)).collect::<Result<Vec<_>, _>>()?;
 
@@ -120,32 +127,29 @@ impl Renderer {
         let rw = wgpu::BufferBindingType::Storage { read_only: false };
         let uniform = wgpu::BufferBindingType::Uniform;
         let (compute, vertex) = (wgpu::ShaderStages::COMPUTE, wgpu::ShaderStages::VERTEX);
-        let cull_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("cull"),
-            entries: &[
-                layout_entry(0, compute, uniform, false),
-                layout_entry(1, compute, ro, false),
-                layout_entry(2, compute, rw, false),
-                layout_entry(3, compute, rw, false),
-            ],
-        });
-        let draw_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("draw0"),
-            entries: &[
-                layout_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, uniform, false),
-                layout_entry(1, vertex, ro, false),
-                layout_entry(2, vertex, ro, false),
-                layout_entry(3, vertex, ro, false),
-            ],
-        });
-        let batch_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("draw1"),
-            entries: &[layout_entry(0, vertex, uniform, true)],
-        });
-        let cull_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cull"),
-            layout: &cull_bgl,
-            entries: &[bind(0, &buffers.camera), bind(1, &buffers.instances), bind(2, &buffers.visible), bind(3, &buffers.args)],
+        let group = |label, entries: &[wgpu::BindGroupLayoutEntry]| device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries });
+        let camera_entry = layout_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, uniform, false);
+        let terrain_entry = wgpu::BindGroupLayoutEntry {
+            binding: 3,
+            visibility: vertex,
+            ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+            count: None,
+        };
+        let draw_bgl = if gl {
+            group("draw0", &[camera_entry])
+        } else {
+            group("draw0", &[camera_entry, layout_entry(1, vertex, ro, false), layout_entry(2, vertex, ro, false), layout_entry(3, vertex, ro, false)])
+        };
+        let terrain_bgl = if gl { group("draw0 terrain", &[camera_entry, terrain_entry]) } else { draw_bgl.clone() };
+        let batch_bgl = group("draw1", &[layout_entry(0, vertex, uniform, true)]);
+        let cull = (!gl).then(|| {
+            let bgl = group("cull", &[layout_entry(0, compute, uniform, false), layout_entry(1, compute, ro, false), layout_entry(2, compute, rw, false), layout_entry(3, compute, rw, false)]);
+            let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("cull"),
+                layout: &bgl,
+                entries: &[bind(0, &buffers.camera), bind(1, &buffers.instances), bind(2, &buffers.visible), bind(3, &buffers.args)],
+            });
+            (bgl, bg)
         });
         let draw_group = |vertices: &wgpu::Buffer| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -154,8 +158,23 @@ impl Renderer {
                 entries: &[bind(0, &buffers.camera), bind(1, &buffers.instances), bind(2, &buffers.visible), bind(3, vertices)],
             })
         };
-        let draw_bg = draw_group(&buffers.vertices);
-        let terrain_bgs = buffers.terrain.iter().map(|t| draw_group(&t.buffer)).collect();
+        let draw_bg = if gl {
+            device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("draw0"), layout: &draw_bgl, entries: &[bind(0, &buffers.camera)] })
+        } else {
+            draw_group(&buffers.vertices)
+        };
+        let terrain_bgs = buffers
+            .terrain
+            .iter()
+            .map(|t| match &t.texture {
+                Some(tex) => device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("draw0 terrain"),
+                    layout: &terrain_bgl,
+                    entries: &[bind(0, &buffers.camera), wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&tex.create_view(&Default::default())) }],
+                }),
+                None => draw_group(&t.buffer),
+            })
+            .collect();
         let materials = Materials::new(device, queue, assets, &textures)?;
         let batch_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("draw1"),
@@ -170,44 +189,56 @@ impl Renderer {
             }],
         });
 
-        let module = |label: &str, src: &str| {
+        let module = |label: &str, src: String| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) })
         };
-        let cull_module = module("cull", include_str!("../shaders/cull.wgsl"));
+        let level = |label, src: &str| module(label, crate::gl::level_source(src, gl));
         let modules = [
-            module("mesh", include_str!("../shaders/mesh.wgsl")),
-            module("terrain", concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/terrain.wgsl"))),
-            module("cover", concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/cover.wgsl"))),
-            module("tree", concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/tree.wgsl"))),
-            module("prop", concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/prop.wgsl"))),
+            level("mesh", include_str!("../shaders/mesh.wgsl")),
+            level("terrain", include_str!("../shaders/terrain.wgsl")),
+            level("cover", include_str!("../shaders/cover.wgsl")),
+            level("tree", include_str!("../shaders/tree.wgsl")),
+            level("prop", include_str!("../shaders/prop.wgsl")),
         ];
-        let cull_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("cull"),
-            bind_group_layouts: &[&cull_bgl],
-            push_constant_ranges: &[],
+        let draw_layout = |bgl: &wgpu::BindGroupLayout| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("draw"),
+                bind_group_layouts: &[bgl, &batch_bgl, &materials.layout],
+                push_constant_ranges: &[],
+            })
+        };
+        let (mesh_layout, terrain_layout) = (draw_layout(&draw_bgl), draw_layout(&terrain_bgl));
+        let cull_pipeline = cull.as_ref().map(|(bgl, _)| {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("cull"), bind_group_layouts: &[bgl], push_constant_ranges: &[] });
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("cull"),
+                layout: Some(&layout),
+                module: &module("cull", include_str!("../shaders/cull.wgsl").into()),
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                cache: None,
+            })
         });
-        let draw_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("draw"),
-            bind_group_layouts: &[&draw_bgl, &batch_bgl, &materials.layout],
-            push_constant_ranges: &[],
-        });
-        let cull_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("cull"),
-            layout: Some(&cull_layout),
-            module: &cull_module,
-            entry_point: Some("main"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
+        let cull_bg = cull.map(|(_, bg)| bg);
+        let vertex_attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4];
+        let instance_attrs = wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32];
+        let vertex_layout = wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<crate::batches::Vertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &vertex_attrs };
+        let instance_layout = wgpu::VertexBufferLayout { array_stride: crate::gl::GL_INSTANCE_BYTES, step_mode: wgpu::VertexStepMode::Instance, attributes: &instance_attrs };
         let pipelines = modules
             .iter()
             .enumerate()
             .map(|(i, m)| {
                 let one_sided = i == Pipe::Terrain as usize || i == Pipe::Tree as usize;
+                let terrain = i == Pipe::Terrain as usize;
+                let buffers: &[wgpu::VertexBufferLayout] = match (gl, terrain) {
+                    (false, _) => &[],
+                    (true, true) => &[instance_layout.clone()],
+                    (true, false) => &[vertex_layout.clone(), instance_layout.clone()],
+                };
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("level"),
-                    layout: Some(&draw_layout),
-                    vertex: wgpu::VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                    layout: Some(if terrain { &terrain_layout } else { &mesh_layout }),
+                    vertex: wgpu::VertexState { module: m, entry_point: Some("vs"), compilation_options: Default::default(), buffers },
                     primitive: wgpu::PrimitiveState {
                         cull_mode: one_sided.then_some(wgpu::Face::Back),
                         front_face: wgpu::FrontFace::Cw,
@@ -236,6 +267,7 @@ impl Renderer {
         let (color, color_view, depth_view) = frame_targets(device, (cfg.width, cfg.height));
 
         let args_template = batches.args();
+        let words = args_template.clone();
         let mut renderer = Renderer {
             device: device.clone(),
             queue: queue.clone(),
@@ -250,6 +282,9 @@ impl Renderer {
             mirror: vec![crate::cull::Instance::zeroed(); capacity as usize],
             cull_pipeline,
             cull_bg,
+            gl,
+            culled: Default::default(),
+            words,
             pipelines,
             materials,
             draw_bg,
@@ -279,20 +314,23 @@ impl Renderer {
     /// One tiny offscreen draw per pipeline, so no driver compiles anything mid-game.
     fn warm(&mut self) {
         let mut enc = self.device.create_command_encoder(&Default::default());
-        {
+        if let (Some(pipeline), Some(bg)) = (&self.cull_pipeline, &self.cull_bg) {
             let mut pass = enc.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.cull_pipeline);
-            pass.set_bind_group(0, &self.cull_bg, &[]);
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, bg, &[]);
             pass.dispatch_workgroups(1, 1, 1);
         }
         {
             let mut pass = self.begin_main_pass(&mut enc);
-            pass.set_bind_group(0, &self.draw_bg, &[]);
-            pass.set_bind_group(1, &self.batch_bg, &[0]);
-            pass.set_bind_group(2, &self.materials.bind_group, &[]);
-            for p in &self.pipelines {
-                pass.set_pipeline(p);
-                pass.draw(0..3, 0..1);
+            // The GL path links its level pipelines when they are made and has no vertex-less draws to warm them with.
+            if !self.gl {
+                pass.set_bind_group(0, &self.draw_bg, &[]);
+                pass.set_bind_group(1, &self.batch_bg, &[0]);
+                pass.set_bind_group(2, &self.materials.bind_group, &[]);
+                for p in &self.pipelines {
+                    pass.set_pipeline(p);
+                    pass.draw(0..3, 0..1);
+                }
             }
             if let Some(props) = &self.props {
                 props.draw(&mut pass);
@@ -529,11 +567,14 @@ impl Renderer {
                 InstanceChange::Clear(i) if i < self.buffers.capacity => slots.push((i, crate::cull::Instance::zeroed())),
                 InstanceChange::TerrainVertices { level, slot, mut bytes } => {
                     let Some(t) = self.buffers.terrain.get(level as usize) else { continue };
-                    if slot as u64 * t.slot_bytes >= t.buffer.size() || bytes.len() as u64 > t.slot_bytes {
+                    if slot as u64 * t.slot_bytes >= t.bytes || bytes.len() as u64 > t.slot_bytes {
                         continue;
                     }
                     bytes.resize(bytes.len().next_multiple_of(4), 0);
-                    self.queue.write_buffer(&t.buffer, slot as u64 * t.slot_bytes, &bytes);
+                    match &t.texture {
+                        Some(texture) => crate::gl::write_texels(&self.queue, texture, slot as u64 * t.slot_bytes / 16, &bytes),
+                        None => self.queue.write_buffer(&t.buffer, slot as u64 * t.slot_bytes, &bytes),
+                    }
                 }
                 _ => {}
             }
@@ -542,6 +583,9 @@ impl Renderer {
         for (i, inst) in slots {
             self.mirror[i as usize] = inst;
             touched.push(i);
+        }
+        if self.gl {
+            return;
         }
         touched.sort_unstable();
         touched.dedup();
@@ -597,12 +641,21 @@ impl Renderer {
         cam.info[0] = self.buffers.capacity;
         cam.info[1] = self.batch_count();
         self.queue.write_buffer(&self.buffers.camera, 0, cast_slice(&[cam]));
-        self.queue.write_buffer(&self.buffers.args, 0, cast_slice(&self.args_for(&cam)));
+        let mut args = self.args_for(&cam);
+        if self.gl {
+            self.culled.run(&self.mirror, self.high_water as usize, &cam, &mut args);
+            if !self.culled.instances.is_empty() {
+                self.queue.write_buffer(&self.buffers.gl_instances, 0, cast_slice(&self.culled.instances));
+            }
+            self.words = args;
+        } else {
+            self.queue.write_buffer(&self.buffers.args, 0, cast_slice(&args));
+        }
 
-        if self.high_water > 0 {
+        if let (Some(pipeline), Some(bg), true) = (&self.cull_pipeline, &self.cull_bg, self.high_water > 0) {
             let mut pass = enc.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.cull_pipeline);
-            pass.set_bind_group(0, &self.cull_bg, &[]);
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, bg, &[]);
             pass.dispatch_workgroups(self.high_water.div_ceil(64), 1, 1);
         }
         let sky = self.night_sky.as_ref().filter(|_| self.night).or(self.sky.as_ref());
@@ -632,6 +685,10 @@ impl Renderer {
         pass.set_index_buffer(self.buffers.indices.slice(..), wgpu::IndexFormat::Uint32);
         let mut current: Option<Pipe> = None;
         for (b, batch) in self.batches.list.iter().enumerate() {
+            let visible = self.words[b * 5 + 1];
+            if self.gl && visible == 0 {
+                continue;
+            }
             if current != Some(batch.pipe) {
                 pass.set_pipeline(&self.pipelines[batch.pipe as usize]);
                 current = Some(batch.pipe);
@@ -641,7 +698,21 @@ impl Renderer {
                 Kind::Terrain(level) => pass.set_bind_group(0, &self.terrain_bgs[level as usize], &[]),
             }
             pass.set_bind_group(1, &self.batch_bg, &[b as u32 * 256]);
-            pass.draw_indexed_indirect(&self.buffers.args, b as u64 * 20);
+            if self.gl {
+                let (count, first) = (self.words[b * 5], self.words[b * 5 + 2]);
+                let from = self.culled.first[b] as u64 * crate::gl::GL_INSTANCE_BYTES;
+                let instances = self.buffers.gl_instances.slice(from..from + visible as u64 * crate::gl::GL_INSTANCE_BYTES);
+                match batch.kind {
+                    Kind::Mesh => {
+                        pass.set_vertex_buffer(0, self.buffers.vertices.slice(..));
+                        pass.set_vertex_buffer(1, instances);
+                    }
+                    Kind::Terrain(_) => pass.set_vertex_buffer(0, instances),
+                }
+                pass.draw_indexed(first..first + count, 0, 0..visible);
+            } else {
+                pass.draw_indexed_indirect(&self.buffers.args, b as u64 * 20);
+            }
         }
         if let Some(props) = &self.props {
             props.draw(&mut pass);
@@ -668,17 +739,19 @@ impl Renderer {
         }
         if self.stats_on {
             self.stats_camera = Some(cam);
-            let size = (self.args_template.len() as u64 * 4).max(4);
-            let rb = self.stats.get_or_insert_with(|| Readback::new(staging(&self.device, size)));
-            if rb.take_copy_slot() {
-                enc.copy_buffer_to_buffer(&self.buffers.args, 0, &rb.buf, 0, size);
+            if !self.gl {
+                let size = (self.args_template.len() as u64 * 4).max(4);
+                let rb = self.stats.get_or_insert_with(|| Readback::new(staging(&self.device, size)));
+                if rb.take_copy_slot() {
+                    enc.copy_buffer_to_buffer(&self.buffers.args, 0, &rb.buf, 0, size);
+                }
             }
         }
     }
 
     /// The stats of a frame drawn a few frames ago once its read-back lands, else `None`; call once a frame after the frame is submitted.
     pub fn poll_stats(&self) -> Option<FrameStats> {
-        let words = self.stats.as_ref()?.poll(&self.device)?;
+        let words = if self.gl { self.words.clone() } else { self.stats.as_ref()?.poll(&self.device)? };
         let mut rows = self.batch_rows(&words);
         if self.sky.is_some() {
             add(&mut rows, "sky", (0, 0), 1, 1, 1);
@@ -764,6 +837,9 @@ impl Renderer {
 
     /// Visible instances per batch from the last submitted frame.
     pub async fn read_counts(&self) -> Vec<u32> {
+        if self.gl {
+            return (0..self.batches.list.len()).map(|b| self.words[b * 5 + 1]).collect();
+        }
         let size = self.args_template.len() as u64 * 4;
         let read = staging(&self.device, size.max(4));
         let mut enc = self.device.create_command_encoder(&Default::default());

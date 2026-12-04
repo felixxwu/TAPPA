@@ -21,8 +21,10 @@ struct Batch {
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;
+//#if storage
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
+//#endif
 @group(1) @binding(0) var<uniform> batch: Batch;
 // Numbers laid out by params.rs: P[0] frame and snow, P[1] cover fade, P[3].w clock, P[6] world light, P[7] and P[8] fog.
 @group(2) @binding(0) var<uniform> P: array<vec4<f32>, 37>;
@@ -53,7 +55,9 @@ struct Vertex {
     color: vec4<f32>,
 }
 
+//#if storage
 @group(0) @binding(3) var<storage, read> vertices: array<Vertex>;
+//#endif
 
 var<private> bayer: array<f32, 16> = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 
@@ -73,10 +77,17 @@ struct Out {
     @location(3) lamps: vec3<f32>,
 }
 
+//#if storage
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
     let inst = instances[visible[batch.base + ii]];
     let v = vertices[vi];
+//#else
+@vertex
+fn vs(vin: VertexIn, iin: InstanceIn) -> Out {
+    let inst = instance_of(iin);
+    let v = Vertex(vin.a.xyz, vin.a.w, vin.b.xyz, vin.b.w, vin.color);
+//#endif
     let world = place(inst, v.pos);
     var out: Out;
     out.clip = camera.view_proj * vec4<f32>(world, 1.0);

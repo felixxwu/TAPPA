@@ -1,7 +1,9 @@
-//! The one place a wgpu device is made, always with WebGPU's default limits and no optional features.
+//! The one place a wgpu device is made: WebGPU's default limits and no optional features, or WebGL2's limits when the browser has no WebGPU.
 
 pub struct Gpu {
     pub adapter_name: String,
+    /// True when the GPU has no compute shaders, storage buffers or indirect draws (WebGL2), or `TAPPA_GL` forces that path; the renderer then culls on the CPU.
+    pub gl: bool,
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
@@ -19,11 +21,23 @@ impl Gpu {
         Ok((gpu, surface.ok_or("no surface")?))
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn backends() -> wgpu::Backends {
+        wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL
+    }
+
+    /// `WGPU_BACKEND=gl` picks desktop OpenGL here, which takes the same path as WebGL.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn backends() -> wgpu::Backends {
+        wgpu::Backends::from_env().unwrap_or_default()
+    }
+
     async fn create(force_fallback: bool, target: Option<wgpu::SurfaceTarget<'static>>) -> Result<(Gpu, Option<wgpu::Surface<'static>>), String> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::from_env().unwrap_or_default(),
-            ..Default::default()
-        });
+        let desc = wgpu::InstanceDescriptor { backends: Gpu::backends(), ..Default::default() };
+        #[cfg(target_arch = "wasm32")]
+        let instance = wgpu::util::new_instance_with_webgpu_detection(&desc).await;
+        #[cfg(not(target_arch = "wasm32"))]
+        let instance = wgpu::Instance::new(&desc);
         let surface = target.map(|t| instance.create_surface(t).map_err(|e| format!("surface: {e}"))).transpose()?;
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -33,15 +47,22 @@ impl Gpu {
             })
             .await
             .map_err(|e| format!("no adapter: {e}"))?;
+        let info = adapter.get_info();
+        let on_gl = info.backend == wgpu::Backend::Gl;
+        let required_limits = if on_gl {
+            wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())
+        } else {
+            wgpu::Limits::default()
+        };
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("tappa"),
                 required_features: wgpu::Features::empty(),
-                required_limits: wgpu::Limits::default(),
+                required_limits,
                 ..Default::default()
             })
             .await
             .map_err(|e| format!("no device: {e}"))?;
-        Ok((Gpu { adapter_name: adapter.get_info().name, instance, adapter, device, queue }, surface))
+        Ok((Gpu { adapter_name: info.name, gl: on_gl || std::env::var_os("TAPPA_GL").is_some(), instance, adapter, device, queue }, surface))
     }
 }
