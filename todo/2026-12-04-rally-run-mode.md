@@ -41,4 +41,8 @@ Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and
 - **Stages:** random route from a start point: at each junction pick left/right at random, using a DFS that backtracks so the route never crosses itself. Add more start/end points to the level as needed.
 - **Between stages:** teleport to the next start.
 - **Spectator hit:** time penalty during a stage.
+- **Length:** 1–2 km at first, longer each stage.
+- **Target time:** run a real car simulation (an AI driver along the route) and scale its time by a difficulty multiplier. This is its own piece of work and needs its own plan.
+- **Car:** a stock car each run; progress between runs comes from perks and part levels.
+- **Coins:** yes, as pickups along stages (one instanced draw, LODs, a P-overlay entry).
 - **Farm story mode:** replaced by runs (`todo/2026-12-01-farm-story-mode.md` to be retired).
