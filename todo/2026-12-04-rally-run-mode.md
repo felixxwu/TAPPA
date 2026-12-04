@@ -25,6 +25,7 @@
 - `world_systems/run/`: run state, stage builder, target time, card draw, perks.
 - Junction tape: when a stage is set up, every junction exit the route doesn't take gets a tape barrier across it (no hitbox) with a spectator group behind it. The tape is one instanced draw with LODs and a P-overlay entry. Spectators go through `Spectators::set_extra`; cleared when the stage ends.
 - HUD: only a live delta against the target pace (no running stage time) at your point on the route (green ahead, red behind), no split pop-ups, plus the existing minimap (distance to finish in its box) and gauge dial. No pacenotes.
+- Menu backdrop: every menu page draws over an orbiting camera (reuse `shell/orbit.rs` `IdleOrbit`, `features/camera.md` "Idle orbit"). Before a run (main menu, class and car select, shop, perks): orbit a random scenic spot on Hafren, picked from a list of spots. After a run (run over, victory): orbit the car where it ended. Stage cleared and the draft: orbit the car too.
 - Pages: run start (with shop), draft, result. All with keyboard/gamepad nav + tests.
 
 ## Phases
