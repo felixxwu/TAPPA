@@ -1,0 +1,73 @@
+//! A rally run on the real Hafren level: the stage is built on its roads, the car is held for the countdown, and driving the route to its end clears the stage.
+
+use game::replay::Recording;
+use game::world_systems::run::game::Screen;
+use game::world_systems::run::Phase;
+use game::{Game, LevelFiles, Spawn, TickInput};
+use serde_json::{json, Value};
+
+fn read(p: &str) -> Option<Vec<u8>> {
+    std::fs::read(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).ok()
+}
+
+fn load() -> Option<Game> {
+    let (bake, level, buildings) = (read("tools/levels/hafren_5km.bake.bin")?, read("tools/levels/hafren_5km.json")?, read("tools/levels/hafren_5km.buildings.bin")?);
+    let (setup_path, rec) = (parity::reference("car_setup.json")?, read("benchmark/runs/hafren.rec")?);
+    let setup: Value = serde_json::from_slice(&std::fs::read(setup_path).unwrap()).unwrap();
+    let rec = Recording::parse(&rec).unwrap();
+    let catalogue = config::Catalogue::authored();
+    let authored = config::Config::defaults();
+    let mut cfg = authored.clone();
+    let car = catalogue.apply_car(&mut cfg, &authored, 0).with_geometry(setup["wheels"].clone(), setup["body"].clone());
+    let first = rec.pose(0).unwrap();
+    let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
+    Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).ok()
+}
+
+#[test]
+fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    assert_eq!(game.systems.run_screen, Screen::Main);
+    assert!(game.run_start(&car), "a stage fits on the level's roads");
+    let (line, length, target) = {
+        let r = game.systems.run.as_ref().unwrap();
+        let s = r.stage.as_ref().unwrap();
+        (s.line.clone(), s.length_m, r.target_s)
+    };
+    assert!(length >= game.systems.run.as_ref().unwrap().params.stage_m(0) as f32 - 1.0, "the route is as long as asked");
+    let at = game.car.vehicle.transform.origin;
+    assert!(((at.x - line[0][0]).powi(2) + (at.z - line[0][1]).powi(2)).sqrt() < 5.0, "the car stands on the start of the route");
+    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown);
+    assert!(game.systems.run_tapes.len() < 40);
+    let gas = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[0]);
+    for _ in 0..60 {
+        game.tick(&gas);
+    }
+    assert!(game.car.vehicle.linear_velocity.length() < 2.0, "the car is held while the countdown runs");
+    for _ in 0..240 {
+        game.tick(&gas);
+    }
+    assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Driving);
+    // Drive the route by putting the car on each sample in turn, well inside the target time.
+    for (i, p) in line.iter().enumerate().step_by(8) {
+        if game.systems.run.as_ref().unwrap().phase != Phase::Driving {
+            break;
+        }
+        game.place_car_on([p[0] as f64, p[1] as f64]);
+        game.tick(&TickInput::default());
+        let _ = i;
+    }
+    let last = *line.last().unwrap();
+    game.place_car_on([last[0] as f64, last[1] as f64]);
+    for _ in 0..4 {
+        game.tick(&TickInput::default());
+    }
+    let r = game.systems.run.as_ref().unwrap();
+    assert!(target > 0.0);
+    assert_eq!(r.phase, Phase::Cleared, "reaching the end well inside the target clears the stage");
+    assert_eq!(game.systems.run_screen, Screen::Cleared);
+    assert!(game.profile.money > 0);
+}
