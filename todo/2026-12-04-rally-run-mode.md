@@ -27,7 +27,7 @@
 - Pages: run start (with shop), draft, result. All with keyboard/gamepad nav + tests.
 
 ## Phases
-0. Remove the farm story mode and deliveries (code, docs, tests). Farm buildings stay in the level as scenery.
+0. Remove the farm story mode, deliveries and world shop visits (code, docs, tests). Farm buildings stay in the level as scenery.
 1. One timed stage on a random DFS route, started from the Dev page.
 2. Run of chained stages, pay, losing, save/resume.
 3. Upgrade draft.
