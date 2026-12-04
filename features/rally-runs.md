@@ -29,8 +29,11 @@ Placeholder: `Params::target_s` = length ÷ `run_target_speed_mps` × `run_targe
 ## Menus
 Run screens are one `RunPage` (title, header lines, entries, back key) built by `Game::run_page` and shown by `Menus::open_run`; a press comes back as `Effect::RunKey(key)` and `Game::run_key` moves the run on. `Game::systems.run_rev` bumps on every screen change; `Shell::run_step` polls it, opens the page over an orbit camera of the car (`intro_cam`) and pauses the game, or closes it when a stage is on (`run_page` is `None`). Esc during a stage opens the pause menu (`PauseModel::run`: Resume, Reset to road, Photo Mode, Quit run, Settings). Every screen is a card page, so keyboard, gamepad and touch navigation come with `card_page`; the `run` page is in `pages::registry()` for the navigation check.
 
+## Weather
+`run_stage_weather` (a comma list of weather ids, one per stage, the last holding) sets `systems.forced_weather` when a stage is built (`Params::weather_for`); the main screen clears it. Placeholder: dry, then rain, then fog, then night.
+
 ## Config
 All `run_*` keys sit under "# Rally runs" in `config/game.toml` and are placeholders. Tests never pin them.
 
 ## Not yet (plan phases)
-Checkpoints (4), stage weather/variety and coins (5), perks, permanent part levels and AI-simulated targets (6, 7). The old shop, garage, parts, tune and deliveries pages are unreachable but their code is still there (`pages/{store,garage,rest_stop,tuning,deliveries}.rs`, their `Menus` views).
+Checkpoints (4), more stage variety and coins (5), perks, permanent part levels and AI-simulated targets (6, 7). The old shop, garage, parts, tune and deliveries pages are unreachable but their code is still there (`pages/{store,garage,rest_stop,tuning,deliveries}.rs`, their `Menus` views).

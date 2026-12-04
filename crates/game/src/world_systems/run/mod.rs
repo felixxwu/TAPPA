@@ -51,6 +51,8 @@ pub struct Params {
     pub repair_last: f64,
     pub window: usize,
     pub cards: usize,
+    /// A weather id per stage; the last one holds for any later stage.
+    pub weather: Vec<String>,
 }
 
 impl Params {
@@ -76,6 +78,7 @@ impl Params {
             repair_last: c.f64("run_repair_frac_last"),
             window: c.f64("run_progress_window") as usize,
             cards: c.f64("run_cards") as usize,
+            weather: c.get("run_stage_weather").and_then(config::Value::as_str).unwrap_or("").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
         }
     }
 
@@ -87,6 +90,11 @@ impl Params {
     /// The time to beat on stage `k`: the route at a flat speed, with slack, tightened for each stage done.
     pub fn target_s(&self, length_m: f64, k: usize) -> f64 {
         length_m / self.speed_mps.max(0.1) * self.slack * self.tighten.powi(k as i32)
+    }
+
+    /// The weather of stage `k` ("" leaves the level's own draw).
+    pub fn weather_for(&self, k: usize) -> &str {
+        self.weather.get(k).or_else(|| self.weather.last()).map_or("", String::as_str)
     }
 
     /// What a class pays against class 1 (the last entry for any class past the table).
@@ -331,6 +339,15 @@ mod tests {
         let k = r.offer[1].clone();
         assert_eq!(r.pick(&k), Some(1));
         assert_eq!(r.k, 1);
+    }
+
+    #[test]
+    fn weather_follows_the_stage_and_holds_on_the_last_entry() {
+        let mut p = params();
+        p.weather = vec!["a".into(), "b".into()];
+        assert_eq!((p.weather_for(0), p.weather_for(1), p.weather_for(7)), ("a", "b", "b"));
+        p.weather.clear();
+        assert_eq!(p.weather_for(0), "");
     }
 
     #[test]

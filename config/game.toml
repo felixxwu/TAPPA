@@ -696,6 +696,7 @@ run_repair_frac_first = 0.6
 run_repair_frac_last = 0.2
 run_progress_window = 60
 run_cards = 3
+run_stage_weather = "dry,dry,dry,rain,rain,fog,fog,night"
 run_tape_offset_m = 14.0
 run_tape_half_m = 5.0
 run_tape_crowd_behind_m = 4.0

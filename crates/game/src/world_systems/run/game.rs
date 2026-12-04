@@ -154,6 +154,7 @@ impl Game {
     fn run_go_main(&mut self) {
         let was_run = self.systems.run.take().is_some();
         self.clear_tapes();
+        self.systems.forced_weather.clear();
         self.systems.run_screen = Screen::Main;
         self.systems.knocked = 0;
         self.systems.run_knocked = 0;
@@ -257,6 +258,7 @@ impl Game {
         self.systems.stunt_base = self.systems.stunts.earned;
         self.systems.run_knocked = 0;
         self.set_tapes(&stage);
+        self.systems.forced_weather = run.params.weather_for(run.k).to_string();
         run.begin_stage(stage);
         true
     }
