@@ -23,12 +23,13 @@
 
 ## New
 - `world_systems/run/`: run state, stage builder, target time, pacenotes, card draw, perks.
+- Junction tape: when a stage is set up, every junction exit the route doesn't take gets a tape barrier across it (no hitbox) with a spectator group behind it. The tape is one instanced draw with LODs and a P-overlay entry. Spectators go through `Spectators::set_extra`; cleared when the stage ends.
 - HUD: timer, target, split times, pacenote card.
 - Pages: run start (with shop), draft, result. All with keyboard/gamepad nav + tests.
 
 ## Phases
 0. Remove the farm story mode, deliveries and world shop visits (code, docs, tests). Farm buildings stay in the level as scenery.
-1. One timed stage on a random DFS route, started from the Dev page.
+1. One timed stage on a random DFS route, started from the Dev page, with junction tape and spectators.
 2. Run of chained stages, pay, losing, save/resume.
 3. Upgrade draft.
 4. Pacenotes and checkpoints.
