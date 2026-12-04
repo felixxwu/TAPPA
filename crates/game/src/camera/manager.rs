@@ -7,18 +7,20 @@ use gdcompat::{Transform3D, Vec3};
 pub enum Mode {
     Chase = 0,
     Bonnet = 1,
+    Cockpit = 2,
 }
 
 /// Cycle order; the first entry is the default for a fresh profile.
-pub const ORDER: [Mode; 2] = [Mode::Chase, Mode::Bonnet];
+pub const ORDER: [Mode; 3] = [Mode::Chase, Mode::Bonnet, Mode::Cockpit];
 
 /// The `Save` setting key the chosen mode is stored under (the mode's integer).
 pub const SETTING_KEY: &str = "camera_mode";
 
 /// Settings-page rows, in cycle order.
-pub const MODES: [(Mode, &str, &str); 2] = [
+pub const MODES: [(Mode, &str, &str); 3] = [
     (Mode::Chase, "Chase", "Third-person camera that follows behind the car."),
     (Mode::Bonnet, "Bonnet", "Hood-mounted view looking straight ahead."),
+    (Mode::Cockpit, "Cockpit", "From the driver's seat, with dash and steering wheel."),
 ];
 
 /// A camera's pose and field of view for the renderer.
@@ -33,6 +35,8 @@ pub struct CameraManager {
     index: usize,
     bonnet_offset: Vec3,
     bonnet_fov: f32,
+    cockpit_offset: Vec3,
+    cockpit_fov: f32,
 }
 
 fn vec3(c: &Config, name: &str) -> Vec3 {
@@ -51,7 +55,7 @@ pub fn per_car_offset(row: Option<&config::Value>) -> Vec3 {
 impl CameraManager {
     /// `saved` is the profile's `camera_mode`, or `None` when unset; an unknown value falls back to the default.
     pub fn new(cfg: &Config, saved: Option<i64>) -> CameraManager {
-        let mut m = CameraManager { index: 0, bonnet_offset: Vec3::ZERO, bonnet_fov: 0.0 };
+        let mut m = CameraManager { index: 0, bonnet_offset: Vec3::ZERO, bonnet_fov: 0.0, cockpit_offset: Vec3::ZERO, cockpit_fov: 0.0 };
         m.refresh_bonnet(cfg);
         m.activate_current(saved);
         m
@@ -91,6 +95,13 @@ impl CameraManager {
     pub fn refresh_bonnet(&mut self, cfg: &Config) {
         self.bonnet_offset = vec3(cfg, "bonnet_offset");
         self.bonnet_fov = cfg.f64("bonnet_fov") as f32;
+        self.cockpit_offset = vec3(cfg, "cockpit_offset");
+        self.cockpit_fov = cfg.f64("cockpit_fov") as f32;
+    }
+
+    /// The cockpit camera: the driver's eye at the same place in every car (`cockpit_offset`, car-local).
+    pub fn cockpit_view(&self, car: &Transform3D) -> View {
+        View { transform: *car * Transform3D::new(gdcompat::Basis::IDENTITY, self.cockpit_offset), fov: self.cockpit_fov }
     }
 
     /// The bonnet camera: the car's transform times the shared offset plus the car's own `bonnet_cam_offset` (car-local).

@@ -26,6 +26,7 @@ pub enum Effect {
     Fps(i64),
     Fullscreen(bool),
     RacingLine(bool),
+    SteerAssist(bool),
     Camera(i64),
     Scheme(i64),
     WipeProgress,
@@ -579,6 +580,11 @@ impl Menus {
                 self.model.racing_line = !self.model.racing_line;
                 self.show(Some(key));
                 vec![Effect::RacingLine(self.model.racing_line)]
+            }
+            "steer_assist" => {
+                self.model.steer_assist = !self.model.steer_assist;
+                self.show(Some(key));
+                vec![Effect::SteerAssist(self.model.steer_assist)]
             }
             "dev_money" => {
                 self.model.dev_status = format!("Added \u{a3}{}.", settings::DEV_MONEY_GRANT);

@@ -336,7 +336,7 @@ impl Run {
         let mut pool = pool.to_vec();
         self.rng.shuffle(&mut pool);
         pool.truncate(self.params.cards);
-        self.offer = std::iter::once(REPAIR.to_string()).chain(pool).collect();
+        self.offer = pool.into_iter().chain(std::iter::once(REPAIR.to_string())).collect();
         self.phase = Phase::Draft;
     }
 
@@ -413,10 +413,10 @@ mod tests {
         assert!(r.pay.total() > 0);
         r.advance(&["a".into(), "b".into(), "c".into(), "d".into()]);
         assert_eq!(r.phase, Phase::Draft);
-        assert_eq!(r.offer[0], REPAIR);
+        assert_eq!(r.offer.last().map(String::as_str), Some(REPAIR));
         assert_eq!(r.offer.len(), 1 + r.params.cards);
         assert!(r.pick("nope").is_none());
-        let k = r.offer[1].clone();
+        let k = r.offer[0].clone();
         assert_eq!(r.pick(&k), Some(1));
         assert_eq!(r.k, 1);
     }

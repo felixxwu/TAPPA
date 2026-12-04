@@ -26,9 +26,9 @@ hidden_bump_travel = 0.25
 downforce_front = 0.0
 downforce_rear = 0.0
 steer_limit = 1.0
-steer_speed = 2
-counter_steer_speed_fwd = 1.5
-counter_steer_speed_awd = 1.5
+steer_speed = 1.25
+counter_steer_speed_fwd = 1.25
+counter_steer_speed_awd = 1.25
 counter_steer_speed_rwd = 3
 steer_deadzone = 0.02
 # How hard the wheels chase the asked-for turn rate; 0 = steering only picks a share of grip, no slide catching.
@@ -226,6 +226,11 @@ follow_height_ratio = 0.5
 smoothing = 3.0
 bonnet_offset = [0.0, 0.7, -0.6]
 bonnet_fov = 70.0
+# The driver's eye in every car (car-local metres) and the cockpit camera's field of view.
+cockpit_offset = [0.0, 0.55, 0.3]
+cockpit_fov = 75.0
+# How many degrees the cockpit's steering wheel turns per degree the front wheels turn.
+cockpit_steer_ratio = 8.0
 chase_fov = 65.0
 chase_fov_speed_boost = 60.0
 chase_fov_speed = 55.0
@@ -670,8 +675,8 @@ adaptive_near_lead_s = 2.5
 
 # Rally runs
 run_stages = 8
-run_stage_first_m = 1200.0
-run_stage_step_m = 500.0
+run_stage_first_m = 1000.0
+run_stage_step_m = 250.0
 run_route_clear_m = 14.0
 run_route_tail_m = 80.0
 run_countdown_s = 3.0
@@ -688,7 +693,7 @@ run_line_shortness = 0.0
 run_draw_line_margin_m = 0.5
 run_draw_brake_grip = 1.0
 # The ghost's grip and power on each of the 8 stages, one row per car class.
-run_effort_class1 = [0.3, 0.5, 0.65, 0.8, 0.9, 1.0, 1.1, 1.2]
+run_effort_class1 = [0.25, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
 run_effort_class2 = [0.5, 0.62, 0.74, 0.86, 0.98, 1.1, 1.22, 1.34]
 run_effort_class3 = [0.5, 0.62, 0.74, 0.86, 0.98, 1.1, 1.22, 1.34]
 run_effort_class4 = [0.5, 0.62, 0.74, 0.86, 0.98, 1.1, 1.22, 1.34]
@@ -715,5 +720,7 @@ run_level_price_growth = 2.0
 run_level_max = 3.0
 run_stage_weather = "dry,dry,dry,rain,rain,fog,fog,night"
 run_tape_offset_m = 14.0
+# How far behind the start line the car waits at a stage start.
+run_start_back_m = 3.0
 run_tape_half_m = 5.0
 run_tape_crowd_behind_m = 4.0

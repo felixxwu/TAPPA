@@ -437,6 +437,21 @@ fn a_centred_stick_points_the_nose_where_the_car_is_going() {
 }
 
 #[test]
+fn switching_the_steering_assist_off_steers_as_with_no_yaw_hold() {
+    let cfg = baseline_car();
+    let run = |gain: f64, assist: bool| {
+        let mut sim = Sim::new(&cfg, |c| c["yaw_hold_gain"] = json!(gain))?;
+        sim.car.steer_assist = assist;
+        sim.set_motion([0.0, 0.0, -15.0], [0.0, 1.0, 0.0]);
+        sim.run(&CarInput::default(), 20);
+        Some(sim.car.steering)
+    };
+    let (Some(off), Some(none), Some(on)) = (run(1.0, false), run(0.0, true), run(1.0, true)) else { return };
+    assert_eq!(off, none);
+    assert!((on - off).abs() > 0.01, "the assist changes the steering: {on} vs {off}");
+}
+
+#[test]
 fn holding_left_still_turns_left_with_the_yaw_hold_on() {
     for cfg in fixture_cars() {
         let Some(r) = yaw_rate_with_hold(&cfg, 1.0, 0.0, &[STEER_LEFT], 40) else { return };

@@ -98,14 +98,14 @@ fn buying_a_car_takes_its_price_and_needs_the_money() {
 }
 
 #[test]
-fn a_cleared_stage_goes_to_the_draft_with_repair_first_and_repair_heals() {
+fn a_cleared_stage_goes_to_the_draft_with_repair_last_and_repair_heals() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game::fitting::switch_to(&mut g, &car);
     cleared_run(&mut g, &car);
     g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Draft);
-    assert_eq!(keys(&g)[0], REPAIR);
+    assert_eq!(keys(&g).last().map(String::as_str), Some(REPAIR));
     g.car.damage.hp = 1.0;
     g.car.damage.engine_temp = 100.0;
     g.run_key(REPAIR);

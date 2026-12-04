@@ -227,6 +227,8 @@ pub struct Car {
     pub hold_anchor_yaw: f64,
     pub suppress_impact_frames: i64,
     pub controls_locked: bool,
+    /// The player's steering choice: on, the wheels chase the asked-for turn rate and catch slides; off, the input only picks a share of grip.
+    pub steer_assist: bool,
     pub handbrake_locked: bool,
     pub approach_velocity: Vec3,
     /// How far each wheel node turned this tick from ground roll (radians, forward positive); Godot's wheel node does this on its own and the drawn tyre ends up offset by it.
@@ -352,6 +354,7 @@ impl Car {
             hold_anchor_yaw: 0.0,
             suppress_impact_frames: 2,
             controls_locked: false,
+            steer_assist: true,
             handbrake_locked: false,
             approach_velocity: Vec3::ZERO,
             wheel_roll: Vec::new(),
@@ -642,7 +645,8 @@ impl Car {
             let max_rate = (self.drivetrain.grip_force() / self.mass()).max(0.1) / front.v_long.abs().max(t.tire_norm_floor);
             let turn = self.vehicle.angular_velocity.dot(up) as f64 * signf(front.v_long) / max_rate;
             let wanted = clampf(input + self.chassis_slip_angle() / max_rate, -1.0, 1.0);
-            let share = clampf(input + t.yaw_hold_gain * (wanted - turn), -1.0, 1.0);
+            let gain = if self.steer_assist { t.yaw_hold_gain } else { 0.0 };
+            let share = clampf(input + gain * (wanted - turn), -1.0, 1.0);
             // Near a standstill there is no direction of travel to aim from, so the input turns the wheels directly.
             let aimed = null_angle + share * peak_grip_angle(front.slip_peak);
             target = aimed * travel + input * t.steer_limit * (1.0 - travel);

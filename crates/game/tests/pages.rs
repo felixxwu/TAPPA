@@ -227,22 +227,24 @@ fn fullscreen_button_shows_only_where_it_works_and_is_reachable_by_nav() {
 }
 
 #[test]
-fn the_racing_line_toggle_is_reachable_by_nav() {
+fn the_display_toggles_are_reachable_by_nav() {
     let Some(font) = font() else { return };
-    let mut tree = Tree::new();
-    let page = game::pages::settings::build(&mut tree, SettingsPage::Display, &Default::default());
-    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    let nav = N::of(&tree, page.root).unwrap();
-    N::update(&mut tree, nav);
-    let button = page.node("racing_line");
-    assert!(button.is_some());
-    for _ in 0..20 {
-        if tree.focus == button {
-            break;
+    for key in ["racing_line", "steer_assist"] {
+        let mut tree = Tree::new();
+        let page = game::pages::settings::build(&mut tree, SettingsPage::Display, &Default::default());
+        tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+        let nav = N::of(&tree, page.root).unwrap();
+        N::update(&mut tree, nav);
+        let button = page.node(key);
+        assert!(button.is_some(), "{key}");
+        for _ in 0..20 {
+            if tree.focus == button {
+                break;
+            }
+            N::handle(&mut tree, nav, Nav::Down);
         }
-        N::handle(&mut tree, nav, Nav::Down);
+        assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press(key.into()));
     }
-    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("racing_line".into()));
 }
 
 #[test]
@@ -791,4 +793,13 @@ fn every_card_icon_file_is_packed() {
     for name in CARD_ICONS {
         assert!(dir.join(format!("{name}.png")).exists(), "CARD_ICONS names {name} but icons/cards has no such png");
     }
+}
+
+#[test]
+fn the_camera_settings_offer_every_camera_mode() {
+    use game::camera::manager::MODES;
+    use game::pages::settings::CAMERA_OPTIONS;
+    let offered: Vec<(i64, &str)> = CAMERA_OPTIONS.iter().map(|o| (o.0, o.1)).collect();
+    let modes: Vec<(i64, &str)> = MODES.iter().map(|m| (m.0 as i64, m.1)).collect();
+    assert_eq!(offered, modes);
 }

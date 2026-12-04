@@ -157,6 +157,7 @@ impl Game {
         let revving = TickInput::pack(&[input.strength(0), 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
         // On the line the handbrake is held, which declutches, so the throttle only revs the engine.
         let input = if self.driverless() { &idle } else if self.run_held() { &revving } else { input };
+        self.car.steer_assist = steer_assist_on(self);
         self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
         self.after_car();
     }
@@ -222,7 +223,13 @@ impl Game {
                 let row = config::Catalogue::by_id(&self.catalogue.cars, &crate::fitting::car_id(self));
                 cameras.bonnet_view(&self.car.vehicle.transform, crate::camera::manager::per_car_offset(row))
             }
+            Mode::Cockpit => cameras.cockpit_view(&self.car.vehicle.transform),
         })
+    }
+
+    /// Whether the player is looking from the driver's seat, so the renderer draws the cockpit and hides the body.
+    pub fn in_cockpit(&self) -> bool {
+        self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Cockpit)
     }
 
     /// `wheel_particles.gd`. Not ported.
@@ -276,4 +283,12 @@ impl ActHost for Game {
     fn wreck(&mut self, hp: f64) {
         self.car.damage.apply_loss(hp);
     }
+}
+
+/// The profile setting that turns the steering assist off when false.
+pub const STEER_ASSIST_KEY: &str = "steer_assist";
+
+/// Whether steering chases a turn rate and catches slides (on unless switched off).
+pub fn steer_assist_on(g: &Game) -> bool {
+    g.profile.get_setting(STEER_ASSIST_KEY).and_then(serde_json::Value::as_bool).unwrap_or(true)
 }

@@ -74,9 +74,10 @@ pub const FPS_OPTIONS: [(i64, &str, &str); 3] = [
     (crate::shell::fps::UNCAPPED, "Uncapped", "No limit — as fast as the hardware allows."),
 ];
 
-pub const CAMERA_OPTIONS: [(i64, &str, &str); 2] = [
+pub const CAMERA_OPTIONS: [(i64, &str, &str); 3] = [
     (0, "Chase", "Third-person camera that follows behind the car."),
     (1, "Bonnet", "Hood-mounted view looking straight ahead."),
+    (2, "Cockpit", "From the driver's seat, with dash and steering wheel."),
 ];
 
 pub const SCHEME_OPTIONS: [(i64, &str, &str); 6] = [
@@ -115,6 +116,7 @@ pub struct SettingsModel {
     /// Phones are always full-screen, so only desktop and web offer the toggle.
     pub can_fullscreen: bool,
     pub racing_line: bool,
+    pub steer_assist: bool,
     pub camera: i64,
     pub scheme: i64,
     /// Touch controls are on, so the keyboard-only Key bindings page is hidden.
@@ -149,7 +151,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { master: 1.0, music: 0.45, fps: 60, fullscreen: false, can_fullscreen: false, racing_line: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], capturing: None }
+        SettingsModel { master: 1.0, music: 0.45, fps: 60, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], capturing: None }
     }
 }
 
@@ -214,6 +216,9 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             }
             let b = back_button(tree, page_box, &format!("Racing line: {}", if m.racing_line { "on" } else { "off" }));
             page.key(b, "racing_line");
+            order.push(vec![b]);
+            let b = back_button(tree, page_box, &format!("Steering assist: {}", if m.steer_assist { "on" } else { "off" }));
+            page.key(b, "steer_assist");
             order.push(vec![b]);
         }
         SettingsPage::Camera => options(tree, &mut page, page_box, "Camera", "Pick your camera angle:", &CAMERA_OPTIONS, m.camera, &mut order, false),

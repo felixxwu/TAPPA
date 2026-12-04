@@ -486,6 +486,8 @@ pub struct Car {
     pub visible: bool,
     /// Draws only the wheels, so the debug view can show the collision hull.
     pub body_hidden: bool,
+    /// Leaves the wheels out too, keeping the lamps and shadow: the cockpit view sits inside the car.
+    pub wheels_hidden: bool,
     pub wheels: Vec<WheelPose>,
     pub lamps: Lamps,
     /// Car width in metres; the headlight pair is spaced by a fraction of it.
@@ -496,6 +498,8 @@ pub struct Car {
     ghost: Option<f32>,
     /// The model's lowest point in car space, so a ghost can be stood on the ground.
     pub min_y: f32,
+    /// What the P overlay calls every part of this model, instead of car body / car wheels.
+    pub label: Option<&'static str>,
     flare_pipeline: wgpu::RenderPipeline,
     flare_buffer: wgpu::Buffer,
     flare_bg: wgpu::BindGroup,
@@ -738,6 +742,8 @@ impl Car {
         Ok(Car {
             ghost,
             min_y: if min_y.is_finite() { min_y } else { 0.0 },
+            label: None,
+            wheels_hidden: false,
             lamps: Lamps::default(),
             width: 0.0,
             cone: None,
@@ -818,12 +824,12 @@ impl Car {
     /// A row for each part of the car that `draw` and `draw_flares` issue.
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
         use crate::stats::add;
-        for p in self.parts.iter().filter(|p| !self.body_hidden || p.wheel.is_some()) {
-            let name = match (self.ghost.is_some(), p.wheel.is_some()) {
+        for p in self.parts.iter().filter(|p| self.shows(p)) {
+            let name = self.label.unwrap_or(match (self.ghost.is_some(), p.wheel.is_some()) {
                 (true, _) => "ghost car",
                 (false, true) => "car wheels",
                 (false, false) => "car body",
-            };
+            });
             let passes = 1 + self.ghost_depth.is_some() as u32;
             add(rows, name, (0, 0), 1, p.index_count as u64 / 3 * passes as u64, passes);
         }
@@ -832,6 +838,10 @@ impl Car {
         }
         let flares = self.flare_count.get() as u64;
         add(rows, "lamp flares", (0, 0), flares, flares * 2, (flares > 0) as u32);
+    }
+
+    fn shows(&self, p: &Drawn) -> bool {
+        if p.wheel.is_some() { !self.wheels_hidden } else { !self.body_hidden }
     }
 
     pub fn draw_calls(&self) -> usize {
@@ -847,7 +857,7 @@ impl Car {
             pass.set_bind_group(0, &self.frame_bg, &[]);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for p in self.parts.iter().filter(|p| !self.body_hidden || p.wheel.is_some()) {
+            for p in self.parts.iter().filter(|p| self.shows(p)) {
                 pass.set_bind_group(1, &p.bind_group, &[]);
                 pass.draw_indexed(p.first_index..p.first_index + p.index_count, 0, 0..1);
             }

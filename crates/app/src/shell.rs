@@ -83,7 +83,7 @@ pub struct Shell {
     perf: Perf,
     photo: Option<Photo>,
     eye_set: bool,
-    signs_key: Option<(usize, Vec<game::world::LinePose>)>,
+    signs_key: Option<(usize, Vec<game::world::LinePose>, Option<i64>)>,
     intro_cam: Option<IntroCam>,
     idle: IdleOrbit,
     previews: Option<render::CarPreview>,
@@ -717,6 +717,7 @@ impl Shell {
                 Effect::Scheme(v) => game.profile.set_setting(game::touch::SETTING_KEY, v.into(), platform::now_ms() / 1000.0),
                 Effect::Fullscreen(on) => self.fullscreen_request = Some(on),
                 Effect::RacingLine(on) => game.profile.set_setting(game::world_systems::run::game::RACING_LINE_KEY, on.into(), platform::now_ms() / 1000.0),
+                Effect::SteerAssist(on) => game.profile.set_setting(game::tick::STEER_ASSIST_KEY, on.into(), platform::now_ms() / 1000.0),
                 Effect::Fps(_) | Effect::WipeProgress => {}
             }
         }
@@ -909,6 +910,7 @@ impl Shell {
     pub fn prepare(&mut self, gpu: &Gpu, game: Option<&Game>, size: (u32, u32), dt: f32, seconds: f32) {
         if let Some(game) = game {
             self.menus.model.racing_line = game::world_systems::run::game::racing_line_on(game);
+            self.menus.model.steer_assist = game::tick::steer_assist_on(game);
         }
         let (screen, uniform) = if self.on_surface {
             let (screen, uniform, _) = ui::stretch::pixel_frame([self.window.0, self.window.1], RENDER_HEIGHT);
@@ -1065,14 +1067,24 @@ impl Shell {
     /// Hands the renderer the sign text of every shop and of the shown rally's start lines as real text on the signs, whenever that set changes.
     pub fn sync_signs(&mut self, game: &Game, world: &mut crate::viewer::World) {
         let Some(level) = &game.level else { return };
-        let key = (level.shop_labels.len(), level.active.clone());
+        let countdown = game.run_countdown();
+        let key = (level.shop_labels.len(), level.active.clone(), countdown);
         if self.signs_key.as_ref() == Some(&key) {
             return;
         }
+        let car = game.car.vehicle.transform.origin;
+        let nearest = level.active.iter().map(|p| (p.x - car.x as f64).hypot(p.z - car.z as f64)).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i);
         let mut labels = Vec::new();
-        for pose in &level.active {
+        for (i, pose) in level.active.iter().enumerate() {
             let Some((_, texts)) = level.line_texts.iter().find(|t| t.0 == pose.seed) else { continue };
-            labels.extend(rallies::line_labels(texts, pose.x, pose.y, pose.z, pose.yaw));
+            let mut lines = rallies::line_labels(texts, pose.x, pose.y, pose.z, pose.yaw);
+            // The start clock beside the car counts down with the on-screen countdown.
+            if let (Some(n), Some(true)) = (countdown, nearest.map(|j| j == i)) {
+                for l in lines.iter_mut().filter(|l| l.text == models::start_lines::START_CLOCK_TEXT) {
+                    l.text = format!("00:{n:02}");
+                }
+            }
+            labels.extend(lines);
         }
         let signs: Vec<render::Sign> = labels.iter().chain(&level.shop_labels).map(|l| render::Sign { text: l.text.clone(), color: l.color, pos: l.pos, normal: l.normal, w: l.w, h: l.h }).collect();
         world.set_signs(&self.font, &signs);

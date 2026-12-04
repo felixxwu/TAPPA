@@ -161,12 +161,15 @@ fn board(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, f: &Face, size: f64) {
 }
 
 /// The start clock and start lights stand at the roadside facing the arriving car (+z).
+/// What the start clock's face says when baked; the game swaps it for the countdown while one runs.
+pub const START_CLOCK_TEXT: &str = "00:30";
+
 fn start_clock(s: &mut Scene, g: &M4, x: f64, z: f64) {
     for dx in [-0.35, 0.35] {
         cy(s, g, 0.04, 1.6, x + dx, 0.8, z, "#333", 6);
     }
     bx(s, g, 1.3, 0.7, 0.2, x, 1.9, z, "#111");
-    plane(s, g, 1.2, 0.5, &Face { flat: "#111", text: Some(("00:30", "#ff3020")) }, x, 1.9, z + 0.105, 0.0);
+    plane(s, g, 1.2, 0.5, &Face { flat: "#111", text: Some((START_CLOCK_TEXT, "#ff3020")) }, x, 1.9, z + 0.105, 0.0);
     for (i, col) in ["#e02020", "#e02020", "#e0c020", "#20c040"].iter().enumerate() {
         s.cyl(g, 0.08, 0.06, (x - 0.45 + i as f64 * 0.3, 2.45, z + 0.1), col, 10, [PI / 2.0, 0.0, 0.0]);
     }
@@ -270,7 +273,8 @@ pub fn build(seed: u32, o: &Options) -> StartLine {
     start_clock(&mut s, &g, cs * (edge + 0.9), 1.9);
     gazebo(&mut s, &g, cs * (edge + 2.0), 5.0, -cs * PI / 2.0, &mut r, brand, Ad::Text("START CONTROL"), 3.0);
     board(&mut s, &g, cs * (edge + 0.5), l * 0.35, 0.0, &Face { flat: "#f0c419", text: None }, 0.7);
-    board(&mut s, &g, cs * (edge + 0.5), 3.0, 0.0, &Face { flat: "#d02020", text: None }, 0.7);
+    // Behind where the car waits, so it never hides the start clock from the driver.
+    board(&mut s, &g, cs * (edge + 0.5), 7.0, 0.0, &Face { flat: "#d02020", text: None }, 0.7);
     board(&mut s, &g, cs * (edge + 0.5), -l * 0.3, 0.0, &Face { flat: "#d8ccb0", text: None }, 0.7);
     let ss = format!("SS{}", 1 + (r.next() * 9.0).floor() as i32);
     board(&mut s, &g, -cs * (edge + 0.5), 6.0, 0.0, &Face { flat: "#fff", text: Some((&ss, "#111")) }, 0.8);

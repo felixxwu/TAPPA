@@ -3,6 +3,7 @@
 pub mod batches;
 pub mod buffers;
 pub mod car;
+pub mod cockpit;
 pub mod cull;
 pub mod debug;
 pub mod effects;

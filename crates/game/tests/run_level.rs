@@ -40,6 +40,8 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     assert!(length >= game.systems.run.as_ref().unwrap().params.stage_m(0) as f32 - 1.0, "the route is as long as asked");
     let at = game.car.vehicle.transform.origin;
     assert!(((at.x - line[0][0]).powi(2) + (at.z - line[0][1]).powi(2)).sqrt() < 5.0, "the car stands on the start of the route");
+    let ghost = game.systems.run.as_ref().unwrap().ghost_line[0];
+    assert!((at.x - ghost[0]).hypot(at.z - ghost[1]) < 0.01, "the ghost sets off from where the car waits");
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown);
     assert!(game.systems.run_tapes.len() < 40);
     let gas = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[0]);

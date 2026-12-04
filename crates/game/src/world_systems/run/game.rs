@@ -420,7 +420,10 @@ impl Game {
         };
         let a = stage.line[0];
         let b = stage.line[HEADING_LOOKAHEAD.min(stage.line.len() - 1)];
-        self.place_car_facing([a[0] as f64, a[1] as f64], [b[0] - a[0], b[1] - a[1]]);
+        let dir = [b[0] - a[0], b[1] - a[1]];
+        let back = self.config.f64("run_start_back_m") as f32 / dir[0].hypot(dir[1]).max(1e-6);
+        let start = [a[0] - dir[0] * back, a[1] - dir[1] * back];
+        self.place_car_facing([start[0] as f64, start[1] as f64], dir);
         self.systems.stunt_base = self.systems.stunts.earned;
         // Each stage starts with straight wheels, fresh dampers and a cool engine; only lost HP carries over.
         self.car.damage.reset_wheel_toe();
@@ -434,10 +437,12 @@ impl Game {
         let c = &self.config;
         let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 };
         let widths: Vec<f32> = stage.ids.iter().map(|&i| roads.sw.get(i).copied().unwrap_or(0.0)).collect();
-        let raced = super::target::racing_line(&stage.line, &widths, line);
+        // The ghost sets off from where the car waits, behind the line.
+        let raced: Vec<[f32; 2]> = std::iter::once(start).chain(super::target::racing_line(&stage.line, &widths, line)).collect();
         run.shown_line = super::target::racing_line(&stage.line, &widths, super::target::Line { margin_m: c.f64("run_draw_line_margin_m") as f32, ..line });
         let grip: Vec<f32> = raced.iter().map(|&p| road_grip(self, p)).collect();
-        let pace = super::target::times(&raced, &h, &grip, &car);
+        let raced_h: Vec<f32> = h.first().copied().into_iter().chain(h.iter().copied()).collect();
+        let pace = super::target::times(&raced, &raced_h, &grip, &car);
         run.brake_limit = match config::Catalogue::by_id(&self.catalogue.cars, &run.car) {
             Some(spec) => {
                 let mut own = self.sim_car(spec, run.params.weather_for(run.k)).1;
@@ -451,7 +456,7 @@ impl Game {
         run.ghost_grip = car.grip;
         self.set_tapes(&stage);
         self.systems.forced_weather = run.params.weather_for(run.k).to_string();
-        let coins = super::target::bend_coins(&stage.line, &widths, &run.ghost_line, self.config.f64("run_coin_bend_radius_m"), run.params.coin_gap_m as f32, self.config.f64("run_coin_edge_m") as f32, self.config.f64("run_coin_line_clear_m") as f32);
+        let coins = super::target::bend_coins(&stage.line, &widths, &run.ghost_line[1..], self.config.f64("run_coin_bend_radius_m"), run.params.coin_gap_m as f32, self.config.f64("run_coin_edge_m") as f32, self.config.f64("run_coin_line_clear_m") as f32);
         run.begin_stage(stage, pace);
         run.coins = coins;
         true

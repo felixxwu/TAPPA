@@ -65,6 +65,8 @@ pub struct Renderer {
     sky_fog: [f32; 4],
     car: Option<Car>,
     ghost: Option<Car>,
+    /// The cockpit camera's interior, posed at the eye; hidden unless that camera is in use.
+    cockpit: Option<Car>,
     props: Option<Props>,
     effects: Option<EffectsPass>,
     labels: Option<crate::labels::LabelPass>,
@@ -299,6 +301,7 @@ impl Renderer {
             sky_fog: [0.0; 4],
             car: None,
             ghost: None,
+            cockpit: None,
             props: None,
             effects: None,
             labels: None,
@@ -447,6 +450,18 @@ impl Renderer {
     pub fn set_ghost(&mut self, source: Option<&CarSource>, alpha: f32) -> Result<(), String> {
         self.ghost = source.map(|s| Car::ghost(&self.device, &self.queue, s, alpha)).transpose()?;
         Ok(())
+    }
+
+    /// Builds the cockpit interior (`cockpit::source`), hidden until shown.
+    pub fn set_cockpit(&mut self) -> Result<(), String> {
+        let mut c = Car::new(&self.device, &self.queue, &crate::cockpit::source())?;
+        (c.visible, c.label) = (false, Some("cockpit"));
+        self.cockpit = Some(c);
+        Ok(())
+    }
+
+    pub fn cockpit_mut(&mut self) -> Option<&mut Car> {
+        self.cockpit.as_mut()
     }
 
     pub fn ghost_mut(&mut self) -> Option<&mut Car> {
@@ -678,7 +693,7 @@ impl Renderer {
         if let Some(props) = &mut self.props {
             props.upload(&self.queue, &cam, headlights);
         }
-        for car in self.car.iter().chain(&self.ghost) {
+        for car in self.car.iter().chain(&self.ghost).chain(self.cockpit.iter().filter(|c| c.visible)) {
             car.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]]);
         }
         if let Some(fx) = &mut self.effects {
@@ -741,6 +756,10 @@ impl Renderer {
         if let Some(g) = &self.ghost {
             g.draw(&mut pass);
         }
+        // Last of the solid things: nothing in the world stands between the eye and the dash.
+        if let Some(c) = &self.cockpit {
+            c.draw(&mut pass);
+        }
         if let Some(car) = &self.car {
             car.draw_flares(&mut pass);
         }
@@ -777,7 +796,7 @@ impl Renderer {
             let n = l.draw_calls() as u32;
             add(&mut rows, "sign text", (0, 0), n as u64, l.tris(), n);
         }
-        for c in self.car.iter().chain(&self.ghost).filter(|c| c.visible) {
+        for c in self.car.iter().chain(&self.ghost).chain(&self.cockpit).filter(|c| c.visible) {
             c.stats(&mut rows);
         }
         if let Some(f) = &self.effects {

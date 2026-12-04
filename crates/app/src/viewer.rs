@@ -926,6 +926,7 @@ impl World {
             show_plot(&mut renderer, &inp, i, p.mesh, None);
         }
         renderer.set_car(&inp.car)?;
+        renderer.set_cockpit()?;
         let vr = &inp.path.config["virtual_resolution"];
         let virtual_resolution = [vr[0].as_f64().unwrap_or(480.0) as f32, vr[1].as_f64().unwrap_or(360.0) as f32];
         renderer.set_post(virtual_resolution, &Grade::default());
@@ -1309,8 +1310,10 @@ impl World {
             self.renderer.set_crowd(&frozen.crowd);
             self.renderer.set_stock_hidden(&frozen.yard_hidden);
         }
+        let cockpit = game.in_cockpit() && self.eye.is_none() && self.cam.is_none();
         if let Some(car) = self.renderer.car_mut() {
-            car.body_hidden = game.debug_overlay;
+            car.body_hidden = game.debug_overlay || cockpit;
+            car.wheels_hidden = cockpit;
         }
         let shapes = game.debug_overlay.then(|| {
             let mut lines = game::debug_draw::arrows(&game.car);
@@ -1324,6 +1327,7 @@ impl World {
         });
         self.renderer.set_debug(shapes.as_ref().map(|(t, l)| (&t[..], &l[..])));
         self.apply_weather(game);
+        self.pose_cockpit(game, &view.transform, cockpit);
         params::set_time(&mut self.params, self.frozen.as_ref().map_or(seconds, |f| f.seconds));
         self.renderer.set_params(&self.params);
         self.renderer.frame(&cam, &changes, enc);
@@ -1457,6 +1461,19 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Puts the cockpit interior at the camera, lit like the car, with its steering wheel following the front wheels' real angle.
+    fn pose_cockpit(&mut self, game: &Game, eye: &gdcompat::Transform3D, shown: bool) {
+        let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
+        let Some(c) = self.renderer.cockpit_mut() else { return };
+        c.visible = shown;
+        if !shown {
+            return;
+        }
+        c.pose = game_pose(eye);
+        c.light = light;
+        c.wheels[0] = render::cockpit::wheel_pose(game.car.steering as f32, game.config.f64("cockpit_steer_ratio") as f32);
     }
 
     /// Places the pace ghost at its point on the route with its faked suspension, lean and drift, lit like the player's car; hidden outside a stage.
