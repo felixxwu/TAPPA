@@ -451,7 +451,9 @@ impl Game {
         run.ghost_grip = car.grip;
         self.set_tapes(&stage);
         self.systems.forced_weather = run.params.weather_for(run.k).to_string();
+        let coins = super::target::bend_coins(&stage.line, &widths, &run.ghost_line, self.config.f64("run_coin_bend_radius_m"), run.params.coin_gap_m as f32, self.config.f64("run_coin_edge_m") as f32, self.config.f64("run_coin_line_clear_m") as f32);
         run.begin_stage(stage, pace);
+        run.coins = coins;
         true
     }
 
@@ -544,7 +546,12 @@ impl Game {
         let stunts = self.systems.stunts.earned - self.systems.stunt_base;
         let wrecked = self.systems.wrecked;
         let was = run.phase;
-        if run.tick(DT, [t.x, t.z], wrecked, stunts) && run.phase != was {
+        let had = run.coins_got;
+        let changed = run.tick(DT, [t.x, t.z], wrecked, stunts);
+        if run.coins_got > had {
+            self.audio.play_beep(self.config.f64("stunt_sfx_freq_hz"), self.config.f64("stunt_sfx_duration_s"), 0.0);
+        }
+        if changed && run.phase != was {
             self.run_phase_changed(&mut run);
         }
         self.systems.run = Some(run);

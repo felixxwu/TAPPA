@@ -1,4 +1,4 @@
-//! The two fixed boxes in the top-right corner of the drive screen: the pause button and the money readout (`pause_menu.gd`, `level_view.gd`).
+//! The fixed boxes in the top-right corner of the drive screen: the pause and fullscreen buttons and the money readout (`pause_menu.gd`, `level_view.gd`).
 
 use ui::theme;
 use ui::{DrawList, FontMetrics, Rect};
@@ -10,6 +10,23 @@ const BARS: [[f32; 4]; 2] = [[18.0, 13.0, 6.0, 14.0], [26.0, 13.0, 6.0, 14.0]];
 
 pub fn pause_button(screen: [f32; 2]) -> Rect {
     Rect::new(screen[0] + PAUSE_BUTTON[0], PAUSE_BUTTON[1], PAUSE_BUTTON[2], PAUSE_BUTTON[3])
+}
+
+pub fn fullscreen_button(screen: [f32; 2]) -> Rect {
+    let p = pause_button(screen);
+    Rect::new(p.x - p.w - 8.0, p.y, p.w, p.h)
+}
+
+/// Four corner brackets.
+pub fn paint_fullscreen_button(screen: [f32; 2], out: &mut DrawList) {
+    let r = fullscreen_button(screen);
+    out.style_box(r, &theme::default_button_box(false, false));
+    for (x, ax) in [(15.0, 15.0), (27.0, 31.0)] {
+        for (y, ay) in [(10.0, 10.0), (26.0, 22.0)] {
+            out.solid(Rect::new(r.x + x, r.y + y, 8.0, 4.0), theme::INK);
+            out.solid(Rect::new(r.x + ax, r.y + ay, 4.0, 8.0), theme::INK);
+        }
+    }
 }
 
 fn paint_label_button(r: Rect, label: &str, font: &FontMetrics, out: &mut DrawList) {
@@ -130,5 +147,7 @@ mod tests {
         assert!(r.contains([r.x + 1.0, r.y + 1.0]));
         assert!(!r.contains([10.0, 10.0]));
         assert!(r.right() <= screen[0] && r.y >= 0.0);
+        let f = fullscreen_button(screen);
+        assert!(f.right() < r.x && f.y == r.y);
     }
 }

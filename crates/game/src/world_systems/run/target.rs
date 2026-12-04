@@ -282,6 +282,54 @@ pub fn limits(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     v
 }
 
+/// Where a stage's coins stand: one at the tightest point of each bend sharper than `max_radius_m`, out on the bend's outside edge
+/// (`edge_m` in from it) and at least `clear_m` from the racing line `raced`, so taking one costs the player the line. Bends closer than `gap_m` share one.
+pub fn bend_coins(line: &[V], half_w: &[f32], raced: &[V], max_radius_m: f64, gap_m: f32, edge_m: f32, clear_m: f32) -> Vec<V> {
+    let kept = cleaned(line);
+    let m = kept.len();
+    if m < 2 * BEND_SPAN + 1 {
+        return Vec::new();
+    }
+    let mut along = vec![0.0f32; m];
+    for k in 1..m {
+        let (a, b) = (line[kept[k - 1]], line[kept[k]]);
+        along[k] = along[k - 1] + (b[0] - a[0]).hypot(b[1] - a[1]);
+    }
+    let end = along[m - 1];
+    let r: Vec<f64> = (0..m).map(|k| if k < BEND_SPAN || k + BEND_SPAN >= m { 1e6 } else { radius(line[kept[k - BEND_SPAN]], line[kept[k]], line[kept[k + BEND_SPAN]]) }).collect();
+    let mut coins = Vec::new();
+    let mut last = f32::NEG_INFINITY;
+    let mut k = 0;
+    while k < m {
+        if r[k] >= max_radius_m {
+            k += 1;
+            continue;
+        }
+        let start = k;
+        while k < m && r[k] < max_radius_m {
+            k += 1;
+        }
+        let apex = (start..k).min_by(|&x, &y| r[x].total_cmp(&r[y])).unwrap();
+        if along[apex] - last < gap_m || along[apex] < gap_m * 0.5 || end - along[apex] < gap_m * 0.5 {
+            continue;
+        }
+        let (a, i, b) = (line[kept[apex - BEND_SPAN]], line[kept[apex]], line[kept[apex + BEND_SPAN]]);
+        let (tx, tz) = (b[0] - a[0], b[1] - a[1]);
+        let len = tx.hypot(tz).max(1e-3);
+        let turn = (i[0] - a[0]) * (b[1] - i[1]) - (i[1] - a[1]) * (b[0] - i[0]);
+        // The outside of the bend is the side the road turns away from.
+        let out = if turn > 0.0 { [tz / len, -tx / len] } else { [-tz / len, tx / len] };
+        let off = (half_w.get(kept[apex]).copied().unwrap_or(0.0) - edge_m).max(0.0);
+        let p = [i[0] + out[0] * off, i[1] + out[1] * off];
+        let near_line = raced.iter().map(|q| (q[0] - p[0]).hypot(q[1] - p[1])).fold(f32::INFINITY, f32::min);
+        if near_line >= clear_m {
+            coins.push(p);
+            last = along[apex];
+        }
+    }
+    coins
+}
+
 /// The radius of the circle through three points (very large when they are in line).
 fn radius(a: V, b: V, c: V) -> f64 {
     let (ab, bc, ca) = (((a[0] - b[0]) as f64).hypot((a[1] - b[1]) as f64), ((b[0] - c[0]) as f64).hypot((b[1] - c[1]) as f64), ((c[0] - a[0]) as f64).hypot((c[1] - a[1]) as f64));
@@ -459,6 +507,23 @@ mod tests {
         let (end, _) = at_time(&line, &t, t[99] + 5.0).unwrap();
         assert!(p0[0] < 1e-3 && (mid[0] - 100.0).abs() < 1e-3 && (end[0] - 198.0).abs() < 1e-3);
         assert!(dir[0] > 0.0);
+    }
+
+    #[test]
+    fn coins_stand_on_the_outside_of_sharp_bends_off_the_racing_line() {
+        // Straight along x, a right-angle left turn of 15 m radius, then straight along z.
+        let mut road: Vec<V> = (0..50).map(|i| [i as f32, 0.0]).collect();
+        road.extend((1..24).map(|k| { let a = k as f32 / 24.0 * std::f32::consts::FRAC_PI_2; [49.0 + 15.0 * a.sin(), 15.0 - 15.0 * a.cos()] }));
+        road.extend((0..50).map(|i| [64.0, 15.0 + i as f32]));
+        let half = vec![5.0; road.len()];
+        let raced = racing_line(&road, &half, LINE);
+        let coins = bend_coins(&road, &half, &raced, 30.0, 10.0, 1.0, 3.0);
+        assert_eq!(coins.len(), 1, "{coins:?}");
+        let c = coins[0];
+        let from_centre = (c[0] - 49.0).hypot(c[1] - 15.0);
+        assert!(from_centre > 15.0 + 2.0, "outside the bend: {c:?}");
+        assert!(raced.iter().all(|q| (q[0] - c[0]).hypot(q[1] - c[1]) >= 3.0));
+        assert!(bend_coins(&straight(200), &vec![5.0; 200], &straight(200), 30.0, 10.0, 1.0, 3.0).is_empty(), "no coins on a straight");
     }
 }
 

@@ -52,7 +52,7 @@ pub struct Params {
     pub cards: usize,
     /// Route metres between checkpoints, where a reset puts the car back.
     pub checkpoint_m: f64,
-    /// Route metres between coins, what each pays (before the class multiplier) and how near the car must pass to take one.
+    /// The least route metres between coins, what each pays (before the class multiplier) and how near the car must pass to take one.
     pub coin_gap_m: f64,
     pub coin_pay: f64,
     pub coin_reach_m: f32,
@@ -220,9 +220,7 @@ impl Run {
         }
         self.target_s = pace.last().copied().unwrap_or(0.0);
         self.pace = pace;
-        let gap = self.params.coin_gap_m.max(1.0) as f32;
-        let end = cum.last().copied().unwrap_or(0.0);
-        self.coins = stage.line.iter().zip(cum.windows(2)).filter(|(_, c)| (c[0] / gap).floor() != (c[1] / gap).floor() && c[1] < end - gap * 0.5).map(|(p, _)| *p).collect();
+        self.coins.clear();
         self.coins_got = 0;
         self.cum = cum;
         self.stage = Some(stage);
@@ -435,11 +433,11 @@ mod tests {
     }
 
     #[test]
-    fn coins_stand_along_the_route_and_driving_through_takes_and_pays_them() {
+    fn driving_through_coins_takes_and_pays_them() {
         let mut r = Run::new(1, "x", 1, params());
         r.begin_stage(straight(11), steady(11));
+        r.coins = vec![[30.0, 0.0], [70.0, 0.0]];
         let n = r.coins.len();
-        assert!(n >= 2, "{:?}", r.coins);
         r.countdown_s = 0.0;
         drive(&mut r, 30.0);
         assert_eq!(r.phase, Phase::Cleared);
@@ -448,6 +446,7 @@ mod tests {
         assert!(r.pay.coins > 0);
         let mut miss = Run::new(1, "x", 1, params());
         miss.begin_stage(straight(11), steady(11));
+        miss.coins = vec![[30.0, 0.0]];
         miss.countdown_s = 0.0;
         miss.tick(0.1, [0.0, 50.0], false, 0);
         miss.tick(0.1, [50.0, 50.0], false, 0);

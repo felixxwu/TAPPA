@@ -10,6 +10,12 @@ extern "C" {
     fn __wasm_call_ctors();
 }
 
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = console, js_name = error)]
+    fn console_error(message: &str);
+}
+
 // The linker no longer re-runs C++ static constructors on every export call, so the first thread (main) runs them once.
 #[wasm_bindgen(start)]
 fn start() {
@@ -17,6 +23,8 @@ fn start() {
     static DONE: AtomicBool = AtomicBool::new(false);
     if !DONE.swap(true, Ordering::SeqCst) {
         unsafe { __wasm_call_ctors() }
+        // Without this a Rust panic reaches the console only as "unreachable executed".
+        std::panic::set_hook(Box::new(|info| console_error(&info.to_string())));
     }
 }
 

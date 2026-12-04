@@ -192,9 +192,12 @@ const COIN_RIM: [f32; 3] = [0.7, 0.5, 0.1];
 const COIN_R_M: f32 = 0.35;
 const COIN_HALF_M: f32 = 0.04;
 const COIN_SIDES: usize = 12;
+/// How fast coins turn about their upright axis, in radians a second.
+const COIN_SPIN_RAD_S: f32 = 3.0;
 
-/// A standing gold disc at each point, its faces towards x; no collision.
-fn coin_mesh(coins: &[[f32; 3]], room: usize) -> Vec<PropVertex> {
+/// A standing gold disc at each point, turned `angle` radians about the upright from facing x; no collision.
+fn coin_mesh(coins: &[[f32; 3]], angle: f32, room: usize) -> Vec<PropVertex> {
+    let turn = glam::Quat::from_rotation_y(angle);
     let mut out = Vec::new();
     let per = COIN_SIDES * 12;
     for c in coins.iter().take(room / per) {
@@ -204,8 +207,8 @@ fn coin_mesh(coins: &[[f32; 3]], room: usize) -> Vec<PropVertex> {
             Vec3::new(0.0, a.sin() * COIN_R_M, a.cos() * COIN_R_M)
         };
         let mut push = |pos: Vec3, col: [f32; 3], n: Vec3| {
-            let mut pv = vertex(c + pos, [0.0; 2], col);
-            pv.extra = n.to_array();
+            let mut pv = vertex(c + turn * pos, [0.0; 2], col);
+            pv.extra = (turn * n).to_array();
             out.push(pv);
         };
         for i in 0..COIN_SIDES {
@@ -293,7 +296,7 @@ pub struct Props {
     tape: usize,
     line: usize,
     lined: Vec<Chevron>,
-    taped: (Vec<[[f32; 3]; 2]>, Vec<[f32; 3]>),
+    taped: (Vec<[[f32; 3]; 2]>, Vec<[f32; 3]>, f32),
     frame: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
     surfaces: Vec<wgpu::BindGroup>,
@@ -491,7 +494,7 @@ impl Props {
             line_pipeline,
             beam,
             tape,
-            taped: (Vec::new(), Vec::new()),
+            taped: (Vec::new(), Vec::new(), 0.0),
             line,
             lined: Vec::new(),
             frame,
@@ -607,14 +610,15 @@ impl Props {
         }
     }
 
-    /// Stretches a tape between each pair of ground points (the junction roads a stage leaves untaken) and stands a coin at each coin point, all in one draw; empty hides them.
-    pub fn set_tape(&mut self, queue: &wgpu::Queue, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]]) {
-        if self.taped.0 == tapes && self.taped.1 == coins {
+    /// Stretches a tape between each pair of ground points (the junction roads a stage leaves untaken) and stands a coin at each coin point, spun by the clock `seconds`, all in one draw; empty hides them.
+    pub fn set_tape(&mut self, queue: &wgpu::Queue, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]], seconds: f32) {
+        let angle = if coins.is_empty() { 0.0 } else { (seconds * COIN_SPIN_RAD_S) % std::f32::consts::TAU };
+        if self.taped.0 == tapes && self.taped.1 == coins && self.taped.2 == angle {
             return;
         }
-        self.taped = (tapes.to_vec(), coins.to_vec());
+        self.taped = (tapes.to_vec(), coins.to_vec(), angle);
         let mut v = tape_mesh(tapes);
-        v.extend(coin_mesh(coins, TAPE_VERTS - v.len()));
+        v.extend(coin_mesh(coins, angle, TAPE_VERTS - v.len()));
         let d = &mut self.draws[self.tape];
         d.range = 0..v.len() as u32;
         d.instance_count = !v.is_empty() as u32;
@@ -710,10 +714,10 @@ mod tests {
         let many = tape_mesh(&vec![[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]]; 1000]);
         assert!(many.len() <= TAPE_VERTS, "more tapes than fit are dropped, never overflow the buffer");
         assert!(tape_mesh(&[]).is_empty());
-        let coins = coin_mesh(&[[0.0, 2.0, 0.0]; 3], TAPE_VERTS);
+        let coins = coin_mesh(&[[0.0, 2.0, 0.0]; 3], 1.0, TAPE_VERTS);
         assert!(!coins.is_empty() && coins.len() % 3 == 0);
         assert!(coins.iter().all(|v| (Vec3::from(v.pos) - Vec3::new(0.0, 2.0, 0.0)).length() <= COIN_R_M + COIN_HALF_M + 1e-4));
-        assert!(coin_mesh(&[[0.0; 3]; 10_000], 1000).len() <= 1000, "coins past the room are dropped");
+        assert!(coin_mesh(&[[0.0; 3]; 10_000], 0.0, 1000).len() <= 1000, "coins past the room are dropped");
     }
 
     #[test]

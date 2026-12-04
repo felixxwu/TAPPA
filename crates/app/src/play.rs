@@ -380,7 +380,7 @@ impl Player {
         let pos = gfx.shell.hud_logical(window_pos);
         let looking = self.look_touch.is_some_and(|(l, _)| l == id);
         match kind {
-            TouchKind::Down if gfx.shell.pause_button_hit(window_pos) => {}
+            TouchKind::Down if gfx.shell.pause_button_hit(window_pos) || gfx.shell.fullscreen_button_hit(window_pos) => {}
             TouchKind::Down if gfx.shell.touch.owns(pos) => gfx.shell.touch.press(id, pos),
             TouchKind::Down if self.look_touch.is_none() => {
                 play.game.look_touch_pressed(id, false);
@@ -738,7 +738,7 @@ impl App for Player {
             gfx.world.set_arrow(s.game().and_then(|g| gfx.shell.arrow_rows(g)));
             if let Some(g) = s.game() {
                 gfx.shell.sync_signs(g, &mut gfx.world);
-                gfx.world.set_tape(&game::world_systems::run::game::tape_points(g), &game::world_systems::run::game::coin_points(g));
+                gfx.world.set_tape(&game::world_systems::run::game::tape_points(g), &game::world_systems::run::game::coin_points(g), seconds);
                 let chevrons: Vec<_> = game::world_systems::run::game::racing_line_chevrons(g).into_iter().map(|c| render::props::Chevron { at: c.at, dir: c.dir, brake: c.brake }).collect();
                 gfx.world.set_racing_line(&chevrons);
             }

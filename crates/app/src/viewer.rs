@@ -1249,8 +1249,8 @@ impl World {
     }
 
     /// Stretches tape across the junction roads a stage leaves untaken and stands the stage's coins (empty hides them).
-    pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]]) {
-        self.renderer.set_tape(tapes, coins);
+    pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]], seconds: f32) {
+        self.renderer.set_tape(tapes, coins, seconds);
     }
 
     /// Places the sat-nav arrow for the next frame (`None` hides it).

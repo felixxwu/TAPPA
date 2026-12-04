@@ -17,7 +17,7 @@ struct Camera {
 
 struct Batch {
     base: u32,
-    vertex_count: u32,
+    @size(12) vertex_count: u32,
 }
 
 @group(0) @binding(0) var<uniform> camera: Camera;

@@ -109,7 +109,7 @@ These are tunables — tests must not pin their values (see `CLAUDE.md` → Test
 
 ## Wired cues
 
-- **Coin pickup** — `LootDirector.collect` (free roam) plays a short, high chime.
+- **Coin pickup** — taking a rally-run coin plays the stunt beep (`stunt_sfx_freq_hz` / `stunt_sfx_duration_s`) in `Game::tick_run` (`world_systems/run/game.rs`).
 
 ## Not yet wired
 

@@ -185,7 +185,7 @@ impl Renderer {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                     buffer: &buffers.base,
                     offset: 0,
-                    size: wgpu::BufferSize::new(8),
+                    size: wgpu::BufferSize::new(16), // WebGL needs uniforms in multiples of 16 bytes
                 }),
             }],
         });
@@ -430,9 +430,9 @@ impl Renderer {
     }
 
     /// Stretches a tape between each pair of ground points and stands a coin at each coin point; empty hides them.
-    pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]]) {
+    pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]], seconds: f32) {
         if let Some(props) = &mut self.props {
-            props.set_tape(&self.queue, tapes, coins);
+            props.set_tape(&self.queue, tapes, coins, seconds);
         }
     }
 

@@ -499,6 +499,10 @@ impl Shell {
                 self.open_pause(game);
                 return;
             }
+            DeviceEvent::MouseButton { button: Button::Left, pressed: true } if self.fullscreen_button_hit(self.mouse) => {
+                self.fullscreen_request = Some(!self.menus.model.fullscreen);
+                return;
+            }
             DeviceEvent::MouseButton { button: Button::Left, pressed: true } => {
                 let p = self.logical(self.mouse);
                 self.menus.pointer_down(p)
@@ -517,6 +521,10 @@ impl Shell {
             }
             DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } if self.pause_button_hit([*x, *y]) => {
                 self.open_pause(game);
+                return;
+            }
+            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } if self.fullscreen_button_hit([*x, *y]) => {
+                self.fullscreen_request = Some(!self.menus.model.fullscreen);
                 return;
             }
             DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => {
@@ -852,6 +860,10 @@ impl Shell {
         !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && chrome::pause_button(self.safe_size()).contains(self.hud_logical(p))
     }
 
+    pub fn fullscreen_button_hit(&self, p: [f32; 2]) -> bool {
+        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && self.menus.model.can_fullscreen && chrome::fullscreen_button(self.safe_size()).contains(self.hud_logical(p))
+    }
+
     /// The fullscreen state the settings button asked for since the last call.
     pub fn take_fullscreen_request(&mut self) -> Option<bool> {
         self.fullscreen_request.take()
@@ -1141,6 +1153,9 @@ impl Shell {
         }
         if !game.systems.wrecked {
             chrome::paint_pause_button(screen, &mut self.list);
+            if self.menus.model.can_fullscreen {
+                chrome::paint_fullscreen_button(screen, &mut self.list);
+            }
         }
         if !self.menus.is_open() {
             live.paint(game, screen, &self.font, &mut self.list);
