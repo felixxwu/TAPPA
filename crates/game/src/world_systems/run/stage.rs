@@ -50,6 +50,8 @@ pub struct Stage {
 const MIN_EXIT_M: f32 = 4.0;
 /// Two untaken exits this close and this parallel are one road.
 const SAME_EXIT_M: f32 = 12.0;
+/// Samples followed down a junction road to find which way it leads.
+const EXIT_WALK_STEPS: usize = 6;
 const SAME_EXIT_DOT: f32 = 0.9;
 /// Steps the search may take before giving up on a start.
 const STEP_BUDGET: usize = 200_000;
@@ -164,6 +166,19 @@ pub fn build(g: &Graph, start: usize, heading: Option<V>, target_m: f32, clear_m
     None
 }
 
+/// Follows the road from `m` (a junction neighbour of `n`) away from `n` until it is `MIN_EXIT_M` out; `None` when it never gets there (a stub or a link to the same road).
+fn reach(g: &Graph, n: usize, m: usize) -> Option<V> {
+    let (mut prev, mut at) = (n, m);
+    for _ in 0..EXIT_WALK_STEPS {
+        if dist(g.pos[n], g.pos[at]) >= MIN_EXIT_M {
+            return Some(g.pos[at]);
+        }
+        let next = g.adj[at].iter().copied().filter(|&q| q != prev && q != n).max_by(|&x, &y| dist(g.pos[n], g.pos[x]).total_cmp(&dist(g.pos[n], g.pos[y])))?;
+        (prev, at) = (at, next);
+    }
+    None
+}
+
 fn finish(g: &Graph, ids: Vec<usize>, length_m: f32) -> Stage {
     let line = ids.iter().map(|&i| g.pos[i]).collect();
     let mut exits = Vec::new();
@@ -176,12 +191,9 @@ fn finish(g: &Graph, ids: Vec<usize>, length_m: f32) -> Stage {
             if m == ids[k - 1] || m == ids[k + 1] {
                 continue;
             }
-            let (a, b) = (g.pos[n], g.pos[m]);
+            let a = g.pos[n];
+            let Some(b) = reach(g, n, m) else { continue };
             let d = dist(a, b);
-            // A neighbour on top of this sample is the same junction's other chain, not a road leaving it.
-            if d < MIN_EXIT_M {
-                continue;
-            }
             let dir = [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
             let twin = |e: &Exit| dist(e.at, a) < SAME_EXIT_M && e.dir[0] * dir[0] + e.dir[1] * dir[1] > SAME_EXIT_DOT;
             if !exits.iter().any(twin) {

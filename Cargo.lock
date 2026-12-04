@@ -229,6 +229,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "config",
+ "game",
  "image-webp",
  "level",
  "png 0.18.1",

@@ -87,8 +87,8 @@ fn tube(sides: usize) -> Vec<PropVertex> {
     (0..sides).flat_map(|i| [at(i, 0.0), at(i + 1, 0.0), at(i + 1, BEAM_HEIGHT), at(i, 0.0), at(i + 1, BEAM_HEIGHT), at(i, BEAM_HEIGHT)]).collect()
 }
 
-/// Room for this many tape vertices (about 24 tapes of 24 stripes, two triangles a stripe).
-const TAPE_VERTS: usize = 4096;
+/// Room for this many tape vertices (about 40 tapes of 17 stripes, two triangles a stripe).
+const TAPE_VERTS: usize = 8192;
 const TAPE_RED: [f32; 3] = [0.85, 0.1, 0.08];
 const TAPE_WHITE: [f32; 3] = [0.95, 0.95, 0.92];
 /// The tape's height and the length of each red or white stripe, in metres.
