@@ -37,5 +37,8 @@
 ## Rules
 Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and a P-overlay entry, and add no draw calls per instance. Update `features/` (new `rally-runs.md`).
 
-## Open questions
-See chat; answers go here.
+## Decisions (2026-12-04)
+- **Stages:** random route from a start point: at each junction pick left/right at random, using a DFS that backtracks so the route never crosses itself. Add more start/end points to the level as needed.
+- **Between stages:** teleport to the next start.
+- **Spectator hit:** time penalty during a stage.
+- **Farm story mode:** replaced by runs (`todo/2026-12-01-farm-story-mode.md` to be retired).
