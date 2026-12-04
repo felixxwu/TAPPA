@@ -22,13 +22,13 @@
 | Money, shops, saves | `profile.money`, store pages, `profile.doc` |
 
 ## New
-- `world_systems/run/`: run state, stage builder, target time (from route bends), pacenotes, card draw, perks.
+- `world_systems/run/`: run state, stage builder, target time, pacenotes, card draw, perks.
 - HUD: timer, target, split times, pacenote card.
 - Pages: run start, draft, result. All with keyboard/gamepad nav + tests.
 
 ## Phases
 0. Remove the farm story mode and deliveries (code, docs, tests, level data).
-1. One timed stage on an authored rally, started from the Dev page.
+1. One timed stage on a random DFS route, started from the Dev page.
 2. Run of chained stages, pay, losing, save/resume.
 3. Upgrade draft.
 4. Pacenotes and checkpoints.
