@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use game::hud::banner::Banner;
 use game::hud::chrome;
 use game::hud::dial;
-use game::hud::live::{LiveHud, MapOut, SEEN_KEY};
+use game::hud::live::{LiveHud, SEEN_KEY};
 use game::hud::hud::{boost_text, corner_index, gear_text, grip_color, grip_text, seed_text, Damage as HudDamage, Hud, GRIP_CORNERS};
 use game::input::remap::SETTING_KEY as BINDINGS_KEY;
 use game::pages::deliveries;
@@ -96,7 +96,6 @@ pub struct Shell {
     stick: [i8; 2],
     mods: [bool; 2],
     pub banner: Banner,
-    prompt: chrome::PromptSlide,
     hud: Hud,
     live: Option<LiveHud>,
     seen: Option<serde_json::Value>,
@@ -113,7 +112,6 @@ pub struct Shell {
     intro_cam: Option<IntroCam>,
     idle: IdleOrbit,
     shop: Option<OpenShop>,
-    service: Option<usize>,
     previews: Option<render::CarPreview>,
     /// The rally-run screen revision last shown.
     run_rev: u64,
@@ -367,7 +365,7 @@ impl Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
         let portraits = load_portraits(assets).await;
-        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), prompt: Default::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, idle: Default::default(), shop: None, service: None, previews: None, run_rev: 0 })
+        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), map_touch: Default::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, talk: None, portraits, portrait_up: None, intro_cam: None, idle: Default::default(), shop: None, previews: None, run_rev: 0 })
     }
 
     /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
@@ -503,7 +501,7 @@ impl Shell {
         // Fingers are followed even while the map can't use them, or a lift it misses leaves one stuck down.
         self.map_touch.track(ev);
         let k = [self.screen[0] / self.window.0.max(1) as f32, self.screen[1] / self.window.1.max(1) as f32];
-        let finger = self.map_touch.feed(ev, k, self.inset[0]);
+        let _finger = self.map_touch.feed(ev, k, self.inset[0]);
         if is_press(ev) {
             self.idle.reset();
         }
@@ -546,48 +544,6 @@ impl Shell {
         }
         if let DeviceEvent::MouseMove { x, y } = ev {
             self.mouse = [*x, *y];
-        }
-        if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| l.page.open || !game.systems.wrecked) {
-            if let Some(m) = finger.or_else(|| crate::map_input::map_input(ev, self.hud_logical(self.mouse))) {
-                let screen = self.safe_size();
-                let live = self.live.as_mut().unwrap();
-                let was_open = live.page.open;
-                live.page.anywhere = dev_mode(game);
-                if live.page.anywhere && game.profile.doc.get("used_teleport_anywhere") != Some(&serde_json::json!(true)) {
-                    game.profile.doc.insert("used_teleport_anywhere".into(), serde_json::json!(true));
-                    game.profile.save(true, platform::now_ms() / 1000.0);
-                }
-                match live.input(m, game, screen) {
-                    Some(MapOut::Teleport(p)) => {
-                        // The dev teleport carries the cargo along; a normal one drops it.
-                        if !dev_mode(game) {
-                            game.trace_state.delivery = serde_json::json!({});
-                        }
-                        game.place_car_on([p[0] as f64, p[1] as f64]);
-                    }
-                    Some(MapOut::Shop(i)) => {
-                        self.open_shop(game, i, true);
-                    }
-                    None => {}
-                }
-                game.paused = self.menus.is_open() || self.live.as_ref().is_some_and(|l| l.page.open);
-                if was_open || self.live.as_ref().is_some_and(|l| l.page.open) {
-                    return;
-                }
-            }
-        }
-        if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| !l.page.open) && (opens_service(ev) || self.prompt_tapped(ev, game)) {
-            if let Some(i) = game.service_at() {
-                self.sync_parts(game);
-                self.menus.open_service(game.offered_rows(i));
-                self.service = Some(i);
-                game.paused = true;
-                return;
-            }
-            if let Some(i) = game.shop_at() {
-                self.open_shop(game, i, false);
-                return;
-            }
         }
         let fx = match ev {
             DeviceEvent::Key { code, pressed: true } if code == "KeyH" => {
@@ -639,20 +595,6 @@ impl Shell {
                 Some(a) => self.menus.press(a),
                 None => vec![],
             },
-            _ if is_toggle(ev) && self.menus.store_up() && self.shop.is_some() => {
-                self.menus.close();
-                if let Some(s) = self.shop.as_mut().filter(|s| !s.remote) {
-                    s.paused = true;
-                    self.open_pause(game);
-                }
-                return;
-            }
-            _ if is_toggle(ev) && self.menus.service_up() => {
-                self.menus.close();
-                self.service_step(game);
-                self.open_pause(game);
-                return;
-            }
             _ if is_toggle(ev) && !self.menus.is_open() => {
                 self.open_pause(game);
                 return;
@@ -772,10 +714,6 @@ impl Shell {
         if self.loading.is_some() || self.photo.is_some() {
             return;
         }
-        if self.talk.is_none() {
-            self.shop_step(game);
-            self.service_step(game);
-        }
         if self.talk.is_none() && !self.menus.is_open() {
             if let Some(t) = game.next_talk() {
                 let mut tree = Tree::new();
@@ -784,7 +722,7 @@ impl Shell {
                 self.talk = Some(Talking { d, p, tree, who: t.who });
             }
         }
-        if self.talk.is_none() && !self.menus.is_open() && self.shop.is_none() {
+        if self.talk.is_none() && !self.menus.is_open() {
             self.intro_cam = None;
         }
         game.paused |= self.talk.is_some();
@@ -799,60 +737,6 @@ impl Shell {
     fn end_talk(&mut self, game: &mut Game) {
         self.talk = None;
         game.paused = self.holds_pause();
-    }
-
-    /// The camera circles shop `i` while its stock is up; the HUD is hidden too while the player has no car.
-    fn start_orbit(&mut self, game: &Game, i: usize) {
-        if self.intro_cam.is_some() {
-            return;
-        }
-        if let (Some(centre), Some(v)) = (game.shop_centre(i), game.view()) {
-            let orbit = Orbit::start(&game.config, centre, v.transform.origin, platform::now_ms() / 1000.0);
-            self.intro_cam = Some(IntroCam { orbit, fov: v.fov as f32 });
-        }
-    }
-
-    /// `LevelView.open_store`: opens shop `i`'s stock. One pulled up at (not `remote`, from the map) circles the camera.
-    fn open_shop(&mut self, game: &mut Game, i: usize, remote: bool) {
-        if !remote {
-            self.start_orbit(game, i);
-        }
-        self.sync_parts(game);
-        if let Some(m) = store::model_for(game, i, remote) {
-            self.menus.open_store(m);
-        }
-        self.shop = Some(OpenShop { i, remote, paused: false, swap: self.shop.take().and_then(|s| s.swap) });
-        game.paused = self.menus.is_open();
-    }
-
-    /// Once the stock page is gone: with no car (or Esc during the first drive's shopping) it comes back, as in Godot; otherwise the shop is done: one picked on the map leaves the map showing (driving any car just bought), else the car is put back at the shop.
-    fn shop_step(&mut self, game: &mut Game) {
-        let Some(s) = &mut self.shop else { return };
-        if self.menus.is_open() {
-            return;
-        }
-        let (i, remote) = (s.i, s.remote);
-        let swap = s.swap.take();
-        self.shop = None;
-        if remote {
-            if let Some(id) = swap {
-                game::fitting::drive(game, &id);
-                self.sync_parts(game);
-            }
-        } else {
-            game.park_at_shop(i);
-        }
-        game.paused = self.holds_pause();
-    }
-
-    /// Once the delivery point's menu is gone the car stands on the point (`close_service_state`).
-    fn service_step(&mut self, game: &mut Game) {
-        if self.service.is_none() || self.menus.is_open() {
-            return;
-        }
-        if let Some(p) = self.service.take().and_then(|i| game.systems.points.get(i).copied()) {
-            game.place_car_on(p);
-        }
     }
 
     /// The left stick as a direction press when it crosses the half-way mark (once per push).
@@ -1120,33 +1004,6 @@ impl Shell {
     /// Sets the OS safe area in window pixels (x, y, w, h); menus and the HUD keep inside it while the 3D picture stays edge to edge.
     pub fn set_safe_area(&mut self, safe: [i32; 4]) {
         self.safe_px = safe;
-    }
-
-    /// Whether window-pixel point `p` is on the drive screen's pause button (the menu being closed).
-    /// The card shown at a delivery point or shop the car has stopped at; a tap on it opens that point.
-    fn service_prompt(&self, game: &Game) -> Option<[String; 3]> {
-        let json = game.level.as_ref().map(|l| &l.json)?;
-        let at = |kind: &str, i: Option<usize>| Some(json[kind][i?]["name"].as_str()?.to_uppercase());
-        let hint = if self.touch.active { "Tap here" } else { "Press Enter or A" }.to_string();
-        if let Some(name) = at("teleports", game.service_at()) {
-            Some(["DELIVERY POINT".into(), name, hint])
-            } else if let Some(name) = at("shops", game.shop_at()) {
-            Some(["SHOP".into(), name, hint])
-        } else {
-            None
-        }
-    }
-
-    fn service_prompt_hit(&self, game: &Game, p: [f32; 2]) -> bool {
-        self.service_prompt(game).is_some() && self.prompt.rect(self.safe_size(), &self.font).is_some_and(|r| r.contains(self.hud_logical(p)))
-    }
-
-    fn prompt_tapped(&self, ev: &DeviceEvent, game: &Game) -> bool {
-        match ev {
-            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => self.service_prompt_hit(game, [*x, *y]),
-            DeviceEvent::MouseButton { button: Button::Left, pressed: true } => self.service_prompt_hit(game, self.mouse),
-            _ => false,
-        }
     }
 
     pub fn pause_button_hit(&self, p: [f32; 2]) -> bool {
@@ -1441,7 +1298,6 @@ impl Shell {
                 l.load_save(game.profile.get_setting(SEEN_KEY).unwrap_or(&serde_json::Value::Null), LEVEL);
             }
         }
-        let prompt = self.service_prompt(game);
         let Some(live) = &mut self.live else { return };
         live.lift = lift;
         if let Some((t, s)) = live.update(game, dt) {
@@ -1456,10 +1312,7 @@ impl Shell {
         if !live.page.open && !game.systems.wrecked {
             chrome::paint_pause_button(screen, &mut self.list);
         }
-        let clear = self.talk.is_none() && self.photo.is_none() && !self.menus.is_open() && !live.page.open && !self.banner.is_showing();
-        self.prompt.tick(prompt.filter(|_| clear), dt);
-        self.prompt.paint(screen, &self.font, &mut self.list);
-        if !self.menus.is_open() || (self.shop.is_some() && live.page.open) {
+        if !self.menus.is_open() {
             live.paint(game, screen, &self.font, &mut self.list);
         }
         if self.menus.is_open() {
@@ -1530,11 +1383,6 @@ fn dialogue_go(ev: &DeviceEvent) -> bool {
 
 fn is_toggle(ev: &DeviceEvent) -> bool {
     matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Escape") || matches!(ev, DeviceEvent::PadButton { button: PadButton::Start, pressed: true, .. })
-}
-
-/// Enter or the pad's A button: opens the jobs at the delivery point the car is stopped at.
-fn opens_service(ev: &DeviceEvent) -> bool {
-    matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Enter" || code == "NumpadEnter") || matches!(ev, DeviceEvent::PadButton { button: PadButton::South, pressed: true, .. })
 }
 
 fn action(ev: &DeviceEvent) -> Option<Action> {

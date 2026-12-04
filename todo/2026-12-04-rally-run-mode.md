@@ -1,6 +1,6 @@
 # Rally runs: Roguelike Rally's loop on Hafren
 
-**Status:** draft 2026-12-04, no code yet. Target: the Rust game.
+**Status:** 2026-12-04. Phases 1-3 are in (see `features/rally-runs.md`): stages, chained runs, pay, losing, draft, menus, delta HUD. Phase 0 is half done: the farm mode is deleted and the delivery, shop and map entry points are cut, but the old pages' code (`pages/{store,garage,rest_stop,tuning,deliveries}.rs`, the map page, `Menus` views for them) is still there, unreachable. Open: junction tape (phase 1), phases 4-7. Target: the Rust game.
 
 ## The loop
 1. Start a run from a menu (title or pause).

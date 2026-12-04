@@ -314,8 +314,6 @@ impl Game {
 
     /// `level_view.gd` `_physics_process`: service points heal, a delivery completes, cargo weighs and snow changes the grip.
     pub(crate) fn tick_level_view(&mut self) {
-        self.heal_at_points();
-        self.check_delivery();
         let d = &self.trace_state.delivery;
         let cargo_kg = if d.get("cargo_hp").is_some() { d["kg"].as_f64().unwrap_or(0.0) } else { 0.0 };
         if self.car.needs_weighing(cargo_kg as f32) {
@@ -324,43 +322,6 @@ impl Game {
         }
         let snow = self.snow_here();
         self.set_snow(snow);
-    }
-
-    fn heal_at_points(&mut self) {
-        if let Some(i) = self.near_point() {
-            self.systems.last_point = Some(i);
-        } else {
-            return;
-        }
-        if self.systems.wrecked {
-            self.end_wreck();
-        }
-        let rate = self.config.f64("level_service_heal_hp_s");
-        let d = &mut self.car.damage;
-        if d.hp < d.max_hp {
-            d.heal(rate * DT);
-            if d.hp >= d.max_hp {
-                d.repair();
-            }
-        }
-    }
-
-    fn check_delivery(&mut self) {
-        let d = &self.trace_state.delivery;
-        let Some(to) = d.get("to").and_then(Value::as_str).map(str::to_string) else { return };
-        let Some(i) = self.near_point() else { return };
-        if self.systems.names[i] != to {
-            return;
-        }
-        if d.get("cargo").is_none() {
-            self.trace_state.delivery = json!({});
-            return;
-        }
-        self.profile.money += d["pay"].as_i64().unwrap_or(0);
-        if let Some(key) = d.get("key") {
-            self.trace_state.done.push(key.clone());
-        }
-        self.trace_state.delivery = json!({});
     }
 
     /// `LevelView._on_car_damaged`: cargo loses the same share of its health as the car does of its HP; at 0 the delivery fails.

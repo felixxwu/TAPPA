@@ -82,6 +82,7 @@ git history has them. The island's parts shop survives as the level's part pages
 | [rallies.md](rallies.md) | `LevelRallies` — the level's named rallies: spot finder (`tools/rally_spots.gd`), baked gravel pads, the active rally's start lines (solid) and crowds, the Dev rally picker |
 | [level-ao.md](level-ao.md) | Fake ambient occlusion in the level view: a ground-darkening map round trees / buildings / log piles, bush-cover vertex shade, and base-darkening on trees, bushes, buildings and log piles |
 | [level-streamer.md](level-streamer.md) | `LevelStreamer` (`scripts/level_streamer.gd`): the level's ground streamed in four levels of detail with collision under the car, under a strict frame budget, on worker threads |
+| [rally-runs.md](rally-runs.md) | The game mode: menu-only runs of timed stages on random road routes, pay, upgrade draft, stock car per class, delta HUD |
 | [rust-game.md](rust-game.md) | The Phase 5 game crates (`config`, `ui`, `game`): what each owns, how they are tested against Godot |
 | [rust-sim.md](rust-sim.md) | The Phase 4 simulation crates (`gdcompat`, `synth`, `level`, `terrain`, `engine_sim`, `physics`) |
 | [neutral-format.md](neutral-format.md) | The Godot-free data files (`.bake.bin`, `.tapn` textures / scenes / fonts, resource JSON) in one zstd container, and the parity manifest the Rust reader is diffed against |
