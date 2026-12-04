@@ -675,3 +675,24 @@ adaptive_distance_levels = 12
 adaptive_distance_floor = 0.15
 adaptive_resolution_floor = 0.5
 adaptive_near_lead_s = 2.5
+
+# Rally runs
+run_stages = 8
+run_stage_first_m = 2000.0
+run_stage_step_m = 500.0
+run_route_clear_m = 14.0
+run_route_tail_m = 80.0
+run_countdown_s = 3.0
+run_target_speed_mps = 20.0
+run_target_slack = 1.25
+run_target_tighten = 0.97
+run_spectator_penalty_s = 5.0
+run_stage_pay_base = 1000.0
+run_stage_pay_growth = 1.5
+run_class_pay = "1,2.5,6,15"
+run_fast_bonus_per_s = 100.0
+run_victory_bonus = 10000.0
+run_repair_frac_first = 0.6
+run_repair_frac_last = 0.2
+run_progress_window = 60
+run_cards = 3

@@ -3,6 +3,7 @@
 pub mod deliveries;
 pub mod loot;
 pub mod rallies;
+pub mod run;
 pub mod stunts;
 pub mod talk;
 pub mod weather;
