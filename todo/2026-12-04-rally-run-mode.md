@@ -41,7 +41,7 @@
 Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and a P-overlay entry, and add no draw calls per instance. Update `features/` (new `rally-runs.md`).
 
 ## Decisions (2026-12-04)
-- **Stages:** random route from a start point: at each junction pick left/right at random, using a DFS that backtracks so the route never crosses itself. Add more start/end points to the level as needed.
+- **Stages:** start at an existing rally start or finish point (any of them, turned to face the way the route leaves). From there, a random walk picks left or right at each junction and backs up at dead ends so the route never crosses itself (or comes back near itself). The finish line goes mid-road at exactly the target length, on plain road with no gravel pad. Checked 2026-12-04: Hafren has 89 km of road and 107 junctions; a 2 km stage passes about 4 junctions (0–12), and 400 tries gave 354 different routes.
 - **Between stages:** teleport to the next start.
 - **Spectator hit:** time penalty during a stage.
 - **Length:** 1–2 km at first, longer each stage.
