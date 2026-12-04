@@ -3,7 +3,7 @@
 **Status:** draft 2026-12-04, no code yet. Target: the Rust game.
 
 ## The loop
-1. Drive to a rally HQ and start a run.
+1. Start a run from a menu (title or pause).
 2. Stage: countdown, timed drive from start line to finish line.
 3. Beat the target time: get paid, pick 1 of 4 cards (Repair + 3 random upgrades, for this run only).
 4. Next stage is longer, with a tighter target, more crowds and worse weather.
@@ -14,7 +14,7 @@
 | Need | Already in TAPPA |
 |---|---|
 | Start and finish | `rallies` in the level JSON, `Game::set_rally`, baked start lines, crowds |
-| Stage route and progress | `deliveries::route`, `route_arrow::nearest_point` / `ahead`, `Nav` |
+| Stage route and progress | road `graph` (keep it when deliveries go), `route_arrow::nearest_point` / `ahead`, `Nav` |
 | Upgrade cards | parts catalogue + `level` scaling (`fitting::magnitude`), card carousel |
 | Applying upgrades | `fitting::field`: run parts merge into the car's parts, no new path |
 | Wreck / repair | `Damage`, wreck page, heal |
@@ -24,15 +24,17 @@
 ## New
 - `world_systems/run/`: run state, stage builder, target time (from route bends), pacenotes, card draw, perks.
 - HUD: timer, target, split times, pacenote card.
-- Pages: HQ, draft, result. All with keyboard/gamepad nav + tests.
+- Pages: run start, draft, result. All with keyboard/gamepad nav + tests.
 
 ## Phases
+0. Remove the farm story mode and deliveries (code, docs, tests, level data).
 1. One timed stage on an authored rally, started from the Dev page.
 2. Run of chained stages, pay, losing, save/resume.
 3. Upgrade draft.
 4. Pacenotes and checkpoints.
-5. Stage variety and difficulty scaling.
+5. Stage variety, difficulty scaling, coins.
 6. Perks, part levels, lifetime stats.
+7. Target time from an AI-driver simulation (own plan). Until then: a simple time per km.
 
 ## Rules
 Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and a P-overlay entry, and add no draw calls per instance. Update `features/` (new `rally-runs.md`).
@@ -45,4 +47,5 @@ Synthetic data in tests, never pin `run_*` values. New drawn things get LODs and
 - **Target time:** run a real car simulation (an AI driver along the route) and scale its time by a difficulty multiplier. This is its own piece of work and needs its own plan.
 - **Car:** a stock car each run; progress between runs comes from perks and part levels.
 - **Coins:** yes, as pickups along stages (one instanced draw, LODs, a P-overlay entry).
-- **Farm story mode:** replaced by runs (`todo/2026-12-01-farm-story-mode.md` to be retired).
+- **Farm story mode and deliveries:** removed first (Phase 0), before any run code. Retire `todo/2026-12-01-farm-story-mode.md`.
+- **Starting a run:** from a menu, no driving to an HQ.
