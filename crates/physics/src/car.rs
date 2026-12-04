@@ -71,6 +71,7 @@ pub struct Tuning {
     pub counter_steer_fwd: f64,
     pub counter_steer_rwd: f64,
     pub counter_steer_awd: f64,
+    pub yaw_hold_gain: f64,
     pub handbrake_lock_speed: f64,
     pub parking_hold_stiffness: f64,
     pub parking_hold_damping: f64,
@@ -137,6 +138,8 @@ impl Tuning {
             counter_steer_fwd: num(c, "counter_steer_speed_fwd"),
             counter_steer_rwd: num(c, "counter_steer_speed_rwd"),
             counter_steer_awd: num(c, "counter_steer_speed_awd"),
+            // Godot dumps have no such key: off.
+            yaw_hold_gain: c["yaw_hold_gain"].as_f64().unwrap_or(0.0),
             handbrake_lock_speed: num(c, "handbrake_lock_speed"),
             parking_hold_stiffness: num(c, "parking_hold_stiffness"),
             parking_hold_damping: num(c, "parking_hold_damping"),
@@ -633,14 +636,16 @@ impl Car {
             if t.tire_norm_floor > 0.0 {
                 travel = clampf(front.v_long.abs() / t.tire_norm_floor, 0.0, 1.0);
             }
-            if steer_demand <= t.steer_deadzone {
-                target = null_angle * travel;
-            } else {
-                // Throttle and brake never change where the wheels point: spending grip on them is the driver's call, and shows up as understeer.
-                // Near a standstill there is no direction of travel to aim from, so the input turns the wheels directly.
-                let aimed = null_angle + steer_input * peak_grip_angle(front.slip_peak);
-                target = aimed * travel + steer_input * t.steer_limit * (1.0 - travel);
-            }
+            let input = if steer_demand <= t.steer_deadzone { 0.0 } else { steer_input };
+            // The input asks for a turn rate, as a share of the fastest turn grip allows, on top of turning the nose back toward the direction of travel; the wheels aim to close the gap.
+            let up = self.vehicle.transform.basis.column(1);
+            let max_rate = (self.drivetrain.grip_force() / self.mass()).max(0.1) / front.v_long.abs().max(t.tire_norm_floor);
+            let turn = self.vehicle.angular_velocity.dot(up) as f64 * signf(front.v_long) / max_rate;
+            let wanted = clampf(input + self.chassis_slip_angle() / max_rate, -1.0, 1.0);
+            let share = clampf(input + t.yaw_hold_gain * (wanted - turn), -1.0, 1.0);
+            // Near a standstill there is no direction of travel to aim from, so the input turns the wheels directly.
+            let aimed = null_angle + share * peak_grip_angle(front.slip_peak);
+            target = aimed * travel + input * t.steer_limit * (1.0 - travel);
         }
         let counter_steering = self.steering != null_angle
             && (signf(target - null_angle) != signf(self.steering - null_angle) || (target - null_angle).abs() < (self.steering - null_angle).abs());

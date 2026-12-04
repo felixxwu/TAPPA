@@ -757,6 +757,10 @@ impl Menus {
 
     /// Steps the card row's slide.
     pub fn glide_tick(&mut self, dt: f32) {
+        if let (None, None, Some(page)) = (&self.glide, &self.drag, &self.page) {
+            // Card widths are only known once laid out, so a row at rest re-centres on its card every frame.
+            page.sync_carousel(&mut self.tree);
+        }
         let (Some(g), Some(page)) = (&mut self.glide, &self.page) else { return };
         let (x, done) = g.step(dt);
         page.set_row_x(&mut self.tree, x);

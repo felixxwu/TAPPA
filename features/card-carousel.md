@@ -594,3 +594,12 @@ a long word ("SUPERCHARGER") gets slightly wider cards instead of wrapping its l
 ## Rust port: car previews
 
 Card entries with `Entry::car(id)` (garage, store car cards, rest-stop engine swap) draw `Kind::CarPreview` instead of the icon. `render::CarPreview` (`crates/render/src/preview.rs`) renders up to `ui::PREVIEW_CELLS` cars (off-screen cards count too, so it must cover the whole catalogue) into one strip texture in one offscreen pass, only on frames where `DrawList.preview_cells` is non-empty; the UI shader reads it in mode 4 (separate from the NPC portrait, mode 3). Framing and spin use the same `card_carousel_car_*` config as Godot. Until a car's mesh is loaded (`play.rs` `sync_previews`, one car per frame via `load_car_source`) the card shows the car icon. Owned-car paint and fitted wheels are not shown yet.
+
+## Rust port: centring cards of different widths
+
+A card's width is only a minimum (`CARD_W`); a long unwrapped line makes it wider. So
+`crates/game/src/pages/common.rs` `carousel_x` reads each card's centre from where layout put
+it rather than assuming `index × CARD_STEP`, falling back to that formula only before the
+first layout. Because widths are known only after layout, `Menus::glide_tick` re-runs
+`Page::sync_carousel` every frame while the row is at rest (no glide, no drag). Test:
+`crates/game/tests/pages.rs` `the_selected_card_sits_in_the_middle_after_a_wider_card`.

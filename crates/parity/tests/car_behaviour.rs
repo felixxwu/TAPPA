@@ -66,8 +66,12 @@ impl Sim {
     }
 
     fn set_velocity(&mut self, v: [f32; 3]) {
+        self.set_motion(v, [0.0; 3]);
+    }
+
+    fn set_motion(&mut self, v: [f32; 3], spin: [f32; 3]) {
         let s = self.gw.world.body_state(self.car.id);
-        self.gw.world.set_body_state(self.car.id, [s[0], s[1], s[2]], [s[3], s[4], s[5], s[6]], v, [0.0; 3]);
+        self.gw.world.set_body_state(self.car.id, [s[0], s[1], s[2]], [s[3], s[4], s[5], s[6]], v, spin);
         self.car.vehicle.sync(&mut self.gw);
     }
 }
@@ -388,6 +392,58 @@ fn steering_holds_its_side_while_sliding_under_power_either_way() {
     }
 }
 
+/// Yaw rate (positive = left) after `ticks` of `keys`, from 15 m/s straight ahead with the car already rotating at `spin`.
+fn yaw_rate_with_hold(cfg: &CarConfig, gain: f64, spin: f32, keys: &[usize], ticks: usize) -> Option<f32> {
+    let mut sim = Sim::new(cfg, |c| {
+        c["yaw_hold_gain"] = json!(gain);
+        c["spin_assist_accel"] = json!(0.0);
+    })?;
+    sim.set_motion([0.0, 0.0, -15.0], [0.0, spin, 0.0]);
+    sim.run(&input(keys), ticks);
+    Some(sim.car.vehicle.angular_velocity.y)
+}
+
+#[test]
+fn a_centred_stick_countersteers_a_rotating_car() {
+    for cfg in fixture_cars() {
+        for spin in [-1.0, 1.0] {
+            let Some(held) = yaw_rate_with_hold(&cfg, 1.0, spin, &[], 20) else { return };
+            let free = yaw_rate_with_hold(&cfg, 0.0, spin, &[], 20).unwrap();
+            assert!(held.abs() < free.abs() - 0.02, "{} spinning {spin}: held {held} vs free {free}", cfg.id);
+        }
+    }
+}
+
+/// Angle between the nose and the direction of travel after `ticks` on the throttle with the stick centred, from a sideways slide.
+fn slide_angle_after(cfg: &CarConfig, gain: f64, ticks: usize) -> Option<f32> {
+    let mut sim = Sim::new(cfg, |c| {
+        c["yaw_hold_gain"] = json!(gain);
+        c["spin_assist_accel"] = json!(0.0);
+    })?;
+    sim.set_velocity([5.0, 0.0, -12.0]);
+    sim.run(&input(&[FWD_PEDAL]), ticks);
+    let v = sim.car.vehicle.linear_velocity;
+    let n = sim.nose();
+    Some((n.x * v.z - n.z * v.x).atan2(n.x * v.x + n.z * v.z).abs())
+}
+
+#[test]
+fn a_centred_stick_points_the_nose_where_the_car_is_going() {
+    for cfg in fixture_cars() {
+        let Some(held) = slide_angle_after(&cfg, 1.0, 60) else { return };
+        let free = slide_angle_after(&cfg, 0.0, 60).unwrap();
+        assert!(held < free * 0.5, "{}: held {held} vs free {free}", cfg.id);
+    }
+}
+
+#[test]
+fn holding_left_still_turns_left_with_the_yaw_hold_on() {
+    for cfg in fixture_cars() {
+        let Some(r) = yaw_rate_with_hold(&cfg, 1.0, 0.0, &[STEER_LEFT], 40) else { return };
+        assert!(r > 0.02, "{}: {r}", cfg.id);
+    }
+}
+
 #[test]
 fn peak_grip_angle_grows_with_the_peak_slip_and_never_passes_a_right_angle() {
     assert_eq!(peak_grip_angle(0.0), 0.0);
@@ -430,3 +486,6 @@ fn a_grippy_car_dropped_on_the_ground_comes_to_rest() {
         assert!(v < 0.02, "still shaking at {v} m/s");
     }
 }
+
+
+

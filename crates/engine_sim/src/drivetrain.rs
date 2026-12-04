@@ -525,6 +525,11 @@ impl Drivetrain {
         worst
     }
 
+    /// The most sideways force all the tyres on the ground can make right now, in newtons: what caps how fast the car can turn.
+    pub fn grip_force(&self) -> f64 {
+        self.live.iter().map(|&i| self.contacts[i].mu * self.contacts[i].n_force).sum()
+    }
+
     pub fn front_axle_state(&self) -> FrontAxleState {
         let mut s = FrontAxleState::default();
         let mut weight = 0.0;

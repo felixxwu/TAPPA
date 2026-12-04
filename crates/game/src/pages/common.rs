@@ -72,7 +72,7 @@ impl Page {
         tree.m(row).offsets[0] = x;
         tree.m(row).offsets[2] = x;
         for (j, card) in tree.n(row).children.clone().into_iter().enumerate() {
-            let near = (1.0 - (x - carousel_x(j)).abs() / CARD_STEP).clamp(0.0, 1.0);
+            let near = (1.0 - (x - carousel_x(tree, row, j)).abs() / CARD_STEP).clamp(0.0, 1.0);
             tree.m(card).alpha = card_alpha(false) + (card_alpha(true) - card_alpha(false)) * near;
         }
         tree.dirty_layout = true;
@@ -80,7 +80,7 @@ impl Page {
 
     /// A slide from where the row is now to the card holding the cursor, if it is not already there.
     pub fn glide_from(&self, tree: &Tree) -> Option<Glide> {
-        let to = carousel_x(self.selected_card(tree)?);
+        let to = carousel_x(tree, self.carousel?, self.selected_card(tree)?);
         let from = self.row_x(tree);
         ((to - from).abs() > 0.01).then_some(Glide { from, to, t: 0.0 })
     }
@@ -89,7 +89,7 @@ impl Page {
     pub fn end_drag(&self, tree: &mut Tree, selected: usize, row_x: f32) {
         let Some(row) = self.carousel else { return };
         let n = tree.n(row).children.len();
-        let from = (carousel_x(selected) - row_x) / CARD_STEP;
+        let from = (carousel_x(tree, row, selected) - row_x) / CARD_STEP;
         let moved = if from > CARD_DRAG_STEP { from.ceil() } else if from < -CARD_DRAG_STEP { from.floor() } else { 0.0 };
         let to = (selected as f32 + moved).clamp(0.0, n.saturating_sub(1) as f32) as usize;
         self.select_card(tree, to);
@@ -103,8 +103,10 @@ impl Page {
 
     /// Jumps the card row so the focused card sits in the middle.
     pub fn sync_carousel(&self, tree: &mut Tree) {
-        if let Some(i) = self.selected_card(tree) {
-            self.set_row_x(tree, carousel_x(i));
+        let (Some(row), Some(i)) = (self.carousel, self.selected_card(tree)) else { return };
+        let x = carousel_x(tree, row, i);
+        if x != self.row_x(tree) {
+            self.set_row_x(tree, x);
         }
     }
 }
@@ -160,8 +162,12 @@ const SCREEN_W: f32 = 1280.0;
 const CARD_COL_SEP: f32 = 10.0;
 const HEADER_SLOT_H: f32 = 60.0;
 
-fn carousel_x(selected: usize) -> f32 {
-    -CARD_W / 2.0 - selected as f32 * CARD_STEP
+/// The row offset that puts card `i`'s middle on the screen's middle; cards can be wider than `CARD_W`, so it reads where layout put them.
+fn carousel_x(tree: &Tree, row: NodeId, i: usize) -> f32 {
+    match tree.n(row).children.get(i).map(|&c| tree.n(c).rect) {
+        Some(c) if c.w > 0.0 => tree.n(row).rect.x - c.center()[0],
+        _ => -CARD_W / 2.0 - i as f32 * CARD_STEP,
+    }
 }
 
 pub struct Frame {
@@ -341,7 +347,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     page.back_key = spec.back_key.clone();
     let has_back = spec.back.is_some() || spec.back_key.is_some();
     Nav::attach(tree, f.root, Opts { first, has_back, no_grab: false, order });
-    let x = carousel_x(spec.selected.min(buttons.len().saturating_sub(1)));
+    let x = carousel_x(tree, row, spec.selected.min(buttons.len().saturating_sub(1)));
     tree.m(row).offsets = [x, CARD_VIEW_PAD, x, CARD_VIEW_PAD];
     page
 }
