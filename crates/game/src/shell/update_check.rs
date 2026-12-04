@@ -3,7 +3,7 @@
 use crate::cloud::net::{Poller, Req, Transport};
 
 pub const VERSION_URL: &str = "https://felixxwu.github.io/TAPPA/version.json";
-pub const ITCH_URL: &str = "https://felixxwu.itch.io/tappa";
+pub const RELEASES_URL: &str = "https://github.com/felixxwu/TAPPA/releases/latest";
 pub const PLAY_URL: &str = "https://play.google.com/store/apps/details?id=tappa.game";
 
 /// The commit count in a stamped version ("0.61 (b154d5c)" gives 61), or -1 when there is none.
@@ -27,7 +27,7 @@ pub fn applicable_on(headless: bool, web: bool, ios: bool, build: i64) -> bool {
 }
 
 pub fn store_url(play: bool) -> &'static str {
-    if play { PLAY_URL } else { ITCH_URL }
+    if play { PLAY_URL } else { RELEASES_URL }
 }
 
 pub fn store_label(play: bool) -> &'static str {

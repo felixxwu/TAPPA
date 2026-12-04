@@ -18,6 +18,7 @@ there is no manual upload step in the normal loop.
 | `export-android` | Build the Android APK and AAB | workflow artifact `rust-android` only (no store upload yet) |
 | `export-windows` | Build the Windows game | workflow artifact `rust-windows` (`viewer.exe` plus its `data/` folder) |
 | `export-linux` | Build the Linux game | workflow artifact `rust-linux` (`tappa-linux-x86_64.tar.gz`) |
+| `release` | Publish the desktop builds as a GitHub Release | release `v0.<commit count>` with `tappa-linux-x86_64.tar.gz` and `tappa-windows.zip`; players download from https://github.com/felixxwu/TAPPA/releases/latest (no itch) |
 | `deploy-pages` | Deploy /docs to GitHub Pages | GitHub Pages (a redirect to the game + `version.json`, *not* the game) |
 | `deploy-rules` | Deploy Firestore rules | Firebase, only when the rules changed |
 
@@ -131,63 +132,6 @@ it and the account ID as the `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`
 repository secrets. Finally add `tappa.felixwu.me` to Firebase Auth's authorised
 domains ([cloud-save.md](cloud-save.md) → setup).
 
-## `install-butler` — why it's a composite action
-
-Two jobs push to itch, and both need `butler`. That install lives in
-`.github/actions/install-butler/action.yml` rather than being copy-pasted per
-job, so there's one place to fix when itch's CDN misbehaves — which it does.
-
-itch publishes butler **only** through "broth", over two hostnames
-(`broth.itch.ovh`, `broth.itch.zone`) that share a backend and therefore fail
-together. Both of these were real, and both threw away fully-built signed
-releases over a ~6 MB download:
-
-- run **#438** — all three butler jobs died: `.ovh` failed DNS resolution,
-  `.zone` answered `500` to every retry.
-- run **#444** — `export-windows` died the same way, `.zone` answering `502`.
-
-The action is built around that failure mode:
-
-1. **Cache first.** `actions/cache/restore` is tried before any network call, so
-   the normal path doesn't touch broth at all. butler is a stable upload client,
-   so last week's copy pushes today's build fine.
-2. **Weekly refresh with a fallback.** The key is `butler-linux-amd64-<ISO year>-<ISO week>`
-   with `restore-keys: butler-linux-amd64-`. A new week misses the exact key and
-   re-downloads; if that download fails, the newest older entry is already
-   restored and gets used with a `::warning::` instead of failing the release.
-3. **Alternate hosts across attempts.** Six attempts with backoff
-   (`0 5 10 20 40 60` seconds), switching host each time, so each host gets
-   three tries spread over ~135s. The old inline step burned six near-instant
-   retries on `.ovh`'s DNS failures and then six retries 3s apart on `.zone` —
-   roughly 15 seconds of real coverage.
-4. **Stage before swapping.** The archive is unpacked into a scratch dir and only
-   moved into place once `butler` is confirmed present, so a truncated or
-   HTML-error-page "zip" can't clobber a good cached copy. A bad archive counts
-   as a failed attempt and moves to the other host.
-5. **Only cache what works.** `actions/cache/save` runs after `butler -V` has
-   passed and only for a fresh download, so a broken binary is never cached and a
-   restored copy isn't pointlessly re-saved. A key collision when both jobs
-   download at once is a warning, not a failure.
-
-It only fails hard when broth is unreachable *and* nothing was ever cached.
-
-There is deliberately **no third mirror**: broth is the only source itch
-publishes, so any other URL would put an unverified third party in the release
-path.
-
-butler ends up on `PATH` (via `$GITHUB_PATH`), so the push steps can call
-`butler` by name.
-
-## `butler_push.sh` — retry while itch is still processing
-
-The itch push steps go through `.github/scripts/butler_push.sh` rather than
-calling `butler push` directly. itch keeps processing a channel's build for a
-while after butler returns, so when pushes to `main` land a few minutes apart
-the next run can reach the same channel first and get a 400 "channel X's latest
-build is still processing, try again later" (runs #743, #744, #747 and #749 on
-2026-10-23, all on the Windows `.exe`). The script retries on that error only,
-up to 10 times 30 s apart; any other butler failure still fails the job at once.
-
 ## Secrets
 
 All under Settings → Secrets and variables → Actions; the workflow header lists
@@ -195,7 +139,6 @@ them too.
 
 | Secret | Used by |
 |--------|---------|
-| `BUTLER_API_KEY` | the two itch push steps |
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | `export-web` (Pages deploy and R2 uploads) |
 | `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD` | `export-android`, `publish-play` |
 | `PLAY_SERVICE_ACCOUNT_JSON` | `publish-play` |

@@ -21,8 +21,8 @@ boot critical path, and every failure mode is a silent no-op.
 
 | Build | Checks? | Sent to | Why |
 |---|---|---|---|
-| itch Windows `.exe` | **yes** | itch page | nothing updates a downloaded exe for the player |
-| itch Android `.apk` (sideload) | **yes** | itch page | same — a sideloaded APK has no updater |
+| Windows `.zip` / Linux `.tar.gz` (GitHub Release) | **yes** | the latest GitHub Release | nothing updates a downloaded game for the player |
+| Android `.apk` (sideload) | **yes** | the latest GitHub Release | same — a sideloaded APK has no updater |
 | Google Play `.aab` | **yes** | its Play listing | **Play does not reliably update the app for the player.** A closed/internal testing track in particular can leave testers sitting on an old build indefinitely, which is exactly the case this feature exists for |
 | iOS | no | — | App Review rejects an app that points players at a download outside the App Store, and the App Store updates it |
 | Web | no | — | `tools/deploy_pages.sh` serves the engine files from a build-unique `/b/<build-id>/` path and never caches `index.html`, so a browser player is by construction on the newest build |
@@ -33,7 +33,7 @@ boot critical path, and every failure mode is a silent no-op.
 decision itself is the pure `applicable_on()`, so the iOS branch is testable. When it returns false
 **no request is made at all**.
 
-**A Play install is never pointed at the itch download.** Play's policy is that a
+**A Play install is never pointed at the GitHub download.** Play's policy is that a
 Play install updates through Play, so `UpdateCheck.store_url()` returns the Play
 listing (`https://play.google.com/store/apps/details?id=tappa.game` — the https
 form, not `market://`, so it opens the Play app when installed and a browser when
@@ -48,11 +48,6 @@ three places by necessity — `UpdateCheck.PLAY_PACKAGE`, `preset.2`'s
 `package/unique_name`, and `deploy.yml`'s `PACKAGE_NAME` — because Godot 4.6 has no
 runtime API that reports it (no `OS.get_bundle_identifier`). Changing the Play
 package means changing all three.
-
-Desktop players who installed through the **itch app** already get automatic
-updates. They can't be told apart from a direct download, so they may see the
-prompt for a build the app is about to fetch anyway — harmless, and not worth a
-detection heuristic.
 
 ## What gets compared
 
@@ -80,7 +75,7 @@ on a phone says nothing about the desktop install the same career syncs to.
 workflow's `deploy-pages` job:
 
 ```json
-{ "build": 74, "version": "0.74 (abc1234)", "sha": "abc1234", "url": "https://felixxwu.itch.io/tappa" }
+{ "build": 74, "version": "0.74 (abc1234)", "sha": "abc1234", "url": "https://github.com/felixxwu/TAPPA/releases/latest" }
 ```
 
 It is **generated at deploy time, not committed** — the number it carries is the
@@ -88,9 +83,8 @@ commit count of the commit being released, which a checked-in file could never
 name. That job's checkout therefore needs `fetch-depth: 0`, exactly like the
 export jobs (a shallow clone would publish `1` and tell everyone they're current).
 
-**`deploy-pages` now `needs` the three itch jobs.** That is new, and it is the
-one coupling this feature adds to the pipeline: announcing a build whose itch
-upload failed would send players to a page still serving the old download. It
+**`deploy-pages` `needs` the `release` job.** Announcing a build whose GitHub
+Release failed would send players to a page still serving the old download. It
 costs nothing in release latency — Pages was never in the path that ships the
 game — and the job stays `continue-on-error`, so a Pages outage still can't turn
 a good release red.
@@ -98,11 +92,11 @@ a good release red.
 `publish-play` is deliberately **not** in `needs`, even though Play players do get
 prompted. Its failure modes are slow or manual (the first-upload refusal, review
 holds, a staged rollout), and gating the document on it would mute the notification
-for every itch player whenever Play is having a bad week. The cost of leaving it
+for every desktop player whenever Play is having a bad week. The cost of leaving it
 out is bounded and mild in the other direction: a Play player can occasionally be
 nudged before their track actually offers the build, which costs them one look at
 the listing. Announcing a build that reached **no** store is the failure worth
-preventing, and the three itch jobs already prevent it. See
+preventing, and the `release` job already prevents it. See
 [release-pipeline.md](release-pipeline.md).
 
 **Why not Firestore.** The project already talks to Firestore ([cloud-save.md](cloud-save.md)),
@@ -140,8 +134,8 @@ boot must never wait on a network round trip. It then:
    `ConfirmPopup.open` returns `null` when another modal owns the screen, and a
    prompt the player never saw must not count as one they've been shown.
 
-The confirming action is `OS.shell_open(UpdateCheck.store_url())` — the itch page
-for the itch builds, the Play listing for the Play build.
+The confirming action is `OS.shell_open(UpdateCheck.store_url())` — the latest GitHub
+Release for the desktop and sideloaded builds, the Play listing for the Play build.
 
 ## Testing
 
