@@ -2,7 +2,7 @@
 
 use game::world_systems::run::game::Screen;
 use game::world_systems::run::{stage::Stage, Params, Phase, Run, REPAIR};
-use game::Game;
+use game::{Game, TickInput};
 use physics::car::Car;
 use physics::testing::{baseline_car, synthetic_setup};
 use physics::world::GodotWorld;
@@ -89,10 +89,10 @@ fn buying_a_car_takes_its_price_and_needs_the_money() {
     let (key, id) = (e.key.clone(), e.key.trim_start_matches("buy:").to_string());
     g.run_key(&key);
     assert!(!g.profile.cars.contains(&json!(id)), "no money, no car");
-    g.profile.money = 1_000_000;
+    g.profile.money = i64::MAX / 4;
     g.run_key(&key);
     assert!(g.profile.cars.contains(&json!(id)));
-    assert!(g.profile.money < 1_000_000);
+    assert!(g.profile.money < i64::MAX / 4);
     g.run_key(&key);
     assert_eq!(g.profile.cars.iter().filter(|c| **c == json!(id)).count(), 1, "a car is bought once");
 }
@@ -173,27 +173,41 @@ fn a_reset_during_a_stage_goes_back_to_the_last_checkpoint() {
 }
 
 #[test]
-fn the_workshop_sells_perks_once_and_card_levels_that_start_cards_stronger() {
+fn the_skill_tree_spends_a_point_per_tile_each_level_after_the_one_before() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game::fitting::switch_to(&mut g, &car);
-    g.run_key("workshop");
-    assert_eq!(g.systems.run_screen, Screen::Workshop);
-    let ks = keys(&g);
-    let perk = ks.iter().find(|k| k.starts_with("perk:")).unwrap().clone();
-    let part = ks.iter().find_map(|k| k.strip_prefix("level:")).filter(|k| game::fitting::parts_for(&g.catalogue, &car).iter().any(|p| p["id"] == *k)).unwrap().to_string();
-    g.profile.money = 0;
-    g.run_key(&perk);
-    assert!(!g.run_has_perk(&perk[5..]), "no money, no perk");
-    g.profile.money = 10_000_000;
-    g.run_key(&perk);
-    assert!(g.run_has_perk(&perk[5..]));
-    let after = g.profile.money;
-    g.run_key(&perk);
-    assert_eq!(g.profile.money, after, "a perk is bought once");
-    g.run_key(&format!("level:{part}"));
+    g.run_menu_boot();
+    g.run_key("skills");
+    assert_eq!(g.systems.run_screen, Screen::Skills);
+    let tree = g.run_page().and_then(|p| p.skills).expect("the skill tree's map");
+    let line = tree.branches.iter().find(|b| b.nodes.len() > 1).expect("a card with levels").clone();
+    let perk = tree.branches.iter().find_map(|b| b.nodes.iter().find(|n| n.key.starts_with("perk:"))).unwrap().key.clone();
+    let part = line.nodes[0].key.trim_start_matches("level:").rsplit_once(':').unwrap().0.to_string();
+    let (one, two) = (line.nodes[0].key.clone(), line.nodes[1].key.clone());
+    let money = g.profile.money;
+
+    assert_eq!(g.skill_points(), 0);
+    assert!(!g.run_skill_buy(&one), "no points, nothing bought");
+    g.add_xp(1_000_000_000);
+    let points = g.skill_points();
+    assert!(points >= 3, "levels gained give points");
+    assert!(!g.run_skill_buy(&two), "level 2 waits for level 1");
+    g.run_key(&one);
     assert_eq!(g.run_part_level(&part), 1);
-    assert!(g.profile.money < after);
+    assert_eq!(g.skill_points(), points - 1);
+    assert!(!g.run_skill_buy(&one), "a level is bought once");
+    assert!(g.run_skill_buy(&two));
+    assert_eq!(g.run_part_level(&part), 2);
+    assert!(g.run_skill_buy(&perk));
+    assert!(g.run_has_perk(&perk[5..]));
+    assert!(!g.run_skill_buy(&perk), "a perk is bought once");
+    assert_eq!(g.skill_points(), points - 3);
+    assert_eq!(g.profile.money, money, "the tree costs no money");
+    let tree = g.run_page().and_then(|p| p.skills).unwrap();
+    let state = |k: &str| tree.branches.iter().flat_map(|b| &b.nodes).find(|n| n.key == k).unwrap().state;
+    assert_eq!(state(&one), game::pages::skills::State::Owned);
+
     g.run_key("back");
     g.profile.owned["parts"] = json!([]);
     cleared_run(&mut g, &car);
@@ -201,5 +215,156 @@ fn the_workshop_sells_perks_once_and_card_levels_that_start_cards_stronger() {
     g.systems.run.as_mut().unwrap().offer = vec![REPAIR.into(), part.clone()];
     g.run_key(&part);
     let level = g.profile.owned["parts"].as_array().unwrap().iter().find(|p| p["id"] == part.as_str()).map(|p| p["level"].as_f64().unwrap());
-    assert_eq!(level, Some(1.0), "the first card starts at the bought level");
+    assert_eq!(level, Some(2.0), "the first card starts at the level bought in the tree");
+}
+
+#[test]
+fn clearing_a_stage_gives_its_pay_as_xp_and_a_point_per_level() {
+    let Some(mut g) = game() else { return };
+    let _ = g.config.set("run_level_xp_base", config::Value::Float(1.0));
+    let _ = g.config.set("run_level_xp_growth", config::Value::Float(1.0));
+    let _ = g.config.set("run_skill_points_per_level", config::Value::Int(2));
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    let mut run = Run::new(1, &car, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..11).map(|i| i as f64 * 100.0).collect());
+    run.phase = Phase::Driving;
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Stage;
+    g.dev_finish_stage();
+    for _ in 0..3 {
+        g.tick(&TickInput::default());
+    }
+    assert_eq!(g.systems.run_screen, Screen::Cleared);
+    let pay = g.systems.run.as_ref().unwrap().pay.total();
+    assert!(pay > 0);
+    assert_eq!(g.run_xp(), pay);
+    // One XP a level here, so every pound is a level.
+    assert_eq!(g.run_level().level, 1 + pay);
+    assert_eq!(g.skill_points(), 2 * pay);
+    let r = g.run_page().and_then(|p| p.results).unwrap();
+    let xp = r.xp.unwrap();
+    assert_eq!((xp.from, xp.gained), (0, pay));
+}
+
+#[test]
+fn the_main_screen_offers_quit_game_only_where_the_host_can_close() {
+    let Some(mut g) = game() else { return };
+    g.run_menu_boot();
+    assert!(!keys(&g).contains(&"quit_game".to_string()));
+    g.run_key("quit_game");
+    assert!(!g.systems.quit);
+    g.systems.can_quit = true;
+    g.run_key("back");
+    assert!(keys(&g).contains(&"quit_game".to_string()));
+    g.run_key("quit_game");
+    assert!(g.systems.quit);
+}
+
+#[test]
+fn the_main_screen_shows_skill_points_waiting_to_be_spent() {
+    let Some(mut g) = game() else { return };
+    g.run_menu_boot();
+    let extra = |g: &Game| g.run_page().unwrap().entries.iter().find(|e| e.key == "skills").unwrap().extra.clone();
+    assert!(extra(&g).is_empty());
+    g.add_xp(1_000_000_000);
+    g.run_key("back");
+    assert!(extra(&g).contains(&g.skill_points().to_string()));
+}
+
+#[test]
+fn free_roam_offers_any_car_and_its_own_pause_rows_and_leaving_gives_the_car_back() {
+    use game::world_systems::run::game::roam::{CHANGE_CAR, LEAVE, TELEPORT, UPGRADES};
+    let Some(mut g) = game() else { return };
+    let all: Vec<String> = g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
+    g.profile.cars = vec![json!(all[0])];
+    game::fitting::switch_to(&mut g, &all[0]);
+    g.run_menu_boot();
+    assert!(keys(&g).contains(&"roam".to_string()));
+    assert!(g.pause_model().extras.is_empty() || !g.pause_model().extras.iter().any(|e| e == LEAVE), "the menus' pause has no free-roam rows");
+    g.run_key("roam");
+    assert!(g.roaming());
+    assert_eq!(g.systems.run_screen, Screen::Roam);
+    assert!(g.run_page().is_none(), "free roam is driven with no screen up");
+    assert_eq!(g.pause_model().extras, [CHANGE_CAR, UPGRADES, TELEPORT, LEAVE].map(String::from).to_vec());
+    g.run_key(CHANGE_CAR);
+    let offered = keys(&g);
+    assert!(all.iter().all(|id| offered.contains(&format!("car:{id}"))), "every catalogue car, owned or not");
+    let other = all.iter().find(|id| **id != all[0]).unwrap().clone();
+    g.run_key(&format!("car:{other}"));
+    assert_eq!(game::fitting::car_id(&g), other);
+    assert_eq!(g.systems.run_screen, Screen::Roam);
+    g.run_key(LEAVE);
+    assert!(!g.roaming());
+    assert_eq!(g.systems.run_screen, Screen::Main);
+    assert_eq!(game::fitting::car_id(&g), all[0], "the car free roam began with");
+}
+
+#[test]
+fn free_roam_upgrades_step_a_part_up_its_levels_and_off_and_a_tyre_takes_its_slot() {
+    use game::world_systems::run::game::roam::UPGRADES;
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).next().unwrap();
+    game::fitting::switch_to(&mut g, &car);
+    g.run_menu_boot();
+    g.run_key("roam");
+    g.run_key(UPGRADES);
+    let parts = keys(&g);
+    let fitted = |g: &Game| -> Vec<(String, f64)> {
+        g.profile.owned["parts"].as_array().into_iter().flatten().filter(|p| p["on"].as_bool().unwrap_or(true)).map(|p| (p["id"].as_str().unwrap().to_string(), p["level"].as_f64().unwrap_or(0.0))).collect()
+    };
+    let levelled = parts.iter().find_map(|k| k.strip_prefix("part:").filter(|id| !id.starts_with("tire:") && !id.starts_with("drivetrain:") && *id != "nitrous")).unwrap().to_string();
+    let top = g.config.f64("run_level_max") as usize;
+    // Free roam starts with nitrous on; begin bare.
+    g.run_key("clear");
+    for level in 0..top {
+        g.run_key(&format!("part:{levelled}"));
+        assert_eq!(fitted(&g), vec![(levelled.clone(), level as f64)], "press {}", level + 1);
+    }
+    g.run_key(&format!("part:{levelled}"));
+    assert!(fitted(&g).is_empty(), "past the top level it comes off");
+    let tyres: Vec<&str> = parts.iter().filter_map(|k| k.strip_prefix("part:")).filter(|id| id.starts_with("tire:")).collect();
+    if tyres.len() >= 2 {
+        g.run_key(&format!("part:{}", tyres[0]));
+        g.run_key(&format!("part:{}", tyres[1]));
+        assert_eq!(fitted(&g).iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), vec![tyres[1]], "one set of tyres at a time");
+    }
+    g.run_key(&format!("part:{levelled}"));
+    g.run_key("clear");
+    assert!(fitted(&g).is_empty());
+    assert_eq!(g.systems.run_screen, Screen::RoamParts, "the page stays up while fitting");
+}
+
+#[test]
+fn free_roam_teleports_the_car_to_the_picked_spot() {
+    use game::world_systems::run::game::roam::{teleport_key, TELEPORT};
+    let Some(mut g) = game() else { return };
+    g.run_menu_boot();
+    g.run_key("roam");
+    g.run_key(TELEPORT);
+    assert_eq!(g.systems.run_screen, Screen::RoamMap);
+    assert!(g.run_page().and_then(|p| p.teleport).is_some(), "the page is the map");
+    g.run_key(&teleport_key([30.0, -40.0]));
+    let p = g.car.vehicle.transform.origin;
+    assert!((p.x - 30.0).abs() < 0.5 && (p.z + 40.0).abs() < 0.5, "the car is there: {p:?}");
+    assert_eq!(g.systems.run_screen, Screen::Roam);
+}
+
+#[test]
+fn free_roam_takes_no_damage_and_its_nitrous_never_runs_out() {
+    let Some(mut g) = game() else { return };
+    g.run_menu_boot();
+    g.run_key("roam");
+    let full = g.car.drivetrain.engine.config.nitrous_tank_seconds;
+    assert!(g.car.drivetrain.engine.config.has_nitrous(), "free roam fits nitrous");
+    g.car.damage.hp = 0.0;
+    g.car.drivetrain.engine.nitrous_charge = 0.0;
+    g.tick(&TickInput::default());
+    assert_eq!(g.car.damage.hp, g.car.damage.max_hp);
+    assert_eq!(g.car.drivetrain.engine.nitrous_charge, full);
+    assert!(!g.systems.wrecked);
+    g.run_key(game::world_systems::run::game::roam::LEAVE);
+    g.car.damage.hp = 1.0;
+    g.tick(&TickInput::default());
+    assert!(g.car.damage.hp < g.car.damage.max_hp, "outside free roam damage stays");
 }

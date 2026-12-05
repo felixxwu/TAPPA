@@ -11,6 +11,8 @@ pub mod pause;
 pub mod results;
 pub mod run;
 pub mod settings;
+pub mod skills;
+pub mod teleport;
 pub mod title;
 pub mod wreck;
 
@@ -33,6 +35,8 @@ pub fn registry() -> Vec<PageDef> {
         PageDef { id: "conflict", build: conflict::default_build },
         PageDef { id: "loading", build: loading::default_build },
         PageDef { id: "run", build: run::default_build },
+        PageDef { id: "skills", build: skills::default_build },
+        PageDef { id: "teleport", build: teleport::default_build },
         PageDef { id: "wreck", build: wreck::default_build },
     ]
 }

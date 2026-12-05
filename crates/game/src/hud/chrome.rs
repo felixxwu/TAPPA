@@ -153,3 +153,42 @@ mod tests {
         assert!(f.right() < r.x && f.y == r.y);
     }
 }
+
+/// The yaw torque readout's rows: label, colour.
+const YAW_ROWS: [(&str, [f32; 4]); 4] = [("Input", theme::INK_DIM), ("Asked", theme::GOLD), ("Tyres", theme::GREEN), ("Assist", [0.95, 0.45, 0.25, 1.0])];
+const YAW_W: f32 = 540.0;
+const YAW_LABEL_W: f32 = 90.0;
+const YAW_VALUE_W: f32 = 108.0;
+const YAW_BAR_H: f32 = 10.0;
+/// Space between rows, and round the panel's edge.
+const YAW_GAP: f32 = 1.0;
+const YAW_PAD: f32 = 4.0;
+
+/// The debug view's turning readout, bottom middle: the yaw torque the input wants, what the handling model asks for
+/// (eased toward the input), what the tyres make and the spin assist's push, each a bar from the middle (left of it
+/// turns the nose right, right of it left) scaled to `y.scale`, with its value in kN m. `lift` raises it clear of touch controls.
+pub fn paint_yaw(screen: [f32; 2], lift: f32, y: &physics::car::YawReadout, font: &FontMetrics, out: &mut DrawList) {
+    let line = font.height(theme::BODY) + YAW_GAP;
+    let h = line * (YAW_ROWS.len() + 1) as f32 + 2.0 * YAW_PAD;
+    let left = ((screen[0] - YAW_W) * 0.5).round();
+    let top = (screen[1] - h - 18.0 + lift).round();
+    out.solid(Rect::new(left, top, YAW_W, h), theme::PANEL_DIM);
+    out.shadowed_text(font, "Yaw torque, kN m (+ turns left)", left + 8.0, top + YAW_PAD, theme::BODY, theme::INK);
+    let bar_x = left + 8.0 + YAW_LABEL_W;
+    let bar_w = YAW_W - 16.0 - YAW_LABEL_W - YAW_VALUE_W;
+    let mid = (bar_x + bar_w * 0.5).round();
+    let scale = y.scale.max(1.0);
+    for (i, ((label, colour), v)) in YAW_ROWS.iter().zip([y.wants, y.requested, y.tyres, y.assist]).enumerate() {
+        let row = top + YAW_PAD + line * (i + 1) as f32;
+        out.shadowed_text(font, label, left + 8.0, row, theme::BODY, *colour);
+        let by = (row + (line - YAW_GAP - YAW_BAR_H) * 0.5).round();
+        out.solid(Rect::new(bar_x, by, bar_w, YAW_BAR_H), [0.0, 0.0, 0.0, 0.5]);
+        let len = ((v / scale).clamp(-1.0, 1.0) as f32 * bar_w * 0.5).round();
+        // Positive (nose left) grows right of the middle; the heading says so.
+        let (x0, w) = if len >= 0.0 { (mid, len) } else { (mid + len, -len) };
+        out.solid(Rect::new(x0, by, w.max(1.0), YAW_BAR_H), *colour);
+        let text = format!("{:+.2}", v / 1000.0);
+        out.shadowed_text(font, &text, (left + YAW_W - 8.0 - font.width(&text, theme::BODY)).round(), row, theme::BODY, *colour);
+    }
+    out.solid(Rect::new(mid, top + YAW_PAD + line, 2.0, line * YAW_ROWS.len() as f32), theme::INK_DIM);
+}

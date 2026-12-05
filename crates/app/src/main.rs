@@ -33,7 +33,8 @@ mod native {
                 autodrive: args.flag("autodrive"),
                 inputs: args.value("inputs"),
                 cam: args.value("cam"),
-            spikes: args.flag("spikes"),
+                spikes: args.flag("spikes"),
+                windowed: args.flag("windowed"),
             });
         }
         if let Some(name) = args.value("ui-shot") {
@@ -55,7 +56,7 @@ mod native {
             return pollster::block_on(state_shot(&args, &path));
         }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --play [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] [--car-setup=file] | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit] [--drive=lock_brake] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
+            return Err("usage: viewer --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] [--car-setup=file] | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit] [--drive=lock_brake] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
     }

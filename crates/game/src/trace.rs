@@ -20,28 +20,20 @@ pub struct CarTrace {
     pub limiter_cuts: i64,
 }
 
-/// The half of `GameTrace.read` that is not the profile. `discovery_hash` is the MD5 hex of the discovery grid, computed by the caller.
+/// The half of `GameTrace.read` that is not the profile.
 #[derive(Default)]
 pub struct TraceState {
     pub weather: String,
     pub weather_setting: String,
-    pub discovered: i64,
-    pub discovery_hash: String,
     pub rally: String,
     pub beeps: Vec<Value>,
     pub car: Option<CarTrace>,
 }
 
-/// Cells of the discovery grid that are not zero.
-pub fn discovered_count(grid: &[u8]) -> i64 {
-    grid.iter().filter(|&&c| c != 0).count() as i64
-}
-
 pub fn read(profile: &Profile, s: &TraceState) -> Value {
     let mut now = json!({
         "money": profile.money, "cars": profile.cars,
-        "weather": s.weather, "weather_setting": s.weather_setting, "discovered": s.discovered,
-        "discovery_hash": s.discovery_hash, "rally": s.rally, "beeps": s.beeps,
+        "weather": s.weather, "weather_setting": s.weather_setting, "rally": s.rally, "beeps": s.beeps,
     });
     if let Some(c) = &s.car {
         let m = now.as_object_mut().unwrap();
@@ -79,9 +71,6 @@ pub fn diff(prev: &Value, now: &Value, tick: i64) -> Vec<GameEvent> {
     }
     if !same(g("weather"), p("weather")) || !same(g("weather_setting"), p("weather_setting")) {
         add("weather", json!({"shown": or_null(g("weather")), "setting": or_null(g("weather_setting"))}));
-    }
-    if !same(g("discovery_hash"), p("discovery_hash")) {
-        add("discovered", json!({"count": or_null(g("discovered")), "hash": or_null(g("discovery_hash"))}));
     }
     if !same(g("rally"), p("rally")) {
         add("rally", json!({"name": or_null(g("rally"))}));

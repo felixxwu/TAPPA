@@ -62,7 +62,7 @@ fn game_tick_matches_ticking_the_car_directly() {
 fn state() -> Value {
     json!({
         "money": 100, "cars": ["a"],
-        "weather": "dry", "weather_setting": "dry", "discovered": 3, "discovery_hash": "h0", "rally": "",
+        "weather": "dry", "weather_setting": "dry", "rally": "",
         "beeps": [], "hp": 1000.0, "engine_temp": 90.0, "wrecked": false,
         "engine_sfx": {"bov": false, "nitrous": false, "emptied": false, "misfires": 0, "limiter_cuts": 0},
     })
@@ -91,7 +91,6 @@ fn each_kind_fires_once_on_its_change_with_the_tick() {
         ("money", json!({"money": 150})),
         ("bought_car", json!({"cars": ["a", "b"]})),
         ("weather", json!({"weather": "rain"})),
-        ("discovered", json!({"discovered": 4, "discovery_hash": "h1"})),
         ("rally", json!({"rally": "Hafren"})),
         ("hp", json!({"hp": 900.0})),
         ("engine_temp", json!({"engine_temp": 91.0})),

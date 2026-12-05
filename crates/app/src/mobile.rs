@@ -6,7 +6,7 @@ use crate::viewer::Paths;
 fn play_options(dir: &str) -> crate::play::PlayOptions {
     let files = GameFiles { rec: format!("{dir}/hafren.rec"), car_setup: format!("{dir}/car_setup.json"), levels: format!("{dir}/levels"), car: None };
     let paths = Paths { assets: format!("{dir}/neutral"), levels: format!("{dir}/levels") };
-    crate::play::PlayOptions { paths, files, frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false }
+    crate::play::PlayOptions { paths, files, frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false, windowed: false }
 }
 
 /// Android only: reads `<dir>/neutral` and `<dir>/levels`, writes `<dir>/report.json`.

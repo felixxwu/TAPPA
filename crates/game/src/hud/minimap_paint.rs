@@ -1,7 +1,6 @@
 //! Paints the live minimap on the CPU: the level's ground, trees, roads and markers as a north-up picture, then turned heading-up into the round image the UI shows (`level_map.gd` `paint`, `level_minimap.gd`, `level_minimap.gdshader`).
 
-use super::discovery::Discovery;
-use super::map::{FOG, ROUTE, V};
+use super::map::{OUTSIDE, ROUTE, V};
 use super::minimap::{Frame, MinimapCfg};
 use assets::bake::LevelBake;
 use serde_json::Value;
@@ -241,11 +240,11 @@ impl Picture {
 }
 
 /// Paints the picture for the frame (`frame.xf` = scale, origin) and returns it as `px` x `px` RGB floats; `route` is the sat-nav line (empty for none).
-pub fn paint_picture(data: &MapData, disc: Option<&Discovery>, cfg: &MinimapCfg, frame: &Frame, at: V, size_px: f32, route: &[V]) -> Vec<[f32; 3]> {
+pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, size_px: f32, route: &[V]) -> Vec<[f32; 3]> {
     let px = cfg.texture_px as usize;
     let zm = frame.xf[0];
     let ui = px as f32 / size_px.max(1.0) * 0.7 * cfg.view_m / frame.pic_m;
-    let mut p = Picture { px, zm, at, pix: vec![[FOG[0], FOG[1], FOG[2]]; px * px] };
+    let mut p = Picture { px, zm, at, pix: vec![[OUTSIDE[0], OUTSIDE[1], OUTSIDE[2]]; px * px] };
     let half = data.size_m / 2.0;
     for y in 0..px {
         for x in 0..px {
@@ -290,29 +289,6 @@ pub fn paint_picture(data: &MapData, disc: Option<&Discovery>, cfg: &MinimapCfg,
         let c = p.to_px(l);
         p.disc(c, (MIN_MARK_PX * ui).max(4.0 * zm) / 2.0, LOG_PILE);
     }
-    if let Some(d) = disc {
-        let (cells, cm) = (d.cells as f32, d.cell_m as f32);
-        for y in 0..px {
-            for x in 0..px {
-                let w = [at[0] + (x as f32 + 0.5 - px as f32 / 2.0) / zm + half, at[1] + (y as f32 + 0.5 - px as f32 / 2.0) / zm + half];
-                let (fx, fz) = (w[0] / cm - 0.5, w[1] / cm - 0.5);
-                let g = |ix: i64, iz: i64| -> f32 {
-                    if ix < 0 || iz < 0 || ix >= cells as i64 || iz >= cells as i64 {
-                        0.0
-                    } else {
-                        d.grid[iz as usize * d.cells + ix as usize] as f32 / 255.0
-                    }
-                };
-                let (x0, z0) = (fx.floor(), fz.floor());
-                let (tx, tz) = (fx - x0, fz - z0);
-                let (x0, z0) = (x0 as i64, z0 as i64);
-                let shown = (g(x0, z0) * (1.0 - tx) + g(x0 + 1, z0) * tx) * (1.0 - tz) + (g(x0, z0 + 1) * (1.0 - tx) + g(x0 + 1, z0 + 1) * tx) * tz;
-                if shown < 1.0 {
-                    p.blend(x as i64, y as i64, [FOG[0], FOG[1], FOG[2]], 1.0 - shown);
-                }
-            }
-        }
-    }
     let bw = BORDER_PX * ui;
     let (a, b) = (p.to_px([-half, -half]), p.to_px([half, half]));
     for (c0, c1) in [([a[0], a[1]], [b[0], a[1]]), ([b[0], a[1]], [b[0], b[1]]), ([b[0], b[1]], [a[0], b[1]]), ([a[0], b[1]], [a[0], a[1]])] {
@@ -331,6 +307,16 @@ pub fn paint_picture(data: &MapData, disc: Option<&Discovery>, cfg: &MinimapCfg,
         }
     }
     p.pix
+}
+
+/// The whole level north-up as `px` x `px` RGBA bytes, covering `size_m × IMAGE_MARGIN` centred on the origin (free roam's teleport map).
+pub fn paint_level(data: &MapData, px: usize) -> Vec<u8> {
+    let extent = data.size_m * crate::pages::teleport::IMAGE_MARGIN;
+    // `view_m` set so that line widths come out one texel thick.
+    let cfg = MinimapCfg { texture_px: px as i32, view_m: extent / 0.7, ..MinimapCfg::default() };
+    let frame = Frame { redraw: true, car_uv: [0.5; 2], pic_m: extent, turn: 0.0, car_depth: 0.0, xf: [px as f32 / extent, 0.0, 0.0] };
+    let pic = paint_picture(data, &cfg, &frame, [0.0, 0.0], px as f32, &[]);
+    pic.iter().flat_map(|c| [(c[0] * 255.0 + 0.5) as u8, (c[1] * 255.0 + 0.5) as u8, (c[2] * 255.0 + 0.5) as u8, 255]).collect()
 }
 
 const GHOST: [u8; 4] = [90, 200, 255, 255];
@@ -368,7 +354,7 @@ pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize, arrow: 
                 col[i] = top * (1.0 - ty) + bot * ty;
             }
             if p[0] < 0.0 || p[0] > 1.0 || p[1] < 0.0 || p[1] > 1.0 {
-                col = [FOG[0], FOG[1], FOG[2]];
+                col = [OUTSIDE[0], OUTSIDE[1], OUTSIDE[2]];
             }
             let rim = smooth(-RIM_W - aa, -RIM_W + aa, dd);
             let col = col.map(|v| v * (1.0 - rim));
@@ -440,7 +426,7 @@ pub(super) mod tests {
     fn heading_up_image_is_round_and_shows_the_road_under_the_car() {
         let cfg = MinimapCfg::default();
         let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
-        let pic = paint_picture(&blank(), None, &cfg, &frame, [0.0, 0.0], 216.0, &[]);
+        let pic = paint_picture(&blank(), &cfg, &frame, [0.0, 0.0], 216.0, &[]);
         let img = warp(&pic, &cfg, &frame, 216, [0.0, -1.0], None);
         let near = warp(&pic, &cfg, &frame, 216, [0.0, -1.0], Some(([0.0, -60.0], [0.0, -1.0])));
         let far = warp(&pic, &cfg, &frame, 216, [0.0, -1.0], Some(([0.0, 5000.0], [0.0, -1.0])));

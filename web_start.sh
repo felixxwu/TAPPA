@@ -10,6 +10,7 @@
 # Labs (tools/<name>_lab.html) are served too: http://localhost:8080/labs lists them all; /buildings, /trees, /shop, ... open one
 set -euo pipefail
 cd "$(dirname "$0")"
+. tools/host_cc.sh
 export PATH="$HOME/.cargo/bin:$PATH"
 PY=$(command -v python3 || command -v python) || { echo "needs python3" >&2; exit 1; }
 

@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 const FWD_PEDAL: usize = 0;
 const BRAKE: usize = 1;
 const STEER_LEFT: usize = 2;
+const STEER_RIGHT: usize = 3;
 const HANDBRAKE: usize = 4;
 
 fn input(set: &[usize]) -> CarInput {
@@ -504,3 +505,40 @@ fn a_grippy_car_dropped_on_the_ground_comes_to_rest() {
 
 
 
+
+#[test]
+fn the_steering_request_eases_toward_the_input_at_its_rate_or_at_once_at_zero() {
+    for cfg in fixture_cars() {
+        let request_after = |rate: f64, ticks: usize| -> Option<f64> {
+            let mut sim = Sim::new(&cfg, |c| c["steer_request_rate"] = json!(rate))?;
+            sim.set_velocity([0.0, 0.0, -15.0]);
+            sim.run(&input(&[STEER_LEFT]), ticks);
+            Some(sim.car.steer_request)
+        };
+        let Some(first) = request_after(5.0, 1) else { return };
+        assert!(first > 0.0 && first < 0.5, "{}: one tick in, the request has only begun to move ({first})", cfg.id);
+        let later = request_after(5.0, 120).unwrap();
+        assert!(later > 0.95, "{}: two seconds in, it has caught up ({later})", cfg.id);
+        assert!(request_after(0.0, 1).unwrap() > 0.99, "{}: rate 0 follows the input at once", cfg.id);
+    }
+}
+
+#[test]
+fn the_yaw_readout_points_the_way_the_car_is_asked_to_turn() {
+    for cfg in fixture_cars() {
+        for (key, sign) in [(STEER_LEFT, 1.0), (STEER_RIGHT, -1.0)] {
+            let Some(mut sim) = Sim::new(&cfg, |c| c["steer_request_rate"] = json!(10.0)) else { return };
+            sim.set_velocity([0.0, 0.0, -15.0]);
+            let (mut wants, mut asked, mut tyres) = (0.0, 0.0, 0.0);
+            for _ in 0..20 {
+                sim.run(&input(&[key]), 1);
+                let y = sim.car.yaw;
+                (wants, asked, tyres) = (wants + y.wants, asked + y.requested, tyres + y.tyres);
+                assert!(y.scale > 0.0);
+            }
+            assert!(wants * sign > 0.0 && asked * sign > 0.0, "{} {sign}: input and request ask to turn that way ({wants}, {asked})", cfg.id);
+            assert!(wants.abs() > asked.abs(), "{} {sign}: the eased request trails the input", cfg.id);
+            assert!(tyres * sign > 0.0, "{} {sign}: the tyres turn the car that way ({tyres})", cfg.id);
+        }
+    }
+}

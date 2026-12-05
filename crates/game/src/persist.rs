@@ -2,7 +2,7 @@
 
 use crate::cloud::{codec::Config, net::Transport, Cloud, Event};
 use crate::save::Store;
-use crate::world_systems::run::game::{LEVELS_KEY, PERKS_KEY, STATS_KEY};
+use crate::world_systems::run::game::{LEVELS_KEY, PERKS_KEY, POINTS_KEY, STATS_KEY, XP_KEY};
 use crate::Game;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -13,7 +13,8 @@ const CAR: &str = "level_car";
 const POSE: &str = "level_pose";
 const RALLY: &str = "level_rally";
 /// Keys earlier versions wrote; a wipe still clears them out of old saves.
-const RETIRED: [&str; 3] = ["level_parts", "level_deliveries_done", "level_delivery"];
+/// Old saves' keys nothing reads now; a new game still clears them (`level_map_seen` was the minimap's discovery fog).
+const RETIRED: [&str; 4] = ["level_parts", "level_deliveries_done", "level_delivery", "level_map_seen"];
 const POSE_EVERY_S: f64 = 5.0;
 
 /// The progress the game holds in memory, in the shape Godot keeps it under `settings`.
@@ -26,7 +27,7 @@ pub struct Persist {
     written: Progress,
     seen_replacements: u64,
     pose_at: f64,
-    /// Set by `new_game`; the shell takes it to clear its own state (map fog, open conversation).
+    /// Set by `new_game`; the shell takes it to clear its own state (open conversation).
     pub wiped: bool,
     /// Set once a wipe is fully done (cloud answered, any failure notice dismissed); the app then restarts the game like a fresh launch.
     pub reboot: bool,
@@ -151,7 +152,7 @@ impl Persist {
 
     /// Starts a new game (`LevelView.forget_progress` + `Save.reset_new_game`): forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (the default car at the spawn), then uploads the empty save over the cloud copy.
     pub fn new_game(&mut self, game: &mut Game) -> crate::cloud::net::Op<crate::cloud::Out> {
-        for k in RETIRED.into_iter().chain([MONEY, CARS, CAR, POSE, RALLY, crate::hud::live::SEEN_KEY, STATS_KEY, PERKS_KEY, LEVELS_KEY]) {
+        for k in RETIRED.into_iter().chain([MONEY, CARS, CAR, POSE, RALLY, STATS_KEY, PERKS_KEY, LEVELS_KEY, XP_KEY, POINTS_KEY]) {
             game.profile.erase_setting(k, 0.0);
         }
         game.profile.reset_new_game(&*self.store);

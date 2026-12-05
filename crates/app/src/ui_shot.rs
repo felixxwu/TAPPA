@@ -2,10 +2,8 @@
 
 use game::hud::banner::Banner;
 use game::hud::chrome;
-use game::hud::discovery::Discovery;
 use game::hud::minimap::{self, Minimap, MinimapCfg};
 use game::hud::minimap_paint::{self, MapData};
-use game::hud::map;
 use game::hud::dial::{self, Dial};
 use game::hud::hud::{gauge_color, gear_text, Hud, HP_HUE_FULL};
 use game::pages::common::Page;
@@ -21,8 +19,8 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 14] = [
-    "settings_controls", "settings_dev", "confirm", "results",
+const PAGES: [&str; 18] = [
+    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "skills", "teleport", "teleport_zoom",
     "settings_display", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
 ];
 const MONEY: i64 = 3000;
@@ -30,7 +28,7 @@ const HUD_STATES: &str = include_str!("../../../benchmark/flows/hud_states.json"
 
 /// Every name `render` accepts: the idle HUD, the HUD states of `benchmark/flows/hud_states.json` (the Godot side poses the same ones) and the pages.
 pub fn names() -> Vec<String> {
-    let mut v = vec!["hud".to_string()];
+    let mut v = vec!["hud".to_string(), "hud_yaw".to_string()];
     v.extend(hud_states().into_iter().map(|(n, _)| n));
     v.extend(PAGES.map(String::from));
     v
@@ -49,7 +47,7 @@ fn hud_states() -> Vec<(String, serde_json::Value)> {
 fn paint_hud(name: &str, font: &ui::FontMetrics, list: &mut DrawList) {
     let spec: serde_json::Value = serde_json::from_str(HUD_STATES).expect("hud_states.json");
     let redline = spec["redline"].as_f64().unwrap() as f32;
-    let st = if name == "hud" { serde_json::json!({"rpm": 1000, "gear": 1, "hp": 1.0}) } else { spec["states"][name].clone() };
+    let st = if name == "hud" || name == "hud_yaw" { serde_json::json!({"rpm": 1000, "gear": 1, "hp": 1.0}) } else { spec["states"][name].clone() };
     let f = |k: &str, d: f64| st.get(k).and_then(|v| v.as_f64()).unwrap_or(d) as f32;
     let gear = f("gear", 0.0) as i32;
     let hp = f("hp", 1.0);
@@ -97,7 +95,12 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "pause_photo" => pause(tree, "Photo Mode"),
         "pause_settings" => pause(tree, "Settings"),
         "settings_list" => settings::build(tree, SettingsPage::List, &SettingsModel::default()),
-        "results" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }),
+        "results" | "results_level_up" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }, None),
+        "skills" => {
+            let root = game::pages::skills::default_build(tree);
+            Page::new(root)
+        }
+        "teleport" | "teleport_zoom" => game::pages::teleport::build(tree, "Teleport").0,
         "settings_audio" => settings::build(tree, SettingsPage::Audio, &SettingsModel { master: 0.5, music: 0.4, ..SettingsModel::default() }),
         "settings_display" => settings::build(tree, SettingsPage::Display, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
         "settings_camera" => settings::build(tree, SettingsPage::Camera, &SettingsModel::default()),
@@ -111,12 +114,16 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
 }
 
 /// The minimap as Godot shows it on the level's first frame: the car at the spawn point, ground shown within the reveal radius.
-async fn spawn_minimap(levels: &str, at_teleport: bool) -> Result<(Vec<u8>, usize), String> {
+async fn level_map_data(levels: &str) -> Result<(MapData, serde_json::Value), String> {
     let level = "hafren_5km";
     let raw = assets::bake::LevelBake::load(&platform::load(&format!("{levels}/{level}.bake.bin")).await?)?;
     let json: serde_json::Value = serde_json::from_slice(&platform::load(&format!("{levels}/{level}.json")).await?).map_err(|e| e.to_string())?;
     let cover = terrain::cover::decode_cover(&json);
-    let data = MapData::new(&raw, &json, &cover);
+    Ok((MapData::new(&raw, &json, &cover), json))
+}
+
+async fn spawn_minimap(levels: &str, at_teleport: bool) -> Result<(Vec<u8>, usize), String> {
+    let (data, json) = level_map_data(levels).await?;
     // The benchmark's start (`level_spawn` = road 31, node 4, facing node 3).
     let node = |i: usize| [json["roads"][31][i]["x"].as_f64().unwrap_or(0.0) as f32, json["roads"][31][i]["z"].as_f64().unwrap_or(0.0) as f32];
     let (mut pos, to) = (node(4), node(3));
@@ -128,12 +135,10 @@ async fn spawn_minimap(levels: &str, at_teleport: bool) -> Result<(Vec<u8>, usiz
         let h = (t["heading"].as_f64().unwrap_or(0.0) as f32).to_radians();
         fwd = [h.sin(), -h.cos()];
     }
-    let mut disc = Discovery::new(data.size_m as f64, map::REVEAL_CELL_M);
-    disc.stamp(pos, map::REVEAL_RADIUS_M, map::REVEAL_FEATHER_M);
     let cfg = MinimapCfg::default();
     let d = minimap::home_rect(FRAME, cfg.size_frac, HUD_GAP)[2] as usize;
     let frame = Minimap::default().refresh(&cfg, pos, fwd, false);
-    let pic = minimap_paint::paint_picture(&data, Some(&disc), &cfg, &frame, pos, d as f32, &[]);
+    let pic = minimap_paint::paint_picture(&data, &cfg, &frame, pos, d as f32, &[]);
     Ok((minimap_paint::warp(&pic, &cfg, &frame, d, [0.0, -1.0], None), d))
 }
 
@@ -145,6 +150,11 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
     let mut minimap_rgba = None;
     if name.starts_with("hud") {
         paint_hud(name, &font, &mut list);
+        if name == "hud_yaw" {
+            // The H overlay's turning readout mid-corner: the input asks for more than the eased request, the tyres lag it, the assist catches a slide.
+            let y = physics::car::YawReadout { wants: 9_000.0, requested: 6_500.0, tyres: 4_200.0, assist: -1_100.0, scale: 12_000.0 };
+            chrome::paint_yaw(FRAME, 0.0, &y, &font, &mut list);
+        }
         minimap_rgba = Some(spawn_minimap(levels, false).await?);
         chrome::paint_minimap(FRAME, &mut list);
         chrome::paint_pause_button(FRAME, &mut list);
@@ -165,9 +175,27 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         }
         tree.layout(page.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
         paint(&tree, page.root, &font, &mut list);
-        if name == "results" {
-            // Mid coin burst.
-            game::pages::results::paint(&sample_results(), 2.7, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
+        if let Some(area) = page.area {
+            // The whole level, then zoomed in on a corner of it, with the cursor away from the car.
+            let (data, json) = level_map_data(levels).await?;
+            let node = |i: usize| [json["roads"][31][i]["x"].as_f64().unwrap_or(0.0) as f32, json["roads"][31][i]["z"].as_f64().unwrap_or(0.0) as f32];
+            let map = game::world_systems::run::game::roam::TeleportMap { size_m: data.size_m, car: node(4), heading: [node(3)[0] - node(4)[0], node(3)[1] - node(4)[1]] };
+            let mut v = game::pages::teleport::MapView::new(map, area);
+            let r = tree.n(area).rect;
+            if name == "teleport_zoom" {
+                v.cursor = [v.map.car[0] + 150.0, v.map.car[1] - 80.0];
+                v.zoom(r, 0.12);
+            } else {
+                v.step(r, [6.0, 3.0]);
+            }
+            let px = game::hud::live::LEVEL_PICTURE_PX;
+            minimap_rgba = Some((minimap_paint::paint_level(&data, px), px));
+            game::pages::teleport::paint(&v, r, Some(px as u32), &font, &mut list);
+        }
+        if name == "results" || name == "results_level_up" {
+            // Mid coin burst, or just after the XP bar crosses a level.
+            let t = if name == "results" { 2.7 } else { 5.2 };
+            game::pages::results::paint(&sample_results(), t, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
         }
         if name == "confirm" {
             let c = game::pages::confirm::build(&mut tree, &game::pages::confirm::wipe_progress(game::pages::settings::RESET_WARNING));
@@ -235,5 +263,6 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
 }
 
 fn sample_results() -> game::pages::results::Results {
-    game::pages::results::Results { title: "Stage 3 cleared".into(), time: "Time 1:52.4   Target 1:58.0".into(), lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200 }
+    game::pages::results::Results { title: "Stage 3 cleared".into(), time: "Time 1:52.4   Target 1:58.0".into(), head_start: 5.6, lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200,
+        xp: Some(game::pages::results::XpGain { from: 2500, gained: 3000, curve: game::world_systems::run::levels::Curve { base: 3000.0, growth: 1.3 }, points_per_level: 1 }) }
 }

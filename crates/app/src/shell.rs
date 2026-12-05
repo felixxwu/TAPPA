@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use game::hud::banner::Banner;
 use game::hud::chrome;
 use game::hud::dial;
-use game::hud::live::{LiveHud, SEEN_KEY};
+use game::hud::live::LiveHud;
 use game::hud::hud::{boost_text, corner_index, gear_text, grip_color, grip_text, seed_text, Damage as HudDamage, Hud, GRIP_CORNERS};
 use game::input::remap::SETTING_KEY as BINDINGS_KEY;
 use game::pages::loading::{self, Loading, LoadingPage};
@@ -28,7 +28,6 @@ fn dev_mode(game: &Game) -> bool {
 const FONT: &str = "fonts/Jersey10.ttf.tapn";
 /// `GameConfig.render_height`: the UI is laid out in a frame this tall (sizes are authored at 400 and scaled by `theme::UI_SCALE`).
 const RENDER_HEIGHT: f32 = 720.0;
-const LEVEL: &str = "res://tools/levels/hafren_5km.json";
 const HUD_GAP: f32 = 18.0;
 
 /// Which full-screen UI is up besides the HUD.
@@ -76,7 +75,6 @@ pub struct Shell {
     pub banner: Banner,
     hud: Hud,
     live: Option<LiveHud>,
-    seen: Option<serde_json::Value>,
     mouse: [f32; 2],
     window: (u32, u32),
     screen: [f32; 2],
@@ -91,6 +89,8 @@ pub struct Shell {
     run_rev: u64,
     /// Seconds the stage-cleared picture has been up.
     results_t: f32,
+    /// The UI image slot holds the teleport map's level picture, not the minimap.
+    level_shown: bool,
 }
 
 /// Slower than this the car counts as left standing.
@@ -324,7 +324,7 @@ impl Shell {
         let font = load_font(assets).await?;
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, seen: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0 })
+        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, level_shown: false })
     }
 
     /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
@@ -414,6 +414,7 @@ impl Shell {
         if let Some(v) = game.profile.get_setting(BINDINGS_KEY) {
             self.menus.set_bindings(v);
         }
+        self.menus.pause_model = game.pause_model();
         self.menus.open();
         game.paused = self.holds_pause();
     }
@@ -422,7 +423,6 @@ impl Shell {
     pub fn reboot(&mut self) {
         self.menus.close();
         self.live = None;
-        self.seen = None;
         // The restarted game counts its screen changes from zero again.
         self.run_rev = 0;
         self.begin_loading();
@@ -536,6 +536,16 @@ impl Shell {
                 let p = self.logical([*x, *y]);
                 self.menus.pointer_down(p)
             }
+            // On the teleport map the left stick moves the cursor and the right one zooms.
+            DeviceEvent::PadAxis { axis, value, .. } if self.menus.teleport.is_some() => {
+                match axis {
+                    PadAxis::LeftX => self.menus.map_stick(0, *value),
+                    PadAxis::LeftY => self.menus.map_stick(1, *value),
+                    PadAxis::RightY => self.menus.map_stick(2, *value),
+                    _ => false,
+                };
+                vec![]
+            }
             DeviceEvent::PadAxis { axis: PadAxis::LeftX | PadAxis::LeftY, .. } => match self.stick_action(ev) {
                 Some(a) => self.menus.press(a),
                 None => vec![],
@@ -597,11 +607,7 @@ impl Shell {
         game::pages::account::drive(&mut self.menus, game, persist);
         if std::mem::take(&mut persist.wiped) {
             self.live = None;
-            self.seen = None;
             game.paused = false;
-        }
-        if let Some(v) = self.seen.take() {
-            game.profile.set_setting(SEEN_KEY, v, platform::now_ms() / 1000.0);
         }
         self.run_step(game);
         self.wreck_step(game);
@@ -690,11 +696,6 @@ impl Shell {
                     }
                 }
                 Effect::DevMoney => game.dev_add_money(game::pages::settings::DEV_MONEY_GRANT),
-                Effect::DevUnlock => {
-                    if let Some(l) = &mut self.live {
-                        l.reveal_all();
-                    }
-                }
                 Effect::DevWeather(id) => game.dev_force_weather(&id),
                 Effect::Master(v) => {
                     game.audio.set_master_volume(v as f64);
@@ -937,7 +938,7 @@ impl Shell {
             self.paint_tree(root, area);
         } else {
             self.menus.glide_tick(dt);
-            if let (Some(g), None) = (game, &self.photo) {
+            if let (Some(g), None, None) = (game, &self.photo, &self.menus.teleport) {
                 let from = self.list.quads.len();
                 self.paint_hud(g, safe, dt, seconds);
                 for q in &mut self.list.quads[from..] {
@@ -950,6 +951,7 @@ impl Shell {
                 self.menus.tree.layout(root, area, &self.font);
                 paint(&self.menus.tree, root, &self.font, &mut self.list);
             }
+            self.paint_teleport();
             match self.menus.results() {
                 Some(r) => {
                     self.results_t += dt;
@@ -1038,6 +1040,16 @@ impl Shell {
             }
         }
         if let Some(live) = &mut self.live {
+            let level = self.menus.teleport.as_ref().and_then(|_| live.level_picture());
+            if let Some(pic) = &level {
+                live.image = None;
+                if !self.level_shown {
+                    self.pass.set_image(&gpu.device, &gpu.queue, pic.1, pic.1, &pic.0);
+                    self.level_shown = true;
+                }
+            } else {
+                self.level_shown = false;
+            }
             if let Some((rgba, d)) = live.image.take() {
                 self.pass.set_image(&gpu.device, &gpu.queue, d, d, &rgba);
             }
@@ -1047,6 +1059,17 @@ impl Shell {
         }
         self.render_previews(gpu, seconds);
         self.pass.prepare(&gpu.device, &gpu.queue, &self.list.quads, uniform);
+    }
+
+    /// The teleport map into its page's area: the level picture once painted, the car and the cursor.
+    fn paint_teleport(&mut self) {
+        let Some(v) = &self.menus.teleport else { return };
+        let r = self.menus.tree.n(v.area).rect;
+        if r.w < 2.0 || r.h < 2.0 {
+            return;
+        }
+        let side = self.live.as_mut().and_then(|l| l.level_picture()).filter(|_| self.level_shown).map(|p| p.1);
+        game::pages::teleport::paint(v, r, side, &self.font, &mut self.list);
     }
 
     /// A blinking caret at the end of the text field being edited.
@@ -1155,6 +1178,7 @@ impl Shell {
         self.hud.dial.paint([r[0], r[1]], &self.font, seconds, &mut self.list);
         if game.debug_overlay {
             self.paint_debug(game);
+            chrome::paint_yaw(screen, lift, &game.car.yaw, &self.font, &mut self.list);
         }
         if !self.hud.cooling_text.is_empty() {
             let w = self.font.width(&self.hud.cooling_text, 1);
@@ -1164,16 +1188,10 @@ impl Shell {
         self.banner.paint(screen, &self.font, &mut self.list);
         if self.live.is_none() {
             self.live = LiveHud::new(game);
-            if let Some(l) = &mut self.live {
-                l.load_save(game.profile.get_setting(SEEN_KEY).unwrap_or(&serde_json::Value::Null), LEVEL);
-            }
         }
         let Some(live) = &mut self.live else { return };
         live.lift = lift;
         live.update(game, dt);
-        if self.seen.is_none() {
-            self.seen = live.take_save(LEVEL);
-        }
         if !game.systems.wrecked {
             if !self.menus.is_open() {
                 chrome::paint_pause_button(screen, &mut self.list);

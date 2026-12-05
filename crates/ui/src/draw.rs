@@ -45,7 +45,12 @@ impl DrawList {
 
     /// The same picture with `scale` texels per pixel.
     pub fn image_scaled(&mut self, r: Rect, scale: f32) {
-        self.push(r, [-2.0, scale, 0.0, 0.0], [1.0; 4]);
+        self.image_view(r, scale, [0.0, 0.0]);
+    }
+
+    /// Part of the picture: `scale` texels per pixel, starting at texel `from` at `r`'s top-left (texels past the edge repeat it).
+    pub fn image_view(&mut self, r: Rect, scale: f32, from: [f32; 2]) {
+        self.push(r, [-2.0, scale, from[0], from[1]], [1.0; 4]);
     }
 
     /// Cell `cell` of the strip given to `UiPass::set_preview`, `PREVIEW_PX` square from its top-left corner at `r`.

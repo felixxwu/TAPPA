@@ -3,6 +3,7 @@
 
 pub mod game;
 pub mod ghost;
+pub mod levels;
 pub mod rng;
 pub mod stage;
 pub mod target;
@@ -171,6 +172,10 @@ pub struct Run {
     pub elapsed_s: f64,
     pub countdown_s: f64,
     pub target_s: f64,
+    /// How long the ghost waits at the start of this stage after the car sets off: what the car beat the last stage's target by.
+    pub head_start_s: f64,
+    /// The head start the next stage will give: what this stage's target was beaten by (0 until it is cleared).
+    pub carry_s: f64,
     /// Seconds into the stage the target pace reaches each route sample (the last is `target_s`): the delta and the ghost.
     pub pace: Vec<f64>,
     /// The catalogue car the pace is set by, drawn as the ghost.
@@ -189,6 +194,8 @@ pub struct Run {
     /// Money the run has earned: stage pay, fast bonuses, stunts and the victory bonus.
     pub earned: i64,
     pub victory_bonus: i64,
+    /// The player's XP before this stage's pay went in (the cleared screen fills the bar from there).
+    pub xp_from: i64,
     /// Card keys on offer, Repair first.
     pub offer: Vec<String>,
     /// The upgrades taken this run and how many times each.
@@ -203,7 +210,7 @@ pub struct Run {
 
 impl Run {
     pub fn new(class: i64, car: &str, seed: u64, params: Params) -> Run {
-        Run { class, car: car.into(), k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_car: String::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, offer: Vec::new(), taken: Vec::new(), params, coins: Vec::new(), coins_got: 0, cum: Vec::new(), rng: Rng::new(seed) }
+        Run { class, car: car.into(), k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, countdown_s: 0.0, target_s: 0.0, head_start_s: 0.0, carry_s: 0.0, pace: Vec::new(), ghost_car: String::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), taken: Vec::new(), params, coins: Vec::new(), coins_got: 0, cum: Vec::new(), rng: Rng::new(seed) }
     }
 
     /// The generator the stage builder and the card draw share, so a seed replays the same run.
@@ -212,7 +219,10 @@ impl Run {
     }
 
     /// Stage `k` starts on `stage`, `pace` being the ghost's seconds to each of its samples (the last is the target): the clock is zero and the countdown is running.
+    /// The time the last stage's target was beaten by is a head start: the ghost sets off that much later, and the target is that much longer.
     pub fn begin_stage(&mut self, stage: Stage, pace: Vec<f64>) {
+        self.head_start_s = std::mem::take(&mut self.carry_s);
+        let pace: Vec<f64> = pace.into_iter().map(|t| t + self.head_start_s).collect();
         let mut cum = vec![0.0];
         for w in stage.line.windows(2) {
             let d = ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt();
@@ -310,14 +320,17 @@ impl Run {
             self.phase = Phase::Over(Reason::TooSlow);
             return true;
         }
+        let stage = (self.params.pay_base * self.params.pay_growth.powi(self.k as i32) * mult).round() as i64;
         self.pay = Payout {
-            stage: (self.params.pay_base * self.params.pay_growth.powi(self.k as i32) * mult).round() as i64,
-            fast: (spare * self.params.fast_per_s * mult).round() as i64,
+            stage,
+            // Never more than the stage itself pays, however far under the target time.
+            fast: ((spare * self.params.fast_per_s * mult).round() as i64).min(stage),
             coins: (self.coins_got as f64 * self.params.coin_pay * mult).round() as i64,
             stunts,
         };
         // Stunt money is already in the purse; the rest is paid by the host from `pay`.
         self.earned += self.pay.total();
+        self.carry_s = spare;
         self.phase = Phase::Cleared;
         true
     }
@@ -419,6 +432,38 @@ mod tests {
         let k = r.offer[0].clone();
         assert_eq!(r.pick(&k), Some(1));
         assert_eq!(r.k, 1);
+    }
+
+    #[test]
+    fn beating_the_target_gives_that_much_head_start_on_the_next_stage_once() {
+        let mut r = Run::new(2, "x", 1, params());
+        r.begin_stage(straight(11), steady(11));
+        assert_eq!(r.head_start_s, 0.0, "the first stage has none");
+        drive(&mut r, 30.0);
+        assert_eq!(r.phase, Phase::Cleared);
+        let spare = r.target_s - r.elapsed_s;
+        assert!(spare > 0.0);
+        let plain = *steady(11).last().unwrap();
+        r.begin_stage(straight(11), steady(11));
+        assert_eq!(r.head_start_s, spare);
+        assert!((r.target_s - (plain + spare)).abs() < 1e-9, "the target is longer by the head start");
+        assert_eq!(r.pace[0], spare, "the ghost waits that long at the start");
+        r.at = straight(11).line[0];
+        assert!((r.delta_s() + spare).abs() < 1e-6, "the car starts that far ahead");
+        r.begin_stage(straight(11), steady(11));
+        assert_eq!(r.head_start_s, 0.0, "a head start is used once");
+    }
+
+    #[test]
+    fn speed_bonus_never_beats_the_stage_pay() {
+        let mut p = params();
+        p.fast_per_s = 1e9;
+        let mut r = Run::new(1, "x", 1, p);
+        r.begin_stage(straight(11), steady(11));
+        drive(&mut r, 30.0);
+        assert_eq!(r.phase, Phase::Cleared);
+        assert!(r.pay.fast > 0);
+        assert_eq!(r.pay.fast, r.pay.stage);
     }
 
     #[test]

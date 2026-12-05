@@ -49,10 +49,16 @@ pub struct WorldSystems {
     /// When set, every run and menu backdrop is drawn from this seed, so tests and replays repeat.
     pub run_seed: Option<u64>,
     pub run_booted: bool,
+    /// The host can close itself (desktop): the main screen offers Quit game.
+    pub can_quit: bool,
+    /// Quit game was pressed; the host saves and closes.
+    pub quit: bool,
     /// The stunt money earned before the stage began.
     pub(crate) stunt_base: i64,
     /// The start line the menu backdrop is parked at.
     pub run_scenic: Option<[f32; 2]>,
+    /// Free roam is on: the car to give back when it ends (`run::game::roam`).
+    pub roam: Option<String>,
     /// The stage's tape across each untaken junction road (no hitbox); the renderer draws them.
     pub run_tapes: Vec<run::stage::Tape>,
 }
@@ -84,9 +90,12 @@ impl WorldSystems {
             run_screen: Default::default(),
             run_rev: 0,
             run_seed: None,
+            can_quit: false,
+            quit: false,
             run_booted: false,
             stunt_base: 0,
             run_scenic: None,
+            roam: None,
             run_tapes: Vec::new(),
         }
     }
@@ -265,6 +274,9 @@ impl Game {
 
     /// What `car.tick` leaves for the level: felled trees start falling, an engine giving up wrecks the car.
     pub(crate) fn after_car(&mut self) {
+        if self.systems.roam.is_some() {
+            self.roam_tick();
+        }
         let v = self.car.approach_velocity;
         let flat = Vec3::new(v.x, 0.0, v.z);
         let dir = if flat.length_squared() > 0.0001 { flat.normalized() } else { Vec3::ZERO };
@@ -303,7 +315,8 @@ impl Game {
         if self.car.suppress_impact_frames > 0 {
             self.systems.stunts.reset();
         }
-        if self.systems.wrecked || self.level.is_none() {
+        // Free roam pays nothing, stunts included.
+        if self.systems.wrecked || self.level.is_none() || self.systems.roam.is_some() {
             self.systems.knocked = 0;
             return;
         }

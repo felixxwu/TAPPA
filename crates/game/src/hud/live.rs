@@ -1,31 +1,25 @@
-//! Everything the playing HUD needs beyond the gauges: the live minimap, the sat nav and discovery fog.
+//! Everything the playing HUD needs beyond the gauges: the live minimap and the sat nav.
 
-use super::map::{self, V};
+use super::map::V;
 use super::minimap::{self, Frame, Minimap, MinimapCfg};
 use super::minimap_paint::{self, MapData};
 use super::nav::Nav;
-use super::{chrome, discovery::Discovery};
+use super::chrome;
 use crate::Game;
-use serde_json::Value;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use ui::theme;
 use ui::{DrawList, FontMetrics};
 
-pub const SEEN_KEY: &str = "level_map_seen";
 const HUD_GAP: f32 = 18.0;
-const SAVE_EVERY_S: f32 = 30.0;
 
 /// The countdown digits' size, a whole multiple of the body text so the pixel font stays sharp.
 const COUNTDOWN_SCALE: u32 = 8;
 
 pub struct LiveHud {
     data: Arc<MapData>,
-    pub disc: Discovery,
     mini: Minimap,
     cfg: MinimapCfg,
-    revealed_at: Option<V>,
-    reveal_t: f32,
     picture: Picture,
     painting_mini: Option<Receiver<Picture>>,
     mini_due: bool,
@@ -33,10 +27,16 @@ pub struct LiveHud {
     pub image: Option<(Vec<u8>, u32)>,
     job: Option<Box<dyn FnOnce() + Send>>,
     pub nav: Nav,
-    save_t: f32,
     /// How far up (negative) the minimap sits to clear the touch controls.
     pub lift: f32,
+    /// The whole level's picture for the teleport map, once painted (on a worker, the first time it is asked for).
+    level: Option<Arc<(Vec<u8>, u32)>>,
+    painting_level: Option<Receiver<(Vec<u8>, u32)>>,
+    level_job: Option<Box<dyn FnOnce() + Send>>,
 }
+
+/// The teleport map's picture side in texels: about 2.4 m a texel on a 5 km level.
+pub const LEVEL_PICTURE_PX: usize = 2048;
 
 fn car_arrow_dir(fwd: V) -> V {
     let len = fwd[0].hypot(fwd[1]).max(1e-6);
@@ -60,44 +60,15 @@ impl LiveHud {
     pub fn new(game: &Game) -> Option<LiveHud> {
         let (level, streamer) = (game.level.as_ref()?, game.streamer.as_ref()?);
         let data = MapData::new(&streamer.terrain.bake.raw, &level.json, &level.cover);
-        let disc = Discovery::new(data.size_m as f64, map::REVEAL_CELL_M);
-        Some(LiveHud::with_data(data, disc))
+        Some(LiveHud::with_data(data))
     }
 
-    fn with_data(data: MapData, disc: Discovery) -> LiveHud {
-        LiveHud { data: Arc::new(data), disc, mini: Minimap::default(), cfg: MinimapCfg::default(), revealed_at: None, reveal_t: 0.0, picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, nav: Nav::default(), save_t: 0.0, lift: 0.0 }
+    fn with_data(data: MapData) -> LiveHud {
+        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, nav: Nav::default(), lift: 0.0, level: None, painting_level: None, level_job: None }
     }
 
-    /// Shows the whole map and queues it for saving at once.
-    pub fn reveal_all(&mut self) {
-        self.disc.reveal_all();
-        self.save_t = SAVE_EVERY_S;
-    }
-
-    pub fn load_save(&mut self, saved: &Value, level: &str) {
-        self.disc.load_save(saved, level);
-        self.revealed_at = None;
-    }
-
-    /// The fog to store when it changed and it has been a while since the last store; the host writes it to `SEEN_KEY`.
-    pub fn take_save(&mut self, level: &str) -> Option<Value> {
-        if !self.disc.changed || self.save_t < SAVE_EVERY_S {
-            return None;
-        }
-        self.disc.changed = false;
-        self.save_t = 0.0;
-        Some(self.disc.to_save(level))
-    }
-
-    /// Steps discovery and the sat nav.
+    /// Steps the sat nav.
     pub fn update(&mut self, game: &Game, dt: f32) {
-        self.save_t += dt;
-        self.reveal_t += dt;
-        let (pos, _) = car_of(game);
-        if self.reveal_t >= map::REVEAL_TICK_S || map::reveal_now(self.revealed_at, pos) {
-            self.reveal_t = 0.0;
-            map::reveal_at_car(&mut self.disc, &mut self.revealed_at, pos);
-        }
         self.nav.update(game, dt);
     }
 
@@ -134,8 +105,8 @@ impl LiveHud {
             return;
         }
         self.mini_due = false;
-        let (data, disc, cfg, route) = (self.data.clone(), self.disc.clone(), self.cfg, self.nav.line.clone());
-        let paint = move || Picture { pix: minimap_paint::paint_picture(&data, Some(&disc), &cfg, &frame, pos, d, &route), at: pos, pic_m: frame.pic_m };
+        let (data, cfg, route) = (self.data.clone(), self.cfg, self.nav.line.clone());
+        let paint = move || Picture { pix: minimap_paint::paint_picture(&data, &cfg, &frame, pos, d, &route), at: pos, pic_m: frame.pic_m };
         if self.picture.pix.is_empty() {
             self.picture = paint();
             return;
@@ -147,9 +118,30 @@ impl LiveHud {
         }));
     }
 
+    /// The whole level's picture and its side, once ready; the first call starts painting it on a worker (`take_job`).
+    pub fn level_picture(&mut self) -> Option<Arc<(Vec<u8>, u32)>> {
+        if let Some(rx) = &self.painting_level {
+            if let Ok(p) = rx.try_recv() {
+                self.level = Some(Arc::new(p));
+                self.painting_level = None;
+            }
+        }
+        if self.level.is_none() && self.painting_level.is_none() {
+            let (tx, rx) = channel();
+            let data = self.data.clone();
+            let job: Box<dyn FnOnce() + Send> = Box::new(move || {
+                let _ = tx.send((minimap_paint::paint_level(&data, LEVEL_PICTURE_PX), LEVEL_PICTURE_PX as u32));
+            });
+            // It waits its turn behind a minimap job rather than replacing it.
+            self.level_job = Some(job);
+            self.painting_level = Some(rx);
+        }
+        self.level.clone()
+    }
+
     /// Minimap painting for the host to run on a worker.
     pub fn take_job(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
-        self.job.take()
+        self.job.take().or_else(|| self.level_job.take())
     }
 
     pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
@@ -161,8 +153,12 @@ impl LiveHud {
         }
         let run = game.run_hud();
         if let Some((delta, ahead, _)) = &run {
-            chrome::paint_top_label_in(screen, y, delta, if *ahead { theme::GREEN } else { theme::RED }, font, out);
-        } else if let Some(n) = game.run_countdown() {
+            y = chrome::paint_top_label_in(screen, y, delta, if *ahead { theme::GREEN } else { theme::RED }, font, out) + 9.0;
+        }
+        if let Some(wait) = game.run_ghost_wait() {
+            chrome::paint_top_label_in(screen, y, &format!("Head start: ghost sets off in {wait:.1}s"), theme::GREEN, font, out);
+        }
+        if let Some(n) = game.run_countdown().filter(|_| run.is_none()) {
             let (text, size) = (n.max(1).to_string(), theme::BODY * COUNTDOWN_SCALE);
             let (w, h) = (font.width(&text, size), font.height(size));
             out.shadowed_text(font, &text, ((screen[0] - w) * 0.5).round(), ((screen[1] - h) * 0.4).round(), size, theme::GOLD);
@@ -185,8 +181,7 @@ mod tests {
     #[test]
     fn only_the_first_minimap_picture_is_painted_on_the_calling_thread() {
         let data = minimap_paint::tests::blank();
-        let disc = Discovery::new(data.size_m as f64, map::REVEAL_CELL_M);
-        let mut hud = LiveHud::with_data(data, disc);
+        let mut hud = LiveHud::with_data(data);
         hud.cfg.texture_px = 16;
         let drive = |hud: &mut LiveHud, x: f32| {
             let frame = hud.mini.refresh(&hud.cfg, [x, 0.0], [0.0, -1.0], false);

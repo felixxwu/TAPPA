@@ -18,9 +18,22 @@ pub struct RunPage {
     pub back_key: Option<String>,
     /// Set on the stage-cleared screen, which is painted by `results::paint` over a lone button instead of cards.
     pub results: Option<super::results::Results>,
+    /// Set on the skill tree, which is a panning map (`skills::build`) instead of cards.
+    pub skills: Option<super::skills::SkillTree>,
+    /// Set on free roam's teleport page: a map the host paints, with a cursor `Menus` moves.
+    pub teleport: Option<crate::world_systems::run::game::roam::TeleportMap>,
 }
 
-pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
+/// Builds the screen; `pan` is where a skill tree map was panned to before a rebuild.
+pub fn build(tree: &mut Tree, p: &RunPage, pan: Option<[f32; 2]>) -> Page {
+    if let Some(m) = &p.skills {
+        let (mut page, map) = super::skills::build(tree, m, &p.title, pan);
+        page.map = Some(map);
+        return page;
+    }
+    if p.teleport.is_some() {
+        return super::teleport::build(tree, &p.title).0;
+    }
     if p.results.is_some() {
         return button_page(tree, p);
     }
@@ -54,5 +67,5 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
 /// The main screen with a placeholder model, for the navigation check.
 pub fn default_build(tree: &mut Tree) -> NodeId {
     let entries = vec![Entry::new("start", "Start run").icon("new_run"), Entry::new("shop", "Car shop").icon("shop"), Entry::new("stats", "Stats").icon("stats"), Entry::new("settings", "Settings").icon("settings")];
-    build(tree, &RunPage { title: "Rally".into(), header: vec!["£0".into()], entries, ..Default::default() }).root
+    build(tree, &RunPage { title: "Rally".into(), header: vec!["£0".into()], entries, ..Default::default() }, None).root
 }

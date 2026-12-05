@@ -26,13 +26,16 @@ hidden_bump_travel = 0.25
 downforce_front = 0.0
 downforce_rear = 0.0
 steer_limit = 1.0
-steer_speed = 1.25
-counter_steer_speed_fwd = 1.25
-counter_steer_speed_awd = 1.25
-counter_steer_speed_rwd = 3
+steer_speed = 3.0
+counter_steer_speed_fwd = 3.0
+counter_steer_speed_awd = 3.0
+counter_steer_speed_rwd = 3.0
 steer_deadzone = 0.02
 # How hard the wheels chase the asked-for turn rate; 0 = steering only picks a share of grip, no slide catching.
 yaw_hold_gain = 1.0
+# How fast the steering's request eases toward what the input wants (per second; 0 = at once). A keyboard's full lock then
+# asks for the turn over about 1 / rate seconds instead of in one tick.
+steer_request_rate = 5.0
 spin_assist_accel = 0.6
 spin_assist_angle = 0.6
 level_assist_torque = 2000.0
@@ -711,13 +714,15 @@ run_coin_edge_m = 1.0
 run_coin_line_clear_m = 3.0
 run_coin_pay = 25.0
 run_coin_reach_m = 3.0
-run_perk_price = 15000.0
 run_perk_extra_cards = 1.0
 run_perk_magnet_mult = 2.5
 run_perk_effort_mult = 0.94
-run_level_price_base = 2000.0
-run_level_price_growth = 2.0
+# The skill tree: how many levels each upgrade card's line has (each costs a skill point).
 run_level_max = 3.0
+# XP (one per pound a stage pays): level 1 to 2 needs the base, each later level `growth` times the one before.
+run_level_xp_base = 3000.0
+run_level_xp_growth = 1.3
+run_skill_points_per_level = 1
 run_stage_weather = "dry,dry,dry,rain,rain,fog,fog,night"
 run_tape_offset_m = 14.0
 # How far behind the start line the car waits at a stage start.

@@ -16,6 +16,23 @@ use serde_json::{json, Value};
 
 const LEVEL_ASSIST_DAMPING: f32 = 0.35;
 const SPIN_ASSIST_DAMPING: f64 = 0.35;
+/// How soon a turn-rate gap counts as closed when it is turned into a yaw torque for the readout: the torque that would close it in this long.
+const YAW_CLOSE_S: f64 = 0.25;
+
+/// The turning story of one tick, in yaw torque about the centre of mass (N m, positive turns the nose left), for the H overlay.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct YawReadout {
+    /// What the steering input wants right now: the torque that would bring the car to its turn rate in `YAW_CLOSE_S`.
+    pub wants: f64,
+    /// The same for what the handling model asks for, eased toward the input (`steer_request_rate`).
+    pub requested: f64,
+    /// What the tyres make: the yaw moment of every tyre force this tick.
+    pub tyres: f64,
+    /// The spin assist's push.
+    pub assist: f64,
+    /// A full-scale torque for this car: its weight times half its wheelbase.
+    pub scale: f64,
+}
 const GRAVITY: f64 = 9.8;
 /// The project default (`physics/3d/default_angular_damp`), which the body adds to its own 0 in combine mode.
 const ANGULAR_DAMP: f32 = 0.1;
@@ -72,6 +89,7 @@ pub struct Tuning {
     pub counter_steer_rwd: f64,
     pub counter_steer_awd: f64,
     pub yaw_hold_gain: f64,
+    pub steer_request_rate: f64,
     pub handbrake_lock_speed: f64,
     pub parking_hold_stiffness: f64,
     pub parking_hold_damping: f64,
@@ -140,6 +158,7 @@ impl Tuning {
             counter_steer_awd: num(c, "counter_steer_speed_awd"),
             // Godot dumps have no such key: off.
             yaw_hold_gain: c["yaw_hold_gain"].as_f64().unwrap_or(0.0),
+            steer_request_rate: c["steer_request_rate"].as_f64().unwrap_or(0.0),
             handbrake_lock_speed: num(c, "handbrake_lock_speed"),
             parking_hold_stiffness: num(c, "parking_hold_stiffness"),
             parking_hold_damping: num(c, "parking_hold_damping"),
@@ -243,6 +262,11 @@ pub struct Car {
     pub hull_points: Vec<[f32; 3]>,
     /// This tick's spin-assist yaw torque (N m, positive turns the nose left), for the debug arrows.
     pub steer_assist_readout: f64,
+    pub yaw: YawReadout,
+    /// The steering input as the handling model asks for it: eased toward the real input at `steer_request_rate`.
+    pub steer_request: f64,
+    /// This tick's wanted and requested turn rates about the car's up axis (rad/s), for `yaw`.
+    yaw_rates: Option<(f64, f64)>,
     /// Tree indices the car felled since the game last drained this.
     pub felled_trees: Vec<u32>,
     pending_reset: Option<Transform3D>,
@@ -370,6 +394,9 @@ impl Car {
             wind_odometer: 0.0,
             hull_points: hull,
             steer_assist_readout: 0.0,
+            yaw: YawReadout::default(),
+            steer_request: 0.0,
+            yaw_rates: None,
             felled_trees: Vec::new(),
             pending_reset: None,
             front_axle: front,
@@ -427,7 +454,12 @@ impl Car {
             .collect();
         let ctl = Controls { throttle: inputs.drive, brake: inputs.brake_input, handbrake: inputs.handbrake, declutch: inputs.declutch };
         let out = self.drivetrain.step(&chassis, &wheels, surface, delta, &ctl);
+        let up = self.vehicle.transform.basis.column(1);
+        let c = gw.world.mass_state(self.id).center_of_mass;
+        let com = Vec3::new(c[0], c[1], c[2]) - self.vehicle.transform.origin;
+        let mut tyres = 0.0;
         for (f, offset) in out.forces {
+            tyres += (offset - com).cross(f).dot(up) as f64;
             gw.world.add_force_at(self.id, arr(f), arr(offset));
         }
 
@@ -436,6 +468,7 @@ impl Car {
         self.steer_assist_readout = 0.0;
         self.apply_spin_protection(gw, inputs.handbrake);
         self.apply_level_assist(gw);
+        self.read_yaw(gw, tyres);
     }
 
     fn resolve_drive_inputs(&mut self, input: &CarInput, speed: f64) -> DriveInputs {
@@ -572,6 +605,19 @@ impl Car {
     }
 
     /// Deep-snow bog, per wheel at its contact, weighted by how far off the road that wheel is.
+    /// Fills `yaw` for the overlay from this tick's turn rates, tyre moment and assist.
+    fn read_yaw(&mut self, gw: &GodotWorld, tyres: f64) {
+        let up = self.vehicle.transform.basis.column(1);
+        let inv = Basis { rows: gw.world.mass_state(self.id).inv_inertia_world };
+        let per = inv.xform(up).dot(up) as f64;
+        let inertia = if per > 0.0 { 1.0 / per } else { 0.0 };
+        let now = self.vehicle.angular_velocity.dot(up) as f64;
+        let torque = |rate: f64| inertia * (rate - now) / YAW_CLOSE_S;
+        let (wants, requested) = self.yaw_rates.map_or((0.0, 0.0), |(w, r)| (torque(w), torque(r)));
+        let wheelbase = (self.front_axle - self.rear_axle).length() as f64;
+        self.yaw = YawReadout { wants, requested, tyres, assist: self.steer_assist_readout, scale: self.mass() * 9.81 * wheelbase * 0.5 };
+    }
+
     fn apply_deep_snow_drag(&mut self, gw: &mut GodotWorld) {
         let drag = self.tuning.deep_snow_drag;
         let n = self.vehicle.wheels.len();
@@ -631,6 +677,11 @@ impl Car {
         let front = self.drivetrain.front_axle_state();
         let mut target;
         let mut null_angle = 0.0;
+        self.yaw_rates = None;
+        let given = if steer_demand <= t.steer_deadzone { 0.0 } else { steer_input };
+        // The handling model asks for an eased copy of the input, so a key's full lock comes in over a moment rather than a tick.
+        let ease = if t.steer_request_rate > 0.0 { 1.0 - (-t.steer_request_rate * delta).exp() } else { 1.0 };
+        self.steer_request += (given - self.steer_request) * ease;
         if !front.in_contact || front.slip_peak <= 0.0 {
             target = steer_input * t.steer_limit;
         } else {
@@ -639,12 +690,15 @@ impl Car {
             if t.tire_norm_floor > 0.0 {
                 travel = clampf(front.v_long.abs() / t.tire_norm_floor, 0.0, 1.0);
             }
-            let input = if steer_demand <= t.steer_deadzone { 0.0 } else { steer_input };
+            let input = self.steer_request;
             // The input asks for a turn rate, as a share of the fastest turn grip allows, on top of turning the nose back toward the direction of travel; the wheels aim to close the gap.
             let up = self.vehicle.transform.basis.column(1);
             let max_rate = (self.drivetrain.grip_force() / self.mass()).max(0.1) / front.v_long.abs().max(t.tire_norm_floor);
             let turn = self.vehicle.angular_velocity.dot(up) as f64 * signf(front.v_long) / max_rate;
             let wanted = clampf(input + self.chassis_slip_angle() / max_rate, -1.0, 1.0);
+            let raw = clampf(given + self.chassis_slip_angle() / max_rate, -1.0, 1.0);
+            let dir = signf(front.v_long);
+            self.yaw_rates = Some((raw * max_rate * dir, wanted * max_rate * dir));
             let gain = if self.steer_assist { t.yaw_hold_gain } else { 0.0 };
             let share = clampf(input + gain * (wanted - turn), -1.0, 1.0);
             // Near a standstill there is no direction of travel to aim from, so the input turns the wheels directly.

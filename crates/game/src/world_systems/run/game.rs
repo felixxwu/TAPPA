@@ -1,20 +1,27 @@
 //! Ties a `Run` to the game: starting it in a stock car, building each stage on the roads, the per-tick clock, pay, the draft and the screens.
 
+use super::levels::{Curve, Progress};
 use super::stage::{self, Graph};
 use super::{Params, Phase, Reason, Run, REPAIR};
 use crate::fitting;
 use crate::pages::common::Entry;
 use crate::pages::run::RunPage;
+use crate::pages::skills::{Branch, SkillNode, SkillTree, State};
 use crate::world_systems::roads;
 use crate::Game;
 use config::Value as Cv;
 use serde_json::{json, Value};
+
+pub mod roam;
 
 const DT: f64 = 1.0 / 60.0;
 pub(crate) const STATS_KEY: &str = "run_stats";
 /// Profile settings: the perks bought, and the permanent level of each upgrade card.
 pub(crate) const PERKS_KEY: &str = "run_perks";
 pub(crate) const LEVELS_KEY: &str = "run_part_levels";
+/// Profile settings: the XP earned in all (the player's level follows from it) and the skill points not yet spent.
+pub(crate) const XP_KEY: &str = "run_xp";
+pub(crate) const POINTS_KEY: &str = "run_skill_points";
 /// Tries at finding a start whose roads allow a route of the asked length.
 const START_TRIES: usize = 60;
 /// Route samples ahead of the start the car's heading is read from.
@@ -32,7 +39,7 @@ pub enum Screen {
     Main,
     Cars,
     Shop,
-    Workshop,
+    Skills,
     Stats,
     /// A stage is on: no screen.
     Stage,
@@ -40,6 +47,11 @@ pub enum Screen {
     Draft,
     Over,
     Victory,
+    /// Free roam is on and the car is being driven: no screen.
+    Roam,
+    RoamCars,
+    RoamParts,
+    RoamMap,
 }
 
 /// Lifetime totals kept in the profile.
@@ -65,6 +77,11 @@ impl Stats {
 
 fn money(n: i64) -> String {
     format!("\u{a3}{n}")
+}
+
+/// "1 skill point", "3 skill points".
+pub fn points_text(n: i64) -> String {
+    format!("{n} skill point{}", if n == 1 { "" } else { "s" })
 }
 
 fn time_text(s: f64) -> String {
@@ -222,14 +239,77 @@ impl Game {
         self.profile.set_setting(setting, m, 0.0);
     }
 
-    /// What the next level of card `key` costs, or `None` at the top level.
-    fn level_price(&self, key: &str) -> Option<i64> {
-        let c = &self.config;
-        let at = self.run_part_level(key);
-        (at < c.f64("run_level_max") as i64).then(|| (c.f64("run_level_price_base") * c.f64("run_level_price_growth").powi(at as i32)).round() as i64)
+    /// The XP curve (`run_level_xp_*`).
+    pub fn xp_curve(&self) -> Curve {
+        Curve { base: self.config.f64("run_level_xp_base"), growth: self.config.f64("run_level_xp_growth") }
     }
 
-    /// Every card a run can offer in any car, for the workshop's level list.
+    /// All the XP earned so far.
+    pub fn run_xp(&self) -> i64 {
+        self.profile.get_setting(XP_KEY).and_then(Value::as_i64).unwrap_or(0)
+    }
+
+    /// The player's level and how far into it they are.
+    pub fn run_level(&self) -> Progress {
+        self.xp_curve().progress(self.run_xp())
+    }
+
+    /// Skill points to spend in the skill tree.
+    pub fn skill_points(&self) -> i64 {
+        self.profile.get_setting(POINTS_KEY).and_then(Value::as_i64).unwrap_or(0)
+    }
+
+    fn set_skill_points(&mut self, n: i64) {
+        self.profile.set_setting(POINTS_KEY, json!(n.max(0)), 0.0);
+    }
+
+    /// Adds `xp`; each level it crosses gives `run_skill_points_per_level` skill points. Returns the levels gained.
+    pub fn add_xp(&mut self, xp: i64) -> i64 {
+        let before = self.run_level().level;
+        self.profile.set_setting(XP_KEY, json!(self.run_xp() + xp.max(0)), 0.0);
+        let gained = self.run_level().level - before;
+        if gained > 0 {
+            let per = self.config.get("run_skill_points_per_level").and_then(Cv::as_i64).unwrap_or(1);
+            self.set_skill_points(self.skill_points() + gained * per);
+        }
+        gained
+    }
+
+    /// How many levels each upgrade card's line has in the skill tree.
+    pub(crate) fn level_max(&self) -> i64 {
+        self.config.f64("run_level_max") as i64
+    }
+
+    /// The skill tree as the page shows it: one line per upgrade card (level 1 before 2 before 3), then the perks.
+    pub fn skill_tree(&self) -> SkillTree {
+        let points = self.skill_points();
+        let state = |owned: bool, open: bool| match (owned, open) {
+            (true, _) => State::Owned,
+            (false, false) => State::Locked,
+            (false, true) if points > 0 => State::Ready,
+            _ => State::NoPoints,
+        };
+        let mut branches: Vec<Branch> = self
+            .workshop_cards()
+            .into_iter()
+            .map(|k| {
+                let (label, blurb) = fitting::part_label(&self.catalogue, &k);
+                let icon = fitting::part_icon(&self.catalogue, &k);
+                let at = self.run_part_level(&k);
+                let nodes = (1..=self.level_max())
+                    .map(|n| SkillNode { key: format!("level:{k}:{n}"), title: format!("{label} {n}"), desc: format!("{blurb}: every card starts at level {n}"), icon: icon.clone(), state: state(at >= n, at == n - 1) })
+                    .collect();
+                Branch { name: label, icon, nodes }
+            })
+            .collect();
+        for (id, name, blurb) in super::PERKS {
+            let node = SkillNode { key: format!("perk:{id}"), title: name.to_string(), desc: blurb.to_string(), icon: "parts".into(), state: state(self.run_has_perk(id), true) };
+            branches.push(Branch { name: name.to_string(), icon: "parts".into(), nodes: vec![node] });
+        }
+        SkillTree { level: self.run_level().level, points, branches }
+    }
+
+    /// Every card a run can offer in any car, for the skill tree's lines.
     fn workshop_cards(&self) -> Vec<String> {
         let mut keys: Vec<String> = Vec::new();
         for id in self.catalogue_ids() {
@@ -244,7 +324,7 @@ impl Game {
         keys
     }
 
-    fn run_bump(&mut self) {
+    pub(crate) fn run_bump(&mut self) {
         self.systems.run_rev += 1;
     }
 
@@ -271,11 +351,11 @@ impl Game {
         config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("class")).and_then(Cv::as_i64).unwrap_or(1)
     }
 
-    fn car_price(&self, id: &str) -> i64 {
+    pub(crate) fn car_price(&self, id: &str) -> i64 {
         config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("price")).and_then(Cv::as_i64).unwrap_or(0)
     }
 
-    fn car_name(&self, id: &str) -> String {
+    pub(crate) fn car_name(&self, id: &str) -> String {
         config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("name")).and_then(Cv::as_str).unwrap_or(id).to_string()
     }
 
@@ -284,7 +364,7 @@ impl Game {
     }
 
     /// Every catalogue car id with its class, in catalogue order.
-    fn catalogue_ids(&self) -> Vec<String> {
+    pub(crate) fn catalogue_ids(&self) -> Vec<String> {
         self.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(Cv::as_str).map(String::from)).collect()
     }
 
@@ -325,7 +405,7 @@ impl Game {
     }
 
     /// The car's own parts and look again, as the garage has them, mended.
-    fn run_restore_car(&mut self) {
+    pub(crate) fn run_restore_car(&mut self) {
         let id = fitting::car_id(self);
         if !id.is_empty() {
             fitting::switch_to(self, &id);
@@ -333,7 +413,7 @@ impl Game {
         self.respawn_mend();
     }
 
-    fn respawn_mend(&mut self) {
+    pub(crate) fn respawn_mend(&mut self) {
         self.systems.wrecked = false;
         self.car.drivetrain.engine.killed = false;
         self.car.damage.repair();
@@ -341,7 +421,7 @@ impl Game {
     }
 
     /// A random rally start as the menu's backdrop: the car is parked there.
-    fn run_scenic(&mut self) {
+    pub(crate) fn run_scenic(&mut self) {
         let pts = self.run_points();
         if pts.is_empty() {
             return;
@@ -378,7 +458,7 @@ impl Game {
     }
 
     /// The stock car: only what the run's cards add.
-    fn run_strip_parts(&mut self) {
+    pub(crate) fn run_strip_parts(&mut self) {
         self.profile.owned["parts"] = json!([]);
         fitting::apply(self);
     }
@@ -566,6 +646,9 @@ impl Game {
         match run.phase {
             Phase::Cleared => {
                 self.profile.money += run.pay.stage + run.pay.fast + run.pay.coins;
+                // XP is the stage's whole pay; the screen shows the bar filling from where it stood before.
+                run.xp_from = self.run_xp();
+                self.add_xp(run.pay.total());
                 self.systems.run_screen = Screen::Cleared;
                 self.run_bump();
             }
@@ -594,17 +677,29 @@ impl Game {
         let mut page = RunPage { id: format!("{:?}", self.systems.run_screen), ..Default::default() };
         match self.systems.run_screen {
             Screen::Stage => return None,
+            Screen::Roam | Screen::RoamCars | Screen::RoamParts | Screen::RoamMap => {
+                self.roam_page(&mut page)?;
+            }
             Screen::Main => {
                 page.title = "Rally".into();
                 let classes = self.run_classes().iter().map(|c| c.to_string()).collect::<Vec<_>>().join(", ");
-                page.header = vec![money(self.profile.money), format!("Classes open: {classes}")];
+                let points = self.skill_points();
+                page.header = vec![format!("{}   Level {}", money(self.profile.money), self.run_level().level), format!("Classes open: {classes}")];
+                let mut skills = Entry::new("skills", "Skill tree").icon("tune").desc("Perks and stronger upgrade cards");
+                if points > 0 {
+                    skills.extra = points_text(points);
+                }
                 page.entries = vec![
                     Entry::new("start", "New run").icon("new_run").desc("Pick a car and drive the stages"),
+                    Entry::new("roam", "Free roam").icon("car").desc("Drive anywhere in any car with any upgrade"),
                     Entry::new("shop", "Car shop").icon("shop").desc("Buy a car to open its class"),
-                    Entry::new("workshop", "Workshop").icon("tune").desc("Perks and stronger upgrade cards"),
+                    skills,
                     Entry::new("stats", "Stats").icon("stats"),
                     Entry::new("settings", "Settings").icon("settings"),
                 ];
+                if self.systems.can_quit {
+                    page.entries.push(Entry::new("quit_game", "Quit game").icon("quit"));
+                }
             }
             Screen::Cars => {
                 page.title = "Pick a car".into();
@@ -630,28 +725,9 @@ impl Game {
                     .collect();
                 page.back_key = Some("back".into());
             }
-            Screen::Workshop => {
-                page.title = "Workshop".into();
-                page.header = vec![money(self.profile.money), "Bought for good: every run after has them".into()];
-                let price = self.config.f64("run_perk_price") as i64;
-                page.entries = super::PERKS
-                    .iter()
-                    .map(|(id, name, blurb)| {
-                        let mut e = Entry::new(&format!("perk:{id}"), name).icon("parts").desc(blurb);
-                        let mine = self.run_has_perk(id);
-                        e.extra = if mine { "Owned".into() } else { money(price) };
-                        e.greyed = !mine && price > self.profile.money;
-                        e
-                    })
-                    .collect();
-                for k in self.workshop_cards() {
-                    let (label, blurb) = fitting::part_label(&self.catalogue, &k);
-                    let mut e = Entry::new(&format!("level:{k}"), &label).icon(&fitting::part_icon(&self.catalogue, &k)).desc(&blurb).sub(&format!("Level {}", self.run_part_level(&k)));
-                    let p = self.level_price(&k);
-                    e.extra = p.map_or("Top level".into(), money);
-                    e.greyed = p.is_none_or(|p| p > self.profile.money);
-                    page.entries.push(e);
-                }
+            Screen::Skills => {
+                page.title = "Skill tree".into();
+                page.skills = Some(self.skill_tree());
                 page.back_key = Some("back".into());
             }
             Screen::Stats => {
@@ -666,8 +742,10 @@ impl Game {
                 page.results = Some(crate::pages::results::Results {
                     title: format!("Stage {} cleared", run.k + 1),
                     time: format!("Time {}   Target {}", time_text(run.elapsed_s), time_text(run.target_s)),
+                    head_start: if run.k + 1 < run.params.stages { run.carry_s } else { 0.0 },
                     lines: vec![("Stage pay", run.pay.stage), ("Speed bonus", run.pay.fast), ("Coins", run.pay.coins), ("Stunts", run.pay.stunts)],
                     purse: self.profile.money,
+                    xp: Some(crate::pages::results::XpGain { from: run.xp_from, gained: run.pay.total(), curve: self.xp_curve(), points_per_level: self.config.get("run_skill_points_per_level").and_then(Cv::as_i64).unwrap_or(1) }),
                 });
                 page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
             }
@@ -703,7 +781,7 @@ impl Game {
                     Phase::Over(Reason::Quit) => "You quit",
                     _ => "All stages cleared",
                 };
-                page.header = vec![why.to_string(), format!("Stages cleared {} of {}", run.k + won as usize, run.params.stages), format!("Earned {}", money(run.earned)), format!("Purse {}", money(self.profile.money))];
+                page.header = vec![why.to_string(), format!("Stages cleared {} of {}", run.k + won as usize, run.params.stages), format!("Earned {}", money(run.earned)), format!("Money {}", money(self.profile.money))];
                 page.entries = vec![Entry::new("menu", "Main menu").icon("car")];
             }
         }
@@ -712,15 +790,20 @@ impl Game {
 
     /// A card on a run screen was pressed.
     pub fn run_key(&mut self, key: &str) {
+        if self.roaming() {
+            return self.roam_key(key);
+        }
         match (self.systems.run_screen, key) {
+            (Screen::Main, "roam") => self.roam_start(),
             (Screen::Main, "start") => self.run_goto(Screen::Cars),
             (Screen::Main, "shop") => self.run_goto(Screen::Shop),
             (Screen::Main, "stats") => self.run_goto(Screen::Stats),
-            (Screen::Main, "workshop") => self.run_goto(Screen::Workshop),
-            (Screen::Cars | Screen::Shop | Screen::Workshop | Screen::Stats, "back") => self.run_goto(Screen::Main),
-            (Screen::Workshop, k) => {
+            (Screen::Main, "skills") => self.run_goto(Screen::Skills),
+            (Screen::Main, "quit_game") => self.systems.quit = self.systems.can_quit,
+            (Screen::Cars | Screen::Shop | Screen::Skills | Screen::Stats, "back") => self.run_goto(Screen::Main),
+            (Screen::Skills, k) => {
                 let k = k.to_string();
-                self.run_workshop_buy(&k);
+                self.run_skill_buy(&k);
                 self.run_bump();
             }
             (Screen::Cars, k) => {
@@ -749,24 +832,30 @@ impl Game {
         }
     }
 
-    /// Buys perk `perk:<id>` or the next level of card `level:<key>` if the purse allows.
-    fn run_workshop_buy(&mut self, key: &str) {
-        if let Some(id) = key.strip_prefix("perk:") {
-            let price = self.config.f64("run_perk_price") as i64;
-            if super::PERKS.iter().any(|p| p.0 == id) && !self.run_has_perk(id) && self.profile.money >= price {
-                self.profile.money -= price;
-                self.set_map_setting(PERKS_KEY, id, json!(true));
-            }
-        } else if let Some(k) = key.strip_prefix("level:") {
-            if let Some(price) = self.level_price(k).filter(|p| *p <= self.profile.money) {
-                self.profile.money -= price;
-                let next = self.run_part_level(k) + 1;
-                self.set_map_setting(LEVELS_KEY, k, json!(next));
-            }
+    /// Spends a skill point on perk `perk:<id>` or on level `n` of card `level:<key>:<n>`, if a point is left and the level before it is owned.
+    pub fn run_skill_buy(&mut self, key: &str) -> bool {
+        if self.skill_points() < 1 {
+            return false;
         }
+        if let Some(id) = key.strip_prefix("perk:") {
+            if !super::PERKS.iter().any(|p| p.0 == id) || self.run_has_perk(id) {
+                return false;
+            }
+            self.set_map_setting(PERKS_KEY, id, json!(true));
+        } else if let Some((k, n)) = key.strip_prefix("level:").and_then(|r| r.rsplit_once(':')) {
+            let Ok(n) = n.parse::<i64>() else { return false };
+            if n != self.run_part_level(k) + 1 || n > self.level_max() || !self.workshop_cards().iter().any(|c| c == k) {
+                return false;
+            }
+            self.set_map_setting(LEVELS_KEY, k, json!(n));
+        } else {
+            return false;
+        }
+        self.set_skill_points(self.skill_points() - 1);
+        true
     }
 
-    fn run_goto(&mut self, s: Screen) {
+    pub(crate) fn run_goto(&mut self, s: Screen) {
         self.systems.run_screen = s;
         self.run_bump();
     }
@@ -873,6 +962,13 @@ impl Game {
         self.place_car_facing([a[0] as f64, a[1] as f64], [b[0] - a[0], b[1] - a[1]]);
         self.car.drivetrain.engine.nitrous_charge = charge;
         true
+    }
+
+    /// Seconds until the ghost sets off, while the car's head start from the last stage lasts (countdown or driving).
+    pub fn run_ghost_wait(&self) -> Option<f64> {
+        let r = self.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))?;
+        let left = r.head_start_s - r.elapsed_s;
+        (left > 0.0).then_some(left)
     }
 
     /// The countdown's remaining whole seconds while it runs.

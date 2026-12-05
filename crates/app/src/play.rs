@@ -43,6 +43,8 @@ pub struct PlayOptions {
     /// `side|front|rear|three_quarter`: a fixed camera on the car instead of the game camera.
     pub cam: Option<String>,
     pub spikes: bool,
+    /// Open in a window instead of fullscreen (desktop starts fullscreen otherwise, unless `frames` caps the run).
+    pub windowed: bool,
 }
 
 struct Play {
@@ -334,6 +336,8 @@ impl Player {
         game.set_yard(gfx.world.yard().to_vec());
         gfx.world.settle_game(&gfx.gpu, &game);
         self.settling = Some((0, 0));
+        // Desktop windows can close themselves; a browser tab or a phone app is closed by the player.
+        game.systems.can_quit = !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android"));
         let query = Some(platform::storage::take_page_query()).filter(|q| !q.is_empty()).or_else(platform::storage::take_launch_link).unwrap_or_default();
         self.persist.start(&mut game, &query);
         if self.opts.inputs.is_none() {
@@ -775,6 +779,10 @@ impl App for Player {
             let menu_open = play.game.paused || gfx.shell.is_loading();
             sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading: false });
         }
+        if std::mem::take(&mut play.game.systems.quit) {
+            self.persist.flush(&mut play.game, now / 1000.0);
+            return false;
+        }
         if std::mem::take(&mut self.persist.reboot) {
             self.persist.flush(&mut play.game, now / 1000.0);
             self.play = None;
@@ -808,6 +816,7 @@ impl App for Player {
 
 /// Opens the window and plays until it is closed (or `opts.frames` frames have run).
 pub fn run(opts: PlayOptions) -> Result<(), String> {
+    let fullscreen = !opts.windowed && opts.frames == 0;
     let player = Player {
         opts,
         window: None,
@@ -841,7 +850,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
             game::cloud::codec::Config::new(cfg!(target_arch = "wasm32"), std::env::consts::OS, cfg!(any(target_os = "ios", target_os = "android"))).with_emulators_from_env(),
         ),
     };
-    window::run(player, WindowConfig { title: "Tappa".into(), width: 960, height: 720 })
+    window::run(player, WindowConfig { title: "Tappa".into(), width: 960, height: 720, fullscreen })
 }
 
 #[cfg(all(test, target_os = "android"))]

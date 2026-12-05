@@ -1,110 +1,10 @@
 use game::hud::banner::Banner;
 use game::hud::route_arrow::{corners, rows};
-use game::hud::codec::{base64_decode, base64_encode, zlib_inflate, zlib_store};
 use game::hud::dial;
-use game::hud::discovery::Discovery;
 use game::hud::hud::{corner_index, grip_color, grip_text, Damage, Hud};
-use game::hud::map::{reveal_now, reveal_at_car};
 use game::hud::minimap::{Minimap, MinimapCfg};
 use game::hud::route_arrow::{ahead, next_junction, nearest_point};
-use game::trace::discovered_count;
-use serde_json::json;
 use ui::{theme, DrawList};
-
-#[test]
-fn stamp_shows_only_near_the_spot() {
-    let mut d = Discovery::new(1000.0, 10.0);
-    assert_eq!(d.shown([100.0, -50.0]), 0.0);
-    assert!(d.stamp([100.0, -50.0], 200.0, 40.0));
-    assert_eq!(d.shown([100.0, -50.0]), 1.0);
-    assert_eq!(d.shown([100.0, 90.0]), 1.0);
-    let edge = d.shown([285.0, -50.0]);
-    assert!(edge > 0.0 && edge < 1.0);
-    assert_eq!(d.shown([360.0, -50.0]), 0.0);
-    assert_eq!(d.shown([-400.0, 400.0]), 0.0);
-    assert_eq!(d.shown([5000.0, 0.0]), 0.0);
-}
-
-#[test]
-fn restamping_the_same_spot_changes_nothing() {
-    let mut d = Discovery::new(600.0, 10.0);
-    d.stamp([0.0, 0.0], 100.0, 20.0);
-    d.changed = false;
-    assert!(!d.stamp([0.0, 0.0], 100.0, 20.0));
-    assert!(!d.changed);
-    assert!(!d.stamp([0.0, 0.0], 50.0, 20.0));
-    assert_eq!(d.shown([70.0, 0.0]), 1.0);
-}
-
-#[test]
-fn stamp_near_the_edge_stays_in_the_grid() {
-    let mut d = Discovery::new(600.0, 10.0);
-    d.stamp([299.0, 299.0], 150.0, 30.0);
-    d.stamp([-400.0, 0.0], 150.0, 30.0);
-    assert_eq!(d.shown([295.0, 295.0]), 1.0);
-    assert_eq!(d.shown([-295.0, 0.0]), 1.0);
-}
-
-#[test]
-fn fog_is_clear_where_shown() {
-    let mut d = Discovery::new(600.0, 10.0);
-    d.stamp([0.0, 0.0], 100.0, 20.0);
-    let px = d.fog_rgba([1, 2, 3]);
-    let at = |x: usize, y: usize| px[(y * d.cells + x) * 4 + 3];
-    assert_eq!(at(d.cells / 2, d.cells / 2), 0);
-    assert_eq!(at(0, 0), 255);
-    assert_eq!(&px[0..3], &[1, 2, 3]);
-}
-
-#[test]
-fn save_round_trip_and_mismatches() {
-    let mut d = Discovery::new(600.0, 10.0);
-    d.stamp([50.0, 50.0], 80.0, 20.0);
-    let saved = d.to_save("res://a.json");
-    let mut back = Discovery::new(600.0, 10.0);
-    assert!(back.load_save(&saved, "res://a.json"));
-    assert_eq!(back.grid, d.grid);
-    let mut other = Discovery::new(600.0, 10.0);
-    assert!(!other.load_save(&saved, "res://b.json"));
-    assert!(!Discovery::new(600.0, 20.0).load_save(&saved, "res://a.json"));
-    assert!(!Discovery::new(800.0, 10.0).load_save(&saved, "res://a.json"));
-    assert!(!other.load_save(&json!(null), "res://a.json"));
-    assert_eq!(other.shown([50.0, 50.0]), 0.0);
-}
-
-#[test]
-fn codec_round_trips_any_bytes() {
-    let data: Vec<u8> = (0..200_000u32).map(|i| (i * 7 % 251) as u8).collect();
-    assert_eq!(zlib_inflate(&zlib_store(&data)).unwrap(), data);
-    assert_eq!(zlib_inflate(&zlib_store(&[])).unwrap(), Vec::<u8>::new());
-    for n in 0..5 {
-        let b = vec![9u8; n];
-        assert_eq!(base64_decode(&base64_encode(&b)).unwrap(), b);
-    }
-    assert_eq!(base64_encode(b"Man"), "TWFu");
-    assert_eq!(base64_encode(b"Ma"), "TWE=");
-}
-
-#[test]
-fn discovered_count_follows_the_grid() {
-    let mut d = Discovery::new(600.0, 10.0);
-    assert_eq!(discovered_count(&d.grid), 0);
-    d.stamp([0.0, 0.0], 50.0, 10.0);
-    let n = discovered_count(&d.grid);
-    assert!(n > 0 && n < d.grid.len() as i64);
-    assert!(!d.stamp([0.0, 0.0], 50.0, 10.0));
-    assert_eq!(discovered_count(&d.grid), n);
-}
-
-#[test]
-fn reveal_waits_for_a_cell_of_movement() {
-    let mut d = Discovery::new(1000.0, 10.0);
-    let mut at = None;
-    assert!(reveal_at_car(&mut d, &mut at, [0.0, 0.0]));
-    assert!(!reveal_at_car(&mut d, &mut at, [3.0, 0.0]));
-    assert_eq!(at, Some([0.0, 0.0]));
-    assert!(reveal_at_car(&mut d, &mut at, [300.0, 0.0]));
-}
 
 #[test]
 fn minimap_redraws_after_moving_or_a_new_route() {
@@ -235,28 +135,6 @@ fn arrow_points_along_the_road_and_faces_the_eye() {
 }
 
 #[test]
-fn fresh_and_teleported_cars_reveal_at_once() {
-    let mut d = Discovery::new(2000.0, 10.0);
-    let mut at = None;
-    assert!(reveal_now(at, [100.0, 50.0]));
-    assert!(reveal_at_car(&mut d, &mut at, [100.0, 50.0]));
-    assert!(d.shown([100.0, 50.0]) > 0.0);
-    assert!(!reveal_now(at, [110.0, 50.0]));
-    assert!(reveal_now(at, [600.0, 50.0]));
-    assert!(reveal_at_car(&mut d, &mut at, [600.0, 50.0]));
-    assert!(d.shown([600.0, 50.0]) > 0.0);
-}
-
-#[test]
-fn reveal_all_shows_every_spot_and_marks_the_grid_for_saving() {
-    let mut d = Discovery::new(1000.0, 10.0);
-    d.reveal_all();
-    assert!(d.changed);
-    assert_eq!(d.shown([-490.0, 490.0]), 1.0);
-    assert_eq!(d.shown([0.0, 0.0]), 1.0);
-}
-
-#[test]
 fn off_road_warning_waits_then_counts_down_to_zero() {
     use game::hud::chrome::off_road_text;
     assert_eq!(off_road_text(0.5, 1.0, 5.0), None);
@@ -272,4 +150,22 @@ fn distance_left_follows_the_route_and_reads_in_km() {
     assert_eq!(route_left([0.0, 0.0], &[[300.0, 0.0], [300.0, 400.0]], [300.0, 1000.0]), 1300.0);
     assert_eq!(route_left([0.0, 0.0], &[], [0.0, 50.0]), 50.0);
     assert_eq!(distance_text(2449.0), "2.4 km");
+}
+
+#[test]
+fn the_yaw_readout_draws_left_turns_right_of_the_middle_and_right_turns_left_of_it() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral/fonts/Jersey10.ttf.tapn");
+    let Ok(bytes) = std::fs::read(path) else { return };
+    let font = ui::FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap();
+    let screen = [1280.0, 720.0];
+    // The tyres row's bar: the only quad in the tyres colour wider than a glyph pixel and shorter than a text line.
+    let bar = |tyres: f64| {
+        let y = physics::car::YawReadout { tyres, scale: 1000.0, ..Default::default() };
+        let mut out = DrawList::default();
+        game::hud::chrome::paint_yaw(screen, 0.0, &y, &font, &mut out);
+        out.quads.iter().filter(|q| q.color == theme::GREEN && q.rect[2] > 20.0).map(|q| q.rect).next().expect("a tyres bar")
+    };
+    let (left, right) = (bar(500.0), bar(-500.0));
+    assert!(left[0] > right[0] + right[2] - 1.0, "a left turn's bar starts where a right turn's ends: {left:?} vs {right:?}");
+    assert!((bar(5000.0)[2] - bar(1000.0)[2]).abs() < 1.0, "past full scale the bar stops growing");
 }

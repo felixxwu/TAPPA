@@ -17,7 +17,6 @@ blender/f150/f150_texture.png.tapn
 blender/mx5/mx5_texture.png.tapn
 blender/*/wheel_texture.png.tapn
 blender/*/wheel_wheel_texture.png.tapn
-blender/viper/wheel.jpg.tapn
 
 # Skies other than sky_overcast and sky-night, other biomes' trees and ground, the map backdrops
 textures/sky-greece.jpg.tapn

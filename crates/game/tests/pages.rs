@@ -194,8 +194,8 @@ fn dev_page_buttons_are_reachable_in_order_and_back_leaves() {
     let Some((mut tree, page, nav)) = settings_page(SettingsPage::Dev) else { return };
     assert_eq!(tree.focus, page.node("dev_money"));
     N::handle(&mut tree, nav, Nav::Down);
-    assert_eq!(tree.focus, page.node("dev_unlock"));
-    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("dev_unlock".into()));
+    assert_eq!(tree.focus, page.node("dev_weather"));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("dev_weather".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
 }
 
@@ -251,7 +251,7 @@ fn the_display_toggles_are_reachable_by_nav() {
 fn the_stage_pay_counts_in_and_the_coins_burst_then_go() {
     use game::pages::results::{paint, Results};
     let Some(font) = font() else { return };
-    let r = Results { title: "Stage 1 cleared".into(), time: "t".into(), lines: vec![("a", 100), ("b", 50)], purse: 400 };
+    let r = Results { title: "Stage 1 cleared".into(), time: "t".into(), head_start: 0.0, lines: vec![("a", 100), ("b", 50)], purse: 400, xp: None };
     assert_eq!(r.total(), 150);
     let quads = |t| {
         let mut out = ui::DrawList::default();
@@ -261,6 +261,27 @@ fn the_stage_pay_counts_in_and_the_coins_burst_then_go() {
     let (early, settled, burst) = (quads(0.1), quads(10.0), quads(2.5));
     assert!(early < settled, "lines arrive over time");
     assert!(burst > settled, "coins fly once the total lands, then go");
+}
+
+#[test]
+fn the_xp_bar_fills_after_the_money_and_a_level_up_bursts_then_settles() {
+    use game::pages::results::{paint, Results, XpGain};
+    use game::world_systems::run::levels::Curve;
+    let Some(font) = font() else { return };
+    let with = |gained| Results { title: "t".into(), time: "t".into(), head_start: 0.0, lines: vec![("a", 100)], purse: 400, xp: Some(XpGain { from: 0, gained, curve: Curve { base: 100.0, growth: 1.0 }, points_per_level: 1 }) };
+    let quads = |r: &Results, t| {
+        let mut out = ui::DrawList::default();
+        paint(r, t, Rect::new(0.0, 0.0, 1280.0, 720.0), &font, &mut out);
+        out.quads.len()
+    };
+    let (none, up) = (with(50), with(150));
+    assert!(quads(&none, 10.0) > quads(&Results { xp: None, ..none.clone() }, 10.0), "the level panel shows");
+    assert!(quads(&up, 10.0) > quads(&none, 10.0), "a level gained says so");
+    // Just past the crossing the rays are out; later only the words stay.
+    let ups = up.xp.as_ref().unwrap().level_ups();
+    assert_eq!(ups.len(), 1);
+    let peak = (1..60).map(|i| quads(&up, 2.0 + i as f32 * 0.1)).max().unwrap();
+    assert!(peak > quads(&up, 10.0), "rays burst out, then go");
 }
 
 mod menus {
@@ -297,6 +318,116 @@ mod menus {
         assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey("shop".into())]);
         m.open_run(RunPage { title: "Shop".into(), entries: cards, back_key: Some("back".into()), ..Default::default() });
         laid_out(&mut m, &font);
+        assert_eq!(m.press(Nav::Back), vec![Effect::RunKey("back".into())]);
+    }
+
+    #[test]
+    fn the_skill_tree_moves_along_and_between_lines_buys_on_accept_and_keeps_its_cursor_when_refreshed() {
+        use game::pages::run::RunPage;
+        use game::pages::skills::{Branch, SkillNode, SkillTree, State};
+        let Some(font) = font() else { return };
+        let node = |k: &str, s: State| SkillNode { key: k.into(), title: k.into(), desc: String::new(), icon: "turbo".into(), state: s };
+        let tree = SkillTree {
+            level: 2,
+            points: 1,
+            branches: vec![
+                Branch { name: "A".into(), icon: "turbo".into(), nodes: vec![node("a1", State::Ready), node("a2", State::Locked), node("a3", State::Locked)] },
+                Branch { name: "B".into(), icon: "turbo".into(), nodes: vec![node("b1", State::Ready)] },
+            ],
+        };
+        let page = || RunPage { id: "Skills".into(), title: "Skill tree".into(), skills: Some(tree.clone()), back_key: Some("back".into()), ..Default::default() };
+        let mut m = Menus::default();
+        m.open_run(page());
+        laid_out(&mut m, &font);
+        let at = |m: &Menus| m.page.as_ref().unwrap().keys.iter().find(|(n, _)| Some(*n) == m.tree.focus).map(|(_, k)| k.clone());
+        assert_eq!(at(&m).as_deref(), Some("a1"), "opens on a tile it can buy");
+        m.press(Nav::Right);
+        m.press(Nav::Right);
+        assert_eq!(at(&m).as_deref(), Some("a3"));
+        assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey("a3".into())], "a locked tile still says what it is when pressed; the game refuses it");
+        m.press(Nav::Down);
+        assert_eq!(at(&m).as_deref(), Some("b1"));
+        m.open_run(page());
+        laid_out(&mut m, &font);
+        assert_eq!(at(&m).as_deref(), Some("b1"), "a refresh after buying keeps the cursor");
+        m.press(Nav::Down);
+        assert_eq!(at(&m).as_deref(), Some("back"));
+        assert_eq!(m.press(Nav::Back), vec![Effect::RunKey("back".into())]);
+    }
+
+    #[test]
+    fn dragging_the_skill_tree_pans_it_and_moving_the_cursor_brings_it_back() {
+        use game::pages::run::RunPage;
+        use game::pages::skills::{Branch, SkillNode, SkillTree, State};
+        let Some(font) = font() else { return };
+        let node = |k: String| SkillNode { key: k.clone(), title: k, desc: String::new(), icon: "turbo".into(), state: State::Ready };
+        let branches = (0..12).map(|i| Branch { name: format!("L{i}"), icon: "turbo".into(), nodes: (1..=3).map(|n| node(format!("l{i}:{n}"))).collect() }).collect();
+        let mut m = Menus::default();
+        m.open_run(RunPage { id: "Skills".into(), title: "Skill tree".into(), skills: Some(SkillTree { level: 1, points: 1, branches }), back_key: Some("back".into()), ..Default::default() });
+        let settle = |m: &mut Menus| {
+            for _ in 0..120 {
+                laid_out(m, &font);
+                m.glide_tick(1.0 / 60.0);
+            }
+            laid_out(m, &font);
+        };
+        settle(&mut m);
+        let map = |m: &Menus| m.page.as_ref().unwrap().map.clone().unwrap();
+        let pan = |m: &Menus| map(m).pan(&m.tree);
+        let start = pan(&m);
+        m.pointer_down([640.0, 400.0]);
+        m.pointer_move([640.0, 300.0]);
+        assert!(pan(&m)[1] < start[1], "a drag up moves the map up");
+        m.pointer_up([640.0, 300.0]);
+        let dragged = pan(&m);
+        settle(&mut m);
+        assert_eq!(pan(&m), dragged, "the map stays where it was dragged");
+        for _ in 0..11 {
+            m.press(Nav::Down);
+        }
+        settle(&mut m);
+        let f = m.tree.focus.unwrap();
+        let (view, tile) = (m.tree.n(map(&m).view).rect, m.tree.n(f).rect);
+        assert!(view.contains(tile.center()), "the map follows the cursor to the last line");
+    }
+
+    #[test]
+    fn the_teleport_map_moves_its_cursor_on_arrows_and_sticks_zooms_and_teleports_on_accept_or_a_tap() {
+        use game::pages::run::RunPage;
+        use game::world_systems::run::game::roam::{teleport_key, TeleportMap};
+        let Some(font) = font() else { return };
+        let map = TeleportMap { size_m: 2000.0, car: [100.0, 200.0], heading: [0.0, -1.0] };
+        let mut m = Menus::default();
+        m.open_run(RunPage { id: "RoamMap".into(), title: "Teleport".into(), teleport: Some(map), back_key: Some("back".into()), ..Default::default() });
+        laid_out(&mut m, &font);
+        let v = |m: &Menus| m.teleport.clone().expect("the map is up");
+        assert_eq!(v(&m).cursor, [100.0, 200.0], "the cursor starts on the car");
+        m.press(Nav::Right);
+        m.press(Nav::Down);
+        let c = v(&m).cursor;
+        assert!(c[0] > 100.0 && c[1] > 200.0, "right is +x, down is +z: {c:?}");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey(teleport_key(c))]);
+        let span = v(&m).span;
+        m.map_stick(2, -1.0);
+        m.glide_tick(0.5);
+        m.map_stick(2, 0.0);
+        assert!(v(&m).span < span, "the right stick pushed up zooms in");
+        let zoomed = v(&m).span;
+        m.wheel(1.0);
+        assert!(v(&m).span > zoomed, "a wheel notch down zooms out");
+        let before = v(&m).cursor;
+        m.map_stick(0, -1.0);
+        m.glide_tick(0.25);
+        m.map_stick(0, 0.0);
+        assert!(v(&m).cursor[0] < before[0], "the left stick moves the cursor");
+        let r = m.tree.n(v(&m).area).rect;
+        let spot = [r.x + r.w * 0.25, r.y + r.h * 0.5];
+        m.pointer_down(spot);
+        assert_eq!(m.pointer_up(spot), vec![], "a tap off the cursor moves it there");
+        let c = v(&m).cursor;
+        assert!((v(&m).to_screen(r, c)[0] - spot[0]).abs() < 1.0);
+        m.pointer_down(spot);
+        assert_eq!(m.pointer_up(spot), vec![Effect::RunKey(teleport_key(c))], "a tap on the cursor teleports");
         assert_eq!(m.press(Nav::Back), vec![Effect::RunKey("back".into())]);
     }
 
@@ -422,9 +553,6 @@ mod menus {
         laid_out(&mut m, &font);
         focus(&mut m, "dev_money");
         assert_eq!(m.press(Nav::Accept), vec![Effect::DevMoney]);
-        laid_out(&mut m, &font);
-        focus(&mut m, "dev_unlock");
-        assert_eq!(m.press(Nav::Accept), vec![Effect::DevUnlock]);
         let mut seen = vec![];
         for _ in 0..3 {
             laid_out(&mut m, &font);

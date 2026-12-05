@@ -25,8 +25,10 @@ Both work on macOS, Linux and Windows (Git Bash) and need [rustup](https://rustu
 python3. With no `build/neutral` they first download the game's data from CI's
 `viewer-data` artifact (`tools/fetch_viewer_data.sh`; needs the GitHub CLI signed in:
 `gh auth login`). `web_start.sh` downloads a prebuilt `wasm-bindgen` (`tools/wasm_bindgen.sh`).
-Building still needs a C compiler/linker for the host's build scripts (Xcode tools, gcc or
-clang, or MSVC).
+Building needs a C compiler/linker for the host's build scripts (Xcode tools, gcc or clang, or
+MSVC). On a Linux host with no `cc` but with distrobox (SteamOS, other immutable distros) both
+scripts re-run themselves inside a `tappa-build` Arch distrobox, creating it and installing the
+build and runtime packages the first time (`tools/host_cc.sh`).
 
 ## Tests
 

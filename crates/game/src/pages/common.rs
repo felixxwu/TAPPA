@@ -11,6 +11,10 @@ pub struct Page {
     pub keys: Vec<(NodeId, String)>,
     pub back_key: Option<String>,
     pub carousel: Option<NodeId>,
+    /// A map that pans (the skill tree).
+    pub map: Option<super::skills::MapPage>,
+    /// The empty node the host paints a map into (free roam's teleport page).
+    pub area: Option<NodeId>,
 }
 
 /// What a nav outcome asks the host to do.
@@ -24,7 +28,7 @@ pub enum Intent {
 
 impl Page {
     pub fn new(root: NodeId) -> Page {
-        Page { root, keys: vec![], back_key: None, carousel: None }
+        Page { root, keys: vec![], back_key: None, carousel: None, map: None, area: None }
     }
 
     pub fn key(&mut self, id: NodeId, key: &str) {

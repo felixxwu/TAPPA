@@ -53,7 +53,6 @@ impl Game {
         self.felled.step(1.0 / 60.0);
         self.node_bush_fields();
         self.node_spectators();
-        self.node_level_map();
         self.node_car(input);
         self.node_wheel_force_debug();
         self.node_chase_camera();
@@ -147,9 +146,6 @@ impl Game {
             physics::bushes::soft_drag(&self.car, &mut self.world, strength);
         }
     }
-
-    /// `level_map.gd`: discovery is revealed by the HUD instead (`hud::live` → `map::reveal_at_car`), so this node does nothing.
-    fn node_level_map(&mut self) {}
 
     /// `car.gd` (the VehicleBody3D): its `_physics_process`, the bush step, the physics step, `after_step`.
     fn node_car(&mut self, input: &TickInput) {

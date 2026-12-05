@@ -23,6 +23,8 @@ pub struct WindowConfig {
     pub title: String,
     pub width: u32,
     pub height: u32,
+    /// Open borderless fullscreen on the current monitor (desktop only; web and mobile ignore it).
+    pub fullscreen: bool,
 }
 
 /// Android's event loop needs the `AndroidApp` that `android_main` receives; it is stored here before `run`.
@@ -58,6 +60,8 @@ impl<A: App> ApplicationHandler for Runner<A> {
             let attrs = Window::default_attributes().with_title(self.cfg.title.clone());
             #[cfg(not(target_arch = "wasm32"))]
             let attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(self.cfg.width, self.cfg.height));
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            let attrs = attrs.with_fullscreen(self.cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)));
             // On web the page's `<canvas id="view">` is the window and its CSS sets the size.
             #[cfg(target_arch = "wasm32")]
             let attrs = {
