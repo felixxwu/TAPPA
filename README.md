@@ -21,6 +21,13 @@ kept in sync.
 ./web_start.sh               # web build, served locally
 ```
 
+Both work on macOS, Linux and Windows (Git Bash) and need [rustup](https://rustup.rs) and
+python3. With no `build/neutral` they first download the game's data from CI's
+`viewer-data` artifact (`tools/fetch_viewer_data.sh`; needs the GitHub CLI signed in:
+`gh auth login`). `web_start.sh` downloads a prebuilt `wasm-bindgen` (`tools/wasm_bindgen.sh`).
+Building still needs a C compiler/linker for the host's build scripts (Xcode tools, gcc or
+clang, or MSVC).
+
 ## Tests
 
 ```bash

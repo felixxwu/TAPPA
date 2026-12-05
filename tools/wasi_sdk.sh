@@ -17,7 +17,7 @@ if [[ ! -x $DIR/bin/clang ]]; then
   TGZ="wasi-sdk-$VER.0-$PLAT.tar.gz"
   mkdir -p build
   curl -fsSL --retry 5 --retry-all-errors -o "build/$TGZ" "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-$VER/$TGZ" >&2
-  echo "$SHA  build/$TGZ" | shasum -a 256 -c - >&2
+  if command -v sha256sum >/dev/null; then echo "$SHA  build/$TGZ" | sha256sum -c - >&2; else echo "$SHA  build/$TGZ" | shasum -a 256 -c - >&2; fi
   rm -rf "$DIR" && mkdir -p "$DIR"
   tar -xzf "build/$TGZ" -C "$DIR" --strip-components=1
   rm "build/$TGZ"
