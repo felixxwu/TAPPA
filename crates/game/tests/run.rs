@@ -676,3 +676,19 @@ fn weather_fades_in_slowly_in_free_roam_and_at_once_on_a_stage() {
     g.tick_weather();
     assert_eq!(g.weather_fade(), 1.0, "a stage's weather is there at once");
 }
+
+#[test]
+fn a_card_that_would_change_nothing_is_not_offered() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    let is_mass = |id: &str| g.catalogue.parts.get("boosts").and_then(config::Value::as_list).and_then(|l| config::Catalogue::by_id(l, id)).and_then(|b| b.get("axis")).and_then(config::Value::as_str) == Some("mass");
+    let Some(part) = game::fitting::parts_for(&g.catalogue, &car).iter().filter_map(|p| p["id"].as_str().map(String::from)).find(|id| is_mass(id)) else { return };
+    cleared_run(&mut g, &car);
+    assert!(g.run_pool(g.systems.run.as_ref().unwrap()).contains(&part), "offered while it still takes weight off");
+    // Enough copies to reach the weight floor: one more takes nothing off.
+    let copies = 40;
+    g.profile.owned = game::fitting::with_part(&g.profile.owned, &part, (copies - 1) as f64, copies);
+    g.systems.run.as_mut().unwrap().taken = vec![(part.clone(), copies)];
+    assert!(!g.run_pool(g.systems.run.as_ref().unwrap()).contains(&part));
+}

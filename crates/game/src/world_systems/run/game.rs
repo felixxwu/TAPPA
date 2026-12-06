@@ -733,13 +733,19 @@ impl Game {
         }
     }
 
-    /// The part keys a card draw may offer: every boost and drivetrain kit the car can take, never tyres or kits already fitted.
-    fn run_pool(&self, run: &Run) -> Vec<String> {
+    /// The part keys a card draw may offer: every boost and drivetrain kit the car can take, never tyres, kits already
+    /// fitted, or a card that would change nothing (a Lightweight already at the weight floor).
+    pub fn run_pool(&self, run: &Run) -> Vec<String> {
+        let owned = &self.profile.owned;
         fitting::parts_for(&self.catalogue, &run.car)
             .iter()
             .filter_map(|p| p.get("id").and_then(Value::as_str))
             .filter(|id| !id.starts_with("tire:"))
             .filter(|id| !(id.starts_with("drivetrain:") && run.held(id) > 0))
+            .filter(|id| {
+                let at = run.held(id) + self.run_part_level(id);
+                !fitting::change_line(&self.catalogue, &self.authored, &self.config, owned, &fitting::with_part(owned, id, at as f64, run.held(id) + 1)).is_empty()
+            })
             .map(String::from)
             .collect()
     }
