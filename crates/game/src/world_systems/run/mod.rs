@@ -378,8 +378,9 @@ impl Run {
         true
     }
 
-    /// After the pay screen: the last stage wins the run, else the cards are drawn from `pool` (the part keys the car can take).
-    pub fn advance(&mut self, pool: &[String]) {
+    /// After the pay screen: the last stage wins the run, else the cards are drawn from `pool` (the part keys the car can
+    /// take). When `pace` says some card in the pool makes the car faster, the offer always holds at least one such card.
+    pub fn advance(&mut self, pool: &[String], pace: &dyn Fn(&str) -> bool) {
         if self.phase != Phase::Cleared {
             return;
         }
@@ -391,7 +392,13 @@ impl Run {
         }
         let mut pool = pool.to_vec();
         self.rng.shuffle(&mut pool);
-        pool.truncate(self.params.cards);
+        let n = self.params.cards.min(pool.len());
+        if n > 0 && !pool[..n].iter().any(|k| pace(k)) {
+            if let Some(i) = pool[n..].iter().position(|k| pace(k)) {
+                pool.swap(n - 1, n + i);
+            }
+        }
+        pool.truncate(n);
         self.offer = pool.into_iter().chain(std::iter::once(REPAIR.to_string())).collect();
         self.phase = Phase::Draft;
     }
@@ -461,13 +468,26 @@ mod tests {
     }
 
     #[test]
+    fn every_offer_holds_a_pace_card_when_the_pool_has_one() {
+        let pool: Vec<String> = (0..12).map(|i| format!("u{i}")).chain(["pace".to_string()]).collect();
+        for seed in 0..200 {
+            let mut r = Run::new(2, "x", 1, params());
+            r.rng = Rng::new(seed);
+            r.phase = Phase::Cleared;
+            r.advance(&pool, &|k| k == "pace");
+            assert!(r.offer.iter().any(|k| k == "pace"), "seed {seed}: {:?}", r.offer);
+            assert_eq!(r.offer.len(), 1 + r.params.cards);
+        }
+    }
+
+    #[test]
     fn fast_clear_pays_then_drafts_then_next_stage() {
         let mut r = Run::new(2, "x", 1, params());
         r.begin_stage(straight(11), steady(11));
         drive(&mut r, 30.0);
         assert_eq!(r.phase, Phase::Cleared);
         assert!(r.pay.total() > 0);
-        r.advance(&["a".into(), "b".into(), "c".into(), "d".into()]);
+        r.advance(&["a".into(), "b".into(), "c".into(), "d".into()], &|_| false);
         assert_eq!(r.phase, Phase::Draft);
         assert_eq!(r.offer.last().map(String::as_str), Some(REPAIR));
         assert_eq!(r.offer.len(), 1 + r.params.cards);
@@ -607,7 +627,7 @@ mod tests {
                 r.k = k;
                 r.begin_stage(straight(11), steady(11));
                 drive(r, 30.0);
-                r.advance(&[]);
+                r.advance(&[], &|_| false);
                 if k + 1 < r.params.stages { r.pick(REPAIR); }
             }
             assert_eq!(r.phase, Phase::Victory);

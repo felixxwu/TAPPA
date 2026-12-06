@@ -14,9 +14,18 @@ use serde_json::json;
 const DRAFT: [&str; 7] = ["turbo", "aero", "brakes", "lightweight", "supercharger", "turbo", "aero"];
 const STAGES_PER_LENGTH: usize = 6;
 
+/// Random drafts per car for the typical run, and how often the player takes Repair (every this many picks).
+const DRAFTS: usize = 40;
+const REPAIR_EVERY: usize = 3;
+
 fn owned(id: &str, k: usize, cards: bool) -> serde_json::Value {
+    owned_with(id, k, &DRAFT[..if cards { k.min(DRAFT.len()) } else { 0 }])
+}
+
+/// The car after stage `k`'s development and the cards `picks`.
+fn owned_with(id: &str, k: usize, picks: &[&str]) -> serde_json::Value {
     let mut parts: Vec<serde_json::Value> = Vec::new();
-    for card in DRAFT.iter().take(if cards { k } else { 0 }) {
+    for card in picks {
         match parts.iter_mut().find(|p| p["id"] == *card) {
             Some(p) => {
                 p["level"] = json!(p["level"].as_f64().unwrap() + 1.0);
@@ -26,6 +35,32 @@ fn owned(id: &str, k: usize, cards: bool) -> serde_json::Value {
         }
     }
     json!({"model_id": id, "tuning": {}, "parts": parts, "develop": k})
+}
+
+/// One random run's picks, as the game deals them: 3 cards from the car's pool with at least one pace card
+/// (`Run::advance`), Repair every `REPAIR_EVERY`th pick, otherwise a random pace card from the offer.
+fn random_draft(cat: &Catalogue, id: &str, picks: usize, cards: usize, rng: &mut Rng) -> Vec<String> {
+    let pool: Vec<String> = fitting::parts_for(cat, id).iter().filter_map(|p| p["id"].as_str()).filter(|k| !k.starts_with("tire:")).map(String::from).collect();
+    let mut out = Vec::new();
+    for i in 0..picks {
+        let mut offer = pool.clone();
+        rng.shuffle(&mut offer);
+        let n = cards.min(offer.len());
+        if !offer[..n].iter().any(|k| fitting::is_pace_card(cat, k)) {
+            if let Some(j) = offer[n..].iter().position(|k| fitting::is_pace_card(cat, k)) {
+                offer.swap(n - 1, n + j);
+            }
+        }
+        offer.truncate(n);
+        if (i + 1) % REPAIR_EVERY == 0 {
+            continue;
+        }
+        let pace: Vec<&String> = offer.iter().filter(|k| fitting::is_pace_card(cat, k)).collect();
+        if !pace.is_empty() {
+            out.push(pace[rng.below(pace.len())].clone());
+        }
+    }
+    out
 }
 
 fn middle_spec(cat: &Catalogue, class: i64) -> &C {
@@ -114,5 +149,47 @@ fn main() {
             })
             .collect();
         println!("  same-time run_effort_class{class} = [{}]", fit.join(", "));
+        // The typical run: the median time of the middle car over random drafts (Repair every REPAIR_EVERY picks).
+        let mid = middle_spec(&cat, class).get("id").and_then(C::as_str).unwrap().to_string();
+        let mut drng = Rng::new(11);
+        let drafts: Vec<Vec<String>> = (0..DRAFTS).map(|_| random_draft(&cat, &mid, p.stages, p.cards, &mut drng)).collect();
+        let typical_time = |k: usize| -> f64 {
+            let mut t: Vec<f64> = drafts
+                .iter()
+                .map(|d| {
+                    // The picks taken before stage k: k picks, of which the Repairs gave nothing.
+                    let taken = (0..k).filter(|i| (i + 1) % REPAIR_EVERY != 0).count();
+                    let picks: Vec<&str> = d.iter().take(taken).map(String::as_str).collect();
+                    let f = fitting::field(&cat, &cfg, &cfg, &owned_with(&mid, k, &picks)).unwrap();
+                    time(k, &sim_fielded(&cfg, &f.cfg))
+                })
+                .collect();
+            t.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            t[t.len() / 2]
+        };
+        let mut typical_row = format!("  {mid:<12}");
+        let refit: Vec<String> = (0..p.stages)
+            .map(|k| {
+                let mine = typical_time(k);
+                let mut gh = ghost.clone();
+                gh.grip *= p.effort(class, k);
+                gh.power_w *= p.effort(class, k);
+                typical_row += &format!(" {:+6.1}", (time(k, &gh) / mine - 1.0) * 100.0);
+                // The margin the best-case draft gives at the table's effort, which the typical run should get instead.
+                let best = fitting::field(&cat, &cfg, &cfg, &owned(&mid, k, true)).unwrap();
+                let want = time(k, &gh) / time(k, &sim_fielded(&cfg, &best.cfg));
+                let (mut lo, mut hi) = (0.05, 3.0);
+                for _ in 0..30 {
+                    let e = (lo + hi) / 2.0;
+                    let mut g2 = ghost.clone();
+                    g2.grip *= e;
+                    g2.power_w *= e;
+                    if time(k, &g2) / mine > want { lo = e } else { hi = e }
+                }
+                format!("{:.3}", (lo + hi) / 2.0 / p.effort_mult)
+            })
+            .collect();
+        println!("  typical run (median of {DRAFTS} random drafts, Repair every {REPAIR_EVERY} picks):{typical_row}");
+        println!("  typical-run run_effort_class{class} = [{}]", refit.join(", "));
     }
 }

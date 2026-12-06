@@ -1123,7 +1123,8 @@ impl Game {
     fn run_continue(&mut self) {
         let Some(mut run) = self.systems.run.take() else { return };
         let pool = self.run_pool(&run);
-        run.advance(&pool);
+        let cat = &self.catalogue;
+        run.advance(&pool, &|k| fitting::is_pace_card(cat, k));
         match run.phase {
             Phase::Victory => {
                 self.profile.money += run.victory_bonus;

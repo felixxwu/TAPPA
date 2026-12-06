@@ -113,6 +113,11 @@ fn magnitude(cat: &Catalogue, base: &Config, part: &Value) -> Vec<(String, Eff)>
         .collect()
 }
 
+/// Whether card `id` makes the car faster: a boost with an `axis` (power, burst, mass, grip, brake), not a utility card or kit.
+pub fn is_pace_card(cat: &Catalogue, id: &str) -> bool {
+    boost(cat, id).and_then(|b| b.get("axis")).and_then(C::as_str).and_then(Axis::parse).is_some()
+}
+
 /// A performance card's axis, the boost gain it sizes and the share of the gap it closes; `None` for a card with no axis.
 fn axis_card(cat: &Catalogue, base: &Config, part: &Value) -> Option<(Axis, String, f64)> {
     let b = boost(cat, id_of(part))?;
