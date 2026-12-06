@@ -43,6 +43,8 @@ pub enum Screen {
     Shop,
     Skills,
     Stats,
+    /// The roadmap before a stage: where the run stands, and the button that starts the countdown.
+    Roadmap,
     /// A stage is on: no screen.
     Stage,
     Cleared,
@@ -542,7 +544,7 @@ impl Game {
             self.run_restore_car();
             return false;
         }
-        self.systems.run_screen = Screen::Stage;
+        self.systems.run_screen = Screen::Roadmap;
         self.run_bump();
         true
     }
@@ -693,6 +695,9 @@ impl Game {
 
     /// One game tick of the run: clock, progress, and the end of a stage.
     pub(crate) fn tick_run(&mut self) {
+        if self.systems.run_screen == Screen::Roadmap {
+            return;
+        }
         let Some(mut run) = self.systems.run.take() else { return };
         let t = self.car.vehicle.transform.origin;
         let stunts = self.systems.stunts.earned - self.systems.stunt_base;
@@ -808,6 +813,11 @@ impl Game {
                 page.entries = vec![Entry::new("back", "Back").icon("stats")];
                 page.back_key = Some("back".into());
             }
+            Screen::Roadmap => {
+                let run = self.systems.run.as_ref()?;
+                page.roadmap = Some(crate::pages::roadmap::Roadmap { stages: run.params.stages, done: run.k, retries: run.retries_left });
+                page.entries = vec![Entry::new("go", &format!("Start stage {}", run.k + 1)).icon("resume_run")];
+            }
             Screen::Cleared => {
                 let run = self.systems.run.as_ref()?;
                 page.results = Some(crate::pages::results::Results {
@@ -902,6 +912,7 @@ impl Game {
                     self.run_bump();
                 }
             }
+            (Screen::Roadmap, "go") => self.run_goto(Screen::Stage),
             (Screen::Cleared, "continue") => self.run_continue(),
             (Screen::Draft, k) => self.run_pick(k),
             (Screen::Failed, "retry") => self.run_retry(),
@@ -1005,7 +1016,7 @@ impl Game {
 
     fn run_next_stage(&mut self) {
         if self.run_build_stage() {
-            self.systems.run_screen = Screen::Stage;
+            self.systems.run_screen = Screen::Roadmap;
         } else if let Some(r) = self.systems.run.as_mut() {
             r.quit();
             self.systems.run_screen = Screen::Over;

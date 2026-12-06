@@ -18,6 +18,8 @@ pub struct RunPage {
     pub back_key: Option<String>,
     /// Set on the stage-cleared screen, which is painted by `results::paint` over a lone button instead of cards.
     pub results: Option<super::results::Results>,
+    /// Set on the roadmap before a stage, painted by `roadmap::paint` over a lone button.
+    pub roadmap: Option<super::roadmap::Roadmap>,
     /// Set on the skill tree, which is a panning map (`skills::build`) instead of cards.
     pub skills: Option<super::skills::SkillTree>,
     /// Set on free roam's teleport page: a map the host paints, with a cursor `Menus` moves.
@@ -34,7 +36,7 @@ pub fn build(tree: &mut Tree, p: &RunPage, pan: Option<[f32; 2]>) -> Page {
     if p.teleport.is_some() {
         return super::teleport::build(tree, &p.title).0;
     }
-    if p.results.is_some() {
+    if p.results.is_some() || p.roadmap.is_some() {
         return button_page(tree, p);
     }
     let selected = p.selected.min(p.entries.len().saturating_sub(1));

@@ -441,6 +441,10 @@ impl Menus {
         self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.results.as_ref())
     }
 
+    pub fn roadmap(&self) -> Option<&super::roadmap::Roadmap> {
+        self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.roadmap.as_ref())
+    }
+
     /// Whether a rally-run screen is up.
     pub fn run_up(&self) -> bool {
         self.is_open() && self.view == View::Run && self.popup.is_none()

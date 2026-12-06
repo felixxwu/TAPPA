@@ -9,6 +9,7 @@ pub mod loading;
 pub mod menus;
 pub mod pause;
 pub mod results;
+pub mod roadmap;
 pub mod run;
 pub mod settings;
 pub mod skills;

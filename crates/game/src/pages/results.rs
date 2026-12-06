@@ -93,31 +93,35 @@ fn counted(v: i64, k: f32) -> String {
 pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
     let mid = (area.x + area.w * 0.5).round();
     let left = (mid - WIDTH * 0.5).round();
-    let mut y = (area.y + area.h * 0.06).round();
+    let mut y = (area.y + area.h * 0.03).round();
     let centred = |out: &mut DrawList, s: &str, y: f32, mult: u32, c: Color| out.shadowed_text(font, s, (mid - font.width(s, mult) * 0.5).round(), y.round(), mult, c);
-    let (line_h, big_h) = (font.height(theme::BODY) + 12.0, font.height(3));
+    let (line_h, big_h) = (font.height(theme::BODY) + 12.0, font.height(theme::TITLE));
+    // The pay lines sit two to a row, to leave room for the button on short screens.
+    let half = ((WIDTH - 8.0) * 0.5).round();
     let k = ease(t, 0.0, 0.3);
     centred(out, &r.title, y - (1.0 - k) * 30.0, theme::TITLE, fade(theme::GOLD, k));
-    y += font.height(theme::TITLE) + 8.0;
+    y += font.height(theme::TITLE) + 4.0;
     centred(out, &r.time, y, theme::BODY, fade(theme::INK, ease(t, 0.15, 0.25)));
-    y += line_h + 10.0;
+    y += line_h + 4.0;
     for (i, (name, v)) in r.lines.iter().enumerate() {
         let start = FIRST_S + i as f32 * LINE_GAP_S;
         let k = ease(t, start, 0.25);
+        let x = left + (i % 2) as f32 * (half + 8.0);
+        let ly = y + (i / 2) as f32 * line_h;
         if k > 0.0 {
             let slide = ((1.0 - k) * 60.0).round();
-            out.solid(Rect::new(left - slide, y - 4.0, WIDTH, line_h - 4.0), fade(theme::PANEL_DIM, k));
-            out.shadowed_text(font, name, left + 12.0 - slide, y, theme::BODY, fade(theme::INK, k));
+            out.solid(Rect::new(x - slide, ly - 4.0, half, line_h - 4.0), fade(theme::PANEL_DIM, k));
+            out.shadowed_text(font, name, x + 12.0 - slide, ly, theme::BODY, fade(theme::INK, k));
             let value = counted(*v, ease(t, start, COUNT_S));
             let color = if *v > 0 { theme::GREEN } else { theme::INK_DIM };
-            out.shadowed_text(font, &value, (left + WIDTH - 12.0 - font.width(&value, theme::BODY) - slide).round(), y, theme::BODY, fade(color, k));
+            out.shadowed_text(font, &value, (x + half - 12.0 - font.width(&value, theme::BODY) - slide).round(), ly, theme::BODY, fade(color, k));
         }
-        y += line_h;
     }
+    y += r.lines.len().div_ceil(2) as f32 * line_h;
     let total_at = FIRST_S + r.lines.len() as f32 * LINE_GAP_S + 0.2;
     let done = total_at + TOTAL_COUNT_S;
     let k = ease(t, total_at, 0.2);
-    y += 10.0;
+    y += 2.0;
     let total_y = y;
     let age = t - done;
     if r.total() > 0 && (0.0..BURST_S).contains(&age) {
@@ -135,14 +139,14 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     if k > 0.0 {
         // A short bounce as the count lands.
         let hop = if t > done && t < done + 0.3 { ((t - done) / 0.3 * std::f32::consts::PI).sin() * 12.0 } else { 0.0 };
-        centred(out, &format!("+{}", counted(r.total(), ease(t, total_at, TOTAL_COUNT_S))), y - hop, 3, fade(theme::GOLD, k));
+        centred(out, &format!("+{}", counted(r.total(), ease(t, total_at, TOTAL_COUNT_S))), y - hop, theme::TITLE, fade(theme::GOLD, k));
     }
-    y += big_h + 8.0;
+    y += big_h + 2.0;
     let before = r.purse - r.total();
     let purse = before as f64 + r.total() as f64 * ease(t, done, COUNT_S) as f64;
     centred(out, &format!("Money \u{a3}{}", purse.round() as i64), y, theme::BODY, fade(theme::INK, k));
     if let Some(xp) = &r.xp {
-        paint_xp(xp, t - done - COUNT_S - XP_DELAY_S, [mid, y + line_h + 18.0], font, out);
+        paint_xp(xp, t - done - COUNT_S - XP_DELAY_S, [mid, y + line_h + 2.0], font, out);
     }
 }
 
@@ -156,7 +160,7 @@ fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut Dra
     let left = (mid - WIDTH * 0.5).round();
     let slide = ((1.0 - k) * 40.0).round();
     let body_h = font.height(theme::BODY);
-    let panel_h = body_h * 2.0 + BAR_H + 30.0;
+    let panel_h = body_h * 2.0 + BAR_H + 26.0;
     let y = top + slide;
     out.solid(Rect::new(left, y, WIDTH, panel_h), fade(theme::PANEL_DIM, k));
     let fill = fill_ease((t - 0.2) / XP_FILL_S);
@@ -179,7 +183,8 @@ fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut Dra
     // A light band along the top edge, so the bar reads as a lit tube.
     out.solid(Rect::new(bar.x, bar.y, (bar.w * p.fraction()).round(), 4.0), fade([1.0, 1.0, 1.0, 0.25], k));
     let need = format!("{} / {} XP", p.into, p.need);
-    out.shadowed_text(font, &need, (mid - font.width(&need, theme::BODY) * 0.5).round(), (bar.y + BAR_H + 6.0).round(), theme::BODY, fade(theme::INK_DIM, k));
+    let need_y = (bar.y + BAR_H + 6.0).round();
+    out.shadowed_text(font, &need, left + 12.0, need_y, theme::BODY, fade(theme::INK_DIM, k));
     let Some(s) = since else { return };
     let gotten = ups.iter().filter(|&&u| t - 0.2 - fill_time(u) * XP_FILL_S >= 0.0).count() as i64;
     if s < RAYS_S {
@@ -195,11 +200,9 @@ fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut Dra
     let up_k = ease(s, 0.0, 0.2);
     let text = if gotten > 1 { format!("Level up x{gotten}!") } else { "Level up!".to_string() };
     let hop = if s < POP_S { (s / POP_S * std::f32::consts::PI).sin() * 12.0 } else { 0.0 };
-    let ty = y + panel_h + 10.0;
-    out.shadowed_text(font, &text, (mid - font.width(&text, 3) * 0.5).round(), (ty - hop).round(), 3, fade(theme::GOLD, up_k));
     let points = crate::world_systems::run::game::points_text(gotten * xp.points_per_level);
-    let sub = format!("+{points} to spend");
-    out.shadowed_text(font, &sub, (mid - font.width(&sub, theme::BODY) * 0.5).round(), (ty + font.height(3) + 4.0).round(), theme::BODY, fade(theme::INK, up_k));
+    let text = format!("{text}  +{points}");
+    out.shadowed_text(font, &text, (left + WIDTH - 12.0 - font.width(&text, theme::BODY)).round(), (need_y - hop).round(), theme::BODY, fade(theme::GOLD, up_k));
 }
 
 #[cfg(test)]

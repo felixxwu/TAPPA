@@ -528,3 +528,26 @@ fn a_second_copy_of_a_card_closes_the_gap_again() {
     let step = |x: &(game::convergence::Figures, f64), y: &(game::convergence::Figures, f64)| (y.0.w_per_kg - x.0.w_per_kg).abs() + (y.0.grip - x.0.grip).abs() + (y.0.brake_per_kg - x.0.brake_per_kg).abs() + (y.1 - x.1).abs();
     assert!(step(&b, &c) > 0.5 * step(&a, &b), "the second copy is a real step, not a few percent of the first");
 }
+
+#[test]
+fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    let mut run = Run::new(1, &car, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.k = 2;
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Roadmap;
+    let m = g.run_page().unwrap().roadmap.expect("the roadmap is painted");
+    assert_eq!((m.done, m.stages), (2, g.systems.run.as_ref().unwrap().params.stages));
+    assert_eq!(keys(&g), vec!["go".to_string()]);
+    let left = g.systems.run.as_ref().unwrap().countdown_s;
+    for _ in 0..5 {
+        g.tick(&TickInput::default());
+    }
+    assert_eq!(g.systems.run.as_ref().unwrap().countdown_s, left, "no countdown behind the roadmap");
+    g.run_key("go");
+    assert_eq!(g.systems.run_screen, Screen::Stage);
+    g.tick(&TickInput::default());
+    assert!(g.systems.run.as_ref().unwrap().countdown_s < left);
+}

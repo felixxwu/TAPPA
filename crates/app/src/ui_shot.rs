@@ -19,8 +19,8 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 18] = [
-    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "skills", "teleport", "teleport_zoom",
+const PAGES: [&str; 19] = [
+    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "roadmap", "skills", "teleport", "teleport_zoom",
     "settings_display", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
 ];
 const MONEY: i64 = 3000;
@@ -95,6 +95,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "pause_photo" => pause(tree, "Photo Mode"),
         "pause_settings" => pause(tree, "Settings"),
         "settings_list" => settings::build(tree, SettingsPage::List, &SettingsModel::default()),
+        "roadmap" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 3")], roadmap: Some(sample_roadmap()), ..Default::default() }, None),
         "results" | "results_level_up" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }, None),
         "skills" => {
             let root = game::pages::skills::default_build(tree);
@@ -197,6 +198,9 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             let t = if name == "results" { 2.7 } else { 5.2 };
             game::pages::results::paint(&sample_results(), t, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
         }
+        if name == "roadmap" {
+            game::pages::roadmap::paint(&sample_roadmap(), 2.0, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
+        }
         if name == "confirm" {
             let c = game::pages::confirm::build(&mut tree, &game::pages::confirm::wipe_progress(game::pages::settings::RESET_WARNING));
             tree.layout(c.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
@@ -265,4 +269,8 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
 fn sample_results() -> game::pages::results::Results {
     game::pages::results::Results { title: "Stage 3 cleared".into(), time: "Time 1:52.4   Target 1:58.0".into(), lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200,
         xp: Some(game::pages::results::XpGain { from: 2500, gained: 3000, curve: game::world_systems::run::levels::Curve { base: 3000.0, growth: 1.3 }, points_per_level: 1 }) }
+}
+
+fn sample_roadmap() -> game::pages::roadmap::Roadmap {
+    game::pages::roadmap::Roadmap { stages: 8, done: 2, retries: 3 }
 }
