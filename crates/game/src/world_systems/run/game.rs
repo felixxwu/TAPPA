@@ -541,6 +541,7 @@ impl Game {
         let mut stats = self.run_stats();
         stats.runs += 1;
         self.save_stats(&stats);
+        self.systems.run_warn = None;
         fitting::switch_to(self, id);
         self.run_strip_parts();
         self.respawn_mend();
@@ -858,6 +859,16 @@ impl Game {
                         }
                     })
                     .collect();
+                if let Some(k) = &self.systems.run_warn {
+                    let (label, _) = fitting::part_label(&self.catalogue, k);
+                    page.confirm = Some(crate::pages::confirm::ConfirmSpec {
+                        title: "Radiator damaged".into(),
+                        body: "Are you sure you don't want to repair? With a damaged radiator the engine may overheat before the end of the next stage.".into(),
+                        actions: vec![crate::pages::confirm::Action::new("Repair", "run:repair"), crate::pages::confirm::Action::new(&format!("Take {label}"), "run:take"), crate::pages::confirm::Action::new("Back", "run:cancel")],
+                        default_index: 0,
+                        back_index: 2,
+                    });
+                }
             }
             Screen::Failed => {
                 let run = self.systems.run.as_ref()?;
@@ -921,6 +932,24 @@ impl Game {
             }
             (Screen::Roadmap, "go") => self.run_goto(Screen::Stage),
             (Screen::Cleared, "continue") => self.run_continue(),
+            (Screen::Draft, "run:repair") => {
+                self.systems.run_warn = None;
+                self.run_pick(REPAIR);
+            }
+            (Screen::Draft, "run:take") => {
+                if let Some(k) = self.systems.run_warn.take() {
+                    self.run_pick(&k);
+                }
+            }
+            (Screen::Draft, "run:cancel") => {
+                self.systems.run_warn = None;
+                self.run_bump();
+            }
+            // With the radiator broken, a card over Repair asks first: the engine may cook before the next finish.
+            (Screen::Draft, k) if k != REPAIR && self.car.damage.cooling_broken && self.systems.run.as_ref().is_some_and(|r| r.offer.iter().any(|o| o == k)) => {
+                self.systems.run_warn = Some(k.to_string());
+                self.run_bump();
+            }
             (Screen::Draft, k) => self.run_pick(k),
             (Screen::Failed, "retry") => self.run_retry(),
             (Screen::Failed, "give_up") => self.run_give_up(),

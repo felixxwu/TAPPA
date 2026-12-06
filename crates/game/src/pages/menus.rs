@@ -296,6 +296,7 @@ impl Menus {
             "use_cloud" => Cmd::UseCloud,
             "keep_local" => Cmd::KeepLocal,
             "delete_yes" => Cmd::StartDelete,
+            k if k.starts_with("run:") => return vec![Effect::RunKey(k.into())],
             _ => return vec![],
         };
         self.account.cmds.push(cmd);
@@ -428,6 +429,9 @@ impl Menus {
         self.pause.in_settings = false;
         self.popup = None;
         self.settings_from_run = false;
+        if let Some(spec) = page.confirm.clone() {
+            self.popup = Some((Page::new(0), spec));
+        }
         self.run_page = Some(page);
         if let (Some(i), Some(p)) = (keep, self.run_page.as_mut()) {
             p.selected = i.min(p.entries.len().saturating_sub(1));

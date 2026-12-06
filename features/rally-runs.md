@@ -50,6 +50,8 @@ The stage-cleared screen is not a card page: `pages/results.rs` paints the pay c
 
 **No repeated starts.** `run_place_stage` only takes a stage whose start is new for the run (`Run::is_new_start`): no earlier stage started within `SAME_START_M` of it heading the same way (within 90°). The same spot facing the other way is a different start. `Run::starts` holds them; a retry drives the same stage and adds none. Test: `a_start_is_spent_once_per_direction`.
 
+**Broken-radiator warning on the draft.** With `damage.cooling_broken` set, picking any card but Repair doesn't take it at once: `run_key` holds it in `systems.run_warn` and the Draft page carries a `confirm` popup ("Radiator damaged": Repair / Take <card> / Back). `Menus::open_run` opens it, and `popup_key` sends its `run:*` keys back as run keys (`run:repair`, `run:take`, `run:cancel`). Test: `a_card_over_repair_with_the_radiator_broken_asks_first`.
+
 **Roadmap before each stage** (`Screen::Roadmap`, `pages/roadmap.rs`). `run_start` and `run_next_stage` build the stage and open the roadmap instead of starting at once: a full-screen grid three wide with the stages as numbered stops, from the top left snaking down row by row (`roadmap::cell`), joined by a road that draws in green up to the current stop. Cleared stops are green, the next one gold and pulsing, the last one flagged. `tick_run` holds the countdown while it is up; its one button ("Start stage n", key `go`) goes to `Screen::Stage`. A retry skips it. The shell times it (`roadmap_t`) like the results screen. UI shot: `viewer --ui-shot=roadmap`. Test: `the_roadmap_holds_the_countdown_until_the_stage_is_started`.
 
 ## Weather

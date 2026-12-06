@@ -552,3 +552,24 @@ fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
     g.tick(&TickInput::default());
     assert!(g.systems.run.as_ref().unwrap().countdown_s < left);
 }
+
+#[test]
+fn a_card_over_repair_with_the_radiator_broken_asks_first() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    cleared_run(&mut g, &car);
+    g.run_key("continue");
+    let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
+    g.car.damage.cooling_broken = true;
+    g.run_key(&card);
+    assert_eq!(g.systems.run_screen, Screen::Draft, "nothing is taken yet");
+    let spec = g.run_page().unwrap().confirm.expect("the warning is up");
+    assert!(spec.actions.iter().any(|a| a.key == "run:repair"));
+    g.run_key("run:cancel");
+    assert!(g.run_page().unwrap().confirm.is_none(), "back to the draft");
+    g.run_key(&card);
+    g.run_key("run:take");
+    assert_ne!(g.systems.run_screen, Screen::Draft, "the card was taken");
+    assert!(g.run_page().map_or(true, |p| p.confirm.is_none()));
+}

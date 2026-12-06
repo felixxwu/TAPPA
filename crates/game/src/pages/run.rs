@@ -18,6 +18,8 @@ pub struct RunPage {
     pub back_key: Option<String>,
     /// Set on the stage-cleared screen, which is painted by `results::paint` over a lone button instead of cards.
     pub results: Option<super::results::Results>,
+    /// A popup over the page (the draft's broken-radiator warning); its keys come back as run keys.
+    pub confirm: Option<super::confirm::ConfirmSpec>,
     /// Set on the roadmap before a stage, painted by `roadmap::paint` over a lone button.
     pub roadmap: Option<super::roadmap::Roadmap>,
     /// Set on the skill tree, which is a panning map (`skills::build`) instead of cards.
