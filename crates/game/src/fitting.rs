@@ -122,9 +122,13 @@ fn axis_card(cat: &Catalogue, base: &Config, part: &Value) -> Option<(Axis, Stri
     let b = boost(cat, id_of(part))?;
     let axis = Axis::parse(b.get("axis").and_then(C::as_str)?)?;
     let gain = b.get("scaled_subfields").and_then(C::as_list).and_then(|l| l.first()).and_then(C::as_str).unwrap_or("").to_string();
+    // Each copy taken closes the gap again; the skill-tree level (the level less the extra copies) makes each closing bigger.
+    // A part with no `copies` (free roam) counts each level as a copy.
     let level = part.get("level").and_then(Value::as_f64).unwrap_or(0.0).max(0.0);
-    let share = (base.f64("run_card_close") * (1.0 + level * base.f64("boost_level_magnitude_step"))).min(base.f64("run_close_max"));
-    Some((axis, gain, share))
+    let copies = part.get("copies").and_then(Value::as_f64).unwrap_or(level + 1.0).max(1.0);
+    let skill = (level - (copies - 1.0)).max(0.0);
+    let share = (base.f64("run_card_close") * (1.0 + skill * base.f64("boost_level_magnitude_step"))).min(base.f64("run_close_max"));
+    Some((axis, gain, convergence::repeated(share, copies as u32)))
 }
 
 /// The gap-closing half of fielding: the car's own development (`owned.develop`, stages cleared this run), then each
@@ -333,8 +337,8 @@ pub fn got_part(game: &mut Game, id: &str) {
     toggle(game, last);
 }
 
-/// `owned` with part `id` switched on at `level`, in place of any copy it had; a tyre or drive kit switches off the others of its kind.
-pub fn with_part(owned: &Value, id: &str, level: f64) -> Value {
+/// `owned` with part `id` switched on at `level` as its `copies`th copy, in place of any it had; a tyre or drive kit switches off the others of its kind.
+pub fn with_part(owned: &Value, id: &str, level: f64, copies: i64) -> Value {
     let kind = |p: &str| p.split_once(':').map(|(k, _)| k.to_string());
     let mut out = without_part(owned, id);
     if let Some(parts) = out["parts"].as_array_mut() {
@@ -343,7 +347,7 @@ pub fn with_part(owned: &Value, id: &str, level: f64) -> Value {
                 p["on"] = json!(false);
             }
         }
-        parts.push(json!({"kind": "part", "id": id, "level": level, "on": true}));
+        parts.push(json!({"kind": "part", "id": id, "level": level, "copies": copies, "on": true}));
     }
     out
 }

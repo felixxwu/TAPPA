@@ -514,3 +514,17 @@ fn the_ghost_is_at_least_as_quick_on_paper_as_every_car_of_its_class() {
         assert!(ghost.power_w / ghost.mass_kg >= own.power_w / own.mass_kg - 1e-6 && ghost.grip >= own.grip - 1e-9, "built from the class ceiling, not one car");
     }
 }
+
+#[test]
+fn a_second_copy_of_a_card_closes_the_gap_again() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    let axis = |id: &str| g.catalogue.parts.get("boosts").and_then(config::Value::as_list).and_then(|l| config::Catalogue::by_id(l, id)).and_then(|b| b.get("axis")).is_some();
+    let Some(part) = game::fitting::parts_for(&g.catalogue, &car).iter().filter_map(|p| p["id"].as_str().map(String::from)).find(|id| axis(id)) else { return };
+    let mass = |o: &Value| game::fitting::field(&g.catalogue, &g.authored, &g.config, o).map(|f| (game::convergence::fielded(&f.cfg), f.cfg.f64("nitrous_boost_gain"))).unwrap();
+    let bare = game::fitting::without_part(&g.profile.owned, &part);
+    let (a, b, c) = (mass(&bare), mass(&game::fitting::with_part(&bare, &part, 0.0, 1)), mass(&game::fitting::with_part(&bare, &part, 1.0, 2)));
+    let step = |x: &(game::convergence::Figures, f64), y: &(game::convergence::Figures, f64)| (y.0.w_per_kg - x.0.w_per_kg).abs() + (y.0.grip - x.0.grip).abs() + (y.0.brake_per_kg - x.0.brake_per_kg).abs() + (y.1 - x.1).abs();
+    assert!(step(&b, &c) > 0.5 * step(&a, &b), "the second copy is a real step, not a few percent of the first");
+}

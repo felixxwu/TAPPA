@@ -257,7 +257,7 @@ impl Game {
                             None => 0,
                         };
                         let owned = &self.profile.owned;
-                        let gives = self.part_change(id, &fitting::without_part(owned, id), &fitting::with_part(owned, id, level as f64));
+                        let gives = self.part_change(id, &fitting::without_part(owned, id), &fitting::with_part(owned, id, level as f64, level + 1));
                         let mut e = Entry::new(&format!("part:{id}"), &label).icon(&fitting::part_icon(&self.catalogue, id)).desc(&gives);
                         e.extra = match self.roam_part(id) {
                             None => "Off".into(),

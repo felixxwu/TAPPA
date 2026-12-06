@@ -18,8 +18,11 @@ fn owned(id: &str, k: usize, cards: bool) -> serde_json::Value {
     let mut parts: Vec<serde_json::Value> = Vec::new();
     for card in DRAFT.iter().take(if cards { k } else { 0 }) {
         match parts.iter_mut().find(|p| p["id"] == *card) {
-            Some(p) => p["level"] = json!(p["level"].as_f64().unwrap() + 1.0),
-            None => parts.push(json!({"kind": "part", "id": card, "level": 0.0, "on": true})),
+            Some(p) => {
+                p["level"] = json!(p["level"].as_f64().unwrap() + 1.0);
+                p["copies"] = json!(p["copies"].as_i64().unwrap() + 1);
+            }
+            None => parts.push(json!({"kind": "part", "id": card, "level": 0.0, "copies": 1, "on": true})),
         }
     }
     json!({"model_id": id, "tuning": {}, "parts": parts, "develop": k})
@@ -67,7 +70,7 @@ fn main() {
         ids.sort();
         for (_, id) in &ids {
             let bare = owned(id, 0, false);
-            let lines: Vec<String> = fitting::parts_for(&cat, id).iter().filter_map(|p| p["id"].as_str()).filter(|k| !k.contains(':')).map(|k| format!("{k}: {}", fitting::change_line(&cat, &cfg, &cfg, &bare, &fitting::with_part(&bare, k, 0.0)))).collect();
+            let lines: Vec<String> = fitting::parts_for(&cat, id).iter().filter_map(|p| p["id"].as_str()).filter(|k| !k.contains(':')).map(|k| format!("{k}: {}", fitting::change_line(&cat, &cfg, &cfg, &bare, &fitting::with_part(&bare, k, 0.0, 1)))).collect();
             println!("\n  {id} first-card lines: {}", lines.join(" | "));
         }
         println!("\nclass {class}  ghost margin per stage (+ ahead), typical draft | develop only");

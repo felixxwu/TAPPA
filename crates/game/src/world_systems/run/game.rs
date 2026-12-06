@@ -354,7 +354,7 @@ impl Game {
                 let at = self.run_part_level(&k);
                 let nodes = (1..=self.level_max())
                     .map(|n| {
-                        let gives = self.part_change(&k, &fitting::without_part(&self.profile.owned, &k), &fitting::with_part(&self.profile.owned, &k, n as f64));
+                        let gives = self.part_change(&k, &fitting::without_part(&self.profile.owned, &k), &fitting::with_part(&self.profile.owned, &k, n as f64, 1));
                         let desc = if gives.is_empty() { format!("{blurb}: every card starts at level {n}") } else { format!("Every card starts at level {n}: {gives}") };
                         SkillNode { key: format!("level:{k}:{n}"), title: format!("{label} {n}"), desc, icon: icon.clone(), state: state(at >= n, at == n - 1) }
                     })
@@ -830,7 +830,7 @@ impl Game {
                             let (label, _) = fitting::part_label(&self.catalogue, k);
                             let at = run.held(k) + self.run_part_level(k);
                             let owned = &self.profile.owned;
-                            let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&self.part_change(k, owned, &fitting::with_part(owned, k, at as f64)));
+                            let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&self.part_change(k, owned, &fitting::with_part(owned, k, at as f64, run.held(k) + 1)));
                             if at > 0 {
                                 e.extra = format!("Level {} -> {}", at, at + 1);
                             }
@@ -986,12 +986,14 @@ impl Game {
         match at {
             Some(i) => {
                 self.profile.owned["parts"][i]["level"] = json!(level);
+                self.profile.owned["parts"][i]["copies"] = json!(held);
                 fitting::apply(self);
             }
             None => {
                 fitting::got_part(self, id);
                 if let Some(p) = self.profile.owned["parts"].as_array_mut().and_then(|a| a.iter_mut().find(|p| p["id"] == id)) {
                     p["level"] = json!(level);
+                    p["copies"] = json!(held);
                 }
                 fitting::apply(self);
             }
