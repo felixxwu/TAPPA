@@ -46,6 +46,10 @@ pub struct WorldSystems {
     pub run_screen: run::game::Screen,
     /// A card picked on the draft with the radiator broken, held while the player confirms it over Repair.
     pub run_warn: Option<String>,
+    /// The class picked on the class screen, whose cars the car pick lists.
+    pub run_class: i64,
+    /// The car a won run just gifted (the next class's cheapest), for the gift screen.
+    pub run_gift: Option<String>,
     /// Bumped whenever the run's screen changes; the shell shows the new page.
     pub run_rev: u64,
     /// When set, every run and menu backdrop is drawn from this seed, so tests and replays repeat.
@@ -91,6 +95,8 @@ impl WorldSystems {
             run: None,
             run_screen: Default::default(),
             run_warn: None,
+            run_class: 1,
+            run_gift: None,
             run_rev: 0,
             run_seed: None,
             can_quit: false,

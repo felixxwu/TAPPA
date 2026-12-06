@@ -40,7 +40,7 @@ fn the_main_screen_leads_to_the_car_pick_shop_and_stats_and_back() {
     let Some(mut g) = game() else { return };
     g.run_menu_boot();
     assert_eq!(g.systems.run_screen, Screen::Main);
-    for (key, screen) in [("start", Screen::Cars), ("shop", Screen::Shop), ("stats", Screen::Stats)] {
+    for (key, screen) in [("start", Screen::Classes), ("shop", Screen::Shop), ("stats", Screen::Stats)] {
         assert!(keys(&g).contains(&key.to_string()));
         g.run_key(key);
         assert_eq!(g.systems.run_screen, screen);
@@ -56,7 +56,9 @@ fn the_car_pick_lists_exactly_the_owned_cars_and_the_shop_marks_them_owned() {
     g.profile.cars = vec![json!(all[0])];
     g.run_menu_boot();
     g.run_key("start");
+    g.run_key(&format!("class:{}", g.car_class(&all[0])));
     assert_eq!(keys(&g), vec![format!("car:{}", all[0])]);
+    g.run_key("back");
     g.run_key("back");
     g.run_key("shop");
     let shop = keys(&g);
@@ -591,4 +593,68 @@ fn a_coin_picked_up_shows_what_it_pays() {
     g.tick(&TickInput::default());
     assert_eq!(g.systems.run.as_ref().unwrap().coins_got, 1);
     assert_eq!(g.systems.stunts.message(), Some(format!("Coin +\u{a3}{pays}").as_str()));
+}
+
+/// A profile with one car of the lowest class, and none of the others.
+fn class_one_player(g: &mut Game) -> (Vec<i64>, String) {
+    let classes = g.all_classes();
+    let low = g.catalogue_ids().into_iter().find(|id| g.car_class(id) == classes[0]).unwrap();
+    g.profile.cars = vec![json!(low.clone())];
+    g.profile.set_setting("run_class_unlocked", json!(classes[0]), 0.0);
+    (classes, low)
+}
+
+#[test]
+fn a_new_player_can_only_pick_and_buy_in_the_open_class() {
+    let Some(mut g) = game() else { return };
+    let (classes, low) = class_one_player(&mut g);
+    if classes.len() < 2 {
+        return;
+    }
+    g.profile.money = i64::MAX / 4;
+    g.run_menu_boot();
+    g.run_key("start");
+    let page = g.run_page().unwrap();
+    let locked: Vec<bool> = page.entries.iter().map(|e| e.greyed).collect();
+    assert_eq!(locked.len(), classes.len(), "every class is listed");
+    assert!(!locked[0] && locked[1..].iter().all(|&l| l), "only the first is open");
+    g.run_key(&format!("class:{}", classes[1]));
+    assert_eq!(g.systems.run_screen, Screen::Classes, "a locked class can't be entered");
+    g.run_key(&format!("class:{}", classes[0]));
+    assert_eq!(keys(&g), vec![format!("car:{low}")]);
+    g.run_key("back");
+    g.run_key("back");
+    g.run_key("shop");
+    let higher = g.catalogue_ids().into_iter().find(|id| g.car_class(id) == classes[1]).unwrap();
+    g.run_key(&format!("buy:{higher}"));
+    assert!(!g.profile.cars.contains(&json!(higher)), "no buying in a locked class");
+}
+
+#[test]
+fn winning_a_run_opens_the_next_class_and_gifts_its_cheapest_car() {
+    let Some(mut g) = game() else { return };
+    let (classes, low) = class_one_player(&mut g);
+    if classes.len() < 2 {
+        return;
+    }
+    game::fitting::switch_to(&mut g, &low);
+    let mut run = Run::new(classes[0], &low, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.k = run.params.stages - 1;
+    run.phase = Phase::Cleared;
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Cleared;
+    g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::Victory);
+    assert!(g.run_classes().contains(&classes[1]), "the next class is open");
+    let gift = g.systems.run_gift.clone().expect("a car is gifted");
+    assert_eq!(g.car_class(&gift), classes[1]);
+    let cheapest = g.catalogue_ids().into_iter().filter(|id| g.car_class(id) == classes[1]).map(|id| g.car_price(&id)).min().unwrap();
+    assert_eq!(g.car_price(&gift), cheapest, "the class's cheapest car");
+    assert!(g.profile.cars.contains(&json!(gift)));
+    g.run_key("gift");
+    assert_eq!(g.systems.run_screen, Screen::Gift);
+    assert_eq!(g.run_page().unwrap().gift.map(|x| x.car), Some(gift));
+    g.run_key("menu");
+    assert_eq!(g.systems.run_screen, Screen::Main);
 }

@@ -31,7 +31,8 @@ fn vs(v: VIn) -> VOut {
     let ndc = vec2<f32>(p.x / screen.size.x * 2.0 - 1.0, 1.0 - p.y / screen.size.y * 2.0);
     // mode 0 glyph, 1 solid fill (uv.x == -1), 2 the image (uv.x <= -2, uv.y texels per pixel from texel uv.zw), 3 the portrait (uv.x <= -3) and 4 a car preview cell (uv.x <= -4), whose texels are read at the quad's own pixels (a cell's start x is uv.y).
     let mode = select(select(select(select(0.0, 1.0, v.uv.x < 0.0), 2.0, v.uv.x <= -2.0), 3.0, v.uv.x <= -3.0), 4.0, v.uv.x <= -4.0);
-    let scale = select(1.0, v.uv.y, mode == 2.0);
+    // A preview cell may be shown larger: uv.z texels per pixel (0 means 1).
+    let scale = select(select(1.0, v.uv.y, mode == 2.0), select(1.0, v.uv.z, v.uv.z > 0.0), mode > 3.5);
     // The image starts at texel uv.zw (zero for the minimap); a preview cell at x = uv.y.
     let own = corner * v.rect.zw * scale + select(vec2<f32>(0.0), vec2<f32>(v.uv.y, 0.0), mode > 3.5) + select(vec2<f32>(0.0), v.uv.zw, mode == 2.0);
     return VOut(vec4<f32>(ndc, 0.0, 1.0), select(v.uv.xy + corner * v.uv.zw, own, mode > 1.5), v.color, mode);

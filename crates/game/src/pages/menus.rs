@@ -445,6 +445,10 @@ impl Menus {
         self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.results.as_ref())
     }
 
+    pub fn gift(&self) -> Option<&super::gift::Gift> {
+        self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.gift.as_ref())
+    }
+
     pub fn roadmap(&self) -> Option<&super::roadmap::Roadmap> {
         self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.roadmap.as_ref())
     }

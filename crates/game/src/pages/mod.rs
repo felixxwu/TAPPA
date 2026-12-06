@@ -8,6 +8,7 @@ pub mod flow;
 pub mod loading;
 pub mod menus;
 pub mod pause;
+pub mod gift;
 pub mod results;
 pub mod roadmap;
 pub mod run;

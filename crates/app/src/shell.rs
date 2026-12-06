@@ -90,6 +90,7 @@ pub struct Shell {
     /// Seconds the stage-cleared picture has been up.
     results_t: f32,
     roadmap_t: f32,
+    gift_t: f32,
     /// The UI image slot holds the teleport map's level picture, not the minimap.
     level_shown: bool,
 }
@@ -325,7 +326,7 @@ impl Shell {
         let font = load_font(assets).await?;
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, level_shown: false })
+        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, level_shown: false })
     }
 
     /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
@@ -959,6 +960,13 @@ impl Shell {
                     game::pages::results::paint(r, self.results_t, area, &self.font, &mut self.list);
                 }
                 None => self.results_t = 0.0,
+            }
+            match self.menus.gift() {
+                Some(m) => {
+                    self.gift_t += dt;
+                    game::pages::gift::paint(m, self.gift_t, area, &self.font, &mut self.list);
+                }
+                None => self.gift_t = 0.0,
             }
             match self.menus.roadmap() {
                 Some(m) => {

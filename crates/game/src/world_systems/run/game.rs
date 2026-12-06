@@ -22,6 +22,8 @@ pub(crate) const LEVELS_KEY: &str = "run_part_levels";
 /// Profile settings: the XP earned in all (the player's level follows from it) and the skill points not yet spent.
 pub(crate) const XP_KEY: &str = "run_xp";
 pub(crate) const POINTS_KEY: &str = "run_skill_points";
+/// Profile setting: the highest class unlocked by winning a run of the class below (class 1 is always open).
+pub(crate) const CLASS_KEY: &str = "run_class_unlocked";
 /// Parts taken out of the catalogue and the card that replaced each, for old saves.
 const MERGED_PARTS: [(&str, &str); 2] = [("big_turbo", "turbo"), ("abs", "brakes")];
 /// Tries at finding a start whose roads allow a route of the asked length.
@@ -45,6 +47,8 @@ const SEED_MIX: u64 = 0x9E37_79B9_7F4A_7C15;
 pub enum Screen {
     #[default]
     Main,
+    /// Pick the class a new run is entered in: open classes, and the locked ones greyed.
+    Classes,
     Cars,
     Shop,
     Skills,
@@ -59,6 +63,8 @@ pub enum Screen {
     Failed,
     Over,
     Victory,
+    /// A won run unlocked the next class and gifted its cheapest car: the car spins on show.
+    Gift,
     /// Free roam is on and the car is being driven: no screen.
     Roam,
     RoamCars,
@@ -429,7 +435,7 @@ impl Game {
         config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("class")).and_then(Cv::as_i64).unwrap_or(1)
     }
 
-    pub(crate) fn car_price(&self, id: &str) -> i64 {
+    pub fn car_price(&self, id: &str) -> i64 {
         config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("price")).and_then(Cv::as_i64).unwrap_or(0)
     }
 
@@ -442,16 +448,51 @@ impl Game {
     }
 
     /// Every catalogue car id with its class, in catalogue order.
-    pub(crate) fn catalogue_ids(&self) -> Vec<String> {
+    pub fn catalogue_ids(&self) -> Vec<String> {
         self.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(Cv::as_str).map(String::from)).collect()
     }
 
-    /// The classes the player can enter: those with an owned car.
-    pub fn run_classes(&self) -> Vec<i64> {
-        let mut c: Vec<i64> = self.owned_ids().iter().map(|id| self.car_class(id)).collect();
+    /// Every class in the catalogue, lowest first.
+    pub fn all_classes(&self) -> Vec<i64> {
+        let mut c: Vec<i64> = self.catalogue.cars.iter().map(crate::convergence::class_of).collect();
         c.sort_unstable();
         c.dedup();
         c
+    }
+
+    /// The highest class open: class 1, one won run up for each, and never below a class the player already owns a car in
+    /// (saves from before classes were locked).
+    pub fn class_unlocked(&self) -> i64 {
+        let owned = self.owned_ids().iter().map(|id| self.car_class(id)).max().unwrap_or(1);
+        self.profile.get_setting(CLASS_KEY).and_then(Value::as_i64).unwrap_or(1).max(owned).max(1)
+    }
+
+    /// The classes the player can enter: every one up to the highest unlocked.
+    pub fn run_classes(&self) -> Vec<i64> {
+        let top = self.class_unlocked();
+        self.all_classes().into_iter().filter(|&c| c <= top).collect()
+    }
+
+    /// Class `class`'s cheapest car.
+    fn cheapest_in(&self, class: i64) -> Option<String> {
+        let mut ids: Vec<String> = self.catalogue_ids().into_iter().filter(|id| self.car_class(id) == class).collect();
+        ids.sort_by_key(|id| self.car_price(id));
+        ids.into_iter().next()
+    }
+
+    /// A won run of the highest open class opens the next and gives its cheapest car (if not already owned).
+    fn run_unlock_next(&mut self, class: i64) {
+        let Some(next) = self.all_classes().into_iter().find(|&c| c > class) else { return };
+        if next <= self.class_unlocked() {
+            return;
+        }
+        self.profile.set_setting(CLASS_KEY, json!(next), 0.0);
+        if let Some(id) = self.cheapest_in(next) {
+            if !self.owned_ids().contains(&id) {
+                self.profile.cars.push(json!(id));
+            }
+            self.systems.run_gift = Some(id);
+        }
     }
 
     /// The level's rally start and finish points: where stages may begin.
@@ -789,10 +830,35 @@ impl Game {
                     page.entries.push(Entry::new("quit_game", "Quit game").icon("quit"));
                 }
             }
+            Screen::Classes => {
+                page.title = "Pick a class".into();
+                page.header = vec!["Win a run to open the next class".into()];
+                let top = self.class_unlocked();
+                page.entries = self
+                    .all_classes()
+                    .into_iter()
+                    .map(|c| {
+                        let mut e = Entry::new(&format!("class:{c}"), &format!("Class {c}")).icon("new_run");
+                        if let Some(id) = self.cheapest_in(c) {
+                            e = e.car(&id);
+                        }
+                        if c > top {
+                            e.greyed = true;
+                            e.extra = "Locked".into();
+                            e = e.desc(&format!("Win a class {} run to open it", c - 1));
+                        } else {
+                            let n = owned.iter().filter(|id| self.car_class(id) == c).count();
+                            e = e.desc(&format!("{n} car{} of yours", if n == 1 { "" } else { "s" }));
+                        }
+                        e
+                    })
+                    .collect();
+                page.back_key = Some("back".into());
+            }
             Screen::Cars => {
-                page.title = "Pick a car".into();
-                page.header = vec!["A run is entered in your car's class".into()];
-                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).sub(&format!("Class {}", self.car_class(id))).car(id)).collect();
+                page.title = format!("Class {}: pick a car", self.systems.run_class);
+                page.header = vec!["Buy more in the car shop".into()];
+                page.entries = owned.iter().filter(|id| self.car_class(id) == self.systems.run_class).map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).sub(&format!("Class {}", self.car_class(id))).car(id)).collect();
                 page.back_key = Some("back".into());
             }
             Screen::Shop => {
@@ -806,8 +872,9 @@ impl Game {
                         let price = self.car_price(id);
                         let mine = owned.contains(id);
                         let mut e = Entry::new(&format!("buy:{id}"), &self.car_name(id)).sub(&format!("Class {}", self.car_class(id))).car(id);
-                        e.extra = if mine { "Owned".into() } else { money(price) };
-                        e.greyed = !mine && price > self.profile.money;
+                        let locked = self.car_class(id) > self.class_unlocked();
+                        e.extra = if mine { "Owned".into() } else if locked { "Class locked".into() } else { money(price) };
+                        e.greyed = !mine && (locked || price > self.profile.money);
                         e
                     })
                     .collect();
@@ -894,6 +961,14 @@ impl Game {
                     _ => "All stages cleared",
                 };
                 page.header = vec![why.to_string(), format!("Stages cleared {} of {}", run.k + won as usize, run.params.stages), format!("Earned {}", money(run.earned)), format!("Money {}", money(self.profile.money))];
+                page.entries = match self.systems.run_gift.as_ref().filter(|_| won) {
+                    Some(_) => vec![Entry::new("gift", "Claim your prize").icon("car")],
+                    None => vec![Entry::new("menu", "Main menu").icon("car")],
+                };
+            }
+            Screen::Gift => {
+                let id = self.systems.run_gift.as_ref()?;
+                page.gift = Some(crate::pages::gift::Gift { class: self.car_class(id), car: id.clone(), name: self.car_name(id) });
                 page.entries = vec![Entry::new("menu", "Main menu").icon("car")];
             }
         }
@@ -907,19 +982,27 @@ impl Game {
         }
         match (self.systems.run_screen, key) {
             (Screen::Main, "roam") => self.roam_start(),
-            (Screen::Main, "start") => self.run_goto(Screen::Cars),
+            (Screen::Main, "start") => self.run_goto(Screen::Classes),
+            (Screen::Classes, "back") => self.run_goto(Screen::Main),
+            (Screen::Cars, "back") => self.run_goto(Screen::Classes),
+            (Screen::Classes, k) => {
+                if let Some(c) = k.strip_prefix("class:").and_then(|c| c.parse::<i64>().ok()).filter(|&c| c <= self.class_unlocked()) {
+                    self.systems.run_class = c;
+                    self.run_goto(Screen::Cars);
+                }
+            }
             (Screen::Main, "shop") => self.run_goto(Screen::Shop),
             (Screen::Main, "stats") => self.run_goto(Screen::Stats),
             (Screen::Main, "skills") => self.run_goto(Screen::Skills),
             (Screen::Main, "quit_game") => self.systems.quit = self.systems.can_quit,
-            (Screen::Cars | Screen::Shop | Screen::Skills | Screen::Stats, "back") => self.run_goto(Screen::Main),
+            (Screen::Shop | Screen::Skills | Screen::Stats, "back") => self.run_goto(Screen::Main),
             (Screen::Skills, k) => {
                 let k = k.to_string();
                 self.run_skill_buy(&k);
                 self.run_bump();
             }
             (Screen::Cars, k) => {
-                if let Some(id) = k.strip_prefix("car:") {
+                if let Some(id) = k.strip_prefix("car:").filter(|id| self.car_class(id) == self.systems.run_class) {
                     let id = id.to_string();
                     self.run_start(&id);
                 }
@@ -927,7 +1010,7 @@ impl Game {
             (Screen::Shop, k) => {
                 if let Some(id) = k.strip_prefix("buy:") {
                     let price = self.car_price(id);
-                    if self.profile.money >= price && !self.owned_ids().iter().any(|o| o == id) {
+                    if self.profile.money >= price && self.car_class(id) <= self.class_unlocked() && !self.owned_ids().iter().any(|o| o == id) {
                         self.profile.money -= price;
                         self.profile.cars.push(json!(id));
                     }
@@ -957,7 +1040,9 @@ impl Game {
             (Screen::Draft, k) => self.run_pick(k),
             (Screen::Failed, "retry") => self.run_retry(),
             (Screen::Failed, "give_up") => self.run_give_up(),
-            (Screen::Over | Screen::Victory, "menu") => {
+            (Screen::Victory, "gift") if self.systems.run_gift.is_some() => self.run_goto(Screen::Gift),
+            (Screen::Over | Screen::Victory | Screen::Gift, "menu") => {
+                self.systems.run_gift = None;
                 self.run_restore_car();
                 self.run_go_main();
             }
@@ -1002,6 +1087,7 @@ impl Game {
             Phase::Victory => {
                 self.profile.money += run.victory_bonus;
                 self.run_finish_stats(&run, true);
+                self.run_unlock_next(run.class);
                 self.systems.run_screen = Screen::Victory;
             }
             _ => self.systems.run_screen = Screen::Draft,

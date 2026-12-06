@@ -19,8 +19,8 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 19] = [
-    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "roadmap", "skills", "teleport", "teleport_zoom",
+const PAGES: [&str; 21] = [
+    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "roadmap", "gift", "classes", "skills", "teleport", "teleport_zoom",
     "settings_display", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
 ];
 const MONEY: i64 = 3000;
@@ -95,6 +95,15 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "pause_photo" => pause(tree, "Photo Mode"),
         "pause_settings" => pause(tree, "Settings"),
         "settings_list" => settings::build(tree, SettingsPage::List, &SettingsModel::default()),
+        "gift" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("menu", "Main menu")], gift: Some(sample_gift()), ..Default::default() }, None),
+        "classes" => {
+            let entry = |c: i64, open: bool| {
+                let mut e = game::pages::common::Entry::new(&format!("class:{c}"), &format!("Class {c}")).icon("new_run");
+                if open { e = e.desc("1 car of yours") } else { e.greyed = true; e.extra = "Locked".into(); e = e.desc(&format!("Win a class {} run to open it", c - 1)) }
+                e
+            };
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a class".into(), header: vec!["Win a run to open the next class".into()], entries: vec![entry(1, true), entry(2, true), entry(3, false), entry(4, false)], back_key: Some("back".into()), ..Default::default() }, None)
+        }
         "roadmap" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 3")], roadmap: Some(sample_roadmap()), ..Default::default() }, None),
         "results" | "results_level_up" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }, None),
         "skills" => {
@@ -149,6 +158,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
     let mut list = DrawList::default();
     let mut tree = Tree::new();
     let mut minimap_rgba = None;
+    let mut preview_strip: Option<render::CarPreview> = None;
     if name.starts_with("hud") {
         paint_hud(name, &font, &mut list);
         if name == "hud_yaw" {
@@ -198,6 +208,21 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             let t = if name == "results" { 2.7 } else { 5.2 };
             game::pages::results::paint(&sample_results(), t, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
         }
+        if name == "gift" {
+            // The car's own 3D picture, loaded into a preview strip as the game does.
+            let id = sample_gift().car;
+            let paths = crate::viewer::Paths { assets: assets.to_string(), levels: levels.to_string() };
+            let src = crate::viewer::load_car_source(&paths, &id).await?;
+            let mut strip = render::CarPreview::new(&gpu.device, ui::PREVIEW_CELLS as u32, ui::PREVIEW_PX as u32);
+            strip.add(&gpu.device, &gpu.queue, &id, &src)?;
+            list.preview_ready = strip.ids();
+            game::pages::gift::paint(&sample_gift(), 2.0, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
+            let c = config::Config::defaults();
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            strip.render(&gpu.queue, &mut enc, &list.preview_cells, 0.6, c.f64("card_carousel_car_preview_fov_deg") as f32, c.f64("card_carousel_car_preview_frame_margin") as f32);
+            gpu.queue.submit([enc.finish()]);
+            preview_strip = Some(strip);
+        }
         if name == "roadmap" {
             game::pages::roadmap::paint(&sample_roadmap(), 2.0, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
         }
@@ -223,6 +248,9 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
     let mut pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
     if let Some((rgba, d)) = &minimap_rgba {
         pass.set_image(&gpu.device, &gpu.queue, *d as u32, *d as u32, rgba);
+    }
+    if let Some(strip) = &preview_strip {
+        pass.set_preview(&gpu.device, strip.view());
     }
     pass.prepare(&gpu.device, &gpu.queue, &list.quads, FRAME);
     let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -273,4 +301,8 @@ fn sample_results() -> game::pages::results::Results {
 
 fn sample_roadmap() -> game::pages::roadmap::Roadmap {
     game::pages::roadmap::Roadmap { stages: 8, done: 2, retries: 3 }
+}
+
+fn sample_gift() -> game::pages::gift::Gift {
+    game::pages::gift::Gift { class: 2, car: "mx5".into(), name: "Miot Roadster".into() }
 }

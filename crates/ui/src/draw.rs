@@ -58,6 +58,20 @@ impl DrawList {
         self.push(r, [-4.0, cell as f32 * PREVIEW_PX, 0.0, 0.0], [1.0; 4]);
     }
 
+    /// Car `id`'s spinning picture, `k` times its size (nearest pixel), centred on `c`; nothing while it isn't ready.
+    pub fn car_preview_big(&mut self, id: &str, c: [f32; 2], k: f32, color: Color) {
+        let cell = self.preview_cells.iter().position(|x| x == id).or_else(|| {
+            (self.preview_cells.len() < PREVIEW_CELLS).then(|| {
+                self.preview_cells.push(id.to_string());
+                self.preview_cells.len() - 1
+            })
+        });
+        if let Some(cell) = cell.filter(|_| self.preview_ready.iter().any(|x| x == id)) {
+            let s = (PREVIEW_PX * k).round();
+            self.push(Rect::new((c[0] - s * 0.5).round(), (c[1] - s * 0.5).round(), s, s), [-4.0, cell as f32 * PREVIEW_PX, 1.0 / k, 0.0], color);
+        }
+    }
+
     /// Car `id`'s spinning picture centred in `r`, or the `car` icon while it is not ready or the strip is full.
     fn car_preview(&mut self, font: &FontMetrics, id: &str, r: Rect, color: Color) {
         let cell = self.preview_cells.iter().position(|c| c == id).or_else(|| {
