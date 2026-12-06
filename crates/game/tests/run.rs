@@ -852,3 +852,20 @@ fn the_finish_line_reads_ahead_or_behind() {
     assert!(finish_line(2.345).contains("2.35") && finish_line(2.345).starts_with("Beat"));
     assert!(finish_line(-0.5).contains("behind"));
 }
+
+#[test]
+fn a_retried_stage_replays_the_attempt_that_cleared_it() {
+    let Some(mut g) = game() else { return };
+    drive_stage(&mut g, 90);
+    assert_eq!(g.systems.tape.frames.len(), 90);
+    g.systems.run.as_mut().unwrap().phase = Phase::Over(game::world_systems::run::Reason::Wrecked);
+    g.systems.run_screen = Screen::Failed;
+    g.run_key("retry");
+    assert!(g.systems.tape.frames.is_empty(), "the failed attempt is dropped");
+    let throttle = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    g.systems.run.as_mut().unwrap().phase = Phase::Driving;
+    for _ in 0..40 {
+        g.tick(&throttle);
+    }
+    assert_eq!(g.systems.tape.frames.len(), 40, "only the retry is on the tape");
+}

@@ -20,7 +20,7 @@ A port of the Godot event replay (git history: `scripts/replay_camera.gd`, `feat
 finish). Each tick it stores a `Frame`: the physics body's state (`body_state`), the car's own transform and velocities
 (`Vehicle::transform` / `linear_velocity` / `angular_velocity`, which can differ from the body's), and the input the car
 is given. Every `KEY_EVERY` (30) ticks, from the first, it also stores a `CarState` keyframe: body, vehicle pose, wheel
-states, drivetrain, damage, steering, the parking hold and the other per-tick car fields. `run_place_stage` clears the
+states, drivetrain, damage, steering, the parking hold and the other per-tick car fields. `run_place_stage` and `run_retry` clear the
 tape, so a retry records afresh. About 100 bytes a tick plus a keyframe each half second.
 
 ## Playback

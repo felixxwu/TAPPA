@@ -1204,6 +1204,8 @@ impl Game {
             self.place_car_facing([start[0] as f64, start[1] as f64], [b[0] - a[0], b[1] - a[1]]);
         }
         self.respawn_mend();
+        // The replay shows the attempt that cleared the stage, not the one that failed.
+        self.systems.tape = Default::default();
         self.systems.stunt_base = self.systems.stunts.earned;
         self.systems.run = Some(run);
         self.systems.run_screen = Screen::Stage;
