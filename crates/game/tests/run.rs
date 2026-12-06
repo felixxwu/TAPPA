@@ -833,6 +833,13 @@ fn past_the_line_the_car_brakes_to_a_stop_under_the_margin_and_continue_starts_t
         g.tick(&throttle);
     }
     assert!(g.car.vehicle.linear_velocity.length() < 0.5, "stopped: {}", g.car.vehicle.linear_velocity.length());
+    // Nothing past the line damages the car.
+    let hp = g.car.damage.hp;
+    let _ = g.world.world.set_body_state(g.car.id, [0.0, 3.0, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0, -25.0, 0.0], [0.0; 3]);
+    for _ in 0..60 {
+        g.tick(&throttle);
+    }
+    assert_eq!(g.car.damage.hp, hp, "a hard landing past the line costs nothing");
     assert_eq!(g.systems.tape.frames.len(), frames, "the run-off past the line isn't part of the replay");
     g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Replay);

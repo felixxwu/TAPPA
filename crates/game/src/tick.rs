@@ -165,7 +165,12 @@ impl Game {
         let input = if self.driverless() { &idle } else if self.run_held() { &revving } else if self.run_finishing() { &stopping } else { input };
         self.car.steer_assist = steer_assist_on(self);
         self.record_stage_tick(input);
+        // Past the finish line the stage is over: nothing the run-off hits damages the car.
+        let finished = self.run_finishing().then(|| self.car.damage.clone());
         self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
+        if let Some(d) = finished {
+            self.car.damage = d;
+        }
         self.after_car();
     }
 

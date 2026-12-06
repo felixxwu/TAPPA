@@ -9,7 +9,7 @@ Config: `replay_*` in `config/game.toml`.
 When a stage is cleared the car first runs on past the line (`Screen::Finish`): the game keeps running, `node_car`
 replaces the player's input with full brake and handbrake (`run_finishing`; just the handbrake under 1 m/s, so the brake
 pedal can't select reverse), and the page shows only the margin over the ghost (`finish_line(target_s - elapsed_s)`,
-gold, centred at the top) and Continue. The run-off isn't recorded. Continue starts the replay: the stage just driven plays back on a loop under a director camera, with no HUD and only a
+gold, centred at the top) and Continue. The run-off isn't recorded and does no damage (`node_car` puts the damage back after the tick). Continue starts the replay: the stage just driven plays back on a loop under a director camera, with no HUD and only a
 **Continue** button at the bottom. Continue puts the car back as it finished and opens the results (`Screen::Cleared`).
 A port of the Godot event replay (git history: `scripts/replay_camera.gd`, `features/event-replay.md` before
 `38488535`).
