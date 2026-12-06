@@ -30,8 +30,8 @@ fn game() -> Option<Game> {
     let parts = json!({
         "boosts": [
             {"id": "t1", "label": "T1", "blurb": "b", "mass_kg": 0, "slot": "turbo", "icon": "", "level_direction": 1, "scaled_subfields": [], "effect_fields": {"install_turbo": {"turbo_boost_gain": "run_boost_turbo_boost_gain"}}},
-            {"id": "t2", "label": "T2", "blurb": "b", "mass_kg": 0, "slot": "turbo", "icon": "", "level_direction": 1, "scaled_subfields": [], "effect_fields": {"install_turbo": {"turbo_boost_gain": "run_boost_big_turbo_boost_gain"}}},
-            {"id": "lw", "label": "LW", "blurb": "b", "mass_kg": 0, "slot": "", "icon": "", "level_direction": -1, "scaled_subfields": [], "effect_fields": {"mass_mult": "run_boost_mass_mult"}},
+            {"id": "t2", "label": "T2", "blurb": "b", "mass_kg": 0, "slot": "turbo", "icon": "", "level_direction": 1, "scaled_subfields": [], "effect_fields": {"install_turbo": {"turbo_boost_gain": "run_boost_supercharger_boost_gain"}}},
+            {"id": "lw", "label": "LW", "blurb": "b", "mass_kg": 0, "slot": "", "icon": "", "level_direction": -1, "scaled_subfields": [], "effect_fields": {"mass_mult": "run_light_min_mass_frac"}},
             {"id": "abs", "label": "ABS", "blurb": "b", "mass_kg": 0, "slot": "", "icon": "", "level_direction": 1, "scaled_subfields": [], "effect_fields": {"install_abs": {}}}
         ],
         "tires": [],
@@ -99,7 +99,7 @@ fn switching_parts_changes_the_driven_car() {
     let i = index(&g, "lw");
     fitting::toggle(&mut g, i);
     let mass_off = g.car.vehicle.mass;
-    assert!((mass_on - mass_off * g.authored.f64("run_boost_mass_mult") as f32).abs() < 1e-2 * mass_off.max(1.0));
+    assert!((mass_on - mass_off * g.authored.f64("run_light_min_mass_frac") as f32).abs() < 1e-2 * mass_off.max(1.0));
     let t = index(&g, "t1");
     fitting::toggle(&mut g, t);
     let fielded = fitting::field(&g.catalogue, &g.authored, &g.config, &g.profile.owned).unwrap();

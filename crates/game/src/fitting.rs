@@ -1,5 +1,6 @@
 //! Parts and the engine on the car being driven: works out its config the way `Car.apply_owned` does and pushes it into the running physics car.
 
+use crate::convergence::{self, Axis};
 use crate::world_systems::loot;
 use crate::Game;
 use config::{CarSetup, Catalogue, Config, Value as C};
@@ -116,6 +117,38 @@ fn magnitude(cat: &Catalogue, base: &Config, part: &Value) -> Vec<(String, Eff)>
         .collect()
 }
 
+/// A performance card's axis, the boost gain it sizes and the share of the gap it closes; `None` for a card with no axis.
+fn axis_card(cat: &Catalogue, base: &Config, part: &Value) -> Option<(Axis, String, f64)> {
+    let b = boost(cat, id_of(part))?;
+    let axis = Axis::parse(b.get("axis").and_then(C::as_str)?)?;
+    let gain = b.get("scaled_subfields").and_then(C::as_list).and_then(|l| l.first()).and_then(C::as_str).unwrap_or("").to_string();
+    let level = part.get("level").and_then(Value::as_f64).unwrap_or(0.0).max(0.0);
+    let share = (base.f64("run_card_close") * (1.0 + level * base.f64("boost_level_magnitude_step"))).min(base.f64("run_close_max"));
+    Some((axis, gain, share))
+}
+
+/// The gap-closing half of fielding: the car's own development (`owned.develop`, stages cleared this run), then each
+/// performance card in fitting order, all against the car's class ceiling (`convergence`).
+#[allow(clippy::too_many_arguments)]
+fn converge(cat: &Catalogue, authored: &Config, base: &Config, index: usize, owned: &Value, own: &[(String, f64)], cards: &[(Axis, String, f64)], cfg: &mut Config) {
+    let stages = owned.get("develop").and_then(Value::as_u64).unwrap_or(0) as u32;
+    if cards.is_empty() && stages == 0 {
+        return;
+    }
+    let ceil = convergence::ceiling(cat, authored, convergence::class_of(&cat.cars[index]), base.f64("run_ceiling_over_best"));
+    // The boosts the cards size go back to what the engine came with, so the car's figure before them is its own.
+    for (_, gain, _) in cards.iter().filter(|c| !c.1.is_empty()) {
+        if let Some((_, v)) = own.iter().find(|(k, _)| k == gain) {
+            put(cfg, gain, *v);
+        }
+    }
+    convergence::develop(cfg, &ceil, base.f64("run_develop_share"), stages);
+    let min_mass = cfg.f64("mass") * base.f64("run_light_min_mass_frac");
+    for (axis, gain, share) in cards {
+        convergence::apply_card(cfg, *axis, gain, &ceil, *share, min_mass);
+    }
+}
+
 fn tire_effect(cat: &Catalogue, base: &Config, id: &str) -> Vec<(String, Eff)> {
     let Some(C::Map(fields)) = tire(cat, id).and_then(|t| t.get("effect_fields")).cloned() else { return vec![] };
     fields.into_iter().map(|(k, f)| (k, Eff::Num(base.f64(f.as_str().unwrap_or(""))))).collect()
@@ -193,6 +226,9 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     let mut mode = None;
     let mut added = 0.0;
     let mut effects: Vec<(String, Eff)> = vec![];
+    // Each boost as the car came with it, before any part writes a stock-sized one.
+    let own: Vec<(String, f64)> = ["turbo_boost_gain", "supercharger_boost_gain", "nitrous_boost_gain"].iter().map(|k| (k.to_string(), cfg.f64(k))).collect();
+    let mut cards: Vec<(Axis, String, f64)> = vec![];
     for p in owned["parts"].as_array().into_iter().flatten().filter(|p| loot::is_on(p) && !loot::is_engine(p)) {
         let id = id_of(p);
         if let Some(m) = kit_mode(id) {
@@ -204,6 +240,7 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
         } else {
             added += boost(cat, id).map(|b| num(b.get("mass_kg"))).unwrap_or(0.0);
             effects.extend(magnitude(cat, base, p));
+            cards.extend(axis_card(cat, base, p));
         }
     }
     for f in ["cooling_failure_hp_fraction", "max_hp_mult"] {
@@ -215,6 +252,7 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     for (k, v) in &effects {
         apply_effect(&mut cfg, k, v);
     }
+    converge(cat, authored, base, index, owned, &own, &cards, &mut cfg);
     let max_hp = spec.get("max_hp").and_then(C::as_f64).unwrap_or(1000.0) * cfg.f64("max_hp_mult");
     let (g, b, a) = (tune_axis(owned, "grip_balance"), tune_axis(owned, "brake_bias"), tune_axis(owned, "aero_balance"));
     let (gs, aspan) = (cfg.f64("tuning_grip_authority"), cfg.f64("tuning_aero_authority"));
@@ -293,4 +331,99 @@ pub fn got_part(game: &mut Game, id: &str) {
     parts.push(item);
     let last = parts.len() - 1;
     toggle(game, last);
+}
+
+/// `owned` with part `id` switched on at `level`, in place of any copy it had; a tyre or drive kit switches off the others of its kind.
+pub fn with_part(owned: &Value, id: &str, level: f64) -> Value {
+    let kind = |p: &str| p.split_once(':').map(|(k, _)| k.to_string());
+    let mut out = without_part(owned, id);
+    if let Some(parts) = out["parts"].as_array_mut() {
+        if let Some(k) = kind(id) {
+            for p in parts.iter_mut().filter(|p| kind(id_of(p)).as_deref() == Some(k.as_str())) {
+                p["on"] = json!(false);
+            }
+        }
+        parts.push(json!({"kind": "part", "id": id, "level": level, "on": true}));
+    }
+    out
+}
+
+/// `owned` without part `id`.
+pub fn without_part(owned: &Value, id: &str) -> Value {
+    let mut out = owned.clone();
+    if let Some(parts) = out["parts"].as_array_mut() {
+        parts.retain(|p| id_of(p) != id);
+    } else {
+        out["parts"] = json!([]);
+    }
+    out
+}
+
+const W_PER_HP: f64 = 745.7;
+/// Speed the aero line quotes downforce at (100 km/h), and g to turn newtons into kilograms.
+const AERO_QUOTE_MPS: f64 = 27.78;
+const G: f64 = 9.81;
+/// The least a mass change is mentioned beside another change (a part's own weight).
+const MASS_NOTE_KG: f64 = 5.0;
+
+/// One short line for what changes between the car fielded as `before` and as `after`: "+50 hp", "-100 kg", "+12% grip".
+/// Empty when they field the same (or either car isn't in the catalogue).
+pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &Value, after: &Value) -> String {
+    let (Some(a), Some(b)) = (field(cat, authored, base, before), field(cat, authored, base, after)) else { return String::new() };
+    let (x, y) = (&a.cfg, &b.cfg);
+    let pct = |from: f64, to: f64| if from > 0.0 { ((to / from - 1.0) * 100.0).round() as i64 } else { 0 };
+    let on = |c: &Config, k: &str| matches!(c.get(k), Some(C::Bool(true)));
+    let mut out: Vec<String> = Vec::new();
+    let hp = ((convergence::power_w(y) - convergence::power_w(x)) / W_PER_HP).round() as i64;
+    if hp != 0 {
+        out.push(format!("{hp:+} hp"));
+    }
+    if on(y, "supercharger_enabled") && !on(x, "supercharger_enabled") {
+        out.push("no lag".into());
+    }
+    let burst = |c: &Config| if c.f64("nitrous_tank_seconds") > 0.0 { convergence::power_w(c) * c.f64("nitrous_boost_gain") / W_PER_HP } else { 0.0 };
+    let nos = (burst(y) - burst(x)).round() as i64;
+    if nos != 0 {
+        out.push(format!("{nos:+} hp for {:.0} s", y.f64("nitrous_tank_seconds")));
+    }
+    let df = |c: &Config| (c.f64("downforce_front") + c.f64("downforce_rear")) * AERO_QUOTE_MPS * AERO_QUOTE_MPS / G;
+    let aero = (df(y) - df(x)).round() as i64;
+    if aero != 0 {
+        out.push(format!("{aero:+} kg downforce at 100 km/h"));
+    }
+    for (k, what) in [("wheel_friction_slip_front", "grip"), ("tire_tarmac_grip_mult", "on tarmac"), ("tire_snow_grip_mult", "on snow")] {
+        let p = pct(x.f64(k), y.f64(k));
+        if p != 0 {
+            out.push(format!("{p:+}% {what}"));
+        }
+    }
+    let brakes = pct(x.f64("brake_torque"), y.f64("brake_torque"));
+    if brakes != 0 {
+        out.push(format!("{brakes:+}% braking"));
+    }
+    if on(y, "abs_enabled") && !on(x, "abs_enabled") {
+        out.push("wheels don't lock when braking".into());
+    }
+    let shift = x.f64("shift_time") - y.f64("shift_time");
+    if shift.abs() >= 0.005 {
+        out.push(format!("gear changes {:.2} s {}", shift.abs(), if shift > 0.0 { "faster" } else { "slower" }));
+    }
+    let (cx, cy) = (x.f64("cooling_failure_hp_fraction"), y.f64("cooling_failure_hp_fraction"));
+    if (cx - cy).abs() >= 0.005 {
+        out.push(format!("cooling fails at {:.0}% HP, not {:.0}%", cy * 100.0, cx * 100.0));
+    }
+    let tough = pct(a.max_hp, b.max_hp);
+    if tough != 0 {
+        out.push(format!("{tough:+}% toughness"));
+    }
+    if a.drive_mode != b.drive_mode {
+        out.push(format!("{} drive", drive_text(b.drive_mode)));
+    }
+    let kg = (y.f64("mass") - x.f64("mass")).round();
+    if kg.abs() >= MASS_NOTE_KG || (out.is_empty() && kg != 0.0) {
+        out.push(format!("{:+} kg", kg as i64));
+    }
+    let line = out.join(", ");
+    let mut c = line.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }

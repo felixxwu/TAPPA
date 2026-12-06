@@ -1,6 +1,6 @@
 # Convergent upgrades: every car in a class can win stage 8
 
-**Status:** Approach agreed with the user (2026-12-06); not implemented yet.
+**Status:** Implemented 2026-12-06 (see `features/rally-runs.md`, "Upgrades close the gap"). What is left is play-testing the difficulty by hand: the report times a perfect driver.
 **Depends on:** nothing. Builds on the rally-run mode (`todo/2026-12-04-rally-run-mode.md`, `features/rally-runs.md`).
 
 ## The problem

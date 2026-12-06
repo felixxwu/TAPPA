@@ -249,8 +249,16 @@ impl Game {
                     .iter()
                     .filter_map(|p| p["id"].as_str())
                     .map(|id| {
-                        let (label, blurb) = fitting::part_label(&self.catalogue, id);
-                        let mut e = Entry::new(&format!("part:{id}"), &label).icon(&fitting::part_icon(&self.catalogue, id)).desc(&blurb);
+                        let (label, _) = fitting::part_label(&self.catalogue, id);
+                        // What the part gives at the level the next press puts it on (or the one it is on, at the top).
+                        let level = match self.roam_part(id) {
+                            Some(l) if Self::has_levels(id) && l + 1 < top => l + 1,
+                            Some(l) => l,
+                            None => 0,
+                        };
+                        let owned = &self.profile.owned;
+                        let gives = self.part_change(id, &fitting::without_part(owned, id), &fitting::with_part(owned, id, level as f64));
+                        let mut e = Entry::new(&format!("part:{id}"), &label).icon(&fitting::part_icon(&self.catalogue, id)).desc(&gives);
                         e.extra = match self.roam_part(id) {
                             None => "Off".into(),
                             Some(_) if !Self::has_levels(id) => "On".into(),

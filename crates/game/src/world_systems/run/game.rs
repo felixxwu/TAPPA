@@ -22,6 +22,8 @@ pub(crate) const LEVELS_KEY: &str = "run_part_levels";
 /// Profile settings: the XP earned in all (the player's level follows from it) and the skill points not yet spent.
 pub(crate) const XP_KEY: &str = "run_xp";
 pub(crate) const POINTS_KEY: &str = "run_skill_points";
+/// Parts taken out of the catalogue and the card that replaced each, for old saves.
+const MERGED_PARTS: [(&str, &str); 1] = [("big_turbo", "turbo")];
 /// Tries at finding a start whose roads allow a route of the asked length.
 const START_TRIES: usize = 60;
 /// Route samples ahead of the start the car's heading is read from.
@@ -180,6 +182,58 @@ fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
     engine_sim::tire::surface_blend(mix("grass_grip", "snow_grass_grip"), mix("gravel_grip", "snow_gravel_grip"), mix("tarmac_grip", "snow_tarmac_grip"), surface) as f32
 }
 
+fn weather_mult(cat: &config::Catalogue, c: &config::Config, weather: &str) -> f64 {
+    cat.weather.iter().find(|w| w.get("id").and_then(Cv::as_str) == Some(weather)).and_then(|w| w.get("grip_mult")).and_then(Cv::as_str).map_or(1.0, |k| c.f64(k))
+}
+
+/// The class's ghost: a car on the class's ceiling figures (`convergence::ceiling`), with the class's middle car by price for
+/// its size, drag, layout and looks; `weather`'s grip. Returns the model id the ghost is drawn as.
+pub fn reference_car(cat: &config::Catalogue, c: &config::Config, class: i64, weather: &str) -> (String, super::target::Car) {
+    let mut cars: Vec<&Cv> = cat.cars.iter().filter(|s| crate::convergence::class_of(s) == class).collect();
+    cars.sort_by_key(|s| s.get("price").and_then(Cv::as_i64).unwrap_or(0));
+    let Some(spec) = cars.get(cars.len() / 2) else {
+        return (String::new(), super::target::Car { mass_kg: 1200.0, power_w: 80_000.0, drag: 0.4, grip: c.f64("run_sim_grip") * weather_mult(cat, c, weather), driven: 0.5, top_mps: 50.0 });
+    };
+    let (id, mut car) = sim_car(cat, c, spec, weather);
+    let ceil = crate::convergence::ceiling(cat, c, class, c.f64("run_ceiling_over_best"));
+    car.power_w = ceil.w_per_kg * car.mass_kg * c.f64("run_sim_power_frac");
+    car.grip = ceil.grip * c.f64("run_sim_grip") * weather_mult(cat, c, weather);
+    (id, car)
+}
+
+/// Catalogue car `spec` as the speed profile sees it, stock, with `weather`'s grip, and its id.
+pub fn sim_car(cat: &config::Catalogue, c: &config::Config, spec: &Cv, weather: &str) -> (String, super::target::Car) {
+    let f = |s: &Cv, k: &str, or: f64| s.get(k).and_then(Cv::as_f64).unwrap_or(or);
+    let id = spec.get("id").and_then(Cv::as_str).unwrap_or("").to_string();
+    let engine = spec.get("engine").and_then(Cv::as_str).and_then(|e| config::Catalogue::by_id(&cat.engines, e));
+    let torque = engine.map_or(150.0, |e| f(e, "peak_torque", 150.0));
+    let redline = engine.map_or(6000.0, |e| f(e, "redline_rpm", 6000.0));
+    let awd = spec.get("drive_mode").and_then(Cv::as_i64) == Some(1);
+    let car = super::target::Car {
+        mass_kg: f(spec, "mass", 1200.0),
+        power_w: torque * redline * std::f64::consts::TAU / 60.0 * c.f64("run_sim_power_frac"),
+        drag: c.f64("half_air_density") * f(spec, "cd", c.f64("default_cd")) * f(spec, "frontal_area", 2.0),
+        grip: f(spec, "tire_compound", 1.0) * c.f64("run_sim_grip") * weather_mult(cat, c, weather),
+        driven: if awd { 1.0 } else { f(spec, "weight_front", 0.5).clamp(0.3, 0.7) },
+        top_mps: c.f64("run_sim_top_mps"),
+    };
+    (id, car)
+}
+
+/// A fielded car (`fitting::field`'s config, its upgrades and development in) as the speed profile sees it, dry.
+pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::Car {
+    let awd = cfg.get("drive_mode").and_then(Cv::as_i64) == Some(1);
+    let f = crate::convergence::fielded(cfg);
+    super::target::Car {
+        mass_kg: cfg.f64("mass"),
+        power_w: crate::convergence::power_w(cfg) * c.f64("run_sim_power_frac"),
+        drag: cfg.f64("drag_coefficient"),
+        grip: f.grip * c.f64("run_sim_grip"),
+        driven: if awd { 1.0 } else { cfg.f64("weight_front").clamp(0.3, 0.7) },
+        top_mps: c.f64("run_sim_top_mps"),
+    }
+}
+
 /// Half the time either side the pace's speed and turn are measured over.
 const GHOST_SAMPLE_S: f64 = 0.25;
 
@@ -299,7 +353,11 @@ impl Game {
                 let icon = fitting::part_icon(&self.catalogue, &k);
                 let at = self.run_part_level(&k);
                 let nodes = (1..=self.level_max())
-                    .map(|n| SkillNode { key: format!("level:{k}:{n}"), title: format!("{label} {n}"), desc: format!("{blurb}: every card starts at level {n}"), icon: icon.clone(), state: state(at >= n, at == n - 1) })
+                    .map(|n| {
+                        let gives = self.part_change(&k, &fitting::without_part(&self.profile.owned, &k), &fitting::with_part(&self.profile.owned, &k, n as f64));
+                        let desc = if gives.is_empty() { format!("{blurb}: every card starts at level {n}") } else { format!("Every card starts at level {n}: {gives}") };
+                        SkillNode { key: format!("level:{k}:{n}"), title: format!("{label} {n}"), desc, icon: icon.clone(), state: state(at >= n, at == n - 1) }
+                    })
                     .collect();
                 Branch { name: label, icon, nodes }
             })
@@ -309,6 +367,13 @@ impl Game {
             branches.push(Branch { name: name.to_string(), icon: "parts".into(), nodes: vec![node] });
         }
         SkillTree { level: self.run_level().level, points, branches }
+    }
+
+    /// What fitting part `id` as `after` (rather than `before`) changes on the driven car, as one line ("+50 hp"); the part's
+    /// blurb when the change reads as nothing.
+    pub fn part_change(&self, id: &str, before: &Value, after: &Value) -> String {
+        let line = fitting::change_line(&self.catalogue, &self.authored, &self.config, before, after);
+        if line.is_empty() { fitting::part_label(&self.catalogue, id).1 } else { line }
     }
 
     /// Every card a run can offer in any car, for the skill tree's lines.
@@ -390,7 +455,27 @@ impl Game {
             return;
         }
         self.systems.run_booted = true;
+        self.migrate_merged_parts();
         self.run_go_main();
+    }
+
+    /// Saves from before Small and Big turbo became one Turbo card: the skill-tree levels bought for the big one fold into the
+    /// turbo's (the higher stays, the other's points come back to spend), and the part leaves any parts list.
+    pub fn migrate_merged_parts(&mut self) {
+        for (gone, into) in MERGED_PARTS {
+            let old = self.run_part_level(gone);
+            if old > 0 {
+                let now = self.run_part_level(into);
+                self.set_map_setting(LEVELS_KEY, into, json!(old.max(now)));
+                if let Some(m) = self.profile.get_setting(LEVELS_KEY).cloned().and_then(|mut m| m.as_object_mut().map(|o| { o.remove(gone); Value::Object(o.clone()) })) {
+                    self.profile.set_setting(LEVELS_KEY, m, 0.0);
+                }
+                self.set_skill_points(self.skill_points() + old.min(now));
+            }
+            if let Some(parts) = self.profile.owned["parts"].as_array_mut() {
+                parts.retain(|p| p["id"] != gone);
+            }
+        }
     }
 
     /// Back to the main screen: the run is cleared, the car is mended and put at a random scenic start line.
@@ -544,37 +629,14 @@ impl Game {
         true
     }
 
-    /// The car that sets class `class`'s pace: the middle one by price, stock, with `weather`'s grip.
+    /// The car that sets class `class`'s pace, with `weather`'s grip, and the model the ghost shows.
     fn run_reference(&self, class: i64, weather: &str) -> (String, super::target::Car) {
-        let c = &self.config;
-        let mut cars: Vec<&Cv> = self.catalogue.cars.iter().filter(|s| s.get("id").and_then(Cv::as_str).is_some_and(|id| self.car_class(id) == class)).collect();
-        cars.sort_by_key(|s| s.get("price").and_then(Cv::as_i64).unwrap_or(0));
-        let weather_mult = self.catalogue.weather.iter().find(|w| w.get("id").and_then(Cv::as_str) == Some(weather)).and_then(|w| w.get("grip_mult")).and_then(Cv::as_str).map_or(1.0, |k| c.f64(k));
-        let Some(spec) = cars.get(cars.len() / 2) else {
-            return (String::new(), super::target::Car { mass_kg: 1200.0, power_w: 80_000.0, drag: 0.4, grip: c.f64("run_sim_grip") * weather_mult, driven: 0.5, top_mps: 50.0 });
-        };
-        self.sim_car(spec, weather)
+        reference_car(&self.catalogue, &self.config, class, weather)
     }
 
-    /// Car `spec` as the speed profile sees it, with `weather`'s grip, and its id.
+    /// Car `spec` as the speed profile sees it, stock, with `weather`'s grip, and its id.
     fn sim_car(&self, spec: &Cv, weather: &str) -> (String, super::target::Car) {
-        let c = &self.config;
-        let f = |s: &Cv, k: &str, or: f64| s.get(k).and_then(Cv::as_f64).unwrap_or(or);
-        let weather_mult = self.catalogue.weather.iter().find(|w| w.get("id").and_then(Cv::as_str) == Some(weather)).and_then(|w| w.get("grip_mult")).and_then(Cv::as_str).map_or(1.0, |k| c.f64(k));
-        let id = spec.get("id").and_then(Cv::as_str).unwrap_or("").to_string();
-        let engine = spec.get("engine").and_then(Cv::as_str).and_then(|e| config::Catalogue::by_id(&self.catalogue.engines, e));
-        let torque = engine.map_or(150.0, |e| f(e, "peak_torque", 150.0));
-        let redline = engine.map_or(6000.0, |e| f(e, "redline_rpm", 6000.0));
-        let awd = spec.get("drive_mode").and_then(Cv::as_i64) == Some(1);
-        let car = super::target::Car {
-            mass_kg: f(spec, "mass", 1200.0),
-            power_w: torque * redline * std::f64::consts::TAU / 60.0 * c.f64("run_sim_power_frac"),
-            drag: c.f64("half_air_density") * f(spec, "cd", c.f64("default_cd")) * f(spec, "frontal_area", 2.0),
-            grip: f(spec, "tire_compound", 1.0) * c.f64("run_sim_grip") * weather_mult,
-            driven: if awd { 1.0 } else { f(spec, "weight_front", 0.5).clamp(0.3, 0.7) },
-            top_mps: c.f64("run_sim_top_mps"),
-        };
-        (id, car)
+        sim_car(&self.catalogue, &self.config, spec, weather)
     }
 
     /// Tape across every road the route leaves untaken, with a crowd behind each; the crowd is the level's extra spectator groups.
@@ -765,9 +827,10 @@ impl Game {
                         if k == REPAIR {
                             Entry::new(k, "Repair").icon("reset_road").desc("Fully repair the car")
                         } else {
-                            let (label, blurb) = fitting::part_label(&self.catalogue, k);
-                            let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&blurb);
+                            let (label, _) = fitting::part_label(&self.catalogue, k);
                             let at = run.held(k) + self.run_part_level(k);
+                            let owned = &self.profile.owned;
+                            let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&self.part_change(k, owned, &fitting::with_part(owned, k, at as f64)));
                             if at > 0 {
                                 e.extra = format!("Level {} -> {}", at, at + 1);
                             }
@@ -899,7 +962,10 @@ impl Game {
             self.systems.run = Some(run);
             return;
         };
+        // Every cleared stage develops the car a little towards its class ceiling, whatever card is taken (`convergence::develop`).
+        self.profile.owned["develop"] = json!(run.k);
         if key == REPAIR {
+            fitting::apply(self);
             self.car.damage.repair();
             self.car.damage.engine_temp = 0.0;
         } else {

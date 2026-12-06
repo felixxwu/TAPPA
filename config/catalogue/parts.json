@@ -9,17 +9,16 @@
    "icon": "",
    "level_direction": -1,
    "scaled_subfields": [],
-   "effect_fields": {
-    "mass_mult": "run_boost_mass_mult"
-   }
+   "effect_fields": {},
+   "axis": "mass"
   },
   {
    "id": "turbo",
-   "label": "Small turbo",
-   "blurb": "Quick, mild boost.",
+   "label": "Turbo",
+   "blurb": "Boost once it spools up.",
    "mass_kg": 25,
    "slot": "turbo",
-   "icon": "",
+   "icon": "turbo",
    "level_direction": 1,
    "scaled_subfields": [
     "turbo_boost_gain"
@@ -34,30 +33,8 @@
      "engine_turbo_bov_gain": "run_boost_turbo_bov_gain",
      "engine_turbo_antilag_bang_gain": "run_boost_turbo_antilag_bang_gain"
     }
-   }
-  },
-  {
-   "id": "big_turbo",
-   "label": "Big turbo",
-   "blurb": "Laggy, huge boost.",
-   "mass_kg": 40,
-   "slot": "turbo",
-   "icon": "turbo",
-   "level_direction": 1,
-   "scaled_subfields": [
-    "turbo_boost_gain"
-   ],
-   "effect_fields": {
-    "install_turbo": {
-     "turbo_boost_gain": "run_boost_big_turbo_boost_gain",
-     "turbo_omega_ref": "run_boost_big_turbo_omega_ref",
-     "turbo_inertia": "run_boost_big_turbo_inertia",
-     "turbo_parasitic_friction": "run_boost_big_turbo_parasitic_friction",
-     "engine_turbo_whistle_gain": "run_boost_turbo_whistle_gain",
-     "engine_turbo_bov_gain": "run_boost_turbo_bov_gain",
-     "engine_turbo_antilag_bang_gain": "run_boost_turbo_antilag_bang_gain"
-    }
-   }
+   },
+   "axis": "power"
   },
   {
    "id": "radiator",
@@ -117,7 +94,8 @@
      "nitrous_boost_gain": "run_boost_nitrous_boost_gain",
      "nitrous_tank_seconds": "run_boost_nitrous_tank_seconds"
     }
-   }
+   },
+   "axis": "burst"
   },
   {
    "id": "aero",
@@ -131,7 +109,8 @@
    "effect_fields": {
     "downforce_front": "run_boost_downforce_n",
     "downforce_rear": "run_boost_downforce_n"
-   }
+   },
+   "axis": "grip"
   },
   {
    "id": "brakes",
@@ -142,9 +121,8 @@
    "icon": "",
    "level_direction": 1,
    "scaled_subfields": [],
-   "effect_fields": {
-    "brake_torque_set": "run_boost_brake_torque_n"
-   }
+   "effect_fields": {},
+   "axis": "brake"
   },
   {
    "id": "abs",
@@ -177,7 +155,8 @@
      "supercharger_parasitic_coef": "run_boost_supercharger_parasitic_coef",
      "engine_supercharger_whine_gain": "run_boost_supercharger_whine_gain"
     }
-   }
+   },
+   "axis": "power"
   }
  ],
  "tires": [

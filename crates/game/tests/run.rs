@@ -446,3 +446,71 @@ fn free_roam_takes_no_damage_and_its_nitrous_never_runs_out() {
     g.tick(&TickInput::default());
     assert!(g.car.damage.hp < g.car.damage.max_hp, "outside free roam damage stays");
 }
+
+#[test]
+fn every_card_on_offer_says_what_it_changes_on_the_car() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    let pool: Vec<String> = game::fitting::parts_for(&g.catalogue, &car).iter().filter_map(|p| p["id"].as_str().map(String::from)).filter(|id| !id.starts_with("tire:") && !id.starts_with("drivetrain:")).collect();
+    cleared_run(&mut g, &car);
+    g.run_key("continue");
+    g.systems.run.as_mut().unwrap().offer = pool.iter().cloned().chain([REPAIR.to_string()]).collect();
+    for e in g.run_page().unwrap().entries {
+        assert!(!e.desc.is_empty(), "{} has no line", e.key);
+    }
+}
+
+#[test]
+fn a_change_line_reads_the_difference_between_two_fieldings() {
+    let Some(mut g) = game() else { return };
+    let _ = g.config.set("run_ceiling_over_best", config::Value::Float(2.0));
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    let owned = g.profile.owned.clone();
+    let line = |a: &Value, b: &Value| game::fitting::change_line(&g.catalogue, &g.authored, &g.config, a, b);
+    assert_eq!(line(&owned, &owned), "", "the same car changes nothing");
+    let mut developed = owned.clone();
+    developed["develop"] = json!(3);
+    let up = line(&owned, &developed);
+    assert!(up.starts_with('+') && up.contains(" hp"), "development adds power: {up}");
+    let down = line(&developed, &owned);
+    assert!(down.starts_with('-') && down.contains(" hp"), "and taking it away loses it: {down}");
+}
+
+#[test]
+fn a_cleared_stage_develops_the_car_whatever_card_is_taken() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    let torque = g.fitted.f64("peak_torque");
+    cleared_run(&mut g, &car);
+    g.run_key("continue");
+    g.run_key(REPAIR);
+    assert_eq!(g.profile.owned["develop"], json!(1));
+    assert!(g.fitted.f64("peak_torque") > torque, "the engine moved towards the class ceiling");
+}
+
+#[test]
+fn skill_levels_of_a_part_taken_out_move_to_its_replacement_and_refund_the_rest() {
+    let Some(mut g) = game() else { return };
+    g.profile.set_setting("run_part_levels", json!({"big_turbo": 2, "turbo": 1}), 0.0);
+    g.profile.set_setting("run_skill_points", json!(0), 0.0);
+    g.profile.owned = json!({"model_id": "x", "tuning": {}, "parts": [{"kind": "part", "id": "big_turbo", "level": 0.0, "on": true}]});
+    g.migrate_merged_parts();
+    assert_eq!(g.run_part_level("turbo"), 2, "the higher level stays");
+    assert_eq!(g.run_part_level("big_turbo"), 0);
+    assert_eq!(g.skill_points(), 1, "the other line's points come back");
+    assert!(g.profile.owned["parts"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn the_ghost_is_at_least_as_quick_on_paper_as_every_car_of_its_class() {
+    let Some(g) = game() else { return };
+    for spec in &g.catalogue.cars {
+        let class = game::convergence::class_of(spec);
+        let (_, ghost) = game::world_systems::run::game::reference_car(&g.catalogue, &g.config, class, "");
+        let (_, own) = game::world_systems::run::game::sim_car(&g.catalogue, &g.config, spec, "");
+        assert!(ghost.power_w / ghost.mass_kg >= own.power_w / own.mass_kg - 1e-6 && ghost.grip >= own.grip - 1e-9, "built from the class ceiling, not one car");
+    }
+}
