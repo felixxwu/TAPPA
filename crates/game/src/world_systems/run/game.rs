@@ -28,6 +28,12 @@ const MERGED_PARTS: [(&str, &str); 2] = [("big_turbo", "turbo"), ("abs", "brakes
 const START_TRIES: usize = 60;
 /// Route samples ahead of the start the car's heading is read from.
 const HEADING_LOOKAHEAD: usize = 4;
+
+/// The way a route sets off: from its first point to the one `HEADING_LOOKAHEAD` along.
+fn heading(line: &[[f32; 2]]) -> [f32; 2] {
+    let b = line[HEADING_LOOKAHEAD.min(line.len() - 1)];
+    [b[0] - line[0][0], b[1] - line[0][1]]
+}
 /// How much of the tape's width the crowd behind it spreads over.
 const CROWD_SPREAD: f64 = 0.7;
 /// How high a coin's centre floats over the road.
@@ -581,7 +587,7 @@ impl Game {
             // Most stages start anywhere on the roads, on a straight; some from a rally's own start or finish.
             let anywhere = run.rng().below(4) != 0;
             let s = if anywhere { run.rng().below(pos.len()) } else { starts[run.rng().below(starts.len())] };
-            if let Some(st) = stage::build(&g, s, None, target, clear, tail, run.rng()).filter(|st| !anywhere || stage::starts_straight(&g, st)) {
+            if let Some(st) = stage::build(&g, s, None, target, clear, tail, run.rng()).filter(|st| !anywhere || stage::starts_straight(&g, st)).filter(|st| st.line.len() > 1 && run.is_new_start(st.line[0], heading(&st.line))) {
                 found = Some(st);
                 break;
             }
@@ -590,6 +596,7 @@ impl Game {
             eprintln!("rally run: no {target} m stage found in {START_TRIES} tries");
             return false;
         };
+        run.starts.push((stage.line[0], heading(&stage.line)));
         let a = stage.line[0];
         let b = stage.line[HEADING_LOOKAHEAD.min(stage.line.len() - 1)];
         let dir = [b[0] - a[0], b[1] - a[1]];

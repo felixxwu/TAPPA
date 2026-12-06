@@ -702,10 +702,10 @@ run_draw_line_margin_m = 0.5
 run_draw_brake_grip = 1.0
 # The ghost's grip and power on each of the 8 stages, one row per car class, as a share of the class ceiling car's (see
 # convergence.rs). `cargo run --release -p bake --example run_balance` shows every car's margin against it.
-run_effort_class1 = [0.328, 0.417, 0.505, 0.600, 0.668, 0.760, 0.850, 0.930]
-run_effort_class2 = [0.367, 0.443, 0.520, 0.590, 0.680, 0.754, 0.829, 0.913]
-run_effort_class3 = [0.410, 0.510, 0.607, 0.719, 0.811, 0.914, 1.019, 1.114]
-run_effort_class4 = [0.408, 0.506, 0.602, 0.704, 0.799, 0.898, 0.998, 1.094]
+run_effort_class1 = [0.273, 0.347, 0.421, 0.500, 0.557, 0.633, 0.708, 0.775]
+run_effort_class2 = [0.306, 0.369, 0.433, 0.492, 0.567, 0.628, 0.691, 0.761]
+run_effort_class3 = [0.342, 0.425, 0.506, 0.599, 0.676, 0.762, 0.849, 0.928]
+run_effort_class4 = [0.340, 0.422, 0.502, 0.587, 0.666, 0.748, 0.832, 0.912]
 run_stage_pay_base = 1000.0
 run_stage_pay_growth = 1.5
 run_class_pay = "1,2.5,6,15"
@@ -716,9 +716,9 @@ run_cards = 3
 # Free retries of a stage lost by a wreck or a slow time, per run of run_stages.
 run_retries = 3
 # Convergent upgrades (features/rally-runs.md, "Upgrades close the gap"). A class's ceiling on each axis is its best car's figure times this.
-run_ceiling_over_best = 1.25
+run_ceiling_over_best = 1.5
 # Share of the gap to the ceiling one performance card closes (raised by its level), and that the car closes on its own after each cleared stage.
-run_card_close = 0.2
+run_card_close = 0.3
 run_develop_share = 0.04
 # The most a share can be, and the least a Lightweight card leaves of the car's weight.
 run_close_max = 0.9

@@ -520,7 +520,8 @@ fn a_second_copy_of_a_card_closes_the_gap_again() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game::fitting::switch_to(&mut g, &car);
-    let axis = |id: &str| g.catalogue.parts.get("boosts").and_then(config::Value::as_list).and_then(|l| config::Catalogue::by_id(l, id)).and_then(|b| b.get("axis")).is_some();
+    let axis = |id: &str| g.catalogue.parts.get("boosts").and_then(config::Value::as_list).and_then(|l| config::Catalogue::by_id(l, id)).and_then(|b| b.get("axis")).and_then(config::Value::as_str).is_some_and(|x| x != "mass");
+    // Not Lightweight: its mass floor (`run_light_min_mass_frac`) can rightly stop a second copy short.
     let Some(part) = game::fitting::parts_for(&g.catalogue, &car).iter().filter_map(|p| p["id"].as_str().map(String::from)).find(|id| axis(id)) else { return };
     let mass = |o: &Value| game::fitting::field(&g.catalogue, &g.authored, &g.config, o).map(|f| (game::convergence::fielded(&f.cfg), f.cfg.f64("nitrous_boost_gain"))).unwrap();
     let bare = game::fitting::without_part(&g.profile.owned, &part);

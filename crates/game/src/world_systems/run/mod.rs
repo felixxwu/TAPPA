@@ -19,6 +19,9 @@ pub enum Reason {
     Quit,
 }
 
+/// Two stage starts closer than this, heading the same way, count as the same start.
+pub const SAME_START_M: f32 = 60.0;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Phase {
     /// The car is held on the line while the countdown runs.
@@ -207,13 +210,21 @@ pub struct Run {
     start_coins: Vec<[f32; 2]>,
     /// Retries of a failed stage still to use this run.
     pub retries_left: i64,
+    /// Where each stage of this run started and the way it set off: no two stages share both (`is_new_start`).
+    pub starts: Vec<([f32; 2], [f32; 2])>,
     cum: Vec<f32>,
     rng: Rng,
 }
 
 impl Run {
     pub fn new(class: i64, car: &str, seed: u64, params: Params) -> Run {
-        Run { class, car: car.into(), k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_car: String::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), cum: Vec::new(), rng: Rng::new(seed), params }
+        Run { class, car: car.into(), k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_car: String::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), starts: Vec::new(), cum: Vec::new(), rng: Rng::new(seed), params }
+    }
+
+    /// Whether a stage starting at `at` and setting off along `dir` is a new start for this run: a start within
+    /// `SAME_START_M` of an earlier one, heading the same way (within 90°), would drive the same road again.
+    pub fn is_new_start(&self, at: [f32; 2], dir: [f32; 2]) -> bool {
+        !self.starts.iter().any(|(p, d)| (p[0] - at[0]).hypot(p[1] - at[1]) < SAME_START_M && d[0] * dir[0] + d[1] * dir[1] > 0.0)
     }
 
     /// The generator the stage builder and the card draw share, so a seed replays the same run.
@@ -613,5 +624,19 @@ mod tests {
         let mut p = params();
         p.efforts = vec![vec![0.5, 0.6], vec![0.7]];
         assert_eq!((p.effort(1, 0), p.effort(1, 1), p.effort(1, 7), p.effort(2, 3), p.effort(9, 0)), (0.5, 0.6, 0.6, 0.7, 0.7));
+    }
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    #[test]
+    fn a_start_is_spent_once_per_direction() {
+        let mut r = Run::new(1, "x", 1, Params::from_config(&config::Config::defaults()));
+        r.starts.push(([0.0, 0.0], [1.0, 0.0]));
+        assert!(!r.is_new_start([5.0, 0.0], [1.0, 0.1]), "same place, same way");
+        assert!(r.is_new_start([5.0, 0.0], [-1.0, 0.0]), "same place, the other way");
+        assert!(r.is_new_start([SAME_START_M * 2.0, 0.0], [1.0, 0.0]), "somewhere else");
     }
 }
