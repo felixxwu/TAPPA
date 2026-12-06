@@ -64,6 +64,35 @@ Gap-closing never reaches the ceiling, so a car that starts nearer it stays a li
 
 These figures are the balance targets for `run_develop_share`, `run_card_close`, `run_ceiling_over_best` and the effort tables. They are checked by the report below, never pinned in tests.
 
+### 1e. One turbo card (agreed 2026-12-06)
+
+"Small turbo" (`turbo`) and "Big turbo" (`big_turbo`) become one **Turbo** card. Since a card's size is now worked out per car, a separate big one adds nothing.
+
+- Drop `big_turbo` from `config/catalogue/parts.json` boosts and its `run_boost_big_turbo_*` keys from `config/game.toml`. The remaining `turbo` takes a lag between today's two: `omega_ref` and `inertia` between the small and big values, an open tuning choice. Its gain comes from the gap maths, not `run_boost_turbo_boost_gain`.
+- The `slot: "turbo"` exclusivity (only one turbo at a time) has nothing left to choose between. Remove the slot handling if nothing else uses it.
+- **Old saves:** a profile may hold `big_turbo` in `run_part_levels` (skill-tree levels bought) or in free roam parts. On load, fold its skill-tree level into `turbo`: keep the higher of the two and refund the other's points as skill points. Drop it from any parts list. A missing catalogue id must never crash fielding.
+- The free roam Upgrades page (`roam.rs`, from `fitting::parts_for`) loses the big turbo row by itself.
+
+### 1f. Each card says exactly what it changes (agreed 2026-12-06)
+
+Every upgrade card's description becomes one short line with the real change to *this* car right now: `Turbo: +50 hp`, `Lightweight: -100 kg`. The numbers are worked out, not authored. The draft page (`run_page`, `Screen::Draft`) fields the car as it is and again with the card (or its next level), then shows the difference (`Game::card_change_text(key)`). That way the line is right for every car, every level and every gap-closing step. The free roam Upgrades page and the skill tree's tiles use the same function. A skill-tree tile shows the change on the car the player last drove.
+
+| card | line (example) | read from |
+|---|---|---|
+| Turbo | `+50 hp` | peak power with boost |
+| Supercharger | `+40 hp, no lag` | peak power with boost |
+| Nitrous | `+35 hp for 30 s` | power with nitrous on, tank seconds |
+| Lightweight | `-100 kg` | fielded mass |
+| Aero kit | `+40 kg downforce at 100 km/h` | `downforce_*` at 27.8 m/s |
+| Big brakes | `+30% braking` | `brake_torque` |
+| ABS | `Wheels don't lock when braking` | fixed text (on/off) |
+| Quick shifter | `Gear changes 0.25 s faster` | shift time |
+| Radiator | `Overheats 40% later` | `cooling_failure_mult` |
+| Roll cage | `+30% toughness` | `max_hp` (called toughness, so it isn't confused with horsepower) |
+| Repair | `Fully repair the car` | unchanged |
+
+hp is mechanical horsepower (`kW × 1.341`), rounded to whole numbers. Kg and percentages are whole numbers too. Each line fits one card row at 18 px (CLAUDE.md, UI text); shorten the wording, never the font. The authored `blurb` in `parts.json` stays only as a fallback for a part whose change reads as zero.
+
 ### 2. The ghost is the class ceiling, not the middle car
 
 `run_reference` builds a virtual `target::Car` from the class's ceiling figures (power from W/kg × a nominal class mass, grip, drag from the middle car). `Params::effort` keeps its role as the stage-by-stage curve. The effort tables are then **re-expressed against the ceiling**. They are set so the slowest car with a typical draft just beats stage 8 and the fastest beats it comfortably (section 1d). Stage 1 sits below the weakest stock car. The ghost's *model* stays the middle car (looks only).
@@ -82,11 +111,13 @@ It prints the margin per car per stage. The criterion is the shape in section 1d
 - A gap-closing card moves a weak synthetic car further, in absolute terms, than a strong one, and never past the ceiling.
 - Two synthetic cars of one class given the same N cards end closer together than they started, and the faster one is still ahead, for any ceiling and close share.
 - Development after a cleared stage moves every axis towards the ceiling with no card picked.
+- A card's change line matches the difference between the car fielded with and without it: the sign and unit for power and mass, a synthetic catalogue, no exact numbers.
+- A profile holding `big_turbo` loads, fields, and keeps the skill points it spent.
 - The ghost of a class is built from the ceiling, not from any catalogue car's stats.
 
 ## Files touched
 
-`crates/game/src/fitting.rs` (`magnitude`, `field`), `crates/game/src/world_systems/run/game.rs` (`run_reference`, `sim_car`, `run_give_part`), `crates/game/src/world_systems/run/mod.rs` (`Params`), `config/game.toml` (ceilings, `run_card_close`, effort tables), `config/catalogue/parts.json` (axis per boost), `crates/bake/examples/run_balance.rs` (new), `features/rally-runs.md`, `features/upgrade-catalogue.md`, tests in `crates/game/src/fitting.rs` and `crates/game/tests/run.rs`.
+`crates/game/src/fitting.rs` (`magnitude`, `field`), `crates/game/src/world_systems/run/game.rs` (`run_reference`, `sim_car`, `run_give_part`), `crates/game/src/world_systems/run/mod.rs` (`Params`), `config/game.toml` (ceilings, `run_card_close`, effort tables), `config/catalogue/parts.json` (axis per boost, `big_turbo` removed), `crates/game/src/world_systems/run/game/roam.rs` (change lines), `crates/game/src/pages/skills.rs` (tile text), the profile load path (`big_turbo` migration), `crates/bake/examples/run_balance.rs` (new), `features/rally-runs.md`, `features/upgrade-catalogue.md`, tests in `crates/game/src/fitting.rs` and `crates/game/tests/run.rs`.
 
 ## Decisions (2026-12-06)
 
@@ -100,5 +131,6 @@ It prints the margin per car per stage. The criterion is the shape in section 1d
 1. Balance report on today's rules (section 3), to measure the current Acty/Twingo/Focus margins as a baseline.
 2. Gap-closing cards in `fitting::magnitude` (section 1), with the ceiling from the catalogue (1c).
 3. Per-stage development on `Run` (1b).
-4. Ghost from the ceiling, and the effort tables retuned against the report until the 1d shape holds for every class.
-5. Tests, docs (`features/rally-runs.md`, `features/upgrade-catalogue.md`).
+4. One turbo card, with save migration (1e), and the computed change lines (1f).
+5. Ghost from the ceiling, and the effort tables retuned against the report until the 1d shape holds for every class.
+6. Tests, docs (`features/rally-runs.md`, `features/upgrade-catalogue.md`).
