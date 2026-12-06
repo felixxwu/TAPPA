@@ -67,6 +67,10 @@ pub struct WorldSystems {
     pub roam: Option<String>,
     /// The stage's tape across each untaken junction road (no hitbox); the renderer draws them.
     pub run_tapes: Vec<run::stage::Tape>,
+    /// The stage being driven, recorded for the replay before the results (`stage_replay`).
+    pub tape: crate::stage_replay::Tape,
+    /// The replay on screen.
+    pub playback: Option<crate::stage_replay::Playback>,
 }
 
 impl WorldSystems {
@@ -106,6 +110,8 @@ impl WorldSystems {
             run_scenic: None,
             roam: None,
             run_tapes: Vec::new(),
+            tape: Default::default(),
+            playback: None,
         }
     }
 }

@@ -288,6 +288,9 @@ fn clearing_a_stage_gives_its_pay_as_xp_and_a_point_per_level() {
     for _ in 0..3 {
         g.tick(&TickInput::default());
     }
+    // The stage's replay comes first.
+    assert_eq!(g.systems.run_screen, Screen::Replay);
+    g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Cleared);
     let pay = g.systems.run.as_ref().unwrap().pay.total();
     assert!(pay > 0);
@@ -711,4 +714,83 @@ fn a_drivetrain_swap_costs_its_weight_without_buying_back_power_or_brakes() {
         seen += 1;
     }
     assert!(seen > 0, "the car takes a drivetrain kit");
+}
+
+/// Drives `ticks` of a stage on full throttle, returning the car's position and engine speed on each tick.
+fn drive_stage(g: &mut Game, ticks: usize) -> Vec<(gdcompat::Vec3, f64)> {
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    // Settled on its wheels first, as on a start line.
+    for _ in 0..120 {
+        g.tick(&TickInput::default());
+    }
+    let mut run = Run::new(1, &car, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.phase = Phase::Driving;
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Stage;
+    let throttle = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    (0..ticks)
+        .map(|_| {
+            g.tick(&throttle);
+            (g.car.vehicle.transform.origin, g.car.drivetrain.engine.rpm())
+        })
+        .collect()
+}
+
+#[test]
+fn the_replay_drives_the_stage_again_on_a_loop_and_puts_the_car_back_after() {
+    let Some(mut g) = game() else { return };
+    let driven = drive_stage(&mut g, 120);
+    let end = g.car.vehicle.transform.origin;
+    assert!((driven[119].0 - driven[0].0).length() > 5.0, "the car went somewhere");
+    assert!(g.start_stage_replay());
+    assert!(g.view().is_some(), "the director camera is the view");
+    // Twice round: the replay follows the drive tick for tick, engine included, and starts again at the end.
+    for lap in 0..2 {
+        for (i, (at, rpm)) in driven.iter().enumerate() {
+            g.tick(&TickInput::default());
+            let here = g.car.vehicle.transform.origin;
+            assert!((here - *at).length() < 0.5, "lap {lap} tick {i}: {here:?} vs {at:?}");
+            assert!((g.car.drivetrain.engine.rpm() - rpm).abs() < 0.01 * rpm.max(1000.0), "lap {lap} tick {i}: rpm {} vs {rpm}", g.car.drivetrain.engine.rpm());
+        }
+    }
+    g.stop_stage_replay();
+    assert!(!g.replaying());
+    assert!((g.car.vehicle.transform.origin - end).length() < 0.01, "the car is back where it finished");
+}
+
+#[test]
+fn the_replay_screen_comes_before_the_results_and_continue_leads_to_them() {
+    let Some(mut g) = game() else { return };
+    drive_stage(&mut g, 30);
+    assert!(g.start_stage_replay());
+    g.systems.run.as_mut().unwrap().phase = Phase::Cleared;
+    g.systems.run_screen = Screen::Replay;
+    let page = g.run_page().unwrap();
+    assert!(page.replay);
+    assert_eq!(keys(&g), vec!["continue".to_string()]);
+    g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::Cleared);
+    assert!(!g.replaying());
+}
+
+#[test]
+fn the_director_cuts_through_every_shot_and_frames_far_cars_with_a_longer_lens() {
+    use game::stage_replay::{Director, Shot, SHOT_DWELL_S};
+    let mut d = Director::new(&config::Config::defaults(), 0.9);
+    let mut seen = vec![d.shot];
+    let mut car = gdcompat::Transform3D::IDENTITY;
+    for _ in 0..(60.0 * SHOT_DWELL_S * 12.0) as usize {
+        car.origin = car.origin + gdcompat::Vec3::new(0.0, 0.0, -0.5);
+        d.step(&car, &|_, _| Some(-100.0), 1.0 / 60.0);
+        if *seen.last().unwrap() != d.shot {
+            seen.push(d.shot);
+        }
+        assert!(d.fov.is_finite() && d.fov > 1.0);
+    }
+    for s in [Shot::Orbit, Shot::Flyby, Shot::Wheel, Shot::HighWide, Shot::Roadside] {
+        assert!(seen.contains(&s), "{s:?} never shown: {seen:?}");
+    }
+    d.shot = Shot::Roadside;
+    assert!(d.target_fov(200.0) < d.target_fov(20.0), "a far car gets a longer lens");
 }

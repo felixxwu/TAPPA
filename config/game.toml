@@ -727,6 +727,16 @@ run_develop_share = 0.04
 # The most a share can be, and the least a Lightweight card leaves of the car's weight.
 run_close_max = 0.9
 run_light_min_mass_frac = 0.8
+# The stage replay before the results (features/stage-replay.md): the lens of the tracking shots, and the roadside and
+# helicopter shots' zoom, which holds a car of subject_size metres at screen_fraction of the frame's height within fov_min..max.
+replay_fov = 75.0
+replay_frame_subject_size = 4.2
+replay_frame_screen_fraction = 0.32
+replay_frame_fov_min = 14.0
+replay_frame_fov_max = 75.0
+replay_fov_smoothing = 5.0
+# How far outside the car's side the wheel camera sits.
+replay_wheel_cam_clearance_m = 0.2
 run_checkpoint_m = 300.0
 run_coin_gap_m = 60.0
 run_coin_bend_radius_m = 35.0

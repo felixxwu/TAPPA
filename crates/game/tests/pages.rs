@@ -931,3 +931,16 @@ fn the_camera_settings_offer_every_camera_mode() {
     let modes: Vec<(i64, &str)> = MODES.iter().map(|m| (m.0 as i64, m.1)).collect();
     assert_eq!(offered, modes);
 }
+
+#[test]
+fn the_replay_page_continues_from_the_keyboard_or_pad() {
+    let Some(font) = font() else { return };
+    let mut tree = Tree::new();
+    let p = game::pages::run::RunPage { replay: true, entries: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() };
+    let page = game::pages::run::build(&mut tree, &p, None);
+    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    let nav = N::of(&tree, page.root).unwrap();
+    N::update(&mut tree, nav);
+    assert_eq!(tree.focus, page.node("continue"));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("continue".into()));
+}

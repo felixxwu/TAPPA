@@ -24,6 +24,8 @@ pub struct RunPage {
     pub gift: Option<super::gift::Gift>,
     /// Set on the roadmap before a stage, painted by `roadmap::paint` over a lone button.
     pub roadmap: Option<super::roadmap::Roadmap>,
+    /// The stage replay: the game plays on behind a lone button, with no dimming.
+    pub replay: bool,
     /// Set on the skill tree, which is a panning map (`skills::build`) instead of cards.
     pub skills: Option<super::skills::SkillTree>,
     /// Set on free roam's teleport page: a map the host paints, with a cursor `Menus` moves.
@@ -40,7 +42,7 @@ pub fn build(tree: &mut Tree, p: &RunPage, pan: Option<[f32; 2]>) -> Page {
     if p.teleport.is_some() {
         return super::teleport::build(tree, &p.title).0;
     }
-    if p.results.is_some() || p.roadmap.is_some() || p.gift.is_some() {
+    if p.results.is_some() || p.roadmap.is_some() || p.gift.is_some() || p.replay {
         return button_page(tree, p);
     }
     let selected = p.selected.min(p.entries.len().saturating_sub(1));
@@ -51,9 +53,11 @@ pub fn build(tree: &mut Tree, p: &RunPage, pan: Option<[f32; 2]>) -> Page {
 fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let root = tree.add(None, Kind::Control);
     tree.full_rect(root);
-    let dim = tree.add(Some(root), Kind::ColorRect);
-    tree.full_rect(dim);
-    tree.m(dim).color = theme::PANEL_DIM;
+    if !p.replay {
+        let dim = tree.add(Some(root), Kind::ColorRect);
+        tree.full_rect(dim);
+        tree.m(dim).color = theme::PANEL_DIM;
+    }
     let margin = tree.add(Some(root), Kind::Margin([24.0; 4]));
     tree.full_rect(margin);
     let col = tree.add(Some(margin), Kind::VBox { sep: 12.0 });

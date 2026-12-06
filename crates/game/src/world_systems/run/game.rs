@@ -57,6 +57,8 @@ pub enum Screen {
     Roadmap,
     /// A stage is on: no screen.
     Stage,
+    /// The stage just driven, replayed on a loop under the director camera, before its results.
+    Replay,
     Cleared,
     Draft,
     /// A stage was lost (wrecked or too slow) with a free retry left: retry it or give up.
@@ -425,6 +427,11 @@ impl Game {
         self.systems.run.as_ref().is_some_and(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))
     }
 
+    /// A stage is being driven past the green light, so the replay records it.
+    pub(crate) fn run_driving(&self) -> bool {
+        self.systems.run_screen == Screen::Stage && self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Driving)
+    }
+
     /// The car is held on the line (countdown, or a screen between stages).
     pub(crate) fn run_held(&self) -> bool {
         self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Countdown)
@@ -614,6 +621,7 @@ impl Game {
     fn run_place_stage(&mut self, run: &mut Run) -> bool {
         // A snow stage turns the whole map snowy before anything is built or timed (and a stage after one turns it back).
         self.set_world_snow(run.params.weather_for(run.k) == crate::world_systems::weather::SNOW);
+        self.systems.tape = Default::default();
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return false };
         let roads = &terrain.bake.roads;
         let adj = self.systems.graph.get_or_insert_with(|| roads::graph(roads)).clone();
@@ -782,7 +790,7 @@ impl Game {
                 // XP is the stage's whole pay; the screen shows the bar filling from where it stood before.
                 run.xp_from = self.run_xp();
                 self.add_xp(run.pay.total());
-                self.systems.run_screen = Screen::Cleared;
+                self.systems.run_screen = if self.start_stage_replay() { Screen::Replay } else { Screen::Cleared };
                 self.run_bump();
             }
             Phase::Over(_) if run.can_retry() => {
@@ -905,6 +913,10 @@ impl Game {
                 page.roadmap = Some(crate::pages::roadmap::Roadmap { stages: run.params.stages, done: run.k, retries: run.retries_left });
                 page.entries = vec![Entry::new("go", &format!("Start stage {}", run.k + 1)).icon("resume_run")];
             }
+            Screen::Replay => {
+                page.replay = true;
+                page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
+            }
             Screen::Cleared => {
                 let run = self.systems.run.as_ref()?;
                 page.results = Some(crate::pages::results::Results {
@@ -1026,6 +1038,10 @@ impl Game {
                 }
             }
             (Screen::Roadmap, "go") => self.run_goto(Screen::Stage),
+            (Screen::Replay, "continue") => {
+                self.stop_stage_replay();
+                self.run_goto(Screen::Cleared);
+            }
             (Screen::Cleared, "continue") => self.run_continue(),
             (Screen::Draft, "run:repair") => {
                 self.systems.run_warn = None;

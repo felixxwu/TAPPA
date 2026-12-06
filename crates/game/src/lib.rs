@@ -13,6 +13,7 @@ pub mod fitting;
 pub mod hud;
 pub mod input;
 pub mod replay;
+pub mod stage_replay;
 pub mod spectators;
 pub mod streamer;
 pub mod touch;
@@ -66,7 +67,7 @@ pub struct Game {
     pub look_stick: f32,
     pub exhaust: Vec<[f32; 4]>,
     pub smoke_local: [f32; 3],
-    /// Counts `swap_car` calls, so the renderer can drop the old car's tyre marks and particles.
+    /// Counts `swap_car` calls and stage-replay jumps (`stage_replay`), so the renderer can drop the old tyre marks and particles.
     pub car_swaps: u32,
     pub lamps: (Vec<[f32; 3]>, Vec<[f32; 3]>),
     pub config: Config,

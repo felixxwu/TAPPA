@@ -72,6 +72,11 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     let r = game.systems.run.as_ref().unwrap();
     assert!(target > 0.0);
     assert_eq!(r.phase, Phase::Cleared, "reaching the end well inside the target clears the stage");
+    assert_eq!(game.systems.run_screen, Screen::Replay, "the stage's replay shows before its results");
+    for _ in 0..30 {
+        game.tick(&TickInput::default());
+    }
+    game.run_key("continue");
     assert_eq!(game.systems.run_screen, Screen::Cleared);
     assert!(game.profile.money > 0);
     game.car.damage.wheel_toe = [0.2; 4];

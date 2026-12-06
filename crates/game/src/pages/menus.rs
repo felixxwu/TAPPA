@@ -453,6 +453,11 @@ impl Menus {
         self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.roadmap.as_ref())
     }
 
+    /// Whether the stage replay is up: the game keeps running behind it.
+    pub fn replay_up(&self) -> bool {
+        self.run_up() && self.run_page.as_ref().is_some_and(|p| p.replay)
+    }
+
     /// Whether a rally-run screen is up.
     pub fn run_up(&self) -> bool {
         self.is_open() && self.view == View::Run && self.popup.is_none()
@@ -551,7 +556,7 @@ impl Menus {
     }
 
     pub fn pauses(&self) -> bool {
-        self.is_open() && !self.wreck_up()
+        self.is_open() && !self.wreck_up() && !self.replay_up()
     }
 
     fn respawn(&mut self) -> Vec<Effect> {

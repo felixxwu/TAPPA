@@ -627,7 +627,11 @@ impl Shell {
         self.run_rev = game.systems.run_rev;
         match game.run_page() {
             Some(page) => {
-                self.start_car_orbit(game);
+                if page.replay {
+                    self.intro_cam = None;
+                } else {
+                    self.start_car_orbit(game);
+                }
                 self.offer_dev(game);
                 self.menus.open_run(page);
             }
@@ -940,7 +944,8 @@ impl Shell {
             self.paint_tree(root, area);
         } else {
             self.menus.glide_tick(dt);
-            if let (Some(g), None, None) = (game, &self.photo, &self.menus.teleport) {
+            // The replay shows only the car and its Continue button.
+            if let (Some(g), None, None, false) = (game, &self.photo, &self.menus.teleport, self.menus.replay_up()) {
                 let from = self.list.quads.len();
                 self.paint_hud(g, safe, dt, seconds);
                 for q in &mut self.list.quads[from..] {

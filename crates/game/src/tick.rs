@@ -53,6 +53,12 @@ impl Game {
         self.felled.step(1.0 / 60.0);
         self.node_bush_fields();
         self.node_spectators();
+        if self.replaying() {
+            self.tick_playback();
+            self.node_level_weather();
+            self.tick_no += 1;
+            return;
+        }
         self.node_car(input);
         self.node_wheel_force_debug();
         self.node_chase_camera();
@@ -154,6 +160,7 @@ impl Game {
         // On the line the handbrake is held, which declutches, so the throttle only revs the engine.
         let input = if self.driverless() { &idle } else if self.run_held() { &revving } else { input };
         self.car.steer_assist = steer_assist_on(self);
+        self.record_stage_tick(input);
         self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
         self.after_car();
     }
@@ -212,6 +219,9 @@ impl Game {
 
     /// The camera the player sees through, after this tick; `None` for a game made without cameras.
     pub fn view(&self) -> Option<View> {
+        if let Some(v) = self.replay_view() {
+            return Some(v);
+        }
         let (chase, cameras) = (self.chase.as_ref()?, self.cameras.as_ref()?);
         Some(match cameras.mode() {
             Mode::Chase => View { transform: chase.transform, fov: chase.fov },
