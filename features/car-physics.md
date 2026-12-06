@@ -43,6 +43,15 @@ HP on side-swipes. The [debug overlay](debug-tools.md) draws the octagon prism, 
 from the same hull points. Geometry is covered by `test_chassis_hull_*` in
 `tests/headless/test_car_types.gd`.
 
+**Raised collision floor (Rust, `crates/physics/src/car.rs` → `raised_floor`).** The body
+collides with a copy of the hull whose underside is lifted to `hull_floor_clearance_m`
+(config/game.toml) above where the ground sits when the highest wheel is fully bumped
+(`hardpoint.y − (rest_length − travel) − radius`), capped so the hull keeps
+`HULL_MIN_THICKNESS_M`. Mass, centre of mass and inertia still come from the authored hull
+(`World::set_mass_from`, shim `body_set_mass_from`), so handling is unchanged; only hard
+bumps that bottom the suspension no longer scrape the hull into the ground and deal damage.
+Tested by `raised_floor_tests`.
+
 ### Per-instance resource isolation
 
 `car.tscn` authors the chassis/cabin boxes, the wheel tyre/spoke meshes, and the

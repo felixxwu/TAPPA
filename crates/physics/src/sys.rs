@@ -28,6 +28,7 @@ extern "C" {
     pub fn shape_transformed(inner: *const Shape, pos: *const f32, rot: *const f32) -> *mut Shape;
     pub fn body_add_ex(w: *mut World, s: *const Shape, pos: *const f32, rot: *const f32, motion: u32, layer: u32, mask: u32, mass: f32, flags: u32) -> u32;
     pub fn body_remove(w: *mut World, id: u32);
+    pub fn body_set_mass_from(w: *mut World, id: u32, s: *const Shape, mass: f32);
     pub fn world_ragdoll_skip(w: *mut World, id: u32);
     pub fn body_set_state(w: *mut World, id: u32, pos: *const f32, rot: *const f32, lin: *const f32, ang: *const f32);
     pub fn body_is_active(w: *mut World, id: u32) -> u32;

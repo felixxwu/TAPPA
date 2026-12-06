@@ -279,6 +279,28 @@ pub struct Car {
     rear_axle: Vec3,
 }
 
+/// The least height the collision hull keeps between its raised floor and its top.
+const HULL_MIN_THICKNESS_M: f32 = 0.1;
+
+/// `hull` with every point below the floor lifted onto it: the floor is `clearance` above where the ground is when the highest wheel's
+/// suspension is fully compressed (hardpoint, less the compressed spring, less the tyre). Never past `HULL_MIN_THICKNESS_M` under the top.
+pub fn raised_floor(hull: &[[f32; 3]], wheels: &[Value], clearance: f32) -> Vec<[f32; 3]> {
+    let bumped = wheels
+        .iter()
+        .filter_map(|w| {
+            let (p, h) = (&w["props"], vec3_of(&w["hardpoint"]));
+            let f = |k: &str| p[k].as_f64().map(|v| v as f32);
+            Some(h.y - (f("wheel_rest_length")? - f("suspension_travel")?).max(0.0) - f("wheel_radius")?)
+        })
+        .fold(f32::MIN, f32::max);
+    if clearance <= 0.0 || bumped == f32::MIN {
+        return hull.to_vec();
+    }
+    let top = hull.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+    let floor = (bumped + clearance).min(top - HULL_MIN_THICKNESS_M);
+    hull.iter().map(|p| [p[0], p[1].max(floor), p[2]]).collect()
+}
+
 impl Car {
     /// `spawn` for a `CarSetup` built by the `config` crate.
     pub fn spawn_from(gw: &mut GodotWorld, setup: &config::CarSetup, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
@@ -292,9 +314,14 @@ impl Car {
         let mass = body["mass"].as_f64().unwrap() as f32;
         let com = vec3_of(&body["center_of_mass"]);
         let hull: Vec<[f32; 3]> = body["shapes"][0]["points"].as_array().expect("car_setup.json has no hull points").iter().map(|p| [0, 1, 2].map(|i| p[i].as_f64().unwrap() as f32)).collect();
-        let min_extent = (0..3).map(|k| hull.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - hull.iter().map(|p| p[k]).fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
-        let shape = Shape::convex_hull(&hull, crate::static_world::margin(min_extent)).with_center_of_mass(arr(com));
+        let extent = |h: &[[f32; 3]]| (0..3).map(|k| h.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - h.iter().map(|p| p[k]).fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
+        let authored = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
+        // The body collides with a hull whose floor is raised clear of the ground at full bump, so a bottomed-out landing hits on the
+        // tyres and bump stops rather than the floor; its mass, centre of mass and inertia stay the authored hull's, so it handles the same.
+        let hull = raised_floor(&hull, setup["wheels"].as_array().map_or(&[][..], Vec::as_slice), config["hull_floor_clearance_m"].as_f64().unwrap_or(0.0) as f32);
+        let shape = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
         let id = gw.add_dynamic(&shape, pos, rot, BodySpec { mass, ..BodySpec::default() }, DynamicRules { angular_damp: ANGULAR_DAMP, ..DynamicRules::default() });
+        gw.world.set_mass_from(id, &authored, mass);
 
         let wheels = setup["wheels"].as_array().unwrap();
         // A car with a damping ratio gets its dampers worked out from its springs, rebound 1.5 times compression.
@@ -909,5 +936,28 @@ impl Car {
                 "damper_wear": d.damper_wear,
             },
         })
+    }
+}
+
+#[cfg(test)]
+mod raised_floor_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn wheel(hardpoint_y: f64) -> Value {
+        json!({"hardpoint": [0.0, hardpoint_y, 0.0], "props": {"wheel_rest_length": 0.5, "suspension_travel": 0.4, "wheel_radius": 0.3}})
+    }
+
+    #[test]
+    fn the_floor_clears_the_ground_at_full_bump_and_the_top_stays() {
+        let hull = vec![[1.0, 0.2, 1.0], [1.0, -0.3, 1.0], [-1.0, 0.2, -1.0], [-1.0, -0.3, -1.0]];
+        let wheels = [wheel(0.0), wheel(0.05)];
+        let raised = raised_floor(&hull, &wheels, 0.25);
+        // The highest wheel at full bump puts the ground at 0.05 - 0.1 - 0.3 = -0.35, so the floor is at -0.1.
+        assert!(raised.iter().all(|p| p[1] >= -0.1 - 1e-6));
+        assert_eq!(raised.iter().map(|p| p[1]).fold(f32::MIN, f32::max), 0.2, "the top doesn't move");
+        assert_eq!(raised_floor(&hull, &wheels, 0.0), hull, "no clearance asked, no change");
+        let thin = raised_floor(&hull, &wheels, 10.0);
+        assert!(thin.iter().all(|p| p[1] <= 0.2 && p[1] >= 0.2 - HULL_MIN_THICKNESS_M - 1e-6), "never thinner than the least thickness");
     }
 }

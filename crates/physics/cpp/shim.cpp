@@ -463,6 +463,19 @@ void body_remove(TappaWorld *w, uint32_t id) {
 	bi.DestroyBody(BodyID(id));
 }
 
+// Gives a body the mass, centre of mass and inertia shape `s` would (scaled to `mass`), whatever shape it collides with.
+void body_set_mass_from(TappaWorld *w, uint32_t id, const TappaShape *s, float mass) {
+	MassProperties mp = ((const Shape *)s)->GetMassProperties();
+	if (mass > 0.0f) {
+		mp.ScaleToMass(mass);
+	}
+	mp.mInertia(3, 3) = 1.0f;
+	BodyLockWrite lock(w->system.GetBodyLockInterface(), BodyID(id));
+	if (lock.Succeeded() && lock.GetBody().IsDynamic()) {
+		lock.GetBody().GetMotionProperties()->SetMassProperties(EAllowedDOFs::All, mp);
+	}
+}
+
 void body_set_state(TappaWorld *w, uint32_t id, const float p[3], const float q[4], const float lin[3], const float ang[3]) {
 	BodyInterface &bi = w->system.GetBodyInterface();
 	BodyID b(id);

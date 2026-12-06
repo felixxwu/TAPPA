@@ -51,6 +51,7 @@ void body_set_shape(TappaWorld *w, uint32_t id, const TappaShape *s);
 // flags: 1 allow sleeping, 2 linear cast (CCD), 4 reports contacts. mass <= 0 keeps the shape's own mass.
 uint32_t body_add_ex(TappaWorld *w, const TappaShape *s, const float pos[3], const float rot[4], uint32_t motion, uint32_t layer, uint32_t mask, float mass, uint32_t flags);
 void body_remove(TappaWorld *w, uint32_t id);
+void body_set_mass_from(TappaWorld *w, uint32_t id, const TappaShape *s, float mass);
 // pos(3) is the body origin, not the centre of mass.
 void world_ragdoll_skip(TappaWorld *w, uint32_t id);
 void body_set_state(TappaWorld *w, uint32_t id, const float pos[3], const float rot[4], const float lin[3], const float ang[3]);

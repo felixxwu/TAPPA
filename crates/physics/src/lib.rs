@@ -50,6 +50,10 @@ impl World {
     pub fn set_body_shape(&mut self, id: u32, shape: &Shape) {
         unsafe { sys::body_set_shape(self.0, id, shape.0) }
     }
+    /// Gives dynamic body `id` the mass and inertia of `shape` scaled to `mass`, while it keeps colliding with its own shape.
+    pub fn set_mass_from(&mut self, id: u32, shape: &Shape, mass: f32) {
+        unsafe { sys::body_set_mass_from(self.0, id, shape.0, mass) }
+    }
     pub fn remove_body(&mut self, id: u32) {
         unsafe { sys::body_remove(self.0, id) }
     }

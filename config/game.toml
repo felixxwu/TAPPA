@@ -96,6 +96,9 @@ damping_ratio = 0.0
 # The bump stop starts at this share of full compression and adds up to this many spring rates (0 = none).
 bump_stop_start = 0.7
 bump_stop_rate = 4.0
+# How far the collision hull's floor stays above the ground with the suspension fully compressed (crates/physics car.rs
+# raised_floor): hard landings bottom out on the tyres, not the floor. Mass and inertia keep the authored hull's.
+hull_floor_clearance_m = 0.25
 suspension_travel_front = 0.0
 suspension_travel_rear = 0.0
 suspension_stiffness = 10.0
