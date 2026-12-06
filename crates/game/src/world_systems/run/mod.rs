@@ -352,6 +352,11 @@ impl Run {
         }
     }
 
+    /// What one coin pays in this run's class (paid with the stage's pay at the finish).
+    pub fn coin_value(&self) -> i64 {
+        (self.params.coin_pay * self.params.class_mult(self.class)).round() as i64
+    }
+
     fn finish(&mut self, stunts: i64) -> bool {
         let mult = self.params.class_mult(self.class);
         let spare = self.target_s - self.elapsed_s;

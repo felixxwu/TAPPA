@@ -573,3 +573,20 @@ fn a_card_over_repair_with_the_radiator_broken_asks_first() {
     assert_ne!(g.systems.run_screen, Screen::Draft, "the card was taken");
     assert!(g.run_page().map_or(true, |p| p.confirm.is_none()));
 }
+
+#[test]
+fn a_coin_picked_up_shows_what_it_pays() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    let mut run = Run::new(1, &car, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    let at = g.car.vehicle.transform.origin;
+    run.set_coins(vec![[at.x as f32, at.z as f32]]);
+    run.phase = Phase::Driving;
+    let pays = run.coin_value();
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Stage;
+    g.tick(&TickInput::default());
+    assert_eq!(g.systems.run.as_ref().unwrap().coins_got, 1);
+    assert_eq!(g.systems.stunts.message(), Some(format!("Coin +\u{a3}{pays}").as_str()));
+}

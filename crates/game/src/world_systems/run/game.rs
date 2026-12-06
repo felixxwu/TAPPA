@@ -714,6 +714,10 @@ impl Game {
         let had = run.coins_got;
         let changed = run.tick(DT, [t.x, t.z], wrecked, stunts);
         if run.coins_got > had {
+            // Shown like a stunt's pay, though it is paid with the stage at the finish.
+            let n = run.coins_got - had;
+            let text = if n > 1 { format!("Coins x{n} +\u{a3}{}", n * run.coin_value()) } else { format!("Coin +\u{a3}{}", run.coin_value()) };
+            self.systems.stunts.say(text, self.config.f64("stunt_message_s"));
             self.audio.play_beep(self.config.f64("stunt_sfx_freq_hz"), self.config.f64("stunt_sfx_duration_s"), 0.0);
         }
         if changed && run.phase != was {

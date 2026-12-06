@@ -52,6 +52,8 @@ The stage-cleared screen is not a card page: `pages/results.rs` paints the pay c
 
 **Broken-radiator warning on the draft.** With `damage.cooling_broken` set, picking any card but Repair doesn't take it at once: `run_key` holds it in `systems.run_warn` and the Draft page carries a `confirm` popup ("Radiator damaged": Repair / Take <card> / Back). `Menus::open_run` opens it, and `popup_key` sends its `run:*` keys back as run keys (`run:repair`, `run:take`, `run:cancel`). Test: `a_card_over_repair_with_the_radiator_broken_asks_first`.
 
+**Coin pickups show their value** in the stunt message spot ("Coin +£n", or "Coins xN +£n" for several in one tick): `tick_run` calls `stunts.say` with `Run::coin_value` (`run_coin_pay` × the class multiplier). The money itself is still paid with the stage at the finish. Test: `a_coin_picked_up_shows_what_it_pays`.
+
 **Roadmap before each stage** (`Screen::Roadmap`, `pages/roadmap.rs`). `run_start` and `run_next_stage` build the stage and open the roadmap instead of starting at once: a full-screen grid three wide with the stages as numbered stops, from the top left snaking down row by row (`roadmap::cell`), joined by a road that draws in green up to the current stop. Cleared stops are green, the next one gold and pulsing, the last one flagged. `tick_run` holds the countdown while it is up; its one button ("Start stage n", key `go`) goes to `Screen::Stage`. A retry skips it. The shell times it (`roadmap_t`) like the results screen. UI shot: `viewer --ui-shot=roadmap`. Test: `the_roadmap_holds_the_countdown_until_the_stage_is_started`.
 
 ## Weather
