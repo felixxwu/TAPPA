@@ -115,6 +115,11 @@ impl Params {
     }
 
     /// What a class pays against class 1 (the last entry for any class past the table).
+    /// What clearing stage `k` (from 0) of a class `class` run pays before the speed bonus, coins and stunts.
+    pub fn stage_pay(&self, class: i64, k: usize) -> i64 {
+        (self.pay_base * self.pay_growth.powi(k as i32) * self.class_mult(class)).round() as i64
+    }
+
     pub fn class_mult(&self, class: i64) -> f64 {
         let i = (class.max(1) as usize - 1).min(self.class_pay.len().saturating_sub(1));
         self.class_pay.get(i).copied().unwrap_or(1.0)
@@ -364,7 +369,7 @@ impl Run {
             self.phase = Phase::Over(Reason::TooSlow);
             return true;
         }
-        let stage = (self.params.pay_base * self.params.pay_growth.powi(self.k as i32) * mult).round() as i64;
+        let stage = self.params.stage_pay(self.class, self.k);
         self.pay = Payout {
             stage,
             // Never more than the stage itself pays, however far under the target time.

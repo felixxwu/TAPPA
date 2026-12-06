@@ -869,3 +869,23 @@ fn a_retried_stage_replays_the_attempt_that_cleared_it() {
     }
     assert_eq!(g.systems.tape.frames.len(), 40, "only the retry is on the tape");
 }
+
+#[test]
+fn the_class_screen_says_what_a_stage_pays() {
+    use game::world_systems::run::game::stage_pay_text;
+    let mut cfg = config::Config::defaults();
+    let _ = cfg.set("run_stage_pay_growth", config::Value::Float(1.0));
+    let flat = Params::from_config(&cfg);
+    assert!(stage_pay_text(&flat, 2).ends_with(" a stage") && !stage_pay_text(&flat, 2).contains(" to "));
+    assert!(stage_pay_text(&flat, 2).replace(',', "").contains(&flat.stage_pay(2, 0).to_string()));
+    let _ = cfg.set("run_stage_pay_growth", config::Value::Float(1.5));
+    let rising = Params::from_config(&cfg);
+    assert!(stage_pay_text(&rising, 1).contains(" to "));
+    let Some(mut g) = game() else { return };
+    g.systems.run_screen = Screen::Classes;
+    let p = Params::from_config(&g.config);
+    for e in g.run_page().unwrap().entries {
+        let c: i64 = e.key.trim_start_matches("class:").parse().unwrap();
+        assert!(e.desc.starts_with(&stage_pay_text(&p, c)), "{}: {}", e.key, e.desc);
+    }
+}

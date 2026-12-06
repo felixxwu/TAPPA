@@ -99,7 +99,8 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "classes" => {
             let entry = |c: i64, open: bool| {
                 let mut e = game::pages::common::Entry::new(&format!("class:{c}"), &format!("Class {c}")).icon("new_run");
-                if open { e = e.desc("1 car of yours") } else { e.greyed = true; e.extra = "Locked".into(); e = e.desc(&format!("Win a class {} run to open it", c - 1)) }
+                let pay = game::world_systems::run::game::stage_pay_text(&game::world_systems::run::Params::from_config(&config::Config::defaults()), c);
+                if open { e = e.desc(&format!("{pay}. 1 car of yours")) } else { e.greyed = true; e.extra = format!("Win class {} to open", c - 1); e = e.desc(&pay) }
                 e
             };
             game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a class".into(), header: vec!["Win a run to open the next class".into()], entries: vec![entry(1, true), entry(2, true), entry(3, false), entry(4, false)], back_key: Some("back".into()), ..Default::default() }, None)

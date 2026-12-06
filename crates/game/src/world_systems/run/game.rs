@@ -97,8 +97,17 @@ impl Stats {
     }
 }
 
+/// Pounds with thousands separators: "£12,500".
 fn money(n: i64) -> String {
-    format!("\u{a3}{n}")
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(d);
+    }
+    format!("{}\u{a3}{out}", if n < 0 { "-" } else { "" })
 }
 
 /// "1 skill point", "3 skill points".
@@ -857,21 +866,23 @@ impl Game {
                 page.title = "Pick a class".into();
                 page.header = vec!["Win a run to open the next class".into()];
                 let top = self.class_unlocked();
+                let params = Params::from_config(&self.config);
                 page.entries = self
                     .all_classes()
                     .into_iter()
                     .map(|c| {
                         let mut e = Entry::new(&format!("class:{c}"), &format!("Class {c}")).icon("new_run");
+                        let pay = stage_pay_text(&params, c);
                         if let Some(id) = self.cheapest_in(c) {
                             e = e.car(&id);
                         }
                         if c > top {
                             e.greyed = true;
-                            e.extra = "Locked".into();
-                            e = e.desc(&format!("Win a class {} run to open it", c - 1));
+                            e.extra = format!("Win class {} to open", c - 1);
+                            e = e.desc(&pay);
                         } else {
                             let n = owned.iter().filter(|id| self.car_class(id) == c).count();
-                            e = e.desc(&format!("{n} car{} of yours", if n == 1 { "" } else { "s" }));
+                            e = e.desc(&format!("{pay}. {n} car{} of yours", if n == 1 { "" } else { "s" }));
                         }
                         e
                     })
@@ -1270,4 +1281,10 @@ impl Game {
 /// The finish screen's line: how far ahead of the ghost the car crossed the line (`margin_s` > 0) or behind it.
 pub fn finish_line(margin_s: f64) -> String {
     if margin_s >= 0.0 { format!("Beat the ghost by {margin_s:.2} s") } else { format!("{:.2} s behind the ghost", -margin_s) }
+}
+
+/// The class screen's pay line: "£2,000 a stage", or the first and last stage's pay when they differ.
+pub fn stage_pay_text(p: &Params, class: i64) -> String {
+    let (first, last) = (p.stage_pay(class, 0), p.stage_pay(class, p.stages.saturating_sub(1)));
+    if first == last { format!("{} a stage", money(first)) } else { format!("{} to {} a stage", money(first), money(last)) }
 }
