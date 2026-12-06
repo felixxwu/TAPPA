@@ -1,5 +1,5 @@
 //! The run's roadmap, shown full screen before each stage: the stages as numbered stops on a grid three wide, starting top
-//! right and snaking down row by row, joined by a road. Cleared stops are green, the one about to be driven is gold and
+//! left and snaking down row by row, joined by a road. Cleared stops are green, the one about to be driven is gold and
 //! pulses, the rest wait dim; the last one carries the finish flag. The page itself only has the start button.
 
 use ui::theme::{self, Color};
@@ -22,11 +22,11 @@ const ROAD_W: f32 = 10.0;
 /// How long the road takes to draw up to the current stop.
 const DRAW_S: f32 = 0.8;
 
-/// Grid cell (column, row) of stop `i` (0-based): row 0 runs right to left, row 1 left to right, and so on.
+/// Grid cell (column, row) of stop `i` (0-based): row 0 runs left to right, row 1 right to left, and so on.
 pub fn cell(i: usize) -> (usize, usize) {
     let row = i / COLS;
     let along = i % COLS;
-    let col = if row % 2 == 0 { COLS - 1 - along } else { along };
+    let col = if row % 2 == 0 { along } else { COLS - 1 - along };
     (col, row)
 }
 
@@ -121,8 +121,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stops_start_top_right_and_snake_down_one_step_at_a_time() {
-        assert_eq!(cell(0), (COLS - 1, 0));
+    fn stops_start_top_left_and_snake_down_one_step_at_a_time() {
+        assert_eq!(cell(0), (0, 0));
         for i in 0..20 {
             let ((c0, r0), (c1, r1)) = (cell(i), cell(i + 1));
             assert_eq!(c0.abs_diff(c1) + r0.abs_diff(r1), 1, "stop {i} to {} is one cell", i + 1);
