@@ -1,5 +1,5 @@
 //! Balance report for rally runs: on sample Hafren stages, how far ahead of (+) or behind (-) the ghost each car of each class
-//! is, stage by stage, after a typical draft and with no cards at all. Timed by the target pace's own speed profile, so it
+//! is, stage by stage (on the roads' own heights), after a typical draft and with no cards at all. Timed by the target pace's own speed profile, so it
 //! compares cars with each other and with the ghost, not with a human. `cargo run --release -p bake --example run_balance`.
 //! The shape to aim for is in `features/rally-runs.md`, "Upgrades close the gap".
 use bake::ground::{chains, parse_patches, parse_yards, Ground, Terrain};
@@ -43,24 +43,25 @@ fn main() {
     let adj = graph(r);
     let pos: Vec<[f32; 2]> = r.sx.iter().zip(&r.sz).map(|(x, z)| [*x, *z]).collect();
     let gr = Graph { pos: &pos, adj: &adj, height: &[] };
+    let height: Vec<f32> = pos.iter().map(|p| g.ground(p[0] as f64, p[1] as f64) as f32).collect();
     let (cat, cfg) = (Catalogue::authored(), Config::defaults());
     let p = Params::from_config(&cfg);
     let line = target::Line { margin_m: cfg.f64("run_line_margin_m") as f32, iters: cfg.f64("run_line_iters") as usize, shortness: cfg.f64("run_line_shortness") as f32 };
     let mut rng = Rng::new(7);
     // Racing lines of a few stages of each length.
-    let lines: Vec<Vec<Vec<[f32; 2]>>> = (0..p.stages)
+    let lines: Vec<Vec<(Vec<[f32; 2]>, Vec<f32>)>> = (0..p.stages)
         .map(|k| {
             let mut out = Vec::new();
             while out.len() < STAGES_PER_LENGTH {
                 if let Some(st) = stage::build(&gr, rng.below(pos.len()), None, p.stage_m(k) as f32, p.clear_m, p.tail_m, &mut rng) {
                     let widths: Vec<f32> = st.ids.iter().map(|&i| r.sw.get(i).copied().unwrap_or(0.0)).collect();
-                    out.push(target::racing_line(&st.line, &widths, line));
+                    out.push((target::racing_line(&st.line, &widths, line), st.ids.iter().map(|&i| height[i]).collect()));
                 }
             }
             out
         })
         .collect();
-    let time = |k: usize, car: &target::Car| -> f64 { lines[k].iter().map(|l| *target::times(l, &[], &[], car).last().unwrap()).sum() };
+    let time = |k: usize, car: &target::Car| -> f64 { lines[k].iter().map(|(l, h)| *target::times(l, h, &[], car).last().unwrap()).sum() };
     let mut classes: Vec<i64> = cat.cars.iter().map(game::convergence::class_of).collect();
     classes.sort_unstable();
     classes.dedup();

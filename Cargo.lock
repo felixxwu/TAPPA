@@ -229,6 +229,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "config",
+ "engine_sim",
  "game",
  "image-webp",
  "level",

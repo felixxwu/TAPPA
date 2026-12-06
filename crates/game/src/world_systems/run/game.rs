@@ -192,7 +192,7 @@ pub fn reference_car(cat: &config::Catalogue, c: &config::Config, class: i64, we
     let mut cars: Vec<&Cv> = cat.cars.iter().filter(|s| crate::convergence::class_of(s) == class).collect();
     cars.sort_by_key(|s| s.get("price").and_then(Cv::as_i64).unwrap_or(0));
     let Some(spec) = cars.get(cars.len() / 2) else {
-        return (String::new(), super::target::Car { mass_kg: 1200.0, power_w: 80_000.0, drag: 0.4, grip: c.f64("run_sim_grip") * weather_mult(cat, c, weather), driven: 0.5, top_mps: 50.0 });
+        return (String::new(), super::target::Car { mass_kg: 1200.0, power_w: 80_000.0, drag: 0.4, grip: c.f64("run_sim_grip") * weather_mult(cat, c, weather), driven: 0.5, top_mps: 50.0, roll: c.f64("rolling_resistance") });
     };
     let (id, mut car) = sim_car(cat, c, spec, weather);
     let ceil = crate::convergence::ceiling(cat, c, class, c.f64("run_ceiling_over_best"));
@@ -208,14 +208,16 @@ pub fn sim_car(cat: &config::Catalogue, c: &config::Config, spec: &Cv, weather: 
     let engine = spec.get("engine").and_then(Cv::as_str).and_then(|e| config::Catalogue::by_id(&cat.engines, e));
     let torque = engine.map_or(150.0, |e| f(e, "peak_torque", 150.0));
     let redline = engine.map_or(6000.0, |e| f(e, "redline_rpm", 6000.0));
+    let share = engine_sim::engine::peak_power_share(engine.map_or(c.f64("peak_torque_rpm"), |e| f(e, "peak_torque_rpm", c.f64("peak_torque_rpm"))), redline);
     let awd = spec.get("drive_mode").and_then(Cv::as_i64) == Some(1);
     let car = super::target::Car {
         mass_kg: f(spec, "mass", 1200.0),
-        power_w: torque * redline * std::f64::consts::TAU / 60.0 * c.f64("run_sim_power_frac"),
+        power_w: torque * redline * std::f64::consts::TAU / 60.0 * share * c.f64("run_sim_power_frac"),
         drag: c.f64("half_air_density") * f(spec, "cd", c.f64("default_cd")) * f(spec, "frontal_area", 2.0),
         grip: f(spec, "tire_compound", 1.0) * c.f64("run_sim_grip") * weather_mult(cat, c, weather),
         driven: if awd { 1.0 } else { f(spec, "weight_front", 0.5).clamp(0.3, 0.7) },
         top_mps: c.f64("run_sim_top_mps"),
+        roll: c.f64("rolling_resistance"),
     };
     (id, car)
 }
@@ -231,6 +233,7 @@ pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::C
         grip: f.grip * c.f64("run_sim_grip"),
         driven: if awd { 1.0 } else { cfg.f64("weight_front").clamp(0.3, 0.7) },
         top_mps: c.f64("run_sim_top_mps"),
+        roll: cfg.f64("rolling_resistance"),
     }
 }
 

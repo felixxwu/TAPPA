@@ -76,12 +76,13 @@ pub fn repeated(share: f64, n: u32) -> f64 {
     1.0 - (1.0 - share.clamp(0.0, 1.0)).powi(n as i32)
 }
 
-/// The car's sustained power in watts as fielded: peak torque at the redline with full boost.
+/// The car's peak power in watts as fielded, with full boost: the most torque × engine speed on the engine's torque curve.
 pub fn power_w(cfg: &Config) -> f64 {
     let on = |k: &str| matches!(cfg.get(k), Some(C::Bool(true)));
     let turbo = if on("turbo_enabled") { 1.0 + cfg.f64("turbo_boost_gain") } else { 1.0 };
     let sc = if on("supercharger_enabled") { 1.0 + cfg.f64("supercharger_boost_gain") } else { 1.0 };
-    cfg.f64("peak_torque") * cfg.f64("redline_rpm") * RPM_TO_RAD_S * turbo * sc
+    let share = engine_sim::engine::peak_power_share(cfg.f64("peak_torque_rpm"), cfg.f64("redline_rpm"));
+    cfg.f64("peak_torque") * cfg.f64("redline_rpm") * RPM_TO_RAD_S * share * turbo * sc
 }
 
 /// The fielded car's figures.

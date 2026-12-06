@@ -375,14 +375,7 @@ impl Engine {
     }
 
     pub fn torque_fraction(&self, at_rpm: f64) -> f64 {
-        let c = &self.config;
-        if at_rpm >= c.redline_rpm {
-            return 0.0;
-        }
-        if at_rpm <= c.peak_torque_rpm {
-            return lerpf(0.7, 1.0, at_rpm / c.peak_torque_rpm);
-        }
-        lerpf(1.0, 0.7, (at_rpm - c.peak_torque_rpm) / (c.redline_rpm - c.peak_torque_rpm))
+        torque_fraction(at_rpm, self.config.peak_torque_rpm, self.config.redline_rpm)
     }
 
     fn step_turbo(&mut self, h: f64, throttle_in: f64) {
@@ -481,6 +474,26 @@ pub fn boost_fraction(turbo_omega: f64, omega_ref: f64) -> f64 {
     }
     let r = turbo_omega / omega_ref;
     (r * r).clamp(0.0, 1.0)
+}
+
+/// The share of peak torque the engine makes at `at_rpm`: rising to 1 at `peak_rpm`, falling to 0.7 at the redline, none past it.
+pub fn torque_fraction(at_rpm: f64, peak_rpm: f64, redline_rpm: f64) -> f64 {
+    if at_rpm >= redline_rpm {
+        return 0.0;
+    }
+    if at_rpm <= peak_rpm {
+        return lerpf(0.7, 1.0, at_rpm / peak_rpm);
+    }
+    lerpf(1.0, 0.7, (at_rpm - peak_rpm) / (redline_rpm - peak_rpm))
+}
+
+/// Peak power as a share of peak torque × redline: where torque × rpm is greatest on the curve above.
+pub fn peak_power_share(peak_rpm: f64, redline_rpm: f64) -> f64 {
+    const STEPS: usize = 200;
+    if redline_rpm <= 0.0 {
+        return 0.0;
+    }
+    (0..STEPS).map(|i| redline_rpm * i as f64 / STEPS as f64).map(|r| torque_fraction(r, peak_rpm, redline_rpm) * r).fold(0.0, f64::max) / redline_rpm
 }
 
 pub fn boost_torque_factor(boost_frac: f64, gain: f64, response: f64) -> f64 {

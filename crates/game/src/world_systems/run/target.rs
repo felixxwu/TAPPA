@@ -233,6 +233,8 @@ pub struct Car {
     /// Share of the weight on driven wheels (1 for four-wheel drive).
     pub driven: f64,
     pub top_mps: f64,
+    /// Rolling resistance: a force of this times the car's weight, always against it.
+    pub roll: f64,
 }
 
 /// Seconds from the start to each sample of `line` (heights `h`, empty for flat; `local` the road's grip multiplier at each sample, empty for 1).
@@ -250,7 +252,7 @@ pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     for i in 0..n - 1 {
         let slope = (height(i + 1) - height(i)) / ds[i];
         let push = (car.power_w / v[i].max(MIN_SPEED)).min(grip(i) * G * car.mass_kg * car.driven);
-        let a = (push - car.drag * v[i] * v[i]) / car.mass_kg - G * slope;
+        let a = (push - car.drag * v[i] * v[i]) / car.mass_kg - G * (slope + car.roll);
         v[i + 1] = v[i + 1].min((v[i] * v[i] + 2.0 * a * ds[i]).max(0.0).sqrt());
     }
     let mut t = vec![0.0];
@@ -382,7 +384,7 @@ mod tests {
     }
 
     fn car() -> Car {
-        Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0 }
+        Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0, roll: 0.0 }
     }
 
     fn straight(n: usize) -> Vec<V> {
@@ -533,7 +535,7 @@ mod limit_tests {
 
     #[test]
     fn the_speed_limit_falls_before_a_bend_and_not_after_it() {
-        let car = Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0 };
+        let car = Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0, roll: 0.0 };
         let mut line: Vec<V> = (0..100).map(|i| [i as f32 * 2.0, 0.0]).collect();
         line.extend((1..60).map(|i| [198.0, i as f32 * 2.0]));
         let v = limits(&line, &[], &[], &car);

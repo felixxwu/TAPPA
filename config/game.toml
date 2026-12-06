@@ -683,7 +683,9 @@ run_stage_step_m = 250.0
 run_route_clear_m = 14.0
 run_route_tail_m = 80.0
 run_countdown_s = 3.0
-run_sim_power_frac = 1.0
+# The share of peak power the target pace may use on average: in each gear the engine is below its power peak for much of
+# the rev range, and every shift costs drive (0.85 is about a five-speed box's average from its shift-down to its redline).
+run_sim_power_frac = 0.85
 run_sim_grip = 1.0
 run_sim_top_mps = 55.0
 run_ghost_spring_hz = 2.0
@@ -697,10 +699,10 @@ run_draw_line_margin_m = 0.5
 run_draw_brake_grip = 1.0
 # The ghost's grip and power on each of the 8 stages, one row per car class, as a share of the class ceiling car's (see
 # convergence.rs). `cargo run --release -p bake --example run_balance` shows every car's margin against it.
-run_effort_class1 = [0.300, 0.367, 0.438, 0.499, 0.577, 0.642, 0.709, 0.783]
-run_effort_class2 = [0.356, 0.427, 0.501, 0.552, 0.642, 0.712, 0.770, 0.856]
-run_effort_class3 = [0.400, 0.496, 0.591, 0.685, 0.781, 0.877, 0.971, 1.067]
-run_effort_class4 = [0.400, 0.496, 0.592, 0.688, 0.784, 0.880, 0.976, 1.072]
+run_effort_class1 = [0.328, 0.417, 0.505, 0.600, 0.668, 0.760, 0.850, 0.930]
+run_effort_class2 = [0.367, 0.443, 0.520, 0.590, 0.680, 0.754, 0.829, 0.913]
+run_effort_class3 = [0.410, 0.510, 0.607, 0.719, 0.811, 0.914, 1.019, 1.114]
+run_effort_class4 = [0.408, 0.506, 0.602, 0.704, 0.799, 0.898, 0.998, 1.094]
 run_stage_pay_base = 1000.0
 run_stage_pay_growth = 1.5
 run_class_pay = "1,2.5,6,15"
