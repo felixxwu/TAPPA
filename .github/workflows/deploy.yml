@@ -29,6 +29,12 @@ on:
     branches: [main]
   workflow_dispatch: {}
 
+# A newer push makes an older run pointless (it would ship an older build, and Google Play refuses an older versionCode
+# once a newer one is up), so a new run on the same branch cancels any still going.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   export-data:
     name: Import the game's data

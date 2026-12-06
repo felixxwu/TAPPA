@@ -5,6 +5,8 @@ One workflow — `.github/workflows/deploy.yml`, named **Release** — runs on e
 push to `main` (plus `workflow_dispatch`), and it is the only thing that ships:
 there is no manual upload step in the normal loop.
 
+A newer push cancels any older run still going (workflow-level `concurrency`, group `release-<ref>`, `cancel-in-progress`): an older run would only ship an older build, and Google Play refuses a lower `versionCode` once a newer one is up. Build jobs cache Rust dependencies (`Swatinem/rust-cache`) and every compiled object, Jolt's C++ included, with sccache (`mozilla-actions/sccache-action`, `RUSTC_WRAPPER=sccache`, which `cc` picks up too); `crates/physics` builds Jolt with `cc`'s `parallel` feature.
+
 **Tests:** `tests/headless/test_update_check.gd`, `tests/headless/test_export_presets.gd`
 
 ## Jobs
