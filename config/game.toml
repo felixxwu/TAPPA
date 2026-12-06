@@ -704,14 +704,14 @@ run_draw_line_margin_m = 0.5
 run_draw_brake_grip = 1.0
 # The ghost's grip and power on each of the 8 stages, one row per car class, as a share of the class ceiling car's (see
 # convergence.rs). `cargo run --release -p bake --example run_balance` shows every car's margin against it.
-# Fitted (run_balance's "typical-run" rows) so a typical run, with random offers and Repair every third pick, gets the margins the
-# hand-tuned tables gave a run that took a pace card every stage.
+# Fitted (run_balance's "typical-run" rows) so a typical run (random offers, Repair every third pick) leads a perfect driver's ghost on the last
+# stage by 55% of its stage-1 lead (LAST_STAGE_LEAD_SHARE), falling in a line between.
 # Every stage target's effort times this: below 1 leaves room for a driver who isn't perfect (the tables time a perfect one).
 run_effort_scale = 0.85
-run_effort_class1 = [0.273, 0.340, 0.394, 0.468, 0.521, 0.592, 0.652, 0.698]
-run_effort_class2 = [0.306, 0.333, 0.398, 0.453, 0.517, 0.571, 0.623, 0.657]
-run_effort_class3 = [0.342, 0.424, 0.466, 0.559, 0.620, 0.698, 0.779, 0.856]
-run_effort_class4 = [0.340, 0.421, 0.454, 0.537, 0.606, 0.680, 0.759, 0.855]
+run_effort_class1 = [0.273, 0.300, 0.340, 0.345, 0.387, 0.424, 0.468, 0.504]
+run_effort_class2 = [0.306, 0.331, 0.395, 0.399, 0.451, 0.488, 0.527, 0.559]
+run_effort_class3 = [0.342, 0.358, 0.390, 0.397, 0.425, 0.458, 0.497, 0.555]
+run_effort_class4 = [0.340, 0.352, 0.378, 0.385, 0.410, 0.445, 0.480, 0.550]
 run_stage_pay_base = 1000.0
 run_stage_pay_growth = 1.5
 run_class_pay = "1,2.5,6,15"

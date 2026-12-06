@@ -17,6 +17,9 @@ const STAGES_PER_LENGTH: usize = 6;
 /// Random drafts per car for the typical run, and how often the player takes Repair (every this many picks).
 const DRAFTS: usize = 40;
 const REPAIR_EVERY: usize = 3;
+/// The typical run's lead over the ghost on the last stage, as a share of its lead on the first; the stages between fall
+/// in a straight line. A player who just beats stage 1 can't drive much closer to perfect by the end of the run.
+const LAST_STAGE_LEAD_SHARE: f64 = 0.55;
 
 fn owned(id: &str, k: usize, cards: bool) -> serde_json::Value {
     owned_with(id, k, &DRAFT[..if cards { k.min(DRAFT.len()) } else { 0 }])
@@ -168,6 +171,12 @@ fn main() {
             t[t.len() / 2]
         };
         let mut typical_row = format!("  {mid:<12}");
+        let first_lead = {
+            let mut gh = ghost.clone();
+            gh.grip *= p.effort(class, 0);
+            gh.power_w *= p.effort(class, 0);
+            time(0, &gh) / typical_time(0) - 1.0
+        };
         let refit: Vec<String> = (0..p.stages)
             .map(|k| {
                 let mine = typical_time(k);
@@ -175,9 +184,9 @@ fn main() {
                 gh.grip *= p.effort(class, k);
                 gh.power_w *= p.effort(class, k);
                 typical_row += &format!(" {:+6.1}", (time(k, &gh) / mine - 1.0) * 100.0);
-                // The margin the best-case draft gives at the table's effort, which the typical run should get instead.
-                let best = fitting::field(&cat, &cfg, &cfg, &owned(&mid, k, true)).unwrap();
-                let want = time(k, &gh) / time(k, &sim_fielded(&cfg, &best.cfg));
+                // The lead the typical run should have: stage 1's, falling in a line to LAST_STAGE_LEAD_SHARE of it.
+                let fall = k as f64 / (p.stages - 1).max(1) as f64;
+                let want = 1.0 + first_lead * (1.0 - (1.0 - LAST_STAGE_LEAD_SHARE) * fall);
                 let (mut lo, mut hi) = (0.05, 3.0);
                 for _ in 0..30 {
                     let e = (lo + hi) / 2.0;
@@ -190,6 +199,6 @@ fn main() {
             })
             .collect();
         println!("  typical run (median of {DRAFTS} random drafts, Repair every {REPAIR_EVERY} picks):{typical_row}");
-        println!("  typical-run run_effort_class{class} = [{}]", refit.join(", "));
+        println!("  typical-run run_effort_class{class} (stage 8 lead {:.0}% of stage 1's) = [{}]", LAST_STAGE_LEAD_SHARE * 100.0, refit.join(", "));
     }
 }
