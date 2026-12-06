@@ -263,6 +263,6 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
 }
 
 fn sample_results() -> game::pages::results::Results {
-    game::pages::results::Results { title: "Stage 3 cleared".into(), time: "Time 1:52.4   Target 1:58.0".into(), head_start: 5.6, lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200,
+    game::pages::results::Results { title: "Stage 3 cleared".into(), time: "Time 1:52.4   Target 1:58.0".into(), lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200,
         xp: Some(game::pages::results::XpGain { from: 2500, gained: 3000, curve: game::world_systems::run::levels::Curve { base: 3000.0, growth: 1.3 }, points_per_level: 1 }) }
 }

@@ -153,10 +153,7 @@ impl LiveHud {
         }
         let run = game.run_hud();
         if let Some((delta, ahead, _)) = &run {
-            y = chrome::paint_top_label_in(screen, y, delta, if *ahead { theme::GREEN } else { theme::RED }, font, out) + 9.0;
-        }
-        if let Some(wait) = game.run_ghost_wait() {
-            chrome::paint_top_label_in(screen, y, &format!("Head start: ghost sets off in {wait:.1}s"), theme::GREEN, font, out);
+            chrome::paint_top_label_in(screen, y, delta, if *ahead { theme::GREEN } else { theme::RED }, font, out);
         }
         if let Some(n) = game.run_countdown().filter(|_| run.is_none()) {
             let (text, size) = (n.max(1).to_string(), theme::BODY * COUNTDOWN_SCALE);

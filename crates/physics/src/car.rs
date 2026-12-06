@@ -89,6 +89,8 @@ pub struct Tuning {
     pub counter_steer_rwd: f64,
     pub counter_steer_awd: f64,
     pub yaw_hold_gain: f64,
+    pub yaw_straighten_until: f64,
+    pub yaw_rate_scale: f64,
     pub steer_request_rate: f64,
     pub handbrake_lock_speed: f64,
     pub parking_hold_stiffness: f64,
@@ -158,6 +160,8 @@ impl Tuning {
             counter_steer_awd: num(c, "counter_steer_speed_awd"),
             // Godot dumps have no such key: off.
             yaw_hold_gain: c["yaw_hold_gain"].as_f64().unwrap_or(0.0),
+            yaw_straighten_until: c["yaw_straighten_until"].as_f64().unwrap_or(0.0),
+            yaw_rate_scale: c["yaw_rate_scale"].as_f64().unwrap_or(1.0),
             steer_request_rate: c["steer_request_rate"].as_f64().unwrap_or(0.0),
             handbrake_lock_speed: num(c, "handbrake_lock_speed"),
             parking_hold_stiffness: num(c, "parking_hold_stiffness"),
@@ -693,10 +697,13 @@ impl Car {
             let input = self.steer_request;
             // The input asks for a turn rate, as a share of the fastest turn grip allows, on top of turning the nose back toward the direction of travel; the wheels aim to close the gap.
             let up = self.vehicle.transform.basis.column(1);
-            let max_rate = (self.drivetrain.grip_force() / self.mass()).max(0.1) / front.v_long.abs().max(t.tire_norm_floor);
+            let max_rate = t.yaw_rate_scale.max(0.01) * (self.drivetrain.grip_force() / self.mass()).max(0.1) / front.v_long.abs().max(t.tire_norm_floor);
             let turn = self.vehicle.angular_velocity.dot(up) as f64 * signf(front.v_long) / max_rate;
-            let wanted = clampf(input + self.chassis_slip_angle() / max_rate, -1.0, 1.0);
-            let raw = clampf(given + self.chassis_slip_angle() / max_rate, -1.0, 1.0);
+            // Pointing the nose back where the car is going only counts near a centred stick, so holding steer can hold a drift.
+            let straighten = |s: f64| if t.yaw_straighten_until > 0.0 { clampf(1.0 - s.abs() / t.yaw_straighten_until, 0.0, 1.0) } else { 1.0 };
+            let slip_turn = self.chassis_slip_angle() / max_rate;
+            let wanted = clampf(input + slip_turn * straighten(input), -1.0, 1.0);
+            let raw = clampf(given + slip_turn * straighten(given), -1.0, 1.0);
             let dir = signf(front.v_long);
             self.yaw_rates = Some((raw * max_rate * dir, wanted * max_rate * dir));
             let gain = if self.steer_assist { t.yaw_hold_gain } else { 0.0 };

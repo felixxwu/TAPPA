@@ -10,10 +10,9 @@ pub const TIP_CYCLE_S: f32 = 7.0;
 pub const DOT_STEP_S: f32 = 0.4;
 pub const MAX_DOTS: usize = 3;
 
-pub const TIPS: [&str; 31] = [
+pub const TIPS: [&str; 30] = [
     "Free roam lets you drive any car with any upgrade, anywhere. It pays nothing.",
     "In free roam, pause and pick Teleport to jump anywhere on the map. The right stick zooms.",
-    "Beat a stage's target time and the margin is your head start on the next stage.",
     "A rally run is a chain of timed stages: beat the target time on each to go on.",
     "Every run starts in a stock car. Upgrades picked between stages last for that run.",
     "Finish slower than the target time and the run is over.",

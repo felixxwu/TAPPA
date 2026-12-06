@@ -10,8 +10,6 @@ use ui::{DrawList, FontMetrics, Rect};
 pub struct Results {
     pub title: String,
     pub time: String,
-    /// Seconds of head start the next stage gives (what the target was beaten by); 0 shows nothing.
-    pub head_start: f64,
     /// Each source of pay and what it earned.
     pub lines: Vec<(&'static str, i64)>,
     /// The purse with this stage's pay already in it.
@@ -77,11 +75,6 @@ fn fade(c: Color, a: f32) -> Color {
     [c[0], c[1], c[2], c[3] * a]
 }
 
-/// "+10.0s head start next stage".
-pub fn head_start_text(s: f64) -> String {
-    format!("+{s:.1}s head start next stage")
-}
-
 /// The fill's progress at `x` (0 to 1) of its time: eased out, as the pay counts.
 fn fill_ease(x: f32) -> f32 {
     1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3)
@@ -107,12 +100,7 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     centred(out, &r.title, y - (1.0 - k) * 30.0, theme::TITLE, fade(theme::GOLD, k));
     y += font.height(theme::TITLE) + 8.0;
     centred(out, &r.time, y, theme::BODY, fade(theme::INK, ease(t, 0.15, 0.25)));
-    y += line_h;
-    if r.head_start > 0.0 {
-        centred(out, &head_start_text(r.head_start), y, theme::BODY, fade(theme::GREEN, ease(t, 0.25, 0.25)));
-        y += line_h;
-    }
-    y += 10.0;
+    y += line_h + 10.0;
     for (i, (name, v)) in r.lines.iter().enumerate() {
         let start = FIRST_S + i as f32 * LINE_GAP_S;
         let k = ease(t, start, 0.25);

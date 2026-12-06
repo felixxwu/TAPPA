@@ -251,7 +251,7 @@ fn the_display_toggles_are_reachable_by_nav() {
 fn the_stage_pay_counts_in_and_the_coins_burst_then_go() {
     use game::pages::results::{paint, Results};
     let Some(font) = font() else { return };
-    let r = Results { title: "Stage 1 cleared".into(), time: "t".into(), head_start: 0.0, lines: vec![("a", 100), ("b", 50)], purse: 400, xp: None };
+    let r = Results { title: "Stage 1 cleared".into(), time: "t".into(), lines: vec![("a", 100), ("b", 50)], purse: 400, xp: None };
     assert_eq!(r.total(), 150);
     let quads = |t| {
         let mut out = ui::DrawList::default();
@@ -268,7 +268,7 @@ fn the_xp_bar_fills_after_the_money_and_a_level_up_bursts_then_settles() {
     use game::pages::results::{paint, Results, XpGain};
     use game::world_systems::run::levels::Curve;
     let Some(font) = font() else { return };
-    let with = |gained| Results { title: "t".into(), time: "t".into(), head_start: 0.0, lines: vec![("a", 100)], purse: 400, xp: Some(XpGain { from: 0, gained, curve: Curve { base: 100.0, growth: 1.0 }, points_per_level: 1 }) };
+    let with = |gained| Results { title: "t".into(), time: "t".into(), lines: vec![("a", 100)], purse: 400, xp: Some(XpGain { from: 0, gained, curve: Curve { base: 100.0, growth: 1.0 }, points_per_level: 1 }) };
     let quads = |r: &Results, t| {
         let mut out = ui::DrawList::default();
         paint(r, t, Rect::new(0.0, 0.0, 1280.0, 720.0), &font, &mut out);

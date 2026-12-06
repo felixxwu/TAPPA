@@ -415,14 +415,15 @@ fn a_centred_stick_countersteers_a_rotating_car() {
     }
 }
 
-/// Angle between the nose and the direction of travel after `ticks` on the throttle with the stick centred, from a sideways slide.
-fn slide_angle_after(cfg: &CarConfig, gain: f64, ticks: usize) -> Option<f32> {
+/// Angle between the nose and the direction of travel after `ticks` on the throttle with `keys` held, from a sideways slide.
+fn slide_angle_with(cfg: &CarConfig, gain: f64, straighten_until: f64, keys: &[usize], ticks: usize) -> Option<f32> {
     let mut sim = Sim::new(cfg, |c| {
         c["yaw_hold_gain"] = json!(gain);
+        c["yaw_straighten_until"] = json!(straighten_until);
         c["spin_assist_accel"] = json!(0.0);
     })?;
     sim.set_velocity([5.0, 0.0, -12.0]);
-    sim.run(&input(&[FWD_PEDAL]), ticks);
+    sim.run(&input(&[&[FWD_PEDAL], keys].concat()), ticks);
     let v = sim.car.vehicle.linear_velocity;
     let n = sim.nose();
     Some((n.x * v.z - n.z * v.x).atan2(n.x * v.x + n.z * v.z).abs())
@@ -431,9 +432,54 @@ fn slide_angle_after(cfg: &CarConfig, gain: f64, ticks: usize) -> Option<f32> {
 #[test]
 fn a_centred_stick_points_the_nose_where_the_car_is_going() {
     for cfg in fixture_cars() {
-        let Some(held) = slide_angle_after(&cfg, 1.0, 60) else { return };
-        let free = slide_angle_after(&cfg, 0.0, 60).unwrap();
+        let Some(held) = slide_angle_with(&cfg, 1.0, 0.25, &[], 60) else { return };
+        let free = slide_angle_with(&cfg, 0.0, 0.25, &[], 60).unwrap();
         assert!(held < free * 0.5, "{}: held {held} vs free {free}", cfg.id);
+    }
+}
+
+/// The largest angle between nose and travel in 4 s of full throttle and right lock from 20 m/s.
+fn biggest_drift_angle(cfg: &CarConfig, gain: f64, straighten_until: f64, rate_scale: f64) -> Option<f32> {
+    let mut sim = Sim::new(cfg, |c| {
+        c["yaw_hold_gain"] = json!(gain);
+        c["yaw_straighten_until"] = json!(straighten_until);
+        c["yaw_rate_scale"] = json!(rate_scale);
+    })?;
+    sim.set_velocity([0.0, 0.0, -20.0]);
+    let mut most = 0.0f32;
+    for _ in 0..240 {
+        sim.run(&input(&[FWD_PEDAL, STEER_RIGHT]), 1);
+        let (v, n) = (sim.car.vehicle.linear_velocity, sim.nose());
+        if v.x * v.x + v.z * v.z > 4.0 {
+            most = most.max((n.x * v.z - n.z * v.x).atan2(n.x * v.x + n.z * v.z).abs());
+        }
+    }
+    Some(most)
+}
+
+#[test]
+fn a_higher_yaw_rate_scale_lets_a_held_stick_rotate_the_car_further() {
+    for cfg in fixture_cars() {
+        let Some(free) = biggest_drift_angle(&cfg, 0.0, 0.0, 1.0) else { return };
+        if free < 0.5 {
+            continue;
+        }
+        let tight = biggest_drift_angle(&cfg, 1.0, 0.25, 1.0).unwrap();
+        let loose = biggest_drift_angle(&cfg, 1.0, 0.25, 2.0).unwrap();
+        assert!(loose > tight, "{}: scale 2 {loose} vs scale 1 {tight}", cfg.id);
+    }
+}
+
+#[test]
+fn a_held_stick_lets_a_car_that_can_drift_keep_a_big_angle() {
+    for cfg in fixture_cars() {
+        let Some(free) = biggest_drift_angle(&cfg, 0.0, 0.0, 1.0) else { return };
+        if free < 0.5 {
+            continue;
+        }
+        let kept = biggest_drift_angle(&cfg, 1.0, 0.25, 1.0).unwrap();
+        let always = biggest_drift_angle(&cfg, 1.0, 0.0, 1.0).unwrap();
+        assert!(kept > always + 0.2, "{}: held stick {kept} vs always straightening {always}", cfg.id);
     }
 }
 
@@ -542,3 +588,4 @@ fn the_yaw_readout_points_the_way_the_car_is_asked_to_turn() {
         }
     }
 }
+

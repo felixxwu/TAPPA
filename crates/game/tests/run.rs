@@ -336,6 +336,33 @@ fn free_roam_upgrades_step_a_part_up_its_levels_and_off_and_a_tyre_takes_its_slo
 }
 
 #[test]
+fn free_roam_upgrades_swap_in_another_cars_engine_and_take_it_back_out() {
+    use game::world_systems::run::game::roam::{CHANGE_CAR, UPGRADES};
+    let Some(mut g) = game() else { return };
+    let cars: Vec<String> = g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
+    game::fitting::switch_to(&mut g, &cars[0]);
+    g.run_menu_boot();
+    g.run_key("roam");
+    g.run_key(UPGRADES);
+    let Some(swap) = keys(&g).into_iter().find(|k| k.starts_with("engine:")) else { return };
+    assert_ne!(swap, format!("engine:{}", cars[0]), "no row for the engine already in");
+    let stock = g.fitted.to_json();
+    g.run_key(&swap);
+    assert_eq!(g.profile.owned["engine_from"].as_str(), swap.strip_prefix("engine:"));
+    assert_ne!(g.fitted.to_json(), stock, "the swapped engine is on the driven car");
+    g.run_key(&swap);
+    assert!(g.profile.owned["engine_from"].is_null(), "a second press takes it out");
+    g.run_key(&swap);
+    g.run_key("clear");
+    assert!(g.profile.owned["engine_from"].is_null(), "Take all off takes the engine out too");
+    g.run_key(&swap);
+    g.run_key("back");
+    g.run_key(CHANGE_CAR);
+    g.run_key(&format!("car:{}", cars[1]));
+    assert!(g.profile.owned["engine_from"].is_null(), "a new car comes with its own engine");
+}
+
+#[test]
 fn free_roam_teleports_the_car_to_the_picked_spot() {
     use game::world_systems::run::game::roam::{teleport_key, TELEPORT};
     let Some(mut g) = game() else { return };

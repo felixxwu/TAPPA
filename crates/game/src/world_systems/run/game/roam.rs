@@ -1,5 +1,5 @@
 //! Free roam: the main menu's sandbox. The player drives anywhere with no stage, and its pause menu swaps to any
-//! catalogue car, fits any upgrade at any level and teleports to any spot on the map. The car takes no damage and its
+//! catalogue car, fits any upgrade at any level or any car's engine and teleports to any spot on the map. The car takes no damage and its
 //! nitrous (fitted at the start) never runs out. Nothing in it pays money or XP.
 
 use super::{Entry, RunPage, Screen};
@@ -15,6 +15,8 @@ pub const TELEPORT: &str = "Teleport";
 pub const LEAVE: &str = "Leave free roam";
 /// The Upgrades page's row that takes every part off.
 const CLEAR: &str = "clear";
+/// The Upgrades page's engine rows: `engine:<car id>` fits that car's engine.
+const ENGINE: &str = "engine:";
 /// The part free roam fits on every car it starts, so its endless tank is there to use.
 const NITROUS: &str = "nitrous";
 
@@ -118,8 +120,18 @@ impl Game {
                 }
             }
             (Screen::RoamParts, CLEAR) => {
+                self.profile.owned["engine_from"] = Value::Null;
                 self.run_strip_parts();
                 self.run_bump();
+            }
+            (Screen::RoamParts, k) if k.starts_with(ENGINE) => {
+                let from = &k[ENGINE.len()..];
+                if self.roam_engines().iter().any(|(car, _)| car == from) {
+                    let on = self.profile.owned["engine_from"].as_str() == Some(from);
+                    self.profile.owned["engine_from"] = if on { Value::Null } else { json!(from) };
+                    fitting::apply(self);
+                    self.run_bump();
+                }
             }
             (Screen::RoamParts, k) => {
                 if let Some(id) = k.strip_prefix("part:") {
@@ -144,6 +156,22 @@ impl Game {
         let parts = self.profile.owned["parts"].as_array()?;
         let p = parts.iter().find(|p| p["id"] == id && p["on"].as_bool().unwrap_or(true))?;
         Some(p["level"].as_f64().unwrap_or(0.0) as i64)
+    }
+
+    /// Every engine the driven car can swap to, one per engine, as (the first car with it, the engine's catalogue row).
+    fn roam_engines(&self) -> Vec<(String, &config::Value)> {
+        let engine_of = |id: &str| self.catalogue.cars.iter().find(|c| c.get("id").and_then(config::Value::as_str) == Some(id)).and_then(|c| c.get("engine")).and_then(config::Value::as_str).map(String::from);
+        let stock = engine_of(&fitting::car_id(self));
+        let mut seen = vec![];
+        let mut out = vec![];
+        for car in self.catalogue_ids() {
+            let Some(e) = engine_of(&car).filter(|e| Some(e) != stock.as_ref() && !seen.contains(e)) else { continue };
+            if let Some(row) = config::Catalogue::by_id(&self.catalogue.engines, &e) {
+                seen.push(e);
+                out.push((car, row));
+            }
+        }
+        out
     }
 
     fn has_levels(id: &str) -> bool {
@@ -230,6 +258,13 @@ impl Game {
                         };
                         e
                     })
+                    .chain(self.roam_engines().into_iter().map(|(car, row)| {
+                        let text = |k: &str| row.get(k).and_then(config::Value::as_str).unwrap_or("").to_string();
+                        let torque = row.get("peak_torque").and_then(config::Value::as_f64).unwrap_or(0.0);
+                        let mut e = Entry::new(&format!("{ENGINE}{car}"), &format!("{} engine", text("name"))).icon("engine_swap").desc(&format!("From the {}, {torque:.0} Nm", self.car_name(&car)));
+                        e.extra = if self.profile.owned["engine_from"].as_str() == Some(car.as_str()) { "On".into() } else { "Off".into() };
+                        e
+                    }))
                     .chain(std::iter::once(Entry::new(CLEAR, "Take all off").icon("reset_road")))
                     .collect();
             }

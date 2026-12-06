@@ -742,7 +742,6 @@ impl Game {
                 page.results = Some(crate::pages::results::Results {
                     title: format!("Stage {} cleared", run.k + 1),
                     time: format!("Time {}   Target {}", time_text(run.elapsed_s), time_text(run.target_s)),
-                    head_start: if run.k + 1 < run.params.stages { run.carry_s } else { 0.0 },
                     lines: vec![("Stage pay", run.pay.stage), ("Speed bonus", run.pay.fast), ("Coins", run.pay.coins), ("Stunts", run.pay.stunts)],
                     purse: self.profile.money,
                     xp: Some(crate::pages::results::XpGain { from: run.xp_from, gained: run.pay.total(), curve: self.xp_curve(), points_per_level: self.config.get("run_skill_points_per_level").and_then(Cv::as_i64).unwrap_or(1) }),
@@ -962,13 +961,6 @@ impl Game {
         self.place_car_facing([a[0] as f64, a[1] as f64], [b[0] - a[0], b[1] - a[1]]);
         self.car.drivetrain.engine.nitrous_charge = charge;
         true
-    }
-
-    /// Seconds until the ghost sets off, while the car's head start from the last stage lasts (countdown or driving).
-    pub fn run_ghost_wait(&self) -> Option<f64> {
-        let r = self.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))?;
-        let left = r.head_start_s - r.elapsed_s;
-        (left > 0.0).then_some(left)
     }
 
     /// The countdown's remaining whole seconds while it runs.
