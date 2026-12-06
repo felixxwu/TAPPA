@@ -44,6 +44,8 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     assert!((at.x - ghost[0]).hypot(at.z - ghost[1]) < 0.01, "the ghost sets off from where the car waits");
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown);
     assert!(game.systems.run_tapes.len() < 40);
+    assert_eq!(game.systems.run_screen, Screen::Roadmap, "the roadmap shows before the stage");
+    game.run_key("go");
     let gas = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[0]);
     for _ in 0..60 {
         game.tick(&gas);
@@ -82,6 +84,7 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     assert_eq!((game.car.damage.wheel_toe, game.car.damage.damper_wear, game.car.damage.engine_temp), ([0.0; 4], [0.0; 4], 0.0), "a new stage starts with straight wheels, fresh dampers and a cool engine");
     game.dev_finish_stage();
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown, "nothing to skip before the stage is under way");
+    game.run_key("go");
     for _ in 0..300 {
         game.tick(&TickInput::default());
     }

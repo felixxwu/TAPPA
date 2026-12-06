@@ -560,6 +560,8 @@ card_carousel_confirm_flash_count = 2
 # The game world: the authored level (level_view.tscn)
 dev_teleport_anywhere = false
 level_weather = "dry"
+# Free roam: seconds a change of weather takes to fade in (a run stage swaps at once).
+level_weather_fade_s = 20.0
 level_weather_pool = "dry:4,fog:1,storm:1,night:1"
 level_weather_hold_s = 180.0
 level_path = "res://tools/levels/hafren_5km.json"
@@ -741,7 +743,7 @@ run_level_max = 3.0
 run_level_xp_base = 3000.0
 run_level_xp_growth = 1.3
 run_skill_points_per_level = 1
-run_stage_weather = "dry,dry,dry,rain,rain,fog,fog,night"
+run_stage_weather = "dry,dry,dry,storm,storm,fog,fog,night"
 run_tape_offset_m = 14.0
 # How far behind the start line the car waits at a stage start.
 run_start_back_m = 3.0

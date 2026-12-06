@@ -658,3 +658,21 @@ fn winning_a_run_opens_the_next_class_and_gifts_its_cheapest_car() {
     g.run_key("menu");
     assert_eq!(g.systems.run_screen, Screen::Main);
 }
+
+#[test]
+fn weather_fades_in_slowly_in_free_roam_and_at_once_on_a_stage() {
+    let Some(mut g) = game() else { return };
+    let ticks = (g.config.f64("level_weather_fade_s") * 60.0).ceil() as usize;
+    g.systems.roam = Some(String::new());
+    g.dev_force_weather("storm");
+    g.tick_weather();
+    assert!(g.weather_fade() < 0.5, "free roam starts the fade");
+    for _ in 0..ticks {
+        g.tick_weather();
+    }
+    assert_eq!(g.weather_fade(), 1.0, "and finishes it");
+    g.systems.roam = None;
+    g.dev_force_weather("fog");
+    g.tick_weather();
+    assert_eq!(g.weather_fade(), 1.0, "a stage's weather is there at once");
+}

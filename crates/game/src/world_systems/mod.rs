@@ -248,12 +248,31 @@ impl Game {
     }
 
     /// `level_weather.gd`: the drive clock runs and a new hold slot swaps the weather.
-    pub(crate) fn tick_weather(&mut self) {
+    pub fn tick_weather(&mut self) {
         self.systems.drive_time += DT;
         let want = self.wanted_weather();
         if want != self.systems.shown {
+            // In free roam a new weather fades in over `level_weather_fade_s`; a run stage starts in its own at once.
+            let fading = self.systems.roam.is_some();
+            let (from, lights) = (self.weather_look(), self.systems.lights.clone());
             self.show_weather(&want);
+            if fading {
+                self.systems.look.0 = from;
+                self.systems.lights = lights;
+                self.systems.fade = 0.0;
+            }
         }
+        if self.systems.fade < 1.0 {
+            self.systems.fade = (self.systems.fade + (DT / self.config.f64("level_weather_fade_s").max(0.01)) as f32).min(1.0);
+            if self.systems.fade >= weather::LIGHTS_AT {
+                self.systems.lights.clone_from(&self.systems.shown);
+            }
+        }
+    }
+
+    /// How far the shown weather has faded in, 0..1.
+    pub fn weather_fade(&self) -> f32 {
+        self.systems.fade
     }
 
     /// `LevelView.set_snow`: grip, bog drag and snow depth follow how snowy the ground under the car is.
