@@ -233,9 +233,10 @@ impl Game {
         })
     }
 
-    /// Whether the player is looking from the driver's seat, so the renderer draws the cockpit and hides the body.
+    /// Whether the player is looking from the driver's seat, so the renderer draws the cockpit and hides the body. Never
+    /// during a stage replay, whose director camera films the whole car from outside.
     pub fn in_cockpit(&self) -> bool {
-        self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Cockpit)
+        !self.replaying() && self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Cockpit)
     }
 
     /// `wheel_particles.gd`. Not ported.

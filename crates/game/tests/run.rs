@@ -794,3 +794,17 @@ fn the_director_cuts_through_every_shot_and_frames_far_cars_with_a_longer_lens()
     d.shot = Shot::Roadside;
     assert!(d.target_fov(200.0) < d.target_fov(20.0), "a far car gets a longer lens");
 }
+
+#[test]
+fn the_replay_shows_the_whole_car_even_from_the_cockpit() {
+    let Some(mut g) = game() else { return };
+    let mut cameras = game::camera::CameraManager::new(&g.config, None);
+    cameras.set_mode(game::camera::Mode::Cockpit as i64);
+    g.cameras = Some(cameras);
+    drive_stage(&mut g, 30);
+    assert!(g.in_cockpit());
+    assert!(g.start_stage_replay());
+    assert!(!g.in_cockpit(), "the director films the car, so its body and wheels are drawn and the cockpit is not");
+    g.stop_stage_replay();
+    assert!(g.in_cockpit(), "back in the seat after the replay");
+}
