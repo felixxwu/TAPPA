@@ -18,7 +18,6 @@ const CLEAR: &str = "clear";
 /// The Upgrades page's engine rows: `engine:<car id>` fits that car's engine.
 const ENGINE: &str = "engine:";
 /// The part free roam fits on every car it starts, so its endless tank is there to use.
-const NITROUS: &str = "nitrous";
 
 /// A teleport map press: `tp:<x>:<z>` in metres.
 pub fn teleport_key(at: [f32; 2]) -> String {
@@ -72,9 +71,6 @@ impl Game {
     /// The car bare but for nitrous, mended.
     fn roam_fresh_car(&mut self) {
         self.run_strip_parts();
-        if self.roam_part(NITROUS).is_none() {
-            self.roam_cycle_part(NITROUS);
-        }
         self.respawn_mend();
     }
 

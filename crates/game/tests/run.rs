@@ -366,8 +366,6 @@ fn free_roam_upgrades_step_a_part_up_its_levels_and_off_and_a_tyre_takes_its_slo
     };
     let levelled = parts.iter().find_map(|k| k.strip_prefix("part:").filter(|id| !id.starts_with("tire:") && !id.starts_with("drivetrain:") && *id != "nitrous")).unwrap().to_string();
     let top = g.config.f64("run_level_max") as usize;
-    // Free roam starts with nitrous on; begin bare.
-    g.run_key("clear");
     for level in 0..top {
         g.run_key(&format!("part:{levelled}"));
         assert_eq!(fitted(&g), vec![(levelled.clone(), level as f64)], "press {}", level + 1);
@@ -433,8 +431,12 @@ fn free_roam_takes_no_damage_and_its_nitrous_never_runs_out() {
     let Some(mut g) = game() else { return };
     g.run_menu_boot();
     g.run_key("roam");
+    assert!(!g.car.drivetrain.engine.config.has_nitrous(), "free roam starts bare: nitrous only when the player fits it");
+    g.run_key(game::world_systems::run::game::roam::UPGRADES);
+    g.run_key("part:nitrous");
+    g.run_key("back");
     let full = g.car.drivetrain.engine.config.nitrous_tank_seconds;
-    assert!(g.car.drivetrain.engine.config.has_nitrous(), "free roam fits nitrous");
+    assert!(g.car.drivetrain.engine.config.has_nitrous());
     g.car.damage.hp = 0.0;
     g.car.drivetrain.engine.nitrous_charge = 0.0;
     g.tick(&TickInput::default());
