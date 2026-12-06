@@ -271,7 +271,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             heading(tree, page_box, "Dev", Some(sub));
             let dev_mode = format!("Dev mode: {}", if m.dev_mode { "on" } else { "off" });
             for (key, text) in [
-                ("dev_money", format!("Add \u{a3}{DEV_MONEY_GRANT}")),
+                ("dev_money", format!("Add {}", ui::number::money(DEV_MONEY_GRANT))),
                 ("dev_weather", format!("Weather: {}", m.dev_weather)),
                 ("dev_mode", dev_mode),
             ] {

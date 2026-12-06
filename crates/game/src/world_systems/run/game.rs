@@ -97,17 +97,8 @@ impl Stats {
     }
 }
 
-/// Pounds with thousands separators: "£12,500".
 fn money(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let mut out = String::new();
-    for (i, d) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(d);
-    }
-    format!("{}\u{a3}{out}", if n < 0 { "-" } else { "" })
+    ui::number::money(n)
 }
 
 /// "1 skill point", "3 skill points".
@@ -789,7 +780,7 @@ impl Game {
         if run.coins_got > had {
             // Shown like a stunt's pay, though it is paid with the stage at the finish.
             let n = run.coins_got - had;
-            let text = if n > 1 { format!("Coins x{n} +\u{a3}{}", n * run.coin_value()) } else { format!("Coin +\u{a3}{}", run.coin_value()) };
+            let text = if n > 1 { format!("Coins x{n} +{}", money(n * run.coin_value())) } else { format!("Coin +{}", money(run.coin_value())) };
             self.systems.stunts.say(text, self.config.f64("stunt_message_s"));
             self.audio.play_beep(self.config.f64("stunt_sfx_freq_hz"), self.config.f64("stunt_sfx_duration_s"), 0.0);
         }

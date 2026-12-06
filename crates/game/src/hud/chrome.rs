@@ -57,7 +57,7 @@ pub fn paint_pause_button(screen: [f32; 2], out: &mut DrawList) {
 }
 
 pub fn money_text(money: i64) -> String {
-    format!("\u{a3}{money}")
+    ui::number::money(money)
 }
 
 /// Gold amount centred in a black box as tall as the corner buttons, left of the one in the corner.

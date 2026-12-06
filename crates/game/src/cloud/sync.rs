@@ -97,7 +97,7 @@ pub fn describe_profile(p: &Doc) -> String {
     let world = p.get(KEY_WORLD);
     let stops = world.and_then(|w| w.get("lit")).and_then(Value::as_array).map_or(0, Vec::len);
     let minutes = (world.and_then(|w| w.get("drive_time")).and_then(Value::as_f64).unwrap_or(0.0) / 60.0) as i64;
-    format!("{cars} {}, {stops} {}, {minutes} min driven", if cars == 1 { "car" } else { "cars" }, if stops == 1 { "checkpoint" } else { "checkpoints" })
+    format!("{cars} {}, {stops} {}, {} min driven", if cars == 1 { "car" } else { "cars" }, if stops == 1 { "checkpoint" } else { "checkpoints" }, ui::number::grouped(minutes))
 }
 
 fn parse_profile(blob: &str) -> Option<Doc> {

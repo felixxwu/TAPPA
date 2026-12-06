@@ -649,7 +649,7 @@ impl Menus {
                 vec![Effect::SteerAssist(self.model.steer_assist)]
             }
             "dev_money" => {
-                self.model.dev_status = format!("Added \u{a3}{}.", settings::DEV_MONEY_GRANT);
+                self.model.dev_status = format!("Added {}.", ui::number::money(settings::DEV_MONEY_GRANT));
                 self.show(Some(key));
                 vec![Effect::DevMoney]
             }

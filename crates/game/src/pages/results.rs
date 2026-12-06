@@ -86,7 +86,7 @@ fn fill_time(k: f32) -> f32 {
 }
 
 fn counted(v: i64, k: f32) -> String {
-    format!("\u{a3}{}", (v as f64 * k as f64).round() as i64)
+    ui::number::money((v as f64 * k as f64).round() as i64)
 }
 
 /// Paints the screen `t` seconds after it opened, centred in `area`'s upper part.
@@ -144,7 +144,7 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     y += big_h + 2.0;
     let before = r.purse - r.total();
     let purse = before as f64 + r.total() as f64 * ease(t, done, COUNT_S) as f64;
-    centred(out, &format!("Money \u{a3}{}", purse.round() as i64), y, theme::BODY, fade(theme::INK, k));
+    centred(out, &format!("Money {}", ui::number::money(purse.round() as i64)), y, theme::BODY, fade(theme::INK, k));
     if let Some(xp) = &r.xp {
         paint_xp(xp, t - done - COUNT_S - XP_DELAY_S, [mid, y + line_h + 2.0], font, out);
     }
@@ -173,7 +173,7 @@ fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut Dra
     let level = format!("Level {}", p.level);
     let lit = since.is_some();
     out.shadowed_text(font, &level, left + 12.0, (y + 8.0 - pop).round(), theme::BODY, fade(if lit { theme::GOLD } else { theme::INK }, k));
-    let gained = format!("+{} XP", (xp.gained as f64 * fill as f64).round() as i64);
+    let gained = format!("{} XP", ui::number::signed((xp.gained as f64 * fill as f64).round() as i64));
     out.shadowed_text(font, &gained, (left + WIDTH - 12.0 - font.width(&gained, theme::BODY)).round(), (y + 8.0).round(), theme::BODY, fade(theme::GREEN, k));
     let bar = Rect::new(left + 12.0, (y + 14.0 + body_h).round(), WIDTH - 24.0, BAR_H);
     out.solid(bar, fade(theme::BLACK, k * 0.7));
@@ -182,7 +182,7 @@ fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut Dra
     out.solid(Rect::new(bar.x, bar.y, (bar.w * p.fraction()).round(), bar.h), fade(colour, k));
     // A light band along the top edge, so the bar reads as a lit tube.
     out.solid(Rect::new(bar.x, bar.y, (bar.w * p.fraction()).round(), 4.0), fade([1.0, 1.0, 1.0, 0.25], k));
-    let need = format!("{} / {} XP", p.into, p.need);
+    let need = format!("{} / {} XP", ui::number::grouped(p.into as i64), ui::number::grouped(p.need as i64));
     let need_y = (bar.y + BAR_H + 6.0).round();
     out.shadowed_text(font, &need, left + 12.0, need_y, theme::BODY, fade(theme::INK_DIM, k));
     let Some(s) = since else { return };

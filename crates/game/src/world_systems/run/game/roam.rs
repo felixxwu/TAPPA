@@ -265,7 +265,7 @@ impl Game {
                     .chain(self.roam_engines().into_iter().map(|(car, row)| {
                         let text = |k: &str| row.get(k).and_then(config::Value::as_str).unwrap_or("").to_string();
                         let torque = row.get("peak_torque").and_then(config::Value::as_f64).unwrap_or(0.0);
-                        let mut e = Entry::new(&format!("{ENGINE}{car}"), &format!("{} engine", text("name"))).icon("engine_swap").desc(&format!("From the {}, {torque:.0} Nm", self.car_name(&car)));
+                        let mut e = Entry::new(&format!("{ENGINE}{car}"), &format!("{} engine", text("name"))).icon("engine_swap").desc(&format!("From the {}, {} Nm", self.car_name(&car), ui::number::grouped(torque.round() as i64)));
                         e.extra = if self.profile.owned["engine_from"].as_str() == Some(car.as_str()) { "On".into() } else { "Off".into() };
                         e
                     }))

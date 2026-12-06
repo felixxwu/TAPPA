@@ -379,7 +379,7 @@ impl Game {
         for paid in self.systems.stunts.step(DT, &reading, &self.config) {
             self.profile.money += paid.money;
             self.systems.stunts.earned += paid.money;
-            self.systems.stunts.say(format!("{} +\u{a3}{}", paid.label, paid.money), self.config.f64("stunt_message_s"));
+            self.systems.stunts.say(format!("{} +{}", paid.label, ui::number::money(paid.money)), self.config.f64("stunt_message_s"));
             self.audio.play_beep(self.config.f64("stunt_sfx_freq_hz"), self.config.f64("stunt_sfx_duration_s"), 0.0);
         }
     }

@@ -132,3 +132,10 @@ See [configuration.md](configuration.md) and [damage.md](damage.md).
 In the Rust game the minimap turns with the camera (`hud/live.rs` `paint_minimap_image`) and only its car arrow follows the car (`minimap::on_map`), so a drift swings the arrow.
 
 In the Rust game the distance left on the sat nav is a small black box in the bottom middle of the minimap (`chrome.rs` `paint_minimap_readout`); with no destination the same box shows the player's money in gold; stunt messages sit just above the minimap (`paint_stunt`).
+
+## Numbers on screen
+
+Every number the player reads that can reach four digits goes through `crates/ui/src/number.rs`: `grouped` ("12,500"),
+`signed` ("+1,200", for change lines and gains) and `money` ("£12,500", "-£300"). Money (purse, prices, pay, coins, stunts,
+results count-up), XP, the upgrade change lines (hp, kg, downforce), engine-swap torque, the debug rpm and the cloud
+profile's minutes all use it. Don't write `format!("£{n}")` or `{n:+}` for a player-facing number.

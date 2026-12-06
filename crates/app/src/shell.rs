@@ -1142,7 +1142,7 @@ impl Shell {
         let lines = [
             format!("{} km/h", (game.car.vehicle.linear_velocity.length() * 3.6).round()),
             gear_text(e.gear),
-            format!("{} rpm", e.rpm().round()),
+            format!("{} rpm", ui::number::grouped(e.rpm().round() as i64)),
             boost_text(e.config.has_forced_induction(), e.boost_reading() as f32),
             seed_text(game.config.f64("track_seed") as i64),
         ];

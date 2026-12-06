@@ -3,6 +3,7 @@
 pub mod draw;
 pub mod layout;
 pub mod nav;
+pub mod number;
 pub mod stretch;
 pub mod text;
 pub mod theme;

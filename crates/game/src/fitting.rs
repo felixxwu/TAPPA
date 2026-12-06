@@ -387,7 +387,7 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
     let mut out: Vec<String> = Vec::new();
     let hp = ((convergence::power_w(y) - convergence::power_w(x)) / W_PER_HP).round() as i64;
     if hp != 0 {
-        out.push(format!("{hp:+} hp"));
+        out.push(format!("{} hp", ui::number::signed(hp)));
     }
     if on(y, "supercharger_enabled") && !on(x, "supercharger_enabled") {
         out.push("no lag".into());
@@ -395,12 +395,12 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
     let burst = |c: &Config| if c.f64("nitrous_tank_seconds") > 0.0 { convergence::power_w(c) * c.f64("nitrous_boost_gain") / W_PER_HP } else { 0.0 };
     let nos = (burst(y) - burst(x)).round() as i64;
     if nos != 0 {
-        out.push(format!("{nos:+} hp for {:.0} s", y.f64("nitrous_tank_seconds")));
+        out.push(format!("{} hp for {:.0} s", ui::number::signed(nos), y.f64("nitrous_tank_seconds")));
     }
     let df = |c: &Config| (c.f64("downforce_front") + c.f64("downforce_rear")) * AERO_QUOTE_MPS * AERO_QUOTE_MPS / G;
     let aero = (df(y) - df(x)).round() as i64;
     if aero != 0 {
-        out.push(format!("{aero:+} kg downforce at 100 km/h"));
+        out.push(format!("{} kg downforce at 100 km/h", ui::number::signed(aero)));
     }
     for (k, what) in [("wheel_friction_slip_front", "grip"), ("tire_tarmac_grip_mult", "on tarmac"), ("tire_snow_grip_mult", "on snow")] {
         let p = pct(x.f64(k), y.f64(k));
@@ -432,7 +432,7 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
     }
     let kg = (y.f64("mass") - x.f64("mass")).round();
     if kg.abs() >= MASS_NOTE_KG || (out.is_empty() && kg != 0.0) {
-        out.push(format!("{:+} kg", kg as i64));
+        out.push(format!("{} kg", ui::number::signed(kg as i64)));
     }
     let line = out.join(", ");
     let mut c = line.chars();
