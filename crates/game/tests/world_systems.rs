@@ -20,12 +20,6 @@ fn draw_is_deterministic_never_repeats_and_starts_at_first() {
     assert_eq!(weather::draw("", &known, 7, 3, "a"), weather::DEFAULT_ID);
 }
 
-#[test]
-fn rain_turns_to_snow_only_in_the_snow_biome() {
-    assert_eq!(weather::resolve("storm", 1.0), "snow");
-    assert_eq!(weather::resolve("storm", 0.0), "storm");
-    assert_eq!(weather::resolve("fog", 1.0), "fog");
-}
 
 #[test]
 fn toggling_a_part_turns_its_slot_mates_off() {

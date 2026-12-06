@@ -10,8 +10,8 @@
   #bar input[type=range] { width: 110px; }
   input[type=number] { width: 70px; }
   .val { color: #9ab; min-width: 34px; font-family: ui-monospace, monospace; }
-  #coverBar, #biomeBar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
-  #coverBar[hidden], #biomeBar[hidden], #fenceBar[hidden] { display: none; }
+  #coverBar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  #coverBar[hidden], #fenceBar[hidden] { display: none; }
   #views { flex: 1; display: flex; min-height: 0; }
   #views > div { flex: 1; position: relative; min-width: 0; border-left: 1px solid #333; overflow: hidden; }
   #views canvas { display: block; width: 100%; height: 100%; }
@@ -35,14 +35,9 @@
   <button id="random">🎲 Random</button>
   <button id="reset">Reset</button>
   <button id="undo" title="Ctrl/⌘ Z">Undo</button><button id="redo" title="Ctrl/⌘ Shift Z, Ctrl Y">Redo</button>
-  <label>Tool <select id="tool"><option value="pan">Pan</option><option value="tree">Trees</option><option value="road">Roads</option><option value="cover">Ground cover</option><option value="spec">Spectators (P)</option><option value="tele">Teleport (T)</option><option value="shop">Shop (H)</option><option value="fcam">Farm camera (V)</option><option value="fence">Fences (F)</option><option value="patch">Gravel patch (G)</option><option value="biome">Biome</option></select></label>
+  <label>Tool <select id="tool"><option value="pan">Pan</option><option value="tree">Trees</option><option value="road">Roads</option><option value="cover">Ground cover</option><option value="spec">Spectators (P)</option><option value="tele">Teleport (T)</option><option value="shop">Shop (H)</option><option value="fcam">Farm camera (V)</option><option value="fence">Fences (F)</option><option value="patch">Gravel patch (G)</option></select></label>
   <span id="fenceBar" hidden><label>Kind <select id="fenceKind"><option>fence</option><option>hedge</option></select></label> click to add points, Enter or Esc to finish</span>
-  <span id="biomeBar" hidden>
-    <label>Biome <select id="biomeType"></select></label>
-    <label>Brush <input id="biomeBrush" type="range" min="10" max="500" step="10" value="100"><span class="val" id="v_biomeBrush"></span></label>
-    <label>Snow above <input id="biomeThreshold" type="number" value="90" style="width:4em"> m</label>
-    <button id="biomeFill">Fill from height</button>
-  </span>
+  <label title="The game's snow weather turns the whole map snowy">Snow preview <input id="snowPreview" type="checkbox"></label>
   <span id="coverBar" hidden>
     <label>Cover <select id="coverType"></select></label>
     <label>Brush <input id="brush" type="range" min="1" max="40" step="1" value="6"><span class="val" id="v_brush"></span></label>
@@ -81,7 +76,6 @@ function setSize(l) {
   T.x0 = T.z0 = -SIZE / 2;
   heights = new Float32Array((G + 1) ** 2); roadD = new Float32Array((G + 1) ** 2);
   coverOverlay.width = coverOverlay.height = SIZE;
-  biomeOverlay.width = biomeOverlay.height = BN();
   remakeTerrainGeo();
 }
 // Height follows region_library.gd's tree_mix sizes; width is height x the atlas frame's aspect.
@@ -99,7 +93,7 @@ const KINDS = {
   "levels/trees/rowan.png": { low: 1.4, h: 5, col: "#7cbb35", tint: [0.82, 0.86, 0.72] },
   "levels/trees/alder.png": { low: 1.3, h: 9, col: "#5f9a2e", tint: [0.8, 0.86, 0.72] },
   "levels/trees/scrub.png": { low: 0.7, h: 1.4, col: "#6faa3a", tint: [0.8, 0.85, 0.72] },
-  // snow-biome species, from the tree lab's snow presets
+  // snowy species, from the tree lab's snow presets (the game swaps to them with the snow weather)
   "levels/trees/snow_laden_spruce.png": { low: 4.0, h: 18, col: "#dfe6ea" },
   "levels/trees/snowy_young_spruce.png": { low: 2.3, h: 7, col: "#cfd8dc" },
   "levels/trees/dusted_spruce.png": { low: 4.5, h: 20, col: "#9aa8a4" },
@@ -154,9 +148,6 @@ function fromB64(str) {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
-// The biome grid: one id per BIOME_CELL square (row 0 = north edge), saved run-length encoded as `biomeRle`.
-const BIOME_CELL = 10, BN = () => Math.ceil(SIZE / BIOME_CELL);
-const BIOMES = [{ id: 0, name: "Forest", col: "#3d8a3a" }, { id: 1, name: "Snow", col: "#eef4f8" }];
 // Cover grids are saved run-length encoded: base64 of (cell type byte, run length as a little-endian varint) pairs in row-major order.
 function rleEncode(a) {
   const out = [];
@@ -212,7 +203,7 @@ function pack(l) {
     out.coverRle = toB64(rleEncode(l.cover)); delete out.cover;
     out.coverKinds = Object.fromEntries(Object.entries(COVER_RENDER).map(([id, layers]) => [id, layers.map(([name, dens]) => [{ ...PRESET_BASE, ...PRESETS[name] }, dens])]));
   } else { delete out.cover; delete out.coverRle; delete out.coverKinds; }
-  if (l.biome) { out.biomeRle = toB64(rleEncode(l.biome)); delete out.biome; }
+  delete out.biome; delete out.biomeRle; // the biome mask is gone: snow is a weather, the whole map at once
   return out;
 }
 function unpack(l) {
@@ -223,7 +214,7 @@ function unpack(l) {
   if (typeof l.heightmap === "string") out.heightmap = Float32Array.from(new Int16Array(fromB64(l.heightmap).buffer), v => v / 10);
   if (typeof l.coverRle === "string") { out.cover = rleDecode(fromB64(l.coverRle), (l.size ?? 600) ** 2); delete out.coverRle; }
   else if (typeof l.cover === "string") out.cover = fromB64(l.cover);
-  if (typeof l.biomeRle === "string") { out.biome = rleDecode(fromB64(l.biomeRle), Math.ceil((l.size ?? 600) / BIOME_CELL) ** 2); delete out.biomeRle; }
+  delete out.biomeRle;
   return out;
 }
 // heightWebp / coverWebp are lossless WebP images (height: R/G = high/low byte of decimetres + 32768; cover: the type id), the form the game ships.
@@ -338,30 +329,7 @@ function coverStroke(d, [x, z]) {
   for (let k = 1; k <= n; k++) paintCover(lx + (x - lx) * k / n, lz + (z - lz) * k / n, r, id);
   d.last = [x, z];
 }
-const biomeOverlay = document.createElement("canvas");
-const biomeTool = () => $("tool").value === "biome", paintTool = () => coverTool() || biomeTool();
-function biomeRebuild() {
-  const n = BN(), img = new ImageData(n, n), rgbs = BIOMES.map(b => { const c = parseInt(b.col.slice(1), 16); return [c >> 16, c >> 8 & 255, c & 255]; });
-  level.biome.forEach((id, i) => { const rgb = rgbs[id]; if (rgb) { img.data.set(rgb, i * 4); img.data[i * 4 + 3] = 255; } });
-  biomeOverlay.getContext("2d").putImageData(img, 0, 0); mapDirty = true;
-  setSnowTex();
-}
-function biomeFromHeight(t) {
-  const n = BN();
-  level.biome = Uint8Array.from({ length: n * n }, (_, i) => natural(((i % n) + 0.5) * BIOME_CELL - SIZE / 2, (Math.floor(i / n) + 0.5) * BIOME_CELL - SIZE / 2) > t ? 1 : 0);
-  biomeRebuild();
-}
-function biomeStroke(d, [x, z]) {
-  const r = +$("biomeBrush").value, id = d.shift ? 0 : +$("biomeType").value, n = BN();
-  const [lx, lz] = d.last, steps = Math.max(1, Math.ceil(Math.hypot(x - lx, z - lz) / (r / 2)));
-  for (let k = 1; k <= steps; k++) {
-    const px = lx + (x - lx) * k / steps + SIZE / 2, pz = lz + (z - lz) * k / steps + SIZE / 2;
-    for (let rr = Math.max(0, Math.floor((pz - r) / BIOME_CELL)); rr <= Math.min(n - 1, Math.floor((pz + r) / BIOME_CELL)); rr++)
-      for (let cc = Math.max(0, Math.floor((px - r) / BIOME_CELL)); cc <= Math.min(n - 1, Math.floor((px + r) / BIOME_CELL)); cc++)
-        if (Math.hypot((cc + 0.5) * BIOME_CELL - px, (rr + 0.5) * BIOME_CELL - pz) <= r) level.biome[rr * n + cc] = id;
-  }
-  d.last = [x, z]; biomeRebuild();
-}
+const paintTool = () => coverTool();
 // A greyscale PNG whose pixel value is the type id (tools/geo/cover_mask.py), stretched to the square; unknown values become none.
 async function importCover(file) {
   const bmp = await createImageBitmap(file, { colorSpaceConversion: "none" }), c = document.createElement("canvas");
@@ -601,11 +569,6 @@ function draw2D() {
     ctx.drawImage(coverOverlay, -SIZE / 2, -SIZE / 2, SIZE, SIZE);
     ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = true;
   }
-  if (show.biome) {
-    ctx.imageSmoothingEnabled = false; ctx.globalAlpha = 0.45;
-    ctx.drawImage(biomeOverlay, -SIZE / 2, -SIZE / 2, BN() * BIOME_CELL, BN() * BIOME_CELL);
-    ctx.globalAlpha = 1; ctx.imageSmoothingEnabled = true;
-  }
   if (show.patches) patchList().forEach((p, pi) => {
     ctx.fillStyle = "#c9bc9f"; ctx.strokeStyle = sel?.type === "pv" && sel.p === pi ? "#fc6" : "#7a6c50"; ctx.lineWidth = 2 / view.zoom;
     ctx.beginPath(); p.forEach((q, i) => i ? ctx.lineTo(q.x, q.z) : ctx.moveTo(q.x, q.z)); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -750,7 +713,7 @@ function draw2D() {
   ctx.strokeStyle = "#ff5a3c"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx - 8, cz); ctx.lineTo(cx + 8, cz); ctx.moveTo(cx, cz - 8); ctx.lineTo(cx, cz + 8); ctx.stroke();
   if (paintTool() && pointer) {
     ctx.strokeStyle = coverTool() && $("coverMode").value === "erase" ? "#f66" : "#fff"; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(pointer[0], pointer[1], +$(coverTool() ? "brush" : "biomeBrush").value * view.zoom, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(pointer[0], pointer[1], +$("brush").value * view.zoom, 0, 7); ctx.stroke();
   }
   placePopup();
 }
@@ -790,7 +753,7 @@ const px = e => [e.offsetX * devicePixelRatio, e.offsetY * devicePixelRatio];
 let drag = null;
 cv.onpointerdown = e => {
   cv.setPointerCapture(e.pointerId);
-  if (paintTool() && e.button === 0) { drag = { paint: true, shift: e.shiftKey, last: toWorld(...px(e)) }; (coverTool() ? coverStroke : biomeStroke)(drag, drag.last); return; }
+  if (paintTool() && e.button === 0) { drag = { paint: true, shift: e.shiftKey, last: toWorld(...px(e)) }; coverStroke(drag, drag.last); return; }
   let h = paintTool() ? null : hit(...px(e)), clicked = null;
   // in Pan mode nothing drags; otherwise only the selected tree can be dragged and nodes drag straight away. Pressing on anything undraggable pans the map, and a plain click selects it
   if (h && $("tool").value === "pan" || h?.type === "tree" && !(sel?.type === h.type && sel.i === h.i && sel.c === h.c)) { clicked = h.type === "handle" ? null : h; h = null; }
@@ -803,7 +766,7 @@ let pointer = null;
 cv.onpointermove = e => {
   pointer = px(e); if (paintTool()) mapDirty = true;
   if (!drag) return;
-  if (drag.paint) { (coverTool() ? coverStroke : biomeStroke)(drag, toWorld(...px(e))); return; }
+  if (drag.paint) { coverStroke(drag, toWorld(...px(e))); return; }
   const dx = (e.clientX - drag.sx) * devicePixelRatio, dz = (e.clientY - drag.sz) * devicePixelRatio;
   if (Math.hypot(dx, dz) > 4) drag.moved = true;
   if (!drag.moved) return;
@@ -1108,9 +1071,9 @@ $("relief").oninput = e => { level.relief = +e.target.value; $("v_relief").textC
 $("save").onclick = async () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(await packForDownload(level))])); a.download = "level.json"; a.click(); };
 $("loadBtn").onclick = () => $("loadFile").click();
 $("loadFile").onchange = async e => { try { level = await unpackAsync(JSON.parse(await e.target.files[0].text())); loaded(); } catch (err) { alert("Not a level file: " + err.message); } };
-$("tool").onchange = () => { fenceDraft = null; $("fenceBar").hidden = !fenceTool(); $("coverBar").hidden = !coverTool(); $("biomeBar").hidden = !biomeTool(); if (paintTool() || specTool()) select(null); mapDirty = true; };
+$("tool").onchange = () => { fenceDraft = null; $("fenceBar").hidden = !fenceTool(); $("coverBar").hidden = !coverTool(); if (paintTool() || specTool()) select(null); mapDirty = true; };
 // The map legend: each layer can be hidden; hidden roads and trees can't be clicked either.
-const LAYERS = { trees: ["Trees", "#4a7a3a"], buildings: ["Buildings", "#8a6a5a"], logPiles: ["Log piles", "#c8873a"], spectators: ["Spectators", "#e65aa0"], teleports: ["Teleports", "#3ad0e6"], shops: ["Shops", "#f0f"], farmSites: ["Farms", "#8fe36a"], farmCameras: ["Farm cameras", "#ff9a3c"], plots: ["Crop plots", "#b08850"], fences: ["Fences", "#7a5a36"], roads: ["Roads", "#b9ad93"], patches: ["Gravel patches", "#c9bc9f"], cover: ["Ground cover", "#6a8a4a"], biome: ["Biome", "#eef4f8"], contours: ["Contours", "#2a3a20"] };
+const LAYERS = { trees: ["Trees", "#4a7a3a"], buildings: ["Buildings", "#8a6a5a"], logPiles: ["Log piles", "#c8873a"], spectators: ["Spectators", "#e65aa0"], teleports: ["Teleports", "#3ad0e6"], shops: ["Shops", "#f0f"], farmSites: ["Farms", "#8fe36a"], farmCameras: ["Farm cameras", "#ff9a3c"], plots: ["Crop plots", "#b08850"], fences: ["Fences", "#7a5a36"], roads: ["Roads", "#b9ad93"], patches: ["Gravel patches", "#c9bc9f"], cover: ["Ground cover", "#6a8a4a"], contours: ["Contours", "#2a3a20"] };
 const show = Object.fromEntries(Object.keys(LAYERS).map(k => [k, true]));
 $("legend").innerHTML = Object.entries(LAYERS).map(([k, [name, col]]) => `<label><input type="checkbox" data-layer="${k}" checked><i style="background:${col}"></i>${name}</label>`).join("");
 $("legend").onchange = e => { show[e.target.dataset.layer] = e.target.checked; if (sel && !show[sel.type === "tree" ? "trees" : sel.type === "spec" ? "spectators" : sel.type === "tele" ? "teleports" : sel.type === "plot" ? "plots" : sel.type === "fcam" ? "farmCameras" : sel.type === "shop" ? "shops" : sel.type === "fnode" ? "fences" : sel.type === "pv" ? "patches" : "roads"]) select(null); mapDirty = true; };
@@ -1119,10 +1082,7 @@ $("v_brush").textContent = $("brush").value + " m";
 $("coverMode").onchange = () => mapDirty = true;
 $("coverImport").onclick = () => $("coverFile").click();
 $("coverFile").onchange = async e => { try { await importCover(e.target.files[0]); } catch (err) { alert("Couldn't read the cover mask: " + err.message); } e.target.value = ""; };
-$("biomeType").innerHTML = BIOMES.map(b => `<option value="${b.id}">${b.name}</option>`).join("");
-$("biomeBrush").oninput = () => { $("v_biomeBrush").textContent = $("biomeBrush").value + " m"; mapDirty = true; };
-$("v_biomeBrush").textContent = $("biomeBrush").value + " m";
-$("biomeFill").onclick = () => { biomeFromHeight(+$("biomeThreshold").value); save(); };
+$("snowPreview").onchange = () => { snowUni.snowOn.value = $("snowPreview").checked ? 1 : 0; };
 $("coverClear").onclick = () => { level.cover.fill(0); coverRebuild(); save(); };
 addEventListener("keydown", e => {
   if (/INPUT/.test(e.target.tagName) || !(e.ctrlKey || e.metaKey) || !/^[zy]$/i.test(e.key)) return;
@@ -1141,7 +1101,6 @@ addEventListener("keydown", e => {
   if (e.code === "KeyG") { $("tool").value = patchTool() ? "pan" : "patch"; $("tool").onchange(); }
   if (e.key === "[" || e.key === "]") if (specTool() && sel?.type === "spec") { const g = selObj(); g.r = Math.max(1, g.r + (e.key === "]" ? 1 : -1)); syncPopup(); changed(); save(); }
   if (e.code === "KeyC") { $("tool").value = coverTool() ? "pan" : "cover"; $("tool").onchange(); }
-  if (biomeTool()) return;
   if (!coverTool()) {
     if (e.code === "KeyN") { newRoadArmed = !newRoadArmed; cv.style.cursor = newRoadArmed ? "crosshair" : ""; }
     if (e.code === "KeyX" && sel?.type === "node") splitRoad();
@@ -1163,7 +1122,6 @@ function loaded() {
   level.coverTypes ??= COVER_DEFAULT.map(t => ({ ...t }));
   $("coverType").innerHTML = level.coverTypes.map(t => `<option value="${t.id}">${t.id} ${t.name}</option>`).join("");
   coverRebuild();
-  if (!(level.biome instanceof Uint8Array && level.biome.length === BN() ** 2)) biomeFromHeight(+$("biomeThreshold").value); else biomeRebuild();
   $("seed").value = level.seed; $("relief").value = level.relief; $("v_relief").textContent = level.relief + " m"; select(null); changed(true); save(); }
 
 // --- 3D view ------------------------------------------------------------------------------
@@ -1194,22 +1152,14 @@ function tex(name, repeat) {
 }
 
 const grassTex = served ? tex("grass.jpg", 1) : null;
-// The snow biome as the game draws it (level_streamer.gd → snow_at, level_ground.gdshader): one texel per biome cell, read
-// with linear filtering so the snow blends between cell centres; the ground under it is snow-ground.jpg lit by the sun alone.
-const SNOW_ROAD_LIGHTEN = 0.45; // GameConfig.level_snow_road_lighten
+// The game's snow weather (Terrain::snow_at, terrain.wgsl): the whole map is snowy or none of it, previewed by the
+// "Snow preview" box; the ground under it is snow-ground.jpg lit by the sun alone.
+const SNOW_ROAD_LIGHTEN = 0.45; // config level_snow_road_lighten
 const snowTex = served ? tex("snow-ground.jpg") : new THREE.DataTexture(new Uint8Array([235, 238, 242, 255]), 1, 1, THREE.RGBAFormat);
-const snowUni = { biomeTex: { value: null }, biomeSpan: { value: 1 }, biomeHalf: { value: 0 }, snow_texture: { value: snowTex } };
-function setSnowTex() {
-  const n = BN(), d = new Uint8Array(n * n * 4);
-  level.biome.forEach((id, i) => { d[i * 4] = id === 1 ? 255 : 0; d[i * 4 + 3] = 255; });
-  snowUni.biomeTex.value?.dispose();
-  const t = snowUni.biomeTex.value = new THREE.DataTexture(d, n, n, THREE.RGBAFormat);
-  t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
-  snowUni.biomeSpan.value = n * BIOME_CELL; snowUni.biomeHalf.value = SIZE / 2;
-}
+const snowUni = { snowOn: { value: 0 }, snow_texture: { value: snowTex } };
 const SNOW_GLSL = `
-uniform sampler2D biomeTex; uniform float biomeSpan; uniform float biomeHalf; uniform sampler2D snow_texture;
-float snow_at(vec2 w) { return texture2D(biomeTex, (w + biomeHalf) / biomeSpan).r; }
+uniform float snowOn; uniform sampler2D snow_texture;
+float snow_at(vec2 w) { return snowOn; }
 `;
 const terrainMat = new THREE.MeshBasicMaterial(served ? { vertexColors: true, map: grassTex } : { vertexColors: true, color: 0x5f7a45 });
 terrainMat.onBeforeCompile = sh => {

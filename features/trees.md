@@ -158,3 +158,8 @@ yaw); felling composes the topple tilt on top of it. The old
 shipped tree live in `gameTrees` in `crates/models/data/tree_lab.json`; `tools/export_tree_atlases.sh [height]`
 re-renders all five in headless Chrome and overwrites `textures/` (default 512 px tall frames, taiga
 1.5x).
+
+
+## Snowy versions
+
+Under the snow weather each species draws its snowy twin (`trees::SNOW_TREES`: spruce, young spruce, birch, alder, rowan, scrub; `dusted_spruce` turns plain when snow is off). The swap is per layer in the viewer (`tree_layer_of[snow][kind]`), so the bake is unchanged. Alder/rowan/scrub snowy sheets come from the "Snowy …" presets in `crates/models/data/tree_lab.json` (`tools/export_tree_lods.sh`).

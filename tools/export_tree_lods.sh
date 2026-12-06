@@ -23,7 +23,8 @@ def save(name, url):
     print(path)
 presets = {"sitka_spruce": "Sitka spruce", "young_spruce": "Young spruce (edge)", "birch": "Welsh birch",
     "rowan": "Rowan sapling", "alder": "Alder", "scrub": "Roadside scrub", "snow_laden_spruce": "Snow-laden spruce",
-    "snowy_young_spruce": "Snowy young spruce", "dusted_spruce": "Dusted spruce (far)", "snow_bowed_birch": "Snow-bowed birch"}
+    "snowy_young_spruce": "Snowy young spruce", "dusted_spruce": "Dusted spruce (far)", "snow_bowed_birch": "Snow-bowed birch",
+    "alder_snowy": "Snowy alder", "rowan_snowy": "Snowy rowan", "scrub_snowy": "Snowy scrub"}
 for name, preset in presets.items():
     save(name, pre("atlasOut", urllib.parse.urlencode({"preset": preset, "atlas": 512})))
 PY

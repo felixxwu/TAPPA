@@ -24,7 +24,7 @@ fn bake() -> Bake {
 }
 
 fn terrain() -> Terrain {
-    Terrain::new(bake(), &json!({"biomeRle": "ATIAMg=="}), Settings::default(), Tuning::default())
+    Terrain::new(bake(), &json!({}), Settings::default(), Tuning::default())
 }
 
 fn dummy(n: usize) -> Arrays {
@@ -113,18 +113,19 @@ fn packed_colours_are_finite_and_alpha_is_the_normals_uprightness() {
 }
 
 #[test]
-fn snow_follows_the_biome_mask_and_blends_across_its_edge() {
+fn snow_covers_the_whole_map_or_none_of_it() {
     let t = terrain();
-    assert_eq!(t.snow_at(0.0, -40.0), 1.0);
-    assert_eq!(t.snow_at(0.0, 40.0), 0.0);
-    assert!((t.snow_at(0.0, 0.0) - 0.5).abs() < 1e-9);
+    assert_eq!((t.snow_at(0.0, -40.0), t.snow_at(0.0, 40.0)), (0.0, 0.0));
+    t.set_snow(true);
+    assert_eq!((t.snow_at(0.0, -40.0), t.snow_at(0.0, 40.0)), (1.0, 1.0));
 }
 
 #[test]
 fn snowy_ground_is_drawn_white_in_uv_and_forest_is_not() {
     let t = terrain();
-    let snowy = t.build(&t.job(Level::Near, [0, -1]), 0);
     let forest = t.build(&t.job(Level::Near, [0, 1]), 0);
+    t.set_snow(true);
+    let snowy = t.build(&t.job(Level::Near, [0, -1]), 0);
     assert_eq!(snowy.arrays.uvs[0][0], 1.0);
     assert_eq!(forest.arrays.uvs[0], [0.0, 0.0]);
 }

@@ -70,6 +70,15 @@ impl LiveHud {
     /// Steps the sat nav.
     pub fn update(&mut self, game: &Game, dt: f32) {
         self.nav.update(game, dt);
+        // The snow weather came or went: both maps are painted again, the small one at once.
+        let snow = game.world_snow();
+        if snow != self.data.snow {
+            let mut data = (*self.data).clone();
+            data.snow = snow;
+            self.data = Arc::new(data);
+            (self.picture, self.painting_mini, self.mini_due) = (Picture::default(), None, true);
+            (self.level, self.painting_level, self.level_job) = (None, None, None);
+        }
     }
 
     fn paint_minimap_image(&mut self, game: &Game, screen: V) {

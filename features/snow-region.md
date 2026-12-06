@@ -128,8 +128,9 @@ road weight is actually reported, including the no-terrain and ice branches).
 
 ## The level view's snow biome
 
-The level view (`level_view.tscn`, [level-editor.md](level-editor.md)) has no rings or regions. Its snow comes from the save's
-biome mask (`biomeRle`, 10 m cells), read by `LevelStreamer.snow_at`, and reuses this section's tricks:
+The level view (`level_view.tscn`, [level-editor.md](level-editor.md)) has no rings or regions. (Godot reference: snow came from a
+`biomeRle` mask. The Rust game has no mask: `Terrain::snow_at` is 1 everywhere while the snow weather is on,
+see [weather.md](weather.md)), and reuses this section's tricks:
 
 - **Look and sink:** `LevelStreamer._pack_vertex` puts `(snow, lift)` into the ground's `UV` and whitens the cover tint and lifts the bush-cover shade (`level_ao_bush_ground`), so the snow is one even white.
   `lift` ramps from 0.5 m past the road edge over `snow_bank_width_m` (from `LevelBake.road_nearest`). `level_ground.gdshader`

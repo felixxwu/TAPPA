@@ -1,4 +1,4 @@
-//! The ground-cover reads the terrain build needs, ported from `ground_cover.gd`: the cover raster, tints, bush shade and the biome mask.
+//! The ground-cover reads the terrain build needs, ported from `ground_cover.gd`: the cover raster, tints, and bush shade.
 
 use assets::level_json::{base64_to_raw, decode_cover as decode_webp};
 use gdcompat::Color;
@@ -6,8 +6,6 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 pub const TINT_GAIN: f64 = 2.0;
-pub const BIOME_CELL: f64 = 10.0;
-pub const BIOME_SNOW: u8 = 1;
 
 pub fn decode_cover(d: &Value) -> Vec<u8> {
     if d["coverWebp"].is_string() {
@@ -41,12 +39,6 @@ pub fn rle_decode(b: &[u8], length: usize) -> Vec<u8> {
         o += n;
     }
     out
-}
-
-pub fn decode_biome(d: &Value, size: f64) -> Vec<u8> {
-    let Some(s) = d["biomeRle"].as_str() else { return Vec::new() };
-    let n = (size / BIOME_CELL).ceil() as usize;
-    rle_decode(&base64_to_raw(s).unwrap_or_default(), n * n)
 }
 
 fn layers<'a>(kinds: &'a Value, id: &str) -> Vec<&'a Value> {

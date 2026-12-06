@@ -166,8 +166,20 @@ impl Game {
             self.systems.slot = slot;
             self.systems.slot_id = id;
         }
-        let id = if self.systems.forced_weather.is_empty() { self.systems.slot_id.clone() } else { self.systems.forced_weather.clone() };
-        weather::resolve(&id, self.snow_here())
+        if self.systems.forced_weather.is_empty() { self.systems.slot_id.clone() } else { self.systems.forced_weather.clone() }
+    }
+
+    /// Whether the whole map is snowy (the snow weather is on).
+    pub fn world_snow(&self) -> bool {
+        self.streamer.as_ref().is_some_and(|s| s.terrain.snow())
+    }
+
+    /// Makes the whole map snowy or not: the ground built so far is built again (synchronously: call it behind a screen,
+    /// as a stage's roadmap is), and the renderer and minimap notice `world_snow` changed and swap the trees and repaint.
+    pub fn set_world_snow(&mut self, on: bool) {
+        let Some(s) = self.streamer.as_mut().filter(|s| s.terrain.snow() != on) else { return };
+        s.terrain.set_snow(on);
+        s.rebuild_meshes();
     }
 
     /// The Dev page's "Add money": the persistence layer saves the new balance like any other change.
@@ -225,6 +237,7 @@ impl Game {
 
     /// `LevelView.apply_weather`: the condition goes to the config, the tyres and the crosswind, and its look arrives at once.
     pub fn show_weather(&mut self, id: &str) {
+        self.set_world_snow(id == weather::SNOW);
         let look = self.look_of(id);
         self.systems.look = (look, look);
         self.systems.fade = 1.0;

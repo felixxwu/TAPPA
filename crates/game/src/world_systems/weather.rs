@@ -1,8 +1,9 @@
-//! `LevelWeather`'s rules: the weighted pool, the seeded pick per hold slot, and a storm turning to snow in the snow biome.
+//! `LevelWeather`'s rules: the weighted pool, the seeded pick per hold slot, and the snow weather, which makes the whole map snowy.
 
 use gdcompat::streams::hash01;
 
-pub const SNOW_AT: f64 = 0.5;
+/// The snow weather, the one that turns the whole map snowy.
+pub const SNOW: &str = "snow";
 pub const DEFAULT_ID: &str = "dry";
 
 /// What the sky and light look like under one condition, or part-way between two.
@@ -76,9 +77,4 @@ pub fn draw(pool_text: &str, known: &dyn Fn(&str) -> bool, seed: i64, slot: i64,
         id = pick(if others.is_empty() { &pool } else { &others }, seed, s);
     }
     id
-}
-
-/// A storm is snow inside the snow biome.
-pub fn resolve(id: &str, snow: f64) -> String {
-    if id == "storm" && snow > SNOW_AT { "snow".to_string() } else { id.to_string() }
 }

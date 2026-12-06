@@ -9,8 +9,7 @@ pub use mesh::{
     covered, edge_cell, indices_for, mesh_height, perimeter, stitch_mask, tile_samples, Arrays, Mesh, STITCH_BLEND_M,
 };
 
-use cover::{BIOME_CELL, BIOME_SNOW};
-use gdcompat::{clampf, lerpf, smoothstep, Color, Vec3};
+use gdcompat::{lerpf, smoothstep, Color, Vec3};
 use level::Bake;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -116,8 +115,8 @@ pub struct Terrain {
     cover: Vec<u8>,
     tints: HashMap<i64, Color>,
     bush_ids: HashSet<i64>,
-    biome: Vec<u8>,
-    biome_n: i64,
+    /// The whole map is snowy (the snow weather) or not: no part of it is snowy on its own.
+    snow: std::sync::atomic::AtomicBool,
     sun: Vec3,
 }
 
@@ -125,14 +124,11 @@ impl Terrain {
     /// `level` is the parsed level JSON (`LevelData.level`).
     pub fn new(bake: Bake, level: &Value, settings: Settings, tuning: Tuning) -> Terrain {
         let kinds = &level["coverKinds"];
-        let biome = cover::decode_biome(level, bake.raw.size);
-        let biome_n = if biome.is_empty() { 0 } else { (bake.raw.size / BIOME_CELL).ceil() as i64 };
         Terrain {
             cover: cover::decode_cover(level),
             tints: cover::tints(kinds),
             bush_ids: cover::bush_ids(kinds),
-            biome,
-            biome_n,
+            snow: std::sync::atomic::AtomicBool::new(false),
             sun: SUN.normalized(),
             bake,
             settings,
@@ -244,25 +240,18 @@ impl Terrain {
         a.colors[i] = [(light * tint.r as f64) as f32, (light * tint.g as f64) as f32, (light * tint.b as f64) as f32, normal.y];
     }
 
-    /// 0 in forest to 1 in snow, blended between the centres of the biome mask's cells.
-    pub fn snow_at(&self, x: f64, z: f64) -> f64 {
-        if self.biome_n < 2 {
-            return 0.0;
-        }
-        let half = self.bake.raw.size / 2.0;
-        let top = self.biome_n as f64 - 1.0;
-        let fc = clampf((x + half) / BIOME_CELL - 0.5, 0.0, top);
-        let fr = clampf((z + half) / BIOME_CELL - 0.5, 0.0, top);
-        let c = (fc as i64).min(self.biome_n - 2);
-        let r = (fr as i64).min(self.biome_n - 2);
-        let i = (r * self.biome_n + c) as usize;
-        let n = self.biome_n as usize;
-        let snowy = |k: usize| f64::from(self.biome[k] == BIOME_SNOW);
-        lerpf(
-            lerpf(snowy(i), snowy(i + 1), fc - c as f64),
-            lerpf(snowy(i + n), snowy(i + n + 1), fc - c as f64),
-            fr - r as f64,
-        )
+    /// 1 everywhere while the map is snowy, else 0. Chunks built before a change keep the old look: the streamer rebuilds them.
+    pub fn snow_at(&self, _x: f64, _z: f64) -> f64 {
+        f64::from(self.snow())
+    }
+
+    pub fn snow(&self) -> bool {
+        self.snow.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Makes the whole map snowy or not, for the chunks built from now on.
+    pub fn set_snow(&self, on: bool) {
+        self.snow.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Pulls a near tile's masked edge vertices onto the straight line between the mid grid's samples, fading out over `STITCH_BLEND_M`.

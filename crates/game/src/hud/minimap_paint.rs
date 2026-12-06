@@ -4,7 +4,7 @@ use super::map::{OUTSIDE, ROUTE, V};
 use super::minimap::{Frame, MinimapCfg};
 use assets::bake::LevelBake;
 use serde_json::Value;
-use terrain::cover::{decode_biome, tints, BIOME_CELL, BIOME_SNOW};
+use terrain::cover::tints;
 
 const GROUND: [f32; 3] = [0.80, 0.78, 0.66];
 const TREE: [f32; 3] = [0.33, 0.47, 0.28];
@@ -31,12 +31,14 @@ fn darkened(c: [f32; 3], t: f32) -> [f32; 3] {
 }
 
 /// The level's drawable features, gathered once from the bake and the level JSON.
+#[derive(Clone)]
 pub struct MapData {
     pub size_m: f32,
     cover: Vec<u8>,
     cover_grid: usize,
     palette: Vec<[f32; 3]>,
-    biome: Vec<u8>,
+    /// The snow weather is on: the whole map is drawn snowy.
+    pub snow: bool,
     trees: Vec<[f32; 3]>,
     patches: Vec<Vec<V>>,
     fences: Vec<(Vec<V>, bool)>,
@@ -114,7 +116,7 @@ impl MapData {
             cover: cover.to_vec(),
             cover_grid: (cover.len() as f64).sqrt().round() as usize,
             palette,
-            biome: decode_biome(json, bake.size),
+            snow: false,
             trees,
             patches: bake.patches.iter().map(|p| p.to_vec()).collect(),
             fences,
@@ -124,13 +126,8 @@ impl MapData {
         }
     }
 
-    fn snow(&self, x: f32, z: f32) -> bool {
-        if self.biome.is_empty() {
-            return false;
-        }
-        let n = (self.size_m / BIOME_CELL as f32).ceil() as i64;
-        let (c, r) = (((x + self.size_m / 2.0) / BIOME_CELL as f32).floor() as i64, ((z + self.size_m / 2.0) / BIOME_CELL as f32).floor() as i64);
-        c >= 0 && r >= 0 && c < n && r < n && self.biome[(r * n + c) as usize] == BIOME_SNOW
+    fn snow(&self, _x: f32, _z: f32) -> bool {
+        self.snow
     }
 
     fn ground(&self, x: f32, z: f32) -> [f32; 3] {
@@ -419,7 +416,7 @@ pub(super) mod tests {
     use crate::hud::minimap::Minimap;
 
     pub(crate) fn blank() -> MapData {
-        MapData { size_m: 1000.0, cover: vec![], cover_grid: 0, palette: vec![GROUND; 256], biome: vec![], trees: vec![], patches: vec![], fences: vec![], chains: vec![([[0.0, 0.0], [0.0, -200.0]].to_vec(), true, 4.0)], buildings: vec![], log_piles: vec![] }
+        MapData { size_m: 1000.0, cover: vec![], cover_grid: 0, palette: vec![GROUND; 256], snow: false, trees: vec![], patches: vec![], fences: vec![], chains: vec![([[0.0, 0.0], [0.0, -200.0]].to_vec(), true, 4.0)], buildings: vec![], log_piles: vec![] }
     }
 
     #[test]

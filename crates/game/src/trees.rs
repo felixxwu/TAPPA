@@ -153,3 +153,52 @@ mod tests {
         assert_eq!(f.pose(3).unwrap().basis.column(1), end);
     }
 }
+
+/// Each tree species and its snowy version, by sheet name. The snow weather draws every tree as its snowy version, and any
+/// other weather draws a snowy tree placed in the level as its plain one; the level's own trees never change.
+pub const SNOW_TREES: [(&str, &str); 6] = [
+    ("sitka_spruce", "snow_laden_spruce"),
+    ("young_spruce", "snowy_young_spruce"),
+    ("birch", "snow_bowed_birch"),
+    ("alder", "alder_snowy"),
+    ("rowan", "rowan_snowy"),
+    ("scrub", "scrub_snowy"),
+];
+/// Snowy species with no plain version of their own, and the plain one they are drawn as.
+const SNOW_ONLY: [(&str, &str); 1] = [("dusted_spruce", "sitka_spruce")];
+
+/// Tree kind `kind` (a sheet path such as `levels/trees/birch.png`) as drawn with the snow weather on or off: the same
+/// path with the species swapped, or `kind` itself when it has no other version.
+pub fn snow_kind(kind: &str, snow: bool) -> String {
+    let (dir, file) = kind.rsplit_once('/').map_or(("", kind), |(d, f)| (d, f));
+    let (name, ext) = file.rsplit_once('.').unwrap_or((file, ""));
+    let swapped = if snow {
+        SNOW_TREES.iter().find(|p| p.0 == name).map(|p| p.1)
+    } else {
+        SNOW_TREES.iter().find(|p| p.1 == name).map(|p| p.0).or_else(|| SNOW_ONLY.iter().find(|p| p.0 == name).map(|p| p.1))
+    };
+    match swapped {
+        Some(n) if dir.is_empty() => format!("{n}.{ext}"),
+        Some(n) => format!("{dir}/{n}.{ext}"),
+        None => kind.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod snow_tests {
+    use super::*;
+
+    #[test]
+    fn every_species_swaps_to_its_snowy_version_and_back() {
+        for (plain, snowy) in SNOW_TREES {
+            let p = format!("levels/trees/{plain}.png");
+            let s = format!("levels/trees/{snowy}.png");
+            assert_eq!(snow_kind(&p, true), s);
+            assert_eq!(snow_kind(&s, false), p);
+            assert_eq!(snow_kind(&s, true), s, "already snowy");
+            assert_eq!(snow_kind(&p, false), p, "already plain");
+        }
+        assert_eq!(snow_kind("levels/trees/dusted_spruce.png", false), "levels/trees/sitka_spruce.png");
+        assert_eq!(snow_kind("tree.png", true), "tree.png", "no other version");
+    }
+}

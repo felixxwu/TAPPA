@@ -93,10 +93,12 @@ beside the view and starts it.
   shown if the pool is edited. The clock and the switch to a new condition run on the
   physics tick (`_physics_process`), since `GameConfig.weather` changes grip and wind; only
   the fade (`_step`) runs per frame in `_process`.
-- **Rain is snow in the snow biome.** `LevelWeather.resolve` swaps `rain` for `snow` while
-  `LevelStreamer.snow_at` under the car is above `SNOW_AT`. In the Rust game `rain` is no longer
-  in `level_weather_pool` (`config/game.toml`; storm covers it), and it is `storm` that turns to snow in the snow
-  biome instead (`weather::resolve`).
+- **Snow is its own weather (Rust).** There is no snow biome or height threshold any more: the map is
+  either fully snowy or not. `weather::SNOW`; `show_weather` calls `set_world_snow(id == SNOW)`, which sets
+  `Terrain::set_snow` and has `LevelStreamer::rebuild_meshes` rebuild every built chunk (in-flight jobs are
+  marked stale and rebuilt on arrival). Trees swap species per layer (`trees::snow_kind`, viewer
+  `tree_layer_of[snow]`), and the minimap / level map repaint. Runs put snow on stages 7–8
+  (`run_stage_weather`), set in `run_place_stage` behind the roadmap screen; free roam's pool has no snow.
 - **Showing a condition** (`LevelWeather._show`) calls `LevelView.apply_weather`, which seats
   `GameConfig.weather`, pushes `WindSway`, and rebuilds the camera's particle field from the
   entry's `particles` / `particle_count` / `wind_dir` / `particle_speed`

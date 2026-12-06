@@ -612,6 +612,8 @@ impl Game {
     }
 
     fn run_place_stage(&mut self, run: &mut Run) -> bool {
+        // A snow stage turns the whole map snowy before anything is built or timed (and a stage after one turns it back).
+        self.set_world_snow(run.params.weather_for(run.k) == crate::world_systems::weather::SNOW);
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return false };
         let roads = &terrain.bake.roads;
         let adj = self.systems.graph.get_or_insert_with(|| roads::graph(roads)).clone();

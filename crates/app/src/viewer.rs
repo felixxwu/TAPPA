@@ -81,6 +81,10 @@ pub struct Inputs {
     buildings: Vec<Building>,
     textures: Vec<Texture>,
     sheets: Vec<Texture>,
+    /// The sheet paths `sheets` holds: the bake's tree kinds, then the other version (snowy or plain) of any that has one.
+    tree_layers: Vec<String>,
+    /// Per bake tree kind, its layer in `sheets` with the snow weather off (0) and on (1).
+    tree_layer_of: [Vec<f32>; 2],
     sky: Texture,
     night_sky: Texture,
     car: CarSource,
@@ -150,12 +154,23 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     let sky = tex(SKY, sky_raw)?;
     let night_sky = tex(NIGHT_SKY, platform::load_many(&[format!("{a}/{NIGHT_SKY}.tapn")]).await.remove(0))?;
     let car_id = car.unwrap_or(&path.car);
+    // Every tree kind in both versions, so the snow weather swaps species by layer, with no load.
+    let mut tree_layers: Vec<String> = bake.tree_kinds.clone();
+    for k in &bake.tree_kinds {
+        for v in [game::trees::snow_kind(k, false), game::trees::snow_kind(k, true)] {
+            if !tree_layers.contains(&v) {
+                tree_layers.push(v);
+            }
+        }
+    }
+    let layer = |k: &str| tree_layers.iter().position(|l| l == k).unwrap_or(0) as f32;
+    let tree_layer_of = [false, true].map(|snow| bake.tree_kinds.iter().map(|k| layer(&game::trees::snow_kind(k, snow))).collect());
     let (scene_bytes, tree_raw) = (car_scene?, {
-        let tree_paths: Vec<String> = bake.tree_kinds.iter().map(|k| format!("{a}/{}.tapn", sheet_source(k))).collect();
+        let tree_paths: Vec<String> = tree_layers.iter().map(|k| format!("{a}/{}.tapn", sheet_source(k))).collect();
         platform::load_many(&tree_paths).await
     });
     let mut sheets = Vec::new();
-    for (kind, raw) in bake.tree_kinds.iter().zip(tree_raw) {
+    for (kind, raw) in tree_layers.iter().zip(tree_raw) {
         sheets.push(tex(&sheet_source(kind), raw)?);
     }
     let car = load_car(a, car_id, &scene_bytes).await?;
@@ -170,7 +185,7 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     let level_json: Option<Value> = json.as_ref().ok().and_then(|j| serde_json::from_slice(j).ok());
     let ground_ao = ground_ao(&bake, &buildings, level_json.as_ref());
     let (cover_kinds, plots) = level_json.map(|mut j| (j["coverKinds"].take(), j["plots"].take())).unwrap_or_default();
-    Ok(Inputs { bake, path, buildings, textures, sheets, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots })
+    Ok(Inputs { bake, path, buildings, textures, sheets, tree_layers, tree_layer_of, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots })
 }
 
 /// Far-cull distance of a for-sale car (`visibility_range_end`).
@@ -838,7 +853,7 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
             tree_fade_m: TREE_FADE_M,
             fog_end_m: FOG_END_M,
             fog_curve: FOG_CURVE,
-            trees: inp.bake.tree_kinds.iter().zip(&scales).map(|(k, s)| (tree_tint(k), *s)).collect(),
+            trees: inp.tree_layers.iter().zip(&scales).map(|(k, s)| (tree_tint(k), *s)).collect(),
         }),
         slots: [Some(0), Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)],
         layers: sheets,
@@ -895,6 +910,8 @@ pub struct World {
     ghost_clock: f64,
     ghost_mounts: Vec<render::car::WheelMount>,
     felled_rev: u32,
+    /// The snow weather as last drawn: a change redraws every tree, tuft and ground chunk in its other look.
+    snow: bool,
     cover_rev: u32,
     cover_cell: [i64; 2],
     cover_tiles: usize,
@@ -936,7 +953,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), felled_rev: 0, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
+        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
     }
 
     /// Draws `car` from now on instead of the car the world was built with.
@@ -1083,7 +1100,10 @@ fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), t
             if let Some(t) = felled.pose(id as u32) {
                 rows = std::array::from_fn(|i| [t.basis.rows[i][0], t.basis.rows[i][1], t.basis.rows[i][2], [t.origin.x, t.origin.y, t.origin.z][i]]);
             }
-            Want { instance: inst(rows, mesh(layout.card), TREE_DRAW_M, bake.tree_kind[id] as f32), terrain: None }
+            let snow = ground.is_some_and(|t| t.snow()) as usize;
+            let kind = bake.tree_kind[id] as usize;
+            let layer = inp.tree_layer_of[snow].get(kind).copied().unwrap_or(kind as f32);
+            Want { instance: inst(rows, mesh(layout.card), TREE_DRAW_M, layer), terrain: None }
         }
         LINE => {
             let (m, rows) = layout.active[(at & 0xFFFF) as usize];
@@ -1277,6 +1297,13 @@ impl World {
         let mut cuts = Cuts::default();
         let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &s.horizon_cut, &s.holes, &self.layout, &mut cuts));
         let mut changes = Vec::new();
+        let snow = game.world_snow();
+        if snow != self.snow {
+            // Everything streamed in goes, and comes back below in the new look (trees as the other species, snowy tufts, rebuilt ground).
+            self.snow = snow;
+            changes.extend(self.live.retarget(&Keys::default()));
+            self.row = -2;
+        }
         let lines_changed = self.layout.sync_lines(game.level.as_ref().map_or(&[], |l| &l.active[..]));
         if lines_changed {
             self.renderer.set_places(self.layout.places());

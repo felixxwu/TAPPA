@@ -29,12 +29,14 @@ pub struct Streamer {
     pub horizon_cut: BTreeMap<Coord, Vec<u8>>,
     pub edge_wall: StaticBody,
     inflight: HashSet<JobId>,
+    /// Builds handed out before the snow changed: built again here when they come back.
+    stale: HashSet<JobId>,
 }
 
 impl Streamer {
     pub fn new(terrain: Arc<Terrain>, settings: PlanSettings) -> Streamer {
         let edge_wall = statics::edge_wall(terrain.bake.raw.size as f32);
-        Streamer { planner: Planner::new(settings), terrain, chunks: HashMap::new(), bodies: HashMap::new(), holes: BTreeMap::new(), horizon_cut: BTreeMap::new(), edge_wall, inflight: HashSet::new() }
+        Streamer { planner: Planner::new(settings), terrain, chunks: HashMap::new(), bodies: HashMap::new(), holes: BTreeMap::new(), horizon_cut: BTreeMap::new(), edge_wall, inflight: HashSet::new(), stale: HashSet::new() }
     }
 
     /// Replans when the focus changed chunk or the timer ran out, then returns up to `max` queued jobs not yet handed out (the head of the queue first).
@@ -65,6 +67,7 @@ impl Streamer {
     /// Takes a finished build at a tick boundary: attaches the mesh, builds collision, recuts holes.
     pub fn finish(&mut self, id: JobId, built: Chunk) {
         self.inflight.remove(&id);
+        let built = if self.stale.remove(&id) && self.planner.jobs.contains_key(&id) { self.work(id).run(&self.terrain).1 } else { built };
         let done = self.planner.complete(id);
         if let Some((level, coord)) = done.attached {
             self.chunks.insert((level as u8, coord), built);
@@ -93,6 +96,19 @@ impl Streamer {
                     self.finish(id, built);
                 }
             }
+        }
+    }
+
+    /// The ground's look changed (the snow came or went): every mesh already built is built again, here, and builds still
+    /// out on workers are built again when they come back. Collision and the plan are untouched.
+    pub fn rebuild_meshes(&mut self) {
+        self.stale.extend(self.inflight.iter().copied());
+        let keys: Vec<(u8, Coord)> = self.chunks.keys().copied().collect();
+        for (level, coord) in keys {
+            let Some(l) = Level::from_index(level as i64) else { continue };
+            let mask = if l == Level::Near { self.planner.stitch_mask_of(coord) } else { 0 };
+            let built = self.terrain.build(&self.terrain.job(l, coord), mask);
+            self.chunks.insert((level, coord), built);
         }
     }
 
@@ -141,5 +157,40 @@ impl Streamer {
         for (b, cut) in due.horizon {
             self.horizon_cut.insert(b, cut.cut);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use assets::bake::LevelBake;
+
+    /// A tiny flat-ish level with one road across it.
+    fn terrain() -> Arc<Terrain> {
+        let n = 11usize;
+        let mut raw = LevelBake { size: 100.0, step: 10.0, n: n as i64, height_base: 5.0, frame_n: 51, ..Default::default() };
+        for _ in 0..n * n {
+            raw.heights.extend_from_slice(&100u16.to_le_bytes());
+        }
+        raw.frame = vec![0; 51 * 51 * 4];
+        let xs = [-40.0f32, -20.0, 0.0, 20.0, 40.0];
+        (raw.sx, raw.sz, raw.sw, raw.sh, raw.sc, raw.st) = (xs.to_vec(), vec![0.0; 5], vec![3.0; 5], vec![2.0; 5], vec![0; 5], vec![1.0; 5]);
+        raw.sa = xs.iter().map(|x| x + 40.0).collect();
+        raw.spawn_nodes = vec![[-40.0, 0.0], [40.0, 0.0]];
+        Arc::new(Terrain::new(level::Bake::new(raw), &serde_json::json!({}), Default::default(), Default::default()))
+    }
+
+    #[test]
+    fn the_snow_coming_rebuilds_every_built_chunk_snowy() {
+        let mut s = Streamer::new(terrain(), PlanSettings::default());
+        s.settle([0.0, 0.0], [0.0, 0.0], 0);
+        assert!(!s.chunks.is_empty());
+        let snowy = |s: &Streamer| s.chunks.values().all(|c| c.arrays.uvs.iter().all(|uv| uv[0] == 1.0));
+        assert!(s.chunks.values().all(|c| c.arrays.uvs.iter().all(|uv| uv[0] == 0.0)));
+        s.terrain.set_snow(true);
+        let keys: Vec<_> = s.chunks.keys().copied().collect();
+        s.rebuild_meshes();
+        assert!(snowy(&s), "every chunk is built again in snow");
+        assert_eq!(s.chunks.keys().copied().collect::<Vec<_>>().len(), keys.len(), "the same chunks, rebuilt");
     }
 }
