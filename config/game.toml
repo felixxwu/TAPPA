@@ -210,7 +210,7 @@ damage_wheel_toe_max = 0.28
 damage_damper_wear_gain = 1.6
 damage_damper_wear_max = 0.95
 bush_drag_strength = 0.04
-bush_drag_torque = 120.0
+bush_drag_torque = 24.0
 bush_min_speed_kmh = 8.0
 bush_hit_radius_frac = 0.8
 spectator_drag_strength = 0.08
@@ -702,6 +702,8 @@ run_draw_line_margin_m = 0.5
 run_draw_brake_grip = 1.0
 # The ghost's grip and power on each of the 8 stages, one row per car class, as a share of the class ceiling car's (see
 # convergence.rs). `cargo run --release -p bake --example run_balance` shows every car's margin against it.
+# Every stage target's effort times this: below 1 leaves room for a driver who isn't perfect (the tables time a perfect one).
+run_effort_scale = 0.85
 run_effort_class1 = [0.273, 0.347, 0.421, 0.500, 0.557, 0.633, 0.708, 0.775]
 run_effort_class2 = [0.306, 0.369, 0.433, 0.492, 0.567, 0.628, 0.691, 0.761]
 run_effort_class3 = [0.342, 0.425, 0.506, 0.599, 0.676, 0.762, 0.849, 0.928]

@@ -79,7 +79,7 @@ impl Params {
             tail_m: c.f64("run_route_tail_m") as f32,
             countdown_s: c.f64("run_countdown_s"),
             efforts: (1..=CLASSES).map(|n| c.get(&format!("run_effort_class{n}")).and_then(config::Value::as_list).into_iter().flatten().filter_map(config::Value::as_f64).collect()).collect(),
-            effort_mult: 1.0,
+            effort_mult: c.get("run_effort_scale").and_then(config::Value::as_f64).unwrap_or(1.0),
             
             pay_base: c.f64("run_stage_pay_base"),
             pay_growth: c.f64("run_stage_pay_growth"),
@@ -628,7 +628,10 @@ mod tests {
     fn effort_is_looked_up_by_class_and_stage_and_holds_on_the_last_entry() {
         let mut p = params();
         p.efforts = vec![vec![0.5, 0.6], vec![0.7]];
+        p.effort_mult = 1.0;
         assert_eq!((p.effort(1, 0), p.effort(1, 1), p.effort(1, 7), p.effort(2, 3), p.effort(9, 0)), (0.5, 0.6, 0.6, 0.7, 0.7));
+        p.effort_mult = 0.5;
+        assert_eq!(p.effort(1, 1), 0.3, "the global scale multiplies every entry");
     }
 }
 
