@@ -45,6 +45,8 @@ pub enum Screen {
     Stage,
     Cleared,
     Draft,
+    /// A stage was lost (wrecked or too slow) with a free retry left: retry it or give up.
+    Failed,
     Over,
     Victory,
     /// Free roam is on and the car is being driven: no screen.
@@ -538,7 +540,7 @@ impl Game {
         self.systems.forced_weather = run.params.weather_for(run.k).to_string();
         let coins = super::target::bend_coins(&stage.line, &widths, &run.ghost_line[1..], self.config.f64("run_coin_bend_radius_m"), run.params.coin_gap_m as f32, self.config.f64("run_coin_edge_m") as f32, self.config.f64("run_coin_line_clear_m") as f32);
         run.begin_stage(stage, pace);
-        run.coins = coins;
+        run.set_coins(coins);
         true
     }
 
@@ -650,6 +652,10 @@ impl Game {
                 run.xp_from = self.run_xp();
                 self.add_xp(run.pay.total());
                 self.systems.run_screen = Screen::Cleared;
+                self.run_bump();
+            }
+            Phase::Over(_) if run.can_retry() => {
+                self.systems.run_screen = Screen::Failed;
                 self.run_bump();
             }
             Phase::Over(_) => {
@@ -770,6 +776,15 @@ impl Game {
                     })
                     .collect();
             }
+            Screen::Failed => {
+                let run = self.systems.run.as_ref()?;
+                page.title = format!("Stage {} failed", run.k + 1);
+                let why = if run.phase == Phase::Over(Reason::Wrecked) { "Wrecked".to_string() } else { format!("Too slow: {}   Target {}", time_text(run.elapsed_s), time_text(run.target_s)) };
+                page.header = vec![why, format!("Free retries left {} of {}", run.retries_left, run.params.retries)];
+                let mut retry = Entry::new("retry", "Retry stage").icon("reset_road").desc("Drive this stage again, the car fully repaired");
+                retry.extra = format!("{} left", run.retries_left);
+                page.entries = vec![retry, Entry::new("give_up", "Give up").icon("quit").desc("End the run here")];
+            }
             Screen::Over | Screen::Victory => {
                 let run = self.systems.run.as_ref()?;
                 let won = self.systems.run_screen == Screen::Victory;
@@ -823,6 +838,8 @@ impl Game {
             }
             (Screen::Cleared, "continue") => self.run_continue(),
             (Screen::Draft, k) => self.run_pick(k),
+            (Screen::Failed, "retry") => self.run_retry(),
+            (Screen::Failed, "give_up") => self.run_give_up(),
             (Screen::Over | Screen::Victory, "menu") => {
                 self.run_restore_car();
                 self.run_go_main();
@@ -922,6 +939,34 @@ impl Game {
             r.quit();
             self.systems.run_screen = Screen::Over;
         }
+        self.run_bump();
+    }
+
+    /// Drives the failed stage again from its start, on a free retry: the same route, ghost and coins, the car's damage all mended.
+    fn run_retry(&mut self) {
+        let Some(mut run) = self.systems.run.take() else { return };
+        if !run.retry() {
+            self.systems.run = Some(run);
+            return;
+        }
+        if let Some(line) = run.stage.as_ref().map(|s| s.line.clone()) {
+            let (a, b) = (line[0], line[HEADING_LOOKAHEAD.min(line.len() - 1)]);
+            let start = run.ghost_line.first().copied().unwrap_or(a);
+            self.place_car_facing([start[0] as f64, start[1] as f64], [b[0] - a[0], b[1] - a[1]]);
+        }
+        self.respawn_mend();
+        self.systems.stunt_base = self.systems.stunts.earned;
+        self.systems.run = Some(run);
+        self.systems.run_screen = Screen::Stage;
+        self.run_bump();
+    }
+
+    /// Turns down the retry: the run is over.
+    fn run_give_up(&mut self) {
+        let Some(run) = self.systems.run.take() else { return };
+        self.run_finish_stats(&run, false);
+        self.systems.run = Some(run);
+        self.systems.run_screen = Screen::Over;
         self.run_bump();
     }
 

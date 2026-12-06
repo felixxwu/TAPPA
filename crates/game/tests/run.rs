@@ -155,6 +155,57 @@ fn quitting_ends_the_run_and_the_result_leads_back_to_the_main_screen() {
     assert!(g.systems.run.is_none());
 }
 
+fn wrecked_on_a_stage(g: &mut Game, car: &str, retries: i64) {
+    let mut p = Params::from_config(&g.config);
+    p.retries = retries;
+    let mut run = Run::new(1, car, 3, p);
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.ghost_line = run.stage.as_ref().unwrap().line.clone();
+    run.phase = Phase::Driving;
+    run.progress = 5;
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Stage;
+    g.car.damage.hp = 0.0;
+    g.car.damage.wheel_toe = [0.1; 4];
+    g.car.damage.engine_temp = 100.0;
+    g.systems.wrecked = true;
+    g.tick(&TickInput::default());
+}
+
+#[test]
+fn a_wrecked_stage_with_a_retry_left_is_driven_again_from_the_start_fully_repaired() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    let runs = g.run_stats().runs;
+    wrecked_on_a_stage(&mut g, &car, 1);
+    assert_eq!(g.systems.run_screen, Screen::Failed);
+    assert_eq!(keys(&g), vec!["retry".to_string(), "give_up".to_string()]);
+    g.run_key("retry");
+    assert_eq!(g.systems.run_screen, Screen::Stage);
+    let run = g.systems.run.as_ref().unwrap();
+    assert_eq!((run.phase, run.progress, run.retries_left), (Phase::Countdown, 0, 0));
+    let d = &g.car.damage;
+    assert_eq!((d.hp, d.wheel_toe, d.engine_temp), (d.max_hp, [0.0; 4], 0.0), "damage is all mended");
+    assert!(!g.systems.wrecked);
+    let o = g.car.vehicle.transform.origin;
+    assert!(o.x.abs() < 0.5 && o.z.abs() < 0.5, "back on the start, car at {o:?}");
+    assert_eq!(g.run_stats().runs, runs, "a retry is the same run");
+}
+
+#[test]
+fn giving_up_or_running_out_of_retries_ends_the_run() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    wrecked_on_a_stage(&mut g, &car, 1);
+    g.run_key("give_up");
+    assert_eq!(g.systems.run_screen, Screen::Over);
+    assert_eq!(keys(&g), vec!["menu".to_string()]);
+    wrecked_on_a_stage(&mut g, &car, 0);
+    assert_eq!(g.systems.run_screen, Screen::Over);
+}
+
 #[test]
 fn a_reset_during_a_stage_goes_back_to_the_last_checkpoint() {
     let Some(mut g) = game() else { return };

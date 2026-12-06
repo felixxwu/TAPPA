@@ -59,6 +59,8 @@ pub struct Params {
     pub coin_reach_m: f32,
     /// A weather id per stage; the last one holds for any later stage.
     pub weather: Vec<String>,
+    /// Free retries of a failed stage (wrecked or too slow) per run.
+    pub retries: i64,
 }
 
 const CLASSES: i64 = 4;
@@ -87,6 +89,7 @@ impl Params {
             coin_gap_m: c.f64("run_coin_gap_m"),
             coin_pay: c.f64("run_coin_pay"),
             coin_reach_m: c.f64("run_coin_reach_m") as f32,
+            retries: c.f64("run_retries") as i64,
             weather: c.get("run_stage_weather").and_then(config::Value::as_str).unwrap_or("").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
         }
     }
@@ -200,13 +203,17 @@ pub struct Run {
     /// The stage's coins still standing, and how many were taken.
     pub coins: Vec<[f32; 2]>,
     pub coins_got: i64,
+    /// The stage's coins as it began, put back for a retry.
+    start_coins: Vec<[f32; 2]>,
+    /// Retries of a failed stage still to use this run.
+    pub retries_left: i64,
     cum: Vec<f32>,
     rng: Rng,
 }
 
 impl Run {
     pub fn new(class: i64, car: &str, seed: u64, params: Params) -> Run {
-        Run { class, car: car.into(), k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_car: String::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), taken: Vec::new(), params, coins: Vec::new(), coins_got: 0, cum: Vec::new(), rng: Rng::new(seed) }
+        Run { class, car: car.into(), k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_car: String::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), cum: Vec::new(), rng: Rng::new(seed), params }
     }
 
     /// The generator the stage builder and the card draw share, so a seed replays the same run.
@@ -224,14 +231,42 @@ impl Run {
         self.target_s = pace.last().copied().unwrap_or(0.0);
         self.pace = pace;
         self.coins.clear();
-        self.coins_got = 0;
+        self.start_coins.clear();
         self.cum = cum;
         self.stage = Some(stage);
+        self.restart();
+    }
+
+    /// The stage's coins: they stand again if the stage is retried.
+    pub fn set_coins(&mut self, coins: Vec<[f32; 2]>) {
+        self.coins = coins.clone();
+        self.start_coins = coins;
+    }
+
+    /// The clock back to zero and the countdown running, on the stage already built.
+    fn restart(&mut self) {
+        self.coins_got = 0;
         self.progress = 0;
         self.elapsed_s = 0.0;
         self.countdown_s = self.params.countdown_s;
         self.pay = Payout::default();
         self.phase = Phase::Countdown;
+    }
+
+    /// Whether the stage just lost can be driven again: wrecked or too slow, with a retry left.
+    pub fn can_retry(&self) -> bool {
+        matches!(self.phase, Phase::Over(Reason::Wrecked | Reason::TooSlow)) && self.retries_left > 0 && self.stage.is_some()
+    }
+
+    /// Spends a retry on the failed stage: the same route, ghost and coins, from the start. False when none can be used.
+    pub fn retry(&mut self) -> bool {
+        if !self.can_retry() {
+            return false;
+        }
+        self.retries_left -= 1;
+        self.coins = self.start_coins.clone();
+        self.restart();
+        true
     }
 
     /// How far ahead (negative) or behind (positive) the target pace the run is at this point of the route, in seconds.
@@ -512,6 +547,39 @@ mod tests {
         let mut q = Run::new(1, "x", 1, params());
         q.quit();
         assert_eq!(q.phase, Phase::Over(Reason::Quit));
+    }
+
+    #[test]
+    fn a_lost_stage_can_be_retried_from_the_start_until_the_retries_run_out() {
+        let mut p = params();
+        p.retries = 2;
+        let mut r = Run::new(1, "x", 1, p);
+        r.begin_stage(straight(11), steady(11));
+        r.set_coins(vec![[30.0, 0.0], [70.0, 0.0]]);
+        for left in [1, 0] {
+            drive(&mut r, 2.0);
+            assert_eq!(r.phase, Phase::Over(Reason::TooSlow));
+            assert_eq!(r.coins_got, 2);
+            assert!(r.can_retry());
+            assert!(r.retry());
+            assert_eq!((r.phase, r.retries_left, r.progress, r.elapsed_s, r.coins.len(), r.coins_got), (Phase::Countdown, left, 0, 0.0, 2, 0), "the same stage from the start, its coins back");
+        }
+        r.countdown_s = 0.0;
+        r.tick(0.1, [0.0, 0.0], false, 0);
+        r.tick(0.1, [0.0, 0.0], true, 0);
+        assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
+        assert!(!r.can_retry() && !r.retry(), "no retries left");
+        assert_eq!(r.phase, Phase::Over(Reason::Wrecked));
+    }
+
+    #[test]
+    fn quitting_is_not_retried() {
+        let mut r = Run::new(1, "x", 1, params());
+        r.begin_stage(straight(11), steady(11));
+        r.retries_left = 1;
+        r.quit();
+        assert!(!r.retry());
+        assert_eq!(r.phase, Phase::Over(Reason::Quit));
     }
 
     #[test]

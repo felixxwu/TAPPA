@@ -713,6 +713,8 @@ run_fast_bonus_per_s = 100.0
 run_victory_bonus = 10000.0
 run_progress_window = 60
 run_cards = 3
+# Free retries of a stage lost by a wreck or a slow time, per run of run_stages.
+run_retries = 3
 run_checkpoint_m = 300.0
 run_coin_gap_m = 60.0
 run_coin_bend_radius_m = 35.0
