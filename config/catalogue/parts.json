@@ -115,27 +115,16 @@
   {
    "id": "brakes",
    "label": "Big brakes",
-   "blurb": "Stronger braking.",
+   "blurb": "Stronger braking, with ABS.",
    "mass_kg": 10,
    "slot": "",
    "icon": "",
    "level_direction": 1,
    "scaled_subfields": [],
-   "effect_fields": {},
-   "axis": "brake"
-  },
-  {
-   "id": "abs",
-   "label": "ABS",
-   "blurb": "Stops wheels locking.",
-   "mass_kg": 4,
-   "slot": "",
-   "icon": "brakes",
-   "level_direction": 1,
-   "scaled_subfields": [],
    "effect_fields": {
     "install_abs": {}
-   }
+   },
+   "axis": "brake"
   },
   {
    "id": "supercharger",

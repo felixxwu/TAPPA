@@ -23,7 +23,7 @@ pub(crate) const LEVELS_KEY: &str = "run_part_levels";
 pub(crate) const XP_KEY: &str = "run_xp";
 pub(crate) const POINTS_KEY: &str = "run_skill_points";
 /// Parts taken out of the catalogue and the card that replaced each, for old saves.
-const MERGED_PARTS: [(&str, &str); 1] = [("big_turbo", "turbo")];
+const MERGED_PARTS: [(&str, &str); 2] = [("big_turbo", "turbo"), ("abs", "brakes")];
 /// Tries at finding a start whose roads allow a route of the asked length.
 const START_TRIES: usize = 60;
 /// Route samples ahead of the start the car's heading is read from.
@@ -459,7 +459,7 @@ impl Game {
         self.run_go_main();
     }
 
-    /// Saves from before Small and Big turbo became one Turbo card: the skill-tree levels bought for the big one fold into the
+    /// Saves from before Small and Big turbo became one Turbo card (and ABS came with Big brakes): the skill-tree levels bought for the big one fold into the
     /// turbo's (the higher stays, the other's points come back to spend), and the part leaves any parts list.
     pub fn migrate_merged_parts(&mut self) {
         for (gone, into) in MERGED_PARTS {
@@ -683,7 +683,7 @@ impl Game {
             .iter()
             .filter_map(|p| p.get("id").and_then(Value::as_str))
             .filter(|id| !id.starts_with("tire:"))
-            .filter(|id| !((id.starts_with("drivetrain:") || *id == "abs") && run.held(id) > 0))
+            .filter(|id| !(id.starts_with("drivetrain:") && run.held(id) > 0))
             .map(String::from)
             .collect()
     }

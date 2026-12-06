@@ -41,10 +41,6 @@ fn car_spec<'a>(cat: &'a Catalogue, id: &str) -> Option<&'a C> {
     Catalogue::by_id(&cat.cars, id)
 }
 
-fn has_abs(cat: &Catalogue, id: &str) -> bool {
-    car_spec(cat, id).and_then(|s| s.get("abs")).and_then(C::as_bool).unwrap_or(true)
-}
-
 pub fn stock_mode(cat: &Catalogue, id: &str) -> i64 {
     car_spec(cat, id).and_then(|s| s.get("drive_mode")).and_then(C::as_i64).unwrap_or(0)
 }
@@ -76,9 +72,9 @@ pub fn part_icon(cat: &Catalogue, id: &str) -> String {
     boost(cat, id).and_then(|b| b.get("icon")).and_then(C::as_str).filter(|i| !i.is_empty()).unwrap_or(id).to_string()
 }
 
-/// Every part the shops can sell car `car_id`: the catalogue less a drivetrain kit for its own layout and ABS for a car born with it.
+/// Every part the shops can sell car `car_id`: the catalogue less a drivetrain kit for its own layout.
 pub fn parts_for(cat: &Catalogue, car_id: &str) -> Vec<Value> {
-    let mut out: Vec<Value> = rows(cat, "boosts").iter().filter_map(|b| b.get("id").and_then(C::as_str)).filter(|id| !(*id == "abs" && has_abs(cat, car_id))).map(|id| json!({"kind": "part", "id": id, "level": 0})).collect();
+    let mut out: Vec<Value> = rows(cat, "boosts").iter().filter_map(|b| b.get("id").and_then(C::as_str)).map(|id| json!({"kind": "part", "id": id, "level": 0})).collect();
     out.extend(rows(cat, "kits").iter().filter_map(|k| k.get("mode").and_then(C::as_i64)).filter(|m| *m != stock_mode(cat, car_id)).map(|m| json!({"kind": "part", "id": format!("drivetrain:{m}")})));
     out.extend(rows(cat, "tires").iter().filter_map(|t| t.get("id").and_then(C::as_str)).map(|id| json!({"kind": "part", "id": format!("tire:{id}")})));
     out
@@ -406,7 +402,7 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
         out.push(format!("{brakes:+}% braking"));
     }
     if on(y, "abs_enabled") && !on(x, "abs_enabled") {
-        out.push("wheels don't lock when braking".into());
+        out.push("ABS".into());
     }
     let shift = x.f64("shift_time") - y.f64("shift_time");
     if shift.abs() >= 0.005 {

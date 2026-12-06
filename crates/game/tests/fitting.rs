@@ -110,18 +110,6 @@ fn switching_parts_changes_the_driven_car() {
 }
 
 #[test]
-fn a_car_born_with_abs_is_not_offered_it() {
-    let Some(mut g) = game() else { return };
-    let spec = g.catalogue.cars[0].clone();
-    let id = fitting::car_id(&g);
-    let config::Value::Map(mut fields) = spec else { panic!() };
-    fields.retain(|(k, _)| k != "abs");
-    fields.push(("abs".into(), config::Value::Bool(true)));
-    g.catalogue.cars[0] = config::Value::Map(fields);
-    assert!(fitting::parts_for(&g.catalogue, &id).iter().all(|p| p["id"] != "abs"));
-}
-
-#[test]
 fn swapping_the_car_keeps_it_in_place_and_replaces_the_body() {
     let Some(mut g) = game() else { return };
     let template: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json").unwrap()).unwrap()).unwrap();
