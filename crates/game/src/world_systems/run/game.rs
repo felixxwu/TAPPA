@@ -57,6 +57,8 @@ pub enum Screen {
     Roadmap,
     /// A stage is on: no screen.
     Stage,
+    /// Just past the finish line: the car brakes to a stop while the margin over the ghost shows; Continue starts the replay.
+    Finish,
     /// The stage just driven, replayed on a loop under the director camera, before its results.
     Replay,
     Cleared,
@@ -432,6 +434,11 @@ impl Game {
         self.systems.run_screen == Screen::Stage && self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Driving)
     }
 
+    /// Just past the finish: the car is braked to a stop on its own while the finish screen shows.
+    pub(crate) fn run_finishing(&self) -> bool {
+        self.systems.run_screen == Screen::Finish
+    }
+
     /// The car is held on the line (countdown, or a screen between stages).
     pub(crate) fn run_held(&self) -> bool {
         self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Countdown)
@@ -790,7 +797,7 @@ impl Game {
                 // XP is the stage's whole pay; the screen shows the bar filling from where it stood before.
                 run.xp_from = self.run_xp();
                 self.add_xp(run.pay.total());
-                self.systems.run_screen = if self.start_stage_replay() { Screen::Replay } else { Screen::Cleared };
+                self.systems.run_screen = Screen::Finish;
                 self.run_bump();
             }
             Phase::Over(_) if run.can_retry() => {
@@ -912,6 +919,12 @@ impl Game {
                 let run = self.systems.run.as_ref()?;
                 page.roadmap = Some(crate::pages::roadmap::Roadmap { stages: run.params.stages, done: run.k, retries: run.retries_left });
                 page.entries = vec![Entry::new("go", &format!("Start stage {}", run.k + 1)).icon("resume_run")];
+            }
+            Screen::Finish => {
+                let run = self.systems.run.as_ref()?;
+                page.replay = true;
+                page.header = vec![finish_line(run.target_s - run.elapsed_s)];
+                page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
             }
             Screen::Replay => {
                 page.replay = true;
@@ -1038,6 +1051,10 @@ impl Game {
                 }
             }
             (Screen::Roadmap, "go") => self.run_goto(Screen::Stage),
+            (Screen::Finish, "continue") => {
+                let next = if self.start_stage_replay() { Screen::Replay } else { Screen::Cleared };
+                self.run_goto(next);
+            }
             (Screen::Replay, "continue") => {
                 self.stop_stage_replay();
                 self.run_goto(Screen::Cleared);
@@ -1245,4 +1262,9 @@ impl Game {
         let r = self.systems.run.as_ref()?;
         (r.phase == Phase::Countdown).then(|| r.countdown_s.ceil() as i64)
     }
+}
+
+/// The finish screen's line: how far ahead of the ghost the car crossed the line (`margin_s` > 0) or behind it.
+pub fn finish_line(margin_s: f64) -> String {
+    if margin_s >= 0.0 { format!("Beat the ghost by {margin_s:.2} s") } else { format!("{:.2} s behind the ghost", -margin_s) }
 }

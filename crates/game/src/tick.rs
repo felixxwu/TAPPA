@@ -158,7 +158,11 @@ impl Game {
         let idle = TickInput::default();
         let revving = TickInput::pack(&[input.strength(0), 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
         // On the line the handbrake is held, which declutches, so the throttle only revs the engine.
-        let input = if self.driverless() { &idle } else if self.run_held() { &revving } else { input };
+        // Past the finish line the driver lets go and stands on the brakes and the handbrake (just the handbrake once
+        // stopped, so the brake pedal doesn't select reverse).
+        let moving = self.car.vehicle.linear_velocity.length() > 1.0;
+        let stopping = TickInput::pack(&[0.0, if moving { 1.0 } else { 0.0 }, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+        let input = if self.driverless() { &idle } else if self.run_held() { &revving } else if self.run_finishing() { &stopping } else { input };
         self.car.steer_assist = steer_assist_on(self);
         self.record_stage_tick(input);
         self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());

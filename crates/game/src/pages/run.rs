@@ -61,6 +61,12 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let margin = tree.add(Some(root), Kind::Margin([24.0; 4]));
     tree.full_rect(margin);
     let col = tree.add(Some(margin), Kind::VBox { sep: 12.0 });
+    for h in &p.header {
+        let l = tree.label(col, h, theme::Role::Gold);
+        if let Kind::Label { center, .. } = &mut tree.m(l).kind {
+            *center = true;
+        }
+    }
     let spacer = tree.add(Some(col), Kind::Control);
     tree.m(spacer).v_expand = true;
     let mut page = Page::new(root);

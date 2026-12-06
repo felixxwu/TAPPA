@@ -288,7 +288,9 @@ fn clearing_a_stage_gives_its_pay_as_xp_and_a_point_per_level() {
     for _ in 0..3 {
         g.tick(&TickInput::default());
     }
-    // The stage's replay comes first.
+    // The finish screen comes first, then the stage's replay.
+    assert_eq!(g.systems.run_screen, Screen::Finish);
+    g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Replay);
     g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Cleared);
@@ -807,4 +809,39 @@ fn the_replay_shows_the_whole_car_even_from_the_cockpit() {
     assert!(!g.in_cockpit(), "the director films the car, so its body and wheels are drawn and the cockpit is not");
     g.stop_stage_replay();
     assert!(g.in_cockpit(), "back in the seat after the replay");
+}
+
+#[test]
+fn past_the_line_the_car_brakes_to_a_stop_under_the_margin_and_continue_starts_the_replay() {
+    let Some(mut g) = game() else { return };
+    drive_stage(&mut g, 120);
+    let frames = g.systems.tape.frames.len();
+    assert!(g.car.vehicle.linear_velocity.length() > 3.0, "moving at the line");
+    {
+        let run = g.systems.run.as_mut().unwrap();
+        run.phase = Phase::Cleared;
+        run.target_s = run.elapsed_s + 1.5;
+    }
+    g.systems.run_screen = Screen::Finish;
+    let page = g.run_page().unwrap();
+    assert!(page.replay, "the game plays on behind it");
+    assert_eq!(page.header, vec![game::world_systems::run::game::finish_line(1.5)]);
+    assert_eq!(keys(&g), vec!["continue".to_string()]);
+    // Full throttle from the player is ignored: the car stops on the brakes and handbrake.
+    let throttle = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    for _ in 0..600 {
+        g.tick(&throttle);
+    }
+    assert!(g.car.vehicle.linear_velocity.length() < 0.5, "stopped: {}", g.car.vehicle.linear_velocity.length());
+    assert_eq!(g.systems.tape.frames.len(), frames, "the run-off past the line isn't part of the replay");
+    g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::Replay);
+    assert!(g.replaying());
+}
+
+#[test]
+fn the_finish_line_reads_ahead_or_behind() {
+    use game::world_systems::run::game::finish_line;
+    assert!(finish_line(2.345).contains("2.35") && finish_line(2.345).starts_with("Beat"));
+    assert!(finish_line(-0.5).contains("behind"));
 }
