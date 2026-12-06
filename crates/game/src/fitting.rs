@@ -128,9 +128,11 @@ fn axis_card(cat: &Catalogue, base: &Config, part: &Value) -> Option<(Axis, Stri
 }
 
 /// The gap-closing half of fielding: the car's own development (`owned.develop`, stages cleared this run), then each
-/// performance card in fitting order, all against the car's class ceiling (`convergence`).
+/// performance card in fitting order, all against the car's class ceiling (`convergence`). The steps are sized on the car
+/// without its drivetrain kit's weight (`kit_kg`), so a conversion costs its full weight rather than buying back power and
+/// brakes through a bigger gap.
 #[allow(clippy::too_many_arguments)]
-fn converge(cat: &Catalogue, authored: &Config, base: &Config, index: usize, owned: &Value, own: &[(String, f64)], cards: &[(Axis, String, f64)], cfg: &mut Config) {
+fn converge(cat: &Catalogue, authored: &Config, base: &Config, index: usize, owned: &Value, own: &[(String, f64)], cards: &[(Axis, String, f64)], kit_kg: f64, cfg: &mut Config) {
     let stages = owned.get("develop").and_then(Value::as_u64).unwrap_or(0) as u32;
     if cards.is_empty() && stages == 0 {
         return;
@@ -142,11 +144,13 @@ fn converge(cat: &Catalogue, authored: &Config, base: &Config, index: usize, own
             put(cfg, gain, *v);
         }
     }
+    put(cfg, "mass", cfg.f64("mass") - kit_kg);
     convergence::develop(cfg, &ceil, base.f64("run_develop_share"), stages);
     let min_mass = cfg.f64("mass") * base.f64("run_light_min_mass_frac");
     for (axis, gain, share) in cards {
         convergence::apply_card(cfg, *axis, gain, &ceil, *share, min_mass);
     }
+    put(cfg, "mass", cfg.f64("mass") + kit_kg);
 }
 
 fn tire_effect(cat: &Catalogue, base: &Config, id: &str) -> Vec<(String, Eff)> {
@@ -225,6 +229,7 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     let stock_mode = stock_mode(cat, model);
     let mut mode = None;
     let mut added = 0.0;
+    let mut kit_kg = 0.0;
     let mut effects: Vec<(String, Eff)> = vec![];
     // Each boost as the car came with it, before any part writes a stock-sized one.
     let own: Vec<(String, f64)> = ["turbo_boost_gain", "supercharger_boost_gain", "nitrous_boost_gain"].iter().map(|k| (k.to_string(), cfg.f64(k))).collect();
@@ -233,7 +238,8 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
         let id = id_of(p);
         if let Some(m) = kit_mode(id) {
             mode = Some(m);
-            added += kit_mass(cat, m) - kit_mass(cat, stock_mode);
+            kit_kg = kit_mass(cat, m) - kit_mass(cat, stock_mode);
+            added += kit_kg;
         } else if let Some(t) = tire(cat, id) {
             added += num(t.get("mass_kg"));
             effects.extend(tire_effect(cat, base, id));
@@ -252,7 +258,7 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     for (k, v) in &effects {
         apply_effect(&mut cfg, k, v);
     }
-    converge(cat, authored, base, index, owned, &own, &cards, &mut cfg);
+    converge(cat, authored, base, index, owned, &own, &cards, kit_kg, &mut cfg);
     let max_hp = spec.get("max_hp").and_then(C::as_f64).unwrap_or(1000.0) * cfg.f64("max_hp_mult");
     let (g, b, a) = (tune_axis(owned, "grip_balance"), tune_axis(owned, "brake_bias"), tune_axis(owned, "aero_balance"));
     let (gs, aspan) = (cfg.f64("tuning_grip_authority"), cfg.f64("tuning_aero_authority"));

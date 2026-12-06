@@ -692,3 +692,23 @@ fn a_card_that_would_change_nothing_is_not_offered() {
     g.systems.run.as_mut().unwrap().taken = vec![(part.clone(), copies)];
     assert!(!g.run_pool(g.systems.run.as_ref().unwrap()).contains(&part));
 }
+
+#[test]
+fn a_drivetrain_swap_costs_its_weight_without_buying_back_power_or_brakes() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    let field = |o: &Value| game::fitting::field(&g.catalogue, &g.authored, &g.config, o).unwrap().cfg;
+    let mut developed = g.profile.owned.clone();
+    developed["develop"] = json!(3);
+    let before = field(&developed);
+    let mut seen = 0;
+    for kit in game::fitting::parts_for(&g.catalogue, &car).iter().filter_map(|p| p["id"].as_str()).filter(|id| id.starts_with("drivetrain:")) {
+        let after = field(&game::fitting::with_part(&developed, kit, 0.0, 1));
+        assert!((game::convergence::power_w(&after) - game::convergence::power_w(&before)).abs() < 1.0, "{kit} changes power");
+        assert!((after.f64("brake_torque") - before.f64("brake_torque")).abs() < 1e-6, "{kit} changes braking");
+        assert!(after.f64("mass") > before.f64("mass") || after.f64("mass") < before.f64("mass"), "{kit} has a weight");
+        seen += 1;
+    }
+    assert!(seen > 0, "the car takes a drivetrain kit");
+}
