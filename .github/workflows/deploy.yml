@@ -37,6 +37,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      # Caches compiled objects by content, C++ included: Jolt (crates/physics, 133 files) never changes between runs, and
+      # rust-cache keeps only dependency crates. cc-rs picks sccache up from RUSTC_WRAPPER for the C++ too.
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Use sccache
+        shell: bash
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
 
       - name: Fetch level bakes
@@ -85,6 +93,14 @@ jobs:
           rustup toolchain install "$N" --profile minimal --component rust-src --target wasm32-unknown-unknown
           rustup show
 
+      # Caches compiled objects by content, C++ included: Jolt (crates/physics, 133 files) never changes between runs, and
+      # rust-cache keeps only dependency crates. cc-rs picks sccache up from RUSTC_WRAPPER for the C++ too.
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Use sccache
+        shell: bash
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
 
       - name: Build the web viewer
@@ -157,6 +173,14 @@ jobs:
 
       - run: rustup show
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      # Caches compiled objects by content, C++ included: Jolt (crates/physics, 133 files) never changes between runs, and
+      # rust-cache keeps only dependency crates. cc-rs picks sccache up from RUSTC_WRAPPER for the C++ too.
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Use sccache
+        shell: bash
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
 
       - name: Build and export the .ipa
@@ -217,6 +241,14 @@ jobs:
 
       - run: rustup show
       - run: rustup target add aarch64-linux-android
+      # Caches compiled objects by content, C++ included: Jolt (crates/physics, 133 files) never changes between runs, and
+      # rust-cache keeps only dependency crates. cc-rs picks sccache up from RUSTC_WRAPPER for the C++ too.
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Use sccache
+        shell: bash
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-ndk --locked
 
@@ -293,6 +325,14 @@ jobs:
           submodules: true
 
       - run: rustup show
+      # Caches compiled objects by content, C++ included: Jolt (crates/physics, 133 files) never changes between runs, and
+      # rust-cache keeps only dependency crates. cc-rs picks sccache up from RUSTC_WRAPPER for the C++ too.
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Use sccache
+        shell: bash
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
 
       - name: Build viewer.exe
@@ -341,6 +381,14 @@ jobs:
 
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
       - run: rustup show
+      # Caches compiled objects by content, C++ included: Jolt (crates/physics, 133 files) never changes between runs, and
+      # rust-cache keeps only dependency crates. cc-rs picks sccache up from RUSTC_WRAPPER for the C++ too.
+      - uses: mozilla-actions/sccache-action@v0.0.9
+      - name: Use sccache
+        shell: bash
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
       - run: tools/build_rust_linux.sh
 
