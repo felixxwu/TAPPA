@@ -1,6 +1,6 @@
 # Opponent runs, levelled systems and per-car parts
 
-**Status:** Design agreed with the user 2026-12-07 (sections 1–5). Open questions in section 7 need answers before implementing. Not started.
+**Status:** Design agreed with the user 2026-12-07, decisions in section 7. Not started.
 **Depends on:** nothing new. Replaces parts of the rally-run mode (`features/rally-runs.md`, `todo/2026-12-04-rally-run-mode.md`) and the convergent upgrades (`todo/2026-12-06-convergent-upgrades.md`, implemented) — see section 6 for what goes.
 
 ## Why
@@ -19,7 +19,7 @@ A playtester asked "what's the money for? Upgrades?" Today money only buys cars 
 - **Win** = the same rule as today: beat the target time on every stage, with the run's retries (`run_retries`, `Run::retry`). Winning adds the opponent's car to the garage (reusing the gift screen, `pages/gift.rs`, `Screen::Gift`).
 - **Replays allowed:** an opponent can be raced again after winning their car (for money and XP) or retried straight after a loss.
 - **Opponents are always stock.**
-- **The ghost is the opponent's car**, on the existing racing line and pace system (`run/target.rs`, `run/ghost.rs`, `Run::ghost_line`). Today the ghost is `run::game::reference_car`, a virtual car on the class ceiling in the class's middle car's body; it becomes the opponent car's own stock figures and model. The per-stage difficulty ramp (`Params::effort`, today `run_effort_class1..4`) needs a new key — see Q2.
+- **The ghost is the opponent's car**, on the existing racing line and pace system (`run/target.rs`, `run/ghost.rs`, `Run::ghost_line`). Today the ghost is `run::game::reference_car`, a virtual car on the class ceiling in the class's middle car's body; it becomes the opponent car's own stock figures and model. The per-stage difficulty ramp (`Params::effort`, today `run_effort_class1..4`) becomes one shared `run_effort` table (section 7, decision 2).
 - **Stages, damage, coins, stunts, roadmap, replay: unchanged.** Random routes with no repeated starts (`Run::is_new_start`), HP carrying over, Repair as a pick instead of an upgrade, retries, the results screen.
 - **Pay scales with the opponent.** Today pay is `run_stage_pay_base × run_class_pay[class]`; the class multiplier becomes a per-opponent multiplier that grows with how fast the opponent car is, so the numbers grow as you play (the user's "bigger numbers the more you play" goal, as car prices do today). Sources of money stay the same: stage pay, fast bonus, coins, stunts, victory bonus.
 - **The end goal** is owning every car. Nothing past that for now.
@@ -50,6 +50,9 @@ Brakes may prove too dull to pick: watch it in playtesting, cut it if nobody tak
 | Nitrous | Tank size and power |
 | Lightweight panels | Weight saved |
 | Aero kit | Downforce |
+| Drivetrain conversion | Nothing: it is never offered in the draft (see below) |
+
+A drivetrain conversion (the existing `kits` in `config/catalogue/parts.json`, e.g. to AWD or RWD) is a part that changes the car's layout. It has no level and is never offered as a pick; it just uses a slot.
 
 **Each option says both the level and the real change**, e.g. "Turbo: level 1 → 2, +30 hp". The change part is the existing worked-out change line (`fitting::change_line`, `Game::part_change`: fields the car without and with the change and reads the difference).
 
@@ -65,6 +68,7 @@ Brakes may prove too dull to pick: watch it in playtesting, cut it if nobody tak
   | Nitrous | Limited use, slow recharge |
   | Lightweight panels | Lower max HP |
   | Aero kit | Drag (lower top speed) |
+  | Drivetrain conversion | The kit's added weight (as today) |
 
 - **3 slots per car.** Any mix of types, but **at most one of each type** (no double turbo).
 - **Per-car inventory.** Parts bought for a car belong to that car. The player can swap freely between parts already bought for that car (fit/unfit at no cost), but can't move a part to another car. A newly won car starts with no parts.
@@ -87,22 +91,24 @@ Brakes may prove too dull to pick: watch it in playtesting, cut it if nobody tak
 Delete, don't hide:
 
 - **The class system:** `class` and class pay in `config/catalogue/cars.json` / `config/game.toml` (`run_class_pay`), `Game::all_classes`, `Game::class_unlocked`, `CLASS_KEY` / `run_class_unlocked`, `run_unlock_next`, `systems.run_class`, `Screen::Classes`, the "Class locked" shop logic, `stage_pay_text`'s class wording.
-- **Buying cars with money** (car `price` stops being a shop price; it may survive as the basis for part prices and pay, see Q5).
-- **The old card pool:** `Game::run_pool`'s catalogue boosts and drivetrain kits as draft cards, `radiator`, `rollcage`, `gearbox` (quick shifter), `brakes` as a part (becomes the stock Brakes system). Chassis takes over the roll cage's job.
-- **Class-based convergence** (`crates/game/src/convergence.rs`: ceilings, `run_ceiling_over_best`, `run_card_close`, `run_develop_share`, the class reference car): there are no classes to converge on. See Q3.
-- Per-class effort tables `run_effort_class1..4` (see Q2).
+- **Buying cars with money** (car `price` stops being a shop price; it becomes the scale for part prices and pay, decision 5).
+- **The old card pool:** `Game::run_pool`'s catalogue boosts and drivetrain kits as draft cards (kits become a shop part, section 3), `radiator`, `rollcage`, `gearbox` (quick shifter), `brakes` as a part (becomes the stock Brakes system). Chassis takes over the roll cage's job.
+- **Class-based convergence** (`crates/game/src/convergence.rs`: ceilings, `run_ceiling_over_best`, `run_card_close`, `run_develop_share`, the class reference car): there are no classes to converge on (decision 3).
+- Per-class effort tables `run_effort_class1..4`, replaced by one `run_effort` table.
+- **The skill tree:** `pages/skills.rs`, `Screen::Skills`, `Game::skill_tree`, `Game::run_skill_buy`, `run_skill_points`, `run_skill_points_per_level`, `run_part_levels`, `run::PERKS` and `run_perk_*`, `Game::migrate_merged_parts`, the main screen's Skill tree card, and the level-up "+N skill points" line on the results screen. The player level stays and only gates opponents.
+- **Tyre types:** `tires` in `config/catalogue/parts.json` (gravel/road/snow) and their fitting. The Tyres system's grip levels replace them.
 
 Keep: stages, routes, target/racing line, ghost rendering, retries, damage, coins, stunts, roadmap, replay, results, XP and levels, free roam.
 
-## 7. Open questions
+## 7. Decisions (2026-12-07)
 
-1. **The skill tree** (`pages/skills.rs`, `run_skill_points`, `run_part_levels`, `run::PERKS`). It buys starting levels for cards and perks with skill points from levelling up. With levels now resetting to 1 every run and parts bought with money, the starting-level lines don't fit. Delete the skill tree (levels then only gate opponents), keep only the perks, or turn it into something else?
-2. **Difficulty per stage.** Today the ghost's pace is the reference car scaled by a per-class effort table. With the opponent's stock car as the ghost: does each stage's effort ramp the same for every opponent (one `run_effort` table), and is the ghost a perfect driver at a fraction of grip/power as now? The balance report (`crates/bake/examples/run_balance.rs`) must be rebuilt to check "the player's car, with typical picks, can beat each open opponent", especially the starter against the first rival.
-3. **Gap-closing upgrades.** Today a card closes a share of the gap to a class ceiling so slow cars catch up. Should the new levels be plain percentages of the car's own figure (+10% power per engine level), or keep some catch-up so a slow car can beat a faster opponent? Plain percentages are simpler and easier to read; the opponent offer then has to keep the gap winnable.
-4. **Car unlock levels.** How is each car's unlock level set: authored per car in `cars.json`, or worked out from its stock performance?
-5. **Pay and price scale.** One per-car number drives both opponent pay and part prices — derive it from performance (e.g. power-to-weight), or keep the existing `price` field as that number?
-6. **Drivetrain kits and tyres in the catalogue** (`parts.json` `kits`, `tires`: AWD/RWD conversions, gravel/road/snow). Not in the new parts list: delete them, or leave them for free roam only?
-7. **Free roam's Upgrades page** (`roam.rs`) lists every part at any level: keep it as a sandbox over the new parts and systems?
+1. **Skill tree:** deleted (section 6). Player level only unlocks opponents.
+2. **Stage difficulty:** one shared effort table `run_effort` (6 values) for every opponent, applied to the opponent's stock car as the ghost, a perfect driver at that share of grip and power, times `run_effort_scale` as now. Rebuild `crates/bake/examples/run_balance.rs` to check the starter car with typical picks just beats the first opponent, and that every open opponent is beatable by a car the player could own at that level.
+3. **Levels are plain percentages** of the car's own figure (e.g. +10% power per engine level), not gap-closing. `crates/game/src/convergence.rs` goes. Keeping runs winnable is the job of the opponent offer and the effort table.
+4. **Unlock levels are authored per car** (a new `unlock_level` in `config/catalogue/cars.json`).
+5. **The existing car `price`** is the per-car scale for opponent pay and part prices (no longer a shop price). The Acty stays at 0; give it a floor so its parts aren't free.
+6. **Drivetrain conversions stay, as a shop part** (section 3). **Tyre types are deleted** (section 6).
+7. **Free roam's Upgrades page stays** as a sandbox, updated to the new parts and systems: any part fitted, any system or part at any level.
 
 ## Tests (logic only, per CLAUDE.md: no pinned values, synthetic catalogue)
 
@@ -114,6 +120,7 @@ Keep: stages, routes, target/racing line, ghost rendering, retries, damage, coin
 - A level never makes any figure worse (power, grip, brake force, HP, weight, downforce).
 - A part's drawback is present once fitted and the same at every level.
 - The ghost of a run is the opponent's car.
+- Drivetrain conversion is a shop part using a slot and never offered as a pick.
 - Pay and part price grow with the opponent's/car's performance figure (ordering checked on two synthetic cars, no values pinned).
 - An old-version save is replaced by a fresh profile without crashing.
 - Navigation tests for the opponent pick and garage pages.
@@ -124,9 +131,8 @@ Keep: stages, routes, target/racing line, ghost rendering, retries, damage, coin
 
 ## Sequencing
 
-1. Answer section 7.
-2. Opponent runs on today's cards: opponent pick page, opponent ghost, 6 stages, win-a-car, level gating, delete classes. Playable on its own.
-3. Levelled systems and parts in the draft (section 2), delete the old pool.
-4. Per-car parts shop, 3 slots, prices (section 3).
-5. Save version bump (section 4), pay scale, balance report retune.
-6. Tests, docs (`features/rally-runs.md`, `features/upgrade-catalogue.md`).
+1. Opponent runs on today's cards: opponent pick page, opponent ghost, 6 stages, win-a-car, level gating, delete classes and the skill tree. Playable on its own.
+2. Levelled systems and parts in the draft (section 2), delete the old pool.
+3. Per-car parts shop, 3 slots, prices (section 3).
+4. Save version bump (section 4), pay scale, balance report retune.
+5. Tests, docs (`features/rally-runs.md`, `features/upgrade-catalogue.md`).
