@@ -7,6 +7,8 @@ use glam::{Mat4, Vec3};
 
 /// Where the camera sits relative to the car's centre; only the direction matters, the distance is derived from the car's size.
 const EYE_DIRECTION: Vec3 = Vec3::new(3.2, 1.8, 3.6);
+/// The biggest car's radius (m): every car is framed as if this big, so they look their size beside each other.
+const FRAME_RADIUS: f32 = 3.21;
 
 struct Entry {
     id: String,
@@ -83,18 +85,18 @@ impl CarPreview {
     }
 
     /// Draws car `cells[i]` into cell `i`, turned `yaw` radians, all in one pass; an id that is not added leaves its cell empty.
-    /// The camera is a narrow lens (`fov_deg`) backed off until the biggest car shown, at any heading, fits its cell with `margin` to spare.
+    /// The camera is a narrow lens (`fov_deg`) backed off until the biggest car, at any heading, fits a cell with `margin` to spare.
     pub fn render(&mut self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, cells: &[String], yaw: f32, fov_deg: f32, margin: f32) {
-        let radius = cells.iter().filter_map(|id| self.cars.iter().find(|e| e.id == *id)).map(|e| e.radius).fold(0.0, f32::max);
-        if radius <= 0.0 {
+        if !cells.iter().any(|id| self.has(id)) {
             return;
         }
-        let distance = radius * margin / (fov_deg.to_radians() * 0.5).tan();
-        let eye = EYE_DIRECTION.normalize() * distance;
-        let view_proj = Mat4::perspective_rh(fov_deg.to_radians(), 1.0, distance + radius * 2.0, (distance - radius * 2.0).max(0.05)) * Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
         let (s, c) = yaw.sin_cos();
         for id in cells {
             let Some(e) = self.cars.iter_mut().find(|e| e.id == *id) else { continue };
+            let frame = e.radius.max(FRAME_RADIUS);
+            let distance = frame * margin / (fov_deg.to_radians() * 0.5).tan();
+            let eye = EYE_DIRECTION.normalize() * distance;
+            let view_proj = Mat4::perspective_rh(fov_deg.to_radians(), 1.0, distance + frame * 2.0, (distance - frame * 2.0).max(0.05)) * Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
             let origin = Vec3::new(c, 0.0, -s) * -e.center.x + Vec3::Y * -e.center.y + Vec3::new(s, 0.0, c) * -e.center.z;
             e.car.pose = [c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c, origin.x, origin.y, origin.z];
             e.car.shadow = None;

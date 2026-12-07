@@ -1,0 +1,59 @@
+//! The figures the draft's confirmation shows: the car as it is and with the picked card, run through the same speed model as the ghost.
+
+use super::game::sim_fielded;
+use crate::fitting;
+use crate::Game;
+use physics::damage::Damage;
+use serde_json::Value;
+
+const MPH: f64 = 0.44704;
+const CRASH_MPH: f64 = 15.0;
+
+/// One figure before and after; `better` is `None` when it doesn't change.
+#[derive(Clone, Debug)]
+pub struct Stat {
+    pub name: String,
+    pub before: String,
+    pub after: String,
+    pub better: Option<bool>,
+}
+
+/// Each figure's name, value, shown text and whether more of it is good.
+fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
+    let Some(f) = fitting::field(&g.catalogue, &g.authored, &g.config, owned) else { return Vec::new() };
+    let car = sim_fielded(&g.config, &f.cfg);
+    let hp = fitting::power_w(&f.cfg) / fitting::W_PER_HP;
+    let top = car.top_mps / MPH;
+    let sprint = car.sprint_s(60.0 * MPH).unwrap_or(f64::INFINITY);
+    let stop = car.stopping_m(60.0 * MPH);
+    let grip = |mph: f64| car.tyre_accel(mph * MPH, 1.0) / 9.81;
+    let dcfg = &g.car.dcfg;
+    let crash = 100.0 * Damage::hp_loss_for_speed(CRASH_MPH * MPH, dcfg).min(dcfg.impact_max_loss) / f.max_hp;
+    let shift = car.shift_s * 1000.0;
+    let g_at = |name, mph| (name, grip(mph), format!("{:.2} g", grip(mph)), true);
+    let mut out = vec![
+        ("Power", hp, format!("{hp:.0} hp"), true),
+        ("Weight", car.mass_kg, format!("{:.0} kg", car.mass_kg), false),
+        ("Top speed", top, format!("{top:.0} mph"), true),
+        ("0-60 mph", sprint, if sprint.is_finite() { format!("{sprint:.1} s") } else { "-".into() }, false),
+        ("60-0 braking", stop, format!("{stop:.0} m"), false),
+        g_at("Grip at 30 mph", 30.0),
+        g_at("Grip at 90 mph", 90.0),
+        ("Health", f.max_hp, format!("{:.0}", f.max_hp), true),
+        ("15 mph crash damage", crash, format!("{crash:.0}%"), false),
+        ("Gear change", shift, format!("{shift:.0} ms"), false),
+    ];
+    if f.cfg.f64("nitrous_tank_seconds") > 0.0 {
+        let nos = hp * f.cfg.f64("nitrous_boost_gain");
+        out.push(("Nitrous", nos, format!("+{nos:.0} hp"), true));
+    }
+    out
+}
+
+pub fn sheet(g: &Game, before: &Value, after: &Value) -> Vec<Stat> {
+    figures(g, before)
+        .into_iter()
+        .zip(figures(g, after))
+        .map(|((name, a, before, more_is_good), (_, b, after, _))| Stat { name: name.into(), better: (before != after).then_some((b > a) == more_is_good), before, after })
+        .collect()
+}

@@ -286,8 +286,10 @@ dev stage keeps HP as a pure degradation.
    part lowers that fraction (`cooling_failure_mult`), and the **Roll cage** raises max HP
    (`max_hp_mult`, applied in `Car.apply_owned` after the effects funnel).
 2. **Temperature:** `thermal_step` (called by `car.gd` each physics tick with rpm / redline)
-   adds `engine_heat_c_per_s` × rpm / redline, then working cooling multiplies the temperature
-   by `engine_cooling_retain_per_s ^ dt`, so a hotter engine sheds more and it settles where heat
+   adds `engine_heat_c_per_s` × rpm / redline (plus `engine_heat_nitrous_c_per_s` while nitrous
+   is firing, more than working cooling can shed, so leaning on it overheats; `car.rs`), then working cooling multiplies the temperature
+   by `engine_cooling_retain_per_s ^ (dt × air)`, where `air` runs from `engine_cooling_still_share`
+   standing still to 1 at `engine_cooling_ref_mps` (a stage's average speed) and on upwards, so a hotter engine sheds more and it settles where heat
    in matches heat out. Broken cooling skips that multiply, so the temperature only climbs —
    faster at higher revs, not at all with the engine at 0 rpm. A newly spawned engine starts at
    0 °C; a repair leaves the temperature alone and lets the fixed cooling bring it down. Only the

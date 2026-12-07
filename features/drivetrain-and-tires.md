@@ -381,7 +381,7 @@ project's `physics/3d/default_linear_damp` (0.1/s, about 0.2 g at 20 m/s) on top
 that was the "built-in rolling resistance" earlier docs blamed on Jolt. Each engine's `final_drive`
 is set by `tools/measure_top_speed.tscn`, which drives every car flat out on the flat test track and
 picks the final drive that puts its drag-limited top speed at 95% of the redline in top gear; re-run it
-after changing a car's drag, mass or engine (engines no car ships with are scaled by hand).
+after changing a car's drag, mass or engine (engines no car ships with are scaled by hand). That is the Godot build: the Rust game computes every final drive itself ([rally-runs.md](rally-runs.md), "Gearing").
 
 **Aero drag** is derived, not authored: `car.gd` `_apply_physics_spec` sets
 `drag_coefficient = GameConfig.half_air_density × spec.cd × spec.frontal_area` (real air drag), where

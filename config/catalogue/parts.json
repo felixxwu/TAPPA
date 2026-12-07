@@ -1,186 +1,151 @@
 {
  "boosts": [
   {
-   "id": "lightweight",
-   "label": "Lightweight",
-   "blurb": "Sheds weight.",
-   "mass_kg": 0,
-   "slot": "",
-   "icon": "",
-   "level_direction": -1,
-   "scaled_subfields": [],
-   "effect_fields": {},
-   "axis": "mass"
+   "id": "engine",
+   "label": "Engine",
+   "blurb": "More power.",
+   "icon": "engine_swap",
+   "system": "power",
+   "step": "run_engine_level_step"
+  },
+  {
+   "id": "tyres",
+   "label": "Tyres",
+   "blurb": "More grip.",
+   "icon": "tire",
+   "system": "grip",
+   "step": "run_tyre_level_step"
+  },
+  {
+   "id": "brakes",
+   "label": "Brakes",
+   "blurb": "Stronger braking, with ABS.",
+   "icon": "brakes",
+   "system": "brake",
+   "step": "run_brake_level_step",
+   "max": 2
+  },
+  {
+   "id": "chassis",
+   "label": "Chassis",
+   "blurb": "Takes more damage.",
+   "icon": "rollcage",
+   "system": "hp",
+   "step": "run_chassis_level_step"
+  },
+  {
+   "id": "weight",
+   "label": "Weight",
+   "blurb": "Lighter car.",
+   "icon": "lightweight",
+   "system": "weight",
+   "step": "run_weight_level_step"
+  },
+  {
+   "id": "downforce",
+   "label": "Downforce",
+   "blurb": "Grip at speed.",
+   "icon": "aero",
+   "system": "downforce",
+   "step": "run_downforce_level_step"
+  },
+  {
+   "id": "gearbox",
+   "label": "Gearbox",
+   "blurb": "Near-instant gear changes.",
+   "icon": "gearbox",
+   "system": "gearbox",
+   "step": "run_gearbox_shift_s",
+   "max": 2
+  },
+  {
+   "id": "streamline",
+   "label": "Streamlining",
+   "blurb": "Less drag.",
+   "icon": "car",
+   "system": "drag",
+   "step": "run_drag_level_step"
   },
   {
    "id": "turbo",
    "label": "Turbo",
    "blurb": "Boost once it spools up.",
+   "drawback": "Lag",
+   "price": 9000,
    "mass_kg": 25,
-   "slot": "turbo",
-   "icon": "turbo",
-   "level_direction": 1,
-   "scaled_subfields": [
-    "turbo_boost_gain"
-   ],
-   "effect_fields": {
-    "install_turbo": {
-     "turbo_boost_gain": "run_boost_turbo_boost_gain",
-     "turbo_omega_ref": "run_boost_turbo_omega_ref",
-     "turbo_inertia": "run_boost_turbo_inertia",
-     "turbo_parasitic_friction": "run_boost_turbo_parasitic_friction",
-     "engine_turbo_whistle_gain": "run_boost_turbo_whistle_gain",
-     "engine_turbo_bov_gain": "run_boost_turbo_bov_gain",
-     "engine_turbo_antilag_bang_gain": "run_boost_turbo_antilag_bang_gain"
-    }
+   "enable": "turbo_enabled",
+   "levelled": {
+    "turbo_boost_gain": "run_boost_turbo_boost_gain"
    },
-   "axis": "power"
-  },
-  {
-   "id": "radiator",
-   "label": "Radiator",
-   "blurb": "Cooling lasts longer.",
-   "mass_kg": 5,
-   "slot": "",
-   "icon": "",
-   "level_direction": -1,
-   "scaled_subfields": [],
-   "effect_fields": {
-    "cooling_failure_mult": "run_boost_radiator_failure_mult"
-   }
-  },
-  {
-   "id": "rollcage",
-   "label": "Roll cage",
-   "blurb": "Takes more damage.",
-   "mass_kg": 45,
-   "slot": "",
-   "icon": "",
-   "level_direction": 1,
-   "scaled_subfields": [],
-   "effect_fields": {
-    "max_hp_mult": "run_boost_rollcage_hp_mult"
-   }
-  },
-  {
-   "id": "gearbox",
-   "label": "Quick shifter",
-   "blurb": "Faster gear changes.",
-   "mass_kg": 2,
-   "slot": "",
-   "icon": "",
-   "level_direction": -1,
-   "scaled_subfields": [],
-   "effect_fields": {
-    "shift_time_set": "run_boost_shift_time_s",
-    "install_gear_whine": {
-     "engine_gear_whine_gain": "run_boost_gear_whine_gain"
-    }
-   }
-  },
-  {
-   "id": "nitrous",
-   "label": "Nitrous",
-   "blurb": "Hold for extra power.",
-   "mass_kg": 12,
-   "slot": "",
-   "icon": "",
-   "level_direction": 1,
-   "scaled_subfields": [
-    "nitrous_boost_gain"
-   ],
-   "effect_fields": {
-    "install_nitrous": {
-     "nitrous_boost_gain": "run_boost_nitrous_boost_gain",
-     "nitrous_tank_seconds": "run_boost_nitrous_tank_seconds"
-    }
+   "set": {
+    "turbo_omega_ref": "run_boost_turbo_omega_ref",
+    "turbo_inertia": "run_boost_turbo_inertia",
+    "turbo_parasitic_friction": "run_boost_turbo_parasitic_friction",
+    "engine_turbo_whistle_gain": "run_boost_turbo_whistle_gain",
+    "engine_turbo_bov_gain": "run_boost_turbo_bov_gain",
+    "engine_turbo_antilag_bang_gain": "run_boost_turbo_antilag_bang_gain"
    },
-   "axis": "burst"
-  },
-  {
-   "id": "aero",
-   "label": "Aero kit",
-   "blurb": "Grip at high speed.",
-   "mass_kg": 15,
-   "slot": "",
-   "icon": "",
-   "level_direction": 1,
-   "scaled_subfields": [],
-   "effect_fields": {
-    "downforce_front": "run_boost_downforce_n",
-    "downforce_rear": "run_boost_downforce_n"
-   },
-   "axis": "grip"
-  },
-  {
-   "id": "brakes",
-   "label": "Big brakes",
-   "blurb": "Stronger braking, with ABS.",
-   "mass_kg": 10,
-   "slot": "",
-   "icon": "",
-   "level_direction": 1,
-   "scaled_subfields": [],
-   "effect_fields": {
-    "install_abs": {}
-   },
-   "axis": "brake"
+   "follows": "engine"
   },
   {
    "id": "supercharger",
    "label": "Supercharger",
    "blurb": "Boost with no lag.",
+   "drawback": "Weight, engine drag",
+   "price": 9000,
    "mass_kg": 30,
-   "slot": "",
-   "icon": "",
-   "level_direction": 1,
-   "scaled_subfields": [
-    "supercharger_boost_gain"
-   ],
-   "effect_fields": {
-    "install_supercharger": {
-     "supercharger_boost_gain": "run_boost_supercharger_boost_gain",
-     "supercharger_rpm_ref": "run_boost_supercharger_rpm_ref",
-     "supercharger_parasitic_coef": "run_boost_supercharger_parasitic_coef",
-     "engine_supercharger_whine_gain": "run_boost_supercharger_whine_gain"
-    }
+   "enable": "supercharger_enabled",
+   "levelled": {
+    "supercharger_boost_gain": "run_boost_supercharger_boost_gain"
    },
-   "axis": "power"
-  }
- ],
- "tires": [
-  {
-   "id": "gravel",
-   "mass_kg": 8,
-   "label": "Gravel tires",
-   "blurb": "Best on loose roads.",
-   "effect_fields": {
-    "tire_grip_mult": "shop_tire_gravel_flat",
-    "tire_tarmac_grip_mult": "shop_tire_gravel_tarmac",
-    "tire_snow_grip_mult": "shop_tire_gravel_snow"
-   }
+   "set": {
+    "supercharger_rpm_ref": "run_boost_supercharger_rpm_ref",
+    "supercharger_parasitic_coef": "run_boost_supercharger_parasitic_coef",
+    "engine_supercharger_whine_gain": "run_boost_supercharger_whine_gain"
+   },
+   "follows": "engine"
   },
   {
-   "id": "road",
-   "mass_kg": 4,
-   "label": "Road tires",
-   "blurb": "Best on tarmac.",
-   "effect_fields": {
-    "tire_grip_mult": "shop_tire_road_flat",
-    "tire_tarmac_grip_mult": "shop_tire_road_tarmac",
-    "tire_snow_grip_mult": "shop_tire_road_snow"
-   }
+   "id": "nitrous",
+   "label": "Nitrous",
+   "blurb": "Hold for extra power.",
+   "drawback": "One tank a stage",
+   "price": 6000,
+   "mass_kg": 12,
+   "levelled": {
+    "nitrous_boost_gain": "run_boost_nitrous_boost_gain",
+    "nitrous_tank_seconds": "run_boost_nitrous_tank_seconds"
+   },
+   "follows": "engine"
   },
   {
-   "id": "snow",
-   "mass_kg": 6,
-   "label": "Snow tires",
-   "blurb": "Best on snow and ice.",
-   "effect_fields": {
-    "tire_grip_mult": "shop_tire_snow_flat",
-    "tire_tarmac_grip_mult": "shop_tire_snow_tarmac",
-    "tire_snow_grip_mult": "shop_tire_snow_snow"
-   }
+   "id": "lightweight",
+   "label": "Lightweight panels",
+   "blurb": "Sheds weight.",
+   "drawback": "Less HP",
+   "price": 7000,
+   "levelled": {
+    "mass_saved": "run_boost_mass_saved"
+   },
+   "mult": {
+    "max_hp_mult": "run_boost_lightweight_hp_mult"
+   },
+   "follows": "weight"
+  },
+  {
+   "id": "aero",
+   "label": "Aero kit",
+   "blurb": "Grip at high speed.",
+   "drawback": "Drag",
+   "price": 5000,
+   "mass_kg": 15,
+   "levelled": {
+    "downforce": "run_boost_downforce_n"
+   },
+   "mult": {
+    "drag_coefficient": "run_boost_aero_drag_mult"
+   },
+   "follows": "downforce"
   }
  ],
  "kits": [
@@ -196,5 +161,6 @@
    "mode": 2,
    "mass_kg": 0
   }
- ]
+ ],
+ "kit_price": 8000
 }

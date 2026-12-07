@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 pub type Doc = Map<String, Value>;
 
 /// Any other version, older or newer, is refused and the player starts fresh; nothing migrates.
-pub const SCHEMA_VERSION: i64 = 8;
+pub const SCHEMA_VERSION: i64 = 9;
 pub const KEY_CARS: &str = "cars";
 pub const KEY_WORLD: &str = "world";
 pub const PROFILE_KEY: &str = "profile.json";

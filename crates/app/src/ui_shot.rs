@@ -19,8 +19,8 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 22] = [
-    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "level_up", "roadmap", "gift", "classes", "skills", "teleport", "teleport_zoom",
+const PAGES: [&str; 24] = [
+    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "gift", "opponents", "list", "teleport", "teleport_zoom",
     "settings_display", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
 ];
 const MONEY: i64 = 3000;
@@ -95,31 +95,35 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "pause_photo" => pause(tree, "Photo Mode"),
         "pause_settings" => pause(tree, "Settings"),
         "settings_list" => settings::build(tree, SettingsPage::List, &SettingsModel::default()),
-        "gift" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("menu", "Main menu")], gift: Some(sample_gift()), ..Default::default() }, None),
-        "level_up" => {
-            let car = |id: &str, name: &str, price: &str| {
-                let mut e = game::pages::common::Entry::new(&format!("new:{id}"), name).sub("Class 1").car(id);
-                e.extra = price.into();
+        "gift" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: ["Garage", "Main menu"].map(|l| game::pages::common::Entry::new(l, l)).into(), gift: Some(sample_gift()), ..Default::default() }),
+        "opponents" => {
+            let entry = |n: u32, id: &str, name: &str, open: bool| {
+                let mut e = game::pages::common::Entry::new(&format!("opp:{id}"), &format!("Rally {n}")).car(id).desc(&format!("Opponent: {name}"));
+                e.subtitle = "95 hp, 950 kg, FWD".into();
+                e.dim_extra = n != 2; if n == 3 { e.greyed = true; e.extra = "Level 4".into() } else { e.extra = if open { "Won, £2,000 a stage" } else { "£3,500 a stage" }.into() }
                 e
             };
-            let entries = vec![car("twingo", "Rondel Twist", "£3,000"), game::pages::common::Entry::new("continue", "Continue").icon("resume_run")];
-            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Level 2!".into(), header: vec!["+1 skill point".into(), "New in the car shop".into()], entries, selected: 1, ..Default::default() }, None)
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a rally".into(), header: vec!["Beat all 6 stages to win their car".into()], entries: vec![entry(1, "beast", "The Beast", true), entry(2, "twingo", "Rondel Twist", false), entry(3, "viper", "Serpent RT/10", false)], back_key: Some("back".into()), ..Default::default() })
         }
-        "classes" => {
-            let entry = |c: i64, open: bool| {
-                let mut e = game::pages::common::Entry::new(&format!("class:{c}"), &format!("Class {c}")).icon("new_run");
-                let pay = game::world_systems::run::game::stage_pay_text(&game::world_systems::run::Params::from_config(&config::Config::defaults()), c);
-                if open { e = e.desc(&format!("{pay}. 1 car of yours")) } else { e.greyed = true; e.extra = format!("Win class {} to open", c - 1); e = e.desc(&pay) }
+        "list" => game::pages::common::list_page(tree, &game::pages::common::sample_list()),
+        "finish" => game::pages::run::build(tree, &game::pages::run::RunPage { header: vec!["Beat the ghost by 3.42 s".into()], entries: vec![game::pages::common::Entry::new("continue", "Continue")], replay: true, ..Default::default() }),
+        "draft" => {
+            let card = |id: &str, name: &str, icon: &str, change: &str, too: &str| {
+                let mut e = game::pages::common::Entry::new(id, name).icon(icon).desc(change);
+                (e.subtitle, e.extra) = (too.into(), if id == "gearbox" { "Level 1 -> Max" } else { "Level 1 -> 2" }.into());
                 e
             };
-            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a class".into(), header: vec!["Win a run to open the next class".into()], entries: vec![entry(1, true), entry(2, true), entry(3, false), entry(4, false)], back_key: Some("back".into()), ..Default::default() }, None)
+            let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp for 60 s", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", ""), game::pages::common::Entry::new("repair", "Repair").icon("reset_road").desc("Fully repair the car")];
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Stage 1 done: pick one".into(), header: vec!["Levels last for this run".into()], entries, selected: 1, ..Default::default() })
         }
-        "roadmap" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 3")], roadmap: Some(sample_roadmap()), ..Default::default() }, None),
-        "results" | "results_level_up" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }, None),
-        "skills" => {
-            let root = game::pages::skills::default_build(tree);
-            Page::new(root)
+        "draft_confirm" => {
+            let stat = |name: &str, before: &str, after: &str, better: Option<bool>| game::world_systems::run::compare::Stat { name: name.into(), before: before.into(), after: after.into(), better };
+            let stats = vec![stat("Power", "100 hp", "150 hp", Some(true)), stat("Weight", "950 kg", "950 kg", None), stat("Top speed", "104 mph", "119 mph", Some(true)), stat("0-60 mph", "12.4 s", "8.9 s", Some(true)), stat("60-0 braking", "42 m", "42 m", None), stat("Grip at 30 mph", "0.98 g", "0.98 g", None), stat("Grip at 90 mph", "0.99 g", "0.99 g", None), stat("Health", "900", "900", None), stat("15 mph crash damage", "40%", "40%", None), stat("Gear change", "200 ms", "200 ms", None), stat("Nitrous", "+20 hp", "+30 hp", Some(true))];
+            let actions = ["Cancel", "Repair", "Take engine"].map(|a| game::pages::confirm::Action::new(a, a)).to_vec();
+            game::pages::confirm::build(tree, &game::pages::confirm::ConfirmSpec { title: "Take engine?".into(), body: "Radiator damaged: without a repair the engine may overheat before the end of the next stage.".into(), stats, actions, default_index: 1, back_index: 0 })
         }
+        "roadmap" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 3")], roadmap: Some(sample_roadmap()), ..Default::default() }),
+        "results" | "results_level_up" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }),
         "teleport" | "teleport_zoom" => game::pages::teleport::build(tree, "Teleport").0,
         "settings_audio" => settings::build(tree, SettingsPage::Audio, &SettingsModel { master: 0.5, music: 0.4, ..SettingsModel::default() }),
         "settings_display" => settings::build(tree, SettingsPage::Display, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
@@ -194,7 +198,24 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         if let Some(n) = Nav::of(&tree, page.root) {
             Nav::update(&mut tree, n);
         }
-        tree.layout(page.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
+        // Wrapped text takes its height from the width the pass before gave it.
+        for _ in 0..2 {
+            tree.layout(page.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
+        }
+        let cars: Vec<String> = match name {
+            "gift" => vec![sample_gift().car],
+            "opponents" => ["beast", "twingo", "viper"].map(String::from).to_vec(),
+            _ => vec![],
+        };
+        if !cars.is_empty() {
+            let paths = crate::viewer::Paths { assets: assets.to_string(), levels: levels.to_string() };
+            let mut strip = render::CarPreview::new(&gpu.device, ui::PREVIEW_CELLS as u32, ui::PREVIEW_PX as u32);
+            for id in &cars {
+                strip.add(&gpu.device, &gpu.queue, id, &crate::viewer::load_car_source(&paths, id).await?)?;
+            }
+            list.preview_ready = strip.ids();
+            preview_strip = Some(strip);
+        }
         paint(&tree, page.root, &font, &mut list);
         if let Some(area) = page.area {
             // The whole level, then zoomed in on a corner of it, with the cursor away from the car.
@@ -219,19 +240,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             game::pages::results::paint(&sample_results(), t, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
         }
         if name == "gift" {
-            // The car's own 3D picture, loaded into a preview strip as the game does.
-            let id = sample_gift().car;
-            let paths = crate::viewer::Paths { assets: assets.to_string(), levels: levels.to_string() };
-            let src = crate::viewer::load_car_source(&paths, &id).await?;
-            let mut strip = render::CarPreview::new(&gpu.device, ui::PREVIEW_CELLS as u32, ui::PREVIEW_PX as u32);
-            strip.add(&gpu.device, &gpu.queue, &id, &src)?;
-            list.preview_ready = strip.ids();
             game::pages::gift::paint(&sample_gift(), 2.0, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
-            let c = config::Config::defaults();
-            let mut enc = gpu.device.create_command_encoder(&Default::default());
-            strip.render(&gpu.queue, &mut enc, &list.preview_cells, 0.6, c.f64("card_carousel_car_preview_fov_deg") as f32, c.f64("card_carousel_car_preview_frame_margin") as f32);
-            gpu.queue.submit([enc.finish()]);
-            preview_strip = Some(strip);
         }
         if name == "roadmap" {
             game::pages::roadmap::paint(&sample_roadmap(), 2.0, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
@@ -251,6 +260,12 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         }
         if has_money(name) && name != "confirm" {
             chrome::paint_money(FRAME, MONEY, &font, &mut list);
+        }
+        if let Some(strip) = preview_strip.as_mut() {
+            let c = config::Config::defaults();
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            strip.render(&gpu.queue, &mut enc, &list.preview_cells, 0.6, c.f64("card_carousel_car_preview_fov_deg") as f32, c.f64("card_carousel_car_preview_frame_margin") as f32);
+            gpu.queue.submit([enc.finish()]);
         }
     }
     let (w, h) = (FRAME[0] as u32, FRAME[1] as u32);
@@ -306,13 +321,13 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
 
 fn sample_results() -> game::pages::results::Results {
     game::pages::results::Results { title: "Stage 3 cleared".into(), time: "Time 1:52.4   Target 1:58.0".into(), lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200,
-        xp: Some(game::pages::results::XpGain { from: 2500, gained: 3000, curve: game::world_systems::run::levels::Curve { base: 3000.0, growth: 1.3 }, points_per_level: 1 }) }
+        xp: Some(game::pages::results::XpGain { from: 2500, gained: 3000, curve: game::world_systems::run::levels::Curve { base: 3000.0, growth: 1.3 }, opens: "Fjord Focal".into() }) }
 }
 
 fn sample_roadmap() -> game::pages::roadmap::Roadmap {
-    game::pages::roadmap::Roadmap { stages: 8, done: 2, retries: 3 }
+    game::pages::roadmap::Roadmap { stages: 6, done: 2, retries: 3, opponent: "Rondel Twist".into() }
 }
 
 fn sample_gift() -> game::pages::gift::Gift {
-    game::pages::gift::Gift { class: 2, car: "mx5".into(), name: "Miot Roadster".into() }
+    game::pages::gift::Gift { car: "mx5".into(), name: "Miot Roadster".into() }
 }

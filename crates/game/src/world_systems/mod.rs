@@ -44,12 +44,18 @@ pub struct WorldSystems {
     /// The rally run under way (or just ended, its result on screen); `None` at the menus.
     pub run: Option<run::Run>,
     pub run_screen: run::game::Screen,
-    /// A card picked on the draft with the radiator broken, held while the player confirms it over Repair.
-    pub run_warn: Option<String>,
-    /// The class picked on the class screen, whose cars the car pick lists.
-    pub run_class: i64,
-    /// The car a won run just gifted (the next class's cheapest), for the gift screen.
+    /// The draft card waiting on its confirmation.
+    pub run_confirm: Option<String>,
+    /// The opponent picked, whom the car pick and the run are against.
+    pub run_opponent: String,
+    /// The car a won run just handed over, for the gift screen, and the one it showed last.
     pub run_gift: Option<String>,
+    pub(crate) run_gift_last: String,
+    /// The car whose parts are open (or last were), the screen Back leaves them for, the part last pressed and the one being bought.
+    pub parts_car: String,
+    pub(crate) parts_from: run::game::Screen,
+    pub(crate) part_cursor: String,
+    pub(crate) part_confirm: Option<String>,
     /// Bumped whenever the run's screen changes; the shell shows the new page.
     pub run_rev: u64,
     /// When set, every run and menu backdrop is drawn from this seed, so tests and replays repeat.
@@ -98,9 +104,14 @@ impl WorldSystems {
             knocked: 0,
             run: None,
             run_screen: Default::default(),
-            run_warn: None,
-            run_class: 1,
+            run_confirm: None,
+            run_opponent: String::new(),
             run_gift: None,
+            run_gift_last: String::new(),
+            parts_car: String::new(),
+            parts_from: Default::default(),
+            part_cursor: String::new(),
+            part_confirm: None,
             run_rev: 0,
             run_seed: None,
             can_quit: false,

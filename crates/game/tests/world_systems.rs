@@ -22,17 +22,6 @@ fn draw_is_deterministic_never_repeats_and_starts_at_first() {
 
 
 #[test]
-fn toggling_a_part_turns_its_slot_mates_off() {
-    let parts = vec![json!({"id": "t1", "kind": "part", "on": true}), json!({"id": "t2", "kind": "part", "on": false})];
-    let slot = |_: &str| "boost".to_string();
-    let out = loot::toggled(&parts, 1, &slot);
-    assert!(loot::is_on(&out[1]));
-    assert!(!loot::is_on(&out[0]));
-    let back = loot::toggled(&out, 1, &slot);
-    assert!(!loot::is_on(&back[1]));
-}
-
-#[test]
 fn engine_swap_conserves_mass_and_balance() {
     assert_eq!(loot::recompute_mass(1000.0, 100.0, 100.0), 1000.0);
     assert_eq!(loot::recompute_weight_front(1000.0, 0.5, 100.0, 100.0, 0.8), 0.5);

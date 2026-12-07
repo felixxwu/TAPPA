@@ -116,6 +116,8 @@ engine_inertia = 0.15
 gear_ratios = [6.0, 4.0, 2.9, 2.4, 2.0]
 reverse_ratio = 6.0
 final_drive = 3.0
+# Every car's final drive is automatic: top gear meets the limiter at this share of the fastest its redline power could push it.
+gearing_headroom = 0.97
 clutch_max_torque = 100000.0
 clutch_engage_speed = 4.0
 shift_time = 0.25
@@ -193,7 +195,12 @@ max_hp_mult = 1.0
 overheat_temp_threshold_c = 120.0
 engine_temp_max_c = 140.0
 engine_heat_c_per_s = 4
+# Extra heat while nitrous is firing, enough that holding it down overheats a healthy engine.
+engine_heat_nitrous_c_per_s = 8.0
 engine_cooling_retain_per_s = 0.95
+# Cooling grows with airflow: this share of it standing still, all of it at the reference speed (a stage's average), more above.
+engine_cooling_still_share = 0.4
+engine_cooling_ref_mps = 21.0
 overheat_hp_drain_per_s = 8.0
 wreck_page_delay_s = 0.0
 damage_regen_hp_per_s = 0.0
@@ -312,8 +319,6 @@ storm_sun_energy_mult = 0.45
 storm_fog_density_mult = 2.2
 storm_fog_sky_affect = 0.95
 storm_particle_count = 1000
-storm_wind_strength = 900.0
-storm_wind_gust = 700.0
 storm_wind_dir_deg = 200.0
 storm_foliage_wind_strength = 0.11
 storm_headlight_amount = 0.7
@@ -514,34 +519,21 @@ crosswind_gust_wavelength_m = 400.0
 crosswind_nose_on_fraction = 0.35
 loading_max_fps = 0
 loading_touch_max_fps = 60
-run_boost_shift_time_s = 0.12
-run_boost_downforce_n = 0.75
-run_boost_turbo_boost_gain = 0.28
+run_boost_downforce_n = 1.5
+run_boost_turbo_boost_gain = 0.40
 run_boost_turbo_omega_ref = 9500.0
 run_boost_turbo_inertia = 0.0085
 run_boost_turbo_parasitic_friction = 8.5
-run_boost_radiator_failure_mult = 0.6
-run_boost_rollcage_hp_mult = 1.3
-run_boost_supercharger_boost_gain = 0.4
+run_boost_supercharger_boost_gain = 0.50
 run_boost_supercharger_rpm_ref = 5000.0
 run_boost_supercharger_parasitic_coef = 6.0
+run_boost_supercharger_torque_ref = 300.0
 run_boost_turbo_whistle_gain = 0.015
 run_boost_turbo_bov_gain = 0.015
 run_boost_turbo_antilag_bang_gain = 0.0
 run_boost_supercharger_whine_gain = 0.06
-run_boost_gear_whine_gain = 0.05
-run_boost_nitrous_boost_gain = 0.25
+run_boost_nitrous_boost_gain = 0.35
 run_boost_nitrous_tank_seconds = 30.0
-shop_tire_gravel_flat = 1.12
-shop_tire_gravel_tarmac = 0.89
-shop_tire_gravel_snow = 0.9
-shop_tire_road_flat = 0.92
-shop_tire_road_tarmac = 1.2
-shop_tire_road_snow = 1.0
-shop_tire_snow_flat = 1.0
-shop_tire_snow_tarmac = 0.85
-shop_tire_snow_snow = 1.35
-boost_level_magnitude_step = 0.08
 card_carousel_aspect = 1.4
 card_carousel_card_width = 220.0
 card_carousel_unselected_alpha = 0.5
@@ -549,7 +541,7 @@ card_carousel_snap_duration_s = 0.22
 card_carousel_drag_step_fraction = 0.35
 card_carousel_car_spin_deg_per_s = 24.0
 card_carousel_car_preview_fov_deg = 12.0
-card_carousel_car_preview_frame_margin = 1.2
+card_carousel_car_preview_frame_margin = 1.15
 card_carousel_visible_width_factor = 2.6
 card_carousel_gap = 36.0
 card_carousel_entrance_duration_s = 0.2
@@ -569,21 +561,21 @@ level_car_id = "acty"
 level_start_money = 20
 stunt_drift_min_angle_deg = 20.0
 stunt_drift_min_speed_mps = 10.0
-stunt_drift_money_per_s = 30.0
+stunt_drift_money_per_s = 120.0
 stunt_reverse_max_angle_deg = 165.0
-stunt_reverse_money_per_s = 800.0
+stunt_reverse_money_per_s = 3200.0
 stunt_reverse_min_s = 0.3
 stunt_fast_speed_mps = 40.0
-stunt_fast_money_per_s = 30.0
+stunt_fast_money_per_s = 120.0
 stunt_min_s = 1.0
 stunt_grace_s = 0.4
-stunt_jump_money_per_s = 200.0
+stunt_jump_money_per_s = 800.0
 stunt_jump_min_s = 0.3
 stunt_near_miss_radius_m = 1.1
 stunt_near_miss_min_speed_mps = 15.0
-stunt_near_miss_money = 100
-stunt_near_miss_max_money = 300
-stunt_bowling_money = 10
+stunt_near_miss_money = 400
+stunt_near_miss_max_money = 1200
+stunt_bowling_money = 40
 stunt_message_s = 3.0
 stunt_sfx_freq_hz = 1600.0
 stunt_sfx_duration_s = 0.1
@@ -682,17 +674,15 @@ adaptive_resolution_floor = 0.5
 adaptive_near_lead_s = 2.5
 
 # Rally runs
-run_stages = 8
+run_stages = 6
 run_stage_first_m = 1000.0
 run_stage_step_m = 150.0
 run_route_clear_m = 14.0
 run_route_tail_m = 80.0
 run_countdown_s = 3.0
-# The share of peak power the target pace may use on average: in each gear the engine is below its power peak for much of
-# the rev range, and every shift costs drive (0.85 is about a five-speed box's average from its shift-down to its redline).
-run_sim_power_frac = 0.85
+# The share of the engine's drive the target pace gets to the road, set so its acceleration matches the driven car's.
+run_sim_power_frac = 0.9
 run_sim_grip = 1.0
-run_sim_top_mps = 55.0
 run_ghost_spring_hz = 2.0
 run_ghost_damping = 0.35
 run_ghost_roll_deg_per_g = 5.0
@@ -702,33 +692,19 @@ run_line_iters = 200.0
 run_line_shortness = 0.0
 run_draw_line_margin_m = 0.5
 run_draw_brake_grip = 1.0
-# The ghost's grip and power on each of the 8 stages, one row per car class, as a share of the class ceiling car's (see
-# convergence.rs). `cargo run --release -p bake --example run_balance` shows every car's margin against it.
-# Fitted (run_balance's "typical-run" rows) so a typical run (random offers, Repair every third pick) leads a perfect driver's ghost on the last
-# stage by 55% of its stage-1 lead (LAST_STAGE_LEAD_SHARE), falling in a line between.
+# The ghost is the opponent's stock car driven perfectly with this share of its grip and power, one entry per stage.
+# `cargo run --release -p bake --example run_balance` fits it and shows each opponent's margin.
 # Every stage target's effort times this: below 1 leaves room for a driver who isn't perfect (the tables time a perfect one).
 run_effort_scale = 0.85
-run_effort_class1 = [0.273, 0.300, 0.340, 0.345, 0.387, 0.424, 0.468, 0.504]
-run_effort_class2 = [0.306, 0.331, 0.395, 0.399, 0.451, 0.488, 0.527, 0.559]
-run_effort_class3 = [0.342, 0.358, 0.390, 0.397, 0.425, 0.458, 0.497, 0.555]
-run_effort_class4 = [0.340, 0.352, 0.378, 0.385, 0.410, 0.445, 0.480, 0.550]
-run_stage_pay_base = 2000.0
+run_effort = [0.540, 0.566, 0.715, 0.820, 0.979, 1.216]
+run_stage_pay_base = 1000.0
 run_stage_pay_growth = 1.0
-run_class_pay = "1,4,15,50"
-run_fast_bonus_per_s = 100.0
-run_victory_bonus = 10000.0
+run_fast_bonus_per_s = 50.0
+run_victory_bonus = 5000.0
 run_progress_window = 60
 run_cards = 3
 # Free retries of a stage lost by a wreck or a slow time, per run of run_stages.
 run_retries = 3
-# Convergent upgrades (features/rally-runs.md, "Upgrades close the gap"). A class's ceiling on each axis is its best car's figure times this.
-run_ceiling_over_best = 1.5
-# Share of the gap to the ceiling one performance card closes (raised by its level), and that the car closes on its own after each cleared stage.
-run_card_close = 0.3
-run_develop_share = 0.04
-# The most a share can be, and the least a Lightweight card leaves of the car's weight.
-run_close_max = 0.9
-run_light_min_mass_frac = 0.8
 # The stage replay before the results (features/stage-replay.md): the lens of the tracking shots, and the roadside and
 # helicopter shots' zoom, which holds a car of subject_size metres at screen_fraction of the frame's height within fov_min..max.
 replay_fov = 75.0
@@ -744,18 +720,35 @@ run_coin_gap_m = 60.0
 run_coin_bend_radius_m = 35.0
 run_coin_edge_m = 1.0
 run_coin_line_clear_m = 3.0
-run_coin_pay = 25.0
+run_coin_pay = 12.0
 run_coin_reach_m = 3.0
-run_perk_extra_cards = 1.0
-run_perk_magnet_mult = 2.5
-run_perk_effort_mult = 0.94
-# The skill tree: how many levels each upgrade card's line has (each costs a skill point).
+# Between stages a pick raises a system one level, from 1 up to this.
 run_level_max = 3.0
+# What each level above 1 adds to a stock system. Shares of the car's own figure, except downforce (added per axle).
+run_engine_level_step = 0.45
+run_tyre_level_step = 0.16
+run_brake_level_step = 0.80
+run_chassis_level_step = 0.75
+run_weight_level_step = 0.20
+run_downforce_level_step = 2.0
+run_drag_level_step = 0.40
+# Brakes and gearbox have a single level (`max` in parts.json). The gearbox one is a straight-cut box: this shift time, and its whine.
+run_gearbox_shift_s = 0.02
+run_boost_gear_whine_gain = 0.05
+# A bought part levels up with one system; each level above 1 adds this share of its level 1.
+run_part_level_step = 0.60
+run_boost_mass_saved = 0.12
+run_boost_lightweight_hp_mult = 0.8
+run_boost_aero_drag_mult = 1.08
+# Bought parts a car can have fitted at once.
+run_part_slots = 3
+# A car's price (never below the floor) over the floor, to this power, scales its stage pay as an opponent and its part prices.
+run_price_floor = 3000.0
+run_pay_price_exponent = 0.7
 # XP (one per pound a stage pays): level 1 to 2 needs the base, each later level `growth` times the one before.
 run_level_xp_base = 3000.0
 run_level_xp_growth = 1.3
-run_skill_points_per_level = 1
-run_stage_weather = "dry,dry,dry,storm,storm,fog,snow,snow"
+run_stage_weather = "dry,dry,storm,fog,storm,snow"
 run_tape_offset_m = 14.0
 # How far behind the start line the car waits at a stage start.
 run_start_back_m = 3.0

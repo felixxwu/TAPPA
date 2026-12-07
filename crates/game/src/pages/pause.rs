@@ -1,6 +1,6 @@
-//! The in-run pause menu: its card list, and the open/close/settings state machine behind Esc, Start and Back.
+//! The in-run pause menu: its list of rows, and the open/close/settings state machine behind Esc, Start and Back.
 
-use super::common::{card_page, CardSpec, Entry, Page};
+use super::common::{list_page, Entry, ListSpec, Page};
 use ui::{NodeId, Tree};
 
 /// Host rows beside the built-in ones.
@@ -17,19 +17,17 @@ impl PauseModel {
 }
 
 pub fn entries(m: &PauseModel) -> Vec<Entry> {
-    let host = |l: &String| Entry::new(l, l).icon(if l == "Quit run" { "quit" } else { "generic" });
-    let mut e = vec![Entry::new("Resume", "Resume").icon("resume_run")];
-    e.push(Entry::new("Reset to road", "Reset to road").icon("reset_road"));
-    e.push(Entry::new("Photo Mode", "Photo Mode").icon("photo"));
+    let host = |l: &String| Entry::new(l, l);
+    let mut e: Vec<Entry> = ["Resume", "Reset to road", "Photo Mode"].map(|l| Entry::new(l, l)).into();
     e.extend(m.extras.iter().map(host));
-    e.push(Entry::new("Settings", "Settings").icon("settings"));
+    e.push(Entry::new("Settings", "Settings"));
     e
 }
 
 pub fn build(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
     let entries = entries(m);
     let selected = entries.iter().position(|e| e.key == selected).unwrap_or(0);
-    card_page(tree, &CardSpec { title: "Paused".into(), entries, selected, back_key: Some("Resume".into()), backdrop: true, ..Default::default() })
+    list_page(tree, &ListSpec { title: "Paused".into(), rows: entries, selected, back_key: Some("Resume".into()), backdrop: true, ..Default::default() })
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {

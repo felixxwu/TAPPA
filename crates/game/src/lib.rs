@@ -3,7 +3,6 @@
 pub mod adaptive;
 pub mod audio;
 pub mod camera;
-pub mod convergence;
 pub mod car_visual;
 pub mod cover;
 pub mod debug_draw;

@@ -2,7 +2,7 @@
   {
     "name": "Miot Roadster",
     "id": "mx5",
-    "class": 2,
+    "ghost_effort": 1.284,
     "price": 52500,
     "level": 6,
     "max_hp": 1050.0,
@@ -39,7 +39,7 @@
   {
     "name": "Fjord Focal",
     "id": "focus",
-    "class": 1,
+    "ghost_effort": 1.325,
     "price": 16500,
     "level": 4,
     "max_hp": 1200.0,
@@ -75,7 +75,7 @@
   {
     "name": "Fjord F-15",
     "id": "f150",
-    "class": 2,
+    "ghost_effort": 2.096,
     "price": 57000,
     "level": 8,
     "max_hp": 1700.0,
@@ -112,7 +112,7 @@
   {
     "name": "Panthera XJS",
     "id": "xjs",
-    "class": 3,
+    "ghost_effort": 1.730,
     "price": 197000,
     "level": 12,
     "max_hp": 600.0,
@@ -148,7 +148,6 @@
   {
     "name": "Honcho Actus",
     "id": "acty",
-    "class": 1,
     "price": 0,
     "level": 1,
     "max_hp": 950.0,
@@ -184,7 +183,7 @@
   {
     "name": "Surger R/T",
     "id": "charger",
-    "class": 3,
+    "ghost_effort": 1.598,
     "price": 223500,
     "level": 13,
     "max_hp": 1300.0,
@@ -220,9 +219,9 @@
   {
     "name": "Rondel Twist",
     "id": "twingo",
-    "class": 1,
+    "ghost_effort": 1.000,
     "price": 3000,
-    "level": 2,
+    "level": 1,
     "max_hp": 900.0,
     "abs": true,
     "mass": 950.0,
@@ -256,7 +255,7 @@
   {
     "name": "Porker Turbo",
     "id": "porsche911",
-    "class": 2,
+    "ghost_effort": 1.319,
     "price": 66000,
     "level": 10,
     "max_hp": 750.0,
@@ -292,7 +291,7 @@
   {
     "name": "Serpent RT/10",
     "id": "viper",
-    "class": 3,
+    "ghost_effort": 1.630,
     "price": 248500,
     "level": 14,
     "max_hp": 800.0,
@@ -328,7 +327,7 @@
   {
     "name": "The Beast",
     "id": "beast",
-    "class": 4,
+    "ghost_effort": 1.382,
     "price": 742500,
     "level": 17,
     "max_hp": 750.0,

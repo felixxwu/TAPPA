@@ -235,6 +235,94 @@ pub struct Car {
     pub top_mps: f64,
     /// Rolling resistance: a force of this times the car's weight, always against it.
     pub roll: f64,
+    /// Downforce per (m/s)², both axles.
+    pub downforce: f64,
+    /// How fast grip per newton falls as load rises (0: not at all).
+    pub load_sens: f64,
+    /// The most force the brakes themselves can make, however good the tyres.
+    pub brake_n: f64,
+    /// What the engine and gearbox give at each whole m/s; empty for a car that is only its `power_w`.
+    pub pull: Vec<Pull>,
+    pub shift_s: f64,
+}
+
+/// The best gear at one speed: the force at the wheels, and the mass it moves, which counts the spinning engine.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pull {
+    pub gear: usize,
+    pub force_n: f64,
+    pub mass_kg: f64,
+}
+
+/// Tyres busy cornering still give at least this share of their grip to braking or drive.
+const MIN_LONG_SHARE: f64 = 0.25;
+
+impl Car {
+    /// The car as driven at `effort`: grip, power and braking all scaled.
+    pub fn ease(&mut self, effort: f64) {
+        self.grip *= effort;
+        self.power_w *= effort;
+        self.brake_n *= effort;
+        for p in &mut self.pull {
+            p.force_n *= effort;
+        }
+    }
+
+    /// Seconds from rest to speed `to` on a dry flat straight; `None` if the car never gets there.
+    pub fn sprint_s(&self, to: f64) -> Option<f64> {
+        let (mut v, mut t, dt) = (0.0, 0.0, 0.01);
+        while v < to {
+            let p = self.pull_at(v);
+            let push = p.force_n.min(self.tyre_accel(v, 1.0) * self.mass_kg * self.driven);
+            let a = (push - self.drag * v * v - self.mass_kg * G * self.roll) / p.mass_kg;
+            if a <= 0.0 || t > 120.0 {
+                return None;
+            }
+            v += a * dt;
+            t += dt;
+            if self.pull_at(v).gear > p.gear {
+                t += self.shift_s;
+            }
+        }
+        Some(t)
+    }
+
+    /// Metres to stop from speed `from` on a dry flat straight.
+    pub fn stopping_m(&self, from: f64) -> f64 {
+        let (mut v, mut d, dt) = (from, 0.0, 0.01);
+        while v > 0.0 {
+            d += v * dt;
+            v -= (self.tyre_accel(v, 1.0).min(self.brake_n / self.mass_kg) + self.drag * v * v / self.mass_kg + G * self.roll) * dt;
+        }
+        d
+    }
+
+    fn pull_at(&self, v: f64) -> Pull {
+        self.pull.get((v.round() as usize).min(self.pull.len().saturating_sub(1))).copied().unwrap_or(Pull { gear: 0, force_n: self.power_w / v.max(MIN_SPEED), mass_kg: self.mass_kg })
+    }
+
+    /// What the tyres have left along the car (m/s²) while holding a bend of `radius` at speed `v`.
+    fn spare_accel(&self, v: f64, local: f64, radius: f64) -> f64 {
+        let (all, side) = (self.tyre_accel(v, local), v * v / radius);
+        (all * all - side * side).max(0.0).sqrt().max(all * MIN_LONG_SHARE)
+    }
+
+    /// The most the tyres can push the car (m/s²) at speed `v` on a surface of grip `local`, downforce included.
+    pub fn tyre_accel(&self, v: f64, local: f64) -> f64 {
+        let load = 1.0 + self.downforce * v * v / (self.mass_kg * G);
+        self.grip * local * G * load.powf(1.0 - self.load_sens)
+    }
+
+    fn corner_speed(&self, radius: f64, local: f64) -> f64 {
+        // Downforce grows with speed, so the speed the bend allows is settled by repeating.
+        (0..20).fold(0.0, |v, _| (self.tyre_accel(v, local) * radius).sqrt().min(self.top_mps))
+    }
+}
+
+/// How tight the road bends at each sample of `line`.
+fn radii(line: &[V]) -> Vec<f64> {
+    let n = line.len();
+    (0..n).map(|i| radius(line[i.saturating_sub(BEND_SPAN)], line[i], line[(i + BEND_SPAN).min(n - 1)])).collect()
 }
 
 /// Seconds from the start to each sample of `line` (heights `h`, empty for flat; `local` the road's grip multiplier at each sample, empty for 1).
@@ -245,15 +333,24 @@ pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     }
     let d = |a: V, b: V| ((a[0] - b[0]) as f64).hypot((a[1] - b[1]) as f64);
     let ds: Vec<f64> = line.windows(2).map(|w| d(w[0], w[1]).max(1e-3)).collect();
-    let grip = |i: usize| car.grip * local.get(i).copied().unwrap_or(1.0) as f64;
+    let grip = |i: usize| local.get(i).copied().unwrap_or(1.0) as f64;
     let height = |i: usize| h.get(i).copied().unwrap_or(0.0) as f64;
     let mut v = limits(line, h, local, car);
+    let bend = radii(line);
     v[0] = 0.0;
+    // Seconds left of a gear change, during which the car carries its speed and gains none.
+    let mut shifting = 0.0;
     for i in 0..n - 1 {
         let slope = (height(i + 1) - height(i)) / ds[i];
-        let push = (car.power_w / v[i].max(MIN_SPEED)).min(grip(i) * G * car.mass_kg * car.driven);
-        let a = (push - car.drag * v[i] * v[i]) / car.mass_kg - G * (slope + car.roll);
+        let pull = car.pull_at(v[i]);
+        let push = pull.force_n.min(car.spare_accel(v[i], grip(i), bend[i]) * car.mass_kg * car.driven);
+        let a = (push - car.drag * v[i] * v[i] - car.mass_kg * G * (slope + car.roll)) / pull.mass_kg;
+        let a = if shifting > 0.0 { a.min(0.0) } else { a };
         v[i + 1] = v[i + 1].min((v[i] * v[i] + 2.0 * a * ds[i]).max(0.0).sqrt());
+        shifting -= ds[i] / ((v[i] + v[i + 1]) * 0.5).max(MIN_SPEED);
+        if car.pull_at(v[i + 1]).gear > pull.gear {
+            shifting = car.shift_s;
+        }
     }
     let mut t = vec![0.0];
     for i in 0..n - 1 {
@@ -267,18 +364,13 @@ pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
 pub fn limits(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     let n = line.len();
     let ds: Vec<f64> = line.windows(2).map(|w| ((w[0][0] - w[1][0]) as f64).hypot((w[0][1] - w[1][1]) as f64).max(1e-3)).collect();
-    let grip = |i: usize| car.grip * local.get(i).copied().unwrap_or(1.0) as f64;
+    let grip = |i: usize| local.get(i).copied().unwrap_or(1.0) as f64;
     let height = |i: usize| h.get(i).copied().unwrap_or(0.0) as f64;
-    let mut v: Vec<f64> = (0..n)
-        .map(|i| {
-            let (a, b) = (i.saturating_sub(BEND_SPAN), (i + BEND_SPAN).min(n - 1));
-            let r = radius(line[a], line[i], line[b]);
-            (grip(i) * G * r).sqrt().min(car.top_mps)
-        })
-        .collect();
+    let bend = radii(line);
+    let mut v: Vec<f64> = (0..n).map(|i| car.corner_speed(bend[i], grip(i))).collect();
     for i in (0..n.saturating_sub(1)).rev() {
         let slope = (height(i + 1) - height(i)) / ds[i];
-        let a = grip(i + 1) * G + car.drag * v[i + 1] * v[i + 1] / car.mass_kg + G * slope;
+        let a = car.spare_accel(v[i + 1], grip(i + 1), bend[i + 1]).min(car.brake_n / car.mass_kg) + car.drag * v[i + 1] * v[i + 1] / car.mass_kg + G * slope;
         v[i] = v[i].min((v[i + 1] * v[i + 1] + 2.0 * a.max(0.1) * ds[i]).sqrt());
     }
     v
@@ -384,15 +476,38 @@ mod tests {
     }
 
     fn car() -> Car {
-        Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0, roll: 0.0 }
+        Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0, roll: 0.0, downforce: 0.0, load_sens: 0.0, brake_n: f64::INFINITY, pull: Vec::new(), shift_s: 0.0 }
     }
 
     fn straight(n: usize) -> Vec<V> {
         (0..n).map(|i| [i as f32 * 2.0, 0.0]).collect()
     }
 
+    #[test]
+    fn a_gear_change_costs_time_without_stopping_the_car() {
+        let pull = (0..61).map(|v| Pull { gear: 1 + v / 10, force_n: 4000.0, mass_kg: 1200.0 }).collect();
+        let slow = Car { pull, shift_s: 0.5, ..car() };
+        let quick = Car { shift_s: 0.0, ..slow.clone() };
+        let line = straight(200);
+        let (t, q) = (times(&line, &[], &[], &slow), times(&line, &[], &[], &quick));
+        assert!(t.last() > q.last());
+        let steps: Vec<f64> = t.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(steps.windows(2).skip(1).all(|w| w[1] <= w[0] + 1e-9), "the car never slows on a straight");
+    }
+
     fn hairpins(n: usize) -> Vec<V> {
         (0..n).map(|i| { let a = i as f32 * 0.2; [a.sin() * 10.0 + i as f32 * 0.5, a.cos() * 10.0] }).collect()
+    }
+
+    #[test]
+    fn downforce_raises_the_speed_allowed_and_weak_brakes_lower_it() {
+        // A straight into a tight bend.
+        let line: Vec<V> = (0..60).map(|i| [i as f32 * 4.0, 0.0]).chain((1..20).map(|i| { let a = i as f32 * 0.15; [236.0 + 25.0 * a.sin(), 25.0 - 25.0 * a.cos()] })).collect();
+        let plain = limits(&line, &[], &[], &car());
+        let winged = limits(&line, &[], &[], &Car { downforce: 3.0, ..car() });
+        let weak = limits(&line, &[], &[], &Car { brake_n: 2000.0, ..car() });
+        assert!(plain.iter().zip(&winged).all(|(a, b)| b >= a) && plain != winged);
+        assert!(plain.iter().zip(&weak).all(|(a, b)| b <= a) && plain != weak);
     }
 
     #[test]
@@ -535,7 +650,7 @@ mod limit_tests {
 
     #[test]
     fn the_speed_limit_falls_before_a_bend_and_not_after_it() {
-        let car = Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0, roll: 0.0 };
+        let car = Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 1.0, driven: 0.5, top_mps: 60.0, roll: 0.0, downforce: 0.0, load_sens: 0.0, brake_n: f64::INFINITY, pull: Vec::new(), shift_s: 0.0 };
         let mut line: Vec<V> = (0..100).map(|i| [i as f32 * 2.0, 0.0]).collect();
         line.extend((1..60).map(|i| [198.0, i as f32 * 2.0]));
         let v = limits(&line, &[], &[], &car);

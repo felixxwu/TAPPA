@@ -1,6 +1,6 @@
-//! The gift screen after a won run: the next class opens and its cheapest car is the player's. Gold rays turn behind the
+//! The gift screen after a won run: the opponent's car is the player's. Gold rays turn behind the
 //! car's own spinning 3D picture (the car preview strip, drawn larger), which pops in with a burst of confetti; the title
-//! and the car's name drop in above and below. The page itself only has the button back to the menu.
+//! and the car's name drop in above and below. The page itself only has its two buttons.
 
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
@@ -8,9 +8,7 @@ use ui::{DrawList, FontMetrics, Rect};
 /// What the screen shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gift {
-    /// The class the win opened.
-    pub class: i64,
-    /// The gifted car's catalogue id (its picture) and name.
+    /// The won car's catalogue id (its picture) and name.
     pub car: String,
     pub name: String,
 }
@@ -40,9 +38,9 @@ fn fade(c: Color, a: f32) -> Color {
     [c[0], c[1], c[2], c[3] * a]
 }
 
-/// How many times its size the car picture is drawn in `area`, whole steps so its pixels stay square.
+/// How many times its size the car picture is drawn in `area`, half steps so its pixels stay even on a doubled UI.
 pub fn car_scale(area: Rect) -> f32 {
-    (area.h * HEIGHT_SHARE / ui::PREVIEW_PX).floor().clamp(1.0, MAX_SCALE)
+    ((area.h * HEIGHT_SHARE / ui::PREVIEW_PX * 2.0).floor() / 2.0).clamp(1.0, MAX_SCALE)
 }
 
 /// Paints the screen `t` seconds after it opened, in `area` above the button.
@@ -51,7 +49,7 @@ pub fn paint(g: &Gift, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLis
     let centred = |out: &mut DrawList, s: &str, y: f32, mult: u32, c: Color| out.shadowed_text(font, s, (mid - font.width(s, mult) * 0.5).round(), y.round(), mult, c);
     let k = ease(t, 0.0, 0.35);
     let mut y = (area.y + area.h * 0.05).round();
-    centred(out, &format!("Class {} unlocked!", g.class), y - (1.0 - k) * 40.0, theme::TITLE, fade(theme::GOLD, k));
+    centred(out, "You won!", y - (1.0 - k) * 40.0, theme::TITLE, fade(theme::GOLD, k));
     y += font.height(theme::TITLE) + 6.0;
     centred(out, "A new car for your garage", y, theme::BODY, fade(theme::INK, ease(t, 0.2, 0.3)));
     y += font.height(theme::BODY) + 10.0;
@@ -100,10 +98,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_car_is_drawn_in_whole_steps_that_fit_the_screen() {
+    fn the_car_is_drawn_in_half_steps_that_fit_the_screen() {
         for h in [300.0, 720.0, 1440.0] {
             let k = car_scale(Rect::new(0.0, 0.0, 1280.0, h));
-            assert_eq!(k, k.round());
+            assert_eq!(k * 2.0, (k * 2.0).round());
             assert!(k >= 1.0 && (k == 1.0 || ui::PREVIEW_PX * k <= h * HEIGHT_SHARE));
         }
     }

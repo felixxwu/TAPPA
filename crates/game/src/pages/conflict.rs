@@ -14,7 +14,7 @@ pub fn spec(s: &Summary) -> ConfirmSpec {
     ConfirmSpec {
         title: "Your progress differs".into(),
         body: format!("This device: {}\nCloud (from {}): {}\n\nWhich one should be kept?", s.local, device, s.cloud),
-        actions: vec![Action::new("Decide later", "later"), Action::new("Use cloud", "use_cloud"), Action::new("Keep this device", "keep_local")],
+        stats: Vec::new(),        actions: vec![Action::new("Decide later", "later"), Action::new("Use cloud", "use_cloud"), Action::new("Keep this device", "keep_local")],
         default_index: 0,
         back_index: 0,
     }

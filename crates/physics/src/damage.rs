@@ -18,7 +18,11 @@ pub struct DamageConfig {
     pub overheat_temp_threshold_c: f64,
     pub engine_temp_max_c: f64,
     pub engine_heat_c_per_s: f64,
+    pub engine_heat_nitrous_c_per_s: f64,
     pub engine_cooling_retain_per_s: f64,
+    /// The share of that cooling a standing car gets; the rest comes with airflow, all of it by `engine_cooling_ref_mps`.
+    pub engine_cooling_still_share: f64,
+    pub engine_cooling_ref_mps: f64,
     pub overheat_hp_drain_per_s: f64,
     pub damage_regen_hp_per_s: f64,
     pub damage_misfire_health_threshold: f64,
@@ -42,7 +46,10 @@ impl Default for DamageConfig {
             overheat_temp_threshold_c: 120.0,
             engine_temp_max_c: 140.0,
             engine_heat_c_per_s: 4.0,
+            engine_heat_nitrous_c_per_s: 8.0,
             engine_cooling_retain_per_s: 0.95,
+            engine_cooling_still_share: 0.4,
+            engine_cooling_ref_mps: 21.0,
             overheat_hp_drain_per_s: 15.0,
             damage_regen_hp_per_s: 0.0,
             damage_misfire_health_threshold: 0.6,
@@ -268,8 +275,8 @@ impl Damage {
         }
     }
 
-    /// One tick of the thermal chain; `rpm_frac` is rpm over redline. Returns the HP the overheat drained.
-    pub fn thermal_step(&mut self, dt: f64, rpm_frac: f64, cfg: &DamageConfig) -> f64 {
+    /// One tick of the thermal chain; `rpm_frac` is rpm over redline and `speed_mps` the air through the radiator. Returns the HP the overheat drained.
+    pub fn thermal_step(&mut self, dt: f64, rpm_frac: f64, speed_mps: f64, cfg: &DamageConfig) -> f64 {
         if !self.thermal || dt <= 0.0 {
             return 0.0;
         }
@@ -278,7 +285,8 @@ impl Damage {
         }
         self.engine_temp += cfg.engine_heat_c_per_s * rpm_frac.max(0.0) * dt;
         if !self.cooling_broken {
-            self.engine_temp *= cfg.engine_cooling_retain_per_s.powf(dt);
+            let air = cfg.engine_cooling_still_share + (1.0 - cfg.engine_cooling_still_share) * speed_mps / cfg.engine_cooling_ref_mps.max(0.001);
+            self.engine_temp *= cfg.engine_cooling_retain_per_s.powf(dt * air);
         }
         self.engine_temp = self.engine_temp.min(cfg.engine_temp_max_c);
         if self.engine_temp <= cfg.overheat_temp_threshold_c {
@@ -355,7 +363,10 @@ mod tests {
             overheat_temp_threshold_c: 120.0,
             engine_temp_max_c: 140.0,
             engine_heat_c_per_s: 2.0,
+            engine_heat_nitrous_c_per_s: 8.0,
             engine_cooling_retain_per_s: 0.98,
+            engine_cooling_still_share: 1.0,
+            engine_cooling_ref_mps: 20.0,
             overheat_hp_drain_per_s: 50.0,
             ..Default::default()
         }
@@ -457,7 +468,7 @@ mod tests {
         let toe = d.wheel_toe;
         d.register_deceleration(1.0e6, DT, Vec3::ZERO, &cfg);
         for _ in 0..6000 {
-            d.thermal_step(DT, 1.0, &cfg);
+            d.thermal_step(DT, 1.0, 0.0, &cfg);
         }
         assert_eq!(d.hp, 1000.0);
         assert_eq!(d.wheel_toe, toe);
@@ -665,13 +676,13 @@ mod tests {
         let cfg = thermal_cfg();
         let mut d = thermal_model();
         d.hp = 501.0;
-        d.thermal_step(0.1, 1.0, &cfg);
+        d.thermal_step(0.1, 1.0, 0.0, &cfg);
         assert!(!d.cooling_broken);
         d.hp = 500.0;
-        d.thermal_step(0.1, 0.0, &cfg);
+        d.thermal_step(0.1, 0.0, 0.0, &cfg);
         assert!(d.cooling_broken);
         d.hp = 900.0;
-        d.thermal_step(0.1, 0.0, &cfg);
+        d.thermal_step(0.1, 0.0, 0.0, &cfg);
         assert!(d.cooling_broken);
     }
 
@@ -681,8 +692,8 @@ mod tests {
         let (mut low, mut high) = (thermal_model(), thermal_model());
         low.cooling_broken = true;
         high.cooling_broken = true;
-        low.thermal_step(1.0, 0.2, &cfg);
-        high.thermal_step(1.0, 1.0, &cfg);
+        low.thermal_step(1.0, 0.2, 0.0, &cfg);
+        high.thermal_step(1.0, 1.0, 0.0, &cfg);
         assert!(low.engine_temp > 0.0 && high.engine_temp > low.engine_temp);
     }
 
@@ -692,12 +703,12 @@ mod tests {
         let (mut cool, mut hot) = (thermal_model(), thermal_model());
         cool.engine_temp = 50.0;
         hot.engine_temp = 100.0;
-        cool.thermal_step(1.0, 0.0, &cfg);
-        hot.thermal_step(1.0, 0.0, &cfg);
+        cool.thermal_step(1.0, 0.0, 0.0, &cfg);
+        hot.thermal_step(1.0, 0.0, 0.0, &cfg);
         assert!(100.0 - hot.engine_temp > 50.0 - cool.engine_temp);
         let mut d = thermal_model();
         for _ in 0..6000 {
-            d.thermal_step(0.1, 0.5, &cfg);
+            d.thermal_step(0.1, 0.5, 0.0, &cfg);
         }
         let settled = cfg.engine_heat_c_per_s * 0.5 / -cfg.engine_cooling_retain_per_s.ln();
         assert!((d.engine_temp - settled).abs() < settled * 0.05);
@@ -709,9 +720,9 @@ mod tests {
         let mut d = thermal_model();
         d.cooling_broken = true;
         d.engine_temp = 100.0;
-        d.thermal_step(1.0, 0.0, &cfg);
+        d.thermal_step(1.0, 0.0, 0.0, &cfg);
         assert_eq!(d.engine_temp, 100.0);
-        d.thermal_step(1.0, 0.5, &cfg);
+        d.thermal_step(1.0, 0.5, 0.0, &cfg);
         assert!((d.engine_temp - (100.0 + cfg.engine_heat_c_per_s * 0.5)).abs() < 1e-3);
     }
 
@@ -732,9 +743,9 @@ mod tests {
         d.cooling_broken = true;
         d.hp = 400.0;
         d.engine_temp = cfg.overheat_temp_threshold_c - 5.0;
-        assert_eq!(d.thermal_step(0.01, 0.0, &cfg), 0.0);
+        assert_eq!(d.thermal_step(0.01, 0.0, 0.0, &cfg), 0.0);
         d.engine_temp = cfg.overheat_temp_threshold_c + 1.0;
-        assert!(d.thermal_step(0.1, 0.0, &cfg) > 0.0);
+        assert!(d.thermal_step(0.1, 0.0, 0.0, &cfg) > 0.0);
         assert!(d.hp < 400.0);
         assert!(d.is_overheating(&cfg));
         assert!(d.misfire_level(&cfg) > 0.0);
@@ -767,7 +778,7 @@ mod tests {
         d.apply_loss(5000.0);
         assert_eq!(d.gave_up_count, 0);
         d.cooling_broken = true;
-        assert_eq!(d.thermal_step(1.0, 1.0, &cfg), 0.0);
+        assert_eq!(d.thermal_step(1.0, 1.0, 0.0, &cfg), 0.0);
     }
 
     #[test]
@@ -777,5 +788,15 @@ mod tests {
         d.hp = 1.0;
         d.apply_loss(d.max_hp);
         assert_eq!(d.gave_up_count, 2);
+    }
+
+    #[test]
+    fn a_moving_car_cools_faster_than_a_standing_one() {
+        let cfg = DamageConfig { engine_cooling_still_share: 0.5, ..thermal_cfg() };
+        let (mut still, mut moving) = (thermal_model(), thermal_model());
+        (still.engine_temp, moving.engine_temp) = (100.0, 100.0);
+        still.thermal_step(1.0, 0.0, 0.0, &cfg);
+        moving.thermal_step(1.0, 0.0, cfg.engine_cooling_ref_mps, &cfg);
+        assert!(moving.engine_temp < still.engine_temp && still.engine_temp < 100.0);
     }
 }

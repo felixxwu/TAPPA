@@ -709,3 +709,10 @@ fn a_triangle_fills_its_rows_and_nothing_outside_its_corners() {
     assert!(widths.windows(2).all(|w| w[0] < w[1]));
     assert!(out.quads.iter().all(|q| q.rect[0] >= 0.0 && q.rect[0] + q.rect[2] <= 20.0 && q.rect[3] == 1.0));
 }
+
+#[test]
+fn a_texts_shadow_fades_with_it() {
+    let mut out = ui::DrawList::default();
+    out.shadowed_text(&font(), "a", 0.0, 0.0, 1, [1.0, 1.0, 1.0, 0.0]);
+    assert!(out.quads.iter().all(|q| q.color[3] == 0.0));
+}

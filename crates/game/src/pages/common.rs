@@ -1,4 +1,4 @@
-//! Shared page shapes: the house page frame, card-list pages built on it, and how a nav outcome becomes an intent.
+//! Shared page shapes: the house page frame, the card page and the list page, and how a nav outcome becomes an intent.
 
 use ui::layout::{Align, Kind, NodeId};
 use ui::nav::{Nav, Opts, Outcome};
@@ -11,8 +11,10 @@ pub struct Page {
     pub keys: Vec<(NodeId, String)>,
     pub back_key: Option<String>,
     pub carousel: Option<NodeId>,
-    /// A map that pans (the skill tree).
-    pub map: Option<super::skills::MapPage>,
+    /// A list page's focusable rows, which take a tap to select and another to press.
+    pub rows: Vec<NodeId>,
+    /// The rows among them whose value left and right change.
+    pub steps: Vec<NodeId>,
     /// The empty node the host paints a map into (free roam's teleport page).
     pub area: Option<NodeId>,
 }
@@ -28,7 +30,7 @@ pub enum Intent {
 
 impl Page {
     pub fn new(root: NodeId) -> Page {
-        Page { root, keys: vec![], back_key: None, carousel: None, map: None, area: None }
+        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], area: None }
     }
 
     pub fn key(&mut self, id: NodeId, key: &str) {
@@ -160,6 +162,8 @@ pub const CARD_ICONS: [&str; 30] = [
 /// `CardUI.CARD_ICON_INSET`: how far the icon sits in from the art slot's edges.
 /// Godot's card scroll view is a little taller than the cards (room for its scrollbar), so the cards sit this far in.
 const CARD_VIEW_PAD: f32 = 4.0;
+const ART_H: f32 = 124.0;
+const CAR_ART_H: f32 = 170.0;
 const CARD_ICON_INSET: f32 = 0.22;
 /// Godot's card pages span the whole screen width, so the carousel centres on x = 640.
 const SCREEN_W: f32 = 1280.0;
@@ -235,6 +239,21 @@ pub struct Entry {
     pub icon: String,
     /// A catalogue car id shown spinning in 3D in the art slot instead of the icon (`CardUI`'s `car` entry key).
     pub car: String,
+    /// On a list page: what the row does, the heading it sits under and the colour of its value (`extra`).
+    pub row: Row,
+    pub section: String,
+    pub role: Option<Role>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Row {
+    /// Accept sends the key.
+    #[default]
+    Press,
+    /// Left and right send `<key>:-` and `<key>:+`.
+    Step,
+    /// Shown, never under the cursor.
+    Info,
 }
 
 impl Entry {
@@ -268,6 +287,22 @@ impl Entry {
     }
 }
 
+impl Entry {
+    pub fn value(mut self, s: &str, role: Role) -> Entry {
+        self.extra = s.into();
+        self.role = Some(role);
+        self
+    }
+    pub fn kind(mut self, row: Row) -> Entry {
+        self.row = row;
+        self
+    }
+    pub fn section(mut self, s: &str) -> Entry {
+        self.section = s.into();
+        self
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct CardSpec {
     pub title: String,
@@ -279,6 +314,8 @@ pub struct CardSpec {
     pub back_key: Option<String>,
     /// Dim the game behind the page (the pause overlay's backdrop).
     pub backdrop: bool,
+    /// More buttons beside Back.
+    pub actions: Vec<Entry>,
 }
 
 /// `CardUI.card_page` + `card_list`: a titled row of cards, one focusable title button each, with the cursor on `selected`.
@@ -301,18 +338,20 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
             *center = true;
         }
     }
+    let art_h = if spec.entries.iter().any(|e| !e.car.is_empty()) { CAR_ART_H } else { ART_H };
+    let card_h = CARD_H + art_h - ART_H;
     let view = tree.add(Some(f.body), Kind::Control);
-    tree.m(view).min = [0.0, CARD_H + 2.0 * CARD_VIEW_PAD];
+    tree.m(view).min = [0.0, card_h + 2.0 * CARD_VIEW_PAD];
     let row = tree.add(Some(view), Kind::HBox { sep: CARD_STEP - CARD_W });
     tree.m(row).anchors = [0.5, 0.0, 0.5, 0.0];
     let mut buttons = vec![];
     for e in &spec.entries {
         let card = tree.add(Some(row), Kind::Panel);
-        tree.m(card).min = [CARD_W, CARD_H];
+        tree.m(card).min = [CARD_W, card_h];
         tree.m(card).alpha = card_alpha(buttons.len() == spec.selected);
         let col = tree.add(Some(card), Kind::VBox { sep: CARD_COL_SEP });
         let art = tree.add(Some(col), Kind::Control);
-        tree.m(art).min = [0.0, 124.0];
+        tree.m(art).min = [0.0, art_h];
         let kind = if e.car.is_empty() { Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } } } else { Kind::CarPreview { id: e.car.clone() } };
         let icon = tree.add(Some(art), kind);
         tree.m(icon).anchors = [CARD_ICON_INSET, CARD_ICON_INSET * 0.8, 1.0 - CARD_ICON_INSET, 1.0 - CARD_ICON_INSET * 0.8];
@@ -323,11 +362,11 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
         if e.greyed {
             tree.m(b).color = theme::MUTED;
         }
-        for (t, role) in [(&e.desc, Role::Dim), (&e.subtitle, Role::Dim), (&e.extra, if e.dim_extra { Role::Dim } else { Role::Gold })] {
+        for (t, role, wraps) in [(&e.desc, Role::Dim, true), (&e.subtitle, Role::Dim, true), (&e.extra, if e.dim_extra { Role::Dim } else { Role::Gold }, false)] {
             if !t.is_empty() {
                 let l = tree.label(col, t, role);
-                if let Kind::Label { center, .. } = &mut tree.m(l).kind {
-                    *center = true;
+                if let Kind::Label { center, wrap, .. } = &mut tree.m(l).kind {
+                    (*center, *wrap) = (true, wraps);
                 }
             }
         }
@@ -342,11 +381,16 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
         order.push(buttons.clone());
     }
     let mut first = buttons.get(spec.selected.min(buttons.len().saturating_sub(1))).copied();
-    if let Some(label) = &spec.back {
-        let b = back_button(tree, f.actions, label);
-        page.key(b, "back");
-        order.push(vec![b]);
+    let back = spec.back.iter().map(|label| ("back".to_string(), label.clone()));
+    let mut bottom = vec![];
+    for (key, label) in back.chain(spec.actions.iter().map(|a| (a.key.clone(), a.title.clone()))) {
+        let b = back_button(tree, f.actions, &label);
+        page.key(b, &key);
+        bottom.push(b);
         first = first.or(Some(b));
+    }
+    if !bottom.is_empty() {
+        order.push(bottom);
     }
     page.back_key = spec.back_key.clone();
     let has_back = spec.back.is_some() || spec.back_key.is_some();
@@ -377,4 +421,130 @@ pub fn slider_row(tree: &mut Tree, parent: NodeId, name: &str, value: f32, min: 
     tree.m(lo).h_expand = true;
     tree.label(end, ends.1, Role::Dim);
     (s, v)
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ListSpec {
+    pub title: String,
+    pub header: Vec<(String, Role)>,
+    pub rows: Vec<Entry>,
+    pub selected: usize,
+    /// Buttons along the bottom, which never scroll away.
+    pub footer: Vec<Entry>,
+    pub back_key: Option<String>,
+    /// Dim the game behind the page.
+    pub backdrop: bool,
+}
+
+const LIST_W: f32 = 620.0;
+const LIST_MARGIN: f32 = 24.0;
+const ROW_PAD: i32 = 6;
+const ROW_SIDE_PAD: f32 = 18.0;
+
+/// The vertical counterpart of `card_page`: titled, scrolling rows (label left, value right) over a row of footer buttons.
+pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
+    let root = tree.add(None, Kind::Control);
+    tree.full_rect(root);
+    if spec.backdrop {
+        let d = tree.add(Some(root), Kind::ColorRect);
+        tree.full_rect(d);
+        tree.m(d).color = theme::PANEL_DIM;
+    }
+    let col = tree.add(Some(root), Kind::VBox { sep: theme::GAP as f32 });
+    tree.m(col).anchors = [0.5, 0.0, 0.5, 1.0];
+    tree.m(col).offsets = [-LIST_W / 2.0, LIST_MARGIN, LIST_W / 2.0, -LIST_MARGIN];
+    let centre = |tree: &mut Tree, l: NodeId| {
+        if let Kind::Label { center, .. } = &mut tree.m(l).kind {
+            *center = true;
+        }
+    };
+    if !spec.title.is_empty() {
+        let t = tree.title(col, &spec.title);
+        centre(tree, t);
+    }
+    for (text, role) in &spec.header {
+        let l = tree.label(col, text, *role);
+        centre(tree, l);
+    }
+    let scroll = tree.add(Some(col), Kind::Scroll { follow_focus: true, scroll_y: 0.0 });
+    tree.m(scroll).v_expand = true;
+    // Room inside the scrolling area for the rows' drop shadows, which it would otherwise cut off.
+    let s = theme::shadow_offset();
+    let inset = tree.add(Some(scroll), Kind::Margin([s, 0.0, s, s]));
+    let list = tree.add(Some(inset), Kind::VBox { sep: theme::GAP_TIGHT as f32 });
+    let mut page = Page::new(root);
+    let mut buttons: Vec<(usize, NodeId)> = vec![];
+    let mut section = "";
+    for (i, e) in spec.rows.iter().enumerate() {
+        if e.section != section {
+            section = &e.section;
+            tree.label(list, section, Role::Dim);
+        }
+        let panel = tree.add(Some(list), Kind::Panel);
+        tree.m(panel).min[1] = theme::MENU_ROW_H as f32;
+        let padded = |focused| BoxStyle { margin: [ROW_SIDE_PAD, ROW_PAD as f32, ROW_SIDE_PAD, ROW_PAD as f32], ..theme::mark_panel_focused(focused, ROW_PAD) };
+        tree.m(panel).style = Some(padded(false));
+        tree.m(panel).focus_style = Some(padded(true));
+        let column = tree.add(Some(panel), Kind::VBox { sep: 0.0 });
+        let above = tree.add(Some(column), Kind::Control);
+        tree.m(above).v_expand = true;
+        let lines = tree.add(Some(column), Kind::VBox { sep: 2.0 });
+        let below = tree.add(Some(column), Kind::Control);
+        tree.m(below).v_expand = true;
+        let top = tree.add(Some(lines), Kind::HBox { sep: theme::GAP as f32 });
+        let ink = if e.greyed { Role::Muted } else { Role::Ink };
+        let name = tree.label(top, &e.title, ink);
+        tree.m(name).h_expand = true;
+        if !e.extra.is_empty() {
+            let value = if e.row == Row::Step { format!("< {} >", e.extra) } else { e.extra.clone() };
+            tree.label(top, &value, if e.greyed { Role::Muted } else { e.role.unwrap_or(Role::Gold) });
+        }
+        if !e.desc.is_empty() {
+            tree.label(lines, &e.desc, if e.greyed { Role::Muted } else { Role::Dim });
+        }
+        if e.row == Row::Info {
+            continue;
+        }
+        // An unlettered button laid over the whole row takes the cursor and the taps.
+        let b = tree.add(Some(panel), Kind::Button { text: String::new(), disabled: e.greyed, mult: theme::BODY });
+        tree.m(b).style = Some(BoxStyle::EMPTY);
+        tree.m(b).focus_style = Some(BoxStyle::EMPTY);
+        page.key(b, &e.key);
+        page.rows.push(b);
+        if e.row == Row::Step {
+            page.steps.push(b);
+        }
+        if !e.greyed {
+            buttons.push((i, b));
+        }
+    }
+    let mut order: Vec<Vec<NodeId>> = buttons.iter().map(|b| vec![b.1]).collect();
+    let bar = tree.add(Some(col), Kind::HBox { sep: theme::GAP as f32 });
+    tree.m(bar).h_align = Align::Center;
+    let footer: Vec<NodeId> = spec
+        .footer
+        .iter()
+        .map(|e| {
+            let b = back_button(tree, bar, &e.title);
+            page.key(b, &e.key);
+            b
+        })
+        .collect();
+    if !footer.is_empty() {
+        order.push(footer.clone());
+    }
+    let first = buttons.iter().find(|b| b.0 >= spec.selected).or(buttons.last()).map(|b| b.1).or(footer.first().copied());
+    page.back_key = spec.back_key.clone();
+    Nav::attach(tree, root, Opts { first, has_back: spec.back_key.is_some(), no_grab: false, order });
+    page
+}
+
+/// A list longer than the screen, for the navigation check and the UI shot.
+pub fn sample_list() -> ListSpec {
+    let rows = (0..14).map(|i| Entry::new(&format!("row:{i}"), &format!("Part {}", i + 1)).value("£1,800", Role::Gold).desc("Weight, engine drag").section(if i < 3 { "Fitted" } else { "For sale" }));
+    ListSpec { title: "Car parts".into(), header: vec![("Slots 2 of 3".into(), Role::Ink), ("£4,200".into(), Role::Gold)], rows: rows.collect(), footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), backdrop: true, ..Default::default() }
+}
+
+pub fn list_default_build(tree: &mut Tree) -> NodeId {
+    list_page(tree, &sample_list()).root
 }

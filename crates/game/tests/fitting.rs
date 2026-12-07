@@ -29,12 +29,9 @@ fn game() -> Option<Game> {
     let mut g = Game::new(gw, car);
     let parts = json!({
         "boosts": [
-            {"id": "t1", "label": "T1", "blurb": "b", "mass_kg": 0, "slot": "turbo", "icon": "", "level_direction": 1, "scaled_subfields": [], "effect_fields": {"install_turbo": {"turbo_boost_gain": "run_boost_turbo_boost_gain"}}},
-            {"id": "t2", "label": "T2", "blurb": "b", "mass_kg": 0, "slot": "turbo", "icon": "", "level_direction": 1, "scaled_subfields": [], "effect_fields": {"install_turbo": {"turbo_boost_gain": "run_boost_supercharger_boost_gain"}}},
-            {"id": "lw", "label": "LW", "blurb": "b", "mass_kg": 0, "slot": "", "icon": "", "level_direction": -1, "scaled_subfields": [], "effect_fields": {"mass_mult": "run_light_min_mass_frac"}},
-            {"id": "abs", "label": "ABS", "blurb": "b", "mass_kg": 0, "slot": "", "icon": "", "level_direction": 1, "scaled_subfields": [], "effect_fields": {"install_abs": {}}}
+            {"id": "t", "label": "T", "enable": "turbo_enabled", "levelled": {"turbo_boost_gain": "run_boost_turbo_boost_gain"}},
+            {"id": "lw", "label": "LW", "levelled": {"mass_saved": "run_boost_mass_saved"}}
         ],
-        "tires": [],
         "kits": [{"mode": 0, "mass_kg": 0}, {"mode": 1, "mass_kg": 0}]
     });
     g.catalogue.parts = config::Value::from_json(&parts);
@@ -43,70 +40,40 @@ fn game() -> Option<Game> {
     Some(g)
 }
 
-fn own(g: &mut Game, bought: &[&str]) {
+fn drive(g: &mut Game, parts: &[&str]) {
     let id = fitting::car_id(g);
     g.profile.cars.push(json!(id));
     fitting::switch_to(g, &id);
-    for part in bought {
-        fitting::got_part(g, part);
+    for part in parts {
+        g.profile.owned = fitting::with_part(&g.profile.owned, part, 1);
     }
-}
-
-fn on(g: &Game, id: &str) -> bool {
-    g.profile.owned["parts"].as_array().unwrap().iter().any(|p| p["id"] == id && p["on"] == true)
-}
-
-fn index(g: &Game, id: &str) -> usize {
-    g.profile.owned["parts"].as_array().unwrap().iter().position(|p| p["id"] == id).unwrap()
+    fitting::apply(g);
 }
 
 #[test]
-fn a_toggled_part_survives_a_restart() {
+fn bought_parts_survive_a_restart() {
     let (Some(mut a), Some(mut b)) = (game(), game()) else { return };
     let store = Rc::new(MemStore::default());
     let persist = || Persist::new(store.clone(), Rc::new(Offline), CloudConfig::new(false, "linux", false));
     let mut p = persist();
     p.start(&mut a, "");
-    own(&mut a, &["lw", "t1"]);
-    assert!(on(&a, "lw"));
-    let i = index(&a, "lw");
-    fitting::toggle(&mut a, i);
+    let id = fitting::car_id(&a);
+    a.profile.cars = vec![json!(id)];
+    a.profile.money = i64::MAX / 4;
+    assert!(a.buy_part(&id, "t"));
     p.frame(&mut a, 10.0);
     p.frame(&mut a, 12.0);
-
-    let saved: Value = serde_json::from_str(&game::save::Store::get(&*store, "profile.json").unwrap()).unwrap();
-    assert!(saved["settings"]["level_car"]["parts"].as_array().unwrap().iter().any(|p| p["id"] == "lw" && p["on"] == false));
-
     persist().start(&mut b, "");
-    assert!(!on(&b, "lw") && on(&b, "t1"));
+    assert_eq!(b.fitted_parts(&id), vec!["t".to_string()]);
 }
 
 #[test]
-fn a_second_turbo_turns_the_first_off() {
-    let Some(mut g) = game() else { return };
-    own(&mut g, &["t1", "t2"]);
-    assert!(on(&g, "t2") && !on(&g, "t1"), "the last one bought in a slot is the one on");
-    let i = index(&g, "t1");
-    fitting::toggle(&mut g, i);
-    assert!(on(&g, "t1") && !on(&g, "t2"));
-}
-
-#[test]
-fn switching_parts_changes_the_driven_car() {
-    let Some(mut g) = game() else { return };
-    own(&mut g, &["lw", "t1"]);
-    let mass_on = g.car.vehicle.mass;
-    let i = index(&g, "lw");
-    fitting::toggle(&mut g, i);
-    let mass_off = g.car.vehicle.mass;
-    assert!((mass_on - mass_off * g.authored.f64("run_light_min_mass_frac") as f32).abs() < 1e-2 * mass_off.max(1.0));
-    let t = index(&g, "t1");
-    fitting::toggle(&mut g, t);
-    let fielded = fitting::field(&g.catalogue, &g.authored, &g.config, &g.profile.owned).unwrap();
-    assert!(!fielded.cfg.bool("turbo_enabled"));
-    fitting::toggle(&mut g, t);
-    let fielded = fitting::field(&g.catalogue, &g.authored, &g.config, &g.profile.owned).unwrap();
-    assert!(fielded.cfg.bool("turbo_enabled"));
+fn parts_change_the_driven_car() {
+    let (Some(mut bare), Some(mut g)) = (game(), game()) else { return };
+    drive(&mut bare, &[]);
+    drive(&mut g, &["lw", "t"]);
+    assert!(g.car.vehicle.mass < bare.car.vehicle.mass);
+    assert!(g.fitted.bool("turbo_enabled"));
 }
 
 #[test]
@@ -135,4 +102,17 @@ fn fitting_another_engine_gives_the_audio_its_voice() {
     }
     assert!(fitting::apply(&mut g));
     assert_eq!(g.audio.engine.new_voice(&g.fitted).map(|v| v.engine_low_octave_mix), Some(mix));
+}
+
+#[test]
+fn a_supercharger_adds_pull_to_every_car() {
+    let (cat, cfg) = (config::Catalogue::authored(), config::Config::defaults());
+    for car in &cat.cars {
+        let id = car.get("id").and_then(config::Value::as_str).unwrap();
+        let pull = |parts: &[(String, i64)]| {
+            let c = fitting::field(&cat, &cfg, &cfg, &fitting::record(id, parts)).unwrap().cfg;
+            fitting::crank_nm(&c, c.f64("redline_rpm") * 0.999)
+        };
+        assert!(pull(&[("supercharger".to_string(), 1)]) > pull(&[]), "{id}");
+    }
 }

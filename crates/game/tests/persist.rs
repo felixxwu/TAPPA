@@ -56,7 +56,7 @@ fn a_save_without_progress_keeps_the_games_own_starting_state() {
     let Some(mut g) = game() else { return };
     g.profile.money = 77;
     let store = Rc::new(MemStore::default());
-    store.set("profile.json", &json!({"schema_version": 8, "settings": {"fps": 30}, "future_key": 1}).to_string()).unwrap();
+    store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": {"fps": 30}, "future_key": 1}).to_string()).unwrap();
     let mut p = persist(&store);
     p.start(&mut g, "");
     p.frame(&mut g, 5.0);
@@ -113,7 +113,7 @@ fn a_missing_or_invalid_pose_leaves_the_car_at_the_normal_spawn() {
         if let Some(v) = pose {
             settings["level_pose"] = v;
         }
-        store.set("profile.json", &json!({"schema_version": 8, "settings": settings}).to_string()).unwrap();
+        store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": settings}).to_string()).unwrap();
         let q = persist(&store);
         assert_eq!(q.saved_car(), None);
         let mut q = q;
@@ -129,9 +129,9 @@ fn a_fresh_profile_starts_in_the_default_car_and_a_saved_one_in_its_own() {
     let known = |id: &str| id == "starter" || id == "saved";
     assert_eq!(persist(&store).starting_car(known, "starter").as_deref(), Some("starter"));
     assert_eq!(persist(&store).starting_car(known, "gone"), None);
-    store.set("profile.json", &json!({"schema_version": 8, "settings": {"level_car": {"model_id": "saved"}}}).to_string()).unwrap();
+    store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": {"level_car": {"model_id": "saved"}}}).to_string()).unwrap();
     assert_eq!(persist(&store).starting_car(known, "starter").as_deref(), Some("saved"));
-    store.set("profile.json", &json!({"schema_version": 8, "settings": {"level_car": {"model_id": "removed"}}}).to_string()).unwrap();
+    store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": {"level_car": {"model_id": "removed"}}}).to_string()).unwrap();
     assert_eq!(persist(&store).starting_car(known, "starter").as_deref(), Some("starter"));
 }
 
@@ -193,7 +193,7 @@ fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
     let mut p = persist(&store);
     p.start(&mut a, "");
     a.set_rally("Pen Rhiw");
-    for k in ["run_stats", "run_perks", "run_part_levels"] {
+    for k in ["run_stats", "run_xp", "garage"] {
         a.profile.set_setting(k, serde_json::json!({"x": 1}), 0.0);
     }
     p.frame(&mut a, 10.0);
@@ -204,7 +204,7 @@ fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
     let _ = p.new_game(&mut a);
     assert_eq!(a.trace_state.rally, "");
     let saved: Value = serde_json::from_str(&store.get("profile.json").unwrap()).unwrap();
-    for k in ["level_rally", "run_stats", "run_perks", "run_part_levels"] {
+    for k in ["level_rally", "run_stats", "run_xp", "garage"] {
         assert!(saved["settings"].get(k).is_none(), "{k}");
     }
 }

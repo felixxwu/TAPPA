@@ -192,7 +192,11 @@ pub fn damage_config_from_json(c: &Value) -> DamageConfig {
         overheat_temp_threshold_c: num(c, "overheat_temp_threshold_c"),
         engine_temp_max_c: num(c, "engine_temp_max_c"),
         engine_heat_c_per_s: num(c, "engine_heat_c_per_s"),
+        // The recorded car setups predate the next keys read this way; fitting a car then supplies them.
+        engine_heat_nitrous_c_per_s: c["engine_heat_nitrous_c_per_s"].as_f64().unwrap_or(0.0),
         engine_cooling_retain_per_s: num(c, "engine_cooling_retain_per_s"),
+        engine_cooling_still_share: c["engine_cooling_still_share"].as_f64().unwrap_or(1.0),
+        engine_cooling_ref_mps: c["engine_cooling_ref_mps"].as_f64().unwrap_or(1.0),
         overheat_hp_drain_per_s: num(c, "overheat_hp_drain_per_s"),
         damage_regen_hp_per_s: num(c, "damage_regen_hp_per_s"),
         damage_misfire_health_threshold: num(c, "damage_misfire_health_threshold"),
@@ -824,7 +828,10 @@ impl Car {
         self.damage.regen(step, &self.dcfg);
         if self.damage.thermal {
             let red = self.tuning.redline_rpm.max(1.0);
-            self.damage.thermal_step(step, self.drivetrain.engine.rpm() / red, &self.dcfg);
+            if self.drivetrain.engine.nitrous_delivering {
+                self.damage.engine_temp += self.dcfg.engine_heat_nitrous_c_per_s * step;
+            }
+            self.damage.thermal_step(step, self.drivetrain.engine.rpm() / red, self.vehicle.linear_velocity.length() as f64, &self.dcfg);
         }
         self.vehicle.sync(gw);
         self.update_wheel_roll();

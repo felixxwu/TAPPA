@@ -67,26 +67,6 @@ struct Drag {
     moved: bool,
 }
 
-/// How fast the skill tree map catches up with the cursor (per second, exponential).
-const PAN_FOLLOW: f32 = 12.0;
-
-/// The skill tree map's pan: where it is (kept over a rebuild after a purchase), whether it follows the cursor, and a drag.
-#[derive(Default)]
-struct Pan {
-    at: Option<[f32; 2]>,
-    /// Glide to the cursor's tile (off while the player has dragged the map away, on again when the cursor moves).
-    follow: bool,
-    /// Jump straight there the next frame (a page just opened).
-    snap: bool,
-    drag: Option<PanDrag>,
-}
-
-struct PanDrag {
-    start: [f32; 2],
-    from: [f32; 2],
-    moved: bool,
-}
-
 pub struct Menus {
     pub tree: Tree,
     pub page: Option<Page>,
@@ -111,14 +91,17 @@ pub struct Menus {
     drag: Option<Drag>,
     scroll: Option<ScrollDrag>,
     pressed: Option<NodeId>,
-    pan: Pan,
+    /// The press landed on a list row that already had the cursor, so releasing there presses it.
+    pressed_again: bool,
+    /// The card the cursor was last on, which a button under the cards acts on.
+    last_card: usize,
 }
 
 impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, remap: Remap::default(), weathers: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pan: Pan::default() };
+        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, remap: Remap::default(), weathers: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
         m.refresh_binds();
         m
     }
@@ -135,7 +118,7 @@ pub fn wipe_body(signed_in: bool) -> String {
 }
 
 fn notice(body: &str) -> ConfirmSpec {
-    ConfirmSpec { title: "Not available yet".into(), body: body.into(), actions: vec![PopupAction::new("OK", "ok")], default_index: 0, back_index: 0 }
+    ConfirmSpec { title: "Not available yet".into(), body: body.into(), stats: Vec::new(), actions: vec![PopupAction::new("OK", "ok")], default_index: 0, back_index: 0 }
 }
 
 impl Menus {
@@ -184,7 +167,7 @@ impl Menus {
             View::Settings => settings::build(&mut self.tree, self.settings.page, &self.model),
             View::Wreck => wreck::build(&mut self.tree),
             View::Run => match &self.run_page {
-                Some(p) => super::run::build(&mut self.tree, p, self.pan.at),
+                Some(p) => super::run::build(&mut self.tree, p),
                 None => pause::build(&mut self.tree, &self.pause_model, &self.pause.return_card),
             },
         };
@@ -195,7 +178,7 @@ impl Menus {
             Nav::update(&mut self.tree, i);
         }
         if let (Some(k), None) = (focus, &self.popup) {
-            if let Some(n) = page.node(k) {
+            if let Some(n) = page.node(k).filter(|&n| nav::is_focusable(&self.tree, n)) {
                 nav::focus_grab(&mut self.tree, n);
             }
         }
@@ -227,12 +210,15 @@ impl Menus {
         if let Some(fx) = self.teleport_press(a) {
             return fx;
         }
+        if let Some(fx) = self.step_press(a) {
+            return fx;
+        }
+        self.note_card();
         let Some(root) = self.top().map(|p| p.root) else { return vec![] };
         let Some(n) = Nav::of(&self.tree, root) else { return vec![] };
         let out = Nav::handle(&mut self.tree, n, a);
         let intent = self.top().map_or(Intent::None, |p| p.intent(out));
         if matches!(out, nav::Outcome::Moved(_)) {
-            self.pan.follow = true;
             if let Some(page) = &self.page {
                 if self.popup.is_none() {
                     self.glide = page.glide_from(&self.tree);
@@ -240,6 +226,26 @@ impl Menus {
             }
         }
         self.run(intent)
+    }
+
+    /// Left and right on a list's step row change its value, and Accept does nothing there; `None` for any other press.
+    fn step_press(&mut self, a: Action) -> Option<Vec<Effect>> {
+        let page = self.top()?;
+        let f = self.tree.focus.filter(|f| page.steps.contains(f))?;
+        let way = match a {
+            Action::Left => "-",
+            Action::Right => "+",
+            Action::Accept => return Some(vec![]),
+            _ => return None,
+        };
+        let key = page.keys.iter().find(|(n, _)| *n == f).map(|(_, k)| format!("{k}:{way}"))?;
+        Some(self.page_key(&key))
+    }
+
+    fn note_card(&mut self) {
+        if let Some(i) = self.page.as_ref().and_then(|p| p.selected_card(&self.tree)) {
+            self.last_card = i;
+        }
     }
 
     fn run(&mut self, intent: Intent) -> Vec<Effect> {
@@ -410,6 +416,10 @@ impl Menus {
             self.show(None);
             return vec![];
         }
+        if key == crate::world_systems::run::game::FIT_PARTS {
+            let card = self.run_page.as_ref().and_then(|p| p.entries.get(self.last_card)).map_or(String::new(), |e| e.key.clone());
+            return vec![Effect::RunKey(format!("{key}:{card}"))];
+        }
         let key = if key == "back" { self.run_page.as_ref().and_then(|p| p.back_key.clone()).unwrap_or_else(|| "back".into()) } else { key.to_string() };
         vec![Effect::RunKey(key)]
     }
@@ -418,11 +428,12 @@ impl Menus {
     pub fn open_run(&mut self, page: super::run::RunPage) {
         let same = self.view == View::Run && self.is_open() && self.run_page.as_ref().is_some_and(|p| p.id == page.id);
         let keep = if same { self.page.as_ref().and_then(|p| p.selected_card(&self.tree)) } else { None };
-        // A map page keeps its cursor by key and its pan; a new one starts on its opening tile.
-        let keep_key = if same && page.skills.is_some() { self.focused_key() } else { None };
+        // A list keeps its cursor by key and its scroll.
+        let keep_key = if same && page.list { self.focused_key() } else { None };
+        let keep_scroll = if same && page.list { self.scroll_node().map(|n| n.1) } else { None };
         if !same {
-            self.pan = Pan { follow: true, snap: true, ..Pan::default() };
             self.teleport = None;
+            self.last_card = page.selected;
         }
         self.pause.armed = true;
         self.pause.open = true;
@@ -438,6 +449,18 @@ impl Menus {
         }
         self.view = View::Run;
         self.show(keep_key.as_deref());
+        if let (Some(y), Some((n, _))) = (keep_scroll, self.scroll_node()) {
+            self.set_scroll(n, y);
+        }
+    }
+
+    /// The top page's scroll list and how far down it is.
+    fn scroll_node(&self) -> Option<(NodeId, f32)> {
+        let root = self.top()?.root;
+        self.tree.descendants(root).into_iter().find_map(|i| match self.tree.n(i).kind {
+            Kind::Scroll { scroll_y, .. } => Some((i, scroll_y)),
+            _ => None,
+        })
     }
 
     /// The stage-cleared picture to paint, when that screen is up.
@@ -715,18 +738,11 @@ impl Menus {
         self.scroll = None;
         self.glide = None;
         self.pressed = None;
-        self.pan.drag = None;
+        self.note_card();
         if let Some(v) = self.teleport.as_mut().filter(|_| self.popup.is_none()) {
             let r = self.tree.n(v.area).rect;
             if r.contains(p) {
                 v.drag = Some((p, v.centre, false));
-                return vec![];
-            }
-        }
-        if let (None, Some(map)) = (&self.popup, self.page.as_ref().and_then(|pg| pg.map.as_ref())) {
-            if self.tree.n(map.view).rect.contains(p) {
-                self.pan.drag = Some(PanDrag { start: p, from: map.pan(&self.tree), moved: false });
-                self.pressed = self.hit(p).filter(|&n| map.tile(n).is_some());
                 return vec![];
             }
         }
@@ -742,6 +758,7 @@ impl Menus {
             self.scroll = self.scroll_at(p);
         }
         let Some(n) = hit else { return vec![] };
+        self.pressed_again = self.tree.focus == Some(n);
         self.tree.focus = Some(n);
         self.tree.editing = false;
         self.pressed = Some(n);
@@ -767,13 +784,6 @@ impl Menus {
         if let Some(v) = self.teleport.as_mut().filter(|_| self.popup.is_none()) {
             let r = self.tree.n(v.area).rect;
             v.wheel(r, -dy.signum());
-            return;
-        }
-        if let Some(map) = self.page.as_ref().and_then(|pg| pg.map.as_ref()).filter(|_| self.popup.is_none()) {
-            let at = map.pan(&self.tree);
-            let to = map.clamp(self.tree.n(map.view).rect, [at[0], at[1] - dy.signum() * WHEEL_STEP]);
-            map.set_pan(&mut self.tree, to);
-            self.pan = Pan { at: Some(to), follow: false, ..std::mem::take(&mut self.pan) };
             return;
         }
         let Some(root) = self.top().map(|p| p.root) else { return };
@@ -805,18 +815,6 @@ impl Menus {
                 }
                 return vec![];
             }
-        }
-        if let (Some(d), Some(map)) = (&mut self.pan.drag, self.page.as_ref().and_then(|pg| pg.map.as_ref())) {
-            let delta = [p[0] - d.start[0], p[1] - d.start[1]];
-            if d.moved || delta[0].hypot(delta[1]) > SCROLL_DRAG_THRESHOLD {
-                d.moved = true;
-                self.pressed = None;
-                self.pan.follow = false;
-                let to = map.clamp(self.tree.n(map.view).rect, [d.from[0] + delta[0], d.from[1] + delta[1]]);
-                map.set_pan(&mut self.tree, to);
-                self.pan.at = Some(to);
-            }
-            return vec![];
         }
         if let (Some(d), Some(page)) = (&mut self.drag, &self.page) {
             let dx = p[0] - d.start[0];
@@ -858,16 +856,6 @@ impl Menus {
                 return vec![];
             }
         }
-        if let Some(d) = self.pan.drag.take() {
-            let Some(n) = self.pressed.take().filter(|&n| !d.moved && self.hit(p) == Some(n)) else { return vec![] };
-            // A tap on the tile under the cursor buys it; on another tile it moves the cursor there.
-            if self.tree.focus == Some(n) {
-                return self.press(Action::Accept);
-            }
-            self.tree.focus = Some(n);
-            self.pan.follow = true;
-            return vec![];
-        }
         if let Some(d) = self.drag.take() {
             let Some(page) = &self.page else { return vec![] };
             let selected = page.selected_card(&self.tree);
@@ -888,30 +876,24 @@ impl Menus {
         self.scroll = None;
         let Some(n) = self.pressed.take() else { return vec![] };
         if self.hit(p) == Some(n) && matches!(self.tree.n(n).kind, Kind::Button { .. } | Kind::TextField { .. }) {
+            let page = self.top();
+            if page.is_some_and(|pg| pg.rows.contains(&n)) && !self.pressed_again {
+                return vec![];
+            }
+            // A finger has no left and right, so a second tap steps a value up.
+            if page.is_some_and(|pg| pg.steps.contains(&n)) {
+                return self.step_press(Action::Right).unwrap_or_default();
+            }
             return self.press(Action::Accept);
         }
         vec![]
     }
 
-    /// Steps the card row's slide, and the skill tree map's pan towards the cursor.
+    /// Steps the card row's slide, and the teleport map.
     pub fn glide_tick(&mut self, dt: f32) {
         if let Some(v) = self.teleport.as_mut() {
             let r = self.tree.n(v.area).rect;
             v.tick(r, dt);
-            return;
-        }
-        if let Some(map) = self.page.as_ref().and_then(|pg| pg.map.as_ref()) {
-            map.show_info(&mut self.tree);
-            let target = self.tree.focus.filter(|&f| map.tile(f).is_some()).and_then(|f| map.pan_to(&self.tree, f));
-            if let (Some(to), true, None) = (target, self.pan.follow, &self.pan.drag) {
-                let at = if std::mem::take(&mut self.pan.snap) { to } else {
-                    let now = map.pan(&self.tree);
-                    let k = 1.0 - (-PAN_FOLLOW * dt).exp();
-                    [now[0] + (to[0] - now[0]) * k, now[1] + (to[1] - now[1]) * k]
-                };
-                map.set_pan(&mut self.tree, at);
-                self.pan.at = Some(at);
-            }
             return;
         }
         if let (None, None, Some(page)) = (&self.glide, &self.drag, &self.page) {

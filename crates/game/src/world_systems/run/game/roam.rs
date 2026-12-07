@@ -1,12 +1,13 @@
 //! Free roam: the main menu's sandbox. The player drives anywhere with no stage, and its pause menu swaps to any
-//! catalogue car, fits any upgrade at any level or any car's engine and teleports to any spot on the map. The car takes no damage and its
+//! catalogue car, sets every system to any level, fits any part, fits any car's engine and teleports to any spot on the map. The car takes no damage and its
 //! nitrous (fitted at the start) never runs out. Nothing in it pays money or XP.
 
-use super::{Entry, RunPage, Screen};
+use super::{Entry, Row, RunPage, Screen};
 use crate::fitting;
 use crate::pages::pause::PauseModel;
 use crate::Game;
 use serde_json::{json, Value};
+use ui::theme::Role;
 
 /// The pause menu's free-roam rows; each is also the key its press sends to `Game::run_key`.
 pub const CHANGE_CAR: &str = "Change car";
@@ -17,7 +18,6 @@ pub const LEAVE: &str = "Leave free roam";
 const CLEAR: &str = "clear";
 /// The Upgrades page's engine rows: `engine:<car id>` fits that car's engine.
 const ENGINE: &str = "engine:";
-/// The part free roam fits on every car it starts, so its endless tank is there to use.
 
 /// A teleport map press: `tp:<x>:<z>` in metres.
 pub fn teleport_key(at: [f32; 2]) -> String {
@@ -68,7 +68,7 @@ impl Game {
         }
     }
 
-    /// The car bare but for nitrous, mended.
+    /// The car bare, mended.
     fn roam_fresh_car(&mut self) {
         self.run_strip_parts();
         self.respawn_mend();
@@ -130,9 +130,9 @@ impl Game {
                 }
             }
             (Screen::RoamParts, k) => {
-                if let Some(id) = k.strip_prefix("part:") {
-                    let id = id.to_string();
-                    self.roam_cycle_part(&id);
+                if let Some((id, way)) = k.strip_prefix("part:").and_then(|k| k.rsplit_once(':')) {
+                    let (id, up) = (id.to_string(), way == "+");
+                    self.roam_step_part(&id, up);
                     self.run_bump();
                 }
             }
@@ -145,13 +145,6 @@ impl Game {
             }
             _ => {}
         }
-    }
-
-    /// Part `id`'s state on the car: `None` off, else its level from 0 (0 for parts without levels).
-    fn roam_part(&self, id: &str) -> Option<i64> {
-        let parts = self.profile.owned["parts"].as_array()?;
-        let p = parts.iter().find(|p| p["id"] == id && p["on"].as_bool().unwrap_or(true))?;
-        Some(p["level"].as_f64().unwrap_or(0.0) as i64)
     }
 
     /// Every engine the driven car can swap to, one per engine, as (the first car with it, the engine's catalogue row).
@@ -170,49 +163,33 @@ impl Game {
         out
     }
 
-    fn has_levels(id: &str) -> bool {
-        !id.starts_with("tire:") && !id.starts_with("drivetrain:")
+    /// The levels part `id` steps through: a system is always there (1 to the top), a part or conversion is off or on.
+    fn roam_levels(&self, id: &str) -> std::ops::RangeInclusive<i64> {
+        if fitting::is_system(&self.catalogue, id) {
+            1..=fitting::max_level(&self.catalogue, id, self.level_max())
+        } else {
+            0..=1
+        }
     }
 
-    /// One press: off → level 1 → … → the top level → off; a tyre or drive kit goes on (taking its slot from another) or off.
-    fn roam_cycle_part(&mut self, id: &str) {
-        if !fitting::parts_for(&self.catalogue, &fitting::car_id(self)).iter().any(|p| p["id"] == id) {
+    fn roam_parts(&self) -> Vec<String> {
+        fitting::systems(&self.catalogue).into_iter().chain(fitting::shop_parts(&self.catalogue, &fitting::car_id(self))).collect()
+    }
+
+    fn roam_level(&self, id: &str) -> i64 {
+        fitting::level_on(&self.profile.owned, id).unwrap_or(*self.roam_levels(id).start())
+    }
+
+    /// One step up or down, wrapping at the ends.
+    fn roam_step_part(&mut self, id: &str, up: bool) {
+        if !self.roam_parts().iter().any(|p| p == id) {
             return;
         }
-        let top = self.level_max().max(1) - 1;
-        let next = match self.roam_part(id) {
-            None => Some(0),
-            Some(l) if Self::has_levels(id) && l < top => Some(l + 1),
-            Some(_) => None,
-        };
-        let parts = self.profile.owned["parts"].as_array().cloned().unwrap_or_default();
-        let at = parts.iter().position(|p| p["id"] == id);
-        match (next, at) {
-            (None, Some(i)) => {
-                let mut parts = parts;
-                parts.remove(i);
-                self.profile.owned["parts"] = Value::Array(parts);
-                fitting::apply(self);
-            }
-            (Some(level), Some(i)) if parts[i]["on"].as_bool().unwrap_or(true) => {
-                self.profile.owned["parts"][i]["level"] = json!(level as f64);
-                fitting::apply(self);
-            }
-            (Some(level), at) => {
-                if let Some(i) = at {
-                    let mut parts = parts;
-                    parts.remove(i);
-                    self.profile.owned["parts"] = Value::Array(parts);
-                }
-                // Joins switched on, which switches off whatever shared its slot (another tyre, another drive kit).
-                fitting::got_part(self, id);
-                if let Some(p) = self.profile.owned["parts"].as_array_mut().and_then(|a| a.iter_mut().find(|p| p["id"] == id)) {
-                    p["level"] = json!(level as f64);
-                }
-                fitting::apply(self);
-            }
-            (None, None) => {}
-        }
+        let (range, now) = (self.roam_levels(id), self.roam_level(id));
+        let (lo, hi) = (*range.start(), *range.end());
+        let next = if up { if now >= hi { lo } else { now + 1 } } else if now <= lo { hi } else { now - 1 };
+        self.profile.owned = if next == 0 { fitting::without_part(&self.profile.owned, id) } else { fitting::with_part(&self.profile.owned, id, next) };
+        fitting::apply(self);
     }
 
     /// The free-roam screens' models; `None` while driving.
@@ -223,12 +200,12 @@ impl Game {
                 page.title = "Change car".into();
                 page.header = vec!["Any car, for free roam only".into()];
                 let mut cars = self.catalogue_ids();
-                cars.sort_by_key(|id| (self.car_class(id), self.car_price(id)));
+                cars.sort_by_key(|id| self.car_price(id));
                 let now = fitting::car_id(self);
                 page.entries = cars
                     .iter()
                     .map(|id| {
-                        let mut e = Entry::new(&format!("car:{id}"), &self.car_name(id)).sub(&format!("Class {}", self.car_class(id))).car(id);
+                        let mut e = Entry::new(&format!("car:{id}"), &self.car_name(id)).car(id);
                         if *id == now {
                             e.extra = "Driving".into();
                         }
@@ -239,38 +216,32 @@ impl Game {
             }
             Screen::RoamParts => {
                 page.title = "Upgrades".into();
-                page.header = vec!["Press to step a part's level; past the top it comes off".into()];
-                let top = self.level_max().max(1);
-                page.entries = fitting::parts_for(&self.catalogue, &fitting::car_id(self))
+                page.header = vec!["Sandbox: any part, any level".into()];
+                page.list = true;
+                page.entries = self
+                    .roam_parts()
                     .iter()
-                    .filter_map(|p| p["id"].as_str())
                     .map(|id| {
-                        let (label, _) = fitting::part_label(&self.catalogue, id);
-                        // What the part gives at the level the next press puts it on (or the one it is on, at the top).
-                        let level = match self.roam_part(id) {
-                            Some(l) if Self::has_levels(id) && l + 1 < top => l + 1,
-                            Some(l) => l,
-                            None => 0,
+                        let (label, blurb) = fitting::part_label(&self.catalogue, id);
+                        let level = self.roam_level(id);
+                        let value = match level {
+                            0 => "Off".to_string(),
+                            _ if !fitting::is_system(&self.catalogue, id) => "On".to_string(),
+                            l => format!("Level {l}"),
                         };
-                        let owned = &self.profile.owned;
-                        let gives = self.part_change(id, &fitting::without_part(owned, id), &fitting::with_part(owned, id, level as f64, level + 1));
-                        let mut e = Entry::new(&format!("part:{id}"), &label).icon(&fitting::part_icon(&self.catalogue, id)).desc(&gives);
-                        e.extra = match self.roam_part(id) {
-                            None => "Off".into(),
-                            Some(_) if !Self::has_levels(id) => "On".into(),
-                            Some(l) => format!("Level {} of {top}", l + 1),
-                        };
-                        e
+                        Entry::new(&format!("part:{id}"), &label).desc(&blurb).value(&value, if level == 0 { Role::Dim } else { Role::Gold }).kind(Row::Step)
                     })
                     .chain(self.roam_engines().into_iter().map(|(car, row)| {
                         let text = |k: &str| row.get(k).and_then(config::Value::as_str).unwrap_or("").to_string();
                         let torque = row.get("peak_torque").and_then(config::Value::as_f64).unwrap_or(0.0);
-                        let mut e = Entry::new(&format!("{ENGINE}{car}"), &format!("{} engine", text("name"))).icon("engine_swap").desc(&format!("From the {}, {} Nm", self.car_name(&car), ui::number::grouped(torque.round() as i64)));
-                        e.extra = if self.profile.owned["engine_from"].as_str() == Some(car.as_str()) { "On".into() } else { "Off".into() };
-                        e
+                        let on = self.profile.owned["engine_from"].as_str() == Some(car.as_str());
+                        Entry::new(&format!("{ENGINE}{car}"), &format!("{} engine", text("name")))
+                            .desc(&format!("From the {}, {} Nm", self.car_name(&car), ui::number::grouped(torque.round() as i64)))
+                            .value(if on { "On" } else { "Off" }, if on { Role::Gold } else { Role::Dim })
                     }))
-                    .chain(std::iter::once(Entry::new(CLEAR, "Take all off").icon("reset_road")))
+                    .chain(std::iter::once(Entry::new(CLEAR, "Take all off")))
                     .collect();
+                page.footer = vec![Entry::new("back", "Back")];
             }
             Screen::RoamMap => {
                 page.title = "Teleport".into();

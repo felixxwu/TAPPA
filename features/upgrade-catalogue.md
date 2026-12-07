@@ -1,5 +1,7 @@
 # The effects funnel (`UpgradeLibrary`)
 
+> **Rust game:** upgrades are `crates/game/src/fitting.rs` over `config/catalogue/parts.json`; see [rally-runs.md](rally-runs.md). Below is the Godot reference.
+
 **Source:** `scripts/upgrade_library.gd` (`class_name UpgradeLibrary`)
 
 **Tests:** `tests/headless/test_upgrade_library.gd`

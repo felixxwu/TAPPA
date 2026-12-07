@@ -1,6 +1,7 @@
 //! The modal popup (`ConfirmPopup`): a title, a body, and a row of buttons; one at a time, Back picks the back action.
 
 use super::common::Page;
+use crate::world_systems::run::compare::Stat;
 use ui::layout::{Align, Kind};
 use ui::nav::{Nav, Opts};
 use ui::theme::{self, Role};
@@ -23,6 +24,8 @@ impl Action {
 pub struct ConfirmSpec {
     pub title: String,
     pub body: String,
+    /// A before and after table under the body; empty for a plain question.
+    pub stats: Vec<Stat>,
     pub actions: Vec<Action>,
     pub default_index: usize,
     /// The action Back triggers; a negative or out-of-range index means the first one.
@@ -31,6 +34,7 @@ pub struct ConfirmSpec {
 
 pub const PANEL_WIDTH: f32 = 280.0 * theme::UI_SCALE;
 const POPUP_PAD: f32 = 20.0;
+const VALUE_W: f32 = 90.0;
 
 /// Opens the popup unless a modal is already up; `None` means refused.
 pub fn open(tree: &mut Tree, spec: &ConfirmSpec, allow_stack: bool) -> Option<Page> {
@@ -53,10 +57,30 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
     let v = tree.add(Some(panel), Kind::VBox { sep: theme::GAP as f32 });
     tree.m(v).min[0] = PANEL_WIDTH;
     tree.title(v, &spec.title);
-    let body = tree.label(v, &spec.body, Role::Ink);
-    if let Kind::Label { wrap, center, .. } = &mut tree.m(body).kind {
-        *wrap = true;
-        *center = true;
+    if !spec.body.is_empty() {
+        let body = tree.label(v, &spec.body, Role::Ink);
+        if let Kind::Label { wrap, center, .. } = &mut tree.m(body).kind {
+            *wrap = true;
+            *center = true;
+        }
+    }
+    if !spec.stats.is_empty() {
+        let table = tree.add(Some(v), Kind::VBox { sep: 2.0 });
+        for s in &spec.stats {
+            let line = tree.add(Some(table), Kind::HBox { sep: theme::GAP as f32 });
+            let name = tree.label(line, &s.name, Role::Dim);
+            tree.m(name).h_expand = true;
+            let before = tree.label(line, &s.before, Role::Ink);
+            tree.m(before).min[0] = VALUE_W;
+            let role = match s.better {
+                Some(true) => Role::Green,
+                Some(false) => Role::Red,
+                None => Role::Dim,
+            };
+            tree.label(line, "->", Role::Dim);
+            let after = tree.label(line, &s.after, role);
+            tree.m(after).min[0] = VALUE_W;
+        }
     }
     let row = tree.add(Some(v), Kind::HBox { sep: theme::GAP as f32 });
     tree.m(row).h_align = Align::Center;
@@ -94,7 +118,7 @@ pub fn wipe_progress(body: &str) -> ConfirmSpec {
     ConfirmSpec {
         title: "Wipe all progress?".into(),
         body: body.into(),
-        actions: vec![Action::new("Cancel", "cancel"), Action::new("Wipe everything", "wipe")],
+        stats: Vec::new(),        actions: vec![Action::new("Cancel", "cancel"), Action::new("Wipe everything", "wipe")],
         default_index: 0,
         back_index: 0,
     }

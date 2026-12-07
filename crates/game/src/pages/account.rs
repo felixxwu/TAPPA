@@ -45,7 +45,7 @@ pub fn wipe_failed() -> ConfirmSpec {
     ConfirmSpec {
         title: "Cloud save not cleared".into(),
         body: "Wiped on this device, but the cloud copy could not be cleared, so it may come back.".into(),
-        actions: vec![Action::new("OK", "wipe_failed")],
+        stats: Vec::new(),        actions: vec![Action::new("OK", "wipe_failed")],
         default_index: 0,
         back_index: 0,
     }
@@ -55,7 +55,7 @@ pub fn delete_confirm() -> ConfirmSpec {
     ConfirmSpec {
         title: "Delete account?".into(),
         body: "This removes your cloud save and sign-in for good. We will email you a code to confirm.".into(),
-        actions: vec![Action::new("Cancel", "delete_no"), Action::new("Delete", "delete_yes")],
+        stats: Vec::new(),        actions: vec![Action::new("Cancel", "delete_no"), Action::new("Delete", "delete_yes")],
         default_index: 0,
         back_index: 0,
     }

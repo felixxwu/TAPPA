@@ -14,8 +14,8 @@ A playtester asked "what's the money for? Upgrades?" Today money only buys cars 
 ## 1. Runs: race an opponent, win their car
 
 - A run is **6 stages** (`run_stages`, today 8) against **one opponent car**.
-- Before a run the player picks from **2–3 offered opponents**. Each opponent card shows the car's base stats (hp, weight, layout) so the player can judge the challenge.
-- **Gated by player level.** The existing XP level (`levels.rs`, `Game::add_xp`, profile `run_xp`) decides which cars can be offered: each car gets an unlock level. At level 1 (a new player) only the first opponent (e.g. the Twingo) is open, so the start is natural: the starter car (the Acty) against one rival. Higher levels open faster cars; the offer still lets the player choose a harder car than the easiest open one, but not anything beyond their level.
+- Before a run the player picks an opponent from **every car unlocked at their level**. Each opponent card shows the car's base stats (hp, weight, layout) so the player can judge the challenge.
+- **Gated by player level.** The existing XP level (`levels.rs`, `Game::add_xp`, profile `run_xp`) decides which cars can be offered: each car's `level` in `cars.json` is its unlock level. At level 1 (a new player) only the Twingo is open (its `level` goes from 2 to 1), so the start is natural: the starter car (the Acty) against one rival. Higher levels open faster cars; any open one can be chosen.
 - **Win** = the same rule as today: beat the target time on every stage, with the run's retries (`run_retries`, `Run::retry`). Winning adds the opponent's car to the garage (reusing the gift screen, `pages/gift.rs`, `Screen::Gift`).
 - **Replays allowed:** an opponent can be raced again after winning their car (for money and XP) or retried straight after a loss.
 - **Opponents are always stock.**
@@ -65,12 +65,12 @@ A drivetrain conversion (the existing `kits` in `config/catalogue/parts.json`, e
   |---|---|
   | Turbo | Turbo lag (already simulated: `turbo_*` in `crates/config/src/car.rs`, `features/forced-induction.md`) |
   | Supercharger | Weight + engine drag |
-  | Nitrous | Limited use, slow recharge |
+  | Nitrous | Limited use: one tank per stage, no recharge |
   | Lightweight panels | Lower max HP |
   | Aero kit | Drag (lower top speed) |
   | Drivetrain conversion | The kit's added weight (as today) |
 
-- **3 slots per car.** Any mix of types, but **at most one of each type** (no double turbo).
+- **3 slots per car.** Any mix of types, but **at most one of each type** (no double turbo). A turbo and a supercharger together are allowed, using two slots.
 - **Per-car inventory.** Parts bought for a car belong to that car. The player can swap freely between parts already bought for that car (fit/unfit at no cost), but can't move a part to another car. A newly won car starts with no parts.
 - **Prices depend on the car**: faster or dearer cars' parts cost more, in step with the pay growing per opponent, so late-game numbers are bigger.
 - Parts carry no level outside a run: a fitted part enters each run at level 1.
@@ -82,7 +82,7 @@ A drivetrain conversion (the existing `kits` in `config/catalogue/parts.json`, e
 
 ## 5. Showing it
 
-- **Opponent pick page** (replaces `Screen::Classes` and `Screen::Cars`): 2–3 opponent cards with the car's 3D preview, hp, weight, layout and what a stage pays; then choose which owned car to drive. Keyboard + gamepad navigation as every card page (`card_page`, `features/menu-navigation.md`) with a nav test.
+- **Opponent pick page** (replaces `Screen::Classes` and `Screen::Cars`): a card per unlocked opponent with the car's 3D preview, hp, weight, layout and what a stage pays; then choose which owned car to drive. Keyboard + gamepad navigation as every card page (`card_page`, `features/menu-navigation.md`) with a nav test.
 - **Garage / parts page** (replaces the car shop): pick an owned car, see its 3 slots, buy parts for it, fit or remove parts it owns. Same navigation rule.
 - **Draft cards**: "Engine: level 1 → 2, +18 hp".
 
@@ -173,11 +173,12 @@ Keep: stages, routes, target/racing line, ghost rendering, retries, damage, coin
 
 1. **Skill tree:** deleted (section 6). Player level only unlocks opponents.
 2. **Stage difficulty:** one shared effort table `run_effort` (6 values) for every opponent, applied to the opponent's stock car as the ghost, a perfect driver at that share of grip and power, times `run_effort_scale` as now. Rebuild `crates/bake/examples/run_balance.rs` to check the starter car with typical picks just beats the first opponent, and that every open opponent is beatable by a car the player could own at that level.
-3. **Levels are plain percentages** of the car's own figure (e.g. +10% power per engine level), not gap-closing. `crates/game/src/convergence.rs` goes. Keeping runs winnable is the job of the opponent offer and the effort table.
-4. **Unlock levels are authored per car** (a new `unlock_level` in `config/catalogue/cars.json`).
+3. **Levels are plain percentages** of the car's own figure (e.g. +10% power per engine level), not gap-closing. `crates/game/src/convergence.rs` goes. Keeping runs winnable is the job of the level gating and the effort table.
+4. **Unlock levels are authored per car** (the existing `level` in `config/catalogue/cars.json`; the Twingo becomes 1).
 5. **The existing car `price`** is the per-car scale for opponent pay and part prices (no longer a shop price). The Acty stays at 0; give it a floor so its parts aren't free.
 6. **Drivetrain conversions stay, as a shop part** (section 3). **Tyre types are deleted** (section 6).
 7. **Free roam's Upgrades page stays** as a sandbox, updated to the new parts and systems: any part fitted, any system or part at any level.
+8. **Stage weather** (`run_stage_weather`): `dry,dry,storm,fog,storm,snow`. Stage lengths unchanged.
 
 ## Tests (logic only, per CLAUDE.md: no pinned values, synthetic catalogue)
 
@@ -201,8 +202,8 @@ Keep: stages, routes, target/racing line, ghost rendering, retries, damage, coin
 ## Sequencing
 
 0. The shared list page (section 5c), with its tests. Nothing else in this spec uses a vertical list until it lands.
-1. Opponent runs on today's cards: opponent pick page, opponent ghost, 6 stages, win-a-car, level gating, delete classes and the skill tree. Playable on its own.
+1. Save version bump (section 4). Opponent runs on today's cards: opponent pick page, opponent ghost, 6 stages, win-a-car, level gating, delete classes and the skill tree. Playable on its own.
 2. Levelled systems and parts in the draft (section 2), delete the old pool.
 3. Per-car parts shop, 3 slots, prices (section 3).
-4. Save version bump (section 4), pay scale, balance report retune.
+4. Pay scale, balance report retune.
 5. Tests, docs (`features/rally-runs.md`, `features/upgrade-catalogue.md`).

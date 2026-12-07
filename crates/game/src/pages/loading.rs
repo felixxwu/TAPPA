@@ -10,7 +10,7 @@ pub const TIP_CYCLE_S: f32 = 7.0;
 pub const DOT_STEP_S: f32 = 0.4;
 pub const MAX_DOTS: usize = 3;
 
-pub const TIPS: [&str; 30] = [
+pub const TIPS: [&str; 29] = [
     "Free roam lets you drive any car with any upgrade, anywhere. It pays nothing.",
     "In free roam, pause and pick Teleport to jump anywhere on the map. The right stick zooms.",
     "A rally run is a chain of timed stages: beat the target time on each to go on.",
@@ -25,14 +25,13 @@ pub const TIPS: [&str; 30] = [
     "Later stages are longer, pay more and bring worse weather.",
     "Repair is always on offer after a stage: it fixes all the damage.",
     "Press R to go back to the last checkpoint you passed.",
-    "Buying a car in a higher class opens that class, and its stages pay more.",
-    "Cars are bought in the car shop with money earned from stages.",
-    "Every pound a stage pays is also XP. Level up to earn skill points.",
-    "Spend skill points in the skill tree on perks and stronger upgrade cards.",
-    "A card's level in the skill tree is the level it starts at in every run.",
-    "Taking the same upgrade card twice makes it stronger.",
+    "Beat every stage and the car you raced is yours.",
+    "Money buys parts. Each car has room for three, and keeps what you buy for it.",
+    "Every pound a stage pays is also XP. Level up to open faster opponents.",
+    "Pick the same upgrade again to take it to the next level, for this run.",
+    "A part's drawback stays the same however far you level it.",
     "All-wheel drive gives the most grip and the least drama.",
-    "Big turbos hit harder but take longer to spool up.",
+    "A turbo hits hard but takes a moment to spool up.",
     "Superchargers deliver full power instantly, with no spool-up lag.",
     "Nitrous boosts power for as long as its tank lasts.",
     "Damage depends on how hard you decelerate, not how fast you were going.",

@@ -14,7 +14,7 @@ pub struct Quad {
 }
 
 /// Side in pixels of one car picture in the preview strip, and how many fit in it.
-pub const PREVIEW_PX: f32 = 120.0;
+pub const PREVIEW_PX: f32 = 240.0;
 pub const PREVIEW_CELLS: usize = 16;
 
 pub struct DrawList {
@@ -53,11 +53,6 @@ impl DrawList {
         self.push(r, [-2.0, scale, from[0], from[1]], [1.0; 4]);
     }
 
-    /// Cell `cell` of the strip given to `UiPass::set_preview`, `PREVIEW_PX` square from its top-left corner at `r`.
-    pub fn preview(&mut self, r: Rect, cell: usize) {
-        self.push(r, [-4.0, cell as f32 * PREVIEW_PX, 0.0, 0.0], [1.0; 4]);
-    }
-
     /// Car `id`'s spinning picture, `k` times its size (nearest pixel), centred on `c`; nothing while it isn't ready.
     pub fn car_preview_big(&mut self, id: &str, c: [f32; 2], k: f32, color: Color) {
         let cell = self.preview_cells.iter().position(|x| x == id).or_else(|| {
@@ -74,15 +69,10 @@ impl DrawList {
 
     /// Car `id`'s spinning picture centred in `r`, or the `car` icon while it is not ready or the strip is full.
     fn car_preview(&mut self, font: &FontMetrics, id: &str, r: Rect, color: Color) {
-        let cell = self.preview_cells.iter().position(|c| c == id).or_else(|| {
-            (self.preview_cells.len() < PREVIEW_CELLS).then(|| {
-                self.preview_cells.push(id.to_string());
-                self.preview_cells.len() - 1
-            })
-        });
-        match cell.filter(|_| self.preview_ready.iter().any(|c| c == id)) {
-            Some(cell) => self.preview(Rect::new((r.x + (r.w - PREVIEW_PX) / 2.0).round(), (r.y + (r.h - PREVIEW_PX) / 2.0).round(), PREVIEW_PX, PREVIEW_PX), cell),
-            None => self.icon(font, "car", r, color),
+        let before = self.quads.len();
+        self.car_preview_big(id, [r.x + r.w / 2.0, r.y + r.h / 2.0], 1.0, [1.0; 4]);
+        if self.quads.len() == before {
+            self.icon(font, "car", r, color);
         }
     }
 
@@ -165,7 +155,9 @@ impl DrawList {
     /// Text with the hard drop shadow behind it.
     pub fn shadowed_text(&mut self, font: &FontMetrics, s: &str, x: f32, y: f32, mult: u32, color: Color) {
         let o = theme::SHADOW_OFFSET as f32;
-        self.text(font, s, x + o, y + o, mult, theme::SHADOW);
+        let mut shadow = theme::SHADOW;
+        shadow[3] *= color[3];
+        self.text(font, s, x + o, y + o, mult, shadow);
         self.text(font, s, x, y, mult, color);
     }
 

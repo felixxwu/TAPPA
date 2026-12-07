@@ -14,6 +14,8 @@ pub struct Roadmap {
     pub done: usize,
     /// Free retries left, for the line under the title.
     pub retries: i64,
+    /// The name of the car being raced.
+    pub opponent: String,
 }
 
 pub const COLS: usize = 3;
@@ -49,7 +51,7 @@ pub fn paint(m: &Roadmap, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     let centred = |out: &mut DrawList, s: &str, y: f32, mult: u32, c: Color| out.shadowed_text(font, s, (mid - font.width(s, mult) * 0.5).round(), y.round(), mult, c);
     let mut y = (area.y + area.h * 0.05).round();
     let current = m.done + 1;
-    centred(out, &format!("Stage {current} of {}", m.stages), y - (1.0 - k) * 30.0, theme::TITLE, fade(theme::GOLD, k));
+    centred(out, &format!("Stage {current} of {} vs {}", m.stages, m.opponent), y - (1.0 - k) * 30.0, theme::TITLE, fade(theme::GOLD, k));
     y += font.height(theme::TITLE) + 6.0;
     let left = m.stages - m.done;
     let sub = format!("{} cleared   {} to go   Retries {}", m.done, left, m.retries);

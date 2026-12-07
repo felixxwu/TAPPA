@@ -1,5 +1,5 @@
 //! The player's level: XP comes in with every stage cleared (as much as the stage paid) and each level needs a little more
-//! than the one before (`run_level_xp_base × run_level_xp_growth^(level - 1)`). Every level gained gives skill points.
+//! than the one before (`run_level_xp_base × run_level_xp_growth^(level - 1)`). The level decides which opponents can be raced.
 
 /// The XP curve.
 #[derive(Clone, Copy, Debug, PartialEq)]

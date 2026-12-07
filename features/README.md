@@ -84,7 +84,7 @@ git history has them.
 | [level-ao.md](level-ao.md) | Fake ambient occlusion in the level view: a ground-darkening map round trees / buildings / log piles, bush-cover vertex shade, and base-darkening on trees, bushes, buildings and log piles |
 | [level-streamer.md](level-streamer.md) | `LevelStreamer` (`scripts/level_streamer.gd`): the level's ground streamed in four levels of detail with collision under the car, under a strict frame budget, on worker threads |
 | [stage-replay.md](stage-replay.md) | The cleared stage replayed on a loop before its results: recording, pose-fed playback through the real car tick, the five-shot director camera |
-| [rally-runs.md](rally-runs.md) | The game mode: menu-only runs of timed stages on random road routes, pay, upgrade draft, convergent upgrades (`convergence.rs`, `run_balance` report), stock car per class, delta HUD |
+| [rally-runs.md](rally-runs.md) | The game mode: menu-only runs of timed stages on random road routes, opponent cars won by beating them, per-car bought parts, upgrade draft, `run_balance` report, delta HUD |
 | [rust-game.md](rust-game.md) | The Phase 5 game crates (`config`, `ui`, `game`): what each owns, how they are tested against Godot |
 | [rust-sim.md](rust-sim.md) | The Phase 4 simulation crates (`gdcompat`, `synth`, `level`, `terrain`, `engine_sim`, `physics`) |
 | [neutral-format.md](neutral-format.md) | The Godot-free data files (`.bake.bin`, `.tapn` textures / scenes / fonts, resource JSON) in one zstd container, and the parity manifest the Rust reader is diffed against |

@@ -43,6 +43,8 @@ features it has, never the numbers (those stay in `scripts/game_config.gd`). Eve
 | `headlights` | field holding the headlight-cone strength (0..1). Omitted ⇒ lights off | `WeatherLibrary.headlight_amount` ← `HeadlightCone.amount` |
 | `foliage_wind` | field holding tree-sway strength. Omitted ⇒ the shared `foliage_wind_strength` | `WindSway.strength` ([trees.md](trees.md)) |
 
+In the Rust game no condition has a `wind` entry (the storm's crosswind was removed), so nothing pushes the car; `Car::wind` still applies one if a row in `config/catalogue/weather.json` gains it.
+
 `look`'s `LOOK_KEYS` are `background_color`, `sun_energy_mult`,
 `fog_density_mult`, `fog_sky_affect`. `sky_panorama` sits beside the `look` block rather
 than in it so the other conditions don't have to author a sky they don't change.

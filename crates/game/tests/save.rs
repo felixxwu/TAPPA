@@ -71,3 +71,10 @@ fn a_new_game_keeps_settings_and_cloud_bookkeeping() {
     assert_eq!(p.doc["cloud_revision"], 4);
     assert!(p.doc["cars"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn a_save_from_an_older_version_starts_a_fresh_profile() {
+    let store = MemStore::default();
+    store.set(KEY, &json!({"schema_version": SCHEMA_VERSION - 1, "next_instance_id": 9}).to_string()).unwrap();
+    assert_eq!(load_or_new(&store, KEY, None)["next_instance_id"], 1);
+}

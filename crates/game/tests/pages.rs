@@ -31,40 +31,25 @@ fn pause_opens_on_resume_and_back_resumes() {
     let nav = N::of(&tree, page.root).unwrap();
     N::update(&mut tree, nav);
     assert_eq!(tree.focus, page.node("Resume"));
-    let o = N::handle(&mut tree, nav, Nav::Right);
+    let o = N::handle(&mut tree, nav, Nav::Down);
     assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node("Reset to road")));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("Reset to road".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("Resume".into()));
 }
 
 #[test]
-fn pause_cards_are_see_through_with_the_unselected_ones_faded() {
+fn the_pause_list_keeps_its_rows_and_the_game_shows_behind_it() {
     let Some(font) = font() else { return };
     let mut tree = Tree::new();
     let page = pause::build(&mut tree, &PauseModel::run(), "Resume");
     tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    let labels: Vec<_> = pause::entries(&PauseModel::run()).iter().map(|e| e.key.clone()).collect();
     for l in ["Resume", "Reset to road", "Photo Mode", "Quit run", "Settings"] {
-        assert!(labels.iter().any(|k| k == l), "{l} card");
+        assert!(page.node(l).is_some(), "{l} row");
     }
-    fn card_of(tree: &Tree, page: &game::pages::common::Page, key: &str) -> usize {
-        let b = page.node(key).unwrap();
-        tree.n(b).parent.and_then(|col| tree.n(col).parent).unwrap()
-    }
-    assert_eq!(tree.n(card_of(&tree, &page, "Resume")).alpha, 1.0);
-    assert!(tree.n(card_of(&tree, &page, "Reset to road")).alpha < 1.0);
     let mut d = ui::DrawList::default();
     ui::paint(&tree, page.root, &font, &mut d);
     let screen = d.quads.iter().filter(|q| q.rect[2] >= 1280.0 && q.rect[3] >= 720.0).count();
     assert_eq!(screen, 1, "only the dim backdrop covers the screen; no opaque panel hides the game");
-    let sel = page.node("Resume").unwrap();
-    let nav = N::of(&tree, page.root).unwrap();
-    N::update(&mut tree, nav);
-    assert_eq!(tree.focus, Some(sel));
-    N::handle(&mut tree, nav, Nav::Right);
-    page.sync_carousel(&mut tree);
-    assert!(tree.n(card_of(&tree, &page, "Resume")).alpha < 1.0);
-    assert_eq!(tree.n(card_of(&tree, &page, "Reset to road")).alpha, 1.0);
 }
 
 #[test]
@@ -103,6 +88,7 @@ fn a_popup_is_modal_refuses_a_second_and_back_picks_its_back_action() {
     let spec = ConfirmSpec {
         title: "Quit?".into(),
         body: "Really?".into(),
+        stats: Vec::new(),
         actions: vec![Action::new("No", "no"), Action::new("Yes", "yes")],
         default_index: 1,
         back_index: 0,
@@ -268,7 +254,7 @@ fn the_xp_bar_fills_after_the_money_and_a_level_up_bursts_then_settles() {
     use game::pages::results::{paint, Results, XpGain};
     use game::world_systems::run::levels::Curve;
     let Some(font) = font() else { return };
-    let with = |gained| Results { title: "t".into(), time: "t".into(), lines: vec![("a", 100)], purse: 400, xp: Some(XpGain { from: 0, gained, curve: Curve { base: 100.0, growth: 1.0 }, points_per_level: 1 }) };
+    let with = |gained| Results { title: "t".into(), time: "t".into(), lines: vec![("a", 100)], purse: 400, xp: Some(XpGain { from: 0, gained, curve: Curve { base: 100.0, growth: 1.0 }, opens: String::new() }) };
     let quads = |r: &Results, t| {
         let mut out = ui::DrawList::default();
         paint(r, t, Rect::new(0.0, 0.0, 1280.0, 720.0), &font, &mut out);
@@ -321,74 +307,105 @@ mod menus {
         assert_eq!(m.press(Nav::Back), vec![Effect::RunKey("back".into())]);
     }
 
+    fn list(rows: Vec<game::pages::common::Entry>) -> game::pages::run::RunPage {
+        let footer = vec![game::pages::common::Entry::new("back", "Back")];
+        game::pages::run::RunPage { id: "Parts".into(), title: "Parts".into(), entries: rows, list: true, footer, back_key: Some("back".into()), ..Default::default() }
+    }
+
+    fn rows(n: usize) -> Vec<game::pages::common::Entry> {
+        (0..n).map(|i| game::pages::common::Entry::new(&format!("r{i}"), "row")).collect()
+    }
+
+    fn at(m: &Menus) -> Option<String> {
+        m.page.as_ref().unwrap().keys.iter().find(|(n, _)| Some(*n) == m.tree.focus).map(|(_, k)| k.clone())
+    }
+
+    fn in_view(m: &Menus, key: &str) -> bool {
+        let n = m.page.as_ref().unwrap().node(key).unwrap();
+        let view = m.tree.ancestors(n).find(|&a| matches!(m.tree.n(a).kind, ui::layout::Kind::Scroll { .. })).unwrap();
+        m.tree.n(view).rect.contains(m.tree.n(n).rect.center())
+    }
+
     #[test]
-    fn the_skill_tree_moves_along_and_between_lines_buys_on_accept_and_keeps_its_cursor_when_refreshed() {
-        use game::pages::run::RunPage;
-        use game::pages::skills::{Branch, SkillNode, SkillTree, State};
+    fn a_list_walks_its_rows_into_the_footer_scrolling_and_keeps_its_cursor() {
         let Some(font) = font() else { return };
-        let node = |k: &str, s: State| SkillNode { key: k.into(), title: k.into(), desc: String::new(), icon: "turbo".into(), state: s };
-        let tree = SkillTree {
-            level: 2,
-            points: 1,
-            branches: vec![
-                Branch { name: "A".into(), icon: "turbo".into(), nodes: vec![node("a1", State::Ready), node("a2", State::Locked), node("a3", State::Locked)] },
-                Branch { name: "B".into(), icon: "turbo".into(), nodes: vec![node("b1", State::Ready)] },
-            ],
-        };
-        let page = || RunPage { id: "Skills".into(), title: "Skill tree".into(), skills: Some(tree.clone()), back_key: Some("back".into()), ..Default::default() };
         let mut m = Menus::default();
-        m.open_run(page());
+        m.open_run(list(rows(30)));
         laid_out(&mut m, &font);
-        let at = |m: &Menus| m.page.as_ref().unwrap().keys.iter().find(|(n, _)| Some(*n) == m.tree.focus).map(|(_, k)| k.clone());
-        assert_eq!(at(&m).as_deref(), Some("a1"), "opens on a tile it can buy");
-        m.press(Nav::Right);
-        m.press(Nav::Right);
-        assert_eq!(at(&m).as_deref(), Some("a3"));
-        assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey("a3".into())], "a locked tile still says what it is when pressed; the game refuses it");
-        m.press(Nav::Down);
-        assert_eq!(at(&m).as_deref(), Some("b1"));
-        m.open_run(page());
+        assert_eq!(at(&m).as_deref(), Some("r0"));
+        for _ in 0..29 {
+            m.press(Nav::Down);
+            laid_out(&mut m, &font);
+        }
+        assert_eq!(at(&m).as_deref(), Some("r29"));
+        assert!(in_view(&m, "r29") && !in_view(&m, "r0"));
+        m.open_run(list(rows(30)));
         laid_out(&mut m, &font);
-        assert_eq!(at(&m).as_deref(), Some("b1"), "a refresh after buying keeps the cursor");
+        assert_eq!(at(&m).as_deref(), Some("r29"), "a rebuild keeps the cursor");
+        assert!(in_view(&m, "r29"), "and the scroll");
         m.press(Nav::Down);
         assert_eq!(at(&m).as_deref(), Some("back"));
+        m.press(Nav::Up);
+        assert_eq!(at(&m).as_deref(), Some("r29"));
+        for _ in 0..29 {
+            m.press(Nav::Up);
+            laid_out(&mut m, &font);
+        }
+        assert!(in_view(&m, "r0"));
         assert_eq!(m.press(Nav::Back), vec![Effect::RunKey("back".into())]);
     }
 
     #[test]
-    fn dragging_the_skill_tree_pans_it_and_moving_the_cursor_brings_it_back() {
-        use game::pages::run::RunPage;
-        use game::pages::skills::{Branch, SkillNode, SkillTree, State};
+    fn a_list_skips_greyed_and_info_rows_and_steps_values_sideways() {
+        use game::pages::common::{Entry, Row};
         let Some(font) = font() else { return };
-        let node = |k: String| SkillNode { key: k.clone(), title: k, desc: String::new(), icon: "turbo".into(), state: State::Ready };
-        let branches = (0..12).map(|i| Branch { name: format!("L{i}"), icon: "turbo".into(), nodes: (1..=3).map(|n| node(format!("l{i}:{n}"))).collect() }).collect();
+        let mut r = rows(1);
+        r.push(Entry::new("grey", "grey").greyed());
+        r.push(Entry::new("info", "info").kind(Row::Info));
+        r.push(Entry::new("step", "step").kind(Row::Step));
         let mut m = Menus::default();
-        m.open_run(RunPage { id: "Skills".into(), title: "Skill tree".into(), skills: Some(SkillTree { level: 1, points: 1, branches }), back_key: Some("back".into()), ..Default::default() });
-        let settle = |m: &mut Menus| {
-            for _ in 0..120 {
-                laid_out(m, &font);
-                m.glide_tick(1.0 / 60.0);
-            }
-            laid_out(m, &font);
-        };
-        settle(&mut m);
-        let map = |m: &Menus| m.page.as_ref().unwrap().map.clone().unwrap();
-        let pan = |m: &Menus| map(m).pan(&m.tree);
-        let start = pan(&m);
-        m.pointer_down([640.0, 400.0]);
-        m.pointer_move([640.0, 300.0]);
-        assert!(pan(&m)[1] < start[1], "a drag up moves the map up");
-        m.pointer_up([640.0, 300.0]);
-        let dragged = pan(&m);
-        settle(&mut m);
-        assert_eq!(pan(&m), dragged, "the map stays where it was dragged");
-        for _ in 0..11 {
-            m.press(Nav::Down);
-        }
-        settle(&mut m);
-        let f = m.tree.focus.unwrap();
-        let (view, tile) = (m.tree.n(map(&m).view).rect, m.tree.n(f).rect);
-        assert!(view.contains(tile.center()), "the map follows the cursor to the last line");
+        m.open_run(list(r));
+        laid_out(&mut m, &font);
+        m.press(Nav::Down);
+        assert_eq!(at(&m).as_deref(), Some("step"));
+        assert_eq!(m.press(Nav::Left), vec![Effect::RunKey("step:-".into())]);
+        assert_eq!(m.press(Nav::Right), vec![Effect::RunKey("step:+".into())]);
+        assert_eq!(m.press(Nav::Accept), vec![]);
+    }
+
+    #[test]
+    fn a_tap_selects_a_row_a_second_presses_and_a_drag_only_scrolls() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open_run(list(rows(30)));
+        laid_out(&mut m, &font);
+        let centre = |m: &Menus, k: &str| m.tree.n(m.page.as_ref().unwrap().node(k).unwrap()).rect.center();
+        let p = centre(&m, "r2");
+        m.pointer_down(p);
+        assert_eq!(m.pointer_up(p), vec![]);
+        assert_eq!(at(&m).as_deref(), Some("r2"));
+        m.pointer_down(p);
+        assert_eq!(m.pointer_up(p), vec![Effect::RunKey("r2".into())]);
+        m.pointer_down(p);
+        m.pointer_move([p[0], p[1] - 200.0]);
+        laid_out(&mut m, &font);
+        assert_eq!(m.pointer_up([p[0], p[1] - 200.0]), vec![]);
+        assert!(centre(&m, "r2")[1] < p[1], "the list moved");
+    }
+
+    #[test]
+    fn the_button_under_the_cards_acts_on_the_card_last_looked_at() {
+        use game::pages::common::Entry;
+        use game::pages::run::RunPage;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        let entries = vec![Entry::new("car:a", "A"), Entry::new("car:b", "B")];
+        m.open_run(RunPage { id: "Cars".into(), entries, actions: vec![Entry::new("fit", "Fit parts")], back_key: Some("back".into()), ..Default::default() });
+        laid_out(&mut m, &font);
+        m.press(Nav::Right);
+        m.press(Nav::Down);
+        m.press(Nav::Right);
+        assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey("fit:car:b".into())]);
     }
 
     #[test]
@@ -937,7 +954,7 @@ fn the_replay_page_continues_from_the_keyboard_or_pad() {
     let Some(font) = font() else { return };
     let mut tree = Tree::new();
     let p = game::pages::run::RunPage { replay: true, entries: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() };
-    let page = game::pages::run::build(&mut tree, &p, None);
+    let page = game::pages::run::build(&mut tree, &p);
     tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
     let nav = N::of(&tree, page.root).unwrap();
     N::update(&mut tree, nav);

@@ -1,5 +1,5 @@
 //! The stage-cleared screen's picture: the pay counts in line by line over the run menu, then bursts into coins; then the XP
-//! bar fills by as much, with a burst and a skill point at each level gained. The page itself only has Continue.
+//! bar fills by as much, with a burst at each level gained. The page itself only has Continue.
 
 use crate::world_systems::run::levels::Curve;
 use ui::theme::{self, Color};
@@ -23,7 +23,8 @@ pub struct XpGain {
     pub from: i64,
     pub gained: i64,
     pub curve: Curve,
-    pub points_per_level: i64,
+    /// The names of the opponents the new levels open, empty when none.
+    pub opens: String,
 }
 
 impl XpGain {
@@ -200,8 +201,7 @@ fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut Dra
     let up_k = ease(s, 0.0, 0.2);
     let text = if gotten > 1 { format!("Level up x{gotten}!") } else { "Level up!".to_string() };
     let hop = if s < POP_S { (s / POP_S * std::f32::consts::PI).sin() * 12.0 } else { 0.0 };
-    let points = crate::world_systems::run::game::points_text(gotten * xp.points_per_level);
-    let text = format!("{text}  +{points}");
+    let text = if xp.opens.is_empty() { text } else { format!("{text}  Opens {}", xp.opens) };
     out.shadowed_text(font, &text, (left + WIDTH - 12.0 - font.width(&text, theme::BODY)).round(), (need_y - hop).round(), theme::BODY, fade(theme::GOLD, up_k));
 }
 
@@ -210,7 +210,7 @@ mod tests {
     use super::*;
 
     fn gain(from: i64, gained: i64) -> XpGain {
-        XpGain { from, gained, curve: Curve { base: 100.0, growth: 2.0 }, points_per_level: 1 }
+        XpGain { from, gained, curve: Curve { base: 100.0, growth: 2.0 }, opens: String::new() }
     }
 
     #[test]

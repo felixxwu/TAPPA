@@ -122,7 +122,7 @@ impl StageLab {
     /// Seconds a generic car takes along the road centre and along the racing line, both on flat ground.
     pub fn times(&self, margin_m: f32, iters: u32, shortness: f32) -> Vec<f64> {
         let Some(s) = &self.route else { return Vec::new() };
-        let car = target::Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 0.9, driven: 0.5, top_mps: 55.0, roll: 0.0 };
+        let car = target::Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 0.9, driven: 0.5, top_mps: 55.0, roll: 0.0, downforce: 0.0, load_sens: 0.0, brake_n: f64::INFINITY, pull: Vec::new(), shift_s: 0.0 };
         let raced = self.raced(margin_m, iters, shortness);
         let last = |t: Vec<f64>| t.last().copied().unwrap_or(0.0);
         vec![last(target::times(&s.line, &[], &[], &car)), last(target::times(&raced, &[], &[], &car)), s.length_m as f64]
