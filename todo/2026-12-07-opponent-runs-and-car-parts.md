@@ -86,6 +86,36 @@ A drivetrain conversion (the existing `kits` in `config/catalogue/parts.json`, e
 - **Garage / parts page** (replaces the car shop): pick an owned car, see its 3 slots, buy parts for it, fit or remove parts it owns. Same navigation rule.
 - **Draft cards**: "Engine: level 1 → 2, +18 hp".
 
+## 5b. Menu flow (agreed 2026-12-07)
+
+The full screen map, each screen drawn as a mock-up with its buttons, notes and links: `todo/2026-12-07-opponent-runs-menu-flow.html` (open it in a browser; also published as the "Rally menu flow" artifact, https://claude.ai/artifact/ThvrSHVb6Cm7Kx3MbGTsjn). The numbers on the mock-ups are samples. Update the map along with this spec if a screen changes.
+
+| Screen | Status | Code | Reached from → leads to |
+|---|---|---|---|
+| Main screen | Changed: Car shop → Garage, Skill tree card deleted, header shows level and cars won | `Screen::Main` | → Race (Pick an opponent), Garage, Free roam, Stats, Settings, Quit game |
+| Pick an opponent | New (replaces Pick a class) | new `Screen::Opponents` | Main → Pick your car |
+| Pick your car | New (reworks `Screen::Cars`): every owned car with its 3 slots | `Screen::Cars` | Pick an opponent → Roadmap; "fit parts" → Car parts |
+| Roadmap | Changed: 6 stops, names the opponent | `Screen::Roadmap` | → Stage |
+| Stage | Changed: ghost is the opponent's car | `Screen::Stage` | → Finish, Failed, Pause (Esc) |
+| Pause | Kept | `pages/pause.rs` | Quit run → Run over |
+| Stage failed | Kept | `Screen::Failed` | Retry → Stage; Give up → Run over |
+| Run over | Kept | `Screen::Over` | → Main |
+| Finish, Replay | Kept | `Screen::Finish`, `Screen::Replay` | → Stage cleared |
+| Stage cleared | Changed: pay from the opponent; level-up says which opponents it opens (no skill points) | `Screen::Cleared` | → Pick an upgrade; after stage 6 → Victory |
+| Pick an upgrade | Changed: "Level a → b" + real change, from systems and fitted parts; Repair last | `Screen::Draft` | → Roadmap |
+| Victory | Changed: "You beat the <car>"; Claim your prize if the car is new, else Main menu | `Screen::Victory` | → Your new car / Main |
+| Your new car | Changed: the opponent's car; buttons Garage and Main menu | `Screen::Gift` | → Garage, Main |
+| Garage | New (replaces Car shop): owned cars and their slots | new `Screen::Garage` | Main, Your new car → Car parts |
+| Car parts | New: one car's parts, fit/unfit owned ones free, buy new ones; drawback on each row | new `Screen::Parts` | Garage, Pick your car → Buy part? |
+| Buy part? | New: confirm popup (`pages/confirm.rs`) | — | Buy / Back → Car parts |
+| Stats | Changed: adds "Cars won n of 10" | `Screen::Stats` | Main |
+| Settings | Kept | `pages/settings.rs` | Main, Pause |
+| Free roam pause, Change car, Teleport | Kept | `Screen::Roam`, `RoamCars`, `RoamMap` | |
+| Free roam upgrades | Changed: 4 systems + every part, any level; no tyre types | `Screen::RoamParts` | |
+| Pick a class, Class car pick, Car shop, Skill tree | Deleted | `Screen::Classes`, old `Cars`, `Shop`, `Skills` | |
+
+Every new or changed page keeps keyboard + gamepad navigation (card pages via `card_page`; Car parts as a vertical list) with a nav test (`crates/game/tests/pages.rs`, `pages::registry()`).
+
 ## 6. What goes
 
 Delete, don't hide:
