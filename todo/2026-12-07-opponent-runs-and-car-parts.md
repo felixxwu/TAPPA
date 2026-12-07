@@ -97,7 +97,7 @@ The full screen map, each screen drawn as a mock-up with its buttons, notes and 
 | Pick your car | New (reworks `Screen::Cars`): every owned car with its 3 slots | `Screen::Cars` | Pick an opponent → Roadmap; "fit parts" → Car parts |
 | Roadmap | Changed: 6 stops, names the opponent | `Screen::Roadmap` | → Stage |
 | Stage | Changed: ghost is the opponent's car | `Screen::Stage` | → Finish, Failed, Pause (Esc) |
-| Pause | Kept | `pages/pause.rs` | Quit run → Run over |
+| Pause | Changed: same rows, drawn on the list page (5c) | `pages/pause.rs` | Quit run → Run over |
 | Stage failed | Kept | `Screen::Failed` | Retry → Stage; Give up → Run over |
 | Run over | Kept | `Screen::Over` | → Main |
 | Finish, Replay | Kept | `Screen::Finish`, `Screen::Replay` | → Stage cleared |
@@ -140,7 +140,7 @@ The menu map uses two layouts. **Cards** (`common::card_page`, `CardSpec`, `Entr
 
 `RunPage` (`pages/run.rs`) gains `layout: Layout::{Cards, List}` plus the list's extra fields (sections, row values, footer). `build` sends `List` pages to `list_page`. `Game::run_page` chooses per screen.
 
-From the map, the list screens are: **Car parts**, **Free roam upgrades**, **Stats**, **Stage failed**, **Run over**, **Victory**, **Free roam pause**. Settings can move onto it later (out of scope here). Pause stays a card page unless the user decides otherwise (open question).
+From the map, the list screens are: **Car parts**, **Free roam upgrades**, **Stats**, **Stage failed**, **Run over**, **Victory**, **Free roam pause**, and the **Pause** menu (`pages/pause.rs`, today a card page; agreed 2026-12-07: it becomes a list, keeping its rows and its Back = Resume). Settings can move onto it later (out of scope here).
 
 ### Tests (logic, no pinned layout numbers)
 
@@ -178,10 +178,6 @@ Keep: stages, routes, target/racing line, ghost rendering, retries, damage, coin
 5. **The existing car `price`** is the per-car scale for opponent pay and part prices (no longer a shop price). The Acty stays at 0; give it a floor so its parts aren't free.
 6. **Drivetrain conversions stay, as a shop part** (section 3). **Tyre types are deleted** (section 6).
 7. **Free roam's Upgrades page stays** as a sandbox, updated to the new parts and systems: any part fitted, any system or part at any level.
-
-## 8. Open questions
-
-1. **Pause menu layout:** stay a card page (today) or move to the list page, as the menu map drew it?
 
 ## Tests (logic only, per CLAUDE.md: no pinned values, synthetic catalogue)
 
