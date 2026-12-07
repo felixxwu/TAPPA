@@ -114,7 +114,46 @@ The full screen map, each screen drawn as a mock-up with its buttons, notes and 
 | Free roam upgrades | Changed: 4 systems + every part, any level; no tyre types | `Screen::RoamParts` | |
 | Pick a class, Class car pick, Car shop, Skill tree | Deleted | `Screen::Classes`, old `Cars`, `Shop`, `Skills` | |
 
-Every new or changed page keeps keyboard + gamepad navigation (card pages via `card_page`; Car parts as a vertical list) with a nav test (`crates/game/tests/pages.rs`, `pages::registry()`).
+Every new or changed page keeps keyboard + gamepad navigation (card pages via `card_page`; Car parts and the other list screens on the shared list page, section 5c) with a nav test (`crates/game/tests/pages.rs`, `pages::registry()`).
+
+## 5c. Phase 0: a shared list page (agreed 2026-12-07)
+
+The menu map uses two layouts. **Cards** (`common::card_page`, `CardSpec`, `Entry`): the existing horizontal carousel with big previews, used by every run screen today through `pages/run.rs` `build`. **Lists**: a simpler vertical list of rows. Today every vertical list is built by hand (Settings in `pages/settings.rs` `build`: a `Kind::Scroll` holding a `VBox` of `back_button`s, its own `Nav::attach` order; the run's `button_page` for one-button screens). The list becomes its own shared component, as robust and reusable as the card page, built and tested **before** any screen in this spec uses it.
+
+### What it is
+
+`common::list_page(tree, &ListSpec) -> Page`, next to `card_page` in `crates/game/src/pages/common.rs`, drawn in the same style (black panels, Jersey 10 at `FONT_SIZE` / `TITLE_FONT_SIZE` only, hard shadow, `PANEL_DIM` backdrop when asked).
+
+- **Title** and **header lines**, each with a colour role (`theme::Role`: ink, gold for money, red for warnings, green), so "Too slow: 2:14.3" and "£4,200" read as they should.
+- **Sections**: optional small headings between groups of rows ("Fitted", "Not bought").
+- **Rows**: a key, a left label, a right-hand value (text with its own role: "Fitted", "£1,800", "Level 2"), an optional second line (the drawback, the change), and a greyed state. Row kinds:
+  - *press*: enter sends the key (buy, fit, open);
+  - *step*: left/right send `<key>:-` / `<key>:+` and the value updates in place (free-roam levels; later Settings options);
+  - *info*: shown but not focusable (Stats lines).
+- **Footer buttons** along the bottom, outside the scroll (Back, Continue, Main menu), each with its key; `back_key` says which one Back means, or `None`.
+- **Scrolling**: rows sit in a `Kind::Scroll { follow_focus: true }`, so the cursor moving past the edge scrolls the list; touch/mouse drag and the wheel scroll it (`Menus::scroll_at` / `set_scroll`); the scroll thumb already drawn by `ui::draw` shows when the list is longer than its box. The footer and title never scroll away.
+- **Selection**: opens on `selected` (clamped), keeps the cursor's key across a rebuild (like `Menus::open_run` does for cards), skips greyed/info rows, and a tap selects then a second tap presses (the card page's rule).
+- **Navigation**: up/down through rows then into the footer, left/right along the footer or on a *step* row, enter, back, on keyboard and gamepad (CLAUDE.md, `features/menu-navigation.md`), through `ui::nav::Nav::attach` with an explicit `order`.
+- **Sizing**: width fits the screen with the frame's margins; rows are `MENU_ROW_H` (two-line rows taller); long text is shortened by the caller, never by a smaller font.
+
+### How screens pick it
+
+`RunPage` (`pages/run.rs`) gains `layout: Layout::{Cards, List}` plus the list's extra fields (sections, row values, footer). `build` sends `List` pages to `list_page`. `Game::run_page` chooses per screen.
+
+From the map, the list screens are: **Car parts**, **Free roam upgrades**, **Stats**, **Stage failed**, **Run over**, **Victory**, **Free roam pause**. Settings can move onto it later (out of scope here). Pause stays a card page unless the user decides otherwise (open question).
+
+### Tests (logic, no pinned layout numbers)
+
+In `crates/game/tests/pages.rs` and unit tests in `common.rs`:
+- the list page is in `pages::registry()` and passes `ui::nav::verify_pages`;
+- down from the last row reaches the footer, up from the footer returns to the rows, Back sends `back_key`;
+- with more rows than fit, moving to the last row scrolls it into view, and the first row is in view again after moving back up;
+- dragging scrolls without pressing; a tap selects, a second tap presses;
+- greyed and info rows are skipped by the cursor;
+- a step row sends `:-` / `:+` on left/right and nothing on enter;
+- a rebuild with the same rows keeps the cursor's key.
+
+Add a UI shot (`viewer --ui-shot=list`, a long sample list) and look at it before calling the phase done. Document it in `features/menu-navigation.md` (beside the card page) and in `features/rust-game.md`'s page list.
 
 ## 6. What goes
 
@@ -140,6 +179,10 @@ Keep: stages, routes, target/racing line, ghost rendering, retries, damage, coin
 6. **Drivetrain conversions stay, as a shop part** (section 3). **Tyre types are deleted** (section 6).
 7. **Free roam's Upgrades page stays** as a sandbox, updated to the new parts and systems: any part fitted, any system or part at any level.
 
+## 8. Open questions
+
+1. **Pause menu layout:** stay a card page (today) or move to the list page, as the menu map drew it?
+
 ## Tests (logic only, per CLAUDE.md: no pinned values, synthetic catalogue)
 
 - A new profile owns only the starter car and is offered only opponents at or below its level.
@@ -161,6 +204,7 @@ Keep: stages, routes, target/racing line, ghost rendering, retries, damage, coin
 
 ## Sequencing
 
+0. The shared list page (section 5c), with its tests. Nothing else in this spec uses a vertical list until it lands.
 1. Opponent runs on today's cards: opponent pick page, opponent ghost, 6 stages, win-a-car, level gating, delete classes and the skill tree. Playable on its own.
 2. Levelled systems and parts in the draft (section 2), delete the old pool.
 3. Per-car parts shop, 3 slots, prices (section 3).
