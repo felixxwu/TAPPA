@@ -31,6 +31,7 @@ fn cleared_run(g: &mut Game, car: &str) {
     let mut run = Run::new(1, car, 3, Params::from_config(&g.config));
     run.begin_stage(straight(), (0..11).map(f64::from).collect());
     run.phase = Phase::Cleared;
+    run.xp_from = g.run_xp();
     g.systems.run = Some(run);
     g.systems.run_screen = Screen::Cleared;
 }
@@ -92,6 +93,8 @@ fn buying_a_car_takes_its_price_and_needs_the_money() {
     g.run_key(&key);
     assert!(!g.profile.cars.contains(&json!(id)), "no money, no car");
     g.profile.money = i64::MAX / 4;
+    g.add_xp(1_000_000_000);
+    g.profile.set_setting("run_class_unlocked", json!(99), 0.0);
     g.run_key(&key);
     assert!(g.profile.cars.contains(&json!(id)));
     assert!(g.profile.money < i64::MAX / 4);
@@ -888,4 +891,29 @@ fn the_class_screen_says_what_a_stage_pays() {
         let c: i64 = e.key.trim_start_matches("class:").parse().unwrap();
         assert!(e.desc.starts_with(&stage_pay_text(&p, c)), "{}: {}", e.key, e.desc);
     }
+}
+
+#[test]
+fn a_new_level_shows_what_it_unlocked_before_the_run_goes_on() {
+    let Some(mut g) = game() else { return };
+    let (classes, low) = class_one_player(&mut g);
+    let car = g.catalogue_ids().into_iter().find(|id| g.car_level(id) > 1).expect("a car needs a level");
+    g.profile.money = i64::MAX / 4;
+    g.profile.set_setting("run_class_unlocked", json!(99), 0.0);
+    g.run_menu_boot();
+    g.run_key("shop");
+    g.run_key(&format!("buy:{car}"));
+    assert!(!g.profile.cars.contains(&json!(car)), "no buying below the car's level");
+
+    let mut run = Run::new(classes[0], &low, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.phase = Phase::Cleared;
+    g.add_xp(1_000_000_000);
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Cleared;
+    g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::LevelUp);
+    assert!(keys(&g).contains(&format!("new:{car}")));
+    g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::Draft);
 }

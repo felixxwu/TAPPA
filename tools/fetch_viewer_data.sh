@@ -2,12 +2,13 @@
 # Downloads the game's data (build/neutral and the level's .bake.bin) from CI's `viewer-data` artifact, so a machine
 # with no Godot and no local import can run the game. Picks the artifact built from HEAD, else the newest one.
 # Needs gh, signed in (artifacts are only served to a signed-in user, even on a public repo).
-#   tools/fetch_viewer_data.sh          fetch only if build/neutral is missing
+#   tools/fetch_viewer_data.sh          fetch if build/neutral is missing, else re-import it from the repo
 #   tools/fetch_viewer_data.sh --force  replace build/neutral with CI's copy
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-[ "${1:-}" = --force ] || { [ -d build/neutral ] && exit 0; }
+# Existing data is re-imported, or images added since it was made would be missing.
+[ "${1:-}" = --force ] || { [ -d build/neutral ] && exec cargo run --release -q -p import --bin import -- --out build/neutral; }
 command -v gh >/dev/null || { echo "fetch_viewer_data: needs the GitHub CLI (gh); or build the data with: cargo run --release -p import --bin import -- --out build/neutral && tools/fetch_bakes.sh" >&2; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "fetch_viewer_data: gh is not signed in; run: gh auth login" >&2; exit 1; }
 

@@ -19,8 +19,8 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 21] = [
-    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "roadmap", "gift", "classes", "skills", "teleport", "teleport_zoom",
+const PAGES: [&str; 22] = [
+    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "level_up", "roadmap", "gift", "classes", "skills", "teleport", "teleport_zoom",
     "settings_display", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
 ];
 const MONEY: i64 = 3000;
@@ -96,6 +96,15 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "pause_settings" => pause(tree, "Settings"),
         "settings_list" => settings::build(tree, SettingsPage::List, &SettingsModel::default()),
         "gift" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("menu", "Main menu")], gift: Some(sample_gift()), ..Default::default() }, None),
+        "level_up" => {
+            let car = |id: &str, name: &str, price: &str| {
+                let mut e = game::pages::common::Entry::new(&format!("new:{id}"), name).sub("Class 1").car(id);
+                e.extra = price.into();
+                e
+            };
+            let entries = vec![car("twingo", "Rondel Twist", "£3,000"), game::pages::common::Entry::new("continue", "Continue").icon("resume_run")];
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Level 2!".into(), header: vec!["+1 skill point".into(), "New in the car shop".into()], entries, selected: 1, ..Default::default() }, None)
+        }
         "classes" => {
             let entry = |c: i64, open: bool| {
                 let mut e = game::pages::common::Entry::new(&format!("class:{c}"), &format!("Class {c}")).icon("new_run");

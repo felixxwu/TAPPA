@@ -85,6 +85,9 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     game.car.damage.damper_wear = [0.2; 4];
     game.car.damage.engine_temp = 100.0;
     game.run_key("continue");
+    if game.systems.run_screen == Screen::LevelUp {
+        game.run_key("continue");
+    }
     let card = game.run_page().unwrap().entries.iter().map(|e| e.key.clone()).find(|k| k != "repair").unwrap();
     game.run_key(&card);
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown, "the next stage is on");

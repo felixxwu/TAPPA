@@ -515,7 +515,7 @@ crosswind_nose_on_fraction = 0.35
 loading_max_fps = 0
 loading_touch_max_fps = 60
 run_boost_shift_time_s = 0.12
-run_boost_downforce_n = 1.0
+run_boost_downforce_n = 0.75
 run_boost_turbo_boost_gain = 0.28
 run_boost_turbo_omega_ref = 9500.0
 run_boost_turbo_inertia = 0.0085
@@ -684,7 +684,7 @@ adaptive_near_lead_s = 2.5
 # Rally runs
 run_stages = 8
 run_stage_first_m = 1000.0
-run_stage_step_m = 250.0
+run_stage_step_m = 150.0
 run_route_clear_m = 14.0
 run_route_tail_m = 80.0
 run_countdown_s = 3.0

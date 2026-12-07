@@ -62,6 +62,8 @@ pub enum Screen {
     /// The stage just driven, replayed on a loop under the director camera, before its results.
     Replay,
     Cleared,
+    /// The stage's XP reached a new level: what it gave and which cars it put in the shop.
+    LevelUp,
     Draft,
     /// A stage was lost (wrecked or too slow) with a free retry left: retry it or give up.
     Failed,
@@ -451,6 +453,16 @@ impl Game {
 
     pub fn car_price(&self, id: &str) -> i64 {
         config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("price")).and_then(Cv::as_i64).unwrap_or(0)
+    }
+
+    /// The player level the shop asks for before it sells the car.
+    pub fn car_level(&self, id: &str) -> i64 {
+        config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("level")).and_then(Cv::as_i64).unwrap_or(1)
+    }
+
+    /// Whether the shop sells the car to this player, money aside: its class is open and its level reached.
+    fn car_unlocked(&self, id: &str) -> bool {
+        self.car_class(id) <= self.class_unlocked() && self.car_level(id) <= self.run_level().level
     }
 
     pub(crate) fn car_name(&self, id: &str) -> String {
@@ -843,9 +855,9 @@ impl Game {
                 }
                 page.entries = vec![
                     Entry::new("start", "New run").icon("new_run").desc("Pick a car and drive the stages"),
-                    Entry::new("roam", "Free roam").icon("car").desc("Drive anywhere in any car with any upgrade"),
                     Entry::new("shop", "Car shop").icon("shop").desc("Buy a car to open its class"),
                     skills,
+                    Entry::new("roam", "Free roam").icon("car").desc("Drive anywhere in any car with any upgrade"),
                     Entry::new("stats", "Stats").icon("stats"),
                     Entry::new("settings", "Settings").icon("settings"),
                 ];
@@ -897,9 +909,9 @@ impl Game {
                         let price = self.car_price(id);
                         let mine = owned.contains(id);
                         let mut e = Entry::new(&format!("buy:{id}"), &self.car_name(id)).sub(&format!("Class {}", self.car_class(id))).car(id);
-                        let locked = self.car_class(id) > self.class_unlocked();
-                        e.extra = if mine { "Owned".into() } else if locked { "Class locked".into() } else { money(price) };
-                        e.greyed = !mine && (locked || price > self.profile.money);
+                        let level = self.car_level(id);
+                        e.extra = if mine { "Owned".into() } else if level > self.run_level().level { format!("Level {level}") } else if !self.car_unlocked(id) { "Class locked".into() } else { money(price) };
+                        e.greyed = !mine && (!self.car_unlocked(id) || price > self.profile.money);
                         e
                     })
                     .collect();
@@ -942,6 +954,30 @@ impl Game {
                     xp: Some(crate::pages::results::XpGain { from: run.xp_from, gained: run.pay.total(), curve: self.xp_curve(), points_per_level: self.config.get("run_skill_points_per_level").and_then(Cv::as_i64).unwrap_or(1) }),
                 });
                 page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
+            }
+            Screen::LevelUp => {
+                let run = self.systems.run.as_ref()?;
+                let (from, to) = (self.xp_curve().progress(run.xp_from).level, self.run_level().level);
+                let per_level = self.config.get("run_skill_points_per_level").and_then(Cv::as_i64).unwrap_or(1);
+                let mut cars = self.catalogue_ids();
+                cars.retain(|id| (from + 1..=to).contains(&self.car_level(id)));
+                page.title = format!("Level {to}!");
+                page.header = vec![format!("+{}", points_text((to - from) * per_level))];
+                if !cars.is_empty() {
+                    page.header.push("New in the car shop".into());
+                }
+                page.entries = cars
+                    .iter()
+                    .map(|id| {
+                        let class = self.car_class(id);
+                        let mut e = Entry::new(&format!("new:{id}"), &self.car_name(id)).sub(&format!("Class {class}")).car(id);
+                        e.greyed = class > self.class_unlocked();
+                        e.extra = if owned.contains(id) { "Owned".into() } else if e.greyed { "Class locked".into() } else { money(self.car_price(id)) };
+                        e
+                    })
+                    .collect();
+                page.entries.push(Entry::new("continue", "Continue").icon("resume_run"));
+                page.selected = page.entries.len() - 1;
             }
             Screen::Draft => {
                 let run = self.systems.run.as_ref()?;
@@ -1045,7 +1081,7 @@ impl Game {
             (Screen::Shop, k) => {
                 if let Some(id) = k.strip_prefix("buy:") {
                     let price = self.car_price(id);
-                    if self.profile.money >= price && self.car_class(id) <= self.class_unlocked() && !self.owned_ids().iter().any(|o| o == id) {
+                    if self.profile.money >= price && self.car_unlocked(id) && !self.owned_ids().iter().any(|o| o == id) {
                         self.profile.money -= price;
                         self.profile.cars.push(json!(id));
                     }
@@ -1061,7 +1097,15 @@ impl Game {
                 self.stop_stage_replay();
                 self.run_goto(Screen::Cleared);
             }
-            (Screen::Cleared, "continue") => self.run_continue(),
+            (Screen::Cleared, "continue") => {
+                let levelled = self.systems.run.as_ref().is_some_and(|r| self.xp_curve().progress(r.xp_from).level < self.run_level().level);
+                if levelled {
+                    self.run_goto(Screen::LevelUp);
+                } else {
+                    self.run_continue();
+                }
+            }
+            (Screen::LevelUp, "continue") => self.run_continue(),
             (Screen::Draft, "run:repair") => {
                 self.systems.run_warn = None;
                 self.run_pick(REPAIR);
@@ -1121,7 +1165,7 @@ impl Game {
         self.run_bump();
     }
 
-    /// After the pay screen: the victory screen, or the draft.
+    /// After the pay (and any level-up) screen: the victory screen, or the draft.
     fn run_continue(&mut self) {
         let Some(mut run) = self.systems.run.take() else { return };
         let pool = self.run_pool(&run);
