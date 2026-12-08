@@ -116,3 +116,65 @@ fn a_supercharger_adds_pull_to_every_car() {
         assert!(pull(&[("supercharger".to_string(), 1)]) > pull(&[]), "{id}");
     }
 }
+
+#[test]
+fn an_engine_level_adds_the_same_share_of_power_with_or_without_a_turbo() {
+    let Some(mut g) = game() else { return };
+    let parts = json!({
+        "boosts": [
+            {"id": "engine", "label": "E", "system": "power", "step": "run_engine_level_step"},
+            {"id": "t", "label": "T", "enable": "turbo_enabled", "levelled": {"turbo_boost_gain": "run_boost_turbo_boost_gain"}, "follows": "engine"}
+        ]
+    });
+    g.catalogue.parts = config::Value::from_json(&parts);
+    let id = fitting::car_id(&g);
+    let power = |parts: &[(&str, i64)]| {
+        let parts: Vec<(String, i64)> = parts.iter().map(|(p, l)| (p.to_string(), *l)).collect();
+        fitting::power_w(&fitting::field(&g.catalogue, &g.authored, &g.config, &fitting::record(&id, &parts)).unwrap().cfg)
+    };
+    let bare = power(&[("engine", 2)]) / power(&[("engine", 1)]);
+    let turbo = power(&[("engine", 2), ("t", 1)]) / power(&[("engine", 1), ("t", 1)]);
+    assert!(bare > 1.0);
+    assert!((turbo - bare).abs() < 1e-9, "bare {bare}, turbo {turbo}");
+}
+
+#[test]
+fn the_indestructible_upgrade_stops_all_damage() {
+    let Some(mut g) = game() else { return };
+    let parts = json!({"boosts": [{"id": "armour", "label": "A", "system": "hp", "max": 2}]});
+    g.catalogue.parts = config::Value::from_json(&parts);
+    let id = fitting::car_id(&g);
+    g.profile.cars.push(json!(id));
+    fitting::switch_to(&mut g, &id);
+    g.profile.owned = fitting::record(&id, &[("armour".into(), 1)]);
+    fitting::apply(&mut g);
+    assert!(!g.car.damage.invulnerable);
+    g.profile.owned = fitting::record(&id, &[("armour".into(), 2)]);
+    fitting::apply(&mut g);
+    let hp = g.car.damage.hp;
+    g.car.damage.apply_loss(hp * 0.5);
+    assert_eq!(g.car.damage.hp, hp);
+}
+
+#[test]
+fn the_gearbox_adds_a_gear_inside_the_same_first_and_top_and_streamlining_keeps_the_gearing() {
+    let Some(mut g) = game() else { return };
+    let parts = json!({"boosts": [
+        {"id": "gearbox", "label": "G", "system": "gearbox", "step": "run_gearbox_shift_s", "max": 2},
+        {"id": "streamline", "label": "S", "system": "drag", "step": "run_drag_level_step"}
+    ]});
+    g.catalogue.parts = config::Value::from_json(&parts);
+    let id = fitting::car_id(&g);
+    let cfg = |parts: &[(&str, i64)]| {
+        let parts: Vec<(String, i64)> = parts.iter().map(|(p, l)| (p.to_string(), *l)).collect();
+        fitting::field(&g.catalogue, &g.authored, &g.config, &fitting::record(&id, &parts)).unwrap().cfg
+    };
+    let ratios = |c: &config::Config| c.get("gear_ratios").and_then(config::Value::as_list).unwrap().iter().filter_map(config::Value::as_f64).collect::<Vec<_>>();
+    let (stock, close) = (ratios(&cfg(&[])), ratios(&cfg(&[("gearbox", 2)])));
+    assert_eq!(close.len(), stock.len() + 1);
+    assert_eq!((close[0], close[close.len() - 1]), (stock[0], stock[stock.len() - 1]));
+    assert!(close.windows(2).all(|w| w[0] > w[1]));
+    let slick = cfg(&[("streamline", 2)]);
+    assert!(slick.f64("drag_coefficient") < cfg(&[]).f64("drag_coefficient"));
+    assert_eq!(slick.f64("final_drive"), cfg(&[]).f64("final_drive"));
+}

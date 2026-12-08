@@ -1,6 +1,7 @@
 //! Behaviour of the Rust car on flat ground, ported from `test_car.gd`, `test_grip_servo_steering.gd` and `test_car_snapshot.gd`.
 //! Cars are synthetic (`physics::testing`); only the untuned `GameConfig` defaults come from the recorded `car_setup.json`.
 
+use engine_sim::drivetrain::DriveMode;
 use engine_sim::surface::Surface;
 use gdcompat::{Transform3D, Vec3};
 use physics::car::{peak_grip_angle, wind_magnitude, Car, CarInput, Wind};
@@ -480,6 +481,27 @@ fn a_held_stick_lets_a_car_that_can_drift_keep_a_big_angle() {
         let kept = biggest_drift_angle(&cfg, 1.0, 0.25, 1.0).unwrap();
         let always = biggest_drift_angle(&cfg, 1.0, 0.0, 1.0).unwrap();
         assert!(kept > always + 0.2, "{}: held stick {kept} vs always straightening {always}", cfg.id);
+    }
+}
+
+#[test]
+fn throttle_in_a_slide_turns_only_awd_front_wheels_further_into_the_corner() {
+    for cfg in fixture_cars() {
+        let run = |pull: f64| {
+            let mut sim = Sim::new(&cfg, |c| {
+                c["drift_pull_awd"] = json!(pull);
+                c["drift_pull_angle"] = json!(0.35);
+            })?;
+            sim.set_velocity([5.0, 0.0, -12.0]);
+            sim.run(&input(&[FWD_PEDAL, STEER_LEFT]), 15);
+            Some((sim.car.steering, sim.car.drivetrain.drive_mode))
+        };
+        let (Some((off, mode)), Some((on, _))) = (run(0.0), run(1.0)) else { return };
+        if !matches!(mode, DriveMode::Awd) {
+            assert_eq!(off, on, "{}", cfg.id);
+        } else {
+            assert!((on - off).abs() > 0.05, "{}: {on} with pull vs {off}", cfg.id);
+        }
     }
 }
 

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b41l0cv1j172d"
-path="res://.godot/imported/travel.png-32d112f72d176bdaaa4d0fc7ece2f216.ctex"
+uid="uid://t8j15pnm2b5o"
+path="res://.godot/imported/shield.png-e2a66d0fe88b5e969902870d739567e5.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://icons/cards/travel.png"
-dest_files=["res://.godot/imported/travel.png-32d112f72d176bdaaa4d0fc7ece2f216.ctex"]
+source_file="res://icons/cards/shield.png"
+dest_files=["res://.godot/imported/shield.png-e2a66d0fe88b5e969902870d739567e5.ctex"]
 
 [params]
 

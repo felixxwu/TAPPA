@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dkyg5y1p838y6"
-path="res://.godot/imported/drivetrain.png-5aa4cf968ab67bc281072b2958c6f66f.ctex"
+uid="uid://ildvhn3r23mi"
+path="res://.godot/imported/drive_rwd.png-ad80cdcff888a2e903d598345600975d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://icons/cards/drivetrain.png"
-dest_files=["res://.godot/imported/drivetrain.png-5aa4cf968ab67bc281072b2958c6f66f.ctex"]
+source_file="res://icons/cards/drive_rwd.png"
+dest_files=["res://.godot/imported/drive_rwd.png-ad80cdcff888a2e903d598345600975d.ctex"]
 
 [params]
 

@@ -20,6 +20,15 @@ pub struct Payout {
     pub money: i64,
 }
 
+/// A drift or jump that has just paid: how long it lasted and how far the car travelled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ended {
+    pub label: &'static str,
+    pub seconds: f64,
+    pub metres: f64,
+    pub money: i64,
+}
+
 #[derive(Clone, Copy, Default)]
 struct Streak {
     held: f64,
@@ -38,6 +47,11 @@ pub struct Stunts {
     fast: Streak,
     jump: Streak,
     near: HashMap<u32, Tree>,
+    /// Metres travelled so far in the drift and in the jump under way.
+    drift_m: f64,
+    jump_m: f64,
+    /// The drifts and jumps that paid in the latest `step`, for the stats.
+    pub ended: Vec<Ended>,
     /// Spectators hit in one go, and the time since the last.
     bowled: usize,
     bowl_gap: f64,
@@ -77,19 +91,30 @@ impl Stunts {
         let fast = r.speed >= f("stunt_fast_speed_mps");
         let jumping = self.settled && r.wheels_down == 0;
         let mut out = Vec::new();
+        self.ended.clear();
+        let metres = r.speed * dt;
+        self.drift_m += if drifting { metres } else { 0.0 };
+        self.jump_m += if jumping { metres } else { 0.0 };
         // Pays only if the car gets its nose back in front without losing its speed, so a spin-out earns nothing.
         if let Some(held) = self.reverse.step(dt, backwards, f("stunt_grace_s")) {
             if held >= f("stunt_reverse_min_s") && sliding && angle < 90.0 {
                 out.push(Payout { label: "Reverse entry", money: (held * f("stunt_reverse_money_per_s")).round() as i64 });
             }
         }
-        for (label, streak, on, per_s, min_s) in [
-            ("Drift", &mut self.drift, drifting, f("stunt_drift_money_per_s"), f("stunt_min_s")),
-            ("Speed", &mut self.fast, fast, f("stunt_fast_money_per_s"), f("stunt_min_s")),
-            ("Jump", &mut self.jump, jumping, f("stunt_jump_money_per_s"), f("stunt_jump_min_s")),
+        for (label, streak, on, per_s, min_s, travelled) in [
+            ("Drift", &mut self.drift, drifting, f("stunt_drift_money_per_s"), f("stunt_min_s"), Some(&mut self.drift_m)),
+            ("Speed", &mut self.fast, fast, f("stunt_fast_money_per_s"), f("stunt_min_s"), None),
+            ("Jump", &mut self.jump, jumping, f("stunt_jump_money_per_s"), f("stunt_jump_min_s"), Some(&mut self.jump_m)),
         ] {
-            if let Some(held) = streak.step(dt, on, f("stunt_grace_s")).filter(|&held| held >= min_s) {
-                out.push(Payout { label, money: (held * per_s).round() as i64 });
+            let Some(held) = streak.step(dt, on, f("stunt_grace_s")) else { continue };
+            let tracked = travelled.is_some();
+            let metres = travelled.map_or(0.0, std::mem::take);
+            if held >= min_s {
+                let money = (held * per_s).round() as i64;
+                out.push(Payout { label, money });
+                if tracked {
+                    self.ended.push(Ended { label, seconds: held, metres, money });
+                }
             }
         }
         self.bowled += r.knocked;
@@ -116,6 +141,7 @@ impl Stunts {
     /// A hit spoils the drift, the reverse entry, the speed run and the trees close by; a jump survives, as every landing is a hit.
     pub fn hit(&mut self) {
         (self.drift, self.reverse, self.fast) = Default::default();
+        self.drift_m = 0.0;
         self.spoil_near();
     }
 
@@ -126,6 +152,7 @@ impl Stunts {
     /// The car was put somewhere else: nothing under way counts.
     pub fn reset(&mut self) {
         (self.drift, self.reverse, self.fast, self.jump) = Default::default();
+        (self.drift_m, self.jump_m) = (0.0, 0.0);
         self.near.clear();
         self.bowled = 0;
         self.settled = false;

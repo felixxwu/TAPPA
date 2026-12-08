@@ -63,7 +63,7 @@ fn a_synthetic_car_overlays_by_the_rules_not_the_values() {
     assert_eq!(setup.config.f64("drag_coefficient"), authored.f64("half_air_density") * authored.f64("default_cd") * 2.0);
     assert_eq!(setup.config.get("engine_cylinders"), Some(&Value::Int(4)));
     assert_eq!(setup.drive_mode, 2);
-    assert!(setup.config.bool("abs_enabled"), "a car with no `abs` key keeps ABS on");
+    assert!(setup.config.bool("abs_enabled"), "every car has ABS");
 }
 
 #[derive(Tunables, Default)]

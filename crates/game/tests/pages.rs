@@ -180,6 +180,8 @@ fn dev_page_buttons_are_reachable_in_order_and_back_leaves() {
     let Some((mut tree, page, nav)) = settings_page(SettingsPage::Dev) else { return };
     assert_eq!(tree.focus, page.node("dev_money"));
     N::handle(&mut tree, nav, Nav::Down);
+    assert_eq!(tree.focus, page.node("dev_level"));
+    N::handle(&mut tree, nav, Nav::Down);
     assert_eq!(tree.focus, page.node("dev_weather"));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("dev_weather".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
@@ -570,6 +572,9 @@ mod menus {
         laid_out(&mut m, &font);
         focus(&mut m, "dev_money");
         assert_eq!(m.press(Nav::Accept), vec![Effect::DevMoney]);
+        laid_out(&mut m, &font);
+        focus(&mut m, "dev_level");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::DevLevelUp]);
         let mut seen = vec![];
         for _ in 0..3 {
             laid_out(&mut m, &font);
@@ -937,6 +942,19 @@ fn every_card_icon_file_is_packed() {
     }
     for name in CARD_ICONS {
         assert!(dir.join(format!("{name}.png")).exists(), "CARD_ICONS names {name} but icons/cards has no such png");
+    }
+}
+
+#[test]
+fn every_part_icon_is_packed() {
+    use game::{fitting, pages::common::CARD_ICONS};
+    let cat = config::Catalogue::authored();
+    for car in &cat.cars {
+        let car = car.get("id").and_then(config::Value::as_str).unwrap();
+        for id in fitting::systems(&cat).into_iter().chain(fitting::shop_parts(&cat, car)) {
+            let icon = fitting::part_icon(&cat, &id);
+            assert!(CARD_ICONS.contains(&icon.as_str()), "part {id} names icon {icon}, which is not packed");
+        }
     }
 }
 

@@ -40,9 +40,9 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     };
     assert!(length >= game.systems.run.as_ref().unwrap().params.stage_m(0) as f32 - 1.0, "the route is as long as asked");
     let at = game.car.vehicle.transform.origin;
-    assert!(((at.x - line[0][0]).powi(2) + (at.z - line[0][1]).powi(2)).sqrt() < 5.0, "the car stands on the start of the route");
     let ghost = game.systems.run.as_ref().unwrap().ghost_line[0];
-    assert!((at.x - ghost[0]).hypot(at.z - ghost[1]) < 0.01, "the ghost sets off from where the car waits");
+    let (to_line, to_ghost) = ((at.x - line[0][0]).hypot(at.z - line[0][1]), (at.x - ghost[0]).hypot(at.z - ghost[1]));
+    assert!(to_ghost > 1.0 && to_line > (ghost[0] - line[0][0]).hypot(ghost[1] - line[0][1]), "the car waits behind the ghost, which waits behind the line");
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown);
     assert!(game.systems.run_tapes.len() < 40);
     assert_eq!(game.systems.run_screen, Screen::Roadmap, "the roadmap shows before the stage");
@@ -119,4 +119,69 @@ fn a_fixed_run_seed_gives_the_same_first_stage() {
     };
     let (Some(a), Some(b)) = (first_line(), first_line()) else { return };
     assert_eq!(a, b);
+}
+
+#[test]
+fn the_main_menu_camera_flies_along_the_road_at_a_steady_pace_and_stays_above_ground() {
+    let Some(mut game) = load() else { return };
+    game.run_menu_boot();
+    game.hold_for_menu(true);
+    assert!(!game.paused, "the main screen does not freeze the world");
+    game.tick(&TickInput::default());
+    let first = game.view().expect("the flyover gives the view").transform.origin;
+    let mut last = first;
+    for _ in 0..600 {
+        game.tick(&TickInput::default());
+        let v = game.view().unwrap().transform;
+        let ground = game.ground_height(v.origin.x as f64, v.origin.z as f64) as f32;
+        assert!(v.origin.y > ground, "the camera stays above the ground");
+        assert!((v.origin - last).length() < 1.0, "no jumps between ticks");
+        last = v.origin;
+    }
+    assert!((last - first).length() > 20.0, "ten seconds of flying covers ground");
+    game.run_key("start");
+    assert_eq!(game.systems.run_screen, Screen::Opponents);
+    game.tick(&TickInput::default());
+    let v = game.view().unwrap().transform.origin;
+    assert!((v - last).length() < 1.0, "the rally pick carries on the same flight");
+}
+
+#[test]
+fn only_a_menu_over_a_stage_freezes_the_world() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    game.hold_for_menu(true);
+    assert!((game.menu_up, game.paused) == (true, false), "the roadmap takes the input but the world moves");
+    game.run_key("go");
+    game.hold_for_menu(false);
+    assert!(!game.menu_up && !game.paused);
+    game.hold_for_menu(true);
+    assert!(game.paused, "the pause menu on a stage freezes it");
+}
+
+#[test]
+fn behind_a_menu_the_car_stays_braked_and_takes_no_damage() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    game.hold_for_menu(true);
+    let (start, hp) = (game.car.vehicle.transform.origin, game.car.damage.hp);
+    let gas = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[0]);
+    for _ in 0..180 {
+        game.tick(&gas);
+    }
+    let moved = game.car.vehicle.transform.origin - start;
+    assert!((moved.x.hypot(moved.z)) < 0.5, "held on the brakes, whatever is pressed: moved {moved:?}");
+    game.car.vehicle.linear_velocity = gdcompat::Vec3::new(0.0, -30.0, 0.0);
+    for _ in 0..30 {
+        game.tick(&gas);
+    }
+    assert_eq!(game.car.damage.hp, hp, "no damage behind a menu");
 }

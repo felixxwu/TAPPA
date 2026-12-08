@@ -229,7 +229,7 @@ impl Game {
                             _ if !fitting::is_system(&self.catalogue, id) => "On".to_string(),
                             l => format!("Level {l}"),
                         };
-                        Entry::new(&format!("part:{id}"), &label).desc(&blurb).value(&value, if level == 0 { Role::Dim } else { Role::Gold }).kind(Row::Step)
+                        Entry::new(&format!("part:{id}"), &label).desc(&blurb).value(&value, if level == 0 { Role::Dim } else if value.starts_with("Level") { Role::Level } else { Role::Gold }).kind(Row::Step)
                     })
                     .chain(self.roam_engines().into_iter().map(|(car, row)| {
                         let text = |k: &str| row.get(k).and_then(config::Value::as_str).unwrap_or("").to_string();

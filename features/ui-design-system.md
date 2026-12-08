@@ -398,8 +398,8 @@ is documentation only. The tint half is still live and still guarded, by
 the fill without dragging the icon's ink with it.
 ## Pixel-art icons
 
-Every icon in a menu or the HUD is 1-bit pixel art: card icons in `icons/cards/` (20×20),
-the gauge glyphs and pause glyph in `icons/hud/` (8×8 / 9×9). They are authored as ASCII
+Every menu icon is 1-bit pixel art: the card icons in `icons/cards/` (20×20). The HUD's
+pause and fullscreen buttons draw their glyphs in code (`hud/chrome.rs`). The icons are authored as ASCII
 grids in `tools/build_pixel_icons.py` — edit a grid there and re-run it
 (`python3 tools/build_pixel_icons.py [sheet.png]`; the optional path writes a review
 sheet). Never hand-edit the PNGs.
@@ -418,6 +418,16 @@ sheet). Never hand-edit the PNGs.
   pixel, and `PixelIcon` re-snaps when it moves (cards slide by fractional amounts).
   Card icons land at ×4 next to 36 px titles, HUD glyphs (e.g. the pause button) next to 18 px text.
 - One-pixel strokes and square corners, so the line weight matches Jersey 10's.
+- Pick the picture for the choice the player is making, not the old screen name: Race is a
+  chequered flag, Garage a roller-door garage, Repair a spanner, Indestructible a shield.
+
+In the Rust game a card names its icon with `Entry::icon` at the call site (`run/game.rs`,
+`pages/run.rs`, `pages/wreck.rs`); upgrade cards take it from `parts.json`'s `icon` (the part
+id when absent) through `fitting::part_icon`, which gives drivetrain conversions
+`drive_rwd` / `drive_awd` / `drive_fwd`. Every name must be in `CARD_ICONS`
+(`pages/common.rs`); `tests/pages.rs` checks the files and every part's icon. After
+running the script, re-import (`cargo run --release -p import --bin import -- --out build/neutral`);
+a new icon also needs a `.png.import` with `compress/mode=0` like its neighbours.
 
 `CardUI.card_icon` falls back to `generic.png` for an id with no authored icon (a test
 fixture's `fx_*` id); a shipped loot item missing its icon is caught by

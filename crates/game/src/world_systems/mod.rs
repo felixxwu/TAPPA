@@ -36,11 +36,15 @@ pub struct WorldSystems {
     gave_up_seen: u32,
     impact_seen: f64,
     weather_rows: Vec<Cv>,
-    graph: Option<Vec<Vec<usize>>>,
+    pub(crate) graph: Option<Vec<Vec<usize>>>,
     pub yard: crate::yard::Yard,
     pub stunts: stunts::Stunts,
     /// Spectators the car knocked down since the stunts last counted them.
     pub(crate) knocked: usize,
+    /// Metres driven and the top speed since the stats were last written.
+    pub(crate) pending_m: f64,
+    pub(crate) pending_top: f64,
+    hit_last: bool,
     /// The rally run under way (or just ended, its result on screen); `None` at the menus.
     pub run: Option<run::Run>,
     pub run_screen: run::game::Screen,
@@ -60,6 +64,8 @@ pub struct WorldSystems {
     pub run_rev: u64,
     /// When set, every run and menu backdrop is drawn from this seed, so tests and replays repeat.
     pub run_seed: Option<u64>,
+    /// Differs every launch (the host sets it from the clock), so menu backdrops and runs don't repeat between sessions.
+    pub launch_seed: u64,
     pub run_booted: bool,
     /// The host can close itself (desktop): the main screen offers Quit game.
     pub can_quit: bool,
@@ -77,6 +83,8 @@ pub struct WorldSystems {
     pub tape: crate::stage_replay::Tape,
     /// The replay on screen.
     pub playback: Option<crate::stage_replay::Playback>,
+    /// The main menu's camera flying along the roads (`flyover`).
+    pub flyover: Option<crate::flyover::Flyover>,
 }
 
 impl WorldSystems {
@@ -102,6 +110,9 @@ impl WorldSystems {
             yard: Default::default(),
             stunts: Default::default(),
             knocked: 0,
+            pending_m: 0.0,
+            pending_top: 0.0,
+            hit_last: false,
             run: None,
             run_screen: Default::default(),
             run_confirm: None,
@@ -114,6 +125,7 @@ impl WorldSystems {
             part_confirm: None,
             run_rev: 0,
             run_seed: None,
+            launch_seed: 0,
             can_quit: false,
             quit: false,
             run_booted: false,
@@ -123,6 +135,7 @@ impl WorldSystems {
             run_tapes: Vec::new(),
             tape: Default::default(),
             playback: None,
+            flyover: None,
         }
     }
 }
@@ -202,6 +215,11 @@ impl Game {
     /// The Dev page's "Add money": the persistence layer saves the new balance like any other change.
     pub fn dev_add_money(&mut self, amount: i64) {
         self.profile.money += amount;
+    }
+
+    pub fn dev_level_up(&mut self) {
+        let p = self.run_level();
+        self.add_xp(p.need - p.into);
     }
 
     /// Turning Dev mode on puts every catalogue car in the player's collection; they stay when it goes off.
@@ -305,26 +323,18 @@ impl Game {
         self.systems.fade
     }
 
-    /// `LevelView.set_snow`: grip, bog drag and snow depth follow how snowy the ground under the car is.
+    /// `LevelView.set_snow`: bog drag and snow depth follow how snowy the ground under the car is (grip comes from the weather alone).
     pub fn set_snow(&mut self, snow: f64) {
-        static BASE: std::sync::OnceLock<config::Config> = std::sync::OnceLock::new();
-        let base = BASE.get_or_init(config::Config::defaults);
-        let mix = |name: &str, snow_name: &str| {
-            let (a, b) = (base.f64(name), self.config.f64(snow_name));
-            a + (b - a) * snow
-        };
-        let (grass, gravel, tarmac) = (mix("grass_grip", "snow_grass_grip"), mix("gravel_grip", "snow_gravel_grip"), mix("tarmac_grip", "snow_tarmac_grip"));
         let depth = if snow >= 0.5 { self.config.f64("snow_visual_depth_m") } else { 0.0 };
         let drag = self.config.f64("level_snow_drag") * snow;
         self.car.tuning.deep_snow_drag = drag;
-        for (name, v) in [("grass_grip", grass), ("gravel_grip", gravel), ("tarmac_grip", tarmac), ("deep_snow_drag", drag), ("deep_snow_depth_m", depth)] {
+        for (name, v) in [("deep_snow_drag", drag), ("deep_snow_depth_m", depth)] {
             let _ = self.config.set_num(name, v);
         }
-        let c = &mut self.car.drivetrain.cfg;
-        (c.grass_grip, c.gravel_grip, c.tarmac_grip, c.deep_snow_depth_m) = (grass, gravel, tarmac, depth);
+        self.car.drivetrain.cfg.deep_snow_depth_m = depth;
     }
 
-    /// `level_view.gd` `_physics_process`: snow changes the grip.
+    /// `level_view.gd` `_physics_process`: snow under the car bogs it down.
     pub(crate) fn tick_level_view(&mut self) {
         let snow = self.snow_here();
         self.set_snow(snow);
@@ -354,11 +364,16 @@ impl Game {
         self.systems.impact_seen = total;
         if loss > 0.0 {
             self.systems.stunts.hit();
+            if !self.systems.hit_last {
+                self.stat(|s| s.add("crashes", 1.0));
+            }
         }
+        self.systems.hit_last = loss > 0.0;
         if self.car.damage.gave_up_count != self.systems.gave_up_seen {
             self.systems.gave_up_seen = self.car.damage.gave_up_count;
             self.systems.wrecked = true;
             self.systems.wrecked_s = 0.0;
+            self.stat(|s| s.add("wrecks", 1.0));
             self.car.drivetrain.engine.killed = true;
         }
         if self.systems.wrecked {
@@ -372,6 +387,10 @@ impl Game {
         // The car was just placed somewhere, so nothing under way counts.
         if self.car.suppress_impact_frames > 0 {
             self.systems.stunts.reset();
+        }
+        if self.level.is_some() && !self.systems.wrecked {
+            let speed = self.car.vehicle.linear_velocity.length() as f64;
+            self.note_driving(speed, DT);
         }
         // Free roam pays nothing, stunts included.
         if self.systems.wrecked || self.level.is_none() || self.systems.roam.is_some() {
@@ -387,7 +406,12 @@ impl Game {
         // ponytail: the car counts as a circle, so a tree off a corner reads a little far; use the hull if that shows.
         let near = self.trees.as_ref().map_or_else(Default::default, |t| t.standing_near(p.x, p.z, (reach + half) as f32).into_iter().map(|(id, d)| (id, (d as f64 - half).max(0.0))).collect());
         let reading = stunts::Reading { slip, speed: v.linear_velocity.length() as f64, wheels_down: v.wheels_in_contact(), near, knocked: std::mem::take(&mut self.systems.knocked) };
-        for paid in self.systems.stunts.step(DT, &reading, &self.config) {
+        let paid = self.systems.stunts.step(DT, &reading, &self.config);
+        if !paid.is_empty() {
+            let ended = std::mem::take(&mut self.systems.stunts.ended);
+            self.stat(|s| s.stunts(&paid, &ended));
+        }
+        for paid in paid {
             self.profile.money += paid.money;
             self.systems.stunts.earned += paid.money;
             self.systems.stunts.say(format!("{} +{}", paid.label, ui::number::money(paid.money)), self.config.f64("stunt_message_s"));

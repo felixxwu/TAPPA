@@ -576,9 +576,9 @@ the cards land at the same screen height on every page. A page built with no tit
   which would let a small accidental drag re-pick. A drag can still cross several cards
   at once if it goes far enough (`end_drag_and_snap` uses `ceili`/`floori`, not a
   one-card cap), which reads as sensible for a fast flick across a wide carousel.
-- **Card icons are real SVGs now** (`icons/cards/*.svg`) — white only, uniform 6px
-  stroke, round caps/joins, one shape vocabulary across the set; see
-  `features/ui-design-system.md` → *Card icons* before adding one.
+- **Card icons are 1-bit pixel-art PNGs** (`icons/cards/*.png`, built by
+  `tools/build_pixel_icons.py`); see `features/ui-design-system.md` → *Pixel-art icons*
+  before adding one.
 
 **Edge arrows:** `arrow_left` / `arrow_right` (floating < > labels at each side) show whether more cards lie that way; `_layout` hides each at its end of the list.
 

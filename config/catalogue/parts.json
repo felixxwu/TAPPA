@@ -19,7 +19,7 @@
   {
    "id": "brakes",
    "label": "Brakes",
-   "blurb": "Stronger braking, with ABS.",
+   "blurb": "Stronger braking.",
    "icon": "brakes",
    "system": "brake",
    "step": "run_brake_level_step",
@@ -27,11 +27,11 @@
   },
   {
    "id": "chassis",
-   "label": "Chassis",
-   "blurb": "Takes more damage.",
-   "icon": "rollcage",
+   "label": "Indestructible",
+   "blurb": "Never takes damage.",
+   "icon": "shield",
    "system": "hp",
-   "step": "run_chassis_level_step"
+   "max": 2
   },
   {
    "id": "weight",
@@ -62,9 +62,10 @@
    "id": "streamline",
    "label": "Streamlining",
    "blurb": "Less drag.",
-   "icon": "car",
+   "icon": "streamline",
    "system": "drag",
-   "step": "run_drag_level_step"
+   "step": "run_drag_level_step",
+   "max": 2
   },
   {
    "id": "turbo",
@@ -108,15 +109,10 @@
   {
    "id": "nitrous",
    "label": "Nitrous",
-   "blurb": "Hold for extra power.",
-   "drawback": "One tank a stage",
-   "price": 6000,
-   "mass_kg": 12,
-   "levelled": {
-    "nitrous_boost_gain": "run_boost_nitrous_boost_gain",
-    "nitrous_tank_seconds": "run_boost_nitrous_tank_seconds"
-   },
-   "follows": "engine"
+   "blurb": "Hold for a burst of power, one tank a stage.",
+   "icon": "nitrous",
+   "system": "nitrous",
+   "max": 4
   },
   {
    "id": "lightweight",

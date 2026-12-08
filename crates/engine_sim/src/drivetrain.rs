@@ -48,6 +48,8 @@ pub struct DrivetrainConfig {
     pub tire_load_sensitivity: f64,
     pub brake_torque: f64,
     pub brake_bias: f64,
+    /// Tyre grip along the wheel while the brake pedal is down, against its grip otherwise.
+    pub brake_grip_mult: f64,
     pub handbrake_torque: f64,
     pub axle_inertia: f64,
     pub abs_enabled: bool,
@@ -94,6 +96,7 @@ impl DrivetrainConfig {
             tire_load_sensitivity: f("tire_load_sensitivity"),
             brake_torque: f("brake_torque"),
             brake_bias: f("brake_bias"),
+            brake_grip_mult: config["brake_grip_mult"].as_f64().unwrap_or(1.0),
             handbrake_torque: f("handbrake_torque"),
             axle_inertia: f("axle_inertia"),
             abs_enabled: config["abs_enabled"].as_bool().expect("config.abs_enabled is not a bool"),
@@ -239,6 +242,7 @@ pub struct Drivetrain {
     weather_mu: f64,
     weather_mu_id: String,
     weather_mu_global: f64,
+    braking: bool,
 }
 
 impl Drivetrain {
@@ -257,6 +261,7 @@ impl Drivetrain {
             weather_mu: 1.0,
             weather_mu_id: String::new(),
             weather_mu_global: 1.0,
+            braking: false,
         }
     }
 
@@ -343,6 +348,7 @@ impl Drivetrain {
 
         let h = delta / SPIN_SUBSTEPS as f64;
         let total_brake = ctl.brake * self.cfg.brake_torque * 2.0;
+        self.braking = ctl.brake > 0.0;
         let front_brake = total_brake * self.cfg.brake_bias;
         let rear_brake_foot = total_brake * (1.0 - self.cfg.brake_bias);
         let rear_brake_hb = if ctl.handbrake { self.cfg.handbrake_torque } else { 0.0 };
@@ -610,6 +616,9 @@ impl Drivetrain {
         let scale = |v: f32| v / s as f32 * mu as f32 * c.n_force as f32 * grip_curve(c.slip_peak, c.slide_ratio, s) as f32;
         let (fx, fy) = (scale(sx), scale(sy));
         let mut f_long = fx as f64 / er;
+        if self.braking && s_long_v * c.v_long < 0.0 {
+            f_long *= cfg.brake_grip_mult;
+        }
         let mut f_lat = fy as f64;
         let share = ch.mass / self.specs.len() as f64;
         let spin_mass = cfg.axle_inertia * 0.5 / (cfg.wheel_radius * cfg.wheel_radius);

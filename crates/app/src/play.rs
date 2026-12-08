@@ -58,7 +58,7 @@ const LOG_TICKS: usize = 36_000;
 /// How many frames in a row nothing new must be built before the loading page lifts.
 const SETTLED_FRAMES: u32 = 30;
 
-/// A paused game (menu, map, talk) gets no driver input, so nothing held before the pause lingers in it.
+/// A game behind a menu gets no driver input, so nothing held before the menu opened lingers in it.
 fn neutral_while_paused(paused: bool, input: TickInput) -> TickInput {
     if paused { TickInput::default() } else { input }
 }
@@ -329,6 +329,7 @@ impl Player {
         }
         game.pose_feed = false;
         game.replay = None;
+        game.systems.launch_seed = platform::now_ms() as u64;
         game.stream_out = Some(Vec::new());
         if let Some(s) = &mut self.sound {
             s.attach(&mut game, 1);
@@ -372,7 +373,7 @@ impl Player {
 
     /// Pause and map are opened by the shell on Escape / Start and M / Select; this makes the bound input stand in for them.
     fn shell_event(&self, ev: &DeviceEvent) -> Option<DeviceEvent> {
-        let paused = self.play.as_ref().is_none_or(|p| p.game.paused);
+        let paused = self.play.as_ref().is_none_or(|p| p.game.menu_up);
         let Some(raw) = raw_binding(ev).filter(|_| !paused) else { return Some(ev.clone()) };
         for (action, code, button) in [(PAUSE, "Escape", PadButton::Start), (TOGGLE_MAP, "KeyM", PadButton::Select)] {
             let stock = matches!(ev, DeviceEvent::Key { code: c, .. } if c == code) || matches!(ev, DeviceEvent::PadButton { button: b, .. } if *b == button);
@@ -388,7 +389,7 @@ impl Player {
     /// Routes one finger: on a control it drives that control, anywhere else it looks around, and it stays with whichever took it until it lifts.
     fn touch(&mut self, id: u64, kind: TouchKind, window_pos: [f32; 2]) {
         let (Some(gfx), Some(play)) = (self.gfx.as_mut(), self.play.as_mut()) else { return };
-        if play.game.paused {
+        if play.game.menu_up {
             gfx.shell.touch.clear();
             self.look_touch = None;
             return;
@@ -747,8 +748,8 @@ impl App for Player {
         }
 
         let play = self.play.as_mut().unwrap();
-        play.input = neutral_while_paused(play.game.paused, input);
-        if !play.game.paused {
+        play.input = neutral_while_paused(play.game.menu_up, input);
+        if !play.game.menu_up {
             if let (true, Some(c)) = (edges.just_pressed(CYCLE_CAMERA), play.game.cameras.as_mut()) {
                 let mode = c.cycle() as i64;
                 play.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), now / 1000.0);
@@ -788,7 +789,7 @@ impl App for Player {
         gfx.shell.drive_cloud(&mut play.game, &mut self.persist);
         // After drive_cloud, so the main screen is already open when the loading page lifts; both count as menus.
         if let Some(sound) = &mut self.sound {
-            let menu_open = play.game.paused || gfx.shell.is_loading();
+            let menu_open = play.game.menu_up || gfx.shell.is_loading();
             sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading: false });
         }
         if std::mem::take(&mut play.game.systems.quit) {

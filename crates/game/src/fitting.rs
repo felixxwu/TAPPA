@@ -112,8 +112,8 @@ pub fn drawback(cat: &Catalogue, id: &str) -> String {
 }
 
 pub fn part_icon(cat: &Catalogue, id: &str) -> String {
-    if kit_mode(id).is_some() {
-        return "drivetrain".into();
+    if let Some(mode) = kit_mode(id) {
+        return format!("drive_{}", drive_text(mode).to_lowercase());
     }
     text(boost(cat, id), "icon").unwrap_or(id).to_string()
 }
@@ -124,6 +124,8 @@ pub struct Fielded {
     pub max_hp: f64,
     pub drive_mode: i64,
     pub engine: String,
+    /// The car takes no damage at all (the Indestructible upgrade).
+    pub invulnerable: bool,
 }
 
 fn num(v: Option<&C>) -> f64 {
@@ -158,15 +160,20 @@ fn apply_part(cfg: &mut Config, base: &Config, row: &C, level: f64) {
         let step = steps * text(Some(row), "step").map_or(0.0, |s| base.f64(s));
         match system {
             "weight" => scale(cfg, "mass", 1.0 - step),
-            "drag" => scale(cfg, "drag_coefficient", 1.0 - step),
+            "drag" => scale(cfg, "drag_coefficient", drag_left(base, row, steps)),
             "downforce" => add_downforce(cfg, step),
             "gearbox" if steps > 0.0 => {
                 let quick = text(Some(row), "step").map_or(0.0, |s| base.f64(s));
                 put(cfg, "shift_time", cfg.f64("shift_time").min(quick));
+                close_ratios(cfg);
                 put(cfg, "engine_gear_whine_gain", base.f64("run_boost_gear_whine_gain"));
             }
+            "nitrous" if steps > 0.0 => {
+                put(cfg, "nitrous_boost_gain", base.f64("run_nitrous_gain"));
+                put(cfg, "nitrous_tank_seconds", steps * base.f64("run_nitrous_level_tank_s"));
+            }
             "brake" if steps > 0.0 => {
-                let _ = cfg.set("abs_enabled", C::Bool(true));
+                put(cfg, "brake_grip_mult", 1.0 + steps * base.f64("run_brake_grip_step"));
             }
             _ => {}
         }
@@ -175,7 +182,6 @@ fn apply_part(cfg: &mut Config, base: &Config, row: &C, level: f64) {
             "power" => &["peak_torque"],
             "grip" => &["wheel_friction_slip_front", "wheel_friction_slip_rear"],
             "brake" => &["brake_torque"],
-            "hp" => &["max_hp_mult"],
             _ => &[],
         };
         for f in fields {
@@ -236,6 +242,7 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     let mut mode = None;
     let mut added = 0.0;
     put(&mut cfg, "max_hp_mult", authored.f64("max_hp_mult"));
+    let mut flat = cfg.clone();
     for p in owned["parts"].as_array().into_iter().flatten() {
         let id = id_of(p);
         if let Some(m) = kit_mode(id) {
@@ -248,7 +255,16 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
                 None => p.get("level").and_then(Value::as_i64).unwrap_or(1),
             };
             apply_part(&mut cfg, base, row, level as f64);
+            if text(Some(row), "follows") == Some("engine") {
+                apply_part(&mut flat, base, row, 1.0);
+            }
         }
+    }
+    // Engine levels add the same share of power with or without forced induction, so the stronger boost replaces base torque.
+    if let Some(level) = level_on(owned, "engine").filter(|l| *l > 1) {
+        let k = 1.0 + (level - 1) as f64 * text(boost(cat, "engine"), "step").map_or(0.0, |s| base.f64(s));
+        let grown = boost_mult(&cfg) / boost_mult(&flat);
+        scale(&mut cfg, "peak_torque", (1.0 / grown).max(1.0 / k));
     }
     // A small engine turns a small blower, so it loses less to driving it.
     let size = (cfg.f64("peak_torque") / base.f64("run_boost_supercharger_torque_ref")).min(1.0);
@@ -267,8 +283,9 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     put(&mut cfg, "brake_bias", x);
     let drive_mode = mode.unwrap_or(stock_mode);
     let _ = cfg.set("drive_mode", C::Int(drive_mode));
-    gear_for_top_speed(&mut cfg);
-    Some(Fielded { cfg, setup, max_hp, drive_mode, engine })
+    gear_for_top_speed(&mut cfg, streamlined(cat, base, owned));
+    let invulnerable = rows(cat, "boosts").iter().filter(|b| text(Some(b), "system") == Some("hp")).filter_map(|b| b.get("id").and_then(C::as_str)).any(|id| level_on(owned, id).is_some_and(|l| l > 1));
+    Some(Fielded { cfg, setup, max_hp, drive_mode, engine, invulnerable })
 }
 
 /// What the engine puts into the clutch flat out at `rpm`: its torque curve and boost, less its own friction.
@@ -303,10 +320,35 @@ pub fn top_speed_mps(cfg: &Config) -> f64 {
 }
 
 /// Sets the final drive so top gear reaches the redline at the car's top speed, whatever has been done to the engine.
-fn gear_for_top_speed(cfg: &mut Config) {
+/// Streamlining (`drag_mult`, the share of drag it leaves) is left out, so it never lengthens the gears it should be helping.
+fn gear_for_top_speed(cfg: &mut Config, drag_mult: f64) {
     let Some(top_gear) = cfg.get("gear_ratios").and_then(C::as_list).and_then(|g| g.last()).and_then(C::as_f64) else { return };
-    let wheel_rad_s = top_speed_mps(cfg) * cfg.f64("gearing_headroom") / cfg.f64("wheel_radius");
+    let mut geared = cfg.clone();
+    put(&mut geared, "drag_coefficient", cfg.f64("drag_coefficient") / drag_mult.max(0.05));
+    let wheel_rad_s = top_speed_mps(&geared) * cfg.f64("gearing_headroom") / cfg.f64("wheel_radius");
     put(cfg, "final_drive", cfg.f64("redline_rpm") * RPM_TO_RAD_S / (top_gear * wheel_rad_s));
+}
+
+/// The share of drag the Streamlining upgrade leaves on this car (1 without it).
+fn streamlined(cat: &Catalogue, base: &Config, owned: &Value) -> f64 {
+    rows(cat, "boosts")
+        .iter()
+        .filter(|b| text(Some(b), "system") == Some("drag"))
+        .map(|b| drag_left(base, b, b.get("id").and_then(C::as_str).and_then(|id| level_on(owned, id)).map_or(0, |l| (l - 1).max(0)) as f64))
+        .product()
+}
+
+/// The share of drag Streamlining leaves after `steps` picks: each takes its `step` share of what is left, so drag never reaches zero.
+fn drag_left(base: &Config, row: &C, steps: f64) -> f64 {
+    (1.0 - text(Some(row), "step").map_or(0.0, |s| base.f64(s))).powf(steps)
+}
+
+/// A close-ratio box: one more gear, set in the widest gap between two neighbours, so first and top gear stay the same.
+fn close_ratios(cfg: &mut Config) {
+    let mut g: Vec<f64> = cfg.get("gear_ratios").and_then(C::as_list).into_iter().flatten().filter_map(C::as_f64).collect();
+    let Some(widest) = (0..g.len().saturating_sub(1)).max_by(|&a, &b| (g[a] / g[a + 1]).total_cmp(&(g[b] / g[b + 1]))) else { return };
+    g.insert(widest + 1, (g[widest] * g[widest + 1]).sqrt());
+    let _ = cfg.set("gear_ratios", C::List(g.into_iter().map(C::Float).collect()));
 }
 
 fn push(game: &mut Game, f: &Fielded) {
@@ -327,6 +369,7 @@ fn push(game: &mut Game, f: &Fielded) {
     car.vehicle.mass = f.cfg.f64("mass") as f32;
     let toe = car.damage.wheel_toe;
     car.damage.field(f.max_hp, f.max_hp, &toe);
+    car.damage.invulnerable = f.invulnerable;
 }
 
 pub fn car_id(game: &Game) -> String {
@@ -403,11 +446,15 @@ const RPM_TO_RAD_S: f64 = std::f64::consts::TAU / 60.0;
 
 /// The car's peak power in watts as fielded, with full boost: the most torque × engine speed on the engine's torque curve.
 pub fn power_w(cfg: &Config) -> f64 {
+    let share = engine_sim::engine::peak_power_share(cfg.f64("peak_torque_rpm"), cfg.f64("redline_rpm"));
+    cfg.f64("peak_torque") * cfg.f64("redline_rpm") * RPM_TO_RAD_S * share * boost_mult(cfg)
+}
+
+fn boost_mult(cfg: &Config) -> f64 {
     let on = |k: &str| matches!(cfg.get(k), Some(C::Bool(true)));
     let turbo = if on("turbo_enabled") { 1.0 + cfg.f64("turbo_boost_gain") } else { 1.0 };
     let sc = if on("supercharger_enabled") { 1.0 + cfg.f64("supercharger_boost_gain") } else { 1.0 };
-    let share = engine_sim::engine::peak_power_share(cfg.f64("peak_torque_rpm"), cfg.f64("redline_rpm"));
-    cfg.f64("peak_torque") * cfg.f64("redline_rpm") * RPM_TO_RAD_S * share * turbo * sc
+    turbo * sc
 }
 
 pub const W_PER_HP: f64 = 745.7;
@@ -454,15 +501,15 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
     if tough != 0 {
         out.push(format!("{tough:+}% toughness"));
     }
+    if b.invulnerable && !a.invulnerable {
+        out.push("no damage".into());
+    }
     if y.f64("shift_time") < x.f64("shift_time") {
         out.push("near-instant shifts".into());
     }
     let drag = pct(x.f64("drag_coefficient"), y.f64("drag_coefficient"));
     if drag != 0 {
         out.push(format!("{drag:+}% drag"));
-    }
-    if on(y, "abs_enabled") && !on(x, "abs_enabled") {
-        out.push("ABS".into());
     }
     if a.drive_mode != b.drive_mode {
         out.push(format!("{} drive", drive_text(b.drive_mode)));

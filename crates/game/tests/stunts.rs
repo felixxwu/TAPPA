@@ -1,7 +1,8 @@
 //! Stunt money (`world_systems::stunts`): what starts, ends and spoils each one, on its own tuning.
 
 use config::{Config, Value};
-use game::world_systems::stunts::{Payout, Reading, Stunts};
+use game::world_systems::run::stats::Stats;
+use game::world_systems::stunts::{Ended, Payout, Reading, Stunts};
 
 const DT: f64 = 0.1;
 
@@ -158,4 +159,68 @@ fn a_message_shows_until_its_time_is_up() {
     assert_eq!(s.message(), Some("Jump"));
     s.fade(0.2);
     assert_eq!(s.message(), None);
+}
+
+#[test]
+fn a_paid_drift_reports_how_long_and_how_far_and_a_jump_too() {
+    let mut s = Stunts::default();
+    let mut ended = Vec::new();
+    for r in [drift(), cruise(), drift(), cruise()] {
+        for _ in 0..10 {
+            s.step(DT, &r, &cfg());
+            ended.extend(s.ended.iter().copied());
+        }
+    }
+    assert!(ended.iter().all(|e| e.label == "Drift" && e.metres > 0.0 && e.seconds >= 0.95), "{ended:?}");
+    assert_eq!(ended.len(), 2);
+    let air = Reading { wheels_down: 0, ..cruise() };
+    run(&mut s, &cruise(), 2);
+    for _ in 0..5 {
+        s.step(DT, &air, &cfg());
+    }
+    let mut jumps = Vec::new();
+    for _ in 0..5 {
+        s.step(DT, &cruise(), &cfg());
+        jumps.extend(s.ended.iter().copied());
+    }
+    assert_eq!(jumps.len(), 1);
+    assert_eq!(jumps[0].label, "Jump");
+    assert!(jumps[0].metres > 0.0 && jumps[0].seconds >= 0.25);
+}
+
+#[test]
+fn a_spoiled_drift_leaves_nothing_to_report() {
+    let mut s = Stunts::default();
+    run(&mut s, &drift(), 10);
+    s.hit();
+    run(&mut s, &cruise(), 10);
+    assert!(s.ended.is_empty());
+}
+
+#[test]
+fn stats_add_counts_and_keep_the_best() {
+    let mut st = Stats::default();
+    let drift = |seconds, metres, money| Ended { label: "Drift", seconds, metres, money };
+    st.stunts(&[Payout { label: "Drift", money: 20 }], &[drift(2.0, 40.0, 20)]);
+    st.stunts(&[Payout { label: "Drift", money: 50 }, Payout { label: "Near miss", money: 100 }], &[drift(1.0, 90.0, 50)]);
+    st.stunts(&[Payout { label: "Jump", money: 30 }], &[Ended { label: "Jump", seconds: 1.5, metres: 30.0, money: 30 }]);
+    assert_eq!((st.get("drifts"), st.get("jumps"), st.get("near_misses")), (2.0, 1.0, 1.0));
+    assert_eq!((st.get("drift_best_s"), st.get("drift_best_m"), st.get("drift_best_pay")), (2.0, 90.0, 50.0));
+    assert_eq!(st.get("drift_total_m"), 130.0);
+    assert_eq!(st.get("jump_best_m"), 30.0);
+    assert_eq!(st.get("stunt_money"), 200.0);
+    st.drove(100.0, 30.0);
+    st.drove(50.0, 20.0);
+    assert_eq!((st.get("distance_m"), st.get("top_speed_mps")), (150.0, 30.0));
+}
+
+#[test]
+fn stats_survive_a_save_and_old_saves_load() {
+    let mut st = Stats { runs: 3, ..Default::default() };
+    st.add("coins", 7.0);
+    let json = st.to_json();
+    assert_eq!(Stats::from_json(Some(&json)), st);
+    let old = serde_json::json!({"runs": 2, "wins": 1});
+    let loaded = Stats::from_json(Some(&old));
+    assert_eq!((loaded.runs, loaded.get("coins")), (2, 0.0));
 }

@@ -1,5 +1,9 @@
 # The snow region (The Alps)
 
+> **Rust:** there is no snow region and no `snow_*_grip` swap. Snow is a weather a stage draws;
+> its grip is the weather's `snowfall_grip_mult` alone ([weather.md](weather.md), "Grip"), and
+> `Game::set_snow` only seats deep-snow drag and depth. The rest of this file describes the Godot version.
+
 Snow on the Hafren level changes **handling**, not just the look. It is painted into the
 level's biome map, and the handling follows the snow under the car. The `snow` region entry is
 only a look.

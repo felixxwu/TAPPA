@@ -90,7 +90,7 @@ fn each_kind_fires_once_on_its_change_with_the_tick() {
     let changes = [
         ("money", json!({"money": 150})),
         ("bought_car", json!({"cars": ["a", "b"]})),
-        ("weather", json!({"weather": "rain"})),
+        ("weather", json!({"weather": "storm"})),
         ("rally", json!({"rally": "Hafren"})),
         ("hp", json!({"hp": 900.0})),
         ("engine_temp", json!({"engine_temp": 91.0})),

@@ -161,6 +161,10 @@ impl Game {
     }
 
     fn focus(&self) -> ([f64; 2], [f64; 2]) {
+        if let Some(v) = self.flyover_view() {
+            let o = v.transform.origin;
+            return ([o.x as f64, o.z as f64], [0.0, 0.0]);
+        }
         let (o, v) = (self.car.vehicle.transform.origin, self.car.vehicle.linear_velocity);
         ([o.x as f64, o.z as f64], [v.x as f64, v.z as f64])
     }

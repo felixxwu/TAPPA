@@ -1,6 +1,6 @@
-//! The gift screen after a won run: the opponent's car is the player's. Gold rays turn behind the
-//! car's own spinning 3D picture (the car preview strip, drawn larger), which pops in with a burst of confetti; the title
-//! and the car's name drop in above and below. The page itself only has its two buttons.
+//! The victory screen of a run won against a car you didn't own: the opponent's car is the player's. Gold rays turn behind the
+//! car's own spinning 3D picture (the car preview strip, drawn larger), which pops in with a burst of confetti; the title,
+//! the car's name and the run's totals drop in above and below. The page itself only has its two buttons.
 
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
@@ -11,6 +11,9 @@ pub struct Gift {
     /// The won car's catalogue id (its picture) and name.
     pub car: String,
     pub name: String,
+    /// Who was beaten ("You beat the …"), and the run's totals under the car with their colours.
+    pub beat: String,
+    pub lines: Vec<(String, Color)>,
 }
 
 const RAYS: usize = 16;
@@ -49,11 +52,12 @@ pub fn paint(g: &Gift, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLis
     let centred = |out: &mut DrawList, s: &str, y: f32, mult: u32, c: Color| out.shadowed_text(font, s, (mid - font.width(s, mult) * 0.5).round(), y.round(), mult, c);
     let k = ease(t, 0.0, 0.35);
     let mut y = (area.y + area.h * 0.05).round();
-    centred(out, "You won!", y - (1.0 - k) * 40.0, theme::TITLE, fade(theme::GOLD, k));
+    centred(out, "Victory", y - (1.0 - k) * 40.0, theme::TITLE, fade(theme::GOLD, k));
     y += font.height(theme::TITLE) + 6.0;
-    centred(out, "A new car for your garage", y, theme::BODY, fade(theme::INK, ease(t, 0.2, 0.3)));
+    centred(out, &g.beat, y, theme::BODY, fade(theme::GREEN, ease(t, 0.2, 0.3)));
     y += font.height(theme::BODY) + 10.0;
-    let scale = car_scale(area);
+    let line_h = font.height(theme::BODY) + 4.0;
+    let scale = car_scale(Rect::new(area.x, area.y, area.w, (area.h - line_h * g.lines.len() as f32).max(0.0)));
     let size = ui::PREVIEW_PX * scale;
     let c = [mid, (y + size * 0.5).round()];
     // Slowly turning rays behind the car, grown in with the pop.
@@ -90,7 +94,12 @@ pub fn paint(g: &Gift, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLis
     let ny = c[1] + size * 0.5 + 8.0;
     let nk = ease(t, POP_AT_S + 0.3, 0.3);
     centred(out, &g.name, ny + (1.0 - nk) * 20.0, theme::TITLE, fade(theme::INK, nk));
-    centred(out, "Yours to keep", ny + font.height(theme::TITLE) + 4.0, theme::BODY, fade(theme::GREEN, ease(t, POP_AT_S + 0.5, 0.3)));
+    let mut ly = ny + font.height(theme::TITLE) + 4.0;
+    centred(out, "Yours to keep", ly, theme::BODY, fade(theme::GREEN, ease(t, POP_AT_S + 0.5, 0.3)));
+    ly += line_h + 8.0;
+    for (i, (text, colour)) in g.lines.iter().enumerate() {
+        centred(out, text, ly + line_h * i as f32, theme::BODY, fade(*colour, ease(t, POP_AT_S + 0.7 + i as f32 * 0.1, 0.3)));
+    }
 }
 
 #[cfg(test)]

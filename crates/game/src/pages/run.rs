@@ -50,7 +50,7 @@ pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
         let header = p.header.iter().enumerate().map(|(i, h)| (h.clone(), p.header_roles.get(i).copied().unwrap_or(theme::Role::Ink))).collect();
         return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), backdrop: true });
     }
-    card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), backdrop: true, actions: p.actions.clone() })
+    card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), header_roles: p.header_roles.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), backdrop: true, actions: p.actions.clone() })
 }
 
 /// The entries as buttons along the bottom of a dimmed screen.
@@ -91,6 +91,6 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
 
 /// The main screen with a placeholder model, for the navigation check.
 pub fn default_build(tree: &mut Tree) -> NodeId {
-    let entries = vec![Entry::new("start", "Start run").icon("new_run"), Entry::new("garage", "Garage").icon("shop"), Entry::new("stats", "Stats").icon("stats"), Entry::new("settings", "Settings").icon("settings")];
-    build(tree, &RunPage { title: "Rally".into(), header: vec!["£0".into()], entries, ..Default::default() }).root
+    let entries = vec![Entry::new("start", "Start run").icon("race"), Entry::new("garage", "Garage").icon("garage"), Entry::new("stats", "Stats").icon("stats"), Entry::new("settings", "Settings").icon("settings")];
+    build(tree, &RunPage { title: "Rally".into(), header: vec!["£0".into()], header_roles: vec![theme::Role::Money], entries, ..Default::default() }).root
 }

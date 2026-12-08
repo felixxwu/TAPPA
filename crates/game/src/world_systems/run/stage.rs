@@ -121,12 +121,13 @@ impl Walk<'_> {
     }
 }
 
-/// A random route of at least `target_m` metres from road sample `start`. At each junction the way on is drawn at random (`heading`, if given, is tried first from the start), a route never comes back near itself, and dead ends are backed out of. `None` when no such route is found.
-pub fn build(g: &Graph, start: usize, heading: Option<V>, target_m: f32, clear_m: f32, tail_m: f32, rng: &mut Rng) -> Option<Stage> {
-    if start >= g.pos.len() {
+/// A random route of at least `target_m` metres from road sample `start`. At each junction the way on is drawn at random (`heading`, if given, is tried first from the start), a route never comes back near itself, and dead ends are backed out of. Samples in `spent` are never driven. `None` when no such route is found.
+pub fn build(g: &Graph, start: usize, heading: Option<V>, target_m: f32, clear_m: f32, tail_m: f32, spent: &HashSet<usize>, rng: &mut Rng) -> Option<Stage> {
+    if start >= g.pos.len() || spent.contains(&start) {
         return None;
     }
     let mut w = Walk { g, clear_m, tail_m, cell: clear_m.max(1.0), grid: HashMap::new(), path: Vec::new(), cum: Vec::new(), used: vec![false; g.pos.len()] };
+    spent.iter().for_each(|&i| w.used[i] = true);
     w.push(start, 0.0);
     // One frame per route sample: the ways still to try from it.
     let order = |n: usize, from: Option<usize>, rng: &mut Rng, first: bool| -> Vec<usize> {
@@ -181,6 +182,17 @@ pub fn build(g: &Graph, start: usize, heading: Option<V>, target_m: f32, clear_m
         frames.push(order(next, from, rng, false));
     }
     None
+}
+
+/// Steps from a junction within which road stays free, so a later stage can still pass through that junction.
+const JUNCTION_STEPS: usize = 4;
+
+/// The samples of `route` that are road rather than junction: what later stages of a run must not drive again.
+pub fn road_of<'a>(g: &'a Graph, route: &'a [usize]) -> impl Iterator<Item = usize> + 'a {
+    fn near_junction(g: &Graph, n: usize, from: usize, steps: usize) -> bool {
+        g.adj[n].len() > 2 || (steps > 0 && g.adj[n].iter().any(|&m| m != from && near_junction(g, m, n, steps - 1)))
+    }
+    route.iter().copied().filter(|&n| !near_junction(g, n, n, JUNCTION_STEPS))
 }
 
 /// The route with its start line moved to the middle of the straight, level road it sets off along, so there is road
@@ -286,6 +298,17 @@ pub fn progress(line: &[V], from: usize, window: usize, p: V) -> usize {
     }
 }
 
+/// Whether `p` is on the route around sample `i`: within `REJOIN_M` of the stretch either side of it.
+pub fn on_route(line: &[V], i: usize, p: V) -> bool {
+    let (lo, hi) = (i.saturating_sub(1), (i + 1).min(line.len().saturating_sub(1)));
+    (lo..=hi).any(|k| {
+        let (a, b) = (line[k], line[(k + 1).min(hi)]);
+        let (ux, uz) = (b[0] - a[0], b[1] - a[1]);
+        let f = (((p[0] - a[0]) * ux + (p[1] - a[1]) * uz) / (ux * ux + uz * uz).max(1e-9)).clamp(0.0, 1.0);
+        dist([a[0] + ux * f, a[1] + uz * f], p) <= REJOIN_M
+    })
+}
+
 /// How close to the route a car off its expected stretch must come to be picked up again; well under the gap the route keeps from itself, so it can't latch onto the wrong part.
 const REJOIN_M: f32 = 7.0;
 
@@ -315,7 +338,7 @@ mod tests {
         let (pos, adj) = lattice(40, 10.0);
         let g = Graph { pos: &pos, adj: &adj, height: &[] };
         let mut rng = Rng::new(7);
-        let s = build(&g, 20 * 40 + 20, None, 300.0, 15.0, 60.0, &mut rng).expect("a route exists");
+        let s = build(&g, 20 * 40 + 20, None, 300.0, 15.0, 60.0, &Default::default(), &mut rng).expect("a route exists");
         assert!(s.length_m >= 300.0 && s.length_m < 300.0 + FINISH_SEARCH_M, "length {}", s.length_m);
         let n = s.line.len();
         let back = &s.line[n - 4..];
@@ -335,7 +358,7 @@ mod tests {
         let (pos, adj) = lattice(30, 10.0);
         let g = Graph { pos: &pos, adj: &adj, height: &[] };
         let mut rng = Rng::new(3);
-        let s = build(&g, 15 * 30 + 15, None, 250.0, 15.0, 60.0, &mut rng).unwrap();
+        let s = build(&g, 15 * 30 + 15, None, 250.0, 15.0, 60.0, &Default::default(), &mut rng).unwrap();
         assert!(!s.exits.is_empty(), "a lattice route passes junctions");
         for e in &s.exits {
             let i = s.line.iter().position(|p| *p == e.at).expect("an exit starts on the route");
@@ -401,11 +424,24 @@ mod tests {
     }
 
     #[test]
+    fn spent_road_is_not_driven_again_but_its_junctions_are() {
+        let (pos, adj) = lattice(40, 10.0);
+        let g = Graph { pos: &pos, adj: &adj, height: &[] };
+        assert_eq!(road_of(&g, &[0, 1, 2]).count(), 0, "a lattice is all junctions");
+        let spent: HashSet<usize> = (0..40).map(|z| z * 40 + 21).collect();
+        let s = build(&g, 20 * 40 + 20, None, 300.0, 15.0, 60.0, &spent, &mut Rng::new(7)).expect("a route exists");
+        assert!(s.ids.iter().all(|i| !spent.contains(i)));
+        let chain: Vec<Vec<usize>> = (0..20usize).map(|i| [i.checked_sub(1), (i < 19).then_some(i + 1)].into_iter().flatten().collect()).collect();
+        let g = Graph { pos: &pos[..20], adj: &chain, height: &[] };
+        assert_eq!(road_of(&g, &[3, 4]).collect::<Vec<_>>(), [3, 4], "plain road is spent");
+    }
+
+    #[test]
     fn impossible_length_gives_none() {
         let (pos, adj) = lattice(3, 10.0);
         let g = Graph { pos: &pos, adj: &adj, height: &[] };
         let mut rng = Rng::new(1);
-        assert!(build(&g, 4, None, 5000.0, 15.0, 60.0, &mut rng).is_none());
+        assert!(build(&g, 4, None, 5000.0, 15.0, 60.0, &Default::default(), &mut rng).is_none());
     }
 
     #[test]

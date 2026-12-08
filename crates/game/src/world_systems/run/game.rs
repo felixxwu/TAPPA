@@ -24,11 +24,6 @@ const START_TRIES: usize = 400;
 /// Route samples ahead of the start the car's heading is read from.
 const HEADING_LOOKAHEAD: usize = 4;
 
-/// The way a route sets off: from its first point to the one `HEADING_LOOKAHEAD` along.
-fn heading(line: &[[f32; 2]]) -> [f32; 2] {
-    let b = line[HEADING_LOOKAHEAD.min(line.len() - 1)];
-    [b[0] - line[0][0], b[1] - line[0][1]]
-}
 /// The key of the car pick's button that opens the parts of the car the cards are on.
 pub const FIT_PARTS: &str = "fit";
 /// How much of the tape's width the crowd behind it spreads over.
@@ -65,9 +60,8 @@ pub enum Screen {
     /// A stage was lost (wrecked or too slow) with a free retry left: retry it or give up.
     Failed,
     Over,
+    /// The run is won; if it handed over the opponent's car, the car spins on show (`pages::gift`).
     Victory,
-    /// A won run handed over the opponent's car: it spins on show.
-    Gift,
     /// Free roam is on and the car is being driven: no screen.
     Roam,
     RoamCars,
@@ -75,26 +69,7 @@ pub enum Screen {
     RoamMap,
 }
 
-/// Lifetime totals kept in the profile.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Stats {
-    pub runs: i64,
-    pub wins: i64,
-    pub stages: i64,
-    pub best_stage: i64,
-    pub earned: i64,
-}
-
-impl Stats {
-    fn from_json(v: Option<&Value>) -> Stats {
-        let n = |k: &str| v.and_then(|v| v.get(k)).and_then(Value::as_i64).unwrap_or(0);
-        Stats { runs: n("runs"), wins: n("wins"), stages: n("stages"), best_stage: n("best_stage"), earned: n("earned") }
-    }
-
-    fn to_json(&self) -> Value {
-        json!({"runs": self.runs, "wins": self.wins, "stages": self.stages, "best_stage": self.best_stage, "earned": self.earned})
-    }
-}
+pub use super::stats::Stats;
 
 fn money(n: i64) -> String {
     ui::number::money(n)
@@ -108,6 +83,11 @@ fn time_text(s: f64) -> String {
 /// The delta readout: "-1.2" ahead of the target pace, "+3.4" behind.
 pub fn delta_text(delta_s: f64) -> String {
     format!("Target time: {}{:.2}s", if delta_s <= 0.0 { "-" } else { "+" }, delta_s.abs())
+}
+
+/// The cut penalty's line, under the target time.
+pub fn penalty_text(penalty_s: f64) -> String {
+    format!("Cut penalty: +{penalty_s:.2}s")
 }
 
 /// The stage's tapes as pairs of 3D ground points.
@@ -183,15 +163,11 @@ pub fn ghost_car(g: &Game) -> Option<&str> {
     g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving)).map(|r| r.opponent.as_str())
 }
 
-/// The tyre grip multiplier of the road at `p` (tarmac, gravel and snow), as the player's car gets it: see `Game::set_snow`.
+/// The tyre grip multiplier of the road at `p` (tarmac or gravel), as the player's car gets it.
 fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
-    static DRY: std::sync::OnceLock<config::Config> = std::sync::OnceLock::new();
-    let dry = DRY.get_or_init(config::Config::defaults);
-    let (x, z) = (p[0] as f64, p[1] as f64);
-    let snow = g.streamer.as_ref().map_or(0.0, |s| s.terrain.snow_at(x, z));
-    let surface = g.surface.as_ref().map_or([1.0, 0.0], |s| s.surface_at(x, z));
-    let mix = |name: &str, snowed: &str| dry.f64(name) + (g.config.f64(snowed) - dry.f64(name)) * snow;
-    engine_sim::tire::surface_blend(mix("grass_grip", "snow_grass_grip"), mix("gravel_grip", "snow_gravel_grip"), mix("tarmac_grip", "snow_tarmac_grip"), surface) as f32
+    let surface = g.surface.as_ref().map_or([1.0, 0.0], |s| s.surface_at(p[0] as f64, p[1] as f64));
+    let c = &g.config;
+    engine_sim::tire::surface_blend(c.f64("grass_grip"), c.f64("gravel_grip"), c.f64("tarmac_grip"), surface) as f32
 }
 
 fn weather_mult(cat: &config::Catalogue, c: &config::Config, weather: &str) -> f64 {
@@ -213,6 +189,17 @@ pub fn stock_car(cat: &config::Catalogue, authored: &config::Config, c: &config:
 
 /// A fielded car (`fitting::field`'s config) as the speed profile sees it, dry.
 pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::Car {
+    // The pace model has no button to hold, so the tank counts as a little extra torque spread over the whole stage.
+    let boosted;
+    let cfg = if cfg.f64("nitrous_tank_seconds") > 0.0 {
+        let mut b = cfg.clone();
+        let share = (cfg.f64("nitrous_tank_seconds") / c.f64("run_sim_nitrous_full_s")).min(1.0);
+        let _ = b.set_num("peak_torque", cfg.f64("peak_torque") * (1.0 + cfg.f64("nitrous_boost_gain") * share));
+        boosted = b;
+        &boosted
+    } else {
+        cfg
+    };
     let awd = cfg.get("drive_mode").and_then(Cv::as_i64) == Some(1);
     let load_sens = cfg.f64("tire_load_sensitivity");
     let width = (cfg.f64("wheel_width_front") + cfg.f64("wheel_width_rear")) * 0.5;
@@ -227,6 +214,7 @@ pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::C
         load_sens,
         // `brake_torque` works on each front wheel by the bias twice over, and once on the rear axle (`Drivetrain::step`).
         brake_n: 2.0 * cfg.f64("brake_torque") * (1.0 + cfg.f64("brake_bias")) / cfg.f64("wheel_radius"),
+        brake_grip: cfg.f64("brake_grip_mult"),
         driven: match cfg.get("drive_mode").and_then(Cv::as_i64) {
             _ if awd => 1.0,
             Some(2) => cfg.f64("weight_front") - WEIGHT_TRANSFER,
@@ -300,14 +288,6 @@ pub fn ghost_tune(g: &Game) -> super::ghost::Tune {
 }
 
 impl Game {
-    pub fn run_stats(&self) -> Stats {
-        Stats::from_json(self.profile.get_setting(STATS_KEY))
-    }
-
-    fn save_stats(&mut self, s: &Stats) {
-        self.profile.set_setting(STATS_KEY, s.to_json(), 0.0);
-    }
-
     /// The XP curve (`run_level_xp_*`).
     pub fn xp_curve(&self) -> Curve {
         Curve { base: self.config.f64("run_level_xp_base"), growth: self.config.f64("run_level_xp_growth") }
@@ -346,12 +326,12 @@ impl Game {
         self.systems.run_rev += 1;
     }
 
-    fn run_seed(&self) -> u64 {
+    pub(crate) fn run_seed(&self) -> u64 {
         if let Some(fixed) = self.systems.run_seed {
             return fixed;
         }
         let s = self.run_stats();
-        (self.tick_no as u64).wrapping_mul(SEED_MIX) ^ (s.runs as u64).wrapping_mul(SEED_MIX).rotate_left(17) ^ (self.profile.money as u64).rotate_left(5) ^ s.earned as u64
+        self.systems.launch_seed.wrapping_mul(SEED_MIX).rotate_left(31) ^ (self.tick_no as u64).wrapping_mul(SEED_MIX) ^ (s.runs as u64).wrapping_mul(SEED_MIX).rotate_left(17) ^ (self.profile.money as u64).rotate_left(5) ^ s.earned as u64
     }
 
     /// A run is being driven (any stage phase).
@@ -493,7 +473,8 @@ impl Game {
         if !self.owns(id) || !self.opponent_open(opponent) {
             return false;
         }
-        let params = Params::from_config(&self.config);
+        let mut params = Params::from_config(&self.config);
+        params.rally = self.opponents().iter().position(|o| o == opponent).unwrap_or(0);
         let mut stats = self.run_stats();
         stats.runs += 1;
         self.save_stats(&stats);
@@ -543,24 +524,27 @@ impl Game {
         let height: Vec<f32> = pos.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
         let g = Graph { pos: &pos, adj: &adj, height: &height };
         let mut found = None;
+        let spent = std::mem::take(&mut run.spent);
         for _ in 0..START_TRIES {
             let from = run.rng().below(pos.len());
-            if let Some(st) = stage::build(&g, from, None, target + models::start_lines::LEN as f32, clear, tail, run.rng()).and_then(|st| stage::start_on_straight(&g, st)).filter(|st| run.is_new_start(st.line[0], heading(&st.line))) {
+            if let Some(st) = stage::build(&g, from, None, target + models::start_lines::LEN as f32, clear, tail, &spent, run.rng()).and_then(|st| stage::start_on_straight(&g, st)) {
                 found = Some(st);
                 break;
             }
         }
+        run.spent = spent;
         let Some(stage) = found else {
             eprintln!("rally run: no {target} m stage found in {START_TRIES} tries");
             return false;
         };
-        run.starts.push((stage.line[0], heading(&stage.line)));
+        run.spent.extend(stage::road_of(&g, &stage.ids));
         let a = stage.line[0];
         let b = stage.line[HEADING_LOOKAHEAD.min(stage.line.len() - 1)];
         let dir = [b[0] - a[0], b[1] - a[1]];
         let back = self.config.f64("run_start_back_m") as f32 / dir[0].hypot(dir[1]).max(1e-6);
         let start = [a[0] - dir[0] * back, a[1] - dir[1] * back];
-        self.place_car_facing([start[0] as f64, start[1] as f64], dir);
+        let mine = self.behind_ghost(start, dir);
+        self.place_car_facing([mine[0] as f64, mine[1] as f64], dir);
         self.systems.stunt_base = self.systems.stunts.earned;
         // Each stage starts with straight wheels, fresh dampers and a cool engine; only lost HP carries over.
         self.car.damage.reset_wheel_toe();
@@ -574,7 +558,7 @@ impl Game {
         let c = &self.config;
         let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 };
         let widths: Vec<f32> = stage.ids.iter().map(|&i| roads.sw.get(i).copied().unwrap_or(0.0)).collect();
-        // The ghost sets off from where the car waits, behind the line.
+        // The ghost sets off just behind the line, the car a little further back.
         let raced: Vec<[f32; 2]> = std::iter::once(start).chain(super::target::racing_line(&stage.line, &widths, line)).collect();
         run.shown_line = super::target::racing_line(&stage.line, &widths, super::target::Line { margin_m: c.f64("run_draw_line_margin_m") as f32, ..line });
         let grip: Vec<f32> = raced.iter().map(|&p| road_grip(self, p)).collect();
@@ -654,6 +638,7 @@ impl Game {
         if run.coins_got > had {
             // Shown like a stunt's pay, though it is paid with the stage at the finish.
             let n = run.coins_got - had;
+            self.stat(|s| s.add("coins", n as f64));
             let text = if n > 1 { format!("Coins x{n} +{}", money(n * run.coin_value())) } else { format!("Coin +{}", money(run.coin_value())) };
             self.systems.stunts.say(text, self.config.f64("stunt_message_s"));
             self.audio.play_beep(self.config.f64("stunt_sfx_freq_hz"), self.config.f64("stunt_sfx_duration_s"), 0.0);
@@ -667,6 +652,8 @@ impl Game {
     fn run_phase_changed(&mut self, run: &mut Run) {
         match run.phase {
             Phase::Cleared => {
+                let margin = run.target_s - run.total_s();
+                self.stat(|s| s.best("best_margin_s", margin));
                 self.profile.money += run.pay.stage + run.pay.fast + run.pay.coins;
                 // XP is the stage's whole pay; the screen shows the bar filling from where it stood before.
                 run.xp_from = self.run_xp();
@@ -688,6 +675,7 @@ impl Game {
     }
 
     fn run_finish_stats(&mut self, run: &Run, won: bool) {
+        self.flush_driving();
         let mut s = self.run_stats();
         let cleared = run.k as i64 + if matches!(run.phase, Phase::Victory) { 1 } else { 0 };
         s.stages += cleared;
@@ -707,12 +695,11 @@ impl Game {
                 self.roam_page(&mut page)?;
             }
             Screen::Main => {
-                page.title = "Rally".into();
-                page.header = vec![format!("{}   Level {}   {} of {} cars", money(self.profile.money), self.run_level().level, owned.len(), self.catalogue.cars.len())];
+                page.title = "TAPPA".into();
                 page.entries = vec![
-                    Entry::new("start", "Race").icon("new_run").desc("Pick an opponent, win their car"),
-                    Entry::new("garage", "Garage").icon("shop").desc("Buy and fit parts"),
-                    Entry::new("roam", "Free roam").icon("car").desc("Drive anywhere in any car with any upgrade"),
+                    Entry::new("start", "Race").icon("race").desc("Pick an opponent, win their car"),
+                    Entry::new("garage", "Garage").icon("garage").desc("Buy and fit parts"),
+                    Entry::new("roam", "Free roam").icon("roam").desc("Drive anywhere in any car with any upgrade"),
                     Entry::new("stats", "Stats").icon("stats"),
                     Entry::new("settings", "Settings").icon("settings"),
                 ];
@@ -739,6 +726,7 @@ impl Game {
                         } else {
                             (e.greyed, e.dim_extra) = (true, true);
                             e.extra = format!("Level {}", self.car_level(id));
+                            e.role = Some(Role::Level);
                         }
                         e
                     })
@@ -759,28 +747,56 @@ impl Game {
             Screen::Garage => {
                 page.title = "Garage".into();
                 page.header = vec![money(self.profile.money)];
+                page.header_roles = vec![Role::Money];
                 page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.slots_text(id))).collect();
                 let left = self.catalogue.cars.len().saturating_sub(owned.len());
                 if left > 0 {
-                    page.entries.push(Entry::new("", &format!("{left} to win")).icon("car").desc("Race opponents to win cars").greyed());
+                    page.entries.push(Entry::new("", &format!("{left} to win")).icon("trophy").desc("Race opponents to win cars").greyed());
                 }
                 page.selected = owned.iter().position(|id| *id == self.systems.parts_car).unwrap_or(0);
                 page.back_key = Some("back".into());
             }
             Screen::Parts => self.parts_page(&mut page),
             Screen::Stats => {
-                let s = self.run_stats();
+                let s = self.run_stats_live();
                 page.title = "Stats".into();
-                let row = |name: &str, v: String| Entry::new("", name).value(&v, Role::Ink).kind(Row::Info);
+                let n = |k: &str| ui::number::grouped(s.get(k).round() as i64);
+                let metres = |m: f64| if m >= 1000.0 { format!("{:.1} km", m / 1000.0) } else { format!("{} m", m.round() as i64) };
+                let secs = |t: f64| format!("{t:.1} s");
+                let row = |name: &str, v: String, role: Role, section: &str| Entry::new("", name).value(&v, role).section(section);
+                let ink = |name: &str, v: String, section: &str| row(name, v, Role::Ink, section);
+                let cash = |name: &str, v: i64, section: &str| row(name, money(v), Role::Money, section);
                 page.list = true;
                 page.entries = vec![
-                    row("Runs", s.runs.to_string()),
-                    row("Wins", s.wins.to_string()),
-                    row("Stages cleared", s.stages.to_string()),
-                    row("Best run", s.best_stage.to_string()),
-                    row("Cars won", format!("{} of {}", owned.len(), self.catalogue.cars.len())),
-                    row("Earned", money(s.earned)),
+                    ink("Rallies started", s.runs.to_string(), "Racing"),
+                    ink("Rallies won", s.wins.to_string(), "Racing"),
+                    ink("Stages cleared", s.stages.to_string(), "Racing"),
+                    ink("Best run", format!("{} stages", s.best_stage), "Racing"),
+                    ink("Biggest margin over the ghost", secs(s.get("best_margin_s")), "Racing"),
+                    ink("Cars won", format!("{} of {}", owned.len(), self.catalogue.cars.len()), "Racing"),
+                    ink("Coins collected", n("coins"), "Racing"),
+                    ink("Distance driven", metres(s.get("distance_m")), "Driving"),
+                    ink("Top speed", format!("{} mph", (s.get("top_speed_mps") / 0.44704).round() as i64), "Driving"),
+                    ink("Crashes", n("crashes"), "Driving"),
+                    ink("Wrecks", n("wrecks"), "Driving"),
+                    ink("Drifts", n("drifts"), "Drifting"),
+                    ink("Longest drift", format!("{}, {}", metres(s.get("drift_best_m")), secs(s.get("drift_best_s"))), "Drifting"),
+                    ink("Total drift distance", metres(s.get("drift_total_m")), "Drifting"),
+                    cash("Best drift", s.get("drift_best_pay") as i64, "Drifting"),
+                    ink("Jumps", n("jumps"), "Jumping"),
+                    ink("Longest jump", format!("{}, {}", metres(s.get("jump_best_m")), secs(s.get("jump_best_s"))), "Jumping"),
+                    ink("Total jump distance", metres(s.get("jump_total_m")), "Jumping"),
+                    cash("Best jump", s.get("jump_best_pay") as i64, "Jumping"),
+                    ink("Near misses", n("near_misses"), "Other stunts"),
+                    ink("Reverse entries", n("reverse_entries"), "Other stunts"),
+                    ink("Speed runs", n("speed_runs"), "Other stunts"),
+                    ink("Spectator bowling", n("bowling"), "Other stunts"),
+                    cash("Earned from stunts", s.get("stunt_money") as i64, "Money"),
+                    cash("Earned from rallies", s.earned, "Money"),
                 ];
+                for e in &mut page.entries {
+                    e.row = Row::Press;
+                }
                 page.footer = vec![Entry::new("back", "Back")];
                 page.back_key = Some("back".into());
             }
@@ -792,7 +808,10 @@ impl Game {
             Screen::Finish => {
                 let run = self.systems.run.as_ref()?;
                 page.replay = true;
-                page.header = vec![finish_line(run.target_s - run.elapsed_s)];
+                page.header = vec![finish_line(run.target_s - run.total_s())];
+                if run.penalty_s > 0.0 {
+                    page.header.push(format!("Includes a {:.2} s cut penalty", run.penalty_s));
+                }
                 page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
             }
             Screen::Replay => {
@@ -803,7 +822,11 @@ impl Game {
                 let run = self.systems.run.as_ref()?;
                 page.results = Some(crate::pages::results::Results {
                     title: format!("Stage {} cleared", run.k + 1),
-                    time: format!("Time {}   Target {}", time_text(run.elapsed_s), time_text(run.target_s)),
+                    time: if run.penalty_s > 0.0 {
+                        format!("Time {}   Cut penalty +{:.2}s   Target {}", time_text(run.elapsed_s), run.penalty_s, time_text(run.target_s))
+                    } else {
+                        format!("Time {}   Target {}", time_text(run.elapsed_s), time_text(run.target_s))
+                    },
                     lines: vec![("Stage pay", run.pay.stage), ("Speed bonus", run.pay.fast), ("Coins", run.pay.coins), ("Stunts", run.pay.stunts)],
                     purse: self.profile.money,
                     xp: Some(crate::pages::results::XpGain { from: run.xp_from, gained: run.pay.total(), curve: self.xp_curve(), opens: self.opened_since(run.xp_from).iter().map(|id| self.car_name(id)).collect::<Vec<_>>().join(", ") }),
@@ -819,13 +842,14 @@ impl Game {
                     .iter()
                     .map(|k| {
                         if k == REPAIR {
-                            Entry::new(k, "Repair").icon("reset_road").desc("Fully repair the car")
+                            Entry::new(k, "Repair").icon("repair").desc("Fully repair the car")
                         } else {
                             let (label, _) = fitting::part_label(&self.catalogue, k);
                             let (at, owned) = (run.level(k), &self.profile.owned);
                             let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&self.part_change(k, owned, &fitting::with_part(owned, k, at + 1)));
                             let top = fitting::max_level(&self.catalogue, k, run.params.level_max);
                             e.extra = format!("Level {at} -> {}", if at + 1 >= top { "Max".to_string() } else { (at + 1).to_string() });
+                            e.role = Some(Role::Level);
                             let too: Vec<String> = self.fitted_parts(&run.car).iter().filter(|p| fitting::follows(&self.catalogue, p) == Some(k.as_str())).map(|p| fitting::part_label(&self.catalogue, p).0).collect();
                             if !too.is_empty() {
                                 e.subtitle = format!("{} too", too.join(", "));
@@ -852,8 +876,14 @@ impl Game {
                 let run = self.systems.run.as_ref()?;
                 page.list = true;
                 page.title = format!("Stage {} failed", run.k + 1);
-                let why = if run.phase == Phase::Over(Reason::Wrecked) { "Wrecked".to_string() } else { format!("Too slow: {}   Target {}", time_text(run.elapsed_s), time_text(run.target_s)) };
-                page.header = vec![why, format!("Free retries left {} of {}", run.retries_left, run.params.retries)];
+                let mut header = vec![if run.phase == Phase::Over(Reason::Wrecked) { "Wrecked".to_string() } else { format!("Too slow: {}   Target {}", time_text(run.total_s()), time_text(run.target_s)) }];
+                if run.lost_to_penalty() {
+                    header.push(format!("You beat the target on the clock, but the {:.2} s cut penalty lost the stage", run.penalty_s));
+                } else if run.phase == Phase::Over(Reason::TooSlow) && run.penalty_s > 0.0 {
+                    header.push(format!("Includes a {:.2} s cut penalty", run.penalty_s));
+                }
+                header.push(format!("Free retries left {} of {}", run.retries_left, run.params.retries));
+                page.header = header;
                 page.header_roles = vec![Role::Red];
                 let retry = Entry::new("retry", "Retry stage").desc("Drive this stage again, the car fully repaired").value(&format!("{} left", run.retries_left), Role::Gold);
                 page.entries = vec![retry, Entry::new("give_up", "Give up").desc("End the run here")];
@@ -861,25 +891,26 @@ impl Game {
             Screen::Over | Screen::Victory => {
                 let run = self.systems.run.as_ref()?;
                 let won = self.systems.run_screen == Screen::Victory;
-                page.list = true;
-                page.title = if won { "Victory".into() } else { "Run over".into() };
                 let why = match run.phase {
+                    Phase::Over(Reason::TooSlow) if run.lost_to_penalty() => "Too slow after the cut penalty".to_string(),
                     Phase::Over(Reason::TooSlow) => "Too slow".to_string(),
                     Phase::Over(Reason::Wrecked) => "Wrecked".to_string(),
                     Phase::Over(Reason::Quit) => "You quit".to_string(),
                     _ => format!("You beat the {}", self.car_name(&run.opponent)),
                 };
-                page.header = vec![why, format!("Stages cleared {} of {}", run.k + won as usize, run.params.stages), format!("Earned {}", money(run.earned)), format!("Money {}", money(self.profile.money))];
-                page.header_roles = vec![if won { Role::Green } else { Role::Red }, Role::Ink, Role::Gold, Role::Gold];
-                page.footer = match self.systems.run_gift.as_ref().filter(|_| won) {
-                    Some(_) => vec![Entry::new("gift", "Claim your prize")],
-                    None => vec![Entry::new("menu", "Main menu")],
-                };
-            }
-            Screen::Gift => {
-                let id = self.systems.run_gift.as_ref()?;
-                page.gift = Some(crate::pages::gift::Gift { car: id.clone(), name: self.car_name(id) });
-                page.entries = vec![Entry::new("garage", "Garage"), Entry::new("menu", "Main menu")];
+                let totals = [format!("Stages cleared {} of {}", run.k + won as usize, run.params.stages), format!("Earned {}", money(run.earned)), format!("Money {}", money(self.profile.money))];
+                // A won car turns the victory screen into its prize: the car pops in above the run's totals.
+                if let Some(id) = self.systems.run_gift.as_ref().filter(|_| won) {
+                    let lines = totals.into_iter().zip([ui::theme::INK, ui::theme::GOLD, ui::theme::GOLD]).collect();
+                    page.gift = Some(crate::pages::gift::Gift { car: id.clone(), name: self.car_name(id), beat: why, lines });
+                    page.entries = vec![Entry::new("garage", "Garage"), Entry::new("menu", "Main menu")];
+                    return Some(page);
+                }
+                page.list = true;
+                page.title = if won { "Victory".into() } else { "Run over".into() };
+                page.header = std::iter::once(why).chain(totals).collect();
+                page.header_roles = vec![if won { Role::Green } else { Role::Red }, Role::Ink, Role::Money, Role::Money];
+                page.footer = vec![Entry::new("menu", "Main menu")];
             }
         }
         Some(page)
@@ -957,9 +988,8 @@ impl Game {
             (Screen::Draft, k) => self.run_pick(k),
             (Screen::Failed, "retry") => self.run_retry(),
             (Screen::Failed, "give_up") => self.run_give_up(),
-            (Screen::Victory, "gift") if self.systems.run_gift.is_some() => self.run_goto(Screen::Gift),
-            (Screen::Over | Screen::Victory | Screen::Gift, "menu") => self.run_leave(),
-            (Screen::Gift, "garage") => {
+            (Screen::Over | Screen::Victory, "menu") => self.run_leave(),
+            (Screen::Victory, "garage") if self.systems.run_gift.is_some() => {
                 self.run_leave();
                 self.systems.parts_car = self.systems.run_gift_last.clone();
                 self.run_goto(Screen::Garage);
@@ -1019,7 +1049,7 @@ impl Game {
         page.list = true;
         page.title = format!("{} parts", self.car_name(car));
         page.header = vec![format!("Slots {} of {}", fitted.len(), self.part_slots()), money(self.profile.money)];
-        page.header_roles = vec![Role::Ink, Role::Gold];
+        page.header_roles = vec![Role::Ink, Role::Money];
         let parts = fitting::shop_parts(&self.catalogue, car);
         page.entries = parts
             .iter()
@@ -1033,7 +1063,7 @@ impl Game {
                     if full { e.greyed() } else { e }
                 } else {
                     let price = self.part_price(car, p);
-                    let e = e.value(&money(price), Role::Gold);
+                    let e = e.value(&money(price), Role::Money);
                     if price > self.profile.money { e.greyed() } else { e }
                 }
             })
@@ -1106,6 +1136,12 @@ impl Game {
     }
 
     /// Drives the failed stage again from its start, on a free retry: the same route, ghost and coins, the car's damage all mended.
+    /// Where the car waits: `run_start_behind_ghost_cars` of its own lengths behind the ghost's start, so the race reads at the green light.
+    fn behind_ghost(&self, ghost: [f32; 2], dir: [f32; 2]) -> [f32; 2] {
+        let back = self.config.f64("run_start_behind_ghost_cars") as f32 * self.half_length * 2.0 / dir[0].hypot(dir[1]).max(1e-6);
+        [ghost[0] - dir[0] * back, ghost[1] - dir[1] * back]
+    }
+
     fn run_retry(&mut self) {
         let Some(mut run) = self.systems.run.take() else { return };
         if !run.retry() {
@@ -1114,8 +1150,9 @@ impl Game {
         }
         if let Some(line) = run.stage.as_ref().map(|s| s.line.clone()) {
             let (a, b) = (line[0], line[HEADING_LOOKAHEAD.min(line.len() - 1)]);
-            let start = run.ghost_line.first().copied().unwrap_or(a);
-            self.place_car_facing([start[0] as f64, start[1] as f64], [b[0] - a[0], b[1] - a[1]]);
+            let dir = [b[0] - a[0], b[1] - a[1]];
+            let start = self.behind_ghost(run.ghost_line.first().copied().unwrap_or(a), dir);
+            self.place_car_facing([start[0] as f64, start[1] as f64], dir);
         }
         self.respawn_mend();
         // The replay shows the attempt that cleared the stage, not the one that failed.
@@ -1145,10 +1182,10 @@ impl Game {
         self.run_bump();
     }
 
-    /// What the HUD shows during a stage: the delta against the target pace and the metres left; `None` outside driving.
-    pub fn run_hud(&self) -> Option<(String, bool, f64)> {
+    /// What the HUD shows during a stage: the delta against the target pace, the metres left and the cut penalty line once there is one; `None` outside driving.
+    pub fn run_hud(&self) -> Option<(String, bool, f64, Option<String>)> {
         let r = self.systems.run.as_ref()?;
-        (r.phase == Phase::Driving).then(|| (delta_text(r.delta_s()), r.delta_s() <= 0.0, r.left_m()))
+        (r.phase == Phase::Driving).then(|| (delta_text(r.delta_s()), r.delta_s() <= 0.0, r.left_m(), (r.penalty_s > 0.0).then(|| penalty_text(r.penalty_s))))
     }
 
     /// Dev mode's F: puts the car on the finish line of the stage being driven, which the next tick clears.

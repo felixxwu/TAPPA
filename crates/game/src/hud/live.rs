@@ -161,8 +161,11 @@ impl LiveHud {
             y = chrome::paint_top_label(screen, y, &text, font, out) + 9.0;
         }
         let run = game.run_hud();
-        if let Some((delta, ahead, _)) = &run {
-            chrome::paint_top_label_in(screen, y, delta, if *ahead { theme::GREEN } else { theme::RED }, font, out);
+        if let Some((delta, ahead, _, penalty)) = &run {
+            let below = chrome::paint_top_label_in(screen, y, delta, if *ahead { theme::GREEN } else { theme::RED }, font, out);
+            if let Some(text) = penalty {
+                chrome::paint_top_label_in(screen, below, text, theme::RED, font, out);
+            }
         }
         if let Some(n) = game.run_countdown().filter(|_| run.is_none()) {
             let (text, size) = (n.max(1).to_string(), theme::BODY * COUNTDOWN_SCALE);
@@ -171,7 +174,7 @@ impl LiveHud {
         }
         self.paint_minimap_image(game, screen);
         chrome::paint_minimap_lifted(screen, self.lift, out);
-        if let Some((_, _, left)) = run {
+        if let Some((_, _, left, _)) = run {
             chrome::paint_minimap_readout(screen, self.lift, &chrome::distance_text(left as f32), theme::INK, font, out);
         }
         if let Some(text) = game.systems.stunts.message() {

@@ -33,6 +33,7 @@ pub enum Effect {
     Bindings(Value),
     PhotoMode,
     DevMoney,
+    DevLevelUp,
     /// A weather id to force, or "" to follow the level's own draw.
     DevMode(bool),
     DevWeather(String),
@@ -675,6 +676,11 @@ impl Menus {
                 self.model.dev_status = format!("Added {}.", ui::number::money(settings::DEV_MONEY_GRANT));
                 self.show(Some(key));
                 vec![Effect::DevMoney]
+            }
+            "dev_level" => {
+                self.model.dev_status = "Levelled up.".into();
+                self.show(Some(key));
+                vec![Effect::DevLevelUp]
             }
             "dev_weather" => {
                 let ids: Vec<&str> = std::iter::once("").chain(self.weathers.iter().map(String::as_str)).collect();

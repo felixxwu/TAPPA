@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bppkmpqrcwqw3"
-path="res://.godot/imported/streamline.svg-012355740c0810044aca5c6b9e421428.ctex"
+uid="uid://ygarrkrba5ym"
+path="res://.godot/imported/repair.png-669fd72500a9bc9836317c86a157b4fc.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://icons/cards/streamline.svg"
-dest_files=["res://.godot/imported/streamline.svg-012355740c0810044aca5c6b9e421428.ctex"]
+source_file="res://icons/cards/repair.png"
+dest_files=["res://.godot/imported/repair.png-669fd72500a9bc9836317c86a157b4fc.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

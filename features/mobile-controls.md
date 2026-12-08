@@ -102,8 +102,9 @@ title-screen Settings page has no live controls, so there it just saves.)
   frees the slider if it owned it — before handling the new press. Without that, a lost
   slider release pins steering permanently: `_press` only captures the slider when
   `_slider_owner` is `null`.
-- **NOS button** (all six schemes, conditional). A **small** button — half a pedal
-  tall, a fraction of a pedal wide — sited immediately **left of the pedal column**,
+- **NOS button** (all six schemes, conditional). A narrow button — in Rust (`touch.rs` →
+  `compute_layout`) as tall as the GAS button and on its row (or the brake's when there is no GAS),
+  a fraction of a pedal wide, `w * 0.01` to its left (Godot: half a pedal tall) — sited immediately **left of the pedal column**,
   pressing the `nitrous` action while held — **and the `accelerate` action with it**.
   There is no scenario where you want nitrous held without throttle (the sim refuses to
   deliver or drain off-throttle), and the two buttons are adjacent, so requiring a second

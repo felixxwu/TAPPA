@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://g2mx8xg7utms"
-path="res://.godot/imported/boost.png-4fb9b5e7fd7dfdab2ddb7220828ad1ff.ctex"
+uid="uid://8kuxih3ufi5f"
+path="res://.godot/imported/roam.png-da2677da9f98df4e79d1b28265010269.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://icons/hud/boost.png"
-dest_files=["res://.godot/imported/boost.png-4fb9b5e7fd7dfdab2ddb7220828ad1ff.ctex"]
+source_file="res://icons/cards/roam.png"
+dest_files=["res://.godot/imported/roam.png-da2677da9f98df4e79d1b28265010269.ctex"]
 
 [params]
 

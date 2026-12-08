@@ -1,4 +1,7 @@
-# Weather (dry / rain / sandstorm / fog / storm / snow / night)
+# Weather (dry / sandstorm / fog / storm / snow / night)
+
+Rust has no `rain` condition: it was too close to storm and was removed (December 2026). Storm keeps the
+`"rain"` particle kind. Godot-era mentions of rain below are history.
 
 **Rust game:** the draw and drift are `crates/game/src/world_systems/weather.rs` and `mod.rs`
 (`tick_weather`, `show_weather`, `weather_look`); the table is `config/catalogue/weather.json`;
@@ -100,7 +103,7 @@ beside the view and starts it.
   `Terrain::set_snow` and has `LevelStreamer::rebuild_meshes` rebuild every built chunk (in-flight jobs are
   marked stale and rebuilt on arrival). Trees swap species per layer (`trees::snow_kind`, viewer
   `tree_layer_of[snow]`), and the minimap / level map repaint. Runs put snow on stages 7–8
-  (`run_stage_weather`), set in `run_place_stage` behind the roadmap screen; free roam's pool has no snow.
+  (drawn per run from the `run_stage_weather` pool by `run::draw_weather`), set in `run_place_stage` behind the roadmap screen; free roam's pool has no snow.
 - **Showing a condition** (`LevelWeather._show`) calls `LevelView.apply_weather`, which seats
   `GameConfig.weather`, pushes `WindSway`, and rebuilds the camera's particle field from the
   entry's `particles` / `particle_count` / `wind_dir` / `particle_speed`
@@ -138,8 +141,8 @@ beside the view and starts it.
 `Drivetrain.surface_tire_params` multiplies μ by `WeatherLibrary.grip_mult(cfg, cfg.weather)`
 with no per-condition branch, memoised on `_weather_mu` / `_weather_mu_id` and re-resolved
 only when the condition or config changes (this is the per-wheel hot path). Snowfall
-deliberately authors no `grip_mult`: on the level the snow biome already sets grip through
-`LevelView.set_snow` ([snow-region.md](snow-region.md)). Details in
+authors `snowfall_grip_mult`, the lowest weather grip, so snow is the slipperiest condition on every surface.
+The snowy ground adds no grip change of its own: `Game::set_snow` only seats deep-snow drag and depth. Details in
 [drivetrain-and-tires.md](drivetrain-and-tires.md).
 
 ## Headlights

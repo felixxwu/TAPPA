@@ -87,7 +87,7 @@ A level is used once its error covers under a pixel (`props::level_for`, `Camera
 Matched shot: `viewer --game-shot=0 --eye=ex,ez,tx,tz[,h,fov] --size=1113x720 --out=dir` (free camera, car parked 30 m behind it, crowds placed) against `CAP_POSES="ex,ez,tx,tz,name,1.0" CAP_CROWD="carx,carz" CAP_EYE=h CAP_FOV=fov godot --path . res://tools/level_view_capture.tscn`.
 
 ## Car visual diff shots
-`viewer --game-shot=0 --drive=lock_brake --cam=side|front|rear|three_quarter [--car=<id>] [--rec=...]` (`--cam=cockpit` instead switches the game's own camera to the cockpit view, so it also works without `--drive`) (`--car` draws that catalogue car instead of the camera path's). Godot twin: `tools/level_view_capture.gd` with `CAP_CAR/CAP_DRIVE/CAP_CAM`. See `build/visual_diff/REPORT.md`.
+`viewer --game-shot=0 --drive=lock_brake --cam=side|front|rear|three_quarter [--car=<id>] [--rec=...]` (`--cam=cockpit` or `--cam=bonnet` instead switches the game's own camera to that view, so it also works without `--drive`) (`--car` draws that catalogue car instead of the camera path's). Godot twin: `tools/level_view_capture.gd` with `CAP_CAR/CAP_DRIVE/CAP_CAM`. See `build/visual_diff/REPORT.md`.
 
 - The UI pass atlas is now 512 wide: 18 px glyphs, 36 px glyphs, then card icons stacked (see `features/rust-game.md`, UI shots).
 

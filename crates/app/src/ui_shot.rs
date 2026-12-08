@@ -19,11 +19,13 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 24] = [
+const PAGES: [&str; 25] = [
+    "stats",
     "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "gift", "opponents", "list", "teleport", "teleport_zoom",
     "settings_display", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
 ];
 const MONEY: i64 = 3000;
+const LEVEL: i64 = 4;
 const HUD_STATES: &str = include_str!("../../../benchmark/flows/hud_states.json");
 
 /// Every name `render` accepts: the idle HUD, the HUD states of `benchmark/flows/hud_states.json` (the Godot side poses the same ones) and the pages.
@@ -105,6 +107,13 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
             };
             game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a rally".into(), header: vec!["Beat all 6 stages to win their car".into()], entries: vec![entry(1, "beast", "The Beast", true), entry(2, "twingo", "Rondel Twist", false), entry(3, "viper", "Serpent RT/10", false)], back_key: Some("back".into()), ..Default::default() })
         }
+        "stats" => {
+            use game::pages::common::{Entry, Row};
+            use ui::theme::Role;
+            let rows = [("Racing", "Rallies won", "4", Role::Ink), ("Racing", "Coins collected", "312", Role::Ink), ("Driving", "Top speed", "131 mph", Role::Ink), ("Drifting", "Drifts", "86", Role::Ink), ("Drifting", "Longest drift", "412 m, 9.8 s", Role::Ink), ("Drifting", "Best drift", "\u{a3}98", Role::Money), ("Jumping", "Jumps", "23", Role::Ink), ("Jumping", "Longest jump", "64 m, 2.1 s", Role::Ink), ("Money", "Earned from stunts", "\u{a3}5,120", Role::Money)];
+            let entries = rows.iter().map(|(sec, name, v, role)| Entry::new("", name).value(v, *role).section(sec).kind(Row::Press)).collect();
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "Stats".into(), list: true, entries, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() })
+        }
         "list" => game::pages::common::list_page(tree, &game::pages::common::sample_list()),
         "finish" => game::pages::run::build(tree, &game::pages::run::RunPage { header: vec!["Beat the ghost by 3.42 s".into()], entries: vec![game::pages::common::Entry::new("continue", "Continue")], replay: true, ..Default::default() }),
         "draft" => {
@@ -113,7 +122,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
                 (e.subtitle, e.extra) = (too.into(), if id == "gearbox" { "Level 1 -> Max" } else { "Level 1 -> 2" }.into());
                 e
             };
-            let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp for 60 s", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", ""), game::pages::common::Entry::new("repair", "Repair").icon("reset_road").desc("Fully repair the car")];
+            let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp for 60 s", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", ""), game::pages::common::Entry::new("repair", "Repair").icon("repair").desc("Fully repair the car")];
             game::pages::run::build(tree, &game::pages::run::RunPage { title: "Stage 1 done: pick one".into(), header: vec!["Levels last for this run".into()], entries, selected: 1, ..Default::default() })
         }
         "draft_confirm" => {
@@ -191,9 +200,6 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             let r = dial::home_rect(FRAME, HUD_GAP);
             d.paint([r[0], r[1]], &font, 0.0, &mut list);
         }
-        if has_money(name) {
-            chrome::paint_fullscreen_button(chrome::pause_button(FRAME), &mut list);
-        }
         let page = page_for(name, &mut tree).ok_or_else(|| format!("unknown --ui-shot={name}, try {:?}", names()))?;
         if let Some(n) = Nav::of(&tree, page.root) {
             Nav::update(&mut tree, n);
@@ -253,13 +259,14 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             }
             tree.layout(c.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
             list.quads.clear();
-            chrome::paint_fullscreen_button(chrome::pause_button(FRAME), &mut list);
             paint(&tree, page.root, &font, &mut list);
-            chrome::paint_money(FRAME, MONEY, &font, &mut list);
+            chrome::paint_fullscreen_button(chrome::pause_button(FRAME), &mut list);
+            chrome::paint_money(FRAME, MONEY, LEVEL, &font, &mut list);
             paint(&tree, c.root, &font, &mut list);
         }
         if has_money(name) && name != "confirm" {
-            chrome::paint_money(FRAME, MONEY, &font, &mut list);
+            chrome::paint_fullscreen_button(chrome::pause_button(FRAME), &mut list);
+            chrome::paint_money(FRAME, MONEY, LEVEL, &font, &mut list);
         }
         if let Some(strip) = preview_strip.as_mut() {
             let c = config::Config::defaults();
@@ -329,5 +336,5 @@ fn sample_roadmap() -> game::pages::roadmap::Roadmap {
 }
 
 fn sample_gift() -> game::pages::gift::Gift {
-    game::pages::gift::Gift { car: "mx5".into(), name: "Miot Roadster".into() }
+    game::pages::gift::Gift { car: "mx5".into(), name: "Miot Roadster".into(), beat: "You beat the Miot Roadster".into(), lines: vec![("Stages cleared 6 of 6".into(), ui::theme::INK), ("Earned £292,512".into(), ui::theme::GOLD), ("Money £831,657".into(), ui::theme::GOLD)] }
 }

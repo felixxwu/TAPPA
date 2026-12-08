@@ -154,9 +154,8 @@ fn card_alpha(selected: bool) -> f32 {
 
 /// Three lines of body text, the fixed header slot every card page reserves so its cards sit at the same height.
 /// Every `icons/cards/*.png` a card can name (`Entry::icon`); the app packs each into the font atlas, so one missing here draws nothing.
-pub const CARD_ICONS: [&str; 30] = [
-    "aero", "brakes", "car", "delivery", "drivetrain", "engine_swap", "gearbox", "generic", "lightweight", "map", "new_run", "nitrous", "parts", "photo", "quit", "radiator", "region", "reset_road", "rest_stop",
-    "resume_run", "rollcage", "settings", "shop", "stash", "stats", "supercharger", "tire", "travel", "tune", "turbo",
+pub const CARD_ICONS: [&str; 28] = [
+    "aero", "brakes", "car", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "nitrous", "quit", "race", "repair", "reset_road", "rest_stop", "resume_run", "roam", "settings", "shield", "shop", "stats", "streamline", "supercharger", "tire", "trophy", "turbo",
 ];
 
 /// `CardUI.CARD_ICON_INSET`: how far the icon sits in from the art slot's edges.
@@ -307,6 +306,8 @@ impl Entry {
 pub struct CardSpec {
     pub title: String,
     pub header: Vec<String>,
+    /// Colours for `header` lines by index; missing ones are ink.
+    pub header_roles: Vec<Role>,
     pub entries: Vec<Entry>,
     pub selected: usize,
     /// The `< Back` action row button, with the key Back reports as; `None` for a page whose Back is the host's.
@@ -332,8 +333,8 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     tree.m(slot).min = [0.0, HEADER_SLOT_H];
     let fill = tree.add(Some(slot), Kind::Control);
     tree.m(fill).v_expand = true;
-    for h in &spec.header {
-        let l = tree.label(slot, h, Role::Ink);
+    for (i, h) in spec.header.iter().enumerate() {
+        let l = tree.label(slot, h, spec.header_roles.get(i).copied().unwrap_or(Role::Ink));
         if let Kind::Label { center, .. } = &mut tree.m(l).kind {
             *center = true;
         }
@@ -362,7 +363,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
         if e.greyed {
             tree.m(b).color = theme::MUTED;
         }
-        for (t, role, wraps) in [(&e.desc, Role::Dim, true), (&e.subtitle, Role::Dim, true), (&e.extra, if e.dim_extra { Role::Dim } else { Role::Gold }, false)] {
+        for (t, role, wraps) in [(&e.desc, Role::Dim, true), (&e.subtitle, Role::Dim, true), (&e.extra, e.role.unwrap_or(if e.dim_extra { Role::Dim } else { Role::Money }), false)] {
             if !t.is_empty() {
                 let l = tree.label(col, t, role);
                 if let Kind::Label { center, wrap, .. } = &mut tree.m(l).kind {
@@ -541,8 +542,8 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
 
 /// A list longer than the screen, for the navigation check and the UI shot.
 pub fn sample_list() -> ListSpec {
-    let rows = (0..14).map(|i| Entry::new(&format!("row:{i}"), &format!("Part {}", i + 1)).value("£1,800", Role::Gold).desc("Weight, engine drag").section(if i < 3 { "Fitted" } else { "For sale" }));
-    ListSpec { title: "Car parts".into(), header: vec![("Slots 2 of 3".into(), Role::Ink), ("£4,200".into(), Role::Gold)], rows: rows.collect(), footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), backdrop: true, ..Default::default() }
+    let rows = (0..14).map(|i| Entry::new(&format!("row:{i}"), &format!("Part {}", i + 1)).value("£1,800", Role::Money).desc("Weight, engine drag").section(if i < 3 { "Fitted" } else { "For sale" }));
+    ListSpec { title: "Car parts".into(), header: vec![("Slots 2 of 3".into(), Role::Ink), ("£4,200".into(), Role::Money)], rows: rows.collect(), footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), backdrop: true, ..Default::default() }
 }
 
 pub fn list_default_build(tree: &mut Tree) -> NodeId {

@@ -170,11 +170,11 @@ pub fn compute_layout(scheme: i64, screen: [f32; 2], nitrous: bool, p: &Params) 
             (None, Some(r)) if has_steer_buttons(scheme) => r.right(),
             _ => 0.0,
         };
-        let hgap = w * 0.02;
+        let hgap = w * 0.01;
         let avail = anchor.x - hgap - (left_limit + hgap);
         let nw = (btn_w * 0.45).min(avail);
         if nw >= MIN_NITROUS_W {
-            l.rects.push((Region::Nitrous, Rect::new(anchor.x - hgap - nw, anchor.y, nw, anchor.h * 0.5)));
+            l.rects.push((Region::Nitrous, Rect::new(anchor.x - hgap - nw, anchor.y, nw, anchor.h)));
         }
     }
     l

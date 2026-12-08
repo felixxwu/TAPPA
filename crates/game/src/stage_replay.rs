@@ -242,7 +242,7 @@ fn v(x: f64, y: f64, z: f64) -> Vec3 {
     Vec3::new(x as f32, y as f32, z as f32)
 }
 
-fn looking_at(from: Vec3, to: Vec3) -> Transform3D {
+pub(crate) fn looking_at(from: Vec3, to: Vec3) -> Transform3D {
     let dir = to - from;
     if dir.length() < 0.01 {
         return Transform3D::new(Basis::IDENTITY, from);

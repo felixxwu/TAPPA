@@ -1540,7 +1540,7 @@ impl World {
                 if let Some(fx) = self.renderer.effects_mut() {
                     fx.fx.pipes = game.exhaust.iter().map(|p| glam::Vec4::from(*p)).collect();
                     fx.fx.smoke_local = Vec3::from(game.smoke_local);
-                    let wet = matches!(game.systems.shown.as_str(), "rain" | "storm");
+                    let wet = game.systems.shown == "storm";
                     fx.fx.tick((tick - t0) as f64 / 60.0, &wheels, &car, wet);
                 }
             }

@@ -111,8 +111,7 @@ fn winning_a_run_hands_over_the_opponents_car_once_and_losing_doesnt() {
     won_last_stage(&mut g, &car, &opponent);
     assert_eq!(g.systems.run_screen, Screen::Victory);
     assert!(g.owns(&opponent));
-    g.run_key("gift");
-    assert_eq!(g.run_page().unwrap().gift.map(|x| x.car), Some(opponent.clone()));
+    assert_eq!(g.run_page().unwrap().gift.map(|x| x.car), Some(opponent.clone()), "the victory screen shows the prize");
     g.run_key("garage");
     assert_eq!(g.systems.run_screen, Screen::Garage);
     g.run_key("back");
@@ -865,13 +864,12 @@ fn a_one_step_upgrade_goes_straight_to_max_and_is_never_offered_again() {
 }
 
 #[test]
-fn the_gearbox_and_brake_upgrades_bring_whine_and_abs() {
+fn the_gearbox_upgrade_brings_whine_and_quicker_shifts() {
     let Some(g) = game() else { return };
     let car = first_car(&g);
     let field = |id: &str, l| game::fitting::field(&g.catalogue, &g.authored, &g.config, &game::fitting::record(&car, &[(id.into(), l)])).unwrap().cfg;
     assert!(field("gearbox", 2).f64("engine_gear_whine_gain") > field("gearbox", 1).f64("engine_gear_whine_gain"));
     assert!(field("gearbox", 2).f64("shift_time") < field("gearbox", 1).f64("shift_time"));
-    assert!(matches!(field("brakes", 2).get("abs_enabled"), Some(config::Value::Bool(true))));
 }
 
 #[test]
@@ -880,7 +878,7 @@ fn firing_nitrous_heats_the_engine() {
         let Some(mut g) = game() else { return None };
         let car = first_car(&g);
         game::fitting::switch_to(&mut g, &car);
-        g.profile.owned = game::fitting::with_part(&g.profile.owned, "nitrous", 1);
+        g.profile.owned = game::fitting::with_part(&g.profile.owned, "nitrous", 2);
         game::fitting::apply(&mut g);
         g.car.damage.thermal = true;
         let input = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, if nitrous { 1.0 } else { 0.0 }, 0.0, 0.0], if nitrous { &[7] } else { &[] });

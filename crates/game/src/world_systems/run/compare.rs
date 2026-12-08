@@ -28,7 +28,7 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
     let stop = car.stopping_m(60.0 * MPH);
     let grip = |mph: f64| car.tyre_accel(mph * MPH, 1.0) / 9.81;
     let dcfg = &g.car.dcfg;
-    let crash = 100.0 * Damage::hp_loss_for_speed(CRASH_MPH * MPH, dcfg).min(dcfg.impact_max_loss) / f.max_hp;
+    let crash = if f.invulnerable { 0.0 } else { 100.0 } * Damage::hp_loss_for_speed(CRASH_MPH * MPH, dcfg).min(dcfg.impact_max_loss) / f.max_hp;
     let shift = car.shift_s * 1000.0;
     let g_at = |name, mph| (name, grip(mph), format!("{:.2} g", grip(mph)), true);
     let mut out = vec![
@@ -39,7 +39,7 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
         ("60-0 braking", stop, format!("{stop:.0} m"), false),
         g_at("Grip at 30 mph", 30.0),
         g_at("Grip at 90 mph", 90.0),
-        ("Health", f.max_hp, format!("{:.0}", f.max_hp), true),
+        if f.invulnerable { ("Health", f64::INFINITY, "Indestructible".into(), true) } else { ("Health", f.max_hp, format!("{:.0}", f.max_hp), true) },
         ("15 mph crash damage", crash, format!("{crash:.0}%"), false),
         ("Gear change", shift, format!("{shift:.0} ms"), false),
     ];

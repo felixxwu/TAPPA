@@ -119,7 +119,6 @@ impl Catalogue {
             let x = spec.get(field).and_then(Value::as_f64).unwrap_or_else(|| cfg.f64(field));
             cfg.set_num(field, x).unwrap();
         }
-        cfg.set("abs_enabled", Value::Bool(spec.get("abs").and_then(Value::as_bool).unwrap_or(true))).unwrap();
         cfg.set_num("suspension_travel_front", or_zero("suspension_travel_front")).unwrap();
         cfg.set_num("suspension_travel_rear", or_zero("suspension_travel_rear")).unwrap();
         cfg.set_num("damping_ratio", or_zero("damping_ratio")).unwrap();

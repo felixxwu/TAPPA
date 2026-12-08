@@ -49,6 +49,7 @@ impl Game {
         self.run_script(tick);
         self.feed_pose(tick as usize);
         self.node_level_view();
+        self.step_flyover();
         self.stream_world();
         self.felled.step(1.0 / 60.0);
         self.node_bush_fields();
@@ -158,15 +159,16 @@ impl Game {
         let idle = TickInput::default();
         let revving = TickInput::pack(&[input.strength(0), 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
         // On the line the handbrake is held, which declutches, so the throttle only revs the engine.
-        // Past the finish line the driver lets go and stands on the brakes and the handbrake (just the handbrake once
-        // stopped, so the brake pedal doesn't select reverse).
+        // Past the finish line, and behind any menu, the driver stands on the brakes and the handbrake (just the
+        // handbrake once stopped, so the brake pedal doesn't select reverse).
         let moving = self.car.vehicle.linear_velocity.length() > 1.0;
         let stopping = TickInput::pack(&[0.0, if moving { 1.0 } else { 0.0 }, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
-        let input = if self.driverless() { &idle } else if self.run_held() { &revving } else if self.run_finishing() { &stopping } else { input };
+        let parked = self.run_finishing() || self.menu_up;
+        let input = if self.driverless() { &idle } else if parked { &stopping } else if self.run_held() { &revving } else { input };
         self.car.steer_assist = steer_assist_on(self);
         self.record_stage_tick(input);
-        // Past the finish line the stage is over: nothing the run-off hits damages the car.
-        let finished = self.run_finishing().then(|| self.car.damage.clone());
+        // Past the finish line or behind a menu nothing the car meets damages it.
+        let finished = parked.then(|| self.car.damage.clone());
         self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
         if let Some(d) = finished {
             self.car.damage = d;
@@ -195,7 +197,7 @@ impl Game {
     pub fn look_mouse(&mut self, dx: f64, may_look: bool) {
         let current = self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Chase);
         if let Some(chase) = self.chase.as_mut() {
-            chase.mouse_motion(dx, may_look && !self.paused, current);
+            chase.mouse_motion(dx, may_look && !self.menu_up, current);
         }
     }
 
@@ -207,7 +209,7 @@ impl Game {
     pub fn look_touch_pressed(&mut self, id: u64, on_controls: bool) {
         let current = self.chase_current();
         if let Some(chase) = self.chase.as_mut() {
-            chase.touch_pressed(id as i32, on_controls || self.paused, current);
+            chase.touch_pressed(id as i32, on_controls || self.menu_up, current);
         }
     }
 
@@ -222,13 +224,20 @@ impl Game {
     pub fn look_touch_drag(&mut self, id: u64, dx: f64) {
         let current = self.chase_current();
         if let Some(chase) = self.chase.as_mut() {
-            chase.touch_drag(id as i32, dx, current && !self.paused);
+            chase.touch_drag(id as i32, dx, current && !self.menu_up);
         }
+    }
+
+    /// A menu opens (`up`) or closes. Menus take the input; the world only freezes for a menu over a stage or free roam, where the player paused mid-drive.
+    pub fn hold_for_menu(&mut self, up: bool) {
+        self.menu_up = up;
+        let on_stage = self.systems.run.is_some() && self.systems.run_screen == crate::world_systems::run::game::Screen::Stage;
+        self.paused = up && (on_stage || self.systems.roam.is_some());
     }
 
     /// The camera the player sees through, after this tick; `None` for a game made without cameras.
     pub fn view(&self) -> Option<View> {
-        if let Some(v) = self.replay_view() {
+        if let Some(v) = self.replay_view().or_else(|| self.flyover_view()) {
             return Some(v);
         }
         let (chase, cameras) = (self.chase.as_ref()?, self.cameras.as_ref()?);
@@ -281,6 +290,10 @@ impl Game {
     fn node_road_recovery(&mut self, input: &TickInput) {
         if input.just_pressed(8) && !self.systems.wrecked {
             self.reset_to_road();
+        }
+        // A car left standing behind a menu is not put back on the road under the player's feet.
+        if self.menu_up {
+            return;
         }
         let locked = self.car.controls_locked || self.car.handbrake_locked;
         self.tick_road_recovery(input.0[0] > 0.5 && !locked);

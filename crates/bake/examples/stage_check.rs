@@ -26,7 +26,7 @@ fn main() {
         for _ in 0..tries {
             let s = starts[rng.below(starts.len())];
             let t = std::time::Instant::now();
-            if let Some(st) = stage::build(&gr, s, None, target, 14.0, 80.0, &mut rng) {
+            if let Some(st) = stage::build(&gr, s, None, target, 14.0, 80.0, &Default::default(), &mut rng) {
                 ok += 1; lens.push(st.length_m); exits += st.exits.len();
             }
             ms = ms.max(t.elapsed().as_millis());

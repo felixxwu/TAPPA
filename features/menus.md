@@ -21,6 +21,8 @@ and the level's part pages in `scripts/free_roam/rest_stop_page.gd`.
 The navigation framework is [menu-navigation.md](menu-navigation.md); modals are
 [modals.md](modals.md). This file does not duplicate them.
 
+**Rust: menus take the input, they don't freeze the world.** `Game::hold_for_menu(up)` (called by `Shell::hold`) sets `menu_up` (the car stands on the brakes and handbrake whatever is pressed and takes no damage, as past the finish line, `tick.rs` → `node_car`; free look and touch driving are off; the sound plays its menu mix; road recovery waits; the shell hides the gauge cluster) and sets `paused` (no ticks at all) only when the menu is over a stage or free roam, i.e. the player paused mid-drive. Photo mode also freezes. So rain and snow keep falling, the parked car idles and the main screen's flyover moves behind every other menu; the run countdown already waits while the roadmap is up. Tests: `run_level.rs` → `only_a_menu_over_a_stage_freezes_the_world`, `behind_a_menu_the_car_stays_braked_and_takes_no_damage`.
+
 **Scene changes unpause.** `Scenes.change_to` sets `tree.paused = false` for every caller (before
 the test kill switch): pages that paused the tree (Settings' Wipe all progress from the pause menu
 -> title) must not arrive at a scene whose carousel tweens and `MenuNav` need an unpaused tree.
@@ -113,8 +115,8 @@ Covered by `test_level_view.gd` and `test_level_shop_specialties.gd`.
 
 A `PauseMenu` `CanvasLayer`, `PROCESS_MODE_ALWAYS` so its UI keeps working while the tree is
 frozen, in `level_view.tscn`. It owns a **top-right Pause
-button** bearing a pixel-art pause glyph (`icons/hud/pause.png` in a `PixelIcon`, since the font
-has no ⏸ glyph) that **freezes the game** (`get_tree().paused = true`) and shows **PAUSED** over a
+button** bearing a pause glyph (two bars; Rust draws them in `hud/chrome.rs` `paint_pause_button`, the old
+`icons/hud/pause.png` is deleted) that **freezes the game** (`get_tree().paused = true`) and shows **PAUSED** over a
 card list (`_build_menu_panel` → `CardUI.card_page` / `card_list`): **Resume**, **Reset**,
 **Photo Mode**, the host's extra rows, **Settings** and **Quit**. Coming back from Settings,
 photo mode or an extra page puts the cursor back on the card that left (`_focus_card`). The

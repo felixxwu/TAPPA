@@ -56,7 +56,7 @@ mod native {
             return pollster::block_on(state_shot(&args, &path));
         }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] [--car-setup=file] | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit] [--drive=lock_brake] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
+            return Err("usage: viewer --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] [--car-setup=file] | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -97,10 +97,15 @@ mod native {
             let d = GameFiles::default();
             let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
             let mut game = game_loop::load_game(&files).await?;
-            if world.cam.as_deref() == Some("cockpit") {
+            let seat = match world.cam.as_deref() {
+                Some("cockpit") => Some(game::camera::manager::Mode::Cockpit),
+                Some("bonnet") => Some(game::camera::manager::Mode::Bonnet),
+                _ => None,
+            };
+            if let Some(mode) = seat {
                 world.cam = None;
                 if let Some(c) = game.cameras.as_mut() {
-                    c.set_mode(game::camera::manager::Mode::Cockpit as i64);
+                    c.set_mode(mode as i64);
                 }
             }
             if let Some(spec) = args.value("eye") {

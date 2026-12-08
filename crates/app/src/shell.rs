@@ -417,7 +417,7 @@ impl Shell {
         }
         self.menus.pause_model = game.pause_model();
         self.menus.open();
-        game.paused = self.holds_pause();
+        self.hold(game);
     }
 
     /// Back to the loading page with the menus shut, as a fresh launch starts.
@@ -460,7 +460,7 @@ impl Shell {
             if self.photo_input(ev) {
                 self.photo = None;
                 self.menus.open_at("Photo Mode");
-                game.paused = true;
+                self.hold(game);
             }
             return;
         }
@@ -608,13 +608,13 @@ impl Shell {
         game::pages::account::drive(&mut self.menus, game, persist);
         if std::mem::take(&mut persist.wiped) {
             self.live = None;
-            game.paused = false;
+            game.hold_for_menu(false);
         }
         self.run_step(game);
         self.wreck_step(game);
     }
 
-    /// Shows the rally-run screen the game asks for, over an orbit of the car; away when a stage is on.
+    /// Shows the rally-run screen the game asks for, over an orbit of the car (the main screen flies along the roads instead); away when a stage is on.
     fn run_step(&mut self, game: &mut Game) {
         if self.loading.is_some() || self.photo.is_some() {
             return;
@@ -626,7 +626,7 @@ impl Shell {
         self.run_rev = game.systems.run_rev;
         match game.run_page() {
             Some(page) => {
-                if page.replay {
+                if page.replay || game.flyover_wanted() {
                     self.intro_cam = None;
                 } else {
                     self.start_car_orbit(game);
@@ -641,7 +641,7 @@ impl Shell {
                 self.intro_cam = None;
             }
         }
-        game.paused = self.holds_pause();
+        self.hold(game);
     }
 
     /// The camera circles the car while a run screen is up.
@@ -661,14 +661,20 @@ impl Shell {
             if !game.systems.wrecked {
                 self.menus.close();
             }
-        } else if game.driverless() && !self.menus.is_open() && !self.holds_pause() && self.loading.is_none() {
+        } else if game.driverless() && !self.menus.is_open() && !self.holds_input() && self.loading.is_none() {
             self.menus.open_wreck();
         }
     }
 
-    /// Whether anything on screen should keep the game paused: a menu or photo mode.
-    fn holds_pause(&self) -> bool {
+    /// Whether anything on screen takes the input from the car: a menu or photo mode.
+    fn holds_input(&self) -> bool {
         self.menus.pauses() || self.photo.is_some()
+    }
+
+    /// Tells the game whether a menu has the input; photo mode also freezes the world so the shot holds still.
+    fn hold(&self, game: &mut Game) {
+        game.hold_for_menu(self.holds_input());
+        game.paused |= self.photo.is_some();
     }
 
     /// The left stick as a direction press when it crosses the half-way mark (once per push).
@@ -701,6 +707,7 @@ impl Shell {
                     }
                 }
                 Effect::DevMoney => game.dev_add_money(game::pages::settings::DEV_MONEY_GRANT),
+                Effect::DevLevelUp => game.dev_level_up(),
                 Effect::DevWeather(id) => game.dev_force_weather(&id),
                 Effect::Master(v) => {
                     game.audio.set_master_volume(v as f64);
@@ -727,7 +734,7 @@ impl Shell {
                 Effect::Fps(_) | Effect::WipeProgress => {}
             }
         }
-        game.paused = self.holds_pause();
+        self.hold(game);
     }
 
     /// One photo-mode event; true when the player left photo mode.
@@ -818,7 +825,7 @@ impl Shell {
         let Some(p) = &self.photo else {
             let now = platform::now_ms() / 1000.0;
             let car = &game.car.vehicle;
-            let parked = self.loading.is_none() && !game.paused && self.intro_cam.is_none() && car.linear_velocity.length() < IDLE_SPEED_MPS;
+            let parked = self.loading.is_none() && !game.menu_up && self.intro_cam.is_none() && car.linear_velocity.length() < IDLE_SPEED_MPS;
             let idle = match game.view().filter(|_| parked) {
                 Some(v) => self.idle.step(&game.config, car.transform.origin, &v, now).map(|t| (t, v.fov as f32)),
                 None => {
@@ -956,6 +963,9 @@ impl Shell {
             for root in self.menus.roots() {
                 self.menus.tree.layout(root, area, &self.font);
                 paint(&self.menus.tree, root, &self.font, &mut self.list);
+            }
+            if let (Some(g), None, None, false, true) = (game, &self.photo, &self.menus.teleport, self.menus.replay_up(), self.menus.is_open()) {
+                self.paint_menu_corner(g, safe, start);
             }
             self.paint_teleport();
             match self.menus.results() {
@@ -1169,6 +1179,19 @@ impl Shell {
         }
     }
 
+    /// The money, level and fullscreen boxes in the top-right corner, drawn over an open menu's darkening.
+    fn paint_menu_corner(&mut self, game: &Game, screen: [f32; 2], start: [f32; 2]) {
+        let from = self.list.quads.len();
+        if self.menus.model.can_fullscreen && !game.systems.wrecked {
+            chrome::paint_fullscreen_button(fullscreen_rect(true, screen), &mut self.list);
+        }
+        chrome::paint_money(screen, game.profile.money, game.run_level().level, &self.font, &mut self.list);
+        for q in &mut self.list.quads[from..] {
+            q.rect[0] += start[0];
+            q.rect[1] += start[1];
+        }
+    }
+
     fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
         let e = &game.car.drivetrain.engine;
         let redline = e.config.redline_rpm as f32;
@@ -1195,12 +1218,14 @@ impl Shell {
         if self.hud.impact_flash > 0.0 {
             self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [1.0, 0.15, 0.1, self.hud.impact_flash]);
         }
-        self.hud.dial.paint([r[0], r[1]], &self.font, seconds, &mut self.list);
+        if !covered {
+            self.hud.dial.paint([r[0], r[1]], &self.font, seconds, &mut self.list);
+        }
         if game.debug_overlay {
             self.paint_debug(game);
             chrome::paint_yaw(screen, lift, &game.car.yaw, &self.font, &mut self.list);
         }
-        if !self.hud.cooling_text.is_empty() {
+        if !covered && !self.hud.cooling_text.is_empty() {
             let w = self.font.width(&self.hud.cooling_text, 1);
             self.list.shadowed_text(&self.font, &self.hud.cooling_text, (r[0] + dial::SIZE - w).round(), r[1] - self.font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
         }
@@ -1216,16 +1241,12 @@ impl Shell {
             if !self.menus.is_open() {
                 chrome::paint_pause_button(screen, &mut self.list);
             }
-            if self.menus.model.can_fullscreen {
-                let r = fullscreen_rect(self.menus.is_open(), screen);
-                chrome::paint_fullscreen_button(r, &mut self.list);
+            if self.menus.model.can_fullscreen && !self.menus.is_open() {
+                chrome::paint_fullscreen_button(chrome::fullscreen_button(screen), &mut self.list);
             }
         }
         if !self.menus.is_open() {
             live.paint(game, screen, &self.font, &mut self.list);
-        }
-        if self.menus.is_open() {
-            chrome::paint_money(screen, game.profile.money, &self.font, &mut self.list);
         }
         if !covered {
             self.touch.paint(&self.font, &mut self.list);

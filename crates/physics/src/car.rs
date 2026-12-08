@@ -92,6 +92,8 @@ pub struct Tuning {
     pub yaw_straighten_until: f64,
     pub yaw_rate_scale: f64,
     pub steer_request_rate: f64,
+    pub drift_pull_awd: f64,
+    pub drift_pull_angle: f64,
     pub handbrake_lock_speed: f64,
     pub parking_hold_stiffness: f64,
     pub parking_hold_damping: f64,
@@ -163,6 +165,8 @@ impl Tuning {
             yaw_straighten_until: c["yaw_straighten_until"].as_f64().unwrap_or(0.0),
             yaw_rate_scale: c["yaw_rate_scale"].as_f64().unwrap_or(1.0),
             steer_request_rate: c["steer_request_rate"].as_f64().unwrap_or(0.0),
+            drift_pull_awd: c["drift_pull_awd"].as_f64().unwrap_or(0.0),
+            drift_pull_angle: c["drift_pull_angle"].as_f64().unwrap_or(0.0),
             handbrake_lock_speed: num(c, "handbrake_lock_speed"),
             parking_hold_stiffness: num(c, "parking_hold_stiffness"),
             parking_hold_damping: num(c, "parking_hold_damping"),
@@ -499,7 +503,7 @@ impl Car {
         }
 
         self.apply_aero(gw, delta);
-        self.update_steering(delta, steer_input, steer_demand);
+        self.update_steering(delta, steer_input, steer_demand, clampf(inputs.drive, 0.0, 1.0));
         self.steer_assist_readout = 0.0;
         self.apply_spin_protection(gw, inputs.handbrake);
         self.apply_level_assist(gw);
@@ -707,7 +711,7 @@ impl Car {
         }
     }
 
-    fn update_steering(&mut self, delta: f64, steer_input: f64, steer_demand: f64) {
+    fn update_steering(&mut self, delta: f64, steer_input: f64, steer_demand: f64, throttle: f64) {
         let t = self.tuning.clone();
         let front = self.drivetrain.front_axle_state();
         let mut target;
@@ -741,6 +745,14 @@ impl Car {
             let share = clampf(input + gain * (wanted - turn), -1.0, 1.0);
             // Near a standstill there is no direction of travel to aim from, so the input turns the wheels directly.
             let aimed = null_angle + share * peak_grip_angle(front.slip_peak);
+            // On the power in a slide, AWD fronts pull the way they point, so they turn into the corner while the driven rears keep pushing.
+            let aimed = if self.steer_assist && matches!(self.drivetrain.drive_mode, DriveMode::Awd) {
+                let nose_in = -self.chassis_slip_angle() * signf(input);
+                let sliding = clampf(nose_in / t.drift_pull_angle.max(0.01), 0.0, 1.0);
+                aimed + (signf(input) * t.steer_limit - aimed) * t.drift_pull_awd * throttle * input.abs() * sliding
+            } else {
+                aimed
+            };
             target = aimed * travel + input * t.steer_limit * (1.0 - travel);
         }
         let counter_steering = self.steering != null_angle

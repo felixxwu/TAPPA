@@ -114,7 +114,7 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
             out.solid(Rect::new(x - slide, ly - 4.0, half, line_h - 4.0), fade(theme::PANEL_DIM, k));
             out.shadowed_text(font, name, x + 12.0 - slide, ly, theme::BODY, fade(theme::INK, k));
             let value = counted(*v, ease(t, start, COUNT_S));
-            let color = if *v > 0 { theme::GREEN } else { theme::INK_DIM };
+            let color = if *v > 0 { theme::MONEY } else { fade(theme::MONEY, 0.5) };
             out.shadowed_text(font, &value, (x + half - 12.0 - font.width(&value, theme::BODY) - slide).round(), ly, theme::BODY, fade(color, k));
         }
     }
@@ -140,12 +140,12 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     if k > 0.0 {
         // A short bounce as the count lands.
         let hop = if t > done && t < done + 0.3 { ((t - done) / 0.3 * std::f32::consts::PI).sin() * 12.0 } else { 0.0 };
-        centred(out, &format!("+{}", counted(r.total(), ease(t, total_at, TOTAL_COUNT_S))), y - hop, theme::TITLE, fade(theme::GOLD, k));
+        centred(out, &format!("+{}", counted(r.total(), ease(t, total_at, TOTAL_COUNT_S))), y - hop, theme::TITLE, fade(theme::MONEY, k));
     }
     y += big_h + 2.0;
     let before = r.purse - r.total();
     let purse = before as f64 + r.total() as f64 * ease(t, done, COUNT_S) as f64;
-    centred(out, &format!("Money {}", ui::number::money(purse.round() as i64)), y, theme::BODY, fade(theme::INK, k));
+    centred(out, &format!("Money {}", ui::number::money(purse.round() as i64)), y, theme::BODY, fade(theme::MONEY, k));
     if let Some(xp) = &r.xp {
         paint_xp(xp, t - done - COUNT_S - XP_DELAY_S, [mid, y + line_h + 2.0], font, out);
     }
@@ -172,8 +172,7 @@ fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut Dra
     let since = ups.iter().map(|&u| t - 0.2 - fill_time(u) * XP_FILL_S).filter(|&s| s >= 0.0).fold(None, |a: Option<f32>, s| Some(a.map_or(s, |a| a.min(s))));
     let pop = since.map_or(0.0, |s| if s < POP_S { (s / POP_S * std::f32::consts::PI).sin() * 6.0 } else { 0.0 });
     let level = format!("Level {}", p.level);
-    let lit = since.is_some();
-    out.shadowed_text(font, &level, left + 12.0, (y + 8.0 - pop).round(), theme::BODY, fade(if lit { theme::GOLD } else { theme::INK }, k));
+        out.shadowed_text(font, &level, left + 12.0, (y + 8.0 - pop).round(), theme::BODY, fade(theme::LEVEL, k));
     let gained = format!("{} XP", ui::number::signed((xp.gained as f64 * fill as f64).round() as i64));
     out.shadowed_text(font, &gained, (left + WIDTH - 12.0 - font.width(&gained, theme::BODY)).round(), (y + 8.0).round(), theme::BODY, fade(theme::GREEN, k));
     let bar = Rect::new(left + 12.0, (y + 14.0 + body_h).round(), WIDTH - 24.0, BAR_H);
@@ -202,7 +201,7 @@ fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut Dra
     let text = if gotten > 1 { format!("Level up x{gotten}!") } else { "Level up!".to_string() };
     let hop = if s < POP_S { (s / POP_S * std::f32::consts::PI).sin() * 12.0 } else { 0.0 };
     let text = if xp.opens.is_empty() { text } else { format!("{text}  Opens {}", xp.opens) };
-    out.shadowed_text(font, &text, (left + WIDTH - 12.0 - font.width(&text, theme::BODY)).round(), (need_y - hop).round(), theme::BODY, fade(theme::GOLD, up_k));
+    out.shadowed_text(font, &text, (left + WIDTH - 12.0 - font.width(&text, theme::BODY)).round(), (need_y - hop).round(), theme::BODY, fade(theme::LEVEL, up_k));
 }
 
 #[cfg(test)]

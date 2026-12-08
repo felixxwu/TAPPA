@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://47w176xriydl"
-path="res://.godot/imported/shop.svg-64a2c367cf8ce12484b5d761d2a5d778.ctex"
+uid="uid://2bj336r0eg4m"
+path="res://.godot/imported/garage.png-a2e4fdd7ebdb281dc2ef4d5e0477245d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://icons/cards/shop.svg"
-dest_files=["res://.godot/imported/shop.svg-64a2c367cf8ce12484b5d761d2a5d778.ctex"]
+source_file="res://icons/cards/garage.png"
+dest_files=["res://.godot/imported/garage.png-a2e4fdd7ebdb281dc2ef4d5e0477245d.ctex"]
 
 [params]
 
-compress/mode=1
+compress/mode=0
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

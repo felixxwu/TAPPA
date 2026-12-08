@@ -65,7 +65,7 @@ impl StageLab {
         let g = stage::Graph { pos: &self.pos, adj: &self.adj, height: &self.height };
         self.route = (0..TRIES).find_map(|_| {
             let s = rng.below(self.pos.len());
-            stage::build(&g, s, None, length_m + models::start_lines::LEN as f32, CLEAR_M, TAIL_M, &mut rng).and_then(|st| stage::start_on_straight(&g, st))
+            stage::build(&g, s, None, length_m + models::start_lines::LEN as f32, CLEAR_M, TAIL_M, &Default::default(), &mut rng).and_then(|st| stage::start_on_straight(&g, st))
         });
         self.route.is_some()
     }
@@ -124,7 +124,7 @@ impl StageLab {
     /// Seconds a generic car takes along the road centre and along the racing line, both on flat ground.
     pub fn times(&self, margin_m: f32, iters: u32, shortness: f32) -> Vec<f64> {
         let Some(s) = &self.route else { return Vec::new() };
-        let car = target::Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 0.9, driven: 0.5, top_mps: 55.0, roll: 0.0, downforce: 0.0, load_sens: 0.0, brake_n: f64::INFINITY, pull: Vec::new(), shift_s: 0.0 };
+        let car = target::Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 0.9, driven: 0.5, top_mps: 55.0, roll: 0.0, downforce: 0.0, load_sens: 0.0, brake_n: f64::INFINITY, brake_grip: 1.0, pull: Vec::new(), shift_s: 0.0 };
         let raced = self.raced(margin_m, iters, shortness);
         let last = |t: Vec<f64>| t.last().copied().unwrap_or(0.0);
         vec![last(target::times(&s.line, &[], &[], &car)), last(target::times(&raced, &[], &[], &car)), s.length_m as f64]

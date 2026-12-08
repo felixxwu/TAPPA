@@ -270,6 +270,12 @@ scene child of `$Car` (not re-parented at boot), `level_view.gd` calls `refresh_
 car swap. `CameraManager._ready()` calls it too, since on a level that loads instantly the car is fielded before the manager is ready. `retarget()` (car swap) re-parents the camera and then calls
 `refresh_bonnet_offset()` itself.
 
+**Rust:** the offsets live in `config/catalogue/cars.json` (compiled in: rebuild after editing) and are read by
+`camera::manager::per_car_offset`. Check them by eye with `viewer --game-shot=300 --car=<id> --cam=bonnet`: the
+bonnet should fill at most a third of the frame. Too low a camera sits inside the body and shows the inside of the
+hood as a flat dark block that fills far more than that (December 2026: the F-15, Serpent, Beast, XJS, Surger,
+Miot and Porker were all raised). The Actus has no bonnet and is exempt.
+
 To set a car's offset by numbers, run `tools/bonnet_clearance.gd`
 (`Godot --headless --path . -s tools/bonnet_clearance.gd`). For every car with a body
 model it drops rays onto the body as `car.tscn` seats it and prints the gap from the

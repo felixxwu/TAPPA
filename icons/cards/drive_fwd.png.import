@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dm344048o1yx3"
-path="res://.godot/imported/nos.png-5cdbaa79eae6d4ddb9983f6e164dab1b.ctex"
+uid="uid://ge53nuusqfk6"
+path="res://.godot/imported/drive_fwd.png-436a84df163659700796f3ff96cddf56.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://icons/hud/nos.png"
-dest_files=["res://.godot/imported/nos.png-5cdbaa79eae6d4ddb9983f6e164dab1b.ctex"]
+source_file="res://icons/cards/drive_fwd.png"
+dest_files=["res://.godot/imported/drive_fwd.png-436a84df163659700796f3ff96cddf56.ctex"]
 
 [params]
 

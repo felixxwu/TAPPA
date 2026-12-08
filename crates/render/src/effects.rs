@@ -228,7 +228,7 @@ impl Effects {
         self.blend.clear();
         self.build_marks();
         let before = self.blend.len();
-        self.build_weather(eye);
+        self.build_weather(eye, light);
         self.weather_drawn = (self.blend.len() - before) / 6;
         self.build_dust(eye, light);
         self.build_debris(eye);
@@ -247,10 +247,13 @@ impl Effects {
         }
     }
 
-    fn build_weather(&mut self, eye: Vec3) {
+    fn build_weather(&mut self, eye: Vec3, l: &Light) {
         let Some(w) = &self.weather else { return };
         let a = w.color[3];
-        let color = [w.color[0] * a, w.color[1] * a, w.color[2] * a, a];
+        // Lit like a dust puff seen side-on, so drops outside the headlights darken with the scene.
+        let ambient = Vec3::from(l.ground).lerp(Vec3::from(l.sky), 0.5) + Vec3::from(l.sun) * 0.5;
+        let rgb = Vec3::from_slice(&w.color[..3]) * Vec3::ONE.lerp(ambient, l.amount) * Vec3::from(l.world) * a;
+        let color = [rgb.x, rgb.y, rgb.z, a];
         let full = w.half_box * 2.0;
         let t = self.time;
         for i in 0..w.amount.min((BLEND_CAP - self.blend.len()) / 6) {

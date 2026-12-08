@@ -8,6 +8,7 @@ pub mod ghost;
 pub mod levels;
 pub mod rng;
 pub mod stage;
+pub mod stats;
 pub mod target;
 
 use config::Config;
@@ -21,8 +22,6 @@ pub enum Reason {
     Quit,
 }
 
-/// Two stage starts closer than this, heading the same way, count as the same start.
-pub const SAME_START_M: f32 = 60.0;
 
 /// Stage pay comes in whole multiples of this.
 const PAY_STEP: f64 = 500.0;
@@ -45,7 +44,11 @@ pub enum Phase {
 pub struct Params {
     pub stages: usize,
     pub first_m: f64,
-    pub step_m: f64,
+    /// Each stage of a rally is this many times as long as the one before.
+    pub growth: f64,
+    /// Which rally this is (opponents cheapest first, from 0); each one's first stage is `rally_step_m` longer than the last one's.
+    pub rally: usize,
+    pub rally_step_m: f64,
     pub clear_m: f32,
     pub tail_m: f32,
     pub countdown_s: f64,
@@ -66,10 +69,16 @@ pub struct Params {
     pub coin_gap_m: f64,
     pub coin_pay: f64,
     pub coin_reach_m: f32,
-    /// A weather id per stage; the last one holds for any later stage.
+    /// A weather id per stage; the last one holds for any later stage. From config it is the pool, easiest first, that `Run::new` draws from.
     pub weather: Vec<String>,
+    /// How many of a run's last stages are never the easiest weather.
+    pub weather_hard_last: usize,
     /// Free retries of a failed stage (wrecked or too slow) per run.
     pub retries: i64,
+    /// A cut off the road costs this many times the ghost's time for the road skipped, less the time spent off it.
+    pub cut_mult: f64,
+    /// Cut penalties up to this many seconds are let off.
+    pub cut_grace_s: f64,
 }
 
 impl Params {
@@ -77,7 +86,9 @@ impl Params {
         Params {
             stages: c.f64("run_stages") as usize,
             first_m: c.f64("run_stage_first_m"),
-            step_m: c.f64("run_stage_step_m"),
+            growth: c.f64("run_stage_length_growth"),
+            rally: 0,
+            rally_step_m: c.f64("run_rally_first_step_m"),
             clear_m: c.f64("run_route_clear_m") as f32,
             tail_m: c.f64("run_route_tail_m") as f32,
             countdown_s: c.f64("run_countdown_s"),
@@ -95,13 +106,16 @@ impl Params {
             coin_pay: c.f64("run_coin_pay"),
             coin_reach_m: c.f64("run_coin_reach_m") as f32,
             retries: c.f64("run_retries") as i64,
+            cut_mult: c.f64("run_cut_penalty_mult"),
+            cut_grace_s: c.f64("run_cut_penalty_grace_s"),
             weather: c.get("run_stage_weather").and_then(config::Value::as_str).unwrap_or("").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
+            weather_hard_last: c.f64("run_weather_hard_last") as usize,
         }
     }
 
     /// Route length the stage `k` (from 0) asks for.
     pub fn stage_m(&self, k: usize) -> f64 {
-        self.first_m + self.step_m * k as f64
+        (self.first_m + self.rally_step_m * self.rally as f64) * self.growth.powi(k as i32)
     }
 
     /// The share of the opponent car's grip and power the ghost drives with on stage `k`; its time is the one to beat.
@@ -119,6 +133,33 @@ impl Params {
     pub fn stage_pay(&self, mult: f64, k: usize) -> i64 {
         ((self.pay_base * self.pay_growth.powi(k as i32) * mult / PAY_STEP).round().max(1.0) * PAY_STEP) as i64
     }
+}
+
+/// Keeps the weather draw apart from the stage and card draws, so a change to one doesn't reshuffle the other.
+const WEATHER_SEED: u64 = 0x5745_4154_4845_5221;
+/// The least chance weight any weather keeps, so every one stays possible where allowed.
+const WEATHER_FLOOR: f64 = 0.05;
+
+/// A run's weather per stage from the pool (easiest first): the first stage gets the easiest, later stages lean towards harder
+/// weather the further in they are, and the last `weather_hard_last` never get the easiest.
+pub fn draw_weather(p: &Params, rng: &mut Rng) -> Vec<String> {
+    let (pool, n) = (&p.weather, p.stages.max(1));
+    let m = pool.len();
+    (0..n)
+        .map(|k| {
+            if k == 0 || m < 2 {
+                return pool.first().cloned().unwrap_or_default();
+            }
+            let t = k as f64 / (n - 1).max(1) as f64;
+            let w: Vec<f64> = (0..m).map(|i| if i == 0 && k + p.weather_hard_last >= n { 0.0 } else { (1.0 - (i as f64 / (m - 1) as f64 - t).abs()).max(WEATHER_FLOOR) }).collect();
+            let mut x = (rng.next_u64() >> 11) as f64 / (1u64 << 53) as f64 * w.iter().sum::<f64>();
+            let i = w.iter().position(|wi| {
+                x -= wi;
+                x < 0.0
+            });
+            pool[i.unwrap_or(m - 1)].clone()
+        })
+        .collect()
 }
 
 /// What a cleared stage paid.
@@ -155,6 +196,10 @@ pub struct Run {
     pub stage: Option<Stage>,
     pub progress: usize,
     pub elapsed_s: f64,
+    /// Seconds added to the clock for cutting off the road; the stage is judged on `elapsed_s + penalty_s`.
+    pub penalty_s: f64,
+    /// While the car is off the route: the sample it left at and the clock then.
+    left_route: Option<(usize, f64)>,
     pub countdown_s: f64,
     pub target_s: f64,
     /// Seconds into the stage the target pace reaches each route sample (the last is `target_s`): the delta and the ghost.
@@ -187,21 +232,16 @@ pub struct Run {
     start_coins: Vec<[f32; 2]>,
     /// Retries of a failed stage still to use this run.
     pub retries_left: i64,
-    /// Where each stage of this run started and the way it set off: no two stages share both (`is_new_start`).
-    pub starts: Vec<([f32; 2], [f32; 2])>,
+    /// Road samples earlier stages drove: no later stage of the run uses them again.
+    pub spent: std::collections::HashSet<usize>,
     cum: Vec<f32>,
     rng: Rng,
 }
 
 impl Run {
-    pub fn new(car: &str, opponent: &str, pay_mult: f64, seed: u64, params: Params) -> Run {
-        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), starts: Vec::new(), cum: Vec::new(), rng: Rng::new(seed), params }
-    }
-
-    /// Whether a stage starting at `at` and setting off along `dir` is a new start for this run: a start within
-    /// `SAME_START_M` of an earlier one, heading the same way (within 90°), would drive the same road again.
-    pub fn is_new_start(&self, at: [f32; 2], dir: [f32; 2]) -> bool {
-        !self.starts.iter().any(|(p, d)| (p[0] - at[0]).hypot(p[1] - at[1]) < SAME_START_M && d[0] * dir[0] + d[1] * dir[1] > 0.0)
+    pub fn new(car: &str, opponent: &str, pay_mult: f64, seed: u64, mut params: Params) -> Run {
+        params.weather = draw_weather(&params, &mut Rng::new(seed ^ WEATHER_SEED));
+        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), rng: Rng::new(seed), params }
     }
 
     /// The generator the stage builder and the card draw share, so a seed replays the same run.
@@ -236,6 +276,8 @@ impl Run {
         self.coins_got = 0;
         self.progress = 0;
         self.elapsed_s = 0.0;
+        self.penalty_s = 0.0;
+        self.left_route = None;
         self.countdown_s = self.params.countdown_s;
         self.pay = Payout::default();
         self.phase = Phase::Countdown;
@@ -259,7 +301,17 @@ impl Run {
 
     /// How far ahead (negative) or behind (positive) the target pace the run is at this point of the route, in seconds.
     pub fn delta_s(&self) -> f64 {
-        self.elapsed_s - self.pace_here()
+        self.total_s() - self.pace_here()
+    }
+
+    /// The time the stage is judged on: the clock plus any cut penalty.
+    pub fn total_s(&self) -> f64 {
+        self.elapsed_s + self.penalty_s
+    }
+
+    /// Too slow only because of the cut penalty: the clock alone beat the target.
+    pub fn lost_to_penalty(&self) -> bool {
+        self.phase == Phase::Over(Reason::TooSlow) && self.elapsed_s <= self.target_s
     }
 
     /// When the ghost passes where the car is. Read off the ghost's own line, whose samples sit up to a few metres along from the road centre's.
@@ -286,6 +338,7 @@ impl Run {
     /// The car was put back at the last checkpoint: progress goes back with it.
     pub fn back_to_checkpoint(&mut self) -> usize {
         self.progress = self.checkpoint();
+        self.left_route = None;
         self.progress
     }
 
@@ -318,8 +371,20 @@ impl Run {
                     return true;
                 }
                 if let Some(s) = &self.stage {
-                    self.progress = stage::progress(&s.line, self.progress, self.params.window, p);
-                    if self.progress + 1 >= s.line.len() {
+                    let from = self.progress;
+                    self.progress = stage::progress(&s.line, from, self.params.window, p);
+                    let done = self.progress + 1 >= s.line.len();
+                    let on = stage::on_route(&s.line, self.progress, p);
+                    match self.left_route {
+                        // The car waits behind the first sample, so the start itself never counts as leaving.
+                        None if !on && !done && from > 0 => self.left_route = Some((from, self.elapsed_s)),
+                        Some((left, t)) if on || done => {
+                            self.left_route = None;
+                            self.penalty_s += self.cut_penalty(left, self.elapsed_s - t);
+                        }
+                        _ => {}
+                    }
+                    if done {
                         return self.finish(stunts);
                     }
                 }
@@ -334,9 +399,16 @@ impl Run {
         (self.params.coin_pay * self.pay_mult).round() as i64
     }
 
+    /// The penalty for rejoining the route at `progress` after leaving it at sample `left`, `off_s` seconds ago: nothing when the time off cost the player at least `cut_mult` times the ghost's time for the road skipped, or when it is within the grace.
+    fn cut_penalty(&self, left: usize, off_s: f64) -> f64 {
+        let at = |i: usize| self.pace.get(i).copied().unwrap_or(0.0);
+        let p = self.params.cut_mult * (at(self.progress) - at(left)) - off_s;
+        if p > self.params.cut_grace_s { p } else { 0.0 }
+    }
+
     fn finish(&mut self, stunts: i64) -> bool {
         let mult = self.pay_mult;
-        let spare = self.target_s - self.elapsed_s;
+        let spare = self.target_s - self.total_s();
         if spare < 0.0 {
             self.phase = Phase::Over(Reason::TooSlow);
             return true;
@@ -416,7 +488,7 @@ mod tests {
 
     fn params() -> Params {
         let mut c = Config::defaults();
-        for (k, v) in [("run_stages", "3"), ("run_stage_first_m", "100"), ("run_stage_step_m", "50"), ("run_route_clear_m", "10"), ("run_route_tail_m", "50"), ("run_countdown_s", "1"), ("run_stage_pay_base", "100"), ("run_stage_pay_growth", "2"), ("run_fast_bonus_per_s", "10"), ("run_victory_bonus", "500"), ("run_progress_window", "10"), ("run_cards", "3"), ("run_level_max", "3"), ("run_checkpoint_m", "30"), ("run_coin_gap_m", "25"), ("run_coin_pay", "10"), ("run_coin_reach_m", "3")] {
+        for (k, v) in [("run_stages", "3"), ("run_stage_first_m", "100"), ("run_stage_length_growth", "1.5"), ("run_route_clear_m", "10"), ("run_route_tail_m", "50"), ("run_countdown_s", "1"), ("run_stage_pay_base", "100"), ("run_stage_pay_growth", "2"), ("run_fast_bonus_per_s", "10"), ("run_victory_bonus", "500"), ("run_progress_window", "10"), ("run_cards", "3"), ("run_level_max", "3"), ("run_checkpoint_m", "30"), ("run_coin_gap_m", "25"), ("run_coin_pay", "10"), ("run_coin_reach_m", "3")] {
             c.set_num(k, v.parse().unwrap()).unwrap();
         }
         Params::from_config(&c)
@@ -503,12 +575,87 @@ mod tests {
     }
 
     #[test]
+    fn drawn_weather_starts_easiest_keeps_it_off_the_last_stages_and_grows_harder() {
+        let mut p = params();
+        p.stages = 6;
+        p.weather_hard_last = 2;
+        p.weather = ["a", "b", "c", "d"].map(String::from).to_vec();
+        let mut hardness = vec![0usize; p.stages];
+        for seed in 0..400 {
+            let w = draw_weather(&p, &mut Rng::new(seed));
+            assert_eq!(w.len(), p.stages);
+            assert_eq!(w[0], "a");
+            assert!(w[4..].iter().all(|x| x != "a"), "{w:?}");
+            for (k, x) in w.iter().enumerate() {
+                hardness[k] += p.weather.iter().position(|y| y == x).unwrap();
+            }
+        }
+        assert!(hardness.windows(2).all(|h| h[0] < h[1]), "{hardness:?}");
+        assert_ne!(draw_weather(&p, &mut Rng::new(1)), draw_weather(&p, &mut Rng::new(2)));
+    }
+
+    #[test]
     fn weather_follows_the_stage_and_holds_on_the_last_entry() {
         let mut p = params();
         p.weather = vec!["a".into(), "b".into()];
         assert_eq!((p.weather_for(0), p.weather_for(1), p.weather_for(7)), ("a", "b", "b"));
         p.weather.clear();
         assert_eq!(p.weather_for(0), "");
+    }
+
+    /// Starts `r` driving, then takes it through `path`, one point per 0.1 s tick.
+    fn drive_through(r: &mut Run, path: &[[f32; 2]]) {
+        r.countdown_s = 0.0;
+        r.tick(0.1, [0.0, 0.0], false, 0);
+        for &p in path {
+            r.tick(0.1, p, false, 0);
+        }
+    }
+
+    fn cut_params() -> Params {
+        let mut p = params();
+        (p.cut_mult, p.cut_grace_s) = (2.0, 1.0);
+        p
+    }
+
+    #[test]
+    fn cutting_off_the_road_adds_a_penalty_that_can_lose_the_stage() {
+        let mut r = Run::new("x", "o", 1.0, 1, cut_params());
+        r.begin_stage(straight(11), steady(11));
+        drive_through(&mut r, &[[10.0, 0.0], [20.0, 0.0], [40.0, 30.0], [100.0, 0.0]]);
+        assert!(r.penalty_s > 0.0);
+        assert!(r.elapsed_s < r.target_s, "the clock alone beat the target");
+        assert_eq!(r.phase, Phase::Over(Reason::TooSlow));
+        assert!(r.lost_to_penalty());
+    }
+
+    #[test]
+    fn an_off_that_gains_nothing_or_little_costs_nothing() {
+        let mut r = Run::new("x", "o", 1.0, 1, cut_params());
+        r.begin_stage(straight(11), steady(11));
+        let mut path = vec![[10.0, 0.0], [20.0, 0.0]];
+        path.extend(std::iter::repeat_n([25.0, 30.0], 30));
+        path.push([30.0, 0.0]);
+        drive_through(&mut r, &path);
+        assert_eq!(r.penalty_s, 0.0, "slower off the road than the ghost on it");
+        let mut path = vec![[40.0, 0.0]];
+        path.extend(std::iter::repeat_n([45.0, 30.0], 25));
+        path.push([50.0, 0.0]);
+        for &p in &path {
+            r.tick(0.1, p, false, 0);
+        }
+        assert_eq!(r.penalty_s, 0.0, "a gain under the grace is let off");
+        assert_eq!(r.phase, Phase::Driving);
+    }
+
+    #[test]
+    fn each_rally_starts_longer_than_the_one_before() {
+        let mut p = params();
+        p.rally_step_m = 100.0;
+        let first = |rally| Params { rally, ..p.clone() }.stage_m(0);
+        assert_eq!(first(1) - first(0), 100.0);
+        assert_eq!(first(4) - first(3), 100.0);
+        assert_eq!(Params { rally: 2, ..p.clone() }.stage_m(1), first(2) * p.growth, "stages within a rally still grow by the stage multiplier");
     }
 
     #[test]
@@ -600,19 +747,5 @@ mod tests {
         assert_eq!((p.effort(0), p.effort(1), p.effort(7)), (0.5, 0.6, 0.6));
         p.effort_mult = 0.5;
         assert_eq!(p.effort(1), 0.3, "the global scale multiplies every entry");
-    }
-}
-
-#[cfg(test)]
-mod start_tests {
-    use super::*;
-
-    #[test]
-    fn a_start_is_spent_once_per_direction() {
-        let mut r = Run::new("x", "o", 1.0, 1, Params::from_config(&config::Config::defaults()));
-        r.starts.push(([0.0, 0.0], [1.0, 0.0]));
-        assert!(!r.is_new_start([5.0, 0.0], [1.0, 0.1]), "same place, same way");
-        assert!(r.is_new_start([5.0, 0.0], [-1.0, 0.0]), "same place, the other way");
-        assert!(r.is_new_start([SAME_START_M * 2.0, 0.0], [1.0, 0.0]), "somewhere else");
     }
 }

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b34w43gnosugy"
-path="res://.godot/imported/radiator.png-991e31081fecd84b5fa7b6c70146b5ae.ctex"
+uid="uid://ejicmc5ymbvr"
+path="res://.godot/imported/streamline.png-8bd053bb298cf10234e4f6ebaf9705bb.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://icons/cards/radiator.png"
-dest_files=["res://.godot/imported/radiator.png-991e31081fecd84b5fa7b6c70146b5ae.ctex"]
+source_file="res://icons/cards/streamline.png"
+dest_files=["res://.godot/imported/streamline.png-8bd053bb298cf10234e4f6ebaf9705bb.ctex"]
 
 [params]
 

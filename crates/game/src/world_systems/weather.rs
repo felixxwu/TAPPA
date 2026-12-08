@@ -40,7 +40,7 @@ pub fn blend(from: &Look, to: &Look, t: f32) -> Look {
     }
 }
 
-/// A pool string ("dry:4,rain:1") as (id, weight) pairs, dropping unknown ids and empty weights.
+/// A pool string ("dry:4,fog:1") as (id, weight) pairs, dropping unknown ids and empty weights.
 pub fn parse_pool(text: &str, known: &dyn Fn(&str) -> bool) -> Vec<(String, f64)> {
     text.split(',')
         .filter(|p| !p.is_empty())

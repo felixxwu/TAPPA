@@ -53,7 +53,7 @@ git history has them.
 | [configuration.md](configuration.md) | `GameConfig` resource — every tunable, the `Config` autoload |
 | [save-persistence.md](save-persistence.md) | `Save` autoload — player profile (owned cars, HP, inventory, the world block) at `user://profile.json` |
 | [cloud-save.md](cloud-save.md) | Optional Firebase account — sign-in, Firestore profile sync, conflict resolution |
-| [weather.md](weather.md) | Weather (dry / rain / sandstorm / fog / storm / snowfall / night) — the `WeatherLibrary` table every condition is read from, how `LevelWeather` drifts and cross-fades it on the level, and the headlight cone |
+| [weather.md](weather.md) | Weather (dry / sandstorm / fog / storm / snowfall / night) — the `WeatherLibrary` table every condition is read from, how `LevelWeather` drifts and cross-fades it on the level, and the headlight cone |
 | [snow-region.md](snow-region.md) | The Alps — the map's NE corner. The first region to influence HANDLING as well as look: per-surface grip overrides, deep snow you sink into and bog down in, frozen lakes you drive on, snowfall |
 | [regions.md](regions.md) | `RegionLibrary` — region catalogue (look overrides per region). The level reads only `home`'s look, for its wheel particles and dust |
 | [upgrade-catalogue.md](upgrade-catalogue.md) | `UpgradeLibrary` — the `EFFECTS` descriptor table and the `apply` pipeline that writes a car's `boosts` onto its config, plus the drive-mode resolver |

@@ -60,17 +60,23 @@ pub fn money_text(money: i64) -> String {
     ui::number::money(money)
 }
 
-/// Gold amount centred in a black box as tall as the corner buttons, left of the one in the corner.
-pub fn paint_money(screen: [f32; 2], money: i64, font: &FontMetrics, out: &mut DrawList) {
-    let s = money_text(money);
-    let pad = theme::px(4.0) as f32;
-    let (w, h) = (font.width(&s, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
+/// The player's money (yellow) in a box left of the corner button, and their level (light blue) in its own box left of that.
+pub fn paint_money(screen: [f32; 2], money: i64, level: i64, font: &FontMetrics, out: &mut DrawList) {
     let corner = pause_button(screen);
-    let w = w.max(corner.w).round();
-    let r = Rect::new(corner.x - 8.0 - w, corner.y, w, corner.h);
-    out.solid(r, theme::BLACK);
-    let x = (r.x + (r.w - font.width(&s, theme::BODY)) / 2.0).round();
-    out.shadowed_text(font, &s, x, (r.y + (r.h - h) / 2.0 + pad).round(), theme::BODY, theme::GOLD);
+    let right = money_box(corner.x - 8.0, corner, &money_text(money), theme::MONEY, font, out);
+    money_box(right, corner, &format!("Level {level}"), theme::LEVEL, font, out);
+}
+
+/// One shadowed box as tall as the corner button, ending at `right_edge`; returns the x 8 px left of it for the next box.
+fn money_box(right_edge: f32, corner: Rect, text: &str, color: theme::Color, font: &FontMetrics, out: &mut DrawList) -> f32 {
+    let pad = theme::px(4.0) as f32;
+    let tw = font.width(text, theme::BODY);
+    let h = font.height(theme::BODY) + 2.0 * pad;
+    let w = (tw + 4.0 * pad).max(corner.w).round();
+    let r = Rect::new(right_edge - w, corner.y, w, corner.h);
+    out.style_box(r, &theme::default_button_box(false, false));
+    out.shadowed_text(font, text, (r.x + (r.w - tw) / 2.0).round(), (r.y + (r.h - h) / 2.0 + pad).round(), theme::BODY, color);
+    r.x - 8.0
 }
 
 /// A black box of text centred across the top of the screen at `y`; returns the y just below it.
@@ -115,7 +121,7 @@ pub fn paint_stunt(screen: [f32; 2], lift: f32, text: &str, font: &FontMetrics, 
     let (w, h) = (font.width(text, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
     let r = Rect::new(m[0], (m[1] + lift - 4.0 - h).round(), w, h);
     out.solid(r, theme::BLACK);
-    out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, theme::GOLD);
+    out.shadowed_text(font, text, r.x + pad, r.y + pad, theme::BODY, theme::MONEY);
 }
 
 pub fn distance_text(metres: f32) -> String {
