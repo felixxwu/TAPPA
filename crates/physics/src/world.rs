@@ -104,6 +104,21 @@ mod tests {
     }
 
     #[test]
+    fn a_box_over_the_edge_of_a_flat_height_map_far_from_zero_does_not_crash() {
+        let mut w = GodotWorld::new();
+        let h = -62.7236;
+        let ground = flat(17, h);
+        w.add_static(&ground, REST, 1, 1);
+        let cube = Shape::boxed([1.0; 3]);
+        for at in [[8.0, h + 1.0, 0.0], [-8.0, h + 1.0, 0.0], [0.0, h + 1.0, 8.0], [0.0, h + 1.0, -8.0], [8.0, h + 1.0, 8.0]] {
+            w.add_dynamic(&cube, at, [0.0, 0.0, 0.0, 1.0], BodySpec { mass: 100.0, ..BodySpec::default() }, DynamicRules::default());
+        }
+        for _ in 0..60 {
+            w.step(1.0 / 60.0);
+        }
+    }
+
+    #[test]
     fn ray_down_hits_the_sample_height_and_respects_mask_and_exclude() {
         let mut w = GodotWorld::new();
         let ground = flat(17, 3.0);

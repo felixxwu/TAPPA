@@ -234,14 +234,23 @@ ShapeRefC godot_height_field(const float *samples, uint32 width, uint32 depth) {
 	const float offset_x = (float)(-(int)(width - 1)) / 2.0f;
 	const float offset_y = (float)(-(int)(depth - 1)) / 2.0f;
 	std::vector<float> rev(width * depth);
+	float lo = FLT_MAX, hi = -FLT_MAX;
 	for (uint32 z = 0; z < depth; ++z) {
 		uint32 z_rev = (depth - 1) - z;
 		for (uint32 x = 0; x < width; ++x) {
 			float h = samples[z * width + x];
 			rev[z_rev * width + x] = h != h ? FLT_MAX : h;
+			if (h == h && h != FLT_MAX) {
+				lo = std::min(lo, h);
+				hi = std::max(hi, h);
+			}
 		}
 	}
 	HeightFieldShapeSettings settings(rev.data(), Vec3(offset_x, 0, offset_y), Vec3::sReplicate(1.0f), width);
+	// Jolt reads outside a perfectly flat field, so give a flat one a 1 m height range.
+	if (hi >= lo && hi - lo < 0.001f) {
+		settings.mMaxHeightValue = lo + 1.0f;
+	}
 	settings.mBitsPerSample = settings.CalculateBitsPerSampleForError(0.0f);
 	settings.mActiveEdgeCosThresholdAngle = cosf(deg_to_rad(50.0f));
 	ShapeSettings::ShapeResult r = settings.Create();
