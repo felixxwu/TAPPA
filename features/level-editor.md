@@ -7,7 +7,7 @@ world — the default mode** (`Scenes.WORLD` = `level_view.tscn`, loading Hafren
 **Source:** `tools/level_editor_lab.html`, `scripts/level_view.gd` (`LevelView`), `level_view.tscn`,
 `scripts/level_map.gd` (`LevelMap`), `scripts/scenes.gd` (`change_to`'s redirect), `scripts/settings_menu.gd` (`_toggle_legacy_island`)
 
-**Tests:** `tests/headless/test_level_view.gd`, `tests/headless/test_level_fences.gd`, `tests/headless/test_export_presets.gd`, `tests/headless/test_level_trees.gd`, `tests/headless/test_level_data.gd`, `tests/headless/test_level_bake.gd`, `tests/headless/lab_parity.js`, `tests/headless/lab_history.js`
+**Tests:** `tests/headless/test_level_view.gd`, `tests/headless/test_level_fences.gd`, `tests/headless/test_export_presets.gd`, `tests/headless/test_level_trees.gd`, `tests/headless/test_level_data.gd`, `tests/headless/test_level_bake.gd`, `tests/headless/lab_parity.js`, `tests/headless/lab_history.js`, `tests/headless/lab_join.js`, `tests/headless/lab_clear.js`
 
 ## The lab
 
@@ -54,9 +54,9 @@ game's textures; `?level=levels/<name>.json` opens a save. `tools/open_level_edi
   is an orange disc. The bake rows use the concatenated sample index.
   Editing: the toolbar's Tool select decides what a click on empty ground does: **Pan** (the default) only pans and selects — nothing can be dragged in it, **Trees** adds a tree of the "New tree" species, **Roads** extends the selected road
   end (or starts a road if none is selected). Click a node to select, drag it to move; clicking the selected node again selects the next node within reach of the pointer (`nodesNear`), so nodes stacked under it (a junction's road ends) can be reached; **n** then click starts a road; double-click a road inserts a node; **x** splits the road at the selected
-  node; Delete removes a node, shift+Delete the whole road. Dragging or placing a road end within 12 px of another
+  node; a road end sharing its point (within 0.75 m) with another road's end offers **Join with road N** (`joinRoad`), merging the two into one chain; Delete removes a node, shift+Delete the whole road. Dragging or placing a road end within 12 px of another
   road's node snaps onto it, forming a junction. `tools/geo/pack_level.js` clears trees and cover off every road (segments bucketed, so it copes with ~200k trees).
-  A selected node's **Clear trees off road** button (`clearRoad`) does the same for that node's whole road, with the
+  A selected node's **Clear trees off road** button (`clearRoad`) does the same for that node's whole road (**Clear ground cover off road** clears only the cover, out to the pop-up's own distance, 0.5 m by default), with the
   same margins (cover within 0.5 m of the edge; a tree goes when its trunk is within 0.5 m plus its kind's `low` x its scale,
   where `low` in the lab's `KINDS` is how far that species' leaves spread in its lowest 3 m, so wide-skirted spruces stay
   well back while sparse broadleaves can stand at the edge). Re-measure `low` with `tools/tree_low_reach.py` after
