@@ -47,11 +47,9 @@ pub struct LevelState {
     pub statics: StaticBodies,
     /// Each tile's body and the sample stride it was built at, so a finer rebuild replaces a coarse one.
     pub ground: BTreeMap<Coord, (u32, f64)>,
-    /// Each baked start-line variant's collider by seed, and the bodies of the active rally's lines now in the world.
-    pub lines: Vec<(i64, Shape)>,
+    /// The bodies of the start lines now in the world.
     pub line_bodies: Vec<u32>,
-    /// The sign text of each start-line variant by seed, and where the active rally's lines stand now (what the renderer draws).
-    pub line_texts: Vec<(i64, Value)>,
+    /// Where the shown start lines stand (what the renderer draws).
     pub active: Vec<crate::world::LinePose>,
     /// Every shop's sign text in world space.
     pub shop_labels: Vec<crate::world_systems::rallies::Label>,
@@ -94,7 +92,7 @@ impl Game {
         });
         let json_spectators = json.clone();
         let mut game = Game::new(gw, car);
-        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new(), lines: crate::world::start_line_shapes(files.buildings)?, line_bodies: Vec::new(), line_texts: crate::world::start_line_texts(files.buildings)?, active: Vec::new(), shop_labels: crate::world::shop_labels(&|x, z| terrain.bake.height(x, z), files.buildings)? });
+        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new(), line_bodies: Vec::new(), active: Vec::new(), shop_labels: crate::world::shop_labels(&|x, z| terrain.bake.height(x, z), files.buildings)? });
         game.surface = Some(Box::new(TerrainSurface(terrain.clone())));
         game.trees = Some(trees);
         game.fences = Some(fences);

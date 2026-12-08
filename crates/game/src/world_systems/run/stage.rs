@@ -54,12 +54,14 @@ const SAME_EXIT_M: f32 = 12.0;
 /// Samples followed down a junction road to find which way it leads.
 const EXIT_WALK_STEPS: usize = 6;
 const SAME_EXIT_DOT: f32 = 0.9;
-/// The road behind the finish that must run straight and level for the finish line to sit well on it.
-const FINISH_RUN_M: f32 = 30.0;
-/// Most the sideways bend and the rise or fall over that stretch may stray from a straight, flat line.
-const FINISH_BEND_M: f32 = 0.6;
-const FINISH_RISE_M: f32 = 0.6;
-/// How much further than its length a stage may run looking for such a stretch before it takes what it has.
+/// A start or finish line's dressing reaches this far up and down the road from the line.
+const LINE_HALF_M: f32 = models::start_lines::LEN as f32 / 2.0;
+/// The straight, level road looked for around a line: its whole length, with room for the gap between samples.
+const LINE_RUN_M: f32 = LINE_HALF_M * 2.0 + 5.0;
+/// Most the sideways bend and the rise or fall over that stretch may stray from a straight line, and from level.
+const LINE_BEND_M: f32 = 0.6;
+const LINE_RISE_M: f32 = 1.0;
+/// How much further than its length a route may run looking for such a stretch to finish on.
 const FINISH_SEARCH_M: f32 = 1500.0;
 /// Steps the search may take before giving up on a start.
 const STEP_BUDGET: usize = 200_000;
@@ -165,8 +167,15 @@ pub fn build(g: &Graph, start: usize, heading: Option<V>, target_m: f32, clear_m
             continue;
         }
         w.push(next, at);
-        if at >= target_m && (at >= target_m + FINISH_SEARCH_M || straight_and_level(g, &w.path, &w.cum)) {
-            return Some(finish(g, w.path, at));
+        // The finish line goes in the middle of a straight, so the road carries on under the half past it.
+        if at >= target_m + LINE_RUN_M - LINE_HALF_M && straight_and_level(g, &w.path, &w.cum) {
+            let line = w.cum.iter().rposition(|&c| c <= at - LINE_HALF_M)?;
+            w.path.truncate(line + 1);
+            return Some(finish(g, w.path, w.cum[line]));
+        }
+        if at >= target_m + FINISH_SEARCH_M {
+            w.pop();
+            continue;
         }
         let from = Some(here);
         frames.push(order(next, from, rng, false));
@@ -174,42 +183,39 @@ pub fn build(g: &Graph, start: usize, heading: Option<V>, target_m: f32, clear_m
     None
 }
 
-/// Whether the stage's first `FINISH_RUN_M` run straight and level away from a sample that is no junction, so a start line sits flat there.
-pub fn starts_straight(g: &Graph, s: &Stage) -> bool {
-    if s.ids.first().is_none_or(|&i| g.adj[i].len() > 2) {
-        return false;
-    }
+/// The route with its start line moved to the middle of the straight, level road it sets off along, so there is road
+/// under the whole line. `None` when it doesn't set off along one, or the line would sit on a junction.
+pub fn start_on_straight(g: &Graph, s: Stage) -> Option<Stage> {
     let mut cum = vec![0.0];
-    let mut path = vec![s.ids[0]];
     for w in s.ids.windows(2) {
-        if *cum.last().unwrap() > FINISH_RUN_M {
+        if *cum.last()? >= LINE_RUN_M {
             break;
         }
-        cum.push(cum.last().unwrap() + dist(g.pos[w[0]], g.pos[w[1]]));
-        path.push(w[1]);
+        cum.push(cum.last()? + dist(g.pos[w[0]], g.pos[w[1]]));
     }
-    path.reverse();
-    let end = *cum.last().unwrap();
-    let cum: Vec<f32> = cum.iter().rev().map(|c| end - c).collect();
-    straight_and_level(g, &path, &cum)
+    if !straight_and_level(g, &s.ids[..cum.len()], &cum) {
+        return None;
+    }
+    let line = cum.iter().position(|&c| c >= LINE_HALF_M)?;
+    (g.adj[s.ids[line]].len() <= 2).then(|| finish(g, s.ids[line..].to_vec(), s.length_m - cum[line]))
 }
 
-/// Whether the last `FINISH_RUN_M` of the path run straight (no sample strays `FINISH_BEND_M` from the chord) and level (none sits `FINISH_RISE_M` off it, and the ends differ by no more).
+/// Whether the last `LINE_RUN_M` of the path run straight (no sample strays `LINE_BEND_M` from the chord) and level (none sits `LINE_RISE_M` off it, and the ends differ by no more).
 fn straight_and_level(g: &Graph, path: &[usize], cum: &[f32]) -> bool {
     let end = *cum.last().unwrap_or(&0.0);
-    let Some(from) = cum.iter().rposition(|&c| c <= end - FINISH_RUN_M) else { return false };
+    let Some(from) = cum.iter().rposition(|&c| c <= end - LINE_RUN_M) else { return false };
     let (a, b) = (g.pos[path[from]], g.pos[*path.last().unwrap()]);
     let h = |i: usize| g.height.get(path[i]).copied().unwrap_or(0.0);
     let (ha, hb) = (h(from), h(path.len() - 1));
     let len = dist(a, b).max(1e-3);
-    if (hb - ha).abs() > FINISH_RISE_M {
+    if (hb - ha).abs() > LINE_RISE_M {
         return false;
     }
     (from..path.len()).all(|i| {
         let p = g.pos[path[i]];
         let side = ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])).abs() / len;
         let t = (cum[i] - cum[from]) / (end - cum[from]).max(1e-3);
-        side < FINISH_BEND_M && (h(i) - (ha + (hb - ha) * t)).abs() < FINISH_RISE_M
+        side < LINE_BEND_M && (h(i) - (ha + (hb - ha) * t)).abs() < LINE_RISE_M
     })
 }
 
@@ -419,20 +425,22 @@ mod tests {
     }
 
     #[test]
-    fn a_start_counts_as_straight_only_off_junctions_on_a_flat_straight() {
+    fn the_start_line_moves_into_a_flat_straight_off_junctions_with_road_behind_it() {
         let line = |pts: Vec<V>| {
             let adj: Vec<Vec<usize>> = (0..pts.len()).map(|i| [i.checked_sub(1), (i + 1 < pts.len()).then_some(i + 1)].into_iter().flatten().collect()).collect();
             (pts, adj)
         };
-        let stage = |n: usize| Stage { ids: (0..n).collect(), length_m: 0.0, line: vec![], exits: vec![] };
-        let (pos, adj) = line((0..40).map(|i| [i as f32 * 2.0, 0.0]).collect());
-        assert!(starts_straight(&Graph { pos: &pos, adj: &adj, height: &[] }, &stage(40)));
+        let stage = |pos: &[V]| Stage { ids: (0..pos.len()).collect(), length_m: 78.0, line: pos.to_vec(), exits: vec![] };
+        let straight: Vec<V> = (0..40).map(|i| [i as f32 * 2.0, 0.0]).collect();
+        let (pos, adj) = line(straight.clone());
+        let moved = start_on_straight(&Graph { pos: &pos, adj: &adj, height: &[] }, stage(&pos)).expect("a straight");
+        assert!(moved.line[0][0] >= LINE_HALF_M && moved.length_m < 78.0);
         let rising: Vec<f32> = (0..40).map(|i| i as f32 * 0.2).collect();
-        assert!(!starts_straight(&Graph { pos: &pos, adj: &adj, height: &rising }, &stage(40)));
-        let (pos, adj) = line((0..40).map(|i| { let a = i as f32 * 0.05; [a.sin() * 40.0, a.cos() * 40.0] }).collect());
-        assert!(!starts_straight(&Graph { pos: &pos, adj: &adj, height: &[] }, &stage(40)));
-        let (pos, mut adj) = line((0..40).map(|i| [i as f32 * 2.0, 0.0]).collect());
-        adj[0].extend([38, 39]);
-        assert!(!starts_straight(&Graph { pos: &pos, adj: &adj, height: &[] }, &stage(40)), "a junction");
+        assert!(start_on_straight(&Graph { pos: &pos, adj: &adj, height: &rising }, stage(&pos)).is_none());
+        let (bent, adj) = line((0..40).map(|i| { let a = i as f32 * 0.05; [a.sin() * 40.0, a.cos() * 40.0] }).collect());
+        assert!(start_on_straight(&Graph { pos: &bent, adj: &adj, height: &[] }, stage(&bent)).is_none());
+        let (pos, mut adj) = line(straight);
+        adj[moved.ids[0]].push(39);
+        assert!(start_on_straight(&Graph { pos: &pos, adj: &adj, height: &[] }, stage(&pos)).is_none(), "a junction");
     }
 }

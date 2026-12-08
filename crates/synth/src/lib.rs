@@ -429,9 +429,10 @@ impl Synth {
                     * self.supercharger_whine_gain
                     * TURBO_TONE_LEVEL;
             }
+            let mut gear = 0.0;
             if gear_level != 0.0 {
                 self.gear_phase = fposmod(self.gear_phase + gear_hz * dt, 1.0);
-                voice += self.read_whistle(self.gear_phase) * (0.5 + 0.5 * self.sm_throttle) * gear_level;
+                gear = self.read_whistle(self.gear_phase) * (0.5 + 0.5 * self.sm_throttle) * gear_level;
             }
             self.bov_env *= self.bov_decay;
             let mut bov_lfo = 1.0;
@@ -480,7 +481,9 @@ impl Synth {
             let blocked = combined - self.dc_x_prev + DC_BLOCK_R * self.dc_y_prev;
             self.dc_x_prev = combined;
             self.dc_y_prev = blocked;
-            sample = clampf(self.soft_clip(blocked) * self.engine_master_gain, -1.0, 1.0);
+            // The gear whine joins after the saturator, at the gain a quiet signal gets from it, so the engine can't distort it.
+            let whine = gear * env * self.soft_clip_drive * (PI * 0.5) * self.soft_clip_post_gain;
+            sample = clampf((self.soft_clip(blocked) + whine) * self.engine_master_gain, -1.0, 1.0);
             *out = [sample as f32; 2];
         }
     }

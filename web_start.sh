@@ -31,6 +31,8 @@ if [ "$BUILD" = 1 ]; then
   tools/wasm_bindgen.sh
   tools/build_viewer_web.sh
   tools/build_labs.sh
+  # The car meshes the aero lab shows.
+  cargo run --release -q -p app --example lab_cars
 fi
 [ -f "$OUT/viewer.js" ] || { echo "no $OUT/viewer.js; run without --no-build" >&2; exit 1; }
 

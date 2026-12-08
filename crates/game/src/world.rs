@@ -1,5 +1,6 @@
 //! The level's static solid scenery as physics bodies: buildings, shops, log piles and the wall round the map's edge.
 use level::Bake;
+use models::start_lines;
 use physics::statics::{self, StaticBody};
 use serde_json::Value;
 
@@ -15,7 +16,7 @@ pub fn scenery(bake: &Bake, level: &Value, buildings_bin: &[u8]) -> Result<Vec<S
                 let bx: Vec<f32> = h["box"].as_array().ok_or("shop has no box")?.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect();
                 out.push(statics::shop(f("x")?, f("z")?, f("yaw")?, [bx[0], bx[1], bx[2], bx[3], bx[4]], &height));
             }
-            "start_line" | "plot" => {} // a start line is placed per rally by `place_start_line`; crops have no collider
+            "plot" => {} // crops have no collider
             "farm" => {
                 for foot in assets::buildings::footprints(h) {
                     out.push(statics::building(foot.x, foot.z, foot.rot, foot.l, foot.w, foot.h as f32, &height));
@@ -29,18 +30,6 @@ pub fn scenery(bake: &Bake, level: &Value, buildings_bin: &[u8]) -> Result<Vec<S
     }
     out.extend(crate::log_piles::bodies(bake, level));
     out.push(statics::edge_wall(bake.raw.size as f32));
-    Ok(out)
-}
-
-/// The collider of each baked start-line variant by seed, at the line's own origin. Not part of `scenery`: only the active rally's line is solid, so the rally code places one with `place_start_line`.
-pub fn start_line_shapes(buildings_bin: &[u8]) -> Result<Vec<(i64, physics::Shape)>, String> {
-    let mut out = Vec::new();
-    for b in assets::buildings::parse_bin(buildings_bin)? {
-        if b.head["kind"].as_str() == Some("start_line") {
-            let seed = b.head["seed"].as_i64().ok_or("start line has no seed")?;
-            out.extend(physics::Shape::triangle_mesh(&statics::start_line_faces(&b.p)).map(|s| (seed, s)));
-        }
-    }
     Ok(out)
 }
 
@@ -83,15 +72,27 @@ pub struct LinePose {
     pub yaw: f64,
 }
 
-/// The sign text of each baked start-line variant by seed: the entry's `texts` list.
-pub fn start_line_texts(buildings_bin: &[u8]) -> Result<Vec<(i64, Value)>, String> {
-    let mut out = Vec::new();
-    for b in assets::buildings::parse_bin(buildings_bin)? {
-        if b.head["kind"].as_str() == Some("start_line") {
-            out.push((b.head["seed"].as_i64().ok_or("start line has no seed")?, b.head["texts"].clone()));
-        }
-    }
-    Ok(out)
+/// The start line standing at `pose`, each of its objects set on the ground under it; `height` is the world's ground.
+pub fn dress_line(pose: &LinePose, height: &dyn Fn(f64, f64) -> f64) -> start_lines::StartLine {
+    let o = start_lines::Options { width: start_lines::WIDTH, len: start_lines::LEN, ..Default::default() };
+    start_lines::build_on(pose.seed as u32, &o, &line_ground(pose, height))
+}
+
+/// The ground under a point of the line at `pose`, in the line's own space.
+pub fn line_ground<'a>(pose: &'a LinePose, height: &'a dyn Fn(f64, f64) -> f64) -> impl Fn(f64, f64) -> f64 + 'a {
+    let (s, c) = pose.yaw.sin_cos();
+    move |x, z| height(pose.x + c * x + s * z, pose.z - s * x + c * z) - pose.y
+}
+
+/// The sign text of the line at `pose`, in world space.
+pub fn line_signs(pose: &LinePose, height: &dyn Fn(f64, f64) -> f64) -> Vec<crate::world_systems::rallies::Label> {
+    let texts: Vec<Value> = dress_line(pose, height).texts.iter().map(|t| serde_json::json!({ "text": t.text, "color": t.color, "p": t.p, "q": t.q, "w": t.w, "h": t.h })).collect();
+    crate::world_systems::rallies::line_labels(&Value::Array(texts), pose.x, pose.y, pose.z, pose.yaw)
+}
+
+/// The seeds of the start-line variants there are to draw from.
+pub fn line_seeds() -> Vec<i64> {
+    start_lines::SEEDS.iter().map(|&s| s as i64).collect()
 }
 
 /// Every shop's sign text in world space, standing on the ground at the shop's origin like `LevelBuildings._shop`'s `Label3D`s.
@@ -118,15 +119,14 @@ impl crate::Game {
     pub fn show_rally(&mut self) {
         let name = self.trace_state.rally.clone();
         let Some(level) = self.level.as_ref() else { return };
-        let seeds: Vec<i64> = level.lines.iter().map(|l| l.0).collect();
-        let lines = rally_lines(&level.json, &name, &seeds);
+        let lines = rally_lines(&level.json, &name, &line_seeds());
         let crowd = self.show_lines(&lines);
         if let Some(s) = self.spectators.as_mut() {
             s.set_extra(crowd, &mut self.world);
         }
     }
 
-    /// Stands the baked start-line variants `(seed, x, z, yaw)` in the world, solid and drawn, in place of any shown before; returns the crowds that line them.
+    /// Stands start lines `(seed, x, z, yaw)` in the world, solid and drawn, in place of any shown before; returns the crowds that line them.
     pub fn show_lines(&mut self, lines: &[(i64, f64, f64, f64)]) -> Vec<crate::spectators::GroupDef> {
         let Some(level) = self.level.as_mut() else { return Vec::new() };
         for id in level.line_bodies.drain(..) {
@@ -138,12 +138,16 @@ impl crate::Game {
         for &(seed, x, z, yaw) in lines {
             crowd.extend(crate::world_systems::rallies::crowd_defs(x, z, yaw));
             let y = terrain.as_ref().map_or(0.0, |t| t.bake.height(x, z));
-            level.active.push(LinePose { seed, x, y, z, yaw });
-            if let Some((_, shape)) = level.lines.iter().find(|l| l.0 == seed) {
-                if terrain.is_some() {
-                    level.line_bodies.push(place_start_line(&mut self.world, shape, x, y, z, yaw));
+            let pose = LinePose { seed, x, y, z, yaw };
+            if let Some(t) = terrain.as_ref() {
+                let height = |x: f64, z: f64| t.bake.height(x, z);
+                let ground = line_ground(&pose, &height);
+                let faces = statics::start_line_faces(&dress_line(&pose, &height).mesh.pos, &|x, z| ground(x as f64, z as f64) as f32);
+                if let Some(shape) = physics::Shape::triangle_mesh(&faces) {
+                    level.line_bodies.push(place_start_line(&mut self.world, &shape, x, y, z, yaw));
                 }
             }
+            level.active.push(pose);
         }
         crowd
     }

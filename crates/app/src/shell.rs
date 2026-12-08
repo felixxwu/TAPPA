@@ -11,7 +11,6 @@ use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::menus::{caret_visible, Effect, Menus};
 use game::shell::orbit::{IdleOrbit, Orbit};
 use game::shell::photo::{pad_move, PhotoCamera, PhotoParams, STICK_DEADZONE};
-use game::world_systems::rallies;
 use game::Game;
 use gdcompat::Vec3;
 use platform::input::{Button, DeviceEvent, PadAxis, PadButton, TouchKind};
@@ -1120,8 +1119,8 @@ impl Shell {
         let nearest = level.active.iter().map(|p| (p.x - car.x as f64).hypot(p.z - car.z as f64)).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i);
         let mut labels = Vec::new();
         for (i, pose) in level.active.iter().enumerate() {
-            let Some((_, texts)) = level.line_texts.iter().find(|t| t.0 == pose.seed) else { continue };
-            let mut lines = rallies::line_labels(texts, pose.x, pose.y, pose.z, pose.yaw);
+            let Some(terrain) = game.streamer.as_ref().map(|s| &s.terrain) else { continue };
+            let mut lines = game::world::line_signs(pose, &|x, z| terrain.bake.height(x, z));
             // The start clock beside the car counts down with the on-screen countdown.
             if let (Some(n), Some(true)) = (countdown, nearest.map(|j| j == i)) {
                 for l in lines.iter_mut().filter(|l| l.text == models::start_lines::START_CLOCK_TEXT) {

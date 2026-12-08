@@ -5,7 +5,6 @@ use game::replay::Recording;
 use game::{Game, LevelFiles, Spawn, TickInput};
 use level::Bake;
 use serde_json::Value;
-use std::collections::HashSet;
 
 fn read(p: &str) -> Option<Vec<u8>> {
     std::fs::read(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).ok()
@@ -30,19 +29,14 @@ fn len(level: &Value, key: &str) -> usize {
 }
 
 #[test]
-fn the_baked_buildings_shops_and_start_lines_match_the_level_data() {
+fn the_baked_buildings_and_shops_match_the_level_data() {
     let Some(f) = files() else { return };
     let level: Value = serde_json::from_slice(&f.level).unwrap();
     let list = assets::buildings::parse_bin(&f.buildings).unwrap();
     assert_eq!(kind_count(&list, ""), len(&level, "buildings"), "one baked box per building");
     assert_eq!(kind_count(&list, "farm"), len(&level, "farms"), "one baked mesh per farm");
     assert_eq!(kind_count(&list, "shop"), len(&level, "shops"), "one baked shop per shop");
-    let lines = kind_count(&list, "start_line");
-    assert!(lines > 0, "rallies need at least one start-line variant");
-    let seeds: Vec<i64> = list.iter().filter(|b| b.head["kind"] == "start_line").map(|b| b.head["seed"].as_i64().unwrap()).collect();
-    assert_eq!(seeds.iter().collect::<HashSet<_>>().len(), lines, "start-line seeds are distinct");
-    assert_eq!(game::world::start_line_texts(&f.buildings).unwrap().len(), lines);
-    assert_eq!(game::world::start_line_shapes(&f.buildings).unwrap().len(), lines, "every variant has a collider");
+    let seeds = game::world::line_seeds();
     for r in level["rallies"].as_array().unwrap() {
         let name = r["name"].as_str().unwrap();
         assert_eq!(game::world::rally_lines(&level, name, &seeds).len(), 2, "{name} stands a start and a finish line");

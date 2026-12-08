@@ -45,6 +45,19 @@ fn make_sponsor(name: &str, r: &mut Rng) -> Sponsor {
     Sponsor { name: name.into(), bg: bg.into(), fg: fg.into(), ac: ac.into(), font: font.into(), emblem: emblem.into(), back: back.into(), tag: tag.into(), caps }
 }
 
+/// The ground's height at (x, z), relative to the road under the middle of the line.
+type Ground<'a> = &'a dyn Fn(f64, f64) -> f64;
+
+/// The ground under point (x, z) of the object placed by `m`.
+fn under(h: Ground, m: &M4, x: f64, z: f64) -> f64 {
+    h(m[0] * x + m[8] * z + m[12], m[2] * x + m[10] * z + m[14])
+}
+
+/// The highest ground under `feet`: the level an object with several feet stands at, so none of it is buried.
+fn highest(h: Ground, m: &M4, feet: &[(f64, f64)]) -> f64 {
+    feet.iter().map(|f| under(h, m, f.0, f.1)).fold(f64::MIN, f64::max)
+}
+
 /// A sign face: a flat colour, with the text (and its colour) the game draws on it.
 struct Face<'a> {
     flat: &'a str,
@@ -79,12 +92,18 @@ enum Ad<'a> {
 }
 
 /// A pop-up gazebo whose open front (+z) faces the road, with a sponsor name on the front valance.
-fn gazebo(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, r: &mut Rng, col: &str, ad: Ad, size: f64) {
-    let t = group(g, x, 0.0, z, ry);
+fn gazebo(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, r: &mut Rng, col: &str, ad: Ad, size: f64) {
     let (h, hs) = (2.1, size / 2.0);
+    let leg = hs - 0.05;
+    let flat = group(g, x, 0.0, z, ry);
+    let base = highest(ground, &flat, &[(-leg, -leg), (-leg, leg), (leg, -leg), (leg, leg), (0.0, 0.0)]);
+    let t = group(g, x, base, z, ry);
+    // Legs reach down from the level canopy to the ground under each.
+    let foot = |lx: f64, lz: f64| under(ground, &flat, lx, lz) - base;
     for sx in [-1.0, 1.0] {
         for sz in [-1.0, 1.0] {
-            cy(s, &t, 0.03, h, sx * (hs - 0.05), h / 2.0, sz * (hs - 0.05), "#bbb", 5);
+            let y = foot(sx * leg, sz * leg);
+            cy(s, &t, 0.03, h - y, sx * leg, (h + y) / 2.0, sz * leg, "#bbb", 5);
         }
     }
     for sd in [-1.0, 1.0] {
@@ -93,7 +112,8 @@ fn gazebo(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, r: &mut Rng, col: &str
     }
     s.emit(&cylinder_geo(0.0, hs * 2f64.sqrt(), 0.8, 4), &mul(&t, &compose([0.0, h + 0.4, 0.0], [0.0, PI / 4.0, 0.0], 1.0)), &[col], None);
     if r.next() < 0.5 {
-        bx(s, &t, size, h, 0.02, 0.0, h / 2.0, -hs, &shade(col, 0.85));
+        let y = foot(-hs, -hs).min(foot(hs, -hs));
+        bx(s, &t, size, h - y, 0.02, 0.0, (h + y) / 2.0, -hs, &shade(col, 0.85));
     }
     match ad {
         Ad::Text(text) => {
@@ -106,54 +126,61 @@ fn gazebo(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, r: &mut Rng, col: &str
     if r.next() < 0.7 {
         bx(s, &t, 1.8, 0.05, 0.7, 0.0, 0.75, hs - 0.6, "#ddd");
         for sx in [-0.8, 0.8] {
-            bx(s, &t, 0.04, 0.73, 0.6, sx, 0.37, hs - 0.6, "#888");
+            let y = foot(sx, hs - 0.9).min(foot(sx, hs - 0.3));
+            bx(s, &t, 0.04, 0.73 - y, 0.6, sx, (0.73 + y) / 2.0, hs - 0.6, "#888");
         }
     }
 }
 
 /// The start-line arch spanning the road, with the event banner hung from it.
-fn arch(s: &mut Scene, g: &M4, kind: &str, span: f64, r: &mut Rng, text: &str, col: &str) {
+fn arch(s: &mut Scene, g: &M4, ground: Ground, kind: &str, span: f64, r: &mut Rng, text: &str, col: &str) {
     if kind == "none" {
         return;
     }
+    let ends = [-1.0, 1.0].map(|sd| under(ground, g, sd * span / 2.0, 0.0));
     if kind == "inflatable" {
         let rad = span / 2.0;
-        s.emit(&torus_geo(rad, 0.55, 8, 24, PI), &mul(g, &compose([0.0, 0.3, 0.0], [0.0; 3], 1.0)), &[col], None);
+        // Tilted so both ends of the tube sit on their own ground.
+        let mid = (ends[0] + ends[1]) / 2.0;
+        s.emit(&torus_geo(rad, 0.55, 8, 24, PI), &mul(g, &compose([0.0, 0.3 + mid, 0.0], [0.0, 0.0, (ends[1] - ends[0]).atan2(span)], 1.0)), &[col], None);
+        let g = &group(g, 0.0, mid, 0.0, 0.0);
         sign2(s, g, (span * 0.7).min(9.0), 1.0, &Face { flat: "#fff", text: Some((text, "#111")) }, 0.0, rad * 0.82, 0.0, 0.0);
         return;
     }
     let h = 4.6 + r.next() * 0.8;
     let (q, c) = (0.15, "#c8ccd0");
-    for sd in [-1.0, 1.0] {
+    let top = h + ends[0].max(ends[1]);
+    for (sd, y0) in [(-1.0, ends[0]), (1.0, ends[1])] {
         for dx in [-q, q] {
             for dz in [-q, q] {
-                cy(s, g, 0.03, h, sd * span / 2.0 + dx, h / 2.0, dz, c, 5);
+                cy(s, g, 0.03, top - y0, sd * span / 2.0 + dx, (top + y0) / 2.0, dz, c, 5);
             }
         }
-        let mut y = 0.3;
-        while y < h {
+        // At most as many rungs as on the longest post of a flat line, so the vertex count has a ceiling.
+        for i in 0..(h / 0.5) as usize {
+            let y = y0 + 0.3 + i as f64 * (top - y0) / h * 0.5;
             bx(s, g, 2.0 * q, 0.03, 0.03, sd * span / 2.0, y, q, c);
             bx(s, g, 2.0 * q, 0.03, 0.03, sd * span / 2.0, y, -q, c);
-            y += 0.5;
         }
-        bx(s, g, 0.6, 0.06, 0.6, sd * span / 2.0, 0.03, 0.0, "#555");
+        bx(s, g, 0.6, 0.06, 0.6, sd * span / 2.0, y0 + 0.03, 0.0, "#555");
     }
     for dy in [-q, q] {
         for dz in [-q, q] {
-            bx(s, g, span + 2.0 * q, 0.06, 0.06, 0.0, h + dy, dz, c);
+            bx(s, g, span + 2.0 * q, 0.06, 0.06, 0.0, top + dy, dz, c);
         }
     }
     let mut x = -span / 2.0;
     while x < span / 2.0 {
-        bx(s, g, 0.03, 2.0 * q, 0.03, x, h, q, c);
-        bx(s, g, 0.03, 2.0 * q, 0.03, x, h, -q, c);
+        bx(s, g, 0.03, 2.0 * q, 0.03, x, top, q, c);
+        bx(s, g, 0.03, 2.0 * q, 0.03, x, top, -q, c);
         x += 0.5;
     }
-    sign2(s, g, span * 0.8, 1.1, &Face { flat: col, text: Some((text, "#fff")) }, 0.0, h - 0.85, 0.0, 0.0);
+    sign2(s, g, span * 0.8, 1.1, &Face { flat: col, text: Some((text, "#fff")) }, 0.0, top - 0.85, 0.0, 0.0);
 }
 
 /// A post-mounted square board; time-control boards are plain colour, others carry text.
-fn board(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, f: &Face, size: f64) {
+fn board(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, f: &Face, size: f64) {
+    let g = &group(g, 0.0, under(ground, g, x, z), 0.0, 0.0);
     let h = 1.6;
     cy(s, g, 0.04, h, x, h / 2.0, z, "#444", 6);
     s.bxr(g, (size + 0.04, size + 0.04, 0.03), (x, h + size / 2.0 - 0.1, z - 0.02 * ry.cos()), "#222", [0.0, ry, 0.0]);
@@ -164,9 +191,12 @@ fn board(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, f: &Face, size: f64) {
 /// What the start clock's face says when baked; the game swaps it for the countdown while one runs.
 pub const START_CLOCK_TEXT: &str = "00:30";
 
-fn start_clock(s: &mut Scene, g: &M4, x: f64, z: f64) {
-    for dx in [-0.35, 0.35] {
-        cy(s, g, 0.04, 1.6, x + dx, 0.8, z, "#333", 6);
+fn start_clock(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64) {
+    let base = highest(ground, g, &[(x - 0.35, z), (x + 0.35, z)]);
+    let feet = [-0.35, 0.35].map(|dx| (dx, under(ground, g, x + dx, z) - base));
+    let g = &group(g, 0.0, base, 0.0, 0.0);
+    for (dx, y) in feet {
+        cy(s, g, 0.04, 1.6 - y, x + dx, (1.6 + y) / 2.0, z, "#333", 6);
     }
     bx(s, g, 1.3, 0.7, 0.2, x, 1.9, z, "#111");
     plane(s, g, 1.2, 0.5, &Face { flat: "#111", text: Some((START_CLOCK_TEXT, "#ff3020")) }, x, 1.9, z + 0.105, 0.0);
@@ -176,14 +206,15 @@ fn start_clock(s: &mut Scene, g: &M4, x: f64, z: f64) {
     bx(s, g, 1.4, 0.3, 0.15, x, 2.45, z, "#222");
 }
 
-fn cone(s: &mut Scene, g: &M4, x: f64, z: f64) {
+fn cone(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64) {
+    let g = &group(g, 0.0, under(ground, g, x, z), 0.0, 0.0);
     s.emit(&cylinder_geo(0.0, 0.18, 0.7, 8), &mul(g, &compose([x, 0.35, z], [0.0; 3], 1.0)), &["#ee6a12"], None);
     cy(s, g, 0.11, 0.1, x, 0.4, z, "#eee", 8);
 }
 
 /// A feather flag: pole plus a tall banner curving off it.
-fn flag(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, col: &str) {
-    let t = group(g, x, 0.0, z, ry);
+fn flag(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, col: &str) {
+    let t = group(g, x, under(ground, g, x, z), z, ry);
     cy(s, &t, 0.025, 3.4, 0.0, 1.7, 0.0, "#ccc", 5);
     let mut o = Outline::default();
     o.line_to(0.0, 0.6);
@@ -194,30 +225,44 @@ fn flag(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, col: &str) {
 }
 
 /// Red and white tape strung between stakes along the crowd line, from z0 to z1 at x.
-fn tape(s: &mut Scene, g: &M4, x: f64, z0: f64, z1: f64) {
+fn tape(s: &mut Scene, g: &M4, ground: Ground, x: f64, z0: f64, z1: f64) {
     let n = (1.0f64).max(js_round((z1 - z0) / 3.0)) as usize;
     let step = (z1 - z0) / n as f64;
+    let stake = |i: usize| under(ground, g, x, z0 + i as f64 * step);
     for i in 0..=n {
-        cy(s, g, 0.025, 1.0, x, 0.5, z0 + i as f64 * step, "#ddd", 5);
+        cy(s, g, 0.025, 1.0, x, 0.5 + stake(i), z0 + i as f64 * step, "#ddd", 5);
     }
     for i in 0..n * 3 {
-        bx(s, g, 0.01, 0.06, step / 3.0, x, 0.92, z0 + (i as f64 + 0.5) * step / 3.0, if i % 2 == 1 { "#eee" } else { "#d02020" });
+        // The tape runs straight from stake to stake.
+        let (a, b) = (stake(i / 3), stake(i / 3 + 1));
+        let y = 0.92 + a + (b - a) * ((i % 3) as f64 + 0.5) / 3.0;
+        let long = (step / 3.0).hypot((b - a) / 3.0);
+        s.bxr(g, (0.01, 0.06, long), (x, y, z0 + (i as f64 + 0.5) * step / 3.0), if i % 2 == 1 { "#eee" } else { "#d02020" }, [-(b - a).atan2(step), 0.0, 0.0]);
     }
 }
 
 /// A wire-mesh site fence panel with a sponsor banner on its face.
-fn banner(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, ad: &Sponsor) {
-    let t = group(g, x, 0.0, z, ry);
+fn banner(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, ad: &Sponsor) {
+    let flat = group(g, x, 0.0, z, ry);
+    let base = highest(ground, &flat, &[(-1.15, 0.0), (1.15, 0.0)]);
+    let t = group(g, x, base, z, ry);
     for sx in [-1.15, 1.15] {
-        bx(s, &t, 0.05, 2.0, 0.05, sx, 1.0, 0.0, "#999");
-        bx(s, &t, 0.5, 0.12, 0.25, sx, 0.06, 0.0, "#333");
+        let y = under(ground, &flat, sx, 0.0) - base;
+        bx(s, &t, 0.05, 2.0 - y, 0.05, sx, (2.0 + y) / 2.0, 0.0, "#999");
+        bx(s, &t, 0.5, 0.12, 0.25, sx, y + 0.06, 0.0, "#333");
     }
     bx(s, &t, 2.3, 0.05, 0.05, 0.0, 1.97, 0.0, "#999");
     plane(s, &t, 2.2, 0.8, &Face { flat: &ad.bg, text: Some((&ad.name, &ad.fg)) }, 0.0, 1.3, 0.03, 0.0);
 }
 
-fn portaloo(s: &mut Scene, g: &M4, x: f64, z: f64, ry: f64, col: &str) {
-    let t = group(g, x, 0.0, z, ry);
+fn portaloo(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, col: &str) {
+    let flat = group(g, x, 0.0, z, ry);
+    let corners = [(-0.55, -0.55), (-0.55, 0.55), (0.55, -0.55), (0.55, 0.55)];
+    let base = highest(ground, &flat, &corners);
+    let low = corners.iter().map(|c| under(ground, &flat, c.0, c.1)).fold(base, f64::min);
+    let t = group(g, x, base, z, ry);
+    // Blocks under the low side.
+    bx(s, &t, 1.0, base - low, 1.0, 0.0, (low - base) / 2.0, 0.0, "#555");
     bx(s, &t, 1.1, 2.2, 1.1, 0.0, 1.1, 0.0, col);
     bx(s, &t, 1.2, 0.1, 1.2, 0.0, 2.25, 0.0, &shade(col, 0.8));
     bx(s, &t, 0.8, 1.9, 0.02, 0.0, 1.0, 0.56, &shade(col, 0.9));
@@ -245,8 +290,13 @@ pub struct StartLine {
     pub outer: f64,
 }
 
-/// One start line at the origin, cars leaving towards -z.
+/// One start line at the origin on flat ground, cars leaving towards -z.
 pub fn build(seed: u32, o: &Options) -> StartLine {
+    build_on(seed, o, &|_, _| 0.0)
+}
+
+/// `build` with every object set on the ground under it.
+pub fn build_on(seed: u32, o: &Options, ground: Ground) -> StartLine {
     let event = if o.event.is_empty() { (*pick(&mut Rng::new(seed.wrapping_add(7)), &EVENTS)).to_uppercase() } else { o.event.to_uppercase() };
     let mut r = Rng::new(seed);
     let mut s = Scene::default();
@@ -263,24 +313,26 @@ pub fn build(seed: u32, o: &Options) -> StartLine {
     let cs = if r.next() < 0.5 { -1.0 } else { 1.0 };
     let (ctl_lo, ctl_hi) = (-4.0, 12.0);
 
-    arch(&mut s, &g, &arch_kind, w + 1.6, &mut r, &event, brand);
+    arch(&mut s, &g, ground, &arch_kind, w + 1.6, &mut r, &event, brand);
     for sd in [-1.0, 1.0] {
-        s.bxr(&g, (1.2, 0.5, 0.48), (sd * (edge + 1.3), 0.25, 0.75), "#c8a858", [0.0, PI / 2.0, 0.0]);
-        s.bxr(&g, (1.2, 0.5, 0.48), (sd * (edge + 1.3), 0.25, -0.75), "#c8a858", [0.0, PI / 2.0, 0.0]);
-        s.bxr(&g, (1.2, 0.5, 0.48), (sd * (edge + 1.3), 0.75, 0.0), "#c8a858", [0.0, PI / 2.0, 0.0]);
+        let x = sd * (edge + 1.3);
+        let (a, b) = (ground(x, 0.75), ground(x, -0.75));
+        for (y, z) in [(0.25 + a, 0.75), (0.25 + b, -0.75), (0.75 + a.max(b), 0.0)] {
+            s.bxr(&g, (1.2, 0.5, 0.48), (x, y, z), "#c8a858", [0.0, PI / 2.0, 0.0]);
+        }
     }
 
-    start_clock(&mut s, &g, cs * (edge + 0.9), 1.9);
-    gazebo(&mut s, &g, cs * (edge + 2.0), 5.0, -cs * PI / 2.0, &mut r, brand, Ad::Text("START CONTROL"), 3.0);
-    board(&mut s, &g, cs * (edge + 0.5), l * 0.35, 0.0, &Face { flat: "#f0c419", text: None }, 0.7);
+    start_clock(&mut s, &g, ground, cs * (edge + 0.9), 1.9);
+    gazebo(&mut s, &g, ground, cs * (edge + 2.0), 5.0, -cs * PI / 2.0, &mut r, brand, Ad::Text("START CONTROL"), 3.0);
+    board(&mut s, &g, ground, cs * (edge + 0.5), l * 0.35, 0.0, &Face { flat: "#f0c419", text: None }, 0.7);
     // Behind where the car waits, so it never hides the start clock from the driver.
-    board(&mut s, &g, cs * (edge + 0.5), 7.0, 0.0, &Face { flat: "#d02020", text: None }, 0.7);
-    board(&mut s, &g, cs * (edge + 0.5), -l * 0.3, 0.0, &Face { flat: "#d8ccb0", text: None }, 0.7);
+    board(&mut s, &g, ground, cs * (edge + 0.5), 7.0, 0.0, &Face { flat: "#d02020", text: None }, 0.7);
+    board(&mut s, &g, ground, cs * (edge + 0.5), -l * 0.3, 0.0, &Face { flat: "#d8ccb0", text: None }, 0.7);
     let ss = format!("SS{}", 1 + (r.next() * 9.0).floor() as i32);
-    board(&mut s, &g, -cs * (edge + 0.5), 6.0, 0.0, &Face { flat: "#fff", text: Some((&ss, "#111")) }, 0.8);
+    board(&mut s, &g, ground, -cs * (edge + 0.5), 6.0, 0.0, &Face { flat: "#fff", text: Some((&ss, "#111")) }, 0.8);
     let mut z = 1.5;
     while z < 9.0 {
-        cone(&mut s, &g, cs * (edge + 0.25), z);
+        cone(&mut s, &g, ground, cs * (edge + 0.25), z);
         z += 2.5;
     }
 
@@ -288,13 +340,13 @@ pub fn build(seed: u32, o: &Options) -> StartLine {
     let nb = (bz * 2.0 / 2.4f64).floor() as usize;
     for i in 0..nb {
         let ad = pick(&mut r, &ads);
-        banner(&mut s, &g, -cs * (edge + tape_off), -bz + 1.2 + i as f64 * 2.4, cs * PI / 2.0, ad);
+        banner(&mut s, &g, ground, -cs * (edge + tape_off), -bz + 1.2 + i as f64 * 2.4, cs * PI / 2.0, ad);
     }
     for sd in [-1.0, 1.0] {
         let x = sd * (edge + tape_off);
         let skip = if sd == cs { [ctl_lo, ctl_hi] } else { [-bz, bz] };
-        tape(&mut s, &g, x, -l / 2.0, skip[0]);
-        tape(&mut s, &g, x, skip[1], l / 2.0);
+        tape(&mut s, &g, ground, x, -l / 2.0, skip[0]);
+        tape(&mut s, &g, ground, x, skip[1], l / 2.0);
     }
     let mut i = 0.0;
     while i < 2.0 + r.next() * 3.0 {
@@ -302,7 +354,7 @@ pub fn build(seed: u32, o: &Options) -> StartLine {
         let fz = (r.next() - 0.3) * l * 0.4;
         let ry = r.next() * 6.0;
         let col = *pick(&mut r, &CANOPY);
-        flag(&mut s, &g, sd * (edge + tape_off - 0.3), fz, ry, col);
+        flag(&mut s, &g, ground, sd * (edge + tape_off - 0.3), fz, ry, col);
         i += 1.0;
     }
 
@@ -311,7 +363,7 @@ pub fn build(seed: u32, o: &Options) -> StartLine {
     let lc = *pick(&mut r, &["#2a5aa8", "#1f6a3a", "#2a8a9a"]);
     let n_loo = 2 + (r.next() * 3.0).floor() as usize;
     for i in 0..n_loo {
-        portaloo(&mut s, &g, ps * (back + 0.6), pz + i as f64 * 1.3, -ps * PI / 2.0, lc);
+        portaloo(&mut s, &g, ground, ps * (back + 0.6), pz + i as f64 * 1.3, -ps * PI / 2.0, lc);
     }
     let mut n_gaz = 0;
     let mut outer = back + 1.2;
@@ -333,7 +385,7 @@ pub fn build(seed: u32, o: &Options) -> StartLine {
                 let gx = sd * (back + size / 2.0 + r.next() * 0.3);
                 let col = *pick(&mut r, &CANOPY);
                 let ad = if r.next() < 0.7 { Ad::Sponsor(pick(&mut r, &ads)) } else { Ad::None };
-                gazebo(&mut s, &g, gx, z, -sd * PI / 2.0, &mut r, col, ad, size);
+                gazebo(&mut s, &g, ground, gx, z, -sd * PI / 2.0, &mut r, col, ad, size);
                 n_gaz += 1;
                 if big {
                     z += 1.0;
@@ -367,6 +419,20 @@ mod tests {
             assert!(b.mesh.tris() > 100);
             assert_eq!(b.ads.len(), 5);
             assert!(b.texts.iter().any(|t| t.text == b.event));
+        }
+    }
+
+    #[test]
+    fn everything_in_the_line_stands_on_the_ground_given() {
+        for seed in SEEDS {
+            let flat = build(seed, &opts()).mesh.pos;
+            let raised = build_on(seed, &opts(), &|_, _| 3.0).mesh.pos;
+            assert_eq!(flat.len(), raised.len());
+            for (a, b) in flat.chunks(3).zip(raised.chunks(3)) {
+                assert!((b[1] - a[1] - 3.0).abs() < 0.01, "left behind at {a:?}");
+            }
+            // A slope never adds vertices: the game reserves the flat line's room.
+            assert!(build_on(seed, &opts(), &|x, z| x * 0.6 + z * 0.1).mesh.pos.len() <= flat.len());
         }
     }
 

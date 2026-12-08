@@ -926,3 +926,23 @@ fn a_draft_offers_awd_only_to_a_car_without_it_and_only_once() {
         assert!(!g.run_pool(g.systems.run.as_ref().unwrap()).contains(&kit), "{car}");
     }
 }
+
+#[test]
+fn the_aero_kit_shows_on_a_car_that_has_an_aero_upgrade_and_never_on_an_opponent() {
+    let Some(mut g) = game() else { return };
+    let car = new_player(&mut g);
+    g.profile.money = i64::MAX / 4;
+    game::fitting::switch_to(&mut g, &car);
+    assert_eq!(game::fitting::drawn_car(&g), car);
+    g.profile.owned = game::fitting::with_part(&g.profile.owned, "downforce", 2);
+    assert_ne!(game::fitting::drawn_car(&g), car, "a downforce upgrade");
+    assert!(g.buy_part(&car, "aero"));
+    let kitted = game::fitting::model_key(&car, true);
+    assert_eq!(g.garage_model(&car), kitted);
+    g.run_menu_boot();
+    g.run_key("start");
+    let rallies = g.run_page().unwrap();
+    assert!(rallies.entries.iter().all(|e| !e.car.contains('+')), "opponents are stock");
+    g.run_key(&rallies.entries[rallies.selected].key);
+    assert!(g.run_page().unwrap().entries.iter().any(|e| e.car == kitted), "the owned car's card");
+}

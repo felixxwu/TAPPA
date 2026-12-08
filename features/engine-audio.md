@@ -387,7 +387,9 @@ elements, all independently gained and all opt-in via their config gains
   `engine_audio.gd`), louder on throttle, faded out below `GEAR_WHINE_FADE_MPS`.
   `engine_gear_whine_gain` is 0 on every car until the Quick shifter part
   (`BoostLibrary` "gearbox", `install_gear_whine`) writes `run_boost_gear_whine_gain`;
-  `EngineLibrary.apply` resets it per fielding.
+  `EngineLibrary.apply` resets it per fielding. In the Rust synth (`crates/synth/src/lib.rs`) this
+  whine alone joins AFTER the saturator, at the saturator's quiet-signal gain
+  (`drive * pi/2 * post_gain`) with the same envelope, so the engine never distorts it.
 
 The whistle and whine are summed onto the `voice` signal (after its own
 `_master_gain` is applied, so they carry their own independent gains rather

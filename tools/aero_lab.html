@@ -1,0 +1,259 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Aero Lab</title>
+<style>
+  body { margin: 0; display: flex; font: 13px system-ui, sans-serif; background: #1d2024; color: #ddd; height: 100vh; }
+  #side { width: 290px; padding: 12px; overflow-y: auto; box-sizing: border-box; flex-shrink: 0; }
+  h3 { margin: 16px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #9ab; }
+  label { display: grid; grid-template-columns: 82px 1fr 56px; gap: 6px; align-items: center; margin: 3px 0; }
+  label > select { grid-column: 2 / 4; }
+  input[type=number], select, button { background: #2a2e34; color: #eee; border: 1px solid #555; padding: 3px 6px; box-sizing: border-box; width: 100%; }
+  input[type=range] { width: 100%; }
+  button { cursor: pointer; } button:hover { background: #3a4048; }
+  .row { display: flex; gap: 6px; margin-top: 4px; }
+  #status { color: #fc6; min-height: 1.2em; margin-top: 8px; }
+  .hint { color: #889; font-size: 12px; line-height: 1.5; margin-top: 12px; }
+  #wrap { flex: 1; position: relative; min-width: 0; }
+  #wrap canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+</style>
+</head>
+<body>
+<div id="side">
+  <label>Car <select id="car"></select></label>
+  <div class="row"><button id="side_view">Side</button><button id="front_view">Front</button><button id="top_view">Top</button><button id="rear_view">Rear 3/4</button></div>
+  <div id="fields"></div>
+  <h3>File</h3>
+  <div class="row"><button id="save">Save</button><button id="download">Download</button></div>
+  <div class="row"><button id="revert">Revert this car</button><button id="copy">Copy kit to…</button></div>
+  <select id="copyTo" hidden></select>
+  <div id="status"></div>
+  <div class="hint">Drag the wing along the car, a strut in or out, the splitter up or down. Drag elsewhere to orbit, scroll to zoom.<br>
+  Choosing a preset replaces that piece's shape but keeps its place. Save writes <code>config/catalogue/aero_kits.json</code> (pick it once); unsaved edits are kept in the browser.</div>
+</div>
+<div id="wrap"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="../build/labs/labs.js"></script>
+<script>
+// Edits each car's aero kit with the car in view; the kit's geometry comes from the game's own builder (LABS.aero_kit).
+const $ = id => document.getElementById(id);
+const FILE = "../config/catalogue/aero_kits.json", DRAFT = "aero_lab_draft";
+
+// [key, label, min, max, step] per piece; z and y are where it sits, which presets don't change.
+const PIECES = {
+  surface: { title: "Wing surface", place: ["z"], fields: [["z", "Position", -0.5, 3.2, 0.01], ["span", "Width", 0, 2.4, 0.01], ["chord", "Chord", 0.05, 0.8, 0.005], ["angle", "Angle °", -20, 45, 0.5], ["taper", "Tip chord ×", 0.3, 1.5, 0.01], ["sweep", "Tip sweep", -0.3, 0.4, 0.005], ["arch", "Arch", -0.15, 0.2, 0.005], ["conform", "Sits on body"]] },
+  struts: { title: "Struts", place: [], fields: [["shape", "Shape", ["post", "swan", "blend", "none"]], ["height", "Height", 0, 0.8, 0.005], ["lean", "Angle °", -50, 50, 1], ["tilt", "Inward lean °", -20, 40, 1], ["spacing", "Spacing", 0.1, 2.2, 0.01], ["thickness", "Thickness", 0.005, 0.12, 0.005], ["depth", "Depth", 0.02, 0.5, 0.005], ["top_depth", "Top depth", 0.02, 0.5, 0.005], ["radius", "Corner radius", 0.02, 0.3, 0.005]] },
+  endcaps: { title: "End caps", place: [], fields: [["height", "Height", 0.02, 0.6, 0.005], ["length", "Length", 0.05, 0.9, 0.005], ["thickness", "Thickness", 0.004, 0.06, 0.002]] },
+  splitter: { title: "Front splitter", place: ["y"], fields: [["y", "Height", -0.7, 0.4, 0.005], ["angle", "Angle °", -20, 30, 0.5], ["width", "Width", 0, 2.3, 0.01], ["protrude", "Sticks out", -0.05, 0.4, 0.005], ["depth", "Depth back", 0.05, 0.6, 0.01], ["thickness", "Thickness", 0.005, 0.08, 0.002], ["corner", "Corner cut", 0, 0.3, 0.005], ["rods", "Rods"], ["rod_height", "Rod height", 0.05, 0.4, 0.005]] },
+};
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.setPixelRatio(devicePixelRatio);
+$("wrap").appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x6b7580);
+const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 100);
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x556655, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 0.5); sun.position.set(3, 6, -2); scene.add(sun);
+const grid = new THREE.GridHelper(12, 24, 0x445, 0x556); scene.add(grid);
+const carGroup = new THREE.Group(), kitGroup = new THREE.Group(); scene.add(carGroup, kitGroup);
+
+let cars = [], data = null, saved = null, car = null, body = null, handle = null;
+const textures = new THREE.TextureLoader();
+const kit = () => data.cars[car.id];
+const status = t => $("status").textContent = t;
+
+function loadCar(id) {
+  car = cars.find(c => c.id === id);
+  body = new Float32Array(car.body);
+  carGroup.clear();
+  let low = 0;
+  for (const p of car.parts) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(p.positions, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(p.uvs, 2));
+    g.computeVertexNormals();
+    g.computeBoundingBox();
+    low = Math.min(low, g.boundingBox.min.y);
+    const m = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, color: p.wheel ? 0x1c1c1e : new THREE.Color(...p.color.slice(0, 3)) });
+    if (p.image) { m.map = textures.load(p.image); m.map.flipY = false; m.map.encoding = THREE.sRGBEncoding; m.map.magFilter = THREE.NearestFilter; m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping; }
+    carGroup.add(new THREE.Mesh(g, m));
+  }
+  grid.position.y = low;
+  data.cars[car.id] ||= Object.fromEntries(Object.keys(PIECES).map(k => [k, fromPreset(k, Object.keys(data.presets[k])[0], {})]));
+  panel();
+  rebuild();
+}
+
+function rebuild() {
+  kitGroup.traverse(o => o.geometry?.dispose());
+  kitGroup.clear();
+  for (const piece of JSON.parse(LABS.aero_kit(body, JSON.stringify(kit())))) {
+    if (!piece.positions.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(piece.positions, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(piece.normals, 3));
+    // The kit's colours are screen colours, as the game draws them; three.js lights in linear, so convert.
+    const linear = c => c < 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    g.setAttribute("color", new THREE.Float32BufferAttribute(piece.colors.map(linear), 3));
+    const mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    mesh.userData.piece = piece.piece;
+    kitGroup.add(mesh);
+  }
+}
+
+function changed() {
+  localStorage.setItem(DRAFT, JSON.stringify(data.cars));
+  status("Unsaved changes.");
+  rebuild();
+}
+
+function fromPreset(piece, id, old) {
+  const { label, ...shape } = structuredClone(data.presets[piece][id]);
+  const next = { ...shape, preset: id };
+  for (const k of PIECES[piece].place) next[k] = old[k] ?? (k === "z" ? 1.6 : -0.25);
+  return next;
+}
+
+function element(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+
+function panel() {
+  const out = [];
+  for (const [piece, spec] of Object.entries(PIECES)) {
+    const v = kit()[piece];
+    const preset = element("select", {}, ...Object.entries(data.presets[piece]).map(([id, p]) => element("option", { value: id }, p.label)));
+    preset.value = v.preset;
+    preset.onchange = () => { kit()[piece] = fromPreset(piece, preset.value, v); panel(); changed(); };
+    out.push(element("h3", {}, spec.title), element("label", {}, "Preset", preset));
+    for (const [key, label, a, b, step] of spec.fields) {
+      if (Array.isArray(a)) {
+        const s = element("select", {}, ...a.map(o => element("option", { value: o }, o)));
+        s.value = v[key]; s.onchange = () => { v[key] = s.value; changed(); };
+        out.push(element("label", {}, label, s));
+      } else if (a === undefined) {
+        const c = element("input", { type: "checkbox", checked: !!v[key] });
+        c.onchange = () => { v[key] = c.checked; changed(); };
+        out.push(element("label", {}, label, c));
+      } else {
+        const range = element("input", { type: "range", min: a, max: b, step });
+        const num = element("input", { type: "number", step });
+        range.value = num.value = v[key] ?? { top_depth: v.depth, radius: 0.1 }[key] ?? 0;
+        range.dataset.key = num.dataset.key = `${piece}.${key}`;
+        range.oninput = () => { v[key] = +range.value; num.value = range.value; changed(); };
+        num.oninput = () => { if (num.value === "" || !isFinite(+num.value)) return; v[key] = +num.value; range.value = num.value; changed(); };
+        out.push(element("label", {}, label, range, num));
+      }
+    }
+    const tint = element("input", { type: "color", value: "#" + new THREE.Color(...(v.color || [0.08, 0.08, 0.08])).getHexString() });
+    tint.oninput = () => { const c = new THREE.Color(tint.value); v.color = [c.r, c.g, c.b].map(x => +x.toFixed(3)); changed(); };
+    out.push(element("label", {}, "Colour", tint));
+  }
+  $("fields").replaceChildren(...out);
+}
+
+function set(piece, key, value) {
+  const [, , min, max, step] = PIECES[piece].fields.find(f => f[0] === key);
+  const v = +(Math.round(Math.min(max, Math.max(min, value)) / step) * step).toFixed(4);
+  kit()[piece][key] = v;
+  for (const e of document.querySelectorAll(`[data-key="${piece}.${key}"]`)) e.value = v;
+}
+
+// Dragging a piece slides it on the plane that suits what it changes.
+const ray = new THREE.Raycaster();
+function aim(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera({ x: (e.clientX - r.left) / r.width * 2 - 1, y: 1 - (e.clientY - r.top) / r.height * 2 }, camera);
+}
+renderer.domElement.addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  aim(e);
+  const hit = ray.intersectObjects([...kitGroup.children, ...carGroup.children])[0];
+  const piece = hit?.object.userData.piece;
+  if (!piece) return;
+  // A plane facing the camera through the grabbed point.
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), hit.point);
+  handle = { piece, plane, from: hit.point.clone(), z: kit().surface.z, spacing: kit().struts.spacing, y: kit().splitter.y, span: kit().surface.span, side: Math.sign(hit.point.x) || 1 };
+  controls.enabled = false;
+});
+addEventListener("pointermove", e => {
+  if (!handle) return;
+  aim(e);
+  const at = ray.ray.intersectPlane(handle.plane, new THREE.Vector3());
+  if (!at) return;
+  const d = at.sub(handle.from);
+  if (handle.piece === "splitter") set("splitter", "y", handle.y + d.y);
+  else if (handle.piece === "struts" && Math.abs(d.x) > Math.abs(d.z)) {
+    if (kit().struts.shape === "blend") set("surface", "span", handle.span + 2 * d.x * handle.side);
+    else set("struts", "spacing", handle.spacing + 2 * d.x * handle.side);
+  }
+  else set("surface", "z", handle.z + d.z);
+  changed();
+});
+addEventListener("pointerup", () => { handle = null; controls.enabled = true; });
+
+function view(x, y, z) {
+  const t = new THREE.Vector3(0, 0.2, 0);
+  controls.target.copy(t); camera.position.set(x, y, z); controls.update();
+}
+$("side_view").onclick = () => view(-9, 0.5, 0);
+$("front_view").onclick = () => view(0, 0.8, -8);
+$("top_view").onclick = () => view(0, 10, 0.01);
+$("rear_view").onclick = () => view(-5, 2.5, 6);
+
+const file = () => JSON.stringify(data, null, 1) + "\n";
+$("download").onclick = () => element("a", { href: URL.createObjectURL(new Blob([file()], { type: "application/json" })), download: "aero_kits.json" }).click();
+let target = null;
+$("save").onclick = async () => {
+  if (!window.showSaveFilePicker) return $("download").onclick();
+  try {
+    target ||= await showSaveFilePicker({ suggestedName: "aero_kits.json" });
+    const w = await target.createWritable(); await w.write(file()); await w.close();
+    saved = structuredClone(data.cars); localStorage.removeItem(DRAFT); status("Saved.");
+  } catch (e) { if (e.name !== "AbortError") status("Save failed: " + e.message); }
+};
+$("revert").onclick = () => {
+  if (!saved[car.id]) return status("This car isn't in the file.");
+  data.cars[car.id] = structuredClone(saved[car.id]); panel(); changed(); status("Back to the file's kit.");
+};
+$("copy").onclick = () => {
+  const s = $("copyTo");
+  s.replaceChildren(element("option", { value: "" }, "choose a car"), ...cars.filter(c => c !== car).map(c => element("option", { value: c.id }, c.name)));
+  s.hidden = false;
+};
+$("copyTo").onchange = () => {
+  const to = data.cars[$("copyTo").value] ||= structuredClone(kit());
+  // The other car keeps its own mounting places.
+  for (const piece of Object.keys(PIECES)) to[piece] = { ...structuredClone(kit()[piece]), ...Object.fromEntries(PIECES[piece].place.map(k => [k, to[piece][k]])) };
+  $("copyTo").hidden = true; changed(); status("Copied.");
+};
+
+function resize() { const w = $("wrap").clientWidth, h = $("wrap").clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener("resize", resize);
+
+(async () => {
+  const read = async path => { const r = await fetch(path, { cache: "no-store" }); if (!r.ok) throw Error(path); return r.json(); };
+  try { [cars, data] = await Promise.all([read("../build/labs/cars.json"), read(FILE)]); }
+  catch (e) { return status("Couldn't load " + e.message + ". Open it from ./web_start.sh (localhost:8080/aero)."); }
+  saved = structuredClone(data.cars);
+  const draft = JSON.parse(localStorage.getItem(DRAFT) || "null");
+  if (draft) { Object.assign(data.cars, draft); status("Restored unsaved changes."); }
+  $("car").replaceChildren(...cars.map(c => element("option", { value: c.id }, c.name)));
+  $("car").onchange = () => loadCar($("car").value);
+  const wanted = new URLSearchParams(location.search).get("car");
+  if (cars.some(c => c.id === wanted)) $("car").value = wanted;
+  resize();
+  view(-5, 2.5, 6);
+  loadCar($("car").value);
+  renderer.setAnimationLoop(() => renderer.render(scene, camera));
+})();
+</script>
+</body>
+</html>

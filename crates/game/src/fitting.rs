@@ -333,6 +333,17 @@ pub fn car_id(game: &Game) -> String {
     game.config.get("level_car_id").and_then(C::as_str).unwrap_or("").to_string()
 }
 
+/// Which model to draw for car `id`: its id, marked `+aero` when it wears its aero kit.
+pub fn model_key(id: &str, aero: bool) -> String {
+    if aero { format!("{id}+aero") } else { id.to_string() }
+}
+
+/// The model of the car being driven: the kit shows with the bought part or any downforce upgrade.
+pub fn drawn_car(game: &Game) -> String {
+    let owned = &game.profile.owned;
+    model_key(&car_id(game), level_on(owned, "aero").is_some() || level_on(owned, "downforce").is_some_and(|l| l > 1))
+}
+
 /// Works the owned car's config out afresh and puts it on the driven car; false when the car isn't in the catalogue.
 pub fn apply(game: &mut Game) -> bool {
     let Some(f) = field(&game.catalogue, &game.authored, &game.config, &game.profile.owned) else { return false };

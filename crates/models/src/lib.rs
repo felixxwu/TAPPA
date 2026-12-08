@@ -1,5 +1,6 @@
 //! Seeded generators for the level's models (buildings, farms, shops, start lines, spectators, trees), shared by the bakes and the labs.
 
+pub mod aero;
 pub mod buildings;
 pub mod crops;
 pub mod farms;

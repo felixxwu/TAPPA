@@ -21,27 +21,29 @@ use roads::graph;
 /// Route clearances the game's defaults use (`run_route_clear_m`, `run_route_tail_m`).
 const CLEAR_M: f32 = 14.0;
 const TAIL_M: f32 = 80.0;
-const TRIES: usize = 60;
+const TRIES: usize = 400;
 
 #[wasm_bindgen]
 pub struct StageLab {
     ground: Ground,
     adj: Vec<Vec<usize>>,
     pos: Vec<[f32; 2]>,
+    height: Vec<f32>,
     route: Option<stage::Stage>,
 }
 
 #[wasm_bindgen]
 impl StageLab {
-    /// `json` is a level save; the ground is taken as flat (only the roads matter here).
+    /// `json` is a level save; its heights decide, as in the game, where a start or finish line can go.
     #[wasm_bindgen(constructor)]
     pub fn new(json: &str) -> StageLab {
         let d: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
         let size = d["size"].as_f64().unwrap_or(600.0);
-        let ground = Ground::build(Terrain::new(size, Vec::new()), &chains(&d), parse_patches(&d), parse_yards(&d));
+        let ground = Ground::build(Terrain::new(size, assets::level_json::decode_height(&d).unwrap_or_default()), &chains(&d), parse_patches(&d), parse_yards(&d));
         let adj = graph(&ground.roads);
-        let pos = ground.roads.sx.iter().zip(&ground.roads.sz).map(|(x, z)| [*x, *z]).collect();
-        StageLab { ground, adj, pos, route: None }
+        let pos: Vec<[f32; 2]> = ground.roads.sx.iter().zip(&ground.roads.sz).map(|(x, z)| [*x, *z]).collect();
+        let height = pos.iter().map(|p| ground.ground(p[0] as f64, p[1] as f64) as f32).collect();
+        StageLab { ground, adj, pos, height, route: None }
     }
 
     /// Every road sample, 3 numbers each: x, z, half-width; a NaN triple between separate roads.
@@ -60,10 +62,10 @@ impl StageLab {
     /// Builds a stage of about `length_m` from a random straight start drawn by `seed`; false when none is found.
     pub fn build(&mut self, seed: u32, length_m: f32) -> bool {
         let mut rng = Rng::new(seed as u64 + 1);
-        let g = stage::Graph { pos: &self.pos, adj: &self.adj, height: &[] };
+        let g = stage::Graph { pos: &self.pos, adj: &self.adj, height: &self.height };
         self.route = (0..TRIES).find_map(|_| {
             let s = rng.below(self.pos.len());
-            stage::build(&g, s, None, length_m, CLEAR_M, TAIL_M, &mut rng).filter(|st| stage::starts_straight(&g, st))
+            stage::build(&g, s, None, length_m + models::start_lines::LEN as f32, CLEAR_M, TAIL_M, &mut rng).and_then(|st| stage::start_on_straight(&g, st))
         });
         self.route.is_some()
     }

@@ -82,13 +82,13 @@ pub fn parked_car(center: [f32; 3], half: [f32; 3], yaw: f32) -> StaticBody {
 /// Start line triangles lower than this get no collision, so flat road paint snags no wheel (`LevelBuildings.MIN_SOLID_Y`).
 pub const START_LINE_MIN_SOLID_Y: f32 = 0.3;
 
-/// The collision triangles of a baked start line (`LevelBuildings._start_line`): `p` is its baked points, three per triangle; triangles with any point above the road are kept, with the winding flipped as `_convert` does.
-pub fn start_line_faces(p: &[f32]) -> Vec<[f32; 3]> {
+/// The collision triangles of a baked start line (`LevelBuildings._start_line`): `p` is its baked points, three per triangle; triangles with any point above the `ground` under it are kept, with the winding flipped as `_convert` does.
+pub fn start_line_faces(p: &[f32], ground: &dyn Fn(f32, f32) -> f32) -> Vec<[f32; 3]> {
     let pt = |k: usize| [p[k * 3], p[k * 3 + 1], p[k * 3 + 2]];
     let mut out = Vec::new();
     for t in (0..p.len() / 3 / 3 * 3).step_by(3) {
         let tri = [pt(t), pt(t + 2), pt(t + 1)];
-        if tri.iter().any(|v| v[1] > START_LINE_MIN_SOLID_Y) {
+        if tri.iter().any(|v| v[1] - ground(v[0], v[2]) > START_LINE_MIN_SOLID_Y) {
             out.extend(tri);
         }
     }
@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn start_line_keeps_only_triangles_standing_above_the_road_and_flips_winding() {
         let p = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 2.0, 0.0, 0.0, 0.0, 1.0];
-        let faces = start_line_faces(&p);
+        let faces = start_line_faces(&p, &|_, _| 0.0);
         assert_eq!(faces, vec![[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 2.0, 0.0]]);
     }
 

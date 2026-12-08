@@ -4,7 +4,7 @@
 
 use models::buildings::{build, paint_atlas, Size};
 use models::prims::Text;
-use models::{farms, shops, start_lines};
+use models::{farms, shops};
 use models::Mesh;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -74,14 +74,6 @@ fn main() {
         let s = shops::build(seed as u32, &o);
         let head = json!({ "kind": "shop", "shop": i, "x": m["x"], "z": m["z"], "yaw": if m["yaw"].is_null() { json!(0) } else { m["yaw"].clone() }, "box": s.bounds, "texts": texts(&s.texts), "np": s.mesh.pos.len() });
         entries.push((head.to_string(), s.mesh));
-    }
-    // One start line variant per seed at the origin, cars leaving towards -z; the game places a copy at each rally end.
-    if level["rallies"].as_array().is_some_and(|r| !r.is_empty()) {
-        for seed in start_lines::SEEDS {
-            let s = start_lines::build(seed, &start_lines::Options { width: start_lines::WIDTH, len: start_lines::LEN, ..Default::default() });
-            let head = json!({ "kind": "start_line", "seed": seed, "texts": texts(&s.texts), "np": s.mesh.pos.len() });
-            entries.push((head.to_string(), s.mesh));
-        }
     }
 
     let head = format!("[{}]", entries.iter().map(|e| e.0.as_str()).collect::<Vec<_>>().join(","));

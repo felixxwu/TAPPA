@@ -264,7 +264,7 @@ fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> 
                 }
                 level::Footprint::shop(num(h, "x"), num(h, "z"), num(h, "yaw"), [bx[0], bx[1], bx[2], bx[3], bx[4]])
             }
-            "start_line" | "plot" => continue,
+            "plot" => continue,
             "farm" => {
                 for p in assets::buildings::footprints(h) {
                     let foot = level::Footprint::building(p.x as f32, p.z as f32, p.rot as f32, p.l as f32, p.w as f32);
@@ -421,7 +421,28 @@ fn wheel_spec(id: &str) -> Result<WheelSpec, String> {
     Ok(WheelSpec { track: num("track"), wheelbase: num("wheelbase"), radius: num("wheel_radius"), width_front: num("wheel_width_front"), width_rear: num("wheel_width_rear"), drop_front: drop("suspension_travel_front"), drop_rear: drop("suspension_travel_rear") })
 }
 
-async fn load_car(root: &str, id: &str, scene_bytes: &[u8]) -> Result<CarSource, String> {
+/// Adds car `id`'s aero kit to its drawn model, as one more untextured part.
+fn fit_aero(car: &mut CarSource, id: &str) {
+    let body: Vec<f32> = car.parts.iter().filter(|p| !p.wheel).flat_map(|p| p.indices.iter().flat_map(|&i| p.vertices[i as usize].pos)).collect();
+    let vertices: Vec<render::batches::Vertex> = models::aero::build(&models::aero::Body(&body), &models::aero::kit(id))
+        .iter()
+        .flat_map(|m| {
+            (0..m.pos.len() / 3).map(|i| {
+                let three = |v: &[f32]| [v[i * 3], v[i * 3 + 1], v[i * 3 + 2]];
+                let c = three(&m.col);
+                render::batches::Vertex { pos: three(&m.pos), u: 0.0, normal: three(&m.nrm), v: 0.0, color: [c[0], c[1], c[2], 1.0] }
+            })
+        })
+        .collect();
+    if !vertices.is_empty() {
+        let indices = (0..vertices.len() as u32).collect();
+        car.parts.push(render::car::CarPart { vertices, indices, texture: None, color: [1.0; 4], wheel: false, wheel_index: 0 });
+    }
+}
+
+/// `model` is a catalogue id, with `+aero` after it to wear the aero kit (`fitting::model_key`).
+async fn load_car(root: &str, model: &str, scene_bytes: &[u8]) -> Result<CarSource, String> {
+    let (id, aero) = model.split_once('+').map_or((model, false), |(id, _)| (id, true));
     let spec = wheel_spec(id)?;
     let scene = Scene::load(scene_bytes).map_err(|e| format!("car scene: {e}"))?;
     let catalogue = config::Catalogue::authored();
@@ -440,7 +461,11 @@ async fn load_car(root: &str, id: &str, scene_bytes: &[u8]) -> Result<CarSource,
             loaded.insert(t, tex);
         }
     }
-    render::car::from_scene(&scene, &body, &spec, wheel_texture, |t| loaded.get(t).cloned())
+    let mut car = render::car::from_scene(&scene, &body, &spec, wheel_texture, |t| loaded.get(t).cloned())?;
+    if aero {
+        fit_aero(&mut car, id);
+    }
+    Ok(car)
 }
 
 fn tree_tint(kind: &str) -> [f32; 3] {
@@ -562,11 +587,16 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
 
 /// A baked building as LevelBuildings._convert: winding and V flipped for Godot, darkened toward the ground.
 fn building_mesh(b: &Building) -> MeshSource {
+    building_mesh_on(b, &|_, _| 0.0)
+}
+
+/// `building_mesh` for a model whose ground isn't flat: its base is darkened by height above `ground`.
+fn building_mesh_on(b: &Building, ground: &dyn Fn(f32, f32) -> f32) -> MeshSource {
     let mut vertices = Vec::new();
     for t in (0..b.p.len() / 3).step_by(3) {
         for k in [t, t + 2, t + 1] {
             let y = b.p[k * 3 + 1];
-            let shade = 1.0 - BUILDING_BASE_DARK * (1.0 - smoothstep(0.0, BUILDING_BASE_HEIGHT_M, y));
+            let shade = 1.0 - BUILDING_BASE_DARK * (1.0 - smoothstep(0.0, BUILDING_BASE_HEIGHT_M, y - ground(b.p[k * 3], b.p[k * 3 + 2])));
             vertices.push(Vertex {
                 pos: [b.p[k * 3], y, b.p[k * 3 + 2]],
                 u: b.uv[k * 2],
@@ -681,12 +711,11 @@ fn translation(at: [f32; 3]) -> [[f32; 4]; 3] {
     yaw_rows(0.0, at)
 }
 
-/// Where a baked building or shop stands: its rows in the world, or none for a start line.
+/// Where a baked building or shop stands: its rows in the world.
 fn building_rows(head: &Value, bake: &LevelBake) -> Option<[[f32; 4]; 3]> {
     let f = |k: &str| head[k].as_f64().unwrap_or(0.0) as f32;
     let h = |x: f32, z: f32| ground(bake, x, z);
     match head["kind"].as_str().unwrap_or("") {
-        "start_line" => None,
         "shop" => Some(yaw_rows(f("yaw"), [f("x"), h(f("x"), f("z")), f("z")])),
         "farm" | "plot" => Some(yaw_rows(0.0, [f("x"), h(f("x"), f("z")), f("z")])),
         _ => {
@@ -711,8 +740,8 @@ struct Layout {
     card: usize,
     buildings: Vec<(usize, [[f32; 4]; 3])>,
     plots: Vec<PlotSlot>,
-    /// Mesh index of each baked start-line variant by seed, the shown rally's lines as (mesh, rows), and the poses they were made from.
-    lines: BTreeMap<i64, usize>,
+    /// A rewritable mesh for each end's start line, the shown lines as (mesh, rows), and the poses they were made from.
+    lines: [usize; 2],
     active: Vec<(usize, [[f32; 4]; 3])>,
     active_from: Vec<game::world::LinePose>,
     line_rev: u64,
@@ -732,15 +761,48 @@ impl Layout {
     }
 
     /// Follows the shown rally; true when its lines changed and the live set needs retargeting.
-    fn sync_lines(&mut self, poses: &[game::world::LinePose]) -> bool {
+    fn sync_lines(&mut self, renderer: &mut Renderer, bake: &LevelBake, poses: &[game::world::LinePose]) -> bool {
         if self.active_from == poses {
             return false;
         }
-        self.active = poses.iter().filter_map(|p| Some((*self.lines.get(&p.seed)?, yaw_rows(p.yaw as f32, [p.x as f32, p.y as f32, p.z as f32])))).collect();
+        self.active = self.lines.iter().zip(poses).map(|(&mesh, p)| {
+            show_line(renderer, bake, mesh, p);
+            (mesh, yaw_rows(p.yaw as f32, [p.x as f32, p.y as f32, p.z as f32]))
+        }).collect();
         self.active_from = poses.to_vec();
         self.line_rev += 1;
         true
     }
+}
+
+/// Builds the start line standing at `pose` into its mesh, its coarser levels after the full one.
+fn show_line(renderer: &mut Renderer, bake: &LevelBake, mesh: usize, pose: &game::world::LinePose) {
+    let height = |x: f64, z: f64| ground(bake, x as f32, z as f32) as f64;
+    let m = game::world::dress_line(pose, &height).mesh;
+    let local = game::world::line_ground(pose, &height);
+    let b = Building { head: Value::Null, p: m.pos, n: m.nrm, uv: m.uv, c: m.col };
+    let m = building_mesh_on(&b, &|x, z| local(x as f64, z as f64) as f32);
+    let full = m.vertices.len() as u32;
+    let mut vertices = m.vertices.clone();
+    let coarse: Vec<(f32, u32, u32)> = m.coarse.iter().map(|(e, ids)| {
+        let from = vertices.len() as u32;
+        vertices.extend(ids.iter().map(|&i| m.vertices[i as usize]));
+        (*e, from, ids.len() as u32)
+    }).collect();
+    renderer.rewrite_mesh(mesh, &vertices, full, &coarse);
+}
+
+/// Room for any start line on any ground: no slope adds vertices to a flat one, and each coarser level is a part of it.
+fn line_slot() -> MeshSource {
+    let most = game::world::line_seeds().iter().map(|&s| models::start_lines::build(s as u32, &models::start_lines::Options { width: models::start_lines::WIDTH, len: models::start_lines::LEN, ..Default::default() }).mesh.pos.len() / 3).max().unwrap_or(0);
+    let n = most * (1 + props::PART_ERRORS_M.len());
+    let mut vertices = vec![Vertex::default(); n];
+    // Two corners give the slot a bounding sphere that holds any line.
+    let (half_w, half_l) = (15.0, models::start_lines::LEN as f32 / 2.0 + 2.0);
+    vertices[0].pos = [-half_w, -10.0, -half_l];
+    vertices[1].pos = [half_w, 10.0, half_l];
+    let coarse = props::PART_ERRORS_M.iter().map(|&e| (e, Vec::new())).collect();
+    MeshSource { vertices, lods: vec![(0..n as u32).collect()], pipe: Pipe::Prop, coarse }
 }
 
 /// A level plot growing its `crop` as a building mesh: soil and plants following the ground, with its coarser levels.
@@ -799,16 +861,16 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
     a.meshes.push(star_card());
     let card = a.meshes.len() - 1;
     let mut placed = Vec::new();
-    let mut lines = BTreeMap::new();
     for b in &inp.buildings {
         if let Some(rows) = building_rows(&b.head, &inp.bake) {
             a.meshes.push(building_mesh(b));
             placed.push((a.meshes.len() - 1, rows));
-        } else if let Some(seed) = b.head["seed"].as_i64().filter(|_| b.head["kind"].as_str() == Some("start_line")) {
-            a.meshes.push(building_mesh(b));
-            lines.insert(seed, a.meshes.len() - 1);
         }
     }
+    let lines = [0, 1].map(|_| {
+        a.meshes.push(line_slot());
+        a.meshes.len() - 1
+    });
 
     let mut plots = Vec::new();
     for (i, p) in inp.plots.as_array().into_iter().flatten().enumerate() {
@@ -860,7 +922,7 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
     };
     a.textures = textures;
     let vertex_counts = a.terrain.iter().map(|t| t.vertex_count as usize).collect();
-    let spheres = placed.iter().map(|p| p.0).chain(lines.values().copied()).map(|m| {
+    let spheres = placed.iter().map(|p| p.0).chain(lines).map(|m| {
         let (lo, hi) = a.meshes[m].vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(v.pos.into()), hi.max(v.pos.into())));
         (m, ((lo + hi) / 2.0, (hi - lo).length() / 2.0))
     }).collect();
@@ -1304,7 +1366,7 @@ impl World {
             changes.extend(self.live.retarget(&Keys::default()));
             self.row = -2;
         }
-        let lines_changed = self.layout.sync_lines(game.level.as_ref().map_or(&[], |l| &l.active[..]));
+        let lines_changed = self.layout.sync_lines(&mut self.renderer, &self.inp.bake, game.level.as_ref().map_or(&[], |l| &l.active[..]));
         if lines_changed {
             self.renderer.set_places(self.layout.places());
         }
@@ -1370,6 +1432,7 @@ impl World {
         let felled: Vec<(u32, [f32; 12])> = game.felled.poses().map(|(id, t)| (id, crate::state::xf_to_list(t))).collect();
         serde_json::json!({
             "car": game::fitting::car_id(game),
+            "model": game::fitting::drawn_car(game),
             "car_pose": crate::state::xf_to_list(&game.car.vehicle.transform),
             "wheels": wheels,
             "camera": self.last_camera,
@@ -1643,6 +1706,17 @@ mod tests {
             let (Some(id), Some(_)) = (text("id"), text("wheel_texture")) else { continue };
             let source = pollster::block_on(load_car(root, id, &scene)).unwrap();
             assert!(source.parts.iter().filter(|p| p.wheel).all(|p| p.texture.is_some()), "{id} has a bare wheel");
+        }
+    }
+
+    #[test]
+    fn a_car_wearing_its_aero_kit_has_one_more_part() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral");
+        let Ok(scene) = std::fs::read(format!("{root}/car.tscn.tapn")) else { return };
+        for car in &config::Catalogue::authored().cars {
+            let id = car.get("id").and_then(config::Value::as_str).unwrap();
+            let parts = |model: &str| pollster::block_on(load_car(root, model, &scene)).unwrap().parts.len();
+            assert_eq!(parts(&format!("{id}+aero")), parts(id) + usize::from(!models::aero::kit(id).is_null()), "{id}");
         }
     }
 

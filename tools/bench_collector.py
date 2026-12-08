@@ -36,7 +36,7 @@ _reload_counter = 0
 
 
 REPO = Path(__file__).resolve().parent.parent
-LAB_FILES = ("/tools/", "/build/labs/", "/models/", "/build/neutral/", "/textures/", "/icons/", "/scripts/")
+LAB_FILES = ("/tools/", "/build/labs/", "/models/", "/build/neutral/", "/textures/", "/icons/", "/scripts/", "/config/catalogue/")
 
 
 def _lab_page(name: str):

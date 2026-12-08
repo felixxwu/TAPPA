@@ -116,7 +116,7 @@ struct Player {
     game_rx: Option<Receiver<Result<Game, String>>>,
     /// The car model the physics and the renderer currently have, by catalogue id.
     car_id: String,
-    car_rx: Option<(String, Receiver<Result<(render::car::CarSource, config::CarSetup), String>>)>,
+    car_rx: Option<(String, Receiver<Result<(render::car::CarSource, Option<config::CarSetup>), String>>)>,
     /// The car picture being loaded for a menu card, and the ids that failed so they are not asked for again.
     preview_rx: Option<(String, Receiver<Result<render::car::CarSource, String>>)>,
     /// The pace ghost's car: the id shown, and a model still loading.
@@ -246,7 +246,9 @@ impl Player {
     /// Follows the game's chosen car (`level_car_id`): after a wipe, a first purchase or a cloud save with another car, loads that car's model and geometry and swaps both the drawn and the physics car.
     fn sync_car(&mut self) {
         let (Some(play), Some(gfx)) = (self.play.as_mut(), self.gfx.as_mut()) else { return };
-        let want = game::fitting::car_id(&play.game);
+        // A model key (`fitting::model_key`): the kit can come and go on the same car.
+        let want = game::fitting::drawn_car(&play.game);
+        let car_of = |model: &str| model.split('+').next().unwrap_or_default().to_string();
         if let Some((id, rx)) = &self.car_rx {
             let Ok(done) = rx.try_recv() else { return };
             let id = id.clone();
@@ -256,21 +258,31 @@ impl Player {
                     if let Err(e) = gfx.world.set_car_source(src) {
                         eprintln!("car {id}: {e}");
                     }
-                    play.game.swap_car(&setup);
+                    if let Some(setup) = setup {
+                        play.game.swap_car(&setup);
+                    }
                     self.car_id = id;
                 }
                 Ok(_) => {}
                 Err(e) => {
                     eprintln!("car {id}: {e}");
                     if id == want {
-                        game::fitting::switch_to(&mut play.game, &self.car_id);
+                        game::fitting::switch_to(&mut play.game, &car_of(&self.car_id));
                     }
                 }
             }
         } else if !want.is_empty() && want != self.car_id {
             let (paths, files) = (self.opts.paths.clone(), self.opts.files.clone());
-            let id = want.clone();
-            self.car_rx = Some((want, later(async move { Ok((viewer::load_car_source(&paths, &id).await?, game_loop::load_setup(&files, &id).await?)) })));
+            let model = want.clone();
+            // Only another car needs new physics geometry; swapping it would also reset the car on the road.
+            let id = Some(car_of(&want)).filter(|id| *id != car_of(&self.car_id));
+            self.car_rx = Some((want, later(async move {
+                let setup = match id {
+                    Some(id) => Some(game_loop::load_setup(&files, &id).await?),
+                    None => None,
+                };
+                Ok((viewer::load_car_source(&paths, &model).await?, setup))
+            })));
         }
     }
 

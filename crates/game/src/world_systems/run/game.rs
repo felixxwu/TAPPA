@@ -20,7 +20,7 @@ pub(crate) const STATS_KEY: &str = "run_stats";
 /// Profile setting: the XP earned in all (the player's level follows from it).
 pub(crate) const XP_KEY: &str = "run_xp";
 /// Tries at finding a start whose roads allow a route of the asked length.
-const START_TRIES: usize = 60;
+const START_TRIES: usize = 400;
 /// Route samples ahead of the start the car's heading is read from.
 const HEADING_LOOKAHEAD: usize = 4;
 
@@ -429,7 +429,7 @@ impl Game {
         }
     }
 
-    /// The level's rally start and finish points: where stages may begin.
+    /// The level's rally start and finish points: where the menu's backdrop may park.
     fn run_points(&self) -> Vec<[f32; 2]> {
         let Some(j) = self.level.as_ref().map(|l| &l.json) else { return vec![] };
         j["rallies"].as_array().into_iter().flatten().flat_map(|r| ["start", "finish"].into_iter().filter_map(move |k| Some([r[k]["x"].as_f64()? as f32, r[k]["z"].as_f64()? as f32]))).collect()
@@ -535,8 +535,7 @@ impl Game {
         let roads = &terrain.bake.roads;
         let adj = self.systems.graph.get_or_insert_with(|| roads::graph(roads)).clone();
         let pos: Vec<[f32; 2]> = roads.sx.iter().zip(&roads.sz).map(|(x, z)| [*x, *z]).collect();
-        let starts: Vec<usize> = self.run_points().iter().map(|p| roads.nearest_sample(p[0] as f64, p[1] as f64)).collect();
-        if starts.is_empty() || pos.len() < 2 {
+        if pos.len() < 2 {
             return false;
         }
         let target = run.params.stage_m(run.k) as f32;
@@ -545,10 +544,8 @@ impl Game {
         let g = Graph { pos: &pos, adj: &adj, height: &height };
         let mut found = None;
         for _ in 0..START_TRIES {
-            // Most stages start anywhere on the roads, on a straight; some from a rally's own start or finish.
-            let anywhere = run.rng().below(4) != 0;
-            let s = if anywhere { run.rng().below(pos.len()) } else { starts[run.rng().below(starts.len())] };
-            if let Some(st) = stage::build(&g, s, None, target, clear, tail, run.rng()).filter(|st| !anywhere || stage::starts_straight(&g, st)).filter(|st| st.line.len() > 1 && run.is_new_start(st.line[0], heading(&st.line))) {
+            let from = run.rng().below(pos.len());
+            if let Some(st) = stage::build(&g, from, None, target + models::start_lines::LEN as f32, clear, tail, run.rng()).and_then(|st| stage::start_on_straight(&g, st)).filter(|st| run.is_new_start(st.line[0], heading(&st.line))) {
                 found = Some(st);
                 break;
             }
@@ -611,8 +608,7 @@ impl Game {
 
     /// A start line where the stage starts and one where it finishes, each facing along the route.
     fn stage_lines(&self, stage: &stage::Stage) -> Vec<(i64, f64, f64, f64)> {
-        let Some(level) = self.level.as_ref() else { return Vec::new() };
-        let seeds: Vec<i64> = level.lines.iter().map(|l| l.0).collect();
+        let seeds = crate::world::line_seeds();
         let n = stage.line.len();
         let at = |i: usize, j: usize, end: &str| {
             let (a, b) = (stage.line[i], stage.line[j]);
@@ -622,7 +618,9 @@ impl Game {
         if n < 2 {
             return Vec::new();
         }
-        [at(0, HEADING_LOOKAHEAD.min(n - 1), "start"), at(n - 1, n - 1 - HEADING_LOOKAHEAD.min(n - 1), "finish")].into_iter().flatten().collect()
+        // Each line is turned to the road over its own half length, not just its first few samples.
+        let far = |mut ids: Box<dyn Iterator<Item = usize> + '_>, from: usize| ids.find(|&i| (stage.line[i][0] - stage.line[from][0]).hypot(stage.line[i][1] - stage.line[from][1]) >= models::start_lines::LEN as f32 / 2.0);
+        [at(0, far(Box::new(0..n), 0).unwrap_or(n - 1), "start"), at(n - 1, far(Box::new((0..n).rev()), n - 1).unwrap_or(0), "finish")].into_iter().flatten().collect()
     }
 
     /// The tape, lines and crowds of the stage are gone.
@@ -753,7 +751,7 @@ impl Game {
             Screen::Cars => {
                 page.title = format!("vs {}: pick your car", self.car_name(&self.systems.run_opponent));
                 page.header = vec!["Your cars with the parts fitted".into()];
-                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(id).desc(&self.car_figures(id)).extra(&self.slots_text(id), false)).collect();
+                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.car_figures(id)).extra(&self.slots_text(id), false)).collect();
                 page.selected = owned.iter().position(|id| *id == self.systems.parts_car).unwrap_or(0);
                 page.actions = vec![Entry::new(FIT_PARTS, "Fit parts")];
                 page.back_key = Some("back".into());
@@ -761,7 +759,7 @@ impl Game {
             Screen::Garage => {
                 page.title = "Garage".into();
                 page.header = vec![money(self.profile.money)];
-                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(id).desc(&self.slots_text(id))).collect();
+                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.slots_text(id))).collect();
                 let left = self.catalogue.cars.len().saturating_sub(owned.len());
                 if left > 0 {
                     page.entries.push(Entry::new("", &format!("{left} to win")).icon("car").desc("Race opponents to win cars").greyed());

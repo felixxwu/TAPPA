@@ -20,6 +20,11 @@ impl Game {
         self.garage_list(car, "fitted")
     }
 
+    /// The model of an owned car as the garage keeps it, wearing its aero kit if one is fitted.
+    pub fn garage_model(&self, car: &str) -> String {
+        fitting::model_key(car, self.fitted_parts(car).iter().any(|p| p == "aero"))
+    }
+
     fn save_parts(&mut self, car: &str, bought: Vec<String>, fitted: Vec<String>) {
         let mut all = self.profile.get_setting(GARAGE_KEY).cloned().filter(Value::is_object).unwrap_or_else(|| json!({}));
         all[car] = json!({"bought": bought, "fitted": fitted});

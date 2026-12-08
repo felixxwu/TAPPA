@@ -676,7 +676,7 @@ adaptive_near_lead_s = 2.5
 # Rally runs
 run_stages = 6
 run_stage_first_m = 1000.0
-run_stage_step_m = 150.0
+run_stage_step_m = 200.0
 run_route_clear_m = 14.0
 run_route_tail_m = 80.0
 run_countdown_s = 3.0
@@ -715,7 +715,7 @@ replay_frame_fov_max = 75.0
 replay_fov_smoothing = 5.0
 # How far outside the car's side the wheel camera sits.
 replay_wheel_cam_clearance_m = 0.2
-run_checkpoint_m = 300.0
+run_checkpoint_m = 25.0
 run_coin_gap_m = 60.0
 run_coin_bend_radius_m = 35.0
 run_coin_edge_m = 1.0

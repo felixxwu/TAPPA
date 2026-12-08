@@ -76,7 +76,7 @@ pub async fn load(gpu: &Gpu, paths: &Paths, files: &GameFiles, path: &str, size:
     let car = state["car"].as_str().filter(|c| !c.is_empty()).map(str::to_string);
     let mut files = files.clone();
     files.car = car.clone();
-    let mut world = World::new(gpu, viewer::load_car_as(paths, car.as_deref()).await?, size.0, size.1)?;
+    let mut world = World::new(gpu, viewer::load_car_as(paths, state["model"].as_str().or(car.as_deref())).await?, size.0, size.1)?;
     let mut game = game_loop::load_game(&files).await?;
     game.set_yard(world.yard().to_vec());
     apply(&mut world, &mut game, &state)?;
