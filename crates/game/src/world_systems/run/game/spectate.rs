@@ -32,7 +32,9 @@ impl Game {
         let Some(target) = self.spectate_target() else { return false };
         let look = LookInput { stick: self.look_stick as f64, current: true };
         let Some(chase) = self.chase.as_mut() else { return false };
+        let shake = std::mem::replace(&mut chase.params.shake_max, 0.0);
         chase.tick(&target, look, 1.0 / 60.0);
+        chase.params.shake_max = shake;
         // Several ticks can run in one frame; each moves the clock on so the camera never sees the car stand still then jump.
         self.systems.net_now += 1.0 / 60.0;
         true
