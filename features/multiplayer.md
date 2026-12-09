@@ -17,14 +17,15 @@ Up to 4 players (`lobby::MAX_PLAYERS`) drive the same rally run together, on web
 
 ## Network
 - **Topology:** a star. Only the host connects to each guest, and the host relays poses (`Msg::Pose`, 15 Hz, unreliable channel). Everything else goes on the reliable channel as JSON `lobby::Msg`.
-- **WebRTC** through `matchbox_socket`: browser WebRTC on web, the `webrtc` crate on native. It is vendored in `third_party/matchbox_socket` with one bound relaxed so it builds under the threaded web build, and `ws_stream_wasm` is vendored as rlib-only; see each folder's `VENDORED.md`. STUN only (Google's public server), no relay, so roughly 1 in 10 network pairs can't connect.
+- **WebRTC** through `matchbox_socket`: browser WebRTC on web, the `webrtc` crate on native. It is vendored in `third_party/matchbox_socket` with two changes for the threaded web build (a bound relaxed so it compiles, and each packet copied out of shared memory before `RTCDataChannel.send`, which throws on shared buffers and so dropped every message), and `ws_stream_wasm` is vendored as rlib-only; see each folder's `VENDORED.md`. STUN only (Google's public server), no relay, so roughly 1 in 10 network pairs can't connect.
 - **Signalling through Firestore** (`signaller.rs`):
   - `rooms/{CODE}` holds `host` (peer id), `host_uid`, `open` and `expireAt`.
   - `rooms/{CODE}/signals/*` hold `from`, `to`, `author`, `kind`, `payload`, `seq` and `expireAt`.
   - Each side polls `to == me` and deletes what it read, queueing a batch before deleting it (`take_batch`).
   - Polling runs every 0.5 s during a handshake, then 2 s on the host only while the lobby is open (not during a run). A connected guest stops polling.
 - **Identity:** a signed-in player uses their account. Anyone else gets an anonymous Firebase account kept under `guest_auth.json` (`Auth::guest`), separate from cloud save, so a guest never syncs a save.
+- **A hidden browser tab stops playing.** The web game runs on `requestAnimationFrame`, which a background tab doesn't call, so a host who switches tabs stops relaying for everyone and a guest's join times out. To test two players in one browser, put the tabs in separate windows or split view.
 
 ## Firebase console (one-time, by hand)
 1. Authentication → enable **Anonymous** sign-in.
-2. Firestore → TTL policy on `expireAt` for the `rooms` and `signals` collection groups, so abandoned rooms clean themselves up.
+2. Firestore TTL policy (in the Google Cloud console, Firestore → Time-to-live; a collection only appears there once a lobby has created it) on `expireAt` for the `rooms` and `signals` collection groups, so abandoned rooms clean themselves up.

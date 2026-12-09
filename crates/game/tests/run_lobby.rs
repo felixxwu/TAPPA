@@ -90,6 +90,7 @@ fn pick_rally(h: &mut Game, g: &mut Game) {
     assert_eq!(g.systems.run_screen, Screen::Invite, "the guest is asked to join");
     press(g, "accept");
     assert_eq!(g.systems.run_screen, Screen::Cars);
+    assert_eq!(g.run_page().unwrap().title, h.run_page().unwrap().title, "the guest's car page names the same opponent");
     for x in [&mut *h, &mut *g] {
         let car = x.catalogue_ids()[0].clone();
         press(x, &format!("car:{car}"));

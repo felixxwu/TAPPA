@@ -61,7 +61,7 @@ stage
 
 # A hash of every watched file's path, size and mtime (python, so it reads the same on every OS).
 source_stamp() {
-  "$PY" - crates config web/game fonts Cargo.toml Cargo.lock tools/build_viewer_web.sh tools/levels <<'PY'
+  "$PY" - crates third_party config web/game fonts Cargo.toml Cargo.lock tools/build_viewer_web.sh tools/levels <<'PY'
 import hashlib, os, sys
 h = hashlib.md5()
 for root in sys.argv[1:]:

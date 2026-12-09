@@ -187,8 +187,8 @@ impl Game {
         match e {
             Event::Proposed { opponent, seed } if !in_run => {
                 self.systems.lobby_offer = Some((opponent.clone(), seed));
+                self.systems.run_opponent = opponent;
                 if host {
-                    self.systems.run_opponent = opponent;
                     self.systems.parts_car = self.owned_ids().pop().unwrap_or_default();
                     self.run_goto(Screen::Cars);
                 } else {

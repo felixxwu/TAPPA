@@ -105,7 +105,10 @@ impl Signaller for WasmSignaller {
 
 impl PeerDataSender for RtcDataChannel {
     fn send(&mut self, packet: Packet) -> Result<(), PacketSendError> {
-        self.send_with_u8_array(&packet)
+        // With wasm threads the packet sits in shared memory, which RTCDataChannel refuses to send.
+        let copy = js_sys::Uint8Array::new_with_length(packet.len() as u32);
+        copy.copy_from(&packet);
+        self.send_with_array_buffer_view(&copy)
             .efix()
             .map_err(|source| PacketSendError { source })
     }
