@@ -30,7 +30,7 @@ pub enum Msg {
     Leave,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Pose {
     pub id: String,
     pub car: String,
@@ -40,6 +40,13 @@ pub struct Pose {
     pub rot: [f32; 4],
     pub speed: f32,
     pub steer: f32,
+    /// The gauges a spectator sees: engine revs, gear (negative is reverse) and the share of health left.
+    #[serde(default)]
+    pub rpm: f32,
+    #[serde(default)]
+    pub gear: i32,
+    #[serde(default)]
+    pub hp: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -573,7 +580,7 @@ mod tests {
     }
 
     fn pose(id: &str) -> Pose {
-        Pose { id: id.into(), car: "car".into(), stage: 0, t: 1.0, pos: [1.0, 2.0, 3.0], rot: [0.0, 0.0, 0.0, 1.0], speed: 5.0, steer: 0.1 }
+        Pose { id: id.into(), car: "car".into(), stage: 0, t: 1.0, pos: [1.0, 2.0, 3.0], rot: [0.0, 0.0, 0.0, 1.0], speed: 5.0, steer: 0.1, ..Default::default() }
     }
 
     #[test]

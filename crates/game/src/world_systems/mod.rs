@@ -105,6 +105,8 @@ pub struct WorldSystems {
     pub join_cursor: usize,
     /// What the Multiplayer pages show while a lobby is being created or joined.
     pub lobby_pending: Option<String>,
+    /// The app's clock in seconds, the one other players' poses are stamped with as they arrive.
+    pub net_now: f64,
     /// The rally the host proposed: opponent and seed.
     pub lobby_offer: Option<(String, u64)>,
     /// The stage this player pressed Start on, while the rest of the lobby hasn't.
@@ -178,6 +180,7 @@ impl WorldSystems {
             join_code: String::new(),
             join_cursor: 0,
             lobby_pending: None,
+            net_now: 0.0,
             lobby_offer: None,
             lobby_ready: None,
         }

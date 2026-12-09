@@ -29,6 +29,7 @@ impl Mp {
     /// One frame: start or leave a lobby when the menus ask, pass messages both ways, send this car's pose.
     pub fn step(&mut self, game: &mut Game, persist: &mut Persist, now_s: f64) {
         self.now_s = now_s;
+        game.systems.net_now = now_s;
         match game.systems.net_cmd.take() {
             Some(NetCmd::Leave) => self.leave(game),
             Some(cmd) if self.net.is_none() => match persist.cloud.multiplayer_auth() {
@@ -165,6 +166,9 @@ fn own_pose(game: &Game, me: &str) -> Pose {
         rot: physics::vehicle::quat_from_basis(&v.transform.basis),
         speed: v.linear_velocity.length(),
         steer: v.params.iter().zip(&v.wheels).find(|(p, _)| p.steers).map_or(0.0, |(_, w)| w.steering),
+        rpm: game.car.drivetrain.engine.rpm() as f32,
+        gear: game.car.drivetrain.engine.gear,
+        hp: (game.car.damage.hp / game.car.damage.max_hp.max(1.0)) as f32,
     }
 }
 

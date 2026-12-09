@@ -68,3 +68,38 @@ fn spectating_moves_on_when_that_player_finishes() {
     g.spectate_tick();
     assert_eq!(g.systems.spectate.as_deref(), Some("b"), "with nobody left it keeps the last one");
 }
+
+#[test]
+fn the_watched_car_is_smoothed_between_messages_and_carries_its_gauges() {
+    use game::world_systems::run::lobby::Pose;
+    let Some(mut g) = game() else { return };
+    g.systems.lobby = Some(lobby());
+    g.systems.spectate = Some("b".into());
+    let pose = |x: f32, rpm: f32| Pose { id: "b".into(), pos: [x, 0.0, 0.0], rot: [0.0, 0.0, 0.0, 1.0], rpm, gear: 3, hp: 0.5, ..Default::default() };
+    let track = g.systems.remote.entry("b".into()).or_default();
+    track.push(pose(0.0, 2000.0), 10.0);
+    track.push(pose(10.0, 4000.0), 10.2);
+    g.systems.net_now = 10.2;
+    let p = g.spectate_pose().unwrap();
+    assert!(p.pos[0] > 0.0 && p.pos[0] < 10.0, "drawn between the two messages, not jumping to the last: {}", p.pos[0]);
+    assert!(p.rpm > 2000.0 && p.rpm < 4000.0);
+    assert_eq!((p.gear, p.hp), (3, 0.5));
+}
+
+#[test]
+fn an_older_pose_without_gauges_still_reads() {
+    let old = r#"{"id":"b","car":"c","stage":0,"t":1.0,"pos":[0,0,0],"rot":[0,0,0,1],"speed":3.0,"steer":0.0}"#;
+    let p: game::world_systems::run::lobby::Pose = serde_json::from_str(old).unwrap();
+    assert_eq!(p.rpm, 0.0);
+}
+
+#[test]
+fn a_menu_in_a_lobby_does_not_pause_the_world() {
+    let Some(mut g) = game() else { return };
+    g.systems.roam = Some(Default::default());
+    g.hold_for_menu(true);
+    assert!(g.paused, "alone, the menu pauses");
+    g.systems.lobby = Some(lobby());
+    g.hold_for_menu(true);
+    assert!(!g.paused, "in a lobby the others are still driving");
+}

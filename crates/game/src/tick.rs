@@ -232,10 +232,11 @@ impl Game {
     }
 
     /// A menu opens (`up`) or closes. Menus take the input; the world only freezes for a menu over a stage or free roam, where the player paused mid-drive.
+    /// In a lobby it never freezes: the others are still driving.
     pub fn hold_for_menu(&mut self, up: bool) {
         self.menu_up = up;
         let on_stage = self.systems.run.is_some() && self.systems.run_screen == crate::world_systems::run::game::Screen::Stage;
-        self.paused = up && (on_stage || self.systems.roam.is_some());
+        self.paused = up && (on_stage || self.systems.roam.is_some()) && self.systems.lobby.is_none();
     }
 
     /// The camera the player sees through, after this tick; `None` for a game made without cameras.

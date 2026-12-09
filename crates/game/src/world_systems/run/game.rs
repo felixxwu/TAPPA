@@ -357,9 +357,9 @@ impl Game {
         self.systems.run_screen == Screen::Stage && self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Driving)
     }
 
-    /// Just past the finish: the car is braked to a stop on its own while the finish screen shows.
+    /// Just past the finish: the car is braked to a stop on its own while the finish screen shows, or while a lobby waits for the others.
     pub(crate) fn run_finishing(&self) -> bool {
-        self.systems.run_screen == Screen::Finish
+        matches!(self.systems.run_screen, Screen::Finish | Screen::Waiting)
     }
 
     /// The car is held on the line (countdown, or a screen between stages).

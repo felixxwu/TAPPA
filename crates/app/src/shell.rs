@@ -1231,6 +1231,15 @@ impl Shell {
         d.boost = if e.config.has_forced_induction() { e.boost_reading().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous = if e.config.has_nitrous() { e.nitrous_fraction().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous_on = e.nitrous_delivering;
+        if let Some(p) = game.spectate_pose() {
+            d.rpm = p.rpm;
+            d.gear_text = gear_text(p.gear);
+            d.speed_mph = p.speed * 2.236_936;
+            if d.hp >= 0.0 {
+                d.hp = p.hp;
+            }
+            (d.boost, d.nitrous, d.nitrous_on) = (-1.0, -1.0, false);
+        }
         let covered = self.menus.is_open() || self.photo.is_some();
         self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, e.config.has_nitrous(), game::touch::Params::from_config(&game.config));
         if covered {

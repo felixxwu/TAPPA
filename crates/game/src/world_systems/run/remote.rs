@@ -46,6 +46,7 @@ impl Track {
             rot: rot.map(|c| c / len),
             speed: lerp(a.speed, b.speed),
             steer: lerp(a.steer, b.steer),
+            rpm: lerp(a.rpm, b.rpm),
             ..b.clone()
         })
     }
@@ -82,7 +83,7 @@ mod tests {
             pos: [x, 0.0, 0.0],
             rot,
             speed: x,
-            steer: 0.0,
+            ..Default::default()
         }
     }
 

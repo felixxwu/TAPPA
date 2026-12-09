@@ -1,5 +1,6 @@
 //! Watching another player's car once this player's stage is over.
 
+use super::super::lobby::Pose;
 use crate::camera::{LookInput, Target, View};
 use crate::Game;
 use gdcompat::{Transform3D, Vec3};
@@ -69,10 +70,16 @@ impl Game {
         self.systems.spectate = Some(next);
     }
 
-    // The latest pose the lobby heard, not the smoothed track: the game has no clock matching the app's push times.
+    /// Where the watched player is now, smoothed between their messages the same way their ghost car is drawn.
+    pub fn spectate_pose(&self) -> Option<Pose> {
+        let id = self.systems.spectate.as_ref()?;
+        self.systems.lobby.as_ref()?;
+        self.systems.remote.get(id).and_then(|t| t.at(self.systems.net_now)).or_else(|| self.systems.lobby.as_ref()?.poses().into_iter().find(|p| &p.id == id).cloned())
+    }
+
     fn spectate_target(&self) -> Option<Target> {
         let id = self.systems.spectate.as_ref()?;
-        let pose = self.systems.lobby.as_ref()?.poses().into_iter().find(|p| &p.id == id)?;
+        let pose = self.spectate_pose()?;
         let v = self.systems.remote.get(id).map_or([0.0; 3], |t| t.velocity());
         Some(Target {
             transform: Transform3D::new(physics::vehicle::basis_from_quat(pose.rot), Vec3::new(pose.pos[0], pose.pos[1], pose.pos[2])),
