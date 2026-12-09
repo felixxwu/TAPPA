@@ -75,14 +75,17 @@ pub struct Cloud {
     seen_sign_outs: u64,
     mp_sign_in: Option<Op<Out>>,
     mp_retry_at: f64,
+    /// The multiplayer guest session, kept apart from the cloud-save account.
+    guest: Rc<Auth>,
 }
 
 impl Cloud {
     /// The Firebase config, id token and uid a lobby signs its room messages with. Not signed in: starts a guest
     /// (anonymous) sign-in and returns `None` until it lands; call again each frame.
     pub fn multiplayer_auth(&mut self) -> Option<(codec::Config, String, String)> {
-        if self.core.auth.is_signed_in() && self.core.auth.token_fresh() {
-            return Some((self.core.auth.config().clone(), self.core.auth.id_token(), self.core.auth.uid()));
+        let auth = if self.core.auth.is_signed_in() { self.core.auth.clone() } else { self.guest.clone() };
+        if auth.is_signed_in() && auth.token_fresh() {
+            return Some((auth.config().clone(), auth.id_token(), auth.uid()));
         }
         if let Some(op) = &self.mp_sign_in {
             if op.take().is_none() {
@@ -95,9 +98,11 @@ impl Cloud {
             return None;
         }
         self.mp_retry_at = self.clock.get() + 5.0;
-        let core = self.core.clone();
+        if !auth.is_signed_in() {
+            auth.restore();
+        }
         self.mp_sign_in = Some(self.tasks.spawn(async move {
-            if core.auth.is_signed_in() { core.auth.ensure_fresh_token().await } else { core.auth.sign_in_anonymously().await }
+            if auth.is_signed_in() { auth.ensure_fresh_token().await } else { auth.sign_in_anonymously().await }
         }));
         None
     }
@@ -109,8 +114,9 @@ impl Cloud {
         let rest = Rc::new(Rest::new(transport, clock.clone()));
         let profile = Rc::new(RefCell::new(Profile::default()));
         let auth = Rc::new(Auth::new(rest.clone(), store.clone(), cfg.clone(), clock.clone(), events.clone()));
+        let guest = Rc::new(Auth::guest(rest.clone(), store.clone(), cfg.clone(), clock.clone()));
         let sync = Rc::new(Sync::new(profile.clone(), auth.clone(), rest, store, cfg, clock.clone(), events.clone()));
-        Cloud { core: Rc::new(Core { auth, sync, m: RefCell::default(), events }), profile, tasks: Tasks::default(), clock, seen_changes: 0, seen_flushes: 0, seen_sign_outs: 0, mp_sign_in: None, mp_retry_at: 0.0 }
+        Cloud { core: Rc::new(Core { auth, sync, m: RefCell::default(), events }), profile, tasks: Tasks::default(), clock, seen_changes: 0, seen_flushes: 0, seen_sign_outs: 0, mp_sign_in: None, mp_retry_at: 0.0, guest }
     }
 
     /// Restores the stored session and starts the first pull, or finishes a sign-in whose code came in on the page URL.

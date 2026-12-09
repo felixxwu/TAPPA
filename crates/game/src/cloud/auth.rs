@@ -9,6 +9,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 pub const AUTH_KEY: &str = "auth.json";
+/// Where the multiplayer guest session is kept, apart from the cloud-save account so a guest never syncs a save.
+pub const GUEST_AUTH_KEY: &str = "guest_auth.json";
 pub const REFRESH_MARGIN_SEC: f64 = 300.0;
 pub const RECENT_SIGN_IN_SEC: f64 = 240.0;
 
@@ -32,6 +34,7 @@ pub struct Auth {
     events: Events,
     /// Counts sign-outs so the manager can reset sync after one, whoever caused it.
     pub sign_outs: Cell<u64>,
+    key: &'static str,
 }
 
 pub fn looks_like_email(a: &str) -> bool {
@@ -49,7 +52,12 @@ pub fn code_from(text: &str) -> String {
 
 impl Auth {
     pub fn new(rest: Rc<Rest>, store: Rc<dyn Store>, cfg: Rc<Config>, clock: Clock, events: Events) -> Auth {
-        Auth { s: RefCell::default(), rest, store, cfg, clock, events, sign_outs: Cell::new(0) }
+        Auth { s: RefCell::default(), rest, store, cfg, clock, events, sign_outs: Cell::new(0), key: AUTH_KEY }
+    }
+
+    /// A separate session for multiplayer guests, stored under its own key.
+    pub fn guest(rest: Rc<Rest>, store: Rc<dyn Store>, cfg: Rc<Config>, clock: Clock) -> Auth {
+        Auth { key: GUEST_AUTH_KEY, ..Auth::new(rest, store, cfg, clock, Events::default()) }
     }
 
     pub fn is_signed_in(&self) -> bool {
@@ -164,7 +172,7 @@ impl Auth {
 
     /// Reloads the stored session (no token yet; the first call refreshes). Emits `SignedIn` when there is one.
     pub fn restore(&self) -> bool {
-        let Some(Ok(Value::Object(stored))) = self.store.get(AUTH_KEY).map(|t| serde_json::from_str::<Value>(&t)) else { return false };
+        let Some(Ok(Value::Object(stored))) = self.store.get(self.key).map(|t| serde_json::from_str::<Value>(&t)) else { return false };
         let text = |k: &str| stored.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let mut s = Session { uid: text("uid"), refresh_token: text("refresh_token"), email: text("email"), ..Session::default() };
         if s.uid.is_empty() || s.refresh_token.is_empty() {
@@ -181,7 +189,7 @@ impl Auth {
     pub fn sign_out(&self) {
         let was = self.is_signed_in();
         *self.s.borrow_mut() = Session::default();
-        self.store.remove(AUTH_KEY);
+        self.store.remove(self.key);
         if was {
             self.sign_outs.set(self.sign_outs.get() + 1);
             self.events.borrow_mut().push(Event::SignedOut);
@@ -216,7 +224,7 @@ impl Auth {
             return;
         }
         let body = json!({"uid": s.uid, "refresh_token": s.refresh_token, "email": s.email, "pending_email": s.pending_email});
-        if let Err(e) = self.store.set(AUTH_KEY, &body.to_string()) {
+        if let Err(e) = self.store.set(self.key, &body.to_string()) {
             eprintln!("AuthService: the session will not survive a restart: {e}");
         }
     }

@@ -369,6 +369,7 @@ fn multiplayer_auth_signs_in_a_guest_then_returns_its_token() {
     let (_, token, uid) = d.cloud.multiplayer_auth().expect("signed in as a guest");
     assert_eq!((token.as_str(), uid.as_str()), ("anon-id", "anon-0"));
     assert_eq!(server.borrow().log.iter().filter(|(_, url, _)| url.contains("accounts:signUp")).count(), 1);
+    assert!(!d.cloud.is_signed_in(), "a multiplayer guest must not become the cloud-save account");
 }
 
 #[test]
