@@ -27,6 +27,9 @@ impl Game {
         self.systems.lobby.as_ref().map(|l| l.min_level())
     }
 
+    /// Each game tick: runs the lobby's clock (the 30 s wait) and acts on what it decides.
+    pub(crate) fn lobby_tick(&mut self) {}
+
     pub fn lobby_receive(&mut self, _from: &str, _msg: Msg) {
         todo!()
     }

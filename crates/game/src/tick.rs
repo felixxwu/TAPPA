@@ -73,6 +73,7 @@ impl Game {
         self.node_level_weather();
         self.node_road_recovery(input);
         self.tick_run();
+        self.lobby_tick();
         self.tick_no += 1;
     }
 
