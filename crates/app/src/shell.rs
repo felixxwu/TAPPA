@@ -848,7 +848,7 @@ impl Shell {
         let Some(p) = &self.photo else {
             let now = platform::now_ms() / 1000.0;
             let car = &game.car.vehicle;
-            let parked = self.loading.is_none() && !game.menu_up && self.intro_cam.is_none() && car.linear_velocity.length() < IDLE_SPEED_MPS;
+            let parked = self.loading.is_none() && !game.menu_up && self.intro_cam.is_none() && game.spectate_pose().is_none() && car.linear_velocity.length() < IDLE_SPEED_MPS;
             let idle = match game.view().filter(|_| parked) {
                 Some(v) => self.idle.step(&game.config, car.transform.origin, &v, now).map(|t| (t, v.fov as f32)),
                 None => {

@@ -160,16 +160,25 @@ impl Game {
         }
     }
 
+    /// Where the world is built around: the camera, moving with whatever it follows (the car, or a player being watched).
     fn focus(&self) -> ([f64; 2], [f64; 2]) {
         if let Some(v) = self.flyover_view() {
             let o = v.transform.origin;
             return ([o.x as f64, o.z as f64], [0.0, 0.0]);
         }
-        let (o, v) = (self.car.vehicle.transform.origin, self.car.vehicle.linear_velocity);
-        ([o.x as f64, o.z as f64], [v.x as f64, v.z as f64])
+        let car = self.car.vehicle.transform.origin;
+        let o = self.view().map_or(car, |v| v.transform.origin);
+        let v = match self.spectate_pose() {
+            Some(_) => self.systems.spectate.as_ref().and_then(|id| self.systems.remote.get(id)).map_or([0.0; 3], |t| t.velocity()),
+            None => {
+                let v = self.car.vehicle.linear_velocity;
+                [v.x, v.y, v.z]
+            }
+        };
+        ([o.x as f64, o.z as f64], [v[0] as f64, v[2] as f64])
     }
 
-    /// Keeps terrain, trees, fences and bush fields built around the car; does nothing for a game made with `Game::new`.
+    /// Keeps terrain, trees, fences and bush fields built around the camera, and the ground under the car wherever that is; does nothing for a game made with `Game::new`.
     pub(crate) fn stream_world(&mut self) {
         let (here, vel) = self.focus();
         self.stream_world_at(here, vel);
@@ -191,6 +200,8 @@ impl Game {
             }
         }
         streamer.guard_collision(here, vel);
+        let (car, car_vel) = (self.car.vehicle.transform.origin, self.car.vehicle.linear_velocity);
+        streamer.guard_collision([car.x as f64, car.z as f64], [car_vel.x as f64, car_vel.z as f64]);
         let gone: Vec<Coord> = level.ground.keys().filter(|t| !streamer.bodies.contains_key(*t)).copied().collect();
         for t in gone {
             self.world.remove(level.ground.remove(&t).unwrap().0);
