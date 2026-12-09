@@ -353,7 +353,7 @@ impl Game {
     }
 
     /// A stage is being driven past the green light, so the replay records it.
-    pub(crate) fn run_driving(&self) -> bool {
+    pub fn run_driving(&self) -> bool {
         self.systems.run_screen == Screen::Stage && self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Driving)
     }
 

@@ -157,7 +157,7 @@ fn raw_binding(ev: &DeviceEvent) -> Option<Ev> {
 }
 
 /// Runs `f` to the end: blocking natively, in the background on web (where the result lands on a later frame).
-fn later<T: 'static>(f: impl Future<Output = T> + 'static) -> Receiver<T> {
+pub(crate) fn later<T: 'static>(f: impl Future<Output = T> + 'static) -> Receiver<T> {
     let (tx, rx) = channel();
     #[cfg(not(target_arch = "wasm32"))]
     let _ = tx.send(pollster::block_on(f));
