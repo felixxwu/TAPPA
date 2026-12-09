@@ -477,6 +477,15 @@ impl Shell {
                 return;
             }
         }
+        if let DeviceEvent::Key { code, pressed: true } = ev {
+            if game.systems.run_screen == game::world_systems::run::game::Screen::JoinCode {
+                let key = if code == "Backspace" { Some("back".to_string()) } else { key_char(code, false).map(String::from) };
+                if let Some(k) = key {
+                    game.run_key(&format!("type:{k}"));
+                    return;
+                }
+            }
+        }
         if self.typed(ev) {
             return;
         }

@@ -1,0 +1,118 @@
+//! The Multiplayer menu and the room-code page: what they offer, what they ask the network for, and how errors come back.
+
+use game::pages::menus::{Effect, Menus};
+use game::world_systems::run::game::Screen;
+use game::world_systems::run::lobby::Lobby;
+use game::world_systems::NetCmd;
+use game::Game;
+use physics::car::Car;
+use physics::testing::{baseline_car, synthetic_setup};
+use physics::world::GodotWorld;
+use physics::Shape;
+use serde_json::Value;
+use ui::layout::Rect;
+use ui::nav::Action as Nav;
+use ui::FontMetrics;
+
+fn game() -> Option<Game> {
+    let template: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json")?).unwrap()).unwrap();
+    let setup = synthetic_setup(&baseline_car(), &template);
+    let mut gw = GodotWorld::new();
+    gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
+    let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
+    let mut g = Game::new(gw, car);
+    g.systems.can_multiplayer = true;
+    Some(g)
+}
+
+fn font() -> Option<FontMetrics> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral/fonts/Jersey10.ttf.tapn");
+    let bytes = std::fs::read(path).ok()?;
+    FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).ok()
+}
+
+fn keys(g: &Game) -> Vec<String> {
+    g.run_page().map(|p| p.entries.iter().chain(&p.footer).map(|e| e.key.clone()).filter(|k| !k.is_empty()).collect()).unwrap_or_default()
+}
+
+/// Shows the game's current page in `m`, laid out.
+fn show(m: &mut Menus, g: &Game, font: &FontMetrics) {
+    m.open_run(g.run_page().unwrap());
+    m.update();
+    for r in m.roots() {
+        m.tree.layout(r, Rect::new(0.0, 0.0, 1280.0, 720.0), font);
+    }
+}
+
+/// One press through the menus, its run keys handed to the game, then the page shown again.
+fn press(m: &mut Menus, g: &mut Game, font: &FontMetrics, a: Nav) {
+    for fx in m.press(a) {
+        if let Effect::RunKey(k) = fx {
+            g.run_key(&k);
+        }
+    }
+    show(m, g, font);
+}
+
+#[test]
+fn the_join_code_page_is_navigable_by_keys_and_pad() {
+    let (Some(mut g), Some(font)) = (game(), font()) else { return };
+    g.systems.run_screen = Screen::Main;
+    assert!(keys(&g).contains(&"mp".to_string()));
+    g.run_key("mp");
+    g.run_key("join");
+    assert_eq!(g.systems.run_screen, Screen::JoinCode);
+    let mut m = Menus::default();
+    show(&mut m, &g, &font);
+    // Right steps the first letter forward from blank, left steps back from the end.
+    press(&mut m, &mut g, &font, Nav::Right);
+    press(&mut m, &mut g, &font, Nav::Down);
+    press(&mut m, &mut g, &font, Nav::Right);
+    press(&mut m, &mut g, &font, Nav::Right);
+    press(&mut m, &mut g, &font, Nav::Down);
+    press(&mut m, &mut g, &font, Nav::Left);
+    press(&mut m, &mut g, &font, Nav::Down);
+    press(&mut m, &mut g, &font, Nav::Down);
+    press(&mut m, &mut g, &font, Nav::Accept);
+    assert_eq!(g.systems.net_cmd, None, "three letters can't join");
+    press(&mut m, &mut g, &font, Nav::Up);
+    press(&mut m, &mut g, &font, Nav::Right);
+    press(&mut m, &mut g, &font, Nav::Down);
+    press(&mut m, &mut g, &font, Nav::Accept);
+    assert_eq!(g.systems.net_cmd, Some(NetCmd::Join("AB9A".into())));
+    press(&mut m, &mut g, &font, Nav::Back);
+    assert_eq!(g.systems.run_screen, Screen::Multiplayer);
+}
+
+#[test]
+fn the_multiplayer_page_offers_create_and_join_then_leave_in_a_lobby() {
+    let Some(mut g) = game() else { return };
+    g.systems.run_screen = Screen::Main;
+    g.run_key("mp");
+    assert_eq!(keys(&g), ["create", "join", "back"]);
+    g.run_key("create");
+    assert_eq!(g.systems.net_cmd, Some(NetCmd::Create));
+    g.systems.net_cmd = None;
+    g.systems.lobby = Some(Lobby::host("K7Q2", "me", 1));
+    assert_eq!(keys(&g), ["leave", "back"]);
+    assert!(g.run_page().unwrap().header[0].starts_with("Lobby K7Q2"));
+    g.run_key("leave");
+    assert!(g.systems.lobby.is_none());
+    assert_eq!(g.systems.net_cmd, Some(NetCmd::Leave));
+    g.run_key("back");
+    assert_eq!(g.systems.run_screen, Screen::Main);
+}
+
+#[test]
+fn an_error_shows_and_returns_to_the_multiplayer_page() {
+    let (Some(mut g), Some(font)) = (game(), font()) else { return };
+    g.systems.run_screen = Screen::JoinCode;
+    g.systems.lobby_error = Some("No lobby with that code".into());
+    assert_eq!(g.run_page().unwrap().confirm.unwrap().body, "No lobby with that code");
+    let mut m = Menus::default();
+    show(&mut m, &g, &font);
+    press(&mut m, &mut g, &font, Nav::Accept);
+    assert_eq!(g.systems.lobby_error, None);
+    assert_eq!(g.systems.run_screen, Screen::Multiplayer);
+    assert!(g.run_page().unwrap().confirm.is_none());
+}

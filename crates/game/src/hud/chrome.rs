@@ -60,11 +60,14 @@ pub fn money_text(money: i64) -> String {
     ui::number::money(money)
 }
 
-/// The player's money (yellow) in a box left of the corner button, and their level (light blue) in its own box left of that.
-pub fn paint_money(screen: [f32; 2], money: i64, level: i64, _lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) {
+/// The player's money (yellow) in a box left of the corner button, their level (light blue) left of that, and in a lobby its code and player count.
+pub fn paint_money(screen: [f32; 2], money: i64, level: i64, lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) {
     let corner = pause_button(screen);
     let right = money_box(corner.x - 8.0, corner, &money_text(money), theme::MONEY, font, out);
-    money_box(right, corner, &format!("Level {level}"), theme::LEVEL, font, out);
+    let right = money_box(right, corner, &format!("Level {level}"), theme::LEVEL, font, out);
+    if let Some((code, n)) = lobby {
+        money_box(right, corner, &format!("Lobby {code} · {n}"), theme::INK, font, out);
+    }
 }
 
 /// One shadowed box as tall as the corner button, ending at `right_edge`; returns the x 8 px left of it for the next box.

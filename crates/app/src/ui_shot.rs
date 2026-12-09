@@ -19,13 +19,15 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 25] = [
+const PAGES: [&str; 28] = [
     "stats",
     "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "gift", "opponents", "list", "teleport", "teleport_zoom",
     "settings_display", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
+    "multiplayer", "join_code", "main_in_lobby",
 ];
 const MONEY: i64 = 3000;
 const LEVEL: i64 = 4;
+const LOBBY: (&str, usize) = ("K7Q2", 3);
 const HUD_STATES: &str = include_str!("../../../benchmark/flows/hud_states.json");
 
 /// Every name `render` accepts: the idle HUD, the HUD states of `benchmark/flows/hud_states.json` (the Godot side poses the same ones) and the pages.
@@ -38,7 +40,7 @@ pub fn names() -> Vec<String> {
 
 /// The money box shows on the pause menu's pages (which includes settings), not on the garage, tune or wreck pages.
 fn has_money(name: &str) -> bool {
-    name.starts_with("pause_") || name.starts_with("settings_") || name == "confirm"
+    name.starts_with("pause_") || name.starts_with("settings_") || name == "confirm" || name == "main_in_lobby"
 }
 
 fn hud_states() -> Vec<(String, serde_json::Value)> {
@@ -142,6 +144,13 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "confirm" => settings::build(tree, SettingsPage::Reset, &SettingsModel::default()),
         "settings_schemes" => settings::build(tree, SettingsPage::Schemes, &SettingsModel::default()),
         "wreck" => wreck::build(tree),
+        "multiplayer" => game::pages::run::build(tree, &game::world_systems::run::game::mp_menu::multiplayer_page(Some(LOBBY))),
+        "join_code" => game::pages::run::build(tree, &game::pages::join_code::page("K7Q ")),
+        "main_in_lobby" => {
+            use game::pages::common::Entry;
+            let entries = vec![Entry::new("start", "Race").icon("race").desc("Pick an opponent, win their car"), Entry::new("garage", "Garage").icon("garage").desc("Buy and fit parts"), Entry::new("mp", "Multiplayer").icon("roam").desc("Race a rally with friends"), Entry::new("settings", "Settings").icon("settings")];
+            game::pages::run::build(tree, &game::pages::run::RunPage { title: "TAPPA".into(), entries, selected: 2, ..Default::default() })
+        }
         _ => return None,
     })
 }
@@ -266,7 +275,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         }
         if has_money(name) && name != "confirm" {
             chrome::paint_fullscreen_button(chrome::pause_button(FRAME), &mut list);
-            chrome::paint_money(FRAME, MONEY, LEVEL, None, &font, &mut list);
+            chrome::paint_money(FRAME, MONEY, LEVEL, (name == "main_in_lobby").then_some(LOBBY), &font, &mut list);
         }
         if let Some(strip) = preview_strip.as_mut() {
             let c = config::Config::defaults();
