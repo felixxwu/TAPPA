@@ -65,6 +65,8 @@ pub struct Renderer {
     sky_fog: [f32; 4],
     car: Option<Car>,
     ghost: Option<Car>,
+    /// Other players' cars, drawn see-through like the pace ghost.
+    players: Vec<(String, Car)>,
     /// The cockpit camera's interior, posed at the eye; hidden unless that camera is in use.
     cockpit: Option<Car>,
     props: Option<Props>,
@@ -301,6 +303,7 @@ impl Renderer {
             sky_fog: [0.0; 4],
             car: None,
             ghost: None,
+            players: Vec::new(),
             cockpit: None,
             props: None,
             effects: None,
@@ -469,16 +472,20 @@ impl Renderer {
     }
 
     /// Shows another player's car as a see-through ghost under `id`; `None` removes it.
-    pub fn set_player_ghost(&mut self, _id: &str, _source: Option<&CarSource>, _alpha: f32) -> Result<(), String> {
-        todo!()
+    pub fn set_player_ghost(&mut self, id: &str, source: Option<&CarSource>, alpha: f32) -> Result<(), String> {
+        self.players.retain(|(i, _)| i != id);
+        if let Some(s) = source {
+            self.players.push((id.to_string(), Car::ghost(&self.device, &self.queue, s, alpha)?));
+        }
+        Ok(())
     }
 
-    pub fn player_ghost_mut(&mut self, _id: &str) -> Option<&mut Car> {
-        None
+    pub fn player_ghost_mut(&mut self, id: &str) -> Option<&mut Car> {
+        self.players.iter_mut().find(|(i, _)| i == id).map(|(_, c)| c)
     }
 
     pub fn player_ids(&self) -> Vec<String> {
-        Vec::new()
+        self.players.iter().map(|(i, _)| i.clone()).collect()
     }
 
     pub fn car(&self) -> Option<&Car> {
@@ -706,7 +713,7 @@ impl Renderer {
         if let Some(props) = &mut self.props {
             props.upload(&self.queue, &cam, headlights);
         }
-        for car in self.car.iter().chain(&self.ghost).chain(self.cockpit.iter().filter(|c| c.visible)) {
+        for car in self.car.iter().chain(&self.ghost).chain(self.players.iter().map(|(_, c)| c).filter(|c| c.visible)).chain(self.cockpit.iter().filter(|c| c.visible)) {
             car.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]]);
         }
         if let Some(fx) = &mut self.effects {
@@ -769,6 +776,9 @@ impl Renderer {
         if let Some(g) = &self.ghost {
             g.draw(&mut pass);
         }
+        for (_, p) in &self.players {
+            p.draw(&mut pass);
+        }
         // Last of the solid things: nothing in the world stands between the eye and the dash.
         if let Some(c) = &self.cockpit {
             c.draw(&mut pass);
@@ -811,6 +821,11 @@ impl Renderer {
         }
         for c in self.car.iter().chain(&self.ghost).chain(&self.cockpit).filter(|c| c.visible) {
             c.stats(&mut rows);
+        }
+        for (_, c) in self.players.iter().filter(|(_, c)| c.visible) {
+            let mut own = Vec::new();
+            c.stats(&mut own);
+            add(&mut rows, "player ghosts", (0, 0), 1, own.iter().map(|r| r.tris).sum(), own.iter().map(|r| r.draws).sum());
         }
         if let Some(f) = &self.effects {
             f.stats(&mut rows);

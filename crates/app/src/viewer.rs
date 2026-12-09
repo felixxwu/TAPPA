@@ -971,6 +971,8 @@ pub struct World {
     ghost_body: game::world_systems::run::ghost::GhostBody,
     ghost_clock: f64,
     ghost_mounts: Vec<render::car::WheelMount>,
+    /// Each other player's wheel spin angle, and the clock it was last turned at.
+    player_spin: std::collections::HashMap<String, (f64, f32)>,
     felled_rev: u32,
     /// The snow weather as last drawn: a change redraws every tree, tuft and ground chunk in its other look.
     snow: bool,
@@ -1015,7 +1017,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
+        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), player_spin: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
     }
 
     /// Draws `car` from now on instead of the car the world was built with.
@@ -1596,7 +1598,42 @@ impl World {
     }
 
     /// Places the other players' ghost cars where their latest poses put them.
-    pub fn pose_players(&mut self, _game: &Game) {}
+    pub fn pose_players(&mut self, game: &Game) {
+        let now = platform::now_ms() / 1000.0;
+        let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
+        for id in self.renderer.player_ids() {
+            let pose = game.systems.remote.get(&id).and_then(|t| t.at(now));
+            let Some(car) = self.renderer.player_ghost_mut(&id) else { continue };
+            car.visible = pose.is_some();
+            let Some(p) = pose else {
+                self.player_spin.remove(&id);
+                continue;
+            };
+            let r = glam::Mat3::from_quat(glam::Quat::from_xyzw(p.rot[0], p.rot[1], p.rot[2], p.rot[3]).normalize());
+            let (x, y, z) = (r.x_axis, r.y_axis, r.z_axis);
+            car.pose = [x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, p.pos[0], p.pos[1], p.pos[2]];
+            car.light = light;
+            let spin = self.player_spin.entry(id).or_insert((now, 0.0));
+            // The tyre reaches the model's lowest point, so that gap is its radius.
+            let radius = car.wheels.first().map_or(0.3, |w| w.hub[1] - car.min_y).max(0.1);
+            let dt = (now - spin.0).clamp(0.0, 0.5) as f32;
+            *spin = (now, (spin.1 - p.speed * dt / radius) % std::f32::consts::TAU);
+            for w in &mut car.wheels {
+                w.steer = if w.hub[2] < 0.0 { p.steer } else { 0.0 };
+                w.spin = spin.1;
+            }
+        }
+    }
+
+    /// Shows another player's car as a see-through ghost under their peer id (`None` removes it).
+    pub fn set_player_ghost_source(&mut self, id: &str, car: Option<&CarSource>) -> Result<(), String> {
+        self.renderer.set_player_ghost(id, car, GHOST_ALPHA)
+    }
+
+    /// Peer ids of the other players' ghost cars now loaded.
+    pub fn player_ghost_ids(&self) -> Vec<String> {
+        self.renderer.player_ids()
+    }
 
     /// Shows `car` as the see-through pace ghost (`None` removes it).
     pub fn set_ghost_source(&mut self, car: Option<&CarSource>) -> Result<(), String> {
