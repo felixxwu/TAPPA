@@ -1,0 +1,18 @@
+[package]
+name = "net"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+matchbox_socket = { version = "=0.15.0", default-features = false, features = ["tls12"] }
+async-trait = "0.1"
+futures = "0.3"
+futures-timer = "3"
+serde_json = "=1.0.149"
+platform = { path = "../platform" }
+game = { path = "../game" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen-futures = "=0.4.54"
+futures-timer = { version = "3", features = ["wasm-bindgen"] }

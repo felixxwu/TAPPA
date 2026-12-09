@@ -1,0 +1,1 @@
+ws_stream_wasm 0.7.5 from crates.io, unchanged except `crate-type = ["rlib"]` in Cargo.toml (upstream adds `cdylib`, which fails to link under `tools/build_viewer_web.sh`'s shared-memory flags). Pulled in by `matchbox_socket` for `crates/net`.

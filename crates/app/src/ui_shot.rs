@@ -261,12 +261,12 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             list.quads.clear();
             paint(&tree, page.root, &font, &mut list);
             chrome::paint_fullscreen_button(chrome::pause_button(FRAME), &mut list);
-            chrome::paint_money(FRAME, MONEY, LEVEL, &font, &mut list);
+            chrome::paint_money(FRAME, MONEY, LEVEL, None, &font, &mut list);
             paint(&tree, c.root, &font, &mut list);
         }
         if has_money(name) && name != "confirm" {
             chrome::paint_fullscreen_button(chrome::pause_button(FRAME), &mut list);
-            chrome::paint_money(FRAME, MONEY, LEVEL, &font, &mut list);
+            chrome::paint_money(FRAME, MONEY, LEVEL, None, &font, &mut list);
         }
         if let Some(strip) = preview_strip.as_mut() {
             let c = config::Config::defaults();

@@ -468,6 +468,19 @@ impl Renderer {
         self.ghost.as_mut()
     }
 
+    /// Shows another player's car as a see-through ghost under `id`; `None` removes it.
+    pub fn set_player_ghost(&mut self, _id: &str, _source: Option<&CarSource>, _alpha: f32) -> Result<(), String> {
+        todo!()
+    }
+
+    pub fn player_ghost_mut(&mut self, _id: &str) -> Option<&mut Car> {
+        None
+    }
+
+    pub fn player_ids(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     pub fn car(&self) -> Option<&Car> {
         self.car.as_ref()
     }

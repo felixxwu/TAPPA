@@ -76,6 +76,12 @@ pub struct Cloud {
 }
 
 impl Cloud {
+    /// The Firebase config, id token and uid a lobby signs its room messages with. Not signed in: starts a guest
+    /// (anonymous) sign-in and returns `None` until it lands; call again each frame.
+    pub fn multiplayer_auth(&mut self) -> Option<(codec::Config, String, String)> {
+        todo!()
+    }
+
     pub fn new(transport: Rc<dyn Transport>, store: Rc<dyn Store>, cfg: Config) -> Cloud {
         let clock: Clock = Rc::new(Cell::new(0.0));
         let events: Events = Rc::default();

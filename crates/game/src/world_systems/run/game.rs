@@ -13,7 +13,10 @@ use config::Value as Cv;
 use serde_json::{json, Value};
 use ui::theme::Role;
 
+pub mod lobby_flow;
+pub mod mp_menu;
 pub mod roam;
+pub mod spectate;
 
 const DT: f64 = 1.0 / 60.0;
 pub(crate) const STATS_KEY: &str = "run_stats";
@@ -67,6 +70,16 @@ pub enum Screen {
     RoamCars,
     RoamParts,
     RoamMap,
+    /// Create or join a lobby, or leave the one this player is in.
+    Multiplayer,
+    /// Typing a lobby's room code.
+    JoinCode,
+    /// The host picked a rally: join it or not.
+    Invite,
+    /// This player picked a car; the others haven't yet.
+    WaitStart,
+    /// This player's stage is over (finished or wrecked): watching the others until everyone is done.
+    Waiting,
 }
 
 pub use super::stats::Stats;
@@ -372,7 +385,7 @@ impl Game {
     }
 
     pub fn opponent_open(&self, id: &str) -> bool {
-        self.car_level(id) <= self.run_level().level && self.opponents().iter().any(|o| o == id)
+        self.car_level(id) <= self.lobby_min_level().unwrap_or(self.run_level().level) && self.opponents().iter().any(|o| o == id)
     }
 
     pub fn owns(&self, id: &str) -> bool {
@@ -525,9 +538,10 @@ impl Game {
         let g = Graph { pos: &pos, adj: &adj, height: &height };
         let mut found = None;
         let spent = std::mem::take(&mut run.spent);
+        let mut rng = run.stage_rng();
         for _ in 0..START_TRIES {
-            let from = run.rng().below(pos.len());
-            if let Some(st) = stage::build(&g, from, None, target + models::start_lines::LEN as f32, clear, tail, &spent, run.rng()).and_then(|st| stage::start_on_straight(&g, st)) {
+            let from = rng.below(pos.len());
+            if let Some(st) = stage::build(&g, from, None, target + models::start_lines::LEN as f32, clear, tail, &spent, &mut rng).and_then(|st| stage::start_on_straight(&g, st)) {
                 found = Some(st);
                 break;
             }
@@ -650,6 +664,14 @@ impl Game {
     }
 
     fn run_phase_changed(&mut self, run: &mut Run) {
+        if self.lobby_report(run) {
+            return;
+        }
+        self.run_settle(run);
+    }
+
+    /// A stage's end, alone or once the lobby has settled it: pay, or the failed / over screen.
+    pub(crate) fn run_settle(&mut self, run: &mut Run) {
         match run.phase {
             Phase::Cleared => {
                 let margin = run.target_s - run.total_s();
@@ -694,15 +716,22 @@ impl Game {
             Screen::Roam | Screen::RoamCars | Screen::RoamParts | Screen::RoamMap => {
                 self.roam_page(&mut page)?;
             }
+            Screen::Multiplayer | Screen::JoinCode => return self.mp_page(self.systems.run_screen),
+            Screen::Invite | Screen::WaitStart | Screen::Waiting => return self.lobby_page(self.systems.run_screen),
             Screen::Main => {
                 page.title = "TAPPA".into();
                 page.entries = vec![
                     Entry::new("start", "Race").icon("race").desc("Pick an opponent, win their car"),
                     Entry::new("garage", "Garage").icon("garage").desc("Buy and fit parts"),
                     Entry::new("roam", "Free roam").icon("roam").desc("Drive anywhere in any car with any upgrade"),
+                ];
+                if self.systems.can_multiplayer {
+                    page.entries.push(Entry::new("mp", "Multiplayer").icon("roam").desc("Race a rally with friends"));
+                }
+                page.entries.extend([
                     Entry::new("stats", "Stats").icon("stats"),
                     Entry::new("settings", "Settings").icon("settings"),
-                ];
+                ]);
                 if self.systems.can_quit {
                     page.entries.push(Entry::new("quit_game", "Quit game").icon("quit"));
                 }
@@ -920,6 +949,9 @@ impl Game {
     pub fn run_key(&mut self, key: &str) {
         if self.roaming() {
             return self.roam_key(key);
+        }
+        if self.mp_key(key) || self.lobby_key(key) {
+            return;
         }
         match (self.systems.run_screen, key) {
             (Screen::Main, "roam") => self.roam_start(),

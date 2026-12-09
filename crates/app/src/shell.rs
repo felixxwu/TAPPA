@@ -1185,7 +1185,8 @@ impl Shell {
         if self.menus.model.can_fullscreen && !game.systems.wrecked {
             chrome::paint_fullscreen_button(fullscreen_rect(true, screen), &mut self.list);
         }
-        chrome::paint_money(screen, game.profile.money, game.run_level().level, &self.font, &mut self.list);
+        let lobby = game.systems.lobby.as_ref().map(|l| (l.code(), l.count()));
+        chrome::paint_money(screen, game.profile.money, game.run_level().level, lobby, &self.font, &mut self.list);
         for q in &mut self.list.quads[from..] {
             q.rect[0] += start[0];
             q.rect[1] += start[1];

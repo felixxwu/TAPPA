@@ -237,7 +237,7 @@ impl Game {
 
     /// The camera the player sees through, after this tick; `None` for a game made without cameras.
     pub fn view(&self) -> Option<View> {
-        if let Some(v) = self.replay_view().or_else(|| self.flyover_view()) {
+        if let Some(v) = self.replay_view().or_else(|| self.spectate_view()).or_else(|| self.flyover_view()) {
             return Some(v);
         }
         let (chase, cameras) = (self.chase.as_ref()?, self.cameras.as_ref()?);

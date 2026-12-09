@@ -1,0 +1,1 @@
+matchbox_socket 0.15.0 from crates.io. One change in `src/webrtc_socket/mod.rs`: `Messenger::HandshakeMeta` needs `Send` only off wasm. Upstream requires it everywhere, which holds only on single-threaded wasm; the game's web build has atomics on, where `JsValue` is not `Send`. Used by `crates/net`.

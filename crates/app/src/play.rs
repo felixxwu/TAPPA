@@ -122,6 +122,8 @@ struct Player {
     /// The pace ghost's car: the id shown, and a model still loading.
     ghost_id: String,
     ghost_rx: Option<(String, Receiver<Result<render::car::CarSource, String>>)>,
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    mp: crate::multiplayer::Mp,
     preview_failed: Vec<String>,
     gfx: Option<Gfx>,
     play: Option<Play>,
@@ -286,6 +288,16 @@ impl Player {
         }
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    fn sync_multiplayer(&mut self, now_s: f64) {
+        let (Some(play), Some(gfx)) = (self.play.as_mut(), self.gfx.as_mut()) else { return };
+        self.mp.step(&mut play.game, &mut self.persist, now_s);
+        self.mp.sync_players(&play.game, &mut gfx.world, &self.opts.paths);
+    }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    fn sync_multiplayer(&mut self, _now_s: f64) {}
+
     /// Loads the model of the car the stage's pace ghost shows, when it changes.
     fn sync_ghost(&mut self) {
         let (Some(play), Some(gfx)) = (self.play.as_ref(), self.gfx.as_mut()) else { return };
@@ -351,6 +363,7 @@ impl Player {
         self.settling = Some((0, 0));
         // Desktop windows can close themselves; a browser tab or a phone app is closed by the player.
         game.systems.can_quit = !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android"));
+        game.systems.can_multiplayer = !cfg!(any(target_os = "ios", target_os = "android"));
         let query = Some(platform::storage::take_page_query()).filter(|q| !q.is_empty()).or_else(platform::storage::take_launch_link).unwrap_or_default();
         self.persist.start(&mut game, &query);
         if self.opts.inputs.is_none() {
@@ -807,6 +820,7 @@ impl App for Player {
         self.sync_car();
         self.sync_previews();
         self.sync_ghost();
+        self.sync_multiplayer(now / 1000.0);
         self.pump_streaming();
         self.lift_loading_when_settled();
         if let Some(gfx) = &mut self.gfx {
@@ -840,6 +854,8 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         preview_rx: None,
         ghost_id: String::new(),
         ghost_rx: None,
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        mp: Default::default(),
         preview_failed: vec![],
         gfx: None,
         play: None,

@@ -61,7 +61,7 @@ pub fn money_text(money: i64) -> String {
 }
 
 /// The player's money (yellow) in a box left of the corner button, and their level (light blue) in its own box left of that.
-pub fn paint_money(screen: [f32; 2], money: i64, level: i64, font: &FontMetrics, out: &mut DrawList) {
+pub fn paint_money(screen: [f32; 2], money: i64, level: i64, _lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) {
     let corner = pause_button(screen);
     let right = money_box(corner.x - 8.0, corner, &money_text(money), theme::MONEY, font, out);
     money_box(right, corner, &format!("Level {level}"), theme::LEVEL, font, out);

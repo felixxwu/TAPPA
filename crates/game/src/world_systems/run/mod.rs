@@ -6,6 +6,8 @@ pub mod game;
 pub mod garage;
 pub mod ghost;
 pub mod levels;
+pub mod lobby;
+pub mod remote;
 pub mod rng;
 pub mod stage;
 pub mod stats;
@@ -236,17 +238,33 @@ pub struct Run {
     pub spent: std::collections::HashSet<usize>,
     cum: Vec<f32>,
     rng: Rng,
+    seed: u64,
 }
 
 impl Run {
     pub fn new(car: &str, opponent: &str, pay_mult: f64, seed: u64, mut params: Params) -> Run {
         params.weather = draw_weather(&params, &mut Rng::new(seed ^ WEATHER_SEED));
-        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), rng: Rng::new(seed), params }
+        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), rng: Rng::new(seed), seed, params }
     }
 
-    /// The generator the stage builder and the card draw share, so a seed replays the same run.
+    /// The generator the card draw uses, so a seed replays the same run.
     pub fn rng(&mut self) -> &mut Rng {
         &mut self.rng
+    }
+
+    /// The generator stage `k` is built from: the same for every player sharing the seed, whatever cards each drew.
+    pub fn stage_rng(&self) -> Rng {
+        Rng::new(self.seed ^ (self.k as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+    }
+
+    /// Someone else in the lobby beat the target: this stage counts as cleared, without the fast bonus.
+    pub fn group_clear(&mut self) {
+        todo!()
+    }
+
+    /// The lobby's wait ran out with this player still driving: the stage ends here, no retry spent.
+    pub fn stop(&mut self) {
+        todo!()
     }
 
     /// Stage `k` starts on `stage`, `pace` being the ghost's seconds to each of its samples (the last is the target): the clock is zero and the countdown is running.
@@ -492,6 +510,18 @@ mod tests {
             c.set_num(k, v.parse().unwrap()).unwrap();
         }
         Params::from_config(&c)
+    }
+
+    #[test]
+    fn stage_rng_ignores_draft_draws() {
+        let (mut a, b) = (Run::new("x", "o", 1.0, 7, params()), Run::new("y", "o", 1.0, 7, params()));
+        for _ in 0..5 {
+            a.rng().next_u64();
+        }
+        assert_eq!(a.stage_rng().next_u64(), b.stage_rng().next_u64());
+        let mut later = Run::new("x", "o", 1.0, 7, params());
+        later.k = 1;
+        assert_ne!(later.stage_rng().next_u64(), b.stage_rng().next_u64());
     }
 
     fn straight(n: usize) -> Stage {

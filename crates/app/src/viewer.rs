@@ -1389,6 +1389,7 @@ impl World {
         self.pose_wheels(game);
         self.set_lamps(game);
         self.pose_ghost(game);
+        self.pose_players(game);
         self.run_game_effects(game);
         if let (Some(sp), Some(streamer)) = (&game.spectators, &game.streamer) {
             let rows = crowd_rows(sp, &|x, z| streamer.terrain.bake.height(x, z) as f64, &game.world);
@@ -1593,6 +1594,9 @@ impl World {
             w.spin = drawn.spin;
         }
     }
+
+    /// Places the other players' ghost cars where their latest poses put them.
+    pub fn pose_players(&mut self, _game: &Game) {}
 
     /// Shows `car` as the see-through pace ghost (`None` removes it).
     pub fn set_ghost_source(&mut self, car: Option<&CarSource>) -> Result<(), String> {

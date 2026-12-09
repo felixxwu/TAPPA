@@ -85,6 +85,32 @@ pub struct WorldSystems {
     pub playback: Option<crate::stage_replay::Playback>,
     /// The main menu's camera flying along the roads (`flyover`).
     pub flyover: Option<crate::flyover::Flyover>,
+    /// The multiplayer lobby this player is in (`run::lobby`); `None` plays alone.
+    pub lobby: Option<run::lobby::Lobby>,
+    /// Lobby messages and events waiting for the host app to send or act on.
+    pub net_out: Vec<run::lobby::Out>,
+    /// What the multiplayer menu asked the network to do.
+    pub net_cmd: Option<NetCmd>,
+    /// A lobby problem to show the player (bad code, host left, can't connect).
+    pub lobby_error: Option<String>,
+    /// The other player the camera follows after this player's stage ended.
+    pub spectate: Option<String>,
+    /// The other players' cars, by peer id.
+    pub remote: std::collections::BTreeMap<String, run::remote::Track>,
+    /// This host can join lobbies (web and desktop, not phones).
+    pub can_multiplayer: bool,
+    /// The room code typed so far on the join page.
+    pub join_code: String,
+    /// The rally the host proposed: opponent and seed.
+    pub lobby_offer: Option<(String, u64)>,
+}
+
+/// A request from the menus to the network side.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NetCmd {
+    Create,
+    Join(String),
+    Leave,
 }
 
 impl WorldSystems {
@@ -136,6 +162,15 @@ impl WorldSystems {
             tape: Default::default(),
             playback: None,
             flyover: None,
+            lobby: None,
+            net_out: Vec::new(),
+            net_cmd: None,
+            lobby_error: None,
+            spectate: None,
+            remote: Default::default(),
+            can_multiplayer: false,
+            join_code: String::new(),
+            lobby_offer: None,
         }
     }
 }
