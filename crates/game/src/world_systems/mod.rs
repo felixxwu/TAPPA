@@ -103,6 +103,8 @@ pub struct WorldSystems {
     pub join_code: String,
     /// The rally the host proposed: opponent and seed.
     pub lobby_offer: Option<(String, u64)>,
+    /// The stage this player pressed Start on, while the rest of the lobby hasn't.
+    pub lobby_ready: Option<usize>,
 }
 
 /// A request from the menus to the network side.
@@ -171,6 +173,7 @@ impl WorldSystems {
             can_multiplayer: false,
             join_code: String::new(),
             lobby_offer: None,
+            lobby_ready: None,
         }
     }
 }

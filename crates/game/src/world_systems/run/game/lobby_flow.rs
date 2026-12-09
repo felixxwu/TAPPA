@@ -41,6 +41,12 @@ impl Game {
 
     /// In a lobby, guests can't pick a retry: the Failed page waits for the host instead.
     pub(crate) fn lobby_dress(&self, page: &mut RunPage) {
+        let on_roadmap = self.systems.run_screen == Screen::Roadmap && self.systems.run.as_ref().map(|r| r.k) == self.systems.lobby_ready;
+        if on_roadmap && self.systems.lobby.is_some() {
+            if let Some(start) = page.entries.first_mut() {
+                start.title = "Waiting for others".into();
+            }
+        }
         if self.systems.run_screen == Screen::Failed && self.systems.lobby.as_ref().is_some_and(|l| !l.is_host()) {
             page.entries.clear();
             page.header.push("Waiting for the host".into());
@@ -80,6 +86,7 @@ impl Game {
             }
             (Screen::Roadmap, "go") => {
                 let Some(k) = self.systems.run.as_ref().map(|r| r.k) else { return false };
+                self.systems.lobby_ready = Some(k);
                 self.lobby_do(|l| l.ready(k));
                 self.run_bump();
             }
@@ -202,6 +209,7 @@ impl Game {
                 self.systems.run_seed = fixed;
             }
             Event::Go { stage } => {
+                self.systems.lobby_ready = None;
                 if self.systems.run_screen == Screen::Roadmap && self.systems.run.as_ref().is_some_and(|r| r.k == stage) {
                     self.run_goto(Screen::Stage);
                 }
@@ -221,6 +229,7 @@ impl Game {
             Event::Over if self.systems.run_screen == Screen::Failed => self.run_give_up(),
             Event::Ended(reason) => {
                 self.systems.lobby = None;
+                self.systems.lobby_ready = None;
                 if in_run {
                     self.run_quit();
                     self.run_leave();

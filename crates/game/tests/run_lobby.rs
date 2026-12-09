@@ -116,9 +116,12 @@ fn racing() -> Option<(Game, Game)> {
         x.systems.run = Some(run);
         x.systems.run_screen = Screen::Roadmap;
     }
+    let start_title = |x: &Game| x.run_page().map(|p| p.entries[0].title.clone()).unwrap_or_default();
     press(&mut h, "go");
     pump(&mut h, &mut g);
     assert_eq!(h.systems.run_screen, Screen::Roadmap, "Go waits for everyone");
+    assert_eq!(start_title(&h), "Waiting for others");
+    assert_ne!(start_title(&g), "Waiting for others");
     press(&mut g, "go");
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
