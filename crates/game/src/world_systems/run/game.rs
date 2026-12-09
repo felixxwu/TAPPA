@@ -942,6 +942,7 @@ impl Game {
                 page.footer = vec![Entry::new("menu", "Main menu")];
             }
         }
+        self.lobby_dress(&mut page);
         Some(page)
     }
 
@@ -1206,6 +1207,7 @@ impl Game {
 
     /// The pause menu's Quit run: the run is lost, the money earned stays.
     pub fn run_quit(&mut self) {
+        self.lobby_quit();
         let Some(mut run) = self.systems.run.take() else { return };
         run.quit();
         self.run_finish_stats(&run, false);

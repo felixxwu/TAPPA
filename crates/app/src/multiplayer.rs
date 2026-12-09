@@ -86,12 +86,10 @@ impl Mp {
             let pose = own_pose(game, &self.me);
             game.systems.net_out.push(Out::Send { to: None, msg: Msg::Pose(pose) });
         }
-        // Events stay for the game, which handles them itself (`lobby_flow`).
-        let out = std::mem::take(&mut game.systems.net_out);
-        for o in out {
-            match o {
-                Out::Send { to, msg } => self.send(to, &msg),
-                ev => game.systems.net_out.push(ev),
+        // The game handles lobby events itself (`lobby_flow`); only sends reach here.
+        for o in std::mem::take(&mut game.systems.net_out) {
+            if let Out::Send { to, msg } = o {
+                self.send(to, &msg);
             }
         }
         if let Some(net) = &self.net {

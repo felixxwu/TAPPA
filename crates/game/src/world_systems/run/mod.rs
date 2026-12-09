@@ -259,12 +259,17 @@ impl Run {
 
     /// Someone else in the lobby beat the target: this stage counts as cleared, without the fast bonus.
     pub fn group_clear(&mut self) {
-        todo!()
+        let stage = self.params.stage_pay(self.pay_mult, self.k);
+        self.pay = Payout { stage, fast: 0, coins: (self.coins_got as f64 * self.params.coin_pay * self.pay_mult).round() as i64, stunts: self.pay.stunts };
+        self.earned += self.pay.total();
+        self.phase = Phase::Cleared;
     }
 
     /// The lobby's wait ran out with this player still driving: the stage ends here, no retry spent.
     pub fn stop(&mut self) {
-        todo!()
+        if matches!(self.phase, Phase::Countdown | Phase::Driving) {
+            self.phase = Phase::Over(Reason::TooSlow);
+        }
     }
 
     /// Stage `k` starts on `stage`, `pace` being the ghost's seconds to each of its samples (the last is the target): the clock is zero and the countdown is running.
@@ -777,5 +782,30 @@ mod tests {
         assert_eq!((p.effort(0), p.effort(1), p.effort(7)), (0.5, 0.6, 0.6));
         p.effort_mult = 0.5;
         assert_eq!(p.effort(1), 0.3, "the global scale multiplies every entry");
+    }
+
+    #[test]
+    fn a_group_clear_pays_the_stage_and_coins_but_no_speed_bonus() {
+        let mut r = Run::new("x", "o", 1.0, 1, params());
+        r.begin_stage(straight(11), steady(11));
+        r.coins_got = 2;
+        r.phase = Phase::Over(Reason::Wrecked);
+        r.group_clear();
+        assert_eq!(r.phase, Phase::Cleared);
+        assert_eq!(r.pay.stage, r.params.stage_pay(1.0, 0));
+        assert_eq!(r.pay.fast, 0);
+        assert!(r.pay.coins > 0);
+        assert_eq!(r.earned, r.pay.total());
+    }
+
+    #[test]
+    fn stopping_ends_the_stage_without_spending_a_retry() {
+        let mut r = Run::new("x", "o", 1.0, 1, params());
+        r.begin_stage(straight(11), steady(11));
+        let left = r.retries_left;
+        r.stop();
+        assert!(matches!(r.phase, Phase::Over(_)));
+        assert_eq!(r.retries_left, left);
+        assert_eq!(r.can_retry(), left > 0);
     }
 }

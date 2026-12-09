@@ -25,6 +25,8 @@ pub enum Msg {
     Result { stage: usize, cleared: bool },
     Retry,
     Over,
+    /// A player quit the rally but stays in the lobby: nothing waits for them again.
+    QuitRally { id: String, stage: usize },
     Leave,
 }
 
@@ -184,6 +186,7 @@ impl Lobby {
                 self.poses.insert(pose.id.clone(), pose);
                 out
             }
+            Msg::QuitRally { stage, .. } => self.drop_racer(from, stage, now),
             Msg::Leave => self.left(from, now),
             _ => vec![],
         }
@@ -242,6 +245,10 @@ impl Lobby {
                 if pose.id != self.me {
                     self.poses.insert(pose.id.clone(), pose);
                 }
+                return vec![];
+            }
+            Msg::QuitRally { id, .. } => {
+                self.racers.retain(|r| *r != id);
                 return vec![];
             }
             Msg::Leave => Event::Ended("The host left".into()),
@@ -313,6 +320,15 @@ impl Lobby {
             self.done.insert(me, false);
         }
         vec![send(Some(&self.host), Msg::GaveUp { id: self.me.clone(), stage })]
+    }
+
+    /// This player quits the rally but stays in the lobby. The host quitting ends the rally for everyone.
+    pub fn quit_rally(&mut self, stage: usize) -> Vec<Out> {
+        if self.is_host() {
+            return self.over();
+        }
+        self.racers.retain(|r| *r != self.me);
+        vec![send(Some(&self.host), Msg::QuitRally { id: self.me.clone(), stage })]
     }
 
     pub fn retry(&mut self) -> Vec<Out> {
@@ -411,6 +427,16 @@ impl Lobby {
         self.racers.clear();
         self.ready.clear();
         self.offer = None;
+    }
+
+    /// Host only: a player left the rally; the stage and later starts stop waiting for them.
+    fn drop_racer(&mut self, id: &str, stage: usize, now: f64) -> Vec<Out> {
+        let mut out = self.record(id, stage, false, false, now);
+        self.racers.retain(|r| r != id);
+        out.push(send(None, Msg::QuitRally { id: id.to_string(), stage }));
+        out.extend(self.check_go());
+        out.extend(self.settle(now));
+        out
     }
 
     /// Host only: notes a player done with the stage and settles it once everyone is in.
@@ -656,6 +682,23 @@ mod tests {
         room.drop_guest("g2", 6.0);
         assert!(room.all_got(&Event::Result { stage: 0, cleared: true }));
         assert_eq!(room.lobby("g1").count(), 2);
+    }
+
+    #[test]
+    fn a_guest_who_quits_the_rally_holds_nothing_up_and_stays_in_the_lobby() {
+        let mut room = Room::new(&[1, 1, 1]);
+        room.race();
+        room.act("g2", |l| l.quit_rally(0));
+        room.act("h", |l| l.finished(0, true, 2.0));
+        room.act("g1", |l| l.finished(0, false, 2.0));
+        room.pump(2.0);
+        assert!(room.events("h").contains(&Event::Result { stage: 0, cleared: true }));
+        room.act("h", |l| l.ready(1));
+        room.act("g1", |l| l.ready(1));
+        room.pump(3.0);
+        assert!(room.events("g1").contains(&Event::Go { stage: 1 }));
+        assert_eq!(room.lobby("h").count(), 3);
+        assert!(!room.lobby("g1").still_driving().contains(&"g2".to_string()));
     }
 
     #[test]
