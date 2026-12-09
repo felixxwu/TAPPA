@@ -229,13 +229,17 @@ impl Menus {
         self.run(intent)
     }
 
-    /// Left and right on a list's step row change its value, and Accept does nothing there; `None` for any other press.
+    /// Left and right on a list's step row change its value, and Accept does nothing there (a code row also takes up, down and Accept); `None` for any other press.
     fn step_press(&mut self, a: Action) -> Option<Vec<Effect>> {
         let page = self.top()?;
         let f = self.tree.focus.filter(|f| page.steps.contains(f))?;
+        let code = page.codes.contains(&f);
         let way = match a {
             Action::Left => "-",
             Action::Right => "+",
+            Action::Up if code => "up",
+            Action::Down if code => "down",
+            Action::Accept if code => "ok",
             Action::Accept => return Some(vec![]),
             _ => return None,
         };

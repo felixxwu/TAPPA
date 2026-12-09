@@ -64,22 +64,24 @@ fn the_join_code_page_is_navigable_by_keys_and_pad() {
     assert_eq!(g.systems.run_screen, Screen::JoinCode);
     let mut m = Menus::default();
     show(&mut m, &g, &font);
-    // Right steps the first letter forward from blank, left steps back from the end.
-    press(&mut m, &mut g, &font, Nav::Right);
-    press(&mut m, &mut g, &font, Nav::Down);
-    press(&mut m, &mut g, &font, Nav::Right);
-    press(&mut m, &mut g, &font, Nav::Right);
-    press(&mut m, &mut g, &font, Nav::Down);
-    press(&mut m, &mut g, &font, Nav::Left);
-    press(&mut m, &mut g, &font, Nav::Down);
-    press(&mut m, &mut g, &font, Nav::Down);
-    press(&mut m, &mut g, &font, Nav::Accept);
+    // Up and down change the letter under the cursor (forward from blank, or back from the end); left and right move it.
+    for a in [Nav::Up, Nav::Right, Nav::Up, Nav::Up, Nav::Right, Nav::Down, Nav::Accept] {
+        press(&mut m, &mut g, &font, a);
+    }
     assert_eq!(g.systems.net_cmd, None, "three letters can't join");
-    press(&mut m, &mut g, &font, Nav::Up);
-    press(&mut m, &mut g, &font, Nav::Right);
-    press(&mut m, &mut g, &font, Nav::Down);
-    press(&mut m, &mut g, &font, Nav::Accept);
+    for a in [Nav::Right, Nav::Up, Nav::Accept] {
+        press(&mut m, &mut g, &font, a);
+    }
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Join("AB9A".into())));
+    g.systems.net_cmd = None;
+    // Typing overwrites from the cursor, so a fix after the fact is left, then the right letter.
+    for a in [Nav::Left, Nav::Left] {
+        press(&mut m, &mut g, &font, a);
+    }
+    g.run_key("type:c");
+    show(&mut m, &g, &font);
+    press(&mut m, &mut g, &font, Nav::Accept);
+    assert_eq!(g.systems.net_cmd, Some(NetCmd::Join("AC9A".into())));
     press(&mut m, &mut g, &font, Nav::Back);
     assert_eq!(g.systems.run_screen, Screen::Multiplayer);
 }

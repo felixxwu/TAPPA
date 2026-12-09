@@ -1,4 +1,4 @@
-//! The room-code page: four slots, each stepped through the code alphabet with left and right, then Join.
+//! The room-code page: one code row typed on a keyboard, or on a pad moved along with left and right and changed with up and down.
 
 use super::common::{Entry, Row};
 use super::run::RunPage;
@@ -35,19 +35,21 @@ pub fn step(code: &str, i: usize, forward: bool) -> String {
     s.iter().map(|c| c.unwrap_or(' ')).collect()
 }
 
-/// `code` after a typed key: a code letter fills the first blank slot, `back` clears the last filled one.
-pub fn typed(code: &str, key: &str) -> String {
+/// `code` and the cursor after a typed key: a code letter fills the cursor's slot and moves on, `back` clears the one before.
+pub fn typed(code: &str, cursor: usize, key: &str) -> (String, usize) {
     let mut s = slots(code);
+    let mut cursor = cursor.min(LEN - 1);
     if key == "back" {
-        if let Some(last) = s.iter_mut().rev().find(|c| c.is_some()) {
-            *last = None;
+        // On a filled last slot, Backspace clears it where it stands.
+        if !(cursor == LEN - 1 && s[cursor].is_some()) {
+            cursor = cursor.saturating_sub(1);
         }
+        s[cursor] = None;
     } else if let Some(c) = key.chars().next().map(|c| c.to_ascii_uppercase()).filter(|c| key.len() == 1 && ALPHABET.contains(*c)) {
-        if let Some(blank) = s.iter_mut().find(|c| c.is_none()) {
-            *blank = Some(c);
-        }
+        s[cursor] = Some(c);
+        cursor = (cursor + 1).min(LEN - 1);
     }
-    s.iter().map(|c| c.unwrap_or(' ')).collect()
+    (s.iter().map(|c| c.unwrap_or(' ')).collect(), cursor)
 }
 
 /// The code once every slot is filled.
@@ -55,13 +57,22 @@ pub fn complete(code: &str) -> Option<String> {
     slots(code).into_iter().collect()
 }
 
-pub fn page(code: &str) -> RunPage {
-    let rows = slots(code).iter().enumerate().map(|(i, c)| Entry::new(&format!("slot{i}"), &format!("Letter {}", i + 1)).value(&c.map_or("-".into(), String::from), Role::Gold).kind(Row::Step)).collect();
+/// The code as shown: blanks as `_`, the cursor's slot in brackets.
+pub fn shown(code: &str, cursor: usize) -> String {
+    let s = slots(code);
+    let cell = |i: usize, c: Option<char>| {
+        let c = c.unwrap_or('_');
+        if i == cursor { format!("[{c}]") } else { c.to_string() }
+    };
+    s.iter().enumerate().map(|(i, c)| cell(i, *c)).collect::<Vec<_>>().join(" ")
+}
+
+pub fn page(code: &str, cursor: usize) -> RunPage {
     RunPage {
         id: "JoinCode".into(),
         title: "Join a lobby".into(),
-        header: vec!["Enter the room code your friend sees".into()],
-        entries: rows,
+        header: vec!["Type the room code your friend sees".into()],
+        entries: vec![Entry::new("code", "Room code").value(&shown(code, cursor), Role::Gold).kind(Row::Code)],
         list: true,
         footer: vec![Entry::new("join", "Join"), Entry::new("back", "Back")],
         back_key: Some("back".into()),
@@ -70,7 +81,7 @@ pub fn page(code: &str) -> RunPage {
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {
-    super::run::build(tree, &page("K7")).root
+    super::run::build(tree, &page("K7", 2)).root
 }
 
 #[cfg(test)]
@@ -78,13 +89,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn typing_fills_blanks_in_order_and_backspace_clears_the_last() {
-        let mut code = String::new();
+    fn typing_fills_at_the_cursor_and_backspace_clears_behind_it() {
+        let (mut code, mut cursor) = (String::new(), 0);
         for k in ["k", "7", "O", "q", "2", "x"] {
-            code = typed(&code, k);
+            (code, cursor) = typed(&code, cursor, k);
         }
-        assert_eq!(complete(&code).as_deref(), Some("K7Q2"));
-        code = typed(&code, "back");
-        assert_eq!(code, "K7Q ");
+        assert_eq!(complete(&code).as_deref(), Some("K7QX"), "a full code overtypes its last slot");
+        (code, cursor) = typed(&code, cursor, "back");
+        assert_eq!((code.as_str(), cursor), ("K7Q ", 3));
+        (code, cursor) = typed(&code, cursor, "back");
+        assert_eq!((code.as_str(), cursor), ("K7  ", 2));
+    }
+
+    #[test]
+    fn the_cursor_slot_is_marked() {
+        assert_eq!(shown("K7  ", 2), "K 7 [_] _");
     }
 }

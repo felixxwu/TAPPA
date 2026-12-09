@@ -37,7 +37,7 @@ impl Game {
         let s = &self.systems;
         let mut page = match self.mp_screen() {
             Screen::Multiplayer => multiplayer_page(s.lobby.as_ref().map(|l| (l.code(), l.count()))),
-            Screen::JoinCode => join_code::page(&s.join_code),
+            Screen::JoinCode => join_code::page(&s.join_code, s.join_cursor),
             _ => return None,
         };
         if let Some(e) = &s.lobby_error {
@@ -61,6 +61,7 @@ impl Game {
             }
             (Screen::Multiplayer, "join") if !in_lobby => {
                 self.systems.join_code.clear();
+                self.systems.join_cursor = 0;
                 self.run_goto(Screen::JoinCode);
             }
             (Screen::Multiplayer, "leave") => {
@@ -71,19 +72,22 @@ impl Game {
                 self.systems.net_cmd = Some(NetCmd::Leave);
                 self.run_bump();
             }
-            (Screen::JoinCode, "join") => {
+            (Screen::JoinCode, "join" | "code:ok") => {
                 if let Some(code) = join_code::complete(&self.systems.join_code) {
                     self.systems.net_cmd = Some(NetCmd::Join(code));
                 }
             }
             (Screen::JoinCode, k) if k.starts_with("type:") => {
-                self.systems.join_code = join_code::typed(&self.systems.join_code, &k["type:".len()..]);
+                (self.systems.join_code, self.systems.join_cursor) = join_code::typed(&self.systems.join_code, self.systems.join_cursor, &k["type:".len()..]);
                 self.run_bump();
             }
-            (Screen::JoinCode, k) => {
-                let Some((slot, way)) = k.strip_prefix("slot").and_then(|r| r.split_once(':')) else { return false };
-                let Ok(i) = slot.parse() else { return false };
-                self.systems.join_code = join_code::step(&self.systems.join_code, i, way == "+");
+            (Screen::JoinCode, "code:-" | "code:+") => {
+                let c = &mut self.systems.join_cursor;
+                *c = if key == "code:-" { c.saturating_sub(1) } else { (*c + 1).min(join_code::LEN - 1) };
+                self.run_bump();
+            }
+            (Screen::JoinCode, "code:up" | "code:down") => {
+                self.systems.join_code = join_code::step(&self.systems.join_code, self.systems.join_cursor, key == "code:up");
                 self.run_bump();
             }
             _ => return false,

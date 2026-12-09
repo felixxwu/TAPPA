@@ -101,6 +101,8 @@ pub struct WorldSystems {
     pub can_multiplayer: bool,
     /// The room code typed so far on the join page.
     pub join_code: String,
+    /// Which slot of the room code the join page is editing.
+    pub join_cursor: usize,
     /// The rally the host proposed: opponent and seed.
     pub lobby_offer: Option<(String, u64)>,
     /// The stage this player pressed Start on, while the rest of the lobby hasn't.
@@ -172,6 +174,7 @@ impl WorldSystems {
             remote: Default::default(),
             can_multiplayer: false,
             join_code: String::new(),
+            join_cursor: 0,
             lobby_offer: None,
             lobby_ready: None,
         }

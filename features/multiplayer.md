@@ -7,7 +7,7 @@
 Up to 4 players (`lobby::MAX_PLAYERS`) drive the same rally run together, on web and desktop (not phones: `systems.can_multiplayer`, and `net` is only an `app` dependency off iOS/Android).
 
 ## Flow
-- Main → **Multiplayer** → **Create lobby** (a 4-character code from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`) or **Join lobby** (four slots: typed, or stepped with left/right; `pages/join_code.rs`). In a lobby a third corner box reads `Lobby CODE · n`.
+- Main → **Multiplayer** → **Create lobby** (a 4-character code from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`) or **Join lobby** (one `Row::Code` row: typed on a keyboard, or on a pad left/right move the cursor, up/down change its letter and Accept joins; `pages/join_code.rs`). In a lobby a third corner box reads `Lobby CODE · n`.
 - The host picks a rally. The list only opens rallies the lowest-level member could race (`opponent_open` → `lobby_min_level`). Every guest gets an invite and picks their **own** car; one decline cancels it for all.
 - Everyone builds identical stages from the host's seed (`systems.run_seed`). Each stage has its own generator (`Run::stage_rng`), so different draft picks never change later routes.
 - Each roadmap's Start waits for everyone (`Ready` → `Go`).

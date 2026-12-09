@@ -15,6 +15,8 @@ pub struct Page {
     pub rows: Vec<NodeId>,
     /// The rows among them whose value left and right change.
     pub steps: Vec<NodeId>,
+    /// The code-entry rows among them, whose up and down change the character under the cursor.
+    pub codes: Vec<NodeId>,
     /// The empty node the host paints a map into (free roam's teleport page).
     pub area: Option<NodeId>,
 }
@@ -30,7 +32,7 @@ pub enum Intent {
 
 impl Page {
     pub fn new(root: NodeId) -> Page {
-        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], area: None }
+        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], codes: vec![], area: None }
     }
 
     pub fn key(&mut self, id: NodeId, key: &str) {
@@ -251,6 +253,9 @@ pub enum Row {
     Press,
     /// Left and right send `<key>:-` and `<key>:+`.
     Step,
+    /// Text typed one character at a time: left and right send `<key>:-` and `<key>:+` (the cursor),
+    /// up and down `<key>:up` and `<key>:down` (the character), Accept `<key>:ok`.
+    Code,
     /// Shown, never under the cursor.
     Info,
 }
@@ -512,8 +517,11 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
         tree.m(b).focus_style = Some(BoxStyle::EMPTY);
         page.key(b, &e.key);
         page.rows.push(b);
-        if e.row == Row::Step {
+        if matches!(e.row, Row::Step | Row::Code) {
             page.steps.push(b);
+        }
+        if e.row == Row::Code {
+            page.codes.push(b);
         }
         if !e.greyed {
             buttons.push((i, b));
