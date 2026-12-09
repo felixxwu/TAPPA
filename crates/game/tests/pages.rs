@@ -979,3 +979,22 @@ fn the_replay_page_continues_from_the_keyboard_or_pad() {
     assert_eq!(tree.focus, page.node("continue"));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("continue".into()));
 }
+
+#[test]
+fn the_selected_card_sits_mid_screen_in_any_window_width() {
+    use game::pages::common::{card_page, CardSpec, Entry};
+    let Some(font) = font() else { return };
+    for w in [1280.0, 640.0, 400.0] {
+        for selected in [0, 3] {
+            let mut tree = Tree::default();
+            let spec = CardSpec { title: "Cards".into(), entries: (0..6).map(|i| Entry::new(&format!("k{i}"), "Card")).collect(), selected, ..Default::default() };
+            let page = card_page(&mut tree, &spec);
+            let area = Rect::new(0.0, 0.0, w, 720.0);
+            tree.layout(page.root, area, &font);
+            page.sync_carousel(&mut tree);
+            tree.layout(page.root, area, &font);
+            let card = tree.n(page.carousel.unwrap()).children[selected];
+            assert!((tree.n(card).rect.center()[0] - w / 2.0).abs() <= 1.0, "card {selected} at width {w}");
+        }
+    }
+}

@@ -166,8 +166,6 @@ const CARD_VIEW_PAD: f32 = 4.0;
 const ART_H: f32 = 124.0;
 const CAR_ART_H: f32 = 170.0;
 const CARD_ICON_INSET: f32 = 0.22;
-/// Godot's card pages span the whole screen width, so the carousel centres on x = 640.
-const SCREEN_W: f32 = 1280.0;
 const CARD_COL_SEP: f32 = 10.0;
 const HEADER_SLOT_H: f32 = 60.0;
 
@@ -326,7 +324,7 @@ pub struct CardSpec {
 
 /// `CardUI.card_page` + `card_list`: a titled row of cards, one focusable title button each, with the cursor on `selected`.
 pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
-    let f = frame_with(tree, &spec.title, Some(SCREEN_W), !spec.backdrop, 0.0, 0, 0);
+    let f = frame_with(tree, &spec.title, None, !spec.backdrop, 0.0, 0, 0);
     if spec.backdrop {
         let d = tree.add(Some(f.root), Kind::ColorRect);
         tree.full_rect(d);
