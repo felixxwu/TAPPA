@@ -33,6 +33,8 @@ impl Game {
         let look = LookInput { stick: self.look_stick as f64, current: true };
         let Some(chase) = self.chase.as_mut() else { return false };
         chase.tick(&target, look, 1.0 / 60.0);
+        // Several ticks can run in one frame; each moves the clock on so the camera never sees the car stand still then jump.
+        self.systems.net_now += 1.0 / 60.0;
         true
     }
 
@@ -80,7 +82,9 @@ impl Game {
     fn spectate_target(&self) -> Option<Target> {
         let id = self.systems.spectate.as_ref()?;
         let pose = self.spectate_pose()?;
-        let v = self.systems.remote.get(id).map_or([0.0; 3], |t| t.velocity());
+        // Measured across a tenth of a second of the smoothed path, so the camera reads no jolt where one message hands over to the next.
+        let before = self.systems.remote.get(id).and_then(|t| t.at(self.systems.net_now - 0.1));
+        let v = before.map_or([0.0; 3], |b| [0, 1, 2].map(|i| (pose.pos[i] - b.pos[i]) / 0.1));
         Some(Target {
             transform: Transform3D::new(physics::vehicle::basis_from_quat(pose.rot), Vec3::new(pose.pos[0], pose.pos[1], pose.pos[2])),
             velocity: Vec3::new(v[0], v[1], v[2]),
