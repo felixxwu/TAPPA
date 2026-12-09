@@ -54,6 +54,11 @@ impl Server {
             }
             return reply(200, json!({"localId": uid, "idToken": "id", "refreshToken": format!("r-{uid}"), "email": email, "expiresIn": "3600"}));
         }
+        if url.contains("accounts:signUp") {
+            let uid = format!("anon-{}", self.users.len());
+            self.users.push(uid.clone());
+            return reply(200, json!({"localId": uid, "idToken": "anon-id", "refreshToken": format!("r-{uid}"), "expiresIn": "3600"}));
+        }
         if url.contains("accounts:delete") {
             self.users.clear();
             return reply(200, json!({}));
@@ -329,4 +334,47 @@ fn an_opened_link_signs_in_with_the_code_it_carries() {
     d.cloud.open_link("https://tappa.felixwu.me/sign-in");
     d.run(1.0);
     assert!(!d.cloud.is_signed_in());
+}
+
+#[test]
+fn anonymous_sign_in_stores_a_uid_and_token() {
+    use game::cloud::{auth::Auth, net::{Rest, Tasks}};
+    let server = Rc::new(RefCell::new(Server::default()));
+    let store = Rc::new(MemStore::default());
+    let auth = || Rc::new(Auth::new(Rc::new(Rest::new(Rc::new(Fake(server.clone())), Rc::default())), store.clone(), Rc::new(Config::new(false, "linux", false)), Rc::default(), Rc::default()));
+    let a = auth();
+    let mut tasks = Tasks::default();
+    let op = tasks.spawn({ let a = a.clone(); async move { a.sign_in_anonymously().await } });
+    for _ in 0..100 {
+        tasks.poll();
+    }
+    assert!(op.take().unwrap().ok);
+    assert!(a.is_signed_in());
+    assert_eq!((a.uid().as_str(), a.id_token().as_str()), ("anon-0", "anon-id"));
+    let restarted = auth();
+    assert!(restarted.restore());
+    assert_eq!(restarted.uid(), "anon-0");
+}
+
+#[test]
+fn multiplayer_auth_signs_in_a_guest_then_returns_its_token() {
+    let (server, mut d) = setup();
+    assert!(d.cloud.multiplayer_auth().is_none());
+    for _ in 0..100 {
+        if d.cloud.multiplayer_auth().is_some() {
+            break;
+        }
+        d.run(0.1);
+    }
+    let (_, token, uid) = d.cloud.multiplayer_auth().expect("signed in as a guest");
+    assert_eq!((token.as_str(), uid.as_str()), ("anon-id", "anon-0"));
+    assert_eq!(server.borrow().log.iter().filter(|(_, url, _)| url.contains("accounts:signUp")).count(), 1);
+}
+
+#[test]
+fn multiplayer_auth_keeps_a_signed_in_account() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    assert_eq!(d.cloud.multiplayer_auth().map(|(_, _, uid)| uid), Some("uid-a@b.co".into()));
+    assert!(!server.borrow().log.iter().any(|(_, url, _)| url.contains("accounts:signUp")));
 }

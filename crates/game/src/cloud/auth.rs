@@ -65,6 +65,16 @@ impl Auth {
         self.s.borrow().id_token.clone()
     }
 
+    pub fn config(&self) -> &Config {
+        &self.cfg
+    }
+
+    /// True when the id token can be sent as is, without a refresh first.
+    pub fn token_fresh(&self) -> bool {
+        let s = self.s.borrow();
+        !s.id_token.is_empty() && self.clock.get() < s.expires_at - REFRESH_MARGIN_SEC
+    }
+
     pub fn signed_in_recently(&self) -> bool {
         let at = self.s.borrow().signed_in_at;
         at > 0.0 && self.clock.get() - at < RECENT_SIGN_IN_SEC
@@ -100,6 +110,11 @@ impl Auth {
         out
     }
 
+    /// A guest account with a real uid and no email, for players who never signed in.
+    pub async fn sign_in_anonymously(&self) -> Out {
+        self.identity_call("signUp", json!({"returnSecureToken": true})).await
+    }
+
     pub async fn delete_account(&self) -> Out {
         let fresh = self.ensure_fresh_token().await;
         if !fresh.ok {
@@ -114,8 +129,7 @@ impl Auth {
         if !self.is_signed_in() {
             return Out::fail("Not signed in.");
         }
-        let s = self.s.borrow().clone();
-        if !s.id_token.is_empty() && self.clock.get() < s.expires_at - REFRESH_MARGIN_SEC {
+        if self.token_fresh() {
             return Out::ok();
         }
         self.refresh().await

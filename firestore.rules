@@ -28,6 +28,22 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 
+    // Multiplayer lobbies: the host owns the room, members trade connection messages under it.
+    match /rooms/{code} {
+      allow create: if request.auth != null
+        && request.resource.data.host_uid == request.auth.uid
+        && code.matches('^[A-HJ-NP-Z2-9]{4}$');
+      allow read: if request.auth != null;
+      allow update, delete: if request.auth != null && resource.data.host_uid == request.auth.uid;
+
+      match /signals/{id} {
+        allow create: if request.auth != null
+          && request.resource.data.author == request.auth.uid
+          && request.resource.data.payload.size() < 16384;
+        allow read, delete: if request.auth != null;
+      }
+    }
+
     // Everything else is closed. New collections must opt in explicitly.
     match /{document=**} {
       allow read, write: if false;
