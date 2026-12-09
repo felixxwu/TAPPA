@@ -477,6 +477,20 @@ impl Shell {
                 return;
             }
         }
+        if game.systems.run_screen == game::world_systems::run::game::Screen::Waiting && !self.menus.is_open() {
+            // The spectating screen has no menu, so left and right switch the player being watched here.
+            let way = match ev {
+                DeviceEvent::Key { code, pressed: true } if code == "ArrowLeft" => Some("spec:prev"),
+                DeviceEvent::Key { code, pressed: true } if code == "ArrowRight" => Some("spec:next"),
+                DeviceEvent::PadButton { button: PadButton::DPadLeft, pressed: true, .. } => Some("spec:prev"),
+                DeviceEvent::PadButton { button: PadButton::DPadRight, pressed: true, .. } => Some("spec:next"),
+                _ => None,
+            };
+            if let Some(k) = way {
+                game.run_key(k);
+                return;
+            }
+        }
         if let DeviceEvent::Key { code, pressed: true } = ev {
             if game.systems.run_screen == game::world_systems::run::game::Screen::JoinCode {
                 let key = if code == "Backspace" { Some("back".to_string()) } else { key_char(code, false).map(String::from) };

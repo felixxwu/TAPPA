@@ -82,7 +82,8 @@ impl LiveHud {
     }
 
     fn paint_minimap_image(&mut self, game: &Game, screen: V) {
-        let (pos, fwd) = car_of(game);
+        // While spectating the map follows the player being watched.
+        let (pos, fwd) = game.spectate_ground().unwrap_or_else(|| car_of(game));
         // The map turns with the camera, so in a drift only the car's arrow swings.
         let look = game.view().map(|v| v.transform.basis.column(2)).map(|z| [-z.x, -z.z]).filter(|l| l[0].hypot(l[1]) > 0.1).unwrap_or(fwd);
         let d = minimap::home_rect(screen, self.cfg.size_frac, HUD_GAP)[2];
@@ -95,7 +96,20 @@ impl LiveHud {
         let car_uv = [0.5 + (pos[0] - at[0]) / pic_m, 0.5 + (pos[1] - at[1]) / pic_m];
         let frame = Frame { car_uv, pic_m: *pic_m, ..frame };
         let ghost = crate::world_systems::run::game::ghost_motion(game).map(|(_, m)| ([m.at[0] - pos[0], m.at[1] - pos[1]], minimap::on_map([-m.yaw.sin(), -m.yaw.cos()], frame.turn)));
-        self.image = Some((minimap_paint::warp(pix, &self.cfg, &frame, d as usize, minimap::on_map(car_arrow_dir(fwd), frame.turn), ghost), d as u32));
+        let mut image = minimap_paint::warp(pix, &self.cfg, &frame, d as usize, minimap::on_map(car_arrow_dir(fwd), frame.turn), ghost);
+        let players: Vec<(V, V)> = game
+            .systems
+            .lobby
+            .iter()
+            .flat_map(|l| l.poses())
+            .filter(|p| game.systems.spectate.as_ref() != Some(&p.id))
+            .map(|p| {
+                let z = physics::vehicle::basis_from_quat(p.rot).column(2);
+                ([p.pos[0] - pos[0], p.pos[2] - pos[1]], minimap::on_map(car_arrow_dir([-z.x, -z.z]), frame.turn))
+            })
+            .collect();
+        minimap_paint::paint_players(&mut image, &self.cfg, &frame, d as usize, &players);
+        self.image = Some((image, d as u32));
     }
 
     /// Painting takes several frames' time, so only the first picture is painted here; later ones go to `take_job`.
@@ -159,6 +173,12 @@ impl LiveHud {
         let warning = chrome::off_road_text(game.systems.off_road_s, c.f64("off_road_warning_after_s"), c.f64("off_road_reset_timeout_s"));
         if let Some(text) = warning {
             y = chrome::paint_top_label(screen, y, &text, font, out) + 9.0;
+        }
+        if let Some((label, wait)) = game.spectate_hud() {
+            y = chrome::paint_top_label(screen, y, &label, font, out) + 9.0;
+            if let Some(wait) = wait {
+                y = chrome::paint_top_label(screen, y, &wait, font, out) + 9.0;
+            }
         }
         let run = game.run_hud();
         if let Some((delta, ahead, _, penalty)) = &run {

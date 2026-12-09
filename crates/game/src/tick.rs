@@ -62,7 +62,9 @@ impl Game {
         }
         self.node_car(input);
         self.node_wheel_force_debug();
-        self.node_chase_camera();
+        if !self.spectate_tick() {
+            self.node_chase_camera();
+        }
         self.node_wheel_particles();
         self.node_dust_puffs();
         self.node_engine_smoke();

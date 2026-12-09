@@ -364,14 +364,26 @@ pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize, arrow: 
     }
     let df = d as f32;
     if let Some((offset, dir)) = ghost {
-        let uv = map_uv(cfg, frame, offset);
-        // A ghost off the map waits on its rim, on the side it is.
-        let (ox, oy) = (uv[0] - 0.5, uv[1] - 0.5);
-        let k = (GHOST_RIM / ox.hypot(oy).max(1e-6)).min(1.0);
-        fill_triangle(&mut out, d, car_arrow([(0.5 + ox * k) * df, (0.5 + oy * k) * df], dir, df), GHOST);
+        rim_arrow(&mut out, cfg, frame, d, offset, dir, GHOST);
     }
     fill_triangle(&mut out, d, car_arrow([(df * 0.5).round(), (df * cfg.car_y).round()], arrow, df), [255; 4]);
     out
+}
+
+/// The other players' arrows over a `warp`ed image, each as metres from the car and the way it points on the image.
+pub fn paint_players(out: &mut [u8], cfg: &MinimapCfg, frame: &Frame, d: usize, players: &[(V, V)]) {
+    let color = ui::theme::LEVEL.map(|c| (c * 255.0 + 0.5) as u8);
+    for &(offset, dir) in players {
+        rim_arrow(out, cfg, frame, d, offset, dir, color);
+    }
+}
+
+fn rim_arrow(out: &mut [u8], cfg: &MinimapCfg, frame: &Frame, d: usize, offset: V, dir: V, color: [u8; 4]) {
+    let (uv, df) = (map_uv(cfg, frame, offset), d as f32);
+    // An arrow off the map waits on its rim, on the side it is.
+    let (ox, oy) = (uv[0] - 0.5, uv[1] - 0.5);
+    let k = (GHOST_RIM / ox.hypot(oy).max(1e-6)).min(1.0);
+    fill_triangle(out, d, car_arrow([(0.5 + ox * k) * df, (0.5 + oy * k) * df], dir, df), color);
 }
 
 /// Where a ground spot `offset` metres from the car lands on the round image, in 0..1 across it: `warp`'s mapping run backwards.
