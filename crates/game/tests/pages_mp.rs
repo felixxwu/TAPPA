@@ -73,6 +73,14 @@ fn the_join_code_page_is_navigable_by_keys_and_pad() {
         press(&mut m, &mut g, &font, a);
     }
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Join("AB9A".into())));
+    let page = g.run_page().unwrap();
+    assert_eq!(page.header, ["Joining lobby AB9A..."], "a join shows it is under way");
+    assert_eq!(page.footer.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Cancel"]);
+    g.run_key("type:x");
+    assert_eq!(g.systems.join_code, "AB9A", "the code can't change while it is being joined");
+    press(&mut m, &mut g, &font, Nav::Back);
+    assert_eq!(g.systems.net_cmd, Some(NetCmd::Leave), "Cancel abandons the join");
+    assert_eq!(g.systems.run_screen, Screen::JoinCode);
     g.systems.net_cmd = None;
     // Typing overwrites from the cursor, so a fix after the fact is left, then the right letter.
     for a in [Nav::Left, Nav::Left] {
@@ -82,6 +90,7 @@ fn the_join_code_page_is_navigable_by_keys_and_pad() {
     show(&mut m, &g, &font);
     press(&mut m, &mut g, &font, Nav::Accept);
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Join("AC9A".into())));
+    press(&mut m, &mut g, &font, Nav::Back);
     press(&mut m, &mut g, &font, Nav::Back);
     assert_eq!(g.systems.run_screen, Screen::Multiplayer);
 }
@@ -94,6 +103,8 @@ fn the_multiplayer_page_offers_create_and_join_then_leave_in_a_lobby() {
     assert_eq!(keys(&g), ["create", "join", "back"]);
     g.run_key("create");
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Create));
+    assert_eq!(g.run_page().unwrap().header, ["Creating a lobby..."]);
+    g.systems.lobby_pending = None;
     g.systems.net_cmd = None;
     g.systems.lobby = Some(Lobby::host("K7Q2", "me", 1));
     assert_eq!(keys(&g), ["leave", "back"]);
