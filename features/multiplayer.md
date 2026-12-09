@@ -1,0 +1,30 @@
+# Multiplayer (peer-to-peer lobbies)
+
+**Source:** `crates/net` (`lib.rs` the `Net` socket, `signaller.rs` the Firestore-polled matchbox signaller, `room.rs` codes and Firestore documents), `crates/game/src/world_systems/run/lobby.rs` (the pure lobby state machine), `run/remote.rs` (other players' poses, smoothed), `run/game/lobby_flow.rs` (a run played in a lobby), `run/game/spectate.rs` (watching others), `run/game/mp_menu.rs` + `pages/join_code.rs` (menus), `hud/chrome.rs` `paint_money` (the corner box), `crates/app/src/multiplayer.rs` (moves messages between the game and `net`, loads ghost cars), `crates/render/src/frame.rs` `set_player_ghost` + `crates/app/src/viewer.rs` `pose_players` (drawing them), `crates/game/src/cloud` `multiplayer_auth` (guest sign-in), `firestore.rules` (`rooms`).
+**Tests:** `cargo test -p net`; `lobby.rs`, `remote.rs`, `join_code.rs` unit tests; `crates/game/tests/pages_mp.rs`, `run_lobby.rs`, `spectate.rs`, and the `multiplayer_auth_*` tests in `cloud.rs`.
+**Plan:** `todo/2026-12-09-multiplayer.md`.
+
+Up to 4 players (`lobby::MAX_PLAYERS`) drive the same rally run together, on web and desktop (not phones: `systems.can_multiplayer`, and `net` is only an `app` dependency off iOS/Android).
+
+## Flow
+- Main → **Multiplayer** → **Create lobby** (a 4-character code from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`) or **Join lobby** (four slots: typed, or stepped with left/right; `pages/join_code.rs`). In a lobby a third corner box reads `Lobby CODE · n`.
+- The host picks a rally. The list only opens rallies the lowest-level member could race (`opponent_open` → `lobby_min_level`). Every guest gets an invite and picks their **own** car; one decline cancels it for all.
+- Everyone builds identical stages from the host's seed (`systems.run_seed`). Each stage has its own generator (`Run::stage_rng`), so different draft picks never change later routes.
+- Each roadmap's Start waits for everyone (`Ready` → `Go`).
+- A finish or wreck reports to the host and switches to **spectating** the players still driving, with left/right to switch. The first finish starts a 30 s wait (`WAIT_S`). When everyone is in, or the wait ends, the host sends `Result`; the stage is **cleared for everyone if anyone beat the target**. A player cleared by someone else gets the stage pay and XP but no fast bonus (`Run::group_clear`). A failed stage's retry / give-up is the host's call.
+- A dropped connection counts as giving up. Quit run leaves the rally but not the lobby (`Msg::QuitRally`); the host quitting ends the rally for everyone. If the host leaves, the lobby ends.
+- Spectating has no menu page: `Shell` sends left/right (arrows, d-pad) as `spec:prev`/`spec:next`, and `spectate_tick` drives the chase camera from the watched player's latest pose (`tick.rs`). The room-code page takes typed letters the same way (`type:<char>`).
+
+## Network
+- **Topology:** a star. Only the host connects to each guest, and the host relays poses (`Msg::Pose`, 15 Hz, unreliable channel). Everything else goes on the reliable channel as JSON `lobby::Msg`.
+- **WebRTC** through `matchbox_socket`: browser WebRTC on web, the `webrtc` crate on native. It is vendored in `third_party/matchbox_socket` with one bound relaxed so it builds under the threaded web build, and `ws_stream_wasm` is vendored as rlib-only; see each folder's `VENDORED.md`. STUN only (Google's public server), no relay, so roughly 1 in 10 network pairs can't connect.
+- **Signalling through Firestore** (`signaller.rs`):
+  - `rooms/{CODE}` holds `host` (peer id), `host_uid`, `open` and `expireAt`.
+  - `rooms/{CODE}/signals/*` hold `from`, `to`, `author`, `kind`, `payload`, `seq` and `expireAt`.
+  - Each side polls `to == me` and deletes what it read, queueing a batch before deleting it (`take_batch`).
+  - Polling runs every 0.5 s during a handshake, then 2 s on the host only while the lobby is open (not during a run). A connected guest stops polling.
+- **Identity:** a signed-in player uses their account. Anyone else gets an anonymous Firebase account kept under `guest_auth.json` (`Auth::guest`), separate from cloud save, so a guest never syncs a save.
+
+## Firebase console (one-time, by hand)
+1. Authentication → enable **Anonymous** sign-in.
+2. Firestore → TTL policy on `expireAt` for the `rooms` and `signals` collection groups, so abandoned rooms clean themselves up.

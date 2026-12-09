@@ -80,6 +80,7 @@ git history has them.
 | [buildings.md](buildings.md) | `tools/building_lab.html` — procedural cottages / huts / barns as one-mesh, one-atlas low-poly buildings; `crates/models` + `bake_buildings` + `LevelBuildings` put a level's buildings in the game |
 | [shop-lab.md](shop-lab.md) | `tools/shop_lab.html` — procedural roadside car shop / tuning garage generated from a seed and a level `stock` list (cars on the forecourt, part props, sign, bunting) |
 | [rally-runs.md](rally-runs.md) | `tools/racing_line_lab.html` — a random rally stage on Hafren at real road width with its racing line, for tuning `run_line_*` |
+| [multiplayer.md](multiplayer.md) | Peer-to-peer lobbies (up to 4): room codes, Firestore-signalled WebRTC (`crates/net`), the host-run `Lobby`, shared stages, group stage results, other players as ghosts, spectating |
 | [start-lab.md](start-lab.md) | `tools/start_lab.html` + `crates/models/src/start_lines.rs` — procedural rally stage start (baked into the level's buildings.json) (arch, start control, gazebos, tape, seeded sponsor adverts) laid out around a road of a given width |
 | [rallies.md](rallies.md) | `LevelRallies` — the level's named rallies: spot finder (`tools/rally_spots.gd`), baked gravel pads, the active rally's start lines (solid) and crowds, the Dev rally picker |
 | [level-ao.md](level-ao.md) | Fake ambient occlusion in the level view: a ground-darkening map round trees / buildings / log piles, bush-cover vertex shade, and base-darkening on trees, bushes, buildings and log piles |
