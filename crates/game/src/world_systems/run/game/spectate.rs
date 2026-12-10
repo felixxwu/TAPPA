@@ -44,11 +44,17 @@ impl Game {
     pub fn spectate_hud(&self) -> Option<(String, Option<String>)> {
         let (lobby, id) = (self.systems.lobby.as_ref()?, self.systems.spectate.as_ref()?);
         let label = format!("Spectating · Player {}", lobby.player_number(id));
-        let wait = lobby.wait_left(self.lobby_now()).map(|s| {
-            let s = s.ceil() as i64;
-            format!("Waiting {}:{:02}", s / 60, s % 60)
-        });
+        let wait = lobby.wait_left(self.lobby_now()).map(|s| format!("Waiting {}", clock(s)));
         Some((label, wait))
+    }
+
+    /// For a player still driving once someone else has finished: how long is left before the stage ends for everyone.
+    pub fn lobby_wait_hud(&self) -> Option<String> {
+        if self.systems.spectate.is_some() || self.systems.run_screen != super::Screen::Stage {
+            return None;
+        }
+        let left = self.systems.lobby.as_ref()?.wait_left(self.lobby_now())?;
+        Some(format!("A player finished · {} left", clock(left)))
     }
 
     /// The watched player's car on the ground: where it is and the way it faces, for the minimap.
@@ -96,4 +102,9 @@ impl Game {
             wheelspin_excess: None,
         })
     }
+}
+
+fn clock(s: f64) -> String {
+    let s = s.ceil() as i64;
+    format!("{}:{:02}", s / 60, s % 60)
 }

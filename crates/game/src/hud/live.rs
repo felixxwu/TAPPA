@@ -180,6 +180,9 @@ impl LiveHud {
                 y = chrome::paint_top_label(screen, y, &wait, font, out) + 9.0;
             }
         }
+        if let Some(text) = game.lobby_wait_hud() {
+            y = chrome::paint_top_label(screen, y, &text, font, out) + 9.0;
+        }
         let run = game.run_hud();
         if let Some((delta, ahead, _, penalty)) = &run {
             let below = chrome::paint_top_label_in(screen, y, delta, if *ahead { theme::GREEN } else { theme::RED }, font, out);

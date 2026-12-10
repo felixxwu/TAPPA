@@ -103,3 +103,15 @@ fn a_menu_in_a_lobby_does_not_pause_the_world() {
     g.hold_for_menu(true);
     assert!(!g.paused, "in a lobby the others are still driving");
 }
+
+#[test]
+fn players_still_driving_see_how_long_is_left_once_someone_finishes() {
+    let Some(mut g) = game() else { return };
+    let mut l = lobby();
+    l.receive("b", Msg::Finished { id: "b".into(), stage: 0, beat: true }, 0.0);
+    g.systems.lobby = Some(l);
+    g.systems.run_screen = game::world_systems::run::game::Screen::Stage;
+    assert!(g.lobby_wait_hud().unwrap().starts_with("A player finished · 0:"));
+    g.systems.spectate = Some("c".into());
+    assert_eq!(g.lobby_wait_hud(), None, "a spectator sees the wait under the spectating label instead");
+}
