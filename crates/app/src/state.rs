@@ -25,7 +25,8 @@ fn floats<const N: usize>(v: &Value) -> Result<[f32; N], String> {
 
 /// The parts of a loaded state the world draws in place of what the game holds.
 pub struct Frozen {
-    pub wheels: Vec<([f32; 3], f32, f32)>,
+    /// Hub, steer, spin and lean (camber) per wheel.
+    pub wheels: Vec<([f32; 3], f32, f32, f32)>,
     pub crowd: Vec<Vec<f32>>,
     pub yard_hidden: Vec<bool>,
     pub seconds: f32,
@@ -59,8 +60,15 @@ pub fn apply(world: &mut World, game: &mut Game, state: &Value) -> Result<(), St
 
     let mut wheels = Vec::new();
     for w in state["wheels"].as_array().into_iter().flatten() {
-        let [x, y, z, steer, spin] = floats(w)?;
-        wheels.push(([x, y, z], steer, spin));
+        // Older state files hold five numbers per wheel (no camber): the sixth reads as 0.
+        let (x, y, z, steer, spin, lean) = match floats::<6>(w) {
+            Ok([x, y, z, steer, spin, lean]) => (x, y, z, steer, spin, lean),
+            Err(_) => {
+                let [x, y, z, steer, spin] = floats(w)?;
+                (x, y, z, steer, spin, 0.0)
+            }
+        };
+        wheels.push(([x, y, z], steer, spin, lean));
     }
     let crowd = serde_json::from_value(state["crowd"].clone()).map_err(|e| format!("state crowd: {e}"))?;
     let yard_hidden = serde_json::from_value(state["yard_hidden"].clone()).map_err(|e| format!("state yard: {e}"))?;

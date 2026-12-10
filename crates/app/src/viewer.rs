@@ -222,7 +222,7 @@ async fn park_yard(root: &str, scene_bytes: &[u8], level_json: &Value, buildings
 /// A car part's vertices in car space: wheels sit at their hub.
 fn posed(car: &CarSource, p: &render::car::CarPart) -> Vec<Vec3> {
     let local = match car.wheels.get(p.wheel_index).filter(|_| p.wheel) {
-        Some(m) => render::car::wheel_matrix(&render::car::WheelPose { hub: m.hub, steer: 0.0, spin: 0.0 }),
+        Some(m) => render::car::wheel_matrix(&render::car::WheelPose { hub: m.hub, steer: 0.0, lean: 0.0, spin: 0.0 }),
         None => Mat4::IDENTITY,
     };
     p.vertices.iter().map(|v| local.transform_point3(Vec3::from(v.pos))).collect()
@@ -1427,7 +1427,7 @@ impl World {
 
     /// The last drawn frame as a state file (see `state.rs`).
     pub fn capture(&self, game: &Game, seconds: f32) -> Value {
-        let wheels: Vec<[f32; 5]> = self.renderer.car().map_or_else(Vec::new, |c| c.wheels.iter().map(|w| [w.hub[0], w.hub[1], w.hub[2], w.steer, w.spin]).collect());
+        let wheels: Vec<[f32; 6]> = self.renderer.car().map_or_else(Vec::new, |c| c.wheels.iter().map(|w| [w.hub[0], w.hub[1], w.hub[2], w.steer, w.spin, w.lean]).collect());
         let crowd = match (&game.spectators, &game.streamer) {
             (Some(sp), Some(st)) => crowd_rows(sp, &|x, z| st.terrain.bake.height(x, z) as f64, &game.world),
             _ => Vec::new(),
@@ -1505,14 +1505,14 @@ impl World {
         let Some(car) = self.renderer.car_mut() else { return };
         if let Some(frozen) = frozen {
             for (pose, w) in car.wheels.iter_mut().zip(&frozen.wheels) {
-                (pose.hub, pose.steer, pose.spin) = *w;
+                (pose.hub, pose.steer, pose.spin, pose.lean) = *w;
             }
             return;
         }
         let mounts: Vec<[f32; 3]> = self.inp.car.wheels.iter().map(|m| m.hub).collect();
         for (pose, w) in car.wheels.iter_mut().zip(match_wheels(&mounts, &hardpoints)) {
             if let Some(p) = w.and_then(|w| poses.get(w)) {
-                (pose.hub, pose.steer, pose.spin) = (p.hub, p.steer, p.spin);
+                (pose.hub, pose.steer, pose.spin, pose.lean) = (p.hub, p.steer, p.spin, p.lean);
             }
         }
     }

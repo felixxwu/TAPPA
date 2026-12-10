@@ -137,7 +137,7 @@ pub fn source() -> CarSource {
 
 /// The steering wheel's pose for road wheels turned `road_angle` radians left: the rim turns `ratio` times as far, the same way.
 pub fn wheel_pose(road_angle: f32, ratio: f32) -> crate::car::WheelPose {
-    crate::car::WheelPose { hub: WHEEL_HUB, steer: WHEEL_FACING, spin: -road_angle * ratio }
+    crate::car::WheelPose { hub: WHEEL_HUB, steer: WHEEL_FACING, lean: 0.0, spin: -road_angle * ratio }
 }
 
 #[cfg(test)]

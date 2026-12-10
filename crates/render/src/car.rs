@@ -194,7 +194,7 @@ pub fn stock_model(car: &CarSource) -> (Texture, Vec<crate::props::PropVertex>) 
     let white = [(CELL as f32 * 1.5) / wf, (base + CELL as f32 * 0.5) / hf];
     let mut out = Vec::new();
     for p in &car.parts {
-        let hub = car.wheels.get(p.wheel_index).filter(|_| p.wheel).map_or(Mat4::IDENTITY, |m| wheel_matrix(&WheelPose { hub: m.hub, steer: 0.0, spin: 0.0 }));
+        let hub = car.wheels.get(p.wheel_index).filter(|_| p.wheel).map_or(Mat4::IDENTITY, |m| wheel_matrix(&WheelPose { hub: m.hub, steer: 0.0, spin: 0.0, lean: 0.0 }));
         let slot = p.texture.as_ref().and_then(|t| bodies.iter().position(|b| b.source == t.source));
         for &i in &p.indices {
             let v = &p.vertices[i as usize];
@@ -428,16 +428,18 @@ struct PartUniform {
     local: [[f32; 4]; 4],
 }
 
-/// One wheel as the car draws it this frame: the hub in car space, steering about y and spin about the axle (radians).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// One wheel as the car draws it this frame: the hub in car space, steering about y, lean about the car's forward axis (camber,
+/// already signed for the wheel's side: positive tips the top of the tyre towards -x) and spin about the axle (radians).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WheelPose {
     pub hub: [f32; 3],
     pub steer: f32,
+    pub lean: f32,
     pub spin: f32,
 }
 
 pub fn wheel_matrix(p: &WheelPose) -> Mat4 {
-    Mat4::from_translation(Vec3::from(p.hub)) * Mat4::from_rotation_y(p.steer) * Mat4::from_rotation_x(p.spin)
+    Mat4::from_translation(Vec3::from(p.hub)) * Mat4::from_rotation_y(p.steer) * Mat4::from_rotation_z(p.lean) * Mat4::from_rotation_x(p.spin)
 }
 
 #[repr(C)]
@@ -609,7 +611,7 @@ impl Car {
             let view = textures[slot].create_view(&Default::default());
             let buffer = uniform_buffer(device, "car part", std::mem::size_of::<PartUniform>());
             let wheel = p.wheel.then_some(p.wheel_index);
-            let local = wheel.and_then(|w| source.wheels.get(w)).map_or(Mat4::IDENTITY, |m| wheel_matrix(&WheelPose { hub: m.hub, steer: 0.0, spin: 0.0 }));
+            let local = wheel.and_then(|w| source.wheels.get(w)).map_or(Mat4::IDENTITY, |m| wheel_matrix(&WheelPose { hub: m.hub, steer: 0.0, spin: 0.0, lean: 0.0 }));
             queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: p.color, flags: [p.wheel as u32 as f32, opacity, 0.0, 0.0], local: local.to_cols_array_2d() }]));
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("car part"),
@@ -767,7 +769,7 @@ impl Car {
             vertices: vertex_buffer,
             indices: index_buffer,
             parts,
-            wheels: source.wheels.iter().map(|m| WheelPose { hub: m.hub, steer: 0.0, spin: 0.0 }).collect(),
+            wheels: source.wheels.iter().map(|m| WheelPose { hub: m.hub, steer: 0.0, spin: 0.0, lean: 0.0 }).collect(),
             _textures: textures,
         })
     }
@@ -974,9 +976,9 @@ mod tests {
 
     #[test]
     fn wheel_matrix_steers_about_y_and_spins_about_the_axle() {
-        let m = wheel_matrix(&WheelPose { hub: [1.0, 2.0, 3.0], steer: std::f32::consts::FRAC_PI_2, spin: 0.0 });
+        let m = wheel_matrix(&WheelPose { hub: [1.0, 2.0, 3.0], steer: std::f32::consts::FRAC_PI_2, spin: 0.0, lean: 0.0 });
         assert!((m.transform_point3(Vec3::new(1.0, 0.0, 0.0)) - Vec3::new(1.0, 2.0, 2.0)).length() < 1e-5);
-        let m = wheel_matrix(&WheelPose { hub: [0.0; 3], steer: 0.0, spin: std::f32::consts::FRAC_PI_2 });
+        let m = wheel_matrix(&WheelPose { hub: [0.0; 3], steer: 0.0, lean: 0.0, spin: std::f32::consts::FRAC_PI_2 });
         assert!((m.transform_point3(Vec3::X) - Vec3::X).length() < 1e-5);
         assert!((m.transform_point3(Vec3::Y) - Vec3::Z).length() < 1e-5);
     }

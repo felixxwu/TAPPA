@@ -1,5 +1,6 @@
 //! Where each drawn wheel sits and how it is turned, read off the physics car the way `Drivetrain._update_visuals` poses Godot's wheel meshes.
 
+use engine_sim::geometry::wheel_frame;
 use physics::car::Car;
 
 /// One wheel as drawn: hub in car space, steering about y, and spin about the axle in the renderer's sign (forward driving is negative).
@@ -7,6 +8,8 @@ use physics::car::Car;
 pub struct WheelPose {
     pub hub: [f32; 3],
     pub steer: f32,
+    /// Camber as a lean about the car's forward axis, signed for the wheel's side (positive tips the top towards -x).
+    pub lean: f32,
     pub spin: f32,
 }
 
@@ -23,7 +26,14 @@ pub fn wheel_poses(car: &Car, hidden_bump_travel: f64) -> Vec<WheelPose> {
             let visible_top = params.hardpoint.y - hidden_bump_travel as f32;
             let rise = (state.position.y - visible_top).max(0.0);
             let shown = spin - roll as f64;
-            WheelPose { hub: [state.position.x, state.position.y - rise, state.position.z], steer: state.steering, spin: -(shown as f32) }
+            // The same frame the tyre's heading comes from, so the drawn wheel and the simulated one agree.
+            let frame = wheel_frame(&params.geometry, params.side, (params.rest_length - state.suspension_length) as f64, state.steering, params.radius as f64, params.steers);
+            WheelPose {
+                hub: [state.position.x + frame.hub_offset.x, state.position.y - rise + frame.hub_offset.y, state.position.z + frame.hub_offset.z],
+                steer: frame.yaw,
+                lean: -params.side * frame.camber,
+                spin: -(shown as f32),
+            }
         })
         .collect()
 }
