@@ -58,6 +58,8 @@ pub struct DrivetrainConfig {
     pub abs_release_ratio: f64,
     pub traction_ellipse_ratio: f64,
     pub tire_norm_floor: f64,
+    /// What camber does to the tyre (all 0 = camber is ignored).
+    pub camber: crate::geometry::CamberTyre,
     pub low_speed_grip_boost_kmh: f64,
     pub low_speed_grip_boost_max: f64,
     pub low_speed_grip_boost_rev_start: f64,
@@ -105,6 +107,7 @@ impl DrivetrainConfig {
             abs_release_ratio: f("abs_release_ratio"),
             traction_ellipse_ratio: f("traction_ellipse_ratio"),
             tire_norm_floor: f("tire_norm_floor"),
+            camber: crate::geometry::CamberTyre::from_json(config),
             low_speed_grip_boost_kmh: f("low_speed_grip_boost_kmh"),
             low_speed_grip_boost_max: f("low_speed_grip_boost_max"),
             // Godot dumps have no such key: ramp from zero revs.
@@ -159,6 +162,8 @@ pub struct WheelIn {
     pub contact_point: Vec3,
     pub contact_normal: Vec3,
     pub steering: f32,
+    /// The tyre's lean off the ground in radians, positive towards the car's right (its `side` axis); 0 for an upright tyre.
+    pub lean: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -204,6 +209,8 @@ pub struct WheelContact {
     pub slip_lat_norm: f64,
     pub slip_angle: f64,
     pub slip_use: f64,
+    /// Lean off the ground, radians, positive towards `side`.
+    pub lean: f64,
     pub slip_long_norm: f64,
     pub force_n: f64,
     pub road_weight: f64,
@@ -340,6 +347,7 @@ impl Drivetrain {
             c.slide_ratio = surf.slide_ratio;
             c.road_weight = surf.road_weight;
             c.mu = mu;
+            c.lean = w.lean as f64;
             c.impulse_long = 0.0;
             c.impulse_lat = 0.0;
             prime_contact_slip(&self.cfg, c);
@@ -602,7 +610,11 @@ impl Drivetrain {
         let s_long_v = surface_vel - c.v_long;
         let s_lat_v = c.s_lat;
         let s_long = s_long_v / c.v_ref;
-        let s_lat = c.slip_lat_norm;
+        // A leaning tyre pushes sideways towards its lean, as if it carried a little extra lateral slip; the push
+        // is also let past the "stop the slide in one tick" cap below, which would otherwise zero it at no sideslip.
+        let camber = cfg.camber.uses_camber();
+        let thrust = if camber { cfg.camber.thrust * c.lean } else { 0.0 };
+        let s_lat = c.slip_lat_norm + thrust;
         let er = cfg.traction_ellipse_ratio;
         let (sx, sy) = ((s_long * er) as f32, s_lat as f32);
         let s = (sx * sx + sy * sy).sqrt() as f64;
@@ -612,7 +624,8 @@ impl Drivetrain {
             return (0.0, 0.0);
         }
         let rev = self.engine.omega / self.engine.redline_omega();
-        let mu = c.mu * low_speed_grip_boost(cfg.low_speed_grip_boost_kmh, cfg.low_speed_grip_boost_max, ch.linear_velocity.length() as f64, rev, cfg.low_speed_grip_boost_rev_start);
+        let camber_grip = if camber { (1.0 - cfg.camber.grip_loss * c.lean * c.lean).max(0.0) } else { 1.0 };
+        let mu = c.mu * camber_grip * low_speed_grip_boost(cfg.low_speed_grip_boost_kmh, cfg.low_speed_grip_boost_max, ch.linear_velocity.length() as f64, rev, cfg.low_speed_grip_boost_rev_start);
         let scale = |v: f32| v / s as f32 * mu as f32 * c.n_force as f32 * grip_curve(c.slip_peak, c.slide_ratio, s) as f32;
         let (fx, fy) = (scale(sx), scale(sy));
         let mut f_long = fx as f64 / er;
@@ -625,7 +638,7 @@ impl Drivetrain {
         let long_cap = s_long_v.abs() * share.min(spin_mass) / h;
         f_long = clampf(f_long, -long_cap, long_cap);
         // Never push sideways harder than stops the slide in one tick, or a parked car shakes; half, as a push at the ground also rolls the car.
-        let lat_cap = 0.5 * s_lat_v.abs() * share / (h * SPIN_SUBSTEPS as f64);
+        let lat_cap = 0.5 * (s_lat_v + thrust * c.v_ref).abs() * share / (h * SPIN_SUBSTEPS as f64);
         f_lat = clampf(f_lat, -lat_cap, lat_cap);
         (f_long as f32, f_lat as f32)
     }

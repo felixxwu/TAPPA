@@ -7,7 +7,7 @@ use crate::tree_fall::{plough_keep, plough_restore_velocity, should_fell_sized, 
 use crate::vehicle::{arr, quat_from_basis, Vehicle, WheelParams, STEP};
 use crate::world::{DynamicRules, GodotWorld};
 use crate::{BodySpec, Shape};
-use engine_sim::geometry::{wheel_frame, AxleGeometry};
+use engine_sim::geometry::{ground_camber, wheel_frame, AxleGeometry};
 use engine_sim::drivetrain::{
     engine_config_from_json, Chassis, Controls, DriveMode, Drivetrain, DrivetrainConfig, WheelIn, WheelSpec,
 };
@@ -33,6 +33,14 @@ pub struct YawReadout {
     pub assist: f64,
     /// A full-scale torque for this car: its weight times half its wheelbase.
     pub scale: f64,
+}
+/// What the tyres twist the steering with, about each steered wheel's own steering axis (N m, positive = towards a left turn).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RackReadout {
+    /// The sum over the steered wheels: what a steering wheel's motor would be asked to push against.
+    pub torque: f64,
+    /// Each wheel's share, in the car's wheel order (0 for an unsteered wheel).
+    pub wheels: [f64; 4],
 }
 const GRAVITY: f64 = 9.8;
 /// The project default (`physics/3d/default_angular_damp`), which the body adds to its own 0 in combine mode.
@@ -276,6 +284,8 @@ pub struct Car {
     /// This tick's spin-assist yaw torque (N m, positive turns the nose left), for the debug arrows.
     pub steer_assist_readout: f64,
     pub yaw: YawReadout,
+    /// The steering torque the tyres make this tick (see `read_rack`).
+    pub rack: RackReadout,
     /// The steering input as the handling model asks for it: eased toward the real input at `steer_request_rate`.
     pub steer_request: f64,
     /// This tick's wanted and requested turn rates about the car's up axis (rad/s), for `yaw`.
@@ -437,6 +447,7 @@ impl Car {
             hull_points: hull,
             steer_assist_readout: 0.0,
             yaw: YawReadout::default(),
+            rack: RackReadout::default(),
             steer_request: 0.0,
             yaw_rates: None,
             felled_trees: Vec::new(),
@@ -488,6 +499,7 @@ impl Car {
             mass: self.mass(),
             sprung_mass: self.vehicle.mass as f64,
         };
+        let cambered = self.drivetrain.cfg.camber.uses_camber();
         let wheels: Vec<WheelIn> = self
             .vehicle
             .wheels
@@ -495,7 +507,14 @@ impl Car {
             .zip(&self.vehicle.params)
             .map(|(w, p)| {
                 let frame = wheel_frame(&p.geometry, p.side, (p.rest_length - w.suspension_length) as f64, w.steering, p.radius as f64, p.steers);
-                WheelIn { in_contact: w.in_contact, contact_point: w.contact_point, contact_normal: w.contact_normal, steering: frame.yaw }
+                // The tyre's lean off the ground (its camber on the car plus how far the ground tilts under it), towards the car's right.
+                let lean = if cambered && w.in_contact {
+                    let n = self.vehicle.transform.basis.transposed().xform(w.contact_normal);
+                    p.side * ground_camber(frame.camber, p.side, n)
+                } else {
+                    0.0
+                };
+                WheelIn { in_contact: w.in_contact, contact_point: w.contact_point, contact_normal: w.contact_normal, steering: frame.yaw, lean }
             })
             .collect();
         let ctl = Controls { throttle: inputs.drive, brake: inputs.brake_input, handbrake: inputs.handbrake, declutch: inputs.declutch };
@@ -509,6 +528,7 @@ impl Car {
             gw.world.add_force_at(self.id, arr(f), arr(offset));
         }
 
+        self.read_rack(delta);
         self.apply_aero(gw, delta);
         self.update_steering(delta, steer_input, steer_demand, clampf(inputs.drive, 0.0, 1.0));
         self.steer_assist_readout = 0.0;
@@ -662,6 +682,30 @@ impl Car {
         let (wants, requested) = self.yaw_rates.map_or((0.0, 0.0), |(w, r)| (torque(w), torque(r)));
         let wheelbase = (self.front_axle - self.rear_axle).length() as f64;
         self.yaw = YawReadout { wants, requested, tyres, assist: self.steer_assist_readout, scale: self.mass() * 9.81 * wheelbase * 0.5 };
+    }
+
+    /// The tyres' twist on each steered wheel about its steering axis: the patch's force times its lever arm from where the axis
+    /// meets the ground, projected on the axis. The lever is the mechanical trail and scrub (from the geometry, which moves with
+    /// suspension travel) plus the tyre's own pneumatic trail, which fades as the tyre reaches its grip limit.
+    fn read_rack(&mut self, delta: f64) {
+        let basis = self.vehicle.transform.basis;
+        let pneumatic = self.drivetrain.cfg.camber.pneumatic_trail_m;
+        let mut rack = RackReadout::default();
+        for (i, (p, w)) in self.vehicle.params.iter().zip(&self.vehicle.wheels).enumerate() {
+            let c = &self.drivetrain.contacts[i];
+            if !p.steers || !c.live || i >= rack.wheels.len() {
+                continue;
+            }
+            let frame = wheel_frame(&p.geometry, p.side, (p.rest_length - w.suspension_length) as f64, w.steering, p.radius as f64, true);
+            let trail = frame.trail_m as f64 + pneumatic * (1.0 - c.slip_use).max(0.0);
+            // From the axis's foot on the ground to the contact patch, in the car's frame (+z is behind the car).
+            let arm = basis.xform(Vec3::new(-frame.axis_ground.x, 0.0, trail as f32));
+            let force = c.fwd * (c.impulse_long / delta) as f32 + c.side * (c.impulse_lat / delta) as f32;
+            let twist = arm.cross(force).dot(basis.xform(frame.axis_dir)) as f64;
+            rack.wheels[i] = twist;
+            rack.torque += twist;
+        }
+        self.rack = rack;
     }
 
     fn apply_deep_snow_drag(&mut self, gw: &mut GodotWorld) {

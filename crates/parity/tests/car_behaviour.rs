@@ -611,3 +611,133 @@ fn the_yaw_readout_points_the_way_the_car_is_asked_to_turn() {
     }
 }
 
+
+// ---- suspension geometry (crates/engine_sim/src/geometry.rs) ----
+
+/// The heading (x of the forward vector) of the left and right steered wheels after settling.
+fn front_heading_x(cfg: &CarConfig, tweak: impl FnOnce(&mut Value)) -> Option<(f32, f32)> {
+    let sim = Sim::new(cfg, tweak)?;
+    let heading = |side: f32| {
+        let i = sim.car.vehicle.params.iter().position(|p| p.steers && p.side == side).unwrap();
+        sim.car.drivetrain.contacts[i].fwd.x
+    };
+    Some((heading(-1.0), heading(1.0)))
+}
+
+#[test]
+fn toe_in_points_the_two_front_wheels_towards_each_other_and_none_leaves_them_square() {
+    for cfg in fixture_cars() {
+        let Some((l0, r0)) = front_heading_x(&cfg, |_| {}) else { return };
+        assert!(l0.abs() < 1e-3 && r0.abs() < 1e-3, "{}: no toe, both point dead ahead ({l0}, {r0})", cfg.id);
+        let (l, r) = front_heading_x(&cfg, |c| c["static_toe_deg_front"] = json!(1.0)).unwrap();
+        assert!(l > 1e-3 && r < -1e-3, "{}: toe-in turns the left nose right and the right nose left ({l}, {r})", cfg.id);
+        let (l, r) = front_heading_x(&cfg, |c| c["static_toe_deg_front"] = json!(-1.0)).unwrap();
+        assert!(l < -1e-3 && r > 1e-3, "{}: toe-out does the opposite ({l}, {r})", cfg.id);
+    }
+}
+
+/// How much of a sideways slide is left after a short time: the less grip, the more.
+fn slide_left_over(cfg: &CarConfig, tweak: impl FnOnce(&mut Value)) -> Option<f32> {
+    let mut sim = Sim::new(cfg, tweak)?;
+    sim.set_velocity([6.0, 0.0, 0.0]);
+    sim.run(&CarInput::default(), 30);
+    Some(sim.car.vehicle.linear_velocity.x.abs())
+}
+
+#[test]
+fn camber_off_the_ground_costs_grip_only_when_the_tyre_is_set_to_lose_it() {
+    for cfg in fixture_cars() {
+        let Some(plain) = slide_left_over(&cfg, |c| c["static_camber_deg_front"] = json!(6.0)) else { return };
+        let costs = slide_left_over(&cfg, |c| {
+            c["static_camber_deg_front"] = json!(6.0);
+            c["static_camber_deg_rear"] = json!(6.0);
+            c["tire_camber_grip_loss"] = json!(60.0);
+        })
+        .unwrap();
+        let rest = slide_left_over(&cfg, |c| {
+            c["static_camber_deg_rear"] = json!(6.0);
+        })
+        .unwrap();
+        assert!(costs > plain + 0.05, "{}: leaning tyres with a grip loss hold the slide less well ({costs} vs {plain})", cfg.id);
+        assert!((plain - rest).abs() < 0.2, "{}: with no grip loss set, camber alone leaves grip as it was ({plain} vs {rest})", cfg.id);
+    }
+}
+
+fn rack_torque_turning(cfg: &CarConfig, key: usize, tweak: impl FnOnce(&mut Value)) -> Option<f64> {
+    rack_torque_over(cfg, key, 30, tweak)
+}
+
+fn rack_torque_over(cfg: &CarConfig, key: usize, ticks: usize, tweak: impl FnOnce(&mut Value)) -> Option<f64> {
+    let mut sim = Sim::new(cfg, tweak)?;
+    sim.set_velocity([0.0, 0.0, -15.0]);
+    let mut sum = 0.0;
+    for _ in 0..ticks {
+        sim.run(&input(&[key]), 1);
+        sum += sim.car.rack.torque;
+    }
+    Some(sum)
+}
+
+#[test]
+fn a_car_with_no_steering_geometry_reads_no_rack_torque() {
+    for cfg in fixture_cars() {
+        let Some(t) = rack_torque_turning(&cfg, STEER_LEFT, |_| {}) else { return };
+        assert!(t.abs() < 1e-6, "{}: no trail or scrub means no lever arm ({t})", cfg.id);
+    }
+}
+
+#[test]
+fn trail_makes_the_tyres_try_to_straighten_the_wheels() {
+    for cfg in fixture_cars() {
+        for (key, sign) in [(STEER_LEFT, 1.0), (STEER_RIGHT, -1.0)] {
+            let Some(with_trail) = rack_torque_turning(&cfg, key, |c| c["mech_trail_m_front"] = json!(0.03)) else { return };
+            assert!(with_trail * sign < 0.0, "{} {sign}: the torque opposes the turn ({with_trail})", cfg.id);
+        }
+    }
+}
+
+#[test]
+fn the_tyres_own_pneumatic_trail_adds_to_the_pull_while_below_the_limit_and_fades_at_it() {
+    // The readout does not feed back into the physics, so two runs stay in step and can be compared tick by tick.
+    let (mut below, mut at_limit) = (0, 0);
+    for cfg in fixture_cars() {
+        let run = |pneumatic: f64| {
+            let mut sim = Sim::new(&cfg, |c| {
+                c["mech_trail_m_front"] = json!(0.03);
+                c["tire_pneumatic_trail_m"] = json!(pneumatic);
+            })?;
+            sim.set_velocity([0.0, 0.0, -15.0]);
+            let mut ticks = Vec::new();
+            for _ in 0..60 {
+                sim.run(&input(&[STEER_LEFT]), 1);
+                let uses: Vec<f64> = sim.car.vehicle.params.iter().enumerate().filter(|(_, p)| p.steers).map(|(i, _)| sim.car.drivetrain.contacts[i].slip_use).collect();
+                let (lo, hi) = (uses.iter().copied().fold(f64::MAX, f64::min), uses.iter().copied().fold(0.0f64, f64::max));
+                ticks.push((sim.car.rack.torque, lo, hi));
+            }
+            Some(ticks)
+        };
+        let (Some(plain), Some(with)) = (run(0.0), run(0.03)) else { return };
+        for ((a, ..), (b, lo, hi)) in plain.iter().zip(&with) {
+            if *hi < 0.9 && a.abs() > 1.0 {
+                assert!(b.abs() > a.abs(), "{}: below the limit pneumatic trail adds to the pull ({b} vs {a}, use {hi})", cfg.id);
+                below += 1;
+            } else if *lo >= 1.0 {
+                assert!((b - a).abs() <= 1e-6 * (a.abs() + 1.0), "{}: at the limit it has faded ({b} vs {a})", cfg.id);
+                at_limit += 1;
+            }
+        }
+    }
+    assert!(below > 0 && at_limit > 0, "the run covered both regimes ({below}, {at_limit})");
+}
+
+#[test]
+fn geometry_numbers_do_not_move_the_car_when_every_axle_is_neutral() {
+    let Some(a) = rack_torque_turning(&baseline_car(), STEER_LEFT, |_| {}) else { return };
+    let b = rack_torque_turning(&baseline_car(), STEER_LEFT, |c| {
+        for k in ["static_toe_deg_front", "static_camber_deg_front", "tire_camber_grip_loss"] {
+            c[k] = json!(0.0);
+        }
+    })
+    .unwrap();
+    assert_eq!(a, b);
+}
