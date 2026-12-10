@@ -156,8 +156,8 @@ fn card_alpha(selected: bool) -> f32 {
 
 /// Three lines of body text, the fixed header slot every card page reserves so its cards sit at the same height.
 /// Every `icons/cards/*.png` a card can name (`Entry::icon`); the app packs each into the font atlas, so one missing here draws nothing.
-pub const CARD_ICONS: [&str; 28] = [
-    "aero", "brakes", "car", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "nitrous", "quit", "race", "repair", "reset_road", "rest_stop", "resume_run", "roam", "settings", "shield", "shop", "stats", "streamline", "supercharger", "tire", "trophy", "turbo",
+pub const CARD_ICONS: [&str; 29] = [
+    "aero", "brakes", "car", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "multiplayer", "nitrous", "quit", "race", "repair", "reset_road", "rest_stop", "resume_run", "roam", "settings", "shield", "shop", "stats", "streamline", "supercharger", "tire", "trophy", "turbo",
 ];
 
 /// `CardUI.CARD_ICON_INSET`: how far the icon sits in from the art slot's edges.

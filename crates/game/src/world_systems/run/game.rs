@@ -726,7 +726,7 @@ impl Game {
                     Entry::new("roam", "Free roam").icon("roam").desc("Drive anywhere in any car with any upgrade"),
                 ];
                 if self.systems.can_multiplayer {
-                    page.entries.push(Entry::new("mp", "Multiplayer").icon("roam").desc("Race a rally with friends"));
+                    page.entries.push(Entry::new("mp", "Multiplayer").icon("multiplayer").desc("Race a rally with friends"));
                 }
                 page.entries.extend([
                     Entry::new("stats", "Stats").icon("stats"),

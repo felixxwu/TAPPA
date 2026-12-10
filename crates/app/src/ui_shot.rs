@@ -148,7 +148,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "join_code" => game::pages::run::build(tree, &game::pages::join_code::page("K7Q ", 3)),
         "main_in_lobby" => {
             use game::pages::common::Entry;
-            let entries = vec![Entry::new("start", "Race").icon("race").desc("Pick an opponent, win their car"), Entry::new("garage", "Garage").icon("garage").desc("Buy and fit parts"), Entry::new("mp", "Multiplayer").icon("roam").desc("Race a rally with friends"), Entry::new("settings", "Settings").icon("settings")];
+            let entries = vec![Entry::new("start", "Race").icon("race").desc("Pick an opponent, win their car"), Entry::new("garage", "Garage").icon("garage").desc("Buy and fit parts"), Entry::new("mp", "Multiplayer").icon("multiplayer").desc("Race a rally with friends"), Entry::new("settings", "Settings").icon("settings")];
             game::pages::run::build(tree, &game::pages::run::RunPage { title: "TAPPA".into(), entries, selected: 2, ..Default::default() })
         }
         _ => return None,
