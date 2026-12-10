@@ -975,6 +975,15 @@ mod tests {
     }
 
     #[test]
+    fn wheel_matrix_lean_tips_the_top_the_way_lean_says_and_leaves_the_hub_alone() {
+        let hub = [0.7, 0.3, -1.2];
+        let m = wheel_matrix(&WheelPose { hub, lean: 0.2, steer: 0.3, spin: 1.0 });
+        assert!((m.transform_point3(Vec3::ZERO) - Vec3::from(hub)).length() < 1e-6);
+        let top = wheel_matrix(&WheelPose { lean: 0.2, ..WheelPose::default() }).transform_point3(Vec3::Y);
+        assert!(top.x < -0.15 && top.y > 0.9, "a positive lean tips the top towards -x ({top:?})");
+    }
+
+    #[test]
     fn wheel_matrix_steers_about_y_and_spins_about_the_axle() {
         let m = wheel_matrix(&WheelPose { hub: [1.0, 2.0, 3.0], steer: std::f32::consts::FRAC_PI_2, spin: 0.0, lean: 0.0 });
         assert!((m.transform_point3(Vec3::new(1.0, 0.0, 0.0)) - Vec3::new(1.0, 2.0, 2.0)).length() < 1e-5);

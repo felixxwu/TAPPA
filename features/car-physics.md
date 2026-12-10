@@ -326,6 +326,14 @@ each wheel per axle via `_apply_suspension()` (dampers re-derived; the standalon
 tall roadster/muscle (MX-5, Charger) vs stiff & low supercars (911, Viper,
 XJS). The `scripts/game_config.gd` values are the baseline/fallback.
 
+### Suspension geometry (Rust, December 2026)
+
+Full write-up, screenshots and edge cases: [suspension-geometry.md](suspension-geometry.md).
+
+Each axle can carry authored geometry (`caster_deg`, `kingpin_deg`, `scrub_radius_m`, `mech_trail_m`, `static_camber_deg`, `static_toe_deg`, and the curves `bump_steer_deg_per_m` / `camber_gain_deg_per_m` / `caster_gain_deg_per_m` with `_m2` quadratic terms, each as `<key>_front` / `<key>_rear` in `config/catalogue/cars.json`, defaults in `config/game.toml`). All 0 = **neutral**: the wheel heading is exactly the rack angle (bit for bit), so a car without geometry drives and draws as before. One pure function, `engine_sim::geometry::wheel_frame`, turns (travel from ride height, rack angle) into the wheel's heading, camber, hub offset and steering axis, and both the physics (`Car::physics_process` builds `WheelIn.steering` from it) and the drawn wheel (`game::car_visual::wheel_poses`) call it, so they cannot disagree. Travel is measured from **ride height** (`WheelParams::travel_from_ride`; the static compression is the axle's weight share over the spring's rate, worked out in `Car::spawn`), so authored static values hold when the car stands still. The strut itself is still a straight line (`vehicle.rs`): geometry changes the wheel's angles and the drawn hub, not where the ray casts from. The hub offset from scrub and trail is visual only.
+
+`Car::rack` (`RackReadout`, filled by `read_rack` each tick, not snapshotted) is the tyre force about each steered wheel's steering axis: mechanical trail and scrub from the geometry plus `tire_pneumatic_trail_m` fading as the tyre reaches its limit. It is the signal a force-feedback wheel would play (`todo/2026-12-10-steering-wheel-ffb.md`).
+
 ### The mount a compression is measured from (`Car.wheel_mount`)
 
 `VehicleBody3D` **repaints `wheel.position` every physics step** with the connection point

@@ -375,11 +375,30 @@ impl Car {
                 }
             })
             .collect();
-        // With the springs scaled per axle the mean rate is the authored one, and every wheel sits at the same static compression.
-        let mean_rate = params.iter().map(|p| p.stiffness as f64).sum::<f64>() / params.len().max(1) as f64;
-        if mean_rate > 0.0 {
-            let ride = (GRAVITY / (4.0 * mean_rate)) as f32;
-            params.iter_mut().for_each(|p| p.ride_compression = ride);
+        // How far each spring is compressed standing still: the axle's share of the weight over the spring's force per metre.
+        // The share comes from where the centre of mass sits between the axles, so a car with a heavy nose sits lower there.
+        {
+            let (mut zf, mut zr, mut nf, mut nr) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+            for p in &params {
+                if p.traction {
+                    zr += p.hardpoint.z as f64;
+                    nr += 1.0;
+                } else {
+                    zf += p.hardpoint.z as f64;
+                    nf += 1.0;
+                }
+            }
+            if nf > 0.0 && nr > 0.0 && (zr / nr - zf / nf).abs() > 1e-3 {
+                let (zf, zr) = (zf / nf, zr / nr);
+                let front_share = ((zr - com.z as f64) / (zr - zf)).clamp(0.0, 1.0);
+                for p in params.iter_mut() {
+                    let (axle_share, n) = if p.traction { (1.0 - front_share, nr) } else { (front_share, nf) };
+                    let rate = p.stiffness as f64 * mass as f64;
+                    if rate > 0.0 {
+                        p.ride_compression = (mass as f64 * GRAVITY * axle_share / n / rate) as f32;
+                    }
+                }
+            }
         }
         let specs: Vec<WheelSpec> = params
             .iter()

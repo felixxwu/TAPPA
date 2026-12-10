@@ -187,7 +187,8 @@ mod native {
             }
         }
         game.replay = None;
-        for _ in 0..90 {
+        // The spawn drops the car from a height: let it come to rest on its springs first.
+        for _ in 0..400 {
             game.tick(&game::TickInput::default());
         }
         let hidden = game.config.f64("hidden_bump_travel");
@@ -226,8 +227,8 @@ mod native {
         let frame = engine_sim::geometry::wheel_frame(&p.geometry, p.side, x, w.steering, p.radius as f64, p.steers);
         let comps: Vec<String> = v.params.iter().zip(&v.wheels).map(|(p, w)| format!("{:+.0}", p.travel_from_ride(w.suspension_length) * 1000.0)).collect();
         println!(
-            "STAT {scene} {label} wheel={} side={:+} compression_mm=[{}] rack_deg={:+.1} yaw_deg={:+.2} camber_deg={:+.2} trail_mm={:.1} rack_torque_nm={:+.1} grounded={}",
-            p.name, p.side, comps.join(","), w.steering.to_degrees(), frame.yaw.to_degrees(), frame.camber.to_degrees(), frame.trail_m * 1000.0, game.car.rack.torque, game.car.is_grounded()
+            "STAT {scene} {label} wheel={} side={:+} ride_mm={:.0} k={:.2} mass={:.0} vehicle_mass={:.0} max_force={:.0} bump={:.2}/{:.2} compression_mm=[{}] rack_deg={:+.1} yaw_deg={:+.2} camber_deg={:+.2} trail_mm={:.1} rack_torque_nm={:+.1} grounded={} speed_kmh={:.0}",
+            p.name, p.side, p.ride_compression * 1000.0, p.stiffness, game.car.mass(), v.mass, p.max_force, p.bump_start, p.bump_rate, comps.join(","), w.steering.to_degrees(), frame.yaw.to_degrees(), frame.camber.to_degrees(), frame.trail_m * 1000.0, game.car.rack.torque, game.car.is_grounded(), game.car.vehicle.linear_velocity.length() * 3.6
         );
         for view in ["front", "side", "quarter"] {
             world.eye = Some(wheel_cam(game, wheel, view, hidden));
@@ -243,11 +244,21 @@ mod native {
     /// `--wheel-scene=<name>`: drives the real physics into a situation and photographs the front wheels there.
     /// Scenes: rest, dive, corner, slide, air, landing, flipped.
     async fn wheel_scene(gpu: &render::Gpu, world: &mut World, game: &mut game::Game, scene: &str, out: &std::path::Path) -> Result<(), String> {
-        game.replay = None;
+        let mut game_replay_backup = game.replay.take();
         let drive = |throttle: f32, brake: f32, left: f32, right: f32, handbrake: f32| game::TickInput::pack(&[throttle, brake, left, right, handbrake, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
         let idle = game::TickInput::default();
-        for _ in 0..90 {
-            game.tick(&idle);
+        if !matches!(scene, "dive" | "corner" | "slide") {
+            for _ in 0..std::env::var("WHEEL_SETTLE").ok().and_then(|v| v.parse().ok()).unwrap_or(400) {
+                game.tick(&idle);
+            }
+        }
+        // The yard is small and walled in: the driving scenes start from the recorded run, out on the road and already at speed,
+        // then take over with scripted inputs (`WHEEL_REPLAY_TICK` picks the moment: by default a near-straight 175 km/h stretch for `dive`, a 76 km/h one for `corner` and `slide`).
+        if matches!(scene, "dive" | "corner" | "slide") {
+            let from = std::env::var("WHEEL_REPLAY_TICK").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(if scene == "dive" { 2100 } else { 500 });
+            game.replay = game_replay_backup.take();
+            while (game.tick_no as usize) < from && game.tick_replay() {}
+            game.replay = None;
         }
         let find = |game: &game::Game, side: f32| game.car.vehicle.params.iter().position(|p| p.steers && p.side == side).ok_or("no steered wheel on that side");
         let (fl, fr) = (find(game, -1.0)?, find(game, 1.0)?);
@@ -261,9 +272,6 @@ mod native {
         match scene {
             "rest" => snap(gpu, world, game, out, scene, "rest", fl).await?,
             "dive" => {
-                for _ in 0..240 {
-                    game.tick(&drive(1.0, 0.0, 0.0, 0.0, 0.0));
-                }
                 snap(gpu, world, game, out, scene, "cruise", fl).await?;
                 for _ in 0..25 {
                     game.tick(&drive(0.0, 1.0, 0.0, 0.0, 0.0));
@@ -271,9 +279,6 @@ mod native {
                 snap(gpu, world, game, out, scene, "braking", fl).await?;
             }
             "corner" | "slide" => {
-                for _ in 0..240 {
-                    game.tick(&drive(1.0, 0.0, 0.0, 0.0, 0.0));
-                }
                 let hb = if scene == "slide" { 1.0 } else { 0.0 };
                 for _ in 0..if scene == "slide" { 30 } else { 45 } {
                     game.tick(&drive(if scene == "slide" { 0.5 } else { 0.7 }, 0.0, 1.0, 0.0, hb));
@@ -329,7 +334,8 @@ mod native {
         let (x, y, z) = (col(0), col(1), col(2));
         let target = Vec3::new(target.x, target.y, target.z);
         let (right, up, back) = match view {
-            "front" => (x, y, z),
+            // Ahead of the car looking back along it: the camera's right is the car's left.
+            "front" => (-x, y, -z),
             "side" => (-z * p.side, y, x * p.side),
             _ => {
                 // From ahead and outboard at 45 degrees: toe, steer angle and camber all show.

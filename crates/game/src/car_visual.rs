@@ -31,11 +31,16 @@ pub fn wheel_poses(car: &Car, hidden_bump_travel: f64) -> Vec<WheelPose> {
             WheelPose {
                 hub: [state.position.x + frame.hub_offset.x, state.position.y - rise + frame.hub_offset.y, state.position.z + frame.hub_offset.z],
                 steer: frame.yaw,
-                lean: -params.side * frame.camber,
+                lean: lean_for(params.side, frame.camber),
                 spin: -(shown as f32),
             }
         })
         .collect()
+}
+
+/// The drawn lean (rotation about the car's forward axis) for a camber: negative camber (top in) tips a right wheel's top towards -x and a left wheel's towards +x.
+pub fn lean_for(side: f32, camber: f32) -> f32 {
+    -side * camber
 }
 
 fn vec_f32(v: &config::Value) -> Option<Vec<f32>> {
@@ -115,6 +120,19 @@ impl crate::Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A rotation about the car's forward axis by `lean` takes the point straight above the hub to (-sin, cos).
+    fn top_x(side: f32, camber: f32) -> f32 {
+        -lean_for(side, camber).sin()
+    }
+
+    #[test]
+    fn negative_camber_tips_the_top_of_either_wheel_towards_the_car_and_positive_away() {
+        // +x is the car's right: a right wheel's top going to -x is inwards, a left wheel's going to +x is inwards.
+        assert!(top_x(1.0, -0.1) < -0.05 && top_x(-1.0, -0.1) > 0.05);
+        assert!(top_x(1.0, 0.1) > 0.05 && top_x(-1.0, 0.1) < -0.05);
+        assert_eq!(top_x(1.0, 0.0), 0.0);
+    }
 
     #[test]
     fn tail_lamps_follow_the_brake_or_run_dim_at_night() {

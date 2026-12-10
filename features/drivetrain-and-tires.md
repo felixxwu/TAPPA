@@ -418,3 +418,7 @@ A region may override `grass_grip` / `gravel_grip` /
 
 **Snapshot:** `Drivetrain.snapshot()` returns the axle/wheel spins, spin angles and ABS latches keyed by
 wheel name, the weather-μ memo and `engine.snapshot()`; part of `car.gd` → `snapshot()` (see car-physics.md).
+
+## Camber (Rust)
+
+`WheelIn.lean` is how far the tyre leans off the ground, in radians, positive towards the car's right: its camber on the car (`wheel_frame`) plus how far the ground tilts under the car (`geometry::ground_camber`, bounded to `MAX_LEAN` so a car on its roof or side is not read as a huge camber). `tire_force` reads it only when `tire_camber_grip_loss` or `tire_camber_thrust` is non-zero (both 0 in `config/game.toml`, so camber changes nothing about handling until they are tuned): the grip multiplier is `max(0, 1 - grip_loss * lean^2)`, and the thrust adds `thrust * lean` to the normalised lateral slip, towards the lean (it is also allowed past the "stop the slide in one tick" cap, which would otherwise zero it with no sideslip). `slip_angle` (which feeds `update_steering`'s null angle) does not include thrust. Tests: `crates/parity/tests/car_behaviour.rs` (`camber_off_the_ground_costs_grip_only_when_the_tyre_is_set_to_lose_it`) and `crates/engine_sim/src/geometry.rs`.

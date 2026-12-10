@@ -1,0 +1,10 @@
+# Suspension geometry (Rust)
+
+**Source:** `crates/engine_sim/src/geometry.rs` (`wheel_frame`, `AxleGeometry`, `CamberTyre`, `ground_camber`), `crates/physics/src/car.rs` (`Car::spawn`, `physics_process`, `read_rack`), `crates/physics/src/vehicle.rs` (`WheelParams::geometry/side/ride_compression`, `travel_from_ride`), `crates/engine_sim/src/drivetrain.rs` (`tire_force`, `WheelIn.lean`), `crates/game/src/car_visual.rs` (`wheel_poses`), `crates/render/src/car.rs` (`WheelPose.lean`, `wheel_matrix`), `crates/app/src/main.rs` (`--wheel-rig`, `--wheel-scene`), `config/game.toml`, `config/catalogue/cars.json`
+**Tests:** `crates/engine_sim/src/geometry.rs` (unit), `crates/parity/tests/car_behaviour.rs` (toe, camber grip loss, rack torque, neutral, static camber at ride height). Parity tests skip without `build/parity/car_setup.json`: `mkdir -p build/parity && cp web/game/data/car_setup.json build/parity/` and run with `TAPPA_PARITY_REQUIRED=1` so a missing file fails instead of skipping.
+
+How the wheel's heading, camber and hub are worked out, how camber enters the tyre, and the rack torque readout: see [car-physics.md](car-physics.md) › *Suspension geometry* and [drivetrain-and-tires.md](drivetrain-and-tires.md) › *Camber*. How to photograph it: [debug-tools.md](debug-tools.md) › *Wheel close-ups*.
+
+**Report with screenshots and edge cases:** [suspension-geometry/report.md](suspension-geometry/report.md).
+
+Part of the wheel / force-feedback plan in `todo/2026-12-10-steering-wheel-ffb.md` (stage 4).

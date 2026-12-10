@@ -173,10 +173,16 @@ pub fn wheel_frame(g: &AxleGeometry, side: f32, compression: f64, rack: f32, whe
     }
 }
 
+/// The most a tyre is ever treated as leaning off the ground, radians (about 34 degrees). A tyre on its side wall or a car on its roof
+/// is no longer a cambered tyre, and an unbounded angle would let `tire_camber_grip_loss` take all of its grip.
+pub const MAX_LEAN: f32 = 0.6;
+
 /// The lean of a tyre off the ground, radians, positive = top out: its lean on the car, minus how far the ground tilts under the car.
-/// `normal_local` is the contact normal in the car's frame.
+/// `normal_local` is the contact normal in the car's frame. Always within `±MAX_LEAN`, and finite for a car upside down.
 pub fn ground_camber(camber_on_car: f32, side: f32, normal_local: Vec3) -> f32 {
-    camber_on_car - side * libm::atan2f(normal_local.x, normal_local.y)
+    // The tilt is measured against the car's up axis whichever way up it is, so a roof-down car reads as a steep tilt, not as ±180 degrees.
+    let tilt = libm::atan2f(normal_local.x, normal_local.y.abs());
+    (camber_on_car - side * tilt).clamp(-MAX_LEAN, MAX_LEAN)
 }
 
 #[cfg(test)]
@@ -267,6 +273,17 @@ mod tests {
         let tilted = Vec3::new(0.1, 0.995, 0.0);
         assert!(ground_camber(0.0, 1.0, tilted) < 0.0, "the car leaning left puts a right tyre's top inward");
         assert!(ground_camber(0.0, -1.0, tilted) > 0.0);
+    }
+
+    #[test]
+    fn the_lean_off_the_ground_is_bounded_even_for_a_car_on_its_roof_or_side() {
+        for n in [Vec3::new(0.0, -1.0, 0.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(-1.0, -0.01, 0.0), Vec3::new(0.3, -0.95, 0.1)] {
+            for side in [-1.0, 1.0] {
+                let lean = ground_camber(0.02, side, n);
+                assert!(lean.is_finite() && lean.abs() <= MAX_LEAN, "{n:?} side {side}: {lean}");
+            }
+        }
+        assert_eq!(ground_camber(0.0, 1.0, Vec3::new(0.0, -1.0, 0.0)), 0.0, "a flat roof-down contact is not a tilt");
     }
 
     #[test]

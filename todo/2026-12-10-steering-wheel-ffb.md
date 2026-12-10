@@ -1,6 +1,6 @@
 # Steering wheel + force feedback (and the suspension geometry behind it)
 
-**Status:** draft from a conversation with the user 2026-12-10. Not started. Stages 1–3 are agreed in outline; stage 4 and the open questions need the user's steer before work begins.
+**Status:** draft from a conversation with the user 2026-12-10. Stage 4 (suspension geometry) has landed in a first version: see `features/suspension-geometry.md` and its report; stages 1–3 not started. Left of stage 4: a lab page, an H-overlay readout of `Car::rack`, per-car tuned numbers (all ten cars share placeholders), camber on yard/ghost cars, and a wishbone model only if the curves prove too coarse. Stages 1–3 are agreed in outline; stage 4 and the open questions need the user's steer before work begins.
 **Depends on:** nothing unfinished. Stage 3 (self-aligning torque) is better with stage 4 (geometry) but ships without it.
 
 ## Why

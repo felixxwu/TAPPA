@@ -152,6 +152,7 @@ dependencies = [
  "assets",
  "bytemuck",
  "config",
+ "engine_sim",
  "foldhash",
  "game",
  "gdcompat",
