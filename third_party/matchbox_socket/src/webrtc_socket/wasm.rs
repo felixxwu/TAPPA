@@ -621,7 +621,8 @@ async fn wait_for_ice_gathering_complete(conn: RtcPeerConnection) {
 
     conn.set_onicegatheringstatechange(Some(onstatechange.as_ref().unchecked_ref()));
 
-    rx.next().await;
+    // Some networks take ~40 s to finish gathering; the rest of the candidates trickle after the offer instead.
+    futures::future::select(rx.next(), Box::pin(Delay::new(Duration::from_secs(2)))).await;
 
     conn.set_onicegatheringstatechange(None);
     debug!("Ice gathering completed");
