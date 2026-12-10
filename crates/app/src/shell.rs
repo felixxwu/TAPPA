@@ -491,9 +491,17 @@ impl Shell {
                 return;
             }
         }
+        if let (DeviceEvent::Text(t), game::world_systems::run::game::Screen::JoinCode) = (ev, game.systems.run_screen) {
+            for c in t.chars().filter(char::is_ascii_alphanumeric) {
+                game.run_key(&format!("type:{}", c.to_ascii_lowercase()));
+            }
+            return;
+        }
         if let DeviceEvent::Key { code, pressed: true } = ev {
             if game.systems.run_screen == game::world_systems::run::game::Screen::JoinCode {
-                let key = if code == "Backspace" { Some("back".to_string()) } else { key_char(code, false).map(String::from) };
+                // Android also sends the letters as text (handled above), so here only Backspace counts there.
+                let letters = !cfg!(target_os = "android");
+                let key = if code == "Backspace" { Some("back".to_string()) } else { key_char(code, false).filter(|_| letters).map(String::from) };
                 if let Some(k) = key {
                     game.run_key(&format!("type:{k}"));
                     return;
@@ -918,8 +926,10 @@ impl Shell {
     }
 
     /// Whether a text field has focus, so the phone's on-screen keyboard should be up.
-    pub fn wants_keyboard(&self) -> bool {
-        self.menus.is_typing()
+    /// Whether a phone's on-screen keyboard should be up: a text field has focus, or the room code is being typed.
+    pub fn wants_keyboard(&self, game: Option<&Game>) -> bool {
+        let code = game.is_some_and(|g| g.systems.run_screen == game::world_systems::run::game::Screen::JoinCode && g.systems.lobby_pending.is_none());
+        self.menus.is_typing() || code
     }
 
     /// Types in text the browser's async clipboard read delivered since the last call.

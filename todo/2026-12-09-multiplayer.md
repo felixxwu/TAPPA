@@ -21,7 +21,7 @@ It's co-op, and it adds no separate game mode.
 
 ## Non-goals
 
-- Phones (iOS/Android): deferred like other phone work. The menu item is hidden there and the networking crate isn't built for them.
+- Phones (iOS/Android): turned on (December 2026), same as desktop.
 - Collisions between players (they are ghosts), voice/text chat, player names, host migration, joining a run already under way, a relay (TURN) server.
 - Anti-cheat. Each player's profile stays their own, as today.
 

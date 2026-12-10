@@ -3,7 +3,6 @@
 pub mod checks;
 pub mod game_loop;
 pub mod link;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod multiplayer;
 pub mod play;
 pub mod perf;

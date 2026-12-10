@@ -4,7 +4,7 @@
 **Tests:** `cargo test -p net`; `lobby.rs`, `remote.rs`, `join_code.rs` unit tests; `crates/game/tests/pages_mp.rs`, `run_lobby.rs`, `spectate.rs`, and the `multiplayer_auth_*` tests in `cloud.rs`.
 **Plan:** `todo/2026-12-09-multiplayer.md`.
 
-Up to 4 players (`lobby::MAX_PLAYERS`) drive the same rally run together, on web and desktop (not phones: `systems.can_multiplayer`, and `net` is only an `app` dependency off iOS/Android).
+Up to 4 players (`lobby::MAX_PLAYERS`) drive the same rally run together, on web, desktop and phones. On a phone the room-code page raises the on-screen keyboard (`Shell::wants_keyboard`), whose letters arrive as `DeviceEvent::Text` on Android; a phone app sent to the background stops ticking, so its peers see it drop as a player who left.
 
 ## Flow
 - Main → **Multiplayer** → **Create lobby** (a 4-character code from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`) or **Join lobby** (one `Row::Code` row: typed on a keyboard, or on a pad left/right move the cursor, up/down change its letter and Accept joins; `pages/join_code.rs`). While a lobby is being created or joined (`lobby_pending`, cleared on `NetEvent::Ready` or by the error's OK) the page says so and offers only Cancel, which sends `NetCmd::Leave`. In a lobby a third corner box reads `Lobby CODE · n`.
