@@ -24,7 +24,7 @@ Up to 4 players (`lobby::MAX_PLAYERS`) drive the same rally run together, on web
   - Each side polls `to == me` and deletes what it read, queueing a batch before deleting it (`take_batch`).
   - Polling runs every 0.5 s during a handshake, then 2 s on the host only while the lobby is open (not during a run). A connected guest stops polling.
 - **Identity:** a signed-in player uses their account. Anyone else gets an anonymous Firebase account kept under `guest_auth.json` (`Auth::guest`), separate from cloud save, so a guest never syncs a save.
-- **A hidden browser tab stops playing.** The web game runs on `requestAnimationFrame`, which a background tab doesn't call, so a host who switches tabs stops relaying for everyone and a guest's join times out. To test two players in one browser, put the tabs in separate windows or split view.
+- **A hidden browser tab keeps playing while in a lobby.** A background tab gets no `requestAnimationFrame` and its timers slow to once a second, so `platform::window::hidden_ticker` runs a 16 ms timer in a small worker, whose messages wake the loop for a frame while `document.hidden`. `App::runs_hidden` (true in `play.rs` while `systems.lobby` is set) opts in; alone, a hidden tab still freezes as before.
 
 ## Firebase console (one-time, by hand)
 1. Authentication → enable **Anonymous** sign-in.

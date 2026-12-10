@@ -17,6 +17,10 @@ pub trait App {
     fn resized(&mut self, width: u32, height: u32);
     /// Called once per display frame; return false to quit.
     fn frame(&mut self) -> bool;
+    /// Whether frames should go on while a web tab is hidden, where the browser stops drawing (a multiplayer host must keep relaying).
+    fn runs_hidden(&self) -> bool {
+        false
+    }
 }
 
 pub struct WindowConfig {
@@ -119,6 +123,12 @@ impl<A: App> ApplicationHandler for Runner<A> {
         }
     }
 
+    fn user_event(&mut self, el: &ActiveEventLoop, _: ()) {
+        if self.active && self.app.runs_hidden() && !self.app.frame() {
+            el.exit();
+        }
+    }
+
     fn device_event(&mut self, _: &ActiveEventLoop, _: winit::event::DeviceId, ev: winit::event::DeviceEvent) {
         if let winit::event::DeviceEvent::MouseMotion { delta } = ev {
             self.app.input(DeviceEvent::MouseDelta { dx: delta.0 as f32, dy: delta.1 as f32 });
@@ -142,6 +152,7 @@ pub fn run<A: App + 'static>(app: A, cfg: WindowConfig) -> Result<(), String> {
     #[cfg(target_arch = "wasm32")]
     {
         use winit::platform::web::EventLoopExtWebSys;
+        hidden_ticker(el.create_proxy());
         el.spawn_app(runner);
         Ok(())
     }
@@ -150,6 +161,23 @@ pub fn run<A: App + 'static>(app: A, cfg: WindowConfig) -> Result<(), String> {
         let mut runner = runner;
         el.run_app(&mut runner).map_err(|e| e.to_string())
     }
+}
+
+/// A hidden tab gets no animation frames and its timers slow to once a second, but a worker's timer keeps going: its
+/// messages wake the loop for a frame whenever the page is hidden.
+#[cfg(target_arch = "wasm32")]
+fn hidden_ticker(proxy: winit::event_loop::EventLoopProxy<()>) {
+    use wasm_bindgen::closure::Closure;
+    let tick = Closure::<dyn FnMut()>::new(move || {
+        let _ = proxy.send_event(());
+    });
+    let setup = js_sys::Function::new_with_args(
+        "tick",
+        "const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 16)'])));\n\
+         w.onmessage = () => { if (document.hidden) tick(); };",
+    );
+    let _ = setup.call1(&wasm_bindgen::JsValue::NULL, tick.as_ref());
+    tick.forget();
 }
 
 /// The part of the window (x, y, w, h in pixels) that notches, rounded corners and system bars leave usable; all zeros means no limit is known.

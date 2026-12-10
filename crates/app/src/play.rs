@@ -696,6 +696,10 @@ impl App for Player {
         }
     }
 
+    fn runs_hidden(&self) -> bool {
+        self.play.as_ref().is_some_and(|p| p.game.systems.lobby.is_some())
+    }
+
     fn frame(&mut self) -> bool {
         if let (None, None, Some(window)) = (&self.gfx, &self.gfx_rx, self.window.clone()) {
             match startup_pending() {
