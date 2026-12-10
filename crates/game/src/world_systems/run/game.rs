@@ -723,12 +723,12 @@ impl Game {
                 page.entries = vec![
                     Entry::new("start", "Race").icon("race").desc("Pick an opponent, win their car"),
                     Entry::new("garage", "Garage").icon("garage").desc("Buy and fit parts"),
-                    Entry::new("roam", "Free roam").icon("roam").desc("Drive anywhere in any car with any upgrade"),
                 ];
                 if self.systems.can_multiplayer {
                     page.entries.push(Entry::new("mp", "Multiplayer").icon("multiplayer").desc("Race a rally with friends"));
                 }
                 page.entries.extend([
+                    Entry::new("roam", "Free roam").icon("roam").desc("Drive anywhere in any car with any upgrade"),
                     Entry::new("stats", "Stats").icon("stats"),
                     Entry::new("settings", "Settings").icon("settings"),
                 ]);
