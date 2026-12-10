@@ -3,6 +3,7 @@
 pub mod config;
 pub mod drivetrain;
 pub mod engine;
+pub mod geometry;
 pub mod surface;
 pub mod tire;
 

@@ -7,6 +7,7 @@ use crate::tree_fall::{plough_keep, plough_restore_velocity, should_fell_sized, 
 use crate::vehicle::{arr, quat_from_basis, Vehicle, WheelParams, STEP};
 use crate::world::{DynamicRules, GodotWorld};
 use crate::{BodySpec, Shape};
+use engine_sim::geometry::{wheel_frame, AxleGeometry};
 use engine_sim::drivetrain::{
     engine_config_from_json, Chassis, Controls, DriveMode, Drivetrain, DrivetrainConfig, WheelIn, WheelSpec,
 };
@@ -358,6 +359,8 @@ impl Car {
                     roll_influence: f("wheel_roll_influence"),
                     steers: p["use_as_steering"].as_bool().unwrap(),
                     traction: p["use_as_traction"].as_bool().unwrap(),
+                    geometry: AxleGeometry::from_json(config, !p["use_as_traction"].as_bool().unwrap()),
+                    side: if vec3_of(&w["hardpoint"]).x > 0.0 { 1.0 } else { -1.0 },
                 }
             })
             .collect();
@@ -489,7 +492,11 @@ impl Car {
             .vehicle
             .wheels
             .iter()
-            .map(|w| WheelIn { in_contact: w.in_contact, contact_point: w.contact_point, contact_normal: w.contact_normal, steering: w.steering })
+            .zip(&self.vehicle.params)
+            .map(|(w, p)| {
+                let frame = wheel_frame(&p.geometry, p.side, (p.rest_length - w.suspension_length) as f64, w.steering, p.radius as f64, p.steers);
+                WheelIn { in_contact: w.in_contact, contact_point: w.contact_point, contact_normal: w.contact_normal, steering: frame.yaw }
+            })
             .collect();
         let ctl = Controls { throttle: inputs.drive, brake: inputs.brake_input, handbrake: inputs.handbrake, declutch: inputs.declutch };
         let out = self.drivetrain.step(&chassis, &wheels, surface, delta, &ctl);

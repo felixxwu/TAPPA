@@ -23,6 +23,9 @@ pub struct WheelParams {
     pub roll_influence: f32,
     pub steers: bool,
     pub traction: bool,
+    /// This axle's suspension geometry (all 0 = neutral) and which side the wheel is on (+1 right, -1 left).
+    pub geometry: engine_sim::geometry::AxleGeometry,
+    pub side: f32,
 }
 
 impl WheelParams {
@@ -205,7 +208,7 @@ mod bump_tests {
 
     #[test]
     fn the_bump_stop_pushes_only_near_full_compression_and_progressively() {
-        let p = WheelParams { name: String::new(), hardpoint: Vec3::ZERO, radius: 0.3, rest_length: 1.0, travel: 1.0, stiffness: 10.0, damping_compression: 0.0, damping_relaxation: 0.0, max_force: 1.0, bump_start: 0.5, bump_rate: 2.0, roll_influence: 0.0, steers: false, traction: false };
+        let p = WheelParams { name: String::new(), hardpoint: Vec3::ZERO, radius: 0.3, rest_length: 1.0, travel: 1.0, stiffness: 10.0, damping_compression: 0.0, damping_relaxation: 0.0, max_force: 1.0, bump_start: 0.5, bump_rate: 2.0, roll_influence: 0.0, steers: false, traction: false, geometry: Default::default(), side: 1.0 };
         assert_eq!(p.bump_force(0.5), 0.0);
         let (half, full) = (p.bump_force(0.75), p.bump_force(1.0));
         assert!(half > 0.0 && full > 2.0 * half);

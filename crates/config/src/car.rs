@@ -46,6 +46,22 @@ fn num(v: &Value, key: &str) -> f64 {
     v.get(key).and_then(Value::as_f64).unwrap_or_else(|| panic!("catalogue entry has no number {key}"))
 }
 
+/// The per-axle suspension-geometry keys (`<key>_front` / `<key>_rear`); the same list `engine_sim::geometry::AXLE_KEYS` reads.
+const GEOMETRY_KEYS: [&str; 12] = [
+    "caster_deg",
+    "kingpin_deg",
+    "scrub_radius_m",
+    "mech_trail_m",
+    "static_camber_deg",
+    "static_toe_deg",
+    "bump_steer_deg_per_m",
+    "bump_steer_deg_per_m2",
+    "camber_gain_deg_per_m",
+    "camber_gain_deg_per_m2",
+    "caster_gain_deg_per_m",
+    "caster_gain_deg_per_m2",
+];
+
 impl Catalogue {
     /// `EngineLibrary.apply`: writes the engine's whole profile onto `cfg`. `authored` is the pristine config
     /// (what `Config.authored_value` reads).
@@ -118,6 +134,12 @@ impl Catalogue {
         for field in ["brake_bias", "brake_torque", "suspension_travel", "suspension_stiffness"] {
             let x = spec.get(field).and_then(Value::as_f64).unwrap_or_else(|| cfg.f64(field));
             cfg.set_num(field, x).unwrap();
+        }
+        // Suspension geometry: authored per car, 0 (neutral) when absent so a swap never carries the last car's numbers.
+        for key in GEOMETRY_KEYS {
+            for axle in ["front", "rear"] {
+                cfg.set_num(&format!("{key}_{axle}"), or_zero(&format!("{key}_{axle}"))).unwrap();
+            }
         }
         cfg.set_num("suspension_travel_front", or_zero("suspension_travel_front")).unwrap();
         cfg.set_num("suspension_travel_rear", or_zero("suspension_travel_rear")).unwrap();

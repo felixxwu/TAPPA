@@ -99,6 +99,37 @@ bump_stop_rate = 4.0
 # How far the collision hull's floor stays above the ground with the suspension fully compressed (crates/physics car.rs
 # raised_floor): hard landings bottom out on the tyres, not the floor. Mass and inertia keep the authored hull's.
 hull_floor_clearance_m = 0.25
+# Suspension geometry (crates/engine_sim geometry.rs). All 0 = neutral: the wheels point and sit exactly as before.
+# Per axle (_front / _rear), set per car in config/catalogue/cars.json. Angles in degrees; the *_per_m / *_per_m2 pairs are a curve a*x + b*x^2
+# of suspension compression x in metres. Toe + = in, camber + = top out, caster + = axis leans back, kingpin + = leans in, scrub + = inboard.
+caster_deg_front = 0.0
+caster_deg_rear = 0.0
+kingpin_deg_front = 0.0
+kingpin_deg_rear = 0.0
+scrub_radius_m_front = 0.0
+scrub_radius_m_rear = 0.0
+mech_trail_m_front = 0.0
+mech_trail_m_rear = 0.0
+static_camber_deg_front = 0.0
+static_camber_deg_rear = 0.0
+static_toe_deg_front = 0.0
+static_toe_deg_rear = 0.0
+bump_steer_deg_per_m_front = 0.0
+bump_steer_deg_per_m_rear = 0.0
+bump_steer_deg_per_m2_front = 0.0
+bump_steer_deg_per_m2_rear = 0.0
+camber_gain_deg_per_m_front = 0.0
+camber_gain_deg_per_m_rear = 0.0
+camber_gain_deg_per_m2_front = 0.0
+camber_gain_deg_per_m2_rear = 0.0
+caster_gain_deg_per_m_front = 0.0
+caster_gain_deg_per_m_rear = 0.0
+caster_gain_deg_per_m2_front = 0.0
+caster_gain_deg_per_m2_rear = 0.0
+# Tyre: grip lost per radian^2 of camber off the ground; sideways slip added per radian of camber; the tyre's own trail behind the patch (metres).
+tire_camber_grip_loss = 0.0
+tire_camber_thrust = 0.0
+tire_pneumatic_trail_m = 0.0
 suspension_travel_front = 0.0
 suspension_travel_rear = 0.0
 suspension_stiffness = 10.0
