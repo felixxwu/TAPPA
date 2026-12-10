@@ -26,9 +26,16 @@ pub struct WheelParams {
     /// This axle's suspension geometry (all 0 = neutral) and which side the wheel is on (+1 right, -1 left).
     pub geometry: engine_sim::geometry::AxleGeometry,
     pub side: f32,
+    /// How far the spring is compressed with the car standing still (`g / (4 × spring rate)`): authored geometry holds at this ride height.
+    pub ride_compression: f32,
 }
 
 impl WheelParams {
+    /// Suspension travel from ride height in metres, positive = bumped: what the geometry curves are a function of.
+    pub fn travel_from_ride(&self, suspension_length: f32) -> f64 {
+        (self.rest_length - suspension_length - self.ride_compression) as f64
+    }
+
     /// The progressive extra push near the end of travel, growing with the square of how far into the stop it is.
     fn bump_force(&self, compression: f32) -> f32 {
         let start = self.rest_length * self.bump_start;
@@ -208,7 +215,7 @@ mod bump_tests {
 
     #[test]
     fn the_bump_stop_pushes_only_near_full_compression_and_progressively() {
-        let p = WheelParams { name: String::new(), hardpoint: Vec3::ZERO, radius: 0.3, rest_length: 1.0, travel: 1.0, stiffness: 10.0, damping_compression: 0.0, damping_relaxation: 0.0, max_force: 1.0, bump_start: 0.5, bump_rate: 2.0, roll_influence: 0.0, steers: false, traction: false, geometry: Default::default(), side: 1.0 };
+        let p = WheelParams { name: String::new(), hardpoint: Vec3::ZERO, radius: 0.3, rest_length: 1.0, travel: 1.0, stiffness: 10.0, damping_compression: 0.0, damping_relaxation: 0.0, max_force: 1.0, bump_start: 0.5, bump_rate: 2.0, roll_influence: 0.0, steers: false, traction: false, geometry: Default::default(), side: 1.0, ride_compression: 0.0 };
         assert_eq!(p.bump_force(0.5), 0.0);
         let (half, full) = (p.bump_force(0.75), p.bump_force(1.0));
         assert!(half > 0.0 && full > 2.0 * half);

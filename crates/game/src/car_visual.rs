@@ -27,7 +27,7 @@ pub fn wheel_poses(car: &Car, hidden_bump_travel: f64) -> Vec<WheelPose> {
             let rise = (state.position.y - visible_top).max(0.0);
             let shown = spin - roll as f64;
             // The same frame the tyre's heading comes from, so the drawn wheel and the simulated one agree.
-            let frame = wheel_frame(&params.geometry, params.side, (params.rest_length - state.suspension_length) as f64, state.steering, params.radius as f64, params.steers);
+            let frame = wheel_frame(&params.geometry, params.side, params.travel_from_ride(state.suspension_length), state.steering, params.radius as f64, params.steers);
             WheelPose {
                 hub: [state.position.x + frame.hub_offset.x, state.position.y - rise + frame.hub_offset.y, state.position.z + frame.hub_offset.z],
                 steer: frame.yaw,

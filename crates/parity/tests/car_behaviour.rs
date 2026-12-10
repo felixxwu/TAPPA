@@ -741,3 +741,20 @@ fn geometry_numbers_do_not_move_the_car_when_every_axle_is_neutral() {
     .unwrap();
     assert_eq!(a, b);
 }
+
+#[test]
+fn authored_static_camber_holds_at_the_cars_own_ride_height_whatever_the_gain() {
+    for cfg in fixture_cars() {
+        let Some(sim) = Sim::new(&cfg, |c| {
+            c["static_camber_deg_front"] = json!(-2.0);
+            c["camber_gain_deg_per_m_front"] = json!(-30.0);
+        }) else {
+            return;
+        };
+        for (p, w) in sim.car.vehicle.params.iter().zip(&sim.car.vehicle.wheels).filter(|(p, _)| p.steers) {
+            let frame = engine_sim::geometry::wheel_frame(&p.geometry, p.side, p.travel_from_ride(w.suspension_length), w.steering, p.radius as f64, true);
+            let deg = (frame.camber as f64).to_degrees();
+            assert!((deg + 2.0).abs() < 0.5, "{}: standing still, the front tyre leans at its authored static camber ({deg})", cfg.id);
+        }
+    }
+}

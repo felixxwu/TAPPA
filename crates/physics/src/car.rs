@@ -349,7 +349,7 @@ impl Car {
             Some(rate) if ratio > 0.0 => (ratio * share * rate.sqrt()) as f32,
             _ => p[k].as_f64().unwrap() as f32,
         };
-        let params: Vec<WheelParams> = wheels
+        let mut params: Vec<WheelParams> = wheels
             .iter()
             .map(|w| {
                 let p = &w["props"];
@@ -371,9 +371,16 @@ impl Car {
                     traction: p["use_as_traction"].as_bool().unwrap(),
                     geometry: AxleGeometry::from_json(config, !p["use_as_traction"].as_bool().unwrap()),
                     side: if vec3_of(&w["hardpoint"]).x > 0.0 { 1.0 } else { -1.0 },
+                    ride_compression: 0.0,
                 }
             })
             .collect();
+        // With the springs scaled per axle the mean rate is the authored one, and every wheel sits at the same static compression.
+        let mean_rate = params.iter().map(|p| p.stiffness as f64).sum::<f64>() / params.len().max(1) as f64;
+        if mean_rate > 0.0 {
+            let ride = (GRAVITY / (4.0 * mean_rate)) as f32;
+            params.iter_mut().for_each(|p| p.ride_compression = ride);
+        }
         let specs: Vec<WheelSpec> = params
             .iter()
             .zip(wheels)
@@ -506,7 +513,7 @@ impl Car {
             .iter()
             .zip(&self.vehicle.params)
             .map(|(w, p)| {
-                let frame = wheel_frame(&p.geometry, p.side, (p.rest_length - w.suspension_length) as f64, w.steering, p.radius as f64, p.steers);
+                let frame = wheel_frame(&p.geometry, p.side, p.travel_from_ride(w.suspension_length), w.steering, p.radius as f64, p.steers);
                 // The tyre's lean off the ground (its camber on the car plus how far the ground tilts under it), towards the car's right.
                 let lean = if cambered && w.in_contact {
                     let n = self.vehicle.transform.basis.transposed().xform(w.contact_normal);
@@ -696,7 +703,7 @@ impl Car {
             if !p.steers || !c.live || i >= rack.wheels.len() {
                 continue;
             }
-            let frame = wheel_frame(&p.geometry, p.side, (p.rest_length - w.suspension_length) as f64, w.steering, p.radius as f64, true);
+            let frame = wheel_frame(&p.geometry, p.side, p.travel_from_ride(w.suspension_length), w.steering, p.radius as f64, true);
             let trail = frame.trail_m as f64 + pneumatic * (1.0 - c.slip_use).max(0.0);
             // From the axis's foot on the ground to the contact patch, in the car's frame (+z is behind the car).
             let arm = basis.xform(Vec3::new(-frame.axis_ground.x, 0.0, trail as f32));

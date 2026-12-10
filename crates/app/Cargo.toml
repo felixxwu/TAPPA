@@ -24,6 +24,7 @@ assets = { path = "../assets" }
 level = { path = "../level" }
 terrain = { path = "../terrain" }
 gdcompat = { path = "../gdcompat" }
+engine_sim = { path = "../engine_sim" }
 bytemuck = "=1.22.0"
 glam = "=0.30.0"
 wgpu = "=25.0.2"

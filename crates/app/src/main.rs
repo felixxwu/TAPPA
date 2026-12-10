@@ -56,7 +56,7 @@ mod native {
             return pollster::block_on(state_shot(&args, &path));
         }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] [--car-setup=file] | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--wheel-rig=<mm list>;<deg list>] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
+            return Err("usage: viewer --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] [--car-setup=file] | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -111,6 +111,10 @@ mod native {
             if let Some(spec) = args.value("eye") {
                 world.aim_at_crowd(&mut game, &spec)?;
             }
+            if let Some(scene) = args.value("wheel-scene") {
+                wheel_scene(&gpu, &mut world, &mut game, &scene, &out).await?;
+                return Ok(());
+            }
             if let Some(rig) = args.value("wheel-rig") {
                 wheel_rig(&gpu, &mut world, &mut game, &rig, &out).await?;
                 return Ok(());
@@ -164,12 +168,24 @@ mod native {
     }
 
     /// `--wheel-rig=<compression mm list>;<steer degree list>`: puts the front-left wheel through every compression and rack angle
-    /// (the suspension length and steering are overwritten, nothing is ticked) and writes a front, side and top close-up of each.
+    /// (travel from ride height; the suspension length and steering are overwritten, nothing is ticked) and writes a front, side and front-outboard close-up of each.
     /// The wheel is drawn by the same `wheel_poses` the game uses, so this checks the real pose code.
     async fn wheel_rig(gpu: &render::Gpu, world: &mut World, game: &mut game::Game, spec: &str, out: &std::path::Path) -> Result<(), String> {
         let list = |s: &str| -> Vec<f64> { s.split(',').filter_map(|v| v.trim().parse().ok()).collect() };
         let (cs, ss) = spec.split_once(';').unwrap_or((spec, "0"));
         let (compressions, steers) = (list(cs), list(ss));
+        // `--rig-geometry=key=value,...` overrides the authored geometry on both axles for this rig only (try toe or bump steer without retuning a car).
+        if let Some(over) = std::env::args().find_map(|a| a.strip_prefix("--rig-geometry=").map(str::to_string)) {
+            for kv in over.split(',') {
+                let (k, v) = kv.split_once('=').ok_or("--rig-geometry wants key=value,...")?;
+                let v: f64 = v.parse().map_err(|_| format!("--rig-geometry: {v} is not a number"))?;
+                for p in game.car.vehicle.params.iter_mut() {
+                    if !p.geometry.set(k, v) {
+                        return Err(format!("--rig-geometry: unknown key {k}"));
+                    }
+                }
+            }
+        }
         game.replay = None;
         for _ in 0..90 {
             game.tick(&game::TickInput::default());
@@ -180,14 +196,14 @@ mod native {
             for &deg in &steers {
                 let v = &mut game.car.vehicle;
                 for (p, w) in v.params.iter().zip(v.wheels.iter_mut()) {
-                    let len = (p.rest_length as f64 - c_mm / 1000.0).clamp((p.rest_length - p.travel) as f64, (p.rest_length + p.travel) as f64);
+                    let len = (p.rest_length as f64 - p.ride_compression as f64 - c_mm / 1000.0).clamp((p.rest_length - p.travel) as f64, (p.rest_length + p.travel) as f64);
                     w.suspension_length = len as f32;
                     w.position.x = p.hardpoint.x;
                     w.position.y = p.hardpoint.y - len as f32;
                     w.position.z = p.hardpoint.z;
                     w.steering = if p.steers { deg.to_radians() as f32 } else { 0.0 };
                 }
-                for view in ["front", "side", "top"] {
+                for view in ["front", "side", "quarter"] {
                     world.eye = Some(wheel_cam(game, wheel, view, hidden));
                     world.settle_game(gpu, game);
                     let rgba = world.renderer.read_color().await;
@@ -201,7 +217,108 @@ mod native {
         Ok(())
     }
 
-    /// A close camera on one wheel: `front` looks back at it from ahead of the car (camber shows), `side` from outboard, `top` from above (toe shows).
+    /// One close-up set (front, side, front-outboard) of `wheel` as the game poses it now, plus a `STAT` line of what the geometry says about it.
+    async fn snap(gpu: &render::Gpu, world: &mut World, game: &game::Game, out: &std::path::Path, scene: &str, label: &str, wheel: usize) -> Result<(), String> {
+        let hidden = game.config.f64("hidden_bump_travel");
+        let v = &game.car.vehicle;
+        let (p, w) = (&v.params[wheel], &v.wheels[wheel]);
+        let x = p.travel_from_ride(w.suspension_length);
+        let frame = engine_sim::geometry::wheel_frame(&p.geometry, p.side, x, w.steering, p.radius as f64, p.steers);
+        let comps: Vec<String> = v.params.iter().zip(&v.wheels).map(|(p, w)| format!("{:+.0}", p.travel_from_ride(w.suspension_length) * 1000.0)).collect();
+        println!(
+            "STAT {scene} {label} wheel={} side={:+} compression_mm=[{}] rack_deg={:+.1} yaw_deg={:+.2} camber_deg={:+.2} trail_mm={:.1} rack_torque_nm={:+.1} grounded={}",
+            p.name, p.side, comps.join(","), w.steering.to_degrees(), frame.yaw.to_degrees(), frame.camber.to_degrees(), frame.trail_m * 1000.0, game.car.rack.torque, game.car.is_grounded()
+        );
+        for view in ["front", "side", "quarter"] {
+            world.eye = Some(wheel_cam(game, wheel, view, hidden));
+            world.settle_game(gpu, game);
+            let rgba = world.renderer.read_color().await;
+            let png = app::shot::encode_png(world.size.0, world.size.1, &rgba);
+            let file = out.join(format!("scene-{scene}-{label}-{view}.png"));
+            std::fs::write(&file, png).map_err(|e| format!("{}: {e}", file.display()))?;
+        }
+        Ok(())
+    }
+
+    /// `--wheel-scene=<name>`: drives the real physics into a situation and photographs the front wheels there.
+    /// Scenes: rest, dive, corner, slide, air, landing, flipped.
+    async fn wheel_scene(gpu: &render::Gpu, world: &mut World, game: &mut game::Game, scene: &str, out: &std::path::Path) -> Result<(), String> {
+        game.replay = None;
+        let drive = |throttle: f32, brake: f32, left: f32, right: f32, handbrake: f32| game::TickInput::pack(&[throttle, brake, left, right, handbrake, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+        let idle = game::TickInput::default();
+        for _ in 0..90 {
+            game.tick(&idle);
+        }
+        let find = |game: &game::Game, side: f32| game.car.vehicle.params.iter().position(|p| p.steers && p.side == side).ok_or("no steered wheel on that side");
+        let (fl, fr) = (find(game, -1.0)?, find(game, 1.0)?);
+        // Lifts the car `up` metres and sets it falling from rest with the given orientation (x, y, z, w).
+        let lift = |game: &mut game::Game, up: f32, rot: Option<[f32; 4]>| {
+            let s = game.world.world.body_state(game.car.id);
+            game.world.world.set_body_state(game.car.id, [s[0], s[1] + up, s[2]], rot.unwrap_or([s[3], s[4], s[5], s[6]]), [0.0; 3], [0.0; 3]);
+            game.car.vehicle.sync(&mut game.world);
+        };
+        let comp = |game: &game::Game, i: usize| game.car.vehicle.params[i].travel_from_ride(game.car.vehicle.wheels[i].suspension_length);
+        match scene {
+            "rest" => snap(gpu, world, game, out, scene, "rest", fl).await?,
+            "dive" => {
+                for _ in 0..240 {
+                    game.tick(&drive(1.0, 0.0, 0.0, 0.0, 0.0));
+                }
+                snap(gpu, world, game, out, scene, "cruise", fl).await?;
+                for _ in 0..25 {
+                    game.tick(&drive(0.0, 1.0, 0.0, 0.0, 0.0));
+                }
+                snap(gpu, world, game, out, scene, "braking", fl).await?;
+            }
+            "corner" | "slide" => {
+                for _ in 0..240 {
+                    game.tick(&drive(1.0, 0.0, 0.0, 0.0, 0.0));
+                }
+                let hb = if scene == "slide" { 1.0 } else { 0.0 };
+                for _ in 0..if scene == "slide" { 30 } else { 45 } {
+                    game.tick(&drive(if scene == "slide" { 0.5 } else { 0.7 }, 0.0, 1.0, 0.0, hb));
+                }
+                snap(gpu, world, game, out, scene, "inner", fl).await?;
+                snap(gpu, world, game, out, scene, "outer", fr).await?;
+            }
+            "air" => {
+                lift(game, 2.0, None);
+                for _ in 0..12 {
+                    game.tick(&idle);
+                }
+                snap(gpu, world, game, out, scene, "airborne", fl).await?;
+            }
+            "landing" => {
+                lift(game, 2.5, None);
+                let (mut best, mut at, mut prev) = (0.0f64, 0, 0.0f64);
+                for k in 0..120 {
+                    game.tick(&idle);
+                    let c = comp(game, fl);
+                    // The tick just after the peak: compression has begun to fall.
+                    if c < prev && prev >= best && prev > 0.02 && at == 0 {
+                        best = prev;
+                        at = k;
+                        snap(gpu, world, game, out, scene, "peak-bump", fl).await?;
+                        snap(gpu, world, game, out, scene, "peak-bump-right", fr).await?;
+                    }
+                    prev = c;
+                }
+                println!("landing: peak compression {:.0} mm at tick {at}", best * 1000.0);
+            }
+            "flipped" => {
+                lift(game, 1.5, Some([0.0, 0.0, 1.0, 0.0]));
+                for _ in 0..10 {
+                    game.tick(&idle);
+                }
+                snap(gpu, world, game, out, scene, "upside-down", fl).await?;
+                snap(gpu, world, game, out, scene, "upside-down-right", fr).await?;
+            }
+            other => return Err(format!("--wheel-scene: unknown scene {other} (rest, dive, corner, slide, air, landing, flipped)")),
+        }
+        Ok(())
+    }
+
+    /// A close camera on one wheel: `front` looks back at it from ahead of the car (camber shows), `side` from outboard, `quarter` from ahead and outboard.
     fn wheel_cam(game: &game::Game, wheel: usize, view: &str, hidden: f64) -> [f32; 15] {
         use glam::Vec3;
         let t = &game.car.vehicle.transform;
@@ -214,7 +331,11 @@ mod native {
         let (right, up, back) = match view {
             "front" => (x, y, z),
             "side" => (-z * p.side, y, x * p.side),
-            _ => (x, -z, y),
+            _ => {
+                // From ahead and outboard at 45 degrees: toe, steer angle and camber all show.
+                let back = (x * p.side - z).normalize();
+                (y.cross(back).normalize(), y, back)
+            }
         };
         let eye = target + back * 2.2;
         let mut f = [0.0; 15];

@@ -101,6 +101,26 @@ impl AxleGeometry {
         }
     }
 
+    /// Sets one authored number by its config key name (without the axle suffix); false when the name is unknown. Lets a test rig or lab try values.
+    pub fn set(&mut self, key: &str, v: f64) -> bool {
+        match key {
+            "caster_deg" => self.caster_deg = v,
+            "kingpin_deg" => self.kingpin_deg = v,
+            "scrub_radius_m" => self.scrub_radius_m = v,
+            "mech_trail_m" => self.mech_trail_m = v,
+            "static_camber_deg" => self.static_camber_deg = v,
+            "static_toe_deg" => self.static_toe_deg = v,
+            "bump_steer_deg_per_m" => self.bump_steer_deg[0] = v,
+            "bump_steer_deg_per_m2" => self.bump_steer_deg[1] = v,
+            "camber_gain_deg_per_m" => self.camber_gain_deg[0] = v,
+            "camber_gain_deg_per_m2" => self.camber_gain_deg[1] = v,
+            "caster_gain_deg_per_m" => self.caster_gain_deg[0] = v,
+            "caster_gain_deg_per_m2" => self.caster_gain_deg[1] = v,
+            _ => return false,
+        }
+        true
+    }
+
     /// True when every number is 0: the frame is then exactly the rack angle, so nothing changes against the old behaviour.
     pub fn is_neutral(&self) -> bool {
         *self == AxleGeometry::default()
