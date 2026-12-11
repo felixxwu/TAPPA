@@ -759,3 +759,40 @@ fn authored_static_camber_holds_at_the_cars_own_ride_height_whatever_the_gain() 
         }
     }
 }
+
+/// Mean travel from ride height (+ = bumped) of the steered wheels and of the others.
+fn front_rear_travel(sim: &Sim) -> (f64, f64) {
+    let v = &sim.car.vehicle;
+    let (mut f, mut nf, mut r, mut nr) = (0.0, 0.0, 0.0, 0.0);
+    for (p, w) in v.params.iter().zip(&v.wheels) {
+        let c = p.travel_from_ride(w.suspension_length);
+        if p.steers { f += c; nf += 1.0 } else { r += c; nr += 1.0 }
+    }
+    (f / nf, r / nr)
+}
+
+/// Travel of the front and rear wheels after `ticks` from `speed`, braking or coasting, plus whether every wheel stayed on the ground.
+fn travel_after(cfg: &CarConfig, brake: bool, ticks: usize) -> Option<((f64, f64), bool)> {
+    let mut sim = Sim::new(cfg, |_| {})?;
+    // Slow enough that the engine in its low start-up gear is not itself braking as hard as the tyres can.
+    sim.set_velocity([0.0, 0.0, -6.0]);
+    let mut grounded = true;
+    for _ in 0..ticks {
+        sim.run(&input(if brake { &[BRAKE] } else { &[] }), 1);
+        grounded &= sim.car.vehicle.wheels.iter().all(|w| w.in_contact);
+    }
+    Some((front_rear_travel(&sim), grounded))
+}
+
+/// On flat ground, braking pitches the body forward: against a coasting car, the front springs are more compressed and the rear
+/// ones less, and every wheel stays on the ground.
+#[test]
+fn braking_on_flat_ground_dives_the_nose_and_lifts_the_tail() {
+    for cfg in fixture_cars() {
+        let Some(((fb, rb), grounded)) = travel_after(&cfg, true, 30) else { return };
+        let ((fc, rc), _) = travel_after(&cfg, false, 30).unwrap();
+        assert!(grounded, "{}: a wheel left the ground", cfg.id);
+        assert!(fb > fc, "{}: braking front {fb} vs coasting {fc}", cfg.id);
+        assert!(rb < rc, "{}: braking rear {rb} vs coasting {rc}", cfg.id);
+    }
+}
