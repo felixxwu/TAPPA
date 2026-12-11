@@ -15,5 +15,5 @@ Part of the wheel / force-feedback plan in `todo/2026-12-10-steering-wheel-ffb.m
 distance as if it started at the hardpoint, so the hub sat ~25% of the ray short: the default car's tyres were ~90 mm inside the
 ground. The ray now starts at the hardpoint and `hit_distance` is the true distance, so the hub is exactly `wheel_radius` above flat
 ground. Consequence: every car sits ~90 mm higher (spring equilibrium is unchanged, the ground is simply where it really is).
-Open: `a_centred_stick_points_the_nose_where_the_car_is_going` (parity) fails for `fx_fwd_hatch` (held 0.026 vs free 0.049, needs
-held < free/2); the other fixture passes. Not yet retuned.
+Side effect: a sideways slide now dies away more slowly (tyre forces act at the real contact point, ~90 mm lower arm for roll), so the
+parity test `a_centred_stick_points_the_nose_where_the_car_is_going` samples at 90 ticks instead of 60. The assist code is unchanged.

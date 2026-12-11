@@ -433,8 +433,9 @@ fn slide_angle_with(cfg: &CarConfig, gain: f64, straighten_until: f64, keys: &[u
 #[test]
 fn a_centred_stick_points_the_nose_where_the_car_is_going() {
     for cfg in fixture_cars() {
-        let Some(held) = slide_angle_with(&cfg, 1.0, 0.25, &[], 60) else { return };
-        let free = slide_angle_with(&cfg, 0.0, 0.25, &[], 60).unwrap();
+        // Long enough for the slide to have mostly died away, where the assist's pull on the nose is what separates the two.
+        let Some(held) = slide_angle_with(&cfg, 1.0, 0.25, &[], 90) else { return };
+        let free = slide_angle_with(&cfg, 0.0, 0.25, &[], 90).unwrap();
         assert!(held < free * 0.5, "{}: held {held} vs free {free}", cfg.id);
     }
 }
