@@ -25,9 +25,7 @@ pub const BUTTON_MIN_W: i32 = (180.0 * UI_SCALE + 0.5) as i32;
 pub const PANEL_PAD: i32 = (14.0 * UI_SCALE + 0.5) as i32;
 pub const GAP_TIGHT: i32 = (6.0 * UI_SCALE + 0.5) as i32;
 pub const GAP: i32 = (10.0 * UI_SCALE + 0.5) as i32;
-pub const MARGIN: i32 = (24.0 * UI_SCALE + 0.5) as i32;
 pub const SHADOW_OFFSET: i32 = (2.0 * UI_SCALE + 0.5) as i32;
-pub const BODY_SCROLL_MARGIN: f32 = 32.0 * UI_SCALE;
 const CARD_SHADOW_AUTHORED: f32 = 5.0;
 
 pub const LINE_SPACING: f32 = 3.0;
@@ -66,15 +64,6 @@ pub fn role_color(role: Role) -> Color {
         Role::Red => RED,
         Role::Muted => MUTED,
     }
-}
-
-pub fn format_time(ms: i64, negative_text: &str) -> String {
-    if ms < 0 {
-        return negative_text.to_string();
-    }
-    let seconds = ms as f64 / 1000.0;
-    let minutes = (seconds / 60.0) as i64;
-    format!("{}:{:05.2}", minutes, seconds - minutes as f64 * 60.0)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -118,10 +107,6 @@ pub fn panel_box(alpha: f32, pad: i32) -> BoxStyle {
     BoxStyle { bg: [0.0, 0.0, 0.0, alpha], underline: None, margin: [pad as f32; 4], shadow: false }
 }
 
-pub fn card_shadow_box() -> BoxStyle {
-    BoxStyle { bg: CARD_SHADOW_COLOR, ..BoxStyle::EMPTY }
-}
-
 pub fn mark_selected(selected: bool) -> (BoxStyle, Color) {
     let b = BoxStyle {
         bg: if selected { SURFACE_HOVER } else { BLACK },
@@ -150,10 +135,4 @@ pub fn default_button_box(focused: bool, disabled: bool) -> BoxStyle {
     } else {
         btn_box(BLACK, false)
     })
-}
-
-pub fn fit_body_scroll(content_h: f32, frame_h: f32, panel_min_h: f32) -> f32 {
-    let reserved = (panel_min_h - content_h).max(0.0);
-    let max_h = (frame_h - reserved - BODY_SCROLL_MARGIN).max(40.0);
-    content_h.min(max_h)
 }

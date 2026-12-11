@@ -224,10 +224,6 @@ impl Controller {
         costs[(costs.len() - 1).min((costs.len() as f64 * 0.9) as usize)]
     }
 
-    pub fn headroom_ms(&self, budget_ms: f64) -> f64 {
-        budget_ms * self.params.margin - self.p90_ms()
-    }
-
     pub fn est_cost(k: &Knob) -> f64 {
         if k.samples > 0 { k.cost_ms } else { k.prior_ms }
     }
@@ -238,10 +234,6 @@ impl Controller {
 
     pub fn ms_per_kprim(&self) -> f64 {
         if self.fit_ok { self.per_kprim.max(0.0) } else { 0.0 }
-    }
-
-    pub fn raise_wait_s(&self, k: &Knob, now_s: f64) -> f64 {
-        (k.backoff_until_s - now_s).max(0.0)
     }
 
     pub fn to_dict(&self) -> serde_json::Value {

@@ -3,7 +3,7 @@
 use config::Config;
 use game::adaptive::{level_knobs, Controller, Knob, Params, Sample};
 use game::camera::manager::View;
-use game::shell::{display, orbit::{IdleOrbit, Orbit}, photo::{pad_move, zoom_look_scale, PhotoCamera, PhotoParams}, update_check as uc};
+use game::shell::{orbit::{IdleOrbit, Orbit}, photo::{pad_move, zoom_look_scale, PhotoCamera, PhotoParams}, update_check as uc};
 use gdcompat::{Basis, Transform3D, Vec3};
 
 const BUDGET: f64 = 1000.0 / 60.0;
@@ -125,52 +125,6 @@ fn steps_beyond_the_fog_weigh_nothing() {
     assert!(knobs[1].weights.iter().skip(1).all(|&w| w > 0.0));
 }
 
-#[test]
-fn logical_size_widens_by_the_stretch_and_keeps_the_height() {
-    let (w, h) = display::logical_size((1600, 800), 1.0, 400.0);
-    assert_eq!((w, h), (800, 400));
-    let (w2, h2) = display::logical_size((1600, 800), 2.0, 400.0);
-    assert_eq!((w2, h2), (400, 400));
-    assert_eq!(display::logical_size((0, 0), 1.0, 300.0), (300, 300));
-    assert_eq!(display::benchmark_window_size((600, 1200), true), (1200, 600));
-    assert_eq!(display::benchmark_window_size((600, 1200), false), (600, 1200));
-    assert_eq!(display::design_height_for((100, 250), true, 0, 0, 400.0), 250.0);
-    assert_eq!(display::design_height_for((100, 250), true, 90, 700, 400.0), 90.0);
-    assert_eq!(display::design_height_for((100, 0), false, 0, 0, 400.0), 400.0);
-}
-
-#[test]
-fn safe_insets_scale_to_logical_pixels() {
-    let ins = display::safe_insets((2000, 1000), (100, 0, 1800, 950), (1000, 500));
-    assert_eq!(ins, [[50.0, 0.0], [50.0, 25.0]]);
-    assert_eq!(display::safe_insets((2000, 1000), (0, 0, 0, 0), (1000, 500)), [[0.0; 2]; 2]);
-    assert_eq!(display::safe_shift([0.0, 0.0], [10.0, 5.0], [20.0, 7.0]), [10.0, 5.0]);
-    assert_eq!(display::safe_shift([1.0, 1.0], [10.0, 5.0], [20.0, 7.0]), [-20.0, -7.0]);
-}
-
-#[test]
-fn update_check_parses_builds_and_decides() {
-    assert_eq!(uc::build_number("0.61 (b154d5c)"), 61);
-    assert_eq!(uc::build_number("0.0-dev"), -1);
-    assert_eq!(uc::build_number(""), -1);
-    assert_eq!(uc::display_version("0.0-dev"), "");
-    assert_eq!(uc::display_version(" 0.61 (b154d5c) "), "0.61 (b154d5c)");
-    assert!(!uc::applicable_on(false, true, false, 5));
-    assert!(!uc::applicable_on(true, false, false, 5));
-    assert!(!uc::applicable_on(false, false, false, -1));
-    assert!(uc::applicable_on(false, false, false, 5));
-    assert!(uc::should_prompt(5, 6, 0));
-    assert!(!uc::should_prompt(5, 6, 6));
-    assert!(!uc::should_prompt(6, 6, 0));
-    assert!(!uc::should_prompt(-1, 6, 0));
-    assert_eq!(uc::parse_latest(br#"{"build": 70}"#), 70);
-    assert_eq!(uc::parse_latest(br#"{"build": " 70 "}"#), 70);
-    for bad in [&br#"{"build": null}"#[..], b"[1]", b"nope", br#"{"build": "x"}"#, br#"{"build": 0}"#] {
-        assert_eq!(uc::parse_latest(bad), -1);
-    }
-    assert_ne!(uc::store_url(true), uc::store_url(false));
-}
-
 fn photo() -> PhotoCamera {
     PhotoCamera::enter(PhotoParams::from_config(&Config::defaults()), &Transform3D::IDENTITY, 75.0)
 }
@@ -278,4 +232,27 @@ fn the_idle_orbit_waits_then_fades_in_from_the_driving_camera_and_reset_starts_o
     assert!(idle.step(&c, Vec3::ZERO, &view, 0.0).is_some());
     idle.set_away(false);
     assert!(idle.step(&c, Vec3::ZERO, &view, 0.0).is_none());
+}
+
+#[test]
+fn update_check_parses_builds_and_decides() {
+    assert_eq!(uc::build_number("0.61 (b154d5c)"), 61);
+    assert_eq!(uc::build_number("0.0-dev"), -1);
+    assert_eq!(uc::build_number(""), -1);
+    assert_eq!(uc::display_version("0.0-dev"), "");
+    assert_eq!(uc::display_version(" 0.61 (b154d5c) "), "0.61 (b154d5c)");
+    assert!(!uc::applicable_on(false, true, false, 5));
+    assert!(!uc::applicable_on(true, false, false, 5));
+    assert!(!uc::applicable_on(false, false, false, -1));
+    assert!(uc::applicable_on(false, false, false, 5));
+    assert!(uc::should_prompt(5, 6, 0));
+    assert!(!uc::should_prompt(5, 6, 6));
+    assert!(!uc::should_prompt(6, 6, 0));
+    assert!(!uc::should_prompt(-1, 6, 0));
+    assert_eq!(uc::parse_latest(br#"{"build": 70}"#), 70);
+    assert_eq!(uc::parse_latest(br#"{"build": " 70 "}"#), 70);
+    for bad in [&br#"{"build": null}"#[..], b"[1]", b"nope", br#"{"build": "x"}"#, br#"{"build": 0}"#] {
+        assert_eq!(uc::parse_latest(bad), -1);
+    }
+    assert_ne!(uc::store_url(true), uc::store_url(false));
 }

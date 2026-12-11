@@ -67,7 +67,6 @@ pub struct Params {
 
     pub debris_enabled: bool,
     pub debris_max: usize,
-    pub debris_size: f64,
     pub debris_grass_color: [f32; 4],
     pub debris_grass_width: f64,
     pub debris_grass_length: f64,
@@ -105,7 +104,6 @@ pub struct Params {
     pub flame_tint: [f32; 4],
     pub flame_hot: [f32; 4],
     pub flame_cool: [f32; 4],
-    pub flash_s: f64,
 }
 
 impl Params {
@@ -153,7 +151,6 @@ impl Params {
             mark_min_alpha: n("tire_mark_min_alpha"),
             debris_enabled: c.bool("wheel_particles_enabled"),
             debris_max: c.i64("wheel_particle_max").max(1) as usize,
-            debris_size: n("wheel_particle_size_m"),
             debris_grass_color: color(c, "wheel_particle_grass_color"),
             debris_grass_width: n("wheel_particle_grass_width_m"),
             debris_grass_length: n("wheel_particle_grass_length_m"),
@@ -192,7 +189,6 @@ impl Params {
             flame_tint: color(c, "exhaust_flame_tint"),
             flame_hot: color(c, "exhaust_flame_color_hot"),
             flame_cool: color(c, "exhaust_flame_color_cool"),
-            flash_s: n("exhaust_flash_s"),
         }
     }
 
@@ -278,13 +274,6 @@ pub fn puff_size(p: &Params, t: f64) -> f32 {
 impl Puff {
     pub fn age(&self) -> f64 {
         1.0 - self.life as f64 / self.max_life as f64
-    }
-
-    pub fn buffer(&self, p: &Params) -> [f32; 16] {
-        let (t, s) = (self.age(), puff_size(p, self.age()));
-        let row = |r: usize| [self.shape.col(0)[r] * s, self.shape.col(1)[r] * s, self.shape.col(2)[r] * s];
-        let (a, b, c) = (row(0), row(1), row(2));
-        [a[0], a[1], a[2], self.pos.x, b[0], b[1], b[2], self.pos.y, c[0], c[1], c[2], self.pos.z, self.color.x, self.color.y, self.color.z, t as f32]
     }
 }
 
@@ -514,14 +503,6 @@ pub struct Debris {
     pub color: [f32; 4],
 }
 
-impl Debris {
-    pub fn buffer(&self) -> [f32; 16] {
-        let (c, s) = (self.roll.cos(), self.roll.sin());
-        let (w, h) = (self.half[0], self.half[1]);
-        [c * w, -s * h, 0.0, self.pos.x, s * w, c * h, 0.0, self.pos.y, 0.0, 0.0, 1.0, self.pos.z, self.color[0], self.color[1], self.color[2], self.color[3]]
-    }
-}
-
 pub struct WheelDebris {
     pub pool: Ring<Debris>,
     rng: Rng,
@@ -604,11 +585,6 @@ impl Smoke {
 
     pub fn alpha(&self, p: &Params) -> f32 {
         (p.smoke_color[3] as f64 * (1.0 - self.fraction())) as f32
-    }
-
-    pub fn buffer(&self, p: &Params) -> [f32; 16] {
-        let (s, c) = (self.scale(p), p.lit(p.smoke_color));
-        [s, 0.0, 0.0, self.pos.x, 0.0, s, 0.0, self.pos.y, 0.0, 0.0, s, self.pos.z, c[0], c[1], c[2], self.alpha(p)]
     }
 }
 
@@ -706,8 +682,6 @@ pub struct Flames {
     pub lit: bool,
     pub burn: f64,
     pub frame: usize,
-    pub flash_left: f64,
-    pub flash_pos: Vec3,
     frame_timer: f64,
     last_cuts: i64,
     rng: Rng,
@@ -715,7 +689,7 @@ pub struct Flames {
 
 impl Flames {
     pub fn new(seed: i64, pipes: Vec<Vec4>, cuts: i64) -> Flames {
-        Flames { pipes, lit: false, burn: 0.0, frame: 0, flash_left: 0.0, flash_pos: Vec3::ZERO, frame_timer: 0.0, last_cuts: cuts, rng: make_stream(seed, "exhaust_flames", 0) }
+        Flames { pipes, lit: false, burn: 0.0, frame: 0, frame_timer: 0.0, last_cuts: cuts, rng: make_stream(seed, "exhaust_flames", 0) }
     }
 
     pub fn tick(&mut self, p: &Params, dt: f64, car: &CarIn) {
@@ -731,19 +705,7 @@ impl Flames {
             self.burn = (self.burn - dt).max(0.0);
         }
         let lit = self.burn > 0.0 || car.nitrous;
-        let was_lit = self.lit;
         self.lit = lit;
-        if lit && (!was_lit || fresh) {
-            self.flash_left = p.flash_s;
-            let sum: Vec3 = self.pipes.iter().map(|q| car.basis * q.truncate() + car.origin).sum();
-            self.flash_pos = sum / self.pipes.len().max(1) as f32;
-        }
-        if self.flash_left > 0.0 {
-            self.flash_left = (self.flash_left - dt).max(0.0);
-            if lit && self.burn <= 0.0 {
-                self.flash_left = p.flash_s;
-            }
-        }
         if lit && p.flame_frames >= 2 {
             self.frame_timer += dt;
             if self.frame_timer >= p.flame_frame_seconds.max(1e-4) {

@@ -73,10 +73,6 @@ impl Streamer {
         self.apply_changes();
     }
 
-    pub fn is_live(&self, id: JobId) -> bool {
-        self.planner.jobs.get(&id).is_some_and(|j| !j.cancelled && !j.done)
-    }
-
     pub fn guard_collision(&mut self, here: [f64; 2], vel: [f64; 2]) {
         for (t, rush) in self.planner.guard_collision(here, vel) {
             match rush {

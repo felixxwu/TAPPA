@@ -33,9 +33,6 @@ service-account*.json
 # never be committed). See features/update-check.md.
 /docs/version.json
 
-# Downloaded source art for tools/gen_snow_trees.py (CC0, re-fetched on demand).
-tools/.cache/
-
 # Python bytecode cache from running tools/*.py
 __pycache__/
 *.pyc
@@ -47,9 +44,6 @@ __pycache__/
 /tools/geo/data/
 
 /logs/
-
-# Node tooling dependencies (npm install in tools/)
-/tools/node_modules/
 
 # Firebase emulator logs
 *-debug.log

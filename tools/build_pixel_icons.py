@@ -3,7 +3,7 @@
 
 Edit a grid, then run `python3 tools/build_pixel_icons.py [sheet.png]` from the repo root.
 The PNGs are written at native size (one texel per art pixel); the game scales them by a
-whole number at draw time (scripts/pixel_icon.gd). Pass a path to also write a review sheet.
+whole number at draw time (crates/ui/src/draw.rs → icon). Pass a path to also write a review sheet.
 """
 import struct
 import sys

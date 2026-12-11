@@ -29,15 +29,15 @@ uint32_t body_add(TappaWorld *w, const TappaShape *s, const float pos[3], const 
 // out = position(3), rotation xyzw(4), linear velocity(3), angular velocity(3).
 void body_state(TappaWorld *w, uint32_t id, float out[13]);
 
-// A world set up like Godot 4.6.3's JoltSpace3D (project defaults, zero Jolt gravity, 64 MB temp buffer).
+// The game's world: the solver settings the car tuning was made with, zero Jolt gravity (the game applies its own) and a 64 MB temp buffer.
 TappaWorld *world_new_game(void);
-// Applies Godot's JoltBody3D::_integrate_forces damping to an active body. Returns 0 if the body is asleep.
+// Scales an active body's velocities by the per-step damping factors before the step. Returns 0 if the body is asleep.
 uint32_t body_pre_step(TappaWorld *w, uint32_t id, float linear_factor, float angular_factor, float *inv_mass_out);
 
-// Godot's JoltHeightMapShape3D::_build: width*depth samples, row-major, unit cells centred on the origin.
+// width*depth samples, row-major, unit cells centred on the origin; a heightfield when square, else a triangle mesh.
 TappaShape *shape_height_map(const float *samples, uint32_t width, uint32_t depth);
 TappaShape *shape_scaled(const TappaShape *inner, const float scale[3]);
-// Makes the body's centre of mass `com` in the inner shape's frame (JoltShape3D::with_center_of_mass).
+// Makes the body's centre of mass `com` in the inner shape's frame.
 TappaShape *shape_with_com(const TappaShape *inner, const float com[3]);
 TappaShape *shape_transformed(const TappaShape *inner, const float pos[3], const float rot[4]);
 
@@ -66,7 +66,7 @@ void body_add_torque_impulse(TappaWorld *w, uint32_t id, const float i[3]);
 // out = local-space inverse inertia diagonal(3), world-space inverse inertia 3x3 row-major(9), inverse mass(1), centre of mass position(3).
 void body_mass_state(TappaWorld *w, uint32_t id, float out[16]);
 
-// Closest hit, Godot's intersect_ray settings (back faces hit, convex shapes hollow). Bodies whose layer
+// Closest hit, with back faces hit and convex shapes hollow. Bodies whose layer
 // shares a bit with `mask` are hit; `exclude` is a body id or 0xFFFFFFFF. out = point(3), normal(3), fraction(1).
 uint32_t cast_ray(TappaWorld *w, const float from[3], const float to[3], uint32_t mask, uint32_t exclude, float out[7], uint32_t *body_out);
 
@@ -75,10 +75,10 @@ uint32_t contact_count(TappaWorld *w);
 // ids = body a, body b, then the user data of the sub shape each touched (a compound box reports its own id; others 0).
 void contact_get(TappaWorld *w, uint32_t i, float out[7], uint32_t ids[4]);
 
-// Manifold points of the last step with Godot's contact impulse estimate. out = point on a(3), point on b(3), impulse on b(3) (a gets the negative), normal a->b(3).
+// Manifold points of the last step with the solver's estimate of each point's impulse. out = point on a(3), point on b(3), impulse on b(3) (a gets the negative), normal a->b(3).
 uint32_t contact_point_count(TappaWorld *w);
 void contact_point_get(TappaWorld *w, uint32_t i, float out[12], uint32_t ids[4]);
-// Godot's CapsuleShape3D: `height` is the full length including both caps.
+// `height` is the capsule's full length including both caps.
 TappaShape *shape_capsule(float radius, float height);
 
 #ifdef __cplusplus

@@ -8,13 +8,9 @@ pub type JobId = u64;
 
 pub const FAR_GAP_PRIORITY: f64 = -50.0;
 pub const NEAR_AHEAD_PRIORITY: f64 = -1500.0;
-pub const NEAR_OVERDUE_FACTOR: f64 = 1.5;
-pub const MAX_STARVED_FRAMES: i64 = 30;
 pub const NEAR_WANT_HOLD_US: i64 = 1_000_000;
-pub const STARVE_ABOVE: f64 = -900.0;
 pub const NEAR_TOUCH_M: f64 = 4.0;
 pub const NARROW_AT_MPS: f64 = 40.0;
-pub const SKIPPABLE_PRIORITY: f64 = FAR_GAP_PRIORITY - 30.0;
 pub const NEAR_KEEP_CHUNKS: f64 = 1.6;
 pub const NEAR_REACH_M: f64 = 150.0;
 pub const NEAR_KEEP_MARGIN_M: f64 = 16.0;
@@ -26,9 +22,6 @@ pub struct PlanSettings {
     pub mid_radius: f64,
     pub far_radius: i64,
     pub horizon_radius_m: f64,
-    pub budget_fraction: f64,
-    pub budget_min_fraction: f64,
-    pub budget_floor_fps: f64,
     pub mid_side_frac: f64,
     pub mid_back_frac: f64,
     pub mid_squash_speed_mps: f64,
@@ -45,9 +38,6 @@ impl Default for PlanSettings {
             mid_radius: 300.0 / 96.0,
             far_radius: 8,
             horizon_radius_m: 4000.0,
-            budget_fraction: 0.5,
-            budget_min_fraction: 0.25,
-            budget_floor_fps: 60.0,
             mid_side_frac: 0.6,
             mid_back_frac: 0.6,
             mid_squash_speed_mps: 25.0,
@@ -60,11 +50,6 @@ impl Default for PlanSettings {
 }
 
 impl PlanSettings {
-    pub fn budget_us(&self, frame_s: f64, spare_us: f64) -> i64 {
-        let floor_s = frame_s.min(1.0 / self.budget_floor_fps.max(1.0));
-        ((floor_s * 1e6 * self.budget_min_fraction) as i64).max((spare_us * self.budget_fraction) as i64)
-    }
-
     pub fn near_reach(&self) -> f64 {
         if self.full_detail {
             self.far_radius as f64 * self.base.chunk_m
@@ -827,14 +812,5 @@ impl Planner {
             self.complete(id);
         }
         self.run_due();
-    }
-
-    pub fn path_due(&self, within_s: f64, now_us: i64) -> bool {
-        let since = (now_us - self.plan_us) as f64 / 1e6;
-        self.queue.iter().filter_map(|i| self.jobs.get(i)).any(|j| j.tile && !j.with_collision && !j.cancelled && !j.done && j.eta_s - since < within_s)
-    }
-
-    pub fn near_overdue(&self, near_build_s: f64, now_us: i64) -> bool {
-        self.path_due(near_build_s * NEAR_OVERDUE_FACTOR, now_us)
     }
 }

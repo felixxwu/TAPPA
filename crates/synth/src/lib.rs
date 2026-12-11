@@ -550,61 +550,6 @@ fn voice(phase: f64, load_factor: f64, firing_phases: &[f64], harmonics: usize) 
     out / firing_phases.len().max(1) as f64
 }
 
-pub struct Feed {
-    pub synth: Synth,
-    latest: Inputs,
-    silent: bool,
-    bov_seq: u64,
-    trigger_seq: u64,
-    empty_seq: u64,
-    bov_seen: u64,
-    trigger_seen: u64,
-    empty_seen: u64,
-}
-
-impl Feed {
-    pub fn new(synth: Synth) -> Self {
-        Feed {
-            synth,
-            latest: Inputs::default(),
-            silent: false,
-            bov_seq: 0,
-            trigger_seq: 0,
-            empty_seq: 0,
-            bov_seen: 0,
-            trigger_seen: 0,
-            empty_seen: 0,
-        }
-    }
-
-    pub fn publish(&mut self, inp: &Inputs) {
-        self.latest = *inp;
-        self.silent = false;
-        self.bov_seq += inp.bov as u64;
-        self.trigger_seq += inp.nitrous_trigger as u64;
-        self.empty_seq += inp.nitrous_empty as u64;
-    }
-
-    pub fn set_silent(&mut self, silent: bool) {
-        self.silent = silent;
-    }
-
-    pub fn render(&mut self, buffer: &mut [[f32; 2]], n: usize) {
-        if self.silent {
-            buffer.iter_mut().for_each(|f| *f = [0.0; 2]);
-            return;
-        }
-        let mut inp = self.latest;
-        inp.bov = self.bov_seq != self.bov_seen;
-        inp.nitrous_trigger = self.trigger_seq != self.trigger_seen;
-        inp.nitrous_empty = self.empty_seq != self.empty_seen;
-        self.bov_seen = self.bov_seq;
-        self.trigger_seen = self.trigger_seq;
-        self.empty_seen = self.empty_seq;
-        self.synth.fill(buffer, n, &inp);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -696,36 +641,5 @@ mod tests {
         let near = attenuation_db(16.0 * 16.0, 8.0, -60.0);
         assert!((near + 6.0206).abs() < 0.01);
         assert_eq!(attenuation_db(1.0e12, 8.0, -60.0), -60.0);
-    }
-
-    #[test]
-    fn feed_fires_a_blow_off_once() {
-        let cfg = SynthConfig { engine_turbo_bov_gain: 1.0, engine_noise_level: 0.0, ..Default::default() };
-        let lift = Inputs { rpm: 3000.0, boost: 1.0, ..Default::default() };
-        let mut feed = Feed::new(Synth::new(&cfg, RATE));
-        let mut reference = Synth::new(&cfg, RATE);
-        feed.publish(&Inputs { bov: true, ..lift });
-        let mut first = vec![[0.0f32; 2]; 512];
-        let mut second = vec![[0.0f32; 2]; 512];
-        feed.render(&mut first, 512);
-        feed.render(&mut second, 512);
-        let mut r1 = vec![[0.0f32; 2]; 512];
-        let mut r2 = vec![[0.0f32; 2]; 512];
-        reference.fill(&mut r1, 512, &Inputs { bov: true, ..lift });
-        reference.fill(&mut r2, 512, &lift);
-        assert_eq!(first, r1);
-        assert_eq!(second, r2);
-    }
-
-    #[test]
-    fn feed_silent_renders_zeros_and_keeps_cues_pending() {
-        let cfg = SynthConfig { engine_turbo_bov_gain: 1.0, ..Default::default() };
-        let mut feed = Feed::new(Synth::new(&cfg, RATE));
-        feed.publish(&Inputs { rpm: 3000.0, boost: 1.0, bov: true, ..Default::default() });
-        feed.set_silent(true);
-        let mut buf = vec![[1.0f32; 2]; 64];
-        feed.render(&mut buf, 64);
-        assert!(buf.iter().all(|f| *f == [0.0; 2]));
-        assert_eq!(feed.bov_seq, feed.bov_seen + 1);
     }
 }

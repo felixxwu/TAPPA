@@ -1,6 +1,3 @@
-# Generated from GameConfig.snapshot_values() by tools/export_config.gd; the config crate loads it.
-
-
 # General
 engine_cylinders = 4
 engine_firing_angles = [0.0, 180.0, 360.0, 540.0]
@@ -70,8 +67,6 @@ snow_bank_width_m = 2.0
 deep_snow_drag = 0.0
 deep_snow_depth_m = 0.0
 weather = "dry"
-lights_weather = ""
-weather_sun_mult = 1.0
 low_speed_grip_boost_max = 3
 low_speed_grip_boost_kmh = 30.0
 # Fraction of redline (0-1) below which the boost gives nothing; it ramps to full at redline.
@@ -135,7 +130,6 @@ suspension_travel_rear = 0.0
 suspension_stiffness = 10.0
 weight_front = 0.5
 wheel_radius = 0.35
-spawn_clearance = 2.5
 brake_bias = 0.4
 # Tyre grip along the wheel while braking, against its grip otherwise (the Brakes upgrade raises it).
 brake_grip_mult = 1.0
@@ -208,7 +202,6 @@ engine_gear_whine_gain = 0.0
 engine_gear_whine_hz_per_mps = 40.0
 engine_nitrous_hiss_gain = 0.02
 drive_mode = 0
-hud_enabled = true
 music_stall_threshold_sec = 0.5
 music_resume_stable_sec = 0.4
 sfx_enabled = true
@@ -216,13 +209,12 @@ sfx_beep_frequency_hz = 880.0
 sfx_beep_duration_sec = 0.12
 sfx_beep_volume_db = -6.0
 sfx_beep_decay = 12.0
-sfx_mix_rate = 22050.0
 impact_threshold_g = 5.0
 impact_ref_speed_kmh = 30.0
 impact_ref_hp_loss = 560.0
 impact_max_loss = 640.0
 
-# Damage chain (DamageModel.thermal)
+# Damage chain
 cooling_failure_hp_fraction = 0.5
 max_hp_mult = 1.0
 overheat_temp_threshold_c = 120.0
@@ -263,16 +255,12 @@ recovery_depth_m = 3.0
 recovery_upright_dot = 0.3
 recovery_void_depth_m = 25.0
 mobile_controls_force = false
-mobile_controls_debug = false
 mobile_pedal_band_frac = 0.36
 mobile_steer_width_frac = 0.5
 mobile_steer_max_px = 640.0
 tilt_sensitivity = 2.0
 tilt_deadzone = 0.05
 tilt_invert = false
-debug_wheel_forces = false
-debug_force_arrow_scale = 0.00025
-debug_assist_arrow_scale = 0.0001
 follow_distance = 5
 follow_height_ratio = 0.5
 smoothing = 3.0
@@ -314,16 +302,11 @@ photo_look_sensitivity = 0.003
 photo_touch_look_sensitivity = 0.004
 photo_fov_min = 20.0
 photo_fov_max = 90.0
-photo_zoom_button_rate = 2.0
 photo_wheel_zoom_step = 1.1
-photo_render_tree_m = 3000.0
-photo_render_cover_m = 500.0
-photo_render_cover_touch_m = 200.0
 photo_boost_multiplier = 4.0
 fog_density = 0.0025
 fog_sky_affect = 0.15
 background_color = [0.482, 0.498, 0.403, 1.0]
-road_tile_per_meter = 1.0
 sand_background_color = [0.72, 0.6, 0.42, 1.0]
 sand_sun_energy_mult = 0.7
 sand_fog_density_mult = 2.0
@@ -334,13 +317,13 @@ sand_wind_speed = 10.0
 sand_wind_dir_deg = 45.0
 sand_foliage_wind_strength = 0.08
 
-# Fog (weather == WeatherLibrary.WEATHER_FOG)
+# Fog weather
 mist_background_color = [0.86, 0.87, 0.88, 1.0]
 mist_sun_energy_mult = 0.95
 mist_fog_density_mult = 6.0
 mist_fog_sky_affect = 0.95
 
-# Storm (weather == WeatherLibrary.WEATHER_STORM)
+# Storm weather
 storm_grip_mult = 0.72
 storm_background_color = [0.42, 0.43, 0.47, 1.0]
 storm_sun_energy_mult = 0.45
@@ -359,13 +342,12 @@ snowfall_particle_count = 1800
 snowfall_particle_speed = 2.4
 snowfall_wind_dir_deg = 200.0
 
-# Night (weather == WeatherLibrary.WEATHER_NIGHT)
+# Night weather
 night_background_color = [0.07, 0.08, 0.14, 1.0]
 night_sun_energy_mult = 0.3
 night_fog_density_mult = 0.8
 night_fog_sky_affect = 0.9
 night_sky_panorama = "res://textures/sky-night.jpg"
-default_sky_panorama = "res://textures/sky_field.png"
 night_headlight_amount = 1.0
 headlight_color = [1.7, 1.6, 1.33, 1.0]
 headlight_range_m = 100.0
@@ -377,9 +359,6 @@ headlight_separation_frac = 0.62
 render_height = 720
 virtual_resolution = [480.0, 360.0]
 horizontal_stretch = 1.15
-chassis_color = [0.85, 0.2, 0.15, 1.0]
-cabin_color = [0.25, 0.3, 0.4, 1.0]
-wheel_color = [0.12, 0.12, 0.12, 1.0]
 grade_amount = 0.6
 grade_saturation = 0.9
 grade_contrast = 1.0
@@ -387,16 +366,6 @@ grade_shadow_tint = [0.75, 0.72, 0.66, 1.0]
 grade_highlight_tint = [1.0, 0.97, 0.9, 1.0]
 grade_vignette_strength = 0.6
 grade_vignette_radius = 0.6
-speed_lines_enabled = false
-speed_lines_color = [0.0, 0.0, 0.0, 1.0]
-speed_lines_start_kmh = 60.0
-speed_lines_full_kmh = 78.0
-speed_lines_max_intensity = 0.2
-speed_lines_density = 28.0
-speed_lines_inner_radius = 0.55
-speed_lines_outer_radius = 0.9
-speed_lines_flicker_speed = 14.0
-speed_lines_response = 6.0
 car_light_amount = 1.0
 foliage_wind_strength = 0.035
 foliage_wind_speed = 1.1
@@ -406,7 +375,6 @@ sun_color = [0.5, 0.5, 0.5, 1.0]
 sky_color = [0.5, 0.5, 0.5, 1.0]
 ground_color = [0.35, 0.35, 0.35, 1.0]
 track_seed = 2
-terrain_tint = [1.0, 1.0, 1.0, 1.0]
 off_track_reset_enabled = true
 off_road_margin_m = 2.0
 off_road_reset_timeout_s = 10.0
@@ -417,7 +385,6 @@ tire_mark_tarmac_color = [0.0, 0.0, 0.0, 0.6]
 tire_mark_width_m = 0.22
 tire_mark_min_speed_mps = 2.0
 tire_mark_segment_step_m = 0.5
-tire_mark_segment_step_m_web_touch = 1.0
 tire_mark_max_segments = 20
 tire_mark_ground_offset_m = 0.05
 tire_mark_alpha_enabled = true
@@ -426,9 +393,7 @@ tire_mark_tarmac_grip_min = 0.8
 tire_mark_tarmac_grip_max = 1.0
 tire_mark_min_alpha = 0.03
 wheel_particles_enabled = true
-wheel_particle_color = [0.42, 0.4, 0.36, 1.0]
 wheel_particle_max = 50
-wheel_particle_size_m = 0.12
 wheel_particle_grass_color = [0.35, 0.44, 0.19, 1.0]
 wheel_particle_grass_width_m = 0.03
 wheel_particle_grass_length_m = 0.22
@@ -486,10 +451,6 @@ exhaust_flame_core_fraction = 0.45
 exhaust_flame_tint = [1.0, 1.0, 1.0, 1.0]
 exhaust_flame_color_hot = [1.0, 0.86, 0.45, 1.0]
 exhaust_flame_color_cool = [1.0, 0.3, 0.06, 1.0]
-exhaust_flash_color = [1.0, 0.55, 0.2, 1.0]
-exhaust_flash_strength = 0.6
-exhaust_flash_range_m = 6.0
-exhaust_flash_s = 0.12
 lamp_offsets = { "mx5" = { "head" = [[-0.5, 0.16, -1.71], [0.5, 0.16, -1.71]], "tail" = [[-0.52, 0.22, 1.81], [0.52, 0.22, 1.81]] }, "focus" = { "head" = [[-0.7, 0.2, -1.79], [0.7, 0.2, -1.78]], "tail" = [[-0.67, 0.55, 1.86], [0.67, 0.55, 1.86]] }, "f150" = { "head" = [[-0.74, 0.42, -2.1], [0.74, 0.42, -2.1]], "tail" = [[-0.9, 0.43, 2.6], [0.9, 0.43, 2.6]] }, "xjs" = { "head" = [[-0.67, 0.11, -2.06], [0.67, 0.11, -2.06]], "tail" = [[-0.62, 0.17, 2.58], [0.62, 0.17, 2.58]] }, "acty" = { "head" = [[-0.52, 0.36, -1.71], [0.52, 0.36, -1.71]], "tail" = [[-0.52, 0.11, 1.53], [0.52, 0.11, 1.53]] }, "charger" = { "head" = [[-0.47, 0.09, -2.34], [0.47, 0.09, -2.34]], "tail" = [[-0.43, 0.21, 2.65], [0.43, 0.21, 2.65]] }, "twingo" = { "head" = [[-0.55, 0.27, -1.6], [0.55, 0.27, -1.59]], "tail" = [[-0.69, 0.36, 1.51], [0.69, 0.36, 1.52]] }, "porsche911" = { "head" = [[-0.66, 0.15, -1.74], [0.66, 0.15, -1.75]], "tail" = [[-0.62, 0.08, 2.08], [0.62, 0.08, 2.08]] }, "viper" = { "head" = [[-0.67, 0.2, -1.79], [0.67, 0.2, -1.79]], "tail" = [[-0.62, 0.29, 2.27], [0.62, 0.29, 2.27]] }, "beast" = { "head" = [[-0.84, 0.24, -2.68], [-0.5, 0.24, -2.75], [0.5, 0.24, -2.75], [0.84, 0.24, -2.68]], "tail" = [[-0.79, 0.22, 3.08], [-0.38, 0.22, 3.08], [0.38, 0.22, 3.08], [0.79, 0.22, 3.08]] } }
 car_shadow_alpha = 0.55
 car_shadow_soft_m = 0.3
@@ -502,17 +463,12 @@ lamp_core_radius = 0.12
 lamp_halo = 0.35
 lamp_streak = 0.4
 lamp_depth_bias_m = 0.3
-tree_size_m = [7.5, 7.5]
 tree_collision_radius_m = 0.1
 tree_collision_height_m = 4.0
 tree_fell_speed_kmh = 30.0
 tree_fell_duration_s = 2.0
 tree_plough_keep_max = 0.8
-tree_render_distance_m = 120.0
-tree_render_fade_m = 15.0
-region_tree_billboard_size_m = [4.0, 4.0]
 spectators_enabled = true
-spectator_group_size = 50
 spectator_separation_m = 0.5
 spectator_tree_avoid_m = 1.5
 spectator_flee_radius_m = 10.0
@@ -533,21 +489,14 @@ spectator_knock_speed_max = 22.0
 spectator_knock_lift_ratio = 0.3
 spectator_knock_spin = 9.0
 spectator_ragdoll_mass_kg = 65.0
-spectator_ragdoll_pool_size = 8
 spectator_despawn_behind_m = 70.0
 target_fps = 0
 target_fps_mobile = 0
 target_fps_web = 0
 
-# Web-touch quality tier (todo/mobile-web-performance.md)
-engine_mix_rate_web_touch = 11025.0
-threaded_engine_audio = true
-
 # Crosswind (storm)
 crosswind_gust_wavelength_m = 400.0
 crosswind_nose_on_fraction = 0.35
-loading_max_fps = 0
-loading_touch_max_fps = 60
 run_boost_downforce_n = 1.5
 run_boost_turbo_boost_gain = 0.40
 run_boost_turbo_omega_ref = 9500.0
@@ -566,7 +515,6 @@ run_nitrous_gain = 1.0
 run_nitrous_level_tank_s = 40.0
 # The pace model spreads the tank over this many seconds of a stage's full-throttle driving, as extra power throughout.
 run_sim_nitrous_full_s = 90.0
-card_carousel_aspect = 1.4
 card_carousel_card_width = 220.0
 card_carousel_unselected_alpha = 0.5
 card_carousel_snap_duration_s = 0.22
@@ -574,15 +522,9 @@ card_carousel_drag_step_fraction = 0.35
 card_carousel_car_spin_deg_per_s = 24.0
 card_carousel_car_preview_fov_deg = 12.0
 card_carousel_car_preview_frame_margin = 1.15
-card_carousel_visible_width_factor = 2.6
 card_carousel_gap = 36.0
-card_carousel_entrance_duration_s = 0.2
-card_carousel_entrance_stagger_s = 0.3
-card_carousel_confirm_flash_duration_s = 0.5
-card_carousel_confirm_flash_count = 2
 
-# The game world: the authored level (level_view.tscn)
-dev_teleport_anywhere = false
+# The game world: the authored level
 level_weather = "dry"
 # Free roam: seconds a change of weather takes to fade in (a run stage swaps at once).
 level_weather_fade_s = 20.0
@@ -620,19 +562,14 @@ level_idle_orbit_blend_s = 4.0
 level_nav_beam_height_m = 400.0
 level_nav_beam_radius_m = 1.5
 level_nav_beam_alpha = 0.12
-level_spawn = [31, 4, 3]
 level_tree_full_height_m = 22.0
 level_tree_draw_m = 1500.0
 level_tree_fade_m = 60.0
-level_fence_draw_m = 500.0
 level_fog_end_m = 600.0
 level_fog_curve = 1.5
 level_tree_min_hitbox_height_m = 6.0
 level_tree_collision_m = 60.0
 level_road_flat_margin = 2.5
-level_map_reveal_radius_m = 250.0
-level_map_reveal_feather_m = 60.0
-level_map_reveal_cell_m = 10.0
 level_minimap_size_frac = 0.3
 level_minimap_view_m = 400.0
 level_minimap_tilt = 0.5
@@ -653,12 +590,6 @@ level_ao_log_ground = 0.45
 level_ao_tree_radius_scale = 0.3
 level_ao_building_reach_m = 3.0
 level_ao_log_reach_m = 1.5
-threaded_chunk_build = true
-chunk_build_tasks_web = 2
-chunk_build_tasks_desktop = 4
-threaded_tree_build = true
-threaded_spectators = false
-threaded_spectator_min_members = 40
 level_ao_bush_ground = 0.25
 level_snow_drag = 100.0
 level_snow_road_lighten = 0.45
@@ -682,7 +613,6 @@ ground_cover_far_fade_start = 160.0
 ground_cover_far_fade_end = 200.0
 
 # Adaptive graphics (features/adaptive-graphics.md)
-adaptive_enabled = true
 adaptive_margin = 0.85
 adaptive_window_s = 1.5
 adaptive_over_hold_s = 0.5
@@ -702,7 +632,6 @@ adaptive_weights = { "trees" = 3.0, "cover_near" = 2.0, "cover_far" = 1.0, "terr
 adaptive_priors_ms = { "trees" = 0.4, "cover_near" = 0.5, "cover_far" = 0.2, "terrain" = 0.6, "surface_fx" = 0.3, "smoke" = 0.2, "flames" = 0.1, "spectators" = 0.3, "weather" = 0.3, "resolution" = 1.0 }
 adaptive_distance_levels = 12
 adaptive_distance_floor = 0.15
-adaptive_resolution_floor = 0.5
 adaptive_near_lead_s = 2.5
 
 # Rally runs

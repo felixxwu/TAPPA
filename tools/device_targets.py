@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Prints the Hafren replay's per-device-class numbers as the markdown "Device targets" table.
 
-Reads the reports the web collector stores (build/bench-results/*.json) and the native replay's
-report (LevelReplay.REPORT_PATH), keeps the newest report per device class and `-off-<nodes>` variant,
+Reads the replay reports in build/bench-results/*.json (the web collector's and `viewer --replay`'s), keeps the newest report per device class and `-off-<nodes>` variant,
 and prints busy_ms p95/p99 and draw_phase_ms for each (features/benchmark.md -> "Device targets").
 
     python3 tools/device_targets.py [report.json | dir ...]
@@ -13,10 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-NATIVE_REPORT = Path.home() / "Library/Application Support/Godot/app_userdata/TAPPA/level_replay_report.json"
-if sys.platform.startswith("linux"):
-    NATIVE_REPORT = Path.home() / ".local/share/godot/app_userdata/TAPPA/level_replay_report.json"
-DEFAULT_SOURCES = [ROOT / "build/bench-results", NATIVE_REPORT]
+DEFAULT_SOURCES = [ROOT / "build/bench-results"]
 
 
 def device_class(report: dict) -> str:

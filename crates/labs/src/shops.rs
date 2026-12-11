@@ -86,11 +86,6 @@ pub fn shop(seed: u32, opts_json: &str) -> LabScenery {
 }
 
 #[wasm_bindgen]
-pub fn start_line_seeds() -> Vec<u32> {
-    start_lines::SEEDS.to_vec()
-}
-
-#[wasm_bindgen]
 pub fn start_line(seed: u32, opts_json: &str) -> LabScenery {
     let v: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();
     let o = LineOptions {

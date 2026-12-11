@@ -5,7 +5,7 @@ pub mod contacts;
 pub mod damage;
 pub mod ragdoll;
 pub mod restore;
-pub mod spike;
+pub mod drop_check;
 pub mod statics;
 pub mod static_world;
 pub mod sys;

@@ -28,8 +28,8 @@ fn only_prop_vertex_colour_is_decoded() {
 }
 
 #[test]
-fn sky_longitude_matches_godot_panorama() {
+fn sky_longitude_is_atan2_of_x_and_minus_z_with_no_half_turn() {
     let sky = include_str!("../shaders/sky.wgsl");
-    assert!(sky.contains("atan2(dir.x, -dir.z)"), "sky u must be atan2(x,-z)/2pi like Godot");
-    assert!(!sky.contains("+ 0.5"), "Godot's panorama u has no half-turn offset");
+    assert!(sky.contains("atan2(dir.x, -dir.z)"), "sky u must be atan2(x,-z)/2pi");
+    assert!(!sky.contains("+ 0.5"), "the panorama u has no half-turn offset");
 }

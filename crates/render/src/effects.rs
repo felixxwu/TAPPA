@@ -174,16 +174,8 @@ impl Effects {
         }
     }
 
-    pub fn set_rain(&mut self, count: usize) {
-        self.weather = if count == 0 { None } else { Weather::spawn("rain", count, 0.0, 0.0) };
-    }
-
     pub fn set_weather(&mut self, weather: Option<Weather>) {
         self.weather = weather;
-    }
-
-    pub fn cut_marks(&mut self) {
-        self.marks.cut();
     }
 
     pub fn update(&mut self, dt: f32, wheels: &[Wheel], wet: bool) {

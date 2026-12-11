@@ -465,10 +465,6 @@ impl Drivetrain {
         self.omega_of(i)
     }
 
-    pub fn front_axle_driven(&self) -> bool {
-        self.front_indices().next().is_some_and(|i| self.is_wheel_driven(i))
-    }
-
     pub fn is_wheel_driven(&self, i: usize) -> bool {
         match self.drive_mode {
             DriveMode::Awd => true,
@@ -656,10 +652,6 @@ impl Drivetrain {
         let n = w.contact_normal;
         let fwd = rotated(-ch.transform.basis.column(2), ch.transform.basis.column(1), w.steering);
         (fwd - n * n.dot(fwd)).normalized()
-    }
-
-    pub fn wheel_side(&self, ch: &Chassis, w: &WheelIn) -> Vec3 {
-        self.wheel_forward(ch, w).cross(w.contact_normal).normalized()
     }
 }
 

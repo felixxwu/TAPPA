@@ -3,21 +3,6 @@
 use gdcompat::Vec3;
 use serde_json::Value;
 
-pub const AXLE_KEYS: [&str; 12] = [
-    "caster_deg",
-    "kingpin_deg",
-    "scrub_radius_m",
-    "mech_trail_m",
-    "static_camber_deg",
-    "static_toe_deg",
-    "bump_steer_deg_per_m",
-    "bump_steer_deg_per_m2",
-    "camber_gain_deg_per_m",
-    "camber_gain_deg_per_m2",
-    "caster_gain_deg_per_m",
-    "caster_gain_deg_per_m2",
-];
-
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AxleGeometry {
     pub caster_deg: f64,

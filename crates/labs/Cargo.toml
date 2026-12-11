@@ -10,11 +10,9 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 bake = { path = "../bake" }
 assets = { path = "../assets" }
-config = { path = "../config" }
 level = { path = "../level" }
 models = { path = "../models" }
 props = { path = "../props" }
-render = { path = "../render" }
 serde_json = { version = "=1.0.149", features = ["float_roundtrip"] }
 terrain = { path = "../terrain" }
 wasm-bindgen = "=0.2.104"

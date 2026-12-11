@@ -7,17 +7,12 @@ pub const GENERIC_FAILURE: &str = "Couldn't reach the cloud. Check your connecti
 
 pub struct Busy {
     shown_at: f64,
-    cover: bool,
     ended: bool,
 }
 
 impl Busy {
     pub fn cover(now: f64) -> Busy {
-        Busy { shown_at: now, cover: true, ended: false }
-    }
-
-    pub fn ambient(now: f64) -> Busy {
-        Busy { shown_at: now, cover: false, ended: false }
+        Busy { shown_at: now, ended: false }
     }
 
     pub fn showing(&self) -> bool {
@@ -29,7 +24,7 @@ impl Busy {
             return 0.0;
         }
         self.ended = true;
-        if self.cover { (MIN_COVER_VISIBLE_SEC - (now - self.shown_at)).max(0.0) } else { 0.0 }
+        (MIN_COVER_VISIBLE_SEC - (now - self.shown_at)).max(0.0)
     }
 }
 

@@ -1,4 +1,4 @@
-//! The R1 scene: a 1 m box dropped onto a tilted 64x64 heightfield, used to prove the shim and its determinism.
+//! A 1 m box dropped onto a tilted 64x64 heightfield: the small scene the shim and its determinism are checked on.
 use crate::{Motion, Shape, World};
 use sha2::{Digest, Sha256};
 

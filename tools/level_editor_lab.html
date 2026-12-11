@@ -78,7 +78,7 @@ function setSize(l) {
   coverOverlay.width = coverOverlay.height = SIZE;
   remakeTerrainGeo();
 }
-// Height follows region_library.gd's tree_mix sizes; width is height x the atlas frame's aspect.
+// Height follows the tree_mix sizes in config/catalogue/regions.json; width is height x the atlas frame's aspect.
 // `low` is how far the leaves spread from the trunk in the lowest 3 m (tools/tree_low_reach.py), so clearing the road keeps them off it.
 const KINDS = {
   "tree.png": { low: 1.2, h: 9.375, col: "#4f7a2c" },
@@ -86,7 +86,7 @@ const KINDS = {
   "tree-taiga.webp": { low: 2.3, h: 22.5, col: "#2f4a2a" },
   "tree-snow.webp": { low: 4.0, h: 12.9, col: "#cfd8dc" },
   "tree-snow-laden.webp": { low: 4.3, h: 12.4, col: "#e6ecef" },
-  // Welsh forest species, exported from the tree lab's presets as star atlases; tint = level_view.gd's KIND_TINT
+  // Welsh forest species, exported from the tree lab's presets as star atlases; tint = tree_tint in crates/app/src/viewer.rs
   "levels/trees/sitka_spruce.png": { low: 5.4, h: 22, col: "#1e3322", tint: [0.3, 0.38, 0.32] },
   "levels/trees/young_spruce.png": { low: 3.0, h: 10, col: "#25402a", tint: [0.34, 0.42, 0.34] },
   "levels/trees/birch.png": { low: 0.7, h: 9, col: "#9fcf4c", tint: [0.82, 0.86, 0.72] },
@@ -356,9 +356,9 @@ function roadSamples(roads) {
   l.free();
   return out;
 }
-// Each log pile's footprint as the game lays it (level_view.gd → _log_pile): sawn ends facing the nearest road, its near end kept off it.
+// Each log pile's footprint as the game lays it (crates/physics/src/statics.rs → log_pile): sawn ends facing the nearest road, its near end kept off it.
 let pileCache = null;
-const pileSectionW = base => base * 0.16 * 2.05 + 0.3; // log_pile.gd → section_width
+const pileSectionW = base => base * 0.16 * 2.05 + 0.3; // crates/physics/src/statics.rs → log_section_width
 function pileFootprints() {
   const piles = level.logPiles ?? [];
   if (pileCache?.samples === samples && pileCache.piles === piles) return pileCache.out;
@@ -1003,11 +1003,11 @@ function select(s) {
   syncPopup(); mapDirty = true;
   if (sel.type === "fcam") focusFarmCamera();
 }
-// Shop stock ids: [id, label] pairs read from the game scripts when served over http; empty on file:// (text input fallback).
+// Shop stock ids: [id, label] pairs read from config/catalogue when served over http; empty on file:// (text input fallback).
 const SHOP_IDS = { car: [], part: [] };
 if (location.protocol.startsWith("http")) {
-  fetch("../scripts/car_library.gd").then(r => r.text()).then(t => { SHOP_IDS.car = [...t.matchAll(/"name": "([^"]+)"[\s\S]*?"id": "([^"]+)"/g)].map(m => [m[2], m[1]]); });
-  fetch("../scripts/boost_library.gd").then(r => r.text()).then(t => { const c = t.slice(t.indexOf("CATALOGUE")); SHOP_IDS.part = [...c.matchAll(/^\t"(\w+)": \{[\s\S]*?"label": "([^"]+)"/gm)].map(m => [m[1], m[2]]); });
+  fetch("../config/catalogue/cars.json").then(r => r.json()).then(c => { SHOP_IDS.car = c.map(e => [e.id, e.name]); });
+  fetch("../config/catalogue/parts.json").then(r => r.json()).then(p => { SHOP_IDS.part = p.boosts.map(b => [b.id, b.label]); });
 }
 function renderStock() {
   const o = selObj(), box = $("stock"); box.innerHTML = "";
@@ -1149,14 +1149,14 @@ function loaded() {
 const wrap = $("wrap3d");
 const renderer = new THREE.WebGLRenderer({ antialias: false });
 renderer.setPixelRatio(0.5); // chunky pixels, closer to the game's PS1 look
-renderer.domElement.style.filter = "saturate(0.91) contrast(1.06)"; // GameConfig's grade (saturation, contrast) at grade_amount 0.6
+renderer.domElement.style.filter = "saturate(0.91) contrast(1.06)"; // the game's grade (config/game.toml grade_saturation, grade_contrast) at grade_amount 0.6
 wrap.insertAdjacentHTML("beforeend", '<div style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 70.7% 70.7% at 50% 50%, transparent 42.4%, rgba(0,0,0,.18) 71%, rgba(0,0,0,.36) 100%)"></div>'); // the grade's vignette
 wrap.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-// The game's look (level_view.tscn): sky, exponential fog, and ground/trees drawn unshaded with the light baked in.
+// The game's look: sky, exponential fog, and ground/trees drawn unshaded with the light baked in.
 scene.background = new THREE.Color(0.525, 0.56, 0.61); // the game's cloudy sky, averaged
-scene.fog = new THREE.FogExp2(new THREE.Color(0.72, 0.82, 0.95), 0.0025); // GameConfig.fog_density
-THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(/exp\( - fogDensity \* fogDensity \* (\w+) \* \1 \)/, "exp( - fogDensity * $1 )"); // Godot's fog is exp(-density·d), not three's squared form
+scene.fog = new THREE.FogExp2(new THREE.Color(0.72, 0.82, 0.95), 0.0025); // config/game.toml fog_density
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(/exp\( - fogDensity \* fogDensity \* (\w+) \* \1 \)/, "exp( - fogDensity * $1 )"); // the game's fog is exp(-density·d), not three's squared form
 // only the grass tufts are lit; the level view has no sun, so they take just the sky's ambient light
 scene.add(new THREE.AmbientLight(new THREE.Color(0.525, 0.56, 0.61), 1.1));
 const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 2000);
@@ -1193,7 +1193,7 @@ const terrainMesh = new THREE.Mesh(new THREE.BufferGeometry(), terrainMat);
 let terrainGeo = terrainMesh.geometry;
 scene.add(terrainMesh);
 function remakeTerrainGeo() { terrainGeo.dispose(); terrainGeo = terrainMesh.geometry = new THREE.PlaneGeometry(WW(), WW(), G, G).rotateX(-Math.PI / 2); }
-// The game's gravel and tarmac roads (shaders/level_ground.gdshader), copied verbatim: baked stones and chippings
+// The game's gravel and tarmac roads (crates/render/shaders/terrain.wgsl), copied: baked stones and chippings
 // (textures/gravel-forest.png, tarmac.png, tools/bake_gravel.js) under ruts, moss, damp and a ragged edge worked out per pixel. Keep the two in step.
 const GRAVEL_GLSL = `
 uniform sampler2D gravel_texture;
@@ -1228,7 +1228,7 @@ vec3 gravel(vec2 w, float lat, float half_w, float along, float junc, float snow
 	float verge = smoothstep(half_w - 1.0, half_w - 0.15, a) * (1.0 - junc);
 	float loose = clamp(1.0 - rut * 0.9 + verge * 0.4, 0.0, 1.0);
 	vec4 t = texture2D(gravel_texture, w / gravel_tile_m);
-	t.rgb = pow(t.rgb, vec3(2.2)); // lab only: Godot's source_color decodes sRGB, three leaves a custom sampler raw
+	t.rgb = pow(t.rgb, vec3(2.2)); // lab only: the game's texture decodes sRGB, three leaves a custom sampler raw
 	float n = gn(w * 0.07);
 	vec3 col = vec3(0.53, 0.5, 0.45) * (0.88 + 0.24 * n);
 	col = mix(col, t.rgb, smoothstep(t.a - 0.05, t.a + 0.05, 0.15 + loose * 0.75));  // a stone shows where the ground is looser than its rank
@@ -1268,7 +1268,7 @@ vec3 tarmac(vec2 w, float lat, float half_w, float along, float junc, float snow
 `;
 const gravelTex = served ? loader.load("../textures/gravel-forest.png") : new THREE.DataTexture(new Uint8Array([128, 122, 112, 255]), 1, 1, THREE.RGBAFormat);
 gravelTex.wrapS = gravelTex.wrapT = THREE.RepeatWrapping; gravelTex.magFilter = THREE.NearestFilter;
-gravelTex.minFilter = served ? THREE.NearestMipmapLinearFilter : THREE.NearestFilter; // Godot's filter_nearest_mipmap
+gravelTex.minFilter = served ? THREE.NearestMipmapLinearFilter : THREE.NearestFilter; // nearest texels, blended between mip levels, as in the game
 const tarmacTex = served ? loader.load("../textures/tarmac.png") : new THREE.DataTexture(new Uint8Array([60, 60, 62, 255]), 1, 1, THREE.RGBAFormat);
 tarmacTex.wrapS = tarmacTex.wrapT = THREE.RepeatWrapping; tarmacTex.magFilter = THREE.NearestFilter; tarmacTex.minFilter = gravelTex.minFilter;
 // Junction centres (x, z, half-width), one texel each, for the junctions in the ground window: the road's ruts give way to plain gravel where roads meet.
@@ -1306,7 +1306,7 @@ roadMat.onBeforeCompile = sh => {
 };
 const road = new THREE.Mesh(new THREE.BufferGeometry(), roadMat);
 scene.add(road);
-// Gravel patches: the game draws them as an even junction-style pad (level_bake.gd → PATCH_HALF), so gravel() with junc = 1.
+// Gravel patches: the game draws them as an even junction-style pad (crates/bake/src/build.rs → PATCH_HALF), so gravel() with junc = 1.
 const patchMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
 patchMat.onBeforeCompile = sh => {
   sh.uniforms.gravel_texture = { value: gravelTex }; sh.uniforms.tarmac_texture = { value: tarmacTex }; Object.assign(sh.uniforms, snowUni);
@@ -1319,7 +1319,7 @@ scene.add(patchMesh);
 
 // The ground under each cover type takes the average of its tufts' colours (the game bakes the same into its terrain), with ragged cell edges.
 const coverTints = {};
-// The game's baked sun shading for terrain vertex i (level_view.gd → _build_ground).
+// The game's baked sun shading for terrain vertex i (crates/terrain/src/lib.rs, SUN).
 const SUN = new THREE.Vector3(-1, 1.4, 0.6).normalize();
 function lightAt(i) {
   const r = Math.floor(i / (G + 1)), c = i % (G + 1), H = (rr, cc) => heights[rr * (G + 1) + cc];
@@ -1342,7 +1342,7 @@ function paintCoverTint() {
       const cx = Math.floor(x + SIZE / 2 + (hash2(Math.floor(x * 2), Math.floor(z * 2), 901) - 0.5) * 1.2), cz = Math.floor(z + SIZE / 2 + (hash2(Math.floor(x * 2), Math.floor(z * 2), 902) - 0.5) * 1.2);
       if (cx >= 0 && cz >= 0 && cx < SIZE && cz < SIZE) t = coverTints[level.cover[cz * SIZE + cx]];
     }
-    const L = lightAt(i), d = roadD[i], g = 1 - smooth(-1, 2, d); // the game's grass tint (level_view.gd), fading out onto the road
+    const L = lightAt(i), d = roadD[i], g = 1 - smooth(-1, 2, d); // the game's grass tint, fading out onto the road
     terrainGeo.attributes.lt.setX(i, L);
     col.setXYZ(i, L * (t ? Math.min(t.r * 2, 1.5) : 1) * (0.95 + 0.05 * g), L * (t ? Math.min(t.g * 2, 1.5) : 1) * (1.25 - 0.25 * g), L * (t ? Math.min(t.b * 2, 1.5) : 1) * (0.72 + 0.28 * g));
   }
@@ -1413,7 +1413,7 @@ function frameAt(i) {
   return [-(b.z - a.z) / len, (b.x - a.x) / len];
 }
 
-// Trees are the game's 6-card star (foliage.gd → _alpha_card_mesh): card i shows atlas frame i, seen from (sin i·60°, 0, cos i·60°).
+// Trees are the game's 6-card star (crates/app/src/viewer.rs → star_card): card i shows atlas frame i, seen from (sin i·60°, 0, cos i·60°).
 function starGeometry() {
   const p = [], uv = [];
   for (let i = 0; i < 6; i++) {
@@ -1536,8 +1536,8 @@ function rebuild3DFences() {
   add(r.positions, r.uvs, r.colors, fenceMat);
   add(r.net_positions, r.net_uvs, null, nettingMat);
 }
-// Teleport points as the game shows them (teleport_beacons.gd): a black obelisk pointing down, the rest_stop icon on both faces (shops: purple, the shop icon),
-// spinning and bobbing at GameConfig.teleport_beacon_spin / _bob_m / _bob_hz (mirrored here as BEACON_*).
+// Teleport points as the game shows them (crates/render/src/props.rs): a black obelisk pointing down, the rest_stop icon on both faces (shops: purple, the shop icon),
+// spinning and bobbing at that file's BEACON_SPIN / BEACON_BOB_M / BEACON_BOB_HZ (mirrored here).
 const BEACON = { w: 1.0, d: 0.3, body: 2.4, tip: 0.9, hover: 2.2, icon: 0.7 }, BEACON_SPIN = 1.2, BEACON_BOB_M = 0.25, BEACON_BOB_HZ = 0.4;
 const beaconGeoTinted = tint => {
   const { w: W, d: D, body: H, tip: P } = BEACON, w = W / 2, d = D / 2, pos = [], col = [];

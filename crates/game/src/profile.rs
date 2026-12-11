@@ -134,18 +134,6 @@ impl Profile {
         car
     }
 
-    pub fn get_car(&self, instance_id: i64) -> Option<&Value> {
-        self.doc.get(KEY_CARS)?.as_array()?.iter().find(|c| c.get("instance_id").and_then(int_of) == Some(instance_id))
-    }
-
-    pub fn set_car_parts(&mut self, instance_id: i64, parts: Value, now: f64) {
-        self.set_car_field(instance_id, "parts", parts, now);
-    }
-
-    pub fn set_tuning(&mut self, instance_id: i64, tuning: Value, now: f64) {
-        self.set_car_field(instance_id, "tuning", tuning, now);
-    }
-
     pub fn get_setting(&self, key: &str) -> Option<&Value> {
         self.doc.get("settings")?.get(key)
     }
@@ -180,12 +168,6 @@ impl Profile {
             self.doc.insert("settings".into(), json!({}));
         }
         self.doc.get_mut("settings").and_then(Value::as_object_mut).unwrap()
-    }
-
-    fn set_car_field(&mut self, instance_id: i64, field: &str, value: Value, now: f64) {
-        let Some(car) = self.cars_mut().iter_mut().find(|c| c.get("instance_id").and_then(int_of) == Some(instance_id)) else { return };
-        car[field] = value;
-        self.save(true, now);
     }
 }
 

@@ -37,15 +37,15 @@ fn hex_lines(trace: &[[u8; 32]]) -> String {
 }
 
 fn jolt() -> Outcome {
-    let a = physics::spike::drop_box_trace(TICKS as _);
-    let b = physics::spike::drop_box_trace(TICKS as _);
+    let a = physics::drop_check::drop_box_trace(TICKS as _);
+    let b = physics::drop_check::drop_box_trace(TICKS as _);
     Outcome { ok: a.len() == TICKS as usize && a == b, detail: hex_lines(&a) }
 }
 
 async fn jolt_worker() -> Outcome {
-    let shape = Workers::spawn(physics::spike::build_heightfield_shape).join().await;
-    let got = physics::spike::drop_box_trace_on(shape, TICKS as _);
-    let want = physics::spike::drop_box_trace(TICKS as _);
+    let shape = Workers::spawn(physics::drop_check::build_heightfield_shape).join().await;
+    let got = physics::drop_check::drop_box_trace_on(shape, TICKS as _);
+    let want = physics::drop_check::drop_box_trace(TICKS as _);
     Outcome { ok: got.len() == TICKS as usize && got == want, detail: hex_lines(&got) }
 }
 

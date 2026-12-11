@@ -1,4 +1,4 @@
-//! `LevelRallies`' pure rules: which baked line a rally end draws and where its spectator groups stand.
+//! The rallies' pure rules: which baked line a rally end draws and where its spectator groups stand.
 
 use gdcompat::hash::{hash, Value as H};
 

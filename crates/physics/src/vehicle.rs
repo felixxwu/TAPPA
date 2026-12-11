@@ -1,4 +1,4 @@
-//! Raycast suspension (ray casts, springs, dampers, impulses) on the Jolt shim, the model Godot's `VehicleBody3D` used; the sync reads nothing from last tick except each wheel's old suspension length, so a restore re-runs it once.
+//! Raycast suspension (ray casts, springs, dampers, impulses) on the Jolt shim; the sync reads nothing from last tick except each wheel's old suspension length, so a restore re-runs it once.
 
 use crate::world::GameWorld;
 use gdcompat::{Basis, Transform3D, Vec3};

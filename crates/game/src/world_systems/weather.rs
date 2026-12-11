@@ -1,4 +1,4 @@
-//! `LevelWeather`'s rules: the weighted pool, the seeded pick per hold slot, and the snow weather, which makes the whole map snowy.
+//! The weather's rules: the weighted pool, the seeded pick per hold slot, and the snow weather, which makes the whole map snowy.
 
 use gdcompat::streams::hash01;
 

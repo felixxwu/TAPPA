@@ -1,4 +1,4 @@
-//! A texture read from its neutral `.tapn`: decoded pixels of every mip, plus the GPU block data as imported.
+//! A texture read from its neutral `.tapn`: decoded pixels of every mip.
 
 use crate::neutral::{int, open, section};
 
@@ -10,7 +10,6 @@ pub struct Texture {
     pub mipmaps: i64,
     pub format: String,
     pub pixels: Vec<u8>,
-    pub blocks: Vec<(String, Vec<u8>)>,
 }
 
 impl Texture {
@@ -25,7 +24,6 @@ impl Texture {
             Some((_, webp)) => unpack_webp(webp, mipmaps)?,
             None => section(&sections, "pixels")?.to_vec(),
         };
-        let blocks = sections.iter().filter(|(n, _)| n.starts_with("blocks.")).cloned().collect();
         Ok(Texture {
             source: h["source"].as_str().unwrap_or("").to_string(),
             width,
@@ -33,7 +31,6 @@ impl Texture {
             mipmaps,
             format: h["format"].as_str().unwrap_or("").to_string(),
             pixels,
-            blocks,
         })
     }
 

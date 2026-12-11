@@ -69,8 +69,4 @@ impl Nav {
     pub fn arrow_rows(&self, eye: [f32; 3]) -> Option<[f32; 12]> {
         self.arrow.map(|(pos, dir)| rows(pos, dir, eye))
     }
-
-    pub fn has_arrow(&self) -> bool {
-        self.arrow.is_some()
-    }
 }

@@ -1,4 +1,4 @@
-//! The modal popup (`ConfirmPopup`): a title, a body, and a row of buttons; one at a time, Back picks the back action.
+//! The modal popup (`ConfirmSpec`): a title, a body, and a row of buttons; one at a time, Back picks the back action.
 
 use super::common::Page;
 use crate::world_systems::run::compare::Stat;

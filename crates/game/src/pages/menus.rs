@@ -1,4 +1,4 @@
-//! The menu controller: which page is up (pause, settings, garage, tune, a popup over any), and what each press on it does.
+//! The menu controller: which page is up (pause, settings, garage, a popup over any), and what each press on it does.
 
 use super::common::{Glide, Intent, Page};
 use super::confirm::{self, Action as PopupAction, ConfirmSpec};

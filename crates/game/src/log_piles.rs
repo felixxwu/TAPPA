@@ -1,4 +1,4 @@
-//! Roadside log piles (`LevelView._log_pile`): the level's `logPiles` list as static log boxes.
+//! Roadside log piles: the level's `logPiles` list as static log boxes.
 use level::Bake;
 use physics::statics::{log_pile, StaticBody};
 use serde_json::Value;

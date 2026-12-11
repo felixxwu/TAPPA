@@ -159,10 +159,6 @@ pub struct Frame {
     pub actions: NodeId,
 }
 
-pub fn frame(tree: &mut Tree, title: &str, width: Option<f32>, dim: bool, alpha: f32) -> Frame {
-    frame_with(tree, title, width, dim, alpha, theme::PANEL_PAD, theme::MARGIN)
-}
-
 fn frame_with(tree: &mut Tree, title: &str, width: Option<f32>, dim: bool, alpha: f32, pad: i32, margin: i32) -> Frame {
     let root = tree.add(None, Kind::Control);
     tree.full_rect(root);

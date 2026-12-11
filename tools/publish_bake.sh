@@ -1,5 +1,5 @@
 #!/bin/bash
-# Uploads a level's neutral .bake.bin to the `bakes` GitHub release as <name>-<key>.bake.bin, the key coming from the bake crate. Usage: tools/publish_bake.sh [tools/levels/<name>.json], defaulting to GameConfig.level_path
+# Uploads a level's neutral .bake.bin to the `bakes` GitHub release as <name>-<key>.bake.bin, the key coming from the bake crate. Usage: tools/publish_bake.sh [tools/levels/<name>.json], defaulting to level_path in config/game.toml
 cd "$(dirname "$0")/.." || exit 1
 save=${1:-$(grep -o '^level_path = "res://[^"]*"' config/game.toml | grep -o 'res://[^"]*')}
 save=${save#res://}

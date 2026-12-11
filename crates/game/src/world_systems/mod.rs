@@ -327,7 +327,7 @@ impl Game {
         self.car.drivetrain.cfg.deep_snow_depth_m = depth;
     }
 
-    pub(crate) fn tick_level_view(&mut self) {
+    pub(crate) fn tick_snow(&mut self) {
         let snow = self.snow_here();
         self.set_snow(snow);
     }

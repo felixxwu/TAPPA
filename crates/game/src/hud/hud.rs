@@ -15,7 +15,6 @@ pub const GAUGE_VAL: f32 = 0.60;
 pub const HP_HUE_FULL: f32 = 0.33;
 pub const BOOST_HUE: f32 = 0.58;
 pub const NITROUS_HUE: f32 = 0.70;
-pub const DEBUG_READOUT: [&str; 6] = ["SpeedLabel", "GearLabel", "RPMLabel", "BoostLabel", "SeedLabel", "GripGrid"];
 
 pub fn gear_text(gear: i32) -> String {
     match gear {

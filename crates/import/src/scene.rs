@@ -338,7 +338,7 @@ mod tests {
     }
 
     #[test]
-    fn names_lose_characters_godot_forbids_in_node_names() {
+    fn node_names_lose_dots_colons_ats_slashes_quotes_and_percents() {
         assert_eq!(node_name("a.b:c@d/e\"f%g"), "a_b_c_d_e_f_g");
     }
 

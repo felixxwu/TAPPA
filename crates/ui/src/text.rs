@@ -134,11 +134,6 @@ impl FontMetrics {
         }
         out
     }
-
-    pub fn wrapped_height(&self, text: &str, mult: u32, wrap_width: f32, line_spacing: f32) -> f32 {
-        let n = self.wrap(text, mult, wrap_width).len() as f32;
-        n * self.height(mult) + (n - 1.0) * line_spacing
-    }
 }
 
 struct Size2<'a> {

@@ -263,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn pad_axes_follow_godot_signs_and_deadzone() {
+    fn pad_axes_press_by_sign_past_the_deadzone() {
         let mut i = Input::new(&Remap::default());
         i.pad_axis("LeftX", 0.1);
         assert!(!i.pressed(STEER_RIGHT));

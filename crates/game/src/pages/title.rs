@@ -1,4 +1,4 @@
-//! What the game's first scene does at boot: the benchmark scenes by web query, else the world (a new one the first time).
+//! What the game does at boot: the benchmark scenes by web query, else the world (a new one the first time).
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Boot {

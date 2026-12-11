@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Render fonts/Jersey10.ttf across a size sweep to find its pixel-grid sweet spot.
 
-Jersey 10 ships no hinted bitmap strikes (fonts/Jersey10.ttf.import disables
-them), so its outline-to-pixel rounding only lands clean at certain point
+Jersey 10 ships no hinted bitmap strikes, so its outline-to-pixel rounding only lands clean at certain point
 sizes — off those sizes, stroke widths that should match come out 1px apart
 and glyphs read as uneven/disfigured (see features/ui-design-system.md). This
 sweeps a size range with a hard 1-bit threshold (no antialiasing/greyscale),
-matching the game's actual import settings, and writes one stacked PNG so the
+like the game's unsmoothed pixel font, and writes one stacked PNG so the
 sizes can be eyeballed side by side.
 
 Run: python3 tools/render_font_sizes.py [out.png]

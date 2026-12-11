@@ -1,4 +1,4 @@
-//! GDScript number rules the queries depend on: scalars are f64, Vector2/3/4 components are f32.
+//! The number rules the level queries keep so they agree with the baked level data: scalars are f64, Vector2/3/4 components are f32.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {

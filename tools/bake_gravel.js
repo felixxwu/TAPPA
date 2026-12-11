@@ -1,4 +1,4 @@
-// Bakes the level view's two road tiles, laid over the road by both the game (level_ground.gdshader) and the lab
+// Bakes the level view's two road tiles, laid over the road by both the game (crates/render/shaders/terrain.wgsl) and the lab
 // (level_editor_lab.html). Run: node tools/bake_gravel.js
 // textures/gravel-forest.png: RGB is a stone's colour; alpha is its rank, and the shaders show a stone only where the road's
 // looseness exceeds it, so the ruts keep a few stones and the crown gets them all. Gaps between stones have rank 1 and show the shader's dust.

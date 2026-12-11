@@ -17,8 +17,6 @@
     "downforce_rear": 0,
     "bonnet_cam_offset": [0.0, -0.02, 0.0],
     "body": [1.5, 0.5, 3.8],
-    "cabin": [1.35, 0.45, 1.4],
-    "cabin_z": 0.25,
     "track": 1.35,
     "caster_deg_front": 5.5,
     "kingpin_deg_front": 11.0,
@@ -40,13 +38,9 @@
     "suspension_travel": 0.34,
     "damping_ratio": 0.5,
     "suspension_stiffness": 15.0,
-    "use_model": true,
-    "model_node": "Mx5Body",
     "frontal_area": 1.61,
     "cd": 0.34,
-    "model_texture": "res://blender/mx5/mx5_texture.png",
-    "wheel_texture": "res://blender/mx5/wheel.png",
-    "wheel_model": "res://blender/mx5/wheel.glb"
+    "wheel_texture": "res://blender/mx5/wheel.png"
   },
   {
     "name": "Fjord Focal",
@@ -66,8 +60,6 @@
     "downforce_rear": 0,
     "bonnet_cam_offset": [0.0, 0.18, 0.0],
     "body": [1.84, 0.52, 4.3],
-    "cabin": [1.55, 0.5, 1.6],
-    "cabin_z": 0,
     "track": 1.6,
     "caster_deg_front": 4.5,
     "kingpin_deg_front": 13.0,
@@ -89,11 +81,8 @@
     "suspension_travel": 0.35,
     "damping_ratio": 0.55,
     "suspension_stiffness": 14.0,
-    "use_model": true,
-    "model_node": "FocusBody",
     "frontal_area": 2.33,
     "cd": 0.32,
-    "model_texture": "res://blender/focus/focus_texture.png",
     "wheel_texture": "res://blender/focus/wheel.png"
   },
   {
@@ -114,8 +103,6 @@
     "downforce_rear": 0,
     "bonnet_cam_offset": [0.0, 0.6, 0.0],
     "body": [1.9, 0.7, 5.0],
-    "cabin": [1.6, 0.6, 1.6],
-    "cabin_z": 0.3,
     "track": 1.58,
     "caster_deg_front": 3.5,
     "kingpin_deg_front": 12.5,
@@ -137,13 +124,9 @@
     "suspension_travel": 0.5,
     "damping_ratio": 0.3,
     "suspension_stiffness": 8.0,
-    "use_model": true,
-    "model_node": "F150Body",
     "frontal_area": 2.5,
     "cd": 0.55,
-    "model_texture": "res://blender/f150/f150_texture.png",
-    "wheel_texture": "res://blender/f150/wheel.png",
-    "wheel_model": "res://blender/f150/wheel.glb"
+    "wheel_texture": "res://blender/f150/wheel.png"
   },
   {
     "name": "Panthera XJS",
@@ -163,8 +146,6 @@
     "downforce_rear": 0,
     "bonnet_cam_offset": [0.0, 0.02, 0.0],
     "body": [1.59, 0.5, 4.87],
-    "cabin": [1.45, 0.48, 1.7],
-    "cabin_z": 0.3,
     "track": 1.6,
     "caster_deg_front": 4.5,
     "kingpin_deg_front": 8.0,
@@ -186,11 +167,8 @@
     "suspension_travel": 0.35,
     "damping_ratio": 0.3,
     "suspension_stiffness": 14.0,
-    "use_model": true,
-    "model_node": "XjsBody",
     "frontal_area": 1.81,
     "cd": 0.39,
-    "model_texture": "res://blender/xjs/texture.png",
     "wheel_texture": "res://blender/xjs/wheel.png"
   },
   {
@@ -210,8 +188,6 @@
     "downforce_rear": 0,
     "bonnet_cam_offset": [0.0, 0.25, -1.15],
     "body": [1.42, 0.7, 3.35],
-    "cabin": [1.35, 0.75, 1.1],
-    "cabin_z": -0.95,
     "track": 1.21,
     "caster_deg_front": 3.0,
     "kingpin_deg_front": 11.5,
@@ -233,11 +209,8 @@
     "suspension_travel": 0.3,
     "damping_ratio": 0.25,
     "suspension_stiffness": 13.0,
-    "use_model": true,
-    "model_node": "ActyBody",
     "frontal_area": 1.87,
     "cd": 0.48,
-    "model_texture": "res://blender/acty/acty_texture.png",
     "wheel_texture": "res://blender/acty/wheel.png"
   },
   {
@@ -258,8 +231,6 @@
     "downforce_rear": 0,
     "bonnet_cam_offset": [0.0, 0.17, 0.0],
     "body": [1.9, 0.55, 5.28],
-    "cabin": [1.55, 0.5, 1.8],
-    "cabin_z": 0.35,
     "track": 1.6,
     "caster_deg_front": 3.5,
     "kingpin_deg_front": 7.5,
@@ -281,11 +252,8 @@
     "suspension_travel": 0.38,
     "damping_ratio": 0.25,
     "suspension_stiffness": 12.0,
-    "use_model": true,
-    "model_node": "ChargerBody",
     "frontal_area": 2.01,
     "cd": 0.48,
-    "model_texture": "res://blender/charger/charger_texture.png",
     "wheel_texture": "res://blender/charger/wheel.png"
   },
   {
@@ -306,8 +274,6 @@
     "downforce_rear": 0,
     "bonnet_cam_offset": [0.0, 0.17, -0.1],
     "body": [1.63, 0.5, 3.38],
-    "cabin": [1.45, 0.55, 1.5],
-    "cabin_z": 0.1,
     "track": 1.5,
     "caster_deg_front": 3.5,
     "kingpin_deg_front": 14.0,
@@ -329,11 +295,8 @@
     "suspension_travel": 0.3,
     "damping_ratio": 0.35,
     "suspension_stiffness": 14.0,
-    "use_model": true,
-    "model_node": "TwingoBody",
     "frontal_area": 1.8,
     "cd": 0.35,
-    "model_texture": "res://blender/twingo/twingo_texture.png",
     "wheel_texture": "res://blender/twingo/wheel.png"
   },
   {
@@ -354,8 +317,6 @@
     "downforce_rear": 0,
     "bonnet_cam_offset": [0.0, -0.02, 0.0],
     "body": [1.75, 0.52, 4.29],
-    "cabin": [1.4, 0.48, 1.5],
-    "cabin_z": 0.1,
     "track": 1.6,
     "caster_deg_front": 6.0,
     "kingpin_deg_front": 8.5,
@@ -377,11 +338,8 @@
     "suspension_travel": 0.35,
     "damping_ratio": 0.45,
     "suspension_stiffness": 15.0,
-    "use_model": true,
-    "model_node": "Porsche911Body",
     "frontal_area": 1.71,
     "cd": 0.39,
-    "model_texture": "res://blender/911/texture.png",
     "wheel_texture": "res://blender/911/wheel.png"
   },
   {
@@ -402,8 +360,6 @@
     "downforce_rear": 0,
     "bonnet_cam_offset": [0.0, 0.01, 0.0],
     "body": [1.92, 0.44, 4.45],
-    "cabin": [1.4, 0.42, 1.45],
-    "cabin_z": 0.1,
     "track": 1.55,
     "caster_deg_front": 6.5,
     "kingpin_deg_front": 8.0,
@@ -425,11 +381,8 @@
     "suspension_travel": 0.35,
     "damping_ratio": 0.6,
     "suspension_stiffness": 11.0,
-    "use_model": true,
-    "model_node": "ViperBody",
     "frontal_area": 1.87,
     "cd": 0.5,
-    "model_texture": "res://blender/viper/texture.png",
     "wheel_texture": "res://blender/viper/wheel.jpg"
   },
   {
@@ -450,8 +403,6 @@
     "downforce_rear": 0,
     "bonnet_cam_offset": [0.0, 0.26, 0.0],
     "body": [1.9, 0.55, 5.9],
-    "cabin": [1.45, 0.48, 1.6],
-    "cabin_z": 1.4,
     "track": 1.7,
     "caster_deg_front": 3.0,
     "kingpin_deg_front": 7.0,
@@ -473,11 +424,8 @@
     "suspension_travel": 0.37,
     "damping_ratio": 0.3,
     "suspension_stiffness": 11.0,
-    "use_model": true,
-    "model_node": "TheBeastBody",
     "frontal_area": 2.28,
     "cd": 0.45,
-    "model_texture": "res://blender/thebeast/mrbeast_texture.png",
     "wheel_texture": "res://blender/thebeast/wheel.png"
   }
 ]

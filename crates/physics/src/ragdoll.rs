@@ -60,17 +60,6 @@ impl Ragdolls {
     }
 }
 
-pub fn knock_launch_velocity(dir: [f32; 3], speed: f32, factor: f32, speed_min: f32, speed_max: f32, lift_ratio: f32) -> [f32; 3] {
-    let launch = (speed * factor).clamp(speed_min, speed_max);
-    let d = [dir[0], dir[1] + lift_ratio, dir[2]];
-    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-    d.map(|c| c / len * launch)
-}
-
-pub fn knock_spin_scale(speed: f32, factor: f32, speed_max: f32) -> f32 {
-    (speed * factor / speed_max.max(0.001)).clamp(0.0, 1.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,8 +91,7 @@ mod tests {
         let mut gw = GameWorld::new();
         ground(&mut gw);
         let r = Ragdolls::new(RagdollSpec::new(0.3, 1.6, 65.0));
-        let car_speed = 25.0;
-        let v = knock_launch_velocity([0.0, 0.0, -1.0], car_speed, 0.8, 1.0, 22.0, 0.3);
+        let v = [0.0, 5.75, -19.16];
         let id = r.spawn(&mut gw, [0.0, r.body_y(0.0), 0.0], v, [0.0; 3]);
         let mut peak = 0.0f32;
         for _ in 0..30 {
@@ -113,13 +101,5 @@ mod tests {
         let p = r.pose(&gw, id);
         assert!(p.pos[2] < -8.0, "z {}", p.pos[2]);
         assert!(peak > r.body_y(0.0) + 0.5, "peak {peak}");
-    }
-
-    #[test]
-    fn launch_velocity_is_clamped_and_tilted() {
-        let v = knock_launch_velocity([0.0, 0.0, -1.0], 100.0, 0.8, 1.0, 22.0, 0.3);
-        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-        assert!((len - 22.0).abs() < 1e-3 && v[1] > 0.0);
-        assert_eq!(knock_spin_scale(0.0, 0.8, 22.0), 0.0);
     }
 }

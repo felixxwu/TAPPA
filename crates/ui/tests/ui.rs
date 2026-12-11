@@ -40,7 +40,7 @@ fn back() -> Opts {
 }
 
 #[test]
-fn map_action_row_resolves_to_godots_boxes() {
+fn map_action_row_lays_out_to_the_pinned_boxes() {
     let mut t = Tree::new();
     let root = page(&mut t);
     let row = t.add(Some(root), Kind::HBox { sep: theme::FONT_SIZE as f32 });
@@ -149,7 +149,7 @@ fn the_whole_page_is_one_quad_list_and_text_uses_whole_multiples() {
 }
 
 #[test]
-fn real_font_metrics_match_godots() {
+fn real_font_metrics_keep_the_pinned_line_heights() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral/fonts/Jersey10.ttf.tapn");
     let Ok(bytes) = std::fs::read(path) else { return };
     let f = ui::FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap();
@@ -193,15 +193,6 @@ fn box_styles() {
     assert!(!theme::shadowed(theme::panel_box(0.0, 4)).casts_shadow(), "a transparent box casts nothing");
     assert!(!theme::BoxStyle::EMPTY.casts_shadow());
     assert_eq!(theme::shadowed(theme::panel_box(0.0, 4)).margin, theme::panel_box(0.0, 4).margin);
-    assert_eq!(theme::format_time(-1, "--:--"), "--:--");
-    assert_eq!(theme::format_time(83_450, "-"), "1:23.45");
-}
-
-#[test]
-fn fit_body_scroll_never_exceeds_what_the_frame_leaves() {
-    assert_eq!(theme::fit_body_scroll(100.0, 720.0, 150.0), 100.0);
-    let h = theme::fit_body_scroll(2000.0, 720.0, 2100.0);
-    assert!(h < 720.0 && h >= 40.0);
 }
 
 #[test]
@@ -225,7 +216,7 @@ fn attach_makes_buttons_focusable_and_grabs_first_on_the_next_update() {
     let mut t = Tree::new();
     let (root, bs) = column(&mut t, 3);
     let nav = Nav::attach(&mut t, root, Opts::default());
-    assert_eq!(t.focus, None, "the grab is deferred, like Godot's call_deferred");
+    assert_eq!(t.focus, None, "the grab waits for the next update");
     Nav::update(&mut t, nav);
     assert!(bs.iter().all(|&b| t.n(b).focus == Focus::All));
     assert_eq!(t.focus, Some(bs[0]));

@@ -6,26 +6,14 @@ index.json
 
 # Car models: the car comes from car.tscn.tapn, only its textures are fetched
 blender/*/*.glb.tapn
-blender/*/*.gltf.tapn
-# Textures the car scene never names (duplicates of the used ones, or Godot-side wheel variants)
-blender/*/texture.png.tapn
-blender/f150/f150_texture.png.tapn
-blender/mx5/mx5_texture.png.tapn
-blender/*/wheel_texture.png.tapn
-blender/*/wheel_wheel_texture.png.tapn
-
-# Skies other than sky_overcast and sky-night, other biomes' trees and ground, the map backdrops
+# Skies other than sky_overcast and sky-night, other biomes' trees and ground
 textures/sky-greece.jpg.tapn
 textures/sky-snow.jpg.tapn
 textures/sky_field.png.tapn
-textures/map_*.jpg.tapn
 textures/tree-*.webp.tapn
 textures/grass-greece.jpg.tapn
 textures/gravel-greece.jpg.tapn
 textures/snow-road.jpg.tapn
 
-# Icons the UI draws itself or never uses
-textures/icons/*
-icons/hud/*
+# App icons the game never loads
 icons/icon_*.png.tapn
-icons/cards/*.svg.tapn

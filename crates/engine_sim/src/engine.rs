@@ -230,17 +230,6 @@ impl Engine {
         (self.nitrous_charge / tank).clamp(0.0, 1.0)
     }
 
-    pub fn refresh_fitment(&mut self) {
-        let was_fitted = self.has_nitrous;
-        self.has_nitrous = self.config.has_nitrous();
-        if self.has_nitrous && !was_fitted {
-            self.nitrous_charge = self.config.nitrous_tank_seconds;
-        } else if !self.has_nitrous {
-            self.nitrous_charge = 0.0;
-            self.nitrous_delivering = false;
-        }
-    }
-
     pub fn reset(&mut self) {
         self.omega = self.idle_omega();
         self.gear = 1;

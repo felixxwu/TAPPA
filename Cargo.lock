@@ -491,7 +491,6 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "config",
- "engine_sim",
  "game",
  "image-webp",
  "level",
@@ -2129,11 +2128,9 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "bake",
- "config",
  "level",
  "models",
  "props",
- "render",
  "serde_json",
  "terrain",
  "wasm-bindgen",
@@ -2415,7 +2412,6 @@ dependencies = [
 name = "models"
 version = "0.1.0"
 dependencies = [
- "assets",
  "png 0.18.1",
  "serde_json",
 ]

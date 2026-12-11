@@ -202,16 +202,6 @@ fn shrinking_the_rings_frees_what_falls_outside_at_once() {
 }
 
 #[test]
-fn the_budget_is_a_share_of_spare_time_but_never_below_the_floor_share_of_a_frame() {
-    let s = PlanSettings::default();
-    let frame = 1.0 / 60.0;
-    assert!(s.budget_us(frame, 1e9) > s.budget_us(frame, 0.0));
-    assert!(s.budget_us(frame, 0.0) > 0);
-    assert_eq!(s.budget_us(frame, 0.0), s.budget_us(1.0, 0.0));
-    assert!(s.budget_us(frame, 4000.0) >= s.budget_us(frame, 2000.0));
-}
-
-#[test]
 fn horizon_blocks_are_cut_where_a_chunk_draws_its_own_mesh() {
     let mut p = settled([0.0, 0.0]);
     let b = p.horizon_block_of_chunk([0, 0]);

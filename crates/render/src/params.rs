@@ -58,7 +58,7 @@ mod tests {
     }
 
     #[test]
-    fn fog_is_godots_depth_fog_at_full_density() {
+    fn fog_is_depth_fog_at_full_density() {
         let t = table(&Look { frame_size_m: 600.0, frame_n: 601.0, tree_draw_m: 1500.0, tree_fade_m: 60.0, fog_end_m: 1500.0, fog_curve: 1.5, trees: vec![] });
         assert_eq!((t[8][0], t[8][1]), (1.5, 1.0));
     }

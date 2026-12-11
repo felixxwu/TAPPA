@@ -76,7 +76,6 @@ impl Perf {
             "disabled_toggles": [],
             "stats": self.stats(),
             "scripts": self.scripts.iter().map(|(k, v)| (k.clone(), json!(mean(v)))).collect::<Map<_, _>>(),
-            "load_ms": {},
             "draw_breakdown": self.peak.clone().unwrap_or(json!({})),
             "frames": {
                 "frame_ms": self.frame_ms,
@@ -108,7 +107,7 @@ mod tests {
         assert_eq!(r["stats"]["frame_p95_ms"], 30.0);
         assert_eq!(r["scripts"]["game.tick"], 1.0);
         assert_eq!(r["frames"]["scripts_ms"].as_array().unwrap().len(), 3);
-        for k in ["schema", "timestamp", "label", "device", "disabled_toggles", "stats", "scripts", "load_ms", "draw_breakdown", "frames"] {
+        for k in ["schema", "timestamp", "label", "device", "disabled_toggles", "stats", "scripts", "draw_breakdown", "frames"] {
             assert!(r.get(k).is_some(), "{k}");
         }
     }

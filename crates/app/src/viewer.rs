@@ -1548,10 +1548,6 @@ impl World {
     }
 
     pub fn settle_game(&mut self, gpu: &Gpu, game: &Game) {
-        if let Some(st) = &game.streamer {
-            let mut n = [0usize; 4];
-            for (l, _) in st.chunks.keys() { n[*l as usize] += 1; }
-        }
         for _ in 0..10_000 {
             let mut enc = gpu.device.create_command_encoder(&Default::default());
             self.draw_game(game, 0.0, &mut enc);

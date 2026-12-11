@@ -1,4 +1,4 @@
-//! Hand-built level props (fences, hedges, log piles, teleport beacons): world-space merged meshes drawn after the instanced level, a few draws in all.
+//! Hand-built level props (fences, hedges, log piles): world-space merged meshes drawn after the instanced level, a few draws in all.
 
 use crate::cull::Camera;
 use crate::frame::{COLOR, DEPTH};
@@ -12,29 +12,14 @@ use std::f32::consts::TAU;
 pub use props::{big_parts, clear_of_road, fences, log_pile, PropMesh, PropVertex, Surface, LOG_DETAIL, PART_ERRORS_M};
 use props::{leaf_pixels, net_pixels, vertex, LOG_BASE_DARK, LOG_BASE_HEIGHT_M};
 
-const BEACON_WIDTH: f32 = 1.5;
-const BEACON_DRAW_M: f32 = 850.0;
-const BEACON_DEPTH: f32 = 0.15;
-const BEACON_BODY: f32 = 2.4;
-const BEACON_TIP: f32 = 0.9;
-const BEACON_HOVER: f32 = 2.2;
-const BEACON_SPIN: f32 = 1.2;
-const BEACON_BOB_M: f32 = 0.25;
-const BEACON_BOB_HZ: f32 = 0.4;
 const BEAM_RADIUS: f32 = 1.5;
 const BEAM_HEIGHT: f32 = 400.0;
 const BEAM_GLOW: [f32; 3] = [0.12, 0.114, 0.084];
 const FRAME_BYTES: usize = 96 + 64 + 80;
 
-pub struct Beacons {
-    pub tint: [f32; 3],
-    pub spots: Vec<[f32; 3]>,
-}
-
 #[derive(Default)]
 pub struct PropsSource {
     pub meshes: Vec<PropMesh>,
-    pub beacons: Vec<Beacons>,
     pub crowd: Vec<Vec<PropVertex>>,
     pub arrow: Vec<PropVertex>,
     pub stock: Vec<PropMesh>,
@@ -44,34 +29,6 @@ pub struct PropsSource {
 const SURFACES: [Surface; 5] = [Surface::Leaf, Surface::Bark, Surface::Plain, Surface::Net, Surface::Crowd];
 
 const CROWD_CAPACITY: usize = 1024;
-
-fn obelisk(tint: [f32; 3]) -> Vec<PropVertex> {
-    let (w, d) = (BEACON_WIDTH * 0.5, BEACON_DEPTH * 0.5);
-    let top = [Vec3::new(-w, BEACON_BODY, -d), Vec3::new(w, BEACON_BODY, -d), Vec3::new(w, BEACON_BODY, d), Vec3::new(-w, BEACON_BODY, d)];
-    let bot = [Vec3::new(-w, 0.0, -d), Vec3::new(w, 0.0, -d), Vec3::new(w, 0.0, d), Vec3::new(-w, 0.0, d)];
-    let tip = Vec3::new(0.0, -BEACON_TIP, 0.0);
-    let mut tris = vec![[top[0], top[1], top[2]], [top[0], top[2], top[3]]];
-    for i in 0..4 {
-        let j = (i + 1) % 4;
-        tris.push([top[i], top[j], bot[j]]);
-        tris.push([top[i], bot[j], bot[i]]);
-        tris.push([bot[i], bot[j], tip]);
-    }
-    let light = Vec3::new(0.5, 0.7, 0.3).normalize();
-    let mut out = Vec::new();
-    for [a, b, c] in tris {
-        let mut n = (b - a).cross(c - a).normalize();
-        if n.dot(a - Vec3::new(0.0, BEACON_BODY * 0.5, 0.0)) <= 0.0 {
-            n = -n;
-        }
-        let k = (n.dot(light) * 0.5 + 0.5).clamp(0.0, 1.0);
-        let col = [tint[0] + 0.16 * k, tint[1] + 0.16 * k, tint[2] + 0.18 * k];
-        for p in [a, b, c] {
-            out.push(vertex(p, [0.0; 2], col));
-        }
-    }
-    out
-}
 
 fn tube(sides: usize) -> Vec<PropVertex> {
     let at = |i: usize, y: f32| {
@@ -264,7 +221,6 @@ struct Draw {
     instances: wgpu::Buffer,
     instance_count: u32,
     bounds: Option<([f32; 3], f32, f32)>,
-    spots: Vec<[f32; 3]>,
     crowd: bool,
     people: Vec<Vec3>,
 }
@@ -286,7 +242,6 @@ pub struct Props {
     arrow: Option<usize>,
     stock_first: usize,
     stock_hidden: Vec<bool>,
-    seconds: Cell<f32>,
     fog: Cell<[[f32; 4]; 3]>,
     _textures: Vec<wgpu::Texture>,
 }
@@ -402,7 +357,7 @@ impl Props {
         let rows_identity: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
         let usage = wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST;
         let mut draws = Vec::new();
-        let mut make = |vertices: &[PropVertex], surface: Surface, bounds: Option<([f32; 3], f32, f32)>, spots: Vec<[f32; 3]>, crowd: bool, coarse: &[(f32, Vec<PropVertex>)]| {
+        let mut make = |vertices: &[PropVertex], surface: Surface, bounds: Option<([f32; 3], f32, f32)>, crowd: bool, coarse: &[(f32, Vec<PropVertex>)]| {
             let mut all = vertices.to_vec();
             let lods = coarse
                 .iter()
@@ -414,37 +369,32 @@ impl Props {
                 .collect();
             let vb = buffer(device, "props vertices", usage, std::mem::size_of_val(all.as_slice()) as u64);
             queue.write_buffer(&vb, 0, cast_slice(&all));
-            let n = if crowd { 0 } else { spots.len().max(1) };
+            let n = if crowd { 0 } else { 1 };
             let ib = buffer(device, "props instances", usage, if crowd { CROWD_CAPACITY } else { n } as u64 * 48);
-            if spots.is_empty() {
-                queue.write_buffer(&ib, 0, cast_slice(&rows_identity));
-            }
-            draws.push(Draw { name: "", surface: surface as usize, vertices: vb, count: vertices.len() as u32, lods, range: 0..vertices.len() as u32, instances: ib, instance_count: n as u32, bounds, spots, crowd, people: Vec::new() });
+            queue.write_buffer(&ib, 0, cast_slice(&rows_identity));
+            draws.push(Draw { name: "", surface: surface as usize, vertices: vb, count: vertices.len() as u32, lods, range: 0..vertices.len() as u32, instances: ib, instance_count: n as u32, bounds, crowd, people: Vec::new() });
         };
         for m in &source.meshes {
-            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), Vec::new(), false, &m.lods);
-        }
-        for b in &source.beacons {
-            make(&obelisk(b.tint), Surface::Plain, None, b.spots.clone(), false, &[]);
+            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), false, &m.lods);
         }
         for m in &source.crowd {
             let coarse: Vec<_> = props::PART_ERRORS_M.iter().map(|&e| (e, props::big_parts(&m.iter().map(|v| v.pos).collect::<Vec<_>>(), e).iter().map(|&i| m[i as usize]).collect())).collect();
-            make(m, Surface::Crowd, None, Vec::new(), true, &coarse);
+            make(m, Surface::Crowd, None, true, &coarse);
         }
-        let arrow = (!source.arrow.is_empty()).then_some(source.meshes.len() + source.beacons.len() + source.crowd.len());
+        let arrow = (!source.arrow.is_empty()).then_some(source.meshes.len() + source.crowd.len());
         if arrow.is_some() {
-            make(&source.arrow, Surface::Plain, None, Vec::new(), true, &[]);
+            make(&source.arrow, Surface::Plain, None, true, &[]);
         }
-        let stock_first = source.meshes.len() + source.beacons.len() + source.crowd.len() + arrow.is_some() as usize;
+        let stock_first = source.meshes.len() + source.crowd.len() + arrow.is_some() as usize;
         for m in &source.stock {
-            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), Vec::new(), false, &[]);
+            make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), false, &[]);
         }
-        let beam = source.meshes.len() + source.beacons.len() + source.crowd.len() + arrow.is_some() as usize + source.stock.len();
-        make(&tube(24), Surface::Plain, None, Vec::new(), true, &[(0.114, tube(8))]);
+        let beam = source.meshes.len() + source.crowd.len() + arrow.is_some() as usize + source.stock.len();
+        make(&tube(24), Surface::Plain, None, true, &[(0.114, tube(8))]);
         let tape = beam + 1;
-        make(&vec![PropVertex::default(); TAPE_VERTS], Surface::Plain, None, Vec::new(), true, &[]);
+        make(&vec![PropVertex::default(); TAPE_VERTS], Surface::Plain, None, true, &[]);
         let line = tape + 1;
-        make(&vec![PropVertex::default(); LINE_VERTS], Surface::Plain, None, Vec::new(), true, &[]);
+        make(&vec![PropVertex::default(); LINE_VERTS], Surface::Plain, None, true, &[]);
         for (d, m) in draws[stock_first..].iter_mut().zip(&source.stock) {
             if let Some(a) = m.atlas {
                 d.surface = SURFACES.len() + a;
@@ -460,8 +410,7 @@ impl Props {
                 None if i == line => "racing line",
                 None if Some(i) == arrow => "nav arrow",
                 None if i >= stock_first => "yard cars",
-                None if d.crowd => "spectators",
-                None => "beacons",
+                None => "spectators",
             };
         }
         let n = draws.len();
@@ -482,7 +431,6 @@ impl Props {
             surfaces,
             draws,
             visible: vec![true; n],
-            seconds: Cell::new(0.0),
             fog: Cell::new([[1.0, 1.0, 1.0, 0.0], [0.58, 0.62, 0.64, 1500.0], [1.5, 0.0, 0.0, 0.0]]),
             _textures: textures,
         })
@@ -491,13 +439,12 @@ impl Props {
     pub fn set_params(&self, params: &[[f32; 4]]) {
         if params.len() > 8 {
             self.fog.set([params[6], params[7], params[8]]);
-            self.seconds.set(params[3][3]);
         }
     }
 
     pub fn upload(&mut self, queue: &wgpu::Queue, camera: &Camera, headlights: [[f32; 4]; 5]) {
         let eye = Vec3::new(camera.pos_radius[0], camera.pos_radius[1], camera.pos_radius[2]);
-        let (fog, seconds) = (self.fog.get(), self.seconds.get());
+        let fog = self.fog.get();
         let u = FrameUniform {
             view_proj: camera.view_proj,
             eye_fog_end: [eye.x, eye.y, eye.z, fog[1][3]],
@@ -506,7 +453,6 @@ impl Props {
             headlights,
         };
         queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
-        let (s, c) = (seconds * BEACON_SPIN).sin_cos();
         let px = camera.px_per_m();
         for d in self.draws.iter_mut().filter(|d| !d.lods.is_empty()) {
             let near = match d.bounds {
@@ -526,25 +472,9 @@ impl Props {
                     let c = Vec3::from(center);
                     c.distance(eye) - radius < range_end && camera.planes.iter().all(|p| p[0] * c.x + p[1] * c.y + p[2] * c.z + p[3] > -radius)
                 }
-                None => !d.spots.is_empty() || (d.crowd && d.instance_count > 0),
+                None => d.crowd && d.instance_count > 0,
             };
             *show &= !d.range.is_empty();
-            if d.spots.is_empty() {
-                continue;
-            }
-            let rows: Vec<f32> = d
-                .spots
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| Vec3::from(**p).distance(eye) < BEACON_DRAW_M)
-                .flat_map(|(i, p)| {
-                    let y = p[1] + ((seconds * BEACON_BOB_HZ + i as f32 * 0.37) * TAU).sin() * BEACON_BOB_M;
-                    [c, 0.0, s, p[0], 0.0, 1.0, 0.0, y, -s, 0.0, c, p[2]]
-                })
-                .collect();
-            d.instance_count = (rows.len() / 12) as u32;
-            *show = d.instance_count > 0;
-            queue.write_buffer(&d.instances, 0, cast_slice(&rows));
         }
     }
 
@@ -643,25 +573,11 @@ impl Props {
             crate::stats::add(rows, d.name, (level, levels), n, d.range.len() as u64 / 3 * n, show as u32);
         }
     }
-
-    pub fn draw_count(&self) -> usize {
-        self.visible.iter().filter(|v| **v).count()
-    }
-}
-
-pub fn beacon_spot(x: f32, ground: f32, z: f32) -> [f32; 3] {
-    [x, ground + BEACON_HOVER + BEACON_TIP, z]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn obelisk_is_flat_shaded_triangles() {
-        let v = obelisk([0.5, 0.5, 0.5]);
-        assert_eq!(v.len(), 14 * 3);
-    }
 
     #[test]
     fn mip_chain_ends_at_one_texel() {
@@ -684,10 +600,5 @@ mod tests {
         assert!(!coins.is_empty() && coins.len() % 3 == 0);
         assert!(coins.iter().all(|v| (Vec3::from(v.pos) - Vec3::new(0.0, 2.0, 0.0)).length() <= COIN_R_M + COIN_HALF_M + 1e-4));
         assert!(coin_mesh(&[[0.0; 3]; 10_000], 0.0, 1000).len() <= 1000, "coins past the room are dropped");
-    }
-
-    #[test]
-    fn beacons_hover_above_ground() {
-        assert!(beacon_spot(0.0, 10.0, 0.0)[1] > 10.0);
     }
 }

@@ -39,7 +39,7 @@ fn main() {
         if !m.is_empty() || !e.is_empty() {
             bad_rows += 1;
             if bad_rows <= 10 {
-                println!("row {r}: godot {} cpu {} missing {} {:?} extra {} {:?}", want.len(), got[k].len(), m.len(), &m[..m.len().min(5)], e.len(), &e[..e.len().min(5)]);
+                println!("row {r}: baked {} cpu {} missing {} {:?} extra {} {:?}", want.len(), got[k].len(), m.len(), &m[..m.len().min(5)], e.len(), &e[..e.len().min(5)]);
             }
         }
     }

@@ -361,10 +361,6 @@ impl Spectators {
         }
     }
 
-    pub fn live_count(&self) -> usize {
-        self.live.iter().filter(|(_, l)| l.is_some()).count()
-    }
-
     pub fn group(&self, i: usize) -> Option<&Live> {
         self.live.iter().find(|(k, _)| *k == i).and_then(|(_, l)| l.as_ref())
     }

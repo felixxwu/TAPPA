@@ -14,4 +14,3 @@ png = "=0.18.1"
 
 [dev-dependencies]
 game = { path = "../game" }
-engine_sim = { path = "../engine_sim" }

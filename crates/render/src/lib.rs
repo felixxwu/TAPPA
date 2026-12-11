@@ -39,5 +39,5 @@ pub use preview::CarPreview;
 pub use target::TextureTarget;
 pub use ui::UiPass;
 pub use labels::{LabelPass, Sign};
-pub use props::{Beacons, PropMesh, Props, PropsSource};
+pub use props::{PropMesh, Props, PropsSource};
 pub use effects::{Effects, EffectsPass, Wheel};

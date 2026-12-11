@@ -42,32 +42,23 @@ impl Game {
         self.trace_tick(tick);
         self.run_script(tick);
         self.feed_pose(tick as usize);
-        self.node_level_view();
+        self.step_snow();
         self.step_flyover();
         self.stream_world();
         self.felled.step(1.0 / 60.0);
-        self.node_bush_fields();
-        self.node_spectators();
+        self.step_spectators();
         if self.replaying() {
             self.tick_playback();
-            self.node_level_weather();
+            self.step_weather();
             self.tick_no += 1;
             return;
         }
-        self.node_car(input);
-        self.node_wheel_force_debug();
+        self.step_car(input);
         if !self.spectate_tick() {
-            self.node_chase_camera();
+            self.step_chase_camera();
         }
-        self.node_wheel_particles();
-        self.node_dust_puffs();
-        self.node_engine_smoke();
-        self.node_tire_marks();
-        self.node_exhaust_flames();
-        self.node_car_lamps();
-        self.node_car_shadow();
-        self.node_level_weather();
-        self.node_road_recovery(input);
+        self.step_weather();
+        self.step_road_recovery(input);
         self.tick_run();
         self.lobby_tick();
         self.tick_no += 1;
@@ -126,15 +117,13 @@ impl Game {
         }
     }
 
-    fn node_level_view(&mut self) {
+    fn step_snow(&mut self) {
         if self.level.is_some() {
-            self.tick_level_view();
+            self.tick_snow();
         }
     }
 
-    fn node_bush_fields(&mut self) {}
-
-    fn node_spectators(&mut self) {
+    fn step_spectators(&mut self) {
         let (Some(s), Some(streamer)) = (self.spectators.as_mut(), self.streamer.as_ref()) else { return };
         let pose = crate::spectators::CarPose::of(&self.car);
         let knocks = s.tick(1.0 / 60.0, &pose, &self.config, &streamer.terrain.bake, &mut self.world);
@@ -145,7 +134,7 @@ impl Game {
         }
     }
 
-    fn node_car(&mut self, input: &TickInput) {
+    fn step_car(&mut self, input: &TickInput) {
         let idle = TickInput::default();
         let revving = TickInput::pack(&[input.strength(0), 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
         let moving = self.car.vehicle.linear_velocity.length() > 1.0;
@@ -163,9 +152,7 @@ impl Game {
         self.after_car();
     }
 
-    fn node_wheel_force_debug(&mut self) {}
-
-    pub(crate) fn node_chase_camera(&mut self) {
+    pub(crate) fn step_chase_camera(&mut self) {
         let (Some(chase), Some(cameras)) = (self.chase.as_mut(), self.cameras.as_ref()) else { return };
         let car = &self.car;
         let target = Target {
@@ -235,28 +222,14 @@ impl Game {
         !self.replaying() && self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Cockpit)
     }
 
-    fn node_wheel_particles(&mut self) {}
-
-    fn node_dust_puffs(&mut self) {}
-
-    fn node_engine_smoke(&mut self) {}
-
-    fn node_tire_marks(&mut self) {}
-
-    fn node_exhaust_flames(&mut self) {}
-
-    fn node_car_lamps(&mut self) {}
-
-    fn node_car_shadow(&mut self) {}
-
-    fn node_level_weather(&mut self) {
+    fn step_weather(&mut self) {
         if self.level.is_some() {
             self.tick_weather();
             self.sync_yard();
         }
     }
 
-    fn node_road_recovery(&mut self, input: &TickInput) {
+    fn step_road_recovery(&mut self, input: &TickInput) {
         if input.just_pressed(8) && !self.systems.wrecked {
             self.reset_to_road();
         }

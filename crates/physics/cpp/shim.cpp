@@ -62,7 +62,7 @@ struct Contact {
 	float v[7];
 };
 
-// One manifold point as Godot's contact listener reports it: both world points and the impulse on body b (a gets the negative).
+// One manifold point: both world points and the impulse on body b (a gets the negative).
 struct ContactPoint {
 	uint32 a, b;
 	uint32 sub_a, sub_b;
@@ -93,7 +93,6 @@ public:
 
 private:
 	void push(const Body &a, const Body &b, const ContactManifold &m, const ContactSettings &s) {
-		// Godot's JoltContactListener3D::_try_add_contacts: the solver's estimate of each point's impulse.
 		CollisionEstimationResult est;
 		EstimateCollisionResponse(a, b, m, est, s.mCombinedFriction, s.mCombinedRestitution, 1.0f, 5);
 		for (uint i = 0; i < m.mRelativeContactPointsOn1.size(); i++) {
@@ -159,7 +158,6 @@ struct TappaWorld {
 	BPLayers bp_layers;
 	ObjVsBP obj_vs_bp;
 	ObjPair obj_pair;
-	// Same size as Godot's jolt_physics_3d/limits/temporary_memory_buffer_size (64 MB).
 	TempAllocatorImpl temp{64u * 1024u * 1024u};
 	JobSystemSingleThreaded jobs{cMaxPhysicsJobs};
 	PhysicsSystem system;
@@ -409,7 +407,7 @@ TappaShape *shape_compound_boxes(const float *half, const float *radii, const fl
 	return r.HasError() ? nullptr : own(r.Get());
 }
 
-// A concave triangle soup (Godot's ConcavePolygonShape3D): `tris` is n_tris * 9 floats.
+// A concave triangle soup: `tris` is n_tris * 9 floats.
 TappaShape *shape_triangle_mesh(const float *tris, uint32_t n_tris) {
 	init_jolt();
 	TriangleList list;
@@ -622,7 +620,7 @@ void contact_point_get(TappaWorld *w, uint32_t i, float out[12], uint32_t ids[4]
 	ids[3] = c.sub_b;
 }
 
-// Godot's CapsuleShape3D: `height` is the full length including both caps.
+// `height` is the capsule's full length including both caps.
 TappaShape *shape_capsule(float radius, float height) {
 	init_jolt();
 	const Shape *s = new CapsuleShape(0.5f * (height - 2.0f * radius), radius);

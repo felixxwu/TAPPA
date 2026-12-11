@@ -1,4 +1,4 @@
-//! The orbit camera that circles a shop or teleport point while its menu is open, as pure state. Time is passed in.
+//! The orbit camera that circles the car while a run page is open, and the idle orbit after the player stops touching the controls, as pure state. Time is passed in.
 
 use crate::camera::manager::View;
 use config::Config;

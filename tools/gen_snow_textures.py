@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
 """Generate the snow region's art (features/snow-region.md).
 
-Four assets, all procedural so they can be re-rolled and re-tuned rather than
+Two assets, both procedural so they can be re-rolled and re-tuned rather than
 hand-painted once and frozen:
 
     textures/snow-ground.jpg   64x64   tiling  deep snow off the road
     textures/snow-road.jpg     64x64   tiling  packed/tracked snow road
 
-The two conifer billboards are NOT built here — they are real photographs, cut from a
-CC0 pack by tools/gen_snow_trees.py. An early procedural conifer lived here and was
-dropped: the game's existing trees (tree.png, tree-greece.webp) are photographic
-cutouts, so a flat vector-style fir was the one asset in the region that clashed.
+The two conifer billboards are NOT built here: tools/tree_lab.html renders them
+(gameTrees in crates/models/data/tree_lab.json, tools/export_tree_atlases.sh).
 
 textures/sky-snow.jpg is NOT generated here. It is a real CC0 photograph — "Horn-koppe
 Snow" from Poly Haven (https://polyhaven.com/a/horn-koppe_snow), CC0 1.0, no attribution

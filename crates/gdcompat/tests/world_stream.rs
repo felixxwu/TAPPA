@@ -1,4 +1,4 @@
-//! The seeded `world` RNG stream (`RngStreams.make("world")`, what `WorldSession` seeds a new world from) is deterministic.
+//! The seeded RNG streams (`make_stream`, `hash01`) repeat for the same seed and name and differ otherwise.
 
 use gdcompat::streams::make_stream;
 

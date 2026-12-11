@@ -89,7 +89,6 @@ pub fn start_line_faces(p: &[f32], ground: &dyn Fn(f32, f32) -> f32) -> Vec<[f32
 }
 
 pub const LOG_RADIUS_M: f32 = 0.16;
-pub const LOG_LENGTH_M: f32 = 4.0;
 pub const LOG_CLEAR_M: f32 = 7.0;
 
 pub fn log_section_width(base_count: i64, radius: f32) -> f32 {
@@ -197,12 +196,6 @@ impl StaticBodies {
             let id = gw.add_static(&Shape::compound_boxes(&b.boxes), [0.0; 3], 1, 1);
             gw.set_name(id, &b.name);
             self.ids.push(id);
-        }
-    }
-
-    pub fn remove_from(&mut self, gw: &mut GameWorld) {
-        for id in self.ids.drain(..) {
-            gw.remove(id);
         }
     }
 }

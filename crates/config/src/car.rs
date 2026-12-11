@@ -1,4 +1,4 @@
-//! `CarLibrary` / `EngineLibrary.apply` and the config half of `Car.apply_car`: catalogue car -> `CarSetup`.
+//! Applying a catalogue car and its engine onto the tuning `Config` (`Catalogue::apply_car`, `apply_engine`): catalogue car -> `CarSetup`.
 
 use crate::{Catalogue, Config, Value};
 use serde_json::Value as Json;

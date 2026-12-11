@@ -1,4 +1,4 @@
-//! The cars parked on each shop's yard for sale (`LevelView.park_stock`): where they stand, what stops the player driving through them, and which vanish once bought.
+//! The cars parked on each shop's yard for sale (`park_stock`): where they stand, what stops the player driving through them, and which vanish once bought.
 use crate::Game;
 use assets::buildings::Building;
 use physics::statics::{self, StaticBody};
