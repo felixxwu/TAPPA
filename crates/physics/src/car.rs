@@ -426,12 +426,7 @@ impl Car {
             brake_lamp: 0.0,
             fall: TreeFallConfig { tree_fell_speed_kmh: config["tree_fell_speed_kmh"].as_f64().unwrap(), tree_plough_keep_max: config["tree_plough_keep_max"].as_f64().unwrap() },
             weather: config["weather"].as_str().unwrap_or("dry").to_string(),
-            wind: (config["weather"].as_str() == Some("storm")).then(|| Wind {
-                strength: num(config, "storm_wind_strength"),
-                gust: num(config, "storm_wind_gust"),
-                dir_deg: num(config, "storm_wind_dir_deg"),
-                seed: config["track_seed"].as_i64().unwrap_or(0),
-            }),
+            wind: None,
             wind_odometer: 0.0,
             hull_points: hull,
             steer_assist_readout: 0.0,

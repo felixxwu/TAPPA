@@ -98,6 +98,13 @@ impl Catalogue {
         }
     }
 
+    pub fn refit_mass_layout(&self, setup: &mut CarSetup, cfg: &Config, index: usize) {
+        let spec = &self.cars[index];
+        setup.body = body(spec, cfg);
+        setup.wheels = wheels(spec, cfg);
+        setup.config = cfg.clone();
+    }
+
     pub fn apply_car(&self, cfg: &mut Config, authored: &Config, index: usize) -> CarSetup {
         let spec = &self.cars[index];
         let engine_id = spec.get("engine").and_then(Value::as_str).expect("car has an engine");

@@ -304,7 +304,6 @@ photo_fov_min = 20.0
 photo_fov_max = 90.0
 photo_wheel_zoom_step = 1.1
 photo_boost_multiplier = 4.0
-fog_density = 0.0025
 fog_sky_affect = 0.15
 background_color = [0.482, 0.498, 0.403, 1.0]
 sand_background_color = [0.72, 0.6, 0.42, 1.0]

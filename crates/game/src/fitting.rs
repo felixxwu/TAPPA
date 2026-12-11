@@ -211,7 +211,7 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     let index = cat.cars.iter().position(|c| c.get("id").and_then(C::as_str) == Some(model))?;
     let spec = &cat.cars[index];
     let mut cfg = base.clone();
-    let setup = cat.apply_car(&mut cfg, authored, index);
+    let mut setup = cat.apply_car(&mut cfg, authored, index);
     let engine_of = |id: &str| car_spec(cat, id).and_then(|s| s.get("engine")).and_then(C::as_str).map(String::from);
     let stock = engine_of(model).unwrap_or_default();
     let engine = owned.get("engine_from").and_then(Value::as_str).and_then(engine_of).unwrap_or_else(|| stock.clone());
@@ -222,6 +222,7 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
             let (mass, wf, pos) = (num(spec.get("mass")), spec.get("weight_front").and_then(C::as_f64).unwrap_or(0.5), spec.get("engine_pos").and_then(C::as_f64).unwrap_or_else(|| spec.get("weight_front").and_then(C::as_f64).unwrap_or(0.5)));
             put(&mut cfg, "mass", loot::recompute_mass(mass, m(&stock), m(&engine)));
             put(&mut cfg, "weight_front", loot::recompute_weight_front(mass, wf, m(&stock), m(&engine), pos));
+            cat.refit_mass_layout(&mut setup, &cfg, index);
         }
     }
     let stock_mode = stock_mode(cat, model);
@@ -330,6 +331,10 @@ fn close_ratios(cfg: &mut Config) {
 fn push(game: &mut Game, f: &Fielded) {
     let j = f.cfg.to_json();
     game.fitted = f.cfg.clone();
+    if game.body_layout.as_ref().is_some_and(|(id, w)| *id == f.setup.id && *w != f.setup.config.f64("weight_front")) {
+        game.swap_car(&f.setup);
+        return;
+    }
     let weather = f.setup.to_json()["weather_grip"].clone();
     let car = &mut game.car;
     let live = &car.drivetrain.cfg;

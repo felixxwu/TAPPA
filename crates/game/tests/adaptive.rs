@@ -256,3 +256,12 @@ fn update_check_parses_builds_and_decides() {
     }
     assert_ne!(uc::store_url(true), uc::store_url(false));
 }
+
+#[test]
+fn the_frame_cap_waits_only_when_a_frame_comes_early() {
+    use game::shell::fps::{wait_ms, UNCAPPED};
+    assert_eq!(wait_ms(UNCAPPED, 1.0), 0.0);
+    assert!(wait_ms(30, 5.0) > 0.0);
+    assert!(wait_ms(30, 5.0) > wait_ms(60, 5.0));
+    assert_eq!(wait_ms(60, 40.0), 0.0);
+}

@@ -99,9 +99,8 @@ lowest weather grip. Details in [drivetrain-and-tires.md](drivetrain-and-tires.m
 
 ## Wet roads
 
-Dust and tyre smoke are suppressed on a wet road (`render::emitters`, `wet`). The only wet
-condition is the storm, tested by id in `viewer.rs` `run_game_effects`
-(`game.systems.shown == "storm"`).
+Dust and tyre smoke are suppressed on a wet road (`render::emitters`, `wet`). A weather is wet when
+its `weather.json` entry rains (`"particles": "rain"`, `Game::weather_is_wet`).
 
 ## Headlights
 

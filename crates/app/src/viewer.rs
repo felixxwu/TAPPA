@@ -24,15 +24,8 @@ const LOG_CLEAR_M: f32 = 7.0;
 const NEAR_TILE_M: f32 = 24.0;
 const CHUNK_M: f32 = 96.0;
 const CULL_SLACK_M: f32 = 120.0;
-const TREE_DRAW_M: f32 = 1500.0;
-const TREE_FADE_M: f32 = 60.0;
-const FOG_END_M: f32 = 1500.0;
-const FOG_CURVE: f32 = 1.5;
-const COVER_REACH_M: [f32; 2] = [120.0, 200.0];
 const COVER_CELL_M: f32 = 8.0;
 const COVER_CULL_SLACK_M: f64 = COVER_CELL_M as f64 * 1.5;
-const BUILDING_BASE_DARK: f32 = 0.35;
-const BUILDING_BASE_HEIGHT_M: f32 = 2.5;
 const TERRAIN_DROP_M: [f32; 4] = [0.0, 0.4, 1.2, 4.0];
 const HORIZON_CELLS: usize = 12;
 const HORIZON_REACH_M: f32 = 820.0;
@@ -45,11 +38,52 @@ const LIVE_PER_FRAME: usize = 4000;
 const SKY: &str = "textures/sky_overcast.png";
 const NIGHT_SKY: &str = "textures/sky-night.jpg";
 const CAR_SCENE: &str = "car.tscn.tapn";
-const SHADOW_ALPHA: f32 = 0.55;
-const SHADOW_SOFT_M: f32 = 0.3;
-const SHADOW_FADE_M: f32 = 6.0;
 const CAR_REACH_M: f64 = 8.0;
 const ATLAS: &str = "tools/levels/buildings_atlas.png";
+
+struct Tuned {
+    tree_draw_m: f32,
+    tree_fade_m: f32,
+    fog_end_m: f32,
+    fog_curve: f32,
+    building_base_dark: f32,
+    building_base_height_m: f32,
+    shadow_alpha: f32,
+    shadow_soft_m: f32,
+    shadow_fade_m: f32,
+    cover_reach_m: [f32; 2],
+    ao_tree_radius_scale: f32,
+    ao_building_reach_m: f64,
+    ao_building_ground: f64,
+    ao_log_reach_m: f64,
+    ao_log_ground: f64,
+    ao_spectator_base: f32,
+    ao_spectator_base_height_m: f32,
+}
+
+static TUNED: std::sync::LazyLock<Tuned> = std::sync::LazyLock::new(|| {
+    let c = config::Config::defaults();
+    let f = |k: &str| c.f64(k) as f32;
+    Tuned {
+    tree_draw_m: f("level_tree_draw_m"),
+    tree_fade_m: f("level_tree_fade_m"),
+    fog_end_m: f("level_fog_end_m"),
+    fog_curve: f("level_fog_curve"),
+    building_base_dark: f("level_ao_building_base"),
+    building_base_height_m: f("level_ao_building_base_height_m"),
+    shadow_alpha: f("car_shadow_alpha"),
+    shadow_soft_m: f("car_shadow_soft_m"),
+    shadow_fade_m: f("car_shadow_fade_height_m"),
+        cover_reach_m: [f("ground_cover_reach"), f("ground_cover_far_reach")],
+        ao_tree_radius_scale: f("level_ao_tree_radius_scale"),
+        ao_building_reach_m: c.f64("level_ao_building_reach_m"),
+        ao_building_ground: c.f64("level_ao_building_ground"),
+        ao_log_reach_m: c.f64("level_ao_log_reach_m"),
+        ao_log_ground: c.f64("level_ao_log_ground"),
+        ao_spectator_base: f("level_ao_spectator_base"),
+        ao_spectator_base_height_m: f("level_ao_spectator_base_height_m"),
+    }
+});
 
 const TERRAIN: u64 = 1 << 60;
 const COVER: u64 = 2 << 60;
@@ -235,7 +269,7 @@ fn stock_vertices(model: &[props::PropVertex], at: &game::yard::YardCar) -> Vec<
 
 fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> Texture {
     let mut ao = level::Ao::new(bake.size, bake.frame_n as usize);
-    ao.stamp_trees(&bake.tree_xf, level::TREE_RADIUS_SCALE);
+    ao.stamp_trees(&bake.tree_xf, TUNED.ao_tree_radius_scale);
     let num = |h: &Value, k: &str| h[k].as_f64().unwrap_or(0.0) as f32;
     for b in buildings {
         let h = &b.head;
@@ -251,13 +285,13 @@ fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> 
             "farm" => {
                 for p in assets::buildings::footprints(h) {
                     let foot = level::Footprint::building(p.x as f32, p.z as f32, p.rot as f32, p.l as f32, p.w as f32);
-                    ao.stamp_box(&foot, level::BUILDING_REACH_M, level::BUILDING_STRENGTH);
+                    ao.stamp_box(&foot, TUNED.ao_building_reach_m, TUNED.ao_building_ground);
                 }
                 continue;
             }
             _ => level::Footprint::building(num(h, "x"), num(h, "z"), num(h, "rot"), num(h, "L"), num(h, "W")),
         };
-        ao.stamp_box(&foot, level::BUILDING_REACH_M, level::BUILDING_STRENGTH);
+        ao.stamp_box(&foot, TUNED.ao_building_reach_m, TUNED.ao_building_ground);
     }
     if let Some(save) = save {
         let level = level::Bake::new(bake.clone());
@@ -269,7 +303,7 @@ fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> 
             let axis = [1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2]), 2.0 * (q[0] * q[2] - q[3] * q[1])];
             let len = (axis[0] * axis[0] + axis[1] * axis[1]).sqrt().max(1e-6);
             let foot = level::Footprint { centre: at, length_dir: [axis[0] / len, axis[1] / len], half_length_width: [half[0], half[2]] };
-            ao.stamp_box(&foot, level::LOG_REACH_M, level::LOG_STRENGTH);
+            ao.stamp_box(&foot, TUNED.ao_log_reach_m, TUNED.ao_log_ground);
         }
     }
     Texture::rgba8("ground ao", bake.frame_n, bake.frame_n, ao.rgba())
@@ -301,7 +335,7 @@ fn spectator_meshes(bytes: &[u8]) -> Result<Vec<Vec<props::PropVertex>>, String>
             for &i in &index {
                 let i = i as usize;
                 let c = if colour.len() >= (i + 1) * 4 { [colour[i * 4], colour[i * 4 + 1], colour[i * 4 + 2]] } else { [1.0; 3] };
-                let shade = 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.7, pos[i * 3 + 1]));
+                let shade = 1.0 - TUNED.ao_spectator_base * (1.0 - smoothstep(0.0, TUNED.ao_spectator_base_height_m, pos[i * 3 + 1]));
                 let n = if normal.len() >= (i + 1) * 3 { [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]] } else { [0.0, 1.0, 0.0] };
                 mesh.push(props::PropVertex { pos: [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], uv: [0.0; 2], color: [c[0] * shade, c[1] * shade, c[2] * shade, 1.0], extra: n });
             }
@@ -347,7 +381,7 @@ fn build_props(data: &Value, bake: &level::Bake) -> PropsSource {
     let clear = |x: f32, z: f32| bake.road_nearest(x as f64, z as f64).is_none_or(|n| props::clear_of_road(n.dist_m, n.half_width_m));
     let lines: Vec<(bool, Vec<[f32; 2]>)> =
         data["fences"].as_array().map_or_else(Vec::new, |a| a.iter().map(|f| (f["kind"] == "hedge", points(&f["pts"]))).collect());
-    let mut meshes = props::fences(&lines, &height, &clear, TREE_DRAW_M);
+    let mut meshes = props::fences(&lines, &height, &clear, TUNED.tree_draw_m);
     for (i, (x, z)) in xz(&data["logPiles"]).into_iter().enumerate() {
         let i = i as i64;
         let (rows, base, sections) = (4 + i % 3, 7 + i % 4, 1 + i % 2);
@@ -362,7 +396,7 @@ fn build_props(data: &Value, bake: &level::Bake) -> PropsSource {
         let y = height(at.x, at.y) - 0.1;
         let rows3 = [0, 1, 2].map(|r| [turned.col(0)[r], turned.col(1)[r], turned.col(2)[r], [at.x, y, at.y][r]]);
         let pile = |detail| props::log_pile(i + 1, i % 2 == 1, rows as i32, base as i32, 4.0, 0.16, sections as i32, &rows3, detail);
-        let mut mesh = props::PropMesh::new(props::Surface::Bark, pile(0), TREE_DRAW_M);
+        let mut mesh = props::PropMesh::new(props::Surface::Bark, pile(0), TUNED.tree_draw_m);
         mesh.lods = (1..props::LOG_DETAIL.len()).map(|d| (props::LOG_DETAIL[d].error_m, pile(d))).collect();
         meshes.push(mesh);
     }
@@ -558,7 +592,7 @@ fn building_mesh_on(b: &Building, ground: &dyn Fn(f32, f32) -> f32) -> MeshSourc
     for t in (0..b.p.len() / 3).step_by(3) {
         for k in [t, t + 2, t + 1] {
             let y = b.p[k * 3 + 1];
-            let shade = 1.0 - BUILDING_BASE_DARK * (1.0 - smoothstep(0.0, BUILDING_BASE_HEIGHT_M, y - ground(b.p[k * 3], b.p[k * 3 + 2])));
+            let shade = 1.0 - TUNED.building_base_dark * (1.0 - smoothstep(0.0, TUNED.building_base_height_m, y - ground(b.p[k * 3], b.p[k * 3 + 2])));
             vertices.push(Vertex {
                 pos: [b.p[k * 3], y, b.p[k * 3 + 2]],
                 u: b.uv[k * 2],
@@ -852,10 +886,10 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
         params: params::table(&Look {
             frame_size_m: inp.bake.size as f32,
             frame_n: inp.bake.frame_n as f32,
-            tree_draw_m: TREE_DRAW_M,
-            tree_fade_m: TREE_FADE_M,
-            fog_end_m: FOG_END_M,
-            fog_curve: FOG_CURVE,
+            tree_draw_m: TUNED.tree_draw_m,
+            tree_fade_m: TUNED.tree_fade_m,
+            fog_end_m: TUNED.fog_end_m,
+            fog_curve: TUNED.fog_curve,
             trees: inp.tree_layers.iter().zip(&scales).map(|(k, s)| (tree_tint(k), *s)).collect(),
         }),
         slots: [Some(0), Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)],
@@ -1056,7 +1090,7 @@ fn game_cover_keys(layout: &Layout, cover: &game::cover::Cover, eye: [f32; 2], k
             if tuft_of(layout, &layer.key, layer.far).is_none() {
                 continue;
             }
-            let reach = (COVER_REACH_M[layer.far as usize] as f64 + COVER_CULL_SLACK_M).powi(2);
+            let reach = (TUNED.cover_reach_m[layer.far as usize] as f64 + COVER_CULL_SLACK_M).powi(2);
             for (k, at) in layer.data.chunks_exact(12).enumerate() {
                 let (dx, dz) = (at[3] as f64 - eye[0] as f64, at[11] as f64 - eye[1] as f64);
                 if dx * dx + dz * dz <= reach {
@@ -1081,7 +1115,7 @@ fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), t
             let far = layer.far as usize;
             let at = &layer.data[k * 12..k * 12 + 12];
             let snow = ground.map_or(0.0, |t| t.snow_at(at[3] as f64, at[11] as f64));
-            Want { instance: inst(rows12(at), mesh(m), COVER_REACH_M[far], far as f32 + snow as f32 * 0.25), terrain: None }
+            Want { instance: inst(rows12(at), mesh(m), TUNED.cover_reach_m[far], far as f32 + snow as f32 * 0.25), terrain: None }
         }
         TREE => {
             let id = (at & 0xFF_FFFF) as usize;
@@ -1092,15 +1126,15 @@ fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), t
             let snow = ground.is_some_and(|t| t.snow()) as usize;
             let kind = bake.tree_kind[id] as usize;
             let layer = inp.tree_layer_of[snow].get(kind).copied().unwrap_or(kind as f32);
-            Want { instance: inst(rows, mesh(layout.card), TREE_DRAW_M, layer), terrain: None }
+            Want { instance: inst(rows, mesh(layout.card), TUNED.tree_draw_m, layer), terrain: None }
         }
         LINE => {
             let (m, rows) = layout.active[(at & 0xFFFF) as usize];
-            Want { instance: inst(rows, mesh(m), TREE_DRAW_M, 0.0), terrain: None }
+            Want { instance: inst(rows, mesh(m), TUNED.tree_draw_m, 0.0), terrain: None }
         }
         _ => {
             let (m, rows) = layout.buildings[at as usize];
-            Want { instance: inst(rows, mesh(m), TREE_DRAW_M, 0.0), terrain: None }
+            Want { instance: inst(rows, mesh(m), TUNED.tree_draw_m, 0.0), terrain: None }
         }
     }
 }
@@ -1448,14 +1482,14 @@ impl World {
                 if let Some(fx) = self.renderer.effects_mut() {
                     fx.fx.pipes = game.exhaust.iter().map(|p| glam::Vec4::from(*p)).collect();
                     fx.fx.smoke_local = Vec3::from(game.smoke_local);
-                    let wet = game.systems.shown == "storm";
+                    let wet = game.weather_is_wet();
                     fx.fx.tick((tick - t0) as f64 / 60.0, &wheels, &car, wet);
                 }
             }
             Some((t0, _)) if tick == t0 => {}
             _ => {
                 if let Some(fx) = self.renderer.effects_mut() {
-                    fx.fx = render::Effects::new();
+                    fx.fx = render::Effects::with(render::emitters::Params::from_config(&game.fitted), game.config.i64("track_seed"));
                 }
             }
         }
@@ -1540,7 +1574,7 @@ impl World {
 
     fn set_car_pose(&mut self, pose: [f32; 12], chunks: Option<&Chunks>) {
         let near = chunks.map(|c| chunks_near(c, [pose[9] as f64, pose[11] as f64], CAR_REACH_M));
-        let shadow = Shadow::drape(&pose, self.footprint, SHADOW_SOFT_M, SHADOW_ALPHA, SHADOW_FADE_M, |x, z| drawn_height(near.as_deref(), &self.inp.bake, x, z));
+        let shadow = Shadow::drape(&pose, self.footprint, TUNED.shadow_soft_m, TUNED.shadow_alpha, TUNED.shadow_fade_m, |x, z| drawn_height(near.as_deref(), &self.inp.bake, x, z));
         if let Some(car) = self.renderer.car_mut() {
             car.pose = pose;
             car.shadow = shadow;

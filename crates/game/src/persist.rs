@@ -72,6 +72,22 @@ fn saved_pose(v: Option<&Value>, level: &str) -> Option<(f64, f64, f32)> {
     Some((n("x")?, n("z")?, n("yaw").unwrap_or(0.0) as f32))
 }
 
+pub fn saved_volumes(game: &Game) -> (f64, f64) {
+    use crate::audio::{music_director, MASTER_VOLUME_KEY, MUSIC_VOLUME_KEY};
+    let get = |k: &str, d: f64| game.profile.get_setting(k).and_then(Value::as_f64).unwrap_or(d);
+    (get(MASTER_VOLUME_KEY, music_director::DEFAULT_MASTER_VOLUME), get(MUSIC_VOLUME_KEY, music_director::DEFAULT_VOLUME))
+}
+
+fn restore_device_settings(game: &mut Game) {
+    let (master, music) = saved_volumes(game);
+    game.audio.set_master_volume(master);
+    game.audio.set_music_volume(music);
+    let camera = game.profile.get_setting(crate::camera::manager::SETTING_KEY).and_then(Value::as_i64);
+    if let Some(c) = game.cameras.as_mut() {
+        c.activate_current(camera);
+    }
+}
+
 impl Persist {
     pub fn new(store: Rc<dyn Store>, transport: Rc<dyn Transport>, cfg: Config) -> Persist {
         let cloud = Cloud::new(transport, store.clone(), cfg);
@@ -82,6 +98,7 @@ impl Persist {
         game.profile.load_or_new(&*self.store);
         self.seen_replacements = game.profile.replacements;
         self.apply(game);
+        restore_device_settings(game);
         if !std::mem::replace(&mut self.booted, true) {
             self.cloud.boot(None);
             self.cloud.open_link(page_query);

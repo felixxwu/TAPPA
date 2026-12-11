@@ -70,7 +70,7 @@ impl Page {
         tree.m(row).offsets[0] = x;
         tree.m(row).offsets[2] = x;
         for (j, card) in tree.n(row).children.clone().into_iter().enumerate() {
-            let near = (1.0 - (x - carousel_x(tree, row, j)).abs() / CARD_STEP).clamp(0.0, 1.0);
+            let near = (1.0 - (x - carousel_x(tree, row, j)).abs() / CAROUSEL.step).clamp(0.0, 1.0);
             tree.m(card).alpha = card_alpha(false) + (card_alpha(true) - card_alpha(false)) * near;
         }
         tree.dirty_layout = true;
@@ -85,8 +85,8 @@ impl Page {
     pub fn end_drag(&self, tree: &mut Tree, selected: usize, row_x: f32) {
         let Some(row) = self.carousel else { return };
         let n = tree.n(row).children.len();
-        let from = (carousel_x(tree, row, selected) - row_x) / CARD_STEP;
-        let moved = if from > CARD_DRAG_STEP { from.ceil() } else if from < -CARD_DRAG_STEP { from.floor() } else { 0.0 };
+        let from = (carousel_x(tree, row, selected) - row_x) / CAROUSEL.step;
+        let moved = if from > CAROUSEL.drag_step { from.ceil() } else if from < -CAROUSEL.drag_step { from.floor() } else { 0.0 };
         let to = (selected as f32 + moved).clamp(0.0, n.saturating_sub(1) as f32) as usize;
         self.select_card(tree, to);
     }
@@ -105,8 +105,6 @@ impl Page {
     }
 }
 
-const GLIDE_S: f32 = 0.22;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Glide {
     pub from: f32,
@@ -116,22 +114,34 @@ pub struct Glide {
 
 impl Glide {
     pub fn step(&mut self, dt: f32) -> (f32, bool) {
-        self.t = (self.t + dt / GLIDE_S).min(1.0);
+        self.t = (self.t + dt / CAROUSEL.glide_s).min(1.0);
         let k = 1.0 - (1.0 - self.t).powi(3);
         (self.from + (self.to - self.from) * k, self.t >= 1.0)
     }
 }
 
-pub const CARD_W: f32 = 220.0;
 pub const CARD_H: f32 = 308.0;
-pub const CARD_STEP: f32 = CARD_W + 36.0;
-const CARD_DRAG_STEP: f32 = 0.35;
+
+pub struct Carousel {
+    pub card_w: f32,
+    pub step: f32,
+    drag_step: f32,
+    unselected_alpha: f32,
+    glide_s: f32,
+}
+
+pub static CAROUSEL: std::sync::LazyLock<Carousel> = std::sync::LazyLock::new(|| {
+    let c = config::Config::defaults();
+    let f = |k: &str| c.f64(k) as f32;
+    let card_w = f("card_carousel_card_width").round();
+    Carousel { card_w, step: card_w + f("card_carousel_gap").round(), drag_step: f("card_carousel_drag_step_fraction"), unselected_alpha: f("card_carousel_unselected_alpha"), glide_s: f("card_carousel_snap_duration_s") }
+});
 
 fn card_alpha(selected: bool) -> f32 {
     if selected {
         1.0
     } else {
-        0.5
+        CAROUSEL.unselected_alpha
     }
 }
 
@@ -149,7 +159,7 @@ const HEADER_SLOT_H: f32 = 60.0;
 fn carousel_x(tree: &Tree, row: NodeId, i: usize) -> f32 {
     match tree.n(row).children.get(i).map(|&c| tree.n(c).rect) {
         Some(c) if c.w > 0.0 => tree.n(row).rect.x - c.center()[0],
-        _ => -CARD_W / 2.0 - i as f32 * CARD_STEP,
+        _ => -CAROUSEL.card_w / 2.0 - i as f32 * CAROUSEL.step,
     }
 }
 
@@ -302,12 +312,12 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let card_h = CARD_H + art_h - ART_H;
     let view = tree.add(Some(f.body), Kind::Control);
     tree.m(view).min = [0.0, card_h + 2.0 * CARD_VIEW_PAD];
-    let row = tree.add(Some(view), Kind::HBox { sep: CARD_STEP - CARD_W });
+    let row = tree.add(Some(view), Kind::HBox { sep: CAROUSEL.step - CAROUSEL.card_w });
     tree.m(row).anchors = [0.5, 0.0, 0.5, 0.0];
     let mut buttons = vec![];
     for e in &spec.entries {
         let card = tree.add(Some(row), Kind::Panel);
-        tree.m(card).min = [CARD_W, card_h];
+        tree.m(card).min = [CAROUSEL.card_w, card_h];
         tree.m(card).alpha = card_alpha(buttons.len() == spec.selected);
         let col = tree.add(Some(card), Kind::VBox { sep: CARD_COL_SEP });
         let art = tree.add(Some(col), Kind::Control);

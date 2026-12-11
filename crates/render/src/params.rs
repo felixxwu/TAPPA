@@ -15,16 +15,18 @@ pub struct Look {
 }
 
 pub fn table(look: &Look) -> Vec<[f32; 4]> {
+    let c = config::Config::defaults();
+    let f = |k: &str| c.f64(k) as f32;
     let mut t = vec![
         [look.frame_size_m, look.frame_n, 0.0, 0.0],
-        [50.0, 112.0, 160.0, 200.0],
-        [0.4, 0.6, look.tree_draw_m, look.tree_fade_m],
+        [f("ground_cover_fade_start"), f("ground_cover_fade_end"), f("ground_cover_far_fade_start"), f("ground_cover_far_fade_end")],
+        [f("level_ao_bush_base"), f("level_ao_bush_base_height_m"), look.tree_draw_m, look.tree_fade_m],
         [0.6, 0.6, 0.35, 0.0],
-        [0.45, 0.35, 0.0, 0.0],
+        [f("level_ao_tree_base"), f("level_ao_tree_base_height"), 0.0, 0.0],
         [1.0, 0.0, 0.0, 0.0],
         [1.0, 1.0, 1.0, 0.0],
         [0.58, 0.62, 0.64, look.fog_end_m],
-        [look.fog_curve, 1.0, 0.0, 0.0],
+        [look.fog_curve, 1.0, f("level_ao_tree_ground"), 0.0],
     ];
     for (tint, scale) in look.trees.iter().take(MAX_TREE_KINDS) {
         t.push([tint[0], tint[1], tint[2], *scale]);

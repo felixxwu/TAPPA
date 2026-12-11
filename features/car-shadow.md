@@ -1,7 +1,7 @@
 # Car Shadow
 
 **Source:** `crates/render/src/car.rs` (`Shadow::drape`, drawn by `CarRenderer` with `shaders/car_shadow.wgsl`);
-fed each frame from `crates/app/src/viewer.rs` (the `Shadow::drape` call with `SHADOW_SOFT_M`, `SHADOW_ALPHA`, `SHADOW_FADE_M`).
+fed each frame from `crates/app/src/viewer.rs` (the `Shadow::drape` call with `car_shadow_soft_m`, `car_shadow_alpha` and `car_shadow_fade_height_m` from `game.toml`).
 
 **Tests:** `crates/render/tests/renderer.rs` (`the_draped_shadow_darkens_the_ground_under_the_car_and_not_beyond_it`),
 the `drape` unit tests in `crates/render/src/car.rs`.

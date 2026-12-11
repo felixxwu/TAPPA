@@ -178,6 +178,11 @@ impl Game {
         self.streamer.as_ref().map_or(0.0, |s| s.terrain.bake.height(x, z))
     }
 
+    pub fn weather_is_wet(&self) -> bool {
+        let shown = self.catalogue.weather.iter().find(|w| w.get("id").and_then(config::Value::as_str) == Some(self.systems.shown.as_str()));
+        shown.and_then(|w| w.get("particles")).and_then(config::Value::as_str) == Some("rain")
+    }
+
     pub(crate) fn start_world_systems(&mut self, seed: i64) {
         let s = &mut self.systems;
         s.weather_rows = Catalogue::authored().weather;

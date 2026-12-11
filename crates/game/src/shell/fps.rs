@@ -19,6 +19,20 @@ pub fn resolve(saved: Option<i64>, default: i64) -> i64 {
     saved.unwrap_or(default)
 }
 
+pub fn saved_or_default(profile: &crate::profile::Profile, c: &config::Config, touch: bool) -> i64 {
+    let (web, mobile) = (cfg!(target_arch = "wasm32"), cfg!(any(target_os = "ios", target_os = "android")));
+    resolve(profile.get_setting(SETTING_KEY).and_then(serde_json::Value::as_i64), default_cap(c, mobile || web, web, touch))
+}
+
+pub fn wait_ms(cap: i64, since_last_frame_ms: f64) -> f64 {
+    if cap <= 0 {
+        return 0.0;
+    }
+    (budget_ms(cap) * FRAME_SLACK - since_last_frame_ms).max(0.0)
+}
+
+const FRAME_SLACK: f64 = 0.9;
+
 pub fn budget_ms(cap: i64) -> f64 {
     1000.0 / if cap > 0 { cap as f64 } else { 60.0 }
 }

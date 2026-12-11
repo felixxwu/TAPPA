@@ -10,11 +10,9 @@ use std::cell::Cell;
 use std::f32::consts::TAU;
 
 pub use props::{big_parts, clear_of_road, fences, log_pile, PropMesh, PropVertex, Surface, LOG_DETAIL, PART_ERRORS_M};
-use props::{leaf_pixels, net_pixels, vertex, LOG_BASE_DARK, LOG_BASE_HEIGHT_M};
+use props::{leaf_pixels, net_pixels, vertex};
 
-const BEAM_RADIUS: f32 = 1.5;
-const BEAM_HEIGHT: f32 = 400.0;
-const BEAM_GLOW: [f32; 3] = [0.12, 0.114, 0.084];
+const BEAM_TINT: [f32; 3] = [1.0, 0.95, 0.7];
 const FRAME_BYTES: usize = 96 + 64 + 80;
 
 #[derive(Default)]
@@ -31,11 +29,14 @@ const SURFACES: [Surface; 5] = [Surface::Leaf, Surface::Bark, Surface::Plain, Su
 const CROWD_CAPACITY: usize = 1024;
 
 fn tube(sides: usize) -> Vec<PropVertex> {
+    let cfg = config::Config::defaults();
+    let f = |k: &str| cfg.f64(k) as f32;
+    let (radius, height, glow) = (f("level_nav_beam_radius_m"), f("level_nav_beam_height_m"), BEAM_TINT.map(|t| t * f("level_nav_beam_alpha")));
     let at = |i: usize, y: f32| {
         let (s, c) = (i as f32 / sides as f32 * TAU).sin_cos();
-        vertex(Vec3::new(c * BEAM_RADIUS, y, s * BEAM_RADIUS), [0.0; 2], BEAM_GLOW)
+        vertex(Vec3::new(c * radius, y, s * radius), [0.0; 2], glow)
     };
-    (0..sides).flat_map(|i| [at(i, 0.0), at(i + 1, 0.0), at(i + 1, BEAM_HEIGHT), at(i, 0.0), at(i + 1, BEAM_HEIGHT), at(i, BEAM_HEIGHT)]).collect()
+    (0..sides).flat_map(|i| [at(i, 0.0), at(i + 1, 0.0), at(i + 1, height), at(i, 0.0), at(i + 1, height), at(i, height)]).collect()
 }
 
 const TAPE_VERTS: usize = 16384;
@@ -295,7 +296,9 @@ impl Props {
             with_mips("fence net", 16, 128, net_pixels()),
             Texture::rgba8("props white", 1, 1, vec![255; 4]),
         ];
-        let modes = [[0.0, 0.0, 0.0, 0.0], [2.0, 0.0, LOG_BASE_DARK, LOG_BASE_HEIGHT_M], [1.0, 0.0, 0.0, 0.0], [0.0, 0.25, 0.0, 0.0], [3.0, 0.0, 0.0, 0.0]];
+        let c = config::Config::defaults();
+        let log_base = [c.f64("level_ao_log_base") as f32, c.f64("level_ao_log_base_height_m") as f32];
+        let modes = [[0.0, 0.0, 0.0, 0.0], [2.0, 0.0, log_base[0], log_base[1]], [1.0, 0.0, 0.0, 0.0], [0.0, 0.25, 0.0, 0.0], [3.0, 0.0, 0.0, 0.0]];
         let mut textures = Vec::new();
         let mut surfaces = Vec::new();
         let atlas_modes = source.atlases.iter().map(|_| [4.0, 0.0, 0.0, 0.0]);

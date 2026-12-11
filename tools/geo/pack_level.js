@@ -3,7 +3,7 @@
 // A save with no `gravelPatches` gets one at every dead end (a turning area) and every building (a yard reaching to the nearest road);
 // delete the key to have them made again. A building added later that stands in no patch gets its yard on the next run, since the
 // game levels the ground in a yard to the road through it. Trees and cover are cleared off every patch.
-// The level's `size` (square, metres; missing = 600) sets the cover grid. Usage: node pack_level.js ../level_editor_lab.html data/<name>/level.json ../levels/<name>.json
+// The level's `size` (square, metres; missing = 600) sets the cover grid. Needs build/labs/labs.js (tools/build_labs.sh). Usage: node pack_level.js ../level_editor_lab.html data/<name>/level.json ../levels/<name>.json
 // Re-running it on an already packed save (one path) just clears the road again in place.
 const fs = require("fs"), src = fs.readFileSync(process.argv[2], "utf8");
 const fn = name => { const i = src.indexOf("function " + name + "("); return src.slice(i, src.indexOf("\n}\n", i) + 3); };
@@ -13,9 +13,12 @@ const literal = (text, start) => { const i = text.indexOf(start); return text.sl
 const oneLine = (text, start) => { const i = text.indexOf(start); return text.slice(i, text.indexOf("\n", i) + 1).replace("const ", "var "); };
 const coverCode = oneLine(jsSrc, "const PRESET_BASE") + literal(jsSrc, "const PRESETS = {") + literal(src, "const COVER_RENDER = {");
 const KINDS = new Function(literal(src, "const KINDS = {") + "return KINDS;")();
-const code = coverCode + src.slice(src.indexOf("const r1 ="), src.indexOf("try { level = unpack")) + line("const segSteps =")
-  + ["bakeKey", "tangent", "roadSamples", "junctions", "polygonDistance"].map(fn).join("");
-const { pack, unpack, roadSamples, junctions, polygonDistance } = new Function("btoa", "atob", code + "return { pack, unpack, roadSamples, junctions, polygonDistance };")(s => Buffer.from(s, "binary").toString("base64"), s => Buffer.from(s, "base64").toString("binary"));
+const labsJs = require("path").join(__dirname, "../../build/labs/labs.js");
+if (!fs.existsSync(labsJs)) throw new Error("build/labs/labs.js is missing: run tools/build_labs.sh first");
+const LABS = new Function(fs.readFileSync(labsJs, "utf8") + "return LABS;")();
+const code = coverCode + src.slice(src.indexOf("const r1 ="), src.indexOf("try { level = unpack")) + line("const sampleObjects =") + line("const polygonDistance =");
+const { pack, unpack, sampleObjects, polygonDistance } = new Function("btoa", "atob", "LABS", code + "return { pack, unpack, sampleObjects, polygonDistance };")(s => Buffer.from(s, "binary").toString("base64"), s => Buffer.from(s, "base64").toString("binary"), LABS);
+const roadSamples = roads => { const l = new LABS.LabGround(JSON.stringify({ roads }), new Float32Array(0), SIZE), out = sampleObjects(l.samples()); l.free(); return out; };
 const raw = JSON.parse(fs.readFileSync(process.argv[3], "utf8")), lvl = unpack(raw);
 if (typeof lvl.cover === "string") lvl.cover = Uint8Array.from(Buffer.from(lvl.cover, "base64")); // cover_mask.py writes it already encoded
 // A lab download keeps cover as a lossless WebP (red = type id); node can't decode it, so libwebp's dwebp / cwebp do the round trip.

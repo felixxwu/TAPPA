@@ -296,7 +296,7 @@ through `ui::DrawList`. The whole map shows from the start.
 [menu-navigation.md](menu-navigation.md), [menus.md](menus.md)).
 
 - On a page with a card row, `Shell` handles the pointer: a drag slides the row and snaps on
-  release (a step past `CARD_DRAG_STEP` of a card, `Page::end_drag`), a tap centres a card or
+  release (a step past `card_carousel_drag_step_fraction` of a card, `Page::end_drag`), a tap centres a card or
   presses the centred one (`Page::card_at`/`select_card`), and every nav move runs
   `Page::sync_carousel` so the row slides through `Glide`, stepped by `Shell::glide_tick`.
 - Slider rows: `pages/common.rs` `slider_row`.

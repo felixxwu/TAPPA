@@ -106,6 +106,5 @@ the deep-snow drag bogs it, `crates/physics/src/car.rs` `apply_deep_snow_drag`) 
 `dust_puff_camera_hide_m`, `dust_puff_camera_show_m`. If it costs too much on a weak
 device, the dials are `dust_puff_max`, `dust_puff_spacing_m` and `dust_puff_lifetime_s`.
 
-`EffectsPass` builds its `Effects` from `Params::defaults()` (the built-in
-`Config::defaults()`), not the running game's config, so per-session config changes
-don't reach the dust.
+The game rebuilds its `Effects` from the fitted car's config (`Params::from_config(&game.fitted)`,
+seeded with `track_seed`) whenever `run_game_effects` resets them, e.g. after a car swap.

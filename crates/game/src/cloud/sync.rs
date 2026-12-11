@@ -5,7 +5,7 @@ use super::codec::{document, fields_of, int_field, string_field, update_mask, Co
 use super::net::{json_headers, yield_now, Clock, Rest};
 use super::{Event, Events, Out};
 use crate::profile::Profile;
-use crate::save::{iso_utc, Doc, Store, KEY_CARS, KEY_WORLD, SCHEMA_VERSION};
+use crate::save::{iso_utc, Doc, Store, KEY_CARS, SCHEMA_VERSION};
 use gdcompat::Rng;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -82,18 +82,23 @@ pub fn from_document(doc: &Value) -> Option<Remote> {
     f.contains_key("profile").then(|| Remote { profile: string_field(&f, "profile"), schema_version: int_field(&f, "schema_version"), revision: int_field(&f, "revision"), updated_utc: string_field(&f, "updated_utc"), device: string_field(&f, "device") })
 }
 
+fn owned_cars(p: &Doc) -> usize {
+    let listed = |v: Option<&Value>| v.and_then(Value::as_array).map_or(0, Vec::len);
+    listed(p.get(KEY_CARS)).max(listed(p.get("settings").and_then(|s| s.get("level_cars"))))
+}
+
+fn run_xp(p: &Doc) -> i64 {
+    p.get("settings").and_then(|s| s.get("run_xp")).and_then(Value::as_f64).unwrap_or(0.0) as i64
+}
+
 pub fn has_progress(p: &Doc) -> bool {
-    let lit = p.get(KEY_WORLD).and_then(|w| w.get("lit")).and_then(Value::as_array).map_or(0, Vec::len);
-    let cars = p.get(KEY_CARS).and_then(Value::as_array).cloned().unwrap_or_default();
-    lit > 2 || cars.len() > 1 || cars.iter().any(|c| c.get("parts").and_then(Value::as_array).is_some_and(|p| !p.is_empty()))
+    let garage = p.get("settings").and_then(|s| s.get("garage")).and_then(Value::as_object).is_some_and(|g| !g.is_empty());
+    owned_cars(p) > 1 || run_xp(p) > 0 || garage
 }
 
 pub fn describe_profile(p: &Doc) -> String {
-    let cars = p.get(KEY_CARS).and_then(Value::as_array).map_or(0, Vec::len);
-    let world = p.get(KEY_WORLD);
-    let stops = world.and_then(|w| w.get("lit")).and_then(Value::as_array).map_or(0, Vec::len);
-    let minutes = (world.and_then(|w| w.get("drive_time")).and_then(Value::as_f64).unwrap_or(0.0) / 60.0) as i64;
-    format!("{cars} {}, {stops} {}, {} min driven", if cars == 1 { "car" } else { "cars" }, if stops == 1 { "checkpoint" } else { "checkpoints" }, ui::number::grouped(minutes))
+    let cars = owned_cars(p);
+    format!("{cars} {}, {} XP", if cars == 1 { "car" } else { "cars" }, ui::number::grouped(run_xp(p)))
 }
 
 fn parse_profile(blob: &str) -> Option<Doc> {
@@ -352,11 +357,11 @@ impl Sync {
         let revision = self.agreed_revision() + 1;
         let stamp = iso_utc(self.clock.get());
         let changes_uploaded = self.st.borrow().changes;
-        let mut blob = self.profile.borrow().doc.clone();
+        let (mut blob, progress) = { let p = self.profile.borrow(); (p.doc.clone(), p.progress_settings()) };
         blob.insert("unsynced".into(), json!(false));
         blob.insert("cloud_revision".into(), json!(revision));
         blob.insert("cloud_uid".into(), json!(uid));
-        blob.remove("settings");
+        blob.insert("settings".into(), Value::Object(progress));
         let payload = to_document(&Value::Object(blob).to_string(), SCHEMA_VERSION, revision, &stamp, &self.cfg.device_tag());
         let url = format!("{}{}", self.cfg.user_doc(&uid), update_mask(&DOC_FIELDS));
         let r = self.rest.request_json("PATCH", &url, json_headers(&self.auth.id_token()), Some(payload.to_string())).await;

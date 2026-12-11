@@ -37,8 +37,6 @@ pub const LOG_DETAIL: [LogDetail; 3] = [
 const BARK: [f32; 3] = [0.42, 0.36, 0.30];
 const SAPWOOD: [f32; 3] = [0.86, 0.62, 0.40];
 const HEARTWOOD: [f32; 3] = [0.78, 0.50, 0.30];
-pub const LOG_BASE_DARK: f32 = 0.4;
-pub const LOG_BASE_HEIGHT_M: f32 = 0.8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Surface {

@@ -68,7 +68,6 @@ const GRAVEL_TILE_M = 6.4;
 const TARMAC_TILE_M = 3.2;
 const ROCK_START_DEG = 30.0;
 const ROCK_FULL_DEG = 45.0;
-const TREE_AO_STRENGTH = 0.35;
 const FRAME_RANGE = 16.0;
 const ALONG_PERIOD = 64.0;
 
@@ -236,7 +235,7 @@ fn tree_ao(world: vec2<f32>, u: vec2<f32>, frame_n: i32, cell_m: f32) -> f32 {
             let q = vec2<f32>(f32(b >> 4u), f32(b & 15));
             let pos = (vec2<f32>(c) + (q + 0.5) / 16.0 - 0.5) * cell_m - P[0].x * 0.5;
             let fall = max(1.0 - length(world - pos) / (t.b * cell_m), 0.0);
-            ao = min(ao, 1.0 - TREE_AO_STRENGTH * fall * fall);
+            ao = min(ao, 1.0 - P[8].z * fall * fall);
         }
     }
     return ao;

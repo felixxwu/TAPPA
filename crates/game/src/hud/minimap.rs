@@ -17,7 +17,9 @@ pub struct MinimapCfg {
 
 impl Default for MinimapCfg {
     fn default() -> Self {
-        MinimapCfg { size_frac: 0.3, view_m: 400.0, tilt: 0.5, car_y: 0.68, texture_px: 1024, redraw_move_m: 20.0, route_move_m: 50.0 }
+        let c = config::Config::defaults();
+        let f = |k: &str| c.f64(k) as f32;
+        MinimapCfg { size_frac: f("level_minimap_size_frac"), view_m: f("level_minimap_view_m"), tilt: f("level_minimap_tilt"), car_y: f("level_minimap_car_y"), texture_px: c.i64("level_minimap_texture_px") as i32, redraw_move_m: f("level_minimap_redraw_move_m"), route_move_m: f("level_minimap_route_move_m") }
     }
 }
 

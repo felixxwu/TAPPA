@@ -4,6 +4,8 @@ use crate::save::{self, default_profile, Doc, Store, KEY_CARS, SAVE_DEBOUNCE_SEC
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
+pub const PROGRESS_SETTINGS: [&str; 7] = ["level_money", "level_cars", "level_car", "level_rally", "run_stats", "run_xp", "garage"];
+
 pub struct Profile {
     pub money: i64,
     pub cars: Vec<Value>,
@@ -111,12 +113,17 @@ impl Profile {
 
     pub fn adopt_profile(&mut self, incoming: &Doc) -> bool {
         let Some(migrated) = save::migrate(incoming.clone()) else { return false };
-        let settings = self.doc.get("settings").cloned();
+        let mut settings = self.doc.get("settings").and_then(Value::as_object).cloned().unwrap_or_default();
+        let incoming = migrated.get("settings").and_then(Value::as_object).cloned().unwrap_or_default();
+        for k in PROGRESS_SETTINGS {
+            match incoming.get(k) {
+                Some(v) => settings.insert(k.into(), v.clone()),
+                None => settings.remove(k),
+            };
+        }
         self.doc = save::sanitise(migrated, self.known_models.as_ref());
         self.note_known_keys();
-        if let Some(s) = settings {
-            self.doc.insert("settings".into(), s);
-        }
+        self.doc.insert("settings".into(), Value::Object(settings));
         self.replacements += 1;
         true
     }
@@ -134,18 +141,23 @@ impl Profile {
         car
     }
 
+    pub fn progress_settings(&self) -> serde_json::Map<String, Value> {
+        let settings = self.doc.get("settings").and_then(Value::as_object);
+        PROGRESS_SETTINGS.iter().filter_map(|k| Some((k.to_string(), settings?.get(*k)?.clone()))).collect()
+    }
+
     pub fn get_setting(&self, key: &str) -> Option<&Value> {
         self.doc.get("settings")?.get(key)
     }
 
     pub fn set_setting(&mut self, key: &str, value: Value, now: f64) {
         self.settings_mut().insert(key.into(), value);
-        self.save(false, now);
+        self.save(PROGRESS_SETTINGS.contains(&key), now);
     }
 
     pub fn erase_setting(&mut self, key: &str, now: f64) {
         self.settings_mut().remove(key);
-        self.save(false, now);
+        self.save(PROGRESS_SETTINGS.contains(&key), now);
     }
 
     pub fn undeclared_keys(&self) -> Vec<String> {

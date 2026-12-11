@@ -136,8 +136,7 @@ counts while there is wind.
 
 A weather condition opts in with a `"wind"` block in `config/catalogue/weather.json` naming the
 config fields for strength, gust and direction; `Game::show_weather` sets `Car::wind` from it (no
-block, no wind). `Car::spawn` also sets a wind from `storm_wind_*` when the setup's `weather` is
-`storm`.
+block, no wind). No weather has one at present.
 
 ## Deep snow
 

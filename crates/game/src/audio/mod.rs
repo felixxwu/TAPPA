@@ -7,6 +7,9 @@ pub mod music_director;
 pub mod schedule;
 
 use crate::Game;
+
+pub const MASTER_VOLUME_KEY: &str = "master_volume";
+pub const MUSIC_VOLUME_KEY: &str = "music_volume";
 use buses::Buses;
 use config::Config;
 use gdcompat::streams::make_stream;

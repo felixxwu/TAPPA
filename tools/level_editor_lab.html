@@ -1155,7 +1155,7 @@ wrap.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 // The game's look: sky, exponential fog, and ground/trees drawn unshaded with the light baked in.
 scene.background = new THREE.Color(0.525, 0.56, 0.61); // the game's cloudy sky, averaged
-scene.fog = new THREE.FogExp2(new THREE.Color(0.72, 0.82, 0.95), 0.0025); // config/game.toml fog_density
+scene.fog = new THREE.FogExp2(new THREE.Color(0.72, 0.82, 0.95), 0.0025);
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(/exp\( - fogDensity \* fogDensity \* (\w+) \* \1 \)/, "exp( - fogDensity * $1 )"); // the game's fog is exp(-density·d), not three's squared form
 // only the grass tufts are lit; the level view has no sun, so they take just the sky's ambient light
 scene.add(new THREE.AmbientLight(new THREE.Color(0.525, 0.56, 0.61), 1.1));

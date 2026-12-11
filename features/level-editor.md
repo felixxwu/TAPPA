@@ -27,7 +27,7 @@ game's textures; `?level=levels/<name>.json` opens a save. `tools/open_level_edi
 - **Size:** a save's `size` (metres, square centred on the origin; missing = 600, and a save of 600 omits it) sets `SIZE`; the
   height grid is `N` cells a side (read from the heightmap's length, ~3 m; `make_level.py` uses `round(size / 3)`), the cover grid
   is `size * size` bytes. Up to `WIN_M` (600) everything is as described below. Above it (`big()`, e.g. `tools/levels/hafren_5km.json`,
-  5 km, ~185k trees, from `make_level.py <name> --size 5000` then `pack_level.js` (broken, see Road network); OSM there has no width tags, so
+  5 km, ~185k trees, from `make_level.py <name> --size 5000` then `pack_level.js`; OSM there has no width tags, so
   `make_level.py` → `half_width` guesses each road's half-width from its `highway` class and `tracktype` grade; Hafren's were then
   replaced (2026-11-24) by `tools/geo/measure_road_widths.py`, which measures the bright gravel strip across each road in the 0.5 m
   satellite image, skipping samples under canopy and near junctions, and gives roads it can't see or that were edited by hand a typical
@@ -59,7 +59,7 @@ game's textures; `?level=levels/<name>.json` opens a save. `tools/open_level_edi
   Editing: the toolbar's Tool select decides what a click on empty ground does: **Pan** (the default) only pans and selects — nothing can be dragged in it, **Trees** adds a tree of the "New tree" species, **Roads** extends the selected road
   end (or starts a road if none is selected). Click a node to select, drag it to move; clicking the selected node again selects the next node within reach of the pointer (`nodesNear`), so nodes stacked under it (a junction's road ends) can be reached; **n** then click starts a road; double-click a road inserts a node; **x** splits the road at the selected
   node; a road end sharing its point (within 0.75 m) with another road's end offers **Join with road N** (`joinRoad`), merging the two into one chain; Delete removes a node, shift+Delete the whole road. Dragging or placing a road end within 12 px of another
-  road's node snaps onto it, forming a junction. `tools/geo/pack_level.js` is meant to clear trees and cover off every road, but **it is broken**: it slices `junctions` and other functions out of `level_editor_lab.html` by text, those functions no longer exist there since the lab's ground moved to Rust, and it fails with `ReferenceError: junctions is not defined`.
+  road's node snaps onto it, forming a junction. `tools/geo/pack_level.js` clears trees and cover off every road. It takes the save format (`pack`/`unpack`) out of `level_editor_lab.html` by text and the road samples and polygon distance from the labs WASM (`build/labs/labs.js`, built by `tools/build_labs.sh`), so it measures roads the way the game does.
   A selected node's **Clear trees off road** button (`clearRoad`) does the same for that node's whole road (**Clear ground cover off road** clears only the cover, out to the pop-up's own distance, 0.5 m by default), with the
   same margins (cover within 0.5 m of the edge; a tree goes when its trunk is within 0.5 m plus its kind's `low` x its scale,
   where `low` in the lab's `KINDS` is how far that species' leaves spread in its lowest 3 m, so wide-skirted spruces stay
@@ -213,7 +213,7 @@ the game reads the result from the bake (`level::Roads::patch_at`, `level::polyg
   junction weight 1, never tarmac) wherever it is off every road and nearer the patch's inside than any road's edge (the road surface, ruts and tarmac, always wins over a patch, in the lab too, where the road material's polygon offset beats the patch's), so `gravel()` draws it
   with no ruts or direction and the existing shader needs nothing new. The polygons are stored in the bake (`z_patches`).
 - **Driving:** `level::Bake::surface_at` counts a patch as road (gravel grip), but a tarmac road across one stays tarmac (test `a_gravel_patch_is_road_weight_but_not_tarmac`); the off-road reset clock (`is_off_road` in `crates/game/src/world_systems/mod.rs`) doesn't run on one.
-- **Made by** `tools/geo/pack_level.js` (currently broken, see the lab's Road network) when the save has no `gravelPatches` (delete the key to remake them): a jittered
+- **Made by** `tools/geo/pack_level.js` when the save has no `gravelPatches` (delete the key to remake them): a jittered
   disc of `DEAD_END_R` m just past each dead end (a road end meeting no other road, away from the square's edge), and each
   building's footprint grown by `YARD` m plus a mouth on the nearest road within `DRIVE_MAX` m. Patches within `MERGE_GAP`
   m merge (convex hull), since two nearby pads at different heights leave a steep ramp. Trees and cover are cleared off them.

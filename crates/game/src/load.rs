@@ -66,7 +66,7 @@ impl Game {
     pub fn load(files: &LevelFiles, config: Config, setup: &CarSetup, spawn: Spawn, seed: i64) -> Result<Game, String> {
         let raw = LevelBake::load(files.bake).map_err(|e| format!("bake: {e}"))?;
         let json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
-        let terrain = Arc::new(Terrain::new(Bake::new(raw), &json, Settings::default(), Tuning::default()));
+        let terrain = Arc::new(Terrain::new(Bake::new(raw), &json, Settings::default(), Tuning { ao_bush_ground: config.f64("level_ao_bush_ground"), snow_bank_width_m: config.f64("snow_bank_width_m") }));
         let car_json = setup.to_json();
         let mut gw = GameWorld::new();
         let mut statics = StaticBodies::new(crate::world::scenery(&terrain.bake, &json, files.buildings)?);
@@ -93,9 +93,10 @@ impl Game {
         game.smoke_local = crate::car_visual::smoke_local(&config, setup.wheelbase, setup.engine_pos);
         game.lamps = crate::car_visual::lamp_locals(&config, &setup.id);
         game.fitted = config.clone();
+        game.body_layout = Some((setup.id.clone(), setup.config.f64("weight_front")));
         game.config = config;
         let _ = game.config.set("level_car_id", config::Value::Str(setup.id.clone()));
-        let mut streamer = Streamer::new(terrain, PlanSettings::default());
+        let mut streamer = Streamer::new(terrain, PlanSettings { near_lead_s: game.config.f64("adaptive_near_lead_s"), ..PlanSettings::default() });
         let (here, vel) = game.focus();
         streamer.settle(here, vel, 0);
         game.streamer = Some(streamer);
@@ -114,6 +115,7 @@ impl Game {
         self.world.remove(self.car.id);
         self.car = Car::spawn_from(&mut self.world, setup, [t.origin.x, t.origin.y, t.origin.z], physics::vehicle::quat_from_basis(&t.basis), self.config.i64("track_seed"));
         self.car.damage.thermal = true;
+        self.body_layout = Some((setup.id.clone(), setup.config.f64("weight_front")));
         self.new_car_unwrecked();
         self.world.world.ragdolls_ignore(self.car.id);
         self.half_length = hull_half(&setup.body, 2);

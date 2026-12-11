@@ -56,11 +56,14 @@ pause menu opens (`Shell::open_pause`, and the per-frame sync in `Shell::prepare
 
 ## Pages
 
-- **Audio:** Master and Music sliders → `Audio::set_master_volume` / `set_music_volume`.
-- **Display:** frame-rate options (`FPS_OPTIONS`), Fullscreen (only where
+- **Audio:** Master and Music sliders → `Audio::set_master_volume` / `set_music_volume`, saved as
+  `master_volume` / `music_volume` and restored at start (`persist::restore_device_settings`).
+- **Display:** frame-rate options (`FPS_OPTIONS`, saved as `fps_cap`; `play.rs` waits out the rest of
+  each frame's budget, `game::shell::fps::wait_ms`), Fullscreen (only where
   `SettingsModel::can_fullscreen`, i.e. not iOS/Android; toggles the window), Racing line,
   Steering assist.
-- **Camera:** Chase / Bonnet / Cockpit (`CAMERA_OPTIONS`) → `CameraManager::set_mode`.
+- **Camera:** Chase / Bonnet / Cockpit (`CAMERA_OPTIONS`) → `CameraManager::set_mode`, saved as `camera_mode` and
+  restored at start.
 - **Key bindings:** one row per action (`BINDINGS`), a keyboard and a controller column;
   press a cell, then a key or button. See [controls.md](controls.md).
 - **Mobile controls:** the six touch layouts (`SCHEME_OPTIONS`), see
@@ -76,11 +79,3 @@ pause menu opens (`Shell::open_pause`, and the per-frame sync in `Shell::prepare
 
 There is no Graphics page: the level tunes its draw distances live — see
 [adaptive-graphics.md](adaptive-graphics.md).
-
-## Known gaps
-
-- The frame-rate options change only the menu's highlight: `Effect::Fps` is ignored in
-  `Shell`, and `game::shell::fps` (`SETTING_KEY`, `resolve`, `default_cap`) is not called.
-- Master and Music volumes are not saved.
-- The Camera page doesn't save its pick, and the saved camera mode is never read back
-  (`Game::load` builds `CameraManager::new(&config, None)`).

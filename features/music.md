@@ -37,8 +37,8 @@ calls `play_song` when that differs from what it last asked for. Each is a rando
 on `Context::loading` going true both are re-picked, never the one just played. `skillz` is in
 both pools.
 
-The app always passes `loading: false` today, so songs are only picked once per game start (and
-the Engine bus mute on loading in `Audio::update` never fires).
+`play.rs` passes `loading` while the loading cover is up (`Shell::is_loading`): fresh songs are picked
+as a load starts, and the Engine bus is muted under the cover (`Audio::update`).
 
 ## Timing model (handoff-anchored)
 
@@ -89,8 +89,8 @@ slider positions 0..1: `buses::slider_to_amplitude` raises them to a power befor
 dB, so the sliders track perceived loudness (50% is near -10 dB). Master at 0 mutes outright
 (`Command::BusMute`). Master scales music, engine and effects; Music is a trim on top.
 
-The volumes are not saved: every start uses `DEFAULT_VOLUME` / `DEFAULT_MASTER_VOLUME`
-(`music_director.rs`), while the sliders start from `SettingsModel`'s own defaults.
+The volumes are saved (`master_volume`, `music_volume`) and restored at start; a fresh save uses
+`DEFAULT_MASTER_VOLUME` / `DEFAULT_VOLUME` (`music_director.rs`), which the sliders start from too.
 
 ## Song title
 

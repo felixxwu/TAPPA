@@ -61,7 +61,7 @@ sound follows on its own: `EngineAudio::new_voice` (`crates/game/src/audio/engin
 audio thread a new voice whenever the fitted config's synth settings change
 ([engine-audio.md](engine-audio.md)).
 
-**The live body keeps the stock weight balance.** The swapped `weight_front` lands in the fitted
-config, where the stage target-time sim reads it (`crates/game/src/world_systems/run/game.rs`), but the
-car's centre of mass and spring split come from `Catalogue::apply_car`'s stock `weight_front` and
-`push` does not rebuild them; only the body's total mass changes.
+**The live body takes the new weight balance.** `fitting::field` rebuilds the setup's body and wheels
+from the swapped `weight_front` (`Catalogue::refit_mass_layout`), and `push` respawns the body in place
+(`Game::swap_car`) when that differs from what the live body was built with (`Game::body_layout`), so
+the centre of mass and the front/rear spring split move with the engine.

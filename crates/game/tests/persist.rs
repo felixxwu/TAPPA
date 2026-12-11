@@ -208,3 +208,16 @@ fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
         assert!(saved["settings"].get(k).is_none(), "{k}");
     }
 }
+
+#[test]
+fn saved_volumes_and_camera_come_back_after_a_restart() {
+    use game::camera::manager::{CameraManager, Mode, SETTING_KEY as CAMERA_KEY};
+    let Some(mut g) = game() else { return };
+    g.cameras = Some(CameraManager::new(&g.config, None));
+    let store = Rc::new(MemStore::default());
+    let settings = json!({game::audio::MASTER_VOLUME_KEY: 0.2, game::audio::MUSIC_VOLUME_KEY: 0.7, CAMERA_KEY: Mode::Bonnet as i64});
+    store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": settings}).to_string()).unwrap();
+    persist(&store).start(&mut g, "");
+    assert_eq!(game::persist::saved_volumes(&g), (0.2, 0.7));
+    assert_eq!(g.cameras.as_ref().unwrap().mode(), Mode::Bonnet);
+}

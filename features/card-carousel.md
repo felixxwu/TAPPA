@@ -23,7 +23,7 @@ the like) use `list_page` instead; see [rally-runs.md](rally-runs.md).
 `card_page(tree, &CardSpec)` builds the page: an optional title, up to a few centred header lines in a
 fixed-height slot (`HEADER_SLOT_H`, so the cards don't jump when a header line comes or goes), the
 card row, and a row of buttons under it (`back` and `actions`). Each `Entry` becomes one panel
-`CARD_W` × `CARD_H`:
+`CAROUSEL.card_w` × `CARD_H`:
 
 - **Art:** the icon named by `Entry::icon` (`CARD_ICONS` lists them; `generic` when empty), or, when
   `Entry::car` is set, a spinning 3D preview of that car (`Kind::CarPreview`, with taller art,
@@ -34,7 +34,7 @@ card row, and a row of buttons under it (`back` and `actions`). Each `Entry` bec
 - `greyed` mutes the title.
 
 A card's width is only a minimum: a long unwrapped word makes it wider, so `carousel_x` reads each
-card's centre from where layout put it rather than assuming `index × CARD_STEP` (that formula is only
+card's centre from where layout put it rather than assuming `index × CAROUSEL.step` (that formula is only
 the fallback before the first layout).
 
 ## Moving between cards
@@ -42,13 +42,13 @@ the fallback before the first layout).
 The cards are one navigation row and the buttons under them another (`Nav::attach` with `order`),
 so left / right / up / down / enter / back work on keyboard and gamepad like every menu
 (`crates/ui/src/nav.rs`). When focus moves to another card, `Menus::press` starts a `Glide`: the row
-eases to centre the new card over `GLIDE_S` (cubic ease-out), and `Page::set_row_x` fades each card
+eases to centre the new card over `CAROUSEL.glide_s` (cubic ease-out), and `Page::set_row_x` fades each card
 between 0.5 and full opacity by how near the centre it is. At rest, `Menus::glide_tick` re-runs
 `Page::sync_carousel` every frame, because card widths are only known after layout.
 
 **Pointer and touch** (`Menus::pointer_*`): a press anywhere on the page except another control
 starts a drag; past 4 px the row follows the finger. On release, `Page::end_drag` moves to the card the
-row was dragged towards once it has gone `CARD_DRAG_STEP` (0.35) of a card step, then glides there.
+row was dragged towards once it has gone `card_carousel_drag_step_fraction` of a card step, then glides there.
 A tap without a drag selects the tapped card, or presses it if it was already selected.
 
 **Buttons under the cards** act on the card last looked at: `Menus::note_card` keeps
@@ -68,7 +68,5 @@ icon. The preview is the stock car: owned-car paint and fitted parts are not sho
 
 ## Tunables
 
-Card size, spacing, fade and timings are constants in `common.rs` (`CARD_W`, `CARD_H`, `CARD_STEP`,
-`card_alpha`, `GLIDE_S`, `CARD_DRAG_STEP`). The other `card_carousel_*` keys in `config/game.toml`
-(`card_width`, `aspect`, `gap`, `unselected_alpha`, `snap_duration_s`, `drag_step_fraction`,
-`visible_width_factor`, `entrance_*`, `confirm_flash_*`) are not read by the game.
+Card width, gap, unselected fade, glide time and drag step come from the `card_carousel_*` keys in
+`config/game.toml`, read once into `common::CAROUSEL`; the card height `CARD_H` is a constant in `common.rs`.

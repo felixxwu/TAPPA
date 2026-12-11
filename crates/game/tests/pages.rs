@@ -908,7 +908,7 @@ mod car_cards {
 
     #[test]
     fn the_selected_card_sits_in_the_middle_after_a_wider_card() {
-        use game::pages::common::CARD_W;
+        use game::pages::common::CAROUSEL;
         use ui::layout::Rect;
         let font = ui::text::test_font(8.0);
         let mut tree = Tree::default();
@@ -918,7 +918,7 @@ mod car_cards {
         let row = page.carousel.unwrap();
         let screen = Rect::new(0.0, 0.0, 1280.0, 720.0);
         tree.layout(page.root, screen, &font);
-        assert!(tree.n(tree.n(row).children[0]).rect.w > CARD_W + 1.0, "the first card is wider than the rest");
+        assert!(tree.n(tree.n(row).children[0]).rect.w > CAROUSEL.card_w + 1.0, "the first card is wider than the rest");
         page.select_card(&mut tree, 2);
         page.sync_carousel(&mut tree);
         tree.layout(page.root, screen, &font);

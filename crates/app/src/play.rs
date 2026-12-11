@@ -691,6 +691,16 @@ impl App for Player {
                 _ => return true,
             }
         }
+        if let Some(p) = &self.play {
+            let cap = game::shell::fps::saved_or_default(&p.game.profile, &p.game.config, platform::input::touchscreen());
+            let left = game::shell::fps::wait_ms(cap, platform::now_ms() - self.last_ms);
+            if left > 0.0 {
+                if cfg!(target_arch = "wasm32") {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_secs_f64(left / 1000.0));
+            }
+        }
         self.sync_bindings();
         if let (Some(g), Some(w)) = (&mut self.gfx, &self.window) {
             g.shell.sync_fullscreen(w.fullscreen().is_some());
@@ -773,8 +783,9 @@ impl App for Player {
         self.persist.frame(&mut play.game, now / 1000.0);
         gfx.shell.drive_cloud(&mut play.game, &mut self.persist);
         if let Some(sound) = &mut self.sound {
-            let menu_open = play.game.menu_up || gfx.shell.is_loading();
-            sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading: false });
+            let loading = gfx.shell.is_loading();
+            let menu_open = play.game.menu_up || loading;
+            sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading });
         }
         if std::mem::take(&mut play.game.systems.quit) {
             self.persist.flush(&mut play.game, now / 1000.0);

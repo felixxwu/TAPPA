@@ -178,3 +178,32 @@ fn the_gearbox_adds_a_gear_inside_the_same_first_and_top_and_streamlining_keeps_
     assert!(slick.f64("drag_coefficient") < cfg(&[]).f64("drag_coefficient"));
     assert_eq!(slick.f64("final_drive"), cfg(&[]).f64("final_drive"));
 }
+
+fn set_field(row: &mut config::Value, key: &str, v: f64) {
+    let config::Value::Map(fields) = row else { panic!("catalogue row is not a map") };
+    fields.retain(|(k, _)| k != key);
+    fields.push((key.into(), config::Value::Float(v)));
+}
+
+#[test]
+fn an_engine_swap_rebuilds_the_body_with_the_new_weight_split() {
+    let Some(mut g) = game() else { return };
+    let engine_of = |g: &Game, i: usize| g.catalogue.cars[i].get("engine").and_then(config::Value::as_str).unwrap().to_string();
+    let stock = engine_of(&g, 0);
+    let Some(donor) = (1..g.catalogue.cars.len()).find(|&i| engine_of(&g, i) != stock) else { return };
+    let (donor_id, donor_engine) = (g.catalogue.cars[donor].get("id").and_then(config::Value::as_str).unwrap().to_string(), engine_of(&g, donor));
+    set_field(&mut g.catalogue.cars[0], "weight_front", 0.5);
+    set_field(&mut g.catalogue.cars[0], "engine_pos", 0.9);
+    for e in &mut g.catalogue.engines {
+        let id = e.get("id").and_then(config::Value::as_str).unwrap_or("").to_string();
+        set_field(e, "mass", if id == donor_engine { 400.0 } else { 100.0 });
+    }
+    drive(&mut g, &[]);
+    g.body_layout = Some((fitting::car_id(&g), g.fitted.f64("weight_front")));
+    let body = g.car.id;
+    g.profile.owned["engine_from"] = json!(donor_id);
+    fitting::apply(&mut g);
+    assert_ne!(g.car.id, body);
+    assert!(g.fitted.f64("weight_front") > 0.5);
+    assert_eq!(g.body_layout.as_ref().map(|l| l.1), Some(g.fitted.f64("weight_front")));
+}

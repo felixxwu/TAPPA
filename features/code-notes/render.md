@@ -356,7 +356,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/render/src/props.rs`
 
-- `BEAM_RADIUS`: The sat nav's column of light over the destination.
+- `tube`: The sat nav's column of light over the destination (`level_nav_beam_*`).
 - `crowd`: One mesh per spectator model, feet at y 0; posed each frame by `Props::set_crowd`.
 - `arrow`: The sat-nav arrow's mesh (one draw, one instance, posed by `Props::set_arrow`); empty for none.
 - `stock`: For-sale cars in world space, one merged draw each; `Props::set_stock_hidden` drops the ones sold.

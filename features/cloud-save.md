@@ -36,17 +36,12 @@ asks for a push, `flushes` (bumped by `Profile::flush_and_sync`) asks for an imm
 
 ## What the upload carries
 
-The uploaded blob is the profile document **without `settings`** (`Sync::push_inner` removes it), and
-a downloaded profile keeps this device's `settings` (`Profile::adopt_profile`). Settings are device
-preferences, so they never travel.
-
-**This means game progress does not sync today.** `Persist` keeps money, owned cars, the driven car,
-its pose and the shown rally in `settings` (`level_money`, `level_cars`, `level_car`, `level_pose`,
-`level_rally`), and run XP, stats and the garage's parts are settings too
-(`XP_KEY`, `STATS_KEY`, `GARAGE_KEY`). All of it is written with `set_setting`, which does not mark the
-profile unsynced. The document's own `cars` and `world` stay empty, so `has_progress` and
-`describe_profile` below always see a blank profile. Moving progress out of `settings` (or uploading
-those keys) is what would make cloud save carry it.
+The uploaded blob is the profile document with only the progress part of `settings`
+(`profile::PROGRESS_SETTINGS`: `level_money`, `level_cars`, `level_car`, `level_rally`, `run_stats`,
+`run_xp`, `garage`; `Sync::push_inner`). Everything else in `settings` is a device preference and
+never travels; the car's pose stays on the device too. Writing a progress key marks the profile unsynced
+(`Profile::set_setting`), and a downloaded profile takes the cloud's progress keys while keeping this
+device's other settings (`Profile::adopt_profile`).
 
 ## Authentication
 
@@ -92,7 +87,7 @@ One document per user: `users/{uid}`.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `profile` | string | The profile JSON (without settings) |
+| `profile` | string | The profile JSON (settings cut to the progress keys) |
 | `schema_version` | integer | `save::SCHEMA_VERSION` at write time |
 | `revision` | integer | +1 per successful push |
 | `updated_utc` | string | For display only |
@@ -132,13 +127,12 @@ Device clocks disagree, so ordering uses two profile fields (declared in `save::
 | `schema_version < SCHEMA_VERSION` | any | Overwrite with local at `revision + 1` (an older profile would be reset anyway) |
 | blob unreadable | any | Report; never overwrite it (same hold) |
 
-"Blank" is `!has_progress`: more than 2 lit stops or more than 1 car or any fitted part counts as
+"Blank" is `!has_progress`: more than one owned car, any run XP or any bought part counts as
 progress. A blank profile is never offered as an equal choice against a real one; the second row
 covers a wipe made while signed out, which keeps the old `cloud_revision`.
 
 The conflict popup (`pages/conflict.rs`, opened by `Menus::show_conflict` as soon as
-`Event::ConflictDetected` arrives) shows `describe_profile` summaries ("2 cars, 5 checkpoints, 40 min
-driven") and offers:
+`Event::ConflictDetected` arrives) shows `describe_profile` summaries ("2 cars, 1,200 XP") and offers:
 
 - **Decide later** (default and Back): `Sync::resolve_later`; sync stays paused and the Account page
   shows "Resolve sync conflict".

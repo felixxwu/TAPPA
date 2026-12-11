@@ -1,11 +1,5 @@
 //! The ground's fake ambient occlusion: a coarse map of darkening round buildings, log piles and trees that the terrain shader reads.
 
-pub const TREE_STRENGTH: f32 = 0.35;
-pub const BUILDING_STRENGTH: f64 = 0.5;
-pub const LOG_STRENGTH: f64 = 0.45;
-pub const TREE_RADIUS_SCALE: f32 = 0.3;
-pub const BUILDING_REACH_M: f64 = 3.0;
-pub const LOG_REACH_M: f64 = 1.5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Footprint {

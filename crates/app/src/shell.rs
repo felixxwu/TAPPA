@@ -692,15 +692,18 @@ impl Shell {
                 Effect::DevWeather(id) => game.dev_force_weather(&id),
                 Effect::Master(v) => {
                     game.audio.set_master_volume(v as f64);
+                    game.profile.set_setting(game::audio::MASTER_VOLUME_KEY, (v as f64).into(), platform::now_ms() / 1000.0);
                 }
                 Effect::Music(v) => {
                     game.audio.set_music_volume(v as f64);
+                    game.profile.set_setting(game::audio::MUSIC_VOLUME_KEY, (v as f64).into(), platform::now_ms() / 1000.0);
                 }
                 Effect::Camera(m) => {
-                    if let Some(c) = game.cameras.as_mut() {
-                        c.set_mode(m);
+                    if game.cameras.as_mut().is_some_and(|c| c.set_mode(m)) {
+                        game.profile.set_setting(game::camera::manager::SETTING_KEY, m.into(), platform::now_ms() / 1000.0);
                     }
                 }
+                Effect::Fps(v) => game.profile.set_setting(game::shell::fps::SETTING_KEY, v.into(), platform::now_ms() / 1000.0),
                 Effect::Bindings(v) => game.profile.set_setting(BINDINGS_KEY, v, platform::now_ms() / 1000.0),
                 Effect::PhotoMode => {
                     if let Some(v) = game.view() {
@@ -712,7 +715,7 @@ impl Shell {
                 Effect::Fullscreen(on) => self.fullscreen_request = Some(on),
                 Effect::RacingLine(on) => game.profile.set_setting(game::world_systems::run::game::RACING_LINE_KEY, on.into(), platform::now_ms() / 1000.0),
                 Effect::SteerAssist(on) => game.profile.set_setting(game::tick::STEER_ASSIST_KEY, on.into(), platform::now_ms() / 1000.0),
-                Effect::Fps(_) | Effect::WipeProgress => {}
+                Effect::WipeProgress => {}
             }
         }
         self.hold(game);
@@ -892,6 +895,13 @@ impl Shell {
         if let Some(game) = game {
             self.menus.model.racing_line = game::world_systems::run::game::racing_line_on(game);
             self.menus.model.steer_assist = game::tick::steer_assist_on(game);
+            let (master, music) = game::persist::saved_volumes(game);
+            self.menus.model.master = master as f32;
+            self.menus.model.music = music as f32;
+            self.menus.model.fps = game::shell::fps::saved_or_default(&game.profile, &game.config, self.touch.active);
+            if let Some(c) = &game.cameras {
+                self.menus.model.camera = c.mode() as i64;
+            }
         }
         let (screen, uniform) = if self.on_surface {
             let (screen, uniform, _) = ui::stretch::pixel_frame([self.window.0, self.window.1], RENDER_HEIGHT);
@@ -1159,7 +1169,7 @@ impl Shell {
         self.hud.update_damage(Some(dmg), game.config.bool("hud_hp_enabled"), game.config.f64("hud_low_hp_warn_frac") as f32, dt);
         let d = &mut self.hud.dial;
         d.rpm = e.rpm() as f32;
-        d.scale_rpm = dial::scale_for(game.config.f64("redline_rpm") as f32);
+        d.scale_rpm = dial::scale_for(redline);
         d.redline_rpm = redline;
         d.gear_text = gear_text(e.gear);
         d.speed_mph = game.car.vehicle.linear_velocity.length() * 2.236_936;

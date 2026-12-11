@@ -15,7 +15,6 @@ fn project_root(save: &Path) -> PathBuf {
     abs.ancestors().find(|p| p.join("assets.json").exists()).map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
-const TREE_DRAW_M: f32 = 1500.0;
 
 fn tree_alpha(root: &Path, kind: &str) -> Option<visibility::AlphaMask> {
     let path = root.join(if kind.contains('/') { format!("tools/{kind}") } else { format!("textures/{kind}") });
@@ -61,7 +60,7 @@ fn run(args: &[String]) -> Result<(), String> {
             eprintln!("ground+trees {:.1}s", t.elapsed().as_secs_f32());
             let t = std::time::Instant::now();
             let cache = root.join("target/bake-cache").join(Path::new(save).file_stem().unwrap_or_default());
-            let rows = visibility::render_cached(&bake, TREE_DRAW_M, &|kind| tree_alpha(&root, kind), &cache)?;
+            let rows = visibility::render_cached(&bake, config::Config::defaults().f64("level_tree_draw_m") as f32, &|kind| tree_alpha(&root, kind), &cache)?;
             eprintln!("visibility {:.1}s", t.elapsed().as_secs_f32());
             build::set_visibility(&mut bake, visibility::EVERY as i64, &rows);
             let out = Path::new(save).with_extension("bake.bin");
