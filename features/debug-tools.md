@@ -181,3 +181,7 @@ Reproduces one frame (`crates/app/src/state.rs`): car, wheels, camera, spectator
 - Draw natively: `viewer --state=path/state.json [--out=dir] [--size=WxH]` writes `state.png`. A state holds six numbers per wheel (hub x y z, steer, spin, lean = camber); older files with five load with lean 0.
 - **Wheel close-ups** (`--game-shot=0` plus one of these; `--car-setup=web/game/data/car_setup.json`, and a GPU: in a container without one install `mesa-vulkan-drivers` and set `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`, `XDG_RUNTIME_DIR` to a private dir): `--wheel-rig="<travel mm from ride height list>;<rack degree list>"` overwrites the front-left wheel's suspension length and steering (nothing is ticked) and writes `rig-c<mm>-s<deg>-{front,side,quarter}.png`; add `--rig-geometry=key=value,...` to try geometry numbers (any `geometry::AXLE_KEYS` name, both axles) without touching a car. `--wheel-scene=rest|dive|corner|slide|air|landing|flipped` drives the real physics into a situation and writes `scene-<name>-<label>-{front,side,quarter}.png`, printing a `STAT` line per shot (travel of all four wheels, rack angle, camber, trail, rack torque). The driving scenes start from the recorded run (`WHEEL_REPLAY_TICK`), the others settle in the yard (`WHEEL_SETTLE` ticks).
 - Draw on web: `http://localhost:8080/?state=state.json` (any URL the server serves works).
+
+## Controller inspector
+
+`viewer --pads[=seconds]` lists connected controllers and their raw axes/buttons; see [wheel-input.md](wheel-input.md).

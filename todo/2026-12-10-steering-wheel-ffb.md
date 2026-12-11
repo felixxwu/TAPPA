@@ -31,6 +31,7 @@ Let a player drive with a racing wheel and pedals, and feel the car through the 
 ## Stages
 
 ### 1. Wheel as an input device
+- **Done:** `viewer --pads` / `Pads.bat` lists controllers and raw axes (`features/wheel-input.md`). Next: run it with the Moza R3 and read the layout back.
 - Read raw `gilrs` axes/buttons for a wheel-class device (steering, throttle, brake, clutch, paddles, d-pad), not only the standard layout. Add a calibration page (range, centre, invert, per-pedal range) with keyboard + gamepad navigation (`features/menu-navigation.md`) and a nav test.
 - Persist the mapping in the profile like `input_bindings`.
 - Web: Gamepad API axes, same mapping.

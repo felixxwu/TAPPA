@@ -362,6 +362,8 @@ jobs:
           cp benchmark/runs/hafren.rec web/game/data/car_setup.json dist/data/
           cp -R web/game/data/car_setups dist/data/
           printf '@cd /d "%%~dp0data"\r\n@start "" ..\\viewer.exe --play --assets=neutral --levels=levels --rec=hafren.rec --car-setup=car_setup.json\r\n' > dist/Tappa.bat
+          # Lists the connected controllers and their raw axes, for setting up a racing wheel.
+          printf '@cd /d "%%~dp0"\r\n@viewer.exe --pads\r\n@pause\r\n' > dist/Pads.bat
 
       - uses: actions/upload-artifact@v6
         with:

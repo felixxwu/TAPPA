@@ -10,6 +10,7 @@ pub mod clipboard;
 pub mod input;
 pub mod lifecycle;
 pub mod memory;
+pub mod pads;
 pub mod window;
 pub mod worker_load;
 
