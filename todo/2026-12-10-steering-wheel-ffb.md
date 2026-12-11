@@ -1,6 +1,6 @@
 # Steering wheel + force feedback (and the suspension geometry behind it)
 
-**Status:** draft from a conversation with the user 2026-12-10. Stage 4 (suspension geometry) has landed in a first version: see `features/suspension-geometry.md` and its report; stages 1–3 not started. Left of stage 4: a lab page, an H-overlay readout of `Car::rack`, per-car tuned numbers (all ten cars share placeholders), camber on yard/ghost cars, and a wishbone model only if the curves prove too coarse. Stages 1–3 are agreed in outline; stage 4 and the open questions need the user's steer before work begins.
+**Status:** draft from a conversation with the user 2026-12-10. Stage 4 (suspension geometry) has landed in a first version, completed items removed; see its section for what is left. Stages 1–3 are agreed in outline, not started; the open questions need the user's steer before work begins.
 **Depends on:** nothing unfinished. Stage 3 (self-aligning torque) is better with stage 4 (geometry) but ships without it.
 
 ## Why
@@ -25,8 +25,8 @@ Let a player drive with a racing wheel and pedals, and feel the car through the 
 - **Tick:** fixed 60 Hz (`crates/game/src/tick.rs`, `1.0 / 60.0`).
 - **Steering is not direct.** `Car::update_steering` (`crates/physics/src/car.rs`) turns the input into a *turn-rate request* (`steer_request` eased at `steer_request_rate`), then aims the wheels at `null + share * asin(slip_peak)` with counter-steer, `yaw_hold_gain`, drift pull and the spin assist. Below `tire_norm_floor` the input steers the wheels directly. See `features/car-physics.md` ("The Rust game no longer servos…").
 - **Tyre slip data:** `Drivetrain::front_axle_state()` (`crates/engine_sim/src/drivetrain.rs`) gives `slip_angle`, `slip_lat`, `slip_long`, `slip_peak`, `v_long`, `in_contact`, load-weighted over the axle.
-- **Suspension travel is tracked per wheel:** `WheelState::suspension_length` in `crates/physics/src/vehicle.rs` (ray-cast strut, clamped to `rest_length ± travel`; springs, dampers and bump stop from `Car::spawn`). It is a **straight strut**: no toe, camber or caster change with travel. The only per-wheel angles are steering and the damage toe (`_apply_wheel_toe`). Mesh vertical motion only follows `suspension_length`.
-- **Not present:** steering axis (caster, kingpin inclination, scrub, trail), camber in the tyre model, any force-feedback code.
+- **Suspension travel is tracked per wheel:** `WheelState::suspension_length` in `crates/physics/src/vehicle.rs` (ray-cast strut, clamped to `rest_length ± travel`; springs, dampers and bump stop from `Car::spawn`). The strut itself is still a straight ray; toe, camber and caster now change with travel through `crates/engine_sim/src/geometry.rs` (`wheel_frame`).
+- **Not present:** any force-feedback code. `Car::rack` already gives the tyre torque about the steering axis.
 
 ## Stages
 
@@ -46,12 +46,11 @@ Let a player drive with a racing wheel and pedals, and feel the car through the 
 - Signal: self-aligning torque ≈ front lateral force × (pneumatic trail that collapses past `slip_peak` + mechanical trail once stage 4 exists), plus speed-scaled centring, damping, clipping. Road texture and kerb/gravel buzz synthesised at the FFB rate from surface type and speed; impacts from the damage model. Gain, strength and per-effect sliders in Settings.
 - FFB safety: ramp up on start, zero torque on pause, menus, load screens and on device loss.
 
-### 4. Suspension geometry (optional but recommended)
-Order of work, smallest first:
-1. **Static steering axis per car**: caster, kingpin inclination, scrub radius, mechanical trail (new authored per-car data). Wheel mesh turns about this axis instead of on the spot. Rack torque = tyre forces about the axis.
-2. **Camber in the tyre model** (the tyre model has slip but no camber input), with static camber per car.
-3. **Geometry vs travel**: a few curves per car giving toe, camber and caster for any `suspension_length`. Bump steer, camber gain, braking-dive caster change. The mesh pose then comes from the same curves.
-4. Wishbone pivot-point modelling only if curves prove too coarse.
+### 4. Suspension geometry: what is left
+The steering axis, camber in the tyre model and geometry-vs-travel curves have landed (`features/suspension-geometry.md`, report in `features/suspension-geometry/report.md`). Left:
+- Per-car authored numbers (all ten cars share placeholders).
+- A suspension lab page, an H-overlay readout of `Car::rack`, camber on yard/ghost/remote cars.
+- Wishbone pivot-point modelling only if the curves prove too coarse.
 
 ## Testing and verification
 

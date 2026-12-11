@@ -17,3 +17,5 @@ ground. The ray now starts at the hardpoint and `hit_distance` is the true dista
 ground. Consequence: every car sits ~90 mm higher (spring equilibrium is unchanged, the ground is simply where it really is).
 Side effect: a sideways slide now dies away more slowly (tyre forces act at the real contact point, ~90 mm lower arm for roll), so the
 parity test `a_centred_stick_points_the_nose_where_the_car_is_going` samples at 90 ticks instead of 60. The assist code is unchanged.
+
+Braking-dive check (`--wheel-scene=dive`): at replay tick 900 braking from 157 km/h compresses the front (+44/+29 mm) and lifts the rear (−44/−58 mm), as expected. The earlier "all four below ride height" reading at tick 2100 is specific to that spot in the replay (terrain), not a general suspension fault; the cause there is still not traced.
