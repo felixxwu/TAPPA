@@ -193,7 +193,8 @@ within `REACH_M`); no shadow. Shop signs use the same path: `world::shop_labels`
 - `after_car`: free roam's `roam_tick`, felled trees to `Felled::knock_down`, impact damage,
   a give-up starts a wreck.
 - `step_weather` (`tick_weather`, `show_weather`: config, tyres, crosswind), `step_road_recovery`
-  (`tick_road_recovery`: stuck / off-road / void timers, `reset_to_road`). `LiveHud::paint`
+  (`tick_road_recovery`: stuck / off-road / void timers, `reset_to_road`; throttle held at a standstill
+  counts as stuck, but not with the brake also held, which is a burnout). `LiveHud::paint`
   shows `chrome::off_road_text` once `systems.off_road_s` passes `off_road_warning_after_s`.
 - `Game::respawn_at_spawn` puts the car on the bake's spawn pose (`level::Bake::spawn_pose`:
   the first spawn node, facing the second).

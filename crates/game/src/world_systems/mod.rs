@@ -28,7 +28,7 @@ pub struct WorldSystems {
     fade: f32,
     pub wrecked: bool,
     pub wrecked_s: f64,
-    stuck_s: f64,
+    pub(crate) stuck_s: f64,
     pub off_road_s: f64,
     gave_up_seen: u32,
     impact_seen: f64,

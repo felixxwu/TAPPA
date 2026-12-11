@@ -113,6 +113,29 @@ fn accelerate_moves_car_forward() {
 }
 
 #[test]
+fn holding_brake_with_accelerate_still_drives_the_wheels() {
+    let mut sim = sim!(baseline_car(), |c: &mut Value| c["brake_torque"] = json!(1.0));
+    let (start, nose) = (sim.pos(), sim.nose());
+    sim.run(&input(&[FWD_PEDAL, BRAKE]), 90);
+    assert!((sim.pos() - start).dot(nose) > 1.0, "throttle is not cancelled by a brake too weak to hold the engine");
+}
+
+#[test]
+fn the_low_speed_grip_boost_is_off_during_a_burnout() {
+    let spin = |boost: f64| {
+        let mut sim = Sim::new(&baseline_car(), |c| {
+            c["low_speed_grip_boost_max"] = json!(boost);
+            c["low_speed_grip_boost_rev_start"] = json!(0.0);
+            c["brake_torque"] = json!(1.0);
+        })?;
+        sim.run(&input(&[FWD_PEDAL, BRAKE]), 60);
+        Some(sim.car.drivetrain.rear_omega)
+    };
+    let (Some(none), Some(big)) = (spin(1.0), spin(5.0)) else { return };
+    assert_eq!(none, big);
+}
+
+#[test]
 fn locked_car_ignores_accelerate() {
     let mut sim = sim!(baseline_car());
     sim.car.controls_locked = true;

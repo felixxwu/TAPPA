@@ -23,8 +23,9 @@ tree felling, impact damage, regen, thermal, then the suspension sync). `physics
    after the solver a head-on hit's velocity is near zero).
 2. **Pedals** (`resolve_drive_inputs`). With the automatic gearbox (`auto_gearbox`, always on in
    the game) `Engine::select_forward` / `select_reverse` pick a gear near a standstill, braking
-   while moving the other way, and `update_auto` shifts. Below 2 m/s with no pedal the brakes go
-   on. A manual box (`engine.auto = false`) shifts on its own keys.
+   while moving the other way, and `update_auto` shifts. Throttle and brake held together drive
+   forward with the brake on, so a car whose engine beats its rear brakes does a burnout (the
+   parking hold stays off while there is drive). Below 2 m/s with no pedal the brakes go on. A manual box (`engine.auto = false`) shifts on its own keys.
 3. **Parking hold** (below).
 4. Damage feeds the engine: `misfire_level` and the rev cap ([damage.md](damage.md)).
 5. **Tyres:** `Drivetrain::step` with each wheel's contact, steered heading and camber lean (from

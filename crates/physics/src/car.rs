@@ -521,9 +521,7 @@ impl Car {
 
     fn resolve_drive_inputs(&mut self, input: &CarInput, speed: f64) -> DriveInputs {
         let live = !self.controls_locked;
-        let throttle = if live { input.axis(CarInput::BRAKE_REVERSE, CarInput::ACCELERATE) } else { 0.0 };
-        let fwd_pedal = throttle.max(0.0);
-        let rev_pedal = (-throttle).max(0.0);
+        let (fwd_pedal, rev_pedal) = if live { (input.strength(CarInput::ACCELERATE) as f64, input.strength(CarInput::BRAKE_REVERSE) as f64) } else { (0.0, 0.0) };
         let lv = self.vehicle.linear_velocity;
         let nose = -self.vehicle.transform.basis.column(2);
         let forward_speed = lv.dot(nose) as f64;
@@ -532,7 +530,14 @@ impl Car {
         let engine = &mut self.drivetrain.engine;
         let (mut drive, mut brake_input, mut brake_hold) = (0.0f64, 0.0f64, false);
         if engine.auto {
-            if rev_pedal > 0.0 && moving_forward {
+            if fwd_pedal > 0.0 && rev_pedal > 0.0 {
+                if engine.select_forward(rear_omega) {
+                    drive = fwd_pedal;
+                    brake_input = rev_pedal;
+                } else {
+                    brake_input = 1.0;
+                }
+            } else if rev_pedal > 0.0 && moving_forward {
                 brake_input = 1.0;
             } else if rev_pedal > 0.0 {
                 if engine.select_reverse(rear_omega) {
@@ -566,7 +571,7 @@ impl Car {
         }
         self.brake_lamp = if brake_hold { 0.0 } else { brake_input };
         let handbrake = self.controls_locked || self.handbrake_locked || input.pressed(CarInput::HANDBRAKE);
-        let pinned = brake_input >= 1.0;
+        let pinned = brake_input >= 1.0 && drive < 0.01;
         DriveInputs { drive, brake_input, handbrake, declutch: handbrake, pinned }
     }
 

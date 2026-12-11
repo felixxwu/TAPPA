@@ -237,7 +237,8 @@ impl Game {
             return;
         }
         let locked = self.car.controls_locked || self.car.handbrake_locked;
-        self.tick_road_recovery(input.0[0] > 0.5 && !locked);
+        let burnout = input.0[1] > 0.0;
+        self.tick_road_recovery(input.0[0] > 0.5 && !burnout && !locked);
     }
 }
 
@@ -259,4 +260,35 @@ pub const STEER_ASSIST_KEY: &str = "steer_assist";
 
 pub fn steer_assist_on(g: &Game) -> bool {
     g.profile.get_setting(STEER_ASSIST_KEY).and_then(serde_json::Value::as_bool).unwrap_or(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Game, TickInput};
+    use physics::car::Car;
+    use physics::testing::{baseline_car, synthetic_setup};
+    use physics::world::GameWorld;
+    use physics::Shape;
+
+    fn stuck_after(throttle: f32, brake: f32, handbrake: f32) -> f64 {
+        let setup = synthetic_setup(&baseline_car(), &physics::testing::template());
+        let mut gw = GameWorld::new();
+        gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
+        let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
+        let mut game = Game::new(gw, car);
+        for _ in 0..150 {
+            game.tick(&TickInput::default());
+        }
+        let held = TickInput::pack(&[throttle, brake, 0.0, 0.0, handbrake, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+        for _ in 0..30 {
+            game.tick(&held);
+        }
+        game.systems.stuck_s
+    }
+
+    #[test]
+    fn throttle_held_at_a_standstill_counts_toward_the_road_reset_but_a_burnout_does_not() {
+        assert!(stuck_after(1.0, 0.0, 1.0) > 0.0);
+        assert_eq!(stuck_after(1.0, 1.0, 0.0), 0.0);
+    }
 }

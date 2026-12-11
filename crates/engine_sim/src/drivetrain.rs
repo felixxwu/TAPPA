@@ -236,6 +236,7 @@ pub struct Drivetrain {
     weather_mu_id: String,
     weather_mu_global: f64,
     braking: bool,
+    burnout: bool,
 }
 
 impl Drivetrain {
@@ -255,6 +256,7 @@ impl Drivetrain {
             weather_mu_id: String::new(),
             weather_mu_global: 1.0,
             braking: false,
+            burnout: false,
         }
     }
 
@@ -343,6 +345,7 @@ impl Drivetrain {
         let h = delta / SPIN_SUBSTEPS as f64;
         let total_brake = ctl.brake * self.cfg.brake_torque * 2.0;
         self.braking = ctl.brake > 0.0;
+        self.burnout = self.braking && ctl.throttle > 0.0;
         let front_brake = total_brake * self.cfg.brake_bias;
         let rear_brake_foot = total_brake * (1.0 - self.cfg.brake_bias);
         let rear_brake_hb = if ctl.handbrake { self.cfg.handbrake_torque } else { 0.0 };
@@ -603,7 +606,8 @@ impl Drivetrain {
         }
         let rev = self.engine.omega / self.engine.redline_omega();
         let camber_grip = if camber { (1.0 - cfg.camber.grip_loss * c.lean * c.lean).max(0.0) } else { 1.0 };
-        let mu = c.mu * camber_grip * low_speed_grip_boost(cfg.low_speed_grip_boost_kmh, cfg.low_speed_grip_boost_max, ch.linear_velocity.length() as f64, rev, cfg.low_speed_grip_boost_rev_start);
+        let boost = if self.burnout { 1.0 } else { low_speed_grip_boost(cfg.low_speed_grip_boost_kmh, cfg.low_speed_grip_boost_max, ch.linear_velocity.length() as f64, rev, cfg.low_speed_grip_boost_rev_start) };
+        let mu = c.mu * camber_grip * boost;
         let scale = |v: f32| v / s as f32 * mu as f32 * c.n_force as f32 * grip_curve(c.slip_peak, c.slide_ratio, s) as f32;
         let (fx, fy) = (scale(sx), scale(sy));
         let mut f_long = fx as f64 / er;

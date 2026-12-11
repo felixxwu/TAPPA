@@ -72,7 +72,8 @@ contact first: an airborne wheel reads 0 everywhere instead of its last loaded t
   camber grip loss and the low-speed boost.
 - **Low-speed grip boost** (`tire::low_speed_grip_boost`): up to `low_speed_grip_boost_max` at a
   standstill, fading to none at `low_speed_grip_boost_kmh`, and scaled by engine revs: none at or
-  below `low_speed_grip_boost_rev_start` (share of redline), all of it at the redline.
+  below `low_speed_grip_boost_rev_start` (share of redline), all of it at the redline. Off
+  during a burnout (throttle and brake held together), so the driven wheels can break loose.
 - While the brake is pressed, longitudinal force that opposes the wheel's travel is scaled by
   `brake_grip_mult` (the Brakes upgrade raises it).
 - **Caps for stability:** the longitudinal force is capped at what stops the slip in one substep;
