@@ -15,3 +15,12 @@ fn the_world_stream_repeats_for_a_seed_and_differs_by_seed_and_name() {
     let mut other = make_stream(42, "level", 0);
     assert_ne!(draws(42, 0), (0..8).map(|_| other.randi()).collect::<Vec<_>>());
 }
+
+#[test]
+fn hash01_is_in_the_unit_interval_and_repeats() {
+    for i in -50..50 {
+        let h = gdcompat::streams::hash01(i, i * 7, 1234, 3);
+        assert!((0.0..1.0).contains(&h));
+        assert_eq!(h, gdcompat::streams::hash01(i, i * 7, 1234, 3));
+    }
+}

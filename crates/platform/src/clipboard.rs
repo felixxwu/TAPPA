@@ -10,7 +10,6 @@ pub fn get_text() -> Option<String> {
     arboard::Clipboard::new().ok()?.get_text().ok()
 }
 
-// Web reads are async and permission-gated: `get_text` starts one and `take_pasted` returns its result on a later frame.
 #[cfg(target_arch = "wasm32")]
 pub fn set_text(text: &str) -> bool {
     use wasm_bindgen::JsValue;
@@ -32,7 +31,6 @@ thread_local! {
     static PASTED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Always `None` on web; call it from a key press and collect the text with `take_pasted`.
 #[cfg(target_arch = "wasm32")]
 pub fn get_text() -> Option<String> {
     use wasm_bindgen::JsCast;
@@ -46,7 +44,6 @@ pub fn get_text() -> Option<String> {
     None
 }
 
-/// Text a web `get_text` read has delivered since the last call; always `None` off the web.
 pub fn take_pasted() -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     return PASTED.with(|p| p.borrow_mut().take());
@@ -81,7 +78,6 @@ pub fn get_text() -> Option<String> {
     .filter(|t| !t.is_empty())
 }
 
-/// Runs `f` with the JNI env, the activity and its `ClipboardManager`; a Java exception becomes `None`.
 #[cfg(target_os = "android")]
 fn android<T>(f: impl FnOnce(&mut jni::JNIEnv, &jni::objects::JObject, &jni::objects::JObject) -> jni::errors::Result<T>) -> Option<T> {
     use jni::objects::JObject;

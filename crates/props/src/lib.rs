@@ -17,23 +17,29 @@ const NET_CELL_M: f32 = 40.0;
 const NET_DRAW_M: f32 = 60.0;
 const POST_COL: [f32; 3] = [0.42, 0.36, 0.28];
 const NET_COL: [f32; 3] = [0.36, 0.37, 0.36];
-// The big leafy bush's leaf size and its colours darkened 30%.
 const HEDGE_BASE: [f32; 3] = [0.294, 0.368, 0.197];
 const HEDGE_TIP: [f32; 3] = [0.379, 0.456, 0.253];
 const HEDGE_LEAVES_PER_M: f32 = 4.0;
 const HEDGE_COARSE_STEP: f32 = 4.0;
-// The far hedge loses its bulges and the far fence its posts.
 const FENCE_COARSE_ERROR_M: f32 = 0.35;
-/// A log's (sides, segments, error in metres), full detail first. The error is the flat side's sag plus the lost bow.
-pub const LOG_DETAIL: [(usize, usize, f32); 3] = [(12, 8, 0.0), (8, 2, 0.03), (4, 1, 0.11)];
+#[derive(Clone, Copy, Debug)]
+pub struct LogDetail {
+    pub sides: usize,
+    pub segments: usize,
+    pub error_m: f32,
+}
+
+pub const LOG_DETAIL: [LogDetail; 3] = [
+    LogDetail { sides: 12, segments: 8, error_m: 0.0 },
+    LogDetail { sides: 8, segments: 2, error_m: 0.03 },
+    LogDetail { sides: 4, segments: 1, error_m: 0.11 },
+];
 const BARK: [f32; 3] = [0.42, 0.36, 0.30];
 const SAPWOOD: [f32; 3] = [0.86, 0.62, 0.40];
 const HEARTWOOD: [f32; 3] = [0.78, 0.50, 0.30];
 pub const LOG_BASE_DARK: f32 = 0.4;
 pub const LOG_BASE_HEIGHT_M: f32 = 0.8;
 
-
-/// How a mesh is shaded: which texture, whether vertex colours are sRGB, and the bark pattern for logs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Surface {
     Leaf,
@@ -43,8 +49,6 @@ pub enum Surface {
     Crowd,
 }
 
-
-/// `extra` is (1 on a cut log end, log radius, height above the pile's ground) on logs, and (leaves per metre, height above ground, 0) on hedges.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub struct PropVertex {
@@ -58,16 +62,13 @@ pub fn vertex(p: Vec3, uv: [f32; 2], c: [f32; 3]) -> PropVertex {
     PropVertex { pos: p.to_array(), uv, color: [c[0], c[1], c[2], 1.0], extra: [0.0; 3] }
 }
 
-/// A merged static mesh with its bounding sphere and the distance past which it is not drawn.
 pub struct PropMesh {
     pub surface: Surface,
     pub vertices: Vec<PropVertex>,
     pub center: [f32; 3],
     pub radius: f32,
     pub range_end: f32,
-    /// Index into `PropsSource::atlases` when the mesh is lit and textured from one (`car::stock_model`); the vertex `extra` is then its normal.
     pub atlas: Option<usize>,
-    /// Lower-detail stand-ins, finest first: (largest error against `vertices` in metres, triangles).
     pub lods: Vec<(f32, Vec<PropVertex>)>,
 }
 
@@ -82,7 +83,6 @@ impl PropMesh {
         PropMesh { surface, vertices, center: center.to_array(), radius, range_end, atlas: None, lods: Vec::new() }
     }
 }
-
 
 pub fn hash(x: f64, z: f64) -> f32 {
     let v = (x * 12.9898 + z * 78.233).sin() * 43758.5453;
@@ -262,7 +262,6 @@ fn hedge_vertex((p, _, up): (Vec3, [f32; 3], f32), col: [f32; 3], uv: [f32; 2]) 
     PropVertex { extra: [HEDGE_LEAVES_PER_M, up, 0.0], ..vertex(p, uv, col) }
 }
 
-/// The level's `fences` ({kind, pts} as (x, z) lists), standing on `height` and leaving out spans for which `clear` says a road is near. Solid parts are merged per 250 m, netting per 40 m.
 pub fn fences(lines: &[(bool, Vec<[f32; 2]>)], height: &dyn Fn(f32, f32) -> f32, clear: &dyn Fn(f32, f32) -> bool, draw_m: f32) -> Vec<PropMesh> {
     let build = |coarse| {
         let mut f = Fences { height, clear, solid: Cells::new(), nets: Cells::new(), coarse };
@@ -293,7 +292,6 @@ fn lay(f: &mut Fences, lines: &[(bool, Vec<[f32; 2]>)]) {
     }
 }
 
-/// Whether a span is clear of the road, from `Roads::nearest`: farther from the road centre than its half width plus a margin.
 pub fn clear_of_road(distance: f32, half_width: f32) -> bool {
     distance > half_width + ROAD_CLEAR_M
 }
@@ -391,8 +389,7 @@ fn add_log(out: &mut Vec<PropVertex>, rng: &mut Rng, l: &Log, (sides, segments):
     }
 }
 
-/// One roadside pile as LogPile.build (seed, style 0 stack or 1 tapered, rows, logs in the bottom row, sections), in the pile's own space: origin on the ground at its centre, logs along z. `place` is a 3x4 row-major transform into the world.
-pub fn log_pile(seed: i64, tapered: bool, rows: i32, base: i32, length: f32, r: f32, sections: i32, place: &[[f32; 4]; 3], detail: usize) -> Vec<PropVertex> {
+pub fn log_pile(seed: i64, tapered: bool, rows: i32, base: i32, length: f32, r: f32, sections: i32, place_3x4_rows: &[[f32; 4]; 3], detail: usize) -> Vec<PropVertex> {
     let mut rng = Rng::new(seed as u64);
     let mut logs = Vec::new();
     let width = base as f32 * r * 2.05 + 0.3;
@@ -401,16 +398,15 @@ pub fn log_pile(seed: i64, tapered: bool, rows: i32, base: i32, length: f32, r: 
     }
     let mut out = Vec::new();
     for l in &logs {
-        add_log(&mut out, &mut rng, l, (LOG_DETAIL[detail].0, LOG_DETAIL[detail].1));
+        add_log(&mut out, &mut rng, l, (LOG_DETAIL[detail].sides, LOG_DETAIL[detail].segments));
     }
     for v in &mut out {
         let p = [v.pos[0], v.pos[1], v.pos[2], 1.0];
-        v.pos = place.map(|row| row.iter().zip(p).map(|(a, b)| a * b).sum());
+        v.pos = place_3x4_rows.map(|row| row.iter().zip(p).map(|(a, b)| a * b).sum());
     }
     out
 }
 
-/// The leaf noise the fence posts are drawn with, as LevelFences._leaf_texture.
 pub fn leaf_pixels() -> Vec<u8> {
     let mut px = Vec::new();
     for y in 0..32 {
@@ -423,7 +419,6 @@ pub fn leaf_pixels() -> Vec<u8> {
     px
 }
 
-/// One mesh cell of stock netting: a wire down the left edge and eight across, closer together near the ground.
 pub fn net_pixels() -> Vec<u8> {
     let mut px = vec![255u8; 16 * 128 * 4];
     for y in 0..128 {

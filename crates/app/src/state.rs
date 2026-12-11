@@ -1,5 +1,4 @@
 //! Look-only game state: what one frame shows, saved as JSON (F9) and drawn again natively (`--state=`) or on web (`?state=`).
-//! The level is not saved; ground, trees and scenery are rebuilt around the car.
 
 use crate::game_loop::{self, GameFiles};
 use crate::viewer::{self, Paths, World};
@@ -23,16 +22,13 @@ fn floats<const N: usize>(v: &Value) -> Result<[f32; N], String> {
     list.try_into().map_err(|_| format!("state: expected {N} numbers, got {v}"))
 }
 
-/// The parts of a loaded state the world draws in place of what the game holds.
 pub struct Frozen {
-    /// Hub, steer, spin and lean (camber) per wheel.
     pub wheels: Vec<([f32; 3], f32, f32, f32)>,
     pub crowd: Vec<Vec<f32>>,
     pub yard_hidden: Vec<bool>,
     pub seconds: f32,
 }
 
-/// Puts `game` and `world` into the saved state; draw it afterwards without ticking.
 pub fn apply(world: &mut World, game: &mut Game, state: &Value) -> Result<(), String> {
     let pose = xf_from_list(&floats(&state["car_pose"])?);
     let camera: [f32; 15] = floats(&state["camera"])?;
@@ -40,7 +36,6 @@ pub fn apply(world: &mut World, game: &mut Game, state: &Value) -> Result<(), St
     game.pose_feed = false;
     let facing = pose.basis.column(2);
     game.place_car_at(pose.origin.x as f64, pose.origin.z as f64, facing.x.atan2(facing.z));
-    // Lets grass, trees and spectators build up around the car.
     for _ in 0..180 {
         game.tick(&game::TickInput::default());
     }
@@ -60,7 +55,6 @@ pub fn apply(world: &mut World, game: &mut Game, state: &Value) -> Result<(), St
 
     let mut wheels = Vec::new();
     for w in state["wheels"].as_array().into_iter().flatten() {
-        // Older state files hold five numbers per wheel (no camber): the sixth reads as 0.
         let (x, y, z, steer, spin, lean) = match floats::<6>(w) {
             Ok([x, y, z, steer, spin, lean]) => (x, y, z, steer, spin, lean),
             Err(_) => {
@@ -77,7 +71,6 @@ pub fn apply(world: &mut World, game: &mut Game, state: &Value) -> Result<(), St
     Ok(())
 }
 
-/// Loads the car and game a state file asks for and applies it.
 pub async fn load(gpu: &Gpu, paths: &Paths, files: &GameFiles, path: &str, size: (u32, u32)) -> Result<(World, Game), String> {
     let bytes = platform::load(path).await?;
     let state: Value = serde_json::from_slice(&bytes).map_err(|e| format!("{path}: {e}"))?;

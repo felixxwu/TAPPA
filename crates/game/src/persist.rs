@@ -13,12 +13,9 @@ const CARS: &str = "level_cars";
 const CAR: &str = "level_car";
 const POSE: &str = "level_pose";
 const RALLY: &str = "level_rally";
-/// Keys earlier versions wrote; a wipe still clears them out of old saves.
-/// Old saves' keys nothing reads now; a new game still clears them (`level_map_seen` was the minimap's discovery fog).
 const RETIRED: [&str; 4] = ["level_parts", "level_deliveries_done", "level_delivery", "level_map_seen"];
 const POSE_EVERY_S: f64 = 5.0;
 
-/// The progress the game holds in memory, in the shape Godot keeps it under `settings`.
 type Progress = (i64, Vec<Value>, Value);
 
 pub struct Persist {
@@ -28,9 +25,7 @@ pub struct Persist {
     written: Progress,
     seen_replacements: u64,
     pose_at: f64,
-    /// Set by `new_game`; the shell takes it to clear its own state (open conversation).
     pub wiped: bool,
-    /// Set once a wipe is fully done (cloud answered, any failure notice dismissed); the app then restarts the game like a fresh launch.
     pub reboot: bool,
     booted: bool,
 }
@@ -39,7 +34,6 @@ fn driven_id(g: &Game) -> String {
     g.config.get("level_car_id").and_then(config::Value::as_str).unwrap_or("").to_string()
 }
 
-/// A player who owns no car starts with the default one.
 fn give_starter_car(g: &mut Game) {
     let id = driven_id(g);
     if g.profile.cars.is_empty() && !id.is_empty() {
@@ -47,7 +41,6 @@ fn give_starter_car(g: &mut Game) {
     }
 }
 
-/// The car being driven in the shape of Godot's `level_car`: its owned entry, else just its model id; `Null` when the game has no car id.
 fn car_value(g: &Game) -> Value {
     let id = driven_id(g);
     if id.is_empty() {
@@ -70,7 +63,6 @@ fn pose_value(g: &Game) -> Value {
     json!({"level": level, "x": o.x, "z": o.z, "yaw": z.x.atan2(z.z)})
 }
 
-/// The saved spot (x, z, yaw) if it was saved on this level and is finite; anything else is no pose.
 fn saved_pose(v: Option<&Value>, level: &str) -> Option<(f64, f64, f32)> {
     let v = v?.as_object()?;
     if v.get("level")?.as_str()? != level {
@@ -86,7 +78,6 @@ impl Persist {
         Persist { store, cloud, events: Vec::new(), written: (0, Vec::new(), Value::Null), seen_replacements: 0, pose_at: 0.0, wiped: false, reboot: false, booted: false }
     }
 
-    /// Call once the level is loaded: reads the save, applies the stored progress, restores the cloud session and finishes a sign-in whose code came in on the page URL.
     pub fn start(&mut self, game: &mut Game, page_query: &str) {
         game.profile.load_or_new(&*self.store);
         self.seen_replacements = game.profile.replacements;
@@ -97,19 +88,16 @@ impl Persist {
         }
     }
 
-    /// The model id of the car saved last time, for choosing which car to build before the game exists.
     pub fn saved_car(&self) -> Option<String> {
         let mut p = crate::profile::Profile::default();
         p.load_or_new(&*self.store);
         p.get_setting(CAR)?.get("model_id")?.as_str().map(String::from)
     }
 
-    /// The car a play session starts in: the saved one if the catalogue still has it, else the new-player default (`level_car_id`), never the replay's.
     pub fn starting_car(&self, known: impl Fn(&str) -> bool, default: &str) -> Option<String> {
         self.saved_car().filter(|id| known(id)).or_else(|| Some(default.to_string()).filter(|d| known(d)))
     }
 
-    /// Puts the car where it was parked last time, if that was on this level; otherwise at the new-player spawn.
     pub fn place_saved(&self, game: &mut Game) {
         let level = game.config.get("level_path").and_then(config::Value::as_str).unwrap_or("").to_string();
         if let Some((x, z, yaw)) = saved_pose(game.profile.get_setting(POSE), &level) {
@@ -119,7 +107,6 @@ impl Persist {
         }
     }
 
-    /// Call every frame with the wall clock in seconds.
     pub fn frame(&mut self, game: &mut Game, now: f64) {
         if progress(game) != self.written {
             self.record(game, now);
@@ -144,14 +131,12 @@ impl Persist {
         }
     }
 
-    /// The window is closing, hidden or paused: write everything now and let the cloud try a last upload.
     pub fn flush(&mut self, game: &mut Game, now: f64) {
         self.record(game, now);
         self.record_pose(game, now);
         game.profile.flush_and_sync(&*self.store);
     }
 
-    /// Starts a new game (`LevelView.forget_progress` + `Save.reset_new_game`): forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (the default car at the spawn), then uploads the empty save over the cloud copy.
     pub fn new_game(&mut self, game: &mut Game) -> crate::cloud::net::Op<crate::cloud::Out> {
         for k in RETIRED.into_iter().chain([MONEY, CARS, CAR, POSE, RALLY, STATS_KEY, XP_KEY, GARAGE_KEY]) {
             game.profile.erase_setting(k, 0.0);
@@ -174,7 +159,6 @@ impl Persist {
         self.cloud.publish_local_wipe()
     }
 
-    /// An emailed sign-in link opened the app.
     pub fn open_link(&mut self, url: &str) {
         self.cloud.open_link(url);
     }

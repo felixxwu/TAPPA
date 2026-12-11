@@ -4,7 +4,6 @@ pub const RWD: u8 = 0;
 pub const AWD: u8 = 1;
 pub const FWD: u8 = 2;
 
-/// An infinite flat floor at height `y`, the `test_track.tscn` fixture reduced to what a test reads.
 #[derive(Clone, Copy, Debug)]
 pub struct FlatGround {
     pub y: f32,
@@ -27,7 +26,6 @@ impl Default for FlatGround {
     }
 }
 
-/// The per-car fields the fixture roster authors; tests copy one and override what they exercise.
 #[derive(Clone, Debug)]
 pub struct CarConfig {
     pub id: &'static str,
@@ -51,14 +49,12 @@ pub struct CarConfig {
 }
 
 impl CarConfig {
-    /// Wheel hardpoints (x, z) in the order FL, FR, RL, RR, with the origin on the body centre.
     pub fn wheel_hardpoints(&self) -> [[f32; 2]; 4] {
         let (hx, hz) = (self.track * 0.5, self.wheelbase * 0.5);
         [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]
     }
 }
 
-/// The four fixture cars from `CarFixtures.cars()`: light RWD, FWD hatch, heavy RWD coupe, AWD.
 pub fn fixture_cars() -> [CarConfig; 4] {
     let base = CarConfig {
         id: "fx_light_rwd", max_hp: 800.0, mass: 1050.0, weight_front: 0.50, engine_pos: 0.85, tire_compound: 1.0,
@@ -89,14 +85,11 @@ pub fn fixture_cars() -> [CarConfig; 4] {
     ]
 }
 
-/// The baseline car `sim_test.gd` settles on the flat track.
 pub fn baseline_car() -> CarConfig {
     let [car, ..] = fixture_cars();
     car
 }
 
-/// A whole car setup to start synthetic cars from: the default config on the catalogue's first car, whose own numbers `synthetic_setup`
-/// replaces. Its suspension geometry, tyre trail and camber loss, and dampers are neutral, so a test that needs them sets its own.
 pub fn template() -> serde_json::Value {
     let authored = config::Config::defaults();
     let mut s = config::Catalogue::authored().apply_car(&mut authored.clone(), &authored, 0);
@@ -111,7 +104,6 @@ pub fn template() -> serde_json::Value {
     s.to_json()
 }
 
-/// A car setup for a synthetic car: body, hull and wheel geometry come from `car`, every other tunable from `template`, so tests never name a catalogue car.
 pub fn synthetic_setup(car: &CarConfig, template: &serde_json::Value) -> serde_json::Value {
     use serde_json::json;
     let mut s = template.clone();

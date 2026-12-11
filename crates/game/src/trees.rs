@@ -2,10 +2,8 @@
 use gdcompat::{Basis, Transform3D, Vec3};
 use std::collections::HashMap;
 
-/// Tilt a felled tree settles at: just past flat, so it reads as lying down.
 pub const FLAT_ANGLE: f32 = (std::f64::consts::PI * 0.55) as f32;
 
-/// Eased tilt `elapsed` seconds into a fall of `duration`: quick topple, gentle settle, never past `FLAT_ANGLE`.
 pub fn fall_angle(elapsed: f64, duration: f64) -> f32 {
     if duration <= 0.0 {
         return FLAT_ANGLE;
@@ -15,7 +13,6 @@ pub fn fall_angle(elapsed: f64, duration: f64) -> f32 {
     (eased * std::f64::consts::PI * 0.55) as f32
 }
 
-/// Level axis to topple about so the tree falls along `dir`.
 pub fn topple_axis(dir: Vec3) -> Vec3 {
     let axis = Vec3::UP.cross(dir);
     if axis.length() < 0.0001 {
@@ -44,7 +41,6 @@ impl Felled {
         self.pose.contains_key(&id)
     }
 
-    /// Changes whenever any felled tree's pose does, so a renderer knows when to redraw them.
     pub fn rev(&self) -> u32 {
         self.rev
     }
@@ -53,7 +49,6 @@ impl Felled {
         self.pose.len()
     }
 
-    /// Starts a tree's fall from its standing pose; a tree already down is left alone. Returns whether it was newly felled.
     pub fn knock_down(&mut self, id: u32, standing: Transform3D, dir: Vec3, duration: f64) -> bool {
         if self.pose.contains_key(&id) {
             return false;
@@ -80,7 +75,6 @@ impl Felled {
         self.pose.iter().map(|(id, t)| (*id, t))
     }
 
-    /// Replaces every felled tree with these, already at rest.
     pub fn restore(&mut self, poses: Vec<(u32, Transform3D)>) {
         self.pose = poses.into_iter().collect();
         self.falling.clear();
@@ -154,8 +148,6 @@ mod tests {
     }
 }
 
-/// Each tree species and its snowy version, by sheet name. The snow weather draws every tree as its snowy version, and any
-/// other weather draws a snowy tree placed in the level as its plain one; the level's own trees never change.
 pub const SNOW_TREES: [(&str, &str); 6] = [
     ("sitka_spruce", "snow_laden_spruce"),
     ("young_spruce", "snowy_young_spruce"),
@@ -164,11 +156,8 @@ pub const SNOW_TREES: [(&str, &str); 6] = [
     ("rowan", "rowan_snowy"),
     ("scrub", "scrub_snowy"),
 ];
-/// Snowy species with no plain version of their own, and the plain one they are drawn as.
 const SNOW_ONLY: [(&str, &str); 1] = [("dusted_spruce", "sitka_spruce")];
 
-/// Tree kind `kind` (a sheet path such as `levels/trees/birch.png`) as drawn with the snow weather on or off: the same
-/// path with the species swapped, or `kind` itself when it has no other version.
 pub fn snow_kind(kind: &str, snow: bool) -> String {
     let (dir, file) = kind.rsplit_once('/').map_or(("", kind), |(d, f)| (d, f));
     let (name, ext) = file.rsplit_once('.').unwrap_or((file, ""));

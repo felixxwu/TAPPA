@@ -1,6 +1,4 @@
-//! Engine audio sample generator and its publish/render latch, ported from `engine_audio_synth.gd` and `engine_audio_feed.gd`.
-//!
-//! Floats are `f64` like GDScript's; the tables and the output buffer are `f32` like Godot's packed arrays.
+//! The engine sound generator: turns the engine state into samples, one call per audio block.
 
 pub mod mix;
 
@@ -72,7 +70,6 @@ fn db_to_linear(db: f64) -> f64 {
     libm::exp(db * 0.115_129_254_649_702_28)
 }
 
-/// The fields of `GameConfig` that `EngineAudioSynth._init` reads.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SynthConfig {
     pub engine_cylinders: i64,
@@ -143,7 +140,6 @@ impl Default for SynthConfig {
 }
 
 impl SynthConfig {
-    /// `GameConfig.engine_firing_phases()`.
     pub fn firing_phases(&self) -> Vec<f64> {
         if self.engine_firing_angles.is_empty() {
             let n = self.engine_cylinders.max(1);
@@ -153,8 +149,6 @@ impl SynthConfig {
     }
 }
 
-/// Everything one `fill` call reads besides the frame count. The three one-shot cues (`bov`,
-/// `nitrous_trigger`, `nitrous_empty`) are edges: set for one call, then clear.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Inputs {
     pub rpm: f64,
@@ -172,13 +166,12 @@ pub struct Inputs {
     pub wheel_speed: f64,
 }
 
-/// Volume in dB (<= 0) for a car `dist_sq` m squared from the camera: 1/d law beyond `ref_dist`, floored at `floor_db`.
-pub fn attenuation_db(dist_sq: f64, ref_dist: f64, floor_db: f64) -> f64 {
-    let ref_sq = ref_dist * ref_dist;
-    if dist_sq <= ref_sq {
+pub fn attenuation_db(dist_sq_m2: f64, ref_dist_m: f64, floor_db: f64) -> f64 {
+    let ref_sq = ref_dist_m * ref_dist_m;
+    if dist_sq_m2 <= ref_sq {
         return 0.0;
     }
-    maxf(4.342945 * libm::log(ref_sq / dist_sq), floor_db)
+    maxf(4.342945 * libm::log(ref_sq / dist_sq_m2), floor_db)
 }
 
 pub struct Synth {
@@ -481,7 +474,6 @@ impl Synth {
             let blocked = combined - self.dc_x_prev + DC_BLOCK_R * self.dc_y_prev;
             self.dc_x_prev = combined;
             self.dc_y_prev = blocked;
-            // The gear whine joins after the saturator, at the gain a quiet signal gets from it, so the engine can't distort it.
             let whine = gear * env * self.soft_clip_drive * (PI * 0.5) * self.soft_clip_post_gain;
             sample = clampf((self.soft_clip(blocked) + whine) * self.engine_master_gain, -1.0, 1.0);
             *out = [sample as f32; 2];
@@ -558,7 +550,6 @@ fn voice(phase: f64, load_factor: f64, firing_phases: &[f64], harmonics: usize) 
     out / firing_phases.len().max(1) as f64
 }
 
-/// Hands the latest engine state to the synth. One-shot cues are counted so each fires on exactly one render.
 pub struct Feed {
     pub synth: Synth,
     latest: Inputs,

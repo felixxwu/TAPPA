@@ -5,11 +5,9 @@ use super::run::RunPage;
 use ui::theme::Role;
 use ui::{NodeId, Tree};
 
-/// The letters a room code is made of (no 0/O or 1/I, which read alike).
 pub const ALPHABET: &str = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 pub const LEN: usize = 4;
 
-/// The code's slots; a blank slot is a space in the stored code.
 pub fn slots(code: &str) -> [Option<char>; LEN] {
     let mut out = [None; LEN];
     for (o, c) in out.iter_mut().zip(code.chars()) {
@@ -18,7 +16,6 @@ pub fn slots(code: &str) -> [Option<char>; LEN] {
     out
 }
 
-/// `code` with slot `i` moved one letter along the alphabet; a blank slot starts at the end it is stepped from.
 pub fn step(code: &str, i: usize, forward: bool) -> String {
     let abc: Vec<char> = ALPHABET.chars().collect();
     let mut s = slots(code);
@@ -35,12 +32,10 @@ pub fn step(code: &str, i: usize, forward: bool) -> String {
     s.iter().map(|c| c.unwrap_or(' ')).collect()
 }
 
-/// `code` and the cursor after a typed key: a code letter fills the cursor's slot and moves on, `back` clears the one before.
 pub fn typed(code: &str, cursor: usize, key: &str) -> (String, usize) {
     let mut s = slots(code);
     let mut cursor = cursor.min(LEN - 1);
     if key == "back" {
-        // On a filled last slot, Backspace clears it where it stands.
         if !(cursor == LEN - 1 && s[cursor].is_some()) {
             cursor = cursor.saturating_sub(1);
         }
@@ -52,12 +47,10 @@ pub fn typed(code: &str, cursor: usize, key: &str) -> (String, usize) {
     (s.iter().map(|c| c.unwrap_or(' ')).collect(), cursor)
 }
 
-/// The code once every slot is filled.
 pub fn complete(code: &str) -> Option<String> {
     slots(code).into_iter().collect()
 }
 
-/// The code as shown: blanks as `_`, the cursor's slot in brackets.
 pub fn shown(code: &str, cursor: usize) -> String {
     let s = slots(code);
     let cell = |i: usize, c: Option<char>| {

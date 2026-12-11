@@ -1,5 +1,4 @@
 //! Godot's `hash()` (Variant::hash, 4.6) for the values scripts pass it: int, float, String and Arrays of those.
-//! Callers in scripts/: `ScatterMath.hash01` (array of 4 ints), `level_rallies.gd` and `level_view.gd` (strings).
 
 const MURMUR_SEED: u32 = 0x7F07C65;
 const VARIANT_ARRAY: u32 = 28;
@@ -32,7 +31,6 @@ fn fmix32(mut h: u32) -> u32 {
     h ^ (h >> 16)
 }
 
-/// `hash_one_uint64`: Thomas Wang's 64-bit mix, truncated to 32 bits.
 fn hash_one_u64(v: u64) -> u32 {
     let mut v = (!v).wrapping_add(v << 18);
     v ^= v >> 31;

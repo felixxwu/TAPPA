@@ -62,6 +62,27 @@ still name the old `.gd` files: see "Feature documentation" below.
   tests in `crates/ui/tests` and `crates/game/tests/pages.rs`). Don't ship a menu
   reachable only by pointer.
 
+## Comments (enforced)
+
+- **The only comments allowed in `crates/` are `// SAFETY:` directly above `unsafe` code and
+  a single `//!` line at the top of a module saying what it is for.** No `//`, `///`,
+  `/* */`, `#[doc = ...]` or `reason = "..."`, and no comments in `.wgsl` shaders (the
+  `//#if` / `//#else` / `//#endif` shader directives are code, not comments). This replaces
+  the "comment a non-obvious why" advice in the global style guide for this repo.
+  `crates/config/tests/no_comments.rs` enforces it.
+- Why: agents read comments as instructions, so a comment excusing a hack teaches the next
+  agent to repeat it, and comments go stale with nothing to catch it.
+- Where the knowledge goes instead, in this order (read `features/code-notes/<crate>.md` for a
+  file before changing it, and keep its notes true when you change the code):
+  - **a test** when it is a rule the code must keep (an ordering, an edge case, "never X"),
+    named after the rule;
+  - **a name or a type** when it is what a value means: units in the name (`speed_ms`,
+    `dist_m`), `Option` instead of a -1 sentinel, a newtype or enum instead of a bare number;
+  - **`features/`** for reasons and outside constraints a test can't capture (a browser,
+    Android or hardware quirk, a design tradeoff), citing the file and symbol;
+  - otherwise delete it: it restated the code.
+- Deliberate shortcuts with a known limit (`ponytail:` notes) go in `todo/`, not in the code.
+
 ## Draw calls (web is draw-call bound)
 
 - **Every draw costs main-thread time on web**, and WebGL can only issue them from the
@@ -100,8 +121,8 @@ means adding them in the same piece of work. **Cars are the exception: they need
     `level = round(log2(512 / pixels))`, where `pixels` is the object's on-screen height.
     A 22 m spruce swaps near 34, 69, 138, 276 and 550 m (`features/trees.md`, "Sheet
     swapping by distance").
-- Compute distances from the object's real size and the live FOV where possible. State `e`
-  or the working next to any fixed distance.
+- Compute distances from the object's real size and the live FOV where possible. Put `e` or the
+  working in the constant's name or in `features/` (code has no comments), never leave it implicit.
 - **LODs must not add draw calls** (see above): one draw switches which triangles it covers.
   How each object does it: `features/renderer.md`, "Level of detail".
 

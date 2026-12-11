@@ -8,7 +8,6 @@ fn first_diff(a: &[u8], b: &[u8]) -> Option<usize> {
     a.iter().zip(b).position(|(x, y)| x != y).or_else(|| (a.len() != b.len()).then(|| a.len().min(b.len())))
 }
 
-/// Prints every difference; true when nothing differs.
 pub fn compare(a: &[u8], b: &[u8]) -> Result<bool, String> {
     let ((ha, sa), (hb, sb)) = (container::read(a)?, container::read(b)?);
     let mut same = true;

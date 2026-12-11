@@ -1,6 +1,5 @@
 struct U {
     ray: mat4x4<f32>,
-    // The fog colour, and how far it covers the sky.
     fog: vec4<f32>,
 }
 
@@ -19,7 +18,6 @@ fn vs(@builtin(vertex_index) vi: u32) -> VOut {
     return VOut(vec4<f32>(p, 1.0, 1.0), p);
 }
 
-// Godot's panorama sky: longitude from atan(x, -z), latitude from the angle to straight up.
 @fragment
 fn fs(v: VOut) -> @location(0) vec4<f32> {
     let dir = normalize((u.ray * vec4<f32>(v.ndc, 1.0, 0.0)).xyz);

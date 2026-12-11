@@ -48,7 +48,6 @@ impl Settings {
     }
 }
 
-/// The two `GameConfig` fields the ground colouring reads.
 #[derive(Clone, Copy, Debug)]
 pub struct Tuning {
     pub ao_bush_ground: f64,
@@ -79,7 +78,6 @@ impl Level {
     }
 }
 
-/// One square to build: a near tile, a mid or far chunk, or a horizon block.
 #[derive(Clone, Debug)]
 pub struct Job {
     pub coord: [i64; 2],
@@ -115,13 +113,11 @@ pub struct Terrain {
     cover: Vec<u8>,
     tints: HashMap<i64, Color>,
     bush_ids: HashSet<i64>,
-    /// The whole map is snowy (the snow weather) or not: no part of it is snowy on its own.
     snow: std::sync::atomic::AtomicBool,
     sun: Vec3,
 }
 
 impl Terrain {
-    /// `level` is the parsed level JSON (`LevelData.level`).
     pub fn new(bake: Bake, level: &Value, settings: Settings, tuning: Tuning) -> Terrain {
         let kinds = &level["coverKinds"];
         Terrain {
@@ -158,7 +154,6 @@ impl Terrain {
         }
     }
 
-    /// The (n + 2·halo)² height grid of a job, row-major.
     pub fn heights(&self, job: &Job) -> Vec<f32> {
         let m = job.n + 2 * job.halo;
         let hl = job.halo as i64;
@@ -171,7 +166,6 @@ impl Terrain {
             .collect()
     }
 
-    /// The finished vertex arrays of a job (skirts included); `mask` is the near tile's stitch mask and is ignored for other jobs.
     pub fn build(&self, job: &Job, mask: i64) -> Chunk {
         let heights = self.heights(job);
         let n = job.n;
@@ -220,7 +214,6 @@ impl Terrain {
         self.pack_vertex(a, i, job.origin[0] as f64 + gx as f64 * s, job.origin[1] as f64 + gz as f64 * s, normal);
     }
 
-    /// Sun shading and the cover's tint into the colour, uprightness into alpha, snow and its lift into UV.
     fn pack_vertex(&self, a: &mut Arrays, i: usize, px: f64, pz: f64, normal: Vec3) {
         let grid = self.bake.raw.size as i64;
         let mut light = 0.55 + 0.45 * (normal.dot(self.sun) as f64).max(0.0);
@@ -232,15 +225,15 @@ impl Terrain {
             let w = snow as f32;
             let to_white = |c: f32| c + w * (1.0 - c);
             tint = Color { r: to_white(tint.r), g: to_white(tint.g), b: to_white(tint.b), a: tint.a };
-            let near = self.bake.road_nearest(px, pz);
-            let edge = near[2] as f64 + 0.5;
-            lift = snow * smoothstep(edge, edge + self.tuning.snow_bank_width_m, near[0] as f64);
+            lift = self.bake.road_nearest(px, pz).map_or(snow, |near| {
+                let edge = near.half_width_m as f64 + 0.5;
+                snow * smoothstep(edge, edge + self.tuning.snow_bank_width_m, near.dist_m as f64)
+            });
         }
         a.uvs[i] = [snow as f32, lift as f32];
         a.colors[i] = [(light * tint.r as f64) as f32, (light * tint.g as f64) as f32, (light * tint.b as f64) as f32, normal.y];
     }
 
-    /// 1 everywhere while the map is snowy, else 0. Chunks built before a change keep the old look: the streamer rebuilds them.
     pub fn snow_at(&self, _x: f64, _z: f64) -> f64 {
         f64::from(self.snow())
     }
@@ -249,12 +242,10 @@ impl Terrain {
         self.snow.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// Makes the whole map snowy or not, for the chunks built from now on.
     pub fn set_snow(&self, on: bool) {
         self.snow.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Pulls a near tile's masked edge vertices onto the straight line between the mid grid's samples, fading out over `STITCH_BLEND_M`.
     pub fn stitch(&self, verts: &mut [[f32; 3]], heights: &[f32], n: usize, hl: usize, stride: f64, mask: i64) {
         let m = n + 2 * hl;
         let r = ((self.settings.mid_stride_m / stride).round() as usize).max(1);
@@ -294,7 +285,6 @@ impl Terrain {
         }
     }
 
-    /// The collision samples of near tile `t` from the grid of `level` (`Near`, or `Mid` while no near mesh exists), as `_collide_tile` cuts them.
     pub fn collision_tile(&self, t: [i64; 2], level: Level) -> TileCollision {
         let s = &self.settings;
         let (job, off) = match level {

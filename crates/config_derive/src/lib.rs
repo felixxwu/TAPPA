@@ -1,5 +1,4 @@
 //! `#[derive(Tunables)]`: get and set a struct's named fields by string through `config::Value`.
-//! Written against `proc_macro` alone (no syn): it only needs the struct name and its `name: Type` fields.
 
 use proc_macro::{Delimiter, TokenStream, TokenTree};
 

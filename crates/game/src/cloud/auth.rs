@@ -9,7 +9,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 pub const AUTH_KEY: &str = "auth.json";
-/// Where the multiplayer guest session is kept, apart from the cloud-save account so a guest never syncs a save.
 pub const GUEST_AUTH_KEY: &str = "guest_auth.json";
 pub const REFRESH_MARGIN_SEC: f64 = 300.0;
 pub const RECENT_SIGN_IN_SEC: f64 = 240.0;
@@ -32,7 +31,6 @@ pub struct Auth {
     cfg: Rc<Config>,
     clock: Clock,
     events: Events,
-    /// Counts sign-outs so the manager can reset sync after one, whoever caused it.
     pub sign_outs: Cell<u64>,
     key: &'static str,
 }
@@ -41,7 +39,6 @@ pub fn looks_like_email(a: &str) -> bool {
     a.find('@').is_some_and(|at| at > 0 && a[at..].find('.').is_some_and(|d| d > 1) && !a.ends_with('.'))
 }
 
-/// The code from a pasted link (its `oobCode=` value) or a bare code.
 pub fn code_from(text: &str) -> String {
     let text = text.trim();
     match text.find("oobCode=") {
@@ -55,7 +52,6 @@ impl Auth {
         Auth { s: RefCell::default(), rest, store, cfg, clock, events, sign_outs: Cell::new(0), key: AUTH_KEY }
     }
 
-    /// A separate session for multiplayer guests, stored under its own key.
     pub fn guest(rest: Rc<Rest>, store: Rc<dyn Store>, cfg: Rc<Config>, clock: Clock) -> Auth {
         Auth { key: GUEST_AUTH_KEY, ..Auth::new(rest, store, cfg, clock, Events::default()) }
     }
@@ -77,7 +73,6 @@ impl Auth {
         &self.cfg
     }
 
-    /// True when the id token can be sent as is, without a refresh first.
     pub fn token_fresh(&self) -> bool {
         let s = self.s.borrow();
         !s.id_token.is_empty() && self.clock.get() < s.expires_at - REFRESH_MARGIN_SEC
@@ -118,7 +113,6 @@ impl Auth {
         out
     }
 
-    /// A guest account with a real uid and no email, for players who never signed in.
     pub async fn sign_in_anonymously(&self) -> Out {
         self.identity_call("signUp", json!({"returnSecureToken": true})).await
     }
@@ -170,7 +164,6 @@ impl Auth {
         Out::fail(&reason)
     }
 
-    /// Reloads the stored session (no token yet; the first call refreshes). Emits `SignedIn` when there is one.
     pub fn restore(&self) -> bool {
         let Some(Ok(Value::Object(stored))) = self.store.get(self.key).map(|t| serde_json::from_str::<Value>(&t)) else { return false };
         let text = |k: &str| stored.get(k).and_then(Value::as_str).unwrap_or("").to_string();
@@ -230,7 +223,6 @@ impl Auth {
     }
 }
 
-/// A player-facing sentence for a failed Identity Toolkit reply.
 pub fn message_for(json: &Value, status: u16, network: bool) -> String {
     if network {
         return "No connection — check your network and try again.".into();

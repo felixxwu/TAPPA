@@ -21,7 +21,6 @@ fn vs(v: VIn) -> VOut {
     return VOut(u.view_proj * vec4<f32>(v.pos, 1.0), v.color, v.pos);
 }
 
-// Dust colour is already lit, so the headlights add a fixed share on top.
 fn lamp(v: VOut) -> vec3<f32> {
     return headlight(u.headlights, v.world) * 0.5;
 }
@@ -29,7 +28,6 @@ fn lamp(v: VOut) -> vec3<f32> {
 const BAYER = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 const DITHER_START = 0.4;
 
-// Dust blobs stay opaque and dissolve with age (alpha carries the life fraction), so they need no sorting.
 @fragment
 fn fs_dither(v: VOut) -> @location(0) vec4<f32> {
     let px = vec2<u32>(v.pos.xy) % vec2<u32>(4u);

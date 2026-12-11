@@ -13,7 +13,6 @@ use ui::{DrawList, FontMetrics};
 
 const HUD_GAP: f32 = 18.0;
 
-/// The countdown digits' size, a whole multiple of the body text so the pixel font stays sharp.
 const COUNTDOWN_SCALE: u32 = 8;
 
 pub struct LiveHud {
@@ -23,19 +22,15 @@ pub struct LiveHud {
     picture: Picture,
     painting_mini: Option<Receiver<Picture>>,
     mini_due: bool,
-    /// A picture not yet uploaded, and its side; the host takes it.
     pub image: Option<(Vec<u8>, u32)>,
     job: Option<Box<dyn FnOnce() + Send>>,
     pub nav: Nav,
-    /// How far up (negative) the minimap sits to clear the touch controls.
     pub lift: f32,
-    /// The whole level's picture for the teleport map, once painted (on a worker, the first time it is asked for).
     level: Option<Arc<(Vec<u8>, u32)>>,
     painting_level: Option<Receiver<(Vec<u8>, u32)>>,
     level_job: Option<Box<dyn FnOnce() + Send>>,
 }
 
-/// The teleport map's picture side in texels: about 2.4 m a texel on a 5 km level.
 pub const LEVEL_PICTURE_PX: usize = 2048;
 
 fn car_arrow_dir(fwd: V) -> V {
@@ -48,7 +43,6 @@ fn car_of(game: &Game) -> (V, V) {
     ([t.origin.x, t.origin.z], [-t.basis.column(2).x, -t.basis.column(2).z])
 }
 
-/// A painted minimap picture and the ground it shows: its middle and width in metres.
 #[derive(Default)]
 struct Picture {
     pix: Vec<[f32; 3]>,
@@ -67,10 +61,8 @@ impl LiveHud {
         LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, nav: Nav::default(), lift: 0.0, level: None, painting_level: None, level_job: None }
     }
 
-    /// Steps the sat nav.
     pub fn update(&mut self, game: &Game, dt: f32) {
         self.nav.update(game, dt);
-        // The snow weather came or went: both maps are painted again, the small one at once.
         let snow = game.world_snow();
         if snow != self.data.snow {
             let mut data = (*self.data).clone();
@@ -82,16 +74,13 @@ impl LiveHud {
     }
 
     fn paint_minimap_image(&mut self, game: &Game, screen: V) {
-        // While spectating the map follows the player being watched.
         let (pos, fwd) = game.spectate_ground().unwrap_or_else(|| car_of(game));
-        // The map turns with the camera, so in a drift only the car's arrow swings.
         let look = game.view().map(|v| v.transform.basis.column(2)).map(|z| [-z.x, -z.z]).filter(|l| l[0].hypot(l[1]) > 0.1).unwrap_or(fwd);
         let d = minimap::home_rect(screen, self.cfg.size_frac, HUD_GAP)[2];
         let to = self.nav.to.clone();
         let due = self.mini.route_due(&self.cfg, pos, &to);
         let frame = self.mini.refresh(&self.cfg, pos, look, due);
         self.repaint_minimap(frame, pos, d);
-        // The picture on screen may be older than the one `frame` asks for, so the car is placed on what it shows.
         let Picture { pix, at, pic_m } = &self.picture;
         let car_uv = [0.5 + (pos[0] - at[0]) / pic_m, 0.5 + (pos[1] - at[1]) / pic_m];
         let frame = Frame { car_uv, pic_m: *pic_m, ..frame };
@@ -112,14 +101,12 @@ impl LiveHud {
         self.image = Some((image, d as u32));
     }
 
-    /// Painting takes several frames' time, so only the first picture is painted here; later ones go to `take_job`.
     fn repaint_minimap(&mut self, frame: Frame, pos: V, d: f32) {
         self.mini_due |= frame.redraw;
         if let Some(rx) = &self.painting_mini {
             match rx.try_recv() {
                 Ok(picture) => self.picture = picture,
                 Err(TryRecvError::Empty) => return,
-                // Opening the full map throws away a job that had not started.
                 Err(TryRecvError::Disconnected) => self.mini_due = true,
             }
             self.painting_mini = None;
@@ -141,7 +128,6 @@ impl LiveHud {
         }));
     }
 
-    /// The whole level's picture and its side, once ready; the first call starts painting it on a worker (`take_job`).
     pub fn level_picture(&mut self) -> Option<Arc<(Vec<u8>, u32)>> {
         if let Some(rx) = &self.painting_level {
             if let Ok(p) = rx.try_recv() {
@@ -155,14 +141,12 @@ impl LiveHud {
             let job: Box<dyn FnOnce() + Send> = Box::new(move || {
                 let _ = tx.send((minimap_paint::paint_level(&data, LEVEL_PICTURE_PX), LEVEL_PICTURE_PX as u32));
             });
-            // It waits its turn behind a minimap job rather than replacing it.
             self.level_job = Some(job);
             self.painting_level = Some(rx);
         }
         self.level.clone()
     }
 
-    /// Minimap painting for the host to run on a worker.
     pub fn take_job(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
         self.job.take().or_else(|| self.level_job.take())
     }

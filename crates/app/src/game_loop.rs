@@ -12,7 +12,6 @@ pub const TICK_S: f64 = 1.0 / 60.0;
 pub const MAX_TICKS_PER_FRAME: u32 = 8;
 const WARMUP_FRAMES: usize = 60;
 
-/// Banks real time and pays it out in whole ticks; a backlog past the cap is dropped, not caught up.
 #[derive(Default)]
 pub struct Clock {
     acc: f64,
@@ -35,10 +34,8 @@ impl Clock {
     }
 }
 
-/// What the loop needs from the simulation, so it can be tested without a physics world.
 pub trait Sim {
     fn paused(&self) -> bool;
-    /// One tick; false when there is nothing left to play.
     fn step(&mut self) -> bool;
     fn tick_no(&self) -> usize;
     fn game(&self) -> Option<&Game> {
@@ -69,7 +66,6 @@ pub struct Frame {
     pub ended: bool,
 }
 
-/// One frame: the due ticks (none while paused, and the backlog is forgotten), then `present` regardless.
 pub fn run_frame<S: Sim>(clock: &mut Clock, dt_s: f64, sim: &mut S, present: &mut dyn FnMut(&S)) -> Frame {
     let mut frame = Frame { ticks: 0, ended: false };
     if sim.paused() {
@@ -87,7 +83,6 @@ pub fn run_frame<S: Sim>(clock: &mut Clock, dt_s: f64, sim: &mut S, present: &mu
     frame
 }
 
-/// Plays the recorded drive through `sim` and times every frame after 60 unsampled warm-up frames held at tick 0.
 pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: Option<(&render::present::Present, &wgpu::Surface<'_>)>, opts: &Options) -> Perf {
     let total = if opts.ticks == 0 { world.ticks() } else { opts.ticks.min(world.ticks()) };
     let mut perf = Perf::default();
@@ -154,12 +149,10 @@ pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: O
     perf
 }
 
-/// Where the replay's game inputs live: the recording and the level's files.
 #[derive(Clone)]
 pub struct GameFiles {
     pub rec: String,
     pub levels: String,
-    /// A catalogue car id to drive instead of the recording's.
     pub car: Option<String>,
 }
 
@@ -171,7 +164,6 @@ impl Default for GameFiles {
 
 const LEVEL: &str = "hafren_5km";
 
-/// The catalogue car `id` with its geometry, for swapping it into a running game.
 pub fn load_setup(id: &str) -> Result<config::CarSetup, String> {
     let catalogue = Catalogue::authored();
     let index = catalogue.cars.iter().position(|c| c.get("id").and_then(Value::as_str) == Some(id)).ok_or_else(|| format!("no car '{id}' in the catalogue"))?;
@@ -179,7 +171,6 @@ pub fn load_setup(id: &str) -> Result<config::CarSetup, String> {
     Ok(catalogue.apply_car(&mut authored.clone(), &authored, index))
 }
 
-/// The recorded car on the real level, spawned from the catalogue with the recording's poses fed in.
 pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
     let paths = [
         format!("{}/{LEVEL}.bake.bin", files.levels),
@@ -209,7 +200,6 @@ pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
     Ok(game)
 }
 
-/// `replay` of the recorded drive through the real `Game`.
 pub async fn replay_game(gpu: &Gpu, world: &mut World, files: &GameFiles, target: Option<(&render::present::Present, &wgpu::Surface<'_>)>, opts: &Options) -> Result<Perf, String> {
     let mut game = load_game(files).await?;
     Ok(replay(gpu, world, &mut game, target, opts).await)

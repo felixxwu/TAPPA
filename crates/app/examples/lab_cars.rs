@@ -1,5 +1,4 @@
 //! Writes every car's drawn mesh for the aero lab (`build/labs/cars.json`), and with `--profiles` prints each body's shape as text.
-//! `cargo run --release -p app --example lab_cars`
 use app::viewer::{load_car_source, Paths};
 use models::aero::Body;
 use serde_json::json;
@@ -33,7 +32,6 @@ fn main() {
                 let hub = if p.wheel { source.wheels[p.wheel_index].hub } else { [0.0; 3] };
                 let pos: Vec<f32> = p.indices.iter().flat_map(|&i| std::array::from_fn::<f32, 3, _>(|k| p.vertices[i as usize].pos[k] + hub[k])).collect();
                 let uv: Vec<f32> = p.indices.iter().flat_map(|&i| [p.vertices[i as usize].u, p.vertices[i as usize].v]).collect();
-                // The imported texture names its source image, which the page shows as it is.
                 let image = p.texture.as_ref().filter(|_| !p.wheel).and_then(|t| std::fs::read(t.source.trim_start_matches("res://")).ok().map(|b| (t.source.ends_with(".png"), b)));
                 let image = image.map(|(png, b)| format!("data:image/{};base64,{}", if png { "png" } else { "jpeg" }, base64(&b)));
                 json!({"positions": pos, "uvs": uv, "wheel": p.wheel, "color": p.color, "image": image})

@@ -9,7 +9,6 @@ pub const CROWD_R: f64 = 2.2;
 pub const CROWD_N: usize = 6;
 const CONTROL_ZONE: (f64, f64) = (-5.0, 13.0);
 
-/// The baked variant (by seed) a rally end draws, picked by a hash of its rally and end; `None` with none baked.
 pub fn variant_for(rally: &str, end: &str, seeds: &[i64]) -> Option<i64> {
     let mut sorted = seeds.to_vec();
     sorted.sort_unstable();
@@ -17,7 +16,6 @@ pub fn variant_for(rally: &str, end: &str, seeds: &[i64]) -> Option<i64> {
     sorted.get(h as usize % sorted.len().max(1)).copied()
 }
 
-/// Spectator group centres {x, z} along both sides of a line at (x, z) turned by `yaw`, leaving out the start control.
 pub fn crowd_groups(x: f64, z: f64, yaw: f64) -> Vec<(f64, f64)> {
     let (s, c) = yaw.sin_cos();
     let mut out = Vec::new();
@@ -34,12 +32,10 @@ pub fn crowd_groups(x: f64, z: f64, yaw: f64) -> Vec<(f64, f64)> {
     out
 }
 
-/// `crowd_groups` as the spectator groups `Spectators::set_extra` takes.
 pub fn crowd_defs(x: f64, z: f64, yaw: f64) -> Vec<crate::spectators::GroupDef> {
     crowd_groups(x, z, yaw).into_iter().map(|(x, z)| crate::spectators::GroupDef { x, z, r: CROWD_R, n: CROWD_N, on_road: false }).collect()
 }
 
-/// One piece of baked sign text standing in the world: `pos` is its centre, `normal` the way it faces, `w` x `h` metres the room it fits in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Label {
     pub text: String,
@@ -61,7 +57,6 @@ fn hex_color(s: &str) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
 }
 
-/// The labels of a start line standing at `(x, y, z)` turned to `yaw`, from its baked `texts` (`LevelBuildings.text_label` placed under `line_model`'s root).
 pub fn line_labels(texts: &serde_json::Value, x: f64, y: f64, z: f64, yaw: f64) -> Vec<Label> {
     let (s, c) = yaw.sin_cos();
     let num = |v: &serde_json::Value, i: usize, d: f64| v[i].as_f64().unwrap_or(d);

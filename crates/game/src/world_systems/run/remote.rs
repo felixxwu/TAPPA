@@ -34,7 +34,6 @@ impl Track {
         let (t1, b) = &self.poses[i];
         let k = ((draw - t0) / (t1 - t0)) as f32;
         let lerp = |x: f32, y: f32| x + (y - x) * k;
-        // Flip one quaternion when they point apart so the car turns the short way.
         let sign = if dot(a.rot, b.rot) < 0.0 { -1.0 } else { 1.0 };
         let mut rot = [0.0; 4];
         for j in 0..4 {
@@ -113,9 +112,7 @@ mod tests {
         let h = std::f32::consts::FRAC_1_SQRT_2;
         let mut t = Track::default();
         t.push(pose(0.0, ID), 0.0);
-        // The same turn written as the negated quaternion; the short way round is near identity.
         t.push(pose(0.0, [0.0, -h, 0.0, -h]), 0.2);
-        // Up to just before the second pose; at it, the received quaternion is returned as written.
         for i in 0..10 {
             let r = t.at(0.1 + 0.02 * i as f64).unwrap().rot;
             assert!((dot(r, r) - 1.0).abs() < 1e-4, "{r:?}");

@@ -10,19 +10,15 @@ pub struct Nav {
     graph: Option<Vec<Vec<usize>>>,
     pts: Vec<V>,
     junction: Vec<bool>,
-    /// The destination the route leads to; the minimap redraws its line when this changes.
     pub to: String,
     from: Option<V>,
     t: f32,
     pub line: Vec<V>,
-    /// Metres still to drive along the route to the finish; None with no destination or no route.
     pub left_m: Option<f32>,
     arrow: Option<([f32; 3], V)>,
-    /// The finish's spot on the ground, where the column of light stands.
     pub beam: Option<[f32; 3]>,
 }
 
-/// Length of the drive from `p` through `pts` to `dest`.
 pub fn route_left(p: V, pts: &[V], dest: V) -> f32 {
     let mut prev = p;
     pts.iter().chain([&dest]).map(|q| {
@@ -32,7 +28,6 @@ pub fn route_left(p: V, pts: &[V], dest: V) -> f32 {
     }).sum()
 }
 
-/// Starts the route name while a rally stage is on.
 const RUN_ROUTE: &str = "\0run";
 
 impl Nav {
@@ -59,7 +54,6 @@ impl Nav {
         *self = Nav { graph: self.graph.take(), t: self.t, ..Nav::default() };
     }
 
-    /// Distance left and the junction arrow for the car at `p` on the current route.
     fn follow(&mut self, game: &Game, p: V) {
         let at = nearest_point(&self.pts, p);
         self.left_m = at.zip(self.line.last()).map(|(i, &d)| route_left(p, &self.pts[i..], d));
@@ -72,7 +66,6 @@ impl Nav {
         });
     }
 
-    /// Instance rows placing the 3D arrow for a camera at `eye`; the renderer draws it (`App` hands them to `World::set_arrow`).
     pub fn arrow_rows(&self, eye: [f32; 3]) -> Option<[f32; 12]> {
         self.arrow.map(|(pos, dir)| rows(pos, dir, eye))
     }

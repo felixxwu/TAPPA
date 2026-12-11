@@ -5,7 +5,6 @@ use crate::world_systems::stunts::{Ended, Payout};
 use crate::Game;
 use serde_json::{json, Map, Value};
 
-/// Driven metres kept in memory before they are written to the profile.
 const FLUSH_M: f64 = 250.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -15,7 +14,6 @@ pub struct Stats {
     pub stages: i64,
     pub best_stage: i64,
     pub earned: i64,
-    /// Everything newer than the fields above, by name: counts and totals add up, records (`best`) keep the biggest.
     pub rec: Map<String, Value>,
 }
 
@@ -49,7 +47,6 @@ impl Stats {
         self.best("top_speed_mps", top_mps);
     }
 
-    /// Counts what the stunts paid this tick and the drifts and jumps that ended.
     pub fn stunts(&mut self, paid: &[Payout], ended: &[Ended]) {
         for p in paid {
             self.add("stunt_money", p.money as f64);
@@ -81,21 +78,18 @@ impl Game {
         self.profile.set_setting(STATS_KEY, s.to_json(), 0.0);
     }
 
-    /// Changes the saved stats with `f` and saves them.
     pub(crate) fn stat(&mut self, f: impl FnOnce(&mut Stats)) {
         let mut s = self.run_stats();
         f(&mut s);
         self.save_stats(&s);
     }
 
-    /// The stats with the distance and top speed not yet written included, for the page.
     pub fn run_stats_live(&self) -> Stats {
         let mut s = self.run_stats();
         s.drove(self.systems.pending_m, self.systems.pending_top);
         s
     }
 
-    /// Counts a tick's driving; writes it out once enough has built up.
     pub(crate) fn note_driving(&mut self, speed: f64, dt: f64) {
         self.systems.pending_m += speed * dt;
         self.systems.pending_top = self.systems.pending_top.max(speed);

@@ -1,36 +1,31 @@
 //! Audio output and `.ogg` decoding: the device callback that runs `synth::mix::Mixer` (cpal natively, AAudio on Android, an AudioWorklet on web; iOS is a stub for now), and the handle the game talks to it through.
 
-use std::sync::Arc;
-use synth::mix::{ring, Command, EngineFrame, Mixer, Sender, Slot, Track};
+use synth::mix::{ring, slot, Command, EngineFrame, Mixer, Sender, SlotWriter, Track};
 
-/// The main thread's end of the audio thread: commands go in a ring, the engine frame replaces the slot's value.
 pub struct AudioHandle {
     commands: Sender<Command>,
-    slot: Arc<Slot>,
+    slot: SlotWriter,
     pub rate: f64,
 }
 
 impl AudioHandle {
-    /// A full ring drops the command rather than wait; the ring holds far more than a frame produces.
     pub fn send(&mut self, c: Command) -> bool {
         self.commands.push(c).is_ok()
     }
 
-    pub fn publish(&self, frame: &EngineFrame) {
+    pub fn publish(&mut self, frame: &EngineFrame) {
         self.slot.write(frame);
     }
 }
 
-/// Keeps the device stream alive; dropping it stops the sound.
 pub struct AudioOut {
     _stream: Box<dyn std::any::Any>,
 }
 
-/// Mixer and handle for a given sample rate, with no device behind them (tests, headless).
 pub fn detached(rate: f64) -> (AudioHandle, Mixer) {
     let (tx, rx) = ring();
-    let slot = Arc::new(Slot::new());
-    (AudioHandle { commands: tx, slot: slot.clone(), rate }, Mixer::new(rate, rx, slot))
+    let (writer, reader) = slot();
+    (AudioHandle { commands: tx, slot: writer, rate }, Mixer::new(rate, rx, reader))
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
@@ -66,13 +61,11 @@ pub fn open() -> Result<(AudioOut, AudioHandle), String> {
     Ok((AudioOut { _stream: Box::new(stream) }, handle))
 }
 
-/// A worker thread runs the mixer into a ring in the shared wasm memory, and an AudioWorklet plays the ring; needs the page's `initThreadPool`.
 #[cfg(target_arch = "wasm32")]
 pub fn open() -> Result<(AudioOut, AudioHandle), String> {
     use std::sync::atomic::{AtomicU32, Ordering};
     const FRAMES: usize = 4096;
     const BLOCK: usize = 128;
-    // How far the mixer renders ahead of the speaker: the delay on every sound, and the slack before a busy worker crackles.
     const AHEAD: u32 = 2048;
     let ring: &'static mut [[f32; 2]] = Box::leak(vec![[0.0f32; 2]; FRAMES].into_boxed_slice());
     let cursors: &'static [AtomicU32; 2] = Box::leak(Box::new([AtomicU32::new(0), AtomicU32::new(0)]));
@@ -83,7 +76,6 @@ pub fn open() -> Result<(AudioOut, AudioHandle), String> {
         loop {
             let (read, write) = (cursors[0].load(Ordering::Acquire), cursors[1].load(Ordering::Relaxed));
             if write.wrapping_sub(read) + BLOCK as u32 > AHEAD {
-                // Keeps draining commands while the browser holds the sound back (no click yet), so the ring never fills up.
                 crate::worker_load::timed(|| mixer.render(&mut []));
                 std::thread::sleep(std::time::Duration::from_millis(2));
                 continue;
@@ -143,7 +135,6 @@ export function start_audio(memory, ring, cursors, frames) {
     }
 }
 
-/// AAudio plays a float stereo stream at 48 kHz (the system resamples if the device runs at another rate).
 #[cfg(target_os = "android")]
 pub fn open() -> Result<(AudioOut, AudioHandle), String> {
     use ndk::audio::{AudioCallbackResult, AudioDirection, AudioFormat, AudioPerformanceMode, AudioStreamBuilder};
@@ -175,7 +166,6 @@ pub fn open() -> Result<(AudioOut, AudioHandle), String> {
     Err("audio output is not built for this platform yet".into())
 }
 
-/// Decodes a Vorbis file to stereo at `rate`, for a worker thread (`Workers::spawn`) at load time.
 pub fn decode_ogg(bytes: &[u8], rate: f64) -> Result<Track, String> {
     use lewton::inside_ogg::OggStreamReader;
     let mut r = OggStreamReader::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;

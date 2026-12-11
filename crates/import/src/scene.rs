@@ -9,7 +9,6 @@ pub type Mat4 = [f32; 12];
 
 pub const IDENTITY: Mat4 = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
 
-/// Godot's Transform3D product: columns of the basis then the origin.
 pub fn mul(a: &Mat4, b: &Mat4) -> Mat4 {
     let row = |m: &Mat4, r: usize| [m[r], m[3 + r], m[6 + r]];
     let mut out = [0.0; 12];
@@ -66,7 +65,6 @@ impl Builder {
         self.materials.len() as i64 - 1
     }
 
-    /// Adds a mesh of surfaces (each with its material index, -1 for none) and generates its LODs.
     pub fn mesh(&mut self, surfaces: &[(Surface, i64)], lods: bool) -> usize {
         let m = self.meshes.len();
         let mut out = Vec::new();
@@ -162,7 +160,6 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// A glTF file read into surfaces and its node tree, ready to place into a `Builder`.
 pub struct Model {
     pub meshes: Vec<Vec<(Surface, Option<usize>)>>,
     pub materials: Vec<Value>,
@@ -228,7 +225,7 @@ pub fn load(src: &Path, res_dir: &str) -> Result<Model, String> {
             if let Some(u) = r.read_tex_coords(1) {
                 raw.uv2 = u.into_f32().collect();
             }
-            let mut s = compact(raw, r.read_indices().map(|i| i.into_u32().collect()))?;
+            let mut s = drop_unused_vertices_and_flip_winding(raw, r.read_indices().map(|i| i.into_u32().collect()))?;
             s.ensure_tangents();
             let m = prim.material().index();
             if !s.color.is_empty() {
@@ -268,8 +265,7 @@ pub fn load(src: &Path, res_dir: &str) -> Result<Model, String> {
     Ok(model)
 }
 
-/// Godot drops vertices no triangle uses and flips each triangle's winding.
-fn compact(raw: Surface, indices: Option<Vec<u32>>) -> Result<Surface, String> {
+fn drop_unused_vertices_and_flip_winding(raw: Surface, indices: Option<Vec<u32>>) -> Result<Surface, String> {
     let n = raw.vertex.len();
     let Some(mut idx) = indices else {
         let mut s = raw;
@@ -305,7 +301,6 @@ fn compact(raw: Surface, indices: Option<Vec<u32>>) -> Result<Surface, String> {
     })
 }
 
-/// Places every mesh node of `model` into `b` under `prefix` and `base`, sharing meshes and materials within the model.
 pub fn add_model(b: &mut Builder, model: &Model, lods: bool, prefix: &str, base: &Mat4, visible: bool) {
     let mut material_ids = vec![None; model.materials.len()];
     let mut mesh_ids = vec![None; model.meshes.len()];
@@ -322,7 +317,6 @@ pub fn add_model(b: &mut Builder, model: &Model, lods: bool, prefix: &str, base:
     }
 }
 
-/// Imports one GLB/glTF into the neutral scene header and sections.
 pub fn import(src: &Path, root: &Path, opts: &Settings) -> Result<(Map<String, Value>, Vec<Section>), String> {
     let rel = src.parent().unwrap().strip_prefix(root).unwrap().to_string_lossy().to_string();
     let model = load(src, &format!("res://{rel}"))?;

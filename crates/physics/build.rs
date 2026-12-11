@@ -1,4 +1,4 @@
-// Compiles Jolt 5.4.0 (submodule at 036ea7b) and our shim into the crate.
+//! Compiles the Jolt physics library and our C++ shim into the crate (natively, and for wasm against wasi-sdk headers).
 use std::path::{Path, PathBuf};
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -16,8 +16,6 @@ fn main() {
     let jolt = Path::new("../../third_party/JoltPhysics");
     let mut files = Vec::new();
     collect(&jolt.join("Jolt"), &mut files);
-    // Same exclusion as Godot's jolt_physics build (godot 4.x thirdparty/jolt_physics): the ObjectStream
-    // serializer is left out, except SerializableObject.cpp which Jolt always needs. Jolt commit 036ea7b.
     files.retain(|p| {
         let s = p.to_string_lossy();
         !s.contains("/ObjectStream/") || s.ends_with("SerializableObject.cpp")
@@ -28,8 +26,6 @@ fn main() {
     let wasm = std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|a| a == "wasm32");
     let mut b = cc::Build::new();
     if wasm {
-        // Jolt needs a libc and libc++; wasm32-unknown-unknown has none, so compile against wasi-sdk's headers
-        // for its threaded target (shared memory, atomics) and link its libc/libc++ archives into the Rust module.
         let sdk = PathBuf::from(std::env::var("WASI_SDK").expect("WASI_SDK must point at the wasi-sdk (tools/wasi_sdk.sh)"));
         let root = sdk.join("share/wasi-sysroot");
         let triple = "wasm32-wasip1-threads";
@@ -47,7 +43,6 @@ fn main() {
             .flag("-pthread")
             .cpp_link_stdlib(None)
             .define("JPH_PLATFORM_WASM", None);
-        // Archives only contribute members that are referenced, so unused wasi imports stay out of the module.
         println!("cargo:rustc-link-search=native={}", root.join(format!("lib/{triple}")).display());
         for l in ["c++", "c++abi", "c"] {
             println!("cargo:rustc-link-lib=static={l}");

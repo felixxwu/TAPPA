@@ -5,7 +5,6 @@ use ui::{DrawList, FontMetrics, Rect};
 
 pub const PAUSE_BUTTON: [f32; 4] = [-58.0, 8.0, 50.0, 40.0];
 
-/// The glyph's two bars, relative to the button's top-left.
 const BARS: [[f32; 4]; 2] = [[18.0, 13.0, 6.0, 14.0], [26.0, 13.0, 6.0, 14.0]];
 
 pub fn pause_button(screen: [f32; 2]) -> Rect {
@@ -17,7 +16,6 @@ pub fn fullscreen_button(screen: [f32; 2]) -> Rect {
     Rect::new(p.x - p.w - 8.0, p.y, p.w, p.h)
 }
 
-/// Four corner brackets.
 pub fn paint_fullscreen_button(r: Rect, out: &mut DrawList) {
     out.style_box(r, &theme::default_button_box(false, false));
     for (x, ax) in [(15.0, 15.0), (27.0, 31.0)] {
@@ -34,7 +32,6 @@ fn paint_label_button(r: Rect, label: &str, font: &FontMetrics, out: &mut DrawLi
     out.shadowed_text(font, label, (r.x + (r.w - w) / 2.0).round(), (r.y + (r.h - font.height(theme::BODY)) / 2.0).round(), theme::BODY, theme::INK);
 }
 
-/// Photo mode's touch buttons: Exit top-left, Shoot bottom-right, both inside the safe area `screen`.
 pub fn photo_exit(_screen: [f32; 2]) -> Rect {
     Rect::new(8.0, 8.0, 90.0, 40.0)
 }
@@ -60,7 +57,6 @@ pub fn money_text(money: i64) -> String {
     ui::number::money(money)
 }
 
-/// The player's money (yellow) in a box left of the corner button, their level (light blue) left of that, and in a lobby its code and player count.
 pub fn paint_money(screen: [f32; 2], money: i64, level: i64, lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) {
     let corner = pause_button(screen);
     let right = money_box(corner.x - 8.0, corner, &money_text(money), theme::MONEY, font, out);
@@ -70,7 +66,6 @@ pub fn paint_money(screen: [f32; 2], money: i64, level: i64, lobby: Option<(&str
     }
 }
 
-/// One shadowed box as tall as the corner button, ending at `right_edge`; returns the x 8 px left of it for the next box.
 fn money_box(right_edge: f32, corner: Rect, text: &str, color: theme::Color, font: &FontMetrics, out: &mut DrawList) -> f32 {
     let pad = theme::px(4.0) as f32;
     let tw = font.width(text, theme::BODY);
@@ -82,12 +77,10 @@ fn money_box(right_edge: f32, corner: Rect, text: &str, color: theme::Color, fon
     r.x - 8.0
 }
 
-/// A black box of text centred across the top of the screen at `y`; returns the y just below it.
 pub fn paint_top_label(screen: [f32; 2], y: f32, text: &str, font: &FontMetrics, out: &mut DrawList) -> f32 {
     paint_top_label_in(screen, y, text, theme::INK, font, out)
 }
 
-/// `paint_top_label` in `color`.
 pub fn paint_top_label_in(screen: [f32; 2], y: f32, text: &str, color: theme::Color, font: &FontMetrics, out: &mut DrawList) -> f32 {
     let pad = theme::px(4.0) as f32;
     let (w, h) = (font.width(text, theme::BODY) + 2.0 * pad, font.height(theme::BODY) + 2.0 * pad);
@@ -97,17 +90,14 @@ pub fn paint_top_label_in(screen: [f32; 2], y: f32, text: &str, color: theme::Co
     r.y + h
 }
 
-/// The warning while the off-road clock runs: nothing until `warn_after` seconds, then the seconds left before the reset.
 pub fn off_road_text(off_s: f64, warn_after: f64, timeout: f64) -> Option<String> {
     (off_s >= warn_after).then(|| format!("OFF ROAD - RESET IN {:.1}", (timeout - off_s).max(0.0)))
 }
 
-/// The minimap's square on screen; it shows the image given to `UiPass::set_image`.
 pub fn paint_minimap(screen: [f32; 2], out: &mut DrawList) {
     paint_minimap_lifted(screen, 0.0, out);
 }
 
-/// A short readout in the bottom middle of the minimap: the distance to go, or the money.
 pub fn paint_minimap_readout(screen: [f32; 2], lift: f32, text: &str, color: [f32; 4], font: &FontMetrics, out: &mut DrawList) {
     let cfg = super::minimap::MinimapCfg::default();
     let r = super::minimap::home_rect(screen, cfg.size_frac, 18.0);
@@ -117,7 +107,6 @@ pub fn paint_minimap_readout(screen: [f32; 2], lift: f32, text: &str, color: [f3
     out.text(font, text, x, y, theme::BODY, color);
 }
 
-/// The last stunt's pay in a black box just above the minimap.
 pub fn paint_stunt(screen: [f32; 2], lift: f32, text: &str, font: &FontMetrics, out: &mut DrawList) {
     let m = super::minimap::home_rect(screen, super::minimap::MinimapCfg::default().size_frac, 18.0);
     let pad = theme::px(4.0) as f32;
@@ -131,7 +120,6 @@ pub fn distance_text(metres: f32) -> String {
     format!("{:.1} km", metres / 1000.0)
 }
 
-/// The same square, moved up by `lift` (negative) to clear the touch controls.
 pub fn paint_minimap_lifted(screen: [f32; 2], lift: f32, out: &mut DrawList) {
     let r = super::minimap::home_rect(screen, super::minimap::MinimapCfg::default().size_frac, 18.0);
     out.image(Rect::new(r[0], r[1] + lift, r[2], r[3]));
@@ -163,19 +151,14 @@ mod tests {
     }
 }
 
-/// The yaw torque readout's rows: label, colour.
 const YAW_ROWS: [(&str, [f32; 4]); 4] = [("Input", theme::INK_DIM), ("Asked", theme::GOLD), ("Tyres", theme::GREEN), ("Assist", [0.95, 0.45, 0.25, 1.0])];
 const YAW_W: f32 = 540.0;
 const YAW_LABEL_W: f32 = 90.0;
 const YAW_VALUE_W: f32 = 108.0;
 const YAW_BAR_H: f32 = 10.0;
-/// Space between rows, and round the panel's edge.
 const YAW_GAP: f32 = 1.0;
 const YAW_PAD: f32 = 4.0;
 
-/// The debug view's turning readout, bottom middle: the yaw torque the input wants, what the handling model asks for
-/// (eased toward the input), what the tyres make and the spin assist's push, each a bar from the middle (left of it
-/// turns the nose right, right of it left) scaled to `y.scale`, with its value in kN m. `lift` raises it clear of touch controls.
 pub fn paint_yaw(screen: [f32; 2], lift: f32, y: &physics::car::YawReadout, font: &FontMetrics, out: &mut DrawList) {
     let line = font.height(theme::BODY) + YAW_GAP;
     let h = line * (YAW_ROWS.len() + 1) as f32 + 2.0 * YAW_PAD;
@@ -193,7 +176,6 @@ pub fn paint_yaw(screen: [f32; 2], lift: f32, y: &physics::car::YawReadout, font
         let by = (row + (line - YAW_GAP - YAW_BAR_H) * 0.5).round();
         out.solid(Rect::new(bar_x, by, bar_w, YAW_BAR_H), [0.0, 0.0, 0.0, 0.5]);
         let len = ((v / scale).clamp(-1.0, 1.0) as f32 * bar_w * 0.5).round();
-        // Positive (nose left) grows right of the middle; the heading says so.
         let (x0, w) = if len >= 0.0 { (mid, len) } else { (mid + len, -len) };
         out.solid(Rect::new(x0, by, w.max(1.0), YAW_BAR_H), *colour);
         let text = format!("{:+.2}", v / 1000.0);

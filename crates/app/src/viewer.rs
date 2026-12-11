@@ -17,7 +17,6 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use game::Game;
 
-/// How see-through the stage's pace ghost is (0 invisible, 1 solid).
 const GHOST_ALPHA: f32 = 0.35;
 const SPECTATORS_SCENE: &str = "models/spectators/spectators.glb.tapn";
 const LEVEL: &str = "hafren_5km";
@@ -42,9 +41,7 @@ const STAR_CARDS: usize = 6;
 const GROUND_TEXTURES: [&str; 4] = ["textures/grass.jpg", "textures/gravel-forest.png", "textures/tarmac.png", "textures/snow-ground.jpg"];
 const RENDER_HEIGHT: f64 = 720.0;
 
-/// How many new instances a frame builds; a row crossing queues tens of thousands, spread over the next frames.
 const LIVE_PER_FRAME: usize = 4000;
-/// The scene's overcast noise sky (`tools/bake_sky.gd`), which the weather leaves in place unless it is a night stage.
 const SKY: &str = "textures/sky_overcast.png";
 const NIGHT_SKY: &str = "textures/sky-night.jpg";
 const CAR_SCENE: &str = "car.tscn.tapn";
@@ -61,7 +58,6 @@ const BUILDING: u64 = 4 << 60;
 const LINE: u64 = 5 << 60;
 const KIND_MASK: u64 = 0xF << 60;
 
-/// Where the neutral files live: `assets` holds what tools/neutral_*.gd wrote, `levels` the level's bake files.
 #[derive(Clone)]
 pub struct Paths {
     pub assets: String,
@@ -74,16 +70,13 @@ impl Default for Paths {
     }
 }
 
-/// Everything read from disk (or the network on web), decoded but not yet on the GPU.
 pub struct Inputs {
     bake: LevelBake,
     path: CameraPath,
     buildings: Vec<Building>,
     textures: Vec<Texture>,
     sheets: Vec<Texture>,
-    /// The sheet paths `sheets` holds: the bake's tree kinds, then the other version (snowy or plain) of any that has one.
     tree_layers: Vec<String>,
-    /// Per bake tree kind, its layer in `sheets` with the snow weather off (0) and on (1).
     tree_layer_of: [Vec<f32>; 2],
     sky: Texture,
     night_sky: Texture,
@@ -91,7 +84,6 @@ pub struct Inputs {
     props: PropsSource,
     ground_ao: Texture,
     yard: Vec<game::yard::YardCar>,
-    /// The level's `coverKinds`: ground-cover recipes by cover id, each a list of layers.
     cover_kinds: Value,
     plots: Value,
 }
@@ -104,7 +96,6 @@ fn tree_source(kind: &str) -> String {
     }
 }
 
-/// The 512 px tall sheet to draw; the Welsh species' originals are half that, so they have a second render.
 fn sheet_source(kind: &str) -> String {
     match kind.strip_prefix("levels/trees/") {
         Some(name) => format!("tools/levels/trees/512/{name}"),
@@ -116,13 +107,11 @@ pub async fn load(paths: &Paths) -> Result<Inputs, String> {
     load_car_as(paths, None).await
 }
 
-/// Just the drawn car `id`, for swapping into a running `World`.
 pub async fn load_car_source(paths: &Paths, id: &str) -> Result<CarSource, String> {
     let scene = platform::load(&format!("{}/{CAR_SCENE}", paths.assets)).await?;
     load_car(&paths.assets, id, &scene).await
 }
 
-/// `load` drawing the car `car` (a catalogue id) instead of the one the camera path was recorded with.
 pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, String> {
     let (a, l) = (paths.assets.as_str(), paths.levels.as_str());
     let paths = [
@@ -154,7 +143,6 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     let sky = tex(SKY, sky_raw)?;
     let night_sky = tex(NIGHT_SKY, platform::load_many(&[format!("{a}/{NIGHT_SKY}.tapn")]).await.remove(0))?;
     let car_id = car.unwrap_or(&path.car);
-    // Every tree kind in both versions, so the snow weather swaps species by layer, with no load.
     let mut tree_layers: Vec<String> = bake.tree_kinds.clone();
     for k in &bake.tree_kinds {
         for v in [game::trees::snow_kind(k, false), game::trees::snow_kind(k, true)] {
@@ -188,10 +176,8 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     Ok(Inputs { bake, path, buildings, textures, sheets, tree_layers, tree_layer_of, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots })
 }
 
-/// Far-cull distance of a for-sale car (`visibility_range_end`).
 const STOCK_DRAW_M: f32 = 200.0;
 
-/// The for-sale cars at every shop (`LevelView.park_stock`): loads each stocked model once, stands them on their yards and merges each car into one world-space mesh, so a car is a single draw.
 async fn park_yard(root: &str, scene_bytes: &[u8], level_json: &Value, buildings: &[Building], bake: &level::Bake) -> (Vec<game::yard::YardCar>, Vec<props::PropMesh>, Vec<assets::texture::Texture>) {
     let mut ids: Vec<String> = level_json["shops"].as_array().into_iter().flatten().flat_map(|s| s["stock"].as_array().into_iter().flatten()).filter_map(|i| i["car"].as_str().map(String::from)).collect();
     ids.sort();
@@ -219,7 +205,6 @@ async fn park_yard(root: &str, scene_bytes: &[u8], level_json: &Value, buildings
     (cars, meshes, atlases)
 }
 
-/// A car part's vertices in car space: wheels sit at their hub.
 fn posed(car: &CarSource, p: &render::car::CarPart) -> Vec<Vec3> {
     let local = match car.wheels.get(p.wheel_index).filter(|_| p.wheel) {
         Some(m) => render::car::wheel_matrix(&render::car::WheelPose { hub: m.hub, steer: 0.0, lean: 0.0, spin: 0.0 }),
@@ -237,7 +222,6 @@ fn stock_size(car: &CarSource) -> game::yard::CarSize {
     game::yard::CarSize { lo: lo.to_array(), hi: hi.to_array() }
 }
 
-/// The car's lit, atlas-textured triangles (`render::car::stock_model`) standing at `at`.
 fn stock_vertices(model: &[props::PropVertex], at: &game::yard::YardCar) -> Vec<props::PropVertex> {
     let origin = at.to_world([0.0; 3]);
     model
@@ -249,7 +233,6 @@ fn stock_vertices(model: &[props::PropVertex], at: &game::yard::YardCar) -> Vec<
         .collect()
 }
 
-/// The terrain shader's AO texture (`LevelAO`): trees from the bake, building and shop footprints, and log piles from the save when it is shipped.
 fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> Texture {
     let mut ao = level::Ao::new(bake.size, bake.frame_n as usize);
     ao.stamp_trees(&bake.tree_xf, level::TREE_RADIUS_SCALE);
@@ -285,14 +268,13 @@ fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> 
             let (half, q) = (body.boxes[0].half, body.boxes[0].rot);
             let axis = [1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2]), 2.0 * (q[0] * q[2] - q[3] * q[1])];
             let len = (axis[0] * axis[0] + axis[1] * axis[1]).sqrt().max(1e-6);
-            let foot = level::Footprint { centre: at, axis: [axis[0] / len, axis[1] / len], half: [half[0], half[2]] };
+            let foot = level::Footprint { centre: at, length_dir: [axis[0] / len, axis[1] / len], half_length_width: [half[0], half[2]] };
             ao.stamp_box(&foot, level::LOG_REACH_M, level::LOG_STRENGTH);
         }
     }
     Texture::rgba8("ground ao", bake.frame_n, bake.frame_n, ao.rgba())
 }
 
-/// Fences, hedges and log piles from the level's save; none if the save is not shipped beside the bake.
 fn props_from(crowd: Result<Vec<u8>, String>, json: &Result<Vec<u8>, String>, bake: &Result<Vec<u8>, String>) -> PropsSource {
     let crowd = match crowd {
         Ok(bytes) => spectator_meshes(&bytes).unwrap_or_default(),
@@ -307,7 +289,6 @@ fn props_from(crowd: Result<Vec<u8>, String>, json: &Result<Vec<u8>, String>, ba
     PropsSource { crowd, ..build_props(&data, &level::Bake::new(raw)) }
 }
 
-/// The ten spectator figures as flat-coloured triangle lists, in node order.
 fn spectator_meshes(bytes: &[u8]) -> Result<Vec<Vec<props::PropVertex>>, String> {
     let scene = Scene::load(bytes)?;
     let mut out = Vec::new();
@@ -320,7 +301,6 @@ fn spectator_meshes(bytes: &[u8]) -> Result<Vec<Vec<props::PropVertex>>, String>
             for &i in &index {
                 let i = i as usize;
                 let c = if colour.len() >= (i + 1) * 4 { [colour[i * 4], colour[i * 4 + 1], colour[i * 4 + 2]] } else { [1.0; 3] };
-                // Darkened toward the feet like CrowdPool's _with_base_shade (level_ao_spectator_base 0.4 over 0.7 m).
                 let shade = 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.7, pos[i * 3 + 1]));
                 let n = if normal.len() >= (i + 1) * 3 { [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]] } else { [0.0, 1.0, 0.0] };
                 mesh.push(props::PropVertex { pos: [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], uv: [0.0; 2], color: [c[0] * shade, c[1] * shade, c[2] * shade, 1.0], extra: n });
@@ -331,7 +311,6 @@ fn spectator_meshes(bytes: &[u8]) -> Result<Vec<Vec<props::PropVertex>>, String>
     Ok(out)
 }
 
-/// The sat-nav arrow: `ARROW_MESH` in the route colour (vertex colours are decoded from sRGB by the Plain surface, so encode them first).
 fn arrow_mesh() -> Vec<props::PropVertex> {
     let c = game::hud::map::ROUTE;
     let enc = |v: f32| if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
@@ -339,7 +318,6 @@ fn arrow_mesh() -> Vec<props::PropVertex> {
     game::hud::route_arrow::ARROW_MESH.iter().map(|&pos| props::PropVertex { pos, color, ..Default::default() }).collect()
 }
 
-/// The crowd's per-model instance rows: standing people turned to their yaw, fallen ones at their ragdoll's pose.
 fn crowd_rows(spectators: &game::spectators::Spectators, ground: &dyn Fn(f64, f64) -> f64, gw: &physics::world::GodotWorld) -> Vec<Vec<f32>> {
     let mut rows = vec![Vec::new(); game::spectators::MODEL_COUNT];
     for f in spectators.figures(ground) {
@@ -366,10 +344,7 @@ fn xz(list: &Value) -> Vec<(f32, f32)> {
 
 fn build_props(data: &Value, bake: &level::Bake) -> PropsSource {
     let height = |x: f32, z: f32| bake.height(x as f64, z as f64) as f32;
-    let clear = |x: f32, z: f32| {
-        let n = bake.road_nearest(x as f64, z as f64);
-        props::clear_of_road(n[0], n[2])
-    };
+    let clear = |x: f32, z: f32| bake.road_nearest(x as f64, z as f64).is_none_or(|n| props::clear_of_road(n.dist_m, n.half_width_m));
     let lines: Vec<(bool, Vec<[f32; 2]>)> =
         data["fences"].as_array().map_or_else(Vec::new, |a| a.iter().map(|f| (f["kind"] == "hedge", points(&f["pts"]))).collect());
     let mut meshes = props::fences(&lines, &height, &clear, TREE_DRAW_M);
@@ -388,7 +363,7 @@ fn build_props(data: &Value, bake: &level::Bake) -> PropsSource {
         let rows3 = [0, 1, 2].map(|r| [turned.col(0)[r], turned.col(1)[r], turned.col(2)[r], [at.x, y, at.y][r]]);
         let pile = |detail| props::log_pile(i + 1, i % 2 == 1, rows as i32, base as i32, 4.0, 0.16, sections as i32, &rows3, detail);
         let mut mesh = props::PropMesh::new(props::Surface::Bark, pile(0), TREE_DRAW_M);
-        mesh.lods = (1..props::LOG_DETAIL.len()).map(|d| (props::LOG_DETAIL[d].2, pile(d))).collect();
+        mesh.lods = (1..props::LOG_DETAIL.len()).map(|d| (props::LOG_DETAIL[d].error_m, pile(d))).collect();
         meshes.push(mesh);
     }
     PropsSource { meshes, ..PropsSource::default() }
@@ -400,13 +375,11 @@ fn orthonormal(m: glam::Mat3) -> glam::Mat3 {
     glam::Mat3::from_cols(x, y, x.cross(y))
 }
 
-/// The body node for a car id: the `...Body` top-level node whose name holds the id (beast -> TheBeastBody).
 fn body_node<'a>(scene: &'a Scene, id: &str) -> Option<&'a str> {
     let top = |p: &'a str| p.split('/').next().unwrap_or(p);
     scene.nodes.iter().map(|n| top(n.path.as_str())).find(|p| p.ends_with("Body") && p.to_lowercase().contains(id))
 }
 
-/// The wheel numbers of catalogue car `id`: where `Car._relocate_wheels` puts the wheels and how far each axle's hub rests below its mount.
 fn wheel_spec(id: &str) -> Result<WheelSpec, String> {
     let catalogue = config::Catalogue::authored();
     let cfg = config::Config::defaults();
@@ -421,7 +394,6 @@ fn wheel_spec(id: &str) -> Result<WheelSpec, String> {
     Ok(WheelSpec { track: num("track"), wheelbase: num("wheelbase"), radius: num("wheel_radius"), width_front: num("wheel_width_front"), width_rear: num("wheel_width_rear"), drop_front: drop("suspension_travel_front"), drop_rear: drop("suspension_travel_rear") })
 }
 
-/// Adds car `id`'s aero kit to its drawn model, as one more untextured part.
 fn fit_aero(car: &mut CarSource, id: &str) {
     let body: Vec<f32> = car.parts.iter().filter(|p| !p.wheel).flat_map(|p| p.indices.iter().flat_map(|&i| p.vertices[i as usize].pos)).collect();
     let vertices: Vec<render::batches::Vertex> = models::aero::build(&models::aero::Body(&body), &models::aero::kit(id))
@@ -440,7 +412,6 @@ fn fit_aero(car: &mut CarSource, id: &str) {
     }
 }
 
-/// `model` is a catalogue id, with `+aero` after it to wear the aero kit (`fitting::model_key`).
 async fn load_car(root: &str, model: &str, scene_bytes: &[u8]) -> Result<CarSource, String> {
     let (id, aero) = model.split_once('+').map_or((model, false), |(id, _)| (id, true));
     let spec = wheel_spec(id)?;
@@ -479,10 +450,8 @@ fn tree_tint(kind: &str) -> [f32; 3] {
     }
 }
 
-/// The tree sheets share one array texture, so each is stretched to the tallest, padded clear to the widest, and shrunk to every level.
 fn padded_sheets(sheets: &[Texture]) -> (Vec<[Texture; SHEET_LEVELS]>, Vec<f32>) {
     let size = |t: &Texture| (t.width as usize, t.height as usize);
-    // Multiples of the smallest level's shrink, so every level is exactly half the one above.
     let step = 1 << (SHEET_LEVELS - 1);
     let h = sheets.iter().map(|t| size(t).1).max().unwrap_or(step).next_multiple_of(step);
     let w = sheets.iter().map(|t| size(t).0).max().unwrap_or(step).next_multiple_of(step);
@@ -508,7 +477,6 @@ fn padded_sheets(sheets: &[Texture]) -> (Vec<[Texture; SHEET_LEVELS]>, Vec<f32>)
     (out.collect(), sheets.iter().map(|t| size(t).0 as f32 / w as f32).collect())
 }
 
-/// Averages 2x2 blocks down to `w` x `h`, weighting colour by alpha so clear texels don't darken the edges.
 fn halved(src: &[u8], w: usize, h: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(w * h * 4);
     for y in 0..h {
@@ -525,13 +493,11 @@ fn halved(src: &[u8], w: usize, h: usize) -> Vec<u8> {
     out
 }
 
-/// Trees are cut out at half alpha, so a shrunk sheet makes its most opaque texels solid until as much is covered as at full size.
 fn keep_coverage(px: &mut [u8], covered: f32) {
     let mut counts = [0usize; 256];
     px.chunks(4).for_each(|p| counts[p[3] as usize] += 1);
     let wanted = (covered * (px.len() / 4) as f32).round() as usize;
     let (mut cut, mut solid) = (256, 0);
-    // Takes the next alpha down only while that lands nearer the wanted count.
     while cut > 1 && solid + counts[cut - 1] / 2 < wanted {
         cut -= 1;
         solid += counts[cut];
@@ -539,7 +505,6 @@ fn keep_coverage(px: &mut [u8], covered: f32) {
     px.chunks_mut(4).for_each(|p| p[3] = if p[3] as usize >= cut { 255 } else { 0 });
 }
 
-/// One mesh per ground-cover layer, plus a simpler far one for bushes, built from the level's recipes; keyed as the cover layers are.
 fn tuft_meshes(kinds: &Value) -> Vec<((String, bool), MeshSource)> {
     let mesh = |m: terrain::placement::Tuft| {
         let vertices = (0..m.pos.len()).map(|k| Vertex { pos: m.pos[k], u: m.uv[k][0], normal: m.nrm[k], v: m.uv[k][1], color: m.col[k] }).collect();
@@ -558,7 +523,6 @@ fn tuft_meshes(kinds: &Value) -> Vec<((String, bool), MeshSource)> {
     out
 }
 
-/// Six crossed cards, as Foliage._alpha_card_mesh: card i shows the i-th sixth of a tree sheet.
 fn star_card() -> MeshSource {
     let corners = [[0.0f32, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
     let mut vertices = Vec::new();
@@ -585,12 +549,10 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// A baked building as LevelBuildings._convert: winding and V flipped for Godot, darkened toward the ground.
 fn building_mesh(b: &Building) -> MeshSource {
     building_mesh_on(b, &|_, _| 0.0)
 }
 
-/// `building_mesh` for a model whose ground isn't flat: its base is darkened by height above `ground`.
 fn building_mesh_on(b: &Building, ground: &dyn Fn(f32, f32) -> f32) -> MeshSource {
     let mut vertices = Vec::new();
     for t in (0..b.p.len() / 3).step_by(3) {
@@ -618,8 +580,6 @@ fn building_mesh_on(b: &Building, ground: &dyn Fn(f32, f32) -> f32) -> MeshSourc
     MeshSource { vertices, lods: vec![(0..n).collect()], pipe: Pipe::Prop, coarse }
 }
 
-/// (road weight, tarmac weight) under a point, read from the nearest road-frame texel as LevelData.surface_at does.
-/// The particle field the weather table asks for under condition `id`, if any.
 fn weather_particles(game: &Game, id: &str) -> Option<render::effects::Weather> {
     let rows = config::Catalogue::authored().weather;
     let row = config::Catalogue::by_id(&rows, id)?;
@@ -628,7 +588,6 @@ fn weather_particles(game: &Game, id: &str) -> Option<render::effects::Weather> 
     render::effects::Weather::spawn(kind, num("particle_count") as usize, num("wind_dir") as f32, num("particle_speed") as f32)
 }
 
-/// What the effects read off the physics car each tick: per-wheel contact state and the car's pose and engine counters.
 fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::emitters::CarIn) {
     let car = &game.car;
     let (v, dt) = (&car.vehicle, &car.drivetrain);
@@ -639,13 +598,12 @@ fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::e
         .map(|i| {
             let c = &dt.contacts[i];
             let mut pos = xf.xform(v.wheels[i].position);
-            // The effects take the ground to be a radius under the hub, but the drawn hub sits several cm lower than that.
             if v.wheels[i].in_contact {
                 pos.y = v.wheels[i].contact_point.y + r;
             }
             let cp = gdcompat::Vec3::new(pos.x, pos.y - r, pos.z);
             let vel = v.linear_velocity + v.angular_velocity.cross(cp - xf.origin);
-            let surf = game.surface.as_ref().map_or([1.0, 0.0], |s| s.surface_at(pos.x as f64, pos.z as f64));
+            let surf = game.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(pos.x as f64, pos.z as f64));
             render::emitters::WheelIn {
                 contact: c.live,
                 pos: g(pos),
@@ -657,7 +615,8 @@ fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::e
                 force_n: dt.wheel_force_n(i),
                 driven: dt.is_wheel_driven(i),
                 front: dt.specs[i].use_as_steering,
-                surf,
+                road_weight: surf.road,
+                tarmac_weight: surf.tarmac,
             }
         })
         .collect();
@@ -666,7 +625,6 @@ fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::e
     (wheels, render::emitters::CarIn { basis, origin: g(xf.origin), vel: g(v.linear_velocity), misfires: e.misfire_count, limiter_cuts: e.limiter_cut_count, nitrous: e.nitrous_delivering })
 }
 
-/// Bilinear on the baked height grid, as LevelBake.height.
 fn ground(b: &LevelBake, x: f32, z: f32) -> f32 {
     let (n, size) = (b.n as usize, b.size as f32);
     let cell = size / (n - 1) as f32;
@@ -684,7 +642,6 @@ fn ground(b: &LevelBake, x: f32, z: f32) -> f32 {
 
 type Chunks = HashMap<(u8, [i64; 2]), terrain::Chunk>;
 
-/// The ground chunks within `reach` metres of `at`, finest first.
 fn chunks_near(chunks: &Chunks, at: [f64; 2], reach: f64) -> Vec<&terrain::Chunk> {
     let overlaps = |c: &terrain::Chunk| (0..2).all(|k| at[k] + reach >= c.job.origin[k] as f64 && at[k] - reach < c.job.origin[k] as f64 + c.job.size_m);
     let mut near: Vec<_> = chunks.values().filter(|c| c.job.level as u8 <= 2 && overlaps(c)).collect();
@@ -692,7 +649,6 @@ fn chunks_near(chunks: &Chunks, at: [f64; 2], reach: f64) -> Vec<&terrain::Chunk
     near
 }
 
-/// Height of the surface the streamer draws (LevelStreamer.height_at): the finest built chunk under the point, else the baked grid. `near` is `chunks_near`.
 fn drawn_height(near: Option<&[&terrain::Chunk]>, bake: &LevelBake, x: f32, z: f32) -> f32 {
     let at = [x as f64, z as f64];
     let under = |c: &&&terrain::Chunk| (0..2).all(|k| (0.0..c.job.size_m).contains(&(at[k] - c.job.origin[k] as f64)));
@@ -711,7 +667,6 @@ fn translation(at: [f32; 3]) -> [[f32; 4]; 3] {
     yaw_rows(0.0, at)
 }
 
-/// Where a baked building or shop stands: its rows in the world.
 fn building_rows(head: &Value, bake: &LevelBake) -> Option<[[f32; 4]; 3]> {
     let f = |k: &str| head[k].as_f64().unwrap_or(0.0) as f32;
     let h = |x: f32, z: f32| ground(bake, x, z);
@@ -740,17 +695,14 @@ struct Layout {
     card: usize,
     buildings: Vec<(usize, [[f32; 4]; 3])>,
     plots: Vec<PlotSlot>,
-    /// A rewritable mesh for each end's start line, the shown lines as (mesh, rows), and the poses they were made from.
     lines: [usize; 2],
     active: Vec<(usize, [[f32; 4]; 3])>,
     active_from: Vec<game::world::LinePose>,
     line_rev: u64,
-    /// Each building-like mesh's bounding sphere in its own space, for picking its level of detail.
     spheres: BTreeMap<usize, (Vec3, f32)>,
 }
 
 impl Layout {
-    /// Where every building and shown start line stands, as `Renderer::set_places` takes it.
     fn places(&self) -> Vec<(usize, [f32; 3], f32)> {
         let place = |&(mesh, rows): &(usize, [[f32; 4]; 3])| {
             let (c, radius) = self.spheres[&mesh];
@@ -760,7 +712,6 @@ impl Layout {
         self.buildings.iter().chain(&self.active).map(place).collect()
     }
 
-    /// Follows the shown rally; true when its lines changed and the live set needs retargeting.
     fn sync_lines(&mut self, renderer: &mut Renderer, bake: &LevelBake, poses: &[game::world::LinePose]) -> bool {
         if self.active_from == poses {
             return false;
@@ -775,7 +726,6 @@ impl Layout {
     }
 }
 
-/// Builds the start line standing at `pose` into its mesh, its coarser levels after the full one.
 fn show_line(renderer: &mut Renderer, bake: &LevelBake, mesh: usize, pose: &game::world::LinePose) {
     let height = |x: f64, z: f64| ground(bake, x as f32, z as f32) as f64;
     let m = game::world::dress_line(pose, &height).mesh;
@@ -792,12 +742,10 @@ fn show_line(renderer: &mut Renderer, bake: &LevelBake, mesh: usize, pose: &game
     renderer.rewrite_mesh(mesh, &vertices, full, &coarse);
 }
 
-/// Room for any start line on any ground: no slope adds vertices to a flat one, and each coarser level is a part of it.
 fn line_slot() -> MeshSource {
     let most = game::world::line_seeds().iter().map(|&s| models::start_lines::build(s as u32, &models::start_lines::Options { width: models::start_lines::WIDTH, len: models::start_lines::LEN, ..Default::default() }).mesh.pos.len() / 3).max().unwrap_or(0);
     let n = most * (1 + props::PART_ERRORS_M.len());
     let mut vertices = vec![Vertex::default(); n];
-    // Two corners give the slot a bounding sphere that holds any line.
     let (half_w, half_l) = (15.0, models::start_lines::LEN as f32 / 2.0 + 2.0);
     vertices[0].pos = [-half_w, -10.0, -half_l];
     vertices[1].pos = [half_w, 10.0, half_l];
@@ -805,7 +753,6 @@ fn line_slot() -> MeshSource {
     MeshSource { vertices, lods: vec![(0..n as u32).collect()], pipe: Pipe::Prop, coarse }
 }
 
-/// A level plot growing its `crop` as a building mesh: soil and plants following the ground, with its coarser levels.
 fn plot_building(plot: &Value, seed: u32, bake: &LevelBake) -> Option<Building> {
     let crop = plot["crop"].as_str().unwrap_or(models::crops::CROPS[0]);
     let pts: Vec<(f64, f64)> = plot["pts"].as_array()?.iter().filter_map(|q| Some((q["x"].as_f64()?, q["z"].as_f64()?))).collect();
@@ -817,12 +764,10 @@ fn plot_building(plot: &Value, seed: u32, bake: &LevelBake) -> Option<Building> 
     Some(Building { head: json!({ "kind": "plot", "x": cx, "z": cz, "lods": lods }), p: m.pos, n: m.nrm, uv: m.uv, c: m.col })
 }
 
-/// A crop plot's one mesh, with room for any crop state, and the state it holds (`None` is the level's own).
 struct PlotSlot {
     mesh: usize,
 }
 
-/// Puts plot `i` in crop state `look` into its mesh.
 fn show_plot(renderer: &mut Renderer, inp: &Inputs, i: usize, mesh: usize, look: Option<&str>) {
     let mut plot = inp.plots[i].clone();
     if let Some(crop) = look {
@@ -834,10 +779,8 @@ fn show_plot(renderer: &mut Renderer, inp: &Inputs, i: usize, mesh: usize, look:
     renderer.rewrite_mesh(mesh, &m.vertices, m.lods[0].len() as u32, &coarse);
 }
 
-/// How many chunks of each ground level (near to horizon) fit on the GPU at once.
 const TERRAIN_SLOTS: [u32; 4] = [210, 85, 309, 90];
 
-/// Vertices along one side of a ground chunk of `level`.
 fn ground_n(level: usize) -> usize {
     let s = terrain::Settings::default();
     [s.near_tile_m / s.near_stride_m, s.chunk_m / s.mid_stride_m, s.chunk_m / s.far_stride_m, s.horizon_blocks() as f64][level] as usize + 1
@@ -846,7 +789,6 @@ fn ground_n(level: usize) -> usize {
 fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
     let mut a = Assets::default();
     let mut levels = BTreeMap::new();
-    // Batches draw in this order: near ground first, so the coarser levels underneath fail the depth test before shading.
     for (level, slots) in TERRAIN_SLOTS.into_iter().enumerate() {
         let (n, level) = (ground_n(level), level as i64);
         let count = (n * n + terrain::perimeter(n).len()) as u32;
@@ -874,7 +816,6 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
 
     let mut plots = Vec::new();
     for (i, p) in inp.plots.as_array().into_iter().flatten().enumerate() {
-        // Built in every state once, to reserve room for the biggest and a sphere holding them all.
         let mut room: Vec<Vertex> = Vec::new();
         let mut rows = None;
         let mut corners = Vec::new();
@@ -940,7 +881,6 @@ fn camera_at(f: &[f32], aspect: f32, batches: u32) -> (Camera, [f32; 3]) {
     (cam, eye.to_array())
 }
 
-/// Width and length of the car's parts in car space, which is what the shadow quad covers.
 fn car_footprint(car: &CarSource) -> [f32; 2] {
     let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
     for v in car.parts.iter().flat_map(|p| p.vertices.iter()) {
@@ -958,11 +898,8 @@ pub struct World {
     live: Live,
     params: Vec<[f32; 4]>,
     footprint: [f32; 2],
-    /// Fixed camera for shots (`--cam=side|front|three_quarter`), looking at the car instead of using the game camera.
     pub cam: Option<String>,
-    /// Free camera for shots (`--eye`): 15 floats (transform, fov, near, far) used instead of the game's.
     pub eye: Option<[f32; 15]>,
-    /// A loaded state file's values, drawn in place of the game's.
     pub frozen: Option<crate::state::Frozen>,
     last_camera: [f32; 15],
     wheels: Vec<([f32; 3], f32, f32)>,
@@ -971,10 +908,8 @@ pub struct World {
     ghost_body: game::world_systems::run::ghost::GhostBody,
     ghost_clock: f64,
     ghost_mounts: Vec<render::car::WheelMount>,
-    /// Each other player's wheel spin angle, and the clock it was last turned at.
     player_spin: std::collections::HashMap<String, (f64, f32)>,
     felled_rev: u32,
-    /// The snow weather as last drawn: a change redraws every tree, tuft and ground chunk in its other look.
     snow: bool,
     cover_rev: u32,
     cover_cell: [i64; 2],
@@ -985,7 +920,6 @@ pub struct World {
     trees: usize,
 }
 
-/// A 16:9 window's frame at `GameConfig.render_height`, narrowed by the horizontal stretch, which is what Godot really renders (the path's own 400-tall logical size is only the project's design height).
 fn render_size(path: &CameraPath) -> (u32, u32) {
     let height = path.config["render_height"].as_f64().unwrap_or(RENDER_HEIGHT);
     ((height * 16.0 / 9.0 / path.horizontal_stretch.max(0.01)).round() as u32, height as u32)
@@ -1020,7 +954,6 @@ impl World {
         Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), player_spin: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
     }
 
-    /// Draws `car` from now on instead of the car the world was built with.
     pub fn set_car_source(&mut self, car: CarSource) -> Result<(), String> {
         self.renderer.set_car(&car)?;
         self.footprint = car_footprint(&car);
@@ -1029,7 +962,6 @@ impl World {
         Ok(())
     }
 
-    /// The for-sale cars on the shop yards, in the order their meshes were built.
     pub fn yard(&self) -> &[game::yard::YardCar] {
         &self.inp.yard
     }
@@ -1046,7 +978,6 @@ impl World {
         render_size(&self.inp.path)
     }
 
-    /// Re-sizes the frame to what a window of this size shows: `render_height` tall, as wide as its aspect allows after the horizontal stretch.
     pub fn fit_window(&mut self, window: (u32, u32)) {
         let path = &self.inp.path;
         let height = path.config["render_height"].as_f64().unwrap_or(RENDER_HEIGHT);
@@ -1059,12 +990,10 @@ impl World {
         self.live.dropped
     }
 
-    /// For the P overlay: the trees packed into the live set and the ground-cover tiles around the camera.
     pub fn scenery_counts(&self) -> (usize, usize) {
         (self.trees, self.cover_tiles)
     }
 
-    /// The tree visibility row for a camera at `at`; with the game's level bake it uses that bake's indexed road lookup, as `level_trees.gd` does.
     fn tree_row(&self, at: [f32; 3], indexed: Option<&level::Bake>) -> i64 {
         let b = &self.inp.bake;
         if b.vis_row_count() == 0 {
@@ -1078,7 +1007,6 @@ impl World {
         self.row_of(nearest)
     }
 
-    /// The row for road sample `n`. A row is seen from its first sample, which for a road's first few samples sits on the previous road, so those use the next row.
     fn row_of(&self, n: usize) -> i64 {
         let b = &self.inp.bake;
         let every = b.vis_every.max(1) as usize;
@@ -1095,7 +1023,6 @@ fn tuft_of(layout: &Layout, layer: &str, far: bool) -> Option<usize> {
     layout.tufts.get(&(layer.to_string(), far)).copied()
 }
 
-/// The keys to draw from `eye`, and how many of them are trees.
 fn wanted(inp: &Inputs, layout: &Layout, row: i64, ground: Option<&Keys>, game: &Game, eye: [f32; 2], size: usize) -> (Keys, usize) {
     let mut keys = Keys::with_capacity_and_hasher(size, Default::default());
     keys.extend(ground.into_iter().flatten());
@@ -1114,7 +1041,6 @@ fn wanted(inp: &Inputs, layout: &Layout, row: i64, ground: Option<&Keys>, game: 
 const GAME_COVER: u64 = COVER | 1 << 59;
 const TILE_BIAS: i64 = 2048;
 
-/// A key for tuft `k` of layer `li` in game cover tile `t`; the flag bit tells it from a key into the level files' cover.
 fn game_cover_key(t: [i64; 2], li: usize, k: usize) -> u64 {
     GAME_COVER | ((t[0] + TILE_BIAS) as u64 & 0xFFF) << 44 | ((t[1] + TILE_BIAS) as u64 & 0xFFF) << 32 | (li as u64 & 0xFF) << 24 | k as u64
 }
@@ -1124,7 +1050,6 @@ fn game_cover_at(cover: &game::cover::Cover, at: u64) -> Option<(&game::cover::L
     Some((cover.tiles.get(&t)?.get((at >> 24 & 0xFF) as usize)?, (at & 0xFF_FFFF) as usize))
 }
 
-/// Adds the tufts of the game's cover tiles that lie within draw range of `eye`.
 fn game_cover_keys(layout: &Layout, cover: &game::cover::Cover, eye: [f32; 2], keys: &mut Keys) {
     for (&t, layers) in &cover.tiles {
         for (li, layer) in layers.iter().enumerate() {
@@ -1182,7 +1107,6 @@ fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), t
 
 const COORD_BIAS: i64 = 1 << 19;
 
-/// `tag` is what makes a changed chunk a new key: a near tile's stitch, a horizon cut's hash, or a coarse chunk's covered tiles.
 fn ground_key(level: u8, coord: [i64; 2], tag: i64) -> u64 {
     TERRAIN | (level as u64) << 56 | ((tag & 0xFFFF) as u64) << 40 | ((coord[0] + COORD_BIAS) as u64 & 0xFFFFF) << 20 | ((coord[1] + COORD_BIAS) as u64 & 0xFFFFF)
 }
@@ -1199,8 +1123,6 @@ fn ground_tag(at: u64) -> i64 {
 const TILES_PER_CHUNK: usize = (CHUNK_M / NEAR_TILE_M) as usize;
 const ALL_TILES: i64 = (1 << (TILES_PER_CHUNK * TILES_PER_CHUNK)) - 1;
 
-/// The streamer's near, mid and far chunks as live-set keys; a far chunk under a mid one at the same coord is left out.
-/// A mid or far chunk wholly under near tiles is left out; one partly under them carries which tiles in its key.
 fn ground_keys(chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk>, horizon_cut: &BTreeMap<[i64; 2], Vec<u8>>, holes: &BTreeMap<[i64; 2], i64>, layout: &Layout, cuts: &mut Cuts) -> Keys {
     let covered = |level: u8, coord: &[i64; 2]| if level == 1 || level == 2 { holes.get(coord).copied().unwrap_or(0) } else { 0 };
     chunks
@@ -1220,7 +1142,6 @@ fn ground_keys(chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk>, horizon_cut: &B
 
 type Cuts = HashMap<u64, Vec<u8>, foldhash::fast::FixedState>;
 
-/// A byte that changes with the cut, so a re-cut block gets a new live-set key and is uploaded again.
 fn cut_tag(cut: &[u8]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -1228,7 +1149,6 @@ fn cut_tag(cut: &[u8]) -> u64 {
     if cut.is_empty() { 0 } else { h.finish() & 0xFF }
 }
 
-/// Grid vertices of a horizon block whose four cells are all drawn finer: sunk under that finer ground in place of the hole Godot cuts.
 fn sunk_vertices(cut: Option<&Vec<u8>>) -> Vec<bool> {
     let Some(cut) = cut.filter(|c| !c.is_empty()) else { return Vec::new() };
     let n = HORIZON_CELLS + 1;
@@ -1236,7 +1156,6 @@ fn sunk_vertices(cut: Option<&Vec<u8>>) -> Vec<bool> {
     (0..n * n).map(|i| { let (x, z) = ((i % n) as i64, (i / n) as i64); cell(x - 1, z - 1) && cell(x, z - 1) && cell(x - 1, z) && cell(x, z) }).collect()
 }
 
-/// Extra culling radius of a terrain instance: a horizon block is far wider than the slack the others get.
 fn terrain_reach(level: i64) -> f32 {
     if level == 3 { HORIZON_REACH_M } else { 0.0 }
 }
@@ -1245,8 +1164,6 @@ fn sink(sunk: &[bool], i: usize) -> f32 {
     if sunk.get(i).copied().unwrap_or(false) { HORIZON_SINK_M } else { 0.0 }
 }
 
-/// Vertices of a coarse chunk whose surrounding cells all lie under near tiles (`mask`, a bit per tile), skirts following their grid vertex.
-/// Cells past the chunk's edge count as covered, so a covered edge hangs no skirt wall up through the near tiles.
 fn covered_vertices(mask: i64, n: usize, cells_per_tile: usize) -> Vec<bool> {
     if mask == 0 {
         return Vec::new();
@@ -1278,7 +1195,6 @@ fn game_terrain(layout: &Layout, chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk
     }
     let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
     let mut out: Vec<[f32; 4]> = Vec::with_capacity(a.verts.len() * 3);
-    // Covered coarse vertices all go to one point under the chunk, so the triangles between them have no area and draw no pixels.
     let floor = a.verts.iter().map(|v| v[1]).fold(f32::MAX, f32::min) - HORIZON_SINK_M;
     for i in 0..a.verts.len() {
         let (v, uv, uv2) = (a.verts[i], a.uvs[i], a.uv2s[i]);
@@ -1295,7 +1211,6 @@ fn game_terrain(layout: &Layout, chunks: &HashMap<(u8, [i64; 2]), terrain::Chunk
     Some(Want { instance, terrain: Some((l, bytemuck::cast_slice(&out).to_vec())) })
 }
 
-/// A camera frame (basis columns then origin) beside the car: `side` is level with it, `front` ahead, anything else three-quarter from the front left.
 fn car_cam(pose: &[f32; 12], mode: &str) -> [f32; 12] {
     let (x, z) = (Vec3::new(pose[0], pose[1], pose[2]), Vec3::new(pose[6], pose[7], pose[8]));
     let target = Vec3::new(pose[9], pose[10], pose[11]) + Vec3::Y * 0.5;
@@ -1318,32 +1233,26 @@ fn game_pose(t: &gdcompat::Transform3D) -> [f32; 12] {
 }
 
 impl World {
-    /// Replaces the sign text standing in the world.
     pub fn set_signs(&mut self, font: &ui::FontMetrics, signs: &[render::Sign]) {
         self.renderer.set_signs(font, signs);
     }
 
-    /// Stands the column of light on the sat nav's destination (`None` hides it).
     pub fn set_beam(&mut self, foot: Option<[f32; 3]>) {
         self.renderer.set_beam(foot);
     }
 
-    /// Draws the racing line along `points` (empty hides it).
     pub fn set_racing_line(&mut self, chevrons: &[render::props::Chevron]) {
         self.renderer.set_racing_line(chevrons);
     }
 
-    /// Stretches tape across the junction roads a stage leaves untaken and stands the stage's coins (empty hides them).
     pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]], seconds: f32) {
         self.renderer.set_tape(tapes, coins, seconds);
     }
 
-    /// Places the sat-nav arrow for the next frame (`None` hides it).
     pub fn set_arrow(&mut self, rows: Option<[f32; 12]>) {
         self.renderer.set_arrow(rows);
     }
 
-    /// Records one frame of what `game` holds: its camera, its car and the ground its streamer has built; the grass comes from `game.cover`; trees and buildings come from the level files around the camera.
     pub fn draw_game(&mut self, game: &Game, seconds: f32, enc: &mut wgpu::CommandEncoder) {
         let Some(view) = game.view() else { return };
         let (b, o) = (&view.transform.basis, view.transform.origin);
@@ -1363,7 +1272,6 @@ impl World {
         let mut changes = Vec::new();
         let snow = game.world_snow();
         if snow != self.snow {
-            // Everything streamed in goes, and comes back below in the new look (trees as the other species, snowy tufts, rebuilt ground).
             self.snow = snow;
             changes.extend(self.live.retarget(&Keys::default()));
             self.row = -2;
@@ -1425,7 +1333,6 @@ impl World {
         self.renderer.frame(&cam, &changes, enc);
     }
 
-    /// The last drawn frame as a state file (see `state.rs`).
     pub fn capture(&self, game: &Game, seconds: f32) -> Value {
         let wheels: Vec<[f32; 6]> = self.renderer.car().map_or_else(Vec::new, |c| c.wheels.iter().map(|w| [w.hub[0], w.hub[1], w.hub[2], w.steer, w.spin, w.lean]).collect());
         let crowd = match (&game.spectators, &game.streamer) {
@@ -1449,7 +1356,6 @@ impl World {
         })
     }
 
-    /// `--eye=ex,ez,tx,tz[,h,fov]`: looks from `h` m over the ground at (ex, ez) toward (tx, tz) and parks the car 30 m behind the camera, with the crowds placed around it.
     pub fn aim_at_crowd(&mut self, game: &mut Game, spec: &str) -> Result<(), String> {
         let v: Vec<f32> = spec.split(',').filter_map(|p| p.trim().parse().ok()).collect();
         if v.len() < 4 {
@@ -1517,7 +1423,6 @@ impl World {
         }
     }
 
-    /// Hands the weather's fog, light, sky, sway and falling particles to the renderer.
     fn apply_weather(&mut self, game: &Game) {
         let look = game.weather_look();
         params::set_weather(&mut self.params, look.fog, look.fog_end, look.light, look.sway, &game.config);
@@ -1556,7 +1461,6 @@ impl World {
         }
     }
 
-    /// Puts the cockpit interior at the camera, lit like the car, with its steering wheel following the front wheels' real angle.
     fn pose_cockpit(&mut self, game: &Game, eye: &gdcompat::Transform3D, shown: bool) {
         let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
         let Some(c) = self.renderer.cockpit_mut() else { return };
@@ -1569,7 +1473,6 @@ impl World {
         c.wheels[0] = render::cockpit::wheel_pose(game.car.steering as f32, game.config.f64("cockpit_steer_ratio") as f32);
     }
 
-    /// Places the pace ghost at its point on the route with its faked suspension, lean and drift, lit like the player's car; hidden outside a stage.
     fn pose_ghost(&mut self, game: &Game) {
         use game::world_systems::run::game::{ghost_motion, ghost_tune};
         let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
@@ -1577,7 +1480,6 @@ impl World {
         let Some(ghost) = self.renderer.ghost_mut() else { return };
         ghost.visible = now.is_some();
         let Some((clock, motion)) = now else { return };
-        // A clock that went back or leapt is a new stage: the body starts again at rest.
         let mut dt = clock - self.ghost_clock;
         if !(0.0..0.5).contains(&dt) {
             (self.ghost_body, dt) = (Default::default(), 0.0);
@@ -1587,7 +1489,6 @@ impl World {
         let hubs: Vec<[f32; 3]> = self.ghost_mounts.iter().map(|m| m.hub).collect();
         let drawn = self.ghost_body.step(dt as f32, motion, &hubs, radius, |x, z| game.ground_height(x as f64, z as f64) as f32, ghost_tune(game));
         ghost.pose = drawn.pose;
-        // The model's lowest point sits on the ground.
         ghost.pose[10] -= min_y;
         ghost.light = light;
         for ((w, m), lift) in ghost.wheels.iter_mut().zip(&self.ghost_mounts).zip(drawn.lift) {
@@ -1597,7 +1498,6 @@ impl World {
         }
     }
 
-    /// Places the other players' ghost cars where their latest poses put them.
     pub fn pose_players(&mut self, game: &Game) {
         let now = platform::now_ms() / 1000.0;
         let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
@@ -1614,7 +1514,6 @@ impl World {
             car.pose = [x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, p.pos[0], p.pos[1], p.pos[2]];
             car.light = light;
             let spin = self.player_spin.entry(id).or_insert((now, 0.0));
-            // The tyre reaches the model's lowest point, so that gap is its radius.
             let radius = car.wheels.first().map_or(0.3, |w| w.hub[1] - car.min_y).max(0.1);
             let dt = (now - spin.0).clamp(0.0, 0.5) as f32;
             *spin = (now, (spin.1 - p.speed * dt / radius) % std::f32::consts::TAU);
@@ -1625,17 +1524,14 @@ impl World {
         }
     }
 
-    /// Shows another player's car as a see-through ghost under their peer id (`None` removes it).
     pub fn set_player_ghost_source(&mut self, id: &str, car: Option<&CarSource>) -> Result<(), String> {
         self.renderer.set_player_ghost(id, car, GHOST_ALPHA)
     }
 
-    /// Peer ids of the other players' ghost cars now loaded.
     pub fn player_ghost_ids(&self) -> Vec<String> {
         self.renderer.player_ids()
     }
 
-    /// Shows `car` as the see-through pace ghost (`None` removes it).
     pub fn set_ghost_source(&mut self, car: Option<&CarSource>) -> Result<(), String> {
         self.ghost_mounts = car.map(|c| c.wheels.clone()).unwrap_or_default();
         self.ghost_body = Default::default();
@@ -1651,7 +1547,6 @@ impl World {
         }
     }
 
-    /// `settle` for a live game: frames of its current state until every queued upload has landed.
     pub fn settle_game(&mut self, gpu: &Gpu, game: &Game) {
         if let Some(st) = &game.streamer {
             let mut n = [0usize; 4];
@@ -1670,7 +1565,6 @@ impl World {
         gpu.queue.submit([enc.finish()]);
     }
 
-    /// The batches that drew anything in the last frame, by pipeline: the counterpart of the Godot report's per-node list.
     pub async fn breakdown(&self, t_s: f64) -> Value {
         let counts = self.renderer.read_counts().await;
         let mut by_owner = serde_json::Map::new();
@@ -1694,12 +1588,10 @@ pub struct Options {
     pub ticks: usize,
 }
 
-
 pub fn device_info(gpu: &Gpu, web: bool) -> Value {
     json!({ "os": if web { "web" } else { std::env::consts::OS }, "model": gpu.adapter_name, "web": web, "gl": gpu.gl })
 }
 
-/// For each drawn wheel mount, the physics wheel it shows: the nearest hardpoint (top view) not already taken, so no two drawn wheels ever share one. Reads only authored positions, never a pose that is rewritten each frame.
 fn match_wheels(mounts: &[[f32; 3]], hardpoints: &[[f32; 3]]) -> Vec<Option<usize>> {
     let mut taken = vec![false; hardpoints.len()];
     mounts
@@ -1715,7 +1607,6 @@ fn match_wheels(mounts: &[[f32; 3]], hardpoints: &[[f32; 3]]) -> Vec<Option<usiz
 
 #[cfg(test)]
 mod tests {
-
     #[test]
     fn ground_keys_round_trip_level_coord_and_a_16_bit_tag() {
         let k = ground_key(2, [-7, 12], 0xBEEF);
@@ -1818,7 +1709,6 @@ mod tests {
 
     #[test]
     fn shrunk_sheets_keep_their_coverage() {
-        // Every other column solid: a plain average would be half-clear everywhere.
         let px: Vec<u8> = (0..64 * 64).flat_map(|i| [9, 9, 9, if i % 2 == 0 { 255 } else { 0 }]).collect();
         let mut small = halved(&px, 32, 32);
         small.chunks_mut(4).enumerate().for_each(|(i, p)| p[3] = (i % 100) as u8);
@@ -1852,7 +1742,6 @@ mod slot_tests {
         let s = terrain::Settings::default();
         let (tile, reach) = (s.near_tile_m, terrain::planner::NEAR_REACH_M + terrain::planner::NEAR_KEEP_MARGIN_M);
         let span = (reach / tile) as i64 + 2;
-        // The car at a few spots inside one tile; a tile counts if its nearest point is in reach.
         for here in [[0.0, 0.0], [tile / 2.0, 0.0], [tile / 2.0, tile / 2.0], [7.0, 3.0]] {
             let gap = |t: i64, p: f64| (p - p.clamp(t as f64 * tile, (t + 1) as f64 * tile)).abs();
             let kept = (-span..span).flat_map(|x| (-span..span).map(move |z| (x, z))).filter(|&(x, z)| gap(x, here[0]).hypot(gap(z, here[1])) <= reach).count();

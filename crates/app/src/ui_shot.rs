@@ -14,7 +14,6 @@ use render::{Gpu, UiPass};
 use ui::nav::Nav;
 use ui::{paint, DrawList, Rect, Tree};
 
-/// The flat colour Godot's capture clears to (`benchmark/menu_flow.gd` `_shot`), as 8-bit RGB.
 pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
@@ -30,7 +29,6 @@ const LEVEL: i64 = 4;
 const LOBBY: (&str, usize) = ("K7Q2", 3);
 const HUD_STATES: &str = include_str!("../../../benchmark/flows/hud_states.json");
 
-/// Every name `render` accepts: the idle HUD, the HUD states of `benchmark/flows/hud_states.json` (the Godot side poses the same ones) and the pages.
 pub fn names() -> Vec<String> {
     let mut v = vec!["hud".to_string(), "hud_yaw".to_string()];
     v.extend(hud_states().into_iter().map(|(n, _)| n));
@@ -38,7 +36,6 @@ pub fn names() -> Vec<String> {
     v
 }
 
-/// The money box shows on the pause menu's pages (which includes settings), not on the garage, tune or wreck pages.
 fn has_money(name: &str) -> bool {
     name.starts_with("pause_") || name.starts_with("settings_") || name == "confirm" || name == "main_in_lobby"
 }
@@ -155,7 +152,6 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
     })
 }
 
-/// The minimap as Godot shows it on the level's first frame: the car at the spawn point, ground shown within the reveal radius.
 async fn level_map_data(levels: &str) -> Result<(MapData, serde_json::Value), String> {
     let level = "hafren_5km";
     let raw = assets::bake::LevelBake::load(&platform::load(&format!("{levels}/{level}.bake.bin")).await?)?;
@@ -166,7 +162,6 @@ async fn level_map_data(levels: &str) -> Result<(MapData, serde_json::Value), St
 
 async fn spawn_minimap(levels: &str, at_teleport: bool) -> Result<(Vec<u8>, usize), String> {
     let (data, json) = level_map_data(levels).await?;
-    // The benchmark's start (`level_spawn` = road 31, node 4, facing node 3).
     let node = |i: usize| [json["roads"][31][i]["x"].as_f64().unwrap_or(0.0) as f32, json["roads"][31][i]["z"].as_f64().unwrap_or(0.0) as f32];
     let (mut pos, to) = (node(4), node(3));
     let len = (to[0] - pos[0]).hypot(to[1] - pos[1]).max(1e-6);
@@ -184,7 +179,6 @@ async fn spawn_minimap(levels: &str, at_teleport: bool) -> Result<(Vec<u8>, usiz
     Ok((minimap_paint::warp(&pic, &cfg, &frame, d, [0.0, -1.0], None), d))
 }
 
-/// `assets` holds `fonts/Jersey10.ttf.tapn`, `levels` the level files; returns `FRAME` RGBA pixels.
 pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result<Vec<u8>, String> {
     let font = crate::shell::load_font(assets).await?;
     let mut list = DrawList::default();
@@ -194,7 +188,6 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
     if name.starts_with("hud") {
         paint_hud(name, &font, &mut list);
         if name == "hud_yaw" {
-            // The H overlay's turning readout mid-corner: the input asks for more than the eased request, the tyres lag it, the assist catches a slide.
             let y = physics::car::YawReadout { wants: 9_000.0, requested: 6_500.0, tyres: 4_200.0, assist: -1_100.0, scale: 12_000.0 };
             chrome::paint_yaw(FRAME, 0.0, &y, &font, &mut list);
         }
@@ -213,7 +206,6 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         if let Some(n) = Nav::of(&tree, page.root) {
             Nav::update(&mut tree, n);
         }
-        // Wrapped text takes its height from the width the pass before gave it.
         for _ in 0..2 {
             tree.layout(page.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
         }
@@ -233,7 +225,6 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         }
         paint(&tree, page.root, &font, &mut list);
         if let Some(area) = page.area {
-            // The whole level, then zoomed in on a corner of it, with the cursor away from the car.
             let (data, json) = level_map_data(levels).await?;
             let node = |i: usize| [json["roads"][31][i]["x"].as_f64().unwrap_or(0.0) as f32, json["roads"][31][i]["z"].as_f64().unwrap_or(0.0) as f32];
             let map = game::world_systems::run::game::roam::TeleportMap { size_m: data.size_m, car: node(4), heading: [node(3)[0] - node(4)[0], node(3)[1] - node(4)[1]] };
@@ -250,7 +241,6 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             game::pages::teleport::paint(&v, r, Some(px as u32), &font, &mut list);
         }
         if name == "results" || name == "results_level_up" {
-            // Mid coin burst, or just after the XP bar crosses a level.
             let t = if name == "results" { 2.7 } else { 5.2 };
             game::pages::results::paint(&sample_results(), t, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
         }

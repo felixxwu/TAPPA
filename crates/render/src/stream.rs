@@ -3,7 +3,6 @@
 use crate::cull::Instance;
 use std::collections::VecDeque;
 
-/// Applied in order: push a chunk's `TerrainVertices` before the `Set` that makes it visible.
 #[derive(Clone, Debug)]
 pub enum InstanceChange {
     Set(u32, Instance),
@@ -38,7 +37,6 @@ impl Stream {
         self.queue.len()
     }
 
-    /// The oldest changes that fit this frame's budget. The first one always goes, so an oversized chunk can't stall the queue.
     pub fn take(&mut self) -> Vec<InstanceChange> {
         let mut spent = 0;
         let mut out = Vec::new();

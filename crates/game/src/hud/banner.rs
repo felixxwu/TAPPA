@@ -23,7 +23,6 @@ impl Banner {
         self.t.is_some()
     }
 
-    /// Advances by `dt` (it runs while paused too, so the caller passes real frame time).
     pub fn tick(&mut self, dt: f32) {
         if let Some(t) = &mut self.t {
             *t += dt;

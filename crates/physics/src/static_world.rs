@@ -10,7 +10,6 @@ const MARGIN_FRACTION: f32 = 0.08;
 const DEFAULT_MARGIN: f32 = 0.04;
 const GROUND_LIFT: f32 = 0.2;
 
-/// Godot's convex radius for a shape: the default margin, shrunk for thin shapes.
 pub fn margin(min_extent: f32) -> f32 {
     DEFAULT_MARGIN.min(min_extent * MARGIN_FRACTION)
 }
@@ -39,11 +38,9 @@ impl TreeParams {
 
 struct TileBody {
     body: u32,
-    /// Tree index of each box currently in the compound, in compound order.
     ids: Vec<u32>,
 }
 
-/// Tree hitboxes near the car, one static compound body per 100 m tile, built and dropped the way `LevelTrees._update_collision` does.
 pub struct Trees {
     xf: Vec<f32>,
     tile_first: Vec<i32>,
@@ -100,7 +97,6 @@ impl Trees {
         [self.xf[k + 3], self.xf[k + 7] + GROUND_LIFT + self.params.height * 0.5, self.xf[k + 11]]
     }
 
-    /// Spots of the trees too short for a hitbox inside the square at `min`: the car drags through them like bushes.
     pub fn saplings(&self, min: [f32; 2], size: f32) -> Vec<[f32; 2]> {
         let reach = size * 0.5;
         let mut out = Vec::new();
@@ -116,7 +112,6 @@ impl Trees {
         out
     }
 
-    /// Builds the tiles within `collision_m` of the car and drops those past twice that.
     pub fn update(&mut self, gw: &mut GodotWorld, x: f32, z: f32) {
         let near = self.params.collision_m;
         let mut far: Vec<usize> = self.tiles.keys().copied().filter(|&i| self.distance_to(i, x, z) > near * 2.0).collect();
@@ -139,7 +134,6 @@ impl Trees {
         }
     }
 
-    /// The tree a contact with static body `body`'s box number `sub` touched, and its size factor (1 at `full_height` and above).
     pub fn hit(&self, body: u32, sub: u32) -> Option<(u32, f64)> {
         let t = self.tiles.values().find(|t| t.body == body)?;
         let idx = *t.ids.get(sub as usize)?;
@@ -147,7 +141,6 @@ impl Trees {
         Some((idx, h.clamp(0.0, 1.0) as f64))
     }
 
-    /// Every standing tree with a hitbox within `reach` of a spot, and how far its trunk is.
     pub fn standing_near(&self, x: f32, z: f32, reach: f32) -> Vec<(u32, f32)> {
         let mut out = Vec::new();
         for i in self.cells_near(x, z, reach) {
@@ -162,7 +155,6 @@ impl Trees {
         out
     }
 
-    /// Takes the tree's box out of its tile's body.
     pub fn fell(&mut self, gw: &mut GodotWorld, idx: u32) {
         if !self.fallen.insert(idx) {
             return;
@@ -187,7 +179,6 @@ const HEDGE_STEP: f32 = 1.0;
 const ROAD_CLEAR_M: f32 = 0.75;
 const FENCE_REACH_M: f32 = 150.0;
 
-/// The level's stock fences and hedges as one static compound per 250 m chunk (a port of `level_fences.gd`), built near the car.
 pub struct Fences {
     chunks: HashMap<(i32, i32), Vec<BoxPart>>,
     live: HashMap<(i32, i32), u32>,
@@ -202,7 +193,6 @@ fn dist2(a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 impl Fences {
-    /// `height` is the ground height; `road` gives (metres to the nearest road, its half width) there.
     pub fn new(fences: &[Value], height: &dyn Fn(f64, f64) -> f64, road: &dyn Fn(f64, f64) -> (f32, f32)) -> Fences {
         let mut f = Fences { chunks: HashMap::new(), live: HashMap::new() };
         let clear = |p: [f32; 2]| {
@@ -258,7 +248,6 @@ impl Fences {
         });
     }
 
-    /// The boxes of chunk `key`, for comparing against Godot's bodies.
     pub fn chunk(&self, key: (i32, i32)) -> &[BoxPart] {
         self.chunks.get(&key).map(|v| v.as_slice()).unwrap_or(&[])
     }

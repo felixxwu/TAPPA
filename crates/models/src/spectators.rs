@@ -1,6 +1,4 @@
-//! Procedural low-poly spectators: abstract faceless peg figures built from a handful of primitives, modelled once at 1.75 m
-//! and scaled per person, with random clothes, hats, body shape and pose. A port of the old `tools/spectators.js`.
-//! The primitives follow three.js (r128) vertex for vertex, so a seed gives the same people as before.
+//! Procedural low-poly spectators: faceless peg figures built from a handful of primitives.
 
 use crate::{Mesh, Rng};
 use std::f64::consts::PI;
@@ -23,7 +21,6 @@ struct Pose {
     right: Option<(V3, V3)>,
 }
 
-/// Upper-arm and forearm directions for the right arm; the left arm mirrors x. `right` overrides the right arm only.
 fn pose(name: &str) -> Pose {
     let (upper, fore, right) = match name {
         "pockets" => ([0.25, -1.0, -0.15], [-0.45, -0.55, 0.55], None),
@@ -41,11 +38,8 @@ pub struct Opts {
     pub marshals: bool,
     pub rain: bool,
     pub limbless: bool,
-    /// A name from `POSE_NAMES`, or "random".
     pub pose: String,
 }
-
-// --- three.js primitives, non-indexed, in three's vertex order ---------------------------------
 
 fn expand(vertices: &[V3], indices: &[usize]) -> Vec<V3> {
     indices.iter().map(|&i| vertices[i]).collect()
@@ -95,7 +89,6 @@ fn cylinder(radius_top: f64, radius_bottom: f64, height: f64, segs: usize, open:
 }
 
 fn box_geo(w: f64, h: f64, d: f64) -> Vec<V3> {
-    // (u, v, w axes), u direction, v direction, plane width, height, depth
     let planes: [([usize; 3], f64, f64, f64, f64, f64); 6] = [
         ([2, 1, 0], -1.0, -1.0, d, h, w),
         ([2, 1, 0], 1.0, -1.0, d, h, -w),
@@ -138,7 +131,6 @@ fn icosahedron(radius: f64) -> Vec<V3> {
     out
 }
 
-/// A dome: the top `cover` of a sphere, `w` segments around and `h` rings.
 fn sphere(radius: f64, w: usize, h: usize, cover: f64) -> Vec<V3> {
     let theta_len = PI * cover;
     let theta_end = theta_len.min(PI);
@@ -170,8 +162,6 @@ fn sphere(radius: f64, w: usize, h: usize, cover: f64) -> Vec<V3> {
     expand(&vs, &idx)
 }
 
-// --- matrices (column-major, like three.js) ----------------------------------------------------
-
 type M4 = [f64; 16];
 
 fn multiply(a: &M4, b: &M4) -> M4 {
@@ -201,7 +191,6 @@ fn quat_x(angle: f64) -> [f64; 4] {
     [(angle / 2.0).sin(), 0.0, 0.0, (angle / 2.0).cos()]
 }
 
-/// Rotation taking +Y onto `to` (a unit vector).
 fn quat_from_y(to: V3) -> [f64; 4] {
     let r = to[1] + 1.0;
     let q = if r < 1e-6 { [0.0, 0.0, 1.0, 0.0] } else { [to[2], 0.0, -to[0], r] };
@@ -237,7 +226,6 @@ fn unit(v: V3) -> V3 {
     [v[0] / l, v[1] / l, v[2] / l]
 }
 
-/// Appends one person into `out`, placed by `root` (a column-major 4x4: the person's transform, 16 numbers).
 pub fn spectator(out: &mut Mesh, root: &[f64; 16], seed: u32, opts: &Opts) {
     let mut r = Rng::new(seed);
     let at = |x: f64, y: f64, z: f64, rx: f64, sx: f64, sy: f64, sz: f64| multiply(root, &compose([x, y, z], quat_x(rx), [sx, sy, sz]));
@@ -323,7 +311,6 @@ pub fn spectator(out: &mut Mesh, root: &[f64; 16], seed: u32, opts: &Opts) {
         }
     }
 
-    // Hats and hair are low-poly domes around the gem-shaped head; sized well past it so no head corner pokes through their flat faces.
     let (head_y, head_r) = (1.56, 0.14);
     add(out, icosahedron(head_r), skin, &at0(0.0, head_y, 0.0));
 
@@ -354,7 +341,6 @@ pub fn spectator(out: &mut Mesh, root: &[f64; 16], seed: u32, opts: &Opts) {
     }
 }
 
-/// `scale` uniformly (the baked people are modelled at 1.75 m and scaled to their height).
 pub fn scale_root(scale: f64) -> [f64; 16] {
     compose([0.0; 3], [0.0, 0.0, 0.0, 1.0], [scale; 3])
 }

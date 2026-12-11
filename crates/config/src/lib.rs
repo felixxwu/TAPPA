@@ -1,6 +1,4 @@
-//! Game configuration: the tunables, the catalogues and car setup (Phase 5 WP2).
-//! `Config` is the flat name -> `Value` map read from `config/game.toml`; `Catalogue` holds the authored tables;
-//! `apply_car` turns one catalogue car into a `CarSetup` for the physics crate.
+//! Game configuration: the tunables from `config/game.toml`, the authored catalogues, and turning a catalogue car into a physics setup.
 
 mod car;
 mod catalogue;
@@ -19,7 +17,6 @@ pub const GAME_TOML: &str = include_str!("../../../config/game.toml");
 #[derive(Debug, PartialEq)]
 pub struct UnknownField(pub String);
 
-/// Every `GameConfig` field by name, in the order `snapshot_values()` lists them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     names: Vec<String>,
@@ -38,7 +35,6 @@ impl Config {
         Ok(c)
     }
 
-    /// The authored defaults, i.e. a freshly constructed `GameConfig`.
     pub fn defaults() -> Config {
         Config::parse(GAME_TOML).expect("config/game.toml parses")
     }
@@ -59,7 +55,6 @@ impl Config {
         self.index.get(name).map(|&i| &self.values[i])
     }
 
-    /// A numeric field. A missing or non-numeric name is a bug in the caller, so it panics naming the field.
     pub fn f64(&self, name: &str) -> f64 {
         self.get(name).and_then(Value::as_f64).unwrap_or_else(|| panic!("config field {name} is missing or not a number"))
     }
@@ -72,7 +67,6 @@ impl Config {
         self.get(name).and_then(Value::as_bool).unwrap_or_else(|| panic!("config field {name} is missing or not a bool"))
     }
 
-    /// Writes a field. An unknown name is an error (and trips a debug assertion, like a typo in GDScript's `set`).
     pub fn set(&mut self, name: &str, value: Value) -> Result<(), UnknownField> {
         match self.index.get(name) {
             Some(&i) => {
@@ -86,7 +80,6 @@ impl Config {
         }
     }
 
-    /// Writes a number, keeping the field's int/float kind the way GDScript's typed `var` coerces.
     pub fn set_num(&mut self, name: &str, x: f64) -> Result<(), UnknownField> {
         let v = match self.get(name) {
             Some(Value::Int(_)) => Value::Int(x as i64),

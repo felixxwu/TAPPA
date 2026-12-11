@@ -1,5 +1,4 @@
 //! Behaviour of the Rust car on flat ground, ported from `test_car.gd`, `test_grip_servo_steering.gd` and `test_car_snapshot.gd`.
-//! Cars are synthetic (`physics::testing`) on the default config.
 
 use engine_sim::drivetrain::DriveMode;
 use engine_sim::surface::Surface;
@@ -295,8 +294,8 @@ fn the_gust_profile_is_pure_and_bounded() {
 
 struct OffRoad;
 impl Surface for OffRoad {
-    fn surface_at(&self, _x: f64, _z: f64) -> [f32; 2] {
-        [0.0, 0.0]
+    fn surface_at(&self, _x: f64, _z: f64) -> engine_sim::surface::SurfaceMix {
+        engine_sim::surface::SurfaceMix::OFF_ROAD
     }
 }
 
@@ -356,8 +355,6 @@ fn the_car_still_turns_while_braking_hard() {
     assert!((yaw0 - yaw1).length() > 0.05, "heading changed while braking and steering");
 }
 
-/// How far the front wheels point away from their own direction of travel (positive = left), after `ticks` of `keys` from `v`.
-/// The yaw-hold assist and the AWD drift pull are off: they steer on purpose, and this measures the plain grip-servo aim.
 fn wheel_off_travel(cfg: &CarConfig, v: [f32; 3], keys: &[usize], ticks: usize) -> Option<(f64, f64)> {
     let mut sim = Sim::new(cfg, |c| {
         c["yaw_hold_gain"] = json!(0.0);
@@ -397,7 +394,6 @@ fn steering_holds_its_side_while_sliding_under_power_either_way() {
     }
 }
 
-/// Yaw rate (positive = left) after `ticks` of `keys`, from 15 m/s straight ahead with the car already rotating at `spin`.
 fn yaw_rate_with_hold(cfg: &CarConfig, gain: f64, spin: f32, keys: &[usize], ticks: usize) -> Option<f32> {
     let mut sim = Sim::new(cfg, |c| {
         c["yaw_hold_gain"] = json!(gain);
@@ -419,7 +415,6 @@ fn a_centred_stick_countersteers_a_rotating_car() {
     }
 }
 
-/// The average angle between the nose and the direction of travel over ticks `from..to` on the throttle, from a sideways slide.
 fn slide_angle_with(cfg: &CarConfig, gain: f64, straighten_until: f64, from: usize, to: usize) -> Option<f32> {
     let mut sim = Sim::new(cfg, |c| {
         c["yaw_hold_gain"] = json!(gain);
@@ -440,14 +435,12 @@ fn slide_angle_with(cfg: &CarConfig, gain: f64, straighten_until: f64, from: usi
 #[test]
 fn a_centred_stick_points_the_nose_where_the_car_is_going() {
     for cfg in fixture_cars() {
-        // Averaged once the first swing of the slide is over: the car fishtails, so one instant could catch either run mid-swing.
         let Some(held) = slide_angle_with(&cfg, 1.0, 0.25, 30, 120) else { return };
         let free = slide_angle_with(&cfg, 0.0, 0.25, 30, 120).unwrap();
         assert!(held < free * 0.75, "{}: held {held} vs free {free}", cfg.id);
     }
 }
 
-/// The largest angle between nose and travel in 4 s of full throttle and right lock from 20 m/s.
 fn biggest_drift_angle(cfg: &CarConfig, gain: f64, straighten_until: f64, rate_scale: f64) -> Option<f32> {
     let mut sim = Sim::new(cfg, |c| {
         c["yaw_hold_gain"] = json!(gain);
@@ -579,9 +572,6 @@ fn a_grippy_car_dropped_on_the_ground_comes_to_rest() {
     }
 }
 
-
-
-
 #[test]
 fn the_steering_request_eases_toward_the_input_at_its_rate_or_at_once_at_zero() {
     for cfg in fixture_cars() {
@@ -619,10 +609,6 @@ fn the_yaw_readout_points_the_way_the_car_is_asked_to_turn() {
     }
 }
 
-
-// ---- suspension geometry (crates/engine_sim/src/geometry.rs) ----
-
-/// The heading (x of the forward vector) of the left and right steered wheels after settling.
 fn front_heading_x(cfg: &CarConfig, tweak: impl FnOnce(&mut Value)) -> Option<(f32, f32)> {
     let sim = Sim::new(cfg, tweak)?;
     let heading = |side: f32| {
@@ -644,7 +630,6 @@ fn toe_in_points_the_two_front_wheels_towards_each_other_and_none_leaves_them_sq
     }
 }
 
-/// How much of a sideways slide is left after a short time: the less grip, the more.
 fn slide_left_over(cfg: &CarConfig, tweak: impl FnOnce(&mut Value)) -> Option<f32> {
     let mut sim = Sim::new(cfg, tweak)?;
     sim.set_velocity([6.0, 0.0, 0.0]);
@@ -706,7 +691,6 @@ fn trail_makes_the_tyres_try_to_straighten_the_wheels() {
 
 #[test]
 fn the_tyres_own_pneumatic_trail_adds_to_the_pull_while_below_the_limit_and_fades_at_it() {
-    // The readout does not feed back into the physics, so two runs stay in step and can be compared tick by tick.
     let (mut below, mut at_limit) = (0, 0);
     for cfg in fixture_cars() {
         let run = |pneumatic: f64| {
@@ -767,7 +751,6 @@ fn authored_static_camber_holds_at_the_cars_own_ride_height_whatever_the_gain() 
     }
 }
 
-/// Mean travel from ride height (+ = bumped) of the steered wheels and of the others.
 fn front_rear_travel(sim: &Sim) -> (f64, f64) {
     let v = &sim.car.vehicle;
     let (mut f, mut nf, mut r, mut nr) = (0.0, 0.0, 0.0, 0.0);
@@ -778,10 +761,8 @@ fn front_rear_travel(sim: &Sim) -> (f64, f64) {
     (f / nf, r / nr)
 }
 
-/// Travel of the front and rear wheels after `ticks` from `speed`, braking or coasting, plus whether every wheel stayed on the ground.
 fn travel_after(cfg: &CarConfig, brake: bool, ticks: usize) -> Option<((f64, f64), bool)> {
     let mut sim = Sim::new(cfg, |_| {})?;
-    // Slow enough that the engine in its low start-up gear is not itself braking as hard as the tyres can.
     sim.set_velocity([0.0, 0.0, -6.0]);
     let mut grounded = true;
     for _ in 0..ticks {
@@ -791,8 +772,6 @@ fn travel_after(cfg: &CarConfig, brake: bool, ticks: usize) -> Option<((f64, f64
     Some((front_rear_travel(&sim), grounded))
 }
 
-/// On flat ground, braking pitches the body forward: against a coasting car, the front springs are more compressed and the rear
-/// ones less, and every wheel stays on the ground.
 #[test]
 fn braking_on_flat_ground_dives_the_nose_and_lifts_the_tail() {
     for cfg in fixture_cars() {
@@ -804,7 +783,6 @@ fn braking_on_flat_ground_dives_the_nose_and_lifts_the_tail() {
     }
 }
 
-/// A tick of input with analog left/right strengths (the way a wheel drives the car) and the throttle.
 fn wheel_input(left: f32, right: f32) -> CarInput {
     let mut a = [0.0f32; 11];
     a[FWD_PEDAL] = 0.3;

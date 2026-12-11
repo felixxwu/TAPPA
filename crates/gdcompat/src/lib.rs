@@ -1,5 +1,4 @@
 //! Godot-exact RNG, scalar helpers and f32 Vector3 / Basis / Transform3D / Color ops, ported from the 4.6.3 sources (build/godot_ref).
-//! Only what the ported scripts call is here: Vector3 arithmetic, dot, cross, length, normalized, limit_length, lerp, rotated; Basis axis-angle, scaled, transposed, inverse, xform; Transform3D xform, mul, inverses.
 
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
@@ -271,7 +270,6 @@ impl Neg for Vec3 {
     }
 }
 
-/// Row-major, like Godot's `Basis::rows`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Basis {
     pub rows: [[f32; 3]; 3],
@@ -438,7 +436,6 @@ pub struct Color {
 impl Color {
     pub const BLACK: Color = Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 };
 
-    /// Godot's `Color.html`: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa` (the `#` is optional). Bad input gives opaque black.
     pub fn html(s: &str) -> Color {
         if s.is_empty() {
             return Color::BLACK;

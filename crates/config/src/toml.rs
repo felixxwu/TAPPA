@@ -1,5 +1,4 @@
-//! The TOML subset `tools/export_config.gd` writes: `key = value` lines, `#` comments, and values that are
-//! numbers, bools, strings, arrays and inline tables (quoted keys). Strings use JSON escapes.
+//! Reads the TOML subset `config/game.toml` uses: `key = value` lines, `#` comments, and plain values or inline tables.
 
 use crate::Value;
 

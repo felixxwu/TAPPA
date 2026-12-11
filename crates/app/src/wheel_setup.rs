@@ -1,5 +1,4 @@
-//! `viewer --setup-wheel`: a console wizard that learns which raw axes are a racing wheel's steering and pedals and writes
-//! `wheel.json` beside the game's other saved data. The learning itself is `game::input::wheel::Wizard`.
+//! `viewer --setup-wheel`: a console wizard that learns which raw axes are a racing wheel's steering and pedals, and saves the mapping.
 
 use game::input::wheel::{Step, Wizard, WHEEL_FILE};
 use platform::input::{DeviceEvent, Gamepads};

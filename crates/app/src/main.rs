@@ -24,7 +24,6 @@ mod native {
             return if out.ok { Ok(()) } else { Err(out.detail) };
         }
         if args.flag("pads") || args.value("pads").is_some() {
-            // `--pads` runs until Ctrl+C; `--pads=<seconds>` stops after that long (and prints the ranges seen).
             return platform::pads::monitor(args.value("pads").and_then(|s| s.parse().ok()));
         }
         if args.flag("setup-wheel") {
@@ -68,7 +67,6 @@ mod native {
         pollster::block_on(drive(&args))
     }
 
-    /// Draws a saved state (F9) to `<out>/state.png`.
     async fn state_shot(args: &Args, path: &str) -> Result<(), String> {
         let d = Paths::default();
         let paths = Paths { assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels) };
@@ -174,14 +172,10 @@ mod native {
         Ok(())
     }
 
-    /// `--wheel-rig=<compression mm list>;<steer degree list>`: puts the front-left wheel through every compression and rack angle
-    /// (travel from ride height; the suspension length and steering are overwritten, nothing is ticked) and writes a front, side and front-outboard close-up of each.
-    /// The wheel is drawn by the same `wheel_poses` the game uses, so this checks the real pose code.
     async fn wheel_rig(gpu: &render::Gpu, world: &mut World, game: &mut game::Game, spec: &str, out: &std::path::Path) -> Result<(), String> {
         let list = |s: &str| -> Vec<f64> { s.split(',').filter_map(|v| v.trim().parse().ok()).collect() };
         let (cs, ss) = spec.split_once(';').unwrap_or((spec, "0"));
         let (compressions, steers) = (list(cs), list(ss));
-        // `--rig-geometry=key=value,...` overrides the authored geometry on both axles for this rig only (try toe or bump steer without retuning a car).
         if let Some(over) = std::env::args().find_map(|a| a.strip_prefix("--rig-geometry=").map(str::to_string)) {
             for kv in over.split(',') {
                 let (k, v) = kv.split_once('=').ok_or("--rig-geometry wants key=value,...")?;
@@ -194,7 +188,6 @@ mod native {
             }
         }
         game.replay = None;
-        // The spawn drops the car from a height: let it come to rest on its springs first.
         for _ in 0..400 {
             game.tick(&game::TickInput::default());
         }
@@ -225,7 +218,6 @@ mod native {
         Ok(())
     }
 
-    /// One close-up set (front, side, front-outboard) of `wheel` as the game poses it now, plus a `STAT` line of what the geometry says about it.
     async fn snap(gpu: &render::Gpu, world: &mut World, game: &game::Game, out: &std::path::Path, scene: &str, label: &str, wheel: usize) -> Result<(), String> {
         let hidden = game.config.f64("hidden_bump_travel");
         let v = &game.car.vehicle;
@@ -248,8 +240,6 @@ mod native {
         Ok(())
     }
 
-    /// `--wheel-scene=<name>`: drives the real physics into a situation and photographs the front wheels there.
-    /// Scenes: rest, dive, corner, slide, air, landing, flipped.
     async fn wheel_scene(gpu: &render::Gpu, world: &mut World, game: &mut game::Game, scene: &str, out: &std::path::Path) -> Result<(), String> {
         let mut game_replay_backup = game.replay.take();
         let drive = |throttle: f32, brake: f32, left: f32, right: f32, handbrake: f32| game::TickInput::pack(&[throttle, brake, left, right, handbrake, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
@@ -259,8 +249,6 @@ mod native {
                 game.tick(&idle);
             }
         }
-        // The yard is small and walled in: the driving scenes start from the recorded run, out on the road and already at speed,
-        // then take over with scripted inputs (`WHEEL_REPLAY_TICK` picks the moment: by default a near-straight 175 km/h stretch for `dive`, a 76 km/h one for `corner` and `slide`).
         if matches!(scene, "dive" | "corner" | "slide") {
             let from = std::env::var("WHEEL_REPLAY_TICK").ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(if scene == "dive" { 2100 } else { 500 });
             game.replay = game_replay_backup.take();
@@ -269,7 +257,6 @@ mod native {
         }
         let find = |game: &game::Game, side: f32| game.car.vehicle.params.iter().position(|p| p.steers && p.side == side).ok_or("no steered wheel on that side");
         let (fl, fr) = (find(game, -1.0)?, find(game, 1.0)?);
-        // Lifts the car `up` metres and sets it falling from rest with the given orientation (x, y, z, w).
         let lift = |game: &mut game::Game, up: f32, rot: Option<[f32; 4]>| {
             let s = game.world.world.body_state(game.car.id);
             game.world.world.set_body_state(game.car.id, [s[0], s[1] + up, s[2]], rot.unwrap_or([s[3], s[4], s[5], s[6]]), [0.0; 3], [0.0; 3]);
@@ -306,7 +293,6 @@ mod native {
                 for k in 0..120 {
                     game.tick(&idle);
                     let c = comp(game, fl);
-                    // The tick just after the peak: compression has begun to fall.
                     if c < prev && prev >= best && prev > 0.02 && at == 0 {
                         best = prev;
                         at = k;
@@ -330,7 +316,6 @@ mod native {
         Ok(())
     }
 
-    /// A close camera on one wheel: `front` looks back at it from ahead of the car (camber shows), `side` from outboard, `quarter` from ahead and outboard.
     fn wheel_cam(game: &game::Game, wheel: usize, view: &str, hidden: f64) -> [f32; 15] {
         use glam::Vec3;
         let t = &game.car.vehicle.transform;
@@ -341,11 +326,9 @@ mod native {
         let (x, y, z) = (col(0), col(1), col(2));
         let target = Vec3::new(target.x, target.y, target.z);
         let (right, up, back) = match view {
-            // Ahead of the car looking back along it: the camera's right is the car's left.
             "front" => (-x, y, -z),
             "side" => (-z * p.side, y, x * p.side),
             _ => {
-                // From ahead and outboard at 45 degrees: toe, steer angle and camber all show.
                 let back = (x * p.side - z).normalize();
                 (y.cross(back).normalize(), y, back)
             }

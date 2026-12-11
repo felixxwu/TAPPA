@@ -32,7 +32,6 @@ fn kit_mass(cat: &Catalogue, mode: i64) -> f64 {
     rows(cat, "kits").iter().find(|k| k.get("mode").and_then(C::as_i64) == Some(mode)).and_then(|k| k.get("mass_kg")).and_then(C::as_f64).unwrap_or(0.0)
 }
 
-/// The layout a drivetrain conversion part (`drivetrain:<mode>`) gives.
 pub fn kit_mode(id: &str) -> Option<i64> {
     id.strip_prefix("drivetrain:")?.parse().ok()
 }
@@ -49,7 +48,6 @@ fn id_of(v: &Value) -> &str {
     v.get("id").and_then(Value::as_str).unwrap_or("")
 }
 
-/// A stock system every car has (engine, tyres, brakes and so on), as against a bought part.
 pub fn is_system(cat: &Catalogue, id: &str) -> bool {
     text(boost(cat, id), "system").is_some()
 }
@@ -58,12 +56,10 @@ fn boost_ids(cat: &Catalogue, system: bool) -> impl Iterator<Item = String> + '_
     rows(cat, "boosts").iter().filter_map(|b| b.get("id").and_then(C::as_str)).filter(move |id| is_system(cat, id) == system).map(String::from)
 }
 
-/// The system whose level part `id` shares.
 pub fn follows<'a>(cat: &'a Catalogue, id: &str) -> Option<&'a str> {
     text(boost(cat, id), "follows")
 }
 
-/// The highest level `id` goes to: its own `max`, or `usual` when it has none.
 pub fn max_level(cat: &Catalogue, id: &str, usual: i64) -> i64 {
     if kit_mode(id).is_some() {
         return 2;
@@ -71,25 +67,21 @@ pub fn max_level(cat: &Catalogue, id: &str, usual: i64) -> i64 {
     boost(cat, id).and_then(|b| b.get("max")).and_then(C::as_i64).unwrap_or(usual)
 }
 
-/// The one conversion a run's draft can offer, to a car not already driving all its wheels.
 pub const AWD_KIT: &str = "drivetrain:1";
 
 pub fn systems(cat: &Catalogue) -> Vec<String> {
     boost_ids(cat, true).collect()
 }
 
-/// Every part that can be bought for car `car_id`: the catalogue's, and a conversion to each layout it doesn't have.
 pub fn shop_parts(cat: &Catalogue, car_id: &str) -> Vec<String> {
     let kits = rows(cat, "kits").iter().filter_map(|k| k.get("mode").and_then(C::as_i64)).filter(|m| *m != stock_mode(cat, car_id));
     boost_ids(cat, false).chain(kits.map(|m| format!("drivetrain:{m}"))).collect()
 }
 
-/// A car holds one part of each type: every conversion is the same type.
 pub fn part_type(id: &str) -> &str {
     if kit_mode(id).is_some() { "drivetrain" } else { id }
 }
 
-/// What part `id` costs before the car's own price scale.
 pub fn base_price(cat: &Catalogue, id: &str) -> f64 {
     let row = if kit_mode(id).is_some() { cat.parts.get("kit_price") } else { boost(cat, id).and_then(|b| b.get("price")) };
     row.and_then(C::as_f64).unwrap_or(0.0)
@@ -103,7 +95,6 @@ pub fn part_label(cat: &Catalogue, id: &str) -> (String, String) {
     (text(row, "label").unwrap_or(id).to_string(), text(row, "blurb").unwrap_or_default().to_string())
 }
 
-/// The fixed cost of having part `id` fitted, in a few words.
 pub fn drawback(cat: &Catalogue, id: &str) -> String {
     if kit_mode(id).is_some() {
         return "Weight".into();
@@ -124,7 +115,6 @@ pub struct Fielded {
     pub max_hp: f64,
     pub drive_mode: i64,
     pub engine: String,
-    /// The car takes no damage at all (the Indestructible upgrade).
     pub invulnerable: bool,
 }
 
@@ -140,7 +130,6 @@ fn scale(cfg: &mut Config, f: &str, k: f64) {
     put(cfg, f, cfg.f64(f) * k);
 }
 
-/// `(field, config key)` pairs of a part row's `table`.
 fn pairs<'a>(row: &'a C, table: &str) -> Vec<(&'a str, &'a str)> {
     match row.get(table) {
         Some(C::Map(m)) => m.iter().filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))).collect(),
@@ -153,7 +142,6 @@ fn add_downforce(cfg: &mut Config, v: f64) {
     put(cfg, "downforce_rear", cfg.f64("downforce_rear") + v);
 }
 
-/// Puts one part row on the car at `level` (from 1). A level only ever adds; a part's drawbacks don't change with it.
 fn apply_part(cfg: &mut Config, base: &Config, row: &C, level: f64) {
     let steps = (level - 1.0).max(0.0);
     if let Some(system) = text(Some(row), "system") {
@@ -189,7 +177,6 @@ fn apply_part(cfg: &mut Config, base: &Config, row: &C, level: f64) {
         }
         return;
     }
-    // A car that already has this kind of boost from the factory keeps its own and gains the part's on top.
     let had = text(Some(row), "enable").is_some_and(|e| matches!(cfg.get(e), Some(C::Bool(true))));
     let k = 1.0 + steps * base.f64("run_part_level_step");
     for (field, key) in pairs(row, "levelled") {
@@ -219,7 +206,6 @@ fn tune_axis(owned: &Value, key: &str) -> f64 {
     owned["tuning"].get(key).and_then(Value::as_f64).unwrap_or(0.0).clamp(-1.0, 1.0)
 }
 
-/// `Car.apply_owned`'s config half: the car's baseline, its engine swap, its switched-on parts, then its tuning. `base` is the config untouched by any earlier fielding.
 pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -> Option<Fielded> {
     let model = owned["model_id"].as_str()?;
     let index = cat.cars.iter().position(|c| c.get("id").and_then(C::as_str) == Some(model))?;
@@ -260,13 +246,11 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
             }
         }
     }
-    // Engine levels add the same share of power with or without forced induction, so the stronger boost replaces base torque.
     if let Some(level) = level_on(owned, "engine").filter(|l| *l > 1) {
         let k = 1.0 + (level - 1) as f64 * text(boost(cat, "engine"), "step").map_or(0.0, |s| base.f64(s));
         let grown = boost_mult(&cfg) / boost_mult(&flat);
         scale(&mut cfg, "peak_torque", (1.0 / grown).max(1.0 / k));
     }
-    // A small engine turns a small blower, so it loses less to driving it.
     let size = (cfg.f64("peak_torque") / base.f64("run_boost_supercharger_torque_ref")).min(1.0);
     scale(&mut cfg, "supercharger_parasitic_coef", size);
     let mass = cfg.f64("mass") + added;
@@ -288,7 +272,6 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     Some(Fielded { cfg, setup, max_hp, drive_mode, engine, invulnerable })
 }
 
-/// What the engine puts into the clutch flat out at `rpm`: its torque curve and boost, less its own friction.
 pub fn crank_nm(cfg: &Config, rpm: f64) -> f64 {
     use engine_sim::engine::{supercharger_boost_fraction, supercharger_parasitic, torque_fraction};
     let on = |k: &str| matches!(cfg.get(k), Some(C::Bool(true)));
@@ -305,9 +288,7 @@ pub fn crank_nm(cfg: &Config, rpm: f64) -> f64 {
     torque - friction
 }
 
-/// The fastest the car can still be pulling at its redline: that power against drag and rolling resistance.
 pub fn top_speed_mps(cfg: &Config) -> f64 {
-    // Just under the redline, where the torque curve cuts off.
     let rpm = cfg.f64("redline_rpm") * 0.999;
     let power = crank_nm(cfg, rpm).max(0.0) * rpm * RPM_TO_RAD_S;
     let (drag, roll) = (cfg.f64("drag_coefficient"), cfg.f64("rolling_resistance") * cfg.f64("mass") * G);
@@ -319,8 +300,6 @@ pub fn top_speed_mps(cfg: &Config) -> f64 {
     lo
 }
 
-/// Sets the final drive so top gear reaches the redline at the car's top speed, whatever has been done to the engine.
-/// Streamlining (`drag_mult`, the share of drag it leaves) is left out, so it never lengthens the gears it should be helping.
 fn gear_for_top_speed(cfg: &mut Config, drag_mult: f64) {
     let Some(top_gear) = cfg.get("gear_ratios").and_then(C::as_list).and_then(|g| g.last()).and_then(C::as_f64) else { return };
     let mut geared = cfg.clone();
@@ -329,7 +308,6 @@ fn gear_for_top_speed(cfg: &mut Config, drag_mult: f64) {
     put(cfg, "final_drive", cfg.f64("redline_rpm") * RPM_TO_RAD_S / (top_gear * wheel_rad_s));
 }
 
-/// The share of drag the Streamlining upgrade leaves on this car (1 without it).
 fn streamlined(cat: &Catalogue, base: &Config, owned: &Value) -> f64 {
     rows(cat, "boosts")
         .iter()
@@ -338,12 +316,10 @@ fn streamlined(cat: &Catalogue, base: &Config, owned: &Value) -> f64 {
         .product()
 }
 
-/// The share of drag Streamlining leaves after `steps` picks: each takes its `step` share of what is left, so drag never reaches zero.
 fn drag_left(base: &Config, row: &C, steps: f64) -> f64 {
     (1.0 - text(Some(row), "step").map_or(0.0, |s| base.f64(s))).powf(steps)
 }
 
-/// A close-ratio box: one more gear, set in the widest gap between two neighbours, so first and top gear stay the same.
 fn close_ratios(cfg: &mut Config) {
     let mut g: Vec<f64> = cfg.get("gear_ratios").and_then(C::as_list).into_iter().flatten().filter_map(C::as_f64).collect();
     let Some(widest) = (0..g.len().saturating_sub(1)).max_by(|&a, &b| (g[a] / g[a + 1]).total_cmp(&(g[b] / g[b + 1]))) else { return };
@@ -376,31 +352,26 @@ pub fn car_id(game: &Game) -> String {
     game.config.get("level_car_id").and_then(C::as_str).unwrap_or("").to_string()
 }
 
-/// Which model to draw for car `id`: its id, marked `+aero` when it wears its aero kit.
 pub fn model_key(id: &str, aero: bool) -> String {
     if aero { format!("{id}+aero") } else { id.to_string() }
 }
 
-/// The model of the car being driven: the kit shows with the bought part or any downforce upgrade.
 pub fn drawn_car(game: &Game) -> String {
     let owned = &game.profile.owned;
     model_key(&car_id(game), level_on(owned, "aero").is_some() || level_on(owned, "downforce").is_some_and(|l| l > 1))
 }
 
-/// Works the owned car's config out afresh and puts it on the driven car; false when the car isn't in the catalogue.
 pub fn apply(game: &mut Game) -> bool {
     let Some(f) = field(&game.catalogue, &game.authored, &game.config, &game.profile.owned) else { return false };
     push(game, &f);
     true
 }
 
-/// A car record: model `id` with `parts` as (part id, level).
 pub fn record(id: &str, parts: &[(String, i64)]) -> Value {
     let parts: Vec<Value> = parts.iter().map(|(p, level)| json!({"id": p, "level": level})).collect();
     json!({"model_id": id, "tuning": {}, "parts": parts})
 }
 
-/// Fields the driven car: keeps the saved record if it is this car's, else starts it bare; then applies it.
 pub fn start(game: &mut Game) {
     let id = car_id(game);
     if game.profile.owned["model_id"].as_str() != Some(id.as_str()) {
@@ -409,7 +380,6 @@ pub fn start(game: &mut Game) {
     apply(game);
 }
 
-/// Makes `id` the driven car, stock.
 pub fn switch_to(game: &mut Game, id: &str) {
     let _ = game.config.set("level_car_id", C::Str(id.into()));
     game.profile.owned = Value::Null;
@@ -417,7 +387,6 @@ pub fn switch_to(game: &mut Game, id: &str) {
     game.car.damage.engine_temp = 0.0;
 }
 
-/// `owned` with part `id` at `level`, in place of any of its type it had.
 pub fn with_part(owned: &Value, id: &str, level: i64) -> Value {
     let mut out = owned.clone();
     let mut parts = out["parts"].as_array().cloned().unwrap_or_default();
@@ -427,7 +396,6 @@ pub fn with_part(owned: &Value, id: &str, level: i64) -> Value {
     out
 }
 
-/// `owned` without part `id`.
 pub fn without_part(owned: &Value, id: &str) -> Value {
     let mut out = owned.clone();
     let mut parts = out["parts"].as_array().cloned().unwrap_or_default();
@@ -436,7 +404,6 @@ pub fn without_part(owned: &Value, id: &str) -> Value {
     out
 }
 
-/// The level part `id` is at on record `owned`; `None` when it isn't on it.
 pub fn level_on(owned: &Value, id: &str) -> Option<i64> {
     let p = owned["parts"].as_array()?.iter().find(|p| id_of(p) == id)?;
     Some(p["level"].as_f64().unwrap_or(1.0) as i64)
@@ -444,7 +411,6 @@ pub fn level_on(owned: &Value, id: &str) -> Option<i64> {
 
 const RPM_TO_RAD_S: f64 = std::f64::consts::TAU / 60.0;
 
-/// The car's peak power in watts as fielded, with full boost: the most torque × engine speed on the engine's torque curve.
 pub fn power_w(cfg: &Config) -> f64 {
     let share = engine_sim::engine::peak_power_share(cfg.f64("peak_torque_rpm"), cfg.f64("redline_rpm"));
     cfg.f64("peak_torque") * cfg.f64("redline_rpm") * RPM_TO_RAD_S * share * boost_mult(cfg)
@@ -458,14 +424,10 @@ fn boost_mult(cfg: &Config) -> f64 {
 }
 
 pub const W_PER_HP: f64 = 745.7;
-/// Speed the aero line quotes downforce at (100 km/h), and g to turn newtons into kilograms.
 const AERO_QUOTE_MPS: f64 = 27.78;
 const G: f64 = 9.81;
-/// The least a mass change is mentioned beside another change (a part's own weight).
 const MASS_NOTE_KG: f64 = 5.0;
 
-/// One short line for what changes between the car fielded as `before` and as `after`: "+50 hp", "-100 kg", "+12% grip".
-/// Empty when they field the same (or either car isn't in the catalogue).
 pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &Value, after: &Value) -> String {
     let (Some(a), Some(b)) = (field(cat, authored, base, before), field(cat, authored, base, after)) else { return String::new() };
     let (x, y) = (&a.cfg, &b.cfg);

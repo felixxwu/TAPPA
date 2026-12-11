@@ -16,7 +16,6 @@ fn main() {
     for i in 1..pos.len().min(1000) { spacing += ((pos[i][0]-pos[i-1][0]).powi(2)+(pos[i][1]-pos[i-1][1]).powi(2)).sqrt(); }
     println!("mean spacing {:.2} m", spacing / 999.0);
     let starts: Vec<usize> = d["rallies"].as_array().unwrap().iter().flat_map(|q| ["start", "finish"].map(|k| r.nearest_sample(q[k]["x"].as_f64().unwrap(), q[k]["z"].as_f64().unwrap()))).collect();
-    // No visibility bake here, so no ground heights: only the finish's straightness is checked.
     let gr = Graph { pos: &pos, adj: &adj, height: &[] };
     let mut rng = Rng::new(42);
     for k in 0..8 {

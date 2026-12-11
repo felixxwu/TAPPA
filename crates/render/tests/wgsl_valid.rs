@@ -1,7 +1,6 @@
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 use render::gl::level_source;
 
-// Both variants of every shader must validate, and every GL one (all but the compute-based cull and probe) must also translate to WebGL2's GLSL ES 3.00.
 #[test]
 fn every_wgsl_parses_and_validates() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/shaders");
@@ -13,7 +12,6 @@ fn every_wgsl_parses_and_validates() {
             continue;
         }
         let raw = std::fs::read_to_string(&path).unwrap();
-        // The renderer's own assembly of level shaders puts the shared code in front; the rest are built as they are.
         let level = ["mesh", "terrain", "cover", "tree", "prop"].contains(&path.file_stem().unwrap().to_str().unwrap());
         for gl in [false, true] {
             let mut src = if level { level_source(&raw, gl) } else { raw.clone() };

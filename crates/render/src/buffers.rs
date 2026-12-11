@@ -7,7 +7,6 @@ use wgpu::util::DeviceExt;
 
 const MAX_BINDING: u64 = 128 << 20;
 
-/// Free slots of one terrain level of detail; streaming a chunk in takes one, out gives it back.
 pub struct SlotPool {
     free: Vec<u32>,
     total: u32,
@@ -34,10 +33,8 @@ impl SlotPool {
 }
 
 pub struct Terrain {
-    /// The chunk slots as a storage buffer; a placeholder in the GL path, which reads `texture` instead.
     pub buffer: wgpu::Buffer,
     pub texture: Option<wgpu::Texture>,
-    /// Bytes of all the slots together.
     pub bytes: u64,
     pub pool: SlotPool,
     pub slot_bytes: u64,
@@ -48,7 +45,6 @@ pub struct Buffers {
     pub instances: wgpu::Buffer,
     pub visible: wgpu::Buffer,
     pub args: wgpu::Buffer,
-    /// GL path only: the frame's visible instances, one run per batch (`gl::Culled`), read as vertex attributes. `instances`, `visible` and `args` are placeholders there.
     pub gl_instances: wgpu::Buffer,
     pub base: wgpu::Buffer,
     pub vertices: wgpu::Buffer,

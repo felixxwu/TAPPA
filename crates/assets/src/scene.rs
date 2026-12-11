@@ -63,7 +63,6 @@ impl Scene {
         Ok(Scene { nodes, meshes, materials, sections })
     }
 
-    /// An f32 array of surface `s` of mesh `m` (`vertex`, `normal`, `tangent`, `color`, `uv`, `uv2`).
     pub fn floats(&self, m: usize, s: usize, name: &str) -> Result<Vec<f32>, String> {
         Ok(f32s(section(&self.sections, &format!("m{m}.s{s}.{name}"))?))
     }
@@ -76,7 +75,6 @@ impl Scene {
         Ok(i32s(section(&self.sections, &format!("m{m}.s{s}.lod{k}"))?))
     }
 
-    /// NeutralAssets.scene's lines: every section, node transforms and meshes, surface primitives and LOD edge lengths.
     pub fn manifest(&self, file: &str) -> Vec<String> {
         let mut out = section_lines(file, &self.sections);
         for (k, n) in self.nodes.iter().enumerate() {

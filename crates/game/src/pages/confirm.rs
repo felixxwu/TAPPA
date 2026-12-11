@@ -24,11 +24,9 @@ impl Action {
 pub struct ConfirmSpec {
     pub title: String,
     pub body: String,
-    /// A before and after table under the body; empty for a plain question.
     pub stats: Vec<Stat>,
     pub actions: Vec<Action>,
     pub default_index: usize,
-    /// The action Back triggers; a negative or out-of-range index means the first one.
     pub back_index: i32,
 }
 
@@ -36,7 +34,6 @@ pub const PANEL_WIDTH: f32 = 280.0 * theme::UI_SCALE;
 const POPUP_PAD: f32 = 20.0;
 const VALUE_W: f32 = 90.0;
 
-/// Opens the popup unless a modal is already up; `None` means refused.
 pub fn open(tree: &mut Tree, spec: &ConfirmSpec, allow_stack: bool) -> Option<Page> {
     if !allow_stack && tree.modal_open().is_some() {
         return None;
@@ -104,7 +101,6 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
     page
 }
 
-/// Takes the popup down: it stops being a modal and is freed.
 pub fn dismiss(tree: &mut Tree, page: &Page) {
     tree.modals.retain(|&m| m != page.root);
     tree.queue_free(page.root);

@@ -37,7 +37,6 @@ impl<T> Job<T> {
         self.0.try_recv().ok()
     }
 
-    // Polls instead of blocking: the web main thread may not wait on a worker.
     pub async fn join(self) -> T {
         loop {
             if let Ok(v) = self.0.try_recv() {
@@ -88,7 +87,6 @@ pub async fn load(path: &str) -> Result<Vec<u8>, String> {
     Ok(js_sys::Uint8Array::new(&buf).to_vec())
 }
 
-/// Loads every path at once (on web all fetches are in flight together, started in list order) and returns the results in the same order.
 pub async fn load_many(paths: &[String]) -> Vec<Result<Vec<u8>, String>> {
     use std::{future::Future, pin::Pin, task::Poll};
     let mut futs: Vec<Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + '_>>> = paths.iter().map(|p| Box::pin(load(p)) as _).collect();
@@ -107,7 +105,6 @@ pub async fn load_many(paths: &[String]) -> Vec<Result<Vec<u8>, String>> {
     out.into_iter().flatten().collect()
 }
 
-/// Runs two futures together so their fetches overlap; both results come back once both finish.
 pub async fn join2<A: std::future::Future, B: std::future::Future>(a: A, b: B) -> (A::Output, B::Output) {
     use std::{pin::pin, task::Poll};
     let (mut a, mut b) = (pin!(a), pin!(b));
@@ -141,7 +138,6 @@ pub fn now_ms() -> f64 {
     web_sys::window().and_then(|w| w.performance()).map_or(0.0, |p| p.now())
 }
 
-/// Tells the web page the game has drawn its first frame, so it can drop its loading screen (calls `window.__gameReady`); does nothing natively or when the page has no such hook.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn signal_ready() {}
 
@@ -156,7 +152,6 @@ pub fn signal_ready() {
     }
 }
 
-/// Resolves on the next screen refresh on web; natively frames aren't paced, so it returns at once.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn next_frame() {}
 
@@ -188,8 +183,6 @@ pub async fn post(url: &str, body: String) -> Result<(), String> {
         .map_err(|e| format!("{url}: {e:?}"))
 }
 
-/// UTC wall time as `YYYY-MM-DDTHH:MM:SS`, the form the Godot reports use.
-/// Wall-clock seconds since 1970, for things that carry on while the game is closed.
 #[cfg(target_arch = "wasm32")]
 pub fn unix_s() -> f64 {
     js_sys::Date::now() / 1000.0

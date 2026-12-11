@@ -14,7 +14,6 @@ pub fn line_int(file: &str, field: &str, v: i64) -> String {
     format!("{file}\t{field}\t{v}")
 }
 
-/// A float as the hex of its 8 little-endian f64 bytes, so formatting never differs.
 pub fn line_float(file: &str, field: &str, v: f64) -> String {
     let hex: String = v.to_le_bytes().iter().map(|b| format!("{b:02x}")).collect();
     format!("{file}\t{field}\t{hex}")

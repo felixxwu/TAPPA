@@ -3,10 +3,8 @@
 use render::{Instance, InstanceChange, Renderer};
 use std::collections::{HashMap, HashSet};
 
-/// Live-set keys; tens of thousands are rebuilt and diffed as the camera moves, so they use a fast hash.
 pub type Keys = HashSet<u64, foldhash::fast::FixedState>;
 
-/// One thing to draw; a terrain chunk also carries its level and vertex bytes, and gets its slot here.
 pub struct Want {
     pub instance: Instance,
     pub terrain: Option<(usize, Vec<u8>)>,
@@ -44,12 +42,10 @@ impl Live {
         })
     }
 
-    /// Whether `fill` still has new things to add.
     pub fn backlog(&self) -> usize {
         self.fresh.len()
     }
 
-    /// Clears what left `keys` now and queues what is new for `fill`, most important first.
     pub fn retarget(&mut self, keys: &Keys) -> Vec<InstanceChange> {
         let mut out = Vec::new();
         let gone: Vec<u64> = self.held.keys().filter(|k| !keys.contains(k)).copied().collect();
@@ -62,12 +58,10 @@ impl Live {
             self.free.push(id);
         }
         self.fresh = keys.iter().copied().filter(|k| !self.held.contains_key(k)).collect();
-        // A full table should lose grass tufts first: ground (tag 1), buildings (4), trees (3), then tufts (2). Popped from the back, so sorted last-first.
         self.fresh.sort_by_key(|k| std::cmp::Reverse((match k >> 60 { 1 => 0, 4 => 1, 3 => 2, _ => 3 }, *k)));
         out
     }
 
-    /// Adds up to `budget` of the queued things, asking `make` for each.
     pub fn fill(&mut self, r: &mut Renderer, make: &mut dyn FnMut(u64) -> Want, budget: usize) -> Vec<InstanceChange> {
         let mut out = Vec::new();
         for (level, s) in self.released.drain(..) {

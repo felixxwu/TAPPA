@@ -34,7 +34,6 @@ fn keys(g: &Game) -> Vec<String> {
     g.run_page().map(|p| p.entries.iter().chain(&p.footer).map(|e| e.key.clone()).filter(|k| !k.is_empty()).collect()).unwrap_or_default()
 }
 
-/// Shows the game's current page in `m`, laid out.
 fn show(m: &mut Menus, g: &Game, font: &FontMetrics) {
     m.open_run(g.run_page().unwrap());
     m.update();
@@ -43,7 +42,6 @@ fn show(m: &mut Menus, g: &Game, font: &FontMetrics) {
     }
 }
 
-/// One press through the menus, its run keys handed to the game, then the page shown again.
 fn press(m: &mut Menus, g: &mut Game, font: &FontMetrics, a: Nav) {
     for fx in m.press(a) {
         if let Effect::RunKey(k) = fx {
@@ -63,7 +61,6 @@ fn the_join_code_page_is_navigable_by_keys_and_pad() {
     assert_eq!(g.systems.run_screen, Screen::JoinCode);
     let mut m = Menus::default();
     show(&mut m, &g, &font);
-    // Up and down change the letter under the cursor (forward from blank, or back from the end); left and right move it.
     for a in [Nav::Up, Nav::Right, Nav::Up, Nav::Up, Nav::Right, Nav::Down, Nav::Accept] {
         press(&mut m, &mut g, &font, a);
     }
@@ -81,7 +78,6 @@ fn the_join_code_page_is_navigable_by_keys_and_pad() {
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Leave), "Cancel abandons the join");
     assert_eq!(g.systems.run_screen, Screen::JoinCode);
     g.systems.net_cmd = None;
-    // Typing overwrites from the cursor, so a fix after the fact is left, then the right letter.
     for a in [Nav::Left, Nav::Left] {
         press(&mut m, &mut g, &font, a);
     }

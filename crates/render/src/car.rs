@@ -9,19 +9,15 @@ use bytemuck::{cast_slice, Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 use std::cell::Cell;
 
-/// One draw: every triangle of the car that shares a texture, colour and kind, already posed in car space.
-/// A wheel part keeps its pre-pose normal's y in `Vertex::color[3]`, which is how the shader finds the flat caps.
 pub struct CarPart {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     pub texture: Option<Texture>,
     pub color: [f32; 4],
     pub wheel: bool,
-    /// Which `CarSource::wheels` entry a wheel part belongs to; its vertices sit around that wheel's hub.
     pub wheel_index: usize,
 }
 
-/// Where one wheel's hub rests in car space and how big its tyre is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WheelMount {
     pub hub: [f32; 3],
@@ -35,8 +31,6 @@ pub struct CarSource {
     pub wheels: Vec<WheelMount>,
 }
 
-/// The car spec's wheel numbers (`scripts/car.gd` `_relocate_wheels`): each wheel goes to (+-track/2, scene hub y + drop, +-wheelbase/2).
-/// `drop_*` is how far the hub rests below the scene's mount (spring travel less the static sag), per axle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WheelSpec {
     pub track: f32,
@@ -70,7 +64,6 @@ fn texture_of(material: &serde_json::Value) -> Option<String> {
     material[key].as_str().and_then(|s| s.strip_prefix("res://")).map(String::from)
 }
 
-/// Builds the car for the body node `body` (e.g. `TheBeastBody`) and the four wheels sized and placed by `spec` with `wheel_texture` (the catalogue's) on their faces; `load` fetches a texture by its `res://`-less path.
 pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, wheel_texture: Option<&str>, mut load: impl FnMut(&str) -> Option<Texture>) -> Result<CarSource, String> {
     let prefix = format!("{body}/");
     let mut keys: Vec<(Option<String>, [u32; 4], Option<usize>)> = Vec::new();
@@ -144,7 +137,6 @@ pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, wheel_texture: Op
 
 const CELL: usize = 256;
 
-/// Level-0 RGBA8 pixels of a texture (the file may hold RGB8 and a mip chain).
 fn base_rgba(t: &Texture) -> Vec<u8> {
     let (w, h) = (t.width.max(0) as usize, t.height.max(0) as usize);
     let rgb = t.pixels.len() < w * h * 4;
@@ -155,8 +147,6 @@ fn base_rgba(t: &Texture) -> Vec<u8> {
     }
 }
 
-/// A car as one textured triangle list in car space (normals in `extra`) plus the atlas its uvs address: every distinct body texture stacked, then a row holding the wheel texture and a white cell.
-/// Tyre sides take the part colour from the white cell; hub caps take the wheel texture, as `ps1_models_lit.wgsl` does.
 pub fn stock_model(car: &CarSource) -> (Texture, Vec<crate::props::PropVertex>) {
     let usable = |t: &Texture| t.width > 0 && t.height > 0 && t.pixels.len() >= (t.width * t.height * 3) as usize;
     let mut bodies: Vec<&Texture> = Vec::new();
@@ -219,14 +209,12 @@ pub fn stock_model(car: &CarSource) -> (Texture, Vec<crate::props::PropVertex>) 
     (Texture::rgba8("stock car", w as i64, total as i64, px), out)
 }
 
-/// A cylinder mesh's radius and height (its axis is y), so a tyre can be rescaled to the spec's.
 fn tyre_size(pos: &[f32]) -> (f32, f32) {
     let radial = pos.chunks_exact(3).map(|v| v[0].hypot(v[2])).fold(0.0f32, f32::max).max(1e-6);
     let (lo, hi) = pos.chunks_exact(3).fold((f32::MAX, f32::MIN), |a, v| (a.0.min(v[1]), a.1.max(v[1])));
     (radial, (hi - lo).max(1e-6))
 }
 
-/// The fake car lighting (colours as authored, sRGB); `Default` is GameConfig's.
 #[derive(Clone, Copy, Debug)]
 pub struct Light {
     pub dir: [f32; 3],
@@ -245,7 +233,6 @@ impl Default for Light {
 }
 
 impl Light {
-    /// `car_light_amount`, `sun_direction`, `sun_color`, `sky_color` and `ground_color` of a `GameConfig`.
     pub fn from_config(c: &config::Config) -> Light {
         let triple = |name: &str| {
             let list = c.get(name).and_then(|v| v.as_list()).unwrap_or(&[]);
@@ -255,7 +242,6 @@ impl Light {
     }
 }
 
-/// How the lamp flares look and what colour they are (`GameConfig.lamp_*`).
 #[derive(Clone, Copy, Debug)]
 pub struct LampLook {
     pub head_color: [f32; 3],
@@ -292,7 +278,6 @@ impl LampLook {
     }
 }
 
-/// The lamps for this frame: where each sits in car space and how brightly it glows (0 is off).
 #[derive(Clone, Debug, Default)]
 pub struct Lamps {
     pub head: Vec<[f32; 3]>,
@@ -305,7 +290,6 @@ pub struct Lamps {
 const MAX_LAMPS: usize = 16;
 
 impl Lamps {
-    /// One instance per glowing lamp: (x, y, z, size), (colour, facing along car z), (level, 0, 0, 0).
     fn instances(&self) -> Vec<[[f32; 4]; 3]> {
         let l = &self.look;
         let one = |kind: &[[f32; 3]], color: [f32; 3], facing: f32, level: f32| -> Vec<[[f32; 4]; 3]> {
@@ -321,7 +305,6 @@ impl Lamps {
     }
 }
 
-/// The fake headlight cone as the shaders read it (`HeadlightCone.params`), all in world space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cone {
     pub apex: [f32; 3],
@@ -336,7 +319,6 @@ pub struct Cone {
 }
 
 impl Cone {
-    /// `None` when `amount` is 0 (lights off). `pose` is the car's pose, `car_width` its body width in metres.
     pub fn new(c: &config::Config, pose: &[f32; 12], car_width: f32, amount: f32) -> Option<Cone> {
         if amount <= 0.0 {
             return None;
@@ -367,11 +349,9 @@ impl Cone {
     }
 }
 
-/// Cells across and along the shadow, small enough that the ground between two points stays under the lift.
 const SHADOW_CELLS: [usize; 2] = [8, 16];
 const SHADOW_POINTS: usize = (SHADOW_CELLS[0] + 1) * (SHADOW_CELLS[1] + 1);
 
-/// The soft shadow, a grid draped over the ground: `x_axis` and `z_axis` are level and span all of it (footprint plus the blur on each side), `heights` is the ground at each grid point, row by row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shadow {
     pub origin: [f32; 3],
@@ -386,7 +366,6 @@ pub struct Shadow {
 const SHADOW_LIFT_M: f32 = 0.04;
 
 impl Shadow {
-    /// Drapes the shadow over the ground under the car and fades it with the car's height; `None` when it is invisible.
     pub fn drape(pose: &[f32; 12], footprint: [f32; 2], soft: f32, alpha: f32, fade_height: f32, height_at: impl Fn(f32, f32) -> f32) -> Option<Shadow> {
         let car = Vec3::new(pose[9], pose[10], pose[11]);
         let fade = 1.0 - (car.y - height_at(car.x, car.z)).abs() / fade_height;
@@ -428,8 +407,6 @@ struct PartUniform {
     local: [[f32; 4]; 4],
 }
 
-/// One wheel as the car draws it this frame: the hub in car space, steering about y, lean about the car's forward axis (camber,
-/// already signed for the wheel's side: positive tips the top of the tyre towards -x) and spin about the axle (radians).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WheelPose {
     pub hub: [f32; 3],
@@ -466,7 +443,6 @@ fn pad(c: [f32; 3], w: f32) -> [f32; 4] {
     [c[0], c[1], c[2], w]
 }
 
-/// The car's pose in the world as the camera path stores it: three basis columns, then the origin.
 pub fn pose_matrix(pose: &[f32; 12]) -> Mat4 {
     let col = |i: usize, w: f32| Vec4::new(pose[i], pose[i + 1], pose[i + 2], w);
     Mat4::from_cols(col(0, 0.0), col(3, 0.0), col(6, 0.0), col(9, 1.0))
@@ -486,21 +462,14 @@ pub struct Car {
     pub light: Light,
     pub shadow: Option<Shadow>,
     pub visible: bool,
-    /// Draws only the wheels, so the debug view can show the collision hull.
     pub body_hidden: bool,
-    /// Leaves the wheels out too, keeping the lamps and shadow: the cockpit view sits inside the car.
     pub wheels_hidden: bool,
     pub wheels: Vec<WheelPose>,
     pub lamps: Lamps,
-    /// Car width in metres; the headlight pair is spaced by a fraction of it.
     pub width: f32,
-    /// The headlight cone for this frame, set by the game side before `upload`.
     pub cone: Option<Cone>,
-    /// A see-through copy (the stage's pace ghost) at this opacity; `None` for the player's solid car.
     ghost: Option<f32>,
-    /// The model's lowest point in car space, so a ghost can be stood on the ground.
     pub min_y: f32,
-    /// What the P overlay calls every part of this model, instead of car body / car wheels.
     pub label: Option<&'static str>,
     flare_pipeline: wgpu::RenderPipeline,
     flare_buffer: wgpu::Buffer,
@@ -543,7 +512,6 @@ impl Car {
         Car::build(device, queue, source, None)
     }
 
-    /// The same model drawn see-through at `alpha`, with no shadow or lamps: the stage's pace ghost.
     pub fn ghost(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource, alpha: f32) -> Result<Car, String> {
         Car::build(device, queue, source, Some(alpha))
     }
@@ -676,7 +644,6 @@ impl Car {
             multiview: None,
             cache: None,
         });
-        // A ghost first lays down depth alone, then colours only its nearest surface: see-through as one shape, not part by part.
         let ghost_depth = ghost.map(|_| body_pipeline(depth(true), wgpu::ColorWrites::empty()));
         let nearest = depth(false).map(|d| wgpu::DepthStencilState { depth_compare: wgpu::CompareFunction::GreaterEqual, bias: Default::default(), ..d });
         let pipeline = body_pipeline(if ghost.is_some() { nearest } else { depth(true) }, wgpu::ColorWrites::ALL);
@@ -774,7 +741,6 @@ impl Car {
         })
     }
 
-    /// Writes this frame's pose, light and shadow; call before `draw`.
     pub fn upload(&self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3]) {
         let l = &self.light;
         let u = FrameUniform {
@@ -818,12 +784,10 @@ impl Car {
         }
     }
 
-    /// This frame's cone as `Headlights` in headlight.wgsl; all zero (off) without one.
     pub fn headlights(&self) -> [[f32; 4]; 5] {
         self.cone.filter(|_| self.visible).map_or_else(Default::default, |c| [pad(c.apex, c.amount), pad(c.dir, c.range), pad(c.right, c.separation), pad(c.color, c.cos_inner), [c.cos_outer, 0.0, 0.0, 0.0]])
     }
 
-    /// A row for each part of the car that `draw` and `draw_flares` issue.
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
         use crate::stats::add;
         for p in self.parts.iter().filter(|p| self.shows(p)) {
@@ -871,7 +835,6 @@ impl Car {
         }
     }
 
-    /// The lamp glows, drawn after the effects so tyre marks behind a lit lamp don't cut through its glow.
     pub fn draw_flares(&self, pass: &mut wgpu::RenderPass<'_>) {
         let flares = self.flare_count.get();
         if self.visible && flares > 0 {

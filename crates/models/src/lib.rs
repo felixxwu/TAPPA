@@ -10,9 +10,6 @@ pub mod spectators;
 pub mod start_lines;
 pub mod trees;
 
-/// Every generator returns one of these: flat triangles (3 vertices each, no index), one entry per vertex.
-/// `nrm` (3 floats per vertex) and `uv` (2 per vertex) stay empty when a generator has none (spectators).
-/// `col` is 3 floats per vertex, baked colour and sun shading.
 #[derive(Default, Clone, Debug)]
 pub struct Mesh {
     pub pos: Vec<f32>,
@@ -27,7 +24,6 @@ impl Mesh {
     }
 }
 
-/// The small seeded generator (mulberry32) every model JS file used, so a seed gives the same numbers as before.
 pub struct Rng(u32);
 
 impl Rng {
@@ -35,7 +31,6 @@ impl Rng {
         Rng(seed)
     }
 
-    /// Next value in [0, 1).
     pub fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x6D2B79F5);
         let a = self.0;

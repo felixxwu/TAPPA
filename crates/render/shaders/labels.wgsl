@@ -22,7 +22,6 @@ fn vs(v: VIn) -> VOut {
     return VOut(u.view_proj * vec4<f32>(v.pos, 1.0), v.uv, v.color);
 }
 
-// Reads the glyph atlas at the nearest texel and cuts out empty ones, so the pixel font stays crisp and needs no blending or sorting.
 @fragment
 fn fs(v: VOut) -> @location(0) vec4<f32> {
     let dims = vec2<i32>(textureDimensions(atlas));

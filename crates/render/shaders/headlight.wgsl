@@ -1,10 +1,9 @@
-// The car's two headlights (headlight_cone.gdshaderinc). Add the result to a surface's light, never to its finished colour.
 struct Headlights {
-    apex: vec4<f32>,  // xyz midpoint between the lamps, w strength (0 is off)
-    dir: vec4<f32>,   // xyz aim, w range
-    right: vec4<f32>, // xyz car right, w distance between the lamps
-    color: vec4<f32>, // rgb light added, w cos of the inner angle
-    extra: vec4<f32>, // x cos of the outer angle
+    apex: vec4<f32>,
+    dir: vec4<f32>,
+    right: vec4<f32>,
+    color: vec4<f32>,
+    extra: vec4<f32>,
 }
 
 fn one_lamp(h: Headlights, world: vec3<f32>, apex: vec3<f32>) -> f32 {

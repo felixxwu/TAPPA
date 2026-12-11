@@ -3,13 +3,11 @@ struct U {
     origin: vec4<f32>,
     x_axis: vec4<f32>,
     z_axis: vec4<f32>,
-    // xy footprint in metres, z soft edge in metres, w alpha
     shape: vec4<f32>,
-    // ground height at each grid point, row by row
     heights: array<vec4<f32>, 39>,
 }
 
-const CELLS = vec2<u32>(8u, 16u); // SHADOW_CELLS in car.rs
+const CELLS = vec2<u32>(8u, 16u);
 
 @group(0) @binding(0) var<uniform> u: U;
 

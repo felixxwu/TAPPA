@@ -3,10 +3,8 @@
 use crate::tick::TickInput;
 use gdcompat::{Basis, Vec3};
 
-/// Floats per recorded tick: basis 9, origin 3, linear velocity 3, angular velocity 3, throttle, steer, handbrake.
 pub const STRIDE: usize = 21;
 
-/// A decoded Godot value, only the types a recording holds.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Var {
     Nil,
@@ -51,7 +49,6 @@ impl Reader<'_> {
         Ok(s)
     }
 
-    /// The element type a typed Array or Dictionary announces before its contents.
     fn container_type(&mut self, kind: u32) -> Result<(), String> {
         match kind {
             0 => Ok(()),
@@ -98,7 +95,6 @@ impl Reader<'_> {
     }
 }
 
-/// One recorded tick's pose of the car.
 pub struct Pose<'a>(&'a [f32]);
 
 impl Pose<'_> {
@@ -112,7 +108,6 @@ impl Pose<'_> {
     }
 }
 
-/// The pose with its velocities as plain arrays, ready for the physics world.
 pub struct PoseState {
     pub linear: [f32; 3],
     pub angular: [f32; 3],
@@ -144,7 +139,6 @@ pub struct Recording {
 }
 
 impl Recording {
-    /// Decodes the bytes `FileAccess.store_var` wrote: a u32 length, then one Dictionary.
     pub fn parse(bytes: &[u8]) -> Result<Recording, String> {
         let mut r = Reader { b: bytes, at: 4 };
         let d = r.var()?;
@@ -181,7 +175,6 @@ impl Recording {
         })
     }
 
-    /// Recorded ticks: the input rows of a format 2 file, else the pose rows.
     pub fn len(&self) -> usize {
         if self.format >= 2 {
             self.inputs.len()

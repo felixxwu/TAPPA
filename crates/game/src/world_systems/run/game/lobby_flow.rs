@@ -9,7 +9,6 @@ use crate::world_systems::NetCmd;
 use crate::Game;
 
 impl Game {
-    /// The invite and waiting-for-cars pages; `None` while spectating, so the stage HUD shows.
     pub(crate) fn lobby_page(&self, screen: Screen) -> Option<RunPage> {
         let mut page = RunPage { id: format!("{screen:?}"), list: true, ..Default::default() };
         match screen {
@@ -39,7 +38,6 @@ impl Game {
         Some(page)
     }
 
-    /// In a lobby, guests can't pick a retry: the Failed page waits for the host instead.
     pub(crate) fn lobby_dress(&self, page: &mut RunPage) {
         let on_roadmap = self.systems.run_screen == Screen::Roadmap && self.systems.run.as_ref().map(|r| r.k) == self.systems.lobby_ready;
         if on_roadmap && self.systems.lobby.is_some() {
@@ -53,7 +51,6 @@ impl Game {
         }
     }
 
-    /// Handles a press that means something different in a lobby; false when it should go the single-player way.
     pub(crate) fn lobby_key(&mut self, key: &str) -> bool {
         let Some(host) = self.systems.lobby.as_ref().map(|l| l.is_host()) else { return false };
         match (self.systems.run_screen, key) {
@@ -99,13 +96,11 @@ impl Game {
         true
     }
 
-    /// The pause menu's Quit run in a lobby: this player leaves the rally (the host leaving ends it for all) but stays in the lobby.
     pub(crate) fn lobby_quit(&mut self) {
         let Some(k) = self.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving)).map(|r| r.k) else { return };
         self.lobby_do(|l| l.quit_rally(k));
     }
 
-    /// In a lobby, a stage that just ended is reported and waits for the others; true when it did (so nothing is paid yet).
     pub(crate) fn lobby_report(&mut self, run: &mut Run) -> bool {
         let now = self.lobby_now();
         let Some(lobby) = self.systems.lobby.as_mut() else { return false };
@@ -118,7 +113,6 @@ impl Game {
         self.systems.spectate = lobby.still_driving().first().cloned();
         self.systems.run_screen = Screen::Waiting;
         self.run_bump();
-        // The run is out of `systems` while it ticks, so a result settled right now is applied to it here.
         for o in out {
             match o {
                 Out::Event(Event::Result { stage, cleared }) => self.lobby_result(run, stage, cleared),
@@ -128,12 +122,10 @@ impl Game {
         true
     }
 
-    /// The lowest player level in the lobby, which decides the rallies it can race; `None` alone.
     pub(crate) fn lobby_min_level(&self) -> Option<i64> {
         self.systems.lobby.as_ref().map(|l| l.min_level())
     }
 
-    /// Each game tick: runs the lobby's clock (the 30 s wait) and acts on what it decides.
     pub(crate) fn lobby_tick(&mut self) {
         let now = self.lobby_now();
         self.lobby_do(|l| l.tick(now));
@@ -171,7 +163,6 @@ impl Game {
         }
     }
 
-    /// Queues messages for the app to send and acts on events at once.
     fn lobby_out(&mut self, out: Vec<Out>) {
         for o in out {
             match o {
@@ -221,7 +212,6 @@ impl Game {
             }
             Event::Retry if self.systems.run_screen == Screen::Failed => {
                 self.run_retry();
-                // Back on the roadmap, so everyone starts the retry together.
                 if self.systems.run_screen == Screen::Stage {
                     self.run_goto(Screen::Roadmap);
                 }
@@ -245,7 +235,6 @@ impl Game {
         }
     }
 
-    /// The lobby settled the stage: anyone still driving stops, a group clear pays the stage, then the usual pay or failed screen.
     fn lobby_result(&mut self, run: &mut Run, stage: usize, cleared: bool) {
         self.systems.spectate = None;
         if stage != run.k || run.phase == Phase::Over(Reason::Quit) {

@@ -7,7 +7,6 @@ const DIAG: f64 = TILE * 0.71;
 const CORE_RING: i64 = 1;
 const EXTRA_TILES_PER_TICK: usize = 2;
 
-/// One cover layer's tufts in a tile: key `"<kind>:<layer>"`, whether it is the far (bush dome) set, 12 floats per tuft.
 pub struct Layer {
     pub key: String,
     pub far: bool,
@@ -21,12 +20,10 @@ pub struct Cover {
 }
 
 impl Cover {
-    /// Changes whenever a tile is built or dropped, so a drawer knows to re-pick what to show.
     pub fn rev(&self) -> u32 {
         self.rev
     }
 
-    /// Builds the tiles within `far_reach` of `at` (the 3x3 around it always, the rest a couple per tick, nearest first) and drops the far ones.
     pub fn stream(&mut self, at: [f64; 2], far_reach: f64, grid: i64, cov: &[u8], kinds: &serde_json::Value, height: &dyn Fn(f64, f64) -> f64) {
         if cov.is_empty() {
             return;

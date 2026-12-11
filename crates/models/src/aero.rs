@@ -1,5 +1,4 @@
-//! Bolt-on aero kits (rear wing with struts and end caps, front splitter) built to fit a car's body: the wing's feet stand on the
-//! surface under them and the splitter follows the shape of the nose. Car space: +x right, +y up, -z forward. Shared by the aero lab and the game.
+//! Bolt-on aero kits (a rear wing with struts and end caps, a front splitter) built to fit a car's body.
 
 use crate::prims::{extrude_geo, Outline};
 use crate::Mesh;
@@ -7,20 +6,15 @@ use serde_json::Value;
 
 type P = [f64; 3];
 
-/// The kit's pieces, in the order `build` returns them.
 pub const PIECES: [&str; 4] = ["surface", "struts", "endcaps", "splitter"];
 
 const SPAN_STEPS: usize = 16;
-/// How far a foot sinks into the panel under it, so no gap shows on a curved surface.
 const SINK: f64 = 0.01;
-/// The furthest a lip's underside reaches down for the body, so it overhangs a tailgate or pickup bed without walling it off.
 const LIP_DROP: f64 = 0.15;
 
-/// The car body as bare triangles, nine numbers each.
 pub struct Body<'a>(pub &'a [f32]);
 
 impl Body<'_> {
-    /// The furthest along `axis` (towards `sign`) the body reaches on the line through `at` parallel to that axis.
     fn cast(&self, axis: usize, sign: f64, at: P) -> Option<f64> {
         let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
         let mut best: Option<f64> = None;
@@ -44,12 +38,10 @@ impl Body<'_> {
         best
     }
 
-    /// The height of the body's upper surface at (x, z).
     pub fn top(&self, x: f64, z: f64) -> Option<f64> {
         self.cast(1, 1.0, [x, 0.0, z])
     }
 
-    /// The foremost point of the body at (x, y): the lowest z.
     pub fn nose(&self, x: f64, y: f64) -> Option<f64> {
         self.cast(2, -1.0, [x, y, 0.0])
     }
@@ -68,7 +60,6 @@ fn points(v: &Value) -> Vec<[f64; 2]> {
     v.as_array().into_iter().flatten().filter_map(|p| Some([p[0].as_f64()?, p[1].as_f64()?])).collect()
 }
 
-/// Appends one closed solid, turned so its faces point outwards, with flat normals.
 fn solid(mesh: &mut Mesh, mut tris: Vec<[P; 3]>, col: [f32; 3]) {
     let sub = |a: P, b: P| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let cross = |a: P, b: P| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -95,7 +86,6 @@ fn solid(mesh: &mut Mesh, mut tris: Vec<[P; 3]>, col: [f32; 3]) {
     }
 }
 
-/// A skin over rings of the same length, closed at both ends.
 fn loft(rings: &[Vec<P>]) -> Vec<[P; 3]> {
     let mut out = Vec::new();
     for w in rings.windows(2) {
@@ -116,14 +106,12 @@ fn loft(rings: &[Vec<P>]) -> Vec<[P; 3]> {
     out
 }
 
-/// A strut: a bar `thick` across through `path`, `depth.0` long (front to back) at its foot and `depth.1` at its head. `top` tilts its last face to run along (y, z).
 fn bar(path: &[P], thick: f64, depth: (f64, f64), top: Option<(f64, f64)>) -> Vec<[P; 3]> {
     let rings: Vec<Vec<P>> = (0..path.len())
         .map(|i| {
             let (a, b) = (path[i.saturating_sub(1)], path[(i + 1).min(path.len() - 1)]);
             let (dy, dz) = (b[1] - a[1], b[2] - a[2]);
             let l = dy.hypot(dz).max(1e-9);
-            // Across the bar in the car's side plane.
             let (mut uy, mut uz) = (-dz / l, dy / l);
             if let Some((ty, tz)) = top.filter(|_| i == path.len() - 1) {
                 let flip = if ty * uy + tz * uz < 0.0 { -1.0 } else { 1.0 };
@@ -138,12 +126,10 @@ fn bar(path: &[P], thick: f64, depth: (f64, f64), top: Option<(f64, f64)>) -> Ve
     loft(&rings)
 }
 
-/// Where the wing sits: its cross-section at any point across the span, `s` from -1 (left tip) to 1 (right tip).
 struct Wing<'a> {
     body: &'a Body<'a>,
     s: &'a Value,
     profile: Vec<[f64; 2]>,
-    /// Height of the wing's middle at the strut line, unused when it lies on the body.
     height: f64,
     conform: bool,
 }
@@ -158,7 +144,6 @@ impl Wing<'_> {
         let z = num(v, "z", 1.5) + num(v, "sweep", 0.0) * s.abs();
         let arch = num(v, "arch", 0.0) * (1.0 - s * s);
         let (sin, cos) = angle.sin_cos();
-        // A wing that lies on the body hangs from its front edge; a raised one turns about its middle.
         let pivot = if self.conform { 0.0 } else { 0.5 };
         let local = |p: &[f64; 2]| {
             let (u, w) = ((p[0] - pivot) * chord, p[1] * chord);
@@ -173,7 +158,6 @@ impl Wing<'_> {
                 let [dy, dz] = local(p);
                 let at_z = if self.conform { lead + dz } else { z + dz };
                 let mut y = base + dy + arch;
-                // The underside of a lip drops to the panel below it.
                 if self.conform && p[1] <= 0.0 {
                     y = (rest(at_z) - SINK).max(y - LIP_DROP);
                 }
@@ -182,7 +166,6 @@ impl Wing<'_> {
             .collect()
     }
 
-    /// The underside and top of the cross-section at `s`, at distance `z` along the car.
     fn faces_at(&self, s: f64, z: f64) -> (f64, f64) {
         let ring = self.ring(s);
         let crossing = (0..ring.len()).filter_map(|i| {
@@ -195,8 +178,6 @@ impl Wing<'_> {
     }
 }
 
-/// A wing and its two uprights as one skin (the Charger Daytona's): the uprights turn into the wing through rounded corners.
-/// The wing's `span` is the width between the feet; `struts.spacing` and the end caps are not used.
 fn one_piece(surface: &mut Mesh, struts: &mut Mesh, body: &Body, s: &Value, st: &Value) {
     let profile = points(&s["profile"]);
     let (z, half, chord) = (num(s, "z", 1.5), num(s, "span", 1.2) / 2.0, num(s, "chord", 0.25));
@@ -207,12 +188,10 @@ fn one_piece(surface: &mut Mesh, struts: &mut Mesh, body: &Body, s: &Value, st: 
     let feet = [-half, half].map(|x| body.top(x, foot_z).or_else(|| body.top(0.0, foot_z)).unwrap_or(0.0));
     let wing_y = (feet[0] + feet[1]) / 2.0 + height;
     let radius = num(st, "radius", 0.1).min(height * 0.8).min(half * 0.5).max(0.005);
-    // `half` is the feet; `top` is where the leaning uprights' lines cross the wing, and `trim` how far the corner starts short of that.
     let tilt = num(st, "tilt", 0.0).to_radians();
     let top = (half - height * tilt.tan()).max(radius * 2.0);
     let trim = radius * (1.0 - tilt.sin()) / tilt.cos();
     let (vmin, vmax) = profile.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[1]), b.max(p[1])));
-    // The cross-section at (x, y) of the side-on outline, heading (tx, ty); `k` turns it from upright (0) into wing (1).
     let ring = |x: f64, y: f64, (tx, ty): (f64, f64), k: f64, upright: f64| -> Vec<P> {
         let rise = ((y - (wing_y - height)) / (height - radius)).clamp(0.0, 1.0);
         let up_depth = depth + (top_depth - depth) * rise;
@@ -226,7 +205,6 @@ fn one_piece(surface: &mut Mesh, struts: &mut Mesh, body: &Body, s: &Value, st: 
                 let u = (p[0] - 0.5) * long;
                 let flat = ((p[1] - vmin) / (vmax - vmin).max(1e-9) - 0.5) * thick;
                 let v = flat + ((p[1] - (vmin + vmax) / 2.0) * chord - flat) * k;
-                // `v` runs outwards from the upright and upwards from the wing.
                 let (nx, ny) = (-ty, tx);
                 [x + nx * v, y + lift + ny * v * cos + u * sin, zc + u * cos - v * ny * sin]
             })
@@ -255,10 +233,8 @@ fn splitter(mesh: &mut Mesh, body: &Body, v: &Value) {
         return;
     }
     let (y, thick, protrude, depth, corner) = (num(v, "y", -0.2), num(v, "thickness", 0.025), num(v, "protrude", 0.08), num(v, "depth", 0.2), num(v, "corner", 0.0));
-    // Tipping the plate about the line where it meets the nose; positive lifts the front edge.
     let slope = num(v, "angle", 0.0).to_radians().tan();
     const STEPS: usize = 24;
-    // The nose at each station: the foremost bodywork in the band just above the plate.
     let found: Vec<Option<f64>> = (0..=STEPS)
         .map(|i| {
             let x = (i as f64 / STEPS as f64 - 0.5) * width;
@@ -291,12 +267,10 @@ fn splitter(mesh: &mut Mesh, body: &Body, v: &Value) {
     }
 }
 
-/// Car `id`'s kit as the aero lab saved it; null for a car without one.
 pub fn kit(id: &str) -> Value {
     serde_json::from_str::<Value>(include_str!("../../../config/catalogue/aero_kits.json")).map_or(Value::Null, |mut all| all["cars"][id].take())
 }
 
-/// The kit `kit` (a car's entry in `aero_kits.json`) fitted to `body`: one mesh per entry of `PIECES`.
 pub fn build(body: &Body, kit: &Value) -> [Mesh; 4] {
     let mut out: [Mesh; 4] = Default::default();
     let [surface, struts, caps, split] = &mut out;
@@ -320,7 +294,6 @@ pub fn build(body: &Body, kit: &Value) -> [Mesh; 4] {
         if shape != "none" {
             let (thick, depth) = (num(st, "thickness", 0.03), num(st, "depth", 0.1));
             let depth = (depth, num(st, "top_depth", depth));
-            // Where each strut's head ends up once it leans in towards the other.
             let head = (spacing / 2.0 - height * num(st, "tilt", 0.0).to_radians().tan()).max(0.02);
             for side in [-1.0, 1.0] {
                 let x = side * spacing / 2.0;
@@ -329,7 +302,6 @@ pub fn build(body: &Body, kit: &Value) -> [Mesh; 4] {
                 let attach_z = z + num(s, "sweep", 0.0) * k.abs();
                 let (low, high) = wing.faces_at(k, attach_z);
                 let start = [x, foot(x) - SINK, foot_z];
-                // A swan neck rises in front of the wing and hangs it from above.
                 let path = if shape == "swan" {
                     let over = high + 0.07;
                     vec![start, [x + (top_x - x) * 0.7, start[1] + (over - start[1]) * 0.7, foot_z], [top_x, over, foot_z + (attach_z - foot_z) * 0.45], [top_x, over - 0.01, attach_z - (attach_z - foot_z) * 0.15], [top_x, high - SINK, attach_z]]
@@ -363,7 +335,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// A block car whose deck is at y = 1 and whose nose is a point: further back the further from the middle.
     fn wedge() -> Vec<f32> {
         let (nose, side, tail) = (-2.0, -1.5, 2.0);
         let mut out = Vec::new();
@@ -402,7 +373,6 @@ mod tests {
 
     #[test]
     fn a_lip_hanging_over_a_drop_does_not_reach_down_to_it() {
-        // A deck at y = 1 that ends at z = 0, with a floor far below behind it.
         let car: Vec<f32> = [[-1.0, 1.0, -2.0], [1.0, 1.0, -2.0], [0.0, 1.0, 0.0], [-3.0, 0.0, -2.0], [3.0, 0.0, -2.0], [0.0, 0.0, 6.0]].concat();
         let kit = json!({"surface": {"profile": [[0, 0], [1, 0], [1, 0.3]], "z": 0.0, "span": 0.2, "chord": 0.4, "conform": true}});
         assert!(low(&build(&Body(&car), &kit)[0], 1) > 0.8);
@@ -414,7 +384,6 @@ mod tests {
         let kit = json!({"surface": {"profile": [[0, 0], [1, 0], [0.5, 0.1]], "z": 1.5, "span": 1.2, "chord": 0.2}, "struts": {"shape": "blend", "height": 0.4, "radius": 0.1}});
         let m = build(&Body(&car), &kit);
         let high = |m: &Mesh, k: usize| m.pos.chunks_exact(3).map(|p| p[k] as f64).fold(f64::MIN, f64::max);
-        // The uprights end where the wing's corners start.
         assert!((high(&m[1], 1) - low(&m[0], 1)).abs() < 0.03);
         assert!(low(&m[1], 1) < 1.0 && (high(&m[0], 0) - 0.6).abs() < 0.05 && m[2].pos.is_empty());
     }
@@ -424,7 +393,6 @@ mod tests {
         let car = wedge();
         for shape in ["post", "swan", "blend"] {
             let kit = |tilt: f64| json!({"surface": {"profile": [[0, 0], [1, 0], [0.5, 0.1]], "z": 1.5, "span": 1.2}, "struts": {"shape": shape, "height": 0.4, "spacing": 1.0, "tilt": tilt}});
-            // The widest the struts are near the body and near the wing.
             let width = |tilt: f64, low: bool| build(&Body(&car), &kit(tilt))[1].pos.chunks_exact(3).filter(|p| if low { p[1] < 1.05 } else { p[1] > 1.2 }).map(|p| p[0].abs()).fold(0.0, f32::max);
             assert!(width(20.0, false) < width(0.0, false) - 0.05, "{shape}");
             assert!((width(20.0, true) - width(0.0, true)).abs() < 0.03, "{shape}");

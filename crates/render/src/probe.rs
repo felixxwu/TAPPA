@@ -16,7 +16,6 @@ pub struct ProbeResult {
 pub struct Probe;
 
 impl Probe {
-    /// 1,000 unit cubes on a grid, spread over three batches, and a camera that sees part of it.
     pub fn scene() -> (Vec<Instance>, Camera) {
         let mut records = Vec::new();
         for i in 0..GRID * GRID * GRID {
@@ -80,7 +79,6 @@ impl Probe {
                 | wgpu::BufferUsages::INDIRECT
                 | wgpu::BufferUsages::COPY_SRC,
         });
-        // One uniform per batch, 256 bytes apart (WebGPU's default offset alignment).
         let mut bases = vec![0u32; (BATCHES * 64) as usize];
         for b in 0..BATCHES {
             bases[(b * 64) as usize] = b * cap;
@@ -323,7 +321,6 @@ pub(crate) fn staging(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
     })
 }
 
-// Natively `poll` blocks until the map is done; on web it is a no-op and the await does the waiting.
 pub(crate) async fn read_back(device: &wgpu::Device, buf: &wgpu::Buffer) -> Vec<u8> {
     let (tx, rx) = futures_channel::oneshot::channel();
     buf.slice(..).map_async(wgpu::MapMode::Read, move |r| {

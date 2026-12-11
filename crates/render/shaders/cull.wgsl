@@ -18,7 +18,6 @@ struct Camera {
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
 @group(0) @binding(2) var<storage, read_write> visible: array<u32>;
-// Five u32 per batch, laid out as a draw_indexed_indirect record; [1] is the instance count.
 @group(0) @binding(3) var<storage, read_write> args: array<atomic<u32>>;
 
 @compute @workgroup_size(64)

@@ -1,0 +1,91 @@
+# Code notes: `crates/platform`
+
+What the code itself does not say: meanings of values, reasons and constraints, by file and symbol. Moved out of code comments (see CLAUDE.md, "Comments"); keep each note next to its symbol's file when the code moves.
+
+## `crates/platform/src/audio.rs`
+
+- `AudioHandle`: The main thread's end of the audio thread: commands go in a ring, the engine frame replaces the slot's value.
+- `send`: A full ring drops the command rather than wait; the ring holds far more than a frame produces.
+- `open`: A worker thread runs the mixer into a ring in the shared wasm memory, and an AudioWorklet plays the ring; needs the page's `initThreadPool`.
+- `AHEAD`: How far the mixer renders ahead of the speaker: the delay on every sound, and the slack before a busy worker crackles.
+- `open`: Keeps draining commands while the browser holds the sound back (no click yet), so the ring never fills up.
+- `open`: AAudio plays a float stereo stream at 48 kHz (the system resamples if the device runs at another rate).
+
+## `crates/platform/src/clipboard.rs`
+
+- `set_text`: Web reads are async and permission-gated: `get_text` starts one and `take_pasted` returns its result on a later frame.
+- `get_text`: Always `None` on web; call it from a key press and collect the text with `take_pasted`.
+- `take_pasted`: Text a web `get_text` read has delivered since the last call; always `None` off the web.
+- `android`: Runs `f` with the JNI env, the activity and its `ClipboardManager`; a Java exception becomes `None`.
+
+## `crates/platform/src/http.rs`
+
+- `Pending`: Transport failures (no connection, bad URL) are `Err`; any HTTP status, even 4xx/5xx, is `Ok`.
+
+## `crates/platform/src/input.rs`
+
+- `DeviceEvent`: `code` is the physical key position named like the DOM `KeyboardEvent.code` ("KeyW", "ArrowUp", "Space").
+- `(top level)`: Printable text a key produced (Android's soft keyboard), which `Key` codes alone cannot spell.
+- `(top level)`: Scroll in mouse-wheel notches; a touchpad sends fractions of one.
+- `(top level)`: Every axis reading with the code `gilrs` gives it, mapped or not: a racing wheel's axes arrive here.
+- `WHEEL_NOTCH_PX`: Pixels of touchpad scroll that count as one notch of a mouse wheel.
+- `translate_window_event`: Window input events become `DeviceEvent`s; everything else (resize, focus, close) is not input.
+- `Gamepads`: Gamepads, polled once per frame. Missing backends (iOS, Android) leave it empty rather than failing.
+- `tilt`: Device tilt as (beta, gamma, screen angle) in degrees, from the browser's `deviceorientation` (installed on first call, and the iOS permission asked on the next tap). Native builds have no sensor wired yet.
+- `touchscreen`: Whether the device has a touchscreen: phones and tablets always, a browser when it reports touch points.
+
+## `crates/platform/src/lib.rs`
+
+- `join`: Polls instead of blocking: the web main thread may not wait on a worker.
+- `load_many`: Loads every path at once (on web all fetches are in flight together, started in list order) and returns the results in the same order.
+- `join2`: Runs two futures together so their fetches overlap; both results come back once both finish.
+- `signal_ready`: Tells the web page the game has drawn its first frame, so it can drop its loading screen (calls `window.__gameReady`); does nothing natively or when the page has no such hook.
+- `next_frame`: Resolves on the next screen refresh on web; natively frames aren't paced, so it returns at once.
+- `unix_s`: UTC wall time as `YYYY-MM-DDTHH:MM:SS`, the form the Godot reports use. Wall-clock seconds since 1970, for things that carry on while the game is closed.
+
+## `crates/platform/src/lifecycle.rs`
+
+- `should_flush`: True when the app may be killed next, so unsaved state must be written now.
+
+## `crates/platform/src/memory.rs`
+
+- `used_bytes`: Bytes in use now, or `None` if the system won't say.
+- `used_bytes`: The footprint Activity Monitor shows and iOS limits apps by.
+
+## `crates/platform/src/pads.rs`
+
+- `(module)`: A console look at what the operating system says each controller is: its name, ids, whether `gilrs` can send it force feedback, and every raw axis and button it reports, with the lowest and highest value each axis has shown. Written for racing wheels, whose layout the game does not know yet: run `viewer --pads`, turn the wheel and press the pedals, and the output says which code is which.
+- `mapping`: How `gilrs` maps the device: "sdl mapping", "driver layout" or "none (raw codes only)".
+- `AxisRanges`: Lowest and highest value each (pad, axis code) has shown, so the real travel of a wheel or pedal can be read off.
+- `note`: Records `value`; returns the new `(min, max)` when this widened the range (or was the first reading).
+- `monitor`: Prints the connected controllers, then every raw event until `seconds` pass (or forever with `None`; stop with Ctrl+C).
+- `monitor`: A steady axis that only jitters is not worth a line each time.
+
+## `crates/platform/src/storage.rs`
+
+- `set`: Writes a temp file then renames it, so a crash never leaves a half-written key.
+- `godot_user_dir`: Godot's `user://` folder for this game, so a save Godot wrote is picked up as it is. Mobile builds pass their own app folder instead.
+- `take_page_query`: The page URL's query string (`?oobCode=...` after an emailed sign-in link opened the web game), removed from the address bar once read. Empty off the web.
+- `take_launch_link`: The sign-in link that opened the Android app (the launch intent's data), cleared once read so it is handled once; `None` elsewhere or when the app was not opened by a link.
+
+## `crates/platform/src/window.rs`
+
+- `window_ready`: The window exists (again, on Android/iOS after a resume); build or rebuild the surface from it.
+- `frame`: Called once per display frame; return false to quit.
+- `runs_hidden`: Whether frames should go on while a web tab is hidden, where the browser stops drawing (a multiplayer host must keep relaying).
+- `fullscreen`: Open borderless fullscreen on the current monitor (desktop only; web and mobile ignore it).
+- `ANDROID_APP`: Android's event loop needs the `AndroidApp` that `android_main` receives; it is stored here before `run`.
+- `active`: False between the OS taking the surface away (`suspended`) and handing it back; no frames are drawn meanwhile.
+- `resumed`: On web the page's `<canvas id="view">` is the window and its CSS sets the size.
+- `run`: Blocks until the window closes (natively); on web it hands control to the browser and returns at once.
+- `run`: Frames are driven by each redraw requesting the next; on web, Poll would also spin the main thread between frames.
+- `hidden_ticker`: A hidden tab gets no animation frames and its timers slow to once a second, but a worker's timer keeps going: its messages wake the loop for a frame whenever the page is hidden.
+- `safe_area`: The part of the window (x, y, w, h in pixels) that notches, rounded corners and system bars leave usable; all zeros means no limit is known.
+- `set_soft_keyboard`: Shows or hides the phone's on-screen keyboard (Android only; elsewhere keys come from hardware).
+
+## `crates/platform/src/worker_load.rs`
+
+- `MAX`: The most workers the web page starts (`web/game/index.html`).
+- `timed`: Runs `work` and adds its time to this worker's total; a long job counts all at once when it ends.
+- `take`: Milliseconds each worker has worked since the last call, and how many workers there are.
+- `clock_ms`: `now_ms` asks the window, which a web worker doesn't have.

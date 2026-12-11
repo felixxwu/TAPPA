@@ -1,5 +1,4 @@
-//! Port of `scripts/drivetrain.gd`: wheel spin states, ABS and the combined-slip tyre forces, with no physics world behind it.
-//! A `Chassis` and per-wheel `WheelIn`s go in (what Godot's body and wheel raycasts reported); the forces to apply come out.
+//! The drivetrain without a physics world: wheel spin, ABS and the combined-slip tyre forces, from chassis and wheel state in to forces out.
 
 use crate::config::EngineConfig;
 use crate::engine::Engine;
@@ -36,7 +35,6 @@ enum AbsGroup {
     All,
 }
 
-/// The slice of `GameConfig` the drivetrain reads. `weather`, `deep_snow_depth_m` and `global_grip_mult` are live values that change mid-drive.
 #[derive(Clone, Debug, Default)]
 pub struct DrivetrainConfig {
     pub wheel_radius: f64,
@@ -48,7 +46,6 @@ pub struct DrivetrainConfig {
     pub tire_load_sensitivity: f64,
     pub brake_torque: f64,
     pub brake_bias: f64,
-    /// Tyre grip along the wheel while the brake pedal is down, against its grip otherwise.
     pub brake_grip_mult: f64,
     pub handbrake_torque: f64,
     pub axle_inertia: f64,
@@ -58,7 +55,6 @@ pub struct DrivetrainConfig {
     pub abs_release_ratio: f64,
     pub traction_ellipse_ratio: f64,
     pub tire_norm_floor: f64,
-    /// What camber does to the tyre (all 0 = camber is ignored).
     pub camber: crate::geometry::CamberTyre,
     pub low_speed_grip_boost_kmh: f64,
     pub low_speed_grip_boost_max: f64,
@@ -80,12 +76,10 @@ pub struct DrivetrainConfig {
     pub weather: String,
     pub global_grip_mult: f64,
     pub deep_snow_depth_m: f64,
-    /// `WeatherLibrary.grip_mult` per condition id; an id missing here (or dry) is 1.0.
     pub weather_grip: BTreeMap<String, f64>,
 }
 
 impl DrivetrainConfig {
-    /// Reads the fields from a `GameConfig` dump (a car setup's `config`) and the weather grip table.
     pub fn from_json(config: &Value, weather_grip: &Value) -> Self {
         let f = |k: &str| config[k].as_f64().unwrap_or_else(|| panic!("config.{k} is not a number"));
         Self {
@@ -110,7 +104,6 @@ impl DrivetrainConfig {
             camber: crate::geometry::CamberTyre::from_json(config),
             low_speed_grip_boost_kmh: f("low_speed_grip_boost_kmh"),
             low_speed_grip_boost_max: f("low_speed_grip_boost_max"),
-            // Godot dumps have no such key: ramp from zero revs.
             low_speed_grip_boost_rev_start: config["low_speed_grip_boost_rev_start"].as_f64().unwrap_or(0.0),
             wheel_roll_influence: f("wheel_roll_influence"),
             tire_slip_peak: f("tire_slip_peak"),
@@ -141,7 +134,6 @@ impl DrivetrainConfig {
     }
 }
 
-/// A wheel's fixed properties: its rest-pose mount and the suspension numbers `wheel_normal_force` reads.
 #[derive(Clone, Debug)]
 pub struct WheelSpec {
     pub name: String,
@@ -155,14 +147,12 @@ pub struct WheelSpec {
     pub damping_relaxation: f64,
 }
 
-/// What Godot's `VehicleWheel3D` reported this tick.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WheelIn {
     pub in_contact: bool,
     pub contact_point: Vec3,
     pub contact_normal: Vec3,
     pub steering: f32,
-    /// The tyre's lean off the ground in radians, positive towards the car's right (its `side` axis); 0 for an upright tyre.
     pub lean: f32,
 }
 
@@ -172,7 +162,6 @@ pub struct Chassis {
     pub linear_velocity: Vec3,
     pub angular_velocity: Vec3,
     pub mass: f64,
-    /// The mass the springs were made for: the car without cargo.
     pub sprung_mass: f64,
 }
 
@@ -190,7 +179,6 @@ pub struct Controls {
     pub declutch: bool,
 }
 
-/// One wheel's context for a tick: chassis-derived values fixed across the spin substeps, and what the substeps accumulate.
 #[derive(Clone, Debug, Default)]
 pub struct WheelContact {
     pub live: bool,
@@ -209,7 +197,6 @@ pub struct WheelContact {
     pub slip_lat_norm: f64,
     pub slip_angle: f64,
     pub slip_use: f64,
-    /// Lean off the ground, radians, positive towards `side`.
     pub lean: f64,
     pub slip_long_norm: f64,
     pub force_n: f64,
@@ -219,7 +206,6 @@ pub struct WheelContact {
 
 #[derive(Clone, Debug, Default)]
 pub struct DriveOut {
-    /// `(force, offset from the chassis origin)` in the order `car.apply_force` was called: longitudinal then lateral, per live contact.
     pub forces: Vec<(Vec3, Vec3)>,
 }
 
@@ -508,7 +494,6 @@ impl Drivetrain {
         total / fronts.len() as f64
     }
 
-    /// Indices of the wheels that were on the ground this tick.
     pub fn live_contacts(&self) -> &[usize] {
         &self.live
     }
@@ -539,7 +524,6 @@ impl Drivetrain {
         worst
     }
 
-    /// The most sideways force all the tyres on the ground can make right now, in newtons: what caps how fast the car can turn.
     pub fn grip_force(&self) -> f64 {
         self.live.iter().map(|&i| self.contacts[i].mu * self.contacts[i].n_force).sum()
     }
@@ -610,8 +594,6 @@ impl Drivetrain {
         let s_long_v = surface_vel - c.v_long;
         let s_lat_v = c.s_lat;
         let s_long = s_long_v / c.v_ref;
-        // A leaning tyre pushes sideways towards its lean, as if it carried a little extra lateral slip; the push
-        // is also let past the "stop the slide in one tick" cap below, which would otherwise zero it at no sideslip.
         let camber = cfg.camber.uses_camber();
         let thrust = if camber { cfg.camber.thrust * c.lean } else { 0.0 };
         let s_lat = c.slip_lat_norm + thrust;
@@ -637,13 +619,11 @@ impl Drivetrain {
         let spin_mass = cfg.axle_inertia * 0.5 / (cfg.wheel_radius * cfg.wheel_radius);
         let long_cap = s_long_v.abs() * share.min(spin_mass) / h;
         f_long = clampf(f_long, -long_cap, long_cap);
-        // Never push sideways harder than stops the slide in one tick, or a parked car shakes; half, as a push at the ground also rolls the car.
         let lat_cap = 0.5 * (s_lat_v + thrust * c.v_ref).abs() * share / (h * SPIN_SUBSTEPS as f64);
         f_lat = clampf(f_lat, -lat_cap, lat_cap);
         (f_long as f32, f_lat as f32)
     }
 
-    /// The memoised weather μ times the global grip multiplier, re-resolved only when either changes.
     fn surface_params(&mut self, surface: Option<&dyn Surface>, cp: Vec3) -> SurfaceParams {
         if self.cfg.weather != self.weather_mu_id || self.cfg.global_grip_mult != self.weather_mu_global {
             self.weather_mu_id = self.cfg.weather.clone();
@@ -683,7 +663,6 @@ impl Drivetrain {
     }
 }
 
-/// `Vector3.rotated` with Godot's `sinf`/`cosf` (the `libm` crate), not the platform's, which differ by an ulp on some angles.
 fn rotated(v: Vec3, axis: Vec3, angle: f32) -> Vec3 {
     let (cosine, sine) = (libm::cosf(angle), libm::sinf(angle));
     let t = 1.0 - cosine;
@@ -695,7 +674,6 @@ fn rotated(v: Vec3, axis: Vec3, angle: f32) -> Vec3 {
     Vec3::new(row0.dot(v), row1.dot(v), row2.dot(v))
 }
 
-/// The chassis-derived half of a contact's slip state, resolved once per tick; `tire_force` needs it filled first.
 pub fn prime_contact_slip(cfg: &DrivetrainConfig, c: &mut WheelContact) {
     c.v_ref = (c.v_long * c.v_long + c.s_lat * c.s_lat).sqrt().max(cfg.tire_norm_floor);
     c.slip_lat_norm = c.s_lat / c.v_ref;
@@ -705,7 +683,6 @@ pub fn prime_contact_slip(cfg: &DrivetrainConfig, c: &mut WheelContact) {
     c.slip_long_norm = 0.0;
 }
 
-/// The ploughing force one buried wheel adds to the chassis, from its contact's velocity and how much road is under it.
 pub fn deep_snow_force(vel: Vec3, ang_vel: Vec3, offset: Vec3, road_weight: f64, per_wheel: f64) -> Vec3 {
     let off_road = 1.0 - road_weight;
     if off_road <= 0.0 {
@@ -715,7 +692,6 @@ pub fn deep_snow_force(vel: Vec3, ang_vel: Vec3, offset: Vec3, road_weight: f64,
     -v_at * per_wheel as f32 * off_road as f32
 }
 
-/// An `EngineConfig` from a `GameConfig` dump; fields the dump lacks keep their defaults.
 pub fn engine_config_from_json(config: &Value) -> EngineConfig {
     let mut e = EngineConfig::default();
     let num = |k: &str, slot: &mut f64| {

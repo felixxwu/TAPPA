@@ -1,9 +1,6 @@
 //! Compares the CPU visibility render with the rows in a Godot bake: vis_check [bake.bin] [step] [draw_m]
 
-#[path = "../src/visibility.rs"]
-mod visibility;
-
-use visibility::AlphaMask;
+use bake::visibility::{self, AlphaMask};
 
 fn alpha(kind: &str) -> Option<AlphaMask> {
     let path = if kind.contains('/') { format!("tools/{kind}") } else { format!("textures/{kind}") };

@@ -4,10 +4,8 @@ use crate::events::{same, GameEvent};
 use crate::profile::Profile;
 use serde_json::{json, Map, Value};
 
-/// Keys stamped from the real clock, so they differ every run.
 pub const WALL_CLOCK_KEYS: [&str; 2] = ["created_utc", "updated_utc"];
 
-/// The car half of a snapshot (present when a car is being driven).
 #[derive(Default)]
 pub struct CarTrace {
     pub hp: f64,
@@ -20,7 +18,6 @@ pub struct CarTrace {
     pub limiter_cuts: i64,
 }
 
-/// The half of `GameTrace.read` that is not the profile.
 #[derive(Default)]
 pub struct TraceState {
     pub weather: String,
@@ -55,7 +52,6 @@ fn flag(v: &Value, key: &str) -> bool {
     v.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
-/// The events between snapshot `prev` and `now`, in a fixed order so two runs list them identically.
 pub fn diff(prev: &Value, now: &Value, tick: i64) -> Vec<GameEvent> {
     let mut out = Vec::new();
     let mut add = |kind: &str, data: Value| out.push(GameEvent::new(tick, kind, data));
@@ -95,13 +91,11 @@ pub fn diff(prev: &Value, now: &Value, tick: i64) -> Vec<GameEvent> {
     out
 }
 
-/// The tick's audio row: the music director's state and every bus's volume (`None` for a bus not created yet).
 pub fn audio_row(tick: i64, music: Value, buses: &[(&str, Option<f64>)]) -> Value {
     let buses: Map<String, Value> = buses.iter().map(|(n, v)| (n.to_string(), v.map_or(Value::Null, Value::from))).collect();
     json!({"tick": tick, "music": music, "buses": buses})
 }
 
-/// The save at the end of a run, minus the keys stamped from the real clock.
 pub fn final_save(profile: &Value) -> Value {
     let mut out = profile.clone();
     if let Some(m) = out.as_object_mut() {
@@ -112,14 +106,12 @@ pub fn final_save(profile: &Value) -> Value {
     out
 }
 
-/// What a scripted step calls into; the game implements it with the same functions the matching menu buttons call.
 pub trait ActHost {
     fn set_rally(&mut self, name: &str);
     fn set_money(&mut self, amount: i64);
     fn wreck(&mut self, hp: f64);
 }
 
-/// Runs one scripted step `{tick, do, args}`; an unknown action is an error.
 pub fn act(host: &mut dyn ActHost, step: &Value) -> Result<(), String> {
     let args = step.get("args").unwrap_or(&Value::Null);
     let int = |k: &str| args.get(k).and_then(Value::as_f64).map(|v| v as i64).ok_or_else(|| format!("step needs args.{k}"));

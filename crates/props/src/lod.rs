@@ -2,15 +2,12 @@
 
 use std::collections::HashMap;
 
-/// The thinnest-part sizes dropped by the levels of a part-dropping LOD chain.
 pub const PART_ERRORS_M: [f32; 3] = [0.12, 0.25, 0.5];
 
-/// The coarsest level usable at distance `d`, 0 being full detail. `px_per_m` is the pixels a metre covers at 1 m, so an error is under a pixel once `d >= error * px_per_m`.
-pub fn level_for(errors: impl IntoIterator<Item = f32>, d: f32, px_per_m: f32) -> usize {
-    errors.into_iter().take_while(|e| d >= e * px_per_m).count()
+pub fn level_for(errors_m: impl IntoIterator<Item = f32>, distance_m: f32, px_per_m_at_1m: f32) -> usize {
+    errors_m.into_iter().take_while(|e| distance_m >= e * px_per_m_at_1m).count()
 }
 
-/// The vertex indices of a triangle list left after dropping each connected part whose middle bounding-box side is under `min_m`.
 pub fn big_parts(pos: &[[f32; 3]], min_m: f32) -> Vec<u32> {
     fn root(parent: &mut [u32], mut i: u32) -> u32 {
         while parent[i as usize] != i {

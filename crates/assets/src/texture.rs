@@ -16,7 +16,6 @@ pub struct Texture {
 }
 
 impl Texture {
-    /// A texture built in memory (the road frame, a padded tree sheet), single mip.
     pub fn rgba8(source: &str, width: i64, height: i64, pixels: Vec<u8>) -> Texture {
         Texture { source: source.to_string(), width, height, mipmaps: 1, format: "rgba8".into(), pixels, ..Default::default() }
     }
@@ -41,7 +40,6 @@ impl Texture {
         })
     }
 
-    /// NeutralAssets.texture's lines: width, height, mipmaps and every section.
     pub fn manifest(&self, file: &str) -> Vec<String> {
         let mut out = vec![line_int(file, "width", self.width), line_int(file, "height", self.height), line_int(file, "mipmaps", self.mipmaps)];
         out.extend(section_lines(file, &self.sections));
@@ -49,7 +47,6 @@ impl Texture {
     }
 }
 
-/// A shipped texture holds only its base level as lossy WebP (`pack_textures`); the mip chain is rebuilt here.
 fn unpack_webp(webp: &[u8], mipmaps: i64) -> Result<Vec<u8>, String> {
     let mut dec = image_webp::WebPDecoder::new(std::io::Cursor::new(webp)).map_err(|e| e.to_string())?;
     let (w, h) = dec.dimensions();
@@ -69,7 +66,6 @@ pub fn mip_count(w: usize, h: usize) -> usize {
     n
 }
 
-/// Image::generate_mipmaps: each level is the 2x2 box average of the one above (integer shift, no rounding), levels laid end to end, largest first.
 pub fn mip_chain(base: &[u8], w: usize, h: usize, ch: usize) -> Vec<u8> {
     let mut out = base.to_vec();
     let (mut pw, mut ph) = (w, h);

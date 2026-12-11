@@ -21,52 +21,41 @@ use terrain::cover::{bush_spots, decode_cover, COVER_TILE};
 use terrain::planner::{Coord, PlanSettings};
 use terrain::{Settings, Terrain, Tuning};
 
-/// Godot's `physics/3d/default_gravity`, which `ChaseCamera` reads.
 const GRAVITY: f64 = 9.8;
-/// Ground jobs built on the tick thread per tick, until the app hands them to workers.
 const JOBS_PER_TICK: usize = 2;
 pub(crate) const TICK_US: i64 = 1_000_000 / 60;
 
-/// The bytes of one level's files: the bake, the level JSON and the `.buildings.bin`.
 pub struct LevelFiles<'a> {
     pub bake: &'a [u8],
     pub level: &'a [u8],
     pub buildings: &'a [u8],
 }
 
-/// Where the car starts: position and orientation quaternion.
 pub struct Spawn {
     pub pos: [f32; 3],
     pub rot: [f32; 4],
 }
 
-/// The level-side state `Game` streams: the level JSON, the bush cover grid, the static scenery and the ground collision bodies in the physics world.
 pub struct LevelState {
     pub json: Value,
     pub cover: Vec<u8>,
     pub statics: StaticBodies,
-    /// Each tile's body and the sample stride it was built at, so a finer rebuild replaces a coarse one.
     pub ground: BTreeMap<Coord, (u32, f64)>,
-    /// The bodies of the start lines now in the world.
     pub line_bodies: Vec<u32>,
-    /// Where the shown start lines stand (what the renderer draws).
     pub active: Vec<crate::world::LinePose>,
-    /// Every shop's sign text in world space.
     pub shop_labels: Vec<crate::world_systems::rallies::Label>,
 }
 
 struct TerrainSurface(Arc<Terrain>);
 
 impl Surface for TerrainSurface {
-    fn surface_at(&self, x: f64, z: f64) -> [f32; 2] {
+    fn surface_at(&self, x: f64, z: f64) -> level::SurfaceMix {
         self.0.bake.surface_at(x, z)
     }
 }
 
-/// How wide a tree too small for a hitbox is to the car, as a bush radius.
 const SAPLING_RADIUS_M: f64 = 1.0;
 
-/// Half the hull's size along axis `k` (0 across, 2 along the car).
 fn hull_half(body: &Value, k: usize) -> f32 {
     let at: Vec<f64> = body["shapes"].as_array().into_iter().flatten().flat_map(|s| s["points"].as_array().into_iter().flatten()).filter_map(|p| p[k].as_f64()).collect();
     let (lo, hi) = at.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
@@ -74,7 +63,6 @@ fn hull_half(body: &Value, k: usize) -> f32 {
 }
 
 impl Game {
-    /// `config` is the live tunables; `setup` is the car from `config::apply_car` with its geometry. The ground around `spawn` is built before this returns.
     pub fn load(files: &LevelFiles, config: Config, setup: &CarSetup, spawn: Spawn, seed: i64) -> Result<Game, String> {
         let raw = LevelBake::load(files.bake).map_err(|e| format!("bake: {e}"))?;
         let json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
@@ -87,8 +75,7 @@ impl Game {
         let b = &terrain.bake.raw;
         let trees = Trees::new(b.tree_xf.clone(), b.tree_tile_first.clone(), b.tree_tile_n, b.size, TreeParams::from_config(&car_json["config"]));
         let fences = Fences::new(json["fences"].as_array().map(|v| v.as_slice()).unwrap_or(&[]), &|x, z| terrain.bake.height(x, z), &|x, z| {
-            let n = terrain.bake.road_nearest(x, z);
-            (n[0], n[2])
+            terrain.bake.road_nearest(x, z).map_or((f32::INFINITY, 0.0), |n| (n.dist_m, n.half_width_m))
         });
         let json_spectators = json.clone();
         let mut game = Game::new(gw, car);
@@ -122,7 +109,6 @@ impl Game {
         Ok(game)
     }
 
-    /// Puts a different car model (`setup`, geometry included) in the driven car's place, where it stands, then fields it from the profile.
     pub fn swap_car(&mut self, setup: &CarSetup) {
         let t = self.car.vehicle.transform;
         self.world.remove(self.car.id);
@@ -146,7 +132,6 @@ impl Game {
         self.car_swaps += 1;
     }
 
-    /// `LevelView.saved_pose`: the car upright on the ground at (`x`, `z`), turned `yaw` radians about the vertical.
     pub fn place_car_at(&mut self, x: f64, z: f64, yaw: f32) {
         if let Some(s) = self.streamer.as_mut() {
             s.settle([x, z], [0.0, 0.0], self.tick_no * TICK_US);
@@ -160,7 +145,6 @@ impl Game {
         }
     }
 
-    /// Where the world is built around: the camera, moving with whatever it follows (the car, or a player being watched).
     fn focus(&self) -> ([f64; 2], [f64; 2]) {
         if let Some(v) = self.flyover_view() {
             let o = v.transform.origin;
@@ -178,7 +162,6 @@ impl Game {
         ([o.x as f64, o.z as f64], [v[0] as f64, v[2] as f64])
     }
 
-    /// Keeps terrain, trees, fences and bush fields built around the camera, and the ground under the car wherever that is; does nothing for a game made with `Game::new`.
     pub(crate) fn stream_world(&mut self) {
         let (here, vel) = self.focus();
         self.stream_world_at(here, vel);

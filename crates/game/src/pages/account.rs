@@ -37,7 +37,6 @@ pub struct Driver {
     ops: Vec<(Tag, Op<Out>)>,
     message: String,
     conflict: Option<conflict::Summary>,
-    /// A finished cloud wipe (true if it worked), held until the busy cover has gone down.
     wipe_done: Option<bool>,
 }
 
@@ -61,7 +60,6 @@ pub fn delete_confirm() -> ConfirmSpec {
     }
 }
 
-/// Call every frame: runs the page's requests, collects replies, and keeps the page and conflict prompt in step with the cloud.
 pub fn drive(menus: &mut Menus, game: &mut Game, persist: &mut Persist) {
     let cmds = std::mem::take(&mut menus.account.cmds);
     for c in cmds {

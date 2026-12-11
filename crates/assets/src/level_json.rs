@@ -34,7 +34,6 @@ pub fn base64_to_raw(s: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Decodes a WebP to packed pixels and their channel count (3 for RGB, 4 for RGBA).
 fn load_webp(b64: &str) -> Result<(Vec<u8>, usize), String> {
     let raw = base64_to_raw(b64)?;
     let mut dec = image_webp::WebPDecoder::new(Cursor::new(raw)).map_err(|e| format!("webp: {e:?}"))?;
@@ -45,21 +44,18 @@ fn load_webp(b64: &str) -> Result<(Vec<u8>, usize), String> {
     Ok((buf, size / (w as usize * h as usize)))
 }
 
-/// The heightmap half of LevelData.unpack: pixels to metres, (r << 8 | g) - 32768 tenths.
 pub fn decode_height(d: &Value) -> Result<Vec<f32>, String> {
     let Some(s) = d["heightWebp"].as_str() else { return Ok(Vec::new()) };
     let (px, ch) = load_webp(s)?;
     Ok(px.chunks_exact(ch).map(|p| ((((p[0] as i32) << 8 | p[1] as i32) - 32768) as f64 / 10.0) as f32).collect())
 }
 
-/// GroundCover.decode_cover (the WebP branch): one channel, the red one.
 pub fn decode_cover(d: &Value) -> Result<Vec<u8>, String> {
     let Some(s) = d["coverWebp"].as_str() else { return Ok(Vec::new()) };
     let (px, ch) = load_webp(s)?;
     Ok(px.chunks_exact(ch).map(|p| p[0]).collect())
 }
 
-/// The treesBin half of LevelData.unpack: 7-byte rows to x, z, rot, sx, sy, kind index.
 pub fn decode_trees(d: &Value) -> Result<Vec<f64>, String> {
     let Some(s) = d["treesBin"].as_str() else { return Err("save has no treesBin".into()) };
     let raw = base64_to_raw(s)?;

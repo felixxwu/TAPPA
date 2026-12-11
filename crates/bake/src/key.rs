@@ -6,7 +6,6 @@ use serde_json::Value;
 
 const KEY_IGNORES: [&str; 13] = ["coverWebp", "coverKinds", "logPiles", "fences", "spectators", "teleports", "shops", "rallies", "biomeRle", "farms", "farmSites", "plots", "farmCameras"];
 
-/// (source key, neutral key) for a level save's bytes; the neutral key is the name the `.bake.bin` is published under.
 pub fn keys(save: &[u8]) -> Result<(String, String), String> {
     let mut d: Value = serde_json::from_slice(save).map_err(|e| format!("save isn't JSON: {e}"))?;
     if let Some(o) = d.as_object_mut() {

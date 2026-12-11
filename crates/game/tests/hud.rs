@@ -158,7 +158,6 @@ fn the_yaw_readout_draws_left_turns_right_of_the_middle_and_right_turns_left_of_
     let Ok(bytes) = std::fs::read(path) else { return };
     let font = ui::FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap();
     let screen = [1280.0, 720.0];
-    // The tyres row's bar: the only quad in the tyres colour wider than a glyph pixel and shorter than a text line.
     let bar = |tyres: f64| {
         let y = physics::car::YawReadout { tyres, scale: 1000.0, ..Default::default() };
         let mut out = DrawList::default();

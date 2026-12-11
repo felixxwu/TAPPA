@@ -39,14 +39,12 @@ impl Library {
         self.songs.iter().find(|s| s.id == id)
     }
 
-    /// The command-ring track id for a song's segment.
     pub fn track_id(&self, id: &str, segment: usize) -> Option<u16> {
         let i = self.songs.iter().position(|s| s.id == id)?;
         (segment < self.songs[i].segments).then(|| (i * SEGMENTS + segment) as u16)
     }
 }
 
-/// Every segment file the authored songs need, as `(track id, path under the asset root)`.
 pub fn authored_files() -> Vec<(u16, String)> {
     SONGS.iter().enumerate().flat_map(|(i, &(_, _, stem, _))| (0..SEGMENTS).map(move |s| ((i * SEGMENTS + s) as u16, format!("music/{stem}{}.ogg", s + 1)))).collect()
 }

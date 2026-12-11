@@ -4,7 +4,6 @@ use assets::{container, texture::mip_count};
 use serde_json::json;
 use std::{fs, path::Path};
 
-/// The one quality knob for every shipped image (cwebp -q); alpha is always lossless so cut-out edges stay exact.
 const WEBP_QUALITY: f32 = 90.0;
 
 fn main() {

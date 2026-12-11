@@ -1,0 +1,71 @@
+# Code notes: `crates/labs`
+
+What the code itself does not say: meanings of values, reasons and constraints, by file and symbol. Moved out of code comments (see CLAUDE.md, "Comments"); keep each note next to its symbol's file when the code moves.
+
+## `crates/labs/src/aero.rs`
+
+- `aero_kit`: The kit fitted to a body (`tris`: nine numbers a triangle), as `[{piece, positions, normals, color}]`.
+
+## `crates/labs/src/ground.rs`
+
+- `NearRoad`: The road nearest a point, searched without a distance limit.
+- `sample`: Index of the road sample the nearest segment starts at.
+- `t`: Where along that segment, 0 to 1.
+- `new`: `json` is `{roads, gravelPatches}` as the editor saves them; an empty `heightmap` means flat ground.
+- `samples`: Road samples, 8 numbers each: x, z, half-width, height, tarmac, chain, segment, metres along the chain.
+- `junctions`: Junctions, 3 numbers each: x, z, half-width.
+- `grid`: A (n+1) x (n+1) window of vertices, row by row from (x0, z0): the heights, then how far each is beyond the road's edge (1000 with no road near).
+- `polygon_distance`: Signed metres from (x, z) to a polygon's edge, negative inside; `xz` is x, z pairs.
+
+## `crates/labs/src/models.rs`
+
+- `LabModel`: Flat triangle arrays; `normals` and `uvs` are empty for models that have none (spectators).
+- `build_building`: One building as the game bakes it; `l`, `w`, `h` (metres, optional) come from a map footprint.
+- `atlas_pixels`: The shared building atlas as RGBA bytes, `atlas_width()` x `atlas_height()`.
+- `spectator_crowd`: A crowd merged into one model. `roots` holds 16 numbers per person (a column-major 4x4, e.g. three.js `Matrix4.elements`), `seeds` one seed each. `opts_json` is `{limbless, pose, rain, marshals}`.
+- `LabRng`: The generators' seeded random numbers, for pages that place people the same way the models are seeded.
+- `build_farm_building`: One farm building at LOD `detail` (0 full, 2 coarsest).
+- `build_farm`: A whole seeded farmstead merged into one model at LOD `detail`.
+- `farm_layout`: The seeded farmstead's layout as JSON: `{style, slots: [{x, z, yaw, kind}]}`.
+- `build_crop`: A crop plot over the polygon `pts` (flat x, z pairs, as the level's `plots[].pts`), rows along compass `rows` degrees, at LOD `detail`.
+
+## `crates/labs/src/props.rs`
+
+- `LabProps`: Triangle lists as flat arrays: solid parts carry colours, netting does not (the page tints it).
+- `fence_meshes`: Every fence and hedge in `lines_json` (`[{kind, pts: [[x, z], ..]}, ..]`), standing on the ground and skipping spans near a road.
+- `log_pile_mesh`: The `index`th roadside pile of the level as the game builds it, standing at (x, z) with its logs along `rot` (the road heading plus a quarter turn).
+- `leaf_texture`: The leaf noise as 32x32 RGBA8 pixels.
+- `net_texture`: The stock netting as 16x128 RGBA8 pixels (row 0 is the top).
+
+## `crates/labs/src/shops.rs`
+
+- `(module)`: Shops and rally start lines for the labs and the editor: the game's own generators flattened into arrays for three.js. Sign text is not drawn here: `texts` lists where each label goes, and the page paints it.
+- `LabScenery`: One shop or start line: triangle arrays like `LabModel`, plus `texts` and `info` as JSON strings.
+- `texts`: `[{text, color, w, h, p: [x, y, z], q: [x, y, z, w]}]`, the labels to draw.
+- `shop_catalogue`: `{palettes: [name], styles: [{id, label}]}` for the lab's drop-downs.
+- `shop`: A shop from `seed`. `opts_json` is `{pal, size, sign, bunting, style, noPad}`, every key optional.
+- `start_line_seeds`: The seeds the game bakes, as the lab's default list.
+- `start_line`: A start line from `seed`. `opts_json` is `{width, len, arch, event}`; `info.ads` has each sponsor's colours, font, emblem and tag so the page can paint adverts.
+
+## `crates/labs/src/stage.rs`
+
+- `roads`: The game's own road graph, stage builder and racing line, compiled in from its sources: the `game` crate itself can't build for the browser (its physics is C++).
+- `CLEAR_M`: Route clearances the game's defaults use (`run_route_clear_m`, `run_route_tail_m`).
+- `new`: `json` is a level save; its heights decide, as in the game, where a start or finish line can go.
+- `roads`: Every road sample, 3 numbers each: x, z, half-width; a NaN triple between separate roads.
+- `build`: Builds a stage of about `length_m` from a random straight start drawn by `seed`; false when none is found.
+- `centre`: The stage's road centre, 3 numbers a sample: x, z, half-width.
+- `line`: The racing line for these settings, 2 numbers a point.
+- `corridor_m`: How far along the route either side a line point's corridor reaches.
+- `line_checks`: The racing line's sharpest turn between neighbouring points in degrees, and its least room to the stage road's edge in metres.
+- `times`: Seconds a generic car takes along the road centre and along the racing line, both on flat ground.
+
+## `crates/labs/src/trees.rs`
+
+- `part`: Part 0 is bark, 1 leaves, 2 snow.
+- `stats`: `[branches, leaves, snow clumps, reach from the trunk, highest point, size x, size y, size z]`.
+- `tree_data`: `{params, shapes, leafShapes, extra, presets, gameTrees}`.
+
+## `crates/labs/src/tufts.rs`
+
+- `leaf`: uv.x: positive scales the shader's blocky leaf noise, negative asks for round leaf clumps, 0 is a plain blade.

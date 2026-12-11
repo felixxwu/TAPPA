@@ -1,6 +1,4 @@
-//! Free roam: the main menu's sandbox. The player drives anywhere with no stage, and its pause menu swaps to any
-//! catalogue car, sets every system to any level, fits any part, fits any car's engine and teleports to any spot on the map. The car takes no damage and its
-//! nitrous (fitted at the start) never runs out. Nothing in it pays money or XP.
+//! Free roam: the main menu's sandbox, where the player drives anywhere with no stage.
 
 use super::{Entry, Row, RunPage, Screen};
 use crate::fitting;
@@ -9,17 +7,13 @@ use crate::Game;
 use serde_json::{json, Value};
 use ui::theme::Role;
 
-/// The pause menu's free-roam rows; each is also the key its press sends to `Game::run_key`.
 pub const CHANGE_CAR: &str = "Change car";
 pub const UPGRADES: &str = "Upgrades";
 pub const TELEPORT: &str = "Teleport";
 pub const LEAVE: &str = "Leave free roam";
-/// The Upgrades page's row that takes every part off.
 const CLEAR: &str = "clear";
-/// The Upgrades page's engine rows: `engine:<car id>` fits that car's engine.
 const ENGINE: &str = "engine:";
 
-/// A teleport map press: `tp:<x>:<z>` in metres.
 pub fn teleport_key(at: [f32; 2]) -> String {
     format!("tp:{}:{}", at[0], at[1])
 }
@@ -29,7 +23,6 @@ fn parse_teleport(key: &str) -> Option<[f64; 2]> {
     Some([x.parse().ok()?, z.parse().ok()?])
 }
 
-/// What the teleport map needs to know: the level's width in metres (centred on the origin) and where the car is and points.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TeleportMap {
     pub size_m: f32,
@@ -38,12 +31,10 @@ pub struct TeleportMap {
 }
 
 impl Game {
-    /// Whether free roam is on (driving, or one of its pages up).
     pub fn roaming(&self) -> bool {
         self.systems.roam.is_some()
     }
 
-    /// The pause menu's own rows: free roam's, a run's Quit run, or none.
     pub fn pause_model(&self) -> PauseModel {
         if self.roaming() {
             PauseModel { extras: [CHANGE_CAR, UPGRADES, TELEPORT, LEAVE].map(String::from).to_vec() }
@@ -54,8 +45,6 @@ impl Game {
         }
     }
 
-    /// Every tick of free roam: the car takes no damage (whatever a hit took is given back before it can wreck the car)
-    /// and the nitrous tank stays full.
     pub(crate) fn roam_tick(&mut self) {
         let d = &mut self.car.damage;
         d.repair();
@@ -68,13 +57,11 @@ impl Game {
         }
     }
 
-    /// The car bare, mended.
     fn roam_fresh_car(&mut self) {
         self.run_strip_parts();
         self.respawn_mend();
     }
 
-    /// From the main menu: the car the player last drove, bare, where the menu had it parked.
     pub(super) fn roam_start(&mut self) {
         let id = fitting::car_id(self);
         self.systems.roam = Some(id.clone());
@@ -85,7 +72,6 @@ impl Game {
         self.run_goto(Screen::Roam);
     }
 
-    /// Back to the main menu in the car free roam began with.
     pub(super) fn roam_leave(&mut self) {
         let Some(id) = self.systems.roam.take() else { return };
         if !id.is_empty() {
@@ -97,7 +83,6 @@ impl Game {
         self.run_goto(Screen::Main);
     }
 
-    /// A press on a free-roam page, or one of its pause rows.
     pub(super) fn roam_key(&mut self, key: &str) {
         match (self.systems.run_screen, key) {
             (_, CHANGE_CAR) => self.run_goto(Screen::RoamCars),
@@ -110,7 +95,6 @@ impl Game {
                     let (id, p) = (id.to_string(), self.car_pos());
                     fitting::switch_to(self, &id);
                     self.roam_fresh_car();
-                    // The new body is put down where the old one was, so it starts on the ground at rest.
                     self.place_car_on([p.x as f64, p.z as f64]);
                     self.run_goto(Screen::Roam);
                 }
@@ -147,7 +131,6 @@ impl Game {
         }
     }
 
-    /// Every engine the driven car can swap to, one per engine, as (the first car with it, the engine's catalogue row).
     fn roam_engines(&self) -> Vec<(String, &config::Value)> {
         let engine_of = |id: &str| self.catalogue.cars.iter().find(|c| c.get("id").and_then(config::Value::as_str) == Some(id)).and_then(|c| c.get("engine")).and_then(config::Value::as_str).map(String::from);
         let stock = engine_of(&fitting::car_id(self));
@@ -163,7 +146,6 @@ impl Game {
         out
     }
 
-    /// The levels part `id` steps through: a system is always there (1 to the top), a part or conversion is off or on.
     fn roam_levels(&self, id: &str) -> std::ops::RangeInclusive<i64> {
         if fitting::is_system(&self.catalogue, id) {
             1..=fitting::max_level(&self.catalogue, id, self.level_max())
@@ -180,7 +162,6 @@ impl Game {
         fitting::level_on(&self.profile.owned, id).unwrap_or(*self.roam_levels(id).start())
     }
 
-    /// One step up or down, wrapping at the ends.
     fn roam_step_part(&mut self, id: &str, up: bool) {
         if !self.roam_parts().iter().any(|p| p == id) {
             return;
@@ -192,7 +173,6 @@ impl Game {
         fitting::apply(self);
     }
 
-    /// The free-roam screens' models; `None` while driving.
     pub(super) fn roam_page(&self, page: &mut RunPage) -> Option<()> {
         match self.systems.run_screen {
             Screen::Roam => return None,

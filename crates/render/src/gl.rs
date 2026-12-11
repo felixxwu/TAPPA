@@ -3,13 +3,11 @@
 use crate::cull::{batch_of, Camera, Instance};
 use bytemuck::{Pod, Zeroable};
 
-/// Texels per row of a terrain level's vertex texture; `terrain.wgsl` `terrain_at` reads the same width.
 pub const TERRAIN_TEX_W: u32 = 2048;
 
 const HEADLIGHT: &str = include_str!("../shaders/headlight.wgsl");
 const GL_IN: &str = include_str!("../shaders/gl_in.wgsl");
 
-/// The WGSL of a level shader as one module: the storage-buffer version, or (`gl`) the one that reads vertex attributes and a vertex texture.
 pub fn level_source(src: &str, gl: bool) -> String {
     let mut all = String::new();
     if src.contains("headlight(") {
@@ -22,7 +20,6 @@ pub fn level_source(src: &str, gl: bool) -> String {
     variant(&all, gl)
 }
 
-/// Keeps the `//#if storage` lines when not `gl` and the `//#else` lines when `gl`.
 pub fn variant(src: &str, gl: bool) -> String {
     let mut out = String::with_capacity(src.len());
     let mut keep = true;
@@ -41,7 +38,6 @@ pub fn variant(src: &str, gl: bool) -> String {
     out
 }
 
-/// What a vertex shader reads per drawn instance: the 3x4 transform and `custom`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct GlInstance {
@@ -53,17 +49,14 @@ pub const GL_INSTANCE_BYTES: u64 = std::mem::size_of::<GlInstance>() as u64;
 
 const CULLED: u32 = u32::MAX;
 
-/// One frame's visible instances, grouped so each batch's are one run.
 #[derive(Default)]
 pub struct Culled {
     batch_of: Vec<u32>,
     pub instances: Vec<GlInstance>,
-    /// Index into `instances` of each batch's first one.
     pub first: Vec<u32>,
 }
 
 impl Culled {
-    /// Culls `records[..used]` like `cull.wgsl` and sets the instance count (word 1) of each batch's record in `args`.
     pub fn run(&mut self, records: &[Instance], used: usize, camera: &Camera, args: &mut [u32]) {
         let batches = args.len() / 5;
         (0..batches).for_each(|b| args[b * 5 + 1] = 0);
@@ -95,7 +88,6 @@ impl Culled {
     }
 }
 
-/// Writes `bytes` (whole RGBA32F texels) into `texture` starting at texel `start`, texels running along rows `TERRAIN_TEX_W` wide.
 pub fn write_texels(queue: &wgpu::Queue, texture: &wgpu::Texture, start: u64, bytes: &[u8]) {
     let w = TERRAIN_TEX_W as u64;
     let (mut at, mut left) = (start, bytes.len() as u64 / 16);
@@ -116,7 +108,6 @@ pub fn write_texels(queue: &wgpu::Queue, texture: &wgpu::Texture, start: u64, by
     }
 }
 
-/// A level's vertex texture, big enough for `slots` chunks of `slot_bytes` each.
 pub fn terrain_texture(device: &wgpu::Device, slots: u64, slot_bytes: u64) -> wgpu::Texture {
     let texels = (slots * slot_bytes / 16).max(1);
     device.create_texture(&wgpu::TextureDescriptor {

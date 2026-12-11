@@ -2,7 +2,6 @@
 
 use ui::{NodeId, Tree};
 
-/// "TITLE (Class)" for a page, the first title label under it.
 pub fn page_id(tree: &Tree, root: NodeId, class: &str) -> String {
     let title = tree
         .descendants(root)
@@ -15,7 +14,6 @@ pub fn page_id(tree: &Tree, root: NodeId, class: &str) -> String {
     format!("{title} ({class})")
 }
 
-/// The focused widget's text, or its Godot class and "(Button)" style suffix when it has none.
 pub fn focus_label(tree: &Tree) -> String {
     let Some(f) = tree.focus else { return String::new() };
     let n = tree.n(f);
@@ -27,7 +25,6 @@ pub fn focus_label(tree: &Tree) -> String {
     }
 }
 
-/// `[name, [x, y, w, h]]` rows, rounded as the golden's are.
 pub fn boxes(tree: &Tree, root: NodeId) -> Vec<(String, [i64; 4])> {
     tree.boxes(root).into_iter().map(|(n, r)| (n, [r.x.round() as i64, r.y.round() as i64, r.w.round() as i64, r.h.round() as i64])).collect()
 }

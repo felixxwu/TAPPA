@@ -11,7 +11,6 @@ fn v3(v: &Value) -> Vec3 {
     Vec3::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32, v[2].as_f64().unwrap() as f32)
 }
 
-/// The body is set to the recorded pose and cached velocity, then the suspension sync runs once so the impulses it applies and each wheel's old suspension length match the recording.
 pub fn restore_car(car: &mut Car, gw: &mut GodotWorld, s: &Value) {
     let b = &s["basis"];
     let col = |i: usize| Vec3::new(b[3 * i].as_f64().unwrap() as f32, b[3 * i + 1].as_f64().unwrap() as f32, b[3 * i + 2].as_f64().unwrap() as f32);

@@ -1,12 +1,10 @@
 //! Per-car HP and attrition state plus the maths that degrade a damaged car; a whole-file port of `scripts/damage_model.gd` that `car.rs` owns the way it owns the drivetrain.
-//! GDScript signals become return values and counters: `register_deceleration` returns the HP lost (the caller emits the impact cue) and `gave_up_count` counts `gave_up` emissions.
 
 use gdcompat::{clampf, fnv1a32, lerpf, Rng, Vec3};
 
 pub const WHEEL_NAMES: [&str; 4] = ["WheelFL", "WheelFR", "WheelRL", "WheelRR"];
 const MPS_TO_KMH: f64 = 3.6;
 
-/// The `GameConfig` knobs the damage model reads, copied from their script defaults.
 #[derive(Clone, Debug)]
 pub struct DamageConfig {
     pub gravity: f64,
@@ -20,7 +18,6 @@ pub struct DamageConfig {
     pub engine_heat_c_per_s: f64,
     pub engine_heat_nitrous_c_per_s: f64,
     pub engine_cooling_retain_per_s: f64,
-    /// The share of that cooling a standing car gets; the rest comes with airflow, all of it by `engine_cooling_ref_mps`.
     pub engine_cooling_still_share: f64,
     pub engine_cooling_ref_mps: f64,
     pub overheat_hp_drain_per_s: f64,
@@ -63,7 +60,6 @@ impl Default for DamageConfig {
     }
 }
 
-/// The recorded per-tick damage state, as `DamageModel.snapshot()` writes it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DamageSnapshot {
     pub max_hp: f64,
@@ -90,15 +86,12 @@ pub struct Damage {
     pub engine_temp: f64,
     pub gave_up: bool,
     pub gave_up_count: u32,
-    /// HP lost to impacts so far (what Godot's `damaged` signal carries); the game reads the difference per tick.
     pub impact_loss_total: f64,
     rng: Rng,
-    // Its own stream, so damper rolls leave the wheel-bend sequence alone.
     wear_rng: Rng,
 }
 
 impl Damage {
-    /// A fresh model whose RNG stream matches `RngStreams.make("damage")` under `game_seed`.
     pub fn new(game_seed: i64) -> Self {
         Damage {
             max_hp: 1000.0,
@@ -151,7 +144,6 @@ impl Damage {
         self.rng.set_state(s.rng_state);
     }
 
-    /// Loads toe in `WHEEL_NAMES` order; a short slice leaves the remaining wheels straight.
     pub fn set_toe_from_slice(&mut self, toe: &[f64]) {
         self.wheel_toe = [0.0; 4];
         for (i, t) in toe.iter().take(4).enumerate() {
@@ -163,7 +155,6 @@ impl Damage {
         self.wheel_toe = [0.0; 4];
     }
 
-    /// Bends each wheel by a random amount and direction, scaled by the hit's share of max HP and clamped to the toe limit.
     pub fn nudge_wheels(&mut self, hp_loss: f64, cfg: &DamageConfig) {
         if hp_loss <= 0.0 || self.max_hp <= 0.0 {
             return;
@@ -177,7 +168,6 @@ impl Damage {
         }
     }
 
-    /// Weakens each damper by a small random amount, scaled like the wheel bend.
     pub fn wear_dampers(&mut self, hp_loss: f64, cfg: &DamageConfig) {
         if hp_loss <= 0.0 || self.max_hp <= 0.0 {
             return;
@@ -188,7 +178,6 @@ impl Damage {
         }
     }
 
-    /// 0 at full HP, 1 at 0 HP.
     pub fn damage_fraction(&self) -> f64 {
         if self.max_hp <= 0.0 {
             return 0.0;
@@ -196,7 +185,6 @@ impl Damage {
         clampf(1.0 - self.hp / self.max_hp, 0.0, 1.0)
     }
 
-    /// How far past the "damage starts costing power" point the car is, in [0, 1]; the one ramp behind misfire and the rev cap.
     pub fn damage_ramp(&self, cfg: &DamageConfig) -> f64 {
         self.health_ramp(cfg).max(self.overheat_ramp(cfg))
     }
@@ -221,25 +209,21 @@ impl Damage {
         clampf((threshold - health) / threshold, 0.0, 1.0)
     }
 
-    /// The damage ramp scaled by the misfire cap, so even a 0 HP engine still makes progress.
     pub fn misfire_level(&self, cfg: &DamageConfig) -> f64 {
         self.damage_ramp(cfg) * clampf(cfg.damage_misfire_level_max, 0.0, 1.0)
     }
 
-    /// Fraction of redline still usable: 1 while healthy, falling with the ramp to a positive floor.
     pub fn rev_limit_fraction(&self, cfg: &DamageConfig) -> f64 {
         let floor_frac = clampf(cfg.damage_rev_limit_min_fraction, 0.05, 1.0);
         lerpf(1.0, floor_frac, self.damage_ramp(cfg))
     }
 
-    /// HP a shed velocity (m/s) costs: a square law reaching `impact_ref_hp_loss` at `impact_ref_speed_kmh`.
     pub fn hp_loss_for_speed(speed_mps: f64, cfg: &DamageConfig) -> f64 {
         let v = speed_mps * MPS_TO_KMH;
         let r = cfg.impact_ref_speed_kmh;
         cfg.impact_ref_hp_loss * v * v / (r * r).max(1e-6)
     }
 
-    /// The unified entry point: HP lost for the velocity shed in one tick, free below the braking-proof g threshold and capped per hit. Returns the HP lost.
     pub fn register_deceleration(&mut self, dv_mps: f64, dt: f64, _contact_point: Vec3, cfg: &DamageConfig) -> f64 {
         if dt <= 0.0 || self.invulnerable {
             return 0.0;
@@ -260,7 +244,6 @@ impl Damage {
         loss
     }
 
-    /// Drains HP down to 0; with `thermal` on, reaching 0 counts one `gave_up` until a repair or a heal re-arms it.
     pub fn apply_loss(&mut self, amount: f64) {
         if self.invulnerable {
             return;
@@ -275,7 +258,6 @@ impl Damage {
         }
     }
 
-    /// One tick of the thermal chain; `rpm_frac` is rpm over redline and `speed_mps` the air through the radiator. Returns the HP the overheat drained.
     pub fn thermal_step(&mut self, dt: f64, rpm_frac: f64, speed_mps: f64, cfg: &DamageConfig) -> f64 {
         if !self.thermal || dt <= 0.0 {
             return 0.0;
@@ -305,7 +287,6 @@ impl Damage {
         self.thermal && self.engine_temp > cfg.overheat_temp_threshold_c
     }
 
-    /// The rest-stop repair: full HP, cooling fixed, wheels straight, `gave_up` re-armed.
     pub fn repair(&mut self) {
         self.hp = self.max_hp;
         self.cooling_broken = false;
@@ -314,7 +295,6 @@ impl Damage {
         self.damper_wear = [0.0; 4];
     }
 
-    /// Gives back HP, shrinking wheel toe by the same share of the remaining damage. Returns the HP regained.
     pub fn heal(&mut self, amount: f64) -> f64 {
         let before = self.hp;
         let missing_before = self.max_hp - self.hp;
@@ -328,7 +308,6 @@ impl Damage {
         self.hp - before
     }
 
-    /// The self-heal tick. Returns the HP regained.
     pub fn regen(&mut self, dt: f64, cfg: &DamageConfig) -> f64 {
         if dt <= 0.0 || cfg.damage_regen_hp_per_s <= 0.0 || self.gave_up {
             return 0.0;

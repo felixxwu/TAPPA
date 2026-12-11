@@ -1,6 +1,5 @@
 //! How much memory the game is using, asked of each operating system; on web it is the game's wasm memory, which never shrinks.
 
-/// Bytes in use now, or `None` if the system won't say.
 pub fn used_bytes() -> Option<u64> {
     imp::used_bytes()
 }
@@ -22,7 +21,6 @@ mod imp {
         fn task_info(task: u32, flavor: u32, out: *mut i32, count: *mut u32) -> i32;
     }
 
-    /// The footprint Activity Monitor shows and iOS limits apps by.
     pub fn used_bytes() -> Option<u64> {
         let mut info = [0u64; 64];
         let mut count = (info.len() * 2) as u32;

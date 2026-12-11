@@ -33,7 +33,6 @@ fn import_one(root: &Path, rel: &str, opts: &Settings, out: &mut Out) -> Result<
     }
 }
 
-/// Imports everything under `root` into `out_dir`; returns the files that failed, each with its reason.
 pub fn run(root: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     let mut out = Out::new(out_dir);
     let mut failures = Vec::new();

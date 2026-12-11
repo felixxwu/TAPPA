@@ -9,7 +9,6 @@ const DEG: f64 = std::f64::consts::PI / 180.0;
 const TAU: f64 = std::f64::consts::TAU;
 const PI: f64 = std::f64::consts::PI;
 
-/// MultiMesh buffers (12 floats per tuft) per "<id>:<layer>" key, in the order Godot's dictionary would hold them.
 pub type Layers = Vec<(String, Vec<f32>)>;
 
 #[derive(Debug, Default)]
@@ -33,13 +32,10 @@ fn is_bush(recipe: &Value) -> bool {
     recipe.get("shape").and_then(|v| v.as_str()).unwrap_or("blades") == "bush"
 }
 
-/// Ground height a bush of base `radius` stands at: the lowest point under its rim, so on a slope it sinks in rather than showing its underside.
 pub fn sunk_height(height: &dyn Fn(f64, f64) -> f64, x: f64, z: f64, radius: f64) -> f64 {
     (0..8).map(|i| i as f64 * TAU / 8.0).map(|a| height(x + a.cos() * radius, z + a.sin() * radius)).fold(height(x, z), f64::min)
 }
 
-/// `placements`: tufts for every cover cell within `reach` of `centre`, or for the cells of `tile` (position, end in metres) when given.
-/// With `far_reach > 0`, bush layers out to that distance also go to `far`, at the same transforms.
 pub fn placements(
     cov: &[u8],
     grid: i64,
@@ -119,7 +115,6 @@ pub fn placements(
     Placed { near: lists, far: far_lists }
 }
 
-/// A tuft's mesh arrays; empty `idx` means the recipe has no geometry (Godot builds a mesh with no surface).
 #[derive(Debug, Default)]
 pub struct Tuft {
     pub pos: Vec<[f32; 3]>,
@@ -131,7 +126,6 @@ pub struct Tuft {
 }
 
 impl Tuft {
-    /// Godot stores vertex colours as 8-bit, so they are quantised here the same way.
     fn vert(&mut self, p: Vec3, c: Color, n: Vec3, uv: [f32; 2]) -> i32 {
         self.uv.push(uv);
         self.pos.push([p.x, p.y, p.z]);
@@ -165,7 +159,6 @@ fn v3(x: f64, y: f64, z: f64) -> Vec3 {
     Vec3::new(x as f32, y as f32, z as f32)
 }
 
-/// `build_tuft(1, recipe)`: blades or a bush dome, plus flowers.
 pub fn build_tuft(seed: u64, s: &Value) -> Tuft {
     let mut rng = Rng::new(seed);
     let mut g = Tuft::default();
@@ -180,7 +173,6 @@ pub fn build_tuft(seed: u64, s: &Value) -> Tuft {
     g
 }
 
-/// The far bush: the same dome with fewer sides, rows and no flowers.
 pub fn build_far_bush(s: &Value) -> Tuft {
     let mut far = s.clone();
     far["coreSides"] = Value::from(6);
@@ -270,9 +262,6 @@ fn add_bush(g: &mut Tuft, rng: &mut Rng, s: &Value) {
     }
 }
 
-/// The leafy bush (`groundcover_tufts.js` `addLeafyBush`): a star-shaped dome whose vertices alternate in and out so
-/// the outline is ragged, peaks lit and hollows shadowed in the vertex colours (the cover shader has no lights), plus
-/// leaf spikes poking out. Its negative uv.x asks `cover.wgsl` for round leaf clumps instead of the blocky noise.
 fn add_leafy_bush(g: &mut Tuft, rng: &mut Rng, s: &Value) {
     let opt = |k: &str, d: f64| s.get(k).and_then(|v| v.as_f64()).unwrap_or(d);
     let base = colour(s, "base", "");

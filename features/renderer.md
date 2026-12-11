@@ -64,15 +64,16 @@ Known gaps against Godot: terrain hole cuts are replaced, because every chunk of
 
 A level is used once its error covers under a pixel (`props::level_for`, `Camera::px_per_m`, `crates/props/src/lod.rs`). No level adds a draw call:
 - Buildings, shops, start lines: `MeshSource::coarse` index ranges share the mesh's batch; `Renderer::set_places` says where each stands and the frame rewrites that batch's index range. Levels drop parts thinner than `PART_ERRORS_M` (`big_parts`).
-- Fences and hedges: `PropMesh::lods`; one far level without posts and with a coarser hedge.
-- Log piles: `PropMesh::lods` from `log_pile`'s `detail` (`LOG_DETAIL`: fewer sides and segments).
+- `PropMesh::lods` is a list of `(error in metres against full detail, triangles)`, finest first.
+- Fences and hedges: `PropMesh::lods`; one far level without posts and with a coarser hedge (`FENCE_COARSE_ERROR_M` is the size of the dropped hedge bulges and posts).
+- Log piles: `PropMesh::lods` from `log_pile`'s `detail` (`LOG_DETAIL`: fewer sides and segments; each level's `error_m` is the flat side's sag plus the lost bow along the log).
 - Spectators: `big_parts` levels; a model's one draw follows its nearest person.
 - None: cars (exempt), beacons (14 triangles already; hidden past 850 m), grass tufts (bushes have a far mesh), trees and terrain have their own schemes.
 
 ## render (WP12b: props)
 
 - The CPU side of props (`PropVertex`, `PropMesh`, `Surface`, `fences`, `log_pile`, `leaf_pixels`, `net_pixels`) lives in the wgpu-free `crates/props`, which `props.rs` re-exports and the browser labs also use (`crates/labs/src/props.rs`).
-- `props.rs` + `shaders/props.wgsl` draw the hand-built props: fences and hedges (`fences`: posts and hedge ring quads merged per 250 m into `Surface::Leaf` meshes; hedge vertices carry `extra` = (leaves per metre, height) and are coloured, clumped and sky-lit like the leafy bushes in `cover.wgsl`, netting per 40 m into `Surface::Net`, spans near a road left out via `clear_of_road`), roadside log piles (`log_pile`, a port of `LogPile.build` on `gdcompat::Rng`, `Surface::Bark`: sawn-end rings, dark foot) and teleport/shop obelisks (`Beacons`, one instanced draw per colour, spun and bobbed in `Props::upload` from the clock in `params` P[3].w).
+- `props.rs` + `shaders/props.wgsl` draw the hand-built props: fences and hedges (`fences`: posts and hedge ring quads merged per 250 m into `Surface::Leaf` meshes; hedge vertices carry `extra` = (leaves per metre, height above ground, 0), log vertices (1 on a sawn end, log radius, height above the pile's ground), and a mesh with `PropMesh::atlas` set (lit and textured from that atlas, e.g. a for-sale car) its normal; hedges are coloured, clumped and sky-lit like the leafy bushes in `cover.wgsl`, netting per 40 m into `Surface::Net`, spans near a road left out via `clear_of_road`), roadside log piles (`log_pile`, a port of `LogPile.build` on `gdcompat::Rng`, `Surface::Bark`: sawn-end rings, dark foot) and teleport/shop obelisks (`Beacons`, one instanced draw per colour, spun and bobbed in `Props::upload` from the clock in `params` P[3].w).
 - One pipeline, four surface bind groups (leaf noise / white / white / net texture with CPU-built mips), world-space vertices plus a per-instance 3x4. Each mesh carries a bounding sphere and `range_end`; `Props::upload` culls on those on the CPU. Wired as `Renderer::set_props(&PropsSource)`; `set_params` forwards fog and world light. The viewer builds the source in `viewer.rs` `load_props` from `hafren_5km.json` (needs `level::Bake` for height and road queries).
 - The sat nav's column of light over the destination (`Props::set_beam`, spot from `hud/nav.rs` `Nav::beam`): one additive, depth-tested draw after the other props, 24 sides, 8 beyond ~65 m.
 - Gaps: no water (the Godot level has none), no beacon icon quads, shadows are not cast by props, and the bark ring/grain pattern is an approximation of `log_pile.gdshader`.

@@ -2,12 +2,10 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// The most workers the web page starts (`web/game/index.html`).
 pub const MAX: usize = 4;
 
 static BUSY_US: [AtomicU32; MAX] = [const { AtomicU32::new(0) }; MAX];
 
-/// Runs `work` and adds its time to this worker's total; a long job counts all at once when it ends.
 pub fn timed<T>(work: impl FnOnce() -> T) -> T {
     let at = clock_ms();
     let out = work();
@@ -15,7 +13,6 @@ pub fn timed<T>(work: impl FnOnce() -> T) -> T {
     out
 }
 
-/// Milliseconds each worker has worked since the last call, and how many workers there are.
 pub fn take() -> ([f32; MAX], usize) {
     (std::array::from_fn(|i| BUSY_US[i].swap(0, Ordering::Relaxed) as f32 / 1000.0), count().min(MAX))
 }
@@ -40,7 +37,6 @@ fn count() -> usize {
     1
 }
 
-// `now_ms` asks the window, which a web worker doesn't have.
 #[cfg(target_arch = "wasm32")]
 fn clock_ms() -> f64 {
     #[wasm_bindgen::prelude::wasm_bindgen]

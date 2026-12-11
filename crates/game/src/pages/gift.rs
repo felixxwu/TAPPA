@@ -1,17 +1,12 @@
-//! The victory screen of a run won against a car you didn't own: the opponent's car is the player's. Gold rays turn behind the
-//! car's own spinning 3D picture (the car preview strip, drawn larger), which pops in with a burst of confetti; the title,
-//! the car's name and the run's totals drop in above and below. The page itself only has its two buttons.
+//! The victory screen of a run won against a car the player didn't own: the opponent's car becomes theirs.
 
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
 
-/// What the screen shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gift {
-    /// The won car's catalogue id (its picture) and name.
     pub car: String,
     pub name: String,
-    /// Who was beaten ("You beat the …"), and the run's totals under the car with their colours.
     pub beat: String,
     pub lines: Vec<(String, Color)>,
 }
@@ -21,7 +16,6 @@ const CONFETTI: usize = 70;
 const POP_AT_S: f32 = 0.45;
 const POP_S: f32 = 0.5;
 const CONFETTI_S: f32 = 1.8;
-/// Most the car picture is scaled up, and the share of the screen's height it may fill.
 const MAX_SCALE: f32 = 3.0;
 const HEIGHT_SHARE: f32 = 0.5;
 const COLOURS: [Color; 4] = [theme::GOLD, theme::GREEN, theme::RED, theme::INK];
@@ -31,7 +25,6 @@ fn ease(t: f32, start: f32, length: f32) -> f32 {
     1.0 - (1.0 - x).powi(3)
 }
 
-/// Overshoots a little before settling at 1, for the car's pop.
 fn spring(t: f32, start: f32, length: f32) -> f32 {
     let x = ((t - start) / length).clamp(0.0, 1.0);
     1.0 + 2.7 * (x - 1.0).powi(3) + 1.7 * (x - 1.0).powi(2)
@@ -41,12 +34,10 @@ fn fade(c: Color, a: f32) -> Color {
     [c[0], c[1], c[2], c[3] * a]
 }
 
-/// How many times its size the car picture is drawn in `area`, half steps so its pixels stay even on a doubled UI.
 pub fn car_scale(area: Rect) -> f32 {
     ((area.h * HEIGHT_SHARE / ui::PREVIEW_PX * 2.0).floor() / 2.0).clamp(1.0, MAX_SCALE)
 }
 
-/// Paints the screen `t` seconds after it opened, in `area` above the button.
 pub fn paint(g: &Gift, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
     let mid = (area.x + area.w * 0.5).round();
     let centred = |out: &mut DrawList, s: &str, y: f32, mult: u32, c: Color| out.shadowed_text(font, s, (mid - font.width(s, mult) * 0.5).round(), y.round(), mult, c);
@@ -60,7 +51,6 @@ pub fn paint(g: &Gift, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLis
     let scale = car_scale(Rect::new(area.x, area.y, area.w, (area.h - line_h * g.lines.len() as f32).max(0.0)));
     let size = ui::PREVIEW_PX * scale;
     let c = [mid, (y + size * 0.5).round()];
-    // Slowly turning rays behind the car, grown in with the pop.
     let grow = ease(t, POP_AT_S - 0.1, 0.6);
     if grow > 0.0 {
         for i in 0..RAYS {
@@ -75,7 +65,6 @@ pub fn paint(g: &Gift, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLis
     }
     let pop = spring(t, POP_AT_S, POP_S);
     if t >= POP_AT_S {
-        // The car's own spinning picture, popping up to full size (in whole steps, so its pixels stay square).
         let k = (scale * pop).round().max(1.0);
         out.car_preview_big(&g.car, c, k, [1.0, 1.0, 1.0, ease(t, POP_AT_S, 0.2)]);
     }

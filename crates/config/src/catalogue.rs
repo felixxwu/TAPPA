@@ -8,11 +8,8 @@ pub struct Catalogue {
     pub engines: Vec<Value>,
     pub weather: Vec<Value>,
     pub regions: Vec<Value>,
-    /// `boosts`, `tires` and `kits`: the parts the shops sell and the config fields each one writes.
     pub parts: Value,
-    /// Engine layout name -> crank angles.
     pub firing: Value,
-    /// Config fields that scale tyre grip per surface; a car fielding resets them to 1.0.
     pub tire_axes: Vec<String>,
 }
 

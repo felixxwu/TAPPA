@@ -16,7 +16,6 @@ pub const OFF: [f32; 4] = [0.11, 0.13, 0.09, 1.0];
 pub const DEAD_BEZEL: [f32; 4] = [0.16, 0.1, 0.08, 1.0];
 pub const NEEDLE: [f32; 4] = [1.0, 0.35, 0.24, 1.0];
 
-/// One frame's readings; a negative `hp`, `temp`, `boost` or `nitrous` means that gauge isn't shown.
 #[derive(Clone, Debug)]
 pub struct Dial {
     pub rpm: f32,
@@ -41,12 +40,10 @@ impl Default for Dial {
     }
 }
 
-/// Bottom-right, the same gap in from the edges as the minimap is at bottom-left.
 pub fn home_rect(screen: [f32; 2], gap: f32) -> [f32; 4] {
     [screen[0] - (SIZE + gap), screen[1] - (SIZE + gap), SIZE, SIZE]
 }
 
-/// Top of the scale for an engine with this redline: the next whole thousand at least 1000 rpm past it.
 pub fn scale_for(redline: f32) -> f32 {
     ((redline + 1000.0) / 1000.0).ceil() * 1000.0
 }
@@ -55,17 +52,14 @@ pub fn angle_at(frac: f32) -> f32 {
     SWEEP_START + SWEEP * frac.clamp(0.0, 1.0)
 }
 
-/// Bezel segments lit for a health fraction.
 pub fn bezel_lit(hp: f32) -> usize {
     (hp.clamp(0.0, 1.0) * BEZEL_SEGMENTS as f32).round() as usize
 }
 
-/// Nitrous pips lit for a tank fraction.
 pub fn pips_lit(nitrous: f32) -> usize {
     (nitrous.clamp(0.0, 1.0) * NITROUS_PIPS as f32 - 0.001).ceil() as usize
 }
 
-/// The face's rim colour: warming to red as the engine heats past half temperature.
 pub fn rim_color(temp: f32) -> [f32; 4] {
     let hot = if temp >= 0.0 { ((temp - 0.5) / 0.5).clamp(0.0, 1.0) } else { 0.0 };
     let (a, b, t) = ([0.08, 0.09, 0.07], [0.75, 0.04, 0.03], hot * hot);
@@ -104,7 +98,6 @@ fn fill(out: &mut DrawList, lo: [f32; 2], hi: [f32; 2], color: [f32; 4], inside:
     }
 }
 
-/// A flat-ended band of `w` centred on radius `r`, from angle `from` to `to` (either order).
 fn arc(out: &mut DrawList, c: [f32; 2], r: f32, from: f32, to: f32, w: f32, color: [f32; 4]) {
     let (lo, hi) = (from.min(to), from.max(to));
     let (inner, o) = ((r - w * 0.5).max(0.0), r + w * 0.5);
@@ -133,7 +126,6 @@ fn arc(out: &mut DrawList, c: [f32; 2], r: f32, from: f32, to: f32, w: f32, colo
     });
 }
 
-/// A flat-ended line of width `w`.
 fn line(out: &mut DrawList, a: [f32; 2], b: [f32; 2], w: f32, color: [f32; 4]) {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let len = dx.hypot(dy);
@@ -155,7 +147,6 @@ fn centred(out: &mut DrawList, font: &FontMetrics, s: &str, c: [f32; 2], mult: u
 }
 
 impl Dial {
-    /// Paints the dial with its top-left at `origin`; `seconds` drives the overheat blink.
     pub fn paint(&self, origin: [f32; 2], font: &FontMetrics, seconds: f32, out: &mut DrawList) {
         let c = [origin[0] + SIZE / 2.0, origin[1] + SIZE / 2.0];
         let r = RADIUS;
@@ -220,7 +211,6 @@ impl Dial {
         let speed = format!("{:.0}", self.speed_mph);
         let x = (c[0] - font.width("000 mph", 1) / 2.0).round();
         let y = (c[1] + 50.0 - font.height(1) / 2.0).round();
-        // The number ends at a fixed edge so "mph" stays still as the digits change.
         for (s, left) in [(speed.as_str(), x + font.width("000", 1) - font.width(&speed, 1)), ("mph", x + font.width("000 ", 1))] {
             out.text(font, s, left.round() + 2.0, y + 2.0, 1, theme::SHADOW);
             out.text(font, s, left.round(), y, 1, theme::INK);

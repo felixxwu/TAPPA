@@ -1,6 +1,6 @@
-//! The level bake plus its road queries: ported from LevelBake's height grid, road frame and pose functions.
+//! The level bake read back at run time: its height grid, quantised road frame and spawn poses.
 
-use crate::roads::Roads;
+use crate::roads::{PatchHit, RoadFrame, RoadPoint, Roads, SurfaceMix, POSE_LIFT_M};
 use crate::vec::{lerpf, looking_at, Pose};
 use assets::bake::LevelBake;
 
@@ -29,7 +29,6 @@ impl Bake {
         self.raw.height_base + v as f64 / 100.0
     }
 
-    /// Bilinear on the baked grid; outside the square the edge heights repeat outwards.
     pub fn height(&self, x: f64, z: f64) -> f64 {
         let n = self.raw.n;
         let half = self.raw.size / 2.0;
@@ -51,16 +50,15 @@ impl Bake {
         ((iz.clamp(0, n - 1) * n + ix.clamp(0, n - 1)) * 4) as usize
     }
 
-    /// (across, half-width, along, junction weight) of one road frame texel, dequantised.
-    pub fn frame_texel(&self, ix: i64, iz: i64) -> [f32; 4] {
+    pub fn frame_texel(&self, ix: i64, iz: i64) -> RoadFrame {
         let o = self.frame_offset(ix, iz);
         let f = &self.raw.frame;
-        [
-            (f[o] as f64 / 255.0 * 2.0 * FRAME_RANGE - FRAME_RANGE) as f32,
-            (f[o + 1] as f64 / 255.0 * FRAME_RANGE) as f32,
-            (f[o + 2] as f64 / 255.0 * ALONG_PERIOD) as f32,
-            ((f[o + 3] & 15) as f64 / 15.0) as f32,
-        ]
+        RoadFrame {
+            across_m: Some((f[o] as f64 / 255.0 * 2.0 * FRAME_RANGE - FRAME_RANGE) as f32),
+            half_width_m: (f[o + 1] as f64 / 255.0 * FRAME_RANGE) as f32,
+            along_m: (f[o + 2] as f64 / 255.0 * ALONG_PERIOD) as f32,
+            junction: ((f[o + 3] & 15) as f64 / 15.0) as f32,
+        }
     }
 
     pub fn frame_tarmac(&self, ix: i64, iz: i64) -> f64 {
@@ -71,28 +69,27 @@ impl Bake {
         self.roads.nearest_sample(x, z)
     }
 
-    pub fn road_nearest(&self, x: f64, z: f64) -> [f32; 4] {
+    pub fn road_nearest(&self, x: f64, z: f64) -> Option<RoadPoint> {
         self.roads.nearest(x, z)
     }
 
-    pub fn surface_at(&self, x: f64, z: f64) -> [f32; 2] {
+    pub fn surface_at(&self, x: f64, z: f64) -> SurfaceMix {
         self.roads.surface_at(x, z)
     }
 
-    pub fn patch_distance(&self, x: f64, z: f64) -> f64 {
-        self.roads.patch_at(x, z)[0] as f64
+    pub fn patch_distance(&self, x: f64, z: f64) -> Option<f64> {
+        self.roads.patch_at(x, z).map(|p: PatchHit| p.signed_dist_m as f64)
     }
 
-    /// On the first road's first node, facing the second, a metre above `height`.
     pub fn spawn_pose(&self, height: &dyn Fn(f64, f64) -> f64) -> Pose {
         let s = &self.raw.spawn_nodes;
         if s.len() < 2 {
-            let y = (height(0.0, 0.0) + 1.0) as f32;
+            let y = (height(0.0, 0.0) + POSE_LIFT_M) as f32;
             return Pose { basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], origin: [0.0, y, 0.0] };
         }
         let (ax, az) = (s[0][0] as f32, s[0][1] as f32);
         let (bx, bz) = (s[1][0] as f32, s[1][1] as f32);
-        let ay = (height(ax as f64, az as f64) + 1.0) as f32;
+        let ay = (height(ax as f64, az as f64) + POSE_LIFT_M) as f32;
         let d = [bx - ax, 0.0 - ay, bz - az];
         Pose { basis: looking_at([d[0], d[1] * 0.0, d[2]], [0.0, 1.0, 0.0]), origin: [ax, ay, az] }
     }
@@ -153,16 +150,16 @@ mod tests {
         let b = bake();
         assert_eq!(b.grid_height(-3, 99), b.grid_height(0, 10));
         assert_eq!(b.frame_texel(-5, -5), b.frame_texel(0, 0));
-        assert_eq!(b.frame_texel(0, 0)[0], 16.0);
-        assert_eq!(b.frame_texel(0, 0)[3], 8.0 / 15.0);
+        assert_eq!(b.frame_texel(0, 0).across_m, Some(16.0));
+        assert_eq!(b.frame_texel(0, 0).junction, 8.0 / 15.0);
         assert_eq!(b.frame_tarmac(0, 0), 15.0 / 15.0);
     }
 
     #[test]
     fn nearest_reports_distance_height_halfwidth_and_tarmac() {
         let b = bake();
-        assert_eq!(b.road_nearest(10.0, 4.0), [4.0, 2.0, 3.0, 1.0]);
-        assert!(b.road_nearest(10.0, 400.0)[0].is_infinite());
+        assert_eq!(b.road_nearest(10.0, 4.0), Some(RoadPoint { dist_m: 4.0, height_m: 2.0, half_width_m: 3.0, tarmac: 1.0 }));
+        assert_eq!(b.road_nearest(10.0, 400.0), None);
         assert_eq!(b.nearest_sample(25.0, 1.0), 3);
     }
 
@@ -176,18 +173,18 @@ mod tests {
     #[test]
     fn surface_is_road_on_the_road_and_gravel_off_it() {
         let b = bake();
-        assert_eq!(b.surface_at(0.0, 0.0), [1.0, 1.0]);
-        assert_eq!(b.surface_at(0.0, 10.0), [0.0, 0.0]);
+        assert_eq!(b.surface_at(0.0, 0.0), SurfaceMix { road: 1.0, tarmac: 1.0 });
+        assert_eq!(b.surface_at(0.0, 10.0), SurfaceMix::OFF_ROAD);
     }
 
     #[test]
     fn a_gravel_patch_is_road_weight_but_not_tarmac() {
         let b = bake();
         let s = b.surface_at(35.0, 25.0);
-        assert_eq!(s, [1.0, 0.0]);
-        assert!(b.patch_distance(35.0, 25.0) < 0.0);
-        assert_eq!(b.patch_distance(45.0, 25.0), 5.0);
-        assert!(b.patch_distance(-100.0, -100.0).is_infinite());
+        assert_eq!(s, SurfaceMix::GRAVEL);
+        assert!(b.patch_distance(35.0, 25.0).unwrap() < 0.0);
+        assert_eq!(b.patch_distance(45.0, 25.0), Some(5.0));
+        assert_eq!(b.patch_distance(-100.0, -100.0), None);
     }
 
     #[test]

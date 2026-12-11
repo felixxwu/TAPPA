@@ -1,6 +1,4 @@
 //! The driving effects' logic with no GPU: when dust, tyre marks, wheel debris, engine smoke and exhaust flames are born and how they age.
-//! Each emitter is a port of the Godot node of the same job (`dust_puffs.gd`, `tire_marks.gd`, `wheel_particles.gd`, `engine_smoke.gd`, `exhaust_flames.gd`), draws the same random numbers in the same order, and is compared with it in `crates/parity/tests/effects.rs`.
-//! GDScript floats are f64 and the packed arrays are f32, so counters that decide when something is born keep that split.
 
 use config::{Config, Value};
 use gdcompat::streams::make_stream;
@@ -23,7 +21,6 @@ fn color(c: &Config, name: &str) -> [f32; 4] {
     [at(0), at(1), at(2), at(3)]
 }
 
-/// Every tunable the emitters read, copied out of `Config` once.
 #[derive(Clone, Debug)]
 pub struct Params {
     pub wheel_radius: f64,
@@ -203,21 +200,16 @@ impl Params {
         Params::from_config(&Config::defaults())
     }
 
-    /// `GameConfig.weather_lit`: the weather's sun dimming applied to an authored colour.
     pub fn lit(&self, c: [f32; 4]) -> [f32; 4] {
         [c[0] * self.sun_mult, c[1] * self.sun_mult, c[2] * self.sun_mult, c[3]]
     }
 }
 
-/// What one wheel is doing this tick, as the drivetrain reports it.
 #[derive(Clone, Copy, Debug)]
 pub struct WheelIn {
     pub contact: bool,
-    /// The hub, in world space.
     pub pos: Vec3,
-    /// The car's velocity at the contact patch (`Drivetrain.velocity_at`).
     pub vel: Vec3,
-    /// The direction the tread rolls (`Drivetrain.wheel_forward`).
     pub forward: Vec3,
     pub omega: f64,
     pub grip_usage: f64,
@@ -225,11 +217,10 @@ pub struct WheelIn {
     pub force_n: f64,
     pub driven: bool,
     pub front: bool,
-    /// `terrain.surface_at`: road weight, tarmac weight.
-    pub surf: [f32; 2],
+    pub road_weight: f32,
+    pub tarmac_weight: f32,
 }
 
-/// The car as the engine effects see it.
 #[derive(Clone, Copy, Debug)]
 pub struct CarIn {
     pub basis: Mat3,
@@ -246,7 +237,6 @@ impl CarIn {
     }
 }
 
-/// A fixed ring of particles: when it is full the oldest one is overwritten.
 pub struct Ring<T> {
     pub items: Vec<T>,
     next: usize,
@@ -257,7 +247,6 @@ impl<T: Copy + Default> Ring<T> {
         Ring { items: vec![T::default(); max.max(1)], next: 0 }
     }
 
-    /// Writes into the next slot and returns its index.
     pub fn emit(&mut self, t: T) -> usize {
         let i = self.next;
         self.items[i] = t;
@@ -281,7 +270,6 @@ pub struct Puff {
     pub color: Vec3,
 }
 
-/// Puff radius at life fraction `t`: billows quickly, then hangs (`DustPuffs.size_at`).
 pub fn puff_size(p: &Params, t: f64) -> f32 {
     let e = 1.0 - (1.0 - t) * (1.0 - t);
     (p.dust_size * gdcompat::lerpf(1.0, p.dust_growth, e.clamp(0.0, 1.0))) as f32
@@ -292,7 +280,6 @@ impl Puff {
         1.0 - self.life as f64 / self.max_life as f64
     }
 
-    /// The MultiMesh instance Godot would hold: basis rows times size, origin, colour, age.
     pub fn buffer(&self, p: &Params) -> [f32; 16] {
         let (t, s) = (self.age(), puff_size(p, self.age()));
         let row = |r: usize| [self.shape.col(0)[r] * s, self.shape.col(1)[r] * s, self.shape.col(2)[r] * s];
@@ -301,7 +288,6 @@ impl Puff {
     }
 }
 
-/// Tyre dust (`DustPuffs`): a puff every `dust_puff_spacing_m` of tread over the road.
 pub struct Dust {
     pub pool: Ring<Puff>,
     travel: Vec<f32>,
@@ -354,8 +340,8 @@ impl Dust {
             }
             let mut tint = None;
             if rate > 0.0 && !p.wet {
-                tint = self.colour_for(p, w.surf);
-                if w.surf[1] > TARMAC_WEIGHT_MAX && !sliding {
+                tint = self.colour_for(p, w.road_weight, w.tarmac_weight);
+                if w.tarmac_weight > TARMAC_WEIGHT_MAX && !sliding {
                     tint = None;
                 }
             }
@@ -372,14 +358,14 @@ impl Dust {
         born
     }
 
-    fn colour_for(&self, p: &Params, surf: [f32; 2]) -> Option<[f32; 4]> {
-        if surf[0] < ROAD_WEIGHT_MIN {
+    fn colour_for(&self, p: &Params, road_weight: f32, tarmac_weight: f32) -> Option<[f32; 4]> {
+        if road_weight < ROAD_WEIGHT_MIN {
             return None;
         }
-        if p.deep_snow_drag > 0.0 && surf[0] < 1.0 {
+        if p.deep_snow_drag > 0.0 && road_weight < 1.0 {
             return Some(p.dust_snow_color);
         }
-        Some(if surf[1] > TARMAC_WEIGHT_MAX { p.dust_tarmac_color } else { p.dust_color })
+        Some(if tarmac_weight > TARMAC_WEIGHT_MAX { p.dust_tarmac_color } else { p.dust_color })
     }
 
     fn puff(&mut self, p: &Params, cp: Vec3, base_vel: Vec3, c: [f32; 4]) -> usize {
@@ -405,7 +391,6 @@ pub struct Point {
     pub alpha: f32,
 }
 
-/// One wheel's ribbon: points along the ground, each bridged to the one before unless the ribbon was broken.
 #[derive(Default)]
 pub struct Ribbon {
     pub points: VecDeque<Point>,
@@ -421,7 +406,6 @@ impl Ribbon {
         self.points.iter().skip(1).filter(|p| p.connected).count()
     }
 
-    /// Lays a point at the wheel unless it has not moved `step` since the last one (`TireMarks._timed_physics_process`).
     pub fn lay(&mut self, p: &Params, wheel: Vec3, car: &CarIn, width: f32, alpha: f32) -> Option<Point> {
         let wxz = Vec2::new(wheel.x, wheel.z);
         if let Some(l) = self.last {
@@ -465,7 +449,6 @@ impl Ribbon {
     }
 }
 
-/// Tyre marks (`TireMarks`): one ribbon per wheel.
 #[derive(Default)]
 pub struct Marks {
     pub ribbons: Vec<Ribbon>,
@@ -476,7 +459,6 @@ impl Marks {
         self.ribbons.iter_mut().for_each(Ribbon::cut);
     }
 
-    /// Returns the points laid this tick, with their wheel.
     pub fn tick(&mut self, p: &Params, car: &CarIn, wheels: &[WheelIn]) -> Vec<(usize, Point)> {
         self.ribbons.resize_with(wheels.len(), Ribbon::default);
         let mut laid = Vec::new();
@@ -494,11 +476,11 @@ impl Marks {
             }
             let mut colour = p.mark_color;
             let mut strength = if p.mark_gravel_full_force <= 0.0 { 1.0 } else { (w.force_n / p.mark_gravel_full_force).clamp(0.0, 1.0) };
-            if w.surf[0] <= MARK_ROAD_MIN {
+            if w.road_weight <= MARK_ROAD_MIN {
                 self.ribbons[k].cut();
                 continue;
             }
-            if w.surf[1] > TARMAC_WEIGHT_MAX {
+            if w.tarmac_weight > TARMAC_WEIGHT_MAX {
                 colour = p.mark_tarmac_color;
                 let usage = w.grip_usage;
                 strength = if p.mark_grip_max <= p.mark_grip_min {
@@ -540,7 +522,6 @@ impl Debris {
     }
 }
 
-/// Off-road debris (`WheelParticles`): grass blades thrown by a driven wheel that has lost longitudinal grip.
 pub struct WheelDebris {
     pub pool: Ring<Debris>,
     rng: Rng,
@@ -562,7 +543,7 @@ impl WheelDebris {
         self.advance(p, dt);
         let mut born = Vec::new();
         for w in wheels.iter().filter(|w| w.driven && w.contact) {
-            if w.long_grip_usage < p.debris_min_long_grip || w.surf[0] >= ROAD_WEIGHT_MIN {
+            if w.long_grip_usage < p.debris_min_long_grip || w.road_weight >= ROAD_WEIGHT_MIN {
                 continue;
             }
             self.spray(p, w, &mut born);
@@ -631,7 +612,6 @@ impl Smoke {
     }
 }
 
-/// Engine smoke (`EngineSmoke`): puffs from the bonnet for every cylinder the engine cuts when it misfires.
 pub struct EngineSmoke {
     pub pool: Ring<Smoke>,
     last_misfires: i64,
@@ -647,7 +627,6 @@ impl EngineSmoke {
         self.pool.items.iter().filter(|s| s.life > 0.0).count()
     }
 
-    /// `local` is the exhaust-side point on the car where the smoke leaves.
     pub fn tick(&mut self, p: &Params, dt: f64, car: &CarIn, local: Vec3) -> Vec<usize> {
         if !p.smoke_enabled {
             return Vec::new();
@@ -678,7 +657,6 @@ impl EngineSmoke {
     }
 }
 
-/// One frame of the flame texture (`ExhaustFlames._draw_frame`), `size` x `size` RGBA bytes, top row first.
 pub fn flame_frame(p: &Params, index: usize) -> Vec<[u8; 4]> {
     let size = p.flame_texture_px;
     let mut rng = make_stream_raw(&format!("exhaust_flame_{index}"));
@@ -723,7 +701,6 @@ fn make_stream_raw(name: &str) -> Rng {
     Rng::new(gdcompat::fnv1a32(name) as u64)
 }
 
-/// The flame at the tail pipes (`ExhaustFlames`): lit for a moment after each rev-limiter cut, and while nitrous flows.
 pub struct Flames {
     pub pipes: Vec<Vec4>,
     pub lit: bool,

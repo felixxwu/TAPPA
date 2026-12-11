@@ -21,7 +21,6 @@ impl Transport for HttpTransport {
     }
 }
 
-/// The save and cloud blobs, kept in `platform::Storage`.
 pub struct PlatformStore(pub platform::storage::Storage);
 
 impl Store for PlatformStore {
@@ -36,13 +35,11 @@ impl Store for PlatformStore {
     }
 }
 
-/// The "newer build" check: none where it does not apply; `poll` each frame until it yields the latest build.
 pub fn start_update_check(current_build: i64) -> Option<Check> {
     let (web, ios) = (cfg!(target_arch = "wasm32"), cfg!(target_os = "ios"));
     update_check::applicable_on(false, web, ios, current_build).then(|| Check::start(&HttpTransport, current_build))
 }
 
-/// The open audio device, the music still decoding on workers, and the game's side of the command ring.
 pub struct Sound {
     _out: AudioOut,
     handle: AudioHandle,
@@ -55,7 +52,6 @@ impl Sound {
         Ok(Sound { _out, handle, decoding: Vec::new() })
     }
 
-    /// Reads every song segment under `assets` and decodes it on a worker; tracks reach the mixer as they finish.
     pub async fn load_music(&mut self, assets: &str) {
         let rate = self.handle.rate;
         let files = authored_files();
@@ -67,14 +63,11 @@ impl Sound {
         }
     }
 
-    /// Gives `game` real (non-headless) audio; the engine's voice follows with the next `frame`.
     pub fn attach(&mut self, game: &mut Game, seed: i64) {
         game.audio = game::audio::Audio::new(&game.config, seed, false, true);
-        // A restart (e.g. after wiping progress) gets a fresh director that knows nothing of the song still playing.
         self.handle.send(Command::StopMusic);
     }
 
-    /// One frame: music decisions, the engine state and everything queued reach the audio thread.
     pub fn frame(&mut self, game: &mut Game, ctx: Context) {
         self.decoding.retain(|(id, job)| match job.try_take() {
             None => true,

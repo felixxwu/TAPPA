@@ -1,5 +1,4 @@
-//! The three.js pieces the shop and start-line generators were written with (boxes, cylinders, extruded outlines, group transforms),
-//! and the flattening the old bake did to them: sun shading, atlas UVs, text markers. Shared by every generator that builds from parts.
+//! The three.js-style pieces the shop and start-line generators are built from: boxes, cylinders, extruded outlines and group transforms.
 
 use crate::buildings::{detail_uv, strip_uv};
 use crate::Mesh;
@@ -12,7 +11,6 @@ pub fn js_round(v: f64) -> f64 {
     (v + 0.5).floor()
 }
 
-/// A colour string as three.js reads it: `#rgb` or `#rrggbb`, channels 0..1.
 pub fn parse(c: &str) -> Rgb {
     let h = &c[1..];
     let n = if h.len() == 3 {
@@ -24,7 +22,6 @@ pub fn parse(c: &str) -> Rgb {
     [(n >> 16 & 255) as f64 / 255.0, (n >> 8 & 255) as f64 / 255.0, (n & 255) as f64 / 255.0]
 }
 
-/// three.js `Color.multiplyScalar(k).getHexString()`, which truncates each channel rather than rounding.
 pub fn shade(c: &str, k: f64) -> String {
     let [r, g, b] = parse(c);
     let q = |v: f64| (v * k * 255.0) as i32;
@@ -40,15 +37,12 @@ pub fn pick<'a, T>(r: &mut crate::Rng, a: &'a [T]) -> &'a T {
     &a[(r.next() * a.len() as f64).floor() as usize]
 }
 
-/// Fisher-Yates in the same order as the old `shuf`.
 pub fn shuf<T>(r: &mut crate::Rng, a: &mut [T]) {
     for i in (1..a.len()).rev() {
         let j = (r.next() * (i + 1) as f64).floor() as usize;
         a.swap(i, j);
     }
 }
-
-// --- transforms (column-major, as three.js) -------------------------------------------------
 
 pub fn mul(a: &M4, b: &M4) -> M4 {
     let mut o = [0.0; 16];
@@ -60,7 +54,6 @@ pub fn mul(a: &M4, b: &M4) -> M4 {
     o
 }
 
-/// Position, Euler XYZ rotation and uniform scale as one matrix.
 pub fn compose(p: [f64; 3], rot: [f64; 3], s: f64) -> M4 {
     let (a, b) = (rot[0].cos(), rot[0].sin());
     let (c, d) = (rot[1].cos(), rot[1].sin());
@@ -74,12 +67,10 @@ pub fn compose(p: [f64; 3], rot: [f64; 3], s: f64) -> M4 {
     ]
 }
 
-/// A group standing at (x, y, z) turned `ry` about the vertical, inside `parent`.
 pub fn group(parent: &M4, x: f64, y: f64, z: f64, ry: f64) -> M4 {
     mul(parent, &compose([x, y, z], [0., ry, 0.], 1.))
 }
 
-/// Rotation that points a box's local +z along `dir` with y kept upright, as `Object3D.lookAt`.
 pub fn look_along(dir: [f64; 3]) -> [f64; 9] {
     let mut z = dir;
     let len = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
@@ -103,7 +94,6 @@ pub fn look_along(dir: [f64; 3]) -> [f64; 9] {
     [x, y, z].concat().try_into().unwrap()
 }
 
-/// A box rotated to look along `dir` is placed with this matrix instead of Euler angles.
 pub fn compose_look(p: [f64; 3], dir: [f64; 3]) -> M4 {
     let r = look_along(dir);
     [r[0], r[1], r[2], 0., r[3], r[4], r[5], 0., r[6], r[7], r[8], 0., p[0], p[1], p[2], 1.]
@@ -127,7 +117,6 @@ fn quat_of(m: &M4) -> [f64; 4] {
     }
 }
 
-/// Rotation of a world matrix as a quaternion x, y, z, w (scale divided out).
 fn world_quat(m: &M4) -> [f64; 4] {
     let mut r = *m;
     for c in 0..3 {
@@ -138,8 +127,6 @@ fn world_quat(m: &M4) -> [f64; 4] {
     }
     quat_of(&r)
 }
-
-// --- geometry (non-indexed, as `toNonIndexed` leaves it) ------------------------------------
 
 #[derive(Clone, Copy)]
 pub struct V {
@@ -158,7 +145,6 @@ fn expand(verts: &[V], idx: &[usize]) -> Vec<V> {
     idx.iter().map(|&i| verts[i]).collect()
 }
 
-/// A box with the face order three.js uses (+x, -x, +y, -y, +z, -z); a face's `mat` is its index, so a six-colour box can be coloured per face.
 pub fn box_geo(w: f64, h: f64, d: f64) -> Vec<V> {
     let mut verts = Vec::new();
     let mut idx = Vec::new();
@@ -191,7 +177,6 @@ pub fn box_geo(w: f64, h: f64, d: f64) -> Vec<V> {
     expand(&verts, &idx)
 }
 
-/// three.js `CylinderGeometry` with one height segment, capped; `ConeGeometry` is `radius_top` 0.
 pub fn cylinder_geo(rt: f64, rb: f64, h: f64, seg: usize) -> Vec<V> {
     let mut verts = Vec::new();
     let mut idx = Vec::new();
@@ -276,9 +261,6 @@ pub fn plane_geo(w: f64, h: f64) -> Vec<V> {
     expand(&verts, &[0, 2, 1, 2, 3, 1])
 }
 
-// --- outlines: the shape, its triangulation, and the shapes' extrusion ------------------------
-
-/// A 2D outline built like a three.js `Shape`: straight and quadratic segments, optionally closed.
 #[derive(Default)]
 pub struct Outline {
     pts: Vec<[f64; 2]>,
@@ -303,7 +285,6 @@ impl Outline {
         self.push([x, y]);
     }
 
-    /// A quadratic curve sampled at 12 steps, as `Shape.extractPoints(12)`.
     pub fn quad_to(&mut self, cx: f64, cy: f64, x: f64, y: f64) {
         let p0 = *self.pts.last().unwrap();
         let f = |t: f64, a: f64, b: f64, c: f64| (1.0 - t) * (1.0 - t) * a + 2.0 * (1.0 - t) * t * b + t * t * c;
@@ -318,7 +299,6 @@ impl Outline {
         self.push(first);
     }
 
-    /// Clockwise points with no repeated end point, and the triangles that fill them (indices into the points).
     fn triangulate(mut self) -> (Vec<[f64; 2]>, Vec<[usize; 3]>) {
         let mut v = std::mem::take(&mut self.pts);
         let area = |v: &[[f64; 2]]| {
@@ -336,7 +316,6 @@ impl Outline {
     }
 }
 
-/// The outline extruded along z by `depth` and centred on z, as `ExtrudeGeometry` (no bevel) then `translate(0, 0, -depth / 2)`.
 pub fn extrude_geo(o: Outline, depth: f64) -> Vec<V> {
     let (v, faces) = o.triangulate();
     let n = v.len();
@@ -364,13 +343,10 @@ pub fn extrude_geo(o: Outline, depth: f64) -> Vec<V> {
     out
 }
 
-/// The outline as a flat sheet facing +z, as `ShapeGeometry`.
 pub fn shape_geo(o: Outline) -> Vec<V> {
     let (v, faces) = o.triangulate();
     faces.iter().flatten().map(|&i| V { p: [v[i][0], v[i][1], 0.], n: [0., 0., 1.], mat: 0 }).collect()
 }
-
-// --- ear clipping, ported from the earcut three.js ships (outlines without holes, under 80 points) ---
 
 struct Node {
     i: usize,
@@ -479,7 +455,6 @@ fn filter(ns: &mut [Node], start: usize) -> usize {
     end
 }
 
-// ponytail: the second filter-and-retry pass of earcut is kept; its last-resort passes (cure self-intersections, split) are not, no outline here needs them.
 fn clip(ns: &mut Vec<Node>, mut ear: usize, out: &mut Vec<[usize; 3]>, pass: u8) {
     let mut stop = ear;
     while ns[ear].prev != ns[ear].next {
@@ -502,11 +477,8 @@ fn clip(ns: &mut Vec<Node>, mut ear: usize, out: &mut Vec<[usize; 3]>, pass: u8)
     }
 }
 
-// --- the scene: every mesh flattened into the one Mesh the game draws --------------------------
-
 pub const SUN: [f64; 3] = [0.4, 0.8, 0.45];
 
-/// A label the game draws as its own 3D text: where it sits, which way it faces and how big.
 #[derive(Clone, Debug)]
 pub struct Text {
     pub text: String,
@@ -528,7 +500,6 @@ pub struct Scene {
 }
 
 impl Scene {
-    /// Adds a mesh at world matrix `world`; vertex `mat` picks its colour. `chain` is the panel's position and yaw, for its see-through atlas cell.
     pub fn emit(&mut self, geo: &[V], world: &M4, mats: &[&str], chain: Option<([f64; 3], f64)>) {
         let m = world;
         let (a, b, c, d, e, f, g, h, i) = (m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]);
@@ -542,7 +513,6 @@ impl Scene {
                 m[1] * v.p[0] + m[5] * v.p[1] + m[9] * v.p[2] + m[13],
                 m[2] * v.p[0] + m[6] * v.p[1] + m[10] * v.p[2] + m[14],
             ];
-            // normal matrix is the transposed inverse of the upper 3x3: multiply by the transpose of `inv`
             let n = norm3([
                 (inv[0][0] * v.n[0] + inv[1][0] * v.n[1] + inv[2][0] * v.n[2]) / det,
                 (inv[0][1] * v.n[0] + inv[1][1] * v.n[1] + inv[2][1] * v.n[2]) / det,
@@ -577,8 +547,6 @@ impl Scene {
             t.q = t.q.map(r3);
         }
     }
-
-    // The part builders below mirror the old `box`, `cyl` and `tbox` helpers: size, position, colour, then optional Euler rotation.
 
     pub fn bx(&mut self, g: &M4, (w, h, d): (f64, f64, f64), (x, y, z): (f64, f64, f64), c: &str) {
         self.bxr(g, (w, h, d), (x, y, z), c, [0.; 3]);

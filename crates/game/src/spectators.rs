@@ -1,5 +1,4 @@
 //! The level's roadside crowds (`level_spectators.gd` plus the per-group state of `spectator_group.gd`): which groups exist near the car, where their members stand, who is knocked into a ragdoll.
-//! The steering itself is `crowd::Group`; this file places the groups, spawns and drops them with distance, and turns each knocked member into a Jolt capsule from `physics::ragdoll`.
 use crate::crowd::{self, cell_key, point_grid, Group, Params, PointGrid, RoadCells, V2};
 use config::Config;
 use gdcompat::streams::hash01;
@@ -15,18 +14,15 @@ const PLACE_TRIES: usize = 30;
 const TREE_TILE_M: f64 = 100.0;
 pub const MODEL_COUNT: usize = 10;
 
-/// One entry of the save's `spectators`: a disc of `n` people.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroupDef {
     pub x: f64,
     pub z: f64,
     pub r: f64,
     pub n: usize,
-    /// They may stand on the road (a road closed to the car behind tape).
     pub on_road: bool,
 }
 
-/// The ten baked figures: how far each one's feet sit above its origin, and the ragdoll capsule that fits the largest.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Models {
     pub foot: Vec<f32>,
@@ -41,7 +37,6 @@ impl Default for Models {
 }
 
 impl Models {
-    /// From each figure's mesh bounds `[x, y, z, size x, size y, z]` in node order, as `SpectatorGroup.setup` reads them.
     pub fn from_aabbs(aabbs: &[[f32; 6]]) -> Models {
         let mut m = Models { foot: Vec::new(), height: 1.6, radius: 0.3 };
         for (i, a) in aabbs.iter().enumerate() {
@@ -53,7 +48,6 @@ impl Models {
         m
     }
 
-    /// From the neutral `spectators.glb.tapn` scene.
     pub fn from_neutral(bytes: &[u8]) -> Result<Models, String> {
         let (h, _) = assets::neutral::open(bytes, "scene")?;
         let mut out = Vec::new();
@@ -67,7 +61,6 @@ impl Models {
     }
 }
 
-/// Where a car is, as the crowds see it at the start of a tick.
 #[derive(Clone, Copy, Debug)]
 pub struct CarPose {
     pub id: u32,
@@ -87,14 +80,12 @@ impl CarPose {
     }
 }
 
-/// A knocked-over member: its ragdoll body in the physics world.
 #[derive(Clone, Copy, Debug)]
 pub struct Body {
     pub member: usize,
     pub id: u32,
 }
 
-/// A group that exists because the car is near.
 pub struct Live {
     pub group: Group,
     pub model: Vec<usize>,
@@ -102,7 +93,6 @@ pub struct Live {
     params: Params,
 }
 
-/// A standing person to draw.
 #[derive(Clone, Copy, Debug)]
 pub struct Figure {
     pub model: usize,
@@ -112,7 +102,6 @@ pub struct Figure {
 
 pub struct Spectators {
     pub defs: Vec<GroupDef>,
-    /// In the order Godot's `_live` dictionary holds them; `None` is a group that placed nobody (kept, so it isn't rebuilt every check).
     pub live: Vec<(usize, Option<Live>)>,
     pub models: Models,
     own: Option<usize>,
@@ -121,7 +110,6 @@ pub struct Spectators {
     ragdolls: Ragdolls,
 }
 
-/// `LevelSpectators.wants_alive`: a group appears inside `spawn_m` and stays until the car is past `despawn_m`.
 pub fn wants_alive(alive: bool, dist: f64, spawn_m: f64, despawn_m: f64) -> bool {
     dist <= if alive { despawn_m } else { spawn_m }
 }
@@ -144,7 +132,6 @@ pub fn near_point(p: V2, grid: &PointGrid, cell: f64, radius: f64) -> bool {
     false
 }
 
-/// `LevelSpectators.place`: up to `count` seeded standing spots inside the disc, off the road, clear of obstacles and `separation` apart.
 pub fn place(centre: V2, radius: f64, count: usize, separation: f64, road: &RoadCells, obstacles: &PointGrid, cell: f64, avoid: f64, seed: i64) -> Vec<V2> {
     let mut rng = Rng::new(0);
     rng.seed(seed as u64);
@@ -166,8 +153,6 @@ pub fn place(centre: V2, radius: f64, count: usize, separation: f64, road: &Road
     out
 }
 
-/// `LevelSpectators.edge_homes`: each member's spot just off the road's edge when there is room, else where it stands.
-/// `cells` is the road in the order it was rasterised, which is the order Godot's dictionary kept.
 pub fn edge_homes(members: &[V2], cells: &[(i32, i32)], road: &RoadCells, gap: f64, spacing: f64) -> Vec<V2> {
     let mut homes = members.to_vec();
     let mut edge = Vec::new();
@@ -222,7 +207,6 @@ pub fn edge_homes(members: &[V2], cells: &[(i32, i32)], road: &RoadCells, gap: f
     homes
 }
 
-/// `LevelSpectators.assign_models`: a model index per member, seeded so a respawned group looks the same.
 pub fn assign_models(n: usize, models: usize, seed: i64) -> Vec<usize> {
     if models <= 1 {
         return vec![0; n];
@@ -230,7 +214,6 @@ pub fn assign_models(n: usize, models: usize, seed: i64) -> Vec<usize> {
     (0..n).map(|i| (hash01(i as i64, 0, seed, 73) * models as f64) as usize % models).collect()
 }
 
-/// `LevelSpectators.road_cells_near`: the road cells in the box round `centre`, in raster order, where `surface` gives the road weight.
 pub fn road_cells_near(centre: V2, reach: f64, surface: &dyn Fn(f64, f64) -> f32) -> (Vec<(i32, i32)>, RoadCells) {
     let r = V2::new(reach as f32, reach as f32);
     let lo = crowd::cell_of(centre.sub(r));
@@ -247,13 +230,13 @@ pub fn road_cells_near(centre: V2, reach: f64, surface: &dyn Fn(f64, f64) -> f32
     (cells, set)
 }
 
-/// `LevelSpectators.road_only`: the road weight without the gravel pads round buildings, which spectators may stand on.
-pub fn road_only(bake: &Bake, x: f64, z: f64) -> f32 {
-    let near = bake.road_nearest(x, z);
-    (1.0 - smoothstep(near[2] as f64 - 0.5, near[2] as f64 + 0.5, near[0] as f64)) as f32
+pub fn road_weight_ignoring_gravel_pads(bake: &Bake, x: f64, z: f64) -> f32 {
+    bake.road_nearest(x, z).map_or(0.0, |n| {
+        let half = n.half_width_m as f64;
+        (1.0 - smoothstep(half - 0.5, half + 0.5, n.dist_m as f64)) as f32
+    })
 }
 
-/// `LevelSpectators.tree_points_near`: baked tree positions within `reach` of `centre`.
 pub fn tree_points_near(bake: &Bake, centre: V2, reach: f64) -> Vec<V2> {
     let raw = &bake.raw;
     let n = raw.tree_tile_n;
@@ -282,7 +265,6 @@ pub fn tree_points_near(bake: &Bake, centre: V2, reach: f64) -> Vec<V2> {
     out
 }
 
-/// `LevelBuildings.footprint_points`: points round each plain building's footprint, for crowds to steer clear of.
 pub fn footprint_points(buildings_bin: &[u8]) -> Result<Vec<V2>, String> {
     let mut out = Vec::new();
     for b in assets::buildings::parse_bin(buildings_bin)? {
@@ -307,13 +289,11 @@ pub fn footprint_points(buildings_bin: &[u8]) -> Result<Vec<V2>, String> {
     Ok(out)
 }
 
-/// The save's `spectators` list: each `{x, z, r, n}`.
 pub fn defs_from_json(level: &Value) -> Vec<GroupDef> {
     let f = |g: &Value, k: &str| g[k].as_f64().unwrap_or(0.0);
     level["spectators"].as_array().into_iter().flatten().map(|g| GroupDef { x: f(g, "x"), z: f(g, "z"), r: f(g, "r"), n: f(g, "n") as usize, on_road: false }).collect()
 }
 
-/// `GameConfig.spectator_params()` as `Params`.
 pub fn params_from(cfg: &Config) -> Params {
     let f = |k: &str| cfg.f64(&format!("spectator_{k}"));
     Params {
@@ -360,7 +340,6 @@ impl Spectators {
         self.models = models;
     }
 
-    /// `LevelSpectators.set_extra`: replaces the groups added on top of the save's own, dropping any of the old ones alive.
     pub fn set_extra(&mut self, extra: Vec<GroupDef>, gw: &mut GodotWorld) {
         let own = *self.own.get_or_insert(self.defs.len());
         let mut keep = Vec::new();
@@ -390,7 +369,6 @@ impl Spectators {
         self.live.iter().find(|(k, _)| *k == i).and_then(|(_, l)| l.as_ref())
     }
 
-    /// `LevelSpectators.restart`: drops every crowd and places the ones near `car` afresh.
     pub fn restart(&mut self, car: &CarPose, cfg: &Config, bake: &Bake, gw: &mut GodotWorld) {
         for (_, l) in std::mem::take(&mut self.live) {
             if let Some(l) = l {
@@ -401,7 +379,6 @@ impl Spectators {
         self.refresh(car.xz(), cfg, bake, gw);
     }
 
-    /// One physics tick of `LevelSpectators` and then of each live group, as Godot orders its nodes. Returns how many members the car knocked down.
     pub fn tick(&mut self, dt: f64, car: &CarPose, cfg: &Config, bake: &Bake, gw: &mut GodotWorld) -> usize {
         gw.world.ragdolls_ignore(car.id);
         self.since += dt;
@@ -419,7 +396,6 @@ impl Spectators {
         knocks
     }
 
-    /// `LevelSpectators.refresh`: spawns the groups the car has come near and frees the ones it has left.
     pub fn refresh(&mut self, car_xz: V2, cfg: &Config, bake: &Bake, gw: &mut GodotWorld) {
         let (spawn_m, despawn_m) = (cfg.f64("level_spectator_spawn_m"), cfg.f64("level_spectator_despawn_m"));
         for i in 0..self.defs.len() {
@@ -451,7 +427,7 @@ impl Spectators {
         let mut p = params_from(cfg);
         let centre = V2::new(g.x as f32, g.z as f32);
         let reach = g.r + p.road_probe_m + 2.0;
-        let (cells, road) = if g.on_road { (Vec::new(), RoadCells::new()) } else { road_cells_near(centre, reach, &|x, z| road_only(bake, x, z)) };
+        let (cells, road) = if g.on_road { (Vec::new(), RoadCells::new()) } else { road_cells_near(centre, reach, &|x, z| road_weight_ignoring_gravel_pads(bake, x, z)) };
         let mut obstacles = tree_points_near(bake, centre, reach + p.tree_avoid_m);
         obstacles.extend(self.footprint.iter().filter(|q| q.distance_to(centre) as f64 <= reach + p.tree_avoid_m));
         let grid = point_grid(&obstacles, p.tree_cell_m);
@@ -473,7 +449,6 @@ impl Spectators {
         Some(Live { group, model, bodies: Vec::new(), params: p })
     }
 
-    /// The people still standing, feet on `ground(x, z)`.
     pub fn figures(&self, ground: &dyn Fn(f64, f64) -> f64) -> Vec<Figure> {
         let mut out = Vec::new();
         for (_, l) in &self.live {
@@ -489,7 +464,6 @@ impl Spectators {
         out
     }
 
-    /// The knocked-over people: model and the ragdoll's pose.
     pub fn fallen(&self, gw: &GodotWorld) -> Vec<(usize, RagdollPose)> {
         let mut out = Vec::new();
         for (_, l) in &self.live {
@@ -502,7 +476,6 @@ impl Spectators {
     }
 }
 
-/// `SpectatorGroup._physics_process` for one group: knock whoever the car reached, steer the rest, retire ragdolls left behind.
 fn step_group(l: &mut Live, ragdolls: &Ragdolls, dt: f64, car: &CarPose, bake: &Bake, gw: &mut GodotWorld) -> usize {
     let knocked = l.group.step(dt, car.xz());
     let forward = [car.forward.x, car.forward.y, car.forward.z];

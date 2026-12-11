@@ -42,7 +42,6 @@ fn zero_approx(v: [f32; 3]) -> bool {
 
 const IDENTITY: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
-/// Basis.looking_at(target, up): columns are the new x, y and z axes; a zero target or one parallel to `up` gives the identity, as Godot does after its error.
 pub fn looking_at(target: [f32; 3], up: [f32; 3]) -> [[f32; 3]; 3] {
     if zero_approx(target) || zero_approx(up) {
         return IDENTITY;
@@ -56,4 +55,23 @@ pub fn looking_at(target: [f32; 3], up: [f32; 3]) -> [[f32; 3]; 3] {
     let x = normalized(x);
     let y = cross(z, x);
     [x, y, z]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn looking_at_points_minus_z_at_the_target_with_x_y_z_axes_in_order() {
+        let [x, y, z] = looking_at([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        assert_eq!(z, [-1.0, 0.0, 0.0]);
+        assert_eq!(y, [0.0, 1.0, 0.0]);
+        assert_eq!(x, [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn looking_at_a_zero_or_vertical_target_gives_the_identity() {
+        assert_eq!(looking_at([0.0; 3], [0.0, 1.0, 0.0]), IDENTITY);
+        assert_eq!(looking_at([0.0, 5.0, 0.0], [0.0, 1.0, 0.0]), IDENTITY);
+    }
 }

@@ -92,7 +92,6 @@ pub fn hash2(x: i64, y: i64, s: i64) -> f64 {
 pub const COVER_TILE: f64 = 32.0;
 const MAX_PER_LAYER: f64 = 15.0;
 
-/// `ground_cover.gd bush_spots` for one 32 m cover tile: each bush layer's XZ points and bush radius, in Godot's order.
 pub fn bush_spots(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2]) -> Vec<(Vec<[f32; 2]>, f64)> {
     let half = grid as f64 / 2.0;
     let (x0, z0) = (tile[0] as f64 * COVER_TILE, tile[1] as f64 * COVER_TILE);

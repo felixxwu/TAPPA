@@ -1,11 +1,9 @@
 //! The tree lab's procedural trees (recursive branches, leaf cards, snow), whose renders are the game's star-tree sheets.
-//! The maths follows the three.js calls the old page made, so a seed still grows the same tree.
 
 use crate::Rng;
 use serde_json::{json, Value};
 use std::f64::consts::{PI, TAU};
 
-/// Slider ranges, presets and the game's tree table, as the lab reads them.
 pub const DATA: &str = include_str!("../data/tree_lab.json");
 
 type V = [f64; 3];
@@ -54,7 +52,6 @@ fn push(out: &mut Vec<f32>, v: V) {
     out.extend(v.map(|c| c as f32));
 }
 
-/// Indexed triangles; `col` is only filled for leaves.
 #[derive(Default)]
 pub struct Part {
     pub pos: Vec<f32>,
@@ -68,7 +65,6 @@ pub struct Part {
 pub struct Tree {
     pub bark: Part,
     pub leaves: Part,
-    /// Unindexed, flat-shaded.
     pub snow: Part,
     pub branches: usize,
     pub leaf_count: usize,
@@ -76,7 +72,6 @@ pub struct Tree {
 }
 
 impl Tree {
-    /// How far the tree reaches sideways from its trunk, and its highest point: what the star sheets are framed on.
     pub fn reach(&self) -> (f64, f64) {
         let all = [&self.bark, &self.leaves, &self.snow].into_iter().flat_map(|p| p.pos.chunks_exact(3));
         all.fold((0.1, 0.0), |(r, top): (f64, f64), v| (r.max((v[0] as f64).hypot(v[2] as f64)), top.max(v[1] as f64)))
@@ -94,7 +89,6 @@ impl Tree {
     }
 }
 
-/// The lab's slider values; anything missing takes the slider's default.
 struct Settings {
     values: Value,
 }
@@ -164,7 +158,6 @@ struct Grower<'a> {
 }
 
 impl Grower<'_> {
-    /// A random number in [-1, 1).
     fn rs(&mut self) -> f64 {
         self.rnd.next() * 2.0 - 1.0
     }
@@ -245,7 +238,6 @@ struct Pad {
     length: f64,
 }
 
-/// The tree `seed` grows with the lab's settings (`state` uses the slider keys).
 pub fn build(seed: u32, state: &Value, with_leaves: bool) -> Tree {
     let s = Settings::new(state);
     let mut g = Grower { s: &s, rnd: Rng::new(seed), branches: vec![], twigs: vec![] };
@@ -269,7 +261,6 @@ pub fn build(seed: u32, state: &Value, with_leaves: bool) -> Tree {
             }
         }
     }
-    // Snow lies in flat clumps on top of the twigs, which is what makes a laden tree read white from the side.
     let mut pads = Vec::new();
     for i in 0..g.twigs.len() {
         let twig = g.twigs[i];
@@ -340,7 +331,6 @@ fn rgb(hex: &str) -> V {
     [n >> 16, n >> 8, n].map(|c| (c & 255) as f64 / 255.0)
 }
 
-/// three.js `Color.offsetHSL`.
 fn offset_hsl(c: V, dh: f64, ds: f64, dl: f64) -> V {
     let [r, g, b] = c;
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
@@ -408,7 +398,6 @@ fn leaf_mesh(s: &Settings, leaves: &[Leaf]) -> Part {
     m
 }
 
-/// Snow settles on upward-facing leaves, so flatter leaf cards are more likely to be painted white.
 fn paint_snow(leaves: &mut Part, share: f64) {
     let mut rnd = Rng::new(5);
     for (card, col) in leaves.col.chunks_exact_mut(12).enumerate() {
@@ -420,13 +409,12 @@ fn paint_snow(leaves: &mut Part, share: f64) {
     }
 }
 
-/// Each snow clump is a squashed, flat-shaded icosahedron stretched along its twig.
 fn snow_mesh(pads: &[Pad]) -> Part {
     let t = (1.0 + 5f64.sqrt()) / 2.0;
     let corners: [V; 12] =
         [[-1.0, t, 0.0], [1.0, t, 0.0], [-1.0, -t, 0.0], [1.0, -t, 0.0], [0.0, -1.0, t], [0.0, 1.0, t], [0.0, -1.0, -t], [0.0, 1.0, -t], [t, 0.0, -1.0], [t, 0.0, 1.0], [-t, 0.0, -1.0], [-t, 0.0, 1.0]];
     const FACES: [usize; 60] = [
-        0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, //
+        0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
         3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
     ];
     let mut m = Part::default();
@@ -447,7 +435,6 @@ fn snow_mesh(pads: &[Pad]) -> Part {
     m
 }
 
-/// The bark texture's streaks on its 128 x 256 canvas: x, y, grey, width, height for each.
 pub fn bark_streaks() -> Vec<f64> {
     let mut rnd = Rng::new(7);
     let mut out = Vec::new();
@@ -462,8 +449,6 @@ pub fn bark_streaks() -> Vec<f64> {
     out
 }
 
-/// A leaf card's art on a 256 px canvas, origin at the leaf's base, as SVG paths to fill and to stroke.
-/// Drawn in light greys so each leaf's own colour tints it.
 pub fn leaf_art(kind: &str) -> Value {
     let blade = |w: f64, h: f64, y: f64| {
         format!("M0 {y}C{w} {} {} {} 0 {}C{} {} {} {} 0 {y}", y + h * 0.25, w * 0.8, y + h * 0.8, y + h, -w * 0.8, y + h * 0.8, -w, y + h * 0.25)
@@ -503,7 +488,6 @@ pub fn leaf_art(kind: &str) -> Value {
         }
         _ => {}
     }
-    // Everything but needles gets a midrib, darker on the filled leaves.
     let rib = match kind {
         "needles" => "",
         "frond" => "#e0e0e0",

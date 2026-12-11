@@ -17,12 +17,10 @@ pub fn linear_to_db(x: f64) -> f64 {
     20.0 * x.log10()
 }
 
-/// Settings sliders are cubed-ish so the middle of the slider is a comfortable level.
 pub fn slider_to_amplitude(position: f64) -> f64 {
     position.clamp(0.0, 1.0).powf(1.66)
 }
 
-/// `None` is a bus that does not exist yet; Master always does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Buses {
     db: [Option<f64>; 4],
@@ -47,7 +45,6 @@ impl Buses {
         self.db[b as usize]
     }
 
-    /// Sets a slider position on an existing bus and returns the dB written, or `None` when the bus is missing.
     pub fn set_slider(&mut self, b: Bus, linear: f64) -> Option<f64> {
         let slot = &mut self.db[b as usize];
         slot.as_ref()?;

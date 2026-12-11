@@ -3,7 +3,6 @@
 use models::{buildings, crops, farms, spectators, Mesh, Rng};
 use wasm_bindgen::prelude::*;
 
-/// Flat triangle arrays; `normals` and `uvs` are empty for models that have none (spectators).
 #[wasm_bindgen]
 pub struct LabModel(Mesh);
 
@@ -35,13 +34,11 @@ pub fn building_types() -> Vec<String> {
     buildings::TYPES.iter().map(|t| t.to_string()).collect()
 }
 
-/// One building as the game bakes it; `l`, `w`, `h` (metres, optional) come from a map footprint.
 #[wasm_bindgen]
 pub fn build_building(kind: &str, seed: u32, l: Option<f64>, w: Option<f64>, h: Option<f64>) -> Option<LabModel> {
     buildings::build(kind, seed, buildings::Size { l, w, h }).map(LabModel)
 }
 
-/// The shared building atlas as RGBA bytes, `atlas_width()` x `atlas_height()`.
 #[wasm_bindgen]
 pub fn atlas_pixels() -> Vec<u8> {
     buildings::paint_atlas().rgba
@@ -67,8 +64,6 @@ pub fn spectator_poses() -> Vec<String> {
     spectators::POSE_NAMES.iter().map(|p| p.to_string()).collect()
 }
 
-/// A crowd merged into one model. `roots` holds 16 numbers per person (a column-major 4x4, e.g. three.js `Matrix4.elements`), `seeds` one seed each.
-/// `opts_json` is `{limbless, pose, rain, marshals}`.
 #[wasm_bindgen]
 pub fn spectator_crowd(roots: &[f64], seeds: &[u32], opts_json: &str) -> LabModel {
     let o: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();
@@ -85,7 +80,6 @@ pub fn spectator_crowd(roots: &[f64], seeds: &[u32], opts_json: &str) -> LabMode
     LabModel(mesh)
 }
 
-/// The generators' seeded random numbers, for pages that place people the same way the models are seeded.
 #[wasm_bindgen]
 pub struct LabRng(Rng);
 
@@ -106,19 +100,16 @@ pub fn farm_building_types() -> Vec<String> {
     farms::BUILDINGS.iter().map(|t| t.to_string()).collect()
 }
 
-/// One farm building at LOD `detail` (0 full, 2 coarsest).
 #[wasm_bindgen]
 pub fn build_farm_building(kind: &str, seed: u32, detail: u8) -> Option<LabModel> {
     farms::build_building(kind, seed, detail).map(LabModel)
 }
 
-/// A whole seeded farmstead merged into one model at LOD `detail`.
 #[wasm_bindgen]
 pub fn build_farm(seed: u32, detail: u8) -> LabModel {
     LabModel(farms::build(&farms::layout(seed), seed, detail))
 }
 
-/// The seeded farmstead's layout as JSON: `{style, slots: [{x, z, yaw, kind}]}`.
 #[wasm_bindgen]
 pub fn farm_layout(seed: u32) -> String {
     let l = farms::layout(seed);
@@ -131,7 +122,6 @@ pub fn crop_types() -> Vec<String> {
     crops::CROPS.iter().map(|t| t.to_string()).collect()
 }
 
-/// A crop plot over the polygon `pts` (flat x, z pairs, as the level's `plots[].pts`), rows along compass `rows` degrees, at LOD `detail`.
 #[wasm_bindgen]
 pub fn build_crop(crop: &str, seed: u32, pts: &[f64], rows: f64, detail: u8) -> Option<LabModel> {
     let pts: Vec<(f64, f64)> = pts.chunks(2).map(|p| (p[0], p[1])).collect();

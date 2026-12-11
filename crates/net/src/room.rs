@@ -18,10 +18,9 @@ pub fn valid_code(code: &str) -> bool {
     code.len() == 4 && code.bytes().all(|b| ALPHABET.contains(&b))
 }
 
-/// One WebRTC handshake message on its way between two peers; `name` is the Firestore path once read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Signal {
-    pub name: String,
+    pub doc_path: String,
     pub from: String,
     pub to: String,
     pub author: String,
@@ -47,7 +46,7 @@ pub fn parse_signal(doc: &Value) -> Option<Signal> {
     let f = fields_of(doc);
     let s = |k| string_field(&f, k);
     let name = doc.get("name")?.as_str()?.to_string();
-    Some(Signal { name, from: s("from"), to: s("to"), author: s("author"), kind: s("kind"), payload: s("payload"), seq: int_field(&f, "seq") })
+    Some(Signal { doc_path: name, from: s("from"), to: s("to"), author: s("author"), kind: s("kind"), payload: s("payload"), seq: int_field(&f, "seq") })
 }
 
 pub fn room_doc(host_peer: &str, uid: &str, now: f64) -> Value {
@@ -69,7 +68,6 @@ pub fn documents_url(cfg: &Config) -> String {
     format!("{base}/projects/{PROJECT_ID}/databases/(default)/documents")
 }
 
-/// The `runQuery` body for every signal addressed to `me` in a room.
 pub fn signals_query(me: &str) -> Value {
     json!({"structuredQuery": {
         "from": [{"collectionId": "signals"}],

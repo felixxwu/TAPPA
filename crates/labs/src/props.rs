@@ -4,7 +4,6 @@ use crate::ground::LabGround;
 use props::{clear_of_road, leaf_pixels, net_pixels, Surface};
 use wasm_bindgen::prelude::*;
 
-/// Triangle lists as flat arrays: solid parts carry colours, netting does not (the page tints it).
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct LabProps {
@@ -58,7 +57,6 @@ impl LabProps {
     }
 }
 
-/// Every fence and hedge in `lines_json` (`[{kind, pts: [[x, z], ..]}, ..]`), standing on the ground and skipping spans near a road.
 #[wasm_bindgen]
 pub fn fence_meshes(ground: &LabGround, lines_json: &str) -> LabProps {
     let list: serde_json::Value = serde_json::from_str(lines_json).unwrap_or_default();
@@ -76,7 +74,6 @@ pub fn fence_meshes(ground: &LabGround, lines_json: &str) -> LabProps {
     out
 }
 
-/// The `index`th roadside pile of the level as the game builds it, standing at (x, z) with its logs along `rot` (the road heading plus a quarter turn).
 #[wasm_bindgen]
 pub fn log_pile_mesh(ground: &LabGround, index: i32, x: f32, z: f32, rot: f32) -> LabProps {
     let i = index as i64;
@@ -91,13 +88,11 @@ pub fn log_pile_mesh(ground: &LabGround, index: i32, x: f32, z: f32, rot: f32) -
     out
 }
 
-/// The leaf noise as 32x32 RGBA8 pixels.
 #[wasm_bindgen]
 pub fn leaf_texture() -> Vec<u8> {
     leaf_pixels()
 }
 
-/// The stock netting as 16x128 RGBA8 pixels (row 0 is the top).
 #[wasm_bindgen]
 pub fn net_texture() -> Vec<u8> {
     net_pixels()

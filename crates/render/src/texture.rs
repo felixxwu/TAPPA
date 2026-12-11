@@ -2,7 +2,6 @@
 
 use assets::texture::Texture;
 
-/// Block formats (S3TC, ETC2) come later per platform; for now every texture goes up as plain RGBA8.
 pub fn upload_rgba8(device: &wgpu::Device, queue: &wgpu::Queue, t: &Texture) -> Result<wgpu::Texture, String> {
     if t.width <= 0 || t.height <= 0 {
         return Err(format!("{}: empty texture", t.source));
@@ -17,7 +16,6 @@ pub fn upload_rgba8(device: &wgpu::Device, queue: &wgpu::Queue, t: &Texture) -> 
         .into_iter()
         .find(|&(bpp, n)| len == size(n, bpp))
         .ok_or_else(|| format!("{}: {len} pixel bytes match no RGBA8 or RGB8 mip chain of {w}x{h}", t.source))?;
-    // The neutral header's `format` key holds the file version, so RGB8 (JPG sources) is told apart by its byte count.
     let expanded: Vec<u8>;
     let pixels: &[u8] = if bpp == 3 {
         expanded = t.pixels.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();

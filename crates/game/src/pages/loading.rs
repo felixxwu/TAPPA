@@ -42,7 +42,6 @@ pub const TIPS: [&str; 29] = [
     "These roads are mapped from real laser scans of Hafren Forest in Wales.",
 ];
 
-/// A tip other than `last`; `pick(n)` returns an index below `n` from the caller's random stream.
 pub fn random_tip(last: &str, pick: &mut dyn FnMut(usize) -> usize) -> &'static str {
     for _ in 0..16 {
         let t = TIPS[pick(TIPS.len()) % TIPS.len()];
@@ -71,7 +70,6 @@ impl Loading {
         l
     }
 
-    /// A pinned title ignores later `set_title` calls; a trailing ellipsis is dropped because the dots animate it.
     pub fn set_title(&mut self, text: &str) {
         if !self.title_pinned {
             self.title = theme::caps(text).trim_end_matches('…').to_string();
@@ -142,7 +140,6 @@ pub fn build(tree: &mut Tree, l: &Loading) -> LoadingPage {
     LoadingPage { page, title, dots, step }
 }
 
-/// Pushes the state onto the labels.
 pub fn sync(tree: &mut Tree, p: &LoadingPage, l: &Loading) {
     tree.set_text(p.title, &l.title);
     tree.set_text(p.dots, &l.dots_text());

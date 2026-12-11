@@ -13,7 +13,6 @@ pub use props::{big_parts, clear_of_road, fences, log_pile, PropMesh, PropVertex
 use props::{leaf_pixels, net_pixels, vertex, LOG_BASE_DARK, LOG_BASE_HEIGHT_M};
 
 const BEACON_WIDTH: f32 = 1.5;
-// Where the 1.5 m width drops under a pixel (565 × 1.5).
 const BEACON_DRAW_M: f32 = 850.0;
 const BEACON_DEPTH: f32 = 0.15;
 const BEACON_BODY: f32 = 2.4;
@@ -22,13 +21,11 @@ const BEACON_HOVER: f32 = 2.2;
 const BEACON_SPIN: f32 = 1.2;
 const BEACON_BOB_M: f32 = 0.25;
 const BEACON_BOB_HZ: f32 = 0.4;
-// The sat nav's column of light over the destination.
 const BEAM_RADIUS: f32 = 1.5;
 const BEAM_HEIGHT: f32 = 400.0;
 const BEAM_GLOW: [f32; 3] = [0.12, 0.114, 0.084];
 const FRAME_BYTES: usize = 96 + 64 + 80;
 
-/// Every beacon of one colour: an obelisk spinning and bobbing over each spot.
 pub struct Beacons {
     pub tint: [f32; 3],
     pub spots: Vec<[f32; 3]>,
@@ -38,11 +35,8 @@ pub struct Beacons {
 pub struct PropsSource {
     pub meshes: Vec<PropMesh>,
     pub beacons: Vec<Beacons>,
-    /// One mesh per spectator model, feet at y 0; posed each frame by `Props::set_crowd`.
     pub crowd: Vec<Vec<PropVertex>>,
-    /// The sat-nav arrow's mesh (one draw, one instance, posed by `Props::set_arrow`); empty for none.
     pub arrow: Vec<PropVertex>,
-    /// For-sale cars in world space, one merged draw each; `Props::set_stock_hidden` drops the ones sold.
     pub stock: Vec<PropMesh>,
     pub atlases: Vec<Texture>,
 }
@@ -87,12 +81,10 @@ fn tube(sides: usize) -> Vec<PropVertex> {
     (0..sides).flat_map(|i| [at(i, 0.0), at(i + 1, 0.0), at(i + 1, BEAM_HEIGHT), at(i, 0.0), at(i + 1, BEAM_HEIGHT), at(i, BEAM_HEIGHT)]).collect()
 }
 
-/// Room for this many tape vertices (about 40 tapes of posts and sagging ribbon).
 const TAPE_VERTS: usize = 16384;
 const TAPE_RED: [f32; 3] = [0.85, 0.1, 0.08];
 const TAPE_WHITE: [f32; 3] = [0.95, 0.95, 0.92];
 const POST_COLOR: [f32; 3] = [0.35, 0.25, 0.15];
-/// Ribbon width, stripe length, the gap between posts, the post's height and thickness, and how far the ribbon droops mid-span, in metres.
 const TAPE_HEIGHT_M: f32 = 0.08;
 const TAPE_STRIPE_M: f32 = 0.5;
 const POST_GAP_M: f32 = 3.5;
@@ -100,8 +92,6 @@ const POST_HEIGHT_M: f32 = 1.1;
 const POST_HALF_M: f32 = 0.03;
 const TAPE_SAG_M: f32 = 0.15;
 
-/// Posts across each pair of ground points with a red and white ribbon drooping between them; no collision.
-/// Ground between the ends is taken as a straight line, fine for the few metres a junction road is wide.
 fn tape_mesh(tapes: &[[[f32; 3]; 2]]) -> Vec<PropVertex> {
     let mut out = Vec::new();
     for t in tapes {
@@ -147,17 +137,14 @@ fn tape_mesh(tapes: &[[[f32; 3]; 2]]) -> Vec<PropVertex> {
     out
 }
 
-/// Room for the chevrons of the racing line ahead of the car, and their colours.
 const LINE_VERTS: usize = 2048;
 const LINE_COLOR: [f32; 3] = [0.95, 0.95, 0.95];
 const BRAKE_COLOR: [f32; 3] = [1.0, 0.12, 0.08];
-/// A chevron's half width, length and the thickness of its arms in metres, and how far a braking one rears up.
 const CHEVRON_HALF_M: f32 = 0.45;
 const CHEVRON_LEN_M: f32 = 0.7;
 const CHEVRON_ARM_M: f32 = 0.28;
 const CHEVRON_TILT: f32 = 0.7;
 
-/// One chevron of the racing line: where its back edge sits, the way along the road (slope included), and how much it says brake (0 to 1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chevron {
     pub at: [f32; 3],
@@ -165,7 +152,6 @@ pub struct Chevron {
     pub brake: f32,
 }
 
-/// A V pointing along each chevron's way; braking turns it red and lifts its front.
 fn line_mesh(chevrons: &[Chevron]) -> Vec<PropVertex> {
     let mut out = Vec::new();
     for c in chevrons.iter().take(LINE_VERTS / 12) {
@@ -188,14 +174,11 @@ fn line_mesh(chevrons: &[Chevron]) -> Vec<PropVertex> {
 
 const COIN_GOLD: [f32; 3] = [0.95, 0.72, 0.15];
 const COIN_RIM: [f32; 3] = [0.7, 0.5, 0.1];
-/// A coin's radius and half thickness in metres, and its sides: 12 sides miss the circle by r × (1 − cos(π/12)) = 1.4 cm, under a pixel past 8 m.
 const COIN_R_M: f32 = 0.35;
 const COIN_HALF_M: f32 = 0.04;
 const COIN_SIDES: usize = 12;
-/// How fast coins turn about their upright axis, in radians a second.
 const COIN_SPIN_RAD_S: f32 = 3.0;
 
-/// A standing gold disc at each point, turned `angle` radians about the upright from facing x; no collision.
 fn coin_mesh(coins: &[[f32; 3]], angle: f32, room: usize) -> Vec<PropVertex> {
     let turn = glam::Quat::from_rotation_y(angle);
     let mut out = Vec::new();
@@ -230,7 +213,6 @@ fn coin_mesh(coins: &[[f32; 3]], angle: f32, room: usize) -> Vec<PropVertex> {
     out
 }
 
-/// Appends the box-filtered mip chain after the base level, as Image.generate_mipmaps.
 fn with_mips(name: &str, w: usize, h: usize, base: Vec<u8>) -> Texture {
     let mut all = base.clone();
     let (mut cur, mut cw, mut ch, mut levels) = (base, w, h, 0);
@@ -277,7 +259,6 @@ struct Draw {
     surface: usize,
     vertices: wgpu::Buffer,
     count: u32,
-    /// Each lower level's error and vertex range in `vertices`, and the range to draw this frame.
     lods: Vec<(f32, std::ops::Range<u32>)>,
     range: std::ops::Range<u32>,
     instances: wgpu::Buffer,
@@ -458,7 +439,6 @@ impl Props {
         for m in &source.stock {
             make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), Vec::new(), false, &[]);
         }
-        // 24 sides near, 8 once their 1.5 m × (1 − cos(π/8)) = 11 cm error is under a pixel.
         let beam = source.meshes.len() + source.beacons.len() + source.crowd.len() + arrow.is_some() as usize + source.stock.len();
         make(&tube(24), Surface::Plain, None, Vec::new(), true, &[(0.114, tube(8))]);
         let tape = beam + 1;
@@ -508,7 +488,6 @@ impl Props {
         })
     }
 
-    /// Takes the world light, fog and clock from the shared params table (see `params.rs`).
     pub fn set_params(&self, params: &[[f32; 4]]) {
         if params.len() > 8 {
             self.fog.set([params[6], params[7], params[8]]);
@@ -516,7 +495,6 @@ impl Props {
         }
     }
 
-    /// Writes this frame's camera and fog, poses the beacons and picks the meshes in range and view.
     pub fn upload(&mut self, queue: &wgpu::Queue, camera: &Camera, headlights: [[f32; 4]; 5]) {
         let eye = Vec3::new(camera.pos_radius[0], camera.pos_radius[1], camera.pos_radius[2]);
         let (fog, seconds) = (self.fog.get(), self.seconds.get());
@@ -531,7 +509,6 @@ impl Props {
         let (s, c) = (seconds * BEACON_SPIN).sin_cos();
         let px = camera.px_per_m();
         for d in self.draws.iter_mut().filter(|d| !d.lods.is_empty()) {
-            // The nearest point of what the draw holds; a crowd model's one draw follows its nearest person.
             let near = match d.bounds {
                 Some((center, radius, _)) => Vec3::from(center).distance(eye) - radius,
                 None => d.people.iter().map(|p| p.distance(eye)).fold(f32::MAX, f32::min),
@@ -551,7 +528,6 @@ impl Props {
                 }
                 None => !d.spots.is_empty() || (d.crowd && d.instance_count > 0),
             };
-            // A far level can be empty, and an empty draw still costs a draw call.
             *show &= !d.range.is_empty();
             if d.spots.is_empty() {
                 continue;
@@ -572,7 +548,6 @@ impl Props {
         }
     }
 
-    /// Poses the crowd: `rows[model]` holds one 12-float affine row set per person of that model.
     pub fn set_crowd(&mut self, queue: &wgpu::Queue, rows: &[Vec<f32>]) {
         for (d, rows) in self.draws.iter_mut().enumerate().filter(|(i, d)| d.crowd && Some(*i) != self.arrow && *i != self.beam && *i != self.tape && *i != self.line).map(|(_, d)| d).zip(rows) {
             let n = (rows.len() / 12).min(CROWD_CAPACITY);
@@ -584,13 +559,11 @@ impl Props {
         }
     }
 
-    /// Hides the for-sale cars marked in `hidden` (by `PropsSource::stock` order).
     pub fn set_stock_hidden(&mut self, hidden: &[bool]) {
         self.stock_hidden.clear();
         self.stock_hidden.extend_from_slice(hidden);
     }
 
-    /// Places the sat-nav arrow (12 floats of affine rows), or hides it with `None`.
     pub fn set_arrow(&mut self, queue: &wgpu::Queue, rows: Option<[f32; 12]>) {
         let Some(d) = self.arrow.and_then(|i| self.draws.get_mut(i)) else { return };
         d.instance_count = rows.is_some() as u32;
@@ -599,7 +572,6 @@ impl Props {
         }
     }
 
-    /// Stands the sat nav's column of light on `foot`, or hides it with `None`.
     pub fn set_beam(&mut self, queue: &wgpu::Queue, foot: Option<[f32; 3]>) {
         let d = &mut self.draws[self.beam];
         d.instance_count = foot.is_some() as u32;
@@ -610,7 +582,6 @@ impl Props {
         }
     }
 
-    /// Stretches a tape between each pair of ground points (the junction roads a stage leaves untaken) and stands a coin at each coin point, spun by the clock `seconds`, all in one draw; empty hides them.
     pub fn set_tape(&mut self, queue: &wgpu::Queue, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]], seconds: f32) {
         let angle = if coins.is_empty() { 0.0 } else { (seconds * COIN_SPIN_RAD_S) % std::f32::consts::TAU };
         if self.taped.0 == tapes && self.taped.1 == coins && self.taped.2 == angle {
@@ -627,7 +598,6 @@ impl Props {
         }
     }
 
-    /// Lays the racing line's chevrons, in one draw; empty hides them.
     pub fn set_racing_line(&mut self, queue: &wgpu::Queue, chevrons: &[Chevron]) {
         if self.lined == chevrons {
             return;
@@ -653,7 +623,6 @@ impl Props {
                 pass.draw(d.range.clone(), 0..d.instance_count);
             }
         }
-        // See-through, so after everything solid here, and leaving no depth.
         pass.set_bind_group(1, &self.surfaces[Surface::Plain as usize], &[]);
         for (i, pipeline) in [(self.line, &self.line_pipeline), (self.beam, &self.beam_pipeline)] {
             if self.visible[i] {
@@ -666,7 +635,6 @@ impl Props {
         }
     }
 
-    /// A row per kind of prop, from what the last `upload` chose to draw.
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
         for (d, &show) in self.draws.iter().zip(&self.visible) {
             let n = if show { d.instance_count as u64 } else { 0 };
@@ -676,13 +644,11 @@ impl Props {
         }
     }
 
-    /// Draws that would be issued for the last `upload`: the cost the renderer reports.
     pub fn draw_count(&self) -> usize {
         self.visible.iter().filter(|v| **v).count()
     }
 }
 
-/// The beacon point's height over the ground: the obelisk's tip hovers `BEACON_HOVER` above it.
 pub fn beacon_spot(x: f32, ground: f32, z: f32) -> [f32; 3] {
     [x, ground + BEACON_HOVER + BEACON_TIP, z]
 }

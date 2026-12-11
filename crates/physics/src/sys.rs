@@ -53,7 +53,6 @@ extern "C" {
     pub fn body_set_shape(w: *mut World, id: u32, s: *const Shape);
 }
 
-// Each block is preceded by a 16-byte header holding (total size, alignment) so free needs no layout.
 const HEADER: usize = 16;
 
 #[no_mangle]

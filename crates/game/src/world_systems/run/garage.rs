@@ -3,7 +3,6 @@
 use crate::{fitting, Game};
 use serde_json::{json, Value};
 
-/// Profile setting: `{car id: {"bought": [part ids], "fitted": [part ids]}}`.
 pub(crate) const GARAGE_KEY: &str = "garage";
 
 impl Game {
@@ -20,7 +19,6 @@ impl Game {
         self.garage_list(car, "fitted")
     }
 
-    /// The model of an owned car as the garage keeps it, wearing its aero kit if one is fitted.
     pub fn garage_model(&self, car: &str) -> String {
         fitting::model_key(car, self.fitted_parts(car).iter().any(|p| p == "aero"))
     }
@@ -35,25 +33,21 @@ impl Game {
         self.config.f64("run_part_slots") as usize
     }
 
-    /// How much a car's price scales its stage pay as an opponent and the price of its parts.
     pub fn price_scale(&self, car: &str) -> f64 {
         let floor = self.config.f64("run_price_floor").max(1.0);
         ((self.car_price(car) as f64).max(floor) / floor).powf(self.config.f64("run_pay_price_exponent"))
     }
 
     pub fn part_price(&self, car: &str, part: &str) -> i64 {
-        // To the nearest £100.
         (fitting::base_price(&self.catalogue, part) * self.price_scale(car) / 100.0).round() as i64 * 100
     }
 
-    /// Whether bought part `part` can go on `car`: a slot is free and no part of its type is on (a conversion swaps for another).
     pub fn can_fit(&self, car: &str, part: &str) -> bool {
         let fitted = self.fitted_parts(car);
         let swaps = fitted.iter().any(|f| fitting::part_type(f) == fitting::part_type(part));
         self.bought_parts(car).iter().any(|b| b == part) && !fitted.iter().any(|f| f == part) && (swaps || fitted.len() < self.part_slots())
     }
 
-    /// Fits a bought part, or takes a fitted one off; both are free.
     pub fn toggle_part(&mut self, car: &str, part: &str) -> bool {
         let (bought, mut fitted) = (self.bought_parts(car), self.fitted_parts(car));
         if fitted.iter().any(|f| f == part) {
@@ -68,7 +62,6 @@ impl Game {
         true
     }
 
-    /// Buys `part` for owned car `car`, fitting it if there is room.
     pub fn buy_part(&mut self, car: &str, part: &str) -> bool {
         let price = self.part_price(car, part);
         let mut bought = self.bought_parts(car);
@@ -86,7 +79,6 @@ impl Game {
         true
     }
 
-    /// `car` as a run starts it: its fitted parts, each at level 1.
     pub fn run_record(&self, car: &str) -> Value {
         let parts: Vec<(String, i64)> = self.fitted_parts(car).into_iter().map(|p| (p, 1)).collect();
         fitting::record(car, &parts)

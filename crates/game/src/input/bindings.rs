@@ -1,5 +1,4 @@
-//! Bindings are stored in Godot's numbering (keycodes, joypad button/axis indices) so old saves load; this file holds the
-//! tables to and from the platform's names (DOM key codes, `PadButton`/`PadAxis` debug names) and the saved-dict form.
+//! Key, button and axis bindings, stored in Godot's numbering so old saves still load.
 
 use super::actions::Ev;
 use std::collections::BTreeMap;
@@ -28,7 +27,6 @@ const SPECIAL_KEYS: &[(u32, &str, &str)] = &[
     (4194329, "CapsLock", "CapsLock"),
 ];
 
-/// Right-hand modifiers share the Godot code of their left twin.
 const RIGHT_MODIFIERS: &[(&str, u32)] =
     &[("ShiftRight", 4194325), ("ControlRight", 4194326), ("MetaRight", 4194327), ("AltRight", 4194328)];
 
@@ -84,7 +82,6 @@ const BUTTON_LABELS: &[&str] = &[
     "Right Bumper", "D-Pad Up", "D-Pad Down", "D-Pad Left", "D-Pad Right",
 ];
 
-/// `name` is the Debug name of the platform's `PadButton`; the digital trigger buttons have no Godot index.
 pub fn pad_button_to_godot(name: &str) -> Option<i32> {
     PAD_BUTTONS.iter().position(|n| *n == name).map(|i| i as i32)
 }
@@ -93,8 +90,6 @@ pub fn godot_to_pad_button(i: i32) -> Option<&'static str> {
     PAD_BUTTONS.get(usize::try_from(i).ok()?).copied()
 }
 
-/// `name` is the Debug name of the platform's `PadAxis`. Godot reports stick-up as negative Y, gilrs as positive, so the
-/// sign multiplier (-1 for the Y axes) must be applied to the value.
 pub fn pad_axis_to_godot(name: &str) -> Option<(i32, f32)> {
     let i = PAD_AXES.iter().position(|n| *n == name)?;
     Some((i as i32, if i == 1 || i == 3 { -1.0 } else { 1.0 }))
@@ -129,10 +124,8 @@ pub enum DictVal {
     Num(f64),
 }
 
-/// A saved event as the profile stores it: `{"type": "key", "keycode": 75}`. The profile layer converts this to and from JSON.
 pub type Dict = BTreeMap<String, DictVal>;
 
-/// Action name -> slot name -> saved event; kept raw so unknown or odd entries survive a load and save unchanged.
 pub type Bindings = BTreeMap<String, BTreeMap<String, Dict>>;
 
 fn num(d: &Dict, k: &str) -> f64 {

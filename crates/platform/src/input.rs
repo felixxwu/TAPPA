@@ -50,22 +50,18 @@ pub enum TouchKind {
     Cancel,
 }
 
-/// `code` is the physical key position named like the DOM `KeyboardEvent.code` ("KeyW", "ArrowUp", "Space").
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeviceEvent {
     Key { code: String, pressed: bool },
-    /// Printable text a key produced (Android's soft keyboard), which `Key` codes alone cannot spell.
     Text(String),
     MouseMove { x: f32, y: f32 },
     MouseDelta { dx: f32, dy: f32 },
     MouseButton { button: Button, pressed: bool },
-    /// Scroll in mouse-wheel notches; a touchpad sends fractions of one.
     Wheel { dx: f32, dy: f32 },
     Touch { id: u64, kind: TouchKind, x: f32, y: f32 },
     PadButton { pad: usize, button: PadButton, pressed: bool },
     PadAxis { pad: usize, axis: PadAxis, value: f32 },
     PadConnected { pad: usize, connected: bool },
-    /// Every axis reading with the code `gilrs` gives it, mapped or not: a racing wheel's axes arrive here.
     PadRawAxis { pad: usize, code: String, value: f32 },
 }
 
@@ -96,10 +92,8 @@ pub fn translate_touch(phase: TouchPhase) -> TouchKind {
     }
 }
 
-/// Pixels of touchpad scroll that count as one notch of a mouse wheel.
 const WHEEL_NOTCH_PX: f32 = 200.0;
 
-/// Window input events become `DeviceEvent`s; everything else (resize, focus, close) is not input.
 pub fn translate_window_event(ev: &WindowEvent) -> Option<DeviceEvent> {
     Some(match ev {
         WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
@@ -169,7 +163,6 @@ pub fn translate_pad_event(id: usize, ev: gilrs::EventType) -> Option<DeviceEven
     })
 }
 
-/// Gamepads, polled once per frame. Missing backends (iOS, Android) leave it empty rather than failing.
 pub struct Gamepads(Option<gilrs::Gilrs>);
 
 impl Gamepads {
@@ -196,7 +189,6 @@ impl Default for Gamepads {
     }
 }
 
-/// Device tilt as (beta, gamma, screen angle) in degrees, from the browser's `deviceorientation` (installed on first call, and the iOS permission asked on the next tap). Native builds have no sensor wired yet.
 #[cfg(target_arch = "wasm32")]
 pub fn tilt() -> Option<(f32, f32, f32)> {
     use std::cell::Cell;
@@ -241,7 +233,6 @@ pub fn tilt() -> Option<(f32, f32, f32)> {
     None
 }
 
-/// Whether the device has a touchscreen: phones and tablets always, a browser when it reports touch points.
 pub fn touchscreen() -> bool {
     #[cfg(any(target_os = "ios", target_os = "android"))]
     return true;

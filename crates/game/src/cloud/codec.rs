@@ -15,11 +15,8 @@ pub struct Config {
     pub auth_emulator: Option<String>,
     pub firestore_emulator: Option<String>,
     pub web: bool,
-    /// `std::env::consts::OS`: "macos", "windows", "linux", "android", "ios".
     pub os: String,
-    /// Signed Play Store / App Store builds, the only ones whose links open the app.
     pub store_build: bool,
-    /// The Firebase Hosting domain that serves the app-link files.
     pub link_domain: String,
 }
 
@@ -28,7 +25,6 @@ impl Config {
         Config { auth_emulator: None, firestore_emulator: None, web, os: os.into(), store_build, link_domain: format!("{PROJECT_ID}.web.app") }
     }
 
-    /// Points at the local emulators when the same environment variables as the Godot build are set.
     pub fn with_emulators_from_env(mut self) -> Config {
         let host = |k: &str| std::env::var(k).ok().filter(|h| !h.is_empty());
         self.auth_emulator = host(AUTH_EMULATOR_ENV);
@@ -71,7 +67,6 @@ impl Config {
         if self.web { "web".into() } else { self.os.to_lowercase() }
     }
 
-    /// The `sendOobCode` body. Store builds add the Hosting domain and app id so the emailed link opens the app; everywhere else the landing page shows a code to paste.
     pub fn sign_in_link_body(&self, address: &str, for_paste: bool) -> Value {
         let mut body = json!({"requestType": "EMAIL_SIGNIN", "email": address, "continueUrl": self.sign_in_continue_url(for_paste), "canHandleCodeInApp": true});
         let app_link = self.store_build && !for_paste && !self.web;

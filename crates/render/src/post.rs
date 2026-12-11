@@ -3,7 +3,6 @@
 use crate::frame::COLOR;
 use bytemuck::{cast_slice, Pod, Zeroable};
 
-/// The colour grade; `Default` is GameConfig's authored look, which the app overwrites from `Config`.
 #[derive(Clone, Copy, Debug)]
 pub struct Grade {
     pub amount: f32,
@@ -48,7 +47,6 @@ fn uniform(virtual_resolution: [f32; 2], g: &Grade) -> Uniform {
     }
 }
 
-/// Godot's `DisplayStretch.logical_size`: the frame is `design_height` tall and as wide as the window's aspect allows once its width is divided by `stretch`.
 pub fn logical_size(window: (u32, u32), stretch: f32, design_height: f32) -> (u32, u32) {
     let h = design_height.max(1.0);
     if window.1 == 0 {
@@ -83,7 +81,6 @@ fn bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, uniform: &w
     })
 }
 
-/// The scene is drawn into `view()`; `run` grades and dithers it onto the final colour texture.
 pub struct Post {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -152,7 +149,6 @@ impl Post {
         Post { pipeline, layout, bind_group, uniform: buffer, scene }
     }
 
-    /// Gives the scene a new size, keeping the pipeline and grade.
     pub fn resize(&mut self, device: &wgpu::Device, size: (u32, u32)) {
         self.scene = scene_view(device, size);
         self.bind_group = bind_group(device, &self.layout, &self.uniform, &self.scene);

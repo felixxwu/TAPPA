@@ -24,7 +24,6 @@ fn mean(v: &[f64]) -> f64 {
     }
 }
 
-/// Nearest rank, as `BenchmarkStats.percentile`.
 fn percentile(v: &[f64], q: f64) -> f64 {
     let mut s = v.to_vec();
     s.sort_by(|a, b| a.total_cmp(b));
@@ -36,7 +35,6 @@ fn peak(v: &[f64]) -> f64 {
 }
 
 impl Perf {
-    /// Adds `ms` to the named per-frame timer, like `PerfLog.track`; call once per name per frame.
     pub fn track(&mut self, name: &str, ms: f64) {
         self.scripts.entry(name.into()).or_default().push(ms);
     }

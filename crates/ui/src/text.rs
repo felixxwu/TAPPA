@@ -17,7 +17,6 @@ pub struct FontMetrics {
     pub atlas: Atlas,
 }
 
-/// The 18 px and 36 px glyph atlases (stacked) plus icons, one coverage byte per pixel.
 #[derive(Clone, Default)]
 pub struct Atlas {
     pub width: u32,
@@ -26,7 +25,6 @@ pub struct Atlas {
 }
 
 impl FontMetrics {
-    /// Appends an icon's alpha (`w` x `h`, one byte per pixel) under the glyph atlas so it draws from the same texture; call before the atlas is uploaded.
     pub fn add_icon(&mut self, name: &str, w: u32, h: u32, alpha: &[u8]) {
         let a = &mut self.atlas;
         let w = w.min(a.width);
@@ -40,7 +38,6 @@ impl FontMetrics {
         self.icons.insert(name.to_string(), [0.0, y as f32, w as f32, h as f32]);
     }
 
-    /// An icon's x, y, w, h in atlas texels.
     pub fn icon(&self, name: &str) -> Option<[f32; 4]> {
         self.icons.get(name).copied()
     }
@@ -108,12 +105,10 @@ impl FontMetrics {
         z.s.advance.get(&(c as u32)).copied().unwrap_or(0.0) * z.k
     }
 
-    /// Width of one line (no kerning).
     pub fn width(&self, text: &str, mult: u32) -> f32 {
         text.chars().map(|c| self.advance(c, mult)).sum()
     }
 
-    /// The glyph row for `c` at `mult` and the scale to draw it at: the rasterised 36 px glyph for even multiples (scaled beyond 2x), else the 18 px one scaled.
     pub fn glyph(&self, c: char, mult: u32) -> Option<(&Glyph, f32)> {
         if mult % 2 == 0 {
             if let Some(g) = self.big_glyphs.get(&(c as u32)) {
@@ -123,7 +118,6 @@ impl FontMetrics {
         self.glyphs.get(&(c as u32)).map(|g| (g, mult as f32))
     }
 
-    /// Lines of `text` broken at spaces so none is wider than `wrap_width` (a single long word keeps its own line); `\n` breaks too.
     pub fn wrap(&self, text: &str, mult: u32, wrap_width: f32) -> Vec<String> {
         let mut out = Vec::new();
         for para in text.split('\n') {
@@ -141,7 +135,6 @@ impl FontMetrics {
         out
     }
 
-    /// Height of wrapped text with `line_spacing` between lines.
     pub fn wrapped_height(&self, text: &str, mult: u32, wrap_width: f32, line_spacing: f32) -> f32 {
         let n = self.wrap(text, mult, wrap_width).len() as f32;
         n * self.height(mult) + (n - 1.0) * line_spacing
@@ -153,7 +146,6 @@ struct Size2<'a> {
     k: f32,
 }
 
-/// A hand-made font for tests: every char `advance` wide, 15 up and 5 down at 18 px.
 pub fn test_font(advance: f32) -> FontMetrics {
     let mut advances = HashMap::new();
     let mut glyphs = HashMap::new();

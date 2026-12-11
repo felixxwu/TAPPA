@@ -7,7 +7,6 @@ pub struct Reply {
     pub body: Vec<u8>,
 }
 
-/// Transport failures (no connection, bad URL) are `Err`; any HTTP status, even 4xx/5xx, is `Ok`.
 pub struct Pending(Receiver<Result<Reply, String>>);
 
 impl Pending {

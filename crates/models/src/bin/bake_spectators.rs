@@ -1,5 +1,4 @@
 //! Bakes 10 limbless spectators into models/spectators/spectators.glb (one node + mesh each, real metres).
-//! Usage: cargo run -p models --release --bin bake_spectators [out.glb]
 
 use models::spectators::{scale_root, spectator, Opts};
 use models::Mesh;

@@ -9,7 +9,6 @@ fn play_options(dir: &str) -> crate::play::PlayOptions {
     crate::play::PlayOptions { paths, files, frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false, windowed: false }
 }
 
-/// Android only: reads `<dir>/neutral` and `<dir>/levels`, writes `<dir>/report.json`.
 #[cfg(target_os = "android")]
 pub fn run_replay(dir: &str) -> Result<String, String> {
     use crate::game_loop;
@@ -30,7 +29,6 @@ pub fn run_replay(dir: &str) -> Result<String, String> {
     })
 }
 
-/// Copies the APK's `assets/data` (listed in its `index.txt`: a version line, then one relative path per line) into `dir`, unless `dir` already holds that version. AssetManager cannot list subfolders, hence the index.
 #[cfg(target_os = "android")]
 fn extract_assets(app: &android_activity::AndroidApp, dir: &std::path::Path) -> Result<(), String> {
     use std::ffi::CString;
@@ -62,16 +60,13 @@ fn android_main(app: android_activity::AndroidApp) {
             Ok(_) => log::info!("replay done, report in {dir}/report.json"),
             Err(e) => log::error!("replay failed: {e}"),
         });
-        // The activity must keep pumping events or Android kills it as unresponsive.
         loop {
             app.poll_events(None, |_| {});
         }
     }
     let Some(root) = app.internal_data_path() else { return log::error!("no internal data path") };
-    // Saves and photos live under $HOME (`platform::storage::godot_user_dir`), which Android leaves unset.
     std::env::set_var("HOME", &root);
     let data = root.join("data");
-    // First launch after an install or update copies the game data out of the APK; it runs on a thread so the window opens and input keeps being serviced, and `play` waits for it before loading.
     let (unpack, to) = (app.clone(), data.clone());
     *crate::play::STARTUP_JOB.lock().unwrap() = Some(std::thread::spawn(move || extract_assets(&unpack, &to)));
     platform::window::set_android_app(app);
@@ -80,7 +75,6 @@ fn android_main(app: android_activity::AndroidApp) {
     }
 }
 
-/// Called from ios/Viewer/main.m with the app bundle's `data` folder: opens the full-screen game and returns only when the app exits.
 #[cfg(target_os = "ios")]
 #[no_mangle]
 pub extern "C" fn viewer_play(dir: *const std::os::raw::c_char) -> i32 {

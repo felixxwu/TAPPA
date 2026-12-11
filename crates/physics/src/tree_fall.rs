@@ -20,7 +20,6 @@ fn fell_speed_kmh(size: f64, cfg: &TreeFallConfig) -> f64 {
     cfg.tree_fell_speed_kmh * clampf(size, 0.0, 1.0)
 }
 
-/// True when a crash at `speed_mps` fells a tree of visual `size`; a non-positive threshold never fells.
 pub fn should_fell_sized(speed_mps: f64, size: f64, cfg: &TreeFallConfig) -> bool {
     let thresh = fell_speed_kmh(size, cfg);
     if thresh <= 0.0 {
@@ -29,12 +28,10 @@ pub fn should_fell_sized(speed_mps: f64, size: f64, cfg: &TreeFallConfig) -> boo
     speed_mps * MPS_TO_KMH >= thresh
 }
 
-/// Fraction of the shed forward momentum a felled tree of `size` gives back to the car, in [0, 1].
 pub fn plough_keep(size: f64, cfg: &TreeFallConfig) -> f64 {
     clampf(cfg.tree_plough_keep_max * (1.0 - clampf(size, 0.0, 1.0)), 0.0, 1.0)
 }
 
-/// The linear velocity after ploughing through felled trees: returns `keep` of the horizontal shed velocity, never above `approach_speed`.
 pub fn plough_restore_velocity(approach_vel: Vec3, post_vel: Vec3, keep: f64, approach_speed: f64) -> Vec3 {
     let keep = clampf(keep, 0.0, 1.0);
     if keep <= 0.0 {

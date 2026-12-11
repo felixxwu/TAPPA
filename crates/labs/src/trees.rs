@@ -8,7 +8,6 @@ pub struct LabTree(Tree);
 
 #[wasm_bindgen]
 impl LabTree {
-    /// Part 0 is bark, 1 leaves, 2 snow.
     fn part(&self, i: u32) -> &Part {
         [&self.0.bark, &self.0.leaves, &self.0.snow][i.min(2) as usize]
     }
@@ -27,7 +26,6 @@ impl LabTree {
     pub fn indices(&self, part: u32) -> Vec<u32> {
         self.part(part).idx.clone()
     }
-    /// `[branches, leaves, snow clumps, reach from the trunk, highest point, size x, size y, size z]`.
     pub fn stats(&self) -> Vec<f64> {
         let (reach, top) = self.0.reach();
         let size = self.0.size();
@@ -35,7 +33,6 @@ impl LabTree {
     }
 }
 
-/// `{params, shapes, leafShapes, extra, presets, gameTrees}`.
 #[wasm_bindgen]
 pub fn tree_data() -> String {
     trees::DATA.to_string()

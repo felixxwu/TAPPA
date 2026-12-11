@@ -20,65 +20,41 @@ pub mod spectate;
 
 const DT: f64 = 1.0 / 60.0;
 pub(crate) const STATS_KEY: &str = "run_stats";
-/// Profile setting: the XP earned in all (the player's level follows from it).
 pub(crate) const XP_KEY: &str = "run_xp";
-/// Tries at finding a start whose roads allow a route of the asked length.
 const START_TRIES: usize = 400;
-/// Route samples ahead of the start the car's heading is read from.
 const HEADING_LOOKAHEAD: usize = 4;
 
-/// The key of the car pick's button that opens the parts of the car the cards are on.
 pub const FIT_PARTS: &str = "fit";
-/// How much of the tape's width the crowd behind it spreads over.
 const CROWD_SPREAD: f64 = 0.7;
-/// How high a coin's centre floats over the road.
 const COIN_LIFT_M: f32 = 1.0;
 const SEED_MIX: u64 = 0x9E37_79B9_7F4A_7C15;
 
-/// Which screen the run menus show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Screen {
     #[default]
     Main,
-    /// Pick the car to race: the unlocked ones, and the rest greyed with the level that opens them.
     Opponents,
-    /// Pick which owned car to drive against it.
     Cars,
-    /// The owned cars and what is fitted to each.
     Garage,
-    /// One car's parts: buy them, fit them, take them off.
     Parts,
     Stats,
-    /// The roadmap before a stage: where the run stands, and the button that starts the countdown.
     Roadmap,
-    /// A stage is on: no screen.
     Stage,
-    /// Just past the finish line: the car brakes to a stop while the margin over the ghost shows; Continue starts the replay.
     Finish,
-    /// The stage just driven, replayed on a loop under the director camera, before its results.
     Replay,
     Cleared,
-    /// The stage's XP reached a new level: what it gave and which opponents it opened.
     Draft,
-    /// A stage was lost (wrecked or too slow) with a free retry left: retry it or give up.
     Failed,
     Over,
-    /// The run is won; if it handed over the opponent's car, the car spins on show (`pages::gift`).
     Victory,
-    /// Free roam is on and the car is being driven: no screen.
     Roam,
     RoamCars,
     RoamParts,
     RoamMap,
-    /// Create or join a lobby, or leave the one this player is in.
     Multiplayer,
-    /// Typing a lobby's room code.
     JoinCode,
-    /// The host picked a rally: join it or not.
     Invite,
-    /// This player picked a car; the others haven't yet.
     WaitStart,
-    /// This player's stage is over (finished or wrecked): watching the others until everyone is done.
     Waiting,
 }
 
@@ -93,35 +69,27 @@ fn time_text(s: f64) -> String {
     format!("{}:{:04.1}", (s / 60.0) as i64, s % 60.0)
 }
 
-/// The delta readout: "-1.2" ahead of the target pace, "+3.4" behind.
 pub fn delta_text(delta_s: f64) -> String {
     format!("Target time: {}{:.2}s", if delta_s <= 0.0 { "-" } else { "+" }, delta_s.abs())
 }
 
-/// The cut penalty's line, under the target time.
 pub fn penalty_text(penalty_s: f64) -> String {
     format!("Cut penalty: +{penalty_s:.2}s")
 }
 
-/// The stage's tapes as pairs of 3D ground points.
 pub fn tape_points(g: &Game) -> Vec<[[f32; 3]; 2]> {
     let at = |p: [f32; 2]| [p[0], g.ground_height(p[0] as f64, p[1] as f64) as f32, p[1]];
     g.systems.run_tapes.iter().map(|t| [at(t.a), at(t.b)]).collect()
 }
 
-/// The profile setting that hides the racing line when false.
 pub const RACING_LINE_KEY: &str = "racing_line";
-/// How far ahead and behind the car chevrons are drawn: seen almost edge-on from the driver's seat, they are under a few pixels past this.
 const LINE_AHEAD_M: f32 = 150.0;
 const LINE_BEHIND_M: f32 = 12.0;
 const LINE_LIFT_M: f32 = 0.08;
-/// Metres from one chevron to the next, and the length their slope is read over.
 const CHEVRON_GAP_M: f32 = 3.0;
 const CHEVRON_SPAN_M: f32 = 0.7;
-/// The range of speed over a chevron's limit across which it turns from go to brake.
 const BRAKE_BLEND_MPS: f64 = 4.0;
 
-/// One chevron of the racing line: its place above the ground, the way it points and how much it says brake (0 to 1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chevron {
     pub at: [f32; 3],
@@ -129,12 +97,10 @@ pub struct Chevron {
     pub brake: f32,
 }
 
-/// Whether the racing line is drawn on the road (on unless switched off).
 pub fn racing_line_on(g: &Game) -> bool {
     g.profile.get_setting(RACING_LINE_KEY).and_then(Value::as_bool).unwrap_or(true)
 }
 
-/// The chevrons of the drawn racing line around the car, fixed to the road; empty outside a stage or when switched off.
 pub fn racing_line_chevrons(g: &Game) -> Vec<Chevron> {
     let Some(r) = g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving) && racing_line_on(g)) else { return Vec::new() };
     let v = g.car.vehicle.linear_velocity;
@@ -165,20 +131,17 @@ pub fn racing_line_chevrons(g: &Game) -> Vec<Chevron> {
     out
 }
 
-/// The stage's coins still standing, floating above the road.
 pub fn coin_points(g: &Game) -> Vec<[f32; 3]> {
     let Some(r) = g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving)) else { return Vec::new() };
     r.coins.iter().map(|p| [p[0], g.ground_height(p[0] as f64, p[1] as f64) as f32 + COIN_LIFT_M, p[1]]).collect()
 }
 
-/// The catalogue id of the car the ghost shows, while a stage is on.
 pub fn ghost_car(g: &Game) -> Option<&str> {
     g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving)).map(|r| r.opponent.as_str())
 }
 
-/// The tyre grip multiplier of the road at `p` (tarmac or gravel), as the player's car gets it.
 fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
-    let surface = g.surface.as_ref().map_or([1.0, 0.0], |s| s.surface_at(p[0] as f64, p[1] as f64));
+    let surface = g.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(p[0] as f64, p[1] as f64));
     let c = &g.config;
     engine_sim::tire::surface_blend(c.f64("grass_grip"), c.f64("gravel_grip"), c.f64("tarmac_grip"), surface) as f32
 }
@@ -187,12 +150,10 @@ fn weather_mult(cat: &config::Catalogue, c: &config::Config, weather: &str) -> f
     cat.weather.iter().find(|w| w.get("id").and_then(Cv::as_str) == Some(weather)).and_then(|w| w.get("grip_mult")).and_then(Cv::as_str).map_or(1.0, |k| c.f64(k))
 }
 
-/// How much harder or softer than the stage table this opponent drives, so every rally is as close as the first.
 pub fn ghost_effort(cat: &config::Catalogue, car: &str) -> f64 {
     config::Catalogue::by_id(&cat.cars, car).and_then(|s| s.get("ghost_effort")).and_then(config::Value::as_f64).unwrap_or(1.0)
 }
 
-/// Catalogue car `id`, stock, as the speed profile sees it with `weather`'s grip: what an opponent's ghost drives.
 pub fn stock_car(cat: &config::Catalogue, authored: &config::Config, c: &config::Config, id: &str, weather: &str) -> Option<super::target::Car> {
     let f = fitting::field(cat, authored, c, &fitting::record(id, &[]))?;
     let mut car = sim_fielded(c, &f.cfg);
@@ -200,9 +161,7 @@ pub fn stock_car(cat: &config::Catalogue, authored: &config::Config, c: &config:
     Some(car)
 }
 
-/// A fielded car (`fitting::field`'s config) as the speed profile sees it, dry.
 pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::Car {
-    // The pace model has no button to hold, so the tank counts as a little extra torque spread over the whole stage.
     let boosted;
     let cfg = if cfg.f64("nitrous_tank_seconds") > 0.0 {
         let mut b = cfg.clone();
@@ -216,7 +175,6 @@ pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::C
     let awd = cfg.get("drive_mode").and_then(Cv::as_i64) == Some(1);
     let load_sens = cfg.f64("tire_load_sensitivity");
     let width = (cfg.f64("wheel_width_front") + cfg.f64("wheel_width_rear")) * 0.5;
-    // A lighter car presses each tyre less, which the tyres reward with more grip per newton.
     let load = engine_sim::tire::load_factor(cfg.f64("tire_ref_pressure"), load_sens, cfg.f64("mass") * 9.81 / 4.0, width);
     super::target::Car {
         mass_kg: cfg.f64("mass"),
@@ -225,7 +183,6 @@ pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::C
         grip: (cfg.f64("wheel_friction_slip_front") + cfg.f64("wheel_friction_slip_rear")) * 0.5 * c.f64("run_sim_grip") * load,
         downforce: cfg.f64("downforce_front") + cfg.f64("downforce_rear"),
         load_sens,
-        // `brake_torque` works on each front wheel by the bias twice over, and once on the rear axle (`Drivetrain::step`).
         brake_n: 2.0 * cfg.f64("brake_torque") * (1.0 + cfg.f64("brake_bias")) / cfg.f64("wheel_radius"),
         brake_grip: cfg.f64("brake_grip_mult"),
         driven: match cfg.get("drive_mode").and_then(Cv::as_i64) {
@@ -241,12 +198,9 @@ pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::C
     }
 }
 
-/// The share of the car's weight that pulling away shifts from the front wheels to the rear.
 const WEIGHT_TRANSFER: f64 = 0.12;
-/// The share of peak-torque revs a launch is held at on the slipping clutch.
 const LAUNCH_REVS: f64 = 0.5;
 
-/// The best gear's drive at each whole m/s up to the car's top speed, from the same engine figures the driven car runs on.
 fn pull_table(c: &config::Config, cfg: &config::Config) -> Vec<super::target::Pull> {
     let gears: Vec<f64> = cfg.get("gear_ratios").and_then(Cv::as_list).into_iter().flatten().filter_map(Cv::as_f64).collect();
     let (r, mass, drag) = (cfg.f64("wheel_radius"), cfg.f64("mass"), cfg.f64("drag_coefficient"));
@@ -264,10 +218,8 @@ fn pull_table(c: &config::Config, cfg: &config::Config) -> Vec<super::target::Pu
     (0..=fitting::top_speed_mps(cfg).ceil() as usize).map(|v| at(v as f64)).collect()
 }
 
-/// Half the time either side the pace's speed and turn are measured over.
 const GHOST_SAMPLE_S: f64 = 0.25;
 
-/// What the target pace's ghost car is doing, and the stage clock it is read at; `None` outside a stage.
 pub fn ghost_motion(g: &Game) -> Option<(f64, super::ghost::Motion)> {
     let r = g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))?;
     let at = |s: f64| super::target::at_time(&r.ghost_line, &r.pace, s);
@@ -279,7 +231,7 @@ pub fn ghost_motion(g: &Game) -> Option<(f64, super::ghost::Motion)> {
     let turned = (yaw(db) - yaw(da) + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
     let h = GHOST_SAMPLE_S as f32;
     let (v0, v1) = ((here[0] - a[0]).hypot(here[1] - a[1]) / h, (b[0] - here[0]).hypot(b[1] - here[1]) / h);
-    let surface = g.surface.as_ref().map_or([1.0, 0.0], |s| s.surface_at(here[0] as f64, here[1] as f64));
+    let surface = g.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(here[0] as f64, here[1] as f64));
     let c = &g.config;
     let slip = engine_sim::tire::surface_blend(c.f64("grass_slip_peak"), c.f64("gravel_slip_peak"), c.f64("tarmac_slip_peak"), surface);
     let motion = super::ghost::Motion {
@@ -294,42 +246,34 @@ pub fn ghost_motion(g: &Game) -> Option<(f64, super::ghost::Motion)> {
     Some((t, motion))
 }
 
-/// The ghost's suspension and lean tuning (`run_ghost_*`).
 pub fn ghost_tune(g: &Game) -> super::ghost::Tune {
     let f = |k: &str| g.config.f64(k) as f32;
     super::ghost::Tune { spring_hz: f("run_ghost_spring_hz"), damping: f("run_ghost_damping"), roll_per_g: f("run_ghost_roll_deg_per_g").to_radians(), pitch_per_g: f("run_ghost_pitch_deg_per_g").to_radians() }
 }
 
 impl Game {
-    /// The XP curve (`run_level_xp_*`).
     pub fn xp_curve(&self) -> Curve {
         Curve { base: self.config.f64("run_level_xp_base"), growth: self.config.f64("run_level_xp_growth") }
     }
 
-    /// All the XP earned so far.
     pub fn run_xp(&self) -> i64 {
         self.profile.get_setting(XP_KEY).and_then(Value::as_i64).unwrap_or(0)
     }
 
-    /// The player's level and how far into it they are.
     pub fn run_level(&self) -> Progress {
         self.xp_curve().progress(self.run_xp())
     }
 
-    /// Adds `xp`; returns the levels gained.
     pub fn add_xp(&mut self, xp: i64) -> i64 {
         let before = self.run_level().level;
         self.profile.set_setting(XP_KEY, json!(self.run_xp() + xp.max(0)), 0.0);
         self.run_level().level - before
     }
 
-    /// The most a system or part can be levelled to.
     pub(crate) fn level_max(&self) -> i64 {
         self.config.f64("run_level_max") as i64
     }
 
-    /// What changing the driven car from record `before` to `after` does, as one line ("+50 hp"); part `id`'s
-    /// blurb when the change reads as nothing.
     pub fn part_change(&self, id: &str, before: &Value, after: &Value) -> String {
         let line = fitting::change_line(&self.catalogue, &self.authored, &self.config, before, after);
         if line.is_empty() { fitting::part_label(&self.catalogue, id).1 } else { line }
@@ -347,22 +291,18 @@ impl Game {
         self.systems.launch_seed.wrapping_mul(SEED_MIX).rotate_left(31) ^ (self.tick_no as u64).wrapping_mul(SEED_MIX) ^ (s.runs as u64).wrapping_mul(SEED_MIX).rotate_left(17) ^ (self.profile.money as u64).rotate_left(5) ^ s.earned as u64
     }
 
-    /// A run is being driven (any stage phase).
     pub fn run_active(&self) -> bool {
         self.systems.run.as_ref().is_some_and(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))
     }
 
-    /// A stage is being driven past the green light, so the replay records it.
     pub fn run_driving(&self) -> bool {
         self.systems.run_screen == Screen::Stage && self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Driving)
     }
 
-    /// Just past the finish: the car is braked to a stop on its own while the finish screen shows, or while a lobby waits for the others.
     pub(crate) fn run_finishing(&self) -> bool {
         matches!(self.systems.run_screen, Screen::Finish | Screen::Waiting)
     }
 
-    /// The car is held on the line (countdown, or a screen between stages).
     pub(crate) fn run_held(&self) -> bool {
         self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Countdown)
     }
@@ -371,12 +311,10 @@ impl Game {
         config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("price")).and_then(Cv::as_i64).unwrap_or(0)
     }
 
-    /// The player level at which the car can be raced.
     pub fn car_level(&self, id: &str) -> i64 {
         config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("level")).and_then(Cv::as_i64).unwrap_or(1)
     }
 
-    /// Every car that can ever be raced, cheapest first: all but the one a new player starts with.
     pub fn opponents(&self) -> Vec<String> {
         let starter = self.authored.get("level_car_id").and_then(Cv::as_str).unwrap_or("");
         let mut ids: Vec<String> = self.catalogue_ids().into_iter().filter(|id| id != starter).collect();
@@ -396,19 +334,16 @@ impl Game {
         config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("name")).and_then(Cv::as_str).unwrap_or(id).to_string()
     }
 
-    /// The player's cars, cheapest first, which puts the fastest last.
     fn owned_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.profile.cars.iter().filter_map(|c| c.as_str().or_else(|| c.get("model_id").and_then(Value::as_str)).map(String::from)).collect();
         ids.sort_by_key(|id| self.car_price(id));
         ids
     }
 
-    /// Every catalogue car id, in catalogue order.
     pub fn catalogue_ids(&self) -> Vec<String> {
         self.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(Cv::as_str).map(String::from)).collect()
     }
 
-    /// A car's stock power, weight and layout in one line.
     fn car_figures(&self, id: &str) -> String {
         let Some(f) = fitting::field(&self.catalogue, &self.authored, &self.config, &fitting::record(id, &[])) else { return String::new() };
         format!("{:.0} hp, {:.0} kg, {}", fitting::power_w(&f.cfg) / fitting::W_PER_HP, f.cfg.f64("mass"), fitting::drive_text(f.drive_mode))
@@ -422,24 +357,20 @@ impl Game {
         }
     }
 
-    /// The level's rally start and finish points: where the menu's backdrop may park.
     fn run_points(&self) -> Vec<[f32; 2]> {
         let Some(j) = self.level.as_ref().map(|l| &l.json) else { return vec![] };
         j["rallies"].as_array().into_iter().flatten().flat_map(|r| ["start", "finish"].into_iter().filter_map(move |k| Some([r[k]["x"].as_f64()? as f32, r[k]["z"].as_f64()? as f32]))).collect()
     }
 
-    /// Opens the run menus once the world is up; later calls do nothing.
     pub fn run_menu_boot(&mut self) {
         if self.systems.run_booted {
             return;
         }
         self.systems.run_booted = true;
-        // A run quit with the game closed leaves its parts and levels on the saved car.
         self.run_strip_parts();
         self.run_go_main();
     }
 
-    /// Back to the main screen: the run is cleared, the car is mended and put at a random scenic start line.
     fn run_go_main(&mut self) {
         let was_run = self.systems.run.take().is_some();
         self.clear_tapes();
@@ -452,7 +383,6 @@ impl Game {
         self.run_bump();
     }
 
-    /// The car's own parts and look again, as the garage has them, mended.
     pub(crate) fn run_restore_car(&mut self) {
         let id = fitting::car_id(self);
         if !id.is_empty() {
@@ -468,7 +398,6 @@ impl Game {
         self.car.damage.engine_temp = 0.0;
     }
 
-    /// A random rally start as the menu's backdrop: the car is parked there.
     pub(crate) fn run_scenic(&mut self) {
         let pts = self.run_points();
         if pts.is_empty() {
@@ -481,7 +410,6 @@ impl Game {
         self.systems.run_scenic = Some(p);
     }
 
-    /// Starts a run in owned car `id` against `opponent`: its fitted parts at level 1, the first stage on the line.
     pub fn run_start(&mut self, id: &str, opponent: &str) -> bool {
         if !self.owns(id) || !self.opponent_open(opponent) {
             return false;
@@ -507,13 +435,11 @@ impl Game {
         true
     }
 
-    /// The driven car back to stock.
     pub(crate) fn run_strip_parts(&mut self) {
         self.profile.owned["parts"] = json!([]);
         fitting::apply(self);
     }
 
-    /// Builds the stage `run.k`, puts the car on its line and starts the countdown.
     fn run_build_stage(&mut self) -> bool {
         let Some(mut run) = self.systems.run.take() else { return false };
         let ok = self.run_place_stage(&mut run);
@@ -522,7 +448,6 @@ impl Game {
     }
 
     fn run_place_stage(&mut self, run: &mut Run) -> bool {
-        // A snow stage turns the whole map snowy before anything is built or timed (and a stage after one turns it back).
         self.set_world_snow(run.params.weather_for(run.k) == crate::world_systems::weather::SNOW);
         self.systems.tape = Default::default();
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return false };
@@ -560,7 +485,6 @@ impl Game {
         let mine = self.behind_ghost(start, dir);
         self.place_car_facing([mine[0] as f64, mine[1] as f64], dir);
         self.systems.stunt_base = self.systems.stunts.earned;
-        // Each stage starts with straight wheels, fresh dampers and a cool engine; only lost HP carries over.
         self.car.damage.reset_wheel_toe();
         self.car.damage.damper_wear = [0.0; 4];
         self.car.damage.engine_temp = 0.0;
@@ -572,7 +496,6 @@ impl Game {
         let c = &self.config;
         let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 };
         let widths: Vec<f32> = stage.ids.iter().map(|&i| roads.sw.get(i).copied().unwrap_or(0.0)).collect();
-        // The ghost sets off just behind the line, the car a little further back.
         let raced: Vec<[f32; 2]> = std::iter::once(start).chain(super::target::racing_line(&stage.line, &widths, line)).collect();
         run.shown_line = super::target::racing_line(&stage.line, &widths, super::target::Line { margin_m: c.f64("run_draw_line_margin_m") as f32, ..line });
         let grip: Vec<f32> = raced.iter().map(|&p| road_grip(self, p)).collect();
@@ -591,7 +514,6 @@ impl Game {
         true
     }
 
-    /// Tape across every road the route leaves untaken, with a crowd behind each; the crowd is the level's extra spectator groups.
     fn set_tapes(&mut self, stage: &stage::Stage) {
         let c = &self.config;
         let tapes = stage::tapes(&stage.exits, c.f64("run_tape_offset_m") as f32, c.f64("run_tape_half_m") as f32, c.f64("run_tape_crowd_behind_m") as f32);
@@ -604,7 +526,6 @@ impl Game {
         }
     }
 
-    /// A start line where the stage starts and one where it finishes, each facing along the route.
     fn stage_lines(&self, stage: &stage::Stage) -> Vec<(i64, f64, f64, f64)> {
         let seeds = crate::world::line_seeds();
         let n = stage.line.len();
@@ -616,12 +537,10 @@ impl Game {
         if n < 2 {
             return Vec::new();
         }
-        // Each line is turned to the road over its own half length, not just its first few samples.
         let far = |mut ids: Box<dyn Iterator<Item = usize> + '_>, from: usize| ids.find(|&i| (stage.line[i][0] - stage.line[from][0]).hypot(stage.line[i][1] - stage.line[from][1]) >= models::start_lines::LEN as f32 / 2.0);
         [at(0, far(Box::new(0..n), 0).unwrap_or(n - 1), "start"), at(n - 1, far(Box::new((0..n).rev()), n - 1).unwrap_or(0), "finish")].into_iter().flatten().collect()
     }
 
-    /// The tape, lines and crowds of the stage are gone.
     fn clear_tapes(&mut self) {
         self.systems.run_tapes.clear();
         self.show_lines(&[]);
@@ -630,14 +549,12 @@ impl Game {
         }
     }
 
-    /// The upgrades a draft deals from: the systems and an AWD conversion. Bought parts have no cards of their own, they level up with a system.
     pub fn run_pool(&self, run: &Run) -> Vec<String> {
         let awd = fitting::kit_mode(fitting::AWD_KIT) == Some(fitting::stock_mode(&self.catalogue, &run.car)) || self.fitted_parts(&run.car).iter().any(|p| p == fitting::AWD_KIT);
         let kit = (!awd).then(|| fitting::AWD_KIT.to_string());
         fitting::systems(&self.catalogue).into_iter().chain(kit).filter(|k| run.level(k) < fitting::max_level(&self.catalogue, k, run.params.level_max)).collect()
     }
 
-    /// One game tick of the run: clock, progress, and the end of a stage.
     pub(crate) fn tick_run(&mut self) {
         if self.systems.run_screen == Screen::Roadmap {
             return;
@@ -650,7 +567,6 @@ impl Game {
         let had = run.coins_got;
         let changed = run.tick(DT, [t.x, t.z], wrecked, stunts);
         if run.coins_got > had {
-            // Shown like a stunt's pay, though it is paid with the stage at the finish.
             let n = run.coins_got - had;
             self.stat(|s| s.add("coins", n as f64));
             let text = if n > 1 { format!("Coins x{n} +{}", money(n * run.coin_value())) } else { format!("Coin +{}", money(run.coin_value())) };
@@ -670,14 +586,12 @@ impl Game {
         self.run_settle(run);
     }
 
-    /// A stage's end, alone or once the lobby has settled it: pay, or the failed / over screen.
     pub(crate) fn run_settle(&mut self, run: &mut Run) {
         match run.phase {
             Phase::Cleared => {
                 let margin = run.target_s - run.total_s();
                 self.stat(|s| s.best("best_margin_s", margin));
                 self.profile.money += run.pay.stage + run.pay.fast + run.pay.coins;
-                // XP is the stage's whole pay; the screen shows the bar filling from where it stood before.
                 run.xp_from = self.run_xp();
                 self.add_xp(run.pay.total());
                 self.systems.run_screen = Screen::Finish;
@@ -707,7 +621,6 @@ impl Game {
         self.save_stats(&s);
     }
 
-    /// The current screen's model; `None` while a stage is on.
     pub fn run_page(&self) -> Option<RunPage> {
         let owned = self.owned_ids();
         let mut page = RunPage { id: format!("{:?}", self.systems.run_screen), ..Default::default() };
@@ -749,7 +662,6 @@ impl Game {
                         e.subtitle = self.car_figures(id);
                         if self.opponent_open(id) {
                             let pay = stage_pay_text(&params, self.price_scale(id));
-                            // Only a rally still to be won stands out.
                             e.dim_extra = owned.contains(id);
                             e.extra = if e.dim_extra { format!("Won, {pay}") } else { pay };
                         } else {
@@ -891,7 +803,6 @@ impl Game {
                     let (label, _) = fitting::part_label(&self.catalogue, k);
                     let owned = &self.profile.owned;
                     let stats = super::compare::sheet(self, owned, &fitting::with_part(owned, k, run.level(k) + 1));
-                    // The way out is on the left, going ahead on the right.
                     let mut actions = vec![Action::new("Cancel", "run:cancel"), Action::new(&format!("Take {label}"), "run:take")];
                     let mut body = String::new();
                     if self.car.damage.cooling_broken {
@@ -928,7 +839,6 @@ impl Game {
                     _ => format!("You beat the {}", self.car_name(&run.opponent)),
                 };
                 let totals = [format!("Stages cleared {} of {}", run.k + won as usize, run.params.stages), format!("Earned {}", money(run.earned)), format!("Money {}", money(self.profile.money))];
-                // A won car turns the victory screen into its prize: the car pops in above the run's totals.
                 if let Some(id) = self.systems.run_gift.as_ref().filter(|_| won) {
                     let lines = totals.into_iter().zip([ui::theme::INK, ui::theme::GOLD, ui::theme::GOLD]).collect();
                     page.gift = Some(crate::pages::gift::Gift { car: id.clone(), name: self.car_name(id), beat: why, lines });
@@ -946,7 +856,6 @@ impl Game {
         Some(page)
     }
 
-    /// A card on a run screen was pressed.
     pub fn run_key(&mut self, key: &str) {
         if self.roaming() {
             return self.roam_key(key);
@@ -1013,7 +922,6 @@ impl Game {
                 self.systems.run_confirm = None;
                 self.run_bump();
             }
-            // A card is only taken once its figures are confirmed.
             (Screen::Draft, k) if k != REPAIR && self.systems.run.as_ref().is_some_and(|r| r.offer.iter().any(|o| o == k)) => {
                 self.systems.run_confirm = Some(k.to_string());
                 self.run_bump();
@@ -1031,14 +939,12 @@ impl Game {
         }
     }
 
-    /// From a finished run back to the main screen.
     fn run_leave(&mut self) {
         self.systems.run_gift_last = self.systems.run_gift.take().unwrap_or_default();
         self.run_restore_car();
         self.run_go_main();
     }
 
-    /// The cars the player's level opened since they had `xp` XP.
     fn opened_since(&self, xp: i64) -> Vec<String> {
         let (from, to) = (self.xp_curve().progress(xp).level, self.run_level().level);
         self.opponents().into_iter().filter(|id| (from + 1..=to).contains(&self.car_level(id))).collect()
@@ -1116,7 +1022,6 @@ impl Game {
         self.run_bump();
     }
 
-    /// After the pay (and any level-up) screen: the victory screen, or the draft.
     fn run_continue(&mut self) {
         let Some(mut run) = self.systems.run.take() else { return };
         let pool = self.run_pool(&run);
@@ -1147,7 +1052,6 @@ impl Game {
             self.car.damage.repair();
             self.car.damage.engine_temp = 0.0;
         } else {
-            // Refitting the car mends it, but only Repair should.
             let lost = self.car.damage.max_hp - self.car.damage.hp;
             self.profile.owned = fitting::with_part(&self.profile.owned, key, 1 + held);
             fitting::apply(self);
@@ -1168,8 +1072,6 @@ impl Game {
         self.run_bump();
     }
 
-    /// Drives the failed stage again from its start, on a free retry: the same route, ghost and coins, the car's damage all mended.
-    /// Where the car waits: `run_start_behind_ghost_cars` of its own lengths behind the ghost's start, so the race reads at the green light.
     fn behind_ghost(&self, ghost: [f32; 2], dir: [f32; 2]) -> [f32; 2] {
         let back = self.config.f64("run_start_behind_ghost_cars") as f32 * self.half_length * 2.0 / dir[0].hypot(dir[1]).max(1e-6);
         [ghost[0] - dir[0] * back, ghost[1] - dir[1] * back]
@@ -1188,7 +1090,6 @@ impl Game {
             self.place_car_facing([start[0] as f64, start[1] as f64], dir);
         }
         self.respawn_mend();
-        // The replay shows the attempt that cleared the stage, not the one that failed.
         self.systems.tape = Default::default();
         self.systems.stunt_base = self.systems.stunts.earned;
         self.systems.run = Some(run);
@@ -1196,7 +1097,6 @@ impl Game {
         self.run_bump();
     }
 
-    /// Turns down the retry: the run is over.
     fn run_give_up(&mut self) {
         let Some(run) = self.systems.run.take() else { return };
         self.run_finish_stats(&run, false);
@@ -1205,7 +1105,6 @@ impl Game {
         self.run_bump();
     }
 
-    /// The pause menu's Quit run: the run is lost, the money earned stays.
     pub fn run_quit(&mut self) {
         self.lobby_quit();
         let Some(mut run) = self.systems.run.take() else { return };
@@ -1216,13 +1115,11 @@ impl Game {
         self.run_bump();
     }
 
-    /// What the HUD shows during a stage: the delta against the target pace, the metres left and the cut penalty line once there is one; `None` outside driving.
     pub fn run_hud(&self) -> Option<(String, bool, f64, Option<String>)> {
         let r = self.systems.run.as_ref()?;
         (r.phase == Phase::Driving).then(|| (delta_text(r.delta_s()), r.delta_s() <= 0.0, r.left_m(), (r.penalty_s > 0.0).then(|| penalty_text(r.penalty_s))))
     }
 
-    /// Dev mode's F: puts the car on the finish line of the stage being driven, which the next tick clears.
     pub fn dev_finish_stage(&mut self) {
         let Some(run) = self.systems.run.as_mut().filter(|r| r.phase == Phase::Driving) else { return };
         let Some(line) = run.stage.as_ref().map(|s| s.line.clone()) else { return };
@@ -1232,7 +1129,6 @@ impl Game {
         self.place_car_facing([b[0] as f64, b[1] as f64], [b[0] - a[0], b[1] - a[1]]);
     }
 
-    /// During a stage a reset goes back to the last checkpoint, facing along the route; false outside one.
     pub(crate) fn run_reset_to_checkpoint(&mut self) -> bool {
         let Some(run) = self.systems.run.as_mut().filter(|r| r.phase == Phase::Driving) else { return false };
         let i = run.back_to_checkpoint();
@@ -1244,19 +1140,16 @@ impl Game {
         true
     }
 
-    /// The countdown's remaining whole seconds while it runs.
     pub fn run_countdown(&self) -> Option<i64> {
         let r = self.systems.run.as_ref()?;
         (r.phase == Phase::Countdown).then(|| r.countdown_s.ceil() as i64)
     }
 }
 
-/// The finish screen's line: how far ahead of the ghost the car crossed the line (`margin_s` > 0) or behind it.
 pub fn finish_line(margin_s: f64) -> String {
     if margin_s >= 0.0 { format!("Beat the ghost by {margin_s:.2} s") } else { format!("{:.2} s behind the ghost", -margin_s) }
 }
 
-/// An opponent's pay line: "£2,000 a stage", or the first and last stage's pay when they differ.
 pub fn stage_pay_text(p: &Params, mult: f64) -> String {
     let (first, last) = (p.stage_pay(mult, 0), p.stage_pay(mult, p.stages.saturating_sub(1)));
     if first == last { format!("{} a stage", money(first)) } else { format!("{} to {} a stage", money(first), money(last)) }

@@ -27,11 +27,6 @@ fn terrain() -> Terrain {
     Terrain::new(bake(), &json!({}), Settings::default(), Tuning::default())
 }
 
-fn dummy(n: usize) -> Arrays {
-    let count = n * n + perimeter(n).len();
-    Arrays { verts: vec![[0.0; 3]; count], colors: vec![[1.0; 4]; count], uvs: vec![[0.0; 2]; count], uv2s: vec![[0.0; 2]; count] }
-}
-
 #[test]
 fn a_stitched_edge_follows_the_mid_line_and_other_edges_are_untouched() {
     let t = terrain();

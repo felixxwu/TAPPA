@@ -10,20 +10,16 @@ pub enum Mode {
     Cockpit = 2,
 }
 
-/// Cycle order; the first entry is the default for a fresh profile.
 pub const ORDER: [Mode; 3] = [Mode::Chase, Mode::Bonnet, Mode::Cockpit];
 
-/// The `Save` setting key the chosen mode is stored under (the mode's integer).
 pub const SETTING_KEY: &str = "camera_mode";
 
-/// Settings-page rows, in cycle order.
 pub const MODES: [(Mode, &str, &str); 3] = [
     (Mode::Chase, "Chase", "Third-person camera that follows behind the car."),
     (Mode::Bonnet, "Bonnet", "Hood-mounted view looking straight ahead."),
     (Mode::Cockpit, "Cockpit", "From the driver's seat, with dash and steering wheel."),
 ];
 
-/// A camera's pose and field of view for the renderer.
 #[derive(Clone, Copy, Debug)]
 pub struct View {
     pub transform: Transform3D,
@@ -45,7 +41,6 @@ fn vec3(c: &Config, name: &str) -> Vec3 {
     Vec3::new(n(0), n(1), n(2))
 }
 
-/// A car's own `bonnet_cam_offset` (car-local metres) from its catalogue row; zero when it has none.
 pub fn per_car_offset(row: Option<&config::Value>) -> Vec3 {
     let Some(l) = row.and_then(|r| r.get("bonnet_cam_offset")).and_then(|v| v.as_list()) else { return Vec3::ZERO };
     let n = |i: usize| l.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
@@ -53,7 +48,6 @@ pub fn per_car_offset(row: Option<&config::Value>) -> Vec3 {
 }
 
 impl CameraManager {
-    /// `saved` is the profile's `camera_mode`, or `None` when unset; an unknown value falls back to the default.
     pub fn new(cfg: &Config, saved: Option<i64>) -> CameraManager {
         let mut m = CameraManager { index: 0, bonnet_offset: Vec3::ZERO, bonnet_fov: 0.0, cockpit_offset: Vec3::ZERO, cockpit_fov: 0.0 };
         m.refresh_bonnet(cfg);
@@ -69,13 +63,11 @@ impl CameraManager {
         self.index
     }
 
-    /// Advance to the next mode, wrapping. The caller persists `mode() as i64` under `SETTING_KEY`.
     pub fn cycle(&mut self) -> Mode {
         self.index = (self.index + 1) % ORDER.len();
         self.mode()
     }
 
-    /// Jump to `mode` (the settings page). An integer that is not a mode changes nothing and returns `false`.
     pub fn set_mode(&mut self, mode: i64) -> bool {
         match ORDER.iter().position(|m| *m as i64 == mode) {
             Some(i) => {
@@ -86,12 +78,10 @@ impl CameraManager {
         }
     }
 
-    /// Hand control back to the player's chosen mode after another system borrowed the view; re-reads the saved choice.
     pub fn activate_current(&mut self, saved: Option<i64>) {
         self.index = saved.and_then(|s| ORDER.iter().position(|m| *m as i64 == s)).unwrap_or(0);
     }
 
-    /// Re-read the bonnet offset and fov from the config.
     pub fn refresh_bonnet(&mut self, cfg: &Config) {
         self.bonnet_offset = vec3(cfg, "bonnet_offset");
         self.bonnet_fov = cfg.f64("bonnet_fov") as f32;
@@ -99,12 +89,10 @@ impl CameraManager {
         self.cockpit_fov = cfg.f64("cockpit_fov") as f32;
     }
 
-    /// The cockpit camera: the driver's eye at the same place in every car (`cockpit_offset`, car-local).
     pub fn cockpit_view(&self, car: &Transform3D) -> View {
         View { transform: *car * Transform3D::new(gdcompat::Basis::IDENTITY, self.cockpit_offset), fov: self.cockpit_fov }
     }
 
-    /// The bonnet camera: the car's transform times the shared offset plus the car's own `bonnet_cam_offset` (car-local).
     pub fn bonnet_view(&self, car: &Transform3D, per_car_offset: Vec3) -> View {
         let local = Transform3D::new(gdcompat::Basis::IDENTITY, self.bonnet_offset + per_car_offset);
         View { transform: *car * local, fov: self.bonnet_fov }

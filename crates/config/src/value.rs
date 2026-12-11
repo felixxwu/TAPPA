@@ -49,7 +49,6 @@ impl Value {
         }
     }
 
-    /// The entry of a `Map` under `key`.
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self {
             Value::Map(m) => m.iter().find(|(k, _)| k == key).map(|(_, v)| v),
@@ -80,7 +79,6 @@ impl Value {
     }
 }
 
-/// What `#[derive(Tunables)]` needs from a field's type.
 pub trait Tunable: Sized {
     fn to_value(&self) -> Value;
     fn from_value(v: &Value) -> Option<Self>;

@@ -11,7 +11,6 @@ pub struct AtlasInfo {
     pub format: String,
 }
 
-/// One glyph row: codepoint, advance x/y, offset x/y, size x/y, uv x/y/w/h (atlas pixels), texture index.
 pub type Glyph = [f64; 12];
 
 #[derive(Debug)]
@@ -57,7 +56,6 @@ impl Font {
         self.sections.iter().find(|(n, _)| *n == want).map(|(_, b)| b.as_slice())
     }
 
-    /// Glyphs U+0020..=U+00FF whose 36 px bitmap or advance isn't exactly the 18 px one scaled 2x (nearest neighbour). Empty means one 18 px atlas can serve both sizes.
     pub fn scale_check(&self) -> Vec<String> {
         let (Some(small), Some(big)) = (self.sizes.get(&18), self.sizes.get(&36)) else {
             return vec!["font has no 18 and 36 px sizes".to_string()];
@@ -113,7 +111,6 @@ impl Font {
         (n > 0).then(|| format!("{n} of {} pixels differ", bw * bh))
     }
 
-    /// NeutralAssets.font's lines: every section, plus glyph rows, ascent and descent per size.
     pub fn manifest(&self, file: &str) -> Vec<String> {
         let mut out = section_lines(file, &self.sections);
         for (size, d) in &self.sizes {

@@ -24,5 +24,7 @@ Flat-ground check: parity test `braking_on_flat_ground_dives_the_nose_and_lifts_
 
 ## Per-car numbers (December 2026)
 
+A car with no value for a geometry key gets 0 (neutral), not the previous car's number (`config::Catalogue::apply_car`, `GEOMETRY_KEYS`).
+
 Each car in `config/catalogue/cars.json` now has its own values for all of caster, kingpin, scrub, mechanical trail, static camber, camber gain, caster gain, static toe and bump steer (front), and static camber, camber gain, static toe, bump steer (rear), picked from the real-world layout the car imitates (double wishbone roadster/viper/xjs, MacPherson FWD hatches, live-axle muscle cars and trucks with 0 rear camber gain, rear-engine 911 with more rear toe-in and camber). They are plausible values, not measured ones. Quadratic terms (`*_per_m2`) are still 0.
 The tyre coefficients in `config/game.toml` are on at modest values: `tire_camber_grip_loss = 2.0`, `tire_camber_thrust = 0.15`, `tire_pneumatic_trail_m = 0.035`. These do change handling slightly (outside tyres lean about 3-4 degrees in a corner); the pneumatic trail only affects the rack torque readout.

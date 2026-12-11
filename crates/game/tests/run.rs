@@ -40,7 +40,6 @@ fn first_car(g: &Game) -> String {
     g.catalogue_ids()[0].clone()
 }
 
-/// A new player: only the starter car, no XP.
 fn new_player(g: &mut Game) -> String {
     let starter = g.authored.get("level_car_id").and_then(config::Value::as_str).unwrap().to_string();
     g.profile.cars = vec![json!(starter)];
@@ -384,7 +383,6 @@ fn clearing_a_stage_gives_its_pay_as_xp() {
     for _ in 0..3 {
         g.tick(&TickInput::default());
     }
-    // The finish screen comes first, then the stage's replay.
     assert_eq!(g.systems.run_screen, Screen::Finish);
     g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Replay);
@@ -393,7 +391,6 @@ fn clearing_a_stage_gives_its_pay_as_xp() {
     let pay = g.systems.run.as_ref().unwrap().pay.total();
     assert!(pay > 0);
     assert_eq!(g.run_xp(), pay);
-    // One XP a level here, so every pound is a level.
     assert_eq!(g.run_level().level, 1 + pay);
     let r = g.run_page().and_then(|p| p.results).unwrap();
     let xp = r.xp.unwrap();
@@ -658,16 +655,13 @@ fn a_drivetrain_conversion_costs_weight_and_leaves_power_and_brakes() {
     }
 }
 
-/// Drives `ticks` of a stage on full throttle, returning the car's position and engine speed on each tick.
 fn drive_stage(g: &mut Game, ticks: usize) -> Vec<(gdcompat::Vec3, f64)> {
     let throttle = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
     drive_stage_with(g, ticks, &throttle, false)
 }
 
-/// The same, on `input` every tick and with a racing wheel steering directly or not.
 fn drive_stage_with(g: &mut Game, ticks: usize, input: &TickInput, wheel: bool) -> Vec<(gdcompat::Vec3, f64)> {
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
-    // Settled on its wheels first, as on a start line.
     for _ in 0..120 {
         g.tick(&TickInput::default());
     }
@@ -693,7 +687,6 @@ fn the_replay_drives_the_stage_again_on_a_loop_and_puts_the_car_back_after() {
     assert!((driven[119].0 - driven[0].0).length() > 5.0, "the car went somewhere");
     assert!(g.start_stage_replay());
     assert!(g.view().is_some(), "the director camera is the view");
-    // Twice round: the replay follows the drive tick for tick, engine included, and starts again at the end.
     for lap in 0..2 {
         for (i, (at, rpm)) in driven.iter().enumerate() {
             g.tick(&TickInput::default());
@@ -710,13 +703,10 @@ fn the_replay_drives_the_stage_again_on_a_loop_and_puts_the_car_back_after() {
 #[test]
 fn a_replay_of_a_wheel_drive_steers_directly_like_the_drive_did() {
     let Some(mut g) = game() else { return };
-    // Throttle with the wheel held a quarter turn left: direct steering holds that angle, the assists would not.
     let input = TickInput::pack(&[1.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
     let driven = drive_stage_with(&mut g, 150, &input, true);
     assert!(g.start_stage_replay());
-    // The replay is run by the keyboard-and-assist path, which must not matter: the recording knows a wheel was steering.
     g.wheel_driving = false;
-    // The pose is fed in from the tape each tick, so the steering angle is what shows whether the car steered the same way.
     let held = 0.25 * g.car.tuning.steer_limit;
     for i in 0..driven.len() {
         g.tick(&TickInput::default());
@@ -790,13 +780,11 @@ fn past_the_line_the_car_brakes_to_a_stop_under_the_margin_and_continue_starts_t
     assert!(page.replay, "the game plays on behind it");
     assert_eq!(page.header, vec![game::world_systems::run::game::finish_line(1.5)]);
     assert_eq!(keys(&g), vec!["continue".to_string()]);
-    // Full throttle from the player is ignored: the car stops on the brakes and handbrake.
     let throttle = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
     for _ in 0..600 {
         g.tick(&throttle);
     }
     assert!(g.car.vehicle.linear_velocity.length() < 0.5, "stopped: {}", g.car.vehicle.linear_velocity.length());
-    // Nothing past the line damages the car.
     let hp = g.car.damage.hp;
     let _ = g.world.world.set_body_state(g.car.id, [0.0, 3.0, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0, -25.0, 0.0], [0.0; 3]);
     for _ in 0..60 {

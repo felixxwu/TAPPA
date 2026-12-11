@@ -1,5 +1,4 @@
 //! Procedural Welsh-valley buildings as single low-poly meshes, plus the one painted atlas every building, shop and start line samples.
-//! A port of the old `tools/buildings.js`: the same seed gives the same model and the atlas has the same pixels.
 
 use crate::{Mesh, Rng};
 
@@ -11,7 +10,6 @@ pub const STRIP_PX: usize = (STRIP_M * PPM) as usize;
 pub const ATLAS_H: usize = STRIPS.len() * STRIP_PX;
 pub const TYPES: [&str; 6] = ["Stone cottage", "Rendered cottage", "Stone terrace", "Timber hut", "Stone garage", "Dutch barn"];
 
-/// Cut-out pieces in the "detail" strip: x, y, w, h in pixels.
 fn detail(key: &str) -> [f64; 4] {
     match key {
         "door" => [0., 0., 32., 64.],
@@ -31,20 +29,16 @@ fn strip_index(strip: &str) -> usize {
     STRIPS.iter().position(|s| *s == strip).unwrap_or_else(|| panic!("no strip {strip}"))
 }
 
-/// UV of a point `um`, `vm` metres along a strip (V counts from the bottom of the strip).
 pub fn strip_uv(strip: &str, um: f64, vm: f64) -> [f32; 2] {
     let top = (strip_index(strip) * STRIP_PX) as f64;
     [(um * PPM / ATLAS_W as f64) as f32, (1.0 - (top + STRIP_PX as f64 - vm.min(STRIP_M) * PPM) / ATLAS_H as f64) as f32]
 }
 
-/// UV of the centre of a detail cell (`"white"` is a plain white cell for untextured parts).
 pub fn detail_uv(key: &str) -> [f32; 2] {
     let [x, y, w, h] = detail(key);
     let top = (strip_index("detail") * STRIP_PX) as f64;
     [((x + w / 2.0) / ATLAS_W as f64) as f32, (1.0 - (top + y + h / 2.0) / ATLAS_H as f64) as f32]
 }
-
-// --- atlas painting ----------------------------------------------------------------------
 
 pub struct Atlas {
     pub width: usize,
@@ -76,7 +70,6 @@ fn shade_hex(hex: &str, k: f64) -> String {
     format!("#{:02x}{:02x}{:02x}", f(r), f(g), f(b))
 }
 
-/// A stand-in for the browser's 2D canvas with only what the atlas needs: rect fills with alpha, vertical gradients, one polygon clip.
 struct Canvas {
     px: Vec<u8>,
     alpha: f64,
@@ -128,7 +121,6 @@ impl Canvas {
         }
     }
 
-    /// Fills a rect, twice when it crosses the right edge so the strip tiles horizontally.
     fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, col: &str) {
         let p = Paint::Solid(parse_hex(col));
         self.fill(x, y, w, h, &p);
@@ -162,7 +154,6 @@ fn gradient_at(stops: &[(f64, [f64; 3])], y0: f64, y1: f64, y: f64) -> [f64; 3] 
     stops[stops.len() - 1].1
 }
 
-/// Paints the whole atlas: a stack of horizontal strips, each 16 m wide (wraps in U) and 8 m tall (V never wraps).
 pub fn paint_atlas() -> Atlas {
     let mut g = Canvas { px: vec![0; ATLAS_W * ATLAS_H * 4], alpha: 1.0, clip: None, path: vec![], r: Rng::new(7) };
     let top = |s: &str| (strip_index(s) * STRIP_PX) as f64;
@@ -317,7 +308,6 @@ pub fn paint_atlas() -> Atlas {
     let (x, y, w, h) = cell("white");
     g.rect(x, y, w, h, "#ffffff");
 
-    // Chain-link mesh for shop fences: wires on a transparent strip, an 8 px diamond repeat so it tiles along and up.
     let y0 = top("chain");
     g.clear(y0 as usize);
     for x in (0..ATLAS_W).step_by(8) {
@@ -329,7 +319,6 @@ pub fn paint_atlas() -> Atlas {
         }
     }
 
-    // Crop textures: light and nearly neutral, since a crop's colour comes from the vertex tint; each has its own repeating marks.
     for (name, base) in [("soil", "#d9d0c6"), ("wheat", "#ece3c4"), ("maize", "#e4ecd6"), ("potatoes", "#e2e8d4"), ("cabbages", "#e8efe0"), ("sunflowers", "#eaecd2"), ("rape", "#f4efc8")] {
         let y0 = top(name);
         g.rect(0.0, y0, aw, sp, base);
@@ -370,7 +359,6 @@ pub fn paint_atlas() -> Atlas {
         g.alpha = 1.0;
     }
 
-    // Sown soil for seeded crop plots, in the free space below the detail cut-outs: a drill of pale seeds every 0.5 m.
     let (y0, free) = (top("detail") + 80.0, sp - 80.0);
     g.rect(0.0, y0, aw, free, "#d9d0c6");
     for _ in 0..500 {
@@ -386,7 +374,6 @@ pub fn paint_atlas() -> Atlas {
         }
     }
 
-    // Fine per-pixel grain so flat colours don't read as plastic.
     for i in (0..g.px.len()).step_by(4) {
         if g.px[i + 3] == 0 {
             continue;
@@ -398,8 +385,6 @@ pub fn paint_atlas() -> Atlas {
     }
     Atlas { width: ATLAS_W, height: ATLAS_H, rgba: g.px }
 }
-
-// --- mesh building -----------------------------------------------------------------------
 
 #[derive(Clone, Copy)]
 pub(crate) struct V3(pub f64, pub f64, pub f64);
@@ -436,19 +421,16 @@ pub(crate) const X: V3 = V3(1.0, 0.0, 0.0);
 pub(crate) const Y: V3 = V3(0.0, 1.0, 0.0);
 pub(crate) const Z: V3 = V3(0.0, 0.0, 1.0);
 
-/// Collects flat-shaded triangles. Faces are UV-mapped by projecting onto their own (a, b) axes in metres.
 #[derive(Default)]
 pub(crate) struct Builder {
     p: Vec<f64>,
     n: Vec<f64>,
     uv: Vec<f64>,
     c: Vec<f64>,
-    /// Colour multiplied into the faces added next; `None` is white.
     pub tint: Option<[f64; 3]>,
 }
 
 impl Builder {
-    /// `pts`: convex polygon, counter-clockwise seen from the front; `a` is the surface's right, `b` its up.
     pub(crate) fn poly(&mut self, pts: &[V3], a: V3, b: V3, strip: &str) {
         let n = a.cross(b).norm();
         let s = strip_index(strip) as f64;
@@ -467,7 +449,6 @@ impl Builder {
         self.poly(&[o, ow, ow.plus(b, h), o.plus(b, h)], a, b, strip);
     }
 
-    /// A cut-out from the detail strip (door, window...) laid 2 cm proud of a wall.
     pub(crate) fn decal(&mut self, o: V3, a: V3, b: V3, key: &str, w: Option<f64>, h: Option<f64>) {
         let [x, y, pw, ph] = detail(key);
         let n = a.cross(b).norm();
@@ -503,7 +484,6 @@ impl Builder {
         }
     }
 
-    /// One upward-facing triangle on the plain white atlas cell, so its vertex-colour tint is all that shows.
     pub(crate) fn flat(&mut self, a: V3, b: V3, c: V3) {
         let up = b.plus(a, -1.0).cross(c.plus(a, -1.0)).1 > 0.0;
         let (b, c) = if up { (b, c) } else { (c, b) };
@@ -511,7 +491,6 @@ impl Builder {
         self.fan(&[a, b, c], &[[u as f64, v as f64]; 3], Y);
     }
 
-    /// Adds another builder's faces turned by `yaw` about Y and moved to (x, y, z).
     pub(crate) fn append(&mut self, o: Builder, x: f64, y: f64, z: f64, yaw: f64) {
         let (s, c) = yaw.sin_cos();
         for (p, n) in o.p.chunks(3).zip(o.n.chunks(3)) {
@@ -522,7 +501,6 @@ impl Builder {
         self.c.extend(o.c);
     }
 
-    /// Bakes sun shading into vertex colours, for unlit materials.
     pub(crate) fn finish(self) -> Mesh {
         let sun = V3(0.4, 0.8, 0.45).norm();
         let mut col = Vec::with_capacity(self.n.len());
@@ -546,7 +524,6 @@ pub(crate) struct Gable<'a> {
     pub gable: &'a str,
 }
 
-/// A gabled box: ridge along X, footprint W x D centred on (ox, 0, 0), walls H high, ridge `rise` above the eaves.
 pub(crate) fn gabled(m: &mut Builder, g: Gable) {
     let Gable { ox, w, d, h, rise, over, wall, gable } = g;
     let (hw, hd) = (w / 2.0, d / 2.0);
@@ -557,7 +534,6 @@ pub(crate) fn gabled(m: &mut Builder, g: Gable) {
     gabled_roof(m, ox, w, d, h, rise, over);
 }
 
-/// The two roof slopes (and their fascia boards) of a gabled box, without walls.
 pub(crate) fn gabled_roof(m: &mut Builder, ox: f64, w: f64, d: f64, h: f64, rise: f64, over: f64) {
     let (hw, hd) = (w / 2.0, d / 2.0);
     let slope = rise.hypot(hd);
@@ -576,13 +552,11 @@ pub(crate) fn chimney(m: &mut Builder, x: f64, h: f64, rise: f64, z: f64, strip:
     m.boxed(V3(x, h + rise + 1.0, z), 0.16, 0.35, 0.16, "rust", "rust");
 }
 
-/// Puts a door/window centred at x on the front wall (z = +D/2).
 pub(crate) fn front(m: &mut Builder, d: f64, x: f64, y: f64, key: &str, w: Option<f64>, h: Option<f64>) {
     let wid = w.unwrap_or(detail(key)[2] / PPM);
     m.decal(V3(x - wid / 2.0, y, d / 2.0), X, Y, key, w, h);
 }
 
-/// Optional footprint from the map: `l` length along the ridge, `w` depth, `h` eaves-ish height, all metres.
 #[derive(Clone, Copy, Default)]
 pub struct Size {
     pub l: Option<f64>,
@@ -590,7 +564,6 @@ pub struct Size {
     pub h: Option<f64>,
 }
 
-/// Builds one building of a named type, ridge along X, centred on the origin at ground level. `None` for an unknown type.
 pub fn build(kind: &str, seed: u32, size: Size) -> Option<Mesh> {
     if crate::farms::footprint(kind).is_some() {
         return crate::farms::build_building(kind, seed, 0);

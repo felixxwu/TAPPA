@@ -2,9 +2,6 @@
 
 use bytemuck::{Pod, Zeroable};
 
-/// One drawn thing: a 3x4 row-major transform (as Godot's 12 floats) plus per-instance data.
-/// `mesh_id`: low 24 bits are the batch of the finest level of detail, high 8 bits the number of coarser batches that follow it;
-/// with `lod_range > 0` the instance steps to the next batch every `lod_range` metres. `draw_distance <= 0` means unused.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct Instance {
@@ -21,26 +18,22 @@ impl Instance {
     }
 }
 
-/// `planes` point inward (keep when `dot(n, c) + w >= -radius`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct Camera {
     pub planes: [[f32; 4]; 6],
     pub pos_radius: [f32; 4],
     pub view_proj: [[f32; 4]; 4],
-    /// x: visible-list capacity per batch, y: batch count.
     pub info: [u32; 4],
 }
 
 impl Camera {
-    /// Pixels a one-metre object covers at one metre, in a 720 px tall frame.
     pub fn px_per_m(&self) -> f32 {
         let m = &self.view_proj;
         360.0 * (m[0][1] * m[0][1] + m[1][1] * m[1][1] + m[2][1] * m[2][1]).sqrt()
     }
 }
 
-/// The batch `r` draws into, or `None` when it is unused or culled: the single source of the test in `shaders/cull.wgsl`.
 pub fn batch_of(r: &Instance, camera: &Camera) -> Option<u32> {
     if r.draw_distance <= 0.0 {
         return None;
@@ -74,7 +67,6 @@ pub fn batch_of(r: &Instance, camera: &Camera) -> Option<u32> {
     Some(b)
 }
 
-/// Visible instance count per batch (a batch is a `mesh_id`).
 pub fn cull_cpu(records: &[Instance], camera: &Camera) -> Vec<u32> {
     let mut counts = vec![0u32; camera.info[1] as usize];
     for b in records.iter().filter_map(|r| batch_of(r, camera)) {

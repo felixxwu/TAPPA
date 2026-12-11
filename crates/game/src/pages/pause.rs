@@ -3,14 +3,12 @@
 use super::common::{list_page, Entry, ListSpec, Page};
 use ui::{NodeId, Tree};
 
-/// Host rows beside the built-in ones.
 #[derive(Clone, Debug, Default)]
 pub struct PauseModel {
     pub extras: Vec<String>,
 }
 
 impl PauseModel {
-    /// The pause menu during a rally run: Quit run beside the usual rows.
     pub fn run() -> PauseModel {
         PauseModel { extras: vec!["Quit run".into()] }
     }
@@ -34,7 +32,6 @@ pub fn default_build(tree: &mut Tree) -> NodeId {
     build(tree, &PauseModel::run(), "Resume").root
 }
 
-/// What the host must do after a press.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PauseEffect {
     None,
@@ -58,22 +55,18 @@ pub struct Pause {
     pub armed: bool,
     pub open: bool,
     pub in_settings: bool,
-    /// The card to put the cursor on when the menu is shown again.
     pub return_card: String,
 }
 
 impl Pause {
-    /// Armed only once the world has loaded; disarming never closes an open menu.
     pub fn set_armed(&mut self, on: bool) {
         self.armed = on;
     }
 
-    /// The pause button is offered only while the menu is armed and closed.
     pub fn button_visible(&self) -> bool {
         self.armed && !self.open
     }
 
-    /// Esc/Start toggle the menu; Back steps out of settings, else resumes. `modal_up` is a popup or the cloud cover.
     pub fn input(&mut self, i: PauseInput, modal_up: bool) -> PauseEffect {
         if !self.armed || modal_up {
             return PauseEffect::None;
@@ -110,7 +103,6 @@ impl Pause {
         PauseEffect::LeaveSettings
     }
 
-    /// A card was activated.
     pub fn pick(&mut self, key: &str) -> PauseEffect {
         match key {
             "Resume" => self.resume(),
@@ -137,7 +129,6 @@ impl Pause {
         }
     }
 
-    /// The host's page (map, garage, photo mode) closed: show the menu again on the card that opened it.
     pub fn returned(&mut self) {
         self.armed = true;
         self.open = true;

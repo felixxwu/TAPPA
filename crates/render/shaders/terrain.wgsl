@@ -26,7 +26,6 @@ struct Batch {
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
 //#endif
 @group(1) @binding(0) var<uniform> batch: Batch;
-// Numbers laid out by params.rs: P[0] frame and snow, P[1] cover fade, P[3].w clock, P[6] world light, P[7] and P[8] fog.
 @group(2) @binding(0) var<uniform> P: array<vec4<f32>, 37>;
 
 fn lamps(world: vec3<f32>) -> vec3<f32> {
@@ -38,7 +37,6 @@ fn fog_amount(world: vec3<f32>) -> f32 {
     return pow(clamp(distance(world, camera.pos_radius.xyz) / P[7].w, 0.0, 1.0), P[8].x) * P[8].y;
 }
 
-// Godot's 3D viewport shows its numbers as they are, with no sRGB decode or encode, so the ground is shaded in display space too.
 fn finish(c: vec3<f32>, fog: f32) -> vec4<f32> {
     return vec4<f32>(clamp(mix(c, P[7].xyz, fog), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
@@ -53,7 +51,6 @@ fn place(inst: Instance, p: vec3<f32>) -> vec3<f32> {
 //#else
 @group(0) @binding(3) var terrain_t: texture_2d<f32>;
 
-// Where the chunk slots sit in the texture: gl.rs `TERRAIN_TEX_W` texels per row.
 fn terrain_at(i: u32) -> vec4<f32> {
     return textureLoad(terrain_t, vec2<i32>(i32(i & 2047u), i32(i >> 11u)), 0);
 }
@@ -84,7 +81,6 @@ struct Out {
     @location(4) fog: f32,
 }
 
-// A chunk's vertices sit in its slot of the level's buffer: three vec4 each (position and snow, colour, lift and tarmac weight).
 //#if storage
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
@@ -216,7 +212,6 @@ fn grass_at(uv: vec2<f32>) -> vec3<f32> {
     return mix(vec3<f32>(dot(c, vec3<f32>(0.299, 0.587, 0.114))), c, GRASS_SATURATION);
 }
 
-// The ground AO map (level/src/ao.rs, same texel grid as the road frame) blended between the four texels round u, edges clamped.
 fn ao_at(u: vec2<f32>, hi: vec2<i32>) -> f32 {
     let f = fract(u);
     let c = vec2<i32>(floor(u));
@@ -227,7 +222,6 @@ fn ao_at(u: vec2<f32>, hi: vec2<i32>) -> f32 {
     return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
 }
 
-// Each tree's patch sits in one texel (offset in G, radius in B); the 3x3 texels round the pixel are checked.
 fn tree_ao(world: vec2<f32>, u: vec2<f32>, frame_n: i32, cell_m: f32) -> f32 {
     let tc = vec2<i32>(floor(u + 0.5));
     var ao = 1.0;
@@ -248,7 +242,6 @@ fn tree_ao(world: vec2<f32>, u: vec2<f32>, frame_n: i32, cell_m: f32) -> f32 {
     return ao;
 }
 
-// The road frame (across, half-width, along, junction and tarmac weights) is read as four nearest texels blended by hand.
 @fragment
 fn fs(in: Out) -> @location(0) vec4<f32> {
     let world = in.world;

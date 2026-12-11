@@ -26,7 +26,6 @@ struct Batch {
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
 //#endif
 @group(1) @binding(0) var<uniform> batch: Batch;
-// Numbers laid out by params.rs: P[0] frame and snow, P[1] cover fade, P[3].w clock, P[6] world light, P[7] and P[8] fog.
 @group(2) @binding(0) var<uniform> P: array<vec4<f32>, 37>;
 
 fn lamps(world: vec3<f32>) -> vec3<f32> {

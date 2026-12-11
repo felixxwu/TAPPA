@@ -4,7 +4,6 @@ use crate::layout::{Kind, NodeId, Rect, Tree};
 use crate::text::FontMetrics;
 use crate::theme::{self, BoxStyle, Color};
 
-/// One screen rectangle: `rect` is x, y, w, h in logical pixels; `uv` is x, y, w, h in glyph-atlas texels, or `uv[0] < 0 (solid; <= -2 draws the image, `uv[1]` texels per pixel; <= -3 the portrait; <= -4 a cell of the car preview strip, whose x offset in texels is `uv[1]`)` for a solid fill.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Quad {
@@ -13,15 +12,12 @@ pub struct Quad {
     pub color: Color,
 }
 
-/// Side in pixels of one car picture in the preview strip, and how many fit in it.
 pub const PREVIEW_PX: f32 = 240.0;
 pub const PREVIEW_CELLS: usize = 16;
 
 pub struct DrawList {
     pub quads: Vec<Quad>,
-    /// The cars `Kind::CarPreview` nodes asked for this frame, in paint order; each one's index is its cell in the strip.
     pub preview_cells: Vec<String>,
-    /// The cars whose picture is already in the strip; the host sets it before painting. Others show the `car` icon.
     pub preview_ready: Vec<String>,
     clip: Vec<Rect>,
     alpha: f32,
@@ -38,22 +34,18 @@ impl DrawList {
         self.push(r, [-1.0, 0.0, 0.0, 0.0], color);
     }
 
-    /// The picture given to `UiPass::set_image`, one texel per pixel from its top-left corner at `r`.
     pub fn image(&mut self, r: Rect) {
         self.image_scaled(r, 1.0);
     }
 
-    /// The same picture with `scale` texels per pixel.
     pub fn image_scaled(&mut self, r: Rect, scale: f32) {
         self.image_view(r, scale, [0.0, 0.0]);
     }
 
-    /// Part of the picture: `scale` texels per pixel, starting at texel `from` at `r`'s top-left (texels past the edge repeat it).
     pub fn image_view(&mut self, r: Rect, scale: f32, from: [f32; 2]) {
         self.push(r, [-2.0, scale, from[0], from[1]], [1.0; 4]);
     }
 
-    /// Car `id`'s spinning picture, `k` times its size (nearest pixel), centred on `c`; nothing while it isn't ready.
     pub fn car_preview_big(&mut self, id: &str, c: [f32; 2], k: f32, color: Color) {
         let cell = self.preview_cells.iter().position(|x| x == id).or_else(|| {
             (self.preview_cells.len() < PREVIEW_CELLS).then(|| {
@@ -67,7 +59,6 @@ impl DrawList {
         }
     }
 
-    /// Car `id`'s spinning picture centred in `r`, or the `car` icon while it is not ready or the strip is full.
     fn car_preview(&mut self, font: &FontMetrics, id: &str, r: Rect, color: Color) {
         let before = self.quads.len();
         self.car_preview_big(id, [r.x + r.w / 2.0, r.y + r.h / 2.0], 1.0, [1.0; 4]);
@@ -84,7 +75,6 @@ impl DrawList {
         }
     }
 
-    /// A filled circle as one-pixel rows (no anti-aliasing).
     pub fn disc(&mut self, c: [f32; 2], r: f32, color: Color) {
         let mut y = (c[1] - r).floor();
         while y < c[1] + r {
@@ -98,7 +88,6 @@ impl DrawList {
         }
     }
 
-    /// A filled triangle as one-pixel rows (no anti-aliasing).
     pub fn triangle(&mut self, p: [[f32; 2]; 3], color: Color) {
         let (top, bottom) = p.iter().fold((f32::MAX, f32::MIN), |(lo, hi), q| (lo.min(q[1]), hi.max(q[1])));
         let mut y = top.floor();
@@ -138,7 +127,6 @@ impl DrawList {
         self.quads.push(Quad { rect: [k.x, k.y, k.w, k.h], uv, color });
     }
 
-    /// Glyphs are placed on whole logical pixels, which are whole device pixels when the frame is drawn at an integer scale.
     pub fn text(&mut self, font: &FontMetrics, s: &str, x: f32, y: f32, mult: u32, color: Color) {
         let (x, y) = (x.round(), y.round());
         let base = y + font.ascent(mult);
@@ -152,7 +140,6 @@ impl DrawList {
         }
     }
 
-    /// Text with the hard drop shadow behind it.
     pub fn shadowed_text(&mut self, font: &FontMetrics, s: &str, x: f32, y: f32, mult: u32, color: Color) {
         let o = theme::SHADOW_OFFSET as f32;
         let mut shadow = theme::SHADOW;
@@ -164,7 +151,6 @@ impl DrawList {
     pub fn style_box(&mut self, r: Rect, b: &BoxStyle) {
         if b.casts_shadow() {
             let o = theme::shadow_offset();
-            // Only the L that pokes out from under the box, so a see-through box never shows a second layer of shadow behind itself.
             self.solid(Rect::new(r.right(), r.y + o, o, r.h), theme::CARD_SHADOW_COLOR);
             self.solid(Rect::new(r.x + o, r.bottom(), r.w - o, o), theme::CARD_SHADOW_COLOR);
         }
@@ -175,7 +161,6 @@ impl DrawList {
     }
 }
 
-/// Appends the quads for `root` and everything under it, in paint order.
 pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) {
     let n = tree.n(root);
     if !n.visible {

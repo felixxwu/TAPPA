@@ -265,7 +265,6 @@ fn the_xp_bar_fills_after_the_money_and_a_level_up_bursts_then_settles() {
     let (none, up) = (with(50), with(150));
     assert!(quads(&none, 10.0) > quads(&Results { xp: None, ..none.clone() }, 10.0), "the level panel shows");
     assert!(quads(&up, 10.0) > quads(&none, 10.0), "a level gained says so");
-    // Just past the crossing the rays are out; later only the words stay.
     let ups = up.xp.as_ref().unwrap().level_ups();
     assert_eq!(ups.len(), 1);
     let peak = (1..60).map(|i| quads(&up, 2.0 + i as f32 * 0.1)).max().unwrap();

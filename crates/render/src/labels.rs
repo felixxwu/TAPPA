@@ -5,12 +5,9 @@ use bytemuck::{cast_slice, Pod, Zeroable};
 use glam::Vec3;
 use ui::FontMetrics;
 
-/// Farthest a label is drawn, metres.
 pub const REACH_M: f32 = 120.0;
-/// How far the text floats off the sign so it never fights the sign's own surface for depth.
 pub const LIFT_M: f32 = 0.06;
 
-/// One piece of sign text: `pos` is its centre, `normal` the way it faces, `w` x `h` metres the room it fits in.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sign {
     pub text: String,
@@ -29,13 +26,11 @@ pub struct Vert {
     pub color: [f32; 4],
 }
 
-/// Whether the camera at `eye` should see `s`: in front of the sign's face and within reach.
 pub fn visible(s: &Sign, eye: [f32; 3]) -> bool {
     let d = Vec3::from(s.pos) - Vec3::from(eye);
     d.dot(Vec3::from(s.normal)) < 0.0 && d.length() <= REACH_M
 }
 
-/// Two triangles per glyph, laid out on the sign's plane at the 18 px font scaled to fit `w` x `h` and centred on `pos`; the sign's right-hand side is `cross(up, normal)`.
 pub fn glyph_quads(font: &FontMetrics, s: &Sign) -> Vec<Vert> {
     let n = Vec3::from(s.normal).normalize_or_zero();
     let mut right = Vec3::Y.cross(n);
@@ -67,7 +62,6 @@ pub fn glyph_quads(font: &FontMetrics, s: &Sign) -> Vec<Vert> {
     out
 }
 
-/// The signs' mesh and its one draw: built once per set of signs, and each frame only the visible signs' vertices are copied up.
 pub struct LabelPass {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
@@ -145,7 +139,6 @@ impl LabelPass {
         LabelPass { pipeline, bind_group, uniform, buffer, signs, count: 0 }
     }
 
-    /// Copies up the camera and the vertices of the signs `eye` can see.
     pub fn upload(&mut self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3]) {
         let shown: Vec<Vert> = self.signs.iter().filter(|(s, _)| visible(s, eye)).flat_map(|(_, v)| v.iter().copied()).collect();
         queue.write_buffer(&self.uniform, 0, cast_slice(view_proj));

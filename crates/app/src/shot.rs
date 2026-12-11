@@ -18,7 +18,6 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend(crc32(&[kind, data]).to_be_bytes());
 }
 
-/// `rgba` is `width * height` pixels; the alpha is dropped.
 pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     let mut raw = Vec::with_capacity((width as usize * 3 + 1) * height as usize);
     for row in rgba.chunks(width as usize * 4) {

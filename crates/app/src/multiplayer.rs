@@ -20,13 +20,11 @@ pub struct Mp {
     peers: Vec<String>,
     last_pose_s: f64,
     now_s: f64,
-    /// The car model each player ghost shows, by peer id.
     shown: BTreeMap<String, String>,
     loading: Option<(String, String, Receiver<Result<CarSource, String>>)>,
 }
 
 impl Mp {
-    /// One frame: start or leave a lobby when the menus ask, pass messages both ways, send this car's pose.
     pub fn step(&mut self, game: &mut Game, persist: &mut Persist, now_s: f64) {
         self.now_s = now_s;
         game.systems.net_now = now_s;
@@ -40,14 +38,12 @@ impl Mp {
                         _ => Net::host(auth),
                     });
                 }
-                // The guest sign-in hasn't landed yet: try again next frame.
                 None => game.systems.net_cmd = Some(cmd),
             },
             _ => {}
         }
         let Some(net) = self.net.as_mut() else { return };
         for ev in net.poll() {
-            // The menus only rebuild their page when this moves.
             if !matches!(ev, NetEvent::Message(..)) {
                 game.systems.run_rev += 1;
             }
@@ -88,7 +84,6 @@ impl Mp {
             let pose = own_pose(game, &self.me);
             game.systems.net_out.push(Out::Send { to: None, msg: Msg::Pose(pose) });
         }
-        // The game handles lobby events itself (`lobby_flow`); only sends reach here.
         for o in std::mem::take(&mut game.systems.net_out) {
             if let Out::Send { to, msg } = o {
                 self.send(to, &msg);
@@ -122,7 +117,6 @@ impl Mp {
         game.systems.remote.clear();
     }
 
-    /// Loads the model of each other player's car as their poses name it, and drops ghosts of players who left.
     pub fn sync_players(&mut self, game: &Game, world: &mut World, paths: &Paths) {
         let remote = &game.systems.remote;
         for id in world.player_ghost_ids().into_iter().filter(|id| !remote.contains_key(id)) {
@@ -171,4 +165,3 @@ fn own_pose(game: &Game, me: &str) -> Pose {
         hp: (game.car.damage.hp / game.car.damage.max_hp.max(1.0)) as f32,
     }
 }
-

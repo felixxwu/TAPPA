@@ -3,7 +3,6 @@
 use crate::{Catalogue, Config, Value};
 use serde_json::Value as Json;
 
-/// Everything the physics car is built from: the tuned config plus the body and wheel geometry worked out from the catalogue entry.
 #[derive(Clone, Debug)]
 pub struct CarSetup {
     pub id: String,
@@ -19,7 +18,6 @@ pub struct CarSetup {
 }
 
 impl CarSetup {
-    /// The JSON shape `physics::Car::spawn` reads.
     pub fn to_json(&self) -> Json {
         serde_json::json!({
             "config": self.config.to_json(),
@@ -39,7 +37,6 @@ fn num(v: &Value, key: &str) -> f64 {
     v.get(key).and_then(Value::as_f64).unwrap_or_else(|| panic!("catalogue entry has no number {key}"))
 }
 
-/// The per-axle suspension-geometry keys (`<key>_front` / `<key>_rear`); the same list `engine_sim::geometry::AXLE_KEYS` reads.
 pub const GEOMETRY_KEYS: [&str; 12] = [
     "caster_deg",
     "kingpin_deg",
@@ -56,8 +53,6 @@ pub const GEOMETRY_KEYS: [&str; 12] = [
 ];
 
 impl Catalogue {
-    /// `EngineLibrary.apply`: writes the engine's whole profile onto `cfg`. `authored` is the pristine config
-    /// (what `Config.authored_value` reads).
     pub fn apply_engine(&self, cfg: &mut Config, authored: &Config, engine: &Value) {
         let layout = engine.get("layout").and_then(Value::as_str).expect("engine has a layout");
         let firing = self.firing.get(layout).unwrap_or_else(|| panic!("no firing table {layout}")).clone();
@@ -103,7 +98,6 @@ impl Catalogue {
         }
     }
 
-    /// The config half of `Car.apply_car(index)`: overlays car `index` onto `cfg` and returns the setup.
     pub fn apply_car(&self, cfg: &mut Config, authored: &Config, index: usize) -> CarSetup {
         let spec = &self.cars[index];
         let engine_id = spec.get("engine").and_then(Value::as_str).expect("car has an engine");
@@ -128,7 +122,6 @@ impl Catalogue {
             let x = spec.get(field).and_then(Value::as_f64).unwrap_or_else(|| cfg.f64(field));
             cfg.set_num(field, x).unwrap();
         }
-        // Suspension geometry: authored per car, 0 (neutral) when absent so a swap never carries the last car's numbers.
         for key in GEOMETRY_KEYS {
             for axle in ["front", "rear"] {
                 cfg.set_num(&format!("{key}_{axle}"), or_zero(&format!("{key}_{axle}"))).unwrap();
@@ -169,7 +162,6 @@ fn vec3(spec: &Value, key: &str) -> [f64; 3] {
     [0, 1, 2].map(|i| l[i].as_f64().unwrap())
 }
 
-/// The chassis: mass, centre of mass along the wheelbase from the front weight share, and the collision hull.
 fn body(spec: &Value, cfg: &Config) -> Json {
     let [x, y, z] = vec3(spec, "body");
     let com_z = num(spec, "wheelbase") * (0.5 - cfg.f64("weight_front"));
@@ -180,8 +172,6 @@ fn body(spec: &Value, cfg: &Config) -> Json {
     })
 }
 
-/// A box with its four vertical corners cut at 45 degrees, so a glancing hit slides off instead of catching a square corner.
-/// 16 points: the 8 top-view corners clockwise from the front right (-z is forward), each as [top, bottom].
 pub fn hull_points(size: [f64; 3], chamfer: f64) -> Vec<[f64; 3]> {
     let [hx, hy, hz] = size.map(|v| v * 0.5);
     let c = chamfer.clamp(0.0, hx.min(hz) * 0.99);
@@ -189,8 +179,6 @@ pub fn hull_points(size: [f64; 3], chamfer: f64) -> Vec<[f64; 3]> {
     outline.iter().flat_map(|&(x, z)| [[x, hy, z], [x, -hy, z]]).collect()
 }
 
-/// The four wheels (front left, front right, rear left, rear right): mounts at the car's track and wheelbase, and each axle's springs.
-/// Mounts sit `hidden_bump_travel` above where the tyre may be drawn, and the springs are that much longer, so hard hits have more stroke.
 fn wheels(spec: &Value, cfg: &Config) -> Json {
     const DRAWN_MOUNT_Y: f64 = -0.1;
     let hidden = cfg.f64("hidden_bump_travel");

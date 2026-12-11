@@ -1,11 +1,11 @@
-//! Offline level bake without Godot: tools/levels/<name>.json -> <name>.bake.bin (replaces tools/bake_level.gd and scripts/level_bake.gd's bake).
-//! `bake <save.json>` writes the bake, `bake --key <save.json>` prints its neutral key, `bake --compare A B` diffs two bakes' decoded bytes.
+//! Offline level bake: `tools/levels/<name>.json` to `<name>.bake.bin`.
 
 mod build;
 mod compare;
 mod key;
 mod ui_palette;
-mod visibility;
+
+use bake::visibility;
 
 use bake::ground;
 use std::path::{Path, PathBuf};
@@ -17,7 +17,6 @@ fn project_root(save: &Path) -> PathBuf {
 
 const TREE_DRAW_M: f32 = 1500.0;
 
-/// A tree species' alpha channel, from the same file the game draws it with.
 fn tree_alpha(root: &Path, kind: &str) -> Option<visibility::AlphaMask> {
     let path = root.join(if kind.contains('/') { format!("tools/{kind}") } else { format!("textures/{kind}") });
     if kind.ends_with(".webp") {

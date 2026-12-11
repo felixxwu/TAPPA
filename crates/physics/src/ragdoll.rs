@@ -2,11 +2,9 @@
 use crate::world::{DynamicRules, GodotWorld};
 use crate::{BodySpec, Shape};
 
-/// The capsule and collision bits of a ragdoll body (`GameConfig.spectator_params`: `ragdoll_mass_kg`, layer `1 << 4`, mask 1).
 #[derive(Clone, Copy, Debug)]
 pub struct RagdollSpec {
     pub radius: f32,
-    /// Full capsule length including both caps, like `CapsuleShape3D.height` (at least `2 * radius`).
     pub height: f32,
     pub mass: f32,
     pub layer: u32,
@@ -19,7 +17,6 @@ impl RagdollSpec {
     }
 }
 
-/// A ragdoll's pose as Godot's `RigidBody3D` would report it.
 #[derive(Clone, Copy, Debug)]
 pub struct RagdollPose {
     pub pos: [f32; 3],
@@ -29,13 +26,11 @@ pub struct RagdollPose {
     pub sleeping: bool,
 }
 
-/// Owns the shared capsule shape and creates, reads and removes ragdoll bodies in a `GodotWorld`.
 pub struct Ragdolls {
     spec: RagdollSpec,
     shape: Shape,
 }
 
-/// `RigidBody3D` default damping (`project.godot` leaves `default_linear_damp` and `default_angular_damp` at 0.1).
 const RULES: DynamicRules = DynamicRules { linear_damp: 0.1, angular_damp: 0.1, gravity_scale: 1.0 };
 
 impl Ragdolls {
@@ -43,12 +38,10 @@ impl Ragdolls {
         Ragdolls { shape: Shape::capsule(spec.radius, spec.height), spec }
     }
 
-    /// Body origin height for a capsule standing on `ground` (`SpectatorGroup.ragdoll_body_y`): the origin is the capsule centre.
     pub fn body_y(&self, ground: f32) -> f32 {
         ground + self.spec.height * 0.5
     }
 
-    /// Adds an upright body at `pos` (origin = capsule centre) with the given velocities and returns its id.
     pub fn spawn(&self, gw: &mut GodotWorld, pos: [f32; 3], linear_velocity: [f32; 3], angular_velocity: [f32; 3]) -> u32 {
         let spec = BodySpec { layer: self.spec.layer, mask: self.spec.mask, mass: self.spec.mass, ..BodySpec::default() };
         let rot = [0.0, 0.0, 0.0, 1.0];
@@ -67,7 +60,6 @@ impl Ragdolls {
     }
 }
 
-/// `SpectatorGroup.knock_launch_velocity`: `dir` (unit) tilted up by `lift_ratio`, at `speed * factor` clamped to `[speed_min, speed_max]`.
 pub fn knock_launch_velocity(dir: [f32; 3], speed: f32, factor: f32, speed_min: f32, speed_max: f32, lift_ratio: f32) -> [f32; 3] {
     let launch = (speed * factor).clamp(speed_min, speed_max);
     let d = [dir[0], dir[1] + lift_ratio, dir[2]];
@@ -75,7 +67,6 @@ pub fn knock_launch_velocity(dir: [f32; 3], speed: f32, factor: f32, speed_min: 
     d.map(|c| c / len * launch)
 }
 
-/// `SpectatorGroup.knock_spin_scale`: 0 for a crawl up to 1 at full launch speed; multiply a random unit axis by `knock_spin` and this.
 pub fn knock_spin_scale(speed: f32, factor: f32, speed_max: f32) -> f32 {
     (speed * factor / speed_max.max(0.001)).clamp(0.0, 1.0)
 }

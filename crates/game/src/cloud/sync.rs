@@ -11,7 +11,6 @@ use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// A disk write is free, a network round trip is not: bursts of progress collapse into one upload.
 pub const PUSH_DEBOUNCE_SEC: f64 = 8.0;
 pub const BACKOFF_START_SEC: f64 = 2.0;
 pub const BACKOFF_MAX_SEC: f64 = 60.0;
@@ -51,7 +50,6 @@ pub struct State {
     pub pending: bool,
     pub blocked_by_conflict: bool,
     pub enabled: bool,
-    /// Held while something else (a benchmark's throwaway world) owns the profile.
     pub suspended: bool,
     pub debounce_due: Option<f64>,
     pub retry_due: Option<f64>,
@@ -79,13 +77,11 @@ pub fn to_document(profile_json: &str, schema_version: i64, revision: i64, updat
     document(&[("profile", Field::Str(profile_json)), ("schema_version", Field::Int(schema_version)), ("revision", Field::Int(revision)), ("updated_utc", Field::Str(updated_utc)), ("device", Field::Str(device))])
 }
 
-/// `None` when the document has no `profile` field (unreadable).
 pub fn from_document(doc: &Value) -> Option<Remote> {
     let f = fields_of(doc);
     f.contains_key("profile").then(|| Remote { profile: string_field(&f, "profile"), schema_version: int_field(&f, "schema_version"), revision: int_field(&f, "revision"), updated_utc: string_field(&f, "updated_utc"), device: string_field(&f, "device") })
 }
 
-/// Real progress is more than the starting garage and a couple of checkpoints; used to avoid overwriting a career with a blank world.
 pub fn has_progress(p: &Doc) -> bool {
     let lit = p.get(KEY_WORLD).and_then(|w| w.get("lit")).and_then(Value::as_array).map_or(0, Vec::len);
     let cars = p.get(KEY_CARS).and_then(Value::as_array).cloned().unwrap_or_default();
@@ -129,7 +125,6 @@ impl Sync {
         st.debounce_due.get_or_insert(now + PUSH_DEBOUNCE_SEC);
     }
 
-    /// True when the debounce or retry timer has fired and a background upload should start now.
     pub fn due(&self) -> bool {
         let now = self.clock.get();
         let mut st = self.st.borrow_mut();
@@ -142,7 +137,6 @@ impl Sync {
         fired && self.should_upload()
     }
 
-    /// The last chance to upload (app closing); true when a pull should start now.
     pub fn flush(&self) -> bool {
         if !self.can_sync() || !self.st.borrow().pending {
             return false;
@@ -182,7 +176,6 @@ impl Sync {
         self.set_status(Status::Idle, "");
     }
 
-    /// Turns sync off and waits out any round trip already under way.
     pub async fn stop(&self) {
         {
             let mut st = self.st.borrow_mut();
@@ -387,7 +380,6 @@ impl Sync {
         Out::ok()
     }
 
-    /// Uploads a freshly wiped profile above the old cloud copy, discarding any waiting conflict.
     pub async fn push_wipe(&self) -> Out {
         while self.st.borrow().busy {
             yield_now().await;
@@ -471,7 +463,6 @@ impl Sync {
         self.set_status(Status::Conflict, "Sync paused — your progress differs from the cloud.");
     }
 
-    /// Replaces the local profile with the cloud's copy, optionally backing the old one up first.
     pub fn apply_remote(&self, remote: &Remote, backup: bool) -> Out {
         let Some(parsed) = parse_profile(&remote.profile) else { return Out::fail("Cloud save is unreadable.") };
         let uid = self.auth.uid();

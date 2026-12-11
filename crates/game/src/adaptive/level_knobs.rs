@@ -5,7 +5,6 @@ use config::{Config, Value};
 
 const MIN_FAR_RADIUS: i64 = 3;
 
-/// The authored values and scene facts the knobs are shaped by.
 #[derive(Clone, Copy, Debug)]
 pub struct LevelInputs {
     pub fog_end_m: f64,
@@ -15,7 +14,6 @@ pub struct LevelInputs {
     pub far_radius: i64,
 }
 
-/// Share of the authored distance a distance knob draws at `level`.
 pub fn share(c: &Config, level: i64) -> f64 {
     let floor = c.f64("adaptive_distance_floor");
     let levels = c.i64("adaptive_distance_levels");
@@ -60,7 +58,6 @@ fn knob(c: &Config, id: &str, name: &str, levels: i64) -> Knob {
     k
 }
 
-/// A step that only adds what lies beyond the fog is worth nothing to the look.
 fn distance(c: &Config, id: &str, name: &str, fog_end_m: f64, authored_m: f64) -> Knob {
     let mut k = knob(c, id, name, c.i64("adaptive_distance_levels"));
     let w = lookup(c, "adaptive_weights", id, 1.0);

@@ -15,7 +15,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use sync::{ConflictSummary, Sync};
 
-/// The outcome of any cloud call: `error` is player-facing text, `state` names how a sync ended.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Out {
     pub ok: bool,
@@ -37,7 +36,6 @@ impl Out {
     }
 }
 
-/// What Godot's cloud signals carried; the app drains them with `take_events`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     StateChanged,
@@ -75,13 +73,10 @@ pub struct Cloud {
     seen_sign_outs: u64,
     mp_sign_in: Option<Op<Out>>,
     mp_retry_at: f64,
-    /// The multiplayer guest session, kept apart from the cloud-save account.
     guest: Rc<Auth>,
 }
 
 impl Cloud {
-    /// The Firebase config, id token and uid a lobby signs its room messages with. Not signed in: starts a guest
-    /// (anonymous) sign-in and returns `None` until it lands; call again each frame.
     pub fn multiplayer_auth(&mut self) -> Option<(codec::Config, String, String)> {
         let auth = if self.core.auth.is_signed_in() { self.core.auth.clone() } else { self.guest.clone() };
         if auth.is_signed_in() && auth.token_fresh() {
@@ -93,7 +88,6 @@ impl Cloud {
             }
             self.mp_sign_in = None;
         }
-        // A failed attempt waits a few seconds rather than asking the server again every frame.
         if self.clock.get() < self.mp_retry_at {
             return None;
         }
@@ -119,7 +113,6 @@ impl Cloud {
         Cloud { core: Rc::new(Core { auth, sync, m: RefCell::default(), events }), profile, tasks: Tasks::default(), clock, seen_changes: 0, seen_flushes: 0, seen_sign_outs: 0, mp_sign_in: None, mp_retry_at: 0.0, guest }
     }
 
-    /// Restores the stored session and starts the first pull, or finishes a sign-in whose code came in on the page URL.
     pub fn boot(&mut self, page_code: Option<String>) {
         let restored = self.core.auth.restore();
         let core = self.core.clone();
@@ -130,7 +123,6 @@ impl Cloud {
         }
     }
 
-    /// A sign-in link, or a page query holding its `oobCode`, reached the app (an app link, or the web page's own URL); anything else is ignored.
     pub fn open_link(&mut self, url: &str) {
         if url.contains("oobCode=") {
             let (core, code) = (self.core.clone(), auth::code_from(url));
@@ -138,7 +130,6 @@ impl Cloud {
         }
     }
 
-    /// The app came back to the foreground.
     pub fn resume(&mut self) {
         if self.core.auth.is_signed_in() {
             let core = self.core.clone();
@@ -146,7 +137,6 @@ impl Cloud {
         }
     }
 
-    /// Advances every cloud call. The profile is lent to the async logic for the duration, so it always sees the live one.
     pub fn tick(&mut self, profile: &mut Profile, now: f64) {
         self.clock.set(now);
         std::mem::swap(profile, &mut *self.profile.borrow_mut());
@@ -209,7 +199,6 @@ impl Cloud {
         !self.core.m.borrow().deleting_uid.is_empty()
     }
 
-    /// Holds sync off while something else (a benchmark) owns the profile.
     pub fn set_suspended(&self, suspended: bool) {
         self.core.sync.st.borrow_mut().suspended = suspended;
     }
@@ -251,7 +240,6 @@ impl Cloud {
         self.tasks.spawn(async move { if core.auth.is_signed_in() { core.sync.pull().await } else { Out::fail("Not signed in.") } })
     }
 
-    /// Uploads the blank profile after "New game", above the old cloud copy.
     pub fn publish_local_wipe(&mut self) -> Op<Out> {
         let core = self.core.clone();
         self.tasks.spawn(async move { if core.auth.is_signed_in() { core.sync.push_wipe().await } else { Out::ok() } })
@@ -292,7 +280,6 @@ impl Core {
         self.sign_in_with_link(&code, "").await;
     }
 
-    /// Order matters: sync stops first so it cannot re-create the document mid-delete, and a stale sign-in is renewed by a fresh link before anything is deleted.
     async fn start_account_deletion(&self) -> Out {
         if !self.auth.is_signed_in() {
             return Out::fail("Not signed in.");

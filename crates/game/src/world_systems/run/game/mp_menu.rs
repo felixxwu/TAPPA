@@ -8,7 +8,6 @@ use crate::pages::run::RunPage;
 use crate::world_systems::NetCmd;
 use crate::Game;
 
-/// The Multiplayer page, given the lobby's code and player count when in one.
 pub fn multiplayer_page(lobby: Option<(&str, usize)>) -> RunPage {
     let mut page = RunPage { id: "Multiplayer".into(), title: "Multiplayer".into(), list: true, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() };
     match lobby {
@@ -24,7 +23,6 @@ pub fn multiplayer_page(lobby: Option<(&str, usize)>) -> RunPage {
 }
 
 impl Game {
-    /// Once a join has gone through, the code page gives way to the Multiplayer page.
     fn mp_screen(&self) -> Screen {
         match self.systems.run_screen {
             Screen::JoinCode if self.systems.lobby.is_some() => Screen::Multiplayer,
@@ -32,7 +30,6 @@ impl Game {
         }
     }
 
-    /// The Multiplayer and room-code pages.
     pub(crate) fn mp_page(&self, _screen: Screen) -> Option<RunPage> {
         let s = &self.systems;
         let mut page = match self.mp_screen() {
@@ -51,7 +48,6 @@ impl Game {
         Some(page)
     }
 
-    /// Handles a press on the Multiplayer menus (and the main screen's Multiplayer entry); false when the key isn't theirs.
     pub(crate) fn mp_key(&mut self, key: &str) -> bool {
         let in_lobby = self.systems.lobby.is_some();
         match (self.mp_screen(), key) {
@@ -66,7 +62,6 @@ impl Game {
                 self.systems.lobby_pending = None;
                 self.run_goto(Screen::Multiplayer);
             }
-            // While a join is under way the code can't change underneath it.
             (Screen::JoinCode, _) if self.systems.lobby_pending.is_some() && !in_lobby => {}
             (Screen::Multiplayer, "back") => self.run_goto(Screen::Main),
             (Screen::Multiplayer, "create") if !in_lobby && self.systems.lobby_pending.is_none() => {

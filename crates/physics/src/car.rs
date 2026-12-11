@@ -17,36 +17,24 @@ use serde_json::{json, Value};
 
 const LEVEL_ASSIST_DAMPING: f32 = 0.35;
 const SPIN_ASSIST_DAMPING: f64 = 0.35;
-/// How soon a turn-rate gap counts as closed when it is turned into a yaw torque for the readout: the torque that would close it in this long.
 const YAW_CLOSE_S: f64 = 0.25;
 
-/// The turning story of one tick, in yaw torque about the centre of mass (N m, positive turns the nose left), for the H overlay.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct YawReadout {
-    /// What the steering input wants right now: the torque that would bring the car to its turn rate in `YAW_CLOSE_S`.
     pub wants: f64,
-    /// The same for what the handling model asks for, eased toward the input (`steer_request_rate`).
     pub requested: f64,
-    /// What the tyres make: the yaw moment of every tyre force this tick.
     pub tyres: f64,
-    /// The spin assist's push.
     pub assist: f64,
-    /// A full-scale torque for this car: its weight times half its wheelbase.
     pub scale: f64,
 }
-/// What the tyres twist the steering with, about each steered wheel's own steering axis (N m, positive = towards a left turn).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RackReadout {
-    /// The sum over the steered wheels: what a steering wheel's motor would be asked to push against.
     pub torque: f64,
-    /// Each wheel's share, in the car's wheel order (0 for an unsteered wheel).
     pub wheels: [f64; 4],
 }
 const GRAVITY: f64 = 9.8;
-/// The project default (`physics/3d/default_angular_damp`), which the body adds to its own 0 in combine mode.
 const ANGULAR_DAMP: f32 = 0.1;
 
-/// One physics tick of driver input in `TickInput` layout: ten action strengths, then a bitmask of the actions that went down this tick.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CarInput(pub [f32; 11]);
 
@@ -83,7 +71,6 @@ impl CarInput {
     }
 }
 
-/// The `GameConfig` fields `car.gd` reads each tick.
 #[derive(Clone, Debug, Default)]
 pub struct Tuning {
     pub drag_coefficient: f64,
@@ -118,7 +105,6 @@ pub struct Tuning {
     pub crosswind_nose_on_fraction: f64,
 }
 
-/// A weather condition's crosswind, as `Crosswind.wind_params` resolves it: a steady push plus a seeded gust along a world heading.
 #[derive(Clone, Copy, Debug)]
 pub struct Wind {
     pub strength: f64,
@@ -127,7 +113,6 @@ pub struct Wind {
     pub seed: i64,
 }
 
-/// `Crosswind.magnitude_at`: signed force along the wind heading, a pure function of metres driven and the seed.
 pub fn wind_magnitude(distance_m: f64, seed: i64, strength: f64, gust: f64, wavelength_m: f64) -> f64 {
     if gust == 0.0 {
         return strength;
@@ -169,7 +154,6 @@ impl Tuning {
             counter_steer_fwd: num(c, "counter_steer_speed_fwd"),
             counter_steer_rwd: num(c, "counter_steer_speed_rwd"),
             counter_steer_awd: num(c, "counter_steer_speed_awd"),
-            // Godot dumps have no such key: off.
             yaw_hold_gain: c["yaw_hold_gain"].as_f64().unwrap_or(0.0),
             yaw_straighten_until: c["yaw_straighten_until"].as_f64().unwrap_or(0.0),
             yaw_rate_scale: c["yaw_rate_scale"].as_f64().unwrap_or(1.0),
@@ -181,7 +165,6 @@ impl Tuning {
             parking_hold_damping: num(c, "parking_hold_damping"),
             parking_hold_grip: num(c, "parking_hold_grip"),
             parking_hold_slack: num(c, "parking_hold_slack"),
-            // Godot dumps have no such key: off.
             spin_assist_accel: c["spin_assist_accel"].as_f64().unwrap_or(0.0),
             spin_assist_angle: num(c, "spin_assist_angle"),
             level_assist_torque: num(c, "level_assist_torque"),
@@ -205,7 +188,6 @@ pub fn damage_config_from_json(c: &Value) -> DamageConfig {
         overheat_temp_threshold_c: num(c, "overheat_temp_threshold_c"),
         engine_temp_max_c: num(c, "engine_temp_max_c"),
         engine_heat_c_per_s: num(c, "engine_heat_c_per_s"),
-        // The recorded car setups predate the next keys read this way; fitting a car then supplies them.
         engine_heat_nitrous_c_per_s: c["engine_heat_nitrous_c_per_s"].as_f64().unwrap_or(0.0),
         engine_cooling_retain_per_s: num(c, "engine_cooling_retain_per_s"),
         engine_cooling_still_share: c["engine_cooling_still_share"].as_f64().unwrap_or(1.0),
@@ -240,7 +222,6 @@ fn scale(v: Vec3, s: f64) -> Vec3 {
     v * (s as f32)
 }
 
-/// The wheel angle, away from the front axle's own direction of travel, that gives the most cornering grip: where full steering points.
 pub fn peak_grip_angle(slip_peak: f64) -> f64 {
     slip_peak.clamp(0.0, 1.0).asin()
 }
@@ -267,44 +248,30 @@ pub struct Car {
     pub hold_anchor_yaw: f64,
     pub suppress_impact_frames: i64,
     pub controls_locked: bool,
-    /// The player's steering choice: on, the wheels chase the asked-for turn rate and catch slides; off, the input only picks a share of grip.
     pub steer_assist: bool,
-    /// A racing wheel is driving: the steering input is the front wheel angle as a share of full lock, with no turn-rate request, counter-steer or assists in between.
     pub direct_steering: bool,
     pub handbrake_locked: bool,
     pub approach_velocity: Vec3,
-    /// How far each wheel node turned this tick from ground roll (radians, forward positive); Godot's wheel node does this on its own and the drawn tyre ends up offset by it.
     pub wheel_roll: Vec<f32>,
-    /// Brake lamp level 0..1: the driver's foot brake before it is scaled for steering, not the automatic hold that parks a stopped car (`car.gd` `brake_lamp`).
     pub brake_lamp: f64,
     fall: TreeFallConfig,
     pub weather: String,
     pub wind: Option<Wind>,
     pub wind_odometer: f64,
-    /// The collision hull's corners in body space, [top, bottom] per corner walked round the car.
     pub hull_points: Vec<[f32; 3]>,
-    /// This tick's spin-assist yaw torque (N m, positive turns the nose left), for the debug arrows.
     pub steer_assist_readout: f64,
     pub yaw: YawReadout,
-    /// The steering torque the tyres make this tick (see `read_rack`).
     pub rack: RackReadout,
-    /// The steering input as the handling model asks for it: eased toward the real input at `steer_request_rate`.
     pub steer_request: f64,
-    /// This tick's wanted and requested turn rates about the car's up axis (rad/s), for `yaw`.
     yaw_rates: Option<(f64, f64)>,
-    /// Tree indices the car felled since the game last drained this.
     pub felled_trees: Vec<u32>,
     pending_reset: Option<Transform3D>,
-    /// The body without cargo, and the car and cargo mass it was last given.
     front_axle: Vec3,
     rear_axle: Vec3,
 }
 
-/// The least height the collision hull keeps between its raised floor and its top.
 const HULL_MIN_THICKNESS_M: f32 = 0.1;
 
-/// `hull` with every point below the floor lifted onto it: the floor is `clearance` above where the ground is when the highest wheel's
-/// suspension is fully compressed (hardpoint, less the compressed spring, less the tyre). Never past `HULL_MIN_THICKNESS_M` under the top.
 pub fn raised_floor(hull: &[[f32; 3]], wheels: &[Value], clearance: f32) -> Vec<[f32; 3]> {
     let bumped = wheels
         .iter()
@@ -323,12 +290,10 @@ pub fn raised_floor(hull: &[[f32; 3]], wheels: &[Value], clearance: f32) -> Vec<
 }
 
 impl Car {
-    /// `spawn` for a `CarSetup` built by the `config` crate.
     pub fn spawn_from(gw: &mut GodotWorld, setup: &config::CarSetup, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
         Car::spawn(gw, &setup.to_json(), pos, rot, game_seed)
     }
 
-    /// Builds the car from its setup (`config::CarSetup::to_json`) and drops its body into `gw` at `pos`/`rot`.
     pub fn spawn(gw: &mut GodotWorld, setup: &Value, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
         let config = &setup["config"];
         let body = &setup["body"];
@@ -337,15 +302,12 @@ impl Car {
         let hull: Vec<[f32; 3]> = body["shapes"][0]["points"].as_array().expect("car setup has no hull points").iter().map(|p| [0, 1, 2].map(|i| p[i].as_f64().unwrap() as f32)).collect();
         let extent = |h: &[[f32; 3]]| (0..3).map(|k| h.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - h.iter().map(|p| p[k]).fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
         let authored = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
-        // The body collides with a hull whose floor is raised clear of the ground at full bump, so a bottomed-out landing hits on the
-        // tyres and bump stops rather than the floor; its mass, centre of mass and inertia stay the authored hull's, so it handles the same.
         let hull = raised_floor(&hull, setup["wheels"].as_array().map_or(&[][..], Vec::as_slice), config["hull_floor_clearance_m"].as_f64().unwrap_or(0.0) as f32);
         let shape = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
         let id = gw.add_dynamic(&shape, pos, rot, BodySpec { mass, ..BodySpec::default() }, DynamicRules { angular_damp: ANGULAR_DAMP, ..DynamicRules::default() });
         gw.world.set_mass_from(id, &authored, mass);
 
         let wheels = setup["wheels"].as_array().unwrap();
-        // A car with a damping ratio gets its dampers worked out from its springs, rebound 1.5 times compression.
         let ratio = config["damping_ratio"].as_f64().unwrap_or(0.0);
         let damping = |p: &Value, k: &str, share: f64| match p["suspension_stiffness"].as_f64() {
             Some(rate) if ratio > 0.0 => (ratio * share * rate.sqrt()) as f32,
@@ -377,8 +339,6 @@ impl Car {
                 }
             })
             .collect();
-        // How far each spring is compressed standing still: the axle's share of the weight over the spring's force per metre.
-        // The share comes from where the centre of mass sits between the axles, so a car with a heavy nose sits lower there.
         {
             let (mut zf, mut zr, mut nf, mut nr) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
             for p in &params {
@@ -494,7 +454,6 @@ impl Car {
         self.vehicle.wheels_in_contact() >= 3
     }
 
-    /// `car.gd _physics_process`: read the input, step the drivetrain and queue every force and torque the car adds before Jolt steps.
     pub fn physics_process(&mut self, gw: &mut GodotWorld, input: &CarInput, surface: Option<&dyn Surface>) {
         let delta = 1.0 / 60.0;
         let lv = self.vehicle.linear_velocity;
@@ -536,7 +495,6 @@ impl Car {
             .zip(&self.vehicle.params)
             .map(|(w, p)| {
                 let frame = wheel_frame(&p.geometry, p.side, p.travel_from_ride(w.suspension_length), w.steering, p.radius as f64, p.steers);
-                // The tyre's lean off the ground (its camber on the car plus how far the ground tilts under it), towards the car's right.
                 let lean = if cambered && w.in_contact {
                     let n = self.vehicle.transform.basis.transposed().xform(w.contact_normal);
                     p.side * ground_camber(frame.camber, p.side, n)
@@ -661,7 +619,6 @@ impl Car {
         self.add_angular_accel(gw, Vec3::UP, accel);
     }
 
-    /// Turns the body about `axis` at `accel` rad/s² whatever its inertia, returning the torque that took.
     fn add_angular_accel(&self, gw: &mut GodotWorld, axis: Vec3, accel: f64) -> f64 {
         let inv_tensor = Basis { rows: gw.world.mass_state(self.id).inv_inertia_world };
         if inv_tensor.determinant() == 0.0 {
@@ -672,7 +629,6 @@ impl Car {
         torque.dot(axis) as f64
     }
 
-    /// The aero downforce as (world point, force) at the front and rear axle.
     pub fn downforce(&self) -> [(Vec3, Vec3); 2] {
         let basis = self.vehicle.transform.basis;
         let per_unit = scale(-basis.column(1), self.vehicle.linear_velocity.length_squared() as f64);
@@ -699,8 +655,6 @@ impl Car {
         self.apply_crosswind(gw, delta);
     }
 
-    /// Deep-snow bog, per wheel at its contact, weighted by how far off the road that wheel is.
-    /// Fills `yaw` for the overlay from this tick's turn rates, tyre moment and assist.
     fn read_yaw(&mut self, gw: &GodotWorld, tyres: f64) {
         let up = self.vehicle.transform.basis.column(1);
         let inv = Basis { rows: gw.world.mass_state(self.id).inv_inertia_world };
@@ -713,9 +667,6 @@ impl Car {
         self.yaw = YawReadout { wants, requested, tyres, assist: self.steer_assist_readout, scale: self.mass() * 9.81 * wheelbase * 0.5 };
     }
 
-    /// The tyres' twist on each steered wheel about its steering axis: the patch's force times its lever arm from where the axis
-    /// meets the ground, projected on the axis. The lever is the mechanical trail and scrub (from the geometry, which moves with
-    /// suspension travel) plus the tyre's own pneumatic trail, which fades as the tyre reaches its grip limit.
     fn read_rack(&mut self, delta: f64) {
         let basis = self.vehicle.transform.basis;
         let pneumatic = self.drivetrain.cfg.camber.pneumatic_trail_m;
@@ -727,7 +678,6 @@ impl Car {
             }
             let frame = wheel_frame(&p.geometry, p.side, p.travel_from_ride(w.suspension_length), w.steering, p.radius as f64, true);
             let trail = frame.trail_m as f64 + pneumatic * (1.0 - c.slip_use).max(0.0);
-            // From the axis's foot on the ground to the contact patch, in the car's frame (+z is behind the car).
             let arm = basis.xform(Vec3::new(-frame.axis_ground.x, 0.0, trail as f32));
             let force = c.fwd * (c.impulse_long / delta) as f32 + c.side * (c.impulse_lat / delta) as f32;
             let twist = arm.cross(force).dot(basis.xform(frame.axis_dir)) as f64;
@@ -756,7 +706,6 @@ impl Car {
         }
     }
 
-    /// The storm's lateral push: fixed world heading, stronger the more broadside the car is.
     fn apply_crosswind(&mut self, gw: &mut GodotWorld, delta: f64) {
         let Some(w) = self.wind else { return };
         let lv = self.vehicle.linear_velocity;
@@ -769,7 +718,6 @@ impl Car {
         gw.world.add_force(self.id, arr(scale(dir, magnitude * exposure)));
     }
 
-    /// `car.gd reset_to`: queue a teleport applied after the next step, zero motion and release the parking hold.
     pub fn reset_to(&mut self, gw: &mut GodotWorld, xform: Transform3D) {
         gw.world.set_active(self.id, true);
         gw.world.set_body_state(self.id, arr(xform.origin), quat_from_basis(&xform.basis), [0.0; 3], [0.0; 3]);
@@ -798,14 +746,12 @@ impl Car {
         let mut null_angle = 0.0;
         self.yaw_rates = None;
         if self.direct_steering {
-            // The hands do the driving: the wheel's angle is the road wheels' angle, at once (the wheel itself has the inertia).
             self.steer_request = steer_input;
             self.steering = clampf(steer_input * t.steer_limit, -t.steer_limit, t.steer_limit);
             self.apply_wheel_steering();
             return;
         }
         let given = if steer_demand <= t.steer_deadzone { 0.0 } else { steer_input };
-        // The handling model asks for an eased copy of the input, so a key's full lock comes in over a moment rather than a tick.
         let ease = if t.steer_request_rate > 0.0 { 1.0 - (-t.steer_request_rate * delta).exp() } else { 1.0 };
         self.steer_request += (given - self.steer_request) * ease;
         if !front.in_contact || front.slip_peak <= 0.0 {
@@ -817,11 +763,9 @@ impl Car {
                 travel = clampf(front.v_long.abs() / t.tire_norm_floor, 0.0, 1.0);
             }
             let input = self.steer_request;
-            // The input asks for a turn rate, as a share of the fastest turn grip allows, on top of turning the nose back toward the direction of travel; the wheels aim to close the gap.
             let up = self.vehicle.transform.basis.column(1);
             let max_rate = t.yaw_rate_scale.max(0.01) * (self.drivetrain.grip_force() / self.mass()).max(0.1) / front.v_long.abs().max(t.tire_norm_floor);
             let turn = self.vehicle.angular_velocity.dot(up) as f64 * signf(front.v_long) / max_rate;
-            // Pointing the nose back where the car is going only counts near a centred stick, so holding steer can hold a drift.
             let straighten = |s: f64| if t.yaw_straighten_until > 0.0 { clampf(1.0 - s.abs() / t.yaw_straighten_until, 0.0, 1.0) } else { 1.0 };
             let slip_turn = self.chassis_slip_angle() / max_rate;
             let wanted = clampf(input + slip_turn * straighten(input), -1.0, 1.0);
@@ -830,9 +774,7 @@ impl Car {
             self.yaw_rates = Some((raw * max_rate * dir, wanted * max_rate * dir));
             let gain = if self.steer_assist { t.yaw_hold_gain } else { 0.0 };
             let share = clampf(input + gain * (wanted - turn), -1.0, 1.0);
-            // Near a standstill there is no direction of travel to aim from, so the input turns the wheels directly.
             let aimed = null_angle + share * peak_grip_angle(front.slip_peak);
-            // On the power in a slide, AWD fronts pull the way they point, so they turn into the corner while the driven rears keep pushing.
             let aimed = if self.steer_assist && matches!(self.drivetrain.drive_mode, DriveMode::Awd) {
                 let nose_in = -self.chassis_slip_angle() * signf(input);
                 let sliding = clampf(nose_in / t.drift_pull_angle.max(0.01), 0.0, 1.0);
@@ -850,7 +792,6 @@ impl Car {
         self.apply_wheel_steering();
     }
 
-    /// Hands the steering angle (and the damage toe and damper wear) to each wheel.
     fn apply_wheel_steering(&mut self) {
         for (p, w) in self.vehicle.params.iter().zip(self.vehicle.wheels.iter_mut()) {
             let toe = WHEEL_NAMES.iter().position(|n| *n == p.name).map_or(0.0, |i| self.damage.wheel_toe[i]);
@@ -905,7 +846,6 @@ impl Car {
         gw.world.add_torque(self.id, arr(torque));
     }
 
-    /// What follows the Jolt step: `car.gd _integrate_forces` (impact damage, regen, thermal) then the suspension sync.
     pub fn after_step(&mut self, gw: &mut GodotWorld, mut trees: Option<&mut Trees>) {
         let mut s = gw.world.body_state(self.id);
         if let Some(x) = self.pending_reset.take() {
@@ -941,7 +881,6 @@ impl Car {
         self.update_wheel_roll();
     }
 
-    /// `VehicleBody3D`'s own wheel turn: ground speed along the steered wheel's forward over the radius; an airborne wheel keeps its last turn, fading by 1% a tick.
     fn update_wheel_roll(&mut self) {
         let v = &self.vehicle;
         self.wheel_roll.resize(v.wheels.len(), 0.0);
@@ -958,7 +897,6 @@ impl Car {
         }
     }
 
-    /// The tree half of `_integrate_forces`: fell every tree the hull touched fast enough, and give back some of the shed forward speed when nothing solid is left. Returns the new linear velocity when it changes.
     fn react_to_trees(&mut self, gw: &mut GodotWorld, trees: &mut Trees, state_lv: Vec3) -> Option<Vec3> {
         let approach = self.approach_velocity;
         let speed = approach.length() as f64;
@@ -984,7 +922,6 @@ impl Car {
         (any_felled && !solid).then(|| plough_restore_velocity(approach, state_lv, keep, speed))
     }
 
-    /// One whole game tick: `physics_process`, the Jolt step, then `after_step`.
     pub fn tick(&mut self, gw: &mut GodotWorld, input: &CarInput, surface: Option<&dyn Surface>, trees: Option<&mut Trees>, bushes: Option<&mut Bushes>) {
         self.physics_process(gw, input, surface);
         if let Some(b) = bushes {
@@ -994,7 +931,6 @@ impl Car {
         self.after_step(gw, trees);
     }
 
-    /// The `Car.snapshot()` dictionary the Godot replay records at the top of a tick.
     pub fn snapshot(&self, gw: &GodotWorld) -> Value {
         let t = &self.vehicle.transform;
         let col = |i: usize| t.basis.column(i);
@@ -1064,7 +1000,6 @@ mod raised_floor_tests {
         let hull = vec![[1.0, 0.2, 1.0], [1.0, -0.3, 1.0], [-1.0, 0.2, -1.0], [-1.0, -0.3, -1.0]];
         let wheels = [wheel(0.0), wheel(0.05)];
         let raised = raised_floor(&hull, &wheels, 0.25);
-        // The highest wheel at full bump puts the ground at 0.05 - 0.1 - 0.3 = -0.35, so the floor is at -0.1.
         assert!(raised.iter().all(|p| p[1] >= -0.1 - 1e-6));
         assert_eq!(raised.iter().map(|p| p[1]).fold(f32::MIN, f32::max), 0.2, "the top doesn't move");
         assert_eq!(raised_floor(&hull, &wheels, 0.0), hull, "no clearance asked, no change");

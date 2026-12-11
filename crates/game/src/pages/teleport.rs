@@ -1,7 +1,4 @@
-//! Free roam's teleport page: a map of the whole level with a cursor. Arrows, D-pad and the left stick move the cursor,
-//! the right stick and the mouse wheel zoom, Enter / A or Teleport here sends the car there, and a tap on the map moves
-//! the cursor (a second tap on it teleports). The page is the title, an empty map area and two buttons; the host paints
-//! the map image, cursor and car into the area (`MapView::image_quad`, `to_screen`).
+//! Free roam's teleport page: a map of the whole level with a cursor to pick where to go.
 
 use super::common::{back_button, Page};
 use crate::world_systems::run::game::roam::TeleportMap;
@@ -10,46 +7,31 @@ use ui::{theme, DrawList, FontMetrics, Kind, NodeId, Rect, Tree};
 
 pub type V = [f32; 2];
 
-/// The picture of the whole level covers this much more than the level, so its edge pixels are the outside colour.
 pub const IMAGE_MARGIN: f32 = 1.1;
-/// The narrowest view, in metres across the area's shorter side.
 pub const MIN_SPAN_M: f32 = 120.0;
-/// A press of an arrow moves the cursor this share of the view.
 const STEP_SHARE: f32 = 0.05;
-/// A full stick moves the cursor this share of the view a second, and zooms by e to the power of this a second.
 const STICK_SHARE_S: f32 = 0.7;
 const ZOOM_RATE_S: f32 = 1.6;
-/// One wheel notch zooms by this.
 const WHEEL_ZOOM: f32 = 0.85;
-/// Sticks inside this count as centred.
 const STICK_DEAD: f32 = 0.15;
-/// The cursor is kept this share of the view in from its edges; past it the view follows.
 const EDGE_SHARE: f32 = 0.1;
-/// A tap within this many pixels of the cursor teleports.
 pub const TAP_PX: f32 = 24.0;
 
 pub const HERE: &str = "teleport_here";
 pub const BACK: &str = "back";
 
-/// What the teleport page is looking at and pointing to, kept across rebuilds while it stays up.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapView {
     pub map: TeleportMap,
-    /// The middle of the view and the cursor, in metres.
     pub centre: V,
     pub cursor: V,
-    /// Metres across the area's shorter side.
     pub span: f32,
-    /// The empty node the map is painted into.
     pub area: NodeId,
-    /// Left stick x and y, right stick y, as last read.
     pub stick: [f32; 3],
-    /// A pointer drag that pans: where it began, the centre then, and whether it has moved past a tap.
     pub drag: Option<(V, V, bool)>,
 }
 
 impl MapView {
-    /// The whole level in view, the cursor on the car.
     pub fn new(map: TeleportMap, area: NodeId) -> MapView {
         let span = map.size_m.max(MIN_SPAN_M);
         let cursor = map.car;
@@ -60,12 +42,10 @@ impl MapView {
         self.map.size_m * 0.5
     }
 
-    /// The widest view: the level and its margin.
     fn max_span(&self) -> f32 {
         (self.map.size_m * IMAGE_MARGIN).max(MIN_SPAN_M)
     }
 
-    /// Metres per pixel in area `r`.
     pub fn m_per_px(&self, r: Rect) -> f32 {
         self.span / r.w.min(r.h).max(1.0)
     }
@@ -80,7 +60,6 @@ impl MapView {
         [self.centre[0] + (p[0] - r.x - r.w * 0.5) * s, self.centre[1] + (p[1] - r.y - r.h * 0.5) * s]
     }
 
-    /// For a level picture `texels` square covering `size_m × IMAGE_MARGIN`: texels per pixel, and the texel at the area's top-left.
     pub fn image_quad(&self, r: Rect, texels: f32) -> (f32, V) {
         let extent = self.map.size_m * IMAGE_MARGIN;
         let tl = self.to_world(r, [r.x, r.y]);
@@ -88,7 +67,6 @@ impl MapView {
         (self.m_per_px(r) * k, [(tl[0] + extent * 0.5) * k, (tl[1] + extent * 0.5) * k])
     }
 
-    /// The cursor stays on the level, and the view keeps it in from the edges and stays over the picture.
     fn settle(&mut self, r: Rect) {
         let h = self.half();
         self.cursor = [self.cursor[0].clamp(-h, h), self.cursor[1].clamp(-h, h)];
@@ -107,14 +85,12 @@ impl MapView {
         }
     }
 
-    /// An arrow press: `dir` is (-1, 0, 1) per axis, down the screen being +z.
     pub fn step(&mut self, r: Rect, dir: V) {
         let d = self.span * STEP_SHARE;
         self.cursor = [self.cursor[0] + dir[0] * d, self.cursor[1] + dir[1] * d];
         self.settle(r);
     }
 
-    /// Zooms by `f` (under 1 in) around the cursor.
     pub fn zoom(&mut self, r: Rect, f: f32) {
         let span = (self.span * f).clamp(MIN_SPAN_M, self.max_span());
         let k = span / self.span;
@@ -123,12 +99,10 @@ impl MapView {
         self.settle(r);
     }
 
-    /// Wheel notches, positive away from the user (in).
     pub fn wheel(&mut self, r: Rect, notches: f32) {
         self.zoom(r, WHEEL_ZOOM.powf(notches));
     }
 
-    /// One frame of the sticks: the left one moves the cursor, the right one zooms (pushed up, in).
     pub fn tick(&mut self, r: Rect, dt: f32) {
         let live = |v: f32| if v.abs() < STICK_DEAD { 0.0 } else { v };
         let [x, y, z] = self.stick.map(live);
@@ -142,7 +116,6 @@ impl MapView {
         }
     }
 
-    /// A drag of the map by `delta` pixels from where it began at `from`.
     pub fn drag_to(&mut self, r: Rect, from: V, delta: V) {
         let s = self.m_per_px(r);
         let half_view = [r.w * 0.5 * s, r.h * 0.5 * s];
@@ -151,7 +124,6 @@ impl MapView {
     }
 }
 
-/// The page: title, the map area, a hint and the Teleport here and Back buttons. Returns the page and the area node.
 pub fn build(tree: &mut Tree, title: &str) -> (Page, NodeId) {
     let root = tree.add(None, Kind::Control);
     tree.full_rect(root);
@@ -184,8 +156,6 @@ pub fn default_build(tree: &mut Tree) -> NodeId {
     build(tree, "Teleport").0.root
 }
 
-/// Paints the map into area `r`: the level picture given to the UI image slot (`side` texels square; `None` while it is
-/// still being painted), the car as a red marker pointing its way, the white cursor and a frame.
 pub fn paint(v: &MapView, r: Rect, side: Option<u32>, font: &FontMetrics, out: &mut DrawList) {
     if r.w < 2.0 || r.h < 2.0 {
         return;

@@ -1,5 +1,4 @@
 //! Shops and rally start lines for the labs and the editor: the game's own generators flattened into arrays for three.js.
-//! Sign text is not drawn here: `texts` lists where each label goes, and the page paints it.
 
 use models::prims::Text;
 use models::shops::{self, Options as ShopOptions};
@@ -8,7 +7,6 @@ use models::Mesh;
 use serde_json::json;
 use wasm_bindgen::prelude::*;
 
-/// One shop or start line: triangle arrays like `LabModel`, plus `texts` and `info` as JSON strings.
 #[wasm_bindgen]
 pub struct LabScenery {
     mesh: Mesh,
@@ -38,7 +36,6 @@ impl LabScenery {
         self.mesh.col.clone()
     }
 
-    /// `[{text, color, w, h, p: [x, y, z], q: [x, y, z, w]}]`, the labels to draw.
     #[wasm_bindgen(getter)]
     pub fn texts(&self) -> String {
         self.texts.clone()
@@ -54,7 +51,6 @@ fn texts_json(texts: &[Text]) -> String {
     json!(texts.iter().map(|t| json!({ "text": t.text, "color": t.color, "w": t.w, "h": t.h, "p": t.p, "q": t.q })).collect::<Vec<_>>()).to_string()
 }
 
-/// `{palettes: [name], styles: [{id, label}]}` for the lab's drop-downs.
 #[wasm_bindgen]
 pub fn shop_catalogue() -> String {
     json!({
@@ -69,7 +65,6 @@ pub fn shop_default_sign(seed: u32) -> String {
     shops::default_sign(seed)
 }
 
-/// A shop from `seed`. `opts_json` is `{pal, size, sign, bunting, style, noPad}`, every key optional.
 #[wasm_bindgen]
 pub fn shop(seed: u32, opts_json: &str) -> LabScenery {
     let v: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();
@@ -90,13 +85,11 @@ pub fn shop(seed: u32, opts_json: &str) -> LabScenery {
     LabScenery { texts: texts_json(&s.texts), mesh: s.mesh, info: info.to_string() }
 }
 
-/// The seeds the game bakes, as the lab's default list.
 #[wasm_bindgen]
 pub fn start_line_seeds() -> Vec<u32> {
     start_lines::SEEDS.to_vec()
 }
 
-/// A start line from `seed`. `opts_json` is `{width, len, arch, event}`; `info.ads` has each sponsor's colours, font, emblem and tag so the page can paint adverts.
 #[wasm_bindgen]
 pub fn start_line(seed: u32, opts_json: &str) -> LabScenery {
     let v: serde_json::Value = serde_json::from_str(opts_json).unwrap_or_default();

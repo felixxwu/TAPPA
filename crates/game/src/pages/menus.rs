@@ -16,7 +16,6 @@ use ui::layout::{Kind, NodeId};
 use ui::nav::{self, Action, Nav};
 use ui::Tree;
 
-/// What the host must apply after a press; the menus own their own state, the game owns the rest.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     ResetToRoad,
@@ -34,12 +33,9 @@ pub enum Effect {
     PhotoMode,
     DevMoney,
     DevLevelUp,
-    /// A weather id to force, or "" to follow the level's own draw.
     DevMode(bool),
     DevWeather(String),
-    /// A card on a rally-run screen; the game moves the run on.
     RunKey(String),
-    /// The pause menu's Quit run.
     QuitRun,
 }
 
@@ -54,7 +50,6 @@ enum View {
 const WHEEL_STEP: f32 = 60.0;
 const SCROLL_DRAG_THRESHOLD: f32 = 8.0;
 
-/// A finger dragging a settings list up or down; `moved` once it passed the tap threshold.
 struct ScrollDrag {
     node: NodeId,
     start: f32,
@@ -72,9 +67,7 @@ pub struct Menus {
     pub tree: Tree,
     pub page: Option<Page>,
     pub pause: Pause,
-    /// The pause menu's own rows for what is on (a run, free roam); the host sets it before opening the menu.
     pub pause_model: PauseModel,
-    /// The teleport map's view and cursor while that page is up.
     pub teleport: Option<super::teleport::MapView>,
     pub settings: Settings,
     pub model: SettingsModel,
@@ -92,9 +85,7 @@ pub struct Menus {
     drag: Option<Drag>,
     scroll: Option<ScrollDrag>,
     pressed: Option<NodeId>,
-    /// The press landed on a list row that already had the cursor, so releasing there presses it.
     pressed_again: bool,
-    /// The card the cursor was last on, which a button under the cards acts on.
     last_card: usize,
 }
 
@@ -108,12 +99,10 @@ impl Default for Menus {
     }
 }
 
-/// Whether a text field's caret is in the lit half of its blink.
 pub fn caret_visible(seconds: f64) -> bool {
     (seconds / 0.65) as u64 % 2 == 0
 }
 
-/// The wipe confirmation's body; the cloud line only when a cloud copy will also go.
 pub fn wipe_body(signed_in: bool) -> String {
     if signed_in { format!("{}\n\n{}", settings::RESET_WARNING, settings::CLOUD_WIPE_NOTE) } else { settings::RESET_WARNING.into() }
 }
@@ -131,7 +120,6 @@ impl Menus {
         self.open_at("Resume");
     }
 
-    /// Opens the pause menu with the cursor on card `card`.
     pub fn open_at(&mut self, card: &str) {
         if self.pause.open_menu() == PauseEffect::Open {
             self.pause.return_card = card.into();
@@ -151,12 +139,10 @@ impl Menus {
         self.tree = Tree::new();
     }
 
-    /// The page that takes presses: the popup if one is up, else the main page.
     fn top(&self) -> Option<&Page> {
         self.popup.as_ref().map(|p| &p.0).or(self.page.as_ref())
     }
 
-    /// Rebuilds the tree for the current view; the cursor lands on `focus` (a page key) when it still exists.
     fn show(&mut self, focus: Option<&str>) {
         self.tree = Tree::new();
         self.glide = None;
@@ -192,7 +178,6 @@ impl Menus {
         self.page = Some(page);
     }
 
-    /// Esc or Start: opens the menu from the drive screen, else steps back like Back does.
     pub fn toggle(&mut self) -> Vec<Effect> {
         if self.is_open() {
             self.press(Action::Back)
@@ -202,7 +187,6 @@ impl Menus {
         }
     }
 
-    /// One direction, accept or back press.
     pub fn press(&mut self, a: Action) -> Vec<Effect> {
         if a == Action::Accept && self.is_typing() {
             self.tree.editing = false;
@@ -229,7 +213,6 @@ impl Menus {
         self.run(intent)
     }
 
-    /// Left and right on a list's step row change its value, and Accept does nothing there (a code row also takes up, down and Accept); `None` for any other press.
     fn step_press(&mut self, a: Action) -> Option<Vec<Effect>> {
         let page = self.top()?;
         let f = self.tree.focus.filter(|f| page.steps.contains(f))?;
@@ -314,7 +297,6 @@ impl Menus {
         vec![]
     }
 
-    /// Puts the cloud's two diverged saves in front of the player, opening the menu if it is closed.
     pub fn show_conflict(&mut self, s: &conflict::Summary) {
         self.open();
         self.open_popup(conflict::spec(s));
@@ -325,7 +307,6 @@ impl Menus {
         self.open_popup(notice(body));
     }
 
-    /// Takes the cloud's current state for the account page, rebuilding it only when something shown changed.
     pub fn set_account(&mut self, a: AccountModel) {
         let a = AccountModel { email: std::mem::take(&mut self.model.account.email), code: std::mem::take(&mut self.model.account.code), ..a };
         if a == self.model.account {
@@ -359,7 +340,6 @@ impl Menus {
         self.tree.set_text(n, &text);
     }
 
-    /// Types `text` if a field is being edited; false means nothing was listening and the caller should treat it as an ordinary input.
     pub fn type_if_editing(&mut self, text: &str) -> bool {
         let editing = self.is_typing();
         if editing {
@@ -398,7 +378,6 @@ impl Menus {
         vec![]
     }
 
-    /// The page is rebuilt under the popup and again when it closes; both keep the cursor on the card it was on.
     fn open_popup(&mut self, spec: ConfirmSpec) {
         self.popup = Some((Page::new(0), spec));
         self.show(None);
@@ -429,11 +408,9 @@ impl Menus {
         vec![Effect::RunKey(key)]
     }
 
-    /// Shows a rally-run screen over the game; the cursor stays on the card it was on when the same screen is refreshed.
     pub fn open_run(&mut self, page: super::run::RunPage) {
         let same = self.view == View::Run && self.is_open() && self.run_page.as_ref().is_some_and(|p| p.id == page.id);
         let keep = if same { self.page.as_ref().and_then(|p| p.selected_card(&self.tree)) } else { None };
-        // A list keeps its cursor by key and its scroll.
         let keep_key = if same && page.list { self.focused_key() } else { None };
         let keep_scroll = if same && page.list { self.scroll_node().map(|n| n.1) } else { None };
         if !same {
@@ -459,7 +436,6 @@ impl Menus {
         }
     }
 
-    /// The top page's scroll list and how far down it is.
     fn scroll_node(&self) -> Option<(NodeId, f32)> {
         let root = self.top()?.root;
         self.tree.descendants(root).into_iter().find_map(|i| match self.tree.n(i).kind {
@@ -468,7 +444,6 @@ impl Menus {
         })
     }
 
-    /// The stage-cleared picture to paint, when that screen is up.
     pub fn results(&self) -> Option<&super::results::Results> {
         self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.results.as_ref())
     }
@@ -481,12 +456,10 @@ impl Menus {
         self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.roadmap.as_ref())
     }
 
-    /// Whether the stage replay is up: the game keeps running behind it.
     pub fn replay_up(&self) -> bool {
         self.run_up() && self.run_page.as_ref().is_some_and(|p| p.replay)
     }
 
-    /// Whether a rally-run screen is up.
     pub fn run_up(&self) -> bool {
         self.is_open() && self.view == View::Run && self.popup.is_none()
     }
@@ -522,7 +495,6 @@ impl Menus {
         }
     }
 
-    /// Starts waiting for the key or pad press to bind to a `slot:action` button; false if `key` isn't one.
     fn start_capture(&mut self, key: &str) -> bool {
         let Some((slot, action)) = key.split_once(':') else { return false };
         let Some(i) = settings::BINDINGS.iter().position(|b| b.0 == action) else { return false };
@@ -544,7 +516,6 @@ impl Menus {
         }
     }
 
-    /// The press the player made while a binding button waited; a press from the other kind of device keeps waiting.
     pub fn capture(&mut self, ev: Ev) -> Vec<Effect> {
         let Some((i, s)) = self.capture else { return vec![] };
         let slot = [SLOT_KEYBOARD, SLOT_CONTROLLER][s];
@@ -558,7 +529,6 @@ impl Menus {
         vec![Effect::Bindings(bindings_to_json(&self.remap.bindings))]
     }
 
-    /// Takes the saved `input_bindings` setting.
     pub fn set_bindings(&mut self, saved: &Value) {
         self.remap.bindings = bindings_from_json(saved);
         self.refresh_binds();
@@ -578,7 +548,6 @@ impl Menus {
         self.is_open() && self.view == View::Wreck && self.popup.is_none()
     }
 
-    /// Every page but the Wrecked one pauses the game; a wreck keeps rolling behind its page.
     pub fn pause_up(&self) -> bool {
         self.is_open() && self.view == View::Pause && self.popup.is_none()
     }
@@ -592,13 +561,11 @@ impl Menus {
         vec![Effect::Respawn]
     }
 
-    /// Takes the weather ids the Dev page's weather button steps through, and the one forced now ("" for Auto).
     pub fn set_weathers(&mut self, ids: Vec<String>, forced: &str) {
         self.weathers = ids;
         self.model.dev_weather = if forced.is_empty() { "Auto".into() } else { forced.to_string() };
     }
 
-    /// Once per frame with the clock in seconds: the cloud cover goes up with the account request and stays at least `MIN_COVER_VISIBLE_SEC`.
     pub fn tick_busy(&mut self, now: f64) {
         match (&mut self.busy, self.model.account.busy) {
             (None, true) => self.busy = Some(Busy::cover(now)),
@@ -610,7 +577,6 @@ impl Menus {
         }
     }
 
-    /// Shows the failure notice; false (nothing shown) when another popup is already up, as `ConfirmPopup.open` refuses to stack.
     pub fn show_wipe_failed(&mut self) -> bool {
         if self.popup.is_some() {
             return false;
@@ -620,7 +586,6 @@ impl Menus {
         true
     }
 
-    /// Headline and detail for the cover: the wipe has its own words, other cloud calls a generic one.
     pub fn busy_text(&self) -> (&'static str, &'static str) {
         if self.model.account.wiping { ("Wiping your progress…", "Clearing your cloud save…") } else { ("Syncing your progress…", "") }
     }
@@ -733,7 +698,6 @@ impl Menus {
         vec![fx]
     }
 
-    /// The widget under `p` (logical pixels) that can take the cursor, topmost first.
     fn hit(&self, p: [f32; 2]) -> Option<NodeId> {
         let root = self.top()?.root;
         let t = &self.tree;
@@ -741,7 +705,6 @@ impl Menus {
         t.descendants(root).into_iter().rev().find(|&i| nav::is_focusable(t, i) && t.on_screen(i) && t.n(i).rect.contains(p) && !clipped(i))
     }
 
-    /// A press: starts a card drag on a card page (unless it lands on a button outside the cards, like Back), else puts the cursor on the widget under `p` (a slider also jumps to `p`).
     pub fn pointer_down(&mut self, p: [f32; 2]) -> Vec<Effect> {
         self.cancel_capture();
         self.drag = None;
@@ -789,7 +752,6 @@ impl Menus {
         self.tree.dirty_layout = true;
     }
 
-    /// A mouse wheel notch (positive `dy` scrolls down) over the page's scroll list.
     pub fn wheel(&mut self, dy: f32) {
         if let Some(v) = self.teleport.as_mut().filter(|_| self.popup.is_none()) {
             let r = self.tree.n(v.area).rect;
@@ -849,14 +811,12 @@ impl Menus {
         }
     }
 
-    /// A release: ends a card drag (snapping to a card), presses the card or button that was tapped.
     pub fn pointer_up(&mut self, p: [f32; 2]) -> Vec<Effect> {
         if let Some(v) = self.teleport.as_mut() {
             if let Some((_, _, moved)) = v.drag.take() {
                 if moved {
                     return vec![];
                 }
-                // A tap on the cursor teleports; anywhere else on the map moves the cursor there.
                 let r = self.tree.n(v.area).rect;
                 let c = v.to_screen(r, v.cursor);
                 if (p[0] - c[0]).hypot(p[1] - c[1]) <= super::teleport::TAP_PX {
@@ -890,7 +850,6 @@ impl Menus {
             if page.is_some_and(|pg| pg.rows.contains(&n)) && !self.pressed_again {
                 return vec![];
             }
-            // A finger has no left and right, so a second tap steps a value up.
             if page.is_some_and(|pg| pg.steps.contains(&n)) {
                 return self.step_press(Action::Right).unwrap_or_default();
             }
@@ -899,7 +858,6 @@ impl Menus {
         vec![]
     }
 
-    /// Steps the card row's slide, and the teleport map.
     pub fn glide_tick(&mut self, dt: f32) {
         if let Some(v) = self.teleport.as_mut() {
             let r = self.tree.n(v.area).rect;
@@ -907,7 +865,6 @@ impl Menus {
             return;
         }
         if let (None, None, Some(page)) = (&self.glide, &self.drag, &self.page) {
-            // Card widths are only known once laid out, so a row at rest re-centres on its card every frame.
             page.sync_carousel(&mut self.tree);
         }
         let (Some(g), Some(page)) = (&mut self.glide, &self.page) else { return };
@@ -918,14 +875,12 @@ impl Menus {
         }
     }
 
-    /// Once per frame: the opening cursor grabs of every page in the tree.
     pub fn update(&mut self) {
         for i in 0..self.tree.navs.len() {
             Nav::update(&mut self.tree, i);
         }
     }
 
-    /// The teleport map's arrows and Accept: arrows move the cursor, Accept teleports (or goes back, on Back). `None` when that page isn't up.
     fn teleport_press(&mut self, a: Action) -> Option<Vec<Effect>> {
         let v = self.teleport.as_mut().filter(|_| self.popup.is_none())?;
         let r = self.tree.n(v.area).rect;
@@ -950,7 +905,6 @@ impl Menus {
         self.run_key(&key)
     }
 
-    /// A stick moved while the teleport map is up: `axis` 0 and 1 are the left stick's x and y, 2 the right stick's y. False when the map isn't up.
     pub fn map_stick(&mut self, axis: usize, value: f32) -> bool {
         let Some(v) = self.teleport.as_mut() else { return false };
         v.stick[axis.min(2)] = value;

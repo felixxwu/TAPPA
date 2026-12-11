@@ -50,7 +50,6 @@ fn ramp(lo: f32, hi: f32, x: f32) -> f32 {
     return clamp((x - lo) / (hi - lo), 0.0, 1.0);
 }
 
-// The same leaf clumps and sky light as leafy bushes in cover.wgsl.
 const SKY_AMBIENT = vec3<f32>(0.73, 0.77, 0.86);
 
 fn hash33(p0: vec3<f32>) -> vec3<f32> {
@@ -83,10 +82,8 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     let kind = surface.mode.x;
     let hedge = kind < 0.5 && i.extra.x > 0.0;
     if kind < 1.5 && !hedge {
-        // Fences and hedges use level_prop.gdshader with vertex_color_is_srgb on, so Godot decodes their vertex colour; nothing else does.
         albedo = select(pow((albedo + 0.055) / 1.055, vec3<f32>(2.4)), albedo / 12.92, albedo <= vec3<f32>(0.04045));
     }
-    // Sampled outside the branches: browsers reject textureSample behind a per-pixel condition.
     let t = textureSample(tex, samp, i.uv);
     if hedge {
         let c = cells(i.world * i.extra.x * 3.0);
@@ -106,7 +103,6 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     }
     var light = frame.light.rgb;
     if kind > 2.5 {
-        // The crowd's (and the for-sale cars') ps1_models_lit.gdshader with its uniform defaults (used as they are, like everything else in the gamma-space pipeline).
         let n = normalize(i.normal);
         let ambient = mix(vec3<f32>(0.35), vec3<f32>(0.5), n.y * 0.5 + 0.5);
         light = (ambient + vec3<f32>(0.5) * max(dot(n, normalize(vec3<f32>(0.4, 0.9, 0.35))), 0.0)) * light;
@@ -117,7 +113,6 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     return vec4<f32>(clamp(mix(lit, frame.fog.rgb, fog), vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 
-// Added onto what is behind it; the vertex colour is how much light it adds.
 @fragment
 fn fs_beam(i: Out) -> @location(0) vec4<f32> {
     return vec4<f32>(i.color.rgb, 0.0);
@@ -125,7 +120,6 @@ fn fs_beam(i: Out) -> @location(0) vec4<f32> {
 
 const LINE_ALPHA = 0.4;
 
-// The racing line: its own colour, see-through.
 @fragment
 fn fs_line(i: Out) -> @location(0) vec4<f32> {
     return vec4<f32>(i.color.rgb, LINE_ALPHA);

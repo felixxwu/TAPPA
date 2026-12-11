@@ -42,7 +42,6 @@ fn jolt() -> Outcome {
     Outcome { ok: a.len() == TICKS as usize && a == b, detail: hex_lines(&a) }
 }
 
-// The heightfield shape is built on a worker; the world and the box stay on this thread.
 async fn jolt_worker() -> Outcome {
     let shape = Workers::spawn(physics::spike::build_heightfield_shape).join().await;
     let got = physics::spike::drop_box_trace_on(shape, TICKS as _);

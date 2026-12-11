@@ -1,14 +1,11 @@
 //! Fake physics for the pace ghost: it only dresses the pace's point on the racing line with suspension, body lean and a little drift.
 
 const G: f32 = 9.81;
-/// How far a wheel moves in its arch from rest.
 const TRAVEL_M: f32 = 0.15;
 const MIN_SPEED: f32 = 5.0;
 const STEP_S: f32 = 1.0 / 60.0;
-/// How quickly the drift angle builds and fades.
 const DRIFT_EASE_S: f32 = 0.25;
 
-/// What the pace is doing this moment. `yaw` is about +y from -z (left positive), as are `yaw_rate` and drift.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Motion {
     pub at: [f32; 2],
@@ -16,9 +13,7 @@ pub struct Motion {
     pub yaw_rate: f32,
     pub speed: f32,
     pub accel: f32,
-    /// The pace car's cornering limit, in g.
     pub grip: f32,
-    /// The slip angle of peak grip on the surface under it.
     pub max_drift: f32,
 }
 
@@ -38,7 +33,6 @@ struct Spring {
 }
 
 impl Spring {
-    // Damping against the target's own speed means a steady climb is followed without sagging behind.
     fn step(&mut self, target: f32, dt: f32, t: Tune) {
         let w = std::f32::consts::TAU * t.spring_hz;
         let tv = (target - self.target) / dt;
@@ -58,7 +52,6 @@ pub struct GhostBody {
     started: bool,
 }
 
-/// The drawn ghost: body `pose` (basis columns then origin, the origin's y being the ground under the model's middle) and each wheel's hub height shift.
 #[derive(Clone, Debug)]
 pub struct Drawn {
     pub pose: [f32; 12],
@@ -68,7 +61,6 @@ pub struct Drawn {
 }
 
 impl GhostBody {
-    /// Moves on `dt` seconds (0 holds still). `wheels` are the hubs in car space, forward being -z.
     pub fn step(&mut self, dt: f32, m: Motion, wheels: &[[f32; 3]], radius: f32, ground: impl Fn(f32, f32) -> f32, t: Tune) -> Drawn {
         let moving = m.speed > MIN_SPEED;
         let usage = if moving { (m.speed * m.yaw_rate / (m.grip.max(0.1) * G)).clamp(-1.0, 1.0) } else { 0.0 };
@@ -76,7 +68,6 @@ impl GhostBody {
         let yaw = m.yaw + self.drift;
         let (s, c) = yaw.sin_cos();
         let under: Vec<f32> = wheels.iter().map(|w| ground(m.at[0] + w[0] * c + w[2] * s, m.at[1] - w[0] * s + w[2] * c)).collect();
-        // The plane through the ground under the wheels: mean height, and its slope fore-aft and across.
         let n = wheels.len().max(1) as f32;
         let mean = if wheels.is_empty() { ground(m.at[0], m.at[1]) } else { under.iter().sum::<f32>() / n };
         let slope = |axis: usize| {
@@ -102,7 +93,6 @@ impl GhostBody {
         self.spin %= std::f32::consts::TAU;
         let (sp, cp) = self.pitch.x.sin_cos();
         let (sr, cr) = self.roll.x.sin_cos();
-        // Ry(yaw) · Rx(pitch) · Rz(roll)
         let x = [c * cr + s * sp * sr, cp * sr, -s * cr + c * sp * sr];
         let y = [-c * sr + s * sp * cr, cp * cr, s * sr + c * sp * cr];
         let z = [s * cp, -sp, c * cp];

@@ -6,7 +6,6 @@ pub struct Present {
     bind_group: wgpu::BindGroup,
 }
 
-/// Configures `surface` for `width` x `height` and returns the format to build `Present` for.
 pub fn configure(adapter: &wgpu::Adapter, device: &wgpu::Device, surface: &wgpu::Surface, width: u32, height: u32) -> wgpu::TextureFormat {
     let caps = surface.get_capabilities(adapter);
     let format = caps.formats.iter().copied().find(|f| !f.is_srgb()).unwrap_or(caps.formats[0]);
@@ -74,7 +73,6 @@ impl Present {
         Present { pipeline, layout, bind_group }
     }
 
-    /// Points the blit at a new source texture, after the renderer re-made its colour target.
     pub fn set_source(&mut self, device: &wgpu::Device, source: &wgpu::TextureView) {
         self.bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("blit"),
@@ -83,7 +81,6 @@ impl Present {
         });
     }
 
-    /// Blits the frame to `target`, then lets `ui` draw in the same pass at the target's own pixels, so UI text lands on whole device pixels instead of being stretched with the scene.
     pub fn draw(&self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, ui: &mut dyn FnMut(&mut wgpu::RenderPass<'_>)) {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("present"),

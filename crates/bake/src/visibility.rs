@@ -12,14 +12,12 @@ const SIDES: [f32; 3] = [-1.0, 0.0, 1.0];
 const SIDE_M: f32 = 3.0;
 const EYES: [f32; 2] = [1.2, 3.0];
 const NEAR: f32 = 0.3;
-// The ground hides trees as if it were this much lower, so a tree it only just covers is still drawn.
 const GROUND_SLACK_M: f32 = 0.5;
 const STAR_CARDS: usize = 6;
 const CHUNK: usize = 16;
 const SI: i64 = 256;
 const SUB: f32 = SI as f32;
 
-/// A tree sheet's alpha channel, row-major, top row first.
 pub struct AlphaMask {
     pub width: usize,
     pub height: usize,
@@ -106,7 +104,6 @@ impl<'a> Scene<'a> {
         Scene { b, half, tile_n, tile_sphere, tree_sphere, masks, gcell }
     }
 }
-
 
 impl Ground {
     fn new(s: &Scene, centre: [f32; 2], reach: f32) -> Ground {
@@ -370,8 +367,6 @@ pub fn row_count(b: &LevelBake) -> usize {
 
 const WINDOW_M: f32 = 200.0;
 
-/// Which ground window each row is drawn in: the ground mesh is rebuilt, on a grid starting at the window's corner, once the viewpoint is 200 m from the last rebuild or a new road starts.
-/// Windows never depend on how many rows other roads have, so editing one road leaves the others' windows alone.
 fn windows(b: &LevelBake) -> Vec<[f32; 2]> {
     let mut out = vec![[0.0; 2]; row_count(b)];
     let mut at = [f32::INFINITY; 2];
@@ -388,7 +383,6 @@ fn windows(b: &LevelBake) -> Vec<[f32; 2]> {
     out
 }
 
-/// `render` for just the listed rows, in the order given.
 pub fn render_rows(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Option<AlphaMask>, rows: &[usize]) -> Result<Vec<Vec<i32>>, String> {
     let scene = Scene::new(b, tree_alpha);
     let win = windows(b);
@@ -464,7 +458,6 @@ pub fn render_rows(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Opti
 
 const BLOCK: usize = 64;
 
-/// What a tree sheet's alpha contributes to a cache key.
 fn kind_digest(kind: &str, mask: Option<AlphaMask>) -> String {
     let mut bytes = kind.as_bytes().to_vec();
     if let Some(m) = mask {
@@ -475,7 +468,6 @@ fn kind_digest(kind: &str, mask: Option<AlphaMask>) -> String {
     sha256(&bytes)
 }
 
-/// One hash per BLOCK² square of the height grid, so a window's key can cover thousands of cells by hashing a few dozen block hashes.
 fn height_blocks(b: &LevelBake) -> (usize, Vec<String>) {
     let n = b.n as usize;
     let nb = n.div_ceil(BLOCK);
@@ -493,8 +485,6 @@ fn height_blocks(b: &LevelBake) -> (usize, Vec<String>) {
     (nb, out)
 }
 
-/// `render`, but each ground window (a run of rows drawn on the same ground) is reused from `dir` when nothing it can see has changed; otherwise it is rendered and saved there.
-/// A window's key covers its viewpoints, the ground heights within reach and the trees within reach (by content, not id, so adding a tree elsewhere keeps it valid), and this file's source.
 pub fn render_cached(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Option<AlphaMask>, dir: &Path) -> Result<Vec<Vec<i32>>, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let total = row_count(b);
@@ -592,7 +582,6 @@ pub fn render_cached(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Op
     Ok(out)
 }
 
-/// Rows as positions in `candidates` (ascending tree ids), so the file stays valid when ids elsewhere shift.
 fn encode_rows(rows: &[Vec<i32>], candidates: &[usize]) -> Result<Vec<u8>, String> {
     let mut out = (rows.len() as u32).to_le_bytes().to_vec();
     for row in rows {

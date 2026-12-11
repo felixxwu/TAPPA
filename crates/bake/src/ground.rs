@@ -17,7 +17,6 @@ const BEND_START_RADIUS: f64 = 80.0;
 const BEND_FLAT_RADIUS: f64 = 25.0;
 const BEND_GRADE_KEEP: f64 = 0.15;
 const BEND_SPREAD: f64 = 50.0;
-/// Metres of ground past a road or gravel patch edge kept flat at its height.
 pub static FLAT_MARGIN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| config::Config::defaults().f64("level_road_flat_margin"));
 
 pub struct Node {
@@ -53,7 +52,6 @@ fn node(v: &Value) -> Node {
     }
 }
 
-/// LevelData.chains: a save's road chains; an older save's single `road` is one chain.
 pub fn chains(d: &Value) -> Vec<Chain> {
     let list = if let Some(r) = d["roads"].as_array() {
         r.clone()
@@ -65,12 +63,10 @@ pub fn chains(d: &Value) -> Vec<Chain> {
     list.iter().map(|c| c.as_array().map_or_else(Vec::new, |a| a.iter().map(node).collect())).collect()
 }
 
-/// LevelData.parse_patches.
 pub fn parse_patches(d: &Value) -> Vec<Vec<[f32; 2]>> {
     polygons(&d["gravelPatches"])
 }
 
-/// The save's `gravelYards`: gravel polygons that leave the terrain under them as it is (a farm's courtyard).
 pub fn parse_yards(d: &Value) -> Vec<Vec<[f32; 2]>> {
     polygons(&d["gravelYards"])
 }
@@ -101,7 +97,6 @@ impl Terrain {
         Terrain { size, hm, grid_n }
     }
 
-    /// LevelData.natural: the saved height grid, or flat.
     pub fn natural(&self, x: f64, z: f64) -> f64 {
         if self.grid_n == 0 {
             return 0.0;
@@ -123,7 +118,6 @@ pub struct Ground {
     pub roads: Roads,
     patch_h: Vec<f32>,
     junctions: Vec<[f32; 3]>,
-    /// Index of the spline segment (node i to i+1 of its chain) each road sample lies on.
     pub seg: Vec<i32>,
     jcell: f64,
     jbuckets: HashMap<i64, Vec<usize>>,
@@ -295,12 +289,10 @@ impl Samples {
 }
 
 impl Ground {
-    /// Each gravel patch's level.
     pub fn patch_heights(&self) -> &[f32] {
         &self.patch_h
     }
 
-    /// Where roads meet: (x, z, half-width).
     pub fn junctions(&self) -> &[[f32; 3]] {
         &self.junctions
     }
@@ -319,7 +311,6 @@ impl Ground {
         out
     }
 
-    /// LevelData.junction_at: (weight, junction half-width).
     pub fn junction_at(&self, x: f64, z: f64) -> (f32, f32) {
         let mut best = (0f32, 0f32);
         for ji in self.near_junctions(x, z) {
@@ -333,14 +324,13 @@ impl Ground {
         best
     }
 
-    /// LevelData.road_frame with its junctions.
-    pub fn road_frame(&self, x: f64, z: f64) -> [f32; 4] {
+    pub fn road_frame(&self, x: f64, z: f64) -> level::RoadFrame {
         let mut f = self.roads.road_frame(x, z);
-        let jn = self.junction_at(x, z);
-        if f[0] != f32::INFINITY {
-            f[1] = lerpf(f[1] as f64, jn.1 as f64, jn.0 as f64) as f32;
+        let (weight, half_width) = self.junction_at(x, z);
+        if f.across_m.is_some() {
+            f.half_width_m = lerpf(f.half_width_m as f64, half_width as f64, weight as f64) as f32;
         }
-        f[3] = jn.0;
+        f.junction = weight;
         f
     }
 
@@ -348,23 +338,20 @@ impl Ground {
         self.ground_near(x, z).0
     }
 
-    /// The ground height, and `Roads::nearest` at the same point.
-    pub fn ground_near(&self, x: f64, z: f64) -> (f64, [f32; 4]) {
+    pub fn ground_near(&self, x: f64, z: f64) -> (f64, Option<level::RoadPoint>) {
         let mut h = self.terrain.natural(x, z);
         let near = self.roads.nearest(x, z);
-        if near[0] != f32::INFINITY {
-            let (ny, nz) = (near[1] as f64, near[2] as f64);
-            h = ny - 0.05 + (h - ny + 0.05) * smoothstep(nz + *FLAT_MARGIN, nz + *FLAT_MARGIN + FALLOFF, near[0] as f64);
+        if let Some(n) = near {
+            let (ny, nz) = (n.height_m as f64, n.half_width_m as f64);
+            h = ny - 0.05 + (h - ny + 0.05) * smoothstep(nz + *FLAT_MARGIN, nz + *FLAT_MARGIN + FALLOFF, n.dist_m as f64);
         }
-        let p = self.roads.patch_at(x, z);
-        if (p[0] as f64) < *FLAT_MARGIN + PATCH_FALLOFF && (p[1] as usize) < self.patch_h.len() {
-            let top = self.patch_h[p[1] as usize] as f64 - 0.05;
-            h = top + (h - top) * smoothstep(*FLAT_MARGIN, *FLAT_MARGIN + PATCH_FALLOFF, p[0] as f64);
+        if let Some(p) = self.roads.patch_at(x, z).filter(|p| (p.signed_dist_m as f64) < *FLAT_MARGIN + PATCH_FALLOFF && p.index < self.patch_h.len()) {
+            let top = self.patch_h[p.index] as f64 - 0.05;
+            h = top + (h - top) * smoothstep(*FLAT_MARGIN, *FLAT_MARGIN + PATCH_FALLOFF, p.signed_dist_m as f64);
         }
         (h, near)
     }
 
-    /// LevelData._build_road: each chain's Hermite spline, smoothed level, bend flattening, junction and patch levelling.
     pub fn build(terrain: Terrain, all: &[Chain], mut patches: Vec<Vec<[f32; 2]>>, yards: Vec<Vec<[f32; 2]>>) -> Ground {
         let cs: Vec<&Chain> = all.iter().filter(|c| c.len() >= 2).collect();
         let junctions = find_junctions(&cs);
@@ -538,7 +525,6 @@ impl Ground {
         dist
     }
 
-    /// A road that ends inside a gravel yard comes down to the terrain's own height there over `YARD_EASE_SLOPE` of climb, since the ground past the road's end keeps its natural height and would otherwise stop at a ledge.
     fn ease_yard_ends(&self, s: &mut Samples, yards: &[Vec<[f32; 2]>]) {
         let n = s.sx.len();
         let mut start = 0;
@@ -568,7 +554,6 @@ impl Ground {
         }
     }
 
-    /// LevelData._level_patches: each patch's level, and the roads easing onto it.
     fn level_patches(&mut self, s: &mut Samples, patches: &[Vec<[f32; 2]>]) {
         let boxes: Vec<[f64; 4]> = patches
             .iter()

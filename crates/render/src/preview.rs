@@ -5,9 +5,7 @@ use crate::frame::DEPTH;
 use crate::target::TextureTarget;
 use glam::{Mat4, Vec3};
 
-/// Where the camera sits relative to the car's centre; only the direction matters, the distance is derived from the car's size.
 const EYE_DIRECTION: Vec3 = Vec3::new(3.2, 1.8, 3.6);
-/// The biggest car's radius (m): every car is framed as if this big, so they look their size beside each other.
 const FRAME_RADIUS: f32 = 3.21;
 
 struct Entry {
@@ -24,7 +22,6 @@ pub struct CarPreview {
     cars: Vec<Entry>,
 }
 
-/// The middle and the half-diagonal of the box around every vertex of `source` (a wheel's vertices sit around its hub).
 fn bounds(source: &CarSource) -> (Vec3, f32) {
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     for part in &source.parts {
@@ -42,7 +39,6 @@ fn bounds(source: &CarSource) -> (Vec3, f32) {
 }
 
 impl CarPreview {
-    /// A strip of `cells` squares of `cell_px` pixels each.
     pub fn new(device: &wgpu::Device, cells: u32, cell_px: u32) -> CarPreview {
         let size = (cells * cell_px, cell_px);
         let depth = device
@@ -60,7 +56,6 @@ impl CarPreview {
         CarPreview { target: TextureTarget::new(device, size), depth, cell_px, cars: vec![] }
     }
 
-    /// The strip's colour texture, for `UiPass::set_preview`.
     pub fn view(&self) -> &wgpu::TextureView {
         self.target.view()
     }
@@ -69,12 +64,10 @@ impl CarPreview {
         self.cars.iter().any(|e| e.id == id)
     }
 
-    /// The ids that can be drawn.
     pub fn ids(&self) -> Vec<String> {
         self.cars.iter().map(|e| e.id.clone()).collect()
     }
 
-    /// Makes car `id` drawable from its loaded mesh; a second call for the same id does nothing.
     pub fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, id: &str, source: &CarSource) -> Result<(), String> {
         if self.has(id) {
             return Ok(());
@@ -84,8 +77,6 @@ impl CarPreview {
         Ok(())
     }
 
-    /// Draws car `cells[i]` into cell `i`, turned `yaw` radians, all in one pass; an id that is not added leaves its cell empty.
-    /// The camera is a narrow lens (`fov_deg`) backed off until the biggest car, at any heading, fits a cell with `margin` to spare.
     pub fn render(&mut self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, cells: &[String], yaw: f32, fov_deg: f32, margin: f32) {
         if !cells.iter().any(|id| self.has(id)) {
             return;

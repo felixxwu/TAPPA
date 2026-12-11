@@ -1,4 +1,3 @@
-// What the GL variants of the level shaders read in place of storage buffers: the mesh vertex and the visible instance arrive as vertex attributes.
 struct VertexIn {
     @location(0) a: vec4<f32>,
     @location(1) b: vec4<f32>,

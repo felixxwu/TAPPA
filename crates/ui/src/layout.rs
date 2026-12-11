@@ -75,9 +75,7 @@ pub enum Kind {
     Slider { value: f32, min: f32, max: f32, step: f32, editable: bool },
     TextField { text: String },
     Layer,
-    /// A 1-bit pixel-art icon from `FontMetrics::add_icon`, drawn at the largest whole-number scale that fits.
     Icon { name: String },
-    /// A spinning 3D car drawn into the slot; `DrawList` falls back to the `car` icon until that car's picture is ready.
     CarPreview { id: String },
 }
 
@@ -104,7 +102,6 @@ pub struct Node {
     pub style: Option<BoxStyle>,
     pub focus_style: Option<BoxStyle>,
     pub color: Color,
-    /// Opacity of this node and everything under it (a dimmed card).
     pub alpha: f32,
     pub rect: Rect,
 }
@@ -154,7 +151,6 @@ impl Node {
         }
     }
 
-    /// What `menu_flow.gd` -> `boxes` calls it: the text for a label or button, else the Godot class.
     pub fn box_name(&self) -> String {
         match &self.kind {
             Kind::Label { text, .. } | Kind::Button { text, .. } => text.clone(),
@@ -176,7 +172,6 @@ impl Node {
     }
 }
 
-/// Every node of the UI, pages and modals alike, plus what the viewport owns: the focused node and whether it is being typed into.
 #[derive(Default)]
 pub struct Tree {
     pub nodes: Vec<Node>,
@@ -225,7 +220,6 @@ impl Tree {
         id
     }
 
-    /// A menu button: uppercased, the fixed row height and minimum width, not yet focusable until a nav attaches.
     pub fn button(&mut self, parent: NodeId, text: &str) -> NodeId {
         let id = self.add(Some(parent), Kind::Button { text: theme::caps(text), disabled: false, mult: theme::BODY });
         self.m(id).min = [theme::BUTTON_MIN_W as f32, theme::MENU_ROW_H as f32];
@@ -263,12 +257,10 @@ impl Tree {
         }
     }
 
-    /// Modals that are up (not freed, not hidden), the oldest first.
     pub fn modal_open(&self) -> Option<NodeId> {
         self.modals.iter().copied().find(|&m| !self.in_dying_subtree(m) && self.n(m).visible)
     }
 
-    /// Is the player typing into a text field right now? A field the cursor merely rests on does not count.
     pub fn is_text_editing(&self) -> bool {
         self.editing && self.focus.is_some_and(|f| matches!(self.n(f).kind, Kind::TextField { .. }))
     }
@@ -277,7 +269,6 @@ impl Tree {
         self.ancestors(id).any(|a| self.n(a).dying)
     }
 
-    /// `id` then each parent up to the root.
     pub fn ancestors(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
         std::iter::successors(Some(id), move |&i| self.n(i).parent)
     }
@@ -286,17 +277,14 @@ impl Tree {
         id != anc && self.ancestors(id).any(|a| a == anc)
     }
 
-    /// Visible by the control chain only: a hidden `Layer` above it does not count, as in Godot.
     pub fn control_visible(&self, id: NodeId) -> bool {
         self.ancestors(id).all(|a| self.n(a).visible || matches!(self.n(a).kind, Kind::Layer))
     }
 
-    /// Visible by every ancestor, layers included: actually on screen.
     pub fn on_screen(&self, id: NodeId) -> bool {
         self.ancestors(id).all(|a| self.n(a).visible)
     }
 
-    /// Descendants of `root` (not `root` itself) in tree order.
     pub fn descendants(&self, root: NodeId) -> Vec<NodeId> {
         let mut out = vec![];
         let mut stack: Vec<NodeId> = self.n(root).children.iter().rev().copied().collect();
@@ -307,7 +295,6 @@ impl Tree {
         out
     }
 
-    /// Every visible node under `root` as `(name, rect)`, in tree order, the way `menu_flow.gd` -> `boxes` lists them.
     pub fn boxes(&self, root: NodeId) -> Vec<(String, Rect)> {
         let mut out = vec![];
         let mut stack = vec![root];
@@ -376,7 +363,6 @@ impl Tree {
         })
     }
 
-    /// Lays out `root` to fill `area`, then every descendant by its parent's rules.
     pub fn layout(&mut self, root: NodeId, area: Rect, font: &FontMetrics) {
         self.place(root, area, font);
     }
@@ -428,7 +414,6 @@ impl Tree {
         }
     }
 
-    /// Godot's `fit_child_in_rect`: fill or shrink-and-align the child inside `r`, never below its minimum size.
     fn fit(&self, k: NodeId, r: Rect, font: &FontMetrics) -> Rect {
         let n = self.n(k);
         let s = self.min_size(k, font);
@@ -467,7 +452,6 @@ impl Tree {
         Rect::new(x, y, w, h)
     }
 
-    /// Godot's `BoxContainer` resort: minimums first, the leftover shared among expanding children by ratio (children that would end below their minimum keep it).
     fn place_box(&mut self, kids: &[NodeId], r: Rect, sep: f32, vertical: bool, font: &FontMetrics) {
         let axis = if vertical { 1 } else { 0 };
         let mins: Vec<f32> = kids.iter().map(|&k| self.min_size(k, font)[axis]).collect();
@@ -517,7 +501,6 @@ impl Tree {
         self.m(id).anchors = [0.0, 0.0, 1.0, 1.0];
     }
 
-    /// Scrolls the nearest following `Scroll` ancestors just far enough to show `id`, then relays out is the caller's job.
     pub fn reveal(&mut self, id: NodeId) -> bool {
         let target = self.n(id).rect;
         let mut moved = false;
@@ -549,5 +532,4 @@ fn add(a: Vec2, b: Vec2) -> Vec2 {
     [a[0] + b[0], a[1] + b[1]]
 }
 
-/// Width of the vertical scrollbar a `Scroll` reserves when its content is taller than it.
 pub const SCROLLBAR_W: f32 = 8.0;

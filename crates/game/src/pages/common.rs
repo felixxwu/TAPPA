@@ -5,23 +5,17 @@ use ui::nav::{Nav, Opts, Outcome};
 use ui::theme::{self, BoxStyle, Role};
 use ui::Tree;
 
-/// A built page: its root (the nav is attached there) and what each pressable widget means.
 pub struct Page {
     pub root: NodeId,
     pub keys: Vec<(NodeId, String)>,
     pub back_key: Option<String>,
     pub carousel: Option<NodeId>,
-    /// A list page's focusable rows, which take a tap to select and another to press.
     pub rows: Vec<NodeId>,
-    /// The rows among them whose value left and right change.
     pub steps: Vec<NodeId>,
-    /// The code-entry rows among them, whose up and down change the character under the cursor.
     pub codes: Vec<NodeId>,
-    /// The empty node the host paints a map into (free roam's teleport page).
     pub area: Option<NodeId>,
 }
 
-/// What a nav outcome asks the host to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Intent {
     None,
@@ -53,13 +47,11 @@ impl Page {
         }
     }
 
-    /// The card under logical point `p`, if the page has a carousel.
     pub fn card_at(&self, tree: &Tree, p: [f32; 2]) -> Option<usize> {
         let row = self.carousel?;
         tree.n(row).children.iter().position(|&c| tree.n(c).rect.contains(p))
     }
 
-    /// Puts the cursor on card `i`'s button; `glide_from` then slides the row to it.
     pub fn select_card(&self, tree: &mut Tree, i: usize) {
         let Some(row) = self.carousel else { return };
         let Some(&card) = tree.n(row).children.get(i) else { return };
@@ -69,12 +61,10 @@ impl Page {
         }
     }
 
-    /// The row's current slide offset, for a drag to start from.
     pub fn row_x(&self, tree: &Tree) -> f32 {
         self.carousel.map_or(0.0, |r| tree.n(r).offsets[0])
     }
 
-    /// Puts the row `x` pixels along and fades each card by how close it is to the middle.
     pub fn set_row_x(&self, tree: &mut Tree, x: f32) {
         let Some(row) = self.carousel else { return };
         tree.m(row).offsets[0] = x;
@@ -86,14 +76,12 @@ impl Page {
         tree.dirty_layout = true;
     }
 
-    /// A slide from where the row is now to the card holding the cursor, if it is not already there.
     pub fn glide_from(&self, tree: &Tree) -> Option<Glide> {
         let to = carousel_x(tree, self.carousel?, self.selected_card(tree)?);
         let from = self.row_x(tree);
         ((to - from).abs() > 0.01).then_some(Glide { from, to, t: 0.0 })
     }
 
-    /// Drag release: a drag past `CARD_DRAG_STEP` of a card from the selected one steps that many cards (`end_drag_and_snap`).
     pub fn end_drag(&self, tree: &mut Tree, selected: usize, row_x: f32) {
         let Some(row) = self.carousel else { return };
         let n = tree.n(row).children.len();
@@ -103,13 +91,11 @@ impl Page {
         self.select_card(tree, to);
     }
 
-    /// Index of the card holding the cursor.
     pub fn selected_card(&self, tree: &Tree) -> Option<usize> {
         let (row, f) = (self.carousel?, tree.focus?);
         tree.n(row).children.iter().position(|&c| tree.is_ancestor_of(c, f))
     }
 
-    /// Jumps the card row so the focused card sits in the middle.
     pub fn sync_carousel(&self, tree: &mut Tree) {
         let (Some(row), Some(i)) = (self.carousel, self.selected_card(tree)) else { return };
         let x = carousel_x(tree, row, i);
@@ -119,10 +105,8 @@ impl Page {
     }
 }
 
-/// `card_carousel_snap_duration_s`: how long the row takes to slide to a card.
 const GLIDE_S: f32 = 0.22;
 
-/// The row's slide between two offsets, eased out cubically (`TRANS_CUBIC`, `EASE_OUT`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Glide {
     pub from: f32,
@@ -131,7 +115,6 @@ pub struct Glide {
 }
 
 impl Glide {
-    /// Advances by `dt` seconds; returns the offset now and whether the slide is over.
     pub fn step(&mut self, dt: f32) -> (f32, bool) {
         self.t = (self.t + dt / GLIDE_S).min(1.0);
         let k = 1.0 - (1.0 - self.t).powi(3);
@@ -142,10 +125,8 @@ impl Glide {
 pub const CARD_W: f32 = 220.0;
 pub const CARD_H: f32 = 308.0;
 pub const CARD_STEP: f32 = CARD_W + 36.0;
-/// `card_carousel_drag_step_fraction`.
 const CARD_DRAG_STEP: f32 = 0.35;
 
-/// The selected card is opaque; the others fade back (`card_carousel_unselected_alpha`).
 fn card_alpha(selected: bool) -> f32 {
     if selected {
         1.0
@@ -154,14 +135,10 @@ fn card_alpha(selected: bool) -> f32 {
     }
 }
 
-/// Three lines of body text, the fixed header slot every card page reserves so its cards sit at the same height.
-/// Every `icons/cards/*.png` a card can name (`Entry::icon`); the app packs each into the font atlas, so one missing here draws nothing.
 pub const CARD_ICONS: [&str; 29] = [
     "aero", "brakes", "car", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "multiplayer", "nitrous", "quit", "race", "repair", "reset_road", "rest_stop", "resume_run", "roam", "settings", "shield", "shop", "stats", "streamline", "supercharger", "tire", "trophy", "turbo",
 ];
 
-/// `CardUI.CARD_ICON_INSET`: how far the icon sits in from the art slot's edges.
-/// Godot's card scroll view is a little taller than the cards (room for its scrollbar), so the cards sit this far in.
 const CARD_VIEW_PAD: f32 = 4.0;
 const ART_H: f32 = 124.0;
 const CAR_ART_H: f32 = 170.0;
@@ -169,7 +146,6 @@ const CARD_ICON_INSET: f32 = 0.22;
 const CARD_COL_SEP: f32 = 10.0;
 const HEADER_SLOT_H: f32 = 60.0;
 
-/// The row offset that puts card `i`'s middle on the screen's middle; cards can be wider than `CARD_W`, so it reads where layout put them.
 fn carousel_x(tree: &Tree, row: NodeId, i: usize) -> f32 {
     match tree.n(row).children.get(i).map(|&c| tree.n(c).rect) {
         Some(c) if c.w > 0.0 => tree.n(row).rect.x - c.center()[0],
@@ -183,7 +159,6 @@ pub struct Frame {
     pub actions: NodeId,
 }
 
-/// `MenuPage`: a panel that hugs its content, centred, with the action buttons in a row under it.
 pub fn frame(tree: &mut Tree, title: &str, width: Option<f32>, dim: bool, alpha: f32) -> Frame {
     frame_with(tree, title, width, dim, alpha, theme::PANEL_PAD, theme::MARGIN)
 }
@@ -217,7 +192,6 @@ fn frame_with(tree: &mut Tree, title: &str, width: Option<f32>, dim: bool, alpha
     Frame { root, body, actions }
 }
 
-/// A `< Back` action button at the row height.
 pub fn back_button(tree: &mut Tree, parent: NodeId, label: &str) -> NodeId {
     let b = tree.row_button(parent, &theme::caps(label));
     tree.m(b).min[1] = theme::MENU_ROW_H as f32;
@@ -232,13 +206,9 @@ pub struct Entry {
     pub desc: String,
     pub extra: String,
     pub dim_extra: bool,
-    /// Shown but can't be picked: the title is drawn in the muted colour.
     pub greyed: bool,
-    /// An `icons/cards/` name drawn in the card's art slot (`generic` when empty).
     pub icon: String,
-    /// A catalogue car id shown spinning in 3D in the art slot instead of the icon (`CardUI`'s `car` entry key).
     pub car: String,
-    /// On a list page: what the row does, the heading it sits under and the colour of its value (`extra`).
     pub row: Row,
     pub section: String,
     pub role: Option<Role>,
@@ -246,15 +216,10 @@ pub struct Entry {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Row {
-    /// Accept sends the key.
     #[default]
     Press,
-    /// Left and right send `<key>:-` and `<key>:+`.
     Step,
-    /// Text typed one character at a time: left and right send `<key>:-` and `<key>:+` (the cursor),
-    /// up and down `<key>:up` and `<key>:down` (the character), Accept `<key>:ok`.
     Code,
-    /// Shown, never under the cursor.
     Info,
 }
 
@@ -309,20 +274,15 @@ impl Entry {
 pub struct CardSpec {
     pub title: String,
     pub header: Vec<String>,
-    /// Colours for `header` lines by index; missing ones are ink.
     pub header_roles: Vec<Role>,
     pub entries: Vec<Entry>,
     pub selected: usize,
-    /// The `< Back` action row button, with the key Back reports as; `None` for a page whose Back is the host's.
     pub back: Option<String>,
     pub back_key: Option<String>,
-    /// Dim the game behind the page (the pause overlay's backdrop).
     pub backdrop: bool,
-    /// More buttons beside Back.
     pub actions: Vec<Entry>,
 }
 
-/// `CardUI.card_page` + `card_list`: a titled row of cards, one focusable title button each, with the cursor on `selected`.
 pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     let f = frame_with(tree, &spec.title, None, !spec.backdrop, 0.0, 0, 0);
     if spec.backdrop {
@@ -404,7 +364,6 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     page
 }
 
-/// `SliderRow.build`: a panel (lit while its slider has the cursor) with the name over the value on the left and the slider over its end labels on the right.
 #[allow(clippy::too_many_arguments)]
 pub fn slider_row(tree: &mut Tree, parent: NodeId, name: &str, value: f32, min: f32, max: f32, step: f32, shown: &str, ends: (&str, &str)) -> (NodeId, NodeId) {
     let panel = tree.add(Some(parent), Kind::Panel);
@@ -433,10 +392,8 @@ pub struct ListSpec {
     pub header: Vec<(String, Role)>,
     pub rows: Vec<Entry>,
     pub selected: usize,
-    /// Buttons along the bottom, which never scroll away.
     pub footer: Vec<Entry>,
     pub back_key: Option<String>,
-    /// Dim the game behind the page.
     pub backdrop: bool,
 }
 
@@ -445,7 +402,6 @@ const LIST_MARGIN: f32 = 24.0;
 const ROW_PAD: i32 = 6;
 const ROW_SIDE_PAD: f32 = 18.0;
 
-/// The vertical counterpart of `card_page`: titled, scrolling rows (label left, value right) over a row of footer buttons.
 pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     let root = tree.add(None, Kind::Control);
     tree.full_rect(root);
@@ -472,7 +428,6 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     }
     let scroll = tree.add(Some(col), Kind::Scroll { follow_focus: true, scroll_y: 0.0 });
     tree.m(scroll).v_expand = true;
-    // Room inside the scrolling area for the rows' drop shadows, which it would otherwise cut off.
     let s = theme::shadow_offset();
     let inset = tree.add(Some(scroll), Kind::Margin([s, 0.0, s, s]));
     let list = tree.add(Some(inset), Kind::VBox { sep: theme::GAP_TIGHT as f32 });
@@ -509,7 +464,6 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
         if e.row == Row::Info {
             continue;
         }
-        // An unlettered button laid over the whole row takes the cursor and the taps.
         let b = tree.add(Some(panel), Kind::Button { text: String::new(), disabled: e.greyed, mult: theme::BODY });
         tree.m(b).style = Some(BoxStyle::EMPTY);
         tree.m(b).focus_style = Some(BoxStyle::EMPTY);
@@ -546,7 +500,6 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     page
 }
 
-/// A list longer than the screen, for the navigation check and the UI shot.
 pub fn sample_list() -> ListSpec {
     let rows = (0..14).map(|i| Entry::new(&format!("row:{i}"), &format!("Part {}", i + 1)).value("£1,800", Role::Money).desc("Weight, engine drag").section(if i < 3 { "Fitted" } else { "For sale" }));
     ListSpec { title: "Car parts".into(), header: vec![("Slots 2 of 3".into(), Role::Ink), ("£4,200".into(), Role::Money)], rows: rows.collect(), footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), backdrop: true, ..Default::default() }

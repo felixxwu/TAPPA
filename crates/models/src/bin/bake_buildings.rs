@@ -1,6 +1,4 @@
 //! Bakes a level's `buildings`, `shops` and start lines into <level>.buildings.bin (one triangle mesh each) and tools/levels/buildings_atlas.png.
-//! Usage: cargo run -p models --release --bin bake_buildings tools/levels/hafren_5km.json [out_dir]
-//! With out_dir, both files go there instead of beside the level and into tools/levels.
 
 use models::buildings::{build, paint_atlas, Size};
 use models::prims::Text;
@@ -9,7 +7,6 @@ use models::Mesh;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-/// Header JSON keys copied from a level building, in this order.
 const META: [&str; 5] = ["x", "z", "rot", "L", "W"];
 
 fn r3(v: f32) -> f32 {
@@ -37,7 +34,6 @@ fn main() {
         entries.push((format!("{{{}}}", head.join(",")), mesh));
     }
 
-    // Each farmstead is one entry (one draw): its parts stand at their own heights in the mesh, and the header lists their footprints for the colliders.
     for f in level["farms"].as_array().into_iter().flatten() {
         let (fx, fz) = (f["x"].as_f64().unwrap(), f["z"].as_f64().unwrap());
         let list = f["parts"].as_array().cloned().unwrap_or_default();
@@ -58,7 +54,6 @@ fn main() {
         entries.push((head.to_string(), mesh));
     }
 
-    // Shops (`shops[i].model`) are baked without their ground pad or sign text, which the game draws itself.
     for (i, sh) in level["shops"].as_array().into_iter().flatten().enumerate() {
         let m = &sh["model"];
         let Some(seed) = m["seed"].as_u64() else { continue };

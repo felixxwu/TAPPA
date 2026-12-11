@@ -25,7 +25,6 @@ const TREE_HEIGHT: [(&str, f64); 15] = [
     ("levels/trees/dusted_spruce.png", 20.0), ("levels/trees/snow_bowed_birch.png", 6.0),
 ];
 
-/// Runs `f` for every row on all cores, returning the rows' outputs in row order.
 fn par_rows<T: Send>(rows: usize, f: impl Fn(usize) -> Vec<T> + Sync) -> Vec<T> {
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
@@ -65,22 +64,19 @@ fn fposmod(x: f64, y: f64) -> f64 {
 
 fn frame_texel(g: &Ground, x: f64, z: f64) -> [u8; 4] {
     let mut f = g.road_frame(x, z);
-    let mut tarmac = g.roads.nearest(x, z)[3] as f64;
-    let pad = g.roads.patch_at(x, z)[0] as f64;
-    let inf = f32::INFINITY;
-    let fx = f[0] as f64;
-    let on_road = f[0] != inf && fx.abs() <= f[1] as f64;
-    let edge = if f[0] != inf { fx.abs() - f[1] as f64 } else { f64::INFINITY };
-    if !on_road && pad < edge {
-        f = [(PATCH_HALF + pad).max(0.0) as f32, PATCH_HALF as f32, 0.0, 1.0];
+    let mut tarmac = g.roads.nearest(x, z).map_or(0.0, |n| n.tarmac as f64);
+    let pad = g.roads.patch_at(x, z).map_or(f64::INFINITY, |p| p.signed_dist_m as f64);
+    let edge = f.across_m.map_or(f64::INFINITY, |a| a.abs() as f64 - f.half_width_m as f64);
+    if edge > 0.0 && pad < edge {
+        f = level::RoadFrame { across_m: Some((PATCH_HALF + pad).max(0.0) as f32), half_width_m: PATCH_HALF as f32, along_m: 0.0, junction: 1.0 };
         tarmac = 0.0;
     }
-    let across = (if f[0] != inf { f[0] as f64 } else { FRAME_RANGE }).clamp(-FRAME_RANGE, FRAME_RANGE);
+    let across = f.across_m.map_or(FRAME_RANGE, |a| a as f64).clamp(-FRAME_RANGE, FRAME_RANGE);
     [
         round((across + FRAME_RANGE) / (2.0 * FRAME_RANGE) * 255.0) as u8,
-        round((f[1] as f64).clamp(0.0, FRAME_RANGE) / FRAME_RANGE * 255.0) as u8,
-        round(fposmod(f[2] as f64, ALONG_PERIOD) / ALONG_PERIOD * 255.0) as u8,
-        (round((f[3] as f64).clamp(0.0, 1.0) * 15.0) | (round(tarmac.clamp(0.0, 1.0) * 15.0) << 4)) as u8,
+        round((f.half_width_m as f64).clamp(0.0, FRAME_RANGE) / FRAME_RANGE * 255.0) as u8,
+        round(fposmod(f.along_m as f64, ALONG_PERIOD) / ALONG_PERIOD * 255.0) as u8,
+        (round((f.junction as f64).clamp(0.0, 1.0) * 15.0) | (round(tarmac.clamp(0.0, 1.0) * 15.0) << 4)) as u8,
     ]
 }
 
@@ -100,7 +96,6 @@ fn tree_height(kind: &str) -> f64 {
     TREE_HEIGHT.iter().find(|(k, _)| *k == kind).map_or(8.0, |t| t.1)
 }
 
-/// LevelBake.height: bilinear on the baked grid.
 fn grid_height(b: &LevelBake, x: f64, z: f64) -> f64 {
     let n = b.n;
     let cell = b.size / (n - 1) as f64;
@@ -116,7 +111,6 @@ fn grid_height(b: &LevelBake, x: f64, z: f64) -> f64 {
     lerpf(lerpf(at(c, r), at(c + 1, r), u), lerpf(at(c, r + 1), at(c + 1, r + 1), u), v)
 }
 
-/// Basis(UP, rot degrees).scaled(w, h, w) as MultiMesh's 12 floats, in f32 like Godot's Basis.
 fn tree_transform(rot_deg: f64, w: f64, h: f64, o: [f64; 3]) -> [f32; 12] {
     let angle = rot_deg.to_radians() as f32;
     let (c, s) = (angle.cos(), angle.sin());
@@ -215,7 +209,6 @@ pub fn bake(d: &Value, root: &Path, source_key: &str) -> Result<LevelBake, Strin
     Ok(b)
 }
 
-/// LevelBake.set_visibility: stores the sorted tree ids each viewpoint row sees as per-row differences.
 pub fn set_visibility(b: &mut LevelBake, every: i64, rows: &[Vec<i32>]) {
     b.vis_every = every;
     b.vis_add_start = vec![0];
@@ -278,7 +271,6 @@ fn f32le(a: &[f32]) -> Vec<u8> {
     a.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
-/// The `.bake.bin` bytes: the header of LevelBake.save_neutral and one section per blob.
 pub fn to_neutral(b: &LevelBake, neutral_key: &str) -> Vec<u8> {
     let mut road = f32le(&b.sx);
     for a in [&b.sz, &b.sw, &b.sh, &b.sa] {

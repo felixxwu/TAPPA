@@ -1,12 +1,10 @@
-//! Live action state from raw device events, with two independent edge latches: one drained by the sim tick (so a tap
-//! shorter than a tick is still seen) and one drained per rendered frame (menus).
+//! Live action state from raw device events, with separate press latches for the sim tick and for the menus.
 
 use super::bindings::{code_to_godot_key, pad_axis_to_godot, pad_button_to_godot};
 use super::remap::Remap;
 use super::table::ACTIONS;
 use std::collections::HashSet;
 
-/// One binding in Godot's numbering (keycodes, joypad button and axis indices).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ev {
     Key(u32),
@@ -24,7 +22,6 @@ pub fn action_index(name: &str) -> Option<usize> {
     ACTIONS.iter().position(|a| a.name == name)
 }
 
-/// Bit per action (there are fewer than 32), set when the action went down or up since the last drain.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Edges {
     pub pressed: u32,
@@ -70,7 +67,6 @@ impl Input {
         self.refresh();
     }
 
-    /// `code` is the DOM-style key name the platform reports ("KeyW", "ArrowUp").
     pub fn key(&mut self, code: &str, pressed: bool) {
         if let Some(k) = code_to_godot_key(code) {
             if pressed { self.keys.insert(k) } else { self.keys.remove(&k) };
@@ -78,7 +74,6 @@ impl Input {
         }
     }
 
-    /// `name` is the Debug name of the platform's `PadButton`.
     pub fn pad_button(&mut self, name: &str, pressed: bool) {
         if let Some(b) = pad_button_to_godot(name) {
             if pressed { self.buttons.insert(b) } else { self.buttons.remove(&b) };
@@ -86,7 +81,6 @@ impl Input {
         }
     }
 
-    /// `name` is the Debug name of the platform's `PadAxis`; `value` is as gilrs reports it (stick up is positive).
     pub fn pad_axis(&mut self, name: &str, value: f32) {
         if let Some((a, sign)) = pad_axis_to_godot(name) {
             self.axes[a as usize] = value * sign;
@@ -109,7 +103,6 @@ impl Input {
             .fold(0.0, f32::max)
     }
 
-    /// Whether `ev` is one of the events `action` currently responds to.
     pub fn binds(&self, action: usize, ev: Ev) -> bool {
         self.events[action].contains(&ev)
     }
@@ -118,12 +111,10 @@ impl Input {
         self.down >> action & 1 == 1
     }
 
-    /// Edges since the last tick; call once per sim tick.
     pub fn take_tick_edges(&mut self) -> Edges {
         std::mem::take(&mut self.tick)
     }
 
-    /// Edges since the last rendered frame; call once per frame.
     pub fn take_frame_edges(&mut self) -> Edges {
         std::mem::take(&mut self.frame)
     }

@@ -17,7 +17,6 @@ pub fn grip_curve(slip_peak: f64, slide_ratio: f64, s: f64) -> f64 {
     lerpf(1.0, slide_ratio, t)
 }
 
-/// Extra grip for pulling away: `boost_max` at a standstill with the engine at its limit (`rev` 1), fading to none by `boost_kmh` or at `rev_start` revs and below.
 pub fn low_speed_grip_boost(boost_kmh: f64, boost_max: f64, speed_mps: f64, rev: f64, rev_start: f64) -> f64 {
     let limit_mps = boost_kmh / 3.6;
     if limit_mps <= 0.0 || speed_mps >= limit_mps {
@@ -34,7 +33,6 @@ pub fn load_factor(ref_pressure: f64, sensitivity: f64, normal_force: f64, width
     (ref_pressure / (normal_force / width)).powf(sensitivity)
 }
 
-/// The product of the fitted tyre's snow and tarmac multipliers, each feathered by how much of its surface the contact is on.
 pub fn surface_mult(snow_mult: f64, tarmac_mult: f64, tarmac_weight: f64, snowy: bool) -> f64 {
     let mut out = 1.0;
     let snow_w = if snowy { 1.0 } else { 0.0 };
@@ -47,10 +45,9 @@ pub fn surface_mult(snow_mult: f64, tarmac_mult: f64, tarmac_weight: f64, snowy:
     out
 }
 
-/// Blends a per-surface value across the (road, tarmac) weights: tarmac fades gravel to tarmac, road fades grass to that.
-pub fn surface_blend(grass: f64, gravel: f64, tarmac: f64, s: [f32; 2]) -> f64 {
-    let road = lerpf(gravel, tarmac, s[1] as f64);
-    lerpf(grass, road, s[0] as f64)
+pub fn surface_blend(grass: f64, gravel: f64, tarmac: f64, s: level::SurfaceMix) -> f64 {
+    let road = lerpf(gravel, tarmac, s.tarmac as f64);
+    lerpf(grass, road, s.road as f64)
 }
 
 #[cfg(test)]
@@ -92,8 +89,9 @@ mod tests {
 
     #[test]
     fn blend_picks_each_corner() {
-        assert_eq!(surface_blend(1.0, 2.0, 3.0, [0.0, 0.0]), 1.0);
-        assert_eq!(surface_blend(1.0, 2.0, 3.0, [1.0, 0.0]), 2.0);
-        assert_eq!(surface_blend(1.0, 2.0, 3.0, [1.0, 1.0]), 3.0);
+        let mix = |road, tarmac| level::SurfaceMix { road, tarmac };
+        assert_eq!(surface_blend(1.0, 2.0, 3.0, mix(0.0, 0.0)), 1.0);
+        assert_eq!(surface_blend(1.0, 2.0, 3.0, mix(1.0, 0.0)), 2.0);
+        assert_eq!(surface_blend(1.0, 2.0, 3.0, mix(1.0, 1.0)), 3.0);
     }
 }

@@ -12,7 +12,6 @@ pub struct Profile {
     pub key: String,
     pub known_models: Option<HashSet<String>>,
     pub save_disabled: bool,
-    /// Counters stand in for Godot's `profile_changed`, `flushed` and `replaced` signals: watchers remember the last value they saw.
     pub changes: u64,
     pub flushes: u64,
     pub replacements: u64,
@@ -50,7 +49,6 @@ impl Profile {
         self.note_known_keys();
     }
 
-    /// Marks the profile dirty. `sync` false is churn (where the car is): written to disk, but not worth a cloud upload.
     pub fn save(&mut self, sync: bool, now: f64) {
         for k in self.undeclared_keys() {
             if self.reported_keys.insert(k.clone()) {
@@ -83,13 +81,11 @@ impl Profile {
         }
     }
 
-    /// The single "we are about to go away" entry point (close, pause, page hidden).
     pub fn flush_and_sync(&mut self, store: &dyn Store) {
         self.save_now(store);
         self.flushes += 1;
     }
 
-    /// Wipes the career but keeps the cloud bookkeeping (so the wipe uploads above the old copy) and the device's settings.
     pub fn reset_new_game(&mut self, store: &dyn Store) {
         let mut fresh = default_profile();
         for k in ["cloud_revision", "cloud_uid", "settings"] {
@@ -113,7 +109,6 @@ impl Profile {
         self.save_now(store);
     }
 
-    /// Swaps in a profile from the cloud through the same migrate and sanitise path as a file; `false` (nothing changed) when it is from a newer build. Settings stay on this device.
     pub fn adopt_profile(&mut self, incoming: &Doc) -> bool {
         let Some(migrated) = save::migrate(incoming.clone()) else { return false };
         let settings = self.doc.get("settings").cloned();
@@ -126,7 +121,6 @@ impl Profile {
         true
     }
 
-    /// A copy nothing rotates, so "use cloud" chosen by mistake is recoverable.
     pub fn write_conflict_backup(&self, store: &dyn Store, copy: Option<&Doc>) {
         save::write_copy(store, &format!("{}.conflict.bak", self.key), copy.unwrap_or(&self.doc));
     }
@@ -156,7 +150,6 @@ impl Profile {
         self.doc.get("settings")?.get(key)
     }
 
-    /// Device preferences are never uploaded, so changing one owes the cloud nothing.
     pub fn set_setting(&mut self, key: &str, value: Value, now: f64) {
         self.settings_mut().insert(key.into(), value);
         self.save(false, now);
@@ -167,7 +160,6 @@ impl Profile {
         self.save(false, now);
     }
 
-    /// Top-level keys code wrote that `default_profile()` does not declare (and the file did not already carry).
     pub fn undeclared_keys(&self) -> Vec<String> {
         self.doc.keys().filter(|k| !self.known_keys.contains(*k)).cloned().collect()
     }

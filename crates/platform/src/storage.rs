@@ -13,7 +13,6 @@ impl Storage {
         std::fs::read_to_string(self.0.join(key)).ok()
     }
 
-    // Writes a temp file then renames it, so a crash never leaves a half-written key.
     pub fn set(&self, key: &str, value: &str) -> Result<(), String> {
         let err = |e: std::io::Error| format!("{key}: {e}");
         std::fs::create_dir_all(&self.0).map_err(err)?;
@@ -55,7 +54,6 @@ impl Storage {
     }
 }
 
-/// Godot's `user://` folder for this game, so a save Godot wrote is picked up as it is. Mobile builds pass their own app folder instead.
 #[cfg(target_arch = "wasm32")]
 pub fn godot_user_dir() -> std::path::PathBuf {
     std::path::PathBuf::new()
@@ -75,7 +73,6 @@ pub fn godot_user_dir() -> std::path::PathBuf {
     base.join("app_userdata/TAPPA")
 }
 
-/// The page URL's query string (`?oobCode=...` after an emailed sign-in link opened the web game), removed from the address bar once read. Empty off the web.
 pub fn take_page_query() -> String {
     #[cfg(target_arch = "wasm32")]
     {
@@ -91,7 +88,6 @@ pub fn take_page_query() -> String {
     String::new()
 }
 
-/// The sign-in link that opened the Android app (the launch intent's data), cleared once read so it is handled once; `None` elsewhere or when the app was not opened by a link.
 pub fn take_launch_link() -> Option<String> {
     #[cfg(target_os = "android")]
     {

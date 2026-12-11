@@ -54,7 +54,6 @@ impl Surface {
         [lo[0], lo[1], lo[2], (hi[0] - lo[0]).max(1e-5), (hi[1] - lo[1]).max(1e-5), (hi[2] - lo[2]).max(1e-5)]
     }
 
-    /// Tangents Godot makes when the file has none: mikktspace with UVs, an arbitrary perpendicular without.
     pub fn ensure_tangents(&mut self) {
         if !self.tangent.is_empty() || self.normal.is_empty() {
             return;
@@ -71,14 +70,12 @@ impl Surface {
         mikktspace::generate_tangents(&mut gen);
         let (tan, bin) = (gen.tangent, gen.binormal);
         self.tangent = (0..n).map(|i| {
-            // Godot packs the tangent into 16 bits, and a zero one (degenerate UVs) comes back as straight down -Z.
             let tan_i = if dot(tan[i], tan[i]) > 0.0 { tan[i] } else { [0.0, 0.0, -1.0] };
             let d = dot(bin[i], cross(self.normal[i], tan[i]));
             [tan_i[0], tan_i[1], tan_i[2], if d < 0.0 { -1.0 } else { 1.0 }]
         }).collect();
     }
 
-    /// Godot's ImporterMesh::optimize_indices: vertex-cache order for every index buffer, then vertices renumbered by first use coarse to fine.
     pub fn optimize(&mut self, lods: &mut [Lod]) {
         let n = self.vertex.len();
         if self.index.is_empty() {
@@ -101,7 +98,6 @@ impl Surface {
         }
     }
 
-    /// Godot's ImporterMesh::generate_lods: halve the triangle count until the error budget or the stall limit is hit.
     pub fn lods(&self, normal_merge_angle: f32) -> Vec<Lod> {
         let n = self.vertex.len();
         if self.index.is_empty() || self.index.len() % 3 != 0 || n == 0 {

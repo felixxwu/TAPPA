@@ -2,29 +2,22 @@
 
 use gdcompat::streams::hash01;
 
-/// The snow weather, the one that turns the whole map snowy.
 pub const SNOW: &str = "snow";
 pub const DEFAULT_ID: &str = "dry";
 
-/// What the sky and light look like under one condition, or part-way between two.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Look {
     pub fog: [f32; 3],
     pub fog_end: f32,
-    /// How far the sky is tinted toward the fog colour, 0..1.
     pub sky_affect: f32,
     pub light: f32,
-    /// How far trees sway, as a fraction of their height.
     pub sway: f32,
     pub night_sky: bool,
 }
 
-// The fog closes in this much while the sky is swapped, to hide the jump.
 const SWAP_FOG_SWELL: f32 = 2.5;
-// How far through a fade the driver switches the headlights to suit the new weather.
 pub const LIGHTS_AT: f32 = 0.85;
 
-/// The look `t` (0..1) of the way from one condition to the next.
 pub fn blend(from: &Look, to: &Look, t: f32) -> Look {
     let k = t * t * (3.0 - 2.0 * t);
     let mix = |a: f32, b: f32| a + (b - a) * k;
@@ -40,7 +33,6 @@ pub fn blend(from: &Look, to: &Look, t: f32) -> Look {
     }
 }
 
-/// A pool string ("dry:4,fog:1") as (id, weight) pairs, dropping unknown ids and empty weights.
 pub fn parse_pool(text: &str, known: &dyn Fn(&str) -> bool) -> Vec<(String, f64)> {
     text.split(',')
         .filter(|p| !p.is_empty())
@@ -65,7 +57,6 @@ fn pick(pool: &[(String, f64)], seed: i64, slot: i64) -> String {
     pool[pool.len() - 1].0.clone()
 }
 
-/// The weather for a hold slot: slot 0 is `first`, and each later slot is a weighted pick that never repeats the one before.
 pub fn draw(pool_text: &str, known: &dyn Fn(&str) -> bool, seed: i64, slot: i64, first: &str) -> String {
     let pool = parse_pool(pool_text, known);
     if pool.is_empty() {

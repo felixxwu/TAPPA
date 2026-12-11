@@ -20,7 +20,6 @@ pub const NEAR_REACH_M: f64 = 150.0;
 pub const NEAR_KEEP_MARGIN_M: f64 = 16.0;
 pub const COLLISION_RUSH_PRIORITY: f64 = -3000.0;
 
-/// `LevelStreamer.Settings` plus the two `GameConfig` values the planner reads (`near_lead_s` = `adaptive_near_lead_s`) and `full_detail`.
 #[derive(Clone, Debug)]
 pub struct PlanSettings {
     pub base: Settings,
@@ -61,7 +60,6 @@ impl Default for PlanSettings {
 }
 
 impl PlanSettings {
-    /// Microseconds of terrain work one frame may take: a share of the spare time, floored at a share of the frame.
     pub fn budget_us(&self, frame_s: f64, spare_us: f64) -> i64 {
         let floor_s = frame_s.min(1.0 / self.budget_floor_fps.max(1.0));
         ((floor_s * 1e6 * self.budget_min_fraction) as i64).max((spare_us * self.budget_fraction) as i64)
@@ -118,7 +116,6 @@ pub struct HorizonState {
     pub cut: Vec<u8>,
 }
 
-/// What the streamer must do to its stored meshes because the planner dropped them.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     DropNear(Coord),
@@ -129,7 +126,6 @@ pub enum Change {
     Restitch(Coord, i64),
 }
 
-/// A coarse mesh to recut: the chunk's finest mesh (mid or far) with the near tiles in `mask` left out.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HoleCut {
     pub mid: bool,
@@ -148,7 +144,6 @@ pub struct Due {
     pub horizon: Vec<(Coord, HorizonCut)>,
 }
 
-/// What finishing a job changed: the level of mesh now attached (none when its square was dropped meanwhile) and the collision bodies built.
 #[derive(Debug, Default)]
 pub struct Completed {
     pub attached: Option<(Level, Coord)>,
@@ -225,7 +220,6 @@ impl Planner {
         (0..tpc * tpc).map(|i| [c[0] * tpc + i % tpc, c[1] * tpc + i / tpc]).collect()
     }
 
-    /// The 2x2 chunks that carry collision: the four round the chunk corner nearest `p`.
     pub fn collision_block_of(&self, p: [f64; 2]) -> [i64; 4] {
         let cm = self.settings.base.chunk_m;
         [(p[0] / cm).round() as i64 - 1, (p[1] / cm).round() as i64 - 1, 2, 2]
@@ -241,7 +235,6 @@ impl Planner {
         dist(p, [p[0].clamp(t[0] as f64 * tm, (t[0] + 1) as f64 * tm), p[1].clamp(t[1] as f64 * tm, (t[1] + 1) as f64 * tm)])
     }
 
-    /// Distance as the mid band measures it: true ahead of the car, stretched to the sides and behind as the car speeds up.
     pub fn squashed_distance(&self, off: [f64; 2], vel: [f64; 2]) -> f64 {
         let s = &self.settings;
         let speed = len(vel);
@@ -272,12 +265,10 @@ impl Planner {
         out
     }
 
-    /// The near tiles drawn at full detail: those whose closest point is within `near_reach` of `p`.
     pub fn near_tiles_of(&self, p: [f64; 2]) -> Vec<Coord> {
         self.tiles_round(p, self.settings.near_reach())
     }
 
-    /// The near tiles wanted now with the seconds until the car reaches each (infinity for tiles it isn't heading onto).
     pub fn wanted_near_tiles(&self, here: [f64; 2], vel: [f64; 2]) -> BTreeMap<Coord, f64> {
         let mut out = BTreeMap::new();
         for t in self.near_tiles_of(here) {
@@ -379,7 +370,6 @@ impl Planner {
         }
     }
 
-    /// The chunk's collision and any queued collision build go (it left the collision block).
     fn drop_collision(&mut self, c: Coord) {
         let mid_job = self.chunks.get(&c).and_then(|s| s.mid_job);
         if let Some(j) = self.job(mid_job) {
@@ -429,7 +419,6 @@ impl Planner {
         self.plan_coord != Some(self.chunk_of(here)) || self.plan_timer <= 0.0
     }
 
-    /// Decides what should exist around `here` (measured from it and from where it will be in 1.5 s) and queues jobs for what is missing.
     pub fn plan(&mut self, here: [f64; 2], vel: [f64; 2], now_us: i64) {
         self.plan_timer = 0.25;
         let ahead = [here[0] + vel[0] * 1.5, here[1] + vel[1] * 1.5];
@@ -580,7 +569,6 @@ impl Planner {
         dist(p, [p[0].clamp(pos[0], pos[0] + size), p[1].clamp(pos[1], pos[1] + size)])
     }
 
-    /// Every block whose nearest point is within `horizon_radius_m` of `here` gets a horizon mesh; one goes again a block further out.
     fn plan_horizon(&mut self, here: [f64; 2]) {
         let r = self.settings.horizon_radius_m;
         if r <= 0.0 {
@@ -618,7 +606,6 @@ impl Planner {
         }
     }
 
-    /// Changes the mid and far rings live; a shrink frees what now lies outside them at once.
     pub fn apply_rings(&mut self, mid_radius: f64, far_radius: i64, here: [f64; 2], vel: [f64; 2]) {
         let shrink = far_radius < self.settings.far_radius || mid_radius < self.settings.mid_radius;
         self.settings.mid_radius = mid_radius;
@@ -641,7 +628,6 @@ impl Planner {
         }
     }
 
-    /// Collision under `t` built at once from a grid already there, else its chunk's mid build raised to run now.
     pub fn rush_collision(&mut self, t: Coord) -> Rush {
         let ts = self.tiles.entry(t).or_default();
         if ts.body.is_some() {
@@ -669,7 +655,6 @@ impl Planner {
         Rush::Needs(id.unwrap())
     }
 
-    /// The safety net under the car: the tile it is over and the one it reaches in `collision_rush_s` get collision now if they have none.
     pub fn guard_collision(&mut self, here: [f64; 2], vel: [f64; 2]) -> Vec<(Coord, Rush)> {
         let s = self.settings.collision_rush_s;
         let mut out = Vec::new();
@@ -680,7 +665,6 @@ impl Planner {
         out
     }
 
-    /// Tile `t`'s collision from the finest grid there; `None` when it already has one at least as fine or no grid exists.
     pub fn collide_tile(&mut self, t: Coord) -> Option<Level> {
         let c = self.settings.base.chunk_of_tile(t);
         let mid = self.chunks.get(&c).is_some_and(|s| s.mid_mesh);
@@ -699,7 +683,6 @@ impl Planner {
         Some(level)
     }
 
-    /// The horizon cells whose chunk draws its own far or mid mesh (1 at `cz * blocks + cx`), or empty.
     pub fn horizon_cut(&self, b: Coord) -> Vec<u8> {
         let nb = self.settings.base.horizon_blocks();
         let mut cut = Vec::new();
@@ -752,7 +735,6 @@ impl Planner {
         Some(HoleCut { mid, mask })
     }
 
-    /// Recuts everything the planner and finished jobs marked: holes first, then horizon blocks.
     pub fn run_due(&mut self) -> Due {
         let mut due = Due::default();
         for c in std::mem::take(&mut self.holes_due) {
@@ -768,7 +750,6 @@ impl Planner {
         due
     }
 
-    /// A finished build is attached: its square's state gains the mesh, and its collision is built if the job carried it.
     pub fn complete(&mut self, id: JobId) -> Completed {
         let mut out = Completed::default();
         let Some(job) = self.jobs.get(&id).cloned() else { return out };
@@ -840,7 +821,6 @@ impl Planner {
         out
     }
 
-    /// Finishes every queued job in queue order and recuts what that touched: Godot's golden replay does this each frame.
     pub fn settle(&mut self) {
         self.run_due();
         for id in self.queue.clone() {
@@ -854,7 +834,6 @@ impl Planner {
         self.queue.iter().filter_map(|i| self.jobs.get(i)).any(|j| j.tile && !j.with_collision && !j.cancelled && !j.done && j.eta_s - since < within_s)
     }
 
-    /// True while some unbuilt near tile on the car's path would be reached before it can be built at this device's pace.
     pub fn near_overdue(&self, near_build_s: f64, now_us: i64) -> bool {
         self.path_due(near_build_s * NEAR_OVERDUE_FACTOR, now_us)
     }

@@ -16,7 +16,6 @@ fn game() -> Option<Game> {
     Some(Game::new(gw, car))
 }
 
-/// A host lobby of me, b, c and d, on stage 0, where I have given up and the rest still drive.
 fn lobby() -> Lobby {
     let mut l = Lobby::host("ABCD", "me", 1);
     for p in ["b", "c", "d"] {

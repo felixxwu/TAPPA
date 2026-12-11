@@ -27,7 +27,6 @@ impl TextureTarget {
         &self.view
     }
 
-    /// A colour-only pass that clears to `clear`, or keeps what is there when it is `None`.
     pub fn pass<'a>(&'a self, enc: &'a mut wgpu::CommandEncoder, clear: Option<wgpu::Color>) -> wgpu::RenderPass<'a> {
         enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("offscreen"),
@@ -42,7 +41,6 @@ impl TextureTarget {
         })
     }
 
-    /// The texture as tightly packed RGBA8 rows, for tests and screenshots.
     pub async fn read(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
         let (w, h) = (self.texture.width() as usize, self.texture.height() as usize);
         let row = (w * 4).next_multiple_of(256);

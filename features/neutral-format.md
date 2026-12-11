@@ -19,6 +19,15 @@ u32 LE   raw size
 The header always has `format` (1), `kind` and `sections: [{name, bytes, ...}]`. Numbers inside a section are little
 endian. No magic, no offsets: read sections in order. Writers: `NeutralFile.write(path, header, sections)` and `assets::container::write` (the zstd frames are ruzstd's `Fastest`, so bytes differ from Godot's while decoding identically).
 
+## Array layouts
+
+- `camera_path.tapn`: `camera` is 15 floats per tick (a 3x4 transform as basis rows then origin, then fov, near, far); `car_pose` is the 12 transform floats.
+- Font `Glyph` rows (`assets::font`): codepoint, advance x/y, offset x/y, size x/y, uv x/y/w/h in atlas pixels, texture index. `Font::scale_check` lists glyphs whose 36 px bitmap isn't the 18 px one doubled; empty means one 18 px atlas serves both sizes.
+- Level JSON (`assets::level_json`): heights are `(r << 8 | g) - 32768` tenths of a metre; `treesBin` is 7-byte rows of x, z, rot, sx, sy, kind index; ground cover is the red channel of a WebP.
+- `buildings::Foot`: centre, ridge direction, length, width and tallest point (0 when unknown). A farmstead has one per part; shops and start lines have none.
+- Shipped textures hold only their base level as WebP; `texture::mip_chain` rebuilds the mips as 2x2 box averages (integer shift, no rounding), largest first.
+- Manifest floats are the hex of the 8 little-endian f64 bytes, so formatting never differs; each section's line is the SHA-256 of its raw bytes.
+
 ## Parity manifest
 
 Lines `<file>\t<field>\t<value>`, sorted. Value is the SHA-256 hex of the field's bytes, a decimal int, or a float as the

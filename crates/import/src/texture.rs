@@ -65,7 +65,6 @@ impl Image {
         Image { w: self.w, h: self.h, ch: 4, data: self.data.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect() }
     }
 
-    /// Image::fix_alpha_edges: transparent pixels take the colour of the nearest opaque-enough pixel within 4 pixels, so filtering never bleeds in black.
     pub fn fix_alpha_edges(&mut self) {
         if self.ch != 4 {
             return;
@@ -98,7 +97,6 @@ impl Image {
         }
     }
 
-    /// A smaller copy at one of its own mip sizes (the box average, which is what Godot's size limit produces for a halving).
     pub fn downscale(&self, nw: usize, nh: usize) -> Result<Image, String> {
         let mips = with_mipmaps(self);
         let (mut w, mut h, mut at) = (self.w, self.h, 0);
@@ -119,7 +117,6 @@ pub fn with_mipmaps(img: &Image) -> Vec<u8> {
     assets::texture::mip_chain(&img.data, img.w, img.h, img.ch)
 }
 
-/// Reads one source file and its import settings into the header and sections of its `.tapn`.
 pub fn import(ext: &str, bytes: &[u8], opts: &Settings) -> Result<(Map<String, Value>, Vec<Section>), String> {
     let svg_scale = opts.float("svg/scale").unwrap_or(1.0);
     let mut img = decode(ext, bytes, svg_scale)?;

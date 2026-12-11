@@ -32,7 +32,6 @@ pub fn section<'a>(sections: &'a Sections, name: &str) -> Result<&'a [u8], Strin
     sections.iter().find(|(n, _)| n == name).map(|(_, b)| b.as_slice()).ok_or_else(|| format!("missing section {name}"))
 }
 
-/// One manifest line per section: the SHA-256 of its raw bytes.
 pub fn section_lines(file: &str, sections: &Sections) -> Vec<String> {
     sections.iter().map(|(n, b)| line_bytes(file, n, b)).collect()
 }

@@ -11,7 +11,6 @@ fn vs(@builtin(vertex_index) vi: u32) -> VOut {
     return VOut(vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0), vec2<f32>(p.x, 1.0 - p.y));
 }
 
-// Fills the target whatever its size, nearest-neighbour, so a smaller logical frame scales up per axis.
 @fragment
 fn fs(v: VOut) -> @location(0) vec4<f32> {
     let size = vec2<f32>(textureDimensions(src));

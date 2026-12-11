@@ -6,7 +6,6 @@ pub struct Knob {
     pub name: String,
     pub levels: i64,
     pub level: i64,
-    /// What the look loses going from level `at` to `at - 1`, indexed by `at`; levels past the end weigh 1.
     pub weights: Vec<f64>,
     pub prior_ms: f64,
     pub cost_ms: f64,

@@ -16,7 +16,6 @@ use crate::texture::upload_rgba8;
 use bytemuck::{cast_slice, Zeroable};
 
 pub(crate) const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// Depth is reversed (1 at the near plane, 0 at the far one, compared with Greater) so a float depth buffer keeps its precision at distance and thin decals do not z-fight.
 pub(crate) const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 pub struct Config {
@@ -24,7 +23,6 @@ pub struct Config {
     pub height: u32,
     pub max_instances: u32,
     pub upload_budget_bytes: usize,
-    /// Cull on the CPU and draw without storage buffers, compute or indirect draws (`Gpu::gl`).
     pub gl: bool,
 }
 
@@ -50,7 +48,6 @@ pub struct Renderer {
     cull_bg: Option<wgpu::BindGroup>,
     gl: bool,
     culled: crate::gl::Culled,
-    /// GL path: the last frame's draw records (five words per batch, the second the visible count), standing in for the GPU's args buffer.
     words: Vec<u32>,
     pipelines: Vec<wgpu::RenderPipeline>,
     materials: Materials,
@@ -65,16 +62,13 @@ pub struct Renderer {
     sky_fog: [f32; 4],
     car: Option<Car>,
     ghost: Option<Car>,
-    /// Other players' cars, drawn see-through like the pace ghost.
     players: Vec<(String, Car)>,
-    /// The cockpit camera's interior, posed at the eye; hidden unless that camera is in use.
     cockpit: Option<Car>,
     props: Option<Props>,
     effects: Option<EffectsPass>,
     labels: Option<crate::labels::LabelPass>,
     post: Option<Post>,
     debug: Option<crate::debug::DebugPass>,
-    /// Set while the P overlay's perf page is up: each frame then copies the draw arguments for `poll_stats` when no read is in flight.
     pub stats_on: bool,
     stats: Option<Readback>,
     stats_camera: Option<Camera>,
@@ -94,7 +88,6 @@ fn bind(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry { binding, resource: buffer.as_entire_binding() }
 }
 
-/// Instance slots closer than this go up in one write, the gap re-sent from the mirror.
 const CLUSTER_GAP: u32 = 64;
 
 fn frame_targets(device: &wgpu::Device, (width, height): (u32, u32)) -> (wgpu::Texture, wgpu::TextureView, wgpu::TextureView) {
@@ -189,7 +182,7 @@ impl Renderer {
                 resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                     buffer: &buffers.base,
                     offset: 0,
-                    size: wgpu::BufferSize::new(16), // WebGL needs uniforms in multiples of 16 bytes
+                    size: wgpu::BufferSize::new(16),
                 }),
             }],
         });
@@ -319,7 +312,6 @@ impl Renderer {
         Ok(renderer)
     }
 
-    /// One tiny offscreen draw per pipeline, so no driver compiles anything mid-game.
     fn warm(&mut self) {
         let mut enc = self.device.create_command_encoder(&Default::default());
         if let (Some(pipeline), Some(bg)) = (&self.cull_pipeline, &self.cull_bg) {
@@ -330,7 +322,6 @@ impl Renderer {
         }
         {
             let mut pass = self.begin_main_pass(&mut enc);
-            // The GL path links its level pipelines when they are made and has no vertex-less draws to warm them with.
             if !self.gl {
                 pass.set_bind_group(0, &self.draw_bg, &[]);
                 pass.set_bind_group(1, &self.batch_bg, &[0]);
@@ -369,7 +360,6 @@ impl Renderer {
         })
     }
 
-    /// Replaces the material numbers (see `params.rs`), e.g. the clock the tree sway reads.
     pub fn set_params(&self, params: &[[f32; 4]]) {
         self.materials.set_params(&self.queue, params);
         if let Some(props) = &self.props {
@@ -377,85 +367,72 @@ impl Renderer {
         }
     }
 
-    /// Draws the panorama behind the level; call again to swap it (weather).
     pub fn set_sky(&mut self, panorama: &assets::texture::Texture) -> Result<(), String> {
         self.sky = Some(Sky::new(&self.device, &self.queue, panorama)?);
         Ok(())
     }
 
-    /// A second panorama that `set_sky_look` can swap in.
     pub fn set_night_sky(&mut self, panorama: &assets::texture::Texture) -> Result<(), String> {
         self.night_sky = Some(Sky::new(&self.device, &self.queue, panorama)?);
         Ok(())
     }
 
-    /// Which panorama the weather wants, and the fog colour and cover laid over it.
     pub fn set_sky_look(&mut self, night: bool, fog: [f32; 4]) {
         (self.night, self.sky_fog) = (night, fog);
     }
 
-    /// Adds the hand-built props (fences, hedges, log piles, beacons) to every frame.
     pub fn set_props(&mut self, source: &PropsSource) -> Result<(), String> {
         self.props = Some(Props::new(&self.device, &self.queue, source)?);
         Ok(())
     }
 
-    /// Poses the spectators drawn from `PropsSource::crowd`; see `Props::set_crowd`.
     pub fn set_crowd(&mut self, rows: &[Vec<f32>]) {
         if let Some(props) = &mut self.props {
             props.set_crowd(&self.queue, rows);
         }
     }
 
-    /// Hides the for-sale cars of `PropsSource::stock` marked in `hidden`.
     pub fn set_stock_hidden(&mut self, hidden: &[bool]) {
         if let Some(props) = &mut self.props {
             props.set_stock_hidden(hidden);
         }
     }
 
-    /// Places the sat-nav arrow drawn from `PropsSource::arrow`, or hides it.
     pub fn set_arrow(&mut self, rows: Option<[f32; 12]>) {
         if let Some(props) = &mut self.props {
             props.set_arrow(&self.queue, rows);
         }
     }
 
-    /// Stands the sat nav's column of light on the destination, or hides it.
     pub fn set_beam(&mut self, foot: Option<[f32; 3]>) {
         if let Some(props) = &mut self.props {
             props.set_beam(&self.queue, foot);
         }
     }
 
-    /// Lays the racing line along `points`; empty hides it.
     pub fn set_racing_line(&mut self, chevrons: &[crate::props::Chevron]) {
         if let Some(props) = &mut self.props {
             props.set_racing_line(&self.queue, chevrons);
         }
     }
 
-    /// Stretches a tape between each pair of ground points and stands a coin at each coin point; empty hides them.
     pub fn set_tape(&mut self, tapes: &[[[f32; 3]; 2]], coins: &[[f32; 3]], seconds: f32) {
         if let Some(props) = &mut self.props {
             props.set_tape(&self.queue, tapes, coins, seconds);
         }
     }
 
-    /// Adds the car to every frame; pose it through `car_mut`.
     pub fn set_car(&mut self, source: &CarSource) -> Result<(), String> {
         self.car = Some(Car::new(&self.device, &self.queue, source)?);
         self.warm();
         Ok(())
     }
 
-    /// A see-through car drawn after everything solid (the stage's pace ghost); `None` removes it.
     pub fn set_ghost(&mut self, source: Option<&CarSource>, alpha: f32) -> Result<(), String> {
         self.ghost = source.map(|s| Car::ghost(&self.device, &self.queue, s, alpha)).transpose()?;
         Ok(())
     }
 
-    /// Builds the cockpit interior (`cockpit::source`), hidden until shown.
     pub fn set_cockpit(&mut self) -> Result<(), String> {
         let mut c = Car::new(&self.device, &self.queue, &crate::cockpit::source())?;
         (c.visible, c.label) = (false, Some("cockpit"));
@@ -471,7 +448,6 @@ impl Renderer {
         self.ghost.as_mut()
     }
 
-    /// Shows another player's car as a see-through ghost under `id`; `None` removes it.
     pub fn set_player_ghost(&mut self, id: &str, source: Option<&CarSource>, alpha: f32) -> Result<(), String> {
         self.players.retain(|(i, _)| i != id);
         if let Some(s) = source {
@@ -496,12 +472,10 @@ impl Renderer {
         self.car.as_mut()
     }
 
-    /// Puts `signs` on the world as real text drawn with the scene; replaces the previous set.
     pub fn set_signs(&mut self, font: &ui::FontMetrics, signs: &[crate::labels::Sign]) {
         self.labels = (!signs.is_empty()).then(|| crate::labels::LabelPass::new(&self.device, &self.queue, font, signs));
     }
 
-    /// The debug view's see-through triangles and lines for the coming frames; `None` draws nothing.
     pub fn set_debug(&mut self, shapes: Option<(&[crate::debug::DebugVertex], &[crate::debug::DebugVertex])>) {
         match shapes {
             Some((triangles, lines)) => self.debug.get_or_insert_with(|| crate::debug::DebugPass::new(&self.device)).set(&self.queue, triangles, lines),
@@ -509,7 +483,6 @@ impl Renderer {
         }
     }
 
-    /// Adds dust, tyre marks and rain to every frame; feed it through `effects_mut`.
     pub fn set_effects(&mut self) {
         self.effects = Some(EffectsPass::new(&self.device));
     }
@@ -518,7 +491,6 @@ impl Renderer {
         self.effects.as_mut()
     }
 
-    /// Re-makes the colour, depth and post targets at `size`; whoever shows `color_view` must rebind it.
     pub fn resize(&mut self, size: (u32, u32)) {
         if size == (self.color.width(), self.color.height()) || size.0 == 0 || size.1 == 0 {
             return;
@@ -529,7 +501,6 @@ impl Renderer {
         }
     }
 
-    /// Runs the PS1 grade and dither over every frame; `virtual_resolution` is the dither grid, not a render size.
     pub fn set_post(&mut self, virtual_resolution: [f32; 2], grade: &Grade) {
         match &self.post {
             Some(p) => p.set(&self.queue, virtual_resolution, grade),
@@ -540,7 +511,6 @@ impl Renderer {
         }
     }
 
-    /// Hook for the UI: runs `draw` in a pass over the finished frame (after `Post`), at the renderer's logical size, keeping what is there.
     pub fn draw_over(&self, enc: &mut wgpu::CommandEncoder, draw: &mut dyn FnMut(&mut wgpu::RenderPass<'_>)) {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ui"),
@@ -560,7 +530,6 @@ impl Renderer {
         &self.color_view
     }
 
-    /// The last frame's colour as tightly packed RGBA8 rows.
     pub async fn read_color(&self) -> Vec<u8> {
         let (w, h) = (self.color.width() as usize, self.color.height() as usize);
         let row = (w * 4).next_multiple_of(256);
@@ -595,12 +564,10 @@ impl Renderer {
         self.buffers.terrain[level].pool.release(slot);
     }
 
-    /// Changes still waiting on the upload budget.
     pub fn pending(&self) -> usize {
         self.stream.pending()
     }
 
-    /// Applies one frame's changes; instance slots that sit side by side go up in a single write, because thousands of tiny writes cost far more than the bytes.
     fn apply_all(&mut self, changes: Vec<InstanceChange>) {
         let record = std::mem::size_of::<crate::cull::Instance>() as u64;
         let mut slots: Vec<(u32, crate::cull::Instance)> = Vec::new();
@@ -648,13 +615,10 @@ impl Renderer {
         }
     }
 
-    /// Where each mesh with `coarse` levels stands, as (mesh, centre, radius); one not listed draws in full.
     pub fn set_places(&mut self, places: Vec<(usize, [f32; 3], f32)>) {
         self.places = places;
     }
 
-    /// Replaces the vertices of a mesh built with room for them and with `coarse` levels: the first `full` are full detail, each of `coarse` is (error, first vertex, count).
-    /// Its finest index list must count straight up from 0.
     pub fn rewrite_mesh(&mut self, mesh: usize, vertices: &[crate::batches::Vertex], full: u32, coarse: &[(f32, u32, u32)]) {
         let Some(c) = self.batches.coarse.iter_mut().find(|c| c.mesh == mesh) else { return };
         let base = self.batches.list[c.batch].base_vertex as u64;
@@ -663,7 +627,6 @@ impl Renderer {
         c.levels = std::iter::once((0.0, first, full)).chain(coarse.iter().map(|&(e, from, count)| (e, first + from, count))).collect();
     }
 
-    /// The indirect args with each such mesh's index range set for its distance.
     fn args_for(&self, cam: &Camera) -> Vec<u32> {
         let mut args = self.args_template.clone();
         let (eye, px) = (glam::Vec3::new(cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]), cam.px_per_m());
@@ -678,7 +641,6 @@ impl Renderer {
         args
     }
 
-    /// Records this frame's uploads, the cull pass and the main pass into `enc`; the caller submits it.
     pub fn frame(&mut self, camera: &Camera, changes: &[InstanceChange], enc: &mut wgpu::CommandEncoder) {
         self.stream.push(changes);
         let taken = self.stream.take();
@@ -769,7 +731,6 @@ impl Renderer {
         if let Some(car) = &self.car {
             car.draw(&mut pass);
         }
-        // Smoke, flames and rain leave no depth, so anything solid drawn after them would paint over them.
         if let Some(fx) = &self.effects {
             fx.draw(&mut pass);
         }
@@ -779,7 +740,6 @@ impl Renderer {
         for (_, p) in &self.players {
             p.draw(&mut pass);
         }
-        // Last of the solid things: nothing in the world stands between the eye and the dash.
         if let Some(c) = &self.cockpit {
             c.draw(&mut pass);
         }
@@ -805,7 +765,6 @@ impl Renderer {
         }
     }
 
-    /// The stats of a frame drawn a few frames ago once its read-back lands, else `None`; call once a frame after the frame is submitted.
     pub fn poll_stats(&self) -> Option<FrameStats> {
         let words = if self.gl { self.words.clone() } else { self.stats.as_ref()?.poll(&self.device)? };
         let mut rows = self.batch_rows(&words);
@@ -836,7 +795,6 @@ impl Renderer {
         if self.post.is_some() {
             add(&mut rows, "post process", (0, 0), 1, 1, 1);
         }
-        // The batches are counted by `tally`; the rest comes from the rows.
         let batched: u32 = self.batches.list.len() as u32;
         let extra = rows.iter().map(|r| r.draws).sum::<u32>().saturating_sub(batched);
         let mut stats = tally(&self.batches.list, &words, extra);
@@ -844,7 +802,6 @@ impl Renderer {
         Some(stats)
     }
 
-    /// Rows for what the batches draw. Trees and ground cover pick their level in the shader, so their split is worked out again here.
     fn batch_rows(&self, words: &[u32]) -> Vec<Row> {
         const TERRAIN: usize = 4;
         const TREE_LEVELS: usize = crate::batches::SHEET_LEVELS;
@@ -896,7 +853,6 @@ impl Renderer {
         rows
     }
 
-    /// Visible instances per batch from the last submitted frame.
     pub async fn read_counts(&self) -> Vec<u32> {
         if self.gl {
             return (0..self.batches.list.len()).map(|b| self.words[b * 5 + 1]).collect();

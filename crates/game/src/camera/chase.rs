@@ -7,7 +7,6 @@ const MIN_TRAVEL_SPEED: f64 = 1.0;
 const SNAP_M: f64 = 30.0;
 const FORWARD: Vec3 = Vec3::new(0.0, 0.0, -1.0);
 
-/// The `GameConfig` fields the chase camera reads, plus the world's gravity.
 #[derive(Clone, Debug)]
 pub struct ChaseParams {
     pub distance: f64,
@@ -79,7 +78,6 @@ impl ChaseParams {
     }
 }
 
-/// What the camera reads off the car each tick. `wheelspin_excess` is `None` for targets with no drivetrain (replay and ghost bodies).
 #[derive(Clone, Copy, Debug)]
 pub struct Target {
     pub transform: Transform3D,
@@ -89,7 +87,6 @@ pub struct Target {
     pub wheelspin_excess: Option<f64>,
 }
 
-/// Look input for one tick: the right stick axis (-1..1) and whether this is the camera in use (the bonnet camera has no swivel).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LookInput {
     pub stick: f64,
@@ -158,7 +155,6 @@ impl ChaseCamera {
         }
     }
 
-    /// Which way the car is travelling, before it has moved (the camera starts behind it).
     pub fn set_travel_dir(&mut self, dir: Vec3) {
         self.travel_dir = dir;
     }
@@ -167,13 +163,11 @@ impl ChaseCamera {
         self.look_yaw
     }
 
-    /// Swivel the view by `yaw` radians and count it as look input.
     pub fn look_by(&mut self, yaw: f64) {
         self.look_yaw = wrapf(self.look_yaw + yaw, -std::f64::consts::PI, std::f64::consts::PI);
         self.look_idle = 0.0;
     }
 
-    /// Mouse motion; the caller decides `may_look` (always on desktop, a drag or captured pointer on web).
     pub fn mouse_motion(&mut self, relative_x: f64, may_look: bool, current: bool) {
         if current && may_look {
             self.look_by(-relative_x * self.params.look_mouse_sens);
@@ -198,12 +192,10 @@ impl ChaseCamera {
         }
     }
 
-    /// The game paused: a finger lifted meanwhile sends no release.
     pub fn paused(&mut self) {
         self.look_pointer = None;
     }
 
-    /// The camera now follows a different car: drop the velocity history so the first tick reads no acceleration spike.
     pub fn retarget(&mut self) {
         self.have_prev_vel = false;
     }
@@ -249,7 +241,6 @@ impl ChaseCamera {
         self.transform.basis = self.transform.basis * Basis::axis_angle(axis, angle as f32);
     }
 
-    /// One physics tick (`_timed_physics_process`).
     pub fn tick(&mut self, t: &Target, look: LookInput, dt: f64) {
         let p = self.params.clone();
         let mut vel = t.velocity;
@@ -328,7 +319,6 @@ impl ChaseCamera {
         accel_g
     }
 
-    /// Rotation-only shake: one intensity from impacts (a decaying envelope) and continuous sources, as three layered sines.
     fn update_shake(&mut self, t: &Target, flat_vel: Vec3, accel_g: f64, dt: f64) {
         let p = self.params.clone();
         if p.shake_max <= 0.0 {

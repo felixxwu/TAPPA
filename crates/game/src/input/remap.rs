@@ -1,5 +1,4 @@
-//! Rebinding model behind the settings "Key bindings" page: factory defaults from the action table plus the player's saved
-//! overrides (one keyboard slot and one controller slot per rebindable action). Port of `input_remap.gd`.
+//! The rebinding model behind the settings "Key bindings" page: factory defaults plus the player's saved changes.
 
 use super::actions::{ActionDef, Ev};
 use super::bindings::{dict_to_event, event_to_dict, Bindings};
@@ -9,7 +8,6 @@ pub const SETTING_KEY: &str = "input_bindings";
 pub const SLOT_KEYBOARD: &str = "keyboard";
 pub const SLOT_CONTROLLER: &str = "controller";
 
-/// Rebindable actions in display order, with their labels.
 pub const REBINDABLE: [(usize, &str); 9] = [
     (ACCELERATE, "Accelerate"),
     (BRAKE_REVERSE, "Brake / Reverse"),
@@ -29,7 +27,6 @@ pub fn slot_for_event(ev: Ev) -> &'static str {
     }
 }
 
-/// The saved `input_bindings` setting as JSON: `{action: {slot: {"type": "key", "keycode": 75}}}`.
 pub fn bindings_to_json(b: &Bindings) -> serde_json::Value {
     let dict = |d: &super::bindings::Dict| -> serde_json::Value {
         d.iter().map(|(k, v)| (k.clone(), match v {
@@ -40,7 +37,6 @@ pub fn bindings_to_json(b: &Bindings) -> serde_json::Value {
     b.iter().map(|(a, slots)| (a.clone(), slots.iter().map(|(s, d)| (s.clone(), dict(d))).collect::<serde_json::Map<_, _>>().into())).collect::<serde_json::Map<_, _>>().into()
 }
 
-/// Reads the saved setting back; anything that isn't an action, slot and event object is skipped.
 pub fn bindings_from_json(v: &serde_json::Value) -> Bindings {
     use super::bindings::{Dict, DictVal};
     let mut out = Bindings::new();
@@ -67,7 +63,6 @@ impl Remap {
         Remap { bindings }
     }
 
-    /// The events an action responds to now: defaults, with each overridden slot replaced.
     pub fn events(&self, action: usize) -> Vec<Ev> {
         let def: &ActionDef = &ACTIONS[action];
         let over = self.bindings.get(def.name).filter(|_| REBINDABLE.iter().any(|r| r.0 == action));
@@ -81,7 +76,6 @@ impl Remap {
         out
     }
 
-    /// Binds `ev` to the slot it belongs to; false (a no-op) if `slot` is not that slot.
     pub fn rebind(&mut self, action: usize, slot: &str, ev: Ev) -> bool {
         if slot_for_event(ev) != slot {
             return false;

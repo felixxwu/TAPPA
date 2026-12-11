@@ -3,9 +3,7 @@
 use crate::batches::Vertex;
 use crate::car::{CarPart, CarSource, WheelMount};
 
-/// Where the steering wheel's hub sits, from the driver's eye (looking along -z).
 pub const WHEEL_HUB: [f32; 3] = [0.0, -0.36, -0.48];
-/// The steering wheel is modelled facing along x and turned to face the driver, so its rim spins about its own column.
 pub const WHEEL_FACING: f32 = std::f32::consts::FRAC_PI_2;
 const WHEEL_RADIUS: f32 = 0.18;
 const WHEEL_TUBE: f32 = 0.022;
@@ -30,7 +28,6 @@ impl Mesh {
         self.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
     }
 
-    /// Six flat-shaded faces between a bottom ring `c[0..4]` and a top ring `c[4..8]`, each lit as facing out of the shape.
     fn prism(&mut self, c: [[f32; 3]; 8], color: [f32; 3]) {
         let mid = c.iter().fold([0.0; 3], |a, p| [a[0] + p[0] / 8.0, a[1] + p[1] / 8.0, a[2] + p[2] / 8.0]);
         let faces = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
@@ -51,7 +48,6 @@ impl Mesh {
         self.prism([c(lo[0], lo[1], lo[2]), c(hi[0], lo[1], lo[2]), c(hi[0], lo[1], hi[2]), c(lo[0], lo[1], hi[2]), c(lo[0], hi[1], lo[2]), c(hi[0], hi[1], lo[2]), c(hi[0], hi[1], hi[2]), c(lo[0], hi[1], hi[2])], color);
     }
 
-    /// A square bar `w` thick from `a` to `b`.
     fn bar(&mut self, a: [f32; 3], b: [f32; 3], w: f32, color: [f32; 3]) {
         let d = norm(sub(b, a));
         let side = norm(cross(d, if d[1].abs() > 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] }));
@@ -80,7 +76,6 @@ fn norm(a: [f32; 3]) -> [f32; 3] {
 fn interior() -> Mesh {
     let mut m = Mesh::default();
     let c = |x: f32, y: f32, z: f32| [x, y, z];
-    // The dash: its top slopes down towards the driver.
     m.prism([c(-1.0, -0.75, -1.15), c(1.0, -0.75, -1.15), c(1.0, -0.75, -0.62), c(-1.0, -0.75, -0.62), c(-1.0, -0.30, -1.15), c(1.0, -0.30, -1.15), c(1.0, -0.36, -0.62), c(-1.0, -0.36, -0.62)], DASH);
     m.block([-0.2, -0.37, -0.78], [0.2, -0.27, -0.62], TRIM);
     for x in [-0.09, 0.09] {
@@ -97,7 +92,6 @@ fn interior() -> Mesh {
     m
 }
 
-/// The steering wheel around its hub, rim in the y-z plane so it spins about x.
 fn steering_wheel() -> Mesh {
     let mut m = Mesh::default();
     let (n, tube) = (28, 6);
@@ -109,7 +103,6 @@ fn steering_wheel() -> Mesh {
     for i in 0..n {
         for j in 0..tube {
             let p = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
-            // A coloured band at the top of the rim shows how far the wheel is turned.
             let top = (i as f32 + 0.5) / n as f32 * std::f32::consts::TAU;
             let color = if top.cos() > 0.97 { MARK } else { TRIM };
             let normal = norm([p[0].1[0] + p[2].1[0], p[0].1[1] + p[2].1[1], p[0].1[2] + p[2].1[2]]);
@@ -123,7 +116,6 @@ fn steering_wheel() -> Mesh {
     m
 }
 
-/// The cockpit as a car model in eye space: the still interior, and the steering wheel as wheel 0 for the renderer to turn.
 pub fn source() -> CarSource {
     let (a, b) = (interior(), steering_wheel());
     CarSource {
@@ -135,7 +127,6 @@ pub fn source() -> CarSource {
     }
 }
 
-/// The steering wheel's pose for road wheels turned `road_angle` radians left: the rim turns `ratio` times as far, the same way.
 pub fn wheel_pose(road_angle: f32, ratio: f32) -> crate::car::WheelPose {
     crate::car::WheelPose { hub: WHEEL_HUB, steer: WHEEL_FACING, lean: 0.0, spin: -road_angle * ratio }
 }

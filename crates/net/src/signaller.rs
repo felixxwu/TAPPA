@@ -16,7 +16,6 @@ const FAST_MS: f64 = 500.0;
 const SLOW_MS: f64 = 2_000.0;
 const CREATE_TRIES: u32 = 5;
 
-/// What the socket's owner needs back from the signaller: the final room code and the host's peer id.
 #[derive(Default, Debug)]
 pub struct Shared {
     pub code: String,
@@ -122,20 +121,17 @@ impl FirestoreSignaller {
         }
     }
 
-    /// Queues the new signals in send order and returns every doc to delete.
-    // matchbox drops `next_message` whenever it sends, so signals are queued here before any delete
-    // goes out, and `seen` stops a doc whose delete was lost from being handled twice.
     fn take_batch(&mut self, mut docs: Vec<Signal>) -> Vec<String> {
         docs.sort_by_key(|d| d.seq);
         for d in &docs {
-            if !self.seen.insert(d.name.clone()) {
+            if !self.seen.insert(d.doc_path.clone()) {
                 continue;
             }
             if let (Some(sender), Some(data)) = (parse_peer(&d.from), decode(&d.kind, &d.payload)) {
                 self.queue.push_back(PeerEvent::Signal { sender, data });
             }
         }
-        docs.into_iter().map(|d| d.name).collect()
+        docs.into_iter().map(|d| d.doc_path).collect()
     }
 
     fn room_url(&self) -> String {
@@ -151,8 +147,7 @@ impl Signaller for FirestoreSignaller {
         let (kind, payload) = encode(&data);
         self.seq += 1;
         self.last_signal_ms = platform::now_ms();
-        let s = Signal { name: String::new(), from: self.me.to_string(), to: receiver.to_string(), author: self.uid.clone(), kind: kind.into(), payload, seq: self.seq };
-        // ponytail: a failed write is dropped; the guest's connect timeout in `Net` reports it.
+        let s = Signal { doc_path: String::new(), from: self.me.to_string(), to: receiver.to_string(), author: self.uid.clone(), kind: kind.into(), payload, seq: self.seq };
         let _ = http("POST", &format!("{}/signals", self.room_url()), &self.id_token, Some(room::signal_doc(&s, platform::unix_s()))).await;
         Ok(())
     }
@@ -173,7 +168,6 @@ impl Signaller for FirestoreSignaller {
             if !poll {
                 continue;
             }
-            // ponytail: failed polls (offline, token expired after an hour) are skipped and retried.
             let Ok((200..=299, reply)) = http("POST", &format!("{}:runQuery", self.room_url()), &self.id_token, Some(room::signals_query(&self.me.to_string()))).await else { continue };
             let names = self.take_batch(room::query_docs(&reply));
             if !names.is_empty() {
@@ -186,7 +180,6 @@ impl Signaller for FirestoreSignaller {
     }
 }
 
-/// Firestore names docs as `projects/.../documents/...`; this is the URL prefix they sit under.
 fn docs_root(cfg: &Config) -> String {
     let url = room::documents_url(cfg);
     url[..url.find("/projects/").unwrap_or(url.len())].to_string()
@@ -214,13 +207,11 @@ pub fn parse_peer(id: &str) -> Option<PeerId> {
     serde_json::from_value(Value::String(id.into())).ok()
 }
 
-/// A fresh peer id, unique per player because the uid is mixed in.
 pub fn new_peer(uid: &str) -> PeerId {
     let n = ((random(uid, 1) as u128) << 64) | random(uid, 2) as u128;
     parse_peer(&format!("{n:032x}")).expect("32 hex digits are a uuid")
 }
 
-/// Unpredictable enough for room codes and peer ids: wall time, a monotonic clock and the uid, hashed.
 pub fn random(salt: &str, n: u64) -> u64 {
     use std::hash::{BuildHasher, Hash, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
@@ -238,7 +229,8 @@ pub(crate) fn fire(method: &str, url: &str, id_token: &str, body: Option<Value>)
     platform::http::request(method, url, &h, body.map(|b| b.to_string().into_bytes()))
 }
 
-/// One Firestore REST call, awaited by checking the reply every 50 ms; transport failures are an error.
+const REPLY_POLL_MS: u64 = 50;
+
 pub(crate) async fn http(method: &str, url: &str, id_token: &str, body: Option<Value>) -> Result<(u16, Value), SignalingError> {
     let pending = fire(method, url, id_token, body);
     loop {
@@ -246,7 +238,7 @@ pub(crate) async fn http(method: &str, url: &str, id_token: &str, body: Option<V
             let r = r.map_err(|_| user_error("Network error"))?;
             return Ok((r.status, serde_json::from_slice(&r.body).unwrap_or(Value::Null)));
         }
-        Delay::new(Duration::from_millis(50)).await;
+        Delay::new(Duration::from_millis(REPLY_POLL_MS)).await;
     }
 }
 
@@ -260,7 +252,7 @@ mod tests {
 
     fn signal(name: &str, seq: i64, data: &PeerSignal, from: PeerId) -> Signal {
         let (kind, payload) = encode(data);
-        Signal { name: name.into(), from: from.to_string(), to: "me".into(), author: "uid-b".into(), kind: kind.into(), payload, seq }
+        Signal { doc_path: name.into(), from: from.to_string(), to: "me".into(), author: "uid-b".into(), kind: kind.into(), payload, seq }
     }
 
     #[test]
@@ -271,7 +263,7 @@ mod tests {
             let mut doc = room::signal_doc(&sent, 0.0);
             doc["name"] = "projects/p/databases/(default)/documents/rooms/K7Q2/signals/abc".into();
             let back = room::parse_signal(&doc).unwrap();
-            assert_eq!(Signal { name: String::new(), ..back.clone() }, sent);
+            assert_eq!(Signal { doc_path: String::new(), ..back.clone() }, sent);
             assert_eq!(decode(&back.kind, &back.payload), Some(data));
             assert_eq!(parse_peer(&back.from), Some(from));
         }
@@ -286,7 +278,14 @@ mod tests {
         assert_eq!(names, vec!["a", "b"]);
         let queued: Vec<_> = s.queue.iter().cloned().collect();
         assert_eq!(queued, vec![PeerEvent::Signal { sender: from, data: PeerSignal::Offer("o".into()) }, PeerEvent::Signal { sender: from, data: PeerSignal::IceCandidate("c".into()) }]);
-        // The deletes were lost and the same docs come back: nothing is handled twice, but they are deleted again.
+    }
+
+    #[test]
+    fn signals_whose_deletes_were_lost_are_deleted_again_but_handled_once() {
+        let mut s = signaller();
+        let from = new_peer("uid-b");
+        let batch = vec![signal("a", 1, &PeerSignal::Offer("o".into()), from), signal("b", 2, &PeerSignal::IceCandidate("c".into()), from)];
+        s.take_batch(batch.clone());
         assert_eq!(s.take_batch(batch), vec!["a", "b"]);
         assert_eq!(s.queue.len(), 2);
     }

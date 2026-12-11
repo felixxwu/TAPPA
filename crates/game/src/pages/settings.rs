@@ -19,7 +19,6 @@ pub enum SettingsPage {
     Dev,
 }
 
-/// Which sub-page is showing; Back steps out of a sub-page to the list, then out of the menu.
 pub struct Settings {
     pub page: SettingsPage,
 }
@@ -29,14 +28,12 @@ impl Settings {
         Settings { page: SettingsPage::List }
     }
 
-    /// `true` when it stepped back within the menu, `false` when the menu itself should close.
     pub fn go_back(&mut self) -> bool {
         let stepped = self.page != SettingsPage::List;
         self.page = SettingsPage::List;
         stepped
     }
 
-    /// A category button's key, to the page it opens.
     pub fn open(&mut self, key: &str) {
         self.page = match key {
             "audio" => SettingsPage::Audio,
@@ -113,27 +110,21 @@ pub struct SettingsModel {
     pub music: f32,
     pub fps: i64,
     pub fullscreen: bool,
-    /// Phones are always full-screen, so only desktop and web offer the toggle.
     pub can_fullscreen: bool,
     pub racing_line: bool,
     pub steer_assist: bool,
     pub camera: i64,
     pub scheme: i64,
-    /// Touch controls are on, so the keyboard-only Key bindings page is hidden.
     pub touch: bool,
     pub dev: bool,
     pub dev_weather: String,
-    /// What the last Dev action did, shown under the page heading.
     pub dev_status: String,
     pub dev_mode: bool,
     pub account: AccountModel,
-    /// The keyboard and controller text of each `BINDINGS` row; empty shows the factory text.
     pub binds: Vec<[String; 2]>,
-    /// The binding button waiting for a key or pad press.
     pub capturing: Option<String>,
 }
 
-/// What the account page shows and what the player has typed into it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AccountModel {
     pub signed_in: bool,
@@ -159,7 +150,6 @@ fn percent(v: f32) -> String {
     format!("{}%", (v * 100.0).round() as i32)
 }
 
-/// The settings panel: a SETTINGS title, the page in a scroll, and one Back button along the bottom.
 pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
     let root = tree.add(None, Kind::Control);
     tree.full_rect(root);
@@ -355,7 +345,6 @@ fn heading(tree: &mut Tree, parent: NodeId, title: &str, sub: Option<&str>) {
     }
 }
 
-/// The name-and-blurb rows of the display, camera and scheme pages; the chosen one is highlighted and opens the cursor.
 #[allow(clippy::too_many_arguments)]
 fn options(tree: &mut Tree, page: &mut Page, parent: NodeId, title: &str, sub: &str, opts: &[(i64, &str, &str)], chosen: i64, order: &mut Vec<Vec<NodeId>>, diagrams: bool) {
     heading(tree, parent, title, Some(sub));
@@ -385,7 +374,6 @@ fn options(tree: &mut Tree, page: &mut Page, parent: NodeId, title: &str, sub: &
 const DIAGRAM_W: i32 = 317;
 const DIAGRAM_H: i32 = 180;
 
-/// A miniature phone screen showing one touch-control scheme (ids as in `SCHEME_OPTIONS`), beside the row's text.
 fn scheme_diagram(tree: &mut Tree, row: NodeId, scheme: i64) {
     let (w, h) = (DIAGRAM_W as f32, DIAGRAM_H as f32);
     let root = tree.add(Some(row), Kind::Control);

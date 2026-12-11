@@ -7,7 +7,6 @@ fn params() -> TreeParams {
     TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 2.0, full_height: 16.0, collision_m: 50.0 }
 }
 
-/// Three trees in the single 100 m tile, in a row along x at z = 0: two tall, then one too short for a hitbox.
 fn row() -> Trees {
     let tree = |x: f32, scale: f32| [1.0, 0.0, 0.0, x, 0.0, scale, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
     let xf: Vec<f32> = [tree(-10.0, 8.0), tree(0.0, 16.0), tree(10.0, 1.0)].concat();

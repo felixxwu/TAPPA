@@ -26,24 +26,18 @@ use std::sync::Arc;
 use terrain::planner::JobId;
 use terrain::Chunk;
 
-/// The finger id the forced-mouse stand-in uses; real touch ids are small.
 const MOUSE_FINGER: u64 = u64::MAX;
 use winit::window::Window;
 
 pub struct PlayOptions {
     pub paths: Paths,
     pub files: GameFiles,
-    /// Quit after this many frames (0 = play until the window closes).
     pub frames: usize,
     pub screenshot: Option<String>,
-    /// Holds the throttle down, for unattended runs.
     pub autodrive: bool,
-    /// A snapshot's `inputs.txt`: replayed tick by tick in place of the keyboard.
     pub inputs: Option<String>,
-    /// `side|front|rear|three_quarter`: a fixed camera on the car instead of the game camera.
     pub cam: Option<String>,
     pub spikes: bool,
-    /// Open in a window instead of fullscreen (desktop starts fullscreen otherwise, unless `frames` caps the run).
     pub windowed: bool,
 }
 
@@ -55,10 +49,8 @@ struct Play {
 }
 
 const LOG_TICKS: usize = 36_000;
-/// How many frames in a row nothing new must be built before the loading page lifts.
 const SETTLED_FRAMES: u32 = 30;
 
-/// A game behind a menu gets no driver input, so nothing held before the menu opened lingers in it.
 fn neutral_while_paused(paused: bool, input: TickInput) -> TickInput {
     if paused { TickInput::default() } else { input }
 }
@@ -108,18 +100,14 @@ struct Gfx {
 }
 
 struct Player {
-    /// While the loading page waits on streaming: quiet frames so far and the ground cover's last revision.
     settling: Option<(u32, u32)>,
     opts: PlayOptions,
     window: Option<Arc<Window>>,
     gfx_rx: Option<Receiver<Result<(Gfx, Option<Sound>), String>>>,
     game_rx: Option<Receiver<Result<Game, String>>>,
-    /// The car model the physics and the renderer currently have, by catalogue id.
     car_id: String,
     car_rx: Option<(String, Receiver<Result<(render::car::CarSource, Option<config::CarSetup>), String>>)>,
-    /// The car picture being loaded for a menu card, and the ids that failed so they are not asked for again.
     preview_rx: Option<(String, Receiver<Result<render::car::CarSource, String>>)>,
-    /// The pace ghost's car: the id shown, and a model still loading.
     ghost_id: String,
     ghost_rx: Option<(String, Receiver<Result<render::car::CarSource, String>>)>,
     mp: crate::multiplayer::Mp,
@@ -129,9 +117,7 @@ struct Player {
     sound: Option<Sound>,
     clock: Clock,
     controls: Input,
-    /// A racing wheel, once `wheel.json` (from `viewer --setup-wheel`) has calibrated one.
     wheel: game::input::wheel::Wheel,
-    /// The `input_bindings` setting last handed to `controls`, to notice a rebind.
     bound: Option<serde_json::Value>,
     last_mouse_x: Option<f32>,
     mouse_pos: [f32; 2],
@@ -143,11 +129,9 @@ struct Player {
     start_ms: f64,
     snapshot: bool,
     keyboard_up: bool,
-    /// Save and cloud session; the account page reaches the cloud through `persist.cloud`.
     pub persist: Persist,
 }
 
-/// The binding a raw press stands for, in the saved Godot numbering.
 fn raw_binding(ev: &DeviceEvent) -> Option<Ev> {
     use game::input::bindings::{code_to_godot_key, pad_button_to_godot};
     match ev {
@@ -157,7 +141,6 @@ fn raw_binding(ev: &DeviceEvent) -> Option<Ev> {
     }
 }
 
-/// Runs `f` to the end: blocking natively, in the background on web (where the result lands on a later frame).
 pub(crate) fn later<T: 'static>(f: impl Future<Output = T> + 'static) -> Receiver<T> {
     let (tx, rx) = channel();
     #[cfg(not(target_arch = "wasm32"))]
@@ -169,11 +152,9 @@ pub(crate) fn later<T: 'static>(f: impl Future<Output = T> + 'static) -> Receive
     rx
 }
 
-/// Android unpacks the game data on a thread while the window opens; the one job lives here until it ends.
 #[cfg(target_os = "android")]
 pub static STARTUP_JOB: std::sync::Mutex<Option<std::thread::JoinHandle<Result<(), String>>>> = std::sync::Mutex::new(None);
 
-/// `None` when nothing is being unpacked, `Ok(false)` while it runs, `Ok(true)` the moment it finishes, `Err` if it failed.
 fn startup_pending() -> Option<Result<bool, String>> {
     #[cfg(target_os = "android")]
     {
@@ -236,7 +217,6 @@ async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>, car: Opti
 }
 
 impl Player {
-    /// The car a session opens in: `--car`, else the saved one or the new-player starter (never the recording's); none when replaying inputs.
     fn start_car(&self) -> Option<String> {
         if self.opts.files.car.is_some() || self.opts.inputs.is_some() {
             return self.opts.files.car.clone();
@@ -246,10 +226,8 @@ impl Player {
         self.persist.starting_car(known, &default)
     }
 
-    /// Follows the game's chosen car (`level_car_id`): after a wipe, a first purchase or a cloud save with another car, loads that car's model and geometry and swaps both the drawn and the physics car.
     fn sync_car(&mut self) {
         let (Some(play), Some(gfx)) = (self.play.as_mut(), self.gfx.as_mut()) else { return };
-        // A model key (`fitting::model_key`): the kit can come and go on the same car.
         let want = game::fitting::drawn_car(&play.game);
         let car_of = |model: &str| model.split('+').next().unwrap_or_default().to_string();
         if let Some((id, rx)) = &self.car_rx {
@@ -277,7 +255,6 @@ impl Player {
         } else if !want.is_empty() && want != self.car_id {
             let paths = self.opts.paths.clone();
             let model = want.clone();
-            // Only another car needs new physics geometry; swapping it would also reset the car on the road.
             let id = Some(car_of(&want)).filter(|id| *id != car_of(&self.car_id));
             self.car_rx = Some((want, later(async move {
                 let setup = match id {
@@ -295,7 +272,6 @@ impl Player {
         self.mp.sync_players(&play.game, &mut gfx.world, &self.opts.paths);
     }
 
-    /// Loads the model of the car the stage's pace ghost shows, when it changes.
     fn sync_ghost(&mut self) {
         let (Some(play), Some(gfx)) = (self.play.as_ref(), self.gfx.as_mut()) else { return };
         let want = game::world_systems::run::game::ghost_car(&play.game).unwrap_or("").to_string();
@@ -314,7 +290,6 @@ impl Player {
         }
     }
 
-    /// Loads, one at a time, the cars the page on screen shows in 3D on its cards, and hands each to the shell.
     fn sync_previews(&mut self) {
         let Some(gfx) = self.gfx.as_mut() else { return };
         if let Some((id, rx)) = &self.preview_rx {
@@ -358,7 +333,6 @@ impl Player {
         game.set_yard(gfx.world.yard().to_vec());
         gfx.world.settle_game(&gfx.gpu, &game);
         self.settling = Some((0, 0));
-        // Desktop windows can close themselves; a browser tab or a phone app is closed by the player.
         game.systems.can_quit = !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android"));
         game.systems.can_multiplayer = true;
         let query = Some(platform::storage::take_page_query()).filter(|q| !q.is_empty()).or_else(platform::storage::take_launch_link).unwrap_or_default();
@@ -371,7 +345,6 @@ impl Player {
         self.play = Some(Play { game, input: TickInput::default(), log: Vec::new(), replay });
     }
 
-    /// Picks up a changed `input_bindings` setting, so a rebind applies at once and saved bindings apply at startup.
     fn sync_bindings(&mut self) {
         let Some(p) = &self.play else { return };
         let saved = p.game.profile.get_setting(BINDINGS_KEY);
@@ -381,7 +354,6 @@ impl Player {
         }
     }
 
-    /// Pause and map are opened by the shell on Escape / Start and M / Select; this makes the bound input stand in for them.
     fn shell_event(&self, ev: &DeviceEvent) -> Option<DeviceEvent> {
         let paused = self.play.as_ref().is_none_or(|p| p.game.menu_up);
         let Some(raw) = raw_binding(ev).filter(|_| !paused) else { return Some(ev.clone()) };
@@ -396,7 +368,6 @@ impl Player {
         Some(ev.clone())
     }
 
-    /// Routes one finger: on a control it drives that control, anywhere else it looks around, and it stays with whichever took it until it lifts.
     fn touch(&mut self, id: u64, kind: TouchKind, window_pos: [f32; 2]) {
         let (Some(gfx), Some(play)) = (self.gfx.as_mut(), self.play.as_mut()) else { return };
         if play.game.menu_up {
@@ -443,7 +414,6 @@ impl Player {
         let brake = c.strength(BRAKE_REVERSE).max(on(t.brake));
         let wheel = self.wheel.active();
         let (throttle, brake) = if wheel { (throttle.max(self.wheel.throttle()), brake.max(self.wheel.brake())) } else { (throttle, brake) };
-        // A wheel steers on its own: the keys and sticks would add to its angle.
         let (left, right) = if wheel {
             let s = self.wheel.steer();
             ((-s).max(0.0), s.max(0.0))
@@ -458,7 +428,6 @@ impl Player {
         TickInput::pack(&s, if reset { &[8] } else { &[] })
     }
 
-    /// The world streams in behind the loading page, which stays up until the ground and its cover stop arriving.
     fn lift_loading_when_settled(&mut self) {
         let (Some((quiet, cover_rev)), Some(play), Some(gfx)) = (self.settling, &self.play, &mut self.gfx) else { return };
         let rev = play.game.cover.rev();
@@ -490,7 +459,6 @@ impl Player {
         });
     }
 
-    /// F9 on web: sends the frame's state to the dev server, which serves it back as `state.json`.
     #[cfg(target_arch = "wasm32")]
     fn save_snapshot(&mut self) {
         let (Some(p), Some(g)) = (&self.play, &mut self.gfx) else { return };
@@ -504,7 +472,6 @@ impl Player {
     #[cfg(target_arch = "wasm32")]
     fn save_photo(&mut self) {}
 
-    /// Photo mode's shot: the last frame as a PNG in the Pictures folder under "Rally Photos".
     #[cfg(not(target_arch = "wasm32"))]
     fn save_photo(&mut self) {
         let Some(g) = &mut self.gfx else { return };
@@ -519,7 +486,6 @@ impl Player {
         }
     }
 
-    /// F9: writes `snapshots/<unix seconds>/` with the car's physics state, the recent inputs and a screenshot, for debugging.
     #[cfg(not(target_arch = "wasm32"))]
     fn save_snapshot(&mut self) {
         let (Some(p), Some(g)) = (&self.play, &self.gfx) else { return };
@@ -569,7 +535,6 @@ impl Player {
         }
     }
 
-    /// Touch controls show while the player is using touch, and give way to keyboard or pad (and drop any held finger).
     fn touch_mode(&mut self, on: bool) {
         if let Some(g) = &mut self.gfx {
             if g.shell.touch.active && !on {
@@ -579,7 +544,6 @@ impl Player {
         }
     }
 
-    /// Android takes the window's native surface away while the app is in the background, so a resume needs a fresh wgpu surface on it.
     fn recreate_surface(&mut self) {
         #[cfg(target_os = "android")]
         if let (Some(g), Some(w)) = (&mut self.gfx, self.window.clone()) {
@@ -592,14 +556,12 @@ impl Player {
         }
     }
 
-    /// `mobile_controls_force`: a left-click drag stands in for a finger, so the overlay can be tried on a desktop.
     fn mouse_forced(&self) -> bool {
         self.play.as_ref().is_some_and(|p| p.game.config.bool("mobile_controls_force"))
     }
 }
 
 impl Player {
-    /// Left click is gas and right click brake while driving (a Steam Deck's triggers in its desktop layouts); they act as the pad triggers, so remapping applies.
     fn mouse_pedal(&mut self, trigger: &str, pressed: bool) {
         let driving = !self.mouse_forced() && self.gfx.as_ref().is_some_and(|g| g.shell.pedal_click(self.mouse_pos));
         if driving || !pressed {
@@ -739,7 +701,6 @@ impl App for Player {
                 platform::window::set_soft_keyboard(want);
             }
         }
-        // The driver can't see the road behind the loading page.
         let input = Some(self.drive_input()).filter(|_| self.settling.is_none()).unwrap_or_default();
         if let Some(p) = &mut self.play {
             p.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
@@ -753,7 +714,6 @@ impl App for Player {
         let target = Some((&gfx.present, &gfx.surface));
 
         if self.play.is_none() {
-            // The loading page gets two frames on screen before the (natively blocking) load starts.
             gfx.shell.prepare(&gfx.gpu, None, gfx.world.size, dt as f32, seconds);
             let shell = &gfx.shell;
             present::frame(&gfx.gpu, &mut gfx.world, None, target, seconds, &mut |p| shell.draw(p));
@@ -812,7 +772,6 @@ impl App for Player {
         }
         self.persist.frame(&mut play.game, now / 1000.0);
         gfx.shell.drive_cloud(&mut play.game, &mut self.persist);
-        // After drive_cloud, so the main screen is already open when the loading page lifts; both count as menus.
         if let Some(sound) = &mut self.sound {
             let menu_open = play.game.menu_up || gfx.shell.is_loading();
             sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading: false });
@@ -853,7 +812,6 @@ impl App for Player {
     }
 }
 
-/// Opens the window and plays until it is closed (or `opts.frames` frames have run).
 pub fn run(opts: PlayOptions) -> Result<(), String> {
     let fullscreen = !opts.windowed && opts.frames == 0;
     let player = Player {

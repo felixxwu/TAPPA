@@ -15,7 +15,6 @@ pub struct Orbit {
 }
 
 impl Orbit {
-    /// Starts circling `centre` from wherever the camera `from` is now.
     pub fn start(c: &Config, centre: Vec3, from: Vec3, now_s: f64) -> Orbit {
         let d = from - centre;
         Orbit {
@@ -27,7 +26,6 @@ impl Orbit {
         }
     }
 
-    /// Whether a request for `centre` is the orbit already running, so it should carry on rather than restart.
     pub fn is_for(&self, centre: Vec3) -> bool {
         (self.centre - centre).length_squared() < 1e-8
     }
@@ -41,7 +39,6 @@ impl Orbit {
     }
 }
 
-/// The slow circle round a car left standing: fades in from the driving camera, and any press drops it at once.
 #[derive(Default)]
 pub struct IdleOrbit {
     since_s: Option<f64>,
@@ -54,7 +51,6 @@ impl IdleOrbit {
         *self = IdleOrbit { away: self.away, ..Default::default() };
     }
 
-    /// While the window is unfocused there is no wait.
     pub fn set_away(&mut self, away: bool) {
         if self.away != away {
             self.away = away;
@@ -62,7 +58,6 @@ impl IdleOrbit {
         }
     }
 
-    /// The camera to use instead of `view`, once the car at `car` has been left alone long enough, or at once if the player is away.
     pub fn step(&mut self, c: &Config, car: Vec3, view: &View, now_s: f64) -> Option<Transform3D> {
         let since = *self.since_s.get_or_insert(now_s);
         let wait = if self.away { 0.0 } else { c.f64("level_idle_orbit_after_s") };

@@ -30,15 +30,12 @@ pub const SHADOW_OFFSET: i32 = (2.0 * UI_SCALE + 0.5) as i32;
 pub const BODY_SCROLL_MARGIN: f32 = 32.0 * UI_SCALE;
 const CARD_SHADOW_AUTHORED: f32 = 5.0;
 
-/// Godot's default extra gap between the lines of a wrapped label.
 pub const LINE_SPACING: f32 = 3.0;
 
-/// Authored (400 px design height) pixels to this build's pixels.
 pub fn px(authored: f32) -> i32 {
     (authored * UI_SCALE).round() as i32
 }
 
-/// The game's one text size is 18 px; text is drawn at a whole multiple of it, so a size is a multiplier (1 body, 2 title).
 pub const BODY: u32 = 1;
 pub const TITLE: u32 = 2;
 
@@ -71,7 +68,6 @@ pub fn role_color(role: Role) -> Color {
     }
 }
 
-/// `m:ss.cc`, or `negative_text` for a time below zero.
 pub fn format_time(ms: i64, negative_text: &str) -> String {
     if ms < 0 {
         return negative_text.to_string();
@@ -81,7 +77,6 @@ pub fn format_time(ms: i64, negative_text: &str) -> String {
     format!("{}:{:05.2}", minutes, seconds - minutes as f64 * 60.0)
 }
 
-/// A flat box: a fill, an optional bottom underline, content margins (left, top, right, bottom), and a hard drop shadow behind it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoxStyle {
     pub bg: Color,
@@ -93,7 +88,6 @@ pub struct BoxStyle {
 impl BoxStyle {
     pub const EMPTY: BoxStyle = BoxStyle { bg: [0.0; 4], underline: None, margin: [0.0; 4], shadow: false };
 
-    /// A fully transparent box paints no shadow.
     pub fn casts_shadow(&self) -> bool {
         self.shadow && self.bg[3] > 0.0
     }
@@ -128,7 +122,6 @@ pub fn card_shadow_box() -> BoxStyle {
     BoxStyle { bg: CARD_SHADOW_COLOR, ..BoxStyle::EMPTY }
 }
 
-/// The look of a menu row: green underline and text when selected, pure black when idle.
 pub fn mark_selected(selected: bool) -> (BoxStyle, Color) {
     let b = BoxStyle {
         bg: if selected { SURFACE_HOVER } else { BLACK },
@@ -149,7 +142,6 @@ pub fn mark_panel_focused(focused: bool, pad: i32) -> BoxStyle {
     shadowed(b)
 }
 
-/// The box a button gets in each state when the page didn't style it (`ui_theme.gd` -> `_shadow_button`).
 pub fn default_button_box(focused: bool, disabled: bool) -> BoxStyle {
     shadowed(if disabled {
         btn_box([0.03, 0.03, 0.03, 0.9], false)
@@ -160,7 +152,6 @@ pub fn default_button_box(focused: bool, disabled: bool) -> BoxStyle {
     })
 }
 
-/// Height a body label's scroll area wants: its text height, but never more than what the panel leaves of a frame this tall.
 pub fn fit_body_scroll(content_h: f32, frame_h: f32, panel_min_h: f32) -> f32 {
     let reserved = (panel_min_h - content_h).max(0.0);
     let max_h = (frame_h - reserved - BODY_SCROLL_MARGIN).max(40.0);

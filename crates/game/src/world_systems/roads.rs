@@ -4,7 +4,6 @@ use level::Roads;
 
 const JUNCTION_TOL: f32 = 0.75;
 
-/// The road samples joined along their chain and across junctions (another chain's sample within twice the junction tolerance).
 pub fn graph(r: &Roads) -> Vec<Vec<usize>> {
     let cell = 2.0 * JUNCTION_TOL;
     let mut adj = vec![Vec::new(); r.sx.len()];
@@ -35,7 +34,6 @@ pub fn graph(r: &Roads) -> Vec<Vec<usize>> {
     adj
 }
 
-/// Whether road sample `id` is where roads split: joined to more than the samples either side of it (`LevelData.is_junction`).
 pub fn is_junction(adj: &[Vec<usize>], id: usize) -> bool {
     adj[id].len() > 2
 }

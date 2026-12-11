@@ -1,16 +1,11 @@
-//! The player's level: XP comes in with every stage cleared (as much as the stage paid) and each level needs a little more
-//! than the one before (`run_level_xp_base × run_level_xp_growth^(level - 1)`). The level decides which opponents can be raced.
+//! The player's level: XP from every stage cleared, and how much each level needs.
 
-/// The XP curve.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Curve {
-    /// XP from level 1 to level 2.
     pub base: f64,
-    /// How much more each later level needs than the one before.
     pub growth: f64,
 }
 
-/// Where a total of XP stands: the level reached, the XP into it and the XP the next level needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Progress {
     pub level: i64,
@@ -19,22 +14,18 @@ pub struct Progress {
 }
 
 impl Progress {
-    /// How far through the level, 0 to 1.
     pub fn fraction(&self) -> f32 {
         (self.into as f32 / self.need.max(1) as f32).clamp(0.0, 1.0)
     }
 }
 
-/// Levels past this stop the count (a guard against a broken curve, never reached in play).
 const MAX_LEVEL: i64 = 10_000;
 
 impl Curve {
-    /// XP needed to go from `level` to the next (never under 1).
     pub fn need(&self, level: i64) -> i64 {
         (self.base * self.growth.max(1.0).powi((level - 1).clamp(0, i32::MAX as i64) as i32)).round().max(1.0) as i64
     }
 
-    /// The level a total of `xp` reaches, starting from level 1.
     pub fn progress(&self, xp: i64) -> Progress {
         let (mut level, mut left) = (1, xp.max(0));
         while level < MAX_LEVEL && left >= self.need(level) {

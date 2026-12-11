@@ -25,11 +25,9 @@ fn dev_mode(game: &Game) -> bool {
 }
 
 const FONT: &str = "fonts/Jersey10.ttf.tapn";
-/// `GameConfig.render_height`: the UI is laid out in a frame this tall (sizes are authored at 400 and scaled by `theme::UI_SCALE`).
 const RENDER_HEIGHT: f32 = 720.0;
 const HUD_GAP: f32 = 18.0;
 
-/// Which full-screen UI is up besides the HUD.
 pub enum Screen {
     Hud,
     Pause,
@@ -38,7 +36,6 @@ pub enum Screen {
 
 use game::pages::common::CARD_ICONS;
 
-/// The Jersey 10 metrics with the card icons packed under the glyph atlas, ready for `UiPass::new`.
 pub async fn load_font(assets: &str) -> Result<FontMetrics, String> {
     let paths: Vec<String> = std::iter::once(format!("{assets}/{FONT}")).chain(CARD_ICONS.iter().map(|n| format!("{assets}/icons/cards/{n}.png.tapn"))).collect();
     let mut got = platform::load_many(&paths).await.into_iter();
@@ -56,9 +53,7 @@ pub async fn load_font(assets: &str) -> Result<FontMetrics, String> {
 
 pub struct Shell {
     fullscreen_request: Option<bool>,
-    /// The OS safe area in window pixels (x, y, w, h); empty means the whole window is safe.
     safe_px: [i32; 4],
-    /// Logical-pixel gaps at the left/top and right/bottom that notches and system bars cover.
     inset: [[f32; 2]; 2],
     font: FontMetrics,
     pass: UiPass,
@@ -67,7 +62,6 @@ pub struct Shell {
     tree: Tree,
     loading: Option<(Loading, LoadingPage)>,
     menus: Menus,
-    /// The on-screen touch controls; the app feeds them fingers and reads what they hold.
     pub touch: game::touch::Controls,
     stick: [i8; 2],
     mods: [bool; 2],
@@ -84,20 +78,15 @@ pub struct Shell {
     intro_cam: Option<IntroCam>,
     idle: IdleOrbit,
     previews: Option<render::CarPreview>,
-    /// The rally-run screen revision last shown.
     run_rev: u64,
-    /// Seconds the stage-cleared picture has been up.
     results_t: f32,
     roadmap_t: f32,
     gift_t: f32,
-    /// The UI image slot holds the teleport map's level picture, not the minimap.
     level_shown: bool,
 }
 
-/// Slower than this the car counts as left standing.
 const IDLE_SPEED_MPS: f32 = 0.5;
 
-/// A key, button, click, touch or pushed stick; a resting mouse or drifting stick doesn't count.
 fn is_press(ev: &DeviceEvent) -> bool {
     match ev {
         DeviceEvent::MouseMove { .. } => false,
@@ -106,13 +95,11 @@ fn is_press(ev: &DeviceEvent) -> bool {
     }
 }
 
-/// The camera circling the car while a run screen is up.
 struct IntroCam {
     orbit: Orbit,
     fov: f32,
 }
 
-/// Photo mode's free camera and the keys, sticks and drag that steer it (`photo_mode.gd`).
 struct Photo {
     cam: PhotoCamera,
     held: std::collections::HashSet<String>,
@@ -123,7 +110,6 @@ struct Photo {
     shot: Shot,
 }
 
-/// A photo asked for, then the frame drawn without the legend, then handed to the app to save.
 #[derive(PartialEq)]
 enum Shot {
     Idle,
@@ -133,7 +119,6 @@ enum Shot {
 
 const PHOTO_LEGEND: [&str; 2] = ["Photo mode   WASD move   Shift / Ctrl up / down   drag look   wheel zoom   B boost", "P photo   H hide this   Esc exit        Pad: sticks move and look, triggers up / down, X photo, Start exit"];
 
-/// The P overlay, cycled off, perf page, adaptive page like `level_stats.gd`: frame times, what the renderer drew and how the terrain streams.
 #[derive(Default)]
 struct Perf {
     page: PerfPage,
@@ -142,12 +127,9 @@ struct Perf {
     worst: f32,
     feed: PerfFeed,
     text: String,
-    /// Each recent frame's working time in ms, oldest first, for the histogram.
     busy: VecDeque<f32>,
-    /// Memory in use in MB, one value a second, oldest first.
     memory: VecDeque<f32>,
     memory_s: f32,
-    /// Each worker's working time in ms, one value a frame, and its total since the last text refresh.
     workers: [VecDeque<f32>; platform::worker_load::MAX],
     worker_ms: [f32; platform::worker_load::MAX],
 }
@@ -160,14 +142,12 @@ enum PerfPage {
     Adaptive,
 }
 
-/// What the perf page shows besides frame times: the last GPU read-back, terrain jobs in flight (`None` when terrain builds on the frame thread) and the trees packed and cover tiles around the camera.
 #[derive(Default, Clone)]
 struct PerfFeed {
     gpu: Option<FrameStats>,
     building: Option<usize>,
     trees_packed: usize,
     cover_tiles: usize,
-    /// Share of the last refresh each worker spent working, and how many there are.
     workers: ([f32; platform::worker_load::MAX], usize),
 }
 
@@ -202,12 +182,10 @@ impl Perf {
         }
     }
 
-    /// Pixels per MB: the history's peak reaches the top of its box.
     fn memory_scale(&self) -> f32 {
         Self::BAR_MAX_PX / self.memory.iter().fold(1.0, |a: f32, b| a.max(*b))
     }
 
-    /// One pixel-wide bar per value, standing on the bottom of the box whose top-left corner is `(x, y)`.
     fn bars(history: &VecDeque<f32>, px_per_unit: f32, x: f32, y: f32, height: f32) -> impl Iterator<Item = Rect> + '_ {
         history.iter().enumerate().map(move |(i, v)| {
             let h = (v * px_per_unit).round().clamp(1.0, height);
@@ -258,7 +236,6 @@ fn kilo(n: u64) -> String {
     }
 }
 
-/// The perf page from one refresh's mean and worst frame time (seconds) and the latest feed.
 fn perf_text((avg, worst): (f32, f32), f: &PerfFeed) -> String {
     let mut lines = vec![format!("{:>3} fps  avg {:>5.1} ms  worst {:>5.1} ms", (1.0 / avg).round(), avg * 1000.0, worst * 1000.0)];
     if let Some(g) = &f.gpu {
@@ -280,7 +257,6 @@ fn perf_text((avg, worst): (f32, f32), f: &PerfFeed) -> String {
     lines.join("\n")
 }
 
-/// The right-hand list: the name, then numbers (count, each level of detail in use, triangles, draw calls).
 const CELL_PX: f32 = 44.0;
 
 fn table_head(lods: usize) -> Vec<String> {
@@ -297,7 +273,6 @@ fn table_row(r: &Row, lods: usize) -> Vec<String> {
     cells
 }
 
-/// Draws `text` with every digit and space as wide as the widest digit, so a changing number doesn't shift what follows it.
 fn steady_text(list: &mut DrawList, font: &FontMetrics, text: &str, mut x: f32, y: f32) {
     let digit = ('0'..='9').map(|c| font.advance(c, 1)).fold(0.0, f32::max);
     for c in text.chars() {
@@ -311,7 +286,6 @@ fn steady_text(list: &mut DrawList, font: &FontMetrics, text: &str, mut x: f32, 
     }
 }
 
-/// `LevelStats.adaptive_text` with no controller: the app does not run adaptive graphics yet.
 fn adaptive_text() -> String {
     "adaptive graphics: not running".into()
 }
@@ -328,12 +302,10 @@ impl Shell {
         Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, level_shown: false })
     }
 
-    /// The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
     pub fn missing_previews(&self) -> Vec<String> {
         self.list.preview_cells.iter().filter(|id| !self.list.preview_ready.contains(id)).cloned().collect()
     }
 
-    /// Makes car `id` (its loaded mesh) drawable on the cards that show it.
     pub fn add_preview(&mut self, gpu: &Gpu, id: &str, source: &render::CarSource) -> Result<(), String> {
         let strip = self.previews.get_or_insert_with(|| {
             let strip = render::CarPreview::new(&gpu.device, ui::PREVIEW_CELLS as u32, ui::PREVIEW_PX as u32);
@@ -343,7 +315,6 @@ impl Shell {
         strip.add(&gpu.device, &gpu.queue, id, source)
     }
 
-    /// Draws this frame's car cards into the strip: one pass, only while a page asks for a car.
     fn render_previews(&mut self, gpu: &Gpu, seconds: f32) {
         let Some(strip) = self.previews.as_mut().filter(|_| !self.list.preview_cells.is_empty()) else { return };
         let c = config::Config::defaults();
@@ -353,25 +324,21 @@ impl Shell {
         gpu.queue.submit([enc.finish()]);
     }
 
-    /// Draws the UI straight onto a window surface of `format` at an integer scale of the window's own pixels, rather than inside the (stretched) scene frame.
     pub fn attach_surface(&mut self, gpu: &Gpu, format: wgpu::TextureFormat) {
         let a = &self.font.atlas;
         self.pass = UiPass::new(&gpu.device, &gpu.queue, format, a.width, a.height, &a.coverage);
         self.on_surface = true;
     }
 
-    /// Whether the perf page is up, so the renderer should read back its draw counts.
     pub fn perf_wants_stats(&self) -> bool {
         self.perf.page == PerfPage::Stats
     }
 
-    /// Hands the perf page its numbers; a `None` read-back keeps the last one.
     pub fn feed_perf(&mut self, gpu: Option<FrameStats>, building: Option<usize>, (trees_packed, cover_tiles): (usize, usize)) {
         let gpu = gpu.or(self.perf.feed.gpu.take());
         self.perf.feed = PerfFeed { gpu, building, trees_packed, cover_tiles, workers: self.perf.feed.workers };
     }
 
-    /// Hands the histogram one frame's working time, not counting the wait for the screen.
     pub fn feed_busy(&mut self, ms: f32) {
         self.perf.push_busy(ms);
     }
@@ -386,19 +353,16 @@ impl Shell {
         }
     }
 
-    /// Instance rows for the 3D sat-nav arrow, seen from the game camera; `None` when there is none to show.
     pub fn arrow_rows(&self, game: &Game) -> Option<[f32; 12]> {
         let live = self.live.as_ref()?;
         let o = game.view()?.transform.origin;
         live.nav.arrow_rows([o.x, o.y, o.z])
     }
 
-    /// Where the column of light over the sat nav's destination stands, if there is one.
     pub fn beam(&self) -> Option<[f32; 3]> {
         self.live.as_ref()?.nav.beam
     }
 
-    /// Settings shows the Dev page wherever it is opened from: the pause menu or the run screens.
     fn offer_dev(&mut self, game: &Game) {
         self.menus.set_weathers(game.dev_weather_ids(), &game.systems.forced_weather);
         self.menus.model.dev = true;
@@ -420,11 +384,9 @@ impl Shell {
         self.hold(game);
     }
 
-    /// Back to the loading page with the menus shut, as a fresh launch starts.
     pub fn reboot(&mut self) {
         self.menus.close();
         self.live = None;
-        // The restarted game counts its screen changes from zero again.
         self.run_rev = 0;
         self.begin_loading();
     }
@@ -445,7 +407,6 @@ impl Shell {
         self.tree = Tree::new();
     }
 
-    /// Esc, Start and Backspace/E/East go back or open the menu; arrows, WASD, D-pad, stick, Enter, Space and A move and press; the mouse and touch click, drag and tap.
     pub fn input(&mut self, ev: &DeviceEvent, game: &mut Game) {
         if is_press(ev) {
             self.idle.reset();
@@ -478,7 +439,6 @@ impl Shell {
             }
         }
         if game.systems.run_screen == game::world_systems::run::game::Screen::Waiting && !self.menus.is_open() {
-            // The spectating screen has no menu, so left and right switch the player being watched here.
             let way = match ev {
                 DeviceEvent::Key { code, pressed: true } if code == "ArrowLeft" => Some("spec:prev"),
                 DeviceEvent::Key { code, pressed: true } if code == "ArrowRight" => Some("spec:next"),
@@ -499,7 +459,6 @@ impl Shell {
         }
         if let DeviceEvent::Key { code, pressed: true } = ev {
             if game.systems.run_screen == game::world_systems::run::game::Screen::JoinCode {
-                // Android also sends the letters as text (handled above), so here only Backspace counts there.
                 let letters = !cfg!(target_os = "android");
                 let key = if code == "Backspace" { Some("back".to_string()) } else { key_char(code, false).filter(|_| letters).map(String::from) };
                 if let Some(k) = key {
@@ -568,7 +527,6 @@ impl Shell {
                 let p = self.logical([*x, *y]);
                 self.menus.pointer_down(p)
             }
-            // On the teleport map the left stick moves the cursor and the right one zooms.
             DeviceEvent::PadAxis { axis, value, .. } if self.menus.teleport.is_some() => {
                 match axis {
                     PadAxis::LeftX => self.menus.map_stick(0, *value),
@@ -599,7 +557,6 @@ impl Shell {
         self.apply(fx, game);
     }
 
-    /// Feeds keys to the text field being edited; Enter and Esc fall through so they end the edit.
     fn typed(&mut self, ev: &DeviceEvent) -> bool {
         if let DeviceEvent::Text(t) = ev {
             return self.menus.type_if_editing(t);
@@ -634,7 +591,6 @@ impl Shell {
         true
     }
 
-    /// Runs the account page's cloud requests; call once a frame with the game's save and cloud.
     pub fn drive_cloud(&mut self, game: &mut Game, persist: &mut game::persist::Persist) {
         game::pages::account::drive(&mut self.menus, game, persist);
         if std::mem::take(&mut persist.wiped) {
@@ -645,7 +601,6 @@ impl Shell {
         self.wreck_step(game);
     }
 
-    /// Shows the rally-run screen the game asks for, over an orbit of the car (the main screen flies along the roads instead); away when a stage is on.
     fn run_step(&mut self, game: &mut Game) {
         if self.loading.is_some() || self.photo.is_some() {
             return;
@@ -675,7 +630,6 @@ impl Shell {
         self.hold(game);
     }
 
-    /// The camera circles the car while a run screen is up.
     fn start_car_orbit(&mut self, game: &Game) {
         let Some(v) = game.view() else { return };
         let centre = game.car.vehicle.transform.origin + gdcompat::Vec3::new(0.0, 1.0, 0.0);
@@ -686,7 +640,6 @@ impl Shell {
         self.intro_cam = Some(IntroCam { orbit, fov: v.fov as f32 });
     }
 
-    /// Puts the Wrecked page up once the wreck has had its moment, and away if the wreck rolls onto a point that mends it.
     fn wreck_step(&mut self, game: &Game) {
         if self.menus.wreck_up() {
             if !game.systems.wrecked {
@@ -697,18 +650,15 @@ impl Shell {
         }
     }
 
-    /// Whether anything on screen takes the input from the car: a menu or photo mode.
     fn holds_input(&self) -> bool {
         self.menus.pauses() || self.photo.is_some()
     }
 
-    /// Tells the game whether a menu has the input; photo mode also freezes the world so the shot holds still.
     fn hold(&self, game: &mut Game) {
         game.hold_for_menu(self.holds_input());
         game.paused |= self.photo.is_some();
     }
 
-    /// The left stick as a direction press when it crosses the half-way mark (once per push).
     fn stick_action(&mut self, ev: &DeviceEvent) -> Option<Action> {
         let DeviceEvent::PadAxis { axis, value, .. } = ev else { return None };
         let (i, neg, pos) = match axis {
@@ -768,7 +718,6 @@ impl Shell {
         self.hold(game);
     }
 
-    /// One photo-mode event; true when the player left photo mode.
     fn photo_input(&mut self, ev: &DeviceEvent) -> bool {
         if let DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } = ev {
             if self.touch.active && self.photo.is_some() {
@@ -851,7 +800,6 @@ impl Shell {
         self.idle.set_away(away);
     }
 
-    /// The renderer's eye while photo mode is up (`Some(Some)`), or an orbit is running, and one `Some(None)` when it ends so the game camera returns.
     pub fn photo_eye(&mut self, game: &Game, clip: [f32; 2]) -> Option<Option<[f32; 15]>> {
         let Some(p) = &self.photo else {
             let now = platform::now_ms() / 1000.0;
@@ -875,7 +823,6 @@ impl Shell {
         Some(Some([c(0).x, c(0).y, c(0).z, c(1).x, c(1).y, c(1).z, c(2).x, c(2).y, c(2).z, o.x, o.y, o.z, p.cam.fov as f32, clip[0], clip[1]]))
     }
 
-    /// True once after a photo was asked for and a legend-free frame was drawn; the app then saves the picture.
     pub fn take_photo_shot(&mut self) -> bool {
         match &mut self.photo {
             Some(p) if p.shot == Shot::Ready => {
@@ -886,23 +833,19 @@ impl Shell {
         }
     }
 
-    /// A window-pixel point in the UI's logical space, scaling each axis by its own ratio.
     pub fn logical(&self, p: [f32; 2]) -> [f32; 2] {
         window_to_logical(p, self.window, self.screen)
     }
 
-    /// Like `logical`, but measured from the safe area's corner, the space the HUD and touch controls are laid out in.
     pub fn hud_logical(&self, p: [f32; 2]) -> [f32; 2] {
         let l = self.logical(p);
         [l[0] - self.inset[0][0], l[1] - self.inset[0][1]]
     }
 
-    /// The logical size left once the safe-area gaps are cut off.
     fn safe_size(&self) -> [f32; 2] {
         [(self.screen[0] - self.inset[0][0] - self.inset[1][0]).max(1.0), (self.screen[1] - self.inset[0][1] - self.inset[1][1]).max(1.0)]
     }
 
-    /// Sets the OS safe area in window pixels (x, y, w, h); menus and the HUD keep inside it while the 3D picture stays edge to edge.
     pub fn set_safe_area(&mut self, safe: [i32; 4]) {
         self.safe_px = safe;
     }
@@ -915,24 +858,19 @@ impl Shell {
         self.photo.is_none() && self.loading.is_none() && self.menus.model.can_fullscreen && fullscreen_rect(self.menus.is_open(), self.safe_size()).contains(self.hud_logical(p))
     }
 
-    /// Whether a mouse click at `p` falls on the drive screen itself, clear of menus and buttons.
     pub fn pedal_click(&self, p: [f32; 2]) -> bool {
         !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.pause_button_hit(p) && !self.fullscreen_button_hit(p)
     }
 
-    /// The fullscreen state the settings button asked for since the last call.
     pub fn take_fullscreen_request(&mut self) -> Option<bool> {
         self.fullscreen_request.take()
     }
 
-    /// Whether a text field has focus, so the phone's on-screen keyboard should be up.
-    /// Whether a phone's on-screen keyboard should be up: a text field has focus, or the room code is being typed.
     pub fn wants_keyboard(&self, game: Option<&Game>) -> bool {
         let code = game.is_some_and(|g| g.systems.run_screen == game::world_systems::run::game::Screen::JoinCode && g.systems.lobby_pending.is_none());
         self.menus.is_typing() || code
     }
 
-    /// Types in text the browser's async clipboard read delivered since the last call.
     pub fn poll_paste(&mut self) {
         if let Some(t) = platform::clipboard::take_pasted() {
             if self.menus.is_typing() {
@@ -941,18 +879,15 @@ impl Shell {
         }
     }
 
-    /// Tells the Display page whether the window is fullscreen right now (F11 and Esc change it behind the menu's back).
     pub fn sync_fullscreen(&mut self, on: bool) {
         self.menus.model.fullscreen = on;
         self.menus.model.can_fullscreen = !cfg!(any(target_os = "ios", target_os = "android"));
     }
 
-    /// The real window's pixel size, which pointer positions are in.
     pub fn set_window(&mut self, size: (u32, u32)) {
         self.window = size;
     }
 
-    /// Lays out and paints this frame's UI and uploads it; `ui_draw` then draws it inside `Renderer::draw_over`.
     pub fn prepare(&mut self, gpu: &Gpu, game: Option<&Game>, size: (u32, u32), dt: f32, seconds: f32) {
         if let Some(game) = game {
             self.menus.model.racing_line = game::world_systems::run::game::racing_line_on(game);
@@ -983,7 +918,6 @@ impl Shell {
             self.paint_tree(root, area);
         } else {
             self.menus.glide_tick(dt);
-            // The replay shows only the car and its Continue button.
             if let (Some(g), None, None, false) = (game, &self.photo, &self.menus.teleport, self.menus.replay_up()) {
                 let from = self.list.quads.len();
                 self.paint_hud(g, safe, dt, seconds);
@@ -1056,7 +990,6 @@ impl Shell {
         }
         if self.perf.page == PerfPage::Stats {
             if let Some(g) = &self.perf.feed.gpu {
-                // The interface is one draw of two triangles a quad, counted before this list adds its own.
                 let quads = self.list.quads.len() as u64;
                 let hud = Row { name: "HUD + menus", count: quads, lods: Vec::new(), tris: quads * 2, draws: 1 };
                 let step = self.font.height(1);
@@ -1064,7 +997,6 @@ impl Shell {
                 let name_px = g.rows.iter().chain([&hud]).map(|r| self.font.width(r.name, 1)).fold(0.0, f32::max) + 8.0;
                 let left = (screen[0] - 4.0 - name_px - CELL_PX * (lods + 3) as f32).round();
                 for (i, cells) in std::iter::once(table_head(lods)).chain(g.rows.iter().chain([&hud]).map(|r| table_row(r, lods))).enumerate() {
-                    // Starts under the frame text, which can reach this far across a narrow window.
                     let y = 4.0 + (i + self.perf.text.lines().count()) as f32 * step;
                     self.list.shadowed_text(&self.font, &cells[0], left, y, 1, ui::theme::GREEN);
                     for (k, cell) in cells.iter().enumerate().skip(1) {
@@ -1091,7 +1023,6 @@ impl Shell {
                     self.list.shadowed_text(&self.font, &label, 4.0, top, 1, ui::theme::GREEN);
                 }
             }
-            // Under the memory graph and its label, clear of the right-hand list.
             let (x, mut y) = (4.0, (top + step).round());
             for (i, history) in self.perf.workers[..self.perf.feed.workers.1].iter().enumerate() {
                 self.list.solid(Rect::new(x, y, Perf::BARS as f32, Perf::WORKER_BOX_PX), [0.0, 0.0, 0.0, 0.6]);
@@ -1124,7 +1055,6 @@ impl Shell {
         self.pass.prepare(&gpu.device, &gpu.queue, &self.list.quads, uniform);
     }
 
-    /// The teleport map into its page's area: the level picture once painted, the car and the cursor.
     fn paint_teleport(&mut self) {
         let Some(v) = &self.menus.teleport else { return };
         let r = self.menus.tree.n(v.area).rect;
@@ -1135,7 +1065,6 @@ impl Shell {
         game::pages::teleport::paint(v, r, side, &self.font, &mut self.list);
     }
 
-    /// A blinking caret at the end of the text field being edited.
     fn paint_caret(&mut self, seconds: f32) {
         let Some(f) = self.menus.tree.focus.filter(|_| self.menus.is_typing() && caret_visible(seconds as f64)) else { return };
         let n = self.menus.tree.n(f);
@@ -1150,7 +1079,6 @@ impl Shell {
         paint(&self.tree, root, &self.font, &mut self.list);
     }
 
-    /// Hands the renderer the sign text of every shop and of the shown rally's start lines as real text on the signs, whenever that set changes.
     pub fn sync_signs(&mut self, game: &Game, world: &mut crate::viewer::World) {
         let Some(level) = &game.level else { return };
         let countdown = game.run_countdown();
@@ -1164,7 +1092,6 @@ impl Shell {
         for (i, pose) in level.active.iter().enumerate() {
             let Some(terrain) = game.streamer.as_ref().map(|s| &s.terrain) else { continue };
             let mut lines = game::world::line_signs(pose, &|x, z| terrain.bake.height(x, z));
-            // The start clock beside the car counts down with the on-screen countdown.
             if let (Some(n), Some(true)) = (countdown, nearest.map(|j| j == i)) {
                 for l in lines.iter_mut().filter(|l| l.text == models::start_lines::START_CLOCK_TEXT) {
                     l.text = format!("00:{n:02}");
@@ -1177,7 +1104,6 @@ impl Shell {
         self.signs_key = Some(key);
     }
 
-    /// The debug view's numbers, top left: car readouts, then each tyre's share of its grip in the car's plan view.
     fn paint_debug(&mut self, game: &Game) {
         let (d, e) = (&game.car.drivetrain, &game.car.drivetrain.engine);
         let step = self.font.height(1) + ui::theme::LINE_SPACING;
@@ -1212,7 +1138,6 @@ impl Shell {
         }
     }
 
-    /// The money, level and fullscreen boxes in the top-right corner, drawn over an open menu's darkening.
     fn paint_menu_corner(&mut self, game: &Game, screen: [f32; 2], start: [f32; 2]) {
         let from = self.list.quads.len();
         if self.menus.model.can_fullscreen && !game.systems.wrecked {
@@ -1300,7 +1225,6 @@ impl Shell {
         self.pass.draw(pass);
     }
 
-    /// For stills: prepares and draws the UI straight onto the renderer's last frame.
     pub fn overlay(&mut self, gpu: &Gpu, renderer: &Renderer, game: &Game, size: (u32, u32)) {
         self.prepare(gpu, Some(game), size, 0.0, 0.0);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -1309,7 +1233,6 @@ impl Shell {
     }
 }
 
-/// The binding a raw key, pad button or pushed stick or trigger stands for, in the saved Godot numbering.
 fn event_from_device(ev: &DeviceEvent) -> Option<game::input::actions::Ev> {
     use game::input::actions::Ev;
     use game::input::bindings::{code_to_godot_key, pad_axis_to_godot, pad_button_to_godot};
@@ -1347,7 +1270,6 @@ fn key_char(code: &str, shift: bool) -> Option<char> {
     Some(c)
 }
 
-/// In menus there is no pause button, so fullscreen takes its corner.
 fn fullscreen_rect(in_menu: bool, screen: [f32; 2]) -> Rect {
     if in_menu { chrome::pause_button(screen) } else { chrome::fullscreen_button(screen) }
 }
@@ -1380,14 +1302,12 @@ fn action(ev: &DeviceEvent) -> Option<Action> {
     }
 }
 
-/// Scales a window-pixel point into the UI's logical space; each axis has its own ratio because the window need not match the logical aspect.
 pub fn window_to_logical(p: [f32; 2], window: (u32, u32), screen: [f32; 2]) -> [f32; 2] {
     [p[0] * screen[0] / window.0.max(1) as f32, p[1] * screen[1] / window.1.max(1) as f32]
 }
 
 #[cfg(test)]
 mod tests {
-
     #[test]
     fn window_points_scale_per_axis() {
         assert_eq!(window_to_logical([1000.0, 200.0], (2000, 400), [1280.0, 720.0]), [640.0, 360.0]);

@@ -22,10 +22,8 @@ pub struct Raw {
     pub body: Vec<u8>,
 }
 
-/// Returns the reply once it has arrived; `Err` is a transport failure (any HTTP status, even 4xx, is `Ok`).
 pub type Poller = Box<dyn FnMut() -> Option<Result<Raw, String>>>;
 
-/// The app implements this over `platform::http::request`; tests use a fake server.
 pub trait Transport {
     fn start(&self, req: Req) -> Poller;
 }
@@ -56,7 +54,6 @@ pub fn form_headers() -> Vec<(String, String)> {
     vec![("Content-Type".into(), "application/x-www-form-urlencoded".into())]
 }
 
-/// Percent-encodes everything but the unreserved characters, as Godot's `uri_encode`.
 pub fn uri_encode(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
@@ -87,7 +84,6 @@ impl Rest {
         Rest { transport, clock, busy: Cell::new(false) }
     }
 
-    /// Requests go out one at a time; a second caller waits its turn.
     pub async fn request_json(&self, method: &str, url: &str, headers: Vec<(String, String)>, body: Option<String>) -> Resp {
         while self.busy.get() {
             yield_now().await;
@@ -130,7 +126,6 @@ impl Future for YieldNow {
     }
 }
 
-/// Resumes on the next tick.
 pub fn yield_now() -> YieldNow {
     YieldNow(false)
 }
@@ -140,7 +135,6 @@ type Task = Pin<Box<dyn Future<Output = ()>>>;
 #[derive(Default)]
 pub struct Tasks(Vec<Task>);
 
-/// The result slot of a spawned operation; `take` returns it once, after the operation finished.
 pub struct Op<T>(Rc<RefCell<Option<T>>>);
 
 impl<T> Op<T> {

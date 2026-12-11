@@ -1,5 +1,4 @@
 //! Roadside spectator crowds (`spectator_group.gd`): each group steers its members away from the car, the road, trees and each other, and knocks over whoever the car reaches. The steering is the part the Godot recording pins to a millimetre.
-//! Scalars here follow GDScript: Vector2 parts are f32, every plain number is f64, and a Vector2 times a float rounds the float to f32 first.
 use gdcompat::Rng;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -86,7 +85,6 @@ pub fn point_grid(points: &[V2], cell: f64) -> PointGrid {
     grid
 }
 
-/// `SpectatorGroup.spectator_params`, as far as the crowd reads it.
 #[derive(Clone, Debug)]
 pub struct Params {
     pub separation_m: f64,
@@ -292,14 +290,12 @@ fn add_priority(v: V2, extra: V2, max_speed: f64) -> V2 {
     v.add(extra)
 }
 
-/// Fleeing and separation share the top tier; road and tree avoidance get the speed left over, then the anchor pull.
 pub fn combine(flee: V2, avoid: V2, separation: V2, anchor: V2, max_speed: f64) -> V2 {
     let v = clamp_speed(flee.add(separation), max_speed);
     let v = add_priority(v, avoid, max_speed);
     add_priority(v, anchor, max_speed)
 }
 
-/// Launch speed `speed x factor` clamped to the allowed band, aimed along `dir` tilted up by `lift_ratio`.
 pub fn knock_launch_velocity(dir: [f32; 3], speed: f64, factor: f64, speed_min: f64, speed_max: f64, lift_ratio: f64) -> [f32; 3] {
     let launch = (speed * factor).clamp(speed_min, speed_max);
     let l = lift_ratio as f32;
@@ -313,7 +309,6 @@ pub fn knock_spin_scale(speed: f64, factor: f64, speed_max: f64) -> f64 {
     (speed * factor / speed_max.max(0.001)).clamp(0.0, 1.0)
 }
 
-/// What the car's motion does to a knocked body: its launch velocity and tumble spin (`SpectatorGroup.apply_knock_launch`). `forward` is the car's -Z axis, used when it is nearly stopped.
 pub fn knock_launch(car_velocity: [f32; 3], forward: [f32; 3], p: &Params, rng: &mut Rng) -> ([f32; 3], [f32; 3]) {
     let v = car_velocity;
     let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() as f64;
@@ -326,7 +321,6 @@ pub fn knock_launch(car_velocity: [f32; 3], forward: [f32; 3], p: &Params, rng: 
     (lin, ang)
 }
 
-/// A member the car reached this tick; the caller turns it into a ragdoll and applies the drag.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Knocked {
     pub member: usize,
@@ -398,7 +392,6 @@ impl Group {
         self.upright.iter().filter(|u| **u).count()
     }
 
-    /// The road and tree push at `pos`, sampled live: what the per-member cache approximates.
     pub fn live_avoid_force(&mut self, pos: V2) -> V2 {
         self.avoid_samples += 1;
         self.sample_avoid(pos)
@@ -425,7 +418,6 @@ impl Group {
         f
     }
 
-    /// One `_physics_process`: knock whoever the car reached, then (every `sim_interval`th tick) steer the rest. Returns the members knocked.
     pub fn step(&mut self, delta: f64, car: V2) -> Vec<Knocked> {
         let mut knocked = Vec::new();
         if self.pos.is_empty() || self.center.distance_to(car) as f64 > self.p.active_radius_m {

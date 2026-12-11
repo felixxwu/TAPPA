@@ -20,14 +20,12 @@ impl BushParams {
     }
 }
 
-/// One bush layer of one cover tile, with the bushes the car was inside last tick (a bush fires once per entry).
 pub struct BushField {
     points: Vec<[f32; 2]>,
     hit_radius: f64,
     inside: HashSet<usize>,
 }
 
-/// Signed yaw torque for a bush at `to_bush` from a car facing `forward`, turning the nose toward the bush.
 pub fn drag_torque(forward: [f32; 2], to_bush: [f32; 2], magnitude: f64) -> f64 {
     let len = |v: [f32; 2]| (v[0] * v[0] + v[1] * v[1]).sqrt();
     let (lf, lb) = (len(forward), len(to_bush));
@@ -43,7 +41,6 @@ impl BushField {
         BushField { points, hit_radius: (bush_radius * p.hit_radius_frac).max(0.01), inside: HashSet::new() }
     }
 
-    /// `BushField._timed_physics_process`: runs after the car's own physics process, before the step.
     pub fn step(&mut self, car: &Car, gw: &mut GodotWorld, p: &BushParams) {
         let xf = &car.vehicle.transform;
         let car_xz = [xf.origin.x, xf.origin.z];
@@ -69,7 +66,6 @@ impl BushField {
     }
 }
 
-/// `car.gd apply_soft_drag`: a central impulse shedding `strength` of the horizontal velocity Godot last synced.
 pub fn soft_drag(car: &Car, gw: &mut GodotWorld, strength: f64) {
     if strength <= 0.0 {
         return;
@@ -83,7 +79,6 @@ pub fn soft_drag(car: &Car, gw: &mut GodotWorld, strength: f64) {
     gw.world.add_impulse(car.vehicle.id, [-lv.x * s * m, 0.0, -lv.z * s * m]);
 }
 
-/// The bush fields of the cover tiles built so far, keyed by tile.
 pub struct Bushes {
     pub params: BushParams,
     pub tiles: BTreeMap<[i64; 2], Vec<BushField>>,

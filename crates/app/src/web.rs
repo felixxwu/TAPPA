@@ -2,7 +2,6 @@
 
 use wasm_bindgen::prelude::*;
 
-// Re-exported so wasm-bindgen emits `initThreadPool` for the page; nothing in Rust calls it.
 #[allow(unused_imports)]
 pub use wasm_bindgen_rayon::init_thread_pool;
 
@@ -16,14 +15,12 @@ extern "C" {
     fn console_error(message: &str);
 }
 
-// The linker no longer re-runs C++ static constructors on every export call, so the first thread (main) runs them once.
 #[wasm_bindgen(start)]
 fn start() {
     use std::sync::atomic::{AtomicBool, Ordering};
     static DONE: AtomicBool = AtomicBool::new(false);
     if !DONE.swap(true, Ordering::SeqCst) {
         unsafe { __wasm_call_ctors() }
-        // Without this a Rust panic reaches the console only as "unreachable executed".
         std::panic::set_hook(Box::new(|info| console_error(&info.to_string())));
     }
 }
@@ -47,7 +44,6 @@ pub async fn run_gpu_probe() -> String {
     json("gpu").await
 }
 
-/// The default page: the playable game on `<canvas id="view">`, keyboard and gamepad driven; returns at once and runs on the browser's frames.
 #[wasm_bindgen]
 pub fn run_game(assets: String, levels: String) -> Result<(), JsValue> {
     use crate::game_loop::GameFiles;
@@ -57,7 +53,6 @@ pub fn run_game(assets: String, levels: String) -> Result<(), JsValue> {
     run(PlayOptions { paths: Paths { assets, levels }, files, frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false, windowed: false }).map_err(|e| JsValue::from_str(&e))
 }
 
-/// `?replay=1`: plays the Hafren recording through the game on the page's `<canvas id="view">` and posts the report to `/bench`; `until` ticks (0 = all). `viewer` selects the camera-only replay (`?viewer=1`).
 #[wasm_bindgen]
 pub async fn run_replay(assets: String, levels: String, label: String, until: u32) -> Result<String, JsValue> {
     use crate::game_loop::{self, GameFiles};
@@ -87,7 +82,6 @@ pub async fn run_replay(assets: String, levels: String, label: String, until: u3
     Ok(report)
 }
 
-/// `?state=<url>`: draws a saved state on `<canvas id="view">` and holds it.
 #[wasm_bindgen]
 pub async fn run_state(assets: String, levels: String, url: String) -> Result<(), JsValue> {
     use crate::game_loop::GameFiles;

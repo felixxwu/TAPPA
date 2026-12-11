@@ -3,7 +3,6 @@
 use terrain::placement::{build_far_bush, build_tuft, Tuft};
 use wasm_bindgen::prelude::*;
 
-/// One tuft mesh; each getter copies an attribute out as a typed array.
 #[wasm_bindgen]
 pub struct LabTuft(Tuft);
 
@@ -18,7 +17,6 @@ impl LabTuft {
     pub fn normals(&self) -> Vec<f32> {
         self.0.nrm.iter().flatten().copied().collect()
     }
-    /// uv.x: positive scales the shader's blocky leaf noise, negative asks for round leaf clumps, 0 is a plain blade.
     pub fn leaf(&self) -> Vec<f32> {
         self.0.uv.iter().map(|u| u[0]).collect()
     }

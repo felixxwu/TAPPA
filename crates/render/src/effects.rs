@@ -1,5 +1,4 @@
 //! Driving effects drawn from the pure emitters in `emitters.rs`: dust and smoke blobs, debris, tyre marks, exhaust flames and weather, rebuilt as two vertex lists each frame (one opaque draw, one blended draw).
-//! Blended colours are premultiplied, so alpha 0 with a colour adds light (flames) and alpha with a colour covers (smoke, rain).
 
 use crate::car::Light;
 use crate::emitters::{flame_frame, puff_size, CarIn, Dust, EngineSmoke, Flames, Marks, Params, WheelDebris, WheelIn};
@@ -34,7 +33,6 @@ impl Hash {
     }
 }
 
-/// What the effects need to know about one wheel this tick, for callers that only track motion.
 #[derive(Clone, Copy)]
 pub struct Wheel {
     pub centre: [f32; 3],
@@ -49,7 +47,6 @@ pub struct Wheel {
 }
 
 impl Wheel {
-    /// The wheel as a rolling tyre: no scrub beyond what `grip_usage` says.
     fn to_input(&self, p: &Params) -> WheelIn {
         let vel = Vec3::from(self.velocity);
         let flat = Vec3::new(vel.x, 0.0, vel.z);
@@ -65,12 +62,12 @@ impl Wheel {
             force_n: self.gravel_force as f64 * p.mark_gravel_full_force,
             driven: false,
             front: false,
-            surf: [self.road, self.tarmac],
+            road_weight: self.road,
+            tarmac_weight: self.tarmac,
         }
     }
 }
 
-/// Falling weather around the camera (`WeatherField`): a box of streaks or flakes that wraps as the camera moves.
 #[derive(Clone, Debug)]
 pub struct Weather {
     pub amount: usize,
@@ -86,7 +83,6 @@ pub struct Weather {
 }
 
 impl Weather {
-    /// `kind` is "rain", "snow" or "sand"; `wind_deg` turns 0 toward +X and 90 toward +Z; `speed` 0 means the kind's own.
     pub fn spawn(kind: &str, count: usize, wind_deg: f32, speed: f32) -> Option<Weather> {
         let wind = Vec3::new(wind_deg.to_radians().cos(), 0.0, wind_deg.to_radians().sin());
         let half_box = Vec3::new(20.0, 10.0, 20.0);
@@ -117,7 +113,6 @@ pub struct Effects {
     pub smoke_local: Vec3,
     pub weather: Option<Weather>,
     pub weather_drawn: usize,
-    /// The condition `weather` was built for.
     pub weather_id: String,
     seed: i64,
     time: f32,
@@ -133,7 +128,6 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// A lumpy icosahedron, one triangle per face, built from a fixed seed so every run has the same shape.
 fn blob() -> Vec<[Vec3; 3]> {
     let t = (1.0 + 5.0f32.sqrt()) * 0.5;
     let mut rng = Hash(0x2C1B_3C6D);
@@ -180,7 +174,6 @@ impl Effects {
         }
     }
 
-    /// Streaks of rain around the camera; 0 turns it off.
     pub fn set_rain(&mut self, count: usize) {
         self.weather = if count == 0 { None } else { Weather::spawn("rain", count, 0.0, 0.0) };
     }
@@ -189,12 +182,10 @@ impl Effects {
         self.weather = weather;
     }
 
-    /// The car was moved: the next marks must not join the old ones.
     pub fn cut_marks(&mut self) {
         self.marks.cut();
     }
 
-    /// Advances every effect for a car that only reports wheel motion.
     pub fn update(&mut self, dt: f32, wheels: &[Wheel], wet: bool) {
         let inputs: Vec<WheelIn> = wheels.iter().map(|w| w.to_input(&self.params)).collect();
         let vel = inputs.first().map_or(Vec3::ZERO, |w| w.vel);
@@ -204,7 +195,6 @@ impl Effects {
         self.tick(dt as f64, &inputs, &car, wet);
     }
 
-    /// Advances every effect by `dt` seconds: one engine tick, in the order the Godot nodes run.
     pub fn tick(&mut self, dt: f64, wheels: &[WheelIn], car: &CarIn, wet: bool) {
         self.time += dt as f32;
         self.params.wet = wet;
@@ -222,7 +212,6 @@ impl Effects {
         flames.tick(p, dt, car);
     }
 
-    /// Rebuilds the two vertex lists for a camera at `eye`.
     pub fn build(&mut self, eye: Vec3, light: &Light) {
         self.opaque.clear();
         self.blend.clear();
@@ -250,7 +239,6 @@ impl Effects {
     fn build_weather(&mut self, eye: Vec3, l: &Light) {
         let Some(w) = &self.weather else { return };
         let a = w.color[3];
-        // Lit like a dust puff seen side-on, so drops outside the headlights darken with the scene.
         let ambient = Vec3::from(l.ground).lerp(Vec3::from(l.sky), 0.5) + Vec3::from(l.sun) * 0.5;
         let rgb = Vec3::from_slice(&w.color[..3]) * Vec3::ONE.lerp(ambient, l.amount) * Vec3::from(l.world) * a;
         let color = [rgb.x, rgb.y, rgb.z, a];
@@ -380,12 +368,10 @@ impl Default for Effects {
     }
 }
 
-/// Where the car's wheels rest in car space: one centre, radius and width per wheel mount.
 pub fn wheel_layout(source: &crate::car::CarSource) -> Vec<([f32; 3], f32, f32)> {
     source.wheels.iter().map(|w| (w.hub, w.radius, w.width)).collect()
 }
 
-/// The GPU half: two pipelines over one vertex buffer each.
 pub struct EffectsPass {
     pub fx: Effects,
     opaque_pipe: wgpu::RenderPipeline,
@@ -483,7 +469,6 @@ impl EffectsPass {
     }
 
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
-        // Rain, snow and dust share the blended draw, so their row adds no draw call.
         let drops = self.fx.weather_drawn as u64;
         crate::stats::add(rows, "weather particles", (0, 0), drops, drops * 2, 0);
         for (name, verts) in ["fx solid", "fx blended"].into_iter().zip(self.counts) {
@@ -496,7 +481,6 @@ impl EffectsPass {
         self.counts.iter().filter(|&&c| c > 0).count()
     }
 }
-
 
 #[cfg(test)]
 mod tests {

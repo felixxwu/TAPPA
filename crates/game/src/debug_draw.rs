@@ -4,7 +4,6 @@ use crate::streamer::Streamer;
 use gdcompat::Vec3;
 use physics::car::Car;
 
-/// World position then RGBA.
 pub type Vertex = [f32; 7];
 
 const SUSPENSION: [f32; 4] = [0.2, 1.0, 0.2, 1.0];
@@ -12,9 +11,7 @@ const FRICTION: [f32; 4] = [1.0, 0.2, 0.2, 1.0];
 const DOWNFORCE: [f32; 4] = [0.3, 0.6, 1.0, 1.0];
 const ASSIST: [f32; 4] = [1.0, 0.9, 0.2, 1.0];
 const HULL: [f32; 4] = [1.0, 1.0, 1.0, 0.18];
-/// Border colour by ground detail level: near, mid, far.
 const BORDERS: [[f32; 4]; 3] = [[1.0, 1.0, 1.0, 0.8], [1.0, 0.6, 0.1, 0.8], [0.9, 0.2, 0.9, 0.8]];
-/// Tiles with no corner or centre this close to the car (metres) are left out.
 const BORDER_REACH_M: f64 = 200.0;
 const BORDER_STEP_M: f64 = 6.0;
 const BORDER_LIFT_M: f64 = 0.15;
@@ -27,7 +24,6 @@ fn vertex(p: Vec3, c: [f32; 4]) -> Vertex {
     [p.x, p.y, p.z, c[0], c[1], c[2], c[3]]
 }
 
-/// Appends a shaft and two barbs as line-list pairs; nothing for a force too small to see.
 fn arrow(out: &mut Vec<Vertex>, from: Vec3, delta: Vec3, color: [f32; 4]) {
     let length = delta.length();
     if length < 0.01 {
@@ -45,7 +41,6 @@ fn arrow(out: &mut Vec<Vertex>, from: Vec3, delta: Vec3, color: [f32; 4]) {
     }
 }
 
-/// Line-list vertices for the force arrows.
 pub fn arrows(car: &Car) -> Vec<Vertex> {
     let mut out = Vec::new();
     for &i in car.drivetrain.live_contacts() {
@@ -63,7 +58,6 @@ pub fn arrows(car: &Car) -> Vec<Vertex> {
     out
 }
 
-/// Line-list vertices outlining the loaded ground tiles near the car, draped on the terrain.
 pub fn tile_borders(car: &Car, streamer: &Streamer) -> Vec<Vertex> {
     let (s, here) = (&streamer.terrain.settings, car.vehicle.transform.origin);
     let mut out = Vec::new();
@@ -92,13 +86,11 @@ pub fn tile_borders(car: &Car, streamer: &Streamer) -> Vec<Vertex> {
     out
 }
 
-/// Triangle-list vertices tinting the drawn ground near the car by its detail level, in the border colours.
 pub fn tile_fills(car: &Car, streamer: &Streamer) -> Vec<Vertex> {
     let (s, here) = (&streamer.terrain.settings, car.vehicle.transform.origin);
     let mut out = Vec::new();
     for &(level, coord) in streamer.chunks.keys() {
         let Some(&[r, g, b, _]) = BORDERS.get(level as usize) else { continue };
-        // A far chunk is not drawn while the same ground has a mid mesh.
         if level == 2 && streamer.chunks.contains_key(&(1, coord)) {
             continue;
         }
@@ -127,7 +119,6 @@ pub fn tile_fills(car: &Car, streamer: &Streamer) -> Vec<Vertex> {
     out
 }
 
-/// Triangle-list vertices for the hull prism.
 pub fn hull(car: &Car) -> Vec<Vertex> {
     let t = &car.vehicle.transform;
     let p: Vec<Vertex> = car.hull_points.iter().map(|p| vertex(t.origin + t.basis.xform(Vec3::new(p[0], p[1], p[2])), HULL)).collect();

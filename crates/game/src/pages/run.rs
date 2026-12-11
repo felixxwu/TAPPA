@@ -5,36 +5,23 @@ use ui::layout::Kind;
 use ui::nav::{Nav, Opts};
 use ui::{theme, NodeId, Tree};
 
-/// What a run screen shows; `Game::run_page` builds it, the menus draw it and send each press back as `Effect::RunKey`.
 #[derive(Clone, Debug, Default)]
 pub struct RunPage {
-    /// Which screen this is, so a refresh of the same screen keeps the cursor.
     pub id: String,
     pub title: String,
     pub header: Vec<String>,
     pub entries: Vec<Entry>,
     pub selected: usize,
-    /// What Back means: a card key, or `None` for a screen that can't be left with Back.
     pub back_key: Option<String>,
-    /// Set on the stage-cleared screen, which is painted by `results::paint` over a lone button instead of cards.
     pub results: Option<super::results::Results>,
-    /// A popup over the page (the draft's before-and-after figures); its keys come back as run keys.
     pub confirm: Option<super::confirm::ConfirmSpec>,
-    /// Set on the gift screen after a won run, painted by `gift::paint` over a lone button.
     pub gift: Option<super::gift::Gift>,
-    /// Set on the roadmap before a stage, painted by `roadmap::paint` over a lone button.
     pub roadmap: Option<super::roadmap::Roadmap>,
-    /// The stage replay: the game plays on behind a lone button, with no dimming.
     pub replay: bool,
-    /// Drawn as a list (`entries` are its rows) instead of cards.
     pub list: bool,
-    /// A list's header colours, in `header`'s order; plain where it has none.
     pub header_roles: Vec<theme::Role>,
-    /// A list's buttons along the bottom.
     pub footer: Vec<Entry>,
-    /// A card page's buttons beside Back.
     pub actions: Vec<Entry>,
-    /// Set on free roam's teleport page: a map the host paints, with a cursor `Menus` moves.
     pub teleport: Option<crate::world_systems::run::game::roam::TeleportMap>,
 }
 
@@ -53,7 +40,6 @@ pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
     card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), header_roles: p.header_roles.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), backdrop: true, actions: p.actions.clone() })
 }
 
-/// The entries as buttons along the bottom of a dimmed screen.
 fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let root = tree.add(None, Kind::Control);
     tree.full_rect(root);
@@ -65,7 +51,6 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let margin = tree.add(Some(root), Kind::Margin([24.0; 4]));
     tree.full_rect(margin);
     let col = tree.add(Some(margin), Kind::VBox { sep: 12.0 });
-    // Boxed, because behind these lines is usually the sky.
     for h in &p.header {
         let panel = tree.add(Some(col), Kind::Panel);
         tree.m(panel).h_align = ui::layout::Align::Center;
@@ -89,7 +74,6 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     page
 }
 
-/// The main screen with a placeholder model, for the navigation check.
 pub fn default_build(tree: &mut Tree) -> NodeId {
     let entries = vec![Entry::new("start", "Start run").icon("race"), Entry::new("garage", "Garage").icon("garage"), Entry::new("stats", "Stats").icon("stats"), Entry::new("settings", "Settings").icon("settings")];
     build(tree, &RunPage { title: "Rally".into(), header: vec!["£0".into()], header_roles: vec![theme::Role::Money], entries, ..Default::default() }).root

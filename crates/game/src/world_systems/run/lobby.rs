@@ -1,5 +1,4 @@
 //! A multiplayer lobby's shared state: who is in it, the rally they race, and when each stage starts and ends.
-//! Pure and network-free: messages come in, messages to send and events for the game go out. The host decides.
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,7 +24,6 @@ pub enum Msg {
     Result { stage: usize, cleared: bool },
     Retry,
     Over,
-    /// A player quit the rally but stays in the lobby: nothing waits for them again.
     QuitRally { id: String, stage: usize },
     Leave,
 }
@@ -40,7 +38,6 @@ pub struct Pose {
     pub rot: [f32; 4],
     pub speed: f32,
     pub steer: f32,
-    /// The gauges a spectator sees: engine revs, gear (negative is reverse) and the share of health left.
     #[serde(default)]
     pub rpm: f32,
     #[serde(default)]
@@ -51,7 +48,6 @@ pub struct Pose {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
-    /// `to: None` sends to everyone this side is connected to.
     Send { to: Option<String>, msg: Msg },
     Event(Event),
 }
@@ -74,17 +70,14 @@ pub struct Lobby {
     me: String,
     host: String,
     level: i64,
-    /// In join order; the host is first.
     members: Vec<(String, i64)>,
     offer: Option<(String, u64)>,
     accepted: BTreeSet<String>,
-    /// Who the stage waits for: the members at `Start`, minus anyone who left.
     racers: Vec<String>,
     ready: BTreeSet<String>,
     ready_stage: usize,
     stage: usize,
     driving: bool,
-    /// Each player done with the stage, and whether they beat the target.
     done: BTreeMap<String, bool>,
     first_finish: Option<f64>,
     poses: BTreeMap<String, Pose>,
@@ -329,7 +322,6 @@ impl Lobby {
         vec![send(Some(&self.host), Msg::GaveUp { id: self.me.clone(), stage })]
     }
 
-    /// This player quits the rally but stays in the lobby. The host quitting ends the rally for everyone.
     pub fn quit_rally(&mut self, stage: usize) -> Vec<Out> {
         if self.is_host() {
             return self.over();
@@ -374,7 +366,6 @@ impl Lobby {
         Some((first + WAIT_S - now).max(0.0))
     }
 
-    /// 1-based, in the order players joined; the host is 1.
     pub fn player_number(&self, id: &str) -> usize {
         self.members.iter().position(|m| m.0 == id).map_or(0, |i| i + 1)
     }
@@ -436,7 +427,6 @@ impl Lobby {
         self.offer = None;
     }
 
-    /// Host only: a player left the rally; the stage and later starts stop waiting for them.
     fn drop_racer(&mut self, id: &str, stage: usize, now: f64) -> Vec<Out> {
         let mut out = self.record(id, stage, false, false, now);
         self.racers.retain(|r| r != id);
@@ -446,14 +436,12 @@ impl Lobby {
         out
     }
 
-    /// Host only: notes a player done with the stage and settles it once everyone is in.
     fn record(&mut self, id: &str, stage: usize, beat: bool, finished: bool, now: f64) -> Vec<Out> {
         if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == id) {
             return vec![];
         }
         self.done.insert(id.to_string(), beat);
         let id = id.to_string();
-        // Tells the guests who is done, so their wait timer and still-driving list match the host's.
         let mut out = vec![if finished {
             self.first_finish.get_or_insert(now);
             send(None, Msg::Finished { id, stage, beat })
@@ -485,7 +473,6 @@ mod tests {
     use super::*;
     use std::collections::VecDeque;
 
-    /// A host and its guests wired together in memory, with every event each side got.
     struct Room {
         lobbies: Vec<Lobby>,
         queue: VecDeque<(String, Out)>,
@@ -528,7 +515,6 @@ mod tests {
             self.pump(now);
         }
 
-        /// Delivers every queued message: a guest only reaches the host, the host reaches whoever `to` names.
         fn pump(&mut self, now: f64) {
             while let Some((from, out)) = self.queue.pop_front() {
                 match out {
@@ -564,7 +550,6 @@ mod tests {
             self.everyone().iter().all(|w| self.events(w).contains(e))
         }
 
-        /// Proposes, has everyone accept and starts stage 0.
         fn race(&mut self) {
             self.act("h", |l| l.propose("rival", 42));
             self.pump(0.0);

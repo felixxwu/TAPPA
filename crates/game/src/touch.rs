@@ -22,7 +22,6 @@ const TRACK: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
 const THUMB: [f32; 4] = [1.0, 1.0, 1.0, 0.30];
 const HELD_TINT: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
 
-/// A saved scheme id clamped to a real one; anything unset or odd is the default.
 pub fn scheme_from_setting(v: Option<&serde_json::Value>) -> i64 {
     v.and_then(serde_json::Value::as_i64).map_or(DEFAULT_SCHEME, |s| s.clamp(0, SCHEME_COUNT - 1))
 }
@@ -50,7 +49,6 @@ impl Region {
     }
 }
 
-/// The tuning the layouts and tilt read from `GameConfig`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
     pub pedal_band_frac: f32,
@@ -113,18 +111,15 @@ impl Layout {
         self.rects.iter().find(|(g, _)| *g == r).map(|(_, rect)| *rect)
     }
 
-    /// Which digital region a point is in. Tested in the order that lets NOS and the pedals win over the simple scheme's halves.
     pub fn region_at(&self, p: [f32; 2]) -> Option<Region> {
         use Region::*;
         [Nitrous, Gas, Brake, SteerLeft, SteerRight, SimpleLeft, SimpleRight].into_iter().find(|r| self.rect(*r).is_some_and(|rc| rc.contains(p)))
     }
 
-    /// Whether a touch here lands on a control; the chase camera's free look takes only touches that land on none.
     pub fn owns(&self, p: [f32; 2]) -> bool {
         self.slider.is_some_and(|s| s.rect.contains(p)) || self.region_at(p).is_some()
     }
 
-    /// The controls that need a clear thumb (the simple halves cover the screen and are left out).
     pub fn button_rects(&self) -> Vec<Rect> {
         let mut out: Vec<Rect> = self.slider.iter().map(|s| s.rect).collect();
         out.extend(self.rects.iter().filter(|(r, _)| !matches!(r, Region::SimpleLeft | Region::SimpleRight)).map(|(_, rc)| *rc));
@@ -132,7 +127,6 @@ impl Layout {
     }
 }
 
-/// The hit rects for a scheme: big, bled to the screen edges and tiled with no gaps; the drawn buttons are insets of these.
 pub fn compute_layout(scheme: i64, screen: [f32; 2], nitrous: bool, p: &Params) -> Layout {
     let [w, h] = screen;
     let mut l = Layout::default();
@@ -184,7 +178,6 @@ fn overlaps(a: Rect, b: Rect) -> bool {
     a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
 }
 
-/// How far up (a negative offset) the bottom-corner minimap and dial move together so neither sits on a touch control.
 pub fn bottom_band_lift(buttons: &[Rect], screen: [f32; 2], gap: f32) -> f32 {
     let homes = [minimap::home_rect(screen, minimap::MinimapCfg::default().size_frac, gap), dial::home_rect(screen, gap)];
     let mut dy = 0.0f32;
@@ -201,7 +194,6 @@ pub fn bottom_band_lift(buttons: &[Rect], screen: [f32; 2], gap: f32) -> f32 {
     dy
 }
 
-/// Steer in -1..1 for a thumb at screen x on a slider; the track's centre is straight and the thumb stays on the rail.
 pub fn steer_from_x(slider: &Slider, x: f32) -> f32 {
     let usable = slider.rect.w * 0.5 - slider.thumb_w * 0.5;
     if usable <= 0.0 {
@@ -210,7 +202,6 @@ pub fn steer_from_x(slider: &Slider, x: f32) -> f32 {
     ((x - (slider.rect.x + slider.rect.w * 0.5)) / usable).clamp(-1.0, 1.0)
 }
 
-/// Steer from the screen-space gravity vector (m/s², pointing down; +x = the screen's right edge down): deadzone, then sensitivity.
 pub fn tilt_steer(gravity_x: f32, sensitivity: f32, deadzone: f32) -> f32 {
     let raw = gravity_x / G;
     if raw.abs() <= deadzone {
@@ -220,27 +211,22 @@ pub fn tilt_steer(gravity_x: f32, sensitivity: f32, deadzone: f32) -> f32 {
     (raw.signum() * mag * sensitivity).clamp(-1.0, 1.0)
 }
 
-/// Gravity in screen space from the browser's `deviceorientation` angles and the screen's rotation, all in degrees.
 pub fn gravity_from_orientation(beta: f32, gamma: f32, screen_angle: f32) -> [f32; 3] {
     let (b, g, a) = (beta.to_radians(), gamma.to_radians(), screen_angle.to_radians());
     let (dx, dy, dz) = (b.cos() * g.sin(), -b.sin(), -b.cos() * g.cos());
     [(dx * a.cos() + dy * a.sin()) * G, (-dx * a.sin() + dy * a.cos()) * G, dz * G]
 }
 
-/// What the controls hold this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Outputs {
     pub gas: bool,
     pub brake: bool,
     pub nitrous: bool,
-    /// -1 full left to +1 full right.
     pub steer: f32,
 }
 
-/// The live state: which finger holds which button, who owns the slider, and the layout they are tested against.
 #[derive(Clone, Debug)]
 pub struct Controls {
-    /// Shown and read only while the player is using touch, not keyboard or pad.
     pub active: bool,
     scheme: i64,
     screen: [f32; 2],
@@ -270,7 +256,6 @@ impl Controls {
         self.out
     }
 
-    /// Adopts the scheme, screen size, nitrous fitting and tuning, re-laying out when any changed; a new scheme drops everything held.
     pub fn configure(&mut self, scheme: i64, screen: [f32; 2], nitrous: bool, params: Params) {
         let scheme = scheme.clamp(0, SCHEME_COUNT - 1);
         if scheme != self.scheme {
@@ -282,7 +267,6 @@ impl Controls {
         }
     }
 
-    /// Lets go of every finger (a menu opened, the app was hidden, or the scheme changed).
     pub fn clear(&mut self) {
         self.pointers.clear();
         self.slider_owner = None;
@@ -293,7 +277,6 @@ impl Controls {
         self.layout.owns(p)
     }
 
-    /// A finger lands; one that is still thought down lost its release, so its old hold is dropped first.
     pub fn press(&mut self, id: u64, p: [f32; 2]) {
         if self.slider_owner == Some(id) {
             self.slider_owner = None;
@@ -311,7 +294,6 @@ impl Controls {
         }
     }
 
-    /// A finger moves: the slider's finger keeps steering even off the rail, any other re-tests which button it is over.
     pub fn drag(&mut self, id: u64, p: [f32; 2]) {
         if self.slider_owner == Some(id) {
             self.slider_x = p[0];
@@ -322,7 +304,6 @@ impl Controls {
         }
     }
 
-    /// A finger lifts; letting go of the slider springs the steering back to centre.
     pub fn release(&mut self, id: u64) {
         if self.slider_owner == Some(id) {
             self.slider_owner = None;
@@ -335,7 +316,6 @@ impl Controls {
         self.pointers.values().any(|g| *g == r)
     }
 
-    /// Works out this frame's outputs; `gravity` is the screen-space reading for the tilt scheme (none reads as level).
     pub fn update(&mut self, gravity: Option<[f32; 3]>) -> Outputs {
         let s = self.scheme;
         let steer = if let (Some(sl), Some(_)) = (self.layout.slider, self.slider_owner) {
@@ -368,7 +348,6 @@ impl Controls {
         self.out
     }
 
-    /// Draws the buttons and slider: black faces with a hard shadow, lifted to the hover colour while held.
     pub fn paint(&self, font: &FontMetrics, out: &mut DrawList) {
         if !self.active {
             return;

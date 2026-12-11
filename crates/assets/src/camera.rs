@@ -12,9 +12,7 @@ pub struct CameraPath {
     pub horizontal_stretch: f64,
     pub car: String,
     pub config: serde_json::Value,
-    /// Per tick: 12 transform floats (basis x, y, z rows' components, then origin), fov, near, far.
     pub camera: Vec<f32>,
-    /// Per tick: 12 transform floats.
     pub car_pose: Vec<f32>,
     pub ticks: i64,
     sections: Sections,

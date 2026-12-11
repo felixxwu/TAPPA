@@ -2,7 +2,6 @@
 
 use serde_json::{Map, Value};
 
-/// `{tick, kind, ...data}`: one change between two trace snapshots.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GameEvent {
     pub tick: i64,
@@ -19,7 +18,6 @@ impl GameEvent {
         GameEvent { tick, kind: kind.into(), data }
     }
 
-    /// The JSON line the golden holds: tick and kind first, then the data keys.
     pub fn to_value(&self) -> Value {
         let mut m = Map::new();
         m.insert("tick".into(), self.tick.into());
@@ -29,7 +27,6 @@ impl GameEvent {
     }
 }
 
-/// GDScript `==` on JSON-like values: 100 equals 100.0, which serde's `Value` does not say.
 pub fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
     match (a, b) {
         (Some(Value::Number(x)), Some(Value::Number(y))) => x.as_f64() == y.as_f64(),

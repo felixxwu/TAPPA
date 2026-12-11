@@ -53,7 +53,6 @@ impl Params {
     }
 }
 
-/// One drawn frame. `near_misses` is -1 when there is no streamer.
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub now_s: f64,
@@ -67,7 +66,6 @@ pub struct Sample {
     pub near_misses: i64,
 }
 
-/// A knob moved to `level`; the caller puts it into effect.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
     pub knob: usize,
@@ -152,7 +150,6 @@ impl Controller {
         }
     }
 
-    /// The knob moves made since the last call, oldest first.
     pub fn take_changes(&mut self) -> Vec<Change> {
         std::mem::take(&mut self.changes)
     }
@@ -208,7 +205,6 @@ impl Controller {
         }
     }
 
-    /// Something unrelated to the knobs changed what a frame costs (teleport, weather, menus).
     pub fn disturbed(&mut self, now_s: f64) {
         self.misses = -1;
         self.exp = None;
@@ -260,7 +256,6 @@ impl Controller {
         serde_json::json!({ "knobs": knobs })
     }
 
-    /// Restores what `to_dict` saved, tolerating missing, unknown or out-of-range entries.
     pub fn from_dict(&mut self, d: &serde_json::Value, now_s: f64) {
         let Some(saved) = d.get("knobs").and_then(|v| v.as_object()) else { return };
         let max_backoff = now_s + self.params.backoff_s.last().copied().unwrap_or(0.0);
@@ -467,7 +462,6 @@ impl Controller {
         self.exp = None;
     }
 
-    /// Mean (cost, draws, prims) in f32 like Godot's Vector3; `None` with fewer than 10 frames.
     fn mean_since(&self, since: f64) -> Option<[f32; 3]> {
         let mut sum = [0f32; 3];
         let mut n = 0;
@@ -501,7 +495,6 @@ impl Controller {
         }
     }
 
-    /// Least-squares fit of frame cost against draw calls and thousands of primitives, slowly forgetting old frames.
     fn fit_add(&mut self, x: f64, y: f64, c: f64) {
         const FORGET: f64 = 0.9995;
         let add = [1.0, x, y, c, x * x, y * y, x * y, x * c, y * c, c * c];

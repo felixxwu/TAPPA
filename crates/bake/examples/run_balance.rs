@@ -1,7 +1,4 @@
-//! Balance report for rally runs on sample Hafren stages. Fits the `run_effort` table (how the lead over the ghost shrinks
-//! stage by stage, from the starter car against the first opponent) and each opponent's `ghost_effort` (so the fastest car a
-//! player could own by then, with no bought parts, has the same lead), assuming the player always takes the upgrade that saves the most time. Timed by the target pace's own speed profile, so it compares cars with each other and
-//! with the ghost, not with a human. `cargo run --release -p bake --example run_balance`.
+//! Balance report for rally runs on sample Hafren stages: fits the `run_effort` and `ghost_effort` tables (`features/code-notes/bake.md`).
 use bake::ground::{chains, parse_patches, parse_yards, Ground, Terrain};
 use config::{Catalogue, Config, Value as C};
 use game::fitting;
@@ -10,15 +7,11 @@ use game::world_systems::run::game::{ghost_effort, sim_fielded, stock_car};
 use game::world_systems::run::{rng::Rng, stage::{self, Graph}, target, Params};
 
 const STAGES_PER_LENGTH: usize = 6;
-/// Random drafts per car for the typical run, and the share of picks the player spends on Repair (one in this many).
 const DRAFTS: usize = 400;
 const REPAIR_ONE_IN: usize = 3;
-/// The starter car's lead over the first opponent's ghost on stage 1 (a perfect driver against the ghost), and the
-/// share of it left on the last stage. A player who just beats stage 1 can't drive much closer to perfect by the end.
 const FIRST_LEAD: f64 = 0.35;
 const LAST_STAGE_LEAD_SHARE: f64 = 0.15;
 
-/// One run's system levels after `picks` drafts, taking the offer `seconds` likes best.
 fn picked_levels(cat: &Catalogue, p: &Params, picks: usize, awd: bool, rng: &mut Rng, seconds: &dyn Fn(&[(String, i64)]) -> f64) -> Vec<(String, i64)> {
     let mut levels: Vec<(String, i64)> = fitting::systems(cat).into_iter().chain((!awd).then(|| fitting::AWD_KIT.to_string())).map(|s| (s, 1)).collect();
     for _ in 0..picks {
@@ -52,11 +45,9 @@ fn main() {
     let height: Vec<f32> = pos.iter().map(|p| g.ground(p[0] as f64, p[1] as f64) as f32).collect();
     let (cat, cfg) = (Catalogue::authored(), Config::defaults());
     let mut p = Params::from_config(&cfg);
-    // The tables are a perfect driver's; the game multiplies `run_effort_scale` on top.
     p.effort_mult = 1.0;
     let line = target::Line { margin_m: cfg.f64("run_line_margin_m") as f32, iters: cfg.f64("run_line_iters") as usize, shortness: cfg.f64("run_line_shortness") as f32 };
     let mut rng = Rng::new(7);
-    // Racing lines of a few stages of each length.
     let lines: Vec<Vec<(Vec<[f32; 2]>, Vec<f32>)>> = (0..p.stages)
         .map(|k| {
             let mut out = Vec::new();
@@ -75,7 +66,6 @@ fn main() {
         car.ease(effort);
         time(k, &car)
     };
-    // The average time of car `id` on stage `k` over random drafts.
     let cache = std::cell::RefCell::new(std::collections::HashMap::<(String, usize), f64>::new());
     let typical = |id: &str, k: usize| -> f64 {
         if let Some(t) = cache.borrow().get(&(id.to_string(), k)) {
@@ -85,7 +75,6 @@ fn main() {
         let seconds = |levels: &[(String, i64)]| -> f64 {
             *seen.borrow_mut().entry(levels.to_vec()).or_insert_with(|| {
                 let mut all = levels.to_vec();
-                // A conversion counts only once taken.
                 all.retain(|(id, level)| id != fitting::AWD_KIT || *level > 1);
                 time(k, &sim_fielded(&cfg, &fitting::field(&cat, &cfg, &cfg, &fitting::record(id, &all)).unwrap().cfg))
             })
@@ -145,13 +134,11 @@ fn main() {
         })
         .collect();
     println!("run_effort = [{}]", fit.join(", "));
-    // The starter against the first opponent sets the lead every other rally is matched to.
     let lead = |ghost_id: &str, car: &str, factor: f64| -> Vec<f64> { (0..p.stages).map(|k| (ghost(ghost_id, k, p.effort(k) * factor) / typical(car, k) - 1.0) * 100.0).collect() };
     let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
     let want = mean(&lead(&opponents[0].2, &starter, 1.0));
     println!("\nlead per stage over the ghost with the current table (+ ahead), best picks, no bought parts");
     for (i, (_, level, id)) in opponents.iter().enumerate() {
-        // What the player could own by then: the starter and every cheaper opponent, each already won.
         let car = std::iter::once(&starter).chain(opponents[..i].iter().map(|c| &c.2)).min_by(|a, b| (0..p.stages).map(|k| typical(a, k)).sum::<f64>().total_cmp(&(0..p.stages).map(|k| typical(b, k)).sum::<f64>())).unwrap();
         let (mut lo, mut hi) = (0.2, 5.0);
         for _ in 0..30 {

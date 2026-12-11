@@ -15,7 +15,6 @@ use synth::mix::{Bus, Command, EngineFrame};
 
 pub use music_director::{Context, MusicAction, MusicDirector};
 
-/// `Audio.beep_spec`: a beep request with the configured defaults filled in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BeepSpec {
     pub hz: f64,
@@ -37,7 +36,6 @@ pub struct Audio {
 }
 
 impl Audio {
-    /// `headless` games log beeps and keep the music state moving but queue no commands, like Godot's dummy audio.
     pub fn new(cfg: &Config, seed: i64, headless: bool, stall_recovery: bool) -> Audio {
         let mut music = MusicDirector::new(library::Library::authored(), make_stream(seed, "music", 0), cfg.f64("music_stall_threshold_sec"), cfg.f64("music_resume_stable_sec"));
         music.stall_recovery = stall_recovery;
@@ -72,7 +70,6 @@ impl Audio {
         (spec.hz > 0.0 && spec.sec > 0.0).then_some(spec)
     }
 
-    /// `Audio.play_beep`: always logged for the replay trace (zeros mean "the default"), queued to the audio thread unless headless.
     pub fn play_beep(&mut self, hz: f64, sec: f64, db: f64) -> bool {
         self.beeps.push(json!({"hz": hz, "sec": sec, "db": db}));
         if self.headless {
@@ -83,12 +80,10 @@ impl Audio {
         true
     }
 
-    /// Beeps since the last call, for `GameTrace.read`.
     pub fn take_beeps(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.beeps)
     }
 
-    /// Applies a slider value; returns the clamped value for the caller to save.
     pub fn set_music_volume(&mut self, linear: f64) -> f64 {
         self.set_bus(Bus::Music, linear)
     }
@@ -107,7 +102,6 @@ impl Audio {
         lin
     }
 
-    /// One frame of music: the director's decisions become commands, and the engine bus mutes while a loading screen is up.
     pub fn update(&mut self, now: f64, ctx: Context) {
         self.music.tick(now, ctx);
         if self.buses.exists(Bus::Engine) {
@@ -126,7 +120,6 @@ impl Audio {
         }
     }
 
-    /// Hands the engine state to the audio side: the frame replaces the slot's value, the cues each play once.
     pub fn publish_engine(&mut self, frame: EngineFrame, cues: Vec<synth::mix::Cue>) {
         self.engine_frame = Some(frame);
         self.commands.extend(cues.into_iter().map(Command::Cue));
@@ -140,7 +133,6 @@ impl Audio {
         std::mem::take(&mut self.commands)
     }
 
-    /// The tick's `audio` row for the replay trace.
     pub fn row(&self, tick: i64) -> Value {
         crate::trace::audio_row(tick, self.music.trace_state(), &self.buses.row())
     }
@@ -151,7 +143,6 @@ fn db_to_linear(db: f64) -> f64 {
 }
 
 impl Game {
-    /// Frame side (`engine_audio.gd` `_process`): reads the engine's audio state and queues it. `camera` is where the player listens from.
     pub fn update_engine_audio(&mut self, camera: Option<[f32; 3]>) {
         let o = self.car.vehicle.transform.origin;
         let dist_sq = camera.map(|c| ((c[0] - o.x) as f64).powi(2) + ((c[1] - o.y) as f64).powi(2) + ((c[2] - o.z) as f64).powi(2));

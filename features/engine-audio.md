@@ -527,3 +527,9 @@ the whole mix (not just the engine) crackles on a slow device, raise
 generator value (at the cost of latency) before dropping `target_fps_web` lower. The
 native Android APK has a real audio thread, so it is unaffected and keeps its 60 fps
 cap (`target_fps_mobile`).
+
+## Rust notes
+
+- `synth::Inputs` carries three one-shot cues (`bov`, `nitrous_trigger`, `nitrous_empty`): each is set for one `fill` call, then cleared. `Feed` counts them so each fires on exactly one render.
+- The gear whine is mixed in after the soft clipper, at the gain a quiet signal gets from it, so the engine can't distort it (`Synth::fill`).
+- The engine frame reaches the audio thread through a seqlock (`synth::mix::Slot`): the reader gets a whole frame or nothing and never waits. Only `SlotWriter` can write, and it can't be cloned, so there is one writer. Nothing in the mixer blocks or locks; the device callback only calls `Mixer::render`.

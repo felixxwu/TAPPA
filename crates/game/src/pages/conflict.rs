@@ -8,7 +8,6 @@ pub struct Summary {
     pub cloud_device: String,
 }
 
-/// Decide later is first and the back action, so Back never overwrites either side.
 pub fn spec(s: &Summary) -> ConfirmSpec {
     let device = if s.cloud_device.is_empty() { "another device" } else { &s.cloud_device };
     ConfirmSpec {

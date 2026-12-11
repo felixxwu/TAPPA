@@ -56,7 +56,6 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
         game.tick(&gas);
     }
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Driving);
-    // Drive the route by putting the car on each sample in turn, well inside the target time.
     for (i, p) in line.iter().enumerate().step_by(8) {
         if game.systems.run.as_ref().unwrap().phase != Phase::Driving {
             break;

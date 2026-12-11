@@ -1,0 +1,58 @@
+# Code notes: `crates/bake`
+
+What the code itself does not say: meanings of values, reasons and constraints, by file and symbol. Moved out of code comments (see CLAUDE.md, "Comments"); keep each note next to its symbol's file when the code moves.
+
+## `crates/bake/examples/run_balance.rs`
+
+- `(module)`: Balance report for rally runs on sample Hafren stages. Fits the `run_effort` table (how the lead over the ghost shrinks stage by stage, from the starter car against the first opponent) and each opponent's `ghost_effort` (so the fastest car a player could own by then, with no bought parts, has the same lead), assuming the player always takes the upgrade that saves the most time. Timed by the target pace's own speed profile, so it compares cars with each other and with the ghost, not with a human. `cargo run --release -p bake --example run_balance`.
+- `DRAFTS`: Random drafts per car for the typical run, and the share of picks the player spends on Repair (one in this many).
+- `FIRST_LEAD`: The starter car's lead over the first opponent's ghost on stage 1 (a perfect driver against the ghost), and the share of it left on the last stage. A player who just beats stage 1 can't drive much closer to perfect by the end.
+- `picked_levels`: One run's system levels after `picks` drafts, taking the offer `seconds` likes best.
+- `main`: The tables are a perfect driver's; the game multiplies `run_effort_scale` on top.
+- `main`: Racing lines of a few stages of each length.
+- `main`: The average time of car `id` on stage `k` over random drafts.
+- `main`: A conversion counts only once taken.
+- `main`: The starter against the first opponent sets the lead every other rally is matched to.
+- `main`: What the player could own by then: the starter and every cheaper opponent, each already won.
+
+## `crates/bake/examples/stage_check.rs`
+
+- `main`: No visibility bake here, so no ground heights: only the finish's straightness is checked.
+
+## `crates/bake/src/build.rs`
+
+- `tree_transform`: Basis(UP, rot degrees).scaled(w, h, w) as MultiMesh's 12 floats, in f32 like Godot's Basis.
+- `set_visibility`: LevelBake.set_visibility: stores the sorted tree ids each viewpoint row sees as per-row differences.
+
+## `crates/bake/src/compare.rs`
+
+- `compare`: Prints every difference; true when nothing differs.
+
+## `crates/bake/src/ground.rs`
+
+- `FLAT_MARGIN`: Metres of ground past a road or gravel patch edge kept flat at its height.
+- `chains`: LevelData.chains: a save's road chains; an older save's single `road` is one chain.
+- `parse_yards`: The save's `gravelYards`: gravel polygons that leave the terrain under them as it is (a farm's courtyard).
+- `seg`: Index of the spline segment (node i to i+1 of its chain) each road sample lies on.
+- `junctions`: Where roads meet: (x, z, half-width).
+- `junction_at`: LevelData.junction_at: (weight, junction half-width).
+- `build`: LevelData._build_road: each chain's Hermite spline, smoothed level, bend flattening, junction and patch levelling.
+- `ease_yard_ends`: A road that ends inside a gravel yard comes down to the terrain's own height there over `YARD_EASE_SLOPE` of climb, since the ground past the road's end keeps its natural height and would otherwise stop at a ledge.
+- `level_patches`: LevelData._level_patches: each patch's level, and the roads easing onto it.
+
+## `crates/bake/src/key.rs`
+
+- `keys`: (source key, neutral key) for a level save's bytes; the neutral key is the name the `.bake.bin` is published under.
+
+## `crates/bake/src/main.rs`
+
+- `(module)`: Offline level bake without Godot: tools/levels/<name>.json -> <name>.bake.bin (replaces tools/bake_level.gd and scripts/level_bake.gd's bake). `bake <save.json>` writes the bake, `bake --key <save.json>` prints its neutral key, `bake --compare A B` diffs two bakes' decoded bytes.
+
+## `crates/bake/src/visibility.rs`
+
+- `GROUND_SLACK_M`: The ground hides trees as if it were this much lower, so a tree it only just covers is still drawn.
+- `AlphaMask`: A tree sheet's alpha channel, row-major, top row first.
+- `windows`: Which ground window each row is drawn in: the ground mesh is rebuilt, on a grid starting at the window's corner, once the viewpoint is 200 m from the last rebuild or a new road starts. Windows never depend on how many rows other roads have, so editing one road leaves the others' windows alone.
+- `height_blocks`: One hash per BLOCK² square of the height grid, so a window's key can cover thousands of cells by hashing a few dozen block hashes.
+- `render_cached`: `render`, but each ground window (a run of rows drawn on the same ground) is reused from `dir` when nothing it can see has changed; otherwise it is rendered and saved there. A window's key covers its viewpoints, the ground heights within reach and the trees within reach (by content, not id, so adding a tree elsewhere keeps it valid), and this file's source.
+- `encode_rows`: Rows as positions in `candidates` (ascending tree ids), so the file stays valid when ids elsewhere shift.

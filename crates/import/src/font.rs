@@ -70,7 +70,6 @@ fn rasterise(font: &FontRef, size: u32) -> Result<((f64, f64, Vec<[f64; 12]>), V
     Ok(((ascent, descent, glyphs.into_iter().map(|g| g.row).collect()), atlas, side))
 }
 
-/// Shelf-packs the glyph rectangles with a one pixel gap into the smallest power-of-two square (from `start`) that holds them; returns its side.
 fn pack(glyphs: &mut [Placed], start: usize) -> usize {
     let mut side = start;
     loop {

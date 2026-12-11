@@ -26,7 +26,6 @@ struct Batch {
 @group(0) @binding(2) var<storage, read> visible: array<u32>;
 //#endif
 @group(1) @binding(0) var<uniform> batch: Batch;
-// Numbers laid out by params.rs: P[0] frame and snow, P[1] cover fade, P[3].w clock, P[6] world light, P[7] and P[8] fog.
 @group(2) @binding(0) var<uniform> P: array<vec4<f32>, 37>;
 
 fn lamps(world: vec3<f32>) -> vec3<f32> {
@@ -69,7 +68,6 @@ fn bayer4(p: vec4<f32>) -> f32 {
 
 @group(2) @binding(7) var sheets: texture_2d_array<f32>;
 
-// `render_height` in config/game.toml.
 const FRAME_HEIGHT: f32 = 720.0;
 
 struct Out {
@@ -112,13 +110,11 @@ fn vs(vin: VertexIn, iin: InstanceIn) -> Out {
     out.keep = select(1.0, clamp((P[2].z - d) / max(P[2].w, 0.001), 0.0, 1.0), P[2].z > 0.0);
     out.fog = fog_amount(world);
     out.lamps = lamps(world);
-    // The tree's height in pixels of the 720-tall frame, and so the sheet nearest one texel per pixel.
     let y_scale = length(vec3<f32>(camera.view_proj[0].y, camera.view_proj[1].y, camera.view_proj[2].y));
     let pixels = tree_height * y_scale * FRAME_HEIGHT * 0.5 / max(d, 1.0);
 //#if storage
     out.level = clamp(round(log2(f32(textureDimensions(sheets).y) / pixels)), 0.0, f32(textureNumLevels(sheets) - 1u));
 //#else
-    // WebGL2 cannot ask a texture for its mip count; `SHEET_LEVELS` in batches.rs is it.
     out.level = clamp(round(log2(f32(textureDimensions(sheets).y) / pixels)), 0.0, 5.0);
 //#endif
     return out;

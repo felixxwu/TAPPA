@@ -14,7 +14,6 @@ pub enum Lifecycle {
 }
 
 impl Lifecycle {
-    /// True when the app may be killed next, so unsaved state must be written now.
     pub fn should_flush(self) -> bool {
         matches!(self, Self::FocusLost | Self::Hidden | Self::Paused | Self::Closing)
     }

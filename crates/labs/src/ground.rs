@@ -3,13 +3,10 @@
 use bake::ground::{chains, parse_patches, parse_yards, Ground, Terrain};
 use wasm_bindgen::prelude::*;
 
-/// The road nearest a point, searched without a distance limit.
 pub struct NearRoad {
     pub dist: f64,
     pub half_width: f64,
-    /// Index of the road sample the nearest segment starts at.
     pub sample: usize,
-    /// Where along that segment, 0 to 1.
     pub t: f64,
 }
 
@@ -27,7 +24,6 @@ impl LabGround {
         LabGround { ground: Ground::build(Terrain::new(size, heightmap), &all, parse_patches(&d), parse_yards(&d)), kept }
     }
 
-    /// The ground's height with the roads and gravel patches levelled in.
     pub fn height(&self, x: f64, z: f64) -> f64 {
         self.ground.ground(x, z)
     }
@@ -48,13 +44,11 @@ impl LabGround {
 
 #[wasm_bindgen]
 impl LabGround {
-    /// `json` is `{roads, gravelPatches}` as the editor saves them; an empty `heightmap` means flat ground.
     #[wasm_bindgen(constructor)]
     pub fn new(json: &str, heightmap: Vec<f32>, size: f64) -> LabGround {
         LabGround::from_json(json, heightmap, size)
     }
 
-    /// Road samples, 8 numbers each: x, z, half-width, height, tarmac, chain, segment, metres along the chain.
     pub fn samples(&self) -> Vec<f32> {
         let r = &self.ground.roads;
         let mut out = Vec::with_capacity(r.sx.len() * 8);
@@ -64,7 +58,6 @@ impl LabGround {
         out
     }
 
-    /// Junctions, 3 numbers each: x, z, half-width.
     pub fn junctions(&self) -> Vec<f32> {
         self.ground.junctions().iter().flatten().copied().collect()
     }
@@ -73,12 +66,10 @@ impl LabGround {
         self.ground.patch_heights().to_vec()
     }
 
-    /// The ground's height at (x, z) with no roads: the saved height grid.
     pub fn natural(&self, x: f64, z: f64) -> f64 {
         self.ground.terrain.natural(x, z)
     }
 
-    /// A (n+1) x (n+1) window of vertices, row by row from (x0, z0): the heights, then how far each is beyond the road's edge (1000 with no road near).
     pub fn grid(&self, x0: f64, z0: f64, cell: f64, n: usize) -> Vec<f32> {
         let m = (n + 1) * (n + 1);
         let mut out = vec![0f32; 2 * m];
@@ -86,14 +77,13 @@ impl LabGround {
             for c in 0..=n {
                 let (h, near) = self.ground.ground_near(x0 + c as f64 * cell, z0 + r as f64 * cell);
                 out[r * (n + 1) + c] = h as f32;
-                out[m + r * (n + 1) + c] = if near[0] == f32::INFINITY { 1000.0 } else { near[0] - near[2] };
+                out[m + r * (n + 1) + c] = near.map_or(1000.0, |n| n.dist_m - n.half_width_m);
             }
         }
         out
     }
 }
 
-/// Signed metres from (x, z) to a polygon's edge, negative inside; `xz` is x, z pairs.
 #[wasm_bindgen]
 pub fn polygon_distance(xz: &[f32], x: f64, z: f64) -> f64 {
     let poly: Vec<[f32; 2]> = xz.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
@@ -128,7 +118,7 @@ mod tests {
         let (yx, yz, px, pz) = (-45.0, -55.0, 65.0, -10.0);
         assert_eq!(lab.ground.ground(yx, yz), lab.ground.terrain.natural(yx, yz));
         assert_ne!(lab.ground.ground(px, pz), lab.ground.terrain.natural(px, pz));
-        assert!(lab.ground.roads.patch_at(yx, yz)[0] <= 0.0, "the yard still counts as gravel");
+        assert!(lab.ground.roads.patch_at(yx, yz).unwrap().signed_dist_m <= 0.0, "the yard still counts as gravel");
         assert_eq!(lab.patch_heights().len(), 1, "only the patch is levelled");
     }
 

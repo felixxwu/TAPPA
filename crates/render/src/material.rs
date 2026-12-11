@@ -3,7 +3,6 @@
 use crate::batches::{Assets, SHEET_LEVELS};
 
 pub const PARAM_VEC4S: usize = 32;
-/// The headlights sit after the params (`Headlights` in headlight.wgsl).
 const HEADLIGHT_VEC4S: usize = 5;
 
 pub struct Materials {
@@ -53,7 +52,6 @@ fn write_layer(queue: &wgpu::Queue, t: &wgpu::Texture, layer: u32, level: u32, w
 }
 
 impl Materials {
-    /// `uploaded` is `assets.textures` already on the GPU, in the same order.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, assets: &Assets, uploaded: &[wgpu::Texture]) -> Result<Materials, String> {
         let m = &assets.material;
         let white = texture(device, "white", 1, 1, 1, 1);

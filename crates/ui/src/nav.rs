@@ -2,7 +2,6 @@
 
 use crate::layout::{Focus, Kind, NodeId, Tree};
 
-/// What a press means to a menu; arrows, WASD, D-pad and stick are all the same four directions.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Up,
@@ -26,13 +25,9 @@ pub enum Outcome {
 
 #[derive(Clone, Default)]
 pub struct Opts {
-    /// Where the cursor lands on open; the first focusable widget when it is missing or cannot take focus.
     pub first: Option<NodeId>,
-    /// The page has a Back handler: Back is consumed and reported, not left to the host.
     pub has_back: bool,
-    /// `false` for a page rebuilt while parked out of sight, so it does not pull the cursor off the page on screen.
     pub no_grab: bool,
-    /// Focus rows, top to bottom, each left to right. Empty means one column in tree order.
     pub order: Vec<Vec<NodeId>>,
 }
 
@@ -46,7 +41,6 @@ pub struct Nav {
 }
 
 impl Nav {
-    /// The live nav attached to `root`, if any.
     pub fn of(tree: &Tree, root: NodeId) -> Option<usize> {
         if tree.in_dying_subtree(root) {
             return None;
@@ -54,8 +48,6 @@ impl Nav {
         tree.navs.iter().position(|n| n.root == root)
     }
 
-    /// Makes `root`'s buttons, sliders and fields focusable (unless `skip_nav`), turns on scroll follow, and queues the opening grab.
-    /// Attaching twice to one root reconfigures the same nav.
     pub fn attach(tree: &mut Tree, root: NodeId, opts: Opts) -> usize {
         for id in tree.descendants(root) {
             let n = tree.m(id);
@@ -88,7 +80,6 @@ impl Nav {
         }
     }
 
-    /// Once per frame: carries out the opening grab, and re-grabs when the page is shown again.
     pub fn update(tree: &mut Tree, nav: usize) {
         let (root, first) = (tree.navs[nav].root, tree.navs[nav].first);
         let visible = tree.control_visible(root);
@@ -109,7 +100,6 @@ impl Nav {
         n.order.iter().map(|r| r.iter().copied().filter(|&i| is_focusable(tree, i)).collect::<Vec<_>>()).filter(|r| !r.is_empty()).collect()
     }
 
-    /// Handles one press for the page `nav`.
     pub fn handle(tree: &mut Tree, nav: usize, action: Action) -> Outcome {
         let root = tree.navs[nav].root;
         if !tree.on_screen(root) {
@@ -167,7 +157,6 @@ fn accept(tree: &mut Tree, f: NodeId) -> Outcome {
     }
 }
 
-/// Left/right on a slider change its value (one step, or a twentieth of its range) instead of moving the cursor.
 fn adjust(tree: &mut Tree, f: NodeId, up: bool) -> Outcome {
     let Kind::Slider { value, min, max, step, editable } = &mut tree.m(f).kind else { return Outcome::Ignored };
     if !*editable {
@@ -198,7 +187,6 @@ pub fn first_focusable(tree: &Tree, root: NodeId) -> Option<NodeId> {
     tree.descendants(root).into_iter().find(|&i| is_focusable(tree, i))
 }
 
-/// Gives `id` the cursor if it is in the control chain and can take focus. A hidden layer above it does not stop this.
 pub fn focus_grab(tree: &mut Tree, id: NodeId) {
     if id < tree.nodes.len() && tree.control_visible(id) && tree.n(id).focus != Focus::None {
         tree.focus = Some(id);
@@ -206,8 +194,6 @@ pub fn focus_grab(tree: &mut Tree, id: NodeId) {
     }
 }
 
-/// Should `node` ignore menu input right now: a modal is up and `node` is outside it, or the player is typing.
-/// A node inside the open modal is never blocked by it, so the modal keeps its own Back and cursor.
 pub fn input_blocked(tree: &Tree, node: NodeId) -> bool {
     if let Some(modal) = tree.modal_open() {
         return !(node == modal || tree.is_ancestor_of(modal, node));
@@ -215,8 +201,6 @@ pub fn input_blocked(tree: &Tree, node: NodeId) -> bool {
     tree.is_text_editing()
 }
 
-/// Every focusable widget under `root` can be reached from the opening cursor with direction presses alone,
-/// and a page with a Back handler reports it. Returns what is wrong, empty when the page is navigable.
 pub fn check_navigable(tree: &mut Tree, nav: usize) -> Vec<String> {
     Nav::update(tree, nav);
     let root = tree.navs[nav].root;
@@ -261,13 +245,11 @@ pub fn check_navigable(tree: &mut Tree, nav: usize) -> Vec<String> {
     bad
 }
 
-/// A page in the registry: how to build it into a tree and attach its nav; the root it returns has the nav on it.
 pub struct PageDef {
     pub id: &'static str,
     pub build: fn(&mut Tree) -> NodeId,
 }
 
-/// Builds every page and lists what is wrong with each one's navigation.
 pub fn verify_pages(defs: &[PageDef], font: &crate::text::FontMetrics) -> Vec<String> {
     let mut out = vec![];
     for d in defs {

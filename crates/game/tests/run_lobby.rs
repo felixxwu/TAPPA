@@ -25,7 +25,6 @@ fn read(p: &str) -> Option<Vec<u8>> {
     std::fs::read(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).ok()
 }
 
-/// A game on the real Hafren level, so stages are built on its roads.
 fn level_game() -> Option<Game> {
     let (bake, level, buildings) = (read("tools/levels/hafren_5km.bake.bin")?, read("tools/levels/hafren_5km.json")?, read("tools/levels/hafren_5km.buildings.bin")?);
     let catalogue = config::Catalogue::authored();
@@ -42,7 +41,6 @@ fn keys(g: &Game) -> Vec<String> {
     g.run_page().map(|p| p.entries.iter().chain(&p.footer).map(|e| e.key.clone()).filter(|k| !k.is_empty()).collect()).unwrap_or_default()
 }
 
-/// Carries every message each game queued to the other, until both are quiet.
 fn pump(h: &mut Game, g: &mut Game) {
     loop {
         let (from_h, from_g) = (std::mem::take(&mut h.systems.net_out), std::mem::take(&mut g.systems.net_out));
@@ -60,7 +58,6 @@ fn pump(h: &mut Game, g: &mut Game) {
     }
 }
 
-/// Puts the host `h` (at `levels.0`) and a guest `g` (at `levels.1`) in one lobby, each owning its first catalogue car.
 fn link(h: &mut Game, g: &mut Game, levels: (i64, i64)) {
     for x in [&mut *h, &mut *g] {
         let car = x.catalogue_ids()[0].clone();
@@ -79,7 +76,6 @@ fn press(x: &mut Game, key: &str) {
     x.run_key(key);
 }
 
-/// The host picks the first open rally and both pick their car; the lobby starts it.
 fn pick_rally(h: &mut Game, g: &mut Game) {
     press(h, "start");
     let opponent = h.opponents().into_iter().find(|o| h.opponent_open(o)).expect("a rally open at level 1");
@@ -102,7 +98,6 @@ fn straight() -> Stage {
     Stage { ids: (0..11).collect(), length_m: 100.0, line, exits: vec![] }
 }
 
-/// With no level to build stages on: a straight stage on the roadmap, both press Go and the lobby starts it.
 fn racing() -> Option<(Game, Game)> {
     let (mut h, mut g) = (game()?, game()?);
     link(&mut h, &mut g, (1, 1));

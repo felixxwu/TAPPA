@@ -1,5 +1,4 @@
 //! A farmstead as one merged mesh: farm buildings and props arranged around a yard at varied angles.
-//! Uses the building atlas and builder, so a farm is one material and one draw; `detail` 0..=2 gives its LODs.
 
 use crate::buildings::{chimney, front, gabled, gabled_roof, Builder, Gable, V3, X, Y, Z};
 use crate::prims::{pick, shuf};
@@ -13,20 +12,16 @@ pub const BUILDINGS: [&str; 18] = [
 
 pub const STYLES: [&str; 4] = ["Round", "Oval", "Long", "Blobby"];
 
-/// Largest error against full detail, in metres, of detail levels 1 and 2.
-/// Level 1 drops small parts (~0.15 m, so from 85 m at 65 degrees); level 2 drops legs, wheels, posts and chimneys (~1.1 m, from 620 m).
 pub const LOD_ERRORS_M: [f64; 2] = [0.15, 1.1];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Slot {
     pub x: f64,
     pub z: f64,
-    /// Turns the building about Y; its front then faces (sin yaw, cos yaw).
     pub yaw: f64,
     pub kind: String,
 }
 
-/// A turned rectangle on the ground: half length along local X, half depth along local Z.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rect {
     pub x: f64,
@@ -43,13 +38,11 @@ impl Slot {
     }
 }
 
-/// A courtyard (a star-shaped ground polygon round the origin) with its buildings facing in and a road leading out of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub style: &'static str,
     pub courtyard: Vec<(f64, f64)>,
     pub road: Vec<(f64, f64)>,
-    /// The strip kept clear from the road's mouth to the courtyard's centre.
     pub entrance: Rect,
     pub slots: Vec<Slot>,
 }
@@ -57,7 +50,6 @@ pub struct Layout {
 pub const ROAD_W: f64 = 4.5;
 
 impl Layout {
-    /// The road as one turned rectangle per segment.
     pub fn road_rects(&self) -> Vec<Rect> {
         self.road
             .windows(2)
@@ -69,7 +61,6 @@ impl Layout {
     }
 }
 
-/// Footprint of a farm building: length along its ridge (X) and depth, metres.
 pub fn footprint(kind: &str) -> Option<(f64, f64)> {
     Some(match kind {
         "Farmhouse" => (10.0, 7.0),
@@ -99,7 +90,6 @@ fn is_prop(kind: &str) -> bool {
     matches!(kind, "Haystack" | "Hay bales" | "Trough" | "Tractor" | "Trailer")
 }
 
-/// Whether two rectangles, each grown by `margin`, touch.
 pub fn overlap(a: &Rect, b: &Rect, margin: f64) -> bool {
     let axes = |s: &Rect| {
         let (sn, c) = s.yaw.sin_cos();
@@ -125,7 +115,6 @@ fn place(slots: &mut Vec<Slot>, road: &[Rect], kind: &str, x: f64, z: f64, yaw: 
     true
 }
 
-/// A seeded farmstead: a courtyard whose shape depends on the style, a road leaving it, and buildings round its edge facing in.
 pub fn layout(seed: u32) -> Layout {
     let mut r = Rng::new(seed);
     let style = (r.next() * STYLES.len() as f64) as usize % STYLES.len();
@@ -209,7 +198,6 @@ pub fn layout(seed: u32) -> Layout {
     layout
 }
 
-/// The whole farmstead merged into one mesh.
 pub fn build(l: &Layout, seed: u32, detail: u8) -> Mesh {
     let mut m = Builder::default();
     ground(&mut m, l, detail);
@@ -221,7 +209,6 @@ pub fn build(l: &Layout, seed: u32, detail: u8) -> Mesh {
     m.finish()
 }
 
-/// One building of a placed farmstead: `x`, `z` from the farmstead's origin, `rot` the ridge direction on the map, `dy` how far its base sits above the origin's ground.
 #[derive(Clone, Debug)]
 pub struct Part {
     pub kind: String,
@@ -232,7 +219,6 @@ pub struct Part {
     pub dy: f64,
 }
 
-/// A level's farmstead as one mesh (one draw), each part standing at its own height, and each part's tallest point.
 pub fn build_farmstead(parts: &[Part]) -> (Mesh, Vec<f32>) {
     let mut m = Builder::default();
     let mut tops = vec![];
@@ -248,7 +234,6 @@ pub fn build_farmstead(parts: &[Part]) -> (Mesh, Vec<f32>) {
     (m.finish(), tops)
 }
 
-/// One farm building or prop on its own, centred on the origin with its front facing +Z.
 pub fn build_building(kind: &str, seed: u32, detail: u8) -> Option<Mesh> {
     footprint(kind)?;
     let mut m = Builder::default();
@@ -261,7 +246,6 @@ fn hash(i: i64, j: i64) -> f64 {
     h - h.floor()
 }
 
-/// Smooth value noise in 0..1, one lattice cell per 1/`freq` metres.
 fn noise(x: f64, z: f64, freq: f64) -> f64 {
     let (x, z) = (x * freq, z * freq);
     let (i, j, fx, fz) = (x.floor(), z.floor(), x - x.floor(), z - z.floor());
@@ -285,7 +269,6 @@ const DUST: [f64; 3] = [0.53, 0.5, 0.45];
 const STONE: [f64; 3] = [0.49, 0.47, 0.44];
 const MOSS: [f64; 3] = [0.3, 0.38, 0.2];
 
-/// The game's gravel (`terrain.wgsl` `gravel`) as one flat colour: a rutted road when `half_w` > 0 (`a` is metres from its centre), else an even pad with moss towards `edge` (0..1).
 fn gravel_colour(x: f64, z: f64, a: f64, half_w: f64, edge: f64) -> [f64; 3] {
     let (rut, crown, verge) = if half_w > 0.0 {
         let rd = (a - 0.8) / 0.3;
@@ -301,7 +284,6 @@ fn gravel_colour(x: f64, z: f64, a: f64, half_w: f64, edge: f64) -> [f64; 3] {
     mix(col, MOSS, moss * 0.85)
 }
 
-/// The courtyard as a gravel pad (rings of cells round its centre) and the road as a gravel strip, both just above the terrain.
 fn ground(m: &mut Builder, l: &Layout, detail: u8) {
     let d = detail.min(2) as usize;
     let rings = [4, 2, 1][d];
@@ -364,10 +346,8 @@ fn ground(m: &mut Builder, l: &Layout, detail: u8) {
     m.tint = None;
 }
 
-/// How far a building's walls reach below its base, so ground that dips under it never shows a gap.
 pub const SKIRT_M: f64 = 1.2;
 
-/// Hidden walls under a building, down to `SKIRT_M` below its base.
 fn skirt(m: &mut Builder, kind: &str, l: f64, w: f64, segs: usize) {
     m.tint = Some([0.45; 3]);
     if kind == "Silo" {
@@ -380,7 +360,6 @@ fn skirt(m: &mut Builder, kind: &str, l: f64, w: f64, segs: usize) {
 
 const HAY: [f64; 3] = [0.95, 0.8, 0.35];
 
-/// A round wall of `segs` faces, radius `rad`, from y0 to y1.
 fn ring(m: &mut Builder, rad: f64, y0: f64, y1: f64, segs: usize, strip: &str) {
     for i in 0..segs {
         let (a0, a1) = (2.0 * PI * (i + 1) as f64 / segs as f64, 2.0 * PI * i as f64 / segs as f64);
@@ -391,7 +370,6 @@ fn ring(m: &mut Builder, rad: f64, y0: f64, y1: f64, segs: usize, strip: &str) {
     }
 }
 
-/// A cone of `segs` faces from radius `rad` at height `y` up to a point at `top`.
 fn cone(m: &mut Builder, rad: f64, y: f64, top: f64, segs: usize, strip: &str) {
     let apex = V3(0.0, top, 0.0);
     for i in 0..segs {
@@ -404,7 +382,6 @@ fn cone(m: &mut Builder, rad: f64, y: f64, top: f64, segs: usize, strip: &str) {
     }
 }
 
-/// A single-slope roof over a W x D footprint: low (`hf`) at the front, high (`hb`) at the back, open or walled.
 fn lean_to(m: &mut Builder, w: f64, d: f64, hf: f64, hb: f64, over: f64, wall: &str, roof: &str, front_wall: bool) {
     let (hw, hd) = (w / 2.0, d / 2.0);
     m.quad(V3(hw, 0.0, -hd), X.neg(), Y, w, hb, wall);

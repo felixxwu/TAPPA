@@ -1,6 +1,4 @@
 //! The audio thread's side of the game: a latest-value slot for the engine, a command ring, and the mixer that renders both into device samples.
-//!
-//! Nothing here blocks or locks; the device callback (cpal, an AudioWorklet) only calls `Mixer::render`.
 
 use crate::{db_to_linear, Inputs, Synth};
 use std::cell::UnsafeCell;
@@ -15,7 +13,6 @@ pub enum Bus {
     Sfx,
 }
 
-/// A one-shot engine sound; each command plays on exactly one render.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cue {
     BlowOff,
@@ -23,7 +20,6 @@ pub enum Cue {
     NitrousEmpty,
 }
 
-/// Decoded music at the mixer's rate, shared and never changed after it is handed over.
 pub struct Track {
     pub frames: Vec<[f32; 2]>,
 }
@@ -31,8 +27,6 @@ pub struct Track {
 pub enum Command {
     Beep { hz: f32, sec: f32, amp: f32, decay: f32 },
     Track { id: u16, track: Arc<Track> },
-    /// Starts a song segment: an intro of `lead_in_sec`, the main loop of `body_sec`, then a tail that overlaps the next segment's intro.
-    /// The mixer lines it up to the sample with the segment already playing; `from_sec` (the game's own estimate) is only used when nothing is.
     PlayTrack { id: u16, from_sec: f32, lead_in_sec: f32, body_sec: f32 },
     StopMusic,
     BusDb { bus: Bus, db: f32 },
@@ -41,7 +35,6 @@ pub enum Command {
     Engine(Box<Synth>),
 }
 
-/// The engine's state as the main thread last saw it: what the synth reads each render, plus how loud and whether paused.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EngineFrame {
     pub inputs: Inputs,
@@ -89,7 +82,6 @@ impl EngineFrame {
     }
 }
 
-/// A single-writer seqlock: the reader gets a whole frame or nothing, and never waits on the writer.
 pub struct Slot {
     seq: AtomicU64,
     words: [AtomicU64; WORDS],
@@ -100,8 +92,7 @@ impl Slot {
         Slot { seq: AtomicU64::new(0), words: Default::default() }
     }
 
-    /// Only one thread may write.
-    pub fn write(&self, frame: &EngineFrame) {
+    fn write(&self, frame: &EngineFrame) {
         let s = self.seq.load(Ordering::Relaxed);
         self.seq.store(s + 1, Ordering::Relaxed);
         fence(Ordering::Release);
@@ -111,7 +102,6 @@ impl Slot {
         self.seq.store(s + 2, Ordering::Release);
     }
 
-    /// `None` when a write was in flight on every try; the caller keeps its last frame.
     pub fn read(&self) -> Option<EngineFrame> {
         for _ in 0..4 {
             let s1 = self.seq.load(Ordering::Acquire);
@@ -134,6 +124,19 @@ impl Slot {
     }
 }
 
+pub struct SlotWriter(Arc<Slot>);
+
+impl SlotWriter {
+    pub fn write(&mut self, frame: &EngineFrame) {
+        self.0.write(frame);
+    }
+}
+
+pub fn slot() -> (SlotWriter, Arc<Slot>) {
+    let s = Arc::new(Slot::new());
+    (SlotWriter(s.clone()), s)
+}
+
 impl Default for Slot {
     fn default() -> Slot {
         Slot::new()
@@ -148,14 +151,13 @@ struct Ring<T> {
     tail: AtomicUsize,
 }
 
-// Safe because `Sender` and `Receiver` are the only handles, each needs `&mut` to use, and head/tail hand cells over with acquire/release.
+// SAFETY: `Sender` and `Receiver` are the only handles, each needs `&mut` to use, and head/tail hand cells over with acquire/release.
 unsafe impl<T: Send> Sync for Ring<T> {}
 unsafe impl<T: Send> Send for Ring<T> {}
 
 pub struct Sender<T>(Arc<Ring<T>>);
 pub struct Receiver<T>(Arc<Ring<T>>);
 
-/// A single-producer single-consumer ring: `push` fails when full instead of waiting, `pop` is `None` when empty.
 pub fn ring<T: Send>() -> (Sender<T>, Receiver<T>) {
     let r = Arc::new(Ring { cells: (0..RING_CAPACITY).map(|_| UnsafeCell::new(None)).collect(), head: AtomicUsize::new(0), tail: AtomicUsize::new(0) });
     (Sender(r.clone()), Receiver(r))
@@ -188,7 +190,6 @@ impl<T> Receiver<T> {
 }
 
 const BEEPS: usize = 8;
-// The playing segment and the one before it, whose tail may overlap the new segment's intro; never more.
 const VOICES: usize = 2;
 const FADE_FRAMES: usize = 256;
 const TRACKS: usize = 64;
@@ -208,23 +209,25 @@ struct MusicVoice {
     track: Option<Arc<Track>>,
     pos: usize,
     fade_left: Option<usize>,
-    /// Frames of silence before it starts, when it was asked for early.
-    wait: usize,
-    /// Where its main loop ends and its tail begins: the moment the next segment's intro must finish.
-    body_end: usize,
+    wait_frames: usize,
+    body_end_frame: usize,
 }
 
-/// Where a new segment must be to line up with `old`: (frames to wait, start position), or None when there is nothing to line up with
-/// or they are more than a whole loop apart.
-fn seam_start(old: &MusicVoice, lead: usize, body: usize, len: usize) -> Option<(usize, usize)> {
+#[derive(Debug, PartialEq)]
+struct Seam {
+    wait_frames: usize,
+    start_frame: usize,
+}
+
+fn seam_start(old: &MusicVoice, lead: usize, body: usize, len: usize) -> Option<Seam> {
     if old.track.is_none() || old.fade_left.is_some() {
         return None;
     }
-    let to_handoff = old.body_end as i64 + old.wait as i64 - old.pos as i64;
+    let to_handoff = old.body_end_frame as i64 + old.wait_frames as i64 - old.pos as i64;
     let start = lead as i64 - to_handoff;
     match start {
-        s if s >= 0 && (s as usize) < len => Some((0, s as usize)),
-        s if s < 0 && -s <= body as i64 => Some(((-s) as usize, 0)),
+        s if s >= 0 && (s as usize) < len => Some(Seam { wait_frames: 0, start_frame: s as usize }),
+        s if s < 0 && -s <= body as i64 => Some(Seam { wait_frames: (-s) as usize, start_frame: 0 }),
         _ => None,
     }
 }
@@ -237,7 +240,6 @@ impl MusicVoice {
     }
 }
 
-/// Mixes the engine, beeps and music through their buses into stereo frames.
 pub struct Mixer {
     rate: f64,
     synth: Option<Box<Synth>>,
@@ -296,12 +298,12 @@ impl Mixer {
                 let frames = |sec: f32| (sec.max(0.0) as f64 * self.rate).round() as usize;
                 let (lead, body) = (frames(lead_in_sec), frames(body_sec));
                 let mut old = std::mem::take(&mut self.voices[0]);
-                let (wait, pos) = seam_start(&old, lead, body, track.frames.len()).unwrap_or_else(|| {
+                let Seam { wait_frames, start_frame: pos } = seam_start(&old, lead, body, track.frames.len()).unwrap_or_else(|| {
                     old.fade_out();
-                    (0, frames(from_sec))
+                    Seam { wait_frames: 0, start_frame: frames(from_sec) }
                 });
                 self.voices[1] = old;
-                self.voices[0] = MusicVoice { track: Some(track.clone()), pos, fade_left: None, wait, body_end: lead + body };
+                self.voices[0] = MusicVoice { track: Some(track.clone()), pos, fade_left: None, wait_frames, body_end_frame: lead + body };
             }
             Command::StopMusic => self.voices.iter_mut().for_each(MusicVoice::fade_out),
             Command::BusDb { bus, db } => self.db[bus_index(bus)] = db,
@@ -361,8 +363,8 @@ impl Mixer {
         }
         for v in self.voices.iter_mut() {
             let Some(t) = &v.track else { continue };
-            let skip = v.wait.min(n);
-            v.wait -= skip;
+            let skip = v.wait_frames.min(n);
+            v.wait_frames -= skip;
             let room = n - skip;
             let mut take = t.frames.len().saturating_sub(v.pos).min(room);
             if let Some(f) = v.fade_left {
@@ -473,7 +475,6 @@ mod tests {
 
     const R: usize = 22050;
 
-    /// Segments 4 s long (1 s intro, 2 s loop, 1 s tail): track 0 clicks 0.25 where its tail starts, track 1 clicks 0.5 where its loop starts.
     fn music_mixer() -> (Sender<Command>, Mixer) {
         let (mut tx, _slot, m) = mixer();
         for (id, at, v) in [(0, 3 * R, 0.25), (1, R, 0.5)] {
@@ -488,7 +489,6 @@ mod tests {
         Command::PlayTrack { id, from_sec, lead_in_sec: 1.0, body_sec: 2.0 }
     }
 
-    /// Plays track 0 for `played` frames, then asks for track 1 with a wrong estimate; returns where each click landed after the ask.
     fn seam_after(played: usize) -> Vec<(usize, f32)> {
         let (mut tx, mut m) = music_mixer();
         tx.push(play(0, 0.0)).ok();
@@ -511,8 +511,8 @@ mod tests {
 
     #[test]
     fn a_segment_asked_for_after_the_handoff_starts_inside_its_loop_still_in_step() {
-        let old = |pos| MusicVoice { track: Some(Arc::new(Track { frames: vec![] })), pos, body_end: 3 * R, ..Default::default() };
-        assert_eq!(seam_start(&old(3 * R + 100), R, 2 * R, 4 * R), Some((0, R + 100)));
+        let old = |pos| MusicVoice { track: Some(Arc::new(Track { frames: vec![] })), pos, body_end_frame: 3 * R, ..Default::default() };
+        assert_eq!(seam_start(&old(3 * R + 100), R, 2 * R, 4 * R), Some(Seam { wait_frames: 0, start_frame: R + 100 }));
         assert_eq!(seam_start(&old(0), R, R, 4 * R), None, "more than a whole loop early");
         assert_eq!(seam_start(&MusicVoice::default(), R, 2 * R, 4 * R), None);
     }

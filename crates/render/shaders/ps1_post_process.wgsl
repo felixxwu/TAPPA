@@ -1,7 +1,5 @@
 struct P {
-    // xy virtual resolution, z grade amount, w saturation
     a: vec4<f32>,
-    // x contrast, y vignette strength, z vignette radius
     b: vec4<f32>,
     shadow_tint: vec4<f32>,
     highlight_tint: vec4<f32>,
@@ -13,7 +11,6 @@ struct P {
 const LUMA = vec3<f32>(0.2126, 0.7152, 0.0722);
 const CORNER_DIST = 1.4142136;
 
-// Columns of the PS1's 4x4 ordered dither matrix, as authored in ps1_post_process.gdshader.
 const DITHER = array<vec4<f32>, 4>(
     vec4<f32>(-4.0, 2.0, -3.0, 3.0),
     vec4<f32>(0.0, -2.0, 1.0, -1.0),

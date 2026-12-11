@@ -7,7 +7,6 @@ use crate::Game;
 use gdcompat::Vec3;
 use std::collections::HashSet;
 
-/// Metres of road each new leg asks for; a leg is appended before the camera's look-ahead runs out.
 const LEG_M: f32 = 1500.0;
 const LEG_TRIES: usize = 20;
 
@@ -23,7 +22,6 @@ pub struct Flyover {
     fov: f32,
 }
 
-/// The tuning the flyover reads from `config/game.toml`.
 struct Tuning {
     speed: f32,
     height: f32,
@@ -39,7 +37,6 @@ impl Tuning {
 }
 
 impl Flyover {
-    /// The point `d` metres along the line, between its samples.
     fn at(&self, d: f32) -> Vec3 {
         let k = self.cum.partition_point(|&c| c <= d).clamp(1, self.line.len() - 1);
         let (a, b) = (self.cum[k - 1], self.cum[k]);
@@ -57,7 +54,6 @@ impl Flyover {
         }
     }
 
-    /// Moves the camera on by `dt` seconds; `false` when the road ran out and no new leg was found.
     fn step(&mut self, t: &Tuning, dt: f32, extend: &mut dyn FnMut(&mut Flyover) -> bool, ground: &dyn Fn(f32, f32) -> f32) -> bool {
         if (self.s + t.ahead * 2.0 >= *self.cum.last().unwrap_or(&0.0) && !extend(self)) || self.line.len() < 2 {
             return false;
@@ -69,7 +65,6 @@ impl Flyover {
         self.fresh = false;
         self.eye = self.eye.lerp(eye, w);
         self.look = self.look.lerp(look, w);
-        // The eased eye can cut a corner over a bank, so it is kept above the ground under it.
         self.eye.y = self.eye.y.max(ground(self.eye.x, self.eye.z) + t.height * 0.5);
         true
     }
@@ -80,17 +75,14 @@ impl Flyover {
 }
 
 impl Game {
-    /// Whether the menus between runs are up (main screen, rally pick, garage, …), so their backdrop flies along the roads.
     pub fn flyover_wanted(&self) -> bool {
         self.systems.run_booted && self.systems.run.is_none() && self.systems.roam.is_none() && !self.replaying()
     }
 
-    /// The flyover's camera, while it is on.
     pub fn flyover_view(&self) -> Option<View> {
         self.systems.flyover.as_ref().filter(|_| self.flyover_wanted()).map(Flyover::view)
     }
 
-    /// Moves the main screen's flyover on one tick; the world then streams around it (`focus`).
     pub(crate) fn step_flyover(&mut self) {
         if !self.flyover_wanted() {
             self.systems.flyover = None;
@@ -108,7 +100,6 @@ impl Game {
         let (clear, tail) = (self.config.f64("run_route_clear_m") as f32, self.config.f64("run_route_tail_m") as f32);
         let mut extend = |f: &mut Flyover| {
             let from = f.ids.last().copied();
-            // Every sample already flown, but the last, is closed, so a new leg never turns straight back.
             let spent: HashSet<usize> = f.ids[..f.ids.len().saturating_sub(1)].iter().copied().collect();
             for _ in 0..LEG_TRIES {
                 let start = from.unwrap_or_else(|| f.rng.below(pos.len()));
@@ -128,7 +119,6 @@ impl Game {
         let seed = self.run_seed();
         let f = self.systems.flyover.get_or_insert_with(|| Flyover { ids: Vec::new(), line: Vec::new(), cum: Vec::new(), s: 0.0, eye: Vec3::ZERO, look: Vec3::ZERO, fresh: true, rng: Rng::new(seed), fov });
         if !f.step(&t, 1.0 / 60.0, &mut extend, &ground) {
-            // A dead end: start again somewhere else next tick, with a cut.
             (f.ids, f.line, f.cum, f.s, f.fresh) = (Vec::new(), Vec::new(), Vec::new(), 0.0, true);
         }
     }

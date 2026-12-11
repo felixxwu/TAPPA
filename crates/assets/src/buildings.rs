@@ -29,7 +29,6 @@ pub fn parse_bin(bytes: &[u8]) -> Result<Vec<Building>, String> {
     Ok(out)
 }
 
-/// A footprint on the map: centre, ridge direction, length, width and tallest point (0 when unknown).
 pub struct Foot {
     pub x: f64,
     pub z: f64,
@@ -39,7 +38,6 @@ pub struct Foot {
     pub h: f64,
 }
 
-/// The footprints of a building entry: its own, or every part of a farmstead. Shops and start lines have none here.
 pub fn footprints(head: &Value) -> Vec<Foot> {
     let f = |h: &Value, k: &str| h[k].as_f64().unwrap_or(0.0);
     match head["kind"].as_str().unwrap_or("") {
@@ -49,7 +47,6 @@ pub fn footprints(head: &Value) -> Vec<Foot> {
     }
 }
 
-/// Every entry's p, n, uv, c in order, which is the float block as stored.
 pub fn manifest(file: &str, list: &[Building]) -> Vec<String> {
     let all: Vec<f32> = list.iter().flat_map(|b| [&b.p, &b.n, &b.uv, &b.c]).flatten().copied().collect();
     vec![line_bytes(file, "buildings.floats", &f32_bytes(&all))]

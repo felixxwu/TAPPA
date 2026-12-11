@@ -80,7 +80,6 @@ impl LevelBake {
         Ok(b)
     }
 
-    /// LevelBake._set, on a section already unzipped by the container.
     fn _set(&mut self, property: &str, raw: &[u8]) -> Result<(), String> {
         match property {
             "z_heights" => self.heights = _unzip_heights(raw),
@@ -122,7 +121,6 @@ impl LevelBake {
         (self.vis_add_start.len() as i64 - 1).max(0)
     }
 
-    /// LevelBake.decoded_row: every tree `row` sees, stepped on from the row's keyframe.
     pub fn decoded_row(&self, row: i64) -> Vec<i32> {
         if row < 0 || row >= self.vis_row_count() {
             return Vec::new();
@@ -153,7 +151,6 @@ impl LevelBake {
         out
     }
 
-    /// LevelBake.manifest: the same lines Godot prints for the bake it holds in memory.
     pub fn manifest(&self, file: &str) -> Vec<String> {
         let mut out = vec![
             line_float(file, "size", self.size),
@@ -203,7 +200,6 @@ impl LevelBake {
     }
 }
 
-/// LevelBake._unzip_ints (after the container's unzip): byte planes of neighbour differences back to i32s.
 pub fn _unzip_ints(raw: &[u8]) -> Vec<i32> {
     let count = raw.len() >> 2;
     let mut acc: i64 = 0;
@@ -216,7 +212,6 @@ pub fn _unzip_ints(raw: &[u8]) -> Vec<i32> {
         .collect()
 }
 
-/// LevelBake._unzip_heights: byte planes of u16 neighbour differences back to u16 LE heights.
 pub fn _unzip_heights(raw: &[u8]) -> Vec<u8> {
     let count = raw.len() >> 1;
     let mut acc: u32 = 0;
@@ -252,12 +247,10 @@ mod tests {
 
     #[test]
     fn unzip_heights_wraps_past_0xffff() {
-        // 0 -> 65535 is a step of 0xFFFF; 65535 -> 1 wraps forward by 2; 1 -> 300 is a plain step.
         let raw = [0x00, 0xFF, 0x02, 0x2B, 0x00, 0xFF, 0x00, 0x01];
         assert_eq!(_unzip_heights(&raw), [0, 0, 0xFF, 0xFF, 1, 0, 0x2C, 0x01]);
     }
 
-    /// LevelBake.set_visibility, to build rows the decoder must give back.
     fn with_rows(rows: &[Vec<i32>]) -> LevelBake {
         let mut b = LevelBake { vis_every: 1, vis_add_start: vec![0], vis_rem_start: vec![0], ..Default::default() };
         let mut prev: Vec<i32> = Vec::new();

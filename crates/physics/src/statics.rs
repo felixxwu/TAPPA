@@ -28,7 +28,6 @@ impl Kind {
     }
 }
 
-/// One Godot StaticBody3D: its boxes, already in world space.
 #[derive(Clone, Debug)]
 pub struct StaticBody {
     pub kind: Kind,
@@ -44,13 +43,11 @@ fn yaw_quat(angle: f32) -> [f32; 4] {
     [0.0, (angle / 2.0).sin(), 0.0, (angle / 2.0).cos()]
 }
 
-/// Godot's `Vector2.rotated`, in f32.
 fn rotated(v: [f32; 2], angle: f32) -> [f32; 2] {
     let (s, c) = angle.sin_cos();
     [v[0] * c - v[1] * s, v[0] * s + v[1] * c]
 }
 
-/// A building's baked footprint (`LevelBuildings._building`): `height` is the tallest vertex of its mesh. `height_at` is the ground.
 pub fn building(x: f64, z: f64, rot: f64, length: f64, width: f64, height: f32, height_at: &dyn Fn(f64, f64) -> f64) -> StaticBody {
     let (l, w, rot32) = (length as f32, width as f32, rot as f32);
     let mut ground = f64::INFINITY;
@@ -64,7 +61,6 @@ pub fn building(x: f64, z: f64, rot: f64, length: f64, width: f64, height: f32, 
     StaticBody { kind: Kind::Building, name: "Building".into(), boxes: vec![part([l / 2.0, height / 2.0, w / 2.0], center, yaw_quat(angle), 0)] }
 }
 
-/// A shop's box (`LevelBuildings._shop`): `bx` is the baked `[x0, x1, z0, z1, height]` in the shop's own frame, turned by `yaw` about its origin on the ground.
 pub fn shop(x: f64, z: f64, yaw: f64, bx: [f32; 5], height_at: &dyn Fn(f64, f64) -> f64) -> StaticBody {
     let y = yaw as f32;
     let (s, c) = y.sin_cos();
@@ -74,15 +70,12 @@ pub fn shop(x: f64, z: f64, yaw: f64, bx: [f32; 5], height_at: &dyn Fn(f64, f64)
     StaticBody { kind: Kind::Shop, name: "Shop".into(), boxes: vec![part(half, center, yaw_quat(y), 0)] }
 }
 
-/// A for-sale car's box (`park_stock`'s frozen display car): `half` extents about `center`, turned `yaw` about y.
 pub fn parked_car(center: [f32; 3], half: [f32; 3], yaw: f32) -> StaticBody {
     StaticBody { kind: Kind::ParkedCar, name: "ParkedCar".into(), boxes: vec![part(half, center, yaw_quat(yaw), 0)] }
 }
 
-/// Start line triangles lower than this get no collision, so flat road paint snags no wheel (`LevelBuildings.MIN_SOLID_Y`).
 pub const START_LINE_MIN_SOLID_Y: f32 = 0.3;
 
-/// The collision triangles of a baked start line (`LevelBuildings._start_line`): `p` is its baked points, three per triangle; triangles with any point above the `ground` under it are kept, with the winding flipped as `_convert` does.
 pub fn start_line_faces(p: &[f32], ground: &dyn Fn(f32, f32) -> f32) -> Vec<[f32; 3]> {
     let pt = |k: usize| [p[k * 3], p[k * 3 + 1], p[k * 3 + 2]];
     let mut out = Vec::new();
@@ -103,8 +96,6 @@ pub fn log_section_width(base_count: i64, radius: f32) -> f32 {
     base_count as f32 * radius * 2.05 + 0.3
 }
 
-/// Where a log pile stands (`LevelView._log_pile`), given the road pose under it: the pile is pushed out to `LOG_CLEAR_M` from the road, and its box turned a quarter turn off the road's heading.
-/// `road_basis` holds the pose's columns x, y, z; `road_xz` is the pose origin on the ground plane.
 pub fn log_pile(index: usize, at: [f32; 2], road_basis: [[f32; 3]; 3], road_xz: [f32; 2], height_at: &dyn Fn(f64, f64) -> f64) -> (StaticBody, [f32; 2]) {
     let rows = 4 + (index % 3) as i64;
     let base = 7 + (index % 4) as i64;
@@ -137,7 +128,6 @@ fn sub_scaled(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
     [a[0] - b[0] * k, a[1] - b[1] * k, a[2] - b[2] * k]
 }
 
-/// Godot's `Basis.orthonormalized`, on columns.
 fn orthonormalized(c: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
     let x = norm(c[0]);
     let y = norm(sub_scaled(c[1], x, dot(x, c[1])));
@@ -167,7 +157,6 @@ fn quat_from_columns(c: [[f32; 3]; 3]) -> [f32; 4] {
     [q[0] / l, q[1] / l, q[2] / l, q[3] / l]
 }
 
-/// The four slabs round the level (`LevelStreamer._ready`), `size` metres on a side and centred on the origin.
 pub fn edge_wall(size: f32) -> StaticBody {
     let half = size * 0.5;
     let boxes = (0..4)
@@ -183,18 +172,15 @@ pub fn edge_wall(size: f32) -> StaticBody {
     StaticBody { kind: Kind::EdgeWall, name: "EdgeWall".into(), boxes }
 }
 
-/// `ObstacleBody._upright_boxes`: ground points to the centres of boxes standing on them.
 pub fn upright_boxes(points: &[[f32; 3]], height: f32) -> Vec<[f32; 3]> {
     points.iter().map(|p| [p[0], p[1] + height * 0.5, p[2]]).collect()
 }
 
-/// An obstacle body of one shared box size standing on every point (`ObstacleBody.build`).
 pub fn obstacle_parts(points: &[[f32; 3]], radius: f32, height: f32) -> Vec<BoxPart> {
     let half = [radius, height / 2.0, radius];
     upright_boxes(points, height).into_iter().enumerate().map(|(i, c)| part(half, c, IDENT, i as u32)).collect()
 }
 
-/// Every non-tree static body of the level, added to the Jolt world once at load.
 #[derive(Default)]
 pub struct StaticBodies {
     pub bodies: Vec<StaticBody>,

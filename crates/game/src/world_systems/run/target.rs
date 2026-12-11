@@ -1,35 +1,26 @@
 //! The target pace of a stage: how fast a reference car could drive the route, from a speed profile (corner grip, engine power, braking, drag, hills).
-//! It gives the time at every route sample, which sets the target time, the delta and where the ghost is.
 
 type V = [f32; 2];
 
 const G: f64 = 9.81;
-/// Samples either side a corner's radius is measured across, so 2 m road wiggles don't read as hairpins.
 const BEND_SPAN: usize = 5;
 const MIN_SPEED: f64 = 1.0;
 
-/// How the racing line is found (`run_line_*` in the config): it keeps `margin_m` inside the road's edge, and the solver runs `iters` sweeps at each scale.
 #[derive(Clone, Copy, Debug)]
 pub struct Line {
     pub margin_m: f32,
     pub iters: usize,
-    /// 0 turns as little as possible; towards 1 the line also takes the shorter way, clipping apexes tighter.
     pub shortness: f32,
 }
 
-/// Route samples a point stands for at each solver scale, coarse first: the coarse scales settle long corners fast, the fine scale the detail.
 const SCALES: [usize; 3] = [16, 4, 1];
-/// Over-relaxation of each sweep: steps a little past each point's best spot, which settles the line in fewer sweeps.
 const RELAX: f32 = 1.5;
 
-/// The minimum-curvature racing line along the road centre `line` (`half_w` the road's half-width at each sample): the line as a whole turns as little as possible while each point stays on the stage's own road near it (see `solve`). It cuts to the apex of long corners, straightens chicanes where the road allows and drops small wiggles. The two ends stay on the centre; point `i` stays abreast of centre sample `i`.
 pub fn racing_line(line: &[V], half_w: &[f32], cfg: Line) -> Vec<V> {
     let n = line.len();
     if n < 5 {
         return line.to_vec();
     }
-    // Where the route hops between roads at a junction its samples bunch up, step sideways or back. The line is solved on an evenly spaced copy
-    // through only the samples that move on along the way forward, then read back at each sample's distance along it.
     let (kept, along) = forward_samples(line);
     let kept_s: Vec<f32> = kept.iter().map(|&i| along[i]).collect();
     let kept_p: Vec<V> = kept.iter().map(|&i| line[i]).collect();
@@ -45,23 +36,15 @@ pub fn racing_line(line: &[V], half_w: &[f32], cfg: Line) -> Vec<V> {
     out
 }
 
-/// How far along the route either side a point's corridor reaches.
 pub const CORRIDOR_M: f32 = 40.0;
-/// How many neighbour-averaging passes smooth the route into the rails' reference line: enough to round a hairpin wider than any rail reaches,
-/// so neighbouring rails never cross (about √passes × `EVEN_STEP_M` ≈ 28 m of smoothing).
 const REF_PASSES: usize = 200;
-/// How far either side of the reference line a rail reaches, and the step its tarmac is looked for in.
 const RAIL_M: f32 = 20.0;
 const RAIL_STEP_M: f32 = 0.25;
 
-/// The spacing of the evenly spaced copy the line is solved on.
 const EVEN_STEP_M: f32 = 2.0;
-/// Samples either side the route's way forward is read over, so a junction hop of a sample or two doesn't turn it.
 const WAY_SPAN: usize = 3;
-/// How far on a sample must be from the last kept one to count as moving on.
 const MIN_FORWARD_M: f32 = 1.0;
 
-/// Which route samples to keep once a junction hop's bunched, sideways or backward samples are dropped: what the sat nav draws and follows.
 pub fn cleaned(line: &[V]) -> Vec<usize> {
     if line.len() < 3 {
         return (0..line.len()).collect();
@@ -69,9 +52,6 @@ pub fn cleaned(line: &[V]) -> Vec<usize> {
     forward_samples(line).0
 }
 
-/// The samples to keep (always the first and last) and each sample's distance along the kept ones (a dropped sample takes the last kept one's).
-/// A sample is dropped when it moves on less than `MIN_FORWARD_M` along the route's way forward from the last one kept: a junction hop's bunched,
-/// sideways or backward samples. A sharp turn is kept (a hairpin at a junction is one); the solver's free points smooth it.
 fn forward_samples(line: &[V]) -> (Vec<usize>, Vec<f32>) {
     let n = line.len();
     let mut kept = vec![0];
@@ -99,7 +79,6 @@ fn forward_samples(line: &[V]) -> (Vec<usize>, Vec<f32>) {
     (kept, along)
 }
 
-/// The point of `pts` at distance `d`, `at` being each point's distance (never decreasing); where several share a distance the last is taken.
 fn lerp_at(at: &[f32], pts: &[V], d: f32) -> V {
     let i = at.partition_point(|&x| x <= d).clamp(1, at.len() - 1);
     let span = at[i] - at[i - 1];
@@ -110,11 +89,6 @@ fn lerp_at(at: &[f32], pts: &[V], d: f32) -> V {
     [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * f, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * f]
 }
 
-/// The minimum-curvature solve on an evenly spaced line. Each point slides along its own rail: a straight line across a heavily smoothed copy of
-/// the route, so rails turn gently and neighbouring ones never cross, even at a hairpin. A rail's usable part is where it lies on its corridor's
-/// tarmac at least `margin_m` from the edge. A point's corridor is the stage's own road within `CORRIDOR_M` of it along the route, as a 2D
-/// shape: at a hairpin both legs fall inside it, so their overlap is usable, but a stretch of the route further on (or a side road) never is.
-/// Each sweep moves every point along its rail towards the spot that bends least between its neighbours. The ends stay put.
 fn solve(line: &[V], half_w: &[f32], cfg: Line) -> Vec<V> {
     let n = line.len();
     if n < 5 {
@@ -148,7 +122,6 @@ fn solve(line: &[V], half_w: &[f32], cfg: Line) -> Vec<V> {
         })
         .collect();
     let at = |i: usize, o: f32| [base[i][0] + side[i][0] * o, base[i][1] + side[i][1] * o];
-    // Each rail's usable stretch: the run of good tarmac nearest the road centre's crossing of the rail (the reference may lie off the road).
     let steps = (RAIL_M / RAIL_STEP_M) as i32;
     let bounds: Vec<(f32, f32)> = (0..n)
         .map(|i| {
@@ -168,7 +141,6 @@ fn solve(line: &[V], half_w: &[f32], cfg: Line) -> Vec<V> {
             (lo as f32 * RAIL_STEP_M, hi as f32 * RAIL_STEP_M)
         })
         .collect();
-    // A rail with no good tarmac (a road narrower than twice the margin) keeps its point on the road centre.
     let pinned: Vec<bool> = bounds.iter().map(|b| b.0.is_nan()).collect();
     let bounds: Vec<(f32, f32)> = bounds.iter().map(|&(lo, hi)| if lo.is_nan() { (hi, hi) } else { (lo, hi) }).collect();
     let mut off: Vec<f32> = (0..n)
@@ -195,7 +167,6 @@ fn solve(line: &[V], half_w: &[f32], cfg: Line) -> Vec<V> {
                 let best = if j < 2 || j + 2 >= m {
                     short
                 } else {
-                    // The spot that bends least, (−p₋₂ + 4p₋₁ + 4p₊₁ − p₊₂) / 6, blended towards the shortest-way spot.
                     let (a, d) = (at(idx[j - 2], off[idx[j - 2]]), at(idx[j + 2], off[idx[j + 2]]));
                     let bend = [(-a[0] + 4.0 * b[0] + 4.0 * c[0] - d[0]) / 6.0, (-a[1] + 4.0 * b[1] + 4.0 * c[1] - d[1]) / 6.0];
                     [bend[0] + (short[0] - bend[0]) * w, bend[1] + (short[1] - bend[1]) * w]
@@ -206,7 +177,6 @@ fn solve(line: &[V], half_w: &[f32], cfg: Line) -> Vec<V> {
                 off[i] = (off[i] + RELAX * along).clamp(bounds[i].0, bounds[i].1);
             }
         }
-        // Points between this scale's ones move by the share of their neighbours' moves, as the start for the next scale.
         for win in idx.windows(2) {
             let (i, k) = (win[0], win[1]);
             for t in i + 1..k {
@@ -221,34 +191,23 @@ fn solve(line: &[V], half_w: &[f32], cfg: Line) -> Vec<V> {
     out
 }
 
-/// The few numbers of a car the profile needs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Car {
     pub mass_kg: f64,
     pub power_w: f64,
-    /// Drag force per (m/s)².
     pub drag: f64,
-    /// Tyre grip as a fraction of g, weather included, before the road's surface.
     pub grip: f64,
-    /// Share of the weight on driven wheels (1 for four-wheel drive).
     pub driven: f64,
     pub top_mps: f64,
-    /// Rolling resistance: a force of this times the car's weight, always against it.
     pub roll: f64,
-    /// Downforce per (m/s)², both axles.
     pub downforce: f64,
-    /// How fast grip per newton falls as load rises (0: not at all).
     pub load_sens: f64,
-    /// The most force the brakes themselves can make, however good the tyres.
     pub brake_n: f64,
-    /// How much harder the tyres grip under braking than when cornering or driving (the Brakes upgrade).
     pub brake_grip: f64,
-    /// What the engine and gearbox give at each whole m/s; empty for a car that is only its `power_w`.
     pub pull: Vec<Pull>,
     pub shift_s: f64,
 }
 
-/// The best gear at one speed: the force at the wheels, and the mass it moves, which counts the spinning engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pull {
     pub gear: usize,
@@ -256,11 +215,9 @@ pub struct Pull {
     pub mass_kg: f64,
 }
 
-/// Tyres busy cornering still give at least this share of their grip to braking or drive.
 const MIN_LONG_SHARE: f64 = 0.25;
 
 impl Car {
-    /// The car as driven at `effort`: grip, power and braking all scaled.
     pub fn ease(&mut self, effort: f64) {
         self.grip *= effort;
         self.power_w *= effort;
@@ -270,7 +227,6 @@ impl Car {
         }
     }
 
-    /// Seconds from rest to speed `to` on a dry flat straight; `None` if the car never gets there.
     pub fn sprint_s(&self, to: f64) -> Option<f64> {
         let (mut v, mut t, dt) = (0.0, 0.0, 0.01);
         while v < to {
@@ -289,7 +245,6 @@ impl Car {
         Some(t)
     }
 
-    /// Metres to stop from speed `from` on a dry flat straight.
     pub fn stopping_m(&self, from: f64) -> f64 {
         let (mut v, mut d, dt) = (from, 0.0, 0.01);
         while v > 0.0 {
@@ -303,31 +258,26 @@ impl Car {
         self.pull.get((v.round() as usize).min(self.pull.len().saturating_sub(1))).copied().unwrap_or(Pull { gear: 0, force_n: self.power_w / v.max(MIN_SPEED), mass_kg: self.mass_kg })
     }
 
-    /// What the tyres have left along the car (m/s²) while holding a bend of `radius` at speed `v`.
     fn spare_accel(&self, v: f64, local: f64, radius: f64) -> f64 {
         let (all, side) = (self.tyre_accel(v, local), v * v / radius);
         (all * all - side * side).max(0.0).sqrt().max(all * MIN_LONG_SHARE)
     }
 
-    /// The most the tyres can push the car (m/s²) at speed `v` on a surface of grip `local`, downforce included.
     pub fn tyre_accel(&self, v: f64, local: f64) -> f64 {
         let load = 1.0 + self.downforce * v * v / (self.mass_kg * G);
         self.grip * local * G * load.powf(1.0 - self.load_sens)
     }
 
     fn corner_speed(&self, radius: f64, local: f64) -> f64 {
-        // Downforce grows with speed, so the speed the bend allows is settled by repeating.
         (0..20).fold(0.0, |v, _| (self.tyre_accel(v, local) * radius).sqrt().min(self.top_mps))
     }
 }
 
-/// How tight the road bends at each sample of `line`.
 fn radii(line: &[V]) -> Vec<f64> {
     let n = line.len();
     (0..n).map(|i| radius(line[i.saturating_sub(BEND_SPAN)], line[i], line[(i + BEND_SPAN).min(n - 1)])).collect()
 }
 
-/// Seconds from the start to each sample of `line` (heights `h`, empty for flat; `local` the road's grip multiplier at each sample, empty for 1).
 pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     let n = line.len();
     if n < 2 {
@@ -340,14 +290,12 @@ pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     let mut v = limits(line, h, local, car);
     let bend = radii(line);
     v[0] = 0.0;
-    // Seconds left of a gear change, during which the car carries its speed and gains none.
     let mut shifting: f64 = 0.0;
     for i in 0..n - 1 {
         let slope = (height(i + 1) - height(i)) / ds[i];
         let pull = car.pull_at(v[i]);
         let push = pull.force_n.min(car.spare_accel(v[i], grip(i), bend[i]) * car.mass_kg * car.driven);
         let a = (push - car.drag * v[i] * v[i] - car.mass_kg * G * (slope + car.roll)) / pull.mass_kg;
-        // A gear change only takes its own share of a sample, however short the shift.
         let a = if a > 0.0 { a * (1.0 - shifting.max(0.0) * v[i].max(MIN_SPEED) / ds[i]).clamp(0.0, 1.0) } else { a };
         v[i + 1] = v[i + 1].min((v[i] * v[i] + 2.0 * a * ds[i]).max(0.0).sqrt());
         shifting -= ds[i] / ((v[i] + v[i + 1]) * 0.5).max(MIN_SPEED);
@@ -363,7 +311,6 @@ pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     t
 }
 
-/// The most speed `car` may carry at each sample of `line` and still make every bend after it: corner speeds, worked backwards through the braking.
 pub fn limits(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     let n = line.len();
     let ds: Vec<f64> = line.windows(2).map(|w| ((w[0][0] - w[1][0]) as f64).hypot((w[0][1] - w[1][1]) as f64).max(1e-3)).collect();
@@ -379,8 +326,6 @@ pub fn limits(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     v
 }
 
-/// Where a stage's coins stand: one at the tightest point of each bend sharper than `max_radius_m`, out on the bend's outside edge
-/// (`edge_m` in from it) and at least `clear_m` from the racing line `raced`, so taking one costs the player the line. Bends closer than `gap_m` share one.
 pub fn bend_coins(line: &[V], half_w: &[f32], raced: &[V], max_radius_m: f64, gap_m: f32, edge_m: f32, clear_m: f32) -> Vec<V> {
     let kept = cleaned(line);
     let m = kept.len();
@@ -414,7 +359,6 @@ pub fn bend_coins(line: &[V], half_w: &[f32], raced: &[V], max_radius_m: f64, ga
         let (tx, tz) = (b[0] - a[0], b[1] - a[1]);
         let len = tx.hypot(tz).max(1e-3);
         let turn = (i[0] - a[0]) * (b[1] - i[1]) - (i[1] - a[1]) * (b[0] - i[0]);
-        // The outside of the bend is the side the road turns away from.
         let out = if turn > 0.0 { [tz / len, -tx / len] } else { [-tz / len, tx / len] };
         let off = (half_w.get(kept[apex]).copied().unwrap_or(0.0) - edge_m).max(0.0);
         let p = [i[0] + out[0] * off, i[1] + out[1] * off];
@@ -427,7 +371,6 @@ pub fn bend_coins(line: &[V], half_w: &[f32], raced: &[V], max_radius_m: f64, ga
     coins
 }
 
-/// The radius of the circle through three points (very large when they are in line).
 fn radius(a: V, b: V, c: V) -> f64 {
     let (ab, bc, ca) = (((a[0] - b[0]) as f64).hypot((a[1] - b[1]) as f64), ((b[0] - c[0]) as f64).hypot((b[1] - c[1]) as f64), ((c[0] - a[0]) as f64).hypot((c[1] - a[1]) as f64));
     let cross = ((b[0] - a[0]) as f64 * (c[1] - a[1]) as f64 - (b[1] - a[1]) as f64 * (c[0] - a[0]) as f64).abs();
@@ -437,7 +380,6 @@ fn radius(a: V, b: V, c: V) -> f64 {
     ab * bc * ca / (2.0 * cross)
 }
 
-/// Where the pace is `s` seconds in: a point along `line` between the samples it falls between, and the way it faces.
 pub fn at_time(line: &[V], t: &[f64], s: f64) -> Option<(V, V)> {
     if line.len() < 2 || t.len() != line.len() {
         return None;
@@ -447,7 +389,6 @@ pub fn at_time(line: &[V], t: &[f64], s: f64) -> Option<(V, V)> {
     let span = (t[i] - t[i - 1]).max(1e-6);
     let f = ((s - t[i - 1]) / span).clamp(0.0, 1.0) as f32;
     let (a, b) = (line[i - 1], line[i]);
-    // The heading blends from the way into this segment's start to the way out of its end, so it turns smoothly rather than snapping at each sample.
     let way = |j: usize| {
         let (p, q) = (line[j.saturating_sub(1)], line[(j + 1).min(n - 1)]);
         let (dx, dz) = (q[0] - p[0], q[1] - p[1]);
@@ -464,7 +405,6 @@ mod tests {
 
     const LINE: Line = Line { margin_m: 1.0, iters: 200, shortness: 0.0 };
 
-    /// Clearance inside a road `half` wide either side of the samples of `road`.
     fn tarmac(road: &[V], half: f32) -> impl Fn(f32, f32) -> f32 + '_ {
         move |x, z| {
             road.windows(2)
@@ -504,7 +444,6 @@ mod tests {
 
     #[test]
     fn downforce_raises_the_speed_allowed_and_weak_brakes_lower_it() {
-        // A straight into a tight bend.
         let line: Vec<V> = (0..60).map(|i| [i as f32 * 4.0, 0.0]).chain((1..20).map(|i| { let a = i as f32 * 0.15; [236.0 + 25.0 * a.sin(), 25.0 - 25.0 * a.cos()] })).collect();
         let plain = limits(&line, &[], &[], &car());
         let winged = limits(&line, &[], &[], &Car { downforce: 3.0, ..car() });
@@ -571,7 +510,6 @@ mod tests {
         let mut road: Vec<V> = (0..60).map(|i| [i as f32 * 2.0, 0.0]).collect();
         road.extend((1..60).map(|i| [120.0 - i as f32 * 2.0 * 0.5, i as f32 * 2.0 * 0.87]));
         let raced = racing_line(&road, &vec![4.0; road.len()], LINE);
-        // The inside corner, where the two roads' inner edges meet: 4 m / sin 30° out along the middle of the 60° between them.
         let apex = [120.0 - 8.0 * 0.866, 8.0 * 0.5];
         let closest = raced.iter().map(|p| (p[0] - apex[0]).hypot(p[1] - apex[1])).fold(f32::MAX, f32::min);
         assert!(closest < LINE.margin_m + 1.0, "the line passes {closest} m from the apex");
@@ -596,7 +534,6 @@ mod tests {
 
     #[test]
     fn a_later_stretch_of_the_route_alongside_is_never_jumped_to() {
-        // Out along z = 0, round a 60 m loop, and back along z = 7: the two stretches' tarmac overlaps, but they are 400 m apart along the route.
         let mut road: Vec<V> = (0..=100).map(|i| [i as f32 * 2.0, 0.0]).collect();
         road.extend((1..=30).map(|i| [200.0, i as f32 * 2.0]));
         road.extend((1..=50).map(|i| [200.0 - i as f32 * 2.0, 60.0]));
@@ -612,7 +549,6 @@ mod tests {
     fn a_wiggle_narrower_than_the_road_is_driven_straight() {
         let road: Vec<V> = (0..200).map(|i| [i as f32 * 2.0, (i as f32 * 0.8).sin() * 0.5]).collect();
         let raced = racing_line(&road, &vec![4.0; road.len()], LINE);
-        // The ends stay on the wiggle, so measure against the straight chord between two points well inside.
         let (a, b) = (raced[20], raced[170]);
         let worst = raced[20..170].iter().map(|p| (p[1] - (a[1] + (b[1] - a[1]) * (p[0] - a[0]) / (b[0] - a[0]))).abs()).fold(0.0, f32::max);
         assert!(worst < 0.35, "the line runs nearly straight through the 0.5 m wiggle, off by {worst}");
@@ -631,7 +567,6 @@ mod tests {
 
     #[test]
     fn coins_stand_on_the_outside_of_sharp_bends_off_the_racing_line() {
-        // Straight along x, a right-angle left turn of 15 m radius, then straight along z.
         let mut road: Vec<V> = (0..50).map(|i| [i as f32, 0.0]).collect();
         road.extend((1..24).map(|k| { let a = k as f32 / 24.0 * std::f32::consts::FRAC_PI_2; [49.0 + 15.0 * a.sin(), 15.0 - 15.0 * a.cos()] }));
         road.extend((0..50).map(|i| [64.0, 15.0 + i as f32]));

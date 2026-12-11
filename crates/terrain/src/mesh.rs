@@ -16,7 +16,6 @@ pub struct Mesh {
     pub indices: Vec<i32>,
 }
 
-/// Grid indices of an n x n vertex chunk walking its border: the skirt vertices come after the n * n grid in this order.
 pub fn perimeter(n: usize) -> Vec<i32> {
     let n = n as i32;
     let mut out: Vec<i32> = (0..n).collect();
@@ -26,7 +25,6 @@ pub fn perimeter(n: usize) -> Vec<i32> {
     out
 }
 
-/// The grid cell the border skirt segment t0 -> t1 hangs from.
 pub fn edge_cell(n: usize, t0: i32, t1: i32) -> (usize, usize) {
     let n = n as i32;
     let (x0, z0, x1, z1) = (t0 % n, t0 / n, t1 % n, t1 / n);
@@ -42,7 +40,6 @@ pub fn edge_cell(n: usize, t0: i32, t1: i32) -> (usize, usize) {
     (cell.0 as usize, cell.1 as usize)
 }
 
-/// Two triangles per cell, then a double-sided skirt strip along the border.
 pub fn indices_for(n: usize) -> Vec<i32> {
     let ni = n as i32;
     let mut idx = Vec::new();
@@ -62,13 +59,11 @@ pub fn indices_for(n: usize) -> Vec<i32> {
     idx
 }
 
-/// Whether grid cell (cx, cz) of a chunk lies in a tile set in `mask`.
 pub fn covered(mask: i64, cx: usize, cz: usize, cells_per_tile: usize, tpc: usize) -> bool {
     let bit = (cz / cells_per_tile * tpc + cx / cells_per_tile) as u32;
     mask.checked_shr(bit).unwrap_or(0) & 1 == 1
 }
 
-/// The n x n collision samples of one tile, cut out of an m x m height grid that carries a one-sample border.
 pub fn tile_samples(heights: &[f32], m: usize, n: usize, off: [usize; 2]) -> Vec<f32> {
     let mut out = Vec::with_capacity(n * n);
     for gz in 0..n {
@@ -79,7 +74,6 @@ pub fn tile_samples(heights: &[f32], m: usize, n: usize, off: [usize; 2]) -> Vec
     out
 }
 
-/// Bit per tile edge (west, east, south, north) set where the neighbouring tile has no near mesh coming.
 pub fn stitch_mask(t: [i64; 2], near_coming: impl Fn([i64; 2]) -> bool) -> i64 {
     let mut mask = 0;
     for (e, d) in [[-1, 0], [1, 0], [0, -1], [0, 1]].into_iter().enumerate() {
@@ -90,7 +84,6 @@ pub fn stitch_mask(t: [i64; 2], near_coming: impl Fn([i64; 2]) -> bool) -> i64 {
     mask
 }
 
-/// Height on a square's grid (corner `origin`, side `size`), interpolated across the same two triangles per cell the mesh uses.
 pub fn mesh_height(heights: &[f32], stride: f64, halo: usize, origin: [f32; 2], size: f64, x: f64, z: f64) -> f64 {
     let n = (size / stride) as i64 + 1;
     let m = n + 2 * halo as i64;

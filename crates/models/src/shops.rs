@@ -1,5 +1,4 @@
 //! Seeded roadside car shops and tuning garages, flattened into the one mesh the game draws; port of the old `tools/shops.js`.
-//! Signs carry no baked text: each becomes a marker in `Shop::texts` that the game (or a lab) draws as its own label.
 
 use crate::prims::*;
 use crate::{Mesh, Rng};
@@ -21,7 +20,6 @@ pub const PALETTES: [(&str, Palette); 4] = [
     ("Blue garage", Palette { wall: "#486a88", roof: "#47494c", trim: "#e8e8e0", door: "#c9cdd0", pad: "#76746e", accent: "#e8d030" }),
 ];
 
-/// Style ids with their lab labels, in the order the seed picks from.
 pub const STYLES: [(&str, &str); 6] = [
     ("tin", "Corrugated tin workshop"),
     ("barn", "Stone barn, slate roof"),
@@ -68,7 +66,6 @@ pub struct Info {
 pub struct Shop {
     pub mesh: Mesh,
     pub texts: Vec<Text>,
-    /// Left, right, back, front and wall height of the building body, rounded to centimetres.
     pub bounds: [f64; 5],
     pub sign: String,
     pub info: Info,
@@ -99,7 +96,6 @@ fn cyr(s: &mut Scene, g: &M4, r: f64, h: f64, x: f64, y: f64, z: f64, c: &str, s
     s.cyl(g, r, h, (x, y, z), c, seg, rot);
 }
 
-/// A flat panel whose front face sits `f` metres off the wall; layers on one wall are 6 cm apart so the depth buffer can tell them apart.
 fn layer(s: &mut Scene, g: &M4, w: f64, h: f64, x: f64, y: f64, z: f64, f: f64, c: &str) {
     bx(s, g, w, h, f + 0.02, x, y, z + (f - 0.02) / 2.0, c);
 }
@@ -129,7 +125,6 @@ fn roof_h(k: &str, w: f64, h: f64, x: f64, dir: f64) -> f64 {
     }
 }
 
-/// Roof over a w x d footprint whose walls end at height y; the ridge runs front to back so the gable faces the forecourt.
 fn roof(s: &mut Scene, g: &M4, kind: &str, w: f64, d: f64, h: f64, y: f64, c: &str, wall_c: &str, dir: f64) {
     match kind {
         "gable" => {
@@ -156,7 +151,6 @@ fn roof(s: &mut Scene, g: &M4, kind: &str, w: f64, d: f64, h: f64, y: f64, c: &s
     }
 }
 
-/// A front-wall element, laid out left to right and squeezed to fit.
 enum Slot {
     Roller(f64, f64),
     Door(&'static str),
@@ -231,7 +225,6 @@ fn stack(s: &mut Scene, g: &M4, x: f64, y: f64, z: f64, c: &str) {
     }
 }
 
-/// A sloping lean-to against one side wall: falls from `high_y` at the wall to `low_y` at the outer posts.
 fn lean_to(s: &mut Scene, g: &M4, side: f64, half: f64, bd: f64, lw: f64, low_y: f64, high_y: f64, c: &str, wall_c: &str, walls: bool) {
     bxr(s, g, lw.hypot(high_y - low_y) + 0.4, 0.1, bd + 0.4, side * (half + lw / 2.0), (low_y + high_y) / 2.0, 0.0, c, [0.0, 0.0, -side * (high_y - low_y).atan2(lw)]);
     for sz in [-1.0, 1.0] {
@@ -242,7 +235,6 @@ fn lean_to(s: &mut Scene, g: &M4, side: f64, half: f64, bd: f64, lw: f64, low_y:
     }
 }
 
-/// What a style reports back for the signs, pad and yard.
 struct A {
     bw: f64,
     bd: f64,
@@ -478,7 +470,6 @@ fn clear_of(style: &str) -> f64 {
     if style == "cabin" { 2.4 } else { 3.0 }
 }
 
-/// A part on show: a pallet, crate or frame as `makePart` drew it, in the shop's yard.
 fn part(s: &mut Scene, g: &M4, id: &str) {
     let pallet = |s: &mut Scene| bx(s, g, 1.1, 0.14, 1.1, 0.0, 0.07, 0.0, "#9a7a4a");
     match id {
@@ -534,7 +525,6 @@ fn display(s: &mut Scene, g: &M4, id: &str, x: f64, z: f64, ry: f64) {
     part(s, &p, id);
 }
 
-/// A galvanised five-bar farm gate hung on a post, swung open by `open` radians.
 fn farm_gate(s: &mut Scene, g: &M4, x: f64, z: f64, len: f64, dir: f64, open: f64) {
     let h = group(g, x, 0.0, z, -dir * open);
     let c = "#b4b8bc";
@@ -548,7 +538,6 @@ fn farm_gate(s: &mut Scene, g: &M4, x: f64, z: f64, len: f64, dir: f64, open: f6
     bxr(s, &h, dl, 0.05, 0.05, dir * len / 2.0, 0.75, 0.0, c, [0.0, 0.0, dir * (1.0f64).atan2(len)]);
 }
 
-/// A sagging line of pennants between two points.
 fn bunting(s: &mut Scene, g: &M4, a: [f64; 3], b: [f64; 3], cols: &[&str], sag: f64) {
     let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
     let l = (dx * dx + dz * dz + (b[1] - a[1]).powi(2)).sqrt();
@@ -601,7 +590,6 @@ fn tyre_stack(s: &mut Scene, g: &M4, x: f64, z: f64, n: usize) {
     }
 }
 
-/// The fascia or pole board: a trim-coloured box with an accent face, plus a marker for the sign text.
 fn board(s: &mut Scene, g: &M4, w: f64, x: f64, y: f64, z: f64, pal: Pal, text: &str) {
     let m = mul(g, &compose([x, y, z], [0.0; 3], 1.0));
     s.emit(&box_geo(w, w / 4.0, 0.15), &m, &[pal.trim, pal.trim, pal.trim, pal.trim, pal.accent, pal.trim], None);
@@ -609,7 +597,6 @@ fn board(s: &mut Scene, g: &M4, w: f64, x: f64, y: f64, z: f64, pal: Pal, text: 
     s.mark(&tm, text, pal.trim, w * 0.9, w / 4.0 * 0.55);
 }
 
-/// One run of yard fence between two points; `kind` picks the construction.
 fn fence(s: &mut Scene, g: &M4, kind: &str, pal: Pal, x0: f64, z0: f64, x1: f64, z1: f64) {
     if kind == "none" {
         return;
@@ -656,7 +643,6 @@ fn r2(v: f64) -> f64 {
     js_round(v * 100.0) / 100.0
 }
 
-/// Builds a shop from `seed` at the origin, front towards +z.
 pub fn build(seed: u32, o: &Options) -> Shop {
     let mut r = Rng::new(seed);
     let mut s = Scene::default();

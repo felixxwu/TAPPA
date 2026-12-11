@@ -21,7 +21,6 @@ pub enum MusicAction {
     StopAll,
 }
 
-/// What the game is showing this frame.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Context {
     pub in_scene: bool,
@@ -41,7 +40,6 @@ pub struct MusicDirector {
     pub audible: bool,
     pub actions: Vec<MusicAction>,
     now: f64,
-    /// The song being left, and when the new one's first beat lands.
     outgoing: (String, f64),
     rally_song: String,
     menu_song: String,
@@ -108,7 +106,6 @@ impl MusicDirector {
         self.outgoing = Default::default();
     }
 
-    /// Moves the grid on to `now`; returns the segment to start, if one is due.
     pub fn advance(&mut self, now: f64) -> Option<Fire> {
         if self.current_song.is_empty() {
             return None;
@@ -177,7 +174,6 @@ impl MusicDirector {
         }
     }
 
-    /// One frame at time `now`.
     pub fn tick(&mut self, now: f64, ctx: Context) {
         self.now = now;
         let gap = now - self.last_now;
@@ -221,7 +217,6 @@ impl MusicDirector {
         self.suspended
     }
 
-    /// The title of the song being heard: a new song takes over on its first beat, not when its lead-in starts.
     pub fn song_title(&self) -> Option<&str> {
         let (old, until) = &self.outgoing;
         let id = if self.now < *until { old } else { &self.current_song };

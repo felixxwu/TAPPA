@@ -31,8 +31,7 @@ pub struct Net {
     auth: FireAuth,
     hosting: bool,
     shared: Arc<Mutex<Shared>>,
-    /// Why the socket's background loop ended, once it has.
-    ended: Arc<Mutex<Option<String>>>,
+    end_reason: Arc<Mutex<Option<String>>>,
     open: Arc<AtomicBool>,
     ready: bool,
     started_ms: f64,
@@ -44,12 +43,11 @@ impl Net {
         Net::start(code, auth, true)
     }
 
-    /// A guest offers the connection; its `Ready` waits until the host has answered, so its first message arrives.
     pub fn join(code: &str, auth: FireAuth) -> Net {
         let code = room::normalise_code(code);
         if !room::valid_code(&code) {
             let net = Net::idle(auth, false);
-            *net.ended.lock().unwrap() = Some("No lobby with that code".into());
+            *net.end_reason.lock().unwrap() = Some("No lobby with that code".into());
             return net;
         }
         Net::start(code, auth, false)
@@ -61,7 +59,7 @@ impl Net {
             auth,
             hosting,
             shared: Arc::default(),
-            ended: Arc::default(),
+            end_reason: Arc::default(),
             open: Arc::new(AtomicBool::new(true)),
             ready: false,
             started_ms: platform::now_ms(),
@@ -80,13 +78,13 @@ impl Net {
             shared: net.shared.clone(),
         };
         let (socket, run) = WebRtcSocket::builder(code).signaller_builder(Arc::new(builder)).add_reliable_channel().add_unreliable_channel().build();
-        let ended = net.ended.clone();
+        let end_reason = net.end_reason.clone();
         let fut = async move {
             let why = match run.await {
                 Err(matchbox_socket::Error::ConnectionFailed(matchbox_socket::SignalingError::UserImplementationError(t))) => t,
                 _ => "Network error".to_string(),
             };
-            *ended.lock().unwrap() = Some(why);
+            *end_reason.lock().unwrap() = Some(why);
         };
         #[cfg(target_arch = "wasm32")]
         wasm_bindgen_futures::spawn_local(fut);
@@ -98,7 +96,7 @@ impl Net {
 
     pub fn poll(&mut self) -> Vec<NetEvent> {
         let mut out = Vec::new();
-        if let Some(why) = self.ended.lock().unwrap().take() {
+        if let Some(why) = self.end_reason.lock().unwrap().take() {
             self.socket = None;
             out.push(NetEvent::Failed(why));
             return out;
@@ -116,7 +114,6 @@ impl Net {
             ready(&mut out, me, host);
             self.ready = true;
         }
-        // A closed socket reports its reason through `ended` on a later frame.
         for (peer, state) in socket.try_update_peers().unwrap_or_default() {
             let peer = peer.to_string();
             match state {
@@ -145,7 +142,6 @@ impl Net {
         let _ = socket.channel_mut(if reliable { RELIABLE } else { UNRELIABLE }).try_send(bytes.into(), peer);
     }
 
-    /// While closed (a rally is on) the host stops looking for joiners and the room turns them away.
     pub fn set_open(&self, open: bool) {
         if self.open.swap(open, Ordering::Relaxed) == open || !self.hosting || !self.ready {
             return;

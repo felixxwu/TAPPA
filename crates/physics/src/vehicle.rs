@@ -1,5 +1,4 @@
 //! Port of Godot's `VehicleBody3D` suspension (ray casts, springs, dampers, impulses) onto the Jolt shim; R3 result: the sync reads nothing from last tick except each wheel's old suspension length, so a restore re-runs it once.
-//! The friction and wheel-rotation half is a no-op for this game (friction slip, brake and engine force are all 0; the drivetrain applies the tyre forces) and is not ported.
 
 use crate::world::GodotWorld;
 use gdcompat::{Basis, Transform3D, Vec3};
@@ -17,26 +16,21 @@ pub struct WheelParams {
     pub damping_compression: f32,
     pub damping_relaxation: f32,
     pub max_force: f32,
-    /// Compression, as a share of rest length, where the bump stop starts, and how many spring rates it adds at full compression (0 = none).
     pub bump_start: f32,
     pub bump_rate: f32,
     pub roll_influence: f32,
     pub steers: bool,
     pub traction: bool,
-    /// This axle's suspension geometry (all 0 = neutral) and which side the wheel is on (+1 right, -1 left).
     pub geometry: engine_sim::geometry::AxleGeometry,
     pub side: f32,
-    /// How far the spring is compressed with the car standing still (`g / (4 × spring rate)`): authored geometry holds at this ride height.
     pub ride_compression: f32,
 }
 
 impl WheelParams {
-    /// Suspension travel from ride height in metres, positive = bumped: what the geometry curves are a function of.
     pub fn travel_from_ride(&self, suspension_length: f32) -> f64 {
         (self.rest_length - suspension_length - self.ride_compression) as f64
     }
 
-    /// The progressive extra push near the end of travel, growing with the square of how far into the stop it is.
     fn bump_force(&self, compression: f32) -> f32 {
         let start = self.rest_length * self.bump_start;
         let zone = (self.rest_length - start).max(0.001);
@@ -47,7 +41,6 @@ impl WheelParams {
 
 #[derive(Clone, Debug, Default)]
 pub struct WheelState {
-    /// Share of the damper's strength lost to crashes.
     pub damper_wear: f32,
     pub in_contact: bool,
     pub contact_point: Vec3,
@@ -132,7 +125,6 @@ impl Vehicle {
         self.wheels.iter().filter(|w| w.in_contact).count()
     }
 
-    /// `VehicleBody3D::_body_state_changed` after the rigid-body sync: caches the body's state, ray-casts every wheel and pushes the suspension impulses into the body.
     pub fn sync(&mut self, gw: &mut GodotWorld) {
         let s = gw.world.body_state(self.id);
         let chassis = Transform3D::new(basis_from_quat([s[3], s[4], s[5], s[6]]), v3([s[0], s[1], s[2]]));

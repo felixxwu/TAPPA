@@ -2,7 +2,6 @@
 
 use crate::frame::{COLOR, DEPTH};
 
-/// World position then RGBA.
 pub type DebugVertex = [f32; 7];
 
 const CAPACITY: usize = 32 * 1024;
@@ -69,7 +68,6 @@ impl DebugPass {
         self.lines = all.len() as u32 - self.triangles;
     }
 
-    /// The H overlay's arrows and shapes; its lines have no triangles.
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
         let draws = (self.triangles > 0) as u32 + (self.lines > 0) as u32;
         crate::stats::add(rows, "debug shapes", (0, 0), draws as u64, self.triangles as u64 / 3, draws);

@@ -476,7 +476,6 @@ pub fn boost_fraction(turbo_omega: f64, omega_ref: f64) -> f64 {
     (r * r).clamp(0.0, 1.0)
 }
 
-/// The share of peak torque the engine makes at `at_rpm`: rising to 1 at `peak_rpm`, falling to 0.7 at the redline, none past it.
 pub fn torque_fraction(at_rpm: f64, peak_rpm: f64, redline_rpm: f64) -> f64 {
     if at_rpm >= redline_rpm {
         return 0.0;
@@ -487,7 +486,6 @@ pub fn torque_fraction(at_rpm: f64, peak_rpm: f64, redline_rpm: f64) -> f64 {
     lerpf(1.0, 0.7, (at_rpm - peak_rpm) / (redline_rpm - peak_rpm))
 }
 
-/// Peak power as a share of peak torque × redline: where torque × rpm is greatest on the curve above.
 pub fn peak_power_share(peak_rpm: f64, redline_rpm: f64) -> f64 {
     const STEPS: usize = 200;
     if redline_rpm <= 0.0 {

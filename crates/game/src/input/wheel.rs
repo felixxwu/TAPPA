@@ -1,16 +1,10 @@
-//! A racing wheel as a driving input: raw axis readings (the code `gilrs` gives each axis) become steering and pedal strengths
-//! through a calibration the player's set-up wizard (`viewer --setup-wheel`) writes to `wheel.json`.
-//!
-//! Steering is a position in -1..=1 (negative left); pedals are 0..=1. While a calibrated wheel is the active device the game
-//! steers directly (`Car::direct_steering`): the wheel angle is the road-wheel angle.
+//! A racing wheel as a driving input: raw axis readings become steering and pedal strengths.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// The storage key the calibration is kept under.
 pub const WHEEL_FILE: &str = "wheel.json";
 
-/// A pedal: the raw reading with the foot off and with it flat down (either may be the larger).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PedalCal {
     pub code: String,
@@ -25,7 +19,6 @@ impl PedalCal {
     }
 }
 
-/// The wheel: raw readings at the centre and at each full lock.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SteerCal {
     pub code: String,
@@ -35,7 +28,6 @@ pub struct SteerCal {
 }
 
 impl SteerCal {
-    /// -1 (full left) to +1 (full right) before deadzone and curve.
     pub fn position(&self, raw: f32) -> f32 {
         let (end, sign) = if (raw - self.centre) * (self.right - self.centre) >= 0.0 { (self.right, 1.0) } else { (self.left, -1.0) };
         let span = (end - self.centre).abs();
@@ -49,11 +41,8 @@ pub struct WheelConfig {
     pub steer: Option<SteerCal>,
     pub throttle: Option<PedalCal>,
     pub brake: Option<PedalCal>,
-    /// Share of the wheel's travel that gives full lock: 1 is the whole range, 0.5 reaches full lock at half the turn.
     pub lock_share: f32,
-    /// Steering within this much of the centre reads as straight.
     pub deadzone: f32,
-    /// Exponent applied to the steering position: 1 is linear, above 1 softens the middle.
     pub linearity: f32,
 }
 
@@ -73,7 +62,6 @@ impl WheelConfig {
     }
 }
 
-/// Live readings run through a `WheelConfig`.
 #[derive(Default)]
 pub struct Wheel {
     pub config: WheelConfig,
@@ -89,12 +77,10 @@ impl Wheel {
         self.raw.insert(code.to_string(), value);
     }
 
-    /// Whether the wheel has reported since it was calibrated, so a configured but unplugged wheel leaves keyboard and pad in charge.
     pub fn active(&self) -> bool {
         self.config.steer.as_ref().is_some_and(|s| self.raw.contains_key(&s.code))
     }
 
-    /// -1 (left) to +1 (right).
     pub fn steer(&self) -> f32 {
         let Some(s) = &self.config.steer else { return 0.0 };
         let Some(&raw) = self.raw.get(&s.code) else { return 0.0 };
@@ -120,7 +106,6 @@ impl Wheel {
     }
 }
 
-/// The set-up steps, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Rest,
@@ -144,7 +129,6 @@ impl Step {
     }
 }
 
-/// Learns a `WheelConfig` from what the player does at each step: the axis that moved furthest from its resting value is the one meant.
 pub struct Wizard {
     step: Step,
     latest: HashMap<String, f32>,
@@ -176,7 +160,6 @@ impl Wizard {
         &self.config
     }
 
-    /// The axis (not in `skip`) now furthest from its resting value, with that rest value and the current one.
     fn moved(&self, skip: &[&str]) -> Option<(String, f32, f32)> {
         self.latest
             .iter()
@@ -186,7 +169,6 @@ impl Wizard {
             .filter(|(_, r, now)| (now - r).abs() >= 0.2)
     }
 
-    /// Takes what the player did in the current step and moves on; `Err` says what to ask again.
     pub fn advance(&mut self) -> Result<Step, String> {
         match self.step {
             Step::Rest => {
@@ -335,7 +317,6 @@ mod tests {
         assert!(WheelConfig::from_json("{}").is_some(), "missing fields take their defaults");
     }
 
-    /// Drives the wizard like a player would: every step, the named axes move and the rest sit still.
     fn run_wizard(moves: &[(Step, &[(&str, f32)])]) -> Wizard {
         let mut z = Wizard::new();
         for (c, v) in [("s", 0.0), ("t", 1.0), ("b", -1.0), ("noise", 0.3)] {

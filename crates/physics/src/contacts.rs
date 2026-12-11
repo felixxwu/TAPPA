@@ -2,7 +2,6 @@
 use crate::world::GodotWorld;
 use serde_json::{json, Value};
 
-/// Each manifold point as `{collider, shape, local_pos, normal, impulse}`, like Godot's `get_contact_*`. The normal points from the other body toward `id`; the impulse is Jolt's `EstimateCollisionResponse` for that point, as Godot's contact listener stores it.
 pub fn last_contacts(gw: &GodotWorld, id: u32) -> Value {
     let list: Vec<Value> = gw
         .world

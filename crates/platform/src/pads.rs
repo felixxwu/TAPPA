@@ -1,21 +1,16 @@
-//! A console look at what the operating system says each controller is: its name, ids, whether `gilrs` can send it force feedback,
-//! and every raw axis and button it reports, with the lowest and highest value each axis has shown. Written for racing wheels, whose
-//! layout the game does not know yet: run `viewer --pads`, turn the wheel and press the pedals, and the output says which code is which.
+//! A console look at each connected controller: its name, ids, force-feedback support, and every raw axis and button it reports.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-/// What one controller reports about itself.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PadInfo {
     pub id: usize,
     pub name: String,
-    /// The name the operating system gives the device (often the vendor's string).
     pub os_name: String,
     pub vendor: Option<u16>,
     pub product: Option<u16>,
     pub uuid: String,
-    /// How `gilrs` maps the device: "sdl mapping", "driver layout" or "none (raw codes only)".
     pub mapping: &'static str,
     pub force_feedback: bool,
     pub power: String,
@@ -34,12 +29,10 @@ pub fn describe(p: &PadInfo) -> String {
     s
 }
 
-/// Lowest and highest value each (pad, axis code) has shown, so the real travel of a wheel or pedal can be read off.
 #[derive(Default)]
 pub struct AxisRanges(BTreeMap<(usize, String), (f32, f32)>);
 
 impl AxisRanges {
-    /// Records `value`; returns the new `(min, max)` when this widened the range (or was the first reading).
     pub fn note(&mut self, pad: usize, code: &str, value: f32) -> Option<(f32, f32)> {
         match self.0.get_mut(&(pad, code.to_string())) {
             None => {
@@ -98,7 +91,6 @@ mod native {
         }
     }
 
-    /// Prints the connected controllers, then every raw event until `seconds` pass (or forever with `None`; stop with Ctrl+C).
     pub fn monitor(seconds: Option<f32>) -> Result<(), String> {
         let mut gilrs = Gilrs::new().map_err(|e| format!("could not start the controller backend: {e}"))?;
         let found: Vec<PadInfo> = gilrs.gamepads().map(|(id, g)| info_of(usize::from(id), &g)).collect();
@@ -122,7 +114,6 @@ mod native {
                     let code = code.to_string();
                     let widened = ranges.note(pad, &code, v);
                     let shown = last_shown.get(&(pad, code.clone())).copied();
-                    // A steady axis that only jitters is not worth a line each time.
                     if widened.is_some() || shown.is_none_or(|s| (s - v).abs() >= 0.05) {
                         last_shown.insert((pad, code.clone()), v);
                         println!("{}", format_axis(pad, &format!("{axis:?}"), &code, v, widened));

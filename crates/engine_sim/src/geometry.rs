@@ -1,20 +1,8 @@
 //! Suspension geometry: where a wheel points and sits for a given suspension travel and rack angle.
-//!
-//! One pure function, [`wheel_frame`], is used by BOTH the physics (the tyre's heading) and the renderer (the drawn wheel pose),
-//! so what is drawn can never disagree with what the tyre does. Every number defaults to 0; an all-zero [`AxleGeometry`]
-//! is *neutral* and gives back exactly the rack angle with no camber and no hub offset, so a car without authored geometry
-//! drives and draws as it did before this module existed.
-//!
-//! Conventions (the car's own frame, as Godot/the renderer use it): +X right, +Y up, -Z forward. `side` is +1 for a right
-//! wheel and -1 for a left one. A positive rack angle turns the nose to the left (rotation about +Y). Toe is positive when
-//! toed *in*; camber is positive when the top of the tyre leans *out*; caster is positive when the steering axis leans back
-//! at the top; kingpin is positive when it leans in at the top; scrub radius is positive when the axis meets the ground
-//! inboard of the tyre centre. Compression `x` is `rest_length - suspension_length` in metres (positive = bumped).
 
 use gdcompat::Vec3;
 use serde_json::Value;
 
-/// The per-car config keys read for each axle, as `<name>_front` / `<name>_rear` (all optional, all 0 when absent).
 pub const AXLE_KEYS: [&str; 12] = [
     "caster_deg",
     "kingpin_deg",
@@ -30,7 +18,6 @@ pub const AXLE_KEYS: [&str; 12] = [
     "caster_gain_deg_per_m2",
 ];
 
-/// One axle's authored geometry. Angles in degrees as authored; the curves are `a·x + b·x²` of compression `x` in metres.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AxleGeometry {
     pub caster_deg: f64,
@@ -44,14 +31,10 @@ pub struct AxleGeometry {
     pub caster_gain_deg: [f64; 2],
 }
 
-/// Tyre-side numbers that read the camber (global, not per axle).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CamberTyre {
-    /// Grip lost per radian² of camber off the ground.
     pub grip_loss: f64,
-    /// Sideways slip added per radian of camber (towards the lean), as a share of the normalised lateral slip.
     pub thrust: f64,
-    /// How far behind the mechanical trail the tyre's own pull sits at zero slip, in metres.
     pub pneumatic_trail_m: f64,
 }
 
@@ -66,25 +49,17 @@ impl CamberTyre {
     }
 }
 
-/// Where one wheel is, relative to its rest pose, and which way it points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WheelFrame {
-    /// The heading of the wheel about the car's up axis (rack angle, toe and bump steer together), radians, positive left.
     pub yaw: f32,
-    /// Lean of the tyre relative to the car, radians, positive = top out.
     pub camber: f32,
-    /// How far the hub moves from its rest mount because the wheel pivots about an axis that is not through its centre (car space).
     pub hub_offset: Vec3,
-    /// Where the steering axis meets the ground, relative to the tyre's contact patch, in the car's frame (x right, z back).
     pub axis_ground: Vec3,
-    /// The steering axis direction (unit, pointing up the axis) in the car's frame.
     pub axis_dir: Vec3,
-    /// Mechanical trail at this travel, metres (positive: the axis meets the ground ahead of the patch).
     pub trail_m: f32,
 }
 
 impl AxleGeometry {
-    /// The geometry of one axle read from the merged config (`<key>_front` or `<key>_rear`); missing keys are 0.
     pub fn from_json(config: &Value, front: bool) -> Self {
         let suffix = if front { "front" } else { "rear" };
         let f = |k: &str| config[format!("{k}_{suffix}").as_str()].as_f64().unwrap_or(0.0);
@@ -101,7 +76,6 @@ impl AxleGeometry {
         }
     }
 
-    /// Sets one authored number by its config key name (without the axle suffix); false when the name is unknown. Lets a test rig or lab try values.
     pub fn set(&mut self, key: &str, v: f64) -> bool {
         match key {
             "caster_deg" => self.caster_deg = v,
@@ -121,7 +95,6 @@ impl AxleGeometry {
         true
     }
 
-    /// True when every number is 0: the frame is then exactly the rack angle, so nothing changes against the old behaviour.
     pub fn is_neutral(&self) -> bool {
         *self == AxleGeometry::default()
     }
@@ -131,31 +104,23 @@ fn curve(c: [f64; 2], x: f64) -> f64 {
     c[0] * x + c[1] * x * x
 }
 
-/// The wheel's frame for suspension compression `x` (metres, positive = bumped) and rack angle `rack` (radians, positive left).
-/// `side` is +1 right, -1 left; `wheel_radius` turns a caster change into a trail change; `steered` is whether this wheel turns with the rack.
 pub fn wheel_frame(g: &AxleGeometry, side: f32, compression: f64, rack: f32, wheel_radius: f64, steered: bool) -> WheelFrame {
     if g.is_neutral() {
         return WheelFrame { yaw: rack, axis_dir: Vec3::new(0.0, 1.0, 0.0), ..WheelFrame::default() };
     }
     let s = side as f64;
     let rad = |deg: f64| deg.to_radians();
-    // Toe in turns a right wheel's nose left (positive yaw) and a left wheel's nose right; bump steer adds to it.
     let toe = rad(g.static_toe_deg + curve(g.bump_steer_deg, compression));
     let yaw = rack as f64 + s * toe;
     let caster = rad(g.caster_deg + curve(g.caster_gain_deg, compression));
     let kingpin = rad(g.kingpin_deg);
-    // Positive caster: the outside wheel of a left turn (right wheel) leans in; the inside wheel leans out.
     let steer_camber = if steered { -s * rack as f64 * libm::sin(caster) } else { 0.0 };
     let camber = rad(g.static_camber_deg + curve(g.camber_gain_deg, compression)) + steer_camber;
-    // The axis leans back by caster and in by kingpin at the top.
     let (sc, ck) = (libm::sin(caster), libm::cos(caster));
     let (sk, ckp) = (libm::sin(kingpin), libm::cos(kingpin));
     let axis_dir = Vec3::new((-s * sk * ck) as f32, (ck * ckp) as f32, (sc * ckp) as f32).normalized();
-    // Mechanical trail grows with the caster change: the axis foot slides forward by radius·(tan c − tan c0).
     let c0 = rad(g.caster_deg);
     let trail = g.mech_trail_m + wheel_radius * (libm::tan(caster) - libm::tan(c0));
-    // The axis meets the ground `scrub` inboard and `trail` ahead of the patch. The hub, relative to that point, swings
-    // round it by the rack angle.
     let rel = Vec3::new((s * g.scrub_radius_m) as f32, 0.0, trail as f32);
     let hub_offset = if steered && rack != 0.0 {
         let (sn, cs) = (libm::sinf(rack), libm::cosf(rack));
@@ -173,14 +138,9 @@ pub fn wheel_frame(g: &AxleGeometry, side: f32, compression: f64, rack: f32, whe
     }
 }
 
-/// The most a tyre is ever treated as leaning off the ground, radians (about 34 degrees). A tyre on its side wall or a car on its roof
-/// is no longer a cambered tyre, and an unbounded angle would let `tire_camber_grip_loss` take all of its grip.
 pub const MAX_LEAN: f32 = 0.6;
 
-/// The lean of a tyre off the ground, radians, positive = top out: its lean on the car, minus how far the ground tilts under the car.
-/// `normal_local` is the contact normal in the car's frame. Always within `±MAX_LEAN`, and finite for a car upside down.
 pub fn ground_camber(camber_on_car: f32, side: f32, normal_local: Vec3) -> f32 {
-    // The tilt is measured against the car's up axis whichever way up it is, so a roof-down car reads as a steep tilt, not as ±180 degrees.
     let tilt = libm::atan2f(normal_local.x, normal_local.y.abs());
     (camber_on_car - side * tilt).clamp(-MAX_LEAN, MAX_LEAN)
 }

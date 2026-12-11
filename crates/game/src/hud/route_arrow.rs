@@ -11,7 +11,6 @@ fn dist2(a: V, b: V) -> f32 {
     (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)
 }
 
-/// Index of the route point nearest `p` (the first on ties).
 pub fn nearest_point(pts: &[V], p: V) -> Option<usize> {
     let mut best: Option<usize> = None;
     for (i, &q) in pts.iter().enumerate() {
@@ -22,7 +21,6 @@ pub fn nearest_point(pts: &[V], p: V) -> Option<usize> {
     best
 }
 
-/// The first junction after point `at` and within `reach` metres along the route.
 pub fn next_junction(pts: &[V], junction: &[bool], at: Option<usize>, reach: f32) -> Option<usize> {
     let mut d = 0.0;
     for i in at? + 1..pts.len() {
@@ -37,7 +35,6 @@ pub fn next_junction(pts: &[V], junction: &[bool], at: Option<usize>, reach: f32
     None
 }
 
-/// The route point `metres` along the route past point `i` (or the last point).
 pub fn ahead(pts: &[V], mut i: usize, metres: f32) -> usize {
     let mut d = 0.0;
     while i + 1 < pts.len() && d < metres {
@@ -47,14 +44,12 @@ pub fn ahead(pts: &[V], mut i: usize, metres: f32) -> usize {
     i
 }
 
-/// A flat arrow 4 m long pointing along +X, lying in the XY plane: three triangles' worth of corners.
 pub const ARROW_MESH: [[f32; 3]; 9] = [
     [-2.0, -0.35, 0.0], [0.5, -0.35, 0.0], [0.5, 0.35, 0.0],
     [-2.0, -0.35, 0.0], [0.5, 0.35, 0.0], [-2.0, 0.35, 0.0],
     [0.5, -1.1, 0.0], [2.0, 0.0, 0.0], [0.5, 1.1, 0.0],
 ];
 
-/// Where the arrow floats: `x` is the horizontal direction it points; it is turned about its own length to face `eye`, so it never shows edge-on. Returns the three rows of the affine that places `ARROW_MESH` (the renderer's instance format).
 pub fn rows(pos: [f32; 3], x: V, eye: [f32; 3]) -> [f32; 12] {
     let x = [x[0], 0.0, x[1]];
     let c = [eye[0] - pos[0], eye[1] - pos[1], eye[2] - pos[2]];
@@ -68,7 +63,6 @@ pub fn rows(pos: [f32; 3], x: V, eye: [f32; 3]) -> [f32; 12] {
     [0, 1, 2].map(|i| [x[i], y[i], n[i], pos[i]]).concat().try_into().unwrap()
 }
 
-/// The arrow's corners in world space (`rows` applied to `ARROW_MESH`).
 pub fn corners(pos: [f32; 3], x: V, eye: [f32; 3]) -> [[f32; 3]; 9] {
     let r = rows(pos, x, eye);
     ARROW_MESH.map(|v| [0, 1, 2].map(|i| r[i * 4] * v[0] + r[i * 4 + 1] * v[1] + r[i * 4 + 2] * v[2] + r[i * 4 + 3]))

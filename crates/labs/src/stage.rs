@@ -4,7 +4,6 @@ use bake::ground::{chains, parse_patches, parse_yards, Ground, Terrain};
 use rng::Rng;
 use wasm_bindgen::prelude::*;
 
-/// The game's own road graph, stage builder and racing line, compiled in from its sources: the `game` crate itself can't build for the browser (its physics is C++).
 #[path = "../../game/src/world_systems/roads.rs"]
 #[allow(dead_code)]
 mod roads;
@@ -18,7 +17,6 @@ mod stage;
 #[allow(dead_code)]
 mod target;
 use roads::graph;
-/// Route clearances the game's defaults use (`run_route_clear_m`, `run_route_tail_m`).
 const CLEAR_M: f32 = 14.0;
 const TAIL_M: f32 = 80.0;
 const TRIES: usize = 400;
@@ -34,7 +32,6 @@ pub struct StageLab {
 
 #[wasm_bindgen]
 impl StageLab {
-    /// `json` is a level save; its heights decide, as in the game, where a start or finish line can go.
     #[wasm_bindgen(constructor)]
     pub fn new(json: &str) -> StageLab {
         let d: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
@@ -46,7 +43,6 @@ impl StageLab {
         StageLab { ground, adj, pos, height, route: None }
     }
 
-    /// Every road sample, 3 numbers each: x, z, half-width; a NaN triple between separate roads.
     pub fn roads(&self) -> Vec<f32> {
         let r = &self.ground.roads;
         let mut out = Vec::new();
@@ -59,7 +55,6 @@ impl StageLab {
         out
     }
 
-    /// Builds a stage of about `length_m` from a random straight start drawn by `seed`; false when none is found.
     pub fn build(&mut self, seed: u32, length_m: f32) -> bool {
         let mut rng = Rng::new(seed as u64 + 1);
         let g = stage::Graph { pos: &self.pos, adj: &self.adj, height: &self.height };
@@ -70,13 +65,11 @@ impl StageLab {
         self.route.is_some()
     }
 
-    /// The stage's road centre, 3 numbers a sample: x, z, half-width.
     pub fn centre(&self) -> Vec<f32> {
         let Some(s) = &self.route else { return Vec::new() };
         s.line.iter().zip(&s.ids).flat_map(|(p, &i)| [p[0], p[1], self.ground.roads.sw[i]]).collect()
     }
 
-    /// The racing line for these settings, 2 numbers a point.
     pub fn line(&self, margin_m: f32, iters: u32, shortness: f32) -> Vec<f32> {
         self.raced(margin_m, iters, shortness).iter().flatten().copied().collect()
     }
@@ -87,12 +80,10 @@ impl StageLab {
         target::racing_line(&s.line, &s.ids.iter().map(|&i| roads.sw[i]).collect::<Vec<_>>(), target::Line { margin_m, iters: iters as usize, shortness })
     }
 
-    /// How far along the route either side a line point's corridor reaches.
     pub fn corridor_m() -> f32 {
         target::CORRIDOR_M
     }
 
-    /// The racing line's sharpest turn between neighbouring points in degrees, and its least room to the stage road's edge in metres.
     pub fn line_checks(&self, margin_m: f32, iters: u32, shortness: f32) -> Vec<f32> {
         let Some(s) = &self.route else { return Vec::new() };
         let mut pts = self.raced(margin_m, iters, shortness);
@@ -121,7 +112,6 @@ impl StageLab {
         vec![sharpest, room]
     }
 
-    /// Seconds a generic car takes along the road centre and along the racing line, both on flat ground.
     pub fn times(&self, margin_m: f32, iters: u32, shortness: f32) -> Vec<f64> {
         let Some(s) = &self.route else { return Vec::new() };
         let car = target::Car { mass_kg: 1200.0, power_w: 100_000.0, drag: 0.4, grip: 0.9, driven: 0.5, top_mps: 55.0, roll: 0.0, downforce: 0.0, load_sens: 0.0, brake_n: f64::INFINITY, brake_grip: 1.0, pull: Vec::new(), shift_s: 0.0 };

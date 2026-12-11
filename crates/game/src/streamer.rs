@@ -6,7 +6,6 @@ use std::sync::Arc;
 use terrain::planner::{Change, Coord, JobId, PlanSettings, Planner, Rush};
 use terrain::{Chunk, Job, Level, Terrain, TileCollision};
 
-/// One ground build, `Send`, so the app can run it on a worker and hand the result to `Streamer::finish` at a tick boundary.
 pub struct Work {
     pub id: JobId,
     job: Job,
@@ -24,12 +23,10 @@ pub struct Streamer {
     pub terrain: Arc<Terrain>,
     pub chunks: HashMap<(u8, Coord), Chunk>,
     pub bodies: HashMap<Coord, TileCollision>,
-    /// Per mid/far chunk, a bit per near tile that has a detailed mesh over it (bit = z * tiles_per_chunk + x).
     pub holes: BTreeMap<Coord, i64>,
     pub horizon_cut: BTreeMap<Coord, Vec<u8>>,
     pub edge_wall: StaticBody,
     inflight: HashSet<JobId>,
-    /// Builds handed out before the snow changed: built again here when they come back.
     stale: HashSet<JobId>,
 }
 
@@ -39,7 +36,6 @@ impl Streamer {
         Streamer { planner: Planner::new(settings), terrain, chunks: HashMap::new(), bodies: HashMap::new(), holes: BTreeMap::new(), horizon_cut: BTreeMap::new(), edge_wall, inflight: HashSet::new(), stale: HashSet::new() }
     }
 
-    /// Replans when the focus changed chunk or the timer ran out, then returns up to `max` queued jobs not yet handed out (the head of the queue first).
     pub fn tick(&mut self, here: [f64; 2], vel: [f64; 2], dt: f64, now_us: i64, max: usize) -> Vec<Work> {
         self.planner.plan_timer -= dt;
         if self.planner.needs_plan(here) {
@@ -64,7 +60,6 @@ impl Streamer {
         Work { id, job: self.terrain.job(j.level, j.coord), mask }
     }
 
-    /// Takes a finished build at a tick boundary: attaches the mesh, builds collision, recuts holes.
     pub fn finish(&mut self, id: JobId, built: Chunk) {
         self.inflight.remove(&id);
         let built = if self.stale.remove(&id) && self.planner.jobs.contains_key(&id) { self.work(id).run(&self.terrain).1 } else { built };
@@ -78,12 +73,10 @@ impl Streamer {
         self.apply_changes();
     }
 
-    /// A job whose build can be skipped: it was dropped while in flight.
     pub fn is_live(&self, id: JobId) -> bool {
         self.planner.jobs.get(&id).is_some_and(|j| !j.cancelled && !j.done)
     }
 
-    /// Builds the collision under the car at once if it has none (the safety net under a fast car or a teleport).
     pub fn guard_collision(&mut self, here: [f64; 2], vel: [f64; 2]) {
         for (t, rush) in self.planner.guard_collision(here, vel) {
             match rush {
@@ -99,8 +92,6 @@ impl Streamer {
         }
     }
 
-    /// The ground's look changed (the snow came or went): every mesh already built is built again, here, and builds still
-    /// out on workers are built again when they come back. Collision and the plan are untouched.
     pub fn rebuild_meshes(&mut self) {
         self.stale.extend(self.inflight.iter().copied());
         let keys: Vec<(u8, Coord)> = self.chunks.keys().copied().collect();
@@ -112,7 +103,6 @@ impl Streamer {
         }
     }
 
-    /// Replay mode: plan from here and build everything on this thread before returning.
     pub fn settle(&mut self, here: [f64; 2], vel: [f64; 2], now_us: i64) {
         self.planner.plan(here, vel, now_us);
         self.apply_changes();
@@ -165,7 +155,6 @@ mod tests {
     use super::*;
     use assets::bake::LevelBake;
 
-    /// A tiny flat-ish level with one road across it.
     fn terrain() -> Arc<Terrain> {
         let n = 11usize;
         let mut raw = LevelBake { size: 100.0, step: 10.0, n: n as i64, height_base: 5.0, frame_n: 51, ..Default::default() };

@@ -10,14 +10,11 @@ use crate::input::{self, DeviceEvent, Gamepads};
 use crate::lifecycle::{self, Lifecycle};
 
 pub trait App {
-    /// The window exists (again, on Android/iOS after a resume); build or rebuild the surface from it.
     fn window_ready(&mut self, window: Arc<Window>);
     fn input(&mut self, ev: DeviceEvent);
     fn lifecycle(&mut self, ev: Lifecycle);
     fn resized(&mut self, width: u32, height: u32);
-    /// Called once per display frame; return false to quit.
     fn frame(&mut self) -> bool;
-    /// Whether frames should go on while a web tab is hidden, where the browser stops drawing (a multiplayer host must keep relaying).
     fn runs_hidden(&self) -> bool {
         false
     }
@@ -27,11 +24,9 @@ pub struct WindowConfig {
     pub title: String,
     pub width: u32,
     pub height: u32,
-    /// Open borderless fullscreen on the current monitor (desktop only; web and mobile ignore it).
     pub fullscreen: bool,
 }
 
-/// Android's event loop needs the `AndroidApp` that `android_main` receives; it is stored here before `run`.
 #[cfg(target_os = "android")]
 static ANDROID_APP: std::sync::OnceLock<winit::platform::android::activity::AndroidApp> = std::sync::OnceLock::new();
 
@@ -42,7 +37,6 @@ pub fn set_android_app(app: winit::platform::android::activity::AndroidApp) {
 
 struct Runner<A: App> {
     app: A,
-    /// False between the OS taking the surface away (`suspended`) and handing it back; no frames are drawn meanwhile.
     active: bool,
     cfg: WindowConfig,
     window: Option<Arc<Window>>,
@@ -66,7 +60,6 @@ impl<A: App> ApplicationHandler for Runner<A> {
             let attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(self.cfg.width, self.cfg.height));
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             let attrs = attrs.with_fullscreen(self.cfg.fullscreen.then_some(winit::window::Fullscreen::Borderless(None)));
-            // On web the page's `<canvas id="view">` is the window and its CSS sets the size.
             #[cfg(target_arch = "wasm32")]
             let attrs = {
                 use wasm_bindgen::JsCast;
@@ -136,7 +129,6 @@ impl<A: App> ApplicationHandler for Runner<A> {
     }
 }
 
-/// Blocks until the window closes (natively); on web it hands control to the browser and returns at once.
 pub fn run<A: App + 'static>(app: A, cfg: WindowConfig) -> Result<(), String> {
     #[cfg(target_os = "android")]
     let el = {
@@ -146,7 +138,6 @@ pub fn run<A: App + 'static>(app: A, cfg: WindowConfig) -> Result<(), String> {
     };
     #[cfg(not(target_os = "android"))]
     let el = EventLoop::new().map_err(|e| e.to_string())?;
-    // Frames are driven by each redraw requesting the next; on web, Poll would also spin the main thread between frames.
     el.set_control_flow(if cfg!(target_arch = "wasm32") { ControlFlow::Wait } else { ControlFlow::Poll });
     let runner = Runner { app, cfg, window: None, active: false, pads: Gamepads::new(), buf: Vec::new() };
     #[cfg(target_arch = "wasm32")]
@@ -163,8 +154,6 @@ pub fn run<A: App + 'static>(app: A, cfg: WindowConfig) -> Result<(), String> {
     }
 }
 
-/// A hidden tab gets no animation frames and its timers slow to once a second, but a worker's timer keeps going: its
-/// messages wake the loop for a frame whenever the page is hidden.
 #[cfg(target_arch = "wasm32")]
 fn hidden_ticker(proxy: winit::event_loop::EventLoopProxy<()>) {
     use wasm_bindgen::closure::Closure;
@@ -180,7 +169,6 @@ fn hidden_ticker(proxy: winit::event_loop::EventLoopProxy<()>) {
     tick.forget();
 }
 
-/// The part of the window (x, y, w, h in pixels) that notches, rounded corners and system bars leave usable; all zeros means no limit is known.
 pub fn safe_area(window: &Window) -> [i32; 4] {
     #[cfg(target_os = "android")]
     if let Some(app) = ANDROID_APP.get() {
@@ -220,7 +208,6 @@ fn ios_safe_area(window: &Window) -> Option<[i32; 4]> {
     Some([l, t, size.width as i32 - l - (i.right * s).round() as i32, size.height as i32 - t - (i.bottom * s).round() as i32])
 }
 
-/// Shows or hides the phone's on-screen keyboard (Android only; elsewhere keys come from hardware).
 pub fn set_soft_keyboard(on: bool) {
     #[cfg(target_os = "android")]
     if let Some(app) = ANDROID_APP.get() {

@@ -4,7 +4,6 @@ use crate::viewer::World;
 use game::Game;
 use render::Gpu;
 
-/// Draws `game` (nothing with none, as while loading), lets `ui` draw over it (on the window surface when there is one, else on the frame at logical size), and with a canvas shows it; returns the ms spent recording the scene draw and the ms spent waiting for a free screen image.
 pub fn frame(
     gpu: &Gpu,
     world: &mut World,

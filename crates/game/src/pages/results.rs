@@ -1,34 +1,27 @@
-//! The stage-cleared screen's picture: the pay counts in line by line over the run menu, then bursts into coins; then the XP
-//! bar fills by as much, with a burst at each level gained. The page itself only has Continue.
+//! The stage-cleared screen's picture: the pay counting in, the coin burst, then the XP bar.
 
 use crate::world_systems::run::levels::Curve;
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
 
-/// What the screen shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Results {
     pub title: String,
     pub time: String,
-    /// Each source of pay and what it earned.
     pub lines: Vec<(&'static str, i64)>,
-    /// The purse with this stage's pay already in it.
     pub purse: i64,
     pub xp: Option<XpGain>,
 }
 
-/// The XP the stage gave: the bar fills from `from` by `gained` along `curve`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct XpGain {
     pub from: i64,
     pub gained: i64,
     pub curve: Curve,
-    /// The names of the opponents the new levels open, empty when none.
     pub opens: String,
 }
 
 impl XpGain {
-    /// How far through the fill (0 to 1) each level is reached, in order.
     pub fn level_ups(&self) -> Vec<f32> {
         let start = self.curve.progress(self.from);
         let mut out = vec![];
@@ -57,16 +50,13 @@ const TOTAL_COUNT_S: f32 = 0.9;
 const BURST_S: f32 = 1.1;
 const COINS: usize = 60;
 const WIDTH: f32 = 520.0;
-/// The XP bar: when it starts after the money lands, how long it takes to fill, and its height.
 const XP_DELAY_S: f32 = 0.35;
 const XP_FILL_S: f32 = 1.6;
 const BAR_H: f32 = 18.0;
-/// A level-up: its rays' life, how many, and the "Level up" text's pop.
 const RAYS_S: f32 = 0.9;
 const RAYS: usize = 24;
 const POP_S: f32 = 0.35;
 
-/// 0 before `start`, easing out to 1 `length` seconds later.
 fn ease(t: f32, start: f32, length: f32) -> f32 {
     let x = ((t - start) / length).clamp(0.0, 1.0);
     1.0 - (1.0 - x).powi(3)
@@ -76,12 +66,10 @@ fn fade(c: Color, a: f32) -> Color {
     [c[0], c[1], c[2], c[3] * a]
 }
 
-/// The fill's progress at `x` (0 to 1) of its time: eased out, as the pay counts.
 fn fill_ease(x: f32) -> f32 {
     1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3)
 }
 
-/// The time fraction at which `fill_ease` reaches `k`.
 fn fill_time(k: f32) -> f32 {
     1.0 - (1.0 - k.clamp(0.0, 1.0)).cbrt()
 }
@@ -90,14 +78,12 @@ fn counted(v: i64, k: f32) -> String {
     ui::number::money((v as f64 * k as f64).round() as i64)
 }
 
-/// Paints the screen `t` seconds after it opened, centred in `area`'s upper part.
 pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
     let mid = (area.x + area.w * 0.5).round();
     let left = (mid - WIDTH * 0.5).round();
     let mut y = (area.y + area.h * 0.03).round();
     let centred = |out: &mut DrawList, s: &str, y: f32, mult: u32, c: Color| out.shadowed_text(font, s, (mid - font.width(s, mult) * 0.5).round(), y.round(), mult, c);
     let (line_h, big_h) = (font.height(theme::BODY) + 12.0, font.height(theme::TITLE));
-    // The pay lines sit two to a row, to leave room for the button on short screens.
     let half = ((WIDTH - 8.0) * 0.5).round();
     let k = ease(t, 0.0, 0.3);
     centred(out, &r.title, y - (1.0 - k) * 30.0, theme::TITLE, fade(theme::GOLD, k));
@@ -127,7 +113,6 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     let age = t - done;
     if r.total() > 0 && (0.0..BURST_S).contains(&age) {
         for i in 0..COINS {
-            // Scattered but repeatable: a different multiple of an irrational step for each quality.
             let spread = |m: f32| (i as f32 * m).fract();
             let (angle, speed) = (spread(0.618) * std::f32::consts::TAU, 120.0 + spread(0.414) * 320.0);
             let x = mid + angle.cos() * speed * age * 1.4;
@@ -138,7 +123,6 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
         }
     }
     if k > 0.0 {
-        // A short bounce as the count lands.
         let hop = if t > done && t < done + 0.3 { ((t - done) / 0.3 * std::f32::consts::PI).sin() * 12.0 } else { 0.0 };
         centred(out, &format!("+{}", counted(r.total(), ease(t, total_at, TOTAL_COUNT_S))), y - hop, theme::TITLE, fade(theme::MONEY, k));
     }
@@ -151,7 +135,6 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     }
 }
 
-/// The level panel `t` seconds after it starts: the level, the bar filling with the stage's XP, and a burst at each level gained.
 fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut DrawList) {
     let k = ease(t, 0.0, 0.25);
     if k <= 0.0 {
@@ -168,7 +151,6 @@ fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut Dra
     let shown = xp.from + (xp.gained as f64 * fill as f64).round() as i64;
     let p = xp.curve.progress(shown);
     let ups = xp.level_ups();
-    // Seconds since the latest level reached so far.
     let since = ups.iter().map(|&u| t - 0.2 - fill_time(u) * XP_FILL_S).filter(|&s| s >= 0.0).fold(None, |a: Option<f32>, s| Some(a.map_or(s, |a| a.min(s))));
     let pop = since.map_or(0.0, |s| if s < POP_S { (s / POP_S * std::f32::consts::PI).sin() * 6.0 } else { 0.0 });
     let level = format!("Level {}", p.level);
@@ -180,7 +162,6 @@ fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut Dra
     let flash = since.map_or(0.0, |s| (1.0 - s / RAYS_S).max(0.0));
     let colour = [theme::GREEN[0] + (theme::GOLD[0] - theme::GREEN[0]) * flash, theme::GREEN[1] + (theme::GOLD[1] - theme::GREEN[1]) * flash, theme::GREEN[2] + (theme::GOLD[2] - theme::GREEN[2]) * flash, 1.0];
     out.solid(Rect::new(bar.x, bar.y, (bar.w * p.fraction()).round(), bar.h), fade(colour, k));
-    // A light band along the top edge, so the bar reads as a lit tube.
     out.solid(Rect::new(bar.x, bar.y, (bar.w * p.fraction()).round(), 4.0), fade([1.0, 1.0, 1.0, 0.25], k));
     let need = format!("{} / {} XP", ui::number::grouped(p.into as i64), ui::number::grouped(p.need as i64));
     let need_y = (bar.y + BAR_H + 6.0).round();
@@ -188,7 +169,6 @@ fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut Dra
     let Some(s) = since else { return };
     let gotten = ups.iter().filter(|&&u| t - 0.2 - fill_time(u) * XP_FILL_S >= 0.0).count() as i64;
     if s < RAYS_S {
-        // Rays out from the level number, fading as they go.
         let c = [left + 12.0 + font.width(&level, theme::BODY) * 0.5, y + 8.0 + body_h * 0.5];
         for i in 0..RAYS {
             let a = i as f32 / RAYS as f32 * std::f32::consts::TAU + s * 1.5;
@@ -216,7 +196,6 @@ mod tests {
     fn level_ups_fall_where_the_fill_crosses_each_level() {
         assert!(gain(0, 50).level_ups().is_empty());
         assert_eq!(gain(50, 100).level_ups(), vec![0.5]);
-        // 100 to level 2, then 200 more to level 3.
         assert_eq!(gain(0, 300).level_ups(), vec![1.0 / 3.0, 1.0]);
         assert!(gain(0, 0).level_ups().is_empty());
     }

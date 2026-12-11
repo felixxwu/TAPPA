@@ -1,30 +1,21 @@
-//! The run's roadmap, shown full screen before each stage: the stages as numbered stops on a grid three wide, starting top
-//! left and snaking down row by row, joined by a road. Cleared stops are green, the one about to be driven is gold and
-//! pulses, the rest wait dim; the last one carries the finish flag. The page itself only has the start button.
+//! The run's roadmap, shown full screen before each stage: the stages as numbered stops on a grid.
 
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
 
-/// What the roadmap shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Roadmap {
-    /// Stages in the run.
     pub stages: usize,
-    /// Stages cleared so far; the stage about to be driven is `done + 1`.
     pub done: usize,
-    /// Free retries left, for the line under the title.
     pub retries: i64,
-    /// The name of the car being raced.
     pub opponent: String,
 }
 
 pub const COLS: usize = 3;
 const STOP_R: f32 = 30.0;
 const ROAD_W: f32 = 10.0;
-/// How long the road takes to draw up to the current stop.
 const DRAW_S: f32 = 0.8;
 
-/// Grid cell (column, row) of stop `i` (0-based): row 0 runs left to right, row 1 right to left, and so on.
 pub fn cell(i: usize) -> (usize, usize) {
     let row = i / COLS;
     let along = i % COLS;
@@ -41,7 +32,6 @@ fn ease(t: f32, start: f32, length: f32) -> f32 {
     1.0 - (1.0 - x).powi(3)
 }
 
-/// Paints the roadmap `t` seconds after it opened, inside `area` above the start button.
 pub fn paint(m: &Roadmap, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawList) {
     if m.stages == 0 {
         return;
@@ -57,7 +47,6 @@ pub fn paint(m: &Roadmap, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     let sub = format!("{} cleared   {} to go   Retries {}", m.done, left, m.retries);
     centred(out, &sub, y, theme::BODY, fade(theme::INK, ease(t, 0.15, 0.25)));
     y += font.height(theme::BODY) + 24.0;
-    // The grid fills what is left above the button, square cells.
     let rows = m.stages.div_ceil(COLS);
     let bottom = area.y + area.h - 110.0;
     let step = ((bottom - y) / rows as f32).min(area.w * 0.8 / COLS as f32).min(200.0).max(STOP_R * 2.5);
@@ -66,7 +55,6 @@ pub fn paint(m: &Roadmap, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
         let (c, r) = cell(i);
         [(x0 + (c as f32 + 0.5) * step).round(), (y + (r as f32 + 0.5) * step).round()]
     };
-    // The road: each leg is straight (along a row, or down at its end); legs up to the current stop draw in.
     let drawn = ease(t, 0.3, DRAW_S) * m.done as f32;
     for i in 0..m.stages - 1 {
         let (a, b) = (at(i), at(i + 1));
@@ -106,7 +94,6 @@ pub fn paint(m: &Roadmap, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     }
 }
 
-/// A small chequered flag on a pole, its bottom-left corner at `at`.
 fn paint_flag(out: &mut DrawList, at: [f32; 2], k: f32) {
     let sq = 6.0;
     out.solid(Rect::new(at[0], at[1], 3.0, 40.0), fade(theme::INK, k));

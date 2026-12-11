@@ -9,7 +9,6 @@ use serde_json::Value;
 const MPH: f64 = 0.44704;
 const CRASH_MPH: f64 = 15.0;
 
-/// One figure before and after; `better` is `None` when it doesn't change.
 #[derive(Clone, Debug)]
 pub struct Stat {
     pub name: String,
@@ -18,7 +17,6 @@ pub struct Stat {
     pub better: Option<bool>,
 }
 
-/// Each figure's name, value, shown text and whether more of it is good.
 fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
     let Some(f) = fitting::field(&g.catalogue, &g.authored, &g.config, owned) else { return Vec::new() };
     let car = sim_fielded(&g.config, &f.cfg);

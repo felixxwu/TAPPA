@@ -30,14 +30,12 @@ fn darkened(c: [f32; 3], t: f32) -> [f32; 3] {
     c.map(|v| v * (1.0 - t))
 }
 
-/// The level's drawable features, gathered once from the bake and the level JSON.
 #[derive(Clone)]
 pub struct MapData {
     pub size_m: f32,
     cover: Vec<u8>,
     cover_grid: usize,
     palette: Vec<[f32; 3]>,
-    /// The snow weather is on: the whole map is drawn snowy.
     pub snow: bool,
     trees: Vec<[f32; 3]>,
     patches: Vec<Vec<V>>,
@@ -56,7 +54,8 @@ fn spots(json: &Value, key: &str) -> Vec<V> {
 }
 
 fn footprint_corners(b: &level::Footprint) -> [V; 4] {
-    let (c, ax, az) = (b.centre, b.axis.map(|v| v * b.half[0]), [-b.axis[1] * b.half[1], b.axis[0] * b.half[1]]);
+    let (c, d, h) = (b.centre, b.length_dir, b.half_length_width);
+    let (ax, az) = (d.map(|v| v * h[0]), [-d[1] * h[1], d[0] * h[1]]);
     [(1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (-1.0, 1.0)].map(|(u, v)| [c[0] + ax[0] * u + az[0] * v, c[1] + ax[1] * u + az[1] * v])
 }
 
@@ -65,7 +64,6 @@ fn width_of(half: f32) -> f32 {
 }
 
 impl MapData {
-    /// `cover` is `terrain::cover::decode_cover(json)`.
     pub fn new(bake: &LevelBake, json: &Value, cover: &[u8]) -> MapData {
         let size_m = bake.size as f32;
         let t = tints(&json["coverKinds"]);
@@ -146,7 +144,6 @@ impl MapData {
     }
 }
 
-/// The north-up picture, `px` square, centred on world `at` and `pic_m` metres across.
 struct Picture {
     px: usize,
     zm: f32,
@@ -236,7 +233,6 @@ impl Picture {
     }
 }
 
-/// Paints the picture for the frame (`frame.xf` = scale, origin) and returns it as `px` x `px` RGB floats; `route` is the sat-nav line (empty for none).
 pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, size_px: f32, route: &[V]) -> Vec<[f32; 3]> {
     let px = cfg.texture_px as usize;
     let zm = frame.xf[0];
@@ -306,10 +302,8 @@ pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, siz
     p.pix
 }
 
-/// The whole level north-up as `px` x `px` RGBA bytes, covering `size_m × IMAGE_MARGIN` centred on the origin (free roam's teleport map).
 pub fn paint_level(data: &MapData, px: usize) -> Vec<u8> {
     let extent = data.size_m * crate::pages::teleport::IMAGE_MARGIN;
-    // `view_m` set so that line widths come out one texel thick.
     let cfg = MinimapCfg { texture_px: px as i32, view_m: extent / 0.7, ..MinimapCfg::default() };
     let frame = Frame { redraw: true, car_uv: [0.5; 2], pic_m: extent, turn: 0.0, car_depth: 0.0, xf: [px as f32 / extent, 0.0, 0.0] };
     let pic = paint_picture(data, &cfg, &frame, [0.0, 0.0], px as f32, &[]);
@@ -317,11 +311,8 @@ pub fn paint_level(data: &MapData, px: usize) -> Vec<u8> {
 }
 
 const GHOST: [u8; 4] = [90, 200, 255, 255];
-/// How far from the middle, in image widths, an off-map ghost is held.
 const GHOST_RIM: f32 = 0.45;
 
-/// The round heading-up image, `d` pixels square (RGBA bytes): the picture scrolled, turned and tilted, cut to a circle with its black rim and the car's arrow, pointing `arrow` on the image (up is [0, -1]).
-/// `ghost` is the pace ghost's arrow: metres from the car on the ground, and the way it points on the image.
 pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize, arrow: V, ghost: Option<(V, V)>) -> Vec<u8> {
     let px = cfg.texture_px as usize;
     let near = cfg.tilt;
@@ -370,7 +361,6 @@ pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize, arrow: 
     out
 }
 
-/// The other players' arrows over a `warp`ed image, each as metres from the car and the way it points on the image.
 pub fn paint_players(out: &mut [u8], cfg: &MinimapCfg, frame: &Frame, d: usize, players: &[(V, V)]) {
     let color = ui::theme::LEVEL.map(|c| (c * 255.0 + 0.5) as u8);
     for &(offset, dir) in players {
@@ -380,13 +370,11 @@ pub fn paint_players(out: &mut [u8], cfg: &MinimapCfg, frame: &Frame, d: usize, 
 
 fn rim_arrow(out: &mut [u8], cfg: &MinimapCfg, frame: &Frame, d: usize, offset: V, dir: V, color: [u8; 4]) {
     let (uv, df) = (map_uv(cfg, frame, offset), d as f32);
-    // An arrow off the map waits on its rim, on the side it is.
     let (ox, oy) = (uv[0] - 0.5, uv[1] - 0.5);
     let k = (GHOST_RIM / ox.hypot(oy).max(1e-6)).min(1.0);
     fill_triangle(out, d, car_arrow([(0.5 + ox * k) * df, (0.5 + oy * k) * df], dir, df), color);
 }
 
-/// Where a ground spot `offset` metres from the car lands on the round image, in 0..1 across it: `warp`'s mapping run backwards.
 fn map_uv(cfg: &MinimapCfg, frame: &Frame, offset: V) -> V {
     let (s, c) = frame.turn.sin_cos();
     let local = [c * offset[0] + s * offset[1], c * offset[1] - s * offset[0]];
@@ -410,7 +398,6 @@ fn fill_triangle(out: &mut [u8], d: usize, tri: [V; 3], color: [u8; 4]) {
     }
 }
 
-/// The car's arrow on both maps: its tip and two tail corners, at `c` and pointing along `fwd` (a unit vector); `d` is the minimap's side.
 pub fn car_arrow(c: V, fwd: V, d: f32) -> [V; 3] {
     let fl = (d * 0.04).round();
     let at = |along: f32, across: f32| [c[0] + (fwd[0] * along - fwd[1] * across) * fl, c[1] + (fwd[1] * along + fwd[0] * across) * fl];

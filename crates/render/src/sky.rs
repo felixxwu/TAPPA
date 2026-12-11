@@ -14,7 +14,6 @@ struct Uniform {
     fog: [f32; 4],
 }
 
-/// Turns a screen point (x, y, 1) into a world-space view direction. It uses only the rotation and projection in `view_proj`, never its translation, so a camera far from the origin gets no float rounding jitter.
 fn ray_matrix(view_proj: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
     let col = |c: usize| DVec3::new(view_proj[c][0] as f64, view_proj[c][1] as f64, view_proj[c][3] as f64);
     let inv = DMat3::from_cols(col(0), col(1), col(2)).inverse();

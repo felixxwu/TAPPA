@@ -1,5 +1,4 @@
 //! Rally runs: a chain of timed stages against one opponent's car, paid by the clock, with one level picked after each.
-//! `Run` is the pure state machine (no game, no catalogue); `game.rs` ties it to the car, the world and the profile.
 
 pub mod compare;
 pub mod game;
@@ -24,37 +23,28 @@ pub enum Reason {
     Quit,
 }
 
-
-/// Stage pay comes in whole multiples of this.
 const PAY_STEP: f64 = 500.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Phase {
-    /// The car is held on the line while the countdown runs.
     Countdown,
     Driving,
-    /// Finished inside the target: the pay is shown.
     Cleared,
-    /// Picking one of the offered cards.
     Draft,
     Over(Reason),
     Victory,
 }
 
-/// The tuning (`run_*` in the config) a run reads.
 #[derive(Clone, Debug)]
 pub struct Params {
     pub stages: usize,
     pub first_m: f64,
-    /// Each stage of a rally is this many times as long as the one before.
     pub growth: f64,
-    /// Which rally this is (opponents cheapest first, from 0); each one's first stage is `rally_step_m` longer than the last one's.
     pub rally: usize,
     pub rally_step_m: f64,
     pub clear_m: f32,
     pub tail_m: f32,
     pub countdown_s: f64,
-    /// The ghost's effort per stage.
     pub efforts: Vec<f64>,
     pub effort_mult: f64,
     pub pay_base: f64,
@@ -63,23 +53,15 @@ pub struct Params {
     pub victory_bonus: f64,
     pub window: usize,
     pub cards: usize,
-    /// The most a system or part can be levelled to.
     pub level_max: i64,
-    /// Route metres between checkpoints, where a reset puts the car back.
     pub checkpoint_m: f64,
-    /// The least route metres between coins, what each pays (before the opponent's multiplier) and how near the car must pass to take one.
     pub coin_gap_m: f64,
     pub coin_pay: f64,
     pub coin_reach_m: f32,
-    /// A weather id per stage; the last one holds for any later stage. From config it is the pool, easiest first, that `Run::new` draws from.
     pub weather: Vec<String>,
-    /// How many of a run's last stages are never the easiest weather.
     pub weather_hard_last: usize,
-    /// Free retries of a failed stage (wrecked or too slow) per run.
     pub retries: i64,
-    /// A cut off the road costs this many times the ghost's time for the road skipped, less the time spent off it.
     pub cut_mult: f64,
-    /// Cut penalties up to this many seconds are let off.
     pub cut_grace_s: f64,
 }
 
@@ -115,35 +97,26 @@ impl Params {
         }
     }
 
-    /// Route length the stage `k` (from 0) asks for.
     pub fn stage_m(&self, k: usize) -> f64 {
         (self.first_m + self.rally_step_m * self.rally as f64) * self.growth.powi(k as i32)
     }
 
-    /// The share of the opponent car's grip and power the ghost drives with on stage `k`; its time is the one to beat.
-    /// A short table holds on its last entry.
     pub fn effort(&self, k: usize) -> f64 {
         self.efforts.get(k).or_else(|| self.efforts.last()).copied().unwrap_or(1.0) * self.effort_mult
     }
 
-    /// The weather of stage `k` ("" leaves the level's own draw).
     pub fn weather_for(&self, k: usize) -> &str {
         self.weather.get(k).or_else(|| self.weather.last()).map_or("", String::as_str)
     }
 
-    /// What clearing stage `k` (from 0) pays against an opponent worth `mult`, before the speed bonus, coins and stunts.
     pub fn stage_pay(&self, mult: f64, k: usize) -> i64 {
         ((self.pay_base * self.pay_growth.powi(k as i32) * mult / PAY_STEP).round().max(1.0) * PAY_STEP) as i64
     }
 }
 
-/// Keeps the weather draw apart from the stage and card draws, so a change to one doesn't reshuffle the other.
 const WEATHER_SEED: u64 = 0x5745_4154_4845_5221;
-/// The least chance weight any weather keeps, so every one stays possible where allowed.
 const WEATHER_FLOOR: f64 = 0.05;
 
-/// A run's weather per stage from the pool (easiest first): the first stage gets the easiest, later stages lean towards harder
-/// weather the further in they are, and the last `weather_hard_last` never get the easiest.
 pub fn draw_weather(p: &Params, rng: &mut Rng) -> Vec<String> {
     let (pool, n) = (&p.weather, p.stages.max(1));
     let m = pool.len();
@@ -164,13 +137,11 @@ pub fn draw_weather(p: &Params, rng: &mut Rng) -> Vec<String> {
         .collect()
 }
 
-/// What a cleared stage paid.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Payout {
     pub stage: i64,
     pub fast: i64,
     pub coins: i64,
-    /// Stunt money earned on the stage (already in the purse).
     pub stunts: i64,
 }
 
@@ -180,61 +151,40 @@ impl Payout {
     }
 }
 
-/// The key of the card that repairs the car.
 pub const REPAIR: &str = "repair";
 
-/// Route samples either side of the car's progress the ghost's line is searched over.
 const PACE_SPAN: usize = 10;
 
 pub struct Run {
     pub car: String,
-    /// The car raced against, which a win hands over.
     pub opponent: String,
-    /// What this opponent pays against the cheapest.
     pub pay_mult: f64,
-    /// The stage being driven, from 0.
     pub k: usize,
     pub phase: Phase,
     pub stage: Option<Stage>,
     pub progress: usize,
     pub elapsed_s: f64,
-    /// Seconds added to the clock for cutting off the road; the stage is judged on `elapsed_s + penalty_s`.
     pub penalty_s: f64,
-    /// While the car is off the route: the sample it left at and the clock then.
     left_route: Option<(usize, f64)>,
     pub countdown_s: f64,
     pub target_s: f64,
-    /// Seconds into the stage the target pace reaches each route sample (the last is `target_s`): the delta and the ghost.
     pub pace: Vec<f64>,
-    /// The ghost car's cornering limit in g.
     pub ghost_grip: f64,
-    /// Where the car was last tick.
     at: [f32; 2],
-    /// The ghost's racing line, one point abreast of each route sample.
     pub ghost_line: Vec<[f32; 2]>,
-    /// The racing line drawn on the road: like the ghost's, but staying further from the edges.
     pub shown_line: Vec<[f32; 2]>,
-    /// The speed the player's car may carry at each sample of `shown_line` and still make the bends ahead.
     pub brake_limit: Vec<f64>,
     pub pay: Payout,
-    /// Money the run has earned: stage pay, fast bonuses, stunts and the victory bonus.
     pub earned: i64,
     pub victory_bonus: i64,
-    /// The player's XP before this stage's pay went in (the cleared screen fills the bar from there).
     pub xp_from: i64,
-    /// Card keys on offer, Repair first.
     pub offer: Vec<String>,
-    /// The upgrades taken this run and how many times each.
     pub taken: Vec<(String, i64)>,
     pub params: Params,
-    /// The stage's coins still standing, and how many were taken.
     pub coins: Vec<[f32; 2]>,
     pub coins_got: i64,
-    /// The stage's coins as it began, put back for a retry.
     start_coins: Vec<[f32; 2]>,
-    /// Retries of a failed stage still to use this run.
     pub retries_left: i64,
-    /// Road samples earlier stages drove: no later stage of the run uses them again.
     pub spent: std::collections::HashSet<usize>,
     cum: Vec<f32>,
     rng: Rng,
@@ -247,17 +197,14 @@ impl Run {
         Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), rng: Rng::new(seed), seed, params }
     }
 
-    /// The generator the card draw uses, so a seed replays the same run.
     pub fn rng(&mut self) -> &mut Rng {
         &mut self.rng
     }
 
-    /// The generator stage `k` is built from: the same for every player sharing the seed, whatever cards each drew.
     pub fn stage_rng(&self) -> Rng {
         Rng::new(self.seed ^ (self.k as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15))
     }
 
-    /// Someone else in the lobby beat the target: this stage counts as cleared, without the fast bonus.
     pub fn group_clear(&mut self) {
         let stage = self.params.stage_pay(self.pay_mult, self.k);
         self.pay = Payout { stage, fast: 0, coins: (self.coins_got as f64 * self.params.coin_pay * self.pay_mult).round() as i64, stunts: self.pay.stunts };
@@ -265,14 +212,12 @@ impl Run {
         self.phase = Phase::Cleared;
     }
 
-    /// The lobby's wait ran out with this player still driving: the stage ends here, no retry spent.
     pub fn stop(&mut self) {
         if matches!(self.phase, Phase::Countdown | Phase::Driving) {
             self.phase = Phase::Over(Reason::TooSlow);
         }
     }
 
-    /// Stage `k` starts on `stage`, `pace` being the ghost's seconds to each of its samples (the last is the target): the clock is zero and the countdown is running.
     pub fn begin_stage(&mut self, stage: Stage, pace: Vec<f64>) {
         let mut cum = vec![0.0];
         for w in stage.line.windows(2) {
@@ -288,13 +233,11 @@ impl Run {
         self.restart();
     }
 
-    /// The stage's coins: they stand again if the stage is retried.
     pub fn set_coins(&mut self, coins: Vec<[f32; 2]>) {
         self.coins = coins.clone();
         self.start_coins = coins;
     }
 
-    /// The clock back to zero and the countdown running, on the stage already built.
     fn restart(&mut self) {
         self.coins_got = 0;
         self.progress = 0;
@@ -306,12 +249,10 @@ impl Run {
         self.phase = Phase::Countdown;
     }
 
-    /// Whether the stage just lost can be driven again: wrecked or too slow, with a retry left.
     pub fn can_retry(&self) -> bool {
         matches!(self.phase, Phase::Over(Reason::Wrecked | Reason::TooSlow)) && self.retries_left > 0 && self.stage.is_some()
     }
 
-    /// Spends a retry on the failed stage: the same route, ghost and coins, from the start. False when none can be used.
     pub fn retry(&mut self) -> bool {
         if !self.can_retry() {
             return false;
@@ -322,22 +263,18 @@ impl Run {
         true
     }
 
-    /// How far ahead (negative) or behind (positive) the target pace the run is at this point of the route, in seconds.
     pub fn delta_s(&self) -> f64 {
         self.total_s() - self.pace_here()
     }
 
-    /// The time the stage is judged on: the clock plus any cut penalty.
     pub fn total_s(&self) -> f64 {
         self.elapsed_s + self.penalty_s
     }
 
-    /// Too slow only because of the cut penalty: the clock alone beat the target.
     pub fn lost_to_penalty(&self) -> bool {
         self.phase == Phase::Over(Reason::TooSlow) && self.elapsed_s <= self.target_s
     }
 
-    /// When the ghost passes where the car is. Read off the ghost's own line, whose samples sit up to a few metres along from the road centre's.
     fn pace_here(&self) -> f64 {
         let (l, t, p) = (&self.ghost_line, &self.pace, self.at);
         let n = l.len().min(t.len());
@@ -350,7 +287,6 @@ impl Run {
         near.min_by(|a, b| a.0.total_cmp(&b.0)).map_or_else(|| t.get(self.progress).copied().unwrap_or(0.0), |x| x.1)
     }
 
-    /// The route sample of the last checkpoint passed (the start counts as one).
     pub fn checkpoint(&self) -> usize {
         let step = self.params.checkpoint_m.max(1.0) as f32;
         let at = self.cum.get(self.progress).copied().unwrap_or(0.0);
@@ -358,20 +294,17 @@ impl Run {
         self.cum[..=self.progress.min(self.cum.len().saturating_sub(1))].iter().rposition(|c| *c <= mark).unwrap_or(0)
     }
 
-    /// The car was put back at the last checkpoint: progress goes back with it.
     pub fn back_to_checkpoint(&mut self) -> usize {
         self.progress = self.checkpoint();
         self.left_route = None;
         self.progress
     }
 
-    /// Metres of route left.
     pub fn left_m(&self) -> f64 {
         let total = self.cum.last().copied().unwrap_or(0.0);
         (total - self.cum.get(self.progress).copied().unwrap_or(0.0)).max(0.0) as f64
     }
 
-    /// One tick of `dt` seconds with the car at `p`; `stunts` the stunt money earned on the stage so far. Returns true when the phase changed.
     pub fn tick(&mut self, dt: f64, p: [f32; 2], wrecked: bool, stunts: i64) -> bool {
         match self.phase {
             Phase::Countdown => {
@@ -399,7 +332,6 @@ impl Run {
                     let done = self.progress + 1 >= s.line.len();
                     let on = stage::on_route(&s.line, self.progress, p);
                     match self.left_route {
-                        // The car waits behind the first sample, so the start itself never counts as leaving.
                         None if !on && !done && from > 0 => self.left_route = Some((from, self.elapsed_s)),
                         Some((left, t)) if on || done => {
                             self.left_route = None;
@@ -417,12 +349,10 @@ impl Run {
         }
     }
 
-    /// What one coin pays in this run (paid with the stage's pay at the finish).
     pub fn coin_value(&self) -> i64 {
         (self.params.coin_pay * self.pay_mult).round() as i64
     }
 
-    /// The penalty for rejoining the route at `progress` after leaving it at sample `left`, `off_s` seconds ago: nothing when the time off cost the player at least `cut_mult` times the ghost's time for the road skipped, or when it is within the grace.
     fn cut_penalty(&self, left: usize, off_s: f64) -> f64 {
         let at = |i: usize| self.pace.get(i).copied().unwrap_or(0.0);
         let p = self.params.cut_mult * (at(self.progress) - at(left)) - off_s;
@@ -439,18 +369,15 @@ impl Run {
         let stage = self.params.stage_pay(mult, self.k);
         self.pay = Payout {
             stage,
-            // Never more than the stage itself pays, however far under the target time.
             fast: ((spare * self.params.fast_per_s * mult).round() as i64).min(stage),
             coins: (self.coins_got as f64 * self.params.coin_pay * mult).round() as i64,
             stunts,
         };
-        // Stunt money is already in the purse; the rest is paid by the host from `pay`.
         self.earned += self.pay.total();
         self.phase = Phase::Cleared;
         true
     }
 
-    /// After the pay screen: the last stage wins the run, else the cards are drawn from `pool` (the keys that can still be levelled).
     pub fn advance(&mut self, pool: &[String]) {
         if self.phase != Phase::Cleared {
             return;
@@ -468,7 +395,6 @@ impl Run {
         self.phase = Phase::Draft;
     }
 
-    /// Takes card `key`; the run moves on to the next stage (which the host then builds). Returns how many times the card is now held (0 for Repair), or `None` for a key not on offer.
     pub fn pick(&mut self, key: &str) -> Option<i64> {
         if self.phase != Phase::Draft || !self.offer.iter().any(|o| o == key) {
             return None;
@@ -487,19 +413,16 @@ impl Run {
         Some(held)
     }
 
-    /// Ends the run by the player's choice.
     pub fn quit(&mut self) {
         if !matches!(self.phase, Phase::Over(_) | Phase::Victory) {
             self.phase = Phase::Over(Reason::Quit);
         }
     }
 
-    /// The level `key` is at: 1 as every run starts, one more for each time it was taken.
     pub fn level(&self, key: &str) -> i64 {
         1 + self.held(key)
     }
 
-    /// How often `key` has been taken this run.
     pub fn held(&self, key: &str) -> i64 {
         self.taken.iter().find(|t| t.0 == key).map_or(0, |t| t.1)
     }
@@ -534,7 +457,6 @@ mod tests {
         Stage { ids: (0..n).collect(), length_m: (n - 1) as f32 * 10.0, line, exits: vec![] }
     }
 
-    /// A ghost taking 1.5 s per sample of `straight(n)`.
     fn steady(n: usize) -> Vec<f64> {
         (0..n).map(|i| i as f64 * 1.5).collect()
     }
@@ -638,7 +560,6 @@ mod tests {
         assert_eq!(p.weather_for(0), "");
     }
 
-    /// Starts `r` driving, then takes it through `path`, one point per 0.1 s tick.
     fn drive_through(r: &mut Run, path: &[[f32; 2]]) {
         r.countdown_s = 0.0;
         r.tick(0.1, [0.0, 0.0], false, 0);

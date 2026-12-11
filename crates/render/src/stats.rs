@@ -4,10 +4,8 @@ use crate::batches::{Batch, Pipe};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
-/// Draw calls issued, how many batch draws had anything in them, and visible instances and triangles, in all and for trees and ground cover (`[instances, triangles]`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FrameStats {
-    /// One line per kind of thing drawn, for the P overlay's list.
     pub rows: Vec<Row>,
     pub draws: u32,
     pub drew: u32,
@@ -17,7 +15,6 @@ pub struct FrameStats {
     pub cover: [u64; 2],
 }
 
-/// One kind of thing on screen: how many, how many at each level of detail (finest first; empty if it has none), triangles and draw calls.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     pub name: &'static str,
@@ -27,7 +24,6 @@ pub struct Row {
     pub draws: u32,
 }
 
-/// Adds to the row called `name`, making it if needed. `levels` is 0 for a thing with no levels of detail.
 pub fn add(rows: &mut Vec<Row>, name: &'static str, (level, levels): (usize, usize), count: u64, tris: u64, draws: u32) {
     let i = rows.iter().position(|r| r.name == name).unwrap_or_else(|| {
         rows.push(Row { name, lods: vec![0; levels], ..Row::default() });
@@ -42,7 +38,6 @@ pub fn add(rows: &mut Vec<Row>, name: &'static str, (level, levels): (usize, usi
     }
 }
 
-/// Folds one frame's indirect draw arguments (five words per batch, the second the visible instance count) into `FrameStats`; `extra_draws` are the passes drawn outside the batches.
 pub fn tally(batches: &[Batch], args: &[u32], extra_draws: u32) -> FrameStats {
     let mut s = FrameStats { draws: batches.len() as u32 + extra_draws, ..Default::default() };
     for (b, batch) in batches.iter().enumerate() {
@@ -50,7 +45,6 @@ pub fn tally(batches: &[Batch], args: &[u32], extra_draws: u32) -> FrameStats {
         if n == 0 {
             continue;
         }
-        // The index count read back, not the batch's: a mesh with levels of detail changes it.
         let tris = args[b * 5] as u64 / 3 * n;
         s.drew += 1;
         s.tris += tris;
@@ -71,7 +65,6 @@ const COPIED: u8 = 1;
 const MAPPING: u8 = 2;
 const MAPPED: u8 = 3;
 
-/// A staging copy of the draw arguments that is mapped in the background and read a few frames later, so asking for stats never waits on the GPU.
 pub(crate) struct Readback {
     pub buf: wgpu::Buffer,
     state: Arc<AtomicU8>,
@@ -82,12 +75,10 @@ impl Readback {
         Readback { buf, state: Arc::default() }
     }
 
-    /// Whether a copy may be recorded now (nothing is in flight); recording one moves it on.
     pub fn take_copy_slot(&self) -> bool {
         self.state.compare_exchange(IDLE, COPIED, Ordering::AcqRel, Ordering::Acquire).is_ok()
     }
 
-    /// Steps the read along; call after the frame holding the copy was submitted. Returns the argument words once they arrive.
     pub fn poll(&self, device: &wgpu::Device) -> Option<Vec<u32>> {
         match self.state.load(Ordering::Acquire) {
             COPIED => {

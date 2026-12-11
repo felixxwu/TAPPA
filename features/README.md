@@ -128,6 +128,8 @@ Old GDScript can be read from git history (`git log --all -- scripts/<file>.gd`)
 | `labs` | The game's code compiled to WASM for the browser labs in `tools/` |
 | `gdcompat` | Godot-exact maths and RNG the port kept so saves and replays stay compatible |
 
+**Code notes** ([code-notes/](code-notes/)): one page per crate holding what code comments used to say — what a value means, why something is done a certain way, outside constraints — listed by source file and symbol. The code has no comments (CLAUDE.md, "Comments"), so search here for a file's name before changing it: [app](code-notes/app.md), [bake](code-notes/bake.md), [engine_sim](code-notes/engine_sim.md), [game](code-notes/game.md), [labs](code-notes/labs.md), [models](code-notes/models.md), [physics](code-notes/physics.md), [platform](code-notes/platform.md), [render](code-notes/render.md), [terrain](code-notes/terrain.md), [ui](code-notes/ui.md).
+
 Release / CI: `.github/workflows/deploy.yml`, `tools/build_viewer_web.sh`, `tools/build_rust_*.sh`,
 `tools/build_viewer_ios.sh`, `tools/deploy_pages.sh`, `cloudflare/` ([release-pipeline.md](release-pipeline.md)).
 

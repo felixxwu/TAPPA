@@ -21,6 +21,8 @@ reset feature, and delegates wheel/engine simulation to `Drivetrain`.
 
 ### Hitbox shape (chamfered octagon)
 
+Rust: `config::car::hull_points` returns 16 points, the 8 top-view corners clockwise from the front right (-z is forward), each as top then bottom. `config::car` `wheels` puts each mount `hidden_bump_travel` above where the tyre may be drawn and makes the springs that much longer, so hard hits have more stroke.
+
 The chassis collision hull is **not a plain box** — it's a box with its four
 **vertical** corners chamfered, so from the top it's an elongated octagon
 (`_chassis_hull_points` in `car.gd`). `_apply_body_meshes` swaps the scene's default

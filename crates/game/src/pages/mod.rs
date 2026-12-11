@@ -20,7 +20,6 @@ pub mod wreck;
 
 use ui::nav::PageDef;
 
-/// Every page with a default model, for the navigation check.
 pub fn registry() -> Vec<PageDef> {
     vec![
         PageDef { id: "pause", build: pause::default_build },

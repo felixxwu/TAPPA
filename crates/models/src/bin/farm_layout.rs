@@ -1,5 +1,4 @@
 //! Prints a farmstead's layout for a seed as JSON (courtyard polygon, road, buildings with their footprints), for tools/geo/add_farms.py.
-//! Usage: cargo run -p models --release --bin farm_layout <seed>
 
 use models::farms::{footprint, layout};
 use serde_json::json;

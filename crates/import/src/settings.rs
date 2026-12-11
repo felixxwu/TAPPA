@@ -29,7 +29,6 @@ impl Settings {
     }
 }
 
-/// Every source file the manifest lists, in path order, with its settings.
 pub fn manifest(root: &std::path::Path) -> Result<Vec<(String, Settings)>, String> {
     let text = std::fs::read(root.join(MANIFEST)).map_err(|e| format!("{MANIFEST}: {e}"))?;
     let all: Map<String, Value> = serde_json::from_slice(&text).map_err(|e| format!("{MANIFEST}: {e}"))?;
@@ -38,7 +37,6 @@ pub fn manifest(root: &std::path::Path) -> Result<Vec<(String, Settings)>, Strin
     Ok(list)
 }
 
-/// The settings of one source file (`rel` from the project root), empty when the manifest doesn't list it.
 pub fn of(root: &std::path::Path, rel: &str) -> Settings {
     manifest(root).ok().and_then(|m| m.into_iter().find(|(k, _)| k == rel)).map(|(_, s)| s).unwrap_or_default()
 }

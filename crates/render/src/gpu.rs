@@ -2,7 +2,6 @@
 
 pub struct Gpu {
     pub adapter_name: String,
-    /// True when the GPU has no compute shaders, storage buffers or indirect draws (WebGL2), or `TAPPA_GL` forces that path; the renderer then culls on the CPU.
     pub gl: bool,
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -15,7 +14,6 @@ impl Gpu {
         Ok(Gpu::create(force_fallback, None).await?.0)
     }
 
-    /// The device plus the surface for a window or canvas; the adapter is chosen to be able to draw to it.
     pub async fn with_surface(target: wgpu::SurfaceTarget<'static>) -> Result<(Gpu, wgpu::Surface<'static>), String> {
         let (gpu, surface) = Gpu::create(false, Some(target)).await?;
         Ok((gpu, surface.ok_or("no surface")?))
@@ -26,7 +24,6 @@ impl Gpu {
         wgpu::Backends::BROWSER_WEBGPU | wgpu::Backends::GL
     }
 
-    /// `WGPU_BACKEND=gl` picks desktop OpenGL here, which takes the same path as WebGL.
     #[cfg(not(target_arch = "wasm32"))]
     fn backends() -> wgpu::Backends {
         wgpu::Backends::from_env().unwrap_or_default()

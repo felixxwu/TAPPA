@@ -5,7 +5,6 @@ use engine_sim::engine::Engine;
 use synth::mix::{Cue, EngineFrame};
 use synth::{attenuation_db, Inputs, SynthConfig};
 
-/// Edge memory for the nitrous cues, so each fires once.
 #[derive(Default)]
 pub struct EngineAudio {
     prev_nitrous_on: bool,
@@ -14,7 +13,6 @@ pub struct EngineAudio {
 }
 
 impl EngineAudio {
-    /// The engine's sound settings when they differ from the last ones returned: at the start, and after a new car, engine or part.
     pub fn new_voice(&mut self, cfg: &Config) -> Option<SynthConfig> {
         let voice = Some(synth_config(cfg));
         if voice == self.voice {
@@ -24,7 +22,6 @@ impl EngineAudio {
         self.voice.clone()
     }
 
-    /// Reads and clears the engine's one-shot flags. `dist_sq` is camera to car, `None` when there is no camera.
     pub fn frame(&mut self, engine: &mut Engine, cfg: &Config, wheel_speed: f64, dist_sq: Option<f64>) -> (EngineFrame, Vec<Cue>) {
         let floor = cfg.f64("engine_audio_max_attenuation_db");
         let volume_db = dist_sq.map_or(0.0, |d| attenuation_db(d, cfg.f64("engine_audio_ref_distance_m"), floor));
@@ -58,7 +55,6 @@ impl EngineAudio {
     }
 }
 
-/// The `GameConfig` fields `EngineAudioSynth._init` reads.
 pub fn synth_config(c: &Config) -> SynthConfig {
     let angles = match c.get("engine_firing_angles") {
         Some(config::Value::List(a)) => a.iter().filter_map(|x| x.as_f64()).collect(),

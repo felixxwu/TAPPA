@@ -37,7 +37,6 @@ impl GodotWorld {
         id
     }
 
-    /// Names a body the way Godot names its node, so recorded contacts can say what the car touched.
     pub fn set_name(&mut self, id: u32, name: &str) {
         self.names.insert(id, name.to_string());
     }
@@ -52,7 +51,6 @@ impl GodotWorld {
         self.world.remove_body(id);
     }
 
-    /// `JoltBody3D::_integrate_forces` for every active dynamic body: damp the velocities, then add gravity as a force.
     pub fn pre_step(&mut self, dt: f32) {
         for &(id, r) in &self.dynamics {
             let lin = (1.0 - r.linear_damp * dt).max(0.0);

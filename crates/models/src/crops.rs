@@ -1,14 +1,10 @@
 //! A crop plot as one merged mesh: tilled soil with rows of plants, for any convex polygon and row direction (the level's `plots`).
-//! Uses the building atlas's white cell and vertex colours, so a plot is one material and one draw; `detail` 0..=2 gives its LODs.
 
 use crate::buildings::{strip_uv, Builder, V3};
 use crate::{Mesh, Rng};
 
-/// "Empty" is bare tilled soil; "Seeded" has a grown crop's rows, sown but bare, for any crop still growing.
 pub const CROPS: [&str; 8] = ["Wheat", "Maize", "Potatoes", "Cabbages", "Sunflowers", "Oilseed rape", "Empty", "Seeded"];
 
-/// Largest error against full detail, in metres, of detail levels 1 and 2.
-/// Level 1 makes each plant one simple shape (leaves and ears ~0.15 m, so from 85 m at 65 degrees); level 2 replaces plants by a solid strip per row (~0.3 m, from 170 m).
 pub const LOD_ERRORS_M: [f64; 2] = [0.15, 0.3];
 
 const SOIL: [f64; 3] = [0.30, 0.20, 0.13];
@@ -17,20 +13,16 @@ const HEADLAND_M: f64 = 1.2;
 const PIECE_M: f64 = 2.5;
 const SOIL_CELL_M: f64 = 3.0;
 const SOIL_LIFT: f64 = 0.06;
-/// Bare soil between one pair of rows and the next.
 const ALLEY_M: f64 = 1.8;
-/// Width of one repeat of the seed drills in the atlas.
 const DRILL_M: f64 = 0.5;
 
 struct Spec {
-    /// Distance between rows and between plants along a row (metres), height and colour of the crop.
     gap: f64,
     step: f64,
     height: f64,
     colour: [f64; 3],
 }
 
-/// The atlas strip holding a crop's repeating texture.
 fn texture(crop: &str) -> &'static str {
     match crop {
         "Wheat" => "wheat",
@@ -55,7 +47,6 @@ fn spec(crop: &str) -> Option<Spec> {
     })
 }
 
-/// A triangle facing away from `inside`, textured from the atlas strip `tex` (tinted by the builder's colour).
 fn tri(m: &mut Builder, a: V3, b: V3, c: V3, inside: V3, tex: &str) {
     let n = b.plus(a, -1.0).cross(c.plus(a, -1.0)).norm();
     let centre = V3((a.0 + b.0 + c.0) / 3.0, (a.1 + b.1 + c.1) / 3.0, (a.2 + b.2 + c.2) / 3.0);
@@ -63,13 +54,11 @@ fn tri(m: &mut Builder, a: V3, b: V3, c: V3, inside: V3, tex: &str) {
     face(m, a, b, c, n, tex);
 }
 
-/// A triangle with outward normal `n`, its texture laid on the face's own plane in metres.
 fn face(m: &mut Builder, a: V3, b: V3, c: V3, n: V3, tex: &str) {
     let u = b.plus(a, -1.0).norm();
     m.poly(&[a, b, c], u, n.cross(u), tex);
 }
 
-/// A `sides`-sided cone of base radius `r` and height `h` standing on (x, y, z), its tip leaning by `lean`.
 fn cone(m: &mut Builder, p: V3, r: f64, h: f64, sides: usize, lean: (f64, f64), tex: &str) {
     let tip = V3(p.0 + lean.0, p.1 + h, p.2 + lean.1);
     let inside = V3(p.0, p.1 + h * 0.3, p.2);
@@ -79,7 +68,6 @@ fn cone(m: &mut Builder, p: V3, r: f64, h: f64, sides: usize, lean: (f64, f64), 
     }
 }
 
-/// A flat leaf, seen from both sides, from a base `w` wide at `p` to a tip `out` along compass angle `turn` and `up` higher.
 fn leaf(m: &mut Builder, p: V3, turn: f64, out: f64, up: f64, w: f64, tex: &str) {
     let (s, c) = turn.sin_cos();
     let a = V3(p.0 - s * w / 2.0, p.1, p.2 + c * w / 2.0);
@@ -90,7 +78,6 @@ fn leaf(m: &mut Builder, p: V3, turn: f64, out: f64, up: f64, w: f64, tex: &str)
     face(m, b, a, tip, n.neg(), tex);
 }
 
-/// One close-up plant of `crop`, about `h` tall, standing at `p`.
 fn plant(m: &mut Builder, crop: &str, p: V3, h: f64, tint: [f64; 3], rng: &mut Rng, tex: &str) {
     use std::f64::consts::TAU;
     let turn = rng.next() * TAU;
@@ -138,7 +125,6 @@ fn plant(m: &mut Builder, crop: &str, p: V3, h: f64, tint: [f64; 3], rng: &mut R
             m.tint = Some([0.30, 0.18, 0.08]);
             cone(m, at(h), 0.13, 0.09, 7, (0.0, 0.0), tex);
         }
-        // Wheat and oilseed rape: a tuft of stalks, ending in ears or flower heads.
         _ => {
             let heads: Vec<(f64, f64, f64)> = (0..3)
                 .map(|k| {
@@ -160,7 +146,6 @@ fn plant(m: &mut Builder, crop: &str, p: V3, h: f64, tint: [f64; 3], rng: &mut R
     m.tint = Some(tint);
 }
 
-/// A box lying from `a` to `b`, `w` wide and `h` high, standing on the ground at height `ya` under `a` and `yb` under `b`.
 fn strip(m: &mut Builder, a: (f64, f64), b: (f64, f64), w: f64, h: f64, (ya, yb): (f64, f64), tex: &str) {
     let (dx, dz) = (b.0 - a.0, b.1 - a.1);
     let l = dx.hypot(dz);
@@ -181,7 +166,6 @@ fn strip(m: &mut Builder, a: (f64, f64), b: (f64, f64), w: f64, h: f64, (ya, yb)
     tri(m, top[0], top[2], top[3], inside, tex);
 }
 
-/// A strip along a row from `a` to `b`, cut into pieces that each follow the ground.
 fn row_strip(m: &mut Builder, a: (f64, f64), b: (f64, f64), w: f64, h: f64, lift: f64, ground: &dyn Fn(f64, f64) -> f64, tex: &str) {
     let pieces = ((b.0 - a.0).hypot(b.1 - a.1) / PIECE_M).ceil().max(1.0) as usize;
     let at = |k: usize| (a.0 + (b.0 - a.0) * k as f64 / pieces as f64, a.1 + (b.1 - a.1) * k as f64 / pieces as f64);
@@ -191,7 +175,6 @@ fn row_strip(m: &mut Builder, a: (f64, f64), b: (f64, f64), w: f64, h: f64, lift
     }
 }
 
-/// A line of seed from `a` to `b` lying on a ridge: one drill's width of the sown soil texture.
 fn drill(m: &mut Builder, a: (f64, f64), b: (f64, f64), ground: &dyn Fn(f64, f64) -> f64) {
     let len = (b.0 - a.0).hypot(b.1 - a.1);
     let pieces = (len / PIECE_M).ceil().max(1.0) as usize;
@@ -213,7 +196,6 @@ fn drill(m: &mut Builder, a: (f64, f64), b: (f64, f64), ground: &dyn Fn(f64, f64
     }
 }
 
-/// The soil sheet over the polygon as rings of triangles from its middle outwards, so it can follow the ground.
 fn soil(m: &mut Builder, pts: &[(f64, f64)], ground: &dyn Fn(f64, f64) -> f64) {
     let reach = pts.iter().map(|p| p.0.hypot(p.1)).fold(0.0, f64::max);
     let rings = (reach / SOIL_CELL_M).ceil().max(1.0) as usize;
@@ -232,7 +214,6 @@ fn soil(m: &mut Builder, pts: &[(f64, f64)], ground: &dyn Fn(f64, f64) -> f64) {
         let flip = b.plus(a, -1.0).cross(c.plus(a, -1.0)).1 < 0.0;
         let (b, c) = if flip { (c, b) } else { (b, c) };
         let n = b.plus(a, -1.0).cross(c.plus(a, -1.0)).norm();
-        // Every triangle lays the texture the same way round, or the rings show up as circles in it.
         let east = V3(1.0, 0.0, 0.0).plus(n, -n.0).norm();
         m.poly(&[a, b, c], east, n.cross(east), "soil");
     };
@@ -245,7 +226,6 @@ fn soil(m: &mut Builder, pts: &[(f64, f64)], ground: &dyn Fn(f64, f64) -> f64) {
     }
 }
 
-/// The parameter range along direction `d` where the line `n.x = o` lies inside the convex polygon.
 fn span(pts: &[(f64, f64)], n: (f64, f64), d: (f64, f64), o: f64) -> Option<(f64, f64)> {
     let mut ts = vec![];
     for (i, &p) in pts.iter().enumerate() {
@@ -264,8 +244,6 @@ fn span(pts: &[(f64, f64)], n: (f64, f64), d: (f64, f64), o: f64) -> Option<(f64
     (ts.len() >= 2 && hi > lo).then_some((lo, hi))
 }
 
-/// One plot of `crop` over the convex polygon `pts` (metres, x east, z south), rows running along compass `rows_deg` (0 north, 90 east).
-/// The mesh is centred on the polygon's middle, so it sits at the plot's centroid; `ground(x, z)` is the terrain height there (centred coordinates) relative to the middle, and the mesh follows it.
 pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u8, ground: &dyn Fn(f64, f64) -> f64) -> Option<Mesh> {
     let sp = spec(crop)?;
     if pts.len() < 3 {
@@ -310,7 +288,6 @@ pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u
                     let hgt = if sp.step == 0.0 { sp.height } else { sp.height * 0.7 } + 0.12;
                     row_strip(&mut m, at(t0), at(t1), w, hgt, SOIL_LIFT, ground, tex);
                 } else {
-                    // Close up, wheat and rape are tufts of stalks over a lower solid strip.
                     let step = if sp.step == 0.0 {
                         row_strip(&mut m, at(t0), at(t1), sp.gap * 0.35, sp.height * 0.35 + 0.12, SOIL_LIFT, ground, tex);
                         0.35
@@ -349,7 +326,6 @@ pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u
     Some(m.finish())
 }
 
-/// The mesh the game draws: full detail with the coarser levels appended, and each of those as (first vertex, vertex count, error in metres).
 pub fn build_with_lods(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, ground: &dyn Fn(f64, f64) -> f64) -> Option<(Mesh, Vec<(usize, usize, f64)>)> {
     let mut mesh = build(crop, seed, pts, rows_deg, 0, ground)?;
     let mut lods = vec![];
@@ -403,7 +379,6 @@ mod tests {
         let m = build("Seeded", 1, &skew, 30.0, 0, &FLAT).unwrap();
         for uv in m.uv.chunks(2) {
             let soil = strip_uv("soil", 0.0, 0.0)[1];
-            // The detail strip lies above the soil strip in the atlas, so a larger v than soil's whole strip.
             assert!(uv[1] <= strip_uv("soil", 0.0, STRIP_M)[1].max(soil) + 1e-5 || (uv[1] >= bottom.min(top) - 1e-5 && uv[1] <= bottom.max(top) + 1e-5), "{}", uv[1]);
         }
     }

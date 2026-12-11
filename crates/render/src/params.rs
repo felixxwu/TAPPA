@@ -4,7 +4,6 @@ pub const TIME: (usize, usize) = (3, 3);
 pub const TREE_TINTS: usize = 9;
 pub const MAX_TREE_KINDS: usize = crate::material::PARAM_VEC4S - TREE_TINTS;
 
-/// Per-level inputs; everything else in the table is a tuning default of the game.
 pub struct Look {
     pub frame_size_m: f32,
     pub frame_n: f32,
@@ -12,7 +11,6 @@ pub struct Look {
     pub tree_fade_m: f32,
     pub fog_end_m: f32,
     pub fog_curve: f32,
-    /// Per tree sheet in the array: tint, and the share of the padded width the sheet fills.
     pub trees: Vec<([f32; 3], f32)>,
 }
 
@@ -34,7 +32,6 @@ pub fn table(look: &Look) -> Vec<[f32; 4]> {
     t
 }
 
-/// Writes the weather's world light, fog and tree sway into the table, plus the deep snow's height and road whitening.
 pub fn set_weather(table: &mut [[f32; 4]], fog: [f32; 3], fog_end: f32, light: f32, sway: f32, c: &config::Config) {
     let (sin, cos) = (c.f64("foliage_wind_dir_deg") as f32).to_radians().sin_cos();
     (table[0][2], table[0][3]) = (c.f64("snow_visual_depth_m") as f32, c.f64("level_snow_road_lighten") as f32);

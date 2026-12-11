@@ -17,7 +17,6 @@ pub struct UiPass {
 }
 
 impl UiPass {
-    /// `coverage` is the font atlas as one byte per texel, `width` x `height`; `format` is the target's.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat, width: u32, height: u32, coverage: &[u8]) -> UiPass {
         let atlas = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ui atlas"),
@@ -135,19 +134,16 @@ impl UiPass {
         UiPass { pipeline, layout, atlas_view, image, portrait, preview, bind_group, screen, instances: instance_buffer(device, capacity), capacity, count: 0 }
     }
 
-    /// The picture that `DrawList::image` quads show (the live minimap), `width` x `height` RGBA texels drawn at one texel per pixel.
     pub fn set_image(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
         self.image = image_texture(device, queue, width, height, rgba);
         self.bind_group = make_bind_group(device, &self.layout, &self.screen, &self.atlas_view, &self.image, &self.portrait, &self.preview);
     }
 
-    /// The strip of car pictures that `DrawList::preview` quads show, drawn into by `CarPreview` (rebind it whenever that strip is recreated).
     pub fn set_preview(&mut self, device: &wgpu::Device, view: &wgpu::TextureView) {
         self.preview = view.clone();
         self.bind_group = make_bind_group(device, &self.layout, &self.screen, &self.atlas_view, &self.image, &self.portrait, &self.preview);
     }
 
-    /// Uploads this frame's quads, laid out for a target of `logical` pixels.
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, quads: &[Quad], logical: [f32; 2]) {
         if quads.len() > self.capacity {
             self.capacity = quads.len().next_power_of_two();
@@ -158,7 +154,6 @@ impl UiPass {
         self.count = quads.len() as u32;
     }
 
-    /// One draw for every quad given to `prepare`; nothing when there are none.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.count == 0 {
             return;

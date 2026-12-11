@@ -37,12 +37,10 @@ pub fn seed_text(track_seed: i64) -> String {
     format!("Seed {track_seed}")
 }
 
-/// The grid cell for a wheel: front axle on the top row, left wheel in the left column.
 pub fn corner_index(rear: bool, local_x: f32) -> usize {
     (if rear { 2 } else { 0 }) + (local_x > 0.0) as usize
 }
 
-/// One grip cell's text; `fraction` is not clamped (over 1 means sliding) and negative means no reading.
 pub fn grip_text(corner: &str, fraction: f32) -> String {
     if fraction < 0.0 {
         format!("{corner}  --")
@@ -63,7 +61,6 @@ pub fn grip_color(fraction: f32) -> theme::Color {
     }
 }
 
-/// HSV to RGBA, as Godot's `Color.from_hsv`.
 pub fn from_hsv(h: f32, s: f32, v: f32) -> theme::Color {
     let h = h.rem_euclid(1.0) * 6.0;
     let (i, f) = (h.floor() as i32, h - h.floor());
@@ -83,7 +80,6 @@ pub fn gauge_color(hue: f32) -> theme::Color {
     from_hsv(hue, GAUGE_SAT, GAUGE_VAL)
 }
 
-/// The car's damage readings this frame; `None` for a car with no damage model.
 #[derive(Clone, Copy, Debug)]
 pub struct Damage {
     pub hp: f32,
@@ -110,7 +106,6 @@ impl Default for Hud {
 }
 
 impl Hud {
-    /// Drives the dial's health rim, impact flash and heat gauge off the damage model.
     pub fn update_damage(&mut self, dmg: Option<Damage>, hp_enabled: bool, low_hp_warn_frac: f32, dt: f32) {
         self.dial.hp = -1.0;
         match dmg.filter(|_| hp_enabled) {

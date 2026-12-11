@@ -21,14 +21,11 @@ impl Default for MinimapCfg {
     }
 }
 
-/// Bottom-left square (x, y, w, h) with no touch controls in the way; `gap` is the house font size.
 pub fn home_rect(screen: V, size_frac: f32, gap: f32) -> [f32; 4] {
     let d = (screen[0].min(screen[1]) * size_frac).round();
     [gap, screen[1] - gap - d, d, d]
 }
 
-/// What the shader needs this frame; `redraw` means the north-up picture must be painted again, with `xf` = (scale, origin_x, origin_y)
-/// taking world spots to texture pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
     pub redraw: bool,
@@ -39,7 +36,6 @@ pub struct Frame {
     pub xf: [f32; 3],
 }
 
-/// Where ground direction `dir` points on a minimap turned by `turn`.
 pub fn on_map(dir: V, turn: f32) -> V {
     let (s, c) = turn.sin_cos();
     [c * dir[0] + s * dir[1], c * dir[1] - s * dir[0]]
@@ -59,7 +55,6 @@ fn dist(a: V, b: V) -> f32 {
 }
 
 impl Minimap {
-    /// Decides whether the sat-nav line must be worked out again (the target changed, or the car moved `route_move_m`).
     pub fn route_due(&mut self, cfg: &MinimapCfg, pos: V, to: &str) -> bool {
         if to.is_empty() {
             let had = self.route_at.is_some();
@@ -75,7 +70,6 @@ impl Minimap {
         true
     }
 
-    /// `fwd` is the heading on the ground plane that the map turns to put at the top; `route_changed` is `route_due`'s answer for this frame.
     pub fn refresh(&mut self, cfg: &MinimapCfg, pos: V, fwd: V, route_changed: bool) -> Frame {
         let m = cfg.tilt;
         let car_depth = cfg.car_y / (m + (1.0 - m) * cfg.car_y);
