@@ -15,15 +15,12 @@ rsync -a build/neutral/ "$APP/data/neutral/"
 tools/prune_neutral.sh "$APP/data/neutral"
 tools/ship_levels.sh "$APP/data/levels"
 cp benchmark/runs/hafren.rec "$APP/data/"
-D=web/game/data; [ -f build/parity/car_setup.json ] && D=build/parity
-cp "$D/car_setup.json" "$APP/data/"
-mkdir -p "$APP/data/car_setups" && cp -R "$D/car_setups/." "$APP/data/car_setups/"
 cp icons/icon_192.png "$APP/icon.png"
 
 cat > "$APP/tappa" <<'SH'
 #!/usr/bin/env bash
 cd "$(dirname "$(readlink -f "$0")")/data"
-exec ../viewer --play --assets=neutral --levels=levels --rec=hafren.rec --car-setup=car_setup.json "$@"
+exec ../viewer --play --assets=neutral --levels=levels --rec=hafren.rec "$@"
 SH
 
 cat > "$APP/install.sh" <<'SH'

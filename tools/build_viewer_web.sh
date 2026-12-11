@@ -30,8 +30,4 @@ PY
 cp web/game/loader.js "$OUT/loader.js"
 # The whole-game replay reads its recording and car setup next to the page, and fails without them.
 cp benchmark/runs/hafren.rec "$OUT/" 2>/dev/null || true
-# The car data is a committed snapshot of the Godot export (web/game/data); a fresh local export (build/parity) wins.
-D=web/game/data; [ -f build/parity/car_setup.json ] && D=build/parity
-cp "$D/car_setup.json" "$OUT/"
-mkdir -p "$OUT/car_setups" && cp -R "$D/car_setups/." "$OUT/car_setups/"
 echo "built $OUT"

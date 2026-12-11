@@ -85,7 +85,7 @@ pub struct DrivetrainConfig {
 }
 
 impl DrivetrainConfig {
-    /// Reads the fields from a `GameConfig` dump (`car_setup.json`'s `config`) and the weather grip table.
+    /// Reads the fields from a `GameConfig` dump (a car setup's `config`) and the weather grip table.
     pub fn from_json(config: &Value, weather_grip: &Value) -> Self {
         let f = |k: &str| config[k].as_f64().unwrap_or_else(|| panic!("config.{k} is not a number"));
         Self {

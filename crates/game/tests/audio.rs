@@ -13,7 +13,7 @@ use physics::testing::{baseline_car, synthetic_setup};
 use physics::car::Car;
 use physics::world::GodotWorld;
 use physics::Shape;
-use serde_json::{json, Value};
+use serde_json::json;
 use synth::mix::{Command, Cue};
 
 fn library() -> Library {
@@ -312,7 +312,7 @@ fn the_engine_gets_a_new_voice_when_its_engine_changes_and_only_then() {
 }
 
 fn game_with_car() -> Option<game::Game> {
-    let template: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json")?).unwrap()).unwrap();
+    let template = physics::testing::template();
     let setup = synthetic_setup(&baseline_car(), &template);
     let mut gw = GodotWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);

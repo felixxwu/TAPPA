@@ -1,7 +1,6 @@
 name: Release
 
-# Single release pipeline triggered on every push to main. It ships the Rust game only;
-# the Godot exports are no longer deployed (the Godot project is still in the repo):
+# Single release pipeline triggered on every push to main. It ships the game:
 #   - export-data     -> the game's data (Rust asset importer + fetched level bake), shared by every build
 #   - publish-play    -> the Android AAB -> Google Play closed testing (alpha) track
 #   - export-web      -> Cloudflare Pages (https://tappa.felixwu.me)
@@ -15,9 +14,7 @@ name: Release
 #                                project and the "tappa-builds" R2 bucket (export-web)
 #   FIREBASE_SERVICE_ACCOUNT   - GCP service-account JSON key for the tapparally
 #                                Firebase project, role "Firebase Rules Admin".
-#   ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD - the upload keystore (alias "rally"), same as
-#                                the Godot builds used (export-android; the APK may fall back to an
-#                                ephemeral key, the AAB may not).
+#   ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD - the upload keystore (alias "rally"), the AAB is signed with it.
 #   IOS_DIST_CERT_P12_B64 / IOS_DIST_CERT_PASSWORD, IOS_PROVISIONING_PROFILE_B64,
 #   IOS_VIEWER_PROVISIONING_PROFILE_B64 (export-ios-viewer),
 #   APP_STORE_CONNECT_KEY_ID / _ISSUER_ID / _KEY_P8_B64 - export-ios; plus the
@@ -359,9 +356,8 @@ jobs:
           cp -R data/build/neutral dist/data/neutral
           cp data/tools/levels/*.bake.bin tools/levels/
           tools/ship_levels.sh dist/data/levels
-          cp benchmark/runs/hafren.rec web/game/data/car_setup.json dist/data/
-          cp -R web/game/data/car_setups dist/data/
-          printf '@cd /d "%%~dp0data"\r\n@start "" ..\\viewer.exe --play --assets=neutral --levels=levels --rec=hafren.rec --car-setup=car_setup.json\r\n' > dist/Tappa.bat
+          cp benchmark/runs/hafren.rec dist/data/
+          printf '@cd /d "%%~dp0data"\r\n@start "" ..\\viewer.exe --play --assets=neutral --levels=levels --rec=hafren.rec\r\n' > dist/Tappa.bat
           # Lists the connected controllers and their raw axes, for setting up a racing wheel.
           printf '@cd /d "%%~dp0"\r\n@viewer.exe --pads\r\n@pause\r\n' > dist/Pads.bat
           # Learns the wheel's steering and pedal axes and saves them for the game.

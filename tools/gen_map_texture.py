@@ -16,7 +16,7 @@ The four corners are the game's regions, all visible from the first minute:
 Everything is derived from seeded value-noise, so a different --seed re-rolls
 the terrain while keeping each region in its own corner. Requires numpy + PIL.
 
-Re-run after tweaking, then `godot --headless --import` to (re)import.
+Re-run after tweaking, then re-run the importer (`cargo run --release -p import --bin import -- --out build/neutral`).
 
 Usage:
     tools/gen_map_texture.py                      # -> textures/map_world.jpg

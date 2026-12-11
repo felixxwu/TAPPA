@@ -275,13 +275,13 @@ impl Player {
                 }
             }
         } else if !want.is_empty() && want != self.car_id {
-            let (paths, files) = (self.opts.paths.clone(), self.opts.files.clone());
+            let paths = self.opts.paths.clone();
             let model = want.clone();
             // Only another car needs new physics geometry; swapping it would also reset the car on the road.
             let id = Some(car_of(&want)).filter(|id| *id != car_of(&self.car_id));
             self.car_rx = Some((want, later(async move {
                 let setup = match id {
-                    Some(id) => Some(game_loop::load_setup(&files, &id).await?),
+                    Some(id) => Some(game_loop::load_setup(&id)?),
                     None => None,
                 };
                 Ok((viewer::load_car_source(&paths, &model).await?, setup))

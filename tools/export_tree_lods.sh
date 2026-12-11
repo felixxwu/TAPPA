@@ -5,7 +5,7 @@ set -euo pipefail
 chrome=${CHROME:-"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}
 tools/build_labs.sh
 python3 - "$chrome" <<'PY'
-import base64, html, os, re, subprocess, sys, urllib.parse
+import base64, html, json, os, re, subprocess, sys, urllib.parse
 chrome, root = sys.argv[1], os.getcwd()
 def dom(query):
     return subprocess.run([chrome, "--headless=new", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",
@@ -17,14 +17,15 @@ def save(name, url):
     path = f"tools/levels/trees/512/{name}.png"
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "wb").write(base64.b64decode(url.split(",", 1)[1]))
-    side = open("tools/levels/trees/birch.png.import").read()
-    side = re.sub(r"^(uid|path|dest_files)=.*\n", "", side, flags=re.M).replace("trees/birch.png", f"trees/512/{name}.png")
-    open(path + ".import", "w").write(side)
+    manifest[path] = manifest["tools/levels/trees/birch.png"]
     print(path)
 presets = {"sitka_spruce": "Sitka spruce", "young_spruce": "Young spruce (edge)", "birch": "Welsh birch",
     "rowan": "Rowan sapling", "alder": "Alder", "scrub": "Roadside scrub", "snow_laden_spruce": "Snow-laden spruce",
     "snowy_young_spruce": "Snowy young spruce", "dusted_spruce": "Dusted spruce (far)", "snow_bowed_birch": "Snow-bowed birch",
     "alder_snowy": "Snowy alder", "rowan_snowy": "Snowy rowan", "scrub_snowy": "Snowy scrub"}
+manifest = json.load(open("assets.json"))
 for name, preset in presets.items():
     save(name, pre("atlasOut", urllib.parse.urlencode({"preset": preset, "atlas": 512})))
+with open("assets.json", "w") as f:
+    f.write("{\n" + ",\n".join(f" {json.dumps(k)}: {json.dumps(v)}" for k, v in sorted(manifest.items())) + "\n}\n")
 PY

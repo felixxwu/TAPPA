@@ -34,7 +34,7 @@ mod native {
             let (d, f) = (Paths::default(), GameFiles::default());
             return app::play::run(app::play::PlayOptions {
                 paths: Paths { assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels) },
-                files: GameFiles { rec: args.value("rec").unwrap_or(f.rec), car_setup: args.value("car-setup").unwrap_or(f.car_setup), levels: args.value("levels").unwrap_or(f.levels), car: args.value("car") },
+                files: GameFiles { rec: args.value("rec").unwrap_or(f.rec), levels: args.value("levels").unwrap_or(f.levels), car: args.value("car") },
                 frames: args.value("frames").and_then(|n| n.parse().ok()).unwrap_or(0),
                 screenshot: args.value("screenshot"),
                 autodrive: args.flag("autodrive"),
@@ -63,7 +63,7 @@ mod native {
             return pollster::block_on(state_shot(&args, &path));
         }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] [--car-setup=file] | --game-shot=<tick>,... [--rec=file] [--car-setup=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
+            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--inputs=file] [--spikes] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -73,7 +73,7 @@ mod native {
         let d = Paths::default();
         let paths = Paths { assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels) };
         let d = GameFiles::default();
-        let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels), car: None };
+        let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), levels: args.value("levels").unwrap_or(d.levels), car: None };
         let size = args.value("size").and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((0, 0));
         let gpu = render::Gpu::new(args.flag("software")).await?;
         let (mut world, game) = app::state::load(&gpu, &paths, &files, path, size).await?;
@@ -102,7 +102,7 @@ mod native {
         std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
         if let Some(ticks) = args.value("game-shot") {
             let d = GameFiles::default();
-            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
+            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
             let mut game = game_loop::load_game(&files).await?;
             let seat = match world.cam.as_deref() {
                 Some("cockpit") => Some(game::camera::manager::Mode::Cockpit),
@@ -161,7 +161,7 @@ mod native {
         }
         let opts = Options { fixed: args.flag("fixed"), ticks: args.value("ticks").and_then(|t| t.parse().ok()).unwrap_or(0) };
         let d = GameFiles::default();
-        let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), car_setup: args.value("car-setup").unwrap_or(d.car_setup), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
+        let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
         let perf = game_loop::replay_game(&gpu, &mut world, &files, None, &opts).await?;
         let label = args.value("label").unwrap_or_else(|| "rust-game".into());
         let stamp = platform::iso_now();

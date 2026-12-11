@@ -18,5 +18,3 @@ level = { path = "../level" }
 assets = { path = "../assets" }
 ui = { path = "../ui" }
 
-[dev-dependencies]
-parity = { path = "../parity" }

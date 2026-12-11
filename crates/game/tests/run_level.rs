@@ -4,7 +4,7 @@ use game::replay::Recording;
 use game::world_systems::run::game::Screen;
 use game::world_systems::run::Phase;
 use game::{Game, LevelFiles, Spawn, TickInput};
-use serde_json::{json, Value};
+use serde_json::json;
 
 fn read(p: &str) -> Option<Vec<u8>> {
     std::fs::read(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).ok()
@@ -12,13 +12,12 @@ fn read(p: &str) -> Option<Vec<u8>> {
 
 fn load() -> Option<Game> {
     let (bake, level, buildings) = (read("tools/levels/hafren_5km.bake.bin")?, read("tools/levels/hafren_5km.json")?, read("tools/levels/hafren_5km.buildings.bin")?);
-    let (setup_path, rec) = (parity::reference("car_setup.json")?, read("benchmark/runs/hafren.rec")?);
-    let setup: Value = serde_json::from_slice(&std::fs::read(setup_path).unwrap()).unwrap();
+    let rec = read("benchmark/runs/hafren.rec")?;
     let rec = Recording::parse(&rec).unwrap();
     let catalogue = config::Catalogue::authored();
     let authored = config::Config::defaults();
     let mut cfg = authored.clone();
-    let car = catalogue.apply_car(&mut cfg, &authored, 0).with_geometry(setup["wheels"].clone(), setup["body"].clone());
+    let car = catalogue.apply_car(&mut cfg, &authored, 0);
     let first = rec.pose(0).unwrap();
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
     Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).ok()

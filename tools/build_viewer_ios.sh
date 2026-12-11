@@ -19,9 +19,6 @@ rsync -a build/neutral/ ios/data/neutral/
 tools/prune_neutral.sh ios/data/neutral
 tools/ship_levels.sh ios/data/levels
 cp benchmark/runs/hafren.rec ios/data/
-D=web/game/data; [ -f build/parity/car_setup.json ] && D=build/parity
-cp "$D/car_setup.json" ios/data/
-mkdir -p ios/data/car_setups && cp -R "$D/car_setups/." ios/data/car_setups/
 command -v xcodegen >/dev/null || brew install xcodegen
 (cd ios && xcodegen generate)
 if [[ "$MODE" == sim ]]; then

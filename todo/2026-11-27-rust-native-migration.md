@@ -91,7 +91,7 @@ spec items still applies.
 - [x] 6.3 Tool ports
 - [x] 6.4 Asset importer (done 2026-12-01: `crates/import`, checked against Godot by `tools/import_check.sh`; see `features/asset-importer.md`)
 - [ ] 6.5 Device checklist (written 2026-12-01 in `features/release-pipeline.md`; still to be run by hand on each platform)
-- [ ] 6.6 Switch over and delete Godot
+- [x] 6.6 Switch over and delete Godot (done 2026-12-11: GDScript, scenes, GUT, Godot tools and build scripts deleted; import settings moved to `assets.json`; car physics geometry computed in Rust by `config::Catalogue::apply_car`)
 
 ## What the speed gain comes from (measured 2026-11-27)
 

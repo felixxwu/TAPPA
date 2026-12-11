@@ -6,9 +6,8 @@ point-to-point stages against a target time, take a card between stages (repair 
 boost), and spend what you earn in the car shop and the Workshop. Lose a run, keep the
 money.
 
-The game is written in Rust (`crates/`) and runs natively and on the web (WASM). The Godot
-project at the repository root (`scripts/`, `scenes/`, `project.godot`) is the old
-implementation, kept only as a reference while the port is finished.
+The game is written in Rust (`crates/`) and runs natively and on the web (WASM). It began as a
+Godot project, deleted in December 2026; git history has it.
 
 **Describing the game anywhere?** [`docs/store-listing.md`](docs/store-listing.md) is the
 single source of truth for the pitch and the checklist of every surface that has to be

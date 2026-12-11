@@ -5,51 +5,36 @@ documents one feature area: what it does, where it lives, how the pieces fit
 together, and which config knobs control it. Read this folder first to get
 oriented before diving into source.
 
-`rally` (TAPPA) is a small PS1-aesthetic **rally roguelike** written in **Rust** (`crates/`; the Godot
-project is a read-only reference being retired, so many pages below still cite its files).
+`rally` (TAPPA) is a small PS1-aesthetic **rally game** written in **Rust** (`crates/`).
 **The game world is one authored level, Hafren Forest** (see [level-editor.md](level-editor.md)),
 and the game is a run of stages on its roads ([rally-runs.md](rally-runs.md)).
 
-Earlier versions (a rally career, a run-based roguelike, a procedural free-roam island with a
-generated-stage harness) were deleted in November 2026 (the Hafren-only cleanup; its spec is in git history);
-git history has them.
+The game was first written in Godot and ported to Rust; the Godot project was deleted in
+December 2026. **Many pages below were written for the Godot version** and still cite
+`scripts/*.gd`, `*.tscn` and `tests/headless/` files that no longer exist. What they describe is
+usually what the Rust port does, under the same names (`car.gd` → `crates/physics/src/car.rs`,
+`level_streamer.gd` → `crates/terrain` + `crates/game/src/load.rs`, …). When you use such a page,
+find the Rust code and rewrite the page's references to it (CLAUDE.md, "Feature documentation").
+Old GDScript can be read from git history (`git log --all -- scripts/<file>.gd`).
 
 ## How to use this folder
 
-- Skim this README for the big picture and file map.
+- Skim this README for the big picture and the crate map at the bottom.
 - Open the feature file that matches what you're working on.
-- Every gameplay/look value lives in `scripts/game_config.gd` (a `GameConfig`
-  resource). Scripts/scenes only hold fallback defaults. See
+- Every gameplay/look value lives in `config/game.toml`, and the catalogues (cars, engines,
+  parts, regions, weather) in `config/catalogue/*.json`, both read by `crates/config`. See
   [configuration.md](configuration.md).
-- **Every area doc opens with a `**Source:**` line and a `**Tests:**` line.** The
-  first says which scripts own the behaviour; the second names the
-  `tests/headless/test_*.gd` files that cover it, so you can tell what your change
-  will break without searching for it. Keep both current when you change an area,
-  and give any new doc both plus an entry in the index table below — all three are
-  enforced by `tests/headless/test_features_docs.gd`.
-- **The scripts point back.** Source scripts carry a `# Docs:` / `# Tests:`
-  breadcrumb in their header naming the area doc(s) and covering test file(s) —
-  update the doc and extend the tests **in the same change** as the code; that
-  pair of lines is the reminder at the point of use. When you add a script or
-  re-home one, give it the breadcrumb and keep it accurate.
-  **The `# Tests:` line names at most three PRIMARY test files, not every test that
-  touches the script** — it ends with the `grep` that finds the rest. A longer list
-  stops being a pointer and becomes a haystack the reader skips, which is exactly
-  how a change ships against an assertion nobody read. Both halves are enforced by
-  `tests/headless/test_script_breadcrumbs.gd`: named docs and tests must exist, and
-  the test list must stay within the cap.
-- **Before you change behaviour, find the assertion that pins it.** The breadcrumb
-  tells you where to look; the thing to look FOR is an existing test that encodes
-  the behaviour you are about to change. Two failure shapes, both observed: the test
-  goes red and you hand back a broken suite, or — worse — it keeps passing for an
-  incidental reason and quietly becomes order-dependent. Renegotiating such an
-  assertion (updating it, and saying so) is part of the change, not follow-up work.
+- Area docs open with a `**Source:**` line and a `**Tests:**` line. Keep both current when you
+  change an area (pointing at Rust files), and give any new doc both plus an entry in the index
+  table below.
+- **Before you change behaviour, find the assertion that pins it** (`grep` the crate's tests).
+  Renegotiating such an assertion (updating it, and saying so) is part of the change, not
+  follow-up work.
 
 ## Feature index
 
 | File | Covers |
 |------|--------|
-| [architecture.md](architecture.md) | Project layout, scene tree, autoloads, data flow |
 | [configuration.md](configuration.md) | `GameConfig` resource — every tunable, the `Config` autoload |
 | [save-persistence.md](save-persistence.md) | `Save` autoload — player profile (owned cars, HP, inventory, the world block) at `user://profile.json` |
 | [cloud-save.md](cloud-save.md) | Optional Firebase account — sign-in, Firestore profile sync, conflict resolution |
@@ -89,10 +74,10 @@ git history has them.
 | [level-streamer.md](level-streamer.md) | `LevelStreamer` (`scripts/level_streamer.gd`): the level's ground streamed in four levels of detail with collision under the car, under a strict frame budget, on worker threads |
 | [stage-replay.md](stage-replay.md) | The cleared stage replayed on a loop before its results: recording, pose-fed playback through the real car tick, the five-shot director camera |
 | [rally-runs.md](rally-runs.md) | The game mode: menu-only runs of timed stages on random road routes, opponent cars won by beating them, per-car bought parts, upgrade draft, `run_balance` report, delta HUD |
-| [rust-game.md](rust-game.md) | The Phase 5 game crates (`config`, `ui`, `game`): what each owns, how they are tested against Godot |
+| [rust-game.md](rust-game.md) | The game crates (`config`, `ui`, `game`): what each owns |
 | [rust-sim.md](rust-sim.md) | The Phase 4 simulation crates (`gdcompat`, `synth`, `level`, `terrain`, `engine_sim`, `physics`) |
 | [neutral-format.md](neutral-format.md) | The Godot-free data files (`.bake.bin`, `.tapn` textures / scenes / fonts, resource JSON) in one zstd container, and the parity manifest the Rust reader is diffed against |
-| [asset-importer.md](asset-importer.md) | `crates/import`: the Godot-free importer that writes the `.tapn` files from the source assets (`.import` settings, glTF, textures, SVG, font), and `tools/import_check.sh`, which diffs it against Godot's export |
+| [asset-importer.md](asset-importer.md) | `crates/import`: writes the `.tapn` files from the source assets listed in `assets.json` (glTF, textures, SVG, font, music) |
 | [renderer.md](renderer.md) | The Rust wgpu renderer core: buffers, batches, GPU cull, slot pools, upload budget, texture upload, the WebGL2 (CPU-cull) fallback path |
 | [level-editor.md](level-editor.md) | **The game world (default mode):** `level_view.tscn` (`LevelView`, `Scenes.WORLD`), which drives the Hafren level (`GameConfig.level_path`), and `tools/level_editor_lab.html` (2D/3D level editor) that authors it; its map (M), with discovery fog (`LevelDiscovery`) The lab's roads and ground run the game's Rust code through `crates/labs` (`tools/build_labs.sh`). |
 | [spectators.md](spectators.md) | Roadside crowds (start/mid/end) — boids-style steering while upright, knocked into single-capsule ragdolls by the car; ghost to the car, not obstacles; `tools/spectator_lab.html` procedural stylised spectator generator |
@@ -118,49 +103,33 @@ git history has them.
 | [adaptive-graphics.md](adaptive-graphics.md) | The level tunes its own draw distances, effects and resolution live to hold the frame rate; full-detail terrain kept under the car; the P overlay's adaptive page |
 | [benchmark.md](benchmark.md) | The Hafren replay benchmark (`run_level_replay.sh`, `?replay=1`): record a drive, replay it and measure every frame; the report and the phone profiling loop |
 | [controls.md](controls.md) | Full input map / key bindings |
-| [testing.md](testing.md) | GUT test suite, render smoke test, `run_tests.sh` |
+| [testing.md](testing.md) | `cargo test`: where tests live, synthetic cars, tests that need the level bake |
 | [determinism.md](determinism.md) | `RngStreams` — every random draw from a named stream seeded off one `--seed`, so replays repeat exactly |
 | [release-pipeline.md](release-pipeline.md) | The `Release` workflow — cache gate, Cloudflare Pages (web), itch/Play/GitHub Pages/Firestore jobs, the `install-butler` composite action, secrets |
 | [update-check.md](update-check.md) | Launch-time "a newer build is out" prompt for every NATIVE build (Play included — a testing track doesn't self-update) — `UpdateCheck`, the Pages-published `version.json`, per-store destinations, why web is excluded |
 
-## File-to-feature quick map
+## Crate map
 
-| Feature | Primary source |
-|---------|----------------|
-| Car control | `scripts/car.gd`, `car.tscn` |
-| Tire forces | `scripts/drivetrain.gd` |
-| Engine/gearbox | `scripts/engine.gd`, `scripts/engine_library.gd` (`EngineLibrary` — engine catalog) |
-| Engine sound | `scripts/engine_audio.gd`, `scripts/engine_audio_synth.gd` |
-| Sound effects (any "play a sound when X" task) | `scripts/audio.gd` (`Audio` autoload — `play_beep`), see `features/sfx.md` |
-| Exhaust flames | `scripts/exhaust_flames.gd` |
-| Level ground | `scripts/level_streamer.gd` (`LevelStreamer`) — see [level-streamer.md](level-streamer.md) |
-| Trees & bushes | `scripts/level_trees.gd`, `scripts/foliage.gd`, `shaders/level_tree.gdshader` |
-| Camera | `scripts/chase_camera.gd`, `scripts/camera_manager.gd` (`CameraManager` — modes, cycle, persistence), `tools/bonnet_clearance.gd` (per-car bonnet cam height) |
-| HUD | `scripts/hud.gd` |
-| Config | `scripts/game_config.gd`, `scripts/config.gd` |
-| Player profile / saves | `scripts/save_manager.gd` (`Save` autoload), `scripts/car_library.gd` (car metadata + stable ids) |
-| Regions | `scripts/region_library.gd` (`RegionLibrary` — region catalogue, look overrides) |
-| Effects funnel | `scripts/upgrade_library.gd` (`UpgradeLibrary` — the `EFFECTS` table, `apply`; no longer a catalogue), `scripts/boost_library.gd` (`BoostLibrary` — the parts catalogue) |
-| Per-car tuning | `scripts/tuning_library.gd` (`TuningLibrary` — grip/brake/aero sliders), `scripts/drivetrain.gd` (brake-bias split), `scripts/tuning_panel.gd` (the slider UI, hosted by the rest stop page) |
-| Cosmetic wheels | `scripts/wheel_style.gd` (`WheelStyle` — style resolution), `scripts/car_library.gd` (`wheel_catalogue`), `scripts/car.gd` (`reskin_wheels`) — **no screen fits them today** |
-| Engine swap / detune | `scripts/engine_swap.gd` (`EngineSwap` — current-engine resolution, layout label, mass/weight-front recompute), `scripts/car.gd` (`_apply_engine_swap`) |
-| Damage / HP | `scripts/damage_model.gd` (`DamageModel`), `scripts/car.gd` (contacts + effects) |
-| Settings page | `scripts/settings_menu.gd` (`SettingsMenu` — shared camera-angle + key-binding + mobile-control picker) |
-| Photo mode | `scripts/photo_mode_host.gd` (`PhotoModeHost`: the pause menu's row, screen clearing), `scripts/photo_mode.gd` (the camera), `scripts/photo_mode_controls.gd` (touch) — see [camera.md](camera.md) |
-| Key rebinding | `scripts/input_remap.gd` (`InputRemap` autoload — keyboard/controller rebind over the InputMap) |
-| Pause menu | `scripts/pause_menu.gd` (`PauseMenu` — top-right freeze button → Resume / Settings) |
-| Scene wiring | `scripts/level_view.gd`, `level_view.tscn` |
-| Shaders | `shaders/ps1_models_lit.gdshader`, `shaders/ps1_post_process.gdshader`, `shaders/level_tree.gdshader`, `shaders/level_ground.gdshader` (level view ground + gravel and tarmac roads, [level-editor.md](level-editor.md)) |
-| Headlight cone (night + storm) | `shaders/headlight_cone.gdshaderinc` (the shared `global uniform` block + `headlight_lit()`, included by the five lit shaders), `scripts/headlight_cone.gd` (`HeadlightCone` — `amount` / `has_headlights` / `params` / `push` / `reset`), the weather table's `headlights` key (`scripts/weather_library.gd` → `headlight_amount`), `project.godot` `[shader_globals]`, `scripts/level_view.gd` and `scripts/level_weather.gd` (push / reset) — see [rendering.md](rendering.md), [weather.md](weather.md) |
-| Tree wind sway | `shaders/wind_sway.gdshaderinc` (the shared `global uniform` block + `wind_sway_offset()`, included by `level_tree`), `scripts/wind_sway.gd` (`WindSway` — `strength` / `direction_deg` / `params` / `push` / `base` / `reset`), the weather table's `foliage_wind` key (`scripts/weather_library.gd`), `project.godot` `[shader_globals]`, `scripts/level_view.gd` (`apply_weather` / `_exit_tree`) — see [trees.md](trees.md), [weather.md](weather.md) |
-| Weather dimming of fake-lit materials | `scripts/game_config.gd` (`weather_lit` — the rule; `apply_car_light`; the runtime `weather_sun_mult`) — see [weather.md](weather.md), [rendering.md](rendering.md) |
-| Sky panorama | `scripts/level_weather.gd` (`LevelWeather` — `GameConfig.default_sky_panorama`, overridden by a condition's `sky_panorama` key; only night has one, `night_sky_panorama` / `textures/sky-night.jpg`), `level_view.tscn` (`WorldEnvironment`'s `PanoramaSkyMaterial`) — see [weather.md](weather.md) |
-| Rust crates / build spike | `crates/`, `tools/build_viewer_web.sh`, `tools/web_check.mjs`  — see [rust-spike.md](rust-spike.md) |
-| Debug | `scripts/wheel_force_debug.gd`, `scripts/level_stats.gd` |
-| Benchmark | `benchmark/level_replay.gd`, `run_level_replay.sh`, `scripts/benchmark_mode.gd` (`Benchmark` autoload), `scripts/benchmark_stats.gd`, `scripts/benchmark_report.gd` |
-| Tests | `tests/`, `run_tests.sh` |
-| Release / CI | `.github/workflows/deploy.yml`, `.github/actions/install-butler/action.yml`, `build_web.sh`, `tools/deploy_pages.sh`, `cloudflare/`, `build_android.sh`, `build_windows.sh`, `build_android_play.sh` |
-| Update check | `scripts/update_check.gd` (`UpdateCheck`; no screen hosts it since the title screen was deleted), `deploy.yml` → `deploy-pages` (`docs/version.json`) |
+| Crate | Owns |
+|-------|------|
+| `app` | The game binary (`viewer`): native window, web page, the playing shell (`shell.rs`, `play.rs`), the replay benchmark, screenshot tools, the P overlay (`Perf`) |
+| `game` | The game state and `Game::tick`: car, level, streamer, trees, crowds, camera, pages, HUD, runs, save and cloud (`features/rust-game.md`) |
+| `ui` | Menu pages as plain data: layout, theme (`theme.rs`), focus and keyboard / pad navigation (`nav.rs`) |
+| `config` | Tunables (`config/game.toml`), catalogues, and `Catalogue::apply_car` (a car's config and its physics geometry) |
+| `physics` | Jolt wrapper, the car (`car.rs`), damage, tree falls, ragdolls; synthetic test cars in `testing.rs` |
+| `engine_sim` | Engine, gearbox, clutch, forced induction, the tyre model (`drivetrain.rs`) |
+| `synth` | Engine audio synthesis |
+| `level`, `terrain`, `bake` | The level's terrain queries, ground-chunk building, and the offline level bake |
+| `models`, `props` | Seeded model generators (buildings, shops, start lines, spectators, trees) and hand-built props |
+| `render` | The wgpu renderer (`features/renderer.md`) |
+| `platform` | Native vs web: files, storage, audio, input devices, workers |
+| `net` | Multiplayer lobbies (`features/multiplayer.md`) |
+| `assets`, `import` | The `.tapn` data format and the asset importer (`assets.json`; `features/asset-importer.md`) |
+| `labs` | The game's code compiled to WASM for the browser labs in `tools/` |
+| `gdcompat` | Godot-exact maths and RNG the port kept so saves and replays stay compatible |
+
+Release / CI: `.github/workflows/deploy.yml`, `tools/build_viewer_web.sh`, `tools/build_rust_*.sh`,
+`tools/build_viewer_ios.sh`, `tools/deploy_pages.sh`, `cloudflare/` ([release-pipeline.md](release-pipeline.md)).
 
 > **Keep this current:** when you add or change a feature, update the matching
 > file here in the same piece of work (see CLAUDE.md).

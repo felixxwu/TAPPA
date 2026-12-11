@@ -9,7 +9,7 @@ use game::Game;
 use physics::testing::{baseline_car, synthetic_setup};
 use physics::world::GodotWorld;
 use physics::{car::Car, Shape};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::rc::Rc;
 
 struct Offline;
@@ -21,7 +21,7 @@ impl Transport for Offline {
 }
 
 fn game() -> Option<Game> {
-    let template: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json")?).unwrap()).unwrap();
+    let template = physics::testing::template();
     let setup = synthetic_setup(&baseline_car(), &template);
     let mut gw = GodotWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
@@ -79,7 +79,7 @@ fn parts_change_the_driven_car() {
 #[test]
 fn swapping_the_car_keeps_it_in_place_and_replaces_the_body() {
     let Some(mut g) = game() else { return };
-    let template: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json").unwrap()).unwrap()).unwrap();
+    let template = physics::testing::template();
     let setup = config::CarSetup { id: fitting::car_id(&g), wheelbase: 2.5, engine_pos: 0.5, name: "x".into(), max_hp: None, drive_mode: 0, config: config::Config::defaults(), weather_grip: vec![], wheels: template["wheels"].clone(), body: template["body"].clone() };
     let (old_id, at) = (g.car.id, g.car.vehicle.transform.origin);
     g.swap_car(&setup);

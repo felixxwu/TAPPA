@@ -20,7 +20,7 @@ impl Transport for Offline {
 }
 
 fn game() -> Option<Game> {
-    let template: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json")?).unwrap()).unwrap();
+    let template = physics::testing::template();
     let setup = synthetic_setup(&baseline_car(), &template);
     let mut gw = GodotWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);

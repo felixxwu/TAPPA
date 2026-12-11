@@ -63,13 +63,12 @@ fn load() -> Option<Game> {
 
 fn load_with_setup() -> Option<(Game, config::CarSetup)> {
     let f = files()?;
-    let (setup_path, rec) = (parity::reference("car_setup.json")?, read("benchmark/runs/hafren.rec")?);
-    let setup: Value = serde_json::from_slice(&std::fs::read(setup_path).unwrap()).unwrap();
+    let rec = read("benchmark/runs/hafren.rec")?;
     let rec = Recording::parse(&rec).unwrap();
     let catalogue = config::Catalogue::authored();
     let authored = config::Config::defaults();
     let mut cfg = authored.clone();
-    let car = catalogue.apply_car(&mut cfg, &authored, 0).with_geometry(setup["wheels"].clone(), setup["body"].clone());
+    let car = catalogue.apply_car(&mut cfg, &authored, 0);
     let first = rec.pose(0).unwrap();
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
     let game = Game::load(&LevelFiles { bake: &f.bake, level: &f.level, buildings: &f.buildings }, cfg, &car, spawn, 1).unwrap();

@@ -1,7 +1,7 @@
-//! Assembles `car.tscn.tapn` from `car.json`: GLB bodies, box and cylinder parts and their placements, the way Godot built the scene from `car.tscn`.
+//! Assembles `car.tscn.tapn` from `car.json`: GLB bodies, box and cylinder parts and their placements.
 
 use crate::{
-    ini::Ini,
+    settings,
     mesh::Surface,
     out::Out,
     scene::{add_model, load, mul, Builder, Mat4, IDENTITY},
@@ -163,8 +163,7 @@ pub fn import(root: &Path, out: &mut Out) -> Result<(), String> {
         if let Some(glb) = node["glb"].as_str() {
             let src = root.join(glb);
             let dir = Path::new(glb).parent().unwrap().to_string_lossy().to_string();
-            let sidecar = fs::read_to_string(format!("{}.import", src.display())).map_err(|e| e.to_string())?;
-            let lods = Ini::parse(&sidecar).bool("params", "meshes/generate_lods").unwrap_or(true);
+            let lods = settings::of(root, glb).bool("meshes/generate_lods").unwrap_or(true);
             add_model(&mut b, &load(&src, &format!("res://{dir}"))?, lods, &format!("{path}/"), &xf, visible);
             continue;
         }

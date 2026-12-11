@@ -1,6 +1,6 @@
 //! Decodes a source image and writes it as a `texture` `.tapn`: every mip level of decoded pixels, with Godot's import-time edits (size limit, alpha-border fix, mipmaps) reproduced.
 
-use crate::ini::Ini;
+use crate::settings::Settings;
 use crate::out::Section;
 use serde_json::{json, Map, Value};
 
@@ -119,29 +119,29 @@ pub fn with_mipmaps(img: &Image) -> Vec<u8> {
     assets::texture::mip_chain(&img.data, img.w, img.h, img.ch)
 }
 
-/// Reads one source file and its `.import` settings into the header and sections of its `.tapn`.
-pub fn import(ext: &str, bytes: &[u8], ini: &Ini) -> Result<(Map<String, Value>, Vec<Section>), String> {
-    let svg_scale = ini.float("params", "svg/scale").unwrap_or(1.0);
+/// Reads one source file and its import settings into the header and sections of its `.tapn`.
+pub fn import(ext: &str, bytes: &[u8], opts: &Settings) -> Result<(Map<String, Value>, Vec<Section>), String> {
+    let svg_scale = opts.float("svg/scale").unwrap_or(1.0);
     let mut img = decode(ext, bytes, svg_scale)?;
-    let mode = ini.int("params", "compress/mode").unwrap_or(0);
+    let mode = opts.int("compress/mode").unwrap_or(0);
     let stored = if mode == 2 { "VRAM" } else { "RGBA8" };
-    let limit = ini.int("params", "process/size_limit").unwrap_or(0) as usize;
+    let limit = opts.int("process/size_limit").unwrap_or(0) as usize;
     if limit > 0 && (img.w > limit || img.h > limit) {
         let (nw, nh) = if img.w >= img.h { (limit, (img.h * limit / img.w).max(1)) } else { ((img.w * limit / img.h).max(1), limit) };
         img = img.downscale(nw, nh)?;
     }
-    if ini.bool("params", "process/fix_alpha_border").unwrap_or(true) {
+    if opts.bool("process/fix_alpha_border").unwrap_or(true) {
         img.fix_alpha_edges();
     }
     if mode == 2 || ext == "webp" && img.ch == 4 {
         img = img.to_rgba();
     }
-    let mips = if ini.bool("params", "mipmaps/generate").unwrap_or(false) { mip_count(img.w, img.h) } else { 0 };
+    let mips = if opts.bool("mipmaps/generate").unwrap_or(false) { mip_count(img.w, img.h) } else { 0 };
     let pixels = if mips > 0 { with_mipmaps(&img) } else { img.data.clone() };
     let mut params = Map::new();
     for k in ["compress/mode", "compress/lossy_quality", "mipmaps/generate"] {
-        if let Some(v) = ini.raw("params", k).and_then(|v| serde_json::from_str::<Value>(v).ok()) {
-            params.insert(k.into(), v);
+        if let Some(v) = opts.get(k) {
+            params.insert(k.into(), v.clone());
         }
     }
     let mut header = Map::new();

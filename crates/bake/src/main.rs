@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 fn project_root(save: &Path) -> PathBuf {
     let abs = save.canonicalize().unwrap_or_else(|_| save.to_path_buf());
-    abs.ancestors().find(|p| p.join("project.godot").exists()).map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+    abs.ancestors().find(|p| p.join("assets.json").exists()).map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
 const TREE_DRAW_M: f32 = 1500.0;
@@ -47,7 +47,7 @@ fn run(args: &[String]) -> Result<(), String> {
             let same = compare::compare(&std::fs::read(a).map_err(|e| e.to_string())?, &std::fs::read(b).map_err(|e| e.to_string())?)?;
             if same { Ok(()) } else { Err("bakes differ".into()) }
         }
-        [f] if f == "--ui-palette" => ui_palette::run(&project_root(Path::new("."))),
+        [f] if f == "--ui-palette" => ui_palette::run(),
         [f, save] if f == "--key" => {
             println!("{}", key::keys(&std::fs::read(save).map_err(|e| format!("{save}: {e}"))?)?.1);
             Ok(())

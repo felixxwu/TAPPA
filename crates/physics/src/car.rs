@@ -328,13 +328,13 @@ impl Car {
         Car::spawn(gw, &setup.to_json(), pos, rot, game_seed)
     }
 
-    /// Builds the car from the `car_setup.json` the Godot run wrote and drops its body into `gw` at `pos`/`rot`.
+    /// Builds the car from its setup (`config::CarSetup::to_json`) and drops its body into `gw` at `pos`/`rot`.
     pub fn spawn(gw: &mut GodotWorld, setup: &Value, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
         let config = &setup["config"];
         let body = &setup["body"];
         let mass = body["mass"].as_f64().unwrap() as f32;
         let com = vec3_of(&body["center_of_mass"]);
-        let hull: Vec<[f32; 3]> = body["shapes"][0]["points"].as_array().expect("car_setup.json has no hull points").iter().map(|p| [0, 1, 2].map(|i| p[i].as_f64().unwrap() as f32)).collect();
+        let hull: Vec<[f32; 3]> = body["shapes"][0]["points"].as_array().expect("car setup has no hull points").iter().map(|p| [0, 1, 2].map(|i| p[i].as_f64().unwrap() as f32)).collect();
         let extent = |h: &[[f32; 3]]| (0..3).map(|k| h.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - h.iter().map(|p| p[k]).fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
         let authored = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
         // The body collides with a hull whose floor is raised clear of the ground at full bump, so a bottomed-out landing hits on the

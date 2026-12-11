@@ -6,6 +6,4 @@ cd "$(dirname "$0")"
 . tools/host_cc.sh
 export PATH="$HOME/.cargo/bin:$PATH"
 tools/fetch_viewer_data.sh
-# The car data is a committed snapshot (web/game/data); a fresh local Godot export (build/parity) wins, as in the web build.
-D=web/game/data; [ -f build/parity/car_setup.json ] && D=build/parity
-exec cargo run --release -p app --bin viewer -- --play --car-setup="$D/car_setup.json" "$@"
+exec cargo run --release -p app --bin viewer -- --play "$@"

@@ -17,9 +17,6 @@ rsync -a build/neutral/ "$DATA/neutral/"
 tools/prune_neutral.sh "$DATA/neutral"
 tools/ship_levels.sh "$DATA/levels"
 cp benchmark/runs/hafren.rec "$DATA/"
-D=web/game/data; [ -f build/parity/car_setup.json ] && D=build/parity
-cp "$D/car_setup.json" "$DATA/"
-mkdir -p "$DATA/car_setups" && cp -R "$D/car_setups/." "$DATA/car_setups/"
 (cd "$DATA" && { echo "$COMMITS"; find . -type f ! -name index.txt | sed 's|^\./||' | sort; } > index.txt)
 
 # 16 KB page alignment: NDK r28 does it by default, the flag keeps older NDKs honest.

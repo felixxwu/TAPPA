@@ -3,8 +3,7 @@
 use crate::{Catalogue, Config, Value};
 use serde_json::Value as Json;
 
-/// Everything the physics car is built from. `wheels` and `body` are geometry the catalogue only implies
-/// (hull, hardpoints, wheel properties); until that is ported they come from a Godot `car_setup.json`.
+/// Everything the physics car is built from: the tuned config plus the body and wheel geometry worked out from the catalogue entry.
 #[derive(Clone, Debug)]
 pub struct CarSetup {
     pub id: String,
@@ -20,13 +19,7 @@ pub struct CarSetup {
 }
 
 impl CarSetup {
-    pub fn with_geometry(mut self, wheels: Json, body: Json) -> CarSetup {
-        self.wheels = wheels;
-        self.body = body;
-        self
-    }
-
-    /// The `car_setup.json` shape `physics::Car::spawn` reads.
+    /// The JSON shape `physics::Car::spawn` reads.
     pub fn to_json(&self) -> Json {
         serde_json::json!({
             "config": self.config.to_json(),
@@ -47,7 +40,7 @@ fn num(v: &Value, key: &str) -> f64 {
 }
 
 /// The per-axle suspension-geometry keys (`<key>_front` / `<key>_rear`); the same list `engine_sim::geometry::AXLE_KEYS` reads.
-const GEOMETRY_KEYS: [&str; 12] = [
+pub const GEOMETRY_KEYS: [&str; 12] = [
     "caster_deg",
     "kingpin_deg",
     "scrub_radius_m",
@@ -165,8 +158,68 @@ impl Catalogue {
             drive_mode,
             config: cfg.clone(),
             weather_grip,
-            wheels: Json::Null,
-            body: Json::Null,
+            wheels: wheels(spec, cfg),
+            body: body(spec, cfg),
         }
     }
+}
+
+fn vec3(spec: &Value, key: &str) -> [f64; 3] {
+    let l = spec.get(key).and_then(Value::as_list).unwrap_or_else(|| panic!("catalogue car has no {key}"));
+    [0, 1, 2].map(|i| l[i].as_f64().unwrap())
+}
+
+/// The chassis: mass, centre of mass along the wheelbase from the front weight share, and the collision hull.
+fn body(spec: &Value, cfg: &Config) -> Json {
+    let [x, y, z] = vec3(spec, "body");
+    let com_z = num(spec, "wheelbase") * (0.5 - cfg.f64("weight_front"));
+    serde_json::json!({
+        "mass": cfg.f64("mass"),
+        "center_of_mass": [0.0, cfg.f64("com_height"), com_z],
+        "shapes": [{ "points": hull_points([x, y - 0.3, z], x * cfg.f64("hitbox_chamfer_fraction")) }],
+    })
+}
+
+/// A box with its four vertical corners cut at 45 degrees, so a glancing hit slides off instead of catching a square corner.
+/// 16 points: the 8 top-view corners clockwise from the front right (-z is forward), each as [top, bottom].
+pub fn hull_points(size: [f64; 3], chamfer: f64) -> Vec<[f64; 3]> {
+    let [hx, hy, hz] = size.map(|v| v * 0.5);
+    let c = chamfer.clamp(0.0, hx.min(hz) * 0.99);
+    let outline = [(hx, -hz + c), (hx - c, -hz), (-hx + c, -hz), (-hx, -hz + c), (-hx, hz - c), (-hx + c, hz), (hx - c, hz), (hx, hz - c)];
+    outline.iter().flat_map(|&(x, z)| [[x, hy, z], [x, -hy, z]]).collect()
+}
+
+/// The four wheels (front left, front right, rear left, rear right): mounts at the car's track and wheelbase, and each axle's springs.
+/// Mounts sit `hidden_bump_travel` above where the tyre may be drawn, and the springs are that much longer, so hard hits have more stroke.
+fn wheels(spec: &Value, cfg: &Config) -> Json {
+    const DRAWN_MOUNT_Y: f64 = -0.1;
+    let hidden = cfg.f64("hidden_bump_travel");
+    let (half_track, half_base) = (num(spec, "track") * 0.5, num(spec, "wheelbase") * 0.5);
+    let wf = cfg.f64("weight_front");
+    let names = [("WheelFL", -1.0, -1.0), ("WheelFR", 1.0, -1.0), ("WheelRL", -1.0, 1.0), ("WheelRR", 1.0, 1.0)];
+    names
+        .iter()
+        .map(|&(name, sx, sz)| {
+            let front = sz < 0.0;
+            let k = cfg.f64("suspension_stiffness") * 2.0 * if front { wf } else { 1.0 - wf };
+            let own = cfg.f64(if front { "suspension_travel_front" } else { "suspension_travel_rear" });
+            let travel = if own > 0.0 { own } else { cfg.f64("suspension_travel") } + hidden;
+            serde_json::json!({
+                "name": name,
+                "hardpoint": [sx * half_track, DRAWN_MOUNT_Y + hidden, sz * half_base],
+                "props": {
+                    "wheel_radius": cfg.f64("wheel_radius"),
+                    "suspension_travel": travel,
+                    "wheel_rest_length": travel,
+                    "suspension_stiffness": k,
+                    "damping_compression": k.sqrt(),
+                    "damping_relaxation": 1.5 * k.sqrt(),
+                    "suspension_max_force": 1.0e6,
+                    "wheel_roll_influence": 0.1,
+                    "use_as_steering": front,
+                    "use_as_traction": !front,
+                },
+            })
+        })
+        .collect()
 }

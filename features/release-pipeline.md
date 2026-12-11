@@ -97,7 +97,7 @@ keep the Android build template on target API 36.
 downloads the data from `export-data`;
 `deploy_pages.sh` refuses to deploy without them. It stages the page at
 `/index.html` (`cloudflare/_redirects` sends old `/rust/` links there) (its module import and the `assets`/`levels` defaults rewritten to
-`/b/<id>/rust/...`) and everything else under `/b/<id>/rust/`: `viewer.js` (plus `hafren.rec`, `car_setup.json` and `car_setups/` beside the page itself, since the game fetches them relative to it; the car data is the committed snapshot `web/game/data`, because the Godot export that makes `build/parity` no longer runs in CI),
+`/b/<id>/rust/...`) and everything else under `/b/<id>/rust/`: `viewer.js` (plus `hafren.rec` beside the page itself, since the game fetches it relative to it; the car data is the committed snapshot `web/game/data`, because the Godot export that makes `build/parity` no longer runs in CI),
 `viewer_bg.wasm`, `neutral/` (all of build/neutral but the manifest: car, models, fonts, icons, music, camera path, level geometry, textures, tree
 sheets) and `levels/` (bake, buildings, level json). `put()` in the script sends any file over
 25 MiB (`*.bake.bin`) to R2 gzipped, like the engine files.
@@ -248,12 +248,6 @@ Store Connect API key. The `.ipa` is also kept as a workflow artifact.
   `fetch-depth: 0` like the export jobs. See [update-check.md](update-check.md).
 - **Pages needs its source set to "GitHub Actions"** (Settings → Pages), not the
   legacy `/docs` branch build.
-- **CI imports one file at a time.** Every "Import project" step appends
-  `editor/import/use_multiple_threads=false` to the runner's `project.godot` (never
-  committed): on the GitHub runners, compressing a VRAM texture (`grass.jpg`,
-  `gravel.jpg`, `sky_field.png`) on an import worker thread sometimes never returns,
-  and the import hung for hours. It has to go in `project.godot` because the editor
-  (`--import`) ignores `override.cfg`. `timeout 600` stays as a backstop.
 
 ## Device checklist
 

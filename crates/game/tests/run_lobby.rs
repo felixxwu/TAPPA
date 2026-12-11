@@ -10,10 +10,10 @@ use physics::car::Car;
 use physics::testing::{baseline_car, synthetic_setup};
 use physics::world::GodotWorld;
 use physics::Shape;
-use serde_json::{json, Value};
+use serde_json::json;
 
 fn game() -> Option<Game> {
-    let template: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json")?).unwrap()).unwrap();
+    let template = physics::testing::template();
     let setup = synthetic_setup(&baseline_car(), &template);
     let mut gw = GodotWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
@@ -28,11 +28,10 @@ fn read(p: &str) -> Option<Vec<u8>> {
 /// A game on the real Hafren level, so stages are built on its roads.
 fn level_game() -> Option<Game> {
     let (bake, level, buildings) = (read("tools/levels/hafren_5km.bake.bin")?, read("tools/levels/hafren_5km.json")?, read("tools/levels/hafren_5km.buildings.bin")?);
-    let setup: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json")?).unwrap()).unwrap();
     let catalogue = config::Catalogue::authored();
     let authored = config::Config::defaults();
     let mut cfg = authored.clone();
-    let car = catalogue.apply_car(&mut cfg, &authored, 0).with_geometry(setup["wheels"].clone(), setup["body"].clone());
+    let car = catalogue.apply_car(&mut cfg, &authored, 0);
     let rec = Recording::parse(&read("benchmark/runs/hafren.rec")?).unwrap();
     let first = rec.pose(0).unwrap();
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };

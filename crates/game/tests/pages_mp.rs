@@ -9,13 +9,12 @@ use physics::car::Car;
 use physics::testing::{baseline_car, synthetic_setup};
 use physics::world::GodotWorld;
 use physics::Shape;
-use serde_json::Value;
 use ui::layout::Rect;
 use ui::nav::Action as Nav;
 use ui::FontMetrics;
 
 fn game() -> Option<Game> {
-    let template: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json")?).unwrap()).unwrap();
+    let template = physics::testing::template();
     let setup = synthetic_setup(&baseline_car(), &template);
     let mut gw = GodotWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);

@@ -95,7 +95,23 @@ pub fn baseline_car() -> CarConfig {
     car
 }
 
-/// A `car_setup.json`-shaped value for a synthetic car: body, hull and wheel geometry come from `car`, every other tunable from `template` (a recorded setup, so tests never name a catalogue car).
+/// A whole car setup to start synthetic cars from: the default config on the catalogue's first car, whose own numbers `synthetic_setup`
+/// replaces. Its suspension geometry, tyre trail and camber loss, and dampers are neutral, so a test that needs them sets its own.
+pub fn template() -> serde_json::Value {
+    let authored = config::Config::defaults();
+    let mut s = config::Catalogue::authored().apply_car(&mut authored.clone(), &authored, 0);
+    for key in config::GEOMETRY_KEYS {
+        for axle in ["front", "rear"] {
+            s.config.set_num(&format!("{key}_{axle}"), 0.0).unwrap();
+        }
+    }
+    for key in ["damping_ratio", "tire_pneumatic_trail_m", "tire_camber_grip_loss"] {
+        s.config.set_num(key, 0.0).unwrap();
+    }
+    s.to_json()
+}
+
+/// A car setup for a synthetic car: body, hull and wheel geometry come from `car`, every other tunable from `template`, so tests never name a catalogue car.
 pub fn synthetic_setup(car: &CarConfig, template: &serde_json::Value) -> serde_json::Value {
     use serde_json::json;
     let mut s = template.clone();

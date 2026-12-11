@@ -1,6 +1,6 @@
 //! Builds scene `.tapn` files: a `Builder` that collects meshes, materials and node placements, and the glTF/GLB loader that feeds it.
 
-use crate::{ini::Ini, mesh::Surface, out::Section};
+use crate::{settings::Settings, mesh::Surface, out::Section};
 use gltf::{buffer::Source, Gltf};
 use serde_json::{json, Map, Value};
 use std::{fs, path::Path};
@@ -323,11 +323,11 @@ pub fn add_model(b: &mut Builder, model: &Model, lods: bool, prefix: &str, base:
 }
 
 /// Imports one GLB/glTF into the neutral scene header and sections.
-pub fn import(src: &Path, root: &Path, ini: &Ini) -> Result<(Map<String, Value>, Vec<Section>), String> {
+pub fn import(src: &Path, root: &Path, opts: &Settings) -> Result<(Map<String, Value>, Vec<Section>), String> {
     let rel = src.parent().unwrap().strip_prefix(root).unwrap().to_string_lossy().to_string();
     let model = load(src, &format!("res://{rel}"))?;
     let mut b = Builder::default();
-    add_model(&mut b, &model, ini.bool("params", "meshes/generate_lods").unwrap_or(true), "", &IDENTITY, true);
+    add_model(&mut b, &model, opts.bool("meshes/generate_lods").unwrap_or(true), "", &IDENTITY, true);
     Ok(b.finish())
 }
 

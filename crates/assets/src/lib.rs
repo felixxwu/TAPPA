@@ -1,4 +1,4 @@
-//! Reads the neutral (Godot-free) files the Godot export writes, into plain CPU data, and prints their parity manifest.
+//! Reads the neutral `.tapn` files the importer and the level bake write, into plain CPU data, and prints their manifest.
 
 pub mod bake;
 pub mod buildings;

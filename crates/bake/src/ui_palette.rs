@@ -1,6 +1,4 @@
-//! Prints the UI palette run through the world's colour grade (replaces tools/bake_ui_palette.gd); paste the output into scripts/ui_theme.gd.
-
-use std::path::Path;
+//! Prints the UI palette run through the world's colour grade (`config/game.toml`'s `grade_*`); paste the output into `crates/ui/src/theme.rs`.
 
 const AUTHORED: [(&str, [f32; 4]); 13] = [
     ("BLACK", [0.0, 0.0, 0.0, 1.0]),
@@ -19,23 +17,24 @@ const AUTHORED: [(&str, [f32; 4]); 13] = [
 ];
 const LUMA: [f32; 3] = [0.2126, 0.7152, 0.0722];
 
-fn nums(text: &str, name: &str) -> Result<Vec<f32>, String> {
-    let line = text.lines().find(|l| l.starts_with(&format!("@export var {name} :="))).ok_or(format!("{name} not in game_config.gd"))?;
-    let rhs = line.split(":=").nth(1).unwrap_or("").split('#').next().unwrap_or("");
-    let inner = rhs.split_once('(').map_or(rhs, |(_, r)| r.trim_end().trim_end_matches(')'));
-    inner.split(',').map(|s| s.trim().parse::<f32>().map_err(|e| format!("{name}: {e}"))).collect()
+fn nums(cfg: &config::Config, name: &str) -> Result<Vec<f32>, String> {
+    let v = cfg.get(name).ok_or(format!("{name} not in the config"))?;
+    match v.as_list() {
+        Some(l) => l.iter().map(|x| x.as_f64().map(|f| f as f32).ok_or(format!("{name}: not a number"))).collect(),
+        None => v.as_f64().map(|f| vec![f as f32]).ok_or(format!("{name}: not a number")),
+    }
 }
 
 fn dot(a: [f32; 3]) -> f32 {
     a[0] * LUMA[0] + a[1] * LUMA[1] + a[2] * LUMA[2]
 }
 
-pub fn run(root: &Path) -> Result<(), String> {
-    let text = std::fs::read_to_string(root.join("scripts/game_config.gd")).map_err(|e| e.to_string())?;
+pub fn run() -> Result<(), String> {
+    let text = config::Config::defaults();
     let (amount, sat, contrast) = (nums(&text, "grade_amount")?[0], nums(&text, "grade_saturation")?[0], nums(&text, "grade_contrast")?[0]);
     let (sh, hi) = (nums(&text, "grade_shadow_tint")?, nums(&text, "grade_highlight_tint")?);
-    println!("# Graded with amount={amount:.3} saturation={sat:.3} contrast={contrast:.3}");
-    println!("# shadow_tint=({}, {}, {}) highlight_tint=({}, {}, {})", sh[0], sh[1], sh[2], hi[0], hi[1], hi[2]);
+    println!("// Graded with amount={amount:.3} saturation={sat:.3} contrast={contrast:.3}");
+    println!("// shadow_tint=({}, {}, {}) highlight_tint=({}, {}, {})", sh[0], sh[1], sh[2], hi[0], hi[1], hi[2]);
     for (name, src) in AUTHORED {
         let rgb = [src[0], src[1], src[2]];
         let luma = dot(rgb);
@@ -52,7 +51,7 @@ pub fn run(root: &Path) -> Result<(), String> {
             out[i] = (rgb[i] + (g - rgb[i]) * amount).clamp(0.0, 1.0);
         }
         println!(
-            "const {name} := Color({:.4}, {:.4}, {:.4}, {:.4})  # authored Color({:.2}, {:.2}, {:.2}, {:.2})",
+            "pub const {name}: Color = [{:.4}, {:.4}, {:.4}, {:.4}]; // authored [{:.2}, {:.2}, {:.2}, {:.2}]",
             out[0], out[1], out[2], src[3], src[0], src[1], src[2], src[3]
         );
     }

@@ -10,7 +10,7 @@ use physics::Shape;
 use serde_json::{json, Value};
 
 fn flat_car() -> Option<(GodotWorld, Car)> {
-    let template: Value = serde_json::from_slice(&std::fs::read(parity::reference("car_setup.json")?).unwrap()).unwrap();
+    let template = physics::testing::template();
     let setup = synthetic_setup(&baseline_car(), &template);
     let mut gw = GodotWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
@@ -246,11 +246,10 @@ fn the_snapshot_reads_money_and_cars_from_the_profile() {
 
 #[test]
 fn loading_garbage_level_files_is_an_error_not_a_panic() {
-    let Some(setup) = std::fs::read(parity::reference("car_setup.json").unwrap_or_default()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return };
     let catalogue = config::Catalogue::authored();
     let authored = config::Config::defaults();
     let mut cfg = authored.clone();
-    let car = catalogue.apply_car(&mut cfg, &authored, 0).with_geometry(setup["wheels"].clone(), setup["body"].clone());
+    let car = catalogue.apply_car(&mut cfg, &authored, 0);
     let files = game::LevelFiles { bake: b"nope", level: b"{}", buildings: b"" };
     assert!(Game::load(&files, cfg, &car, game::Spawn { pos: [0.0; 3], rot: [0.0, 0.0, 0.0, 1.0] }, 1).is_err());
 }
@@ -259,8 +258,7 @@ fn loading_garbage_level_files_is_an_error_not_a_panic() {
 fn the_loaded_level_holds_the_car_up_and_builds_its_own_ground() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let read = |p: &str| std::fs::read(format!("{root}/{p}")).ok();
-    let (Some(setup_path), Some(bake), Some(level), Some(buildings), Some(rec)) = (
-        parity::reference("car_setup.json"),
+    let (Some(bake), Some(level), Some(buildings), Some(rec)) = (
         read("tools/levels/hafren_5km.bake.bin"),
         read("tools/levels/hafren_5km.json"),
         read("tools/levels/hafren_5km.buildings.bin"),
@@ -268,12 +266,11 @@ fn the_loaded_level_holds_the_car_up_and_builds_its_own_ground() {
     ) else {
         return;
     };
-    let setup: Value = serde_json::from_slice(&std::fs::read(setup_path).unwrap()).unwrap();
     let rec = Recording::parse(&rec).unwrap();
     let catalogue = config::Catalogue::authored();
     let authored = config::Config::defaults();
     let mut cfg = authored.clone();
-    let car = catalogue.apply_car(&mut cfg, &authored, 0).with_geometry(setup["wheels"].clone(), setup["body"].clone());
+    let car = catalogue.apply_car(&mut cfg, &authored, 0);
     let first = rec.pose(0).unwrap();
     let spawn = game::Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
     let start_y = spawn.pos[1];
@@ -290,8 +287,7 @@ fn the_loaded_level_holds_the_car_up_and_builds_its_own_ground() {
 fn a_new_player_starts_at_the_spawn_with_its_near_ground_built() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let read = |p: &str| std::fs::read(format!("{root}/{p}")).ok();
-    let (Some(setup_path), Some(bake), Some(level), Some(buildings), Some(rec)) = (
-        parity::reference("car_setup.json"),
+    let (Some(bake), Some(level), Some(buildings), Some(rec)) = (
         read("tools/levels/hafren_5km.bake.bin"),
         read("tools/levels/hafren_5km.json"),
         read("tools/levels/hafren_5km.buildings.bin"),
@@ -299,12 +295,11 @@ fn a_new_player_starts_at_the_spawn_with_its_near_ground_built() {
     ) else {
         return;
     };
-    let setup: Value = serde_json::from_slice(&std::fs::read(setup_path).unwrap()).unwrap();
     let rec = Recording::parse(&rec).unwrap();
     let catalogue = config::Catalogue::authored();
     let authored = config::Config::defaults();
     let mut cfg = authored.clone();
-    let car = catalogue.apply_car(&mut cfg, &authored, 0).with_geometry(setup["wheels"].clone(), setup["body"].clone());
+    let car = catalogue.apply_car(&mut cfg, &authored, 0);
     let first = rec.pose(0).unwrap();
     let spawn = game::Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
     let mut game = Game::load(&game::LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).unwrap();

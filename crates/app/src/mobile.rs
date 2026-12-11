@@ -4,7 +4,7 @@ use crate::game_loop::GameFiles;
 use crate::viewer::Paths;
 
 fn play_options(dir: &str) -> crate::play::PlayOptions {
-    let files = GameFiles { rec: format!("{dir}/hafren.rec"), car_setup: format!("{dir}/car_setup.json"), levels: format!("{dir}/levels"), car: None };
+    let files = GameFiles { rec: format!("{dir}/hafren.rec"), levels: format!("{dir}/levels"), car: None };
     let paths = Paths { assets: format!("{dir}/neutral"), levels: format!("{dir}/levels") };
     crate::play::PlayOptions { paths, files, frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false, windowed: false }
 }
@@ -18,7 +18,7 @@ pub fn run_replay(dir: &str) -> Result<String, String> {
         let gpu = render::Gpu::new(false).await?;
         let inputs = viewer::load(&Paths { assets: format!("{dir}/neutral"), levels: format!("{dir}/levels") }).await?;
         let mut world = World::new(&gpu, inputs, 0, 0)?;
-        let files = GameFiles { rec: format!("{dir}/hafren.rec"), car_setup: format!("{dir}/car_setup.json"), levels: format!("{dir}/levels"), car: None };
+        let files = GameFiles { rec: format!("{dir}/hafren.rec"), levels: format!("{dir}/levels"), car: None };
         let perf = game_loop::replay_game(&gpu, &mut world, &files, None, &Options { fixed: false, ticks: 0 }).await?;
         let mut device = viewer::device_info(&gpu, false);
         device["sim"] = "game".into();

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Uploads a level's neutral .bake.bin to the `bakes` GitHub release as <name>-<key>.bake.bin, the key coming from the bake crate (no Godot). Usage: tools/publish_bake.sh [tools/levels/<name>.json], defaulting to GameConfig.level_path
 cd "$(dirname "$0")/.." || exit 1
-save=${1:-$(grep -o 'var level_path.*"res://[^"]*"' scripts/game_config.gd | grep -o 'res://[^"]*')}
+save=${1:-$(grep -o '^level_path = "res://[^"]*"' config/game.toml | grep -o 'res://[^"]*')}
 save=${save#res://}
 bin="${save%.json}.bake.bin"
 [ -f "$bin" ] || { echo "$save: no $bin; run tools/bake_level.sh first"; exit 1; }

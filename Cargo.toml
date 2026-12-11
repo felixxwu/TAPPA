@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/assets", "crates/physics", "crates/render", "crates/platform", "crates/app", "crates/gdcompat", "crates/synth", "crates/level", "crates/terrain", "crates/engine_sim", "crates/parity", "crates/config", "crates/config_derive", "crates/ui", "crates/game", "crates/bake", "crates/import", "crates/labs", "crates/models", "crates/props", "crates/net"]
+members = ["crates/assets", "crates/physics", "crates/render", "crates/platform", "crates/app", "crates/gdcompat", "crates/synth", "crates/level", "crates/terrain", "crates/engine_sim", "crates/config", "crates/config_derive", "crates/ui", "crates/game", "crates/bake", "crates/import", "crates/labs", "crates/models", "crates/props", "crates/net"]
 resolver = "2"
 
 [patch.crates-io]

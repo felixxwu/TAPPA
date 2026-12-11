@@ -39,8 +39,8 @@ fn detector_flags_f32_noise_and_keeps_real_doubles() {
 #[test]
 fn shipped_data_has_no_f32_noise() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut files = vec![root.join("config/game.toml"), root.join("web/game/data/car_setup.json")];
-    for dir in ["config/catalogue", "web/game/data/car_setups"] {
+    let mut files = vec![root.join("config/game.toml")];
+    for dir in ["config/catalogue"] {
         for e in std::fs::read_dir(root.join(dir)).unwrap() {
             files.push(e.unwrap().path());
         }
