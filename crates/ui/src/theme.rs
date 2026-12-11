@@ -1,4 +1,4 @@
-//! The design system's palette, sizes and box styles (`ui_theme.gd`): the one place that says how every page looks.
+//! The design system's palette, sizes and box styles: the one place that says how every page looks.
 
 pub type Color = [f32; 4];
 

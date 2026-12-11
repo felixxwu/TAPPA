@@ -1,7 +1,7 @@
 //! The bake's neutral key: a hash of the save with the unbaked parts removed, so the key goes stale exactly when a rebake is needed.
 
 use crate::build::BAKE_VERSION;
-use assets::manifest::sha256;
+use assets::bytes::sha256;
 use serde_json::Value;
 
 const KEY_IGNORES: [&str; 13] = ["coverWebp", "coverKinds", "logPiles", "fences", "spectators", "teleports", "shops", "rallies", "biomeRle", "farms", "farmSites", "plots", "farmCameras"];

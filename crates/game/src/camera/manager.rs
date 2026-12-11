@@ -1,4 +1,4 @@
-//! Which camera is in use (port of `camera_manager.gd`): the cycle order, the saved choice, and the bonnet camera's pose on the car.
+//! Which camera is in use: the cycle order, the saved choice, and the bonnet camera's pose on the car.
 
 use config::Config;
 use gdcompat::{Transform3D, Vec3};

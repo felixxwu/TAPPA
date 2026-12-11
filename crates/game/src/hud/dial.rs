@@ -1,4 +1,4 @@
-//! The rev-counter dial that carries every gauge (rpm, gear, health rim, heat, boost, nitrous), painted as quads (`hud_dial.gd`).
+//! The rev-counter dial that carries every gauge (rpm, gear, health rim, heat, boost, nitrous), painted as quads.
 
 use std::f32::consts::{PI, TAU};
 use ui::{theme, DrawList, FontMetrics, Rect};

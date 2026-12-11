@@ -1,4 +1,4 @@
-//! Where each drawn wheel sits and how it is turned, read off the physics car the way `Drivetrain._update_visuals` poses Godot's wheel meshes.
+//! Where each drawn wheel sits and how it is turned, read off the physics car.
 
 use engine_sim::geometry::wheel_frame;
 use physics::car::Car;

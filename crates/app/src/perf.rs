@@ -1,4 +1,4 @@
-//! Per-frame timings of a replay, written as the same JSON the Godot benchmark reports (`BenchmarkReport.build`).
+//! Per-frame timings of a replay, written as the JSON report the benchmark tools read (`tools/bench_collector.py`).
 
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -95,7 +95,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn report_has_the_godot_report_keys() {
+    fn report_has_the_keys_the_benchmark_tools_read() {
         let mut p = Perf { frame_ms: vec![10.0, 20.0, 30.0], busy_ms: vec![1.0, 2.0, 3.0], draw_phase_ms: vec![0.5; 3], t_s: vec![0.0, 0.1, 0.2], ..Default::default() };
         for _ in 0..3 {
             p.track("game.tick", 1.0);

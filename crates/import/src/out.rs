@@ -53,12 +53,6 @@ impl Out {
         Ok(())
     }
 
-    pub fn json(&mut self, rel: &str, kind: &str, source: &str, bytes: &[u8]) -> io::Result<()> {
-        self.write(rel, bytes)?;
-        self.list(rel, kind, source);
-        Ok(())
-    }
-
     pub fn finish(self) -> io::Result<()> {
         let index = serde_json::to_vec(&json!({"files": self.index})).expect("index serialises");
         self.write("index.json", &index)

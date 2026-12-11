@@ -1,11 +1,11 @@
-//! The player car as a whole: `scripts/car.gd`'s per-tick driving logic on top of the drivetrain, damage model and `vehicle.rs` suspension, driving one Jolt body.
+//! The player car as a whole: the per-tick driving logic on top of the drivetrain, damage model and `vehicle.rs` suspension, driving one Jolt body.
 
 use crate::damage::{Damage, DamageConfig, WHEEL_NAMES};
 use crate::bushes::Bushes;
 use crate::static_world::Trees;
 use crate::tree_fall::{plough_keep, plough_restore_velocity, should_fell_sized, TreeFallConfig};
 use crate::vehicle::{arr, quat_from_basis, Vehicle, WheelParams, STEP};
-use crate::world::{DynamicRules, GodotWorld};
+use crate::world::{DynamicRules, GameWorld};
 use crate::{BodySpec, Shape};
 use engine_sim::geometry::{ground_camber, wheel_frame, AxleGeometry};
 use engine_sim::drivetrain::{
@@ -290,11 +290,11 @@ pub fn raised_floor(hull: &[[f32; 3]], wheels: &[Value], clearance: f32) -> Vec<
 }
 
 impl Car {
-    pub fn spawn_from(gw: &mut GodotWorld, setup: &config::CarSetup, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
+    pub fn spawn_from(gw: &mut GameWorld, setup: &config::CarSetup, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
         Car::spawn(gw, &setup.to_json(), pos, rot, game_seed)
     }
 
-    pub fn spawn(gw: &mut GodotWorld, setup: &Value, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
+    pub fn spawn(gw: &mut GameWorld, setup: &Value, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
         let config = &setup["config"];
         let body = &setup["body"];
         let mass = body["mass"].as_f64().unwrap() as f32;
@@ -454,7 +454,7 @@ impl Car {
         self.vehicle.wheels_in_contact() >= 3
     }
 
-    pub fn physics_process(&mut self, gw: &mut GodotWorld, input: &CarInput, surface: Option<&dyn Surface>) {
+    pub fn physics_process(&mut self, gw: &mut GameWorld, input: &CarInput, surface: Option<&dyn Surface>) {
         let delta = 1.0 / 60.0;
         let lv = self.vehicle.linear_velocity;
         self.approach_velocity = lv;
@@ -580,7 +580,7 @@ impl Car {
         (fwd.x as f64).atan2(fwd.z as f64)
     }
 
-    fn apply_parking_hold(&mut self, gw: &mut GodotWorld, braked: bool, speed: f64, delta: f64) {
+    fn apply_parking_hold(&mut self, gw: &mut GameWorld, braked: bool, speed: f64, delta: f64) {
         let t = self.tuning.clone();
         if !(braked && speed < t.handbrake_lock_speed && self.is_grounded()) || delta <= 0.0 {
             self.hold_anchor_set = false;
@@ -608,7 +608,7 @@ impl Car {
         gw.world.add_force(self.id, arr(hold));
     }
 
-    fn apply_heading_hold(&mut self, gw: &mut GodotWorld) {
+    fn apply_heading_hold(&mut self, gw: &mut GameWorld) {
         let k = self.tuning.parking_hold_stiffness;
         if k <= 0.0 {
             return;
@@ -619,7 +619,7 @@ impl Car {
         self.add_angular_accel(gw, Vec3::UP, accel);
     }
 
-    fn add_angular_accel(&self, gw: &mut GodotWorld, axis: Vec3, accel: f64) -> f64 {
+    fn add_angular_accel(&self, gw: &mut GameWorld, axis: Vec3, accel: f64) -> f64 {
         let inv_tensor = Basis { rows: gw.world.mass_state(self.id).inv_inertia_world };
         if inv_tensor.determinant() == 0.0 {
             return 0.0;
@@ -636,7 +636,7 @@ impl Car {
         [(at(self.front_axle), scale(per_unit, self.tuning.downforce_front)), (at(self.rear_axle), scale(per_unit, self.tuning.downforce_rear))]
     }
 
-    fn apply_aero(&mut self, gw: &mut GodotWorld, delta: f64) {
+    fn apply_aero(&mut self, gw: &mut GameWorld, delta: f64) {
         let t = &self.tuning;
         let lv = self.vehicle.linear_velocity;
         let id = self.id;
@@ -655,7 +655,7 @@ impl Car {
         self.apply_crosswind(gw, delta);
     }
 
-    fn read_yaw(&mut self, gw: &GodotWorld, tyres: f64) {
+    fn read_yaw(&mut self, gw: &GameWorld, tyres: f64) {
         let up = self.vehicle.transform.basis.column(1);
         let inv = Basis { rows: gw.world.mass_state(self.id).inv_inertia_world };
         let per = inv.xform(up).dot(up) as f64;
@@ -687,7 +687,7 @@ impl Car {
         self.rack = rack;
     }
 
-    fn apply_deep_snow_drag(&mut self, gw: &mut GodotWorld) {
+    fn apply_deep_snow_drag(&mut self, gw: &mut GameWorld) {
         let drag = self.tuning.deep_snow_drag;
         let n = self.vehicle.wheels.len();
         if drag <= 0.0 || n == 0 {
@@ -706,7 +706,7 @@ impl Car {
         }
     }
 
-    fn apply_crosswind(&mut self, gw: &mut GodotWorld, delta: f64) {
+    fn apply_crosswind(&mut self, gw: &mut GameWorld, delta: f64) {
         let Some(w) = self.wind else { return };
         let lv = self.vehicle.linear_velocity;
         self.wind_odometer += ((lv.x * lv.x + lv.z * lv.z) as f64).sqrt() * delta;
@@ -718,7 +718,7 @@ impl Car {
         gw.world.add_force(self.id, arr(scale(dir, magnitude * exposure)));
     }
 
-    pub fn reset_to(&mut self, gw: &mut GodotWorld, xform: Transform3D) {
+    pub fn reset_to(&mut self, gw: &mut GameWorld, xform: Transform3D) {
         gw.world.set_active(self.id, true);
         gw.world.set_body_state(self.id, arr(xform.origin), quat_from_basis(&xform.basis), [0.0; 3], [0.0; 3]);
         self.pending_reset = Some(xform);
@@ -809,7 +809,7 @@ impl Car {
         ((-local.x) as f64).atan2((-local.z) as f64)
     }
 
-    fn apply_spin_protection(&mut self, gw: &mut GodotWorld, handbrake: bool) {
+    fn apply_spin_protection(&mut self, gw: &mut GameWorld, handbrake: bool) {
         let t = &self.tuning;
         if t.spin_assist_accel > 0.0 && t.spin_assist_angle > 0.0 && !handbrake {
             let slip = self.chassis_slip_angle();
@@ -824,7 +824,7 @@ impl Car {
         }
     }
 
-    fn apply_level_assist(&mut self, gw: &mut GodotWorld) {
+    fn apply_level_assist(&mut self, gw: &mut GameWorld) {
         let t = &self.tuning;
         if t.level_assist_torque <= 0.0 {
             return;
@@ -846,7 +846,7 @@ impl Car {
         gw.world.add_torque(self.id, arr(torque));
     }
 
-    pub fn after_step(&mut self, gw: &mut GodotWorld, mut trees: Option<&mut Trees>) {
+    pub fn after_step(&mut self, gw: &mut GameWorld, mut trees: Option<&mut Trees>) {
         let mut s = gw.world.body_state(self.id);
         if let Some(x) = self.pending_reset.take() {
             gw.world.set_body_state(self.id, arr(x.origin), quat_from_basis(&x.basis), [s[7], s[8], s[9]], [s[10], s[11], s[12]]);
@@ -897,7 +897,7 @@ impl Car {
         }
     }
 
-    fn react_to_trees(&mut self, gw: &mut GodotWorld, trees: &mut Trees, state_lv: Vec3) -> Option<Vec3> {
+    fn react_to_trees(&mut self, gw: &mut GameWorld, trees: &mut Trees, state_lv: Vec3) -> Option<Vec3> {
         let approach = self.approach_velocity;
         let speed = approach.length() as f64;
         let mut keep = 1.0f64;
@@ -922,7 +922,7 @@ impl Car {
         (any_felled && !solid).then(|| plough_restore_velocity(approach, state_lv, keep, speed))
     }
 
-    pub fn tick(&mut self, gw: &mut GodotWorld, input: &CarInput, surface: Option<&dyn Surface>, trees: Option<&mut Trees>, bushes: Option<&mut Bushes>) {
+    pub fn tick(&mut self, gw: &mut GameWorld, input: &CarInput, surface: Option<&dyn Surface>, trees: Option<&mut Trees>, bushes: Option<&mut Bushes>) {
         self.physics_process(gw, input, surface);
         if let Some(b) = bushes {
             b.step(self, gw);
@@ -931,7 +931,7 @@ impl Car {
         self.after_step(gw, trees);
     }
 
-    pub fn snapshot(&self, gw: &GodotWorld) -> Value {
+    pub fn snapshot(&self, gw: &GameWorld) -> Value {
         let t = &self.vehicle.transform;
         let col = |i: usize| t.basis.column(i);
         let mut basis = Vec::new();

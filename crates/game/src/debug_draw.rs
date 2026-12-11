@@ -1,4 +1,4 @@
-//! Geometry for the H-key debug view: force arrows per wheel and axle, the car's see-through collision hull and the ground tile borders (`wheel_force_debug.gd`).
+//! Geometry for the H-key debug view: force arrows per wheel and axle, the car's see-through collision hull and the ground tile borders.
 
 use crate::streamer::Streamer;
 use gdcompat::Vec3;

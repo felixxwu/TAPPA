@@ -1,4 +1,4 @@
-//! Compares the CPU visibility render with the rows in a Godot bake: vis_check [bake.bin] [step] [draw_m]
+//! Compares the CPU visibility render with the rows in a level bake: vis_check [bake.bin] [step] [draw_m]
 
 use bake::visibility::{self, AlphaMask};
 

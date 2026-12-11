@@ -1,9 +1,9 @@
-//! Puts a `Car` into the state a golden snapshot recorded, so a parity test can run a single tick from any recorded row.
+//! Puts a `Car` into the state a snapshot recorded, so a test can run a single tick from any recorded row.
 
 use crate::car::Car;
 use crate::damage::{DamageSnapshot, WHEEL_NAMES};
 use crate::vehicle::{arr, quat_from_basis};
-use crate::world::GodotWorld;
+use crate::world::GameWorld;
 use gdcompat::{Basis, Vec3};
 use serde_json::Value;
 
@@ -11,7 +11,7 @@ fn v3(v: &Value) -> Vec3 {
     Vec3::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32, v[2].as_f64().unwrap() as f32)
 }
 
-pub fn restore_car(car: &mut Car, gw: &mut GodotWorld, s: &Value) {
+pub fn restore_car(car: &mut Car, gw: &mut GameWorld, s: &Value) {
     let b = &s["basis"];
     let col = |i: usize| Vec3::new(b[3 * i].as_f64().unwrap() as f32, b[3 * i + 1].as_f64().unwrap() as f32, b[3 * i + 2].as_f64().unwrap() as f32);
     let basis = Basis::from_columns(col(0), col(1), col(2));

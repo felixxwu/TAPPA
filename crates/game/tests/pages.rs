@@ -53,7 +53,7 @@ fn the_pause_list_keeps_its_rows_and_the_game_shows_behind_it() {
 }
 
 #[test]
-fn pause_state_machine_follows_the_godot_menu() {
+fn pause_state_machine_steps_through_its_pages() {
     let mut p = Pause::default();
     assert_eq!(p.input(PauseInput::Pause, false), PauseEffect::None, "inert until armed");
     p.set_armed(true);

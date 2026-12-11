@@ -1,4 +1,4 @@
-//! The tyre curves and multipliers the drivetrain's contact model is built from (the pure parts of `drivetrain.gd` and `GameConfig`).
+//! The tyre curves and multipliers the drivetrain's contact model is built from.
 
 use gdcompat::{clampf, lerpf};
 

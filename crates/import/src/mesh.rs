@@ -1,4 +1,4 @@
-//! One triangle surface as Godot's glTF importer leaves it: compacted vertices, mikktspace tangents, and distance LODs from the simplifier.
+//! One triangle surface ready for the game: compacted vertices, mikktspace tangents, and distance LODs from the simplifier.
 
 use std::collections::HashMap;
 

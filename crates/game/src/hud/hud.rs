@@ -1,4 +1,4 @@
-//! The drive HUD's readout logic: gear and debug texts, grip cells, gauge tints, the health pulse and impact flash (`hud.gd`).
+//! The drive HUD's readout logic: gear and debug texts, grip cells, gauge tints, the health pulse and impact flash.
 
 use super::dial::Dial;
 use ui::theme;

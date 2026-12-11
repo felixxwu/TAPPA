@@ -1,4 +1,4 @@
-//! The streaming planner: decides which ground chunks, near tiles, collision tiles and horizon blocks should exist around a focus point and queues the jobs to build them, ported from `level_streamer.gd`'s `_plan`. Pure state; building the geometry is the streamer's job.
+//! The streaming planner: decides which ground chunks, near tiles, collision tiles and horizon blocks should exist around a focus point and queues the jobs to build them. Pure state; building the geometry is the streamer's job.
 
 use crate::{Level, Settings};
 use std::collections::{BTreeMap, BTreeSet, HashMap};

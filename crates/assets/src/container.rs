@@ -1,4 +1,4 @@
-//! The one container every neutral file uses (scripts/neutral_file.gd): u32 header length, JSON header, then each section as u32 raw size + one zstd frame.
+//! The one container every neutral file uses: u32 header length, JSON header, then each section as u32 raw size + one zstd frame.
 
 use ruzstd::decoding::StreamingDecoder;
 use ruzstd::io::Read;

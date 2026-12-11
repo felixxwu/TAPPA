@@ -1,4 +1,4 @@
-//! Keyboard and gamepad navigation of a flat page (`menu_nav.gd`): focus order, back, sliders, modals, scroll follow.
+//! Keyboard and gamepad navigation of a flat page: focus order, back, sliders, modals, scroll follow.
 
 use crate::layout::{Focus, Kind, NodeId, Tree};
 

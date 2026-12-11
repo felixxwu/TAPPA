@@ -1,4 +1,4 @@
-//! The level's roadside crowds (`level_spectators.gd` plus the per-group state of `spectator_group.gd`): which groups exist near the car, where their members stand, who is knocked into a ragdoll.
+//! The level's roadside crowds: which groups exist near the car, where their members stand, who is knocked into a ragdoll.
 use crate::crowd::{self, cell_key, point_grid, Group, Params, PointGrid, RoadCells, V2};
 use config::Config;
 use gdcompat::streams::hash01;
@@ -6,7 +6,7 @@ use gdcompat::{smoothstep, Rng, Vec3};
 use level::Bake;
 use physics::car::Car;
 use physics::ragdoll::{RagdollPose, RagdollSpec, Ragdolls};
-use physics::world::GodotWorld;
+use physics::world::GameWorld;
 use serde_json::Value;
 
 const CHECK_S: f64 = 0.5;
@@ -340,7 +340,7 @@ impl Spectators {
         self.models = models;
     }
 
-    pub fn set_extra(&mut self, extra: Vec<GroupDef>, gw: &mut GodotWorld) {
+    pub fn set_extra(&mut self, extra: Vec<GroupDef>, gw: &mut GameWorld) {
         let own = *self.own.get_or_insert(self.defs.len());
         let mut keep = Vec::new();
         for (i, l) in std::mem::take(&mut self.live) {
@@ -355,7 +355,7 @@ impl Spectators {
         self.defs.extend(extra);
     }
 
-    fn drop_bodies(&self, l: &Live, gw: &mut GodotWorld) {
+    fn drop_bodies(&self, l: &Live, gw: &mut GameWorld) {
         for b in &l.bodies {
             self.ragdolls.remove(gw, b.id);
         }
@@ -369,7 +369,7 @@ impl Spectators {
         self.live.iter().find(|(k, _)| *k == i).and_then(|(_, l)| l.as_ref())
     }
 
-    pub fn restart(&mut self, car: &CarPose, cfg: &Config, bake: &Bake, gw: &mut GodotWorld) {
+    pub fn restart(&mut self, car: &CarPose, cfg: &Config, bake: &Bake, gw: &mut GameWorld) {
         for (_, l) in std::mem::take(&mut self.live) {
             if let Some(l) = l {
                 self.drop_bodies(&l, gw);
@@ -379,7 +379,7 @@ impl Spectators {
         self.refresh(car.xz(), cfg, bake, gw);
     }
 
-    pub fn tick(&mut self, dt: f64, car: &CarPose, cfg: &Config, bake: &Bake, gw: &mut GodotWorld) -> usize {
+    pub fn tick(&mut self, dt: f64, car: &CarPose, cfg: &Config, bake: &Bake, gw: &mut GameWorld) -> usize {
         gw.world.ragdolls_ignore(car.id);
         self.since += dt;
         if self.since >= CHECK_S {
@@ -396,7 +396,7 @@ impl Spectators {
         knocks
     }
 
-    pub fn refresh(&mut self, car_xz: V2, cfg: &Config, bake: &Bake, gw: &mut GodotWorld) {
+    pub fn refresh(&mut self, car_xz: V2, cfg: &Config, bake: &Bake, gw: &mut GameWorld) {
         let (spawn_m, despawn_m) = (cfg.f64("level_spectator_spawn_m"), cfg.f64("level_spectator_despawn_m"));
         for i in 0..self.defs.len() {
             let g = self.defs[i];
@@ -464,7 +464,7 @@ impl Spectators {
         out
     }
 
-    pub fn fallen(&self, gw: &GodotWorld) -> Vec<(usize, RagdollPose)> {
+    pub fn fallen(&self, gw: &GameWorld) -> Vec<(usize, RagdollPose)> {
         let mut out = Vec::new();
         for (_, l) in &self.live {
             let Some(l) = l else { continue };
@@ -476,7 +476,7 @@ impl Spectators {
     }
 }
 
-fn step_group(l: &mut Live, ragdolls: &Ragdolls, dt: f64, car: &CarPose, bake: &Bake, gw: &mut GodotWorld) -> usize {
+fn step_group(l: &mut Live, ragdolls: &Ragdolls, dt: f64, car: &CarPose, bake: &Bake, gw: &mut GameWorld) -> usize {
     let knocked = l.group.step(dt, car.xz());
     let forward = [car.forward.x, car.forward.y, car.forward.z];
     for k in &knocked {
@@ -489,7 +489,7 @@ fn step_group(l: &mut Live, ragdolls: &Ragdolls, dt: f64, car: &CarPose, bake: &
     knocked.len()
 }
 
-fn age_ragdolls(l: &mut Live, ragdolls: &Ragdolls, car: &CarPose, gw: &mut GodotWorld) {
+fn age_ragdolls(l: &mut Live, ragdolls: &Ragdolls, car: &CarPose, gw: &mut GameWorld) {
     let behind = l.params.despawn_behind_m;
     l.bodies.retain(|b| {
         let p = ragdolls.pose(gw, b.id).pos;

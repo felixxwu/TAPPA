@@ -1,4 +1,4 @@
-//! The game-state event list the replay compares exactly between Godot and Rust.
+//! The game-state event list a replay records, so two runs of the same recording can be compared exactly.
 
 use serde_json::{Map, Value};
 

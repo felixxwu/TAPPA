@@ -1,6 +1,6 @@
-//! Port of Godot's `VehicleBody3D` suspension (ray casts, springs, dampers, impulses) onto the Jolt shim; R3 result: the sync reads nothing from last tick except each wheel's old suspension length, so a restore re-runs it once.
+//! Raycast suspension (ray casts, springs, dampers, impulses) on the Jolt shim, the model Godot's `VehicleBody3D` used; the sync reads nothing from last tick except each wheel's old suspension length, so a restore re-runs it once.
 
-use crate::world::GodotWorld;
+use crate::world::GameWorld;
 use gdcompat::{Basis, Transform3D, Vec3};
 
 pub const STEP: f32 = 1.0 / 60.0;
@@ -125,7 +125,7 @@ impl Vehicle {
         self.wheels.iter().filter(|w| w.in_contact).count()
     }
 
-    pub fn sync(&mut self, gw: &mut GodotWorld) {
+    pub fn sync(&mut self, gw: &mut GameWorld) {
         let s = gw.world.body_state(self.id);
         let chassis = Transform3D::new(basis_from_quat([s[3], s[4], s[5], s[6]]), v3([s[0], s[1], s[2]]));
         let lv = v3([s[7], s[8], s[9]]);

@@ -1,4 +1,4 @@
-//! Decodes a source image and writes it as a `texture` `.tapn`: every mip level of decoded pixels, with Godot's import-time edits (size limit, alpha-border fix, mipmaps) reproduced.
+//! Decodes a source image and writes it as a `texture` `.tapn`: every mip level of decoded pixels, after the import edits (size limit, alpha-border fix, mipmaps).
 
 use crate::settings::Settings;
 use crate::out::Section;

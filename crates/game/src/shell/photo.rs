@@ -1,4 +1,4 @@
-//! Photo mode's free-fly camera as pure state (`photo_mode.gd`): yaw/pitch look, lens zoom, flight along an input axis, and the flight-range clamp. Input and the screenshot stay with the shell.
+//! Photo mode's free-fly camera as pure state: yaw/pitch look, lens zoom, flight along an input axis, and the flight-range clamp. Input and the screenshot stay with the shell.
 
 use config::Config;
 use gdcompat::{Basis, Transform3D, Vec3};

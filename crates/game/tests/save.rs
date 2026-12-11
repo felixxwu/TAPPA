@@ -1,4 +1,4 @@
-//! Save loading rules (`save_manager.gd`): fallbacks, refusing newer files, keeping unknown keys, and the rolling backup.
+//! Save loading rules: fallbacks, refusing newer files, keeping unknown keys, and the rolling backup.
 
 use game::profile::Profile;
 use game::save::{load_or_new, MemStore, Store, SCHEMA_VERSION};

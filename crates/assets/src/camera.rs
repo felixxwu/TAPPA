@@ -1,7 +1,7 @@
 //! The camera and car pose for every tick of the Hafren replay, read from `camera_path.tapn`.
 
-use crate::manifest::{f32s, line_int};
-use crate::neutral::{int, open, section, section_lines, Sections};
+use crate::bytes::f32s;
+use crate::neutral::{int, open, section};
 
 pub const FILE: &str = "camera_path.tapn";
 
@@ -15,7 +15,6 @@ pub struct CameraPath {
     pub camera: Vec<f32>,
     pub car_pose: Vec<f32>,
     pub ticks: i64,
-    sections: Sections,
 }
 
 impl CameraPath {
@@ -38,17 +37,9 @@ impl CameraPath {
             camera,
             car_pose,
             ticks,
-            sections,
         })
     }
 
-    pub fn manifest(&self, file: &str) -> Vec<String> {
-        let mut lines = section_lines(file, &self.sections);
-        lines.push(line_int(file, "ticks", self.ticks));
-        lines.push(line_int(file, "hz", self.hz));
-        lines.sort();
-        lines
-    }
 }
 
 #[cfg(test)]
@@ -74,6 +65,5 @@ mod tests {
         assert_eq!((p.ticks, p.hz, p.logical_size), (2, 60, [640, 360]));
         assert_eq!(p.camera[29], 29.0);
         assert_eq!(p.car_pose.len(), 24);
-        assert_eq!(p.manifest(FILE).len(), 4);
     }
 }

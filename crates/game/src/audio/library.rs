@@ -1,4 +1,4 @@
-//! The song table (`music_library.gd`): ids, tempo, segment files and which songs suit menus and rallies. Decoding the files lives in the app.
+//! The song table: ids, tempo, segment files and which songs suit menus and rallies. Decoding the files lives in the app.
 
 #[derive(Clone, Debug)]
 pub struct Song {

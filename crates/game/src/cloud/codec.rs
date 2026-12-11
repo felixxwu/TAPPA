@@ -1,4 +1,4 @@
-//! Firebase endpoints and the Firestore REST value encoding (`firebase_config.gd`, `firestore_codec.gd`).
+//! Firebase endpoints and the Firestore REST value encoding.
 
 use serde_json::{json, Map, Value};
 

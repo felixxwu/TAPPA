@@ -1,4 +1,4 @@
-//! Behaviour of the Rust car on flat ground, ported from `test_car.gd`, `test_grip_servo_steering.gd` and `test_car_snapshot.gd`.
+//! Behaviour of the car on flat ground: driving, grip-servo steering and snapshots.
 
 use engine_sim::drivetrain::DriveMode;
 use engine_sim::surface::Surface;
@@ -7,7 +7,7 @@ use physics::car::{peak_grip_angle, wind_magnitude, Car, CarInput, Wind};
 use physics::restore::restore_car;
 use physics::testing::{baseline_car, fixture_cars, synthetic_setup, CarConfig};
 use physics::vehicle::arr;
-use physics::world::GodotWorld;
+use physics::world::GameWorld;
 use physics::Shape;
 use serde_json::{json, Value};
 
@@ -26,7 +26,7 @@ fn input(set: &[usize]) -> CarInput {
 }
 
 struct Sim {
-    gw: GodotWorld,
+    gw: GameWorld,
     car: Car,
     setup: Value,
 }
@@ -35,7 +35,7 @@ fn template() -> Option<Value> {
     Some(physics::testing::template())
 }
 
-fn ground(gw: &mut GodotWorld) {
+fn ground(gw: &mut GameWorld) {
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
 }
 
@@ -43,7 +43,7 @@ impl Sim {
     fn new(cfg: &CarConfig, tweak: impl FnOnce(&mut Value)) -> Option<Sim> {
         let mut setup = synthetic_setup(cfg, &template()?);
         tweak(&mut setup["config"]);
-        let mut gw = GodotWorld::new();
+        let mut gw = GameWorld::new();
         ground(&mut gw);
         let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
         let mut sim = Sim { gw, car, setup };

@@ -1,4 +1,4 @@
-//! Optional cloud save: the account and the one Firestore document per player (`cloud_manager.gd`). Async logic polled once per `tick`; the app supplies the transport, the clock and the file store.
+//! Optional cloud save: the account and the one Firestore document per player. Async logic polled once per `tick`; the app supplies the transport, the clock and the file store.
 
 pub mod auth;
 pub mod busy;

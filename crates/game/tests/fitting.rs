@@ -7,7 +7,7 @@ use game::persist::Persist;
 use game::save::MemStore;
 use game::Game;
 use physics::testing::{baseline_car, synthetic_setup};
-use physics::world::GodotWorld;
+use physics::world::GameWorld;
 use physics::{car::Car, Shape};
 use serde_json::json;
 use std::rc::Rc;
@@ -23,7 +23,7 @@ impl Transport for Offline {
 fn game() -> Option<Game> {
     let template = physics::testing::template();
     let setup = synthetic_setup(&baseline_car(), &template);
-    let mut gw = GodotWorld::new();
+    let mut gw = GameWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
     let mut g = Game::new(gw, car);

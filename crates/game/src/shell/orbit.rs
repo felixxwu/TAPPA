@@ -1,4 +1,4 @@
-//! The orbit camera that circles a shop or teleport point while its menu is open (`level_view.gd` `_start_orbit` / `_orbit_step`), as pure state. Time is passed in.
+//! The orbit camera that circles a shop or teleport point while its menu is open, as pure state. Time is passed in.
 
 use crate::camera::manager::View;
 use config::Config;

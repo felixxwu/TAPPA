@@ -1,4 +1,4 @@
-//! Input: the action table, Godot-numbered bindings with platform name tables, and rebinding (Phase 5 WP7).
+//! Input: the action table, saved bindings with platform name tables, and rebinding.
 
 pub mod actions;
 pub mod bindings;

@@ -1,4 +1,4 @@
-//! A Jolt world that steps like Godot's `JoltSpace3D`: Godot's own damping and gravity-as-a-force run before each Jolt update.
+//! The game's Jolt world: per-body damping and gravity-as-a-force run before each Jolt update, the stepping the car's tuning was made with.
 use crate::{BodySpec, Motion, Shape, World};
 
 #[derive(Clone, Copy, Debug)]
@@ -14,16 +14,16 @@ impl Default for DynamicRules {
     }
 }
 
-pub struct GodotWorld {
+pub struct GameWorld {
     pub world: World,
     pub gravity: [f32; 3],
     dynamics: Vec<(u32, DynamicRules)>,
     names: std::collections::HashMap<u32, String>,
 }
 
-impl GodotWorld {
-    pub fn new() -> GodotWorld {
-        GodotWorld { world: World::new_godot(), gravity: [0.0, -9.8, 0.0], dynamics: Vec::new(), names: Default::default() }
+impl GameWorld {
+    pub fn new() -> GameWorld {
+        GameWorld { world: World::for_game(), gravity: [0.0, -9.8, 0.0], dynamics: Vec::new(), names: Default::default() }
     }
 
     pub fn add_static(&mut self, shape: &Shape, pos: [f32; 3], layer: u32, mask: u32) -> u32 {
@@ -70,7 +70,7 @@ impl GodotWorld {
     }
 }
 
-impl Default for GodotWorld {
+impl Default for GameWorld {
     fn default() -> Self {
         Self::new()
     }
@@ -83,12 +83,12 @@ mod tests {
     const REST: [f32; 3] = [0.0, 0.0, 0.0];
 
     fn flat(n: u32, h: f32) -> Shape {
-        Shape::height_map_godot(&vec![h; (n * n) as usize], n, n).scaled([1.0, 1.0, 1.0])
+        Shape::height_map(&vec![h; (n * n) as usize], n, n).scaled([1.0, 1.0, 1.0])
     }
 
     #[test]
     fn box_rests_on_a_flat_height_map() {
-        let mut w = GodotWorld::new();
+        let mut w = GameWorld::new();
         let ground = flat(17, 2.0);
         w.add_static(&ground, REST, 1, 1);
         let cube = Shape::boxed([0.5; 3]);
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn a_box_over_the_edge_of_a_flat_height_map_far_from_zero_does_not_crash() {
-        let mut w = GodotWorld::new();
+        let mut w = GameWorld::new();
         let h = -62.7236;
         let ground = flat(17, h);
         w.add_static(&ground, REST, 1, 1);
@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn ray_down_hits_the_sample_height_and_respects_mask_and_exclude() {
-        let mut w = GodotWorld::new();
+        let mut w = GameWorld::new();
         let ground = flat(17, 3.0);
         let id = w.add_static(&ground, REST, 2, 2);
         let hit = w.world.cast_ray([1.0, 10.0, 1.0], [1.0, -10.0, 1.0], 2, None).expect("hit");
@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn free_fall_is_gravity_with_damping_applied_first() {
-        let mut w = GodotWorld::new();
+        let mut w = GameWorld::new();
         let cube = Shape::boxed([0.5; 3]);
         let rules = DynamicRules { linear_damp: 0.5, ..DynamicRules::default() };
         let id = w.add_dynamic(&cube, [0.0, 100.0, 0.0], [0.0, 0.0, 0.0, 1.0], BodySpec { mass: 10.0, ..BodySpec::default() }, rules);
@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn mass_override_scales_inertia_and_com_offset_moves_the_centre() {
-        let mut w = GodotWorld::new();
+        let mut w = GameWorld::new();
         let cube = Shape::boxed([1.0, 0.5, 2.0]).with_center_of_mass([0.0, -0.3, 0.2]);
         let id = w.add_dynamic(&cube, [0.0, 5.0, 0.0], [0.0, 0.0, 0.0, 1.0], BodySpec { mass: 1200.0, ..BodySpec::default() }, DynamicRules::default());
         let m = w.world.mass_state(id);
@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn a_dropped_box_reports_a_contact() {
-        let mut w = GodotWorld::new();
+        let mut w = GameWorld::new();
         let ground = flat(17, 0.0);
         let g = w.add_static(&ground, REST, 1, 1);
         let cube = Shape::boxed([0.5; 3]);
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn a_landing_box_reports_an_impulse_that_pushes_it_up() {
-        let mut w = GodotWorld::new();
+        let mut w = GameWorld::new();
         let g = w.add_static(&flat(17, 0.0), REST, 1, 1);
         let cube = Shape::boxed([0.5; 3]);
         let spec = BodySpec { reports_contacts: true, mass: 50.0, ..BodySpec::default() };

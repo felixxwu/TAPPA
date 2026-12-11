@@ -12,7 +12,7 @@ use physics::bushes::{BushField, BushParams, Bushes};
 use physics::car::Car;
 use physics::static_world::{Fences, TreeParams, Trees};
 use physics::statics::StaticBodies;
-use physics::world::GodotWorld;
+use physics::world::GameWorld;
 use physics::Shape;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -68,7 +68,7 @@ impl Game {
         let json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
         let terrain = Arc::new(Terrain::new(Bake::new(raw), &json, Settings::default(), Tuning::default()));
         let car_json = setup.to_json();
-        let mut gw = GodotWorld::new();
+        let mut gw = GameWorld::new();
         let mut statics = StaticBodies::new(crate::world::scenery(&terrain.bake, &json, files.buildings)?);
         statics.add_to(&mut gw);
         let car = Car::spawn_from(&mut gw, setup, spawn.pos, spawn.rot, seed);
@@ -194,7 +194,7 @@ impl Game {
             if let Some((old, _)) = level.ground.remove(&t) {
                 self.world.remove(old);
             }
-            let shape = Shape::height_map_godot(&c.samples, c.n as u32, c.n as u32).scaled([c.stride as f32, 1.0, c.stride as f32]);
+            let shape = Shape::height_map(&c.samples, c.n as u32, c.n as u32).scaled([c.stride as f32, 1.0, c.stride as f32]);
             level.ground.insert(t, (self.world.add_static(&shape, c.position, 1, 1), c.stride));
         }
         let (x, z) = (here[0] as f32, here[1] as f32);

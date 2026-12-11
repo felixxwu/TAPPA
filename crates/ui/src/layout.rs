@@ -1,4 +1,4 @@
-//! The page tree and Godot's container layout for the subset the menus use, resolved to exact rectangles.
+//! The page tree and its box-container layout for the subset the menus use, resolved to exact rectangles.
 
 use crate::text::FontMetrics;
 use crate::theme::{self, BoxStyle, Color};

@@ -1,4 +1,4 @@
-//! The Godot-free viewer: loads the level's neutral files, and builds and updates what the renderer draws.
+//! The viewer: loads the level's neutral files, and builds and updates what the renderer draws.
 
 use crate::stream::{Keys, Live, Want};
 use assets::bake::LevelBake;
@@ -318,7 +318,7 @@ fn arrow_mesh() -> Vec<props::PropVertex> {
     game::hud::route_arrow::ARROW_MESH.iter().map(|&pos| props::PropVertex { pos, color, ..Default::default() }).collect()
 }
 
-fn crowd_rows(spectators: &game::spectators::Spectators, ground: &dyn Fn(f64, f64) -> f64, gw: &physics::world::GodotWorld) -> Vec<Vec<f32>> {
+fn crowd_rows(spectators: &game::spectators::Spectators, ground: &dyn Fn(f64, f64) -> f64, gw: &physics::world::GameWorld) -> Vec<Vec<f32>> {
     let mut rows = vec![Vec::new(); game::spectators::MODEL_COUNT];
     for f in spectators.figures(ground) {
         let (s, c) = f.yaw.sin_cos();

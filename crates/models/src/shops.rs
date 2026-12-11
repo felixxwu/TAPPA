@@ -1,4 +1,4 @@
-//! Seeded roadside car shops and tuning garages, flattened into the one mesh the game draws; port of the old `tools/shops.js`.
+//! Seeded roadside car shops and tuning garages, flattened into the one mesh the game draws.
 
 use crate::prims::*;
 use crate::{Mesh, Rng};

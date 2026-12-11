@@ -230,7 +230,7 @@ namespace {
 
 float deg_to_rad(float d) { return d * (float)(3.14159265358979323846 / 180.0); }
 
-ShapeRefC godot_height_field(const float *samples, uint32 width, uint32 depth) {
+ShapeRefC height_field_shape(const float *samples, uint32 width, uint32 depth) {
 	const float offset_x = (float)(-(int)(width - 1)) / 2.0f;
 	const float offset_y = (float)(-(int)(depth - 1)) / 2.0f;
 	std::vector<float> rev(width * depth);
@@ -262,7 +262,7 @@ ShapeRefC godot_height_field(const float *samples, uint32 width, uint32 depth) {
 	return sr.HasError() ? nullptr : sr.Get();
 }
 
-ShapeRefC godot_mesh(const float *samples, uint32 width, uint32 depth) {
+ShapeRefC height_mesh_shape(const float *samples, uint32 width, uint32 depth) {
 	const int qx = (int)width - 1;
 	const int qz = (int)depth - 1;
 	const float offset_x = (float)(-qx) / 2.0f;
@@ -308,7 +308,7 @@ Vec3 v3(const float v[3]) { return Vec3(v[0], v[1], v[2]); }
 
 extern "C" {
 
-TappaWorld *world_new_godot(void) {
+TappaWorld *world_new_game(void) {
 	init_jolt();
 	TappaWorld *w = new TappaWorld();
 	w->system.Init(10240, 0, 65536, 20480, w->bp_layers, w->obj_vs_bp, w->obj_pair);
@@ -346,15 +346,15 @@ uint32_t body_pre_step(TappaWorld *w, uint32_t id, float lin_f, float ang_f, flo
 	return 1;
 }
 
-TappaShape *shape_height_map_godot(const float *samples, uint32_t width, uint32_t depth) {
+TappaShape *shape_height_map(const float *samples, uint32_t width, uint32_t depth) {
 	init_jolt();
 	if (width < 2 || depth < 2) {
 		return nullptr;
 	}
 	if (width != depth || width / 2 < 2) {
-		return own(godot_mesh(samples, width, depth));
+		return own(height_mesh_shape(samples, width, depth));
 	}
-	return own(godot_height_field(samples, width, depth));
+	return own(height_field_shape(samples, width, depth));
 }
 
 TappaShape *shape_scaled(const TappaShape *inner, const float scale[3]) {

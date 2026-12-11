@@ -1,7 +1,7 @@
-//! Tree visibility along the road, rendered on the CPU: the same views as tools/bake_level.gd, with an exact ID buffer instead of a colour readback.
+//! Tree visibility along the road, rendered on the CPU with an exact ID buffer.
 
 use assets::bake::LevelBake;
-use assets::manifest::sha256;
+use assets::bytes::sha256;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;

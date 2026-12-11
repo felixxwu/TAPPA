@@ -1,4 +1,4 @@
-//! The R2-R5 spike checks, run identically natively and in the browser so their outputs can be diffed.
+//! The determinism and GPU checks (`--check=<name>`), run identically natively and in the browser so their outputs can be diffed.
 
 use platform::Workers;
 

@@ -1,4 +1,4 @@
-//! Godot's `hash()` (Variant::hash, 4.6) for the values scripts pass it: int, float, String and Arrays of those.
+//! Godot's `hash()` (Variant::hash, 4.6) for int, float, String and Arrays of those, which seeded the level data.
 
 const MURMUR_SEED: u32 = 0x7F07C65;
 const VARIANT_ARRAY: u32 = 28;

@@ -1,4 +1,4 @@
-//! Roadside spectator crowds (`spectator_group.gd`): each group steers its members away from the car, the road, trees and each other, and knocks over whoever the car reaches. The steering is the part the Godot recording pins to a millimetre.
+//! Roadside spectator crowds: each group steers its members away from the car, the road, trees and each other, and knocks over whoever the car reaches.
 use gdcompat::Rng;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};

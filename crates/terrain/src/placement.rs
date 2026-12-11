@@ -1,4 +1,4 @@
-//! Ground-cover placement and tuft meshes, ported from `ground_cover.gd` (`placements`, `build_tuft`, `build_far_bush`): where every tuft stands and what one looks like.
+//! Ground-cover placement and tuft meshes (`placements`, `build_tuft`, `build_far_bush`): where every tuft stands and what one looks like.
 
 use crate::cover::hash2;
 use gdcompat::{Color, Rng, Vec3};

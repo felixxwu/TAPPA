@@ -1,4 +1,4 @@
-//! `Game::tick`: the call list of one physics tick, in the order the Godot nodes ran (Phase 1.1 audit).
+//! `Game::tick`: the call list of one physics tick, in the fixed order replays depend on.
 
 use crate::camera::{LookInput, Mode, Target, View};
 use crate::trace::{self, ActHost, CarTrace};

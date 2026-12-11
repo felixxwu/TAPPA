@@ -1,7 +1,7 @@
-//! The level bake read from its neutral `.bake.bin`: the same fields and decoders as scripts/level_bake.gd.
+//! The level bake read from its neutral `.bake.bin`: its fields and decoders.
 
 use crate::container;
-use crate::manifest::{f32_bytes, f32s, i32_bytes, line_bytes, line_float, line_int};
+use crate::bytes::f32s;
 use serde_json::Value;
 
 pub const VIS_KEY: i64 = 64;
@@ -91,7 +91,7 @@ impl LevelBake {
                 self.sw = f32s(&raw[c * 2..c * 3]);
                 self.sh = f32s(&raw[c * 3..c * 4]);
                 self.sa = f32s(&raw[c * 4..c * 5]);
-                self.sc = crate::manifest::i32s(&raw[c * 5..c * 6]);
+                self.sc = crate::bytes::i32s(&raw[c * 5..c * 6]);
                 self.st = f32s(&raw[c * 6..c * 7]);
             }
             "z_patches" => {
@@ -151,53 +151,6 @@ impl LevelBake {
         out
     }
 
-    pub fn manifest(&self, file: &str) -> Vec<String> {
-        let mut out = vec![
-            line_float(file, "size", self.size),
-            line_float(file, "step", self.step),
-            line_int(file, "n", self.n),
-            line_float(file, "height_base", self.height_base),
-            line_int(file, "frame_n", self.frame_n),
-            line_int(file, "tree_tile_n", self.tree_tile_n),
-            line_int(file, "vis_every", self.vis_every),
-        ];
-        let mut flat = Vec::new();
-        for poly in &self.patches {
-            flat.push(poly.len() as f32);
-            flat.extend(poly.iter().flatten());
-        }
-        let arrays: [(&str, Vec<u8>); 17] = [
-            ("heights", self.heights.clone()),
-            ("frame", self.frame.clone()),
-            ("sx", f32_bytes(&self.sx)),
-            ("sz", f32_bytes(&self.sz)),
-            ("sw", f32_bytes(&self.sw)),
-            ("sh", f32_bytes(&self.sh)),
-            ("sa", f32_bytes(&self.sa)),
-            ("sc", i32_bytes(&self.sc)),
-            ("st", f32_bytes(&self.st)),
-            ("patches", f32_bytes(&flat)),
-            ("tree_xf", f32_bytes(&self.tree_xf)),
-            ("tree_tile_first", i32_bytes(&self.tree_tile_first)),
-            ("tree_kind", self.tree_kind.clone()),
-            ("vis_add", i32_bytes(&self.vis_add)),
-            ("vis_rem", i32_bytes(&self.vis_rem)),
-            ("vis_add_start", i32_bytes(&self.vis_add_start)),
-            ("vis_rem_start", i32_bytes(&self.vis_rem_start)),
-        ];
-        for (k, bytes) in &arrays {
-            out.push(line_bytes(file, k, bytes));
-        }
-        let rows = self.vis_row_count();
-        for r in [0, 1, VIS_KEY - 1, VIS_KEY, VIS_KEY + 1, rows - 1] {
-            let line = line_bytes(file, &format!("row.{r}"), &i32_bytes(&self.decoded_row(r)));
-            if r >= 0 && r < rows && !out.contains(&line) {
-                out.push(line);
-            }
-        }
-        out.sort();
-        out
-    }
 }
 
 pub fn _unzip_ints(raw: &[u8]) -> Vec<i32> {

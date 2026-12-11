@@ -1,4 +1,4 @@
-//! The app: the playable game (`viewer --play`, the web page with no query), the whole-game Hafren replay (`viewer --replay`, `?replay=1` on web) and the spike checks (`--check=<name>`, `?check=<name>`).
+//! The app: the playable game (`viewer --play`, the web page with no query), the whole-game Hafren replay (`viewer --replay`, `?replay=1` on web) and the platform checks (`--check=<name>`, `?check=<name>`).
 
 pub mod checks;
 pub mod game_loop;

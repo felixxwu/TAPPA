@@ -1,4 +1,4 @@
-//! Port of `benchmark/game_trace.gd`: snapshot the game's state, turn two snapshots into events, same keys and order.
+//! The game-state trace: snapshot the game's state and turn two snapshots into events, in a fixed key order.
 
 use crate::events::{same, GameEvent};
 use crate::profile::Profile;

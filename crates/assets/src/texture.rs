@@ -1,7 +1,6 @@
 //! A texture read from its neutral `.tapn`: decoded pixels of every mip, plus the GPU block data as imported.
 
-use crate::manifest::line_int;
-use crate::neutral::{int, open, section, section_lines, Sections};
+use crate::neutral::{int, open, section};
 
 #[derive(Default, Debug, Clone)]
 pub struct Texture {
@@ -12,7 +11,6 @@ pub struct Texture {
     pub format: String,
     pub pixels: Vec<u8>,
     pub blocks: Vec<(String, Vec<u8>)>,
-    sections: Sections,
 }
 
 impl Texture {
@@ -36,15 +34,9 @@ impl Texture {
             format: h["format"].as_str().unwrap_or("").to_string(),
             pixels,
             blocks,
-            sections,
         })
     }
 
-    pub fn manifest(&self, file: &str) -> Vec<String> {
-        let mut out = vec![line_int(file, "width", self.width), line_int(file, "height", self.height), line_int(file, "mipmaps", self.mipmaps)];
-        out.extend(section_lines(file, &self.sections));
-        out
-    }
 }
 
 fn unpack_webp(webp: &[u8], mipmaps: i64) -> Result<Vec<u8>, String> {

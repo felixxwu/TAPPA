@@ -1,6 +1,6 @@
-//! The level's standing obstacles in the Jolt world: the baked trees as per-tile hitbox bodies (a port of `level_trees.gd`'s `_build_hitboxes`), felled by the car.
+//! The level's standing obstacles in the Jolt world: the baked trees as per-tile hitbox bodies, felled by the car.
 
-use crate::world::GodotWorld;
+use crate::world::GameWorld;
 use crate::{BoxPart, Shape};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -112,7 +112,7 @@ impl Trees {
         out
     }
 
-    pub fn update(&mut self, gw: &mut GodotWorld, x: f32, z: f32) {
+    pub fn update(&mut self, gw: &mut GameWorld, x: f32, z: f32) {
         let near = self.params.collision_m;
         let mut far: Vec<usize> = self.tiles.keys().copied().filter(|&i| self.distance_to(i, x, z) > near * 2.0).collect();
         far.sort_unstable();
@@ -155,7 +155,7 @@ impl Trees {
         out
     }
 
-    pub fn fell(&mut self, gw: &mut GodotWorld, idx: u32) {
+    pub fn fell(&mut self, gw: &mut GameWorld, idx: u32) {
         if !self.fallen.insert(idx) {
             return;
         }
@@ -252,7 +252,7 @@ impl Fences {
         self.chunks.get(&key).map(|v| v.as_slice()).unwrap_or(&[])
     }
 
-    pub fn update(&mut self, gw: &mut GodotWorld, x: f32, z: f32) {
+    pub fn update(&mut self, gw: &mut GameWorld, x: f32, z: f32) {
         let dist = |k: &(i32, i32)| {
             let (ox, oz) = (k.0 as f32 * CHUNK_M, k.1 as f32 * CHUNK_M);
             let dx = (ox - x).max(x - (ox + CHUNK_M)).max(0.0);

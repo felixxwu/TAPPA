@@ -1,4 +1,4 @@
-//! Pins the colour-space rule: Godot's pipeline is gamma space end to end, so no shader may convert to or from linear.
+//! Pins the colour-space rule: the pipeline is gamma space end to end, so no shader may convert to or from linear.
 
 const SHADERS: &[(&str, &str)] = &[
     ("terrain", include_str!("../shaders/terrain.wgsl")),

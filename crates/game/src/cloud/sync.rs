@@ -1,4 +1,4 @@
-//! Keeps the local profile and the player's one Firestore document in step (`cloud_sync.gd`): revision counters instead of clocks, a conflict prompt when both sides moved, debounce and backoff.
+//! Keeps the local profile and the player's one Firestore document in step: revision counters instead of clocks, a conflict prompt when both sides moved, debounce and backoff.
 
 use super::auth::Auth;
 use super::codec::{document, fields_of, int_field, string_field, update_mask, Config, Field};

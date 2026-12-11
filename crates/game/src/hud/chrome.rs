@@ -1,4 +1,4 @@
-//! The fixed boxes in the top-right corner of the drive screen: the pause and fullscreen buttons and the money readout (`pause_menu.gd`, `level_view.gd`).
+//! The fixed boxes in the top-right corner of the drive screen: the pause and fullscreen buttons and the money readout.
 
 use ui::theme;
 use ui::{DrawList, FontMetrics, Rect};

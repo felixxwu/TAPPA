@@ -1,7 +1,7 @@
-//! The level's `.buildings.bin` read without Godot: LevelBuildings.parse_bin.
+//! The level's `.buildings.bin`: the merged building, shop and start-line mesh the bake writes.
 
 use crate::container::u32_at;
-use crate::manifest::{f32_bytes, f32s, line_bytes};
+use crate::bytes::f32s;
 use serde_json::Value;
 
 pub struct Building {
@@ -47,10 +47,6 @@ pub fn footprints(head: &Value) -> Vec<Foot> {
     }
 }
 
-pub fn manifest(file: &str, list: &[Building]) -> Vec<String> {
-    let all: Vec<f32> = list.iter().flat_map(|b| [&b.p, &b.n, &b.uv, &b.c]).flatten().copied().collect();
-    vec![line_bytes(file, "buildings.floats", &f32_bytes(&all))]
-}
 
 #[cfg(test)]
 mod tests {

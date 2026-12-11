@@ -1,4 +1,4 @@
-//! On-screen touch controls (port of `mobile_controls.gd` and `tilt_input.gd`'s maths): the six schemes' layouts, per-finger ownership, the steering slider and tilt, and the buttons' painting.
+//! On-screen touch controls: the six schemes' layouts, per-finger ownership, the steering slider and tilt, and the buttons' painting.
 
 use crate::hud::{dial, minimap};
 use config::Config;

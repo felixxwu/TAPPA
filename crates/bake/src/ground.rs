@@ -1,4 +1,4 @@
-//! The level's ground and roads without Godot: scripts/level_data.gd's road build and ground() as the bake reads them.
+//! The level's ground and roads as the bake reads them: road curves, junctions, gravel patches and ground height.
 
 use level::{len2, lerpf, polygon_distance, smoothstep, Roads};
 use serde_json::Value;

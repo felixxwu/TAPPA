@@ -1,4 +1,4 @@
-//! Progress survives a restart through the profile file, in the shape Godot keeps it, and a Godot-written save is picked up.
+//! Progress survives a restart through the profile file, and a save written by the Godot version is picked up.
 
 use game::cloud::net::{Poller, Req, Transport};
 use game::cloud::codec::Config;
@@ -6,7 +6,7 @@ use game::persist::Persist;
 use game::save::{MemStore, Store};
 use game::Game;
 use physics::testing::{baseline_car, synthetic_setup};
-use physics::world::GodotWorld;
+use physics::world::GameWorld;
 use physics::{car::Car, Shape};
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -22,7 +22,7 @@ impl Transport for Offline {
 fn game() -> Option<Game> {
     let template = physics::testing::template();
     let setup = synthetic_setup(&baseline_car(), &template);
-    let mut gw = GodotWorld::new();
+    let mut gw = GameWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
     Some(Game::new(gw, car))

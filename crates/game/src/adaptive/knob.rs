@@ -1,4 +1,4 @@
-//! One setting the controller turns up and down, with what it has learned about its cost (`adaptive_knob.gd`).
+//! One setting the controller turns up and down, with what it has learned about its cost.
 
 #[derive(Clone, Debug)]
 pub struct Knob {

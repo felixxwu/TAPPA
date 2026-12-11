@@ -1,4 +1,4 @@
-//! Safe Rust wrapper over our Jolt shim (the physics engine Godot's project uses), plus the R1 spike scene.
+//! Safe Rust wrapper over our Jolt shim (`cpp/shim.cpp`), plus the small determinism-check scene.
 pub mod bushes;
 pub mod car;
 pub mod contacts;
@@ -38,8 +38,8 @@ impl World {
     pub fn add_body(&mut self, shape: &Shape, pos: [f32; 3], rot: [f32; 4], motion: Motion) -> u32 {
         unsafe { sys::body_add(self.0, shape.0, pos.as_ptr(), rot.as_ptr(), motion as u32) }
     }
-    pub fn new_godot() -> World {
-        World(unsafe { sys::world_new_godot() })
+    pub fn for_game() -> World {
+        World(unsafe { sys::world_new_game() })
     }
     pub fn add_body_ex(&mut self, shape: &Shape, pos: [f32; 3], rot: [f32; 4], motion: Motion, spec: BodySpec) -> u32 {
         unsafe { sys::body_add_ex(self.0, shape.0, pos.as_ptr(), rot.as_ptr(), motion as u32, spec.layer, spec.mask, spec.mass, spec.flags()) }
@@ -255,9 +255,9 @@ impl Shape {
 }
 
 impl Shape {
-    pub fn height_map_godot(samples: &[f32], width: u32, depth: u32) -> Shape {
+    pub fn height_map(samples: &[f32], width: u32, depth: u32) -> Shape {
         assert_eq!(samples.len(), (width * depth) as usize);
-        let p = unsafe { sys::shape_height_map_godot(samples.as_ptr(), width, depth) };
+        let p = unsafe { sys::shape_height_map(samples.as_ptr(), width, depth) };
         assert!(!p.is_null(), "Jolt rejected the height map");
         Shape(p)
     }

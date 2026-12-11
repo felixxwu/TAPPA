@@ -1,4 +1,4 @@
-//! The game: tick, events, profile and actions (Phase 5 WP6). `Game` owns the simulated state and `Game::tick` advances it one physics step.
+//! The game: tick, events, profile and actions. `Game` owns the simulated state and `Game::tick` advances it one physics step.
 
 pub mod adaptive;
 pub mod audio;
@@ -44,10 +44,10 @@ use engine_sim::surface::Surface;
 use physics::bushes::Bushes;
 use physics::car::Car;
 use physics::static_world::{Fences, Trees};
-use physics::world::GodotWorld;
+use physics::world::GameWorld;
 
 pub struct Game {
-    pub world: GodotWorld,
+    pub world: GameWorld,
     pub car: Car,
     pub wheel_driving: bool,
     pub surface: Option<Box<dyn Surface>>,
@@ -91,7 +91,7 @@ pub struct Game {
 }
 
 impl Game {
-    pub fn new(world: GodotWorld, car: Car) -> Game {
+    pub fn new(world: GameWorld, car: Car) -> Game {
         Game { world, car, wheel_driving: false, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, half_width: 0.0, look_stick: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), fitted: Config::defaults(), authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, menu_up: false, debug_overlay: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
     }
 }

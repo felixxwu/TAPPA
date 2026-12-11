@@ -1,4 +1,4 @@
-//! R1b: how far the `deterministic` option moves the spike. Run once per feature setting; the second run prints the gap.
+//! How far the `deterministic` option moves the check scene. Run once per feature setting; the second run prints the gap.
 use std::path::PathBuf;
 
 #[test]

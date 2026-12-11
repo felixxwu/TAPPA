@@ -1,4 +1,4 @@
-//! The sat nav's turn arrow: which junction on the route ahead it floats over and the arrow's shape (`route_arrow.gd`).
+//! The sat nav's turn arrow: which junction on the route ahead it floats over and the arrow's shape.
 
 use super::map::V;
 

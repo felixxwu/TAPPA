@@ -1,4 +1,4 @@
-//! Port of `benchmark/level_replay.gd` `_load` and the recording format: a Godot `store_var` file of poses and `TickInput` rows.
+//! The replay recording format (`.rec`): poses and `TickInput` rows in Godot's `store_var` encoding, which the existing recordings use.
 
 use crate::tick::TickInput;
 use gdcompat::{Basis, Vec3};

@@ -32,7 +32,7 @@ pub fn scenery(bake: &Bake, level: &Value, buildings_bin: &[u8]) -> Result<Vec<S
     Ok(out)
 }
 
-pub fn place_start_line(gw: &mut physics::world::GodotWorld, shape: &physics::Shape, x: f64, ground: f64, z: f64, yaw: f64) -> u32 {
+pub fn place_start_line(gw: &mut physics::world::GameWorld, shape: &physics::Shape, x: f64, ground: f64, z: f64, yaw: f64) -> u32 {
     let h = yaw as f32 / 2.0;
     let turned = shape.transformed([0.0; 3], [0.0, h.sin(), 0.0, h.cos()]);
     let id = gw.add_static(&turned, [x as f32, ground as f32, z as f32], 1, 1);

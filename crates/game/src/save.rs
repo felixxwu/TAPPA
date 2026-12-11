@@ -1,4 +1,4 @@
-//! The save file: the profile document's shape, loading with fallbacks, migration, sanitising and the atomic write (port of `save_manager.gd`).
+//! The save file: the profile document's shape, loading with fallbacks, migration, sanitising and the atomic write.
 
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;

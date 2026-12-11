@@ -1,4 +1,4 @@
-//! The round heading-up minimap's bookkeeping: where it sits, when its picture is redrawn and what the shader is told each frame (`level_minimap.gd`).
+//! The round heading-up minimap's bookkeeping: where it sits, when its picture is redrawn and what the shader is told each frame.
 
 use super::map::V;
 

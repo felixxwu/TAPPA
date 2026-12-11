@@ -1,4 +1,4 @@
-//! Paints the live minimap on the CPU: the level's ground, trees, roads and markers as a north-up picture, then turned heading-up into the round image the UI shows (`level_map.gd` `paint`, `level_minimap.gd`, `level_minimap.gdshader`).
+//! Paints the live minimap on the CPU: the level's ground, trees, roads and markers as a north-up picture, then turned heading-up into the round image the UI shows.
 
 use super::map::{OUTSIDE, ROUTE, V};
 use super::minimap::{Frame, MinimapCfg};

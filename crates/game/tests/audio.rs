@@ -1,4 +1,4 @@
-//! Music director logic ported from `test_music_director.gd` / `test_music_schedule.gd`, beeps and the `audio` trace row, all on synthetic songs.
+//! Music director logic, beeps and the `audio` trace row, all on synthetic songs.
 
 use config::Config;
 use engine_sim::config::EngineConfig;
@@ -11,7 +11,7 @@ use game::audio::{schedule, Audio};
 use gdcompat::streams::make_stream;
 use physics::testing::{baseline_car, synthetic_setup};
 use physics::car::Car;
-use physics::world::GodotWorld;
+use physics::world::GameWorld;
 use physics::Shape;
 use serde_json::json;
 use synth::mix::{Command, Cue};
@@ -314,7 +314,7 @@ fn the_engine_gets_a_new_voice_when_its_engine_changes_and_only_then() {
 fn game_with_car() -> Option<game::Game> {
     let template = physics::testing::template();
     let setup = synthetic_setup(&baseline_car(), &template);
-    let mut gw = GodotWorld::new();
+    let mut gw = GameWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
     Some(game::Game::new(gw, car))

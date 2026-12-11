@@ -1,4 +1,4 @@
-//! Renders one UI page or HUD state onto a flat background and returns its pixels, for the Godot pixel-parity check (`viewer --ui-shot=<name>`).
+//! Renders one UI page or HUD state onto a flat background and returns its pixels (`viewer --ui-shot=<name>`).
 
 use game::hud::banner::Banner;
 use game::hud::chrome;

@@ -1,4 +1,4 @@
-//! Ground cover (grass, bushes) the game keeps built around the car, as `ground_cover.gd`'s tile streaming does; the app draws from these tufts.
+//! Ground cover (grass, bushes) the game keeps built around the car, streamed by tile; the app draws from these tufts.
 use std::collections::BTreeMap;
 use terrain::placement::placements;
 

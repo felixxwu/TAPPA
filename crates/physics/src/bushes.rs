@@ -1,7 +1,7 @@
-//! `bush_field.gd`: bushes the car drives through. Entering one above a minimum speed sheds a slice of the car's horizontal speed and tugs its nose toward the bush.
+//! Bushes the car drives through. Entering one above a minimum speed sheds a slice of the car's horizontal speed and tugs its nose toward the bush.
 
 use crate::car::Car;
-use crate::world::GodotWorld;
+use crate::world::GameWorld;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
@@ -41,7 +41,7 @@ impl BushField {
         BushField { points, hit_radius: (bush_radius * p.hit_radius_frac).max(0.01), inside: HashSet::new() }
     }
 
-    pub fn step(&mut self, car: &Car, gw: &mut GodotWorld, p: &BushParams) {
+    pub fn step(&mut self, car: &Car, gw: &mut GameWorld, p: &BushParams) {
         let xf = &car.vehicle.transform;
         let car_xz = [xf.origin.x, xf.origin.z];
         let z = xf.basis.column(2);
@@ -66,7 +66,7 @@ impl BushField {
     }
 }
 
-pub fn soft_drag(car: &Car, gw: &mut GodotWorld, strength: f64) {
+pub fn soft_drag(car: &Car, gw: &mut GameWorld, strength: f64) {
     if strength <= 0.0 {
         return;
     }
@@ -89,7 +89,7 @@ impl Bushes {
         Bushes { params, tiles: BTreeMap::new() }
     }
 
-    pub fn step(&mut self, car: &Car, gw: &mut GodotWorld) {
+    pub fn step(&mut self, car: &Car, gw: &mut GameWorld) {
         for fields in self.tiles.values_mut() {
             for f in fields {
                 f.step(car, gw, &self.params);

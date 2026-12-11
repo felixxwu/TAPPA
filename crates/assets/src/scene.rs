@@ -1,7 +1,7 @@
 //! A model (GLB or car.tscn) read from its neutral `.tapn`: node placements, meshes by surface, and material dumps.
 
-use crate::manifest::{f32s, i32s, line_bytes, line_float, line_int, f64_bytes};
-use crate::neutral::{floats, int, open, section, section_lines, Sections};
+use crate::bytes::{f32s, i32s};
+use crate::neutral::{floats, int, open, section, Sections};
 use serde_json::Value;
 
 #[derive(Debug)]
@@ -75,20 +75,4 @@ impl Scene {
         Ok(i32s(section(&self.sections, &format!("m{m}.s{s}.lod{k}"))?))
     }
 
-    pub fn manifest(&self, file: &str) -> Vec<String> {
-        let mut out = section_lines(file, &self.sections);
-        for (k, n) in self.nodes.iter().enumerate() {
-            out.push(line_bytes(file, &format!("node{k}.transform"), &f64_bytes(&n.transform)));
-            out.push(line_int(file, &format!("node{k}.mesh"), n.mesh));
-        }
-        for (i, m) in self.meshes.iter().enumerate() {
-            for (j, s) in m.iter().enumerate() {
-                out.push(line_int(file, &format!("m{i}.s{j}.primitive"), s.primitive));
-                for (k, e) in s.edge_lengths.iter().enumerate() {
-                    out.push(line_float(file, &format!("m{i}.s{j}.lod{k}.edge_length"), *e));
-                }
-            }
-        }
-        out
-    }
 }

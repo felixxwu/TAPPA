@@ -1,4 +1,4 @@
-//! Email-link sign-in, token refresh and the stored session (`auth_service.gd`); calls Identity Toolkit over `Rest`.
+//! Email-link sign-in, token refresh and the stored session; calls Identity Toolkit over `Rest`.
 
 use super::codec::Config;
 use super::net::{form_encode, form_headers, json_headers, uri_decode, Clock, Rest};

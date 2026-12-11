@@ -1,12 +1,8 @@
 # Files in the importer's output (build/neutral) that the Rust game never loads, so no build ships them. One shell glob per line, relative to the neutral dir; tools/prune_neutral.sh applies it.
 # Add a path here only after checking no code builds it (grep crates/ for the name and for ids that become paths); a miss shows up as a missing-file error in a native `viewer --play` run.
 
-# Import/parity bookkeeping
-godot.manifest
+# Import bookkeeping
 index.json
-shader_globals.json
-materials/*
-theme/*
 
 # Car models: the car comes from car.tscn.tapn, only its textures are fetched
 blender/*/*.glb.tapn

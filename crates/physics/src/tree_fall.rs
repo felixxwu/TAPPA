@@ -1,4 +1,4 @@
-//! The pure maths of a car felling and ploughing through trees; a port of the three static functions in `scripts/tree_fall.gd` that `car.rs` calls.
+//! The pure maths of a car felling and ploughing through trees, which `car.rs` calls.
 
 use gdcompat::{clampf, Vec3};
 

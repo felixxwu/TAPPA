@@ -1,4 +1,4 @@
-//! The four mix buses and their volumes (`audio_buses.gd`); the audio thread holds the real gains, this is the game's record of what it asked for.
+//! The four mix buses and their volumes; the audio thread holds the real gains, this is the game's record of what it asked for.
 
 pub use synth::mix::Bus;
 

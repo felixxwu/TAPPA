@@ -1,4 +1,4 @@
-//! Builds a LevelBake from a level save: scripts/level_bake.gd's `bake` and `_bake_trees`, then writes it as a `.bake.bin`.
+//! Builds a LevelBake from a level save (ground, scatter and trees), then writes it as a `.bake.bin`.
 
 use crate::ground::{chains, parse_patches, parse_yards, Ground, Terrain};
 use assets::bake::{LevelBake, VIS_KEY};

@@ -1,6 +1,6 @@
-//! The level's solid scenery besides trees and fences, as the box bodies Godot builds for it: buildings, shops, log piles, upright obstacle boxes and the edge wall. Plain data in, `BoxPart`s out; `StaticBodies::add_to` puts them in the Jolt world.
+//! The level's solid scenery besides trees and fences, as box bodies: buildings, shops, log piles, upright obstacle boxes and the edge wall. Plain data in, `BoxPart`s out; `StaticBodies::add_to` puts them in the Jolt world.
 use crate::static_world::margin;
-use crate::world::GodotWorld;
+use crate::world::GameWorld;
 use crate::{BoxPart, Shape};
 
 pub const WALL_THICKNESS_M: f32 = 10.0;
@@ -192,7 +192,7 @@ impl StaticBodies {
         StaticBodies { bodies, ids: Vec::new() }
     }
 
-    pub fn add_to(&mut self, gw: &mut GodotWorld) {
+    pub fn add_to(&mut self, gw: &mut GameWorld) {
         for b in &self.bodies {
             let id = gw.add_static(&Shape::compound_boxes(&b.boxes), [0.0; 3], 1, 1);
             gw.set_name(id, &b.name);
@@ -200,7 +200,7 @@ impl StaticBodies {
         }
     }
 
-    pub fn remove_from(&mut self, gw: &mut GodotWorld) {
+    pub fn remove_from(&mut self, gw: &mut GameWorld) {
         for id in self.ids.drain(..) {
             gw.remove(id);
         }

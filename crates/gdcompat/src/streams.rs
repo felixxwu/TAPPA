@@ -1,4 +1,4 @@
-//! Seeded RNG streams (`rng_streams.gd`) and the order-independent scatter hash (`scatter_math.gd`).
+//! Seeded RNG streams and the order-independent scatter hash.
 
 use crate::hash::{hash, Value};
 use crate::{fnv1a32, Rng};

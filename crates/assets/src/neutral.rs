@@ -1,6 +1,6 @@
-//! Shared bits of the asset readers: open a `.tapn` of the expected kind, read header numbers, and list a file's section manifest lines.
+//! Shared bits of the asset readers: open a `.tapn` of the expected kind, read header numbers and number arrays.
 
-use crate::{container, manifest::line_bytes};
+use crate::container;
 use serde_json::Value;
 
 pub type Sections = Vec<(String, Vec<u8>)>;
@@ -32,6 +32,3 @@ pub fn section<'a>(sections: &'a Sections, name: &str) -> Result<&'a [u8], Strin
     sections.iter().find(|(n, _)| n == name).map(|(_, b)| b.as_slice()).ok_or_else(|| format!("missing section {name}"))
 }
 
-pub fn section_lines(file: &str, sections: &Sections) -> Vec<String> {
-    sections.iter().map(|(n, b)| line_bytes(file, n, b)).collect()
-}

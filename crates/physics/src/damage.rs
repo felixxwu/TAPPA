@@ -1,4 +1,4 @@
-//! Per-car HP and attrition state plus the maths that degrade a damaged car; a whole-file port of `scripts/damage_model.gd` that `car.rs` owns the way it owns the drivetrain.
+//! Per-car HP and attrition state plus the maths that degrade a damaged car; `car.rs` owns it the way it owns the drivetrain.
 
 use gdcompat::{clampf, fnv1a32, lerpf, Rng, Vec3};
 

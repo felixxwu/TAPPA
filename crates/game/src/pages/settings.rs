@@ -1,4 +1,4 @@
-//! The settings menu: the category list and its sub-pages, laid out like the Godot menu, plus its back-stepping state.
+//! The settings menu: the category list and its sub-pages, plus its back-stepping state.
 
 use super::common::{back_button, slider_row, Page};
 use ui::layout::{Align, Kind};

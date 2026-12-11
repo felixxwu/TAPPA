@@ -55,12 +55,12 @@ impl Storage {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub fn godot_user_dir() -> std::path::PathBuf {
+pub fn save_dir() -> std::path::PathBuf {
     std::path::PathBuf::new()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn godot_user_dir() -> std::path::PathBuf {
+pub fn save_dir() -> std::path::PathBuf {
     let env = |k: &str| std::env::var_os(k).map(std::path::PathBuf::from);
     let home = env("HOME").or_else(|| env("USERPROFILE")).unwrap_or_else(|| ".".into());
     let base = if cfg!(target_os = "macos") {
@@ -124,8 +124,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn user_dir_is_godots_app_userdata() {
-        assert!(godot_user_dir().ends_with("app_userdata/TAPPA"));
+    fn save_dir_keeps_the_old_app_userdata_folder() {
+        assert!(save_dir().ends_with("app_userdata/TAPPA"));
         assert_eq!(take_page_query(), "");
         assert_eq!(take_launch_link(), None);
     }

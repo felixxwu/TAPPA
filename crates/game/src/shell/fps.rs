@@ -1,4 +1,4 @@
-//! The frame-rate cap choice (`fps_setting.gd`): the saved value, else the platform default.
+//! The frame-rate cap choice: the saved value, else the platform default.
 
 pub const SETTING_KEY: &str = "fps_cap";
 pub const UNCAPPED: i64 = 0;

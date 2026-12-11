@@ -6,7 +6,7 @@ pub mod camera;
 pub mod container;
 pub mod font;
 pub mod level_json;
-pub mod manifest;
+pub mod bytes;
 pub mod neutral;
 pub mod scene;
 pub mod texture;

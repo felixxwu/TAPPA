@@ -1,4 +1,4 @@
-//! Key, button and axis bindings, stored in Godot's numbering so old saves still load.
+//! Key, button and axis bindings, stored in Godot's key and button numbering so saves from the Godot version still load.
 
 use super::actions::Ev;
 use std::collections::BTreeMap;

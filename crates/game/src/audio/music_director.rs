@@ -1,4 +1,4 @@
-//! Decides which song segment sounds when (`music_director.gd`): the beat grid, song swaps at handoffs, stall recovery. Emits launches; the audio thread plays them.
+//! Decides which song segment sounds when: the beat grid, song swaps at handoffs, stall recovery. Emits launches; the audio thread plays them.
 
 use super::library::Library;
 use super::schedule;

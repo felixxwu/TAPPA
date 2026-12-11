@@ -1,4 +1,4 @@
-//! Port of `scripts/engine.gd` (EngineSim): the flywheel, clutch, gearbox and boost state one car steps per substep.
+//! The engine (EngineSim): the flywheel, clutch, gearbox and boost state one car steps per substep.
 
 use crate::config::EngineConfig;
 use serde_json::{json, Value};

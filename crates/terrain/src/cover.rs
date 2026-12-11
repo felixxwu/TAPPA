@@ -1,4 +1,4 @@
-//! The ground-cover reads the terrain build needs, ported from `ground_cover.gd`: the cover raster, tints, and bush shade.
+//! The ground-cover reads the terrain build needs: the cover raster, tints, and bush shade.
 
 use assets::level_json::{base64_to_raw, decode_cover as decode_webp};
 use gdcompat::Color;

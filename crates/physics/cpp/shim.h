@@ -30,12 +30,12 @@ uint32_t body_add(TappaWorld *w, const TappaShape *s, const float pos[3], const 
 void body_state(TappaWorld *w, uint32_t id, float out[13]);
 
 // A world set up like Godot 4.6.3's JoltSpace3D (project defaults, zero Jolt gravity, 64 MB temp buffer).
-TappaWorld *world_new_godot(void);
+TappaWorld *world_new_game(void);
 // Applies Godot's JoltBody3D::_integrate_forces damping to an active body. Returns 0 if the body is asleep.
 uint32_t body_pre_step(TappaWorld *w, uint32_t id, float linear_factor, float angular_factor, float *inv_mass_out);
 
 // Godot's JoltHeightMapShape3D::_build: width*depth samples, row-major, unit cells centred on the origin.
-TappaShape *shape_height_map_godot(const float *samples, uint32_t width, uint32_t depth);
+TappaShape *shape_height_map(const float *samples, uint32_t width, uint32_t depth);
 TappaShape *shape_scaled(const TappaShape *inner, const float scale[3]);
 // Makes the body's centre of mass `com` in the inner shape's frame (JoltShape3D::with_center_of_mass).
 TappaShape *shape_with_com(const TappaShape *inner, const float com[3]);

@@ -1,4 +1,4 @@
-//! The cameras: the chase camera stepped each tick and the manager that picks which one is in use (Phase 5 WP10).
+//! The cameras: the chase camera stepped each tick and the manager that picks which one is in use.
 
 pub mod chase;
 pub mod manager;

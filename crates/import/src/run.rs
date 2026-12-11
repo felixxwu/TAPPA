@@ -1,13 +1,7 @@
-//! Imports every source file `assets.json` lists, plus the car and the JSON resources, and writes the whole neutral tree.
+//! Imports every source file `assets.json` lists, plus the car, and writes the whole neutral tree.
 
 use crate::{car, font, out::Out, scene, settings::{self, Settings}, texture};
 use std::{fs, path::Path};
-
-const JSON_SOURCES: [(&str, &str); 3] = [
-    ("theme/ui_theme.tres.json", "resource"),
-    ("materials/wheel_tire.tres.json", "resource"),
-    ("shader_globals.json", "shader_globals"),
-];
 
 fn import_one(root: &Path, rel: &str, opts: &Settings, out: &mut Out) -> Result<(), String> {
     let src = root.join(rel);
@@ -41,14 +35,7 @@ pub fn run(root: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
             failures.push(format!("{rel}: {e}"));
         }
     }
-    let mut car_failure = car::import(root, &mut out).err();
-    for (rel, kind) in JSON_SOURCES {
-        let text = fs::read(root.join(rel)).map_err(|e| format!("{rel}: {e}"))?;
-        let data: serde_json::Value = serde_json::from_slice(&text).map_err(|e| format!("{rel}: {e}"))?;
-        let source = data["source"].as_str().map_or_else(|| format!("res://{rel}"), str::to_string);
-        out.json(rel, kind, &source, &text).map_err(|e| e.to_string())?;
-    }
-    failures.extend(car_failure.take());
+    failures.extend(car::import(root, &mut out).err());
     out.finish().map_err(|e| e.to_string())?;
     Ok(failures)
 }

@@ -1,4 +1,4 @@
-//! Writes a page the way `menu_flow.gd` records it: its title and class, the focused widget's name, and every box.
+//! Writes a page as the menu-flow trace records it: its title and class, the focused widget's name, and every box.
 
 use ui::{NodeId, Tree};
 

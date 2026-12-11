@@ -1,18 +1,18 @@
-//! `Game::tick` on a flat ground with a synthetic car, the event diff on hand-built snapshots (port of `test_game_trace.gd`) and the recording reader.
+//! `Game::tick` on a flat ground with a synthetic car, the event diff on hand-built snapshots and the recording reader.
 
 use game::replay::{Recording, STRIDE};
 use game::trace::{self, ActHost};
 use game::{Game, TickInput};
 use physics::car::{Car, CarInput};
 use physics::testing::{baseline_car, synthetic_setup};
-use physics::world::GodotWorld;
+use physics::world::GameWorld;
 use physics::Shape;
 use serde_json::{json, Value};
 
-fn flat_car() -> Option<(GodotWorld, Car)> {
+fn flat_car() -> Option<(GameWorld, Car)> {
     let template = physics::testing::template();
     let setup = synthetic_setup(&baseline_car(), &template);
-    let mut gw = GodotWorld::new();
+    let mut gw = GameWorld::new();
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
     Some((gw, car))

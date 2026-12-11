@@ -1,4 +1,4 @@
-//! The "talking to the cloud" cover's timing and failure text (`cloud_busy.gd`); the UI draws it, this decides how long it stays and what a failure says.
+//! The "talking to the cloud" cover's timing and failure text; the UI draws it, this decides how long it stays and what a failure says.
 
 use super::Out;
 

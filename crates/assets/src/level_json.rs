@@ -1,6 +1,5 @@
-//! The level save (`<name>.json`) read without Godot: tree rows and the two embedded WebP rasters, as LevelData.unpack and GroundCover.decode_cover decode them.
+//! The level save (`<name>.json`): tree rows and the two embedded WebP rasters (height and ground cover).
 
-use crate::manifest::{f32_bytes, f64_bytes, line_bytes};
 use serde_json::Value;
 use std::io::Cursor;
 
@@ -77,13 +76,6 @@ pub fn load(bytes: &[u8]) -> Result<LevelJson, String> {
 }
 
 impl LevelJson {
-    pub fn manifest(&self, file: &str) -> Vec<String> {
-        vec![
-            line_bytes(file, "json.trees", &f64_bytes(&self.trees)),
-            line_bytes(file, "json.height", &f32_bytes(&self.height)),
-            line_bytes(file, "json.cover", &self.cover),
-        ]
-    }
 }
 
 #[cfg(test)]

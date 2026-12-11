@@ -1,4 +1,4 @@
-//! The band across the screen ("State sent", "Photo saved"): fades in, holds, fades out, painted as quads (`level_banner.gd`).
+//! The band across the screen ("State sent", "Photo saved"): fades in, holds, fades out, painted as quads.
 
 use ui::{theme, DrawList, FontMetrics, Rect};
 

@@ -1,4 +1,4 @@
-//! "A newer build is out" check for native builds (`update_check.gd`): version parsing, the prompt decision, and the fetch over the cloud `Transport`.
+//! "A newer build is out" check for native builds: version parsing, the prompt decision, and the fetch over the cloud `Transport`.
 
 use crate::cloud::net::{Poller, Req, Transport};
 

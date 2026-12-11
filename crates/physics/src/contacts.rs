@@ -1,8 +1,8 @@
-//! `car.gd _record_contacts`: the last step's body contacts of one body, in the shape the car-step trace stores them.
-use crate::world::GodotWorld;
+//! The last step's body contacts of one body, in the shape the car-step trace stores them.
+use crate::world::GameWorld;
 use serde_json::{json, Value};
 
-pub fn last_contacts(gw: &GodotWorld, id: u32) -> Value {
+pub fn last_contacts(gw: &GameWorld, id: u32) -> Value {
     let list: Vec<Value> = gw
         .world
         .contact_points()

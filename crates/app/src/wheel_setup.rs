@@ -2,7 +2,7 @@
 
 use game::input::wheel::{Step, Wizard, WHEEL_FILE};
 use platform::input::{DeviceEvent, Gamepads};
-use platform::storage::{godot_user_dir, Storage};
+use platform::storage::{save_dir, Storage};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -32,7 +32,7 @@ pub fn run() -> Result<(), String> {
             match wizard.advance() {
                 Ok(Step::Done) => {
                     let json = wizard.config().to_json();
-                    Storage::new(godot_user_dir()).set(WHEEL_FILE, &json)?;
+                    Storage::new(save_dir()).set(WHEEL_FILE, &json)?;
                     println!("\nSaved {WHEEL_FILE}:\n{json}\n\nStart the game; the wheel now steers directly.");
                     return Ok(());
                 }

@@ -1,4 +1,4 @@
-//! Pure timing maths for the interactive music loop (`music_schedule.gd`): when each 8-bar segment must start so seams line up.
+//! Pure timing maths for the interactive music loop: when each 8-bar segment must start so seams line up.
 
 pub const BEATS_PER_BAR: f64 = 4.0;
 pub const LEAD_IN_BARS: f64 = 4.0;

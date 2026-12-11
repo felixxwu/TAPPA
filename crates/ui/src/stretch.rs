@@ -1,4 +1,4 @@
-//! How the window maps to the UI's logical frame, and the phone safe-area insets (`display_stretch.gd`).
+//! How the window maps to the UI's logical frame, and the phone safe-area insets.
 
 pub const DESIGN_HEIGHT: f32 = 400.0;
 

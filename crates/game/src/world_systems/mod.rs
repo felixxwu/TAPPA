@@ -1,4 +1,4 @@
-//! The level's gameplay systems (weather, wrecks, road recovery, stunts, rally runs) as `Game` steps in Godot's node order.
+//! The level's gameplay systems (weather, wrecks, road recovery, stunts, rally runs) as `Game` steps in tick order.
 
 pub mod loot;
 pub mod rallies;

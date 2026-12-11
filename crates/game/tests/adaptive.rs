@@ -1,4 +1,4 @@
-//! Adaptive controller and shell maths on synthetic input (WP20).
+//! Adaptive controller and shell maths on synthetic input.
 
 use config::Config;
 use game::adaptive::{level_knobs, Controller, Knob, Params, Sample};

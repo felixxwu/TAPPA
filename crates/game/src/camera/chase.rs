@@ -1,4 +1,4 @@
-//! The chase camera (port of `chase_camera.gd`): a pure function of the car's pose, velocity and the previous camera state, stepped once per physics tick.
+//! The chase camera: a pure function of the car's pose, velocity and the previous camera state, stepped once per physics tick.
 
 use config::Config;
 use gdcompat::{wrapf, Basis, Transform3D, Vec3};

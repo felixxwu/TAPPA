@@ -1,7 +1,7 @@
 //! Tree hitboxes (`Trees`): which trees get a box, how a contact maps back to a tree, and felling removes exactly that box.
 
 use physics::static_world::{Trees, TreeParams};
-use physics::world::GodotWorld;
+use physics::world::GameWorld;
 
 fn params() -> TreeParams {
     TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 2.0, full_height: 16.0, collision_m: 50.0 }
@@ -13,13 +13,13 @@ fn row() -> Trees {
     Trees::new(xf, vec![0, 3], 1, 100.0, params())
 }
 
-fn blocked(gw: &GodotWorld, x: f32) -> Option<u32> {
+fn blocked(gw: &GameWorld, x: f32) -> Option<u32> {
     gw.world.cast_ray([x, 3.0, -20.0], [x, 3.0, 20.0], 1, None).map(|h| h.body)
 }
 
 #[test]
 fn only_trees_tall_enough_get_a_hitbox_and_a_hit_names_its_tree() {
-    let (mut gw, mut trees) = (GodotWorld::new(), row());
+    let (mut gw, mut trees) = (GameWorld::new(), row());
     trees.update(&mut gw, 0.0, 0.0);
     gw.world.step(1.0 / 60.0);
     let tall = blocked(&gw, -10.0).expect("tall tree blocks the ray");
@@ -34,7 +34,7 @@ fn only_trees_tall_enough_get_a_hitbox_and_a_hit_names_its_tree() {
 
 #[test]
 fn felling_removes_that_trees_box_only_and_the_last_one_removes_the_body() {
-    let (mut gw, mut trees) = (GodotWorld::new(), row());
+    let (mut gw, mut trees) = (GameWorld::new(), row());
     trees.update(&mut gw, 0.0, 0.0);
     trees.fell(&mut gw, 0);
     gw.world.step(1.0 / 60.0);
@@ -52,7 +52,7 @@ fn felling_removes_that_trees_box_only_and_the_last_one_removes_the_body() {
 
 #[test]
 fn hitboxes_are_dropped_when_the_car_is_far_and_rebuilt_when_it_returns() {
-    let (mut gw, mut trees) = (GodotWorld::new(), row());
+    let (mut gw, mut trees) = (GameWorld::new(), row());
     trees.update(&mut gw, 0.0, 0.0);
     trees.update(&mut gw, 5000.0, 0.0);
     gw.world.step(1.0 / 60.0);
@@ -64,7 +64,7 @@ fn hitboxes_are_dropped_when_the_car_is_far_and_rebuilt_when_it_returns() {
 
 #[test]
 fn trees_near_a_spot_are_the_standing_ones_with_hitboxes_in_reach() {
-    let (mut gw, mut trees) = (GodotWorld::new(), row());
+    let (mut gw, mut trees) = (GameWorld::new(), row());
     assert_eq!(trees.standing_near(-9.0, 0.0, 2.0), vec![(0, 1.0)]);
     assert!(trees.standing_near(10.0, 0.0, 2.0).is_empty(), "too short for a hitbox");
     trees.fell(&mut gw, 0);

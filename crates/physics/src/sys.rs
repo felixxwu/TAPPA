@@ -20,9 +20,9 @@ extern "C" {
     pub fn body_add(w: *mut World, s: *const Shape, pos: *const f32, rot: *const f32, motion: u32) -> u32;
     pub fn body_state(w: *mut World, id: u32, out: *mut f32);
 
-    pub fn world_new_godot() -> *mut World;
+    pub fn world_new_game() -> *mut World;
     pub fn body_pre_step(w: *mut World, id: u32, linear_factor: f32, angular_factor: f32, inv_mass_out: *mut f32) -> u32;
-    pub fn shape_height_map_godot(samples: *const f32, width: u32, depth: u32) -> *mut Shape;
+    pub fn shape_height_map(samples: *const f32, width: u32, depth: u32) -> *mut Shape;
     pub fn shape_scaled(inner: *const Shape, scale: *const f32) -> *mut Shape;
     pub fn shape_with_com(inner: *const Shape, com: *const f32) -> *mut Shape;
     pub fn shape_transformed(inner: *const Shape, pos: *const f32, rot: *const f32) -> *mut Shape;

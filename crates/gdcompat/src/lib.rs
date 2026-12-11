@@ -1,4 +1,4 @@
-//! Godot-exact RNG, scalar helpers and f32 Vector3 / Basis / Transform3D / Color ops, ported from the 4.6.3 sources (build/godot_ref).
+//! Godot 4.6's RNG, scalar helpers and f32 Vector3 / Basis / Transform3D / Color ops, bit for bit, because the level data, seeds and replays were made with them.
 
 use std::ops::{Add, Div, Mul, Neg, Sub};
 

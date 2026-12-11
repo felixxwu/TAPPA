@@ -1,4 +1,4 @@
-//! The player's saved state; the one place systems write it, and what `trace::read` snapshots. `doc` is the whole save file (`save_manager.gd`'s profile dict, unknown keys kept).
+//! The player's saved state; the one place systems write it, and what `trace::read` snapshots. `doc` is the whole save file, unknown keys kept.
 
 use crate::save::{self, default_profile, Doc, Store, KEY_CARS, SAVE_DEBOUNCE_SEC};
 use serde_json::{json, Value};

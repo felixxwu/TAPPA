@@ -1,4 +1,4 @@
-//! Text sizes from the font's own metrics: Godot's rasterised Jersey 10 at 18 and 36 px, other multiples scaled from 18.
+//! Text sizes from the font's own metrics: Jersey 10 rasterised at 18 and 36 px, other multiples scaled from 18.
 
 use assets::font::{Font, Glyph};
 use std::collections::{BTreeMap, HashMap};

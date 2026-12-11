@@ -831,7 +831,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         sound: None,
         clock: Clock::default(),
         controls: Input::new(&Remap::default()),
-        wheel: game::input::wheel::Wheel::new(Storage::new(platform::storage::godot_user_dir()).get(game::input::wheel::WHEEL_FILE).and_then(|s| game::input::wheel::WheelConfig::from_json(&s)).unwrap_or_default()),
+        wheel: game::input::wheel::Wheel::new(Storage::new(platform::storage::save_dir()).get(game::input::wheel::WHEEL_FILE).and_then(|s| game::input::wheel::WheelConfig::from_json(&s)).unwrap_or_default()),
         bound: None,
         mouse_pos: [0.0; 2],
         last_mouse_x: None,
@@ -844,7 +844,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         snapshot: false,
         keyboard_up: false,
         persist: Persist::new(
-            Rc::new(PlatformStore(Storage::new(platform::storage::godot_user_dir()))),
+            Rc::new(PlatformStore(Storage::new(platform::storage::save_dir()))),
             Rc::new(HttpTransport),
             game::cloud::codec::Config::new(cfg!(target_arch = "wasm32"), std::env::consts::OS, cfg!(any(target_os = "ios", target_os = "android"))).with_emulators_from_env(),
         ),

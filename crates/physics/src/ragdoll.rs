@@ -1,5 +1,5 @@
-//! Knocked-over spectators: one dynamic capsule per person, set up like `spectator_group.gd _build_ragdoll`.
-use crate::world::{DynamicRules, GodotWorld};
+//! Knocked-over spectators: one dynamic capsule per person.
+use crate::world::{DynamicRules, GameWorld};
 use crate::{BodySpec, Shape};
 
 #[derive(Clone, Copy, Debug)]
@@ -42,7 +42,7 @@ impl Ragdolls {
         ground + self.spec.height * 0.5
     }
 
-    pub fn spawn(&self, gw: &mut GodotWorld, pos: [f32; 3], linear_velocity: [f32; 3], angular_velocity: [f32; 3]) -> u32 {
+    pub fn spawn(&self, gw: &mut GameWorld, pos: [f32; 3], linear_velocity: [f32; 3], angular_velocity: [f32; 3]) -> u32 {
         let spec = BodySpec { layer: self.spec.layer, mask: self.spec.mask, mass: self.spec.mass, ..BodySpec::default() };
         let rot = [0.0, 0.0, 0.0, 1.0];
         let id = gw.add_dynamic(&self.shape, pos, rot, spec, RULES);
@@ -50,12 +50,12 @@ impl Ragdolls {
         id
     }
 
-    pub fn pose(&self, gw: &GodotWorld, id: u32) -> RagdollPose {
+    pub fn pose(&self, gw: &GameWorld, id: u32) -> RagdollPose {
         let s = gw.world.body_state(id);
         RagdollPose { pos: [s[0], s[1], s[2]], rot: [s[3], s[4], s[5], s[6]], linear_velocity: [s[7], s[8], s[9]], angular_velocity: [s[10], s[11], s[12]], sleeping: !gw.world.is_active(id) }
     }
 
-    pub fn remove(&self, gw: &mut GodotWorld, id: u32) {
+    pub fn remove(&self, gw: &mut GameWorld, id: u32) {
         gw.remove(id);
     }
 }
@@ -77,14 +77,14 @@ mod tests {
 
     const DT: f32 = 1.0 / 60.0;
 
-    fn ground(gw: &mut GodotWorld) {
-        let flat = Shape::height_map_godot(&vec![0.0; 65 * 65], 65, 65).scaled([1.0, 1.0, 1.0]);
+    fn ground(gw: &mut GameWorld) {
+        let flat = Shape::height_map(&vec![0.0; 65 * 65], 65, 65).scaled([1.0, 1.0, 1.0]);
         gw.add_static(&flat, [0.0; 3], 1, 1);
     }
 
     #[test]
     fn capsule_falls_onto_a_height_field_and_rests() {
-        let mut gw = GodotWorld::new();
+        let mut gw = GameWorld::new();
         ground(&mut gw);
         let r = Ragdolls::new(RagdollSpec::new(0.3, 1.6, 65.0));
         let id = r.spawn(&mut gw, [0.0, 3.0, 0.0], [0.0; 3], [0.0; 3]);
@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn a_car_speed_launch_throws_it_forward_and_up() {
-        let mut gw = GodotWorld::new();
+        let mut gw = GameWorld::new();
         ground(&mut gw);
         let r = Ragdolls::new(RagdollSpec::new(0.3, 1.6, 65.0));
         let car_speed = 25.0;

@@ -1,4 +1,4 @@
-//! Display stretch maths (`display_stretch.gd`): the logical frame size for a window and the safe-area insets, as pure functions.
+//! Display stretch maths: the logical frame size for a window and the safe-area insets, as pure functions.
 
 pub type V2 = [f32; 2];
 

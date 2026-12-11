@@ -1,4 +1,4 @@
-//! The level view's adaptive settings: each one's levels, starting guess and how much its steps matter to the look (`level_knobs.gd`, the part that needs no scene).
+//! The level view's adaptive settings: each one's levels, starting guess and how much its steps matter to the look.
 
 use super::knob::Knob;
 use config::{Config, Value};

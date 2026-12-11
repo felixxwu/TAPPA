@@ -1,4 +1,4 @@
-//! The game's side of audio (`audio.gd`, `music_director.gd`, `engine_audio.gd`): pure state and commands. The audio thread that plays them lives in `platform`, so tests need no device.
+//! The game's side of audio: pure state and commands. The audio thread that plays them lives in `platform`, so tests need no device.
 
 pub mod buses;
 pub mod engine_feed;

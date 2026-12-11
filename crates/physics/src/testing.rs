@@ -1,4 +1,4 @@
-//! Plain data the car port's behaviour tests build on: a flat ground plane and synthetic cars, ported from `tests/headless/car_fixtures.gd` and the flat fixture in `sim_test.gd`.
+//! Plain data the car's behaviour tests build on: a flat ground plane and synthetic cars.
 
 pub const RWD: u8 = 0;
 pub const AWD: u8 = 1;

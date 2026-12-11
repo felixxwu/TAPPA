@@ -1,4 +1,4 @@
-//! The slice of `GameConfig` that `engine.gd` reads, as a plain struct the engine owns a copy of.
+//! The slice of `GameConfig` the engine reads, as a plain struct the engine owns a copy of.
 
 #[derive(Clone, Debug)]
 pub struct EngineConfig {

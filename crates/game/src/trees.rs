@@ -1,4 +1,4 @@
-//! Felled-tree animation (`level_trees.gd` knock_down / `_step_falls`, `tree_fall.gd`): which trees are down and how far each has tipped over. Collision removal is `physics::Trees::fell`.
+//! Felled-tree animation: which trees are down and how far each has tipped over. Collision removal is `physics::Trees::fell`.
 use gdcompat::{Basis, Transform3D, Vec3};
 use std::collections::HashMap;
 

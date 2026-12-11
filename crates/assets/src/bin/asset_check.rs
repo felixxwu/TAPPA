@@ -1,6 +1,6 @@
-//! asset_check [--font-scale] <neutral dir> [levels dir]: reads every neutral file it knows (the neutral dir's index.json and camera_path.tapn, the levels dir's bakes), prints the parity manifest, exits non-zero naming any file it can't read.
+//! asset_check [--font-scale] <neutral dir> [levels dir]: reads every neutral file it knows (the neutral dir's index.json and camera_path.tapn, the levels dir's bakes), exits non-zero naming any file it can't read.
 
-use assets::{bake::LevelBake, buildings, camera::{self, CameraPath}, font::Font, level_json, manifest::{line_bytes, sha256}, scene::Scene, texture::Texture};
+use assets::{bake::LevelBake, buildings, camera::{self, CameraPath}, font::Font, level_json, scene::Scene, texture::Texture};
 use serde_json::Value;
 use std::{fs, path::Path, process::exit};
 
@@ -31,10 +31,10 @@ fn main() {
         font_scale(args.get(1).map(String::as_str).unwrap_or("build/neutral"));
     }
     let levels = args.get(2).map(String::as_str).unwrap_or("tools/levels");
-    let mut lines = Vec::new();
+    let mut read = 0;
     let mut failed = false;
-    let mut check = |what: String, r: Result<Vec<String>, String>| match r {
-        Ok(l) => lines.extend(l),
+    let mut check = |what: String, r: Result<(), String>| match r {
+        Ok(()) => read += 1,
         Err(e) => {
             eprintln!("asset_check: {what}: {e}");
             failed = true;
@@ -49,13 +49,12 @@ fn main() {
             Ok(v) => {
                 for f in v["files"].as_array().into_iter().flatten() {
                     let (rel, kind) = (f["path"].as_str().unwrap_or(""), f["kind"].as_str().unwrap_or(""));
-                    let read = fs::read(Path::new(dir).join(rel)).map_err(|e| e.to_string());
-                    let r = read.and_then(|x| match kind {
-                        "texture" => Ok(Texture::load(&x)?.manifest(rel)),
-                        "scene" => Ok(Scene::load(&x)?.manifest(rel)),
-                        "font" => Ok(Font::load(&x)?.manifest(rel)),
-                        "ogg" => Ok(vec![line_bytes(rel, "ogg", &x)]),
-                        "resource" | "shader_globals" => Ok(vec![format!("{rel}\tjson\t{}", sha256(&x))]),
+                    let bytes = fs::read(Path::new(dir).join(rel)).map_err(|e| e.to_string());
+                    let r = bytes.and_then(|x| match kind {
+                        "texture" => Texture::load(&x).map(drop),
+                        "scene" => Scene::load(&x).map(drop),
+                        "font" => Font::load(&x).map(drop),
+                        "ogg" => Ok(()),
                         _ => Err(format!("unknown kind {kind}")),
                     });
                     check(rel.to_string(), r);
@@ -65,30 +64,26 @@ fn main() {
     }
     let cam = Path::new(dir).join(camera::FILE);
     if cam.exists() {
-        check(cam.to_string_lossy().to_string(), fs::read(&cam).map_err(|e| e.to_string()).and_then(|x| Ok(CameraPath::load(&x)?.manifest(camera::FILE))));
+        check(cam.to_string_lossy().to_string(), fs::read(&cam).map_err(|e| e.to_string()).and_then(|x| CameraPath::load(&x).map(drop)));
     }
     let entries = fs::read_dir(levels).map(|d| d.flatten().map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default();
     for bin in entries.iter().filter(|p| p.to_string_lossy().ends_with(".bake.bin")) {
         let base = bin.to_string_lossy().trim_end_matches(".bake.bin").to_string();
-        let name = |p: &str| Path::new(p).file_name().unwrap().to_string_lossy().to_string();
         let b = bin.to_string_lossy().to_string();
-        check(b.clone(), fs::read(bin).map_err(|e| e.to_string()).and_then(|x| Ok(LevelBake::load(&x)?.manifest(&name(&b)))));
+        check(b.clone(), fs::read(bin).map_err(|e| e.to_string()).and_then(|x| LevelBake::load(&x).map(drop)));
         let json = format!("{base}.json");
         if Path::new(&json).exists() {
-            check(json.clone(), fs::read(&json).map_err(|e| e.to_string()).and_then(|x| Ok(level_json::load(&x)?.manifest(&name(&json)))));
+            check(json.clone(), fs::read(&json).map_err(|e| e.to_string()).and_then(|x| level_json::load(&x).map(drop)));
         }
         let bb = format!("{base}.buildings.bin");
         if Path::new(&bb).exists() {
-            check(bb.clone(), fs::read(&bb).map_err(|e| e.to_string()).and_then(|x| Ok(buildings::manifest(&name(&bb), &buildings::parse_bin(&x)?))));
+            check(bb.clone(), fs::read(&bb).map_err(|e| e.to_string()).and_then(|x| buildings::parse_bin(&x).map(drop)));
         }
     }
-    if lines.is_empty() {
-        eprintln!("asset_check: no .bake.bin found in {levels}");
+    if read == 0 {
+        eprintln!("asset_check: nothing to read in {dir} or {levels}");
         failed = true;
     }
-    lines.sort();
-    for l in lines {
-        println!("{l}");
-    }
+    println!("asset_check: read {read} files");
     exit(failed as i32);
 }

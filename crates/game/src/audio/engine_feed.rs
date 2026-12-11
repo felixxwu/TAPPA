@@ -1,4 +1,4 @@
-//! Turns the car's engine state into what the audio thread reads (`engine_audio.gd`): an engine frame for the latest-value slot and one-shot cues.
+//! Turns the car's engine state into what the audio thread reads: an engine frame for the latest-value slot and one-shot cues.
 
 use config::Config;
 use engine_sim::engine::Engine;

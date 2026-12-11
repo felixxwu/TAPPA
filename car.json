@@ -22,7 +22,7 @@
    ],
    "shader_parameter/albedo_texture": null
   },
-  "tire": "materials/wheel_tire.tres.json"
+  "tire": {"class": "ShaderMaterial", "next_pass": "null", "render_priority": 0, "resource_local_to_scene": false, "resource_name": "", "shader": "res://shaders/ps1_wheel_tire.gdshader", "shader_parameter/albedo_color": [0.11999999731779099, 0.11999999731779099, 0.11999999731779099, 1.0], "shader_parameter/albedo_texture": "res://blender/mx5/wheel.png", "shader_parameter/ground_color": null, "shader_parameter/light_amount": 1.0, "shader_parameter/light_dir": null, "shader_parameter/sky_color": null, "shader_parameter/sun_color": null}
  },
  "nodes": [
   {

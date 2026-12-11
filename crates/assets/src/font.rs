@@ -1,7 +1,6 @@
-//! The font read from its neutral `.tapn`: Godot's own rasterised glyph atlases and metrics, so the Rust UI never rasterises.
+//! The font read from its neutral `.tapn`: pre-rasterised glyph atlases and metrics, so the UI never rasterises.
 
-use crate::manifest::{f64_bytes, line_bytes, line_float};
-use crate::neutral::{float, floats, open, section_lines, Sections};
+use crate::neutral::{float, floats, open, Sections};
 use std::collections::BTreeMap;
 
 #[derive(Debug)]
@@ -111,14 +110,4 @@ impl Font {
         (n > 0).then(|| format!("{n} of {} pixels differ", bw * bh))
     }
 
-    pub fn manifest(&self, file: &str) -> Vec<String> {
-        let mut out = section_lines(file, &self.sections);
-        for (size, d) in &self.sizes {
-            let flat: Vec<f64> = d.glyphs.iter().flatten().copied().collect();
-            out.push(line_bytes(file, &format!("glyphs.{size}"), &f64_bytes(&flat)));
-            out.push(line_float(file, &format!("ascent.{size}"), d.ascent));
-            out.push(line_float(file, &format!("descent.{size}"), d.descent));
-        }
-        out
-    }
 }

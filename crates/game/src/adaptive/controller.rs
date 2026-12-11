@@ -1,4 +1,4 @@
-//! Decides frame by frame which knob to cut or raise to stay inside the frame budget, learning each knob's cost from what its changes did (`adaptive_controller.gd`). Time arrives in the samples; nothing here reads a clock.
+//! Decides frame by frame which knob to cut or raise to stay inside the frame budget, learning each knob's cost from what its changes did. Time arrives in the samples; nothing here reads a clock.
 
 use super::knob::Knob;
 use config::{Config, Value};

@@ -1,4 +1,4 @@
-//! Menu pages as plain data: a layout tree, theme, focus and navigation, and a quad list for the renderer to draw (Phase 5 WP13).
+//! Menu pages as plain data: a layout tree, theme, focus and navigation, and a quad list for the renderer to draw.
 
 pub mod draw;
 pub mod layout;
