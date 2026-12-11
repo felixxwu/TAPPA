@@ -55,7 +55,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_replay`: Android only: reads `<dir>/neutral` and `<dir>/levels`, writes `<dir>/report.json`.
 - `extract_assets`: Copies the APK's `assets/data` (listed in its `index.txt`: a version line, then one relative path per line) into `dir`, unless `dir` already holds that version. AssetManager cannot list subfolders, hence the index.
 - `android_main`: The activity must keep pumping events or Android kills it as unresponsive.
-- `android_main`: Saves and photos live under $HOME (`platform::storage::godot_user_dir`), which Android leaves unset.
+- `android_main`: Saves and photos live under $HOME (`platform::storage::save_dir`), which Android leaves unset.
 - `android_main`: First launch after an install or update copies the game data out of the APK; it runs on a thread so the window opens and input keeps being serviced, and `play` waits for it before loading.
 - `viewer_play`: Called from ios/Viewer/main.m with the app bundle's `data` folder: opens the full-screen game and returns only when the app exits.
 
@@ -136,9 +136,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `IDLE_SPEED_MPS`: Slower than this the car counts as left standing.
 - `is_press`: A key, button, click, touch or pushed stick; a resting mouse or drifting stick doesn't count.
 - `IntroCam`: The camera circling the car while a run screen is up.
-- `Photo`: Photo mode's free camera and the keys, sticks and drag that steer it (`photo_mode.gd`).
+- `Photo`: Photo mode's free camera (`game::shell::photo::PhotoCamera`) and the keys, sticks and drag that steer it.
 - `Shot`: A photo asked for, then the frame drawn without the legend, then handed to the app to save.
-- `Perf`: The P overlay, cycled off, perf page, adaptive page like `level_stats.gd`: frame times, what the renderer drew and how the terrain streams.
+- `Perf`: The P overlay, cycled off, perf page, adaptive page: frame times, what the renderer drew and how the terrain streams. The adaptive page only says adaptive graphics is not running (`adaptive_text`, see features/adaptive-graphics.md).
 - `busy`: Each recent frame's working time in ms, oldest first, for the histogram.
 - `memory`: Memory in use in MB, one value a second, oldest first.
 - `workers`: Each worker's working time in ms, one value a frame, and its total since the last text refresh.
@@ -228,10 +228,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/app/src/ui_shot.rs`
 
-- `BACKGROUND`: The flat colour Godot's capture clears to (`benchmark/menu_flow.gd` `_shot`), as 8-bit RGB.
-- `names`: Every name `render` accepts: the idle HUD, the HUD states of `benchmark/flows/hud_states.json` (the Godot side poses the same ones) and the pages.
+- `BACKGROUND`: The flat colour a UI shot clears to behind the page, as 8-bit RGB.
+- `names`: Every name `render` accepts: the idle HUD, the HUD states of `benchmark/flows/hud_states.json` and the pages.
 - `has_money`: The money box shows on the pause menu's pages (which includes settings), not on the garage, tune or wreck pages.
-- `level_map_data`: The minimap as Godot shows it on the level's first frame: the car at the spawn point, ground shown within the reveal radius.
+- `level_map_data`: The minimap as the game shows it on the level's first frame: the car at the spawn point, ground shown within the reveal radius.
 - `spawn_minimap`: The benchmark's start (`level_spawn` = road 31, node 4, facing node 3).
 - `render`: `assets` holds `fonts/Jersey10.ttf.tapn`, `levels` the level files; returns `FRAME` RGBA pixels.
 - `render`: The H overlay's turning readout mid-corner: the input asks for more than the eased request, the tyres lag it, the assist catches a slide.
@@ -243,8 +243,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `GHOST_ALPHA`: How see-through the stage's pace ghost is (0 invisible, 1 solid).
 - `LIVE_PER_FRAME`: How many new instances a frame builds; a row crossing queues tens of thousands, spread over the next frames.
-- `SKY`: The scene's overcast noise sky (`tools/bake_sky.gd`), which the weather leaves in place unless it is a night stage.
-- `Paths`: Where the neutral files live: `assets` holds what tools/neutral_*.gd wrote, `levels` the level's bake files.
+- `SKY`: The scene's overcast noise sky, which the weather leaves in place unless it is a night stage.
+- `Paths`: Where the neutral files live: `assets` holds what the importer wrote (default `build/neutral`), `levels` the level's bake files (default `tools/levels`).
 - `Inputs`: Everything read from disk (or the network on web), decoded but not yet on the GPU.
 - `tree_layers`: The sheet paths `sheets` holds: the bake's tree kinds, then the other version (snowy or plain) of any that has one.
 - `tree_layer_of`: Per bake tree kind, its layer in `sheets` with the snow weather off (0) and on (1).
@@ -254,7 +254,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `load_car_as`: `load` drawing the car `car` (a catalogue id) instead of the one the camera path was recorded with.
 - `load_car_as`: Every tree kind in both versions, so the snow weather swaps species by layer, with no load.
 - `STOCK_DRAW_M`: Far-cull distance of a for-sale car (`visibility_range_end`).
-- `park_yard`: The for-sale cars at every shop (`LevelView.park_stock`): loads each stocked model once, stands them on their yards and merges each car into one world-space mesh, so a car is a single draw.
+- `park_yard`: The for-sale cars at every shop (each shop's `stock` in the level JSON): loads each stocked model once, stands them on their yards and merges each car into one world-space mesh, so a car is a single draw.
 - `posed`: A car part's vertices in car space: wheels sit at their hub.
 - `stock_vertices`: The car's lit, atlas-textured triangles (`render::car::stock_model`) standing at `at`.
 - `ground_ao`: The terrain shader's AO texture (`LevelAO`): trees from the bake, building and shop footprints, and log piles from the save when it is shipped.
@@ -274,7 +274,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `keep_coverage`: Takes the next alpha down only while that lands nearer the wanted count.
 - `tuft_meshes`: One mesh per ground-cover layer, plus a simpler far one for bushes, built from the level's recipes; keyed as the cover layers are.
 - `star_card`: Six crossed cards, as Foliage._alpha_card_mesh: card i shows the i-th sixth of a tree sheet.
-- `building_mesh`: A baked building as LevelBuildings._convert: winding and V flipped for Godot, darkened toward the ground.
+- `building_mesh`: A baked building with its triangle winding and texture V flipped (the bake writes them the other way round), darkened toward the ground.
 - `building_mesh_on`: `building_mesh` for a model whose ground isn't flat: its base is darkened by height above `ground`.
 - `weather_particles`: The particle field the weather table asks for under condition `id`, if any.
 - `game_effect_inputs`: What the effects read off the physics car each tick: per-wheel contact state and the car's pose and engine counters.
@@ -303,12 +303,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `frozen`: A loaded state file's values, drawn in place of the game's.
 - `player_spin`: Each other player's wheel spin angle, and the clock it was last turned at.
 - `snow`: The snow weather as last drawn: a change redraws every tree, tuft and ground chunk in its other look.
-- `render_size`: A 16:9 window's frame at `game.toml` `render_height`, narrowed by the horizontal stretch, which is what Godot really renders (the path's own 400-tall logical size is only the project's design height).
+- `render_size`: A 16:9 window's frame at `game.toml` `render_height`, narrowed by the horizontal stretch (the path's own 400-tall logical size is only the design height).
 - `set_car_source`: Draws `car` from now on instead of the car the world was built with.
 - `yard`: The for-sale cars on the shop yards, in the order their meshes were built.
 - `fit_window`: Re-sizes the frame to what a window of this size shows: `render_height` tall, as wide as its aspect allows after the horizontal stretch.
 - `scenery_counts`: For the P overlay: the trees packed into the live set and the ground-cover tiles around the camera.
-- `tree_row`: The tree visibility row for a camera at `at`; with the game's level bake it uses that bake's indexed road lookup, as `level_trees.gd` does.
+- `tree_row`: The tree visibility row for a camera at `at`; with the game's level bake it uses that bake's indexed road lookup (`level::Bake::nearest_sample`), else a scan of every road sample.
 - `row_of`: The row for road sample `n`. A row is seen from its first sample, which for a road's first few samples sits on the previous road, so those use the next row.
 - `wanted`: The keys to draw from `eye`, and how many of them are trees.
 - `game_cover_key`: A key for tuft `k` of layer `li` in game cover tile `t`; the flag bit tells it from a key into the level files' cover.
@@ -316,7 +316,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `ground_key`: `tag` is what makes a changed chunk a new key: a near tile's stitch, a horizon cut's hash, or a coarse chunk's covered tiles.
 - `ground_keys`: The streamer's near, mid and far chunks as live-set keys; a far chunk under a mid one at the same coord is left out. A mid or far chunk wholly under near tiles is left out; one partly under them carries which tiles in its key.
 - `cut_tag`: A byte that changes with the cut, so a re-cut block gets a new live-set key and is uploaded again.
-- `sunk_vertices`: Grid vertices of a horizon block whose four cells are all drawn finer: sunk under that finer ground in place of the hole Godot cuts.
+- `sunk_vertices`: Grid vertices of a horizon block whose four cells are all drawn finer: sunk under that finer ground instead of cutting a hole.
 - `terrain_reach`: Extra culling radius of a terrain instance: a horizon block is far wider than the slack the others get.
 - `covered_vertices`: Vertices of a coarse chunk whose surrounding cells all lie under near tiles (`mask`, a bit per tile), skirts following their grid vertex. Cells past the chunk's edge count as covered, so a covered edge hangs no skirt wall up through the near tiles.
 - `game_terrain`: Covered coarse vertices all go to one point under the chunk, so the triangles between them have no area and draw no pixels.
@@ -341,7 +341,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `player_ghost_ids`: Peer ids of the other players' ghost cars now loaded.
 - `set_ghost_source`: Shows `car` as the see-through pace ghost (`None` removes it).
 - `settle_game`: `settle` for a live game: frames of its current state until every queued upload has landed.
-- `breakdown`: The batches that drew anything in the last frame, by pipeline: the counterpart of the Godot report's per-node list.
+- `breakdown`: The batches that drew anything in the last frame, by owner (terrain level, else pipeline).
 - `match_wheels`: For each drawn wheel mount, the physics wheel it shows: the nearest hardpoint (top view) not already taken, so no two drawn wheels ever share one. Reads only authored positions, never a pose that is rewritten each frame.
 - `shrunk_sheets_keep_their_coverage`: Every other column solid: a plain average would be half-clear everywhere.
 - `every_near_tile_the_planner_keeps_has_a_gpu_slot`: The car at a few spots inside one tile; a tile counts if its nearest point is in reach.

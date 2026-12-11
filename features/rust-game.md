@@ -1,193 +1,437 @@
-# Rust game (Phase 5)
+# Rust game crates
 
-The Phase 5 crates that replace the GDScript shell: `config` (+ `config_derive`), `ui`, `game`, on top of the Phase 4 sim crates
-and `platform` / `render` / `app`. Plan and work packages: `todo/2026-11-29-phase-5-plan.md`. Parity rows live in
-`todo/2026-11-28-parity-checklist.md`.
+What the game crates own and how a tick and a frame run. The headless crates are `config`
+(+ `config_derive`), `ui` and `game`; `platform`, `render` and `app` add the window, GPU,
+audio and browser. `tools/dep_guard.sh` keeps the headless crates free of GPU, window,
+audio and browser dependencies.
 
-Each work package adds one `## <area>` section below (with Edit, never a full rewrite).
+- `config`, `config_derive`: tunables, catalogues, car setup ([configuration.md](configuration.md)).
+- `ui`: layout, widgets, focus and menu navigation.
+- `game`: `Game`, its tick, the world systems, pages, HUD, profile, save and cloud.
+- `app`: the frame loop, the viewer (loading and drawing the world), the shell (menus and
+  overlays on screen), play, replay and the command line.
 
-- `config`, `config_derive`: tunables (`config::Config`), catalogues, car setup. Headless.
-- `ui`: pages, widgets, focus, menu navigation. Headless.
-- `game`: tick, events, profile, actions. Headless. `lib.rs` is owned by WP6.
-- CI: none runs these tests; run `cargo test --release -p game -p ui -p config` locally
-  (`features/testing.md`). `tools/dep_guard.sh` keeps these crates free of GPU, window, audio and browser dependencies.
+Tests: `cargo test --release -p game -p ui -p config` ([testing.md](testing.md)). Level
+tests need `tools/levels/hafren_5km.bake.bin` and skip without it.
 
 ## input
 
-`crates/game/src/input/` (WP7). Headless; no platform dependency, so device names cross the boundary as strings.
+`crates/game/src/input/`. No platform dependency, so device names cross the boundary as strings.
 
-- `table.rs`: the 24 `[input]` actions (name, deadzone, default events, index consts like `ACCELERATE`), generated from
-  the Godot project's `[input]` section and now edited by hand: it is the source of the actions and their defaults.
-- `bindings.rs`: bindings live in Godot's numbering (keycodes, joypad button/axis indices) so saved `input_bindings` load
-  unchanged. Tables: Godot keycode <-> DOM key code (`code_to_godot_key`), Godot button/axis <-> the Debug names of
-  platform `PadButton`/`PadAxis` (stick Y is sign-flipped), `describe`, and the saved-dict form (`Dict`, `Bindings`; the
-  profile layer converts to JSON).
-- `remap.rs` (`Remap`, port of `input_remap.gd`): `events`, `rebind`, `reset_defaults`, `current_event`, `slot_for_event`;
-  only `REBINDABLE` actions honour overrides; an unparseable saved slot becomes empty, like Godot.
-- `actions.rs` (`Input`): feed `key` / `pad_button` / `pad_axis`; read `pressed`, `strength`; two edge latches,
-  `take_tick_edges` (sim tick) and `take_frame_edges` (menus), so a tap shorter than a tick is still seen.
-- Tests are in `bindings.rs`. `lib.rs` (WP6) must declare `pub mod input;`.
+- `table.rs`: the actions (name, deadzone, default events, index consts like `ACCELERATE`).
+  It is the source of the actions and their default bindings.
+- `bindings.rs`: bindings use Godot's numbering (keycodes, joypad button/axis indices) so
+  saved `input_bindings` from older saves still load. Tables: Godot keycode <-> DOM key
+  code (`code_to_godot_key`), button/axis index <-> the Debug names of platform
+  `PadButton`/`PadAxis` (stick Y is sign-flipped), `describe`, and the saved form (`Dict`,
+  `Bindings`; the profile layer converts to JSON). Tests are in this file.
+- `remap.rs` (`Remap`): `events`, `rebind`, `reset_defaults`, `current_event`,
+  `slot_for_event`; only `REBINDABLE` actions honour overrides; an unparseable saved slot
+  becomes empty.
+- `actions.rs` (`Input`): feed `key` / `pad_button` / `pad_axis`; read `pressed`,
+  `strength`; two edge latches, `take_tick_edges` (sim tick) and `take_frame_edges`
+  (menus), so a tap shorter than a tick is still seen.
 
-## game (WP6: skeleton and `Game::tick`)
+## game: `Game` and its tick
 
-`crates/game/src/`: `lib.rs` (`Game`: physics world, car, optional surface/trees/bushes, `events`, `replay`, `trace_state`), `tick.rs` (`Game::tick`, `Game::tick_replay`, `TickInput`, `ACTIONS`), `events.rs` (`GameEvent`, `same` = GDScript `==` so 100 equals 100.0), `trace.rs` (port of `benchmark/game_trace.gd`: `read`, `diff`, `audio_row`, `final_save`, `act` through the `ActHost` trait), `replay.rs` (`Recording::parse` decodes the Godot `store_var` `.rec` file, formats 1 and 2; `pose(i)`).
+`crates/game/src/`: `lib.rs` (`Game`), `tick.rs` (`Game::tick`, `Game::tick_replay`,
+`TickInput`), `events.rs` (`GameEvent`; `same` compares numbers by value, so 100 equals
+100.0), `trace.rs` (`read`, `diff`, `audio_row`, `final_save`, scripted steps through the
+`ActHost` trait), `replay.rs` (`Recording::parse` decodes a `.rec` file, Godot's
+`store_var` encoding that the existing recordings use, formats 1 and 2).
 
-- `tick` order is `tools/parity/tick_order.gd`'s (see "tick order" below). Events are tagged like `level_replay.gd` `_events_tick`: `trace_tick` reads and diffs at the START of tick i (so it reports what tick i-1 changed) and tags it i; tick 0 only sets the baseline. Then `run_script` runs the due `{tick, do, args}` steps through `trace::act` (`Game` implements `ActHost`: money, rally and wreck are real, the shop and delivery steps are no-ops until those systems land). A paused game skips all of it.
-- `TickInput` is the 11-float row (10 strengths + just-pressed bitmask) and `.car()` hands it to `physics::car::CarInput` unchanged.
-- `Profile` (`profile.rs`) owns money, owned cars and parts; empty until the shop, delivery and save work lands. `trace::read(&Profile, &TraceState)` builds the snapshot from it, so the trace never holds those fields itself; new save state goes in `Profile`, not `TraceState`.
-- Save and cloud (WP16): `save.rs` ports `save_manager.gd` over the `Store` trait (`get/set/remove` of strings; `MemStore` in tests, the app adapts `platform::Storage`): `load_or_new` (primary, `.tmp`, `.bak`, default; `.corrupt.bak` / `.newer.bak` copies), `migrate` (the current `SCHEMA_VERSION` only, unknown keys kept), `sanitise`, `write_profile` (rolls `.bak`). `Profile.doc` is the whole profile JSON; Godot's signals are counters (`changes`, `flushes`, `replacements`). `persist.rs` (`Persist`) is the glue the playing game uses: `start(&mut Game, page_query)` loads the save and applies progress, `frame(&mut Game, now)` writes changes (debounced, `.bak` rolled) and ticks `Cloud`, `flush` on close/pause/hidden, `open_link(url)` for an app link. It maps `Profile.money/cars/parts` and `trace_state.done` to Godot's `settings` keys `level_money`, `level_cars`, `level_parts`, `level_deliveries_done`, so a Godot save and a Rust save are interchangeable plus `level_delivery` (the job in progress, cargo or seed, so a reload carries on with it), `level_car` (the owned entry of the car being driven, else `{model_id}`) and `level_pose` (`{level, x, z, yaw}`, written at most every 5 s and on `flush`, only when it changed). `Persist::saved_car()` gives the saved model id for choosing the car before the `Game` exists (`app/src/play.rs` passes it as `GameFiles.car` when the catalogue knows it); `Persist::place_saved(&mut Game)` puts the car at the saved pose via `Game::place_car_at` (`load.rs`) when its `level` matches `level_path` and x/z are numbers, else the normal spawn stays (both skipped when replaying `--inputs`). `Game::load` sets `level_car_id` from the car setup. `platform::storage::godot_user_dir()` is Godot's `user://` folder natively (mobile passes its own); `take_page_query()` reads and clears the web page's `?oobCode=`. `app/src/link.rs` has `HttpTransport` and `PlatformStore` for `Persist::new`. `cloud/` ports `scripts/cloud/*`: `Cloud::new(Rc<dyn Transport>, Rc<dyn Store>, Config)` where the app implements `Transport` over `platform::http` (`start(Req) -> Poller`); async logic (`auth.rs`, `sync.rs`, deletion in `mod.rs`) is polled once per `Cloud::tick(&mut Profile, now)` by a no-op-waker executor (`net.rs` `Tasks`), time is injected, there are no threads. UI results arrive as `Op<Out>` (`take`) and `Event`s (`take_events`). Emulators: `Config::with_emulators_from_env` reads the same `FIREBASE_*_EMULATOR_HOST` vars. Store builds add `linkDomain` and `iOSBundleId`/`androidPackageName` `tappa.game` to `sendOobCode` (`Config::link_domain` defaults to `tapparally.web.app`, unverified). Tests: `crates/game/tests/{cloud,save}.rs` (fake Firebase in memory). `Cloud::open_link(url)` finishes a sign-in from any URL carrying `oobCode=`. Not done: the OS handing the app a link (iOS universal link, Android app link) and the account page UI; `cloud_busy` UI (only `cloud/busy.rs` timing/text).
-- Not here yet: settings/discovery in `Profile` (WP14-16), input actions (WP7 owns `src/input/`), the streamer, world statics and crowd (WP8/9). `trace::TraceState` holds the non-car half of the snapshot until those systems fill it.
-- Tests: `crates/game/tests/game.rs` (event tagging and scripted steps, `Game::load` on the real level, W drives forward on flat ground, `Game::tick` equals `Car::tick` snapshot for snapshot, the event diff, `.rec` decoding). The level ones need `tools/levels/hafren_5km.bake.bin` and skip without it.
+- `TickInput` is the 11-float row (10 strengths plus a just-pressed bitmask); `.car()`
+  hands it to `physics::car::CarInput`.
+- `Game::tick` (skipped entirely while paused), in order: `trace_tick` (reads and diffs at
+  the start of tick i, so it reports what tick i-1 changed; tick 0 only sets the
+  baseline), `run_script` (due `{tick, do, args}` steps through `trace::act`), `feed_pose`,
+  `step_snow` (`tick_snow`: snow drag and depth from `Game::set_snow`; the deep-snow ground
+  lift is `terrain.wgsl`'s vertex shader, its depth set by `render::params::set_weather`),
+  `step_flyover`, `stream_world`, `Felled::step`, `step_spectators`; then, unless a stage
+  replay is playing (`tick_playback` + `step_weather` instead), `step_car` (`Car::tick`,
+  then `after_car`), `step_chase_camera` (unless spectating), `step_weather`,
+  `step_road_recovery`, `tick_run`, `lobby_tick`.
+- `Profile` (`profile.rs`) owns money, owned cars and the settings; `trace::read(&Profile,
+  &TraceState)` builds the snapshot from it, so new save state goes in `Profile`, not
+  `TraceState`.
+- Tests: `crates/game/tests/game.rs` (event tagging and scripted steps, `Game::load` on the
+  real level, W drives forward on flat ground, the event diff, `.rec` decoding).
+
+### Save and cloud
+
+`save.rs` works over the `Store` trait (`get/set/remove` of strings; `MemStore` in tests,
+the app adapts `platform::Storage`): `load_or_new` (primary, `.tmp`, `.bak`, default;
+`.corrupt.bak` / `.newer.bak` copies), `migrate`, `sanitise`, `write_profile` (rolls
+`.bak`). `Profile.doc` is the whole profile JSON. The save folder is
+`platform::storage::save_dir()`, Godot's `user://` folder, so saves made by the old game
+still load.
+
+`persist.rs` (`Persist`) is the glue the playing game uses: `start(&mut Game, page_query)`
+loads the save and applies progress, `frame(&mut Game, now)` writes changes (debounced) and
+ticks `Cloud`, `flush` on close/pause/hidden, `open_link(url)` for an app link. Settings keys:
+`level_money`, `level_cars`, `level_car` (the owned record of the driven car), `level_pose`
+(`{level, x, z, yaw}`, written at most every 5 s and on `flush`, only when it changed) and
+`level_rally`; `RETIRED` keys are erased by a new game. `Persist::saved_car` /
+`starting_car` choose the car before the `Game` exists; `Persist::place_saved` puts the car
+at the saved pose via `Game::place_car_at` when its `level` matches `level_path`.
+
+`cloud/`: `Cloud::new(Rc<dyn Transport>, Rc<dyn Store>, Config)`, the app implementing
+`Transport` over `platform::http` (`app/src/link.rs`: `HttpTransport`, `PlatformStore`).
+The async logic (`auth.rs`, `sync.rs`, deletion in `mod.rs`) is polled once per
+`Cloud::tick(&mut Profile, now)` by a no-op-waker executor (`net.rs` `Tasks`); time is
+injected, there are no threads. Results arrive as `Op<Out>` (`take`) and `Event`s
+(`take_events`). `Config::with_emulators_from_env` reads the `FIREBASE_*_EMULATOR_HOST`
+vars. `Cloud::open_link(url)` finishes a sign-in from any URL carrying `oobCode=`
+(`take_page_query` reads and clears the web page's). Tests: `crates/game/tests/{cloud,save,persist}.rs`.
+See [cloud-save.md](cloud-save.md).
 
 ### Game::load and what Game owns
 
-`load.rs`: `Game::load(&LevelFiles { bake, level, buildings }, Config, &CarSetup, Spawn, seed)` builds the whole game headless. `Game` then owns the physics world with the static scenery (`world::scenery`, incl. log piles and the edge wall) and the car (`Car::spawn_from`), `Streamer` (its ground meshes, plus the heightfield bodies it keeps in the world: `level.ground`, added and removed in sorted coordinate order), `Trees`, `Fences`, `Bushes` (cover tiles streamed in around the car, physics only), `cover::Cover` (the drawn tufts: `Cover::stream` builds 32 m tiles with `terrain::placement::placements` within `ground_cover_far_reach` of the car, the 3x3 around it at once and 2 more per tick, drops far ones; `rev` bumps on any change; the app's `game_cover_keys` in `viewer.rs` picks tufts within 120 m / 200 m of the eye (re-picked when `rev` changes or the eye crosses an 8 m cell) as one instance each in the live table, so the stream byte budget and the tufts-drop-first rule in `app/src/stream.rs` apply; `scenery_counts` reports `cover.tiles`; test `crates/game/tests/cover.rs`), `trees::Felled`, `spectators` (`spectators.rs`: group placement, spawn/despawn by distance, per-tick state, knock-down ragdolls), `ChaseCamera` + `CameraManager`, `Config` and `Profile`. The terrain `Surface` is `Terrain.bake`. `stream_world` runs once per tick, centred on the camera (`load.rs` → `focus`: the flyover, a watched player, or the car) while `guard_collision` also keeps ground under the car; it builds up to 2 ground jobs on the tick thread (the app can later hand `Work` to `platform::Workers`), derives the planner clock from `tick_no` (never wall time), and calls `guard_collision`. The app's `load_game` uses it with `apply_car` + `with_geometry` from `car_setup.json`, spawned at the recording's first pose.
+`load.rs`: `Game::load(&LevelFiles { bake, level, buildings }, Config, &CarSetup, Spawn,
+seed)` builds the whole game headless. `Game` owns the physics world with the static
+scenery (`world::scenery`, incl. log piles and the edge wall) and the car
+(`Car::spawn_from`), `Streamer` (ground meshes plus the heightfield bodies in
+`level.ground`), `Trees`, `Fences`, `Bushes` (physics only), `cover::Cover` (the drawn
+tufts: `Cover::stream` builds 32 m tiles with `terrain::placement::placements` within
+`ground_cover_far_reach`; test `crates/game/tests/cover.rs`), `trees::Felled`,
+`spectators`, `ChaseCamera` + `CameraManager`, the three configs (`authored`, `config`,
+`fitted`; [configuration.md](configuration.md)), `Catalogue` and `Profile`.
 
-### tick order
+`stream_world` runs every tick centred on `focus` (the flyover, a watched player, or the
+car) while `guard_collision` keeps ground under the car; it derives the planner clock from
+`tick_no` (never wall time). With `Game::stream_out` set, `stream_world_at` queues `Work`
+for the app to run on `platform::Workers`, and results come back through
+`Game::stream_done`, finished at the start of the next tick.
 
-Exporter: `godot --headless --path . res://tools/parity_export.tscn -- --only=tick_order` writes `build/parity/tick_order.json`, the live `level_view.tscn` nodes that run per physics tick in Godot's call order (priority, then tree order; consecutive nodes of one script collapse into one entry with a `count`). All priorities are 0 except the replay node (-100) and an input tail node (after everything). `Game::tick` has one method per entry, in this order; a WP that ports a system fills in its stub and must not move it:
+The driven car follows `level_car_id`: `Player::sync_car` (`play.rs`, every frame) notices a
+different id, loads `viewer::load_car_source` + `game_loop::load_setup` and swaps the drawn
+car (`World::set_car_source`) and the physics car (`Game::swap_car`: spawns the new one where
+the old stood, retargets the chase camera, bumps `Game::car_swaps`, which makes
+`World::run_game_effects` replace the `Effects`). Parts, tuning and the engine swap are
+`fitting.rs` ([tuning.md](tuning.md)).
 
-1. replay node (-100): `trace_tick` (events), `run_script`, `feed_pose`
-2. `level_view.gd` (`node_level_view`: delivery check, cargo mass, bog drag from `Game::set_snow`; the deep-snow ground lift is `terrain.wgsl`'s vertex shader, its depth set by `render::params::set_weather`). Then `stream_world` and `Felled::step`: in Godot these are frame side (`level_streamer.gd` and `level_trees.gd` run in `_process`), so they are not nodes here.
-3. `bush_field.gd` x N (`node_bush_fields`; the Rust bush step runs inside `Car::tick`)
-4. `level_spectators.gd` (`node_spectators`), 5. `level_map.gd` (`node_level_map`)
-6. `car.gd` (`node_car` = `Car::tick`), 7. `wheel_force_debug.gd` (debug only)
-8. `chase_camera.gd`, 9. `wheel_particles.gd`, 10. `dust_puffs.gd`, 11. `engine_smoke.gd`, 12. `tire_marks.gd`, 13. `exhaust_flames.gd`, 14. `car_lamps.gd`, 15. `car_shadow.gd`, 16. `level_weather.gd`, 17. `road_recovery.gd`
+## camera
 
-`tire_marks` and `dust_puffs` are tick side; today `render::Effects` steps its own copies per frame.
+`crates/game/src/camera/`. `chase.rs`: `ChaseCamera::tick(&Target, LookInput, dt)` takes
+the car's transform, velocity, half length, nitrous and wheelspin and leaves `transform` +
+`fov`. `ChaseParams::from_config` reads the `chase_*`, `shake_*`, `follow_*` and
+`smoothing` keys. Free look: `look_by`, `mouse_motion`, `touch_*` and the stick in
+`LookInput`; a swivelled view stays put while the car is stopped. The shake is deterministic
+sines (no RNG). `manager.rs`: `ORDER`, `cycle`, `set_mode`, `activate_current(saved)`,
+`bonnet_view`; the caller saves `mode() as i64` under `SETTING_KEY`. `Game::view()` is the
+active camera's `View` (replay, spectate or flyover first).
 
-## config (WP2: tunables, catalogues, car setup)
-
-- `config/game.toml` is every `GameConfig.snapshot_values()` field at its default (grouped by the `# --- X ---` banners of `game_config.gd`); `config/catalogue/{cars,engines,weather,regions,tables}.json` are the authored tables as data (`tables` = `EngineLibrary.FIRING` and `GameConfig.TIRE_SURFACE_AXES`). Generated once by `godot --headless --path . --script res://tools/export_config.gd` (shared code in `tools/parity/config.gd`); regenerate, never hand-edit. Floats are written shortest-exact (`config.gd` `exact`: 0.7 when the value is the 32-bit float 0.7, full digits only for real doubles); `shorten` does the same to `JSON.stringify` text (`car_setup.json`, `car_setups/*.json`). `crates/config/tests/float_noise.rs` fails on f32 noise in the shipped files.
-- `config::Config` is the flat name -> `Value` map (`Config::defaults()`, `get`/`f64`/`i64`/`bool`, `set`/`set_num` by name; an unknown name is `Err(UnknownField)` plus a debug assertion). `toml.rs` parses only the subset the exporter writes (no `toml` crate).
-- `config::Catalogue::authored()` loads the JSON; `apply_engine` is `EngineLibrary.apply` and `apply_car(&mut cfg, &authored, index)` is the config half of `Car.apply_car`, returning a `CarSetup`. `CarSetup::to_json` is the shape `physics::Car::spawn` reads, and `physics::Car::spawn_from(gw, &CarSetup, ..)` spawns from it. `apply_car` also works out the car's physics geometry from its catalogue entry (`car.rs` `body` / `wheels` / `hull_points`, ported from `car.gd` `_apply_body_meshes` / `_relocate_wheels` / `_apply_suspension` and checked equal to Godot's per-car exports before they were deleted): the chamfered-box hull from `body`, the centre of mass from `wheelbase` and `weight_front`, the four wheel mounts at the `track` and `wheelbase` raised by `hidden_bump_travel`, and each axle's spring rate split by `weight_front`. `game_loop::load_setup(id)` builds the setup for a catalogue car. The renderer's `from_scene` skips `_aero` wing meshes, as `Car._apply_model_visibility` hides them. `config/catalogue/parts.json` (hand-made from `BoostLibrary.CATALOGUE` and `LootRules.TIRES/KITS`, not exported) is `Catalogue.parts`: boosts, tires and kit masses with labels and blurbs. Owned parts, tuning and the engine swap (`Car.apply_owned`) are `crates/game/src/fitting.rs`: `field(cat, authored, base, owned)` works the config out (engine swap, kit and tire and boost effects, tuning), `push` puts it on the driven car (drivetrain config and engine, tuning, damage config, vehicle mass, max hp); `drive`, `start`, `toggle` (one part per slot), `stock_tires`, `tune`, `fit_engine`, `got_part` change `Profile.owned` (Godot's `level_car` dict, saved by `Persist` and restored in `Persist::apply`), `parts_for` and `block_reason` ("Already RWD", "Already has ABS") are `LootRules`, `header` is the Parts page's stats line. `Game.catalogue` and `Game.authored` are what it reads. The driven car's model follows `level_car_id`: `Player::sync_car` (`play.rs`, every frame) notices a different id (wipe, first purchase, a cloud save with another car), loads `viewer::load_car_source` + `game_loop::load_setup` and swaps the drawn car (`World::set_car_source`) and the physics car (`Game::swap_car`: removes the body, spawns the new one where the old stood, refields it). A session opens in `Player::start_car` (`--car`, else saved car, else the `level_car_id` starter) and the renderer is loaded with that same car, not the camera path's recorded one. Gaps: the physics body's mass and inertia and the audio and HUD config do not follow a refit; damage `max_hp` is only set by a refit, not at spawn; a game with no saved `level_car` starts with no `owned` until the first buy.
-- `config_derive`: `#[derive(Tunables)]` gives a struct `TUNABLES`, `get(name)` and `set(name, Value)` over `f64`/`i64`/`bool`/`String` fields (no `syn`).
-- Tests: `crates/config/tests/config.rs` (field access, a synthetic car overlay and its geometry, and the derive).
-
-## app (WP11: frame loop and whole-game replay)
-
-`crates/app/src/`: `game_loop.rs`, `present.rs`, `viewer.rs` (loads the level's files and draws the world).
-
-- `game_loop::Clock` is the fixed 60 Hz accumulator: whole ticks per frame, at most `MAX_TICKS_PER_FRAME` (8), a bigger backlog is dropped. `run_frame` runs the due ticks (none while `Sim::paused`, and the backlog is reset) then always calls `present`. `Sim` is implemented by `game::Game` (steps `tick_replay`).
-- `game_loop::replay` is the benchmark loop (60 unsampled warm-up frames at tick 0, then timed frames). `replay_game` loads `Game` from `GameFiles` (`benchmark/runs/hafren.rec`, `tools/levels/hafren_5km.{json,bake.bin,buildings.bin}`; on web `hafren.rec` beside the page) and returns the load error if that fails. The car is the recording's catalogue car on the real level (`Game::load`) with `pose_feed` on, so poses still come from the recording. `device.sim` in the report is always `game`.
-- `present::frame(gpu, world, game, target, seconds, ui)` draws `Game` state when given one (`World::draw_game`: camera from `Game::view()`, car pose from `game.car.vehicle.transform`, ground from `game.streamer.chunks`, effects from successive car poses), else no scene (the loading page covers it). After the scene and `Post` it calls `Renderer::draw_over` so `ui` draws at logical size (the UI pass has no content yet). `Sim::game()` hands the loop's `Game` to `present`. `viewer --game-shot=<ticks>` ticks a loaded game to each tick and writes `game-<tick>.png`.
-- `Game::tick` steps `ChaseCamera` in `node_chase_camera` (after the car, as in Godot); `Game::view()` is the chase or bonnet camera's `View`. `Game.half_length` is the car hull's half length (the camera's follow distance). `Game::load` ticks the camera once so there is a view before tick 0.
-- Camera look: a swivelled view stays put while the car is stopped and eases back behind it only once it moves. `Game::look_stick` (app sets it each frame from the `look_right` minus `look_left` actions, i.e. the right stick) feeds `LookInput` in `node_chase_camera`; `Game::look_mouse(dx, may_look)` swivels the chase camera from `play.rs` mouse moves (always on desktop; on wasm only while the left button is held, `Player.mouse_down`, as Godot's `_mouse_look_needs_drag`). Touch drag look: `Player::touch` in `play.rs` treats a finger landing in the middle 40-60% of the width (clear of the steering sides, the Rust game's on-screen controls) as a look finger, fed to `Game::look_touch_pressed/drag/released` -> `ChaseCamera::touch_*`; it does not throttle or steer.
-- Felled trees: `viewer.rs` `draw_game` draws trees at the pose in `game.felled` (key carries `Felled::rev`, so falling trees re-key each tick); only trees in the visibility row are drawn.
-- Wheel records: in the game path (`draw_game` -> `game_effect_inputs`) they already come from the drivetrain.
-- Gaps: grass tufts still come from the level files around the camera (nearest recorded sample for tufts), not `Game` bushes;  the bonnet camera ignores the car's own offset; the chase camera's first ticks swing round from its default direction.
-- The report is `Perf::report` (`rally-bench/1`): `scripts` (per `Perf::track` name: `game.tick`, `present`, `draw`, ms per frame), `frames.{scripts_ms,physics_ms,...}`, `draw_breakdown` at the draw-call peak.
-- CLI: `viewer --replay [--rec=] [--ticks=N] [--fixed] [--software] [--out=] [--label=]`; web `?replay=1&full=1`. The page is `web/game/index.html`: with no `?replay`/`?check` it plays the game (`web.rs` `run_game` -> `play::run`); `./web_start.sh` builds (`tools/build_viewer_web.sh`), serves `build/viewer` and opens that default URL (`open_url`: `open`, `xdg-open` or `start` by OS). It and `rust_start.sh` run on macOS, Linux and Windows (Git Bash): they call `tools/fetch_viewer_data.sh` (with no `build/neutral` it downloads CI's `viewer-data` artifact, preferring HEAD's run, with `gh`; otherwise it re-runs the importer, about 3 s, so new source images are never missing), `tools/wasm_bindgen.sh` installs the prebuilt `wasm-bindgen` matching `crates/app/Cargo.toml`, and the rebuild watcher's `source_stamp` hashes paths, sizes and mtimes in Python. Both source `tools/host_cc.sh` first: on a non-Windows host with no `cc` and with distrobox it re-runs the script inside the `tappa-build` Arch distrobox (shares `$HOME`), creating it and `pacman`-installing its `PKGS` (toolchain, ALSA/udev headers, xkbcommon/Wayland/X11, Vulkan drivers, `pipewire-alsa`) when missing. `rust_start.sh` passes `--car-setup=` the committed `web/game/data/car_setup.json` unless a local `build/parity` export exists (the same fallback as `build_viewer_web.sh`). On the play path only, `portraitGate` (port of Godot's `scripts/web_fullscreen.gd` + the `__lockLandscape` head_include) covers the page with a "TAP TO PLAY / rotate your phone to landscape" overlay while the window is portrait; a tap, Enter or Space requests fullscreen and `screen.orientation.lock('landscape')` (failures ignored; iOS cannot lock). Landscape hides it. Benchmark and `?check=` modes never get the gate.
-- Play: `viewer --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--assets=] [--levels=]` (`play.rs`) opens a vsynced window (`platform::window::App`; on desktop it starts borderless fullscreen via `WindowConfig::fullscreen`, unless `--windowed` or a `--frames` cap; F11 or the fullscreen button leave it) and drives the real `Game` from `build/parity/car_setup.json` + `hafren.rec` (only for the car and spawn; the recording is dropped). Controls come from the action table and the saved `input_bindings` (`game::input::actions::Input` in `Player.controls`): defaults are W/Up throttle, S/Down brake, A/D or arrows steer, Space handbrake, Shift nitrous, C camera, R reset to road, Esc pause, M map; pad: left stick, triggers, A/B handbrake, X nitrous, Y camera, Start pause, Select map. `Player::sync_bindings` re-reads the setting every frame, so a rebind applies at once and saved bindings apply at startup. `drive_input` packs `Input::strength` (plus touch: hold = throttle, screen sides steer, two fingers brake); reset is the tick edge latch; camera cycle uses the frame edge latch and saves `camera_mode`. Pause and map are opened by `Shell` on Escape/Start and M/Select, so `Player::shell_event` swaps the bound input for those and drops the unbound stock one while driving. Each frame: `Clock` + `run_frame` (`Play` is the `Sim`, one `Game::tick(&TickInput)` per step), then `Shell::prepare`, `present::frame`, `Sound::frame`. The loading page shows two frames, then `Game::load` runs blocking and `World::settle_game` uploads the first chunks. Streaming: `Game::stream_out = Some(..)` makes `stream_world_at` queue `Work` instead of running it; `Player::pump_streaming` runs it on `Workers` and returns results through `Game::stream_done` (finished at the start of the next tick). `--frames` quits after N frames and prints ticks, speed and position (unattended check). 
-- F9 in play (`play.rs` `save_snapshot`) writes `snapshots/<unix seconds>/` (gitignored): `state.txt` (tick, car transform, velocities, every wheel's params and state, spin angles), `inputs.txt` (the last ~10 min of `TickInput`s, one line per tick) and `screenshot.png`; a "Snapshot saved" banner (`Shell::banner`) shows the folder. `--play --inputs=<snapshot>/inputs.txt [--cam=side]` replays a snapshot's inputs from a fresh start (a fixed camera makes the car easy to inspect). Menu and shell actions are not in the input log, so it is not an exact replay; WP21 in the Phase 5 plan still lists the full render snapshot and loaders.
-- Loading is parallel: `platform::load_many(&paths)` starts every fetch in list order (big files first) and returns the results in order; `platform::join2` overlaps two futures. `viewer::load_car_as` fetches the bake, geometry, camera path, buildings, level json, spectators, car scene, sky, atlas and ground textures in one batch, then tree sheets, then car textures; `play.rs` joins `viewer::load` with `Shell::load`; `shell::load_font`, `Sound::load_music` and `game_loop::load_game` batch their files too. Natively `load_many` just reads in turn.
-- Labs on the game server: `start_web.sh` also runs `tools/build_labs.sh`, and `tools/bench_collector.py` serves every `tools/<name>_lab.html` at `/<name>` (or `/lab/<name>`, a trailing `s` is ignored, so `/buildings`, `/trees`, `/cargo`, `/shop`) by redirecting to `/tools/<name>_lab.html`. Paths missing from `build/viewer` fall back to the repo under `/tools/`, `/build/labs/`, `/models/`, `/build/neutral/`, `/textures/`, `/icons/`, `/scripts/` only, so the pages' relative paths work unchanged.
-- Web loading screen: `web/game/index.html` opens with an inline `#boot` page (Jersey 10 inlined as base64 by `tools/build_viewer_web.sh` at the `__JERSEY10_B64__` placeholder; 18 px and 36 px only; colours are `ui_theme.gd`'s INK, GREEN, GOLD, RED and the dark surface; the bar animation stops under `prefers-reduced-motion`) so something shows before the wasm loads. On the play path it fetches `preload.json` (written by `tools/web_manifest.py`: `viewer_bg.wasm` plus every `neutral/` file except music, `.import`, `.manifest`, `.diff`, `.res`, plus the level's `*.bake.bin`, `*.buildings.bin`, `*.json`, each with its size; `start_web.sh` writes it in `stage`, `tools/deploy_pages.sh` before uploading), then `web/game/loader.js` `preload` downloads them six at a time with `ReadableStream` progress into one bar (percent, MB, current file). The total is the manifest's decompressed size, so gzip on the wire doesn't skew it; a file with no manifest size falls back to an indeterminate bar. `serveFromCache` then wraps `window.fetch` so the game's own `platform::load` calls (and wasm-bindgen's `viewer_bg.wasm` fetch) get the held bytes once, so nothing downloads twice. A failed file shows the error and a Retry button that resumes only what is missing; a load error the game writes to `#out` shows the same error state (Retry reloads). `platform::signal_ready()` (called by `play.rs` `frame` after the first presented frame) calls `window.__gameReady`, which hides the screen. Replay and `?check=` modes skip it. The deploy rewrite also points `from './loader.js'` and `const ROOT = './'` at the build folder. Music and other lazily fetched files are not preloaded; they download when the game asks. Test: `node web/game/loader.test.mjs` (progress aggregator and preload/retry with synthetic data). Not verified in a browser.
-- Web play: the same `play.rs` `Player`. `platform::window` makes the page's `<canvas id="view">` the winit window (CSS sizes it; no `with_inner_size` on web) and `setup` builds the surface from that canvas. `setup` and `game_loop::load_game` go through `later`: `pollster::block_on` natively, `spawn_local` on web, with the result picked up by a later `frame` through a channel. On web, as natively, terrain chunks build on `Workers` (`stream_out`); the loading page stays up after the game loads until no chunk is queued or building and the ground cover has stopped changing (`Player::lift_loading_when_settled`), with driving input ignored meanwhile. F9 snapshots are off, the page starts a 2 to 4 thread `initThreadPool` before `run_game` (sound and music decoding run on it; terrain still streams inline), sound is silent until the first key press, click or touch resumes the `AudioContext` (the browser's autoplay rule), and a load error is written into the page's `#out`. Keyboard needs the canvas focused (the page focuses it, and again on click); pads go through gilrs' web backend (untested with a real pad).
-- Not done: `mobile.rs` is compile-only (reads `hafren.rec` from the data folder).
-- Tests: `game_loop.rs` (cap at 8, short frames add up, pause stops ticks but not present, finished sim), `perf.rs` (report keys); CI step "Whole-game replay report" runs `--replay --ticks=600 --software` and checks the keys.
-
-## camera (WP10)
-
-`crates/game/src/camera/` (headless). `chase.rs` is `chase_camera.gd` as a pure step: `ChaseCamera::tick(&Target, LookInput, dt)` takes the car's transform, velocity, half length, nitrous and wheelspin (`None` for replay/ghost bodies) and leaves `transform` + `fov` for the renderer. `ChaseParams::from_config` reads the `chase_*`, `shake_*`, `follow_*` and `smoothing` fields. Free look is `look_by`, `mouse_motion`, `touch_*` and the stick in `LookInput` (`current: false` zeroes the swivel). The shake is deterministic sines, so it uses no RNG stream. `manager.rs` is `camera_manager.gd`: `ORDER`, `cycle`, `set_mode`, `activate_current(saved)` and `bonnet_view`; the caller persists `mode() as i64` under `SETTING_KEY`. The shop orbit camera and photo mode are in `shell/` (below).
-
+Input: `Game::look_stick` (the `look_left`/`look_right` actions), `Game::look_mouse(dx,
+may_look)` from `play.rs` (on wasm only while the left button is held, `Player.mouse_down`),
+and touch look through `Game::look_touch_pressed/drag/released`. The shop orbit camera and
+photo mode are in `shell/` (below).
 
 ## world
 
-Static scenery and the dynamic world, WP9. Physics side: `physics/src/statics.rs` builds `StaticBody`s (`building`, `shop`, `log_pile`, `edge_wall`, `obstacle_parts`) and `StaticBodies::add_to` puts them in `GodotWorld`; `physics/src/contacts.rs` fills `Car::snapshot`'s `last_contacts` when `record_contacts` is on (impulse is 0, the Jolt shim reports none; normals point from the other body into the car). Game side: `game/src/world.rs` `scenery(bake, level, buildings_bin)` collects everything solid except trees, fences and bushes; `log_piles.rs` reads the level's `logPiles`; `trees.rs` is the felling animation (`Felled::knock_down` / `step`, `fall_angle`, `topple_axis`; the collision box is removed by `physics::Trees::fell`); `crowd.rs` is `spectator_group.gd`'s steering (`Group::step`, force functions, `knock_launch`).
+Physics side: `physics/src/statics.rs` builds `StaticBody`s (`building`, `shop`,
+`log_pile`, `edge_wall`, `obstacle_parts`); `physics/src/contacts.rs` fills
+`Car::snapshot`'s `last_contacts` when `record_contacts` is on. Game side:
+`world.rs` `scenery(bake, level, buildings_bin)` collects everything solid except trees,
+fences and bushes; `log_piles.rs` reads the level's `logPiles`; `trees.rs` is the felling
+animation (`Felled::knock_down` / `step`, `fall_angle`, `topple_axis`; the collision box is
+removed by `physics::Trees::fell`); `crowd.rs` is a spectator group's steering
+(`Group::step`, force functions, `knock_launch`).
 
-- R6: `spectators.rs` is `level_spectators.gd` plus the group wiring: `Spectators::tick` (refresh every 0.5 s with the 150 m / 200 m hysteresis, `step_group`, knocks to `Ragdolls::spawn` with `knock_launch`, `soft_drag` per knock, ragdolls retired behind the car), `figures(ground)` (standing people) and `fallen(gw)` (ragdoll poses) for the renderer. `Models::from_neutral` reads the capsule size from the figure meshes' bounds (the app loads `models/spectators/spectators.glb.tapn` in `load_game`). Not ported: Godot's unstable `sort_custom` order (a stable sort is used), `queue_free` timing on despawn.
-- Start lines: `world::show_lines` builds each one on its ground (`world::dress_line`), makes its concave collider from every triangle more than 0.3 m above the ground (`statics::start_line_faces` + `Shape::triangle_mesh`) and adds it with `world::place_start_line`. `world::rally_lines` picks each end of the named rally (level JSON `rallies`, variant by `rallies::variant_for`); `Game::show_rally` (called by `set_rally`) replaces `LevelState::line_bodies` with that rally's start and finish colliders. `Game::set_rally(name)` is the one entry point (Settings → Dev rally button via `Effect::Rally`, the saved `level_rally` setting restored in `Persist::apply`, the trace `set_rally` step): it also records `LevelState::active` (`world::LinePose`, ground included) for the renderer and feeds `rallies::crowd_defs` to `Spectators::set_extra`. `Persist::frame` writes `level_rally` when the rally changes; `new_game` erases it and clears the rally. Drawing: `viewer.rs` `Layout::sync_lines` turns `LevelState::active` into one instance per line (key kind `LINE`, two rewritable meshes filled by `show_line`, with coarse levels, so two draw calls per rally); the sign text is `world::line_signs` turned into `render::Sign`s by `Shell::sync_signs` (called from `play.rs` beside `set_arrow`, rebuilt only when the shop count or `LevelState::active` changes) and drawn by `render::labels::LabelPass` as real text on the sign: each glyph is a quad in the sign's plane (`glyph_quads`, 6 cm off the surface, the 18 px font scaled to fit `w` x `h`), nearest-texel atlas reads with alpha cut, depth-tested and depth-written in the main pass, so hills and cars occlude it and it foreshortens with the sign. All signs are ONE mesh and ONE draw call (`LabelPass::upload` copies up only the signs that pass `labels::visible`: facing the camera, within `REACH_M` = 120 m); no shadow. Shop signs use the same path: `world::shop_labels` bakes every `kind: "shop"` entry's `texts` into world-space `Label`s once at load (`LevelState::shop_labels`, on the ground at the shop origin). Photo mode shows them too. Buildings, shops, log piles and the edge wall are already solid via `world::scenery` (all added at load, as Godot does; no distance streaming).
-- Gaps: the EdgeWall is built but the streamer (WP8) does not add it yet; `scene_counts` waits on WP8 bushes (drawing no longer does: see `Game::cover`).
+- `spectators.rs`: `Spectators::tick` (refresh every 0.5 s with spawn/despawn distances,
+  `step_group`, knocks to `Ragdolls::spawn` with `knock_launch`, `soft_drag` per knock,
+  ragdolls retired behind the car), `figures(ground)` and `fallen(gw)` for the renderer.
+  `Models::from_neutral` reads the capsule size from the figure meshes
+  (`models/spectators/spectators.glb.tapn`, loaded in `game_loop::load_game`). See
+  [spectators.md](spectators.md).
 
-## labs (browser level editor)
-- `crates/bake` is also a library (`lib.rs` exports `ground`: `Ground::build`, `ground`, `ground_near`, `junctions`, `patch_heights`, `seg`). `crates/labs` (`ground.rs`: `LabGround`, `polygon_distance`) compiles it to WASM via `tools/build_labs.sh` for `tools/level_editor_lab.html`; Rust callers use `LabGround::height` and `nearest_road` (unlimited search).
+### Start lines
+
+`Game::set_rally(name)` is the one entry point (the saved `level_rally` setting restored by
+`Persist`, the trace `set_rally` step); see [rallies.md](rallies.md). `Game::show_lines`
+builds each line on its ground (`world::dress_line`), makes its concave collider from every
+triangle more than 0.3 m above the ground (`statics::start_line_faces` +
+`Shape::triangle_mesh`), adds it with `world::place_start_line`, records
+`LevelState::active` (`world::LinePose`) for the renderer and feeds `rallies::crowd_defs`
+to `Spectators::set_extra`. `world::rally_lines` picks each end of the named rally.
+
+Drawing: `viewer.rs` `Layout::sync_lines` turns `LevelState::active` into one instance per
+line (two rewritable meshes filled by `show_line`, with coarse levels, so two draw calls
+per rally). Sign text: `world::line_signs` turned into `render::Sign`s by
+`Shell::sync_signs` (rebuilt only when the signs change) and drawn by
+`render::labels::LabelPass` as glyph quads in the sign's plane (`glyph_quads`, 6 cm off the
+surface), nearest-texel atlas reads with alpha cut, depth-tested and depth-written in the
+main pass, so hills and cars hide it. All signs are one mesh and one draw call
+(`LabelPass::upload` copies only signs that pass `labels::visible`: facing the camera,
+within `REACH_M`); no shadow. Shop signs use the same path: `world::shop_labels` bakes every
+`kind: "shop"` entry's `texts` into world-space `Label`s once at load
+(`LevelState::shop_labels`).
 
 ## streamer
 
-WP8: the streaming planner and ground-cover placement, ported from `level_streamer.gd` and `ground_cover.gd`.
+- `crates/terrain/src/planner.rs`: the pure planner (`Planner`, `PlanSettings`): per-chunk,
+  per-tile and per-horizon-block flags plus a priority queue of jobs, driven by a focus
+  point, a velocity and a clock in µs. `plan` (rings, hysteresis, the collision block, the
+  near-tile corridor, restitching, `plan_horizon`), `apply_rings`, `rush_collision` /
+  `guard_collision`, `run_due`; `complete(id)` attaches a
+  finished build; `settle` finishes the whole queue. Drops are queued in `changes` for the
+  owner. Notes per symbol: [code-notes/terrain.md](code-notes/terrain.md).
+- `crates/terrain/src/placement.rs`: `placements` (tuft transforms per `<id>:<layer>`,
+  near and far), `build_tuft`, `build_far_bush`.
+- `crates/game/src/streamer.rs`: `Streamer` owns a `Planner` and an `Arc<Terrain>`. `tick`
+  replans and returns `Work` items (`Send`), which the app runs on `platform::Workers`;
+  `finish` takes a result at a tick boundary and attaches mesh, collision and recut holes.
+  `settle` builds everything on the calling thread. `game` never spawns threads itself.
+- Tests: `crates/terrain/tests/planner.rs`. See [level-streamer.md](level-streamer.md).
 
-- `crates/terrain/src/planner.rs` is the pure planner (`Planner`, `PlanSettings`): state is per-chunk, per-tile and per-horizon-block flags plus a priority queue of jobs, driven by a focus point, a velocity and a clock in µs. `plan` is `_plan` (rings, hysteresis, the collision block, the near-tile corridor with its hold time, restitching, `plan_horizon`); `apply_rings`, `rush_collision` / `guard_collision`, `cut_holes` / `cut_horizon` (via `run_due`), `budget_us`, `near_overdue` mirror their Godot namesakes. `complete(id)` is what `_attach` + `_collide` do to the state when a build lands; `settle` finishes the whole queue (what a golden replay's prefill does). Drops it makes are queued in `changes` for the owner to apply.
-- `crates/terrain/src/placement.rs`: `placements` (tuft transforms, 12 floats each, per `<id>:<layer>`, near and far), `build_tuft`, `build_far_bush`.
-- `crates/game/src/streamer.rs`: `Streamer` owns a `Planner` and an `Arc<Terrain>`. `tick` replans and returns `Work` items (`Send`; `Work::run(&Terrain)` builds the mesh), which the app runs on `platform::Workers`; `finish` takes a result at a tick boundary and attaches mesh, collision and recut holes. `settle` builds everything on the calling thread (replay mode waits). `edge_wall` is the four slabs round the level (`physics::statics::edge_wall`). `game` stays headless, so it never spawns threads itself.
-- Tests: `crates/terrain/tests/planner.rs` (synthetic planner logic).
-- R4 runs with the car at rest (`vel = 0`, a `Node3D` focus), so the velocity corridor is covered by logic tests only.
+## World systems
 
-## World systems (WP19)
+`crates/game/src/world_systems/`: `mod.rs` (`WorldSystems` state and the `impl Game` steps),
+`weather.rs`, `roads.rs`, `loot.rs` (engine-swap mass maths), `rallies.rs`, `stunts.rs`,
+`run/` (rally runs, [rally-runs.md](rally-runs.md)). Tests:
+`crates/game/tests/world_systems.rs`.
 
-`crates/game/src/world_systems/`: `mod.rs` (`WorldSystems` state plus the `impl Game` node steps), `weather.rs` (pool parse, `draw`, `resolve`), `deliveries.rs` (cargo hash, `key`, road `graph`/`route`/`route_ids`/`is_junction`, `info`; the search is a copy of Godot's `AStar2D` incl. its heap, so equal-length routes tie-break identically), `loot.rs` (part slots, `toggled`, engine-swap mass maths), `rallies.rs` (end variants, crowd group centres). Tests: `crates/game/tests/world_systems.rs` (pure logic on synthetic input).
+- `after_car`: free roam's `roam_tick`, felled trees to `Felled::knock_down`, impact damage,
+  a give-up starts a wreck.
+- `step_weather` (`tick_weather`, `show_weather`: config, tyres, crosswind), `step_road_recovery`
+  (`tick_road_recovery`: stuck / off-road / void timers, `reset_to_road`). `LiveHud::paint`
+  shows `chrome::off_road_text` once `systems.off_road_s` passes `off_road_warning_after_s`.
+- `Game::respawn_at_spawn` puts the car on the bake's spawn pose (`level::Bake::spawn_pose`:
+  the first spawn node, facing the second).
 
-- Tick stubs now filled in Godot's order: `node_level_view` (`tick_level_view`: heal at service points, `check_delivery`, cargo mass, `set_snow`), `node_car` then `after_car` (felled trees to `Felled::knock_down`, cargo loss from `Damage::impact_loss_total`, `gave_up_count` starts a wreck, which loses any cargo aboard and fails the delivery; the car is driverless after `wreck_page_delay_s`), `node_level_weather` (`tick_weather`: drive clock, hold slot, `show_weather` sets config, tyres, crosswind and the trace), `node_road_recovery` (stuck / off-road / void timers, `reset_to_road` action); `LiveHud::paint` shows `chrome::off_road_text` ("OFF ROAD - RESET IN x.x") at the top once `systems.off_road_s` passes `off_road_warning_after_s`, pushing the delivery label below it). With a destination set, `Nav::left_m` (`route_left`: car → remaining route points → drop-off) is drawn in the bottom middle of the minimap by `chrome::paint_minimap_readout` ("2.4 km"), which shows the money when there is no destination.
-- State lives in `trace_state.{delivery, done, weather, weather_setting}` and `profile.{money, cars, parts}`, which is what `trace::diff` turns into events. `Game::load` sets `profile.money` to `level_start_money`, shows the configured weather, and points the chase camera along the car's facing.
-- Wreck: `Game::load` and `swap_car` turn `Damage::thermal` on, so 0 HP (impact or overheating) counts a give-up; `after_car` then kills the engine and sets `systems.wrecked`. After `wreck_page_delay_s` (0: at once; `driverless`) `Shell::wreck_step` opens `Menus::open_wreck` (`pages/wreck.rs`; Accept and Back both give `Effect::Respawn`). That page does not pause the game (`Menus::pauses`), so the wreck rolls on and closes it if it reaches a service point. Pause, map and reset to road are refused while wrecked.
-- `Game::respawn` (last service point if wrecked, else the spawn teleport), `start_delivery_at`, `buy_part_at`, `buy_car_at` back the scripted `ActHost` steps (money is not deducted on that path, as in Godot).
-- The edge wall needed no wiring: `world::scenery` bakes it and `Streamer::new` carries it.
-- Not ported: a body mass setter (only `vehicle.mass` changes with cargo), `away_from_dead_end` facing, `upgrade_library` effects, the `car_cargo` mesh, `deep_snow_drag`.
+### Wreck
 
-## Adaptive graphics and shell logic (WP20)
+`Game::load` and `swap_car` turn `Damage::thermal` on, so 0 HP (impact or overheating)
+counts a give-up; `after_car` then kills the engine and sets `systems.wrecked`. Once the
+car is driverless (`wreck_page_delay_s`), `Shell::wreck_step` opens `Menus::open_wreck`
+(`pages/wreck.rs`); it closes the page when the car is no longer wrecked. That page does not
+pause the game. See [damage.md](damage.md).
 
-`crates/game/src/adaptive/` is `scripts/adaptive/*` without the scene: `Controller::feed(&Sample)` (`adaptive_controller.gd`) cuts or raises `Knob`s (`adaptive_knob.gd`; per-level `weights` replace the weight Callable) and the caller applies each move from `take_changes()` (replaces `apply`). Time is `Sample.now_s`; no clock. `Params::from_config` reads the `adaptive_*` fields. `level_knobs::build(&Config, &LevelInputs)` is the scene-free half of `level_knobs.gd` (levels, priors, weights, the fog rule); the `apply` bodies stay with the renderer. `to_dict`/`from_dict` keep the saved JSON shape; reading and writing `user://adaptive_graphics.json` and the `FrameSampler` timing are the caller's.
+## Adaptive graphics and shell logic
 
-`crates/game/src/shell/` holds the other pure leftovers: `fps.rs` (`fps_setting.gd` default cap, `FrameSampler.budget_ms` / `cost_of`), `display.rs` (`DisplayStretch.logical_size`, `design_height_for`, `benchmark_window_size`, `safe_insets`, `safe_shift`), `update_check.rs` (`update_check.gd` parsing and decision, `Check::start(&dyn Transport, build)` fetches over the same `cloud::net::Transport` the app implements, so `game` never depends on `platform`), `photo.rs` (`PhotoCamera`: look, zoom, flight, range clamp, from `photo_mode.gd`) and `orbit.rs` (`Orbit`, the shop/teleport orbit camera from `level_view.gd`). Tests: `crates/game/tests/adaptive.rs`.
+`crates/game/src/adaptive/`: `Controller::feed(&Sample)` cuts or raises `Knob`s and the
+caller applies each move from `take_changes()`. Time is `Sample.now_s`. `Params::from_config`
+reads the `adaptive_*` keys; `level_knobs::build(&Config, &LevelInputs)` builds the level's
+knobs; `to_dict`/`from_dict` keep the saved JSON shape. Tests: `crates/game/tests/adaptive.rs`.
+See [adaptive-graphics.md](adaptive-graphics.md).
 
-Left for the renderer/app: `CarPreviewCache`, `post_process_view`, `wheel_force_debug`, `PerfLog`/`Benchmark` plumbing, photo-mode input/legend/screenshot/touch controls, `WebFullscreen`, the safe-area node walk. `PhotoCamera::enter` copies Godot's `asin(basis.z.y)`, which gives the opposite sign to the pitch `_apply_look` builds; a Godot quirk, not fixed here.
+`crates/game/src/shell/`: `fps.rs` (default cap, `FrameSampler.budget_ms` / `cost_of`),
+`update_check.rs` (`Check::start(&dyn Transport, build)`, over the same
+`cloud::net::Transport`), `photo.rs` (`PhotoCamera`: look, zoom, flight, range clamp) and
+`orbit.rs` (`Orbit`, the orbit camera).
 
-## Audio (WP18)
+## Audio
 
-`crates/game/src/audio/`: `Audio` (beeps, bus volumes, queued commands, the trace `audio` row), `music_director.rs` (`advance`, `seed_grid`, `tick`, `update_for_context`, `trace_state`), `schedule.rs`, `library.rs` (song table, track ids), `buses.rs`, `engine_feed.rs` (`EngineAudio::frame`, `synth_config`, `EngineAudio::new_voice`: the app's `Sound::frame` sends a fresh `Synth` whenever the car, engine or fitted parts change the sound settings, read from `Game::fitted`: `Game::config` is never written by fitting, so it still holds the car the level loaded with). Pure state: no threads, no device. `Game::audio` holds it; `trace_tick` moves `Audio::take_beeps` into the trace so beeps become `beep` events. The app calls `Audio::update(now, Context)` per frame and `Game::update_engine_audio(camera)`, then sends `take_commands()` and `take_engine_frame()` to the audio thread. `play.rs` does this after `Shell::drive_cloud` and counts the loading page as a menu, so the first song at launch is a menu song.
+`crates/game/src/audio/`: `Audio` (beeps, bus volumes, queued commands, the trace `audio`
+row), `music_director.rs`, `schedule.rs`, `library.rs` (song table), `buses.rs`,
+`engine_feed.rs` (`EngineAudio::frame`, `synth_config`, `EngineAudio::new_voice`: the app's
+`Sound::frame` sends a fresh `Synth` whenever the car, engine or parts change the sound
+settings, read from `Game::fitted`). Pure state: no threads, no device. `trace_tick` moves
+`Audio::take_beeps` into the trace as `beep` events. The app calls `Audio::update(now,
+Context)` and `Game::update_engine_audio(camera)` per frame, then sends `take_commands()`
+and `take_engine_frame()` to the audio thread. The loading page counts as a menu, so the
+first song at launch is a menu song.
 
-The audio thread side is `synth::mix` (`Slot` seqlock for the engine frame, `ring` SPSC command ring, `Mixer` rendering engine, beeps and music through the buses) driven by `platform::audio` (`open` = cpal on desktop, stub on Android/iOS; `detached` for tests; `decode_ogg` = lewton, run on `Workers`). On web, `open` runs the `Mixer` in a loop on a rayon worker that keeps a 4096-frame ring in the shared wasm memory about 2048 frames ahead of the speaker, and an AudioWorklet (`ring-player`, inline JS in `audio.rs` `web::start_audio`) copies the ring to the output; while the context is suspended the loop still drains commands. `window.__audio` is the page's `AudioContext`.
+The audio thread side is `synth::mix` (`Slot` seqlock for the engine frame, `ring` SPSC
+command ring, `Mixer`) driven by `platform::audio` (`open` = cpal on desktop, AAudio
+on Android (`ndk`), none on iOS yet (`open` returns an error); `detached` for tests; `decode_ogg` = lewton, run on `Workers`). On web, `open`
+runs the `Mixer` on a rayon worker that keeps a ring in shared wasm memory ahead of the
+speaker, and an AudioWorklet (`web::start_audio` in `audio.rs`) copies it to the output.
+See [engine-audio.md](engine-audio.md), [sfx.md](sfx.md), [music.md](music.md).
 
-## ui crate (WP13)
+## ui crate
 
-- **UI text is pixel-aligned on the window, not in the scene frame.** `Shell::attach_surface` makes the UI pass draw onto the window surface inside `Present::draw` (after the blit), at an integer device scale `n` (`ui::stretch::device_scale` / `pixel_frame`: window height / 720, rounded, min 1), so each UI pixel is exactly `n` device pixels and Jersey 10 (18 x mult) stays crisp. Before, the UI was drawn into the 1.15-stretched scene frame and nearest-scaled with the scene by a non-integer factor, which gave uneven glyph pixels (the UI is therefore no longer widened by `horizontal_stretch`). `DrawList::text` rounds the origin and every glyph rect, scroll clips are rounded. Headless stills (`overlay`) still draw over the scene frame. Tests: `crates/ui/tests/ui.rs` (`text_quads_sit_on_whole_pixels`, `ui_frame_is_an_integer_device_scale`). Needs a real display to confirm: non-720-multiple windows (900, 1080) and retina.
-- `crates/ui`: GPU-free. `theme.rs` (`ui_theme.gd`: palette, `px`, `BoxStyle`, `mark_selected`, `fit_body_scroll`), `stretch.rs` (`display_stretch.gd` statics), `text.rs` (`FontMetrics` from `assets::font`; sizes are a multiplier of 18 px, never a pixel size), `layout.rs` (`Tree` arena plus Godot's Control anchors, VBox/HBox, Margin, Panel, Center, Scroll, Label and Button min sizes, resolved to exact rects; `Tree::boxes` matches `menu_flow.gd` `boxes`), `nav.rs` (`Nav::attach/update/handle`, `input_blocked`, the modal list `Tree::modals`, scroll follow via `Tree::dirty_layout`, explicit focus rows `Opts::order`, `PageDef` + `verify_pages` for the "every registered page is navigable" check), `draw.rs` (`paint` -> `DrawList` of `Quad`s, scroll clipped on the CPU).
-- R1: `tests/ui.rs` `map_action_row_resolves_to_godots_boxes` reproduces the 4 boxes of the level map's action row as Godot laid them out. Button margins are checked by reading: `UITheme.enforce` -> `_shadow_button` overrides every button's styles with `btn_box` (`px(14)`/`px(4)` = the `ui_theme.tres` 25/7), and `tests/ui.rs` pins min size = text + `btn_box` margins. Pinned as logic only (no Godot golden exists): wrapping Label min width 0 and height from the settled width, and a Scroll reserving `SCROLLBAR_W` only on overflow. Not yet checked against Godot: the scrollbar's real width (default theme `VScrollBar`, not set in `ui_theme.tres`) and whether Godot adds it to a Scroll's minimum width, Label/Button text kerning.
-- Hosts register pages as `PageDef`s and call `verify_pages` in a test; WP15 owns the pages themselves.
+- `crates/ui`: GPU-free. `theme.rs` (palette, `px`, `BoxStyle`, `mark_selected`,
+  `LINE_SPACING`), `stretch.rs` (`logical_size`, `safe_insets`, `safe_shift`,
+  `design_height_for`, `benchmark_window_size`, `device_scale`, `pixel_frame`),
+  `text.rs` (`FontMetrics` from `assets::font`; sizes are a multiple of `FONT_SIZE`),
+  `layout.rs` (`Tree` arena: anchors, VBox/HBox, Margin, Panel, Center, Scroll, Label and
+  Button min sizes resolved to exact rects; a Scroll reserves `SCROLLBAR_W` only on
+  overflow), `nav.rs` (`Nav::attach/update/handle`, `input_blocked`, `Tree::modals`, scroll
+  follow via `Tree::dirty_layout`, `Opts::order`, `PageDef` + `verify_pages`), `draw.rs`
+  (`paint` -> `DrawList` of `Quad`s, scroll clipped on the CPU).
+- UI text is pixel-aligned on the window: `Shell::attach_surface` makes the UI pass draw
+  onto the window surface after the blit at an integer device scale (`device_scale`: window
+  height / 720, rounded, min 1), so Jersey 10 stays crisp. `DrawList::text` rounds the
+  origin and every glyph rect. Tests: `crates/ui/tests/ui.rs`
+  (`text_quads_sit_on_whole_pixels`, `ui_frame_is_an_integer_device_scale`).
+- Pages are registered in `game::pages::registry()` and checked by `verify_pages` in a test
+  ([menu-navigation.md](menu-navigation.md)).
 
-### hud (WP14: HUD, minimap, map)
+### hud
 
-`crates/game/src/hud/`, logic only (no GPU, no clock; callers pass `dt` / seconds) plus quad painting through `ui::DrawList`. **No discovery fog:** the whole map shows from the start (Godot's `level_discovery.gd` grid, its save `level_map_seen`, the Dev page's Unlock whole map and the `discovered` trace event are gone; a new game still erases an old save's `level_map_seen`, `persist.rs` `RETIRED`). `map.rs` holds the minimap's shared type and colours (`OUTSIDE`, beyond the level's edge; `ROUTE`). `minimap.rs` = `level_minimap.gd`'s bookkeeping (`home_rect`, `Minimap::refresh` decides redraw / shader values, `route_due`; `MinimapCfg` holds the `level_minimap_*` defaults until `config` has them). `route_arrow.rs` = `nearest_point`, `next_junction`, `ahead`, `needs_reroute`, `ARROW_MESH`, plus `rows` / `corners` (the affine that turns the arrow about its length to face the eye): the arrow is a real 3D mesh, one `Plain` prop draw (`PropsSource::arrow`, built by `viewer.rs` `arrow_mesh`, one instance, no shadows) posed each frame by `Nav::arrow_rows` -> `Shell::arrow_rows` -> `World::set_arrow` -> `Props::set_arrow` (called from `play.rs` before `present::frame`), so buildings hide it; hidden while the map is open. `nav.rs` (`Nav`) = the sat nav: it follows the rally stage's route (minimap line, junction arrow, beam at the finish). `live.rs` (`LiveHud`) composes the minimap and `Nav` (the minimap picture is repainted on a worker through `take_job`, the old one staying up until it lands: `repaint_minimap`; only the first is painted on the frame thread). The old full map (`map_page.rs`, `app/src/map_input.rs`), deliveries, shops and service points were deleted with the earlier free roam (commit f0c3c232); M / Select is still bound (`TOGGLE_MAP`) but opens nothing. **Teleport map** (free roam's Teleport page, `pages/teleport.rs`): `LiveHud::level_picture` paints the whole level once, north-up, `LEVEL_PICTURE_PX` (2048) square covering `size_m × IMAGE_MARGIN` (`minimap_paint::paint_level`, on a worker through `take_job`), and while the page is up `Shell::prepare` puts it in the single `set_image` slot instead of the minimap (`Shell::level_shown`; the HUD is not painted then). `teleport::paint` draws the visible part with one `DrawList::image_view` quad (texels per pixel plus a start texel, which `ui.wgsl` mode 2 reads from `uv.zw`, zero for the minimap), the car as a red marker and a white cursor. `teleport::MapView` (held by `Menus::teleport`) keeps the view centre, span (`MIN_SPAN_M` up to the whole picture) and cursor: arrows / D-pad step the cursor, the left stick moves it and the right stick zooms (`Menus::map_stick`, fed by `Shell::input` while the map is up, applied in `glide_tick`), the wheel zooms, a drag pans, a tap moves the cursor and a tap on it teleports, Enter / A or Teleport here sends `roam::teleport_key` to the game. The car is swapped in place (`fitting::switch_to`, `Player::sync_car`): `fitting::push` refreshes `WorldSystems::base_mass`, and `swap_car` spawns a fresh physics car (gear/rpm/engine heat start new), retargets the chase camera and bumps `Game::car_swaps`, which makes `World::run_game_effects` replace the `Effects` (tyre marks, dust, smoke) like a fresh car. `banner.rs` = `level_banner.gd` as a timed band (`Banner::paint`). `dial.rs` = `hud_dial.gd` (`Dial::paint` draws arcs as chains of small squares). `hud.rs` = `hud.gd`'s logic (gear/boost/seed/grip texts, `corner_index`, gauge tints, `Hud::update_damage` for the rim pulse, impact flash and cooling warning). `level_stats.gd` lives in `app` (`shell.rs` `Perf`, the P overlay below). Not ported: the minimap/map render-to-texture, the speed/rpm debug label layout. Tests: `crates/game/tests/hud.rs`.
+`crates/game/src/hud/`, logic only (no GPU, no clock; callers pass `dt`) plus quad painting
+through `ui::DrawList`. The whole map shows from the start.
 
-## Menu pages (WP15)
+- `map.rs`: the minimap's shared type and colours. `minimap.rs`: `home_rect`,
+  `Minimap::refresh`, `route_due`, `MinimapCfg`. `minimap_paint.rs`: `MapData::new`,
+  `paint_picture` (the north-up picture), `warp` (the heading-up disc), `paint_level`.
+- `route_arrow.rs`: `nearest_point`, `next_junction`, `ahead`, `ARROW_MESH`, `rows` /
+  `corners`. The arrow is a real 3D mesh, one prop draw (`PropsSource::arrow`, `viewer.rs`
+  `arrow_mesh`), posed each frame by `Nav::arrow_rows` -> `Shell::arrow_rows` ->
+  `World::set_arrow`, so buildings hide it.
+- `nav.rs` (`Nav`): the sat nav along the rally stage's route (minimap line, junction arrow,
+  `left_m` shown by `chrome::paint_minimap_readout`, which shows the money when there is no
+  route).
+- `live.rs` (`LiveHud`): composes the minimap and `Nav`; the minimap picture is repainted on
+  a worker through `take_job` (`repaint_minimap`).
+- Teleport map (free roam's Teleport page, `pages/teleport.rs`): `LiveHud::level_picture`
+  paints the whole level once (`LEVEL_PICTURE_PX` square covering `size_m × IMAGE_MARGIN`),
+  and while the page is up `Shell::prepare` shows it in the single `set_image` slot
+  (`Shell::level_shown`). `teleport::paint` draws the visible part with one
+  `DrawList::image_view` quad, the car as a red marker and a cursor. `teleport::MapView`
+  keeps centre, span (from `MIN_SPAN_M`) and cursor: arrows / D-pad step the cursor, the left
+  stick moves it and the right stick zooms (`Menus::map_stick`, applied in `glide_tick`),
+  the wheel zooms, a drag pans, a tap moves the cursor and a tap on it teleports; Enter / A
+  sends `roam::teleport_key`. The car is swapped in place (`fitting::switch_to`).
+- `banner.rs` (`Banner::paint`), `dial.rs` (`Dial::paint`), `hud.rs` (gear/boost/grip texts,
+  `corner_index`, gauge tints, `Hud::update_damage`), `chrome.rs` (pause button, money and
+  level boxes `paint_money`, the round minimap `paint_minimap` uploaded by
+  `render::UiPass::set_image`, `ui.wgsl` mode 2). `TOGGLE_MAP` (M / Select) is bound but
+  opens nothing.
+- Tests: `crates/game/tests/hud.rs`.
 
-`crates/game/src/pages/` holds the menu pages on `ui::Tree` (see `features/menu-navigation.md`); `pages::registry()` feeds `verify_pages`.
+## Menu pages
+
+`crates/game/src/pages/` holds the menu pages on `ui::Tree` (see
+[menu-navigation.md](menu-navigation.md), [menus.md](menus.md)).
+
+- On a page with a card row, `Shell` handles the pointer: a drag slides the row and snaps on
+  release (a step past `CARD_DRAG_STEP` of a card, `Page::end_drag`), a tap centres a card or
+  presses the centred one (`Page::card_at`/`select_card`), and every nav move runs
+  `Page::sync_carousel` so the row slides through `Glide`, stepped by `Shell::glide_tick`.
+- Slider rows: `pages/common.rs` `slider_row`.
+- Menu touch (`Menus::pointer_down/move/up/wheel`): a tap on a `Kind::TextField` starts
+  editing (so `Shell::wants_keyboard` raises the soft keyboard); a press inside a
+  `Kind::Scroll` starts a `ScrollDrag` that scrolls past 8 px and cancels the press; the
+  wheel scrolls the first scroll list. `SettingsModel::touch` hides the keyboard-only "Key
+  bindings" entry. Photo mode with touch controls shows `chrome::photo_exit` and
+  `photo_shoot`, hit-tested in `Shell::photo_input`. Tests: `game/tests/pages.rs`
+  (`tapping_a_text_field_starts_editing_it`,
+  `dragging_a_settings_list_scrolls_it_without_pressing_what_was_under_the_finger`,
+  `key_bindings_entry_is_hidden_on_touch`); `chrome.rs`
+  (`photo_buttons_sit_inside_the_safe_area_and_apart`).
+- New players: everyone owns the default car (`level_car_id`, `persist::give_starter_car`)
+  and `Game::respawn_at_spawn` puts it at the spawn.
+- Wipe progress (Settings > Reset progress): the confirm popup (default and Back = Cancel);
+  "Wipe everything" queues `account::Cmd::Wipe`, run as `Persist::new_game`: erases the
+  progress settings and `RETIRED` keys, `Profile::reset_new_game`, resets the live `Game`
+  (default car from `authored`, `fitting::start`, `respawn_at_spawn`) and uploads the empty
+  save over the cloud copy. It sets `Persist::wiped`; once the cover is down it sets
+  `Persist::reboot` and `Player::frame` restarts like a fresh launch (`Shell::reboot` zeroes
+  `run_rev`). See [cloud-save.md](cloud-save.md). Test: `pages.rs`
+  `wipe_progress_asks_first_and_only_the_second_button_wipes`, `persist.rs`.
+- Dev page (Settings > Dev, offered by `Shell::offer_dev`): Add £`DEV_MONEY_GRANT`
+  (`Game::dev_add_money`), Level up (`Game::dev_level_up`), Weather
+  (`Game::dev_force_weather` sets `systems.forced_weather` until the next stage sets its
+  own) and Dev mode (the `dev_mode` setting; on adds every catalogue car to the collection).
+  With Dev mode on, F during a stage puts the car on the finish (`Game::dev_finish_stage`).
+  `SettingsModel::dev_status` shows what the last action did. Tests: `pages.rs`
+  `the_dev_buttons_return_their_effects_and_weather_steps_through_the_pool`, `run_level.rs`.
+- Colours: money is always yellow (`theme::MONEY` / `Role::Money`), the player's level light
+  blue (`theme::LEVEL` / `Role::Level`); set `Entry.role` / `header_roles` on pages.
+- Car cards show a rotating 3D car: see [card-carousel.md](card-carousel.md)
+  (`render::preview`, `ui::Kind::CarPreview`, `shell.rs` `render_previews`).
 
 ## UI shots
 
-- Godot side: `UI_SHOTS=<dir>` makes `benchmark/menu_flow.gd` (`_shot`) save `step_<n>.png` for the key-device steps of the menu flow, with the 3D view hidden and a flat clear colour (`-1` is the idle HUD).
-- Rust side: `viewer --ui-shot=<name|all> [--out=<dir>] [--software]` (`crates/app/src/ui_shot.rs`, `names()`) renders the real page builders / HUD dial headlessly at 1280x720 over the same flat colour.
-- Card icons: `ui::Kind::Icon`, packed under the glyph atlas by `FontMetrics::add_icon` (loaded in `app::shell::load_font` from `icons/cards/*.png.tapn`; the names are `game::pages::common::CARD_ICONS` and must list every `icons/cards/*.png`, else that icon, tires and boosts included, draws blank; guarded by a `tests/pages.rs` test). The font atlas now holds the rasterised 18 px and 36 px glyphs (`FontMetrics::glyph(c, mult)`); only mult 2 uses the 36 px set.
-- HUD states: `benchmark/flows/hud_states.json` lists 12 posed dial states (`hud_cruise`, `hud_boost`, `hud_hot`, `hud_flash`, `hud_delivery`, `hud_wrecked`, ...). Godot saves them as `godot/<name>.png` (`menu_flow.gd` `_hud_states`), Rust renders the same names (`ui_shot.rs` `hud_states`, `paint_hud`).
-- Chrome: `crates/game/src/hud/chrome.rs` has the pause button, money box and the round minimap (`paint_minimap` emits an image quad; the pixels come from `minimap_paint.rs`: `MapData::new` gathers the level's drawables, `paint_picture` rasterises the north-up 1024 px picture like `LevelMap.paint`, `warp` makes the heading-up disc like `level_minimap.gdshader`; `car_arrow` is the player's marker on the minimap; `render::UiPass::set_image` uploads it, `ui.wgsl` mode 2); `Shell::paint_hud` draws minimap, pause button and (while paused) money box, and `Shell::pause_button_hit` opens the menu on a click or touch; on the open pause page `Shell` also handles the pointer like `CardCarousel`: a drag slides the card row and snaps on release (a step past `CARD_DRAG_STEP` = 0.35 of a card, `Page::end_drag`), a tap centres a card or presses the centred one (`Page::card_at`/`select_card`), and every nav move runs `Page::sync_carousel` so arrows/A/D slide the row through `Glide` (0.22 s cubic ease-out, stepped by `Shell::glide_tick` from `prepare`'s `dt`; `Page::set_row_x` fades cards by distance from the middle, so fades ease with the slide); the confirm flash is not ported; `ui::DrawList::disc` plus the dial's flat-ended `arc`/`line` fills match Godot's antialiased shapes. Dial and banner sit within ~0.4% of the frame.
-- Slider rows (`pages/common.rs` `slider_row`) match Godot's SliderRow: focus panel, name/value column, thick filled slider; tune is 0.32%, settings pages 0.16-0.32%.
-- New players: no tutorial. Everyone owns the default car (`level_car_id`, `persist::give_starter_car`) and `Game::respawn_at_spawn` puts it on the first `farmSites` entry of the level save (facing its `heading`), else the `level_spawn_teleport` point. Conversations are not queued by anything now; `world_systems/talk.rs` keeps the queue and the shell the dialogue page for later.
-- Wipe progress (Settings > Reset progress): the button opens the confirm popup (default and Back = Cancel); "Wipe everything" queues `Cmd::Wipe`, which `account::drive` runs as `Persist::new_game`: erases the progress settings (money, cars, parts, deliveries, car, pose, map fog), `Profile::reset_new_game`, resets the live `Game` (default car from `authored`, owned as the starter car, `fitting::start`, `respawn_at_spawn`) and uploads the empty save over the cloud copy. It sets `Persist::wiped`, which `Shell::drive_cloud` takes to drop the map fog, any open talk and the menu. The cloud note and the failure popup are in; once the cover is down (success, or the popup's OK) it sets `Persist::reboot`, and `Player::frame` restarts like a fresh launch (see cloud-save.md "Rust: wipe confirm"). The rally-run stats, perks and card levels (`run_stats`, `run_perks`, `run_part_levels`) are erased too. `Shell::reboot` zeroes `run_rev`, or the restarted game's main screen would not open.
-- Known remaining gaps: `Shell` owns `LiveHud` (map page, nav, arrow, banners); no '>' overflow arrow in Godot's HUD. Deliveries page, photo mode, key rebinding (saved, shown, and read by `play.rs`; not read: `look_left/right` stick, the menu_*/ui_* actions and the H/P debug keys, which `Shell` still hard-codes), caret and cloud cover are in (see menu-navigation.md); Godot has no title or results screens (the idle HUD is "home"). Captured and within budget: `settings_schemes` (the `ControlSchemeDiagram` is built from `ColorRect`/`Label` nodes in `pages/settings.rs` `scheme_diagram`, about 0.8% bad pixels; the tilt phone is an unrotated rectangle and diagram labels carry the UI text shadow), pause pages, garage, tune, wreck, settings list/audio/display/camera/controls (key bindings)/dev, confirm (the wipe dialog over the reset page; `menu_flow.gd` `_extra_pages` opens Dev and confirm since the flow never does), rest shop, `hud_route` (route line plus the "Drive to ..." label from `chrome::paint_delivery_label`), all hud_* states. `Scroll` reserves and draws an 8px scrollbar when its content overflows, wrapped labels use Godot's 3px line spacing (`theme::LINE_SPACING`), and the font atlas now includes U+2014 (`GLYPH_EXTRA` in `tools/neutral_assets.gd`; re-export `build/neutral/fonts` to pick it up). Text at even multiples of 18 px (banner's 4x) uses the 36 px glyphs scaled.
+- `viewer --ui-shot=<name|all> [--out=<dir>] [--software]` (`crates/app/src/ui_shot.rs`,
+  `names()`) renders the real page builders and HUD headlessly at 1280x720 over a flat
+  colour; `hud_states` poses the dials (`paint_hud`).
+- Card icons: `ui::Kind::Icon`, packed under the glyph atlas by `FontMetrics::add_icon`
+  (loaded in `app::shell::load_font` from `icons/cards/*.png.tapn`; the names are
+  `game::pages::common::CARD_ICONS` and must list every `icons/cards/*.png`, guarded by a
+  `tests/pages.rs` test). The font atlas holds the 18 px and 36 px glyphs
+  (`FontMetrics::glyph(c, mult)`).
 
-- Frame spikes: `--play --inputs=snapshots/<n>/inputs.txt --spikes` replays a snapshot's drive and prints every frame over 25 ms with its draw and sim split. `Renderer::frame` keeps a CPU mirror of the instance table and uploads each frame's changes as one write per cluster of nearby slots (`apply_all`, `CLUSTER_GAP`) under a 1 MiB budget, and `Live::retarget`/`fill` build at most `LIVE_PER_FRAME` new instances a frame; per-slot writes were ~240 ms spikes every ~45 m of road. `settle_game` waits for both backlogs. The live set's keys (`stream.rs` `Keys`) hash with foldhash, not std's SipHash: on web the ~55k-key rebuild in `wanted()` + `Live::retarget` went from ~23 ms to ~5 ms. `World::tree_row` uses the game's indexed `level::Bake::nearest_sample` (as `level_trees.gd` does) instead of scanning every road sample each frame. What remains is that rebuild (~5-7 ms on web, every time the sample, tree row or streamed ground changes).
+## app: frame loop, play and replay
 
-- Web frame pacing: `platform::window::run` uses `ControlFlow::Wait` on web (each redraw requests the next, on the browser's animation frame); `Poll` there spun the main thread through `scheduler.postTask` between frames. The HUD dial's `arc` (`hud/dial.rs`) scans only the band's own bounding box. The minimap's CPU `warp` (`minimap_paint.rs`) is now the largest per-frame HUD cost (~1.4 ms on web).
+`crates/app/src/`: `game_loop.rs`, `present.rs`, `viewer.rs`, `play.rs`, `shell.rs`,
+`main.rs` (command line).
 
-- P overlay: `Shell` (`shell.rs`, `Perf`) ports `level_stats.gd`; P (`TOGGLE_PERF_OVERLAY`) cycles off, perf page, adaptive page, on desktop and web. The perf page, refreshed every 0.25 s: `N fps  avg X ms  worst Y ms`; `tris  draws (drew)  objects`; the threads line (`threads on  N chunks building` = terrain `Workers` jobs in flight); `trees N drawn (M packed)  tris`; `cover T tiles  N tufts drawn  tris`. The draw numbers come from `Renderer::poll_stats` (`render/src/stats.rs`): while `Renderer::stats_on` is set, `Renderer::frame` copies the indirect draw arguments into a staging buffer that is mapped in the background and read a few frames later, so it never waits on the GPU; `tally` turns them into `FrameStats`. `draws` is every draw issued (one indirect draw per batch, empty or not, plus sky, effects, props and car), `drew` the batch draws with visible instances, `objects` the visible instances, triangles count the batches only (not car, props or effects). Trees and cover are counted after GPU frustum culling, so they read lower than Godot's distance-only "in range". `packed` and `tiles` come from `World::scenery_counts` (the tree row's ids, the camera sample's cover tiles). On the perf page a table down the right edge has one line per kind of thing drawn (`FrameStats::rows`, built by `Renderer::poll_stats` and each pass's `stats`; the HUD line is added in `Shell`): count, count per level of detail, triangles, draw calls. A newly drawn thing needs a row. Left-hand numbers are drawn with fixed-width digits (`steady_text`). Under the text on both pages is a histogram of the last 240 frames (`Perf::bars`): one pixel-wide bar per frame, 2 px per ms of busy time (the frame's work without the wait for the next screen image, `present::frame`'s second value), up to 40 ms. Below it is memory over time, one bar a second scaled to its own peak, with the current MB (`platform/src/memory.rs` `used_bytes`: the footprint on macOS/iOS, resident set on Linux/Android, working set on Windows, wasm memory on web; GPU memory may not be counted). The adaptive page only says `adaptive graphics: not running`, as Godot's does without a controller: the adaptive controller (and its terrain fell-behind / tile-build numbers) isn't wired into the app yet. Tests: `shell.rs` (`p_cycles_off_perf_adaptive_off`, `perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands`), `render/src/stats.rs` (`counts_every_issued_draw_but_only_visible_instances`). The `workers busy` line is the share of the last refresh each worker spent working (`platform::worker_load`): one figure per web worker (2 to 4: the core count capped at 4; one runs the audio mixer for good), or a single total natively, where each job gets its own thread. Beside the frame and memory graphs, each worker also has its own histogram: ms of work per frame, same 2 px per ms, in a box half as tall.
+- `game_loop::Clock` is the fixed 60 Hz accumulator: whole ticks per frame, at most
+  `MAX_TICKS_PER_FRAME`, a bigger backlog is dropped. `run_frame` runs the due ticks (none
+  while paused) then always calls `present`. Tests in `game_loop.rs`.
+- `present::frame(gpu, world, game, target, seconds, ui)` draws `Game` state
+  (`World::draw_game`: camera from `Game::view()`, car pose, ground from the streamer,
+  effects from `game_effect_inputs`), else no scene, then the UI at logical size.
+- Play: `viewer --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive]
+  [--assets=] [--levels=] [--car=]` (`play.rs`) opens a vsynced window (borderless fullscreen
+  on desktop unless `--windowed` or `--frames`). Controls come from the action table and the
+  saved `input_bindings` (`Player::sync_bindings` re-reads them every frame). Pause and map
+  are opened by `Shell` on Escape/Start and M/Select. Each frame: `Clock` + `run_frame`, then
+  `Shell::prepare`, `present::frame`, `Sound::frame`. `--frames` quits after N frames and
+  prints ticks, speed and position.
+- F9 in play (`save_snapshot`) writes `snapshots/<unix seconds>/`: `state.json` (the
+  viewer's `--state=` input), `state.txt` (tick, car transform, velocities, wheels),
+  `inputs.txt` (recent `TickInput`s, one line per tick) and `screenshot.png`.
+  `--play --inputs=<snapshot>/inputs.txt [--cam=side]` replays a snapshot's inputs from a
+  fresh start (menus are not in the log, so it is not exact); `--spikes` prints every frame
+  over 25 ms with its draw and sim split. See [debug-tools.md](debug-tools.md).
+- Replay benchmark: `viewer --replay [--rec=] [--ticks=N] [--fixed] [--software] [--out=]
+  [--label=]`; web `?replay=1&full=1` ([benchmark.md](benchmark.md)). `replay_game` loads
+  `Game` from `GameFiles` (`benchmark/runs/hafren.rec` and the level files) with `pose_feed`
+  on. The report is `Perf::report` (`perf.rs`).
+- Loading is parallel: `platform::load_many(&paths)` starts every fetch in list order and
+  returns the results in order; `platform::join2` overlaps two futures. `viewer::load_car_as`
+  fetches the level and car files in one batch; `play.rs` joins it with `Shell::load`.
+- Streaming in play: `Player::pump_streaming` runs `Game::stream_out` work on `Workers`;
+  `World::settle_game` uploads the first chunks. `Renderer::frame` keeps a CPU mirror of the
+  instance table and uploads each frame's changes as one write per cluster of nearby slots
+  (`apply_all`, `CLUSTER_GAP`) under a budget, and the viewer builds at most
+  `LIVE_PER_FRAME` new instances a frame. The live set's keys (`stream.rs` `Keys`) hash with
+  foldhash.
 
-Map held pan and hover: `MapTouch::track` (`map_input.rs`) remembers held arrows/WASD/D-pad/left stick; `Shell::paint_hud` feeds `MapTouch::pan_dir` to `MapPage::pan_held(dir, dt)` every frame (600 px/s over zoom, like `level_map.gd`). The hovered teleport gets a 12 px ink ring and a crosshair shows at the centre while there is no mouse cursor (`LiveHud::paint`); click = press and release within 6 px picks it.
+### Scripts and web
 
-## Known gaps
+- `./rust_start.sh` and `./web_start.sh` run on macOS, Linux and Windows (Git Bash). They
+  call `tools/fetch_viewer_data.sh` (with no `build/neutral` it downloads CI's
+  `viewer-data` artifact with `gh`; otherwise it re-runs the importer, so new source images
+  are never missing), and source `tools/host_cc.sh` (on a host with no `cc` and with
+  distrobox, re-runs the script inside the `tappa-build` distrobox). `web_start.sh` builds
+  (`tools/build_viewer_web.sh`, `tools/wasm_bindgen.sh`), runs `tools/build_labs.sh`, and
+  serves with `tools/bench_collector.py`, which also serves every `tools/<name>_lab.html` at
+  `/<name>` and lists them at `/labs`.
+- The page is `web/game/index.html`: with no `?replay`/`?check` it plays the game
+  (`web.rs` `run_game` -> `play::run`). `portraitGate` covers the page with a "rotate your
+  phone" overlay while the window is portrait; a tap requests fullscreen and a landscape
+  lock. An inline `#boot` loading screen shows before the wasm loads; it fetches
+  `preload.json` (`tools/web_manifest.py`) and `web/game/loader.js` `preload` downloads the
+  files with one progress bar; `serveFromCache` hands the held bytes to the game's own
+  fetches so nothing downloads twice. `platform::signal_ready()` (after the first presented
+  frame) calls `window.__gameReady`, which hides it. Test: `node web/game/loader.test.mjs`.
+- Web play: `platform::window` makes `<canvas id="view">` the window; `setup` and
+  `game_loop::load_game` go through `later` (`pollster::block_on` natively, `spawn_local` on
+  web). The loading page stays up until no chunk is queued and the ground cover has settled
+  (`Player::lift_loading_when_settled`). The page starts a 2 to 4 thread `initThreadPool`;
+  sound is silent until the first key press, click or touch. `platform::window::run` uses
+  `ControlFlow::Wait` on web.
+- `mobile.rs` is compile-only.
 
-- Tuft layers are missing from the replay geometry.
-- Cover is placed on the tick thread with hard-coded distances.
-- No fade shader and no tile culling for cover.
-- Rally labels have no depth test.
-- The replay path does not draw rally lines.
+## P overlay
 
-## Car previews in menus
+`Shell` (`shell.rs`, `Perf`): P (`TOGGLE_PERF_OVERLAY`) cycles off, perf page, adaptive page.
+The perf page, refreshed every 0.25 s: fps, average and worst frame; tris, draws (drew),
+objects; the threads line (terrain `Workers` jobs in flight); trees and cover counts;
+per-worker load (`platform::worker_load`). The draw numbers come from
+`Renderer::poll_stats` (`render/src/stats.rs`): while `Renderer::stats_on` is set,
+`Renderer::frame` copies the indirect draw arguments into a staging buffer read back a few
+frames later, so it never waits on the GPU; `tally` turns them into `FrameStats`. `draws`
+is every draw issued, `drew` the batch draws with visible instances, `objects` the visible
+instances.
 
-Car cards show a rotating 3D car: see "Rust port: car previews" in `card-carousel.md` (`render::preview`, `ui::Kind::CarPreview`, `shell.rs` `render_previews`).
+A table down the right edge has one row per kind of thing drawn (`FrameStats::rows`, built
+by `Renderer::poll_stats` and each pass's `stats`, via `stats::add`; the HUD row is added in
+`Shell`): count, count per level of detail, triangles, draw calls. A newly drawn thing needs
+a row. Under the text: a histogram of the last 240 frames (`Perf::bars`, busy time per
+frame), memory over time (`platform/src/memory.rs` `used_bytes`) and one histogram per
+worker. The adaptive page says `adaptive graphics: not running`: the adaptive controller is
+not wired into the app. Tests: `shell.rs` (`p_cycles_off_perf_adaptive_off`,
+`perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands`),
+`render/src/stats.rs` (`counts_every_issued_draw_but_only_visible_instances`).
 
-Map on touch: the map is painted and hit-tested in safe-area space (`Shell::safe_size`, `hud_logical`; `MapTouch::feed(ev, k, off)` subtracts the inset), so it lines up under notches. A one-finger drag pans, two fingers pinch-zoom and pan, a tap picks a pin (same click-vs-drag rule as the mouse). `chrome::map_close` / `paint_map_close` is a top-left "Close" button; a Down inside it makes `MapPage::input` do what Esc/M do (`open = false`). Test: `map_input.rs` `a_touch_on_the_close_button_closes_the_open_map_and_a_drag_pans_it`.
+## labs
 
-Menu touch (`Menus::pointer_down/move/up/wheel`): a tap on a `Kind::TextField` does what Accept does (starts editing, so `Shell::wants_keyboard` raises the soft keyboard). A press inside a `Kind::Scroll` (not on a slider) starts a `ScrollDrag`: past 8 px of vertical movement it scrolls the list (`scroll_y = from - dy`, `dirty_layout`) and cancels the button press; `DeviceEvent::Wheel` scrolls the first scroll list by 60 px a notch. `slider_row`'s slider is 36 px tall (the track is still drawn centred) for a fatter touch target. `SettingsModel::touch` (set in `Shell::open_pause` from `touch.active`) hides the keyboard-only "Key bindings" entry. Photo mode with touch controls active shows `chrome::photo_exit` (top-left) and `photo_shoot` (bottom-right) buttons in safe-area space, hit-tested in `Shell::photo_input` (the keyboard legend is hidden then). The NPC portrait is placed with `portrait_rect(safe)` plus the safe-area inset like the box. Tests: `game/tests/pages.rs` `tapping_a_text_field_starts_editing_it`, `dragging_a_settings_list_scrolls_it_without_pressing_what_was_under_the_finger`, `key_bindings_entry_is_hidden_on_touch`; `chrome.rs` `photo_buttons_sit_inside_the_safe_area_and_apart`.
-
-Dev page (Settings > Dev, always offered like Godot: `Shell::offer_dev` sets `model.dev` when the pause menu or a run screen opens): Add £`DEV_MONEY_GRANT` (`Effect::DevMoney` -> `Game::dev_add_money`; `Persist` saves the balance like any change), Level up (`Effect::DevLevelUp` -> `Game::dev_level_up`, just enough XP for the next level), Weather (`Effect::DevWeather` -> `Game::dev_force_weather` sets `systems.forced_weather` until the next stage sets its own; "" = Auto) and Dev mode (saved as the `dev_mode` device setting; turning it on adds every catalogue car to the collection, kept when turned off). With Dev mode on, **F** during a stage puts the car on the finish (`Game::dev_finish_stage`), which clears it. `SettingsModel::dev_status` shows what the last action did under the heading. Tests: `pages.rs` `the_dev_buttons_return_their_effects_and_weather_steps_through_the_pool`, `run_level.rs`.
-- UI colour convention: money is always yellow (`theme::MONEY` / `Role::Money`) and the player's level always light blue (`theme::LEVEL` / `Role::Level`); set `Entry.role` / `header_roles` on pages. Corner boxes: `chrome::paint_money` draws money and level as two boxes.
+`crates/bake` is also a library (`ground`: `Ground::build`, `ground_near`, `junctions`,
+`patch_heights`). `crates/labs` (`ground.rs`: `LabGround`, `polygon_distance`) compiles it
+to WASM via `tools/build_labs.sh` for `tools/level_editor_lab.html`
+([level-editor.md](level-editor.md)).

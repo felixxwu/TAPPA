@@ -8,7 +8,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/render/shaders/car_lamps.wgsl`
 
-- `Flare`: The car's lamps: additive camera-facing flares (car_lamp.gdshader). The light they cast is headlight.wgsl.
+- `Flare`: The car's lamps: additive camera-facing flares. The light they cast is headlight.wgsl.
 - `look`: core radius, halo, streak, depth bias in metres
 - `(top level)`: pos: car-space centre and quad size; color: light colour and the way the lamp shines along the car's z (-1 head, +1 tail); level.x: brightness 0..1.
 
@@ -22,7 +22,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `(top level)`: Numbers laid out by params.rs: P[0] frame and snow, P[1] cover fade, P[3].w clock, P[6] world light, P[7] and P[8] fog.
 - `bayer4`: Screen-door fade: the near and far tufts share one dither, so where one drops a pixel the other draws it.
-- `SKY_AMBIENT`: Godot's tuft shader is lit but the level has no lights, so only the sky's ambient (the overcast panorama's mean colour) reaches it.
+- `SKY_AMBIENT`: The level has no light sources, so only the sky's ambient (the overcast panorama's mean colour) lights the tufts.
 - `SNOW_FROST`: What tufts fade toward in the snow biome, so they read as frosted rather than green on white.
 - `hash33`: A sin-free hash (Dave Hoskins' hash33): three random values per cell, cheap on phone GPUs.
 - `cells`: Leafy bushes' clumps: the nearest of one random point per cell (distance, its brightness, how high on it we are). Points stay in their cell's middle half, so the 8 cells around `q` always hold the nearest one.
@@ -42,7 +42,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/render/shaders/headlight.wgsl`
 
-- `Headlights`: The car's two headlights (headlight_cone.gdshaderinc). Add the result to a surface's light, never to its finished colour.
+- `Headlights`: The car's two headlights. Add the result to a surface's light, never to its finished colour.
 - `apex`: xyz midpoint between the lamps, w strength (0 is off)
 - `dir`: xyz aim, w range
 - `right`: xyz car right, w distance between the lamps
@@ -60,15 +60,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/render/shaders/props.wgsl`
 
 - `SKY_AMBIENT`: The same leaf clumps and sky light as leafy bushes in cover.wgsl.
-- `fs`: Fences and hedges use level_prop.gdshader with vertex_color_is_srgb on, so Godot decodes their vertex colour; nothing else does.
+- `fs`: Props of kind 0 and 1 (fences and hedges), except hedges marked by `extra.x > 0`, have their vertex colour decoded from sRGB; nothing else does.
 - `fs`: Sampled outside the branches: browsers reject textureSample behind a per-pixel condition.
-- `fs`: The crowd's (and the for-sale cars') ps1_models_lit.gdshader with its uniform defaults (used as they are, like everything else in the gamma-space pipeline).
+- `fs`: The crowd and the for-sale cars use the car shading's defaults as they are, like everything else in the gamma-space pipeline.
 - `fs`: Added onto what is behind it; the vertex colour is how much light it adds.
 - `fs_beam`: The racing line: its own colour, see-through.
 
 ## `crates/render/shaders/ps1_models_lit.wgsl`
 
-- `Frame`: The car's body and wheel pieces: ps1_models_lit.gdshader and ps1_wheel_tire.gdshader in one, told apart by `part.flags.x`.
+- `Frame`: The car's body and wheel pieces in one shader, told apart by `part.flags.x`.
 - `light_dir`: xyz towards the sun, w light_amount
 - `flags`: x 1 for a wheel, y opacity
 - `local`: the wheel's hub, steering and spin; identity for the body
@@ -79,17 +79,17 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `a`: xy virtual resolution, z grade amount, w saturation
 - `b`: x contrast, y vignette strength, z vignette radius
-- `DITHER`: Columns of the PS1's 4x4 ordered dither matrix, as authored in ps1_post_process.gdshader.
+- `DITHER`: Columns of the PS1's 4x4 ordered dither matrix.
 
 ## `crates/render/shaders/sky.wgsl`
 
 - `fog`: The fog colour, and how far it covers the sky.
-- `vs`: Godot's panorama sky: longitude from atan(x, -z), latitude from the angle to straight up.
+- `vs`: A panorama sky: longitude from atan(x, -z), latitude from the angle to straight up.
 
 ## `crates/render/shaders/terrain.wgsl`
 
 - `(top level)`: Numbers laid out by params.rs: P[0] frame and snow, P[1] cover fade, P[3].w clock, P[6] world light, P[7] and P[8] fog.
-- `finish`: Godot's 3D viewport shows its numbers as they are, with no sRGB decode or encode, so the ground is shaded in display space too.
+- `finish`: The whole pipeline works in display (gamma) space with no sRGB decode or encode, so the ground is shaded in display space too.
 - `terrain_at`: Where the chunk slots sit in the texture: gl.rs `TERRAIN_TEX_W` texels per row.
 - `terrain_at`: A chunk's vertices sit in its slot of the level's buffer: three vec4 each (position and snow, colour, lift and tarmac weight).
 - `ao_at`: The ground AO map (level/src/ao.rs, same texel grid as the road frame) blended between the four texels round u, edges clamped.
@@ -140,17 +140,17 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `CarPart`: One draw: every triangle of the car that shares a texture, colour and kind, already posed in car space. A wheel part keeps its pre-pose normal's y in `Vertex::color[3]`, which is how the shader finds the flat caps.
 - `wheel_index`: Which `CarSource::wheels` entry a wheel part belongs to; its vertices sit around that wheel's hub.
 - `WheelMount`: Where one wheel's hub rests in car space and how big its tyre is.
-- `WheelSpec`: The car spec's wheel numbers (`scripts/car.gd` `_relocate_wheels`): each wheel goes to (+-track/2, scene hub y + drop, +-wheelbase/2). `drop_*` is how far the hub rests below the scene's mount (spring travel less the static sag), per axle.
-- `from_scene`: Builds the car for the body node `body` (e.g. `TheBeastBody`) and the four wheels sized and placed by `spec` with `wheel_texture` (the catalogue's) on their faces; `load` fetches a texture by its `res://`-less path.
+- `WheelSpec`: The car spec's wheel numbers: each wheel goes to (+-track/2, scene hub y + drop, +-wheelbase/2). `drop_*` is how far the hub rests below the scene's mount (spring travel less the static sag), per axle.
+- `from_scene`: Builds the car for the body node `body` (e.g. `TheBeastBody`) and the four wheels sized and placed by `spec` with `wheel_texture` (the catalogue's) on their faces; `load` fetches a texture by its path under the asset root.
 - `base_rgba`: Level-0 RGBA8 pixels of a texture (the file may hold RGB8 and a mip chain).
 - `stock_model`: A car as one textured triangle list in car space (normals in `extra`) plus the atlas its uvs address: every distinct body texture stacked, then a row holding the wheel texture and a white cell. Tyre sides take the part colour from the white cell; hub caps take the wheel texture, as `ps1_models_lit.wgsl` does.
 - `tyre_size`: A cylinder mesh's radius and height (its axis is y), so a tyre can be rescaled to the spec's.
-- `Light`: The fake car lighting (colours as authored, sRGB); `Default` is GameConfig's.
+- `Light`: The fake car lighting (colours as authored, sRGB); `Default` is `Config::defaults()`'s.
 - `from_config`: `car_light_amount`, `sun_direction`, `sun_color`, `sky_color` and `ground_color` of a `config::Config`.
-- `LampLook`: How the lamp flares look and what colour they are (`GameConfig.lamp_*`).
+- `LampLook`: How the lamp flares look and what colour they are (the `lamp_*` config keys).
 - `Lamps`: The lamps for this frame: where each sits in car space and how brightly it glows (0 is off).
 - `instances`: One instance per glowing lamp: (x, y, z, size), (colour, facing along car z), (level, 0, 0, 0).
-- `Cone`: The fake headlight cone as the shaders read it (`HeadlightCone.params`), all in world space.
+- `Cone`: The fake headlight cone as the shaders read it, all in world space.
 - `new`: `None` when `amount` is 0 (lights off). `pose` is the car's pose, `car_width` its body width in metres.
 - `SHADOW_CELLS`: Cells across and along the shadow, small enough that the ground between two points stays under the lift.
 - `Shadow`: The soft shadow, a grid draped over the ground: `x_axis` and `z_axis` are level and span all of it (footprint plus the blur on each side), `heights` is the ground at each grid point, row by row.
@@ -185,7 +185,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/render/src/cull.rs`
 
-- `Instance`: One drawn thing: a 3x4 row-major transform (as Godot's 12 floats) plus per-instance data. `mesh_id`: low 24 bits are the batch of the finest level of detail, high 8 bits the number of coarser batches that follow it; with `lod_range > 0` the instance steps to the next batch every `lod_range` metres. `draw_distance <= 0` means unused.
+- `Instance`: One drawn thing: a 3x4 row-major transform (12 floats) plus per-instance data. `mesh_id`: low 24 bits are the batch of the finest level of detail, high 8 bits the number of coarser batches that follow it; with `lod_range > 0` the instance steps to the next batch every `lod_range` metres. `draw_distance <= 0` means unused.
 - `Camera`: `planes` point inward (keep when `dot(n, c) + w >= -radius`).
 - `info`: x: visible-list capacity per batch, y: batch count.
 - `px_per_m`: Pixels a one-metre object covers at one metre, in a 720 px tall frame.
@@ -206,10 +206,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `spawn`: `kind` is "rain", "snow" or "sand"; `wind_deg` turns 0 toward +X and 90 toward +Z; `speed` 0 means the kind's own.
 - `weather_id`: The condition `weather` was built for.
 - `blob`: A lumpy icosahedron, one triangle per face, built from a fixed seed so every run has the same shape.
-- `set_rain`: Streaks of rain around the camera; 0 turns it off.
-- `cut_marks`: The car was moved: the next marks must not join the old ones.
 - `update`: Advances every effect for a car that only reports wheel motion.
-- `tick`: Advances every effect by `dt` seconds: one engine tick, in the order the Godot nodes run.
+- `tick`: Advances every effect by `dt` seconds: one engine tick, emitters in a fixed order (dust, marks, debris, smoke, flames) so their random draws repeat.
 - `build`: Rebuilds the two vertex lists for a camera at `eye`.
 - `build_weather`: Lit like a dust puff seen side-on, so drops outside the headlights darken with the scene.
 - `wheel_layout`: Where the car's wheels rest in car space: one centre, radius and width per wheel mount.
@@ -218,28 +216,27 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/render/src/emitters.rs`
 
-- `(module)`: The driving effects' logic with no GPU: when dust, tyre marks, wheel debris, engine smoke and exhaust flames are born and how they age. Each emitter is a port of the Godot node of the same job (`dust_puffs.gd`, `tire_marks.gd`, `wheel_particles.gd`, `engine_smoke.gd`, `exhaust_flames.gd`), draws the same random numbers in the same order, and is compared with it in `crates/parity/tests/effects.rs`. GDScript floats are f64 and the packed arrays are f32, so counters that decide when something is born keep that split.
+- `(module)`: The driving effects' logic with no GPU: when dust, tyre marks, wheel debris, engine smoke and exhaust flames are born and how they age. Each emitter draws from its own seeded stream (see features/determinism.md). Counters that decide when something is born are f64 and particle state is f32.
 - `Params`: Every tunable the emitters read, copied out of `Config` once.
-- `lit`: `GameConfig.weather_lit`: the weather's sun dimming applied to an authored colour.
+- `lit`: The weather's sun dimming applied to an authored colour.
 - `WheelIn`: What one wheel is doing this tick, as the drivetrain reports it.
 - `pos`: The hub, in world space.
-- `vel`: The car's velocity at the contact patch (`Drivetrain.velocity_at`).
-- `forward`: The direction the tread rolls (`Drivetrain.wheel_forward`).
+- `vel`: The car's velocity at the contact patch.
+- `forward`: The direction the tread rolls.
 - `CarIn`: The car as the engine effects see it.
 - `Ring`: A fixed ring of particles: when it is full the oldest one is overwritten.
 - `emit`: Writes into the next slot and returns its index.
-- `puff_size`: Puff radius at life fraction `t`: billows quickly, then hangs (`DustPuffs.size_at`).
-- `buffer`: The MultiMesh instance Godot would hold: basis rows times size, origin, colour, age.
-- `Dust`: Tyre dust (`DustPuffs`): a puff every `dust_puff_spacing_m` of tread over the road.
+- `puff_size`: Puff radius at life fraction `t`: billows quickly, then hangs.
+- `Dust`: Tyre dust: a puff every `dust_puff_spacing_m` of tread over the road.
 - `Ribbon`: One wheel's ribbon: points along the ground, each bridged to the one before unless the ribbon was broken.
-- `lay`: Lays a point at the wheel unless it has not moved `step` since the last one (`TireMarks._timed_physics_process`).
-- `Marks`: Tyre marks (`TireMarks`): one ribbon per wheel.
+- `lay`: Lays a point at the wheel unless it has not moved `step` since the last one.
+- `Marks`: Tyre marks: one ribbon per wheel.
 - `tick`: Returns the points laid this tick, with their wheel.
-- `WheelDebris`: Off-road debris (`WheelParticles`): grass blades thrown by a driven wheel that has lost longitudinal grip.
-- `EngineSmoke`: Engine smoke (`EngineSmoke`): puffs from the bonnet for every cylinder the engine cuts when it misfires.
+- `WheelDebris`: Off-road debris: grass blades thrown by a driven wheel that has lost longitudinal grip.
+- `EngineSmoke`: Engine smoke: puffs from the bonnet for every cylinder the engine cuts when it misfires.
 - `tick`: `local` is the exhaust-side point on the car where the smoke leaves.
-- `flame_frame`: One frame of the flame texture (`ExhaustFlames._draw_frame`), `size` x `size` RGBA bytes, top row first.
-- `Flames`: The flame at the tail pipes (`ExhaustFlames`): lit for a moment after each rev-limiter cut, and while nitrous flows.
+- `flame_frame`: One frame of the flame texture, `size` x `size` RGBA bytes, top row first.
+- `Flames`: The flame at the tail pipes: lit for a moment after each rev-limiter cut, and while nitrous flows.
 
 ## `crates/render/src/frame.rs`
 
@@ -257,7 +254,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_sky`: Draws the panorama behind the level; call again to swap it (weather).
 - `set_night_sky`: A second panorama that `set_sky_look` can swap in.
 - `set_sky_look`: Which panorama the weather wants, and the fog colour and cover laid over it.
-- `set_props`: Adds the hand-built props (fences, hedges, log piles, beacons) to every frame.
+- `set_props`: Adds the hand-built props (fences, hedges, log piles) to every frame.
 - `set_crowd`: Poses the spectators drawn from `PropsSource::crowd`; see `Props::set_crowd`.
 - `set_stock_hidden`: Hides the for-sale cars of `PropsSource::stock` marked in `hidden`.
 - `set_arrow`: Places the sat-nav arrow drawn from `PropsSource::arrow`, or hides it.
@@ -329,8 +326,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/render/src/post.rs`
 
-- `Grade`: The colour grade; `Default` is GameConfig's authored look, which the app overwrites from `Config`.
-- `logical_size`: Godot's `DisplayStretch.logical_size`: the frame is `design_height` tall and as wide as the window's aspect allows once its width is divided by `stretch`.
+- `Grade`: The colour grade; `Default` is a hard-coded copy of the authored look, which the app overwrites from `Config`.
+- `logical_size`: The frame is `design_height` tall and as wide as the window's aspect allows once its width is divided by `stretch`.
 - `Post`: The scene is drawn into `view()`; `run` grades and dithers it onto the final colour texture.
 - `resize`: Gives the scene a new size, keeping the pipeline and grade.
 
@@ -359,9 +356,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/render/src/props.rs`
 
-- `BEACON_DRAW_M`: Where the 1.5 m width drops under a pixel (565 × 1.5).
 - `BEAM_RADIUS`: The sat nav's column of light over the destination.
-- `Beacons`: Every beacon of one colour: an obelisk spinning and bobbing over each spot.
 - `crowd`: One mesh per spectator model, feet at y 0; posed each frame by `Props::set_crowd`.
 - `arrow`: The sat-nav arrow's mesh (one draw, one instance, posed by `Props::set_arrow`); empty for none.
 - `stock`: For-sale cars in world space, one merged draw each; `Props::set_stock_hidden` drops the ones sold.
@@ -379,7 +374,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `lods`: Each lower level's error and vertex range in `vertices`, and the range to draw this frame.
 - `new`: 24 sides near, 8 once their 1.5 m × (1 − cos(π/8)) = 11 cm error is under a pixel.
 - `set_params`: Takes the world light, fog and clock from the shared params table (see `params.rs`).
-- `upload`: Writes this frame's camera and fog, poses the beacons and picks the meshes in range and view.
+- `upload`: Writes this frame's camera and fog and picks the meshes in range and view.
 - `upload`: The nearest point of what the draw holds; a crowd model's one draw follows its nearest person.
 - `upload`: A far level can be empty, and an empty draw still costs a draw call.
 - `set_crowd`: Poses the crowd: `rows[model]` holds one 12-float affine row set per person of that model.
@@ -390,8 +385,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_racing_line`: Lays the racing line's chevrons, in one draw; empty hides them.
 - `draw`: See-through, so after everything solid here, and leaving no depth.
 - `stats`: A row per kind of prop, from what the last `upload` chose to draw.
-- `draw_count`: Draws that would be issued for the last `upload`: the cost the renderer reports.
-- `beacon_spot`: The beacon point's height over the ground: the obelisk's tip hovers `BEACON_HOVER` above it.
 
 ## `crates/render/src/sky.rs`
 

@@ -1,18 +1,19 @@
 # Level ambient occlusion
 
-Cheap fake AO for the level view only (the renderer is unshaded, so it is all baked or faked). Strengths and reaches are `GameConfig.level_ao_*`.
+Cheap fake AO for the level: the world is lit by a flat sky colour plus lamps, so contact shadows are all baked or faked. Strengths and reaches are constants in code (named below); the `level_ao_*` keys in `config/game.toml` are not read by anything.
 
-**Source:** `scripts/level_ao.gd` (`LevelAO`), `scripts/level_view.gd` (`load_level`), `shaders/level_ground.gdshader` (`ao_map`), `shaders/level_tree.gdshader`, `shaders/log_pile.gdshader`, `scripts/ground_cover.gd` (`make_material`, `bush_ids`, `bush_shade`), `scripts/level_streamer.gd` (`_pack_vertex`), `scripts/level_buildings.gd` (`_building`, `boxes`), `scripts/crowd.gd` (`_with_base_shade`)
+**Source:** `crates/level/src/ao.rs` (`Ao`, `Footprint`), `crates/app/src/viewer.rs` (`ground_ao`, `building_mesh_on`, the spectator loader), `crates/render/shaders/terrain.wgsl` (`ao_at`, `tree_ao`), `crates/terrain/src/cover.rs` (`bush_shade`), `crates/terrain/src/lib.rs` (`pack_vertex`), `crates/render/src/params.rs` (`table`), `crates/render/shaders/tree.wgsl`, `cover.wgsl`, `props.wgsl`.
 
-**Tests:** `tests/headless/test_level_ao.gd`
+**Tests:** `#[cfg(test)]` in `crates/level/src/ao.rs` (`a_box_darkens_inside_and_fades_to_clear`, the tree stamp) and `crates/terrain/src/cover.rs` (`bush_shade_darkens_only_under_bush_cover`).
 
 ## Layer 1: ground
 
-- `LevelAO` is an L8 map on the road frame's texel grid (`LevelBake.FRAME_CELL`, `frame_n`). `load_level` builds it every load (not in the bake, so editing buildings or log piles never rebakes) and `apply_to` hands it to the ground shader, which multiplies the surface colour by it before the headlight term.
-- Trees live in a second RG8 map (`tree_ao_map`, nearest-filtered): one tree per texel (the wider wins), R = its offset from the texel centre in 4 bits per axis, G = patch radius (fraction of a texel, from tree width x `level_ao_tree_radius_scale`, capped at one texel). The ground shader reads the 3x3 texels round each pixel, rebuilds each tree's exact xz and darkens with a radial falloff, darkest at the trunk (`stamp_trees`, `tree_at`). Buildings and log piles: `stamp_box` (a rotated box that fades out over a reach). Overlaps keep the darker value.
-- Bushes are too dense to stamp: `LevelStreamer._pack_vertex` multiplies the vertex colour by `GroundCover.bush_shade` under bush cover.
+- `Ao` is a map on the road frame's texel grid (the bake's `size` and `frame_n`). `viewer::ground_ao` builds it every load (not in the bake, so editing buildings or log piles never rebakes) and uploads it as the RGBA `ground ao` texture: R is the box darkening, G and B the trees. `terrain.wgsl` multiplies the surface colour by `tree_ao` and `ao_at` before lighting.
+- Trees: one tree per texel (the wider wins), G = its offset from the texel centre in 4 bits per axis, B = patch radius (fraction of a texel, from tree width × `TREE_RADIUS_SCALE`, capped at one texel). `tree_ao` reads the 3×3 texels round each pixel, rebuilds each tree's exact xz and darkens with a radial falloff, darkest at the trunk (`TREE_AO_STRENGTH` in the shader). Written by `Ao::stamp_trees`.
+- Buildings, farm buildings, shops and log piles: `Ao::stamp_box`, a rotated box that fades out over a reach (`BUILDING_REACH_M`/`BUILDING_STRENGTH`, `LOG_REACH_M`/`LOG_STRENGTH`). Shops use `Footprint::shop` (their building box); plots are skipped. Overlaps keep the darker value.
+- Bushes are too dense to stamp: `pack_vertex` in `crates/terrain/src/lib.rs` multiplies the terrain vertex colour by `cover::bush_shade` under bush cover (strength `Tuning::ao_bush_ground`), faded out by snow.
 
 ## Layer 2: objects
 
-- Trees (`level_tree.gdshader`) and bushes (`GroundCover.make_material`'s inline shader) darken toward their base by model height; log piles do the same in `log_pile.gdshader` (uniforms set in `LogPile.build`).
-- Buildings have the darkening baked into their vertex colours in `LevelBuildings._building`, so it costs nothing at runtime. Shops are baked the same way (`LevelBuildings._shop`, the same `_convert`), and their building box stamps the ground like a building (`LevelView.shop_box`, appended to `boxes`). Rally start lines are baked the same way (`LevelBuildings._start_line`, the same `_convert`). Spectators get the same once at load in `Crowd._with_base_shade` (`level_meshes`); they move, so they cast no ground AO.
+- Trees (`tree.wgsl`) and bushes (`cover.wgsl`) darken toward their base by model height; the amount and height are rows 4 and 2 of `params::table`. Log piles do the same in `props.wgsl` (`props::LOG_BASE_DARK`, `LOG_BASE_HEIGHT_M`, passed as the log surface's `mode`).
+- Buildings, shops and start lines get the darkening in their vertex colours when their mesh is built (`viewer::building_mesh_on`, `BUILDING_BASE_DARK` over `BUILDING_BASE_HEIGHT_M` above the ground), so it costs nothing at draw time. Spectators get the same once at load (the spectator mesh loader in `viewer.rs`); they move, so they cast no ground AO.

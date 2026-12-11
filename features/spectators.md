@@ -4,213 +4,153 @@ Crowds of low-poly people standing trackside that react to the car: they shuffle
 with simple steering preferences while upright, and are knocked flying when the
 car hits them. The level authors where each group stands (see "Level spectator groups").
 
-**Source:** `scripts/level_spectators.gd` (`LevelSpectators`), `scripts/spectator_group.gd` (`SpectatorGroup`);
-where crowds stand at load is pinned by the scene counts check (`benchmark/scene_counts.gd`, [benchmark.md](benchmark.md)).
+**Source:** `crates/game/src/crowd.rs` (`Group`, the steering forces, `combine`, `knock_launch`),
+`crates/game/src/spectators.rs` (`Spectators`: which groups are alive, placement, ragdolls),
+`crates/physics/src/ragdoll.rs` (`Ragdolls`, `RagdollSpec`), `crates/game/src/tick.rs`
+(`step_spectators`), `crates/app/src/viewer.rs` (`crowd_rows`, `spectator_meshes`),
+`crates/render/src/props.rs` (`set_crowd`, the crowd draws), `crates/models/src/spectators.rs` (the figures).
 
-Placement/steering share the low-level scatter helpers: `ScatterMath`
-(`scripts/scatter_math.gd`, seeded `hash01` + road-cell tests) and `SpatialGrid`
-(`scripts/spatial_grid.gd`, point/index binning + 3x3 proximity). `build_point_grid`
-is a thin wrapper over `SpatialGrid.of_points`.
-
-**Tests:** `tests/headless/test_level_spectators.gd`, `tests/headless/test_spectator_steering.gd`, `tests/headless/test_spectator_damage.gd`, `tests/headless/test_smoke.gd`
-
-## Files
-
-| File | Role |
-|------|------|
-| `scripts/crowd.gd` | `Crowd` — the ONE place that owns the shared figure mesh (`mesh()`) and the ground foot-offset (`foot_offset()`). Every crowd goes through it (like `Foliage` for trees/bushes); `SpectatorGroup` pulls the mesh + foot offset through it too, so no crowd can drift from the others. |
-| `scripts/crowd_pool.gd` | `CrowdPool` — Hafren level only: ONE MultiMesh + instance per character model, shared by every `SpectatorGroup` (passed as `params["pool"]`). Groups lease slots (`acquire`) in `setup` and return them (`release`, hidden at zero scale, reusable) when they leave the tree; the pool grows by doubling and rewrites kept transforms. Pooled MMIs sit at world origin with no per-crowd visibility range. Without a pool (the dev stage) a group still owns its own MultiMesh. |
-| `scripts/spectator_group.gd` | `SpectatorGroup` (Node3D) — owns one LIVE crowd: steering, its own dynamic MultiMesh (rewritten each frame), LOD, knockdown→ragdoll, despawn. Pure steering forces are static (unit-tested). Shares the figure via `Crowd.mesh()`/`Crowd.foot_offset()`. |
-| `scripts/level_spectators.gd` | `LevelSpectators` spawns the level's saved spectator groups while the car is near. |
-| `scripts/game_config.gd` | `spectator_params()`. |
-| `blender/spectator/spectator.glb` | The low-poly figure: 150 triangles, no armature (hence single-capsule ragdolls). Quadric-decimated for cheap crowds; one mesh used at all distances. |
+**Tests:** `crates/game/src/crowd.rs` (`#[cfg(test)]`: each force's direction and cutoff,
+`combine`'s priorities, the speed clamp, knocking, the static-field cache, the launch
+scaling), `crates/game/tests/world_systems.rs` (`mod spectators`: spawn/despawn
+hysteresis, seeded placement off the road, edge homes, model assignment),
+`crates/physics/src/ragdoll.rs`, `crates/game/tests/stunts.rs` (spectator stunt pay).
 
 ## How it works
 
-### Representation — "ghost crowd + impulse ragdolls"
+### Representation: "ghost crowd + capsule ragdolls"
 
-While **upright**, a group is NOT a set of physics bodies — just parallel agent
-arrays (`_pos`, `_vel`, `_home`, `_yaw`, `_upright`) plus one `MultiMesh` for
-rendering. So 50+ spectators cost almost nothing and never touch the vehicle
-solver: no `MAX_CONTACTS_REPORTED` pressure, and they are **not** in
-`DamageModel.OBSTACLE_GROUP` (they never block or bog the car — people aren't trees).
-Hitting one is not free, though: knocking a member over applies a small speed-scaled
-**soft drag** to the car (`car.apply_soft_drag(spectator_drag_strength)`, a bit more
-than a bush — see [damage.md](damage.md) → "Soft contacts"). The resulting
-deceleration feeds the unified damage rule for a light HP chip; grouping is natural (a
-slowing car sheds ~0 more per member), so mowing a dense line doesn't wildly over-count.
+While **upright**, a group is NOT a set of physics bodies, just parallel arrays in
+`crowd::Group` (`pos`, `vel`, `home`, `upright`, `yaw`). So 50+ spectators cost almost
+nothing and never touch the vehicle solver; they never block or bog the car (people
+aren't trees). Hitting one is not free, though: `Game::step_spectators` applies
+`physics::bushes::soft_drag(spectator_drag_strength)` to the car once per member knocked
+that tick (a bit more than a bush, see [damage.md](damage.md) → "Soft contacts"). The
+resulting deceleration feeds the damage rule for a light HP chip; a slowing car sheds
+little more per member, so mowing a dense line doesn't wildly over-count.
 
-When the car reaches a member (within `spectator_knock_radius_m`) that member
-flips to a **ragdoll**: a single `RigidBody3D` capsule (the model has no skeleton,
-so one body — not `PhysicalBone3D`) launched along the car's `linear_velocity`.
-The **whole impulse scales with car speed**: the launch speed is `speed ×
-spectator_knock_speed_factor` (clamped), the upward kick is a *fraction* of that
-launch (`spectator_knock_lift_ratio`, a fixed angle rather than a constant m/s), and
-the tumble spin tapers to zero as the car slows — so a slow nudge topples a spectator
-gently instead of flinging them skyward. Ragdolls collide with the
-terrain/trees (all on physics layer 1) but carry an explicit
-`add_collision_exception_with(car)`, so a crowd can never bog the car down. Once
-the car is `spectator_despawn_behind_m` behind a ragdoll, it is **retired** — see the
-pool below.
-
-#### Ragdoll bodies are pre-built and recycled, never built on the knock frame
-
-Constructing a ragdoll (a `RigidBody3D` + `CollisionShape3D` + `CapsuleShape3D` + a
-`MeshInstance3D`, all three registered with the servers) is work that used to land on
-the exact frame the car ploughs into a crowd — and a fast pass knocks *several* members
-on the same tick. `setup()` now pre-builds `spectator_ragdoll_pool_size` bodies per group
-while the loading screen is up (`SpectatorGroup._build_ragdoll`), parked **inert**:
-`freeze = true`, `collision_layer`/`collision_mask` 0, hidden, no residual velocity
-(`_park_ragdoll`). A knock takes one from the pool and brings it live
-(`_acquire_ragdoll` — configured layers, unfrozen, visible, pose reset to standing so a
-recycled body can't start mid-tumble); a retired ragdoll goes back into the pool
-(`_release_ragdoll`) instead of being freed, so mowing through several crowds over a
-whole stage pays the build cost once.
-
-The pool bounds only the **prebuilt** set, never how many spectators can be knocked
-over: a knock that finds the pool empty still builds a body on the spot, and a release
-with the pool already full still frees it (which is what keeps bodies from accumulating,
-exactly as the old `queue_free()` did). `ragdolls_built()` / `pooled_ragdoll_count()`
-are the test readouts.
-
-The other first-hit cost, the shader program for the ragdoll's **single**-instance draw
-of the crowd mesh (a different `gl_compatibility` program than the upright crowd's
-MultiMesh, so `_prewarm_corridor`'s flythrough never compiles it), is primed by
-`SpectatorGroup.warm_up` / `clear_warm_up` via `level_view.gd`'s warm-up contract walk (`_warm_up`) — see
-[rendering.md](rendering.md) → *Shader pre-warm*.
+When the car comes within `spectator_knock_radius_m` of a member (`Group::step`), that
+member flips to a **ragdoll**: one dynamic capsule (the model has no skeleton), spawned by
+`Ragdolls::spawn` with the velocity from `crowd::knock_launch`. The **whole impulse scales
+with car speed**: launch speed is `speed × spectator_knock_speed_factor` (clamped between
+`spectator_knock_speed_min` and `_max`), the upward kick is a fraction of that
+(`spectator_knock_lift_ratio`, a fixed angle), and the tumble spin
+(`spectator_knock_spin`) tapers to zero as the car slows, so a slow nudge topples a
+spectator gently. Ragdolls are on their own layer (`1 << 4`, `RagdollSpec::new`) and collide only with layer 1
+(terrain and trees); `GameWorld::ragdolls_ignore(car)` keeps them from ever touching the
+car. Once the car is `spectator_despawn_behind_m` past a ragdoll, it is removed
+(`age_ragdolls`). The capsule's size comes from the figure meshes' bounds (`Models::from_aabbs`).
 
 ### Steering (boids on the XZ plane)
 
-`SpectatorGroup._physics_process` batch-steers every upright member, clamped to
-`spectator_max_speed_mps`. Each preference is a pure static force:
+`Group::step` steers every upright member, clamped to `spectator_max_speed_mps` and
+eased by `spectator_accel_mps2`. Each preference is a pure function:
 
 | Force | Preference | Notes |
 |-------|-----------|-------|
-| `flee_force` | move away from the car within `flee_radius_m` | squared near-field falloff = the "light push": the crowd parts/jostles hard as the car arrives |
-| `road_force` | avoid the carriageway | 8-direction probe of the rasterised `road_cells`, each direction stepped out to `probe` and **distance-graded** (nearer road → stronger push, fading to zero at `probe`). The grading is what stops verge spectators jiggling on the spot: a bang-bang push (full within `probe`, zero just past it) has a hard switching surface that the anchor pull drags a member across and the road shoves back — a permanent chatter. The smooth gradient meets the anchor pull at a single static resting point instead |
-| `obstacle_force` | avoid trees | probes a grid of tree points (`SpatialGrid.of_points`) |
-| `separation_force` | keep ~`separation_m` apart | within-group only; a per-tick spatial grid (`build_separation_grid`, cell = radius) bounds it to a 3×3 neighbour scan (~O(n)), not every pair. Passing no grid falls back to the full O(n²) scan for the pure unit tests; both paths compute the identical force |
-| `anchor_force` | drift home when idle | dead-zone'd so settled agents don't jitter |
+| `flee_force` | move away from the car within `spectator_flee_radius_m` | squared near-field falloff: the crowd parts hard as the car arrives |
+| `road_force` | avoid the carriageway | 8-direction probe of the rasterised road cells, each stepped out to `road_probe_m` and **distance-graded** (nearer road, stronger push, fading to zero at the probe). The grading stops verge spectators jiggling: a full-or-nothing push meets the anchor pull at a hard switching line that a member chatters across; the gradient meets it at one resting point |
+| `obstacle_force` | avoid trees and building walls | probes a grid of obstacle points (`point_grid`) |
+| `separation_force` | keep ~`spectator_separation_m` apart | within the group only; a per-step grid (`build_separation_grid`, cell = radius) bounds it to a 3×3 neighbour scan |
+| `anchor_force` | walk home when idle | dead-zoned so settled members don't jitter |
 
-**Prioritised arbitration (`combine`), not a flat weighted sum.** The two *urgent
-local* forces — `flee_force` and `separation_force` — are **blended** at the top
-tier; then static obstacle (road + tree) avoidance gets whatever budget is left
-under `max_speed`, and the anchor pull comes last (`_add_priority`). So the crowd
-commits to escaping the car **before** dodging static obstacles, while still keeping
-its spacing as it flees.
+**Prioritised arbitration (`combine`), not a flat weighted sum.** Flee and separation
+are **blended** at the top tier; road + tree avoidance gets whatever budget is left under
+the max speed, and the anchor pull comes last (`add_priority`). So the crowd commits to
+escaping the car before dodging static obstacles, while keeping its spacing as it flees.
 
-Blending flee *with* separation (rather than gating separation behind a saturated
-flee) is deliberate: if flee alone claimed the whole budget, a fleeing crowd would
-pile onto the same escape point with **no** spacing force, collapse to
-near-coincident positions, and never push apart again (coincident/symmetric
-separation cancels) — the crowd would go **completely stuck in a clump**. Blended,
-the crowd fans out sideways as it flees. Flee's larger weight (`w_flee > w_separation`)
-keeps escaping the car the dominant direction, and the accel-limited integration
-(`move_toward`) filters tick-to-tick wobble, so a tight clump doesn't jitter. With no
-car nearby, flee is zero and the lower tiers get the full budget (so they still space
-out and avoid the road when idle).
+Blending separation *with* flee is deliberate: if flee alone claimed the whole budget, a
+fleeing crowd would pile onto the same escape point with no spacing force, collapse to
+near-coincident positions and never push apart again (symmetric separation cancels).
+Blended, the crowd fans out sideways as it flees. `spectator_w_flee > spectator_w_separation`
+keeps escaping the dominant direction.
 
-**Static-field cache (perf):** the road and the trees **do not move**, so the combined
-weighted `road_force + obstacle_force` push is a *static field* sampled at the member's
-position — re-deriving it every steered tick (8 dirs × 10 steps of `ScatterMath.on_road`
-= up to 80 dictionary probes per member, plus a 3×3 tree-grid scan) recomputes the same
-answer over and over. `SpectatorGroup` caches that push per member alongside the position
-it was sampled at (`_avoid` / `_avoid_at`), and re-samples only once the member has
-drifted `AVOID_CACHE_STEP_M` (= `ScatterMath.CELL_M`, one road-raster cell — the
-resolution the field is rasterised at, so a cached push can't hide a road boundary).
-A standing member samples once, ever; a fleeing member re-samples every half metre of
-travel. `live_avoid_force()` / `cached_avoid_force()` / `avoid_sample_count()` expose the
-field and the probe count for tests. Separation is deliberately **not** cached —
-neighbours move. The two grid scans also share a `static var _EMPTY_*` default instead of
-allocating a throwaway Packed array on each of their nine `Dictionary.get` cell probes,
-the `_p[...]` param lookups are hoisted out of the per-member loop, and the every-tick
-knock-over scan uses `distance_squared_to`.
+**Static-field cache.** The road and trees don't move, so the weighted
+`road_force + obstacle_force` push is cached per member with the position it was sampled
+at, and re-sampled only after the member has moved `crowd::CELL_M` (one road-raster
+cell, so a cached push can't hide a road boundary). A standing member samples once.
+`live_avoid_force` / `cached_avoid` / `avoid_samples` expose it for tests. Separation is
+not cached: neighbours move.
 
-**LOD:** only the group within `spectator_active_radius_m` of the car runs
-steering; the other two stand still until the car approaches.
+**Active radius.** A group whose centre is further than `spectator_active_radius_m`
+from the car does nothing: no knock check, no steering.
 
-**Sim decimation (perf):** within an active group the per-member steering runs only
-every `spectator_sim_interval`-th physics tick, staggered per group (a phase from the
-crowd centroid, added to the group's own tick counter `_ticks` — not
-`Engine.get_physics_frames()`, whose count includes the level's pre-roll and so varies by machine) so active groups don't all recompute on the same frame. The delta
-accumulates across skipped ticks (`_sim_accum`) and is integrated in one step, so
-crowd *motion* is unchanged over time — only the update rate is coarser. On-device
-profiling showed the crowd sim was ~2 ms of the physics tick; decimation cuts that
-proportionally. **Knock-over detection runs every tick regardless** (a discrete,
-speed-sensitive event — a cheap per-member distance check split out from the
-decimated steering), so fast cars still topple the crowd on contact.
-
-**Render cull:** the group's single `MultiMeshInstance3D` is anchored at the crowd
-centroid (`_mm_origin`; instance transforms are written relative to it) and carries
-a `visibility_range_end`/fade set to the **shared world-prop render distance**
-(`cfg.tree_render_distance_m` / `tree_render_fade_m`, threaded through
-`spectator_params()`), so a crowd pops in at the same distance as the foliage/signs
-it stands among instead of drawing across the whole stage. See
-[rendering.md](rendering.md) → "Shared render distance".
+**Sim decimation.** Within an active group, steering runs every
+`spectator_sim_interval`-th step, staggered per group by a phase from its centre so
+groups don't all recompute on the same tick. The skipped time accumulates and is
+integrated in one step, so motion over time is unchanged. **Knock detection runs every
+step** (before the decimation), so fast cars still topple the crowd on contact.
 
 ## Level spectator groups
 
-The level view (`LevelView`) reads the save's top-level `spectators: [{x, z, r, n}]` (origin m, radius m, count) into `LevelSpectators` (`scripts/level_spectators.gd`). A group exists only while the car is within `level_spectator_spawn_m` of its centre and is freed past `level_spectator_despawn_m` (`wants_alive`, with hysteresis); the seed comes from the group index, so a respawn looks identical. A group whose placement finds no spot is remembered as empty until the car leaves, so it isn't rebuilt every `CHECK_S` (counted on the physics tick, `LevelSpectators._physics_process`, so crowds appear on the same tick at any frame rate; that rebuild was a ~60 ms stutter every half second). Their road cells come from `LevelSpectators.road_only` (the road edge from `road_nearest`), not `surface_at`, so the gravel pads round buildings count as ground they can stand and walk on.
-The Hafren level's groups come from `node tools/geo/place_spectators.js` (seeded; rewrites only the save's `spectators` key): groups by buildings near a road, on the inside of sharp bends and by junctions, each circle snapped to overlap the nearest road edge by 2 m (`snapToEdge`) so people fill right up to the verge. Group counts and sizes are the `kinds` table and the `n` ranges in the script.
-`place()` scatters `n` seeded spots in the disc, off the road (`road_cells_near`, rasterised from `LevelBake.surface_at`), clear of baked trees (`tree_points_near`) and building footprints (`LevelBuildings.footprint_points`), `spectator_separation_m` apart.
-Each member gets a model from `Crowd.level_meshes()` (`assign_models`); `SpectatorGroup` keeps one MultiMesh per model (`_mms`, with per-member `_model` / `_slot`) and ragdolls wear the member's own model. Params: `meshes`, `models`, `face_car` (upright members turn their +Z front towards the car each steer tick, `face_yaw`; default off so free roam is unchanged). Behaviour is otherwise the free-roam crowd's. Members start at their scattered spot but their home (anchor) is set by `edge_homes`: nearest-road members take spots `level_spectator_edge_gap_m` off the road's edge cells, later ones step back towards their own spot in `spectator_separation_m * 1.5` steps until clear of earlier homes, so they shuffle to the verge on spawn and stay put (`setup` param `homes`). Level groups use `level_spectator_road_probe_m` as `road_probe_m` (in place of the generic `spectator_road_probe_m`) so road avoidance doesn't hold them off the edge. They walk to their home at `level_spectator_walk_mps` (passed as `w_anchor`, which is the anchor pull's speed in m/s). `spectators` is erased from `LevelBake.key_of`. Tests: `tests/headless/test_level_spectators.gd`.
+`spectators::defs_from_json` reads the level's top-level `spectators: [{x, z, r, n}]`
+(centre m, radius m, count) into `GroupDef`s. Every `CHECK_S` (0.5 s of ticks)
+`Spectators::refresh` brings a group alive within `level_spectator_spawn_m` of its centre
+and drops it past `level_spectator_despawn_m` (`wants_alive`, with hysteresis). The seed
+comes from the group index, so a respawn looks identical. A group whose placement finds no
+spot is kept as an empty entry until the car leaves, so it isn't retried every check.
+`spectators` is in the bake's ignored keys (`crates/bake/src/key.rs` `KEY_IGNORES`), so
+moving crowds doesn't invalidate the bake.
 
-## Collision layers
+Hafren's groups come from `node tools/geo/place_spectators.js` (seeded; rewrites only the
+level's `spectators` key): groups by buildings near a road, on the inside of sharp bends
+and by junctions, each circle snapped to overlap the nearest road edge so people fill up to
+the verge.
 
-- Upright crowd: no physics bodies at all (pure data + MultiMesh).
-- Ragdolls: own layer (bit 5) with mask = layer 1 (terrain + trees), plus a
-  per-body collision exception with the car. The car's own layer/mask are
-  unchanged. A **pooled** (not-yet-knocked or already-retired) body sits on layer/mask
-  **0** and is frozen, so the prebuilt set never touches the broadphase.
+`Spectators::spawn` builds a group:
+- road cells (`road_cells_near`) from `road_weight_ignoring_gravel_pads` (the road edge from
+  `Bake::road_nearest`), so the gravel pads round buildings count as ground they can stand on;
+- obstacles: baked trees (`tree_points_near`) and building walls (`footprint_points`, from
+  the level's buildings bin);
+- `place` scatters `n` seeded spots in the disc, off the road, clear of obstacles,
+  `spectator_separation_m` apart;
+- `edge_homes` sets each member's home: nearest-road members take spots
+  `level_spectator_edge_gap_m` off the road edge, later ones step back toward their own
+  spot in `spectator_separation_m × 1.5` steps until clear of earlier homes, so they
+  shuffle to the verge on spawn and stay put;
+- level groups use `level_spectator_road_probe_m` as their road probe (so road avoidance
+  doesn't hold them off the edge) and walk home at `level_spectator_walk_mps` (passed as
+  the anchor weight, which is the anchor pull's speed in m/s);
+- members face the car (`face_car`, `face_yaw`) and get a model each (`assign_models`).
 
-## Config
+Rally runs add their own groups behind the stage's start and finish tapes
+(`Spectators::set_extra`, from `world_systems/run/game.rs` `set_tapes` and `world.rs`
+`show_rally`); those have `on_road: true` and skip road avoidance.
 
-The spectator fields in `game_config.gd` (group size, mid-progress band,
-crowd-band length/width, separation, flee/knock radii, max speed + accel, LOD radius,
-the five steering weights, ragdoll launch params, `spectator_ragdoll_pool_size`, despawn
-distance). Disable with
-`spectators_enabled = false` or `spectator_group_size = 0`. The knock-drag knob
-(`spectator_drag_strength`) lives in the **Damage** group but is plumbed through
-`spectator_params()`.
+`spectators_enabled = false` stops new groups spawning.
 
-## Tests
+## Drawing
 
-- `tests/headless/test_spectator_steering.gd` — each steering force's direction +
-  radius cutoff, the speed clamp, and the static-field cache (cached push equals the
-  live probe, reused while the member barely moves, re-probed after real movement, a
-  settled crowd stops probing, road avoidance + neighbour separation still hold).
-- `tests/headless/test_spectator_damage.gd` — knocking a member over applies soft drag
-  to the car (`spectator_drag_strength`), which the unified damage rule turns into HP loss.
-- `tests/headless/test_smoke.gd` — groups spawn with standing members and are not
-  obstacles.
+`viewer.rs` `crowd_rows` turns `Spectators::figures` (upright members, feet on the
+ground via each model's foot offset) and `Spectators::fallen` (ragdoll poses) into one
+instance list per model, and `render::props` draws each model as one instanced batch
+(up to `CROWD_CAPACITY` instances), with coarse LODs from `props::big_parts`. The P
+overlay row is "spectators".
+
+## The figures
+
+`cargo run -p models --release --bin bake_spectators [out.glb]` runs
+`crates/models/src/spectators.rs` and writes `models/spectators/spectators.glb`: 10
+limbless people (`Spectator0`..`Spectator9`, one mesh each, flat normals, `COLOR_0`
+linear vertex colours, one shared material, feet at y = 0, facing +Z, real metres). The
+people are the `PEOPLE` list (seed, height) in `crates/models/src/bin/bake_spectators.rs`;
+it prints triangle counts per seed to help pick. Re-run the importer
+([asset-importer.md](asset-importer.md)) after changing it. `game_loop.rs` loads the
+imported scene into `Models::from_neutral`; `viewer.rs` `spectator_meshes` builds the
+render meshes from it.
+
+### Spectator Lab
+
+`tools/spectator_lab.html` previews the generator through `crates/labs`
+(`spectator_crowd`, `spectator_poses`; run `tools/build_labs.sh` first). It builds a
+crowd from a seed: each person from a handful of primitives (prisms for limbs, a 6-sided
+torso, an icosahedron head, partial spheres for hair and hats; no hands, feet or neck),
+modelled at 1.75 m and scaled to a height from the height range. Random per person: skin,
+hair, clothes colours, body width and belly, coat / t-shirt, hat, backpack, marshal
+tabard, and a pose (`POSE_NAMES`). No textures, colours are per-vertex, and the crowd is
+one mesh with one material. "Download .glb" exports the current crowd for inspection.
 
 ## Future
 
-- Crowd-cheer audio (ties into `todo/audio.md`).
+- Crowd-cheer audio.
 - Optional articulated ragdoll if the single capsule reads too stiff.
-- Re-export `spectator.glb` from Blender for correct per-material colours
-  (current colours are placeholders from a pure-Python extraction).
-
-## Spectator Lab
-
-`tools/spectator_lab.html` is a standalone browser page (open the file directly, three.js from CDN, like the building lab)
-that generates a crowd of abstract, faceless low-poly peg-figure spectators from a seed. Not wired into the game yet: the game still uses `blender/spectator/spectator.glb` (150 triangles) for every crowd.
-
-`spectator(out, root, seed, opts)` builds one person from a handful of primitives (4-sided prisms for limbs, a 6-sided
-torso, a 20-face icosahedron head, low partial spheres for hair and hats; no hands, feet or neck), modelled at 1.75 m and scaled per person to a height drawn from
-the height range. Random per person: skin, hair, jacket/trousers colours, body width and belly, coat / t-shirt, hat
-(beanie, cap, bucket hat, hood in rain), backpack, orange marshal tabard, and a pose from `POSES`
-(two arm directions per side: stand, pockets, folded, wave, cheer, camera, umbrella).
-
-Cheap to render by construction: no textures, colours are per-vertex, and the whole crowd is merged into ONE mesh with ONE
-flat-shaded material (one draw call), ~130 triangles per person (~105 in the "limbless" style, where legs are one tapered trouser block and there are no arms; only the umbrella and camera poses still show, the camera floating in front of the face). "Download .glb" exports the current crowd.
-
-## Baked export for the game
-
-`cargo run -p models --release --bin bake_spectators [out.glb]` runs `crates/models/src/spectators.rs` (a port of the old `tools/spectators.js`, checked identical to it) and writes `models/spectators/spectators.glb`: 10 limbless people (`Spectator0`..`Spectator9`, one mesh each, flat normals, `COLOR_0` linear vertex colours, one shared double-sided roughness-1 material, feet at y=0, facing +Z, real metres). People are the `PEOPLE` list (seed, height) in `crates/models/src/bin/bake_spectators.rs`; it prints triangle counts per seed to help pick. After changing it run `godot --headless --import`. `Crowd.level_meshes()` (`scripts/crowd.gd`) returns the 10 meshes in node order with a shared vertex-colour material.
-
-## Threaded steering
-
-Groups with at least `game.toml` `threaded_spectator_min_members` members (and `threaded_spectators` on, and `OS.has_feature("threads")`) steer in two passes (`SpectatorGroup._steer_wide`): `_steer_member` runs per member on a `WorkerThreadPool` group task and writes `_nvel[i]` (it reads only start-of-tick `_pos`, so it differs slightly from the sequential loop, where later members see earlier members' moved positions); then the main thread integrates positions, yaw and MultiMesh writes. Knock-overs and ragdoll ageing stay on main. Smaller groups or the toggle off run the original single loop. `threaded_spectators` is **off** by default: in the web replay benchmark (2026-11-26) the 58-member group spent ~25 ms a tick in the wide pass against under 1 ms in the plain loop, since handing tiny per-member jobs to the web build's two workers costs far more than the work.
-
-**Threaded placement:** with `OS.has_feature("threads")`, `LevelSpectators.refresh` works out a group's placement (`_place_job`: road cells, obstacle grid, members, homes; reads only the bake and building footprints) on a `WorkerThreadPool` task, and `_collect_placed` builds the `SpectatorGroup` on the main thread (`_build`) once it lands; a group the car leaves meanwhile is dropped. Doing it inline cost 17–72 ms hitches as the car approached crowds. A golden replay (`Benchmark.golden`) places inline (`_threaded()` is false), so groups appear on the same tick every run. `restart(car_xz)` frees every group and places the ones near `car_xz` afresh (the level replay calls it at its start teleport).

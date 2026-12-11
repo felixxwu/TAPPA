@@ -1,250 +1,67 @@
 # Configuration (`config::Config`)
 
-All gameplay and look tuning lives in one script as plain `var` defaults — each
-literal IS the shipped value (there is no `.tres` and no inspector workflow). Fields
-stay `@export` only so `Resource.duplicate()` copies them.
+Every gameplay and look tunable is a `key = value` line in `config/game.toml`. The authored
+tables (cars, engines, parts, weather, regions, firing orders) are JSON in
+`config/catalogue/*.json`. Both are compiled into the binary, so changing a value means
+editing the file and rebuilding.
 
-- **Script / class:** `scripts/game_config.gd` (`class_name GameConfig extends Resource`)
-- **Autoload accessor:** `scripts/config.gd` (`Config` singleton) → `Config.data`
+- **Crate:** `crates/config` (`Config`, `Value`, `Catalogue`, `CarSetup`).
+- **Tests:** `crates/config/tests/config.rs` (writing a field by name, unknown fields,
+  `apply_car` on a synthetic car, the `Tunables` derive), `crates/config/tests/float_noise.rs`
+  (no shipped value written as f32 noise like `0.699999988079071`).
 
-**Tests:** `tests/headless/test_config_applied.gd`, `tests/headless/test_config_isolation.gd`
+## Reading and writing
 
-```gdscript
-# Reading config anywhere:
-var cfg := Config.data
-body.mass = cfg.mass
-```
+- `Config::defaults()` parses `config::GAME_TOML` (`include_str!` of `config/game.toml`)
+  with the small TOML-subset reader in `crates/config/src/toml.rs` (`key = value` lines,
+  `#` comments, plain values, lists and inline tables). The keys keep their file order.
+- Read with `c.f64("mass")`, `c.i64(..)`, `c.bool(..)` (these panic on a missing or
+  wrongly typed key, so a typo fails loudly) or `c.get(..)` for an `Option<&Value>`.
+- Write with `c.set(name, Value)` or `c.set_num(name, x)` (keeps an integer field an
+  integer). Writing a key the file does not declare returns `UnknownField` and trips a
+  debug assertion: every tunable must exist in `game.toml`.
+- `c.to_json()` hands the whole config to the crates that take JSON:
+  `engine_sim::drivetrain::DrivetrainConfig::from_json`, `engine_config_from_json`,
+  `physics::car::Tuning::from_json`.
+- `#[derive(Tunables)]` (`crates/config_derive`) gives a struct `get`/`set` of its fields
+  by name through `Value`.
 
-`config.gd._init()` builds a fresh `GameConfig.new()`; editing a value means
-editing `game_config.gd` and restarting.
+## The three configs on `Game`
 
-## Reading a field with a fallback
+`Game` (`crates/game/src/lib.rs`) holds three `Config`s:
 
-Several call sites (audio.gd and others) need a specific field
-with a fallback for when `Config.data` is unavailable (e.g. an off-tree unit test).
-Use the shared accessors rather than re-deriving the null-handling:
+- `authored`: the file's values, never changed. Fitting reads it for values an engine or
+  part may not author (`Catalogue::apply_engine`'s turbo fields, `max_hp_mult`), and the
+  save layer reads its `level_car_id` as the default car.
+- `config`: the game-wide base. It carries live state too: `level_car_id` (the driven
+  car), `weather`, and the snow drag and depth (`Game::set_snow`).
+- `fitted`: `config` with the driven car, its engine, parts and tuning applied, built by
+  `fitting::field` and installed by `fitting::apply` (or by `Game::load`). The engine
+  audio reads it.
 
-```gdscript
-Config.get_float("sfx_beep_frequency_hz", DEFAULT_FREQUENCY_HZ)
-Config.get_bool("sfx_enabled", true)
-```
+Fitting always starts again from `config`, so nothing compounds between fittings.
 
-These used to be reimplemented locally in five places with two different (and two
-missing) null-handling strategies. The chosen semantics is `field in data` — "is this
-a genuinely declared `@export` property" — rather than `data.get(field) != null`,
-because every `config::Config` field has a non-null default, so the two checks agree for
-every real field; `in` is preferred because it says what we mean directly, and a
-missing field (a typo'd name) `push_warning`s instead of silently resolving to the
-fallback, which is how that class of bug used to hide. See `scripts/config.gd` for
-the full rationale comment.
+## Catalogue and cars
 
-## The live config's identity is load-bearing
-
-`Config.data` is held **by reference**: the active car (and through it `Drivetrain` /
-`EngineSim`) keeps it as `car.config`, while `hud.gd`, `engine_audio.gd`, the tuning lift
-and the save layer read `Config.data`. That shared identity is the wiring — it is how a
-mid-stage refit on the car is seen by the HUD at all. So **code that saves and restores the
-config around a mutation must copy VALUES back into the same object**, never
-`Config.data = <a duplicate>`; reassigning splits the car from everything that reads it
-(the boost-gauge bug in start-line.md (deleted with the free-roam pivot) → *grid spawn*).
-
-`GameConfig.snapshot_values()` / `restore_values()` are that pair:
-
-```gdscript
-var saved := Config.data.snapshot_values()   # { property_name: value }, containers deep-copied
-...                                          # something mutates the live config
-Config.data.restore_values(saved)            # written back IN PLACE
-```
-
-They walk the **script property list**, not just the `@export`ed fields, because the LIVE
-engine fields (`peak_torque`, `redline_rpm`, `engine_cylinders`, `engine_firing_angles`) are
-plain `var`s that `EngineLibrary.apply()` writes at fielding time — `Resource.duplicate()`
-resets those to their declared defaults, so it isn't a value-complete snapshot either.
-Caller: `car.gd`'s `_live_baseline` (the pre-upgrade/pre-tune baseline `retune()`
-re-derives from). Only
-`Config.reset()` legitimately installs a new object, a
-boot/test path that re-field the car afterwards. Guarded by
-`tests/headless/test_config_isolation.gd`.
-
-## The authored baseline (`Config.authored_value`)
-
-`Config` keeps a SECOND reference alongside `data`: `_authored`, a second
-`GameConfig.new()` that nothing ever mutates (`data` is a separate instance precisely so the
-runtime is free to retune itself). `Config.authored_value(field, fallback)` reads a field
-off it.
-
-Its callers are `UpgradeLibrary._reseed_globals`, for a global field an effect writes (no row
-carries `reseed` today), and `EngineLibrary.apply`, for turbo fields an engine may not author.
-`Config.data` outlives every scene, so without a pristine copy there is no way back to the
-authored number.
-
-Note the difference from `snapshot_values()` above: that captures the LIVE config at a
-moment (including engine fields written at fielding time); this is the authored file, and
-only ever the authored file.
-
-## Property groups
-
-`game_config.gd` exposes 50+ `@export` properties, grouped:
-
-### Car
-| Property | Default | Purpose |
-|----------|---------|---------|
-| `mass` | 120.0 | Chassis mass (kg) |
-| `brake_torque` | 300.0 | Foot-brake N·m per axle (S) |
-| `handbrake_torque` | 400.0 | Rear handbrake N·m (Space) |
-| `drag_coefficient` | 0.4 | Quadratic aero drag (top-speed limiter) |
-| `hitbox_chamfer_fraction` | 0.333 | Fraction of body width cut off each vertical corner of the collision hull, chamfering it into an elongated octagon (equal inset on X + Z → 45° corners, regular octagon at the nose). Only affects obstacle contacts + damage impulses, not grip/speed. 0 = plain box (range 0.0–0.5) |
-| `downforce_front` / `downforce_rear` | 0.0 | N per (m/s)² at each axle; negative = lift (range -2.0–2.0). Set **per-car** by `apply_car` from the CarLibrary spec (these defaults are just the fallback); every car has a small rear value |
-| `steer_limit` | 1.0 rad | The wheel's MECHANICAL stop, and the only bound on the angle. The grip servo measures the peak-grip angle rather than predicting a cap, so there is no slip-derived limit or low-speed blend to configure |
-| `steer_speed` | 2.0 | Rate limit (rad/s) when winding MORE lock on (target further from center, same direction as the current wheel angle, or starting from center) — the model of how fast a hand can turn the wheel, and also the input smoothing. The servo covers just the tire's slip angle (~8.6° on tarmac), not full lock, so this is the dominant feel parameter and is tuned far below a lock-to-lock rate |
-| `counter_steer_speed_fwd` / `_rwd` / `_awd` | 1.5 each (by drive mode) | Rate limit (rad/s) when winding lock back OFF, measured relative to `null_angle` (not center) — target closer to the null or across to its far side. Real countersteering/slide-catching happens faster than winding new lock on, so this is tuned higher than `steer_speed`; being null-relative keeps one continuous slide-catch on this rate even as it crosses center, see `features/car-physics.md` |
-| `steer_deadzone` | 0.02 | Steering demand below which the wheels servo to their zero-lateral-slip angle (auto-countersteer). A deadzone, not an exact-zero test, because sticks and the touch slider never return 0 |
-| `spin_assist_torque` | **0.0 (off)** | Spin protection: corrective yaw torque (N·m) back toward the travel direction past `spin_assist_angle` of slip; suppressed while the handbrake is held. **Deliberately disabled** — grip-servo steering plus the lowered `com_height` and the grounded anti-roll bar handle slides without a yaw aid. The code stays for anyone who wants it back |
-| `spin_assist_angle` | 0.6 rad | Slip angle (≈34°) where spin protection starts; ramps to full at twice this angle |
-| `level_assist_torque` | 10000.0 | Self-righting roll+pitch torque while airborne (N·m at 90° tilt); 0 disables |
-| `level_assist_grounded` | 1.0 | Fraction of `level_assist_torque` kept with all four wheels planted, where the aid acts as an anti-roll bar (referenced to the wheel contact normal, not world up); 0 = airborne-only |
-| `wheel_roll_influence` | 1 | Height tire forces act at (0..1): body roll (lateral) + pitch dive/squat (longitudinal); 0 = CoM (rollover-proof fudge), 1 = contact patch (physical) |
-| `com_height` | −0.25 | Centre-of-mass height (m) relative to the body origin; negative lowers it. Sets the rollover threshold `track / (2 × CoG height)` — see car-physics.md |
-| `wheel_friction_slip_front` | 0.8 | Front tire grip coefficient μ |
-| `wheel_friction_slip_rear` | 0.6 | Rear tire grip coefficient μ |
-| `parking_hold_grip` | 1.0 | Static-friction hold cap (`·m·g`) for a stopped, fully-braked car so it doesn't creep down a slope (`car._apply_parking_hold`); 0 disables |
-| `parking_hold_stiffness` | 300.0 | Stiction spring stiffness (1/s²) pulling a held car back to its anchor; resting slack ≈ disturbance accel / this. Must stay well under `1/dt²` to remain convergent |
-| `parking_hold_damping` | 20.0 | Damping (1/s) on that stiction spring (~0.6 of critical) |
-| `parking_hold_slack` | 0.05 | Slack (m) the anchor trails the car by once the grade beats the stiction cap and the car slides |
-| `suspension_travel` | 0.5 | Spring compression distance (m) / wheel rest length |
-| `suspension_travel_front` | 0.0 | Front travel override; 0 = inherit `suspension_travel` |
-| `suspension_travel_rear` | 0.0 | Rear travel override; 0 = inherit `suspension_travel` |
-| `suspension_stiffness` | 10.0 | Overall spring rate; split front/rear by `weight_front` (`axle_stiffness`), dampers derived per axle |
-| `weight_front` | 0.5 | Static front-axle weight fraction; drives the centre of mass AND the spring-rate split |
-
-Four steering knobs were **removed** by grip-servo steering — `steer_travel_alignment`,
-`steer_lock_blend_end_speed`, `steer_assist_torque` and `steer_assist_min_speed` — because the
-servo measures the grip limit instead of predicting it. See
-[car-physics.md](car-physics.md) → Steering.
-
-### Engine & Transmission
-| Property | Default | Purpose |
-|----------|---------|---------|
-| `idle_rpm` | 900.0 | No-stall minimum |
-| `rev_limiter_band` | 100.0 | Bouncing limiter width (rpm) |
-| `gear_ratios` | [6,4,2.9,2.4,2] | Forward gear ratios |
-| `reverse_ratio` | 6.0 | Reverse ratio |
-| `final_drive` | 4.0 | Differential ratio (multiplies all gears) |
-| `clutch_max_torque` | 250.0 | Max clutch holding torque |
-| `clutch_engage_speed` | 4.0 | Coast speed below which auto-clutch opens |
-| `shift_time` | 0.25 | Clutch-open throttle cut per gear change (s); **overridden per-car** by `CarLibrary` |
-| `auto_gearbox` | true | The transmission mode a new engine starts in; there is no gearbox settings row or runtime toggle |
-| `nitrous_boost_gain` | 0.0 | Extra torque fraction while nitrous is held (delivered torque × `(1 + this)`); 0 = no nitrous fitted. See [nitrous.md](nitrous.md) |
-| `nitrous_tank_seconds` | 0.0 | Seconds of nitrous a full tank holds; 0 = no nitrous fitted. `has_nitrous()` is true only when both this and `nitrous_boost_gain` are positive. See [nitrous.md](nitrous.md) |
-| `upshift_redline_fraction` | 0.90 | Auto upshift at this % of redline |
-| `engine_volume_db` | -6.0 | Master audio gain |
-| `engine_idle_gain` | 0.25 | Idle audio floor |
-| `engine_harmonics` | 4 | Firing-pulse richness |
-| `engine_noise_level` | 0.15 | Broadband noise mix (per-car from `CarLibrary.noise_db`, in dB) |
-| `engine_smoothing_rate` | 200.0 | RPM/throttle audio tracking rate |
-| `engine_low_octave_mix` | 0.0 | Crossfade toward a voice one octave lower (per-car; Viper 0.7) |
-| `engine_soft_clip_drive` | 0.6 | Pre-amp into the sine soft clipper (global; higher = more grit) |
-| `engine_soft_clip_post_gain` | 1.0 | Post-amp after the soft clipper (global; 1.0 = transparent) |
-| `engine_audio_ref_distance_m` | 8.0 | Proximity attenuation: full-volume radius (m) from the active camera |
-| `engine_audio_max_attenuation_db` | -60.0 | Proximity attenuation: quietest a distant engine drops to (dB floor) |
-| `drive_mode` | 0 (RWD) | Initial layout: RWD, AWD, FWD |
-
-### HUD / Camera / World
-| Property | Default | Purpose |
-|----------|---------|---------|
-| `hud_enabled` | true | Show speed/gear overlay |
-| `mobile_controls_force` | false | Force on-screen touch controls on (testing; otherwise auto-enabled on touch devices) |
-| `mobile_controls_debug` | false | Top-left readout of the touch input path (which browser snapshot is feeding the overlay, fingers the browser thinks are down, regions held) — for diagnosing stuck buttons on a real phone |
-| `tilt_sensitivity` | 2.0 | TILT scheme: multiplier on device roll → steer (higher = full lock at a gentler tilt) |
-| `tilt_deadzone` | 0.05 | TILT scheme: device roll (fraction of 1 g) ignored around level |
-| `tilt_invert` | false | TILT scheme: flip the steering direction — the escape hatch if a device reports its roll the other way round (see [mobile-controls.md](mobile-controls.md) › Tilt) |
-| `follow_distance` | 6.0 | Chase camera distance behind (m) |
-| `follow_height_ratio` | 0.7 | Chase camera height above the car, as a share of the length-adjusted follow distance |
-| `chase_look_height` | 1.5 | How far above the car's centre the chase camera aims (m, world up) |
-| `smoothing` | 5.0 | Camera follow smoothing rate |
-| `chase_look_mouse_sensitivity` | 0.006 | Chase free look: radians of swivel per pixel of mouse motion |
-| `chase_look_touch_sensitivity` | 0.008 | Chase free look: radians of swivel per pixel of touch drag |
-| `chase_look_stick_speed` | 180.0 | Chase free look: degrees per second of swivel with the right stick fully over |
-| `chase_look_hold_s` | 0.6 | Chase free look: seconds after the last look input before the swivel eases back to 0 |
-| `chase_look_return_rate` | 4.0 | Chase free look: how fast the swivel eases back to 0 |
-| `photo_move_speed` | 25.0 | Photo mode free-fly camera lateral/vertical movement speed (m/s) |
-| `photo_look_sensitivity` | 0.003 | Photo mode mouse look sensitivity (multiplier on mouse delta per frame) |
-| `photo_touch_look_sensitivity` | 0.004 | Photo mode **touch** drag-to-look sensitivity (radians per pixel of drag) — kept separate from `photo_look_sensitivity` since a finger drag and a mouse delta cover different pixel ranges. See [camera.md](camera.md) › *On-screen touch controls* |
-| `photo_fov_min` / `photo_fov_max` | 20.0 / 90.0 | Photo mode pinch-zoom FOV clamp (degrees) — pinching apart zooms in toward `photo_fov_min`, pinching together zooms out toward `photo_fov_max` |
-| `photo_render_tree_m` / `photo_render_cover_m` / `photo_render_cover_touch_m` | 3000 / 500 / 200 | Photo mode **RENDER** toggle on the level (`LevelView.photo_render`): tree draw distance and ground cover reach while it is on (desktop / touch — phones stop shorter, ~800 cover tiles at 500 m can exhaust a phone's or the web build's memory) |
-| `photo_boost_multiplier` | 4.0 | Photo mode **BOOST** toggle (touch button, B, gamepad L3): multiplies `photo_move_speed` while on |
-| `photo_zoom_button_rate` | 2.0 | Photo mode touch **ZOOM +/-** buttons: fov factor per second while held (2.0 halves/doubles the fov each second), same clamp as the pinch |
-| `fog_density` | 0.02 | Environment fog thickness |
-| `background_color` | (0.35,0.3,0.45) | Sky + fog color |
-
-### Surface grip
-| Property | Default | Purpose |
-|----------|---------|---------|
-| `gravel_grip` | 1.0 | Surface grip multiplier for gravel |
-| `tarmac_grip` | 1.3 | Surface grip multiplier for tarmac |
-
-### Damage
-| Property | Default | Purpose |
-|----------|---------|---------|
-| `impact_threshold_g` | 2.0 | Deceleration (g) a physics tick must exceed before it costs HP — keeps braking/clean landings free; the single sensitivity knob for the unified deceleration-damage model |
-| `impact_ref_speed_kmh` | 60.0 | Reference shed-velocity (km/h) at which a hit costs `impact_ref_hp_loss` |
-| `impact_ref_hp_loss` | 200.0 | HP a reference hit costs (square-law in shed velocity); a full arrest sheds ≈ the approach speed |
-| `impact_max_loss` | 450 | Cap on one tick's HP loss, as a flat HP amount, so no single spike empties the bar; absolute so max_hp matters — a fragile car reaches 0 HP in fewer hits (it still drives, just slowly); a stopped car self-limits, a tumble racks up several |
-| `damage_misfire_health_threshold` | 0.5 | Health fraction at/above which the engine is fully healthy; below it BOTH damage effects (misfire and rev cap) ramp in together |
-| `damage_misfire_level_max` | 0.8 | Worst misfire intensity at 0 HP — below 1.0 so a 0 HP engine still fires often enough to drive |
-| `damage_rev_limit_min_fraction` | 0.6 | Fraction of the redline still usable at 0 HP (see [engine-and-transmission.md](engine-and-transmission.md) § Damage rev cap) |
-| `damage_misfire_rate_max` | 9.0 | Engine fuel-cuts/sec at 0 HP under full load (stumbling power loss) |
-| `damage_misfire_load_bias` | 0.35 | How much the misfire fires independent of load (0..1) |
-| `damage_misfire_duration_min` | 0.04 | Shortest single fuel-cut (s) |
-| `damage_misfire_duration_max` | 0.16 | Longest single fuel-cut (s) |
-| `damage_wheel_toe_gain` | 0.12 | Wheel-toe (rad) a full-per-hit-cap impact adds, scaled by hit strength & a random 0.5..1 per wheel |
-| `damage_wheel_toe_max` | 0.14 | Per-wheel clamp on accumulated toe (rad) |
-| `hud_hp_enabled` | true | Show the in-run HP gauge |
-| `hud_low_hp_warn_frac` | 0.25 | HP fraction below which the gauge flashes a warning |
-
-Per-car `max_hp` is CarLibrary metadata, not a `config::Config` field. See
-[damage.md](damage.md).
-
-### Recovery
-Automatic stuck-car recovery (`scripts/free_roam/road_recovery.gd`).
-| Property | Default | Purpose |
-|----------|---------|---------|
-| `recovery_enabled` | true | Master toggle for the stuck watchdog (the timed off-track reset runs regardless) |
-| `recovery_timeout_s` | 3.0 | Seconds stationary + unable to self-recover before the free auto-reset fires |
-| `recovery_speed_mps` | 0.7 | Below this speed the car counts as "not moving" |
-| `recovery_depth_m` | 3.0 | Metres below the road surface that count as fallen-into-a-pit (recovers even with no throttle) |
-| `recovery_upright_dot` | 0.3 | up·UP below which the car counts as flipped |
-
-### Loading
-The frame cap held for the duration of world generation only, via
-`WorldRuntime.loading_cap(touch)` — see [loading.md](loading.md).
-
-| Property | Purpose |
-|----------|---------|
-| `loading_max_fps` | Loading-window cap on non-touch targets. 0 = uncapped (the fastest load). |
-| `loading_touch_max_fps` | The same on touch/web — bounded, to avoid cooking a phone through a long load. |
-
-## Engine data
-
-`config::Config` no longer owns an engine preset system — it has no
-`ENGINE_PRESETS` array and no `engine_type` export. The `engine_*` fields
-(`engine_cylinders`, `engine_firing_angles`, `redline_rpm`, `peak_torque`,
-`peak_torque_rpm`, `engine_inertia`, `engine_low_octave_mix`,
-`engine_volume_db`, `engine_noise_level`, `engine_soft_clip_post_gain`) are
-just live fields with neutral defaults; the real catalog of engines now lives
-in `scripts/engine_library.gd` (`class_name EngineLibrary`), one entry per
-real powerplant keyed by a stable string `id`. Each `CarLibrary` car
-references exactly one engine by that id (`"engine": "<engine_id>"`), and
-`car.gd`'s `apply_car()` resolves it (`EngineLibrary.by_id`) and writes the
-whole profile onto the fielded `config::Config` via `EngineLibrary.apply()` — the
-only writer of these fields. See
-[engine-and-transmission.md](engine-and-transmission.md) and
+`Catalogue::authored()` loads `config/catalogue/*.json`. `Catalogue::apply_car`
+(`crates/config/src/car.rs`) writes a car's mass, drag, wheels, tyres, downforce, brakes,
+suspension and geometry (`GEOMETRY_KEYS`, per axle) onto a config, and `apply_engine` the
+engine's torque curve, firing order (from `tables.json` `firing`), gear ratios, forced
+induction and audio fields. It returns a `CarSetup`: the config plus the physics body
+(`body`: mass, centre of mass, the chamfered hull from `hull_points`) and four wheels
+(`wheels`). See [engine-and-transmission.md](engine-and-transmission.md) and
 [engine-audio.md](engine-audio.md).
 
-## Derived-value helpers
+Values derived in `wheels`, per axle:
 
-- `axle_stiffness(front)` → `suspension_stiffness × 2 × axle_weight_fraction` (front/rear rate split by `weight_front`; ×2 keeps the two-axle mean at the base rate)
-- `axle_travel(front)` → the front/rear travel override, or `suspension_travel` when the override is 0
-- `suspension_damping_compression(rate)` → √rate (critically damped; defaults to `suspension_stiffness`)
-- `suspension_damping_relaxation(rate)` → 1.5× compression (stiffer rebound)
-- `engine_firing_phases()` → firing angles normalized to 0..1 crank cycle
+- spring rate `suspension_stiffness × 2 × axle weight share` (from `weight_front`; the
+  `× 2` keeps the two axles' mean at the base rate);
+- travel: `suspension_travel_front`/`_rear`, or `suspension_travel` when that is 0, plus
+  `hidden_bump_travel`;
+- damping: compression `√rate`, rebound `1.5 × √rate`.
+
+## Where the values are
+
+`config/game.toml` is the reference for every key and its value, grouped under `#`
+headings with notes on units and meaning. Feature pages name the keys they use; this page
+does not copy values, which would go stale.

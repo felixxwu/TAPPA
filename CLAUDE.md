@@ -3,8 +3,7 @@
 **The game is written in Rust (`crates/`).** Gameplay, HUD, menus and rendering live in
 `crates/game`, `crates/ui`, `crates/render` and `crates/app`. Tests run with `cargo test -p <crate>`.
 The Godot version was deleted in December 2026. If you need to see how something used to
-work, read it from git history (`git log --all -- scripts/<file>.gd`). Many `features/` pages
-still name the old `.gd` files: see "Feature documentation" below.
+work, read it from git history (`git log --all -- scripts/<file>.gd`).
 
 **The game is played on one authored level, Hafren Forest** (`tools/levels/hafren_5km.json`,
 `level_path` in `config/game.toml`; see `features/level-editor.md` and `features/level-streamer.md`).
@@ -49,10 +48,7 @@ still name the old `.gd` files: see "Feature documentation" below.
   something works and `features/` doesn't cover it — or points you somewhere
   stale/wrong — then, in the SAME piece of work, add the missing entry or correct
   the wrong one after you've found the real answer (add a new `features/*.md` and
-  index it in `features/README.md` if no existing file fits). Many pages were written
-  for the deleted Godot version and still cite `scripts/*.gd`: the behaviour they
-  describe is usually what the Rust port does, so when you use such a page, find the
-  Rust code and rewrite the page's references to it. When citing code, prefer durable
+  index it in `features/README.md` if no existing file fits). When citing code, prefer durable
   references — a file plus a symbol/function name (`crates/config/src/car.rs` →
   `hull_points`) rather than a bare line number, which rots on the next refactor.
 - **Menus must be keyboard + gamepad navigable.** Every menu in the game supports

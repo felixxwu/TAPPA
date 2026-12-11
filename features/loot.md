@@ -1,60 +1,78 @@
-# Parts and the level's shop pages
+# Parts on a car, and stunt money
 
-**Source:** `scripts/free_roam/loot_rules.gd` (`LootRules`: the parts catalogue, fitting,
-names), `scripts/free_roam/rest_stop_page.gd` (`RestStopPage`: the Parts, Engine swaps and Tune
-pages the level opens), and the level's shops and money in `scripts/level_view.gd` (see
-[level-editor.md](level-editor.md)).
+**Source:** `crates/game/src/fitting.rs` (a car's record → its config, pushed into the running
+car), `config/catalogue/parts.json` (the systems, parts and drivetrain kits),
+`crates/game/src/world_systems/run/garage.rs` (bought and fitted parts per car),
+`crates/game/src/world_systems/stunts.rs` (`Stunts`).
 
-**Tests:** `tests/headless/test_loot.gd`, `tests/headless/test_level_shop_specialties.gd`, `tests/headless/test_level_view.gd`
+**Tests:** `crates/game/tests/fitting.rs`, `crates/game/tests/run.rs` (garage, draft and part
+levels), `crates/game/tests/stunts.rs`, `crates/physics/tests/trees.rs` (`Trees::standing_near`).
 
-The island's coins, rings, found cars and rest stops were deleted with the island
-(the November 2026 Hafren-only cleanup). The level keeps its own money
-(`LevelView.MONEY_KEY`) and sells parts at its shops.
+Money is earned on rally runs and by stunts, and only buys car parts. How runs, the garage and the
+draft use parts is in [rally-runs.md](rally-runs.md); this page is the part maths.
 
-## Stunt money (Rust)
+## The catalogue
 
-**Source:** `crates/game/src/world_systems/stunts.rs` (`Stunts`), fed by `world_systems/mod.rs` `tick_stunts` at the end of each car tick; trees come from `physics` `Trees::standing_near`. **Tests:** `crates/game/tests/stunts.rs`, `level_scene.rs`, `crates/physics/tests/trees.rs`. Tuning: `stunt_*` in `config/game.toml`. Brought back from the island's `LootDirector.stunt_step` (git `f9a14e90^`).
+`parts.json` holds:
 
-- **Drift, Speed, Jump** are streaks (slip angle with three wheels down; holding a speed; all four wheels off the ground). Each pays seconds x rate once it has been off for `stunt_grace_s`, if it lasted long enough.
-- **Reverse entry:** the biggest rate. A streak travelling tail first (slip 90° to `stunt_reverse_max_angle_deg`, so straight reversing doesn't count), paid only if the car ends it nose first and still at drift speed.
-- **Near miss:** a standing tree that came within `stunt_near_miss_radius_m` of the car's side (`Game::half_width`, the car taken as a circle) pays once it is behind, more the closer it came.
-- **Bowling:** each spectator the car knocks down is worth `stunt_bowling_money`; a run of hits pays as one once `stunt_grace_s` passes without another (`Spectators::tick` counts them, `WorldSystems::knocked`).
-- Impact damage spoils everything but a jump and bowling (every landing is a hit); felling a tree spoils the near misses; being placed (reset, teleport, respawn, car swap: `suppress_impact_frames`) clears everything. A wrecked car earns nothing.
-- Pay goes straight into `profile.money` with a beep and "Drift +£n" above the minimap (`chrome::paint_stunt`). `Stunts::earned` is taken off the money `DeliveryWatch` sees, so a payout never reads as a delivery's.
+- **`boosts`**: one row per upgrade. A row with a `system` (engine `power`, tyres `grip`, brakes,
+  `chassis` (`hp`), weight, downforce, gearbox, streamline (`drag`), nitrous) is a stock system every
+  car has, levelled by draft cards (`fitting::systems`). A row without one is a bought part (turbo,
+  supercharger, lightweight panels, aero kit) with a `price`, `mass_kg`, and the config fields it
+  changes: `levelled` (grows with the part's level by `run_part_level_step`), `set` (set once,
+  when the part switches a feature on through `enable`) and `mult`. Its `follows` names the system
+  it levels with. `max` caps a system's level.
+- **`kits`**: one drivetrain conversion per drive mode with its `mass_kg`; part id
+  `drivetrain:<mode>` (`fitting::kit_mode`, `AWD_KIT`), all priced at `kit_price`. A car is never
+  sold a kit for its own layout (`fitting::shop_parts`).
 
-## Items
+All kits are one part type (`fitting::part_type`), so a car holds at most one, and fitting another
+replaces it (`fitting::with_part`, `Game::toggle_part`).
 
-| Kind | Shape | Becomes |
-|---|---|---|
-| Part | `{"kind": "part", "id": <BoostLibrary id>, "level": n}` | a fittable part (the former boost, at level n) |
-| Drivetrain kit | `{"kind": "part", "id": "drivetrain:<mode>"}` | a fittable layout conversion |
-| Tires | `{"kind": "part", "id": "tire:<TIRES key>"}` | a fittable set of tires |
+## Fielding a car (`fitting::field`)
 
-`LootRules.catalogue()` lists every part once: each boost part (`BoostLibrary.CATALOGUE`, at level
-0), each drivetrain kit (`LootRules.KITS`) and each tire (`LootRules.TIRES`; grip strengths in
-`config::Config`'s `shop_tire_*`). The level's shops price what they sell in the level file (each
-shop item's `price`); the catalogue itself carries no prices.
+A car's record is `{model_id, parts: [{id, level}], tuning, engine_from}` (`fitting::record`;
+the run builds it from the garage's fitted parts at level 1, `Game::run_record`). `field` turns it
+into a `Fielded` config:
 
-- **A part is unlocked for one car, then switched on or off.** Each owned car's `parts` are the
-  parts unlocked for it, each with an `on` flag (`LootRules.is_on`; only switched-on parts reach the
-  car through `LootRules.fielded`). Drivetrain kits share a slot: `LootRules.toggled` switches the
-  other one off when one goes on, and switching a kit off returns the car to its stock layout (on
-  Hafren, tires and kits are bought per car at shops listing `tire:<key>` / `drivetrain:<mode>`,
-  level-editor.md), so a kit for the car's own layout is never sold. Tires share a slot the same
-  way (none on means the car runs its stock tires), and so do the parts naming the same `slot` in
-  `BoostLibrary.CATALOGUE` (the small and big turbo).
+1. `Catalogue::apply_car` for the model, then an engine swap if `engine_from` names another car's
+   engine (mass and weight balance through `world_systems/loot.rs` `recompute_mass` /
+   `recompute_weight_front`, see [engine-swap.md](engine-swap.md)).
+2. Each part in turn (`apply_part`): systems scale their fields by their `step` key per level; parts
+   apply `levelled` / `set` / `mult`. A part's level is its system's level when it `follows` one.
+   Each part adds its `mass_kg`; a kit adds the difference from the stock layout's kit mass.
+3. Engine levels add a fixed share of level-1 power: as forced-induction boost grows with them,
+   base torque is taken back down to match, never below stock. The supercharger's engine drag
+   shrinks for engines under `run_boost_supercharger_torque_ref`.
+4. Tuning axes (`grip_balance`, `brake_bias`, `aero_balance`, `engine_detune`), the drive mode, then
+   the final drive (`gear_for_top_speed`, see [rally-runs.md](rally-runs.md)). An `hp` system above
+   level 1 makes the car `invulnerable`.
 
-## Parts on cars (the effects funnel, decision 51)
+`fitting::apply` pushes the result into the running car (`push`: drivetrain, engine, tuning,
+damage config, mass, max HP). `fitting::change_line` writes the before/after line a draft card or
+part shows. `drawn_car` / `model_key` pick the `+aero` model when the aero kit or downforce is on.
 
-A car's fitted parts are saved on its owned-car record (`parts`, `Save.set_car_parts`). At fielding,
-`LootRules.fielded(owned)` writes them onto the funnel's own keys: `boosts` (`{id, effect}` from
-`BoostLibrary.magnitude_for(id, level)`, or `LootRules._tire_effect` for tires, which don't scale with level), `swapped_engine` and `drivetrain_override`.
-Each switched-on part also adds weight (`mass_kg` in `BoostLibrary.CATALOGUE`, `TIRES` and `KITS`; a kit adds the difference from the car's stock layout, and an engine's own mass goes through `EngineSwap`). `fielded` totals it into one `mass_add` effect at the front of `boosts`, so the Lightweight multiplier scales it whatever order the parts were bought in.
-`Car.apply_owned` and `UpgradeLibrary.apply` do the rest. There's no other modifier path.
+## Stunt money
 
-Fitting rules (`can_fit`, `toggled`): one of each part id per car; a kit for the car's own layout
-never fits (switching its other kit off changes it back). Each part is switched on or off, and
-switching on a kit, tire or turbo switches off whichever other one of its kind was on (`LootRules._slot`).
-`fit_block_reason` gives the shop card's label when a part can't go on ("Already RWD",
-"Already has ABS", "Already unlocked"); `can_fit` is just "no reason".
-In the Rust game (`crates/game/src/fitting.rs` `block_reason`, `pages/store.rs` `part_block`) factory ABS reads "Already fitted", and before the first car is bought every part reads "No car yet". A blocked shop card (`StoreRow::blocked`) has no buy key and a greyed title (`Entry::greyed`). The buy popup keeps the cursor on the card it was opened from (`Menus::open_popup` / `keep_at`).
+**Source:** `Stunts::step`, fed by `Game::tick_stunts` (`world_systems/mod.rs`) at the end of each
+car tick; trees come from `physics` `Trees::standing_near`. Tuning: `stunt_*` in `config/game.toml`.
+
+- **Drift, Speed, Jump** are streaks (slip angle with three wheels down; holding a speed; all four
+  wheels off the ground after the car has once been down). Each pays seconds × rate once it has been
+  off for `stunt_grace_s`, if it lasted long enough.
+- **Reverse entry:** the biggest rate. A streak travelling tail first (slip 90° to
+  `stunt_reverse_max_angle_deg`, so straight reversing doesn't count), paid only if the car ends it
+  nose first and still at drift speed.
+- **Near miss:** a standing tree that came within `stunt_near_miss_radius_m` of the car's side
+  (`Game::half_width`, the car taken as a circle) pays once it is behind, more the closer it came,
+  if the car was above `stunt_near_miss_min_speed_mps` when it got near.
+- **Bowling:** each spectator the car knocks down (`Spectators::tick`, added to
+  `systems.knocked` in `tick.rs` `step_spectators`) is worth `stunt_bowling_money`; a run of hits
+  pays as one once `stunt_grace_s` passes without another.
+- Impact damage spoils everything but a jump and bowling (`Stunts::hit`; every landing is a hit);
+  felling a tree spoils the near misses (`spoil_near`); being placed (reset, teleport, respawn, car
+  swap: `suppress_impact_frames`) clears everything (`reset`). A wrecked car and free roam earn
+  nothing.
+- Pay goes straight into `profile.money` with a beep (`stunt_sfx_*`) and "Drift +£n" above the
+  minimap (`hud/live.rs` → `chrome::paint_stunt`). `Stunts::earned` lets a run count the stunt
+  money made on a stage (`systems.stunt_base`), and `Stunts::ended` feeds the Stats page.

@@ -1,174 +1,67 @@
 # Engine Swap & Detune
 
-**Sources:** `scripts/free_roam/rest_stop_page.gd` (`_build_engines` / `_fit_engine`, a shop's Engine swaps page),
-`scripts/free_roam/loot_rules.gd` (`engine_owner`, `engine_name`; `fielded` writes the
-car's `swapped_engine`), `scripts/engine_swap.gd` (`EngineSwap`, pure math/lookup module) and the
-`_apply_engine_swap` fielding step in `scripts/car.gd`.
+**Sources:** `crates/game/src/world_systems/run/game/roam.rs` (the free-roam Upgrades page's engine rows:
+`roam_engines`, the `engine:` keys in `roam_key`), `crates/game/src/fitting.rs` (`field`, which fits the
+swapped engine), `crates/game/src/world_systems/loot.rs` (`recompute_mass`, `recompute_weight_front`) and
+`crates/config/src/car.rs` (`Catalogue::apply_engine`).
 
-**Tests:** `tests/headless/test_engine_swap.gd`, `tests/headless/test_loot.gd`, `tests/headless/test_car.gd`
+**Tests:** `crates/game/tests/world_systems.rs` (`engine_swap_conserves_mass_and_balance`),
+`crates/game/tests/run.rs` (`free_roam_upgrades_swap_in_another_cars_engine_and_take_it_back_out`).
 
-**A car can run any owned car's engine; engines aren't sold.** A shop's Engine swaps page lists every
-owned car and the engine it came with ("Fjord F-15 engine"); picking one fits that engine to the car
-being driven, free (`_fit_engine`; picking the car's own model puts its own engine back). A car
-saves whose engine it has as `engine_from` (a model id; absent means its own), and
-`LootRules.fielded(owned)` turns that into `swapped_engine` on the duplicate that fields the car. The
-persisted car never carries `swapped_engine` itself. Parts and tuning stay with the car.
+**In free roam, the car can run any other catalogue car's engine.** The free-roam Upgrades page
+(Pause → Upgrades, `Screen::RoamParts`) lists, after the parts, one row per distinct engine in the car
+catalogue other than the driven car's own ("<engine name> engine", "From the <car>, <torque> Nm").
+Picking a row fits that engine; picking it again, or "Take all off", puts the car's own engine back.
+Changing car (Pause → Change car) starts the new car with its own engine. Engines are not sold or won
+anywhere else.
 
-The swap tier engines at the bottom of `EngineLibrary` are no longer reachable, and an `engine_swap:<id>`
-part in an older save does nothing.
+The choice is stored on the driven car's record (`Profile::owned`) as **`engine_from`**: the id of the
+car whose engine is fitted (absent or null means its own).
 
-**Engine detune** is a per-car value (0-100%) in the `tuning` bag that scales the fitted
-engine's torque. No screen sets it today; it is read-path-only (see [tuning.md](tuning.md)).
+**Engine detune** is a per-car value (0–1) in the record's `tuning` bag (`tuning.engine_detune`,
+default 1) that scales the fitted engine's torque. No screen sets it; `fitting::field` only reads it
+(see [tuning.md](tuning.md)).
 
-## Data model
+## Data
 
-- `EngineLibrary` entries (`scripts/engine_library.gd`) now carry a **`mass`**
-  (kg) field alongside `layout`/`peak_torque`/`redline_rpm`/etc — e.g.
-  `{"id": "ford_50_v8", ..., "mass": 200.0}`. This is what makes an engine a
-  physical object with weight, not just a torque curve.
-- `CarLibrary` entries (`scripts/car_library.gd`) carry an **`engine_pos`** —
-  the front-axle weight fraction of the ENGINE itself (not the whole car),
-  used to place it along the wheelbase when computing weight distribution.
-  Front-engined cars set it high (`0.85`), a rear-engined car low (`0.10`), a
-  mid-engined car in between (`0.35`–`0.55`). When an entry omits it, it
-  **defaults to the car's own `weight_front`** (an engine assumed to sit at the
-  car's own balance point), so a swap on such a car degrades to a mass-only
-  change.
-- The car dict `apply_owned` reads carries two engine fields (see
-  [save-persistence.md](save-persistence.md)):
-  - **`swapped_engine`** (string, default `""`) — the id of a non-stock engine
-    currently fitted, or absent/empty when running the car's own stock engine. Written
-    onto the fielding duplicate by `LootRules.fielded`, never persisted.
-  - **`tuning.engine_detune`** (float, default `1.0`) — the 0–1 torque scale,
-    stored in the existing per-car `tuning` bag alongside `grip_balance` /
-    `brake_bias` / `aero_balance`.
+- Engine entries in `config/catalogue/engines.json` carry a **`mass`** (kg) alongside `layout`,
+  `peak_torque`, `redline_rpm`, `gear_ratios`, `final_drive`, `shift_time` and the voice numbers.
+- Car entries in `config/catalogue/cars.json` may carry an **`engine_pos`**: the share of the
+  ENGINE's weight on the front axle (high for front-engined, low for rear-engined). Without it the
+  engine is assumed to sit at the car's own `weight_front`, so a swap only changes mass.
 
-## `EngineSwap` (pure module)
+## Fitting (`fitting::field`)
 
-`scripts/engine_swap.gd` holds all the swap math/lookups as static functions —
-no scene or Save coupling; `car.gd` applies the result.
+`field` turns the car record into the fitted config, in this order:
 
-- **`current_engine_id(owned, stock_id) -> String`** — the engine a car is
-  actually running: `owned.swapped_engine` if set, else the `stock_id`
-  (`CarLibrary` entry's `engine`) passed in.
-- **`recompute_mass(m_total, m_stock_engine, m_new_engine) -> float`** — total
-  mass with the engine component swapped out:
+1. The car's catalogue baseline (`Catalogue::apply_car`).
+2. **The engine swap**, when `engine_from` names a car whose engine differs from the stock one:
+   - `Catalogue::apply_engine` overwrites the engine profile: torque curve, redline, inertia,
+     cylinder count and firing angles, voice numbers, and **the gearbox bolted to that engine**
+     (`gear_ratios`, `shift_time`; see [engine-and-transmission.md](engine-and-transmission.md)).
+     Turbo and supercharger settings come from the new engine (off unless it has them), and
+     nitrous is cleared.
+   - `mass` and `weight_front` are recomputed from the two engines' `mass` and the car's `engine_pos`:
 
-  ```
-  M' = M - m0 + m1
-  ```
+     ```
+     M'  = M - m0 + m1
+     WF' = (WF·M - m0·EF + m1·EF) / M'
+     ```
 
-- **`recompute_weight_front(m_total, wf, m_stock_engine, m_new_engine, engine_pos) -> float`**
-  — the static front-axle weight fraction after the swap, treating the engine
-  as a point mass at `engine_pos` (the fraction of the ENGINE's weight on the
-  front axle):
+     When `EF == WF` the balance is unchanged. `recompute_weight_front` returns `WF` untouched if
+     `M'` would not be positive.
+3. Installed parts (kits, boosts), whose mass and multipliers then act on the swapped engine.
+4. Tuning: grip/brake/aero balance and `engine_detune` (`peak_torque *= detune`, clamped to 0–1),
+   so detune scales whatever torque the swapped engine and parts produced.
+5. `final_drive` is re-derived for the car's top speed (`gear_for_top_speed`).
 
-  ```
-  WF' = ((WF·M - m0·EF) + m1·EF) / (M - m0 + m1)
-  ```
+`fitting::apply` then pushes the result onto the live car (`push`): a new `Engine` from the config
+(keeping the current revs and a valid gear), the drivetrain config, mass and damage. The engine
+sound follows on its own: `EngineAudio::new_voice` (`crates/game/src/audio/engine_feed.rs`) sends the
+audio thread a new voice whenever the fitted config's synth settings change
+([engine-audio.md](engine-audio.md)).
 
-  When `EF == WF` this reduces to `WF` unchanged (a pure mass-only swap, no
-  distribution shift). Returns the untouched `wf` if the new total mass would
-  be non-positive (defensive; never hit with authored data).
-
-## Fielding pipeline (`car.gd`)
-
-### Two fielding paths — pick the right one
-
-There are **two** ways to put an engine on a car, and choosing wrong fails
-*silently*: the car simply runs the wrong engine, with no error.
-
-| Call | Applies | Use for |
-|---|---|---|
-| `apply_car(index, rebuild_audio := true)` | the CarLibrary entry's **stock** engine, nothing else | a generic **catalogue model** — free-roam previews, flavour props, the dev car-cycle. Stock is the *correct* answer here. |
-| `apply_owned(owned)` | stock baseline → **engine swap** → upgrades → tuning → damage, then one terminal voice rebuild | a **saved `OwnedCar`** — fielding the player's own car (run fielding, hub previews). |
-
-**Prop callers go through `CarProp.spawn`**, whose opts express the choice:
-`"owned"` → `apply_owned`; otherwise the bare `"index"` → stock.
-
-**The deferred-audio footgun.** `apply_car(index, false)` skips the engine-voice
-build so a caller can rebuild once after all its config mutation. Forgetting the
-follow-up leaves the car **mute** — the config carries the engine either way, so
-nothing else complains. `apply_car` therefore arms `_audio_build_pending`, and the
-first live `_physics_process` tick `push_warning`s if it is still set. The one current
-deferrer (`apply_owned`) clears it via `_reconfigure_engine_audio`, so it never fires
-today; it exists to catch the next caller.
-
-### `apply_owned`
-
-`apply_owned` is the pipeline that turns a saved `OwnedCar` into a live,
-physically simulated car:
-
-```
-1. CarLibrary baseline    apply_car(index)            -> Config.data
-1b. Engine swap           _apply_engine_swap(owned)      (THIS — rewrites engine + mass/CoM)
-2. Installed upgrades     UpgradeLibrary.apply()          (changes the baseline)
-3. Per-car tuning         TuningLibrary.apply()           (re-balances it, incl. detune)
-4. Damage multipliers     power/steer degraded by HP
-```
-
-`_apply_engine_swap(owned)` runs immediately after the `CarLibrary` baseline
-and **before** upgrades, so a weight-reduction kit's `mass_mult` scales the
-post-swap total, and before the end-of-function suspension re-sync, so the
-spring split re-derives from the post-swap `weight_front`. It is a no-op for a
-car running its own stock engine (`EngineSwap.current_engine_id(owned, stock) == stock`).
-When non-stock:
-
-1. Looks up the swapped-in engine in `EngineLibrary` and calls
-   `EngineLibrary.apply(new_eng, cfg)` — this overwrites the config's whole
-   engine profile: torque curve, redline, cylinder count, firing angles,
-   voicing, **and the transmission bolted to that engine** (`gear_ratios`,
-   `final_drive`, `shift_time`), see
-   [engine-and-transmission.md](engine-and-transmission.md).
-2. **Rebuilds the drivetrain** (`Drivetrain.new(self)`, re-resolving terrain
-   and drive mode) so the new redline/shift-speed table takes effect, and
-   <br>(The rebuild uses the spec's stock `drive_mode`, but `apply_owned` sets
-   `_owned_drive_override` from `UpgradeLibrary.resolve_drive_override` *before*
-   this step, and `_rebuild_drivetrain` honours it — so a player's chosen
-   drivetrain (Drivetrain Conversion kit — `UpgradeLibrary`'s `drivetrain_swap`
-   item, renamed from "Drivetrain Swap") still wins after an engine swap. See
-   [drivetrain-and-tires.md](drivetrain-and-tires.md).)
-   reconfigures the engine audio voice (`EngineAudio.reconfigure`) so the
-   sound matches the new cylinder count/firing order
-   ([engine-audio.md](engine-audio.md)).
-3. **Recomputes mass and weight distribution** from the two engines' `mass`
-   and the car's `engine_pos`:
-   ```gdscript
-   cfg.mass = EngineSwap.recompute_mass(spec_mass, m0, m1)
-   cfg.weight_front = EngineSwap.recompute_weight_front(spec_mass, spec_wf, m0, m1, ef)
-   mass = cfg.mass
-   center_of_mass = Vector3(0.0, 0.0, spec["wheelbase"] * (0.5 - cfg.weight_front))
-   ```
-   (`m0`/`m1` are the stock/new engine masses, `spec_mass`/`spec_wf` the car's
-   authored baseline mass/`weight_front`, `ef` the car's `engine_pos`, falling
-   back to `spec_wf` when the CarLibrary entry omits it.) This is the same
-   `center_of_mass.z = wheelbase × (0.5 − weight_front)` formula
-   `apply_car` uses for the baseline case (see [car-physics.md](car-physics.md)
-   → Weight distribution), just re-derived from the post-swap `weight_front`.
-
-**The transmission swaps with the engine.** `gear_ratios`, `final_drive`, and
-`shift_time` live on the `EngineLibrary` entry (not the car), so
-`EngineLibrary.apply` — called in step 1 — brings the swapped engine's whole
-drivetrain: gearing spacing, overall ratio, and shift feel. Swapping a PDK V8
-into a kei car gives it the V8's gearbox and fast shifts, not the kei's
-5-speed. The drivetrain rebuild in step 2 recomputes shift speeds for the new
-ratios. (Design decision: engine + gearbox are one swappable unit.)
-
-## Detune
-
-`TuningLibrary.apply` applies `engine_detune` to the LIVE `cfg` at fielding time (after
-upgrades): `cfg.peak_torque *= clampf(detune, 0, 1)`, run last so it scales whatever torque
-the swapped engine + upgrade kits produced. See [tuning.md](tuning.md) for the full axis table.
-
-## Tests
-
-`tests/headless/test_engine_swap.gd` — `current_engine_id` prefers the swap
-over stock; `recompute_mass` swaps the engine component;
-`recompute_weight_front` moves the CoG by the injected engine position (with
-injected numbers, not authored values — see the project's testing rules);
-`test_car.gd` covers `_apply_engine_swap`'s mass/CoM/
-drivetrain rebuild. `test_tuning_library.gd`
-covers `TuningLibrary.apply`'s `engine_detune` torque scaling.
-
-`test_loot.gd` covers an engine part fielding as `swapped_engine` and a second engine replacing
-the first.
+**The live body keeps the stock weight balance.** The swapped `weight_front` lands in the fitted
+config, where the stage target-time sim reads it (`crates/game/src/world_systems/run/game.rs`), but the
+car's centre of mass and spring split come from `Catalogue::apply_car`'s stock `weight_front` and
+`push` does not rebuild them; only the body's total mass changes.

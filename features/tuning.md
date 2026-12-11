@@ -1,177 +1,57 @@
 # Per-car tuning
 
-**Sources:** `scripts/tuning_library.gd` (`TuningLibrary`), the brake-bias split in
-`scripts/drivetrain.gd`, the `Tuning` group in `scripts/game_config.gd`, the
-fielding hook in `scripts/car.gd` (`apply_owned`), the reusable slider UI in
-`scripts/tuning_panel.gd` (`TuningPanel`), and its one host — the rest-stop page's TUNE
-sub-page (`scripts/free_roam/rest_stop_page.gd`).
-Player state lives on each `OwnedCar` (`Save`,
-[save-persistence.md](save-persistence.md)).
+**Source:** the tuning step at the end of `fitting::field` (`crates/game/src/fitting.rs`,
+helper `tune_axis`); the brake-bias split in `engine_sim::drivetrain::Drivetrain`
+(`crates/engine_sim/src/drivetrain.rs`, the foot-brake split in its step); the per-car
+`tuning` object on each owned car in the profile ([save-persistence.md](save-persistence.md)).
 
-**Tests:** `tests/headless/test_tuning_library.gd`, `tests/headless/test_tuning_panel.gd`, `tests/headless/test_drivetrain.gd`
+**Tests:** none.
 
-**Tuning** is the **free, reversible** per-car handling nudge, made at a rest stop. It used to be the free half of *Tuning & upgrades*, opposite the
-persistent parts model — that model is deleted, and what
-[upgrade-catalogue.md](upgrade-catalogue.md) documents now is the effects funnel run
-boosts and skills share. Tuning is **ungated on every axis** (decision 24); the "needs X
-kit" locks below are gone with the parts that set them. A third, purely
-**cosmetic** system — swapping any car's wheels onto this one — shares tuning's
-free-and-reversible character but touches no stat at all; see
-[wheel-customization.md](wheel-customization.md). Tuning is stored as
-per-car deltas, costs nothing, and is reset instantly; it is never written back to
-the authored GameConfig.
+Tuning is a free, reversible per-car handling nudge, stored as a `tuning` object on each
+owned car record and applied when the car is fitted. It is never written back to the
+authored config.
 
-## The three axes
+**No screen sets it.** There is no tune page and no code that writes it, so every car's `tuning` stays `{}` and the step below is a no-op in play. A car record that
+carries values (an old save, a hand-edited profile) still has them applied.
 
-Each owned car stores `tuning = { grip_balance, brake_bias, aero_balance,
-engine_detune }`. The first three are the **handling axes** — a single
-normalized slider in `[-1, +1]`, default `0` (= the baseline, neutral) — and are
-the only entries in `TuningLibrary.AXES`; `engine_detune` is a direct `[0, 1]`
-torque scale, default `1.0` (full power), stored in the same `tuning` bag but with **no
-slider anywhere** (see below).
+## The axes
 
-| Axis | Slider | Maps to | Gated by |
-|------|--------|---------|----------|
-| `grip_balance` | −1 understeer ↔ +1 oversteer | shifts `wheel_friction_slip_front`/`_rear` | always available |
-| `brake_bias` | −1 rearward ↔ +1 forward | the front/rear `brake_bias` split (drivetrain) | always available |
-| `aero_balance` | −1 front ↔ +1 rear | shifts `downforce_front`/`_rear` | always available (decision 24 ungated it) |
+`tuning = { grip_balance, brake_bias, aero_balance, engine_detune }`. The first three are
+handling sliders in `[-1, +1]` (clamped by `tune_axis`), default `0` = neutral.
+`engine_detune` is a direct `[0, 1]` torque scale, default `1` (full power).
 
-**`grip_balance` changed character with grip-servo steering** ([car-physics.md](car-physics.md)
-→ Steering). It trims each axle's **μ** — the force a tire makes at a given slip — not
-`slip_peak`, which is *where* that peak sits. The steering servo targets **slip**, so front
-grip tuning no longer changes how far the car can turn; it changes how much force the car gets
-for turning that far. The slider still shifts the understeer/oversteer balance, but the felt
-mechanism is force, not angle.
+| Axis | Range | Maps to |
+|------|-------|---------|
+| `grip_balance` | −1 understeer ↔ +1 oversteer | `wheel_friction_slip_front × (1 + t·tuning_grip_authority)`, `_rear × (1 − t·tuning_grip_authority)` |
+| `brake_bias` | −1 rearward ↔ +1 forward | `brake_bias + t·tuning_brake_authority` |
+| `aero_balance` | −1 front ↔ +1 rear | `downforce_front × (1 − t·tuning_aero_authority)`, `downforce_rear × (1 + t·tuning_aero_authority)` |
+| `engine_detune` | 0–1 | `peak_torque × detune` |
 
-**`engine_detune`** ([engine-swap.md](engine-swap.md)) is stored in the per-car
-`tuning` bag alongside the three handling axes, and `TuningLibrary.apply` still
-reads it and applies it **last** (after grip/brake/aero) — a direct `0–100%`
-scale on the fitted engine's torque, so it scales whatever torque the swapped-in
-engine + upgrade kits produced. But it is **not** a `TuningLibrary.AXES` entry
-and it has **no slider at all right now**: it was never in the tuning panel (detune is a
-power / power-to-weight knob, not a handling axis), it lived in the `UpgradesGrid`'s
-`tune` tile, and that grid is deleted with the parts model.
+Grip and aero are symmetric scalings, so a slider can never zero or invert a value at
+authorities below 1. `grip_balance` trims each axle's μ (the force a tyre makes), not
+where its slip peak sits, so with grip-servo steering ([car-physics.md](car-physics.md),
+Steering) it changes how much force the car gets for a turn, not how far it can turn.
 
-**So the field is stored, read and applied, but unreachable.** `TuningLibrary.apply`'s clamp
-is live; nothing today writes it.
+## Where it runs
 
-## Application (`TuningLibrary.apply`)
+`fitting::field` builds the fitted config from scratch every time: the catalogue car
+(`Catalogue::apply_car`), an engine swap, the run's parts and boosts, then tuning, then the
+drive mode and `gear_for_top_speed`. Because each fitting starts from the game's base
+config, nothing compounds between fittings. `fitting::apply` pushes the result into the
+live car (`push`).
 
-Pure static, mutates the live `cfg` (`Config.data`) in place. It is **step 3** of
-the field-the-car pipeline (`car.gd.apply_owned`):
+Each car authors its own `brake_bias` in `config/catalogue/cars.json`; `apply_car` copies
+it onto the config, falling back to the `game.toml` default. The tuning shifts it about
+that baseline.
 
-```
-1. CarLibrary baseline   apply_car(index)         -> Config.data
-2. Installed upgrades    UpgradeLibrary.apply()     (changes the baseline)
-3. Per-car tuning        TuningLibrary.apply()      (re-balances it)   ← here
-4. Damage multipliers    power/steer degraded by HP
-```
+## The brake-bias split
 
-Running after step 2 means tuning balances whatever baseline the upgrades produced,
-and the gating reads the same upgrades (only **enabled** parts count — a part
-toggled off in the upgrades menu neither changes the baseline nor unlocks sliders). Each axis is a symmetric shift of
-its config pair scaled by a `config::Config` authority knob, so a slider can never zero
-or invert a value:
+`brake_bias` is the front axle's share of foot-brake torque. In the drivetrain step the
+foot brake is `total = brake × brake_torque × 2`, split `front = total × brake_bias`,
+`rear = total × (1 − brake_bias)` plus the handbrake's `handbrake_torque`. The `× 2`
+makes `brake_bias = 0.5` an even split of `brake_torque` per axle.
 
-- **grip:** `front *= (1 + t·grip_authority)`, `rear *= (1 − t·grip_authority)` — so
-  `+1` (oversteer) adds front grip / removes rear grip, and `−1` (understeer) is the mirror.
-- **aero:** same shape on `downforce_front`/`_rear`, **only** with the aero kit; a
-  no-op otherwise. The aero kit's visual wing (spoiler/splitter) is covered in [aero-parts.md](aero-parts.md).
-- **brake bias:** each car authors its own default `brake_bias` in `CarLibrary`,
-  seeded onto `cfg` by `apply_car`. The slider shifts it about that per-car
-  baseline: `brake_bias += t·brake_authority`, ungated (no upgrade needed). Free-roam
-  (`apply_car`, no `OwnedCar`) uses the car's default directly. A car that omits the
-  field falls back to the `game.toml` `brake_bias` default.
+## Config knobs
 
-Tuning is resolved **once at fielding**, like `apply_car`, and re-derived by `Car.retune` when it changes.
-
-**Live re-derive baseline.** `Car.retune` re-derives the live config without re-fielding.
-It goes through `Car._rederive_live_config`: restore a **single full baseline**
-(`_live_baseline`, a `{property: value}` snapshot of every `config::Config` script variable,
-captured once at fielding after `apply_car` + engine swap, before upgrades/tuning), then
-re-apply the upgrade and tuning layers top-to-bottom. Because every re-derive starts from the *complete* baseline, no field can
-carry stale state from a prior upgrade/tuning into the next re-derive — the class of bug
-where `refit` left an old detune baked into `peak_torque` (a "really slow" car that could
-never climb back to full power) is impossible by construction. There is deliberately no
-per-library "touched fields" list to drift out of sync with `apply()`. The baseline is a
-plain dict rather than `config.duplicate()` because the live engine fields (`peak_torque`,
-`redline`, …) are non-`@export` vars that `Resource.duplicate()` would reset to defaults.
-Regressions: `test_retune.gd` — `test_refit_then_retune_matches_a_fresh_field_no_compounding`
-(+ grip / aero-overlap / opposite-order / repeated-refit siblings), all asserting the
-invariant *live re-derive == a fresh `apply_owned` of the same final state*.
-
-## The brake-bias split (`drivetrain.gd`)
-
-`brake_bias` is the fraction of foot-brake torque sent to the **front** axle. In
-`Drivetrain.step` the foot brake is `total = brake · brake_torque · 2`, split
-`front = total · brake_bias`, `rear = total · (1 − brake_bias) + handbrake`. The
-`· 2` normalisation makes `brake_bias = 0.5` reproduce the old equal split exactly
-(regression-guarded by `test_drivetrain.test_brake_lockup`).
-
-## `config::Config` knobs (`Tuning` group)
-
-| Field | Default | Purpose |
-|-------|---------|---------|
-| `brake_bias` | `0.5` | Fallback front share of foot-brake torque (`0.5` = even). Only used for a car that omits its own `brake_bias`; otherwise `CarLibrary.apply_car` seeds it per-car. |
-| `tuning_grip_authority` | `0.15` | Max grip fraction shifted front↔rear at slider \|1\|. |
-| `tuning_brake_authority` | `0.3` | Half-span of `brake_bias` the slider moves from the car's default. |
-| `tuning_aero_authority` | `0.5` | Max downforce fraction shifted front↔rear at slider \|1\|. |
-
-Health is restored only by the free between-stage field repair (tuned by the
-`field_repair_*` fractions — see [damage.md](damage.md)); there is no paid
-full-restore action any more, and no wreck state to flag — 0 HP is a driving
-state, not an ending (see [damage.md](damage.md) "state, not event").
-
-## The tuning UI (`TuningPanel`)
-
-The three handling-axis sliders live in one reusable control, `TuningPanel`
-(`scripts/tuning_panel.gd`, a `VBoxContainer`), hosted by the rest-stop page. Each labeled slider row (name + value column, slider, extremity labels,
-and the focus highlight) is built by the shared `SliderRow.build` helper
-(`scripts/slider_row.gd`), so a slider looks and behaves the same wherever the game offers
-one. It owns the slider rows, the **Reset to neutral** action, and the
-immediate `Save.set_tuning`
-persistence; a host binds it with `setup(owned_car, on_change, on_wheels := Callable())`
-and calls `refresh()`, and is notified via `on_change` after each edit so it can re-field
-the car. There are no locked axes to grey out any more: tuning is ungated on every axis
-(decision 24), and `TuningLibrary.axis_unlocked` went with the parts model that gated it.
-**Reset to neutral** clears the three handling axes back to `0`.
-
-### The action buttons live in the HOST's bottom row
-
-`TuningPanel` **builds** its two action buttons — **Reset to neutral** (`_reset_button`) and
-**Wheels** (`_wheels_button`) — but deliberately does **not** parent them. It exposes them via
-`action_buttons() -> Array[Button]` (in left-to-right order) and the HOST places them in the
-page's single centred bottom action row, beside that page's own `< Back` (the rest-stop
-page loops over `action_buttons()`). They used to be full-width rows
-stacked inside the panel's own body, which made the page read as a different kind of screen —
-see [ui-design-system.md](ui-design-system.md) → *A page's actions go in ONE bottom row*. A host
-that never adds them shows them nowhere and never frees them.
-
-The **Wheels** button (native `FOCUS_ALL` like the sliders and Reset) fires `on_wheels()`.
-`on_wheels` defaults to an invalid `Callable`, and `TuningPanel` **hides** the button
-whenever the host did not wire one (`_wheels_button.visible = _on_wheels.is_valid()`). The
-rest-stop page leaves it unset, so **the button is unreachable today**. See
-[wheel-customization.md](wheel-customization.md).
-
-- **Rest-stop TUNE page** (`free_roam/rest_stop_page.gd`) — the panel bound to the active
-  car. Its `on_change` calls **`Car.retune(LootRules.fielded(owned))`** (NOT `apply_owned`):
-  tuning only shifts config fields read live each physics step, so `retune` restores the
-  pre-tuning baseline (a snapshot taken in `apply_owned` before `TuningLibrary.apply`) and
-  re-applies the new tuning — no wheel relocation, pose reset, or engine rebuild.
-  Re-fielding a live `VehicleBody3D` via `apply_owned` would relocate its wheels
-  (detach/re-attach) and reset its pose, corrupting the body (wheels drop through the
-  floor — see the `Car.respawn` note).
-
-## Tests
-
-- `tests/headless/test_tuning_library.gd` — neutral is a no-op; grip shifts rearward
-  forward (oversteer) monotonically; brake bias is tunable; every axis is ungated
-  (decision 24); slider clamp.
-- `tests/headless/test_drivetrain.gd` — the brake-bias split sends the foot brake to
-  the chosen axle (`brake_bias` 1.0 locks the front, 0.0 the rear); `0.5` regression.
-- `tests/headless/test_tuning_panel.gd` — the shared `TuningPanel` in isolation: a
-  slider per axis, editing writes the axis + fires `on_change`, Reset clears the deltas,
-  and a tune bakes into the config via `TuningLibrary.apply`.
-- `tests/headless/test_retune.gd` — `Car.retune` applies a changed tuning to the
-  live config, is idempotent (no compounding), and does NOT reshape/reset the body
-  (the drop-through-floor regression).
+`config/game.toml`: `brake_bias` (fallback front share for a car without one),
+`tuning_grip_authority`, `tuning_brake_authority`, `tuning_aero_authority`.

@@ -1,31 +1,52 @@
-# Rust crates and the Phase 3 build spike
+# Platform base: physics, renderer, platform layer and the web build
 
-The Rust side of the native migration (`todo/2026-11-27-rust-native-migration.md`, plan in `todo/2026-11-28-phase-3-plan.md`): small crates plus CI jobs that prove each risky assumption before more is built on it.
+**Source:** `crates/physics`, `crates/render`, `crates/platform`, `crates/assets`, `crates/app`
+(`main.rs`, `web.rs`, `checks.rs`, `mobile.rs`), `tools/build_viewer_web.sh`, `web/game/index.html`.
+
+**Tests:** `crates/physics/src/drop_check.rs` (`#[cfg(test)]`), `crates/physics/tests/determinism_option.rs`,
+`crates/render/tests/probe.rs`, `crates/render/tests/renderer.rs`; the platform checks below.
+
+The crates every other part of the game stands on:
 
 | Crate | Role |
 |---|---|
-| `crates/assets` | Reads the neutral `.tapn` files (see [neutral-format.md](neutral-format.md)); `asset_check` bin. No GPU/window deps. |
-| `crates/physics` | Jolt 5.4.0 (submodule `third_party/JoltPhysics`) through a C++ shim built by `build.rs`; cross-platform-deterministic; `spike.rs` is the R1 box-drop scene. |
-| `crates/render` | wgpu 25 `Gpu`, WGSL shaders, `cull_cpu` reference and the GPU `Probe` (R5/R6). Renderer core: [renderer.md](renderer.md). |
-| `crates/platform` | The only native-vs-web fork: `Workers::spawn(..).join().await`, `sleep_ms`, `load`. |
-| `crates/app` | `viewer` bin (native) and wasm lib; `viewer --check=<jolt\|jolt_worker\|gpu>` runs one check; `viewer --replay` plays the Hafren recording through the game (`viewer.rs`, see [renderer.md](renderer.md), [benchmark.md](benchmark.md)); web: `?replay=1` (`web.rs` -> `run_replay`). |
+| `crates/assets` | Reads the neutral `.tapn` files and the level bake into plain CPU data (see [neutral-format.md](neutral-format.md)); `asset_check` bin prints their manifest. No GPU or window dependencies. |
+| `crates/physics` | Jolt 5.4.0 (submodule `third_party/JoltPhysics`) through a C++ shim (`cpp/shim.cpp`, built by `build.rs`), with Jolt's cross-platform `deterministic` feature on by default. `drop_check.rs` is the box-drop scene the determinism checks use. |
+| `crates/render` | wgpu 25 (`Gpu`), the WGSL shaders, the CPU culling reference `cull_cpu` and the GPU `Probe`. Renderer core: [renderer.md](renderer.md). |
+| `crates/platform` | The only crate that knows native from web: the worker pool (`Workers::spawn(..)` → `Job`, `.join().await` / `try_take`), `sleep_ms`, `load` / `load_many`, `now_ms`, plus audio, storage, input, pads, window and HTTP modules. |
+| `crates/app` | The `viewer` bin (native) and the wasm lib (web): the playable game (`viewer --play`, the web page with no query), the Hafren replay (`viewer --replay`, `?replay=1`; see [benchmark.md](benchmark.md)) and the platform checks (`--check=<name>`, `?check=<name>`). |
 
-`tools/dep_guard.sh` forbids wgpu/winit/cpal/web-sys in the `assets` and `physics` trees.
+`tools/dep_guard.sh` fails if a headless crate (`assets`, `physics`, the simulation crates, `config`,
+`ui`, `game`) pulls in wgpu, winit, cpal or web-sys.
+
+## Platform checks (`--check=<name>`)
+
+`crates/app/src/checks.rs` `run` executes one check and returns `{"ok", "detail"}` JSON, natively
+(`viewer --check=<jolt|jolt_worker|gpu>`) and in the browser (`?check=<name>`, through
+`web.rs` `run_jolt_trace` / `run_jolt_worker` / `run_gpu_probe`), so the two outputs can be diffed.
+`tools/web_check.mjs <check> [--expect=<native.json>]` drives headless Chromium through it. What each
+check proves: [determinism.md](determinism.md) → "Physics determinism checks".
+
+The GPU tests in `crates/render/tests` run only with `TAPPA_GPU=1`; `TAPPA_GPU_FALLBACK=1` asks for a
+software adapter and `TAPPA_GPU_ADAPTER=<name>` (e.g. `llvmpipe`) requires a particular one.
 
 ## Web build (`tools/build_viewer_web.sh`)
-- Pinned nightly with build-std + atomics; Jolt's C++ is compiled by wasi-sdk 25 (`tools/wasi_sdk.sh`) for `wasm32-wasip1-threads` and linked into `wasm32-unknown-unknown` with shared, imported memory. `JPH_PLATFORM_WASM` is defined by hand.
-- `wasm-bindgen` 0.2.104 (older versions panic on C++ static constructors). Output goes to `build/viewer/`.
-- `crates/physics/src/wasm_stubs.rs` stubs the five WASI imports and no-ops `atexit`/`__cxa_*`, otherwise wasm-ld's dtors wrapper traps during init.
-- Linked with `--entry=_initialize`, so wasm-ld doesn't wrap every export in `__wasm_call_ctors`/dtors (that re-ran Jolt's static constructors in every rayon worker and hung `initThreadPool` intermittently); `crates/app/src/web.rs` runs the constructors once from a `#[wasm_bindgen(start)]`.
-- The script rewrites the rayon worker's `import('../../..')` to `viewer.js` so a plain static server works.
-- `web/game/index.html` needs COOP/COEP (`crossOriginIsolated`); it starts the rayon pool only for `?check=jolt_worker`.
 
-## CI risk jobs (formerly `.github/workflows/test.yml`, deleted; see `git log -- .github/workflows/test.yml`)
-| Job | Proves |
-|---|---|
-| Rust native | R1 (Jolt drop trace identical across runs), R1b, R6 on lavapipe |
-| Rust web | R2 shared memory + no stray WASI imports, R3 wasm trace == native, R4 shape built on a worker, R5 WebGPU probe on SwiftShader. Runs on ubuntu-24.04 (Playwright 1.52 has no 26.04). `tools/web_check.mjs` drives headless Chromium with a 4 min hard timeout. |
-| Rust Windows | R6 on WARP |
-| Rust Apple / Android | R7 builds (iOS needs `IPHONEOS_DEPLOYMENT_TARGET=16.0`). The iOS app ("TAPPA Rust", landscape) plays the game full-screen: `ios/Viewer/main.m` calls `mobile.rs` `viewer_play(<bundle>/data)`, which runs `play::run` (winit owns `UIApplicationMain`; iOS 27 kills apps without the scene lifecycle, so `Info.plist` declares `ViewerSceneDelegate` from `main.m`, which moves winit's windows into the scene; the iOS simulator can't run the renderer (no indirect draws), so it only checks startup; touch: hold = throttle, left/right 40% steers, two fingers brake, pause button via `Shell`; audio is the silent stub; menus and HUD keep inside the notch via `Shell::set_safe_area`, fed by `platform::window::safe_area`, unverified on a device). `tools/build_viewer_ios.sh` stages `build/neutral`, the Hafren bake files, `hafren.rec` and `car_setup*` into `ios/data/`, which `ios/project.yml` bundles as a folder reference (needs `build/neutral` and `tools/levels/*.bake.bin` present, so the CI job needs them fetched). Android also plays the game: `android_main` extracts (on a thread) the bundled `assets/data` (listed by `data/index.txt`, staged by `tools/build_rust_android.sh`) into `internal_data_path` on first launch or version change, sets `HOME` there, hands winit the `AndroidApp` (`platform::window::set_android_app`) and runs `play::run`; touch is the iOS input; audio is AAudio via the `ndk` crate (`platform::audio`); the old offscreen replay still runs when `<external_data_path>/replay` exists. Not yet run on a device. The deploy workflow's `export-ios-viewer` also signs the iOS viewer and uploads it to TestFlight (`tools/build_viewer_ios.sh ipa`, secret `IOS_VIEWER_PROVISIONING_PROFILE_B64`; see release-pipeline.md) |
+- A pinned nightly (`NIGHTLY`, default in the script) with `build-std` and atomics; Jolt's C++ is
+  compiled by wasi-sdk (`tools/wasi_sdk.sh`) and linked into `wasm32-unknown-unknown` with shared,
+  imported memory. `crates/physics/build.rs` defines `JPH_PLATFORM_WASM` by hand.
+- `wasm-bindgen` is pinned at 0.2.104 (older versions panic on C++ static constructors). Output goes
+  to `build/viewer/`.
+- `crates/physics/src/wasm_stubs.rs` stubs the few WASI imports the wasi-sdk libc/libc++ archives use
+  and no-ops `atexit` / `__cxa_*`, so the module needs no WASI host.
+- Linked with `--entry=_initialize`, so wasm-ld doesn't wrap every export in the constructor/destructor
+  calls (that re-ran Jolt's static constructors in every rayon worker and hung `initThreadPool`);
+  `web.rs` `start` (`#[wasm_bindgen(start)]`) runs `__wasm_call_ctors` once.
+- The script rewrites the rayon worker's `import('../../..')` to `viewer.js` so a plain static server
+  works, inlines the Jersey 10 font into `index.html` for the loading screen, and copies
+  `benchmark/runs/hafren.rec` next to the page.
+- `web/game/index.html` needs COOP/COEP (`crossOriginIsolated`). It starts the rayon pool for the
+  `jolt_worker` check and for playing (2–4 threads).
 
-Probe tests are gated by env: `TAPPA_GPU=1`, `TAPPA_GPU_FALLBACK=1`, `TAPPA_GPU_ADAPTER=llvmpipe`.
+Mobile and desktop packaging (iOS `viewer_play`, Android `android_main`, Windows, Linux) and the CI
+jobs that build them: [release-pipeline.md](release-pipeline.md).

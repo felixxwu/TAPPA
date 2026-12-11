@@ -1,87 +1,51 @@
 # Loading — the level-load pipeline
 
-Where the level's load time goes, how it is measured, and what the loading cover shows.
+How the game loads Hafren Forest, when the loading cover lifts, and what the cover shows.
 Start here before optimising load time.
 
 Related: [level-streamer.md](level-streamer.md) (the tile streaming),
-`rendering.md` (shader pre-warm), `testing.md` (why tests avoid the real level).
+[testing.md](testing.md) (which tests need the baked level files).
 
-**Tests:** `tests/headless/test_loading_screen.gd`, `tests/headless/test_loading_tips.gd`
+**Tests:** `crates/game/tests/pages.rs` → `loading_dots_cycle_and_tips_rotate_unless_locked`.
 
 ## The pipeline
 
-`level_view.gd` → `_ready` runs the whole load behind the `LoadingScreen`. In order:
+`crates/app/src/play.rs` drives it, behind the loading cover:
 
-| step | what it does | `load_ms` key |
+| step | where | what it does |
 |---|---|---|
-| Parse | reads the level JSON (`game.toml` `level_path`) | `parse` |
-| Build | `load_level` — the baked ground, buildings, props, streamer | `built` |
-| Field the car | restores the saved car and pose (`restore_saved_car`, `saved_pose`) | — |
-| Prefill | `LevelStreamer.prefill_async` streams in the tiles around the car | `prefill` |
-| Effects | `_add_effects` (dust, smoke, tyre marks, flames, lamps, shadow) | — |
-| Warm-up | `_warm_up` compiles shaders behind the cover (skipped headless) | `warm_up` |
+| Boot | `setup` | opens the GPU, loads the start car and the shell (fonts, UI) in parallel, then `Shell::begin_loading` puts the cover up |
+| Fetch | `game_loop::load_game` (started on the second frame) | reads the level bake, the level JSON, the buildings bake, the stage recording and the spectator models together (`platform::load_many`) |
+| Build | `Game::load` (`crates/game/src/load.rs`) | builds the level, car and streamer around the spawn pose |
+| Start | `start_play` | attaches audio, restores the saved profile and pose (`persist.place_saved`), then `World::settle_game` draws until the renderer has nothing pending |
+| Settle | `lift_loading_when_settled` | waits until no streaming job, streamer queue or ground-cover change has happened for `SETTLED_FRAMES` frames in a row, then `Shell::end_loading` drops the cover |
 
-Each step `print()`s its time (`level view: … ms`) and lands in `LevelView.load_ms`, which the
-benchmark report reads. `loaded` is emitted once the level is up.
+`Shell::reboot` (after "new game" wipes the save, or the account page asks to reload) closes the menus and puts the cover back
+up the same way.
 
-`LoadingScreen`'s visible line is never the build step: it is a random pick (`RngStreams.shared("loading_tips")`) from
-`LoadingTips.TIPS` (`scripts/loading_tips.gd`), drawn once in `_init()` and then **cycled
-to a fresh draw every 7 seconds** (`LoadingScreen._TIP_CYCLE_SEC`) for as long as the
-overlay is up, so a long load doesn't sit on one sentence for its whole duration. Each tip
-is a short, standalone gameplay fact about the Hafren level (the free Shop and Garage, turbo lag, snow grip, the map teleport, …) verified
-against the mechanic it names — every entry must read correctly in ISOLATION, since the
-player only ever sees one at a time.
+## The cover
 
-**Pinned headline** (`LoadingScreen.pin_title`, via `Scenes.change_to(tree, path, cover_title)`): names why
-the load is happening, and later `set_title()` calls leave it in place.
+`crates/game/src/pages/loading.rs` holds the cover as plain state (`Loading`) stepped by
+the frame time in `Shell::prepare`, and its UI tree (`build`, `sync`):
 
-`set_step()` **locks** the step line (`_step_locked`) so the
-7-second tip cycle never overwrites a caller's own status text.
+- **Tip line:** a random pick from `TIPS`, switched to a different tip every `TIP_CYCLE_S`
+  seconds so a long load doesn't sit on one sentence. Each tip is a short, standalone fact
+  about the game that must read correctly on its own, since the player sees one at a time.
+- **`set_step`** replaces the tip with the caller's own status text and locks it, so the tip
+  cycle never overwrites it.
+- **`pin_title`** fixes the headline so later `set_title` calls leave it in place.
+- **Dots:** the headline's trailing dots animate 0 → 3 every `DOT_STEP_S`. They are a
+  separate label with a fixed minimum width, so the centred headline doesn't shift as dots
+  come and go (Jersey 10 isn't monospace). `set_title` strips a trailing "…" so the static
+  character and the dots don't stack.
 
-The headline's trailing ellipsis is **animated** (0 → 1 → 2 → 3 dots, looping on
-`LoadingScreen._DOT_STEP_SEC`) rather than a static "…". Because the headline is
-center-aligned, the dots live in a **sibling label** (`_dots`) with a `custom_minimum_size`
-pinned (once, in `_init`) to the pixel width of `_MAX_DOTS` "." glyphs, measured directly
-from `UITheme.font()` — the label's text itself just holds the visible dots (0 to
-`_MAX_DOTS`, no padding). Sizing off a measured pixel width rather than a fixed character
-count means this holds even though the UI font (Jersey10) is **not** monospace — an earlier
-version relied on monospace character padding and visibly shifted the headline when the UI
-font changed away from the old (monospace) Syne Mono. `set_title()` strips a trailing "…"
-from the supplied text so the static character and the animated dots don't stack.
+While the cover is up `Shell::input` ignores input and the HUD is not drawn.
 
-## Frame cap during load
+## Frame rate during the load
 
-`level_view.gd` → `_ready` applies a **loading-phase** cap before the build
-(`WorldRuntime.loading_cap(touch)`) and the player's real cap (`FpsSetting.resolve()`) once the
-warm-up is done, both through `WorldRuntime.apply_fps_cap`.
+There is no separate loading cap: the player's frame cap (`crates/game/src/shell/fps.rs`)
+applies throughout. `loading_max_fps` and `loading_touch_max_fps` in `config/game.toml` are
+not read by any code.
 
-**The two caps are GameConfig fields** — `loading_max_fps` (non-touch) and
-`loading_touch_max_fps` (touch/web), authored in `scripts/game_config.gd` and read by
-`loading_cap`; see
-[configuration.md](configuration.md) → *Loading*.
-
-`applied_fps_caps` records each cap applied, so tests can read the intent.
-
-Why it matters, measured on a real web export at the web-touch branch:
-
-```
-max_fps=30  100 x await process_frame = 3341.9 ms  (33.42 ms/frame)
-max_fps=0   100 x await process_frame =  833.5 ms  ( 8.34 ms/frame)
-```
-
-The limiter is exact to within 0.3%, so **every awaited frame during the load costs a
-full frame period** at a 30 fps cap. The load awaits hundreds of frames.
-
-The loading cap is bounded rather than uncapped on touch: running a phone flat-out for a
-long load is a thermal/battery problem that then throttles gameplay. It is skipped
-entirely when `Benchmark.active`, because `benchmark_mode.gd` snapshots `Engine.max_fps`
-into `_saved_max_fps` and a transient value must never land there.
-
-> When measuring this in a browser, **keep the tab foregrounded** — Chrome suspends
-> `requestAnimationFrame` in a background tab, which freezes the Godot main loop and
-> produces junk samples in the hundreds of ms per frame.
-
-## Cost model, in one line
-
-Tests never load the real level: they use `SceneTestHelpers.add_level_world()`, a tiny flat
-level that loads in well under a second. See `testing.md`.
+> When measuring load time in a browser, **keep the tab foregrounded**: Chrome suspends
+> `requestAnimationFrame` in a background tab, which stalls the game loop.

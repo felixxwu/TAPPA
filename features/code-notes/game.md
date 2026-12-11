@@ -9,7 +9,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `take_changes`: The knob moves made since the last call, oldest first.
 - `disturbed`: Something unrelated to the knobs changed what a frame costs (teleport, weather, menus).
 - `from_dict`: Restores what `to_dict` saved, tolerating missing, unknown or out-of-range entries.
-- `mean_since`: Mean (cost, draws, prims) in f32 like Godot's Vector3; `None` with fewer than 10 frames.
+- `mean_since`: Mean (cost, draws, prims) in f32; `None` with fewer than 10 frames.
 - `fit_add`: Least-squares fit of frame cost against draw calls and thousands of primitives, slowly forgetting old frames.
 
 ## `crates/game/src/adaptive/knob.rs`
@@ -33,7 +33,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `EngineAudio`: Edge memory for the nitrous cues, so each fires once.
 - `new_voice`: The engine's sound settings when they differ from the last ones returned: at the start, and after a new car, engine or part.
 - `frame`: Reads and clears the engine's one-shot flags. `dist_sq` is camera to car, `None` when there is no camera.
-- `synth_config`: The `config::Config` fields `EngineAudioSynth._init` reads.
+- `synth_config`: The `config::Config` fields the engine synth (`synth::SynthConfig`) reads.
 
 ## `crates/game/src/audio/library.rs`
 
@@ -42,15 +42,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/audio/mod.rs`
 
-- `BeepSpec`: `Audio.beep_spec`: a beep request with the configured defaults filled in.
-- `new`: `headless` games log beeps and keep the music state moving but queue no commands, like Godot's dummy audio.
-- `play_beep`: `Audio.play_beep`: always logged for the replay trace (zeros mean "the default"), queued to the audio thread unless headless.
-- `take_beeps`: Beeps since the last call, for `GameTrace.read`.
+- `BeepSpec`: A beep request with the configured defaults filled in.
+- `new`: `headless` games log beeps and keep the music state moving but queue no commands.
+- `play_beep`: Always logged for the replay trace (zeros mean "the default"), queued to the audio thread unless headless.
+- `take_beeps`: Beeps since the last call, for `trace::read`.
 - `set_music_volume`: Applies a slider value; returns the clamped value for the caller to save.
 - `update`: One frame of music: the director's decisions become commands, and the engine bus mutes while a loading screen is up.
 - `publish_engine`: Hands the engine state to the audio side: the frame replaces the slot's value, the cues each play once.
 - `row`: The tick's `audio` row for the replay trace.
-- `update_engine_audio`: Frame side (`engine_audio.gd` `_process`): reads the engine's audio state and queues it. `camera` is where the player listens from.
+- `update_engine_audio`: Frame side: reads the engine's audio state and queues it. `camera` is where the player listens from.
 
 ## `crates/game/src/audio/music_director.rs`
 
@@ -98,14 +98,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `WheelPose`: One wheel as drawn: hub in car space, steering about y, and spin about the axle in the renderer's sign (forward driving is negative).
 - `lean`: Camber as a lean about the car's forward axis, signed for the wheel's side (positive tips the top towards -x).
-- `wheel_poses`: One pose per physics wheel, in the car's wheel order. A tyre never draws above its authored mount: travel past it (`hidden_bump_travel`) is hidden. Godot poses the mesh before its own wheel node turns by the ground roll of the tick, so what is drawn is the simulated spin minus that roll.
+- `wheel_poses`: One pose per physics wheel, in the car's wheel order. A tyre never draws above its authored mount: travel past it (`hidden_bump_travel`) is hidden. What is drawn is the simulated spin minus the tick's ground roll (`Car::wheel_roll`).
 - `wheel_poses`: The same frame the tyre's heading comes from, so the drawn wheel and the simulated one agree.
 - `lean_for`: The drawn lean (rotation about the car's forward axis) for a camber: negative camber (top in) tips a right wheel's top towards -x and a left wheel's towards +x.
-- `exhaust_locals`: Tail pipes as (x, y, z, yaw degrees) in car space: the car's authored `exhaust_offsets`, else two straight-back pipes at the rear axle (`GameConfig.exhaust_locals_for`).
-- `smoke_local`: Where engine smoke leaves the car: lateral and height from `engine_smoke_offset`, length from the engine's place along the wheelbase (`Car._compute_engine_smoke_local`).
-- `LampLevels`: How bright the head and tail lamps glow, each 0..1 (`CarLamps.lamp_levels`): headlights follow the night cone strength; tail lamps run dim with it and light fully under the foot brake.
-- `headlight_amount`: The headlight cone's strength for weather `id`, 0..1: the weather row's `headlights` field read from the config (`WeatherLibrary.headlight_amount`).
-- `lamp_locals`: Where a car's head and tail lamps sit in car space (`GameConfig.lamp_locals_for`); a car with no authored entry has none.
+- `exhaust_locals`: Tail pipes as (x, y, z, yaw degrees) in car space: the car's authored `exhaust_offsets`, else two straight-back pipes at the rear axle.
+- `smoke_local`: Where engine smoke leaves the car: lateral and height from `engine_smoke_offset`, length from the engine's place along the wheelbase.
+- `LampLevels`: How bright the head and tail lamps glow, each 0..1: headlights follow the night cone strength; tail lamps run dim with it and light fully under the foot brake.
+- `headlight_amount`: The headlight cone's strength for weather `id`, 0..1: the weather row's `headlights` field.
+- `lamp_locals`: Where a car's head and tail lamps sit in car space; a car with no authored entry has none.
 - `lamp_levels`: The lamp brightness this tick: the shown weather's headlight strength and the car's brake lamp.
 - `top_x`: A rotation about the car's forward axis by `lean` takes the point straight above the hub to (-sin, cos).
 - `negative_camber_tips_the_top_of_either_wheel_towards_the_car_and_positive_away`: +x is the car's right: a right wheel's top going to -x is inwards, a left wheel's going to +x is inwards.
@@ -124,7 +124,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/cloud/busy.rs`
 
 - `cover`: A full-screen cover that stays up at least `MIN_COVER_VISIBLE_SEC`, so a fast reply doesn't flash.
-- `ambient`: A small inline note that goes away the moment the call ends.
 - `end`: Ends the busy state and returns how many more seconds the UI should keep the cover up first.
 - `failure_text`: The one place a failed reply becomes player-facing text; empty when it succeeded.
 
@@ -133,13 +132,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `os`: `std::env::consts::OS`: "macos", "windows", "linux", "android", "ios".
 - `store_build`: Signed Play Store / App Store builds, the only ones whose links open the app.
 - `link_domain`: The Firebase Hosting domain that serves the app-link files.
-- `with_emulators_from_env`: Points at the local emulators when the same environment variables as the Godot build are set.
+- `with_emulators_from_env`: Points at the local emulators when `FIREBASE_AUTH_EMULATOR_HOST` / `FIRESTORE_EMULATOR_HOST` are set.
 - `sign_in_link_body`: The `sendOobCode` body. Store builds add the Hosting domain and app id so the emailed link opens the app; everywhere else the landing page shows a code to paste.
 
 ## `crates/game/src/cloud/mod.rs`
 
 - `Out`: The outcome of any cloud call: `error` is player-facing text, `state` names how a sync ended.
-- `Event`: What Godot's cloud signals carried; the app drains them with `take_events`.
+- `Event`: What the cloud reports; the app drains them with `take_events`.
 - `guest`: The multiplayer guest session, kept apart from the cloud-save account.
 - `multiplayer_auth`: The Firebase config, id token and uid a lobby signs its room messages with. Not signed in: starts a guest (anonymous) sign-in and returns `None` until it lands; call again each frame.
 - `multiplayer_auth`: A failed attempt waits a few seconds rather than asking the server again every frame.
@@ -155,7 +154,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Poller`: Returns the reply once it has arrived; `Err` is a transport failure (any HTTP status, even 4xx, is `Ok`).
 - `Transport`: The app implements this over `platform::http::request`; tests use a fake server.
-- `uri_encode`: Percent-encodes everything but the unreserved characters, as Godot's `uri_encode`.
+- `uri_encode`: Percent-encodes everything but the unreserved characters.
 - `request_json`: Requests go out one at a time; a second caller waits its turn.
 - `yield_now`: Resumes on the next tick.
 - `Op`: The result slot of a spawned operation; `take` returns it once, after the operation finished.
@@ -180,11 +179,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/crowd.rs`
 
-- `(module)`: Roadside spectator crowds (`spectator_group.gd`): each group steers its members away from the car, the road, trees and each other, and knocks over whoever the car reaches. The steering is the part the Godot recording pins to a millimetre. Scalars here follow GDScript: Vector2 parts are f32, every plain number is f64, and a Vector2 times a float rounds the float to f32 first.
-- `Params`: `SpectatorGroup.spectator_params`, as far as the crowd reads it.
+- `(module)`: Roadside spectator crowds: each group steers its members away from the car, the road, trees and each other, and knocks over whoever the car reaches. Scalars keep the precision the recorded crowd behaviour was made with: 2D vector parts are f32, every plain number is f64, and a vector times a float rounds the float to f32 first.
+- `Params`: The crowd tuning from the config, as far as the crowd reads it.
 - `combine`: Fleeing and separation share the top tier; road and tree avoidance get the speed left over, then the anchor pull.
 - `knock_launch_velocity`: Launch speed `speed x factor` clamped to the allowed band, aimed along `dir` tilted up by `lift_ratio`.
-- `knock_launch`: What the car's motion does to a knocked body: its launch velocity and tumble spin (`SpectatorGroup.apply_knock_launch`). `forward` is the car's -Z axis, used when it is nearly stopped.
+- `knock_launch`: What the car's motion does to a knocked body: its launch velocity and tumble spin. `forward` is the car's -Z axis, used when it is nearly stopped.
 - `Knocked`: A member the car reached this tick; the caller turns it into a ragdoll and applies the drag.
 - `live_avoid_force`: The road and tree push at `pos`, sampled live: what the per-member cache approximates.
 - `step`: One `_physics_process`: knock whoever the car reached, then (every `sim_interval`th tick) steer the rest. Returns the members knocked.
@@ -204,8 +203,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/events.rs`
 
 - `GameEvent`: `{tick, kind, ...data}`: one change between two trace snapshots.
-- `to_value`: The JSON line the golden holds: tick and kind first, then the data keys.
-- `same`: GDScript `==` on JSON-like values: 100 equals 100.0, which serde's `Value` does not say.
+- `to_value`: One event as a JSON line: tick and kind first, then the data keys.
+- `same`: Loose equality on JSON-like values: 100 equals 100.0, which serde's `Value` does not say.
 
 ## `crates/game/src/fitting.rs`
 
@@ -222,7 +221,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pairs`: `(field, config key)` pairs of a part row's `table`.
 - `apply_part`: Puts one part row on the car at `level` (from 1). A level only ever adds; a part's drawbacks don't change with it.
 - `apply_part`: A car that already has this kind of boost from the factory keeps its own and gains the part's on top.
-- `field`: `Car.apply_owned`'s config half: the car's baseline, its engine swap, its switched-on parts, then its tuning. `base` is the config untouched by any earlier fielding.
+- `field`: The config half of fielding an owned car: the car's baseline, its engine swap, its switched-on parts, then its tuning. `base` is the config untouched by any earlier fielding.
 - `field`: Engine levels add the same share of power with or without forced induction, so the stronger boost replaces base torque.
 - `field`: A small engine turns a small blower, so it loses less to driving it.
 - `crank_nm`: What the engine puts into the clutch flat out at `rpm`: its torque curve and boost, less its own friction.
@@ -299,7 +298,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `corner_index`: The grid cell for a wheel: front axle on the top row, left wheel in the left column.
 - `grip_text`: One grip cell's text; `fraction` is not clamped (over 1 means sliding) and negative means no reading.
-- `from_hsv`: HSV to RGBA, as Godot's `Color.from_hsv`.
+- `from_hsv`: HSV to RGBA.
 - `Damage`: The car's damage readings this frame; `None` for a car with no damage model.
 - `update_damage`: Drives the dial's health rim, impact flash and heat gauge off the damage model.
 
@@ -383,7 +382,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/input/bindings.rs`
 
-- `(module)`: Bindings are stored in Godot's numbering (keycodes, joypad button/axis indices) so old saves load; this file holds the tables to and from the platform's names (DOM key codes, `PadButton`/`PadAxis` debug names) and the saved-dict form.
+- `(module)`: Bindings are stored in Godot's numbering (keycodes, joypad button/axis indices) so saves made by the Godot version still load; this file holds the tables to and from the platform's names (DOM key codes, `PadButton`/`PadAxis` debug names) and the saved-dict form.
 - `RIGHT_MODIFIERS`: Right-hand modifiers share the Godot code of their left twin.
 - `pad_button_to_godot`: `name` is the Debug name of the platform's `PadButton`; the digital trigger buttons have no Godot index.
 - `pad_axis_to_godot`: `name` is the Debug name of the platform's `PadAxis`. Godot reports stick-up as negative Y, gilrs as positive, so the sign multiplier (-1 for the Y axes) must be applied to the value.
@@ -392,7 +391,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/input/remap.rs`
 
-- `(module)`: Rebinding model behind the settings "Key bindings" page: factory defaults from the action table plus the player's saved overrides (one keyboard slot and one controller slot per rebindable action). Port of `input_remap.gd`.
+- `(module)`: Rebinding model behind the settings "Key bindings" page: factory defaults from the action table plus the player's saved overrides (one keyboard slot and one controller slot per rebindable action).
 - `REBINDABLE`: Rebindable actions in display order, with their labels.
 - `bindings_to_json`: The saved `input_bindings` setting as JSON: `{action: {slot: {"type": "key", "keycode": 75}}}`.
 - `bindings_from_json`: Reads the saved setting back; anything that isn't an action, slot and event object is skipped.
@@ -420,7 +419,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/lib.rs`
 
-- `Game`: Everything one run of the game holds. Systems that are not ported yet are absent, not stubbed with fake state.
+- `Game`: Everything one run of the game holds. A system a game was made without is absent (`None`), not stubbed with fake state.
 - `wheel_driving`: A calibrated racing wheel is driving: the car steers directly from the wheel angle.
 - `look_stick`: Right-stick look this tick, -1..1 (positive swings the chase camera to the right); the app sets it before `tick`.
 - `car_swaps`: Counts `swap_car` calls and stage-replay jumps (`stage_replay`), so the renderer can drop the old tyre marks and particles.
@@ -432,7 +431,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/load.rs`
 
-- `GRAVITY`: Godot's `physics/3d/default_gravity`, which `ChaseCamera` reads.
+- `GRAVITY`: The gravity the chase camera divides by to read acceleration in g.
 - `JOBS_PER_TICK`: Ground jobs built on the tick thread per tick, until the app hands them to workers.
 - `LevelFiles`: The bytes of one level's files: the bake, the level JSON and the `.buildings.bin`.
 - `Spawn`: Where the car starts: position and orientation quaternion.
@@ -445,7 +444,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `hull_half`: Half the hull's size along axis `k` (0 across, 2 along the car).
 - `load`: `config` is the live tunables; `setup` is the car from `config::apply_car` with its geometry. The ground around `spawn` is built before this returns.
 - `swap_car`: Puts a different car model (`setup`, geometry included) in the driven car's place, where it stands, then fields it from the profile.
-- `place_car_at`: `LevelView.saved_pose`: the car upright on the ground at (`x`, `z`), turned `yaw` radians about the vertical.
+- `place_car_at`: The car upright on the ground at (`x`, `z`), turned `yaw` radians about the vertical.
 - `focus`: Where the world is built around: the camera, moving with whatever it follows (the car, or a player being watched).
 - `stream_world`: Keeps terrain, trees, fences and bush fields built around the camera, and the ground under the car wherever that is; does nothing for a game made with `Game::new`.
 
@@ -476,9 +475,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `CARD_DRAG_STEP`: `card_carousel_drag_step_fraction`.
 - `card_alpha`: The selected card is opaque; the others fade back (`card_carousel_unselected_alpha`).
 - `CARD_ICONS`: Three lines of body text, the fixed header slot every card page reserves so its cards sit at the same height. Every `icons/cards/*.png` a card can name (`Entry::icon`); the app packs each into the font atlas, so one missing here draws nothing.
-- `CARD_VIEW_PAD`: `CardUI.CARD_ICON_INSET`: how far the icon sits in from the art slot's edges. Godot's card scroll view is a little taller than the cards (room for its scrollbar), so the cards sit this far in.
+- `CARD_VIEW_PAD`: How far the icon sits in from the art slot's edges; the card scroll view is this much taller than the cards, so they sit this far in.
 - `carousel_x`: The row offset that puts card `i`'s middle on the screen's middle; cards can be wider than `CARD_W`, so it reads where layout put them.
-- `frame`: `MenuPage`: a panel that hugs its content, centred, with the action buttons in a row under it.
+- `frame_with`: `MenuPage`: a panel that hugs its content, centred, with the action buttons in a row under it.
 - `back_button`: A `< Back` action button at the row height.
 - `greyed`: Shown but can't be picked: the title is drawn in the muted colour.
 - `icon`: An `icons/cards/` name drawn in the card's art slot (`generic` when empty).
@@ -492,8 +491,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `back`: The `< Back` action row button, with the key Back reports as; `None` for a page whose Back is the host's.
 - `backdrop`: Dim the game behind the page (the pause overlay's backdrop).
 - `actions`: More buttons beside Back.
-- `card_page`: `CardUI.card_page` + `card_list`: a titled row of cards, one focusable title button each, with the cursor on `selected`.
-- `slider_row`: `SliderRow.build`: a panel (lit while its slider has the cursor) with the name over the value on the left and the slider over its end labels on the right.
+- `card_page`: A titled row of cards, one focusable title button each, with the cursor on `selected`.
+- `slider_row`: A panel (lit while its slider has the cursor) with the name over the value on the left and the slider over its end labels on the right.
 - `footer`: Buttons along the bottom, which never scroll away.
 - `backdrop`: Dim the game behind the page.
 - `list_page`: The vertical counterpart of `card_page`: titled, scrolling rows (label left, value right) over a row of footer buttons.
@@ -511,12 +510,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/pages/conflict.rs`
 
 - `spec`: Decide later is first and the back action, so Back never overwrites either side.
-
-## `crates/game/src/pages/flow.rs`
-
-- `page_id`: "TITLE (Class)" for a page, the first title label under it.
-- `focus_label`: The focused widget's text, or its Godot class and "(Button)" style suffix when it has none.
-- `boxes`: `[name, [x, y, w, h]]` rows, rounded as the golden's are.
 
 ## `crates/game/src/pages/gift.rs`
 
@@ -582,7 +575,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pause_up`: Every page but the Wrecked one pauses the game; a wreck keeps rolling behind its page.
 - `set_weathers`: Takes the weather ids the Dev page's weather button steps through, and the one forced now ("" for Auto).
 - `tick_busy`: Once per frame with the clock in seconds: the cloud cover goes up with the account request and stays at least `MIN_COVER_VISIBLE_SEC`.
-- `show_wipe_failed`: Shows the failure notice; false (nothing shown) when another popup is already up, as `ConfirmPopup.open` refuses to stack.
+- `show_wipe_failed`: Shows the failure notice; false (nothing shown) when another popup is already up: popups don't stack.
 - `busy_text`: Headline and detail for the cover: the wipe has its own words, other cloud calls a generic one.
 - `hit`: The widget under `p` (logical pixels) that can take the cursor, topmost first.
 - `pointer_down`: A press: starts a card drag on a card page (unless it lands on a button outside the cards, like Back), else puts the cursor on the widget under `p` (a slider also jumps to `p`).
@@ -718,11 +711,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/persist.rs`
 
 - `RETIRED`: Keys earlier versions wrote; a wipe still clears them out of old saves. Old saves' keys nothing reads now; a new game still clears them (`level_map_seen` was the minimap's discovery fog).
-- `Progress`: The progress the game holds in memory, in the shape Godot keeps it under `settings`.
+- `Progress`: The progress the game holds in memory, in the shape it is saved under `settings`.
 - `wiped`: Set by `new_game`; the shell takes it to clear its own state (open conversation).
 - `reboot`: Set once a wipe is fully done (cloud answered, any failure notice dismissed); the app then restarts the game like a fresh launch.
 - `give_starter_car`: A player who owns no car starts with the default one.
-- `car_value`: The car being driven in the shape of Godot's `level_car`: its owned entry, else just its model id; `Null` when the game has no car id.
+- `car_value`: The car being driven in the shape of the `level_car` setting: its owned entry, else just its model id; `Null` when the game has no car id.
 - `saved_pose`: The saved spot (x, z, yaw) if it was saved on this level and is finite; anything else is no pose.
 - `start`: Call once the level is loaded: reads the save, applies the stored progress, restores the cloud session and finishes a sign-in whose code came in on the page URL.
 - `saved_car`: The model id of the car saved last time, for choosing which car to build before the game exists.
@@ -730,12 +723,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `place_saved`: Puts the car where it was parked last time, if that was on this level; otherwise at the new-player spawn.
 - `frame`: Call every frame with the wall clock in seconds.
 - `flush`: The window is closing, hidden or paused: write everything now and let the cloud try a last upload.
-- `new_game`: Starts a new game (`LevelView.forget_progress` + `Save.reset_new_game`): forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (the default car at the spawn), then uploads the empty save over the cloud copy.
+- `new_game`: Starts a new game: forgets the progress kept in the device settings, wipes the career, puts the game back to a first-time player's (the default car at the spawn), then uploads the empty save over the cloud copy.
 - `open_link`: An emailed sign-in link opened the app.
 
 ## `crates/game/src/profile.rs`
 
-- `changes`: Counters stand in for Godot's `profile_changed`, `flushed` and `replaced` signals: watchers remember the last value they saw.
+- `changes`: Counters for profile changes, flushes and replacements: watchers remember the last value they saw.
 - `save`: Marks the profile dirty. `sync` false is churn (where the car is): written to disk, but not worth a cloud upload.
 - `flush_and_sync`: The single "we are about to go away" entry point (close, pause, page hidden).
 - `reset_new_game`: Wipes the career but keeps the cloud bookkeeping (so the wipe uploads above the old copy) and the device's settings.
@@ -747,7 +740,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/replay.rs`
 
 - `STRIDE`: Floats per recorded tick: basis 9, origin 3, linear velocity 3, angular velocity 3, throttle, steer, handbrake.
-- `Var`: A decoded Godot value, only the types a recording holds.
+- `Var`: A decoded Godot `store_var` value (the `.rec` format), only the types a recording holds.
 - `container_type`: The element type a typed Array or Dictionary announces before its contents.
 - `Pose`: One recorded tick's pose of the car.
 - `PoseState`: The pose with its velocities as plain arrays, ready for the physics world.
@@ -762,15 +755,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `sanitise`: Drops owned cars whose model is gone; `None` keeps them all. Repoints (or drops) a world whose active car was dropped.
 - `load_or_new`: Primary file, then the `.tmp` of a write whose rename failed, then `.bak`, then a fresh default. An unreadable primary is copied to `.corrupt.bak`, and a newer build's profile to `.newer.bak`, since saving replaces them.
 - `write_profile`: Keeps the previous file as `.bak` for one generation; `Store::set` is itself atomic.
-- `iso_utc`: `Time.get_datetime_string_from_system(true)` for a Unix time in seconds.
-
-## `crates/game/src/shell/display.rs`
-
-- `benchmark_window_size`: Landscape during a benchmark even when the window is portrait, so the 3D pass does a representative pixel count.
-- `design_height_for`: Logical height: a positive benchmark height wins, then a positive configured one, then the window's; `design` for a degenerate window.
-- `logical_size`: Height stays `design_height`; width follows the window's aspect shrunk by `stretch`, so scaling it back out widens the frame.
-- `safe_insets`: Safe-area insets `[start (left, top), end (right, bottom)]` in logical pixels, from the window size and the OS safe area `(x, y, w, h)` in window pixels.
-- `safe_shift`: How far a point anchored at `anchor` (0..1 per axis) moves to land at the same anchor inside the safe area.
+- `iso_utc`: `YYYY-MM-DDTHH:MM:SS` in UTC for a Unix time in seconds.
 
 ## `crates/game/src/shell/fps.rs`
 
@@ -799,45 +784,35 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wheel`: One mouse wheel click: up zooms in.
 - `apply_move`: Flies for `dt` seconds along a camera-local axis; forward and right are flattened to horizontal and up is world up.
 
-## `crates/game/src/shell/update_check.rs`
-
-- `build_number`: The commit count in a stamped version ("0.61 (b154d5c)" gives 61), or -1 when there is none.
-- `display_version`: The corner label's text for a raw version string, or "" to hide it.
-- `applicable_on`: Web is always current and iOS updates through the App Store; headless and unstamped builds skip the check.
-- `should_prompt`: Prompt only for a build newer than both the running one and the last one dismissed.
-- `parse_latest`: The `build` field of the published document, number or string; -1 for anything unusable.
-- `Check`: Starts the version request over the app's `Transport`; poll the result with `Check::poll` each frame.
-- `poll`: `None` while waiting; `Some(-1)` on any failure (offline, non-2xx, malformed).
-
 ## `crates/game/src/spectators.rs`
 
-- `(module)`: The level's roadside crowds (`level_spectators.gd` plus the per-group state of `spectator_group.gd`): which groups exist near the car, where their members stand, who is knocked into a ragdoll. The steering itself is `crowd::Group`; this file places the groups, spawns and drops them with distance, and turns each knocked member into a Jolt capsule from `physics::ragdoll`.
+- `(module)`: The level's roadside crowds: which groups exist near the car, where their members stand, who is knocked into a ragdoll. The steering itself is `crowd::Group`; this file places the groups, spawns and drops them with distance, and turns each knocked member into a Jolt capsule from `physics::ragdoll`.
 - `GroupDef`: One entry of the save's `spectators`: a disc of `n` people.
 - `on_road`: They may stand on the road (a road closed to the car behind tape).
 - `Models`: The ten baked figures: how far each one's feet sit above its origin, and the ragdoll capsule that fits the largest.
-- `from_aabbs`: From each figure's mesh bounds `[x, y, z, size x, size y, z]` in node order, as `SpectatorGroup.setup` reads them.
+- `from_aabbs`: From each figure's mesh bounds `[x, y, z, size x, size y, z]` in node order.
 - `from_neutral`: From the neutral `spectators.glb.tapn` scene.
 - `CarPose`: Where a car is, as the crowds see it at the start of a tick.
 - `Body`: A knocked-over member: its ragdoll body in the physics world.
 - `Live`: A group that exists because the car is near.
 - `Figure`: A standing person to draw.
-- `live`: In the order Godot's `_live` dictionary holds them; `None` is a group that placed nobody (kept, so it isn't rebuilt every check).
-- `wants_alive`: `LevelSpectators.wants_alive`: a group appears inside `spawn_m` and stays until the car is past `despawn_m`.
-- `place`: `LevelSpectators.place`: up to `count` seeded standing spots inside the disc, off the road, clear of obstacles and `separation` apart.
-- `edge_homes`: `LevelSpectators.edge_homes`: each member's spot just off the road's edge when there is room, else where it stands. `cells` is the road in the order it was rasterised, which is the order Godot's dictionary kept.
-- `assign_models`: `LevelSpectators.assign_models`: a model index per member, seeded so a respawned group looks the same.
-- `road_cells_near`: `LevelSpectators.road_cells_near`: the road cells in the box round `centre`, in raster order, where `surface` gives the road weight.
-- `tree_points_near`: `LevelSpectators.tree_points_near`: baked tree positions within `reach` of `centre`.
-- `footprint_points`: `LevelBuildings.footprint_points`: points round each plain building's footprint, for crowds to steer clear of.
+- `live`: In the order the groups were spawned; `None` is a group that placed nobody (kept, so it isn't rebuilt every check).
+- `wants_alive`: A group appears inside `spawn_m` and stays until the car is past `despawn_m`.
+- `place`: Up to `count` seeded standing spots inside the disc, off the road, clear of obstacles and `separation` apart.
+- `edge_homes`: Each member's spot just off the road's edge when there is room, else where it stands. `cells` is the road in the order it was rasterised.
+- `assign_models`: A model index per member, seeded so a respawned group looks the same.
+- `road_cells_near`: The road cells in the box round `centre`, in raster order, where `surface` gives the road weight.
+- `tree_points_near`: Baked tree positions within `reach` of `centre`.
+- `footprint_points`: Points round each plain building's footprint, for crowds to steer clear of.
 - `defs_from_json`: The save's `spectators` list: each `{x, z, r, n}`.
-- `params_from`: `GameConfig.spectator_params()` as `Params`.
-- `set_extra`: `LevelSpectators.set_extra`: replaces the groups added on top of the save's own, dropping any of the old ones alive.
-- `restart`: `LevelSpectators.restart`: drops every crowd and places the ones near `car` afresh.
-- `tick`: One physics tick of `LevelSpectators` and then of each live group, as Godot orders its nodes. Returns how many members the car knocked down.
-- `refresh`: `LevelSpectators.refresh`: spawns the groups the car has come near and frees the ones it has left.
+- `params_from`: The crowd's `config/game.toml` tuning as `Params`.
+- `set_extra`: Replaces the groups added on top of the save's own, dropping any of the old ones alive.
+- `restart`: Drops every crowd and places the ones near `car` afresh.
+- `tick`: One physics tick: refresh by distance every `CHECK_S`, then each live group in order. Returns how many members the car knocked down.
+- `refresh`: Spawns the groups the car has come near and frees the ones it has left.
 - `figures`: The people still standing, feet on `ground(x, z)`.
 - `fallen`: The knocked-over people: model and the ragdoll's pose.
-- `step_group`: `SpectatorGroup._physics_process` for one group: knock whoever the car reached, steer the rest, retire ragdolls left behind.
+- `step_group`: One group's tick: knock whoever the car reached, steer the rest, retire ragdolls left behind.
 
 ## `crates/game/src/stage_replay.rs`
 
@@ -867,7 +842,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `replay_view`: Planted on the verge up the road, holding still while the car passes.
 - `SHOT_DWELL_S`: Seconds each tracking shot holds; the roadside shot cuts when the car has passed instead.
 - `CLEARANCE_M`: The least height a camera keeps over the ground under it.
-- `Director`: The replay's camera director, ported from `replay_camera.gd`: the same five shots, the same dwell and roadside rules, and the constant-subject-size zoom on the roadside and helicopter shots.
+- `Director`: The replay's camera director: five shots with dwell and roadside rules, and the constant-subject-size zoom on the roadside and helicopter shots.
 - `cut`: Back to the first shot, as at the start of a loop.
 - `plant_at`: On a bank above the road the camera stands on top; in a dip it is lifted to the road's height so it can see.
 - `step`: One step of `dt` seconds following the car at `car`; `ground` gives the terrain height under a point.
@@ -881,7 +856,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stale`: Builds handed out before the snow changed: built again here when they come back.
 - `tick`: Replans when the focus changed chunk or the timer ran out, then returns up to `max` queued jobs not yet handed out (the head of the queue first).
 - `finish`: Takes a finished build at a tick boundary: attaches the mesh, builds collision, recuts holes.
-- `is_live`: A job whose build can be skipped: it was dropped while in flight.
 - `guard_collision`: Builds the collision under the car at once if it has none (the safety net under a fast car or a teleport).
 - `rebuild_meshes`: The ground's look changed (the snow came or went): every mesh already built is built again, here, and builds still out on workers are built again when they come back. Collision and the plan are untouched.
 - `settle`: Replay mode: plan from here and build everything on this thread before returning.
@@ -889,36 +863,26 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/tick.rs`
 
-- `ACTIONS`: The driver's input actions in `TickInput` order (`benchmark/tick_input.gd` `ACTIONS`).
+- `ACTIONS`: The driver's input actions in `TickInput` order; a `.rec` recording's input rows use the same order.
 - `TickInput`: One tick of driver input: a strength per action, then a bitmask of the actions that went down this tick.
-- `tick`: Advances the game one physics tick. A paused game does nothing; `present` and the UI still run. The call list is `tools/parity/tick_order.gd`'s: the replay node (priority -100), then every node of `level_view.tscn` with a `_physics_process`, all at priority 0, in tree order. Each stub names its node.
+- `tick`: Advances the game one physics tick. A paused game does nothing; `present` and the UI still run. The call order is fixed because replays depend on it: trace diff, script, recorded pose, snow, flyover, streaming, falling trees, spectators, then (unless replaying) the car, chase camera, weather, road recovery, run and lobby.
 - `tick_replay`: One tick of the loaded recording, driven by its own input row; false when it has ended.
-- `trace_tick`: `level_replay.gd` `_events_tick`: the state as the previous tick left it, diffed and tagged with this tick; tick 0 only sets the baseline.
-- `run_script`: `GameTrace.act` for every scripted step due this tick, after the event diff.
-- `node_level_view`: `level_view.gd`: snow grip.
-- `node_bush_fields`: `bush_field.gd` (one per cover tile): runs inside `Car::tick` here.
-- `node_spectators`: `level_spectators.gd` and its groups: refresh by distance, steer, knock and ragdoll. Runs before the car, so it sees last tick's pose.
-- `node_car`: `car.gd` (the VehicleBody3D): its `_physics_process`, the bush step, the physics step, `after_step`.
-- `node_car`: On the line the handbrake is held, which declutches, so the throttle only revs the engine. Past the finish line, and behind any menu, the driver stands on the brakes and the handbrake (just the handbrake once stopped, so the brake pedal doesn't select reverse).
-- `node_car`: Past the finish line or behind a menu nothing the car meets damages it.
-- `node_wheel_force_debug`: `wheel_force_debug.gd`: the debug overlay; never ported.
-- `node_chase_camera`: `chase_camera.gd`: follows the car after the physics step; the bonnet camera is not a node, it is read off the car by `view`.
+- `trace_tick`: The state as the previous tick left it, diffed and tagged with this tick; tick 0 only sets the baseline.
+- `run_script`: `trace::act` for every scripted step due this tick, after the event diff.
+- `step_snow`: Snow under the car (`tick_snow`), only on a level.
+- `step_spectators`: The roadside crowds: refresh by distance, steer, knock and ragdoll. Runs before the car, so it sees last tick's pose.
+- `step_car`: The car's own tick (`Car::tick`): input, bushes, the physics step, then `after_car`.
+- `step_car`: On the line the handbrake is held, which declutches, so the throttle only revs the engine. Past the finish line, and behind any menu, the driver stands on the brakes and the handbrake (just the handbrake once stopped, so the brake pedal doesn't select reverse).
+- `step_car`: Past the finish line or behind a menu nothing the car meets damages it.
+- `step_chase_camera`: The chase camera follows the car after the physics step; the bonnet and cockpit cameras are read off the car by `view`.
 - `look_mouse`: Mouse motion of `dx` pixels swivels the chase camera; `may_look` is false when the pointer is not captured (web without a drag).
 - `look_touch_pressed`: A finger went down; `on_controls` is true when it landed on something that drives the car, so it cannot look.
 - `look_touch_drag`: A look finger moved `dx` pixels.
 - `hold_for_menu`: A menu opens (`up`) or closes. Menus take the input; the world only freezes for a menu over a stage or free roam, where the player paused mid-drive. In a lobby it never freezes: the others are still driving.
 - `view`: The camera the player sees through, after this tick; `None` for a game made without cameras.
 - `in_cockpit`: Whether the player is looking from the driver's seat, so the renderer draws the cockpit and hides the body. Never during a stage replay, whose director camera films the whole car from outside.
-- `node_wheel_particles`: `wheel_particles.gd`. Not ported.
-- `node_dust_puffs`: `dust_puffs.gd` (tick side). Not ported; the renderer steps its own copy per frame.
-- `node_engine_smoke`: `engine_smoke.gd`. Not ported.
-- `node_tire_marks`: `tire_marks.gd` (tick side). Not ported; the renderer steps its own copy per frame.
-- `node_exhaust_flames`: `exhaust_flames.gd`. Not ported.
-- `node_car_lamps`: `car_lamps.gd`. Not ported.
-- `node_car_shadow`: `car_shadow.gd`. Not ported.
-- `node_level_weather`: `level_weather.gd`. Not ported.
-- `node_road_recovery`: `road_recovery.gd`. Not ported.
-- `node_road_recovery`: A car left standing behind a menu is not put back on the road under the player's feet.
+- `step_weather`: The weather clock (`tick_weather`) and the shop yard, only on a level.
+- `step_road_recovery`: A car left standing behind a menu is not put back on the road under the player's feet.
 - `STEER_ASSIST_KEY`: The profile setting that turns the steering assist off when false.
 - `steer_assist_on`: Whether steering chases a turn rate and catches slides (on unless switched off).
 
@@ -950,7 +914,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `WALL_CLOCK_KEYS`: Keys stamped from the real clock, so they differ every run.
 - `CarTrace`: The car half of a snapshot (present when a car is being driven).
-- `TraceState`: The half of `GameTrace.read` that is not the profile.
+- `TraceState`: The half of `trace::read` that is not the profile.
 - `diff`: The events between snapshot `prev` and `now`, in a fixed order so two runs list them identically.
 - `audio_row`: The tick's audio row: the music director's state and every bus's volume (`None` for a bus not created yet).
 - `final_save`: The save at the end of a run, minus the keys stamped from the real clock.
@@ -971,19 +935,19 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world.rs`
 
-- `scenery`: Everything solid that isn't trees, fences or bushes, in the order the Godot level adds it (buildings and shops, then piles, then the edge wall). `buildings_bin` is the level's `.buildings.bin`.
+- `scenery`: Everything solid that isn't trees, fences or bushes, in a fixed order (buildings and shops, then piles, then the edge wall). `buildings_bin` is the level's `.buildings.bin`.
 - `scenery`: crops have no collider
-- `place_start_line`: Adds a start line's collider standing at `(x, ground, z)` with its -z turned to `yaw` (`LevelRallies.line_model`); returns the body id.
+- `place_start_line`: Adds a start line's collider standing at `(x, ground, z)` with its -z turned to `yaw`; returns the body id.
 - `rally_lines`: Where each end of rally `name` (the level JSON's `rallies`) stands and which baked variant it draws: `(seed, x, z, yaw)`, start then finish. Empty for an unknown name or no variants.
-- `rally_names`: The names of the level JSON's `rallies`, in order (`LevelRallies.names`).
+- `rally_names`: The names of the level JSON's `rallies`, in order.
 - `LinePose`: One end of the shown rally: which baked variant stands at `(x, y, z)` (y is the ground) with its -z turned to `yaw`.
 - `dress_line`: The start line standing at `pose`, each of its objects set on the ground under it; `height` is the world's ground.
 - `line_ground`: The ground under a point of the line at `pose`, in the line's own space.
 - `line_signs`: The sign text of the line at `pose`, in world space.
 - `line_seeds`: The seeds of the start-line variants there are to draw from.
-- `shop_labels`: Every shop's sign text in world space, standing on the ground at the shop's origin like `LevelBuildings._shop`'s `Label3D`s.
-- `set_rally`: Picks the rally whose lines show and stand solid and whose crowds line the road (`LevelRallies.active`); "" or an unknown name leaves none.
-- `show_rally`: Rebuilds the active rally's line colliders, poses (for drawing) and spectator crowds from `trace_state.rally` (`LevelRallies.show_active`).
+- `shop_labels`: Every shop's sign text in world space, standing on the ground at the shop's origin.
+- `set_rally`: Picks the rally whose lines show and stand solid and whose crowds line the road; "" or an unknown name leaves none.
+- `show_rally`: Rebuilds the active rally's line colliders, poses (for drawing) and spectator crowds from `trace_state.rally`.
 - `show_lines`: Stands start lines `(seed, x, z, yaw)` in the world, solid and drawn, in place of any shown before; returns the crowds that line them.
 
 ## `crates/game/src/world_systems/loot.rs`
@@ -1036,16 +1000,16 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `dev_weather_ids`: The weather ids the level draws from, for the Dev page's weather button.
 - `dev_force_weather`: The Dev page's weather button: "" goes back to the level's own draw.
 - `look_of`: What condition `id` looks like once it has fully arrived.
-- `look_of`: The level's own fog colour (`level_view.tscn`), used when the condition names none.
+- `look_of`: The level's own fog colour, used when the condition names none.
 - `fog_end`: Thicker weather pulls the far end of the fog in.
 - `weather_look`: The sky and light to draw this tick.
-- `show_weather`: `LevelView.apply_weather`: the condition goes to the config, the tyres and the crosswind, and its look arrives at once.
-- `headlight_amount`: `HeadlightCone.amount`: how strongly the shown weather switches the headlights on.
-- `tick_weather`: `level_weather.gd`: the drive clock runs and a new hold slot swaps the weather.
+- `show_weather`: The condition goes to the config, the tyres and the crosswind, and its look arrives at once.
+- `headlight_amount`: How strongly the shown weather switches the headlights on.
+- `tick_weather`: The drive clock runs and a new hold slot swaps the weather.
 - `tick_weather`: In free roam a new weather fades in over `level_weather_fade_s`; a run stage starts in its own at once.
 - `weather_fade`: How far the shown weather has faded in, 0..1.
-- `set_snow`: `LevelView.set_snow`: bog drag and snow depth follow how snowy the ground under the car is (grip comes from the weather alone).
-- `tick_level_view`: `level_view.gd` `_physics_process`: snow under the car bogs it down.
+- `set_snow`: Bog drag and snow depth follow how snowy the ground under the car is (grip comes from the weather alone).
+- `tick_snow`: Snow under the car bogs it down.
 - `after_car`: What `car.tick` leaves for the level: felled trees start falling, an engine giving up wrecks the car.
 - `tick_stunts`: The car was just placed somewhere, so nothing under way counts.
 - `tick_stunts`: Free roam pays nothing, stunts included.
@@ -1053,10 +1017,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `driverless`: True once the wreck page would be up (the delay after the engine gave up): the car then gets no driver input.
 - `new_car_unwrecked`: A car put in the old one's place starts its give-up and impact counts at zero.
 - `place_car_facing`: On `p`, facing along `dir` (x, z), the ground around built first.
-- `place_car_on`: `LevelView.place_car_on`: the ground around `p` is built before the car lands there.
-- `respawn`: `LevelView.respawn`: a wreck goes back to the spawn, mended and cold.
-- `reset_to_road`: `RoadRecovery.reset_now`: onto the nearest road point, facing along it the way the car pointed; the nitrous charge is kept.
-- `tick_road_recovery`: `road_recovery.gd`: a stuck, off-road or fallen car goes back on the road; `throttling` is the driver's pedal.
+- `place_car_on`: The ground around `p` is built before the car lands there.
+- `respawn`: A wreck goes back to the spawn, mended and cold.
+- `reset_to_road`: Onto the nearest road point, facing along it the way the car pointed; the nitrous charge is kept.
+- `tick_road_recovery`: A stuck, off-road or fallen car goes back on the road; `throttling` is the driver's pedal.
 
 ## `crates/game/src/world_systems/rallies.rs`
 
@@ -1064,12 +1028,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `crowd_groups`: Spectator group centres {x, z} along both sides of a line at (x, z) turned by `yaw`, leaving out the start control.
 - `crowd_defs`: `crowd_groups` as the spectator groups `Spectators::set_extra` takes.
 - `Label`: One piece of baked sign text standing in the world: `pos` is its centre, `normal` the way it faces, `w` x `h` metres the room it fits in.
-- `line_labels`: The labels of a start line standing at `(x, y, z)` turned to `yaw`, from its baked `texts` (`LevelBuildings.text_label` placed under `line_model`'s root).
+- `line_labels`: The labels of a start line standing at `(x, y, z)` turned to `yaw`, from its baked `texts`.
 
 ## `crates/game/src/world_systems/roads.rs`
 
 - `graph`: The road samples joined along their chain and across junctions (another chain's sample within twice the junction tolerance).
-- `is_junction`: Whether road sample `id` is where roads split: joined to more than the samples either side of it (`LevelData.is_junction`).
+- `is_junction`: Whether road sample `id` is where roads split: joined to more than the samples either side of it.
 
 ## `crates/game/src/world_systems/run/compare.rs`
 
@@ -1515,7 +1479,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/yard.rs`
 
-- `CarSize`: A car's visible bounds in its own space (nose toward -z, origin between the wheels): what `CarCardPreview._visible_mesh_aabb` measures.
+- `CarSize`: A car's visible bounds in its own space (nose toward -z, origin between the wheels).
 - `YardCar`: One for-sale car standing in the world, nose to the road.
 - `pos`: Its origin on the ground, and the turn about y that takes its model into the world.
 - `yard_layout`: Centres (x, z) for cars of the given (width, length) sizes: rows of up to four, on the yard in front of a building `bx` (`[x0, x1, z0, z1, height]`, front = +z); a missing box gives a row at the shop's origin.
@@ -1525,7 +1489,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Yard`: The yard's cars, each solid in the world until the player owns that model.
 - `hidden`: Which cars are gone (owned) and so no longer drawn.
 - `set_yard`: Fills the yards with `cars`, leaving out the models the player already owns.
-- `sync_yard`: A bought model's car leaves every yard (`LevelView._got_car`); it stays gone until `set_yard` runs again.
+- `sync_yard`: A bought model's car leaves every yard; it stays gone until `set_yard` runs again.
 
 ## `crates/game/tests/hud.rs`
 

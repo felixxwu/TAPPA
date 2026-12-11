@@ -138,9 +138,10 @@ and `spin_<deg>.png` (the built wheel at four turns: a highlight that turns with
 average out). The suggested spoke count is unreliable on near-round hubcaps; read it off `check_*.png`.
 
 Then cut the body's arches at the measured wheels (`texture.py`/`process.py --wheel-values <outDir>/fits.json`,
-which also sets the cut radius) and give the car's `config/catalogue/cars.json` entry `wheel_model`, `wheel_radius`,
-`wheel_width_front/rear`, `track` and `wheelbase` from `fits.json`. The game builds the wheels from those fields (`crates/import/src/car.rs`,
-`crates/render/src/car.rs`; [rendering.md](rendering.md) → Scanned wheel models).
+which also sets the cut radius) and give the car's `config/catalogue/cars.json` entry `wheel_radius`,
+`wheel_width_front/rear`, `track` and `wheelbase` from `fits.json`. The game draws each wheel as the shared tyre
+cylinder from `car.json`, placed and sized from those fields and textured with the entry's `wheel_texture`
+(`crates/render/src/car.rs` → `from_scene`); the lathe `wheel.glb` itself is not drawn.
 
 ## Per-car options (`process.py --help`)
 
@@ -165,14 +166,14 @@ in `cars.json` must match the scan's (the MX-5's 2.25 m) or the wheels clip the 
 The MX-5 (`blender/mx5/`) went in the same way, its old hand-made body reshaped over the scan, with arches
 modelled (`texture.py --no-cut`), and its wheels coloured from the scan. The F-150 (`blender/f150/`) went in this way: hand-modelled body textured with `texture.py`, then
 `export.py`, a `cars.json` entry whose `track`/`wheelbase`/`wheel_radius` match the scan's WHEELS
-contacts and arch cut, and an `F150Body` node in `car.json` (the car scene the importer turns into `car.tscn.tapn`) sitting at minus the car's settled ride
+contacts and arch cut, and an `F150Body` node in `car.json` (the car scene `crates/import/src/car.rs` turns into `car.tscn.tapn`) sitting at minus the car's settled ride
 height (wheel radius + axle travel − mount height − suspension sag), since the exported body's origin is on the ground.
 
 ```
 $BLENDER -b <work>/body/car_body.blend --python tools/car_scan/export.py -- <work>/body blender/<car> <car>
 ```
 
-writes `blender/<car>/<car>.glb` + `.blend` with the nose on +X like the other bodies. Wiring it
-into `car.json` and `cars.json` (`use_model`, `model_node`, `model_texture`) is covered in
-[rendering.md](rendering.md) (Authored body models); mind the two-textures-per-car trap in
-[asset-pipeline.md](asset-pipeline.md).
+writes `blender/<car>/<car>.glb` + `.blend` with the nose on +X like the other bodies. Add the glb and its
+texture to `assets.json`, and name its `car.json` node `<Name>Body` with the car's `cars.json` id in it: the
+game picks a car's body as the top-level node ending in `Body` whose lower-cased name contains the id
+(`crates/app/src/viewer.rs` → `body_node`). See [rendering.md](rendering.md) (Authored body models).

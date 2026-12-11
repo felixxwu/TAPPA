@@ -23,16 +23,16 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `inset`: A 1-bit pixel-art icon from `FontMetrics::add_icon`, drawn at the largest whole-number scale that fits.
 - `inset`: A spinning 3D car drawn into the slot; `DrawList` falls back to the `car` icon until that car's picture is ready.
 - `alpha`: Opacity of this node and everything under it (a dimmed card).
-- `box_name`: What `menu_flow.gd` -> `boxes` calls it: the text for a label or button, else the Godot class.
+- `box_name`: How `boxes` names a node: the text for a label or button, else a container class name (`VBoxContainer`, `LineEdit`, …). The names are kept from the Godot menu-flow traces so pinned box lists (`map_action_row_lays_out_to_the_pinned_boxes`) still compare.
 - `Tree`: Every node of the UI, pages and modals alike, plus what the viewport owns: the focused node and whether it is being typed into.
 - `button`: A menu button: uppercased, the fixed row height and minimum width, not yet focusable until a nav attaches.
 - `modal_open`: Modals that are up (not freed, not hidden), the oldest first.
 - `is_text_editing`: Is the player typing into a text field right now? A field the cursor merely rests on does not count.
-- `control_visible`: Visible by the control chain only: a hidden `Layer` above it does not count, as in Godot.
+- `control_visible`: Visible by the control chain only: a hidden `Layer` above it does not count.
 - `on_screen`: Visible by every ancestor, layers included: actually on screen.
-- `boxes`: Every visible node under `root` as `(name, rect)`, in tree order, the way `menu_flow.gd` -> `boxes` lists them.
-- `fit`: Godot's `fit_child_in_rect`: fill or shrink-and-align the child inside `r`, never below its minimum size.
-- `place_box`: Godot's `BoxContainer` resort: minimums first, the leftover shared among expanding children by ratio (children that would end below their minimum keep it).
+- `boxes`: Every visible node under `root` as `(name, rect)`, in tree order; tests pin layouts with it.
+- `fit`: Fill or shrink-and-align the child inside `r`, never below its minimum size.
+- `place_box`: Lays out a `VBox` / `HBox`: minimums first, the leftover shared among expanding children by ratio (children that would end below their minimum keep it).
 - `reveal`: Scrolls the nearest following `Scroll` ancestors just far enough to show `id`, then relays out is the caller's job.
 - `SCROLLBAR_W`: Width of the vertical scrollbar a `Scroll` reserves when its content is taller than it.
 
@@ -69,12 +69,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/ui/src/theme.rs`
 
-- `LINE_SPACING`: Godot's default extra gap between the lines of a wrapped label.
+- `LINE_SPACING`: Extra gap between the lines of a wrapped label.
 - `px`: Authored (400 px design height) pixels to this build's pixels.
 - `BODY`: The game's one text size is 18 px; text is drawn at a whole multiple of it, so a size is a multiplier (1 body, 2 title).
-- `format_time`: `m:ss.cc`, or `negative_text` for a time below zero.
 - `BoxStyle`: A flat box: a fill, an optional bottom underline, content margins (left, top, right, bottom), and a hard drop shadow behind it.
 - `casts_shadow`: A fully transparent box paints no shadow.
 - `mark_selected`: The look of a menu row: green underline and text when selected, pure black when idle.
-- `default_button_box`: The box a button gets in each state when the page didn't style it (`ui_theme.gd` -> `_shadow_button`).
-- `fit_body_scroll`: Height a body label's scroll area wants: its text height, but never more than what the panel leaves of a frame this tall.
+- `default_button_box`: The box a button gets in each state when the page didn't style it.

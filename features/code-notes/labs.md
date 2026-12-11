@@ -44,7 +44,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `texts`: `[{text, color, w, h, p: [x, y, z], q: [x, y, z, w]}]`, the labels to draw.
 - `shop_catalogue`: `{palettes: [name], styles: [{id, label}]}` for the lab's drop-downs.
 - `shop`: A shop from `seed`. `opts_json` is `{pal, size, sign, bunting, style, noPad}`, every key optional.
-- `start_line_seeds`: The seeds the game bakes, as the lab's default list.
 - `start_line`: A start line from `seed`. `opts_json` is `{width, len, arch, event}`; `info.ads` has each sponsor's colours, font, emblem and tag so the page can paint adverts.
 
 ## `crates/labs/src/stage.rs`

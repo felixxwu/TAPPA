@@ -1,47 +1,60 @@
 # Determinism (seeded random streams)
 
-**Source:** `scripts/rng_streams.gd` (`RngStreams`).
+**Source:** `crates/gdcompat/src/lib.rs` (`Rng`, `fnv1a32`), `crates/gdcompat/src/streams.rs`
+(`make_stream`), `crates/physics/src/drop_check.rs` and `crates/app/src/checks.rs` (the physics checks).
 
-**Tests:** `tests/headless/test_rng_streams.gd`, `tests/headless/test_no_global_rng.gd`
+**Tests:** `crates/gdcompat/tests/world_stream.rs`, `crates/game/tests/world_systems.rs`
+(`draw_is_deterministic_never_repeats_and_starts_at_first`), the `#[cfg(test)]` module in
+`crates/gdcompat/src/lib.rs` (`rng_state_round_trip_reproduces`, `fnv_of_empty_is_offset_basis`),
+`crates/engine_sim/src/engine.rs` (`snapshot_restore_round_trips_including_rng_state`),
+`crates/physics/src/drop_check.rs` (`two_runs_hash_equal`).
 
-Every random draw in game code comes from a named `RandomNumberGenerator` stream seeded off one
-`RngStreams.game_seed`, so a replay run with the same seed draws exactly the same numbers. This is
-step 2 of `todo/2026-11-28-phase-1-1-determinism-plan.md` (Phase 1.1 of the Rust migration).
+The game draws no unseeded random numbers: no crate depends on `rand`, and every draw comes from a
+seeded generator, so a replay with the same inputs draws exactly the same numbers. Most use
+`gdcompat::Rng`, a bit-exact copy of Godot 4.6's PCG32 `RandomNumberGenerator`, kept because the
+level data, seeds and `.rec` recordings were made with it; rally runs use their own small xorshift
+generator (below).
 
-- **`game_seed`** comes from `--seed=N` among the user args (after `--`), else a random seed per boot,
-  so normal play still varies (weather, misfires, world seed).
-- **`make(name, id := 0)`** returns a fresh generator seeded with
-  `fnv1a32("<game_seed>/<name>/<id>")`. The same triple always draws the same numbers. Instance
-  owners keep their own: `DamageModel` (`"damage"`, wheel toe in `nudge_wheels`), `EngineSim`
-  (`"engine"`, misfires), `DustPuffs`, `WheelParticles` (passed into the static `_jittered`),
-  `EngineSmoke`, `ExhaustFlames` (frame picking), `CloudSync` (backoff jitter). One-off draws:
-  `LevelWeather.attach` (`"weather"`, the drift seed) and `title_boot.gd` (`"world"`, the new world's seed).
-- **`shared(name)`** caches one stream per name for static callers: `LoadingTips._pick_avoiding`
-  (`"loading_tips"`), `MusicLibrary._random_from_pool` (`"music"`).
-- **`reseed(s)`** sets `game_seed` and forgets every cached and live stream. Generators already
-  handed out keep their old seed, so a replay must reseed before it builds the level (the replay
-  harness reseeds with `Benchmark.RNG_SEED`; see [benchmark.md](benchmark.md)).
-- **`live_states()`** returns `{"name/id#n": state}` for every stream still alive (`n` counts
-  repeat makes of one stream, e.g. one engine per car), which the golden replay trace dumps per tick.
-- **`fnv1a32(text)`** is FNV-1a 32 over the UTF-8 bytes, masked to 32 bits each step so a Rust port
-  can copy it exactly. `ExhaustFlames.build_frames` seeds its frame images with it instead of
-  Godot's `hash()`.
+- **`make_stream(game_seed, name, id)`** returns a generator seeded with
+  `fnv1a32("<game_seed>/<name>/<id>")`; the same triple always draws the same numbers. Users:
+  `render::emitters` (`dust_puffs`, `wheel_particles`, `engine_smoke`, `exhaust_flames`; the effects
+  are built with seed 0 by `Effects::new`), `game::audio::Audio::new` (`music`),
+  `start_world_systems` (`weather`, seeded from the game seed), `cloud::sync` (`cloud_sync`, backoff
+  jitter, seed 0). `physics::damage::Damage::new` builds its `damage` and `dampers` streams the same
+  way from the game seed.
+- **The game seed** given to `Game::load` is the recording's `seed` (`game::replay::Recording`);
+  a car swapped in later (`Game::swap_car`) uses `config/game.toml` `track_seed`.
+- **`fnv1a32(text)`** is FNV-1a 32 over the UTF-8 bytes. `emitters::make_stream_raw` seeds each
+  exhaust flame's frame images with it.
+- **Fixed-seed generators** need no stream: `engine_sim::engine::Engine` (misfires; its `rng` starts at
+  seed 0 and its state is saved and restored with the engine snapshot, `rng_state`), crowd groups
+  (`crowd.rs`, seeded from the group's authored `seed`), spectators (`spectators.rs`).
+- **Run randomness** (stage routes, card and weather draws, the flyover camera) comes from
+  `world_systems::run::rng::Rng` (xorshift), seeded from `Game::run_seed`: `systems.run_seed` when
+  set, else a mix of `systems.launch_seed`, the tick, run stats and money. The playable game sets
+  `launch_seed` from the wall clock (`play.rs` `start_play`), so each launch differs.
 
-Already-seeded local generators (`ground_cover.build_tuft`, `log_pile.build`, `level_spectators`,
-`SpectatorGroup`, the dust-puff blob, `EngineAudioSynth`) need no stream. `test_no_global_rng.gd`
-scans `scripts/` and fails on a global `randf()`/`randi()`/`randomize()`/`seed()` call, on
-`.shuffle()` / `.pick_random()`, and on a `var x := RandomNumberGenerator.new()` whose file never
-sets `x.seed =` or `x.state =`.
+## Physics determinism checks
+
+Jolt is built with its `deterministic` feature (`crates/physics/Cargo.toml`, on by default).
+`physics::drop_check` drops a 1 m box onto a tilted 64×64 heightfield and hashes the body state every
+tick (`drop_box_trace`). `viewer --check=<name>` (native) and `?check=<name>` (web,
+`web/game/index.html` → `web.rs` `run_jolt_trace` / `run_jolt_worker` / `run_gpu_probe`) run the same
+`checks::run`, so their JSON outputs can be diffed (`tools/web_check.mjs --expect=<native.json>`
+drives headless Chromium for the web side):
+
+| Check | Proves |
+|---|---|
+| `jolt` | two runs of the box drop hash the same, tick for tick |
+| `jolt_worker` | a heightfield shape built on a worker thread (`platform::Workers::spawn`) gives the same trace as one built on the calling thread |
+| `gpu` | the GPU culling probe (`render::Probe`) matches the CPU reference `render::cull_cpu` and draws pixels; on the GL path it passes trivially |
+
+`crates/physics/tests/determinism_option.rs` measures how far the `deterministic` feature moves the box drop: run it
+once with and once without the feature and the second run prints the largest position gap.
 
 ## Threads finishing on a wall-clock frame
 
-A background thread's result must not change game state on "whichever frame it finished": that frame
-depends on CPU load, so two replays diverge (the `--golden-check` B run is under `yes` load for this).
-Example fixed in November 2026: `LevelMap` paints its image on a thread (`_painter`), and the
-minimap only shows once `LevelMap.build()` has uploaded it (`LevelMinimap._tick` gates on
-`map._texture`). Each minimap redraw calls `LevelMap.reveal_at_car`, which stamps discovery and
-moves the `_revealed_at` gate, so the map's own `REVEAL_TICK_S` stamps shift too. Headless skips
-`LevelView._warm_up` (where `build()` used to be the only load-time call), so the texture appeared
-when `_timed_process` noticed the thread had ended, and the `discovered` event landed on different
-ticks between runs (only on CI's 2-core runners). `LevelView` now calls `map.build()` after the
-warm-up in every mode, which waits for the painter before the level reports loaded.
+A background job's result must not change game state on "whichever frame it finished": that frame
+depends on CPU load, so two replays would diverge. A `platform::Workers` job whose result feeds the
+simulation must be waited for at a fixed point (for example while loading), not taken on the frame
+`Job::try_take` first returns it.

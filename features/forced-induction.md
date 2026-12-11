@@ -1,346 +1,162 @@
 # Forced Induction (Turbo & Supercharger)
 
-**Sources:** `scripts/engine.gd` (`EngineSim` — turbo shaft sim +
-`supercharger_boost_fraction` / `supercharger_parasitic`),
-`scripts/game_config.gd` (`turbo_*` / `supercharger_*` fields),
-`scripts/engine_library.gd` (`EngineLibrary.apply` — stock wiring),
-`scripts/boost_library.gd` (the `turbo` / `supercharger` parts),
-`scripts/upgrade_library.gd` (the `install_turbo` / `install_supercharger` effect rows),
-`scripts/engine_audio_synth.gd` /
-`scripts/engine_audio.gd` (whistle / BOV / anti-lag / whine audio).
+**Sources:** `crates/engine_sim/src/engine.rs` (`Engine::step`, `Engine::step_turbo`,
+`boost_reading` and the pure helpers `turbo_exhaust_drive`, `turbo_shaft_accel`,
+`boost_fraction`, `boost_torque_factor`, `supercharger_boost_fraction`,
+`supercharger_parasitic`), `crates/engine_sim/src/config.rs` (`EngineConfig`,
+`has_supercharger_physics`, `has_forced_induction`), `crates/config/src/car.rs`
+(`Catalogue::apply_engine`: stock wiring), `config/catalogue/parts.json` (the `turbo` /
+`supercharger` rows in `boosts`), `crates/game/src/fitting.rs` (`apply_part`, `field`: fitting a
+part), `crates/game/src/audio/engine_feed.rs` and `crates/synth/src/lib.rs` (whistle / BOV /
+anti-lag / whine audio).
 
-**Tests:** `tests/headless/test_turbo.gd`, `tests/headless/test_engine.gd`, `tests/headless/test_engine_audio.gd`, `tests/headless/test_engine_library.gd`, `tests/headless/test_upgrade_library.gd`
+**Tests:** `crates/engine_sim/src/engine.rs` (`turbo_spools_with_throttle_and_bleeds_without_it`),
+`crates/game/tests/fitting.rs` (`a_supercharger_adds_pull_to_every_car`,
+`an_engine_level_adds_the_same_share_of_power_with_or_without_a_turbo`),
+`crates/synth/src/lib.rs` (`blow_off_adds_sound_after_lift`, `feed_fires_a_blow_off_once`),
+`crates/game/tests/audio.rs` (`engine_cues_fire_once_and_the_bov_flag_is_consumed`).
 
-Turbo and supercharger are both properties of the **engine**, not the car —
-same pattern as the torque curve and gearbox (see
-[engine-and-transmission.md](engine-and-transmission.md)). Either can arrive
-two ways: baked into a stock `EngineLibrary` entry, or fitted as a found free-roam **part**
-— `BoostLibrary.CATALOGUE`'s `"turbo"` (the Small turbo) / `"big_turbo"` / `"supercharger"` entries, found by level in the biome
-ring each names ([loot.md](loot.md)). The two turbos write the same fields, so they share a `slot` and only one can be on; either stacks with the supercharger. A part reaches the car through `LootRules.fielded` →
-the `boosts` list → the `install_turbo` / `install_supercharger` `EFFECTS` rows. Only the
-part's `*_boost_gain` scales with its level; the rest of its character is fixed.
+Turbo and supercharger are both properties of the **engine**, not the car, the same as the
+torque curve and gearbox (see [engine-and-transmission.md](engine-and-transmission.md)).
+Either can arrive two ways: baked into a stock engine in `config/catalogue/engines.json`, or
+fitted as a **part** (`parts.json` `boosts` rows `turbo` and `supercharger`; how parts are
+bought and levelled: [rally-runs.md](rally-runs.md), [upgrade-catalogue.md](upgrade-catalogue.md)).
+The two stack: a car can run turbo and supercharger together (a twincharger).
 
-Note: [nitrous](nitrous.md) is a **third**, non-exclusive power layer — its own
-`"nitrous"` slot (`UpgradeLibrary.SLOTS`), so a car can carry turbo-or-blower
-AND nitrous at once. It's a torque multiplier in the live sim only
-(`install_nitrous`, `EFFECTS["install_nitrous"].feeds_pw == false`), so unlike
-`install_turbo`/`install_supercharger` (`feeds_pw: true`) it never changes a
-car's displayed power-to-weight — it makes the car quicker to drive, it isn't a stat.
+[Nitrous](nitrous.md) is a third, separate power layer (the `nitrous` row, `system:
+"nitrous"`): a torque multiplier in the live sim only, so it never changes a car's quoted
+power (`fitting::power_w` counts only turbo and supercharger).
 
-## Config fields (`game_config.gd`)
+## Config fields (`config/game.toml`, copied into `EngineConfig`)
 
 | Field | Meaning |
 |-------|---------|
-| `turbo_enabled` | Whether the turbo sim runs at all. `false` (NA) skips `_step_turbo`'s physics entirely — zero cost, byte-identical to the pre-turbo behaviour. |
-| `turbo_inertia` | Rotational inertia (kg·m²) of the turbo shaft — the physical source of lag. Bigger = spools slower. |
-| `turbo_omega_ref` | Shaft speed (rad/s) at which boost saturates at 1.0. Bigger turbos need a higher value (come on later/higher). |
-| `turbo_boost_gain` | Torque multiplier at full boost: `delivered = na_torque * (1 + boost^turbo_boost_response * turbo_boost_gain)`. 0 = no gain (NA). |
-| `turbo_parasitic_friction` | Constant extra crank friction (N·m) the fitted turbo adds (backpressure/pumping loss). **Always-on — not gated on boost or rpm.** Bigger turbos author more. Off boost it just bogs the engine; once boost is up the delivered torque swamps it. Because it's a fixed N·m, it's a large fraction of a small engine's peak torque and a small one of a big engine's — so a big turbo on a small motor really struggles to climb the low range, then comes alive up top. Authored per-turbo (engine dict / `install_turbo`); 0 = NA. |
-| `turbo_boost_response` | Shaping exponent on `boost` for the **torque path only** (the HUD gauge + audio still read raw `boost`). `1.0` = linear (spool 50% → half the gain); `> 1` delays the power so a partially-spooled turbo delivers disproportionately little — lag felt more. Endpoints (0 boost, full boost) are unchanged for any value. Global (not per-turbo); tuned in `game_config.gd`. |
+| `turbo_enabled` | Whether the turbo sim runs at all. `false` skips the shaft maths: boost stays 0. |
+| `turbo_inertia` | Rotational inertia (kg·m²) of the turbo shaft: the physical source of lag. Bigger spools slower. |
+| `turbo_omega_ref` | Shaft speed (rad/s) at which boost saturates at 1.0. |
+| `turbo_boost_gain` | Torque multiplier at full boost: `delivered = na_torque × (1 + boost^turbo_boost_response × turbo_boost_gain)`. 0 = no gain. |
+| `turbo_parasitic_friction` | Constant extra crank friction (N·m) the turbo adds (backpressure). **Always on, not gated on boost or rpm**, so it is a large share of a small engine's torque: a big turbo on a small motor struggles low down, then comes alive up top. |
+| `turbo_boost_response` | Shaping exponent on `boost` for the **torque path only** (gauge and audio read raw `boost`). `> 1` makes part-spool deliver disproportionately little, so lag is felt more. Endpoints are unchanged for any value. |
 | `turbo_drive_gain` | Couples exhaust flow (∝ throttle × rpm) into shaft drive torque. |
-| `turbo_drag_coef` | Bearing/aero drag on the shaft (∝ ω²) — sets steady-state speed for a given flow and the off-throttle bleed rate. |
-| `turbo_antilag` | Anti-lag switch: keeps the shaft spinning off-throttle + triggers exhaust bangs. |
-| `turbo_antilag_drive` | Residual exhaust drive injected off-throttle when anti-lag is on. |
-| `supercharger_enabled` | Belt-driven supercharger flag. Drives the whine audio layer; on a **stock** blown engine that is all it does (`supercharger_boost_gain` stays 0 because the power is already baked into `peak_torque`). |
-| `supercharger_boost_gain` | Torque multiplier at full belt boost: `delivered = na_torque * (1 + sc_boost * supercharger_boost_gain)`. **0 = no physics** — the switch that separates the audio-only stock flag from the supercharger upgrade. |
-| `supercharger_rpm_ref` | Engine rpm at which belt boost saturates at 1.0. Boost is **linear in rpm** with no shaft state — there is nothing to spool. |
-| `supercharger_parasitic_coef` | Belt drag on the crank, in N·m **per 1000 rpm**. Unlike the turbo's constant backpressure this grows *with* revs (the blower takes more to spin the faster it turns), so the top end pays for the instant bottom-end response. 0 = no penalty. |
-| `engine_turbo_whistle_gain` / `engine_turbo_bov_gain` / `engine_turbo_antilag_bang_gain` / `engine_supercharger_whine_gain` | Independent audio mix levels for the four forced-induction sound layers (−1..1; negative = phase-inverted). |
-| `engine_turbo_whistle_freq_min` / `engine_turbo_whistle_freq_max` / `engine_turbo_whistle_q` / `engine_turbo_air_mix` | Spool-whistle character: band-pass sweep range (Hz), resonance (airy↔tonal), and broadband air-rush blend. |
+| `turbo_drag_coef` | Bearing/aero drag on the shaft (∝ ω²): sets steady-state speed and the off-throttle bleed rate. |
+| `turbo_antilag`, `turbo_antilag_drive` | Anti-lag switch and the residual exhaust drive it keeps off-throttle. |
+| `supercharger_enabled` | Belt-driven supercharger flag: switches the whine audio layer on. |
+| `supercharger_boost_gain` | Torque multiplier at full belt boost: `delivered = na_torque × (1 + sc_boost × gain)`. **0 = no physics** (`has_supercharger_physics`). |
+| `supercharger_rpm_ref` | Engine rpm at which belt boost saturates at 1.0. Boost is **linear in rpm** with no shaft state: nothing to spool. |
+| `supercharger_parasitic_coef` | Belt drag on the crank, N·m **per 1000 rpm**. It grows with revs, so the top end pays for the instant bottom-end response. |
+| `engine_turbo_whistle_gain` / `engine_turbo_bov_gain` / `engine_turbo_antilag_bang_gain` / `engine_supercharger_whine_gain` | Independent mix levels for the four forced-induction sound layers. |
+| `engine_turbo_whistle_freq_min` / `_freq_max` / `_q` / `engine_turbo_air_mix` | Spool-whistle character: band-pass sweep range (Hz), resonance (airy ↔ tonal), and broadband air-rush blend. |
 
-All of these are written by `EngineLibrary.apply()` (stock, from a catalog
-entry's optional keys, defaulting to OFF/zero when absent — see
-[engine-and-transmission.md](engine-and-transmission.md)) or by the
-`install_turbo` / `install_supercharger` upgrade effects (`UpgradeLibrary.apply`,
-below) — never edited directly on a live `Car`.
+`Catalogue::apply_engine` writes these per car from the engine row, zeroing every gain and
+flag the row doesn't author (`turbo_inertia`, `turbo_omega_ref`, `supercharger_rpm_ref`
+keep the base value; `turbo_drive_gain`, `turbo_drag_coef` fall back to the authored
+default). Parts then add on top in `fitting::field`.
 
-## The turbo shaft sim (`EngineSim._step_turbo`, `scripts/engine.gd`)
+## The turbo shaft sim (`Engine::step_turbo`)
 
-Called once per `EngineSim.step()` substep, **before** crank torque is built,
-so the boost multiplier reflects the current substep:
+Called once per `Engine::step` substep, before crank torque is built:
 
-```gdscript
-func _step_turbo(cfg: GameConfig, h: float, throttle_in: float) -> void:
-    bov_event = false
-    if not cfg.turbo_enabled:
-        omega_turbo = 0.0; boost = 0.0; antilag_active = false
-        _prev_throttle = throttle_in
-        return
-    # Exhaust flow follows COMBUSTION, not the pedal: mid-shift fuel is cut, so there
-    # is nothing to spin the shaft even with the throttle input still held.
-    var exhaust_throttle := 0.0 if shift_timer > 0.0 else throttle_in
-    var drive := turbo_exhaust_drive(rpm(), exhaust_throttle, cfg.turbo_drive_gain, cfg.turbo_antilag, cfg.turbo_antilag_drive)
-    omega_turbo = maxf(omega_turbo + turbo_shaft_accel(drive, omega_turbo, cfg.turbo_drag_coef, cfg.turbo_inertia) * h, 0.0)
-    boost = boost_fraction(omega_turbo, cfg.turbo_omega_ref)
-    # Blow-off fires on either of two triggers while boosted: a throttle snap-shut,
-    # OR the start of a gear shift (the driver lifts to change gear) even with the
-    # throttle still held.
-    var shifting := shift_timer > 0.0
-    if boost > BOV_BOOST_THRESHOLD:
-        if _prev_throttle > 0.1 and throttle_in <= 0.05:
-            bov_event = true
-        elif shifting and not _prev_shifting:
-            bov_event = true
-    antilag_active = cfg.turbo_antilag and throttle_in <= 0.05 and boost > 0.05
-    _prev_throttle = throttle_in
-    _prev_shifting = shifting
-```
+- exhaust throttle = the throttle, or **0 while a shift is in progress** (`shift_timer > 0`:
+  fuel is cut, so nothing spins the shaft);
+- `turbo_exhaust_drive(rpm, throttle, drive_gain, antilag, antilag_drive)` =
+  `drive_gain × throttle × rpm`, floored at `antilag_drive` when anti-lag is on;
+- `turbo_shaft_accel(drive, ω, drag_coef, inertia)` = `(drive − drag_coef·ω²) / inertia`,
+  integrated into `omega_turbo` (never below 0);
+- `boost_fraction(ω, ω_ref)` = `clamp((ω/ω_ref)², 0, 1)`: compressor pressure rises with
+  the square of shaft speed.
 
-Three pure, unit-testable helper functions (static, so the maths is testable
-without an `EngineSim` instance):
+`Engine::step` multiplies the throttle torque by `boost_torque_factor(boost, gain, response)`
+= `1 + boost^response × gain`.
 
-- **`turbo_exhaust_drive(rpm, throttle, drive_gain, antilag, antilag_drive)`**
-  — exhaust energy available to spin the shaft: `drive_gain * throttle * rpm`,
-  floored at `antilag_drive` when anti-lag is active (so the shaft never fully
-  spools down off-throttle).
-- **`turbo_shaft_accel(exhaust_drive, omega_turbo, drag_coef, inertia)`** —
-  `(exhaust_drive − drag_coef·ω²) / inertia`. This is a real (if simplified)
-  turbine model: exhaust flow drives the shaft, bearing/aero drag grows with
-  the square of speed, and inertia sets how fast it can respond.
-- **`boost_fraction(omega_turbo, omega_ref)`** — `clamp((ω/ω_ref)², 0, 1)`:
-  centrifugal-compressor pressure rises with the square of shaft speed,
-  saturating at the turbo's design ceiling.
+**Lag, boost threshold, mid-range surge and off-throttle bleed-down all emerge** from this
+one integrator; there is no separate lag constant. Lifting off drops the drive to (near)
+zero and the shaft decays under drag alone. **A gear shift bleeds boost the same way a lift
+does**, since the exhaust throttle is zero mid-shift; otherwise an automatic upshift would
+keep spooling on a throttle that isn't burning anything. Anti-lag still holds boost through
+a shift: its drive floor is independent of throttle.
 
-`step()` then multiplies the throttle torque term by `boost_torque_factor()`
-(a fourth pure helper), `1 + boost^response * gain`:
-
-```gdscript
-crank += throttle * cfg.peak_torque * cfg.global_torque_scale * _torque_fraction(rpm()) * boost_torque_factor(boost, cfg.turbo_boost_gain, cfg.turbo_boost_response)
-```
-
-The `turbo_boost_response` exponent shapes *how* the gain arrives across the
-boost range without moving the endpoints (0 boost → factor 1, full boost →
-`1 + gain` for any response): `1.0` is the old linear gain; `> 1` makes
-part-spool deliver disproportionately little power so **lag is felt more** —
-the gauge needle climbs while the shove waits for the top of the range.
-
-**Lag, boost threshold, mid-range surge, and off-throttle bleed-down are all
-emergent** from this one integrator — there is no separate "lag" or "surge"
-constant. A small `turbo_inertia` spools almost instantly (low lag); a large
-one takes real revs/seconds to build drive against its own ω²-drag before
-boost climbs; lifting off throttle drops `turbo_exhaust_drive` to (near) zero
-and the shaft decays under drag alone, so boost fades on its own.
-
-**A gear shift bleeds boost the same way a lift does.** `step()` cuts fuel while
-`shift_timer > 0.0` (its `combusting` flag), so the exhaust throttle fed to
-`turbo_exhaust_drive` is forced to zero for the duration of the shift — otherwise
-an automatic upshift would keep spooling the shaft on a throttle input that isn't
-burning anything, and boost would *rise* through a gear change. The decay is
-identical to a driver lift (`test_a_shift_bleed_matches_lifting_off`). Anti-lag is
-the one thing that holds boost through a shift, and it still does: its residual
-drive is a floor inside `turbo_exhaust_drive`, independent of throttle. The BOV
-and anti-lag *audio* flags below still read the raw driver input, so they are
-unaffected.
-
-`omega_turbo` and `boost` are reset to 0 in `EngineSim.reset()`, and are
-inert (stay 0) whenever `cfg.turbo_enabled` is false — an NA engine pays no
-runtime cost beyond the one `if` check at the top of `_step_turbo`.
+`omega_turbo` and `boost` are reset in `Engine::reset` and by a killed engine
+(`step_killed`), and stay 0 while `turbo_enabled` is false.
 
 ## Anti-lag
 
-Anti-lag (`cfg.turbo_antilag` + `cfg.turbo_antilag_drive`) is modelled as a
-**drive floor**, not a special-cased torque hack: `turbo_exhaust_drive` clamps
-its result up to `turbo_antilag_drive` whenever anti-lag is on, so the shaft
-keeps spinning even at zero throttle. `antilag_active` is set true whenever
-anti-lag is enabled, the driver has lifted off (`throttle_in <= 0.05`), and
-there's still meaningful boost (`boost > 0.05`) — this flag drives the
-anti-lag bang audio layer, not any extra torque or a penalty; there is no
-fuel-cost, wear, or reliability consequence modelled.
+Modelled as a **drive floor** in `turbo_exhaust_drive`, so the shaft keeps spinning at
+zero throttle. `antilag_active` is true while anti-lag is on, the driver has lifted
+(`throttle ≤ 0.05`) and boost is above 0.05. It drives the anti-lag bang audio only: no
+extra torque, fuel cost or wear.
 
 ## Blow-off valve (BOV)
 
-`bov_event` fires for exactly one substep when the throttle is snapped shut
-(`_prev_throttle > 0.1` → `throttle_in <= 0.05`) while boost is above
-`EngineSim.BOV_BOOST_THRESHOLD` (0.3) — lifting off hard while boosted vents
-the dump valve. It's a pure edge-trigger flag read once by the audio bridge
-(below); it has no effect on the physics.
-
-## The induction effect rows (`UpgradeLibrary`, `scripts/upgrade_library.gd`)
-
-(The exact numbers a part stamps are authored balance placeholders in `BoostLibrary` /
-`config::Config`'s `run_boost_*` fields — do not pin them in tests.)
-
-`UpgradeLibrary.apply()` handles **both** induction effect keys through ONE
-`"install_induction"` op, with everything that differs between them living in the
-`EFFECTS` descriptor row rather than in a branch — `enable` (the flag this part
-switches on):
-
-```gdscript
-"install_induction":
-    cfg.set(String(desc["enable"]), true)
-    for tkey in (val as Dictionary):
-        cfg.set(tkey, (val as Dictionary)[tkey])
-```
-
-So an induction upgrade is just "switch this on, stamp these fields" — the same
-mechanism for the turbo and the supercharger (or a future third induction axis), which
-is a table row rather than another `match` arm.
-
-**Turbo and supercharger STACK (a real twincharger) — this used to be mutually
-exclusive, and no longer is.** A `clears` key here once zeroed the rival's enable flag
-and gain, back when both shared one `UpgradeLibrary.SLOTS` PURCHASE slot (a permanent-
-part mechanism the roguelike pivot deleted). That's gone now: `BoostLibrary`'s parts have
-no such slot, `apply()` no longer clears anything, and `EngineSim.step()`
-already multiplied the turbo factor and the supercharger factor together
-UNCONDITIONALLY (see the crank formula in *Supercharger* below) — the physics never
-actually assumed exclusivity, only the old purchase UI did. Fitting a supercharger must never
-take away a turbo the player already found.
-
-**The part's `effect_fields` dict carries its own audio gains, not just
-physics.** `BoostLibrary.CATALOGUE`'s `"turbo"`/`"supercharger"` entries author
-`engine_turbo_whistle_gain` / `engine_turbo_bov_gain` / `engine_turbo_antilag_bang_gain`
-(turbo) and `engine_supercharger_whine_gain` (supercharger) inside their
-`install_turbo`/`install_supercharger` sub-dicts, sourced from fixed (never
-level-scaled — absent from `scaled_subfields`) `config::Config` fields
-`run_boost_turbo_whistle_gain` / `run_boost_turbo_bov_gain` /
-`run_boost_turbo_antilag_bang_gain` / `run_boost_supercharger_whine_gain`. Without
-these, fitting the part switched on real physics (`turbo_enabled` +
-a non-zero `*_boost_gain`) but left the audio gain fields at whatever the car's OWN
-engine authored — zero, for every catalogue engine that isn't already
-stock-turbocharged/supercharged — so a part on an ordinary NA car ran
-completely silent despite doing real work. The stock route (`EngineLibrary.apply()`
-copying an engine's own authored gains) is unaffected; this only closes the gap for
-the boost-catalogue route. Regression test:
-`test_boost_library.gd`'s `test_installing_turbo_and_supercharger_boosts_together_leaves_both_audible`.
+`bov_event` is set when boost is above `BOV_BOOST_THRESHOLD` (0.3) and either the throttle
+snaps shut (previous > 0.1, now ≤ 0.05) or a gear shift starts. It stays set until the audio
+feed takes it (`EngineFeed::frame`, `std::mem::take`), so a blow-off is never missed between
+audio frames. No effect on the physics.
 
 ## Supercharger (belt drive)
 
-A supercharger arrives **two ways**, and which one it is decides whether it
-carries physics:
+- **Stock, on a catalogue engine**: the row's `supercharger_enabled` with no gain only
+  turns the whine on; the power is already in its `peak_torque`. (No shipped engine has
+  one today.)
+- **As the `supercharger` part**: it stamps a non-zero `supercharger_boost_gain` plus
+  `supercharger_rpm_ref` and `supercharger_parasitic_coef`, which turns on the belt sim.
+  `fitting::field` scales the belt drag by engine size (`peak_torque /
+  run_boost_supercharger_torque_ref`, capped at 1), so a small engine isn't crushed by it.
 
-- **Stock, on a catalog engine** — `EngineLibrary.apply()` copies the entry's
-  `supercharger_enabled` key. The gain stays 0, so the belt physics never
-  engage: the engine's forced-induction power is already baked into its
-  authored `peak_torque`, and the flag drives nothing but the whine audio
-  layer (below). This is exactly the pre-existing audio-only behaviour.
-- **As the `supercharger` part.** Its `install_supercharger` effect
-  authors a non-zero `supercharger_boost_gain` (plus `supercharger_rpm_ref`
-  and `supercharger_parasitic_coef`), which turns on the belt sim below.
+The belt sim is **stateless**. Each substep, gated on `has_supercharger_physics()`:
+`sc_boost = supercharger_boost_fraction(rpm, rpm_ref)` (linear, saturating) and
+`supercharger_parasitic(rpm, coef)` joins the friction sum beside `turbo_parasitic_friction`.
+The torque line multiplies both factors:
 
-The belt sim is deliberately **stateless** — that's the whole character of a
-blower. Two pure statics on `EngineSim`, both called from `step()`:
+`crank += throttle × peak_torque × global_torque_scale × torque_fraction(rpm) × boost_torque_factor(boost, …) × (1 + sc_boost × supercharger_boost_gain) × nitrous`
 
-```gdscript
-# Boost: LINEAR in rpm, saturating at rpm_ref. No shaft, no inertia, no lag.
-static func supercharger_boost_fraction(engine_rpm: float, rpm_ref: float) -> float:
-    if rpm_ref <= 0.0:
-        return 0.0
-    return clampf(engine_rpm / rpm_ref, 0.0, 1.0)
+Against a turbo the blower's advantage is the *shape*: full boost the instant the revs are
+there, no threshold and no bleed-down. The cost is drag proportional to rpm.
 
-# Belt drag on the crank (N·m), authored per 1000 rpm — grows WITH revs.
-static func supercharger_parasitic(engine_rpm: float, coef: float) -> float:
-    return coef * maxf(engine_rpm, 0.0) / 1000.0
-```
+`Engine::boost_reading()` = `max(boost, sc_boost)` is the single 0..1 forced-induction
+reading; the HUD dial and the H readout both use it together with `has_forced_induction()`
+([hud.md](hud.md)). **The audio deliberately does not**: the feed passes the raw turbo
+`boost`, because it drives the whistle and BOV, which only a turbo has.
 
-`step()` recomputes `sc_boost` from the current rpm every substep (gated on
-`GameConfig.has_supercharger_physics()` — the shared predicate, so the engine and the
-HUD can't disagree about what counts as a fitted blower), adds the belt drag to the same
-friction sum as `turbo_parasitic_friction`, and folds the gain into the torque line
-alongside the turbo's factor. The gate skips BOTH the drag and the boost, so a car
-without a blower pays one bool check per substep rather than a call and a divide:
+## Fitting a part (`fitting::apply_part`)
 
-```gdscript
-crank += throttle * cfg.peak_torque * cfg.global_torque_scale * _torque_fraction(rpm()) \
-    * boost_torque_factor(boost, cfg.turbo_boost_gain, cfg.turbo_boost_response) \
-    * (1.0 + sc_boost * cfg.supercharger_boost_gain)
-```
+A `boosts` row with `enable` names the flag it switches on, `levelled` the fields that grow
+with the part's level (`× (1 + (level − 1) × run_part_level_step`), `set` the fields stamped
+once (including the part's own audio gains, from `run_boost_*_gain`, so a part on an
+ordinary engine is never silent), and `follows: "engine"` makes its level follow the engine
+upgrade's. On an engine that already has that induction (a stock turbo), the part's gain
+compounds with the stock one and the `set` fields are left alone. The engine upgrade's
+torque step is corrected for the boost multiplier, so an engine level adds the same share
+of power with or without a turbo.
 
-**The two forced-induction paths multiply, and both CAN be non-unity at once now** — a
-car can genuinely run turbo AND supercharger together (see *Turbo and supercharger
-STACK* above). `turbo_enabled` and `supercharger_enabled` are independent flags with
-nothing clearing one when the other switches on, so a twincharged car's whistle, BOV
-and anti-lag layers (turbo) play right alongside its whine (supercharger) — which is
-the point: a real twincharger sounds like both at once.
+## Audio (`crates/synth/src/lib.rs`, fed by `crates/game/src/audio/engine_feed.rs`)
 
-**How it plays against Big Turbo.** Its peak gain is only a little higher, so
-the two are close on paper; the real advantage is the *shape* — full boost the
-instant the revs are there, with no threshold and no bleed-down. The cost is
-drag proportional to rpm, so the blower gives up at the top of the rev range
-what it hands you at the bottom, where the big turbo is still spooling.
+Four independently gained layers on top of the cylinder voice; zero gain = silent:
 
-`sc_boost` is reset in `EngineSim.reset()`. Consumers do **not** combine the two
-readings themselves — `EngineSim.boost_reading()` is the single 0..1 forced-induction
-reading (`maxf(boost, sc_boost)` — on a twincharged car, whichever is higher),
-and the HUD's boost gauge plus its debug readout both go through it together with
-`GameConfig.has_forced_induction()`.
+- **Spool whistle**: white noise through a state-variable band-pass whose centre sweeps
+  from `engine_turbo_whistle_freq_min` to `_max` with `turbo_spin` (`omega_turbo /
+  turbo_omega_ref`), resonance `engine_turbo_whistle_q`, blended with broadband air by
+  `engine_turbo_air_mix`. Amplitude tracks `boost`; only while `boost > 0`. Filter
+  coefficients are computed once per buffer.
+- **Blow-off burst**: a decaying noise burst on the `bov` rising edge, scaled by
+  `engine_turbo_bov_gain` × boost at the lift, with a flutter
+  (`engine_turbo_bov_flutter_amount` / `_hz`).
+- **Anti-lag bang**: a short decaying burst retriggered every `ANTILAG_BANG_INTERVAL`
+  while `antilag_active`, scaled by `engine_turbo_antilag_bang_gain`.
+- **Supercharger whine**: a wavetable tone whose pitch tracks rpm
+  (`SUPERCHARGER_BELT_HZ_PER_RPM`), always on while `supercharger_enabled`, scaled by
+  `engine_supercharger_whine_gain`.
 
-**The audio bridge deliberately does NOT.** `engine_audio.gd` passes the raw `boost` field into the synth, because that argument drives the turbo
-**whistle** and **blow-off valve** — layers only a turbo has. Feeding belt boost in would make a supercharged car whistle and
-vent like a turbo; its own whine is rpm-pitched.
-
-## Audio (`scripts/engine_audio_synth.gd`, bridged by `scripts/engine_audio.gd`)
-
-Four independently-gained layers on top of the base cylinder voice, all
-opt-in via their own gain field (zero gain = silent, byte-identical to a car
-without forced induction):
-
-- **Spool whistle** — **resonant band-pass-filtered noise**, not a pure tone
-  (a real turbo is air rushing through the compressor). White noise runs through
-  a TPT/Cytomic state-variable band-pass whose centre frequency sweeps from
-  `engine_turbo_whistle_freq_min` to `engine_turbo_whistle_freq_max` with
-  `turbo_spin` (`= omega_turbo / turbo_omega_ref`); `engine_turbo_whistle_q` sets
-  how tonal-vs-airy it is, and `engine_turbo_air_mix` blends in a broadband
-  air-rush layer. Amplitude tracks `boost` and `engine_turbo_whistle_gain`; only
-  audible while `boost > 0`. Filter coefficients are recomputed once per audio
-  buffer (boost/spin are constant across it), so the per-sample cost is just the
-  SVF recurrence — no per-sample transcendental.
-- **Blow-off burst** — a transient decaying noise burst, edge-triggered on
-  `bov_event` (a throttle lift while boosted, OR the start of a gear shift — the
-  driver lifts to change gear — even with the throttle held), scaled by
-  `engine_turbo_bov_gain` × the boost level at the lift (loudest at full boost).
-- **Anti-lag bang** — its own independent decaying burst, retriggered on an
-  interval while `antilag_active` stays true, scaled by
-  `engine_turbo_antilag_bang_gain`.
-- **Supercharger whine** — a wavetable tone (a supercharger genuinely *is* a
-  mechanical belt-driven tone, unlike the turbo), pitch tracking engine rpm
-  directly (belt-driven), always on (not gated on boost) while
-  `supercharger_enabled` is true, scaled by `engine_supercharger_whine_gain`.
-
-`EngineAudioSynth.fill()` takes four sim→synth signals as trailing,
-defaulted params: `boost`, `turbo_spin`, `bov_event`, `antilag_active`.
-`engine_audio.gd._process` computes `turbo_spin` from
-`engine.omega_turbo / Config.data.turbo_omega_ref` (guarded against a zero
-`turbo_omega_ref`) and passes `engine.boost`, `engine.bov_event`, and
-`engine.antilag_active` straight through from the live `EngineSim`. See
-[engine-audio.md](engine-audio.md) for the full synthesis chain (wavetables,
-soft clipper, DC blocker) these layers ride on.
+See [engine-audio.md](engine-audio.md) for the rest of the synth.
 
 ## Stock wiring
 
-`porsche_30_flat6` ("3.0 turbo flat-6", the 930 Turbo-derived engine) carries
-`turbo_enabled: true` plus `turbo_boost_gain` / `turbo_inertia` / whistle and
-BOV gains in `EngineLibrary.ENGINES`, so the feature is reachable on a stock
-car without any upgrade — see `scripts/engine_library.gd`.
-
-## Tests
-
-`tests/headless/test_turbo.gd` (pure shaft maths — `boost_fraction`,
-`turbo_exhaust_drive`, `turbo_shaft_accel`, `_step_turbo` sequencing:
-spool-up-with-throttle / bleed-down-off-throttle / bleed-down-mid-shift /
-anti-lag drive floor, including through a shift / BOV edge trigger — with
-synthetic configs, no catalogue dependency),
-`tests/headless/test_engine.gd` (NA regression — a `turbo_enabled == false`
-config behaves exactly as before), `tests/headless/test_engine_audio.gd`
-(whistle energy rising with boost, a BOV event adding a transient burst, a
-supercharger whine only when enabled), `tests/headless/test_engine_library.gd`
-/ `tests/headless/test_upgrade_library.gd` (catalog entries load, `apply()`
-writes the fields, `install_turbo` sets `turbo_enabled` + stamps the effect
-dict, `install_supercharger` sets the blower without clearing the turbo), and `tests/headless/test_boost_library.gd` (both parts fitted
-together stay audible).
-The blower's own physics live in `test_turbo.gd`'s supercharger block: boost
-linear in rpm and saturating, drag affine in rpm, full boost on the FIRST
-substep (no spool), boost tracking the revs both ways, inert without an
-authored gain, and `reset()` clearing it.
+`porsche_30_flat6` in `config/catalogue/engines.json` carries `turbo_enabled` plus its own
+gain, inertia, shaft reference, parasitic friction and whistle / BOV gains, so a stock car
+has a turbo without any part.
 
 ## Related config
 
-`turbo_enabled`, `turbo_inertia`, `turbo_omega_ref`, `turbo_boost_gain`,
-`turbo_drive_gain`, `turbo_drag_coef`, `turbo_antilag`, `turbo_antilag_drive`,
-`supercharger_enabled`, `supercharger_boost_gain`, `supercharger_rpm_ref`,
-`supercharger_parasitic_coef`, `engine_turbo_whistle_gain`, `engine_turbo_bov_gain`,
-`engine_turbo_antilag_bang_gain`, `engine_supercharger_whine_gain`,
-`run_boost_turbo_whistle_gain`, `run_boost_turbo_bov_gain`,
-`run_boost_turbo_antilag_bang_gain`, `run_boost_supercharger_whine_gain` (the
-parts' own fixed audio-gain personality — see above). See
-[configuration.md](configuration.md), [engine-and-transmission.md](engine-and-transmission.md),
-[engine-audio.md](engine-audio.md), and [upgrade-catalogue.md](upgrade-catalogue.md).
+The fields above, plus `run_boost_turbo_*` / `run_boost_supercharger_*` (the parts' values)
+and `run_part_level_step`. See [configuration.md](configuration.md),
+[engine-and-transmission.md](engine-and-transmission.md), [engine-audio.md](engine-audio.md)
+and [upgrade-catalogue.md](upgrade-catalogue.md).

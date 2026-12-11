@@ -1,144 +1,71 @@
-# The effects funnel (`UpgradeLibrary`)
+# Parts and upgrades: how they reach the config (`fitting::field`)
 
-> **Rust game:** upgrades are `crates/game/src/fitting.rs` over `config/catalogue/parts.json`; see [rally-runs.md](rally-runs.md). Below is the Godot reference.
+**Source:** `config/catalogue/parts.json` (the rows), `crates/game/src/fitting.rs` (`field`, `apply_part`,
+`apply`, `push`, and the row lookups `shop_parts`, `systems`, `part_label`, `max_level`, `follows`).
 
-**Source:** `scripts/upgrade_library.gd` (`class_name UpgradeLibrary`)
+**Tests:** `crates/game/tests/fitting.rs` (synthetic `parts.json` rows: `parts_change_the_driven_car`,
+`a_supercharger_adds_pull_to_every_car`, `an_engine_level_adds_the_same_share_of_power_with_or_without_a_turbo`,
+`the_indestructible_upgrade_stops_all_damage`,
+`the_gearbox_adds_a_gear_inside_the_same_first_and_top_and_streamlining_keeps_the_gearing`).
 
-**Tests:** `tests/headless/test_upgrade_library.gd`
+This page is the mechanism: how a car's record turns into its live config. Which parts and upgrades
+the player meets, and when, is in [rally-runs.md](rally-runs.md) (draft cards, garage, free roam).
 
-`UpgradeLibrary` **is not a catalogue.** It is the MECHANISM that turns a car's fitted parts
-into config. The parts themselves are `BoostLibrary.CATALOGUE` entries found as free-roam loot
-at a level ([loot.md](loot.md)); `LootRules.fielded(owned)` writes a car's parts into its
-`boosts` list (plus `swapped_engine` / `drivetrain_override` for engines and drivetrain kits)
-on the duplicate that fields it.
+## The car record
 
-What it owns:
+The driven car is `Profile::owned` ([save-persistence.md](save-persistence.md)):
+`{"model_id", "parts": [{"id", "level"}], "tuning": {…}, "engine_from"?}`. Every part and upgrade is
+one entry in `parts` with a level (missing means 1). A run's draft picks and the garage's bought parts
+both end up there (`Game::run_record`); `fitting::record` builds a fresh one.
 
-| Piece | What it owns |
-| --- | --- |
-| `EFFECTS` | The descriptor table saying what each effect key DOES |
-| `_reseed_globals` | Restores every `reseed` row's fields from the authored baseline, first thing |
-| `_cfg_set` | The one loud writer onto a live `config::Config` |
-| `apply` | Walks the active effects and writes them (pipeline step 2) |
-| `stock_drive_mode` / `resolve_drive_override` | The drive-mode resolver, which never depended on the catalogue |
+## `parts.json`
 
-**Distinguish from TUNING.** Tuning ([tuning.md](tuning.md)) is free, reversible per-car
-config nudges, and is UNGATED on every axis now (decision 24) — the aero gate that used to
-live here went with the aero part.
+- **`boosts`**: one row per part or upgrade, looked up by `id`. Shown with `label`, `blurb`, `icon`,
+  `drawback`; bought for `price`; `max` caps its level (default `run_level_max`).
+  - A row with a **`system`** is a stock upgrade every car has (a draft card). `step` names the
+    `config/game.toml` key for its per-level strength. `apply_part` knows each system:
+    `power` (scales `peak_torque`), `grip` (both `wheel_friction_slip_*`), `brake` (`brake_torque`,
+    and `brake_grip_mult` from level 2), `weight` (`mass`), `drag` (`drag_coefficient`),
+    `downforce` (adds to both `downforce_*`), `gearbox` (quicker `shift_time`, one extra gear via
+    `close_ratios`, gear whine), `nitrous` (gain and tank seconds, [nitrous.md](nitrous.md)) and
+    `hp` (makes the car take no damage, `Fielded::invulnerable`).
+  - A row without one is a bought part. `mass_kg` is added to the car; `enable` names the config
+    flag it switches on (`turbo_enabled`, `supercharger_enabled`); `set` writes fields once when it
+    switches that flag on; `levelled` writes fields that grow by `run_part_level_step` per level
+    (`mass_saved` and `downforce` are special names: a mass share taken off and downforce added);
+    `mult` multiplies fields. Every value is the NAME of a `config/game.toml` key, never a number,
+    so all strengths are tuned in one place. `follows` names the system whose level the part takes
+    (turbo with engine, and so on), so it has no card of its own.
+- **`kits`**: the drivetrain conversions, one per `mode` (0 RWD, 1 AWD, 2 FWD) with its `mass_kg`.
+  In a record a kit is the part id `drivetrain:<mode>` (`kit_mode`); its mass counts against the
+  stock layout's kit. **`kit_price`** is their shared price.
 
-## The active-effect seam
+A part row names its config fields as data, and nothing checks them: an unknown field in `set` or
+`levelled` is dropped without a word (`put` ignores the error), while an unknown key in `mult`, or
+an unknown `step`/value key, panics when the part is fitted.
 
-```gdscript
-static func active_effects(owned_car: Dictionary) -> Array:
-	return owned_car.get("boosts", [])
-```
+## The order (`fitting::field`)
 
-Entries are `{"id": String, "effect": Dictionary}` — the same `effect` sub-dict shape the
-authored parts used, which is why every consumer below was unchanged by the swap.
+`field(catalogue, authored, base, owned)` builds the fitted config from scratch every time, so effects
+never stack across calls:
 
-**One writer fills it:** `LootRules.fielded(owned)`, from the car's fitted `parts`, onto a
-DUPLICATED owned-car dict so it never reaches the saved profile. The seam is
-`UpgradeLibrary.EFFECTS` + a car's `boosts` list; do not build a parallel modifier path.
+1. The car's catalogue baseline (`Catalogue::apply_car`, `crates/config/src/car.rs`).
+2. The engine swap, if `engine_from` is set ([engine-swap.md](engine-swap.md)).
+3. Every part in `parts`: kits set the drive mode, rows go through `apply_part` at their level
+   (a `follows` row at its system's level). A turbo or supercharger grows with engine levels, and
+   `field` then takes base torque back so an engine level adds the same share of power with or
+   without one, never dropping below stock.
+4. Supercharger engine drag shrinks for engines under `run_boost_supercharger_torque_ref`; part mass
+   is added.
+5. Tuning: grip, brake and aero balance and `engine_detune` ([tuning.md](tuning.md)).
+6. The drive mode (kit or stock) and the final drive for the car's top speed (`gear_for_top_speed`,
+   which ignores Streamlining so the gearing stays the same).
 
-**Why a plain key on the car dict** rather than a query into another object: it keeps the
-funnel pure and testable with no session standing up, it is where `tuning` and
-`swapped_engine` already live, and it means a new source of effects WRITES the key rather
-than re-plumbing five call sites.
+Damage is not part of the config: `push` hands `max_hp` and `invulnerable` to the car's `Damage`
+([damage.md](damage.md)).
 
-## The `EFFECTS` table
+`fitting::apply(game)` runs `field` on `game.profile.owned` and `push`es the result onto the live
+car: `game.fitted`, the drivetrain config, a new `Engine` (keeping revs and gear), tuning, damage
+config, drive mode and body mass.
 
-The single source of truth for what each effect key does, so adding an effect means adding one row. Each row carries:
-
-| Field | Meaning |
-| --- | --- |
-| `field` | The CAR-META spelling of the quantity (a key on the car dict) |
-| `cfg_fields` | The LIVE-CONFIG spelling(s), when the two vocabularies diverge |
-| `op` | `mult` / `add` / `set` / `install_induction` / `write_fields` |
-| `reseed` | Whether the row's config fields are restored from the authored baseline first |
-| `enable` | Induction-only: the config flag to switch on |
-
-**A `mult`/`add` row may target more than one config field, under a different name.**
-`field` is the meta spelling; `cfg_fields` overrides for a row whose two vocabularies
-diverge — a car's rubber is one `tire_compound` on its meta but a per-axle
-`wheel_friction_slip_front` / `_rear` pair on the config. Keeping that mapping as table
-DATA is what stops `apply` growing a branch per effect. `_cfg_fields(desc)` falls back to
-`[field]` when the two coincide.
-
-**Every name in a row must EXIST, and nothing enforces that at runtime.** An effect naming
-something nobody declares applies silently and does nothing — the effect reads as active,
-no gameplay test fails. Two guards catch it instead:
-
-- `test_upgrade_library.gd::test_every_effect_target_names_a_real_config_property` — every
-  `cfg_fields` / `enable` / `clears` name is a real `config::Config` property.
-- `apply` itself `push_error`s on an effect key with **no `EFFECTS` row** — the other half
-  of the same failure, and the one `_cfg_set` cannot catch because the value never reaches
-  it. Found by the small-model-readiness loop (round 041), where a wet-weather tyre shipped
-  with the `@export`, the registry row and the blend arm all correct and no rain grip at
-  all. `test_boost_library.gd` asserts its catalogue against the table for the same reason.
-
-## Effect-application pipeline
-
-A fielded car's live `Config.data` is built in a fixed order so effects compose
-predictably:
-
-0. **Global reseed** — `_reseed_globals(cfg)`, the first thing `apply` does. See below.
-1. **CarLibrary baseline** — `car.gd::apply_car` copies the model's spec into
-   `Config.data`, and `_apply_physics_spec` re-seeds the per-car fields effects multiply.
-2. **Active effects** — `apply(owned_car, cfg)` walks `active_effects` and applies each
-   `effect` on top.
-3. **Per-car tuning** — the player's tuning deltas ([tuning.md](tuning.md)).
-4. **Damage** — power and steering degraded by HP fraction ([damage.md](damage.md)).
-
-`apply` is pure: it mutates only the passed-in live `cfg`, never the authored baseline.
-`mult` keys multiply the baseline, `add` keys add, `set` keys **replace** it outright with
-an absolute figure, `install_abs` switches `abs_enabled` on (an empty sub-dict through the induction op, so no level scaling), `install_turbo` / `install_supercharger` switch their induction flag on
-(they stack — [forced-induction.md](forced-induction.md)), and `install_nitrous` (`write_fields`) straight-splats
-its fields with no enable flag — `has_nitrous()` reads the values themselves, so a zero
-gain/tank already reads as "not fitted" ([nitrous.md](nitrous.md)).
-
-> **Mass re-sync:** `apply_car` copies the baseline `mass` onto the RigidBody, but effects
-> run *after* it (step 2), so `apply_owned` re-assigns `mass = Config.data.mass` after
-> `apply` — otherwise a weight effect would lighten the config and leave the physics body
-> at its baseline weight.
-
-### The reseed pre-pass, and why only some rows carry it
-
-Every row today targets a **per-car** field, and step 1 re-seeds those from the CarLibrary
-baseline before `apply` runs, so a `mult` always lands on a fresh baseline. A row that
-writes a GLOBAL tunable on the long-lived `Config.data` gets no such re-seed: it must carry
-`reseed: true`, and `_reseed_globals` restores its field from the authored baseline
-(`Config.authored_value` — see [configuration.md](configuration.md)) before anything is
-applied. No row needs it today.
-
-## Drivetrain conversion
-
-The one piece of the old slot model that survives whole, because it never depended on the
-catalogue.
-
-- `stock_drive_mode(owned_car)` — the layout the car was built with, always free to return
-  to.
-- `resolve_drive_override(owned_car)` — the player's chosen layout (0/1/2), or `-1` for
-  "use stock". A bare range check against `Drivetrain.DriveMode.values()`, no purchase
-  gate. The single resolver used by physics (`car.gd`).
-
-**In free roam a conversion is a found drivetrain kit.** `LootRules.fielded` writes the kit's
-layout as `drivetrain_override` on the duplicate a car is fielded with, never on the persisted
-car; removing the kit returns the car to `stock_drive_mode`.
-
-## What is gone, so you stop looking for it
-
-`UPGRADES`, `SLOTS`, `options_for`, `auto_build_plan`, `max_potential_meta`, the rally /
-prerequisite gates, the `Save` buy/install paths, the upgrades grid and reveal, and the
-`flag` op (`apply`'s `_:` arm still absorbs an unknown op). `OwnedCar.installed_upgrades` /
-`disabled_upgrades` are gone from the profile too — see
-[save-persistence.md](save-persistence.md).
-
-## Tests
-
-`tests/headless/test_upgrade_library.gd` covers the table's contract (every target name is
-a real `config::Config` property; every fixture-authored effect key has a row), each `op` arm
-against a synthetic effect set, and the drive-mode resolver.
-
-Per CLAUDE.md, none of them pin a magnitude: the fixtures author their own effect values
-(`tests/headless/upgrade_fixtures.gd`), and the shipped `config::Config` numbers the real
-parts read are tunables no test may assert.
+Per CLAUDE.md, the tests author their own rows and never pin a shipped strength.

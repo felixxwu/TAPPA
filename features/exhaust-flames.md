@@ -1,186 +1,105 @@
 # Exhaust Flames
 
-**Source:** `scripts/exhaust_flames.gd` (`ExhaustFlames`, `extends Node3D`).
+**Source:** `crates/render/src/emitters.rs` (`Flames`, `flame_frame`, `Params::from_config`),
+`crates/render/src/effects.rs` (`Effects::build_flames`), `crates/game/src/car_visual.rs`
+(`exhaust_locals`), `crates/app/src/viewer.rs` (copies `Game::exhaust` into `Effects::pipes`).
 
-Flame drawn at each of the car's exhaust pipes — a visual companion to the
+**Tests:** `crates/engine_sim/src/engine.rs` (`limiter_cut_count_counts_onsets_not_ticks_and_survives_reset`).
+The flame logic itself (`Flames::tick`, `flame_frame`, `exhaust_locals`) has no test yet.
+
+Flame drawn at each of the car's exhaust pipes: a visual companion to the
 [exhaust crackle](engine-audio.md) pop, plus a continuous flame while nitrous is
 delivering.
 
-**Tests:** `tests/headless/test_exhaust_flames.gd`
-
-**It is not a particle system.** Each pipe gets a fixed piece of geometry that is simply
-shown or hidden, with its **texture swapped** between a handful of generated flame frames
-so a sustained flame flickers instead of sitting static. A backfire is one shape that
-appears and vanishes, not a spray of debris, so a pool of flying particles was both the
-wrong look and more machinery than the effect needs. (It *was* built on
-`CpuParticlePool` first; that base still serves [`EngineSmoke`](engine-smoke.md) and
-[`WheelParticles`](wheel-dust.md), which genuinely do throw debris.)
+**It is not a particle system.** Each pipe gets one fixed flame shape that is shown or
+hidden, its picture swapped between a handful of generated frames so a sustained flame
+flickers. A backfire is one shape that appears and vanishes, not a spray of debris.
 
 ## Geometry: crossed quads, not a billboard
 
-A flame has a **direction** — it shoots out of the pipe, rearward along the car's +Z. A
-camera-facing billboard cannot express that: it would keep the flame pointing screen-up
-however the car was oriented, so a car crossing the view would appear to flame sideways.
+A flame has a **direction**: it shoots out of the pipe, rearward along the car's +Z. A
+camera-facing billboard would keep the flame pointing screen-up however the car was
+turned, so a car crossing the view would appear to flame sideways.
 
-So each pipe carries **two perpendicular quads** sharing the flame axis — the standard
-trick for fire and foliage — which reads correctly from every angle for four triangles.
-A `QuadMesh` lies in its own XY plane with the texture's +Y up; rotating +90° about X maps
-that up-axis onto +Z and leaves the quad in the XZ plane, and rotating that a further 90°
-about Z stands it up into the YZ plane. Both are pushed back by half their length so the
-quad's **root** sits at the pipe rather than its centre.
+So `build_flames` gives each pipe **two perpendicular quads** sharing the flame axis (one
+flat, one upright), which reads from every angle. The root sits at the pipe and the quad
+runs `exhaust_flame_length_m` along the axis, `exhaust_flame_width_m` wide. The axis is the
+car's +Z turned by the pipe's optional yaw (4th value of the offset, degrees). Each quad is
+a 12 × 12 grid (`FLAME_GRID`) whose vertex colours are sampled from the current frame, so
+no texture is bound.
 
-The material is **additive and unshaded** (fire is light), with depth write off so the two
-quads don't fight each other, culling off so each is visible from both sides, and shadow
-casting off — a flame-shaped shadow under the car would be an obvious artefact.
+The quads go into the effects' blended vertex list (one draw for all blended effects,
+"fx blended" in the P overlay), premultiplied with zero alpha so they add light,
+with no depth write and no culling. Being lit only by their own colour, they do not dim
+at night or in snow; fire emits light, so they read brighter at night, the right
+direction.
 
 ## Triggers
 
-Two, with deliberately different shapes.
+`Flames::tick` reads `render::emitters::CarIn` (filled in `viewer.rs` from the engine):
 
-- **Rev-limiter cut — a short, retriggerable hold.** `EngineSim` keeps a monotonic
-  `limiter_cut_count`, incremented on each limiter cut *onset* in `_update_limiter`.
-  `ExhaustFlames` lights the flame for `exhaust_flame_pop_seconds` whenever the count has
-  moved since last tick, and **any further bang re-arms the hold** rather than queueing
-  behind it. Bouncing off the limiter therefore reads as rapid flicker, which is what a
-  real backfire looks like. Reading the counter delta rather than an edge-detected bool
-  means no cut is missed regardless of frame/substep timing.
+- **Rev-limiter cut: a short, retriggerable hold.** `engine_sim::engine::Engine` keeps a
+  monotonic `limiter_cut_count`, incremented on each limiter cut *onset*. The flame lights
+  for `exhaust_flame_pop_seconds` whenever the count has moved since last tick, and any
+  further bang re-arms the hold. Bouncing off the limiter therefore reads as rapid
+  flicker. Reading the counter rather than an edge-detected bool means no cut is missed
+  whatever the frame timing.
 
-  This is the **same signal the audio crackle burst fires on**, so the flame and the pop
-  land together. A **damaged engine's misfire drives neither**: that is a stumble, not a
-  bang (see [damage.md](damage.md) — the misfire deliberately does not fire the crackle,
-  and `engine_audio.gd` keys the crackle on `engine.limiting`, not on `fuel_cut`).
+  The audio crackle keys on the same limiter (`engine.limiting`, fed to the synth in
+  `crates/game/src/audio/engine_feed.rs`), so flame and pop land together. A **damaged
+  engine's misfire drives neither**: that is a stumble, not a bang ([damage.md](damage.md));
+  misfires drive the [engine smoke](engine-smoke.md) instead.
 
-- **Nitrous — lit continuously.** The flame stays open for as long as
-  `EngineSim.nitrous_delivering`, ignoring the pop hold entirely. That is the sim's
-  **latched delivery state** (held AND charged AND combusting), never "a bottle is
-  fitted" — so an empty tank puts the flame out. See [nitrous.md](nitrous.md).
+- **Nitrous: lit continuously** while `Engine::nitrous_delivering`, the sim's latched
+  delivery state (held AND charged AND combusting), never "a bottle is fitted", so an
+  empty tank puts the flame out. See [nitrous.md](nitrous.md).
+
+`exhaust_flames_enabled` is the master switch.
 
 ## Where the pipes are
 
-Emission is **per pipe**: the car exposes `exhaust_locals`, a `PackedVector3Array` of
-car-local points, one per exit — so a single-exit car has one entry and a quad-exit car
-four. `car.gd` recomputes it per spec in `_apply_physics_spec`.
+Emission is **per pipe**: `exhaust_locals(config, car_id, wheelbase)` returns car-local
+points, one per exit, stored in `Game::exhaust` when the car loads or is swapped
+(`crates/game/src/load.rs`).
 
-The resolution lives in **one place**, `GameConfig.exhaust_locals_for(spec)`, shared by
-`car.gd` and by `ExhaustFlames` (which falls back to it for a bare stub car):
-
-- **Authored** positions come from `game.toml` `exhaust_offsets`, a
-  `{ car_id: [Vector3, ...] }` dictionary in `scripts/game_config.gd`. Car-local metres,
-  **+Z rearward** (forward is −Z), +Y up, +X right.
-
-  **Every shipped car has an entry**, seeded from its own geometry rather than a shared
-  constant: the ground plane is `−(0.1 + wheel_radius)` below the car origin (wheels mount
-  at y −0.1 in `car.tscn`, so the contact patch is a radius below that), and the tail is
-  `body.z × 0.5`, the body box being centred on the wheelbase midpoint. Pipe count and
-  layout follow the real car — the Viper's are **side exits at the sills** (`z ≈ 0`, wide
-  X), the 930 Turbo and the two hatchbacks have a **single** pipe, the rest are twin. These
-  are starting points to nudge in the lab, not measurements.
-- **Fallback** for a car with no entry (or an empty / malformed one): a mirrored pair
-  derived from `exhaust_offset_fallback` — its X mirrored to both sides, its Y as-is, and
-  its **Z discarded** in favour of the rear of that car's own wheelbase
-  (`wheelbase × 0.5`, the rear axle). A fixed Z would sit inside a long car and short of
-  a small one; a wheelbase-derived one lands near the tail of any car, which is all an
-  un-dialled-in car needs.
+- **Authored** positions come from `config/game.toml` `exhaust_offsets`, a
+  `{ car_id = [[x, y, z, yaw_deg?], ...] }` table. Car-local metres, **+Z rearward**
+  (forward is −Z), +Y up, +X right. Pipe count and layout follow the real car (side exits
+  aimed outward by yaw, single or twin pipes); they are starting points, not measurements.
+- **Fallback** for a car with no entry (or an empty / malformed one): a mirrored pair from
+  `exhaust_offset_fallback`: its X mirrored to both sides, its Y as-is, and its **Z
+  replaced** by `wheelbase × 0.5` (the rear axle), so it lands near the tail of any car.
 
 ### Gotcha: a pipe inside the bodywork is invisible
 
-The flame is **static geometry**, not particles, and it is depth-tested — so a pipe
-authored even slightly inside the car's body mesh has its flame buried and drawn away.
-This bit the Viper: its body is 1.92 m wide (flank at x ±0.96) and its side pipes were
-first authored at x ±0.94, two centimetres inside, which rendered nothing at all. Under
-the old particle version the same numbers looked fine, because particles were launched at
-several m/s and escaped the body immediately.
-
-So when a pipe sits anywhere other than past the rear bumper — side exits especially —
-place it **outside** the body surface and use the yaw to aim it, rather than tucking it
-in and relying on the flame to escape. If a car flames everywhere except one pipe, this
-is the first thing to check.
-
-### Where the offsets live
-
-In `game.toml` `exhaust_offsets`. By precedent they could move to `CarLibrary.CARS` next to
-`bonnet_cam_offset` — also a per-car local-space visual nudge.
+The flame is fixed, depth-tested geometry, so a pipe authored even slightly inside the
+body mesh has its flame hidden. When a pipe sits anywhere other than past the rear
+bumper (side exits especially), place it **outside** the body surface and use the yaw to
+aim it. If a car flames everywhere except one pipe, check this first.
 
 ## Frames
 
-The frames are **generated at runtime** from config rather than loaded from disk: nothing
-ships in the PCK, and the shape stays tunable instead of being frozen
-into a PNG. `build_frames` draws `exhaust_flame_frames` small images
-(`exhaust_flame_texture_px` square), each seeded on its frame index (`RngStreams.fnv1a32`) so the same config
-always yields the same frames — the variation between them is authored, not a per-run
-accident that could differ between two cars.
+The frames are **generated** from config, not loaded from disk, so the shape stays
+tunable. `flame_frame(params, index)` draws one `exhaust_flame_texture_px` square image,
+seeded on its index (`gdcompat::fnv1a32("exhaust_flame_<i>")`), so the same config always
+yields the same frames. `Effects` makes `exhaust_flame_frames` of them on first use.
 
-In texture space the image **top is the flame tip** and the bottom row is the pipe mouth,
-which is what maps the frame onto the quad's up-axis and hence onto the car's rearward
-+Z. Each row's half-width follows a teardrop profile — a real mouth width at the root,
-widest about a third of the way along, tapering to nothing at the tip — with soft edges,
-a fade toward the tip, a hot→cool gradient along the length
-(`exhaust_flame_color_hot`/`_cool`) and a white-hot core near the mouth
-(`exhaust_flame_core_fraction`).
+Image **top is the flame tip**, the bottom row the pipe mouth. Each row's half-width
+follows a teardrop profile: a real mouth width at the root, widest about a third along,
+tapering to nothing at the tip, with soft edges, a fade toward the tip, a hot→cool
+gradient (`exhaust_flame_color_hot` / `_cool`), a white-hot core near the mouth
+(`exhaust_flame_core_fraction`) and an overall `exhaust_flame_tint`.
 
-What differs between frames is the **length**, the **wobble phase** and the **wobble
-frequency**: the flame wanders further sideways the closer to its tip, while the root
-stays pinned to the pipe. `exhaust_flame_wobble` is therefore the main dial for how lively
-the flicker reads.
+Frames differ in **length**, **wobble phase** and **wobble frequency**: the flame wanders
+further sideways toward its tip while the root stays on the pipe. `exhaust_flame_wobble`
+is the main dial for how lively the flicker reads.
 
-While lit, the material's texture is swapped every `exhaust_flame_frame_seconds`.
-`next_frame` picks a **different** index each time rather than cycling in order — a short
-in-order loop is recognisable as a loop, which is exactly what a long nitrous flame would
-expose.
-
-## Coordinate space
-
-The pipe offsets are car-**local**, and how they reach world space depends on parenting:
-
-- **World mode** (`setup(car)`): `level_view.gd` parents this to the world **root**, so the rig copies `car.global_transform` each tick. Without
-  that the flames would sit at the world origin while the car drove away.
-
-## Wiring
-
-Created + wired by `level_view.gd` (`_add_effects`) alongside `WheelParticles` / `TireMarks` / `EngineSmoke`.
-Shader warm-up is **automatic**: `level_view.gd`'s warm-up pass (`_warm_up`) auto-discovers every node
-implementing the `warm_up()`/`clear_warm_up()` contract, and this implements that pair
-directly (the pass keys on the methods, not on the type, so it works even though this is
-no longer a particle pool) — the shader variant compiles behind the loading overlay
-instead of hitching on the first bang. Between `warm_up` and `clear_warm_up` the per-tick
-update is skipped (`_warming`): otherwise the next physics tick, which runs before the frame
-renders, puts the unlit flame out and snaps it back to the car, nothing draws, and the shader
-compiles on the first real bang instead (a ~55 ms hitch, found with the level replay benchmark).
-
-`exhaust_flames_enabled` is the master switch. Per-frame cost is a visibility flag and, only
-while lit, a texture swap — an unlit flame does essentially nothing.
-
-## Note on lighting
-
-The flames are **unshaded and additive**, so unlike the [tyre marks](tire-marks.md) they
-do not dim with the environment at night or in snow. That is deliberate — fire emits
-light rather than reflecting it — but it does mean they read as brighter at night than in
-daylight, which is the correct direction.
-
-## Light flash
-
-When a flame lights (or a limiter cut retriggers), `ExhaustFlames` starts a fake light
-flash at the midpoint of the pipes: it writes the `fl_pos` / `fl_color` / `fl_range`
-shader globals and fades `fl_color` to black over `exhaust_flash_s`, then stops writing.
-Nitrous holds it at full while the flame is on. Tunables: `exhaust_flash_color`,
-`exhaust_flash_strength`, `exhaust_flash_range_m`, `exhaust_flash_s`.
-`HeadlightCone.reset()` zeroes `fl_color` on scene exit.
-
-## Tests
-
-- `tests/headless/test_exhaust_flames.gd` — triggers, the retriggerable hold, per-pipe
-  rig construction, warm-up, and frame generation/cycling (including that the generated
-  frames genuinely differ and are deterministic), against a stub car exposing
-  `drivetrain.engine` (no vehicle, no rendering).
-- `tests/headless/test_exhaust_offsets.gd` — `GameConfig.exhaust_locals_for` against
-  synthetic specs (authored, single/quad pipe, every fallback and malformed branch).
-- `tests/headless/test_engine_logic.gd` — `limiter_cut_count` counts bangs, not ticks,
-  and survives a reset.
+While lit, the frame changes every `exhaust_flame_frame_seconds` to a **different** random
+index rather than cycling in order: a short in-order loop is recognisable as a loop,
+which a long nitrous flame would expose.
 
 ## Related
 
-- [engine-smoke.md](engine-smoke.md) — a genuine particle pool, and where the warm-up contract comes from
-- [wheel-dust.md](wheel-dust.md) — the shared `CpuParticlePool` base these two use
-- [engine-audio.md](engine-audio.md) — the crackle burst that fires on the same signal
-- [nitrous.md](nitrous.md) — the delivery state the stream reads
-- [debug-tools.md](debug-tools.md) — the other dev-build affordances
+- [engine-smoke.md](engine-smoke.md), [wheel-dust.md](wheel-dust.md): the other driving effects in `emitters.rs`
+- [engine-audio.md](engine-audio.md): the crackle that fires on the same signal
+- [nitrous.md](nitrous.md): the delivery state the flame reads

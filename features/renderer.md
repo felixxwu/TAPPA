@@ -1,95 +1,194 @@
-# Rust renderer core (`crates/render`)
+# Renderer (`crates/render`)
 
-GPU-driven wgpu renderer core (Phase 3, WP9): buffers, culling, batches, streaming uploads. The per-shader pipelines (terrain, trees, props, car, sky, post) land on top of it in WP10-12. Design: `todo/2026-11-27-rust-native-migration.md` "Renderer".
+The wgpu renderer: a GPU-culled, batched core for the level (terrain, ground cover, trees,
+buildings), plus separate passes for the sky, props and crowds, the car, driving effects, the
+post-process and the UI. `crates/app/src/viewer.rs` feeds it from the game each frame.
+
+**Tests:** `crates/render/tests/renderer.rs` (`TAPPA_GPU=1`: GPU per-batch counts equal
+`cull_cpu` at several cameras, GL counts too; slot pool and stream budget run everywhere),
+`tests/wgsl_valid.rs` (naga validates every `.wgsl`, both variants, and translates the GL ones
+to GLSL ES 3.00), `tests/gl.rs`, `tests/probe.rs`, `tests/colour_space.rs`, `tests/ui_pass.rs`
+(`TAPPA_GPU=1`), and `#[cfg(test)]` modules in `car.rs`, `post.rs`, `props.rs`, `emitters.rs`.
+
+## Core: batches, culling, streaming
 
 | File | Role |
 |---|---|
-| `src/batches.rs` | `Assets` (meshes with LOD index lists, terrain levels, textures) and `Batches::build`: one batch per mesh LOD / terrain level, merged vertex+index data, the indirect-args template. `mesh_id(mesh)` / `terrain_id(level)` give the `Instance::mesh_id` to use. |
-| `src/buffers.rs` | Long-lived buffers (camera, instances, visible list, indirect args, per-batch base uniform, static vertices, indices) and one terrain storage buffer plus `SlotPool` per level. Errors if instances x batches exceed the 128 MiB binding limit. |
-| `src/stream.rs` | `InstanceChange` (`Set`, `Clear`, `TerrainVertices`) and `Stream`: a FIFO released per frame under a byte budget (first item always goes). Push a chunk's `TerrainVertices` before the `Set` that shows it. |
-| `src/frame.rs` | `Renderer::new(device, queue, &Assets)` / `with_config`: builds pipelines, warms each with one offscreen draw. `frame(&Camera, &[InstanceChange], &mut Encoder)`: uploads, cull dispatch, main pass into `renderer.color`. `read_counts()` reads visible-per-batch back. |
-| `src/texture.rs` | `upload_rgba8`: assets `Texture` pixels (with mips if the byte count matches) to `Rgba8Unorm`. Block formats come later. |
-| `shaders/cull.wgsl` | Frustum + draw-distance test per instance, LOD pick, `atomicAdd` into the batch's args; `cull_cpu` (`src/cull.rs`) is its exact twin. |
-| `shaders/mesh.wgsl` | Placeholder vertex-pulling mesh shader (normal shading) so the pipeline path is exercised; replaced by the real ones. |
+| `src/batches.rs` | `Assets` (meshes with LOD index lists, terrain levels, textures) and `Batches::build`: one batch per mesh LOD / terrain level, merged vertex and index data, the indirect-args template. `mesh_id(mesh)` / `terrain_id(level)` give the `Instance::mesh_id` to use. |
+| `src/buffers.rs` | Long-lived buffers (camera, instances, visible list, indirect args, per-batch base uniform, static vertices, indices) and one terrain storage buffer plus `SlotPool` per terrain level. Errors if instances × batches exceed the 128 MiB binding limit. |
+| `src/stream.rs` | `InstanceChange` (`Set`, `Clear`, `TerrainVertices`) and `Stream`: a FIFO released per frame under a byte budget (the first item always goes). Push a chunk's `TerrainVertices` before the `Set` that shows it. |
+| `src/frame.rs` | `Renderer::new` / `with_config`: builds the pipelines and warms each with one offscreen draw. `frame(&Camera, &[InstanceChange], &mut Encoder)`: uploads, cull dispatch, main pass, post. `read_counts()` / `poll_stats()` read visible-per-batch back. |
+| `src/cull.rs`, `shaders/cull.wgsl` | Frustum + draw-distance test per instance, LOD pick, `atomicAdd` into the batch's args. `cull_cpu` is its exact CPU twin; `batch_of` is the shared test. |
+| `src/texture.rs` | `upload_rgba8`: an assets `Texture` (with mips if the byte count matches) to `Rgba8Unorm`. |
+| `src/material.rs`, `src/params.rs` | `Materials` (group 2): the params table, seven 2D slots, the tree-sheet array, one sampler. `params::table` / `set_time` / `set_weather` fill the vec4 table the level shaders read. |
+| `src/stats.rs` | The numbers behind the P overlay. |
 
-Rules baked in: `Instance::mesh_id` low 24 bits = finest-LOD batch, high 8 bits = number of coarser batches after it, stepped every `lod_range` metres (`lod_range <= 0`: no LOD); `draw_distance <= 0` = unused record (`Clear` writes zeros). Every args record has `firstInstance = 0`; the vertex shader reads `visible[batch_base + instance_index]` with `batch_base` a dynamic-offset uniform (256 B stride). Terrain batches are counted by the cull but not drawn yet (WP10). Camera `info.x/info.y` are overwritten by the renderer (capacity, batch count).
+Rules: `Instance::mesh_id` low 24 bits = finest-LOD batch, high 8 bits = number of coarser
+batches after it, stepped every `lod_range` metres (`lod_range <= 0`: no LOD);
+`draw_distance <= 0` = unused record (`Clear` writes zeros). Every args record has
+`firstInstance = 0`; the vertex shader reads `visible[batch_base + instance_index]` with
+`batch_base` a dynamic-offset uniform (256 B stride). Camera `info.x/y` are overwritten by
+the renderer (capacity, batch count).
 
-Tests: `crates/render/tests/renderer.rs` (`TAPPA_GPU=1`: GPU per-batch counts == `cull_cpu` at 5 cameras; slot pool and stream budget run everywhere), `tests/wgsl_valid.rs` (naga validates every `.wgsl`), `tests/probe.rs`.
+Level shaders: `terrain.wgsl` (4-layer splat, road frame, snow, ground AO), `cover.wgsl`
+(ground-cover tufts, sway, near/far via `custom`), `tree.wgsl` (star-card trees, tint and sheet
+scale from the params table, distance fade; [trees.md](trees.md)), `prop.wgsl` (buildings and
+other atlas meshes), `mesh.wgsl` (plain normal-shaded meshes).
 
+## Frame order and conventions
+
+`Renderer::frame` draws, in one main pass: sky, the culled batches, props and crowds, world
+labels, the car, the driving effects, ghost and other players' cars, the cockpit, the lamp
+flares, the debug view; then `Post::run`. Effects leave no depth, so anything solid drawn after
+them would paint over them.
+
+- **Depth is reversed everywhere** (`frame.rs` `DEPTH`): the projection has near and far
+  swapped (`viewer.rs` `camera_at`, `preview.rs`), depth clears to 0 and pipelines compare
+  `Greater` / `GreaterEqual`. A normal float depth buffer z-fought the 2 cm building decals
+  beyond ~60 m. Any new pipeline or pass must use the same convention.
+- **No shader decodes or encodes sRGB**: the whole pipeline works in gamma space (textures,
+  constants, vertex colour and fog used as they are; targets `Rgba8Unorm`, surface
+  non-sRGB). The one exception is fence vertex colour in `props.wgsl` (kinds 0 and 1).
+  `tests/colour_space.rs` pins the rule.
+- Fog is `pow(d / end, curve) × density` with density 1.0 (`params.rs`); weather shortens the
+  fog end instead ([weather.md](weather.md)).
 
 ## GL path (WebGL2 fallback)
 
-When WebGPU gives no adapter (a Windows GPU without D3D12, say) the web build runs on wgpu's `webgl` backend, which has no compute shaders, storage buffers or indirect draws. `Gpu::gl` (`gpu.rs`) says which path is in use: true on the GL backend, or on any backend when `TAPPA_GL=1` (checks the path on Metal or Vulkan, where it renders the same). `WGPU_BACKEND=gl` picks desktop OpenGL natively, which needs a GL driver (macOS has none without ANGLE; use `TAPPA_GL=1` there). On wasm `Gpu::create` uses `new_instance_with_webgpu_detection` over `BROWSER_WEBGPU | GL` (a canvas holds one context type, so the choice is made before the surface exists), and on GL asks for `Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())`; the `webgl` feature is enabled for wasm only (`crates/render/Cargo.toml`). Native and WebGPU run the unchanged GPU-culled path. `Config::gl` (set from `Gpu::gl` in `World::new`) switches `Renderer`: Some WebGL2 devices (Firefox on Steam Deck) also require every uniform to be a multiple of 16 bytes, hence the padded `Batch` struct. Rust panics are printed to the browser console (hook in `app/src/web.rs` `start`).
+When WebGPU gives no adapter the web build runs on wgpu's `webgl` backend, which has no
+compute shaders, storage buffers or indirect draws. `Gpu::gl` (`gpu.rs`) is true on the GL
+backend, or on any backend when `TAPPA_GL=1` (to check the path on Metal or Vulkan, where it
+renders the same). `WGPU_BACKEND=gl` picks desktop OpenGL natively. On wasm `Gpu::create` uses
+`new_instance_with_webgpu_detection` over `BROWSER_WEBGPU | GL` (a canvas holds one context
+type, so the choice is made before the surface exists) and on GL asks for
+`Limits::downlevel_webgl2_defaults()`. Some WebGL2 devices (Firefox on Steam Deck) require
+every uniform to be a multiple of 16 bytes, hence the padded `Batch` struct. Rust panics are
+printed to the browser console (`app/src/web.rs` `start`).
 
-- Culling: `gl::Culled::run` tests `mirror` on the CPU with `cull::batch_of` (the single source of `cull.wgsl`'s test, also used by `cull_cpu`) and packs each batch's visible instances into one run of `Buffers::gl_instances` (rows + `custom`, 52 bytes), written once a frame. The draw records stay on the CPU in `Renderer::words` (what `read_counts` and the P overlay's stats read instead of the GPU args buffer).
-- Drawing: one `draw_indexed(first..first+count, 0, 0..n)` per batch with the batch's run bound as an instance-step vertex buffer, so draws per batch are the same as the indirect path. WebGL2 has no base vertex or first instance, so `Batches::build(assets, true)` bakes each mesh's first vertex into its indices and every run starts at instance 0.
-- Shaders: terrain, cover, tree, prop and mesh keep one WGSL file each. Lines between `//#if storage` / `//#else` / `//#endif` pick the storage-buffer or the GL variant (`gl::variant`, `gl::level_source`, which also prepends `headlight.wgsl` and, for GL, `gl_in.wgsl`). In GL the vertex shader reads the mesh vertex (`VertexIn`, locations 0-2) and the instance (`InstanceIn`, 3-6) as attributes; terrain chunk vertices live in an `Rgba32Float` texture (`gl::terrain_texture`, `TERRAIN_TEX_W` wide, written by `gl::write_texels`) read with `textureLoad`, the slot still selected by `custom`. Mesh pipelines have buffers [vertices, instances]; the terrain pipeline only the instances and its own bind-group layout. `tree.wgsl` cannot call `textureNumLevels` on GL (GLSL ES 3.00 has no query), so it uses the sheet mip count, 6 (`SHEET_LEVELS`).
-- Not available there: the cull compute pass and `Probe` (the `gpu` web check reports ok without probing). The GL clip depth range is -1..1, so the reversed-Z float depth keeps less precision than on WebGPU; decals at distance may z-fight. Not yet run in a real browser or on a real GL driver.
-- Tests: `tests/wgsl_valid.rs` (both variants validate and every GL shader translates to GLSL ES 3.00 for WebGL), `tests/gl.rs` (CPU cull groups and counts like `cull_cpu`; variant picker), `tests/renderer.rs` `gl_path_counts_match_cull_cpu` (`TAPPA_GPU=1`).
+- Culling: `gl::Culled::run` tests on the CPU with `cull::batch_of` and packs each batch's
+  visible instances into one run of `Buffers::gl_instances`, written once a frame. Draw records
+  stay on the CPU (`Renderer::words`, which `read_counts` and the stats read).
+- Drawing: one `draw_indexed` per batch with the batch's run bound as an instance-step vertex
+  buffer, so draws per batch match the indirect path. WebGL2 has no base vertex or first
+  instance, so `Batches::build(assets, true)` bakes each mesh's first vertex into its indices.
+- Shaders: one WGSL file each; lines between `//#if storage` / `//#else` / `//#endif` pick the
+  storage-buffer or GL variant (`gl::variant`, `gl::level_source`, which also prepends
+  `headlight.wgsl` and, for GL, `gl_in.wgsl`). In GL terrain chunk vertices live in an
+  `Rgba32Float` texture (`gl::terrain_texture`, `TERRAIN_TEX_W` wide, `gl::write_texels`)
+  read with `textureLoad`. `tree.wgsl` cannot call `textureNumLevels` on GL, so it uses
+  `SHEET_LEVELS`.
+- Not available there: the cull compute pass and `Probe`. GL clip depth is -1..1, so
+  reversed-Z keeps less precision; far decals may z-fight.
 
-## Pipelines and the viewer (WP10, WP11, WP13)
+The native render doesn't prove the web build works: browsers reject some shaders native
+accepts (e.g. `textureSample` inside a per-pixel branch).
 
-| File | Role |
-|---|---|
-| `shaders/terrain.wgsl`, `cover.wgsl`, `tree.wgsl`, `prop.wgsl`, `blit.wgsl` | Terrain (4-layer splat, road frame, snow), ground-cover tufts (sway, near/far via `custom`), star-card trees (tint and sheet scale from the params table, distance fade), merged-atlas props (buildings), the present blit. |
-| `src/material.rs` | `Materials` (group 2): params uniform, six 2D slots, tree-sheet array, nearest sampler. |
-| `src/params.rs` | `Look` -> `table(&Look)` and `set_time`: the 32-vec4 uniform the shaders read. |
-| `src/present.rs` | `configure` and `Present`: copies `color_view()` to a surface. |
-| `crates/app/src/viewer.rs` | `load`, `assemble` (neutral files -> `Assets`), `World::draw_game` (game state -> live set -> `Renderer::frame`). |
-| `crates/app/src/stream.rs` | `Live`: keys -> instances, terrain slot allocation, drops counted in `dropped`. `viewer.rs` `wanted` only lists cover (grass) instances within their draw reach of the sample, so the table stays under capacity (the replay drops 0). |
-| `crates/app/src/perf.rs`, `shot.rs` | Report writer, PNG encoder. |
+## Terrain in the batches
 
-Known gaps against Godot: terrain hole cuts are replaced, because every chunk of a level shares one index list. A mid or far chunk wholly under near tiles is not drawn; in one partly under them, the vertices whose cells are all covered (`viewer.rs` `covered_vertices`, from `Streamer::holes`, a bit per near tile, carried in the live-set key so a recut chunk re-uploads) all move to one point 30 m below the chunk, so the triangles between them have no area and shade no pixels; the edge row stays put and slopes down under the near ground. Terrain levels draw nearest first (`assemble`), so coarse ground left under near tiles fails the depth test before shading. A small per-level y-drop (`TERRAIN_DROP_M`) remains, and FAR chunks under a MID chunk are skipped; HORIZON (level 3, one 1152 m block per mesh) is drawn as terrain level 3 with a 4 m drop, and where a block's chunks have a mid or far mesh (`Streamer::horizon_cut`) the vertices inside that all-covered area sink 30 m (`sunk_vertices`) instead of Godot's cut-out holes, because a level shares one index list; the cut's hash byte is in the live-set key so a recut block re-uploads; blocks are wider than the cull slack so terrain instances carry an extra cull radius in `lod_range` (`terrain_reach`, read by `cull.wgsl`); headlight terms are skipped; one draw per building (culling is centre-based); instances beyond the 262144 cap are dropped.
+Every chunk of a terrain level shares one index list, so holes are not cut: in a mid or far
+chunk partly under near tiles, vertices whose cells are all covered (`viewer.rs`
+`covered_vertices`, from `Streamer::holes`) collapse to one point 30 m below the chunk, so the
+triangles between them shade nothing; a chunk wholly under near tiles is not drawn. Horizon
+blocks (level 3) sink the same way where mid or far chunks cover them (`sunk_vertices`, from
+`Streamer::horizon_cut`) and carry an extra cull radius (`terrain_reach`). Levels draw nearest
+first, with a small per-level drop (`TERRAIN_DROP_M`), so coarse ground under near tiles fails
+the depth test before shading. The hole and cut hashes are in the live-set key
+(`ground_key`), so a recut chunk re-uploads. Streaming itself: [level-streamer.md](level-streamer.md).
 
-## render (WP12a: sky, post-process, car)
+`crates/app/src/stream.rs` `Live` maps keys to instance slots up to
+`Renderer::instance_capacity`; when full it admits ground first, then buildings, trees and
+tufts last, and counts the rest in `dropped`.
 
-- Depth is reversed everywhere (`frame.rs` `DEPTH`): the projection is built with near and far swapped (`viewer.rs` `camera_at`, `preview.rs`), depth clears to 0 and pipelines compare `Greater`/`GreaterEqual`, the car shadow bias is positive. A normal float depth buffer z-fought the 2 cm building decals (doors, windows) beyond ~60 m. Any new pipeline or pass must use the same convention.
-- `crates/render/src/sky.rs` (`Sky`, shader `sky.wgsl`): equirect panorama drawn first in the main pass at depth 1, its view direction comes from `ray_matrix`, the inverse of only the rotation and projection of the view-projection (f64, no translation), so a camera far from the origin does not jitter the sky. `Renderer::set_sky(&Texture)`.
-- `crates/render/src/post.rs` (`Post`, `Grade`, `ps1_post_process.wgsl`): the scene renders into `Post::view()`, then grade (desaturate, contrast, split-tone, vignette) and a 4x4 dither plus 5-bit quantise on the `virtual_resolution` grid write the final colour. `logical_size(window, stretch, design_height)` is Godot's DisplayStretch maths (1920x1080 at 1.15 gives 618x400); the renderer draws at that logical size and `Present`/`blit.wgsl` scales to any window size nearest-neighbour. `Renderer::set_post`. In `--play` the frame follows the window: `Player::resized` calls `World::fit_window` (`logical_size` with the path's `horizontal_stretch`), which runs `Renderer::resize` (colour, depth and post targets) and `Present::set_source`, so the stretch is right at any window aspect, not just 16:9.
-- `crates/render/src/car.rs` (`Car`, `CarSource::from_scene`, `Shadow::drape`, `ps1_models_lit.wgsl`, `car_shadow.wgsl`): per-vertex Gouraud body and wheels (wheel caps picked by local normal y), parts merged by (texture, colour, wheel) for few draw calls; each wheel is its own part(s) baked around its hub, sized and placed by a `WheelSpec` (`from_scene(scene, body, &spec, wheel_texture, load)`, the hub-cap texture being the catalogue's `wheel_texture`: track, wheelbase, radius, front/rear width, hub drop, as `car.gd` `_relocate_wheels` does) and drawn through a per-part `local` matrix (`Car::wheels: Vec<WheelPose>` = hub, steer, spin; `CarSource::wheels` lists the rest mounts), plus a blended SDF shadow quad (`Shadow::drape` lays an 8x16 grid over the drawn ground, so neither a crowned road crops it nor a bank beside the car lifts it through the body; the pipeline also has a negative depth bias against flicker). Drawn after the level, props and labels; then the effects (`EffectsPass::draw`: smoke, flames and rain leave no depth, so anything solid drawn after them would paint over them), then the lamp glows (`Car::draw_flares`). Set via `Renderer::set_car`, posed through `car_mut()` (`pose`, `light`, `shadow`, `visible`). There is no separate wheel shader: `ps1_models_lit.wgsl` serves both.
-- UI and offscreen hooks: `Renderer::draw_over(enc, &mut |pass| ..)` opens a pass over the finished frame (after `Post::run`, load op `Load`) at the renderer's logical size, for the UI. `render::TextureTarget` (`target.rs`) is a colour texture with `pass(enc, clear)` and `read`, for the map and minimap; its GPU test is gated by `TAPPA_GPU=1` in `tests/renderer.rs`.
-- `World::draw_game` (viewer.rs) feeds the renderer from `Game`: terrain keys from `streamer.chunks` (`ground_key` encodes level, coord and stitch mask, so a restitched tile is re-uploaded; `game_terrain` packs a `terrain::Chunk` like `pack_chunk` does a recorded one).
-- Wired in `crates/app/src/viewer.rs`: `load` reads `textures/sky_overcast.png` (the scene's `sky_tex` NoiseTexture2D baked by `tools/bake_sky.gd`; re-run it and the neutral export if the noise or ramp in `level_view.tscn` changes) and `car.tscn.tapn` (`load_car`: the body node is the `...Body` top-level node whose name holds the path's car id, so `beast` -> `TheBeastBody`; textures are fetched in a first pass, then `from_scene` runs again), `World::new` calls `set_sky`, `set_car` and `set_post` (dither grid from the path's `virtual_resolution`, `Grade::default()`, which equals `config::Config`/`config/game.toml`: `post.rs` `default_grade_is_the_authored_config` checks it), and `World::set_car_pose` sets `car_mut().pose` and the `Shadow::drape` grid (ground from the drawn chunks, else the bake height, footprint from the car parts' extents) each tick. The render size is `game.toml` `render_height` (720, `config["render_height"]` in the path if present) tall and 16:9 narrowed by `horizontal_stretch` wide (1113x720), or `--size`: Godot renders its frame at that height (the 400 in project.godot is only the design height), and the dither grid (480x360) is in UV space, so its cells are about 2.3 px. `wheel_spec(id)` builds the `WheelSpec` from the catalogue car; `World::pose_wheels` (called from `draw_game`) poses `Car::wheels` from `game::car_visual::wheel_poses` (hub = wheel position minus the hidden bump travel rise, steering, and spin = the drivetrain's `spin_angle` minus the ground roll `physics::car::Car::wheel_roll`, because Godot's wheel node turns by the ground roll after the mesh is posed; the renderer spins by minus that). Light is `Light::default()`, which reads `car_light_amount`, `sun_direction`, `sun_color`, `sky_color`, `ground_color` from `config::Config::defaults()`.
-- `crates/render/src/effects.rs` (`Effects`, `EffectsPass`, `effects.wgsl`; WP12c): the drawing half of the driving effects, with two pipelines over one vertex buffer each (opaque with a Bayer dither on age, and premultiplied blend). The logic lives in `emitters.rs`, below.
-- Car lamps (`car_lamps.gd`, `headlight_cone.gd`): `game::car_visual::lamp_levels(night, brake, tail_running)` is the GPU-free decision (head = night; tail = max(night * `lamp_tail_running`, brake)), `Game::lamp_levels` feeds it from `physics::car::Car::brake_lamp` (0 while the brake is held as reverse, taken before steering scaling) and `Game::headlight_amount` (the shown weather row's `headlights` field), and `Game::lamps` holds the per-car `lamp_offsets` (`lamp_locals`). `render::car` draws `Lamps` as one instanced additive flare draw (`shaders/car_lamps.wgsl` `flare_vs/fs`: camera-facing quad, core/halo/streak, depth bias, facing fade) in `Car::draw_flares`. The light the headlights cast is `shaders/headlight.wgsl`, prepended to the terrain, tree, cover, prop, props and car shaders and added to each surface's light before fog (`Car::headlights` packs `Cone::new`; `Materials::set_headlights`), so there is no extra draw. Dust puffs are not lit by it yet. The cone and head flares only show when the game's shown weather has headlights; the brake lamp shows always. `World::set_lamps` (from `draw_game`) wires it.
-- Car-camera shots: `viewer --game-shot=0 --drive=lock_brake --cam=side|front|rear|three_quarter` replays no recording, settles 60 ticks and holds full left lock plus brake for 45 (`World::cam`, `car_cam`); `CAP_DRIVE=lock_brake CAP_CAM=... CAP_CAMERA=build/neutral/camera_path.tapn CAP_OUT=dir godot --path . res://tools/level_view_capture.tscn` is the Godot twin (windowed). Known gap: the Godot side teleports the car to the recording's start and the level does not stream in around it (dark, off road), so the pair is not yet comparable.
-- Effects are two parts. `crates/render/src/emitters.rs` is GPU-free and ports the Godot nodes: `Dust` (`dust_puffs.gd`), `Marks` (`tire_marks.gd`), `WheelDebris` (`wheel_particles.gd`), `EngineSmoke` (`engine_smoke.gd`), `Flames` plus `flame_frame` (`exhaust_flames.gd`). Each reads `Params` (copied from `config/game.toml`), draws the same random numbers in the same order from `gdcompat::streams::make_stream` (streams `dust_puffs`, `wheel_particles`, `engine_smoke`, `exhaust_flames`), and takes `WheelIn` (hub, contact velocity, tread direction, omega, grip usages, force, driven, front, surface) and `CarIn` (pose, velocity, misfire and limiter counts, nitrous). `effects.rs` `Effects::tick` runs them in Godot's tick order and rebuilds two vertex lists: opaque (dust blobs, debris quads) and premultiplied blend (marks, rain/snow/sand, smoke blobs, flames sampled from the flame texture on a 12x12 grid per crossed quad, additive because their alpha is 0). Two draw calls in all.
-- Weather: `Weather::spawn(kind, count, wind_deg, speed)` carries the `WeatherField` parameters (box, direction, spread, speed range, quad, colour, lifetime) for rain, snow and sand. Godot's GPU particles are not reproducible, so only the parameters are compared; the drawn streaks and flakes are a hashed, wrapping approximation.
-- Weather looks: `Game::weather_look` (`game/src/world_systems/weather.rs` `Look`, `blend`) is the fog colour and distance, sky tint, world light, tree sway and which panorama, switched at once when the condition changes. `viewer.rs` `apply_weather` hands it to `params::set_weather`, `Renderer::set_sky_look` (night sky loaded beside the overcast one), the car's world light and `Effects::set_weather`. Particles are part of the blended effects draw (P overlay row `weather particles`).
-- `run_game_effects` calls `Effects::tick` with real `WheelIn`/`CarIn` built from `game.car` by `game_effect_inputs` (contact, velocity, `contacts[i].fwd`, omega, grip usage, force, `Surface::surface_at`, engine misfire/limiter/nitrous counters) and sets `Effects::pipes` / `smoke_local` from `Game::exhaust` / `Game::smoke_local` (`game::car_visual::exhaust_locals`, `smoke_local`, fed by `CarSetup::{id, wheelbase, engine_pos}`); wet weather is not wired yet (always dry). `WheelIn` omega and grip fields are f64 because Godot keeps them f64 and a last-bit difference flips a puff on a spacing boundary; the exporter writes them as f64.
-- Not ported (gaps): speed lines (off by default), fog on effects, and a Godot-vs-Rust shot of dust (Godot's capture draws no dynamic effects; it needs a capture scene that runs the real nodes). Wind sway is already in `tree.wgsl`.
-- Known differences from Godot at the compare ticks: the Godot capture shows a different car (its saved `level_car_id`, a Charger) and an overcast panorama (the viewer uses `sky_overcast.png`; `sky.wgsl` maps u = atan2(x,-z)/2pi with no +0.5, like Godot's panorama sky); ground-cover tufts are multiplied by `SKY_AMBIENT` (the overcast panorama's mean colour, measured) in `cover.wgsl`, because Godot's tuft shader is lit and, with no light nodes, only the sky's ambient reaches it (tuft tints in `viewer.rs` `tree_tint` already equal `LevelTrees.KIND_TINT`).
+## Sky, post-process and presenting
+
+- `sky.rs` (`Sky`, `sky.wgsl`): an equirect panorama drawn first at the far depth; the view
+  direction comes from `ray_matrix` (rotation and projection only, f64), so a camera far from
+  the origin does not jitter the sky. `set_sky`, `set_night_sky`, `set_sky_look`.
+- `post.rs` (`Post`, `Grade`, `ps1_post_process.wgsl`): the scene renders into `Post::view()`,
+  then grade (desaturate, contrast, split-tone, vignette) and a 4×4 dither plus 5-bit quantise
+  on the `virtual_resolution` grid. `Grade::default()` equals the authored config
+  (`default_grade_is_the_authored_config`). `Renderer::set_post`.
+- The frame is `render_height` tall and as wide as the window's stretch allows
+  (`viewer.rs` `World::fit_window` → `Renderer::resize`, `Present::set_source`);
+  `present.rs` / `blit.wgsl` scale it to the window nearest-neighbour.
+- `Renderer::draw_over(enc, |pass| ..)` opens a pass over the finished frame for the UI.
+  `target.rs` `TextureTarget` is an offscreen colour texture (map, minimap).
+
+## Car
+
+`car.rs` (`Car`, `CarSource::from_scene`, `Shadow::drape`, `ps1_models_lit.wgsl`,
+`car_shadow.wgsl`): per-vertex Gouraud body and wheels, parts merged by (texture, colour,
+wheel) for few draws. Each wheel is baked around its hub, sized and placed by a `WheelSpec`
+(track, wheelbase, radius, widths, hub drop; `viewer.rs` `wheel_spec`) and drawn through a
+per-part matrix (`Car::wheels`, posed by `World::pose_wheels` from
+`game::car_visual::wheel_poses`). The shadow is a blended SDF quad laid as an 8×16 grid over
+the drawn ground (`Shadow::drape`), so a crowned road doesn't crop it and a bank doesn't lift
+it through the body. `cockpit.rs` builds the cockpit camera's interior. Ghost and other
+players' cars are more `Car`s (`set_ghost`, `set_player_ghost`). `viewer.rs` `load_car` picks
+the body node from `car.tscn.tapn`.
+
+Lamps and the headlight cone: [car-lamps.md](car-lamps.md). The light the headlights cast is
+`headlight.wgsl`, prepended to the level, prop and car shaders and added to each surface's
+light before fog (`Car::headlights`, `Materials::set_headlights`), so it costs no draw.
+
+## Driving effects
+
+`emitters.rs` is GPU-free: `Dust`, `Marks`, `WheelDebris`, `EngineSmoke`, `Flames` +
+`flame_frame`, each reading `Params` (from `config/game.toml`) and drawing seeded random numbers
+from `gdcompat::streams::make_stream`. They take `WheelIn` (hub, contact velocity, tread
+direction, omega, grip usage, force, driven, front, surface) and `CarIn` (pose, velocity,
+misfire and limiter counts, nitrous). `effects.rs` `Effects::tick` runs them and rebuilds two
+vertex lists: opaque (dust blobs, debris, with a Bayer dither on age) and premultiplied blend
+(marks, rain / snow / sand, smoke, flames). Two draws in all. `viewer.rs`
+`game_effect_inputs` / `run_game_effects` feed them from the car. Wet roads (`Params::wet`) are on while the shown weather is `storm`. Weather particles
+(`Weather::spawn`) are a hashed, wrapping field in the blended draw. Pages:
+[dust-puffs.md](dust-puffs.md), [tire-marks.md](tire-marks.md), [wheel-dust.md](wheel-dust.md),
+[engine-smoke.md](engine-smoke.md), [exhaust-flames.md](exhaust-flames.md).
+
+Weather looks (`game::world_systems::weather::Look`: fog, sky, world light, sway) reach the
+renderer through `viewer.rs` `apply_weather`.
+
+## Props and crowds
+
+The CPU side of props (`PropVertex`, `PropMesh`, `Surface`, `fences`, `log_pile`, leaf and net
+pixels) lives in the wgpu-free `crates/props`, shared with the labs. `props.rs` + `props.wgsl`
+draw fences and hedges (merged per 250 m), netting, roadside log piles, for-sale cars, the sat-nav route arrow and finish beam, the
+racing line, tapes and coins, and the crowds. One pipeline, world-space vertices plus a
+per-instance 3×4; each mesh carries a bounding sphere and `range_end`, culled on the CPU in
+`Props::upload`. The viewer builds the `PropsSource` in `viewer.rs` `props_from`.
+
+Crowds: `PropsSource::crowd` holds the ten spectator figures (`viewer.rs` `spectator_meshes`,
+normals loaded, colours darkened toward the feet); each is one instanced `Surface::Crowd`
+draw (up to `CROWD_CAPACITY` people per model), its rows set each frame by
+`Renderer::set_crowd` (`viewer.rs` `crowd_rows`). See [spectators.md](spectators.md).
 
 ## Level of detail
 
-A level is used once its error covers under a pixel (`props::level_for`, `Camera::px_per_m`, `crates/props/src/lod.rs`). No level adds a draw call:
-- Buildings, shops, start lines: `MeshSource::coarse` index ranges share the mesh's batch; `Renderer::set_places` says where each stands and the frame rewrites that batch's index range. Levels drop parts thinner than `PART_ERRORS_M` (`big_parts`).
+A level is used once its error covers under a pixel (`props::level_for`, `Camera::px_per_m`,
+`crates/props/src/lod.rs`). No level adds a draw call:
+- Buildings, shops, start lines: `MeshSource::coarse` index ranges share the mesh's batch;
+  `Renderer::set_places` says where each stands and the frame rewrites that batch's index range
+  (`rewrite_mesh`). Levels drop parts thinner than `PART_ERRORS_M` (`big_parts`).
 - `PropMesh::lods` is a list of `(error in metres against full detail, triangles)`, finest first.
-- Fences and hedges: `PropMesh::lods`; one far level without posts and with a coarser hedge (`FENCE_COARSE_ERROR_M` is the size of the dropped hedge bulges and posts).
-- Log piles: `PropMesh::lods` from `log_pile`'s `detail` (`LOG_DETAIL`: fewer sides and segments; each level's `error_m` is the flat side's sag plus the lost bow along the log).
+- Fences and hedges: one far level without posts and with a coarser hedge
+  (`FENCE_COARSE_ERROR_M` is the size of the dropped hedge bulges and posts).
+- Log piles: levels from `log_pile`'s `detail` (`LOG_DETAIL`: fewer sides and segments; each
+  level's error is the flat side's sag plus the lost bow along the log).
 - Spectators: `big_parts` levels; a model's one draw follows its nearest person.
-- None: cars (exempt), beacons (14 triangles already; hidden past 850 m), grass tufts (bushes have a far mesh), trees and terrain have their own schemes.
+- None: cars (exempt), grass tufts (bushes have a far mesh); trees and
+  terrain have their own schemes.
 
-## render (WP12b: props)
+## UI pass
 
-- The CPU side of props (`PropVertex`, `PropMesh`, `Surface`, `fences`, `log_pile`, `leaf_pixels`, `net_pixels`) lives in the wgpu-free `crates/props`, which `props.rs` re-exports and the browser labs also use (`crates/labs/src/props.rs`).
-- `props.rs` + `shaders/props.wgsl` draw the hand-built props: fences and hedges (`fences`: posts and hedge ring quads merged per 250 m into `Surface::Leaf` meshes; hedge vertices carry `extra` = (leaves per metre, height above ground, 0), log vertices (1 on a sawn end, log radius, height above the pile's ground), and a mesh with `PropMesh::atlas` set (lit and textured from that atlas, e.g. a for-sale car) its normal; hedges are coloured, clumped and sky-lit like the leafy bushes in `cover.wgsl`, netting per 40 m into `Surface::Net`, spans near a road left out via `clear_of_road`), roadside log piles (`log_pile`, a port of `LogPile.build` on `gdcompat::Rng`, `Surface::Bark`: sawn-end rings, dark foot) and teleport/shop obelisks (`Beacons`, one instanced draw per colour, spun and bobbed in `Props::upload` from the clock in `params` P[3].w).
-- One pipeline, four surface bind groups (leaf noise / white / white / net texture with CPU-built mips), world-space vertices plus a per-instance 3x4. Each mesh carries a bounding sphere and `range_end`; `Props::upload` culls on those on the CPU. Wired as `Renderer::set_props(&PropsSource)`; `set_params` forwards fog and world light. The viewer builds the source in `viewer.rs` `load_props` from `hafren_5km.json` (needs `level::Bake` for height and road queries).
-- The sat nav's column of light over the destination (`Props::set_beam`, spot from `hud/nav.rs` `Nav::beam`): one additive, depth-tested draw after the other props, 24 sides, 8 beyond ~65 m.
-- Gaps: no water (the Godot level has none), no beacon icon quads, shadows are not cast by props, and the bark ring/grain pattern is an approximation of `log_pile.gdshader`.
+`ui.rs` + `ui.wgsl`: `UiPass::prepare(.., &[ui::Quad], logical_size)` and `draw` inside
+`Renderer::draw_over`. The whole UI is one instanced 4-vertex-strip draw: solid quads, glyph
+quads from the Jersey 10 atlas (18 and 36 px rows, then card icons; 512 wide), the minimap
+image (`UiPass::set_image`, drawn 1:1 by `DrawList::image`) and the car preview strip
+(`preview.rs`).
 
-## render (WP13: UI pass)
+## Checking a render
 
-- `ui.rs` + `shaders/ui.wgsl`: `UiPass::new(device, queue, format, atlas w/h, coverage)` then per frame `prepare(.., &[ui::Quad], logical_size)` and `draw(&mut RenderPass)` inside `Renderer::draw_over` (after `Post`, at logical size). The whole UI is one instanced 4-vertex-strip draw: solid quads (`uv.x < 0`) and glyph quads that read the 18 px Jersey 10 atlas (R8 coverage, `textureLoad`, nearest) scaled by whole multiples. `tests/ui_pass.rs` is gated on `TAPPA_GPU=1`.
-
-## Crowd (spectators)
-
-`PropsSource::crowd` holds the ten spectator figures (flat vertex-coloured triangle lists from `spectators.glb.tapn`, built by `viewer.rs` `spectator_meshes`). `Props` draws each as one instanced `Plain` draw (at most 1024 people per model); `Renderer::set_crowd(rows)` fills the instance rows, 12 floats per person, each frame. `World::draw_game` builds them with `crowd_rows` from `Spectators::figures` (yaw turn, feet on the ground) and `fallen` (ragdoll rotation, mesh lowered to the capsule's feet). So the whole crowd costs at most ten draws. Crowd figures use `Surface::Crowd` (props.wgsl, kind 3): per-vertex Godot `ps1_models_lit` lighting (ambient from ground/sky by normal.y plus sun N.L, same defaults) times the world light; `spectator_meshes` loads the normals and darkens vertex colours toward the feet like `crowd.gd`. Trees, fences, hedges, logs and buildings are unshaded in Godot too (texture x tint x world light), so they match as is. Look match (pose-a crops in `build/visual_diff/lit`, `CAP_GRADE=0` on the Godot capture drops the grade for pre-post comparison): the old pale dark end had two causes, now fixed. (1) Godot's Compatibility 3D SubViewport output is not sRGB-encoded: ALBEDO is written raw and `ps1_post_process.gdshader` grades it, so the whole pipeline is gamma space and textures, constants, vertex colour and fog are used as they are. **Colour-space rule: no shader decodes or encodes sRGB** (no `lin()`/`enc()` anywhere; the frame target is `Rgba8Unorm`, textures are Unorm, the surface is non-sRGB). The one exception is fences (not hedges, which are shaded like bushes), whose `level_prop.gdshader` runs with `vertex_color_is_srgb` on, so `props.wgsl` decodes their vertex colour (kinds 0 and 1) only. Measured against Godot (`build/visual_diff/lit`): gravel, slate, brick, cabin and sky within 2 levels, crowd within about 8. `tests/colour_space.rs` pins the rule. (2) Godot's depth fog is `pow(d/end, curve) * fog_density` with `Environment.fog_density` at its effective 1.0 (`level_weather.gd` keeps it at the base density and shortens `fog_depth_end` instead), so `params.rs` puts density 1.0 in `P[8].y` (an earlier 0.01 left trees 8 levels too bright and far hills 50 too dark; `CAP_FOG=<density>` on `tools/level_view_capture.gd` overrides it and `CAP_FOG=print` prints the environment). The `--game-shot` live set is full (262144 instances), so `stream.rs` `Live::update` admits ground first, then buildings, trees, and tufts last; before that the far terrain and trees were dropped in random order and shots changed run to run. Region means vs Godot at the camera-path poses 600/1200/1800 (`--game-shot`, deterministic): sky, forest, trees, grass, gravel all within 3 levels; the pale far hill is still missing in game-600 (Rust draws sky there, -19) and 1200 (-9) only when run with `--assets=build/visual_diff/assets`: that dir's stub `camera_path.tapn` has far = 1000 m (the real `build/neutral` path has 0.05 / 4000, like Godot's default camera), and `World::clip` is read from the path, so the far hill (beyond 1000 m, horizon blocks only) was clipped. With the real assets the far hill matches Godot (region diff <= 10 levels at 600/1200/1800, whole frame <= 4); the horizon blocks, slots and sinking were all fine. Compare against `build/neutral`, not the stub dir. Not yet re-measured: car body and windows, crowd hats, tuft density and size, effects, post, car lamps, `ui.wgsl`, ground under trees, sun-shadow strips. Ground AO is ported: `level/src/ao.rs` (`Ao`, `Footprint`; GPU-free) stamps trees from the bake, building and shop footprints and log piles (`viewer.rs` `ground_ao`) into one RGBA8 texture (R ground AO, G/B the per-texel tree offset and radius), the material's seventh slot (binding 9, no extra draws), read in `terrain.wgsl` `ao_at` / `tree_ao`. It darkens little in shots, though: at the Maesnant shop yard the gravel is still ~20-27 levels paler than Godot even 8 m from any building, so the 'gravel is pale' gap was the colour-space bug above, not AO. Far hills are now drawn from the HORIZON blocks (fog and colour differences remain); `cover.wgsl` uses vertex colour as is and its `SKY_AMBIENT` is measured. Texture mips, filtering and sRGB sampling were checked and are not a cause. The knocked-over render is wired (`fallen`) but not yet compared in a shot.
-Matched shot: `viewer --game-shot=0 --eye=ex,ez,tx,tz[,h,fov] --size=1113x720 --out=dir` (free camera, car parked 30 m behind it, crowds placed) against `CAP_POSES="ex,ez,tx,tz,name,1.0" CAP_CROWD="carx,carz" CAP_EYE=h CAP_FOV=fov godot --path . res://tools/level_view_capture.tscn`.
-
-## Car visual diff shots
-`viewer --game-shot=0 --drive=lock_brake --cam=side|front|rear|three_quarter [--car=<id>] [--rec=...]` (`--cam=cockpit` or `--cam=bonnet` instead switches the game's own camera to that view, so it also works without `--drive`) (`--car` draws that catalogue car instead of the camera path's). Godot twin: `tools/level_view_capture.gd` with `CAP_CAR/CAP_DRIVE/CAP_CAM`. See `build/visual_diff/REPORT.md`.
-
-- The UI pass atlas is now 512 wide: 18 px glyphs, 36 px glyphs, then card icons stacked (see `features/rust-game.md`, UI shots).
-
-- `UiPass::set_image(device, queue, w, h, rgba)` swaps the RGBA8 image bound at binding 2; `DrawList::image(rect)` draws it 1:1 (ui.wgsl mode 2, uv.x <= -2), used by the minimap.
+`viewer --game-shot=<tick> [--eye=ex,ez,tx,tz,h,fov] --out=dir`, `--state=<state.json>`, and
+`--game-shot=0 --drive=lock_brake --cam=side|front|rear|three_quarter|cockpit|bonnet [--car=<id>]`
+render to PNG ([debug-tools.md](debug-tools.md)). The web replay benchmark
+([benchmark.md](benchmark.md)) measures draw calls and frame time.

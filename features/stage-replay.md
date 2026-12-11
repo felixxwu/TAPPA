@@ -1,20 +1,20 @@
 # Stage replay (before the stage results)
 
 **Sources:** `crates/game/src/stage_replay.rs` (`Tape`, `CarState`, `Playback`, `Director`), `Game::tick` (`tick.rs`:
-`record_stage_tick` in `node_car`, `tick_playback` in place of the car while replaying, `view` → `replay_view`),
+`record_stage_tick` in `step_car`, `tick_playback` in place of the car while replaying, `view` → `replay_view`),
 `run/game.rs` (`Screen::Replay`, `run_phase_changed`, `run_key`), `pages/run.rs` (`RunPage::replay`, `button_page`),
 `pages/menus.rs` (`replay_up`, `pauses`), `app/src/shell.rs` (`run_step`, the HUD skipped while `replay_up`).
 Config: `replay_*` in `config/game.toml`.
 
-When a stage is cleared the car first runs on past the line (`Screen::Finish`): the game keeps running, `node_car`
+When a stage is cleared the car first runs on past the line (`Screen::Finish`): the game keeps running, `step_car`
 replaces the player's input with full brake and handbrake (`run_finishing`; just the handbrake under 1 m/s, so the brake
 pedal can't select reverse), and the page shows only the margin over the ghost (`finish_line(target_s - elapsed_s)`,
-gold, centred at the top) and Continue. The run-off isn't recorded and does no damage (`node_car` puts the damage back after the tick). Continue starts the replay: the stage just driven plays back on a loop under a director camera, with no HUD and only a
+gold, centred at the top) and Continue. The run-off isn't recorded and does no damage (`step_car` puts the damage back after the tick). Continue starts the replay: the stage just driven plays back on a loop under a director camera, with no HUD and only a
 **Continue** button at the bottom. Continue puts the car back as it finished and opens the results (`Screen::Cleared`).
 
 ## Recording
 
-`record_stage_tick` runs in `node_car` while `run_driving` (screen `Stage`, phase `Driving`: from the green light to the
+`record_stage_tick` runs in `step_car` while `run_driving` (screen `Stage`, phase `Driving`: from the green light to the
 finish). Each tick it stores a `Frame`: the physics body's state (`body_state`), the car's own transform and velocities
 (`Vehicle::transform` / `linear_velocity` / `angular_velocity`, which can differ from the body's), and the input the car
 is given. Every `KEY_EVERY` (30) ticks, from the first, it also stores a `CarState` keyframe: body, vehicle pose, wheel
@@ -24,7 +24,7 @@ tape, so a retry records afresh. About 100 bytes a tick plus a keyframe each hal
 ## Playback
 
 `start_stage_replay` (Continue on the finish screen) saves the car as it finished and starts at frame 0. `Game::tick` then runs
-`tick_playback` in place of `node_car`, road recovery and the run tick. It puts the frame's pose (no `Vehicle::sync`:
+`tick_playback` in place of `step_car`, road recovery and the run tick. It puts the frame's pose (no `Vehicle::sync`:
 that would step the springs twice), then runs the real `Car::tick` on the recorded input. So the engine note, gear
 changes, suspension, wheel spin, dust, tyre marks, exhaust flames and smoke all come out of the live simulation. On a
 keyframe tick the keyframe is put first. The physics engine keeps state of its own that can't be copied (contact

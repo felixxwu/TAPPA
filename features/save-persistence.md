@@ -1,148 +1,104 @@
 # Save / Persistence
 
-**Source:** `scripts/save_manager.gd` (`Save` autoload).
+**Source:** `crates/game/src/save.rs` (the document's shape, loading with fallbacks, `migrate`,
+`sanitise`, the write), `crates/game/src/profile.rs` (`Profile`, the in-memory save and its debounce),
+`crates/game/src/persist.rs` (`Persist`, which moves the game's progress in and out of the profile),
+`crates/platform/src/storage.rs` (`Storage`, `save_dir`), `crates/app/src/link.rs` (`PlatformStore`).
 
-**Tests:** `tests/headless/test_save_manager.gd`, `tests/headless/test_save_web_lifecycle.gd`,
-`tests/headless/test_save_round_trip.gd`
+**Tests:** `crates/game/tests/save.rs` (fallbacks, newer and older files, backfill, roster pruning,
+the `.bak`, the new-game reset), `crates/game/tests/persist.rs` (progress, car and pose surviving a
+restart, the wipe, a Godot-written save being picked up), `crates/platform/src/lifecycle.rs`
+(`going_away_events_flush`).
 
-The **`Save` autoload** (registered in `project.godot [autoload]` alongside `Config`) is the
-single source of truth for everything the player's progress mutates: owned cars (each with
-its own HP, tuning and fitted parts), the world and
-settings. It persists as JSON at `user://profile.json` so progress survives a restart on both
-desktop and the web build.
+The profile is one JSON document, `profile.json`, holding everything the player's progress changes
+plus device settings. `Game::profile` is the live copy; `Persist` saves and loads it, and the cloud
+layer ([cloud-save.md](cloud-save.md)) uploads a copy.
 
-## Data model
+## Where it is stored
 
-The profile is a plain `Dictionary` mirroring the JSON shape (`_default_profile()` is the
-whole schema):
+Saves go through the `save::Store` trait (named text blobs). The app's store is
+`PlatformStore(platform::storage::Storage)`:
 
-- `schema_version` — currently **8**. Anything else, older or newer, is refused (see
-  *Durability* below).
-- `next_instance_id` — monotonic counter minting unique owned-car ids.
-- `cars` (`Save.KEY_CARS`) — array of **instance-based** owned cars. Each references a
-  `CarLibrary` model id (`model_id`) and carries its own `tuning` and `parts`
-  (free-roam parts, [loot.md](loot.md)). Its damage is not here: the world's `car_state`
-  ([world-session.md](world-session.md)) holds the active car's HP and wheel toe, and a car is
-  fielded whole and straight before that is restored over it. Two cars of the same model can diverge. A car's
-  `boosts` / `swapped_engine` / `drivetrain_override` are written onto a DUPLICATE at
-  fielding time by `LootRules.fielded` and never reach the profile.
-- An old profile may still carry a `lifetime` block of stat counters; nothing reads it since
-  `LifetimeStats` was deleted.
-- `world` (`Save.KEY_WORLD`) — the persistent free-roam world, `{}` until New World. Its only
-  writer is `WorldSession` ([world-session.md](world-session.md)).
-- `settings` — a flat `{ key -> value }` bag of player/device preferences, read/written via
-  `get_setting` / `set_setting`. Settings are never uploaded, so changing one doesn't mark the
-  profile unsynced.
-- `cloud_revision` / `cloud_uid` / `unsynced` — the optional cloud-save
-  bookkeeping ([cloud-save.md](cloud-save.md)). `unsynced` is PERSISTED deliberately:
-  progress made offline must still read as unsynced after a relaunch.
+- **Native:** one file per key in `platform::storage::save_dir()`, which is the Godot version's
+  folder (`~/Library/Application Support/Godot/app_userdata/TAPPA` on macOS, `%APPDATA%\Godot\...` on
+  Windows, `~/.local/share/godot/...` elsewhere), so saves from the Godot build are found. Each write
+  goes to `<key>.tmp` and is renamed over the real file.
+- **Web:** `localStorage`, one item per key. It is synchronous, so a write has landed when `set`
+  returns.
 
-**The named keys are on-disk strings.** Use `Save.KEY_CARS` / `KEY_WORLD`
-rather than the literal; the cloud-sync copy is why a missed rename would be a cross-device
-DATA bug rather than a crash. **Declare every key you write in `_default_profile()`** — the
-key backfill only knows that dict, and `Save` pushes an error naming any undeclared key it
-sees written (`test_every_persisted_key_written_is_declared_in_the_default_profile`).
+Tests use `save::MemStore`.
 
-**Credentials are NOT stored here.** The profile is uploaded to Firestore, so auth tokens
-live in a separate, never-synced `user://auth.json` (see [cloud-save.md](cloud-save.md) ›
-"Credential storage").
+## The document
 
-Max-HP is **CarLibrary metadata, not stored**. The world's terrain, roads and sites are derived from its seed, not saved.
+`save::default_profile()` is the whole schema:
 
-## API
+- `schema_version`: `SCHEMA_VERSION` (9). Anything else is refused (see Durability).
+- `created_utc` / `updated_utc`.
+- `next_instance_id`, `cars` (`KEY_CARS`), `world` (`KEY_WORLD`): owned-car instances and the world
+  block of the Godot-era layout. The game reads them in `sanitise` and the cloud's progress test
+  but writes neither.
+- `settings`: a flat `{key: value}` bag, read and written with `Profile::get_setting` /
+  `set_setting` / `erase_setting`. Settings are never uploaded to the cloud.
+- `cloud_revision`, `cloud_uid`, `unsynced`: cloud bookkeeping. `unsynced` is persisted on purpose,
+  so offline progress still reads as unsynced after a relaunch.
+- `used_teleport_anywhere`: declared, but nothing reads or sets it.
 
-- `flush_and_sync()` emits `flushing` first (free roam writes the car's live pose and damage on it), then writes and emits `flushed` (the cloud's last upload).
-- Load / save: `load_or_new()`, `save(sync := true)` (debounced; `false` writes to disk without
-  marking the profile unsynced or telling the cloud — churn, see [cloud-save.md](cloud-save.md)),
-  `save_now()`, `flush_and_sync()`, `reset_new_game()` (keeps `cloud_revision` / `cloud_uid`, so
-  the wipe's upload lands above the old cloud copy).
-- Cars: `grant_car(model_id)`, `get_car(instance_id)`,
-  `set_tuning`, `set_car_parts`.
-- Settings: `get_setting(key, default)`, `set_setting(key, value)`.
-- `replaced` — emitted when the whole profile is swapped (`adopt_profile`, `reset_new_game`);
-  `WorldSession` turns it into `invalidate()`.
-- For the cloud layer only: the `profile_changed` / `flushed` signals, `has_unsynced()` /
-  `mark_synced()`, `adopt_profile()` (runs a downloaded profile through the same migrate +
-  sanitise path as a file on disk) and `write_conflict_backup()` (a `.conflict.bak` that
-  outlives the rolling `.bak`). The dependency runs one way — `Cloud` knows about `Save`,
-  never the reverse.
+Unknown keys are kept as they are. **Declare every top-level key you write in `default_profile()`**:
+`Profile::save` prints an error naming any key it doesn't know (`undeclared_keys`).
 
-## Durability & integrity
+**Credentials are not stored here.** The sign-in session lives in a separate `auth.json` (and the
+multiplayer guest's in `guest_auth.json`), never uploaded ([cloud-save.md](cloud-save.md)).
 
-- **Atomic writes:** write to `profile.json.tmp` (compact JSON, no indent), then rename over the
-  real file; the prior file is kept as `profile.json.bak` for one generation. A failed rename is
-  warned about, not ignored.
-- **Debounced:** `save()` arms a ~1 s one-shot timer (`SAVE_DEBOUNCE_SEC`) that keeps running
-  while the tree is paused, so a burst of mutations is one write.
-- **Load fallback chain:** primary → `.tmp` (a write whose final rename failed) → `.bak` → fresh default; an unreadable primary is first copied to `profile.json.corrupt.bak`, which nothing rotates. A corrupt/garbage
-  file is never silently overwritten (parsed via the `JSON` instance API so
-  malformed input returns an error code rather than crashing). A profile from a **newer**
-  schema (a downgrade, e.g. a stale cached web build) is copied to `profile.json.newer.bak`,
-  which nothing rotates, before the fresh profile's saves consume the rolling `.bak`.
-- **Unknown `model_id`** (a car dropped from `CarLibrary`) is pruned on load by `_sanitise`
-  with a warning, keeping old saves loadable as the roster evolves.
-- **No migration.** `_migrate` refuses any profile whose `schema_version` is not exactly
-  `SCHEMA_VERSION` and the loader runs on a fresh profile instead of guessing. What survives
-  is a **key backfill** from `_default_profile()`, so a key added without a version bump
-  appears on an existing profile. **The fresh profile is NOT `save_disabled`:** every
-  returning player hits the refusal on their first launch after a bump, and blocking saves
-  there once meant a whole session's progress never reached disk
-  (`test_a_refused_pre_pivot_profile_can_still_save_new_progress`).
-- **Web build:** on the HTML5 export `user://` is IndexedDB (Emscripten IDBFS) —
-  `FileAccess` writes land in an in-memory FS that is pushed to IndexedDB
-  *asynchronously*, so a write that hasn't synced when the page goes away is
-  lost. Both platforms funnel through one entry point, `Save.flush_and_sync()`
-  (an immediate `save_now()`):
-  - **Desktop/native** reaches it from `_notification` on
-    `NOTIFICATION_WM_CLOSE_REQUEST` / `NOTIFICATION_APPLICATION_PAUSED`.
-  - **Web** never gets those (a browser sends no window-manager close), so
-    `install_web_lifecycle()` — called from `_ready`, a no-op off web, idempotent —
-    registers JS listeners via `JavaScriptBridge` on the two signals mobile
-    browsers actually fire when a page goes away: `visibilitychange`→`hidden` and
-    `pagehide`. They call back into `flush_and_sync()` through a
-    `JavaScriptBridge.create_callback` handle parked on `window.rallySaveFlush`
-    (the handle is held in a member var — dropping it detaches the listeners).
-  - The push to IndexedDB is the engine's own, on its next frame. Godot's web build keeps
-    the Emscripten FS private, so it can't be forced: a tab killed before that frame loses
-    the last write.
-  The web export is **single-threaded** (`variant/thread_support=false` in
-  `export_presets.cfg`), so the write itself is cheap and synchronous on the main
-  loop — the risk being mitigated is the async IDB sync not landing, not write
-  cost, which is why the ~1s debounce is left alone. **Still unverified:** the
-  manual round-trip on a real web build (mutate progress → close the tab →
-  reopen → confirm it survived), on desktop *and* mobile browsers. There is no
-  automated web harness, so that manual pass is the acceptance check.
-  Player settings ride the same path — they live in `profile["settings"]` via
-  `get_setting`/`set_setting`, **not** in a separate `ConfigFile`, so there is
-  only one store to make durable.
-- **Blocked storage** (private browsing / read-only fs): writes degrade to an
-  in-memory-only profile (`save_disabled`) instead of crashing.
+### The game's progress lives in `settings`
 
-## Tests
+`Persist` keeps the career in settings keys, the same keys the Godot version used:
 
-`tests/headless/test_save_manager.gd` — round-trip, default profile, the paused-tree debounce,
-instance-id uniqueness, the quiet `save(false)`, the stranded-`.tmp` fallback, the wipe keeping
-the cloud bookkeeping, migration
-refuse/backfill (and that a refused profile can still save), settings round-trip, corrupt-JSON
-and `.bak` fallback, unknown-model pruning, new-game reset, the cloud bookkeeping fields, and
-the undeclared-key check. `tests/headless/test_save_web_lifecycle.gd` — the web lifecycle seam:
-the shared `flush_and_sync()` entry point writes immediately (bypassing the debounce) and
-round-trips, the desktop close notification reaches that same entry point, a disabled store
-stays in-memory, and `install_web_lifecycle()` is inert off web. Both
-run against a throwaway `user://test_profile.json`.
+| Key | What |
+|---|---|
+| `level_money` | `Profile::money` |
+| `level_cars` | `Profile::cars`, the owned car ids |
+| `level_car` | `Profile::owned`, the driven car's record (`model_id`, `parts`, `tuning`, `engine_from`; see [upgrade-catalogue.md](upgrade-catalogue.md)) |
+| `level_pose` | where the car was parked (`level`, `x`, `z`, `yaw`), written every `POSE_EVERY_S` |
+| `level_rally` | the rally shown |
+| `XP_KEY`, `STATS_KEY`, `GARAGE_KEY` | run XP, stats and bought parts (`crates/game/src/world_systems/run/`) |
 
-`tests/headless/test_save_round_trip.gd` — the save round-trip (migration plan step 1.7). Fixture
-profiles in `tests/fixtures/saves/` are loaded through `load_or_new()`, written back with
-`save_now()`, and compared as parsed values (`normalise`: every number a float, `updated_utc`
-dropped; not a text compare), so a field the loader or writer drops or reshapes fails with its path:
+`Persist::frame` writes money, cars and the driven car when they differ from what it last wrote
+(`record`), the pose every few seconds, and the rally when it changes. `Persist::start` loads the
+profile and applies those keys to the game (`apply`): a saved car whose model is still in the
+catalogue becomes the driven car and is fitted. `place_saved` puts the car back at its pose if it was
+saved on the same level, else at the spawn. A new player gets the starter car (`give_starter_car`).
+`Persist::new_game` erases these keys and the `RETIRED` ones (left by older versions) and resets the
+profile.
 
-- `full.json` — every `_default_profile()` key, two owned cars with tuning and parts, a world with
-  `car_state`, and every settings key the game writes, including `input_bindings` with a key, a
-  joypad button and a joypad axis (`input_remap.gd` → `_event_to_dict`).
-- `minimal.json` — only `schema_version`; the rest is the key backfill.
-- `odd_numbers.json` — ints written as floats, `1e-7`, ids near 2^52.
+## API (`Profile`)
 
-**Adding a setting?** Add its key to `full.json`'s `settings`: the test scans `scripts/**/*.gd` for
-`set_setting(` calls (a string literal, a same-file `const`, or `ClassName.CONST`) and fails on any
-written key the fixture lacks. Fixture cars use `CarFixtures` ids (the test installs that roster so
-`_sanitise` keeps them); numbers in the fixtures are opaque data, never real tuning.
+- `load_or_new(store)`; `save(sync, now)`, debounced: `sync = true` also stamps `updated_utc`, sets
+  `unsynced` and asks the cloud for a push; `false` (every `set_setting`) only writes to disk.
+- `tick_save(store, now)` writes once the debounce is due; `save_now`; `flush_and_sync` (write now and
+  ask the cloud to push now).
+- `reset_new_game(store)`: a fresh profile keeping `settings`, `cloud_revision` and `cloud_uid`, so
+  the wipe's upload lands above the old cloud copy.
+- For the cloud layer: `has_unsynced`, `mark_synced`, `adopt_profile` (a downloaded profile through
+  the same `migrate` + `sanitise` as a file, keeping this device's settings) and
+  `write_conflict_backup` (`profile.json.conflict.bak`).
+- `grant_car` adds to the `cars` list.
+
+## Durability
+
+- **Backup:** `save::write_profile` copies the current file to `profile.json.bak` before writing, so
+  one generation is kept.
+- **Debounced:** `save` arms a `SAVE_DEBOUNCE_SEC` (1 s) max-wait, so a burst of changes is one write.
+- **Load fallback chain** (`save::load_or_new`): primary → `.tmp` (a write whose rename failed) →
+  `.bak` → fresh default. An unreadable primary is first copied to `profile.json.corrupt.bak`, which
+  nothing rotates.
+- **No migration.** `migrate` refuses any profile whose `schema_version` is not exactly
+  `SCHEMA_VERSION`, and the game starts on a fresh profile. A profile from a **newer** version (a
+  stale cached web build, say) is first copied to `profile.json.newer.bak`. What survives is a key
+  backfill from `default_profile()`, so a key added without a version bump appears on an existing
+  profile.
+- **Sanitise:** with a known model roster (`Profile::known_models`), cars whose `model_id` left the
+  catalogue are dropped and `world.car` is repointed.
+- **Flush on the way out:** the platform turns window and app events into `Lifecycle`; focus lost,
+  hidden, paused and closing all flush (`Lifecycle::should_flush` → `Persist::flush` in
+  `crates/app/src/play.rs`), as do quitting and the post-wipe reboot.
+- A failed write is printed (`Save: could not write the profile`), never fatal.

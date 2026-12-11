@@ -4,19 +4,19 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/terrain/src/cover.rs`
 
-- `bush_spots`: `ground_cover.gd bush_spots` for one 32 m cover tile: each bush layer's XZ points and bush radius, in Godot's order.
+- `bush_spots`: for one 32 m (`COVER_TILE`) cover tile, each bush layer's XZ points and bush radius, in the order the cover kinds list their layers.
 
 ## `crates/terrain/src/lib.rs`
 
 - `Job`: One square to build: a near tile, a mid or far chunk, or a horizon block.
 - `snow`: The whole map is snowy (the snow weather) or not: no part of it is snowy on its own.
-- `new`: `level` is the parsed level JSON (`LevelData.level`).
+- `new`: `level` is the parsed level JSON; only its `coverKinds` and cover grid are read.
 - `heights`: The (n + 2·halo)² height grid of a job, row-major.
 - `build`: The finished vertex arrays of a job (skirts included); `mask` is the near tile's stitch mask and is ignored for other jobs.
 - `pack_vertex`: Sun shading and the cover's tint into the colour, uprightness into alpha, snow and its lift into UV.
 - `snow_at`: 1 everywhere while the map is snowy, else 0. Chunks built before a change keep the old look: the streamer rebuilds them.
 - `stitch`: Pulls a near tile's masked edge vertices onto the straight line between the mid grid's samples, fading out over `STITCH_BLEND_M`.
-- `collision_tile`: The collision samples of near tile `t` from the grid of `level` (`Near`, or `Mid` while no near mesh exists), as `_collide_tile` cuts them.
+- `collision_tile`: The collision samples of near tile `t` from the grid of `level` (`Near`, or `Mid` while no near mesh exists), as `planner::Planner::collide_tile` asks for them.
 
 ## `crates/terrain/src/mesh.rs`
 
@@ -30,19 +30,18 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/terrain/src/placement.rs`
 
-- `Layers`: MultiMesh buffers (12 floats per tuft) per "<id>:<layer>" key, in the order Godot's dictionary would hold them.
+- `Layers`: instance buffers (12 floats per tuft, a 3x4 transform) per "<id>:<layer>" key, in the order the keys were first met.
 - `sunk_height`: Ground height a bush of base `radius` stands at: the lowest point under its rim, so on a slope it sinks in rather than showing its underside.
 - `placements`: `placements`: tufts for every cover cell within `reach` of `centre`, or for the cells of `tile` (position, end in metres) when given. With `far_reach > 0`, bush layers out to that distance also go to `far`, at the same transforms.
-- `Tuft`: A tuft's mesh arrays; empty `idx` means the recipe has no geometry (Godot builds a mesh with no surface).
-- `vert`: Godot stores vertex colours as 8-bit, so they are quantised here the same way.
+- `Tuft`: A tuft's mesh arrays; empty `idx` means the recipe has no geometry.
+- `vert`: Vertex colours are rounded to 8 bits per channel, the precision a stored vertex colour has.
 - `build_tuft`: `build_tuft(1, recipe)`: blades or a bush dome, plus flowers.
 - `build_far_bush`: The far bush: the same dome with fewer sides, rows and no flowers.
 - `add_leafy_bush`: The leafy bush (`groundcover_tufts.js` `addLeafyBush`): a star-shaped dome whose vertices alternate in and out so the outline is ragged, peaks lit and hollows shadowed in the vertex colours (the cover shader has no lights), plus leaf spikes poking out. Its negative uv.x asks `cover.wgsl` for round leaf clumps instead of the blocky noise.
 
 ## `crates/terrain/src/planner.rs`
 
-- `PlanSettings`: `LevelStreamer.Settings` plus the two `config::Config` values the planner reads (`near_lead_s` = `adaptive_near_lead_s`) and `full_detail`.
-- `budget_us`: Microseconds of terrain work one frame may take: a share of the spare time, floored at a share of the frame.
+- `PlanSettings`: the terrain `Settings` plus the planner's ring and lead values (`near_lead_s` = `adaptive_near_lead_s`) and `full_detail`.
 - `Change`: What the streamer must do to its stored meshes because the planner dropped them.
 - `HoleCut`: A coarse mesh to recut: the chunk's finest mesh (mid or far) with the near tiles in `mask` left out.
 - `Completed`: What finishing a job changed: the level of mesh now attached (none when its square was dropped meanwhile) and the collision bodies built.
@@ -60,5 +59,4 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `horizon_cut`: The horizon cells whose chunk draws its own far or mid mesh (1 at `cz * blocks + cx`), or empty.
 - `run_due`: Recuts everything the planner and finished jobs marked: holes first, then horizon blocks.
 - `complete`: A finished build is attached: its square's state gains the mesh, and its collision is built if the job carried it.
-- `settle`: Finishes every queued job in queue order and recuts what that touched: Godot's golden replay does this each frame.
-- `near_overdue`: True while some unbuilt near tile on the car's path would be reached before it can be built at this device's pace.
+- `settle`: Finishes every queued job in queue order and recuts what that touched, so a test sees the finished state at once.

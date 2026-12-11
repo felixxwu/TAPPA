@@ -1,398 +1,192 @@
 # Damage Model
 
-**Source:** `scripts/damage_model.gd` (`DamageModel`, a `RefCounted` helper owned
-by `car.gd` like `Drivetrain`).
+**Source:** `crates/physics/src/damage.rs` (`Damage`, `DamageConfig`), owned by
+`physics::car::Car` (`crates/physics/src/car.rs`) like the drivetrain. Soft contacts:
+`crates/physics/src/bushes.rs`. The game's reactions (wreck, respawn, repair):
+`crates/game/src/world_systems/mod.rs`, `crates/game/src/world_systems/run/game.rs`.
 
-**Tests:** `tests/headless/test_damage_model.gd`, `tests/headless/test_spectator_damage.gd`, `tests/headless/test_engine_logic.gd`
+**Tests:** unit tests in `crates/physics/src/damage.rs`;
+`crates/physics/tests/car_behaviour.rs` (`head_on_collision_costs_hp`,
+`a_gentle_drive_costs_no_hp`); `crates/engine_sim/src/engine.rs`
+(`misfire_rate_zero_when_healthy_and_rises_with_load`, `misfire_kills_crank_torque`,
+`rev_limit_scale_lowers_redline_and_shift_points_and_is_clamped`); `crates/game/tests/game.rs`
+(`a_car_at_zero_hp_wrecks_then_respawns_mended`), `level_scene.rs`
+(`a_loaded_cars_engine_gives_up_at_zero_hp_and_a_swapped_in_car_is_not_wrecked`),
+`run_level.rs` (`behind_a_menu_the_car_stays_braked_and_takes_no_damage`), `run.rs`
+(wrecks and retries, `free_roam_takes_no_damage_and_its_nitrous_never_runs_out`,
+`firing_nitrous_heats_the_engine`), `fitting.rs` (`the_indestructible_upgrade_stops_all_damage`),
+`hud.rs` (`damage_drives_the_rim_flash_and_cooling_warning`).
 
-Each fielded car has a depleting **HP pool**. Impacts drain it, and the car's handling and
-power degrade as HP falls: a misfiring, rev-limited engine and bent wheels.
+Each car has a depleting **HP pool**. Impacts drain it, and the engine and handling degrade
+as HP falls: a misfiring, rev-capped engine and bent wheels. The **thermal chain** is on for
+the game's car (`Game::load` sets `Damage::thermal`): the cooling fails at a fraction of max
+HP, the engine overheats and drains HP, and at 0 HP the car gives up and is wrecked.
 
-In **free roam** the car also runs the **thermal chain** (*The free-roam damage chain*
-below): the cooling fails at a fraction of max HP, the engine overheats and drains HP, and at
-0 HP the car gives up and respawns at the last lit rest stop, which repairs it. On the dev
-stage `DamageModel.thermal` is off, and **damage never takes the car out**: HP bottoms out at
-0 and the car keeps driving, stumbling and rev-capped.
-
-## State (`DamageModel`)
+## State (`Damage`)
 
 | Field | Meaning |
 |-------|---------|
-| `max_hp` | the car's HP pool — CarLibrary metadata, set per car by **durability** (real-world mechanical reliability + build quality + structural rigidity + ease of repair), not purely by mass; see the per-car rationale comments in `car_library.gd` |
-| `hp` | working HP for the current run (starts at the OwnedCar's stored HP) |
-| `wheel_toe` | permanent per-wheel toe misalignment (rad), keyed by `WHEEL_NAMES` — see *Wheel misalignment* below |
+| `max_hp` | the car's pool: `max_hp` in `config/catalogue/cars.json` times `max_hp_mult` |
+| `hp` | working HP |
+| `wheel_toe` | permanent per-wheel toe misalignment (rad), ordered like `WHEEL_NAMES` |
+| `damper_wear` | per-wheel loss of damping (0..`damage_damper_wear_max`) |
+| `thermal`, `cooling_broken`, `engine_temp`, `gave_up` | the thermal chain |
+| `invulnerable` | the Indestructible run upgrade: no damage at all |
 
-`field(max_hp, hp, wheel_toe)` configures all of the above for a run.
-`car.gd` calls it (full HP, straight wheels) from `apply_car`; `apply_owned`
-re-fields it from the OwnedCar (stored HP + persisted `wheel_toe`) when the car is
-fielded.
+`Damage::field(max_hp, hp, toe)` configures it; `fitting::field` re-fields every car change
+at full HP, keeping the current toe. HP is not saved: a reload starts at full HP.
 
-## Damage → HP loss (unified deceleration model)
+## Damage → HP loss (one deceleration rule)
 
-Damage is **generalised**: HP loss is keyed to how much velocity the car sheds in a
-**single physics tick** — whatever caused it. A tree, a sign, a cliff wall, a
-nose-first drop into a pit, a brushed bush, a mowed crowd: they all decelerate the
-body, and that deceleration *is* the damage signal. Nothing on the track "knows" it
-deals damage; the car's own physics does.
+HP loss is keyed to how much velocity the car sheds in a **single physics tick**, whatever
+caused it: a tree, a wall, a nose-first drop, a brushed bush, a crowd. Nothing on the level
+"knows" it deals damage; the car's own physics does.
 
-`car.gd._integrate_forces` runs every physics tick. It computes:
+`Car::after_step` measures `dv = |approach_velocity − velocity after the step|`, where
+`approach_velocity` is cached before the step, so a collision's full velocity loss shows up
+with no contact inspection. Tree plough-through runs first: felling a small tree restores
+some forward speed (`react_to_trees`, [trees.md](trees.md)), so ploughing through yields a
+small `dv` and a small loss automatically. Gravity, engine and drag move the velocity far
+less per tick than the threshold, so only real impacts and the soft-drag impulses count. The
+full vector catches glancing redirects and vertical face-plants alike.
 
-```gdscript
-dv = (_approach_velocity - state.linear_velocity).length()   # m/s shed this tick
-```
-
-`_approach_velocity` is the **pre-solve** velocity cached at the top of
-`_physics_process`; `state.linear_velocity` is **post-solve**. Godot resolves
-collisions (and, on a head-on hit, arrests the body) *before* `_integrate_forces`
-sees the state, so a collision's full velocity loss shows up in `dv` — with **no
-contact inspection**.
-
-> **NOT skipped while the car is held.** The measurement runs unconditionally (bar the
-> couple of post-teleport ticks `_suppress_impact_frames` covers) — including while the
-> car is deliberately held by `controls_locked` / `handbrake_locked`. There was briefly an `is_held()` exemption here, because revving
-> against the old velocity-cancel parking hold made the chassis jitter and creep every
-> tick and `_integrate_forces` faithfully charged that as impact damage for the whole
-> countdown. That was a gate over a physics bug: the hold is now a damped spring to an
-> anchor point (`car.gd._apply_parking_hold`, and see
-> [car-physics.md](car-physics.md) → the parking hold) so a held car is genuinely still,
-> there is no spurious `dv` left to hide, and the damage rule needs no special case.
-> Regression test: `test_held_car_stays_put_under_steady_disturbance` in
-> `tests/headless/test_car.gd` asserts both halves at once — a held car does not creep,
-> and it takes no damage while held and revving.
-
-> **Tree plough-through feeds this for free.** The object-reaction loop runs
-> *before* this measurement and, when it fells a small tree, restores some of the
-> arrested forward momentum back into `state.linear_velocity` (see
-> [trees.md](trees.md) → "Plough-through"). Because `dv` is read *after* that
-> restore, ploughing through a small tree yields a small `dv` and therefore small
-> HP loss automatically — the damage scales with tree size with no separate path.
-> A full-size tree restores nothing, so `dv ≈ approach speed` as before. Gravity/engine/drag each move the velocity only ~0.1–0.3 m/s
-per tick, far under threshold, so only real collisions and the soft-drag impulses
-(below) produce a damaging `dv`. Using the full **vector** (not scalar speed change)
-captures glancing redirects and vertical face-plants alike.
-
-`DamageModel.register_deceleration(dv, dt, point, cfg)` turns it into HP loss:
+`Damage::register_deceleration(dv, dt, point, cfg)`:
 
 ```
-# floor = impact_threshold_g · g · dt   (per-tick velocity below which nothing counts)
-# above the floor, a pure square law in km/h (v = the shed velocity):
-hp_loss = impact_ref_hp_loss · v² / impact_ref_speed_kmh²
+floor   = impact_threshold_g · g · dt        (below this nothing counts)
+hp_loss = min(impact_ref_hp_loss · v² / impact_ref_speed_kmh², impact_max_loss)   (v in km/h)
 ```
 
-- **Braking-proof threshold** (`impact_threshold_g`, ~2 g). Tyres/brakes cap real
-  deceleration at ~1–1.5 g and suspension cushions a clean wheel-landing over several
-  ticks, so those stay under the floor and cost nothing; a solid crash arrests the
-  body in one tick (tens of g) and clears it easily. The small soft-drag impulses
-  tip just over it for a light chip. (Trade-off: a hard flat landing or sharp kerb
-  can briefly exceed 2 g and chip *minor wear* — accepted; raise `impact_threshold_g`
-  if it feels twitchy.)
-- **Continuity.** For a full solid arrest `dv ≈ approach speed`, so a 60 km/h head-on
-  lands exactly where the old speed-keyed model did — `impact_ref_hp_loss` (390 HP in
-  `game_config.gd`) and the whole square-law tuning carry over. `hp_loss_for_speed()`
-  is still the pure, unit-tested static.
+- **Braking-proof threshold** (`impact_threshold_g`): tyres and brakes cap deceleration near
+  1–1.5 g and suspension spreads a clean landing over several ticks, so those cost nothing; a
+  solid crash arrests the body in one tick (tens of g). A hard flat landing can chip a little.
+- **Per-hit cap** (`impact_max_loss`, absolute HP): no single spike empties the pool, and a
+  fragile car still reaches 0 in fewer capped hits than a tough one.
+- **No cooldown.** A car pinned against a wall sheds ~0 per tick, so grinding self-limits; a
+  real tumble is several spikes and can empty the pool. Drops are dangerous on purpose.
+- **Resets don't count.** `Car::reset_to` sets `suppress_impact_frames` so the velocity jump
+  of a teleport isn't read as a crash.
+- **Behind a menu** the car is parked and its damage state is restored after the tick
+  (`Game::step_car`), so it takes none.
 
-Two things shape survivability:
-- **Per-hit cap** — each tick's loss is clamped to a flat `impact_max_loss` HP amount
-  (`450` in `game_config.gd`), so no one spike can strip the whole pool. Being absolute
-  rather than a fraction of max HP, a car's `max_hp` genuinely matters — a fragile car is
-  flattened to 0 by fewer capped hits than a tough one, and so reaches the worst misfire
-  and the lowest rev cap sooner.
-- **No cooldown.** A pinned/stopped car sheds ~0 velocity/tick, so grinding against a
-  wall self-limits with no timer; a genuine multi-bounce **tumble** down a tall drop
-  is several real `dv` spikes and racks up several capped hits — so a long fall can
-  empty the pool outright. This is intentional: drops are dangerous. What they cost is HP.
+A loss also **bends the wheels** (`nudge_wheels`) and **wears the dampers**
+(`wear_dampers`, its own RNG stream), both scaled by `hp_loss / max_hp`.
 
-A **reset/teleport** zeroes the velocity discontinuously, which would read as a huge
-false `dv`; `car.gd.reset_to` sets `_suppress_impact_frames` so the next couple of
-ticks skip the damage check.
+## Wheel misalignment
 
-A hit that costs HP emits `damaged(hp_loss, contact_point)` for the HUD/audio cue,
-and **bends the wheels** (`nudge_wheels`, below).
+`nudge_wheels`: for each wheel, `toe += random sign · (hp_loss/max_hp) ·
+damage_wheel_toe_gain · rand(0.5..1)`, clamped to `±damage_wheel_toe_max`. The sign is
+rolled per wheel, so repeated hits can partly cancel. The RNG is seeded from the game seed
+(`"<seed>/damage/0"`) so replays bend the same way ([determinism.md](determinism.md)).
 
-**Object reactions stay contact-driven.** The `_integrate_forces` contact loop is
-kept, but *only* to trigger reactions — trees fall (`TreeFall.should_fell_sized`), etc. —
-on their own approach-speed thresholds (they still need to know *which* object was
-hit). It no longer touches HP. `OBSTACLE_GROUP` (`"obstacle"`) still tags those
-collision bodies so the loop can find them.
+`Car::apply_wheel_steering` adds each wheel's toe to its steer angle (steered wheels get the
+steering plus toe, the others just toe), and the tyre model reads that angle, so the pull
+and crab come from the physics alone, and the bent wheels are visible. The steering assist
+aims from the front wheels' measured slip, so it corrects part of a front bend the way a
+driver holds a correction; rear toe and a front pair bent opposite ways survive it, so a
+damaged car still crabs and scrubs.
 
-## Wheel misalignment (`nudge_wheels`, `car.gd._apply_wheel_toe`)
+`damper_wear` scales each wheel's compression and rebound damping by `1 − wear`
+(`crates/physics/src/vehicle.rs`). Neither shows on the drive HUD; the H overlay lists each
+corner's wheel angle and damper loss (`Shell::paint_debug`).
 
-A damaged car no longer pulls via a synthetic steer offset. Instead each solid
-impact **permanently bends every wheel** by a random amount and direction, and the
-car's pull/crab then comes from the **physics alone** — the bent wheels are rotated
-on the `VehicleWheel3D` nodes themselves.
+## Soft contacts — bushes and spectators
 
-- **The nudge** (`DamageModel.nudge_wheels`, called from `register_deceleration` on a
-  landed hit). For each of the four wheels: `toe += random_sign * (hp_loss/max_hp) *
-  damage_wheel_toe_gain * randf(0.5,1)`, clamped to `±damage_wheel_toe_max`. The
-  magnitude scales with the hit's strength (bigger crash → bigger knock); the sign
-  is rolled **per wheel**, so the wheels don't all bend the same way and repeated
-  hits can partly cancel — a wheel can end up near-straight again after two hits.
-  `wheel_toe` is a dictionary keyed by `WHEEL_NAMES` (`WheelFL/FR/RL/RR`, the
-  car.tscn node names and the stable order used to persist it).
-- **Applying it physically** (`car.gd._apply_wheel_toe`). Each wheel carries its own
-  `VehicleWheel3D.steering` — a physical steer angle the custom drivetrain tire model
-  reads for the force direction (`drivetrain.gd`). So the toe is applied straight to
-  that: **front** (steering) wheels get `steering` (the live base steer the body just
-  set) **plus** their toe; **rear** wheels — which the body never steers — get only
-  their toe. This runs every physics frame right after the base steer is computed, so
-  it re-asserts over the body's per-frame overwrite of the front wheels. No node
-  rotation and no re-parenting. Because the wheel *visual* is also rebuilt off
-  `wheel.steering` (`drivetrain._update_visuals`), the bend is **visible** for free.
-- **The steering servo cancels part of it, on purpose.** Since grip-servo steering
-  ([car-physics.md](car-physics.md) → Steering) closes its loop on slip measured in the
-  **toed** wheel's frame, the toe is inside the loop: the servo sees a bent front axle's
-  lateral slip as error and corrects it — which is what a real driver does on a car with bent
-  alignment, holding a correction so it tracks straight with the wheels visibly off-centre.
-  Of the four contributions `nudge_wheels` creates (independent random sign each), the servo
-  can only reach one:
+Bushes and spectators are pass-through, so they can't arrest the car; instead they apply a
+speed-scaled drag impulse (`physics::bushes::soft_drag`), shedding a fraction of horizontal
+speed, and the resulting deceleration feeds the rule above for a light chip.
 
-  | Contribution | Servo authority | Outcome |
-  |---|---|---|
-  | Rear toe (2 wheels) | none — the front servo cannot reach it | survives fully; the car crabs and pulls |
-  | Front pair bent opposite ways (~50% of cases) | ~none — it nets out of the load-weighted average | survives fully; scrub and drag |
-  | Front pair bent the same way (~50%) | cancels the average | the pull goes; the **wheels sit visibly off-centre** |
+- **Bushes** (`Bushes`, `BushField`, built per cover tile in `Game::stream_world_at`,
+  `crates/game/src/load.rs`; small trees under `level_tree_min_hitbox_height_m` join as
+  saplings via `Trees::saplings`). Entering a bush above `bush_min_speed_kmh` (one-shot,
+  re-arms on leaving) applies `bush_drag_strength` and a yaw torque from `drag_torque` that
+  swings the nose toward the bush (zero head-on, strongest side-on). The hit radius is
+  `bush_hit_radius_frac` of the drawn radius, so clipping the edge is forgiven.
+- **Spectators**: each one knocked over applies `spectator_drag_strength`
+  (`Game::step_spectators`, `crates/game/src/tick.rs`). No torque.
 
-  So a damaged car still crabs and scrubs, and the pull is still emergent physics with no
-  synthetic steer bias — the *cue* just shifts from "the car wanders" to "the wheels are
-  cocked and the rear still crabs". Do **not** try to exclude the toe from the measurement.
-- **Persistence.** The toes are saved with the rest of the car's condition in the world
-  block (`WorldSession.save_car_state`, a 4-float array ordered like `WHEEL_NAMES`), so a
-  reload resumes the bent wheels. The self-heal trickle eases them back as the HP returns, and a
-  rest stop's repair straightens them along with the HP
-  (`DamageModel.reset_wheel_toe`).
+## Effects on the engine
 
-**Damper wear.** The same hit also weakens each damper a little (`Damage::wear_dampers`, `damage_damper_wear_gain` / `_max`,
-its own RNG stream): the wheel's compression and rebound damping are scaled by `1 - damper_wear` (`vehicle.rs`). It heals and
-repairs along with the wheel toe, and like it is not shown on the drive HUD; the H overlay lists each corner's wheel angle and damper loss (`Shell::paint_debug`).
+Both engine effects hang off **one ramp**, `Damage::damage_ramp`: 0 while `hp/max_hp` is at
+or above `damage_misfire_health_threshold`, rising linearly to 1 at 0 HP (or the overheat
+ramp, whichever is larger). The stumble and the lower rev ceiling start together and peak
+together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
 
-The solid props that arrest the car and so cost HP through the rule above are the
-trees ([trees.md](trees.md)), tagged `OBSTACLE_GROUP` via `ObstacleBody`. Roadside signs are deliberately not
-among them (signs.md (deleted with the free-roam pivot)).
+- **Misfire** (`misfire_level` = ramp × `damage_misfire_level_max` → `Engine::misfire_level`).
+  The cap is below 1 on purpose: even a flattened engine fires often enough to pull away and
+  finish. In `engine_sim::engine` a cut fires at `misfire_rate(level, load,
+  damage_misfire_rate_max, damage_misfire_load_bias)` per substep and lasts
+  `damage_misfire_duration_min..max`; while cut, crank torque drops to friction and the
+  synth's firing voice ducks, so the engine audibly sputters (no exhaust crackle; that is
+  the limiter's). Each cut also puffs bonnet smoke ([engine-smoke.md](engine-smoke.md)).
+- **Rev cap** (`rev_limit_fraction`, 1 → `damage_rev_limit_min_fraction` →
+  `Engine::set_rev_limit_scale`). Every gear runs out early, which the player hears as a
+  lower limiter. The torque curve still keys off the real redline; only the limiter moves.
+  Every consumer reads `Engine::redline_omega()` (limiter, clutch over-rev gate, crank clamp,
+  auto-box upshift speeds, which `set_rev_limit_scale` recomputes when the value moves).
+  `MIN_REDLINE_IDLE_RATIO` floors the capped redline at 1.5× idle so the engine always keeps
+  a usable rev range. See [engine-and-transmission.md](engine-and-transmission.md).
 
-## Soft contacts — bushes & spectators (`apply_soft_drag`)
-
-Bushes and spectators are **not** solid obstacles: a `StaticBody` would arrest the
-car, the opposite of brushing through undergrowth or a crowd. So they stay
-**pass-through**, but instead of a separate flat-HP path they apply a small
-**speed-scaled drag impulse** to the car via `car.apply_soft_drag(strength)` —
-`apply_central_impulse(-v_horiz · strength · mass)`, shedding a `strength` fraction of
-horizontal speed. The resulting deceleration then feeds the **unified damage rule**
-above for a light chip. Grouping is natural: a car slowed toward a stop sheds ~0 more
-per tick, so ploughing a dense line doesn't wildly over-count — no soft-hit cooldown
-needed.
-
-- **Bushes** (`scripts/bush_field.gd`, `BushField`). Bushes are pure visual scatter
-  (`GroundCover` draws them with no collider; in Rust, trees under `level_tree_min_hitbox_height_m` join the same fields via `Trees::saplings` in `load.rs`), so a dedicated node does a
-  per-tick **proximity query**: bush XZ positions binned into a grid (cell = hit
-  radius) so only the ~handful in the car's 3×3 neighbourhood are tested. Entering a
-  bush (one-shot — tracked in an "inside" set, re-arms on leave) calls
-  `apply_soft_drag(bush_drag_strength)` and applies a **side-based yaw drag torque**
-  via `apply_torque_impulse`: the pure `drag_torque(forward, to_bush, mag)` returns a
-  torque whose sign swings the nose *toward* the bush (a snagged corner dragging back)
-  and whose magnitude is `bush_drag_torque × speed × sin(angle)` (zero head-on, peaks
-  side-on). The interaction radius is `bush_hit_radius_frac` (<1) of the bush's visual
-  `xz_radius`, so clipping the visible edge is forgiven. Gated by `bush_min_speed_kmh`
-  — a parked car in a bush isn't tugged.
-- **Spectators** (`scripts/spectator_group.gd`). When a member is knocked over
-  (`_knock_over`), the car takes `apply_soft_drag(spectator_drag_strength)` — a bit
-  **more** than a bush. No torque.
-
-## Effects
-
-Both engine effects hang off **one shared ramp**, `DamageModel.damage_ramp(cfg)`: it is
-`0` while health (`hp/max_hp`) is at/above `damage_misfire_health_threshold`, and ramps
-linearly to `1` at 0 HP. Deriving both from the same function is deliberate — the stumble
-and the lowered rev ceiling begin at the *same* moment and reach their worst *together*,
-so "the car is hurt" is one readable state with two symptoms rather than two independently
-tuned curves the player has to disentangle. A single knob
-(`damage_misfire_health_threshold`) therefore moves the whole idea of "when damage starts
-costing you", and a lightly-scuffed car runs completely clean.
-
-Each physics tick `car.gd` feeds both derived values into the engine:
-
-```gdscript
-engine.misfire_level  = damage.misfire_level(cfg)       # ramp × damage_misfire_level_max
-engine.rev_limit_scale = damage.rev_limit_fraction(cfg) # lerp 1 → damage_rev_limit_min_fraction
-```
-
-- **Engine misfire** (`DamageModel.misfire_level`) — instead of a smooth
-  power derate, a damaged engine **intermittently cuts fuel**. The engine stays
-  **fully healthy** while health is at/above `damage_misfire_health_threshold`; below it
-  the level is `damage_ramp(cfg) × damage_misfire_level_max` — note the **cap**: it tops
-  out at `damage_misfire_level_max` (0.8), *below* 1.0, on purpose. That cap is the whole
-  reason a car can sit at 0 HP indefinitely: even a flattened engine keeps firing often
-  enough to pull away, change gear and reach the finish, just badly. Damage weakens the
-  engine **to a point and no further**.
-  Inside `EngineSim.step()` a stochastic cut fires with
-  probability `rate·h` per substep, where
-  `rate = damage_misfire_rate_max · m · (damage_misfire_load_bias + (1-bias)·load)`
-  and `load` blends throttle and rpm — so the stumble worsens with damage and under
-  load, and a healthy engine (`d = 0`) never cuts. Each cut lasts a rolled
-  `damage_misfire_duration_min..max`. While cut, crank torque drops to friction only
-  (real power loss, fully simulated) and the same `fuel_cut` state the rev limiter
-  uses ducks the synth's firing voice — so the engine audibly sputters. Unlike the
-  limiter it does **not** fire the exhaust crackle (that pop is limiter-only;
-  `engine_audio.gd` passes `engine.fuel_cut` to duck but only `engine.limiting` as
-  the crackle trigger). The pure
-  `EngineSim.misfire_rate()` is unit-testable, and a seeded per-engine RNG (`RngStreams.make("engine")`, see
-  [determinism.md](determinism.md)) makes the cuts reproducible). This **replaces** the old `power_scale` / `damage_power_loss_max`.
-  Each cut also puffs a burst of bonnet smoke — see [engine-smoke.md](engine-smoke.md).
-- **Rev cap** (`DamageModel.rev_limit_fraction` → `EngineSim.rev_limit_scale`) — a damaged
-  engine also **won't pull to the top end**. The fraction lerps from `1.0` (full revs) down
-  to `damage_rev_limit_min_fraction` (0.6) across the same `damage_ramp`, and never reaches
-  0. Every gear then runs out early, so the car is slower *everywhere*, in a way the player
-  **hears** (it bounces off a lower limiter) as well as feels — a much clearer read than
-  "power is down a bit" and a strictly-better cue than the old flat derate. It is a cap on
-  the *limiter*, not on the engine: the torque **curve** in `EngineSim` still keys off
-  `config.redline_rpm`, so the engine makes exactly the torque it always did in the rev
-  range it is still allowed to use — you are just cut off earlier.
-
-  The cap propagates through **one** accessor, `EngineSim.redline_omega()`:
-
-  ```gdscript
-  redline_omega() = maxf(config.redline_rpm * rev_limit_scale * TAU/60,
-                         idle_omega() * MIN_REDLINE_IDLE_RATIO)
-  ```
-
-  Every consumer reads *that* rather than `config.redline_rpm`, so they all move down
-  together: the **rev limiter** (`_update_limiter`, and so the `limiting` / `fuel_cut`
-  state the audio and exhaust flames key off), the **clutch engagement** gate on the
-  gearbox input's over-rev, the **crank clamp** (`omega` is clamped between `idle_omega()`
-  and just above the capped redline), and the automatic gearbox's **upshift airspeeds**.
-  The shift points are precomputed, not read per-tick, which is why `rev_limit_scale` is a
-  **setter** (clamped to `[0.05, 1.0]`) that calls `_compute_shift_speeds()` whenever the
-  value actually moves — otherwise the auto box would hold a gear the engine can no longer
-  pull to and just sit bouncing off the lowered limiter. See
-  [engine-and-transmission.md](engine-and-transmission.md).
-
-  `MIN_REDLINE_IDLE_RATIO` (1.5) floors the capped redline at 1.5× idle. That floor is the
-  second half of the never-strand guarantee: even with the fraction tuned to its minimum,
-  the engine keeps a usable rev range above idle instead of sitting on its own idle clamp
-  with nowhere to go.
-- **Wheel misalignment** — the car's pull/crab is NOT a damage-fraction effect: it
-  comes from the accumulated per-wheel `wheel_toe` applied to the physical wheels
-  (see *Wheel misalignment* above). It persists between events and is eased back only
-  by the between-event field repair, independent of HP.
-
-## The free-roam damage chain (`DamageModel.thermal`)
-
-Free roam turns on a fixed chain (decision 8 in `todo/2026-10-19-free-roam-pivot.md`). It
-reverses "damage never wrecks" **for free roam only**: `thermal` is false by default, so the
-dev stage keeps HP as a pure degradation.
+## The thermal chain
 
 1. **Cooling failure:** the first time HP falls to `cooling_failure_hp_fraction` of max,
-   `cooling_broken` is set. It stays broken until `repair()`, whatever the HP does. The **Radiator**
-   part lowers that fraction (`cooling_failure_mult`), and the **Roll cage** raises max HP
-   (`max_hp_mult`, applied in `Car.apply_owned` after the effects funnel).
-2. **Temperature:** `thermal_step` (called by `car.gd` each physics tick with rpm / redline)
-   adds `engine_heat_c_per_s` × rpm / redline (plus `engine_heat_nitrous_c_per_s` while nitrous
-   is firing, more than working cooling can shed, so leaning on it overheats; `car.rs`), then working cooling multiplies the temperature
-   by `engine_cooling_retain_per_s ^ (dt × air)`, where `air` runs from `engine_cooling_still_share`
-   standing still to 1 at `engine_cooling_ref_mps` (a stage's average speed) and on upwards, so a hotter engine sheds more and it settles where heat
-   in matches heat out. Broken cooling skips that multiply, so the temperature only climbs —
-   faster at higher revs, not at all with the engine at 0 rpm. A newly spawned engine starts at
-   0 °C; a repair leaves the temperature alone and lets the fixed cooling bring it down. Only the
-   wreck respawn (`RestStops.respawn`) zeroes it, since that is a fresh car, not a repair.
-3. **Drain:** above `overheat_temp_threshold_c` HP drains at `overheat_hp_drain_per_s`, and
-   `overheat_ramp` feeds the same misfire / rev-cap ramp as damage (`damage_ramp` takes the
-   larger), so an overheating engine sounds sick.
-4. **Giving up:** at 0 HP, `gave_up` fires once, and again only after HP has come back above 0. The level answers it with a
-   wreck (engine cut, then the Wrecked page): `rust-game.md`, "Wreck".
-5. **`repair()`** (a rest stop, a respawn or a travel) restores full HP, fixes the cooling,
-   straightens the wheels and re-arms `gave_up`.
+   `cooling_broken` is set, and stays set until `repair()`.
+2. **Temperature** (`thermal_step`, each tick): adds `engine_heat_c_per_s` × rpm/redline
+   (plus `engine_heat_nitrous_c_per_s` while nitrous delivers, in `Car::after_step`); working
+   cooling multiplies it by `engine_cooling_retain_per_s ^ (dt × air)`, where `air` runs from
+   `engine_cooling_still_share` standing still to 1 at `engine_cooling_ref_mps` and upwards,
+   so it settles where heat in matches heat out. Broken cooling skips that, so it only climbs.
+   Capped at `engine_temp_max_c`.
+3. **Drain:** above `overheat_temp_threshold_c`, HP drains at `overheat_hp_drain_per_s`, and
+   the overheat ramp feeds the misfire / rev cap.
+4. **Giving up:** reaching 0 HP sets `gave_up` and bumps `gave_up_count` once (re-armed when HP
+   is back above 0). `Game` sees the count change, marks the car wrecked and kills the engine.
+   Off a stage the Wrecked page offers Respawn (`Game::respawn`: back to the level spawn,
+   repaired, engine cold); on a stage the run's retry/over rules apply
+   ([rally-runs.md](rally-runs.md)); in a multiplayer lobby the player spectates.
+5. **`repair()`** restores HP, fixes the cooling, straightens the wheels, clears damper wear
+   and re-arms `gave_up`; it leaves the temperature for the fixed cooling to bring down. The
+   respawn, the run's Repair card and a new stage's mend (`respawn_mend`) also zero the
+   temperature.
 
-The HUD's temperature gauge and cooling warning read `temp_fraction` / `cooling_broken`
-(`hud.md`).
+Free roam mends the car every tick (`Game::roam_tick`), so it never wrecks there.
 
-## 0 HP without the thermal chain
+With `thermal` off (unit tests), HP bottoms out at 0 without signalling anything and the car
+keeps driving at the worst misfire and rev cap.
 
-`apply_loss()` is one line, `hp = maxf(0.0, hp - amount)`, and nothing is signalled. A car at
-0 HP is simply a car whose `damage_ramp` has saturated: worst misfire (capped at
-`damage_misfire_level_max`), lowest rev cap (`damage_rev_limit_min_fraction`, floored by
-`MIN_REDLINE_IDLE_RATIO`), whatever wheel toe it has accumulated — and it drives. The existing
-per-tick read of `misfire_level` / `rev_limit_fraction` already covers 0 HP, because 0 HP is
-just the end of a ramp it was already sampling. Only the thermal chain's `gave_up` reacts to
-0 HP, and only in free roam.
+## The self-heal trickle (`Damage::regen`)
 
-## The self-heal trickle (`DamageModel.regen`)
+`regen` adds `damage_regen_hp_per_s × dt` (capped at `max_hp`) every tick, outside the
+reset suppression. `heal` scales each wheel's toe and damper wear by missing-HP-after over
+missing-HP-before, so they are straight exactly when HP is full. A given-up car doesn't heal.
+The authored rate is 0, so this is a no-op unless retuned.
 
-`regen(dt, cfg)` adds `cfg.damage_regen_hp_per_s * dt` to the pool (capped at `max_hp`) on the
-same physics step `register_deceleration` measures impacts on. `car.gd` calls it every tick,
-deliberately OUTSIDE the reset/teleport suppression branch — that countdown exists to stop a
-discontinuous velocity reading as a crash, which has nothing to do with mending.
-`damage_regen_hp_per_s` is 0.0 as authored, so this is a no-op unless the config is retuned (the Hafren level heals at its teleport points and farm instead, `World::heal_at_points`; it calls `Damage::heal`, which straightens the wheels in step with the HP just as below).
-It heals the **wheel alignment** too: each tick every wheel's `wheel_toe` is scaled by the
-missing HP after the tick over the missing HP before it, so the toe shrinks in proportion to
-the HP regained and the wheels are straight exactly when the HP is full (a car already at full
-HP is left as it is: only impacts bend wheels, and they cost HP). A zero rate, or a car that has given up, heals neither.
+## HP is not a damage oracle
 
-## HP is NOT a damage oracle
+**Never derive "did the player take damage" from HP.** Repairs and healing mean a crashed car
+can read pristine. If a feature needs "was this drive clean?", latch the fact when a loss is
+applied; `Damage::impact_loss_total` counts every impact loss (the game uses it for crash
+stats and stunt resets).
 
-**Never derive "did the player take damage" from the car's HP.** Repairs and the self-heal
-trickle mean a crashed car can read pristine, and a car that started below `max_hp` reads
-damaged however cleanly it was driven. If a feature needs "was this drive clean?", latch the
-fact at the moment a loss is applied; do not reconstruct it afterwards.
+## HUD
 
-## In-run HUD (see [hud.md](hud.md))
+`game::hud::Hud::update_damage` reads HP each frame: the segmented rim of the gauge dial is
+health, losing segments as `hp / max_hp` drops; a warning pulse below `hud_low_hp_warn_frac`;
+and a red impact flash sized to each loss. The rim hides when `hud_hp_enabled` is off.
+Engine temperature and the cooling warning show on the dial. See [hud.md](hud.md).
 
-`hud.gd` reads `car.damage` each frame: the segmented **rim** of the gauge-cluster dial
-(`HudDial.hp`) is health, hue-graded green → red, losing segments as `hp / max_hp` drops — no
-absolute HP number; a low-health **warning pulse** below `hud_low_hp_warn_frac`, riding on the
-rim colour's alpha; and a red **impact flash** (`ImpactFlash`) sized to each HP-losing hit.
-The rim is hidden when `hud_hp_enabled` is off. Engine temperature glows on the dial's face.
-See [hud.md](hud.md).
+## Config knobs (`config/game.toml`, read by `damage_config_from_json`)
 
-## Config knobs (`config::Config`, *Damage* group)
+`impact_threshold_g`, `impact_ref_speed_kmh`, `impact_ref_hp_loss`, `impact_max_loss`,
+`damage_regen_hp_per_s`, `damage_misfire_health_threshold`, `damage_misfire_level_max`,
+`damage_rev_limit_min_fraction`, `damage_misfire_rate_max`, `damage_misfire_load_bias`,
+`damage_misfire_duration_min` / `_max`, `damage_wheel_toe_gain` / `_max`,
+`damage_damper_wear_gain` / `_max`; the thermal chain's `cooling_failure_hp_fraction`,
+`engine_heat_c_per_s`, `engine_heat_nitrous_c_per_s`, `engine_cooling_retain_per_s`,
+`engine_cooling_still_share`, `engine_cooling_ref_mps`, `overheat_temp_threshold_c`,
+`engine_temp_max_c`, `overheat_hp_drain_per_s`; soft contacts `bush_drag_strength`,
+`bush_drag_torque`, `bush_min_speed_kmh`, `bush_hit_radius_frac`, `spectator_drag_strength`;
+HUD `hud_hp_enabled`, `hud_low_hp_warn_frac`. Per-car `max_hp` is catalogue data.
 
-`impact_threshold_g` (the braking-proof deceleration gate — the single sensitivity
-knob), `impact_ref_speed_kmh`, `impact_ref_hp_loss`,
-`impact_max_loss`, `damage_regen_hp_per_s` (see the self-heal trickle), `damage_misfire_health_threshold` (where BOTH engine effects start —
-the shared `damage_ramp`), `damage_misfire_level_max` (worst misfire intensity at 0 HP —
-the "certain point" past which damage stops weakening the engine),
-`damage_rev_limit_min_fraction` (fraction of redline still usable at 0 HP),
-`damage_misfire_rate_max`,
-`damage_misfire_load_bias`, `damage_misfire_duration_min`, `damage_misfire_duration_max`,
-`damage_wheel_toe_gain`, `damage_wheel_toe_max`, soft contacts
-(`bush_drag_strength`, `bush_drag_torque`, `bush_min_speed_kmh`, `bush_hit_radius_frac`,
-`spectator_drag_strength`), `hud_hp_enabled`, `hud_low_hp_warn_frac`.
-The thermal chain's knobs (`cooling_failure_hp_fraction`, `engine_heat_c_per_s`,
-`engine_cooling_retain_per_s`, `overheat_temp_threshold_c`,
-`overheat_hp_drain_per_s`) are described above. Per-car `max_hp` is CarLibrary metadata,
-**not** a `config::Config` field.
-Tuning numbers are placeholders pending playtest (the mechanism is fixed, the
-values are not).
-
-## Tests
-
-`tests/headless/test_damage_model.gd` (the square-law `hp_loss_for_speed`, **unified
-deceleration damage** — below-threshold braking costs nothing, above-threshold costs
-HP & emits, a full arrest matches the capped square law, the per-hit cap can't empty the
-pool in one go, a stopped car self-limits without a cooldown, repeated spikes accumulate
-down to 0 HP, a soft-drag-magnitude deceleration deals a small chip — the
-**damage fraction** tracking HP, **wheel toe** (a hit bends every wheel within the
-clamp, a zero-strength hit is a no-op, toe stays clamped over many hits, `field`
-loads persisted toe, repair straightens), **HP floors at 0 without signalling anything**
-for a bound and an unbound model alike (the car keeps its upgrades and its save row),
-the shared **`damage_ramp`** — 0 above the health threshold,
-ramping to 1 at 0 HP — and the two effects derived from it: **`misfire_level`** capped at
-`damage_misfire_level_max` (strictly < 1 at 0 HP, which is what keeps the car drivable)
-and **`rev_limit_fraction`** falling from 1.0 to `damage_rev_limit_min_fraction` and never
-to 0), `test_engine_logic.gd` (**misfire**:
-the pure `misfire_rate` is 0 when healthy / positive & load-rising under damage, a
-healthy engine never cuts over many steps, a damaged one cuts intermittently, and a
-forced cut kills crank torque; **rev cap**: `rev_limit_scale` scales `redline_omega()`,
-the `MIN_REDLINE_IDLE_RATIO` floor holds at the lowest scale, and setting it recomputes
-the auto box's upshift speeds), `test_save_manager.gd` (`wheel_toe` round-trips through save/reload and old saves backfill straight), `test_damage_model.gd` (the **self-heal trickle**:
-rate x dt, capped at max_hp, inert at the authored 0.0 rate, and it never straightens
-wheels; the **thermal chain**: cooling breaks once, heat scales with revs, working cooling
-settles, broken cooling only climbs, only an overheating engine drains HP, and giving up fires
-once until a repair), `test_car.gd` (bent front wheels **veer the car through the
-physics alone**, `engine.misfire_level` tracks the damage fraction), `test_bush_field.gd` (side-based `drag_torque` sign +
-scaling, enter/leave one-shot **soft drag**, min-speed gate), `test_spectator_damage.gd` (a
-knockdown applies **soft drag** to the car), `test_car.gd` (contact monitor
-wiring, plus a **head-on collision costs HP** regression that drives the car into
-an obstacle to guard the approach-speed keying above), `test_hud.gd` (health gauge).
-
-**Snapshot:** `DamageModel.snapshot()` returns HP, toe, the thermal chain, `_gave_up` and the RNG's
-`rng_state`; guarded for completeness by `test_car_snapshot.gd`.
+**Snapshot:** `Damage::snapshot` / `restore` carry HP, toe, damper wear, the thermal chain
+and the RNG state (`snapshot_restore_round_trips_including_the_rng`).

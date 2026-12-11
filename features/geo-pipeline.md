@@ -5,6 +5,10 @@ ground-cover mask. Python deps are in `tools/geo/requirements.txt`. Downloaded d
 `tools/geo/data/<name>/`, which is git-ignored (the imagery licence doesn't allow redistributing it, and the LiDAR is
 ~100 MB). Re-run `fetch.py` to get it back.
 
+> **`pack_level.js` is broken (December 2026):** it slices `junctions`, `bakeKey` and `segSteps` out of
+> `level_editor_lab.html`, which no longer has them (the road maths moved to Rust WASM, `crates/labs`), and fails with
+> `ReferenceError: junctions is not defined`. Its clearing, gravel-yard and pad-levelling steps have no Rust port yet.
+
 Run from `tools/geo/`, in order (`cover_mask.py` before `pack_level.js` so the cover is packed into the save):
 
 1. `python fetch.py <name> <easting> <northing> [size_m]` — square centre in British National Grid metres (default

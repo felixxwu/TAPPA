@@ -4,14 +4,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/engine_sim/src/drivetrain.rs`
 
-- `(module)`: Port of `scripts/drivetrain.gd`: wheel spin states, ABS and the combined-slip tyre forces, with no physics world behind it. A `Chassis` and per-wheel `WheelIn`s go in (what Godot's body and wheel raycasts reported); the forces to apply come out.
+- `(module)`: Wheel spin states, ABS and the combined-slip tyre forces, with no physics world behind it. A `Chassis` and per-wheel `WheelIn`s go in (the body state and wheel raycasts `crates/physics/src/car.rs` → `Car::physics_process` gathers); the forces to apply come out.
 - `DrivetrainConfig`: The slice of `config::Config` the drivetrain reads. `weather`, `deep_snow_depth_m` and `global_grip_mult` are live values that change mid-drive.
 - `brake_grip_mult`: Tyre grip along the wheel while the brake pedal is down, against its grip otherwise.
 - `camber`: What camber does to the tyre (all 0 = camber is ignored).
 - `weather_grip`: `WeatherLibrary.grip_mult` per condition id; an id missing here (or dry) is 1.0.
-- `low_speed_grip_boost_rev_start`: Godot dumps have no such key: ramp from zero revs.
+- `low_speed_grip_boost_rev_start`: A config without this key ramps from zero revs.
 - `WheelSpec`: A wheel's fixed properties: its rest-pose mount and the suspension numbers `wheel_normal_force` reads.
-- `WheelIn`: What Godot's `VehicleWheel3D` reported this tick.
+- `WheelIn`: What a wheel's raycast reported this tick, plus its steering yaw and lean from `geometry::wheel_frame`.
 - `lean`: The tyre's lean off the ground in radians, positive towards the car's right (its `side` axis); 0 for an upright tyre.
 - `sprung_mass`: The mass the springs were made for: the car without cargo.
 - `WheelContact`: One wheel's context for a tick: chassis-derived values fixed across the spin substeps, and what the substeps accumulate.
@@ -21,7 +21,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `tire_force`: A leaning tyre pushes sideways towards its lean, as if it carried a little extra lateral slip; the push is also let past the "stop the slide in one tick" cap below, which would otherwise zero it at no sideslip.
 - `tire_force`: Never push sideways harder than stops the slide in one tick, or a parked car shakes; half, as a push at the ground also rolls the car.
 - `surface_params`: The memoised weather μ times the global grip multiplier, re-resolved only when either changes.
-- `rotated`: `Vector3.rotated` with Godot's `sinf`/`cosf` (the `libm` crate), not the platform's, which differ by an ulp on some angles.
+- `rotated`: Uses the `libm` crate's `sinf`/`cosf`, not the platform's, which differ by an ulp on some angles, so every platform computes the same forces.
 - `prime_contact_slip`: The chassis-derived half of a contact's slip state, resolved once per tick; `tire_force` needs it filled first.
 - `deep_snow_force`: The ploughing force one buried wheel adds to the chassis, from its contact's velocity and how much road is under it.
 - `engine_config_from_json`: An `EngineConfig` from a `config::Config` dump; fields the dump lacks keep their defaults.
@@ -33,8 +33,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/engine_sim/src/geometry.rs`
 
-- `(module)`: Suspension geometry: where a wheel points and sits for a given suspension travel and rack angle. One pure function, [`wheel_frame`], is used by BOTH the physics (the tyre's heading) and the renderer (the drawn wheel pose), so what is drawn can never disagree with what the tyre does. Every number defaults to 0; an all-zero [`AxleGeometry`] is *neutral* and gives back exactly the rack angle with no camber and no hub offset, so a car without authored geometry drives and draws as it did before this module existed. Conventions (the car's own frame, as Godot/the renderer use it): +X right, +Y up, -Z forward. `side` is +1 for a right wheel and -1 for a left one. A positive rack angle turns the nose to the left (rotation about +Y). Toe is positive when toed *in*; camber is positive when the top of the tyre leans *out*; caster is positive when the steering axis leans back at the top; kingpin is positive when it leans in at the top; scrub radius is positive when the axis meets the ground inboard of the tyre centre. Compression `x` is `rest_length - suspension_length` in metres (positive = bumped).
-- `AXLE_KEYS`: The per-car config keys read for each axle, as `<name>_front` / `<name>_rear` (all optional, all 0 when absent).
+- `(module)`: Suspension geometry: where a wheel points and sits for a given suspension travel and rack angle. One pure function, [`wheel_frame`], is used by BOTH the physics (the tyre's heading) and the renderer (the drawn wheel pose), so what is drawn can never disagree with what the tyre does. Every number defaults to 0; an all-zero [`AxleGeometry`] is *neutral* and gives back exactly the rack angle with no camber and no hub offset, so a car without authored geometry steers by the plain rack angle. Conventions (the car's own frame, as the physics and the renderer use it): +X right, +Y up, -Z forward. `side` is +1 for a right wheel and -1 for a left one. A positive rack angle turns the nose to the left (rotation about +Y). Toe is positive when toed *in*; camber is positive when the top of the tyre leans *out*; caster is positive when the steering axis leans back at the top; kingpin is positive when it leans in at the top; scrub radius is positive when the axis meets the ground inboard of the tyre centre. Compression `x` is `rest_length - suspension_length` in metres (positive = bumped).
 - `AxleGeometry`: One axle's authored geometry. Angles in degrees as authored; the curves are `a·x + b·x²` of compression `x` in metres.
 - `CamberTyre`: Tyre-side numbers that read the camber (global, not per axle).
 - `grip_loss`: Grip lost per radian² of camber off the ground.
@@ -48,7 +47,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `trail_m`: Mechanical trail at this travel, metres (positive: the axis meets the ground ahead of the patch).
 - `from_json`: The geometry of one axle read from the merged config (`<key>_front` or `<key>_rear`); missing keys are 0.
 - `set`: Sets one authored number by its config key name (without the axle suffix); false when the name is unknown. Lets a test rig or lab try values.
-- `is_neutral`: True when every number is 0: the frame is then exactly the rack angle, so nothing changes against the old behaviour.
+- `is_neutral`: True when every number is 0: the frame is then exactly the rack angle.
 - `wheel_frame`: The wheel's frame for suspension compression `x` (metres, positive = bumped) and rack angle `rack` (radians, positive left). `side` is +1 right, -1 left; `wheel_radius` turns a caster change into a trail change; `steered` is whether this wheel turns with the rack.
 - `wheel_frame`: Toe in turns a right wheel's nose left (positive yaw) and a left wheel's nose right; bump steer adds to it.
 - `wheel_frame`: Positive caster: the outside wheel of a left turn (right wheel) leans in; the inside wheel leans out.

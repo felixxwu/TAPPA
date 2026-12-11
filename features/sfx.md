@@ -1,118 +1,59 @@
-# SFX — one-shot sound effects (`Audio` autoload)
+# SFX — one-shot sound effects (beeps)
 
-**Source:** `scripts/audio.gd` (`class_name AudioManager`, autoload `Audio`)
-**Tests:** `tests/headless/test_audio.gd`
+**Source:** `crates/game/src/audio/mod.rs` → `Audio::play_beep`, `Audio::beep_spec`;
+the voice that plays it is `crates/synth/src/mix.rs` (`Command::Beep`, `BeepVoice`).
+**Tests:** `crates/game/tests/audio.rs` (`a_beep_is_logged_…`, `a_beep_with_defaults_…`,
+`a_disabled_sfx_config_…`, `a_headless_game_has_only_master_and_sfx_buses`) and
+`crates/synth/src/mix.rs` → `a_beep_sounds_then_ends_and_the_sfx_bus_scales_it`.
 
 **If you want to play a sound when something happens, this is the whole page you
-need.** The answer is one line at the call site:
+need.** The answer is one line at the call site, inside `Game`:
 
-```gdscript
-Audio.play_beep()                  # the standard cue, tuned in GameConfig
-Audio.play_beep(1200.0)            # a higher-pitched variant (e.g. "GO" over a tick)
-Audio.play_beep(1200.0, 0.25, 3.0) # pitch, length (s), +dB offset on the configured level
+```rust
+self.audio.play_beep(0.0, 0.0, 0.0);       // the standard cue, tuned in game.toml
+self.audio.play_beep(1200.0, 0.0, 0.0);    // a higher-pitched variant
+self.audio.play_beep(1200.0, 0.25, 3.0);   // pitch, length (s), +dB on the configured level
 ```
 
-Do **not** create an `AudioStreamPlayer`, an `AudioStreamGenerator` or a PCM loop at
-the call site. Everything that makes that hard is already solved once, in
-`scripts/audio.gd` — see "What the seam owns" below for the four specific ways
-hand-rolling it goes wrong here.
+A `0.0` pitch or length means "use the configured default". Don't open an audio stream
+at the call site: the game crate only queues `synth::mix::Command`s, and the audio thread
+in `crates/platform/src/audio.rs` mixes them, so the game and its tests need no device.
 
-## Files
+## How a beep travels
 
-| Thing | Where |
+1. `play_beep` always logs its raw arguments to `Audio::beeps` (read once per tick by
+   `take_beeps` into the trace row, `crates/game/src/tick.rs`, so tests and the trace see
+   every cue even headless).
+2. Headless (`Audio::new(.., headless: true)`) it stops there and returns `false`.
+3. Otherwise `beep_spec` fills in defaults and adds the per-call dB offset to
+   `sfx_beep_volume_db`; with `sfx_enabled = false` it returns `None` and nothing plays.
+4. It queues `Command::Beep { hz, sec, amp, decay }`; the mixer plays it as a decaying
+   sine on the **SFX** bus (`BeepVoice`; when all `BEEPS` slots are busy the first is overwritten).
+
+## Buses
+
+`crates/game/src/audio/buses.rs` holds four buses: Master, Music, Engine, SFX. Every sound
+goes to its own bus so a settings slider or a mute acts on one lever. The SFX bus is created
+headless too (only playback is skipped), so the bus layout holds in tests.
+
+## Tunables (`config/game.toml`)
+
+| Key | Purpose |
 |---|---|
-| The autoload | `scripts/audio.gd` (`class_name AudioManager`), registered as `Audio` in `project.godot` |
-| Tunables | `scripts/game_config.gd` (the `sfx_*` fields) |
-| Tests | `tests/headless/test_audio.gd` |
-| Planned cue set / clip library | `todo/audio.md` |
-| The other audio systems | `features/engine-audio.md` (procedural engine note), `features/music.md` (music beds) |
-
-## Public API
-
-```gdscript
-func play_beep(frequency_hz := 0.0, duration_sec := 0.0, volume_db := 0.0) -> bool
-func is_available() -> bool
-func beep_spec(frequency_hz := 0.0, duration_sec := 0.0, volume_db := 0.0) -> Dictionary
-static func render_beep(frames: int, frequency_hz: float, mix_rate: float,
-        amplitude: float, decay: float) -> PackedVector2Array
-const BUS := AudioBuses.SFX
-```
-
-`AudioBuses` (`scripts/audio_buses.gd`) is the single definition of every mix bus name
-(`MASTER`, `MUSIC`, `ENGINE`, `SFX`) — audio.gd's `BUS` and music_director.gd's bus
-lookups all reference it, so a bus rename touches one file. See `features/music.md`.
-
-- `frequency_hz` / `duration_sec`: `<= 0` means "use the configured default"
-  (`sfx_beep_frequency_hz` / `sfx_beep_duration_sec`). Pass a value only when the cue
-  is deliberately different from the standard blip.
-- `volume_db` is an **offset** on top of `sfx_beep_volume_db`, so a call site can make
-  one cue louder without restating (or drifting from) the authored base level.
-- Returns `true` only if audio was actually pushed. It returns `false` — never errors,
-  never blocks — when headless, when `sfx_enabled` is off, or when the generator
-  buffer is momentarily full. Callers do not need to guard.
-- `beep_spec` resolves a request against config (enabled gate + defaults for any
-  argument left at 0) and returns `{}` when nothing should sound. `play_beep` is a thin
-  wrapper over it; the split exists so the *decision* is testable headless, where no
-  real playback can exist.
-- `render_beep` is the pure DSP (one exponentially-decaying sine, stereo frames), split
-  out static so the waveform is testable with no audio device.
-
-## Why a *beep* is the primitive
-
-This project ships **no audio samples**. The engine note is synthesized
-(`EngineAudioSynth`) and the only files on disk are the music beds. So the SFX layer
-starts procedural: a short decaying sine is the cue vocabulary until authored clips
-exist. When clips land, add a `play_sfx(id)` to this same node and bus (the clip map
-belongs in `config::Config`) rather than starting a second facility — `todo/audio.md` has
-the planned id set.
-
-## What the seam owns (and why you must not re-do it)
-
-1. **`push_buffer` vs `push_frame`.** `AudioStreamGeneratorPlayback.push_buffer()`
-   takes a `PackedVector2Array`; `push_frame()` takes a single `Vector2`. Mixing them
-   up is a static type error that breaks the whole file at compile time.
-2. **`play()` before `get_stream_playback()`.** `get_stream_playback()` returns `null`
-   on a *stopped* player. Fetch it first and the customary
-   `if playback == null: return` guard swallows the mistake — you ship silence with no
-   error anywhere. `engine_audio.gd::_ready` shows the same order.
-3. **The headless guard.** Any node that calls `play()` must first check
-   `Platform.is_headless()` — see the invariant in `features/testing.md` and
-   `features/engine-audio.md`. Skipping it produces an *intermittent* teardown
-   segfault, i.e. a flake somebody else pays for.
-4. **Build once, at boot.** The player and generator are created in `_ready()` and
-   reused. Rebuilding them per call (worse, from a `_process` path) reassigns `stream`
-   and invalidates the playback just fetched.
-
-## Bus layout
-
-`Audio._ensure_bus()` creates a dedicated **SFX** bus at boot, sending to Master —
-matching how `music_director.gd` creates the **Music** and **Engine** buses
-(`_ensure_music_bus` / `_ensure_engine_bus`). A named bus per source is the house
-convention: it's what lets a settings slider or a wholesale mute act on one lever.
-Never route a sound to Master directly.
-
-The bus is created **headless too** (the bus graph is safe under the dummy driver;
-only *playback* is not), so the bus-layout contract holds in tests.
-
-## Tunables
-
-| Field | Purpose |
-|---|---|
-| `sfx_enabled` | Master switch; false makes every call a silent no-op |
+| `sfx_enabled` | Master switch; false makes every call silent (still logged) |
 | `sfx_beep_frequency_hz` | Default cue pitch |
 | `sfx_beep_duration_sec` | Default cue length |
-| `sfx_beep_volume_db` | Default cue level (per-call `volume_db` offsets this) |
+| `sfx_beep_volume_db` | Default cue level (per-call dB offsets this) |
 | `sfx_beep_decay` | Exponential tail decay rate; higher = more percussive |
-| `sfx_mix_rate` | Synthesis/mix rate for procedural SFX |
 
-These are tunables — tests must not pin their values (see `CLAUDE.md` → Testing).
+Tests must not pin these values (see `CLAUDE.md` → Testing).
 
 ## Wired cues
 
-- **Coin pickup** — taking a rally-run coin plays the stunt beep (`stunt_sfx_freq_hz` / `stunt_sfx_duration_s`) in `Game::tick_run` (`world_systems/run/game.rs`).
+- **Stunt payout** — each paid stunt beeps at `stunt_sfx_freq_hz` / `stunt_sfx_duration_s`
+  (`crates/game/src/world_systems/mod.rs`, the stunt step).
+- **Coin pickup** — taking a rally-run coin plays the same beep in `Game::tick_run`
+  (`crates/game/src/world_systems/run/game.rs`).
 
-## Not yet wired
-
-The countdown beep, impact/wreck sounds, and UI clicks are all
-**still unwired**; the seam exists, the call sites don't. `todo/audio.md` tracks
-the full set.
+The countdown, impact/wreck sounds and UI clicks have no cue yet. Recorded clips would add a
+second `Command` kind next to `Beep`, on the same SFX bus.

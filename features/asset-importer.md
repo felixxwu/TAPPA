@@ -1,15 +1,15 @@
 # Asset importer (`crates/import`)
 
-Native-only crate that turns the source assets into the `.tapn` tree the game reads (`features/neutral-format.md`). `cargo run --release -p import --bin import -- --out build/neutral [--root DIR]`.
+Native-only crate that turns the source assets into the `.tapn` tree the game reads (`features/neutral-format.md`). `cargo run --release -p import --bin import -- --out build/neutral [--root DIR]`. `run::run` imports every listed file, then the car, then writes `index.json`.
 
 ## What it reads
 
-- `assets.json` (repo root) lists every source file, one per line, with its settings (`settings.rs`): `importer` picks the class (`texture`, `scene`, `font_data_dynamic`, `oggvorbisstr`); the other keys are its options (`compress/mode`, `mipmaps/generate`, `process/size_limit`, `process/fix_alpha_border`, `svg/scale`, `meshes/generate_lods`). A file not listed is not imported, so a new asset needs its line. The keys keep the names of the Godot import settings they were converted from in December 2026.
-- `texture` (`texture.rs`, `svg.rs`): PNG, JPEG, WebP decoded to RGBA/RGB with mips; SVG rasterised by `tiny-skia` at Godot's scale. Lossy and GPU-compressed sources store the source's decoded pixels (no `blocks.*`).
-- `scene` (`scene.rs`, `mesh.rs`): glTF/GLB with Godot's import steps redone: compacted vertices, flipped winding, mikktspace tangents (a zero tangent from degenerate UVs becomes (0,0,-1), what Godot's 16-bit packing yields), meshopt LODs and Godot's index/vertex reordering, sRGB base colours, missing image files become texture `null`.
-- Car (`car.rs`, source `car.json`): replaces `car.tscn`. Materials, the GLB bodies (hidden) and box/cylinder primitives (Godot's generators reproduced) with their transform chains.
-- Font (`font.rs`): `fonts/Jersey10.ttf` rasterised with `ab_glyph` at 18 and 36 px, 1-bit, into LA8 atlases (white luminance, alpha = ink), glyphs U+0020..U+00FF plus U+2014, one pixel margin per glyph.
-- Hand-edited JSON sources copied through: `theme/ui_theme.tres.json`, `materials/wheel_tire.tres.json`, `shader_globals.json`. Ogg music is copied.
+- `assets.json` (repo root) lists every source file, one per line, with its settings (`settings.rs`, `settings::manifest`): `importer` picks the class (`texture`, `scene`, `font_data_dynamic`, `oggvorbisstr`); the other keys are its options (`compress/mode`, `mipmaps/generate`, `process/size_limit`, `process/fix_alpha_border`, `svg/scale`, `meshes/generate_lods`). A file not listed is not imported, so a new asset needs its line. The keys keep the names of the Godot import settings they were converted from, and output paths keep the `res://` prefix.
+- `texture` (`texture.rs`, `svg.rs`): PNG, JPEG, WebP decoded to RGBA/RGB with mips, after the size limit and the alpha-border fix (`fix_alpha_edges`); SVG rasterised by `tiny-skia` at `svg/scale`. Lossy and GPU-compressed sources store the source's decoded pixels (no `blocks.*`).
+- `scene` (`scene.rs`, `mesh.rs`): glTF/GLB with compacted vertices and flipped winding (`drop_unused_vertices_and_flip_winding`), mikktspace tangents (a zero tangent from degenerate UVs becomes (0,0,-1)), meshopt distance LODs and vertex-cache/fetch reordering (`Surface::lods`, `Surface::optimize`), sRGB base colours (`srgb`); a missing image file becomes texture `null`.
+- Car (`car.rs`, source `car.json`): writes `car.tscn.tapn` (the name kept from Godot): materials, the GLB bodies (hidden) and box/cylinder primitives with their transform chains.
+- Font (`font.rs`): `fonts/Jersey10.ttf` rasterised with `ab_glyph` at `SIZES` (18 and 36 px, `ui::theme::FONT_SIZE` and `TITLE_FONT_SIZE`), 1-bit, into LA8 atlases (white luminance, alpha = ink), glyphs U+0020..U+00FF plus U+2014, one pixel margin per glyph.
+- Ogg music is copied through.
 
 ## Shipped textures (`pack_textures`)
 
@@ -17,4 +17,4 @@ Native-only crate that turns the source assets into the `.tapn` tree the game re
 
 ## Checking it
 
-`cargo run --release -p assets --bin asset_check -- build/neutral` reads back every file the importer wrote (CI `export-data` runs it). Until December 2026 the importer was also diffed against Godot's own export (`tools/import_check.sh`, deleted with Godot; see git history); its output was unchanged by the move from `.import` sidecars to `assets.json`.
+`cargo run --release -p assets --bin asset_check -- build/neutral` reads back every file the importer wrote (CI `export-data` runs it). Unit tests sit beside the code (`#[cfg(test)]` in `texture.rs`, `scene.rs`, `out.rs` and the others).
