@@ -35,7 +35,7 @@ Old GDScript can be read from git history (`git log --all -- scripts/<file>.gd`)
 
 | File | Covers |
 |------|--------|
-| [configuration.md](configuration.md) | `GameConfig` resource — every tunable, the `Config` autoload |
+| [configuration.md](configuration.md) | `config::Config` resource — every tunable, the `Config` autoload |
 | [save-persistence.md](save-persistence.md) | `Save` autoload — player profile (owned cars, HP, inventory, the world block) at `user://profile.json` |
 | [cloud-save.md](cloud-save.md) | Optional Firebase account — sign-in, Firestore profile sync, conflict resolution |
 | [weather.md](weather.md) | Weather (dry / sandstorm / fog / storm / snowfall / night) — the `WeatherLibrary` table every condition is read from, how `LevelWeather` drifts and cross-fades it on the level, and the headlight cone |
@@ -79,7 +79,7 @@ Old GDScript can be read from git history (`git log --all -- scripts/<file>.gd`)
 | [neutral-format.md](neutral-format.md) | The Godot-free data files (`.bake.bin`, `.tapn` textures / scenes / fonts, resource JSON) in one zstd container, and the parity manifest the Rust reader is diffed against |
 | [asset-importer.md](asset-importer.md) | `crates/import`: writes the `.tapn` files from the source assets listed in `assets.json` (glTF, textures, SVG, font, music) |
 | [renderer.md](renderer.md) | The Rust wgpu renderer core: buffers, batches, GPU cull, slot pools, upload budget, texture upload, the WebGL2 (CPU-cull) fallback path |
-| [level-editor.md](level-editor.md) | **The game world (default mode):** `level_view.tscn` (`LevelView`, `Scenes.WORLD`), which drives the Hafren level (`GameConfig.level_path`), and `tools/level_editor_lab.html` (2D/3D level editor) that authors it; its map (M), with discovery fog (`LevelDiscovery`) The lab's roads and ground run the game's Rust code through `crates/labs` (`tools/build_labs.sh`). |
+| [level-editor.md](level-editor.md) | **The game world (default mode):** `level_view.tscn` (`LevelView`, `Scenes.WORLD`), which drives the Hafren level (`game.toml` `level_path`), and `tools/level_editor_lab.html` (2D/3D level editor) that authors it; its map (M), with discovery fog (`LevelDiscovery`) The lab's roads and ground run the game's Rust code through `crates/labs` (`tools/build_labs.sh`). |
 | [spectators.md](spectators.md) | Roadside crowds (start/mid/end) — boids-style steering while upright, knocked into single-capsule ragdolls by the car; ghost to the car, not obstacles; `tools/spectator_lab.html` procedural stylised spectator generator |
 | [tire-marks.md](tire-marks.md) | `TireMarks` — gravel ruts laid behind the wheels (per-wheel ribbon mesh, gated to the road, capped) |
 | [wheel-dust.md](wheel-dust.md) | `WheelParticles` — cheap surface debris flung from the driven wheels under wheelspin (one CPU pool + MultiMesh, ring-buffered; per-particle colour/size/roll picks gravel clods, grass blades, or nothing on tarmac) |

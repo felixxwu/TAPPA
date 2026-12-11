@@ -1,7 +1,7 @@
 // Serves /b/<build-id>/* : files too big for Pages (over 25 MiB) come from the R2 bucket, the rest are Pages' own static files.
-const TYPES = { wasm: "application/wasm", pck: "application/octet-stream", js: "text/javascript" };
+const TYPES = { wasm: "application/wasm", js: "text/javascript" };
 
-// _headers is not reliably applied to responses that pass through a Function, and Godot's thread
+// _headers is not reliably applied to responses that pass through a Function, and the game's thread
 // workers load index.js from here, so the cross-origin isolation headers are set on every response.
 function isolate(headers) {
   headers.set("Cross-Origin-Opener-Policy", "same-origin");

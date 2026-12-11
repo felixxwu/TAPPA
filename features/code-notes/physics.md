@@ -31,7 +31,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wheels`: Each wheel's share, in the car's wheel order (0 for an unsteered wheel).
 - `ANGULAR_DAMP`: The project default (`physics/3d/default_angular_damp`), which the body adds to its own 0 in combine mode.
 - `CarInput`: One physics tick of driver input in `TickInput` layout: ten action strengths, then a bitmask of the actions that went down this tick.
-- `Tuning`: The `GameConfig` fields `car.gd` reads each tick.
+- `Tuning`: The `config::Config` fields `car.gd` reads each tick.
 - `Wind`: A weather condition's crosswind, as `Crosswind.wind_params` resolves it: a steady push plus a seeded gust along a world heading.
 - `wind_magnitude`: `Crosswind.magnitude_at`: signed force along the wind heading, a pure function of metres driven and the seed.
 - `yaw_hold_gain`: Godot dumps have no such key: off.
@@ -86,7 +86,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/physics/src/damage.rs`
 
 - `(module)`: Per-car HP and attrition state plus the maths that degrade a damaged car; a whole-file port of `scripts/damage_model.gd` that `car.rs` owns the way it owns the drivetrain. GDScript signals become return values and counters: `register_deceleration` returns the HP lost (the caller emits the impact cue) and `gave_up_count` counts `gave_up` emissions.
-- `DamageConfig`: The `GameConfig` knobs the damage model reads, copied from their script defaults.
+- `DamageConfig`: The `config::Config` knobs the damage model reads, copied from their script defaults.
 - `engine_cooling_still_share`: The share of that cooling a standing car gets; the rest comes with airflow, all of it by `engine_cooling_ref_mps`.
 - `DamageSnapshot`: The recorded per-tick damage state, as `DamageModel.snapshot()` writes it.
 - `impact_loss_total`: HP lost to impacts so far (what Godot's `damaged` signal carries); the game reads the difference per tick.

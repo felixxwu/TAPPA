@@ -146,7 +146,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stock_model`: A car as one textured triangle list in car space (normals in `extra`) plus the atlas its uvs address: every distinct body texture stacked, then a row holding the wheel texture and a white cell. Tyre sides take the part colour from the white cell; hub caps take the wheel texture, as `ps1_models_lit.wgsl` does.
 - `tyre_size`: A cylinder mesh's radius and height (its axis is y), so a tyre can be rescaled to the spec's.
 - `Light`: The fake car lighting (colours as authored, sRGB); `Default` is GameConfig's.
-- `from_config`: `car_light_amount`, `sun_direction`, `sun_color`, `sky_color` and `ground_color` of a `GameConfig`.
+- `from_config`: `car_light_amount`, `sun_direction`, `sun_color`, `sky_color` and `ground_color` of a `config::Config`.
 - `LampLook`: How the lamp flares look and what colour they are (`GameConfig.lamp_*`).
 - `Lamps`: The lamps for this frame: where each sits in car space and how brightly it glows (0 is off).
 - `instances`: One instance per glowing lamp: (x, y, z, size), (colour, facing along car z), (level, 0, 0, 0).

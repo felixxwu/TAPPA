@@ -33,7 +33,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `EngineAudio`: Edge memory for the nitrous cues, so each fires once.
 - `new_voice`: The engine's sound settings when they differ from the last ones returned: at the start, and after a new car, engine or part.
 - `frame`: Reads and clears the engine's one-shot flags. `dist_sq` is camera to car, `None` when there is no camera.
-- `synth_config`: The `GameConfig` fields `EngineAudioSynth._init` reads.
+- `synth_config`: The `config::Config` fields `EngineAudioSynth._init` reads.
 
 ## `crates/game/src/audio/library.rs`
 
@@ -68,7 +68,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/camera/chase.rs`
 
-- `ChaseParams`: The `GameConfig` fields the chase camera reads, plus the world's gravity.
+- `ChaseParams`: The `config::Config` fields the chase camera reads, plus the world's gravity.
 - `Target`: What the camera reads off the car each tick. `wheelspin_excess` is `None` for targets with no drivetrain (replay and ghost bodies).
 - `LookInput`: Look input for one tick: the right stick axis (-1..1) and whether this is the camera in use (the bonnet camera has no swivel).
 - `set_travel_dir`: Which way the car is travelling, before it has moved (the camera starts behind it).
@@ -925,7 +925,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/touch.rs`
 
 - `scheme_from_setting`: A saved scheme id clamped to a real one; anything unset or odd is the default.
-- `Params`: The tuning the layouts and tilt read from `GameConfig`.
+- `Params`: The tuning the layouts and tilt read from `config::Config`.
 - `region_at`: Which digital region a point is in. Tested in the order that lets NOS and the pedals win over the simple scheme's halves.
 - `owns`: Whether a touch here lands on a control; the chase camera's free look takes only touches that land on none.
 - `button_rects`: The controls that need a clear thumb (the simple halves cover the screen and are left out).

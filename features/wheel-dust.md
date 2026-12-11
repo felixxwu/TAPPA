@@ -201,7 +201,7 @@ clods are emitted per spinning wheel per tick.
 
 ## Configuration
 
-All in `GameConfig` (the "Wheel Particles" group): `wheel_particles_enabled`,
+All in `config::Config` (the "Wheel Particles" group): `wheel_particles_enabled`,
 `wheel_particle_color`, `wheel_particle_grass_color`,
 `wheel_particle_grass_width_m`, `wheel_particle_grass_length_m`,
 `wheel_particle_color_jitter`, `wheel_particle_max`, `wheel_particle_size_m`,

@@ -34,7 +34,7 @@ things and nothing else:
 
 1. its **`SETTING_KEY`** (the `Save.get_setting` / `Save.set_setting` key),
 2. its **default** when the player hasn't chosen (usually read from the authored
-   `GameConfig` baseline) and a **`resolve()`** that returns saved-or-default,
+   `config::Config` baseline) and a **`resolve()`** that returns saved-or-default,
 3. the **re-apply** — the code that makes a live scene reflect the new value.
 
 `scripts/fps_setting.gd` (`FpsSetting`) is the **exemplar** — read it first when
@@ -48,7 +48,7 @@ Two rules this exists to enforce:
 - **Never put a setting's key or read-back as a `static` on `SettingsMenu`.** That
   inverts the dependency — a rendering/physics node would have to depend on the
   settings UI in order to know how to behave.
-- **Never write the player's runtime choice into `Config.data`.** `GameConfig` is
+- **Never write the player's runtime choice into `Config.data`.** `config::Config` is
   the designer-authored baseline that the setting's *own fallback default* reads;
   writing a player toggle back into it makes the "default" drift with player input
   and leak across scenes (it is a shared autoloaded resource). The choice goes in

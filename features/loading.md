@@ -14,7 +14,7 @@ Related: [level-streamer.md](level-streamer.md) (the tile streaming),
 
 | step | what it does | `load_ms` key |
 |---|---|---|
-| Parse | reads the level JSON (`GameConfig.level_path`) | `parse` |
+| Parse | reads the level JSON (`game.toml` `level_path`) | `parse` |
 | Build | `load_level` — the baked ground, buildings, props, streamer | `built` |
 | Field the car | restores the saved car and pose (`restore_saved_car`, `saved_pose`) | — |
 | Prefill | `LevelStreamer.prefill_async` streams in the tiles around the car | `prefill` |

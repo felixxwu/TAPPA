@@ -25,13 +25,13 @@ Exactly one call: `level_view.gd` → `LevelView._add_effects` resolves
   `grass_particle_square` (the off-road debris colour and shape).
 - `dust_puffs.gd` → `DustPuffs.apply_region_look` reads `dust_color` (the gravel dust colour).
 
-`home` authors none of those three keys, so both fall back to their `GameConfig` defaults.
+`home` authors none of those three keys, so both fall back to their `config::Config` defaults.
 After boot, `LevelView._timed_physics_process` calls `DustPuffs.apply_region_look` every
 physics tick with a synthetic `{"dust_color": ...}` look (`LevelView.snow_dust`, lightened by
 the snow under the car), not a region's.
 
 Snow handling does not read a region either: `LevelView.set_snow` reads the `snow_*`
-`GameConfig` fields directly and blends them by `LevelStreamer.snow_at`.
+`config::Config` fields directly and blends them by `LevelStreamer.snow_at`.
 
 Hafren's sky, fog and ground come from the level scene and the bake, its trees from
 `LevelTrees` (species set per level in the editor, see [level-editor.md](level-editor.md)),

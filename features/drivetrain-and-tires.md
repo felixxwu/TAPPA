@@ -101,7 +101,7 @@ effect" at every call site.
   same query's μ multiplier.
 - **Sideways force cap (Rust only):** `drivetrain.rs` `tire_force` limits each tyre's sideways push to half of what would stop its slide in one tick. The car's velocity only changes once per tick, so a looser cap (it used to be per substep, 8x too much) made grippy parked cars overshoot and shake, which the chase camera's roll showed as a flicker. Test: `car_behaviour.rs` `a_grippy_car_dropped_on_the_ground_comes_to_rest`.
 - **Low-speed grip boost** (`Drivetrain.low_speed_grip_boost`, applied to μ in `_tire_force` for every
-  car): `GameConfig.low_speed_grip_boost_max` at a standstill, falling linearly to 1.0 at
+  car): `game.toml` `low_speed_grip_boost_max` at a standstill, falling linearly to 1.0 at
   `low_speed_grip_boost_kmh`, none above it. In Rust the extra also scales linearly with engine revs: none at or below `low_speed_grip_boost_rev_start` (fraction of redline, `config/game.toml`), all of it at the redline (`Engine::redline_omega`).
 - Peak grip scaled by `wheel_friction_slip_front` / `_rear` (μ), then by a
   **per-wheel surface multiplier** (`surface_grip`), then by a **per-wheel
@@ -169,7 +169,7 @@ ships one global grip multiplier rather than per-surface wet curves (see
 [weather.md](weather.md) for the design rationale and the per-surface
 alternative it defers).
 
-**Global grip.** `GameConfig.global_grip_mult` (0.8 in `game_config.gd`) rides in the same
+**Global grip.** `game.toml` `global_grip_mult` (0.8 in `game_config.gd`) rides in the same
 memoised product (`_weather_mu` = weather multiplier × global grip, re-resolved when either
 changes), so it scales every tyre's μ for every car, on every surface and in every weather,
 by the same factor — the one knob for "the cars are too grippy". Tested by
@@ -177,7 +177,7 @@ by the same factor — the one knob for "the cars are too grippy". Tested by
 
 ## Surface-specialised compounds (the snow-tyre rule)
 
-**In free roam these are the Shop's tires:** `LootRules.TIRES` authors `tire_grip_mult`, `tire_snow_grip_mult` and `tire_tarmac_grip_mult` from `GameConfig`'s `shop_tire_*` fields (see [loot.md](loot.md)). Snow Tires and Race Tires below are the roguelike-era parts this rule was written for; neither is sold now.
+**In free roam these are the Shop's tires:** `LootRules.TIRES` authors `tire_grip_mult`, `tire_snow_grip_mult` and `tire_tarmac_grip_mult` from `config::Config`'s `shop_tire_*` fields (see [loot.md](loot.md)). Snow Tires and Race Tires below are the roguelike-era parts this rule was written for; neither is sold now.
 
 A tyre compound used to be a single number: one multiplier on μ, the same everywhere. That
 made **Snow Tires** a strictly weaker rung of the same ladder Race Tires topped — the
@@ -198,7 +198,7 @@ trade. Race tyres author only the flat term, so nothing about them changes.
 **`GameConfig.TIRE_SURFACE_AXES` is the registry of which surface axes exist**, and
 **`GameConfig.tire_surface_mult_for(source, tarmac_weight, snowy)` is the one place that
 knows the rule**. The resolver is `static` and takes its `source` as an argument precisely
-so the two callers can supply it differently — the physics passes the live `GameConfig`,
+so the two callers can supply it differently — the physics passes the live `config::Config`,
 the lap-time model passes a rival's `car_meta` Dictionary, and both resolve identically.
 Neither caller names an axis. The rule:
 
@@ -239,7 +239,7 @@ carried in the context precisely so the headline example is true.
 the region seated a deep-snow block ([snow-region.md](snow-region.md)). No new flag to
 keep in sync.
 
-**Lifecycle.** The axis fields are live `GameConfig` fields defaulting to `1.0`, the
+**Lifecycle.** The axis fields are live `config::Config` fields defaulting to `1.0`, the
 identity on every surface. A car spec has no source for them (a car brings one compound
 coefficient, not a per-surface curve), so `car.gd::_apply_physics_spec`
 **re-seeds every registered axis to 1.0 at pipeline step 1**, right next to the axle μ seeds — without that
@@ -384,10 +384,10 @@ after changing a car's drag, mass or engine (engines no car ships with are scale
 
 **Aero drag** is derived, not authored: `car.gd` `_apply_physics_spec` sets
 `drag_coefficient = GameConfig.half_air_density × spec.cd × spec.frontal_area` (real air drag), where
-`cd` is the real car's drag coefficient (`GameConfig.default_cd` if omitted) and `frontal_area` (m²) is its model's
+`cd` is the real car's drag coefficient (`game.toml` `default_cd` if omitted) and `frontal_area` (m²) is its model's
 head-on silhouette, measured by `tools/measure_frontal_area.gd` (re-run it when a model changes or a car is added).
 `_apply_aero` then applies `drag_coefficient × v²` against the velocity, plus tyre rolling resistance
-(`GameConfig.rolling_resistance` × weight, scaled by the wheels on the ground, faded in over the first 1 m/s).
+(`game.toml` `rolling_resistance` × weight, scaled by the wheels on the ground, faded in over the first 1 m/s).
 
 ## Tests
 
@@ -421,4 +421,4 @@ wheel name, the weather-μ memo and `engine.snapshot()`; part of `car.gd` → `s
 
 ## Camber (Rust)
 
-`WheelIn.lean` is how far the tyre leans off the ground, in radians, positive towards the car's right: its camber on the car (`wheel_frame`) plus how far the ground tilts under the car (`geometry::ground_camber`, bounded to `MAX_LEAN` so a car on its roof or side is not read as a huge camber). `tire_force` reads it only when `tire_camber_grip_loss` or `tire_camber_thrust` is non-zero (both 0 in `config/game.toml`, so camber changes nothing about handling until they are tuned): the grip multiplier is `max(0, 1 - grip_loss * lean^2)`, and the thrust adds `thrust * lean` to the normalised lateral slip, towards the lean (it is also allowed past the "stop the slide in one tick" cap, which would otherwise zero it with no sideslip). `slip_angle` (which feeds `update_steering`'s null angle) does not include thrust. Tests: `crates/parity/tests/car_behaviour.rs` (`camber_off_the_ground_costs_grip_only_when_the_tyre_is_set_to_lose_it`) and `crates/engine_sim/src/geometry.rs`.
+`WheelIn.lean` is how far the tyre leans off the ground, in radians, positive towards the car's right: its camber on the car (`wheel_frame`) plus how far the ground tilts under the car (`geometry::ground_camber`, bounded to `MAX_LEAN` so a car on its roof or side is not read as a huge camber). `tire_force` reads it only when `tire_camber_grip_loss` or `tire_camber_thrust` is non-zero (both 0 in `config/game.toml`, so camber changes nothing about handling until they are tuned): the grip multiplier is `max(0, 1 - grip_loss * lean^2)`, and the thrust adds `thrust * lean` to the normalised lateral slip, towards the lean (it is also allowed past the "stop the slide in one tick" cap, which would otherwise zero it with no sideslip). `slip_angle` (which feeds `update_steering`'s null angle) does not include thrust. Tests: `crates/physics/tests/car_behaviour.rs` (`camber_off_the_ground_costs_grip_only_when_the_tyre_is_set_to_lose_it`) and `crates/engine_sim/src/geometry.rs`.

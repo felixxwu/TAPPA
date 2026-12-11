@@ -1,16 +1,13 @@
 # Dust puffs (opaque blocky dust clouds)
 
-`DustPuffs` (`scripts/dust_puffs.gd`, `class_name DustPuffs extends CpuParticlePool`)
+`Dust` (`crates/render/src/emitters.rs`, drawn by `crates/render/src/effects.rs`)
 leaves a trail of **opaque, flat-shaded low-poly clouds** behind all four wheels while
 the car drives on a road: gravel-coloured on gravel, near-white on tarmac. It **replaced** the gravel clods that
 [`WheelParticles`](wheel-dust.md) used to throw on wheelspin; that pool now throws
-only off-road debris (grass blades, snow clods). Created + wired by
-`level_view.gd` (`_add_effects`), which re-seats its colour toward white over the snow
-(`snow_dust`).
+only off-road debris (grass blades, snow clods).
 
-**Tests:** `tests/headless/test_dust_puffs.gd`. **Look check:** `tools/dust_capture.tscn`
-(boots the Hafren level, holds the throttle from the spawn, writes a chase and a side
-screenshot to `tools/dust_capture_<n>.png`; run line in the script header).
+**Tests:** `crates/render/src/effects.rs` (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`,
+`wet_roads_raise_no_dust`). **Look check:** `viewer --game-shot=<tick>` on a gravel stretch of the replay (CLAUDE.md, "Looking at the game").
 
 ## Why opaque meshes
 
@@ -110,7 +107,7 @@ real path and the shader compiles behind the loading cover.
 
 ## Colour
 
-Gravel dust is the gravel's own colour. `GameConfig.dust_puff_color` is the average
+Gravel dust is the gravel's own colour. `game.toml` `dust_puff_color` is the average
 of the island's old gravel texture (since deleted); a region with its own `gravel_texture` authors the matching
 average as its `dust_color` look key (in `RegionLibrary.LOOK_KEYS`), read by
 `apply_region_look(look)`: Greece (`gravel-greece.jpg`) and the Alps
@@ -119,16 +116,16 @@ PIL: `Image.open(f).convert("RGB").resize((1,1), Image.BOX)`). The averages are
 authored rather than read off the texture at runtime because the imported textures
 are VRAM-compressed, and decompressing them is not reliable on every platform.
 
-Tarmac dust is `GameConfig.dust_puff_tarmac_color`, near-white, for every region.
+Tarmac dust is `game.toml` `dust_puff_tarmac_color`, near-white, for every region.
 
 Snow: while `deep_snow_drag` is live, a wheel on the road edge (road weight below 1, where
-the deep-snow drag is bogging it — `car.gd` → `_apply_deep_snow_drag`) puffs
-`GameConfig.dust_puff_snow_color` (white) instead of the gravel colour
+the deep-snow drag is bogging it — `crates/physics/src/car.rs` `apply_deep_snow_drag`) puffs
+`game.toml` `dust_puff_snow_color` (white) instead of the gravel colour
 (`color_for_surface`).
 
 ## Configuration
 
-`GameConfig` "Dust Puffs" group: `dust_puffs_enabled`, `dust_puff_color`,
+`config::Config` "Dust Puffs" group: `dust_puffs_enabled`, `dust_puff_color`,
 `dust_puff_tarmac_color`, `dust_puff_snow_color`, `dust_puff_tarmac_min_grip`,
 `dust_puff_color_jitter`, `dust_puff_max`, `dust_puff_size_m`, `dust_puff_growth`,
 `dust_puff_lifetime_s`, `dust_puff_spacing_m`, `dust_puff_min_speed_mps`,

@@ -5,7 +5,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/engine_sim/src/drivetrain.rs`
 
 - `(module)`: Port of `scripts/drivetrain.gd`: wheel spin states, ABS and the combined-slip tyre forces, with no physics world behind it. A `Chassis` and per-wheel `WheelIn`s go in (what Godot's body and wheel raycasts reported); the forces to apply come out.
-- `DrivetrainConfig`: The slice of `GameConfig` the drivetrain reads. `weather`, `deep_snow_depth_m` and `global_grip_mult` are live values that change mid-drive.
+- `DrivetrainConfig`: The slice of `config::Config` the drivetrain reads. `weather`, `deep_snow_depth_m` and `global_grip_mult` are live values that change mid-drive.
 - `brake_grip_mult`: Tyre grip along the wheel while the brake pedal is down, against its grip otherwise.
 - `camber`: What camber does to the tyre (all 0 = camber is ignored).
 - `weather_grip`: `WeatherLibrary.grip_mult` per condition id; an id missing here (or dry) is 1.0.
@@ -24,7 +24,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `rotated`: `Vector3.rotated` with Godot's `sinf`/`cosf` (the `libm` crate), not the platform's, which differ by an ulp on some angles.
 - `prime_contact_slip`: The chassis-derived half of a contact's slip state, resolved once per tick; `tire_force` needs it filled first.
 - `deep_snow_force`: The ploughing force one buried wheel adds to the chassis, from its contact's velocity and how much road is under it.
-- `engine_config_from_json`: An `EngineConfig` from a `GameConfig` dump; fields the dump lacks keep their defaults.
+- `engine_config_from_json`: An `EngineConfig` from a `config::Config` dump; fields the dump lacks keep their defaults.
 
 ## `crates/engine_sim/src/engine.rs`
 

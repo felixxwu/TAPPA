@@ -3,7 +3,7 @@
 **Source:** `tools/geo/` — Python scripts that turn a real patch of Wales into a level editor lab save and a
 ground-cover mask. Python deps are in `tools/geo/requirements.txt`. Downloaded data and outputs go to
 `tools/geo/data/<name>/`, which is git-ignored (the imagery licence doesn't allow redistributing it, and the LiDAR is
-~100 MB) and has a `.gdignore` so Godot doesn't import it. Re-run `fetch.py` to get it back.
+~100 MB). Re-run `fetch.py` to get it back.
 
 Run from `tools/geo/`, in order (`cover_mask.py` before `pack_level.js` so the cover is packed into the save):
 

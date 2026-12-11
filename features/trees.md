@@ -103,7 +103,7 @@ logic beyond what `WeatherLibrary` names.
 **Wind reads the SAME everywhere except in a storm.** `WindSway.strength()` reads the
 live condition's own `"foliage_wind"` entry in `WeatherLibrary` (see
 [weather.md](weather.md)) when it names one, else the shared base
-`GameConfig.foliage_wind_strength`. Only `storm` and `sandstorm` name a field
+`game.toml` `foliage_wind_strength`. Only `storm` and `sandstorm` name a field
 (`storm_foliage_wind_strength`, `sand_foliage_wind_strength`), authored well above the
 base — a stormy sky, not just a stormy road. This is pure authoring: no
 `weather == "storm"` branch exists anywhere in the sway path, the same discipline

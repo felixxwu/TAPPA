@@ -68,7 +68,7 @@ For a `.tapn`, `<file>` is its path under `build/neutral/` and each section's li
   `asset_check --font-scale <dir>` (run by `tools/neutral_check.sh`, report only) lists glyphs whose 36 px bitmap or advance isn't the 18 px one scaled 2x (`Font::scale_check`).
 - **Camera path** `camera_path.tapn` (kind `camera_path`, `scripts/neutral_camera.gd`, `crates/assets/src/camera.rs`): the
   Hafren replay's camera and car pose entering each physics tick. Header `hz, ticks, car, logical_size` (window 1920x1080
-  through `DisplayStretch.logical_size`), `horizontal_stretch`, `config` (the `GameConfig` fields the renderer reads:
+  through `DisplayStretch.logical_size`), `horizontal_stretch`, `config` (the `config::Config` fields the renderer reads:
   `virtual_resolution`, `horizontal_stretch`; add names to `NeutralCamera.CONFIG_FIELDS`). Sections `camera` (f32 x 15 per
   tick: 12-float transform as in scenes, then `fov, near, far`) and `car` (f32 x 12). Written by
   `benchmark/level_replay.gd --golden --full --camera-out=<file>`; `neutral_export -- --camera=<dir>` runs that in a child

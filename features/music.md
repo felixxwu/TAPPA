@@ -152,7 +152,7 @@ own **Engine** bus — also created here, by `_ensure_engine_bus`, and muted whi
 `loading_screen`-group node is present; see engine-audio.md → "Muted during the
 loading screen"). Volume is a **player setting** persisted in the save profile
 (`Save.set_setting("music_volume", …)`, linear [0,1], default `DEFAULT_VOLUME =
-0.6`) — the single source of truth (there is no `GameConfig` volume). `_ready`
+0.6`) — the single source of truth (there is no `config::Config` volume). `_ready`
 reads it via `Save.get_setting` (and again on `Save.replaced`, so a cloud download or wipe doesn't leave the old level); `Music.set_volume(position, persist := true)`
 clamps, applies the taper (below) + `linear_to_db` to the bus live, and persists. The Settings menu's
 **Audio** page (`SettingsMenu`, on the pause menu)
@@ -214,14 +214,14 @@ resumes wrong".
 clock; `_tick` is the testable seam):
 
 - **Detect:** if the wall-clock gap between processed frames exceeds
-  `GameConfig.music_stall_threshold_sec` (~0.5 s — far above a normal ~16 ms frame),
+  `game.toml` `music_stall_threshold_sec` (~0.5 s — far above a normal ~16 ms frame),
   a stall is inferred.
 - **Suspend (edge-triggered):** stop the polyphonic playback (killing the now-dead
   voices), clear `current_song`/`requested_song`, and early-return each frame so the
   scene auto-restart path stays disabled. The stop/clear runs only on the transition
   into suspend; later stall frames just reset the stable window.
 - **Resume (clean):** once frames have flowed normally for
-  `GameConfig.music_resume_stable_sec` (~0.4 s) AND no `LoadingScreen` is present
+  `game.toml` `music_resume_stable_sec` (~0.4 s) AND no `LoadingScreen` is present
   (it joins the `loading_screen` group), re-seed from the current clock and launch
   segment 0 of the scene's wanted song. The loading-group check is load-bearing —
   chunk-precompute frames can satisfy the stable window mid-generation, so the group

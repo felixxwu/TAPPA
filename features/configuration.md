@@ -1,4 +1,4 @@
-# Configuration (`GameConfig`)
+# Configuration (`config::Config`)
 
 All gameplay and look tuning lives in one script as plain `var` defaults — each
 literal IS the shipped value (there is no `.tres` and no inspector workflow). Fields
@@ -32,7 +32,7 @@ Config.get_bool("sfx_enabled", true)
 These used to be reimplemented locally in five places with two different (and two
 missing) null-handling strategies. The chosen semantics is `field in data` — "is this
 a genuinely declared `@export` property" — rather than `data.get(field) != null`,
-because every `GameConfig` field has a non-null default, so the two checks agree for
+because every `config::Config` field has a non-null default, so the two checks agree for
 every real field; `in` is preferred because it says what we mean directly, and a
 missing field (a typo'd name) `push_warning`s instead of silently resolving to the
 fallback, which is how that class of bug used to hide. See `scripts/config.gd` for
@@ -202,7 +202,7 @@ servo measures the grip limit instead of predicting it. See
 | `hud_hp_enabled` | true | Show the in-run HP gauge |
 | `hud_low_hp_warn_frac` | 0.25 | HP fraction below which the gauge flashes a warning |
 
-Per-car `max_hp` is CarLibrary metadata, not a `GameConfig` field. See
+Per-car `max_hp` is CarLibrary metadata, not a `config::Config` field. See
 [damage.md](damage.md).
 
 ### Recovery
@@ -226,7 +226,7 @@ The frame cap held for the duration of world generation only, via
 
 ## Engine data
 
-`GameConfig` no longer owns an engine preset system — it has no
+`config::Config` no longer owns an engine preset system — it has no
 `ENGINE_PRESETS` array and no `engine_type` export. The `engine_*` fields
 (`engine_cylinders`, `engine_firing_angles`, `redline_rpm`, `peak_torque`,
 `peak_torque_rpm`, `engine_inertia`, `engine_low_octave_mix`,
@@ -236,7 +236,7 @@ in `scripts/engine_library.gd` (`class_name EngineLibrary`), one entry per
 real powerplant keyed by a stable string `id`. Each `CarLibrary` car
 references exactly one engine by that id (`"engine": "<engine_id>"`), and
 `car.gd`'s `apply_car()` resolves it (`EngineLibrary.by_id`) and writes the
-whole profile onto the fielded `GameConfig` via `EngineLibrary.apply()` — the
+whole profile onto the fielded `config::Config` via `EngineLibrary.apply()` — the
 only writer of these fields. See
 [engine-and-transmission.md](engine-and-transmission.md) and
 [engine-audio.md](engine-audio.md).

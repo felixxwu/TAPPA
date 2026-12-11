@@ -64,7 +64,7 @@ four. `car.gd` recomputes it per spec in `_apply_physics_spec`.
 The resolution lives in **one place**, `GameConfig.exhaust_locals_for(spec)`, shared by
 `car.gd` and by `ExhaustFlames` (which falls back to it for a bare stub car):
 
-- **Authored** positions come from `GameConfig.exhaust_offsets`, a
+- **Authored** positions come from `game.toml` `exhaust_offsets`, a
   `{ car_id: [Vector3, ...] }` dictionary in `scripts/game_config.gd`. Car-local metres,
   **+Z rearward** (forward is −Z), +Y up, +X right.
 
@@ -98,7 +98,7 @@ is the first thing to check.
 
 ### Where the offsets live
 
-In `GameConfig.exhaust_offsets`. By precedent they could move to `CarLibrary.CARS` next to
+In `game.toml` `exhaust_offsets`. By precedent they could move to `CarLibrary.CARS` next to
 `bonnet_cam_offset` — also a per-car local-space visual nudge.
 
 ## Frames

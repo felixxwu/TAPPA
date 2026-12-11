@@ -41,7 +41,7 @@ coexist on a stage.
 ### Seating it
 
 `LevelView.set_snow` blends grip and deep-snow drag every physics tick between an untouched
-`GameConfig` baseline and the `snow_*_grip` / `level_snow_drag` values, by how much snow is under
+`config::Config` baseline and the `snow_*_grip` / `level_snow_drag` values, by how much snow is under
 the car, so leaving the snow always lands back on baseline grip.
 
 ### The tyre compound is the other snow lever

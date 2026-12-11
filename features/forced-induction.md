@@ -158,7 +158,7 @@ the dump valve. It's a pure edge-trigger flag read once by the audio bridge
 ## The induction effect rows (`UpgradeLibrary`, `scripts/upgrade_library.gd`)
 
 (The exact numbers a part stamps are authored balance placeholders in `BoostLibrary` /
-`GameConfig`'s `run_boost_*` fields — do not pin them in tests.)
+`config::Config`'s `run_boost_*` fields — do not pin them in tests.)
 
 `UpgradeLibrary.apply()` handles **both** induction effect keys through ONE
 `"install_induction"` op, with everything that differs between them living in the
@@ -191,7 +191,7 @@ physics.** `BoostLibrary.CATALOGUE`'s `"turbo"`/`"supercharger"` entries author
 `engine_turbo_whistle_gain` / `engine_turbo_bov_gain` / `engine_turbo_antilag_bang_gain`
 (turbo) and `engine_supercharger_whine_gain` (supercharger) inside their
 `install_turbo`/`install_supercharger` sub-dicts, sourced from fixed (never
-level-scaled — absent from `scaled_subfields`) `GameConfig` fields
+level-scaled — absent from `scaled_subfields`) `config::Config` fields
 `run_boost_turbo_whistle_gain` / `run_boost_turbo_bov_gain` /
 `run_boost_turbo_antilag_bang_gain` / `run_boost_supercharger_whine_gain`. Without
 these, fitting the part switched on real physics (`turbo_enabled` +

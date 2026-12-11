@@ -32,7 +32,7 @@ HUD buttons mirror the gearbox/drive-mode toggles.
 All actions use a 0.2 deadzone.
 
 There is **no gearbox toggle input** any more, and **no manual transmission option**.
-The transmission is always automatic — `GameConfig.auto_gearbox` is on, and there is no
+The transmission is always automatic — `game.toml` `auto_gearbox` is on, and there is no
 Settings → Gearbox page to change it. The old `toggle_gearbox` (T)
 action was retired earlier (T was unreachable on a phone, and no mobile control scheme
 has shift buttons); its controller button was reassigned to `nitrous`. The manual-shift

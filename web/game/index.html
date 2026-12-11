@@ -73,7 +73,7 @@ self.Worker = class extends RealWorker {
   constructor(...a) { super(...a); this.addEventListener('error', (e) => console.log('worker error: ' + e.message + ' ' + e.filename + ':' + e.lineno)); this.addEventListener('message', (e) => { if (e.data?.type === 'wbr_stage') console.log('worker stage: ' + e.data.s); }); this.addEventListener('messageerror', () => console.log('worker messageerror')); }
 };
 
-// Portrait gate (port of Godot's WebFullscreen): while the page is taller than wide, cover it with a
+// Portrait gate: while the page is taller than wide, cover it with a
 // tap-to-play prompt whose tap goes fullscreen and locks landscape. Play path only.
 function portraitGate(view) {
   const gate = document.createElement('div');

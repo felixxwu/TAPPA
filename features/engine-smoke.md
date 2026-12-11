@@ -45,7 +45,7 @@ overlay instead of hitching on the first misfire — see
   rear / +Z) mapped onto the wheelbase exactly like the centre of mass
   (`car.gd:_set_center_of_mass`): `z = wheelbase × (0.5 − engine_pos)`. So a rear-engine
   911 (`engine_pos ~0.1`) puffs from the tail, a front-engine car from the nose. The
-  lateral/height come from the global `GameConfig.engine_smoke_offset` (its X/Y); its Z
+  lateral/height come from the global `game.toml` `engine_smoke_offset` (its X/Y); its Z
   is only the baseline fallback for a car that doesn't expose `engine_smoke_local`.
   `car.gd` recomputes `engine_smoke_local` per spec in `_apply_physics_spec`. The emit
   point is transformed by the car's `global_transform`, so smoke rises from the engine
@@ -65,7 +65,7 @@ Created + wired by `level_view.gd` (`_add_effects`). `setup(car)` syncs the
 last-seen misfire count to the engine's counter so a fresh engine doesn't puff a spurious
 backlog.
 
-## Config knobs (`GameConfig`, *Engine Smoke* group)
+## Config knobs (`config::Config`, *Engine Smoke* group)
 
 `engine_smoke_enabled`, `engine_smoke_max`, `engine_smoke_per_cut`,
 `engine_smoke_max_puffs_per_tick`, `engine_smoke_color`, `engine_smoke_size_m`,

@@ -100,7 +100,7 @@ arrays)` just before the `ArrayMesh` is made. `tools/neutral_geometry.gd` (`Neut
 `_run_queue` hands a job's HEIGHTS and ARRAYS stages to `WorkerThreadPool` (`_dispatch_build` →
 `_build_job`, which runs the budget-free `_compute_heights` / `_compute_arrays` / `_finish_arrays`
 the budgeted `_heights` / `_arrays` also use) when `_threads_ok()`: the platform has `threads` and
-`GameConfig.threaded_chunk_build` is on. At most `chunk_build_tasks_web` / `chunk_build_tasks_desktop`
+`game.toml` `threaded_chunk_build` is on. At most `chunk_build_tasks_web` / `chunk_build_tasks_desktop`
 jobs are in flight (`_inflight`; all cores during a prefill); `_poll_builds` collects each finished one
 exactly once (`_collect_build`) into UPLOAD, or drops it if `cancelled`. Everything the worker reads is
 captured on the `ChunkJob` at dispatch (`ao_bush`, `bank_m`, `stitch`), and `setup` warms the lazy road

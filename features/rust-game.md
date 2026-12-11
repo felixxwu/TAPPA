@@ -6,7 +6,7 @@ and `platform` / `render` / `app`. Plan and work packages: `todo/2026-11-29-phas
 
 Each work package adds one `## <area>` section below (with Edit, never a full rewrite).
 
-- `config`, `config_derive`: tunables (`GameConfig`), catalogues, car setup. Headless.
+- `config`, `config_derive`: tunables (`config::Config`), catalogues, car setup. Headless.
 - `ui`: pages, widgets, focus, menu navigation. Headless.
 - `game`: tick, events, profile, actions. Headless. `lib.rs` is owned by WP6.
 - CI: none runs these tests; run `cargo test --release -p game -p ui -p config` locally

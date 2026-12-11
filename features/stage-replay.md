@@ -11,8 +11,6 @@ replaces the player's input with full brake and handbrake (`run_finishing`; just
 pedal can't select reverse), and the page shows only the margin over the ghost (`finish_line(target_s - elapsed_s)`,
 gold, centred at the top) and Continue. The run-off isn't recorded and does no damage (`node_car` puts the damage back after the tick). Continue starts the replay: the stage just driven plays back on a loop under a director camera, with no HUD and only a
 **Continue** button at the bottom. Continue puts the car back as it finished and opens the results (`Screen::Cleared`).
-A port of the Godot event replay (git history: `scripts/replay_camera.gd`, `features/event-replay.md` before
-`38488535`).
 
 ## Recording
 
@@ -41,7 +39,7 @@ caches), so this keeps the drive and replay in step: the test drive matches to a
 
 ## Director camera (`Director`)
 
-The same five shots as the Godot `ReplayCamera`, in turn: **Orbit** (9 m, circling at 0.4 rad/s), **Flyby** (fixed
+Five shots, in turn: **Orbit** (9 m, circling at 0.4 rad/s), **Flyby** (fixed
 offset 6, 2, 6), **Wheel** (low at the front wheel, `half_width + replay_wheel_cam_clearance_m` out, looking 14 m down
 the road), **HighWide** (0, 14, 16 helicopter), **Roadside** (planted 35 m up the smoothed travel line, 1.6 m above
 the ground or the road if that is higher, held still until the car is 40 m past, three plants then back to the

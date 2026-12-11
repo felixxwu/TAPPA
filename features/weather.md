@@ -28,13 +28,13 @@ unless it is in that test's `EXEMPT` list (with a reason) or `KNOWN_GAPS`.
 `Registry.Seam` as `CarLibrary` (`all()` / `override_for_test(...)` / `reset()`). **Every
 consumer reads this table; none tests `== WEATHER_x`.**
 
-An entry holds the condition's **shape**: which `GameConfig` fields it reads and which
+An entry holds the condition's **shape**: which `config::Config` fields it reads and which
 features it has, never the numbers (those stay in `scripts/game_config.gd`). Every key but
 `id` is optional, and an omitted key means "this condition does not have that feature":
 
 | key | meaning | read by |
 | --- | --- | --- |
-| `id` | stable id; `WeatherLibrary.WEATHER_*`, `GameConfig.weather`, the ids in `level_weather_pool` | everything |
+| `id` | stable id; `WeatherLibrary.WEATHER_*`, `game.toml` `weather`, the ids in `level_weather_pool` | everything |
 | `grip_mult` | field holding the global tyre μ multiplier. Omitted ⇒ exactly 1.0 | `WeatherLibrary.grip_mult` ← `Drivetrain.surface_tire_params` |
 | `particles` | `WeatherField` kind (`"rain"` / `"sand"` / `"snow"`). Omitted ⇒ no particle field | `LevelView.apply_weather`, `LevelView._warm_up` |
 | `particle_count` | field for the particle count | `LevelView.apply_weather` |
@@ -62,7 +62,7 @@ API beyond the seam:
 - `grip_mult(cfg, id)`, `headlight_amount(cfg, id)`: the named field's value, 1.0 / 0.0 when
   the entry names none.
 - `is_wet(id)` / `wet_ids()`: see below.
-- `config_fields(entry)`: every `GameConfig` field the entry names (used by tests).
+- `config_fields(entry)`: every `config::Config` field the entry names (used by tests).
 
 ### Wetness: never compare against `"rain"`
 
@@ -80,7 +80,7 @@ Live readers: `DustPuffs._emit_from_wheels` (no dust or tyre smoke on a wet road
 1. Add its tuning fields to `scripts/game_config.gd`.
 2. Add one entry to `WeatherLibrary.CONDITIONS` naming them.
 3. Add its `WETNESS` row (the guard test fails without it).
-4. Add `id:weight` to `GameConfig.level_weather_pool` if the level should draw it.
+4. Add `id:weight` to `game.toml` `level_weather_pool` if the level should draw it.
 
 No consumer changes unless the condition needs a new kind of feature; then add a key, the one
 consumer that reads it, and list it in `config_fields`.
@@ -96,7 +96,7 @@ beside the view and starts it.
   before. The clock, seed and Dev override are static vars, so they survive the level's
   reloads (buying parts, changing cars). The default pool has no `sandstorm`; it is only
   shown if the pool is edited. The clock and the switch to a new condition run on the
-  physics tick (`_physics_process`), since `GameConfig.weather` changes grip and wind; only
+  physics tick (`_physics_process`), since `game.toml` `weather` changes grip and wind; only
   the fade (`_step`) runs per frame in `_process`.
 - **Snow is its own weather (Rust).** There is no snow biome or height threshold any more: the map is
   either fully snowy or not. `weather::SNOW`; `show_weather` calls `set_world_snow(id == SNOW)`, which sets
@@ -105,7 +105,7 @@ beside the view and starts it.
   `tree_layer_of[snow]`), and the minimap / level map repaint. Runs put snow on stages 7–8
   (drawn per run from the `run_stage_weather` pool by `run::draw_weather`), set in `run_place_stage` behind the roadmap screen; free roam's pool has no snow.
 - **Showing a condition** (`LevelWeather._show`) calls `LevelView.apply_weather`, which seats
-  `GameConfig.weather`, pushes `WindSway`, and rebuilds the camera's particle field from the
+  `game.toml` `weather`, pushes `WindSway`, and rebuilds the camera's particle field from the
   entry's `particles` / `particle_count` / `wind_dir` / `particle_speed`
   (`WeatherField.spawn`, `scripts/rain_field.gd`). `LevelView.set_weather_ratio` scales the
   particle amount (graphics setting).
@@ -124,9 +124,9 @@ beside the view and starts it.
   purpose (EXEMPT in `test_lighting_coverage`): the route arrow, car shadow, tree id pass,
   lamp flares. `LevelWeather.reset()` (from `LevelView._exit_tree`) puts it back to 1.
 - **`GameConfig.weather_lit` is not the level's darkening path.** It scales by
-  `GameConfig.weather_sun_mult`, which nothing on the level sets, so it stays a no-op (still
+  `game.toml` `weather_sun_mult`, which nothing on the level sets, so it stays a no-op (still
   called by `apply_car_light`, `WheelParticles` and `EngineSmoke`).
-- **The driver reacts late.** Headlights follow `GameConfig.lights_weather` when it is set;
+- **The driver reacts late.** Headlights follow `game.toml` `lights_weather` when it is set;
   `LevelWeather._switch_lights` moves it to the new condition `LIGHTS_AT` of the way through a
   fade. `LevelView._timed_process` pushes the cone each frame while `HeadlightCone.has_headlights`.
 - **Dev button.** Settings → Dev → Weather cycles `LevelWeather.forced_weather` through Auto
@@ -134,7 +134,7 @@ beside the view and starts it.
 - `LevelView._warm_up` spawns one field of every particle kind in the table once, so their
   shaders compile behind the loading screen.
 - `LevelView._exit_tree` resets the cone, `LevelWeather`, `WindSway` and sets
-  `GameConfig.weather` back to dry.
+  `game.toml` `weather` back to dry.
 
 ## Grip
 

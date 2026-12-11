@@ -42,7 +42,7 @@ whenever the brake isn't (in the simple scheme, "braking" is both halves at once
 The chosen scheme is stored in the **save profile** under
 `MobileControls.SETTING_KEY` (`"mobile_control_scheme"`) via `Save.set_setting`, and
 read in `_ready` (`_scheme_from_save`, clamped to a valid id). It's a per-player
-preference, **not** a `GameConfig` field. `set_scheme(id)` switches at runtime
+preference, **not** a `config::Config` field. `set_scheme(id)` switches at runtime
 (releasing anything held first) and rebuilds the overlay. Picking a scheme in the
 **in-run pause menu** calls this **live**: the `SettingsMenu.scheme_changed` signal is
 wired (by `pause_menu.gd` → `_on_scheme_changed`) to the scene's `MobileControls.set_scheme`, so the on-screen
@@ -59,7 +59,7 @@ title-screen Settings page has no live controls, so there it just saves.)
 - **Per-scheme layout.** `_compute_rects` lays the active scheme's hit regions out
   as fractions of the viewport (re-laid-out on `size_changed`): a right-hand pedal
   stack (BRAKE at the bottom, GAS above when present; the column is
-  `GameConfig.mobile_pedal_band_frac` of the screen height, split between the two),
+  `game.toml` `mobile_pedal_band_frac` of the screen height, split between the two),
   and on the left either the
   steering **slider**, two **steer buttons**, or full-height **left/right halves**
   (simple scheme). `_build` creates only the panels the scheme uses.
@@ -82,7 +82,7 @@ title-screen Settings page has no live controls, so there it just saves.)
   ([-1 .. +1], centre = straight). Lifting the finger clears the owner so steering
   **springs back to centre**. Strength is fed in via `Input.action_press(action,
   strength)`, so a half-thrown slider gives half steering.
-- **Steer buttons** (1/3) press `steer_left`/`steer_right` at full strength. The pair spans `GameConfig.mobile_steer_width_frac` of the screen width (capped at `mobile_steer_max_px`), split evenly, bled to the left edge; widened from 36% to half the screen on 2026-11-24 (Felix's ask).
+- **Steer buttons** (1/3) press `steer_left`/`steer_right` at full strength. The pair spans `game.toml` `mobile_steer_width_frac` of the screen width (capped at `mobile_steer_max_px`), split evenly, bled to the left edge; widened from 36% to half the screen on 2026-11-24 (Felix's ask).
 - **Simple left/right** (4): one side steers that way; **both sides at once is the
   brake** (and suppresses steering); throttle is automatic otherwise.
 - **Tilt** (5): `tilt_steer(TiltInput.gravity(), tilt_sensitivity, tilt_deadzone)`
@@ -185,7 +185,7 @@ Reading a phone's tilt fails silently in two different ways, and the TILT scheme
   fixable from in here, which is why the debug readout distinguishes "no feed" from
   "level".
 
-**If a device steers the wrong way**, flip `tilt_invert` (`GameConfig`) — one flag,
+**If a device steers the wrong way**, flip `tilt_invert` (`config::Config`) — one flag,
 applied in `_poll_tilt`. Which sign a platform reports its roll with is settled by the
 platform (the Screen Orientation API and legacy iOS disagree; Godot's own sensor axes
 are undocumented on the negation), so this is deliberately a config escape hatch

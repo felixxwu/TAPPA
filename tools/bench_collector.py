@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static file server for the web build + a POST sink for benchmark reports.
 
-Used by start_web.sh so the LAN profiling loop is zero-config: the game is served
+Used by web_start.sh so the LAN profiling loop is zero-config: the game is served
 from here, and a replay benchmark run (?replay=1) POSTs its results JSON back to the SAME origin at
 `/bench` (features/benchmark.md -> "Feedback loop"). Each report is written to
 the results directory as `<utc-timestamp>-<label>.json` and its headline printed
@@ -10,9 +10,9 @@ to the terminal, so Claude can read build/bench-results/*.json and iterate.
     python3 tools/bench_collector.py <web_dir> <port> <results_dir> [cert.pem]
 
 If a cert file (containing both the certificate and its private key) is given,
-the server runs over HTTPS. Godot 4.6 web exports refuse to boot outside a
+the server runs over HTTPS. WebGPU and threaded WebAssembly need a
 "secure context", which a plain-HTTP LAN IP is not — so serving the build to a
-phone over the LAN requires HTTPS (see start_web.sh).
+phone over the LAN requires HTTPS (see web_start.sh).
 """
 import html
 import re
@@ -122,7 +122,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if path == "/build-id":
-            # start_web.sh rewrites this only once a rebuild is fully exported and patched; the page uses it to retitle its tab.
+            # web_start.sh rewrites this only once a rebuild is fully exported and patched; the page uses it to retitle its tab.
             stamp = RESULTS_DIR.parent / "web-build-id"
             if not stamp.exists():
                 self.send_error(404)

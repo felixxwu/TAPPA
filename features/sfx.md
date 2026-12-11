@@ -63,7 +63,7 @@ This project ships **no audio samples**. The engine note is synthesized
 (`EngineAudioSynth`) and the only files on disk are the music beds. So the SFX layer
 starts procedural: a short decaying sine is the cue vocabulary until authored clips
 exist. When clips land, add a `play_sfx(id)` to this same node and bus (the clip map
-belongs in `GameConfig`) rather than starting a second facility — `todo/audio.md` has
+belongs in `config::Config`) rather than starting a second facility — `todo/audio.md` has
 the planned id set.
 
 ## What the seam owns (and why you must not re-do it)

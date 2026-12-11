@@ -4,7 +4,7 @@
 #   tools/deploy_pages.sh             # stage build/pages, upload the big files to R2, deploy
 #   tools/deploy_pages.sh --dry-run   # stage only, and print the upload/deploy commands
 #
-# Needs build/viewer (tools/build_viewer_web.sh) and build/neutral (tools/neutral_check.sh),
+# Needs build/viewer (tools/build_viewer_web.sh) and build/neutral (the importer, features/asset-importer.md),
 # plus CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (or a `wrangler login`).
 # The page is the site root; its files and data go under /b/<build-id>/, so a new build never reuses a cached URL.
 # Pages rejects files over 25 MiB, so those go to the R2 bucket instead, gzipped;

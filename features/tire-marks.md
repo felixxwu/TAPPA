@@ -124,7 +124,7 @@ along a unit XZ direction. Two rules, both in `tire_marks.gd`:
   own travel since its last point, then the car's `linear_velocity`, then (only if the car is
   somehow at rest, which the speed gate already excludes) the old heading-derived normal
   `_across_normal`.
-- **The width is the TYRE's width** (`_tire_width_of`): `GameConfig.wheel_width_front` /
+- **The width is the TYRE's width** (`_tire_width_of`): `game.toml` `wheel_width_front` /
   `wheel_width_rear`, which `car.gd` writes from the fielded car's `CarLibrary` spec — the same
   numbers that size the tyre cylinders and feed load sensitivity. Steering wheels count as the
   front axle, exactly as `car.gd::_relocate_wheels` decides it, so a staggered car leaves wider
@@ -197,7 +197,7 @@ the fade is enabled.
 
 ## Configuration
 
-All in `GameConfig` (the "Tire Marks" group): `tire_marks_enabled`,
+All in `config::Config` (the "Tire Marks" group): `tire_marks_enabled`,
 `tire_mark_color`, `tire_mark_tarmac_color`, `tire_mark_width_m` (fallback only — the
 width normally comes from the tyre, see *Width and direction*),
 `tire_mark_min_speed_mps`, `tire_mark_segment_step_m`, `tire_mark_max_segments`,

@@ -18,7 +18,7 @@ What it owns:
 | --- | --- |
 | `EFFECTS` | The descriptor table saying what each effect key DOES |
 | `_reseed_globals` | Restores every `reseed` row's fields from the authored baseline, first thing |
-| `_cfg_set` | The one loud writer onto a live `GameConfig` |
+| `_cfg_set` | The one loud writer onto a live `config::Config` |
 | `apply` | Walks the active effects and writes them (pipeline step 2) |
 | `stock_drive_mode` / `resolve_drive_override` | The drive-mode resolver, which never depended on the catalogue |
 
@@ -69,7 +69,7 @@ something nobody declares applies silently and does nothing — the effect reads
 no gameplay test fails. Two guards catch it instead:
 
 - `test_upgrade_library.gd::test_every_effect_target_names_a_real_config_property` — every
-  `cfg_fields` / `enable` / `clears` name is a real `GameConfig` property.
+  `cfg_fields` / `enable` / `clears` name is a real `config::Config` property.
 - `apply` itself `push_error`s on an effect key with **no `EFFECTS` row** — the other half
   of the same failure, and the one `_cfg_set` cannot catch because the value never reaches
   it. Found by the small-model-readiness loop (round 041), where a wet-weather tyre shipped
@@ -136,9 +136,9 @@ prerequisite gates, the `Save` buy/install paths, the upgrades grid and reveal, 
 ## Tests
 
 `tests/headless/test_upgrade_library.gd` covers the table's contract (every target name is
-a real `GameConfig` property; every fixture-authored effect key has a row), each `op` arm
+a real `config::Config` property; every fixture-authored effect key has a row), each `op` arm
 against a synthetic effect set, and the drive-mode resolver.
 
 Per CLAUDE.md, none of them pin a magnitude: the fixtures author their own effect values
-(`tests/headless/upgrade_fixtures.gd`), and the shipped `GameConfig` numbers the real
+(`tests/headless/upgrade_fixtures.gd`), and the shipped `config::Config` numbers the real
 parts read are tunables no test may assert.

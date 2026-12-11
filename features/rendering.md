@@ -15,7 +15,7 @@ flat colors, nearest-neighbor textures, color quantization + dithering, and fog.
   applies the stylistic horizontal stretch on top. Raised once from an earlier, lower
   value; the post-process dither grid (`virtual_resolution`, below) was deliberately NOT
   changed with it, since it is a look value rather than a render size.
-- Post-process dither grid: `GameConfig.virtual_resolution` (`cfg.virtual_resolution`) —
+- Post-process dither grid: `game.toml` `virtual_resolution` (`cfg.virtual_resolution`) —
   a **separate, deliberately decoupled** value from the logical viewport size above; it
   is the PS1 look's fragment grid, not a render resolution. Window size is upscaled from
   the logical size (`stretch/mode="viewport"`).
@@ -125,8 +125,8 @@ vertex, interpolated for free by the rasteriser. `light_amount`
 `car.gd` calls `cfg.apply_car_light()` on the chassis/cabin/wheel
 materials and, in `_apply_model_material()`, on the authored bodies (MX-5, Focus, Twingo).
 The values (`car_light_amount` + the shared `sun_direction`, `sun_color`,
-`sky_color`, `ground_color`) live in `GameConfig` under the **Lighting** group. `sun_color` and
-`sky_color` are pushed **scaled by the runtime `GameConfig.weather_sun_mult`**,
+`sky_color`, `ground_color`) live in `config::Config` under the **Lighting** group. `sun_color` and
+`sky_color` are pushed **scaled by the runtime `game.toml` `weather_sun_mult`**,
 so the car dims with the world on an overcast/dark condition instead of staying
 at full daylight. The scaling itself is `GameConfig.weather_lit` — the shared rule
 for every fake-lit material, see below.
@@ -219,7 +219,7 @@ resolve on mobile GPUs. Don't "fix" the gap that way. Instead the UI matches by
 [ui-design-system.md](ui-design-system.md) → "The palette is grade-baked". That
 tool's maths must stay in step with the shader's `fragment()`.
 
-Several world colours in `GameConfig` were authored against the *ungraded* image
+Several world colours in `config::Config` were authored against the *ungraded* image
 and read a little oddly under warm brown — the fog/horizon most of all. Note the
 fog is authored in `level_view.tscn`'s environment, and `LevelWeather` fades it
 toward each weather's own colours (`LevelWeather.target_look`).
@@ -272,13 +272,13 @@ look from config once in `_ready()`, then each frame maps the car's airspeed
 across `[speed_lines_start_kmh, speed_lines_full_kmh]` → `[0, 1]`, scales by
 `speed_lines_max_intensity`, and eases the `intensity` uniform toward that target
 (`speed_lines_response`) so the streaks fade in/out rather than pop. All tunables
-live in `GameConfig` under the **Speed Lines** group.
+live in `config::Config` under the **Speed Lines** group.
 
 **Currently disabled by default** (`speed_lines_enabled = false`); there is no menu row, so it stays off unless that default is flipped back.
 
 **Whether the effect draws at all is a player setting**, owned by
 `scripts/speed_lines_setting.gd` (`SpeedLinesSetting`) — the key (`"speed_lines"`),
-the fallback default (the authored `GameConfig.speed_lines_enabled`), `resolve()`,
+the fallback default (the authored `game.toml` `speed_lines_enabled`), `resolve()`,
 and an `apply(tree, on)` that persists the choice AND pushes it to every live
 overlay (they join `SpeedLinesSetting.GROUP` in `_ready`). This follows the
 per-setting apply-owner pattern; `scripts/fps_setting.gd` is the exemplar. `Config.data.speed_lines_enabled` is the **authored baseline only** — a
@@ -416,7 +416,7 @@ this shader, grep for the literal `Color(0.55, 0.52, 0.48)` to catch a repeat.
   Godot's panorama mapping (verified in-engine) — so `sun_direction`'s azimuth is
   always `+Z` (`x≈0, z>0`) and only its elevation tracks the sky's sun
   height. Dropping in a new sky: run the tool (it rolls the image and prints the
-  `sun_direction` to paste into `GameConfig`). The roll is a pure yaw, so the
+  `sun_direction` to paste into `config::Config`). The roll is a pure yaw, so the
   horizon stays level. (HQ uses its own `DirectionalLight3D`, independent of this.)
 - **Fog** is thin aerial haze, not an edge-hider: `fog_density` (0.012), `fog_sky_affect` (0.15, so the sky reads above
   the haze), `fog_light_color = background_color` — and `background_color`
@@ -478,7 +478,7 @@ faces each quad to its own world-space velocity, so a falling/wind-blown drop re
 as a streak rather than a dot.
 
 **Sandstorm** (`WeatherField.spawn_sandstorm`): dust blown in a single fixed WORLD
-direction (`GameConfig.sand_wind_dir_deg`, a compass heading — 0 = world +X, 90 =
+direction (`game.toml` `sand_wind_dir_deg`, a compass heading — 0 = world +X, 90 =
 world +Z — resolved once at spawn) at the speed the entry's `particle_speed` names
 (`sand_wind_speed`), using a squarer/softer
 quad (`_SAND_QUAD_SIZE`) than rain's thin drop. A fixed world direction only reads
@@ -653,7 +653,7 @@ nearly-black frame, plus the cone ALU on top.
 
 **Known gap — do not assume the fog "pays for itself".** Fog density is *only* an
 `Environment` write. Nothing in the cull reads it: the level's tiles stream by distance
-(`LevelStreamer`) and the trees cull at the shared `GameConfig.tree_render_distance_m`. So
+(`LevelStreamer`) and the trees cull at the shared `game.toml` `tree_render_distance_m`. So
 on a thick-fog weather the game still draws everything the fog then hides. Shortening the
 cull with the fog would be a visible pop-in trade-off that needs playtesting, so it was not
 done.
@@ -700,7 +700,7 @@ the loading cover instead of mid-drive.:
 ## Performance defaults (inherently low-end)
 
 The game ships one lean pipeline for every device (no quality tiers). Relevant
-shipped knobs in `GameConfig`:
+shipped knobs in `config::Config`:
 - **Frame cap** — the applied `Engine.max_fps`, resolved in `level_view.gd` → `_ready`
   (skipped under `--headless`, so it never throttles the test runner) from
   **`FpsSetting`** (`scripts/fps_setting.gd`): the player's **Settings → Display**
@@ -755,7 +755,7 @@ Non-foliage props go through `MeshUtil.apply_visibility_range(root, end_m, fade_
 which walks a subtree and sets the fields on every `GeometryInstance3D`
 (MeshInstance3D / MultiMeshInstance3D / Label3D); `end_m <= 0` leaves the subtree
 uncapped (flat test fixtures). The distance reaches spectators/signs via their
-`GameConfig` param dicts (`render_distance_m` / `render_fade_m`). Because it's one
+`config::Config` param dicts (`render_distance_m` / `render_fade_m`). Because it's one
 field, changing `tree_render_distance_m` scales every prop's cull together.
 
 Rendering **setup** (environment, mesh shader materials, post-process shader,

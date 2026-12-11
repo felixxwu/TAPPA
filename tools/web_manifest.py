@@ -2,7 +2,7 @@
 """Writes the web page's preload list: every file the game fetches at start, with its size, so the loading screen knows the total up front.
 
 Usage: web_manifest.py OUT.json VIEWER_DIR NEUTRAL_DIR LEVELS_DIR
-Paths in the list are relative to the page ("viewer_bg.wasm", "neutral/...", "levels/..."). Music, Godot-only leftovers and (for levels) everything but the bake, buildings and json are left out; the game fetches those itself when it needs them.
+Paths in the list are relative to the page ("viewer_bg.wasm", "neutral/...", "levels/..."). Music, import bookkeeping and (for levels) everything but the bake, buildings and json are left out; the game fetches those itself when it needs them.
 """
 import json, os, sys
 

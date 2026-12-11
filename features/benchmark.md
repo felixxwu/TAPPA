@@ -15,7 +15,7 @@ The in-game island benchmark (Settings → Benchmark, `BenchmarkRunner`, `AutoDr
 
 ## Level replay
 
-`benchmark/level_replay.gd` (`./run_level_replay.sh`) benchmarks the level view (`GameConfig.level_path`,
+`benchmark/level_replay.gd` (`./run_level_replay.sh`) benchmarks the level view (`game.toml` `level_path`,
 Hafren Forest; [level-editor.md](level-editor.md)) on a drive a person recorded. `--record [path] --car=<id>` opens the level
 for you to drive (with that car; see "Input recording and free replay") and, when you quit (pause → quit, or close the window), saves every physics tick's car pose,
 velocities and inputs (default `benchmark/runs/hafren.rec`: since 2026-11-27 a 42 s fast drive in The Beast from the Cwmbiga point, recorded with `--car=beast`; `--at=<teleport>` picks another start). A recording starts where a new player does — the `level_spawn_teleport` point (`LevelView.spawn_pose`; `Benchmark.active` is off while recording) — not the level view's saved spot; a replay starts wherever its first recorded pose is, and `level_spawn` is only the fallback. With no flag it replays that file: the inputs go

@@ -41,7 +41,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/terrain/src/planner.rs`
 
-- `PlanSettings`: `LevelStreamer.Settings` plus the two `GameConfig` values the planner reads (`near_lead_s` = `adaptive_near_lead_s`) and `full_detail`.
+- `PlanSettings`: `LevelStreamer.Settings` plus the two `config::Config` values the planner reads (`near_lead_s` = `adaptive_near_lead_s`) and `full_detail`.
 - `budget_us`: Microseconds of terrain work one frame may take: a share of the spare time, floored at a share of the frame.
 - `Change`: What the streamer must do to its stored meshes because the planner dropped them.
 - `HoleCut`: A coarse mesh to recut: the chunk's finest mesh (mid or far) with the near tiles in `mask` left out.

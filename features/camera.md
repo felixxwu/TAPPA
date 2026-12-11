@@ -253,7 +253,7 @@ per-frame script. Because it is a child of the car it is rigid to the car's
 heading — a classic hood-cam that turns with the car and looks straight forward
 (Godot cameras look down local `-Z`, which is the car's front).
 
-Position and field of view come from `GameConfig`:
+Position and field of view come from `config::Config`:
 
 - `bonnet_offset` (default `Vector3(0, 0.7, -0.6)`) — local offset on the car;
   `-Z` is the front, `+Y` raises it to eye height.
@@ -317,7 +317,7 @@ camera can't strand a captured mouse). The lifetime is owned by `PhotoModeHost.o
 which creates one, calls `enter(from)` to seat it on the current gameplay camera, and frees it
 when the `exited` signal fires.
 
-**Movement speed and mouse sensitivity** are read from `GameConfig`:
+**Movement speed and mouse sensitivity** are read from `config::Config`:
 
 - `photo_move_speed` (m/s) — how fast the camera travels in any direction (WASD movement
   and Ctrl/Shift altitude change use the same speed, travel direction is normalised so diagonal
@@ -389,7 +389,7 @@ instead of leaving photo mode outright.
 keyboard's `input_axis()` before calling `apply_move` — `apply_move` normalises the summed
 direction, so holding the stick fully over and a key at the same time still can't exceed
 `photo_move_speed`. `PhotoModeCamera.zoom_by(factor)` divides the live `fov` by the pinch
-ratio and clamps it to `GameConfig`'s `photo_fov_min` / `photo_fov_max` (see
+ratio and clamps it to `config::Config`'s `photo_fov_min` / `photo_fov_max` (see
 [configuration.md](configuration.md)). The third new knob,
 `photo_touch_look_sensitivity`, is the drag-to-look figure in radians per pixel — kept
 separate from the mouse's `photo_look_sensitivity` because a finger drag and a mouse

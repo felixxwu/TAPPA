@@ -24,14 +24,14 @@ Two properties define it, and every design decision below falls out of them:
 `install_nitrous` effect. `LootRules.fielded` turns a car's switched-on parts into its `boosts`
 list on a duplicated owned-car dict, and `UpgradeLibrary.apply` walks them.
 `UpgradeLibrary.EFFECTS["install_nitrous"]` is `{"op": "write_fields"}`: a plain splat of the
-authored sub-dict onto the live `GameConfig`, with no enable flag and no rival to clear (unlike
+authored sub-dict onto the live `config::Config`, with no enable flag and no rival to clear (unlike
 `install_induction`, shared by the turbo and supercharger), because `GameConfig.has_nitrous()`
 reads the *values themselves* — a zero gain or a zero tank simply IS "not fitted". The tank size
 is a fixed characteristic; the boost gain scales with the part's level.
 
 Nitrous's effect row writes config fields and nothing else — property 2 above.
 
-## Config (`GameConfig`, `scripts/game_config.gd`)
+## Config (`config::Config`, `scripts/game_config.gd`)
 
 | Field | Meaning |
 |---|---|
@@ -133,7 +133,7 @@ See [hud.md](hud.md).
 ## The camera punch (`chase_camera.gd`)
 
 While nitrous delivers, the chase camera adds a **fixed**
-`GameConfig.chase_fov_nitrous_boost` degrees to its field of view, eased in and out on the
+`game.toml` `chase_fov_nitrous_boost` degrees to its field of view, eased in and out on the
 usual `chase_fov_smoothing` weight, and feeds `shake_nitrous_gain` into the camera shake for
 as long as it lasts. Like the audio bridge, both read the latched `nitrous_delivering` and
 not `nitrous_active`, so the view only reacts when torque is really being made.
@@ -181,7 +181,7 @@ keeps a car preview silent: a nitrous-equipped car
 *has* nitrous there — but with no throttle-and-button input there is no delivery,
 and the preview passes the nitrous args hard-false anyway.
 
-**Mix level:** `GameConfig.engine_nitrous_hiss_gain`, cached into
+**Mix level:** `game.toml` `engine_nitrous_hiss_gain`, cached into
 `engine_audio_synth.gd` → `_nitrous_hiss_gain` by `configure()`. The local
 `NITROUS_HISS_GAIN` constant is only the fallback for a bare synth with no config applied
 (i.e. a test). Filtered noise carries a lower RMS than a tonal wavetable, so the layer levels

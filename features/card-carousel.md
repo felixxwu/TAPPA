@@ -204,7 +204,7 @@ the carousel (even one that never had a matching press) moved the strip.
 
 ## Config
 
-Every carousel tunable lives on `GameConfig` (`scripts/game_config.gd` → `Card Carousel`
+Every carousel tunable lives on `config::Config` (`scripts/game_config.gd` → `Card Carousel`
 group), not hardcoded in the script: `card_carousel_aspect`, `card_carousel_card_width`,
 `card_carousel_gap`, `card_carousel_unselected_alpha`, `card_carousel_snap_duration_s`,
 `card_carousel_drag_step_fraction` (reserved for a future drag-vs-tap threshold refinement
@@ -500,7 +500,7 @@ different car mid-session gets recentred on ITS OWN geometry too, not the previo
 
 ## A narrow FOV needs the camera moved back to keep the car's apparent size
 
-`card_carousel_car_preview_fov_deg` (default 12°, `GameConfig`) is deliberately narrow —
+`card_carousel_car_preview_fov_deg` (default 12°, `config::Config`) is deliberately narrow —
 a telephoto-ish lens flattens perspective distortion, which reads as more "product shot",
 less "fisheye". A narrow FOV alone, camera left in place, makes the subject look SMALLER
 (the lens is more zoomed-out per degree, not less) — so `CarCardPreview._init` derives the
@@ -508,7 +508,7 @@ camera's DISTANCE from the FOV rather than hardcoding both independently. Appare
 for a fixed subject scales with `distance * tan(fov / 2)`; holding that product equal to
 the bounding-sphere radius of the roster's largest car — half the diagonal of
 `CarLibrary.max_car_bounds()`, the same source the car park sizes its reveal box from —
-times `card_carousel_car_preview_frame_margin` (default 1.2, `GameConfig`) makes the
+times `card_carousel_car_preview_frame_margin` (default 1.2, `config::Config`) makes the
 derivation SIZE the frame as well: that sphere is what contains a car at ANY turntable
 heading, so framing it (with margin) is what keeps the longest/widest roster car inside
 the square viewport instead of clipping out of the card. The original fixed reference

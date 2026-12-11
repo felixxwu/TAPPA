@@ -22,7 +22,7 @@ nobody has to pick settings. There is no Graphics page. Design record: `todo/202
   platform reports it (mostly not on web). Gaps over `adaptive_pause_ms` are pauses, not slow frames.
 - **Settings (`LevelKnobs.build`).** Each `AdaptiveKnob` has levels, an `apply(level)` that changes the
   running game, a look weight (`adaptive_weights`) and a first cost guess (`adaptive_priors_ms`). The
-  top level is always the authored `GameConfig` value (`Config.authored_value`); nothing goes above it.
+  top level is always the authored `config::Config` value (`Config.authored_value`); nothing goes above it.
 
   | id | changes | live via |
   |----|---------|----------|

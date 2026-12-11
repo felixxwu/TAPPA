@@ -124,7 +124,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/app/src/shell.rs`
 
-- `RENDER_HEIGHT`: `GameConfig.render_height`: the UI is laid out in a frame this tall (sizes are authored at 400 and scaled by `theme::UI_SCALE`).
+- `RENDER_HEIGHT`: `game.toml` `render_height`: the UI is laid out in a frame this tall (sizes are authored at 400 and scaled by `theme::UI_SCALE`).
 - `Screen`: Which full-screen UI is up besides the HUD.
 - `load_font`: The Jersey 10 metrics with the card icons packed under the glyph atlas, ready for `UiPass::new`.
 - `safe_px`: The OS safe area in window pixels (x, y, w, h); empty means the whole window is safe.
@@ -303,7 +303,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `frozen`: A loaded state file's values, drawn in place of the game's.
 - `player_spin`: Each other player's wheel spin angle, and the clock it was last turned at.
 - `snow`: The snow weather as last drawn: a change redraws every tree, tuft and ground chunk in its other look.
-- `render_size`: A 16:9 window's frame at `GameConfig.render_height`, narrowed by the horizontal stretch, which is what Godot really renders (the path's own 400-tall logical size is only the project's design height).
+- `render_size`: A 16:9 window's frame at `game.toml` `render_height`, narrowed by the horizontal stretch, which is what Godot really renders (the path's own 400-tall logical size is only the project's design height).
 - `set_car_source`: Draws `car` from now on instead of the car the world was built with.
 - `yard`: The for-sale cars on the shop yards, in the order their meshes were built.
 - `fit_window`: Re-sizes the frame to what a window of this size shows: `render_height` tall, as wide as its aspect allows after the horizontal stretch.

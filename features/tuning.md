@@ -70,7 +70,7 @@ the field-the-car pipeline (`car.gd.apply_owned`):
 Running after step 2 means tuning balances whatever baseline the upgrades produced,
 and the gating reads the same upgrades (only **enabled** parts count — a part
 toggled off in the upgrades menu neither changes the baseline nor unlocks sliders). Each axis is a symmetric shift of
-its config pair scaled by a `GameConfig` authority knob, so a slider can never zero
+its config pair scaled by a `config::Config` authority knob, so a slider can never zero
 or invert a value:
 
 - **grip:** `front *= (1 + t·grip_authority)`, `rear *= (1 − t·grip_authority)` — so
@@ -81,13 +81,13 @@ or invert a value:
   seeded onto `cfg` by `apply_car`. The slider shifts it about that per-car
   baseline: `brake_bias += t·brake_authority`, ungated (no upgrade needed). Free-roam
   (`apply_car`, no `OwnedCar`) uses the car's default directly. A car that omits the
-  field falls back to the `GameConfig.brake_bias` default.
+  field falls back to the `game.toml` `brake_bias` default.
 
 Tuning is resolved **once at fielding**, like `apply_car`, and re-derived by `Car.retune` when it changes.
 
 **Live re-derive baseline.** `Car.retune` re-derives the live config without re-fielding.
 It goes through `Car._rederive_live_config`: restore a **single full baseline**
-(`_live_baseline`, a `{property: value}` snapshot of every `GameConfig` script variable,
+(`_live_baseline`, a `{property: value}` snapshot of every `config::Config` script variable,
 captured once at fielding after `apply_car` + engine swap, before upgrades/tuning), then
 re-apply the upgrade and tuning layers top-to-bottom. Because every re-derive starts from the *complete* baseline, no field can
 carry stale state from a prior upgrade/tuning into the next re-derive — the class of bug
@@ -108,7 +108,7 @@ invariant *live re-derive == a fresh `apply_owned` of the same final state*.
 `· 2` normalisation makes `brake_bias = 0.5` reproduce the old equal split exactly
 (regression-guarded by `test_drivetrain.test_brake_lockup`).
 
-## `GameConfig` knobs (`Tuning` group)
+## `config::Config` knobs (`Tuning` group)
 
 | Field | Default | Purpose |
 |-------|---------|---------|

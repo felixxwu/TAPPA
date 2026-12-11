@@ -32,7 +32,7 @@ The island's coins, rings, found cars and rest stops were deleted with the islan
 
 `LootRules.catalogue()` lists every part once: each boost part (`BoostLibrary.CATALOGUE`, at level
 0), each drivetrain kit (`LootRules.KITS`) and each tire (`LootRules.TIRES`; grip strengths in
-`GameConfig`'s `shop_tire_*`). The level's shops price what they sell in the level file (each
+`config::Config`'s `shop_tire_*`). The level's shops price what they sell in the level file (each
 shop item's `price`); the catalogue itself carries no prices.
 
 - **A part is unlocked for one car, then switched on or off.** Each owned car's `parts` are the

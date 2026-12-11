@@ -21,7 +21,7 @@ RPM/throttle/shift state.
     `engine_audio.gd`'s `buffer_seconds()` — `BUFFER_SECONDS_TOUCH = 0.2` on a touch device,
     `BUFFER_SECONDS_DESKTOP = 0.05` on desktop (native or desktop web), mirroring
     `Platform.is_touch()`. That split only applies without threads: with them (the web
-    export is threaded, and `GameConfig.threaded_engine_audio` is on) the fill runs on
+    export is threaded, and `game.toml` `threaded_engine_audio` is on) the fill runs on
     `EngineAudioFeed`'s own thread and every device uses `0.05` (see "Threaded fill").
     Without threads the fill runs in `_process` on the main thread, so the
     buffer is all that keeps audio alive across a slow frame — if the gap between
@@ -33,7 +33,7 @@ RPM/throttle/shift state.
     throttle→rev latency (≈ `BUFFER_SECONDS_*` + the WebAudio `output_latency.web`), so
     desktop trades the unneeded headroom for a more responsive note. Don't raise the
     touch value past what the underruns need.
-  - **Threaded fill** (`GameConfig.threaded_engine_audio`, default on, needs
+  - **Threaded fill** (`game.toml` `threaded_engine_audio`, default on, needs
     `OS.has_feature("threads")`): `engine_audio_feed.gd` (`EngineAudioFeed`) owns the
     synth. `_process` only `publish()`es a snapshot of the inputs (mutex-guarded); a
     worker `Thread` loops `get_frames_available()` -> `render()` -> `push_buffer()`
@@ -78,7 +78,7 @@ State: `_crank_phase`, `_firing_phases` (per-cylinder firing times, 0..1),
 - `_voice(phase, load_factor)` — each firing phase emits a decaying pulse
   (`exp(-18·d)`); harmonic content weighted by load: `0.6 + 0.4·load_factor`.
 
-The firing phases come from `engine_firing_phases()` on `GameConfig`, derived
+The firing phases come from `engine_firing_phases()` on `config::Config`, derived
 from the fielded car's `engine_firing_angles` (written by `EngineLibrary.apply()`
 from the referenced engine's layout) — so different engine layouts (i4 vs v8,
 etc.) sound distinct. `EngineLibrary.FIRING` (`scripts/engine_library.gd`) is
@@ -107,7 +107,7 @@ output is byte-for-byte the original, so unaffected cars are unchanged.
 
 It is an **engine** property: `EngineLibrary` defines `low_octave_mix` on each
 catalog entry (`scripts/engine_library.gd`) and `EngineLibrary.apply()` writes
-it into `GameConfig.engine_low_octave_mix` (called from `car.gd`'s
+it into `game.toml` `engine_low_octave_mix` (called from `car.gd`'s
 `apply_car()`) before `reconfigure()` rebuilds the synth. Most engines sit at
 `0.0`; the deep V10 (`dodge_80_v10`, used by the Dodge Viper RT/10) and the
 V8s/V12 (`ford_50_v8`, `mopar_440_v8`, `jaguar_53_v12`) are lifted to deepen
@@ -135,9 +135,9 @@ the FINAL mixed signal after the soft clipper, so it scales every element at
 once — firing voice, broadband noise, exhaust crackle, turbo whistle/air-rush,
 supercharger whine, blow-off vent, and anti-lag bangs. Default `0.0` dB (no
 change); negative attenuates the whole engine mix, `-80` effectively mutes it.
-It is a `GameConfig` value in `game_config.gd`, not a per-car property.
+It is a `config::Config` value in `game_config.gd`, not a per-car property.
 
-The pre-amp `engine_soft_clip_drive` is a single **global** `GameConfig` value
+The pre-amp `engine_soft_clip_drive` is a single **global** `config::Config` value
 (default `0.6`; the live `game_config.gd` is tuned higher) — higher drive
 boosts low-level content and hardens the knee (more grit). The post-amp
 `engine_soft_clip_post_gain` is an **engine** property (default `1.0`,
@@ -201,7 +201,7 @@ following the same way it follows the bounce now.
 The engine's master level (`engine_volume_db`, in decibels) is an **engine**
 property, the same way `low_octave_mix` is: `EngineLibrary` defines `volume_db`
 on each catalog entry and `EngineLibrary.apply()` writes it into
-`GameConfig.engine_volume_db` (called from `car.gd`'s `apply_car()`, falling
+`game.toml` `engine_volume_db` (called from `car.gd`'s `apply_car()`, falling
 back to the existing config value if unset) before `reconfigure()` rebuilds the
 synth, which reads it into the synth's `_master_gain`. This lets each engine
 sit at its own level relative to the others. `_master_gain` scales **only the
@@ -215,7 +215,7 @@ voicings are boosted (`+7` to `+10`) to read louder and more aggressive.
 The white-noise input to the soft clipper is an **engine** property, authored
 in decibels: `EngineLibrary` defines `noise_db` on each catalog entry and
 `EngineLibrary.apply()` converts it to a linear amplitude (`db_to_linear`) and
-writes it into `GameConfig.engine_noise_level` before `reconfigure()` rebuilds
+writes it into `game.toml` `engine_noise_level` before `reconfigure()` rebuilds
 the synth — so the synth itself is unchanged (it still reads the linear
 `_noise_level`). This gives the clipper's two inputs — voice and noise —
 independent per-engine levels (`volume_db` and `noise_db`). Every catalog entry
@@ -223,7 +223,7 @@ currently shares the same `noise_db` (`-54.0`), a placeholder for future
 per-engine voicing.
 
 The soft clipper's **post-amp** is an engine property too:
-`EngineLibrary.soft_clip_post_gain` → `GameConfig.engine_soft_clip_post_gain`,
+`EngineLibrary.soft_clip_post_gain` → `game.toml` `engine_soft_clip_post_gain`,
 written by `EngineLibrary.apply()`. The pre-amp/`drive` stays global, so per
 engine an entry controls its voice (`volume_db`), its noise (`noise_db`), and
 its post-shaper output trim (`soft_clip_post_gain`); only the saturation amount
@@ -251,7 +251,7 @@ sound-pressure law, i.e. **−6 dB per doubling** of distance. (`4.342945 =
 the `_playback == null` guard, so it never runs headless (no audio device) —
 tests that instantiate the intro are unaffected. Tunables:
 `engine_audio_ref_distance_m` (full-volume radius) and
-`engine_audio_max_attenuation_db` (floor), both on `GameConfig` /
+`engine_audio_max_attenuation_db` (floor), both on `config::Config` /
 `game_config.gd`.
 
 **Suppressing the voice** is done by disabling the node's processing, never by
@@ -450,7 +450,7 @@ from `nitrous_active and nitrous_fraction() > 0`) and ORs the sim's flags in for
 case where the edge landed on the final substep.
 
 **Still to wire:** the mix level is currently the `NITROUS_HISS_GAIN` constant in
-`engine_audio_synth.gd`. A `GameConfig.engine_nitrous_hiss_gain` export mirroring
+`engine_audio_synth.gd`. A `game.toml` `engine_nitrous_hiss_gain` export mirroring
 `engine_supercharger_whine_gain` should replace it (cached in `_init`, like the
 other gains) so nitrous loudness is tunable from `scripts/game_config.gd`.
 

@@ -90,7 +90,7 @@ side-scrolling strip of playing-card-proportioned panels, the centred card opaqu
 rest dimmed. It reuses the same house panel box (`UITheme.panel_box`) and label styling
 as every other menu — it's a different LAYOUT, not a different visual language — so rules
 1-4 above still apply unchanged inside a card. All of its own tunables (card size/aspect,
-dim alpha, snap timing) live on `GameConfig`, not here, since they're gameplay-feel
+dim alpha, snap timing) live on `config::Config`, not here, since they're gameplay-feel
 tuning rather than the shared design-system palette.
 
 ### Card drop shadow
@@ -151,7 +151,7 @@ a `shadowed()` box into the theme generator again, don't — this is why.
 ## UI scale (`UITheme.UI_SCALE` / `UITheme.px`)
 
 The UI was authored against the original 400-tall logical canvas; the shipped
-render height is now larger (`GameConfig.render_height`, applied by
+render height is now larger (`game.toml` `render_height`, applied by
 `DisplayStretch` — see [rendering.md](rendering.md)). `UITheme.UI_SCALE`
 re-inflates the AUTHORED sizes so the UI keeps its apparent size: the design
 constants (`FONT_SIZE`, `MENU_ROW_H`, `BUTTON_MIN_W`, paddings/gaps) are defined

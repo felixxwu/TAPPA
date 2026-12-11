@@ -28,7 +28,7 @@ cp "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/sysroot/usr/lib/aarch64-linux-
 mkdir -p android/app/src/main/res/mipmap-xxxhdpi
 cp icons/icon_192.png android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 
-# versionCode is the commit count, which already sits above Godot's last release (the same count fed its versionCode).
+# versionCode is the commit count, so it always rises and stays above the last Godot-era release.
 run() { (cd android && gradle --no-daemon -PversionCode="$COMMITS" -PversionName="$VERSION" "$@"); }
 if [[ "$WHAT" != aab ]]; then
   run -PappId=io.itch.felixxwu.rally assembleRelease

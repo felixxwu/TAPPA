@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads the game's data (build/neutral and the level's .bake.bin) from CI's `viewer-data` artifact, so a machine
-# with no Godot and no local import can run the game. Picks the artifact built from HEAD, else the newest one.
+# with no local import can run the game. Picks the artifact built from HEAD, else the newest one.
 # Needs gh, signed in (artifacts are only served to a signed-in user, even on a public repo).
 #   tools/fetch_viewer_data.sh          fetch if build/neutral is missing, else re-import it from the repo
 #   tools/fetch_viewer_data.sh --force  replace build/neutral with CI's copy

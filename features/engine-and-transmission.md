@@ -169,7 +169,7 @@ of drag at its 4000-rpm peak (30 + 1.0 × 4).
 `EngineLibrary` (`scripts/engine_library.gd`, `const ENGINES`) — see
 [configuration.md](configuration.md). Each `CarLibrary` entry carries an
 `"engine": "<engine_id>"` key; `car.gd`'s `apply_car()` resolves it
-(`EngineLibrary.by_id`) and writes the whole profile onto `GameConfig` via
+(`EngineLibrary.by_id`) and writes the whole profile onto `config::Config` via
 `EngineLibrary.apply()`. Each `EngineLibrary` entry also carries a **`mass`**
 (kg), used by [engine-swap.md](engine-swap.md) to treat the engine as an
 independent point mass when a player exchanges engines between cars. Displayed
@@ -216,7 +216,7 @@ Catalogue fields that describe an engine's shape. Which catalogue owns each is d
 - Manual shifting: Q (down) / E (up). Auto mode toggled with T or HUD button.
 - `shift_time` (clutch-open throttle cut per gear change) is **per-engine**: the
   manual MX-5's i4 shifts slowly (0.30 s) while dual-clutch / automated boxes
-  (the 2.5T i5's 7-speed S tronic) snap through gears (~0.08 s). The `GameConfig`
+  (the 2.5T i5's 7-speed S tronic) snap through gears (~0.08 s). The `config::Config`
   default (0.25 s) is just the baseline before a car is selected.
   **`shift_time` is upgradeable**: the **`gearbox`** part's `shift_time_set` effect **replaces** whatever the
   fitted engine authors with its own absolute figure, in pipeline step 2. Because the
@@ -232,7 +232,7 @@ Catalogue fields that describe an engine's shape. Which catalogue owns each is d
   scaled by each car's real rotating character: the tiny Acty i3 sits lowest
   (`0.09`, near-instant revs), while the big pushrod V10 Viper (`0.35`), the
   heavy V8 Charger (`0.56`) and the vast Merlin V12 (`1.5`) carry the most
-  spinning mass and rev slowest. Cars that omit it keep the `GameConfig`
+  spinning mass and rev slowest. Cars that omit it keep the `config::Config`
   fallback.
 - **`gear_ratios` + `final_drive` are also per-car** (`CarLibrary`, applied by
   `Car.apply_car()` after the engine is resolved), and **each car now carries its
@@ -243,7 +243,7 @@ Catalogue fields that describe an engine's shape. Which catalogue owns each is d
   across a wider band — e.g. 4 on the torquey Charger up to 12 on the Audi TFSI i5)
   — tuned against a hidden damping that has since been removed (see
   [drivetrain-and-tires.md](drivetrain-and-tires.md)); the internal gear ratios
-  themselves are real. The `GameConfig`
+  themselves are real. The `config::Config`
   `gear_ratios`/`final_drive` are only the baseline before a car is selected.
 ## Tests
 

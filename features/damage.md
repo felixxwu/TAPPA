@@ -343,7 +343,7 @@ rim colour's alpha; and a red **impact flash** (`ImpactFlash`) sized to each HP-
 The rim is hidden when `hud_hp_enabled` is off. Engine temperature glows on the dial's face.
 See [hud.md](hud.md).
 
-## Config knobs (`GameConfig`, *Damage* group)
+## Config knobs (`config::Config`, *Damage* group)
 
 `impact_threshold_g` (the braking-proof deceleration gate — the single sensitivity
 knob), `impact_ref_speed_kmh`, `impact_ref_hp_loss`,
@@ -359,7 +359,7 @@ the "certain point" past which damage stops weakening the engine),
 The thermal chain's knobs (`cooling_failure_hp_fraction`, `engine_heat_c_per_s`,
 `engine_cooling_retain_per_s`, `overheat_temp_threshold_c`,
 `overheat_hp_drain_per_s`) are described above. Per-car `max_hp` is CarLibrary metadata,
-**not** a `GameConfig` field.
+**not** a `config::Config` field.
 Tuning numbers are placeholders pending playtest (the mechanism is fixed, the
 values are not).
 

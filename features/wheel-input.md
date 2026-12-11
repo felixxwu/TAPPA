@@ -2,7 +2,7 @@
 
 **Status:** the controller debug tool, a console set-up wizard, wheel input (steering + two pedals) and direct steering are in, untested on real hardware; a calibration menu page, paddles/clutch/buttons and force feedback are not (`todo/2026-12-10-steering-wheel-ffb.md`, stages 1-3).
 **Source:** `crates/game/src/input/wheel.rs` (`WheelConfig`, `Wheel`, `Wizard`), `crates/app/src/wheel_setup.rs` (`--setup-wheel`), `crates/app/src/play.rs` (`drive_input`, `wheel`), `crates/physics/src/car.rs` (`direct_steering`, `update_steering`), `crates/platform/src/pads.rs` (debug tool), `DeviceEvent::PadRawAxis` in `crates/platform/src/input.rs`, `crates/platform/src/input.rs` (`Gamepads`, the standard-layout mapping the game uses today), `crates/app/src/main.rs` (`--pads`), `.github/workflows/deploy.yml` (`Pads.bat`)
-**Tests:** `crates/platform/src/pads.rs` (formatting, axis ranges), `crates/game/src/input/wheel.rs` (calibration maths, wizard on fake readings), `crates/parity/tests/car_behaviour.rs` (`direct_steering_*`). None needs hardware.
+**Tests:** `crates/platform/src/pads.rs` (formatting, axis ranges), `crates/game/src/input/wheel.rs` (calibration maths, wizard on fake readings), `crates/physics/tests/car_behaviour.rs` (`direct_steering_*`). None needs hardware.
 
 ## Controller debug tool
 
