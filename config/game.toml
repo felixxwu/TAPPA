@@ -127,9 +127,9 @@ caster_gain_deg_per_m_rear = 0.0
 caster_gain_deg_per_m2_front = 0.0
 caster_gain_deg_per_m2_rear = 0.0
 # Tyre: grip lost per radian^2 of camber off the ground; sideways slip added per radian of camber; the tyre's own trail behind the patch (metres).
-tire_camber_grip_loss = 0.0
-tire_camber_thrust = 0.0
-tire_pneumatic_trail_m = 0.0
+tire_camber_grip_loss = 2.0
+tire_camber_thrust = 0.15
+tire_pneumatic_trail_m = 0.035
 suspension_travel_front = 0.0
 suspension_travel_rear = 0.0
 suspension_stiffness = 10.0
