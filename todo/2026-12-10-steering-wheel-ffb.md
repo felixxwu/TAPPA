@@ -63,7 +63,7 @@ The steering axis, camber in the tyre model and geometry-vs-travel curves have l
 
 ## Open questions (for the user)
 
-- Which wheels matter first (Logitech G29/G923, Thrustmaster, Fanatec, belt-driven vs gear-driven)? This sets which backend to test on.
+- ~~Which wheels matter first?~~ Answered 2026-12-11: the user owns a Moza R3 (heard as "Moser R3"; confirm) direct-drive base and a Thrustmaster T300 (in storage, not the main one). Test on the R3 first, on whatever OS the user drives on (still to ask). Both are USB force-feedback wheels; the R3 is a direct-drive base, the T300 belt-driven. To verify before relying on it: how each shows up to `gilrs` (raw axes, PID force-feedback support) on Windows and Linux.
 - Direct steering: full real lock at all speeds, or speed-limited lock for wheels with 900° rotation?
 - Keep the steering assist switch (Settings → Display) as is, with the wheel always bypassing it?
 - Stage 4: authored per-car numbers by hand, or derive plausible defaults from the car's size and drive type?
