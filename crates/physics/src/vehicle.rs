@@ -153,13 +153,12 @@ impl Vehicle {
 
             let raylen = p.rest_length + p.radius;
             let target = hard_point + dir * raylen;
-            let source = hard_point - dir * p.radius;
+            let source = hard_point;
             match gw.world.cast_ray(arr(source), arr(target), 1, Some(self.id)) {
                 Some(hit) => {
                     let point = v3(hit.point);
                     let normal = v3(hit.normal);
-                    let param = source.distance_to(point) / source.distance_to(target);
-                    let hit_distance = param * raylen;
+                    let hit_distance = source.distance_to(point);
                     let mut length = hit_distance - p.radius;
                     length = length.max(p.rest_length - p.travel).min(p.rest_length + p.travel);
                     let denominator = normal.dot(dir);
