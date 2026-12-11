@@ -21,6 +21,8 @@ pub struct Frame {
     /// The car's own pose and velocities, which can differ from the body's (`Vehicle::transform` and its velocities).
     pub vehicle: (Transform3D, Vec3, Vec3),
     pub input: TickInput,
+    /// Whether a racing wheel was steering the car directly, with none of the steering assists: the same input steers differently otherwise.
+    pub direct_steering: bool,
 }
 
 /// Everything about the car a replay changes, so it can be put back.
@@ -108,7 +110,7 @@ impl Game {
         }
         let body = self.world.world.body_state(self.car.id);
         let vehicle = vehicle_of(self);
-        self.systems.tape.frames.push(Frame { body, vehicle, input: *input });
+        self.systems.tape.frames.push(Frame { body, vehicle, input: *input, direct_steering: self.car.direct_steering });
     }
 
     /// Starts playing the recorded stage, if there is one; false when there is nothing to show.
@@ -163,6 +165,7 @@ impl Game {
         }
         set_body(self, &frame.body, &frame.vehicle);
         self.car.steer_assist = crate::tick::steer_assist_on(self);
+        self.car.direct_steering = frame.direct_steering;
         self.car.tick(&mut self.world, &frame.input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
         // The replayed car is a ghost of the run: it takes no further damage and fells nothing.
         self.car.damage = damage;

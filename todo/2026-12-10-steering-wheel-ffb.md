@@ -38,7 +38,7 @@ Let a player drive with a racing wheel and pedals, and feel the car through the 
 - Wheel angle degrees-of-rotation setting (e.g. 270–900°) and a linearity/deadzone option.
 
 ### 2. Direct steering mode
-- **Done:** `Car::direct_steering` (wheel angle = road-wheel angle, full lock at every speed), switched on while a calibrated wheel is active. Left: the speed-sensitive lock rule, a setting, recording the mode in replays.
+- **Done:** `Car::direct_steering` (wheel angle = road-wheel angle, full lock at every speed), switched on while a calibrated wheel is active. Decided with the user: no speed-sensitive lock reduction, real cars steer by wheel angle only. Stage replays record the mode. Left: a setting to turn direct steering on without a wheel.
 - New path in `update_steering`: wheel angle → `steer_limit × f(speed)` front wheel angle, bypassing the turn-rate request, counter-steer and spin assist (the player does that with their hands). Decide the speed-sensitive lock-limit rule (see open questions).
 - Selected automatically when a wheel is the active device, or by a setting. Sample the wheel every frame and apply it on the next tick to keep latency down.
 

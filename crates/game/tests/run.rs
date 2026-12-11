@@ -660,6 +660,12 @@ fn a_drivetrain_conversion_costs_weight_and_leaves_power_and_brakes() {
 
 /// Drives `ticks` of a stage on full throttle, returning the car's position and engine speed on each tick.
 fn drive_stage(g: &mut Game, ticks: usize) -> Vec<(gdcompat::Vec3, f64)> {
+    let throttle = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    drive_stage_with(g, ticks, &throttle, false)
+}
+
+/// The same, on `input` every tick and with a racing wheel steering directly or not.
+fn drive_stage_with(g: &mut Game, ticks: usize, input: &TickInput, wheel: bool) -> Vec<(gdcompat::Vec3, f64)> {
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     // Settled on its wheels first, as on a start line.
     for _ in 0..120 {
@@ -670,10 +676,10 @@ fn drive_stage(g: &mut Game, ticks: usize) -> Vec<(gdcompat::Vec3, f64)> {
     run.phase = Phase::Driving;
     g.systems.run = Some(run);
     g.systems.run_screen = Screen::Stage;
-    let throttle = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    g.wheel_driving = wheel;
     (0..ticks)
         .map(|_| {
-            g.tick(&throttle);
+            g.tick(input);
             (g.car.vehicle.transform.origin, g.car.drivetrain.engine.rpm())
         })
         .collect()
@@ -699,6 +705,23 @@ fn the_replay_drives_the_stage_again_on_a_loop_and_puts_the_car_back_after() {
     g.stop_stage_replay();
     assert!(!g.replaying());
     assert!((g.car.vehicle.transform.origin - end).length() < 0.01, "the car is back where it finished");
+}
+
+#[test]
+fn a_replay_of_a_wheel_drive_steers_directly_like_the_drive_did() {
+    let Some(mut g) = game() else { return };
+    // Throttle with the wheel held a quarter turn left: direct steering holds that angle, the assists would not.
+    let input = TickInput::pack(&[1.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    let driven = drive_stage_with(&mut g, 150, &input, true);
+    assert!(g.start_stage_replay());
+    // The replay is run by the keyboard-and-assist path, which must not matter: the recording knows a wheel was steering.
+    g.wheel_driving = false;
+    // The pose is fed in from the tape each tick, so the steering angle is what shows whether the car steered the same way.
+    let held = 0.25 * g.car.tuning.steer_limit;
+    for i in 0..driven.len() {
+        g.tick(&TickInput::default());
+        assert!((g.car.steering.abs() - held).abs() < 1e-6, "tick {i}: steering {} vs the {held} the wheel held", g.car.steering);
+    }
 }
 
 #[test]
