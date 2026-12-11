@@ -269,6 +269,8 @@ pub struct Car {
     pub controls_locked: bool,
     /// The player's steering choice: on, the wheels chase the asked-for turn rate and catch slides; off, the input only picks a share of grip.
     pub steer_assist: bool,
+    /// A racing wheel is driving: the steering input is the front wheel angle as a share of full lock, with no turn-rate request, counter-steer or assists in between.
+    pub direct_steering: bool,
     pub handbrake_locked: bool,
     pub approach_velocity: Vec3,
     /// How far each wheel node turned this tick from ground roll (radians, forward positive); Godot's wheel node does this on its own and the drawn tyre ends up offset by it.
@@ -457,6 +459,7 @@ impl Car {
             suppress_impact_frames: 2,
             controls_locked: false,
             steer_assist: true,
+            direct_steering: false,
             handbrake_locked: false,
             approach_velocity: Vec3::ZERO,
             wheel_roll: Vec::new(),
@@ -794,6 +797,13 @@ impl Car {
         let mut target;
         let mut null_angle = 0.0;
         self.yaw_rates = None;
+        if self.direct_steering {
+            // The hands do the driving: the wheel's angle is the road wheels' angle, at once (the wheel itself has the inertia).
+            self.steer_request = steer_input;
+            self.steering = clampf(steer_input * t.steer_limit, -t.steer_limit, t.steer_limit);
+            self.apply_wheel_steering();
+            return;
+        }
         let given = if steer_demand <= t.steer_deadzone { 0.0 } else { steer_input };
         // The handling model asks for an eased copy of the input, so a key's full lock comes in over a moment rather than a tick.
         let ease = if t.steer_request_rate > 0.0 { 1.0 - (-t.steer_request_rate * delta).exp() } else { 1.0 };
@@ -837,6 +847,11 @@ impl Car {
         let rate = if counter_steering { self.counter_steer_speed() } else { t.steer_speed };
         self.steering = clampf(move_toward(self.steering, target, rate * delta), -t.steer_limit, t.steer_limit);
         let _ = &mut target;
+        self.apply_wheel_steering();
+    }
+
+    /// Hands the steering angle (and the damage toe and damper wear) to each wheel.
+    fn apply_wheel_steering(&mut self) {
         for (p, w) in self.vehicle.params.iter().zip(self.vehicle.wheels.iter_mut()) {
             let toe = WHEEL_NAMES.iter().position(|n| *n == p.name).map_or(0.0, |i| self.damage.wheel_toe[i]);
             let base = if p.traction { 0.0 } else { self.steering };

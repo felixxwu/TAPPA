@@ -1,8 +1,8 @@
 # Racing wheel input and force feedback
 
-**Status:** the controller debug tool exists; wheel input mapping, direct steering and force feedback are planned (`todo/2026-12-10-steering-wheel-ffb.md`, stages 1-3).
-**Source:** `crates/platform/src/pads.rs` (debug tool), `crates/platform/src/input.rs` (`Gamepads`, the standard-layout mapping the game uses today), `crates/app/src/main.rs` (`--pads`), `.github/workflows/deploy.yml` (`Pads.bat`)
-**Tests:** `crates/platform/src/pads.rs` (formatting and axis-range tracking; no hardware needed)
+**Status:** the controller debug tool, a console set-up wizard, wheel input (steering + two pedals) and direct steering are in, untested on real hardware; a calibration menu page, paddles/clutch/buttons and force feedback are not (`todo/2026-12-10-steering-wheel-ffb.md`, stages 1-3).
+**Source:** `crates/game/src/input/wheel.rs` (`WheelConfig`, `Wheel`, `Wizard`), `crates/app/src/wheel_setup.rs` (`--setup-wheel`), `crates/app/src/play.rs` (`drive_input`, `wheel`), `crates/physics/src/car.rs` (`direct_steering`, `update_steering`), `crates/platform/src/pads.rs` (debug tool), `DeviceEvent::PadRawAxis` in `crates/platform/src/input.rs`, `crates/platform/src/input.rs` (`Gamepads`, the standard-layout mapping the game uses today), `crates/app/src/main.rs` (`--pads`), `.github/workflows/deploy.yml` (`Pads.bat`)
+**Tests:** `crates/platform/src/pads.rs` (formatting, axis ranges), `crates/game/src/input/wheel.rs` (calibration maths, wizard on fake readings), `crates/parity/tests/car_behaviour.rs` (`direct_steering_*`). None needs hardware.
 
 ## Controller debug tool
 
@@ -13,3 +13,16 @@ The Windows zip ships `Pads.bat` beside `Tappa.bat`: double-click it with the wh
 Notes for reading it:
 - On Windows `gilrs` uses the Windows.Gaming.Input backend (`gilrs-core` `windows_wgi`). A wheel that is not an Xbox-style pad usually shows `mapping: none (raw codes only)` and axes named `Unknown`; the code is what identifies it.
 - `gilrs` force feedback is rumble kinds only (strong/weak magnitude). Constant, spring and damper forces for a wheel need DirectInput on Windows, so "force feedback: not available" for a wheel is expected and is why stage 3 plans a separate backend.
+
+## Wheel input (set up with `viewer --setup-wheel`)
+
+`Gamepads::poll` emits `DeviceEvent::PadRawAxis { pad, code, value }` for every axis reading (value as `gilrs` normalises it, -1..1), alongside the standard mapped events. `Wheel` keeps the latest reading per code and turns it into steering (-1 left .. +1 right) and throttle / brake (0..1) through a `WheelConfig`:
+- `steer: {code, left, centre, right}` raw readings at full left lock, centre, full right lock (each side scaled separately, so an off-centre or lopsided wheel still reaches full lock);
+- `throttle` / `brake: {code, released, pressed}`: either may be the larger number, so inverted pedals work;
+- `lock_share` (share of the wheel's travel that is full lock; 1 = the whole range), `deadzone`, `linearity` (exponent). These three have no UI yet: edit `wheel.json`.
+
+`viewer --setup-wheel` (or `SetupWheel.bat` in the Windows zip) walks through: rest, full left, full right, throttle flat down, brake flat down, picking at each step the axis that moved furthest from its resting value (`Wizard`), and writes `wheel.json` in the game's user folder (`platform::storage::godot_user_dir()`, key `game::input::wheel::WHEEL_FILE`). `Player` loads it at start.
+
+While a calibrated wheel has reported (`Wheel::active`), `Player::drive_input` takes steering only from the wheel (keys and sticks would add to its angle), takes the larger of wheel and keyboard/pad for throttle and brake, and sets `Game::wheel_driving`, which `Game::node_car` copies to `Car::direct_steering`. In that mode `Car::update_steering` skips the turn-rate request, counter-steer, yaw hold, drift pull and eased steering rate: the road-wheel angle is `input × steer_limit` at once. Full lock is `steer_limit` at every speed (a speed-limited lock is an open question in the spec).
+
+Not done: a calibration menu page with keyboard/pad navigation (the wizard is console-only), wheel buttons/paddles/clutch, a setting to turn direct steering on without a wheel, web (the Gamepad API route), and recordings: a recorded run stores the analog strengths but not that direct steering was on, so a wheel run replays with the assists.

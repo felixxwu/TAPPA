@@ -169,6 +169,7 @@ impl Game {
         let parked = self.run_finishing() || self.menu_up;
         let input = if self.driverless() { &idle } else if parked { &stopping } else if self.run_held() { &revving } else { input };
         self.car.steer_assist = steer_assist_on(self);
+        self.car.direct_steering = self.wheel_driving;
         self.record_stage_tick(input);
         // Past the finish line or behind a menu nothing the car meets damages it.
         let finished = parked.then(|| self.car.damage.clone());

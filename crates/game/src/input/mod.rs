@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod bindings;
 pub mod remap;
+pub mod wheel;
 mod table;
 
 pub use table::*;

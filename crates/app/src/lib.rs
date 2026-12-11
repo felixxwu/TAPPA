@@ -13,6 +13,8 @@ pub mod state;
 pub mod stream;
 pub mod ui_shot;
 pub mod viewer;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod wheel_setup;
 #[cfg(target_arch = "wasm32")]
 mod web;
 #[cfg(any(target_os = "android", target_os = "ios"))]

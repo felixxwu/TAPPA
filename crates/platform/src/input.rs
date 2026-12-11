@@ -65,6 +65,8 @@ pub enum DeviceEvent {
     PadButton { pad: usize, button: PadButton, pressed: bool },
     PadAxis { pad: usize, axis: PadAxis, value: f32 },
     PadConnected { pad: usize, connected: bool },
+    /// Every axis reading with the code `gilrs` gives it, mapped or not: a racing wheel's axes arrive here.
+    PadRawAxis { pad: usize, code: String, value: f32 },
 }
 
 pub fn key_code(key: PhysicalKey) -> Option<String> {
@@ -178,6 +180,9 @@ impl Gamepads {
     pub fn poll(&mut self, out: &mut Vec<DeviceEvent>) {
         let Some(g) = &mut self.0 else { return };
         while let Some(ev) = g.next_event() {
+            if let gilrs::EventType::AxisChanged(_, value, code) = ev.event {
+                out.push(DeviceEvent::PadRawAxis { pad: usize::from(ev.id), code: code.to_string(), value });
+            }
             if let Some(e) = translate_pad_event(usize::from(ev.id), ev.event) {
                 out.push(e);
             }

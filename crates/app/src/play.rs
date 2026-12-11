@@ -129,6 +129,8 @@ struct Player {
     sound: Option<Sound>,
     clock: Clock,
     controls: Input,
+    /// A racing wheel, once `wheel.json` (from `viewer --setup-wheel`) has calibrated one.
+    wheel: game::input::wheel::Wheel,
     /// The `input_bindings` setting last handed to `controls`, to notice a rebind.
     bound: Option<serde_json::Value>,
     last_mouse_x: Option<f32>,
@@ -439,8 +441,18 @@ impl Player {
         let on = |b: bool| b as u8 as f32;
         let throttle = c.strength(ACCELERATE).max(on(self.opts.autodrive)).max(on(t.gas));
         let brake = c.strength(BRAKE_REVERSE).max(on(t.brake));
-        let left = c.strength(STEER_LEFT).max((-t.steer).max(0.0));
-        let right = c.strength(STEER_RIGHT).max(t.steer.max(0.0));
+        let wheel = self.wheel.active();
+        let (throttle, brake) = if wheel { (throttle.max(self.wheel.throttle()), brake.max(self.wheel.brake())) } else { (throttle, brake) };
+        // A wheel steers on its own: the keys and sticks would add to its angle.
+        let (left, right) = if wheel {
+            let s = self.wheel.steer();
+            ((-s).max(0.0), s.max(0.0))
+        } else {
+            (c.strength(STEER_LEFT).max((-t.steer).max(0.0)), c.strength(STEER_RIGHT).max(t.steer.max(0.0)))
+        };
+        if let Some(p) = &mut self.play {
+            p.game.wheel_driving = wheel;
+        }
         let s = [throttle, brake, left, right, c.strength(HANDBRAKE), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS).max(on(t.nitrous)), 0.0, 0.0];
         let reset = self.controls.take_tick_edges().just_pressed(RESET_TO_ROAD);
         TickInput::pack(&s, if reset { &[8] } else { &[] })
@@ -650,6 +662,7 @@ impl App for Player {
                 self.controls.pad_button(&format!("{button:?}"), *pressed);
             }
             DeviceEvent::PadAxis { axis, value, .. } => self.controls.pad_axis(&format!("{axis:?}"), *value),
+            DeviceEvent::PadRawAxis { code, value, .. } => self.wheel.feed(code, *value),
             _ => {}
         }
         let Some(ev) = self.shell_event(&ev) else { return };
@@ -860,6 +873,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         sound: None,
         clock: Clock::default(),
         controls: Input::new(&Remap::default()),
+        wheel: game::input::wheel::Wheel::new(Storage::new(platform::storage::godot_user_dir()).get(game::input::wheel::WHEEL_FILE).and_then(|s| game::input::wheel::WheelConfig::from_json(&s)).unwrap_or_default()),
         bound: None,
         mouse_pos: [0.0; 2],
         last_mouse_x: None,

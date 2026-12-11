@@ -31,13 +31,14 @@ Let a player drive with a racing wheel and pedals, and feel the car through the 
 ## Stages
 
 ### 1. Wheel as an input device
-- **Done:** `viewer --pads` / `Pads.bat` lists controllers and raw axes (`features/wheel-input.md`). Next: run it with the Moza R3 and read the layout back.
+- **Done (untested on hardware):** `viewer --pads` / `Pads.bat` lists controllers and raw axes; `viewer --setup-wheel` / `SetupWheel.bat` learns steering + two pedals into `wheel.json`; the game reads it (`features/wheel-input.md`). Next: run both with the Moza R3 and report what they show. Still to do: calibration menu page, paddles/clutch/buttons, web.
 - Read raw `gilrs` axes/buttons for a wheel-class device (steering, throttle, brake, clutch, paddles, d-pad), not only the standard layout. Add a calibration page (range, centre, invert, per-pedal range) with keyboard + gamepad navigation (`features/menu-navigation.md`) and a nav test.
 - Persist the mapping in the profile like `input_bindings`.
 - Web: Gamepad API axes, same mapping.
 - Wheel angle degrees-of-rotation setting (e.g. 270–900°) and a linearity/deadzone option.
 
 ### 2. Direct steering mode
+- **Done:** `Car::direct_steering` (wheel angle = road-wheel angle, full lock at every speed), switched on while a calibrated wheel is active. Left: the speed-sensitive lock rule, a setting, recording the mode in replays.
 - New path in `update_steering`: wheel angle → `steer_limit × f(speed)` front wheel angle, bypassing the turn-rate request, counter-steer and spin assist (the player does that with their hands). Decide the speed-sensitive lock-limit rule (see open questions).
 - Selected automatically when a wheel is the active device, or by a setting. Sample the wheel every frame and apply it on the next tick to keep latency down.
 

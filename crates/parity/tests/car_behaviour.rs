@@ -796,3 +796,49 @@ fn braking_on_flat_ground_dives_the_nose_and_lifts_the_tail() {
         assert!(rb < rc, "{}: braking rear {rb} vs coasting {rc}", cfg.id);
     }
 }
+
+/// A tick of input with analog left/right strengths (the way a wheel drives the car) and the throttle.
+fn wheel_input(left: f32, right: f32) -> CarInput {
+    let mut a = [0.0f32; 11];
+    a[FWD_PEDAL] = 0.3;
+    a[STEER_LEFT] = left;
+    a[STEER_RIGHT] = right;
+    CarInput(a)
+}
+
+fn steering_after(cfg: &CarConfig, direct: bool, left: f32, right: f32, slide: bool) -> Option<f64> {
+    let mut sim = Sim::new(cfg, |_| {})?;
+    sim.car.direct_steering = direct;
+    sim.set_velocity(if slide { [6.0, 0.0, -14.0] } else { [0.0, 0.0, -14.0] });
+    sim.run(&wheel_input(left, right), 30);
+    Some(sim.car.steering)
+}
+
+#[test]
+fn direct_steering_turns_the_wheels_in_proportion_to_the_wheel_angle() {
+    for cfg in fixture_cars() {
+        let Some(zero) = steering_after(&cfg, true, 0.0, 0.0, false) else { return };
+        assert!(zero.abs() < 1e-9, "{}: a centred wheel steers straight ({zero})", cfg.id);
+        let mut last = 0.0;
+        for s in [0.25f32, 0.5, 0.75, 1.0] {
+            let left = steering_after(&cfg, true, s, 0.0, false).unwrap();
+            let right = steering_after(&cfg, true, 0.0, s, false).unwrap();
+            assert!(left.abs() > last, "{}: more wheel angle, more road-wheel angle", cfg.id);
+            assert!((left + right).abs() < 1e-9, "{}: left and right mirror each other", cfg.id);
+            assert!(left * right < 0.0, "{}: they turn opposite ways", cfg.id);
+            last = left.abs();
+        }
+        let half = steering_after(&cfg, true, 0.5, 0.0, false).unwrap().abs();
+        assert!((half * 2.0 - last).abs() < 1e-6, "{}: half the wheel is half the lock", cfg.id);
+    }
+}
+
+#[test]
+fn direct_steering_ignores_the_assists_that_would_counter_steer_a_slide() {
+    for cfg in fixture_cars() {
+        let Some(direct) = steering_after(&cfg, true, 0.0, 0.0, true) else { return };
+        assert!(direct.abs() < 1e-9, "{}: the driver, not the car, decides to catch the slide ({direct})", cfg.id);
+        let assisted = steering_after(&cfg, false, 0.0, 0.0, true).unwrap();
+        assert!(assisted.abs() > 1e-4, "{}: the assisted car does counter-steer here, so the test can tell them apart ({assisted})", cfg.id);
+    }
+}
