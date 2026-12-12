@@ -183,7 +183,7 @@ pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::C
         grip: (cfg.f64("wheel_friction_slip_front") + cfg.f64("wheel_friction_slip_rear")) * 0.5 * c.f64("run_sim_grip") * load,
         downforce: cfg.f64("downforce_front") + cfg.f64("downforce_rear"),
         load_sens,
-        brake_n: 2.0 * cfg.f64("brake_torque") * (1.0 + cfg.f64("brake_bias")) / cfg.f64("wheel_radius"),
+        brake_n: 2.0 * cfg.f64("brake_torque") * (1.0 + cfg.f64("brake_bias_front")) / cfg.f64("wheel_radius"),
         brake_grip: cfg.f64("brake_grip_mult"),
         driven: match cfg.get("drive_mode").and_then(Cv::as_i64) {
             _ if awd => 1.0,

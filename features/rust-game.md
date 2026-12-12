@@ -367,7 +367,7 @@ through `ui::DrawList`. The whole map shows from the start.
   `inputs.txt` (recent `TickInput`s, one line per tick) and `screenshot.png`.
   `--play --inputs=<snapshot>/inputs.txt [--cam=side]` replays a snapshot's inputs from a
   fresh start (menus are not in the log, so it is not exact); `--spikes` prints every frame
-  over 25 ms with its draw and sim split. See [debug-tools.md](debug-tools.md).
+  over 25 ms (or whose gap since the last frame is over 25 ms) with the whole period split into the fps-cap sleep, the input section, time outside the frame (event loop / the OS) and the force feedback send, then the frame's own sim split and the draw+present time broken into encode, surface acquire (vsync wait), queue submit and present (`present::Timing`). The per-frame debug log (`build/debug/run-*.log`) carries the same `slept_ms`, `pre_ms`, `ffb_ms` and `outside_ms`. See [debug-tools.md](debug-tools.md).
 - Replay benchmark: `viewer --replay [--rec=] [--ticks=N] [--fixed] [--software] [--out=]
   [--label=]`; web `?replay=1&full=1` ([benchmark.md](benchmark.md)). `replay_game` loads
   `Game` from `GameFiles` (`benchmark/runs/hafren.rec` and the level files) with `pose_feed`
@@ -411,7 +411,7 @@ through `ui::DrawList`. The whole map shows from the start.
 ## P overlay
 
 `Shell` (`shell.rs`, `Perf`): P (`TOGGLE_PERF_OVERLAY`) cycles off, perf page, adaptive page.
-The perf page, refreshed every 0.25 s: fps, average and worst frame; tris, draws (drew),
+The perf page, refreshed every 0.25 s: fps, average and worst frame, and `1% low` fps (the rate of the slow tail of the last 240 frames, `Perf::low_fps`: an average of 60 fps made of alternating 2 ms and 31 ms frames still reads about 32 low); two bar graphs: `frame time` (the real period between frames, waits included, so a vsync or swap-chain stall shows) and `cpu busy` (the work without the swap-chain wait); tris, draws (drew),
 objects; the threads line (terrain `Workers` jobs in flight); trees and cover counts;
 per-worker load (`platform::worker_load`). The draw numbers come from
 `Renderer::poll_stats` (`render/src/stats.rs`): while `Renderer::stats_on` is set,

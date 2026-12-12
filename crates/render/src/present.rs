@@ -6,7 +6,47 @@ pub struct Present {
     bind_group: wgpu::BindGroup,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mode {
+    pub present: wgpu::PresentMode,
+    pub latency: u32,
+}
+
+impl Mode {
+    pub fn from_config(c: &config::Config) -> Mode {
+        let name = c.get("present_mode").and_then(config::Value::as_str).unwrap_or("fifo");
+        Mode { present: parse_present(name), latency: c.i64("present_frame_latency").clamp(1, 3) as u32 }
+    }
+
+    pub fn current() -> Mode {
+        static MODE: std::sync::OnceLock<Mode> = std::sync::OnceLock::new();
+        *MODE.get_or_init(|| {
+            let mut mode = Mode::from_config(&config::Config::defaults());
+            if let Ok(name) = std::env::var("TAPPA_PRESENT_MODE") {
+                mode.present = parse_present(&name);
+            }
+            if let Some(n) = std::env::var("TAPPA_PRESENT_LATENCY").ok().and_then(|v| v.parse::<u32>().ok()) {
+                mode.latency = n.clamp(1, 3);
+            }
+            mode
+        })
+    }
+}
+
+pub fn parse_present(name: &str) -> wgpu::PresentMode {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "mailbox" => wgpu::PresentMode::Mailbox,
+        "immediate" => wgpu::PresentMode::Immediate,
+        _ => wgpu::PresentMode::Fifo,
+    }
+}
+
+pub fn resolve_present(wanted: wgpu::PresentMode, available: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+    if available.contains(&wanted) { wanted } else { wgpu::PresentMode::Fifo }
+}
+
 pub fn configure(adapter: &wgpu::Adapter, device: &wgpu::Device, surface: &wgpu::Surface, width: u32, height: u32) -> wgpu::TextureFormat {
+    let mode = Mode::current();
     let caps = surface.get_capabilities(adapter);
     let format = caps.formats.iter().copied().find(|f| !f.is_srgb()).unwrap_or(caps.formats[0]);
     surface.configure(
@@ -16,8 +56,8 @@ pub fn configure(adapter: &wgpu::Adapter, device: &wgpu::Device, surface: &wgpu:
             format,
             width,
             height,
-            present_mode: wgpu::PresentMode::Fifo,
-            desired_maximum_frame_latency: 2,
+            present_mode: resolve_present(mode.present, &caps.present_modes),
+            desired_maximum_frame_latency: mode.latency,
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
         },
@@ -97,5 +137,24 @@ impl Present {
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.draw(0..3, 0..1);
         ui(&mut pass);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wgpu::PresentMode::{Fifo, Mailbox};
+
+    #[test]
+    fn the_present_mode_name_picks_a_mode_and_anything_unknown_is_vsync() {
+        assert_eq!(parse_present("Mailbox"), Mailbox);
+        assert_eq!(parse_present("fifo"), Fifo);
+        assert_eq!(parse_present("nonsense"), Fifo);
+    }
+
+    #[test]
+    fn a_mode_the_display_lacks_falls_back_to_vsync() {
+        assert_eq!(resolve_present(Mailbox, &[Fifo]), Fifo);
+        assert_eq!(resolve_present(Mailbox, &[Fifo, Mailbox]), Mailbox);
     }
 }

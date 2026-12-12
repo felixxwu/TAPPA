@@ -163,17 +163,25 @@ pub fn translate_pad_event(id: usize, ev: gilrs::EventType) -> Option<DeviceEven
     })
 }
 
-pub struct Gamepads(Option<gilrs::Gilrs>);
+pub struct Gamepads(Option<gilrs::Gilrs>, crate::dinput::Reader);
 
 impl Gamepads {
     pub fn new() -> Self {
-        Self(gilrs::Gilrs::new().ok())
+        Self(gilrs::Gilrs::new().ok(), Default::default())
     }
 
     pub fn poll(&mut self, out: &mut Vec<DeviceEvent>) {
+        let mut wheel = Vec::new();
+        self.1.poll(&mut wheel);
+        out.extend(wheel.into_iter().map(|(code, value)| DeviceEvent::PadRawAxis { pad: crate::dinput::READER_PAD, code, value }));
+        let wheel_vendor = self.1.wheel_vendor();
         let Some(g) = &mut self.0 else { return };
         while let Some(ev) = g.next_event() {
-            if let gilrs::EventType::AxisChanged(_, value, code) = ev.event {
+            let is_wheel = wheel_vendor.is_some() && g.gamepad(ev.id).vendor_id() == wheel_vendor;
+            if is_wheel && matches!(ev.event, gilrs::EventType::AxisChanged(..)) {
+                continue;
+            }
+            if let (false, gilrs::EventType::AxisChanged(_, value, code)) = (self.1.has_wheel(), ev.event) {
                 out.push(DeviceEvent::PadRawAxis { pad: usize::from(ev.id), code: code.to_string(), value });
             }
             if let Some(e) = translate_pad_event(usize::from(ev.id), ev.event) {

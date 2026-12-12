@@ -32,12 +32,39 @@ impl Clock {
     pub fn reset(&mut self) {
         self.acc = 0.0;
     }
+
+    pub fn alpha(&self) -> f64 {
+        (self.acc / TICK_S).clamp(0.0, 1.0)
+    }
+}
+
+pub const PACE_WINDOW: usize = 6;
+pub const PACE_RESET_S: f64 = 0.1;
+
+#[derive(Default)]
+pub struct Pacer {
+    recent: std::collections::VecDeque<f64>,
+}
+
+impl Pacer {
+    pub fn smooth(&mut self, dt_s: f64) -> f64 {
+        if dt_s > PACE_RESET_S {
+            self.recent.clear();
+            return dt_s;
+        }
+        self.recent.push_back(dt_s);
+        if self.recent.len() > PACE_WINDOW {
+            self.recent.pop_front();
+        }
+        self.recent.iter().sum::<f64>() / self.recent.len() as f64
+    }
 }
 
 pub trait Sim {
     fn paused(&self) -> bool;
     fn step(&mut self) -> bool;
     fn tick_no(&self) -> usize;
+    fn set_alpha(&mut self, _alpha: f64) {}
     fn game(&self) -> Option<&Game> {
         None
     }
@@ -70,6 +97,7 @@ pub fn run_frame<S: Sim>(clock: &mut Clock, dt_s: f64, sim: &mut S, present: &mu
     let mut frame = Frame { ticks: 0, ended: false };
     if sim.paused() {
         clock.reset();
+        sim.set_alpha(1.0);
     } else {
         for _ in 0..clock.advance(dt_s) {
             if !sim.step() {
@@ -78,6 +106,9 @@ pub fn run_frame<S: Sim>(clock: &mut Clock, dt_s: f64, sim: &mut S, present: &mu
             }
             frame.ticks += 1;
         }
+    }
+    if !sim.paused() {
+        sim.set_alpha(clock.alpha());
     }
     present(sim);
     frame
@@ -102,13 +133,13 @@ pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: O
         let mut draw_ms = 0.0;
         let stepped = if warm > 0 {
             let at = platform::now_ms();
-            draw_ms = present::frame(gpu, world, sim.game(), target, t_s as f32, &mut |_| {}).0;
+            draw_ms = present::frame(gpu, world, sim.game(), target, t_s as f32, &mut |_| {}).draw_ms;
             present_ms = platform::now_ms() - at;
             Frame { ticks: 0, ended: false }
         } else {
             run_frame(&mut clock, dt, sim, &mut |s| {
                 let at = platform::now_ms();
-                draw_ms = present::frame(gpu, world, s.game(), target, t_s as f32, &mut |_| {}).0;
+                draw_ms = present::frame(gpu, world, s.game(), target, t_s as f32, &mut |_| {}).draw_ms;
                 present_ms = platform::now_ms() - at;
             })
         };
@@ -213,9 +244,13 @@ mod tests {
     struct Fake {
         paused: bool,
         ticks: usize,
+        alpha: f64,
     }
 
     impl Sim for Fake {
+        fn set_alpha(&mut self, alpha: f64) {
+            self.alpha = alpha;
+        }
         fn paused(&self) -> bool {
             self.paused
         }
@@ -248,7 +283,7 @@ mod tests {
 
     #[test]
     fn pause_stops_ticks_but_not_present() {
-        let (mut clock, mut sim) = (Clock::default(), Fake { paused: true, ticks: 0 });
+        let (mut clock, mut sim) = (Clock::default(), Fake { paused: true, ..Fake::default() });
         let mut presented = 0;
         for _ in 0..5 {
             run_frame(&mut clock, 0.1, &mut sim, &mut |_| presented += 1);
@@ -257,6 +292,45 @@ mod tests {
         sim.paused = false;
         run_frame(&mut clock, 1.0 / 60.0, &mut sim, &mut |_| {});
         assert_eq!(sim.ticks, 1, "no backlog from the paused time");
+    }
+
+    #[test]
+    fn the_frame_is_drawn_at_the_leftover_fraction_of_a_tick_and_a_paused_one_at_the_end() {
+        let (mut clock, mut sim) = (Clock::default(), Fake::default());
+        run_frame(&mut clock, TICK_S * 1.25, &mut sim, &mut |_| {});
+        assert!((sim.alpha - 0.25).abs() < 1e-6);
+        sim.paused = true;
+        run_frame(&mut clock, TICK_S, &mut sim, &mut |_| {});
+        assert_eq!(sim.alpha, 1.0);
+    }
+
+    #[test]
+    fn a_repeating_uneven_frame_pattern_advances_the_sim_evenly() {
+        let mut pacer = Pacer::default();
+        let raw = [0.0157, 0.0157, 0.019];
+        let used: Vec<f64> = (0..60).map(|i| pacer.smooth(raw[i % 3])).skip(PACE_WINDOW).collect();
+        let (lo, hi) = used.iter().fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(*x), hi.max(*x)));
+        assert!(hi - lo < 1e-9, "{lo} {hi}");
+        assert!((lo - 0.016_8).abs() < 1e-4);
+    }
+
+    #[test]
+    fn smoothing_does_not_drift_from_real_time() {
+        let mut pacer = Pacer::default();
+        let raw: Vec<f64> = (0..600).map(|i| if i % 7 == 0 { 0.022 } else { 0.0158 }).collect();
+        let used: f64 = raw.iter().map(|d| pacer.smooth(*d)).sum();
+        let real: f64 = raw.iter().sum();
+        assert!((used - real).abs() < 0.03, "{used} vs {real}");
+    }
+
+    #[test]
+    fn a_long_stall_is_taken_at_face_value_and_restarts_the_average() {
+        let mut pacer = Pacer::default();
+        for _ in 0..10 {
+            pacer.smooth(0.016);
+        }
+        assert_eq!(pacer.smooth(0.5), 0.5);
+        assert_eq!(pacer.smooth(0.020), 0.020);
     }
 
     #[test]

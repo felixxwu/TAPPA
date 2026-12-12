@@ -61,8 +61,11 @@ contact first: an airborne wheel reads 0 everywhere instead of its last loaded t
   lateral slip becomes `sin(slip angle)`, longitudinal the slip ratio. Grip therefore peaks at a fixed
   slip angle / ratio, not a fixed slip speed; the floor avoids dividing by ~0 at a standstill.
 - The combined slip `s` weights the longitudinal part by `traction_ellipse_ratio`.
-- `grip_curve(slip_peak, slide_ratio, s)`: rises linearly to 1 at `slip_peak`, then rolls off to
-  `slide_ratio` over 3× the peak.
+- `grip_curve(slip_peak, slide_ratio, fall_span, s)`: rises linearly to 1 at `slip_peak`, then rolls off
+  to `slide_ratio` over `fall_span` × the peak (`tire_fall_span` and the `grass_` / `gravel_` / `tarmac_`
+  versions; 3 on dirt, 1.5 on tarmac, so tarmac falls off about twice as steeply). The tarmac numbers
+  (`tarmac_slip_peak` 0.14 ≈ 8° of slip angle, `tarmac_slide_ratio` 0.72, `tarmac_fall_span` 1.5) follow
+  real road tyres: peak near 8°, about a quarter of the grip gone within another 12°.
 - **The curve shape depends on the surface.** `slip_peak` and `slide_ratio` are blended per contact
   from `grass_*`, `gravel_*` and `tarmac_*` (`surface_tire_params`, `tire::surface_blend`) across the
   same feathered grass↔road and gravel↔tarmac bands as μ. Tarmac peaks early and drops off sharply;
@@ -204,6 +207,6 @@ the lean (and allowed past the sideways cap, which would otherwise zero it with 
 `wheel_friction_slip_front/rear`, `grass_grip`, `gravel_grip`, `tarmac_grip`, `*_slip_peak`,
 `*_slide_ratio`, `tire_norm_floor`, `traction_ellipse_ratio`, `tire_ref_pressure`,
 `tire_load_sensitivity`, `wheel_roll_influence`, `drive_mode`, `suspension_*`, `brake_torque`,
-`brake_bias`, `brake_grip_mult`, `handbrake_torque`, `axle_inertia`, `abs_*`,
+`brake_bias_front`, `brake_grip_mult`, `handbrake_torque`, `axle_inertia`, `abs_*`,
 `low_speed_grip_boost_*`, `global_grip_mult`, `gear_ratios`, `final_drive`, `drag_coefficient`,
 `rolling_resistance`.

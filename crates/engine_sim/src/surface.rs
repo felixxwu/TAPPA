@@ -20,6 +20,7 @@ pub struct SurfaceParams {
     pub mu_mult: f64,
     pub slip_peak: f64,
     pub slide_ratio: f64,
+    pub fall_span: f64,
     pub road_weight: f64,
 }
 
@@ -30,6 +31,7 @@ pub fn surface_tire_params(cfg: &DrivetrainConfig, weather_mu: f64, surface: Opt
             mu_mult: weather_mu * surface_mult(cfg.tire_snow_grip_mult, cfg.tire_tarmac_grip_mult, 0.0, snowy),
             slip_peak: cfg.tire_slip_peak,
             slide_ratio: cfg.sliding_grip_ratio,
+            fall_span: cfg.tire_fall_span,
             road_weight: 1.0,
         };
     };
@@ -41,6 +43,7 @@ pub fn surface_tire_params(cfg: &DrivetrainConfig, weather_mu: f64, surface: Opt
             * surface_mult(cfg.tire_snow_grip_mult, cfg.tire_tarmac_grip_mult, tarmac, snowy),
         slip_peak: surface_blend(cfg.grass_slip_peak, cfg.gravel_slip_peak, cfg.tarmac_slip_peak, s),
         slide_ratio: surface_blend(cfg.grass_slide_ratio, cfg.gravel_slide_ratio, cfg.tarmac_slide_ratio, s),
+        fall_span: surface_blend(cfg.grass_fall_span, cfg.gravel_fall_span, cfg.tarmac_fall_span, s),
         road_weight: s.road as f64,
     }
 }

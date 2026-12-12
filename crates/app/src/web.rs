@@ -50,7 +50,7 @@ pub fn run_game(assets: String, levels: String) -> Result<(), JsValue> {
     use crate::play::{run, PlayOptions};
     use crate::viewer::Paths;
     let files = GameFiles { rec: "hafren.rec".into(), levels: levels.clone(), car: None };
-    run(PlayOptions { paths: Paths { assets, levels }, files, frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false, windowed: false }).map_err(|e| JsValue::from_str(&e))
+    run(PlayOptions { paths: Paths { assets, levels }, files, frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false, windowed: false, fullscreen: false, wheel_script: false }).map_err(|e| JsValue::from_str(&e))
 }
 
 #[wasm_bindgen]

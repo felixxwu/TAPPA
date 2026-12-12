@@ -10,7 +10,7 @@ use crate::input::remap::{bindings_from_json, bindings_to_json, Remap, REBINDABL
 use serde_json::Value;
 use super::account::{self, Cmd, Driver};
 use super::conflict;
-use super::settings::{self, AccountModel, Settings, SettingsModel, SettingsPage};
+use super::settings::{self, AccountModel, DeviceReport, Settings, SettingsModel, SettingsPage};
 use super::wreck;
 use ui::layout::{Kind, NodeId};
 use ui::nav::{self, Action, Nav};
@@ -22,6 +22,10 @@ pub enum Effect {
     Respawn,
     Master(f32),
     Music(f32),
+    FfbScale(f32),
+    FfbRetry,
+    FfbWheelOff,
+    FfbDamper(f32),
     Fps(i64),
     Fullscreen(bool),
     RacingLine(bool),
@@ -76,6 +80,7 @@ pub struct Menus {
     pub remap: Remap,
     run_page: Option<super::run::RunPage>,
     settings_from_run: bool,
+    pub probe: Option<fn() -> Vec<DeviceReport>>,
     weathers: Vec<String>,
     capture: Option<(usize, usize)>,
     busy: Option<Busy>,
@@ -93,7 +98,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, remap: Remap::default(), weathers: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
+        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
         m.refresh_binds();
         m
     }
@@ -285,6 +290,14 @@ impl Menus {
             "wipe_failed" => {
                 self.account.cmds.push(Cmd::Reboot);
                 return self.close_effects();
+            }
+            "ffb_retry" => {
+                self.close();
+                return vec![Effect::FfbRetry];
+            }
+            "ffb_wheel_off" => {
+                self.close();
+                return vec![Effect::FfbWheelOff];
             }
             "later" => Cmd::Later,
             "use_cloud" => Cmd::UseCloud,
@@ -534,6 +547,19 @@ impl Menus {
         self.refresh_binds();
     }
 
+    fn refresh_devices(&mut self) {
+        let keyboard: Vec<String> = settings::BINDINGS.iter().enumerate().map(|(i, b)| format!("{}: {}", b.1, self.model.binds.get(i).map_or(b.2.split('|').next().unwrap_or(""), |k| k[0].as_str()))).collect();
+        let mut list = vec![
+            DeviceReport { name: "Keyboard".into(), lines: keyboard },
+            DeviceReport { name: "Mouse".into(), lines: vec!["Pointer, buttons and scroll wheel work in menus.".into()] },
+        ];
+        if self.model.touch {
+            list.push(DeviceReport { name: "Touch screen".into(), lines: vec!["Tap and drag.".into()] });
+        }
+        list.extend(self.probe.map_or(vec![], |p| p()));
+        self.model.devices = list;
+    }
+
     fn refresh_binds(&mut self) {
         self.model.binds = REBINDABLE.iter().map(|(a, _)| [SLOT_KEYBOARD, SLOT_CONTROLLER].map(|s| describe(self.remap.current_event(*a, s)))).collect();
     }
@@ -575,6 +601,22 @@ impl Menus {
         if self.busy.as_ref().is_some_and(|b| !b.showing()) && now >= self.busy_until {
             self.busy = None;
         }
+    }
+
+    pub fn dismiss_ffb_failed(&mut self) {
+        if self.popup.as_ref().is_some_and(|p| p.1.actions.iter().any(|a| a.key == "ffb_retry")) {
+            self.popup = None;
+            self.close();
+        }
+    }
+
+    pub fn show_ffb_failed(&mut self, error: &str) -> bool {
+        if self.popup.is_some() {
+            return false;
+        }
+        self.open();
+        self.open_popup(confirm::ffb_failed(error));
+        true
     }
 
     pub fn show_wipe_failed(&mut self) -> bool {
@@ -665,6 +707,23 @@ impl Menus {
                 self.show(Some(key));
                 vec![Effect::DevMode(self.model.dev_mode)]
             }
+            "devices" => {
+                self.refresh_devices();
+                self.settings.open(key);
+                self.show(None);
+                vec![]
+            }
+            "refresh_devices" if self.settings.page == SettingsPage::Devices => {
+                self.refresh_devices();
+                self.show(Some(key));
+                vec![]
+            }
+            "info" => vec![],
+            k if self.settings.page == SettingsPage::Devices && k.starts_with("device:") => {
+                self.settings.page = SettingsPage::Device(k["device:".len()..].parse().unwrap_or(0));
+                self.show(None);
+                vec![]
+            }
             k if settings::CATEGORIES.iter().any(|(c, _)| *c == k) || k == "dev" => {
                 self.settings.open(k);
                 self.show(None);
@@ -687,6 +746,14 @@ impl Menus {
             (View::Settings, "master") => {
                 self.model.master = v;
                 Effect::Master(v)
+            }
+            (View::Settings, "ffb_damper") => {
+                self.model.ffb_damper = v;
+                Effect::FfbDamper(v)
+            }
+            (View::Settings, "ffb") => {
+                self.model.ffb = v;
+                Effect::FfbScale(v)
             }
             (View::Settings, "music") => {
                 self.model.music = v;

@@ -23,7 +23,7 @@ handling sliders in `[-1, +1]` (clamped by `tune_axis`), default `0` = neutral.
 | Axis | Range | Maps to |
 |------|-------|---------|
 | `grip_balance` | −1 understeer ↔ +1 oversteer | `wheel_friction_slip_front × (1 + t·tuning_grip_authority)`, `_rear × (1 − t·tuning_grip_authority)` |
-| `brake_bias` | −1 rearward ↔ +1 forward | `brake_bias + t·tuning_brake_authority` |
+| `brake_bias` | −1 rearward ↔ +1 forward | `brake_bias_front + t·tuning_brake_authority` |
 | `aero_balance` | −1 front ↔ +1 rear | `downforce_front × (1 − t·tuning_aero_authority)`, `downforce_rear × (1 + t·tuning_aero_authority)` |
 | `engine_detune` | 0–1 | `peak_torque × detune` |
 
@@ -40,18 +40,18 @@ drive mode and `gear_for_top_speed`. Because each fitting starts from the game's
 config, nothing compounds between fittings. `fitting::apply` pushes the result into the
 live car (`push`).
 
-Each car authors its own `brake_bias` in `config/catalogue/cars.json`; `apply_car` copies
+Each car authors its own `brake_bias_front` in `config/catalogue/cars.json`; `apply_car` copies
 it onto the config, falling back to the `game.toml` default. The tuning shifts it about
 that baseline.
 
 ## The brake-bias split
 
-`brake_bias` is the front axle's share of foot-brake torque. In the drivetrain step the
-foot brake is `total = brake × brake_torque × 2`, split `front = total × brake_bias`,
-`rear = total × (1 − brake_bias)` plus the handbrake's `handbrake_torque`. The `× 2`
-makes `brake_bias = 0.5` an even split of `brake_torque` per axle.
+`brake_bias_front` is the front axle's share (0.45 = 45% of braking at the front, 55% at the rear) of foot-brake torque. In the drivetrain step the
+foot brake is `total = brake × brake_torque × 2`, split `front = total × brake_bias_front`,
+`rear = total × (1 − brake_bias_front)` plus the handbrake's `handbrake_torque`. The `× 2`
+makes `brake_bias_front = 0.5` an even split of `brake_torque` per axle.
 
 ## Config knobs
 
-`config/game.toml`: `brake_bias` (fallback front share for a car without one),
+`config/game.toml`: `brake_bias_front` (fallback front share for a car without one),
 `tuning_grip_authority`, `tuning_brake_authority`, `tuning_aero_authority`.

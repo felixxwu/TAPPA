@@ -283,6 +283,117 @@ mod menus {
         }
     }
 
+    fn fake_probe() -> Vec<game::pages::settings::DeviceReport> {
+        vec![game::pages::settings::DeviceReport { name: "Test wheel".into(), lines: vec!["Axes (1)".into(), "  axis 0:48: Unmapped".into(), "Buttons (0)".into()] }]
+    }
+
+    #[test]
+    fn input_devices_list_every_device_and_open_a_report_by_keyboard_and_back_steps_out() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.probe = Some(fake_probe);
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "devices");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        assert_eq!(m.settings.page, SettingsPage::Devices);
+        for key in ["device:0", "device:1", "device:2", "refresh_devices"] {
+            assert!(m.page.as_ref().unwrap().node(key).is_some(), "{key} is listed (keyboard, mouse, the probed wheel)");
+        }
+        focus(&mut m, "device:2");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        assert_eq!(m.settings.page, SettingsPage::Device(2));
+        let page = m.page.as_ref().unwrap();
+        let rows = page.keys.iter().filter(|(_, k)| k == "info").count();
+        assert_eq!(rows, 3, "one row per report line, each reachable by up/down");
+        m.press(Nav::Back);
+        laid_out(&mut m, &font);
+        assert_eq!(m.settings.page, SettingsPage::Devices);
+        m.press(Nav::Back);
+        laid_out(&mut m, &font);
+        assert_eq!(m.settings.page, SettingsPage::List);
+    }
+
+    #[test]
+    fn force_feedback_slider_is_reachable_by_keyboard_and_steps_the_scale() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "devices");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "ffb");
+        let before = m.model.ffb;
+        let fx = m.press(Nav::Right);
+        assert_eq!(fx.len(), 1);
+        assert!(matches!(fx[0], game::pages::menus::Effect::FfbScale(v) if v > before));
+        assert!(m.model.ffb > before);
+    }
+
+    #[test]
+    fn the_force_feedback_slider_spends_a_third_of_its_travel_below_ten_percent() {
+        assert!(game::persist::ffb_scale_of(0.3) < 0.1);
+        assert_eq!(game::persist::ffb_scale_of(0.0), 0.0);
+        assert_eq!(game::persist::ffb_scale_of(1.0), 1.0);
+    }
+
+    #[test]
+    fn wheel_damping_slider_is_reachable_by_keyboard_and_steps_the_damper() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "devices");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "ffb_damper");
+        let before = m.model.ffb_damper;
+        let fx = m.press(Nav::Right);
+        assert_eq!(fx.len(), 1);
+        assert!(matches!(fx[0], game::pages::menus::Effect::FfbDamper(v) if v > before));
+    }
+
+    #[test]
+    fn a_failed_wheel_open_offers_retry_or_no_wheel_by_keyboard_and_back_drops_the_wheel() {
+        use game::pages::menus::Effect;
+        let Some(font) = font() else { return };
+        let open = || {
+            let mut m = Menus::default();
+            assert!(m.show_ffb_failed("Access is denied"));
+            laid_out(&mut m, &font);
+            m
+        };
+        let mut m = open();
+        assert!(!m.show_ffb_failed("again"), "a second warning does not stack over the first");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::FfbRetry], "Retry is focused first");
+        assert!(!m.is_open(), "choosing closes the menu");
+        let mut m = open();
+        assert_eq!(m.press(Nav::Back), vec![Effect::FfbWheelOff]);
+    }
+
+    #[test]
+    fn a_wheel_that_opens_later_dismisses_its_own_warning_and_only_that() {
+        let mut m = Menus::default();
+        assert!(m.show_ffb_failed("Access is denied"));
+        m.dismiss_ffb_failed();
+        assert!(!m.is_open());
+        m.show_notice("Not yet");
+        m.dismiss_ffb_failed();
+        assert!(m.is_open(), "another popup stays");
+    }
+
     fn focus(m: &mut Menus, key: &str) {
         let n = m.page.as_ref().unwrap().node(key).unwrap();
         m.tree.focus = Some(n);

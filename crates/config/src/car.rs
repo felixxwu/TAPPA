@@ -125,7 +125,7 @@ impl Catalogue {
         let or_zero = |k: &str| spec.get(k).and_then(Value::as_f64).unwrap_or(0.0);
         cfg.set_num("downforce_front", or_zero("downforce_front")).unwrap();
         cfg.set_num("downforce_rear", or_zero("downforce_rear")).unwrap();
-        for field in ["brake_bias", "brake_torque", "suspension_travel", "suspension_stiffness"] {
+        for field in ["brake_bias_front", "brake_torque", "suspension_travel", "suspension_stiffness"] {
             let x = spec.get(field).and_then(Value::as_f64).unwrap_or_else(|| cfg.f64(field));
             cfg.set_num(field, x).unwrap();
         }

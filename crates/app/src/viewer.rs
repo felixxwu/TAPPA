@@ -926,6 +926,8 @@ fn car_footprint(car: &CarSource) -> [f32; 2] {
 
 pub struct World {
     pub renderer: Renderer,
+    pub alpha: f32,
+    smooth: crate::smooth::Smooth,
     pub size: (u32, u32),
     inp: Inputs,
     layout: Layout,
@@ -985,7 +987,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), player_spin: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
+        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), player_spin: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
     }
 
     pub fn set_car_source(&mut self, car: CarSource) -> Result<(), String> {
@@ -1296,6 +1298,11 @@ impl World {
         } else if let Some(mode) = &self.cam {
             f[..12].copy_from_slice(&car_cam(&game_pose(&game.car.vehicle.transform), mode));
         }
+        let car_raw = game_pose(&game.car.vehicle.transform);
+        self.smooth.push(game.tick_no as u64, car_raw, std::array::from_fn(|i| f[i]));
+        let blend = self.alpha < 1.0 && self.eye.is_none() && self.cam.is_none();
+        let view12 = if blend { self.smooth.view(self.alpha) } else { std::array::from_fn(|i| f[i]) };
+        f[..12].copy_from_slice(&view12);
         self.last_camera = f;
         let aspect = self.size.0 as f32 / self.size.1 as f32;
         let (cam, eye) = camera_at(&f, aspect, self.renderer.batch_count());
@@ -1327,10 +1334,18 @@ impl World {
         let chunks = game.streamer.as_ref().map(|s| &s.chunks);
         let ground_terrain = game.streamer.as_ref().map(|s| &*s.terrain);
         changes.extend(self.live.fill(&mut self.renderer, &mut |k| want(inp, layout, chunks, &game.felled, &game.cover, ground_terrain, &cuts, k), LIVE_PER_FRAME));
-        let pose = game_pose(&game.car.vehicle.transform);
+        let pose = if blend { self.smooth.car(self.alpha) } else { car_raw };
         let chunks = game.streamer.as_ref().map(|s| &s.chunks);
         self.set_car_pose(pose, chunks);
         self.pose_wheels(game);
+        if let Some(car) = self.renderer.car_mut() {
+            self.smooth.set_wheels(car.wheels.iter().map(|w| [w.hub[0], w.hub[1], w.hub[2], w.steer, w.lean, w.spin]).collect());
+            if blend {
+                for (w, b) in car.wheels.iter_mut().zip(self.smooth.wheels(self.alpha)) {
+                    (w.hub, w.steer, w.lean, w.spin) = ([b[0], b[1], b[2]], b[3], b[4], b[5]);
+                }
+            }
+        }
         self.set_lamps(game);
         self.pose_ghost(game);
         self.pose_players(game);
@@ -1361,7 +1376,7 @@ impl World {
         });
         self.renderer.set_debug(shapes.as_ref().map(|(t, l)| (&t[..], &l[..])));
         self.apply_weather(game);
-        self.pose_cockpit(game, &view.transform, cockpit);
+        self.pose_cockpit(game, view12, cockpit);
         params::set_time(&mut self.params, self.frozen.as_ref().map_or(seconds, |f| f.seconds));
         self.renderer.set_params(&self.params);
         self.renderer.frame(&cam, &changes, enc);
@@ -1495,14 +1510,14 @@ impl World {
         }
     }
 
-    fn pose_cockpit(&mut self, game: &Game, eye: &gdcompat::Transform3D, shown: bool) {
+    fn pose_cockpit(&mut self, game: &Game, eye: [f32; 12], shown: bool) {
         let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
         let Some(c) = self.renderer.cockpit_mut() else { return };
         c.visible = shown;
         if !shown {
             return;
         }
-        c.pose = game_pose(eye);
+        c.pose = eye;
         c.light = light;
         c.wheels[0] = render::cockpit::wheel_pose(game.car.steering as f32, game.config.f64("cockpit_steer_ratio") as f32);
     }

@@ -65,6 +65,7 @@ fn paint_hud(name: &str, font: &ui::FontMetrics, list: &mut DrawList) {
         boost: f("boost", -1.0),
         nitrous: f("nitrous", -1.0),
         nitrous_on: st["nitrous_on"].as_bool().unwrap_or(false),
+        abs: Some(false),
         ..hud.dial
     };
     hud.impact_flash = f("flash", 0.0);
@@ -196,7 +197,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         chrome::paint_pause_button(FRAME, &mut list);
     } else {
         if name == "wreck" {
-            let d = Dial { rpm: 1000.0, scale_rpm: 8000.0, redline_rpm: 7000.0, gear_text: "1".into(), hp: 1.0, hp_color: gauge_color(HP_HUE_FULL), ..Dial::default() };
+            let d = Dial { rpm: 1000.0, scale_rpm: 8000.0, redline_rpm: 7000.0, gear_text: "1".into(), hp: 1.0, hp_color: gauge_color(HP_HUE_FULL), abs: Some(true), ..Dial::default() };
             minimap_rgba = Some(spawn_minimap(levels, true).await?);
             chrome::paint_minimap(FRAME, &mut list);
             let r = dial::home_rect(FRAME, HUD_GAP);

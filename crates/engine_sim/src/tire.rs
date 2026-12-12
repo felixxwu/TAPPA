@@ -9,11 +9,11 @@ pub fn grip_fraction(slip: f64, slip_peak: f64) -> f64 {
     slip / slip_peak
 }
 
-pub fn grip_curve(slip_peak: f64, slide_ratio: f64, s: f64) -> f64 {
+pub fn grip_curve(slip_peak: f64, slide_ratio: f64, fall_span: f64, s: f64) -> f64 {
     if s <= slip_peak {
         return s / slip_peak;
     }
-    let t = clampf((s - slip_peak) / (3.0 * slip_peak), 0.0, 1.0);
+    let t = clampf((s - slip_peak) / (fall_span.max(1e-6) * slip_peak), 0.0, 1.0);
     lerpf(1.0, slide_ratio, t)
 }
 
@@ -56,9 +56,26 @@ mod tests {
 
     #[test]
     fn curve_rises_to_peak_then_falls_to_the_plateau() {
-        assert_eq!(grip_curve(0.1, 0.8, 0.05), 0.5);
-        assert_eq!(grip_curve(0.1, 0.8, 0.1), 1.0);
-        assert_eq!(grip_curve(0.1, 0.8, 10.0), 0.8);
+        assert_eq!(grip_curve(0.1, 0.8, 3.0, 0.05), 0.5);
+        assert_eq!(grip_curve(0.1, 0.8, 3.0, 0.1), 1.0);
+        assert_eq!(grip_curve(0.1, 0.8, 3.0, 10.0), 0.8);
+    }
+
+    #[test]
+    fn a_shorter_fall_span_drops_grip_sooner_but_never_moves_the_peak_or_the_plateau() {
+        let (peak, plateau) = (0.1, 0.7);
+        for span in [0.5, 1.5, 3.0] {
+            assert_eq!(grip_curve(peak, plateau, span, peak), 1.0);
+            assert_eq!(grip_curve(peak, plateau, span, 10.0), plateau);
+            let mut last = 1.0;
+            for i in 1..=40 {
+                let g = grip_curve(peak, plateau, span, peak + i as f64 * 0.01);
+                assert!(g <= last + 1e-12, "grip never rises again past the peak (span {span})");
+                last = g;
+            }
+        }
+        let past_peak = peak * 1.5;
+        assert!(grip_curve(peak, plateau, 1.0, past_peak) < grip_curve(peak, plateau, 3.0, past_peak));
     }
 
     #[test]

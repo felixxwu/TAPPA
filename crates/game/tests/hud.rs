@@ -84,6 +84,15 @@ fn dial_scale_and_gauges() {
         format!("{:?}", out.quads.last().unwrap())
     };
     assert_eq!(last(8.0), last(123.0), "the mph label stays put");
+    let abs = |abs: Option<bool>| {
+        let mut out = DrawList::default();
+        dial::Dial { abs, ..Default::default() }.paint([0.0, 0.0], &font, 0.0, &mut out);
+        out.quads
+    };
+    let (none, idle, active) = (abs(None), abs(Some(false)), abs(Some(true)));
+    assert!(idle.len() > none.len(), "a car with ABS gets the light, one without gets nothing");
+    assert_eq!(idle.len(), active.len());
+    assert_ne!(format!("{idle:?}"), format!("{active:?}"), "the light changes colour while ABS works");
 }
 
 #[test]

@@ -237,6 +237,24 @@ fn spin_assist_yaws_the_nose_back_toward_travel() {
 }
 
 #[test]
+fn spin_assist_uses_its_own_strength_with_a_wheel() {
+    let yaw = |direct: bool, wheel_accel: f64| {
+        let mut sim = Sim::new(&baseline_car(), |c| {
+            c["spin_assist_accel"] = json!(1.5);
+            c["spin_assist_accel_wheel"] = json!(wheel_accel);
+            c["spin_assist_angle"] = json!(0.2);
+        })?;
+        sim.car.direct_steering = direct;
+        sim.set_velocity([8.0, 0.0, -8.0]);
+        sim.run(&CarInput::default(), 5);
+        Some(sim.car.vehicle.angular_velocity.y)
+    };
+    let (Some(pad), Some(wheel_off), Some(wheel_on)) = (yaw(false, 0.0), yaw(true, 0.0), yaw(true, 1.5)) else { return };
+    assert!(pad < wheel_off - 0.01, "a wheel strength of 0 leaves the wheel without the assist: {pad} vs {wheel_off}");
+    assert!((wheel_on - pad).abs() < 1e-3, "the wheel strength is what a wheel gets: {wheel_on} vs {pad}");
+}
+
+#[test]
 fn spin_assist_is_suppressed_by_the_handbrake() {
     let (Some(on), Some(off)) = (yaw_rate_after_slide(1.5, true), yaw_rate_after_slide(0.0, true)) else { return };
     assert!((on - off).abs() < 1e-3, "{on} vs {off}");

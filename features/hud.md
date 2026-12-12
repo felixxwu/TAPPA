@@ -32,9 +32,10 @@ them together with the minimap, as one band, so the two always stay level
 | `temp`, `overheating` | the **face** glows red from the rim inward above half temperature; "x1000" becomes a blinking **HOT** while overheating | `Hud::update_temp`: `Damage::temp_fraction` / `is_overheating`. `-1` when the damage model has no `thermal` |
 | `boost` | arc in the empty bottom quarter, labelled BOOST | `engine.boost_reading()` (the larger of turbo and supercharger, see [forced-induction.md](forced-induction.md)); `-1` unless `has_forced_induction()` |
 | `nitrous`, `nitrous_on` | ring of 10 violet pips round the gear; lit pips grow while firing | `engine.nitrous_fraction()`, `engine.nitrous_delivering`; `-1` unless `has_nitrous()` |
+| `abs` | small ABS icon (ringed dot between two brackets, the standard dashboard symbol) at the dial's lower right: amber while any wheel's ABS is releasing, dark otherwise; hidden when `abs_enabled` is off | `Drivetrain::abs_light()` (`None` without ABS) |
 
 While spectating another player (`Game::spectate_pose`), rpm, gear, speed and HP come from
-that player's pose and boost / nitrous are hidden.
+that player's pose and boost / nitrous / ABS light are hidden.
 
 Boost and nitrous colours are fixed hues from the same `gauge_color` family as the health
 grade (`BOOST_HUE`, `NITROUS_HUE`), kept far apart because both can show at once. Text is

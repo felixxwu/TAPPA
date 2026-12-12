@@ -7,6 +7,8 @@ pub mod storage;
 use std::sync::mpsc::{channel, Receiver};
 
 pub mod clipboard;
+pub mod dinput;
+pub mod ffb;
 pub mod input;
 pub mod lifecycle;
 pub mod memory;

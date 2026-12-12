@@ -29,6 +29,20 @@ pub fn describe(p: &PadInfo) -> String {
     s
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct PadReport {
+    pub name: String,
+    pub lines: Vec<String>,
+}
+
+pub fn input_lines(axes: &[(String, String)], buttons: &[(String, String)]) -> Vec<String> {
+    let mut lines = vec![format!("Axes ({})", axes.len())];
+    lines.extend(axes.iter().map(|(code, name)| format!("  axis {code}: {name}")));
+    lines.push(format!("Buttons ({})", buttons.len()));
+    lines.extend(buttons.iter().map(|(code, name)| format!("  button {code}: {name}")));
+    lines
+}
+
 #[derive(Default)]
 pub struct AxisRanges(BTreeMap<(usize, String), (f32, f32)>);
 
@@ -91,6 +105,47 @@ mod native {
         }
     }
 
+    pub fn reports() -> Vec<PadReport> {
+        let Ok(mut gilrs) = Gilrs::new() else { return vec![] };
+        while gilrs.next_event_blocking(Some(Duration::from_millis(250))).is_some() {}
+        gilrs
+            .gamepads()
+            .map(|(id, g)| {
+                let info = info_of(usize::from(id), &g);
+                let named_axis = |code: gilrs::ev::Code| ALL_AXES.iter().find(|a| g.axis_code(**a) == Some(code)).map_or("Unmapped".to_string(), |a| format!("{a:?}"));
+                let named_button = |code: gilrs::ev::Code| ALL_BUTTONS.iter().find(|b| g.button_code(**b) == Some(code)).map_or("Unmapped".to_string(), |b| format!("{b:?}"));
+                let axes: Vec<_> = g.state().axes().map(|(c, _)| (c.to_string(), named_axis(c))).collect();
+                let buttons: Vec<_> = g.state().buttons().map(|(c, _)| (c.to_string(), named_button(c))).collect();
+                let mut lines: Vec<String> = describe(&info).lines().skip(1).map(|l| l.trim().to_string()).collect();
+                lines.extend(input_lines(&axes, &buttons));
+                PadReport { name: info.name, lines }
+            })
+            .collect()
+    }
+
+    const ALL_AXES: [gilrs::Axis; 8] = [gilrs::Axis::LeftStickX, gilrs::Axis::LeftStickY, gilrs::Axis::LeftZ, gilrs::Axis::RightStickX, gilrs::Axis::RightStickY, gilrs::Axis::RightZ, gilrs::Axis::DPadX, gilrs::Axis::DPadY];
+    const ALL_BUTTONS: [gilrs::Button; 19] = [
+        gilrs::Button::South,
+        gilrs::Button::East,
+        gilrs::Button::North,
+        gilrs::Button::West,
+        gilrs::Button::C,
+        gilrs::Button::Z,
+        gilrs::Button::LeftTrigger,
+        gilrs::Button::LeftTrigger2,
+        gilrs::Button::RightTrigger,
+        gilrs::Button::RightTrigger2,
+        gilrs::Button::Select,
+        gilrs::Button::Start,
+        gilrs::Button::Mode,
+        gilrs::Button::LeftThumb,
+        gilrs::Button::RightThumb,
+        gilrs::Button::DPadUp,
+        gilrs::Button::DPadDown,
+        gilrs::Button::DPadLeft,
+        gilrs::Button::DPadRight,
+    ];
+
     pub fn monitor(seconds: Option<f32>) -> Result<(), String> {
         let mut gilrs = Gilrs::new().map_err(|e| format!("could not start the controller backend: {e}"))?;
         let found: Vec<PadInfo> = gilrs.gamepads().map(|(id, g)| info_of(usize::from(id), &g)).collect();
@@ -130,7 +185,12 @@ mod native {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use native::{info_of, monitor};
+pub use native::{info_of, monitor, reports};
+
+#[cfg(target_arch = "wasm32")]
+pub fn reports() -> Vec<PadReport> {
+    Vec::new()
+}
 
 #[cfg(test)]
 mod tests {
@@ -189,5 +249,12 @@ mod tests {
         assert!(format_axis(1, "Unknown", "0:3", 1.0, Some((-1.0, 1.0))).ends_with("seen -1.000 .. +1.000"));
         assert_eq!(format_button(0, "South", "1:304", true), "pad 0 button 1:304 (South) pressed");
         assert!(format_button(0, "South", "1:304", false).ends_with("released"));
+    }
+
+    #[test]
+    fn the_input_list_counts_and_names_every_axis_and_button() {
+        let lines = input_lines(&[("0:48".into(), "LeftStickX".into()), ("0:49".into(), "Unmapped".into())], &[("1:304".into(), "South".into())]);
+        assert_eq!(lines, ["Axes (2)", "  axis 0:48: LeftStickX", "  axis 0:49: Unmapped", "Buttons (1)", "  button 1:304: South"]);
+        assert_eq!(input_lines(&[], &[]), ["Axes (0)", "Buttons (0)"]);
     }
 }

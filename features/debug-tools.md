@@ -6,6 +6,7 @@
 `crates/app/src/shell.rs`, no settings gate). In photo mode H instead hides the photo legend.
 While it is on:
 
+- a line graph of the last 240 frames of wheel force feedback output (-1..1, green, zero line in white) sits under the readouts (`Shell::paint_ffb`, fed by `Shell::feed_ffb` from `play.rs`; flat with no wheel);
 - the car body is hidden (`car.body_hidden` in `app::viewer`), so the collision hull shows;
 - force arrows, the see-through collision hull and ground tile borders are drawn
   (`crates/game/src/debug_draw.rs`, drawn over the scene ignoring depth by

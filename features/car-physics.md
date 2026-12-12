@@ -106,7 +106,8 @@ would play.
   (scaled by the car's yaw inertia, so heavy and light cars get the same help) pulls the nose back,
   ramping from 0 at the threshold to full at twice it, with a yaw-rate damping term
   (`SPIN_ASSIST_DAMPING`). Off while the handbrake is held, so deliberate drifts work, and below
-  2 m/s of travel.
+  2 m/s of travel. With a steering wheel (`direct_steering`) it uses `spin_assist_accel_wheel` (0 = off)
+  instead of `spin_assist_accel`.
 - **Level assist** (`apply_level_assist`; `level_assist_torque`). A roll and pitch torque about
   `car_up × reference_up`, so it never yaws, growing with the tilt, with damping
   (`LEVEL_ASSIST_DAMPING`). Airborne (any wheel off the ground) it is full strength toward world
@@ -227,7 +228,7 @@ as a crash.
 
 | Input | Torque | Target |
 |-------|--------|--------|
-| Brake | `brake_torque`, split front/rear by `brake_bias` | all 4 wheels |
+| Brake | `brake_torque`, split front/rear by `brake_bias_front` | all 4 wheels |
 | Handbrake | `handbrake_torque` | rear axle only |
 | Auto parking | full brake | all 4 below 2 m/s with no pedal |
 

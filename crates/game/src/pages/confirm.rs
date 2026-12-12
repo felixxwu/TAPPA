@@ -119,3 +119,14 @@ pub fn wipe_progress(body: &str) -> ConfirmSpec {
         back_index: 0,
     }
 }
+
+pub fn ffb_failed(error: &str) -> ConfirmSpec {
+    ConfirmSpec {
+        title: "Wheel force feedback failed".into(),
+        body: format!("The wheel could not be opened for force feedback: {error}. Close any other program or game window using the wheel, then retry."),
+        stats: Vec::new(),
+        actions: vec![Action::new("Retry", "ffb_retry"), Action::new("Don't use my wheel", "ffb_wheel_off")],
+        default_index: 0,
+        back_index: 1,
+    }
+}

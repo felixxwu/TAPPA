@@ -14,7 +14,7 @@
 `crates/ui/tests/ui.rs` → `every_registered_page_is_navigable`.
 
 The settings page opens from the pause menu ([menus.md](menus.md)). Its categories
-(`CATEGORIES`): Audio, Display, Camera, Key bindings (hidden on touch), Mobile controls,
+(`CATEGORIES`): Audio, Display, Camera, Key bindings (hidden on touch), Input devices, Mobile controls,
 Account, Reset progress, plus Dev.
 
 **Two things every new setting needs, both easy to miss:**
@@ -58,14 +58,22 @@ pause menu opens (`Shell::open_pause`, and the per-frame sync in `Shell::prepare
 
 - **Audio:** Master and Music sliders → `Audio::set_master_volume` / `set_music_volume`, saved as
   `master_volume` / `music_volume` and restored at start (`persist::restore_device_settings`).
-- **Display:** frame-rate options (`FPS_OPTIONS`, saved as `fps_cap`; `play.rs` waits out the rest of
-  each frame's budget, `game::shell::fps::wait_ms`), Fullscreen (only where
+- **Display:** frame-rate options (`FPS_OPTIONS`: Auto, 30, 60, Uncapped; Auto = `fps::AUTO`, resolved each frame by `fps::resolve_auto` to the monitor refresh rate rounded down, read from winit every 2 s in `play.rs` and 60 when unknown; saved as `fps_cap`; `play.rs` waits out the rest of
+  each frame's budget, `game::shell::fps::wait_ms`; the desktop default is `target_fps = -1` (Auto): with vsync (`present_mode = fifo`) an uncapped game queues frames in bursts, a quick few then a long wait, which measured as a 95th-percentile frame of 34 ms against 19 ms with a 58-60 cap), Fullscreen (only where
   `SettingsModel::can_fullscreen`, i.e. not iOS/Android; toggles the window), Racing line,
   Steering assist.
 - **Camera:** Chase / Bonnet / Cockpit (`CAMERA_OPTIONS`) → `CameraManager::set_mode`, saved as `camera_mode` and
   restored at start.
 - **Key bindings:** one row per action (`BINDINGS`), a keyboard and a controller column;
   press a cell, then a key or button. See [controls.md](controls.md).
+- **Input devices:** `SettingsPage::Devices` lists Keyboard, Mouse, Touch screen (touch only) and every
+  controller; picking one opens `SettingsPage::Device(i)`, a report with one focusable row per line (so up/down
+  scrolls it). The controller part comes from `platform::dinput::reports` on Windows (DirectInput `EnumObjects`: every axis, button and hat by name; Windows' gamepad layer, and so `gilrs`, shows the Moza R3 as 2 axes and no buttons), else `platform::pads::reports` (fresh `gilrs` instance: name, ids, mapping,
+  force feedback and every axis and button the device has, with its raw code and mapped name; values are not live,
+  `Pads.bat` shows those). `Menus::probe` supplies it (set in `Shell::new`), `Menus::refresh_devices` runs it when the
+  page opens and on its Refresh button. Test: `crates/game/tests/pages.rs` `input_devices_list_every_device_…`.
+- **Force feedback slider:** the first row of the Input devices page (key `ffb`, `Effect::FfbScale`). Saved in the profile as `ffb_scale` (slider position 0-1, `persist::saved_ffb_slider`, default `ffb_slider_default` in `config/game.toml`); the strength is the position squared (`persist::ffb_scale_of`, so the bottom third of the slider covers 0-10%, and the label shows the strength), and `play.rs` multiplies `ffb_gain` by it. Test: `force_feedback_slider_is_reachable_by_keyboard_…`.
+  Under it a **Wheel damping** slider (key `ffb_damper`, `Effect::FfbDamper`, profile `ffb_damper`, `persist::saved_ffb_damper`, default `ffb_damper` in `config/game.toml`) sets the damper effect's strength. Test: `wheel_damping_slider_is_reachable_by_keyboard_…`.
 - **Mobile controls:** the six touch layouts (`SCHEME_OPTIONS`), see
   [mobile-controls.md](mobile-controls.md).
 - **Account:** cloud sign-in, sync, delete account ([cloud-save.md](cloud-save.md)).

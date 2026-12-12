@@ -111,6 +111,7 @@ tufts last, and counts the rest in `dropped`.
 - The frame is `render_height` tall and as wide as the window's stretch allows
   (`viewer.rs` `World::fit_window` → `Renderer::resize`, `Present::set_source`);
   `present.rs` / `blit.wgsl` scale it to the window nearest-neighbour.
+- The surface's present mode and frame latency come from `present_mode` / `present_frame_latency` in `config/game.toml` (`render::present::Mode`, read once; a mode the display lacks falls back to Fifo). A stall in the `--spikes` "acquire" figure is the window waiting for a swap-chain image; `mailbox` avoids that wait.
 - `Renderer::draw_over(enc, |pass| ..)` opens a pass over the finished frame for the UI.
   `target.rs` `TextureTarget` is an offscreen colour texture (map, minimap).
 

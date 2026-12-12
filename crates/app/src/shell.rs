@@ -20,6 +20,10 @@ use ui::nav::Action;
 use ui::{paint, DrawList, FontMetrics, Rect, Tree};
 
 const DEV_MODE_KEY: &str = "dev_mode";
+fn probe_devices() -> Vec<game::pages::settings::DeviceReport> {
+    Some(platform::dinput::reports()).filter(|d| !d.is_empty()).unwrap_or_else(platform::pads::reports).into_iter().map(|r| game::pages::settings::DeviceReport { name: r.name, lines: r.lines }).collect()
+}
+
 fn dev_mode(game: &Game) -> bool {
     game.profile.get_setting(DEV_MODE_KEY).and_then(serde_json::Value::as_bool).unwrap_or(false)
 }
@@ -52,6 +56,8 @@ pub async fn load_font(assets: &str) -> Result<FontMetrics, String> {
 }
 
 pub struct Shell {
+    pub ffb_retry: bool,
+    pub wheel_off: bool,
     fullscreen_request: Option<bool>,
     safe_px: [i32; 4],
     inset: [[f32; 2]; 2],
@@ -128,7 +134,9 @@ struct Perf {
     feed: PerfFeed,
     text: String,
     busy: VecDeque<f32>,
+    frame: VecDeque<f32>,
     memory: VecDeque<f32>,
+    ffb: VecDeque<f32>,
     memory_s: f32,
     workers: [VecDeque<f32>; platform::worker_load::MAX],
     worker_ms: [f32; platform::worker_load::MAX],
@@ -148,6 +156,7 @@ struct PerfFeed {
     building: Option<usize>,
     trees_packed: usize,
     cover_tiles: usize,
+    low_fps: f32,
     workers: ([f32; platform::worker_load::MAX], usize),
 }
 
@@ -165,6 +174,12 @@ impl Perf {
             history.pop_front();
         }
         history.push_back(value);
+    }
+
+    fn low_fps(frame_ms: &VecDeque<f32>) -> f32 {
+        let mut sorted: Vec<f32> = frame_ms.iter().copied().collect();
+        sorted.sort_by(|a, b| b.total_cmp(a));
+        sorted.get(sorted.len() / 100).filter(|ms| **ms > 0.0).map_or(0.0, |ms| 1000.0 / ms)
     }
 
     fn push_busy(&mut self, ms: f32) {
@@ -205,11 +220,13 @@ impl Perf {
             self.worker_ms = Default::default();
             return;
         }
+        Self::push(&mut self.frame, dt * 1000.0);
         self.accum += dt;
         self.count += 1;
         self.worst = self.worst.max(dt);
         if self.accum >= Self::REFRESH_S {
             let frame = (self.accum / self.count as f32, self.worst);
+            self.feed.low_fps = Self::low_fps(&self.frame);
             self.feed.workers.0 = std::mem::take(&mut self.worker_ms).map(|ms| ms / (self.accum * 1000.0));
             self.text = if self.page == PerfPage::Adaptive { adaptive_text() } else { perf_text(frame, &self.feed) };
             self.accum = 0.0;
@@ -224,7 +241,7 @@ impl Perf {
             PerfPage::Stats => PerfPage::Adaptive,
             PerfPage::Adaptive => PerfPage::Off,
         };
-        *self = Perf { page, busy: std::mem::take(&mut self.busy), memory: std::mem::take(&mut self.memory), memory_s: self.memory_s, workers: std::mem::take(&mut self.workers), ..Perf::default() };
+        *self = Perf { page, busy: std::mem::take(&mut self.busy), frame: std::mem::take(&mut self.frame), memory: std::mem::take(&mut self.memory), ffb: std::mem::take(&mut self.ffb), memory_s: self.memory_s, workers: std::mem::take(&mut self.workers), ..Perf::default() };
     }
 }
 
@@ -237,7 +254,8 @@ fn kilo(n: u64) -> String {
 }
 
 fn perf_text((avg, worst): (f32, f32), f: &PerfFeed) -> String {
-    let mut lines = vec![format!("{:>3} fps  avg {:>5.1} ms  worst {:>5.1} ms", (1.0 / avg).round(), avg * 1000.0, worst * 1000.0)];
+    let low = if f.low_fps > 0.0 { format!("  1% low {:>3} fps", f.low_fps.round()) } else { String::new() };
+    let mut lines = vec![format!("{:>3} fps  avg {:>5.1} ms  worst {:>5.1} ms{low}", (1.0 / avg).round(), avg * 1000.0, worst * 1000.0)];
     if let Some(g) = &f.gpu {
         lines.push(format!("tris {:>6}  draws {:>4} ({:>4} drew)  objects {:>6}", kilo(g.tris), g.draws, g.drew, g.objects));
     }
@@ -299,7 +317,7 @@ impl Shell {
         let font = load_font(assets).await?;
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Ok(Shell { fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: Menus::default(), touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, level_shown: false })
+        Ok(Shell { ffb_retry: false, wheel_off: false, fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, level_shown: false })
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -334,9 +352,21 @@ impl Shell {
         self.perf.page == PerfPage::Stats
     }
 
+    pub fn dismiss_ffb_failed(&mut self) {
+        self.menus.dismiss_ffb_failed();
+    }
+
+    pub fn show_ffb_failed(&mut self, error: &str) -> bool {
+        self.menus.show_ffb_failed(error)
+    }
+
+    pub fn feed_ffb(&mut self, force: f32) {
+        Perf::push(&mut self.perf.ffb, force);
+    }
+
     pub fn feed_perf(&mut self, gpu: Option<FrameStats>, building: Option<usize>, (trees_packed, cover_tiles): (usize, usize)) {
         let gpu = gpu.or(self.perf.feed.gpu.take());
-        self.perf.feed = PerfFeed { gpu, building, trees_packed, cover_tiles, workers: self.perf.feed.workers };
+        self.perf.feed = PerfFeed { gpu, building, trees_packed, cover_tiles, low_fps: self.perf.feed.low_fps, workers: self.perf.feed.workers };
     }
 
     pub fn feed_busy(&mut self, ms: f32) {
@@ -679,6 +709,8 @@ impl Shell {
             match e {
                 Effect::ResetToRoad => game.reset_to_road(),
                 Effect::Respawn => game.respawn(),
+                Effect::FfbRetry => self.ffb_retry = true,
+                Effect::FfbWheelOff => self.wheel_off = true,
                 Effect::RunKey(k) => game.run_key(&k),
                 Effect::QuitRun => game.run_quit(),
                 Effect::DevMode(on) => {
@@ -694,6 +726,8 @@ impl Shell {
                     game.audio.set_master_volume(v as f64);
                     game.profile.set_setting(game::audio::MASTER_VOLUME_KEY, (v as f64).into(), platform::now_ms() / 1000.0);
                 }
+                Effect::FfbScale(v) => game.profile.set_setting(game::persist::FFB_SCALE_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
+                Effect::FfbDamper(v) => game.profile.set_setting(game::persist::FFB_DAMPER_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
                 Effect::Music(v) => {
                     game.audio.set_music_volume(v as f64);
                     game.profile.set_setting(game::audio::MUSIC_VOLUME_KEY, (v as f64).into(), platform::now_ms() / 1000.0);
@@ -898,6 +932,8 @@ impl Shell {
             let (master, music) = game::persist::saved_volumes(game);
             self.menus.model.master = master as f32;
             self.menus.model.music = music as f32;
+            self.menus.model.ffb = game::persist::saved_ffb_slider(game) as f32;
+            self.menus.model.ffb_damper = game::persist::saved_ffb_damper(game) as f32;
             self.menus.model.fps = game::shell::fps::saved_or_default(&game.profile, &game.config, self.touch.active);
             if let Some(c) = &game.cameras {
                 self.menus.model.camera = c.mode() as i64;
@@ -1023,7 +1059,12 @@ impl Shell {
             }
             let mut top = (8.0 + self.perf.text.lines().count() as f32 * step).round();
             let label = self.perf.memory.back().map(|mb| format!("memory {mb:.0} MB"));
-            for (history, scale, label) in [(&self.perf.busy, Perf::PX_PER_MS, None), (&self.perf.memory, self.perf.memory_scale(), label)] {
+            let graphs = [
+                (&self.perf.frame, Perf::PX_PER_MS, Some("frame time (2 px per ms, all of it)".to_string())),
+                (&self.perf.busy, Perf::PX_PER_MS, Some("cpu busy (without the waits)".to_string())),
+                (&self.perf.memory, self.perf.memory_scale(), label),
+            ];
+            for (history, scale, label) in graphs {
                 self.list.solid(Rect::new(4.0, top, Perf::BARS as f32, Perf::BAR_MAX_PX), [0.0, 0.0, 0.0, 0.6]);
                 for bar in Perf::bars(history, scale, 4.0, top, Perf::BAR_MAX_PX) {
                     self.list.solid(bar, ui::theme::GREEN);
@@ -1031,6 +1072,7 @@ impl Shell {
                 top += Perf::BAR_MAX_PX + 4.0;
                 if let Some(label) = label {
                     self.list.shadowed_text(&self.font, &label, 4.0, top, 1, ui::theme::GREEN);
+                    top += step;
                 }
             }
             let (x, mut y) = (4.0, (top + step).round());
@@ -1146,6 +1188,21 @@ impl Shell {
             self.list.shadowed_text(&self.font, &line, 8.0, y, 1, ui::theme::INK);
             y += step;
         }
+        self.paint_ffb(y + step);
+    }
+
+    fn paint_ffb(&mut self, y: f32) {
+        let (x, half) = (8.0, Perf::BAR_MAX_PX / 2.0);
+        self.list.solid(Rect::new(x, y, Perf::BARS as f32, Perf::BAR_MAX_PX), [0.0, 0.0, 0.0, 0.35]);
+        self.list.solid(Rect::new(x, y + half, Perf::BARS as f32, 1.0), [1.0, 1.0, 1.0, 0.3]);
+        let at = |v: f32| (y + half - v.clamp(-1.0, 1.0) * half).round();
+        let mut prev = None;
+        for (i, &v) in self.perf.ffb.iter().enumerate() {
+            let b = at(v);
+            let a = prev.unwrap_or(b);
+            self.list.solid(Rect::new(x + i as f32, a.min(b), 1.0, (a - b).abs().max(1.0)), [0.3, 1.0, 0.4, 1.0]);
+            prev = Some(b);
+        }
     }
 
     fn paint_menu_corner(&mut self, game: &Game, screen: [f32; 2], start: [f32; 2]) {
@@ -1176,6 +1233,7 @@ impl Shell {
         d.boost = if e.config.has_forced_induction() { e.boost_reading().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous = if e.config.has_nitrous() { e.nitrous_fraction().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous_on = e.nitrous_delivering;
+        d.abs = game.car.drivetrain.abs_light();
         if let Some(p) = game.spectate_pose() {
             d.rpm = p.rpm;
             d.gear_text = gear_text(p.gear);
@@ -1183,7 +1241,7 @@ impl Shell {
             if d.hp >= 0.0 {
                 d.hp = p.hp;
             }
-            (d.boost, d.nitrous, d.nitrous_on) = (-1.0, -1.0, false);
+            (d.boost, d.nitrous, d.nitrous_on, d.abs) = (-1.0, -1.0, false, None);
         }
         let covered = self.menus.is_open() || self.photo.is_some();
         self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, e.config.has_nitrous(), game::touch::Params::from_config(&game.config));
@@ -1396,8 +1454,20 @@ mod tests {
     }
 
     #[test]
+    fn one_percent_low_is_the_frame_rate_of_the_slow_tail_so_uneven_frames_show_even_when_the_average_is_fine() {
+        let steady: VecDeque<f32> = (0..200).map(|_| 16.0).collect();
+        let uneven: VecDeque<f32> = (0..200).map(|i| if i % 2 == 0 { 2.0 } else { 30.0 }).collect();
+        assert!((Perf::low_fps(&steady) - 62.5).abs() < 0.5);
+        assert!(Perf::low_fps(&uneven) < 40.0, "the same average, a much lower tail");
+        assert_eq!(Perf::low_fps(&VecDeque::new()), 0.0);
+        let mut f = PerfFeed::default();
+        f.low_fps = 45.0;
+        assert!(perf_text((0.016, 0.03), &f).contains("1% low  45 fps"));
+    }
+
+    #[test]
     fn perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands() {
-        let mut f = PerfFeed { gpu: None, building: None, trees_packed: 40, cover_tiles: 6, workers: Default::default() };
+        let mut f = PerfFeed { gpu: None, building: None, trees_packed: 40, cover_tiles: 6, low_fps: 0.0, workers: Default::default() };
         let squash = |s: String| s.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
         let before = squash(perf_text((0.01, 0.02), &f));
         assert_eq!(before, "100 fps avg 10.0 ms worst 20.0 ms\nthreads off");

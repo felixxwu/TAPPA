@@ -96,6 +96,7 @@ pub struct Tuning {
     pub parking_hold_grip: f64,
     pub parking_hold_slack: f64,
     pub spin_assist_accel: f64,
+    pub spin_assist_accel_wheel: f64,
     pub spin_assist_angle: f64,
     pub level_assist_torque: f64,
     pub level_assist_grounded: f64,
@@ -166,6 +167,7 @@ impl Tuning {
             parking_hold_grip: num(c, "parking_hold_grip"),
             parking_hold_slack: num(c, "parking_hold_slack"),
             spin_assist_accel: c["spin_assist_accel"].as_f64().unwrap_or(0.0),
+            spin_assist_accel_wheel: c["spin_assist_accel_wheel"].as_f64().unwrap_or(0.0),
             spin_assist_angle: num(c, "spin_assist_angle"),
             level_assist_torque: num(c, "level_assist_torque"),
             level_assist_grounded: num(c, "level_assist_grounded"),
@@ -811,14 +813,15 @@ impl Car {
 
     fn apply_spin_protection(&mut self, gw: &mut GameWorld, handbrake: bool) {
         let t = &self.tuning;
-        if t.spin_assist_accel > 0.0 && t.spin_assist_angle > 0.0 && !handbrake {
+        let accel = if self.direct_steering { t.spin_assist_accel_wheel } else { t.spin_assist_accel };
+        if accel > 0.0 && t.spin_assist_angle > 0.0 && !handbrake {
             let slip = self.chassis_slip_angle();
             let excess = slip.abs() - t.spin_assist_angle;
             if excess > 0.0 {
                 let spin_scale = clampf(excess / t.spin_assist_angle, 0.0, 1.0);
                 let up = self.vehicle.transform.basis.column(1);
                 let yaw_rate = self.vehicle.angular_velocity.dot(up) as f64;
-                let yaw = spin_scale * t.spin_assist_accel * (signf(slip) - yaw_rate * SPIN_ASSIST_DAMPING);
+                let yaw = spin_scale * accel * (signf(slip) - yaw_rate * SPIN_ASSIST_DAMPING);
                 self.steer_assist_readout += self.add_angular_accel(gw, up, yaw);
             }
         }

@@ -1,6 +1,7 @@
 //! The app: the playable game (`viewer --play`, the web page with no query), the whole-game Hafren replay (`viewer --replay`, `?replay=1` on web) and the platform checks (`--check=<name>`, `?check=<name>`).
 
 pub mod checks;
+pub mod debug_log;
 pub mod game_loop;
 pub mod link;
 pub mod multiplayer;
@@ -8,6 +9,7 @@ pub mod play;
 pub mod perf;
 pub mod present;
 pub mod shell;
+pub mod smooth;
 pub mod shot;
 pub mod state;
 pub mod stream;

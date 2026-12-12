@@ -13,6 +13,8 @@ pub enum SettingsPage {
     Display,
     Camera,
     Controls,
+    Devices,
+    Device(usize),
     Schemes,
     Account,
     Reset,
@@ -30,7 +32,7 @@ impl Settings {
 
     pub fn go_back(&mut self) -> bool {
         let stepped = self.page != SettingsPage::List;
-        self.page = SettingsPage::List;
+        self.page = if matches!(self.page, SettingsPage::Device(_)) { SettingsPage::Devices } else { SettingsPage::List };
         stepped
     }
 
@@ -40,6 +42,7 @@ impl Settings {
             "display" => SettingsPage::Display,
             "camera" => SettingsPage::Camera,
             "controls" => SettingsPage::Controls,
+            "devices" => SettingsPage::Devices,
             "schemes" => SettingsPage::Schemes,
             "account" => SettingsPage::Account,
             "reset" => SettingsPage::Reset,
@@ -55,17 +58,19 @@ impl Default for Settings {
     }
 }
 
-pub const CATEGORIES: [(&str, &str); 7] = [
+pub const CATEGORIES: [(&str, &str); 8] = [
     ("audio", "Audio"),
     ("display", "Display"),
     ("camera", "Camera"),
     ("controls", "Key bindings"),
+    ("devices", "Input devices"),
     ("schemes", "Mobile controls"),
     ("account", "Account"),
     ("reset", "Reset progress"),
 ];
 
-pub const FPS_OPTIONS: [(i64, &str, &str); 3] = [
+pub const FPS_OPTIONS: [(i64, &str, &str); 4] = [
+    (crate::shell::fps::AUTO, "Auto", "Matches your monitor's refresh rate."),
     (30, "30 FPS", "Battery-friendly; easiest on phones."),
     (60, "60 FPS", "The standard cap."),
     (crate::shell::fps::UNCAPPED, "Uncapped", "No limit — as fast as the hardware allows."),
@@ -107,6 +112,8 @@ pub const RESET_WARNING: &str = "Start a brand new game. Your world, cars, parts
 #[derive(Clone, Debug)]
 pub struct SettingsModel {
     pub master: f32,
+    pub ffb: f32,
+    pub ffb_damper: f32,
     pub music: f32,
     pub fps: i64,
     pub fullscreen: bool,
@@ -122,7 +129,14 @@ pub struct SettingsModel {
     pub dev_mode: bool,
     pub account: AccountModel,
     pub binds: Vec<[String; 2]>,
+    pub devices: Vec<DeviceReport>,
     pub capturing: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeviceReport {
+    pub name: String,
+    pub lines: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -142,7 +156,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], capturing: None }
+        SettingsModel { ffb: 0.65, ffb_damper: 0.35, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
     }
 }
 
@@ -255,6 +269,32 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             let b = back_button(tree, page_box, "Reset to defaults");
             page.key(b, "reset_bindings");
             order.push(vec![b]);
+        }
+        SettingsPage::Devices => {
+            heading(tree, page_box, "Input devices", Some("Pick one to list every axis and button it has."));
+            let (s, _) = slider_row(tree, page_box, "Force feedback", m.ffb, 0.0, 1.0, 0.05, &percent(crate::persist::ffb_scale_of(m.ffb as f64) as f32), ("", ""));
+            page.key(s, "ffb");
+            order.push(vec![s]);
+            let (s, _) = slider_row(tree, page_box, "Wheel damping", m.ffb_damper, 0.0, 1.0, 0.05, &percent(m.ffb_damper), ("", ""));
+            page.key(s, "ffb_damper");
+            order.push(vec![s]);
+            for (i, d) in m.devices.iter().enumerate() {
+                let b = back_button(tree, page_box, &d.name);
+                page.key(b, &format!("device:{i}"));
+                order.push(vec![b]);
+            }
+            let b = back_button(tree, page_box, "Refresh");
+            page.key(b, "refresh_devices");
+            order.push(vec![b]);
+        }
+        SettingsPage::Device(i) => {
+            let d = m.devices.get(i);
+            heading(tree, page_box, d.map_or("Unplugged", |d| d.name.as_str()), None);
+            for line in d.into_iter().flat_map(|d| &d.lines) {
+                let b = back_button(tree, page_box, line);
+                page.key(b, "info");
+                order.push(vec![b]);
+            }
         }
         SettingsPage::Dev => {
             let sub = if m.dev_status.is_empty() { "With Dev mode on, F jumps to the stage finish." } else { m.dev_status.as_str() };
@@ -477,6 +517,12 @@ pub fn build_reset(tree: &mut Tree) -> NodeId {
 }
 pub fn build_controls(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Controls, &SettingsModel::default()).root
+}
+pub fn build_devices(tree: &mut Tree) -> NodeId {
+    build(tree, SettingsPage::Devices, &SettingsModel::default()).root
+}
+pub fn build_device(tree: &mut Tree) -> NodeId {
+    build(tree, SettingsPage::Device(0), &SettingsModel::default()).root
 }
 pub fn build_dev(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Dev, &SettingsModel::default()).root

@@ -264,8 +264,8 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
         let x = cfg.f64(f) * k;
         put(&mut cfg, f, x);
     }
-    let x = cfg.f64("brake_bias") + b * bs;
-    put(&mut cfg, "brake_bias", x);
+    let x = cfg.f64("brake_bias_front") + b * bs;
+    put(&mut cfg, "brake_bias_front", x);
     let drive_mode = mode.unwrap_or(stock_mode);
     let _ = cfg.set("drive_mode", C::Int(drive_mode));
     gear_for_top_speed(&mut cfg, streamlined(cat, base, owned));

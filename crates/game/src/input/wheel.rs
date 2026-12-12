@@ -62,15 +62,27 @@ impl WheelConfig {
     }
 }
 
+pub fn front_grip_n(c: &config::Config) -> f64 {
+    let n = c.f64("mass") * 9.81 * c.f64("weight_front") / 2.0;
+    let mu = c.f64("wheel_friction_slip_front") * engine_sim::tire::load_factor(c.f64("tire_ref_pressure"), c.f64("tire_load_sensitivity"), n, c.f64("wheel_width_front"));
+    2.0 * mu * n
+}
+
+pub fn grip_scale(c: &config::Config) -> f64 {
+    let grip = front_grip_n(c);
+    if grip <= 0.0 { 1.0 } else { (c.f64("ffb_grip_ref_n") / grip).clamp(0.25, 4.0) }
+}
+
 #[derive(Default)]
 pub struct Wheel {
     pub config: WheelConfig,
+    pub disabled: bool,
     raw: HashMap<String, f32>,
 }
 
 impl Wheel {
     pub fn new(config: WheelConfig) -> Self {
-        Wheel { config, raw: HashMap::new() }
+        Wheel { config, disabled: false, raw: HashMap::new() }
     }
 
     pub fn feed(&mut self, code: &str, value: f32) {
@@ -78,7 +90,7 @@ impl Wheel {
     }
 
     pub fn active(&self) -> bool {
-        self.config.steer.as_ref().is_some_and(|s| self.raw.contains_key(&s.code))
+        !self.disabled && self.config.steer.as_ref().is_some_and(|s| self.raw.contains_key(&s.code))
     }
 
     pub fn steer(&self) -> f32 {
@@ -213,6 +225,77 @@ impl Wizard {
     }
 }
 
+pub const SCRIPT_STEER: &str = "script:steer";
+pub const SCRIPT_THROTTLE: &str = "script:throttle";
+pub const SCRIPT_BRAKE: &str = "script:brake";
+pub const SCRIPT_SECONDS: f64 = 30.0;
+
+pub fn script_config() -> WheelConfig {
+    let pedal = |code: &str| Some(PedalCal { code: code.into(), released: -1.0, pressed: 1.0 });
+    WheelConfig { steer: Some(SteerCal { code: SCRIPT_STEER.into(), left: -1.0, centre: 0.0, right: 1.0 }), throttle: pedal(SCRIPT_THROTTLE), brake: pedal(SCRIPT_BRAKE), ..WheelConfig::default() }
+}
+
+pub fn script_drive(t_s: f64) -> (f32, f32, f32) {
+    let sine = |hz: f64, amp: f64| (amp * (t_s * hz * std::f64::consts::TAU).sin()) as f32;
+    match t_s {
+        t if t < 5.0 => (0.0, 1.0, 0.0),
+        t if t < 11.0 => (sine(0.15, 0.4), 0.6, 0.0),
+        t if t < 15.0 => (0.8, 0.5, 0.0),
+        t if t < 18.0 => (-0.8, 0.5, 0.0),
+        t if t < 21.0 => (0.0, 0.0, 1.0),
+        t if t < 27.0 => (sine(0.4, 0.5), 0.7, 0.0),
+        _ => (0.0, 0.0, 0.0),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FeelIn {
+    pub rack_nm: f64,
+    pub full_nm: f64,
+    pub gain: f64,
+    pub live: bool,
+    pub dt_s: f32,
+    pub speed_kmh: f64,
+    pub centre_spring: f64,
+    pub centre_fade_kmh: f64,
+    pub damper: f64,
+    pub smoothing_s: f64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FeelOut {
+    pub force: f32,
+    pub spring: f32,
+    pub damper: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Feel {
+    fade: f32,
+    smooth: f32,
+}
+
+impl Feel {
+    pub const FADE_IN_S: f32 = 1.0;
+
+    pub fn fade(&self) -> f32 {
+        self.fade
+    }
+
+    pub fn smoothed(&self) -> f32 {
+        self.smooth
+    }
+
+    pub fn step(&mut self, i: FeelIn) -> FeelOut {
+        self.fade = if i.live { (self.fade + i.dt_s / Self::FADE_IN_S).min(1.0) } else { 0.0 };
+        let target = if i.full_nm > 0.0 && i.live { -(i.rack_nm / i.full_nm * i.gain) as f32 } else { 0.0 };
+        let alpha = if i.smoothing_s > 0.0 { 1.0 - (-(i.dt_s as f64) / i.smoothing_s).exp() as f32 } else { 1.0 };
+        self.smooth += (target - self.smooth) * alpha;
+        let spring = if i.centre_fade_kmh > 0.0 { i.centre_spring * (1.0 - i.speed_kmh / i.centre_fade_kmh).clamp(0.0, 1.0) } else { 0.0 };
+        FeelOut { force: self.smooth.tanh() * self.fade, spring: spring.clamp(0.0, 1.0) as f32, damper: i.damper.clamp(0.0, 1.0) as f32 }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,6 +392,37 @@ mod tests {
         assert!(!Wheel::default().active(), "no calibration, never active");
     }
 
+    fn grip_scale_with(edit: impl Fn(&mut config::Config)) -> f64 {
+        let mut c = config::Config::defaults();
+        edit(&mut c);
+        grip_scale(&c)
+    }
+
+    #[test]
+    fn more_front_grip_means_less_wheel_force() {
+        let base = grip_scale_with(|_| {});
+        for (key, factor) in [("wheel_friction_slip_front", 1.3), ("wheel_width_front", 1.4), ("mass", 1.4), ("weight_front", 1.3)] {
+            let scaled = grip_scale_with(|c| c.set_num(key, c.f64(key) * factor).unwrap());
+            assert!(scaled < base, "{key} up: {scaled} vs {base}");
+        }
+    }
+
+    #[test]
+    fn the_grip_scale_is_bounded_so_no_car_goes_silent_or_violent() {
+        let tiny = grip_scale_with(|c| c.set_num("mass", 1.0).unwrap());
+        let huge = grip_scale_with(|c| c.set_num("mass", 1e9).unwrap());
+        assert!((0.25..=4.0).contains(&tiny) && (0.25..=4.0).contains(&huge));
+    }
+
+    #[test]
+    fn a_disabled_wheel_is_never_active() {
+        let mut w = Wheel::new(script_config());
+        w.feed(SCRIPT_STEER, 0.5);
+        assert!(w.active());
+        w.disabled = true;
+        assert!(!w.active());
+    }
+
     #[test]
     fn a_config_round_trips_through_json_and_a_bad_file_is_ignored() {
         let c = cal();
@@ -365,5 +479,71 @@ mod tests {
         z.feed("s", -0.8);
         assert!(z.advance().is_err(), "still turned left on the right step");
         assert_eq!(z.step(), Step::Right);
+    }
+
+    fn input(rack_nm: f64, live: bool, dt_s: f32) -> FeelIn {
+        FeelIn { rack_nm, full_nm: 6.0, gain: 1.0, live, dt_s, centre_spring: 0.4, centre_fade_kmh: 30.0, damper: 0.2, smoothing_s: 0.0, ..Default::default() }
+    }
+
+    #[test]
+    fn feel_pulls_the_wheel_against_the_rack_torque() {
+        let mut f = Feel::default();
+        assert!(f.step(input(3.0, true, 10.0)).force < 0.0);
+        assert!(f.step(input(-3.0, true, 10.0)).force > 0.0);
+    }
+
+    #[test]
+    fn feel_ramps_in_and_cuts_at_once() {
+        let mut f = Feel::default();
+        let first = f.step(input(-3.0, true, 0.1)).force.abs();
+        let settled = f.step(input(-3.0, true, 10.0)).force.abs();
+        assert!(first > 0.0 && first < settled, "the first step is a fraction of the settled force ({first} vs {settled})");
+        assert_eq!(f.step(input(-3.0, false, 0.016)).force, 0.0);
+    }
+
+    #[test]
+    fn feel_gives_every_strength_between_nothing_and_the_limit_and_never_passes_the_limit() {
+        let mut f = Feel::default();
+        let forces: Vec<f32> = [0.5, 1.0, 2.0, 4.0, 8.0, 100.0].iter().map(|&nm| f.step(input(-nm, true, 10.0)).force).collect();
+        assert!(forces.windows(2).all(|w| w[1] > w[0]), "stronger torque is a stronger force, with no step up to the limit ({forces:?})");
+        assert!(forces.iter().all(|&v| v > 0.0 && v <= 1.0));
+        assert!(forces[2] < 0.99, "twice the reference torque is not yet the limit");
+    }
+
+    #[test]
+    fn feel_smoothing_lags_a_sudden_torque_and_then_arrives() {
+        let mut f = Feel::default();
+        f.step(input(0.0, true, 10.0));
+        let smoothed = FeelIn { smoothing_s: 0.1, ..input(-6.0, true, 0.016) };
+        let first = f.step(smoothed).force;
+        let mut last = first;
+        for _ in 0..200 {
+            last = f.step(smoothed).force;
+        }
+        assert!(first > 0.0 && first < 0.3 * last, "a step shows up gradually ({first} then {last})");
+    }
+
+    #[test]
+    fn the_centring_spring_fades_with_speed_and_holds_when_the_game_is_paused() {
+        let mut f = Feel::default();
+        let at = |f: &mut Feel, kmh: f64, live: bool| f.step(FeelIn { speed_kmh: kmh, ..input(0.0, live, 0.016) });
+        let (slow, medium, fast) = (at(&mut f, 0.0, true).spring, at(&mut f, 15.0, true).spring, at(&mut f, 60.0, true).spring);
+        assert!(slow > medium && medium > fast && fast == 0.0);
+        assert_eq!(at(&mut f, 0.0, false).spring, slow, "the wheel still centres in a menu");
+        assert_eq!(at(&mut f, 0.0, false).force, 0.0);
+    }
+
+    #[test]
+    fn the_scripted_drive_stays_in_range_and_covers_both_steering_sides_and_the_brake() {
+        let samples: Vec<(f32, f32, f32)> = (0..(SCRIPT_SECONDS * 60.0) as usize).map(|i| script_drive(i as f64 / 60.0)).collect();
+        assert!(samples.iter().all(|&(s, t, b)| s.abs() <= 1.0 && (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&b)));
+        assert!(samples.iter().any(|s| s.0 > 0.5) && samples.iter().any(|s| s.0 < -0.5) && samples.iter().any(|s| s.2 > 0.5));
+        let mut w = Wheel::new(script_config());
+        let (s, t, b) = (0.5, 0.25, 0.75);
+        w.feed(SCRIPT_STEER, s);
+        w.feed(SCRIPT_THROTTLE, t * 2.0 - 1.0);
+        w.feed(SCRIPT_BRAKE, b * 2.0 - 1.0);
+        assert!(w.active());
+        assert!((w.steer() - 0.5).abs() < 0.02 && (w.throttle() - t).abs() < 1e-5 && (w.brake() - b).abs() < 1e-5);
     }
 }

@@ -140,7 +140,7 @@ Exhaust flames have no light of their own.
 
 - **Frame cap:** the Settings → Display page offers 30 / 60 / uncapped
   (`game::shell::fps`). `play.rs` sleeps out the rest of each frame's budget natively and skips
-  early animation frames on web; the default (`target_fps*` in `game.toml`) is uncapped.
+  early animation frames on web; the default (`target_fps*` in `game.toml`) is 60 on desktop and uncapped on mobile and web.
 - **Pipelines warm at boot** (`Renderer::warm` in `render::frame`), so no shader compiles
   mid-drive.
 - **Render distance:** trees and props share one draw distance (`level_tree_draw_m`, read by
@@ -159,3 +159,19 @@ Exhaust flames have no light of their own.
 
 There is no pixel-diff golden test. Check a look change yourself with the viewer
 (`--game-shot`, `--state`; see CLAUDE.md, "Looking at the game").
+
+## Render interpolation (smooth motion between physics steps)
+
+Physics steps at a fixed 60 Hz (`game_loop::Clock`, `TICK_S`) but frames come at the monitor's rate, so without blending
+4-6 % of frames drew the same state twice (0 steps) or jumped two steps, a visible hitch a few times a second.
+`Clock::alpha` is the leftover fraction of a tick; `run_frame` hands it to `Sim::set_alpha` and `play.rs` copies it to
+`World::alpha`. `World::draw_game` keeps the last two steps' car pose, camera view and wheel poses in `app/src/smooth.rs`
+(`Smooth`) and draws the car, camera, cockpit and wheels at `alpha` between them (`blend_pose`: slerp for rotation,
+lerp for position; a jump over `SNAP_JUMP_M`, a skipped tick or a free camera / `--eye` draws the new state with no
+blend). Cost: the picture is one step (16.7 ms) behind the physics. Ghosts, other players, felled trees, particles and
+the crowd are not blended. The replay benchmark and screenshots leave `alpha` at 1.0, so they draw exactly as before.
+
+Frame pacing: under vsync the frame times the CPU measures repeat in uneven groups (15.7, 15.7, 19 ms) while the display
+shows frames at an even refresh interval, so stepping by the raw time made the car jump about 15 % further every third
+frame. `game_loop::Pacer` (`PACE_WINDOW` frames, restarted by a stall over `PACE_RESET_S`) averages the frame time before
+it reaches `Clock::advance`; the average adds up to real time, so the sim does not drift. The FFB and HUD still use the raw time.

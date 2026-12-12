@@ -12,6 +12,8 @@ pub const PIP_RING: f32 = 33.0;
 pub const SWEEP_START: f32 = 0.75 * PI;
 pub const SWEEP: f32 = 1.5 * PI;
 pub const BLINK_HZ: f32 = 3.0;
+pub const ABS_OFFSET: [f32; 2] = [38.0, 68.0];
+pub const ABS_IDLE: [f32; 4] = [0.24, 0.22, 0.12, 1.0];
 pub const OFF: [f32; 4] = [0.11, 0.13, 0.09, 1.0];
 pub const DEAD_BEZEL: [f32; 4] = [0.16, 0.1, 0.08, 1.0];
 pub const NEEDLE: [f32; 4] = [1.0, 0.35, 0.24, 1.0];
@@ -32,11 +34,12 @@ pub struct Dial {
     pub nitrous: f32,
     pub nitrous_color: [f32; 4],
     pub nitrous_on: bool,
+    pub abs: Option<bool>,
 }
 
 impl Default for Dial {
     fn default() -> Self {
-        Dial { rpm: 0.0, scale_rpm: 8000.0, redline_rpm: 6500.0, gear_text: "N".into(), speed_mph: 0.0, hp: -1.0, hp_color: theme::GREEN, temp: -1.0, overheating: false, boost: -1.0, boost_color: [0.0, 0.0, 1.0, 1.0], nitrous: -1.0, nitrous_color: [0.63, 0.13, 0.94, 1.0], nitrous_on: false }
+        Dial { rpm: 0.0, scale_rpm: 8000.0, redline_rpm: 6500.0, gear_text: "N".into(), speed_mph: 0.0, hp: -1.0, hp_color: theme::GREEN, temp: -1.0, overheating: false, boost: -1.0, boost_color: [0.0, 0.0, 1.0, 1.0], nitrous: -1.0, nitrous_color: [0.63, 0.13, 0.94, 1.0], nitrous_on: false, abs: None }
     }
 }
 
@@ -126,6 +129,14 @@ fn arc(out: &mut DrawList, c: [f32; 2], r: f32, from: f32, to: f32, w: f32, colo
     });
 }
 
+fn abs_icon(out: &mut DrawList, c: [f32; 2], color: [f32; 4]) {
+    arc(out, c, 6.0, 0.0, TAU, 2.0, color);
+    dot(out, c, 2.0, color);
+    for side in [0.0, PI] {
+        arc(out, c, 10.0, side - 0.8, side + 0.8, 2.0, color);
+    }
+}
+
 fn line(out: &mut DrawList, a: [f32; 2], b: [f32; 2], w: f32, color: [f32; 4]) {
     let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
     let len = dx.hypot(dy);
@@ -206,6 +217,9 @@ impl Dial {
                 let col = if on { self.nitrous_color } else { [self.nitrous_color[0] * 0.25, self.nitrous_color[1] * 0.25, self.nitrous_color[2] * 0.25, 1.0] };
                 dot(out, [c[0] + a.cos() * PIP_RING, c[1] + a.sin() * PIP_RING], if on && self.nitrous_on { 5.0 } else { 4.0 }, col);
             }
+        }
+        if let Some(active) = self.abs {
+            abs_icon(out, [c[0] + ABS_OFFSET[0], c[1] + ABS_OFFSET[1]], if active { theme::GOLD } else { ABS_IDLE });
         }
         centred(out, font, &self.gear_text, [c[0], c[1] + 2.0], 3, theme::INK);
         let speed = format!("{:.0}", self.speed_mph);

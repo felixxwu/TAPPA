@@ -4,6 +4,23 @@ use crate::viewer::World;
 use game::Game;
 use render::Gpu;
 
+#[derive(Default, Clone, Copy)]
+pub struct Timing {
+    pub draw_ms: f64,
+    pub wait_ms: f64,
+    pub submit_ms: f64,
+    pub present_ms: f64,
+}
+
+impl Timing {
+    pub fn add(&mut self, o: Timing) {
+        self.draw_ms += o.draw_ms;
+        self.wait_ms += o.wait_ms;
+        self.submit_ms += o.submit_ms;
+        self.present_ms += o.present_ms;
+    }
+}
+
 pub fn frame(
     gpu: &Gpu,
     world: &mut World,
@@ -11,7 +28,7 @@ pub fn frame(
     target: Option<(&render::present::Present, &wgpu::Surface<'_>)>,
     seconds: f32,
     ui: &mut dyn FnMut(&mut wgpu::RenderPass<'_>),
-) -> (f64, f64) {
+) -> Timing {
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let at = platform::now_ms();
     if let Some(g) = game {
@@ -26,9 +43,12 @@ pub fn frame(
     } else if target.is_none() {
         world.renderer.draw_over(&mut enc, ui);
     }
+    let at = platform::now_ms();
     gpu.queue.submit([enc.finish()]);
+    let submit_ms = platform::now_ms() - at;
+    let at = platform::now_ms();
     if let Some((_, t)) = shown {
         t.present();
     }
-    (draw_ms, wait_ms)
+    Timing { draw_ms, wait_ms, submit_ms, present_ms: platform::now_ms() - at }
 }

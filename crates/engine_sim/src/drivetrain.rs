@@ -45,7 +45,7 @@ pub struct DrivetrainConfig {
     pub tire_ref_pressure: f64,
     pub tire_load_sensitivity: f64,
     pub brake_torque: f64,
-    pub brake_bias: f64,
+    pub brake_bias_front: f64,
     pub brake_grip_mult: f64,
     pub handbrake_torque: f64,
     pub axle_inertia: f64,
@@ -71,6 +71,10 @@ pub struct DrivetrainConfig {
     pub grass_slide_ratio: f64,
     pub gravel_slide_ratio: f64,
     pub tarmac_slide_ratio: f64,
+    pub tire_fall_span: f64,
+    pub grass_fall_span: f64,
+    pub gravel_fall_span: f64,
+    pub tarmac_fall_span: f64,
     pub tire_snow_grip_mult: f64,
     pub tire_tarmac_grip_mult: f64,
     pub weather: String,
@@ -91,7 +95,7 @@ impl DrivetrainConfig {
             tire_ref_pressure: f("tire_ref_pressure"),
             tire_load_sensitivity: f("tire_load_sensitivity"),
             brake_torque: f("brake_torque"),
-            brake_bias: f("brake_bias"),
+            brake_bias_front: f("brake_bias_front"),
             brake_grip_mult: config["brake_grip_mult"].as_f64().unwrap_or(1.0),
             handbrake_torque: f("handbrake_torque"),
             axle_inertia: f("axle_inertia"),
@@ -117,6 +121,10 @@ impl DrivetrainConfig {
             grass_slide_ratio: f("grass_slide_ratio"),
             gravel_slide_ratio: f("gravel_slide_ratio"),
             tarmac_slide_ratio: f("tarmac_slide_ratio"),
+            tire_fall_span: f("tire_fall_span"),
+            grass_fall_span: f("grass_fall_span"),
+            gravel_fall_span: f("gravel_fall_span"),
+            tarmac_fall_span: f("tarmac_fall_span"),
             tire_snow_grip_mult: f("tire_snow_grip_mult"),
             tire_tarmac_grip_mult: f("tire_tarmac_grip_mult"),
             weather: config["weather"].as_str().unwrap_or("dry").to_string(),
@@ -190,6 +198,7 @@ pub struct WheelContact {
     pub n_force: f64,
     pub slip_peak: f64,
     pub slide_ratio: f64,
+    pub fall_span: f64,
     pub mu: f64,
     pub impulse_long: f64,
     pub impulse_lat: f64,
@@ -240,6 +249,10 @@ pub struct Drivetrain {
 }
 
 impl Drivetrain {
+    pub fn abs_light(&self) -> Option<bool> {
+        self.cfg.abs_enabled.then(|| self.contacts.iter().any(|c| c.abs_active))
+    }
+
     pub fn new(cfg: DrivetrainConfig, engine_cfg: EngineConfig, drive_mode: DriveMode, specs: Vec<WheelSpec>) -> Self {
         let n = specs.len();
         Self {
@@ -333,6 +346,7 @@ impl Drivetrain {
             c.n_force = n_force;
             c.slip_peak = surf.slip_peak;
             c.slide_ratio = surf.slide_ratio;
+            c.fall_span = surf.fall_span;
             c.road_weight = surf.road_weight;
             c.mu = mu;
             c.lean = w.lean as f64;
@@ -346,8 +360,8 @@ impl Drivetrain {
         let total_brake = ctl.brake * self.cfg.brake_torque * 2.0;
         self.braking = ctl.brake > 0.0;
         self.burnout = self.braking && ctl.throttle > 0.0;
-        let front_brake = total_brake * self.cfg.brake_bias;
-        let rear_brake_foot = total_brake * (1.0 - self.cfg.brake_bias);
+        let front_brake = total_brake * self.cfg.brake_bias_front;
+        let rear_brake_foot = total_brake * (1.0 - self.cfg.brake_bias_front);
         let rear_brake_hb = if ctl.handbrake { self.cfg.handbrake_torque } else { 0.0 };
         let axle_inertia = self.cfg.axle_inertia;
         let front_inertia = axle_inertia * 0.5;
@@ -608,7 +622,7 @@ impl Drivetrain {
         let camber_grip = if camber { (1.0 - cfg.camber.grip_loss * c.lean * c.lean).max(0.0) } else { 1.0 };
         let boost = if self.burnout { 1.0 } else { low_speed_grip_boost(cfg.low_speed_grip_boost_kmh, cfg.low_speed_grip_boost_max, ch.linear_velocity.length() as f64, rev, cfg.low_speed_grip_boost_rev_start) };
         let mu = c.mu * camber_grip * boost;
-        let scale = |v: f32| v / s as f32 * mu as f32 * c.n_force as f32 * grip_curve(c.slip_peak, c.slide_ratio, s) as f32;
+        let scale = |v: f32| v / s as f32 * mu as f32 * c.n_force as f32 * grip_curve(c.slip_peak, c.slide_ratio, c.fall_span, s) as f32;
         let (fx, fy) = (scale(sx), scale(sy));
         let mut f_long = fx as f64 / er;
         if self.braking && s_long_v * c.v_long < 0.0 {

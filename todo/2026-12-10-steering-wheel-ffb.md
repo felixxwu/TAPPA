@@ -26,7 +26,7 @@ Let a player drive with a racing wheel and pedals, and feel the car through the 
 - **Steering is not direct.** `Car::update_steering` (`crates/physics/src/car.rs`) turns the input into a *turn-rate request* (`steer_request` eased at `steer_request_rate`), then aims the wheels at `null + share * asin(slip_peak)` with counter-steer, `yaw_hold_gain`, drift pull and the spin assist. Below `tire_norm_floor` the input steers the wheels directly. See `features/car-physics.md` ("The Rust game no longer servos…").
 - **Tyre slip data:** `Drivetrain::front_axle_state()` (`crates/engine_sim/src/drivetrain.rs`) gives `slip_angle`, `slip_lat`, `slip_long`, `slip_peak`, `v_long`, `in_contact`, load-weighted over the axle.
 - **Suspension travel is tracked per wheel:** `WheelState::suspension_length` in `crates/physics/src/vehicle.rs` (ray-cast strut, clamped to `rest_length ± travel`; springs, dampers and bump stop from `Car::spawn`). The strut itself is still a straight ray; toe, camber and caster now change with travel through `crates/engine_sim/src/geometry.rs` (`wheel_frame`).
-- **Not present:** any force-feedback code. `Car::rack` already gives the tyre torque about the steering axis.
+- **Force feedback:** a first Windows version exists (`crates/platform/src/ffb.rs`, `features/wheel-input.md`, "Force feedback"): constant force from `Car::rack` plus a centring spring and damper, per rendered frame; the scripted drive and `build/debug/` logs are how it is checked without a person at the wheel.
 
 ## Stages
 

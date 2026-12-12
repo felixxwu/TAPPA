@@ -78,6 +78,26 @@ pub fn saved_volumes(game: &Game) -> (f64, f64) {
     (get(MASTER_VOLUME_KEY, music_director::DEFAULT_MASTER_VOLUME), get(MUSIC_VOLUME_KEY, music_director::DEFAULT_VOLUME))
 }
 
+pub const FFB_SCALE_KEY: &str = "ffb_scale";
+
+pub fn saved_ffb_slider(game: &Game) -> f64 {
+    game.profile.get_setting(FFB_SCALE_KEY).and_then(Value::as_f64).unwrap_or_else(|| game.config.f64("ffb_slider_default")).clamp(0.0, 1.0)
+}
+
+pub fn saved_ffb_scale(game: &Game) -> f64 {
+    ffb_scale_of(saved_ffb_slider(game))
+}
+
+pub fn ffb_scale_of(slider: f64) -> f64 {
+    slider * slider
+}
+
+pub const FFB_DAMPER_KEY: &str = "ffb_damper";
+
+pub fn saved_ffb_damper(game: &Game) -> f64 {
+    game.profile.get_setting(FFB_DAMPER_KEY).and_then(Value::as_f64).unwrap_or_else(|| game.config.f64("ffb_damper")).clamp(0.0, 1.0)
+}
+
 fn restore_device_settings(game: &mut Game) {
     let (master, music) = saved_volumes(game);
     game.audio.set_master_volume(master);
