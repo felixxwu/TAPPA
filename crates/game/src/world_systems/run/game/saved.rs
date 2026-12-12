@@ -1,0 +1,124 @@
+//! A run put away between stages: what is written to the profile, the Continue / New run pick, and picking it up again.
+
+use super::{Entry, RunPage, Screen};
+use crate::fitting;
+use crate::world_systems::run::rng::Rng;
+use crate::world_systems::run::{Params, Phase, Run};
+use crate::Game;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub const SAVED_KEY: &str = "run_saved";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedRun {
+    pub car: String,
+    pub opponent: String,
+    pub pay_mult: f64,
+    pub seed: u64,
+    pub rng_state: u64,
+    pub rally: usize,
+    pub k: usize,
+    pub earned: i64,
+    pub xp_from: i64,
+    pub retries_left: i64,
+    pub offer: Vec<String>,
+    pub taken: Vec<(String, i64)>,
+    pub spent: Vec<usize>,
+    pub owned: Value,
+    pub hp: f64,
+    pub cooling_broken: bool,
+}
+
+impl SavedRun {
+    pub fn of(run: &Run, owned: &Value, hp: f64, cooling_broken: bool) -> SavedRun {
+        let mut spent: Vec<usize> = run.spent.iter().copied().collect();
+        spent.sort_unstable();
+        SavedRun {
+            car: run.car.clone(),
+            opponent: run.opponent.clone(),
+            pay_mult: run.pay_mult,
+            seed: run.seed,
+            rng_state: run.rng.state(),
+            rally: run.params.rally,
+            k: run.k,
+            earned: run.earned,
+            xp_from: run.xp_from,
+            retries_left: run.retries_left,
+            offer: run.offer.clone(),
+            taken: run.taken.clone(),
+            spent,
+            owned: owned.clone(),
+            hp,
+            cooling_broken,
+        }
+    }
+
+    pub fn into_run(self, mut params: Params) -> Run {
+        params.rally = self.rally;
+        let mut run = Run::new(&self.car, &self.opponent, self.pay_mult, self.seed, params);
+        run.rng = Rng::from_state(self.rng_state);
+        run.k = self.k;
+        run.earned = self.earned;
+        run.xp_from = self.xp_from;
+        run.retries_left = self.retries_left;
+        run.offer = self.offer;
+        run.taken = self.taken;
+        run.spent = self.spent.into_iter().collect();
+        run.phase = Phase::Draft;
+        run
+    }
+}
+
+impl Game {
+    pub fn saved_run(&self) -> Option<SavedRun> {
+        let saved: SavedRun = serde_json::from_value(self.profile.get_setting(SAVED_KEY)?.clone()).ok()?;
+        (self.owns(&saved.car) && !saved.offer.is_empty()).then_some(saved)
+    }
+
+    pub(crate) fn clear_saved_run(&mut self) {
+        if self.profile.get_setting(SAVED_KEY).is_some() {
+            self.profile.erase_setting(SAVED_KEY, 0.0);
+        }
+    }
+
+    pub(crate) fn run_save_quit(&mut self) {
+        if self.systems.lobby.is_some() {
+            return;
+        }
+        let Some(run) = self.systems.run.as_ref().filter(|r| r.phase == Phase::Draft) else { return };
+        let saved = SavedRun::of(run, &self.profile.owned, self.car.damage.hp, self.car.damage.cooling_broken);
+        let Ok(value) = serde_json::to_value(saved) else { return };
+        self.profile.set_setting(SAVED_KEY, value, 0.0);
+        self.systems.run_confirm = None;
+        self.run_restore_car();
+        self.run_go_main();
+    }
+
+    pub(crate) fn run_resume(&mut self) {
+        let Some(saved) = self.saved_run() else { return self.run_goto(Screen::Main) };
+        let (car, owned, hp, cooling_broken) = (saved.car.clone(), saved.owned.clone(), saved.hp, saved.cooling_broken);
+        self.clear_saved_run();
+        fitting::switch_to(self, &car);
+        self.profile.owned = owned;
+        fitting::apply(self);
+        self.respawn_mend();
+        self.car.damage.hp = hp.min(self.car.damage.max_hp);
+        self.car.damage.cooling_broken = cooling_broken;
+        self.systems.run_confirm = None;
+        self.systems.run = Some(saved.into_run(Params::from_config(&self.config)));
+        self.run_goto(Screen::Draft);
+    }
+
+    pub(super) fn resume_page(&self, page: &mut RunPage) {
+        let Some(saved) = self.saved_run() else { return };
+        let stages = Params::from_config(&self.config).stages;
+        page.title = "Race".into();
+        page.header = vec![format!("A run is in progress: Rally {} vs {}", saved.rally + 1, self.car_name(&saved.opponent))];
+        page.entries = vec![
+            Entry::new("continue", "Continue run").icon("resume_run").desc(&format!("{} stages cleared of {stages}, in the {}", saved.k + 1, self.car_name(&saved.car))),
+            Entry::new("new", "New run").icon("race").desc("Pick an opponent. The saved run is discarded"),
+        ];
+        page.back_key = Some("back".into());
+    }
+}

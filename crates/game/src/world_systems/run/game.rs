@@ -16,6 +16,7 @@ use ui::theme::Role;
 pub mod lobby_flow;
 pub mod mp_menu;
 pub mod roam;
+pub mod saved;
 pub mod spectate;
 
 const DT: f64 = 1.0 / 60.0;
@@ -38,6 +39,7 @@ pub enum Screen {
     Garage,
     Parts,
     Stats,
+    Resume,
     Roadmap,
     Stage,
     Finish,
@@ -677,6 +679,7 @@ impl Game {
                 page.selected = rallies.iter().position(|id| *id == self.systems.run_opponent).or(next).unwrap_or(0);
                 page.back_key = Some("back".into());
             }
+            Screen::Resume => self.resume_page(&mut page),
             Screen::Cars => {
                 page.title = format!("vs {}: pick your car", self.car_name(&self.systems.run_opponent));
                 page.header = vec!["Your cars with the parts fitted".into()];
@@ -799,6 +802,9 @@ impl Game {
                         }
                     })
                     .collect();
+                if self.systems.lobby.is_none() {
+                    page.actions = vec![Entry::new("save_quit", "Save & quit")];
+                }
                 if let Some(k) = &self.systems.run_confirm {
                     let (label, _) = fitting::part_label(&self.catalogue, k);
                     let owned = &self.profile.owned;
@@ -865,10 +871,19 @@ impl Game {
         }
         match (self.systems.run_screen, key) {
             (Screen::Main, "roam") => self.roam_start(),
+            (Screen::Main, "start") if self.systems.lobby.is_none() && self.saved_run().is_some() => self.run_goto(Screen::Resume),
             (Screen::Main, "start") => {
                 self.systems.run_opponent.clear();
                 self.run_goto(Screen::Opponents);
             }
+            (Screen::Resume, "continue") => self.run_resume(),
+            (Screen::Resume, "new") => {
+                self.clear_saved_run();
+                self.systems.run_opponent.clear();
+                self.run_goto(Screen::Opponents);
+            }
+            (Screen::Resume, "back") => self.run_goto(Screen::Main),
+            (Screen::Draft, "save_quit") => self.run_save_quit(),
             (Screen::Main, "garage") => {
                 self.systems.parts_car.clear();
                 self.run_goto(Screen::Garage);

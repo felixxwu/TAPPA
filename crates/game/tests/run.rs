@@ -955,3 +955,81 @@ fn the_aero_kit_shows_on_a_car_that_has_an_aero_upgrade_and_never_on_an_opponent
     g.run_key(&rallies.entries[rallies.selected].key);
     assert!(g.run_page().unwrap().entries.iter().any(|e| e.car == kitted), "the owned car's card");
 }
+
+fn drafting(g: &mut Game) -> String {
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    g.profile.cars = vec![json!(car)];
+    game::fitting::switch_to(g, &car);
+    cleared_run(g, &car);
+    g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::Draft);
+    car
+}
+
+#[test]
+fn the_draft_offers_save_and_quit_which_returns_to_the_main_menu_with_the_run_kept() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    assert!(g.run_page().unwrap().actions.iter().any(|a| a.key == "save_quit"));
+    g.run_key("save_quit");
+    assert_eq!(g.systems.run_screen, Screen::Main);
+    assert!(g.systems.run.is_none());
+    assert!(g.saved_run().is_some());
+}
+
+#[test]
+fn race_with_a_saved_run_asks_to_continue_or_start_new() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    g.run_key("save_quit");
+    g.run_key("start");
+    assert_eq!(g.systems.run_screen, Screen::Resume);
+    assert_eq!(keys(&g), ["continue", "new"]);
+    g.run_key("back");
+    assert_eq!(g.systems.run_screen, Screen::Main);
+    g.run_key("start");
+    g.run_key("new");
+    assert_eq!(g.systems.run_screen, Screen::Opponents);
+    assert!(g.saved_run().is_none(), "starting a new run drops the saved one");
+    g.run_key("back");
+    g.run_key("start");
+    assert_eq!(g.systems.run_screen, Screen::Opponents, "nothing saved: Race goes straight to the opponents");
+}
+
+#[test]
+fn continuing_a_saved_run_puts_the_same_draft_back_up() {
+    let Some(mut g) = game() else { return };
+    let car = drafting(&mut g);
+    let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
+    {
+        let r = g.systems.run.as_mut().unwrap();
+        r.k = 2;
+        r.earned = 1234;
+        r.retries_left = 1;
+        r.taken = vec![("engine".into(), 2)];
+        r.offer = vec![card.clone(), REPAIR.into()];
+        r.spent = [4usize, 9].into_iter().collect();
+    }
+    g.car.damage.hp = g.car.damage.max_hp * 0.5;
+    let hp = g.car.damage.hp;
+    g.run_key("save_quit");
+    g.run_key("start");
+    g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::Draft);
+    assert!(g.saved_run().is_none(), "a resumed run is no longer saved");
+    let r = g.systems.run.as_ref().unwrap();
+    assert_eq!((r.car.as_str(), r.k, r.earned, r.retries_left, r.phase), (car.as_str(), 2, 1234, 1, Phase::Draft));
+    assert_eq!(r.taken, vec![("engine".to_string(), 2)]);
+    assert_eq!(r.offer, vec![card, REPAIR.to_string()]);
+    assert_eq!(r.spent, [4usize, 9].into_iter().collect());
+    assert_eq!(g.car.damage.hp, hp);
+}
+
+#[test]
+fn a_saved_run_survives_a_profile_round_trip() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    g.run_key("save_quit");
+    let doc = g.profile.progress_settings();
+    assert!(doc.contains_key("run_saved"), "it counts as progress so it syncs");
+}

@@ -4,7 +4,7 @@ use crate::save::{self, default_profile, Doc, Store, KEY_CARS, SAVE_DEBOUNCE_SEC
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-pub const PROGRESS_SETTINGS: [&str; 7] = ["level_money", "level_cars", "level_car", "level_rally", "run_stats", "run_xp", "garage"];
+pub const PROGRESS_SETTINGS: [&str; 8] = ["level_money", "level_cars", "level_car", "level_rally", "run_stats", "run_xp", "garage", "run_saved"];
 
 pub struct Profile {
     pub money: i64,
