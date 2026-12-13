@@ -180,4 +180,4 @@ game picks a car's body as the top-level node ending in `Body` whose lower-cased
 
 ## Splat route (planned)
 
-For cars with no usable Object Capture scan, `.claude/skills/car-from-video/` describes a video → Gaussian splat → reference mesh route that feeds the same `texture.py`. It has not been run yet; its `LOG.md` records what the first runs find, and this file should be updated from it.
+For cars with no usable Object Capture scan, `.claude/skills/car-from-video/` describes a video → Gaussian splat route (the splat is only a visual guide for hand-modelling; no mesh is extracted) whose texturing reuses `texturing.py`, with the low-poly body as its own occluder. It has not been run yet; its `LOG.md` records what the first runs find, and this file should be updated from it.
