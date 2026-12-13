@@ -177,3 +177,7 @@ writes `blender/<car>/<car>.glb` + `.blend` with the nose on +X like the other b
 texture to `assets.json`, and name its `car.json` node `<Name>Body` with the car's `cars.json` id in it: the
 game picks a car's body as the top-level node ending in `Body` whose lower-cased name contains the id
 (`crates/app/src/viewer.rs` → `body_node`). See [rendering.md](rendering.md) (Authored body models).
+
+## Splat route (planned)
+
+For cars with no usable Object Capture scan, `.claude/skills/car-from-video/` describes a video → Gaussian splat → reference mesh route that feeds the same `texture.py`. It has not been run yet; its `LOG.md` records what the first runs find, and this file should be updated from it.

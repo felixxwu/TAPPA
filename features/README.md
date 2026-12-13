@@ -94,6 +94,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [rendering.md](rendering.md) | PS1 look: low resolution, dither post-process, materials, fog |
 | [asset-pipeline.md](asset-pipeline.md) | Source art → shipped bytes: import settings, texture sizing, the sky-panorama format, what is left out of a build |
 | [car-scanning.md](car-scanning.md) | `tools/car_scan/` — walk-around video of a car → Apple Object Capture photogrammetry → low-poly textured body glb |
+| [car-from-video skill](../.claude/skills/car-from-video/SKILL.md) | Planned splat route for cars without photogrammetry: video → splat → hand-modelled low-poly → textured from the frames; self-improving via its `LOG.md` (not yet run) |
 | [debug-tools.md](debug-tools.md) | The H debug view (force arrows, grip readouts) and other in-game debug aids |
 | [adaptive-graphics.md](adaptive-graphics.md) | The level tunes its own draw distances, effects and resolution live to hold the frame rate; full-detail terrain kept under the car; the P overlay's adaptive page |
 | [benchmark.md](benchmark.md) | The Hafren replay benchmark (`run_level_replay.sh`, `?replay=1`): record a drive, replay it and measure every frame; the report and the phone profiling loop |
