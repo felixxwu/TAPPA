@@ -1,6 +1,6 @@
 # Racing wheel input and force feedback
 
-**Status:** the controller debug tool, a console set-up wizard, wheel input (steering + two pedals) and direct steering are in, untested on real hardware; force feedback (Windows, first version) is in and untried on hardware; a calibration menu page and paddles/clutch/buttons are not (`todo/2026-12-10-steering-wheel-ffb.md`, stages 1-3).
+**Status:** the controller debug tool, a console set-up wizard, wheel input (steering + two pedals) and direct steering are in, untested on real hardware; force feedback (Windows, first version) is in and untried on hardware; a calibration menu page and the clutch are not (`todo/2026-12-10-steering-wheel-ffb.md`, stages 1-3).
 **Source:** `crates/game/src/input/wheel.rs` (`WheelConfig`, `Wheel`, `Wizard`), `crates/app/src/wheel_setup.rs` (`--setup-wheel`), `crates/app/src/play.rs` (`drive_input`, `wheel`), `crates/physics/src/car.rs` (`direct_steering`, `update_steering`), `crates/platform/src/pads.rs` (debug tool), `DeviceEvent::PadRawAxis` in `crates/platform/src/input.rs`, `crates/platform/src/input.rs` (`Gamepads`, the standard-layout mapping the game uses today), `crates/app/src/main.rs` (`--pads`), `.github/workflows/deploy.yml` (`Pads.bat`)
 **Tests:** `crates/platform/src/pads.rs` (formatting, axis ranges), `crates/game/src/input/wheel.rs` (calibration maths, wizard on fake readings), `crates/physics/tests/car_behaviour.rs` (`direct_steering_*`), `crates/game/tests/run.rs` (`a_replay_of_a_wheel_drive_steers_directly_like_the_drive_did`). None needs hardware.
 
@@ -53,4 +53,12 @@ The Moza R3 with the ES wheel and SR-P Lite pedals shows through `gilrs` (the Wi
 
 While a DirectInput wheel is open, `Gamepads::poll` drops every `gilrs` axis event from the gamepad with the wheel's vendor id (`Reader::wheel_vendor`, from the product GUID). The Windows gamepad layer maps the wheel's other axes onto stick axes, and a released pedal rests at -1: the right-stick "look left" action was held at full for a whole run, so the chase camera orbited constantly (found from the `look_stick=-1.00` frames in `build/debug/run-*.log`).
 
-Still not read: the buttons and the hat (no event type for them yet), and on other platforms the wheel stays on `gilrs`.
+Buttons and the hat: `Reader` also reads up to `MAX_BUTTONS` (128) buttons and every hat through the same data format (axes first, then one DWORD per hat, then one byte per button). `Reader::emit` sends a change only: `DeviceEvent::PadRawButton { pad, code, pressed }` with code `di:Button N`, and each hat as four buttons `di:Hat0 Up/Right/Down/Left` (`hat_pressed`: a diagonal presses two). This part of `win` was written without a Windows build here: it needs one run on real hardware. Where there is no DirectInput wheel, `Gamepads::poll` sends every `gilrs` button as a raw press too, code `gp:<gilrs code>`.
+
+## Wheel buttons (gear up/down, A/B, d-pad)
+
+`viewer --setup-wheel` goes on after the pedals through `WheelButton::ALL` (gear up, gear down, A, B, d-pad up/down/left/right): press the button and `Wizard::press` binds it and moves on, Enter skips a button, a button already bound is refused. The bindings are saved in `wheel.json` as `buttons: [{button, code}]` (a file without them still loads). The d-pad of a wheel that reports it as a hat or as buttons both work, since both arrive as codes.
+
+In the game, `Player::input` (`crates/app/src/play.rs`) turns a raw press whose code is bound (`Wheel::button_for`) into the pad button `pad_button_of` names, and handles that like a real pad press: gear up/down = right/left shoulder (`shift_up` / `shift_down` in `crates/game/src/input/table.rs`), A = South (accept), B = East (back), d-pad = the menu directions. So menus and gears follow the pad's existing bindings with no new menu code. Tests: `wheel.rs` (`the_wizard_learns_each_button_…`, `a_button_already_taken_…`), `dinput.rs` (`a_hat_reads_…`, `the_reader_sends_a_button_only_when_it_changes`), `play.rs` (`wheel_button_tests`).
+
+Not done: a button page in the menus (console wizard only), clutch, other wheel buttons (lights, horn) and web.

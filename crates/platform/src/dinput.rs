@@ -32,16 +32,55 @@ pub fn axis_code(object_name: &str) -> String {
     format!("di:{object_name}")
 }
 
+pub const MAX_BUTTONS: usize = 128;
+pub const HAT_DIRECTIONS: [&str; 4] = ["Up", "Right", "Down", "Left"];
+
+pub fn button_code(index: usize) -> String {
+    format!("di:Button {index}")
+}
+
+pub fn hat_code(hat: usize, direction: usize) -> String {
+    format!("di:Hat{hat} {}", HAT_DIRECTIONS[direction])
+}
+
+pub fn hat_pressed(centideg: u32) -> [bool; 4] {
+    if centideg & 0xFFFF == 0xFFFF {
+        return [false; 4];
+    }
+    let deg = (centideg / 100) % 360;
+    [deg >= 315 || deg <= 45, (45..=135).contains(&deg), (135..=225).contains(&deg), (225..=315).contains(&deg)]
+}
+
+pub fn control_codes(buttons: usize, hats: usize) -> Vec<String> {
+    let mut codes: Vec<String> = (0..buttons).map(button_code).collect();
+    codes.extend((0..hats).flat_map(|h| (0..HAT_DIRECTIONS.len()).map(move |d| hat_code(h, d))));
+    codes
+}
+
+pub fn control_states(buttons: &[bool], hats: &[u32]) -> Vec<bool> {
+    let mut states = buttons.to_vec();
+    states.extend(hats.iter().flat_map(|&h| hat_pressed(h)));
+    states
+}
+
+pub struct Sample {
+    pub axes: Vec<f32>,
+    pub buttons: Vec<bool>,
+    pub hats: Vec<u32>,
+}
+
 pub struct Reader {
     #[cfg(windows)]
     dev: win::Reading,
     last: Vec<f32>,
+    last_controls: Vec<bool>,
+    #[cfg(windows)]
     retry_in: u32,
 }
 
 impl Default for Reader {
     fn default() -> Self {
-        Reader { #[cfg(windows)] dev: win::Reading::none(), last: Vec::new(), retry_in: 0 }
+        Reader { #[cfg(windows)] dev: win::Reading::none(), last: Vec::new(), last_controls: Vec::new(), #[cfg(windows)] retry_in: 0 }
     }
 }
 
@@ -68,7 +107,7 @@ impl Reader {
         }
     }
 
-    pub fn poll(&mut self, out: &mut Vec<(String, f32)>) {
+    pub fn poll(&mut self, axes: &mut Vec<(String, f32)>, buttons: &mut Vec<(String, bool)>) {
         #[cfg(windows)]
         {
             if !self.dev.is_open() {
@@ -79,21 +118,36 @@ impl Reader {
                 self.retry_in = RETRY_FRAMES;
                 self.dev = win::Reading::open();
                 self.last.clear();
+                self.last_controls.clear();
             }
-            let Some((names, values)) = self.dev.read() else { return };
-            self.last.resize(values.len(), f32::NAN);
-            for ((name, value), last) in names.iter().zip(values).zip(self.last.iter_mut()) {
-                if last.is_nan() || (value - *last).abs() >= CHANGE_MIN {
-                    *last = value;
-                    out.push((axis_code(name), value));
-                }
-            }
+            let Some(sample) = self.dev.read() else { return };
+            self.emit(&sample, self.dev.axis_names(), axes, buttons);
         }
         #[cfg(not(windows))]
-        let _ = out;
+        let _ = (axes, buttons);
+    }
+
+    pub fn emit(&mut self, sample: &Sample, axis_names: &[String], axes: &mut Vec<(String, f32)>, buttons: &mut Vec<(String, bool)>) {
+        self.last.resize(sample.axes.len(), f32::NAN);
+        for ((name, &value), last) in axis_names.iter().zip(&sample.axes).zip(self.last.iter_mut()) {
+            if last.is_nan() || (value - *last).abs() >= CHANGE_MIN {
+                *last = value;
+                axes.push((axis_code(name), value));
+            }
+        }
+        let now = control_states(&sample.buttons, &sample.hats);
+        let codes = control_codes(sample.buttons.len(), sample.hats.len());
+        self.last_controls.resize(now.len(), false);
+        for ((code, &state), last) in codes.into_iter().zip(&now).zip(self.last_controls.iter_mut()) {
+            if state != *last {
+                *last = state;
+                buttons.push((code, state));
+            }
+        }
     }
 }
 
+#[cfg(windows)]
 const RETRY_FRAMES: u32 = 180;
 
 pub fn object_lines(axes: &[String], buttons: &[String], hats: &[String]) -> Vec<String> {
@@ -162,6 +216,8 @@ mod win {
         names: Vec<String>,
         ranges: Vec<(i32, i32)>,
         raw: Vec<u32>,
+        hats: usize,
+        buttons: usize,
     }
 
     impl Reading {
@@ -181,9 +237,13 @@ mod win {
             Reading(open_reader().ok().flatten())
         }
 
-        pub fn read(&mut self) -> Option<(&[String], Vec<f32>)> {
+        pub fn axis_names(&self) -> &[String] {
+            self.0.as_ref().map_or(&[], |o| &o.names)
+        }
+
+        pub fn read(&mut self) -> Option<Sample> {
             let o = self.0.as_mut()?;
-            // SAFETY: `raw` holds one u32 per axis in the data format, and its byte size is what is passed.
+            // SAFETY: `raw` holds the data format's words (axes, hats, then button bytes) and its byte size is what is passed.
             let ok = unsafe {
                 let _ = o.device.Poll();
                 o.device.GetDeviceState((o.raw.len() * 4) as u32, o.raw.as_mut_ptr() as *mut c_void).is_ok()
@@ -193,7 +253,12 @@ mod win {
                 let _ = unsafe { o.device.Acquire() };
                 return None;
             }
-            Some((&o.names, o.raw.iter().zip(&o.ranges).map(|(&r, &(lo, hi))| axis_value(r, lo, hi)).collect()))
+            let axes = o.names.len();
+            let axis_values = o.raw[..axes].iter().zip(&o.ranges).map(|(&r, &(lo, hi))| axis_value(r, lo, hi)).collect();
+            let hats = o.raw[axes..axes + o.hats].to_vec();
+            // SAFETY: the words after the axes and hats are `buttons` bytes the device wrote, inside `raw`.
+            let bytes = unsafe { std::slice::from_raw_parts(o.raw.as_ptr().add(axes + o.hats) as *const u8, o.buttons) };
+            Some(Sample { axes: axis_values, buttons: bytes.iter().map(|b| b & 0x80 != 0).collect(), hats })
         }
     }
 
@@ -204,11 +269,22 @@ mod win {
         }
     }
 
-    unsafe extern "system" fn collect_axis(obj: *mut DIDEVICEOBJECTINSTANCEW, out: *mut c_void) -> BOOL {
-        // SAFETY: DirectInput passes a valid object, and `out` is the `Vec<(String, GUID, u32)>` handed to `EnumObjects` below.
-        let (obj, out) = unsafe { (&*obj, &mut *(out as *mut Vec<(String, GUID, u32)>)) };
+    #[derive(Default)]
+    struct Controls {
+        axes: Vec<(String, GUID, u32)>,
+        hats: Vec<(GUID, u32)>,
+        buttons: Vec<(GUID, u32)>,
+    }
+
+    unsafe extern "system" fn collect_controls(obj: *mut DIDEVICEOBJECTINSTANCEW, out: *mut c_void) -> BOOL {
+        // SAFETY: DirectInput passes a valid object, and `out` is the `Controls` handed to `EnumObjects` below.
+        let (obj, out) = unsafe { (&*obj, &mut *(out as *mut Controls)) };
         if obj.dwType & DIDFT_AXIS != 0 {
-            out.push((text(&obj.tszName), obj.guidType, obj.dwType));
+            out.axes.push((text(&obj.tszName), obj.guidType, obj.dwType));
+        } else if obj.dwType & DIDFT_POV != 0 {
+            out.hats.push((obj.guidType, obj.dwType));
+        } else if obj.dwType & DIDFT_BUTTON != 0 && out.buttons.len() < MAX_BUTTONS {
+            out.buttons.push((obj.guidType, obj.dwType));
         }
         BOOL(1)
     }
@@ -225,13 +301,24 @@ mod win {
             let mut device = None;
             input.CreateDevice(&guid, &mut device, None)?;
             let Some(device): Option<IDirectInputDevice8W> = device else { return Ok(None) };
-            let mut axes: Vec<(String, GUID, u32)> = Vec::new();
-            device.EnumObjects(Some(collect_axis), &mut axes as *mut _ as *mut c_void, DIDFT_ALL)?;
+            let mut found_controls = Controls::default();
+            device.EnumObjects(Some(collect_controls), &mut found_controls as *mut _ as *mut c_void, DIDFT_ALL)?;
+            let Controls { axes, hats, buttons } = found_controls;
             if axes.is_empty() {
                 return Ok(None);
             }
-            let mut objects: Vec<DIOBJECTDATAFORMAT> = axes.iter().enumerate().map(|(i, (_, g, ty))| DIOBJECTDATAFORMAT { pguid: g, dwOfs: 4 * i as u32, dwType: *ty, dwFlags: 0 }).collect();
-            let mut format = DIDATAFORMAT { dwSize: std::mem::size_of::<DIDATAFORMAT>() as u32, dwObjSize: std::mem::size_of::<DIOBJECTDATAFORMAT>() as u32, dwFlags: DIDF_ABSAXIS, dwDataSize: 4 * axes.len() as u32, dwNumObjs: axes.len() as u32, rgodf: objects.as_mut_ptr() };
+            let words = axes.len() + hats.len() + buttons.len().div_ceil(4);
+            let mut objects: Vec<DIOBJECTDATAFORMAT> = Vec::new();
+            for (i, (_, g, ty)) in axes.iter().enumerate() {
+                objects.push(DIOBJECTDATAFORMAT { pguid: g, dwOfs: 4 * i as u32, dwType: *ty, dwFlags: 0 });
+            }
+            for (i, (g, ty)) in hats.iter().enumerate() {
+                objects.push(DIOBJECTDATAFORMAT { pguid: g, dwOfs: 4 * (axes.len() + i) as u32, dwType: *ty, dwFlags: 0 });
+            }
+            for (i, (g, ty)) in buttons.iter().enumerate() {
+                objects.push(DIOBJECTDATAFORMAT { pguid: g, dwOfs: (4 * (axes.len() + hats.len()) + i) as u32, dwType: *ty, dwFlags: 0 });
+            }
+            let mut format = DIDATAFORMAT { dwSize: std::mem::size_of::<DIDATAFORMAT>() as u32, dwObjSize: std::mem::size_of::<DIOBJECTDATAFORMAT>() as u32, dwFlags: DIDF_ABSAXIS, dwDataSize: 4 * words as u32, dwNumObjs: objects.len() as u32, rgodf: objects.as_mut_ptr() };
             device.SetCooperativeLevel(GetDesktopWindow(), DISCL_NONEXCLUSIVE | DISCL_BACKGROUND)?;
             device.SetDataFormat(&mut format)?;
             let ranges = axes
@@ -246,7 +333,7 @@ mod win {
                 })
                 .collect();
             let _ = device.Acquire();
-            Ok(Some(Open { device, vendor: vendor_of(product), names: axes.into_iter().map(|a| a.0).collect(), ranges, raw: vec![0; objects.len()] }))
+            Ok(Some(Open { device, vendor: vendor_of(product), names: axes.into_iter().map(|a| a.0).collect(), ranges, raw: vec![0; words], hats: hats.len(), buttons: buttons.len() }))
         }
     }
 
@@ -281,7 +368,7 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::{axis_code, axis_value, object_lines, vendor_of, AXIS_RANGE};
+    use super::{axis_code, axis_value, control_codes, hat_pressed, object_lines, vendor_of, Reader, Sample, AXIS_RANGE};
 
     #[test]
     fn raw_axis_readings_map_the_axis_own_range_onto_minus_one_to_one() {
@@ -306,5 +393,44 @@ mod tests {
         let many: Vec<String> = (0..40).map(|i| format!("Button {i}")).collect();
         assert_eq!(object_lines(&[], &many, &[]), ["Axes (0)", "Buttons (40)", "  Button 0 .. Button 39"], "a long run of buttons is one line");
         assert!(object_lines(&[], &[], &["Hat".into()]).contains(&"Hats (1)".to_string()));
+    }
+
+    #[test]
+    fn a_hat_reads_as_up_right_down_left_and_a_diagonal_presses_two() {
+        assert_eq!(hat_pressed(0xFFFF_FFFF), [false; 4], "centred");
+        assert_eq!(hat_pressed(0), [true, false, false, false]);
+        assert_eq!(hat_pressed(9000), [false, true, false, false]);
+        assert_eq!(hat_pressed(18000), [false, false, true, false]);
+        assert_eq!(hat_pressed(27000), [false, false, false, true]);
+        assert_eq!(hat_pressed(4500), [true, true, false, false]);
+        assert_eq!(hat_pressed(31500), [true, false, false, true]);
+    }
+
+    #[test]
+    fn every_button_and_hat_direction_has_its_own_code() {
+        let codes = control_codes(3, 1);
+        assert_eq!(codes.len(), 3 + 4);
+        let mut unique = codes.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), codes.len());
+    }
+
+    #[test]
+    fn the_reader_sends_a_button_only_when_it_changes() {
+        let mut r = Reader::default();
+        let (mut axes, mut buttons) = (Vec::new(), Vec::new());
+        let names = vec!["X Axis".to_string()];
+        let sample = |b0: bool, hat: u32| Sample { axes: vec![0.0], buttons: vec![b0, false], hats: vec![hat] };
+        r.emit(&sample(false, 0xFFFF_FFFF), &names, &mut axes, &mut buttons);
+        assert!(buttons.is_empty(), "nothing is pressed at the start");
+        r.emit(&sample(true, 0xFFFF_FFFF), &names, &mut axes, &mut buttons);
+        assert_eq!(buttons, [("di:Button 0".to_string(), true)]);
+        buttons.clear();
+        r.emit(&sample(true, 0xFFFF_FFFF), &names, &mut axes, &mut buttons);
+        assert!(buttons.is_empty(), "a held button is not repeated");
+        r.emit(&sample(false, 9000), &names, &mut axes, &mut buttons);
+        assert_eq!(buttons, [("di:Button 0".to_string(), false), ("di:Hat0 Right".to_string(), true)]);
+        assert_eq!(axes.len(), 1, "an axis is sent once when it first reads and not again while still");
     }
 }

@@ -35,12 +35,75 @@ impl SteerCal {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WheelButton {
+    ShiftUp,
+    ShiftDown,
+    Accept,
+    Back,
+    DPadUp,
+    DPadDown,
+    DPadLeft,
+    DPadRight,
+}
+
+impl WheelButton {
+    pub const ALL: [WheelButton; 8] = [
+        WheelButton::ShiftUp,
+        WheelButton::ShiftDown,
+        WheelButton::Accept,
+        WheelButton::Back,
+        WheelButton::DPadUp,
+        WheelButton::DPadDown,
+        WheelButton::DPadLeft,
+        WheelButton::DPadRight,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            WheelButton::ShiftUp => "gear up",
+            WheelButton::ShiftDown => "gear down",
+            WheelButton::Accept => "A (accept)",
+            WheelButton::Back => "B (back)",
+            WheelButton::DPadUp => "d-pad up",
+            WheelButton::DPadDown => "d-pad down",
+            WheelButton::DPadLeft => "d-pad left",
+            WheelButton::DPadRight => "d-pad right",
+        }
+    }
+
+    pub fn prompt(self) -> &'static str {
+        match self {
+            WheelButton::ShiftUp => "Press the GEAR UP button or paddle (Enter skips it).",
+            WheelButton::ShiftDown => "Press the GEAR DOWN button or paddle (Enter skips it).",
+            WheelButton::Accept => "Press the A button, the one that accepts in menus (Enter skips it).",
+            WheelButton::Back => "Press the B button, the one that goes back in menus (Enter skips it).",
+            WheelButton::DPadUp => "Press D-PAD UP (Enter skips it).",
+            WheelButton::DPadDown => "Press D-PAD DOWN (Enter skips it).",
+            WheelButton::DPadLeft => "Press D-PAD LEFT (Enter skips it).",
+            WheelButton::DPadRight => "Press D-PAD RIGHT (Enter skips it).",
+        }
+    }
+
+    fn after(self) -> Step {
+        let i = Self::ALL.iter().position(|&b| b == self).map_or(Self::ALL.len(), |i| i + 1);
+        Self::ALL.get(i).map_or(Step::Done, |&b| Step::Button(b))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ButtonBind {
+    pub button: WheelButton,
+    pub code: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WheelConfig {
     pub steer: Option<SteerCal>,
     pub throttle: Option<PedalCal>,
     pub brake: Option<PedalCal>,
+    pub buttons: Vec<ButtonBind>,
     pub lock_share: f32,
     pub deadzone: f32,
     pub linearity: f32,
@@ -48,7 +111,7 @@ pub struct WheelConfig {
 
 impl Default for WheelConfig {
     fn default() -> Self {
-        WheelConfig { steer: None, throttle: None, brake: None, lock_share: 1.0, deadzone: 0.01, linearity: 1.0 }
+        WheelConfig { steer: None, throttle: None, brake: None, buttons: Vec::new(), lock_share: 1.0, deadzone: 0.01, linearity: 1.0 }
     }
 }
 
@@ -109,6 +172,13 @@ impl Wheel {
         cal.as_ref().and_then(|p| self.raw.get(&p.code).map(|&r| p.value(r))).unwrap_or(0.0)
     }
 
+    pub fn button_for(&self, code: &str) -> Option<WheelButton> {
+        if self.disabled {
+            return None;
+        }
+        self.config.buttons.iter().find(|b| b.code == code).map(|b| b.button)
+    }
+
     pub fn throttle(&self) -> f32 {
         self.pedal(&self.config.throttle)
     }
@@ -125,6 +195,7 @@ pub enum Step {
     Right,
     Throttle,
     Brake,
+    Button(WheelButton),
     Done,
 }
 
@@ -136,6 +207,7 @@ impl Step {
             Step::Right => "Turn the wheel all the way RIGHT and hold it there, then press Enter.",
             Step::Throttle => "Press the THROTTLE pedal flat down and hold it, then press Enter.",
             Step::Brake => "Press the BRAKE pedal flat down and hold it, then press Enter.",
+            Step::Button(b) => b.prompt(),
             Step::Done => "Done.",
         }
     }
@@ -170,6 +242,16 @@ impl Wizard {
 
     pub fn config(&self) -> &WheelConfig {
         &self.config
+    }
+
+    pub fn press(&mut self, code: &str) -> Result<Option<Step>, String> {
+        let Step::Button(b) = self.step else { return Ok(None) };
+        if let Some(used) = self.config.buttons.iter().find(|x| x.code == code) {
+            return Err(format!("That button is already {}: press a different one.", used.button.label()));
+        }
+        self.config.buttons.push(ButtonBind { button: b, code: code.to_string() });
+        self.step = b.after();
+        Ok(Some(self.step))
     }
 
     fn moved(&self, skip: &[&str]) -> Option<(String, f32, f32)> {
@@ -217,8 +299,9 @@ impl Wizard {
                 let throttle = self.config.throttle.as_ref().map(|p| p.code.clone()).unwrap_or_default();
                 let (code, rest, now) = self.moved(&[&steer, &throttle]).ok_or("No second pedal moved: press the brake flat down.")?;
                 self.config.brake = Some(PedalCal { code, released: rest, pressed: now });
-                self.step = Step::Done;
+                self.step = Step::Button(WheelButton::ALL[0]);
             }
+            Step::Button(b) => self.step = b.after(),
             Step::Done => {}
         }
         Ok(self.step)
@@ -455,7 +538,7 @@ mod tests {
             (Step::Throttle, &[("s", 0.0), ("t", -1.0)]),
             (Step::Brake, &[("t", 1.0), ("b", 0.8)]),
         ]);
-        assert_eq!(z.step(), Step::Done);
+        assert_eq!(z.step(), Step::Button(WheelButton::ShiftUp));
         let c = z.config();
         let s = c.steer.as_ref().unwrap();
         assert_eq!((s.code.as_str(), s.left, s.centre, s.right), ("s", -0.9, 0.0, 0.95));
@@ -479,6 +562,60 @@ mod tests {
         z.feed("s", -0.8);
         assert!(z.advance().is_err(), "still turned left on the right step");
         assert_eq!(z.step(), Step::Right);
+    }
+
+    fn wizard_at_buttons() -> Wizard {
+        run_wizard(&[
+            (Step::Left, &[("s", -0.9)]),
+            (Step::Right, &[("s", 0.9)]),
+            (Step::Throttle, &[("s", 0.0), ("t", -1.0)]),
+            (Step::Brake, &[("t", 1.0), ("b", 0.8)]),
+        ])
+    }
+
+    #[test]
+    fn the_wizard_learns_each_button_from_the_press_and_finishes_after_the_last() {
+        let mut z = wizard_at_buttons();
+        for (i, b) in WheelButton::ALL.iter().enumerate() {
+            assert_eq!(z.step(), Step::Button(*b));
+            let code = format!("btn{i}");
+            let next = z.press(&code).unwrap().unwrap();
+            assert_eq!(next, WheelButton::ALL.get(i + 1).map_or(Step::Done, |&n| Step::Button(n)));
+        }
+        let w = Wheel::new(z.config().clone());
+        for (i, b) in WheelButton::ALL.iter().enumerate() {
+            assert_eq!(w.button_for(&format!("btn{i}")), Some(*b));
+        }
+        assert_eq!(w.button_for("other"), None);
+    }
+
+    #[test]
+    fn a_button_already_taken_is_refused_and_the_step_stays_and_enter_skips_a_button() {
+        let mut z = wizard_at_buttons();
+        z.press("x").unwrap();
+        let before = z.step();
+        assert!(z.press("x").is_err(), "one physical button cannot be two actions");
+        assert_eq!(z.step(), before);
+        z.advance().unwrap();
+        assert_ne!(z.step(), before, "skipping moves on");
+        assert_eq!(z.config().buttons.len(), 1, "a skipped button gets no binding");
+    }
+
+    #[test]
+    fn a_press_outside_a_button_step_changes_nothing() {
+        let mut z = Wizard::new();
+        assert_eq!(z.press("x"), Ok(None));
+        assert!(z.config().buttons.is_empty());
+    }
+
+    #[test]
+    fn a_disabled_wheel_gives_no_buttons_and_an_old_config_without_buttons_still_loads() {
+        let c = WheelConfig { buttons: vec![ButtonBind { button: WheelButton::Accept, code: "a".into() }], ..WheelConfig::default() };
+        let mut w = Wheel::new(c);
+        assert_eq!(w.button_for("a"), Some(WheelButton::Accept));
+        w.disabled = true;
+        assert_eq!(w.button_for("a"), None);
+        assert!(WheelConfig::from_json(r#"{"steer":null}"#).is_some_and(|c| c.buttons.is_empty()));
     }
 
     fn input(rack_nm: f64, live: bool, dt_s: f32) -> FeelIn {

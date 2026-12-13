@@ -63,6 +63,7 @@ pub enum DeviceEvent {
     PadAxis { pad: usize, axis: PadAxis, value: f32 },
     PadConnected { pad: usize, connected: bool },
     PadRawAxis { pad: usize, code: String, value: f32 },
+    PadRawButton { pad: usize, code: String, pressed: bool },
 }
 
 pub fn key_code(key: PhysicalKey) -> Option<String> {
@@ -171,9 +172,10 @@ impl Gamepads {
     }
 
     pub fn poll(&mut self, out: &mut Vec<DeviceEvent>) {
-        let mut wheel = Vec::new();
-        self.1.poll(&mut wheel);
+        let (mut wheel, mut wheel_buttons) = (Vec::new(), Vec::new());
+        self.1.poll(&mut wheel, &mut wheel_buttons);
         out.extend(wheel.into_iter().map(|(code, value)| DeviceEvent::PadRawAxis { pad: crate::dinput::READER_PAD, code, value }));
+        out.extend(wheel_buttons.into_iter().map(|(code, pressed)| DeviceEvent::PadRawButton { pad: crate::dinput::READER_PAD, code, pressed }));
         let wheel_vendor = self.1.wheel_vendor();
         let Some(g) = &mut self.0 else { return };
         while let Some(ev) = g.next_event() {
@@ -183,6 +185,10 @@ impl Gamepads {
             }
             if let (false, gilrs::EventType::AxisChanged(_, value, code)) = (self.1.has_wheel(), ev.event) {
                 out.push(DeviceEvent::PadRawAxis { pad: usize::from(ev.id), code: code.to_string(), value });
+            }
+            if let (false, gilrs::EventType::ButtonPressed(_, code) | gilrs::EventType::ButtonReleased(_, code)) = (self.1.has_wheel(), ev.event) {
+                let pressed = matches!(ev.event, gilrs::EventType::ButtonPressed(..));
+                out.push(DeviceEvent::PadRawButton { pad: usize::from(ev.id), code: format!("gp:{code}"), pressed });
             }
             if let Some(e) = translate_pad_event(usize::from(ev.id), ev.event) {
                 out.push(e);

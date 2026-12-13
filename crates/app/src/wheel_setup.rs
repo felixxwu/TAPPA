@@ -1,10 +1,21 @@
-//! `viewer --setup-wheel`: a console wizard that learns which raw axes are a racing wheel's steering and pedals, and saves the mapping.
+//! `viewer --setup-wheel`: a console wizard that learns which raw axes are a racing wheel's steering, pedals and buttons, and saves the mapping.
 
 use game::input::wheel::{Step, Wizard, WHEEL_FILE};
 use platform::input::{DeviceEvent, Gamepads};
 use platform::storage::{save_dir, Storage};
 use std::sync::mpsc;
 use std::time::Duration;
+
+fn finish(wizard: &Wizard, step: Step) -> Result<bool, String> {
+    if step != Step::Done {
+        println!("OK.\n{}", step.prompt());
+        return Ok(false);
+    }
+    let json = wizard.config().to_json();
+    Storage::new(save_dir()).set(WHEEL_FILE, &json)?;
+    println!("\nSaved {WHEEL_FILE}:\n{json}\n\nStart the game; the wheel now steers directly and its buttons work in menus and for gears.");
+    Ok(true)
+}
 
 pub fn run() -> Result<(), String> {
     let mut pads = Gamepads::new();
@@ -24,19 +35,28 @@ pub fn run() -> Result<(), String> {
         events.clear();
         pads.poll(&mut events);
         for e in &events {
-            if let DeviceEvent::PadRawAxis { code, value, .. } = e {
-                wizard.feed(code, *value);
+            match e {
+                DeviceEvent::PadRawAxis { code, value, .. } => wizard.feed(code, *value),
+                DeviceEvent::PadRawButton { code, pressed: true, .. } => match wizard.press(code) {
+                    Ok(Some(step)) => {
+                        println!("Got {code}.");
+                        if finish(&wizard, step)? {
+                            return Ok(());
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(why) => println!("{why}\n{}", wizard.step().prompt()),
+                },
+                _ => {}
             }
         }
         if rx.try_recv().is_ok() {
             match wizard.advance() {
-                Ok(Step::Done) => {
-                    let json = wizard.config().to_json();
-                    Storage::new(save_dir()).set(WHEEL_FILE, &json)?;
-                    println!("\nSaved {WHEEL_FILE}:\n{json}\n\nStart the game; the wheel now steers directly.");
-                    return Ok(());
+                Ok(step) => {
+                    if finish(&wizard, step)? {
+                        return Ok(());
+                    }
                 }
-                Ok(step) => println!("OK.\n{}", step.prompt()),
                 Err(why) => println!("{why}\n{}", wizard.step().prompt()),
             }
         }

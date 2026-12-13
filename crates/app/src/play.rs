@@ -72,6 +72,34 @@ mod pause_tests {
     }
 }
 
+#[cfg(test)]
+mod wheel_button_tests {
+    use super::*;
+    use game::input::wheel::WheelButton;
+
+    #[test]
+    fn every_wheel_button_becomes_a_different_pad_button() {
+        let mut seen = Vec::new();
+        for b in WheelButton::ALL {
+            let pad = pad_button_of(b);
+            assert!(!seen.contains(&pad), "{b:?} shares a pad button");
+            seen.push(pad);
+        }
+    }
+
+    #[test]
+    fn a_wheel_button_press_reaches_the_shift_action_like_a_pad_shoulder() {
+        let up = format!("{:?}", pad_button_of(WheelButton::ShiftUp));
+        let down = format!("{:?}", pad_button_of(WheelButton::ShiftDown));
+        let mut c = game::input::actions::Input::new(&Remap::default());
+        c.pad_button(&up, true);
+        assert!(c.pressed(game::input::SHIFT_UP) && !c.pressed(game::input::SHIFT_DOWN));
+        c.pad_button(&up, false);
+        c.pad_button(&down, true);
+        assert!(c.pressed(game::input::SHIFT_DOWN));
+    }
+}
+
 impl Sim for Play {
     fn paused(&self) -> bool {
         self.game.paused
@@ -626,6 +654,12 @@ impl App for Player {
     }
 
     fn input(&mut self, ev: DeviceEvent) {
+        if let DeviceEvent::PadRawButton { pad, code, pressed } = &ev {
+            if let Some(button) = self.wheel.button_for(code).filter(|_| !self.opts.wheel_script) {
+                self.input(DeviceEvent::PadButton { pad: *pad, button: pad_button_of(button), pressed: *pressed });
+            }
+            return;
+        }
         match &ev {
             DeviceEvent::Key { code, pressed } => {
                 self.touch_mode(false);
@@ -986,6 +1020,20 @@ impl App for Player {
             return false;
         }
         true
+    }
+}
+
+pub fn pad_button_of(b: game::input::wheel::WheelButton) -> PadButton {
+    use game::input::wheel::WheelButton as W;
+    match b {
+        W::ShiftUp => PadButton::RightShoulder,
+        W::ShiftDown => PadButton::LeftShoulder,
+        W::Accept => PadButton::South,
+        W::Back => PadButton::East,
+        W::DPadUp => PadButton::DPadUp,
+        W::DPadDown => PadButton::DPadDown,
+        W::DPadLeft => PadButton::DPadLeft,
+        W::DPadRight => PadButton::DPadRight,
     }
 }
 
