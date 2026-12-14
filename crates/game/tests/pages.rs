@@ -163,7 +163,7 @@ fn settings_page(which: SettingsPage) -> Option<(Tree, game::pages::common::Page
 
 #[test]
 fn controls_page_walks_rows_and_columns_and_back_leaves() {
-    let Some((mut tree, page, nav)) = settings_page(SettingsPage::Controls) else { return };
+    let Some((mut tree, page, nav)) = settings_page(SettingsPage::Bindings) else { return };
     let first = game::pages::settings::BINDINGS[0].0;
     let second = game::pages::settings::BINDINGS[1].0;
     assert_eq!(tree.focus, page.node(&format!("keyboard:{first}")));
@@ -300,7 +300,10 @@ mod menus {
         focus(&mut m, "controls");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
-        assert_eq!(m.settings.page, SettingsPage::Controls);
+        focus(&mut m, "devices");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        assert_eq!(m.settings.page, SettingsPage::Devices);
         for key in ["device:0", "device:1", "device:2", "refresh_devices"] {
             assert!(m.page.as_ref().unwrap().node(key).is_some(), "{key} is listed (keyboard, mouse, the probed wheel)");
         }
@@ -311,6 +314,9 @@ mod menus {
         let page = m.page.as_ref().unwrap();
         let rows = page.keys.iter().filter(|(_, k)| k == "info").count();
         assert_eq!(rows, 3, "one row per report line, each reachable by up/down");
+        m.press(Nav::Back);
+        laid_out(&mut m, &font);
+        assert_eq!(m.settings.page, SettingsPage::Devices);
         m.press(Nav::Back);
         laid_out(&mut m, &font);
         assert_eq!(m.settings.page, SettingsPage::Controls);
@@ -331,6 +337,9 @@ mod menus {
         focus(&mut m, "controls");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
+        focus(&mut m, "wheel");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
         focus(&mut m, "ffb");
         let before = m.model.ffb;
         let fx = m.press(Nav::Right);
@@ -340,7 +349,7 @@ mod menus {
     }
 
     #[test]
-    fn the_controls_page_holds_bindings_and_every_wheel_setting_and_each_is_keyboard_reachable() {
+    fn the_controls_menu_has_a_submenu_each_for_bindings_wheel_and_devices_and_every_setting_is_keyboard_reachable() {
         use game::pages::menus::Effect;
         let Some(font) = font() else { return };
         let mut m = Menus::default();
@@ -352,9 +361,24 @@ mod menus {
         focus(&mut m, "controls");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
-        for key in ["reset_bindings", "wheel_setup", "ffb", "ffb_damper", "ffb_invert", "wheel_lock", "wheel_deadzone", "pedal_deadzone", "wheel_linearity", "refresh_devices"] {
-            assert!(m.page.as_ref().unwrap().node(key).is_some(), "{key} is on the one Controls page");
+        for key in ["bindings", "wheel", "devices", "manual_gearbox"] {
+            assert!(m.page.as_ref().unwrap().node(key).is_some(), "{key} is on the Controls menu");
         }
+        assert!(m.page.as_ref().unwrap().node("ffb").is_none(), "the wheel sliders live in their own submenu");
+        for (sub, keys) in [("bindings", vec!["reset_bindings", "keyboard:accelerate"]), ("wheel", vec!["wheel_setup", "ffb", "ffb_damper", "ffb_invert", "wheel_lock", "wheel_deadzone", "pedal_deadzone", "wheel_linearity"]), ("devices", vec!["refresh_devices"])] {
+            focus(&mut m, sub);
+            m.press(Nav::Accept);
+            laid_out(&mut m, &font);
+            for key in keys {
+                assert!(m.page.as_ref().unwrap().node(key).is_some(), "{key} is in the {sub} submenu");
+            }
+            m.press(Nav::Back);
+            laid_out(&mut m, &font);
+            assert!(m.page.as_ref().unwrap().node("bindings").is_some(), "back from {sub} returns to the Controls menu");
+        }
+        focus(&mut m, "wheel");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
         let before = m.model.ffb_invert;
         focus(&mut m, "ffb_invert");
         let fx = m.press(Nav::Accept);
@@ -454,6 +478,9 @@ mod menus {
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
         focus(&mut m, "controls");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "wheel");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
         focus(&mut m, "ffb_damper");
@@ -1065,6 +1092,9 @@ mod menus {
         m.press(Nav::Accept);
         laid_out(m, font);
         focus(m, "controls");
+        m.press(Nav::Accept);
+        laid_out(m, font);
+        focus(m, "bindings");
         m.press(Nav::Accept);
         laid_out(m, font);
     }

@@ -13,6 +13,9 @@ pub enum SettingsPage {
     Display,
     Camera,
     Controls,
+    Bindings,
+    Wheel,
+    Devices,
     Device(usize),
     Schemes,
     Account,
@@ -31,7 +34,11 @@ impl Settings {
 
     pub fn go_back(&mut self) -> bool {
         let stepped = self.page != SettingsPage::List;
-        self.page = if matches!(self.page, SettingsPage::Device(_)) { SettingsPage::Controls } else { SettingsPage::List };
+        self.page = match self.page {
+            SettingsPage::Device(_) => SettingsPage::Devices,
+            SettingsPage::Bindings | SettingsPage::Wheel | SettingsPage::Devices => SettingsPage::Controls,
+            _ => SettingsPage::List,
+        };
         stepped
     }
 
@@ -41,6 +48,9 @@ impl Settings {
             "display" => SettingsPage::Display,
             "camera" => SettingsPage::Camera,
             "controls" => SettingsPage::Controls,
+            "bindings" => SettingsPage::Bindings,
+            "wheel" => SettingsPage::Wheel,
+            "devices" => SettingsPage::Devices,
             "schemes" => SettingsPage::Schemes,
             "account" => SettingsPage::Account,
             "reset" => SettingsPage::Reset,
@@ -246,7 +256,18 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             order.push(vec![b]);
         }
         SettingsPage::Controls => {
-            heading(tree, page_box, "Controls", Some("Tap a binding, then press a key or button. Esc cancels."));
+            heading(tree, page_box, "Controls", None);
+            let b = back_button(tree, page_box, &format!("Gearbox: {}", if m.manual_gearbox { "manual" } else { "automatic" }));
+            page.key(b, "manual_gearbox");
+            order.push(vec![b]);
+            for (key, name) in [("bindings", "Key bindings"), ("wheel", "Racing wheel"), ("devices", "Connected devices")] {
+                let b = back_button(tree, page_box, &format!("{name}  >"));
+                page.key(b, key);
+                order.push(vec![b]);
+            }
+        }
+        SettingsPage::Bindings => {
+            heading(tree, page_box, "Key bindings", Some("Tap a binding, then press a key or button. Esc cancels."));
             let w = theme::px(168.0) as f32;
             let head = tree.add(Some(page_box), Kind::HBox { sep: 8.0 });
             let spacer = tree.add(Some(head), Kind::Control);
@@ -277,9 +298,8 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             let b = back_button(tree, page_box, "Reset to defaults");
             page.key(b, "reset_bindings");
             order.push(vec![b]);
-            let b = back_button(tree, page_box, &format!("Gearbox: {}", if m.manual_gearbox { "manual" } else { "automatic" }));
-            page.key(b, "manual_gearbox");
-            order.push(vec![b]);
+        }
+        SettingsPage::Wheel => {
             heading(tree, page_box, "Racing wheel", Some("Plug the wheel in, then set it up. Everything else here can be changed any time."));
             let b = back_button(tree, page_box, "Set up racing wheel");
             page.key(b, "wheel_setup");
@@ -305,6 +325,8 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             let (s, _) = slider_row(tree, page_box, "Steering response", m.wheel_linearity, WHEEL_LINEARITY_RANGE.0, WHEEL_LINEARITY_RANGE.1, 0.05, &format!("{:.2}", m.wheel_linearity), ("Sharper", "Softer"));
             page.key(s, "wheel_linearity");
             order.push(vec![s]);
+        }
+        SettingsPage::Devices => {
             heading(tree, page_box, "Connected devices", Some("Pick one to list every axis and button it has."));
             for (i, d) in m.devices.iter().enumerate() {
                 let b = back_button(tree, page_box, &d.name);
@@ -545,6 +567,15 @@ pub fn build_reset(tree: &mut Tree) -> NodeId {
 }
 pub fn build_controls(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Controls, &SettingsModel::default()).root
+}
+pub fn build_bindings(tree: &mut Tree) -> NodeId {
+    build(tree, SettingsPage::Bindings, &SettingsModel::default()).root
+}
+pub fn build_wheel(tree: &mut Tree) -> NodeId {
+    build(tree, SettingsPage::Wheel, &SettingsModel::default()).root
+}
+pub fn build_devices(tree: &mut Tree) -> NodeId {
+    build(tree, SettingsPage::Devices, &SettingsModel::default()).root
 }
 pub fn build_device(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Device(0), &SettingsModel::default()).root

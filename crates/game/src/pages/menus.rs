@@ -776,7 +776,7 @@ impl Menus {
                 self.show(Some(key));
                 vec![Effect::RacingLine(self.model.racing_line)]
             }
-            "ffb_invert" if self.settings.page == SettingsPage::Controls => {
+            "ffb_invert" if self.settings.page == SettingsPage::Wheel => {
                 self.model.ffb_invert = !self.model.ffb_invert;
                 self.show(Some(key));
                 vec![Effect::FfbInvert(self.model.ffb_invert)]
@@ -816,22 +816,29 @@ impl Menus {
                 vec![Effect::DevMode(self.model.dev_mode)]
             }
             "controls" if self.settings.page == SettingsPage::List => {
-                self.refresh_devices();
                 self.settings.open(key);
                 self.show(None);
                 vec![]
             }
-            "refresh_devices" if self.settings.page == SettingsPage::Controls => {
+            "bindings" | "wheel" | "devices" if self.settings.page == SettingsPage::Controls => {
+                if key == "devices" {
+                    self.refresh_devices();
+                }
+                self.settings.open(key);
+                self.show(None);
+                vec![]
+            }
+            "refresh_devices" if self.settings.page == SettingsPage::Devices => {
                 self.refresh_devices();
                 self.show(Some(key));
                 vec![]
             }
             "info" => vec![],
-            "wheel_setup" if self.settings.page == SettingsPage::Controls => {
+            "wheel_setup" if self.settings.page == SettingsPage::Wheel => {
                 self.start_wheel_setup();
                 vec![]
             }
-            k if self.settings.page == SettingsPage::Controls && k.starts_with("device:") => {
+            k if self.settings.page == SettingsPage::Devices && k.starts_with("device:") => {
                 self.settings.page = SettingsPage::Device(k["device:".len()..].parse().unwrap_or(0));
                 self.show(None);
                 vec![]
@@ -842,13 +849,13 @@ impl Menus {
                 vec![]
             }
             "email" | "code" | "send_link" | "sign_in" | "sync" | "sign_out" | "delete" | "confirm_delete" | "cancel_delete" | "conflict" if self.settings.page == SettingsPage::Account => self.account_key(key),
-            "reset_bindings" if self.settings.page == SettingsPage::Controls => {
+            "reset_bindings" if self.settings.page == SettingsPage::Bindings => {
                 self.remap.reset_defaults();
                 self.refresh_binds();
                 self.show(Some(key));
                 vec![Effect::Bindings(bindings_to_json(&self.remap.bindings))]
             }
-            k if self.settings.page == SettingsPage::Controls && self.start_capture(k) => vec![],
+            k if self.settings.page == SettingsPage::Bindings && self.start_capture(k) => vec![],
             _ => self.notice("The dev actions are not built yet."),
         }
     }
