@@ -149,15 +149,6 @@ impl Game {
         Some(super::perf::score(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config)))
     }
 
-    pub fn perf_range_text(&self, id: &str) -> String {
-        let last = super::Params::from_config(&self.config).stages.saturating_sub(1);
-        match (self.perf_of_opponent(id, 0), self.perf_of_opponent(id, last)) {
-            (Some(a), Some(b)) if a != b => format!("PI {a}-{b}"),
-            (Some(a), _) => format!("PI {a}"),
-            _ => String::new(),
-        }
-    }
-
     pub fn perf_text(&self, car: &str) -> String {
         self.perf_of_car(car).map_or(String::new(), |p| format!("PI {p}"))
     }

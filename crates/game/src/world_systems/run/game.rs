@@ -657,16 +657,13 @@ impl Game {
                 let params = Params::from_config(&self.config);
                 page.title = "Pick a rally".into();
                 page.header = vec![format!("Beat all {} stages to win their car", params.stages)];
-                if let Some(best) = owned.iter().filter_map(|id| self.perf_of_car(id)).max() {
-                    page.header.push(format!("Your best car: PI {best}"));
-                }
                 page.entries = self
                     .opponents()
                     .iter()
                     .enumerate()
                     .map(|(n, id)| {
                         let mut e = Entry::new(&format!("opp:{id}"), &format!("Rally {}", n + 1)).car(id).desc(&format!("Opponent: {}", self.car_name(id)));
-                        e.subtitle = format!("{}, {}", self.car_figures(id), self.perf_range_text(id));
+                        e.subtitle = self.car_figures(id);
                         if self.opponent_open(id) {
                             let pay = stage_pay_text(&params, self.price_scale(id));
                             e.dim_extra = owned.contains(id);
@@ -688,7 +685,7 @@ impl Game {
             Screen::Cars => {
                 page.title = format!("vs {}: pick your car", self.car_name(&self.systems.run_opponent));
                 page.header = vec!["Your cars with the parts fitted".into()];
-                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&format!("{}, {}", self.car_figures(id), self.perf_text(id))).extra(&self.slots_text(id), false)).collect();
+                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.car_figures(id)).perf(&self.perf_text(id)).extra(&self.slots_text(id), false)).collect();
                 page.selected = owned.iter().position(|id| *id == self.systems.parts_car).unwrap_or(0);
                 page.actions = vec![Entry::new(FIT_PARTS, "Fit parts")];
                 page.back_key = Some("back".into());
@@ -697,7 +694,7 @@ impl Game {
                 page.title = "Garage".into();
                 page.header = vec![money(self.profile.money)];
                 page.header_roles = vec![Role::Money];
-                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&format!("{}, {}", self.slots_text(id), self.perf_text(id)))).collect();
+                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.slots_text(id)).perf(&self.perf_text(id))).collect();
                 let left = self.catalogue.cars.len().saturating_sub(owned.len());
                 if left > 0 {
                     page.entries.push(Entry::new("", &format!("{left} to win")).icon("trophy").desc("Race opponents to win cars").greyed());
