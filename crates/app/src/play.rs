@@ -955,6 +955,22 @@ impl App for Player {
             if let Some(ffb) = &mut self.ffb {
                 let at = platform::now_ms();
                 ffb.set(out.force, out.spring, out.damper);
+                let axle = play.game.car.drivetrain.front_axle_state();
+                let rumble = game::input::rumble::rumble(
+                    &game::input::rumble::RumbleParams::from_config(c),
+                    &game::input::rumble::RumbleIn {
+                        live,
+                        in_contact: axle.in_contact,
+                        speed_ms: speed_kmh / 3.6,
+                        road_weight: axle.road_weight,
+                        tarmac_weight: axle.tarmac_weight,
+                        lat_used: axle.lat_used,
+                        abs_active: axle.abs_active,
+                        strength: game::persist::saved_ffb_rumble(&play.game),
+                        fade: self.feel.fade() as f64,
+                    },
+                );
+                ffb.set_rumble(rumble.amp, rumble.hz);
                 ffb_ms = platform::now_ms() - at;
             }
         }

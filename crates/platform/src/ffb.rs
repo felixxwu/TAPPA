@@ -1,10 +1,38 @@
-//! Force feedback for a racing wheel: a constant force, a centring spring and a damper on the first force-feedback device (Windows DirectInput only).
+//! Force feedback for a racing wheel: a constant force, a centring spring and a damper on the first force-feedback device (Windows DirectInput only), written from its own 500 Hz thread with a road rumble mixed in.
 
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
 use winit::window::Window;
 
+pub const LOOP_HZ: f64 = 500.0;
+
+#[derive(Default)]
+struct Shared {
+    force: AtomicU32,
+    spring: AtomicU32,
+    damper: AtomicU32,
+    rumble_amp: AtomicU32,
+    rumble_hz: AtomicU32,
+    stop: AtomicBool,
+}
+
+fn put(slot: &AtomicU32, v: f32) {
+    slot.store(v.to_bits(), Ordering::Relaxed);
+}
+
+#[cfg(windows)]
+fn get(slot: &AtomicU32) -> f32 {
+    f32::from_bits(slot.load(Ordering::Relaxed))
+}
+
+pub fn rumble_wave(phase: f32) -> f32 {
+    let t = std::f32::consts::TAU * phase;
+    0.65 * t.sin() + 0.35 * (3.0 * t).sin()
+}
+
 pub struct Ffb {
-    #[cfg(windows)]
-    dev: win::Device,
+    shared: Arc<Shared>,
+    thread: Option<std::thread::JoinHandle<()>>,
     pub name: String,
 }
 
@@ -15,10 +43,19 @@ impl Ffb {
             use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
             let handle = window.window_handle().map_err(|e| e.to_string())?.as_raw();
             let RawWindowHandle::Win32(h) = handle else { return Err("no window handle".into()) };
-            win::open(h.hwnd.get()).map(|dev| Ffb { name: dev.name.clone(), dev }).map_err(|e| {
-                eprintln!("force feedback: {e}");
-                e.to_string()
-            })
+            let hwnd = h.hwnd.get();
+            let shared = Arc::new(Shared::default());
+            let (tx, rx) = std::sync::mpsc::channel::<Result<String, String>>();
+            let worker = shared.clone();
+            let thread = std::thread::Builder::new().name("ffb".into()).spawn(move || run(hwnd, worker, tx)).map_err(|e| e.to_string())?;
+            match rx.recv() {
+                Ok(Ok(name)) => Ok(Ffb { shared, thread: Some(thread), name }),
+                Ok(Err(e)) => {
+                    let _ = thread.join();
+                    Err(e)
+                }
+                Err(e) => Err(e.to_string()),
+            }
         }
         #[cfg(not(windows))]
         {
@@ -28,10 +65,50 @@ impl Ffb {
     }
 
     pub fn set(&mut self, force: f32, spring: f32, damper: f32) {
-        #[cfg(windows)]
-        self.dev.set(force, spring, damper);
-        #[cfg(not(windows))]
-        let _ = (force, spring, damper);
+        put(&self.shared.force, force);
+        put(&self.shared.spring, spring);
+        put(&self.shared.damper, damper);
+    }
+
+    pub fn set_rumble(&mut self, amplitude: f32, hz: f32) {
+        put(&self.shared.rumble_amp, amplitude.clamp(0.0, 1.0));
+        put(&self.shared.rumble_hz, hz.clamp(0.0, LOOP_HZ as f32 / 4.0));
+    }
+}
+
+impl Drop for Ffb {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+#[cfg(windows)]
+fn run(hwnd: isize, shared: Arc<Shared>, tx: std::sync::mpsc::Sender<Result<String, String>>) {
+    use std::time::{Duration, Instant};
+    let mut dev = match win::open(hwnd) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("force feedback: {e}");
+            let _ = tx.send(Err(e.to_string()));
+            return;
+        }
+    };
+    let _ = tx.send(Ok(dev.name.clone()));
+    let period = Duration::from_secs_f64(1.0 / LOOP_HZ);
+    let (mut phase, mut last) = (0.0f64, Instant::now());
+    while !shared.stop.load(Ordering::Relaxed) {
+        let started = Instant::now();
+        let dt = (started - last).as_secs_f64().min(0.05);
+        last = started;
+        phase = (phase + get(&shared.rumble_hz) as f64 * dt).fract();
+        let force = get(&shared.force) + get(&shared.rumble_amp) * rumble_wave(phase as f32);
+        dev.set(force.clamp(-1.0, 1.0), get(&shared.spring), get(&shared.damper));
+        if let Some(rest) = period.checked_sub(started.elapsed()) {
+            std::thread::sleep(rest);
+        }
     }
 }
 
@@ -188,7 +265,19 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::magnitude;
+    use super::{magnitude, rumble_wave};
+
+    #[test]
+    fn the_rumble_wave_stays_within_one_and_repeats_each_cycle() {
+        for i in 0..=1000 {
+            assert!(rumble_wave(i as f32 / 1000.0).abs() <= 1.0);
+        }
+        assert!(rumble_wave(0.0).abs() < 1e-6);
+        for i in 0..100 {
+            let p = i as f32 / 100.0;
+            assert!((rumble_wave(p) - rumble_wave(p + 1.0)).abs() < 1e-3, "no click where the phase wraps");
+        }
+    }
 
     #[test]
     fn force_maps_to_directinput_range_and_never_exceeds_it() {

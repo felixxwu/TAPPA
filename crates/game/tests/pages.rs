@@ -365,7 +365,7 @@ mod menus {
             assert!(m.page.as_ref().unwrap().node(key).is_some(), "{key} is on the Controls menu");
         }
         assert!(m.page.as_ref().unwrap().node("ffb").is_none(), "the wheel sliders live in their own submenu");
-        for (sub, keys) in [("bindings", vec!["reset_bindings", "keyboard:accelerate"]), ("wheel", vec!["wheel_setup", "ffb", "ffb_damper", "ffb_invert", "wheel_lock", "pedal_deadzone", "wheel_linearity"]), ("devices", vec!["refresh_devices"])] {
+        for (sub, keys) in [("bindings", vec!["reset_bindings", "keyboard:accelerate"]), ("wheel", vec!["wheel_setup", "ffb", "ffb_damper", "ffb_rumble", "ffb_invert", "wheel_lock", "pedal_deadzone", "wheel_linearity"]), ("devices", vec!["refresh_devices"])] {
             focus(&mut m, sub);
             m.press(Nav::Accept);
             laid_out(&mut m, &font);
@@ -518,6 +518,11 @@ mod menus {
         let fx = m.press(Nav::Right);
         assert_eq!(fx.len(), 1);
         assert!(matches!(fx[0], game::pages::menus::Effect::FfbDamper(v) if v > before));
+        laid_out(&mut m, &font);
+        focus(&mut m, "ffb_rumble");
+        let before = m.model.ffb_rumble;
+        let fx = m.press(Nav::Left);
+        assert!(matches!(fx[..], [game::pages::menus::Effect::FfbRumble(v)] if v < before), "the road feel slider steps by keyboard");
     }
 
     #[test]

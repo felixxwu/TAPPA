@@ -220,6 +220,7 @@ pub struct WheelContact {
     pub slip_long_norm: f64,
     pub force_n: f64,
     pub road_weight: f64,
+    pub tarmac_weight: f64,
     pub abs_active: bool,
 }
 
@@ -238,6 +239,9 @@ pub struct FrontAxleState {
     pub v_long: f64,
     pub lat_used: f64,
     pub long_used: f64,
+    pub road_weight: f64,
+    pub tarmac_weight: f64,
+    pub abs_active: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -354,6 +358,7 @@ impl Drivetrain {
             c.slide_ratio = surf.slide_ratio;
             c.fall_span = surf.fall_span;
             c.road_weight = surf.road_weight;
+            c.tarmac_weight = surf.tarmac_weight;
             c.mu = mu;
             c.lean = w.lean as f64;
             c.impulse_long = 0.0;
@@ -524,6 +529,9 @@ impl Drivetrain {
             s.slip_long_norm += c.slip_long_norm * w;
             s.slip_peak += c.slip_peak * w;
             s.v_long += c.v_long * w;
+            s.road_weight += c.road_weight * w;
+            s.tarmac_weight += c.tarmac_weight * w;
+            s.abs_active |= c.abs_active;
         }
         s.in_contact = weight > 0.0;
         if weight > 0.0 {
@@ -532,6 +540,8 @@ impl Drivetrain {
             s.slip_long_norm /= weight;
             s.slip_peak /= weight;
             s.v_long /= weight;
+            s.road_weight /= weight;
+            s.tarmac_weight /= weight;
             if s.slip_peak > 0.0 {
                 let long_slip = (s.slip_long_norm * self.cfg.traction_ellipse_ratio).abs();
                 s.lat_used = s.slip_lat_norm.abs() / s.slip_peak.max(long_slip);
