@@ -52,7 +52,7 @@
   {
    "id": "gearbox",
    "label": "Gearbox",
-   "blurb": "Near-instant gear changes.",
+   "blurb": "Near-instant gear changes and a limited-slip diff.",
    "icon": "gearbox",
    "system": "gearbox",
    "step": "run_gearbox_shift_s",

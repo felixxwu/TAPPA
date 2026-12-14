@@ -30,7 +30,8 @@ fn game() -> Option<Game> {
     let parts = json!({
         "boosts": [
             {"id": "t", "label": "T", "enable": "turbo_enabled", "levelled": {"turbo_boost_gain": "run_boost_turbo_boost_gain"}},
-            {"id": "lw", "label": "LW", "levelled": {"mass_saved": "run_boost_mass_saved"}}
+            {"id": "lw", "label": "LW", "levelled": {"mass_saved": "run_boost_mass_saved"}},
+            {"id": "gearbox", "label": "Gearbox", "system": "gearbox", "step": "run_gearbox_shift_s", "max": 2}
         ],
         "kits": [{"mode": 0, "mass_kg": 0}, {"mode": 1, "mass_kg": 0}]
     });
@@ -282,4 +283,26 @@ fn in_manual_mode_a_shift_press_changes_gear_and_in_automatic_it_does_not() {
     }
     g.tick(&press(TICK_SHIFT_DOWN));
     assert_eq!(g.car.drivetrain.engine.gear, start);
+}
+
+#[test]
+fn stock_cars_have_open_diffs_and_the_gearbox_upgrade_locks_them_by_drivetrain() {
+    let Some(mut stock) = game() else { return };
+    drive(&mut stock, &[]);
+    assert_eq!(stock.car.drivetrain.cfg.diff_lock_axle, 0.0);
+    assert_eq!(stock.car.drivetrain.cfg.diff_lock_center, 0.0);
+    let base = stock.config.clone();
+    for (mode, axle, centre) in [(0, "diff_lock_rwd", None), (2, "diff_lock_fwd", None), (1, "diff_lock_awd", Some("diff_lock_awd_centre"))] {
+        let Some(mut g) = game() else { return };
+        drive(&mut g, &[]);
+        let id = fitting::car_id(&g);
+        let mut spec = g.catalogue.cars[0].to_json();
+        spec["drive_mode"] = json!(mode);
+        g.catalogue.cars[0] = config::Value::from_json(&spec);
+        g.profile.owned = fitting::with_part(&g.profile.owned, "gearbox", 2);
+        assert_eq!(g.profile.owned["model_id"].as_str(), Some(id.as_str()));
+        fitting::apply(&mut g);
+        assert_eq!(g.car.drivetrain.cfg.diff_lock_axle, base.f64(axle), "mode {mode}");
+        assert_eq!(g.car.drivetrain.cfg.diff_lock_center, centre.map_or(0.0, |k| base.f64(k)), "mode {mode}");
+    }
 }

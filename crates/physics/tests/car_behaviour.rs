@@ -870,3 +870,21 @@ fn direct_steering_ignores_the_assists_that_would_counter_steer_a_slide() {
         assert!(assisted.abs() > 1e-4, "{}: the assisted car does counter-steer here, so the test can tell them apart ({assisted})", cfg.id);
     }
 }
+
+fn rear_wheel_gap(lock: f64) -> Option<f64> {
+    let mut sim = Sim::new(&baseline_car(), |c| {
+        c["diff_lock_axle"] = json!(lock);
+        c["diff_preload_nm"] = json!(50.0);
+    })?;
+    sim.run(&input(&[FWD_PEDAL, STEER_LEFT]), 240);
+    let d = &sim.car.drivetrain;
+    let rear: Vec<f64> = (0..d.specs.len()).filter(|&i| d.specs[i].use_as_traction).map(|i| d.wheel_w[i]).collect();
+    Some((rear[0] - rear[1]).abs())
+}
+
+#[test]
+fn a_locked_rear_diff_keeps_the_rear_wheels_on_one_speed_in_a_corner_and_an_open_one_does_not() {
+    let (Some(locked), Some(open)) = (rear_wheel_gap(1.0), rear_wheel_gap(0.0)) else { return };
+    assert!(locked < 1e-6, "a locked axle turns both wheels at one speed: {locked}");
+    assert!(open > locked, "an open axle lets the inside wheel turn slower: {open}");
+}

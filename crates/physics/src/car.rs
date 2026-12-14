@@ -730,7 +730,7 @@ impl Car {
         self.steering = 0.0;
         self.hold_anchor_set = false;
         self.drivetrain.rear_omega = 0.0;
-        self.drivetrain.front_omega.iter_mut().for_each(|o| *o = 0.0);
+        self.drivetrain.wheel_w.iter_mut().for_each(|o| *o = 0.0);
         self.drivetrain.engine.reset();
         self.vehicle.sync(gw);
     }

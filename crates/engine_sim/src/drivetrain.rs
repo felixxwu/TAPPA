@@ -50,6 +50,10 @@ pub struct DrivetrainConfig {
     pub brake_grip_mult: f64,
     pub handbrake_torque: f64,
     pub axle_inertia: f64,
+    pub diff_lock_axle: f64,
+    pub diff_lock_center: f64,
+    pub diff_preload_nm: f64,
+    pub diff_center_split_front: f64,
     pub abs_enabled: bool,
     pub abs_min_speed: f64,
     pub abs_slip_margin: f64,
@@ -101,6 +105,10 @@ impl DrivetrainConfig {
             brake_grip_mult: config["brake_grip_mult"].as_f64().unwrap_or(1.0),
             handbrake_torque: f("handbrake_torque"),
             axle_inertia: f("axle_inertia"),
+            diff_lock_axle: config["diff_lock_axle"].as_f64().unwrap_or(1.0),
+            diff_lock_center: config["diff_lock_center"].as_f64().unwrap_or(1.0),
+            diff_preload_nm: config["diff_preload_nm"].as_f64().unwrap_or(0.0),
+            diff_center_split_front: config["diff_center_split_front"].as_f64().unwrap_or(0.5),
             abs_enabled: config["abs_enabled"].as_bool().expect("config.abs_enabled is not a bool"),
             abs_min_speed: f("abs_min_speed"),
             abs_slip_margin: f("abs_slip_margin"),
@@ -239,7 +247,7 @@ pub struct Drivetrain {
     pub drive_mode: DriveMode,
     pub specs: Vec<WheelSpec>,
     pub rear_omega: f64,
-    pub front_omega: Vec<f64>,
+    pub wheel_w: Vec<f64>,
     pub spin_angle: Vec<f64>,
     pub contacts: Vec<WheelContact>,
     live: Vec<usize>,
@@ -262,7 +270,7 @@ impl Drivetrain {
             engine: Engine::new(engine_cfg),
             drive_mode,
             rear_omega: 0.0,
-            front_omega: vec![0.0; n],
+            wheel_w: vec![0.0; n],
             spin_angle: vec![0.0; n],
             contacts: vec![WheelContact::default(); n],
             live: Vec::with_capacity(n),
@@ -280,16 +288,14 @@ impl Drivetrain {
     }
 
     pub fn snapshot(&self) -> Value {
-        let (mut front, mut spin, mut abs_on) = (Map::new(), Map::new(), Map::new());
-        for i in self.front_indices() {
-            front.insert(self.specs[i].name.clone(), json!(self.front_omega[i]));
-        }
+        let (mut wheel, mut spin, mut abs_on) = (Map::new(), Map::new(), Map::new());
         for (i, s) in self.specs.iter().enumerate() {
+            wheel.insert(s.name.clone(), json!(self.wheel_w[i]));
             spin.insert(s.name.clone(), json!(self.spin_angle[i]));
             abs_on.insert(s.name.clone(), json!(self.contacts[i].abs_active));
         }
         json!({
-            "rear_omega": self.rear_omega, "front_omega": front, "spin_angle": spin, "abs_active": abs_on,
+            "rear_omega": self.rear_omega, "wheel_omega": wheel, "spin_angle": spin, "abs_active": abs_on,
             "_weather_mu": self.weather_mu, "_weather_mu_id": self.weather_mu_id, "_weather_mu_global": self.weather_mu_global,
             "engine": self.engine.snapshot(),
         })
@@ -299,9 +305,7 @@ impl Drivetrain {
         self.rear_omega = s["rear_omega"].as_f64().unwrap();
         for i in 0..self.specs.len() {
             let name = &self.specs[i].name;
-            if let Some(v) = s["front_omega"][name].as_f64() {
-                self.front_omega[i] = v;
-            }
+            self.wheel_w[i] = s["wheel_omega"][name].as_f64().or_else(|| s["front_omega"][name].as_f64()).unwrap_or(self.rear_omega);
             self.spin_angle[i] = s["spin_angle"][name].as_f64().unwrap();
             self.contacts[i].abs_active = s["abs_active"][name].as_bool().unwrap();
         }
@@ -365,92 +369,58 @@ impl Drivetrain {
         let front_brake = total_brake * self.cfg.brake_bias_front;
         let rear_brake_foot = total_brake * (1.0 - self.cfg.brake_bias_front);
         let rear_brake_hb = if ctl.handbrake { self.cfg.handbrake_torque } else { 0.0 };
-        let axle_inertia = self.cfg.axle_inertia;
-        let front_inertia = axle_inertia * 0.5;
-        let front_n = self.front_indices().count() as f64;
-        let front_spool_inertia = front_inertia * front_n;
-        let front_spool_brake = front_brake * front_n;
         let fronts: Vec<usize> = self.front_indices().collect();
+        let rears: Vec<usize> = self.rear_indices().collect();
+        let (front_n, rear_n) = (fronts.len().max(1) as f64, rears.len().max(1) as f64);
+        let front_inertia = self.cfg.axle_inertia * 0.5;
+        let rear_inertia = self.cfg.axle_inertia / rear_n;
+        let (front_driven, rear_driven) = (self.drive_mode != DriveMode::Rwd, self.drive_mode != DriveMode::Fwd);
+        let front_share = match self.drive_mode {
+            DriveMode::Fwd => 1.0,
+            DriveMode::Rwd => 0.0,
+            DriveMode::Awd => self.cfg.diff_center_split_front.clamp(0.0, 1.0),
+        };
+        let centre_coupled = self.drive_mode == DriveMode::Awd && !ctl.handbrake;
+        let release = 1.0 - self.cfg.abs_release_ratio;
         for _ in 0..SPIN_SUBSTEPS {
-            let mut rear_reaction = 0.0;
-            let mut front_reaction = 0.0;
-            let mut front_reaction_each = vec![0.0; n];
+            let mut react = vec![0.0; n];
             for k in 0..self.live.len() {
                 let i = self.live[k];
                 let f = self.tire_force(ch, i, self.omega_of(i) * r, h);
                 self.contacts[i].impulse_long += f.0 as f64 * h;
                 self.contacts[i].impulse_lat += f.1 as f64 * h;
                 self.update_abs_active(i);
-                if self.specs[i].use_as_traction {
-                    rear_reaction += f.0 as f64 * r;
-                } else {
-                    front_reaction += f.0 as f64 * r;
-                    front_reaction_each[i] = f.0 as f64 * r;
-                }
+                react[i] = f.0 as f64 * r;
             }
             let rear_abs_scale = self.abs_release_scale(AbsGroup::Rear);
             let front_abs_scale = self.abs_release_scale(AbsGroup::Front);
-            let combined_abs_scale = self.abs_release_scale(AbsGroup::All);
             let drive_torque = self.engine.step(h, ctl.throttle, self.driveline_omega(), ctl.declutch);
-            match self.drive_mode {
-                DriveMode::Awd => {
-                    if ctl.handbrake {
-                        self.rear_omega += -rear_reaction / axle_inertia * h;
-                        self.rear_omega = move_toward(
-                            self.rear_omega,
-                            0.0,
-                            (rear_brake_foot * rear_abs_scale + rear_brake_hb) / axle_inertia * h,
-                        );
-                        let mut spool = self.front_avg_omega();
-                        spool += -front_reaction / front_spool_inertia * h;
-                        spool = move_toward(spool, 0.0, front_spool_brake * front_abs_scale / front_spool_inertia * h);
-                        for &i in &fronts {
-                            self.front_omega[i] = spool;
-                        }
-                    } else {
-                        let inertia = axle_inertia + front_spool_inertia;
-                        self.rear_omega += (drive_torque - rear_reaction - front_reaction) / inertia * h;
-                        self.rear_omega = move_toward(
-                            self.rear_omega,
-                            0.0,
-                            (rear_brake_foot + front_spool_brake) * combined_abs_scale / inertia * h,
-                        );
-                        for &i in &fronts {
-                            self.front_omega[i] = self.rear_omega;
-                        }
-                    }
-                }
-                DriveMode::Fwd => {
-                    self.rear_omega += -rear_reaction / axle_inertia * h;
-                    self.rear_omega = move_toward(
-                        self.rear_omega,
-                        0.0,
-                        (rear_brake_foot * rear_abs_scale + rear_brake_hb) / axle_inertia * h,
-                    );
-                    let mut spool = self.front_avg_omega();
-                    spool += (drive_torque - front_reaction) / front_spool_inertia * h;
-                    spool = move_toward(spool, 0.0, front_spool_brake * front_abs_scale / front_spool_inertia * h);
-                    for &i in &fronts {
-                        self.front_omega[i] = spool;
-                    }
-                }
-                DriveMode::Rwd => {
-                    self.rear_omega += (drive_torque - rear_reaction) / axle_inertia * h;
-                    self.rear_omega = move_toward(
-                        self.rear_omega,
-                        0.0,
-                        (rear_brake_foot * rear_abs_scale + rear_brake_hb) / axle_inertia * h,
-                    );
-                    for &i in &fronts {
-                        let mut omega = self.front_omega[i];
-                        omega += -front_reaction_each[i] / front_inertia * h;
-                        let wheel_abs_scale = if self.contacts[i].abs_active { 1.0 - self.cfg.abs_release_ratio } else { 1.0 };
-                        omega = move_toward(omega, 0.0, front_brake * wheel_abs_scale / front_inertia * h);
-                        self.front_omega[i] = omega;
-                    }
-                }
+            let (t_front, t_rear) = (drive_torque * front_share, drive_torque * (1.0 - front_share));
+            for &i in &rears {
+                let share = if rear_driven { t_rear / rear_n } else { 0.0 };
+                let abs = if rear_driven { rear_abs_scale } else if self.contacts[i].abs_active { release } else { 1.0 };
+                let brake = (rear_brake_foot * abs + rear_brake_hb) / rear_n;
+                let omega = self.wheel_w[i] + (share - react[i]) / rear_inertia * h;
+                self.wheel_w[i] = move_toward(omega, 0.0, brake / rear_inertia * h);
+            }
+            for &i in &fronts {
+                let share = if front_driven { t_front / front_n } else { 0.0 };
+                let abs = if front_driven { front_abs_scale } else if self.contacts[i].abs_active { release } else { 1.0 };
+                let omega = self.wheel_w[i] + (share - react[i]) / front_inertia * h;
+                self.wheel_w[i] = move_toward(omega, 0.0, front_brake * abs / front_inertia * h);
+            }
+            let (lock, preload) = (self.cfg.diff_lock_axle, self.cfg.diff_preload_nm);
+            if rear_driven {
+                couple_axle(&mut self.wheel_w, &rears, rear_inertia, lock, t_rear, preload, h);
+            }
+            if front_driven {
+                couple_axle(&mut self.wheel_w, &fronts, front_inertia, lock, t_front, preload, h);
+            }
+            if centre_coupled {
+                couple_centre(&mut self.wheel_w, &fronts, &rears, [front_inertia, rear_inertia], self.cfg.diff_lock_center, drive_torque, preload, h);
             }
         }
+        self.rear_omega = avg_of(&self.wheel_w, &rears);
 
         let up = ch.transform.basis.column(1);
         let mut out = DriveOut::default();
@@ -473,11 +443,7 @@ impl Drivetrain {
     }
 
     fn omega_of(&self, i: usize) -> f64 {
-        if self.specs[i].use_as_traction {
-            self.rear_omega
-        } else {
-            self.front_omega[i]
-        }
+        self.wheel_w[i]
     }
 
     pub fn wheel_omega(&self, i: usize) -> f64 {
@@ -493,20 +459,17 @@ impl Drivetrain {
     }
 
     pub fn driveline_omega(&self) -> f64 {
-        if self.drive_mode == DriveMode::Fwd {
-            self.front_avg_omega()
-        } else {
-            self.rear_omega
-        }
+        let all: Vec<usize> = (0..self.specs.len()).collect();
+        let driven: Vec<usize> = match self.drive_mode {
+            DriveMode::Fwd => self.front_indices().collect(),
+            DriveMode::Rwd => self.rear_indices().collect(),
+            DriveMode::Awd => all,
+        };
+        avg_of(&self.wheel_w, &driven)
     }
 
-    fn front_avg_omega(&self) -> f64 {
-        let fronts: Vec<usize> = self.front_indices().collect();
-        if fronts.is_empty() {
-            return self.rear_omega;
-        }
-        let total: f64 = fronts.iter().map(|&i| self.front_omega[i]).sum();
-        total / fronts.len() as f64
+    fn rear_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.specs.len()).filter(|&i| self.specs[i].use_as_traction)
     }
 
     pub fn live_contacts(&self) -> &[usize] {
@@ -758,4 +721,110 @@ pub fn engine_config_from_json(config: &Value) -> EngineConfig {
         e.gear_ratios = a.iter().filter_map(Value::as_f64).collect();
     }
     e
+}
+
+fn avg_of(w: &[f64], idx: &[usize]) -> f64 {
+    if idx.is_empty() {
+        return 0.0;
+    }
+    idx.iter().map(|&i| w[i]).sum::<f64>() / idx.len() as f64
+}
+
+fn couple_axle(w: &mut [f64], axle: &[usize], inertia: f64, lock: f64, torque_in: f64, preload: f64, h: f64) {
+    if axle.len() < 2 || lock <= 0.0 {
+        return;
+    }
+    if lock >= 1.0 || axle.len() > 2 {
+        let m = avg_of(w, axle);
+        axle.iter().for_each(|&i| w[i] = m);
+        return;
+    }
+    let (a, b) = (axle[0], axle[1]);
+    let cap = lock * (torque_in.abs() + preload);
+    let tau = ((w[a] - w[b]) / (h * 2.0 / inertia)).clamp(-cap, cap);
+    w[a] -= tau / inertia * h;
+    w[b] += tau / inertia * h;
+}
+
+#[allow(clippy::too_many_arguments)]
+fn couple_centre(w: &mut [f64], fronts: &[usize], rears: &[usize], inertia: [f64; 2], lock: f64, torque_in: f64, preload: f64, h: f64) {
+    if fronts.is_empty() || rears.is_empty() || lock <= 0.0 {
+        return;
+    }
+    let (fa, ra) = (avg_of(w, fronts), avg_of(w, rears));
+    let (fi, ri) = (inertia[0] * fronts.len() as f64, inertia[1] * rears.len() as f64);
+    let (df, dr) = if lock >= 1.0 {
+        let m = (fi * fa + ri * ra) / (fi + ri);
+        (m - fa, m - ra)
+    } else {
+        let cap = lock * (torque_in.abs() + preload);
+        let tau = ((fa - ra) / (h * (1.0 / fi + 1.0 / ri))).clamp(-cap, cap);
+        (-tau / fi * h, tau / ri * h)
+    };
+    fronts.iter().for_each(|&i| w[i] += df);
+    rears.iter().for_each(|&i| w[i] += dr);
+}
+
+#[cfg(test)]
+mod diff_tests {
+    use super::*;
+
+    const H: f64 = 1.0 / 480.0;
+
+    fn spread(w: &[f64]) -> f64 {
+        (w[0] - w[1]).abs()
+    }
+
+    #[test]
+    fn an_open_axle_diff_leaves_the_two_wheels_alone() {
+        let mut w = vec![30.0, 10.0];
+        couple_axle(&mut w, &[0, 1], 1.3, 0.0, 400.0, 50.0, H);
+        assert_eq!(w, vec![30.0, 10.0]);
+    }
+
+    #[test]
+    fn a_locked_axle_diff_puts_both_wheels_on_one_speed_keeping_their_mean() {
+        let mut w = vec![30.0, 10.0];
+        couple_axle(&mut w, &[0, 1], 1.3, 1.0, 0.0, 0.0, H);
+        assert_eq!(w[0], w[1]);
+        assert!((w[0] - 20.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_limited_slip_diff_pulls_the_wheels_together_but_never_past_equal_and_with_a_cap() {
+        let mut w = vec![30.0, 10.0];
+        let before = spread(&w);
+        couple_axle(&mut w, &[0, 1], 1.3, 0.5, 400.0, 50.0, H);
+        assert!(spread(&w) < before, "the faster wheel is held back");
+        assert!(w[0] > w[1], "a coupling never swaps which wheel is faster");
+        let mut more = vec![30.0, 10.0];
+        couple_axle(&mut more, &[0, 1], 1.3, 0.9, 400.0, 50.0, H);
+        assert!(spread(&more) < spread(&w), "more lock closes the gap faster");
+        let mut huge = vec![1000.0, 0.0];
+        couple_axle(&mut huge, &[0, 1], 1.3, 0.5, 0.0, 50.0, H);
+        assert!(spread(&huge) > 900.0, "the transferred torque is capped by the lock and the torque in");
+    }
+
+    #[test]
+    fn a_diff_moves_no_net_speed_between_the_wheels() {
+        let mut w = vec![30.0, 10.0];
+        couple_axle(&mut w, &[0, 1], 1.3, 0.6, 300.0, 50.0, H);
+        assert!(((w[0] + w[1]) - 40.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_centre_diff_follows_the_same_rules_between_the_axles() {
+        let run = |lock: f64| {
+            let mut w = vec![30.0, 30.0, 10.0, 10.0];
+            couple_centre(&mut w, &[0, 1], &[2, 3], [1.3, 1.3], lock, 200.0, 50.0, H);
+            w
+        };
+        assert_eq!(run(0.0), vec![30.0, 30.0, 10.0, 10.0]);
+        let locked = run(1.0);
+        assert!(locked.iter().all(|&x| (x - 20.0).abs() < 1e-9));
+        let slip = run(0.5);
+        assert!(slip[0] < 30.0 && slip[2] > 10.0 && slip[0] > slip[2]);
+        assert_eq!(slip[0], slip[1]);
+        assert_eq!(slip[2], slip[3]);
+    }
 }

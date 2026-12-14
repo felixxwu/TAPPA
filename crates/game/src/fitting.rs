@@ -295,6 +295,17 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     put(&mut cfg, "brake_bias_front", x);
     let drive_mode = mode.unwrap_or(stock_mode);
     let _ = cfg.set("drive_mode", C::Int(drive_mode));
+    if level_on(owned, "gearbox").is_some_and(|l| l > 1) {
+        let (axle, centre) = match drive_mode {
+            1 => ("diff_lock_awd", "diff_lock_awd_centre"),
+            2 => ("diff_lock_fwd", ""),
+            _ => ("diff_lock_rwd", ""),
+        };
+        put(&mut cfg, "diff_lock_axle", base.f64(axle));
+        if !centre.is_empty() {
+            put(&mut cfg, "diff_lock_center", base.f64(centre));
+        }
+    }
     gear_for_top_speed(&mut cfg, streamlined(cat, base, owned));
     let invulnerable = rows(cat, "boosts").iter().filter(|b| text(Some(b), "system") == Some("hp")).filter_map(|b| b.get("id").and_then(C::as_str)).any(|id| level_on(owned, id).is_some_and(|l| l > 1));
     Some(Fielded { cfg, setup, max_hp, drive_mode, engine, invulnerable })
@@ -500,6 +511,9 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
     }
     if y.f64("shift_time") < x.f64("shift_time") {
         out.push("near-instant shifts".into());
+    }
+    if y.f64("diff_lock_axle") > x.f64("diff_lock_axle") {
+        out.push("limited-slip diff".into());
     }
     let drag = pct(x.f64("drag_coefficient"), y.f64("drag_coefficient"));
     if drag != 0 {

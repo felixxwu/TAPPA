@@ -27,7 +27,7 @@ both end up there (`Game::run_record`); `fitting::record` builds a fresh one.
     `power` (scales `peak_torque`), `grip` (both `wheel_friction_slip_*`), `brake` (`brake_torque`,
     and `brake_grip_mult` from level 2), `weight` (`mass`), `drag` (`drag_coefficient`),
     `downforce` (adds to both `downforce_*`), `gearbox` (quicker `shift_time`, one extra gear via
-    `close_ratios`, gear whine), `nitrous` (gain and tank seconds, [nitrous.md](nitrous.md)) and
+    `close_ratios`, gear whine, and the limited-slip diffs: `fitting::field` swaps the open stock diffs for the `diff_lock_*` values of the car's drivetrain, [drivetrain-and-tires.md](drivetrain-and-tires.md)), `nitrous` (gain and tank seconds, [nitrous.md](nitrous.md)) and
     `hp` (makes the car take no damage, `Fielded::invulnerable`).
   - A row without one is a bought part. `mass_kg` is added to the car; `enable` names the config
     flag it switches on (`turbo_enabled`, `supercharger_enabled`); `set` writes fields once when it

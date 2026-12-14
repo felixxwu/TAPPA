@@ -14,6 +14,15 @@ abs_min_speed = 2.0
 engine_friction_base = 20.0
 engine_friction_slope = 1.0
 axle_inertia = 2.645
+# Differentials. Stock cars are open (lock 0). A lock is the share of the torque going through a diff (plus diff_preload_nm) that it can move between the two sides: 0 open, 1 locked solid. The Gearbox upgrade swaps in the diff_lock_* values for the car's drivetrain: the axle diffs (rear, front or both) and, in all-wheel drive, the centre diff. diff_center_split_front is the front share of the drive torque through an open centre diff.
+diff_lock_axle = 0.0
+diff_lock_center = 0.0
+diff_preload_nm = 50.0
+diff_center_split_front = 0.5
+diff_lock_rwd = 0.5
+diff_lock_fwd = 0.4
+diff_lock_awd = 0.4
+diff_lock_awd_centre = 0.5
 drag_coefficient = 2.645
 half_air_density = 0.55
 default_cd = 0.35
