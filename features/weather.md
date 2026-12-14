@@ -11,7 +11,7 @@ particle kind.
 `weather_look`, `look_of`). Drawing: `crates/app/src/viewer.rs` → `apply_weather`,
 `weather_particles` (see "Weather looks" in [renderer.md](renderer.md)).
 **Tests:** `crates/game/tests/world_systems.rs` (pool parsing and the seeded draw,
-`a_look_fades_between_weathers_and_thickens_the_fog_to_hide_a_sky_swap`),
+`a_look_fades_between_weathers_and_crossfades_the_night_sky_in_instead_of_swapping_it`),
 `crates/game/src/car_visual.rs` → `headlight_amount_reads_the_rows_named_field`,
 `crates/game/src/world_systems/run/mod.rs` (the run's per-stage draw).
 
@@ -31,7 +31,7 @@ features it has, never the numbers. Every key but `id` is optional, and an omitt
 | `particle_speed` | key for particle speed (m/s). Omitted ⇒ the kind's own speed | `weather_particles` |
 | `wind_dir` | key for the particle heading in degrees | `weather_particles` |
 | `look` | `background_color`, `sun_energy_mult`, `fog_density_mult`, `fog_sky_affect` keys | `Game::look_of` |
-| `sky_panorama` | present only on `night`: swaps in the night sky | `Game::look_of` (`Look::night_sky`) |
+| `sky_panorama` | present only on `night`: fades the night sky in | `Game::look_of` (`Look::night_sky`) |
 | `wind` | crosswind body force: `strength` / `gust` / `dir_deg` keys | `Game::show_weather` → `Car::wind` ([car-physics.md](car-physics.md)) |
 | `headlights` | key holding the headlight strength (0..1). Omitted ⇒ lights off | `game::car_visual::headlight_amount` |
 | `foliage_wind` | key holding tree-sway strength. Omitted ⇒ `foliage_wind_strength` | `Game::look_of` (`Look::sway`) |
@@ -73,8 +73,9 @@ No consumer changes unless the condition needs a new kind of feature.
   drivetrain's weather id (grip), the car's wind, and the target `Look`. The clock runs on
   the physics tick (`tick_weather`).
 - **Fade.** In free roam the look blends from the old condition to the new over
-  `level_weather_fade_s` (`weather::blend`, smoothstep). When the night sky swaps in or out,
-  the fog swells (`SWAP_FOG_SWELL`) to hide it and the sky swaps halfway. Outside free roam
+  `level_weather_fade_s` (`weather::blend`, smoothstep). `Look::night_sky` is the night sky's share (0..1) and
+  blends the same way, so the sky crossfades between day and night over the whole fade: the renderer draws the day panorama,
+  then the night panorama over it with that share as its alpha (a second sky draw, only while the share is between 0 and 1). Outside free roam
   (runs, menus) the switch is immediate.
 - **Fog thickness is the fog's far end:** `Look::fog_end = level_fog_end_m / fog_density_mult`.
 - **Brightness** is `Look::light` (the row's `sun_energy_mult`), sent as the world-light

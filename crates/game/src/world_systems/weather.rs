@@ -12,24 +12,21 @@ pub struct Look {
     pub sky_affect: f32,
     pub light: f32,
     pub sway: f32,
-    pub night_sky: bool,
+    pub night_sky: f32,
 }
 
-const SWAP_FOG_SWELL: f32 = 2.5;
 pub const LIGHTS_AT: f32 = 0.85;
 
 pub fn blend(from: &Look, to: &Look, t: f32) -> Look {
     let k = t * t * (3.0 - 2.0 * t);
     let mix = |a: f32, b: f32| a + (b - a) * k;
-    let swapping = from.night_sky != to.night_sky;
-    let swell = if swapping { 1.0 + (SWAP_FOG_SWELL - 1.0) * (std::f32::consts::PI * k).sin() } else { 1.0 };
     Look {
         fog: std::array::from_fn(|i| mix(from.fog[i], to.fog[i])),
-        fog_end: mix(from.fog_end, to.fog_end) / swell,
+        fog_end: mix(from.fog_end, to.fog_end),
         sky_affect: mix(from.sky_affect, to.sky_affect),
         light: mix(from.light, to.light),
         sway: mix(from.sway, to.sway),
-        night_sky: if k < 0.5 { from.night_sky } else { to.night_sky },
+        night_sky: mix(from.night_sky, to.night_sky),
     }
 }
 

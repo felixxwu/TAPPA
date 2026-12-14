@@ -58,7 +58,7 @@ pub struct Renderer {
     depth_view: wgpu::TextureView,
     sky: Option<Sky>,
     night_sky: Option<Sky>,
-    night: bool,
+    night_mix: f32,
     sky_fog: [f32; 4],
     car: Option<Car>,
     ghost: Option<Car>,
@@ -292,7 +292,7 @@ impl Renderer {
             depth_view,
             sky: None,
             night_sky: None,
-            night: false,
+            night_mix: 0.0,
             sky_fog: [0.0; 4],
             car: None,
             ghost: None,
@@ -377,8 +377,8 @@ impl Renderer {
         Ok(())
     }
 
-    pub fn set_sky_look(&mut self, night: bool, fog: [f32; 4]) {
-        (self.night, self.sky_fog) = (night, fog);
+    pub fn set_sky_look(&mut self, night_mix: f32, fog: [f32; 4]) {
+        (self.night_mix, self.sky_fog) = (night_mix.clamp(0.0, 1.0), fog);
     }
 
     pub fn set_props(&mut self, source: &PropsSource) -> Result<(), String> {
@@ -666,9 +666,11 @@ impl Renderer {
             pass.set_bind_group(0, bg, &[]);
             pass.dispatch_workgroups(self.high_water.div_ceil(64), 1, 1);
         }
-        let sky = self.night_sky.as_ref().filter(|_| self.night).or(self.sky.as_ref());
-        if let Some(sky) = sky {
-            sky.set_camera(&self.queue, &cam, self.sky_fog);
+        if let Some(sky) = &self.sky {
+            sky.set_camera(&self.queue, &cam, self.sky_fog, 1.0);
+        }
+        if let Some(sky) = &self.night_sky {
+            sky.set_camera(&self.queue, &cam, self.sky_fog, self.night_mix);
         }
         let headlights = self.car.as_ref().map_or_else(Default::default, |c| c.headlights());
         self.materials.set_headlights(&self.queue, &headlights);
@@ -686,7 +688,11 @@ impl Renderer {
             labels.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]]);
         }
         let mut pass = self.begin_main_pass(enc);
-        if let Some(sky) = self.night_sky.as_ref().filter(|_| self.night).or(self.sky.as_ref()) {
+        let (day_draws, night_draws) = self.sky_draws();
+        if let (Some(sky), true) = (&self.sky, day_draws) {
+            sky.draw(&mut pass);
+        }
+        if let (Some(sky), true) = (&self.night_sky, night_draws) {
             sky.draw(&mut pass);
         }
         pass.set_bind_group(2, &self.materials.bind_group, &[]);
@@ -765,11 +771,17 @@ impl Renderer {
         }
     }
 
+    fn sky_draws(&self) -> (bool, bool) {
+        let both = self.night_sky.is_some();
+        (self.night_mix < 1.0 || !both, both && self.night_mix > 0.0)
+    }
+
     pub fn poll_stats(&self) -> Option<FrameStats> {
         let words = if self.gl { self.words.clone() } else { self.stats.as_ref()?.poll(&self.device)? };
         let mut rows = self.batch_rows(&words);
         if self.sky.is_some() {
-            add(&mut rows, "sky", (0, 0), 1, 1, 1);
+            let (day, night) = self.sky_draws();
+            add(&mut rows, "sky", (0, 0), 1, 1, day as u32 + night as u32);
         }
         if let Some(p) = &self.props {
             p.stats(&mut rows);
