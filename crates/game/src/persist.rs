@@ -99,6 +99,19 @@ pub fn saved_ffb_damper(game: &Game) -> f64 {
     game.profile.get_setting(FFB_DAMPER_KEY).and_then(Value::as_f64).unwrap_or_else(|| game.config.f64("ffb_damper")).clamp(0.0, 1.0)
 }
 
+pub const FFB_INVERT_KEY: &str = "ffb_invert";
+pub const WHEEL_LOCK_KEY: &str = "wheel_lock";
+pub const WHEEL_DEADZONE_KEY: &str = "wheel_deadzone";
+pub const WHEEL_LINEARITY_KEY: &str = "wheel_linearity";
+
+pub fn saved_ffb_invert(game: &Game) -> bool {
+    game.profile.get_setting(FFB_INVERT_KEY).and_then(Value::as_bool).unwrap_or_else(|| game.config.bool("ffb_invert"))
+}
+
+pub fn saved_wheel_feel(game: &Game, key: &str) -> Option<f32> {
+    game.profile.get_setting(key).and_then(Value::as_f64).map(|v| v as f32)
+}
+
 fn restore_device_settings(game: &mut Game) {
     let (master, music) = saved_volumes(game);
     game.audio.set_master_volume(master);

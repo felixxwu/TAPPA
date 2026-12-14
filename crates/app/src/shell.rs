@@ -745,6 +745,10 @@ impl Shell {
                     game.profile.set_setting(game::audio::MASTER_VOLUME_KEY, (v as f64).into(), platform::now_ms() / 1000.0);
                 }
                 Effect::FfbScale(v) => game.profile.set_setting(game::persist::FFB_SCALE_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
+                Effect::FfbInvert(on) => game.profile.set_setting(game::persist::FFB_INVERT_KEY, on.into(), platform::now_ms() / 1000.0),
+                Effect::WheelLock(v) => game.profile.set_setting(game::persist::WHEEL_LOCK_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
+                Effect::WheelDeadzone(v) => game.profile.set_setting(game::persist::WHEEL_DEADZONE_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
+                Effect::WheelLinearity(v) => game.profile.set_setting(game::persist::WHEEL_LINEARITY_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
                 Effect::FfbDamper(v) => game.profile.set_setting(game::persist::FFB_DAMPER_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
                 Effect::Music(v) => {
                     game.audio.set_music_volume(v as f64);
@@ -952,6 +956,12 @@ impl Shell {
             self.menus.model.music = music as f32;
             self.menus.model.ffb = game::persist::saved_ffb_slider(game) as f32;
             self.menus.model.ffb_damper = game::persist::saved_ffb_damper(game) as f32;
+            self.menus.model.ffb_invert = game::persist::saved_ffb_invert(game);
+            let wheel = &self.menus.model;
+            let (lock, dead, lin) = (wheel.wheel_lock, wheel.wheel_deadzone, wheel.wheel_linearity);
+            self.menus.model.wheel_lock = game::persist::saved_wheel_feel(game, game::persist::WHEEL_LOCK_KEY).unwrap_or(lock);
+            self.menus.model.wheel_deadzone = game::persist::saved_wheel_feel(game, game::persist::WHEEL_DEADZONE_KEY).unwrap_or(dead);
+            self.menus.model.wheel_linearity = game::persist::saved_wheel_feel(game, game::persist::WHEEL_LINEARITY_KEY).unwrap_or(lin);
             self.menus.model.fps = game::shell::fps::saved_or_default(&game.profile, &game.config, self.touch.active);
             if let Some(c) = &game.cameras {
                 self.menus.model.camera = c.mode() as i64;

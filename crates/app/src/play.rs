@@ -896,6 +896,15 @@ impl App for Player {
                 let _ = Storage::new(platform::storage::save_dir()).set(game::input::wheel::WHEEL_FILE, &json);
             }
         }
+        for (key, field) in [
+            (game::persist::WHEEL_LOCK_KEY, &mut self.wheel.config.lock_share),
+            (game::persist::WHEEL_DEADZONE_KEY, &mut self.wheel.config.deadzone),
+            (game::persist::WHEEL_LINEARITY_KEY, &mut self.wheel.config.linearity),
+        ] {
+            if let Some(v) = game::persist::saved_wheel_feel(&play.game, key) {
+                *field = v;
+            }
+        }
         let now_ms = platform::now_ms();
         if self.ffb.is_none() && self.wheel.active() && !self.opts.wheel_script && now_ms >= self.ffb_next_try_ms && self.window.as_deref().is_some_and(|w| w.has_focus()) {
             match self.window.as_deref().map_or(Err("no window".to_string()), platform::ffb::Ffb::open) {
@@ -928,7 +937,7 @@ impl App for Player {
             let out = self.feel.step(game::input::wheel::FeelIn {
                 rack_nm: play.game.car.rack.torque,
                 full_nm: c.f64("ffb_full_torque_nm"),
-                gain: c.f64("ffb_gain") * game::input::wheel::fitted_grip_scale(&play.game) * game::persist::saved_ffb_scale(&play.game) * if c.bool("ffb_invert") { -1.0 } else { 1.0 },
+                gain: c.f64("ffb_gain") * game::input::wheel::fitted_grip_scale(&play.game) * game::persist::saved_ffb_scale(&play.game) * if game::persist::saved_ffb_invert(&play.game) { -1.0 } else { 1.0 },
                 live,
                 dt_s: dt as f32,
                 speed_kmh,

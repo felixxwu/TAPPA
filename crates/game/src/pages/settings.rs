@@ -13,7 +13,6 @@ pub enum SettingsPage {
     Display,
     Camera,
     Controls,
-    Devices,
     Device(usize),
     Schemes,
     Account,
@@ -32,7 +31,7 @@ impl Settings {
 
     pub fn go_back(&mut self) -> bool {
         let stepped = self.page != SettingsPage::List;
-        self.page = if matches!(self.page, SettingsPage::Device(_)) { SettingsPage::Devices } else { SettingsPage::List };
+        self.page = if matches!(self.page, SettingsPage::Device(_)) { SettingsPage::Controls } else { SettingsPage::List };
         stepped
     }
 
@@ -42,7 +41,6 @@ impl Settings {
             "display" => SettingsPage::Display,
             "camera" => SettingsPage::Camera,
             "controls" => SettingsPage::Controls,
-            "devices" => SettingsPage::Devices,
             "schemes" => SettingsPage::Schemes,
             "account" => SettingsPage::Account,
             "reset" => SettingsPage::Reset,
@@ -58,12 +56,11 @@ impl Default for Settings {
     }
 }
 
-pub const CATEGORIES: [(&str, &str); 8] = [
+pub const CATEGORIES: [(&str, &str); 7] = [
     ("audio", "Audio"),
     ("display", "Display"),
     ("camera", "Camera"),
-    ("controls", "Key bindings"),
-    ("devices", "Input devices"),
+    ("controls", "Controls"),
     ("schemes", "Mobile controls"),
     ("account", "Account"),
     ("reset", "Reset progress"),
@@ -103,6 +100,10 @@ pub const BINDINGS: [(&str, &str, &str); 9] = [
     ("pause", "Pause", "Escape|Start"),
 ];
 
+pub const WHEEL_LOCK_RANGE: (f32, f32) = (0.3, 1.0);
+pub const WHEEL_DEADZONE_RANGE: (f32, f32) = (0.0, 0.2);
+pub const WHEEL_LINEARITY_RANGE: (f32, f32) = (0.5, 2.0);
+
 pub const DEV_MONEY_GRANT: i64 = 10000;
 
 pub const CLOUD_WIPE_NOTE: &str = "Your cloud save is cleared as well, so this will not come back on your other devices.";
@@ -114,6 +115,10 @@ pub struct SettingsModel {
     pub master: f32,
     pub ffb: f32,
     pub ffb_damper: f32,
+    pub ffb_invert: bool,
+    pub wheel_lock: f32,
+    pub wheel_deadzone: f32,
+    pub wheel_linearity: f32,
     pub music: f32,
     pub fps: i64,
     pub fullscreen: bool,
@@ -156,7 +161,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { ffb: 0.65, ffb_damper: 0.35, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
+        SettingsModel { ffb: 0.65, ffb_damper: 0.35, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.01, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
     }
 }
 
@@ -238,7 +243,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             order.push(vec![b]);
         }
         SettingsPage::Controls => {
-            heading(tree, page_box, "Key bindings", Some("Tap a binding, then press a key or button. Esc cancels."));
+            heading(tree, page_box, "Controls", Some("Tap a binding, then press a key or button. Esc cancels."));
             let w = theme::px(168.0) as f32;
             let head = tree.add(Some(page_box), Kind::HBox { sep: 8.0 });
             let spacer = tree.add(Some(head), Kind::Control);
@@ -269,9 +274,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             let b = back_button(tree, page_box, "Reset to defaults");
             page.key(b, "reset_bindings");
             order.push(vec![b]);
-        }
-        SettingsPage::Devices => {
-            heading(tree, page_box, "Input devices", Some("Pick one to list every axis and button it has."));
+            heading(tree, page_box, "Racing wheel", Some("Plug the wheel in, then set it up. Everything else here can be changed any time."));
             let b = back_button(tree, page_box, "Set up racing wheel");
             page.key(b, "wheel_setup");
             order.push(vec![b]);
@@ -281,6 +284,19 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             let (s, _) = slider_row(tree, page_box, "Wheel damping", m.ffb_damper, 0.0, 1.0, 0.05, &percent(m.ffb_damper), ("", ""));
             page.key(s, "ffb_damper");
             order.push(vec![s]);
+            let b = back_button(tree, page_box, &format!("Invert force feedback: {}", if m.ffb_invert { "on" } else { "off" }));
+            page.key(b, "ffb_invert");
+            order.push(vec![b]);
+            let (s, _) = slider_row(tree, page_box, "Steering range", m.wheel_lock, WHEEL_LOCK_RANGE.0, WHEEL_LOCK_RANGE.1, 0.05, &percent(m.wheel_lock), ("", ""));
+            page.key(s, "wheel_lock");
+            order.push(vec![s]);
+            let (s, _) = slider_row(tree, page_box, "Centre deadzone", m.wheel_deadzone, WHEEL_DEADZONE_RANGE.0, WHEEL_DEADZONE_RANGE.1, 0.01, &percent(m.wheel_deadzone), ("", ""));
+            page.key(s, "wheel_deadzone");
+            order.push(vec![s]);
+            let (s, _) = slider_row(tree, page_box, "Steering response", m.wheel_linearity, WHEEL_LINEARITY_RANGE.0, WHEEL_LINEARITY_RANGE.1, 0.05, &format!("{:.2}", m.wheel_linearity), ("Sharper", "Softer"));
+            page.key(s, "wheel_linearity");
+            order.push(vec![s]);
+            heading(tree, page_box, "Connected devices", Some("Pick one to list every axis and button it has."));
             for (i, d) in m.devices.iter().enumerate() {
                 let b = back_button(tree, page_box, &d.name);
                 page.key(b, &format!("device:{i}"));

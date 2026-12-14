@@ -297,10 +297,10 @@ mod menus {
         focus(&mut m, "Settings");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
-        focus(&mut m, "devices");
+        focus(&mut m, "controls");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
-        assert_eq!(m.settings.page, SettingsPage::Devices);
+        assert_eq!(m.settings.page, SettingsPage::Controls);
         for key in ["device:0", "device:1", "device:2", "refresh_devices"] {
             assert!(m.page.as_ref().unwrap().node(key).is_some(), "{key} is listed (keyboard, mouse, the probed wheel)");
         }
@@ -313,7 +313,7 @@ mod menus {
         assert_eq!(rows, 3, "one row per report line, each reachable by up/down");
         m.press(Nav::Back);
         laid_out(&mut m, &font);
-        assert_eq!(m.settings.page, SettingsPage::Devices);
+        assert_eq!(m.settings.page, SettingsPage::Controls);
         m.press(Nav::Back);
         laid_out(&mut m, &font);
         assert_eq!(m.settings.page, SettingsPage::List);
@@ -328,7 +328,7 @@ mod menus {
         focus(&mut m, "Settings");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
-        focus(&mut m, "devices");
+        focus(&mut m, "controls");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
         focus(&mut m, "ffb");
@@ -337,6 +337,35 @@ mod menus {
         assert_eq!(fx.len(), 1);
         assert!(matches!(fx[0], game::pages::menus::Effect::FfbScale(v) if v > before));
         assert!(m.model.ffb > before);
+    }
+
+    #[test]
+    fn the_controls_page_holds_bindings_and_every_wheel_setting_and_each_is_keyboard_reachable() {
+        use game::pages::menus::Effect;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "controls");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        for key in ["reset_bindings", "wheel_setup", "ffb", "ffb_damper", "ffb_invert", "wheel_lock", "wheel_deadzone", "wheel_linearity", "refresh_devices"] {
+            assert!(m.page.as_ref().unwrap().node(key).is_some(), "{key} is on the one Controls page");
+        }
+        let before = m.model.ffb_invert;
+        focus(&mut m, "ffb_invert");
+        let fx = m.press(Nav::Accept);
+        assert_eq!(fx, vec![Effect::FfbInvert(!before)]);
+        for (key, check) in [("wheel_deadzone", 0usize), ("wheel_linearity", 1), ("wheel_lock", 2)] {
+            laid_out(&mut m, &font);
+            focus(&mut m, key);
+            let fx = m.press(if check == 2 { Nav::Left } else { Nav::Right });
+            assert_eq!(fx.len(), 1, "{key} steps by keyboard");
+            assert!(matches!((check, &fx[0]), (0, Effect::WheelDeadzone(_)) | (1, Effect::WheelLinearity(_)) | (2, Effect::WheelLock(_))));
+        }
     }
 
     #[test]
@@ -355,7 +384,7 @@ mod menus {
         focus(&mut m, "Settings");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
-        focus(&mut m, "devices");
+        focus(&mut m, "controls");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
         focus(&mut m, "ffb_damper");

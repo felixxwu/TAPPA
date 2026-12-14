@@ -14,7 +14,7 @@
 `crates/ui/tests/ui.rs` → `every_registered_page_is_navigable`.
 
 The settings page opens from the pause menu ([menus.md](menus.md)). Its categories
-(`CATEGORIES`): Audio, Display, Camera, Key bindings (hidden on touch), Input devices, Mobile controls,
+(`CATEGORIES`): Audio, Display, Camera, Controls (hidden on touch), Mobile controls,
 Account, Reset progress, plus Dev.
 
 **Two things every new setting needs, both easy to miss:**
@@ -64,15 +64,14 @@ pause menu opens (`Shell::open_pause`, and the per-frame sync in `Shell::prepare
   Steering assist.
 - **Camera:** Chase / Bonnet / Cockpit (`CAMERA_OPTIONS`) → `CameraManager::set_mode`, saved as `camera_mode` and
   restored at start.
-- **Key bindings:** one row per action (`BINDINGS`), a keyboard and a controller column;
-  press a cell, then a key or button. See [controls.md](controls.md).
-- **Input devices:** `SettingsPage::Devices` lists Keyboard, Mouse, Touch screen (touch only) and every
+- **Controls:** one page (`SettingsPage::Controls`) for everything about input, top to bottom: key bindings, racing wheel, connected devices. Bindings: one row per action (`BINDINGS`), a keyboard and a controller column;
+  press a cell, then a key or button. See [controls.md](controls.md). Racing wheel: Set up racing wheel, Force feedback, Wheel damping, Invert force feedback (`ffb_invert`, `Effect::FfbInvert`, profile `ffb_invert`, `persist::saved_ffb_invert`, default from `config/game.toml`), Steering range / Centre deadzone / Steering response (`wheel_lock`, `wheel_deadzone`, `wheel_linearity`; profile keys of the same names, ranges `WHEEL_*_RANGE`; `play.rs` copies a saved value over `WheelConfig::lock_share` / `deadzone` / `linearity` each frame, so an unset one keeps what `wheel.json` says). Test: `the_controls_page_holds_bindings_and_every_wheel_setting_…`. Connected devices: lists Keyboard, Mouse, Touch screen (touch only) and every
   controller; picking one opens `SettingsPage::Device(i)`, a report with one focusable row per line (so up/down
   scrolls it). The controller part comes from `platform::dinput::reports` on Windows (DirectInput `EnumObjects`: every axis, button and hat by name; Windows' gamepad layer, and so `gilrs`, shows the Moza R3 as 2 axes and no buttons), else `platform::pads::reports` (fresh `gilrs` instance: name, ids, mapping,
   force feedback and every axis and button the device has, with its raw code and mapped name; values are not live,
   `Pads.bat` shows those). `Menus::probe` supplies it (set in `Shell::new`), `Menus::refresh_devices` runs it when the
   page opens and on its Refresh button. Test: `crates/game/tests/pages.rs` `input_devices_list_every_device_…`.
-- **Force feedback slider:** the first row of the Input devices page (key `ffb`, `Effect::FfbScale`). Saved in the profile as `ffb_scale` (slider position 0-1, `persist::saved_ffb_slider`, default `ffb_slider_default` in `config/game.toml`); the strength is the position squared (`persist::ffb_scale_of`, so the bottom third of the slider covers 0-10%, and the label shows the strength), and `play.rs` multiplies `ffb_gain` by it. Test: `force_feedback_slider_is_reachable_by_keyboard_…`.
+- **Force feedback slider:** a row in the Controls page's racing wheel section (key `ffb`, `Effect::FfbScale`). Saved in the profile as `ffb_scale` (slider position 0-1, `persist::saved_ffb_slider`, default `ffb_slider_default` in `config/game.toml`); the strength is the position squared (`persist::ffb_scale_of`, so the bottom third of the slider covers 0-10%, and the label shows the strength), and `play.rs` multiplies `ffb_gain` by it. Test: `force_feedback_slider_is_reachable_by_keyboard_…`.
   Under it a **Wheel damping** slider (key `ffb_damper`, `Effect::FfbDamper`, profile `ffb_damper`, `persist::saved_ffb_damper`, default `ffb_damper` in `config/game.toml`) sets the damper effect's strength. Test: `wheel_damping_slider_is_reachable_by_keyboard_…`.
 - **Mobile controls:** the six touch layouts (`SCHEME_OPTIONS`), see
   [mobile-controls.md](mobile-controls.md).

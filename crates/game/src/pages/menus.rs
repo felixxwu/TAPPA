@@ -27,6 +27,10 @@ pub enum Effect {
     FfbRetry,
     FfbWheelOff,
     FfbDamper(f32),
+    FfbInvert(bool),
+    WheelLock(f32),
+    WheelDeadzone(f32),
+    WheelLinearity(f32),
     WheelConfig(String),
     Fps(i64),
     Fullscreen(bool),
@@ -752,6 +756,11 @@ impl Menus {
                 self.show(Some(key));
                 vec![Effect::RacingLine(self.model.racing_line)]
             }
+            "ffb_invert" if self.settings.page == SettingsPage::Controls => {
+                self.model.ffb_invert = !self.model.ffb_invert;
+                self.show(Some(key));
+                vec![Effect::FfbInvert(self.model.ffb_invert)]
+            }
             "steer_assist" => {
                 self.model.steer_assist = !self.model.steer_assist;
                 self.show(Some(key));
@@ -781,23 +790,23 @@ impl Menus {
                 self.show(Some(key));
                 vec![Effect::DevMode(self.model.dev_mode)]
             }
-            "devices" => {
+            "controls" if self.settings.page == SettingsPage::List => {
                 self.refresh_devices();
                 self.settings.open(key);
                 self.show(None);
                 vec![]
             }
-            "refresh_devices" if self.settings.page == SettingsPage::Devices => {
+            "refresh_devices" if self.settings.page == SettingsPage::Controls => {
                 self.refresh_devices();
                 self.show(Some(key));
                 vec![]
             }
             "info" => vec![],
-            "wheel_setup" if self.settings.page == SettingsPage::Devices => {
+            "wheel_setup" if self.settings.page == SettingsPage::Controls => {
                 self.start_wheel_setup();
                 vec![]
             }
-            k if self.settings.page == SettingsPage::Devices && k.starts_with("device:") => {
+            k if self.settings.page == SettingsPage::Controls && k.starts_with("device:") => {
                 self.settings.page = SettingsPage::Device(k["device:".len()..].parse().unwrap_or(0));
                 self.show(None);
                 vec![]
@@ -828,6 +837,18 @@ impl Menus {
             (View::Settings, "ffb_damper") => {
                 self.model.ffb_damper = v;
                 Effect::FfbDamper(v)
+            }
+            (View::Settings, "wheel_lock") => {
+                self.model.wheel_lock = v;
+                Effect::WheelLock(v)
+            }
+            (View::Settings, "wheel_deadzone") => {
+                self.model.wheel_deadzone = v;
+                Effect::WheelDeadzone(v)
+            }
+            (View::Settings, "wheel_linearity") => {
+                self.model.wheel_linearity = v;
+                Effect::WheelLinearity(v)
             }
             (View::Settings, "ffb") => {
                 self.model.ffb = v;

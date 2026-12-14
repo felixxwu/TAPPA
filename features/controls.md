@@ -51,14 +51,14 @@ not offered for rebinding.
 (`crates/game/src/pages/pause.rs`, `PauseEffect::ResetToRoad`) both put the car on the
 nearest road.
 
-## Rebinding (Settings → Key bindings)
+## Rebinding (Settings → Controls)
 
 Only the actions in `crates/game/src/input/remap.rs` `REBINDABLE` can be rebound:
 `accelerate`, `brake_reverse`, `steer_left`, `steer_right`, `handbrake`, `nitrous`,
 `cycle_camera`, `reset_to_road` and `pause`. The debug keys, `look_*`, `toggle_map`,
 and `shift_*` are not, and menu keys are fixed.
 
-The **Key bindings** page (`SettingsPage::Controls` in
+The **Controls** page (`SettingsPage::Controls` in
 `crates/game/src/pages/settings.rs`) is reachable from the title-screen Settings and the
 pause menu. Each action has a **keyboard** button and a **controller** button showing
 its current binding; pick one and press the new key or pad input
