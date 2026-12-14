@@ -28,6 +28,7 @@ pub enum Effect {
     FfbRetry,
     FfbWheelOff,
     FfbDamper(f32),
+    FfbRumble(f32),
     FfbInvert(bool),
     Tune(String, f32),
     WheelLock(f32),
@@ -883,6 +884,10 @@ impl Menus {
             (View::Settings, "master") => {
                 self.model.master = v;
                 Effect::Master(v)
+            }
+            (View::Settings, "ffb_rumble") => {
+                self.model.ffb_rumble = v;
+                Effect::FfbRumble(v)
             }
             (View::Settings, "ffb_damper") => {
                 self.model.ffb_damper = v;

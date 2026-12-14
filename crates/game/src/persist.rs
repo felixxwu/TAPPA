@@ -99,6 +99,12 @@ pub fn saved_ffb_damper(game: &Game) -> f64 {
     game.profile.get_setting(FFB_DAMPER_KEY).and_then(Value::as_f64).unwrap_or_else(|| game.config.f64("ffb_damper")).clamp(0.0, 1.0)
 }
 
+pub const FFB_RUMBLE_KEY: &str = "ffb_rumble";
+
+pub fn saved_ffb_rumble(game: &Game) -> f64 {
+    game.profile.get_setting(FFB_RUMBLE_KEY).and_then(Value::as_f64).unwrap_or_else(|| game.config.f64("ffb_rumble_slider_default")).clamp(0.0, 1.0)
+}
+
 pub const FFB_INVERT_KEY: &str = "ffb_invert";
 pub const WHEEL_LOCK_KEY: &str = "wheel_lock";
 pub const WHEEL_DEADZONE_KEY: &str = "wheel_deadzone";

@@ -49,6 +49,15 @@ ffb_centre_spring = 0.2
 ffb_centre_fade_kmh = 30.0
 ffb_damper = 0.35
 ffb_smoothing_s = 0.04
+# Road rumble through the wheel (its own 500 Hz thread): the share of full force it can reach, the road length per stone (frequency = speed / this, capped at 125 Hz), the speed it is full at, the baseline share when rolling straight on loose ground, grass versus gravel strength, the ABS pulse, and where the Settings slider starts.
+ffb_rumble_max = 0.25
+ffb_rumble_stone_m = 0.2
+ffb_rumble_speed_full_ms = 25.0
+ffb_rumble_rolling = 0.3
+ffb_rumble_offroad = 0.6
+ffb_rumble_abs_hz = 15.0
+ffb_rumble_abs_amp = 0.35
+ffb_rumble_slider_default = 1.0
 # How hard the wheels chase the asked-for turn rate; 0 = steering only picks a share of grip, no slide catching.
 yaw_hold_gain = 1.0
 # Stick share at which steering stops pointing the nose back where the car is going (fully on when centred, fading to off

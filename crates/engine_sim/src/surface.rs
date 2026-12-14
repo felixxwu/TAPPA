@@ -22,6 +22,7 @@ pub struct SurfaceParams {
     pub slide_ratio: f64,
     pub fall_span: f64,
     pub road_weight: f64,
+    pub tarmac_weight: f64,
 }
 
 pub fn surface_tire_params(cfg: &DrivetrainConfig, weather_mu: f64, surface: Option<&dyn Surface>, cp: Vec3) -> SurfaceParams {
@@ -33,6 +34,7 @@ pub fn surface_tire_params(cfg: &DrivetrainConfig, weather_mu: f64, surface: Opt
             slide_ratio: cfg.sliding_grip_ratio,
             fall_span: cfg.tire_fall_span,
             road_weight: 1.0,
+            tarmac_weight: 1.0,
         };
     };
     let s = terrain.surface_at(cp.x as f64, cp.z as f64);
@@ -45,5 +47,6 @@ pub fn surface_tire_params(cfg: &DrivetrainConfig, weather_mu: f64, surface: Opt
         slide_ratio: surface_blend(cfg.grass_slide_ratio, cfg.gravel_slide_ratio, cfg.tarmac_slide_ratio, s),
         fall_span: surface_blend(cfg.grass_fall_span, cfg.gravel_fall_span, cfg.tarmac_fall_span, s),
         road_weight: s.road as f64,
+        tarmac_weight: tarmac,
     }
 }
