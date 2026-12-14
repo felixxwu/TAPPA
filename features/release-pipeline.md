@@ -26,6 +26,7 @@ No tests run in this workflow; run them locally (`features/testing.md`).
 | `export-windows` | Build the Windows game | workflow artifact `rust-windows` (`viewer.exe`, `Tappa.bat` and its `data/` folder) |
 | `export-linux` | Build the Linux game | workflow artifact `rust-linux` (`tappa-linux-x86_64.tar.gz`) |
 | `release` | Publish the desktop builds as a GitHub Release | release `v0.<commit count>` with `tappa-linux-x86_64.tar.gz` and `tappa-windows.zip`; players download from https://github.com/felixxwu/TAPPA/releases/latest |
+| `publish-itch` | Upload the builds to itch.io | https://felixxwu.itch.io/tappa, channels `html5`, `android`, `windows`, `linux` |
 | `deploy-pages` | Deploy /docs to GitHub Pages | GitHub Pages (a redirect to the game + `version.json`, *not* the game) |
 | `deploy-rules` | Deploy Firestore rules | Firebase, only when the rules changed |
 
@@ -139,6 +140,15 @@ it and the account ID as the `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`
 repository secrets. Finally add `tappa.felixwu.me` to Firebase Auth's authorised
 domains ([cloud-save.md](cloud-save.md) → setup).
 
+## The itch.io upload
+
+`publish-itch` pushes four builds with `butler`. The web one is `build/viewer` plus `neutral/`
+and `levels/`, unrewritten (`export-web`, "Stage the web build for itch"). The game is
+multithreaded, so the itch page needs **SharedArrayBuffer support** switched on, and the
+`html5` upload marked "played in the browser" (both by hand, once).
+`.github/actions/install-butler` caches butler because itch's download hosts fail often;
+`.github/scripts/butler_push.sh` retries while itch is still processing the previous build.
+
 ## Secrets
 
 All under Settings → Secrets and variables → Actions; the workflow header lists
@@ -146,6 +156,7 @@ them too.
 
 | Secret | Used by |
 |--------|---------|
+| `BUTLER_API_KEY` | `publish-itch` |
 | `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` | `export-web` (Pages deploy and R2 uploads) |
 | `ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD` | `export-android`, `publish-play` |
 | `PLAY_SERVICE_ACCOUNT_JSON` | `publish-play` |
