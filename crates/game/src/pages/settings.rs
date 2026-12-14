@@ -174,7 +174,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { ffb: 0.65, ffb_damper: 0.35, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.01, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
+        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.01, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
     }
 }
 
