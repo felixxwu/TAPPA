@@ -45,7 +45,7 @@ pub fn build(tree: &mut Tree, values: [f32; 3]) -> Page {
         page.key(s, key);
         order.push(vec![s]);
     }
-    let b = back_button(tree, page_box, "Reset to neutral");
+    let b = back_button(tree, page_box, "Reset to car default");
     page.key(b, RESET);
     order.push(vec![b]);
     let back = back_button(tree, col, "< Back");

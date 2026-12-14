@@ -396,6 +396,24 @@ mod menus {
     }
 
     #[test]
+    fn resetting_the_tune_page_returns_each_slider_to_the_cars_own_default() {
+        use game::pages::menus::Effect;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.tune_default = [0.05, 0.0, -0.1];
+        m.tune = [0.5, 0.5, 0.5];
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Tune car");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "reset");
+        let fx = m.press(Nav::Accept);
+        assert_eq!(m.tune, [0.05, 0.0, -0.1]);
+        assert_eq!(fx, vec![Effect::Tune("grip_balance".into(), 0.05), Effect::Tune("brake_bias".into(), 0.0), Effect::Tune("aero_balance".into(), -0.1)]);
+    }
+
+    #[test]
     fn the_pause_menu_opens_the_tune_page_whose_sliders_step_by_keyboard_and_back_returns_to_it() {
         use game::pages::menus::Effect;
         let Some(font) = font() else { return };

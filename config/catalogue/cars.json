@@ -2,6 +2,7 @@
   {
     "name": "Miot Roadster",
     "id": "mx5",
+    "tuning": {"grip_balance": -0.05, "brake_bias": 0.0, "aero_balance": 0.0},
     "ghost_effort": 0.988,
     "price": 57000,
     "level": 8,
@@ -45,6 +46,7 @@
   {
     "name": "Fjord Focal",
     "id": "focus",
+    "tuning": {"grip_balance": 0.05, "brake_bias": 0.0, "aero_balance": 0.0},
     "ghost_effort": 1.020,
     "price": 52500,
     "level": 6,
@@ -88,6 +90,7 @@
   {
     "name": "Fjord F-15",
     "id": "f150",
+    "tuning": {"grip_balance": 0.0, "brake_bias": 0.0, "aero_balance": 0.0},
     "ghost_effort": 1.000,
     "price": 3000,
     "level": 1,
@@ -131,6 +134,7 @@
   {
     "name": "Panthera XJS",
     "id": "xjs",
+    "tuning": {"grip_balance": 0.0, "brake_bias": 0.0, "aero_balance": 0.0},
     "ghost_effort": 1.126,
     "price": 66000,
     "level": 10,
@@ -174,6 +178,7 @@
   {
     "name": "Honcho Actus",
     "id": "acty",
+    "tuning": {"grip_balance": 0.0, "brake_bias": 0.0, "aero_balance": 0.0},
     "price": 0,
     "level": 1,
     "max_hp": 950.0,
@@ -216,6 +221,7 @@
   {
     "name": "Surger R/T",
     "id": "charger",
+    "tuning": {"grip_balance": 0.0, "brake_bias": 0.0, "aero_balance": 0.0},
     "ghost_effort": 1.066,
     "price": 197000,
     "level": 12,
@@ -259,6 +265,7 @@
   {
     "name": "Rondel Twist",
     "id": "twingo",
+    "tuning": {"grip_balance": 0.0, "brake_bias": 0.0, "aero_balance": 0.0},
     "ghost_effort": 1.135,
     "price": 16500,
     "level": 4,
@@ -302,6 +309,7 @@
   {
     "name": "Porker Turbo",
     "id": "porsche911",
+    "tuning": {"grip_balance": 0.0, "brake_bias": 0.0, "aero_balance": 0.0},
     "ghost_effort": 1.077,
     "price": 248500,
     "level": 14,
@@ -345,6 +353,7 @@
   {
     "name": "Serpent RT/10",
     "id": "viper",
+    "tuning": {"grip_balance": 0.0, "brake_bias": 0.0, "aero_balance": 0.0},
     "ghost_effort": 1.140,
     "price": 223500,
     "level": 13,
@@ -388,6 +397,7 @@
   {
     "name": "The Beast",
     "id": "beast",
+    "tuning": {"grip_balance": 0.0, "brake_bias": 0.0, "aero_balance": 0.0},
     "ghost_effort": 1.031,
     "price": 742500,
     "level": 17,

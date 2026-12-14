@@ -87,6 +87,7 @@ pub struct Menus {
     pub settings: Settings,
     pub model: SettingsModel,
     pub tune: [f32; 3],
+    pub tune_default: [f32; 3],
     pub glide: Option<Glide>,
     pub account: Driver,
     pub remap: Remap,
@@ -111,7 +112,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
+        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], tune_default: [0.0; 3], glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
         m.refresh_binds();
         m
     }
@@ -856,9 +857,9 @@ impl Menus {
         match key {
             "back" => self.back(),
             tune::RESET => {
-                self.tune = [0.0; 3];
+                self.tune = self.tune_default;
                 self.show(Some(key));
-                tune::AXES.iter().map(|a| Effect::Tune(a.0.into(), 0.0)).collect()
+                tune::AXES.iter().zip(self.tune_default).map(|(a, v)| Effect::Tune(a.0.into(), v)).collect()
             }
             _ => vec![],
         }

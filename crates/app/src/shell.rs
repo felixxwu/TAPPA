@@ -427,7 +427,8 @@ impl Shell {
             self.menus.set_bindings(v);
         }
         self.menus.pause_model = game.pause_model();
-        self.menus.tune = game::fitting::tuning_of(&game.profile.owned);
+        self.menus.tune = game::fitting::tuning_of(&game.catalogue, &game.profile.owned);
+        self.menus.tune_default = game::fitting::tuning_default_of(&game.catalogue, &game.profile.owned);
         self.menus.open();
         self.hold(game);
     }

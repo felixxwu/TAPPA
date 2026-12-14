@@ -202,14 +202,24 @@ fn apply_part(cfg: &mut Config, base: &Config, row: &C, level: f64) {
     }
 }
 
-fn tune_axis(owned: &Value, key: &str) -> f64 {
-    owned["tuning"].get(key).and_then(Value::as_f64).unwrap_or(0.0).clamp(-1.0, 1.0)
+fn car_default_axis(spec: Option<&C>, key: &str) -> f64 {
+    spec.and_then(|s| s.get("tuning")).and_then(|t| t.get(key)).and_then(C::as_f64).unwrap_or(0.0)
+}
+
+fn tune_axis(spec: Option<&C>, owned: &Value, key: &str) -> f64 {
+    owned["tuning"].get(key).and_then(Value::as_f64).unwrap_or_else(|| car_default_axis(spec, key)).clamp(-1.0, 1.0)
 }
 
 pub const TUNE_KEYS: [&str; 3] = ["grip_balance", "brake_bias", "aero_balance"];
 
-pub fn tuning_of(owned: &Value) -> [f32; 3] {
-    TUNE_KEYS.map(|k| tune_axis(owned, k) as f32)
+pub fn tuning_of(cat: &Catalogue, owned: &Value) -> [f32; 3] {
+    let spec = owned["model_id"].as_str().and_then(|id| car_spec(cat, id));
+    TUNE_KEYS.map(|k| tune_axis(spec, owned, k) as f32)
+}
+
+pub fn tuning_default_of(cat: &Catalogue, owned: &Value) -> [f32; 3] {
+    let spec = owned["model_id"].as_str().and_then(|id| car_spec(cat, id));
+    TUNE_KEYS.map(|k| car_default_axis(spec, k).clamp(-1.0, 1.0) as f32)
 }
 
 pub fn set_tuning(game: &mut Game, key: &str, v: f64) {
@@ -274,7 +284,7 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     let mass = cfg.f64("mass") + added;
     put(&mut cfg, "mass", mass);
     let max_hp = spec.get("max_hp").and_then(C::as_f64).unwrap_or(1000.0) * cfg.f64("max_hp_mult");
-    let (g, b, a) = (tune_axis(owned, "grip_balance"), tune_axis(owned, "brake_bias"), tune_axis(owned, "aero_balance"));
+    let (g, b, a) = (tune_axis(Some(spec), owned, "grip_balance"), tune_axis(Some(spec), owned, "brake_bias"), tune_axis(Some(spec), owned, "aero_balance"));
     let (gs, aspan) = (cfg.f64("tuning_grip_authority"), cfg.f64("tuning_aero_authority"));
     let (bs, detune) = (cfg.f64("tuning_brake_authority"), owned["tuning"].get("engine_detune").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.0, 1.0));
     for (f, k) in [("wheel_friction_slip_front", 1.0 + g * gs), ("wheel_friction_slip_rear", 1.0 - g * gs), ("downforce_front", 1.0 - a * aspan), ("downforce_rear", 1.0 + a * aspan), ("peak_torque", detune)] {

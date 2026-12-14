@@ -14,11 +14,15 @@ owned car record and applied when the car is fitted. It is never written back to
 authored config.
 
 **The pause menu sets it.** "Tune car" opens a page with three sliders (handling, brake
-balance, aero grip) and a "Reset to neutral" row. Each move calls `fitting::set_tuning`,
+balance, aero grip) and a "Reset to car default" row. Each move calls `fitting::set_tuning`,
 which writes the value onto the driven car's record (`profile.owned`, so it is saved with
 the car) and re-fits the live car through `fitting::apply`. Keyboard and pad step the sliders
 with left/right. `engine_detune` has no slider (removed on purpose); a record that carries it
 (old save) still has it applied.
+
+## Per-car defaults
+
+Each car in `config/catalogue/cars.json` has a `tuning` object (`grip_balance`, `brake_bias`, `aero_balance`, each -1..+1, 0 = neutral) giving where its sliders start. `fitting::tune_axis` uses the car's saved value if the record has one and the car's default otherwise; `fitting::tuning_default_of` is what "Reset to car default" returns to. Today every car is neutral except the Focus (`focus`, +0.05 grip balance, a little towards oversteer) and the MX-5 (`mx5`, -0.05, a little towards understeer). A saved value (including one set back to the default) always wins.
 
 ## The axes
 
