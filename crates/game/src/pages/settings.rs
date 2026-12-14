@@ -174,7 +174,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.01, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
+        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
     }
 }
 
@@ -315,9 +315,6 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             order.push(vec![b]);
             let (s, _) = slider_row(tree, page_box, "Steering range", m.wheel_lock, WHEEL_LOCK_RANGE.0, WHEEL_LOCK_RANGE.1, 0.05, &percent(m.wheel_lock), ("", ""));
             page.key(s, "wheel_lock");
-            order.push(vec![s]);
-            let (s, _) = slider_row(tree, page_box, "Centre deadzone", m.wheel_deadzone, WHEEL_DEADZONE_RANGE.0, WHEEL_DEADZONE_RANGE.1, 0.01, &percent(m.wheel_deadzone), ("", ""));
-            page.key(s, "wheel_deadzone");
             order.push(vec![s]);
             let (s, _) = slider_row(tree, page_box, "Pedal deadzone", m.pedal_deadzone, PEDAL_DEADZONE_RANGE.0, PEDAL_DEADZONE_RANGE.1, 0.01, &percent(m.pedal_deadzone), ("", ""));
             page.key(s, "pedal_deadzone");

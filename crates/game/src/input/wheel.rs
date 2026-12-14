@@ -124,7 +124,7 @@ pub struct WheelConfig {
 
 impl Default for WheelConfig {
     fn default() -> Self {
-        WheelConfig { steer: None, throttle: None, brake: None, handbrake: None, clutch: None, buttons: Vec::new(), lock_share: 1.0, deadzone: 0.01, linearity: 1.0 }
+        WheelConfig { steer: None, throttle: None, brake: None, handbrake: None, clutch: None, buttons: Vec::new(), lock_share: 1.0, deadzone: 0.0, linearity: 1.0 }
     }
 }
 
