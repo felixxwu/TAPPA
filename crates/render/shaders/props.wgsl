@@ -119,8 +119,12 @@ fn fs_beam(i: Out) -> @location(0) vec4<f32> {
 }
 
 const LINE_ALPHA = 0.4;
+const BRAKE_ALPHA_BOOST = 0.2;
+const LINE_GREEN = 0.95;
+const BRAKE_GREEN = 0.12;
 
 @fragment
 fn fs_line(i: Out) -> @location(0) vec4<f32> {
-    return vec4<f32>(i.color.rgb, LINE_ALPHA);
+    let brake = clamp((LINE_GREEN - i.color.g) / (LINE_GREEN - BRAKE_GREEN), 0.0, 1.0);
+    return vec4<f32>(i.color.rgb, LINE_ALPHA + BRAKE_ALPHA_BOOST * brake);
 }
