@@ -427,6 +427,7 @@ impl Shell {
             self.menus.set_bindings(v);
         }
         self.menus.pause_model = game.pause_model();
+        self.menus.tune = game::fitting::tuning_of(&game.profile.owned);
         self.menus.open();
         self.hold(game);
     }
@@ -726,6 +727,7 @@ impl Shell {
             match e {
                 Effect::ResetToRoad => game.reset_to_road(),
                 Effect::Respawn => game.respawn(),
+                Effect::Tune(key, v) => game::fitting::set_tuning(game, &key, v as f64),
                 Effect::FfbRetry => self.ffb_retry = true,
                 Effect::FfbWheelOff => self.wheel_off = true,
                 Effect::WheelConfig(json) => self.wheel_config = Some(json),

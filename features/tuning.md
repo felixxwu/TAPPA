@@ -5,14 +5,20 @@ helper `tune_axis`); the brake-bias split in `engine_sim::drivetrain::Drivetrain
 (`crates/engine_sim/src/drivetrain.rs`, the foot-brake split in its step); the per-car
 `tuning` object on each owned car in the profile ([save-persistence.md](save-persistence.md)).
 
-**Tests:** none.
+**UI:** `crates/game/src/pages/tune.rs` (the page), opened by the pause menu's "Tune car" row (`View::Tune` in `crates/game/src/pages/menus.rs`); the slider effect `Effect::Tune` is applied in `crates/app/src/shell.rs` through `fitting::set_tuning`.
+
+**Tests:** `crates/game/tests/pages.rs` (tune page keyboard nav), `crates/game/tests/fitting.rs` (`set_tuning`).
 
 Tuning is a free, reversible per-car handling nudge, stored as a `tuning` object on each
 owned car record and applied when the car is fitted. It is never written back to the
 authored config.
 
-**No screen sets it.** There is no tune page and no code that writes it, so every car's `tuning` stays `{}` and the step below is a no-op in play. A car record that
-carries values (an old save, a hand-edited profile) still has them applied.
+**The pause menu sets it.** "Tune car" opens a page with three sliders (handling, brake
+balance, aero grip) and a "Reset to neutral" row. Each move calls `fitting::set_tuning`,
+which writes the value onto the driven car's record (`profile.owned`, so it is saved with
+the car) and re-fits the live car through `fitting::apply`. Keyboard and pad step the sliders
+with left/right. `engine_detune` has no slider (removed on purpose); a record that carries it
+(old save) still has it applied.
 
 ## The axes
 

@@ -12,6 +12,7 @@ use serde_json::Value;
 use super::account::{self, Cmd, Driver};
 use super::conflict;
 use super::settings::{self, AccountModel, DeviceReport, Settings, SettingsModel, SettingsPage};
+use super::tune;
 use super::wreck;
 use ui::layout::{Kind, NodeId};
 use ui::nav::{self, Action, Nav};
@@ -28,6 +29,7 @@ pub enum Effect {
     FfbWheelOff,
     FfbDamper(f32),
     FfbInvert(bool),
+    Tune(String, f32),
     WheelLock(f32),
     WheelDeadzone(f32),
     PedalDeadzone(f32),
@@ -54,6 +56,7 @@ pub enum Effect {
 enum View {
     Pause,
     Settings,
+    Tune,
     Wreck,
     Run,
 }
@@ -82,6 +85,7 @@ pub struct Menus {
     pub teleport: Option<super::teleport::MapView>,
     pub settings: Settings,
     pub model: SettingsModel,
+    pub tune: [f32; 3],
     pub glide: Option<Glide>,
     pub account: Driver,
     pub remap: Remap,
@@ -106,7 +110,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
+        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
         m.refresh_binds();
         m
     }
@@ -165,6 +169,7 @@ impl Menus {
         let page = match self.view {
             View::Pause => pause::build(&mut self.tree, &self.pause_model, &self.pause.return_card),
             View::Settings => settings::build(&mut self.tree, self.settings.page, &self.model),
+            View::Tune => tune::build(&mut self.tree, self.tune),
             View::Wreck => wreck::build(&mut self.tree),
             View::Run => match &self.run_page {
                 Some(p) => super::run::build(&mut self.tree, p),
@@ -271,6 +276,12 @@ impl Menus {
                         self.pause.in_settings = false;
                     }
                 }
+                self.show(None);
+                vec![]
+            }
+            View::Tune => {
+                self.view = View::Pause;
+                self.pause.return_card = "Tune car".into();
                 self.show(None);
                 vec![]
             }
@@ -479,6 +490,7 @@ impl Menus {
         match self.view {
             View::Pause => self.pause_key(key),
             View::Settings => self.settings_key(key),
+            View::Tune => self.tune_key(key),
             View::Wreck => self.respawn(),
             View::Run => self.run_key(key),
         }
@@ -575,6 +587,11 @@ impl Menus {
                 self.pause.pick(key);
                 self.settings.page = SettingsPage::List;
                 self.view = View::Settings;
+                self.show(None);
+                vec![]
+            }
+            "Tune car" => {
+                self.view = View::Tune;
                 self.show(None);
                 vec![]
             }
@@ -829,7 +846,24 @@ impl Menus {
         }
     }
 
+    fn tune_key(&mut self, key: &str) -> Vec<Effect> {
+        match key {
+            "back" => self.back(),
+            tune::RESET => {
+                self.tune = [0.0; 3];
+                self.show(Some(key));
+                tune::AXES.iter().map(|a| Effect::Tune(a.0.into(), 0.0)).collect()
+            }
+            _ => vec![],
+        }
+    }
+
     fn set(&mut self, key: &str, v: f32) -> Vec<Effect> {
+        if let (View::Tune, Some(i)) = (self.view, tune::AXES.iter().position(|a| a.0 == key)) {
+            self.tune[i] = v;
+            self.show(Some(key));
+            return vec![Effect::Tune(key.into(), v)];
+        }
         let fx = match (self.view, key) {
             (View::Settings, "master") => {
                 self.model.master = v;

@@ -218,3 +218,28 @@ fn the_wheel_force_scale_follows_the_car_as_fitted_not_the_one_the_level_loaded(
     g.fitted.set_num("mass", heavy).unwrap();
     assert!(scale(&g) < before, "a car with more front grip gets a smaller multiplier: {} vs {before}", scale(&g));
 }
+
+#[test]
+fn tuning_a_driven_car_changes_its_handling_and_is_kept_on_the_record() {
+    let (Some(mut neutral), Some(mut g)) = (game(), game()) else { return };
+    drive(&mut neutral, &[]);
+    drive(&mut g, &[]);
+    assert_eq!(fitting::tuning_of(&g.profile.owned), [0.0; 3]);
+    let before = g.car.drivetrain.cfg.brake_bias_front;
+    fitting::set_tuning(&mut g, "brake_bias", 1.0);
+    assert!(g.car.drivetrain.cfg.brake_bias_front > before);
+    assert_eq!(fitting::tuning_of(&g.profile.owned)[1], 1.0);
+    fitting::set_tuning(&mut g, "brake_bias", 0.0);
+    assert_eq!(g.car.drivetrain.cfg.brake_bias_front, neutral.car.drivetrain.cfg.brake_bias_front);
+}
+
+#[test]
+fn tuning_is_clamped_and_unknown_axes_are_ignored() {
+    let Some(mut g) = game() else { return };
+    drive(&mut g, &[]);
+    fitting::set_tuning(&mut g, "grip_balance", 5.0);
+    assert_eq!(fitting::tuning_of(&g.profile.owned)[0], 1.0);
+    let before = g.profile.owned.clone();
+    fitting::set_tuning(&mut g, "engine_detune", 0.2);
+    assert_eq!(g.profile.owned, before);
+}

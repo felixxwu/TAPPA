@@ -14,6 +14,7 @@ pub mod roadmap;
 pub mod run;
 pub mod settings;
 pub mod teleport;
+pub mod tune;
 pub mod title;
 pub mod wreck;
 
@@ -32,6 +33,7 @@ pub fn registry() -> Vec<PageDef> {
         PageDef { id: "settings.dev", build: settings::build_dev },
         PageDef { id: "settings.account", build: settings::build_account },
         PageDef { id: "settings.reset", build: settings::build_reset },
+        PageDef { id: "tune", build: tune::default_build },
         PageDef { id: "confirm", build: confirm::default_build },
         PageDef { id: "conflict", build: conflict::default_build },
         PageDef { id: "loading", build: loading::default_build },

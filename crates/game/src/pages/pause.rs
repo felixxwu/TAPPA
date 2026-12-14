@@ -16,7 +16,7 @@ impl PauseModel {
 
 pub fn entries(m: &PauseModel) -> Vec<Entry> {
     let host = |l: &String| Entry::new(l, l);
-    let mut e: Vec<Entry> = ["Resume", "Reset to road", "Photo Mode"].map(|l| Entry::new(l, l)).into();
+    let mut e: Vec<Entry> = ["Resume", "Reset to road", "Photo Mode", "Tune car"].map(|l| Entry::new(l, l)).into();
     e.extend(m.extras.iter().map(host));
     e.push(Entry::new("Settings", "Settings"));
     e
@@ -116,6 +116,7 @@ impl Pause {
                 self.return_card = key.into();
                 PauseEffect::PhotoMode
             }
+            "Tune car" => PauseEffect::None,
             "Settings" => {
                 self.in_settings = true;
                 PauseEffect::ShowSettings

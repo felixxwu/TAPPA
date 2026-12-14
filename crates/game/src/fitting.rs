@@ -206,6 +206,23 @@ fn tune_axis(owned: &Value, key: &str) -> f64 {
     owned["tuning"].get(key).and_then(Value::as_f64).unwrap_or(0.0).clamp(-1.0, 1.0)
 }
 
+pub const TUNE_KEYS: [&str; 3] = ["grip_balance", "brake_bias", "aero_balance"];
+
+pub fn tuning_of(owned: &Value) -> [f32; 3] {
+    TUNE_KEYS.map(|k| tune_axis(owned, k) as f32)
+}
+
+pub fn set_tuning(game: &mut Game, key: &str, v: f64) {
+    if !TUNE_KEYS.contains(&key) || !game.profile.owned["model_id"].is_string() {
+        return;
+    }
+    if !game.profile.owned["tuning"].is_object() {
+        game.profile.owned["tuning"] = json!({});
+    }
+    game.profile.owned["tuning"][key] = json!(v.clamp(-1.0, 1.0));
+    apply(game);
+}
+
 pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -> Option<Fielded> {
     let model = owned["model_id"].as_str()?;
     let index = cat.cars.iter().position(|c| c.get("id").and_then(C::as_str) == Some(model))?;

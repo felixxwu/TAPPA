@@ -376,6 +376,37 @@ mod menus {
     }
 
     #[test]
+    fn the_pause_menu_opens_the_tune_page_whose_sliders_step_by_keyboard_and_back_returns_to_it() {
+        use game::pages::menus::Effect;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Tune car");
+        assert!(m.press(Nav::Accept).is_empty());
+        laid_out(&mut m, &font);
+        for key in ["grip_balance", "brake_bias", "aero_balance", "reset"] {
+            assert!(m.page.as_ref().unwrap().node(key).is_some(), "{key} is on the tune page");
+        }
+        assert!(m.page.as_ref().unwrap().node("engine_detune").is_none());
+        for key in ["grip_balance", "brake_bias", "aero_balance"] {
+            focus(&mut m, key);
+            let fx = m.press(Nav::Right);
+            assert!(matches!(&fx[..], [Effect::Tune(k, v)] if k == key && *v > 0.0), "{key} steps right by keyboard");
+            laid_out(&mut m, &font);
+        }
+        focus(&mut m, "reset");
+        let fx = m.press(Nav::Accept);
+        assert_eq!(fx.len(), 3);
+        assert!(fx.iter().all(|e| matches!(e, Effect::Tune(_, v) if *v == 0.0)));
+        assert_eq!(m.tune, [0.0; 3]);
+        m.press(Nav::Back);
+        laid_out(&mut m, &font);
+        assert!(m.page.as_ref().unwrap().node("Tune car").is_some(), "back returns to the pause menu");
+        assert!(m.is_open());
+    }
+
+    #[test]
     fn wheel_damping_slider_is_reachable_by_keyboard_and_steps_the_damper() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();
