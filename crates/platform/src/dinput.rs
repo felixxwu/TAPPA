@@ -121,7 +121,8 @@ impl Reader {
                 self.last_controls.clear();
             }
             let Some(sample) = self.dev.read() else { return };
-            self.emit(&sample, self.dev.axis_names(), axes, buttons);
+            let names = self.dev.axis_names().to_vec();
+            self.emit(&sample, &names, axes, buttons);
         }
         #[cfg(not(windows))]
         let _ = (axes, buttons);
