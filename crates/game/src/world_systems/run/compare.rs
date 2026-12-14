@@ -29,7 +29,7 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
     let crash = if f.invulnerable { 0.0 } else { 100.0 } * Damage::hp_loss_for_speed(CRASH_MPH * MPH, dcfg).min(dcfg.impact_max_loss) / f.max_hp;
     let shift = car.shift_s * 1000.0;
     let g_at = |name, mph| (name, grip(mph), format!("{:.2} g", grip(mph)), true);
-    let pi = super::perf::score(&car, g.perf_benchmark(), g.config.f64("perf_ref_time_s")) as f64;
+    let pi = super::perf::score(&car, g.perf_benchmark(), super::perf::Scale::from_config(&g.config)) as f64;
     let mut out = vec![
         ("Performance", pi, format!("PI {pi:.0}"), true),
         ("Power", hp, format!("{hp:.0} hp"), true),

@@ -665,8 +665,10 @@ run_countdown_s = 3.0
 # The share of the engine's drive the target pace gets to the road, set so its acceleration matches the driven car's.
 run_sim_power_frac = 0.9
 run_sim_grip = 1.0
-# Benchmark-route time that scores 1000; a car scores 1000 * this / its time, held to 100-999.
+# A car's score is perf_offset + perf_scale * 1000 * perf_ref_time_s / its benchmark time, held to 100-999.
 perf_ref_time_s = 175.0
+perf_scale = 0.737
+perf_offset = -202.0
 run_ghost_spring_hz = 2.0
 run_ghost_damping = 0.35
 run_ghost_roll_deg_per_g = 5.0

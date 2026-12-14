@@ -87,7 +87,7 @@ impl Game {
     pub fn perf_of(&self, owned: &Value) -> Option<i64> {
         let f = fitting::field(&self.catalogue, &self.authored, &self.config, owned)?;
         let car = super::game::sim_fielded(&self.config, &f.cfg);
-        Some(super::perf::score(&car, self.perf_benchmark(), self.config.f64("perf_ref_time_s")))
+        Some(super::perf::score(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config)))
     }
 
     pub fn perf_benchmark(&self) -> &super::perf::Benchmark {
@@ -146,7 +146,7 @@ impl Game {
         let params = super::Params::from_config(&self.config);
         let mut car = super::game::stock_car(&self.catalogue, &self.authored, &self.config, id, "")?;
         car.ease(params.effort(stage) * super::game::ghost_effort(&self.catalogue, id));
-        Some(super::perf::score(&car, self.perf_benchmark(), self.config.f64("perf_ref_time_s")))
+        Some(super::perf::score(&car, self.perf_benchmark(), super::perf::Scale::from_config(&self.config)))
     }
 
     pub fn perf_range_text(&self, id: &str) -> String {

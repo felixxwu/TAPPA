@@ -62,20 +62,35 @@ pub fn time_s(car: &Car, b: &Benchmark) -> f64 {
     target::times(&b.line, &b.height, &b.local, car).last().copied().unwrap_or(f64::INFINITY)
 }
 
-pub fn score_for_time(time_s: f64, ref_time_s: f64) -> i64 {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scale {
+    pub ref_time_s: f64,
+    pub scale: f64,
+    pub offset: f64,
+}
+
+impl Scale {
+    pub fn from_config(c: &config::Config) -> Scale {
+        Scale { ref_time_s: c.f64("perf_ref_time_s"), scale: c.f64("perf_scale"), offset: c.f64("perf_offset") }
+    }
+}
+
+pub fn score_for_time(time_s: f64, scale: Scale) -> i64 {
     if !time_s.is_finite() || time_s <= 0.0 {
         return MIN_SCORE;
     }
-    ((1000.0 * ref_time_s / time_s).round() as i64).clamp(MIN_SCORE, MAX_SCORE)
+    ((scale.offset + scale.scale * 1000.0 * scale.ref_time_s / time_s).round() as i64).clamp(MIN_SCORE, MAX_SCORE)
 }
 
-pub fn score(car: &Car, b: &Benchmark, ref_time_s: f64) -> i64 {
-    score_for_time(time_s(car, b), ref_time_s)
+pub fn score(car: &Car, b: &Benchmark, scale: Scale) -> i64 {
+    score_for_time(time_s(car, b), scale)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SCALE: Scale = Scale { ref_time_s: 100.0, scale: 1.0, offset: 0.0 };
 
     fn car(power_w: f64, grip: f64) -> Car {
         Car {
@@ -97,16 +112,23 @@ mod tests {
 
     #[test]
     fn more_power_and_grip_never_lower_the_score() {
-        let base = score(&car(80_000.0, 1.0), fallback(), 100.0);
-        assert!(score(&car(120_000.0, 1.0), fallback(), 100.0) >= base);
-        assert!(score(&car(80_000.0, 1.3), fallback(), 100.0) >= base);
+        let base = score(&car(80_000.0, 1.0), fallback(), SCALE);
+        assert!(score(&car(120_000.0, 1.0), fallback(), SCALE) >= base);
+        assert!(score(&car(80_000.0, 1.3), fallback(), SCALE) >= base);
     }
 
     #[test]
     fn scores_stay_in_range() {
-        assert_eq!(score_for_time(1e-3, 100.0), MAX_SCORE);
-        assert_eq!(score_for_time(1e9, 100.0), MIN_SCORE);
-        assert_eq!(score_for_time(f64::INFINITY, 100.0), MIN_SCORE);
+        assert_eq!(score_for_time(1e-3, SCALE), MAX_SCORE);
+        assert_eq!(score_for_time(1e9, SCALE), MIN_SCORE);
+        assert_eq!(score_for_time(f64::INFINITY, SCALE), MIN_SCORE);
+    }
+
+    #[test]
+    fn the_offset_and_scale_map_a_speed_ratio_to_a_score() {
+        let s = Scale { ref_time_s: 100.0, scale: 0.5, offset: 100.0 };
+        assert_eq!(score_for_time(100.0, s), 600);
+        assert_eq!(score_for_time(50.0, s), 1000_i64.min(MAX_SCORE));
     }
 
     #[test]
