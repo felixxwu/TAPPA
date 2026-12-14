@@ -25,30 +25,43 @@ fn get(slot: &AtomicU32) -> f32 {
     f32::from_bits(slot.load(Ordering::Relaxed))
 }
 
-pub const WOBBLE_STRENGTH_HZ: f32 = 7.0;
-pub const WOBBLE_TIMING_HZ: f32 = 4.0;
-pub const WOBBLE_TIMING_RAD: f32 = 0.9;
+pub const RUMBLE_Q: f32 = 3.0;
+pub const RUMBLE_RMS: f32 = 0.4;
 
-fn gradient(i: i32) -> f32 {
-    let mut h = (i as u32).wrapping_mul(0x9E37_79B1) ^ 0x85EB_CA6B;
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2C1B_3C6D);
-    h ^= h >> 12;
-    h as f32 / u32::MAX as f32 * 2.0 - 1.0
+pub struct Rumble {
+    rng: u32,
+    x1: f32,
+    x2: f32,
+    y1: f32,
+    y2: f32,
 }
 
-pub fn perlin(x: f32) -> f32 {
-    let i = x.floor();
-    let f = x - i;
-    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    let (a, b) = (gradient(i as i32) * f, gradient(i as i32 + 1) * (f - 1.0));
-    ((a + (b - a) * u) * 2.0).clamp(-1.0, 1.0)
+impl Default for Rumble {
+    fn default() -> Rumble {
+        Rumble { rng: 0x1234_5678, x1: 0.0, x2: 0.0, y1: 0.0, y2: 0.0 }
+    }
 }
 
-pub fn rumble_wave(phase: f32, seconds: f32) -> f32 {
-    let strength = 0.65 + 0.35 * perlin(seconds * WOBBLE_STRENGTH_HZ);
-    let timing = WOBBLE_TIMING_RAD * perlin(seconds * WOBBLE_TIMING_HZ + 100.0);
-    strength * (std::f32::consts::TAU * phase + timing).sin()
+impl Rumble {
+    fn white(&mut self) -> f32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 17;
+        self.rng ^= self.rng << 5;
+        self.rng as f32 / u32::MAX as f32 * 2.0 - 1.0
+    }
+
+    pub fn next(&mut self, hz: f32, sample_hz: f32) -> f32 {
+        let centre = hz.clamp(1.0, sample_hz * 0.25);
+        let w0 = std::f32::consts::TAU * centre / sample_hz;
+        let alpha = w0.sin() / (2.0 * RUMBLE_Q);
+        let a0 = 1.0 + alpha;
+        let (b0, a1, a2) = (alpha / a0, -2.0 * w0.cos() / a0, (1.0 - alpha) / a0);
+        let x = self.white();
+        let y = b0 * (x - self.x2) - a1 * self.y1 - a2 * self.y2;
+        (self.x2, self.x1, self.y2, self.y1) = (self.x1, x, self.y1, y);
+        let passed = (std::f32::consts::FRAC_PI_2 * centre / RUMBLE_Q) / (sample_hz * 0.5);
+        (y * RUMBLE_RMS / (passed / 3.0).sqrt()).clamp(-1.0, 1.0)
+    }
 }
 
 pub struct Ffb {
@@ -119,14 +132,12 @@ fn run(hwnd: isize, shared: Arc<Shared>, tx: std::sync::mpsc::Sender<Result<Stri
     };
     let _ = tx.send(Ok(dev.name.clone()));
     let period = Duration::from_secs_f64(1.0 / LOOP_HZ);
-    let (mut phase, mut seconds, mut last) = (0.0f64, 0.0f64, Instant::now());
+    let (mut rumble, mut last) = (Rumble::default(), Instant::now());
     while !shared.stop.load(Ordering::Relaxed) {
         let started = Instant::now();
-        let dt = (started - last).as_secs_f64().min(0.05);
+        let sample_hz = (1.0 / (started - last).as_secs_f32().max(1e-4)).clamp(100.0, 2000.0);
         last = started;
-        seconds += dt;
-        phase = (phase + get(&shared.rumble_hz) as f64 * dt).fract();
-        let force = get(&shared.force) + get(&shared.rumble_amp) * rumble_wave(phase as f32, seconds as f32);
+        let force = get(&shared.force) + get(&shared.rumble_amp) * rumble.next(get(&shared.rumble_hz), sample_hz);
         dev.set(force.clamp(-1.0, 1.0), get(&shared.spring), get(&shared.damper));
         if let Some(rest) = period.checked_sub(started.elapsed()) {
             std::thread::sleep(rest);
@@ -287,30 +298,36 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::{magnitude, perlin, rumble_wave};
+    use super::{magnitude, Rumble, RUMBLE_RMS};
 
-    #[test]
-    fn the_rumble_wave_stays_within_one_and_is_not_a_repeating_tone() {
-        let (mut cycle_a, mut cycle_b) = (vec![], vec![]);
-        for n in 0..100 {
-            let phase = n as f32 / 100.0;
-            cycle_a.push(rumble_wave(phase, 0.3));
-            cycle_b.push(rumble_wave(phase, 1.7));
+    fn power_at(samples: &[f32], hz: f32, sample_hz: f32) -> f32 {
+        let (mut re, mut im) = (0.0f32, 0.0f32);
+        for (n, v) in samples.iter().enumerate() {
+            let a = std::f32::consts::TAU * hz * n as f32 / sample_hz;
+            re += v * a.cos();
+            im += v * a.sin();
         }
-        assert!(cycle_a.iter().chain(&cycle_b).all(|v| v.abs() <= 1.0));
-        let apart: f32 = cycle_a.iter().zip(&cycle_b).map(|(a, b)| (a - b).abs()).sum();
-        assert!(apart > 1.0, "two cycles differ, so it reads as rough ground and not a pure tone");
+        (re * re + im * im) / samples.len() as f32
     }
 
     #[test]
-    fn perlin_noise_is_smooth_bounded_and_zero_on_the_grid() {
-        assert_eq!(perlin(3.0), 0.0);
-        let mut last = perlin(0.0);
-        for n in 1..2000 {
-            let v = perlin(n as f32 * 0.01);
-            assert!(v.abs() <= 1.0 && (v - last).abs() < 0.1, "no jumps: {last} -> {v}");
-            last = v;
-        }
+    fn the_rumble_is_filtered_noise_centred_on_the_target_frequency_at_a_steady_level() {
+        let (mut r, hz, fs) = (Rumble::default(), 12.0, 500.0);
+        let samples: Vec<f32> = (0..20_000).map(|_| r.next(hz, fs)).collect();
+        assert!(samples.iter().all(|v| v.abs() <= 1.0));
+        let rms = (samples.iter().map(|v| v * v).sum::<f32>() / samples.len() as f32).sqrt();
+        assert!((rms - RUMBLE_RMS).abs() < 0.12, "rms {rms}");
+        let (near, far_high, far_low) = (power_at(&samples, hz, fs), power_at(&samples, hz * 4.0, fs), power_at(&samples, hz * 0.25, fs));
+        assert!(near > far_high * 10.0 && near > far_low * 10.0, "near {near} high {far_high} low {far_low}");
+        let apart: f32 = samples[..200].iter().zip(&samples[200..400]).map(|(a, b)| (a - b).abs()).sum();
+        assert!(apart > 1.0, "it is irregular, not a repeating tone");
+    }
+
+    #[test]
+    fn retuning_the_rumble_moves_its_energy_with_it() {
+        let (mut r, fs) = (Rumble::default(), 500.0);
+        let samples: Vec<f32> = (0..20_000).map(|_| r.next(30.0, fs)).collect();
+        assert!(power_at(&samples, 30.0, fs) > power_at(&samples, 12.0, fs) * 10.0);
     }
 
     #[test]
