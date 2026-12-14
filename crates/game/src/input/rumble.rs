@@ -2,12 +2,10 @@
 
 use config::Config;
 
-pub const MAX_HZ: f32 = 125.0;
-
 #[derive(Clone, Copy, Debug)]
 pub struct RumbleParams {
     pub max: f64,
-    pub stone_m: f64,
+    pub hz: f64,
     pub speed_full_ms: f64,
     pub rolling: f64,
     pub offroad: f64,
@@ -19,7 +17,7 @@ impl RumbleParams {
     pub fn from_config(c: &Config) -> RumbleParams {
         RumbleParams {
             max: c.f64("ffb_rumble_max"),
-            stone_m: c.f64("ffb_rumble_stone_m"),
+            hz: c.f64("ffb_rumble_hz"),
             speed_full_ms: c.f64("ffb_rumble_speed_full_ms"),
             rolling: c.f64("ffb_rumble_rolling"),
             offroad: c.f64("ffb_rumble_offroad"),
@@ -65,8 +63,7 @@ pub fn rumble(p: &RumbleParams, i: &RumbleIn) -> RumbleOut {
     let speed_gain = if p.speed_full_ms > 0.0 { (i.speed_ms / p.speed_full_ms).clamp(0.0, 1.0) } else { 1.0 };
     let slip = i.lat_used.clamp(0.0, 1.0);
     let amp = looseness(i.road_weight, i.tarmac_weight, p.offroad) * speed_gain * (p.rolling + (1.0 - p.rolling) * slip) * scale;
-    let hz = if p.stone_m > 0.0 { (i.speed_ms / p.stone_m) as f32 } else { 0.0 };
-    RumbleOut { amp: amp as f32, hz: hz.clamp(0.0, MAX_HZ) }
+    RumbleOut { amp: amp as f32, hz: p.hz as f32 }
 }
 
 #[cfg(test)]
@@ -74,7 +71,7 @@ mod tests {
     use super::*;
 
     fn params() -> RumbleParams {
-        RumbleParams { max: 0.5, stone_m: 0.2, speed_full_ms: 20.0, rolling: 0.3, offroad: 0.6, abs_hz: 15.0, abs_amp: 0.4 }
+        RumbleParams { max: 0.5, hz: 12.0, speed_full_ms: 20.0, rolling: 0.3, offroad: 0.6, abs_hz: 15.0, abs_amp: 0.4 }
     }
 
     fn gravel(speed_ms: f64) -> RumbleIn {
@@ -99,10 +96,12 @@ mod tests {
     }
 
     #[test]
-    fn the_rumble_speeds_up_with_speed_and_never_passes_what_the_wheel_loop_can_play() {
+    fn speed_changes_the_rumbles_strength_but_never_its_frequency() {
         let p = params();
-        assert!(rumble(&p, &gravel(10.0)).hz > rumble(&p, &gravel(5.0)).hz);
-        assert!(rumble(&p, &gravel(500.0)).hz <= MAX_HZ);
+        let (slow, fast) = (rumble(&p, &gravel(5.0)), rumble(&p, &gravel(20.0)));
+        assert!(fast.amp > slow.amp);
+        assert_eq!(slow.hz, fast.hz);
+        assert!(fast.hz > 0.0 && fast.hz < 40.0, "a low rumble, not a buzz");
     }
 
     #[test]
