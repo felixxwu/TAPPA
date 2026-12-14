@@ -537,9 +537,6 @@ pub fn build_reset(tree: &mut Tree) -> NodeId {
 pub fn build_controls(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Controls, &SettingsModel::default()).root
 }
-pub fn build_devices(tree: &mut Tree) -> NodeId {
-    build(tree, SettingsPage::Devices, &SettingsModel::default()).root
-}
 pub fn build_device(tree: &mut Tree) -> NodeId {
     build(tree, SettingsPage::Device(0), &SettingsModel::default()).root
 }
