@@ -261,3 +261,25 @@ fn a_car_without_saved_tuning_starts_from_its_own_default_and_a_saved_value_wins
     assert_eq!(fitting::tuning_of(&g.catalogue, &g.profile.owned)[0], 0.0);
     assert_eq!(front(&g), front(&plain));
 }
+
+#[test]
+fn in_manual_mode_a_shift_press_changes_gear_and_in_automatic_it_does_not() {
+    use game::tick::{MANUAL_GEARBOX_KEY, TICK_SHIFT_DOWN, TICK_SHIFT_UP};
+    use game::TickInput;
+    let Some(mut g) = game() else { return };
+    drive(&mut g, &[]);
+    let press = |bit: usize| TickInput::pack(&[0.0; 10], &[bit]);
+    let idle = TickInput::pack(&[0.0; 10], &[]);
+    g.tick(&press(TICK_SHIFT_UP));
+    assert_eq!(g.car.drivetrain.engine.gear, 1, "automatic ignores the shift buttons");
+    g.profile.set_setting(MANUAL_GEARBOX_KEY, true.into(), 0.0);
+    g.tick(&idle);
+    let start = g.car.drivetrain.engine.gear;
+    g.tick(&press(TICK_SHIFT_UP));
+    assert_eq!(g.car.drivetrain.engine.gear, start + 1);
+    for _ in 0..60 {
+        g.tick(&idle);
+    }
+    g.tick(&press(TICK_SHIFT_DOWN));
+    assert_eq!(g.car.drivetrain.engine.gear, start);
+}

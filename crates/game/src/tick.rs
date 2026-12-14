@@ -9,6 +9,10 @@ use physics::vehicle::{arr, quat_from_basis};
 pub const ACTIONS: [&str; 10] =
     ["accelerate", "brake_reverse", "steer_left", "steer_right", "handbrake", "shift_up", "shift_down", "nitrous", "reset_to_road", "clutch"];
 
+pub const TICK_SHIFT_UP: usize = 5;
+pub const TICK_SHIFT_DOWN: usize = 6;
+pub const TICK_RESET: usize = 8;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TickInput(pub [f32; 11]);
 

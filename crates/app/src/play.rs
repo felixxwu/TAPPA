@@ -495,8 +495,9 @@ impl Player {
             p.game.wheel_driving = wheel;
         }
         let s = [throttle, brake, left, right, c.strength(HANDBRAKE).max(on(self.wheel.handbrake())), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS).max(on(t.nitrous)), 0.0, if wheel { self.wheel.clutch() } else { 0.0 }];
-        let reset = self.controls.take_tick_edges().just_pressed(RESET_TO_ROAD);
-        TickInput::pack(&s, if reset { &[8] } else { &[] })
+        let edges = self.controls.take_tick_edges();
+        let pressed: Vec<usize> = [(RESET_TO_ROAD, game::tick::TICK_RESET), (SHIFT_UP, game::tick::TICK_SHIFT_UP), (SHIFT_DOWN, game::tick::TICK_SHIFT_DOWN)].into_iter().filter(|(a, _)| edges.just_pressed(*a)).map(|(_, bit)| bit).collect();
+        TickInput::pack(&s, &pressed)
     }
 
     fn lift_loading_when_settled(&mut self) {
