@@ -210,14 +210,18 @@ fn tune_axis(spec: Option<&C>, owned: &Value, key: &str) -> f64 {
     owned["tuning"].get(key).and_then(Value::as_f64).unwrap_or_else(|| car_default_axis(spec, key)).clamp(-1.0, 1.0)
 }
 
-pub const TUNE_KEYS: [&str; 3] = ["grip_balance", "brake_bias", "aero_balance"];
+pub fn gearbox_upgraded(owned: &Value) -> bool {
+    level_on(owned, "gearbox").is_some_and(|l| l > 1)
+}
 
-pub fn tuning_of(cat: &Catalogue, owned: &Value) -> [f32; 3] {
+pub const TUNE_KEYS: [&str; 4] = ["grip_balance", "brake_bias", "aero_balance", "torque_split"];
+
+pub fn tuning_of(cat: &Catalogue, owned: &Value) -> [f32; 4] {
     let spec = owned["model_id"].as_str().and_then(|id| car_spec(cat, id));
     TUNE_KEYS.map(|k| tune_axis(spec, owned, k) as f32)
 }
 
-pub fn tuning_default_of(cat: &Catalogue, owned: &Value) -> [f32; 3] {
+pub fn tuning_default_of(cat: &Catalogue, owned: &Value) -> [f32; 4] {
     let spec = owned["model_id"].as_str().and_then(|id| car_spec(cat, id));
     TUNE_KEYS.map(|k| car_default_axis(spec, k).clamp(-1.0, 1.0) as f32)
 }
@@ -295,7 +299,11 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     put(&mut cfg, "brake_bias_front", x);
     let drive_mode = mode.unwrap_or(stock_mode);
     let _ = cfg.set("drive_mode", C::Int(drive_mode));
-    if level_on(owned, "gearbox").is_some_and(|l| l > 1) {
+    if drive_mode == 1 && gearbox_upgraded(owned) {
+        let split = (cfg.f64("diff_center_split_front") + tune_axis(Some(spec), owned, "torque_split")).clamp(0.0, 1.0);
+        put(&mut cfg, "diff_center_split_front", split);
+    }
+    if gearbox_upgraded(owned) {
         let (axle, centre) = match drive_mode {
             1 => ("diff_lock_awd", "diff_lock_awd_centre"),
             2 => ("diff_lock_fwd", ""),

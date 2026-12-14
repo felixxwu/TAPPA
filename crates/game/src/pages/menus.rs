@@ -86,8 +86,9 @@ pub struct Menus {
     pub teleport: Option<super::teleport::MapView>,
     pub settings: Settings,
     pub model: SettingsModel,
-    pub tune: [f32; 3],
-    pub tune_default: [f32; 3],
+    pub tune: [f32; 4],
+    pub tune_default: [f32; 4],
+    pub tune_split: tune::Split,
     pub glide: Option<Glide>,
     pub account: Driver,
     pub remap: Remap,
@@ -112,7 +113,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 3], tune_default: [0.0; 3], glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
+        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
         m.refresh_binds();
         m
     }
@@ -171,7 +172,7 @@ impl Menus {
         let page = match self.view {
             View::Pause => pause::build(&mut self.tree, &self.pause_model, &self.pause.return_card),
             View::Settings => settings::build(&mut self.tree, self.settings.page, &self.model),
-            View::Tune => tune::build(&mut self.tree, self.tune),
+            View::Tune => tune::build(&mut self.tree, self.tune, self.tune_split),
             View::Wreck => wreck::build(&mut self.tree),
             View::Run => match &self.run_page {
                 Some(p) => super::run::build(&mut self.tree, p),

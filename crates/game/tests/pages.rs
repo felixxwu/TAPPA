@@ -424,8 +424,8 @@ mod menus {
         use game::pages::menus::Effect;
         let Some(font) = font() else { return };
         let mut m = Menus::default();
-        m.tune_default = [0.05, 0.0, -0.1];
-        m.tune = [0.5, 0.5, 0.5];
+        m.tune_default = [0.05, 0.0, -0.1, 0.0];
+        m.tune = [0.5, 0.5, 0.5, 0.2];
         m.open();
         laid_out(&mut m, &font);
         focus(&mut m, "Tune car");
@@ -433,8 +433,37 @@ mod menus {
         laid_out(&mut m, &font);
         focus(&mut m, "reset");
         let fx = m.press(Nav::Accept);
-        assert_eq!(m.tune, [0.05, 0.0, -0.1]);
-        assert_eq!(fx, vec![Effect::Tune("grip_balance".into(), 0.05), Effect::Tune("brake_bias".into(), 0.0), Effect::Tune("aero_balance".into(), -0.1)]);
+        assert_eq!(m.tune, [0.05, 0.0, -0.1, 0.0]);
+        assert_eq!(fx, vec![Effect::Tune("grip_balance".into(), 0.05), Effect::Tune("brake_bias".into(), 0.0), Effect::Tune("aero_balance".into(), -0.1), Effect::Tune("torque_split".into(), 0.0)]);
+    }
+
+    #[test]
+    fn an_all_wheel_drive_car_gets_a_torque_split_slider_that_steps_by_keyboard() {
+        use game::pages::menus::Effect;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.tune_split = game::pages::tune::Split::Open(0.5);
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Tune car");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "torque_split");
+        let fx = m.press(Nav::Right);
+        assert!(matches!(&fx[..], [Effect::Tune(k, v)] if k == "torque_split" && *v > 0.0));
+    }
+
+    #[test]
+    fn a_locked_torque_split_shows_a_hint_instead_of_a_slider() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.tune_split = game::pages::tune::Split::Locked;
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Tune car");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        assert!(m.page.as_ref().unwrap().node("torque_split").is_none());
     }
 
     #[test]
@@ -451,6 +480,7 @@ mod menus {
             assert!(m.page.as_ref().unwrap().node(key).is_some(), "{key} is on the tune page");
         }
         assert!(m.page.as_ref().unwrap().node("engine_detune").is_none());
+        assert!(m.page.as_ref().unwrap().node("torque_split").is_none(), "the split slider is for all-wheel drive only");
         for key in ["grip_balance", "brake_bias", "aero_balance"] {
             focus(&mut m, key);
             let fx = m.press(Nav::Right);
@@ -459,9 +489,9 @@ mod menus {
         }
         focus(&mut m, "reset");
         let fx = m.press(Nav::Accept);
-        assert_eq!(fx.len(), 3);
+        assert_eq!(fx.len(), 4);
         assert!(fx.iter().all(|e| matches!(e, Effect::Tune(_, v) if *v == 0.0)));
-        assert_eq!(m.tune, [0.0; 3]);
+        assert_eq!(m.tune, [0.0; 4]);
         m.press(Nav::Back);
         laid_out(&mut m, &font);
         assert!(m.page.as_ref().unwrap().node("Tune car").is_some(), "back returns to the pause menu");

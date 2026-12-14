@@ -8,18 +8,36 @@ use ui::{NodeId, Tree};
 
 pub const RESET: &str = "reset";
 
-pub const AXES: [(&str, &str, &str, &str); 3] = [
+pub const AXES: [(&str, &str, &str, &str); 4] = [
     ("grip_balance", "Handling", "Understeer", "Oversteer"),
     ("brake_bias", "Brake balance", "Rear", "Front"),
     ("aero_balance", "Aero grip", "Front", "Rear"),
+    ("torque_split", "Torque split", "Rear", "Front"),
 ];
+
+pub const SPLIT_AXIS: usize = 3;
+
+pub const RANGES: [(f32, f32); 4] = [(0.2, 0.01), (1.0, 0.05), (1.0, 0.05), (0.3, 0.01)];
 
 pub fn shown(v: f32) -> String {
     let p = (v * 100.0).round() as i32;
     if p == 0 { "Neutral".into() } else { format!("{p:+}%") }
 }
 
-pub fn build(tree: &mut Tree, values: [f32; 3]) -> Page {
+pub fn split_shown(base: f32, v: f32) -> String {
+    format!("{}% front", ((base + v).clamp(0.0, 1.0) * 100.0).round() as i32)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Split {
+    Hidden,
+    Locked,
+    Open(f32),
+}
+
+pub const SPLIT_LOCKED_HINT: &str = "Torque split: unlock it with the Gearbox upgrade.";
+
+pub fn build(tree: &mut Tree, values: [f32; 4], split: Split) -> Page {
     let root = tree.add(None, Kind::Control);
     tree.full_rect(root);
     let dim = tree.add(Some(root), Kind::ColorRect);
@@ -40,8 +58,20 @@ pub fn build(tree: &mut Tree, values: [f32; 3]) -> Page {
     let mut page = Page::new(root);
     let mut order: Vec<Vec<NodeId>> = vec![];
     tree.label(page_box, "Changes apply straight away to the car you are driving.", Role::Ink);
-    for ((key, name, lo, hi), v) in AXES.into_iter().zip(values) {
-        let (s, _) = slider_row(tree, page_box, name, v, -1.0, 1.0, 0.05, &shown(v), (lo, hi));
+    for (i, (((key, name, lo, hi), v), (reach, step))) in AXES.into_iter().zip(values).zip(RANGES).enumerate() {
+        let mut text = shown(v.clamp(-reach, reach));
+        if i == SPLIT_AXIS {
+            match split {
+                Split::Hidden => continue,
+                Split::Locked => {
+                    tree.label(page_box, SPLIT_LOCKED_HINT, Role::Dim);
+                    continue;
+                }
+                Split::Open(base) => text = split_shown(base, v.clamp(-reach, reach)),
+            }
+        }
+        let v = v.clamp(-reach, reach);
+        let (s, _) = slider_row(tree, page_box, name, v, -reach, reach, step, &text, (lo, hi));
         page.key(s, key);
         order.push(vec![s]);
     }
@@ -57,5 +87,5 @@ pub fn build(tree: &mut Tree, values: [f32; 3]) -> Page {
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {
-    build(tree, [0.0; 3]).root
+    build(tree, [0.0; 4], Split::Hidden).root
 }

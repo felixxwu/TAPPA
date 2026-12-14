@@ -26,8 +26,8 @@ Each car in `config/catalogue/cars.json` has a `tuning` object (`grip_balance`, 
 
 ## The axes
 
-`tuning = { grip_balance, brake_bias, aero_balance, engine_detune }`. The first three are
-handling sliders in `[-1, +1]` (clamped by `tune_axis`), default `0` = neutral.
+`tuning = { grip_balance, brake_bias, aero_balance, torque_split, engine_detune }`. The first four are
+sliders stored in `[-1, +1]` (clamped by `tune_axis`), default `0` = neutral. The Tune page limits how far each reaches (`tune::RANGES`): handling ±20% in 1% steps, brake and aero ±100% in 5% steps, torque split ±30% in 1% steps.
 `engine_detune` is a direct `[0, 1]` torque scale, default `1` (full power).
 
 | Axis | Range | Maps to |
@@ -35,6 +35,7 @@ handling sliders in `[-1, +1]` (clamped by `tune_axis`), default `0` = neutral.
 | `grip_balance` | −1 understeer ↔ +1 oversteer | `wheel_friction_slip_front × (1 + t·tuning_grip_authority)`, `_rear × (1 − t·tuning_grip_authority)` |
 | `brake_bias` | −1 rearward ↔ +1 forward | `brake_bias_front + t·tuning_brake_authority` |
 | `aero_balance` | −1 front ↔ +1 rear | `downforce_front × (1 − t·tuning_aero_authority)`, `downforce_rear × (1 + t·tuning_aero_authority)` |
+| `torque_split` | −0.3 rear ↔ +0.3 front (all-wheel drive only) | `diff_center_split_front + t` (clamped 0..1), only with the Gearbox upgrade (`fitting::gearbox_upgraded`); `tune::Split` decides the row: hidden on non-AWD cars, a "unlock it with the Gearbox upgrade" hint on AWD cars without it, otherwise the slider reading "n% front" |
 | `engine_detune` | 0–1 | `peak_torque × detune` |
 
 Grip and aero are symmetric scalings, so a slider can never zero or invert a value at

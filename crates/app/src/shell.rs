@@ -429,6 +429,13 @@ impl Shell {
         self.menus.pause_model = game.pause_model();
         self.menus.tune = game::fitting::tuning_of(&game.catalogue, &game.profile.owned);
         self.menus.tune_default = game::fitting::tuning_default_of(&game.catalogue, &game.profile.owned);
+        self.menus.tune_split = if game.car.drivetrain.drive_mode != engine_sim::DriveMode::Awd {
+            game::pages::tune::Split::Hidden
+        } else if game::fitting::gearbox_upgraded(&game.profile.owned) {
+            game::pages::tune::Split::Open(game.config.f64("diff_center_split_front") as f32)
+        } else {
+            game::pages::tune::Split::Locked
+        };
         self.menus.open();
         self.hold(game);
     }

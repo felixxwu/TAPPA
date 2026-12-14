@@ -254,8 +254,8 @@ fn a_car_without_saved_tuning_starts_from_its_own_default_and_a_saved_value_wins
     drive(&mut plain, &[]);
     fitting::set_tuning(&mut plain, "grip_balance", 0.0);
     drive(&mut g, &[]);
-    assert_eq!(fitting::tuning_default_of(&g.catalogue, &g.profile.owned), [0.25, 0.0, 0.0]);
-    assert_eq!(fitting::tuning_of(&g.catalogue, &g.profile.owned), [0.25, 0.0, 0.0]);
+    assert_eq!(fitting::tuning_default_of(&g.catalogue, &g.profile.owned), [0.25, 0.0, 0.0, 0.0]);
+    assert_eq!(fitting::tuning_of(&g.catalogue, &g.profile.owned), [0.25, 0.0, 0.0, 0.0]);
     let front = |gm: &Game| gm.car.drivetrain.cfg.wheel_friction_slip_front;
     assert!(front(&g) > front(&plain), "a default towards oversteer gives the front more grip than neutral");
     fitting::set_tuning(&mut g, "grip_balance", 0.0);
@@ -304,5 +304,30 @@ fn stock_cars_have_open_diffs_and_the_gearbox_upgrade_locks_them_by_drivetrain()
         fitting::apply(&mut g);
         assert_eq!(g.car.drivetrain.cfg.diff_lock_axle, base.f64(axle), "mode {mode}");
         assert_eq!(g.car.drivetrain.cfg.diff_lock_center, centre.map_or(0.0, |k| base.f64(k)), "mode {mode}");
+    }
+}
+
+#[test]
+fn the_torque_split_tuning_moves_an_all_wheel_drive_cars_centre_split_and_leaves_other_cars_alone() {
+    for (mode, moves) in [(1, true), (0, false)] {
+        let Some(mut g) = game() else { return };
+        drive(&mut g, &[]);
+        let mut spec = g.catalogue.cars[0].to_json();
+        spec["drive_mode"] = json!(mode);
+        g.catalogue.cars[0] = config::Value::from_json(&spec);
+        fitting::apply(&mut g);
+        let before = g.car.drivetrain.cfg.diff_center_split_front;
+        fitting::set_tuning(&mut g, "torque_split", 0.2);
+        assert_eq!(g.car.drivetrain.cfg.diff_center_split_front, before, "locked without the gearbox upgrade");
+        g.profile.owned = fitting::with_part(&g.profile.owned, "gearbox", 2);
+        fitting::set_tuning(&mut g, "torque_split", 0.0);
+        let before = g.car.drivetrain.cfg.diff_center_split_front;
+        fitting::set_tuning(&mut g, "torque_split", 0.2);
+        let after = g.car.drivetrain.cfg.diff_center_split_front;
+        if moves {
+            assert!((after - (before + 0.2)).abs() < 1e-9, "split {before} -> {after}");
+        } else {
+            assert_eq!(after, before);
+        }
     }
 }
