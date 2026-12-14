@@ -6,6 +6,7 @@ pub mod garage;
 pub mod ghost;
 pub mod levels;
 pub mod lobby;
+pub mod perf;
 pub mod remote;
 pub mod rng;
 pub mod stage;

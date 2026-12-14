@@ -83,4 +83,34 @@ impl Game {
         let parts: Vec<(String, i64)> = self.fitted_parts(car).into_iter().map(|p| (p, 1)).collect();
         fitting::record(car, &parts)
     }
+
+    pub fn perf_of(&self, owned: &Value) -> Option<i64> {
+        let f = fitting::field(&self.catalogue, &self.authored, &self.config, owned)?;
+        let car = super::game::sim_fielded(&self.config, &f.cfg);
+        Some(super::perf::score(&car, self.config.f64("perf_ref_time_s")))
+    }
+
+    pub fn perf_of_car(&self, car: &str) -> Option<i64> {
+        self.perf_of(&self.run_record(car))
+    }
+
+    pub fn perf_of_opponent(&self, id: &str, stage: usize) -> Option<i64> {
+        let params = super::Params::from_config(&self.config);
+        let mut car = super::game::stock_car(&self.catalogue, &self.authored, &self.config, id, "")?;
+        car.ease(params.effort(stage) * super::game::ghost_effort(&self.catalogue, id));
+        Some(super::perf::score(&car, self.config.f64("perf_ref_time_s")))
+    }
+
+    pub fn perf_range_text(&self, id: &str) -> String {
+        let last = super::Params::from_config(&self.config).stages.saturating_sub(1);
+        match (self.perf_of_opponent(id, 0), self.perf_of_opponent(id, last)) {
+            (Some(a), Some(b)) if a != b => format!("PI {a}-{b}"),
+            (Some(a), _) => format!("PI {a}"),
+            _ => String::new(),
+        }
+    }
+
+    pub fn perf_text(&self, car: &str) -> String {
+        self.perf_of_car(car).map_or(String::new(), |p| format!("PI {p}"))
+    }
 }

@@ -71,3 +71,6 @@ All `run_*` keys sit under "# Rally runs" in `config/game.toml` and are placehol
 
 ## Not yet (plan phases)
 AI-simulated targets (phase 7, needs its own plan).
+
+## Performance score (PI)
+`run/perf.rs`: a car's time over a fixed synthetic benchmark route (`perf::benchmark`, flat, full grip, straights and bends of mixed radius) through the ghost's speed model (`target::times`), scored `1000 × perf_ref_time_s / time`, held to 100-999 (`perf::score`). `Game::perf_of` (garage.rs) scores an owned record with its upgrades via `fitting::field` + `sim_fielded`; `perf_of_opponent(id, stage)` eases the stock car by `Params::effort(stage) × ghost_effort`, as the ghost is, so it rises by stage. Shown as "PI n" on the Cars and Garage cards, "(+n PI)" on Draft cards, a "Performance" top row in the draft confirm sheet (`compare.rs`), and on each rally card as the stage 1-last range with "Your best car: PI n" in the header. Not on the in-stage HUD. Tests: `perf.rs` unit tests.

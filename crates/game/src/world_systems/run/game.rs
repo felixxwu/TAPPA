@@ -656,13 +656,16 @@ impl Game {
                 let params = Params::from_config(&self.config);
                 page.title = "Pick a rally".into();
                 page.header = vec![format!("Beat all {} stages to win their car", params.stages)];
+                if let Some(best) = owned.iter().filter_map(|id| self.perf_of_car(id)).max() {
+                    page.header.push(format!("Your best car: PI {best}"));
+                }
                 page.entries = self
                     .opponents()
                     .iter()
                     .enumerate()
                     .map(|(n, id)| {
                         let mut e = Entry::new(&format!("opp:{id}"), &format!("Rally {}", n + 1)).car(id).desc(&format!("Opponent: {}", self.car_name(id)));
-                        e.subtitle = self.car_figures(id);
+                        e.subtitle = format!("{}, {}", self.car_figures(id), self.perf_range_text(id));
                         if self.opponent_open(id) {
                             let pay = stage_pay_text(&params, self.price_scale(id));
                             e.dim_extra = owned.contains(id);
@@ -684,7 +687,7 @@ impl Game {
             Screen::Cars => {
                 page.title = format!("vs {}: pick your car", self.car_name(&self.systems.run_opponent));
                 page.header = vec!["Your cars with the parts fitted".into()];
-                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.car_figures(id)).extra(&self.slots_text(id), false)).collect();
+                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&format!("{}, {}", self.car_figures(id), self.perf_text(id))).extra(&self.slots_text(id), false)).collect();
                 page.selected = owned.iter().position(|id| *id == self.systems.parts_car).unwrap_or(0);
                 page.actions = vec![Entry::new(FIT_PARTS, "Fit parts")];
                 page.back_key = Some("back".into());
@@ -693,7 +696,7 @@ impl Game {
                 page.title = "Garage".into();
                 page.header = vec![money(self.profile.money)];
                 page.header_roles = vec![Role::Money];
-                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.slots_text(id))).collect();
+                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&format!("{}, {}", self.slots_text(id), self.perf_text(id)))).collect();
                 let left = self.catalogue.cars.len().saturating_sub(owned.len());
                 if left > 0 {
                     page.entries.push(Entry::new("", &format!("{left} to win")).icon("trophy").desc("Race opponents to win cars").greyed());
@@ -791,7 +794,12 @@ impl Game {
                         } else {
                             let (label, _) = fitting::part_label(&self.catalogue, k);
                             let (at, owned) = (run.level(k), &self.profile.owned);
-                            let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&self.part_change(k, owned, &fitting::with_part(owned, k, at + 1)));
+                            let after = fitting::with_part(owned, k, at + 1);
+                            let delta = match (self.perf_of(owned), self.perf_of(&after)) {
+                                (Some(a), Some(b)) => format!(" ({:+} PI)", b - a),
+                                _ => String::new(),
+                            };
+                            let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&format!("{}{delta}", self.part_change(k, owned, &after)));
                             let top = fitting::max_level(&self.catalogue, k, run.params.level_max);
                             e.extra = format!("Level {at} -> {}", if at + 1 >= top { "Max".to_string() } else { (at + 1).to_string() });
                             e.role = Some(Role::Level);
