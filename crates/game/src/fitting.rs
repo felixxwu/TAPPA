@@ -300,7 +300,7 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     let drive_mode = mode.unwrap_or(stock_mode);
     let _ = cfg.set("drive_mode", C::Int(drive_mode));
     if drive_mode == 1 && gearbox_upgraded(owned) {
-        let split = (cfg.f64("diff_center_split_front") + tune_axis(Some(spec), owned, "torque_split")).clamp(0.0, 1.0);
+        let split = (cfg.f64("diff_split_front_upgraded") + tune_axis(Some(spec), owned, "torque_split")).clamp(0.0, 1.0);
         put(&mut cfg, "diff_center_split_front", split);
     }
     if gearbox_upgraded(owned) {
