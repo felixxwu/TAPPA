@@ -12,6 +12,7 @@ use glam::{DMat3, DVec3};
 struct Uniform {
     ray: [[f32; 4]; 4],
     fog: [f32; 4],
+    alpha: [f32; 4],
 }
 
 fn ray_matrix(view_proj: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
@@ -107,7 +108,7 @@ impl Sky {
                 module: &module,
                 entry_point: Some("fs"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview: None,
             cache: None,
@@ -115,8 +116,8 @@ impl Sky {
         Ok(Sky { pipeline, bind_group, uniform, _texture: texture })
     }
 
-    pub fn set_camera(&self, queue: &wgpu::Queue, camera: &Camera, fog: [f32; 4]) {
-        let u = Uniform { ray: ray_matrix(&camera.view_proj), fog };
+    pub fn set_camera(&self, queue: &wgpu::Queue, camera: &Camera, fog: [f32; 4], alpha: f32) {
+        let u = Uniform { ray: ray_matrix(&camera.view_proj), fog, alpha: [alpha, 0.0, 0.0, 0.0] };
         queue.write_buffer(&self.uniform, 0, cast_slice(&[u]));
     }
 

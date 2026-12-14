@@ -267,7 +267,7 @@ impl Game {
             sky_affect: num(named(look, "fog_sky_affect"), 0.0),
             light: num(named(look, "sun_energy_mult"), 1.0),
             sway: num(named(row, "foliage_wind"), self.config.f64("foliage_wind_strength")),
-            night_sky: row.is_some_and(|r| r.get("sky_panorama").is_some()),
+            night_sky: if row.is_some_and(|r| r.get("sky_panorama").is_some()) { 1.0 } else { 0.0 },
         }
     }
 

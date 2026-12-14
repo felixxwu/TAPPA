@@ -150,12 +150,18 @@ fn shop_labels_come_from_shop_entries_only() {
 }
 
 #[test]
-fn a_look_fades_between_weathers_and_thickens_the_fog_to_hide_a_sky_swap() {
+fn a_look_fades_between_weathers_and_crossfades_the_night_sky_in_instead_of_swapping_it() {
     let day = weather::Look { fog_end: 1000.0, light: 1.0, ..Default::default() };
-    let night = weather::Look { fog_end: 1000.0, light: 0.2, night_sky: true, ..Default::default() };
+    let night = weather::Look { fog_end: 1000.0, light: 0.2, night_sky: 1.0, ..Default::default() };
     assert_eq!(weather::blend(&day, &night, 0.0), day);
     assert_eq!(weather::blend(&day, &night, 1.0).night_sky, night.night_sky);
     let half = weather::blend(&day, &night, 0.5);
     assert!(half.light > night.light && half.light < day.light);
-    assert!(half.fog_end < 1000.0);
+    assert!(half.night_sky > 0.0 && half.night_sky < 1.0, "the sky is part way between day and night");
+    let mut last = 0.0;
+    for i in 0..=20 {
+        let sky = weather::blend(&day, &night, i as f32 / 20.0).night_sky;
+        assert!(sky >= last && sky - last < 0.2, "the night sky comes in smoothly: {last} -> {sky}");
+        last = sky;
+    }
 }

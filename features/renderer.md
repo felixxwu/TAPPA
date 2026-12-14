@@ -103,7 +103,7 @@ tufts last, and counts the rest in `dropped`.
 
 - `sky.rs` (`Sky`, `sky.wgsl`): an equirect panorama drawn first at the far depth; the view
   direction comes from `ray_matrix` (rotation and projection only, f64), so a camera far from
-  the origin does not jitter the sky. `set_sky`, `set_night_sky`, `set_sky_look`.
+  the origin does not jitter the sky. `set_sky`, `set_night_sky`, `set_sky_look(night_mix, fog)`. The pipeline alpha-blends: the day panorama is drawn opaque and the night panorama over it with `night_mix` (0..1, `Look::night_sky`) as its alpha, so day and night crossfade over the weather fade; the second sky draw only happens while the mix is between 0 and 1 (the P overlay "sky" entry counts 1 or 2 draws).
 - `post.rs` (`Post`, `Grade`, `ps1_post_process.wgsl`): the scene renders into `Post::view()`,
   then grade (desaturate, contrast, split-tone, vignette) and a 4×4 dither plus 5-bit quantise
   on the `virtual_resolution` grid. `Grade::default()` equals the authored config
