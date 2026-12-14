@@ -498,6 +498,7 @@ mod menus {
         m.wheel_axis("b", 0.8);
         assert!(advance(&mut m).is_empty());
         assert!(advance(&mut m).is_empty(), "no handbrake pulled: skipped");
+        assert!(advance(&mut m).is_empty(), "no clutch pressed: skipped");
         for (i, _) in WheelButton::ALL.iter().enumerate() {
             assert!(m.wheel_setup_active());
             let fx = m.wheel_press(&format!("btn{i}"));
