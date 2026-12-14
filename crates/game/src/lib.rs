@@ -46,6 +46,23 @@ use physics::car::Car;
 use physics::static_world::{Fences, Trees};
 use physics::world::GameWorld;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DebugOverlay {
+    Off,
+    Readouts,
+    ReadoutsAndTiles,
+}
+
+impl DebugOverlay {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Off => Self::Readouts,
+            Self::Readouts => Self::ReadoutsAndTiles,
+            Self::ReadoutsAndTiles => Self::Off,
+        }
+    }
+}
+
 pub struct Game {
     pub world: GameWorld,
     pub car: Car,
@@ -80,7 +97,7 @@ pub struct Game {
     pub tick_no: i64,
     pub paused: bool,
     pub menu_up: bool,
-    pub debug_overlay: bool,
+    pub debug_overlay: DebugOverlay,
     pub events: Vec<GameEvent>,
     pub replay: Option<replay::Recording>,
     pub pose_feed: bool,
@@ -93,6 +110,6 @@ pub struct Game {
 
 impl Game {
     pub fn new(world: GameWorld, car: Car) -> Game {
-        Game { world, car, wheel_driving: false, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, half_width: 0.0, look_stick: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), fitted: Config::defaults(), body_layout: None, authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, menu_up: false, debug_overlay: false, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
+        Game { world, car, wheel_driving: false, surface: None, trees: None, bushes: None, cover: Default::default(), fences: None, streamer: None, level: None, felled: Default::default(), spectators: None, chase: None, cameras: None, half_length: 0.0, half_width: 0.0, look_stick: 0.0, exhaust: Vec::new(), smoke_local: [0.0; 3], car_swaps: 0, lamps: Default::default(), config: Config::defaults(), fitted: Config::defaults(), body_layout: None, authored: Config::defaults(), catalogue: config::Catalogue::authored(), profile: Profile::default(), audio: audio::Audio::new(&Config::defaults(), 0, true, false), script: Vec::new(), script_step: 0, tick_no: 0, paused: false, menu_up: false, debug_overlay: DebugOverlay::Off, events: Vec::new(), replay: None, pose_feed: false, trace_state: Default::default(), systems: Default::default(), prev: None, stream_out: None, stream_done: Vec::new() }
     }
 }

@@ -89,8 +89,8 @@ mod wheel_button_tests {
 
     #[test]
     fn a_wheel_button_press_reaches_the_shift_action_like_a_pad_shoulder() {
-        let up = format!("{:?}", pad_button_of(WheelButton::ShiftUp));
-        let down = format!("{:?}", pad_button_of(WheelButton::ShiftDown));
+        let up = format!("{:?}", pad_button_of(WheelButton::ShiftUp).unwrap());
+        let down = format!("{:?}", pad_button_of(WheelButton::ShiftDown).unwrap());
         let mut c = game::input::actions::Input::new(&Remap::default());
         c.pad_button(&up, true);
         assert!(c.pressed(game::input::SHIFT_UP) && !c.pressed(game::input::SHIFT_DOWN));
@@ -492,7 +492,7 @@ impl Player {
         if let Some(p) = &mut self.play {
             p.game.wheel_driving = wheel;
         }
-        let s = [throttle, brake, left, right, c.strength(HANDBRAKE), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS).max(on(t.nitrous)), 0.0, 0.0];
+        let s = [throttle, brake, left, right, c.strength(HANDBRAKE).max(on(self.wheel.handbrake())), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS).max(on(t.nitrous)), 0.0, 0.0];
         let reset = self.controls.take_tick_edges().just_pressed(RESET_TO_ROAD);
         TickInput::pack(&s, if reset { &[8] } else { &[] })
     }
@@ -663,8 +663,9 @@ impl App for Player {
                     return;
                 }
             }
-            if let Some(button) = self.wheel.button_for(code).filter(|_| !self.opts.wheel_script) {
-                self.input(DeviceEvent::PadButton { pad: *pad, button: pad_button_of(button), pressed: *pressed });
+            self.wheel.feed(code, if *pressed { 1.0 } else { 0.0 });
+            if let Some(button) = self.wheel.button_for(code).and_then(pad_button_of).filter(|_| !self.opts.wheel_script) {
+                self.input(DeviceEvent::PadButton { pad: *pad, button, pressed: *pressed });
             }
             return;
         }
@@ -738,6 +739,9 @@ impl App for Player {
             if let Some(url) = platform::storage::take_launch_link() {
                 self.persist.open_link(&url);
             }
+        }
+        if ev == Lifecycle::FocusLost && self.ffb.take().is_some() {
+            self.log.line(format_args!("ffb released (window lost focus)"));
         }
         if let (Lifecycle::FocusLost | Lifecycle::FocusGained, Some(g)) = (ev, &mut self.gfx) {
             g.shell.set_away(ev == Lifecycle::FocusLost);
@@ -924,7 +928,7 @@ impl App for Player {
             let out = self.feel.step(game::input::wheel::FeelIn {
                 rack_nm: play.game.car.rack.torque,
                 full_nm: c.f64("ffb_full_torque_nm"),
-                gain: c.f64("ffb_gain") * game::input::wheel::grip_scale(c) * game::persist::saved_ffb_scale(&play.game) * if c.bool("ffb_invert") { -1.0 } else { 1.0 },
+                gain: c.f64("ffb_gain") * game::input::wheel::fitted_grip_scale(&play.game) * game::persist::saved_ffb_scale(&play.game) * if c.bool("ffb_invert") { -1.0 } else { 1.0 },
                 live,
                 dt_s: dt as f32,
                 speed_kmh,
@@ -1043,18 +1047,21 @@ impl App for Player {
     }
 }
 
-pub fn pad_button_of(b: game::input::wheel::WheelButton) -> PadButton {
+pub fn pad_button_of(b: game::input::wheel::WheelButton) -> Option<PadButton> {
     use game::input::wheel::WheelButton as W;
-    match b {
+    Some(match b {
         W::ShiftUp => PadButton::RightShoulder,
         W::ShiftDown => PadButton::LeftShoulder,
+        W::Nitrous => PadButton::West,
         W::Accept => PadButton::South,
         W::Back => PadButton::East,
         W::DPadUp => PadButton::DPadUp,
         W::DPadDown => PadButton::DPadDown,
         W::DPadLeft => PadButton::DPadLeft,
         W::DPadRight => PadButton::DPadRight,
-    }
+        W::Pause => PadButton::Start,
+        W::Handbrake => return None,
+    })
 }
 
 pub fn run(opts: PlayOptions) -> Result<(), String> {

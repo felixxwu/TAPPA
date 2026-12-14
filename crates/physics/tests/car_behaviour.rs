@@ -11,6 +11,7 @@ use physics::world::GameWorld;
 use physics::Shape;
 use serde_json::{json, Value};
 
+const TEST_GRIP_MULT: f64 = 0.9;
 const FWD_PEDAL: usize = 0;
 const BRAKE: usize = 1;
 const STEER_LEFT: usize = 2;
@@ -42,6 +43,7 @@ fn ground(gw: &mut GameWorld) {
 impl Sim {
     fn new(cfg: &CarConfig, tweak: impl FnOnce(&mut Value)) -> Option<Sim> {
         let mut setup = synthetic_setup(cfg, &template()?);
+        setup["config"]["global_grip_mult"] = json!(TEST_GRIP_MULT);
         tweak(&mut setup["config"]);
         let mut gw = GameWorld::new();
         ground(&mut gw);

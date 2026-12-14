@@ -69,10 +69,11 @@ level and, in a lobby, the room code and player count as boxes left of the pause
 
 ## H debug readouts
 
-**H** toggles `Game::debug_overlay`. With it on, `paint_debug` lists speed (km/h), gear, rpm,
+**H** cycles `Game::debug_overlay`; in either on stage, `paint_debug` lists speed (km/h), gear, rpm,
 `hud::boost_text` (`Boost NN%` or `Boost N/A`) and `hud::seed_text` (the world seed, to
-reproduce a run) top-left, then a **2×2** per-tyre grip grid (`grip_text`, `grip_color`: gold
-from `GRIP_WARN_FRAC`, red at the limit, `--` for a wheel off the ground), then each corner's
+reproduce a run) top-left, then a **2×2** set of per-tyre curves (`chrome::paint_tyre_curves`;
+label `grip_text` plus slip angle, `grip_color`: gold from `GRIP_WARN_FRAC`, red at the limit,
+`--` for a wheel off the ground), then each corner's
 toe and damper wear; `chrome::paint_yaw` adds the yaw readout. See
 [debug-tools.md](debug-tools.md).
 

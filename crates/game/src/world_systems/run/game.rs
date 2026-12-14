@@ -371,6 +371,7 @@ impl Game {
         self.systems.run_booted = true;
         self.run_strip_parts();
         self.run_go_main();
+        self.roam_resume_on_boot();
     }
 
     fn run_go_main(&mut self) {

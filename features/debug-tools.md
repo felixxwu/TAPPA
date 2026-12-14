@@ -2,16 +2,17 @@
 
 ## The H debug view
 
-**H** toggles `Game::debug_overlay` in every build (handled in `Shell::input` in
+**H** cycles `Game::debug_overlay` (off, readouts, readouts with ground tiles, off) in every build (handled in `Shell::input` in
 `crates/app/src/shell.rs`, no settings gate). In photo mode H instead hides the photo legend.
 While it is on:
 
 - a line graph of the last 240 frames of wheel force feedback output (-1..1, green, zero line in white) sits under the readouts (`Shell::paint_ffb`, fed by `Shell::feed_ffb` from `play.rs`; flat with no wheel);
 - the car body is hidden (`car.body_hidden` in `app::viewer`), so the collision hull shows;
-- force arrows, the see-through collision hull and ground tile borders are drawn
+- force arrows and the see-through collision hull are drawn, plus on the second press the
+  ground tile borders and fills
   (`crates/game/src/debug_draw.rs`, drawn over the scene ignoring depth by
   `crates/render/src/debug.rs`);
-- the dev readouts and the per-tyre grip grid are painted top-left (`Shell::paint_debug`),
+- the dev readouts and the per-tyre curves are painted top-left (`Shell::paint_debug`),
   with the yaw readout (`hud::chrome::paint_yaw`).
 
 ### Force arrows and shapes
@@ -38,20 +39,25 @@ see-through fill over them: white near 24 m tiles, orange mid and magenta far ch
 
 `paint_debug` lists speed, gear, rpm, boost (`hud::boost_text`: percent of full boost, or
 `Boost N/A` without forced induction, see [forced-induction.md](forced-induction.md)), the
-world seed (`seed_text`, from `track_seed`, so a stage can be reproduced), then the grip
-grid, then each wheel's toe change and damper wear from damage.
+world seed (`seed_text`, from `track_seed`, so a stage can be reproduced), then the tyre
+curves, then each wheel's toe change and damper wear from damage.
 
-### Per-tyre grip grid
+### Per-tyre curves
 
-Four cells laid out as the car's plan view, front axle on top, left wheel on the left
-(`hud::corner_index`, `GRIP_CORNERS`):
+Four plots laid out as the car's plan view, front axle on top, left wheel on the left
+(`hud::corner_index`, `GRIP_CORNERS`), drawn by `hud::chrome::paint_tyre_curves`. The
+force-feedback trace sits to their right.
 
-```
-FL 62%   FR 118%
-RL 41%   RR  38%
-```
+Each plot is that tyre's live curve (`engine_sim::tire::grip_curve`): combined slip across,
+force up. Its height is μN (all four share one full scale,
+`TYRE_PLOT_FULL_SCALE_N_PER_KG` × car mass), so load transfer and surface raise and lower it;
+its peak moves sideways with surface and with load per width (`peak_slip_scale`). The marker,
+upright and level lines show the slip the tyre is at and the force the curve gives there.
+The curve leaves out camber loss, low-speed boost, the traction ellipse and the force caps.
+The label reads grip used and slip angle, e.g. `FL 62% 4 deg`; `--` and an empty plot mean
+no contact. A sample render is `--ui-shot=hud_yaw`.
 
-Each cell is how far up its grip curve the tyre is: its combined slip over the slip it
+The percentage is how far up its grip curve the tyre is: its combined slip over the slip it
 peaks at (`engine_sim::tire::grip_fraction`, stored per contact as `slip_use`, read with
 `Drivetrain::wheel_grip_usage`). **100% is exactly on the limit**, and readings climb past
 100% while the tyre slides; they are not clamped. `grip_color` tints it neutral, **gold**

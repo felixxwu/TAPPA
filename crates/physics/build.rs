@@ -52,12 +52,12 @@ fn main() {
     b.cpp(true)
         .std("c++17")
         .include(jolt)
-        .flag("-fno-exceptions")
-        .flag("-fno-rtti")
-        .flag("-ffp-contract=off")
         .define("JPH_OBJECT_LAYER_BITS", "16")
         .warnings(false)
         .files(&files);
+    if !b.get_compiler().is_like_msvc() {
+        b.flag("-fno-exceptions").flag("-fno-rtti").flag("-ffp-contract=off");
+    }
     if std::env::var_os("CARGO_FEATURE_DETERMINISTIC").is_some() {
         b.define("JPH_CROSS_PLATFORM_DETERMINISTIC", None);
     }

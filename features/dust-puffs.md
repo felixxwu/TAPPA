@@ -61,7 +61,7 @@ colour: nothing where the road weight is under `ROAD_WEIGHT_MIN` (grass), the ta
 colour where the tarmac weight is over `TARMAC_WEIGHT_MAX`, otherwise the gravel colour.
 
 **Tarmac only smokes while a tyre slides.** A wheel is sliding when its grip usage (the
-drivetrain's `wheel_grip_usage`, the combined figure the HUD grip grid shows) is at least
+drivetrain's `wheel_grip_usage`, the combined figure the H overlay's tyre curves show) is at least
 `dust_puff_tarmac_min_grip`. Wheelspin, a lockup and a drift all smoke on dry tarmac;
 clean driving doesn't.
 

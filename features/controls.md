@@ -38,7 +38,7 @@ brake and steering (`Input::strength`). Steering input is a demand on the front 
 available cornering grip, not a wheel angle ([car-physics.md](car-physics.md)).
 
 Two keys are handled by the shell directly, not through the action table
-(`crates/app/src/shell.rs`): **H** toggles the debug overlay (`game.debug_overlay`) and
+(`crates/app/src/shell.rs`): **H** cycles the debug overlay (`game.debug_overlay`) and
 **P** cycles the perf overlay (`Perf::cycle`). **F9** saves a state snapshot
 (`crates/app/src/play.rs`, see [debug-tools.md](debug-tools.md)).
 

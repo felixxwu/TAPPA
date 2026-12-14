@@ -11,10 +11,11 @@ pub fn grip_fraction(slip: f64, slip_peak: f64) -> f64 {
 
 pub fn grip_curve(slip_peak: f64, slide_ratio: f64, fall_span: f64, s: f64) -> f64 {
     if s <= slip_peak {
-        return s / slip_peak;
+        let x = s / slip_peak;
+        return x * (1.5 - 0.5 * x * x);
     }
     let t = clampf((s - slip_peak) / (fall_span.max(1e-6) * slip_peak), 0.0, 1.0);
-    lerpf(1.0, slide_ratio, t)
+    lerpf(1.0, slide_ratio, t * t * (3.0 - 2.0 * t))
 }
 
 pub fn low_speed_grip_boost(boost_kmh: f64, boost_max: f64, speed_mps: f64, rev: f64, rev_start: f64) -> f64 {
@@ -66,9 +67,17 @@ mod tests {
 
     #[test]
     fn curve_rises_to_peak_then_falls_to_the_plateau() {
-        assert_eq!(grip_curve(0.1, 0.8, 3.0, 0.05), 0.5);
+        assert!(grip_curve(0.1, 0.8, 3.0, 0.05) > 0.5, "the rise is rounded, above the straight line");
         assert_eq!(grip_curve(0.1, 0.8, 3.0, 0.1), 1.0);
         assert_eq!(grip_curve(0.1, 0.8, 3.0, 10.0), 0.8);
+    }
+
+    #[test]
+    fn the_curve_is_round_at_the_peak_with_no_corner() {
+        let g = |s| grip_curve(0.1, 0.7, 1.5, s);
+        let step = 1e-4;
+        assert!((g(0.1) - g(0.1 - step)) / step < 0.1);
+        assert!((g(0.1) - g(0.1 + step)) / step < 0.1);
     }
 
     #[test]

@@ -207,3 +207,14 @@ fn an_engine_swap_rebuilds_the_body_with_the_new_weight_split() {
     assert!(g.fitted.f64("weight_front") > 0.5);
     assert_eq!(g.body_layout.as_ref().map(|l| l.1), Some(g.fitted.f64("weight_front")));
 }
+
+#[test]
+fn the_wheel_force_scale_follows_the_car_as_fitted_not_the_one_the_level_loaded() {
+    let Some(mut g) = game() else { return };
+    let scale = game::input::wheel::fitted_grip_scale;
+    g.fitted = g.config.clone();
+    let heavy = g.fitted.f64("mass") * 2.0;
+    let before = scale(&g);
+    g.fitted.set_num("mass", heavy).unwrap();
+    assert!(scale(&g) < before, "a car with more front grip gets a smaller multiplier: {} vs {before}", scale(&g));
+}

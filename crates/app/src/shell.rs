@@ -5,7 +5,8 @@ use game::hud::banner::Banner;
 use game::hud::chrome;
 use game::hud::dial;
 use game::hud::live::LiveHud;
-use game::hud::hud::{boost_text, corner_index, gear_text, grip_color, grip_text, seed_text, Damage as HudDamage, Hud, GRIP_CORNERS};
+use game::DebugOverlay;
+use game::hud::hud::{boost_text, corner_index, gear_text, seed_text, Damage as HudDamage, Hud};
 use game::input::remap::SETTING_KEY as BINDINGS_KEY;
 use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::menus::{caret_visible, Effect, Menus};
@@ -54,6 +55,8 @@ pub async fn load_font(assets: &str) -> Result<FontMetrics, String> {
     }
     Ok(font)
 }
+
+const TYRE_PLOT_FULL_SCALE_N_PER_KG: f64 = 7.5;
 
 pub struct Shell {
     pub ffb_retry: bool,
@@ -519,7 +522,7 @@ impl Shell {
         }
         let fx = match ev {
             DeviceEvent::Key { code, pressed: true } if code == "KeyH" => {
-                game.debug_overlay = !game.debug_overlay;
+                game.debug_overlay = game.debug_overlay.next();
                 vec![]
             }
             DeviceEvent::Key { code, pressed: true } if code == "KeyP" => {
@@ -1186,28 +1189,33 @@ impl Shell {
             self.list.shadowed_text(&self.font, line, 8.0, y, 1, ui::theme::INK);
             y += step;
         }
-        let mut grip = [-1.0f32; 4];
+        let mut tyres = [None; 4];
         let t = &game.car.vehicle.transform;
         for &i in d.live_contacts() {
             let local_x = (d.contacts[i].cp - t.origin).dot(t.basis.column(0));
-            grip[corner_index(d.specs[i].use_as_traction, local_x)] = d.wheel_grip_usage(i) as f32;
+            let c = &d.contacts[i];
+            tyres[corner_index(d.specs[i].use_as_traction, local_x)] = Some(chrome::TyreCurve {
+                slip_peak: c.slip_peak,
+                slide_ratio: c.slide_ratio,
+                fall_span: c.fall_span,
+                grip_n: c.mu * c.n_force,
+                slip: d.wheel_grip_usage(i) * c.slip_peak,
+                slip_angle_rad: c.slip_angle,
+            });
         }
-        for (i, &fraction) in grip.iter().enumerate() {
-            let at = [8.0 + (i % 2) as f32 * 100.0, y + (i / 2) as f32 * step];
-            self.list.shadowed_text(&self.font, &grip_text(GRIP_CORNERS[i], fraction), at[0], at[1], 1, grip_color(fraction));
-        }
+        self.paint_ffb(8.0 + (chrome::TYRE_PLOT[0] + 8.0) * 2.0, y);
+        chrome::paint_tyre_curves([8.0, y], game.car.vehicle.mass as f64 * TYRE_PLOT_FULL_SCALE_N_PER_KG, &tyres, &self.font, &mut self.list);
         let dm = &game.car.damage;
-        y += step * 2.0;
+        y += (step + chrome::TYRE_PLOT[1] + 8.0) * 2.0;
         for (i, corner) in ["FL", "FR", "RL", "RR"].iter().enumerate() {
             let line = format!("{corner} wheel {:+.1} deg, damper -{:.1}%", dm.wheel_toe[i].to_degrees(), dm.damper_wear[i] * 100.0);
             self.list.shadowed_text(&self.font, &line, 8.0, y, 1, ui::theme::INK);
             y += step;
         }
-        self.paint_ffb(y + step);
     }
 
-    fn paint_ffb(&mut self, y: f32) {
-        let (x, half) = (8.0, Perf::BAR_MAX_PX / 2.0);
+    fn paint_ffb(&mut self, x: f32, y: f32) {
+        let half = Perf::BAR_MAX_PX / 2.0;
         self.list.solid(Rect::new(x, y, Perf::BARS as f32, Perf::BAR_MAX_PX), [0.0, 0.0, 0.0, 0.35]);
         self.list.solid(Rect::new(x, y + half, Perf::BARS as f32, 1.0), [1.0, 1.0, 1.0, 0.3]);
         let at = |v: f32| (y + half - v.clamp(-1.0, 1.0) * half).round();
@@ -1272,7 +1280,7 @@ impl Shell {
         if !covered {
             self.hud.dial.paint([r[0], r[1]], &self.font, seconds, &mut self.list);
         }
-        if game.debug_overlay {
+        if game.debug_overlay != DebugOverlay::Off {
             self.paint_debug(game);
             chrome::paint_yaw(screen, lift, &game.car.yaw, &self.font, &mut self.list);
         }

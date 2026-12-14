@@ -1180,6 +1180,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `roaming`: Whether free roam is on (driving, or one of its pages up).
 - `pause_model`: The pause menu's own rows: free roam's, a run's Quit run, or none.
 - `roam_tick`: Every tick of free roam: the car takes no damage (whatever a hit took is given back before it can wreck the car) and the nitrous tank stays full.
+- `roam_save` / `roam_restore`: Free roam's car, parts and spot live in the `roam_saved` setting, apart from `level_car`, which is not written while roaming so the menus keep their own car. `active` means the game was closed mid free roam, and `run_menu_boot` goes straight back in. Saved on change of parts, every few seconds, on flush and on leaving.
 - `roam_fresh_car`: The car bare, mended.
 - `roam_start`: From the main menu: the car the player last drove, bare, where the menu had it parked.
 - `roam_leave`: Back to the main menu in the car free roam began with.

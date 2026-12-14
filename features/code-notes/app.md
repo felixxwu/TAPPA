@@ -196,7 +196,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `paint_caret`: A blinking caret at the end of the text field being edited.
 - `sync_signs`: Hands the renderer the sign text of every shop and of the shown rally's start lines as real text on the signs, whenever that set changes.
 - `sync_signs`: The start clock beside the car counts down with the on-screen countdown.
-- `paint_debug`: The debug view's numbers, top left: car readouts, then each tyre's share of its grip in the car's plan view.
+- `paint_debug`: The debug view's numbers, top left: car readouts, then each tyre's curve and where it is on it, in the car's plan view.
 - `paint_menu_corner`: The money, level and fullscreen boxes in the top-right corner, drawn over an open menu's darkening.
 - `overlay`: For stills: prepares and draws the UI straight onto the renderer's last frame.
 - `event_from_device`: The binding a raw key, pad button or pushed stick or trigger stands for, in the saved Godot numbering.

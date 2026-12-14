@@ -13,6 +13,7 @@ pub const TELEPORT: &str = "Teleport";
 pub const LEAVE: &str = "Leave free roam";
 const CLEAR: &str = "clear";
 const ENGINE: &str = "engine:";
+pub const ROAM_KEY: &str = "roam_saved";
 
 pub fn teleport_key(at: [f32; 2]) -> String {
     format!("tp:{}:{}", at[0], at[1])
@@ -69,11 +70,49 @@ impl Game {
             fitting::switch_to(self, &id);
         }
         self.roam_fresh_car();
+        self.roam_restore();
         self.run_goto(Screen::Roam);
     }
 
+    pub fn roam_save(&mut self) {
+        if !self.roaming() {
+            return;
+        }
+        let t = &self.car.vehicle.transform;
+        let (o, z) = (t.origin, t.basis.column(2));
+        let level = self.config.get("level_path").and_then(config::Value::as_str).unwrap_or("").to_string();
+        let saved = json!({"active": true, "level": level, "owned": self.profile.owned, "x": o.x, "z": o.z, "yaw": z.x.atan2(z.z)});
+        if self.profile.get_setting(ROAM_KEY) != Some(&saved) {
+            self.profile.set_setting(ROAM_KEY, saved, 0.0);
+        }
+    }
+
+    fn roam_restore(&mut self) {
+        let Some(saved) = self.profile.get_setting(ROAM_KEY).cloned() else { return };
+        let owned = saved["owned"].clone();
+        let Some(car) = owned["model_id"].as_str().filter(|m| self.catalogue_ids().iter().any(|c| c == m)).map(String::from) else { return };
+        fitting::switch_to(self, &car);
+        self.profile.owned = owned;
+        fitting::apply(self);
+        let level = self.config.get("level_path").and_then(config::Value::as_str).unwrap_or("");
+        if let (true, Some(x), Some(z), Some(yaw)) = (saved["level"] == level, saved["x"].as_f64(), saved["z"].as_f64(), saved["yaw"].as_f64()) {
+            self.place_car_at(x, z, yaw as f32);
+        }
+    }
+
+    pub(super) fn roam_resume_on_boot(&mut self) {
+        if !self.replaying() && self.profile.get_setting(ROAM_KEY).is_some_and(|s| s["active"] == true) {
+            self.roam_start();
+        }
+    }
+
     pub(super) fn roam_leave(&mut self) {
+        self.roam_save();
         let Some(id) = self.systems.roam.take() else { return };
+        if let Some(mut saved) = self.profile.get_setting(ROAM_KEY).cloned() {
+            saved["active"] = json!(false);
+            self.profile.set_setting(ROAM_KEY, saved, 0.0);
+        }
         if !id.is_empty() {
             fitting::switch_to(self, &id);
         }

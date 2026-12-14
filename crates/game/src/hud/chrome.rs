@@ -183,3 +183,53 @@ pub fn paint_yaw(screen: [f32; 2], lift: f32, y: &physics::car::YawReadout, font
     }
     out.solid(Rect::new(mid, top + YAW_PAD + line, 2.0, line * YAW_ROWS.len() as f32), theme::INK_DIM);
 }
+
+#[derive(Clone, Copy, Debug)]
+pub struct TyreCurve {
+    pub slip_peak: f64,
+    pub slide_ratio: f64,
+    pub fall_span: f64,
+    pub grip_n: f64,
+    pub slip: f64,
+    pub slip_angle_rad: f64,
+}
+
+pub const TYRE_PLOT: [f32; 2] = [170.0, 72.0];
+const TYRE_GAP: f32 = 8.0;
+const TYRE_SLIP_MAX: f64 = 0.6;
+
+pub fn paint_tyre_curves(at: [f32; 2], full_scale_n: f64, tyres: &[Option<TyreCurve>; 4], font: &FontMetrics, out: &mut DrawList) {
+    let line = font.height(theme::BODY) + theme::LINE_SPACING;
+    let [w, h] = TYRE_PLOT;
+    for (i, tyre) in tyres.iter().enumerate() {
+        let x = at[0] + (i % 2) as f32 * (w + TYRE_GAP);
+        let y = at[1] + (i / 2) as f32 * (line + h + TYRE_GAP);
+        let used = tyre.map_or(-1.0, |t| engine_sim::tire::grip_fraction(t.slip, t.slip_peak) as f32);
+        let mut label = crate::hud::hud::grip_text(crate::hud::hud::GRIP_CORNERS[i], used);
+        if let Some(t) = tyre {
+            label.push_str(&format!(" {:.0} deg", t.slip_angle_rad.to_degrees().abs()));
+        }
+        let colour = crate::hud::hud::grip_color(used);
+        out.shadowed_text(font, &label, x, y, theme::BODY, colour);
+        let top = (y + line).round();
+        out.solid(Rect::new(x, top, w, h), theme::PANEL_DIM);
+        let Some(t) = tyre else { continue };
+        let height = |s: f64| {
+            let n = t.grip_n * engine_sim::tire::grip_curve(t.slip_peak, t.slide_ratio, t.fall_span, s);
+            (n / full_scale_n.max(1.0)).clamp(0.0, 1.0) as f32 * (h - 2.0)
+        };
+        let column = |s: f64| (s / TYRE_SLIP_MAX).clamp(0.0, 1.0) as f32 * (w - 2.0);
+        let bottom = top + h;
+        let mut last = bottom;
+        for px in 0..w as usize {
+            let py = (bottom - height(px as f64 / w as f64 * TYRE_SLIP_MAX)).round();
+            out.solid(Rect::new(x + px as f32, py.min(last) - 1.0, 1.0, (py - last).abs().max(1.0)), theme::INK);
+            last = py;
+        }
+        let now_x = (x + column(t.slip)).round();
+        let now_y = (bottom - height(t.slip)).round();
+        out.solid(Rect::new(now_x, now_y, 2.0, bottom - now_y), colour);
+        out.solid(Rect::new(x, now_y, now_x - x, 1.0), colour);
+        out.solid(Rect::new(now_x - 2.0, now_y - 3.0, 6.0, 6.0), colour);
+    }
+}

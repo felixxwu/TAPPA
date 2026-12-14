@@ -180,7 +180,7 @@ impl Gamepads {
         let Some(g) = &mut self.0 else { return };
         while let Some(ev) = g.next_event() {
             let is_wheel = wheel_vendor.is_some() && g.gamepad(ev.id).vendor_id() == wheel_vendor;
-            if is_wheel && matches!(ev.event, gilrs::EventType::AxisChanged(..)) {
+            if is_wheel && matches!(ev.event, gilrs::EventType::AxisChanged(..) | gilrs::EventType::ButtonPressed(..) | gilrs::EventType::ButtonReleased(..)) {
                 continue;
             }
             if let (false, gilrs::EventType::AxisChanged(_, value, code)) = (self.1.has_wheel(), ev.event) {

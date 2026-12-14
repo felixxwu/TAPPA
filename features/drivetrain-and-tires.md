@@ -37,7 +37,7 @@ What each tyre is doing right now, read straight from the pooled `WheelContact`:
 | Accessor | Reads | Used for |
 |---|---|---|
 | `wheel_force_n` | magnitude of the long + lat force applied this tick, in N | tyre marks and dust (`crates/app/src/viewer.rs` → `render::emitters`; [tire-marks.md](tire-marks.md), [wheel-dust.md](wheel-dust.md)) |
-| `wheel_grip_usage` | `slip_use`, how far up the grip curve (1 = at the limit) | tarmac skids; the debug overlay's grip grid (`Shell::paint_debug`) |
+| `wheel_grip_usage` | `slip_use`, how far up the grip curve (1 = at the limit) | tarmac skids; the debug overlay's tyre curves (`Shell::paint_debug`) |
 | `wheel_long_grip_usage` | `grip_fraction(|slip_long_norm|, slip_peak)`, unsigned, not ellipse-weighted | has this tyre broken traction fore/aft (spinning or locked)? |
 | `drive_wheelspin_excess` | the **max** of `wheel_long_grip_usage - 1` over **driven** wheels, floored at 0 | the camera's wheelspin shake (`crates/game/src/tick.rs`, [camera.md](camera.md)). Max, so one inside wheel spinning is felt; driven only, so a locked undriven wheel under braking isn't read as wheelspin |
 
@@ -61,8 +61,9 @@ contact first: an airborne wheel reads 0 everywhere instead of its last loaded t
   lateral slip becomes `sin(slip angle)`, longitudinal the slip ratio. Grip therefore peaks at a fixed
   slip angle / ratio, not a fixed slip speed; the floor avoids dividing by ~0 at a standstill.
 - The combined slip `s` weights the longitudinal part by `traction_ellipse_ratio`.
-- `grip_curve(slip_peak, slide_ratio, fall_span, s)`: rises linearly to 1 at `slip_peak`, then rolls off
-  to `slide_ratio` over `fall_span` × the peak (`tire_fall_span` and the `grass_` / `gravel_` / `tarmac_`
+- `grip_curve(slip_peak, slide_ratio, fall_span, s)`: rises to 1 at `slip_peak` along a rounded curve
+  (`1.5x − 0.5x³`, so 1.5 times as steep at zero slip as a straight line and flat at the peak),
+  then eases (smoothstep) to `slide_ratio` over `fall_span` × the peak (`tire_fall_span` and the `grass_` / `gravel_` / `tarmac_`
   versions; 3 on dirt, 1.5 on tarmac, so tarmac falls off about twice as steeply). The tarmac numbers
   (`tarmac_slip_peak` 0.14 ≈ 8° of slip angle, `tarmac_slide_ratio` 0.72, `tarmac_fall_span` 1.5) follow
   real road tyres: peak near 8°, about a quarter of the grip gone within another 12°.
@@ -90,6 +91,13 @@ A car authors one **`tire_compound`** (the rubber's μ) and **`wheel_width_front
 `Catalogue::apply_car` (`crates/config/src/car.rs`) seeds both `wheel_friction_slip_*` from the
 compound; the Tyres upgrade scales both ([upgrade-catalogue.md](upgrade-catalogue.md)) and the
 `grip_balance` tuning trims them apart ([tuning.md](tuning.md)).
+
+The slip a tyre peaks at also grows with load: `tire::peak_slip_scale` is
+`(normal_force / width / tire_ref_pressure) ^ tire_stiffness_load_exponent`, clamped to
+`STIFFNESS_SCALE_MIN..MAX`. Peak force is unchanged, so only stiffness below the limit moves: a
+nose-heavy car understeers more, a tail-heavy one less, a 50:50 one hardly changes
+(`crates/physics/tests/skidpad.rs`; its ignored `print_the_skidpad_table_for_tuning` prints the
+balance per weight split, exponent and speed).
 
 μ is not load-independent: `tire::load_factor` is
 `(tire_ref_pressure / (normal_force / width)) ^ tire_load_sensitivity`, above 1 for a lightly loaded
@@ -206,7 +214,7 @@ the lean (and allowed past the sideways cap, which would otherwise zero it with 
 
 `wheel_friction_slip_front/rear`, `grass_grip`, `gravel_grip`, `tarmac_grip`, `*_slip_peak`,
 `*_slide_ratio`, `tire_norm_floor`, `traction_ellipse_ratio`, `tire_ref_pressure`,
-`tire_load_sensitivity`, `wheel_roll_influence`, `drive_mode`, `suspension_*`, `brake_torque`,
+`tire_load_sensitivity`, `tire_stiffness_load_exponent`, `wheel_roll_influence`, `drive_mode`, `suspension_*`, `brake_torque`,
 `brake_bias_front`, `brake_grip_mult`, `handbrake_torque`, `axle_inertia`, `abs_*`,
 `low_speed_grip_boost_*`, `global_grip_mult`, `gear_ratios`, `final_drive`, `drag_coefficient`,
 `rolling_resistance`.

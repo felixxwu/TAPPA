@@ -177,3 +177,22 @@ fn the_yaw_readout_draws_left_turns_right_of_the_middle_and_right_turns_left_of_
     assert!(left[0] > right[0] + right[2] - 1.0, "a left turn's bar starts where a right turn's ends: {left:?} vs {right:?}");
     assert!((bar(5000.0)[2] - bar(1000.0)[2]).abs() < 1.0, "past full scale the bar stops growing");
 }
+
+#[test]
+fn a_tyre_curve_marks_where_the_tyre_is_along_its_slip_axis() {
+    let font = ui::text::test_font(8.0);
+    let marker_x = |slip: f64| {
+        let mut out = DrawList::default();
+        let t = game::hud::chrome::TyreCurve { slip_peak: 0.14, slide_ratio: 0.72, fall_span: 1.5, grip_n: 4000.0, slip, slip_angle_rad: 0.0 };
+        game::hud::chrome::paint_tyre_curves([0.0, 0.0], 8000.0, &[Some(t), None, None, None], &font, &mut out);
+        out.quads.iter().find(|q| q.rect[2] == 6.0 && q.rect[3] == 6.0).expect("a marker").rect[0]
+    };
+    assert!(marker_x(0.3) > marker_x(0.1));
+    assert!(marker_x(50.0) <= game::hud::chrome::TYRE_PLOT[0], "a spinning tyre's marker stays on its plot");
+}
+
+#[test]
+fn h_steps_through_readouts_then_tiles_then_off() {
+    use game::DebugOverlay::{Off, Readouts, ReadoutsAndTiles};
+    assert_eq!([Off.next(), Readouts.next(), ReadoutsAndTiles.next()], [Readouts, ReadoutsAndTiles, Off]);
+}

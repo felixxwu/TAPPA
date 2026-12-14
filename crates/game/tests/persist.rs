@@ -221,3 +221,47 @@ fn saved_volumes_and_camera_come_back_after_a_restart() {
     assert_eq!(game::persist::saved_volumes(&g), (0.2, 0.7));
     assert_eq!(g.cameras.as_ref().unwrap().mode(), Mode::Bonnet);
 }
+
+#[test]
+fn free_roam_comes_back_after_a_restart_with_its_car_parts_and_spot() {
+    use game::world_systems::run::game::roam::{teleport_key, CHANGE_CAR, LEAVE, TELEPORT, UPGRADES};
+    let (Some(mut a), Some(mut b), Some(mut c)) = (game(), game(), game()) else { return };
+    let cars: Vec<String> = a.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
+    let store = Rc::new(MemStore::default());
+    let mut p = persist(&store);
+    p.start(&mut a, "");
+    a.run_menu_boot();
+    let before = game::fitting::car_id(&a);
+    let other = cars.iter().find(|id| **id != before).unwrap().clone();
+    for k in ["roam", CHANGE_CAR] {
+        a.run_key(k);
+    }
+    a.run_key(&format!("car:{other}"));
+    a.run_key(UPGRADES);
+    a.run_key("part:turbo:+");
+    a.run_key("back");
+    a.run_key(TELEPORT);
+    a.run_key(&teleport_key([30.0, -40.0]));
+    p.flush(&mut a, 10.0);
+
+    let check = |g: &game::Game| {
+        assert!(g.roaming());
+        assert_eq!(game::fitting::car_id(g), other);
+        assert_eq!(game::fitting::level_on(&g.profile.owned, "turbo"), Some(1));
+        let o = g.car.vehicle.transform.origin;
+        assert!((o.x - 30.0).abs() < 0.5 && (o.z + 40.0).abs() < 0.5, "{o:?}");
+    };
+    let mut q = persist(&store);
+    q.start(&mut b, "");
+    assert_eq!(game::fitting::car_id(&b), before, "the menus keep the car from before free roam");
+    b.run_menu_boot();
+    check(&b);
+
+    b.run_key(LEAVE);
+    q.flush(&mut b, 20.0);
+    persist(&store).start(&mut c, "");
+    c.run_menu_boot();
+    assert!(!c.roaming(), "left free roam, so the game starts at the menu");
+    c.run_key("roam");
+    check(&c);
+}

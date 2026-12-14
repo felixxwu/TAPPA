@@ -1361,13 +1361,13 @@ impl World {
         }
         let cockpit = game.in_cockpit() && self.eye.is_none() && self.cam.is_none();
         if let Some(car) = self.renderer.car_mut() {
-            car.body_hidden = game.debug_overlay || cockpit;
+            car.body_hidden = game.debug_overlay != game::DebugOverlay::Off || cockpit;
             car.wheels_hidden = cockpit;
         }
-        let shapes = game.debug_overlay.then(|| {
+        let shapes = (game.debug_overlay != game::DebugOverlay::Off).then(|| {
             let mut lines = game::debug_draw::arrows(&game.car);
             let mut triangles = Vec::new();
-            if let Some(streamer) = &game.streamer {
+            if let (game::DebugOverlay::ReadoutsAndTiles, Some(streamer)) = (game.debug_overlay, &game.streamer) {
                 triangles = game::debug_draw::tile_fills(&game.car, streamer);
                 lines.extend(game::debug_draw::tile_borders(&game.car, streamer));
             }

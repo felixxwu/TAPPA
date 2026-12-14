@@ -2,6 +2,7 @@
 
 use crate::cloud::{codec::Config, net::Transport, Cloud, Event};
 use crate::save::Store;
+use crate::world_systems::run::game::roam::ROAM_KEY;
 use crate::world_systems::run::game::{STATS_KEY, XP_KEY};
 use crate::world_systems::run::garage::GARAGE_KEY;
 use crate::Game;
@@ -43,7 +44,7 @@ fn give_starter_car(g: &mut Game) {
 
 fn car_value(g: &Game) -> Value {
     let id = driven_id(g);
-    if id.is_empty() {
+    if id.is_empty() || g.roaming() {
         return Value::Null;
     }
     if g.profile.owned["model_id"].as_str() == Some(id.as_str()) {
@@ -151,7 +152,9 @@ impl Persist {
         if game.profile.get_setting(RALLY).and_then(Value::as_str).unwrap_or("") != game.trace_state.rally {
             game.profile.set_setting(RALLY, json!(game.trace_state.rally), now);
         }
-        if now - self.pose_at >= POSE_EVERY_S {
+        let fitted_changed = game.roaming() && game.profile.get_setting(ROAM_KEY).is_none_or(|s| s["owned"] != game.profile.owned);
+        if fitted_changed || now - self.pose_at >= POSE_EVERY_S {
+            game.roam_save();
             self.record_pose(game, now);
         }
         game.profile.tick_save(&*self.store, now);
@@ -171,11 +174,12 @@ impl Persist {
     pub fn flush(&mut self, game: &mut Game, now: f64) {
         self.record(game, now);
         self.record_pose(game, now);
+        game.roam_save();
         game.profile.flush_and_sync(&*self.store);
     }
 
     pub fn new_game(&mut self, game: &mut Game) -> crate::cloud::net::Op<crate::cloud::Out> {
-        for k in RETIRED.into_iter().chain([MONEY, CARS, CAR, POSE, RALLY, STATS_KEY, XP_KEY, GARAGE_KEY]) {
+        for k in RETIRED.into_iter().chain([MONEY, CARS, CAR, POSE, RALLY, STATS_KEY, XP_KEY, GARAGE_KEY, ROAM_KEY]) {
             game.profile.erase_setting(k, 0.0);
         }
         game.profile.reset_new_game(&*self.store);
