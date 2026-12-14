@@ -35,7 +35,7 @@ sliders stored in `[-1, +1]` (clamped by `tune_axis`), default `0` = neutral. Th
 | `grip_balance` | −1 understeer ↔ +1 oversteer | `wheel_friction_slip_front × (1 + t·tuning_grip_authority)`, `_rear × (1 − t·tuning_grip_authority)` |
 | `brake_bias` | −1 rearward ↔ +1 forward | `brake_bias_front + t·tuning_brake_authority` |
 | `aero_balance` | −1 front ↔ +1 rear | `downforce_front × (1 − t·tuning_aero_authority)`, `downforce_rear × (1 + t·tuning_aero_authority)` |
-| `torque_split` | −0.3 rear ↔ +0.3 front (all-wheel drive only) | `diff_center_split_front + t` (clamped 0..1), only with the Gearbox upgrade (`fitting::gearbox_upgraded`); `tune::Split` decides the row: hidden on non-AWD cars, a "unlock it with the Gearbox upgrade" hint on AWD cars without it, otherwise the slider reading "n% front" |
+| `torque_split` | −0.3 rear ↔ +0.3 front (all-wheel drive only) | `diff_split_front_upgraded + t` (clamped 0..1; 0.4 = 60% rear, while stock AWD keeps `diff_center_split_front` 0.5), only with the Gearbox upgrade (`fitting::gearbox_upgraded`); `tune::Split` decides the row: hidden on non-AWD cars, a "unlock it with the Gearbox upgrade" hint on AWD cars without it, otherwise the slider reading "n% front" |
 | `engine_detune` | 0–1 | `peak_torque × detune` |
 
 Grip and aero are symmetric scalings, so a slider can never zero or invert a value at

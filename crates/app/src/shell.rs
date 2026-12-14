@@ -432,7 +432,7 @@ impl Shell {
         self.menus.tune_split = if game.car.drivetrain.drive_mode != engine_sim::drivetrain::DriveMode::Awd {
             game::pages::tune::Split::Hidden
         } else if game::fitting::gearbox_upgraded(&game.profile.owned) {
-            game::pages::tune::Split::Open(game.config.f64("diff_center_split_front") as f32)
+            game::pages::tune::Split::Open(game.config.f64("diff_split_front_upgraded") as f32)
         } else {
             game::pages::tune::Split::Locked
         };
