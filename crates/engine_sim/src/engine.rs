@@ -30,12 +30,16 @@ fn is_equal_approx(a: f64, b: f64) -> bool {
     (a - b).abs() < tol
 }
 
+pub const CLUTCH_OPEN_PEDAL: f64 = 0.95;
+pub const CLUTCH_HOLD_PEAK_TORQUES: f64 = 1.5;
+
 #[derive(Clone, Debug)]
 pub struct Engine {
     pub config: EngineConfig,
     pub omega: f64,
     pub gear: i32,
     pub auto: bool,
+    pub clutch_pedal: f64,
     pub shift_timer: f64,
     pub throttle: f64,
     pub torque_ramp: f64,
@@ -72,6 +76,7 @@ impl Engine {
             omega: 0.0,
             gear: 1,
             auto: config.auto_gearbox,
+            clutch_pedal: 0.0,
             shift_timer: 0.0,
             throttle: 0.0,
             torque_ramp: 1.0,
@@ -295,6 +300,7 @@ impl Engine {
         let input_omega = driveline_omega * gr;
         let engaged = self.gear != 0
             && !declutch
+            && self.clutch_pedal < CLUTCH_OPEN_PEDAL
             && self.shift_timer <= 0.0
             && input_omega.abs() < self.redline_omega() * 1.05
             && (throttle_in > 0.001 || driveline_omega.abs() * c.wheel_radius > c.clutch_engage_speed);
@@ -302,7 +308,9 @@ impl Engine {
         if engaged {
             let slip = self.omega - input_omega;
             let lock = slip / (h * (1.0 / c.engine_inertia + gr * gr / c.axle_inertia));
-            clutch_torque = lock.clamp(-c.clutch_max_torque, c.clutch_max_torque);
+            let pedal = self.clutch_pedal.clamp(0.0, 1.0);
+            let capacity = if pedal <= 0.0 { c.clutch_max_torque } else { (c.peak_torque * CLUTCH_HOLD_PEAK_TORQUES * (1.0 - pedal)).min(c.clutch_max_torque) };
+            clutch_torque = lock.clamp(-capacity, capacity);
             let sustainable = crank + (self.omega - self.idle_omega()) * c.engine_inertia / h;
             clutch_torque = clutch_torque.min(sustainable.max(0.0));
         }
@@ -741,6 +749,24 @@ mod tests {
         e.request_shift(-1);
         assert_eq!(e.gear, -1);
         assert!(e.ratio() < 0.0);
+    }
+
+    #[test]
+    fn a_pressed_clutch_pedal_cuts_the_drive_and_a_half_pressed_one_slips() {
+        let drive = |pedal: f64| {
+            let mut e = engine();
+            e.auto = false;
+            e.gear = 1;
+            e.shift_timer = 0.0;
+            e.omega = e.redline_omega() * 0.6;
+            e.clutch_pedal = pedal;
+            let c = e.config.clone();
+            let speed = 5.0;
+            e.step(1.0 / 240.0, 1.0, speed / c.wheel_radius, false)
+        };
+        let (open, half, shut) = (drive(0.0), drive(0.9), drive(1.0));
+        assert_eq!(shut, 0.0, "a flat clutch pedal sends nothing to the wheels");
+        assert!(open.abs() > half.abs() && half.abs() > 0.0, "a half pedal passes less than none");
     }
 
     #[test]

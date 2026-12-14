@@ -376,6 +376,26 @@ mod menus {
     }
 
     #[test]
+    fn the_gearbox_toggle_on_the_controls_page_is_keyboard_reachable_and_flips_the_setting() {
+        use game::pages::menus::Effect;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "controls");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "manual_gearbox");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::ManualGearbox(true)]);
+        laid_out(&mut m, &font);
+        focus(&mut m, "manual_gearbox");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::ManualGearbox(false)]);
+    }
+
+    #[test]
     fn the_pause_menu_opens_the_tune_page_whose_sliders_step_by_keyboard_and_back_returns_to_it() {
         use game::pages::menus::Effect;
         let Some(font) = font() else { return };

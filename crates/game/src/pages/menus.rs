@@ -39,6 +39,7 @@ pub enum Effect {
     Fullscreen(bool),
     RacingLine(bool),
     SteerAssist(bool),
+    ManualGearbox(bool),
     Camera(i64),
     Scheme(i64),
     WipeProgress,
@@ -783,6 +784,11 @@ impl Menus {
                 self.model.steer_assist = !self.model.steer_assist;
                 self.show(Some(key));
                 vec![Effect::SteerAssist(self.model.steer_assist)]
+            }
+            "manual_gearbox" if self.settings.page == SettingsPage::Controls => {
+                self.model.manual_gearbox = !self.model.manual_gearbox;
+                self.show(Some(key));
+                vec![Effect::ManualGearbox(self.model.manual_gearbox)]
             }
             "dev_money" => {
                 self.model.dev_status = format!("Added {}.", ui::number::money(settings::DEV_MONEY_GRANT));

@@ -47,6 +47,7 @@ impl CarInput {
     const SHIFT_UP: usize = 5;
     const SHIFT_DOWN: usize = 6;
     const NITROUS: usize = 7;
+    const CLUTCH: usize = 9;
 
     fn down(&self, i: usize) -> bool {
         (self.0[10] as u32) >> i & 1 == 1
@@ -459,6 +460,7 @@ impl Car {
         {
             let engine = &mut self.drivetrain.engine;
             engine.nitrous_active = live && input.pressed(CarInput::NITROUS);
+            engine.clutch_pedal = if live && !engine.auto { input.0[CarInput::CLUTCH].clamp(0.0, 1.0) as f64 } else { 0.0 };
             if live && !engine.auto {
                 if input.down(CarInput::SHIFT_UP) {
                     engine.request_shift(1);

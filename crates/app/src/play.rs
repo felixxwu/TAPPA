@@ -494,7 +494,7 @@ impl Player {
         if let Some(p) = &mut self.play {
             p.game.wheel_driving = wheel;
         }
-        let s = [throttle, brake, left, right, c.strength(HANDBRAKE).max(on(self.wheel.handbrake())), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS).max(on(t.nitrous)), 0.0, 0.0];
+        let s = [throttle, brake, left, right, c.strength(HANDBRAKE).max(on(self.wheel.handbrake())), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS).max(on(t.nitrous)), 0.0, if wheel { self.wheel.clutch() } else { 0.0 }];
         let reset = self.controls.take_tick_edges().just_pressed(RESET_TO_ROAD);
         TickInput::pack(&s, if reset { &[8] } else { &[] })
     }

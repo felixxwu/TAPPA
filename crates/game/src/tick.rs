@@ -7,7 +7,7 @@ use physics::car::CarInput;
 use physics::vehicle::{arr, quat_from_basis};
 
 pub const ACTIONS: [&str; 10] =
-    ["accelerate", "brake_reverse", "steer_left", "steer_right", "handbrake", "shift_up", "shift_down", "nitrous", "reset_to_road", "pause"];
+    ["accelerate", "brake_reverse", "steer_left", "steer_right", "handbrake", "shift_up", "shift_down", "nitrous", "reset_to_road", "clutch"];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TickInput(pub [f32; 11]);
@@ -142,6 +142,7 @@ impl Game {
         let parked = self.run_finishing() || self.menu_up;
         let input = if self.driverless() { &idle } else if parked { &stopping } else if self.run_held() { &revving } else { input };
         self.car.steer_assist = steer_assist_on(self);
+        self.car.drivetrain.engine.auto = !manual_gearbox_on(self);
         self.car.direct_steering = self.wheel_driving;
         self.record_stage_tick(input);
         let finished = parked.then(|| self.car.damage.clone());
@@ -257,6 +258,12 @@ impl ActHost for Game {
 }
 
 pub const STEER_ASSIST_KEY: &str = "steer_assist";
+
+pub const MANUAL_GEARBOX_KEY: &str = "manual_gearbox";
+
+pub fn manual_gearbox_on(g: &Game) -> bool {
+    g.profile.get_setting(MANUAL_GEARBOX_KEY).and_then(serde_json::Value::as_bool).unwrap_or(false)
+}
 
 pub fn steer_assist_on(g: &Game) -> bool {
     g.profile.get_setting(STEER_ASSIST_KEY).and_then(serde_json::Value::as_bool).unwrap_or(true)

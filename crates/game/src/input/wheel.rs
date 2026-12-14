@@ -115,6 +115,7 @@ pub struct WheelConfig {
     pub throttle: Option<PedalCal>,
     pub brake: Option<PedalCal>,
     pub handbrake: Option<PedalCal>,
+    pub clutch: Option<PedalCal>,
     pub buttons: Vec<ButtonBind>,
     pub lock_share: f32,
     pub deadzone: f32,
@@ -123,7 +124,7 @@ pub struct WheelConfig {
 
 impl Default for WheelConfig {
     fn default() -> Self {
-        WheelConfig { steer: None, throttle: None, brake: None, handbrake: None, buttons: Vec::new(), lock_share: 1.0, deadzone: 0.01, linearity: 1.0 }
+        WheelConfig { steer: None, throttle: None, brake: None, handbrake: None, clutch: None, buttons: Vec::new(), lock_share: 1.0, deadzone: 0.01, linearity: 1.0 }
     }
 }
 
@@ -207,6 +208,10 @@ impl Wheel {
         self.config.buttons.iter().find(|b| b.code == code).map(|b| b.button)
     }
 
+    pub fn clutch(&self) -> f32 {
+        if self.disabled { 0.0 } else { self.pedal(&self.config.clutch) }
+    }
+
     pub fn throttle(&self) -> f32 {
         self.pedal(&self.config.throttle)
     }
@@ -224,6 +229,7 @@ pub enum Step {
     Throttle,
     Brake,
     Handbrake,
+    Clutch,
     Button(WheelButton),
     Done,
 }
@@ -237,6 +243,7 @@ impl Step {
             Step::Throttle => "Press the THROTTLE pedal flat down and hold it, then press Enter.",
             Step::Brake => "Press the BRAKE pedal flat down and hold it, then press Enter.",
             Step::Handbrake => "HANDBRAKE: if it is a lever, pull it fully, hold it and press Enter. If it is a button, just press it. (Enter with nothing held skips it.)",
+            Step::Clutch => "CLUTCH: if you have a clutch pedal, press it flat down, hold it and press Enter. (Enter with nothing held skips it.)",
             Step::Button(b) => b.prompt(),
             Step::Done => "Done.",
         }
@@ -278,7 +285,7 @@ impl Wizard {
         let (button, next) = match self.step {
             Step::Button(b) => (b, b.after()),
             Step::Handbrake if self.moved(&self.driving_codes()).is_some() => return Err("A lever is moving: hold it fully pulled and press Enter.".into()),
-            Step::Handbrake => (WheelButton::Handbrake, Step::Button(WheelButton::ALL[0])),
+            Step::Handbrake => (WheelButton::Handbrake, Step::Clutch),
             _ => return Ok(None),
         };
         if let Some(used) = self.config.buttons.iter().find(|x| x.code == code) {
@@ -291,7 +298,7 @@ impl Wizard {
 
     fn driving_codes(&self) -> Vec<&str> {
         let c = &self.config;
-        c.steer.iter().map(|s| s.code.as_str()).chain(c.throttle.iter().chain(&c.brake).map(|p| p.code.as_str())).collect()
+        c.steer.iter().map(|s| s.code.as_str()).chain(c.throttle.iter().chain(&c.brake).chain(&c.handbrake).chain(&c.clutch).map(|p| p.code.as_str())).collect()
     }
 
     fn moved(&self, skip: &[&str]) -> Option<(String, f32, f32)> {
@@ -344,6 +351,11 @@ impl Wizard {
             Step::Handbrake => {
                 let pulled = self.moved(&self.driving_codes());
                 self.config.handbrake = pulled.map(|(code, rest, now)| PedalCal { code, released: rest, pressed: now });
+                self.step = Step::Clutch;
+            }
+            Step::Clutch => {
+                let pressed = self.moved(&self.driving_codes());
+                self.config.clutch = pressed.map(|(code, rest, now)| PedalCal { code, released: rest, pressed: now });
                 self.step = Step::Button(WheelButton::ALL[0]);
             }
             Step::Button(b) => self.step = b.after(),
@@ -629,12 +641,13 @@ mod tests {
             (Step::Throttle, &[("s", 0.0), ("t", -1.0)]),
             (Step::Brake, &[("t", 1.0), ("b", 0.8)]),
             (Step::Handbrake, &[]),
+            (Step::Clutch, &[]),
         ])
     }
 
     fn wizard_at_handbrake() -> Wizard {
         let mut z = Wizard::new();
-        for (c, v) in [("s", 0.0), ("t", 1.0), ("b", -1.0), ("h", -1.0)] {
+        for (c, v) in [("s", 0.0), ("t", 1.0), ("b", -1.0), ("h", -1.0), ("c", 1.0)] {
             z.feed(c, v);
         }
         z.advance().unwrap();
@@ -663,13 +676,38 @@ mod tests {
     #[test]
     fn a_pressed_button_becomes_the_handbrake_and_holds_it_while_down() {
         let mut z = wizard_at_handbrake();
-        assert_eq!(z.press("hb"), Ok(Some(Step::Button(WheelButton::ShiftUp))));
+        assert_eq!(z.press("hb"), Ok(Some(Step::Clutch)));
         let mut w = Wheel::new(z.config().clone());
         assert!(!w.handbrake());
         w.feed("hb", 1.0);
         assert!(w.handbrake());
         w.feed("hb", 0.0);
         assert!(!w.handbrake());
+    }
+
+    #[test]
+    fn a_pedal_pressed_at_the_clutch_step_becomes_the_clutch_and_nothing_pressed_skips_it() {
+        let mut z = wizard_at_handbrake();
+        z.advance().unwrap();
+        assert_eq!(z.step(), Step::Clutch);
+        z.feed("c", -1.0);
+        assert_eq!(z.advance(), Ok(Step::Button(WheelButton::ALL[0])));
+        let c = z.config().clutch.as_ref().unwrap();
+        assert_eq!((c.code.as_str(), c.released, c.pressed), ("c", 1.0, -1.0));
+        let mut w = Wheel::new(z.config().clone());
+        w.feed("c", 1.0);
+        assert_eq!(w.clutch(), 0.0);
+        w.feed("c", -1.0);
+        assert_eq!(w.clutch(), 1.0);
+    }
+
+    #[test]
+    fn nothing_pressed_at_the_clutch_step_skips_it() {
+        let mut z = wizard_at_handbrake();
+        z.advance().unwrap();
+        z.advance().unwrap();
+        assert!(z.config().clutch.is_none());
+        assert_eq!(Wheel::new(z.config().clone()).clutch(), 0.0);
     }
 
     #[test]

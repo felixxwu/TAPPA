@@ -127,6 +127,7 @@ pub struct SettingsModel {
     pub can_fullscreen: bool,
     pub racing_line: bool,
     pub steer_assist: bool,
+    pub manual_gearbox: bool,
     pub camera: i64,
     pub scheme: i64,
     pub touch: bool,
@@ -163,7 +164,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { ffb: 0.65, ffb_damper: 0.35, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.01, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
+        SettingsModel { ffb: 0.65, ffb_damper: 0.35, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.01, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
     }
 }
 
@@ -275,6 +276,9 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             }
             let b = back_button(tree, page_box, "Reset to defaults");
             page.key(b, "reset_bindings");
+            order.push(vec![b]);
+            let b = back_button(tree, page_box, &format!("Gearbox: {}", if m.manual_gearbox { "manual" } else { "automatic" }));
+            page.key(b, "manual_gearbox");
             order.push(vec![b]);
             heading(tree, page_box, "Racing wheel", Some("Plug the wheel in, then set it up. Everything else here can be changed any time."));
             let b = back_button(tree, page_box, "Set up racing wheel");

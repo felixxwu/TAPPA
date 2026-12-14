@@ -774,6 +774,7 @@ impl Shell {
                 Effect::Fullscreen(on) => self.fullscreen_request = Some(on),
                 Effect::RacingLine(on) => game.profile.set_setting(game::world_systems::run::game::RACING_LINE_KEY, on.into(), platform::now_ms() / 1000.0),
                 Effect::SteerAssist(on) => game.profile.set_setting(game::tick::STEER_ASSIST_KEY, on.into(), platform::now_ms() / 1000.0),
+                Effect::ManualGearbox(on) => game.profile.set_setting(game::tick::MANUAL_GEARBOX_KEY, on.into(), platform::now_ms() / 1000.0),
                 Effect::WipeProgress => {}
             }
         }
@@ -954,6 +955,7 @@ impl Shell {
         if let Some(game) = game {
             self.menus.model.racing_line = game::world_systems::run::game::racing_line_on(game);
             self.menus.model.steer_assist = game::tick::steer_assist_on(game);
+            self.menus.model.manual_gearbox = game::tick::manual_gearbox_on(game);
             let (master, music) = game::persist::saved_volumes(game);
             self.menus.model.master = master as f32;
             self.menus.model.music = music as f32;
