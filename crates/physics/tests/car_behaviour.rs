@@ -489,6 +489,7 @@ fn biggest_drift_angle(cfg: &CarConfig, gain: f64, straighten_until: f64, rate_s
         c["yaw_hold_gain"] = json!(gain);
         c["yaw_straighten_until"] = json!(straighten_until);
         c["yaw_rate_scale"] = json!(rate_scale);
+        c["diff_center_split_front"] = json!(0.5);
     })?;
     sim.set_velocity([0.0, 0.0, -20.0]);
     let mut most = 0.0f32;

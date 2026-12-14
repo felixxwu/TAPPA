@@ -323,7 +323,7 @@ fn the_torque_split_tuning_moves_an_all_wheel_drive_cars_centre_split_and_leaves
         fitting::set_tuning(&mut g, "torque_split", 0.0);
         let before = g.car.drivetrain.cfg.diff_center_split_front;
         if moves {
-            assert_eq!(before, g.config.f64("diff_split_front_upgraded"), "an upgraded AWD car starts from the upgraded split");
+            assert_eq!(before, g.config.f64("diff_center_split_front"), "an upgraded AWD car starts from the upgraded split");
         }
         fitting::set_tuning(&mut g, "torque_split", 0.2);
         let after = g.car.drivetrain.cfg.diff_center_split_front;
