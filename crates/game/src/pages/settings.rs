@@ -272,6 +272,9 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
         }
         SettingsPage::Devices => {
             heading(tree, page_box, "Input devices", Some("Pick one to list every axis and button it has."));
+            let b = back_button(tree, page_box, "Set up racing wheel");
+            page.key(b, "wheel_setup");
+            order.push(vec![b]);
             let (s, _) = slider_row(tree, page_box, "Force feedback", m.ffb, 0.0, 1.0, 0.05, &percent(crate::persist::ffb_scale_of(m.ffb as f64) as f32), ("", ""));
             page.key(s, "ffb");
             order.push(vec![s]);

@@ -394,6 +394,70 @@ mod menus {
         assert!(m.is_open(), "another popup stays");
     }
 
+    #[test]
+    fn the_wheel_wizard_runs_in_the_menu_and_hands_back_the_saved_config() {
+        use game::input::wheel::{WheelButton, WheelConfig};
+        use game::pages::menus::Effect;
+        let mut m = Menus::default();
+        m.open();
+        m.start_wheel_setup();
+        assert!(m.wheel_setup_active());
+        for (c, v) in [("s", 0.0), ("t", 1.0), ("b", -1.0)] {
+            m.wheel_axis(c, v);
+        }
+        let advance = |m: &mut Menus| m.wheel_key("wheel_next");
+        assert!(advance(&mut m).is_empty());
+        m.wheel_axis("s", -0.9);
+        assert!(advance(&mut m).is_empty());
+        m.wheel_axis("s", 0.9);
+        assert!(advance(&mut m).is_empty());
+        m.wheel_axis("s", 0.0);
+        m.wheel_axis("t", -1.0);
+        assert!(advance(&mut m).is_empty());
+        m.wheel_axis("t", 1.0);
+        m.wheel_axis("b", 0.8);
+        assert!(advance(&mut m).is_empty());
+        for (i, _) in WheelButton::ALL.iter().enumerate() {
+            assert!(m.wheel_setup_active());
+            let fx = m.wheel_press(&format!("btn{i}"));
+            if i + 1 < WheelButton::ALL.len() {
+                assert!(fx.is_empty());
+            } else {
+                let [Effect::WheelConfig(json)] = &fx[..] else { panic!("the last button finishes: {fx:?}") };
+                let c = WheelConfig::from_json(json).unwrap();
+                assert_eq!(c.buttons.len(), WheelButton::ALL.len());
+                assert!(c.steer.is_some() && c.throttle.is_some() && c.brake.is_some());
+            }
+        }
+        assert!(!m.wheel_setup_active(), "finished");
+    }
+
+    #[test]
+    fn cancelling_the_wheel_wizard_drops_it_and_a_stray_press_does_nothing() {
+        let mut m = Menus::default();
+        m.open();
+        assert!(m.wheel_press("x").is_empty() && !m.wheel_setup_active());
+        m.start_wheel_setup();
+        assert!(m.wheel_key("wheel_cancel").is_empty());
+        assert!(!m.wheel_setup_active());
+        assert!(m.wheel_press("x").is_empty());
+    }
+
+    #[test]
+    fn the_wheel_wizard_popup_is_keyboard_navigable_next_is_first_and_back_cancels() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        m.start_wheel_setup();
+        laid_out(&mut m, &font);
+        m.press(Nav::Back);
+        assert!(!m.wheel_setup_active(), "Back is Cancel");
+        m.start_wheel_setup();
+        laid_out(&mut m, &font);
+        m.press(Nav::Accept);
+        assert!(m.wheel_setup_active(), "Next with nothing reported asks again instead of closing");
+    }
+
     fn focus(m: &mut Menus, key: &str) {
         let n = m.page.as_ref().unwrap().node(key).unwrap();
         m.tree.focus = Some(n);

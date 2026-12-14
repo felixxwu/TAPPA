@@ -655,6 +655,14 @@ impl App for Player {
 
     fn input(&mut self, ev: DeviceEvent) {
         if let DeviceEvent::PadRawButton { pad, code, pressed } = &ev {
+            if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.play) {
+                if g.shell.wheel_setup_active() {
+                    if *pressed {
+                        g.shell.wheel_press(code, &mut p.game);
+                    }
+                    return;
+                }
+            }
             if let Some(button) = self.wheel.button_for(code).filter(|_| !self.opts.wheel_script) {
                 self.input(DeviceEvent::PadButton { pad: *pad, button: pad_button_of(button), pressed: *pressed });
             }
@@ -704,7 +712,12 @@ impl App for Player {
                 self.log.line(format_args!("pad_axis {axis:?} {value:+.3}"));
                 self.controls.pad_axis(&format!("{axis:?}"), *value)
             }
-            DeviceEvent::PadRawAxis { code, value, .. } if !self.opts.wheel_script => self.wheel.feed(code, *value),
+            DeviceEvent::PadRawAxis { code, value, .. } if !self.opts.wheel_script => {
+                self.wheel.feed(code, *value);
+                if let Some(g) = &mut self.gfx {
+                    g.shell.wheel_axis(code, *value);
+                }
+            }
             _ => {}
         }
         let Some(ev) = self.shell_event(&ev) else { return };
@@ -871,6 +884,13 @@ impl App for Player {
         }
         if std::mem::take(&mut gfx.shell.wheel_off) {
             self.wheel.disabled = true;
+        }
+        if let Some(json) = gfx.shell.wheel_config.take() {
+            if let Some(config) = game::input::wheel::WheelConfig::from_json(&json) {
+                self.wheel.config = config;
+                self.wheel.disabled = false;
+                let _ = Storage::new(platform::storage::save_dir()).set(game::input::wheel::WHEEL_FILE, &json);
+            }
         }
         let now_ms = platform::now_ms();
         if self.ffb.is_none() && self.wheel.active() && !self.opts.wheel_script && now_ms >= self.ffb_next_try_ms && self.window.as_deref().is_some_and(|w| w.has_focus()) {

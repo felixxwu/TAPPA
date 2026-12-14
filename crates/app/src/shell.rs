@@ -58,6 +58,7 @@ pub async fn load_font(assets: &str) -> Result<FontMetrics, String> {
 pub struct Shell {
     pub ffb_retry: bool,
     pub wheel_off: bool,
+    pub wheel_config: Option<String>,
     fullscreen_request: Option<bool>,
     safe_px: [i32; 4],
     inset: [[f32; 2]; 2],
@@ -317,7 +318,7 @@ impl Shell {
         let font = load_font(assets).await?;
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Ok(Shell { ffb_retry: false, wheel_off: false, fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, level_shown: false })
+        Ok(Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, level_shown: false })
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -350,6 +351,19 @@ impl Shell {
 
     pub fn perf_wants_stats(&self) -> bool {
         self.perf.page == PerfPage::Stats
+    }
+
+    pub fn wheel_setup_active(&self) -> bool {
+        self.menus.wheel_setup_active()
+    }
+
+    pub fn wheel_axis(&mut self, code: &str, value: f32) {
+        self.menus.wheel_axis(code, value);
+    }
+
+    pub fn wheel_press(&mut self, code: &str, game: &mut Game) {
+        let fx = self.menus.wheel_press(code);
+        self.apply(fx, game);
     }
 
     pub fn dismiss_ffb_failed(&mut self) {
@@ -711,6 +725,7 @@ impl Shell {
                 Effect::Respawn => game.respawn(),
                 Effect::FfbRetry => self.ffb_retry = true,
                 Effect::FfbWheelOff => self.wheel_off = true,
+                Effect::WheelConfig(json) => self.wheel_config = Some(json),
                 Effect::RunKey(k) => game.run_key(&k),
                 Effect::QuitRun => game.run_quit(),
                 Effect::DevMode(on) => {

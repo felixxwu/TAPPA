@@ -6,6 +6,7 @@ use super::pause::{self, Pause, PauseEffect, PauseModel};
 use crate::cloud::busy::Busy;
 use crate::input::actions::Ev;
 use crate::input::bindings::describe;
+use crate::input::wheel::{Step, Wizard};
 use crate::input::remap::{bindings_from_json, bindings_to_json, Remap, REBINDABLE, SLOT_CONTROLLER, SLOT_KEYBOARD};
 use serde_json::Value;
 use super::account::{self, Cmd, Driver};
@@ -26,6 +27,7 @@ pub enum Effect {
     FfbRetry,
     FfbWheelOff,
     FfbDamper(f32),
+    WheelConfig(String),
     Fps(i64),
     Fullscreen(bool),
     RacingLine(bool),
@@ -83,6 +85,7 @@ pub struct Menus {
     pub probe: Option<fn() -> Vec<DeviceReport>>,
     weathers: Vec<String>,
     capture: Option<(usize, usize)>,
+    wheel: Option<(Wizard, String)>,
     busy: Option<Busy>,
     busy_until: f64,
     popup: Option<(Page, ConfirmSpec)>,
@@ -98,7 +101,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
+        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
         m.refresh_binds();
         m
     }
@@ -279,7 +282,78 @@ impl Menus {
         vec![]
     }
 
+    pub fn start_wheel_setup(&mut self) {
+        self.wheel = Some((Wizard::new(), String::new()));
+        self.wheel_refresh();
+    }
+
+    pub fn wheel_setup_active(&self) -> bool {
+        self.wheel.is_some()
+    }
+
+    pub fn wheel_axis(&mut self, code: &str, value: f32) {
+        if let Some((w, _)) = &mut self.wheel {
+            w.feed(code, value);
+        }
+    }
+
+    fn wheel_refresh(&mut self) {
+        let Some((w, error)) = &self.wheel else { return };
+        let spec = confirm::wheel_step(w.step(), error);
+        self.open_popup(spec);
+    }
+
+    fn wheel_settle(&mut self, step: Step) -> Vec<Effect> {
+        if step != Step::Done {
+            self.wheel_refresh();
+            return vec![];
+        }
+        let json = self.wheel.take().map(|(w, _)| w.config().to_json()).unwrap_or_default();
+        self.open_popup(confirm::wheel_done());
+        vec![Effect::WheelConfig(json)]
+    }
+
+    pub fn wheel_press(&mut self, code: &str) -> Vec<Effect> {
+        let Some((w, error)) = &mut self.wheel else { return vec![] };
+        match w.press(code) {
+            Ok(Some(step)) => {
+                error.clear();
+                self.wheel_settle(step)
+            }
+            Ok(None) => vec![],
+            Err(why) => {
+                *error = why;
+                self.wheel_refresh();
+                vec![]
+            }
+        }
+    }
+
+    pub fn wheel_key(&mut self, key: &str) -> Vec<Effect> {
+        if key == "wheel_cancel" {
+            self.wheel = None;
+            self.popup = None;
+            self.show(None);
+            return vec![];
+        }
+        let Some((w, error)) = &mut self.wheel else { return vec![] };
+        match w.advance() {
+            Ok(step) => {
+                error.clear();
+                self.wheel_settle(step)
+            }
+            Err(why) => {
+                *error = why;
+                self.wheel_refresh();
+                vec![]
+            }
+        }
+    }
+
     fn popup_key(&mut self, key: &str) -> Vec<Effect> {
+        if key.starts_with("wheel_") {
+            return self.wheel_key(key);
+        }
         self.popup = None;
         self.show(None);
         let cmd = match key {
@@ -719,6 +793,10 @@ impl Menus {
                 vec![]
             }
             "info" => vec![],
+            "wheel_setup" if self.settings.page == SettingsPage::Devices => {
+                self.start_wheel_setup();
+                vec![]
+            }
             k if self.settings.page == SettingsPage::Devices && k.starts_with("device:") => {
                 self.settings.page = SettingsPage::Device(k["device:".len()..].parse().unwrap_or(0));
                 self.show(None);

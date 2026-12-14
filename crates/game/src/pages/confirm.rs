@@ -120,6 +120,30 @@ pub fn wipe_progress(body: &str) -> ConfirmSpec {
     }
 }
 
+pub fn wheel_step(step: crate::input::wheel::Step, error: &str) -> ConfirmSpec {
+    let advance = if matches!(step, crate::input::wheel::Step::Button(_)) { "Skip" } else { "Next" };
+    let body = if error.is_empty() { step.prompt().to_string() } else { format!("{error}\n{}", step.prompt()) };
+    ConfirmSpec {
+        title: "Set up your wheel".into(),
+        body,
+        stats: Vec::new(),
+        actions: vec![Action::new(advance, "wheel_next"), Action::new("Cancel", "wheel_cancel")],
+        default_index: 0,
+        back_index: 1,
+    }
+}
+
+pub fn wheel_done() -> ConfirmSpec {
+    ConfirmSpec {
+        title: "Wheel ready".into(),
+        body: "Your wheel steers, and its buttons work in menus and for gears.".into(),
+        stats: Vec::new(),
+        actions: vec![Action::new("OK", "ok")],
+        default_index: 0,
+        back_index: 0,
+    }
+}
+
 pub fn ffb_failed(error: &str) -> ConfirmSpec {
     ConfirmSpec {
         title: "Wheel force feedback failed".into(),
