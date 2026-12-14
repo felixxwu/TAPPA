@@ -748,6 +748,7 @@ impl Shell {
                 Effect::FfbInvert(on) => game.profile.set_setting(game::persist::FFB_INVERT_KEY, on.into(), platform::now_ms() / 1000.0),
                 Effect::WheelLock(v) => game.profile.set_setting(game::persist::WHEEL_LOCK_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
                 Effect::WheelDeadzone(v) => game.profile.set_setting(game::persist::WHEEL_DEADZONE_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
+                Effect::PedalDeadzone(v) => game.profile.set_setting(game::persist::PEDAL_DEADZONE_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
                 Effect::WheelLinearity(v) => game.profile.set_setting(game::persist::WHEEL_LINEARITY_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
                 Effect::FfbDamper(v) => game.profile.set_setting(game::persist::FFB_DAMPER_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
                 Effect::Music(v) => {
@@ -962,6 +963,7 @@ impl Shell {
             self.menus.model.wheel_lock = game::persist::saved_wheel_feel(game, game::persist::WHEEL_LOCK_KEY).unwrap_or(lock);
             self.menus.model.wheel_deadzone = game::persist::saved_wheel_feel(game, game::persist::WHEEL_DEADZONE_KEY).unwrap_or(dead);
             self.menus.model.wheel_linearity = game::persist::saved_wheel_feel(game, game::persist::WHEEL_LINEARITY_KEY).unwrap_or(lin);
+            self.menus.model.pedal_deadzone = game::persist::saved_wheel_feel(game, game::persist::PEDAL_DEADZONE_KEY).unwrap_or(self.menus.model.pedal_deadzone);
             self.menus.model.fps = game::shell::fps::saved_or_default(&game.profile, &game.config, self.touch.active);
             if let Some(c) = &game.cameras {
                 self.menus.model.camera = c.mode() as i64;

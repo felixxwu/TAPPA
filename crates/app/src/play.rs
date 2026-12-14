@@ -483,6 +483,8 @@ impl Player {
         }
         let wheel = self.wheel.active();
         let (throttle, brake) = if wheel { (throttle.max(self.wheel.throttle()), brake.max(self.wheel.brake())) } else { (throttle, brake) };
+        let pedal_dz = self.play.as_ref().and_then(|p| game::persist::saved_wheel_feel(&p.game, game::persist::PEDAL_DEADZONE_KEY)).unwrap_or(game::input::wheel::DEFAULT_PEDAL_DEADZONE);
+        let (throttle, brake) = (game::input::wheel::apply_pedal_deadzone(throttle, pedal_dz), game::input::wheel::apply_pedal_deadzone(brake, pedal_dz));
         let (left, right) = if wheel {
             let s = self.wheel.steer();
             ((-s).max(0.0), s.max(0.0))

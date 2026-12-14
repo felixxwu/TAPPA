@@ -30,6 +30,7 @@ pub enum Effect {
     FfbInvert(bool),
     WheelLock(f32),
     WheelDeadzone(f32),
+    PedalDeadzone(f32),
     WheelLinearity(f32),
     WheelConfig(String),
     Fps(i64),
@@ -845,6 +846,10 @@ impl Menus {
             (View::Settings, "wheel_deadzone") => {
                 self.model.wheel_deadzone = v;
                 Effect::WheelDeadzone(v)
+            }
+            (View::Settings, "pedal_deadzone") => {
+                self.model.pedal_deadzone = v;
+                Effect::PedalDeadzone(v)
             }
             (View::Settings, "wheel_linearity") => {
                 self.model.wheel_linearity = v;

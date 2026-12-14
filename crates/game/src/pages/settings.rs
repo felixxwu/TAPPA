@@ -102,6 +102,7 @@ pub const BINDINGS: [(&str, &str, &str); 9] = [
 
 pub const WHEEL_LOCK_RANGE: (f32, f32) = (0.3, 1.0);
 pub const WHEEL_DEADZONE_RANGE: (f32, f32) = (0.0, 0.2);
+pub const PEDAL_DEADZONE_RANGE: (f32, f32) = (0.0, 0.2);
 pub const WHEEL_LINEARITY_RANGE: (f32, f32) = (0.5, 2.0);
 
 pub const DEV_MONEY_GRANT: i64 = 10000;
@@ -118,6 +119,7 @@ pub struct SettingsModel {
     pub ffb_invert: bool,
     pub wheel_lock: f32,
     pub wheel_deadzone: f32,
+    pub pedal_deadzone: f32,
     pub wheel_linearity: f32,
     pub music: f32,
     pub fps: i64,
@@ -161,7 +163,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { ffb: 0.65, ffb_damper: 0.35, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.01, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
+        SettingsModel { ffb: 0.65, ffb_damper: 0.35, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.01, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
     }
 }
 
@@ -292,6 +294,9 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             order.push(vec![s]);
             let (s, _) = slider_row(tree, page_box, "Centre deadzone", m.wheel_deadzone, WHEEL_DEADZONE_RANGE.0, WHEEL_DEADZONE_RANGE.1, 0.01, &percent(m.wheel_deadzone), ("", ""));
             page.key(s, "wheel_deadzone");
+            order.push(vec![s]);
+            let (s, _) = slider_row(tree, page_box, "Pedal deadzone", m.pedal_deadzone, PEDAL_DEADZONE_RANGE.0, PEDAL_DEADZONE_RANGE.1, 0.01, &percent(m.pedal_deadzone), ("", ""));
+            page.key(s, "pedal_deadzone");
             order.push(vec![s]);
             let (s, _) = slider_row(tree, page_box, "Steering response", m.wheel_linearity, WHEEL_LINEARITY_RANGE.0, WHEEL_LINEARITY_RANGE.1, 0.05, &format!("{:.2}", m.wheel_linearity), ("Sharper", "Softer"));
             page.key(s, "wheel_linearity");

@@ -137,6 +137,13 @@ impl WheelConfig {
     }
 }
 
+pub const DEFAULT_PEDAL_DEADZONE: f32 = 0.01;
+
+pub fn apply_pedal_deadzone(value: f32, deadzone: f32) -> f32 {
+    let dz = deadzone.clamp(0.0, 0.99);
+    if value <= dz { 0.0 } else { ((value - dz) / (1.0 - dz)).min(1.0) }
+}
+
 pub fn front_grip_n(c: &config::Config) -> f64 {
     let n = c.f64("mass") * 9.81 * c.f64("weight_front") / 2.0;
     let mu = c.f64("wheel_friction_slip_front") * engine_sim::tire::load_factor(c.f64("tire_ref_pressure"), c.f64("tire_load_sensitivity"), n, c.f64("wheel_width_front"));
@@ -480,6 +487,18 @@ mod tests {
         assert_eq!((w.throttle(), w.brake()), (1.0, 1.0));
         w.feed("t", 0.0);
         assert!((w.throttle() - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn pedal_deadzone_zeroes_small_readings_and_keeps_full_pedal_at_one() {
+        for dz in [0.0, 0.01, 0.1] {
+            assert_eq!(apply_pedal_deadzone(0.0, dz), 0.0);
+            assert_eq!(apply_pedal_deadzone(dz, dz), 0.0, "inside the deadzone");
+            assert!((apply_pedal_deadzone(1.0, dz) - 1.0).abs() < 1e-6, "the deadzone does not cost the full pedal");
+            assert!(apply_pedal_deadzone(0.5, dz) > 0.0);
+        }
+        assert!((apply_pedal_deadzone(0.55, 0.1) - 0.5).abs() < 1e-6);
+        assert_eq!(apply_pedal_deadzone(0.3, 0.0), 0.3);
     }
 
     #[test]

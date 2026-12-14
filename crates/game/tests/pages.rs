@@ -352,19 +352,19 @@ mod menus {
         focus(&mut m, "controls");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
-        for key in ["reset_bindings", "wheel_setup", "ffb", "ffb_damper", "ffb_invert", "wheel_lock", "wheel_deadzone", "wheel_linearity", "refresh_devices"] {
+        for key in ["reset_bindings", "wheel_setup", "ffb", "ffb_damper", "ffb_invert", "wheel_lock", "wheel_deadzone", "pedal_deadzone", "wheel_linearity", "refresh_devices"] {
             assert!(m.page.as_ref().unwrap().node(key).is_some(), "{key} is on the one Controls page");
         }
         let before = m.model.ffb_invert;
         focus(&mut m, "ffb_invert");
         let fx = m.press(Nav::Accept);
         assert_eq!(fx, vec![Effect::FfbInvert(!before)]);
-        for (key, check) in [("wheel_deadzone", 0usize), ("wheel_linearity", 1), ("wheel_lock", 2)] {
+        for (key, check) in [("wheel_deadzone", 0usize), ("wheel_linearity", 1), ("wheel_lock", 2), ("pedal_deadzone", 3)] {
             laid_out(&mut m, &font);
             focus(&mut m, key);
             let fx = m.press(if check == 2 { Nav::Left } else { Nav::Right });
             assert_eq!(fx.len(), 1, "{key} steps by keyboard");
-            assert!(matches!((check, &fx[0]), (0, Effect::WheelDeadzone(_)) | (1, Effect::WheelLinearity(_)) | (2, Effect::WheelLock(_))));
+            assert!(matches!((check, &fx[0]), (0, Effect::WheelDeadzone(_)) | (1, Effect::WheelLinearity(_)) | (2, Effect::WheelLock(_)) | (3, Effect::PedalDeadzone(_))));
         }
     }
 

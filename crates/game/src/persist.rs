@@ -102,6 +102,7 @@ pub fn saved_ffb_damper(game: &Game) -> f64 {
 pub const FFB_INVERT_KEY: &str = "ffb_invert";
 pub const WHEEL_LOCK_KEY: &str = "wheel_lock";
 pub const WHEEL_DEADZONE_KEY: &str = "wheel_deadzone";
+pub const PEDAL_DEADZONE_KEY: &str = "pedal_deadzone";
 pub const WHEEL_LINEARITY_KEY: &str = "wheel_linearity";
 
 pub fn saved_ffb_invert(game: &Game) -> bool {
