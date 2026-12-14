@@ -33,6 +33,16 @@ pub fn load_factor(ref_pressure: f64, sensitivity: f64, normal_force: f64, width
     (ref_pressure / (normal_force / width)).powf(sensitivity)
 }
 
+pub const STIFFNESS_SCALE_MIN: f64 = 0.5;
+pub const STIFFNESS_SCALE_MAX: f64 = 2.0;
+
+pub fn peak_slip_scale(ref_pressure: f64, exponent: f64, normal_force: f64, width: f64) -> f64 {
+    if exponent == 0.0 || normal_force <= 0.0 || width <= 0.0 || ref_pressure <= 0.0 {
+        return 1.0;
+    }
+    ((normal_force / width) / ref_pressure).powf(exponent).clamp(STIFFNESS_SCALE_MIN, STIFFNESS_SCALE_MAX)
+}
+
 pub fn surface_mult(snow_mult: f64, tarmac_mult: f64, tarmac_weight: f64, snowy: bool) -> f64 {
     let mut out = 1.0;
     let snow_w = if snowy { 1.0 } else { 0.0 };
@@ -76,6 +86,22 @@ mod tests {
         }
         let past_peak = peak * 1.5;
         assert!(grip_curve(peak, plateau, 1.0, past_peak) < grip_curve(peak, plateau, 3.0, past_peak));
+    }
+
+    #[test]
+    fn a_heavier_loaded_tyre_peaks_at_a_larger_slip_and_zero_exponent_changes_nothing() {
+        let scale = |exp, n| peak_slip_scale(14000.0, exp, n, 0.2);
+        assert_eq!(scale(0.0, 5000.0), 1.0);
+        assert_eq!(scale(0.2, 0.0), 1.0);
+        assert!(scale(0.2, 6000.0) > scale(0.2, 3000.0));
+        assert!(scale(0.2, 1e-9) >= STIFFNESS_SCALE_MIN && scale(0.2, 1e12) <= STIFFNESS_SCALE_MAX);
+    }
+
+    #[test]
+    fn the_peak_force_does_not_move_when_the_peak_slip_does() {
+        for scale in [0.7, 1.0, 1.4] {
+            assert_eq!(grip_curve(0.14 * scale, 0.72, 1.5, 0.14 * scale), 1.0);
+        }
     }
 
     #[test]

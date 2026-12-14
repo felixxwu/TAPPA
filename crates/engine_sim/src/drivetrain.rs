@@ -3,7 +3,7 @@
 use crate::config::EngineConfig;
 use crate::engine::Engine;
 use crate::surface::{surface_tire_params, Surface, SurfaceParams};
-use crate::tire::{grip_curve, grip_fraction, load_factor, low_speed_grip_boost};
+use crate::tire::{grip_curve, grip_fraction, load_factor, low_speed_grip_boost, peak_slip_scale};
 use gdcompat::{clampf, move_toward, Transform3D, Vec3};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -44,6 +44,7 @@ pub struct DrivetrainConfig {
     pub wheel_width_rear: f64,
     pub tire_ref_pressure: f64,
     pub tire_load_sensitivity: f64,
+    pub tire_stiffness_load_exponent: f64,
     pub brake_torque: f64,
     pub brake_bias_front: f64,
     pub brake_grip_mult: f64,
@@ -94,6 +95,7 @@ impl DrivetrainConfig {
             wheel_width_rear: f("wheel_width_rear"),
             tire_ref_pressure: f("tire_ref_pressure"),
             tire_load_sensitivity: f("tire_load_sensitivity"),
+            tire_stiffness_load_exponent: f("tire_stiffness_load_exponent"),
             brake_torque: f("brake_torque"),
             brake_bias_front: f("brake_bias_front"),
             brake_grip_mult: config["brake_grip_mult"].as_f64().unwrap_or(1.0),
@@ -344,7 +346,7 @@ impl Drivetrain {
             c.v_long = fwd.dot(vel) as f64;
             c.s_lat = -(side.dot(vel) as f64);
             c.n_force = n_force;
-            c.slip_peak = surf.slip_peak;
+            c.slip_peak = surf.slip_peak * peak_slip_scale(self.cfg.tire_ref_pressure, self.cfg.tire_stiffness_load_exponent, n_force, width);
             c.slide_ratio = surf.slide_ratio;
             c.fall_span = surf.fall_span;
             c.road_weight = surf.road_weight;
