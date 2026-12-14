@@ -22,7 +22,7 @@ with left/right. `engine_detune` has no slider (removed on purpose); a record th
 
 ## Per-car defaults
 
-Each car in `config/catalogue/cars.json` has a `tuning` object (`grip_balance`, `brake_bias`, `aero_balance`, each -1..+1, 0 = neutral) giving where its sliders start. `fitting::tune_axis` uses the car's saved value if the record has one and the car's default otherwise; `fitting::tuning_default_of` is what "Reset to car default" returns to. Today every car is neutral except the Focus (`focus`, +0.05 grip balance, a little towards oversteer) and the MX-5 (`mx5`, -0.05, a little towards understeer). A saved value (including one set back to the default) always wins.
+Each car in `config/catalogue/cars.json` has a `tuning` object (`grip_balance`, `brake_bias`, `aero_balance`, each -1..+1, 0 = neutral) giving where its sliders start. `fitting::tune_axis` uses the car's saved value if the record has one and the car's default otherwise; `fitting::tuning_default_of` is what "Reset to car default" returns to. Today every car is neutral except the Focus (`focus`, +0.05 grip balance, a little towards oversteer) and the MX-5 (`mx5`) and Charger (`charger`), both -0.05, a little towards understeer. A saved value (including one set back to the default) always wins.
 
 ## The axes
 
