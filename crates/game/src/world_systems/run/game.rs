@@ -1078,7 +1078,7 @@ impl Game {
             self.profile.owned = fitting::with_part(&self.profile.owned, key, 1 + held);
             fitting::apply(self);
             let d = &mut self.car.damage;
-            d.hp = (d.max_hp - lost).max(0.0);
+            d.carry_hp(d.max_hp - lost);
         }
         self.systems.run = Some(run);
         self.run_next_stage();

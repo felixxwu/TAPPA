@@ -144,6 +144,15 @@ impl Damage {
         self.rng.set_state(s.rng_state);
     }
 
+    pub fn carry_hp(&mut self, hp: f64) {
+        if self.invulnerable {
+            self.repair();
+            self.engine_temp = 0.0;
+        } else {
+            self.hp = clampf(hp, 0.0, self.max_hp);
+        }
+    }
+
     pub fn set_toe_from_slice(&mut self, toe: &[f64]) {
         self.wheel_toe = [0.0; 4];
         for (i, t) in toe.iter().take(4).enumerate() {

@@ -150,9 +150,14 @@ fn the_indestructible_upgrade_stops_all_damage() {
     g.profile.owned = fitting::record(&id, &[("armour".into(), 1)]);
     fitting::apply(&mut g);
     assert!(!g.car.damage.invulnerable);
+    g.car.damage.apply_loss(g.car.damage.max_hp * 0.75);
+    g.car.damage.cooling_broken = true;
     g.profile.owned = fitting::record(&id, &[("armour".into(), 2)]);
     fitting::apply(&mut g);
-    let hp = g.car.damage.hp;
+    let hp = g.car.damage.max_hp;
+    assert_eq!(g.car.damage.hp, hp, "taking it mends a hurt car");
+    assert!(!g.car.damage.cooling_broken);
+    g.car.damage.carry_hp(1.0);
     g.car.damage.apply_loss(hp * 0.5);
     assert_eq!(g.car.damage.hp, hp);
 }

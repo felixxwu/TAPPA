@@ -397,6 +397,7 @@ fn push(game: &mut Game, f: &Fielded) {
     let toe = car.damage.wheel_toe;
     car.damage.field(f.max_hp, f.max_hp, &toe);
     car.damage.invulnerable = f.invulnerable;
+    car.damage.carry_hp(f.max_hp);
 }
 
 pub fn car_id(game: &Game) -> String {

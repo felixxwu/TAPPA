@@ -31,7 +31,7 @@ HP, the engine overheats and drains HP, and at 0 HP the car gives up and is wrec
 | `wheel_toe` | permanent per-wheel toe misalignment (rad), ordered like `WHEEL_NAMES` |
 | `damper_wear` | per-wheel loss of damping (0..`damage_damper_wear_max`) |
 | `thermal`, `cooling_broken`, `engine_temp`, `gave_up` | the thermal chain |
-| `invulnerable` | the Indestructible run upgrade: no damage at all |
+| `invulnerable` | the Indestructible run upgrade: no damage at all, and the car is always fully mended (`Damage::carry_hp`, which every place that carries HP over goes through) |
 
 `Damage::field(max_hp, hp, toe)` configures it; `fitting::field` re-fields every car change
 at full HP, keeping the current toe. HP is not saved: a reload starts at full HP.

@@ -103,8 +103,8 @@ impl Game {
         self.profile.owned = owned;
         fitting::apply(self);
         self.respawn_mend();
-        self.car.damage.hp = hp.min(self.car.damage.max_hp);
         self.car.damage.cooling_broken = cooling_broken;
+        self.car.damage.carry_hp(hp);
         self.systems.run_confirm = None;
         self.systems.run = Some(saved.into_run(Params::from_config(&self.config)));
         self.run_goto(Screen::Draft);

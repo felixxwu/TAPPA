@@ -50,8 +50,8 @@ ffb_centre_fade_kmh = 30.0
 ffb_damper = 0.35
 ffb_smoothing_s = 0.04
 # Road rumble through the wheel (its own 500 Hz thread): the share of full force it can reach, its fixed frequency in Hz (low, like a wheel working over rough ground: the suspension filters out fast detail, so speed only changes the strength), the speed it is full at, the baseline share when rolling straight on loose ground, grass versus gravel strength, the ABS pulse, and where the Settings slider starts.
-ffb_rumble_max = 0.25
-ffb_rumble_hz = 12.0
+ffb_rumble_max = 0.4
+ffb_rumble_hz = 18.0
 ffb_rumble_speed_full_ms = 25.0
 ffb_rumble_rolling = 0.3
 ffb_rumble_offroad = 0.6
@@ -700,7 +700,7 @@ run_draw_brake_grip = 1.0
 # `cargo run --release -p bake --example run_balance` fits it and shows each opponent's margin.
 # Every stage target's effort times this: below 1 leaves room for a driver who isn't perfect (the tables time a perfect one).
 run_effort_scale = 0.95
-run_effort = [0.454, 0.531, 0.616, 0.754, 0.919, 1.129]
+run_effort = [0.454, 0.531, 0.616, 0.754, 0.919, 1.05]
 run_stage_pay_base = 1000.0
 run_stage_pay_growth = 1.0
 run_fast_bonus_per_s = 50.0
