@@ -183,3 +183,16 @@ fn behind_a_menu_the_car_stays_braked_and_takes_no_damage() {
     }
     assert_eq!(game.car.damage.hp, hp, "no damage behind a menu");
 }
+
+#[test]
+fn the_performance_benchmark_is_a_long_varied_real_stage_that_is_built_once() {
+    let Some(game) = load() else { return };
+    let b = game.perf_benchmark();
+    let length: f32 = b.line.windows(2).map(|w| (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1])).sum();
+    assert!(length > 3000.0, "a long stage, not the built-in route");
+    assert!(game::world_systems::run::perf::variety(&b.line) > 0, "every radius class has corners");
+    assert!(std::ptr::eq(b, game.perf_benchmark()), "built once and kept");
+    let car = game.catalogue_ids()[0].clone();
+    let own = game.perf_of_car(&car).unwrap();
+    assert!((100..=999).contains(&own));
+}

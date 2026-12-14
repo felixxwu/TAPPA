@@ -142,7 +142,7 @@ pub fn ghost_car(g: &Game) -> Option<&str> {
     g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving)).map(|r| r.opponent.as_str())
 }
 
-fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
+pub(crate) fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
     let surface = g.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(p[0] as f64, p[1] as f64));
     let c = &g.config;
     engine_sim::tire::surface_blend(c.f64("grass_grip"), c.f64("gravel_grip"), c.f64("tarmac_grip"), surface) as f32
@@ -369,6 +369,7 @@ impl Game {
             return;
         }
         self.systems.run_booted = true;
+        let _ = self.perf_benchmark();
         self.run_strip_parts();
         self.run_go_main();
         self.roam_resume_on_boot();

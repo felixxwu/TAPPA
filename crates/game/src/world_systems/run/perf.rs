@@ -1,4 +1,4 @@
-//! The performance score: a car's time over a fixed benchmark route, mapped onto 100 to 999.
+//! The performance score: a car's time over a benchmark route (a long real stage on the level, or a built-in one without a level), mapped onto 100 to 999.
 
 use super::target::{self, Car};
 use std::sync::OnceLock;
@@ -10,13 +10,35 @@ pub const MAX_SCORE: i64 = 999;
 const STEP_M: f32 = 2.0;
 const SEGMENTS: [(f32, f32); 10] = [(250.0, 0.0), (90.0, 25.0), (200.0, 0.0), (60.0, -15.0), (120.0, 60.0), (300.0, 0.0), (45.0, 80.0), (150.0, -45.0), (250.0, 0.0), (80.0, 120.0)];
 
+#[derive(Clone, Debug)]
 pub struct Benchmark {
     pub line: Vec<V>,
     pub height: Vec<f32>,
     pub local: Vec<f32>,
 }
 
-pub fn benchmark() -> &'static Benchmark {
+pub const STAGE_M: f32 = 5000.0;
+pub const CANDIDATES: usize = 4;
+pub const SEED: u64 = 0x5045_5246_4245_4e43;
+const SPAN: usize = 4;
+const RADIUS_EDGES_M: [f64; 3] = [25.0, 60.0, 150.0];
+
+fn bend_radius(a: V, b: V, c: V) -> f64 {
+    let (ab, bc, ca) = (((a[0] - b[0]) as f64).hypot((a[1] - b[1]) as f64), ((b[0] - c[0]) as f64).hypot((b[1] - c[1]) as f64), ((c[0] - a[0]) as f64).hypot((c[1] - a[1]) as f64));
+    let cross = ((b[0] - a[0]) as f64 * (c[1] - a[1]) as f64 - (b[1] - a[1]) as f64 * (c[0] - a[0]) as f64).abs();
+    if cross < 1e-9 { f64::INFINITY } else { ab * bc * ca / (2.0 * cross) }
+}
+
+pub fn variety(line: &[V]) -> usize {
+    let mut counts = [0usize; RADIUS_EDGES_M.len() + 1];
+    for i in SPAN..line.len().saturating_sub(SPAN) {
+        let r = bend_radius(line[i - SPAN], line[i], line[i + SPAN]);
+        counts[RADIUS_EDGES_M.iter().position(|&e| r < e).unwrap_or(RADIUS_EDGES_M.len())] += 1;
+    }
+    counts.into_iter().min().unwrap_or(0)
+}
+
+pub fn fallback() -> &'static Benchmark {
     static ROUTE: OnceLock<Benchmark> = OnceLock::new();
     ROUTE.get_or_init(|| {
         let mut line = vec![[0.0, 0.0]];
@@ -36,8 +58,7 @@ pub fn benchmark() -> &'static Benchmark {
     })
 }
 
-pub fn time_s(car: &Car) -> f64 {
-    let b = benchmark();
+pub fn time_s(car: &Car, b: &Benchmark) -> f64 {
     target::times(&b.line, &b.height, &b.local, car).last().copied().unwrap_or(f64::INFINITY)
 }
 
@@ -48,8 +69,8 @@ pub fn score_for_time(time_s: f64, ref_time_s: f64) -> i64 {
     ((1000.0 * ref_time_s / time_s).round() as i64).clamp(MIN_SCORE, MAX_SCORE)
 }
 
-pub fn score(car: &Car, ref_time_s: f64) -> i64 {
-    score_for_time(time_s(car), ref_time_s)
+pub fn score(car: &Car, b: &Benchmark, ref_time_s: f64) -> i64 {
+    score_for_time(time_s(car, b), ref_time_s)
 }
 
 #[cfg(test)]
@@ -76,9 +97,9 @@ mod tests {
 
     #[test]
     fn more_power_and_grip_never_lower_the_score() {
-        let base = score(&car(80_000.0, 1.0), 100.0);
-        assert!(score(&car(120_000.0, 1.0), 100.0) >= base);
-        assert!(score(&car(80_000.0, 1.3), 100.0) >= base);
+        let base = score(&car(80_000.0, 1.0), fallback(), 100.0);
+        assert!(score(&car(120_000.0, 1.0), fallback(), 100.0) >= base);
+        assert!(score(&car(80_000.0, 1.3), fallback(), 100.0) >= base);
     }
 
     #[test]
@@ -90,6 +111,14 @@ mod tests {
 
     #[test]
     fn the_benchmark_route_is_long_enough_to_time() {
-        assert!(benchmark().line.len() > 100);
+        assert!(fallback().line.len() > 100);
+    }
+
+    #[test]
+    fn variety_counts_the_scarcest_radius_class() {
+        let straight: Vec<V> = (0..200).map(|i| [i as f32 * 2.0, 0.0]).collect();
+        assert_eq!(variety(&straight), 0);
+        let mixed = fallback();
+        assert!(variety(&mixed.line) > 0);
     }
 }
