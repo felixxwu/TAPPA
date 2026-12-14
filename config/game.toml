@@ -269,7 +269,7 @@ damage_wheel_toe_gain = 0.15
 damage_wheel_toe_max = 0.28
 # Share of damper strength a crash removes (scaled by its share of max HP), and the most it can lose.
 damage_damper_wear_gain = 1.6
-damage_damper_wear_max = 0.95
+damage_damper_wear_max = 0.9
 bush_drag_strength = 0.04
 bush_drag_torque = 24.0
 bush_min_speed_kmh = 8.0
