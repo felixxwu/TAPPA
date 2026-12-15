@@ -892,6 +892,7 @@ impl App for Player {
             p.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
         }
         let edges = self.controls.take_frame_edges();
+        let split = self.split_active();
         let Some(gfx) = self.gfx.as_mut() else { return true };
         let now = platform::now_ms();
         let dt = ((now - self.last_ms) / 1000.0).min(0.25);
@@ -919,7 +920,6 @@ impl App for Player {
             return true;
         }
 
-        let split = self.split_active();
         let play = self.play.as_mut().unwrap();
         play.input = neutral_while_paused(play.game.menu_up, input);
         if !play.game.menu_up {
