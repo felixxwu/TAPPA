@@ -140,6 +140,35 @@ impl Present {
     }
 }
 
+pub struct Pane<'a> {
+    pub present: &'a Present,
+    pub rect: [u32; 4],
+    pub ui: &'a dyn Fn(&mut wgpu::RenderPass<'_>),
+}
+
+pub fn draw_panes(enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, panes: &[Pane<'_>]) {
+    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("present panes"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+    });
+    for p in panes.iter() {
+        let [x, y, w, h] = p.rect;
+        pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
+        pass.set_scissor_rect(x, y, w, h);
+        pass.set_pipeline(&p.present.pipeline);
+        pass.set_bind_group(0, &p.present.bind_group, &[]);
+        pass.draw(0..3, 0..1);
+        (p.ui)(&mut pass);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

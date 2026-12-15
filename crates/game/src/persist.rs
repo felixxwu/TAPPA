@@ -129,6 +129,11 @@ fn restore_device_settings(game: &mut Game) {
     }
 }
 
+pub fn start_guest(game: &mut Game) {
+    game.profile.load_or_new(&crate::save::MemStore::default());
+    give_starter_car(game);
+}
+
 impl Persist {
     pub fn new(store: Rc<dyn Store>, transport: Rc<dyn Transport>, cfg: Config) -> Persist {
         let cloud = Cloud::new(transport, store.clone(), cfg);

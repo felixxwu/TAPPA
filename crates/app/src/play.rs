@@ -2,6 +2,7 @@
 
 use crate::game_loop::{self, Clock, GameFiles, Sim};
 use crate::present;
+use crate::seats::{self, Seat};
 use crate::shell::Shell;
 use crate::link::{HttpTransport, PlatformStore, Sound};
 use game::persist::Persist;
@@ -17,7 +18,7 @@ use game::Game;
 use platform::input::{Button, DeviceEvent, PadButton, TouchKind};
 use platform::window::{self, App, WindowConfig};
 use platform::lifecycle::Lifecycle;
-use platform::{Job, Workers};
+use platform::Job;
 use render::present::Present;
 use render::Gpu;
 use std::future::Future;
@@ -45,12 +46,18 @@ pub struct PlayOptions {
     pub wheel_script: bool,
 }
 
-struct Play {
-    game: Game,
-    input: TickInput,
+pub struct Play {
+    pub(crate) game: Game,
+    pub(crate) input: TickInput,
     log: Vec<TickInput>,
     replay: Vec<TickInput>,
-    alpha: f64,
+    pub(crate) alpha: f64,
+}
+
+impl Play {
+    pub(crate) fn new(game: Game) -> Play {
+        Play { game, input: TickInput::default(), log: Vec::new(), replay: Vec::new(), alpha: 1.0 }
+    }
 }
 
 const LOG_TICKS: usize = 36_000;
@@ -128,6 +135,7 @@ impl Sim for Play {
 }
 
 struct Gfx {
+    format: wgpu::TextureFormat,
     gpu: Gpu,
     surface: wgpu::Surface<'static>,
     present: Present,
@@ -147,6 +155,9 @@ struct Player {
     ghost_id: String,
     ghost_rx: Option<(String, Receiver<Result<render::car::CarSource, String>>)>,
     mp: crate::multiplayer::Mp,
+    seats: Vec<Seat>,
+    primary_dev: Option<seats::Device>,
+    seat_rx: Option<(seats::Device, Receiver<Result<seats::SeatParts, String>>)>,
     preview_failed: Vec<String>,
     gfx: Option<Gfx>,
     play: Option<Play>,
@@ -263,7 +274,7 @@ async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>, car: Opti
         s.load_music(&paths.assets).await;
     }
     shell.set_window((size.width.max(1), size.height.max(1)));
-    Ok((Gfx { gpu, surface, present, world, shell }, sound))
+    Ok((Gfx { format, gpu, surface, present, world, shell }, sound))
 }
 
 impl Player {
@@ -278,83 +289,105 @@ impl Player {
 
     fn sync_car(&mut self) {
         let (Some(play), Some(gfx)) = (self.play.as_mut(), self.gfx.as_mut()) else { return };
-        let want = game::fitting::drawn_car(&play.game);
-        let car_of = |model: &str| model.split('+').next().unwrap_or_default().to_string();
-        if let Some((id, rx)) = &self.car_rx {
-            let Ok(done) = rx.try_recv() else { return };
-            let id = id.clone();
-            self.car_rx = None;
-            match done {
-                Ok((src, setup)) if id == want => {
-                    if let Err(e) = gfx.world.set_car_source(src) {
-                        eprintln!("car {id}: {e}");
-                    }
-                    if let Some(setup) = setup {
-                        play.game.swap_car(&setup);
-                    }
-                    self.car_id = id;
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    eprintln!("car {id}: {e}");
-                    if id == want {
-                        game::fitting::switch_to(&mut play.game, &car_of(&self.car_id));
-                    }
-                }
-            }
-        } else if !want.is_empty() && want != self.car_id {
-            let paths = self.opts.paths.clone();
-            let model = want.clone();
-            let id = Some(car_of(&want)).filter(|id| *id != car_of(&self.car_id));
-            self.car_rx = Some((want, later(async move {
-                let setup = match id {
-                    Some(id) => Some(game_loop::load_setup(&id)?),
-                    None => None,
-                };
-                Ok((viewer::load_car_source(&paths, &model).await?, setup))
-            })));
+        seats::sync_car(&mut play.game, &mut gfx.world, &mut self.car_id, &mut self.car_rx, &self.opts.paths);
+    }
+
+    fn window_size(&self) -> (u32, u32) {
+        self.window.as_ref().map_or((1, 1), |w| (w.inner_size().width.max(1), w.inner_size().height.max(1)))
+    }
+
+    fn relayout(&mut self) {
+        let rects = seats::pane_rects(1 + self.seats.len(), self.window_size());
+        let Some(g) = self.gfx.as_mut() else { return };
+        let size = (rects[0][2].max(1), rects[0][3].max(1));
+        g.world.fit_window(size);
+        g.present.set_source(&g.gpu.device, g.world.renderer.color_view());
+        g.shell.set_window(size);
+        for (s, r) in self.seats.iter_mut().zip(&rects[1..]) {
+            s.resize(&g.gpu, *r);
         }
+    }
+
+    fn claim_seat(&mut self, ev: &DeviceEvent) -> bool {
+        let dev = match ev {
+            DeviceEvent::PadButton { pad, button: PadButton::South, pressed: true } => seats::Device::Pad(*pad),
+            DeviceEvent::Key { code, pressed: true } if code == "Enter" || code == "NumpadEnter" => seats::Device::Keyboard,
+            _ => return false,
+        };
+        let Some(play) = self.play.as_ref().filter(|p| p.game.systems.local_join && p.game.systems.lobby.as_ref().is_some_and(|l| l.is_host())) else { return false };
+        if self.primary_dev == Some(dev) || self.seats.iter().any(|s| s.device == dev) || self.seats.len() >= seats::MAX_SEATS || self.seat_rx.is_some() {
+            return false;
+        }
+        if self.primary_dev.is_none() {
+            self.primary_dev = Some(dev);
+            return true;
+        }
+        let car = play.game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        self.seat_rx = Some((dev, seats::load_parts(self.opts.paths.clone(), self.opts.files.clone(), car)));
+        true
+    }
+
+    fn manage_seats(&mut self, now_s: f64) {
+        let window = self.window_size();
+        let (Some(play), Some(gfx)) = (self.play.as_mut(), self.gfx.as_ref()) else { return };
+        play.game.systems.can_split = cfg!(not(any(target_os = "ios", target_os = "android")));
+        let host = play.game.systems.lobby.as_ref().is_some_and(|l| l.is_host());
+        let mut changed = false;
+        if !host && (!self.seats.is_empty() || self.primary_dev.is_some()) {
+            self.seats.clear();
+            self.primary_dev = None;
+            changed = true;
+        }
+        if std::mem::take(&mut play.game.systems.local_remove) {
+            if let Some(s) = self.seats.pop() {
+                play.game.lobby_left(&s.id);
+                changed = true;
+            } else {
+                self.primary_dev = None;
+            }
+        }
+        let ready = self.seat_rx.as_ref().and_then(|(d, rx)| rx.try_recv().ok().map(|r| (*d, r)));
+        if let Some((device, parts)) = ready {
+            self.seat_rx = None;
+            let rects = seats::pane_rects(2 + self.seats.len(), window);
+            let car = play.game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let id = format!("local{}", self.seats.len() + 2);
+            match parts.and_then(|p| Seat::new(&gfx.gpu, gfx.format, p, id.clone(), device, &car, rects[rects.len() - 1])) {
+                Ok(mut seat) => {
+                    if let Some(l) = play.game.systems.lobby.as_ref() {
+                        let (code, host_id) = (l.code().to_string(), l.me().to_string());
+                        let level = seat.play.game.run_level().level;
+                        seat.play.game.systems.lobby = Some(game::world_systems::run::lobby::Lobby::guest(&code, &id, &host_id, level));
+                        seat.play.game.lobby_joined(&host_id);
+                        self.seats.push(seat);
+                        changed = true;
+                    }
+                }
+                Err(e) => eprintln!("local player: {e}"),
+            }
+        }
+        play.game.systems.local_slots = self.primary_dev.iter().map(|d| d.label()).chain(self.seats.iter().map(|s| s.device.label())).collect();
+        if changed {
+            play.game.systems.run_rev += 1;
+            self.relayout();
+        }
+        let _ = now_s;
     }
 
     fn sync_multiplayer(&mut self, now_s: f64) {
         let (Some(play), Some(gfx)) = (self.play.as_mut(), self.gfx.as_mut()) else { return };
-        self.mp.step(&mut play.game, &mut self.persist, now_s);
+        self.mp.step(&mut play.game, &mut self.persist, now_s, &mut self.seats);
         self.mp.sync_players(&play.game, &mut gfx.world, &self.opts.paths);
     }
 
     fn sync_ghost(&mut self) {
         let (Some(play), Some(gfx)) = (self.play.as_ref(), self.gfx.as_mut()) else { return };
-        let want = game::world_systems::run::game::ghost_car(&play.game).unwrap_or("").to_string();
-        if let Some((id, rx)) = &self.ghost_rx {
-            let Ok(done) = rx.try_recv() else { return };
-            let id = id.clone();
-            self.ghost_rx = None;
-            if let Err(e) = done.and_then(|src| gfx.world.set_ghost_source(Some(&src))) {
-                eprintln!("ghost car {id}: {e}");
-            }
-            self.ghost_id = id;
-        } else if !want.is_empty() && want != self.ghost_id {
-            let paths = self.opts.paths.clone();
-            let id = want.clone();
-            self.ghost_rx = Some((want, later(async move { viewer::load_car_source(&paths, &id).await })));
-        }
+        seats::sync_ghost(&play.game, &mut gfx.world, &mut self.ghost_id, &mut self.ghost_rx, &self.opts.paths);
     }
 
     fn sync_previews(&mut self) {
         let Some(gfx) = self.gfx.as_mut() else { return };
-        if let Some((id, rx)) = &self.preview_rx {
-            let Ok(done) = rx.try_recv() else { return };
-            let id = id.clone();
-            self.preview_rx = None;
-            if let Err(e) = done.and_then(|src| gfx.shell.add_preview(&gfx.gpu, &id, &src)) {
-                eprintln!("car preview {id}: {e}");
-                self.preview_failed.push(id);
-            }
-        } else if let Some(id) = gfx.shell.missing_previews().into_iter().find(|id| !self.preview_failed.contains(id)) {
-            let paths = self.opts.paths.clone();
-            let want = id.clone();
-            self.preview_rx = Some((id, later(async move { viewer::load_car_source(&paths, &want).await })));
-        }
+        seats::sync_previews(&gfx.gpu, &mut gfx.shell, &mut self.preview_rx, &mut self.preview_failed, &self.opts.paths);
     }
 
     fn start_play(&mut self, mut game: Game) {
@@ -513,22 +546,7 @@ impl Player {
 
     fn pump_streaming(&mut self) {
         let Some(play) = &mut self.play else { return };
-        let game = &mut play.game;
-        let terrain = game.streamer.as_ref().map(|s| s.terrain.clone());
-        if let (Some(out), Some(t)) = (game.stream_out.as_mut(), terrain) {
-            for w in out.drain(..) {
-                let t = t.clone();
-                self.jobs.push(Workers::spawn(move || w.run(&t)));
-            }
-        }
-        let done = &mut game.stream_done;
-        self.jobs.retain(|j| match j.try_take() {
-            Some(r) => {
-                done.push(r);
-                false
-            }
-            None => true,
-        });
+        seats::pump_streaming(&mut play.game, &mut self.jobs);
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -657,6 +675,18 @@ impl App for Player {
     }
 
     fn input(&mut self, ev: DeviceEvent) {
+        if let Some(seat) = self.seats.iter_mut().find(|s| s.owns(&ev)) {
+            seat.input(&ev);
+            return;
+        }
+        if self.claim_seat(&ev) {
+            return;
+        }
+        if let (Some(mine), Some(from)) = (self.primary_dev, seats::Device::of(&ev)) {
+            if mine != from {
+                return;
+            }
+        }
         if let DeviceEvent::PadRawButton { pad, code, pressed } = &ev {
             if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.play) {
                 if g.shell.wheel_setup_active() {
@@ -760,10 +790,8 @@ impl App for Player {
     fn resized(&mut self, width: u32, height: u32) {
         if let (Some(g), true) = (&mut self.gfx, width > 0 && height > 0) {
             render::present::configure(&g.gpu.adapter, &g.gpu.device, &g.surface, width, height);
-            g.world.fit_window((width, height));
-            g.present.set_source(&g.gpu.device, g.world.renderer.color_view());
-            g.shell.set_window((width, height));
         }
+        self.relayout();
     }
 
     fn runs_hidden(&self) -> bool {
@@ -857,6 +885,7 @@ impl App for Player {
         }
 
         let play = self.play.as_mut().unwrap();
+        let split = !self.seats.is_empty();
         play.input = neutral_while_paused(play.game.menu_up, input);
         if !play.game.menu_up {
             if let (true, Some(c)) = (edges.just_pressed(CYCLE_CAMERA), play.game.cameras.as_mut()) {
@@ -883,9 +912,30 @@ impl App for Player {
             }
             let shell = &gfx.shell;
             let at = platform::now_ms();
-            timing.add(present::frame(&gfx.gpu, &mut gfx.world, s.game(), target, seconds, &mut |p| shell.draw(p)));
+            if !split {
+                timing.add(present::frame(&gfx.gpu, &mut gfx.world, s.game(), target, seconds, &mut |p| shell.draw(p)));
+            }
             draw_ms += platform::now_ms() - at;
         });
+        if split {
+            for s in &mut self.seats {
+                s.frame(&gfx.gpu, dt, seconds);
+            }
+            let window = self.window.as_ref().map_or((1, 1), |w| (w.inner_size().width.max(1), w.inner_size().height.max(1)));
+            let rects = seats::pane_rects(1 + self.seats.len(), window);
+            let mut enc = gfx.gpu.device.create_command_encoder(&Default::default());
+            gfx.world.draw_game(&play.game, seconds, &mut enc);
+            for s in &mut self.seats {
+                s.world.draw_game(&s.play.game, seconds, &mut enc);
+            }
+            let primary_ui = |p: &mut wgpu::RenderPass<'_>| gfx.shell.draw(p);
+            let seat_uis: Vec<_> = self.seats.iter().map(|s| move |p: &mut wgpu::RenderPass<'_>| s.shell.draw(p)).collect();
+            let mut panes = vec![present::Pane { present: &gfx.present, rect: rects[0], ui: &primary_ui }];
+            for ((s, ui), r) in self.seats.iter().zip(&seat_uis).zip(&rects[1..]) {
+                panes.push(present::Pane { present: &s.present, rect: *r, ui });
+            }
+            present::finish_panes(&gfx.gpu, enc, &gfx.surface, &panes);
+        }
         if std::mem::take(&mut gfx.shell.ffb_retry) {
             self.ffb_next_try_ms = 0.0;
         }
@@ -1054,6 +1104,7 @@ impl App for Player {
         self.sync_car();
         self.sync_previews();
         self.sync_ghost();
+        self.manage_seats(now / 1000.0);
         self.sync_multiplayer(now / 1000.0);
         self.pump_streaming();
         self.lift_loading_when_settled();
@@ -1105,6 +1156,9 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         ghost_id: String::new(),
         ghost_rx: None,
         mp: Default::default(),
+        seats: Vec::new(),
+        primary_dev: None,
+        seat_rx: None,
         preview_failed: vec![],
         gfx: None,
         play: None,

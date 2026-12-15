@@ -6,6 +6,7 @@ pub mod game_loop;
 pub mod link;
 pub mod multiplayer;
 pub mod play;
+pub mod seats;
 pub mod perf;
 pub mod present;
 pub mod shell;

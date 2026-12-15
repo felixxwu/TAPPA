@@ -124,3 +124,36 @@ fn an_error_shows_and_returns_to_the_multiplayer_page() {
     assert_eq!(g.systems.run_screen, Screen::Multiplayer);
     assert!(g.run_page().unwrap().confirm.is_none());
 }
+
+#[test]
+fn split_screen_needs_a_lobby_then_shows_four_slots_that_fill_as_players_join() {
+    let Some(mut g) = game() else { return };
+    g.systems.can_split = true;
+    g.systems.run_screen = Screen::Main;
+    g.run_key("mp");
+    assert_eq!(keys(&g), ["create", "join", "back"]);
+    g.systems.lobby = Some(Lobby::host("K7Q2", "me", 1));
+    assert_eq!(keys(&g), ["local", "leave", "back"]);
+    g.run_key("local");
+    assert!(g.systems.local_join);
+    let slots = g.run_page().unwrap().header;
+    assert_eq!(slots.len(), 4);
+    assert!(slots.iter().all(|s| s.contains("Press A or Enter to join")));
+    g.systems.local_slots = vec!["Keyboard".into(), "Controller 2".into()];
+    let slots = g.run_page().unwrap().header;
+    assert!(slots[0].ends_with("Keyboard") && slots[1].ends_with("Controller 2") && slots[2].contains("Press A or Enter"));
+    assert_eq!(keys(&g), ["local_remove", "back"]);
+    g.run_key("local_remove");
+    assert!(g.systems.local_remove);
+    g.run_key("back");
+    assert!(!g.systems.local_join);
+}
+
+#[test]
+fn a_guest_cannot_add_local_players() {
+    let Some(mut g) = game() else { return };
+    g.systems.can_split = true;
+    g.systems.run_screen = Screen::Multiplayer;
+    g.systems.lobby = Some(Lobby::guest("K7Q2", "me", "host", 1));
+    assert_eq!(keys(&g), ["leave", "back"]);
+}

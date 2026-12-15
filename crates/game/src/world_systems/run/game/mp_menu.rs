@@ -5,19 +5,36 @@ use crate::pages::common::Entry;
 use crate::pages::confirm::{Action, ConfirmSpec};
 use crate::pages::join_code;
 use crate::pages::run::RunPage;
+use crate::world_systems::run::lobby::MAX_PLAYERS;
 use crate::world_systems::NetCmd;
 use crate::Game;
 
-pub fn multiplayer_page(lobby: Option<(&str, usize)>) -> RunPage {
+pub struct Seats {
+    pub can_add: bool,
+    pub slots: Vec<String>,
+    pub joining: bool,
+}
+
+pub fn multiplayer_page(lobby: Option<(&str, usize)>, seats: &Seats) -> RunPage {
     let mut page = RunPage { id: "Multiplayer".into(), title: "Multiplayer".into(), list: true, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() };
     match lobby {
         Some((code, n)) => {
             page.header = vec![format!("Lobby {code} · {n} player{}", if n == 1 { "" } else { "s" })];
-            page.entries = vec![Entry::new("leave", "Leave lobby")];
+            page.entries = Vec::new();
+            if seats.can_add {
+                page.entries.push(Entry::new("local", "Local split screen").desc("Share this screen: controllers join in 4 slots"));
+            }
+            page.entries.push(Entry::new("leave", "Leave lobby"));
         }
         None => {
             page.entries = vec![Entry::new("create", "Create a lobby").desc("Get a room code to give your friends"), Entry::new("join", "Join a lobby").desc("Type in a friend's room code")];
         }
+    }
+    if seats.joining {
+        page.title = "Local split screen".into();
+        page.header = (0..MAX_PLAYERS).map(|i| format!("Slot {} · {}", i + 1, seats.slots.get(i).map_or("Press A or Enter to join", |d| d.as_str()))).collect();
+        page.entries = if seats.slots.is_empty() { Vec::new() } else { vec![Entry::new("local_remove", "Remove last player")] };
+        page.footer = vec![Entry::new("back", "Done")];
     }
     page
 }
@@ -33,7 +50,7 @@ impl Game {
     pub(crate) fn mp_page(&self, _screen: Screen) -> Option<RunPage> {
         let s = &self.systems;
         let mut page = match self.mp_screen() {
-            Screen::Multiplayer => multiplayer_page(s.lobby.as_ref().map(|l| (l.code(), l.count()))),
+            Screen::Multiplayer => multiplayer_page(s.lobby.as_ref().map(|l| (l.code(), l.count())), &Seats { can_add: s.can_split && s.lobby.as_ref().is_none_or(|l| l.is_host()), slots: s.local_slots.clone(), joining: s.local_join }),
             Screen::JoinCode => join_code::page(&s.join_code, s.join_cursor),
             _ => return None,
         };
@@ -51,6 +68,18 @@ impl Game {
     pub(crate) fn mp_key(&mut self, key: &str) -> bool {
         let in_lobby = self.systems.lobby.is_some();
         match (self.mp_screen(), key) {
+            (Screen::Multiplayer, "back") if self.systems.local_join => {
+                self.systems.local_join = false;
+                self.run_bump();
+            }
+            (Screen::Multiplayer, "local") if in_lobby && self.systems.can_split => {
+                self.systems.local_join = true;
+                self.run_bump();
+            }
+            (Screen::Multiplayer, "local_remove") if !self.systems.local_slots.is_empty() => {
+                self.systems.local_remove = true;
+                self.run_bump();
+            }
             (Screen::Multiplayer | Screen::JoinCode, "back") if self.systems.lobby_pending.is_some() && !in_lobby => {
                 self.systems.lobby_pending = None;
                 self.systems.net_cmd = Some(NetCmd::Leave);

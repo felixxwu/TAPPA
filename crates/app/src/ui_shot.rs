@@ -145,7 +145,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "confirm" => settings::build(tree, SettingsPage::Reset, &SettingsModel::default()),
         "settings_schemes" => settings::build(tree, SettingsPage::Schemes, &SettingsModel::default()),
         "wreck" => wreck::build(tree),
-        "multiplayer" => game::pages::run::build(tree, &game::world_systems::run::game::mp_menu::multiplayer_page(Some(LOBBY))),
+        "multiplayer" => game::pages::run::build(tree, &game::world_systems::run::game::mp_menu::multiplayer_page(Some(LOBBY), &game::world_systems::run::game::mp_menu::Seats { can_add: true, slots: vec!["Keyboard".into(), "Controller 1".into()], joining: false })),
         "join_code" => game::pages::run::build(tree, &game::pages::join_code::page("K7Q ", 3)),
         "main_in_lobby" => {
             use game::pages::common::Entry;

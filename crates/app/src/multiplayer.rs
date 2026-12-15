@@ -5,6 +5,7 @@ use game::persist::Persist;
 use game::world_systems::run::lobby::{Lobby, Msg, Out, Pose};
 use game::world_systems::NetCmd;
 use crate::play::later;
+use crate::seats::Seat;
 use game::Game;
 use net::{FireAuth, Net, NetEvent};
 use render::car::CarSource;
@@ -19,13 +20,17 @@ pub struct Mp {
     me: String,
     peers: Vec<String>,
     last_pose_s: f64,
-    now_s: f64,
+    pub(crate) now_s: f64,
     shown: BTreeMap<String, String>,
     loading: Option<(String, String, Receiver<Result<CarSource, String>>)>,
 }
 
 impl Mp {
-    pub fn step(&mut self, game: &mut Game, persist: &mut Persist, now_s: f64) {
+    pub fn local(id: &str) -> Mp {
+        Mp { me: id.to_string(), ..Mp::default() }
+    }
+
+    pub fn step(&mut self, game: &mut Game, persist: &mut Persist, now_s: f64, seats: &mut [Seat]) {
         self.now_s = now_s;
         game.systems.net_now = now_s;
         match game.systems.net_cmd.take() {
@@ -42,8 +47,8 @@ impl Mp {
             },
             _ => {}
         }
-        let Some(net) = self.net.as_mut() else { return };
-        for ev in net.poll() {
+        let events = self.net.as_mut().map(|n| n.poll()).unwrap_or_default();
+        for ev in events {
             if !matches!(ev, NetEvent::Message(..)) {
                 game.systems.run_rev += 1;
             }
@@ -64,12 +69,7 @@ impl Mp {
                 }
                 NetEvent::Message(from, bytes) => {
                     let Ok(msg) = serde_json::from_slice::<Msg>(&bytes) else { continue };
-                    if let Msg::Pose(pose) = &msg {
-                        if pose.id != self.me {
-                            game.systems.remote.entry(pose.id.clone()).or_default().push(pose.clone(), now_s);
-                        }
-                    }
-                    game.lobby_receive(&from, msg);
+                    deliver(game, &self.me, &from, msg, now_s);
                 }
                 NetEvent::Failed(why) => {
                     game.systems.lobby_error = Some(why);
@@ -79,18 +79,51 @@ impl Mp {
                 }
             }
         }
+        self.emit_pose(game, now_s);
+        self.pump(game, seats, now_s);
+        if let Some(net) = &self.net {
+            net.set_open(game.systems.run.is_none());
+        }
+    }
+
+    pub fn emit_pose(&mut self, game: &mut Game, now_s: f64) {
         if game.run_driving() && now_s - self.last_pose_s >= POSE_EVERY_S {
             self.last_pose_s = now_s;
             let pose = own_pose(game, &self.me);
             game.systems.net_out.push(Out::Send { to: None, msg: Msg::Pose(pose) });
         }
-        for o in std::mem::take(&mut game.systems.net_out) {
-            if let Out::Send { to, msg } = o {
-                self.send(to, &msg);
-            }
+    }
+
+    fn pump(&mut self, game: &mut Game, seats: &mut [Seat], now_s: f64) {
+        for seat in seats.iter_mut() {
+            seat.mp.now_s = now_s;
+            seat.mp.emit_pose(&mut seat.play.game, now_s);
         }
-        if let Some(net) = &self.net {
-            net.set_open(game.systems.run.is_none());
+        for _ in 0..4 {
+            let mut moved = false;
+            for o in std::mem::take(&mut game.systems.net_out) {
+                let Out::Send { to, msg } = o else { continue };
+                moved = true;
+                let mut local = false;
+                for seat in seats.iter_mut().filter(|s| to.as_ref().is_none_or(|t| *t == s.id)) {
+                    local = true;
+                    deliver(&mut seat.play.game, &seat.id, &self.me, msg.clone(), now_s);
+                }
+                if to.is_none() || !local {
+                    self.send(to, &msg);
+                }
+            }
+            for seat in seats.iter_mut() {
+                for o in std::mem::take(&mut seat.play.game.systems.net_out) {
+                    if let Out::Send { msg, .. } = o {
+                        moved = true;
+                        deliver(game, &self.me, &seat.id, msg, now_s);
+                    }
+                }
+            }
+            if !moved {
+                break;
+            }
         }
     }
 
@@ -145,6 +178,15 @@ impl Mp {
             self.loading = Some((id, model, later(async move { viewer::load_car_source(&paths, &m).await })));
         }
     }
+}
+
+fn deliver(game: &mut Game, me: &str, from: &str, msg: Msg, now_s: f64) {
+    if let Msg::Pose(pose) = &msg {
+        if pose.id != me {
+            game.systems.remote.entry(pose.id.clone()).or_default().push(pose.clone(), now_s);
+        }
+    }
+    game.lobby_receive(from, msg);
 }
 
 fn own_pose(game: &Game, me: &str) -> Pose {

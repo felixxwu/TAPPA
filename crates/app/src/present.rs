@@ -52,3 +52,17 @@ pub fn frame(
     }
     Timing { draw_ms, wait_ms, submit_ms, present_ms: platform::now_ms() - at }
 }
+
+pub struct Pane<'a> {
+    pub present: &'a render::present::Present,
+    pub rect: [u32; 4],
+    pub ui: &'a dyn Fn(&mut wgpu::RenderPass<'_>),
+}
+
+pub fn finish_panes(gpu: &Gpu, mut enc: wgpu::CommandEncoder, target: &wgpu::Surface<'_>, panes: &[Pane<'_>]) {
+    let Ok(t) = target.get_current_texture() else { return };
+    let shown: Vec<_> = panes.iter().map(|p| render::present::Pane { present: p.present, rect: p.rect, ui: p.ui }).collect();
+    render::present::draw_panes(&mut enc, &t.texture.create_view(&Default::default()), &shown);
+    gpu.queue.submit([enc.finish()]);
+    t.present();
+}

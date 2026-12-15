@@ -119,6 +119,14 @@ impl Lobby {
         &self.code
     }
 
+    pub fn me(&self) -> &str {
+        &self.me
+    }
+
+    pub fn host_id(&self) -> &str {
+        &self.host
+    }
+
     pub fn joined(&mut self, peer: &str) -> Vec<Out> {
         if !self.is_host() && peer == self.host {
             return vec![send(Some(peer), Msg::Hello { level: self.level, version: PROTOCOL })];

@@ -77,6 +77,11 @@ pub struct WorldSystems {
     pub net_now: f64,
     pub lobby_offer: Option<(String, u64)>,
     pub lobby_ready: Option<usize>,
+    pub can_split: bool,
+    pub local_seat: bool,
+    pub local_slots: Vec<String>,
+    pub local_join: bool,
+    pub local_remove: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -149,6 +154,11 @@ impl WorldSystems {
             net_now: 0.0,
             lobby_offer: None,
             lobby_ready: None,
+            can_split: false,
+            local_seat: false,
+            local_slots: Vec::new(),
+            local_join: false,
+            local_remove: false,
         }
     }
 }
