@@ -42,7 +42,8 @@ game's textures; `?level=levels/<name>.json` opens a save. `tools/open_level_edi
   - Junctions: the shader reads the window's junctions (nearest `JUNC_MAX`, with a status-line note if any are cut) from a float
     data texture (`setJuncTex`, `uJT` / `uJN`), not a fixed array.
   - Off: the localStorage autosave is skipped. Ground cover works at any size.
-- **Steep roads:** the **Steep roads** tool in the toolbar highlights every road segment whose **grade %** (|Δheight| / horizontal run × 100 between adjacent samples' smoothed road heights `sh`) is **greater than** the editable threshold (default 10%) in red in both the 2D map and the 3D view; the toolbar shows how many road segments are over the threshold. The classification is `LabGround::steep_samples` (`crates/labs/src/ground.rs`, returning a 0/1 flag per sample for the segment to the next sample; a segment crossing a chain boundary is never flagged); the lab only draws the mask (`steepPath` in 2D, `steepMesh` in 3D).
+- **Steep roads:** the **Steep roads** map legend layer highlights every road segment whose **grade %** (|Δheight| / horizontal run × 100 between adjacent samples' smoothed road heights `sh`) is **greater than** the toolbar's editable threshold (default 10%) in solid red in both the 2D map and the 3D view; while the layer is on the toolbar shows how many road segments are over the threshold. The classification is `LabGround::steep_samples` (`crates/labs/src/ground.rs`, returning a 0/1 flag per sample for the segment to the next sample; a segment crossing a chain boundary is never flagged); the lab only draws the mask (`steepPath` in 2D, `steepMesh` in 3D).
+- **Road bends:** the **Road bends** map legend layer highlights every road segment whose pitch angle (atan of the height change per horizontal run) differs from the previous segment of the same chain by more than the toolbar's editable threshold (default 2°), in orange in the 2D map and 3D view; `LabGround::bend_samples` (`crates/labs/src/ground.rs`) returns the 0/1 flag per segment, and the toolbar shows how many segments are over the threshold while the layer is on.
 - **Terrain:** seeded noise, or a real height grid (`heightmap`) carried in the save. Near the road the
   ground is pulled to the road's own level, smoothed along it, and stays flat for `level_road_flat_margin` in `config/game.toml` past the road edge (`bake::ground::FLAT_MARGIN`, which the lab's Rust ground uses too), then blends back to the LiDAR height over `FALLOFF` (1 m). The lab rebuilds the ground on a 1.5 m grid (`G`), the same as the game, so that blend shows.
 - **Road network:** `level.roads` is an array of chains, each a Hermite spline through nodes with a
@@ -58,7 +59,7 @@ game's textures; `?level=levels/<name>.json` opens a save. `tools/open_level_edi
   junction are separate ribbons lifted 1 cm apart, with the per-pixel edge discard making the union. In 2D a junction
   is an orange disc. The bake rows use the concatenated sample index.
   Editing: the toolbar's Tool select decides what a click on empty ground does: **Pan** (the default) only pans and selects — nothing can be dragged in it, **Trees** adds a tree of the "New tree" species, **Roads** extends the selected road
-  end (or starts a road if none is selected). Click a node to select, drag it to move; clicking the selected node again selects the next node within reach of the pointer (`nodesNear`), so nodes stacked under it (a junction's road ends) can be reached; **n** then click starts a road; double-click a road inserts a node; **x** splits the road at the selected
+  end (with none selected, a double-click on empty ground starts a new road). Click a node to select, drag it to move; clicking the selected node again selects the next node within reach of the pointer (`nodesNear`), so nodes stacked under it (a junction's road ends) can be reached; **n** then click starts a road; double-click a road inserts a node; **x** splits the road at the selected
   node; a road end sharing its point (within 0.75 m) with another road's end offers **Join with road N** (`joinRoad`), merging the two into one chain; Delete removes a node, shift+Delete the whole road. Dragging or placing a road end within 12 px of another
   road's node snaps onto it, forming a junction. `tools/geo/pack_level.js` clears trees and cover off every road. It takes the save format (`pack`/`unpack`) out of `level_editor_lab.html` by text and the road samples and polygon distance from the labs WASM (`build/labs/labs.js`, built by `tools/build_labs.sh`), so it measures roads the way the game does.
   A selected node's **Clear trees off road** button (`clearRoad`) does the same for that node's whole road (**Clear ground cover off road** clears only the cover, out to the pop-up's own distance, 0.5 m by default), with the
@@ -161,8 +162,17 @@ are not saved: chain ends within `JUNCTION_TOL` (0.75 m) of each other, or of an
 node, cluster into one; the centre is the mean, the half-width the widest node. Each chain's
 height is smoothed on its own (a moving average, then bend flattening: bends tighter than
 `BEND_START_RADIUS`, down to `BEND_GRADE_KEEP` of their grade at `BEND_FLAT_RADIUS`, hand their
-climb to straighter road within `BEND_SPREAD`), then eased over `JUNCTION_BLEND` (25 m) to the
-junction's level, the mean of its chains' smoothed heights there. `Ground::junction_at` gives a
+climb to straighter road within `BEND_SPREAD`), then eased over `JUNCTION_BLEND` (40 m) to the
+junction's level, the mean of the smoothed heights of the chains that pass through it (chains
+that only end there never set it; with no through chain, all members count); junctions within
+that distance of a sample share it (each contributes `1 − smoothstep`, the rest stays the
+chain's own height), and a through chain that alone sets the level is not eased at all.
+`limit_bends` then caps how fast the road's pitch may change between adjacent samples: every
+segment's pitch (`atan(Δheight / arc length)`) may differ from the previous segment's by at most
+`level_road_max_bend_deg` in `config/game.toml` (degrees, default 1.0). Per chain it clips the
+pitch sequence to that bound (skipping segments between two pinned samples) and shifts each
+pinned-to-pinned interval by a constant angle so the pinned heights match (junction samples and
+the inside of levelled gravel patches/yards stay exact, so junctions keep their level). `Ground::junction_at` gives a
 point's junction weight, 1 − smoothstep(1.5 w, 3 w, d); the frame stores it, it eases the
 half-width to the junction's so the edge has no step, and `gravel()` fades ruts, crown, verge
 moss and streaks to an even pad with it.

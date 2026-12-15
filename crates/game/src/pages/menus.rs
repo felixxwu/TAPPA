@@ -39,6 +39,7 @@ pub enum Effect {
     Fps(i64),
     Fullscreen(bool),
     RacingLine(bool),
+    Mirror(bool),
     SteerAssist(bool),
     ManualGearbox(bool),
     Camera(i64),
@@ -57,6 +58,7 @@ pub enum Effect {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum View {
     Pause,
+    PauseCar,
     Settings,
     Tune,
     Wreck,
@@ -172,6 +174,7 @@ impl Menus {
         self.pressed = None;
         let page = match self.view {
             View::Pause => pause::build(&mut self.tree, &self.pause_model, &self.pause.return_card),
+            View::PauseCar => pause::build_car(&mut self.tree, &self.pause_model, &self.pause.return_card),
             View::Settings => settings::build(&mut self.tree, self.settings.page, &self.model),
             View::Tune => tune::build(&mut self.tree, self.tune, self.tune_split),
             View::Wreck => wreck::build(&mut self.tree),
@@ -271,6 +274,12 @@ impl Menus {
     fn back(&mut self) -> Vec<Effect> {
         match self.view {
             View::Pause => self.close_effects(),
+            View::PauseCar => {
+                self.view = View::Pause;
+                self.pause.return_card = pause::CAR_MENU.into();
+                self.show(None);
+                vec![]
+            }
             View::Settings => {
                 if !self.settings.go_back() {
                     self.pause.leave_settings();
@@ -284,7 +293,7 @@ impl Menus {
                 vec![]
             }
             View::Tune => {
-                self.view = View::Pause;
+                self.view = View::PauseCar;
                 self.pause.return_card = "Tune car".into();
                 self.show(None);
                 vec![]
@@ -493,6 +502,7 @@ impl Menus {
     fn page_key(&mut self, key: &str) -> Vec<Effect> {
         match self.view {
             View::Pause => self.pause_key(key),
+            View::PauseCar => self.pause_car_key(key),
             View::Settings => self.settings_key(key),
             View::Tune => self.tune_key(key),
             View::Wreck => self.respawn(),
@@ -576,6 +586,24 @@ impl Menus {
         self.is_open() && self.view == View::Run && self.popup.is_none()
     }
 
+    fn pause_car_key(&mut self, key: &str) -> Vec<Effect> {
+        if key == pause::CAR_MENU {
+            return self.back();
+        }
+        match key {
+            "Tune car" => {
+                self.view = View::Tune;
+                self.show(None);
+                vec![]
+            }
+            k if self.pause_model.extras.iter().any(|e| e == k) => {
+                self.close();
+                vec![Effect::RunKey(k.into())]
+            }
+            _ => vec![],
+        }
+    }
+
     fn pause_key(&mut self, key: &str) -> Vec<Effect> {
         match key {
             "Resume" => self.close_effects(),
@@ -587,7 +615,7 @@ impl Menus {
                 self.close();
                 vec![Effect::QuitRun]
             }
-            k if self.pause_model.extras.iter().any(|e| e == k) => {
+            k if self.pause_model.extras.iter().any(|e| e == k) && !["Change car", "Upgrades"].contains(&k) => {
                 self.close();
                 vec![Effect::RunKey(k.into())]
             }
@@ -598,8 +626,9 @@ impl Menus {
                 self.show(None);
                 vec![]
             }
-            "Tune car" => {
-                self.view = View::Tune;
+            "Car" => {
+                self.view = View::PauseCar;
+                self.pause.return_card = pause::CAR_MENU.into();
                 self.show(None);
                 vec![]
             }
@@ -751,7 +780,7 @@ impl Menus {
         }
         if let Some(v) = key.strip_prefix("option:").and_then(|v| v.parse::<i64>().ok()) {
             let fx = match self.settings.page {
-                SettingsPage::Display => {
+                SettingsPage::FrameRate => {
                     self.model.fps = v;
                     Effect::Fps(v)
                 }
@@ -781,6 +810,11 @@ impl Menus {
                 self.model.racing_line = !self.model.racing_line;
                 self.show(Some(key));
                 vec![Effect::RacingLine(self.model.racing_line)]
+            }
+            "mirror" => {
+                self.model.mirror = !self.model.mirror;
+                self.show(Some(key));
+                vec![Effect::Mirror(self.model.mirror)]
             }
             "ffb_invert" if self.settings.page == SettingsPage::Wheel => {
                 self.model.ffb_invert = !self.model.ffb_invert;
@@ -822,6 +856,11 @@ impl Menus {
                 vec![Effect::DevMode(self.model.dev_mode)]
             }
             "controls" if self.settings.page == SettingsPage::List => {
+                self.settings.open(key);
+                self.show(None);
+                vec![]
+            }
+            "frame_rate" if self.settings.page == SettingsPage::Display => {
                 self.settings.open(key);
                 self.show(None);
                 vec![]

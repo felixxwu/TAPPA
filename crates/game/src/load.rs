@@ -62,7 +62,6 @@ pub struct LevelState {
     pub cover: Vec<u8>,
     pub statics: StaticBodies,
     pub ground: BTreeMap<Coord, (u32, f64)>,
-    pub line_bodies: Vec<u32>,
     pub active: Vec<crate::world::LinePose>,
     pub shop_labels: Vec<crate::world_systems::rallies::Label>,
 }
@@ -104,7 +103,7 @@ impl Game {
         });
         let json_spectators = json.clone();
         let mut game = Game::new(gw, car);
-        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new(), line_bodies: Vec::new(), active: Vec::new(), shop_labels: shared.shop_labels.clone() });
+        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new(), active: Vec::new(), shop_labels: shared.shop_labels.clone() });
         game.surface = Some(Box::new(TerrainSurface(terrain.clone())));
         game.trees = Some(trees);
         game.fences = Some(fences);

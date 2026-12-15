@@ -58,10 +58,12 @@ pause list, the account forms and the `< Back` at the foot of every scrolled pag
 
 A top-right Pause button (two bars, `hud::chrome::paint_pause_button`), Esc or gamepad Start
 opens it over a darkened backdrop as a list titled **Paused**: **Resume**, **Reset to road**,
-**Photo Mode**, the host's extra rows (`PauseModel::extras`), **Settings**. The extras come
-from `Game::pause_model`: **Quit run** during a run, and Change car / Upgrades / Teleport /
-Leave free roam in free roam ([rally-runs.md](rally-runs.md)). An extra row closes the menu
-and is sent on as `Effect::RunKey`.
+**Photo Mode**, **Car  >**, the remaining host extras (`PauseModel::extras`), **Settings**.
+The extras come from `Game::pause_model`: **Quit run** during a run, and Change car / Upgrades
+/ Teleport / Leave free roam in free roam ([rally-runs.md](rally-runs.md)). The **Car** submenu
+(`View::PauseCar`, `pause::build_car`) holds **Tune car**, plus **Change car** and **Upgrades**
+in free roam; Back returns to the pause list. An extra row closes the menu and is sent on as
+`Effect::RunKey`.
 
 - Opening always lands the cursor on Resume; coming back from Settings or photo mode puts it
   on the row that left (`Pause::return_card`).

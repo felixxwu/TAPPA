@@ -140,8 +140,9 @@ past the tail, pitched down `mirror_pitch_down_deg`, with vertical FOV `mirror_f
 `mirror_width_frac` of the pane width and `mirror_aspect` wide in renderer pixels (the horizontal
 stretch makes it that much wider on screen), `mirror_top_frac` down from the top.
 
-- **Shown in all driving views** (chase, bonnet, cockpit), always on, in the main play pane and in each
-  split-screen pane (sized to its own pane). Hidden behind menus, the stage replay, spectating, photo mode,
+- **Off by default, turned on in Settings → Display** ("Rear-view mirror", profile setting
+  `rear_view_mirror`, `hud::live::mirror_on`). When on it shows in all driving views (chase, bonnet,
+  cockpit), in the main play pane and in each split-screen pane (sized to its own pane). Hidden behind menus, the stage replay, spectating, photo mode,
   the main-menu flyover, a wreck and any free/idle-orbit camera eye (`hud::live::mirror_shown`, plus the
   `World::eye` / `Shell::eye_set` override checks).
 - **HUD top labels go under it**: `LiveHud::paint` starts its stack at `top_label_start(mirror_bottom)`,

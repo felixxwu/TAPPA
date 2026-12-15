@@ -11,7 +11,7 @@
   input[type=number] { width: 70px; }
   .val { color: #9ab; min-width: 34px; font-family: ui-monospace, monospace; }
   #coverBar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
-  #coverBar[hidden], #fenceBar[hidden], #steepBar[hidden] { display: none; }
+  #coverBar[hidden], #fenceBar[hidden], #steepBar[hidden], #bendBar[hidden] { display: none; }
   #views { flex: 1; display: flex; min-height: 0; }
   #views > div { flex: 1; position: relative; min-width: 0; border-left: 1px solid #333; overflow: hidden; }
   #views canvas { display: block; width: 100%; height: 100%; }
@@ -35,9 +35,10 @@
   <button id="random">🎲 Random</button>
   <button id="reset">Reset</button>
   <button id="undo" title="Ctrl/⌘ Z">Undo</button><button id="redo" title="Ctrl/⌘ Shift Z, Ctrl Y">Redo</button>
-  <label>Tool <select id="tool"><option value="pan">Pan</option><option value="tree">Trees</option><option value="road">Roads</option><option value="cover">Ground cover</option><option value="spec">Spectators (P)</option><option value="tele">Teleport (T)</option><option value="shop">Shop (H)</option><option value="fcam">Farm camera (V)</option><option value="fence">Fences (F)</option><option value="patch">Gravel patch (G)</option><option value="steep">Steep roads</option></select></label>
+  <label>Tool <select id="tool"><option value="pan">Pan</option><option value="tree">Trees</option><option value="road">Roads</option><option value="cover">Ground cover</option><option value="spec">Spectators (P)</option><option value="tele">Teleport (T)</option><option value="shop">Shop (H)</option><option value="fcam">Farm camera (V)</option><option value="fence">Fences (F)</option><option value="patch">Gravel patch (G)</option></select></label>
   <span id="fenceBar" hidden><label>Kind <select id="fenceKind"><option>fence</option><option>hedge</option></select></label> click to add points, Enter or Esc to finish</span>
-  <span id="steepBar" hidden><label>Steeper than <input id="steepGrade" type="number" min="0" step="0.1" value="10"> % grade</label><span class="val" id="steepCount"></span></span>
+  <span id="steepBar"><label>Steep roads over <input id="steepGrade" type="number" min="0" step="0.1" value="10"> % grade</label><span class="val" id="steepCount"></span></span>
+  <span id="bendBar"><label>Road bends over <input id="bendDeg" type="number" min="0" step="0.1" value="1"> °</label><span class="val" id="bendCount"></span></span>
   <label title="The game's snow weather turns the whole map snowy">Snow preview <input id="snowPreview" type="checkbox"></label>
   <span id="coverBar" hidden>
     <label>Cover <select id="coverType"></select></label>
@@ -299,7 +300,6 @@ const teleTool = () => $("tool").value === "tele";
 const fenceTool = () => $("tool").value === "fence";
 let fenceDraft = null; // index of the line being drawn: each click in the Fences tool extends it
 const patchTool = () => $("tool").value === "patch";
-const steepTool = () => $("tool").value === "steep";
 let coverRgbs = {};
 function coverPaintRect(c0, r0, c1, r1) {
   const w = c1 - c0 + 1, h = r1 - r0 + 1, img = new ImageData(w, h), d = img.data;
@@ -460,6 +460,8 @@ let patchH = [];
 let samples = [], juncs = [], roadPath = new Path2D(), heights = new Float32Array(1), roadD = new Float32Array(1); // roadD: metres beyond the road's edge
 let steepFlags = [], steepPath = new Path2D(), steepDirty = true;
 const steepGrade = () => { const raw = $("steepGrade").value.trim(), v = raw === "" ? NaN : +raw; return Number.isFinite(v) && v >= 0 ? v : 10; };
+let bendFlags = [], bendPath = new Path2D(), bendDirty = true;
+const bendDeg = () => { const raw = $("bendDeg").value.trim(), v = raw === "" ? NaN : +raw; return Number.isFinite(v) && v >= 0 ? v : 1; };
 const inWin = (x, z, m = 0) => T.full || x > T.x0 - m && x < T.x0 + WW() + m && z > T.z0 - m && z < T.z0 + WW() + m;
 const yardList = () => (level.gravelYards ?? []).filter(p => p.length >= 3);
 // A farm's buildings live in level.farms[].parts (the game merges each farm into one mesh); the lab draws them as ordinary buildings.
@@ -475,18 +477,28 @@ function rebuildRoads() {
   roadPath = new Path2D();
   samples.forEach(s => s.first ? roadPath.moveTo(s.x, s.z) : roadPath.lineTo(s.x, s.z));
   rebuildSteep();
+  rebuildBends();
 }
-function rebuildSteep() {
-  steepFlags = labGround ? Array.from(labGround.steep_samples(steepGrade())) : [];
-  steepPath = new Path2D();
+function rebuildRoadMask(flags, path, countId, label, on) {
   let total = 0, hit = 0;
   for (let i = 0; i < samples.length - 1; i++) {
     if (samples[i + 1].first) continue;
     total++;
-    if (steepFlags[i]) { hit++; steepPath.moveTo(samples[i].x, samples[i].z); steepPath.lineTo(samples[i + 1].x, samples[i + 1].z); }
+    if (flags[i]) { hit++; path.moveTo(samples[i].x, samples[i].z); path.lineTo(samples[i + 1].x, samples[i + 1].z); }
   }
-  $("steepCount").textContent = steepTool() ? `${hit} of ${total} (${total ? Math.round(hit * 100 / total) : 0}%) over ${steepGrade()}%` : "";
+  $(countId).textContent = on ? `${hit} of ${total} (${total ? Math.round(hit * 100 / total) : 0}%) over ${label}` : "";
+}
+function rebuildSteep() {
+  steepFlags = labGround ? Array.from(labGround.steep_samples(steepGrade())) : [];
+  steepPath = new Path2D();
+  rebuildRoadMask(steepFlags, steepPath, "steepCount", `${steepGrade()}%`, show.steep);
   steepDirty = mapDirty = true;
+}
+function rebuildBends() {
+  bendFlags = labGround ? Array.from(labGround.bend_samples(bendDeg())) : [];
+  bendPath = new Path2D();
+  rebuildRoadMask(bendFlags, bendPath, "bendCount", `${bendDeg()}°`, show.bends);
+  bendDirty = mapDirty = true;
 }
 // The 3D ground window follows the view centre, snapped to 24 m so the grid and the grass texture stay put as it moves.
 function placeWindow() {
@@ -616,14 +628,15 @@ function draw2D() {
     ctx.strokeStyle = a.t >= 0.5 ? "#6b6d72" : "#b9ad93";
     ctx.lineWidth = a.w * 2; ctx.beginPath(); ctx.moveTo(a.x, a.z); ctx.lineTo(b.x, b.z); ctx.stroke();
   }
-  if (show.roads && steepTool()) {
-    ctx.strokeStyle = "rgba(255,70,45,.8)";
-    if (big() && view.zoom < 0.5) { ctx.lineWidth = Math.max(6, 2 / view.zoom); ctx.stroke(steepPath); }
+  for (const [on, col, flags, path] of [[show.steep, "#ff1400", steepFlags, steepPath], [show.bends, "#ff8c00", bendFlags, bendPath]]) {
+    if (!on) continue;
+    ctx.strokeStyle = col;
+    if (big() && view.zoom < 0.5) { ctx.lineWidth = Math.max(8, 3 / view.zoom); ctx.stroke(path); }
     else for (let i = 0; i < samples.length - 1; i++) {
-      if (!steepFlags[i]) continue;
+      if (!flags[i]) continue;
       const a = samples[i], b = samples[i + 1];
       if (Math.max(a.x, b.x) < vx0 || Math.min(a.x, b.x) > vx1 || Math.max(a.z, b.z) < vz0 || Math.min(a.z, b.z) > vz1) continue;
-      ctx.lineWidth = a.w * 2; ctx.beginPath(); ctx.moveTo(a.x, a.z); ctx.lineTo(b.x, b.z); ctx.stroke();
+      ctx.lineWidth = a.w * 2 + 2; ctx.beginPath(); ctx.moveTo(a.x, a.z); ctx.lineTo(b.x, b.z); ctx.stroke();
     }
   }
   ctx.fillStyle = "rgba(255,150,40,.25)"; ctx.strokeStyle = "#f93"; ctx.lineWidth = 2 / view.zoom;
@@ -783,7 +796,7 @@ cv.onpointerdown = e => {
   if (paintTool() && e.button === 0) { drag = { paint: true, shift: e.shiftKey, last: toWorld(...px(e)) }; coverStroke(drag, drag.last); return; }
   let h = paintTool() ? null : hit(...px(e)), clicked = null;
   // in Pan mode nothing drags; otherwise only the selected tree can be dragged and nodes drag straight away. Pressing on anything undraggable pans the map, and a plain click selects it
-  if (h && ($("tool").value === "pan" || steepTool()) || h?.type === "tree" && !(sel?.type === h.type && sel.i === h.i && sel.c === h.c)) { clicked = h.type === "handle" ? null : h; h = null; }
+  if (h && ($("tool").value === "pan") || h?.type === "tree" && !(sel?.type === h.type && sel.i === h.i && sel.c === h.c)) { clicked = h.type === "handle" ? null : h; h = null; }
   const onSel = h?.type === "handle" || h?.type === "node" && sel?.type === "node" && sel.c === h.c && sel.i === h.i;
   const wasSelected = onSel && nodesNear(...px(e)).some(n => n.c === sel.c && n.i === sel.i);
   drag = { sx: e.clientX, sz: e.clientY, moved: false, item: h, clicked, wasSelected, vx: view.x, vz: view.z, shift: e.shiftKey };
@@ -824,7 +837,7 @@ cv.onpointerup = e => {
   else if (drag && !drag.moved && !drag.item && !paintTool()) {
     const [x, z] = toWorld(...px(e));
     if (newRoadArmed) newRoad(x, z);
-    else if ($("tool").value === "road") extendRoad(x, z);
+    else if ($("tool").value === "road") { if (!extendRoad(x, z)) select(null); }
     else if (patchTool()) { const s = 6, q = (dx, dz) => ({ x: Math.round((x + dx) * 10) / 10, z: Math.round((z + dz) * 10) / 10 });
       (level.gravelPatches ??= []).push([q(-s, -s), q(s, -s), q(s, s), q(-s, s)]); select({ type: "pv", p: level.gravelPatches.length - 1, i: 0 }); changed(true); save(); }
     else if (shopTool()) { (level.shops ??= []).push({ x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, stock: [] }); select({ type: "shop", i: level.shops.length - 1 }); changed(); save(); }
@@ -848,6 +861,7 @@ cv.ondblclick = e => {
     const a = poly[i], b = poly[(i + 1) % poly.length];
     if (polygonDistance([a, b, a], x, z) < 6 / view.zoom) { poly.splice(i + 1, 0, { x, z }); select({ type: "pv", p, i: i + 1 }); changed(true); save(); return; }
   }
+  if ($("tool").value === "road" && !(sel?.type === "node" && (sel.i === 0 || sel.i === level.roads[sel.c].length - 1))) { newRoad(x, z); return; }
   if (samples.length < 2) return;
   const near = nearestRoad(x, z, samples);
   if (near.d > samples[near.i].w + 6 / view.zoom) return;
@@ -870,10 +884,11 @@ function newRoad(x, z) {
 }
 function extendRoad(x, z) {
   const road = sel?.type === "node" ? level.roads[sel.c] : null;
-  if (!road || sel.i && sel.i !== road.length - 1) return newRoad(x, z);
+  if (!road || sel.i && sel.i !== road.length - 1) return false;
   const atStart = sel.i === 0 && road.length > 1, p = snapNear(sel.c, x, z), n = node(p.x, p.z, road[sel.i].w), c = sel.c;
   if (atStart) road.unshift(n); else road.push(n);
   select({ type: "node", c, i: atStart ? 0 : road.length - 1 }); changed(true); save();
+  return true;
 }
 function splitRoad() {
   const road = level.roads[sel.c], i = sel.i, n = road[i];
@@ -1119,13 +1134,15 @@ $("relief").oninput = e => { level.relief = +e.target.value; $("v_relief").textC
 $("save").onclick = async () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(await packForDownload(level))])); a.download = "level.json"; a.click(); };
 $("loadBtn").onclick = () => $("loadFile").click();
 $("loadFile").onchange = async e => { try { level = await unpackAsync(JSON.parse(await e.target.files[0].text())); loaded(); } catch (err) { alert("Not a level file: " + err.message); } };
-$("tool").onchange = () => { fenceDraft = null; $("fenceBar").hidden = !fenceTool(); $("coverBar").hidden = !coverTool(); $("steepBar").hidden = !steepTool(); if (steepTool()) rebuildSteep(); else $("steepCount").textContent = ""; if (paintTool() || specTool()) select(null); mapDirty = true; };
+$("tool").onchange = () => { fenceDraft = null; $("fenceBar").hidden = !fenceTool(); $("coverBar").hidden = !coverTool(); if (paintTool() || specTool()) select(null); mapDirty = true; };
 $("steepGrade").oninput = () => rebuildSteep();
+$("bendDeg").oninput = () => rebuildBends();
 // The map legend: each layer can be hidden; hidden roads and trees can't be clicked either.
-const LAYERS = { trees: ["Trees", "#4a7a3a"], buildings: ["Buildings", "#8a6a5a"], logPiles: ["Log piles", "#c8873a"], spectators: ["Spectators", "#e65aa0"], teleports: ["Teleports", "#3ad0e6"], shops: ["Shops", "#f0f"], farmSites: ["Farms", "#8fe36a"], farmCameras: ["Farm cameras", "#ff9a3c"], plots: ["Crop plots", "#b08850"], fences: ["Fences", "#7a5a36"], roads: ["Roads", "#b9ad93"], patches: ["Gravel patches", "#c9bc9f"], cover: ["Ground cover", "#6a8a4a"], contours: ["Contours", "#2a3a20"] };
+const LAYERS = { trees: ["Trees", "#4a7a3a"], buildings: ["Buildings", "#8a6a5a"], logPiles: ["Log piles", "#c8873a"], spectators: ["Spectators", "#e65aa0"], teleports: ["Teleports", "#3ad0e6"], shops: ["Shops", "#f0f"], farmSites: ["Farms", "#8fe36a"], farmCameras: ["Farm cameras", "#ff9a3c"], plots: ["Crop plots", "#b08850"], fences: ["Fences", "#7a5a36"], roads: ["Roads", "#b9ad93"], patches: ["Gravel patches", "#c9bc9f"], cover: ["Ground cover", "#6a8a4a"], contours: ["Contours", "#2a3a20"], steep: ["Steep roads", "#ff1400"], bends: ["Road bends", "#ff8c00"] };
 const show = Object.fromEntries(Object.keys(LAYERS).map(k => [k, true]));
-$("legend").innerHTML = Object.entries(LAYERS).map(([k, [name, col]]) => `<label><input type="checkbox" data-layer="${k}" checked><i style="background:${col}"></i>${name}</label>`).join("");
-$("legend").onchange = e => { show[e.target.dataset.layer] = e.target.checked; if (sel && !show[sel.type === "tree" ? "trees" : sel.type === "spec" ? "spectators" : sel.type === "tele" ? "teleports" : sel.type === "plot" ? "plots" : sel.type === "fcam" ? "farmCameras" : sel.type === "shop" ? "shops" : sel.type === "fnode" ? "fences" : sel.type === "pv" ? "patches" : "roads"]) select(null); mapDirty = true; };
+$("legend").innerHTML = Object.entries(LAYERS).map(([k, [name, col]]) => `<label><input type="checkbox" data-layer="${k}" checked><i style="background:${col}"></i>${name}</label>`).join("") + `<button id="legendNone">Deselect all</button>`;
+$("legend").onchange = e => { show[e.target.dataset.layer] = e.target.checked; if (e.target.dataset.layer === "steep") rebuildSteep(); if (e.target.dataset.layer === "bends") rebuildBends(); if (sel && !show[sel.type === "tree" ? "trees" : sel.type === "spec" ? "spectators" : sel.type === "tele" ? "teleports" : sel.type === "plot" ? "plots" : sel.type === "fcam" ? "farmCameras" : sel.type === "shop" ? "shops" : sel.type === "fnode" ? "fences" : sel.type === "pv" ? "patches" : "roads"]) select(null); mapDirty = true; };
+$("legendNone").onclick = () => { for (const k of Object.keys(LAYERS)) { show[k] = false; $("legend").querySelector(`[data-layer="${k}"]`).checked = false; } rebuildSteep(); rebuildBends(); select(null); mapDirty = true; };
 $("brush").oninput = () => { $("v_brush").textContent = $("brush").value + " m"; mapDirty = true; };
 $("v_brush").textContent = $("brush").value + " m";
 $("coverMode").onchange = () => mapDirty = true;
@@ -1344,26 +1361,29 @@ patchMat.onBeforeCompile = sh => {
 };
 const patchMesh = new THREE.Mesh(new THREE.BufferGeometry(), patchMat);
 scene.add(patchMesh);
-const steepMat = new THREE.MeshBasicMaterial({ color: 0xff4028, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -24 });
-const steepMesh = new THREE.Mesh(new THREE.BufferGeometry(), steepMat);
-steepMesh.frustumCulled = false;
-scene.add(steepMesh);
-function rebuildSteep3D() {
+const roadMaskMat = col => new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -24 });
+const steepMesh = new THREE.Mesh(new THREE.BufferGeometry(), roadMaskMat(0xff1000));
+const bendMesh = new THREE.Mesh(new THREE.BufferGeometry(), roadMaskMat(0xff8c00));
+steepMesh.frustumCulled = bendMesh.frustumCulled = false;
+scene.add(steepMesh, bendMesh);
+function fillRoadMask(mesh, flags, lift) {
   const p = [], idx = [];
   for (let i = 0; i < samples.length - 1; i++) {
-    if (!steepFlags[i]) continue;
+    if (!flags[i]) continue;
     const a = samples[i], b = samples[i + 1];
     if (!inWin(a.x, a.z, 15) && !inWin(b.x, b.z, 15)) continue;
     const [anx, anz] = frameAt(i), [bnx, bnz] = frameAt(i + 1), base = p.length / 3;
-    const ya = a.h + 0.12, yb = b.h + 0.12;
+    const ya = a.h + lift, yb = b.h + lift;
     p.push(a.x + anx * a.w, ya, a.z + anz * a.w, a.x - anx * a.w, ya, a.z - anz * a.w, b.x + bnx * b.w, yb, b.z + bnz * b.w, b.x - bnx * b.w, yb, b.z - bnz * b.w);
     idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
   }
-  steepMesh.geometry.dispose();
-  steepMesh.geometry = new THREE.BufferGeometry();
-  steepMesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
-  steepMesh.geometry.setIndex(idx);
+  mesh.geometry.dispose();
+  mesh.geometry = new THREE.BufferGeometry();
+  mesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+  mesh.geometry.setIndex(idx);
 }
+function rebuildSteep3D() { fillRoadMask(steepMesh, steepFlags, 0.35); }
+function rebuildBends3D() { fillRoadMask(bendMesh, bendFlags, 0.45); }
 
 // The ground under each cover type takes the average of its tufts' colours (the game bakes the same into its terrain), with ragged cell edges.
 const coverTints = {};
@@ -1453,7 +1473,7 @@ function rebuild3DTerrain() {
   patchMesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(pp, 3));
   patchMesh.geometry.setAttribute("color", new THREE.Float32BufferAttribute(pc, 3));
   patchMesh.geometry.setIndex(pi);
-  steepDirty = true;
+  steepDirty = bendDirty = true;
 }
 
 // Unit normal of the road at sample i, from its neighbours on the same road.
@@ -1778,7 +1798,9 @@ function frame() {
   if (!wrap.hidden) {
     if (ground3DDirty) { rebuild3DTerrain(); ground3DDirty = false; }
     if (steepDirty) { rebuildSteep3D(); steepDirty = false; }
-    steepMesh.visible = steepTool();
+    if (bendDirty) { rebuildBends3D(); bendDirty = false; }
+    steepMesh.visible = show.steep;
+    bendMesh.visible = show.bends;
     if (treesDirty) { rebuild3DTrees(); rebuild3DBuildings(); rebuild3DLogPiles(); rebuild3DSpectators(); rebuild3DTeleports(); rebuild3DFences(); treesDirty = false; }
     animateTeleports(now / 1000);
     U.uCenter.value.set(view.x, 0, view.z); U.uTime.value = now / 1000;

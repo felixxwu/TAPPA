@@ -11,6 +11,7 @@ pub enum SettingsPage {
     List,
     Audio,
     Display,
+    FrameRate,
     Camera,
     Controls,
     Bindings,
@@ -37,6 +38,7 @@ impl Settings {
         self.page = match self.page {
             SettingsPage::Device(_) => SettingsPage::Devices,
             SettingsPage::Bindings | SettingsPage::Wheel | SettingsPage::Devices => SettingsPage::Controls,
+            SettingsPage::FrameRate => SettingsPage::Display,
             _ => SettingsPage::List,
         };
         stepped
@@ -46,6 +48,7 @@ impl Settings {
         self.page = match key {
             "audio" => SettingsPage::Audio,
             "display" => SettingsPage::Display,
+            "frame_rate" => SettingsPage::FrameRate,
             "camera" => SettingsPage::Camera,
             "controls" => SettingsPage::Controls,
             "bindings" => SettingsPage::Bindings,
@@ -137,6 +140,7 @@ pub struct SettingsModel {
     pub fullscreen: bool,
     pub can_fullscreen: bool,
     pub racing_line: bool,
+    pub mirror: bool,
     pub steer_assist: bool,
     pub manual_gearbox: bool,
     pub camera: i64,
@@ -175,7 +179,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_rumble: 1.0, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
+        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_rumble: 1.0, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, mirror: false, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
     }
 }
 
@@ -231,7 +235,10 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             }
         }
         SettingsPage::Display => {
-            options(tree, &mut page, page_box, "Display", "Limit the frame rate:", &FPS_OPTIONS, m.fps, &mut order, false);
+            heading(tree, page_box, "Display", None);
+            let b = back_button(tree, page_box, "Frame rate  >");
+            page.key(b, "frame_rate");
+            order.push(vec![b]);
             if m.can_fullscreen {
                 let b = back_button(tree, page_box, &format!("Fullscreen: {}", if m.fullscreen { "on" } else { "off" }));
                 page.key(b, "fullscreen");
@@ -240,10 +247,14 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             let b = back_button(tree, page_box, &format!("Racing line: {}", if m.racing_line { "on" } else { "off" }));
             page.key(b, "racing_line");
             order.push(vec![b]);
+            let b = back_button(tree, page_box, &format!("Rear-view mirror: {}", if m.mirror { "on" } else { "off" }));
+            page.key(b, "mirror");
+            order.push(vec![b]);
             let b = back_button(tree, page_box, &format!("Steering assist: {}", if m.steer_assist { "on" } else { "off" }));
             page.key(b, "steer_assist");
             order.push(vec![b]);
         }
+        SettingsPage::FrameRate => options(tree, &mut page, page_box, "Frame rate", "Limit the frame rate:", &FPS_OPTIONS, m.fps, &mut order, false),
         SettingsPage::Camera => options(tree, &mut page, page_box, "Camera", "Pick your camera angle:", &CAMERA_OPTIONS, m.camera, &mut order, false),
         SettingsPage::Schemes => options(tree, &mut page, page_box, "Mobile controls", "Pick a touch layout:", &SCHEME_OPTIONS, m.scheme, &mut order, true),
         SettingsPage::Reset => {

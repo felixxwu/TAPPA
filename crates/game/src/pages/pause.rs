@@ -14,11 +14,21 @@ impl PauseModel {
     }
 }
 
+pub const CAR_MENU: &str = "Car";
+const CAR_ITEMS: [&str; 3] = ["Tune car", "Change car", "Upgrades"];
+
 pub fn entries(m: &PauseModel) -> Vec<Entry> {
     let host = |l: &String| Entry::new(l, l);
-    let mut e: Vec<Entry> = ["Resume", "Reset to road", "Photo Mode", "Tune car"].map(|l| Entry::new(l, l)).into();
-    e.extend(m.extras.iter().map(host));
+    let mut e: Vec<Entry> = ["Resume", "Reset to road", "Photo Mode"].map(|l| Entry::new(l, l)).into();
+    e.push(Entry::new(CAR_MENU, "Car  >"));
+    e.extend(m.extras.iter().filter(|l| !CAR_ITEMS.contains(&l.as_str())).map(host));
     e.push(Entry::new("Settings", "Settings"));
+    e
+}
+
+pub fn car_entries(m: &PauseModel) -> Vec<Entry> {
+    let mut e = vec![Entry::new("Tune car", "Tune car")];
+    e.extend(m.extras.iter().filter(|l| CAR_ITEMS.contains(&l.as_str()) && l.as_str() != "Tune car").map(|l| Entry::new(l, l)));
     e
 }
 
@@ -26,6 +36,12 @@ pub fn build(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
     let entries = entries(m);
     let selected = entries.iter().position(|e| e.key == selected).unwrap_or(0);
     list_page(tree, &ListSpec { title: "Paused".into(), rows: entries, selected, back_key: Some("Resume".into()), backdrop: true, ..Default::default() })
+}
+
+pub fn build_car(tree: &mut Tree, m: &PauseModel, selected: &str) -> Page {
+    let entries = car_entries(m);
+    let selected = entries.iter().position(|e| e.key == selected).unwrap_or(0);
+    list_page(tree, &ListSpec { title: "Car".into(), rows: entries, selected, back_key: Some(CAR_MENU.into()), backdrop: true, ..Default::default() })
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {
@@ -116,7 +132,7 @@ impl Pause {
                 self.return_card = key.into();
                 PauseEffect::PhotoMode
             }
-            "Tune car" => PauseEffect::None,
+            "Tune car" | "Car" => PauseEffect::None,
             "Settings" => {
                 self.in_settings = true;
                 PauseEffect::ShowSettings

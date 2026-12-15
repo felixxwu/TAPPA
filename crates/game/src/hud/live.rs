@@ -21,8 +21,18 @@ pub fn mirror_shown_state(menu_up: bool, paused: bool, replay: bool, spectate: b
     !menu_up && !paused && !replay && !spectate && !flyover && !wrecked
 }
 
+pub const MIRROR_KEY: &str = "rear_view_mirror";
+
+pub fn mirror_setting(v: Option<&serde_json::Value>) -> bool {
+    v.and_then(serde_json::Value::as_bool).unwrap_or(false)
+}
+
+pub fn mirror_on(game: &Game) -> bool {
+    mirror_setting(game.profile.get_setting(MIRROR_KEY))
+}
+
 pub fn mirror_shown(game: &Game) -> bool {
-    mirror_shown_state(game.menu_up, game.paused, game.systems.playback.is_some(), game.systems.spectate.is_some(), game.flyover_wanted(), game.systems.wrecked)
+    mirror_on(game) && mirror_shown_state(game.menu_up, game.paused, game.systems.playback.is_some(), game.systems.spectate.is_some(), game.flyover_wanted(), game.systems.wrecked)
 }
 
 pub fn mirror_rect(screen: [f32; 2], c: &config::Config, presented_stretch: f32) -> [f32; 4] {
@@ -262,5 +272,8 @@ mod tests {
         assert!(!mirror_shown_state(false, false, false, false, true, false));
         assert!(!mirror_shown_state(false, false, false, false, false, true));
         assert!(mirror_shown_state(false, false, false, false, false, false));
+        assert!(!mirror_setting(None), "the mirror is off unless turned on");
+        assert!(!mirror_setting(Some(&serde_json::json!(false))));
+        assert!(mirror_setting(Some(&serde_json::json!(true))));
     }
 }

@@ -84,6 +84,30 @@ impl LabGround {
         out
     }
 
+    pub fn bend_samples(&self, max_delta_deg: f64) -> Vec<f32> {
+        let r = &self.ground.roads;
+        let n = r.sx.len();
+        let mut pitch = vec![f32::NAN; n];
+        for i in 0..n.saturating_sub(1) {
+            if r.sc[i] != r.sc[i + 1] {
+                continue;
+            }
+            let run = ((r.sx[i + 1] - r.sx[i]) as f64).hypot((r.sz[i + 1] - r.sz[i]) as f64);
+            if run <= 1e-6 {
+                continue;
+            }
+            pitch[i] = ((r.sh[i + 1] - r.sh[i]) as f64 / run).atan().to_degrees() as f32;
+        }
+        let mut out = vec![0.0f32; n];
+        for i in 1..n.saturating_sub(1) {
+            if pitch[i].is_nan() || pitch[i - 1].is_nan() || r.sc[i] != r.sc[i - 1] {
+                continue;
+            }
+            out[i] = (((pitch[i] - pitch[i - 1]).abs() as f64) > max_delta_deg) as u8 as f32;
+        }
+        out
+    }
+
     pub fn natural(&self, x: f64, z: f64) -> f64 {
         self.ground.terrain.natural(x, z)
     }
@@ -204,6 +228,89 @@ mod tests {
         assert!(lab.nearest_road(0.0, 0.0).is_none());
         assert_eq!(lab.height(3.0, 4.0), 0.0);
         assert!(lab.steep_samples(10.0).is_empty());
+    }
+
+    #[test]
+    fn nearby_junctions_share_the_blend() {
+        let level = r#"{
+          "roads": [
+            [{"x":-80,"z":0,"w":3,"tension":1},{"x":-12,"z":0,"w":3,"tension":1},{"x":0,"z":0,"w":3,"tension":1},{"x":12,"z":0,"w":3,"tension":1},{"x":80,"z":0,"w":3,"tension":1}],
+            [{"x":-12,"z":-50,"w":3,"tension":1},{"x":-12,"z":-20,"w":3,"tension":1},{"x":-12,"z":0,"w":3,"tension":1}],
+            [{"x":12,"z":30,"w":3,"tension":1},{"x":12,"z":0,"w":3,"tension":1}]
+          ]
+        }"#;
+        let n = 20;
+        let hm: Vec<f32> = (0..(n + 1) * (n + 1)).map(|i| (i / (n + 1)) as f32).collect();
+        let lab = LabGround::from_json(level, hm, 200.0);
+        let s = lab.samples();
+        let rows: Vec<&[f32]> = s.chunks(8).collect();
+        let mid: Vec<f32> = rows.iter().filter(|r| r[5] == 0.0 && r[0] > -12.0 && r[0] < 12.0).map(|r| r[3]).collect();
+        let step = (1..mid.len()).map(|i| (mid[i] - mid[i - 1]).abs()).fold(0f32, f32::max);
+        assert!(step < 0.3, "a step between two nearby junctions: {step}");
+    }
+
+    #[test]
+    fn a_through_road_keeps_its_height_and_the_side_road_meets_it() {
+        let level = r#"{
+          "roads": [
+            [{"x":-60,"z":0,"w":3,"tension":1},{"x":0,"z":0,"w":3,"tension":1},{"x":60,"z":0,"w":3,"tension":1}],
+            [{"x":0,"z":40,"w":3,"tension":1},{"x":0,"z":20,"w":3,"tension":1},{"x":0,"z":0,"w":3,"tension":1}]
+          ]
+        }"#;
+        let n = 20;
+        let hm: Vec<f32> = (0..(n + 1) * (n + 1)).map(|i| if i / (n + 1) > 10 { 8.0 } else { 0.0 }).collect();
+        let lab = LabGround::from_json(level, hm, 200.0);
+        let s = lab.samples();
+        let rows: Vec<&[f32]> = s.chunks(8).collect();
+        let main: Vec<f32> = rows.iter().filter(|r| r[5] == 0.0).map(|r| r[3]).collect();
+        let worst = main.iter().fold(0f32, |m, &h| m.max(h.abs()));
+        assert!(worst < 0.05, "the through road is lifted by the side road: {worst}");
+        let side_end = rows.iter().filter(|r| r[5] == 1.0).last().unwrap()[3];
+        assert!(side_end.abs() < 0.05, "the side road should meet the through road's level: {side_end}");
+    }
+
+    #[test]
+    fn bend_samples_flags_only_changes_in_gradient() {
+        let level = r#"{
+          "roads": [
+            [{"x":-60,"z":0,"w":3,"tension":1},{"x":0,"z":0,"w":3,"tension":1},{"x":60,"z":0,"w":3,"tension":1}]
+          ]
+        }"#;
+        let n = 20;
+        let hm: Vec<f32> = (0..(n + 1) * (n + 1)).map(|i| if i % (n + 1) > 10 { 30.0 } else { 0.0 }).collect();
+        let lab = LabGround::from_json(level, hm, 200.0);
+        let flags = lab.bend_samples(0.5);
+        let rows: Vec<Vec<f32>> = lab.samples().chunks(8).map(|c| c.to_vec()).collect();
+        let mut changed = 0;
+        for i in 1..rows.len() - 1 {
+            let pitch = |k: usize| (rows[k + 1][3] - rows[k][3]).atan2(rows[k + 1][0] - rows[k][0]);
+            let d = ((pitch(i) - pitch(i - 1)).abs() as f64).to_degrees();
+            assert_eq!(flags[i], (d > 0.5) as u8 as f32, "sample {i} delta {d}");
+            changed += flags[i] as u32;
+        }
+        assert!(changed > 0, "the climb start and summit are bends");
+        assert!(lab.bend_samples(180.0).iter().all(|&f| f == 0.0), "no bend is a 180 degree turn");
+    }
+
+    #[test]
+    fn road_bend_angle_is_capped_at_the_configured_maximum() {
+        let level = r#"{
+          "roads": [
+            [{"x":-80,"z":0,"w":3,"tension":1},{"x":0,"z":0,"w":3,"tension":1},{"x":80,"z":0,"w":3,"tension":1}]
+          ]
+        }"#;
+        let n = 20;
+        let hm: Vec<f32> = (0..(n + 1) * (n + 1)).map(|i| if (8..=12).contains(&(i % (n + 1))) { 40.0 } else { 0.0 }).collect();
+        let lab = LabGround::from_json(level, hm, 200.0);
+        let s = lab.samples();
+        let rows: Vec<&[f32]> = s.chunks(8).collect();
+        let pitch = |i: usize| ((rows[i + 1][3] - rows[i][3]) as f64).atan2((rows[i + 1][0] - rows[i][0]) as f64).to_degrees();
+        let mut worst = 0f64;
+        for i in 1..rows.len() - 2 {
+            worst = worst.max((pitch(i) - pitch(i - 1)).abs());
+        }
+        assert!(worst <= *bake::ground::MAX_BEND_DEG + 0.01, "bend {worst} over the cap {}", *bake::ground::MAX_BEND_DEG);
+        assert!(rows.iter().all(|r| r[3] < 40.0), "the ridge is eased down");
     }
 
     #[test]

@@ -43,9 +43,10 @@ fn the_pause_list_keeps_its_rows_and_the_game_shows_behind_it() {
     let mut tree = Tree::new();
     let page = pause::build(&mut tree, &PauseModel::run(), "Resume");
     tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    for l in ["Resume", "Reset to road", "Photo Mode", "Quit run", "Settings"] {
+    for l in ["Resume", "Reset to road", "Photo Mode", "Car", "Quit run", "Settings"] {
         assert!(page.node(l).is_some(), "{l} row");
     }
+    assert!(page.node("Tune car").is_none(), "car actions live in the Car submenu");
     let mut d = ui::DrawList::default();
     ui::paint(&tree, page.root, &font, &mut d);
     let screen = d.quads.iter().filter(|q| q.rect[2] >= 1280.0 && q.rect[3] >= 720.0).count();
@@ -79,6 +80,26 @@ fn settings_back_steps_out_of_a_sub_page_then_the_menu() {
     assert_eq!(s.page, SettingsPage::Audio);
     assert!(s.go_back());
     assert!(!s.go_back());
+    s.open("frame_rate");
+    assert_eq!(s.page, SettingsPage::FrameRate);
+    assert!(s.go_back());
+    assert_eq!(s.page, SettingsPage::Display);
+    assert!(s.go_back());
+    assert_eq!(s.page, SettingsPage::List);
+}
+
+#[test]
+fn the_frame_rate_page_holds_the_fps_cap_options() {
+    let Some(font) = font() else { return };
+    let mut tree = Tree::new();
+    let page = game::pages::settings::build(&mut tree, SettingsPage::FrameRate, &Default::default());
+    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    let nav = N::of(&tree, page.root).unwrap();
+    N::update(&mut tree, nav);
+    for (v, _, _) in game::pages::settings::FPS_OPTIONS {
+        assert!(page.node(&format!("option:{v}")).is_some(), "{v} FPS option");
+    }
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press(format!("option:{}", game::pages::settings::FPS_OPTIONS[0].0)));
 }
 
 #[test]
@@ -217,7 +238,7 @@ fn fullscreen_button_shows_only_where_it_works_and_is_reachable_by_nav() {
 #[test]
 fn the_display_toggles_are_reachable_by_nav() {
     let Some(font) = font() else { return };
-    for key in ["racing_line", "steer_assist"] {
+    for key in ["frame_rate", "racing_line", "mirror", "steer_assist"] {
         let mut tree = Tree::new();
         let page = game::pages::settings::build(&mut tree, SettingsPage::Display, &Default::default());
         tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
@@ -428,9 +449,7 @@ mod menus {
         m.tune = [0.5, 0.5, 0.5, 0.2];
         m.open();
         laid_out(&mut m, &font);
-        focus(&mut m, "Tune car");
-        m.press(Nav::Accept);
-        laid_out(&mut m, &font);
+        open_tune(&mut m, &font);
         focus(&mut m, "reset");
         let fx = m.press(Nav::Accept);
         assert_eq!(m.tune, [0.05, 0.0, -0.1, 0.0]);
@@ -445,9 +464,7 @@ mod menus {
         m.tune_split = game::pages::tune::Split::Open(0.5);
         m.open();
         laid_out(&mut m, &font);
-        focus(&mut m, "Tune car");
-        m.press(Nav::Accept);
-        laid_out(&mut m, &font);
+        open_tune(&mut m, &font);
         focus(&mut m, "torque_split");
         let fx = m.press(Nav::Right);
         assert!(matches!(&fx[..], [Effect::Tune(k, v)] if k == "torque_split" && *v > 0.0));
@@ -460,9 +477,7 @@ mod menus {
         m.tune_split = game::pages::tune::Split::Locked;
         m.open();
         laid_out(&mut m, &font);
-        focus(&mut m, "Tune car");
-        m.press(Nav::Accept);
-        laid_out(&mut m, &font);
+        open_tune(&mut m, &font);
         assert!(m.page.as_ref().unwrap().node("torque_split").is_none());
     }
 
@@ -472,6 +487,9 @@ mod menus {
         let Some(font) = font() else { return };
         let mut m = Menus::default();
         m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Car");
+        assert!(m.press(Nav::Accept).is_empty());
         laid_out(&mut m, &font);
         focus(&mut m, "Tune car");
         assert!(m.press(Nav::Accept).is_empty());
@@ -494,8 +512,35 @@ mod menus {
         assert_eq!(m.tune, [0.0; 4]);
         m.press(Nav::Back);
         laid_out(&mut m, &font);
-        assert!(m.page.as_ref().unwrap().node("Tune car").is_some(), "back returns to the pause menu");
+        assert!(m.page.as_ref().unwrap().node("Tune car").is_some(), "back returns to the Car submenu");
+        m.press(Nav::Back);
+        laid_out(&mut m, &font);
+        assert!(m.page.as_ref().unwrap().node("Car").is_some(), "back again returns to the pause menu");
         assert!(m.is_open());
+    }
+
+    #[test]
+    fn the_car_submenu_holds_tune_change_and_upgrades_and_back_returns_to_pause() {
+        use game::pages::menus::Effect;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.pause_model = PauseModel { extras: ["Change car", "Upgrades", "Teleport", "Leave free roam"].map(String::from).to_vec() };
+        m.open();
+        laid_out(&mut m, &font);
+        let page = m.page.as_ref().unwrap();
+        assert!(page.node("Car").is_some());
+        for hidden in ["Tune car", "Change car", "Upgrades"] {
+            assert!(page.node(hidden).is_none(), "{hidden} moved into the Car submenu");
+        }
+        assert!(page.node("Teleport").is_some());
+        focus(&mut m, "Car");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        for row in ["Tune car", "Change car", "Upgrades"] {
+            assert!(m.page.as_ref().unwrap().node(row).is_some(), "{row} in the Car submenu");
+        }
+        focus(&mut m, "Change car");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey("Change car".into())]);
     }
 
     #[test]
@@ -618,6 +663,15 @@ mod menus {
         laid_out(&mut m, &font);
         m.press(Nav::Accept);
         assert!(m.wheel_setup_active(), "Next with nothing reported asks again instead of closing");
+    }
+
+    fn open_tune(m: &mut Menus, font: &FontMetrics) {
+        focus(m, "Car");
+        m.press(Nav::Accept);
+        laid_out(m, font);
+        focus(m, "Tune car");
+        m.press(Nav::Accept);
+        laid_out(m, font);
     }
 
     fn focus(m: &mut Menus, key: &str) {

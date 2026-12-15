@@ -32,14 +32,6 @@ pub fn scenery(bake: &Bake, level: &Value, buildings_bin: &[u8]) -> Result<Vec<S
     Ok(out)
 }
 
-pub fn place_start_line(gw: &mut physics::world::GameWorld, shape: &physics::Shape, x: f64, ground: f64, z: f64, yaw: f64) -> u32 {
-    let h = yaw as f32 / 2.0;
-    let turned = shape.transformed([0.0; 3], [0.0, h.sin(), 0.0, h.cos()]);
-    let id = gw.add_static(&turned, [x as f32, ground as f32, z as f32], 1, 1);
-    gw.set_name(id, "Collider");
-    id
-}
-
 pub fn rally_lines(level: &Value, name: &str, seeds: &[i64]) -> Vec<(i64, f64, f64, f64)> {
     let mut out = Vec::new();
     for r in level["rallies"].as_array().into_iter().flatten().filter(|r| r["name"].as_str() == Some(name)) {
@@ -116,25 +108,13 @@ impl crate::Game {
 
     pub fn show_lines(&mut self, lines: &[(i64, f64, f64, f64)]) -> Vec<crate::spectators::GroupDef> {
         let Some(level) = self.level.as_mut() else { return Vec::new() };
-        for id in level.line_bodies.drain(..) {
-            self.world.remove(id);
-        }
         level.active.clear();
         let terrain = self.streamer.as_ref().map(|s| s.terrain.clone());
         let mut crowd = Vec::new();
         for &(seed, x, z, yaw) in lines {
             crowd.extend(crate::world_systems::rallies::crowd_defs(x, z, yaw));
             let y = terrain.as_ref().map_or(0.0, |t| t.bake.height(x, z));
-            let pose = LinePose { seed, x, y, z, yaw };
-            if let Some(t) = terrain.as_ref() {
-                let height = |x: f64, z: f64| t.bake.height(x, z);
-                let ground = line_ground(&pose, &height);
-                let faces = statics::start_line_faces(&dress_line(&pose, &height).mesh.pos, &|x, z| ground(x as f64, z as f64) as f32);
-                if let Some(shape) = physics::Shape::triangle_mesh(&faces) {
-                    level.line_bodies.push(place_start_line(&mut self.world, &shape, x, y, z, yaw));
-                }
-            }
-            level.active.push(pose);
+            level.active.push(LinePose { seed, x, y, z, yaw });
         }
         crowd
     }

@@ -30,9 +30,14 @@ fn strip_index(strip: &str) -> usize {
     STRIPS.iter().position(|s| *s == strip).unwrap_or_else(|| panic!("no strip {strip}"))
 }
 
+fn strip_u(px: f64) -> f64 {
+    let m = px.rem_euclid(STRIP_W as f64);
+    (if m >= STRIP_W as f64 { 0.0 } else { m }) / ATLAS_W as f64
+}
+
 pub fn strip_uv(strip: &str, um: f64, vm: f64) -> [f32; 2] {
     let top = (strip_index(strip) * STRIP_PX) as f64;
-    [(um * PPM / ATLAS_W as f64) as f32, (1.0 - (top + STRIP_PX as f64 - vm.min(STRIP_M) * PPM) / ATLAS_H as f64) as f32]
+    [strip_u(um * PPM) as f32, (1.0 - (top + STRIP_PX as f64 - vm.min(STRIP_M) * PPM) / ATLAS_H as f64) as f32]
 }
 
 pub fn detail_uv(key: &str) -> [f32; 2] {
@@ -457,7 +462,7 @@ impl Builder {
         let uvs: Vec<[f64; 2]> = pts
             .iter()
             .zip(&vs)
-            .map(|(p, v)| [p.dot(a) * PPM / ATLAS_W as f64, 1.0 - (s * STRIP_M + STRIP_M - STRIP_M.min(v - v0)) * PPM / ATLAS_H as f64])
+            .map(|(p, v)| [strip_u(p.dot(a) * PPM), 1.0 - (s * STRIP_M + STRIP_M - STRIP_M.min(v - v0)) * PPM / ATLAS_H as f64])
             .collect();
         self.fan(pts, &uvs, n);
     }
@@ -730,6 +735,17 @@ mod tests {
         let m = build("Stone garage", 3, Size { l: Some(10.0), w: Some(6.0), h: None }).unwrap();
         let max_x = m.pos.chunks(3).map(|p| p[0]).fold(f32::MIN, f32::max);
         assert!(max_x >= 5.0);
+    }
+
+    #[test]
+    fn strip_uvs_stay_in_the_strip_half_and_wrap_at_the_strip_width() {
+        let half = (STRIP_W as f64 / ATLAS_W as f64) as f32;
+        assert!(strip_uv("stone", 18.0, 0.0)[0] < half, "a wall longer than the strip wraps instead of sampling the advert column");
+        assert!((strip_uv("stone", 16.0 + 2.0, 0.0)[0] - strip_uv("stone", 2.0, 0.0)[0]).abs() < 1e-6);
+        for kind in TYPES {
+            let m = build(kind, 5, Size { l: Some(20.0), w: Some(12.0), h: None }).unwrap();
+            if let Some(uv) = m.uv.chunks(2).find(|uv| !(0.0..half).contains(&uv[0])) { panic!("{kind} samples past the strip half: {uv:?}"); }
+        }
     }
 
     #[test]

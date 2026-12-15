@@ -76,6 +76,25 @@ fn load_with_setup() -> Option<(Game, config::CarSetup)> {
 }
 
 #[test]
+fn a_start_line_stands_no_colliders() {
+    let Some(mut game) = load() else { return };
+    let level = game.level.as_ref().unwrap().json.clone();
+    let seeds = game::world::line_seeds();
+    let Some((seed, x, z, yaw)) = game::world::rally_lines(&level, level["rallies"][0]["name"].as_str().unwrap(), &seeds).into_iter().next() else { return };
+    game.show_lines(&[(seed, x, z, yaw)]);
+    let pose = game.level.as_ref().unwrap().active[0].clone();
+    let (s, c) = pose.yaw.sin_cos();
+    let mut hits = 0;
+    for along in [-10.0, -5.0, 0.0, 5.0, 10.0] {
+        for h in [0.5, 1.0, 1.5, 2.0, 3.0, 4.0] {
+            let at = |across: f64| [(pose.x + c * across + s * along) as f32, (pose.y + h) as f32, (pose.z - s * across + c * along) as f32];
+            if game.world.world.cast_ray(at(-15.0), at(15.0), 1, None).is_some() { hits += 1; }
+        }
+    }
+    assert_eq!(hits, 0, "the start line blocks the road");
+}
+
+#[test]
 fn a_loaded_cars_engine_gives_up_at_zero_hp_and_a_swapped_in_car_is_not_wrecked() {
     let Some((mut game, setup)) = load_with_setup() else { return };
     for _ in 0..2 {

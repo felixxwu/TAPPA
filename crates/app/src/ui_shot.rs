@@ -18,10 +18,10 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 30] = [
+const PAGES: [&str; 31] = [
     "stats", "leaderboard", "damage",
     "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "gift", "opponents", "list", "teleport", "teleport_zoom",
-    "settings_display", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
+    "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "join_code", "main_in_lobby",
 ];
 const MONEY: i64 = 3000;
@@ -138,6 +138,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "teleport" | "teleport_zoom" => game::pages::teleport::build(tree, "Teleport").0,
         "settings_audio" => settings::build(tree, SettingsPage::Audio, &SettingsModel { master: 0.5, music: 0.4, ..SettingsModel::default() }),
         "settings_display" => settings::build(tree, SettingsPage::Display, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
+        "settings_framerate" => settings::build(tree, SettingsPage::FrameRate, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
         "settings_camera" => settings::build(tree, SettingsPage::Camera, &SettingsModel::default()),
         "settings_bindings" => settings::build(tree, SettingsPage::Bindings, &SettingsModel::default()),
         "settings_wheel" => settings::build(tree, SettingsPage::Wheel, &SettingsModel::default()),

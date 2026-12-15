@@ -148,11 +148,9 @@ removed by `physics::Trees::fell`); `crowd.rs` is a spectator group's steering
 
 `Game::set_rally(name)` is the one entry point (the saved `level_rally` setting restored by
 `Persist`, the trace `set_rally` step); see [rallies.md](rallies.md). `Game::show_lines`
-builds each line on its ground (`world::dress_line`), makes its concave collider from every
-triangle more than 0.3 m above the ground (`statics::start_line_faces` +
-`Shape::triangle_mesh`), adds it with `world::place_start_line`, records
-`LevelState::active` (`world::LinePose`) for the renderer and feeds `rallies::crowd_defs`
-to `Spectators::set_extra`. `world::rally_lines` picks each end of the named rally.
+records each line in `LevelState::active` (`world::LinePose`, built on its ground by
+`world::dress_line`) for the renderer and feeds `rallies::crowd_defs` to
+`Spectators::set_extra`; start/finish lines have no colliders. `world::rally_lines` picks each end of the named rally.
 
 Drawing: `viewer.rs` `Layout::sync_lines` turns `LevelState::active` into one instance per
 line (two rewritable meshes filled by `show_line`, with coarse levels, so two draw calls

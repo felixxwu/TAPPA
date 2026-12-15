@@ -39,6 +39,7 @@ it, which also owns its default:
 |---|---|---|
 | Mobile control scheme | `game::touch::SETTING_KEY` | `touch::scheme_from_setting` (each HUD frame, `Shell::paint_hud`) |
 | Racing line | `world_systems::run::game::RACING_LINE_KEY` | `racing_line_on` |
+| Rear-view mirror | `game::hud::live::MIRROR_KEY` | `hud::live::mirror_on` (off unless true) |
 | Steering assist | `game::tick::STEER_ASSIST_KEY` | `steer_assist_on` |
 | Key bindings | `game::input::remap::SETTING_KEY` | `play.rs` `sync_bindings`, `Shell::open_pause` |
 | Dev mode | `DEV_MODE_KEY` (`crates/app/src/shell.rs`) | `dev_mode` |
@@ -58,10 +59,10 @@ pause menu opens (`Shell::open_pause`, and the per-frame sync in `Shell::prepare
 
 - **Audio:** Master and Music sliders → `Audio::set_master_volume` / `set_music_volume`, saved as
   `master_volume` / `music_volume` and restored at start (`persist::restore_device_settings`).
-- **Display:** frame-rate options (`FPS_OPTIONS`: Auto, 30, 60, Uncapped; Auto = `fps::AUTO`, resolved each frame by `fps::resolve_auto` to the monitor refresh rate rounded down, read from winit every 2 s in `play.rs` and 60 when unknown; saved as `fps_cap`; `play.rs` waits out the rest of
-  each frame's budget, `game::shell::fps::wait_ms`; the desktop default is `target_fps = -1` (Auto): with vsync (`present_mode = fifo`) an uncapped game queues frames in bursts, a quick few then a long wait, which measured as a 95th-percentile frame of 34 ms against 19 ms with a 58-60 cap), Fullscreen (only where
+- **Display:** its own **Frame rate** submenu (`SettingsPage::FrameRate`, opened by key `frame_rate`, back returns to Display) with the frame-rate options (`FPS_OPTIONS`: Auto, 30, 60, Uncapped; Auto = `fps::AUTO`, resolved each frame by `fps::resolve_auto` to the monitor refresh rate rounded down, read from winit every 2 s in `play.rs` and 60 when unknown; saved as `fps_cap`; `play.rs` waits out the rest of
+  each frame's budget, `game::shell::fps::wait_ms`; the desktop default is `target_fps = -1` (Auto): with vsync (`present_mode = fifo`) an uncapped game queues frames in bursts, a quick few then a long wait, which measured as a 95th-percentile frame of 34 ms against 19 ms with a 58-60 cap), plus the Display toggles: Fullscreen (only where
   `SettingsModel::can_fullscreen`, i.e. not iOS/Android; toggles the window), Racing line,
-  Steering assist.
+  Rear-view mirror (off by default, `Effect::Mirror`), Steering assist.
 - **Camera:** Chase / Bonnet / Cockpit (`CAMERA_OPTIONS`) → `CameraManager::set_mode`, saved as `camera_mode` and
   restored at start.
 - **Controls:** a menu (`SettingsPage::Controls`) with the Gearbox automatic/manual toggle and three submenus, each its own `SettingsPage`: Key bindings (`Bindings`), Racing wheel (`Wheel`: set-up button and the wheel sliders) and Connected devices (`Devices`, then `Device(n)`). Back steps out one level. What follows describes the contents of those pages, top to bottom: key bindings, racing wheel, connected devices. Bindings: one row per action (`BINDINGS`), a keyboard and a controller column;
