@@ -156,6 +156,7 @@ struct Player {
     ghost_rx: Option<(String, Receiver<Result<render::car::CarSource, String>>)>,
     mp: crate::multiplayer::Mp,
     seats: Vec<Seat>,
+    was_split: bool,
     primary_dev: Option<seats::Device>,
     seat_rx: Option<(seats::Device, Receiver<Result<seats::SeatParts, String>>)>,
     preview_failed: Vec<String>,
@@ -296,14 +297,19 @@ impl Player {
         self.window.as_ref().map_or((1, 1), |w| (w.inner_size().width.max(1), w.inner_size().height.max(1)))
     }
 
+    fn split_active(&self) -> bool {
+        !self.seats.is_empty() && self.play.as_ref().is_some_and(|p| p.game.systems.run.is_some())
+    }
+
     fn relayout(&mut self) {
-        let rects = seats::pane_rects(1 + self.seats.len(), self.window_size());
+        let panes = if self.split_active() { 1 + self.seats.len() } else { 1 };
+        let rects = seats::pane_rects(panes, self.window_size());
         let Some(g) = self.gfx.as_mut() else { return };
         let size = (rects[0][2].max(1), rects[0][3].max(1));
         g.world.fit_window(size);
         g.present.set_source(&g.gpu.device, g.world.renderer.color_view());
         g.shell.set_window(size);
-        for (s, r) in self.seats.iter_mut().zip(&rects[1..]) {
+        for (s, r) in self.seats.iter_mut().zip(rects.iter().skip(1)) {
             s.resize(&g.gpu, *r);
         }
     }
@@ -367,8 +373,12 @@ impl Player {
             }
         }
         play.game.systems.local_slots = self.primary_dev.iter().map(|d| d.label()).chain(self.seats.iter().map(|s| s.device.label())).collect();
-        if changed {
-            play.game.systems.run_rev += 1;
+        let split = self.split_active();
+        if changed || split != self.was_split {
+            self.was_split = split;
+            if let Some(p) = self.play.as_mut() {
+                p.game.systems.run_rev += 1;
+            }
             self.relayout();
         }
         let _ = now_s;
@@ -675,7 +685,8 @@ impl App for Player {
     }
 
     fn input(&mut self, ev: DeviceEvent) {
-        if let Some(seat) = self.seats.iter_mut().find(|s| s.owns(&ev)) {
+        let split = self.split_active();
+        if let Some(seat) = self.seats.iter_mut().filter(|_| split).find(|s| s.owns(&ev)) {
             seat.input(&ev);
             return;
         }
@@ -884,8 +895,8 @@ impl App for Player {
             return true;
         }
 
+        let split = self.split_active();
         let play = self.play.as_mut().unwrap();
-        let split = !self.seats.is_empty();
         play.input = neutral_while_paused(play.game.menu_up, input);
         if !play.game.menu_up {
             if let (true, Some(c)) = (edges.just_pressed(CYCLE_CAMERA), play.game.cameras.as_mut()) {
@@ -918,9 +929,8 @@ impl App for Player {
             draw_ms += platform::now_ms() - at;
         });
         if split {
-            let hold = play.game.menu_up;
             for s in &mut self.seats {
-                s.frame(&gfx.gpu, dt, seconds, hold);
+                s.frame(&gfx.gpu, dt, seconds);
             }
             let window = self.window.as_ref().map_or((1, 1), |w| (w.inner_size().width.max(1), w.inner_size().height.max(1)));
             let rects = seats::pane_rects(1 + self.seats.len(), window);
@@ -1158,6 +1168,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         ghost_rx: None,
         mp: Default::default(),
         seats: Vec::new(),
+        was_split: false,
         primary_dev: None,
         seat_rx: None,
         preview_failed: vec![],
