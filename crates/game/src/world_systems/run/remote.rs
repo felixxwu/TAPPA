@@ -46,6 +46,7 @@ impl Track {
             speed: lerp(a.speed, b.speed),
             steer: lerp(a.steer, b.steer),
             rpm: lerp(a.rpm, b.rpm),
+            throttle: lerp(a.throttle, b.throttle),
             ..b.clone()
         })
     }

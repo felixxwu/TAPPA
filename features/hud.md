@@ -18,7 +18,10 @@ controls are also hidden while a menu is open.
 ## Gauge cluster (`Dial`)
 
 Every player-facing gauge lives on one rev-counter dial, `hud::dial::Dial`, placed in the
-**bottom-right** corner (`dial::home_rect`). When touch controls are showing it lifts clear of
+**bottom-right** corner (`dial::home_rect`), sized like the minimap: `min(screen w, h) ×
+level_minimap_size_frac` (`Dial::paint` scales its drawn geometry by `size / SIZE`, and picks
+the nearest whole font multiplier for the text so the pixel font stays crisp). When touch
+controls are showing it lifts clear of
 them together with the minimap, as one band, so the two always stay level
 (`game::touch::bottom_band_lift`). `paint_hud` writes plain fields on it each frame; a
 **negative** reading means "not shown".

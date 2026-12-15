@@ -203,6 +203,7 @@ fn own_pose(game: &Game, me: &str) -> Pose {
         speed: v.linear_velocity.length(),
         steer: v.params.iter().zip(&v.wheels).find(|(p, _)| p.steers).map_or(0.0, |(_, w)| w.steering),
         rpm: game.car.drivetrain.engine.rpm() as f32,
+        throttle: game.car.drivetrain.engine.throttle as f32,
         gear: game.car.drivetrain.engine.gear,
         hp: (game.car.damage.hp / game.car.damage.max_hp.max(1.0)) as f32,
     }

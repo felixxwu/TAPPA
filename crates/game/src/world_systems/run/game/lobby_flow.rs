@@ -65,7 +65,7 @@ impl Game {
             }
             (Screen::Invite, "back") => self.run_goto(Screen::Main),
             (Screen::Invite, "accept") if self.systems.lobby_offer.is_some() => {
-                self.systems.parts_car = self.owned_ids().pop().unwrap_or_default();
+                self.systems.parts_car = if self.systems.local_seat { crate::fitting::car_id(self) } else { self.owned_ids().pop().unwrap_or_default() };
                 self.run_goto(Screen::Cars);
             }
             (Screen::Invite, "decline") | (Screen::Cars | Screen::WaitStart, "back") => {
@@ -174,13 +174,19 @@ impl Game {
 
     fn lobby_event(&mut self, e: Event) {
         let host = self.systems.lobby.as_ref().is_some_and(|l| l.is_host());
-        let in_run = self.systems.run.is_some();
+        let in_run = self.systems.run.as_ref().is_some_and(|r| !matches!(r.phase, Phase::Over(_) | Phase::Victory));
         match e {
             Event::Proposed { opponent, seed } if !in_run => {
+                if self.systems.run.take().is_some() {
+                    self.run_restore_car();
+                }
                 self.systems.lobby_offer = Some((opponent.clone(), seed));
                 self.systems.run_opponent = opponent;
                 if host {
                     self.systems.parts_car = self.owned_ids().pop().unwrap_or_default();
+                    self.run_goto(Screen::Cars);
+                } else if self.systems.local_seat {
+                    self.systems.parts_car = crate::fitting::car_id(self);
                     self.run_goto(Screen::Cars);
                 } else {
                     self.run_goto(Screen::Invite);
@@ -217,6 +223,7 @@ impl Game {
                 }
             }
             Event::Over if self.systems.run_screen == Screen::Failed => self.run_give_up(),
+            Event::Over if self.systems.run.is_some() && !matches!(self.systems.run_screen, Screen::Over | Screen::Victory) => self.run_abandon(),
             Event::Ended(reason) => {
                 self.systems.lobby = None;
                 self.systems.lobby_ready = None;

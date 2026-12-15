@@ -215,13 +215,16 @@ HUD alike. The overlay is `Perf` in `crates/app/src/shell.rs`, fed by
 - Add or update tests in the same piece of work as the code: unit tests beside the code
   (`#[cfg(test)]`) or in the crate's `tests/` folder. Lab JavaScript has small node checks
   in `tools/tests/` (`node tools/tests/<name>.js`).
-- **Implementation first, tests at the end.** Land the working code change before writing
-  any tests, so the user can pull the change and try it manually while you're still working.
-  Then — before declaring the work complete — write the tests the change needs and RUN them.
-  A piece of work isn't finished until the tests for it exist and pass (or you've explicitly
-  said which failed and why). The only exception is a change that genuinely needs no test
-  under the rules above (pure tunable values, docs, comments) — say so rather than silently
-  skipping.
+- **Strict TDD: every request first becomes a test.** Before implementing anything, turn the
+  user's request into a test that fails for the missing/broken behaviour, then make it pass.
+  Tests are written BEFORE the code, not after. Cover the real scenario the user described,
+  not just a mock of it — e.g. a bug in the split-screen lobby (a second device joining) gets
+  a test that simulates a second device joining the lobby, so the test proves the split-screen
+  lobby actually works. A piece of work isn't finished until the tests exist and pass (or
+  you've explicitly said which failed and why). The only exception is a change that genuinely
+  needs no test under the rules above (pure tunable values, docs, comments) — say so rather
+  than silently skipping. Subagents still write the test (the schedule here is test-first,
+  not run-first); the parent still does the running.
 - Some tests need the level's baked files (`tools/levels/hafren_5km.bake.bin`, fetched by
   `tools/fetch_bakes.sh`) and skip without them. Set `TAPPA_PARITY_REQUIRED=1` to make a
   missing file fail instead.

@@ -8,7 +8,7 @@ throttle, shift, fuel cut, boost and nitrous state.
 - **`crates/synth/src/lib.rs`**: pure DSP. `SynthConfig` (the voice's settings),
   `Inputs` (one frame of engine state), `Synth::new(&SynthConfig, mix_rate)` and
   `Synth::fill(buffer, n_frames, &Inputs)`, `attenuation_db`.
-- **`crates/game/src/audio/engine_feed.rs`** (`EngineAudio`): the game side.
+- **`crates/game/src/audio/engine_feed.rs`** (`EngineAudio`, `remote_frame`): the game side.
   `synth_config(&Config)` builds a `SynthConfig` from the fitted config;
   `EngineAudio::new_voice` returns one only when it changed (a car, engine or part
   change); `EngineAudio::frame(engine, cfg, wheel_speed, dist_sq)` turns the engine
@@ -16,25 +16,40 @@ throttle, shift, fuel cut, boost and nitrous state.
   `Cue`s. `Game::update_engine_audio(camera)` calls it with the camera distance and the
   driven-wheel speed (`Drivetrain::driveline_omega() × wheel_radius`), reading
   `Game::fitted`.
-- **`crates/app/src/link.rs`** (`Sound::frame`): each frame sends a new
-  `Command::Engine(Synth)` when `new_voice` returns one, then publishes the engine frame
-  (silent while a menu is open) and the queued commands.
-- **`crates/synth/src/mix.rs`**: the audio thread. The engine frame reaches it through a
-  seqlock (`Slot`, written only by the single `SlotWriter`): the reader gets a whole frame
-  or nothing and never waits. Cues and other commands come through the SPSC `ring`.
-  `Mixer::render` (the only thing the device callback calls) renders the engine with
-  `Synth::fill` at the frame's `volume_db` on the Engine bus, then beeps and music. Nothing
-  in the mixer blocks or locks.
+- **`crates/app/src/link.rs`** (`Sound::frame`, `EngineMix`): every frame collects up to
+  `synth::mix::ENGINES` (4, the lobby player cap) engine voices: voice 0 is the host game,
+  one voice per local split-screen seat game. Each local game gets its own
+  `Command::Engine { voice, synth }` when `new_voice` returns one, is updated with its own
+  camera (host attenuated, seats with no distance so every local car plays at normal
+  volume), and its frame is silent only while that game's menu is open. Network peers in
+  the host game's remote tracks get one voice each from their `Pose` (`rpm`, `throttle`,
+  `speed`) with a synth config from that car's catalogue engine (`Game::engine_config_for_model`)
+  and attenuation against the nearest of the local games' cameras
+  (`engine_feed::remote_frame`); local seats' own ghost poses are skipped so a car is
+  never counted twice. Cues are sent as `Command::Cue { voice, cue }`. The array of frames
+  (unused slots silent) is published as one slot write.
+- **`crates/synth/src/mix.rs`**: the audio thread. The engine frames reach it through a
+  seqlock (`Slot`, written only by the single `SlotWriter`): the reader gets all slots or
+  nothing and never waits. Cues and other commands come through the SPSC `ring`.
+  `Mixer::render` (the only thing the device callback calls) renders every voice with its
+  own `Synth` at the frame's `volume_db` on the Engine bus and sums them, then beeps and
+  music. Nothing in the mixer blocks or locks.
 - The mix rate is the output device's (`platform::audio::open`; `Synth::new` gets
   `AudioHandle::rate`).
 
 **Tests:** `#[cfg(test)]` in `crates/synth/src/lib.rs` (firing phases, determinism, output
 within the rails, the noise table, fuel-cut duck, blow-off, silent nitrous,
 `attenuation_db`) and `crates/synth/src/mix.rs`
-(`engine_is_silent_until_a_synth_and_a_live_frame_arrive` and the seqlock, ring and music
-cases); `crates/game/tests/audio.rs` (`engine_cues_fire_once_and_the_bov_flag_is_consumed`,
+(`engine_is_silent_until_a_synth_and_a_live_frame_arrive`, `two_voices_render_as_the_sum_of_each_engine`,
+`a_cue_fires_on_only_its_own_voice`, and the seqlock, ring and music cases); `crates/game/tests/audio.rs`
+(`engine_cues_fire_once_and_the_bov_flag_is_consumed`,
 `a_killed_or_distant_engine_is_silent`, `the_synth_config_builds_from_the_game_config`,
-`the_engine_gets_a_new_voice_when_its_engine_changes_and_only_then`).
+`the_engine_gets_a_new_voice_when_its_engine_changes_and_only_then`,
+`a_remote_car_is_loud_near_any_screen_camera_and_silent_when_far_or_stopped`,
+`a_car_model_gives_its_catalogue_engine_for_remote_audio`); `crates/app/src/link.rs` tests
+(`every_local_game_gets_its_own_voice_at_normal_volume`,
+`a_seat_keeps_sounding_while_the_host_menu_is_open`,
+`a_remote_peer_gets_a_voice_from_its_pose_and_a_local_ghost_does_not`).
 
 ## Synthesis model (`Synth::fill`)
 

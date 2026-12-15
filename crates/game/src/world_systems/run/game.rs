@@ -1128,7 +1128,14 @@ impl Game {
     }
 
     pub fn run_quit(&mut self) {
+        if self.systems.lobby.as_ref().is_some_and(|l| !l.is_host()) {
+            return;
+        }
         self.lobby_quit();
+        self.run_abandon();
+    }
+
+    pub(crate) fn run_abandon(&mut self) {
         let Some(mut run) = self.systems.run.take() else { return };
         run.quit();
         self.run_finish_stats(&run, false);

@@ -142,11 +142,30 @@ fn split_screen_needs_a_lobby_then_shows_four_slots_that_fill_as_players_join() 
     g.systems.local_slots = vec!["Keyboard".into(), "Controller 2".into()];
     let slots = g.run_page().unwrap().header;
     assert!(slots[0].ends_with("Keyboard") && slots[1].ends_with("Controller 2") && slots[2].contains("Press A or Enter"));
+    assert!(!slots.iter().any(|s| s.contains("Left / Right") || s.to_lowercase().contains("car")), "the join page asks for no car: cars are picked when a rally starts");
     assert_eq!(keys(&g), ["local_remove", "back"]);
     g.run_key("local_remove");
     assert!(g.systems.local_remove);
     g.run_key("back");
     assert!(!g.systems.local_join);
+}
+
+#[test]
+fn creating_a_lobby_focuses_the_first_entry() {
+    let (Some(mut g), Some(font)) = (game(), font()) else { return };
+    g.systems.can_split = true;
+    g.systems.run_screen = Screen::Main;
+    g.run_key("mp");
+    let mut m = Menus::default();
+    show(&mut m, &g, &font);
+    press(&mut m, &mut g, &font, Nav::Accept);
+    assert_eq!(g.systems.net_cmd, Some(NetCmd::Create));
+    g.systems.lobby_pending = None;
+    g.systems.net_cmd = None;
+    g.systems.lobby = Some(Lobby::host("K7Q2", "me", 1));
+    show(&mut m, &g, &font);
+    press(&mut m, &mut g, &font, Nav::Accept);
+    assert!(g.systems.local_join, "Accept picks Local split screen, not Back");
 }
 
 #[test]

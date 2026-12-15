@@ -93,6 +93,28 @@ fn pick_rally(h: &mut Game, g: &mut Game) {
     pump(h, g);
 }
 
+#[test]
+fn a_local_seat_picks_its_car_before_the_host_starts() {
+    let (Some(mut h), Some(mut g)) = (game(), game()) else { return };
+    link(&mut h, &mut g, (1, 1));
+    g.systems.local_seat = true;
+    let car = g.catalogue_ids().last().unwrap().clone();
+    g.profile.cars.push(json!(car));
+    game::fitting::switch_to(&mut g, &car);
+    press(&mut h, "start");
+    let opponent = h.opponents().into_iter().find(|o| h.opponent_open(o)).expect("a rally open at level 1");
+    press(&mut h, &format!("opp:{opponent}"));
+    pump(&mut h, &mut g);
+    assert_eq!(g.systems.run_screen, Screen::Cars, "a local seat goes straight to its car page");
+    assert_eq!(g.systems.parts_car, car, "the seat's car page starts on the car picked for its slot");
+    press(&mut g, &format!("car:{car}"));
+    assert_eq!(g.systems.run_screen, Screen::WaitStart);
+    let host_car = h.catalogue_ids()[0].clone();
+    press(&mut h, &format!("car:{host_car}"));
+    pump(&mut h, &mut g);
+    assert!(g.systems.lobby_offer.is_none(), "the host starts once everyone has picked a car");
+}
+
 fn straight() -> Stage {
     let line: Vec<[f32; 2]> = (0..11).map(|i| [i as f32 * 10.0, 0.0]).collect();
     Stage { ids: (0..11).collect(), length_m: 100.0, line, exits: vec![] }
@@ -259,4 +281,36 @@ fn a_dropped_host_ends_the_run_with_a_message() {
     assert_eq!(g.systems.run_screen, Screen::Multiplayer, "where the message shows");
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Leave));
     assert!(g.systems.remote.is_empty());
+}
+
+#[test]
+fn quitting_a_rally_stops_the_seat_and_makes_it_pick_a_car_again() {
+    let Some((mut h, mut g)) = racing() else { return };
+    g.systems.local_seat = true;
+    assert!(h.pause_model().extras.contains(&"Quit run".to_string()), "the host can quit the rally");
+    assert!(!g.pause_model().extras.contains(&"Quit run".to_string()), "a guest has no Quit run row");
+    g.run_quit();
+    pump(&mut h, &mut g);
+    assert_eq!(g.systems.run_screen, Screen::Stage, "a guest calling quit does nothing");
+    assert!(g.run_driving());
+    h.run_quit();
+    pump(&mut h, &mut g);
+    assert_ne!(g.systems.run_screen, Screen::Stage, "the seat leaves the stage when the host quits");
+    assert!(!g.run_driving(), "the seat is no longer driving");
+    press(&mut h, "menu");
+    assert_eq!(h.systems.run_screen, Screen::Main);
+    press(&mut h, "start");
+    let opponent = h.opponents().into_iter().find(|o| h.opponent_open(o)).expect("a rally open at level 1");
+    press(&mut h, &format!("opp:{opponent}"));
+    pump(&mut h, &mut g);
+    assert_eq!(g.systems.run_screen, Screen::Cars, "the seat picks a car for the new rally");
+    let host_car = h.catalogue_ids()[0].clone();
+    press(&mut h, &format!("car:{host_car}"));
+    pump(&mut h, &mut g);
+    assert_eq!(h.systems.run_screen, Screen::WaitStart, "the host waits for the seat's car pick");
+    assert_eq!(g.systems.run_screen, Screen::Cars);
+    let seat_car = g.catalogue_ids()[0].clone();
+    press(&mut g, &format!("car:{seat_car}"));
+    pump(&mut h, &mut g);
+    assert!(h.systems.lobby_offer.is_none() && g.systems.lobby_offer.is_none(), "the new rally starts once both have picked");
 }

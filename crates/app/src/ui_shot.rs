@@ -78,13 +78,13 @@ fn paint_hud(name: &str, font: &ui::FontMetrics, list: &mut DrawList) {
         banner.tick(1.0);
     }
     let r = dial::home_rect(FRAME, HUD_GAP);
-    hud.dial.paint([r[0], r[1]], font, 0.0, list);
+    hud.dial.paint([r[0], r[1]], r[2], font, 0.0, list);
     if hud.impact_flash > 0.0 {
         list.solid(Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), [1.0, 0.15, 0.1, hud.impact_flash]);
     }
     if !hud.cooling_text.is_empty() {
         let w = font.width(&hud.cooling_text, 1);
-        list.shadowed_text(font, &hud.cooling_text, (r[0] + dial::SIZE - w).round(), r[1] - font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
+        list.shadowed_text(font, &hud.cooling_text, (r[0] + r[2] - w).round(), r[1] - font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
     }
     banner.paint(FRAME, font, list);
 }
@@ -207,7 +207,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             minimap_rgba = Some(spawn_minimap(levels, true).await?);
             chrome::paint_minimap(FRAME, &mut list);
             let r = dial::home_rect(FRAME, HUD_GAP);
-            d.paint([r[0], r[1]], &font, 0.0, &mut list);
+            d.paint([r[0], r[1]], r[2], &font, 0.0, &mut list);
         }
         let page = page_for(name, &mut tree).ok_or_else(|| format!("unknown --ui-shot={name}, try {:?}", names()))?;
         if let Some(n) = Nav::of(&tree, page.root) {

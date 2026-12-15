@@ -78,6 +78,14 @@ The window draws the UI frame at a whole number of device pixels per UI pixel
 (`ui::stretch::device_scale`, `pixel_frame`), so every glyph pixel covers the same number of
 screen pixels.
 
+Pages still have to fit narrow frames (400–500 logical px wide, e.g. a tall desktop window or
+a split-screen pane). `Node::shrink_w` makes a filled child (or a centred popup container) take
+the width on offer instead of its minimum, `Node::max_w` caps a stretched column and centres
+it (the list page's `LIST_W`), and long labels set `wrap`. `menu_pages_fit_narrow_windows` and
+`runtime_menu_pages_fit_narrow_windows` in `crates/game/tests/pages.rs` lay out every registry
+page and every non-carousel run screen (multiplayer, parts, stats, results/roadmap/gift and the
+failed/over/victory lists) at 400×640 and 500×625 and check nothing leaves the frame.
+
 ## The palette is grade-baked
 
 The palette constants are derived, not authored: each has been run through the world's

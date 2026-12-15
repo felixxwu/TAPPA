@@ -36,6 +36,7 @@ pub struct Audio {
     beeps: Vec<Value>,
     commands: Vec<Command>,
     engine_frame: Option<EngineFrame>,
+    engine_cues: Vec<synth::mix::Cue>,
 }
 
 impl Audio {
@@ -53,6 +54,7 @@ impl Audio {
             beeps: Vec::new(),
             commands: Vec::new(),
             engine_frame: None,
+            engine_cues: Vec::new(),
         };
         a.buses.create(Bus::Sfx);
         if !headless {
@@ -125,11 +127,15 @@ impl Audio {
 
     pub fn publish_engine(&mut self, frame: EngineFrame, cues: Vec<synth::mix::Cue>) {
         self.engine_frame = Some(frame);
-        self.commands.extend(cues.into_iter().map(Command::Cue));
+        self.engine_cues.extend(cues);
     }
 
     pub fn take_engine_frame(&mut self) -> Option<EngineFrame> {
         self.engine_frame.take()
+    }
+
+    pub fn take_engine_cues(&mut self) -> Vec<synth::mix::Cue> {
+        std::mem::take(&mut self.engine_cues)
     }
 
     pub fn take_commands(&mut self) -> Vec<Command> {
@@ -146,6 +152,14 @@ fn db_to_linear(db: f64) -> f64 {
 }
 
 impl Game {
+    pub fn engine_config_for_model(&self, car: &str) -> Option<Config> {
+        let model = car.split('+').next().unwrap_or(car);
+        let index = self.catalogue.cars.iter().position(|c| c.get("id").and_then(config::Value::as_str) == Some(model))?;
+        let mut cfg = self.authored.clone();
+        self.catalogue.apply_car(&mut cfg, &self.authored, index);
+        Some(cfg)
+    }
+
     pub fn update_engine_audio(&mut self, camera: Option<[f32; 3]>) {
         let o = self.car.vehicle.transform.origin;
         let dist_sq = camera.map(|c| ((c[0] - o.x) as f64).powi(2) + ((c[1] - o.y) as f64).powi(2) + ((c[2] - o.z) as f64).powi(2));

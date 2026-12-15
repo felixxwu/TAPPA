@@ -88,6 +88,8 @@ pub struct Node {
     pub visible: bool,
     pub dying: bool,
     pub min: Vec2,
+    pub max_w: f32,
+    pub shrink_w: bool,
     pub h_align: Align,
     pub v_align: Align,
     pub h_expand: bool,
@@ -120,6 +122,8 @@ impl Node {
             visible: true,
             dying: false,
             min: [0.0; 2],
+            max_w: f32::INFINITY,
+            shrink_w: false,
             h_align: Align::Fill,
             v_align: Align::Fill,
             h_expand: false,
@@ -316,7 +320,18 @@ impl Tree {
         let n = self.n(id);
         let kids = self.visible_children(id);
         let inner: Vec2 = match &n.kind {
-            Kind::Control | Kind::ColorRect | Kind::Layer | Kind::Icon { .. } | Kind::CarPreview { .. } | Kind::Slider { .. } | Kind::TextField { .. } => [0.0; 2],
+            Kind::Control => {
+                let mut need = 0.0f32;
+                for &k in &kids {
+                    let n = self.n(k);
+                    let (a, o) = (n.anchors, n.offsets);
+                    if a[1] == 0.0 && (a[3] == 0.0 || a[3] == 1.0) {
+                        need = need.max(o[1] + self.min_size(k, font)[1] - o[3]);
+                    }
+                }
+                [0.0, need]
+            }
+            Kind::ColorRect | Kind::Layer | Kind::Icon { .. } | Kind::CarPreview { .. } | Kind::Slider { .. } | Kind::TextField { .. } => [0.0; 2],
             Kind::VBox { sep } | Kind::HBox { sep } => {
                 let vertical = matches!(n.kind, Kind::VBox { .. });
                 let (a, c) = if vertical { (1, 0) } else { (0, 1) };
@@ -387,7 +402,8 @@ impl Tree {
             Kind::Center => {
                 for k in kids {
                     let s = self.min_size(k, font);
-                    let kr = Rect::new(r.x + ((r.w - s[0]) / 2.0).floor(), r.y + ((r.h - s[1]) / 2.0).floor(), s[0], s[1]);
+                    let w = s[0].min(r.w);
+                    let kr = Rect::new(r.x + ((r.w - w) / 2.0).floor(), r.y + ((r.h - s[1]) / 2.0).floor(), w, s[1]);
                     self.place(k, kr, font);
                 }
             }
@@ -418,7 +434,7 @@ impl Tree {
         let n = self.n(k);
         let s = self.min_size(k, font);
         let axis = |start: f32, avail: f32, min: f32, a: Align| -> (f32, f32) {
-            let size = if a == Align::Fill { avail.max(min) } else { min };
+            let size = if a == Align::Fill && n.shrink_w { avail } else if a == Align::Fill { avail.max(min) } else { min };
             let off = match a {
                 Align::Center => (avail - size) / 2.0,
                 Align::End => avail - size,
@@ -426,8 +442,12 @@ impl Tree {
             };
             (start + off, size)
         };
-        let (x, w) = axis(r.x, r.w, s[0], n.h_align);
+        let (mut x, mut w) = axis(r.x, r.w, s[0], n.h_align);
         let (y, h) = axis(r.y, r.h, s[1], n.v_align);
+        if w > n.max_w {
+            x += (w - n.max_w) / 2.0;
+            w = n.max_w;
+        }
         Rect::new(x, y, w, h)
     }
 
@@ -447,8 +467,12 @@ impl Tree {
                 Grow::Both => ((lo + hi) / 2.0 - min / 2.0, min),
             }
         };
-        let (x, w) = span(l, rr, s[0], n.grow[0]);
+        let (mut x, mut w) = if n.shrink_w { (l, (rr - l).max(0.0)) } else { span(l, rr, s[0], n.grow[0]) };
         let (y, h) = span(t, b, s[1], n.grow[1]);
+        if w > n.max_w {
+            x += (w - n.max_w) / 2.0;
+            w = n.max_w;
+        }
         Rect::new(x, y, w, h)
     }
 

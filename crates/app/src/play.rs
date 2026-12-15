@@ -80,6 +80,32 @@ mod pause_tests {
 }
 
 #[cfg(test)]
+mod local_slot_tests {
+    use super::*;
+    use physics::car::Car;
+    use physics::testing::{baseline_car, synthetic_setup};
+    use physics::world::GameWorld;
+
+    #[test]
+    fn the_first_slot_marks_the_menu_changed() {
+        let template = physics::testing::template();
+        let setup = synthetic_setup(&baseline_car(), &template);
+        let mut world = GameWorld::new();
+        let car = Car::spawn(&mut world, &setup, [0.0; 3], [0.0, 0.0, 0.0, 1.0], 1);
+        let mut game = Game::new(world, car);
+        assert!(update_local_slots(&mut game, vec!["Keyboard".into()]));
+        assert_eq!(game.systems.local_slots, ["Keyboard"]);
+        assert!(!update_local_slots(&mut game, vec!["Keyboard".into()]));
+    }
+
+    #[test]
+    fn a_slot_label_names_only_the_device() {
+        assert_eq!(slot_label(&seats::Device::Keyboard), "Keyboard");
+        assert_eq!(slot_label(&seats::Device::Pad(1)), "Controller 2");
+    }
+}
+
+#[cfg(test)]
 mod wheel_button_tests {
     use super::*;
     use game::input::wheel::WheelButton;
@@ -278,6 +304,18 @@ async fn setup(window: Arc<Window>, paths: Paths, cam: Option<String>, car: Opti
     Ok((Gfx { format, gpu, surface, present, world, shell }, sound))
 }
 
+fn slot_label(device: &seats::Device) -> String {
+    device.label()
+}
+
+fn update_local_slots(game: &mut Game, slots: Vec<String>) -> bool {
+    if game.systems.local_slots == slots {
+        return false;
+    }
+    game.systems.local_slots = slots;
+    true
+}
+
 impl Player {
     fn start_car(&self) -> Option<String> {
         if self.opts.files.car.is_some() || self.opts.inputs.is_some() {
@@ -298,7 +336,7 @@ impl Player {
     }
 
     fn split_active(&self) -> bool {
-        !self.seats.is_empty() && self.play.as_ref().is_some_and(|p| p.game.systems.run.is_some())
+        !self.seats.is_empty() && self.play.as_ref().is_some_and(|p| p.game.systems.run.is_some() || p.game.systems.lobby_offer.is_some())
     }
 
     fn relayout(&mut self) {
@@ -315,15 +353,13 @@ impl Player {
     }
 
     fn claim_seat(&mut self, ev: &DeviceEvent) -> bool {
-        let dev = match ev {
-            DeviceEvent::PadButton { pad, button: PadButton::South, pressed: true } => seats::Device::Pad(*pad),
-            DeviceEvent::Key { code, pressed: true } if code == "Enter" || code == "NumpadEnter" => seats::Device::Keyboard,
-            _ => return false,
-        };
-        let Some(play) = self.play.as_ref().filter(|p| p.game.systems.local_join && p.game.systems.lobby.as_ref().is_some_and(|l| l.is_host())) else { return false };
-        if self.primary_dev == Some(dev) || self.seats.iter().any(|s| s.device == dev) || self.seats.len() >= seats::MAX_SEATS || self.seat_rx.is_some() {
-            return false;
+        let active = self.play.as_ref().is_some_and(|p| p.game.systems.local_join && p.game.systems.lobby.as_ref().is_some_and(|l| l.is_host()));
+        let can_add = self.seats.len() < seats::MAX_SEATS && self.seat_rx.is_none();
+        let Some((dev, claim)) = seats::join_request(ev, active, |d| self.primary_dev == Some(d) || self.seats.iter().any(|s| s.device == d), can_add) else { return false };
+        if !claim {
+            return true;
         }
+        let play = self.play.as_ref().unwrap();
         if self.primary_dev.is_none() {
             self.primary_dev = Some(dev);
             return true;
@@ -331,27 +367,6 @@ impl Player {
         platform::share_loads();
         let car = play.game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
         self.seat_rx = Some((dev, seats::load_parts(self.opts.paths.clone(), self.opts.files.clone(), car, play.game.shared.clone())));
-        true
-    }
-
-    fn pick_car(&mut self, ev: &DeviceEvent) -> bool {
-        let step: isize = match ev {
-            DeviceEvent::Key { code, pressed: true } if code == "ArrowLeft" => -1,
-            DeviceEvent::Key { code, pressed: true } if code == "ArrowRight" => 1,
-            DeviceEvent::PadButton { button: PadButton::DPadLeft, pressed: true, .. } => -1,
-            DeviceEvent::PadButton { button: PadButton::DPadRight, pressed: true, .. } => 1,
-            _ => return false,
-        };
-        let Some(dev) = seats::Device::of(ev) else { return false };
-        let Some(host) = self.play.as_mut().filter(|p| p.game.systems.local_join) else { return false };
-        let game = if self.primary_dev == Some(dev) {
-            &mut host.game
-        } else if let Some(s) = self.seats.iter_mut().find(|s| s.device == dev) {
-            &mut s.play.game
-        } else {
-            return false;
-        };
-        seats::cycle_car(game, step);
         true
     }
 
@@ -394,8 +409,10 @@ impl Player {
                 Err(e) => eprintln!("local player: {e}"),
             }
         }
-        let slot = |d: &seats::Device, g: &Game| format!("{} · {}", d.label(), game::fitting::car_id(g));
-        play.game.systems.local_slots = self.primary_dev.iter().map(|d| slot(d, &play.game)).chain(self.seats.iter().map(|s| slot(&s.device, &s.play.game))).collect();
+        let slots = self.primary_dev.iter().map(slot_label).chain(self.seats.iter().map(|s| slot_label(&s.device))).collect();
+        if update_local_slots(&mut play.game, slots) {
+            changed = true;
+        }
         for s in &mut self.seats {
             s.sync(&gfx.gpu, &self.opts.paths, now_s);
         }
@@ -715,7 +732,7 @@ impl App for Player {
             seat.input(&ev);
             return;
         }
-        if self.claim_seat(&ev) || self.pick_car(&ev) {
+        if self.claim_seat(&ev) {
             return;
         }
         if let (Some(mine), Some(from)) = (self.primary_dev, seats::Device::of(&ev)) {
@@ -1123,7 +1140,9 @@ impl App for Player {
         if let Some(sound) = &mut self.sound {
             let loading = gfx.shell.is_loading();
             let menu_open = play.game.menu_up || loading;
-            sound.frame(&mut play.game, Context { in_scene: true, menu_open, loading });
+            let seat_ids: Vec<String> = self.seats.iter().map(|s| s.id.clone()).collect();
+            let mut seat_games: Vec<&mut Game> = self.seats.iter_mut().map(|s| &mut s.play.game).collect();
+            sound.frame(&mut play.game, &mut seat_games, &seat_ids, Context { in_scene: true, menu_open, loading });
         }
         if std::mem::take(&mut play.game.systems.quit) {
             self.persist.flush(&mut play.game, now / 1000.0);

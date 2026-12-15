@@ -70,29 +70,47 @@ fn dial_scale_and_gauges() {
     assert_eq!(dial::pips_lit(0.01), 1);
     let font = ui::text::test_font(8.0);
     let mut out = DrawList::default();
-    dial::Dial { hp: 0.5, boost: 0.5, nitrous: 0.5, ..Default::default() }.paint([0.0, 0.0], &font, 0.0, &mut out);
+    dial::Dial { hp: 0.5, boost: 0.5, nitrous: 0.5, ..Default::default() }.paint([0.0, 0.0], dial::SIZE, &font, 0.0, &mut out);
     assert!(out.quads.len() > 50);
     let glyphs = |speed_mph: f32| {
         let mut out = DrawList::default();
-        dial::Dial { speed_mph, ..Default::default() }.paint([0.0, 0.0], &font, 0.0, &mut out);
+        dial::Dial { speed_mph, ..Default::default() }.paint([0.0, 0.0], dial::SIZE, &font, 0.0, &mut out);
         out.quads.len()
     };
     assert!(glyphs(123.4) > glyphs(1.0), "the dial writes the speed");
     let last = |speed_mph: f32| {
         let mut out = DrawList::default();
-        dial::Dial { speed_mph, ..Default::default() }.paint([0.0, 0.0], &font, 0.0, &mut out);
+        dial::Dial { speed_mph, ..Default::default() }.paint([0.0, 0.0], dial::SIZE, &font, 0.0, &mut out);
         format!("{:?}", out.quads.last().unwrap())
     };
     assert_eq!(last(8.0), last(123.0), "the mph label stays put");
     let abs = |abs: Option<bool>| {
         let mut out = DrawList::default();
-        dial::Dial { abs, ..Default::default() }.paint([0.0, 0.0], &font, 0.0, &mut out);
+        dial::Dial { abs, ..Default::default() }.paint([0.0, 0.0], dial::SIZE, &font, 0.0, &mut out);
         out.quads
     };
     let (none, idle, active) = (abs(None), abs(Some(false)), abs(Some(true)));
     assert!(idle.len() > none.len(), "a car with ABS gets the light, one without gets nothing");
     assert_eq!(idle.len(), active.len());
     assert_ne!(format!("{idle:?}"), format!("{active:?}"), "the light changes colour while ABS works");
+}
+
+#[test]
+fn dial_scales_with_screen_like_the_minimap() {
+    let small = dial::home_rect([1280.0, 720.0], 18.0);
+    let big = dial::home_rect([2560.0, 1440.0], 18.0);
+    let cfg = MinimapCfg::default();
+    assert_eq!(small[2], (720.0 * cfg.size_frac).round());
+    assert_eq!(big[2], small[2] * 2.0);
+    assert_eq!(big[0] + big[2], 2560.0 - 18.0);
+    assert_eq!(big[1] + big[3], 1440.0 - 18.0);
+    let font = ui::text::test_font(8.0);
+    let right = |size: f32| {
+        let mut out = DrawList::default();
+        dial::Dial { hp: 0.5, boost: 0.5, nitrous: 0.5, ..Default::default() }.paint([0.0, 0.0], size, &font, 0.0, &mut out);
+        out.quads.iter().map(|q| q.rect[0] + q.rect[2]).fold(0.0f32, f32::max)
+    };
+    assert!(right(dial::SIZE * 2.0) > right(dial::SIZE) * 1.5, "the dial grows with its size");
 }
 
 #[test]

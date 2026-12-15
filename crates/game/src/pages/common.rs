@@ -120,7 +120,7 @@ impl Glide {
     }
 }
 
-pub const CARD_H: f32 = 308.0;
+pub const CARD_H: f32 = 292.0;
 
 pub struct Carousel {
     pub card_w: f32,
@@ -151,10 +151,11 @@ pub const CARD_ICONS: [&str; 29] = [
 
 const CARD_VIEW_PAD: f32 = 4.0;
 const ART_H: f32 = 124.0;
-const CAR_ART_H: f32 = 170.0;
+const CAR_ART_H: f32 = 130.0;
 const CARD_ICON_INSET: f32 = 0.22;
-const CARD_COL_SEP: f32 = 10.0;
-const HEADER_SLOT_H: f32 = 60.0;
+const CARD_COL_SEP: f32 = 6.0;
+const CARD_PAD: i32 = 10;
+const HEADER_SLOT_H: f32 = 30.0;
 
 fn carousel_x(tree: &Tree, row: NodeId, i: usize) -> f32 {
     match tree.n(row).children.get(i).map(|&c| tree.n(c).rect) {
@@ -319,10 +320,12 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
     tree.m(view).min = [0.0, card_h + 2.0 * CARD_VIEW_PAD];
     let row = tree.add(Some(view), Kind::HBox { sep: CAROUSEL.step - CAROUSEL.card_w });
     tree.m(row).anchors = [0.5, 0.0, 0.5, 0.0];
+    tree.m(row).offsets[3] = -CARD_VIEW_PAD;
     let mut buttons = vec![];
     for e in &spec.entries {
         let card = tree.add(Some(row), Kind::Panel);
         tree.m(card).min = [CAROUSEL.card_w, card_h];
+        tree.m(card).style = Some(theme::shadowed(theme::panel_box(1.0, CARD_PAD)));
         tree.m(card).alpha = card_alpha(buttons.len() == spec.selected);
         let col = tree.add(Some(card), Kind::VBox { sep: CARD_COL_SEP });
         let art = tree.add(Some(col), Kind::Control);
@@ -382,12 +385,12 @@ pub fn slider_row(tree: &mut Tree, parent: NodeId, name: &str, value: f32, min: 
     tree.m(panel).focus_style = Some(theme::mark_panel_focused(true, 6));
     let row = tree.add(Some(panel), Kind::HBox { sep: 16.0 });
     let names = tree.add(Some(row), Kind::VBox { sep: 2.0 });
-    tree.m(names).min[0] = theme::px(130.0) as f32;
+    tree.m(names).min[0] = theme::px(70.0) as f32;
     tree.label(names, name, Role::Ink);
     let v = tree.label(names, shown, Role::Dim);
     let right = tree.add(Some(row), Kind::VBox { sep: 2.0 });
     tree.m(right).h_expand = true;
-    tree.m(right).min[0] = theme::px(200.0) as f32;
+    tree.m(right).min[0] = theme::px(90.0) as f32;
     let s = tree.add(Some(right), Kind::Slider { value, min, max, step, editable: true });
     tree.m(s).min[1] = 36.0;
     let end = tree.add(Some(right), Kind::HBox { sep: 0.0 });
@@ -422,8 +425,9 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
         tree.m(d).color = theme::PANEL_DIM;
     }
     let col = tree.add(Some(root), Kind::VBox { sep: theme::GAP as f32 });
-    tree.m(col).anchors = [0.5, 0.0, 0.5, 1.0];
-    tree.m(col).offsets = [-LIST_W / 2.0, LIST_MARGIN, LIST_W / 2.0, -LIST_MARGIN];
+    tree.m(col).anchors = [0.0, 0.0, 1.0, 1.0];
+    tree.m(col).offsets = [LIST_MARGIN, LIST_MARGIN, -LIST_MARGIN, -LIST_MARGIN];
+    tree.m(col).max_w = LIST_W;
     let centre = |tree: &mut Tree, l: NodeId| {
         if let Kind::Label { center, .. } = &mut tree.m(l).kind {
             *center = true;
@@ -432,10 +436,16 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     if !spec.title.is_empty() {
         let t = tree.title(col, &spec.title);
         centre(tree, t);
+        if let Kind::Label { wrap, .. } = &mut tree.m(t).kind {
+            *wrap = true;
+        }
     }
     for (text, role) in &spec.header {
         let l = tree.label(col, text, *role);
         centre(tree, l);
+        if let Kind::Label { wrap, .. } = &mut tree.m(l).kind {
+            *wrap = true;
+        }
     }
     let scroll = tree.add(Some(col), Kind::Scroll { follow_focus: true, scroll_y: 0.0 });
     tree.m(scroll).v_expand = true;
@@ -470,7 +480,10 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
             tree.label(top, &value, if e.greyed { Role::Muted } else { e.role.unwrap_or(Role::Gold) });
         }
         if !e.desc.is_empty() {
-            tree.label(lines, &e.desc, if e.greyed { Role::Muted } else { Role::Dim });
+            let d = tree.label(lines, &e.desc, if e.greyed { Role::Muted } else { Role::Dim });
+            if let Kind::Label { wrap, .. } = &mut tree.m(d).kind {
+                *wrap = true;
+            }
         }
         if e.row == Row::Info {
             continue;

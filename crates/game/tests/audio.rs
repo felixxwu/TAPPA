@@ -4,7 +4,8 @@ use config::Config;
 use engine_sim::config::EngineConfig;
 use engine_sim::engine::Engine;
 use game::audio::buses::{self, Bus};
-use game::audio::engine_feed::EngineAudio;
+use game::audio::engine_feed::{remote_frame, EngineAudio};
+use game::world_systems::run::lobby::Pose;
 use game::audio::library::{Library, Song};
 use game::audio::music_director::{Context, Fire, MusicAction, MusicDirector};
 use game::audio::{schedule, Audio};
@@ -356,4 +357,32 @@ fn the_title_changes_on_the_new_songs_first_beat_not_its_lead_in() {
     assert_eq!((d.current_song.as_str(), d.song_title()), ("b", Some("a")));
     d.tick(first_beat, ctx);
     assert_eq!(d.song_title(), Some("b"));
+}
+
+#[test]
+fn a_remote_car_is_loud_near_any_screen_camera_and_silent_when_far_or_stopped() {
+    let cfg = Config::defaults();
+    let pose = Pose { rpm: 3000.0, throttle: 0.8, speed: 12.0, ..Default::default() };
+    let near = remote_frame(&pose, &cfg, &[[0.0, 0.0, 2.0]]);
+    assert!(!near.silent && near.volume_db == 0.0);
+    assert_eq!((near.inputs.rpm, near.inputs.throttle, near.inputs.wheel_speed), (3000.0, 0.8f32 as f64, 12.0));
+    let near_one_of_two = remote_frame(&pose, &cfg, &[[0.0, 0.0, 1.0e4], [0.0, 0.0, 1.0]]);
+    assert!(!near_one_of_two.silent && near_one_of_two.volume_db == 0.0, "audible when any screen's camera is close");
+    let mid = remote_frame(&pose, &cfg, &[[0.0, 0.0, 20.0]]);
+    assert!(mid.volume_db < 0.0 && mid.volume_db > cfg.f64("engine_audio_max_attenuation_db"));
+    let far = remote_frame(&pose, &cfg, &[[0.0, 0.0, 1.0e5]]);
+    assert!(far.silent);
+    let stopped = remote_frame(&Pose { rpm: 0.0, ..pose.clone() }, &cfg, &[[0.0; 3]]);
+    assert!(stopped.silent);
+}
+
+#[test]
+fn a_car_model_gives_its_catalogue_engine_for_remote_audio() {
+    let Some(g) = game_with_car() else { return };
+    let Some(spec) = g.catalogue.cars.first() else { return };
+    let Some(id) = spec.get("id").and_then(|v| v.as_str()) else { return };
+    let cfg = g.engine_config_for_model(&format!("{id}+aero")).expect("catalogue car");
+    let sc = game::audio::engine_feed::synth_config(&cfg);
+    assert!(!sc.firing_phases().is_empty() && sc.engine_cylinders > 0);
+    assert!(g.engine_config_for_model("no such car").is_none());
 }

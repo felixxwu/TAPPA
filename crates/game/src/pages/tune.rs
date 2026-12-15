@@ -57,14 +57,20 @@ pub fn build(tree: &mut Tree, values: [f32; 4], split: Split) -> Page {
     let page_box = tree.add(Some(menu), Kind::VBox { sep: 10.0 });
     let mut page = Page::new(root);
     let mut order: Vec<Vec<NodeId>> = vec![];
-    tree.label(page_box, "Changes apply straight away to the car you are driving.", Role::Ink);
+    let note = tree.label(page_box, "Changes apply straight away to the car you are driving.", Role::Ink);
+    if let Kind::Label { wrap, .. } = &mut tree.m(note).kind {
+        *wrap = true;
+    }
     for (i, (((key, name, lo, hi), v), (reach, step))) in AXES.into_iter().zip(values).zip(RANGES).enumerate() {
         let mut text = shown(v.clamp(-reach, reach));
         if i == SPLIT_AXIS {
             match split {
                 Split::Hidden => continue,
                 Split::Locked => {
-                    tree.label(page_box, SPLIT_LOCKED_HINT, Role::Dim);
+                    let hint = tree.label(page_box, SPLIT_LOCKED_HINT, Role::Dim);
+                    if let Kind::Label { wrap, .. } = &mut tree.m(hint).kind {
+                        *wrap = true;
+                    }
                     continue;
                 }
                 Split::Open(base) => text = split_shown(base, v.clamp(-reach, reach)),

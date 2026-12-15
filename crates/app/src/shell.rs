@@ -660,7 +660,7 @@ impl Shell {
         self.wreck_step(game);
     }
 
-    fn run_step(&mut self, game: &mut Game) {
+    pub(crate) fn run_step(&mut self, game: &mut Game) {
         if self.loading.is_some() || self.photo.is_some() {
             return;
         }
@@ -1307,7 +1307,7 @@ impl Shell {
             self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [1.0, 0.15, 0.1, self.hud.impact_flash]);
         }
         if !covered {
-            self.hud.dial.paint([r[0], r[1]], &self.font, seconds, &mut self.list);
+            self.hud.dial.paint([r[0], r[1]], r[2], &self.font, seconds, &mut self.list);
         }
         if game.debug_overlay != DebugOverlay::Off {
             self.paint_debug(game);
@@ -1315,7 +1315,7 @@ impl Shell {
         }
         if !covered && !self.hud.cooling_text.is_empty() {
             let w = self.font.width(&self.hud.cooling_text, 1);
-            self.list.shadowed_text(&self.font, &self.hud.cooling_text, (r[0] + dial::SIZE - w).round(), r[1] - self.font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
+            self.list.shadowed_text(&self.font, &self.hud.cooling_text, (r[0] + r[2] - w).round(), r[1] - self.font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
         }
         self.banner.tick(dt);
         self.banner.paint(screen, &self.font, &mut self.list);

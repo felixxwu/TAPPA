@@ -44,7 +44,8 @@ impl Default for Dial {
 }
 
 pub fn home_rect(screen: [f32; 2], gap: f32) -> [f32; 4] {
-    [screen[0] - (SIZE + gap), screen[1] - (SIZE + gap), SIZE, SIZE]
+    let d = (screen[0].min(screen[1]) * super::minimap::MinimapCfg::default().size_frac).round();
+    [screen[0] - gap - d, screen[1] - gap - d, d, d]
 }
 
 pub fn scale_for(redline: f32) -> f32 {
@@ -129,11 +130,11 @@ fn arc(out: &mut DrawList, c: [f32; 2], r: f32, from: f32, to: f32, w: f32, colo
     });
 }
 
-fn abs_icon(out: &mut DrawList, c: [f32; 2], color: [f32; 4]) {
-    arc(out, c, 6.0, 0.0, TAU, 2.0, color);
-    dot(out, c, 2.0, color);
+fn abs_icon(out: &mut DrawList, c: [f32; 2], k: f32, color: [f32; 4]) {
+    arc(out, c, 6.0 * k, 0.0, TAU, 2.0 * k, color);
+    dot(out, c, 2.0 * k, color);
     for side in [0.0, PI] {
-        arc(out, c, 10.0, side - 0.8, side + 0.8, 2.0, color);
+        arc(out, c, 10.0 * k, side - 0.8, side + 0.8, 2.0 * k, color);
     }
 }
 
@@ -157,77 +158,83 @@ fn centred(out: &mut DrawList, font: &FontMetrics, s: &str, c: [f32; 2], mult: u
     out.text(font, s, x, y, mult, color);
 }
 
+fn text_mult(base: u32, k: f32) -> u32 {
+    ((base as f32 * k).round() as u32).max(1)
+}
+
 impl Dial {
-    pub fn paint(&self, origin: [f32; 2], font: &FontMetrics, seconds: f32, out: &mut DrawList) {
-        let c = [origin[0] + SIZE / 2.0, origin[1] + SIZE / 2.0];
-        let r = RADIUS;
+    pub fn paint(&self, origin: [f32; 2], size: f32, font: &FontMetrics, seconds: f32, out: &mut DrawList) {
+        let k = size / SIZE;
+        let c = [origin[0] + size / 2.0, origin[1] + size / 2.0];
+        let r = RADIUS * k;
+        let (label, gear) = (text_mult(1, k), text_mult(3, k));
         let rim = rim_color(self.temp);
         for i in 0..6 {
             let t = i as f32 / 5.0;
             let col = [rim[0] * (1.0 - t), rim[1] * (1.0 - t), rim[2] * (1.0 - t), 1.0];
-            let k = (r + 3.0) * (1.0 - 0.4 * t);
-            dot(out, c, k, col);
+            let kk = (r + 3.0 * k) * (1.0 - 0.4 * t);
+            dot(out, c, kk, col);
         }
         if self.hp >= 0.0 {
             let lit = bezel_lit(self.hp);
             let step = TAU / BEZEL_SEGMENTS as f32;
             for i in 0..BEZEL_SEGMENTS {
                 let a = PI * 0.5 + i as f32 * step + 0.02;
-                arc(out, c, r + BEZEL_W, a, a + step - 0.04, BEZEL_W, if i < lit { self.hp_color } else { DEAD_BEZEL });
+                arc(out, c, r + BEZEL_W * k, a, a + step - 0.04, BEZEL_W * k, if i < lit { self.hp_color } else { DEAD_BEZEL });
             }
         }
         let red_from = (self.redline_rpm / self.scale_rpm).clamp(0.0, 1.0);
-        arc(out, c, r - 5.0, angle_at(red_from), angle_at(1.0), 8.0, theme::RED);
+        arc(out, c, r - 5.0 * k, angle_at(red_from), angle_at(1.0), 8.0 * k, theme::RED);
         let thousands = (self.scale_rpm / 1000.0).round() as i32;
         let label_every = if thousands <= 10 { 1 } else { 2 };
         for i in 0..=thousands * 2 {
             let a = angle_at(i as f32 / (thousands as f32 * 2.0));
             let (cs, sn) = (a.cos(), a.sin());
             let major = i % 2 == 0;
-            let inner = r - if major { 15.0 } else { 9.0 };
-            line(out, [c[0] + cs * inner, c[1] + sn * inner], [c[0] + cs * (r - 2.0), c[1] + sn * (r - 2.0)], if major { 3.0 } else { 2.0 }, if major { theme::INK } else { theme::INK_DIM });
-            let k = i / 2;
-            if major && k % label_every == 0 {
-                let red = k as f32 * 1000.0 >= self.redline_rpm;
-                centred(out, font, &k.to_string(), [c[0] + cs * (r - 31.0), c[1] + sn * (r - 31.0)], 1, if red { theme::RED } else { theme::INK });
+            let inner = r - if major { 15.0 * k } else { 9.0 * k };
+            line(out, [c[0] + cs * inner, c[1] + sn * inner], [c[0] + cs * (r - 2.0 * k), c[1] + sn * (r - 2.0 * k)], if major { 3.0 } else { 2.0 } * k, if major { theme::INK } else { theme::INK_DIM });
+            let n = i / 2;
+            if major && n % label_every == 0 {
+                let red = n as f32 * 1000.0 >= self.redline_rpm;
+                centred(out, font, &n.to_string(), [c[0] + cs * (r - 31.0 * k), c[1] + sn * (r - 31.0 * k)], label, if red { theme::RED } else { theme::INK });
             }
         }
         if self.boost >= 0.0 {
             let (from, to) = (0.75 * PI - 0.1, 0.25 * PI + 0.1);
             let v = self.boost.clamp(0.0, 1.0);
-            arc(out, c, r - 6.0, to, from, 7.0, OFF);
+            arc(out, c, r - 6.0 * k, to, from, 7.0 * k, OFF);
             if v > 0.001 {
-                arc(out, c, r - 6.0, from, from - (from - to) * v, 7.0, self.boost_color);
+                arc(out, c, r - 6.0 * k, from, from - (from - to) * v, 7.0 * k, self.boost_color);
             }
-            centred(out, font, "BOOST", [c[0], c[1] + r - 24.0], 1, theme::INK_DIM);
+            centred(out, font, "BOOST", [c[0], c[1] + r - 24.0 * k], label, theme::INK_DIM);
         }
         if self.overheating {
-            centred(out, font, "HOT", [c[0], c[1] - 50.0], 1, if blink(seconds) { theme::RED } else { theme::GOLD });
+            centred(out, font, "HOT", [c[0], c[1] - 50.0 * k], label, if blink(seconds) { theme::RED } else { theme::GOLD });
         } else {
-            centred(out, font, "x1000", [c[0], c[1] - 50.0], 1, theme::INK_DIM);
+            centred(out, font, "x1000", [c[0], c[1] - 50.0 * k], label, theme::INK_DIM);
         }
         let a = angle_at(self.rpm / self.scale_rpm);
         let d = [a.cos(), a.sin()];
-        line(out, [c[0] + d[0] * 44.0, c[1] + d[1] * 44.0], [c[0] + d[0] * (r - 10.0), c[1] + d[1] * (r - 10.0)], 4.0, NEEDLE);
+        line(out, [c[0] + d[0] * 44.0 * k, c[1] + d[1] * 44.0 * k], [c[0] + d[0] * (r - 10.0 * k), c[1] + d[1] * (r - 10.0 * k)], 4.0 * k, NEEDLE);
         if self.nitrous >= 0.0 {
             let lit = pips_lit(self.nitrous);
             for i in 0..NITROUS_PIPS {
                 let a = -PI * 0.5 + i as f32 * TAU / NITROUS_PIPS as f32;
                 let on = i < lit;
                 let col = if on { self.nitrous_color } else { [self.nitrous_color[0] * 0.25, self.nitrous_color[1] * 0.25, self.nitrous_color[2] * 0.25, 1.0] };
-                dot(out, [c[0] + a.cos() * PIP_RING, c[1] + a.sin() * PIP_RING], if on && self.nitrous_on { 5.0 } else { 4.0 }, col);
+                dot(out, [c[0] + a.cos() * PIP_RING * k, c[1] + a.sin() * PIP_RING * k], if on && self.nitrous_on { 5.0 } else { 4.0 } * k, col);
             }
         }
         if let Some(active) = self.abs {
-            abs_icon(out, [c[0] + ABS_OFFSET[0], c[1] + ABS_OFFSET[1]], if active { theme::GOLD } else { ABS_IDLE });
+            abs_icon(out, [c[0] + ABS_OFFSET[0] * k, c[1] + ABS_OFFSET[1] * k], k, if active { theme::GOLD } else { ABS_IDLE });
         }
-        centred(out, font, &self.gear_text, [c[0], c[1] + 2.0], 3, theme::INK);
+        centred(out, font, &self.gear_text, [c[0], c[1] + 2.0 * k], gear, theme::INK);
         let speed = format!("{:.0}", self.speed_mph);
-        let x = (c[0] - font.width("000 mph", 1) / 2.0).round();
-        let y = (c[1] + 50.0 - font.height(1) / 2.0).round();
-        for (s, left) in [(speed.as_str(), x + font.width("000", 1) - font.width(&speed, 1)), ("mph", x + font.width("000 ", 1))] {
-            out.text(font, s, left.round() + 2.0, y + 2.0, 1, theme::SHADOW);
-            out.text(font, s, left.round(), y, 1, theme::INK);
+        let x = (c[0] - font.width("000 mph", label) / 2.0).round();
+        let y = (c[1] + 50.0 * k - font.height(label) / 2.0).round();
+        for (s, left) in [(speed.as_str(), x + font.width("000", label) - font.width(&speed, label)), ("mph", x + font.width("000 ", label))] {
+            out.text(font, s, left.round() + 2.0, y + 2.0, label, theme::SHADOW);
+            out.text(font, s, left.round(), y, label, theme::INK);
         }
     }
 }

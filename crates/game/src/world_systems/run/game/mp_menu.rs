@@ -32,7 +32,7 @@ pub fn multiplayer_page(lobby: Option<(&str, usize)>, seats: &Seats) -> RunPage 
     }
     if seats.joining {
         page.title = "Local split screen".into();
-        page.header = (0..MAX_PLAYERS).map(|i| format!("Slot {} · {}", i + 1, seats.slots.get(i).map_or("Press A or Enter to join", |d| d.as_str()))).chain(std::iter::once("Left / Right changes your car".to_string())).collect();
+        page.header = (0..MAX_PLAYERS).map(|i| format!("Slot {} · {}", i + 1, seats.slots.get(i).map_or("Press A or Enter to join", |d| d.as_str()))).collect();
         page.entries = if seats.slots.is_empty() { Vec::new() } else { vec![Entry::new("local_remove", "Remove last player")] };
         page.footer = vec![Entry::new("back", "Done")];
     }
@@ -49,11 +49,19 @@ impl Game {
 
     pub(crate) fn mp_page(&self, _screen: Screen) -> Option<RunPage> {
         let s = &self.systems;
-        let mut page = match self.mp_screen() {
+        let screen = self.mp_screen();
+        let mut page = match screen {
             Screen::Multiplayer => multiplayer_page(s.lobby.as_ref().map(|l| (l.code(), l.count())), &Seats { can_add: s.can_split && s.lobby.as_ref().is_none_or(|l| l.is_host()), slots: s.local_slots.clone(), joining: s.local_join }),
             Screen::JoinCode => join_code::page(&s.join_code, s.join_cursor),
             _ => return None,
         };
+        if screen == Screen::Multiplayer {
+            page.id = match (s.lobby.is_some(), s.local_join) {
+                (true, true) => "Multiplayer:local".into(),
+                (true, false) => "Multiplayer:lobby".into(),
+                _ => page.id.clone(),
+            };
+        }
         if let Some(p) = s.lobby_pending.as_ref().filter(|_| s.lobby.is_none() && s.lobby_error.is_none()) {
             page.header = vec![p.clone()];
             page.entries.retain(|e| e.key == "code");

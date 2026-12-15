@@ -138,7 +138,7 @@ pub fn build(tree: &mut Tree, title: &str) -> (Page, NodeId) {
     let area = tree.add(Some(col), Kind::Control);
     tree.m(area).v_expand = true;
     let foot = tree.add(Some(col), Kind::HBox { sep: 12.0 });
-    let hint = tree.add(Some(foot), Kind::Label { text: "Move: arrows / left stick   Zoom: right stick / wheel   Teleport: Enter / A".into(), mult: theme::BODY, wrap: false, center: false });
+    let hint = tree.add(Some(foot), Kind::Label { text: "Move: arrows / left stick   Zoom: right stick / wheel   Teleport: Enter / A".into(), mult: theme::BODY, wrap: true, center: false });
     tree.m(hint).h_expand = true;
     tree.m(hint).v_align = ui::layout::Align::Center;
     let mut page = Page::new(root);

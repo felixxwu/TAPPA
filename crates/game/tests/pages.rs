@@ -1320,6 +1320,239 @@ fn the_replay_page_continues_from_the_keyboard_or_pad() {
 }
 
 #[test]
+fn no_menu_elements_overlap_on_any_page() {
+    use game::pages::common::{card_page, CardSpec, Entry};
+    use ui::layout::{Kind, NodeId};
+    let Some(font) = font() else { return };
+    let car = |id: &str, name: &str| Entry::new(id, name).car("x1").desc("42 hp, 780 kg, AWD").perf("PI 250").extra("Stock", false);
+    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), car("car:b", "Fjord P1")], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], backdrop: true, ..Default::default() };
+    let mut pages: Vec<(String, Tree, NodeId)> = registry().into_iter().map(|d| {
+        let mut tree = Tree::new();
+        let root = (d.build)(&mut tree);
+        (d.id.to_string(), tree, root)
+    }).collect();
+    let mut tree = Tree::new();
+    let page = card_page(&mut tree, &spec);
+    pages.push(("cars".into(), tree, page.root));
+    for (w, h) in [(1280.0, 720.0), (500.0, 625.0), (960.0, 540.0)] {
+        for (name, tree, root) in &mut pages {
+            let area = Rect::new(0.0, 0.0, w, h);
+            for _ in 0..4 {
+                tree.layout(*root, area, &font);
+            }
+            let mut boxes: Vec<(NodeId, Rect)> = vec![];
+            for i in tree.descendants(*root) {
+                if !tree.control_visible(i) || tree.in_dying_subtree(i) {
+                    continue;
+                }
+                if !matches!(tree.n(i).kind, Kind::Label { .. } | Kind::Button { .. } | Kind::Panel | Kind::Slider { .. } | Kind::TextField { .. } | Kind::Icon { .. } | Kind::CarPreview { .. }) {
+                    continue;
+                }
+                if matches!(tree.n(i).kind, Kind::Button { ref text, .. } if text.is_empty()) {
+                    continue;
+                }
+                let mut r = tree.n(i).rect;
+                if let Kind::Label { ref text, mult, wrap: false, center } = tree.n(i).kind {
+                    let tw = font.width(text, mult).min(r.w);
+                    let x = if center { r.x + (r.w - tw) / 2.0 } else { r.x };
+                    r = Rect::new(x, r.y, tw, r.h);
+                }
+                for a in tree.ancestors(i) {
+                    if let Kind::Scroll { .. } = tree.n(a).kind {
+                        r = r.intersect(&tree.n(a).rect);
+                    }
+                }
+                if r.w > 0.0 && r.h > 0.0 {
+                    boxes.push((i, r));
+                }
+            }
+            for a in 0..boxes.len() {
+                for b in a + 1..boxes.len() {
+                    let (na, ra) = boxes[a];
+                    let (nb, rb) = boxes[b];
+                    if tree.is_ancestor_of(na, nb) || tree.is_ancestor_of(nb, na) {
+                        continue;
+                    }
+                    let o = ra.intersect(&rb);
+                    assert!(o.w <= 0.5 || o.h <= 0.5, "{name} at {w}x{h}: {} {ra:?} overlaps {} {rb:?}", tree.n(na).box_name(), tree.n(nb).box_name());
+                }
+            }
+        }
+    }
+}
+
+fn narrow_overflow(tree: &mut Tree, root: ui::NodeId, font: &FontMetrics, w: f32, h: f32, name: &str) -> Option<String> {
+    use ui::layout::Kind;
+    let area = Rect::new(0.0, 0.0, w, h);
+    for _ in 0..4 {
+        tree.layout(root, area, font);
+    }
+    for i in tree.descendants(root) {
+        if !tree.control_visible(i) || tree.in_dying_subtree(i) {
+            continue;
+        }
+        if !matches!(tree.n(i).kind, Kind::Label { .. } | Kind::Button { .. } | Kind::Panel | Kind::Slider { .. } | Kind::TextField { .. } | Kind::Icon { .. } | Kind::CarPreview { .. }) {
+            continue;
+        }
+        let mut r = tree.n(i).rect;
+        if let Kind::Label { ref text, mult, wrap: false, center } = tree.n(i).kind {
+            let tw = font.width(text, mult).min(r.w);
+            let x = if center { r.x + (r.w - tw) / 2.0 } else { r.x };
+            r = Rect::new(x, r.y, tw, r.h);
+        }
+        for a in tree.ancestors(i) {
+            if let Kind::Scroll { .. } = tree.n(a).kind {
+                r = r.intersect(&tree.n(a).rect);
+            }
+        }
+        if r.w <= 0.0 || r.h <= 0.0 {
+            continue;
+        }
+        if r.x < -0.5 || r.right() > w + 0.5 {
+            return Some(format!("{name} at {w}x{h}: {} {r:?} leaves the screen", tree.n(i).box_name()));
+        }
+    }
+    None
+}
+
+#[test]
+fn runtime_menu_pages_fit_narrow_windows() {
+    use game::pages::run::RunPage;
+    use game::world_systems::run::game::Screen;
+    use game::Game;
+    use game::world_systems::run::lobby::Lobby;
+    use game::world_systems::run::{Params, Phase, Reason, Run};
+    use physics::car::Car;
+    use physics::testing::{baseline_car, synthetic_setup};
+    use physics::world::GameWorld;
+    use physics::Shape;
+    let Some(font) = font() else { return };
+    let game = || {
+        let template = physics::testing::template();
+        let setup = synthetic_setup(&baseline_car(), &template);
+        let mut gw = GameWorld::new();
+        gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
+        let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
+        Game::new(gw, car)
+    };
+    let mut cases: Vec<(String, RunPage)> = vec![];
+    let mut g = game();
+    let car_id = g.catalogue.cars[0].get("id").and_then(|v| v.as_str()).unwrap().to_string();
+    let other_id = g.catalogue.cars.get(1).and_then(|c| c.get("id")).and_then(|v| v.as_str()).unwrap_or(&car_id).to_string();
+    g.systems.can_split = true;
+    g.systems.lobby = Some(Lobby::host("K7Q2", "me", 1));
+    g.systems.local_slots = vec!["Keyboard".into(), "Controller 2".into()];
+    for screen in [Screen::Multiplayer, Screen::JoinCode, Screen::Invite, Screen::Parts, Screen::Stats, Screen::RoamParts] {
+        g.systems.run_screen = screen;
+        g.systems.parts_car = car_id.clone();
+        if let Some(page) = g.run_page() {
+            cases.push((format!("{screen:?}"), page));
+        }
+    }
+    g.systems.lobby_offer = Some((other_id.clone(), 1));
+    if let Some(page) = g.run_page() {
+        cases.push(("Invite offer".into(), page));
+    }
+    for screen in [Screen::Roadmap, Screen::Finish, Screen::Replay, Screen::Cleared, Screen::Failed, Screen::Over, Screen::Victory] {
+        let mut run = Run::new(&car_id, &other_id, 1.0, 3, Params::from_config(&g.config));
+        run.k = 0;
+        run.phase = Phase::Over(Reason::TooSlow);
+        g.systems.run = Some(run);
+        g.systems.run_screen = screen;
+        g.systems.run_gift = None;
+        if let Some(page) = g.run_page() {
+            cases.push((format!("{screen:?}"), page));
+        }
+    }
+    let mut run = Run::new(&car_id, &other_id, 1.0, 3, Params::from_config(&g.config));
+    run.phase = Phase::Over(Reason::TooSlow);
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Victory;
+    g.systems.run_gift = Some(other_id);
+    cases.push(("Victory gift".into(), g.run_page().unwrap()));
+    assert_eq!(cases.len(), 15, "covered {} runtime screens", cases.len());
+    for (w, h) in [(400.0, 640.0), (500.0, 625.0)] {
+        for (name, page) in &cases {
+            let mut tree = Tree::new();
+            let built = game::pages::run::build(&mut tree, page);
+            if let Some(msg) = narrow_overflow(&mut tree, built.root, &font, w, h, name) {
+                panic!("{msg}");
+            }
+        }
+    }
+}
+
+#[test]
+fn menu_pages_fit_narrow_windows() {
+    use ui::layout::Kind;
+    let Some(font) = font() else { return };
+    for (w, h) in [(400.0, 640.0), (500.0, 625.0)] {
+        for d in registry().into_iter().filter(|d| !matches!(d.id, "run" | "wreck")) {
+            let mut tree = Tree::new();
+            let root = (d.build)(&mut tree);
+            let area = Rect::new(0.0, 0.0, w, h);
+            for _ in 0..4 {
+                tree.layout(root, area, &font);
+            }
+            for i in tree.descendants(root) {
+                if !tree.control_visible(i) || tree.in_dying_subtree(i) {
+                    continue;
+                }
+                if !matches!(tree.n(i).kind, Kind::Label { .. } | Kind::Button { .. } | Kind::Panel | Kind::Slider { .. } | Kind::TextField { .. } | Kind::Icon { .. } | Kind::CarPreview { .. }) {
+                    continue;
+                }
+                let mut r = tree.n(i).rect;
+                if let Kind::Label { ref text, mult, wrap: false, center } = tree.n(i).kind {
+                    let tw = font.width(text, mult).min(r.w);
+                    let x = if center { r.x + (r.w - tw) / 2.0 } else { r.x };
+                    r = Rect::new(x, r.y, tw, r.h);
+                }
+                for a in tree.ancestors(i) {
+                    if let Kind::Scroll { .. } = tree.n(a).kind {
+                        r = r.intersect(&tree.n(a).rect);
+                    }
+                }
+                if r.w <= 0.0 || r.h <= 0.0 {
+                    continue;
+                }
+                assert!(r.x >= -0.5 && r.right() <= w + 0.5, "{} at {w}x{h}: {} {r:?} leaves the screen", d.id, tree.n(i).box_name());
+            }
+        }
+    }
+}
+
+#[test]
+fn the_car_picker_fits_a_short_window_below_the_hud_corner() {
+    use game::pages::common::{card_page, CardSpec, Entry};
+    let Some(font) = font() else { return };
+    let car = |id: &str, name: &str| Entry::new(id, name).car("x1").desc("42 hp, 780 kg, AWD").perf("PI 250").extra("Stock", false);
+    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), car("car:b", "Fjord P1")], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], backdrop: true, ..Default::default() };
+    for (w, h) in [(500.0, 625.0), (960.0, 540.0)] {
+        let mut tree = Tree::new();
+        let page = card_page(&mut tree, &spec);
+        for _ in 0..4 {
+            tree.layout(page.root, Rect::new(0.0, 0.0, w, h), &font);
+        }
+        let labels: Vec<(String, Rect)> = tree.descendants(page.root).into_iter().filter_map(|i| match &tree.n(i).kind {
+            ui::layout::Kind::Label { text, .. } => Some((text.clone(), tree.n(i).rect)),
+            _ => None,
+        }).collect();
+        let title = labels.iter().find(|(t, _)| t.starts_with("VS")).map(|(_, r)| *r).unwrap();
+        assert!(title.y >= 8.0 && title.bottom() <= h - 8.0, "title {title:?} fits at {w}x{h}");
+        if w < 700.0 {
+            let hud = game::hud::chrome::pause_button([w, h]);
+            assert!(title.y >= hud.bottom() + 8.0, "title {title:?} clears the HUD chips at {w}x{h}");
+        }
+        for i in tree.descendants(page.root) {
+            let r = tree.n(i).rect;
+            if r.w > 0.0 && r.h > 0.0 && !(r.w == w && r.h == h) {
+                assert!(r.y >= 8.0 && r.bottom() <= h - 8.0, "{} {r:?} fits at {w}x{h}", tree.n(i).box_name());
+            }
+        }
+    }
+}
+
+#[test]
 fn the_selected_card_sits_mid_screen_in_any_window_width() {
     use game::pages::common::{card_page, CardSpec, Entry};
     let Some(font) = font() else { return };

@@ -269,13 +269,14 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
         }
         SettingsPage::Bindings => {
             heading(tree, page_box, "Key bindings", Some("Tap a binding, then press a key or button. Esc cancels."));
-            let w = theme::px(168.0) as f32;
+            let w = theme::px(60.0) as f32;
             let head = tree.add(Some(page_box), Kind::HBox { sep: 8.0 });
             let spacer = tree.add(Some(head), Kind::Control);
             tree.m(spacer).h_expand = true;
             for caption in ["Keyboard", "Controller"] {
                 let l = tree.label(head, caption, Role::Ink);
                 tree.m(l).min[0] = w;
+                tree.m(l).h_expand = true;
                 if let Kind::Label { center, .. } = &mut tree.m(l).kind {
                     *center = true;
                 }
@@ -291,6 +292,8 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
                     let text = if m.capturing.as_deref() == Some(&key) { "Press a key..." } else { m.binds.get(i).map_or(text, |b| b[s].as_str()) };
                     let b = back_button(tree, row, text);
                     tree.m(b).min[0] = w;
+                    tree.m(b).h_expand = true;
+                    tree.m(b).wrap_text = true;
                     page.key(b, &key);
                     ids.push(b);
                 }
@@ -432,7 +435,10 @@ fn account_page(tree: &mut Tree, page: &mut Page, parent: NodeId, a: &AccountMod
 fn heading(tree: &mut Tree, parent: NodeId, title: &str, sub: Option<&str>) {
     tree.label(parent, title, Role::Ink);
     if let Some(s) = sub {
-        tree.label(parent, s, Role::Ink);
+        let l = tree.label(parent, s, Role::Ink);
+        if let Kind::Label { wrap, .. } = &mut tree.m(l).kind {
+            *wrap = true;
+        }
     }
 }
 

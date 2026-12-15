@@ -41,6 +41,8 @@ pub struct Pose {
     #[serde(default)]
     pub rpm: f32,
     #[serde(default)]
+    pub throttle: f32,
+    #[serde(default)]
     pub gear: i32,
     #[serde(default)]
     pub hp: f32,
@@ -330,12 +332,11 @@ impl Lobby {
         vec![send(Some(&self.host), Msg::GaveUp { id: self.me.clone(), stage })]
     }
 
-    pub fn quit_rally(&mut self, stage: usize) -> Vec<Out> {
-        if self.is_host() {
-            return self.over();
+    pub fn quit_rally(&mut self, _stage: usize) -> Vec<Out> {
+        if !self.is_host() {
+            return vec![];
         }
-        self.racers.retain(|r| *r != self.me);
-        vec![send(Some(&self.host), Msg::QuitRally { id: self.me.clone(), stage })]
+        self.over()
     }
 
     pub fn retry(&mut self) -> Vec<Out> {
@@ -685,20 +686,16 @@ mod tests {
     }
 
     #[test]
-    fn a_guest_who_quits_the_rally_holds_nothing_up_and_stays_in_the_lobby() {
+    fn only_the_host_can_quit_the_rally() {
         let mut room = Room::new(&[1, 1, 1]);
         room.race();
+        let queued = room.queue.len();
         room.act("g2", |l| l.quit_rally(0));
-        room.act("h", |l| l.finished(0, true, 2.0));
-        room.act("g1", |l| l.finished(0, false, 2.0));
+        assert_eq!(room.queue.len(), queued, "a guest's quit does nothing");
+        assert!(room.lobby("h").still_driving().contains(&"g2".to_string()), "the guest is still racing");
+        room.act("h", |l| l.quit_rally(0));
         room.pump(2.0);
-        assert!(room.events("h").contains(&Event::Result { stage: 0, cleared: true }));
-        room.act("h", |l| l.ready(1));
-        room.act("g1", |l| l.ready(1));
-        room.pump(3.0);
-        assert!(room.events("g1").contains(&Event::Go { stage: 1 }));
-        assert_eq!(room.lobby("h").count(), 3);
-        assert!(!room.lobby("g1").still_driving().contains(&"g2".to_string()));
+        assert!(room.all_got(&Event::Over), "the host ends the rally for everyone");
     }
 
     #[test]

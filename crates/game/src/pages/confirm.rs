@@ -2,7 +2,7 @@
 
 use super::common::Page;
 use crate::world_systems::run::compare::Stat;
-use ui::layout::{Align, Kind};
+use ui::layout::Kind;
 use ui::nav::{Nav, Opts};
 use ui::theme::{self, Role};
 use ui::{NodeId, Tree};
@@ -49,10 +49,12 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
     tree.m(dim).color = theme::MODAL_DIM;
     let center = tree.add(Some(root), Kind::Center);
     tree.full_rect(center);
+    tree.m(center).shrink_w = true;
     let panel = tree.add(Some(center), Kind::Panel);
     tree.m(panel).style = Some(theme::shadowed(theme::panel_box(1.0, POPUP_PAD as i32)));
     let v = tree.add(Some(panel), Kind::VBox { sep: theme::GAP as f32 });
     tree.m(v).min[0] = PANEL_WIDTH;
+    tree.m(v).shrink_w = true;
     tree.title(v, &spec.title);
     if !spec.body.is_empty() {
         let body = tree.label(v, &spec.body, Role::Ink);
@@ -80,12 +82,13 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
         }
     }
     let row = tree.add(Some(v), Kind::HBox { sep: theme::GAP as f32 });
-    tree.m(row).h_align = Align::Center;
     let mut page = Page::new(root);
     let mut buttons = vec![];
     for a in &spec.actions {
         let b = tree.row_button(row, &theme::caps(&a.label));
         tree.m(b).min[1] = theme::MENU_ROW_H as f32;
+        tree.m(b).h_expand = true;
+        tree.m(b).wrap_text = true;
         if let Kind::Button { disabled, .. } = &mut tree.m(b).kind {
             *disabled = a.disabled;
         }

@@ -44,6 +44,15 @@ impl Device {
     }
 }
 
+pub fn join_request(ev: &DeviceEvent, active: bool, claimed: impl Fn(Device) -> bool, can_add: bool) -> Option<(Device, bool)> {
+    let dev = match ev {
+        DeviceEvent::PadButton { pad, button: PadButton::South, pressed: true } => Device::Pad(*pad),
+        DeviceEvent::Key { code, pressed: true } if code == "Enter" || code == "NumpadEnter" => Device::Keyboard,
+        _ => return None,
+    };
+    active.then_some((dev, !claimed(dev) && can_add))
+}
+
 pub type CarLoad = Option<(String, Receiver<Result<(CarSource, Option<config::CarSetup>), String>>)>;
 pub type SourceLoad = Option<(String, Receiver<Result<CarSource, String>>)>;
 
@@ -111,6 +120,7 @@ impl Seat {
         game.systems.local_seat = true;
         game::persist::start_guest(&mut game);
         game.respawn_at_spawn();
+        game.run_menu_boot();
         game.set_yard(world.yard().to_vec());
         world.settle_game(gpu, &game);
         let mp = Mp::local(&id);
@@ -188,6 +198,7 @@ impl Seat {
                 world.set_racing_line(&chevrons);
             }
         });
+        self.shell.run_step(&mut self.play.game);
     }
 
     pub fn sync(&mut self, gpu: &Gpu, paths: &Paths, now_s: f64) {
@@ -198,16 +209,6 @@ impl Seat {
         sync_previews(gpu, &mut self.shell, &mut self.preview_rx, &mut self.preview_failed, paths);
         pump_streaming(&mut self.play.game, &mut self.jobs);
     }
-}
-
-pub fn cycle_car(game: &mut Game, step: isize) {
-    let ids: Vec<String> = game.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str)).map(String::from).collect();
-    if ids.is_empty() {
-        return;
-    }
-    let at = ids.iter().position(|i| *i == game::fitting::car_id(game)).unwrap_or(0) as isize;
-    let next = (at + step).rem_euclid(ids.len() as isize) as usize;
-    game::fitting::switch_to(game, &ids[next]);
 }
 
 pub fn sync_car(game: &mut Game, world: &mut World, car_id: &mut String, car_rx: &mut CarLoad, paths: &Paths) {
@@ -328,5 +329,79 @@ mod tests {
                 assert!(r[0] + r[2] <= 1001 && r[1] + r[3] <= 563);
             }
         }
+    }
+
+    fn pump(h: &mut Game, s: &mut Game) {
+        loop {
+            let (ho, so) = (std::mem::take(&mut h.systems.net_out), std::mem::take(&mut s.systems.net_out));
+            if ho.is_empty() && so.is_empty() {
+                return;
+            }
+            for o in ho {
+                if let game::world_systems::run::lobby::Out::Send { msg, .. } = o {
+                    s.lobby_receive("host", msg);
+                }
+            }
+            for o in so {
+                if let game::world_systems::run::lobby::Out::Send { msg, .. } = o {
+                    h.lobby_receive("local2", msg);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_local_seat_opens_its_menus_and_picks_a_car_with_its_own_device() {
+        use game::world_systems::run::game::Screen;
+        use game::world_systems::run::lobby::Lobby;
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
+        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
+        let Ok(gpu) = pollster::block_on(Gpu::new(false)) else { return };
+        let Ok(mut host) = pollster::block_on(game_loop::load_game(&files)) else { return };
+        let Ok(font) = pollster::block_on(crate::shell::load_font(&paths.assets)) else { return };
+        let car = game::fitting::car_id(&host);
+        host.profile.cars = vec![serde_json::json!(car)];
+        host.run_menu_boot();
+        let Ok(parts) = load_parts(paths.clone(), files.clone(), car.clone(), host.shared.clone()).try_recv() else { return };
+        let Ok(parts) = parts else { return };
+        let mut seat = Seat::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, parts, "local2".into(), Device::Pad(0), &car, [640, 0, 640, 720]).unwrap();
+        host.systems.lobby = Some(Lobby::host("K7Q2", "host", 1));
+        seat.play.game.systems.lobby = Some(Lobby::guest("K7Q2", "local2", "host", 1));
+        seat.play.game.lobby_joined("host");
+        pump(&mut host, &mut seat.play.game);
+        let mut host_shell = Shell::with_font(&gpu, font);
+        host_shell.prepare(&gpu, Some(&host), (1280, 720), 1.0 / 60.0, 1.0);
+        host_shell.run_step(&mut host);
+        host.run_key("start");
+        let opponent = host.opponents().into_iter().find(|o| host.opponent_open(o)).expect("a rally open at level 1");
+        host.run_key(&format!("opp:{opponent}"));
+        pump(&mut host, &mut seat.play.game);
+        assert_eq!(seat.play.game.systems.run_screen, Screen::Cars);
+        for _ in 0..3 {
+            seat.frame(&gpu, 1.0 / 60.0, 1.0);
+        }
+        let picked = seat.play.game.systems.parts_car.clone();
+        assert_eq!(picked, car);
+        seat.input(&DeviceEvent::PadButton { pad: 0, button: PadButton::South, pressed: true });
+        for _ in 0..3 {
+            seat.frame(&gpu, 1.0 / 60.0, 1.0);
+        }
+        assert_eq!(seat.play.game.systems.run_screen, Screen::WaitStart);
+        pump(&mut host, &mut seat.play.game);
+        host_shell.prepare(&gpu, Some(&host), (1280, 720), 1.0 / 60.0, 1.0);
+        host_shell.run_step(&mut host);
+        host_shell.prepare(&gpu, Some(&host), (1280, 720), 1.0 / 60.0, 1.0);
+        host_shell.input(&DeviceEvent::Key { code: "Enter".into(), pressed: true }, &mut host);
+        pump(&mut host, &mut seat.play.game);
+        assert!(host.systems.lobby_offer.is_none() && seat.play.game.systems.lobby_offer.is_none(), "picking both cars starts the rally");
+    }
+
+    #[test]
+    fn join_presses_are_consumed_when_no_seat_can_be_claimed() {
+        let enter = DeviceEvent::Key { code: "Enter".into(), pressed: true };
+        assert_eq!(join_request(&enter, true, |_| false, true), Some((Device::Keyboard, true)));
+        assert_eq!(join_request(&enter, true, |_| true, true), Some((Device::Keyboard, false)));
+        assert_eq!(join_request(&enter, true, |_| false, false), Some((Device::Keyboard, false)));
     }
 }

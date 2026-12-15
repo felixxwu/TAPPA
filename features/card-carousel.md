@@ -23,7 +23,14 @@ the like) use `list_page` instead; see [rally-runs.md](rally-runs.md).
 `card_page(tree, &CardSpec)` builds the page: an optional title, up to a few centred header lines in a
 fixed-height slot (`HEADER_SLOT_H`, so the cards don't jump when a header line comes or goes), the
 card row, and a row of buttons under it (`back` and `actions`). Each `Entry` becomes one panel
-`CAROUSEL.card_w` × `CARD_H`:
+`CAROUSEL.card_w` × `CARD_H`. The vertical heights (`HEADER_SLOT_H`, `CARD_H`, `CAR_ART_H`) are
+sized so a full car-picker page fits a short logical frame and clears the HUD corner chips
+(`crates/game/tests/pages.rs` → `the_car_picker_fits_a_short_window_below_the_hud_corner`, which
+lays it out at 500×625 and 960×540). A card's height grows when its wrapped title or text needs
+more room; the row's anchored height feeds the page column through `Kind::Control`'s min size in
+`crates/ui/src/layout.rs`, so the buttons under the cards move down with it instead of overlapping
+(`no_menu_elements_overlap_on_any_page` lays out every registered page at 1280×720, 500×625 and
+960×540 four times, since wrapped text settles on later layouts):
 
 - **Art:** the icon named by `Entry::icon` (`CARD_ICONS` lists them; `generic` when empty), or, when
   `Entry::car` is set, a spinning 3D preview of that car (`Kind::CarPreview`, with taller art,

@@ -40,7 +40,11 @@ impl Game {
         if self.roaming() {
             PauseModel { extras: [CHANGE_CAR, UPGRADES, TELEPORT, LEAVE].map(String::from).to_vec() }
         } else if self.systems.run.is_some() {
-            PauseModel::run()
+            let mut m = PauseModel::run();
+            if self.systems.lobby.as_ref().is_some_and(|l| !l.is_host()) {
+                m.extras.clear();
+            }
+            m
         } else {
             PauseModel::default()
         }

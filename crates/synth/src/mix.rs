@@ -31,9 +31,11 @@ pub enum Command {
     StopMusic,
     BusDb { bus: Bus, db: f32 },
     BusMute { bus: Bus, mute: bool },
-    Cue(Cue),
-    Engine(Box<Synth>),
+    Cue { voice: usize, cue: Cue },
+    Engine { voice: usize, synth: Box<Synth> },
 }
+
+pub const ENGINES: usize = 4;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EngineFrame {
@@ -84,7 +86,7 @@ impl EngineFrame {
 
 pub struct Slot {
     seq: AtomicU64,
-    words: [AtomicU64; WORDS],
+    words: [AtomicU64; WORDS * ENGINES],
 }
 
 impl Slot {
@@ -92,17 +94,18 @@ impl Slot {
         Slot { seq: AtomicU64::new(0), words: Default::default() }
     }
 
-    fn write(&self, frame: &EngineFrame) {
+    fn write(&self, frames: &[EngineFrame; ENGINES]) {
         let s = self.seq.load(Ordering::Relaxed);
         self.seq.store(s + 1, Ordering::Relaxed);
         fence(Ordering::Release);
-        for (a, w) in self.words.iter().zip(frame.to_words()) {
-            a.store(w, Ordering::Relaxed);
+        let words: Vec<[u64; WORDS]> = frames.iter().map(|f| f.to_words()).collect();
+        for (i, a) in self.words.iter().enumerate() {
+            a.store(words[i / WORDS][i % WORDS], Ordering::Relaxed);
         }
         self.seq.store(s + 2, Ordering::Release);
     }
 
-    pub fn read(&self) -> Option<EngineFrame> {
+    pub fn read(&self) -> Option<[EngineFrame; ENGINES]> {
         for _ in 0..4 {
             let s1 = self.seq.load(Ordering::Acquire);
             if s1 == 0 {
@@ -111,13 +114,19 @@ impl Slot {
             if s1 & 1 == 1 {
                 continue;
             }
-            let mut w = [0u64; WORDS];
+            let mut w = [0u64; WORDS * ENGINES];
             for (o, a) in w.iter_mut().zip(&self.words) {
                 *o = a.load(Ordering::Relaxed);
             }
             fence(Ordering::Acquire);
             if self.seq.load(Ordering::Relaxed) == s1 {
-                return Some(EngineFrame::from_words(w));
+                let mut frames = [EngineFrame { silent: true, ..Default::default() }; ENGINES];
+                for (i, f) in frames.iter_mut().enumerate() {
+                    let mut words = [0u64; WORDS];
+                    words.copy_from_slice(&w[i * WORDS..(i + 1) * WORDS]);
+                    *f = EngineFrame::from_words(words);
+                }
+                return Some(frames);
             }
         }
         None
@@ -127,9 +136,13 @@ impl Slot {
 pub struct SlotWriter(Arc<Slot>);
 
 impl SlotWriter {
-    pub fn write(&mut self, frame: &EngineFrame) {
-        self.0.write(frame);
+    pub fn write(&mut self, frames: &[EngineFrame; ENGINES]) {
+        self.0.write(frames);
     }
+}
+
+pub fn silent_frames() -> [EngineFrame; ENGINES] {
+    [EngineFrame { silent: true, ..Default::default() }; ENGINES]
 }
 
 pub fn slot() -> (SlotWriter, Arc<Slot>) {
@@ -242,9 +255,9 @@ impl MusicVoice {
 
 pub struct Mixer {
     rate: f64,
-    synth: Option<Box<Synth>>,
-    frame: EngineFrame,
-    cues: [bool; 3],
+    synths: [Option<Box<Synth>>; ENGINES],
+    frames: [EngineFrame; ENGINES],
+    cues: [[bool; 3]; ENGINES],
     beeps: [BeepVoice; BEEPS],
     voices: [MusicVoice; VOICES],
     tracks: Vec<Option<Arc<Track>>>,
@@ -263,9 +276,9 @@ impl Mixer {
     pub fn new(rate: f64, commands: Receiver<Command>, slot: Arc<Slot>) -> Mixer {
         Mixer {
             rate,
-            synth: None,
-            frame: EngineFrame { silent: true, ..Default::default() },
-            cues: [false; 3],
+            synths: [None, None, None, None],
+            frames: silent_frames(),
+            cues: [[false; 3]; ENGINES],
             beeps: [BeepVoice::default(); BEEPS],
             voices: Default::default(),
             tracks: vec![None; TRACKS],
@@ -308,8 +321,16 @@ impl Mixer {
             Command::StopMusic => self.voices.iter_mut().for_each(MusicVoice::fade_out),
             Command::BusDb { bus, db } => self.db[bus_index(bus)] = db,
             Command::BusMute { bus, mute } => self.mute[bus_index(bus)] = mute,
-            Command::Cue(c) => self.cues[c as usize] = true,
-            Command::Engine(s) => self.synth = Some(s),
+            Command::Cue { voice, cue } => {
+                if let Some(c) = self.cues.get_mut(voice) {
+                    c[cue as usize] = true;
+                }
+            }
+            Command::Engine { voice, synth } => {
+                if let Some(s) = self.synths.get_mut(voice) {
+                    *s = Some(synth);
+                }
+            }
         }
     }
 
@@ -327,7 +348,7 @@ impl Mixer {
             self.apply(c);
         }
         if let Some(f) = self.slot.read() {
-            self.frame = f;
+            self.frames = f;
         }
         for chunk in out.chunks_mut(BLOCK) {
             self.block(chunk);
@@ -338,16 +359,19 @@ impl Mixer {
         let n = out.len();
         out.iter_mut().for_each(|f| *f = [0.0; 2]);
         let (master, music, engine, sfx) = (self.gain(Bus::Master), self.gain(Bus::Music), self.gain(Bus::Engine), self.gain(Bus::Sfx));
-        if let (Some(synth), false) = (self.synth.as_mut(), self.frame.silent) {
-            let mut inp = self.frame.inputs;
-            inp.bov = std::mem::take(&mut self.cues[Cue::BlowOff as usize]);
-            inp.nitrous_trigger = std::mem::take(&mut self.cues[Cue::NitrousTrigger as usize]);
-            inp.nitrous_empty = std::mem::take(&mut self.cues[Cue::NitrousEmpty as usize]);
-            synth.fill(&mut self.scratch, n, &inp);
-            let g = engine * db_to_linear(self.frame.volume_db) as f32;
-            for (o, s) in out.iter_mut().zip(&self.scratch) {
-                o[0] += s[0] * g;
-                o[1] += s[1] * g;
+        for v in 0..ENGINES {
+            let frame = self.frames[v];
+            if let (Some(synth), false) = (self.synths[v].as_mut(), frame.silent) {
+                let mut inp = frame.inputs;
+                inp.bov = std::mem::take(&mut self.cues[v][Cue::BlowOff as usize]);
+                inp.nitrous_trigger = std::mem::take(&mut self.cues[v][Cue::NitrousTrigger as usize]);
+                inp.nitrous_empty = std::mem::take(&mut self.cues[v][Cue::NitrousEmpty as usize]);
+                synth.fill(&mut self.scratch, n, &inp);
+                let g = engine * db_to_linear(frame.volume_db) as f32;
+                for (o, s) in out.iter_mut().zip(&self.scratch) {
+                    o[0] += s[0] * g;
+                    o[1] += s[1] * g;
+                }
             }
         }
         for b in self.beeps.iter_mut().filter(|b| b.left > 0) {
@@ -407,9 +431,11 @@ mod tests {
     fn slot_returns_what_was_written() {
         let s = Slot::new();
         assert_eq!(s.read(), None);
-        let f = EngineFrame { inputs: Inputs { rpm: 3500.5, nitrous_on: true, limiting: true, ..Default::default() }, volume_db: -12.0, silent: true };
-        s.write(&f);
-        assert_eq!(s.read(), Some(f));
+        let mut frames = silent_frames();
+        frames[0] = EngineFrame { inputs: Inputs { rpm: 3500.5, nitrous_on: true, limiting: true, ..Default::default() }, volume_db: -12.0, silent: true };
+        frames[2] = EngineFrame { inputs: Inputs { rpm: 1200.0, throttle: 0.5, ..Default::default() }, volume_db: -3.0, silent: false };
+        s.write(&frames);
+        assert_eq!(s.read(), Some(frames));
     }
 
     #[test]
@@ -559,14 +585,17 @@ mod tests {
     fn engine_is_silent_until_a_synth_and_a_live_frame_arrive() {
         let (mut tx, slot, mut m) = mixer();
         let mut out = vec![[0.0; 2]; 2048];
+        let mut frames = silent_frames();
         let frame = EngineFrame { inputs: Inputs { rpm: 3000.0, throttle: 1.0, ..Default::default() }, volume_db: 0.0, silent: false };
-        slot.write(&frame);
+        frames[0] = frame;
+        slot.write(&frames);
         m.render(&mut out);
         assert_eq!(peak(&out), 0.0);
-        tx.push(Command::Engine(Box::new(Synth::new(&SynthConfig::default(), 22050.0)))).ok();
+        tx.push(Command::Engine { voice: 0, synth: Box::new(Synth::new(&SynthConfig::default(), 22050.0)) }).ok();
         m.render(&mut out);
         assert!(peak(&out) > 0.0);
-        slot.write(&EngineFrame { silent: true, ..frame });
+        frames[0] = EngineFrame { silent: true, ..frame };
+        slot.write(&frames);
         m.render(&mut out);
         assert_eq!(peak(&out), 0.0);
     }
@@ -576,11 +605,13 @@ mod tests {
         let cfg = SynthConfig { engine_turbo_bov_gain: 1.0, engine_noise_level: 0.0, ..Default::default() };
         let render = |cue: bool| {
             let (mut tx, slot, mut m) = mixer();
-            tx.push(Command::Engine(Box::new(Synth::new(&cfg, 22050.0)))).ok();
+            tx.push(Command::Engine { voice: 0, synth: Box::new(Synth::new(&cfg, 22050.0)) }).ok();
             if cue {
-                tx.push(Command::Cue(Cue::BlowOff)).ok();
+                tx.push(Command::Cue { voice: 0, cue: Cue::BlowOff }).ok();
             }
-            slot.write(&EngineFrame { inputs: Inputs { rpm: 3000.0, boost: 1.0, ..Default::default() }, ..Default::default() });
+            let mut frames = silent_frames();
+            frames[0] = EngineFrame { inputs: Inputs { rpm: 3000.0, boost: 1.0, ..Default::default() }, ..Default::default() };
+            slot.write(&frames);
             let (mut a, mut b) = (vec![[0.0; 2]; 512], vec![[0.0; 2]; 512]);
             m.render(&mut a);
             m.render(&mut b);
@@ -590,5 +621,65 @@ mod tests {
         let (without_a, without_b) = render(false);
         assert_ne!(with_a, without_a);
         assert_ne!(with_b, without_b);
+    }
+
+    #[test]
+    fn two_voices_render_as_the_sum_of_each_engine() {
+        let cfg = SynthConfig { engine_turbo_bov_gain: 1.0, ..Default::default() };
+        let frame = |rpm: f64| EngineFrame { inputs: Inputs { rpm, throttle: 1.0, ..Default::default() }, volume_db: -20.0, silent: false };
+        let render = |voices: &[(usize, f64)]| {
+            let (mut tx, slot, mut m) = mixer();
+            let mut frames = silent_frames();
+            for &(v, rpm) in voices {
+                tx.push(Command::Engine { voice: v, synth: Box::new(Synth::new(&cfg, 22050.0)) }).ok();
+                frames[v] = frame(rpm);
+            }
+            slot.write(&frames);
+            let mut out = vec![[0.0; 2]; 2048];
+            m.render(&mut out);
+            out
+        };
+        let (a, b, both) = (render(&[(0, 2500.0)]), render(&[(1, 5000.0)]), render(&[(0, 2500.0), (1, 5000.0)]));
+        assert!(peak(&a) > 0.0 && peak(&b) > 0.0);
+        for i in 0..both.len() {
+            assert!((both[i][0] - (a[i][0] + b[i][0])).abs() < 1e-5, "sample {i}");
+        }
+        let silent_first = |voices: &[(usize, f64)], silent: usize| {
+            let (mut tx, slot, mut m) = mixer();
+            let mut frames = silent_frames();
+            for &(v, rpm) in voices {
+                tx.push(Command::Engine { voice: v, synth: Box::new(Synth::new(&cfg, 22050.0)) }).ok();
+                frames[v] = frame(rpm);
+            }
+            frames[silent].silent = true;
+            slot.write(&frames);
+            let mut out = vec![[0.0; 2]; 2048];
+            m.render(&mut out);
+            out
+        };
+        assert_eq!(silent_first(&[(0, 2500.0), (1, 5000.0)], 0), b);
+        assert_eq!(silent_first(&[(0, 2500.0), (1, 5000.0)], 1), a);
+    }
+
+    #[test]
+    fn a_cue_fires_on_only_its_own_voice() {
+        let cfg = SynthConfig { engine_turbo_bov_gain: 1.0, engine_noise_level: 0.0, ..Default::default() };
+        let render = |cue_voice: usize| {
+            let (mut tx, slot, mut m) = mixer();
+            for v in 0..2 {
+                tx.push(Command::Engine { voice: v, synth: Box::new(Synth::new(&cfg, 22050.0)) }).ok();
+            }
+            tx.push(Command::Cue { voice: cue_voice, cue: Cue::BlowOff }).ok();
+            let mut frames = silent_frames();
+            for v in 0..2 {
+                frames[v] = EngineFrame { inputs: Inputs { rpm: 2500.0 + 1500.0 * v as f64, boost: 1.0, ..Default::default() }, volume_db: -30.0, ..Default::default() };
+            }
+            slot.write(&frames);
+            let mut out = vec![[0.0; 2]; 512];
+            m.render(&mut out);
+            out
+        };
+        let (first, second) = (render(0), render(1));
+        assert_ne!(first, second, "the cue belongs to the voice that asked for it");
     }
 }

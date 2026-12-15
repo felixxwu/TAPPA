@@ -1,6 +1,6 @@
 //! Audio output and `.ogg` decoding: the device callback that runs `synth::mix::Mixer` (cpal natively, AAudio on Android, an AudioWorklet on web; iOS is a stub for now), and the handle the game talks to it through.
 
-use synth::mix::{ring, slot, Command, EngineFrame, Mixer, Sender, SlotWriter, Track};
+use synth::mix::{ring, slot, Command, EngineFrame, Mixer, Sender, SlotWriter, Track, ENGINES};
 
 pub struct AudioHandle {
     commands: Sender<Command>,
@@ -13,8 +13,8 @@ impl AudioHandle {
         self.commands.push(c).is_ok()
     }
 
-    pub fn publish(&mut self, frame: &EngineFrame) {
-        self.slot.write(frame);
+    pub fn publish(&mut self, frames: &[EngineFrame; ENGINES]) {
+        self.slot.write(frames);
     }
 }
 
