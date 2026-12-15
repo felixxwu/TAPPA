@@ -93,8 +93,11 @@ pub struct Seat {
 }
 
 impl Seat {
-    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, parts: SeatParts, id: String, device: Device, car: &str, rect: [u32; 4]) -> Result<Seat, String> {
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, parts: SeatParts, id: String, device: Device, car: &str, rect: [u32; 4], cache: Option<std::sync::Arc<terrain::cache::ChunkCache>>) -> Result<Seat, String> {
         let SeatParts { inputs, mut game, font } = parts;
+        if let (Some(c), Some(st)) = (cache, game.streamer.as_ref()) {
+            st.terrain.use_cache(c);
+        }
         let mut world = World::new(gpu, inputs, 0, 0)?;
         let window = (rect[2], rect[3]);
         world.fit_window(window);

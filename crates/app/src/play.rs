@@ -379,15 +379,12 @@ impl Player {
             let rects = seats::pane_rects(2 + self.seats.len(), window);
             let car = play.game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let id = format!("local{}", self.seats.len() + 2);
-            match parts.and_then(|p| Seat::new(&gfx.gpu, gfx.format, p, id.clone(), device, &car, rects[rects.len() - 1])) {
+            match parts.and_then(|p| Seat::new(&gfx.gpu, gfx.format, p, id.clone(), device, &car, rects[rects.len() - 1], play.game.streamer.as_ref().map(|st| st.terrain.cache()))) {
                 Ok(mut seat) => {
                     if let Some(l) = play.game.systems.lobby.as_ref() {
                         let (code, host_id) = (l.code().to_string(), l.me().to_string());
                         let level = seat.play.game.run_level().level;
                         seat.play.game.systems.lobby = Some(game::world_systems::run::lobby::Lobby::guest(&code, &id, &host_id, level));
-                        if let (Some(mine), Some(host)) = (seat.play.game.streamer.as_ref(), play.game.streamer.as_ref()) {
-                            mine.terrain.use_cache(host.terrain.cache());
-                        }
                         seat.play.game.lobby_joined(&host_id);
                         self.seats.push(seat);
                         changed = true;
