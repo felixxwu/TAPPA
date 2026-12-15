@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
@@ -53,6 +53,19 @@ impl<A: App> Runner<A> {
 }
 
 impl<A: App> ApplicationHandler for Runner<A> {
+    fn new_events(&mut self, _: &ActiveEventLoop, _: StartCause) {
+        if !self.active {
+            return;
+        }
+        self.pads.poll(&mut self.buf);
+        if !self.buf.is_empty() {
+            self.drain();
+            if let Some(w) = &self.window {
+                w.request_redraw();
+            }
+        }
+    }
+
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_none() {
             let attrs = Window::default_attributes().with_title(self.cfg.title.clone());

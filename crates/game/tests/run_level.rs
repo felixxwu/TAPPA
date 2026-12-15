@@ -4,6 +4,7 @@ use game::replay::Recording;
 use game::world_systems::run::game::Screen;
 use game::world_systems::run::Phase;
 use game::{Game, LevelFiles, Spawn, TickInput};
+use gdcompat::{Basis, Transform3D, Vec3};
 use serde_json::json;
 
 fn read(p: &str) -> Option<Vec<u8>> {
@@ -200,4 +201,31 @@ fn the_performance_benchmark_is_a_long_varied_real_stage_that_is_built_once() {
     let car = game.catalogue_ids()[0].clone();
     let own = game.perf_of_car(&car).unwrap();
     assert!((100..=999).contains(&own));
+}
+
+#[test]
+fn a_map_teleport_faces_along_the_road_it_lands_on() {
+    let Some(mut game) = load() else { return };
+    let bake = game.streamer.as_ref().unwrap().terrain.bake.clone();
+    let n = bake.raw.sx.len();
+    let i = (1..n - 2).find(|&i| {
+        let (dx, dz) = (bake.raw.sx[i + 1] - bake.raw.sx[i], bake.raw.sz[i + 1] - bake.raw.sz[i]);
+        (dx * dx + dz * dz).sqrt() > 5.0 && dx.abs() < dz.abs()
+    }).unwrap();
+    let at = [bake.raw.sx[i], bake.raw.sz[i]];
+    let near = bake.nearest_sample(at[0] as f64, at[1] as f64);
+    let (a, b) = if near + 1 < n { (near, near + 1) } else { (near - 1, near) };
+    let (dx, dz) = (bake.raw.sx[b] - bake.raw.sx[a], bake.raw.sz[b] - bake.raw.sz[a]);
+    let len = (dx * dx + dz * dz).sqrt();
+    let facing_x = Basis::from_columns(Vec3::new(0.0, 0.0, 1.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(-1.0, 0.0, 0.0));
+    let o = game.car.vehicle.transform.origin;
+    game.car.reset_to(&mut game.world, Transform3D::new(facing_x, o));
+    game.teleport_to(at);
+    let fwd = -game.car.vehicle.transform.basis.column(2);
+    let along = ((fwd.x * dx + fwd.z * dz) / len).abs();
+    assert!(along > 0.98, "the car faces along the road it was teleported onto: {fwd:?} vs {dx},{dz}");
+    let p = game.car.vehicle.transform.origin;
+    let near = bake.nearest_sample(p.x as f64, p.z as f64);
+    let dist = (bake.raw.sx[near] - p.x).hypot(bake.raw.sz[near] - p.z);
+    assert!(dist < 5.0, "the car is on the road near the target: {dist} m off");
 }

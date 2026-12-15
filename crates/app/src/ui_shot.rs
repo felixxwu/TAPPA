@@ -18,9 +18,9 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 31] = [
+const PAGES: [&str; 29] = [
     "stats", "leaderboard", "damage",
-    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "gift", "opponents", "list", "teleport", "teleport_zoom",
+    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "gift", "opponents", "list",
     "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "join_code", "main_in_lobby",
 ];
@@ -135,7 +135,6 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "leaderboard" => game::pages::run::build(tree, &game::pages::run::RunPage { id: "Leaderboard".into(), title: "Stage 3 results".into(), header: vec!["Target 1:58.0".into()], list: true, entries: sample_standings(), footer: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() }),
         "damage" => game::pages::run::build(tree, &game::pages::run::RunPage { id: "Damage".into(), damage: Some(sample_damage()), entries: vec![game::pages::common::Entry::new("damage:upgrade", "Upgrade car"), game::pages::common::Entry::new("damage:repair", "Repair")], ..Default::default() }),
         "results" | "results_level_up" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }),
-        "teleport" | "teleport_zoom" => game::pages::teleport::build(tree, "Teleport").0,
         "settings_audio" => settings::build(tree, SettingsPage::Audio, &SettingsModel { master: 0.5, music: 0.4, ..SettingsModel::default() }),
         "settings_display" => settings::build(tree, SettingsPage::Display, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
         "settings_framerate" => settings::build(tree, SettingsPage::FrameRate, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
@@ -234,22 +233,6 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             preview_strip = Some(strip);
         }
         paint(&tree, page.root, &font, &mut list);
-        if let Some(area) = page.area {
-            let (data, json) = level_map_data(levels).await?;
-            let node = |i: usize| [json["roads"][31][i]["x"].as_f64().unwrap_or(0.0) as f32, json["roads"][31][i]["z"].as_f64().unwrap_or(0.0) as f32];
-            let map = game::world_systems::run::game::roam::TeleportMap { size_m: data.size_m, car: node(4), heading: [node(3)[0] - node(4)[0], node(3)[1] - node(4)[1]] };
-            let mut v = game::pages::teleport::MapView::new(map, area);
-            let r = tree.n(area).rect;
-            if name == "teleport_zoom" {
-                v.cursor = [v.map.car[0] + 150.0, v.map.car[1] - 80.0];
-                v.zoom(r, 0.12);
-            } else {
-                v.step(r, [6.0, 3.0]);
-            }
-            let px = game::hud::live::LEVEL_PICTURE_PX;
-            minimap_rgba = Some((minimap_paint::paint_level(&data, px), px));
-            game::pages::teleport::paint(&v, r, Some(px as u32), &font, &mut list);
-        }
         if name == "damage" {
             game::pages::damage::paint(&sample_damage(), 2.0, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
         }

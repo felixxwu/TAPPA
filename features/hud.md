@@ -12,8 +12,8 @@ readout), `crates/game/src/hud/live.rs` (`#[cfg(test)]`). `viewer --ui-shot=<nam
 a visual check.
 
 The drive screen's readouts, painted as quads over the 3D view. `paint_hud` runs while a game
-is up and no photo mode, teleport picker or replay is showing; the dial, cooling text and touch
-controls are also hidden while a menu is open.
+is up and no photo mode or replay is showing; the dial, cooling text and touch controls are also
+hidden while a menu is open, and the whole HUD yields to the full-screen map while it is open.
 
 ## Gauge cluster (`Dial`)
 
@@ -68,6 +68,12 @@ car arrow follows the car (`minimap::on_map`), so a drift swings the arrow. Duri
 the distance left is a small black box at the bottom middle of the minimap
 (`chrome::paint_minimap_readout`, `distance_text`); stunt messages sit just above the
 minimap (`chrome::paint_stunt`). `banner.rs` draws the "State sent" / "Photo saved" band.
+
+M / Select or the pause menu's Map row replaces the HUD with the full-screen map
+(`LiveHud::paint_map`; [rust-game.md](rust-game.md)): the level picture at screen resolution
+with margins, the car arrow, the teleport target ring on the nearest road point, a pointer
+dot or centre crosshair, and the bottom-left `< Back` button. The game pauses and touch
+controls are hidden while it is up.
 
 ## Money (menus only)
 

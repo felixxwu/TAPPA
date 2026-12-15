@@ -83,7 +83,8 @@ pause menu opens (`Shell::open_pause`, and the per-frame sync in `Shell::prepare
   done, `Shell::reboot` reloads the game behind the loading cover ([loading.md](loading.md)).
 - **Dev** (always shown): Add money (`DEV_MONEY_GRANT`), Level up, Weather (cycles
   `Game::dev_force_weather` through Auto and the pool, not saved; see [weather.md](weather.md)),
-  Dev mode (saved; with it on, F jumps to the stage finish).
+  Dev mode (saved; with it on, F jumps to the stage finish), Teleport anywhere (`dev_teleport_anywhere`,
+  saved; the full-screen map then lands under the pointer instead of snapping to the nearest road).
 
 There is no Graphics page: the level tunes its draw distances live — see
 [adaptive-graphics.md](adaptive-graphics.md).

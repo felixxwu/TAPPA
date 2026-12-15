@@ -122,6 +122,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `frame`: Draws `game` (nothing with none, as while loading), lets `ui` draw over it (on the window surface when there is one, else on the frame at logical size), and with a canvas shows it; returns the ms spent recording the scene draw and the ms spent waiting for a free screen image.
 
+## `crates/app/src/map_input.rs`
+
+- `(module)`: Turns device events into `MapInput` for the full-screen map, and tracks the pan keys, D-pad and left stick.
+- `map_input`: M / Select toggle, Esc / East cancel, Enter / Space / South accept, +/- and shoulder zoom, wheel at the pointer, pointer move and click.
+- `MapTouch`: Fingers on the open map (one drags, two pinch-zoom); `pan_dir` combines held arrows, WASD, D-pad and left stick into a unit pan vector; `zoom_dir` is the right stick y (up is positive and zooms in). `LeftY` is negated because the pad reports stick up as positive while screen pan y grows downward.
+
 ## `crates/app/src/shell.rs`
 
 - `RENDER_HEIGHT`: `game.toml` `render_height`: the UI is laid out in a frame this tall (sizes are authored at 400 and scaled by `theme::UI_SCALE`).
@@ -132,7 +138,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `touch`: The on-screen touch controls; the app feeds them fingers and reads what they hold.
 - `run_rev`: The rally-run screen revision last shown.
 - `results_t`: Seconds the stage-cleared picture has been up.
-- `level_shown`: The UI image slot holds the teleport map's level picture, not the minimap.
+- `map_touch`: Fingers on the map for drag/pinch and the keys, D-pad and stick held to pan it; `track` sees every event, `feed` turns touches into map input.
 - `IDLE_SPEED_MPS`: Slower than this the car counts as left standing.
 - `is_press`: A key, button, click, touch or pushed stick; a resting mouse or drifting stick doesn't count.
 - `IntroCam`: The camera circling the car while a run screen is up.
@@ -165,7 +171,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `input`: Esc, Start and Backspace/E/East go back or open the menu; arrows, WASD, D-pad, stick, Enter, Space and A move and press; the mouse and touch click, drag and tap.
 - `input`: The spectating screen has no menu, so left and right switch the player being watched here.
 - `input`: Android also sends the letters as text (handled above), so here only Backspace counts there.
-- `input`: On the teleport map the left stick moves the cursor and the right one zooms.
+- `input`: While the full map is up (or M / Select is pressed to open it) the map consumes the event: the mouse/touch aim, drag and pinch, held pans, zoom keys/shoulders and Accept. A teleport goes to `Game::teleport_to`; the map pauses the game through `holds_input`.
 - `typed`: Feeds keys to the text field being edited; Enter and Esc fall through so they end the edit.
 - `drive_cloud`: Runs the account page's cloud requests; call once a frame with the game's save and cloud.
 - `run_step`: Shows the rally-run screen the game asks for, over an orbit of the car (the main screen flies along the roads instead); away when a stage is on.
@@ -173,7 +179,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wreck_step`: Puts the Wrecked page up once the wreck has had its moment, and away if the wreck rolls onto a point that mends it.
 - `holds_input`: Whether anything on screen takes the input from the car: a menu or photo mode.
 - `hold`: Tells the game whether a menu has the input; photo mode also freezes the world so the shot holds still.
-- `stick_action`: The left stick as a direction press when it crosses the half-way mark (once per push).
+- `stick_action`: The left stick as a direction press when it crosses the half-way mark (once per push); `stick_push` negates `LeftY` (the pad reports up as positive) so up is Up.
 - `photo_input`: One photo-mode event; true when the player left photo mode.
 - `photo_eye`: The renderer's eye while photo mode is up (`Some(Some)`), or an orbit is running, and one `Some(None)` when it ends so the game camera returns.
 - `take_photo_shot`: True once after a photo was asked for and a legend-free frame was drawn; the app then saves the picture.
@@ -192,7 +198,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `prepare`: The interface is one draw of two triangles a quad, counted before this list adds its own.
 - `prepare`: Starts under the frame text, which can reach this far across a narrow window.
 - `prepare`: Under the memory graph and its label, clear of the right-hand list.
-- `paint_teleport`: The teleport map into its page's area: the level picture once painted, the car and the cursor.
 - `paint_caret`: A blinking caret at the end of the text field being edited.
 - `sync_signs`: Hands the renderer the sign text of every shop and of the shown rally's start lines as real text on the signs, whenever that set changes.
 - `sync_signs`: The start clock beside the car counts down with the on-screen countdown.

@@ -32,6 +32,8 @@ fn pause_opens_on_resume_and_back_resumes() {
     N::update(&mut tree, nav);
     assert_eq!(tree.focus, page.node("Resume"));
     let o = N::handle(&mut tree, nav, Nav::Down);
+    assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node("Map")));
+    let o = N::handle(&mut tree, nav, Nav::Down);
     assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node("Reset to road")));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("Reset to road".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("Resume".into()));
@@ -43,7 +45,7 @@ fn the_pause_list_keeps_its_rows_and_the_game_shows_behind_it() {
     let mut tree = Tree::new();
     let page = pause::build(&mut tree, &PauseModel::run(), "Resume");
     tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
-    for l in ["Resume", "Reset to road", "Photo Mode", "Car", "Quit run", "Settings"] {
+    for l in ["Resume", "Map", "Reset to road", "Photo Mode", "Car", "Quit run", "Settings"] {
         assert!(page.node(l).is_some(), "{l} row");
     }
     assert!(page.node("Tune car").is_none(), "car actions live in the Car submenu");
@@ -524,7 +526,7 @@ mod menus {
         use game::pages::menus::Effect;
         let Some(font) = font() else { return };
         let mut m = Menus::default();
-        m.pause_model = PauseModel { extras: ["Change car", "Upgrades", "Teleport", "Leave free roam"].map(String::from).to_vec() };
+        m.pause_model = PauseModel { extras: ["Change car", "Upgrades", "Leave free roam"].map(String::from).to_vec() };
         m.open();
         laid_out(&mut m, &font);
         let page = m.page.as_ref().unwrap();
@@ -532,7 +534,7 @@ mod menus {
         for hidden in ["Tune car", "Change car", "Upgrades"] {
             assert!(page.node(hidden).is_none(), "{hidden} moved into the Car submenu");
         }
-        assert!(page.node("Teleport").is_some());
+        assert!(page.node("Map").is_some(), "every pause menu has the Map row");
         focus(&mut m, "Car");
         m.press(Nav::Accept);
         laid_out(&mut m, &font);
@@ -801,43 +803,35 @@ mod menus {
     }
 
     #[test]
-    fn the_teleport_map_moves_its_cursor_on_arrows_and_sticks_zooms_and_teleports_on_accept_or_a_tap() {
-        use game::pages::run::RunPage;
-        use game::world_systems::run::game::roam::{teleport_key, TeleportMap};
+    fn the_pause_menu_has_a_map_row_that_opens_the_map() {
+        use game::pages::menus::Effect;
         let Some(font) = font() else { return };
-        let map = TeleportMap { size_m: 2000.0, car: [100.0, 200.0], heading: [0.0, -1.0] };
         let mut m = Menus::default();
-        m.open_run(RunPage { id: "RoamMap".into(), title: "Teleport".into(), teleport: Some(map), back_key: Some("back".into()), ..Default::default() });
+        m.open();
         laid_out(&mut m, &font);
-        let v = |m: &Menus| m.teleport.clone().expect("the map is up");
-        assert_eq!(v(&m).cursor, [100.0, 200.0], "the cursor starts on the car");
-        m.press(Nav::Right);
-        m.press(Nav::Down);
-        let c = v(&m).cursor;
-        assert!(c[0] > 100.0 && c[1] > 200.0, "right is +x, down is +z: {c:?}");
-        assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey(teleport_key(c))]);
-        let span = v(&m).span;
-        m.map_stick(2, -1.0);
-        m.glide_tick(0.5);
-        m.map_stick(2, 0.0);
-        assert!(v(&m).span < span, "the right stick pushed up zooms in");
-        let zoomed = v(&m).span;
-        m.wheel(1.0);
-        assert!(v(&m).span > zoomed, "a wheel notch down zooms out");
-        let before = v(&m).cursor;
-        m.map_stick(0, -1.0);
-        m.glide_tick(0.25);
-        m.map_stick(0, 0.0);
-        assert!(v(&m).cursor[0] < before[0], "the left stick moves the cursor");
-        let r = m.tree.n(v(&m).area).rect;
-        let spot = [r.x + r.w * 0.25, r.y + r.h * 0.5];
-        m.pointer_down(spot);
-        assert_eq!(m.pointer_up(spot), vec![], "a tap off the cursor moves it there");
-        let c = v(&m).cursor;
-        assert!((v(&m).to_screen(r, c)[0] - spot[0]).abs() < 1.0);
-        m.pointer_down(spot);
-        assert_eq!(m.pointer_up(spot), vec![Effect::RunKey(teleport_key(c))], "a tap on the cursor teleports");
-        assert_eq!(m.press(Nav::Back), vec![Effect::RunKey("back".into())]);
+        focus(&mut m, "Map");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::OpenMap]);
+        assert!(!m.is_open(), "the menu gets out of the map's way");
+    }
+
+    #[test]
+    fn the_dev_settings_toggle_teleport_anywhere() {
+        use game::pages::menus::Effect;
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.model.dev = true;
+        m.open();
+        laid_out(&mut m, &font);
+        focus(&mut m, "Settings");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        focus(&mut m, "dev");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        assert!(m.page.as_ref().unwrap().node("dev_teleport").is_some());
+        focus(&mut m, "dev_teleport");
+        assert_eq!(m.press(Nav::Accept), vec![Effect::DevTeleportAnywhere(true)]);
+        assert!(m.model.dev_teleport_anywhere);
     }
 
     #[test]

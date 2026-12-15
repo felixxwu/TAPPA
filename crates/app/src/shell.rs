@@ -4,7 +4,8 @@ use std::collections::VecDeque;
 use game::hud::banner::Banner;
 use game::hud::chrome;
 use game::hud::dial;
-use game::hud::live::LiveHud;
+use game::hud::live::{teleport_anywhere, LiveHud, MapOut};
+use game::hud::map_page::MapInput;
 use game::DebugOverlay;
 use game::hud::hud::{boost_text, corner_index, gear_text, seed_text, Damage as HudDamage, Hud};
 use game::input::remap::SETTING_KEY as BINDINGS_KEY;
@@ -27,6 +28,14 @@ fn probe_devices() -> Vec<game::pages::settings::DeviceReport> {
 
 fn dev_mode(game: &Game) -> bool {
     game.profile.get_setting(DEV_MODE_KEY).and_then(serde_json::Value::as_bool).unwrap_or(false)
+}
+
+fn stick_push(axis: PadAxis, value: f32) -> (usize, i8) {
+    let (i, v) = match axis {
+        PadAxis::LeftX => (0, value),
+        _ => (1, -value),
+    };
+    (i, if v > 0.5 { 1 } else if v < -0.5 { -1 } else { 0 })
 }
 
 const FONT: &str = "fonts/Jersey10.ttf.tapn";
@@ -94,7 +103,7 @@ pub struct Shell {
     roadmap_t: f32,
     gift_t: f32,
     damage_t: f32,
-    level_shown: bool,
+    map_touch: crate::map_input::MapTouch,
 }
 
 const IDLE_SPEED_MPS: f32 = 0.5;
@@ -326,7 +335,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, level_shown: false }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -406,19 +415,20 @@ impl Shell {
     }
 
     pub fn arrow_rows(&self, game: &Game) -> Option<[f32; 12]> {
-        let live = self.live.as_ref()?;
+        let live = self.live.as_ref().filter(|l| !l.page.open)?;
         let o = game.view()?.transform.origin;
         live.nav.arrow_rows([o.x, o.y, o.z])
     }
 
     pub fn beam(&self) -> Option<[f32; 3]> {
-        self.live.as_ref()?.nav.beam
+        self.live.as_ref().filter(|l| !l.page.open)?.nav.beam
     }
 
     fn offer_dev(&mut self, game: &Game) {
         self.menus.set_weathers(game.dev_weather_ids(), &game.systems.forced_weather);
         self.menus.model.dev = true;
         self.menus.model.dev_mode = dev_mode(game);
+        self.menus.model.dev_teleport_anywhere = teleport_anywhere(game);
     }
 
     pub fn preview_run_page(&mut self, page: game::pages::run::RunPage) {
@@ -477,6 +487,9 @@ impl Shell {
         if is_press(ev) {
             self.idle.reset();
         }
+        self.map_touch.track(ev);
+        let k = [self.screen[0] / self.window.0.max(1) as f32, self.screen[1] / self.window.1.max(1) as f32];
+        let finger = self.map_touch.feed(ev, k, self.inset[0]);
         if self.loading.is_some() {
             return;
         }
@@ -539,6 +552,27 @@ impl Shell {
         if let DeviceEvent::MouseMove { x, y } = ev {
             self.mouse = [*x, *y];
         }
+        if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| l.page.open || !game.systems.wrecked) {
+            if let Some(m) = finger.or_else(|| crate::map_input::map_input(ev, self.hud_logical(self.mouse))) {
+                let screen = self.safe_size();
+                let live = self.live.as_mut().unwrap();
+                let was_open = live.page.open;
+                live.page.anywhere = teleport_anywhere(game);
+                if !was_open {
+                    if m == MapInput::Toggle {
+                        let t = &game.car.vehicle.transform;
+                        live.open_at([t.origin.x, t.origin.z], screen);
+                    }
+                } else if let Some(MapOut::Teleport(p)) = live.input(m, screen) {
+                    game.teleport_to(p);
+                }
+                let open = live.page.open;
+                self.hold(game);
+                if was_open || open {
+                    return;
+                }
+            }
+        }
         let fx = match ev {
             DeviceEvent::Key { code, pressed: true } if code == "KeyH" => {
                 game.debug_overlay = game.debug_overlay.next();
@@ -592,15 +626,6 @@ impl Shell {
             DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => {
                 let p = self.logical([*x, *y]);
                 self.menus.pointer_down(p)
-            }
-            DeviceEvent::PadAxis { axis, value, .. } if self.menus.teleport.is_some() => {
-                match axis {
-                    PadAxis::LeftX => self.menus.map_stick(0, *value),
-                    PadAxis::LeftY => self.menus.map_stick(1, *value),
-                    PadAxis::RightY => self.menus.map_stick(2, *value),
-                    _ => false,
-                };
-                vec![]
             }
             DeviceEvent::PadAxis { axis: PadAxis::LeftX | PadAxis::LeftY, .. } => match self.stick_action(ev) {
                 Some(a) => self.menus.press(a),
@@ -719,7 +744,7 @@ impl Shell {
     }
 
     fn holds_input(&self) -> bool {
-        self.menus.pauses() || self.photo.is_some()
+        self.menus.pauses() || self.photo.is_some() || self.live.as_ref().is_some_and(|l| l.page.open)
     }
 
     fn hold(&self, game: &mut Game) {
@@ -729,12 +754,9 @@ impl Shell {
 
     fn stick_action(&mut self, ev: &DeviceEvent) -> Option<Action> {
         let DeviceEvent::PadAxis { axis, value, .. } = ev else { return None };
-        let (i, neg, pos) = match axis {
-            PadAxis::LeftX => (0, Action::Left, Action::Right),
-            _ => (1, Action::Up, Action::Down),
-        };
-        let now = if *value > 0.5 { 1 } else if *value < -0.5 { -1 } else { 0 };
+        let (i, now) = stick_push(*axis, *value);
         let was = std::mem::replace(&mut self.stick[i], now);
+        let (neg, pos) = if i == 0 { (Action::Left, Action::Right) } else { (Action::Up, Action::Down) };
         match now {
             1 if was != 1 => Some(pos),
             -1 if was != -1 => Some(neg),
@@ -762,6 +784,15 @@ impl Shell {
                 Effect::DevMoney => game.dev_add_money(game::pages::settings::DEV_MONEY_GRANT),
                 Effect::DevLevelUp => game.dev_level_up(),
                 Effect::DevWeather(id) => game.dev_force_weather(&id),
+                Effect::OpenMap => {
+                    let screen = self.safe_size();
+                    if let Some(l) = &mut self.live {
+                        let t = &game.car.vehicle.transform;
+                        l.page.anywhere = teleport_anywhere(game);
+                        l.open_at([t.origin.x, t.origin.z], screen);
+                    }
+                }
+                Effect::DevTeleportAnywhere(on) => game.profile.set_setting(game::hud::live::TELEPORT_ANYWHERE_KEY, on.into(), platform::now_ms() / 1000.0),
                 Effect::Master(v) => {
                     game.audio.set_master_volume(v as f64);
                     game.profile.set_setting(game::audio::MASTER_VOLUME_KEY, (v as f64).into(), platform::now_ms() / 1000.0);
@@ -936,11 +967,11 @@ impl Shell {
     }
 
     pub fn pause_button_hit(&self, p: [f32; 2]) -> bool {
-        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && chrome::pause_button(self.safe_size()).contains(self.hud_logical(p))
+        !self.menus.is_open() && self.photo.is_none() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && chrome::pause_button(self.safe_size()).contains(self.hud_logical(p))
     }
 
     pub fn fullscreen_button_hit(&self, p: [f32; 2]) -> bool {
-        self.photo.is_none() && self.loading.is_none() && self.menus.model.can_fullscreen && fullscreen_rect(self.menus.is_open(), self.safe_size()).contains(self.hud_logical(p))
+        self.photo.is_none() && self.loading.is_none() && !self.live.as_ref().is_some_and(|l| l.page.open) && self.menus.model.can_fullscreen && fullscreen_rect(self.menus.is_open(), self.safe_size()).contains(self.hud_logical(p))
     }
 
     pub fn pedal_click(&self, p: [f32; 2]) -> bool {
@@ -1023,7 +1054,7 @@ impl Shell {
             self.paint_tree(root, area);
         } else {
             self.menus.glide_tick(dt);
-            if let (Some(g), None, None, false) = (game, &self.photo, &self.menus.teleport, self.menus.replay_up()) {
+            if let (Some(g), None, false) = (game, &self.photo, self.menus.replay_up()) {
                 let from = self.list.quads.len();
                 self.paint_hud(g, safe, dt, seconds);
                 for q in &mut self.list.quads[from..] {
@@ -1036,10 +1067,9 @@ impl Shell {
                 self.menus.tree.layout(root, area, &self.font);
                 paint(&self.menus.tree, root, &self.font, &mut self.list);
             }
-            if let (Some(g), None, None, false, true) = (game, &self.photo, &self.menus.teleport, self.menus.replay_up(), self.menus.is_open()) {
+            if let (Some(g), None, false, true) = (game, &self.photo, self.menus.replay_up(), self.menus.is_open()) {
                 self.paint_menu_corner(g, safe, start);
             }
-            self.paint_teleport();
             match self.menus.results() {
                 Some(r) => {
                     self.results_t += dt;
@@ -1152,16 +1182,6 @@ impl Shell {
             }
         }
         if let Some(live) = &mut self.live {
-            let level = self.menus.teleport.as_ref().and_then(|_| live.level_picture());
-            if let Some(pic) = &level {
-                live.image = None;
-                if !self.level_shown {
-                    self.pass.set_image(&gpu.device, &gpu.queue, pic.1, pic.1, &pic.0);
-                    self.level_shown = true;
-                }
-            } else {
-                self.level_shown = false;
-            }
             if let Some((rgba, d)) = live.image.take() {
                 self.pass.set_image(&gpu.device, &gpu.queue, d, d, &rgba);
             }
@@ -1171,16 +1191,6 @@ impl Shell {
         }
         self.render_previews(gpu, seconds);
         self.pass.prepare(&gpu.device, &gpu.queue, &self.list.quads, uniform);
-    }
-
-    fn paint_teleport(&mut self) {
-        let Some(v) = &self.menus.teleport else { return };
-        let r = self.menus.tree.n(v.area).rect;
-        if r.w < 2.0 || r.h < 2.0 {
-            return;
-        }
-        let side = self.live.as_mut().and_then(|l| l.level_picture()).filter(|_| self.level_shown).map(|p| p.1);
-        game::pages::teleport::paint(v, r, side, &self.font, &mut self.list);
     }
 
     fn paint_caret(&mut self, seconds: f32) {
@@ -1314,7 +1324,7 @@ impl Shell {
             }
             (d.boost, d.nitrous, d.nitrous_on, d.abs) = (-1.0, -1.0, false, None);
         }
-        let covered = self.menus.is_open() || self.photo.is_some();
+        let covered = self.menus.is_open() || self.photo.is_some() || self.live.as_ref().is_some_and(|l| l.page.open);
         self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, e.config.has_nitrous(), game::touch::Params::from_config(&game.config));
         if covered {
             self.touch.clear();
@@ -1345,15 +1355,20 @@ impl Shell {
         if self.live.is_none() {
             self.live = LiveHud::new(game);
         }
+        let (pan, zoom) = (self.map_touch.pan_dir(), self.map_touch.zoom_dir());
         let Some(live) = &mut self.live else { return };
+        let map_open = live.page.open;
         live.lift = lift;
         live.mirror_bottom = mirror_bottom;
         live.update(game, dt);
+        if !self.menus.is_open() {
+            live.map_tick(pan, zoom, dt, screen);
+        }
         if !game.systems.wrecked {
-            if !self.menus.is_open() {
+            if !self.menus.is_open() && !map_open {
                 chrome::paint_pause_button(screen, &mut self.list);
             }
-            if self.menus.model.can_fullscreen && !self.menus.is_open() {
+            if self.menus.model.can_fullscreen && !self.menus.is_open() && !map_open {
                 chrome::paint_fullscreen_button(chrome::fullscreen_button(screen), &mut self.list);
             }
         }
@@ -1476,6 +1491,14 @@ mod tests {
         assert!(is_toggle(&key("Escape")));
         assert!(is_toggle(&DeviceEvent::PadButton { pad: 0, button: PadButton::Start, pressed: true }));
         assert!(!is_toggle(&key("Enter")));
+    }
+
+    #[test]
+    fn stick_up_is_up_for_menus_and_left_and_right_keep_their_sign() {
+        assert_eq!(stick_push(PadAxis::LeftY, 1.0), (1, -1), "stick up reads positive from the pad, which is the negative (up) direction");
+        assert_eq!(stick_push(PadAxis::LeftY, -1.0), (1, 1));
+        assert_eq!(stick_push(PadAxis::LeftX, 1.0), (0, 1), "right is positive");
+        assert_eq!(stick_push(PadAxis::LeftX, -1.0), (0, -1));
     }
 
     #[test]

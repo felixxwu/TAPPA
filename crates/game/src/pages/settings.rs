@@ -150,6 +150,7 @@ pub struct SettingsModel {
     pub dev_weather: String,
     pub dev_status: String,
     pub dev_mode: bool,
+    pub dev_teleport_anywhere: bool,
     pub account: AccountModel,
     pub binds: Vec<[String; 2]>,
     pub devices: Vec<DeviceReport>,
@@ -179,7 +180,7 @@ pub struct AccountModel {
 
 impl Default for SettingsModel {
     fn default() -> Self {
-        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_rumble: 1.0, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, mirror: false, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
+        SettingsModel { ffb: 0.3464, ffb_damper: 0.35, ffb_rumble: 1.0, ffb_invert: true, wheel_lock: 1.0, wheel_deadzone: 0.0, pedal_deadzone: crate::input::wheel::DEFAULT_PEDAL_DEADZONE, wheel_linearity: 1.0, master: crate::audio::music_director::DEFAULT_MASTER_VOLUME as f32, music: crate::audio::music_director::DEFAULT_VOLUME as f32, fps: crate::shell::fps::UNCAPPED, fullscreen: false, can_fullscreen: false, racing_line: true, mirror: false, steer_assist: true, manual_gearbox: false, camera: 0, scheme: 1, touch: false, dev: false, dev_weather: "Auto".into(), dev_status: String::new(), dev_mode: false, dev_teleport_anywhere: false, account: AccountModel::default(), binds: vec![], devices: vec![], capturing: None }
     }
 }
 
@@ -365,11 +366,13 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             let sub = if m.dev_status.is_empty() { "With Dev mode on, F jumps to the stage finish." } else { m.dev_status.as_str() };
             heading(tree, page_box, "Dev", Some(sub));
             let dev_mode = format!("Dev mode: {}", if m.dev_mode { "on" } else { "off" });
+            let anywhere = format!("Teleport anywhere: {}", if m.dev_teleport_anywhere { "on" } else { "off" });
             for (key, text) in [
                 ("dev_money", format!("Add {}", ui::number::money(DEV_MONEY_GRANT))),
                 ("dev_level", "Level up".to_string()),
                 ("dev_weather", format!("Weather: {}", m.dev_weather)),
                 ("dev_mode", dev_mode),
+                ("dev_teleport", anywhere),
             ] {
                 let b = back_button(tree, page_box, &text);
                 page.key(b, key);

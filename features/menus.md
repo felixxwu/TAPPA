@@ -10,7 +10,7 @@ machinery they share, the pause menu, popups and text input. The navigation fram
 
 **Sources:** `crates/ui` (the widget tree `Tree`, layout, `nav::Nav`, theme),
 `crates/game/src/pages/` (one file per page: `pause.rs`, `settings.rs`, `run.rs`,
-`confirm.rs`, `conflict.rs`, `account.rs`, `wreck.rs`, `teleport.rs`, `join_code.rs`, …),
+`confirm.rs`, `conflict.rs`, `account.rs`, `wreck.rs`, `join_code.rs`, …),
 `crates/game/src/pages/menus.rs` (`Menus`: which page is up and what a press does, as
 `Effect`s), and `crates/app/src/shell.rs` (`Shell` routes input to `Menus`, paints the tree
 and applies the `Effect`s to the `Game`).
@@ -57,13 +57,14 @@ pause list, the account forms and the `< Back` at the foot of every scrolled pag
 ## Pause menu (`pages/pause.rs`)
 
 A top-right Pause button (two bars, `hud::chrome::paint_pause_button`), Esc or gamepad Start
-opens it over a darkened backdrop as a list titled **Paused**: **Resume**, **Reset to road**,
+opens it over a darkened backdrop as a list titled **Paused**: **Resume**, **Map**, **Reset to road**,
 **Photo Mode**, **Car  >**, the remaining host extras (`PauseModel::extras`), **Settings**.
 The extras come from `Game::pause_model`: **Quit run** during a run, and Change car / Upgrades
-/ Teleport / Leave free roam in free roam ([rally-runs.md](rally-runs.md)). The **Car** submenu
+/ Leave free roam in free roam ([rally-runs.md](rally-runs.md)). The **Car** submenu
 (`View::PauseCar`, `pause::build_car`) holds **Tune car**, plus **Change car** and **Upgrades**
 in free roam; Back returns to the pause list. An extra row closes the menu and is sent on as
-`Effect::RunKey`.
+`Effect::RunKey`. **Map** closes the menu and sends `Effect::OpenMap`, raising the full-screen map
+([rust-game.md](rust-game.md)).
 
 - Opening always lands the cursor on Resume; coming back from Settings or photo mode puts it
   on the row that left (`Pause::return_card`).

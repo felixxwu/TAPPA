@@ -1,6 +1,7 @@
-//! Everything the playing HUD needs beyond the gauges: the live minimap and the sat nav.
+//! Everything the playing HUD needs beyond the gauges: the live minimap, the full-screen map and the sat nav.
 
-use super::map::V;
+use super::map::{MapView, V};
+use super::map_page::{MapInput, MapPage};
 use super::minimap::{self, Frame, Minimap, MinimapCfg};
 use super::minimap_paint::{self, MapData};
 use super::nav::Nav;
@@ -9,13 +10,19 @@ use crate::Game;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use ui::theme;
-use ui::{DrawList, FontMetrics};
+use ui::{DrawList, FontMetrics, Rect};
 
 const HUD_GAP: f32 = 18.0;
 pub const TOP_LABEL_GAP: f32 = 9.0;
 pub const TOP_LABEL_MARGIN: f32 = 18.0;
 
 const COUNTDOWN_SCALE: u32 = 8;
+
+pub const TELEPORT_ANYWHERE_KEY: &str = "dev_teleport_anywhere";
+
+pub fn teleport_anywhere(game: &Game) -> bool {
+    game.profile.get_setting(TELEPORT_ANYWHERE_KEY).and_then(serde_json::Value::as_bool).unwrap_or(false)
+}
 
 pub fn mirror_shown_state(menu_up: bool, paused: bool, replay: bool, spectate: bool, flyover: bool, wrecked: bool) -> bool {
     !menu_up && !paused && !replay && !spectate && !flyover && !wrecked
@@ -44,6 +51,72 @@ pub fn top_label_start(mirror_bottom: Option<f32>) -> f32 {
     mirror_bottom.map_or(TOP_LABEL_MARGIN, |b| (b + TOP_LABEL_GAP).max(TOP_LABEL_MARGIN))
 }
 
+const MAP_MARGIN: f32 = 128.0;
+const MAP_LEAD: f32 = 64.0;
+const MAP_STRETCH: f32 = 1.25;
+
+pub fn map_side(screen: V) -> f32 {
+    ((screen[0].max(screen[1]) / 2.0).ceil() * 2.0).max(2.0) + 2.0 * MAP_MARGIN
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MapShot {
+    pub center: V,
+    pub zoom: f32,
+    pub side: f32,
+}
+
+impl MapShot {
+    pub fn place(&self, view: &MapView) -> (Rect, f32) {
+        let k = view.zoom / self.zoom;
+        let c = view.to_screen(self.center);
+        let w = self.side * k;
+        (Rect::new(c[0] - w / 2.0, c[1] - w / 2.0, w, w), 1.0 / k)
+    }
+
+    pub fn stale(&self, view: &MapView, still: bool) -> bool {
+        let (r, scale) = self.place(view);
+        let covers = r.x <= -MAP_LEAD && r.y <= -MAP_LEAD && r.right() >= view.size[0] + MAP_LEAD && r.bottom() >= view.size[1] + MAP_LEAD;
+        self.side != map_side(view.size) || !covers || scale * MAP_STRETCH < 1.0 || (still && scale != 1.0)
+    }
+}
+
+struct MapPaint {
+    data: Arc<MapData>,
+    cfg: MinimapCfg,
+    shot: MapShot,
+}
+
+impl MapPaint {
+    fn run(self) -> Vec<u8> {
+        let MapShot { center, zoom, side } = self.shot;
+        let cfg = MinimapCfg { texture_px: side as i32, ..self.cfg };
+        let pic_m = side / zoom;
+        let frame = Frame { redraw: true, car_uv: [0.5; 2], pic_m, turn: 0.0, car_depth: 0.0, xf: [zoom, 0.0, 0.0] };
+        let mut out = rgba(&minimap_paint::paint_picture(&self.data, &cfg, &frame, center, side * 0.7 * cfg.view_m / pic_m, &[]));
+        clear_outside(&mut out, &self.shot, self.data.size_m);
+        out
+    }
+}
+
+fn clear_outside(rgba: &mut [u8], shot: &MapShot, size_m: f32) {
+    let side = shot.side as usize;
+    let off = |i: usize, c: f32| (c + (i as f32 + 0.5 - shot.side / 2.0) / shot.zoom).abs() > size_m / 2.0;
+    for (i, texel) in rgba.chunks_exact_mut(4).enumerate() {
+        if off(i % side, shot.center[0]) || off(i / side, shot.center[1]) {
+            texel.fill(0);
+        }
+    }
+}
+
+fn rgba(pic: &[[f32; 3]]) -> Vec<u8> {
+    pic.iter().flat_map(|c| [c[0], c[1], c[2]].map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8).into_iter().chain([255])).collect()
+}
+
+pub enum MapOut {
+    Teleport(V),
+}
+
 pub struct LiveHud {
     data: Arc<MapData>,
     mini: Minimap,
@@ -53,15 +126,15 @@ pub struct LiveHud {
     mini_due: bool,
     pub image: Option<(Vec<u8>, u32)>,
     job: Option<Box<dyn FnOnce() + Send>>,
+    shot: Option<MapShot>,
+    painting: Option<(MapShot, Receiver<Vec<u8>>)>,
+    map_job: Option<Box<dyn FnOnce() + Send>>,
+    last_view: Option<(V, f32)>,
+    pub page: MapPage,
     pub nav: Nav,
     pub lift: f32,
     pub mirror_bottom: Option<f32>,
-    level: Option<Arc<(Vec<u8>, u32)>>,
-    painting_level: Option<Receiver<(Vec<u8>, u32)>>,
-    level_job: Option<Box<dyn FnOnce() + Send>>,
 }
-
-pub const LEVEL_PICTURE_PX: usize = 2048;
 
 fn car_arrow_dir(fwd: V) -> V {
     let len = fwd[0].hypot(fwd[1]).max(1e-6);
@@ -88,18 +161,19 @@ impl LiveHud {
     }
 
     fn with_data(data: MapData) -> LiveHud {
-        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, nav: Nav::default(), lift: 0.0, mirror_bottom: None, level: None, painting_level: None, level_job: None }
+        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, shot: None, painting: None, map_job: None, last_view: None, page: MapPage::default(), nav: Nav::default(), lift: 0.0, mirror_bottom: None }
     }
 
     pub fn update(&mut self, game: &Game, dt: f32) {
         self.nav.update(game, dt);
+        self.page.anywhere = teleport_anywhere(game);
         let snow = game.world_snow();
         if snow != self.data.snow {
             let mut data = (*self.data).clone();
             data.snow = snow;
             self.data = Arc::new(data);
             (self.picture, self.painting_mini, self.mini_due) = (Picture::default(), None, true);
-            (self.level, self.painting_level, self.level_job) = (None, None, None);
+            (self.shot, self.painting, self.map_job, self.last_view) = (None, None, None, None);
         }
     }
 
@@ -158,30 +232,96 @@ impl LiveHud {
         }));
     }
 
-    pub fn level_picture(&mut self) -> Option<Arc<(Vec<u8>, u32)>> {
-        if let Some(rx) = &self.painting_level {
-            if let Ok(p) = rx.try_recv() {
-                self.level = Some(Arc::new(p));
-                self.painting_level = None;
+    fn map_picture(&mut self, screen: V) {
+        let view = self.view(screen);
+        if let Some((shot, rx)) = &self.painting {
+            if let Ok(rgba) = rx.try_recv() {
+                self.image = Some((rgba, shot.side as u32));
+                self.shot = Some(*shot);
+                self.painting = None;
             }
         }
-        if self.level.is_none() && self.painting_level.is_none() {
-            let (tx, rx) = channel();
-            let data = self.data.clone();
-            let job: Box<dyn FnOnce() + Send> = Box::new(move || {
-                let _ = tx.send((minimap_paint::paint_level(&data, LEVEL_PICTURE_PX), LEVEL_PICTURE_PX as u32));
-            });
-            self.level_job = Some(job);
-            self.painting_level = Some(rx);
+        let now = (view.center, view.zoom);
+        let still = self.last_view.replace(now) == Some(now);
+        if self.painting.is_some() || self.shot.is_some_and(|s| !s.stale(&view, still)) {
+            return;
         }
-        self.level.clone()
+        let shot = MapShot { center: view.center, zoom: view.zoom, side: map_side(screen) };
+        let paint = MapPaint { data: self.data.clone(), cfg: self.cfg, shot };
+        if self.shot.is_none() {
+            self.image = Some((paint.run(), shot.side as u32));
+            self.shot = Some(shot);
+            return;
+        }
+        let (tx, rx) = channel();
+        self.painting = Some((shot, rx));
+        self.map_job = Some(Box::new(move || {
+            let _ = tx.send(paint.run());
+        }));
     }
 
     pub fn take_job(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
-        self.job.take().or_else(|| self.level_job.take())
+        self.job.take().or_else(|| self.map_job.take())
+    }
+
+    fn view(&self, screen: V) -> MapView {
+        self.page.view(screen, self.data.size_m)
+    }
+
+    pub fn map_tick(&mut self, pan: V, zoom: f32, dt: f32, screen: V) {
+        let size_m = self.data.size_m;
+        self.page.pan_held(pan, dt);
+        self.page.zoom_held(zoom, dt, screen, size_m);
+    }
+
+    pub fn open_at(&mut self, car: V, screen: V) {
+        (self.shot, self.painting, self.map_job, self.last_view) = (None, None, None, None);
+        self.page.open_at(car, screen, self.data.size_m);
+    }
+
+    pub fn input(&mut self, ev: MapInput, screen: V) -> Option<MapOut> {
+        if !self.page.open {
+            return None;
+        }
+        let aim = self.page.input(ev, screen, self.data.size_m)?;
+        let target = if self.page.anywhere { aim } else { self.data.snap_road(aim) };
+        self.page.open = false;
+        Some(MapOut::Teleport(target))
+    }
+
+    fn paint_map(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
+        self.map_picture(screen);
+        out.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), theme::PANEL_DIM);
+        let v = self.view(screen);
+        if let Some(shot) = &self.shot {
+            let (r, scale) = shot.place(&v);
+            out.image_scaled(r, scale);
+        }
+        let (car, fwd) = car_of(game);
+        let d = minimap::home_rect(screen, self.cfg.size_frac, HUD_GAP)[2];
+        out.triangle(minimap_paint::car_arrow(v.to_screen(car), car_arrow_dir(fwd), d), [1.0; 4]);
+        let aim = self.page.aim(screen);
+        let aim_world = v.to_world(aim);
+        let target = v.to_screen(if self.page.anywhere { aim_world } else { self.data.snap_road(aim_world) });
+        for i in 0..24 {
+            let a = i as f32 * std::f32::consts::TAU / 24.0;
+            out.disc([(target[0] + 12.0 * a.cos()).round(), (target[1] + 12.0 * a.sin()).round()], 1.5, theme::INK);
+        }
+        if self.page.cursor.is_none() {
+            let (x, y) = (aim[0].round(), aim[1].round());
+            out.solid(Rect::new(x - 8.0, y - 1.0, 16.0, 2.0), theme::INK);
+            out.solid(Rect::new(x - 1.0, y - 8.0, 2.0, 16.0), theme::INK);
+        } else if (aim[0] - target[0]).hypot(aim[1] - target[1]) > 3.0 {
+            out.disc([aim[0].round(), aim[1].round()], 2.5, theme::INK);
+        }
+        chrome::paint_map_close(screen, font, out);
     }
 
     pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
+        if self.page.open {
+            self.paint_map(game, screen, font, out);
+            return;
+        }
         let mut y = top_label_start(self.mirror_bottom);
         let c = &game.config;
         let warning = chrome::off_road_text(game.systems.off_road_s, c.f64("off_road_warning_after_s"), c.f64("off_road_reset_timeout_s"));
@@ -251,6 +391,68 @@ mod tests {
         drop(hud.take_job());
         drive(&mut hud, 201.0);
         assert!(hud.take_job().is_some(), "a thrown-away job is painted again");
+    }
+
+    #[test]
+    fn only_the_ground_past_the_level_edge_is_see_through() {
+        let shot = MapShot { center: [0.0; 2], zoom: 1.0, side: 8.0 };
+        let mut pix = vec![255u8; 8 * 8 * 4];
+        clear_outside(&mut pix, &shot, 4.0);
+        let alpha = |x: usize, y: usize| pix[(y * 8 + x) * 4 + 3];
+        assert_eq!((alpha(4, 4), alpha(0, 4), alpha(4, 7)), (255, 0, 0));
+    }
+
+    #[test]
+    fn the_map_picture_is_repainted_at_screen_resolution_when_the_view_moves_or_zooms() {
+        let screen = [1280.0, 720.0];
+        let mut view = MapView { size: screen, center: [0.0, 0.0], zoom: 720.0 / 2000.0, size_m: 2000.0 };
+        let shot = MapShot { center: view.center, zoom: view.zoom, side: map_side(screen) };
+        assert!(!shot.stale(&view, false), "a fresh shot the size of the screen and its margin is sharp enough");
+        view.center[0] += 200.0;
+        assert!(shot.stale(&view, false), "panning off the margin starts a new picture");
+        view.center[0] -= 200.0;
+        view.zoom *= 1.4;
+        assert!(shot.stale(&view, false), "zooming in past the stretch limit starts a new picture");
+        view.zoom /= 1.4;
+        view.zoom *= 1.1;
+        assert!(!shot.stale(&view, false), "a small zoom is still sharp enough while moving");
+        assert!(shot.stale(&view, true), "coming to rest at another zoom sharpens it");
+        assert_eq!(map_side(screen) % 2.0, 0.0, "the picture's side is even");
+    }
+
+    #[test]
+    fn the_map_picture_is_painted_at_screen_resolution_and_uploaded() {
+        let mut hud = LiveHud::with_data(minimap_paint::tests::blank());
+        let screen = [800.0, 400.0];
+        hud.open_at([0.0, 0.0], screen);
+        hud.map_picture(screen);
+        let (pix, side) = hud.image.take().expect("the first map picture is painted at once");
+        assert_eq!(side as f32, map_side(screen));
+        assert_eq!(pix.len(), (side * side * 4) as usize);
+        assert_eq!(hud.shot, Some(MapShot { center: [0.0, 0.0], zoom: hud.page.zoom, side: map_side(screen) }));
+    }
+
+    #[test]
+    fn a_teleport_lands_on_the_nearest_road_unless_teleport_anywhere_is_on() {
+        let mut hud = LiveHud::with_data(minimap_paint::tests::blank());
+        let screen = [800.0, 400.0];
+        hud.open_at([0.0, 0.0], screen);
+        hud.page.anywhere = false;
+        let _ = hud.input(MapInput::Move([500.0, 100.0]), screen);
+        let _ = hud.input(MapInput::Down([500.0, 100.0]), screen);
+        match hud.input(MapInput::Up([500.0, 100.0]), screen) {
+            Some(MapOut::Teleport(p)) => assert_eq!(p, [0.0, 0.0], "the click snaps to the nearest road point"),
+            None => panic!("a click teleports"),
+        }
+        assert!(!hud.page.open, "teleporting closes the map");
+        hud.open_at([0.0, 0.0], screen);
+        hud.page.anywhere = true;
+        let _ = hud.input(MapInput::Move([600.0, 200.0]), screen);
+        let expected = hud.page.view(screen, 1000.0).to_world([600.0, 200.0]);
+        match hud.input(MapInput::Accept, screen) {
+            Some(MapOut::Teleport(p)) => assert!((p[0] - expected[0]).abs() < 1e-3 && (p[1] - expected[1]).abs() < 1e-3, "anywhere lands exactly under the pointer"),
+            None => panic!("accept teleports"),
+        }
     }
 
     #[test]

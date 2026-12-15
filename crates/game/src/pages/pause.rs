@@ -19,7 +19,7 @@ const CAR_ITEMS: [&str; 3] = ["Tune car", "Change car", "Upgrades"];
 
 pub fn entries(m: &PauseModel) -> Vec<Entry> {
     let host = |l: &String| Entry::new(l, l);
-    let mut e: Vec<Entry> = ["Resume", "Reset to road", "Photo Mode"].map(|l| Entry::new(l, l)).into();
+    let mut e: Vec<Entry> = ["Resume", "Map", "Reset to road", "Photo Mode"].map(|l| Entry::new(l, l)).into();
     e.push(Entry::new(CAR_MENU, "Car  >"));
     e.extend(m.extras.iter().filter(|l| !CAR_ITEMS.contains(&l.as_str())).map(host));
     e.push(Entry::new("Settings", "Settings"));

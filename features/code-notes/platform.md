@@ -30,7 +30,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(top level)`: Every axis reading with the code `gilrs` gives it, mapped or not: a racing wheel's axes arrive here.
 - `WHEEL_NOTCH_PX`: Pixels of touchpad scroll that count as one notch of a mouse wheel.
 - `translate_window_event`: Window input events become `DeviceEvent`s; everything else (resize, focus, close) is not input.
-- `Gamepads`: Gamepads, polled once per frame. Missing backends (iOS, Android) leave it empty rather than failing.
+- `Gamepads`: Gamepads, polled at every event-loop pass (`new_events`) as well as at redraw, so a button press does not wait for the next rendered frame. Missing backends (iOS, Android) leave it empty rather than failing.
 - `tilt`: Device tilt as (beta, gamma, screen angle) in degrees, from the browser's `deviceorientation` (installed on first call, and the iOS permission asked on the next tap). Native builds have no sensor wired yet.
 - `touchscreen`: Whether the device has a touchscreen: phones and tablets always, a browser when it reports touch points.
 

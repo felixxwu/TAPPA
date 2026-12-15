@@ -62,8 +62,7 @@ focused card (`Page::sync_carousel`); down leaves the row for the buttons under 
 
 **Keys that aren't plain focus moves** are handled by `Menus::press` before `Nav`:
 `Menus::step_press` turns left/right on a `Row::Step` list row into `<key>:-` / `<key>:+`
-(and on a `Row::Code` row also up/down/Accept into `<key>:up` / `:down` / `:ok`), and
-`Menus::teleport_press` moves the teleport map's cursor. `Menus::press` then routes the
+(and on a `Row::Code` row also up/down/Accept into `<key>:up` / `:down` / `:ok`). `Menus::press` then routes the
 outcome to the popup if one is up, else the page, and returns `Effect`s for
 `Shell::apply`.
 

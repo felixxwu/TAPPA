@@ -521,7 +521,7 @@ fn the_main_screen_offers_quit_game_only_where_the_host_can_close() {
 
 #[test]
 fn free_roam_offers_any_car_and_its_own_pause_rows_and_leaving_gives_the_car_back() {
-    use game::world_systems::run::game::roam::{CHANGE_CAR, LEAVE, TELEPORT, UPGRADES};
+    use game::world_systems::run::game::roam::{CHANGE_CAR, LEAVE, UPGRADES};
     let Some(mut g) = game() else { return };
     let all: Vec<String> = g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
     g.profile.cars = vec![json!(all[0])];
@@ -533,7 +533,7 @@ fn free_roam_offers_any_car_and_its_own_pause_rows_and_leaving_gives_the_car_bac
     assert!(g.roaming());
     assert_eq!(g.systems.run_screen, Screen::Roam);
     assert!(g.run_page().is_none(), "free roam is driven with no screen up");
-    assert_eq!(g.pause_model().extras, [CHANGE_CAR, UPGRADES, TELEPORT, LEAVE].map(String::from).to_vec());
+    assert_eq!(g.pause_model().extras, [CHANGE_CAR, UPGRADES, LEAVE].map(String::from).to_vec());
     g.run_key(CHANGE_CAR);
     let offered = keys(&g);
     assert!(all.iter().all(|id| offered.contains(&format!("car:{id}"))), "every catalogue car, owned or not");
@@ -598,16 +598,14 @@ fn free_roam_upgrades_swap_in_another_cars_engine_and_take_it_back_out() {
 
 #[test]
 fn free_roam_teleports_the_car_to_the_picked_spot() {
-    use game::world_systems::run::game::roam::{teleport_key, TELEPORT};
     let Some(mut g) = game() else { return };
     g.run_menu_boot();
     g.run_key("roam");
-    g.run_key(TELEPORT);
-    assert_eq!(g.systems.run_screen, Screen::RoamMap);
-    assert!(g.run_page().and_then(|p| p.teleport).is_some(), "the page is the map");
-    g.run_key(&teleport_key([30.0, -40.0]));
+    g.car.damage.hp = 0.0;
+    g.teleport_to([30.0, -40.0]);
     let p = g.car.vehicle.transform.origin;
     assert!((p.x - 30.0).abs() < 0.5 && (p.z + 40.0).abs() < 0.5, "the car is there: {p:?}");
+    assert!(g.car.damage.hp > 0.0, "free roam teleport mends the car");
     assert_eq!(g.systems.run_screen, Screen::Roam);
 }
 

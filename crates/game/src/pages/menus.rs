@@ -53,6 +53,8 @@ pub enum Effect {
     DevWeather(String),
     RunKey(String),
     QuitRun,
+    OpenMap,
+    DevTeleportAnywhere(bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,7 +88,6 @@ pub struct Menus {
     pub page: Option<Page>,
     pub pause: Pause,
     pub pause_model: PauseModel,
-    pub teleport: Option<super::teleport::MapView>,
     pub settings: Settings,
     pub model: SettingsModel,
     pub tune: [f32; 4],
@@ -116,7 +117,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), teleport: None, run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
+        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
         m.refresh_binds();
         m
     }
@@ -153,7 +154,6 @@ impl Menus {
     }
 
     pub fn close(&mut self) {
-        self.teleport = None;
         self.pause.resume();
         self.popup = None;
         self.page = None;
@@ -194,12 +194,6 @@ impl Menus {
                 nav::focus_grab(&mut self.tree, n);
             }
         }
-        let map = self.run_page.as_ref().filter(|_| self.view == View::Run).and_then(|p| p.teleport.clone());
-        self.teleport = match (page.area, map, self.teleport.take()) {
-            (Some(area), Some(_), Some(v)) => Some(super::teleport::MapView { area, ..v }),
-            (Some(area), Some(map), None) => Some(super::teleport::MapView::new(map, area)),
-            _ => None,
-        };
         self.page = Some(page);
     }
 
@@ -216,9 +210,6 @@ impl Menus {
         if a == Action::Accept && self.is_typing() {
             self.tree.editing = false;
             return vec![];
-        }
-        if let Some(fx) = self.teleport_press(a) {
-            return fx;
         }
         if let Some(fx) = self.step_press(a) {
             return fx;
@@ -532,7 +523,6 @@ impl Menus {
         let keep_key = if same { self.focused_key() } else { None };
         let keep_scroll = if same && page.list { self.scroll_node().map(|n| n.1) } else { None };
         if !same {
-            self.teleport = None;
             self.last_card = page.selected;
         }
         self.pause.armed = true;
@@ -607,6 +597,10 @@ impl Menus {
     fn pause_key(&mut self, key: &str) -> Vec<Effect> {
         match key {
             "Resume" => self.close_effects(),
+            "Map" => {
+                self.close();
+                vec![Effect::OpenMap]
+            }
             "Reset to road" => {
                 self.close();
                 vec![Effect::ResetToRoad]
@@ -855,6 +849,11 @@ impl Menus {
                 self.show(Some(key));
                 vec![Effect::DevMode(self.model.dev_mode)]
             }
+            "dev_teleport" => {
+                self.model.dev_teleport_anywhere = !self.model.dev_teleport_anywhere;
+                self.show(Some(key));
+                vec![Effect::DevTeleportAnywhere(self.model.dev_teleport_anywhere)]
+            }
             "controls" if self.settings.page == SettingsPage::List => {
                 self.settings.open(key);
                 self.show(None);
@@ -980,13 +979,6 @@ impl Menus {
         self.glide = None;
         self.pressed = None;
         self.note_card();
-        if let Some(v) = self.teleport.as_mut().filter(|_| self.popup.is_none()) {
-            let r = self.tree.n(v.area).rect;
-            if r.contains(p) {
-                v.drag = Some((p, v.centre, false));
-                return vec![];
-            }
-        }
         if self.popup.is_none() {
             let off_cards = self.hit(p).is_some() && self.page.as_ref().is_some_and(|pg| pg.card_at(&self.tree, p).is_none());
             if let Some(page) = self.page.as_ref().filter(|pg| pg.carousel.is_some() && !off_cards) {
@@ -1021,11 +1013,6 @@ impl Menus {
     }
 
     pub fn wheel(&mut self, dy: f32) {
-        if let Some(v) = self.teleport.as_mut().filter(|_| self.popup.is_none()) {
-            let r = self.tree.n(v.area).rect;
-            v.wheel(r, -dy.signum());
-            return;
-        }
         let Some(root) = self.top().map(|p| p.root) else { return };
         let Some(node) = self.tree.descendants(root).into_iter().find(|&i| matches!(self.tree.n(i).kind, Kind::Scroll { .. })) else { return };
         let Kind::Scroll { scroll_y, .. } = self.tree.n(node).kind else { return };
@@ -1045,17 +1032,6 @@ impl Menus {
     }
 
     pub fn pointer_move(&mut self, p: [f32; 2]) -> Vec<Effect> {
-        if let Some(v) = self.teleport.as_mut() {
-            if let Some((start, from, moved)) = v.drag {
-                let delta = [p[0] - start[0], p[1] - start[1]];
-                if moved || delta[0].hypot(delta[1]) > SCROLL_DRAG_THRESHOLD {
-                    let r = self.tree.n(v.area).rect;
-                    v.drag = Some((start, from, true));
-                    v.drag_to(r, from, delta);
-                }
-                return vec![];
-            }
-        }
         if let (Some(d), Some(page)) = (&mut self.drag, &self.page) {
             let dx = p[0] - d.start[0];
             if d.moved || dx.abs() > 4.0 {
@@ -1080,20 +1056,6 @@ impl Menus {
     }
 
     pub fn pointer_up(&mut self, p: [f32; 2]) -> Vec<Effect> {
-        if let Some(v) = self.teleport.as_mut() {
-            if let Some((_, _, moved)) = v.drag.take() {
-                if moved {
-                    return vec![];
-                }
-                let r = self.tree.n(v.area).rect;
-                let c = v.to_screen(r, v.cursor);
-                if (p[0] - c[0]).hypot(p[1] - c[1]) <= super::teleport::TAP_PX {
-                    return self.teleport_go();
-                }
-                v.cursor = v.to_world(r, p);
-                return vec![];
-            }
-        }
         if let Some(d) = self.drag.take() {
             let Some(page) = &self.page else { return vec![] };
             let selected = page.selected_card(&self.tree);
@@ -1127,11 +1089,6 @@ impl Menus {
     }
 
     pub fn glide_tick(&mut self, dt: f32) {
-        if let Some(v) = self.teleport.as_mut() {
-            let r = self.tree.n(v.area).rect;
-            v.tick(r, dt);
-            return;
-        }
         if let (None, None, Some(page)) = (&self.glide, &self.drag, &self.page) {
             page.sync_carousel(&mut self.tree);
         }
@@ -1147,36 +1104,6 @@ impl Menus {
         for i in 0..self.tree.navs.len() {
             Nav::update(&mut self.tree, i);
         }
-    }
-
-    fn teleport_press(&mut self, a: Action) -> Option<Vec<Effect>> {
-        let v = self.teleport.as_mut().filter(|_| self.popup.is_none())?;
-        let r = self.tree.n(v.area).rect;
-        let dir = match a {
-            Action::Up => [0.0, -1.0],
-            Action::Down => [0.0, 1.0],
-            Action::Left => [-1.0, 0.0],
-            Action::Right => [1.0, 0.0],
-            Action::Accept => {
-                let on_back = self.focused_key().as_deref() == Some(super::teleport::BACK);
-                return Some(if on_back { self.back() } else { self.teleport_go() });
-            }
-            _ => return None,
-        };
-        v.step(r, dir);
-        Some(vec![])
-    }
-
-    fn teleport_go(&mut self) -> Vec<Effect> {
-        let Some(v) = &self.teleport else { return vec![] };
-        let key = crate::world_systems::run::game::roam::teleport_key(v.cursor);
-        self.run_key(&key)
-    }
-
-    pub fn map_stick(&mut self, axis: usize, value: f32) -> bool {
-        let Some(v) = self.teleport.as_mut() else { return false };
-        v.stick[axis.min(2)] = value;
-        true
     }
 
     pub fn roots(&self) -> Vec<NodeId> {

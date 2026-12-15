@@ -23,13 +23,9 @@ pub struct RunPage {
     pub header_roles: Vec<theme::Role>,
     pub footer: Vec<Entry>,
     pub actions: Vec<Entry>,
-    pub teleport: Option<crate::world_systems::run::game::roam::TeleportMap>,
 }
 
 pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
-    if p.teleport.is_some() {
-        return super::teleport::build(tree, &p.title).0;
-    }
     if p.results.is_some() || p.roadmap.is_some() || p.gift.is_some() || p.damage.is_some() || p.replay {
         return button_page(tree, p);
     }

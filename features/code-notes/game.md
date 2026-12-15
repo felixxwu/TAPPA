@@ -266,6 +266,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/hud/chrome.rs`
 
+- `map_close` / `paint_map_close`: The full-screen map's bottom-left `< Back` button; a press there closes the map.
 - `BARS`: The glyph's two bars, relative to the button's top-left.
 - `paint_fullscreen_button`: Four corner brackets.
 - `photo_exit`: Photo mode's touch buttons: Exit top-left, Shoot bottom-right, both inside the safe area `screen`.
@@ -309,8 +310,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `COUNTDOWN_SCALE`: The countdown digits' size, a whole multiple of the body text so the pixel font stays sharp.
 - `image`: A picture not yet uploaded, and its side; the host takes it.
 - `lift`: How far up (negative) the minimap sits to clear the touch controls.
-- `level`: The whole level's picture for the teleport map, once painted (on a worker, the first time it is asked for).
-- `LEVEL_PICTURE_PX`: The teleport map's picture side in texels: about 2.4 m a texel on a 5 km level.
+- `TELEPORT_ANYWHERE_KEY`: Profile setting the Settings → Dev "Teleport anywhere" toggle saves.
+- `MapShot`: The map picture's centre, zoom and side in pixels; `place` turns it into a screen rect and texel scale for the current view, `stale` says when panning outran the margin, zoom stretched too far or the view rested at another zoom.
+- `MAP_MARGIN` / `MAP_LEAD` / `MAP_STRETCH`: How far the painted map reaches past the screen, when it must be redone, and how far it may stretch meanwhile.
+- `map_side`: The picture side: even, the screen's longer edge plus the margin either side.
+- `MapPaint`: Runs one map picture on a worker with one texel per screen pixel at the shot's zoom; `clear_outside` makes past the level edge transparent.
+- `page`: The open full-screen map's view and aim.
 - `Picture`: A painted minimap picture and the ground it shows: its middle and width in metres.
 - `update`: Steps the sat nav.
 - `update`: The snow weather came or went: both maps are painted again, the small one at once.
@@ -319,13 +324,33 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `paint_minimap_image`: The picture on screen may be older than the one `frame` asks for, so the car is placed on what it shows.
 - `repaint_minimap`: Painting takes several frames' time, so only the first picture is painted here; later ones go to `take_job`.
 - `repaint_minimap`: Opening the full map throws away a job that had not started.
-- `level_picture`: The whole level's picture and its side, once ready; the first call starts painting it on a worker (`take_job`).
-- `level_picture`: It waits its turn behind a minimap job rather than replacing it.
-- `take_job`: Minimap painting for the host to run on a worker.
+- `map_picture`: The first map picture is painted at once; later ones are painted on a worker while the old one slides and scales in place.
+- `open_at`: Clears the cached map picture and opens the map centred on the car, at least fit-zoom.
+- `input`: Runs one map input and returns `MapOut::Teleport` with the aimed world spot snapped to the nearest road sample, unless `page.anywhere` is on; teleporting closes the map.
+- `paint_map`: The dimmed backdrop, the mapped picture, car arrow, target ring on the road point (or pointer when anywhere), pointer/centre crosshair and Back button.
+- `paint`: Paints the full map while it is open, else the HUD.
+- `take_job`: Minimap or map painting for the host to run on a worker.
 
 ## `crates/game/src/hud/map.rs`
 
 - `OUTSIDE`: The minimap's ground beyond the level's edge.
+- `MapView`: World/screen conversion and fit zoom for the full-screen map: `zoom` is screen pixels per metre.
+- `to_screen` / `to_world`: Convert between world metres and screen pixels around `center`.
+
+## `crates/game/src/hud/map_page.rs`
+
+- `(module)`: The full-screen map's state: open, view (centre and zoom in pixels per metre), pointer aim and drag, and the input it handles.
+- `CLICK_PX`: A press and release closer than this is a click; farther is a pan drag.
+- `ZOOM_MAX`: Zoom limit in pixels per metre; the minimum is half fit zoom.
+- `MapInput`: Device event the map reacts to; positions are screen pixels.
+- `wheel_factor`: Zoom for `dy` wheel notches, clamped to three.
+- `MapPage::view`: The `MapView` for a screen rect and level width.
+- `open_at`: Opens centred on the car, at least fit zoom.
+- `zoom_by`: Zooms around a screen point, keeping the world spot under it still.
+- `pan_held`: Held pan direction slides the map at `PAN_SPEED_PX` per second.
+- `pinch_by`: Two fingers zoom by their spread while the ground at their midpoint follows the midpoint.
+- `aim`: The pointer if there is one, else screen centre.
+- `input`: Applies one event; returns the aimed world spot when a click/tap or Accept asks to teleport.
 
 ## `crates/game/src/hud/minimap.rs`
 
@@ -342,8 +367,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `new`: `cover` is `terrain::cover::decode_cover(json)`.
 - `Picture`: The north-up picture, `px` square, centred on world `at` and `pic_m` metres across.
 - `paint_picture`: Paints the picture for the frame (`frame.xf` = scale, origin) and returns it as `px` x `px` RGB floats; `route` is the sat-nav line (empty for none).
-- `paint_level`: The whole level north-up as `px` x `px` RGBA bytes, covering `size_m × IMAGE_MARGIN` centred on the origin (free roam's teleport map).
-- `paint_level`: `view_m` set so that line widths come out one texel thick.
+- `snap_road`: The nearest road sample to a world spot, or the spot itself with no roads.
 - `GHOST_RIM`: How far from the middle, in image widths, an off-map ghost is held.
 - `warp`: The round heading-up image, `d` pixels square (RGBA bytes): the picture scrolled, turned and tilted, cut to a circle with its black rim and the car's arrow, pointing `arrow` on the image (up is [0, -1]). `ghost` is the pace ghost's arrow: metres from the car on the ground, and the way it points on the image.
 - `paint_players`: The other players' arrows over a `warp`ed image, each as metres from the car and the way it points on the image.
@@ -461,7 +485,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `rows`: A list page's focusable rows, which take a tap to select and another to press.
 - `steps`: The rows among them whose value left and right change.
 - `codes`: The code-entry rows among them, whose up and down change the character under the cursor.
-- `area`: The empty node the host paints a map into (free roam's teleport page).
 - `Intent`: What a nav outcome asks the host to do.
 - `card_at`: The card under logical point `p`, if the page has a carousel.
 - `select_card`: Puts the cursor on card `i`'s button; `glide_from` then slides the row to it.
@@ -555,9 +578,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(top level)`: A weather id to force, or "" to follow the level's own draw.
 - `(top level)`: A card on a rally-run screen; the game moves the run on.
 - `(top level)`: The pause menu's Quit run.
+- `(top level)`: The pause menu's Map row raised the full-screen map.
 - `ScrollDrag`: A finger dragging a settings list up or down; `moved` once it passed the tap threshold.
 - `pause_model`: The pause menu's own rows for what is on (a run, free roam); the host sets it before opening the menu.
-- `teleport`: The teleport map's view and cursor while that page is up.
 - `pressed_again`: The press landed on a list row that already had the cursor, so releasing there presses it.
 - `last_card`: The card the cursor was last on, which a button under the cards acts on.
 - `caret_visible`: Whether a text field's caret is in the lit half of its blink.
@@ -590,13 +613,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pointer_down`: A press: starts a card drag on a card page (unless it lands on a button outside the cards, like Back), else puts the cursor on the widget under `p` (a slider also jumps to `p`).
 - `wheel`: A mouse wheel notch (positive `dy` scrolls down) over the page's scroll list.
 - `pointer_up`: A release: ends a card drag (snapping to a card), presses the card or button that was tapped.
-- `pointer_up`: A tap on the cursor teleports; anywhere else on the map moves the cursor there.
 - `pointer_up`: A finger has no left and right, so a second tap steps a value up.
-- `glide_tick`: Steps the card row's slide, and the teleport map.
+- `glide_tick`: Steps the card row's slide.
 - `glide_tick`: Card widths are only known once laid out, so a row at rest re-centres on its card every frame.
 - `update`: Once per frame: the opening cursor grabs of every page in the tree.
-- `teleport_press`: The teleport map's arrows and Accept: arrows move the cursor, Accept teleports (or goes back, on Back). `None` when that page isn't up.
-- `map_stick`: A stick moved while the teleport map is up: `axis` 0 and 1 are the left stick's x and y, 2 the right stick's y. False when the map isn't up.
 
 ## `crates/game/src/pages/mod.rs`
 
@@ -667,7 +687,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `header_roles`: A list's header colours, in `header`'s order; plain where it has none.
 - `footer`: A list's buttons along the bottom.
 - `actions`: A card page's buttons beside Back.
-- `teleport`: Set on free roam's teleport page: a map the host paints, with a cursor `Menus` moves.
 - `button_page`: The entries as buttons along the bottom of a dimmed screen.
 - `button_page`: Boxed, because behind these lines is usually the sky.
 - `default_build`: The main screen with a placeholder model, for the navigation check.
@@ -686,36 +705,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `build`: The settings panel: a SETTINGS title, the page in a scroll, and one Back button along the bottom.
 - `options`: The name-and-blurb rows of the display, camera and scheme pages; the chosen one is highlighted and opens the cursor.
 - `scheme_diagram`: A miniature phone screen showing one touch-control scheme (ids as in `SCHEME_OPTIONS`), beside the row's text.
-
-## `crates/game/src/pages/teleport.rs`
-
-- `(module)`: Free roam's teleport page: a map of the whole level with a cursor. Arrows, D-pad and the left stick move the cursor, the right stick and the mouse wheel zoom, Enter / A or Teleport here sends the car there, and a tap on the map moves the cursor (a second tap on it teleports). The page is the title, an empty map area and two buttons; the host paints the map image, cursor and car into the area (`MapView::image_quad`, `to_screen`).
-- `IMAGE_MARGIN`: The picture of the whole level covers this much more than the level, so its edge pixels are the outside colour.
-- `MIN_SPAN_M`: The narrowest view, in metres across the area's shorter side.
-- `STEP_SHARE`: A press of an arrow moves the cursor this share of the view.
-- `STICK_SHARE_S`: A full stick moves the cursor this share of the view a second, and zooms by e to the power of this a second.
-- `WHEEL_ZOOM`: One wheel notch zooms by this.
-- `STICK_DEAD`: Sticks inside this count as centred.
-- `EDGE_SHARE`: The cursor is kept this share of the view in from its edges; past it the view follows.
-- `TAP_PX`: A tap within this many pixels of the cursor teleports.
-- `MapView`: What the teleport page is looking at and pointing to, kept across rebuilds while it stays up.
-- `centre`: The middle of the view and the cursor, in metres.
-- `span`: Metres across the area's shorter side.
-- `area`: The empty node the map is painted into.
-- `stick`: Left stick x and y, right stick y, as last read.
-- `drag`: A pointer drag that pans: where it began, the centre then, and whether it has moved past a tap.
-- `new`: The whole level in view, the cursor on the car.
-- `max_span`: The widest view: the level and its margin.
-- `m_per_px`: Metres per pixel in area `r`.
-- `image_quad`: For a level picture `texels` square covering `size_m × IMAGE_MARGIN`: texels per pixel, and the texel at the area's top-left.
-- `settle`: The cursor stays on the level, and the view keeps it in from the edges and stays over the picture.
-- `step`: An arrow press: `dir` is (-1, 0, 1) per axis, down the screen being +z.
-- `zoom`: Zooms by `f` (under 1 in) around the cursor.
-- `wheel`: Wheel notches, positive away from the user (in).
-- `tick`: One frame of the sticks: the left one moves the cursor, the right one zooms (pushed up, in).
-- `drag_to`: A drag of the map by `delta` pixels from where it began at `from`.
-- `build`: The page: title, the map area, a hint and the Teleport here and Back buttons. Returns the page and the area node.
-- `paint`: Paints the map into area `r`: the level picture given to the UI image slot (`side` texels square; `None` while it is still being painted), the car as a red marker pointing its way, the white cursor and a frame.
 
 ## `crates/game/src/persist.rs`
 
@@ -1027,6 +1016,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `new_car_unwrecked`: A car put in the old one's place starts its give-up and impact counts at zero.
 - `place_car_facing`: On `p`, facing along `dir` (x, z), the ground around built first.
 - `place_car_on`: The ground around `p` is built before the car lands there.
+- `place_car_on_road`: Places the car on the nearest road point to `p`, facing along the road the way nearest its current heading (`level::Bake::road_pose`); falls back to `place_car_on` with no streamer.
 - `respawn`: A wreck goes back to the spawn, mended and cold.
 - `reset_to_road`: Onto the nearest road point, facing along it the way the car pointed; the nitrous charge is kept.
 - `tick_road_recovery`: A stuck, off-road or fallen car goes back on the road; `throttling` is the driver's pedal.
@@ -1188,8 +1178,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `CHANGE_CAR`: The pause menu's free-roam rows; each is also the key its press sends to `Game::run_key`.
 - `CLEAR`: The Upgrades page's row that takes every part off.
 - `ENGINE`: The Upgrades page's engine rows: `engine:<car id>` fits that car's engine.
-- `teleport_key`: A teleport map press: `tp:<x>:<z>` in metres.
-- `TeleportMap`: What the teleport map needs to know: the level's width in metres (centred on the origin) and where the car is and points.
+- `teleport_to`: Places the car on the road at a world spot picked on the full-screen map (`place_car_on_road`), mending it when in free roam.
 - `roaming`: Whether free roam is on (driving, or one of its pages up).
 - `pause_model`: The pause menu's own rows: free roam's, a run's Quit run, or none.
 - `roam_tick`: Every tick of free roam: the car takes no damage (whatever a hit took is given back before it can wreck the car) and the nitrous tank stays full.

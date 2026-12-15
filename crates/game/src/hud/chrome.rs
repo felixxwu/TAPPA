@@ -32,6 +32,14 @@ fn paint_label_button(r: Rect, label: &str, font: &FontMetrics, out: &mut DrawLi
     out.shadowed_text(font, label, (r.x + (r.w - w) / 2.0).round(), (r.y + (r.h - font.height(theme::BODY)) / 2.0).round(), theme::BODY, theme::INK);
 }
 
+pub fn map_close(screen: [f32; 2]) -> Rect {
+    Rect::new(8.0, screen[1] - 8.0 - 40.0, 90.0, 40.0)
+}
+
+pub fn paint_map_close(screen: [f32; 2], font: &FontMetrics, out: &mut DrawList) {
+    paint_label_button(map_close(screen), &theme::caps("< Back"), font, out);
+}
+
 pub fn photo_exit(_screen: [f32; 2]) -> Rect {
     Rect::new(8.0, 8.0, 90.0, 40.0)
 }

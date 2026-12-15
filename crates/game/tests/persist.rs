@@ -224,7 +224,7 @@ fn saved_volumes_and_camera_come_back_after_a_restart() {
 
 #[test]
 fn free_roam_comes_back_after_a_restart_with_its_car_parts_and_spot() {
-    use game::world_systems::run::game::roam::{teleport_key, CHANGE_CAR, LEAVE, TELEPORT, UPGRADES};
+    use game::world_systems::run::game::roam::{CHANGE_CAR, LEAVE, UPGRADES};
     let (Some(mut a), Some(mut b), Some(mut c)) = (game(), game(), game()) else { return };
     let cars: Vec<String> = a.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
     let store = Rc::new(MemStore::default());
@@ -240,8 +240,7 @@ fn free_roam_comes_back_after_a_restart_with_its_car_parts_and_spot() {
     a.run_key(UPGRADES);
     a.run_key("part:turbo:+");
     a.run_key("back");
-    a.run_key(TELEPORT);
-    a.run_key(&teleport_key([30.0, -40.0]));
+    a.teleport_to([30.0, -40.0]);
     p.flush(&mut a, 10.0);
 
     let check = |g: &game::Game| {

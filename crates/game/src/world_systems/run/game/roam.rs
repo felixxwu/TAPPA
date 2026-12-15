@@ -9,36 +9,26 @@ use ui::theme::Role;
 
 pub const CHANGE_CAR: &str = "Change car";
 pub const UPGRADES: &str = "Upgrades";
-pub const TELEPORT: &str = "Teleport";
 pub const LEAVE: &str = "Leave free roam";
 const CLEAR: &str = "clear";
 const ENGINE: &str = "engine:";
 pub const ROAM_KEY: &str = "roam_saved";
 
-pub fn teleport_key(at: [f32; 2]) -> String {
-    format!("tp:{}:{}", at[0], at[1])
-}
-
-fn parse_teleport(key: &str) -> Option<[f64; 2]> {
-    let (x, z) = key.strip_prefix("tp:")?.split_once(':')?;
-    Some([x.parse().ok()?, z.parse().ok()?])
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct TeleportMap {
-    pub size_m: f32,
-    pub car: [f32; 2],
-    pub heading: [f32; 2],
-}
-
 impl Game {
+    pub fn teleport_to(&mut self, at: [f32; 2]) {
+        if self.roaming() {
+            self.respawn_mend();
+        }
+        self.place_car_on_road(at);
+    }
+
     pub fn roaming(&self) -> bool {
         self.systems.roam.is_some()
     }
 
     pub fn pause_model(&self) -> PauseModel {
         if self.roaming() {
-            PauseModel { extras: [CHANGE_CAR, UPGRADES, TELEPORT, LEAVE].map(String::from).to_vec() }
+            PauseModel { extras: [CHANGE_CAR, UPGRADES, LEAVE].map(String::from).to_vec() }
         } else if self.systems.run.is_some() {
             let mut m = PauseModel::run();
             if self.systems.lobby.as_ref().is_some_and(|l| !l.is_host()) {
@@ -130,9 +120,8 @@ impl Game {
         match (self.systems.run_screen, key) {
             (_, CHANGE_CAR) => self.run_goto(Screen::RoamCars),
             (_, UPGRADES) => self.run_goto(Screen::RoamParts),
-            (_, TELEPORT) => self.run_goto(Screen::RoamMap),
             (_, LEAVE) => self.roam_leave(),
-            (Screen::RoamCars | Screen::RoamParts | Screen::RoamMap, "back") => self.run_goto(Screen::Roam),
+            (Screen::RoamCars | Screen::RoamParts, "back") => self.run_goto(Screen::Roam),
             (Screen::RoamCars, k) => {
                 if let Some(id) = k.strip_prefix("car:").filter(|id| self.catalogue_ids().iter().any(|c| c == id)) {
                     let (id, p) = (id.to_string(), self.car_pos());
@@ -161,13 +150,6 @@ impl Game {
                     let (id, up) = (id.to_string(), way == "+");
                     self.roam_step_part(&id, up);
                     self.run_bump();
-                }
-            }
-            (Screen::RoamMap, k) => {
-                if let Some(p) = parse_teleport(k) {
-                    self.respawn_mend();
-                    self.place_car_on(p);
-                    self.run_goto(Screen::Roam);
                 }
             }
             _ => {}
@@ -265,14 +247,6 @@ impl Game {
                     .chain(std::iter::once(Entry::new(CLEAR, "Take all off")))
                     .collect();
                 page.footer = vec![Entry::new("back", "Back")];
-            }
-            Screen::RoamMap => {
-                page.title = "Teleport".into();
-                let t = &self.car.vehicle.transform;
-                let fwd = t.basis.column(2);
-                let size_m = self.streamer.as_ref().map_or(0.0, |s| s.terrain.bake.raw.size as f32);
-                page.teleport = Some(TeleportMap { size_m, car: [t.origin.x, t.origin.z], heading: [-fwd.x, -fwd.z] });
-                page.entries = vec![Entry::new("back", "Back")];
             }
             _ => return None,
         }

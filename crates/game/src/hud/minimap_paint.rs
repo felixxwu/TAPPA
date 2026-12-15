@@ -43,6 +43,7 @@ pub struct MapData {
     chains: Vec<(Vec<V>, bool, f32)>,
     buildings: Vec<[V; 4]>,
     log_piles: Vec<V>,
+    road_pts: Vec<V>,
 }
 
 fn pts_of(v: &Value) -> Vec<V> {
@@ -121,7 +122,16 @@ impl MapData {
             chains,
             buildings,
             log_piles: spots(json, "logPiles"),
+            road_pts: (0..bake.sx.len()).map(|i| [bake.sx[i], bake.sz[i]]).collect(),
         }
+    }
+
+    pub fn snap_road(&self, p: V) -> V {
+        self.road_pts
+            .iter()
+            .copied()
+            .min_by(|a, b| ((a[0] - p[0]).powi(2) + (a[1] - p[1]).powi(2)).total_cmp(&((b[0] - p[0]).powi(2) + (b[1] - p[1]).powi(2))))
+            .unwrap_or(p)
     }
 
     fn snow(&self, _x: f32, _z: f32) -> bool {
@@ -302,14 +312,6 @@ pub fn paint_picture(data: &MapData, cfg: &MinimapCfg, frame: &Frame, at: V, siz
     p.pix
 }
 
-pub fn paint_level(data: &MapData, px: usize) -> Vec<u8> {
-    let extent = data.size_m * crate::pages::teleport::IMAGE_MARGIN;
-    let cfg = MinimapCfg { texture_px: px as i32, view_m: extent / 0.7, ..MinimapCfg::default() };
-    let frame = Frame { redraw: true, car_uv: [0.5; 2], pic_m: extent, turn: 0.0, car_depth: 0.0, xf: [px as f32 / extent, 0.0, 0.0] };
-    let pic = paint_picture(data, &cfg, &frame, [0.0, 0.0], px as f32, &[]);
-    pic.iter().flat_map(|c| [(c[0] * 255.0 + 0.5) as u8, (c[1] * 255.0 + 0.5) as u8, (c[2] * 255.0 + 0.5) as u8, 255]).collect()
-}
-
 const GHOST: [u8; 4] = [90, 200, 255, 255];
 const GHOST_RIM: f32 = 0.45;
 
@@ -415,7 +417,7 @@ pub(super) mod tests {
     use crate::hud::minimap::Minimap;
 
     pub(crate) fn blank() -> MapData {
-        MapData { size_m: 1000.0, cover: vec![], cover_grid: 0, palette: vec![GROUND; 256], snow: false, trees: vec![], patches: vec![], fences: vec![], chains: vec![([[0.0, 0.0], [0.0, -200.0]].to_vec(), true, 4.0)], buildings: vec![], log_piles: vec![] }
+        MapData { size_m: 1000.0, cover: vec![], cover_grid: 0, palette: vec![GROUND; 256], snow: false, trees: vec![], patches: vec![], fences: vec![], chains: vec![([[0.0, 0.0], [0.0, -200.0]].to_vec(), true, 4.0)], buildings: vec![], log_piles: vec![], road_pts: vec![[0.0, 0.0]] }
     }
 
     #[test]
@@ -466,5 +468,14 @@ pub(super) mod tests {
             });
             assert!(on_box, "corner {px}, {pz} is not a corner of the box");
         }
+    }
+    #[test]
+    fn snap_road_picks_the_nearest_road_sample() {
+        let mut d = blank();
+        d.road_pts = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0]];
+        assert_eq!(d.snap_road([96.0, 10.0]), [100.0, 0.0]);
+        assert_eq!(d.snap_road([-60.0, -20.0]), [0.0, 0.0]);
+        d.road_pts.clear();
+        assert_eq!(d.snap_road([12.0, 34.0]), [12.0, 34.0], "no roads: the spot itself");
     }
 }

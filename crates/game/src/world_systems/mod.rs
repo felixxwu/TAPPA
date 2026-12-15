@@ -471,6 +471,21 @@ impl Game {
         self.car.reset_to(&mut self.world, Transform3D::new(basis_of(m), Vec3::new(p[0] as f32, y as f32, p[1] as f32)));
     }
 
+    pub fn place_car_on_road(&mut self, p: [f32; 2]) {
+        let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else {
+            self.place_car_on([p[0] as f64, p[1] as f64]);
+            return;
+        };
+        let f = self.car_facing();
+        let pose = terrain.bake.road_pose(p, [f.x, f.y, f.z], &|x, z| terrain.bake.height(x, z));
+        let at = [pose.origin[0] as f64, pose.origin[2] as f64];
+        if let Some(s) = self.streamer.as_mut() {
+            s.settle(at, [0.0, 0.0], self.tick_no * crate::load::TICK_US);
+        }
+        self.stream_world_at(at, [0.0, 0.0]);
+        self.car.reset_to(&mut self.world, Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
+    }
+
     pub fn respawn(&mut self) {
         if self.systems.wrecked {
             self.respawn_at_spawn();

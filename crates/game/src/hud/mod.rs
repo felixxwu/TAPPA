@@ -5,6 +5,7 @@ pub mod chrome;
 pub mod dial;
 pub mod hud;
 pub mod map;
+pub mod map_page;
 pub mod minimap;
 pub mod minimap_paint;
 pub mod route_arrow;

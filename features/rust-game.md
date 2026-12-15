@@ -261,9 +261,11 @@ See [engine-audio.md](engine-audio.md), [sfx.md](sfx.md), [music.md](music.md).
 `crates/game/src/hud/`, logic only (no GPU, no clock; callers pass `dt`) plus quad painting
 through `ui::DrawList`. The whole map shows from the start.
 
-- `map.rs`: the minimap's shared type and colours. `minimap.rs`: `home_rect`,
-  `Minimap::refresh`, `route_due`, `MinimapCfg`. `minimap_paint.rs`: `MapData::new`,
-  `paint_picture` (the north-up picture), `warp` (the heading-up disc), `paint_level`.
+- `map.rs`: shared minimap/map types and colours, and `MapView` (world/screen conversion, fit
+  zoom). `map_page.rs`: the full-screen map's state and input (`MapPage`, `MapInput`).
+  `minimap.rs`: `home_rect`, `Minimap::refresh`, `route_due`, `MinimapCfg`.
+  `minimap_paint.rs`: `MapData::new`, `paint_picture` (the north-up picture), `snap_road`,
+  `warp` (the heading-up disc).
 - `route_arrow.rs`: `nearest_point`, `next_junction`, `ahead`, `ARROW_MESH`, `rows` /
   `corners`. The arrow is a real 3D mesh, one prop draw (`PropsSource::arrow`, `viewer.rs`
   `arrow_mesh`), posed each frame by `Nav::arrow_rows` -> `Shell::arrow_rows` ->
@@ -273,20 +275,30 @@ through `ui::DrawList`. The whole map shows from the start.
   route).
 - `live.rs` (`LiveHud`): composes the minimap and `Nav`; the minimap picture is repainted on
   a worker through `take_job` (`repaint_minimap`).
-- Teleport map (free roam's Teleport page, `pages/teleport.rs`): `LiveHud::level_picture`
-  paints the whole level once (`LEVEL_PICTURE_PX` square covering `size_m × IMAGE_MARGIN`),
-  and while the page is up `Shell::prepare` shows it in the single `set_image` slot
-  (`Shell::level_shown`). `teleport::paint` draws the visible part with one
-  `DrawList::image_view` quad, the car as a red marker and a cursor. `teleport::MapView`
-  keeps centre, span (from `MIN_SPAN_M`) and cursor: arrows / D-pad step the cursor, the left
-  stick moves it and the right stick zooms (`Menus::map_stick`, applied in `glide_tick`),
-  the wheel zooms, a drag pans, a tap moves the cursor and a tap on it teleports; Enter / A
-  sends `roam::teleport_key`. The car is swapped in place (`fitting::switch_to`).
+- Full-screen map (`hud/map_page.rs`, `app/src/map_input.rs`, `LiveHud`): opened from play
+  with M / Select or the pause menu's Map row (which closes the menu and raises the map); the
+  game pauses while it is up (`Shell::holds_input`). `MapPage` stores the view in screen
+  pixels per metre: wheel zooms around the pointer, `+`/`-` and shoulder buttons zoom around
+  the centre, the right stick zooms (`MapPage::zoom_held`, up zooms in), two-finger touch
+  pinches (`MapPage::pinch_by`), a drag and held WASD / arrows / D-pad / left stick pan at
+  600 px/s (`MapTouch::pan_dir` -> `MapPage::pan_held`); the
+  bottom-left `< Back` button (`chrome::map_close`) and Esc / East / M / Select close it.
+  The pointer (mouse or tap) is the cursor; the aimed world spot snaps to `MapData::snap_road`
+  and the map draws a ring there, while the Settings → Dev "Teleport anywhere" toggle
+  (`dev_teleport_anywhere`, `LiveHud::teleport_anywhere`) makes it land exactly under the
+  pointer. A click, tap or Enter / A sends `MapOut::Teleport` and `Game::teleport_to` places
+  the car on the road, facing along it the way nearest the car's current heading
+  (`Game::place_car_on_road` -> `level::Bake::road_pose`), mended when roaming. While open, `LiveHud::map_picture` paints a `MapShot` at
+  the screen's resolution with a `MAP_MARGIN` beyond the view and repaints on a worker when
+  panning leaves the margin (`MAP_LEAD`), zooming stretches past `MAP_STRETCH`, or the view
+  comes to rest at another zoom (`MapShot::stale`); the old picture slides and scales until
+  the new one arrives. The picture clears to transparent past the level edge so the dimmed
+  game shows through. Tests: `hud::map_page`, `hud::live`, `app::map_input`.
 - `banner.rs` (`Banner::paint`), `dial.rs` (`Dial::paint`), `hud.rs` (gear/boost/grip texts,
   `corner_index`, gauge tints, `Hud::update_damage`), `chrome.rs` (pause button, money and
   level boxes `paint_money`, the round minimap `paint_minimap` uploaded by
-  `render::UiPass::set_image`, `ui.wgsl` mode 2). `TOGGLE_MAP` (M / Select) is bound but
-  opens nothing.
+  `render::UiPass::set_image`, `ui.wgsl` mode 2). `TOGGLE_MAP` (M / Select) opens and closes
+  the full-screen map.
 - Tests: `crates/game/tests/hud.rs`.
 
 ## Menu pages

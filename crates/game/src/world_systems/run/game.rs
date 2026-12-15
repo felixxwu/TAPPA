@@ -54,7 +54,6 @@ pub enum Screen {
     Roam,
     RoamCars,
     RoamParts,
-    RoamMap,
     Multiplayer,
     JoinCode,
     Invite,
@@ -651,7 +650,7 @@ impl Game {
         let mut page = RunPage { id: format!("{:?}", self.systems.run_screen), ..Default::default() };
         match self.systems.run_screen {
             Screen::Stage => return None,
-            Screen::Roam | Screen::RoamCars | Screen::RoamParts | Screen::RoamMap => {
+            Screen::Roam | Screen::RoamCars | Screen::RoamParts => {
                 self.roam_page(&mut page)?;
             }
             Screen::Multiplayer | Screen::JoinCode => return self.mp_page(self.systems.run_screen),
