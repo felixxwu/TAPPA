@@ -89,7 +89,36 @@ pub async fn load(path: &str) -> Result<Vec<u8>, String> {
     Ok(js_sys::Uint8Array::new(&buf).to_vec())
 }
 
+static SHARED_LOADS: std::sync::Mutex<Option<std::collections::HashMap<String, std::sync::Arc<Vec<u8>>>>> = std::sync::Mutex::new(None);
+
+pub fn share_loads() {
+    SHARED_LOADS.lock().unwrap().get_or_insert_with(Default::default);
+}
+
 pub async fn load_many(paths: &[String]) -> Vec<Result<Vec<u8>, String>> {
+    let known: Vec<Option<std::sync::Arc<Vec<u8>>>> = {
+        let cache = SHARED_LOADS.lock().unwrap();
+        paths.iter().map(|p| cache.as_ref().and_then(|c| c.get(p).cloned())).collect()
+    };
+    let missing: Vec<String> = paths.iter().zip(&known).filter(|(_, k)| k.is_none()).map(|(p, _)| p.clone()).collect();
+    let mut fresh = load_many_fresh(&missing).await.into_iter();
+    let mut out = Vec::with_capacity(paths.len());
+    for (path, hit) in paths.iter().zip(known) {
+        match hit {
+            Some(bytes) => out.push(Ok(bytes.as_ref().clone())),
+            None => {
+                let loaded = fresh.next().expect("one result per path");
+                if let (Ok(bytes), Some(cache)) = (&loaded, SHARED_LOADS.lock().unwrap().as_mut()) {
+                    cache.insert(path.clone(), std::sync::Arc::new(bytes.clone()));
+                }
+                out.push(loaded);
+            }
+        }
+    }
+    out
+}
+
+async fn load_many_fresh(paths: &[String]) -> Vec<Result<Vec<u8>, String>> {
     use std::{future::Future, pin::Pin, task::Poll};
     let mut futs: Vec<Pin<Box<dyn Future<Output = Result<Vec<u8>, String>> + '_>>> = paths.iter().map(|p| Box::pin(load(p)) as _).collect();
     let mut out: Vec<Option<Result<Vec<u8>, String>>> = paths.iter().map(|_| None).collect();
@@ -214,4 +243,31 @@ pub fn iso_now() -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + (month <= 2) as i64;
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+#[cfg(test)]
+mod share_tests {
+    use super::*;
+
+    fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
+        let mut f = std::pin::pin!(f);
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        loop {
+            if let std::task::Poll::Ready(v) = f.as_mut().poll(&mut cx) {
+                return v;
+            }
+        }
+    }
+
+    #[test]
+    fn a_shared_load_survives_the_file_going_away_and_unshared_loads_do_not() {
+        let path = std::env::temp_dir().join(format!("tappa_share_{}.bin", std::process::id()));
+        std::fs::write(&path, b"abc").unwrap();
+        let p = vec![path.to_string_lossy().to_string()];
+        share_loads();
+        assert_eq!(block_on(load_many(&p))[0].as_ref().unwrap(), b"abc");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(block_on(load_many(&p))[0].as_ref().unwrap(), b"abc");
+        assert!(block_on(load_many(&["definitely/missing/file.bin".to_string()]))[0].is_err());
+    }
 }

@@ -328,8 +328,9 @@ impl Player {
             self.primary_dev = Some(dev);
             return true;
         }
+        platform::share_loads();
         let car = play.game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        self.seat_rx = Some((dev, seats::load_parts(self.opts.paths.clone(), self.opts.files.clone(), car)));
+        self.seat_rx = Some((dev, seats::load_parts(self.opts.paths.clone(), self.opts.files.clone(), car, play.game.shared.clone())));
         true
     }
 
@@ -379,7 +380,7 @@ impl Player {
             let rects = seats::pane_rects(2 + self.seats.len(), window);
             let car = play.game.config.get("level_car_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let id = format!("local{}", self.seats.len() + 2);
-            match parts.and_then(|p| Seat::new(&gfx.gpu, gfx.format, p, id.clone(), device, &car, rects[rects.len() - 1], play.game.streamer.as_ref().map(|st| st.terrain.cache()))) {
+            match parts.and_then(|p| Seat::new(&gfx.gpu, gfx.format, p, id.clone(), device, &car, rects[rects.len() - 1])) {
                 Ok(mut seat) => {
                     if let Some(l) = play.game.systems.lobby.as_ref() {
                         let (code, host_id) = (l.code().to_string(), l.me().to_string());

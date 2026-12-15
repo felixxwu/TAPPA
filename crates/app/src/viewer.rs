@@ -1306,7 +1306,7 @@ impl World {
         self.last_camera = f;
         let aspect = self.size.0 as f32 / self.size.1 as f32;
         let (cam, eye) = camera_at(&f, aspect, self.renderer.batch_count());
-        let row = self.tree_row(eye, game.streamer.as_ref().map(|s| &s.terrain.bake));
+        let row = self.tree_row(eye, game.streamer.as_ref().map(|s| &*s.terrain.bake));
         let cell = [(eye[0] / COVER_CELL_M).floor() as i64, (eye[2] / COVER_CELL_M).floor() as i64];
         let mut cuts = Cuts::default();
         let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &s.horizon_cut, &s.holes, &self.layout, &mut cuts));

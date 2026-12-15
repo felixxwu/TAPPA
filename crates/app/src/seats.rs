@@ -64,10 +64,10 @@ pub struct SeatParts {
     font: ui::FontMetrics,
 }
 
-pub fn load_parts(paths: Paths, files: GameFiles, car: String) -> Receiver<Result<SeatParts, String>> {
+pub fn load_parts(paths: Paths, files: GameFiles, car: String, shared: Option<std::sync::Arc<game::SharedLevel>>) -> Receiver<Result<SeatParts, String>> {
     later(async move {
         let files = GameFiles { car: Some(car.clone()), ..files };
-        let (inputs, font) = platform::join2(platform::join2(viewer::load_car_as(&paths, Some(&car)), game_loop::load_game(&files)), crate::shell::load_font(&paths.assets)).await;
+        let (inputs, font) = platform::join2(platform::join2(viewer::load_car_as(&paths, Some(&car)), game_loop::load_game_with(&files, shared)), crate::shell::load_font(&paths.assets)).await;
         let (inputs, game) = inputs;
         Ok(SeatParts { inputs: inputs?, game: game?, font: font? })
     })
@@ -93,11 +93,8 @@ pub struct Seat {
 }
 
 impl Seat {
-    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, parts: SeatParts, id: String, device: Device, car: &str, rect: [u32; 4], cache: Option<std::sync::Arc<terrain::cache::ChunkCache>>) -> Result<Seat, String> {
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, parts: SeatParts, id: String, device: Device, car: &str, rect: [u32; 4]) -> Result<Seat, String> {
         let SeatParts { inputs, mut game, font } = parts;
-        if let (Some(c), Some(st)) = (cache, game.streamer.as_ref()) {
-            st.terrain.use_cache(c);
-        }
         let mut world = World::new(gpu, inputs, 0, 0)?;
         let window = (rect[2], rect[3]);
         world.fit_window(window);

@@ -31,6 +31,27 @@ pub struct LevelFiles<'a> {
     pub buildings: &'a [u8],
 }
 
+pub struct SharedLevel {
+    pub bake: Arc<Bake>,
+    pub json: Value,
+    pub scenery: Vec<physics::statics::StaticBody>,
+    pub shop_labels: Vec<crate::world_systems::rallies::Label>,
+    pub footprints: Vec<crate::crowd::V2>,
+    pub chunks: Arc<terrain::cache::ChunkCache>,
+}
+
+impl SharedLevel {
+    pub fn build(files: &LevelFiles) -> Result<SharedLevel, String> {
+        let raw = LevelBake::load(files.bake).map_err(|e| format!("bake: {e}"))?;
+        let json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
+        let bake = Arc::new(Bake::new(raw));
+        let scenery = crate::world::scenery(&bake, &json, files.buildings)?;
+        let shop_labels = crate::world::shop_labels(&|x, z| bake.height(x, z), files.buildings)?;
+        let footprints = crate::spectators::footprint_points(files.buildings)?;
+        Ok(SharedLevel { bake, json, scenery, shop_labels, footprints, chunks: Default::default() })
+    }
+}
+
 pub struct Spawn {
     pub pos: [f32; 3],
     pub rot: [f32; 4],
@@ -64,12 +85,16 @@ fn hull_half(body: &Value, k: usize) -> f32 {
 
 impl Game {
     pub fn load(files: &LevelFiles, config: Config, setup: &CarSetup, spawn: Spawn, seed: i64) -> Result<Game, String> {
-        let raw = LevelBake::load(files.bake).map_err(|e| format!("bake: {e}"))?;
-        let json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
-        let terrain = Arc::new(Terrain::new(Bake::new(raw), &json, Settings::default(), Tuning { ao_bush_ground: config.f64("level_ao_bush_ground"), snow_bank_width_m: config.f64("snow_bank_width_m") }));
+        Game::load_shared(Arc::new(SharedLevel::build(files)?), config, setup, spawn, seed)
+    }
+
+    pub fn load_shared(shared: Arc<SharedLevel>, config: Config, setup: &CarSetup, spawn: Spawn, seed: i64) -> Result<Game, String> {
+        let json = shared.json.clone();
+        let terrain = Arc::new(Terrain::new(shared.bake.clone(), &json, Settings::default(), Tuning { ao_bush_ground: config.f64("level_ao_bush_ground"), snow_bank_width_m: config.f64("snow_bank_width_m") }));
+        terrain.use_cache(shared.chunks.clone());
         let car_json = setup.to_json();
         let mut gw = GameWorld::new();
-        let mut statics = StaticBodies::new(crate::world::scenery(&terrain.bake, &json, files.buildings)?);
+        let mut statics = StaticBodies::new(shared.scenery.clone());
         statics.add_to(&mut gw);
         let car = Car::spawn_from(&mut gw, setup, spawn.pos, spawn.rot, seed);
         let b = &terrain.bake.raw;
@@ -79,14 +104,14 @@ impl Game {
         });
         let json_spectators = json.clone();
         let mut game = Game::new(gw, car);
-        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new(), line_bodies: Vec::new(), active: Vec::new(), shop_labels: crate::world::shop_labels(&|x, z| terrain.bake.height(x, z), files.buildings)? });
+        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new(), line_bodies: Vec::new(), active: Vec::new(), shop_labels: shared.shop_labels.clone() });
         game.surface = Some(Box::new(TerrainSurface(terrain.clone())));
         game.trees = Some(trees);
         game.fences = Some(fences);
         game.bushes = Some(Bushes::new(BushParams::from_config(&car_json["config"])));
         game.chase = Some(ChaseCamera::new(ChaseParams::from_config(&config, GRAVITY)));
         game.cameras = Some(CameraManager::new(&config, None));
-        game.spectators = Some(crate::spectators::Spectators::new(crate::spectators::defs_from_json(&json_spectators), crate::spectators::footprint_points(files.buildings)?, Default::default(), &config));
+        game.spectators = Some(crate::spectators::Spectators::new(crate::spectators::defs_from_json(&json_spectators), shared.footprints.clone(), Default::default(), &config));
         game.half_length = hull_half(&setup.body, 2);
         game.half_width = hull_half(&setup.body, 0);
         game.exhaust = crate::car_visual::exhaust_locals(&config, &setup.id, setup.wheelbase);
@@ -107,6 +132,7 @@ impl Game {
         }
         game.start_world_systems(seed);
         game.car.damage.thermal = true;
+        game.shared = Some(shared);
         Ok(game)
     }
 

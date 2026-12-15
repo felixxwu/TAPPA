@@ -108,7 +108,7 @@ pub struct TileCollision {
 }
 
 pub struct Terrain {
-    pub bake: Bake,
+    pub bake: std::sync::Arc<Bake>,
     pub settings: Settings,
     pub tuning: Tuning,
     cover: Vec<u8>,
@@ -120,7 +120,7 @@ pub struct Terrain {
 }
 
 impl Terrain {
-    pub fn new(bake: Bake, level: &Value, settings: Settings, tuning: Tuning) -> Terrain {
+    pub fn new(bake: impl Into<std::sync::Arc<Bake>>, level: &Value, settings: Settings, tuning: Tuning) -> Terrain {
         let kinds = &level["coverKinds"];
         Terrain {
             cover: cover::decode_cover(level),
@@ -129,7 +129,7 @@ impl Terrain {
             snow: std::sync::atomic::AtomicBool::new(false),
             sun: SUN.normalized(),
             cache: Default::default(),
-            bake,
+            bake: bake.into(),
             settings,
             tuning,
         }

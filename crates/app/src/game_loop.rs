@@ -203,15 +203,21 @@ pub fn load_setup(id: &str) -> Result<config::CarSetup, String> {
 }
 
 pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
-    let paths = [
-        format!("{}/{LEVEL}.bake.bin", files.levels),
-        files.rec.clone(),
-        format!("{}/{LEVEL}.json", files.levels),
-        format!("{}/{LEVEL}.buildings.bin", files.levels),
-        "build/neutral/models/spectators/spectators.glb.tapn".to_string(),
-    ];
+    load_game_with(files, None).await
+}
+
+pub async fn load_game_with(files: &GameFiles, shared: Option<std::sync::Arc<game::SharedLevel>>) -> Result<Game, String> {
+    let level_paths = [format!("{}/{LEVEL}.bake.bin", files.levels), format!("{}/{LEVEL}.json", files.levels), format!("{}/{LEVEL}.buildings.bin", files.levels)];
+    let paths: Vec<String> = [files.rec.clone(), "build/neutral/models/spectators/spectators.glb.tapn".to_string()].into_iter().chain(level_paths.into_iter().filter(|_| shared.is_none())).collect();
     let (mut got, rec_car) = (platform::load_many(&paths).await.into_iter(), files.car.clone());
-    let (bake, rec_bytes, level, buildings, spectators) = (got.next().unwrap()?, got.next().unwrap()?, got.next().unwrap()?, got.next().unwrap()?, got.next().unwrap());
+    let (rec_bytes, spectators) = (got.next().unwrap()?, got.next().unwrap());
+    let shared = match shared {
+        Some(s) => s,
+        None => {
+            let (bake, level, buildings) = (got.next().unwrap()?, got.next().unwrap()?, got.next().unwrap()?);
+            std::sync::Arc::new(game::SharedLevel::build(&LevelFiles { bake: &bake, level: &level, buildings: &buildings })?)
+        }
+    };
     let rec = game::replay::Recording::parse(&rec_bytes)?;
     let id = rec_car.unwrap_or_else(|| rec.car.clone());
     let catalogue = Catalogue::authored();
@@ -222,7 +228,7 @@ pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
     let first = rec.pose(0).ok_or("recording has no poses")?;
     let at = arr(first.origin());
     let spawn = Spawn { pos: at, rot: quat_from_basis(&first.basis()) };
-    let mut game = Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &setup, spawn, rec.seed)?;
+    let mut game = Game::load_shared(shared, cfg, &setup, spawn, rec.seed)?;
     if let (Some(sp), Ok(bytes)) = (game.spectators.as_mut(), spectators) {
         sp.set_models(game::spectators::Models::from_neutral(&bytes)?, &game.config);
     }
