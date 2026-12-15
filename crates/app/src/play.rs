@@ -385,6 +385,9 @@ impl Player {
                         let (code, host_id) = (l.code().to_string(), l.me().to_string());
                         let level = seat.play.game.run_level().level;
                         seat.play.game.systems.lobby = Some(game::world_systems::run::lobby::Lobby::guest(&code, &id, &host_id, level));
+                        if let (Some(mine), Some(host)) = (seat.play.game.streamer.as_ref(), play.game.streamer.as_ref()) {
+                            mine.terrain.use_cache(host.terrain.cache());
+                        }
                         seat.play.game.lobby_joined(&host_id);
                         self.seats.push(seat);
                         changed = true;

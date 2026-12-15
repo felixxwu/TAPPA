@@ -1,5 +1,6 @@
 //! Pure ground-chunk building: heights, vertex arrays, stitching and holes (no scheduling, no scene).
 
+pub mod cache;
 pub mod cover;
 pub mod placement;
 pub mod planner;
@@ -115,6 +116,7 @@ pub struct Terrain {
     bush_ids: HashSet<i64>,
     snow: std::sync::atomic::AtomicBool,
     sun: Vec3,
+    cache: std::sync::Mutex<std::sync::Arc<cache::ChunkCache>>,
 }
 
 impl Terrain {
@@ -126,6 +128,7 @@ impl Terrain {
             bush_ids: cover::bush_ids(kinds),
             snow: std::sync::atomic::AtomicBool::new(false),
             sun: SUN.normalized(),
+            cache: Default::default(),
             bake,
             settings,
             tuning,
@@ -166,7 +169,19 @@ impl Terrain {
             .collect()
     }
 
+    pub fn cache(&self) -> std::sync::Arc<cache::ChunkCache> {
+        self.cache.lock().unwrap().clone()
+    }
+
+    pub fn use_cache(&self, shared: std::sync::Arc<cache::ChunkCache>) {
+        *self.cache.lock().unwrap() = shared;
+    }
+
     pub fn build(&self, job: &Job, mask: i64) -> Chunk {
+        self.cache().get_or_build(job, mask, self.snow(), || self.build_fresh(job, mask))
+    }
+
+    fn build_fresh(&self, job: &Job, mask: i64) -> Chunk {
         let heights = self.heights(job);
         let n = job.n;
         let count = n * n + 4 * (n - 1);

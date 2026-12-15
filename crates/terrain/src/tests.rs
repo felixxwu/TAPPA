@@ -180,3 +180,37 @@ fn chunk_geometry_follows_the_level_settings() {
     assert_eq!((horizon.n, horizon.stride, horizon.origin), (13, 96.0, [1152.0, 0.0]));
     assert_eq!(t.settings.chunk_of_tile([-1, 4]), [-1, 1]);
 }
+
+#[test]
+fn a_terrain_sharing_a_cache_reuses_chunks_the_other_built() {
+    let (a, b) = (terrain(), terrain());
+    b.use_cache(a.cache());
+    let job = a.job(Level::Far, [0, 0]);
+    let first = a.build(&job, 0);
+    let second = b.build(&job, 0);
+    assert_eq!(a.cache().hits(), 1);
+    assert_eq!(first.heights, second.heights);
+    assert_eq!(first.arrays.verts, second.arrays.verts);
+}
+
+#[test]
+fn the_cache_tells_snowy_and_bare_chunks_apart() {
+    let (a, b) = (terrain(), terrain());
+    b.use_cache(a.cache());
+    let job = a.job(Level::Far, [0, 0]);
+    a.build(&job, 0);
+    b.set_snow(true);
+    b.build(&job, 0);
+    assert_eq!(a.cache().hits(), 0);
+}
+
+#[test]
+fn the_cache_stays_within_its_capacity() {
+    let a = terrain();
+    for i in 0..(cache::CAPACITY as i64 + 20) {
+        a.build(&a.job(Level::Far, [i, 0]), 0);
+    }
+    let again = a.cache().hits();
+    a.build(&a.job(Level::Far, [0, 0]), 0);
+    assert_eq!(a.cache().hits(), again);
+}

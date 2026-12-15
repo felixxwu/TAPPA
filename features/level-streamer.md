@@ -20,6 +20,8 @@ ground surface through `TerrainSurface` (`load.rs`, `Bake::surface_at`).
 **Tests:** `crates/terrain/tests/planner.rs`, `crates/terrain/src/tests.rs`,
 `crates/game/src/streamer.rs` (`the_snow_coming_rebuilds_every_built_chunk_snowy`).
 
+`Terrain::build` goes through `terrain::cache::ChunkCache` (`crates/terrain/src/cache.rs`); several terrains can share one cache, as split-screen seats do ([multiplayer.md](multiplayer.md)).
+
 ## Settings
 
 `terrain::Settings` holds the sizes: `chunk_m` (96 m), `near_tile_m` (24 m),
