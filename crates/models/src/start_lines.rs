@@ -1,5 +1,6 @@
 //! Seeded rally stage starts (arch, start control, gazebos, tape, sponsor adverts), flattened into the one mesh the game draws.
 
+use crate::adverts;
 use crate::prims::*;
 use crate::{Mesh, Rng};
 use std::f64::consts::PI;
@@ -17,10 +18,12 @@ const FONTS: [&str; 5] = ["italic 900 {}px Arial Black, sans-serif", "900 {}px I
 const TAGS: [&str; 6] = ["Official Partner", "Since 1974", "Proud to support rallying", "Llanidloes", "Fuel for the stages", "Made in Wales"];
 const EMBLEMS: [&str; 7] = ["roundel", "chevrons", "tyre", "flame", "peak", "star", "none"];
 const CANOPY: [&str; 7] = ["#c8302a", "#2a5aa8", "#e8e4dc", "#1f6a3a", "#e0b030", "#1e1e22", "#e06a1a"];
+const LIGHT_CANOPY: [&str; 2] = ["#e8e4dc", "#e0b030"];
 const EVENTS: [&str; 5] = ["Hafren Rally", "Severn Stages", "Cambrian Rally", "Plynlimon Stages", "Clywedog Sprint"];
 
 #[derive(Clone, Debug)]
 pub struct Sponsor {
+    pub seed: u32,
     pub name: String,
     pub bg: String,
     pub fg: String,
@@ -32,14 +35,14 @@ pub struct Sponsor {
     pub caps: bool,
 }
 
-fn make_sponsor(name: &str, r: &mut Rng) -> Sponsor {
+fn make_sponsor(name: &str, seed: u32, r: &mut Rng) -> Sponsor {
     let [bg, fg, ac] = *pick(r, &BRANDS);
     let font = *pick(r, &FONTS);
     let emblem = *pick(r, &EMBLEMS);
     let back = *pick(r, &["plain", "stripe", "split", "fade"]);
     let tag = *pick(r, &TAGS);
     let caps = r.next() < 0.5;
-    Sponsor { name: name.into(), bg: bg.into(), fg: fg.into(), ac: ac.into(), font: font.into(), emblem: emblem.into(), back: back.into(), tag: tag.into(), caps }
+    Sponsor { seed, name: name.into(), bg: bg.into(), fg: fg.into(), ac: ac.into(), font: font.into(), emblem: emblem.into(), back: back.into(), tag: tag.into(), caps }
 }
 
 type Ground<'a> = &'a dyn Fn(f64, f64) -> f64;
@@ -70,6 +73,13 @@ fn sign2(s: &mut Scene, g: &M4, w: f64, h: f64, f: &Face, x: f64, y: f64, z: f64
     plane(s, g, w, h, f, x, y, z - 0.01, ry + PI);
 }
 
+fn sponsor_face(s: &mut Scene, g: &M4, w: f64, h: f64, ad: &Sponsor, x: f64, y: f64, z: f64, ry: f64) {
+    match adverts::cell(ad.seed, &ad.name, w / h) {
+        Some(cell) => s.emit_picture(&plane_geo(w, h), &group(g, x, y, z, ry), cell, w, h),
+        None => plane(s, g, w, h, &Face { flat: &ad.bg, text: Some((&ad.name, &ad.fg)) }, x, y, z, ry),
+    }
+}
+
 fn bx(s: &mut Scene, g: &M4, w: f64, h: f64, d: f64, x: f64, y: f64, z: f64, c: &str) {
     s.bx(g, (w, h, d), (x, y, z), c);
 }
@@ -81,6 +91,10 @@ enum Ad<'a> {
     None,
     Text(&'a str),
     Sponsor(&'a Sponsor),
+}
+
+fn ink_on(paint: &str) -> &'static str {
+    if LIGHT_CANOPY.contains(&paint) { "#111" } else { "#fff" }
 }
 
 fn gazebo(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, r: &mut Rng, col: &str, ad: Ad, size: f64) {
@@ -107,10 +121,10 @@ fn gazebo(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, r: &mu
     }
     match ad {
         Ad::Text(text) => {
-            let fg = if col == "#e8e4dc" || col == "#e0b030" { "#111" } else { "#fff" };
+            let fg = ink_on(col);
             plane(s, &t, size * 0.9, 0.24, &Face { flat: col, text: Some((text, fg)) }, 0.0, h - 0.12, hs + 0.015, 0.0);
         }
-        Ad::Sponsor(a) => plane(s, &t, size * 0.96, 0.26, &Face { flat: &a.bg, text: Some((&a.name, &a.fg)) }, 0.0, h - 0.12, hs + 0.015, 0.0),
+        Ad::Sponsor(a) => sponsor_face(s, &t, size * 0.96, 0.26, a, 0.0, h - 0.12, hs + 0.015, 0.0),
         Ad::None => {}
     }
     if r.next() < 0.7 {
@@ -162,7 +176,7 @@ fn arch(s: &mut Scene, g: &M4, ground: Ground, kind: &str, span: f64, r: &mut Rn
         bx(s, g, 0.03, 2.0 * q, 0.03, x, top, -q, c);
         x += 0.5;
     }
-    sign2(s, g, span * 0.8, 1.1, &Face { flat: col, text: Some((text, "#fff")) }, 0.0, top - 0.85, 0.0, 0.0);
+    sign2(s, g, span * 0.8, 1.1, &Face { flat: col, text: Some((text, ink_on(col))) }, 0.0, top - 0.85, 0.0, 0.0);
 }
 
 fn board(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, f: &Face, size: f64) {
@@ -232,7 +246,7 @@ fn banner(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, ad: &S
         bx(s, &t, 0.5, 0.12, 0.25, sx, y + 0.06, 0.0, "#333");
     }
     bx(s, &t, 2.3, 0.05, 0.05, 0.0, 1.97, 0.0, "#999");
-    plane(s, &t, 2.2, 0.8, &Face { flat: &ad.bg, text: Some((&ad.name, &ad.fg)) }, 0.0, 1.3, 0.03, 0.0);
+    sponsor_face(s, &t, 2.2, 0.8, ad, 0.0, 1.3, 0.03, 0.0);
 }
 
 fn portaloo(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, col: &str) {
@@ -260,6 +274,7 @@ pub struct StartLine {
     pub texts: Vec<Text>,
     pub event: String,
     pub arch: String,
+    pub canopy: String,
     pub control_left: bool,
     pub gazebos: usize,
     pub ads: Vec<Sponsor>,
@@ -278,7 +293,7 @@ pub fn build_on(seed: u32, o: &Options, ground: Ground) -> StartLine {
     let (w, l, edge) = (o.width, o.len, o.width / 2.0);
     let mut pool: Vec<&str> = SPONSORS.to_vec();
     shuf(&mut r, &mut pool);
-    let ads: Vec<Sponsor> = pool.iter().take(5).map(|n| make_sponsor(n, &mut r)).collect();
+    let ads: Vec<Sponsor> = pool.iter().take(5).map(|n| make_sponsor(n, seed, &mut r)).collect();
     let arch_kind = if o.arch.is_empty() { (*pick(&mut r, &["truss", "truss", "inflatable"])).to_string() } else { o.arch.clone() };
     let brand = *pick(&mut r, &CANOPY);
     let tape_off = 0.8 + r.next() * 0.4;
@@ -369,7 +384,7 @@ pub fn build_on(seed: u32, o: &Options, ground: Ground) -> StartLine {
         }
     }
     s.finish_texts();
-    StartLine { mesh: s.mesh, texts: s.texts, event, arch: arch_kind, control_left: cs < 0.0, gazebos: n_gaz + 1, ads, outer }
+    StartLine { mesh: s.mesh, texts: s.texts, event, arch: arch_kind, canopy: brand.into(), control_left: cs < 0.0, gazebos: n_gaz + 1, ads, outer }
 }
 
 #[cfg(test)]
@@ -409,8 +424,38 @@ mod tests {
     }
 
     #[test]
+    fn every_sponsor_advert_a_baked_line_draws_is_a_picture() {
+        for seed in SEEDS {
+            let b = build(seed, &opts());
+            for ad in &b.ads {
+                assert!(!b.texts.iter().any(|t| t.text == ad.name), "seed {seed}: {} is painted as text", ad.name);
+            }
+        }
+    }
+
+    #[test]
     fn a_chosen_arch_and_event_are_kept() {
         let b = build(5, &Options { arch: "inflatable".into(), event: "my rally".into(), ..opts() });
         assert_eq!((b.arch.as_str(), b.event.as_str()), ("inflatable", "MY RALLY"));
+    }
+
+    fn luminance(hex: &str) -> f64 {
+        let lin = |c: f64| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        let [r, g, b] = parse(hex).map(lin);
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    fn contrast(a: &str, b: &str) -> f64 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn the_arch_sign_text_stays_readable_on_every_canopy() {
+        for seed in 0..64 {
+            let b = build(seed, &Options { arch: "truss".into(), ..opts() });
+            let sign = b.texts.iter().find(|t| t.text == b.event).unwrap();
+            assert!(contrast(&sign.color, &b.canopy) >= 3.0, "seed {seed}: {} on {}", sign.color, b.canopy);
+        }
     }
 }

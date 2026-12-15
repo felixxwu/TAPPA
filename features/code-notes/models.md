@@ -2,6 +2,22 @@
 
 What the code itself does not say: meanings of values, reasons and constraints, by file and symbol. Moved out of code comments (see CLAUDE.md, "Comments"); keep each note next to its symbol's file when the code moves.
 
+## `crates/models/src/adverts.rs`
+
+- `(module)`: Sponsor adverts (fence banners and gazebo valances) as the designed pictures, packed into the right half of the shared building atlas. A picture is found by seed, sponsor name and shape; a sign with no picture is drawn as flat colour with its name as a text marker.
+- `PICTURES`: The restored pictures in `models/start_lines/adverts/`, one per seed, sponsor and shape; each file name carries the same key. They are compiled in, so the labs and the bake paint the same atlas.
+- `COLUMN_X`: The advert column starts this far in: just past the strip half, with a gutter.
+- `COLUMN_W`: The widest picture the column holds; wider pictures are shrunk to it.
+- `GUTTER`: Blank pixels kept around each picture, so filtering never blends one picture into the next.
+- `Placed`: A picture in the column: its key, its shape (width over height in its own pixels) and its pixels after any shrinking.
+- `decode`: Reads a PNG as RGBA pixels. The pictures are RGBA, 8 bits a channel.
+- `shrink`: Box-filtered downscale, so a shrunk advert keeps its colours and edges instead of picking single pixels.
+- `placed`: Every picture in `PICTURES` order, shrunk once and stacked down the column from the top.
+- `cell`: The atlas cell of the picture for `sponsor` on `seed`, if one was drawn at this shape (within 1%).
+- `paint`: Copies every picture into the atlas's right half; the strips are painted first and stay in the left half.
+- `the_pictures_fit_the_advert_column_without_overlap`: Every cell is inside the right half and the atlas's height, and no two cells share a row.
+- `an_advert_is_painted_upright_in_its_cell`: The restored pictures are the right way up; a copy flipped vertically would fail this.
+
 ## `crates/models/src/aero.rs`
 
 - `(module)`: Bolt-on aero kits (rear wing with struts and end caps, front splitter) built to fit a car's body: the wing's feet stand on the surface under them and the splitter follows the shape of the nose. Car space: +x right, +y up, -z forward. Shared by the aero lab and the game.
@@ -40,6 +56,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `(module)`: Bakes a level's `buildings`, `shops` and start lines into <level>.buildings.bin (one triangle mesh each) and tools/levels/buildings_atlas.png. Usage: cargo run -p models --release --bin bake_buildings tools/levels/hafren_5km.json [out_dir] With out_dir, both files go there instead of beside the level and into tools/levels.
 - `META`: Header JSON keys copied from a level building, in this order.
+- `main`: UVs are written as they are, unlike positions, which are rounded to 3 decimals: that rounding would move an advert's edge by up to four texels.
 - `main`: Each farmstead is one entry (one draw): its parts stand at their own heights in the mesh, and the header lists their footprints for the colliders.
 - `main`: Shops (`shops[i].model`) are baked without their ground pad or sign text, which the game draws itself.
 
@@ -53,7 +70,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/models/src/buildings.rs`
 
-- `(module)`: Procedural Welsh-valley buildings as single low-poly meshes, plus the one painted atlas every building, shop and start line samples. A port of the old `tools/buildings.js`: the same seed gives the same model and the atlas has the same pixels.
+- `(module)`: Procedural Welsh-valley buildings as single low-poly meshes, plus the one painted atlas every building, shop and start line samples. The atlas is `ATLAS_W` wide: the left `STRIP_W` columns hold the strips, the right half the sponsor adverts (`adverts`). A port of the old `tools/buildings.js`: the same seed gives the same model and the atlas has the same pixels.
+- `STRIP_W`: Width of the strip area: the left half of the atlas, where every strip is painted.
+- `ATLAS_W`: Width of the whole atlas image, twice `STRIP_W`. UVs are fractions of this, so strips keep their texels when the image widens.
+- `Cell`: A rectangle of atlas pixels, from its top-left corner.
+- `cell_uv`: The UV at `fu` across a cell (0 at its left) and `fv` down it (0 at its top), half a texel in from the edges so filtering never reads the next cell.
 - `detail`: Cut-out pieces in the "detail" strip: x, y, w, h in pixels.
 - `strip_uv`: UV of a point `um`, `vm` metres along a strip (V counts from the bottom of the strip).
 - `detail_uv`: UV of the centre of a detail cell (`"white"` is a plain white cell for untextured parts).
@@ -163,6 +184,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Text`: A label the game draws as its own 3D text: where it sits, which way it faces and how big.
 - `emit`: Adds a mesh at world matrix `world`; vertex `mat` picks its colour. `chain` is the panel's position and yaw, for its see-through atlas cell.
 - `emit`: normal matrix is the transposed inverse of the upper 3x3: multiply by the transpose of `inv`
+- `emit_picture`: A plane that shows a picture cell: each vertex takes the cell's UV from where it sits on the plane, so the picture's top-left lands on the plane's top-left. Its colour is the sun shading only, so the picture keeps its colours. UVs are not rounded to 3 decimals like positions: 0.001 of the 4096 px atlas is four texels, enough to shift a picture's edge.
 - `bx`: The part builders below mirror the old `box`, `cyl` and `tbox` helpers: size, position, colour, then optional Euler rotation.
 
 ## `crates/models/src/shops.rs`
@@ -198,13 +220,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/models/src/start_lines.rs`
 
-- `(module)`: Seeded rally stage starts (arch, start control, gazebos, tape, sponsor adverts), flattened into the one mesh the game draws; port of the old `tools/start_lines.js`. The road runs along z and cars leave towards -z. Signs are flat colour plus a text marker.
+- `(module)`: Seeded rally stage starts (arch, start control, gazebos, tape, sponsor adverts), flattened into the one mesh the game draws; port of the old `tools/start_lines.js`. The road runs along z and cars leave towards -z. Fence banners and gazebo valances show their sponsor's picture from the atlas (`adverts`) when one exists for the seed; other signs are flat colour plus a text marker.
 - `SEEDS`: The seeds the game bakes (road 7 m wide, 50 m zone); each rally end draws one of these.
-- `Sponsor`: A sponsor's advert identity, seeded once; the lab draws it onto a canvas, the game only needs the name and colours.
+- `Sponsor`: A sponsor's advert identity, seeded once for `seed`; `seed` and `name` find its picture in `adverts`. The lab draws it onto a canvas; the game uses the name and colours only where no picture exists.
+- `sponsor_face`: A sponsor's sign on a `w` by `h` plane: its picture when `adverts` has one at that shape, otherwise its flat colour with the name as a text marker. A picture carries its own name, so it gets no marker.
 - `Ground`: The ground's height at (x, z), relative to the road under the middle of the line.
 - `under`: The ground under point (x, z) of the object placed by `m`.
 - `highest`: The highest ground under `feet`: the level an object with several feet stands at, so none of it is buried.
 - `Face`: A sign face: a flat colour, with the text (and its colour) the game draws on it.
+- `ink_on`: The text colour for a sign painted `paint`: dark on the light canopies, white on the rest.
 - `sign2`: A sign readable from both faces: two planes back to back.
 - `gazebo`: A pop-up gazebo whose open front (+z) faces the road, with a sponsor name on the front valance.
 - `gazebo`: Legs reach down from the level canopy to the ground under each.

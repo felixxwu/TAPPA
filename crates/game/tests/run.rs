@@ -262,7 +262,7 @@ fn a_cleared_stage_opens_the_damage_report_and_repair_skips_the_draft() {
     assert_eq!(keys(&g), ["damage:upgrade", "damage:repair"]);
     let page = g.run_page().unwrap();
     assert!(page.damage.is_some(), "the report carries the health timeline");
-    g.car.damage.hp = 1.0;
+    g.car.damage.hp = g.car.damage.max_hp * 0.5;
     g.car.damage.engine_temp = 100.0;
     let k = g.systems.run.as_ref().unwrap().k;
     g.run_key("damage:repair");
@@ -270,6 +270,44 @@ fn a_cleared_stage_opens_the_damage_report_and_repair_skips_the_draft() {
     assert_eq!(g.car.damage.engine_temp, 0.0, "and cools the engine");
     assert_eq!(g.systems.run.as_ref().unwrap().k, k + 1, "and goes straight to the next stage");
     assert_ne!(g.systems.run_screen, Screen::Draft, "Repair skips the upgrade screen");
+}
+
+#[test]
+fn repairing_with_health_above_half_asks_before_skipping_the_upgrade() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    cleared_run(&mut g, &car);
+    g.run_key("continue");
+    g.car.damage.hp = g.car.damage.max_hp * 0.75;
+    let k = g.systems.run.as_ref().unwrap().k;
+    g.run_key("damage:repair");
+    assert_eq!(g.systems.run_screen, Screen::Damage, "the reminder holds the player on the report");
+    assert!(g.run_page().unwrap().confirm.is_some(), "a modal reminds them repairing skips the upgrade");
+    g.run_key("run:cancel");
+    assert!(g.run_page().map_or(true, |p| p.confirm.is_none()), "Cancel dismisses the reminder");
+    assert_eq!(g.systems.run_screen, Screen::Damage);
+    assert!(g.car.damage.hp < g.car.damage.max_hp, "Cancel leaves the car damaged");
+    g.run_key("damage:repair");
+    assert!(g.run_page().unwrap().confirm.is_some(), "it asks again");
+    g.run_key("damage:repair");
+    assert_eq!(g.car.damage.hp, g.car.damage.max_hp, "confirming repairs the car");
+    assert_eq!(g.systems.run.as_ref().unwrap().k, k + 1, "and skips the upgrade");
+    assert_ne!(g.systems.run_screen, Screen::Draft);
+}
+
+#[test]
+fn repairing_at_or_below_half_health_does_not_ask() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    cleared_run(&mut g, &car);
+    g.run_key("continue");
+    g.car.damage.hp = g.car.damage.max_hp * 0.5;
+    let k = g.systems.run.as_ref().unwrap().k;
+    g.run_key("damage:repair");
+    assert_eq!(g.car.damage.hp, g.car.damage.max_hp);
+    assert_eq!(g.systems.run.as_ref().unwrap().k, k + 1);
 }
 
 #[test]

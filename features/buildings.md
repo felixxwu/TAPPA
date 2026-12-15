@@ -17,8 +17,11 @@ Cheap to render by construction: every building is ONE mesh with ONE material an
 Walls are plain quads/gable pentagons; doors and windows are cut-out decal quads 2 cm proud of the wall
 (alpha-scissor, no holes in the walls).
 
-Textures come from one procedurally painted atlas (`paintAtlas`), shared by all buildings: 512 x 2048 at
-32 px per metre, a stack of 8 strips (`STRIPS`: stone, render, clad, darkwood, slate, rust, bluetin, detail).
+Textures come from one procedurally painted atlas (`paint_atlas`), shared by all buildings, shops and start lines: 1024 x 4096 at
+32 px per metre. The left 512 px hold a stack of 16 strips (`STRIPS`: stone, render, clad, darkwood, slate, rust, bluetin,
+detail, chain, soil, wheat, maize, potatoes, cabbages, sunflowers, rape); the right 512 px hold the sponsor adverts, packed
+down from the top (`crates/models/src/adverts.rs`, see [start-lab.md](start-lab.md)). UVs are fractions of the full width,
+so the strips' texels are unchanged by the adverts.
 Each strip is 16 m wide and wraps in U so walls tile along their length; it is 8 m tall and never wraps in V,
 so no single face may be taller than 8 m (`Mesh.poly` maps V from the face's lowest point). The detail strip
 holds the cut-outs, located by pixel rects in `DETAIL`.

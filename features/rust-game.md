@@ -162,7 +162,7 @@ per rally). Sign text: `world::line_signs` turned into `render::Sign`s by
 surface), nearest-texel atlas reads with alpha cut, depth-tested and depth-written in the
 main pass, so hills and cars hide it. All signs are one mesh and one draw call
 (`LabelPass::upload` copies only signs that pass `labels::visible`: facing the camera,
-within `REACH_M`); no shadow. Shop signs use the same path: `world::shop_labels` bakes every
+within `REACH_M`); no shadow. Fence banners and gazebo valances with a designed picture have no label (the picture carries the sponsor's name; `start_lines::sponsor_face`). Shop signs use the same path: `world::shop_labels` bakes every
 `kind: "shop"` entry's `texts` into world-space `Label`s once at load
 (`LevelState::shop_labels`).
 

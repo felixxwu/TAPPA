@@ -434,6 +434,7 @@ impl Game {
         stats.runs += 1;
         self.save_stats(&stats);
         self.systems.run_confirm = None;
+        self.systems.repair_confirm = false;
         fitting::switch_to(self, id);
         self.profile.owned = self.run_record(id);
         fitting::apply(self);
@@ -789,6 +790,9 @@ impl Game {
                 let grading = crate::pages::damage::Grading::from_config(&self.config);
                 page.damage = Some(crate::pages::damage::DamageReport::new(run.k + 1, run.hp_history.clone(), &self.car.damage, &grading));
                 page.entries = vec![Entry::new("damage:upgrade", "Upgrade car"), Entry::new("damage:repair", "Repair")];
+                if self.systems.repair_confirm {
+                    page.confirm = Some(ConfirmSpec { title: "Repair?".into(), body: "Repairing skips your upgrade for this stage.".into(), stats: Vec::new(), actions: vec![Action::new("Cancel", "run:cancel"), Action::new("Repair", "damage:repair")], default_index: 0, back_index: 0 });
+                }
             }
             Screen::Cleared => {
                 let run = self.systems.run.as_ref()?;
@@ -958,7 +962,19 @@ impl Game {
             (Screen::Cleared, "continue") => self.run_after_stage(),
             (Screen::Leaderboard, "continue") => self.leaderboard_continue(),
             (Screen::Damage, "damage:upgrade") => self.run_continue(),
-            (Screen::Damage, "damage:repair") => self.run_damage_repair(),
+            (Screen::Damage, "damage:repair") => {
+                if !self.systems.repair_confirm && self.hp_fraction() > 0.5 {
+                    self.systems.repair_confirm = true;
+                    self.run_bump();
+                } else {
+                    self.systems.repair_confirm = false;
+                    self.run_damage_repair();
+                }
+            }
+            (Screen::Damage, "run:cancel") => {
+                self.systems.repair_confirm = false;
+                self.run_bump();
+            }
             (Screen::Draft, "back") if self.systems.run_confirm.is_none() => self.run_goto(Screen::Damage),
             (Screen::Draft, "run:repair") => {
                 self.systems.run_confirm = None;
@@ -1076,6 +1092,9 @@ impl Game {
     }
 
     pub(crate) fn run_goto(&mut self, s: Screen) {
+        if s != Screen::Damage {
+            self.systems.repair_confirm = false;
+        }
         self.systems.run_screen = s;
         self.run_bump();
     }

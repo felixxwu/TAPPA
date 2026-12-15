@@ -77,10 +77,14 @@ fn main() {
     out.extend(head.as_bytes());
     out.extend(std::iter::repeat(b' ').take(pad));
     for (_, m) in &entries {
-        for a in [&m.pos, &m.nrm, &m.uv, &m.col] {
-            for v in a.iter() {
-                out.extend(r3(*v).to_le_bytes());
-            }
+        for v in m.pos.iter().chain(&m.nrm) {
+            out.extend(r3(*v).to_le_bytes());
+        }
+        for v in &m.uv {
+            out.extend(v.to_le_bytes());
+        }
+        for v in &m.col {
+            out.extend(r3(*v).to_le_bytes());
         }
     }
     let bin_path = match &out_dir {

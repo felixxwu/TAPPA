@@ -4,7 +4,8 @@ use crate::{Mesh, Rng};
 
 pub const PPM: f64 = 32.0;
 pub const STRIP_M: f64 = 8.0;
-pub const ATLAS_W: usize = 512;
+pub const STRIP_W: usize = 512;
+pub const ATLAS_W: usize = 2 * STRIP_W;
 pub const STRIPS: [&str; 16] = ["stone", "render", "clad", "darkwood", "slate", "rust", "bluetin", "detail", "chain", "soil", "wheat", "maize", "potatoes", "cabbages", "sunflowers", "rape"];
 pub const STRIP_PX: usize = (STRIP_M * PPM) as usize;
 pub const ATLAS_H: usize = STRIPS.len() * STRIP_PX;
@@ -38,6 +39,20 @@ pub fn detail_uv(key: &str) -> [f32; 2] {
     let [x, y, w, h] = detail(key);
     let top = (strip_index("detail") * STRIP_PX) as f64;
     [((x + w / 2.0) / ATLAS_W as f64) as f32, (1.0 - (top + y + h / 2.0) / ATLAS_H as f64) as f32]
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Cell {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+}
+
+pub fn cell_uv(c: Cell, fu: f64, fv: f64) -> [f32; 2] {
+    let u = c.x as f64 + 0.5 + fu * (c.w as f64 - 1.0);
+    let v = c.y as f64 + 0.5 + fv * (c.h as f64 - 1.0);
+    [(u / ATLAS_W as f64) as f32, (1.0 - v / ATLAS_H as f64) as f32]
 }
 
 pub struct Atlas {
@@ -99,9 +114,9 @@ impl Canvas {
     }
 
     fn fill(&mut self, x: f64, y: f64, w: f64, h: f64, paint: &Paint) {
-        let (aw, ah) = (ATLAS_W as i64, ATLAS_H as i64);
+        let (aw, ah, sw) = (ATLAS_W as i64, ATLAS_H as i64, STRIP_W as i64);
         let (y0, y1) = ((js_round(y) as i64).max(0), (js_round(y + h) as i64).min(ah));
-        let (x0, x1) = ((js_round(x) as i64).max(0), (js_round(x + w) as i64).min(aw));
+        let (x0, x1) = ((js_round(x) as i64).max(0), (js_round(x + w) as i64).min(sw));
         for yy in y0..y1 {
             for xx in x0..x1 {
                 if !self.in_clip(xx as f64 + 0.5, yy as f64 + 0.5) {
@@ -124,13 +139,15 @@ impl Canvas {
     fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, col: &str) {
         let p = Paint::Solid(parse_hex(col));
         self.fill(x, y, w, h, &p);
-        if x + w > ATLAS_W as f64 {
-            self.fill(x - ATLAS_W as f64, y, w, h, &p);
+        if x + w > STRIP_W as f64 {
+            self.fill(x - STRIP_W as f64, y, w, h, &p);
         }
     }
 
     fn clear(&mut self, y: usize) {
-        self.px[y * ATLAS_W * 4..(y + STRIP_PX) * ATLAS_W * 4].fill(0);
+        for row in y..y + STRIP_PX {
+            self.px[row * ATLAS_W * 4..row * ATLAS_W * 4 + STRIP_W * 4].fill(0);
+        }
     }
 
     fn arc(&mut self, cx: f64, cy: f64, r: f64, a0: f64, a1: f64) {
@@ -157,7 +174,7 @@ fn gradient_at(stops: &[(f64, [f64; 3])], y0: f64, y1: f64, y: f64) -> [f64; 3] 
 pub fn paint_atlas() -> Atlas {
     let mut g = Canvas { px: vec![0; ATLAS_W * ATLAS_H * 4], alpha: 1.0, clip: None, path: vec![], r: Rng::new(7) };
     let top = |s: &str| (strip_index(s) * STRIP_PX) as f64;
-    let (aw, sp) = (ATLAS_W as f64, STRIP_PX as f64);
+    let (aw, sp) = (STRIP_W as f64, STRIP_PX as f64);
 
     let y0 = top("stone");
     g.rect(0.0, y0, aw, sp, "#6f685e");
@@ -234,7 +251,7 @@ pub fn paint_atlas() -> Atlas {
 
     for (s, base, rustiness) in [("rust", "#8a3b2a", 3.0), ("bluetin", "#33475a", 0.6)] {
         let y0 = top(s);
-        for x in 0..ATLAS_W {
+        for x in 0..STRIP_W {
             let k = 0.8 + 0.3 * (x as f64 / 4.0 * std::f64::consts::PI * 2.0).sin();
             g.rect(x as f64, y0, 1.0, sp, &shade_hex(base, k));
         }
@@ -310,7 +327,7 @@ pub fn paint_atlas() -> Atlas {
 
     let y0 = top("chain");
     g.clear(y0 as usize);
-    for x in (0..ATLAS_W).step_by(8) {
+    for x in (0..STRIP_W).step_by(8) {
         for y in (0..STRIP_PX).step_by(8) {
             for k in 0..8 {
                 g.rect((x + k) as f64, y0 + (y + k) as f64, 2.0, 1.0, "#ffffff");
@@ -366,7 +383,7 @@ pub fn paint_atlas() -> Atlas {
         let w = g.rnd(2.0, 8.0);
         g.rect(x, y, w, 3.0, "#b4aca4");
     }
-    for x in (0..ATLAS_W).step_by(16) {
+    for x in (0..STRIP_W).step_by(16) {
         g.rect(x as f64 + 4.0, y0, 7.0, free, "#9c948c");
         for y in (0..free as usize - 8).step_by(8) {
             let (dx, dy) = (g.rnd(5.0, 7.0), g.rnd(0.0, 3.0));
@@ -383,6 +400,7 @@ pub fn paint_atlas() -> Atlas {
             g.px[i + k] = clamp8(g.px[i + k] as f64 + n);
         }
     }
+    crate::adverts::paint(&mut g.px);
     Atlas { width: ATLAS_W, height: ATLAS_H, rgba: g.px }
 }
 

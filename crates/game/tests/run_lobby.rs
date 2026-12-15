@@ -203,6 +203,7 @@ fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
     press(&mut h, "back");
     assert_eq!(h.systems.run_screen, Screen::Damage, "back from the draft returns to the damage report");
     press(&mut h, "damage:repair");
+    press(&mut h, "damage:repair");
     let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
     press(&mut g, &card);
     press(&mut g, "run:take");

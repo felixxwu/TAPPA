@@ -1,6 +1,6 @@
 //! The three.js-style pieces the shop and start-line generators are built from: boxes, cylinders, extruded outlines and group transforms.
 
-use crate::buildings::{detail_uv, strip_uv};
+use crate::buildings::{cell_uv, detail_uv, strip_uv, Cell};
 use crate::Mesh;
 
 pub type Rgb = [f64; 3];
@@ -530,8 +530,17 @@ impl Scene {
             let col = cols[if cols.len() == 1 { 0 } else { v.mat }];
             self.mesh.pos.extend(p.map(|x| r3(x) as f32));
             self.mesh.nrm.extend(n.map(|x| r3(x) as f32));
-            self.mesh.uv.extend(uv.map(|x| r3(x) as f32));
+            self.mesh.uv.extend(uv.map(|x| x as f32));
             self.mesh.col.extend(col.map(|x| r3(x * k) as f32));
+        }
+    }
+
+    pub fn emit_picture(&mut self, geo: &[V], world: &M4, cell: Cell, w: f64, h: f64) {
+        let first = self.mesh.uv.len() / 2;
+        self.emit(geo, world, &["#fff"], None);
+        for (k, v) in geo.iter().enumerate() {
+            let uv = cell_uv(cell, (v.p[0] + w / 2.0) / w, (h / 2.0 - v.p[1]) / h);
+            self.mesh.uv[2 * (first + k)..2 * (first + k) + 2].copy_from_slice(&uv);
         }
     }
 
@@ -593,6 +602,14 @@ mod tests {
     fn shade_darkens_and_truncates() {
         assert_eq!(shade("#808080", 0.5), "#404040");
         assert_eq!(shade("#fff", 1.0), "#ffffff");
+    }
+
+    #[test]
+    fn a_picture_plane_shows_its_cell_the_right_way_up() {
+        let mut s = Scene::default();
+        let c = Cell { x: 514, y: 10, w: 352, h: 128 };
+        s.emit_picture(&plane_geo(2.0, 1.0), &IDENTITY, c, 2.0, 1.0);
+        assert_eq!(s.mesh.uv[..2], cell_uv(c, 0.0, 0.0));
     }
 
     #[test]

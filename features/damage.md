@@ -194,6 +194,8 @@ shows the car on the run page's 3D orbit camera, closer than the other run pages
   `damage_damper_wear_max`). No angle or wear number is shown.
 
 **Repair** (`Damage::repair`, engine cooled) advances straight to the next stage, skipping the draft;
+when the car is above 50% HP a confirm modal reminds the player that repairing means no upgrade this
+stage (`Systems::repair_confirm`, Cancel / Repair);
 **Upgrade car** opens the draft with Back returning to the report, so the damage carries into the next
 stage unless repaired. The last stage goes straight to Victory. Tests: `crates/game/tests/run.rs`
 (damage report flow, timeline, final percentage and per-corner grades), `crates/game/tests/damage_report.rs`
