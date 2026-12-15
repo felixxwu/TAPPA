@@ -201,7 +201,7 @@
     "static_camber_deg_front": 0.0,
     "camber_gain_deg_per_m_front": -8.0,
     "caster_gain_deg_per_m_front": 2.0,
-    "static_toe_deg_front": -0.1,
+    "static_toe_deg_front": 0.1,
     "bump_steer_deg_per_m_front": -2.0,
     "static_camber_deg_rear": 0.0,
     "camber_gain_deg_per_m_rear": 0.0,
