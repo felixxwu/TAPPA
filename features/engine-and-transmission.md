@@ -53,7 +53,8 @@ bouncing rev limiter.
 With `auto` on (`config/game.toml` `auto_gearbox`; there is no in-game toggle), the brake pedal at a
 standstill selects reverse and the throttle selects 1st (`select_reverse` / `select_forward`; while the car
 still rolls the other way they brake instead), and below 2 m/s with neither pedal the car holds on the
-brakes. With `auto` off, `shift_up` / `shift_down` (`crates/game/src/input/table.rs`) call `request_shift`.
+brakes. With `auto` off, `shift_up` / `shift_down` (`crates/game/src/input/table.rs`) call `request_shift`;
+the throttle then drives in the selected gear, reverse included, and the brake pedal brakes.
 
 ## Damage rev cap
 

@@ -115,6 +115,23 @@ fn accelerate_moves_car_forward() {
 }
 
 #[test]
+fn manual_reverse_gear_drives_on_the_throttle_pedal_alone() {
+    let mut sim = sim!(baseline_car(), |c: &mut Value| c["auto_gearbox"] = json!(false));
+    let shift_down = |sim: &mut Sim| {
+        let mut a = [0.0f32; 11];
+        a[10] = (1u32 << 6) as f32;
+        sim.run(&CarInput(a), 1);
+        sim.run(&CarInput::default(), 120);
+    };
+    shift_down(&mut sim);
+    shift_down(&mut sim);
+    assert_eq!(sim.car.drivetrain.engine.gear, -1, "two shifts down from first reach reverse");
+    let (start, nose) = (sim.pos(), sim.nose());
+    sim.run(&input(&[FWD_PEDAL]), 90);
+    assert!((sim.pos() - start).dot(nose) < -1.0, "in reverse gear the throttle drives backwards");
+}
+
+#[test]
 fn holding_brake_with_accelerate_still_drives_the_wheels() {
     let mut sim = sim!(baseline_car(), |c: &mut Value| c["brake_torque"] = json!(1.0));
     let (start, nose) = (sim.pos(), sim.nose());

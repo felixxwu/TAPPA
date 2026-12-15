@@ -561,13 +561,8 @@ impl Car {
             }
             engine.update_auto(drive, forward_speed.max(0.0));
         } else {
-            if engine.gear < 0 {
-                drive = rev_pedal;
-                brake_input = fwd_pedal;
-            } else {
-                drive = fwd_pedal;
-                brake_input = rev_pedal;
-            }
+            drive = fwd_pedal;
+            brake_input = rev_pedal;
             if drive < 0.01 && brake_input < 0.01 && speed < 2.0 {
                 brake_input = 1.0;
                 brake_hold = true;

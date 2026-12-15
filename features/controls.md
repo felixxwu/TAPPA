@@ -16,7 +16,7 @@ menu navigation in `crates/game/tests/pages.rs` and `crates/ui/tests/ui.rs`.
 
 | Action | Keys | Controller | Effect |
 |--------|------|------------|--------|
-| `accelerate` | W, ↑ | Right trigger | Throttle (reverse throttle in R) |
+| `accelerate` | W, ↑ | Right trigger | Throttle (drives backward in R) |
 | `brake_reverse` | S, ↓ | Left trigger | Brake / reverse |
 | `steer_left` / `steer_right` | A / D, ← / → | Left stick X | Steer |
 | `handbrake` | Space, E | A / Cross, B / Circle | Rear-axle handbrake |
