@@ -81,6 +81,15 @@ pub struct Playback {
     pub camera: Director,
 }
 
+impl Tape {
+    pub fn hp_timeline(&self) -> Vec<f32> {
+        self.keys
+            .iter()
+            .map(|k| if k.damage.max_hp > 0.0 { (k.damage.hp / k.damage.max_hp).clamp(0.0, 1.0) as f32 } else { 0.0 })
+            .collect()
+    }
+}
+
 impl Game {
     pub(crate) fn record_stage_tick(&mut self, input: &TickInput) {
         if !self.run_driving() {

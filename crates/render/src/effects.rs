@@ -7,8 +7,11 @@ use bytemuck::{cast_slice, Pod, Zeroable};
 use glam::{Mat3, Vec3, Vec4};
 
 const BLOB_VERTS: usize = 60;
-const BLEND_CAP: usize = 16384;
-const OPAQUE_CAP: usize = 256 * BLOB_VERTS + 256 * 6;
+const MAX_GHOSTS: usize = 8;
+const GHOST_DUST_SHARE: usize = 4;
+const GHOST_SMOKE_SHARE: usize = 2;
+const BLEND_CAP: usize = 65536;
+const OPAQUE_CAP: usize = (256 + MAX_GHOSTS * (256 / GHOST_DUST_SHARE)) * BLOB_VERTS + 256 * 6;
 const FLAME_GRID: usize = 12;
 
 #[repr(C)]
@@ -102,6 +105,25 @@ impl Weather {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct OtherCar {
+    pub id: String,
+    pub wheels: Vec<WheelIn>,
+    pub car: CarIn,
+    pub pipes: Vec<Vec4>,
+    pub smoke_local: Vec3,
+}
+
+pub struct GhostFx {
+    pub id: String,
+    pub dust: Dust,
+    pub smoke: EngineSmoke,
+    pub flames: Flames,
+    pub pipes: Vec<Vec4>,
+    pub smoke_local: Vec3,
+    car_pose: (Mat3, Vec3),
+}
+
 pub struct Effects {
     pub params: Params,
     pub dust: Dust,
@@ -111,6 +133,9 @@ pub struct Effects {
     pub flames: Option<Flames>,
     pub pipes: Vec<Vec4>,
     pub smoke_local: Vec3,
+    pub ghosts: Vec<GhostFx>,
+    pub ghost_opaque: usize,
+    pub ghost_blend: usize,
     pub weather: Option<Weather>,
     pub weather_drawn: usize,
     pub weather_id: String,
@@ -121,6 +146,13 @@ pub struct Effects {
     blob: Vec<[Vec3; 3]>,
     pub opaque: Vec<Vert>,
     pub blend: Vec<Vert>,
+}
+
+fn ghost_params(p: &Params) -> Params {
+    let mut g = p.clone();
+    g.dust_max = (p.dust_max / GHOST_DUST_SHARE).max(16);
+    g.smoke_max = (p.smoke_max / GHOST_SMOKE_SHARE).max(12);
+    g
 }
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -160,6 +192,9 @@ impl Effects {
             flames: None,
             pipes: Vec::new(),
             smoke_local,
+            ghosts: Vec::new(),
+            ghost_opaque: 0,
+            ghost_blend: 0,
             weather: None,
             weather_drawn: 0,
             weather_id: String::new(),
@@ -204,17 +239,76 @@ impl Effects {
         flames.tick(p, dt, car);
     }
 
+    pub fn tick_others(&mut self, dt: f64, cars: &[OtherCar], wet: bool) {
+        self.params.wet = wet;
+        self.ghosts.retain(|g| cars.iter().any(|c| c.id == g.id));
+        let seed_base = self.seed;
+        for car in cars {
+            let idx = match self.ghosts.iter().position(|g| g.id == car.id) {
+                Some(i) => i,
+                None => {
+                    let seed = seed_base ^ (gdcompat::fnv1a32(&car.id) as i64).rotate_left(17);
+                    let gp = ghost_params(&self.params);
+                    self.ghosts.push(GhostFx {
+                        id: car.id.clone(),
+                        dust: Dust::new(&gp, seed),
+                        smoke: EngineSmoke::new(&gp, seed, car.car.misfires),
+                        flames: Flames::new(seed, car.pipes.clone(), car.car.limiter_cuts),
+                        pipes: car.pipes.clone(),
+                        smoke_local: car.smoke_local,
+                        car_pose: (car.car.basis, car.car.origin),
+                    });
+                    self.ghosts.len() - 1
+                }
+            };
+            let g = &mut self.ghosts[idx];
+            g.pipes.clone_from(&car.pipes);
+            g.smoke_local = car.smoke_local;
+            g.car_pose = (car.car.basis, car.car.origin);
+            let p = &self.params;
+            g.dust.tick(p, dt, &car.wheels);
+            g.smoke.tick(p, dt, &car.car, g.smoke_local);
+            let pipes = g.pipes.clone();
+            g.flames.pipes.clone_from(&pipes);
+            g.flames.tick(p, dt, &car.car);
+        }
+    }
+
+    pub fn retain_others(&mut self, ids: &[String]) {
+        self.ghosts.retain(|g| ids.iter().any(|id| *id == g.id));
+    }
+
     pub fn build(&mut self, eye: Vec3, light: &Light) {
         self.opaque.clear();
         self.blend.clear();
+        self.ghost_opaque = 0;
+        self.ghost_blend = 0;
         self.build_marks();
         let before = self.blend.len();
         self.build_weather(eye, light);
         self.weather_drawn = (self.blend.len() - before) / 6;
-        self.build_dust(eye, light);
+        let lit = |f: &Flames| f.lit && !f.pipes.is_empty();
+        let need_frames = self.flames.as_ref().is_some_and(lit) || self.ghosts.iter().any(|g| lit(&g.flames));
+        if need_frames && self.frames.is_empty() {
+            self.frames = (0..self.params.flame_frames).map(|i| flame_frame(&self.params, i)).collect();
+        }
+        push_dust(&mut self.opaque, &self.params, &self.dust, &self.blob, eye, light);
         self.build_debris(eye);
-        self.build_smoke();
-        self.build_flames();
+        if let Some(smoke) = &self.smoke {
+            push_smoke(&mut self.blend, &self.params, smoke, &self.blob);
+        }
+        if let (Some(flames), Some(pose)) = (&self.flames, self.car_pose) {
+            push_flames(&mut self.blend, &self.params, &self.frames, flames, pose);
+        }
+        for g in &self.ghosts {
+            let o = self.opaque.len();
+            push_dust(&mut self.opaque, &self.params, &g.dust, &self.blob, eye, light);
+            let b = self.blend.len();
+            push_smoke(&mut self.blend, &self.params, &g.smoke, &self.blob);
+            push_flames(&mut self.blend, &self.params, &self.frames, &g.flames, g.car_pose);
+            self.ghost_opaque += self.opaque.len() - o;
+            self.ghost_blend += self.blend.len() - b;
+        }
     }
 
     fn build_marks(&mut self) {
@@ -255,32 +349,6 @@ impl Effects {
         }
     }
 
-    fn build_dust(&mut self, eye: Vec3, l: &Light) {
-        let (sun, sky, ground) = (Vec3::from(l.sun), Vec3::from(l.sky), Vec3::from(l.ground));
-        let to_sun = Vec3::from(l.dir).normalize_or_zero();
-        let world = Vec3::from(l.world);
-        let p = &self.params;
-        for puff in self.dust.pool.items.iter().filter(|q| q.life > 0.0) {
-            let age = puff.age();
-            let scale = smoothstep(p.dust_hide_m, p.dust_show_m, puff.pos.distance(eye)) * puff_size(p, age);
-            if scale <= 0.0 {
-                continue;
-            }
-            let normal_m = puff.shape.inverse().transpose();
-            for tri in &self.blob {
-                let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
-                let n = if n.dot(tri[0] + tri[1] + tri[2]) < 0.0 { -n } else { n };
-                let wn = (normal_m * n).normalize_or_zero();
-                let ambient = ground.lerp(sky, wn.y * 0.5 + 0.5);
-                let lit = Vec3::ONE.lerp(ambient + sun * wn.dot(to_sun).max(0.0), l.amount) * world;
-                let rgb = (puff.color * lit).min(Vec3::ONE);
-                for c in tri {
-                    self.opaque.push(Vert { pos: (puff.pos + puff.shape * (*c * scale)).to_array(), color: [rgb.x, rgb.y, rgb.z, age as f32] });
-                }
-            }
-        }
-    }
-
     fn build_debris(&mut self, eye: Vec3) {
         let right_of = |p: Vec3| Vec3::Y.cross(eye - p).normalize_or_zero();
         for d in self.debris.pool.items.iter().filter(|d| d.life > 0.0) {
@@ -296,54 +364,72 @@ impl Effects {
         }
     }
 
-    fn build_smoke(&mut self) {
-        let Some(smoke) = &self.smoke else { return };
-        let p = &self.params;
-        let (rgb, size) = (p.lit(p.smoke_color), p.smoke_size);
-        for s in smoke.pool.items.iter().filter(|s| s.life > 0.0) {
-            let (a, r) = (s.alpha(p), size * s.scale(p));
-            let color = [rgb[0] * a, rgb[1] * a, rgb[2] * a, a];
-            for tri in &self.blob {
-                for c in tri {
-                    self.blend.push(Vert { pos: (s.pos + *c * r).to_array(), color });
-                }
+}
+
+fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[[Vec3; 3]], eye: Vec3, l: &Light) {
+    let (sun, sky, ground) = (Vec3::from(l.sun), Vec3::from(l.sky), Vec3::from(l.ground));
+    let to_sun = Vec3::from(l.dir).normalize_or_zero();
+    let world = Vec3::from(l.world);
+    for puff in dust.pool.items.iter().filter(|q| q.life > 0.0) {
+        let age = puff.age();
+        let scale = smoothstep(p.dust_hide_m, p.dust_show_m, puff.pos.distance(eye)) * puff_size(p, age);
+        if scale <= 0.0 {
+            continue;
+        }
+        let normal_m = puff.shape.inverse().transpose();
+        for tri in blob {
+            let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
+            let n = if n.dot(tri[0] + tri[1] + tri[2]) < 0.0 { -n } else { n };
+            let wn = (normal_m * n).normalize_or_zero();
+            let ambient = ground.lerp(sky, wn.y * 0.5 + 0.5);
+            let lit = Vec3::ONE.lerp(ambient + sun * wn.dot(to_sun).max(0.0), l.amount) * world;
+            let rgb = (puff.color * lit).min(Vec3::ONE);
+            for c in tri {
+                opaque.push(Vert { pos: (puff.pos + puff.shape * (*c * scale)).to_array(), color: [rgb.x, rgb.y, rgb.z, age as f32] });
             }
         }
     }
+}
 
-    fn build_flames(&mut self) {
-        let Some(flames) = &self.flames else { return };
-        if !flames.lit || flames.pipes.is_empty() {
-            return;
+fn push_smoke(blend: &mut Vec<Vert>, p: &Params, smoke: &EngineSmoke, blob: &[[Vec3; 3]]) {
+    let (rgb, size) = (p.lit(p.smoke_color), p.smoke_size);
+    for s in smoke.pool.items.iter().filter(|s| s.life > 0.0) {
+        let (a, r) = (s.alpha(p), size * s.scale(p));
+        let color = [rgb[0] * a, rgb[1] * a, rgb[2] * a, a];
+        for tri in blob {
+            for c in tri {
+                blend.push(Vert { pos: (s.pos + *c * r).to_array(), color });
+            }
         }
-        if self.frames.is_empty() {
-            self.frames = (0..self.params.flame_frames).map(|i| flame_frame(&self.params, i)).collect();
-        }
-        let Some(car) = self.car_pose else { return };
-        let p = &self.params;
-        let texels = &self.frames[flames.frame % self.frames.len()];
-        let size = p.flame_texture_px;
-        let (len, width, tint) = (p.flame_length, p.flame_width, p.flame_tint);
-        let g = FLAME_GRID;
-        for pipe in &flames.pipes {
-            let yaw = pipe.w.to_radians();
-            let axis = car.0 * Vec3::new(yaw.sin(), 0.0, yaw.cos());
-            let root = car.0 * pipe.truncate() + car.1;
-            let across = [car.0 * Vec3::new(yaw.cos(), 0.0, -yaw.sin()), car.0 * Vec3::Y];
-            for side in across {
-                let at = |i: usize, j: usize| -> Vert {
-                    let (u, v) = (i as f32 / g as f32, j as f32 / g as f32);
-                    let t = texels[((j * (size - 1)) / g) * size + (i * (size - 1)) / g];
-                    let a = t[3] as f32 / 255.0 * tint[3];
-                    let rgb = [t[0] as f32 / 255.0 * tint[0] * a, t[1] as f32 / 255.0 * tint[1] * a, t[2] as f32 / 255.0 * tint[2] * a, 0.0];
-                    let pos = root + axis * ((1.0 - v) * len) + side * ((u - 0.5) * width);
-                    Vert { pos: pos.to_array(), color: rgb }
-                };
-                for j in 0..g {
-                    for i in 0..g {
-                        let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
-                        self.blend.extend([a, b, c, a, c, d]);
-                    }
+    }
+}
+
+fn push_flames(blend: &mut Vec<Vert>, p: &Params, frames: &[Vec<[u8; 4]>], flames: &Flames, car: (Mat3, Vec3)) {
+    if !flames.lit || flames.pipes.is_empty() || frames.is_empty() {
+        return;
+    }
+    let texels = &frames[flames.frame % frames.len()];
+    let size = p.flame_texture_px;
+    let (len, width, tint) = (p.flame_length, p.flame_width, p.flame_tint);
+    let g = FLAME_GRID;
+    for pipe in &flames.pipes {
+        let yaw = pipe.w.to_radians();
+        let axis = car.0 * Vec3::new(yaw.sin(), 0.0, yaw.cos());
+        let root = car.0 * pipe.truncate() + car.1;
+        let across = [car.0 * Vec3::new(yaw.cos(), 0.0, -yaw.sin()), car.0 * Vec3::Y];
+        for side in across {
+            let at = |i: usize, j: usize| -> Vert {
+                let (u, v) = (i as f32 / g as f32, j as f32 / g as f32);
+                let t = texels[((j * (size - 1)) / g) * size + (i * (size - 1)) / g];
+                let a = t[3] as f32 / 255.0 * tint[3];
+                let rgb = [t[0] as f32 / 255.0 * tint[0] * a, t[1] as f32 / 255.0 * tint[1] * a, t[2] as f32 / 255.0 * tint[2] * a, 0.0];
+                let pos = root + axis * ((1.0 - v) * len) + side * ((u - 0.5) * width);
+                Vert { pos: pos.to_array(), color: rgb }
+            };
+            for j in 0..g {
+                for i in 0..g {
+                    let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+                    blend.extend([a, b, c, a, c, d]);
                 }
             }
         }
@@ -463,9 +549,14 @@ impl EffectsPass {
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
         let drops = self.fx.weather_drawn as u64;
         crate::stats::add(rows, "weather particles", (0, 0), drops, drops * 2, 0);
+        let (ghost_o, ghost_b) = (self.fx.ghost_opaque as u64 / 3, self.fx.ghost_blend as u64 / 3);
         for (name, verts) in ["fx solid", "fx blended"].into_iter().zip(self.counts) {
-            let tris = verts as u64 / 3 - if name == "fx blended" { drops * 2 } else { 0 };
+            let own = if name == "fx blended" { drops * 2 + ghost_b } else { ghost_o };
+            let tris = (verts as u64 / 3).saturating_sub(own);
             crate::stats::add(rows, name, (0, 0), (verts > 0) as u64, tris, (verts > 0) as u32);
+        }
+        if ghost_o + ghost_b > 0 {
+            crate::stats::add(rows, "ghost effects", (0, 0), self.fx.ghosts.len() as u64, ghost_o + ghost_b, 0);
         }
     }
 
@@ -508,6 +599,31 @@ mod tests {
             fx.update(1.0 / 60.0, &[wheel(0.0, 20.0)], true);
         }
         assert_eq!(fx.dust.live(), 0);
+    }
+
+    #[test]
+    fn ghost_cars_keep_their_own_dust_smoke_and_flames() {
+        let mut fx = Effects::new();
+        let wheel = WheelIn { contact: true, pos: Vec3::new(0.0, 0.35, 0.0), vel: Vec3::new(0.0, 0.0, 20.0), forward: Vec3::new(0.0, 0.0, -1.0), omega: -20.0 / 0.35, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 0.0, driven: true, front: true, road_weight: 1.0, tarmac_weight: 0.0 };
+        let car = |limiter, misfires| CarIn { basis: Mat3::IDENTITY, origin: Vec3::ZERO, vel: Vec3::new(0.0, 0.0, -20.0), misfires, limiter_cuts: limiter, nitrous: false };
+        let pipes = vec![Vec4::new(0.35, 0.28, 2.5, 0.0)];
+        let mut a = OtherCar { id: "a".into(), wheels: vec![wheel], car: car(0, 0), pipes: pipes.clone(), smoke_local: Vec3::new(0.0, 0.4, -1.2) };
+        let b = OtherCar { id: "b".into(), wheels: vec![wheel], car: car(0, 0), pipes: pipes.clone(), smoke_local: Vec3::new(0.0, 0.4, -1.2) };
+        for _ in 0..40 {
+            fx.tick_others(1.0 / 60.0, &[a.clone(), b.clone()], false);
+        }
+        assert_eq!(fx.dust.live(), 0, "the player car is untouched");
+        assert_eq!(fx.ghosts.len(), 2);
+        assert!(fx.ghosts.iter().all(|g| g.dust.live() > 0), "each ghost raises its own dust");
+        a.car.misfires = 1;
+        a.car.limiter_cuts = 1;
+        fx.tick_others(1.0 / 60.0, &[a.clone()], false);
+        assert_eq!(fx.ghosts.len(), 1, "a car that leaves drops its effect state");
+        let g = &fx.ghosts[0];
+        assert!(g.smoke.live() > 0, "a misfire puffs engine smoke");
+        assert!(g.flames.lit, "a limiter cut lights the exhaust flame");
+        fx.build(Vec3::new(0.0, 2.0, 4.0), &Light::default());
+        assert!(fx.ghost_opaque > 0 && fx.ghost_blend > 0, "ghost particles join the shared vertex lists");
     }
 
     #[test]

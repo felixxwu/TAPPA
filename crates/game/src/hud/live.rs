@@ -12,8 +12,27 @@ use ui::theme;
 use ui::{DrawList, FontMetrics};
 
 const HUD_GAP: f32 = 18.0;
+pub const TOP_LABEL_GAP: f32 = 9.0;
+pub const TOP_LABEL_MARGIN: f32 = 18.0;
 
 const COUNTDOWN_SCALE: u32 = 8;
+
+pub fn mirror_shown_state(menu_up: bool, paused: bool, replay: bool, spectate: bool, flyover: bool, wrecked: bool) -> bool {
+    !menu_up && !paused && !replay && !spectate && !flyover && !wrecked
+}
+
+pub fn mirror_shown(game: &Game) -> bool {
+    mirror_shown_state(game.menu_up, game.paused, game.systems.playback.is_some(), game.systems.spectate.is_some(), game.flyover_wanted(), game.systems.wrecked)
+}
+
+pub fn mirror_rect(screen: [f32; 2], c: &config::Config, presented_stretch: f32) -> [f32; 4] {
+    let aspect = c.f64("mirror_aspect") as f32 * presented_stretch;
+    ui::stretch::mirror_inset(screen, c.f64("mirror_width_frac") as f32, aspect, c.f64("mirror_top_frac") as f32)
+}
+
+pub fn top_label_start(mirror_bottom: Option<f32>) -> f32 {
+    mirror_bottom.map_or(TOP_LABEL_MARGIN, |b| (b + TOP_LABEL_GAP).max(TOP_LABEL_MARGIN))
+}
 
 pub struct LiveHud {
     data: Arc<MapData>,
@@ -26,6 +45,7 @@ pub struct LiveHud {
     job: Option<Box<dyn FnOnce() + Send>>,
     pub nav: Nav,
     pub lift: f32,
+    pub mirror_bottom: Option<f32>,
     level: Option<Arc<(Vec<u8>, u32)>>,
     painting_level: Option<Receiver<(Vec<u8>, u32)>>,
     level_job: Option<Box<dyn FnOnce() + Send>>,
@@ -58,7 +78,7 @@ impl LiveHud {
     }
 
     fn with_data(data: MapData) -> LiveHud {
-        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, nav: Nav::default(), lift: 0.0, level: None, painting_level: None, level_job: None }
+        LiveHud { data: Arc::new(data), mini: Minimap::default(), cfg: MinimapCfg::default(), picture: Picture::default(), painting_mini: None, mini_due: false, image: None, job: None, nav: Nav::default(), lift: 0.0, mirror_bottom: None, level: None, painting_level: None, level_job: None }
     }
 
     pub fn update(&mut self, game: &Game, dt: f32) {
@@ -152,20 +172,26 @@ impl LiveHud {
     }
 
     pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
-        let mut y = 18.0;
+        let mut y = top_label_start(self.mirror_bottom);
         let c = &game.config;
         let warning = chrome::off_road_text(game.systems.off_road_s, c.f64("off_road_warning_after_s"), c.f64("off_road_reset_timeout_s"));
         if let Some(text) = warning {
-            y = chrome::paint_top_label(screen, y, &text, font, out) + 9.0;
+            y = chrome::paint_top_label(screen, y, &text, font, out) + TOP_LABEL_GAP;
         }
         if let Some((label, wait)) = game.spectate_hud() {
-            y = chrome::paint_top_label(screen, y, &label, font, out) + 9.0;
+            y = chrome::paint_top_label(screen, y, &label, font, out) + TOP_LABEL_GAP;
+            if let Some((delta, ahead)) = game.spectate_delta() {
+                y = chrome::paint_top_label_in(screen, y, &delta, if ahead { theme::GREEN } else { theme::RED }, font, out) + TOP_LABEL_GAP;
+            }
             if let Some(wait) = wait {
-                y = chrome::paint_top_label(screen, y, &wait, font, out) + 9.0;
+                y = chrome::paint_top_label(screen, y, &wait, font, out) + TOP_LABEL_GAP;
             }
         }
+        if let Some(text) = game.lobby_wreck_hud() {
+            y = chrome::paint_top_label_in(screen, y, &text, theme::RED, font, out) + TOP_LABEL_GAP;
+        }
         if let Some(text) = game.lobby_wait_hud() {
-            y = chrome::paint_top_label(screen, y, &text, font, out) + 9.0;
+            y = chrome::paint_top_label(screen, y, &text, font, out) + TOP_LABEL_GAP;
         }
         let run = game.run_hud();
         if let Some((delta, ahead, _, penalty)) = &run {
@@ -215,5 +241,26 @@ mod tests {
         drop(hud.take_job());
         drive(&mut hud, 201.0);
         assert!(hud.take_job().is_some(), "a thrown-away job is painted again");
+    }
+
+    #[test]
+    fn top_labels_clear_the_mirror_and_the_inset_is_centred_at_the_top() {
+        let c = config::Config::defaults();
+        let screen = [1280.0, 720.0];
+        let r = mirror_rect(screen, &c, c.f64("horizontal_stretch") as f32);
+        assert!(((r[0] + r[2] * 0.5) - screen[0] * 0.5).abs() <= 1.0, "not centred: {r:?}");
+        assert_eq!(r[1], (screen[1] * c.f64("mirror_top_frac") as f32).round());
+        let aspect = r[2] / r[3] / c.f64("horizontal_stretch") as f32;
+        assert!((aspect - c.f64("mirror_aspect") as f32).abs() <= 0.2, "aspect {aspect}");
+        assert_eq!(top_label_start(None), TOP_LABEL_MARGIN);
+        let bottom = r[1] + r[3];
+        assert!(top_label_start(Some(bottom)) >= bottom, "labels overlap the mirror");
+        assert!(!mirror_shown_state(true, false, false, false, false, false));
+        assert!(!mirror_shown_state(false, true, false, false, false, false));
+        assert!(!mirror_shown_state(false, false, true, false, false, false));
+        assert!(!mirror_shown_state(false, false, false, true, false, false));
+        assert!(!mirror_shown_state(false, false, false, false, true, false));
+        assert!(!mirror_shown_state(false, false, false, false, false, true));
+        assert!(mirror_shown_state(false, false, false, false, false, false));
     }
 }

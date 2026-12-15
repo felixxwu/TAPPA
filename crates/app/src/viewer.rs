@@ -6,7 +6,7 @@ use assets::buildings::{self, Building};
 use assets::camera::{self, CameraPath};
 use assets::scene::Scene;
 use assets::texture::Texture;
-use glam::{Mat4, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3, Vec4};
 use render::batches::SHEET_LEVELS;
 use render::car::{CarSource, Shadow, WheelSpec};
 use render::params::{self, Look};
@@ -622,6 +622,64 @@ fn weather_particles(game: &Game, id: &str) -> Option<render::effects::Weather> 
     render::effects::Weather::spawn(kind, num("particle_count") as usize, num("wind_dir") as f32, num("particle_speed") as f32)
 }
 
+#[derive(Clone)]
+struct CarVisual {
+    head: Vec<[f32; 3]>,
+    tail: Vec<[f32; 3]>,
+    pipes: Vec<[f32; 4]>,
+    smoke_local: [f32; 3],
+    ratios: Vec<f64>,
+    final_drive: f64,
+    wheel_radius: f64,
+    redline_rpm: f64,
+}
+
+fn car_visual(game: &Game, model: &str) -> CarVisual {
+    let base = model.split('+').next().unwrap_or(model);
+    let row = config::Catalogue::by_id(&game.catalogue.cars, base);
+    let f = |key: &str| row.and_then(|r| r.get(key)).and_then(config::Value::as_f64);
+    let wheelbase = f("wheelbase").unwrap_or(2.5);
+    let engine_pos = f("engine_pos").or_else(|| f("weight_front")).unwrap_or(0.5);
+    let (head, tail) = game::car_visual::lamp_locals(&game.config, base);
+    let pipes = game::car_visual::exhaust_locals(&game.config, base, wheelbase);
+    let smoke_local = game::car_visual::smoke_local(&game.config, wheelbase, engine_pos);
+    let engine = game.engine_config_for_model(base);
+    let engine_f = |key: &str| engine.as_ref().map_or(0.0, |c| c.f64(key));
+    let ratios = engine.as_ref().and_then(|c| c.get("gear_ratios")).and_then(config::Value::as_list).map(|l| l.iter().filter_map(config::Value::as_f64).collect()).unwrap_or_default();
+    CarVisual { head, tail, pipes, smoke_local, ratios, final_drive: engine_f("final_drive"), wheel_radius: engine_f("wheel_radius"), redline_rpm: engine_f("redline_rpm") }
+}
+
+fn ghost_lamps(game: &Game, vis: &CarVisual, brake: f32) -> render::Lamps {
+    let levels = game::car_visual::lamp_levels(game.headlight_amount(), brake, game.config.f64("lamp_tail_running") as f32);
+    render::Lamps { head: vis.head.clone(), tail: vis.tail.clone(), head_level: levels.head, tail_level: levels.tail, look: render::LampLook::from_config(&game.config) }
+}
+
+fn ghost_wheel_inputs(game: &Game, basis: Mat3, origin: Vec3, mounts: &[render::car::WheelMount], speed: f32) -> Vec<render::emitters::WheelIn> {
+    let fwd = (-basis.z_axis).normalize_or_zero();
+    let vel = fwd * speed;
+    mounts
+        .iter()
+        .map(|m| {
+            let pos = origin + basis * Vec3::from(m.hub);
+            let surf = game.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(pos.x as f64, pos.z as f64));
+            render::emitters::WheelIn {
+                contact: true,
+                pos,
+                vel,
+                forward: fwd,
+                omega: (speed / m.radius.max(0.05)) as f64,
+                grip_usage: 0.0,
+                long_grip_usage: 0.0,
+                force_n: 0.0,
+                driven: false,
+                front: m.front,
+                road_weight: surf.road,
+                tarmac_weight: surf.tarmac,
+            }
+        })
+        .collect()
+}
+
 fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::emitters::CarIn) {
     let car = &game.car;
     let (v, dt) = (&car.vehicle, &car.drivetrain);
@@ -915,6 +973,20 @@ fn camera_at(f: &[f32], aspect: f32, batches: u32) -> (Camera, [f32; 3]) {
     (cam, eye.to_array())
 }
 
+fn rear_camera(pose: &[f32; 12], half_length: f32, cfg: &render::mirror::Config, clip: [f32; 2], batches: u32) -> Camera {
+    let (up, rear) = (Vec3::new(pose[3], pose[4], pose[5]), Vec3::new(pose[6], pose[7], pose[8]));
+    let origin = Vec3::new(pose[9], pose[10], pose[11]);
+    let (up, rear) = (up.normalize_or_zero(), rear.normalize_or_zero());
+    let eye = origin + up * cfg.eye_height_m + rear * (half_length + cfg.eye_back_m);
+    let pitch = cfg.pitch_down_deg.to_radians();
+    let dir = (rear * pitch.cos() - up * pitch.sin()).normalize();
+    let view = Mat4::look_at_rh(eye, eye + dir, up);
+    let vp = Mat4::perspective_rh(cfg.fov_deg.to_radians(), cfg.aspect, clip[1], clip[0]) * view;
+    let (r0, r1, r2, r3) = (vp.row(0), vp.row(1), vp.row(2), vp.row(3));
+    let planes = [r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2].map(|p| (p / p.truncate().length()).to_array());
+    Camera { planes, pos_radius: [eye.x, eye.y, eye.z, CULL_SLACK_M], view_proj: vp.to_cols_array_2d(), info: [0, batches, 0, 0] }
+}
+
 fn car_footprint(car: &CarSource) -> [f32; 2] {
     let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
     for v in car.parts.iter().flat_map(|p| p.vertices.iter()) {
@@ -944,6 +1016,12 @@ pub struct World {
     ghost_body: game::world_systems::run::ghost::GhostBody,
     ghost_clock: f64,
     ghost_mounts: Vec<render::car::WheelMount>,
+    pace_visual: Option<(String, CarVisual)>,
+    player_visuals: HashMap<String, (String, CarVisual)>,
+    player_mounts: HashMap<String, Vec<render::car::WheelMount>>,
+    pace_limiter: i64,
+    pace_fx: Option<render::effects::OtherCar>,
+    player_fx: Vec<render::effects::OtherCar>,
     player_spin: std::collections::HashMap<String, (f64, f32)>,
     felled_rev: u32,
     snow: bool,
@@ -987,7 +1065,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), player_spin: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
+        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
     }
 
     pub fn set_car_source(&mut self, car: CarSource) -> Result<(), String> {
@@ -1379,6 +1457,10 @@ impl World {
         self.pose_cockpit(game, view12, cockpit);
         params::set_time(&mut self.params, self.frozen.as_ref().map_or(seconds, |f| f.seconds));
         self.renderer.set_params(&self.params);
+        let mirror_cfg = render::mirror::Config::from_config(&game.config);
+        let mirror = (game::hud::live::mirror_shown(game) && self.eye.is_none() && self.cam.is_none())
+            .then(|| rear_camera(&pose, game.half_length, &mirror_cfg, self.clip, self.renderer.batch_count()));
+        self.renderer.set_mirror(mirror, mirror_cfg);
         self.renderer.frame(&cam, &changes, enc);
     }
 
@@ -1408,11 +1490,11 @@ impl World {
     pub fn aim_at_crowd(&mut self, game: &mut Game, spec: &str) -> Result<(), String> {
         let v: Vec<f32> = spec.split(',').filter_map(|p| p.trim().parse().ok()).collect();
         if v.len() < 4 {
-            return Err("--eye wants ex,ez,tx,tz[,h,fov]".into());
+            return Err("--eye wants ex,ez,tx,tz[,h,fov[,ty]]".into());
         }
         let ground = |game: &Game, x: f32, z: f32| game.streamer.as_ref().map_or(0.0, |s| s.terrain.bake.height(x as f64, z as f64) as f32);
         let eye = Vec3::new(v[0], ground(game, v[0], v[1]) + v.get(4).copied().unwrap_or(2.0), v[1]);
-        let target = Vec3::new(v[2], eye.y - 1.0, v[3]);
+        let target = Vec3::new(v[2], v.get(6).copied().unwrap_or(eye.y - 1.0), v[3]);
         let z = (eye - target).normalize();
         let x = Vec3::Y.cross(z).normalize();
         let mut f = [0.0; 15];
@@ -1422,6 +1504,9 @@ impl World {
         f[13] = self.clip[0];
         f[14] = self.clip[1];
         self.eye = Some(f);
+        if v.len() > 6 {
+            return Ok(());
+        }
         let parked = eye + (eye - target).with_y(0.0).normalize_or_zero() * 30.0;
         let at = gdcompat::Vec3::new(parked.x, ground(game, parked.x, parked.z) + 1.0, parked.z);
         game.replay = None;
@@ -1491,14 +1576,22 @@ impl World {
     fn run_game_effects(&mut self, game: &Game) {
         let tick = game.tick_no;
         let fresh = std::mem::replace(&mut self.fx_swaps, game.car_swaps) != game.car_swaps;
+        let active: Vec<String> = self.pace_fx.iter().chain(self.player_fx.iter()).map(|c| c.id.clone()).collect();
+        if let Some(fx) = self.renderer.effects_mut() {
+            fx.fx.retain_others(&active);
+        }
         match self.game_fx.replace((tick, [0.0; 12])).filter(|_| !fresh) {
             Some((t0, _)) if tick > t0 && tick - t0 <= 8 => {
                 let (wheels, car) = game_effect_inputs(game);
+                let mut others: Vec<render::effects::OtherCar> = self.pace_fx.iter().cloned().collect();
+                others.extend(self.player_fx.iter().cloned());
                 if let Some(fx) = self.renderer.effects_mut() {
                     fx.fx.pipes = game.exhaust.iter().map(|p| glam::Vec4::from(*p)).collect();
                     fx.fx.smoke_local = Vec3::from(game.smoke_local);
                     let wet = game.weather_is_wet();
-                    fx.fx.tick((tick - t0) as f64 / 60.0, &wheels, &car, wet);
+                    let dt = (tick - t0) as f64 / 60.0;
+                    fx.fx.tick(dt, &wheels, &car, wet);
+                    fx.fx.tick_others(dt, &others, wet);
                 }
             }
             Some((t0, _)) if tick == t0 => {}
@@ -1522,58 +1615,144 @@ impl World {
         c.wheels[0] = render::cockpit::wheel_pose(game.car.steering as f32, game.config.f64("cockpit_steer_ratio") as f32);
     }
 
+    fn pace_visual_for(&mut self, game: &Game, model: &str) -> CarVisual {
+        match &self.pace_visual {
+            Some((m, v)) if m == model => v.clone(),
+            _ => {
+                let v = car_visual(game, model);
+                self.pace_visual = Some((model.to_string(), v.clone()));
+                v
+            }
+        }
+    }
+
+    fn player_visual_for(&mut self, game: &Game, id: &str, model: &str) -> CarVisual {
+        match self.player_visuals.get(id) {
+            Some((m, v)) if m == model => v.clone(),
+            _ => {
+                let v = car_visual(game, model);
+                self.player_visuals.insert(id.to_string(), (model.to_string(), v.clone()));
+                v
+            }
+        }
+    }
+
     fn pose_ghost(&mut self, game: &Game) {
-        use game::world_systems::run::game::{ghost_motion, ghost_tune};
+        use game::world_systems::run::game::{ghost_car, ghost_motion, ghost_tune};
         let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
         let now = ghost_motion(game);
-        let Some(ghost) = self.renderer.ghost_mut() else { return };
-        ghost.visible = now.is_some();
-        let Some((clock, motion)) = now else { return };
+        let Some((clock, motion)) = now else {
+            if let Some(ghost) = self.renderer.ghost_mut() {
+                ghost.visible = false;
+            }
+            self.pace_fx = None;
+            return;
+        };
         let mut dt = clock - self.ghost_clock;
         if !(0.0..0.5).contains(&dt) {
             (self.ghost_body, dt) = (Default::default(), 0.0);
         }
         self.ghost_clock = clock;
-        let (min_y, radius) = (ghost.min_y, self.ghost_mounts.first().map_or(0.3, |m| m.radius));
+        let (min_y, radius) = (self.renderer.ghost_mut().map_or(0.0, |g| g.min_y), self.ghost_mounts.first().map_or(0.3, |m| m.radius));
         let hubs: Vec<[f32; 3]> = self.ghost_mounts.iter().map(|m| m.hub).collect();
         let drawn = self.ghost_body.step(dt as f32, motion, &hubs, radius, |x, z| game.ground_height(x as f64, z as f64) as f32, ghost_tune(game));
-        ghost.pose = drawn.pose;
-        ghost.pose[10] -= min_y;
-        ghost.light = light;
-        for ((w, m), lift) in ghost.wheels.iter_mut().zip(&self.ghost_mounts).zip(drawn.lift) {
-            w.hub = [m.hub[0], m.hub[1] + lift, m.hub[2]];
-            w.steer = if m.front { drawn.steer } else { 0.0 };
-            w.spin = drawn.spin;
+        let model = ghost_car(game).unwrap_or("");
+        let vis = self.pace_visual_for(game, model);
+        let brake = (-motion.accel * 0.2).clamp(0.0, 1.0);
+        let lamps = ghost_lamps(game, &vis, brake);
+        let mut pose = drawn.pose;
+        pose[10] -= min_y;
+        if let Some(ghost) = self.renderer.ghost_mut() {
+            ghost.visible = true;
+            ghost.pose = pose;
+            ghost.light = light;
+            ghost.lamps = lamps;
+            for ((w, m), lift) in ghost.wheels.iter_mut().zip(&self.ghost_mounts).zip(drawn.lift) {
+                w.hub = [m.hub[0], m.hub[1] + lift, m.hub[2]];
+                w.steer = if m.front { drawn.steer } else { 0.0 };
+                w.spin = drawn.spin;
+            }
         }
+        let basis = Mat3::from_cols(Vec3::new(pose[0], pose[1], pose[2]), Vec3::new(pose[3], pose[4], pose[5]), Vec3::new(pose[6], pose[7], pose[8]));
+        let origin = Vec3::new(pose[9], pose[10], pose[11]);
+        let mut limiter = self.pace_limiter;
+        if !vis.ratios.is_empty() && vis.redline_rpm > 0.0 {
+            let (gear, rpm) = render::emitters::gear_rpm(motion.speed as f64, &vis.ratios, vis.final_drive, vis.wheel_radius.max(1e-4), vis.redline_rpm);
+            if gear + 1 == vis.ratios.len() && rpm >= vis.redline_rpm * 0.995 {
+                limiter += 1;
+            }
+        }
+        self.pace_limiter = limiter;
+        let wheels = ghost_wheel_inputs(game, basis, origin, &self.ghost_mounts, motion.speed);
+        let car = render::emitters::CarIn { basis, origin, vel: -basis.z_axis * motion.speed, misfires: 0, limiter_cuts: limiter, nitrous: false };
+        self.pace_fx = Some(render::effects::OtherCar {
+            id: "pace".into(),
+            wheels,
+            car,
+            pipes: vis.pipes.iter().map(|p| Vec4::from(*p)).collect(),
+            smoke_local: Vec3::from(vis.smoke_local),
+        });
     }
 
     pub fn pose_players(&mut self, game: &Game) {
         let now = platform::now_ms() / 1000.0;
         let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
-        for id in self.renderer.player_ids() {
+        let ids = self.renderer.player_ids();
+        self.player_fx.clear();
+        self.player_visuals.retain(|id, _| ids.iter().any(|i| i == id));
+        for id in ids {
             let pose = game.systems.remote.get(&id).and_then(|t| t.at(now));
-            let Some(car) = self.renderer.player_ghost_mut(&id) else { continue };
-            car.visible = pose.is_some();
             let Some(p) = pose else {
+                if let Some(car) = self.renderer.player_ghost_mut(&id) {
+                    car.visible = false;
+                }
                 self.player_spin.remove(&id);
                 continue;
             };
-            let r = glam::Mat3::from_quat(glam::Quat::from_xyzw(p.rot[0], p.rot[1], p.rot[2], p.rot[3]).normalize());
+            let model = p.car.split('+').next().unwrap_or(&p.car).to_string();
+            let vis = self.player_visual_for(game, &id, &model);
+            let lamps = ghost_lamps(game, &vis, p.brake);
+            let mounts = self.player_mounts.get(&id).cloned().unwrap_or_default();
+            let r = Mat3::from_quat(Quat::from_xyzw(p.rot[0], p.rot[1], p.rot[2], p.rot[3]).normalize());
             let (x, y, z) = (r.x_axis, r.y_axis, r.z_axis);
-            car.pose = [x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, p.pos[0], p.pos[1], p.pos[2]];
-            car.light = light;
-            let spin = self.player_spin.entry(id).or_insert((now, 0.0));
-            let radius = car.wheels.first().map_or(0.3, |w| w.hub[1] - car.min_y).max(0.1);
-            let dt = (now - spin.0).clamp(0.0, 0.5) as f32;
-            *spin = (now, (spin.1 - p.speed * dt / radius) % std::f32::consts::TAU);
-            for w in &mut car.wheels {
-                w.steer = if w.hub[2] < 0.0 { p.steer } else { 0.0 };
-                w.spin = spin.1;
+            if let Some(car) = self.renderer.player_ghost_mut(&id) {
+                car.visible = true;
+                car.pose = [x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, p.pos[0], p.pos[1], p.pos[2]];
+                car.light = light;
+                car.lamps = lamps;
+                let spin = self.player_spin.entry(id.clone()).or_insert((now, 0.0));
+                let radius = car.wheels.first().map_or(0.3, |w| w.hub[1] - car.min_y).max(0.1);
+                let dt = (now - spin.0).clamp(0.0, 0.5) as f32;
+                *spin = (now, (spin.1 - p.speed * dt / radius) % std::f32::consts::TAU);
+                for w in &mut car.wheels {
+                    w.steer = if w.hub[2] < 0.0 { p.steer } else { 0.0 };
+                    w.spin = spin.1;
+                }
             }
+            let basis = Mat3::from_cols(x, y, z);
+            let origin = Vec3::from(p.pos);
+            let wheels = ghost_wheel_inputs(game, basis, origin, &mounts, p.speed);
+            let car = render::emitters::CarIn { basis, origin, vel: -basis.z_axis * p.speed, misfires: p.misfires, limiter_cuts: p.limiter_cuts, nitrous: p.nitrous };
+            self.player_fx.push(render::effects::OtherCar {
+                id: id.clone(),
+                wheels,
+                car,
+                pipes: vis.pipes.iter().map(|v| Vec4::from(*v)).collect(),
+                smoke_local: Vec3::from(vis.smoke_local),
+            });
         }
     }
 
     pub fn set_player_ghost_source(&mut self, id: &str, car: Option<&CarSource>) -> Result<(), String> {
+        match car {
+            Some(c) => {
+                self.player_mounts.insert(id.to_string(), c.wheels.clone());
+            }
+            None => {
+                self.player_mounts.remove(id);
+                self.player_visuals.remove(id);
+            }
+        }
         self.renderer.set_player_ghost(id, car, GHOST_ALPHA)
     }
 
@@ -1584,6 +1763,7 @@ impl World {
     pub fn set_ghost_source(&mut self, car: Option<&CarSource>) -> Result<(), String> {
         self.ghost_mounts = car.map(|c| c.wheels.clone()).unwrap_or_default();
         self.ghost_body = Default::default();
+        self.pace_fx = None;
         self.renderer.set_ghost(car, GHOST_ALPHA)
     }
 

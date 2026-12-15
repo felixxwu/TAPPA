@@ -45,6 +45,8 @@ pub enum Screen {
     Finish,
     Replay,
     Cleared,
+    Leaderboard,
+    Damage,
     Draft,
     Failed,
     Over,
@@ -139,7 +141,8 @@ pub fn coin_points(g: &Game) -> Vec<[f32; 3]> {
 }
 
 pub fn ghost_car(g: &Game) -> Option<&str> {
-    g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving)).map(|r| r.opponent.as_str())
+    let r = g.systems.run.as_ref()?;
+    ghost_motion(g).is_some().then_some(r.opponent.as_str())
 }
 
 pub(crate) fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
@@ -223,9 +226,16 @@ fn pull_table(c: &config::Config, cfg: &config::Config) -> Vec<super::target::Pu
 const GHOST_SAMPLE_S: f64 = 0.25;
 
 pub fn ghost_motion(g: &Game) -> Option<(f64, super::ghost::Motion)> {
+    if let Some(pose) = g.systems.spectate.as_ref().and_then(|_| g.spectate_pose()) {
+        let r = g.systems.run.as_ref().filter(|r| pose.stage == r.k)?;
+        return ghost_motion_at(g, r, pose.t);
+    }
     let r = g.systems.run.as_ref().filter(|r| matches!(r.phase, Phase::Countdown | Phase::Driving))?;
+    ghost_motion_at(g, r, r.elapsed_s)
+}
+
+fn ghost_motion_at(g: &Game, r: &Run, t: f64) -> Option<(f64, super::ghost::Motion)> {
     let at = |s: f64| super::target::at_time(&r.ghost_line, &r.pace, s);
-    let t = r.elapsed_s;
     let (here, dir) = at(t)?;
     let (a, da) = at(t - GHOST_SAMPLE_S)?;
     let (b, db) = at(t + GHOST_SAMPLE_S)?;
@@ -325,7 +335,7 @@ impl Game {
     }
 
     pub fn opponent_open(&self, id: &str) -> bool {
-        self.car_level(id) <= self.lobby_min_level().unwrap_or(self.run_level().level) && self.opponents().iter().any(|o| o == id)
+        self.car_level(id) <= self.run_level().level && self.opponents().iter().any(|o| o == id)
     }
 
     pub fn owns(&self, id: &str) -> bool {
@@ -428,7 +438,9 @@ impl Game {
         self.profile.owned = self.run_record(id);
         fitting::apply(self);
         self.respawn_mend();
-        self.systems.run = Some(Run::new(id, opponent, self.price_scale(opponent), self.run_seed(), params));
+        let mut run = Run::new(id, opponent, self.price_scale(opponent), self.run_seed(), params);
+        run.taken = fitting::starting_taken(&self.catalogue, &self.profile.owned);
+        self.systems.run = Some(run);
         if !self.run_build_stage() {
             self.systems.run = None;
             self.run_restore_car();
@@ -593,6 +605,14 @@ impl Game {
     pub(crate) fn run_settle(&mut self, run: &mut Run) {
         match run.phase {
             Phase::Cleared => {
+                let mut history = self.systems.tape.hp_timeline();
+                let end = self.hp_fraction();
+                if history.is_empty() {
+                    history.push(end);
+                } else if (history.last().copied().unwrap_or(end) - end).abs() > 1e-4 {
+                    history.push(end);
+                }
+                run.hp_history = history;
                 let margin = run.target_s - run.total_s();
                 self.stat(|s| s.best("best_margin_s", margin));
                 self.profile.money += run.pay.stage + run.pay.fast + run.pay.coins;
@@ -634,7 +654,7 @@ impl Game {
                 self.roam_page(&mut page)?;
             }
             Screen::Multiplayer | Screen::JoinCode => return self.mp_page(self.systems.run_screen),
-            Screen::Invite | Screen::WaitStart | Screen::Waiting => return self.lobby_page(self.systems.run_screen),
+            Screen::Invite | Screen::WaitStart | Screen::Waiting | Screen::Leaderboard => return self.lobby_page(self.systems.run_screen),
             Screen::Main => {
                 page.title = "TAPPA".into();
                 page.entries = vec![
@@ -764,6 +784,12 @@ impl Game {
                 page.replay = true;
                 page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
             }
+            Screen::Damage => {
+                let run = self.systems.run.as_ref()?;
+                let grading = crate::pages::damage::Grading::from_config(&self.config);
+                page.damage = Some(crate::pages::damage::DamageReport::new(run.k + 1, run.hp_history.clone(), &self.car.damage, &grading));
+                page.entries = vec![Entry::new("damage:upgrade", "Upgrade car"), Entry::new("damage:repair", "Repair")];
+            }
             Screen::Cleared => {
                 let run = self.systems.run.as_ref()?;
                 page.results = Some(crate::pages::results::Results {
@@ -783,30 +809,28 @@ impl Game {
                 let run = self.systems.run.as_ref()?;
                 page.title = format!("Stage {} done: pick one", run.k + 1);
                 page.header = vec!["Levels last for this run".into()];
+                page.back_key = Some("back".into());
                 page.entries = run
                     .offer
                     .iter()
+                    .filter(|k| *k != REPAIR)
                     .map(|k| {
-                        if k == REPAIR {
-                            Entry::new(k, "Repair").icon("repair").desc("Fully repair the car")
-                        } else {
-                            let (label, _) = fitting::part_label(&self.catalogue, k);
-                            let (at, owned) = (run.level(k), &self.profile.owned);
-                            let after = fitting::with_part(owned, k, at + 1);
-                            let delta = match (self.perf_of(owned), self.perf_of(&after)) {
-                                (Some(a), Some(b)) => format!(" ({:+} PI)", b - a),
-                                _ => String::new(),
-                            };
-                            let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&format!("{}{delta}", self.part_change(k, owned, &after)));
-                            let top = fitting::max_level(&self.catalogue, k, run.params.level_max);
-                            e.extra = format!("Level {at} -> {}", if at + 1 >= top { "Max".to_string() } else { (at + 1).to_string() });
-                            e.role = Some(Role::Level);
-                            let too: Vec<String> = self.fitted_parts(&run.car).iter().filter(|p| fitting::follows(&self.catalogue, p) == Some(k.as_str())).map(|p| fitting::part_label(&self.catalogue, p).0).collect();
-                            if !too.is_empty() {
-                                e.subtitle = format!("{} too", too.join(", "));
-                            }
-                            e
+                        let (label, _) = fitting::part_label(&self.catalogue, k);
+                        let (at, owned) = (run.level(k), &self.profile.owned);
+                        let after = fitting::with_part(owned, k, at + 1);
+                        let delta = match (self.perf_of(owned), self.perf_of(&after)) {
+                            (Some(a), Some(b)) => format!(" ({:+} PI)", b - a),
+                            _ => String::new(),
+                        };
+                        let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&format!("{}{delta}", self.part_change(k, owned, &after)));
+                        let top = fitting::max_level(&self.catalogue, k, run.params.level_max);
+                        e.extra = format!("Level {at} -> {}", if at + 1 >= top { "Max".to_string() } else { (at + 1).to_string() });
+                        e.role = Some(Role::Level);
+                        let too: Vec<String> = self.fitted_parts(&run.car).iter().filter(|p| fitting::follows(&self.catalogue, p) == Some(k.as_str())).map(|p| fitting::part_label(&self.catalogue, p).0).collect();
+                        if !too.is_empty() {
+                            e.subtitle = format!("{} too", too.join(", "));
                         }
+                        e
                     })
                     .collect();
                 if self.systems.lobby.is_none() {
@@ -930,10 +954,15 @@ impl Game {
                 self.stop_stage_replay();
                 self.run_goto(Screen::Cleared);
             }
-            (Screen::Cleared, "continue") => self.run_continue(),
+            (Screen::Cleared, "continue") if self.systems.lobby.is_some() => self.run_goto(Screen::Leaderboard),
+            (Screen::Cleared, "continue") => self.run_after_stage(),
+            (Screen::Leaderboard, "continue") => self.leaderboard_continue(),
+            (Screen::Damage, "damage:upgrade") => self.run_continue(),
+            (Screen::Damage, "damage:repair") => self.run_damage_repair(),
+            (Screen::Draft, "back") if self.systems.run_confirm.is_none() => self.run_goto(Screen::Damage),
             (Screen::Draft, "run:repair") => {
                 self.systems.run_confirm = None;
-                self.run_pick(REPAIR);
+                self.run_damage_repair();
             }
             (Screen::Draft, "run:take") => {
                 if let Some(k) = self.systems.run_confirm.take() {
@@ -1011,11 +1040,13 @@ impl Game {
         page.title = format!("{} parts", self.car_name(car));
         page.header = vec![format!("Slots {} of {}", fitted.len(), self.part_slots()), money(self.profile.money)];
         page.header_roles = vec![Role::Ink, Role::Money];
-        let parts = fitting::shop_parts(&self.catalogue, car);
+        let parts = fitting::shop_items(&self.catalogue, car);
         page.entries = parts
             .iter()
             .map(|p| {
-                let e = Entry::new(&format!("part:{p}"), &fitting::part_label(&self.catalogue, p).0).desc(&format!("Drawback: {}", fitting::drawback(&self.catalogue, p)));
+                let (label, blurb) = fitting::part_label(&self.catalogue, p);
+                let desc = if fitting::is_system(&self.catalogue, p) { blurb } else { format!("Drawback: {}", fitting::drawback(&self.catalogue, p)) };
+                let e = Entry::new(&format!("part:{p}"), &label).desc(&desc);
                 if fitted.contains(p) {
                     e.value("Fitted", Role::Green)
                 } else if bought.contains(p) {
@@ -1034,7 +1065,12 @@ impl Game {
         page.back_key = Some("back".into());
         if let Some(p) = &self.systems.part_confirm {
             let (label, blurb) = fitting::part_label(&self.catalogue, p);
-            let body = format!("{} for the {}, {}. {blurb} Drawback: {}.", label, self.car_name(car), money(self.part_price(car, p)), fitting::drawback(&self.catalogue, p).to_lowercase());
+            let drawback = fitting::drawback(&self.catalogue, p);
+            let body = if drawback.is_empty() {
+                format!("{} for the {}, {}. {blurb}", label, self.car_name(car), money(self.part_price(car, p)))
+            } else {
+                format!("{} for the {}, {}. {blurb} Drawback: {}.", label, self.car_name(car), money(self.part_price(car, p)), drawback.to_lowercase())
+            };
             page.confirm = Some(ConfirmSpec { title: format!("Buy {}?", label.to_lowercase()), body, stats: Vec::new(), actions: vec![Action::new("Back", "run:cancel"), Action::new("Buy", "run:buy")], default_index: 1, back_index: 0 });
         }
     }
@@ -1046,8 +1082,35 @@ impl Game {
 
     fn run_continue(&mut self) {
         let Some(mut run) = self.systems.run.take() else { return };
-        let pool = self.run_pool(&run);
-        run.advance(&pool);
+        let lobby = self.systems.lobby.as_ref().map(|l| (l.is_host(), l.draft_cards(run.k)));
+        match lobby {
+            None => {
+                let pool = self.run_pool(&run);
+                run.advance(&pool);
+            }
+            Some((host, cards)) if run.k + 1 < run.params.stages => {
+                let cards = match cards {
+                    Some(c) if host => c,
+                    Some(c) => {
+                        let pool = self.run_pool(&run);
+                        run.shared_draft(&c, &pool)
+                    }
+                    None if host => {
+                        let pool = self.run_pool(&run);
+                        let c = run.roll_draft(&pool);
+                        self.lobby_do(|l| l.send_draft(run.k, c.clone()));
+                        c
+                    }
+                    None => {
+                        self.lobby_do(|l| l.await_draft(run.k));
+                        self.systems.run = Some(run);
+                        return;
+                    }
+                };
+                run.advance_with(&cards);
+            }
+            Some(_) => run.advance_with(&[]),
+        }
         match run.phase {
             Phase::Victory => {
                 self.profile.money += run.victory_bonus;
@@ -1062,6 +1125,47 @@ impl Game {
         }
         self.systems.run = Some(run);
         self.run_bump();
+    }
+
+    fn run_after_stage(&mut self) {
+        let last = self.systems.run.as_ref().is_some_and(|r| r.k + 1 >= r.params.stages);
+        if last {
+            self.run_continue();
+        } else {
+            self.run_goto(Screen::Damage);
+        }
+    }
+
+    fn hp_fraction(&self) -> f32 {
+        let d = &self.car.damage;
+        if d.max_hp > 0.0 {
+            (d.hp / d.max_hp).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        }
+    }
+
+    fn run_damage_repair(&mut self) {
+        let Some(mut run) = self.systems.run.take() else { return };
+        if !run.repair_advance() {
+            self.systems.run = Some(run);
+            return;
+        }
+        self.car.damage.repair();
+        self.car.damage.engine_temp = 0.0;
+        self.systems.run = Some(run);
+        self.run_next_stage();
+    }
+
+    fn leaderboard_continue(&mut self) {
+        let Some(mut run) = self.systems.run.take() else { return };
+        if run.phase == Phase::Cleared {
+            self.systems.run = Some(run);
+            self.run_after_stage();
+        } else {
+            self.run_settle(&mut run);
+            self.systems.run = Some(run);
+        }
     }
 
     fn run_pick(&mut self, key: &str) {
@@ -1146,7 +1250,7 @@ impl Game {
 
     pub fn run_hud(&self) -> Option<(String, bool, f64, Option<String>)> {
         let r = self.systems.run.as_ref()?;
-        (r.phase == Phase::Driving).then(|| (delta_text(r.delta_s()), r.delta_s() <= 0.0, r.left_m(), (r.penalty_s > 0.0).then(|| penalty_text(r.penalty_s))))
+        (r.phase == Phase::Driving && self.systems.spectate.is_none()).then(|| (delta_text(r.delta_s()), r.delta_s() <= 0.0, r.left_m(), (r.penalty_s > 0.0).then(|| penalty_text(r.penalty_s))))
     }
 
     pub fn dev_finish_stage(&mut self) {

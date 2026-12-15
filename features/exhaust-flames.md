@@ -1,11 +1,13 @@
 # Exhaust Flames
 
-**Source:** `crates/render/src/emitters.rs` (`Flames`, `flame_frame`, `Params::from_config`),
-`crates/render/src/effects.rs` (`Effects::build_flames`), `crates/game/src/car_visual.rs`
-(`exhaust_locals`), `crates/app/src/viewer.rs` (copies `Game::exhaust` into `Effects::pipes`).
+**Source:** `crates/render/src/emitters.rs` (`Flames`, `flame_frame`, `gear_rpm`, `Params::from_config`),
+`crates/render/src/effects.rs` (`Effects::build`, `push_flames`, `tick_others`),
+`crates/game/src/car_visual.rs` (`exhaust_locals`), `crates/app/src/viewer.rs`
+(copies `Game::exhaust` into `Effects::pipes`; builds each ghost's pipes and `CarIn`).
 
-**Tests:** `crates/engine_sim/src/engine.rs` (`limiter_cut_count_counts_onsets_not_ticks_and_survives_reset`).
-The flame logic itself (`Flames::tick`, `flame_frame`, `exhaust_locals`) has no test yet.
+**Tests:** `crates/engine_sim/src/engine.rs` (`limiter_cut_count_counts_onsets_not_ticks_and_survives_reset`),
+`crates/render/src/emitters.rs` (`gear_and_rpm_follow_speed_from_first_to_top`),
+`crates/render/src/effects.rs` (`ghost_cars_keep_their_own_dust_smoke_and_flames`).
 
 Flame drawn at each of the car's exhaust pipes: a visual companion to the
 [exhaust crackle](engine-audio.md) pop, plus a continuous flame while nitrous is
@@ -21,7 +23,7 @@ A flame has a **direction**: it shoots out of the pipe, rearward along the car's
 camera-facing billboard would keep the flame pointing screen-up however the car was
 turned, so a car crossing the view would appear to flame sideways.
 
-So `build_flames` gives each pipe **two perpendicular quads** sharing the flame axis (one
+So `push_flames` gives each pipe **two perpendicular quads** sharing the flame axis (one
 flat, one upright), which reads from every angle. The root sits at the pipe and the quad
 runs `exhaust_flame_length_m` along the axis, `exhaust_flame_width_m` wide. The axis is the
 car's +Z turned by the pipe's optional yaw (4th value of the offset, degrees). Each quad is
@@ -97,6 +99,17 @@ is the main dial for how lively the flicker reads.
 While lit, the frame changes every `exhaust_flame_frame_seconds` to a **different** random
 index rather than cycling in order: a short in-order loop is recognisable as a loop,
 which a long nitrous flame would expose.
+
+## Ghost cars
+
+Every ghost (pace ghost, remote players and local split-screen seats) has its own `Flames`
+in `Effects::ghosts`, with pipes from `car_visual::exhaust_locals` for its model. Remote
+poses carry `limiter_cuts` and `nitrous` (serde-defaulted); the pace ghost has no engine
+sim, so the viewer derives its gear and rpm from target speed (`gear_rpm` with the
+opponent car's ratios, final drive, wheel radius and redline) and advances a limiter
+counter while the derived rpm sits on the redline in top gear. Ghost flames go into the
+same blended vertex list as the player's (no extra draw call), accounted in the "ghost
+effects" P row.
 
 ## Related
 

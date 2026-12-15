@@ -73,6 +73,10 @@ pub struct Renderer {
     stats: Option<Readback>,
     stats_camera: Option<Camera>,
     sheet_height: i64,
+    mirror_cam: Option<Camera>,
+    mirror_cfg: crate::mirror::Config,
+    mirror_pass: crate::mirror::Pass,
+    mirror_drawn: bool,
 }
 
 fn layout_entry(binding: u32, visibility: wgpu::ShaderStages, ty: wgpu::BufferBindingType, dynamic: bool) -> wgpu::BindGroupLayoutEntry {
@@ -307,6 +311,10 @@ impl Renderer {
             stats: None,
             stats_camera: None,
             sheet_height: assets.material.layers.first().map_or(512, |s| s[0].height as i64),
+            mirror_cam: None,
+            mirror_cfg: crate::mirror::Config::from_config(&config::Config::defaults()),
+            mirror_pass: crate::mirror::Pass::new(device),
+            mirror_drawn: false,
         };
         renderer.warm();
         Ok(renderer)
@@ -641,10 +649,12 @@ impl Renderer {
         args
     }
 
-    pub fn frame(&mut self, camera: &Camera, changes: &[InstanceChange], enc: &mut wgpu::CommandEncoder) {
-        self.stream.push(changes);
-        let taken = self.stream.take();
-        self.apply_all(taken);
+    pub fn set_mirror(&mut self, camera: Option<Camera>, cfg: crate::mirror::Config) {
+        self.mirror_cam = camera;
+        self.mirror_cfg = cfg;
+    }
+
+    fn upload_scene(&mut self, camera: &Camera, enc: &mut wgpu::CommandEncoder) {
         let mut cam = *camera;
         cam.info[0] = self.buffers.capacity;
         cam.info[1] = self.batch_count();
@@ -659,7 +669,6 @@ impl Renderer {
         } else {
             self.queue.write_buffer(&self.buffers.args, 0, cast_slice(&args));
         }
-
         if let (Some(pipeline), Some(bg), true) = (&self.cull_pipeline, &self.cull_bg, self.high_water > 0) {
             let mut pass = enc.begin_compute_pass(&Default::default());
             pass.set_pipeline(pipeline);
@@ -687,13 +696,15 @@ impl Renderer {
         if let Some(labels) = &mut self.labels {
             labels.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]]);
         }
-        let mut pass = self.begin_main_pass(enc);
+    }
+
+    fn draw_scene(&self, pass: &mut wgpu::RenderPass<'_>, view_proj: &[[f32; 4]; 4], main: bool) {
         let (day_draws, night_draws) = self.sky_draws();
         if let (Some(sky), true) = (&self.sky, day_draws) {
-            sky.draw(&mut pass);
+            sky.draw(pass);
         }
         if let (Some(sky), true) = (&self.night_sky, night_draws) {
-            sky.draw(&mut pass);
+            sky.draw(pass);
         }
         pass.set_bind_group(2, &self.materials.bind_group, &[]);
         pass.set_index_buffer(self.buffers.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -729,37 +740,92 @@ impl Renderer {
             }
         }
         if let Some(props) = &self.props {
-            props.draw(&mut pass);
+            props.draw(pass);
         }
         if let Some(labels) = &self.labels {
-            labels.draw(&mut pass);
+            labels.draw(pass);
         }
         if let Some(car) = &self.car {
-            car.draw(&mut pass);
+            car.draw(pass);
         }
         if let Some(fx) = &self.effects {
-            fx.draw(&mut pass);
+            fx.draw(pass);
         }
         if let Some(g) = &self.ghost {
-            g.draw(&mut pass);
+            g.draw(pass);
         }
         for (_, p) in &self.players {
-            p.draw(&mut pass);
+            p.draw(pass);
         }
-        if let Some(c) = &self.cockpit {
-            c.draw(&mut pass);
+        if main {
+            if let Some(c) = &self.cockpit {
+                c.draw(pass);
+            }
         }
         if let Some(car) = &self.car {
-            car.draw_flares(&mut pass);
+            car.draw_flares(pass);
         }
-        if let Some(debug) = &self.debug {
-            debug.draw(&self.queue, &cam.view_proj, &mut pass);
+        if let Some(g) = &self.ghost {
+            g.draw_flares(pass);
         }
-        drop(pass);
+        for (_, p) in &self.players {
+            p.draw_flares(pass);
+        }
+        if main {
+            if let Some(debug) = &self.debug {
+                debug.draw(&self.queue, view_proj, pass);
+            }
+        }
+    }
+
+    pub fn frame(&mut self, camera: &Camera, changes: &[InstanceChange], enc: &mut wgpu::CommandEncoder) {
+        self.stream.push(changes);
+        let taken = self.stream.take();
+        self.apply_all(taken);
+        self.mirror_drawn = false;
+        if let Some(mcam) = self.mirror_cam {
+            let rect = self.mirror_cfg.rect([self.color.width(), self.color.height()]);
+            self.mirror_pass.prepare(&self.device, rect);
+            let mut menc = self.device.create_command_encoder(&Default::default());
+            self.upload_scene(&mcam, &mut menc);
+            if let Some((color_view, depth_view)) = self.mirror_pass.views() {
+                self.mirror_drawn = true;
+                {
+                    let mut pass = menc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("mirror scene"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: color_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                        })],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: depth_view,
+                            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
+                            stencil_ops: None,
+                        }),
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                    });
+                    self.draw_scene(&mut pass, &mcam.view_proj, false);
+                }
+                self.queue.submit([menc.finish()]);
+            }
+        }
+        self.upload_scene(camera, enc);
+        {
+            let mut pass = self.begin_main_pass(enc);
+            self.draw_scene(&mut pass, &camera.view_proj, true);
+        }
         if let Some(post) = &self.post {
             post.run(enc, &self.color_view);
         }
+        if self.mirror_drawn {
+            self.mirror_pass.composite(&self.queue, enc, &self.color_view, [self.color.width(), self.color.height()]);
+        }
         if self.stats_on {
+            let mut cam = *camera;
+            cam.info[0] = self.buffers.capacity;
+            cam.info[1] = self.batch_count();
             self.stats_camera = Some(cam);
             if !self.gl {
                 let size = (self.args_template.len() as u64 * 4).max(4);
@@ -804,8 +870,12 @@ impl Renderer {
         if let Some(d) = &self.debug {
             d.stats(&mut rows);
         }
+        let mirror = self.mirror_drawn.then(|| (rows.iter().map(|r| r.tris).sum::<u64>() + 2, rows.iter().map(|r| r.draws).sum::<u32>() + 1));
         if self.post.is_some() {
             add(&mut rows, "post process", (0, 0), 1, 1, 1);
+        }
+        if let Some((tris, draws)) = mirror {
+            add(&mut rows, "mirror", (0, 0), 1, tris, draws);
         }
         let batched: u32 = self.batches.list.len() as u32;
         let extra = rows.iter().map(|r| r.draws).sum::<u32>().saturating_sub(batched);

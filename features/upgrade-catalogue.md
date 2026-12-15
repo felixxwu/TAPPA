@@ -1,12 +1,14 @@
 # Parts and upgrades: how they reach the config (`fitting::field`)
 
 **Source:** `config/catalogue/parts.json` (the rows), `crates/game/src/fitting.rs` (`field`, `apply_part`,
-`apply`, `push`, and the row lookups `shop_parts`, `systems`, `part_label`, `max_level`, `follows`).
+`apply`, `push`, and the row lookups `shop_items`, `shop_parts`, `systems`, `starting_taken`, `part_label`, `max_level`, `follows`).
 
 **Tests:** `crates/game/tests/fitting.rs` (synthetic `parts.json` rows: `parts_change_the_driven_car`,
 `a_supercharger_adds_pull_to_every_car`, `an_engine_level_adds_the_same_share_of_power_with_or_without_a_turbo`,
 `the_indestructible_upgrade_stops_all_damage`,
-`the_gearbox_adds_a_gear_inside_the_same_first_and_top_and_streamlining_keeps_the_gearing`).
+`the_gearbox_adds_a_gear_inside_the_same_first_and_top_and_streamlining_keeps_the_gearing`,
+`stock_systems_are_sold_in_the_garage_and_take_a_part_slot`,
+`a_bought_system_enters_a_run_at_its_first_upgrade_and_the_draft_still_levels_it`).
 
 This page is the mechanism: how a car's record turns into its live config. Which parts and upgrades
 the player meets, and when, is in [rally-runs.md](rally-runs.md) (draft cards, garage, free roam).
@@ -16,13 +18,17 @@ the player meets, and when, is in [rally-runs.md](rally-runs.md) (draft cards, g
 The driven car is `Profile::owned` ([save-persistence.md](save-persistence.md)):
 `{"model_id", "parts": [{"id", "level"}], "tuning": {…}, "engine_from"?}`. Every part and upgrade is
 one entry in `parts` with a level (missing means 1). A run's draft picks and the garage's bought parts
-both end up there (`Game::run_record`); `fitting::record` builds a fresh one.
+both end up there (`Game::run_record`); `fitting::record` builds a fresh one. A bought system in the
+garage starts at its first upgrade step (level 2, one above stock); `run_start` seeds the run's taken
+levels from those (`fitting::starting_taken`), so the draft can still raise it to its `max`.
 
 ## `parts.json`
 
 - **`boosts`**: one row per part or upgrade, looked up by `id`. Shown with `label`, `blurb`, `icon`,
   `drawback`; bought for `price`; `max` caps its level (default `run_level_max`).
-  - A row with a **`system`** is a stock upgrade every car has (a draft card). `step` names the
+  - A row with a **`system`** is a stock upgrade every car has (a draft card) and is also sold in
+    the Garage at its first upgrade level, using a part slot like a bought part (`fitting::shop_items`
+    returns every system plus `shop_parts`). `step` names the
     `config/game.toml` key for its per-level strength. `apply_part` knows each system:
     `power` (scales `peak_torque`), `grip` (both `wheel_friction_slip_*`), `brake` (`brake_torque`,
     and `brake_grip_mult` from level 2), `weight` (`mass`), `drag` (`drag_coefficient`),

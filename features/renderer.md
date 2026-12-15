@@ -8,7 +8,8 @@ post-process and the UI. `crates/app/src/viewer.rs` feeds it from the game each 
 `cull_cpu` at several cameras, GL counts too; slot pool and stream budget run everywhere),
 `tests/wgsl_valid.rs` (naga validates every `.wgsl`, both variants, and translates the GL ones
 to GLSL ES 3.00), `tests/gl.rs`, `tests/probe.rs`, `tests/colour_space.rs`, `tests/ui_pass.rs`
-(`TAPPA_GPU=1`), and `#[cfg(test)]` modules in `car.rs`, `post.rs`, `props.rs`, `emitters.rs`.
+(`TAPPA_GPU=1`; including `the_rear_mirror_draws_a_second_view_and_insets_it_top_centre`), and `#[cfg(test)]`
+modules in `car.rs`, `post.rs`, `props.rs`, `emitters.rs`, `mirror.rs`.
 
 ## Core: batches, culling, streaming
 
@@ -17,7 +18,8 @@ to GLSL ES 3.00), `tests/gl.rs`, `tests/probe.rs`, `tests/colour_space.rs`, `tes
 | `src/batches.rs` | `Assets` (meshes with LOD index lists, terrain levels, textures) and `Batches::build`: one batch per mesh LOD / terrain level, merged vertex and index data, the indirect-args template. `mesh_id(mesh)` / `terrain_id(level)` give the `Instance::mesh_id` to use. |
 | `src/buffers.rs` | Long-lived buffers (camera, instances, visible list, indirect args, per-batch base uniform, static vertices, indices) and one terrain storage buffer plus `SlotPool` per terrain level. Errors if instances × batches exceed the 128 MiB binding limit. |
 | `src/stream.rs` | `InstanceChange` (`Set`, `Clear`, `TerrainVertices`) and `Stream`: a FIFO released per frame under a byte budget (the first item always goes). Push a chunk's `TerrainVertices` before the `Set` that shows it. |
-| `src/frame.rs` | `Renderer::new` / `with_config`: builds the pipelines and warms each with one offscreen draw. `frame(&Camera, &[InstanceChange], &mut Encoder)`: uploads, cull dispatch, main pass, post. `read_counts()` / `poll_stats()` read visible-per-batch back. |
+| `src/frame.rs` | `Renderer::new` / `with_config`: builds the pipelines and warms each with one offscreen draw. `frame(&Camera, &[InstanceChange], &mut Encoder)`: uploads, cull dispatch, optional rear-view mirror pass, main pass, post, mirror inset composite. `set_mirror(&mut self, Option<Camera>, mirror::Config)` arms/disarms the second view. `read_counts()` / `poll_stats()` read visible-per-batch back. |
+| `src/mirror.rs`, `shaders/mirror.wgsl` | Rear-view mirror second camera pass support: `Config` (inset fractions/camera geometry from `mirror_*` config keys), `inset` rect/`Pass` target + top-centre composite quad. The mirror scene pass runs in its own command buffer before the main pass so both cameras can reuse the same uploaded buffers. |
 | `src/cull.rs`, `shaders/cull.wgsl` | Frustum + draw-distance test per instance, LOD pick, `atomicAdd` into the batch's args. `cull_cpu` is its exact CPU twin; `batch_of` is the shared test. |
 | `src/texture.rs` | `upload_rgba8`: an assets `Texture` (with mips if the byte count matches) to `Rgba8Unorm`. |
 | `src/material.rs`, `src/params.rs` | `Materials` (group 2): the params table, seven 2D slots, the tree-sheet array, one sampler. `params::table` / `set_time` / `set_weather` fill the vec4 table the level shaders read. |
@@ -46,6 +48,11 @@ them would paint over them.
   swapped (`viewer.rs` `camera_at`, `preview.rs`), depth clears to 0 and pipelines compare
   `Greater` / `GreaterEqual`. A normal float depth buffer z-fought the 2 cm building decals
   beyond ~60 m. Any new pipeline or pass must use the same convention.
+- **Rear-view mirror** (`mirror.rs`): `Renderer::frame` renders the reference scene a second time into its
+  own colour/depth target from the rear camera, then composites the mirror texture top-centre over
+  `color_view` after post; the main pass is unchanged. The mirror pass omits the cockpit and debug draws,
+  shares all instance/terrain/car/effect buffers, and is counted as the P overlay "mirror" row (its
+  draws are the duplicate scene draws plus the composite). See [camera.md](camera.md) › Rear-view mirror.
 - **No shader decodes or encodes sRGB**: the whole pipeline works in gamma space (textures,
   constants, vertex colour and fog used as they are; targets `Rgba8Unorm`, surface
   non-sRGB). The one exception is fence vertex colour in `props.wgsl` (kinds 0 and 1).
@@ -189,7 +196,9 @@ image (`UiPass::set_image`, drawn 1:1 by `DrawList::image`) and the car preview 
 
 ## Checking a render
 
-`viewer --game-shot=<tick> [--eye=ex,ez,tx,tz,h,fov] --out=dir`, `--state=<state.json>`, and
+`viewer --game-shot=<tick> [--eye=ex,ez,tx,tz,h,fov[,ty]] [--ui=pause|loading|damage] --out=dir`
+(a seventh `--eye` value aims at height `ty` and leaves the replayed car where it is; without it the
+car is parked behind the camera for crowd shots; `--ui=damage` draws the damage report over the frame), `--state=<state.json>`, and
 `--game-shot=0 --drive=lock_brake --cam=side|front|rear|three_quarter|cockpit|bonnet [--car=<id>]`
 render to PNG ([debug-tools.md](debug-tools.md)). The web replay benchmark
 ([benchmark.md](benchmark.md)) measures draw calls and frame time.

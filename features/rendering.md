@@ -10,6 +10,8 @@ batches, culls and streams is [renderer.md](renderer.md).
 1. The level, props, car and effects draw into an offscreen colour target at the
    **logical size** (`render::frame`, `Renderer`).
 2. `render::post` (`Post`, `ps1_post_process.wgsl`) grades, dithers and quantises it.
+   The rear-view mirror's second scene pass (`render::mirror`, [camera.md](camera.md)) is composited
+   top-centre over the graded frame here, before present.
 3. `render::present` (`blit.wgsl`) scales it to the window nearest-neighbour.
 4. The UI draws over the finished frame in one pass (`Renderer::draw_over`,
    `render::ui`), so it is never graded or dithered.

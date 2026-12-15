@@ -48,12 +48,8 @@ fn uniform(virtual_resolution: [f32; 2], g: &Grade) -> Uniform {
 }
 
 pub fn logical_size(window: (u32, u32), stretch: f32, design_height: f32) -> (u32, u32) {
-    let h = design_height.max(1.0);
-    if window.1 == 0 {
-        return (h as u32, h as u32);
-    }
-    let w = (h * window.0 as f32 / window.1 as f32 / stretch.max(0.01)).round();
-    (w.max(1.0) as u32, h as u32)
+    let [w, h] = ui::stretch::logical_size([window.0 as i32, window.1 as i32], stretch, design_height);
+    (w as u32, h as u32)
 }
 
 fn scene_view(device: &wgpu::Device, size: (u32, u32)) -> wgpu::TextureView {

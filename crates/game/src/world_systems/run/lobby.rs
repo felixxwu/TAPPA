@@ -3,9 +3,17 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROTOCOL: u32 = 1;
-pub const MAX_PLAYERS: usize = 4;
+pub const PROTOCOL: u32 = 3;
+pub const MAX_PLAYERS: usize = 8;
+pub const MAX_LOCAL_PLAYERS: usize = 4;
 pub const WAIT_S: f64 = 30.0;
+const WRECK_NOTICE_S: f64 = 3.0;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Standing {
+    pub id: String,
+    pub time: Option<f64>,
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Msg {
@@ -19,9 +27,11 @@ pub enum Msg {
     Ready { stage: usize },
     Go { stage: usize },
     Pose(Pose),
-    Finished { id: String, stage: usize, beat: bool },
+    Finished { id: String, stage: usize, beat: bool, time: f64 },
     GaveUp { id: String, stage: usize },
-    Result { stage: usize, cleared: bool },
+    Wrecked { id: String, stage: usize },
+    Result { stage: usize, cleared: bool, standings: Vec<Standing> },
+    Draft { stage: usize, cards: Vec<String> },
     Retry,
     Over,
     QuitRally { id: String, stage: usize },
@@ -46,6 +56,14 @@ pub struct Pose {
     pub gear: i32,
     #[serde(default)]
     pub hp: f32,
+    #[serde(default)]
+    pub brake: f32,
+    #[serde(default)]
+    pub misfires: i64,
+    #[serde(default)]
+    pub limiter_cuts: i64,
+    #[serde(default)]
+    pub nitrous: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +79,7 @@ pub enum Event {
     Start { opponent: String, seed: u64 },
     Go { stage: usize },
     Result { stage: usize, cleared: bool },
+    Draft { stage: usize },
     Retry,
     Over,
     Ended(String),
@@ -81,8 +100,13 @@ pub struct Lobby {
     stage: usize,
     driving: bool,
     done: BTreeMap<String, bool>,
+    times: BTreeMap<String, Option<f64>>,
+    standings: Vec<Standing>,
     first_finish: Option<f64>,
     poses: BTreeMap<String, Pose>,
+    draft: Option<(usize, Vec<String>)>,
+    draft_wait: Option<usize>,
+    notice: Option<(String, f64)>,
 }
 
 fn send(to: Option<&str>, msg: Msg) -> Out {
@@ -111,10 +135,6 @@ impl Lobby {
 
     pub fn count(&self) -> usize {
         self.members.len()
-    }
-
-    pub fn min_level(&self) -> i64 {
-        self.members.iter().map(|m| m.1).min().unwrap_or(self.level)
     }
 
     pub fn code(&self) -> &str {
@@ -148,6 +168,7 @@ impl Lobby {
         self.accepted.remove(peer);
         self.ready.remove(peer);
         self.poses.remove(peer);
+        self.times.remove(peer);
         let mut out = vec![send(None, Msg::Members(self.members.clone()))];
         out.extend(self.check_start());
         out.extend(self.check_go());
@@ -181,8 +202,20 @@ impl Lobby {
             Msg::Accept { .. } => self.take_accept(from),
             Msg::Decline => self.decline(),
             Msg::Ready { stage } => self.take_ready(from, stage),
-            Msg::Finished { stage, beat, .. } => self.record(from, stage, beat, true, now),
-            Msg::GaveUp { stage, .. } => self.record(from, stage, false, false, now),
+            Msg::Finished { stage, beat, time, .. } => self.record(from, stage, beat, Some(time), now),
+            Msg::GaveUp { stage, .. } => self.record(from, stage, false, None, now),
+            Msg::Wrecked { stage, .. } => {
+                if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == from) {
+                    return vec![];
+                }
+                let id = from.to_string();
+                if id != self.me {
+                    self.notice = Some((id.clone(), now));
+                }
+                let mut out = vec![send(None, Msg::Wrecked { id: id.clone(), stage })];
+                out.extend(self.record(&id, stage, false, None, now));
+                out
+            }
             Msg::Pose(pose) => {
                 if pose.id == self.me {
                     return vec![];
@@ -226,22 +259,38 @@ impl Lobby {
                 self.begin_stage(stage);
                 Event::Go { stage }
             }
-            Msg::Finished { id, stage, beat } => {
+            Msg::Finished { id, stage, beat, time } => {
                 if self.driving && stage == self.stage {
-                    self.done.insert(id, beat);
+                    self.done.insert(id.clone(), beat);
+                    self.times.insert(id, Some(time));
                     self.first_finish.get_or_insert(now);
                 }
                 return vec![];
             }
             Msg::GaveUp { id, stage } => {
                 if self.driving && stage == self.stage {
-                    self.done.insert(id, false);
+                    self.done.insert(id.clone(), false);
+                    self.times.insert(id, None);
                 }
                 return vec![];
             }
-            Msg::Result { stage, cleared } => {
+            Msg::Wrecked { id, stage } => {
+                if id != self.me && self.driving && stage == self.stage {
+                    self.notice = Some((id.clone(), now));
+                    self.done.insert(id.clone(), false);
+                    self.times.insert(id, None);
+                }
+                return vec![];
+            }
+            Msg::Result { stage, cleared, standings } => {
+                self.standings = standings;
                 self.driving = false;
                 Event::Result { stage, cleared }
+            }
+            Msg::Draft { stage, cards } => {
+                self.draft = Some((stage, cards));
+                let ready = self.draft_wait.take() == Some(stage);
+                return if ready { vec![Out::Event(Event::Draft { stage })] } else { vec![] };
             }
             Msg::Retry => {
                 self.driving = false;
@@ -277,6 +326,8 @@ impl Lobby {
         }
         self.offer = Some((opponent.to_string(), seed));
         self.accepted.clear();
+        self.draft = None;
+        self.draft_wait = None;
         self.broadcast(
             Msg::Propose { opponent: opponent.to_string(), seed },
             Event::Proposed { opponent: opponent.to_string(), seed },
@@ -309,27 +360,55 @@ impl Lobby {
         self.take_ready(&me, stage)
     }
 
-    pub fn finished(&mut self, stage: usize, beat: bool, now: f64) -> Vec<Out> {
+    pub fn finished(&mut self, stage: usize, beat: bool, time: f64, now: f64) -> Vec<Out> {
         let me = self.me.clone();
         if self.is_host() {
-            return self.record(&me, stage, beat, true, now);
+            return self.record(&me, stage, beat, Some(time), now);
         }
         if self.driving && stage == self.stage {
-            self.done.insert(me, beat);
+            self.done.insert(me.clone(), beat);
+            self.times.insert(me, Some(time));
             self.first_finish.get_or_insert(now);
         }
-        vec![send(Some(&self.host), Msg::Finished { id: self.me.clone(), stage, beat })]
+        vec![send(Some(&self.host), Msg::Finished { id: self.me.clone(), stage, beat, time })]
     }
 
     pub fn gave_up(&mut self, stage: usize, now: f64) -> Vec<Out> {
         let me = self.me.clone();
         if self.is_host() {
-            return self.record(&me, stage, false, false, now);
+            return self.record(&me, stage, false, None, now);
         }
         if self.driving && stage == self.stage {
-            self.done.insert(me, false);
+            self.done.insert(me.clone(), false);
+            self.times.insert(me, None);
         }
         vec![send(Some(&self.host), Msg::GaveUp { id: self.me.clone(), stage })]
+    }
+
+    pub fn wrecked(&mut self, stage: usize, now: f64) -> Vec<Out> {
+        let me = self.me.clone();
+        if self.is_host() {
+            if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == &me) {
+                return vec![];
+            }
+            let mut out = vec![send(None, Msg::Wrecked { id: me.clone(), stage })];
+            out.extend(self.record(&me, stage, false, None, now));
+            return out;
+        }
+        if self.driving && stage == self.stage {
+            self.done.insert(me.clone(), false);
+            self.times.insert(me.clone(), None);
+        }
+        vec![send(Some(&self.host), Msg::Wrecked { id: me, stage })]
+    }
+
+    pub fn wreck_notice(&self, now: f64) -> Option<String> {
+        let (id, at) = self.notice.as_ref()?;
+        if now >= at + WRECK_NOTICE_S {
+            return None;
+        }
+        let n = self.player_number(id);
+        (n > 0).then(|| format!("Player {n} wrecked"))
     }
 
     pub fn quit_rally(&mut self, _stage: usize) -> Vec<Out> {
@@ -361,6 +440,29 @@ impl Lobby {
 
     pub fn poses(&self) -> Vec<&Pose> {
         self.poses.values().collect()
+    }
+
+    pub fn standings(&self) -> &[Standing] {
+        &self.standings
+    }
+
+    pub fn send_draft(&mut self, stage: usize, cards: Vec<String>) -> Vec<Out> {
+        if !self.is_host() {
+            return vec![];
+        }
+        self.draft = Some((stage, cards.clone()));
+        vec![send(None, Msg::Draft { stage, cards })]
+    }
+
+    pub fn draft_cards(&self, stage: usize) -> Option<Vec<String>> {
+        self.draft.as_ref().filter(|(s, _)| *s == stage).map(|(_, c)| c.clone())
+    }
+
+    pub fn await_draft(&mut self, stage: usize) -> Vec<Out> {
+        if !self.is_host() {
+            self.draft_wait = Some(stage);
+        }
+        vec![]
     }
 
     pub fn still_driving(&self) -> Vec<String> {
@@ -426,7 +528,12 @@ impl Lobby {
         self.stage = stage;
         self.driving = true;
         self.done.clear();
+        self.times.clear();
+        self.standings.clear();
         self.first_finish = None;
+        self.draft = None;
+        self.draft_wait = None;
+        self.notice = None;
     }
 
     fn end_rally(&mut self) {
@@ -434,10 +541,15 @@ impl Lobby {
         self.racers.clear();
         self.ready.clear();
         self.offer = None;
+        self.draft = None;
+        self.draft_wait = None;
+        self.notice = None;
+        self.times.clear();
+        self.standings.clear();
     }
 
     fn drop_racer(&mut self, id: &str, stage: usize, now: f64) -> Vec<Out> {
-        let mut out = self.record(id, stage, false, false, now);
+        let mut out = self.record(id, stage, false, None, now);
         self.racers.retain(|r| r != id);
         out.push(send(None, Msg::QuitRally { id: id.to_string(), stage }));
         out.extend(self.check_go());
@@ -445,17 +557,19 @@ impl Lobby {
         out
     }
 
-    fn record(&mut self, id: &str, stage: usize, beat: bool, finished: bool, now: f64) -> Vec<Out> {
+    fn record(&mut self, id: &str, stage: usize, beat: bool, time: Option<f64>, now: f64) -> Vec<Out> {
         if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == id) {
             return vec![];
         }
         self.done.insert(id.to_string(), beat);
+        self.times.insert(id.to_string(), time);
         let id = id.to_string();
-        let mut out = vec![if finished {
-            self.first_finish.get_or_insert(now);
-            send(None, Msg::Finished { id, stage, beat })
-        } else {
-            send(None, Msg::GaveUp { id, stage })
+        let mut out = vec![match time {
+            Some(time) => {
+                self.first_finish.get_or_insert(now);
+                send(None, Msg::Finished { id, stage, beat, time })
+            }
+            None => send(None, Msg::GaveUp { id, stage }),
         }];
         out.extend(self.settle(now));
         out
@@ -473,7 +587,15 @@ impl Lobby {
         self.driving = false;
         let stage = self.stage;
         let cleared = self.done.values().any(|b| *b);
-        self.broadcast(Msg::Result { stage, cleared }, Event::Result { stage, cleared })
+        let mut standings: Vec<Standing> = self.racers.iter().map(|id| Standing { id: id.clone(), time: self.times.get(id).copied().flatten() }).collect();
+        standings.sort_by(|a, b| match (a.time, b.time) {
+            (Some(x), Some(y)) => x.total_cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+        self.standings = standings.clone();
+        self.broadcast(Msg::Result { stage, cleared, standings }, Event::Result { stage, cleared })
     }
 }
 
@@ -578,21 +700,28 @@ mod tests {
     }
 
     #[test]
-    fn members_and_min_level_reach_everyone() {
+    fn older_poses_without_effect_signals_read_as_off() {
+        let p: Pose = serde_json::from_str(r#"{"id":"a","car":"c","stage":0,"t":0.0,"pos":[0,0,0],"rot":[0,0,0,1],"speed":0.0,"steer":0.0}"#).unwrap();
+        assert_eq!((p.brake, p.misfires, p.limiter_cuts, p.nitrous), (0.0, 0, 0, false));
+    }
+
+    #[test]
+    fn members_reach_everyone() {
         let mut room = Room::new(&[3, 1, 5]);
         for w in room.everyone() {
             assert_eq!(room.lobby(&w).count(), 3);
-            assert_eq!(room.lobby(&w).min_level(), 1);
             assert_eq!(room.lobby(&w).player_number("h"), 1);
         }
     }
 
     #[test]
-    fn a_fifth_player_and_an_old_version_are_refused() {
-        let mut room = Room::new(&[1, 1, 1, 1]);
+    fn eight_players_fit_and_a_ninth_and_an_old_version_are_refused() {
+        let mut room = Room::new(&[1; MAX_PLAYERS]);
+        assert_eq!(room.lobby("h").count(), MAX_PLAYERS);
         room.add(1);
-        assert_eq!(room.events("g4"), vec![Event::Ended("Lobby is full".into())]);
-        assert_eq!(room.lobby("h").count(), 4);
+        assert_eq!(room.events(&format!("g{MAX_PLAYERS}")), vec![Event::Ended("Lobby is full".into())]);
+        assert_eq!(room.lobby("h").count(), MAX_PLAYERS);
+        assert_eq!(room.lobby("h").player_number(&format!("g{}", MAX_PLAYERS - 1)), MAX_PLAYERS);
         let out = room.lobby("h").receive("old", Msg::Hello { level: 1, version: PROTOCOL + 1 }, 0.0);
         assert_eq!(out, vec![send(Some("old"), Msg::Refused("Update the game to join".into()))]);
     }
@@ -647,12 +776,36 @@ mod tests {
     }
 
     #[test]
+    fn a_draft_offer_reaches_every_guest() {
+        let mut room = Room::new(&[1, 1]);
+        room.race();
+        room.act("h", |l| l.send_draft(0, vec!["engine".into(), "tyres".into()]));
+        room.pump(0.0);
+        assert_eq!(room.lobby("h").draft_cards(0), Some(vec!["engine".to_string(), "tyres".to_string()]));
+        assert_eq!(room.lobby("g1").draft_cards(0), Some(vec!["engine".to_string(), "tyres".to_string()]));
+        assert!(room.lobby("g1").draft_cards(1).is_none(), "only for that stage");
+    }
+
+    #[test]
+    fn a_guest_waiting_for_the_offer_is_told_when_it_arrives() {
+        let mut room = Room::new(&[1, 1]);
+        room.race();
+        room.act("g1", |l| l.await_draft(0));
+        room.pump(0.0);
+        assert!(!room.events("g1").iter().any(|e| matches!(e, Event::Draft { .. })));
+        room.act("h", |l| l.send_draft(0, vec!["engine".into(), "tyres".into()]));
+        room.pump(0.0);
+        assert!(room.events("g1").contains(&Event::Draft { stage: 0 }));
+        assert_eq!(room.lobby("g1").draft_cards(0), Some(vec!["engine".to_string(), "tyres".to_string()]));
+    }
+
+    #[test]
     fn any_beat_clears_the_stage() {
         for (beats, cleared) in [([false, true, false], true), ([false, false, false], false)] {
             let mut room = Room::new(&[1, 1, 1]);
             room.race();
             for (w, beat) in ["h", "g1", "g2"].into_iter().zip(beats) {
-                room.act(w, |l| l.finished(0, beat, 5.0));
+                room.act(w, |l| l.finished(0, beat, 12.0, 5.0));
                 room.pump(5.0);
             }
             assert!(room.all_got(&Event::Result { stage: 0, cleared }));
@@ -663,7 +816,7 @@ mod tests {
     fn the_wait_ends_thirty_seconds_after_the_first_finish() {
         let mut room = Room::new(&[1, 1]);
         room.race();
-        room.act("g1", |l| l.finished(0, true, 10.0));
+        room.act("g1", |l| l.finished(0, true, 12.0, 10.0));
         room.pump(10.0);
         room.act("h", |l| l.tick(39.9));
         room.pump(39.9);
@@ -677,8 +830,8 @@ mod tests {
     fn a_dropped_guest_counts_as_gave_up() {
         let mut room = Room::new(&[1, 1, 1]);
         room.race();
-        room.act("h", |l| l.finished(0, false, 5.0));
-        room.act("g1", |l| l.finished(0, true, 5.0));
+        room.act("h", |l| l.finished(0, false, 12.0, 5.0));
+        room.act("g1", |l| l.finished(0, true, 11.0, 5.0));
         room.pump(5.0);
         room.drop_guest("g2", 6.0);
         assert!(room.all_got(&Event::Result { stage: 0, cleared: true }));
@@ -725,7 +878,7 @@ mod tests {
         let mut room = Room::new(&[1, 1, 1]);
         room.race();
         assert_eq!(room.lobby("h").still_driving(), vec!["h", "g1", "g2"]);
-        room.act("g1", |l| l.finished(0, false, 5.0));
+        room.act("g1", |l| l.finished(0, false, 13.0, 5.0));
         room.act("h", |l| l.gave_up(0, 5.0));
         room.pump(5.0);
         assert_eq!(room.lobby("h").still_driving(), vec!["g2"]);
@@ -735,7 +888,7 @@ mod tests {
     fn still_driving_is_exact_on_guests_too() {
         let mut room = Room::new(&[1, 1, 1]);
         room.race();
-        room.act("g1", |l| l.finished(0, false, 5.0));
+        room.act("g1", |l| l.finished(0, false, 13.0, 5.0));
         room.act("h", |l| l.gave_up(0, 5.0));
         room.pump(5.0);
         for w in ["h", "g1", "g2"] {
@@ -748,11 +901,66 @@ mod tests {
         let mut room = Room::new(&[1, 1, 1]);
         room.race();
         assert_eq!(room.lobby("h").wait_left(5.0), None);
-        room.act("g1", |l| l.finished(0, true, 10.0));
+        room.act("g1", |l| l.finished(0, true, 12.0, 10.0));
         room.pump(10.0);
         for w in ["h", "g1", "g2"] {
             assert_eq!(room.lobby(w).wait_left(17.0), Some(23.0));
         }
         assert_eq!(room.lobby("h").wait_left(50.0), Some(0.0));
+    }
+
+    #[test]
+    fn a_wreck_notifies_the_other_players_but_giving_up_does_not() {
+        let mut room = Room::new(&[1, 1]);
+        room.race();
+        room.act("g1", |l| l.wrecked(0, 1.0));
+        room.pump(1.0);
+        assert_eq!(room.lobby("h").wreck_notice(1.0).as_deref(), Some("Player 2 wrecked"));
+        assert!(room.lobby("g1").wreck_notice(1.0).is_none(), "the wrecked player is not notified");
+        assert!(room.lobby("h").wreck_notice(1.0 + WRECK_NOTICE_S).is_none(), "the notice is short-lived");
+        assert!(room.lobby("h").still_driving().contains(&"h".to_string()));
+        assert!(!room.lobby("h").still_driving().contains(&"g1".to_string()));
+
+        let mut room = Room::new(&[1, 1]);
+        room.race();
+        room.act("h", |l| l.wrecked(0, 2.0));
+        room.pump(2.0);
+        assert_eq!(room.lobby("g1").wreck_notice(2.0).as_deref(), Some("Player 1 wrecked"));
+        assert!(room.lobby("h").wreck_notice(2.0).is_none());
+
+        let mut room = Room::new(&[1, 1]);
+        room.race();
+        room.act("g1", |l| l.gave_up(0, 3.0));
+        room.pump(3.0);
+        assert!(room.lobby("h").wreck_notice(3.0).is_none(), "giving up is not a wreck notice");
+    }
+
+    #[test]
+    fn standings_order_finishers_by_time_with_gave_up_and_timeouts_last_and_reach_everyone() {
+        let mut room = Room::new(&[1, 1, 1]);
+        room.race();
+        room.act("g1", |l| l.finished(0, true, 12.5, 5.0));
+        room.pump(5.0);
+        room.act("h", |l| l.finished(0, true, 10.2, 6.0));
+        room.pump(6.0);
+        room.act("g2", |l| l.gave_up(0, 7.0));
+        room.pump(7.0);
+        assert!(room.all_got(&Event::Result { stage: 0, cleared: true }));
+        let want = [Standing { id: "h".into(), time: Some(10.2) }, Standing { id: "g1".into(), time: Some(12.5) }, Standing { id: "g2".into(), time: None }];
+        for w in room.everyone() {
+            assert_eq!(room.lobby(&w).standings(), want, "{w}");
+        }
+
+        let mut room = Room::new(&[1, 1]);
+        room.race();
+        room.act("g1", |l| l.finished(0, true, 11.0, 5.0));
+        room.pump(5.0);
+        room.act("h", |l| l.tick(5.0 + WAIT_S));
+        room.pump(5.0 + WAIT_S);
+        assert_eq!(
+            room.lobby("h").standings(),
+            [Standing { id: "g1".into(), time: Some(11.0) }, Standing { id: "h".into(), time: None }],
+            "a racer still driving when the wait ends is a DNF"
+        );
     }
 }

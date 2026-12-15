@@ -155,6 +155,17 @@ fn finish(x: &mut Game) {
     x.tick(&TickInput::default());
 }
 
+fn to_draft(x: &mut Game) {
+    for _ in 0..8 {
+        match x.systems.run_screen {
+            Screen::Draft => return,
+            Screen::Damage => press(x, "damage:upgrade"),
+            _ => press(x, "continue"),
+        }
+    }
+    assert_eq!(x.systems.run_screen, Screen::Draft);
+}
+
 fn wreck(x: &mut Game) {
     x.car.damage.hp = 0.0;
     x.systems.wrecked = true;
@@ -185,14 +196,13 @@ fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
         assert_eq!(x.systems.run_screen, Screen::Finish);
-        for _ in 0..3 {
-            if x.systems.run_screen != Screen::Draft {
-                press(x, "continue");
-            }
-        }
-        assert_eq!(x.systems.run_screen, Screen::Draft);
+        to_draft(x);
     }
-    press(&mut h, REPAIR);
+    let cards = |x: &Game| x.systems.run.as_ref().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect::<Vec<_>>();
+    assert_eq!(cards(&h), cards(&g), "both players get the host's upgrade choices");
+    press(&mut h, "back");
+    assert_eq!(h.systems.run_screen, Screen::Damage, "back from the draft returns to the damage report");
+    press(&mut h, "damage:repair");
     let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
     press(&mut g, &card);
     press(&mut g, "run:take");
@@ -201,6 +211,28 @@ fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
     }
     assert_ne!(h.systems.run.as_ref().unwrap().taken, g.systems.run.as_ref().unwrap().taken, "they drafted differently");
     assert_eq!(line(&h), line(&g), "and still drive the same second stage");
+}
+
+#[test]
+fn a_guest_replaces_a_shared_card_it_cannot_take() {
+    let Some((mut h, mut g)) = racing() else { return };
+    finish(&mut h);
+    finish(&mut g);
+    pump(&mut h, &mut g);
+    let host_cards = h.systems.lobby.as_ref().and_then(|l| l.draft_cards(0)).expect("the host rolled the draft");
+    let blocked = host_cards[0].clone();
+    g.systems.run.as_mut().unwrap().taken.push((blocked.clone(), 99));
+    for x in [&mut h, &mut g] {
+        to_draft(x);
+    }
+    let g_cards: Vec<String> = g.systems.run.as_ref().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect();
+    let h_cards: Vec<String> = h.systems.run.as_ref().unwrap().offer.iter().filter(|k| *k != REPAIR).cloned().collect();
+    assert_eq!(h_cards, host_cards);
+    assert_eq!(g_cards.len(), host_cards.len());
+    assert!(!g_cards.contains(&blocked), "the maxed card was substituted");
+    assert_ne!(h_cards, g_cards);
+    let pool = g.run_pool(g.systems.run.as_ref().unwrap());
+    assert!(g_cards.iter().all(|c| pool.contains(c)), "the replacement is a real card for the guest");
 }
 
 #[test]
@@ -234,20 +266,50 @@ fn a_wreck_in_a_lobby_spectates_instead_of_failing() {
 }
 
 #[test]
-fn the_rally_list_opens_only_what_the_lowest_level_can_race() {
+fn a_partner_wreck_shows_a_notice_but_giving_up_does_not() {
+    let Some((mut h, mut g)) = racing() else { return };
+    wreck(&mut g);
+    pump(&mut h, &mut g);
+    assert_eq!(h.lobby_wreck_hud().as_deref(), Some("Player 2 wrecked"));
+    assert!(g.lobby_wreck_hud().is_none(), "the wrecked player is not notified");
+
+    let Some((mut h, mut g)) = racing() else { return };
+    wreck(&mut h);
+    pump(&mut h, &mut g);
+    assert_eq!(g.lobby_wreck_hud().as_deref(), Some("Player 1 wrecked"));
+    assert!(h.lobby_wreck_hud().is_none());
+
+    let Some((mut h, mut g)) = racing() else { return };
+    g.systems.run.as_mut().unwrap().elapsed_s = 100_000.0;
+    finish(&mut g);
+    pump(&mut h, &mut g);
+    assert!(h.lobby_wreck_hud().is_none(), "a too-slow finish is not a wreck notice");
+}
+
+#[test]
+fn the_rally_list_opens_by_the_hosts_own_level_not_a_guests() {
     let (Some(mut h), Some(mut g)) = (game(), game()) else { return };
     let Some(locked) = h.opponents().into_iter().find(|o| h.car_level(o) > 1) else { return };
-    h.systems.lobby = Some(Lobby::host("K7Q2", "h", 99));
-    assert!(h.opponent_open(&locked), "alone the host's own level counts");
-    link(&mut h, &mut g, (99, 1));
-    assert!(!h.opponent_open(&locked), "with a level 1 guest the rally is shut");
+    let need = h.car_level(&locked);
+    for k in ["run_level_xp_base", "run_level_xp_growth"] {
+        let _ = h.config.set(k, config::Value::Float(1.0));
+    }
+    h.add_xp(need - 1);
+    assert_eq!(h.run_level().level, need, "the host is exactly high enough to race it");
+    link(&mut h, &mut g, (need, 1));
+    assert!(h.opponent_open(&locked), "a level 1 guest does not shut the host's rally");
     press(&mut h, "start");
     let entry = h.run_page().unwrap().entries.into_iter().find(|e| e.key == format!("opp:{locked}")).unwrap();
-    assert!(entry.greyed);
+    assert!(!entry.greyed);
     press(&mut h, &format!("opp:{locked}"));
     pump(&mut h, &mut g);
-    assert_eq!(h.systems.run_screen, Screen::Opponents, "a shut rally can't be proposed");
-    assert_ne!(g.systems.run_screen, Screen::Invite);
+    assert_eq!(h.systems.run_screen, Screen::Cars, "the host can propose it");
+    assert_eq!(g.systems.run_screen, Screen::Invite, "the guest is invited");
+
+    let (Some(mut h), Some(mut g)) = (game(), game()) else { return };
+    let Some(locked) = h.opponents().into_iter().find(|o| h.car_level(o) > 1) else { return };
+    link(&mut h, &mut g, (1, 99));
+    assert!(!h.opponent_open(&locked), "a high-level guest does not open a rally for a low-level host");
 }
 
 #[test]
@@ -256,6 +318,17 @@ fn only_the_host_decides_a_retry() {
     wreck(&mut g);
     wreck(&mut h);
     pump(&mut h, &mut g);
+    for x in [&h, &g] {
+        assert_eq!(x.systems.run_screen, Screen::Leaderboard);
+    }
+    let board = h.run_page().expect("the leaderboard before the failed screen");
+    assert_eq!(board.title, "Stage 1 results");
+    assert!(board.header[0].starts_with("Target "));
+    assert_eq!(board.entries.len(), 2);
+    assert!(board.entries.iter().all(|e| e.extra == "DNF"), "both wrecked");
+    for x in [&mut h, &mut g] {
+        press(x, "continue");
+    }
     for x in [&h, &g] {
         assert_eq!(x.systems.run_screen, Screen::Failed);
     }
@@ -313,4 +386,42 @@ fn quitting_a_rally_stops_the_seat_and_makes_it_pick_a_car_again() {
     press(&mut g, &format!("car:{seat_car}"));
     pump(&mut h, &mut g);
     assert!(h.systems.lobby_offer.is_none() && g.systems.lobby_offer.is_none(), "the new rally starts once both have picked");
+}
+
+#[test]
+fn a_lobby_stage_shows_the_leaderboard_before_the_draft_for_everyone() {
+    let Some((mut h, mut g)) = racing() else { return };
+    h.systems.run.as_mut().unwrap().elapsed_s = 5.0;
+    finish(&mut h);
+    g.systems.run.as_mut().unwrap().elapsed_s = 7.0;
+    finish(&mut g);
+    pump(&mut h, &mut g);
+    for x in [&mut h, &mut g] {
+        for _ in 0..4 {
+            if x.systems.run_screen != Screen::Leaderboard {
+                press(x, "continue");
+            }
+        }
+        assert_eq!(x.systems.run_screen, Screen::Leaderboard);
+    }
+    let rows = |x: &Game| x.run_page().unwrap().entries.iter().map(|e| (e.title.clone(), e.extra.clone())).collect::<Vec<_>>();
+    let h_rows = rows(&h);
+    assert_eq!(h_rows, rows(&g), "everyone sees the same standings");
+    assert!(h_rows[0].0.starts_with("1. Player 1"), "{h_rows:?}");
+    assert!(h_rows[1].0.starts_with("2. Player 2"), "{h_rows:?}");
+    assert!(h_rows[0].1.contains(':'), "the winner shows their time: {h_rows:?}");
+    assert!(h_rows[1].1.starts_with('+'), "the others show their gap to the winner: {h_rows:?}");
+    let header = h.run_page().unwrap().header;
+    assert!(header[0].starts_with("Target "), "{header:?}");
+    press(&mut h, "continue");
+    press(&mut g, "continue");
+    for x in [&h, &g] {
+        assert_eq!(x.systems.run_screen, Screen::Damage, "after the leaderboard comes the damage report");
+        assert!(x.run_page().unwrap().damage.is_some());
+    }
+    press(&mut h, "damage:upgrade");
+    press(&mut g, "damage:upgrade");
+    for x in [&h, &g] {
+        assert_eq!(x.systems.run_screen, Screen::Draft);
+    }
 }

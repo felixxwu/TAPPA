@@ -68,6 +68,7 @@ pub struct Shell {
     font: FontMetrics,
     pass: UiPass,
     on_surface: bool,
+    frame_stretch: f32,
     list: DrawList,
     tree: Tree,
     loading: Option<(Loading, LoadingPage)>,
@@ -92,6 +93,7 @@ pub struct Shell {
     results_t: f32,
     roadmap_t: f32,
     gift_t: f32,
+    damage_t: f32,
     level_shown: bool,
 }
 
@@ -324,7 +326,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, level_shown: false }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, level_shown: false }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -417,6 +419,11 @@ impl Shell {
         self.menus.set_weathers(game.dev_weather_ids(), &game.systems.forced_weather);
         self.menus.model.dev = true;
         self.menus.model.dev_mode = dev_mode(game);
+    }
+
+    pub fn preview_run_page(&mut self, page: game::pages::run::RunPage) {
+        self.damage_t = 10.0;
+        self.menus.open_run(page);
     }
 
     pub fn open_pause(&mut self, game: &mut Game) {
@@ -674,7 +681,8 @@ impl Shell {
                 if page.replay || game.flyover_wanted() {
                     self.intro_cam = None;
                 } else {
-                    self.start_car_orbit(game);
+                    let radius_key = if page.damage.is_some() { "level_damage_orbit_m" } else { "level_shop_orbit_m" };
+                    self.start_car_orbit(game, radius_key);
                 }
                 self.offer_dev(game);
                 self.menus.open_run(page);
@@ -689,13 +697,14 @@ impl Shell {
         self.hold(game);
     }
 
-    fn start_car_orbit(&mut self, game: &Game) {
+    fn start_car_orbit(&mut self, game: &Game, radius_key: &str) {
         let Some(v) = game.view() else { return };
         let centre = game.car.vehicle.transform.origin + gdcompat::Vec3::new(0.0, 1.0, 0.0);
-        if self.intro_cam.as_ref().is_some_and(|c| c.orbit.is_for(centre)) {
+        let radius_m = game.config.f64(radius_key);
+        if self.intro_cam.as_ref().is_some_and(|c| c.orbit.is_for(centre) && c.orbit.radius_m() == radius_m) {
             return;
         }
-        let orbit = Orbit::start(&game.config, centre, v.transform.origin, platform::now_ms() / 1000.0);
+        let orbit = Orbit::start_at(&game.config, centre, v.transform.origin, platform::now_ms() / 1000.0, radius_m);
         self.intro_cam = Some(IntroCam { orbit, fov: v.fov as f32 });
     }
 
@@ -995,6 +1004,7 @@ impl Shell {
             (screen, screen)
         };
         self.screen = screen;
+        self.frame_stretch = ui::stretch::frame_stretch(screen, [size.0 as f32, size.1 as f32]);
         self.inset = ui::stretch::safe_insets([self.window.0 as i32, self.window.1 as i32], self.safe_px, [screen[0] as i32, screen[1] as i32]);
         let (start, safe) = (self.inset[0], self.safe_size());
         let area = Rect::new(start[0], start[1], safe[0], safe[1]);
@@ -1048,6 +1058,13 @@ impl Shell {
                     game::pages::roadmap::paint(m, self.roadmap_t, area, &self.font, &mut self.list);
                 }
                 None => self.roadmap_t = 0.0,
+            }
+            match self.menus.damage() {
+                Some(m) => {
+                    self.damage_t += dt;
+                    game::pages::damage::paint(m, self.damage_t, area, &self.font, &mut self.list);
+                }
+                None => self.damage_t = 0.0,
             }
         }
         self.paint_caret(seconds);
@@ -1319,11 +1336,16 @@ impl Shell {
         }
         self.banner.tick(dt);
         self.banner.paint(screen, &self.font, &mut self.list);
+        let mirror_bottom = (game::hud::live::mirror_shown(game) && !self.eye_set && self.photo.is_none() && self.loading.is_none()).then(|| {
+            let r = game::hud::live::mirror_rect(self.screen, &game.config, self.frame_stretch);
+            r[1] + r[3] - self.inset[0][1]
+        });
         if self.live.is_none() {
             self.live = LiveHud::new(game);
         }
         let Some(live) = &mut self.live else { return };
         live.lift = lift;
+        live.mirror_bottom = mirror_bottom;
         live.update(game, dt);
         if !game.systems.wrecked {
             if !self.menus.is_open() {

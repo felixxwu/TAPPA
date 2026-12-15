@@ -13,6 +13,7 @@ pub mod gl;
 pub mod gpu;
 pub mod labels;
 pub mod material;
+pub mod mirror;
 pub mod params;
 pub mod post;
 pub mod preview;

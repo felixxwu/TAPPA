@@ -200,6 +200,24 @@ fn the_master_bus_mutes_at_zero_and_unmutes_above() {
 }
 
 #[test]
+fn full_master_slider_sits_at_the_configured_top_level() {
+    let mut a = audio(true);
+    a.set_master_volume(1.0);
+    let top = Config::defaults().f64("master_slider_top_db");
+    assert!((a.buses.db(Bus::Master).unwrap() - top).abs() < 1e-9);
+}
+
+#[test]
+fn slider_levels_stay_proportional_to_perceived_loudness_at_any_top() {
+    let loudness = |db: f64| 2f64.powf(db / 10.0);
+    for top in [0.0, -6.0, -20.0] {
+        let mut b = buses::Buses::default();
+        let per_position: Vec<f64> = [0.25, 0.5, 0.75, 1.0].iter().map(|&x| loudness(b.set_slider(Bus::Master, x, top).unwrap()) / x).collect();
+        assert!(per_position.iter().all(|r| (r / per_position[0] - 1.0).abs() < 0.01));
+    }
+}
+
+#[test]
 fn a_headless_game_has_only_master_and_sfx_buses() {
     let row = audio(true).row(3);
     assert_eq!(row["tick"], 3);

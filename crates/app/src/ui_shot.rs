@@ -18,8 +18,8 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 28] = [
-    "stats",
+const PAGES: [&str; 30] = [
+    "stats", "leaderboard", "damage",
     "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "gift", "opponents", "list", "teleport", "teleport_zoom",
     "settings_display", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "join_code", "main_in_lobby",
@@ -122,7 +122,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
                 (e.subtitle, e.extra) = (too.into(), if id == "gearbox" { "Level 1 -> Max" } else { "Level 1 -> 2" }.into());
                 e
             };
-            let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp for 60 s", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", ""), game::pages::common::Entry::new("repair", "Repair").icon("repair").desc("Fully repair the car")];
+            let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp for 60 s", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", "")];
             game::pages::run::build(tree, &game::pages::run::RunPage { title: "Stage 1 done: pick one".into(), header: vec!["Levels last for this run".into()], entries, selected: 1, ..Default::default() })
         }
         "draft_confirm" => {
@@ -132,6 +132,8 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
             game::pages::confirm::build(tree, &game::pages::confirm::ConfirmSpec { title: "Take engine?".into(), body: "Radiator damaged: without a repair the engine may overheat before the end of the next stage.".into(), stats, actions, default_index: 1, back_index: 0 })
         }
         "roadmap" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 3")], roadmap: Some(sample_roadmap()), ..Default::default() }),
+        "leaderboard" => game::pages::run::build(tree, &game::pages::run::RunPage { id: "Leaderboard".into(), title: "Stage 3 results".into(), header: vec!["Target 1:58.0".into()], list: true, entries: sample_standings(), footer: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() }),
+        "damage" => game::pages::run::build(tree, &game::pages::run::RunPage { id: "Damage".into(), damage: Some(sample_damage()), entries: vec![game::pages::common::Entry::new("damage:upgrade", "Upgrade car"), game::pages::common::Entry::new("damage:repair", "Repair")], ..Default::default() }),
         "results" | "results_level_up" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }),
         "teleport" | "teleport_zoom" => game::pages::teleport::build(tree, "Teleport").0,
         "settings_audio" => settings::build(tree, SettingsPage::Audio, &SettingsModel { master: 0.5, music: 0.4, ..SettingsModel::default() }),
@@ -247,6 +249,9 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             minimap_rgba = Some((minimap_paint::paint_level(&data, px), px));
             game::pages::teleport::paint(&v, r, Some(px as u32), &font, &mut list);
         }
+        if name == "damage" {
+            game::pages::damage::paint(&sample_damage(), 2.0, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
+        }
         if name == "results" || name == "results_level_up" {
             let t = if name == "results" { 2.7 } else { 5.2 };
             game::pages::results::paint(&sample_results(), t, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
@@ -330,6 +335,25 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
     rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
     let data = read.slice(..).get_mapped_range();
     Ok((0..h as usize).flat_map(|y| data[y * row as usize..y * row as usize + w as usize * 4].iter().copied()).collect())
+}
+
+pub fn damage_page() -> game::pages::run::RunPage {
+    game::pages::run::RunPage {
+        id: "Damage".into(),
+        damage: Some(sample_damage()),
+        entries: vec![game::pages::common::Entry::new("damage:upgrade", "Upgrade car"), game::pages::common::Entry::new("damage:repair", "Repair")],
+        ..Default::default()
+    }
+}
+
+fn sample_damage() -> game::pages::damage::DamageReport {
+    use game::pages::damage::Grade::{Heavy, Light, Ok as Fine, Severe};
+    game::pages::damage::DamageReport { stage: 2, timeline: vec![1.0, 0.8, 0.5, 0.2], health: 0.2, radiator: Severe, tyres: [Light, Fine, Heavy, Severe], dampers: [Fine, Light, Heavy, Severe] }
+}
+
+fn sample_standings() -> Vec<game::pages::common::Entry> {
+    use game::pages::common::{Entry, Row};
+    (1..=8).map(|n| Entry::new("", &format!("{n}. Player {n}")).value(&format!("+{:.2}s", n as f64 * 0.9), ui::theme::Role::Ink).kind(Row::Info)).collect()
 }
 
 fn sample_results() -> game::pages::results::Results {

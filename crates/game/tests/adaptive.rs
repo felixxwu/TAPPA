@@ -200,6 +200,16 @@ fn photo_enter_keeps_the_heading_and_drops_roll() {
 }
 
 #[test]
+fn an_orbit_started_at_a_radius_keeps_that_radius() {
+    let cfg = Config::defaults();
+    let centre = Vec3::new(10.0, 3.0, -4.0);
+    let o = Orbit::start_at(&cfg, centre, centre + Vec3::new(0.0, 0.0, 5.0), 100.0, 7.0);
+    let p = o.transform(130.0).origin - centre;
+    assert!(((p.x * p.x + p.z * p.z).sqrt() - 7.0).abs() < 1e-3);
+    assert_eq!(o.radius_m(), 7.0);
+}
+
+#[test]
 fn orbit_holds_its_radius_turns_with_time_and_recognises_its_centre() {
     let cfg = Config::defaults();
     let centre = Vec3::new(10.0, 3.0, -4.0);

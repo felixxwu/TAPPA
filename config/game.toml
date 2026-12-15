@@ -240,6 +240,7 @@ engine_gear_whine_gain = 0.0
 engine_gear_whine_hz_per_mps = 40.0
 engine_nitrous_hiss_gain = 0.02
 drive_mode = 0
+master_slider_top_db = -6.0
 music_stall_threshold_sec = 0.5
 music_resume_stable_sec = 0.4
 sfx_enabled = true
@@ -253,7 +254,7 @@ impact_ref_hp_loss = 560.0
 impact_max_loss = 640.0
 
 # Damage chain
-cooling_failure_hp_fraction = 0.5
+cooling_failure_hp_fraction = 0.25
 max_hp_mult = 1.0
 overheat_temp_threshold_c = 120.0
 engine_temp_max_c = 140.0
@@ -279,6 +280,10 @@ damage_wheel_toe_max = 0.28
 # Share of damper strength a crash removes (scaled by its share of max HP), and the most it can lose.
 damage_damper_wear_gain = 1.6
 damage_damper_wear_max = 0.9
+# Damage report grades: a corner reads light, heavy or severe at these shares of its limit.
+damage_report_light_frac = 0.2
+damage_report_heavy_frac = 0.5
+damage_report_severe_frac = 0.8
 bush_drag_strength = 0.04
 bush_drag_torque = 24.0
 bush_min_speed_kmh = 8.0
@@ -327,6 +332,14 @@ chase_look_touch_sensitivity = 0.008
 chase_look_stick_speed = 180.0
 chase_look_hold_s = 0.6
 chase_look_return_rate = 4.0
+# Rear-view mirror: a rear-facing second camera drawn into a top-centre inset. Width is a share of the pane width, aspect is width / height, top offset is a share of the pane height; eye height/back are car-local metres behind the tail, pitch looks down.
+mirror_width_frac = 0.36
+mirror_aspect = 3.0
+mirror_top_frac = 0.025
+mirror_eye_height_m = 1.9
+mirror_eye_back_m = 0.4
+mirror_pitch_down_deg = 4.0
+mirror_fov_deg = 32.0
 shake_max_deg = 0.5
 shake_frequency = 13.0
 shake_decay = 7.0
@@ -591,6 +604,7 @@ stunt_message_s = 3.0
 stunt_sfx_freq_hz = 1600.0
 stunt_sfx_duration_s = 0.1
 level_shop_orbit_m = 28.0
+level_damage_orbit_m = 18.0
 level_shop_orbit_rad_s = 0.12
 level_idle_orbit_after_s = 20.0
 level_idle_orbit_m = 15.0

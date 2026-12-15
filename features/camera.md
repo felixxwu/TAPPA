@@ -11,7 +11,11 @@
 `the_idle_orbit_waits_then_fades_in_from_the_driving_camera_and_reset_starts_over`);
 `crates/game/tests/pages.rs` (`the_camera_settings_offer_every_camera_mode`,
 `photo_mode_row_closes_the_menu_and_asks_the_host`); `crates/game/tests/run.rs`
-(`the_replay_shows_the_whole_car_even_from_the_cockpit`).
+(`the_replay_shows_the_whole_car_even_from_the_cockpit`), `crates/game/src/hud/live.rs`
+(`top_labels_clear_the_mirror_and_the_inset_is_centred_at_the_top`), `crates/render/src/mirror.rs`
+(`the_inset_is_centred_at_the_top_and_keeps_its_aspect`) and `crates/render/tests/renderer.rs`
+(`the_rear_mirror_draws_a_second_view_and_insets_it_top_centre`), and `crates/app/tests/mirror_frames.rs`
+(`the_label_box_matches_the_drawn_inset_in_the_window_and_in_screenshots`).
 
 The driving camera has three modes, `ORDER = [Chase, Bonnet, Cockpit]` (chase is the default),
 cycled with the `cycle_camera` action (C, or gamepad Y / North; `crates/game/src/input/table.rs`) or
@@ -35,8 +39,10 @@ unfocused (`Shell::set_away`) there is no wait, and regaining focus snaps back.
 ## Run page orbit
 
 While a run page that isn't a replay or the flyover is open (roadmap, results), the camera circles a
-point 1 m above the car (`Shell::start_car_orbit` → `Orbit::start`, `level_shop_orbit_m` /
-`level_shop_orbit_rad_s`), starting from the bearing the camera had.
+point 1 m above the car at `level_shop_orbit_m` (28 m). The damage report circles at
+`level_damage_orbit_m` (18 m) so the car fills more of the screen between its two cards.
+`Shell::start_car_orbit(game, radius_key)` builds it with `Orbit::start_at` and restarts it when the
+radius changes. Both use `level_shop_orbit_rad_s` and start from the bearing the camera had.
 
 ## Chase camera
 
@@ -123,6 +129,36 @@ the rate limit and steering assist) times `cockpit_steer_ratio` (`cockpit::wheel
 at the top of the rim shows how far it is turned. While it is shown the player's car body and wheels
 are hidden (`body_hidden`, `wheels_hidden`) but its lamps and shadow stay. Render it with
 `viewer --game-shot=<tick> --cam=cockpit`.
+
+## Rear-view mirror
+
+The **rear-view mirror** is a second scene renderer (`render::mirror`, `Renderer::frame`): the full scene is
+drawn again from a camera behind the car looking backward, into its own small offscreen target, then
+composited as a wide, shallow inset at the **top centre** of the pane (`World::draw_game` builds the camera
+with `rear_camera` from the car's smoothed pose; the eye sits `mirror_eye_height_m` up and `mirror_eye_back_m`
+past the tail, pitched down `mirror_pitch_down_deg`, with vertical FOV `mirror_fov_deg`). The inset is
+`mirror_width_frac` of the pane width and `mirror_aspect` wide in renderer pixels (the horizontal
+stretch makes it that much wider on screen), `mirror_top_frac` down from the top.
+
+- **Shown in all driving views** (chase, bonnet, cockpit), always on, in the main play pane and in each
+  split-screen pane (sized to its own pane). Hidden behind menus, the stage replay, spectating, photo mode,
+  the main-menu flyover, a wreck and any free/idle-orbit camera eye (`hud::live::mirror_shown`, plus the
+  `World::eye` / `Shell::eye_set` override checks).
+- **HUD top labels go under it**: `LiveHud::paint` starts its stack at `top_label_start(mirror_bottom)`,
+  set from `hud::live::mirror_rect` on the HUD's screen. That is the same `ui::stretch::mirror_inset`
+  the renderer draws with, its aspect multiplied by `Shell::frame_stretch` (`ui::stretch::frame_stretch`:
+  the renderer frame's x scale over its y scale in the screen): the horizontal stretch (1.15) in the window,
+  where the frame is presented stretched, and 1 in the unstretched screenshots (`viewer --game-shot=<tick> --ui=hud` PNGs).
+  Off-road, spectating, lobby wait and delta/penalty labels sit below the mirror.
+- **Pass sharing**: the renderer shares its uploaded level/car/effect buffers between the two cameras by
+  rendering the mirror in its own command buffer submitted before the main frame's uploads and pass, then
+  compositing the mirror texture over the graded frame in `color_view` (`mirror.wgsl`). The mirror pass
+  leaves out the cockpit interior and debug shapes; the main pass keeps them. P overlay row "mirror"
+  counts the duplicate scene draws; each pane pays them on web (draw-call bound) in exchange for a small
+  mirror fill-rate target. No post-process or grade on the mirror image.
+
+Config keys: `mirror_width_frac`, `mirror_aspect`, `mirror_top_frac`, `mirror_eye_height_m`,
+`mirror_eye_back_m`, `mirror_pitch_down_deg`, `mirror_fov_deg` in `config/game.toml`.
 
 ## Photo mode
 

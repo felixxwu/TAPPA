@@ -519,7 +519,7 @@ impl Menus {
     pub fn open_run(&mut self, page: super::run::RunPage) {
         let same = self.view == View::Run && self.is_open() && self.run_page.as_ref().is_some_and(|p| p.id == page.id);
         let keep = if same { self.page.as_ref().and_then(|p| p.selected_card(&self.tree)) } else { None };
-        let keep_key = if same && page.list { self.focused_key() } else { None };
+        let keep_key = if same { self.focused_key() } else { None };
         let keep_scroll = if same && page.list { self.scroll_node().map(|n| n.1) } else { None };
         if !same {
             self.teleport = None;
@@ -562,6 +562,10 @@ impl Menus {
 
     pub fn roadmap(&self) -> Option<&super::roadmap::Roadmap> {
         self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.roadmap.as_ref())
+    }
+
+    pub fn damage(&self) -> Option<&super::damage::DamageReport> {
+        self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.damage.as_ref())
     }
 
     pub fn replay_up(&self) -> bool {

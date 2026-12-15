@@ -42,6 +42,15 @@ impl Game {
         Some((label, wait))
     }
 
+    pub fn spectate_delta(&self) -> Option<(String, bool)> {
+        let pose = self.spectate_pose()?;
+        let run = self.systems.run.as_ref().filter(|r| pose.stage == r.k)?;
+        let facing = physics::vehicle::basis_from_quat(pose.rot).column(2);
+        let pace = pace_at(&run.ghost_line, &run.pace, [pose.pos[0], pose.pos[2]], [-facing.x, -facing.z])?;
+        let delta = pose.t - pace;
+        Some((super::delta_text(delta), delta <= 0.0))
+    }
+
     pub fn lobby_wait_hud(&self) -> Option<String> {
         if self.systems.spectate.is_some() || self.systems.run_screen != super::Screen::Stage {
             return None;
@@ -91,7 +100,59 @@ impl Game {
     }
 }
 
+fn pace_at(line: &[[f32; 2]], pace: &[f64], pos: [f32; 2], forward: [f32; 2]) -> Option<f64> {
+    let n = line.len().min(pace.len());
+    if n < 2 {
+        return None;
+    }
+    let mut facing = (f64::INFINITY, 0.0);
+    let mut any = (f64::INFINITY, 0.0);
+    for i in 0..n - 1 {
+        let (a, b) = (line[i], line[i + 1]);
+        let (ux, uz) = (b[0] - a[0], b[1] - a[1]);
+        let den = ux * ux + uz * uz;
+        let f = if den > 1e-9 { (((pos[0] - a[0]) * ux + (pos[1] - a[1]) * uz) / den).clamp(0.0, 1.0) } else { 0.0 };
+        let d = ((pos[0] - a[0] - ux * f).powi(2) + (pos[1] - a[1] - uz * f).powi(2)) as f64;
+        let p = pace[i] + (pace[i + 1] - pace[i]) * f as f64;
+        if d < any.0 {
+            any = (d, p);
+        }
+        if d < facing.0 && ux * forward[0] + uz * forward[1] > 0.0 {
+            facing = (d, p);
+        }
+    }
+    let best = if facing.0.is_finite() { facing } else { any };
+    best.0.is_finite().then_some(best.1)
+}
+
 fn clock(s: f64) -> String {
     let s = s.ceil() as i64;
     format!("{}:{:02}", s / 60, s % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pace_at;
+
+    fn hairpin() -> (Vec<[f32; 2]>, Vec<f64>) {
+        let out = (0..=10).map(|i| [i as f32 * 10.0, 0.0]);
+        let back = (0..=10).rev().map(|i| [i as f32 * 10.0, 3.0]);
+        let line: Vec<[f32; 2]> = out.chain(back).collect();
+        let pace = (0..line.len()).map(|i| i as f64).collect();
+        (line, pace)
+    }
+
+    #[test]
+    fn a_hairpin_is_read_on_the_leg_the_car_is_facing_along() {
+        let (line, pace) = hairpin();
+        assert_eq!(pace_at(&line, &pace, [50.0, 1.2], [-1.0, 0.0]), Some(16.0));
+        assert_eq!(pace_at(&line, &pace, [50.0, 1.2], [1.0, 0.0]), Some(5.0));
+    }
+
+    #[test]
+    fn with_no_leg_ahead_of_the_car_the_nearest_point_is_used() {
+        let line: Vec<[f32; 2]> = (0..=10).map(|i| [i as f32 * 10.0, 0.0]).collect();
+        let pace: Vec<f64> = (0..line.len()).map(|i| i as f64).collect();
+        assert_eq!(pace_at(&line, &pace, [50.0, 1.2], [0.0, 1.0]), Some(5.0));
+    }
 }

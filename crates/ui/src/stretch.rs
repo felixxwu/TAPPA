@@ -12,6 +12,19 @@ pub fn logical_size(window: [i32; 2], stretch: f32, design_height: f32) -> [i32;
     [(width as i32).max(1), h as i32]
 }
 
+pub fn frame_stretch(screen: [f32; 2], frame: [f32; 2]) -> f32 {
+    (screen[0] / frame[0].max(1.0)) * (frame[1].max(1.0) / screen[1].max(1.0))
+}
+
+pub fn mirror_inset(frame: [f32; 2], width_frac: f32, aspect: f32, top_frac: f32) -> [f32; 4] {
+    let (w, h) = (frame[0].max(1.0), frame[1].max(1.0));
+    let mw = (w * width_frac).round().clamp(1.0, w);
+    let mh = (mw / aspect.max(0.01)).round().clamp(1.0, h);
+    let x = ((w - mw) * 0.5).floor();
+    let y = (h * top_frac).round().clamp(0.0, h - mh);
+    [x, y, mw, mh]
+}
+
 pub fn safe_insets(window: [i32; 2], safe: [i32; 4], logical: [i32; 2]) -> [[f32; 2]; 2] {
     if window[0] <= 0 || window[1] <= 0 || safe[2] <= 0 || safe[3] <= 0 {
         return [[0.0; 2]; 2];

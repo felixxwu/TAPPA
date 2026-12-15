@@ -42,6 +42,7 @@ game's textures; `?level=levels/<name>.json` opens a save. `tools/open_level_edi
   - Junctions: the shader reads the window's junctions (nearest `JUNC_MAX`, with a status-line note if any are cut) from a float
     data texture (`setJuncTex`, `uJT` / `uJN`), not a fixed array.
   - Off: the localStorage autosave is skipped. Ground cover works at any size.
+- **Steep roads:** the **Steep roads** tool in the toolbar highlights every road segment whose **grade %** (|Δheight| / horizontal run × 100 between adjacent samples' smoothed road heights `sh`) is **greater than** the editable threshold (default 10%) in red in both the 2D map and the 3D view; the toolbar shows how many road segments are over the threshold. The classification is `LabGround::steep_samples` (`crates/labs/src/ground.rs`, returning a 0/1 flag per sample for the segment to the next sample; a segment crossing a chain boundary is never flagged); the lab only draws the mask (`steepPath` in 2D, `steepMesh` in 3D).
 - **Terrain:** seeded noise, or a real height grid (`heightmap`) carried in the save. Near the road the
   ground is pulled to the road's own level, smoothed along it, and stays flat for `level_road_flat_margin` in `config/game.toml` past the road edge (`bake::ground::FLAT_MARGIN`, which the lab's Rust ground uses too), then blends back to the LiDAR height over `FALLOFF` (1 m). The lab rebuilds the ground on a 1.5 m grid (`G`), the same as the game, so that blend shows.
 - **Road network:** `level.roads` is an array of chains, each a Hermite spline through nodes with a

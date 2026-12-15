@@ -8,7 +8,7 @@ throws grass and clods off-road.
 
 **Tests:** `crates/render/src/effects.rs`
 (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`,
-`wet_roads_raise_no_dust`). **Look check:** `viewer --game-shot=<tick>` on a gravel
+`wet_roads_raise_no_dust`, `ghost_cars_keep_their_own_dust_smoke_and_flames`). **Look check:** `viewer --game-shot=<tick>` on a gravel
 stretch of the replay (CLAUDE.md, "Looking at the game").
 
 ## Why opaque meshes
@@ -35,20 +35,24 @@ Variety and growth live in each puff's `shape` matrix:
 - `puff_size` eases out from `dust_puff_size_m` to `size × dust_puff_growth`, so a puff
   billows fast then hangs.
 
-`Effects::build_dust` writes every live puff's triangles into the shared opaque vertex
-list; all effects' opaque geometry goes out in one draw (`EffectsPass::draw`, the
-"fx solid" row in the P overlay).
+`push_dust` writes every live puff's triangles into the shared opaque vertex list; all
+effects' opaque geometry goes out in one draw (`EffectsPass::draw`, the "fx solid" row in
+the P overlay). Each ghost has its own `Dust` pool (a quarter of `dust_puff_max`,
+`GHOST_DUST_SHARE`) in `Effects::ghosts`, emitted from the ghost's wheel mounts with wheel
+contact assumed and no tyre-slip input, so ghosts raise gravel/snow dust by surface and
+speed and only smoke tarmac if a slip signal exists; their puffs merge into the same
+opaque list and "ghost effects" P row (no extra draw call).
 
 ## Lighting and near-camera hiding
 
-`build_dust` lights each face on the CPU: a sky/ground blend by the face normal's height
+`push_dust` lights each face on the CPU: a sky/ground blend by the face normal's height
 plus the sun by its angle, scaled by the weather's world light. Normals go through the
 inverse-transpose of `shape` because puffs are stretched unevenly. `effects.wgsl` adds
 the night headlight cone (`headlight()`, half strength) in both fragment entry points;
 `EffectsPass::upload` passes the headlights in.
 
 The chase camera drives straight through the trail, and a solid polygon sliding through
-the lens would black out the screen, so `build_dust` scales each puff by
+the lens would black out the screen, so `push_dust` scales each puff by
 `smoothstep(dust_puff_camera_hide_m, dust_puff_camera_show_m, distance to the eye)`:
 puffs near the lens shrink to nothing.
 

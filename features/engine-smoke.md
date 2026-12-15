@@ -1,8 +1,8 @@
 # Engine Smoke
 
-**Source:** `crates/render/src/emitters.rs` (`EngineSmoke`, `Smoke`), `crates/render/src/effects.rs` (`Effects::tick`, `build_smoke`), `crates/game/src/car_visual.rs` (`smoke_local`).
+**Source:** `crates/render/src/emitters.rs` (`EngineSmoke`, `Smoke`), `crates/render/src/effects.rs` (`Effects::tick`, `tick_others`, `push_smoke`), `crates/game/src/car_visual.rs` (`smoke_local`).
 
-**Tests:** `smoke_between_the_camera_and_the_car_covers_the_car` in `crates/render/tests/renderer.rs`; the misfire counter in `crates/engine_sim/src/engine.rs` (`healthy_engine_never_cuts`, `damaged_engine_cuts_intermittently_and_counts_onsets`).
+**Tests:** `smoke_between_the_camera_and_the_car_covers_the_car` in `crates/render/tests/renderer.rs`, `ghost_cars_keep_their_own_dust_smoke_and_flames` in `crates/render/src/effects.rs`; the misfire counter in `crates/engine_sim/src/engine.rs` (`healthy_engine_never_cuts`, `damaged_engine_cuts_intermittently_and_counts_onsets`).
 
 Grey smoke that puffs from the bonnet each time a **damaged engine misfires**, a
 visual companion to the [damage misfire](damage.md) fuel cut. A healthy engine never
@@ -35,10 +35,17 @@ smoke adds no draw call of its own (P overlay rows "fx solid" / "fx blended", fr
 - **Motion and look.** Each puff rises at `engine_smoke_rise_mps` plus a random
   `engine_smoke_scatter_mps` (rng stream `"engine_smoke"`), grows over its life up to
   `engine_smoke_growth` × `engine_smoke_size_m`, and fades to nothing
-  (`Smoke::scale`, `Smoke::alpha`), over `engine_smoke_lifetime_s`. `build_smoke` draws
+  (`Smoke::scale`, `Smoke::alpha`), over `engine_smoke_lifetime_s`. `push_smoke` draws
   each live puff as a small lumpy icosahedron (`blob`) in `engine_smoke_color`, dimmed
   by the light (`Params::lit`), into the blended list, which is drawn after the car so
   puffs in front of it cover it.
+
+Ghost cars smoke too: `Effects::tick_others` keeps one `EngineSmoke` per ghost id
+(`GhostFx`, pools sized by `GHOST_SMOKE_SHARE`), with the car-local smoke point looked up
+per model (`car_visual::smoke_local`). Remote/local poses carry `misfires`
+(serde-defaulted) and the pace ghost is a healthy stock opponent (no misfires), so ghost
+smoke comes from damaged player ghosts. The puffs join the shared blended list; the P
+overlay adds a "ghost effects" row for their tris (0 draw calls).
 
 ## Config knobs (`config/game.toml`, read by `Params::from_config`)
 

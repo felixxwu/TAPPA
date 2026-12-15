@@ -17,6 +17,7 @@ pub struct RunPage {
     pub confirm: Option<super::confirm::ConfirmSpec>,
     pub gift: Option<super::gift::Gift>,
     pub roadmap: Option<super::roadmap::Roadmap>,
+    pub damage: Option<super::damage::DamageReport>,
     pub replay: bool,
     pub list: bool,
     pub header_roles: Vec<theme::Role>,
@@ -29,7 +30,7 @@ pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
     if p.teleport.is_some() {
         return super::teleport::build(tree, &p.title).0;
     }
-    if p.results.is_some() || p.roadmap.is_some() || p.gift.is_some() || p.replay {
+    if p.results.is_some() || p.roadmap.is_some() || p.gift.is_some() || p.damage.is_some() || p.replay {
         return button_page(tree, p);
     }
     let selected = p.selected.min(p.entries.len().saturating_sub(1));
@@ -43,7 +44,7 @@ pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
 fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let root = tree.add(None, Kind::Control);
     tree.full_rect(root);
-    if !p.replay {
+    if !p.replay && p.damage.is_none() {
         let dim = tree.add(Some(root), Kind::ColorRect);
         tree.full_rect(dim);
         tree.m(dim).color = theme::PANEL_DIM;

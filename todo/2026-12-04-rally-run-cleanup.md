@@ -1,6 +1,6 @@
 # Rally runs: clean-up
 
-**Status:** 2026-12-04. Follows `todo/2026-12-04-rally-run-mode.md`. The unreachable free-roam code (shops, garage, parts, tune, deliveries, map page, cargo, NPC talk, teleports, `profile.parts`) is deleted; what is left is below.
+**Status:** 2026-12-04. The unreachable free-roam code (shops, garage, parts, tune, deliveries, map page, cargo, NPC talk, teleports, `profile.parts`) is deleted; what is left is below.
 
 ## 1. Free-roam leftovers
 - Level data and tools: `teleports`, `shops` stock, `farmSites`, `plots`, `farmCameras` in `hafren_5km.json` and the level editor, and the `tools/levels` readers. Kept because the yard (for-sale cars on shop forecourts, scenery) and `plots` still read them; drop the yard first, then the data.

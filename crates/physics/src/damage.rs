@@ -39,7 +39,7 @@ impl Default for DamageConfig {
             impact_ref_speed_kmh: 30.0,
             impact_ref_hp_loss: 560.0,
             impact_max_loss: 640.0,
-            cooling_failure_hp_fraction: 0.5,
+            cooling_failure_hp_fraction: 0.25,
             overheat_temp_threshold_c: 120.0,
             engine_temp_max_c: 140.0,
             engine_heat_c_per_s: 4.0,
@@ -347,7 +347,7 @@ mod tests {
 
     fn thermal_cfg() -> DamageConfig {
         DamageConfig {
-            cooling_failure_hp_fraction: 0.5,
+            cooling_failure_hp_fraction: 0.25,
             overheat_temp_threshold_c: 120.0,
             engine_temp_max_c: 140.0,
             engine_heat_c_per_s: 2.0,
@@ -661,17 +661,20 @@ mod tests {
 
     #[test]
     fn cooling_breaks_at_the_failure_fraction_and_stays_broken() {
-        let cfg = thermal_cfg();
-        let mut d = thermal_model();
-        d.hp = 501.0;
-        d.thermal_step(0.1, 1.0, 0.0, &cfg);
-        assert!(!d.cooling_broken);
-        d.hp = 500.0;
-        d.thermal_step(0.1, 0.0, 0.0, &cfg);
-        assert!(d.cooling_broken);
-        d.hp = 900.0;
-        d.thermal_step(0.1, 0.0, 0.0, &cfg);
-        assert!(d.cooling_broken);
+        for fraction in [0.25, 0.5] {
+            let cfg = DamageConfig { cooling_failure_hp_fraction: fraction, ..thermal_cfg() };
+            let mut d = thermal_model();
+            let at = d.max_hp * fraction;
+            d.hp = at + 1.0;
+            d.thermal_step(0.1, 0.0, 0.0, &cfg);
+            assert!(!d.cooling_broken);
+            d.hp = at;
+            d.thermal_step(0.1, 0.0, 0.0, &cfg);
+            assert!(d.cooling_broken);
+            d.hp = d.max_hp * 0.9;
+            d.thermal_step(0.1, 0.0, 0.0, &cfg);
+            assert!(d.cooling_broken);
+        }
     }
 
     #[test]

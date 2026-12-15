@@ -5,6 +5,7 @@
    "label": "Engine",
    "blurb": "More power.",
    "icon": "engine_swap",
+   "price": 6000,
    "system": "power",
    "step": "run_engine_level_step"
   },
@@ -13,6 +14,7 @@
    "label": "Tyres",
    "blurb": "More grip.",
    "icon": "tire",
+   "price": 5000,
    "system": "grip",
    "step": "run_tyre_level_step"
   },
@@ -21,6 +23,7 @@
    "label": "Brakes",
    "blurb": "Stronger braking.",
    "icon": "brakes",
+   "price": 4000,
    "system": "brake",
    "step": "run_brake_level_step",
    "max": 2
@@ -30,6 +33,7 @@
    "label": "Indestructible",
    "blurb": "Never takes damage.",
    "icon": "shield",
+   "price": 10000,
    "system": "hp",
    "max": 2
   },
@@ -38,6 +42,7 @@
    "label": "Weight",
    "blurb": "Lighter car.",
    "icon": "lightweight",
+   "price": 5000,
    "system": "weight",
    "step": "run_weight_level_step"
   },
@@ -46,6 +51,7 @@
    "label": "Downforce",
    "blurb": "Grip at speed.",
    "icon": "aero",
+   "price": 6000,
    "system": "downforce",
    "step": "run_downforce_level_step"
   },
@@ -54,6 +60,7 @@
    "label": "Gearbox",
    "blurb": "Near-instant gear changes and a limited-slip diff.",
    "icon": "gearbox",
+   "price": 5000,
    "system": "gearbox",
    "step": "run_gearbox_shift_s",
    "max": 2
@@ -63,6 +70,7 @@
    "label": "Streamlining",
    "blurb": "Less drag.",
    "icon": "streamline",
+   "price": 4000,
    "system": "drag",
    "step": "run_drag_level_step",
    "max": 2
@@ -111,6 +119,7 @@
    "label": "Nitrous",
    "blurb": "Hold for a burst of power, one tank a stage.",
    "icon": "nitrous",
+   "price": 6000,
    "system": "nitrous",
    "max": 4
   },

@@ -354,7 +354,8 @@ impl Player {
 
     fn claim_seat(&mut self, ev: &DeviceEvent) -> bool {
         let active = self.play.as_ref().is_some_and(|p| p.game.systems.local_join && p.game.systems.lobby.as_ref().is_some_and(|l| l.is_host()));
-        let can_add = self.seats.len() < seats::MAX_SEATS && self.seat_rx.is_none();
+        let lobby_count = self.play.as_ref().and_then(|p| p.game.systems.lobby.as_ref()).map(|l| l.count());
+        let can_add = seats::can_add_seat(self.seats.len(), lobby_count) && self.seat_rx.is_none();
         let Some((dev, claim)) = seats::join_request(ev, active, |d| self.primary_dev == Some(d) || self.seats.iter().any(|s| s.device == d), can_add) else { return false };
         if !claim {
             return true;
@@ -1037,7 +1038,14 @@ impl App for Player {
         let mut ffb_ms = 0.0;
         let mut ffb_spring = f32::NAN;
         if self.ffb.is_some() || self.opts.wheel_script {
-            let live = self.wheel.active() && !play.game.menu_up && !play.game.paused;
+            let live = game::input::wheel::ffb_live(game::input::wheel::FfbGates {
+                wheel_active: self.wheel.active(),
+                menu_up: play.game.menu_up,
+                paused: play.game.paused,
+                replaying: play.game.systems.playback.is_some(),
+                spectating: play.game.systems.spectate.is_some(),
+                loading: gfx.shell.is_loading(),
+            });
             let c = &play.game.config;
             let speed_kmh = play.game.car.vehicle.linear_velocity.length() as f64 * 3.6;
             let out = self.feel.step(game::input::wheel::FeelIn {

@@ -32,7 +32,8 @@ impl Track {
         };
         let (t0, a) = &self.poses[i - 1];
         let (t1, b) = &self.poses[i];
-        let k = ((draw - t0) / (t1 - t0)) as f32;
+        let kf = (draw - t0) / (t1 - t0);
+        let k = kf as f32;
         let lerp = |x: f32, y: f32| x + (y - x) * k;
         let sign = if dot(a.rot, b.rot) < 0.0 { -1.0 } else { 1.0 };
         let mut rot = [0.0; 4];
@@ -41,12 +42,14 @@ impl Track {
         }
         let len = dot(rot, rot).sqrt().max(1e-6);
         Some(Pose {
+            t: a.t + (b.t - a.t) * kf,
             pos: [lerp(a.pos[0], b.pos[0]), lerp(a.pos[1], b.pos[1]), lerp(a.pos[2], b.pos[2])],
             rot: rot.map(|c| c / len),
             speed: lerp(a.speed, b.speed),
             steer: lerp(a.steer, b.steer),
             rpm: lerp(a.rpm, b.rpm),
             throttle: lerp(a.throttle, b.throttle),
+            brake: lerp(a.brake, b.brake),
             ..b.clone()
         })
     }
@@ -119,6 +122,28 @@ mod tests {
             assert!((dot(r, r) - 1.0).abs() < 1e-4, "{r:?}");
             assert!(r[3] > 0.0, "took the long way round: {r:?}");
         }
+    }
+
+    #[test]
+    fn a_track_lerps_the_brake_lamp_and_keeps_the_latest_effect_counters() {
+        let mut t = Track::default();
+        let mut a = pose(0.0, ID);
+        a.t = 10.0;
+        a.brake = 0.0;
+        a.misfires = 1;
+        a.limiter_cuts = 2;
+        let mut b = pose(10.0, ID);
+        b.t = 10.4;
+        b.brake = 1.0;
+        b.misfires = 5;
+        b.limiter_cuts = 9;
+        b.nitrous = true;
+        t.push(a, 1.0);
+        t.push(b, 1.2);
+        let p = t.at(1.2).unwrap();
+        assert!((p.brake - 0.5).abs() < 1e-4, "brake {}", p.brake);
+        assert!((p.t - 10.2).abs() < 1e-6, "the stage clock is interpolated too: {}", p.t);
+        assert_eq!((p.misfires, p.limiter_cuts, p.nitrous), (5, 9, true), "counters stay at the newest pose");
     }
 
     #[test]

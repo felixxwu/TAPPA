@@ -3,7 +3,7 @@
 **Source:** `crates/game/src/car_visual.rs` (`lamp_locals`, `lamp_levels`, `headlight_amount`,
 `Game::lamp_levels`), `crates/render/src/car.rs` (`Lamps`, `LampLook`, the `car flare`
 pipeline), `crates/render/shaders/car_lamps.wgsl` (`flare_vs`, `flare_fs`),
-`crates/app/src/viewer.rs` (`set_lamps`).
+`crates/app/src/viewer.rs` (`set_lamps`, `ghost_lamps`, `pose_ghost`, `pose_players`).
 
 **Tests:** `crates/game/src/car_visual.rs` (`tail_lamps_follow_the_brake_or_run_dim_at_night`,
 `headlight_amount_reads_the_rows_named_field`), `crates/render/src/car.rs`
@@ -62,4 +62,12 @@ The flare shape is procedural (no texture). `LampLook::from_config` reads `lamp_
 Each frame `viewer.rs` `set_lamps` copies `Game::lamps`, `Game::lamp_levels` and the
 `LampLook` onto the renderer's `Car::lamps`, and sets the headlight `Cone`. `Car` writes the
 instances in its per-frame update and skips the draw when none glow. The P overlay row is
-"lamp flares". Only the player's car has lamps.
+"lamp flares".
+
+Ghost cars have lamps too: the pace ghost and every remote/local player ghost use per-model
+lamp offsets (`car_visual::lamp_locals`) with `lamp_levels` at the current night/brightness
+and the ghost's brake level (poses carry `brake`; the pace ghost derives it from its target
+acceleration). `pose_ghost`/`pose_players` set `Car::lamps` and `Frame` calls `draw_flares`
+for the pace ghost and each player ghost as well as the player's car — each ghost's flare
+pass adds one draw call, counted under "ghost car"/"player ghosts" in the P overlay. The
+headlight cone stays player-only (the material/prop passes bind one cone).

@@ -154,6 +154,14 @@ impl Payout {
 
 pub const REPAIR: &str = "repair";
 
+fn draft_slot_rng(seed: u64, stage: usize, slot: usize, host_card: &str) -> Rng {
+    let mut h = seed ^ (stage as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (slot as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    for b in host_card.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x1000_0000_01B3);
+    }
+    Rng::new(h)
+}
+
 const PACE_SPAN: usize = 10;
 
 pub struct Run {
@@ -180,6 +188,7 @@ pub struct Run {
     pub victory_bonus: i64,
     pub xp_from: i64,
     pub offer: Vec<String>,
+    pub hp_history: Vec<f32>,
     pub taken: Vec<(String, i64)>,
     pub params: Params,
     pub coins: Vec<[f32; 2]>,
@@ -195,7 +204,7 @@ pub struct Run {
 impl Run {
     pub fn new(car: &str, opponent: &str, pay_mult: f64, seed: u64, mut params: Params) -> Run {
         params.weather = draw_weather(&params, &mut Rng::new(seed ^ WEATHER_SEED));
-        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), rng: Rng::new(seed), seed, params }
+        Run { car: car.into(), opponent: opponent.into(), pay_mult, k: 0, phase: Phase::Countdown, stage: None, progress: 0, elapsed_s: 0.0, penalty_s: 0.0, left_route: None, countdown_s: 0.0, target_s: 0.0, pace: Vec::new(), ghost_grip: 1.0, at: [0.0; 2], ghost_line: Vec::new(), shown_line: Vec::new(), brake_limit: Vec::new(), pay: Payout::default(), earned: 0, victory_bonus: 0, xp_from: 0, offer: Vec::new(), hp_history: Vec::new(), taken: Vec::new(), coins: Vec::new(), coins_got: 0, start_coins: Vec::new(), retries_left: params.retries.max(0), spent: Default::default(), cum: Vec::new(), rng: Rng::new(seed), seed, params }
     }
 
     pub fn rng(&mut self) -> &mut Rng {
@@ -247,6 +256,7 @@ impl Run {
         self.left_route = None;
         self.countdown_s = self.params.countdown_s;
         self.pay = Payout::default();
+        self.hp_history.clear();
         self.phase = Phase::Countdown;
     }
 
@@ -379,21 +389,81 @@ impl Run {
         true
     }
 
+    pub fn roll_draft(&mut self, pool: &[String]) -> Vec<String> {
+        let mut pool = pool.to_vec();
+        self.rng.shuffle(&mut pool);
+        pool.truncate(self.params.cards);
+        pool
+    }
+
     pub fn advance(&mut self, pool: &[String]) {
-        if self.phase != Phase::Cleared {
+        if !self.advanceable() {
             return;
+        }
+        let cards = self.roll_draft(pool);
+        self.open_draft(&cards);
+    }
+
+    pub fn advance_with(&mut self, cards: &[String]) {
+        if !self.advanceable() {
+            return;
+        }
+        self.open_draft(cards);
+    }
+
+    fn advanceable(&mut self) -> bool {
+        if self.phase != Phase::Cleared {
+            return false;
         }
         if self.k + 1 >= self.params.stages {
             self.victory_bonus = (self.params.victory_bonus * self.pay_mult).round() as i64;
             self.earned += self.victory_bonus;
             self.phase = Phase::Victory;
-            return;
+            return false;
         }
-        let mut pool = pool.to_vec();
-        self.rng.shuffle(&mut pool);
-        pool.truncate(self.params.cards);
-        self.offer = pool.into_iter().chain(std::iter::once(REPAIR.to_string())).collect();
+        true
+    }
+
+    fn open_draft(&mut self, cards: &[String]) {
+        self.offer = cards.to_vec();
         self.phase = Phase::Draft;
+    }
+
+    pub fn repair_advance(&mut self) -> bool {
+        if self.phase == Phase::Cleared {
+            if !self.advanceable() {
+                return false;
+            }
+        } else if self.phase != Phase::Draft {
+            return false;
+        }
+        self.offer.clear();
+        self.k += 1;
+        true
+    }
+
+    pub fn shared_draft(&self, host: &[String], own_pool: &[String]) -> Vec<String> {
+        let reserved: Vec<&String> = host.iter().filter(|c| own_pool.contains(c)).collect();
+        let mut used: Vec<String> = Vec::new();
+        let mut cards = Vec::new();
+        for (slot, card) in host.iter().enumerate() {
+            if own_pool.contains(card) && !used.contains(card) {
+                used.push(card.clone());
+                cards.push(card.clone());
+                continue;
+            }
+            let mut cand: Vec<&String> = own_pool.iter().filter(|c| !used.contains(c) && !reserved.contains(c)).collect();
+            if cand.is_empty() {
+                cand = own_pool.iter().filter(|c| !used.contains(c)).collect();
+            }
+            if cand.is_empty() {
+                continue;
+            }
+            let pick = cand[draft_slot_rng(self.seed, self.k, slot, card).below(cand.len())].clone();
+            used.push(pick.clone());
+            cards.push(pick);
+        }
+        cards
     }
 
     pub fn pick(&mut self, key: &str) -> Option<i64> {
@@ -479,12 +549,60 @@ mod tests {
         assert!(r.pay.total() > 0);
         r.advance(&["a".into(), "b".into(), "c".into(), "d".into()]);
         assert_eq!(r.phase, Phase::Draft);
-        assert_eq!(r.offer.last().map(String::as_str), Some(REPAIR));
-        assert_eq!(r.offer.len(), 1 + r.params.cards);
+        assert_eq!(r.offer.len(), r.params.cards);
+        assert!(!r.offer.contains(&REPAIR.to_string()), "repair is chosen on the damage report, not in the draft");
         assert!(r.pick("nope").is_none());
         let k = r.offer[0].clone();
         assert_eq!(r.pick(&k), Some(1));
         assert_eq!(r.level(&k), 2, "that item, one level up");
+        assert_eq!(r.k, 1);
+    }
+
+    #[test]
+    fn repair_advance_skips_the_draft_and_clears_an_open_offer() {
+        let mut r = Run::new("x", "o", 1.0, 1, params());
+        r.begin_stage(straight(11), steady(11));
+        drive(&mut r, 30.0);
+        assert_eq!(r.phase, Phase::Cleared);
+        assert!(r.repair_advance(), "from cleared it goes straight to the next stage");
+        assert_eq!((r.k, r.phase), (1, Phase::Cleared));
+        r.advance_with(&["a".into(), "b".into()]);
+        assert_eq!(r.phase, Phase::Draft);
+        assert!(r.repair_advance(), "after opening the draft it still skips it");
+        assert_eq!(r.k, 2);
+        assert!(r.offer.is_empty());
+        let mut last = Run::new("x", "o", 1.0, 1, params());
+        last.k = last.params.stages - 1;
+        last.begin_stage(straight(11), steady(11));
+        drive(&mut last, 30.0);
+        assert!(!last.repair_advance(), "the last stage finishes the run instead");
+        assert_eq!(last.phase, Phase::Victory);
+    }
+
+    #[test]
+    fn shared_draft_keeps_takeable_cards_and_substitutes_the_rest_deterministically() {
+        let r = Run::new("x", "o", 1.0, 7, params());
+        let host: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        let own: Vec<String> = ["a", "x", "y", "z"].map(String::from).to_vec();
+        let got = r.shared_draft(&host, &own);
+        assert_eq!(got.len(), 3, "still three cards");
+        assert_eq!(got[0], "a", "a card the guest has is kept in its slot");
+        assert!(got.iter().all(|c| own.contains(c)), "every card comes from the guest's own pool");
+        assert_eq!(got, r.shared_draft(&host, &own), "the substitution is deterministic");
+        let all_shared = r.shared_draft(&host, &host);
+        assert_eq!(all_shared, host, "with the same pool the host's cards are unchanged");
+    }
+
+    #[test]
+    fn a_shared_offer_opens_the_draft_with_the_hosts_cards() {
+        let mut r = Run::new("x", "o", 1.0, 1, params());
+        r.begin_stage(straight(11), steady(11));
+        drive(&mut r, 30.0);
+        assert_eq!(r.phase, Phase::Cleared);
+        r.advance_with(&["b".into(), "a".into()]);
+        assert_eq!(r.phase, Phase::Draft);
+        assert_eq!(r.offer, vec!["b".to_string(), "a".to_string()]);
+        assert_eq!(r.pick("a"), Some(1));
         assert_eq!(r.k, 1);
     }
 
@@ -680,7 +798,7 @@ mod tests {
                 r.begin_stage(straight(11), steady(11));
                 drive(r, 30.0);
                 r.advance(&[]);
-                if k + 1 < r.params.stages { r.pick(REPAIR); }
+                if k + 1 < r.params.stages { r.repair_advance(); }
             }
             assert_eq!(r.phase, Phase::Victory);
         }

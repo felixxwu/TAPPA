@@ -56,6 +56,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `safe_insets`: Window pixels of the safe area (x, y, w, h) to (start, end) insets in logical pixels: left/top and right/bottom.
 - `safe_shift`: How far an edge anchored at `anchor` (0 = start side, 1 = end side) moves for the given insets.
+- `frame_stretch`: How much a frame is stretched when it is shown in a screen: its x scale over its y scale (1 when shown unstretched).
+- `mirror_inset`: The rear-view inset in a frame: centred, `width_frac` of the width, `aspect` wide in the frame's own pixels, `top_frac` down. The renderer draws it and the HUD clears its labels below it.
 - `device_scale`: Whole device pixels per UI pixel for a window `height` px tall: the integer nearest the design height, never below 1, so every glyph pixel covers the same number of device pixels.
 - `pixel_frame`: The UI frame for a window drawn at an integer scale: (laid-out size in UI px, size the shader maps to the window exactly, scale). The shader size may be fractional, so a UI pixel is always exactly `scale` device pixels.
 

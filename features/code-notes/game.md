@@ -24,9 +24,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/audio/buses.rs`
 
-- `slider_to_amplitude`: Settings sliders are cubed-ish so the middle of the slider is a comfortable level.
+- `slider_to_amplitude`: Raises a slider position to the 1.66 power so that each +10 dB doubles perceived loudness and the slider tracks it.
 - `Buses`: `None` is a bus that does not exist yet; Master always does.
-- `set_slider`: Sets a slider position on an existing bus and returns the dB written, or `None` when the bus is missing.
+- `set_slider`: Sets a slider position on an existing bus and returns the dB written, or `None` when the bus is missing; `top_db` is the dB at full position.
 
 ## `crates/game/src/audio/engine_feed.rs`
 
@@ -214,6 +214,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `max_level`: The highest level `id` goes to: its own `max`, or `usual` when it has none.
 - `AWD_KIT`: The one conversion a run's draft can offer, to a car not already driving all its wheels.
 - `shop_parts`: Every part that can be bought for car `car_id`: the catalogue's, and a conversion to each layout it doesn't have.
+- `shop_items`: Everything the Garage sells for `car_id`: every stock system plus `shop_parts`.
+- `starting_taken`: A run's starting taken levels from an owned record's fitted systems above stock, so the draft starts at their bought level.
 - `part_type`: A car holds one part of each type: every conversion is the same type.
 - `base_price`: What part `id` costs before the car's own price scale.
 - `drawback`: The fixed cost of having part `id` fitted, in a few words.
@@ -509,6 +511,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/pages/conflict.rs`
 
 - `spec`: Decide later is first and the back action, so Back never overwrites either side.
+
+## `crates/game/src/pages/damage.rs`
+
+- `DamageReport::new`: Grades each corner's alignment and damper wear, and the cooling, into `Grade` levels; a timeline with no samples falls back to the current health.
+- `Grading::from_config`: The grade shares and the wear limits the grades are measured against.
+- `layout`: The two cards and the check card's column positions, sized from the font so every grade word fits.
+- `counted_percent`: The percentage shown during the scan, counting up to the exact final value.
+- `paint`: Draws the title and both cards; the cards fade in, and the check card's rows reveal one after another.
 
 ## `crates/game/src/pages/gift.rs`
 
@@ -1124,7 +1134,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_pool`: The upgrades a draft deals from: the systems and an AWD conversion. Bought parts have no cards of their own, they level up with a system.
 - `tick_run`: One game tick of the run: clock, progress, and the end of a stage.
 - `tick_run`: Shown like a stunt's pay, though it is paid with the stage at the finish.
-- `run_settle`: A stage's end, alone or once the lobby has settled it: pay, or the failed / over screen.
+- `run_settle`: A stage's end, alone or once the lobby has settled it: pay, or the failed / over screen; a cleared stage also saves the tape's HP keyframes into `Run::hp_history` for the damage report.
 - `run_settle`: XP is the stage's whole pay; the screen shows the bar filling from where it stood before.
 - `run_page`: The current screen's model; `None` while a stage is on.
 - `run_page`: Only a rally still to be won stands out.
@@ -1134,8 +1144,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_key`: A card is only taken once its figures are confirmed.
 - `run_leave`: From a finished run back to the main screen.
 - `opened_since`: The cars the player's level opened since they had `xp` XP.
-- `run_continue`: After the pay (and any level-up) screen: the victory screen, or the draft.
-- `run_pick`: Refitting the car mends it, but only Repair should.
+- `run_continue`: From the damage report's Upgrade car button (and the last stage): the victory screen, or the draft.
+- `leaderboard_continue`: The leaderboard's Continue: a cleared stage goes on to the damage report (or victory on the last stage), a failed one settles into the Failed or Over screen.
+- `run_pick`: Refitting the car would mend it; a picked upgrade carries the lost HP over and only Repair mends.
+- `run_damage_repair`: The damage report's Repair button: mends the car and the next stage's turn, skipping the draft.
+- `run_after_stage`: After a cleared stage's pay (and the lobby leaderboard): the last stage wins the run, else the damage report opens.
+- `hp_fraction`: The car's current HP as a 0..1 share, for the damage report when there is no tape.
 - `behind_ghost`: Drives the failed stage again from its start, on a free retry: the same route, ghost and coins, the car's damage all mended. Where the car waits: `run_start_behind_ghost_cars` of its own lengths behind the ghost's start, so the race reads at the green light.
 - `run_retry`: The replay shows the attempt that cleared the stage, not the one that failed.
 - `run_give_up`: Turns down the retry: the run is over.
@@ -1149,17 +1163,16 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/run/game/lobby_flow.rs`
 
-- `lobby_page`: The invite and waiting-for-cars pages; `None` while spectating, so the stage HUD shows.
+- `lobby_page`: The invite, waiting-for-cars and leaderboard pages; `None` while spectating, so the stage HUD shows.
 - `lobby_dress`: In a lobby, guests can't pick a retry: the Failed page waits for the host instead.
 - `lobby_key`: Handles a press that means something different in a lobby; false when it should go the single-player way.
 - `lobby_quit`: The pause menu's Quit run in a lobby: this player leaves the rally (the host leaving ends it for all) but stays in the lobby.
 - `lobby_report`: In a lobby, a stage that just ended is reported and waits for the others; true when it did (so nothing is paid yet).
 - `lobby_report`: The run is out of `systems` while it ticks, so a result settled right now is applied to it here.
-- `lobby_min_level`: The lowest player level in the lobby, which decides the rallies it can race; `None` alone.
 - `lobby_tick`: Each game tick: runs the lobby's clock (the 30 s wait) and acts on what it decides.
 - `lobby_out`: Queues messages for the app to send and acts on events at once.
 - `lobby_event`: Back on the roadmap, so everyone starts the retry together.
-- `lobby_result`: The lobby settled the stage: anyone still driving stops, a group clear pays the stage, then the usual pay or failed screen.
+- `lobby_result`: The lobby settled the stage: anyone still driving stops; a cleared stage is paid and goes on to Finish/Replay/Cleared, a failed one opens the leaderboard before the Failed or Over screen.
 
 ## `crates/game/src/world_systems/run/game/mp_menu.rs`
 
@@ -1199,6 +1212,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `spectate_tick`: Several ticks can run in one frame; each moves the clock on so the camera never sees the car stand still then jump.
 - `spectate_hud`: The top label and the wait's countdown while spectating.
 - `lobby_wait_hud`: For a player still driving once someone else has finished: how long is left before the stage ends for everyone.
+- `pace_at`: The ghost line's pace at a point: the nearest leg the car is heading along, so a hairpin reads the leg being driven (any leg when none faces that way).
 - `spectate_ground`: The watched player's car on the ground: where it is and the way it faces, for the minimap.
 - `lobby_now`: The lobby's clock in seconds; it only has to agree with itself. ponytail: game ticks, so it stops while paused; swap for a host clock if the wait must run behind a menu.
 - `spectate_pose`: Where the watched player is now, smoothed between their messages the same way their ghost car is drawn.
@@ -1214,7 +1228,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `can_fit`: Whether bought part `part` can go on `car`: a slot is free and no part of its type is on (a conversion swaps for another).
 - `toggle_part`: Fits a bought part, or takes a fitted one off; both are free.
 - `buy_part`: Buys `part` for owned car `car`, fitting it if there is room.
-- `run_record`: `car` as a run starts it: its fitted parts, each at level 1.
+- `run_record`: `car` as a run starts it: its fitted parts at level 1, and its fitted stock systems at level 2 (their first upgrade step).
 
 ## `crates/game/src/world_systems/run/ghost.rs`
 
@@ -1252,8 +1266,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `done`: Each player done with the stage, and whether they beat the target.
 - `quit_rally`: This player quits the rally but stays in the lobby. The host quitting ends the rally for everyone.
 - `player_number`: 1-based, in the order players joined; the host is 1.
+- `Standing`: One row of the stage leaderboard: a player and their finishing time (`None` when they gave up, wrecked or timed out).
 - `drop_racer`: Host only: a player left the rally; the stage and later starts stop waiting for them.
-- `record`: Host only: notes a player done with the stage and settles it once everyone is in.
+- `record`: Host only: notes a player done with the stage (with their time, if they finished) and settles it once everyone is in.
+- `standings`: The last settled stage's ordered rows: finishers by time, then DNFs, as broadcast in `Msg::Result`.
 - `record`: Tells the guests who is done, so their wait timer and still-driving list match the host's.
 - `Room`: A host and its guests wired together in memory, with every event each side got.
 - `pump`: Delivers every queued message: a guest only reaches the host, the host reaches whoever `to` names.
@@ -1287,7 +1303,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `draw_weather`: A run's weather per stage from the pool (easiest first): the first stage gets the easiest, later stages lean towards harder weather the further in they are, and the last `weather_hard_last` never get the easiest.
 - `Payout`: What a cleared stage paid.
 - `stunts`: Stunt money earned on the stage (already in the purse).
-- `REPAIR`: The key of the card that repairs the car.
+- `REPAIR`: The old Repair card key, still accepted by `Run::pick` for old saves; repair is chosen on the damage report now.
 - `PACE_SPAN`: Route samples either side of the car's progress the ghost's line is searched over.
 - `opponent`: The car raced against, which a win hands over.
 - `pay_mult`: What this opponent pays against the cheapest.
@@ -1302,7 +1318,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `brake_limit`: The speed the player's car may carry at each sample of `shown_line` and still make the bends ahead.
 - `earned`: Money the run has earned: stage pay, fast bonuses, stunts and the victory bonus.
 - `xp_from`: The player's XP before this stage's pay went in (the cleared screen fills the bar from there).
-- `offer`: Card keys on offer, Repair first.
+- `offer`: Upgrade card keys on offer (no Repair card).
+- `hp_history`: The cleared stage's HP fractions over time, from the tape's keyframes, for the damage report.
+- `repair_advance`: Repair chosen on the damage report: skips any open draft and moves to the next stage; the last stage wins the run instead.
 - `taken`: The upgrades taken this run and how many times each.
 - `coins`: The stage's coins still standing, and how many were taken.
 - `start_coins`: The stage's coins as it began, put back for a retry.
@@ -1331,7 +1349,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `fast`: Never more than the stage itself pays, however far under the target time.
 - `finish`: Stunt money is already in the purse; the rest is paid by the host from `pay`.
 - `advance`: After the pay screen: the last stage wins the run, else the cards are drawn from `pool` (the keys that can still be levelled).
-- `pick`: Takes card `key`; the run moves on to the next stage (which the host then builds). Returns how many times the card is now held (0 for Repair), or `None` for a key not on offer.
+- `pick`: Takes card `key`; the run moves on to the next stage (which the host then builds). Returns how many times the card is now held (0 for the old Repair key), or `None` for a key not on offer.
 - `quit`: Ends the run by the player's choice.
 - `level`: The level `key` is at: 1 as every run starts, one more for each time it was taken.
 - `held`: How often `key` has been taken this run.

@@ -85,6 +85,11 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     game.car.damage.damper_wear = [0.2; 4];
     game.car.damage.engine_temp = 100.0;
     game.run_key("continue");
+    assert_eq!(game.systems.run_screen, Screen::Damage);
+    let report = game.run_page().unwrap().damage.expect("the cleared stage has a damage report");
+    assert!(report.timeline.len() >= 2, "the tape keyframes give the timeline: {:?}", report.timeline);
+    game.run_key("damage:upgrade");
+    assert_eq!(game.systems.run_screen, Screen::Draft);
     let card = game.run_page().unwrap().entries.iter().map(|e| e.key.clone()).find(|k| k != "repair").unwrap();
     game.run_key(&card);
     game.run_key("run:take");

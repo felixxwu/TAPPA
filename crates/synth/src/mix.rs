@@ -35,7 +35,7 @@ pub enum Command {
     Engine { voice: usize, synth: Box<Synth> },
 }
 
-pub const ENGINES: usize = 4;
+pub const ENGINES: usize = 8;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EngineFrame {
@@ -91,7 +91,7 @@ pub struct Slot {
 
 impl Slot {
     pub fn new() -> Slot {
-        Slot { seq: AtomicU64::new(0), words: Default::default() }
+        Slot { seq: AtomicU64::new(0), words: std::array::from_fn(|_| AtomicU64::new(0)) }
     }
 
     fn write(&self, frames: &[EngineFrame; ENGINES]) {
@@ -276,7 +276,7 @@ impl Mixer {
     pub fn new(rate: f64, commands: Receiver<Command>, slot: Arc<Slot>) -> Mixer {
         Mixer {
             rate,
-            synths: [None, None, None, None],
+            synths: std::array::from_fn(|_| None),
             frames: silent_frames(),
             cues: [[false; 3]; ENGINES],
             beeps: [BeepVoice::default(); BEEPS],
@@ -432,10 +432,25 @@ mod tests {
         let s = Slot::new();
         assert_eq!(s.read(), None);
         let mut frames = silent_frames();
-        frames[0] = EngineFrame { inputs: Inputs { rpm: 3500.5, nitrous_on: true, limiting: true, ..Default::default() }, volume_db: -12.0, silent: true };
-        frames[2] = EngineFrame { inputs: Inputs { rpm: 1200.0, throttle: 0.5, ..Default::default() }, volume_db: -3.0, silent: false };
+        for (i, f) in frames.iter_mut().enumerate() {
+            *f = EngineFrame { inputs: Inputs { rpm: 1000.0 + i as f64 * 500.0, nitrous_on: i % 2 == 0, limiting: i % 2 == 1, ..Default::default() }, volume_db: -12.0 + i as f64, silent: i % 3 == 0 };
+        }
         s.write(&frames);
-        assert_eq!(s.read(), Some(frames));
+        assert_eq!(s.read(), Some(frames), "every engine voice slot survives the hand-off");
+    }
+
+    #[test]
+    fn the_last_voice_slot_renders() {
+        let cfg = SynthConfig::default();
+        let (mut tx, slot, mut m) = mixer();
+        let voice = ENGINES - 1;
+        tx.push(Command::Engine { voice, synth: Box::new(Synth::new(&cfg, 22050.0)) }).ok();
+        let mut frames = silent_frames();
+        frames[voice] = EngineFrame { inputs: Inputs { rpm: 3000.0, throttle: 1.0, ..Default::default() }, volume_db: 0.0, silent: false };
+        slot.write(&frames);
+        let mut out = vec![[0.0; 2]; 2048];
+        m.render(&mut out);
+        assert!(peak(&out) > 0.0, "the highest engine voice index is rendered");
     }
 
     #[test]

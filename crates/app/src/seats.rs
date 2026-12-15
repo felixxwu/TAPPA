@@ -19,7 +19,11 @@ use std::sync::mpsc::Receiver;
 use terrain::planner::JobId;
 use terrain::Chunk;
 
-pub const MAX_SEATS: usize = game::world_systems::run::lobby::MAX_PLAYERS - 1;
+pub const MAX_SEATS: usize = game::world_systems::run::lobby::MAX_LOCAL_PLAYERS - 1;
+
+pub fn can_add_seat(local_seats: usize, lobby_count: Option<usize>) -> bool {
+    local_seats < MAX_SEATS && lobby_count.is_none_or(|n| n < game::world_systems::run::lobby::MAX_PLAYERS)
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Device {
@@ -329,6 +333,23 @@ mod tests {
                 assert!(r[0] + r[2] <= 1001 && r[1] + r[3] <= 563);
             }
         }
+    }
+
+    #[test]
+    fn local_split_screen_caps_at_four_panes() {
+        let local = game::world_systems::run::lobby::MAX_LOCAL_PLAYERS;
+        assert_eq!(MAX_SEATS, local - 1);
+        assert_eq!(pane_rects(1 + MAX_SEATS, (1280, 720)).len(), local);
+        assert!(game::world_systems::run::lobby::MAX_PLAYERS > local, "more players join online than fit on one screen");
+    }
+
+    #[test]
+    fn local_seats_respect_both_the_pane_cap_and_the_lobby_cap() {
+        let max = game::world_systems::run::lobby::MAX_PLAYERS;
+        assert!(!can_add_seat(MAX_SEATS, Some(1)), "no fifth local pane");
+        assert!(!can_add_seat(0, Some(max)), "a full lobby takes no more local players");
+        assert!(can_add_seat(0, Some(max - 1)), "the last online slot can still be a local seat");
+        assert!(can_add_seat(MAX_SEATS - 1, Some(1)));
     }
 
     fn pump(h: &mut Game, s: &mut Game) {

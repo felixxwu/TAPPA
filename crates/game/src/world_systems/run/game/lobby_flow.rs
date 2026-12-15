@@ -3,10 +3,11 @@
 use super::super::lobby::{Event, Msg, Out};
 use super::super::{Phase, Reason, Run};
 use super::Screen;
-use crate::pages::common::Entry;
+use crate::pages::common::{Entry, Row};
 use crate::pages::run::RunPage;
 use crate::world_systems::NetCmd;
 use crate::Game;
+use ui::theme::Role;
 
 impl Game {
     pub(crate) fn lobby_page(&self, screen: Screen) -> Option<RunPage> {
@@ -32,6 +33,27 @@ impl Game {
                 page.header = vec!["Waiting for everyone to pick a car".into()];
                 page.footer = vec![Entry::new("back", "Cancel")];
                 page.back_key = Some("back".into());
+            }
+            Screen::Leaderboard => {
+                let (Some(run), Some(lobby)) = (self.systems.run.as_ref(), self.systems.lobby.as_ref()) else { return None };
+                page.title = format!("Stage {} results", run.k + 1);
+                page.header = vec![format!("Target {}", super::time_text(run.target_s))];
+                let standings = lobby.standings();
+                let winner = standings.first().and_then(|s| s.time);
+                page.entries = standings
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        let n = lobby.player_number(&s.id);
+                        let e = Entry::new("", &format!("{}. Player {}", i + 1, n)).kind(Row::Info);
+                        match (s.time, winner) {
+                            (Some(t), _) if i == 0 => e.value(&super::time_text(t), Role::Gold),
+                            (Some(t), Some(w)) => e.value(&format!("+{:.2}s", (t - w).max(0.0)), Role::Ink),
+                            _ => e.value("DNF", Role::Red).desc("Gave up"),
+                        }
+                    })
+                    .collect();
+                page.footer = vec![Entry::new("continue", "Continue")];
             }
             _ => return None,
         }
@@ -105,8 +127,9 @@ impl Game {
         let now = self.lobby_now();
         let Some(lobby) = self.systems.lobby.as_mut() else { return false };
         let out = match run.phase {
-            Phase::Cleared => lobby.finished(run.k, true, now),
-            Phase::Over(Reason::TooSlow) => lobby.finished(run.k, false, now),
+            Phase::Cleared => lobby.finished(run.k, true, run.total_s(), now),
+            Phase::Over(Reason::TooSlow) => lobby.finished(run.k, false, run.total_s(), now),
+            Phase::Over(Reason::Wrecked) => lobby.wrecked(run.k, now),
             Phase::Over(_) => lobby.gave_up(run.k, now),
             _ => return false,
         };
@@ -122,8 +145,8 @@ impl Game {
         true
     }
 
-    pub(crate) fn lobby_min_level(&self) -> Option<i64> {
-        self.systems.lobby.as_ref().map(|l| l.min_level())
+    pub fn lobby_wreck_hud(&self) -> Option<String> {
+        self.systems.lobby.as_ref()?.wreck_notice(self.lobby_now())
     }
 
     pub(crate) fn lobby_tick(&mut self) {
@@ -156,7 +179,7 @@ impl Game {
         self.run_bump();
     }
 
-    fn lobby_do(&mut self, f: impl FnOnce(&mut super::super::lobby::Lobby) -> Vec<Out>) {
+    pub(crate) fn lobby_do(&mut self, f: impl FnOnce(&mut super::super::lobby::Lobby) -> Vec<Out>) {
         if let Some(l) = self.systems.lobby.as_mut() {
             let out = f(l);
             self.lobby_out(out);
@@ -216,6 +239,11 @@ impl Game {
                 self.lobby_result(&mut run, stage, cleared);
                 self.systems.run = Some(run);
             }
+            Event::Draft { stage } => {
+                if self.systems.run.as_ref().is_some_and(|r| r.k == stage && r.phase == Phase::Cleared) {
+                    self.run_continue();
+                }
+            }
             Event::Retry if self.systems.run_screen == Screen::Failed => {
                 self.run_retry();
                 if self.systems.run_screen == Screen::Stage {
@@ -251,6 +279,17 @@ impl Game {
         if cleared && run.phase != Phase::Cleared {
             run.group_clear();
         }
+        if run.phase != Phase::Cleared {
+            self.systems.run_screen = Screen::Leaderboard;
+            self.run_bump();
+            return;
+        }
         self.run_settle(run);
+        let host = self.systems.lobby.as_ref().is_some_and(|l| l.is_host());
+        if host && run.k == stage && run.k + 1 < run.params.stages {
+            let pool = self.run_pool(run);
+            let cards = run.roll_draft(&pool);
+            self.lobby_do(|l| l.send_draft(stage, cards));
+        }
     }
 }

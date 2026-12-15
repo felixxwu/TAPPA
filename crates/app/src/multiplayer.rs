@@ -206,5 +206,34 @@ fn own_pose(game: &Game, me: &str) -> Pose {
         throttle: game.car.drivetrain.engine.throttle as f32,
         gear: game.car.drivetrain.engine.gear,
         hp: (game.car.damage.hp / game.car.damage.max_hp.max(1.0)) as f32,
+        brake: game.car.brake_lamp as f32,
+        misfires: game.car.drivetrain.engine.misfire_count,
+        limiter_cuts: game.car.drivetrain.engine.limiter_cut_count,
+        nitrous: game.car.drivetrain.engine.nitrous_delivering,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use physics::car::Car;
+    use physics::testing::{baseline_car, synthetic_setup};
+    use physics::world::GameWorld;
+    use physics::Shape;
+
+    #[test]
+    fn a_pose_carries_the_engine_signals_ghost_effects_need() {
+        let template = physics::testing::template();
+        let setup = synthetic_setup(&baseline_car(), &template);
+        let mut gw = GameWorld::new();
+        gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
+        let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
+        let mut g = Game::new(gw, car);
+        g.tick(&Default::default());
+        let p = own_pose(&g, "me");
+        assert_eq!(p.brake, g.car.brake_lamp as f32);
+        assert_eq!(p.misfires, g.car.drivetrain.engine.misfire_count);
+        assert_eq!(p.limiter_cuts, g.car.drivetrain.engine.limiter_cut_count);
+        assert_eq!(p.nitrous, g.car.drivetrain.engine.nitrous_delivering);
     }
 }

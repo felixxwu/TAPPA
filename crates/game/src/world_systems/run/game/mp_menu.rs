@@ -5,7 +5,7 @@ use crate::pages::common::Entry;
 use crate::pages::confirm::{Action, ConfirmSpec};
 use crate::pages::join_code;
 use crate::pages::run::RunPage;
-use crate::world_systems::run::lobby::MAX_PLAYERS;
+use crate::world_systems::run::lobby::MAX_LOCAL_PLAYERS;
 use crate::world_systems::NetCmd;
 use crate::Game;
 
@@ -32,7 +32,7 @@ pub fn multiplayer_page(lobby: Option<(&str, usize)>, seats: &Seats) -> RunPage 
     }
     if seats.joining {
         page.title = "Local split screen".into();
-        page.header = (0..MAX_PLAYERS).map(|i| format!("Slot {} · {}", i + 1, seats.slots.get(i).map_or("Press A or Enter to join", |d| d.as_str()))).collect();
+        page.header = (0..MAX_LOCAL_PLAYERS).map(|i| format!("Slot {} · {}", i + 1, seats.slots.get(i).map_or("Press A or Enter to join", |d| d.as_str()))).collect();
         page.entries = if seats.slots.is_empty() { Vec::new() } else { vec![Entry::new("local_remove", "Remove last player")] };
         page.footer = vec![Entry::new("back", "Done")];
     }

@@ -65,7 +65,7 @@ impl Game {
     pub fn buy_part(&mut self, car: &str, part: &str) -> bool {
         let price = self.part_price(car, part);
         let mut bought = self.bought_parts(car);
-        let sold = fitting::shop_parts(&self.catalogue, car).iter().any(|p| p == part);
+        let sold = fitting::shop_items(&self.catalogue, car).iter().any(|p| p == part);
         if !sold || !self.owns(car) || bought.iter().any(|b| b == part) || self.profile.money < price {
             return false;
         }
@@ -80,7 +80,10 @@ impl Game {
     }
 
     pub fn run_record(&self, car: &str) -> Value {
-        let parts: Vec<(String, i64)> = self.fitted_parts(car).into_iter().map(|p| (p, 1)).collect();
+        let parts: Vec<(String, i64)> = self.fitted_parts(car).into_iter().map(|p| {
+            let level = if fitting::is_system(&self.catalogue, &p) { 2 } else { 1 };
+            (p, level)
+        }).collect();
         fitting::record(car, &parts)
     }
 

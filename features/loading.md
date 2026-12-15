@@ -6,7 +6,7 @@ Start here before optimising load time.
 Related: [level-streamer.md](level-streamer.md) (the tile streaming),
 [testing.md](testing.md) (which tests need the baked level files).
 
-**Tests:** `crates/game/tests/pages.rs` → `loading_dots_cycle_and_tips_rotate_unless_locked`.
+**Tests:** `crates/game/tests/pages.rs` → `loading_dots_cycle_and_tips_rotate_unless_locked`; `crates/app/tests/loading_screen.rs` → `after_the_loading_screen_the_game_is_visible_and_not_black`; `crates/render/tests/wgsl_valid.rs` parses every shader including the rear-view mirror.
 
 ## The pipeline
 

@@ -677,6 +677,20 @@ fn make_stream_raw(name: &str) -> Rng {
     Rng::new(gdcompat::fnv1a32(name) as u64)
 }
 
+pub fn gear_rpm(speed_ms: f64, ratios: &[f64], final_drive: f64, wheel_radius: f64, redline_rpm: f64) -> (usize, f64) {
+    if ratios.is_empty() {
+        return (0, 0.0);
+    }
+    let wheel_rpm = speed_ms.max(0.0) / wheel_radius.max(1e-4) / TAU as f64 * 60.0;
+    for (i, ratio) in ratios.iter().enumerate() {
+        let rpm = wheel_rpm * ratio * final_drive;
+        if rpm <= redline_rpm || i + 1 == ratios.len() {
+            return (i, rpm);
+        }
+    }
+    (ratios.len() - 1, 0.0)
+}
+
 pub struct Flames {
     pub pipes: Vec<Vec4>,
     pub lit: bool,
@@ -714,5 +728,30 @@ impl Flames {
                 self.frame = (self.frame + step) % p.flame_frames;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gear_and_rpm_follow_speed_from_first_to_top() {
+        let ratios = [3.0, 2.0, 1.0];
+        let speed_at = |rpm: f64, ratio: f64| rpm / (ratio * 2.0) / 60.0 * TAU as f64 * 0.4;
+        let rd = 4000.0;
+        let (g, rpm) = gear_rpm(0.0, &ratios, 2.0, 0.4, rd);
+        assert_eq!(g, 0);
+        assert!(rpm.abs() < 1e-9);
+        let (g, rpm) = gear_rpm(speed_at(3000.0, 3.0), &ratios, 2.0, 0.4, rd);
+        assert_eq!(g, 0);
+        assert!((rpm - 3000.0).abs() < 1e-6);
+        let (g, rpm) = gear_rpm(speed_at(3000.0, 2.0), &ratios, 2.0, 0.4, rd);
+        assert_eq!(g, 1);
+        assert!((rpm - 3000.0).abs() < 1e-6);
+        let (g, rpm) = gear_rpm(speed_at(rd + 1000.0, 1.0), &ratios, 2.0, 0.4, rd);
+        assert_eq!(g, 2);
+        assert!(rpm > rd, "top gear over the redline stays in top gear and shows the limiter");
+        assert_eq!(gear_rpm(20.0, &[], 2.0, 0.4, rd), (0, 0.0));
     }
 }

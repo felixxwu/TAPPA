@@ -129,7 +129,7 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
 
 ## The thermal chain
 
-1. **Cooling failure:** the first time HP falls to `cooling_failure_hp_fraction` of max,
+1. **Cooling failure:** the first time HP falls to `cooling_failure_hp_fraction` of max (a quarter in `config/game.toml`),
    `cooling_broken` is set, and stays set until `repair()`.
 2. **Temperature** (`thermal_step`, each tick): adds `engine_heat_c_per_s` × rpm/redline
    (plus `engine_heat_nitrous_c_per_s` while nitrous delivers, in `Car::after_step`); working
@@ -146,7 +146,7 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
    ([rally-runs.md](rally-runs.md)); in a multiplayer lobby the player spectates.
 5. **`repair()`** restores HP, fixes the cooling, straightens the wheels, clears damper wear
    and re-arms `gave_up`; it leaves the temperature for the fixed cooling to bring down. The
-   respawn, the run's Repair card and a new stage's mend (`respawn_mend`) also zero the
+   respawn, the damage report's Repair and a new stage's mend (`respawn_mend`) also zero the
    temperature.
 
 Free roam mends the car every tick (`Game::roam_tick`), so it never wrecks there.
@@ -174,6 +174,32 @@ stats and stunt resets).
 health, losing segments as `hp / max_hp` drops; a warning pulse below `hud_low_hp_warn_frac`;
 and a red impact flash sized to each loss. The rim hides when `hud_hp_enabled` is off.
 Engine temperature and the cooling warning show on the dial. See [hud.md](hud.md).
+
+## Damage report
+
+After a cleared stage's pay (and, in a lobby, the leaderboard), `Screen::Damage` (`pages/damage.rs`)
+shows the car on the run page's 3D orbit camera, closer than the other run pages
+(`level_damage_orbit_m`, read by `Shell::start_car_orbit`). Two cards sit either side of it:
+
+- **Health** (left): the exact **% health**, counting up over the scan, and the stage's HP over time
+  as 32 bars. `Run::hp_history` is captured in `Game::run_settle` from the stage tape's `CarState`
+  keyframes (`stage_replay::Tape::hp_timeline`), ending at the car's final HP and falling back to the
+  current HP when there is no tape.
+- **Car check** (right): the radiator (**Damaged** once `Damage::cooling_broken` trips, at
+  `cooling_failure_hp_fraction`), then each corner's tyre alignment (`wheel_toe`) and damper wear
+  (`damper_wear`) as words only: Straight / Slightly off / Misaligned / Very misaligned, and OK /
+  Lightly damaged / Damaged / Very damaged. `DamageReport::new` grades the raw values with `Grading`:
+  a value reads light, heavy or severe once it reaches `damage_report_light_frac`,
+  `damage_report_heavy_frac` or `damage_report_severe_frac` of its limit (`damage_wheel_toe_max`,
+  `damage_damper_wear_max`). No angle or wear number is shown.
+
+**Repair** (`Damage::repair`, engine cooled) advances straight to the next stage, skipping the draft;
+**Upgrade car** opens the draft with Back returning to the report, so the damage carries into the next
+stage unless repaired. The last stage goes straight to Victory. Tests: `crates/game/tests/run.rs`
+(damage report flow, timeline, final percentage and per-corner grades), `crates/game/tests/damage_report.rs`
+(the two cards fit the frame and every word fits its column), `crates/game/tests/adaptive.rs` (the orbit
+keeps its radius), `run_level.rs`, `run_lobby.rs`, `pages.rs` (layout) and `pages_mp.rs` (keyboard/pad
+navigation).
 
 ## Config knobs (`config/game.toml`, read by `damage_config_from_json`)
 

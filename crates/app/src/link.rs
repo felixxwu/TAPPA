@@ -197,6 +197,37 @@ mod tests {
     }
 
     #[test]
+    fn every_lobby_member_can_have_an_engine_voice() {
+        assert!(ENGINES >= game::world_systems::run::lobby::MAX_PLAYERS, "a full lobby needs one voice per player");
+    }
+
+    #[test]
+    fn a_full_mixed_lobby_gives_each_player_a_voice() {
+        let mut games = (0..4).map(|_| game()).collect::<Vec<_>>();
+        let car = car_id(&games[0], 0);
+        games[0].systems.lobby = Some(Lobby::host("CODE", "host", 1));
+        let peers = ["peer1", "peer2", "peer3", "peer4"];
+        for (k, id) in peers.iter().enumerate() {
+            games[0].systems.remote.entry((*id).to_string()).or_default().push(Pose { id: (*id).to_string(), car: car.clone(), rpm: 3200.0 + k as f32 * 100.0, throttle: 0.6, speed: 15.0, pos: [100.0 + k as f32 * 10.0, 0.0, 0.0], ..Default::default() }, 1.0);
+        }
+        let mut mix = EngineMix::default();
+        let mut refs: Vec<&mut Game> = games.iter_mut().collect();
+        let seats = ["local2".to_string(), "local3".to_string(), "local4".to_string()];
+        let up = mix.frame(&mut refs, &seats, false, 1.0);
+        for i in 0..ENGINES {
+            assert!(!up.frames[i].silent, "voice slot {i} sounds");
+        }
+        for i in 0..4 {
+            assert_eq!(up.frames[i].volume_db, 0.0, "local cars play at normal volume");
+        }
+        for (k, _) in peers.iter().enumerate() {
+            assert_eq!(up.frames[4 + k].inputs.rpm, (3200.0 + k as f32 * 100.0) as f64, "remote peer {k} drives its own voice");
+        }
+        let heard: std::collections::BTreeSet<usize> = up.voices.iter().map(|(v, _)| *v).collect();
+        assert_eq!(heard, (0..ENGINES).collect(), "every local game and remote peer gets a voice");
+    }
+
+    #[test]
     fn every_local_game_gets_its_own_voice_at_normal_volume() {
         let (mut host, mut seat) = (game(), game());
         let mut mix = EngineMix::default();

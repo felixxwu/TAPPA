@@ -16,14 +16,22 @@ pub struct Orbit {
 
 impl Orbit {
     pub fn start(c: &Config, centre: Vec3, from: Vec3, now_s: f64) -> Orbit {
+        Orbit::start_at(c, centre, from, now_s, c.f64("level_shop_orbit_m"))
+    }
+
+    pub fn start_at(c: &Config, centre: Vec3, from: Vec3, now_s: f64, radius_m: f64) -> Orbit {
         let d = from - centre;
         Orbit {
             centre,
-            radius_m: c.f64("level_shop_orbit_m"),
+            radius_m,
             rad_s: c.f64("level_shop_orbit_rad_s"),
             a0: (d.x as f64).atan2(d.z as f64),
             t0_s: now_s,
         }
+    }
+
+    pub fn radius_m(&self) -> f64 {
+        self.radius_m
     }
 
     pub fn is_for(&self, centre: Vec3) -> bool {

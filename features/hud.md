@@ -38,7 +38,8 @@ them together with the minimap, as one band, so the two always stay level
 | `abs` | small ABS icon (ringed dot between two brackets, the standard dashboard symbol) at the dial's lower right: amber while any wheel's ABS is releasing, dark otherwise; hidden when `abs_enabled` is off | `Drivetrain::abs_light()` (`None` without ABS) |
 
 While spectating another player (`Game::spectate_pose`), rpm, gear, speed and HP come from
-that player's pose and boost / nitrous / ABS light are hidden.
+that player's pose and boost / nitrous / ABS light are hidden. The pace ghost target and the
+watched player's target delta are drawn on that player's stage clock.
 
 Boost and nitrous colours are fixed hues from the same `gauge_color` family as the health
 grade (`BOOST_HUE`, `NITROUS_HUE`), kept far apart because both can show at once. Text is
@@ -55,8 +56,11 @@ Any HP drop since the previous frame bumps `Hud::impact_flash` (sized to the los
 ## Top of the screen and the minimap
 
 `LiveHud::paint` stacks centred labels at the top: the off-road warning and reset countdown
-(`chrome::off_road_text`), the spectating label, the lobby wait, the run's delta to the target
-(green ahead, red behind) and penalty, and the start countdown. The pause and fullscreen
+(`chrome::off_road_text`), the spectating label and that player's delta (`Game::spectate_delta`,
+green ahead, red behind), the lobby wreck notice (`Game::lobby_wreck_hud`, red, "Player N wrecked"),
+the lobby wait, the run's delta to the target (green ahead, red behind)
+and penalty, and the start countdown. While spectating, the own run's delta is hidden
+(`Game::run_hud` returns `None`). The pause and fullscreen
 buttons sit top-right (`chrome::paint_pause_button`, `fullscreen_button`).
 
 The minimap (bottom-left) turns with the camera (`LiveHud::paint_minimap_image`) and only its

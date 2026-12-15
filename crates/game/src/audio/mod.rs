@@ -33,6 +33,7 @@ pub struct Audio {
     headless: bool,
     sfx_enabled: bool,
     beep_defaults: BeepSpec,
+    master_slider_top_db: f64,
     beeps: Vec<Value>,
     commands: Vec<Command>,
     engine_frame: Option<EngineFrame>,
@@ -51,6 +52,7 @@ impl Audio {
             headless,
             sfx_enabled: cfg.bool("sfx_enabled"),
             beep_defaults: BeepSpec { hz: cfg.f64("sfx_beep_frequency_hz"), sec: cfg.f64("sfx_beep_duration_sec"), db: cfg.f64("sfx_beep_volume_db"), decay: cfg.f64("sfx_beep_decay") },
+            master_slider_top_db: cfg.f64("master_slider_top_db"),
             beeps: Vec::new(),
             commands: Vec::new(),
             engine_frame: None,
@@ -90,18 +92,18 @@ impl Audio {
     }
 
     pub fn set_music_volume(&mut self, linear: f64) -> f64 {
-        self.set_bus(Bus::Music, linear)
+        self.set_bus(Bus::Music, linear, 0.0)
     }
 
     pub fn set_master_volume(&mut self, linear: f64) -> f64 {
-        let lin = self.set_bus(Bus::Master, linear);
+        let lin = self.set_bus(Bus::Master, linear, self.master_slider_top_db);
         self.commands.push(Command::BusMute { bus: Bus::Master, mute: lin <= 0.0 });
         lin
     }
 
-    fn set_bus(&mut self, bus: Bus, linear: f64) -> f64 {
+    fn set_bus(&mut self, bus: Bus, linear: f64, top_db: f64) -> f64 {
         let lin = linear.clamp(0.0, 1.0);
-        if let Some(db) = self.buses.set_slider(bus, lin) {
+        if let Some(db) = self.buses.set_slider(bus, lin, top_db) {
             self.commands.push(Command::BusDb { bus, db: db as f32 });
         }
         lin

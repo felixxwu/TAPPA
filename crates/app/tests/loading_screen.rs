@@ -1,0 +1,37 @@
+use app::game_loop::{self, GameFiles};
+use app::shell::{self, Shell};
+use app::viewer::{self, Paths, World};
+
+#[test]
+fn after_the_loading_screen_the_game_is_visible_and_not_black() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
+    let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
+    let Ok(gpu) = pollster::block_on(render::Gpu::new(false)) else { return };
+    let Ok(mut game) = pollster::block_on(game_loop::load_game(&files)) else { return };
+    let car = game::fitting::car_id(&game);
+    let Ok(inputs) = pollster::block_on(viewer::load_car_as(&paths, Some(&car))) else { return };
+    let Ok(font) = pollster::block_on(shell::load_font(&paths.assets)) else { return };
+    let mut world = World::new(&gpu, inputs, 640, 360).expect("a world");
+    let mut shell = Shell::with_font(&gpu, font);
+    shell.set_window((640, 360));
+    shell.begin_loading();
+    let dt = 1.0 / 60.0;
+    shell.prepare(&gpu, Some(&game), (640, 360), dt, 0.0);
+    assert!(shell.is_loading());
+    game.run_menu_boot();
+    for _ in 0..90 {
+        game.tick(&Default::default());
+    }
+    shell.end_loading();
+    shell.prepare(&gpu, Some(&game), (640, 360), dt, 1.0);
+    shell.prepare(&gpu, Some(&game), (640, 360), dt, 2.0);
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    world.draw_game(&game, 2.0, &mut enc);
+    world.renderer.draw_over(&mut enc, &mut |p| shell.draw(p));
+    gpu.queue.submit([enc.finish()]);
+    let px = pollster::block_on(world.renderer.read_color());
+    let total = px.len() / 4;
+    let lit = px.chunks_exact(4).filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 30).count();
+    assert!(lit > total / 10, "after the loading screen the game should be visible, but only {lit}/{total} pixels are lit");
+}

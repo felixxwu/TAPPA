@@ -78,6 +78,18 @@ pub fn shop_parts(cat: &Catalogue, car_id: &str) -> Vec<String> {
     boost_ids(cat, false).chain(kits.map(|m| format!("drivetrain:{m}"))).collect()
 }
 
+pub fn shop_items(cat: &Catalogue, car_id: &str) -> Vec<String> {
+    systems(cat).into_iter().chain(shop_parts(cat, car_id)).collect()
+}
+
+pub fn starting_taken(cat: &Catalogue, owned: &Value) -> Vec<(String, i64)> {
+    owned["parts"].as_array().into_iter().flatten().filter_map(|p| {
+        let id = id_of(p);
+        let level = p.get("level").and_then(Value::as_i64).unwrap_or(1);
+        (is_system(cat, id) && level > 1).then(|| (id.to_string(), level - 1))
+    }).collect()
+}
+
 pub fn part_type(id: &str) -> &str {
     if kit_mode(id).is_some() { "drivetrain" } else { id }
 }

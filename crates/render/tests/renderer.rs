@@ -232,3 +232,45 @@ fn the_draped_shadow_darkens_the_ground_under_the_car_and_not_beyond_it() {
         assert_eq!(shaded(x, y), bare(x, y), "shadow leaks to {x},{y}");
     }
 }
+
+
+#[test]
+fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
+    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
+        return;
+    }
+    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let cfg = Config { width: 64, height: 64, ..Default::default() };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
+    let wall = render::car::CarPart {
+        vertices: vec![corner(-5.0, -5.0), corner(5.0, -5.0), corner(5.0, 5.0), corner(-5.0, 5.0)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        texture: None,
+        color: [0.9, 0.2, 0.2, 1.0],
+        wheel: false,
+        wheel_index: 0,
+    };
+    r.set_car(&render::CarSource { parts: vec![wall], wheels: vec![] }).unwrap();
+    let car = r.car_mut().unwrap();
+    car.pose = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+    car.visible = true;
+    let main = camera(Vec3::new(0.0, 0.0, -6.0), Vec3::new(0.0, 0.0, -100.0), r.batch_count());
+    let rear = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
+    let mirror = render::mirror::Config { width_frac: 0.5, aspect: 2.0, top_frac: 0.0, eye_height_m: 1.9, eye_back_m: 0.4, pitch_down_deg: 4.0, fov_deg: 32.0 };
+    let shot = |r: &mut Renderer, mirror_cam: Option<Camera>| {
+        r.set_mirror(mirror_cam, mirror);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&main, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        pollster::block_on(r.read_color())
+    };
+    let px = shot(&mut r, Some(rear));
+    let at = |px: &[u8], x: usize, y: usize| px[(y * 64 + x) * 4..][..3].to_vec();
+    let inside = at(&px, 32, 8);
+    assert!(inside.iter().any(|&c| c > 5), "mirror inset empty: {inside:?}");
+    assert!(at(&px, 32, 40).iter().all(|&c| c == 0), "mirror leaked outside its inset");
+    assert!(at(&px, 8, 8).iter().all(|&c| c == 0), "mirror leaked outside its inset");
+    let hidden = shot(&mut r, None);
+    assert!(at(&hidden, 32, 8).iter().all(|&c| c == 0), "mirror still drawn when hidden");
+}

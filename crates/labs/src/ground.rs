@@ -66,6 +66,24 @@ impl LabGround {
         self.ground.patch_heights().to_vec()
     }
 
+    pub fn steep_samples(&self, max_grade_percent: f64) -> Vec<f32> {
+        let r = &self.ground.roads;
+        let n = r.sx.len();
+        let mut out = vec![0.0f32; n];
+        for i in 0..n.saturating_sub(1) {
+            if r.sc[i] != r.sc[i + 1] {
+                continue;
+            }
+            let run = ((r.sx[i + 1] - r.sx[i]) as f64).hypot((r.sz[i + 1] - r.sz[i]) as f64);
+            if run <= 1e-6 {
+                continue;
+            }
+            let grade = ((r.sh[i + 1] - r.sh[i]) as f64).abs() / run * 100.0;
+            out[i] = (grade > max_grade_percent) as u8 as f32;
+        }
+        out
+    }
+
     pub fn natural(&self, x: f64, z: f64) -> f64 {
         self.ground.terrain.natural(x, z)
     }
@@ -185,5 +203,37 @@ mod tests {
         let lab = LabGround::from_json("{}", Vec::new(), 100.0);
         assert!(lab.nearest_road(0.0, 0.0).is_none());
         assert_eq!(lab.height(3.0, 4.0), 0.0);
+        assert!(lab.steep_samples(10.0).is_empty());
+    }
+
+    #[test]
+    fn steep_samples_flags_only_segments_above_the_grade() {
+        let level = r#"{
+          "roads": [
+            [{"x":-80,"z":0,"w":3,"tension":1},{"x":-50,"z":0,"w":3,"tension":1},{"x":-20,"z":0,"w":3,"tension":1}],
+            [{"x":20,"z":0,"w":3,"tension":1},{"x":50,"z":0,"w":3,"tension":1},{"x":80,"z":0,"w":3,"tension":1}]
+          ]
+        }"#;
+        let n = 20;
+        let hm: Vec<f32> = (0..(n + 1) * (n + 1)).map(|i| (i % (n + 1)) as f32 * 6.0).collect();
+        let lab = LabGround::from_json(level, hm, 200.0);
+        let s = lab.samples();
+        let rows: Vec<&[f32]> = s.chunks(8).collect();
+        let flags = lab.steep_samples(10.0);
+        assert_eq!(flags.len(), rows.len());
+        let (mut steep, mut breaks) = (0, 0);
+        for i in 0..rows.len() - 1 {
+            if rows[i][5] != rows[i + 1][5] {
+                assert_eq!(flags[i], 0.0, "a segment across two chains is not a road segment");
+                breaks += 1;
+                continue;
+            }
+            let run = ((rows[i + 1][0] - rows[i][0]) as f64).hypot((rows[i + 1][1] - rows[i][1]) as f64);
+            let grade = ((rows[i + 1][3] - rows[i][3]) as f64).abs() / run * 100.0;
+            assert_eq!(flags[i], (grade > 10.0) as u8 as f32, "sample {i} grade {grade}");
+            steep += flags[i] as u32;
+        }
+        assert!(steep > 0 && breaks > 0, "the slope test needs steep road and a chain break ({steep} steep, {breaks} breaks)");
+        assert!(lab.steep_samples(1000.0).iter().all(|&f| f == 0.0), "no segment exceeds a huge grade");
     }
 }

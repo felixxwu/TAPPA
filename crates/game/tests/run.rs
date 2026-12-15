@@ -236,6 +236,7 @@ fn a_part_levels_up_with_its_system_and_the_card_says_so() {
     game::fitting::switch_to(&mut g, &car);
     cleared_run(&mut g, &car);
     g.run_key("continue");
+    g.run_key("damage:upgrade");
     g.systems.run.as_mut().unwrap().offer = vec!["engine".into()];
     assert!(g.run_page().unwrap().entries[0].subtitle.ends_with(" too"));
 }
@@ -251,19 +252,86 @@ fn a_run_starts_with_the_fitted_parts_at_level_1() {
 }
 
 #[test]
-fn a_cleared_stage_goes_to_the_draft_with_repair_last_and_repair_heals() {
+fn a_cleared_stage_opens_the_damage_report_and_repair_skips_the_draft() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game::fitting::switch_to(&mut g, &car);
     cleared_run(&mut g, &car);
     g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Draft);
-    assert_eq!(keys(&g).last().map(String::as_str), Some(REPAIR));
+    assert_eq!(g.systems.run_screen, Screen::Damage);
+    assert_eq!(keys(&g), ["damage:upgrade", "damage:repair"]);
+    let page = g.run_page().unwrap();
+    assert!(page.damage.is_some(), "the report carries the health timeline");
     g.car.damage.hp = 1.0;
     g.car.damage.engine_temp = 100.0;
-    g.run_key(REPAIR);
+    let k = g.systems.run.as_ref().unwrap().k;
+    g.run_key("damage:repair");
     assert_eq!(g.car.damage.hp, g.car.damage.max_hp, "Repair mends the car fully");
     assert_eq!(g.car.damage.engine_temp, 0.0, "and cools the engine");
+    assert_eq!(g.systems.run.as_ref().unwrap().k, k + 1, "and goes straight to the next stage");
+    assert_ne!(g.systems.run_screen, Screen::Draft, "Repair skips the upgrade screen");
+}
+
+#[test]
+fn the_damage_report_shows_the_stage_health_timeline_and_final_percentage() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    cleared_run(&mut g, &car);
+    g.systems.run.as_mut().unwrap().hp_history = vec![1.0, 0.75, 0.5];
+    g.car.damage.hp = g.car.damage.max_hp * 0.5;
+    g.systems.run_screen = Screen::Damage;
+    let report = g.run_page().unwrap().damage.expect("a damage report");
+    assert_eq!(report.stage, 1);
+    assert_eq!(report.timeline, vec![1.0, 0.75, 0.5]);
+    assert_eq!(report.percent(), 50);
+    assert_eq!(report.scanned(0.0), 1);
+    assert_eq!(report.scanned(1e6), game::pages::damage::BLOCKS);
+}
+
+#[test]
+fn the_damage_report_grades_the_corner_and_radiator_the_car_has_lost() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    cleared_run(&mut g, &car);
+    g.car.damage.wheel_toe[3] = g.config.f64("damage_wheel_toe_max");
+    g.car.damage.cooling_broken = true;
+    g.systems.run_screen = Screen::Damage;
+    let report = g.run_page().unwrap().damage.expect("a damage report");
+    assert_eq!(report.tyres[3], game::pages::damage::Grade::Severe);
+    assert_eq!(report.radiator, game::pages::damage::Grade::Severe);
+}
+
+#[test]
+fn moving_to_the_next_stage_after_a_repair_or_pick_without_a_repair_report_captures_the_tape() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game::fitting::switch_to(&mut g, &car);
+    let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..11).map(|i| i as f64 * 100.0).collect());
+    run.phase = Phase::Driving;
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Stage;
+    g.tick(&TickInput::default());
+    g.car.damage.hp = g.car.damage.max_hp * 0.5;
+    for _ in 0..30 {
+        g.tick(&TickInput::default());
+    }
+    g.dev_finish_stage();
+    for _ in 0..3 {
+        g.tick(&TickInput::default());
+    }
+    assert_eq!(g.systems.run_screen, Screen::Finish);
+    let history = g.systems.run.as_ref().unwrap().hp_history.clone();
+    assert!(history.len() >= 2 && history[0] > 0.9, "the tape's keyframes drive the timeline: {history:?}");
+    assert!((history.last().copied().unwrap_or(1.0) - 0.5).abs() < 0.01, "it ends at the stage's final HP: {history:?}");
+    g.run_key("continue");
+    g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::Cleared);
+    g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::Damage);
+    assert_eq!(g.run_page().unwrap().damage.unwrap().percent(), 50);
 }
 
 #[test]
@@ -273,7 +341,9 @@ fn a_pick_raises_exactly_that_item_one_level_without_mending() {
     game::fitting::switch_to(&mut g, &car);
     cleared_run(&mut g, &car);
     g.run_key("continue");
-    g.systems.run.as_mut().unwrap().offer = vec!["engine".into(), REPAIR.into()];
+    g.run_key("damage:upgrade");
+    assert_eq!(g.systems.run_screen, Screen::Draft);
+    g.systems.run.as_mut().unwrap().offer = vec!["engine".into()];
     let lost = g.car.damage.max_hp * 0.5;
     g.car.damage.hp = g.car.damage.max_hp - lost;
     g.run_key("engine");
@@ -534,7 +604,8 @@ fn every_card_on_offer_says_what_it_changes_on_the_car() {
     let pool = game::fitting::systems(&g.catalogue);
     cleared_run(&mut g, &car);
     g.run_key("continue");
-    g.systems.run.as_mut().unwrap().offer = pool.iter().cloned().chain([REPAIR.to_string()]).collect();
+    g.run_key("damage:upgrade");
+    g.systems.run.as_mut().unwrap().offer = pool.clone();
     for e in g.run_page().unwrap().entries {
         assert!(!e.desc.is_empty(), "{} has no line", e.key);
     }
@@ -585,6 +656,7 @@ fn a_card_over_repair_with_the_radiator_broken_asks_first() {
     game::fitting::switch_to(&mut g, &car);
     cleared_run(&mut g, &car);
     g.run_key("continue");
+    g.run_key("damage:upgrade");
     let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
     g.run_key(&card);
     assert_eq!(g.systems.run_screen, Screen::Draft, "nothing is taken yet");
@@ -834,12 +906,14 @@ fn the_opponent_screen_says_what_a_stage_pays() {
 }
 
 #[test]
-fn a_new_level_goes_straight_to_the_draft() {
+fn a_new_level_goes_to_the_damage_report_before_the_draft() {
     let Some(mut g) = game() else { return };
     let car = new_player(&mut g);
     cleared_run(&mut g, &car);
     g.add_xp(1_000_000_000);
     g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::Damage);
+    g.run_key("damage:upgrade");
     assert_eq!(g.systems.run_screen, Screen::Draft);
 }
 
@@ -867,6 +941,7 @@ fn a_one_step_upgrade_goes_straight_to_max_and_is_never_offered_again() {
     for id in single {
         cleared_run(&mut g, &car);
         g.run_key("continue");
+        g.run_key("damage:upgrade");
         g.systems.run.as_mut().unwrap().offer = vec![id.clone()];
         assert!(g.run_page().unwrap().entries[0].extra.ends_with("-> Max"), "{id}");
         g.systems.run.as_mut().unwrap().taken = vec![(id.clone(), 1)];
@@ -962,6 +1037,7 @@ fn drafting(g: &mut Game) -> String {
     game::fitting::switch_to(g, &car);
     cleared_run(g, &car);
     g.run_key("continue");
+    g.run_key("damage:upgrade");
     assert_eq!(g.systems.run_screen, Screen::Draft);
     car
 }
@@ -1007,7 +1083,7 @@ fn continuing_a_saved_run_puts_the_same_draft_back_up() {
         r.earned = 1234;
         r.retries_left = 1;
         r.taken = vec![("engine".into(), 2)];
-        r.offer = vec![card.clone(), REPAIR.into()];
+        r.offer = vec![card.clone()];
         r.spent = [4usize, 9].into_iter().collect();
     }
     g.car.damage.hp = g.car.damage.max_hp * 0.5;
@@ -1020,7 +1096,7 @@ fn continuing_a_saved_run_puts_the_same_draft_back_up() {
     let r = g.systems.run.as_ref().unwrap();
     assert_eq!((r.car.as_str(), r.k, r.earned, r.retries_left, r.phase), (car.as_str(), 2, 1234, 1, Phase::Draft));
     assert_eq!(r.taken, vec![("engine".to_string(), 2)]);
-    assert_eq!(r.offer, vec![card, REPAIR.to_string()]);
+    assert_eq!(r.offer, vec![card]);
     assert_eq!(r.spent, [4usize, 9].into_iter().collect());
     assert_eq!(g.car.damage.hp, hp);
 }

@@ -242,7 +242,7 @@ See [engine-audio.md](engine-audio.md), [sfx.md](sfx.md), [music.md](music.md).
 ## ui crate
 
 - `crates/ui`: GPU-free. `theme.rs` (palette, `px`, `BoxStyle`, `mark_selected`,
-  `LINE_SPACING`), `stretch.rs` (`logical_size`, `safe_insets`, `safe_shift`,
+  `LINE_SPACING`), `stretch.rs` (`logical_size`, `mirror_inset`, `frame_stretch`, `safe_insets`, `safe_shift`,
   `design_height_for`, `benchmark_window_size`, `device_scale`, `pixel_frame`),
   `text.rs` (`FontMetrics` from `assets::font`; sizes are a multiple of `FONT_SIZE`),
   `layout.rs` (`Tree` arena: anchors, VBox/HBox, Margin, Panel, Center, Scroll, Label and

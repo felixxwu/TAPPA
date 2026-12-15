@@ -403,6 +403,20 @@ pub struct FeelIn {
     pub smoothing_s: f64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FfbGates {
+    pub wheel_active: bool,
+    pub menu_up: bool,
+    pub paused: bool,
+    pub replaying: bool,
+    pub spectating: bool,
+    pub loading: bool,
+}
+
+pub fn ffb_live(g: FfbGates) -> bool {
+    g.wheel_active && !g.menu_up && !g.paused && !g.replaying && !g.spectating && !g.loading
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FeelOut {
     pub force: f32,
@@ -757,6 +771,22 @@ mod tests {
 
     fn input(rack_nm: f64, live: bool, dt_s: f32) -> FeelIn {
         FeelIn { rack_nm, full_nm: 6.0, gain: 1.0, live, dt_s, centre_spring: 0.4, centre_fade_kmh: 30.0, damper: 0.2, smoothing_s: 0.0, ..Default::default() }
+    }
+
+    #[test]
+    fn force_feedback_is_off_unless_driving_with_the_wheel() {
+        let driving = || FfbGates { wheel_active: true, ..Default::default() };
+        assert!(ffb_live(driving()));
+        assert!(!ffb_live(FfbGates::default()), "no active wheel");
+        for (name, g) in [
+            ("menu", FfbGates { menu_up: true, ..driving() }),
+            ("paused", FfbGates { paused: true, ..driving() }),
+            ("replay", FfbGates { replaying: true, ..driving() }),
+            ("spectating", FfbGates { spectating: true, ..driving() }),
+            ("loading", FfbGates { loading: true, ..driving() }),
+        ] {
+            assert!(!ffb_live(g), "{name}");
+        }
     }
 
     #[test]

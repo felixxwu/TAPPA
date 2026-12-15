@@ -61,7 +61,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [geo-pipeline.md](geo-pipeline.md) | `tools/geo/` scripts: fetch Welsh LiDAR, OSM and satellite for a real square, build a level editor save and a ground-cover mask |
 | [buildings.md](buildings.md) | `tools/building_lab.html` — procedural cottages / huts / barns as one-mesh, one-atlas low-poly buildings; `crates/models` + `bake_buildings` put a level's buildings in the game |
 | [shop-lab.md](shop-lab.md) | `tools/shop_lab.html` — procedural roadside car shop / tuning garage generated from a seed and a level `stock` list (cars on the forecourt, part props, sign, bunting) |
-| [multiplayer.md](multiplayer.md) | Peer-to-peer lobbies (up to 4): room codes, Firestore-signalled WebRTC (`crates/net`), the host-run `Lobby`, shared stages, group stage results, other players as ghosts, spectating |
+| [multiplayer.md](multiplayer.md) | Peer-to-peer lobbies (up to 8, 4 on one screen): room codes, Firestore-signalled WebRTC (`crates/net`), the host-run `Lobby`, shared stages, group stage results, other players as ghosts, spectating |
 | [start-lab.md](start-lab.md) | `tools/start_lab.html` + `crates/models/src/start_lines.rs` — procedural rally stage start (arch, start control, gazebos, tape, seeded sponsor adverts) baked into the level's buildings |
 | [rallies.md](rallies.md) | The level's named rallies (`world_systems/rallies.rs`, `Game::set_rally`): the active rally's start lines and crowds |
 | [level-ao.md](level-ao.md) | Fake ambient occlusion in the level view: a ground-darkening map round trees / buildings / log piles, bush-cover vertex shade, and base-darkening on trees, bushes, buildings and log piles |

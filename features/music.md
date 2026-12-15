@@ -86,8 +86,10 @@ Four buses (`buses.rs`: Master, Music, Engine, SFX; a headless game has only Mas
 Settings → Audio has Master and Music sliders (`pages/settings.rs`, `Menus::set` →
 `Effect::Master` / `Effect::Music` → `Audio::set_master_volume` / `set_music_volume`). Values are
 slider positions 0..1: `buses::slider_to_amplitude` raises them to a power before converting to
-dB, so the sliders track perceived loudness (50% is near -10 dB). Master at 0 mutes outright
-(`Command::BusMute`). Master scales music, engine and effects; Music is a trim on top.
+dB, so perceived loudness is proportional to the position. The Master slider's full position is
+`master_slider_top_db` (`config/game.toml`, -6 dB), and every Master level sits that far below the
+pure curve (50% is near -16 dB). Master at 0 mutes outright (`Command::BusMute`). Master scales
+music, engine and effects; Music is a trim on top, and its full position adds 0 dB.
 
 The volumes are saved (`master_volume`, `music_volume`) and restored at start; a fresh save uses
 `DEFAULT_MASTER_VOLUME` / `DEFAULT_VOLUME` (`music_director.rs`), which the sliders start from too.

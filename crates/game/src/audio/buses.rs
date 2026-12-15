@@ -45,10 +45,10 @@ impl Buses {
         self.db[b as usize]
     }
 
-    pub fn set_slider(&mut self, b: Bus, linear: f64) -> Option<f64> {
+    pub fn set_slider(&mut self, b: Bus, linear: f64, top_db: f64) -> Option<f64> {
         let slot = &mut self.db[b as usize];
         slot.as_ref()?;
-        let db = linear_to_db(slider_to_amplitude(linear).max(0.0001));
+        let db = top_db + linear_to_db(slider_to_amplitude(linear).max(0.0001));
         *slot = Some(db);
         Some(db)
     }

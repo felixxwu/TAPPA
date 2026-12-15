@@ -4,6 +4,7 @@ pub mod account;
 pub mod common;
 pub mod confirm;
 pub mod conflict;
+pub mod damage;
 pub mod loading;
 pub mod menus;
 pub mod pause;

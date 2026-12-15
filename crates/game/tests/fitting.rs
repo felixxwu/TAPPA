@@ -31,7 +31,8 @@ fn game() -> Option<Game> {
         "boosts": [
             {"id": "t", "label": "T", "enable": "turbo_enabled", "levelled": {"turbo_boost_gain": "run_boost_turbo_boost_gain"}},
             {"id": "lw", "label": "LW", "levelled": {"mass_saved": "run_boost_mass_saved"}},
-            {"id": "gearbox", "label": "Gearbox", "system": "gearbox", "step": "run_gearbox_shift_s", "max": 2}
+            {"id": "gearbox", "label": "Gearbox", "system": "gearbox", "step": "run_gearbox_shift_s", "max": 2, "price": 2000},
+            {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step", "price": 3000}
         ],
         "kits": [{"mode": 0, "mass_kg": 0}, {"mode": 1, "mass_kg": 0}]
     });
@@ -49,6 +50,63 @@ fn drive(g: &mut Game, parts: &[&str]) {
         g.profile.owned = fitting::with_part(&g.profile.owned, part, 1);
     }
     fitting::apply(g);
+}
+
+#[test]
+fn stock_systems_are_sold_in_the_garage_and_take_a_part_slot() {
+    let Some(mut g) = game() else { return };
+    let id = fitting::car_id(&g);
+    g.profile.money = i64::MAX / 4;
+    let items = fitting::shop_items(&g.catalogue, &id);
+    assert!(fitting::systems(&g.catalogue).iter().all(|s| items.contains(s)), "every stock system is sold");
+    assert!(items.contains(&"t".to_string()), "and the bought parts still are");
+    assert!(!g.buy_part(&id, "eng") && g.bought_parts(&id).is_empty(), "an unowned car buys nothing");
+    g.profile.cars = vec![json!(id)];
+    let before = g.profile.money;
+    assert!(g.buy_part(&id, "eng"));
+    assert!(g.profile.money < before, "a system costs money");
+    assert!(g.fitted_parts(&id).contains(&"eng".to_string()), "and is fitted when there is room");
+    assert!(!g.buy_part(&id, "eng"), "a system is bought once");
+    assert!(g.toggle_part(&id, "eng") && !g.fitted_parts(&id).contains(&"eng".to_string()), "taking it off is free");
+    assert!(g.toggle_part(&id, "eng"));
+    for p in ["gearbox", "t", "lw"] {
+        assert!(g.buy_part(&id, p), "{p}");
+    }
+    assert_eq!(g.fitted_parts(&id).len(), g.part_slots());
+    assert!(g.bought_parts(&id).contains(&"lw".to_string()), "bought even with no free slot");
+    assert!(!g.fitted_parts(&id).contains(&"lw".to_string()));
+    assert!(!g.toggle_part(&id, "lw"), "no free slot");
+    let off = g.fitted_parts(&id)[0].clone();
+    assert!(g.toggle_part(&id, &off));
+    assert!(g.toggle_part(&id, "lw"), "fits once a slot is free");
+}
+
+#[test]
+fn a_bought_system_enters_a_run_at_its_first_upgrade_and_the_draft_still_levels_it() {
+    let Some(mut g) = game() else { return };
+    let id = fitting::car_id(&g);
+    g.profile.cars = vec![json!(id)];
+    g.profile.money = i64::MAX / 4;
+    assert!(g.buy_part(&id, "eng") && g.buy_part(&id, "gearbox"));
+    let record = g.run_record(&id);
+    assert_eq!(fitting::level_on(&record, "eng"), Some(2), "the first upgrade step");
+    assert_eq!(fitting::level_on(&record, "gearbox"), Some(2));
+    let stock = fitting::record(&id, &[]);
+    let torque = |owned: &serde_json::Value| fitting::field(&g.catalogue, &g.authored, &g.config, owned).unwrap().cfg.f64("peak_torque");
+    assert!(torque(&record) > torque(&stock), "the bought system reaches the car");
+    let taken = fitting::starting_taken(&g.catalogue, &record);
+    assert!(taken.contains(&("eng".into(), 1)) && taken.contains(&("gearbox".into(), 1)));
+    let mut run = game::world_systems::run::Run::new(&id, "o", 1.0, 3, game::world_systems::run::Params::from_config(&g.config));
+    run.taken = taken;
+    let pool = g.run_pool(&run);
+    assert!(pool.contains(&"eng".to_string()), "a system bought at its first level can still be drafted higher");
+    assert!(!pool.contains(&"gearbox".to_string()), "a system at its max level is not offered");
+    assert_eq!(run.level("eng"), 2);
+    run.phase = game::world_systems::run::Phase::Draft;
+    run.offer = vec!["eng".into()];
+    assert_eq!(run.pick("eng"), Some(2));
+    let next = fitting::with_part(&record, "eng", 3);
+    assert!(torque(&next) > torque(&record), "the draft pick levels it further");
 }
 
 #[test]

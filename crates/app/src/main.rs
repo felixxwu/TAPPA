@@ -145,6 +145,7 @@ mod native {
                     match ui.as_deref() {
                         Some("pause") => shell.open_pause(&mut game),
                         Some("loading") => shell.begin_loading(),
+                        Some("damage") => shell.preview_run_page(app::ui_shot::damage_page()),
                         _ => {}
                     }
                     shell.overlay(&gpu, &world.renderer, &game, world.size);
