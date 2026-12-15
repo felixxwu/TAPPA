@@ -200,6 +200,16 @@ impl Seat {
     }
 }
 
+pub fn cycle_car(game: &mut Game, step: isize) {
+    let ids: Vec<String> = game.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str)).map(String::from).collect();
+    if ids.is_empty() {
+        return;
+    }
+    let at = ids.iter().position(|i| *i == game::fitting::car_id(game)).unwrap_or(0) as isize;
+    let next = (at + step).rem_euclid(ids.len() as isize) as usize;
+    game::fitting::switch_to(game, &ids[next]);
+}
+
 pub fn sync_car(game: &mut Game, world: &mut World, car_id: &mut String, car_rx: &mut CarLoad, paths: &Paths) {
     let want = game::fitting::drawn_car(game);
     let car_of = |model: &str| model.split('+').next().unwrap_or_default().to_string();

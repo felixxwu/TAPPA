@@ -333,6 +333,27 @@ impl Player {
         true
     }
 
+    fn pick_car(&mut self, ev: &DeviceEvent) -> bool {
+        let step: isize = match ev {
+            DeviceEvent::Key { code, pressed: true } if code == "ArrowLeft" => -1,
+            DeviceEvent::Key { code, pressed: true } if code == "ArrowRight" => 1,
+            DeviceEvent::PadButton { button: PadButton::DPadLeft, pressed: true, .. } => -1,
+            DeviceEvent::PadButton { button: PadButton::DPadRight, pressed: true, .. } => 1,
+            _ => return false,
+        };
+        let Some(dev) = seats::Device::of(ev) else { return false };
+        let Some(host) = self.play.as_mut().filter(|p| p.game.systems.local_join) else { return false };
+        let game = if self.primary_dev == Some(dev) {
+            &mut host.game
+        } else if let Some(s) = self.seats.iter_mut().find(|s| s.device == dev) {
+            &mut s.play.game
+        } else {
+            return false;
+        };
+        seats::cycle_car(game, step);
+        true
+    }
+
     fn manage_seats(&mut self, now_s: f64) {
         let window = self.window_size();
         let (Some(play), Some(gfx)) = (self.play.as_mut(), self.gfx.as_ref()) else { return };
@@ -372,7 +393,11 @@ impl Player {
                 Err(e) => eprintln!("local player: {e}"),
             }
         }
-        play.game.systems.local_slots = self.primary_dev.iter().map(|d| d.label()).chain(self.seats.iter().map(|s| s.device.label())).collect();
+        let slot = |d: &seats::Device, g: &Game| format!("{} · {}", d.label(), game::fitting::car_id(g));
+        play.game.systems.local_slots = self.primary_dev.iter().map(|d| slot(d, &play.game)).chain(self.seats.iter().map(|s| slot(&s.device, &s.play.game))).collect();
+        for s in &mut self.seats {
+            s.sync(&gfx.gpu, &self.opts.paths, now_s);
+        }
         let split = self.split_active();
         if changed || split != self.was_split {
             self.was_split = split;
@@ -381,7 +406,6 @@ impl Player {
             }
             self.relayout();
         }
-        let _ = now_s;
     }
 
     fn sync_multiplayer(&mut self, now_s: f64) {
@@ -690,7 +714,7 @@ impl App for Player {
             seat.input(&ev);
             return;
         }
-        if self.claim_seat(&ev) {
+        if self.claim_seat(&ev) || self.pick_car(&ev) {
             return;
         }
         if let (Some(mine), Some(from)) = (self.primary_dev, seats::Device::of(&ev)) {

@@ -137,8 +137,8 @@ fn split_screen_needs_a_lobby_then_shows_four_slots_that_fill_as_players_join() 
     g.run_key("local");
     assert!(g.systems.local_join);
     let slots = g.run_page().unwrap().header;
-    assert_eq!(slots.len(), 4);
-    assert!(slots.iter().all(|s| s.contains("Press A or Enter to join")));
+    assert_eq!(slots.iter().filter(|s| s.starts_with("Slot")).count(), 4);
+    assert!(slots.iter().filter(|s| s.starts_with("Slot")).all(|s| s.contains("Press A or Enter to join")));
     g.systems.local_slots = vec!["Keyboard".into(), "Controller 2".into()];
     let slots = g.run_page().unwrap().header;
     assert!(slots[0].ends_with("Keyboard") && slots[1].ends_with("Controller 2") && slots[2].contains("Press A or Enter"));
