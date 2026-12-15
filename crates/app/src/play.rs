@@ -918,8 +918,9 @@ impl App for Player {
             draw_ms += platform::now_ms() - at;
         });
         if split {
+            let hold = play.game.menu_up;
             for s in &mut self.seats {
-                s.frame(&gfx.gpu, dt, seconds);
+                s.frame(&gfx.gpu, dt, seconds, hold);
             }
             let window = self.window.as_ref().map_or((1, 1), |w| (w.inner_size().width.max(1), w.inner_size().height.max(1)));
             let rects = seats::pane_rects(1 + self.seats.len(), window);

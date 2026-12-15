@@ -164,7 +164,7 @@ impl Seat {
         TickInput::pack(&s, &pressed)
     }
 
-    pub fn frame(&mut self, gpu: &Gpu, dt_s: f64, seconds: f32) {
+    pub fn frame(&mut self, gpu: &Gpu, dt_s: f64, seconds: f32, hold: bool) {
         let input = self.drive_input();
         let play = &mut self.play;
         play.input = if play.game.menu_up { TickInput::default() } else { input };
@@ -174,6 +174,8 @@ impl Seat {
             let mode = c.cycle() as i64;
             play.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), platform::now_ms() / 1000.0);
         }
+        let was_paused = play.game.paused;
+        play.game.paused |= hold;
         let (world, shell) = (&mut self.world, &mut self.shell);
         let size = world.size;
         game_loop::run_frame(&mut self.clock, dt_s, play, &mut |s| {
@@ -188,6 +190,9 @@ impl Seat {
                 world.set_racing_line(&chevrons);
             }
         });
+        if hold {
+            self.play.game.paused = was_paused;
+        }
     }
 
     pub fn sync(&mut self, gpu: &Gpu, paths: &Paths, now_s: f64) {
