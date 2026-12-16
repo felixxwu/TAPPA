@@ -1066,6 +1066,7 @@ impl Shell {
             self.menus.update();
             for root in self.menus.roots() {
                 self.menus.tree.layout(root, area, &self.font);
+                self.menus.tree.bleed_backdrops(root, Rect::new(0.0, 0.0, screen[0], screen[1]));
                 paint(&self.menus.tree, root, &self.font, &mut self.list);
             }
             if let (Some(g), None, false, true) = (game, &self.photo, self.menus.replay_up(), self.menus.is_open()) {

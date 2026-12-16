@@ -707,3 +707,20 @@ fn a_texts_shadow_fades_with_it() {
     out.shadowed_text(&font(), "a", 0.0, 0.0, 1, [1.0, 1.0, 1.0, 0.0]);
     assert!(out.quads.iter().all(|q| q.color[3] == 0.0));
 }
+
+#[test]
+fn a_backdrop_bleeds_to_the_screen_edges_while_content_stays_in_the_safe_area() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let dim = t.add(Some(root), Kind::ColorRect);
+    t.full_rect(dim);
+    let content = t.add(Some(root), Kind::VBox { sep: 0.0 });
+    t.full_rect(content);
+    let screen = Rect::new(0.0, 0.0, 1280.0, 720.0);
+    let safe = Rect::new(50.0, 0.0, 1180.0, 700.0);
+    t.layout(root, safe, &font());
+    t.bleed_backdrops(root, screen);
+    let (d, c) = (t.n(dim).rect, t.n(content).rect);
+    assert_eq!((d.x, d.y, d.w, d.h), (0.0, 0.0, 1280.0, 720.0));
+    assert_eq!((c.x, c.w), (50.0, 1180.0));
+}

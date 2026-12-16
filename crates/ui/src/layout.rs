@@ -382,6 +382,15 @@ impl Tree {
         self.place(root, area, font);
     }
 
+    pub fn bleed_backdrops(&mut self, root: NodeId, screen: Rect) {
+        for k in self.visible_children(root) {
+            let n = self.n(k);
+            if matches!(n.kind, Kind::ColorRect) && n.anchors == [0.0, 0.0, 1.0, 1.0] {
+                self.m(k).rect = screen;
+            }
+        }
+    }
+
     fn place(&mut self, id: NodeId, r: Rect, font: &FontMetrics) {
         self.m(id).rect = r;
         let kids = self.visible_children(id);

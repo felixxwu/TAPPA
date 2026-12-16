@@ -22,6 +22,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `inset`: A 1-bit pixel-art icon from `FontMetrics::add_icon`, drawn at the largest whole-number scale that fits.
 - `inset`: A spinning 3D car drawn into the slot; `DrawList` falls back to the `car` icon until that car's picture is ready.
+- `bleed_backdrops`: After a menu root is laid out inside the safe area, stretches its full-anchored `ColorRect` children (the dim backdrops) to the whole screen so the notch/home-bar strips are dimmed too; content stays inside the safe area. Called per menu root in `Shell` (`crates/app/src/shell.rs`).
 - `alpha`: Opacity of this node and everything under it (a dimmed card).
 - `box_name`: How `boxes` names a node: the text for a label or button, else a container class name (`VBoxContainer`, `LineEdit`, …). The names are kept from the Godot menu-flow traces so pinned box lists (`map_action_row_lays_out_to_the_pinned_boxes`) still compare.
 - `Tree`: Every node of the UI, pages and modals alike, plus what the viewport owns: the focused node and whether it is being typed into.
