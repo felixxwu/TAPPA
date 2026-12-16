@@ -182,6 +182,20 @@ fn hidden_ticker(proxy: winit::event_loop::EventLoopProxy<()>) {
     tick.forget();
 }
 
+pub fn can_fullscreen() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsValue;
+        let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return false };
+        let enabled = |k: &str| js_sys::Reflect::get(&doc, &JsValue::from_str(k)).ok().and_then(|v| v.as_bool()) == Some(true);
+        enabled("fullscreenEnabled") || enabled("webkitFullscreenEnabled")
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        !cfg!(any(target_os = "ios", target_os = "android"))
+    }
+}
+
 pub fn safe_area(window: &Window) -> [i32; 4] {
     #[cfg(target_os = "android")]
     if let Some(app) = ANDROID_APP.get() {

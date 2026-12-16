@@ -997,7 +997,7 @@ impl Shell {
 
     pub fn sync_fullscreen(&mut self, on: bool) {
         self.menus.model.fullscreen = on;
-        self.menus.model.can_fullscreen = !cfg!(any(target_os = "ios", target_os = "android"));
+        self.menus.model.can_fullscreen = platform::window::can_fullscreen();
     }
 
     pub fn set_window(&mut self, size: (u32, u32)) {

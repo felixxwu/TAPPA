@@ -1,0 +1,22 @@
+// Checks the iPhone install gate and web manifest (web/game/index.html, web/game/manifest.webmanifest): `node tools/tests/install_gate.js`.
+const fs = require("fs"), path = require("path"), assert = require("assert"), vm = require("vm");
+const root = path.join(__dirname, "../..");
+const html = fs.readFileSync(path.join(root, "web/game/index.html"), "utf8");
+const a = html.indexOf("const iphoneInstallGate");
+if (a < 0) throw new Error("index.html has no iphoneInstallGate");
+const b = html.indexOf(";", html.indexOf("=>", a)) + 1;
+const ctx = vm.createContext({});
+vm.runInContext(html.slice(a, b), ctx);
+const blocked = vm.runInContext("iphoneInstallGate", ctx);
+assert.strictEqual(blocked("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15", false), true, "iPhone Safari in a tab is gated");
+assert.strictEqual(blocked("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15", true), false, "installed iPhone web app plays");
+assert.strictEqual(blocked("Mozilla/5.0 (iPad; CPU OS 26_0 like Mac OS X) AppleWebKit/605.1.15", false), false, "iPad plays");
+assert.strictEqual(blocked("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", false), false, "desktop plays");
+assert.ok(html.includes('rel="manifest" href="manifest.webmanifest"'), "index links the manifest");
+assert.ok(html.includes('rel="apple-touch-icon" href="icon.png"'), "index links the touch icon");
+const m = JSON.parse(fs.readFileSync(path.join(root, "web/game/manifest.webmanifest"), "utf8"));
+assert.strictEqual(m.display, "standalone");
+assert.strictEqual(m.orientation, "landscape");
+assert.ok(m.name && m.start_url && Array.isArray(m.icons) && m.icons.length > 0, "manifest names the app, its start URL and an icon");
+assert.ok(fs.existsSync(path.join(root, "icons/icon_192.png")), "the manifest icon has a source image");
+console.log("install gate ok");

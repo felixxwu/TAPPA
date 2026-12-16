@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TAPPA</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
 <style>
 @font-face{font-family:"Jersey 10";src:url(data:font/ttf;base64,__JERSEY10_B64__) format("truetype")}
 body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;white-space:pre-wrap;word-break:break-all}
@@ -77,13 +82,22 @@ self.Worker = class extends RealWorker {
 // tap-to-play prompt whose tap goes fullscreen and locks landscape. Play path only.
 function portraitGate(view) {
   const gate = document.createElement('div');
+  const canFullscreen = document.fullscreenEnabled === true || document.webkitFullscreenEnabled === true;
   gate.tabIndex = 0;
   gate.id = 'gate';
-  gate.innerHTML = '<div class="phone"></div><h1>TAP TO PLAY</h1><p>Turn your phone sideways</p>';
+  gate.innerHTML = canFullscreen
+    ? '<div class="phone"></div><h1>TAP TO PLAY</h1><p>Turn your phone sideways</p>'
+    : '<div class="phone"></div><h1>TURN SIDEWAYS</h1><p>Rotate your phone to play</p>';
   document.body.appendChild(gate);
   const lock = () => { try { if (document.fullscreenElement) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {} };
-  const go = async () => {
-    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) {}
+  const go = () => {
+    const el = document.documentElement;
+    try {
+      if (el.requestFullscreen) {
+        const p = el.requestFullscreen({ navigationUI: 'hide' });
+        if (p && p.catch) p.catch(() => {});
+      } else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    } catch (e) {}
     lock();
     view.focus();
   };
@@ -93,6 +107,15 @@ function portraitGate(view) {
   document.addEventListener('fullscreenchange', lock);
   addEventListener('resize', update);
   update();
+}
+
+const iphoneInstallGate = (ua, standalone) => /iPhone|iPod/.test(ua) && !standalone;
+function installGate() {
+  const gate = document.createElement('div');
+  gate.id = 'gate';
+  gate.style.display = 'flex';
+  gate.innerHTML = '<h1>INSTALL TO PLAY</h1><p>Tap Share, choose Add to Home Screen, then open TAPPA from your Home Screen.</p>';
+  document.body.appendChild(gate);
 }
 
 const runs = { jolt: run_jolt_trace, jolt_worker: run_jolt_worker, gpu: run_gpu_probe };
@@ -105,8 +128,13 @@ try {
   const levels = query.get('levels') || 'levels';
   const state = query.get('state');
   const playing = !name && !query.get('replay') && !state;
+  const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   if (!playing) boot.hidden = true;
-  else {
+  else if (iphoneInstallGate(navigator.userAgent, standalone)) {
+    boot.hidden = true;
+    out.hidden = true;
+    installGate();
+  } else {
     bootProgress({ total: 0, indeterminate: true });
     new MutationObserver(() => { if (out.textContent) bootFail(out.textContent, () => location.reload()); }).observe(out, { childList: true, characterData: true, subtree: true });
     const cache = new Map();

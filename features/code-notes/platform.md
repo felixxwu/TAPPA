@@ -81,6 +81,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run`: Blocks until the window closes (natively); on web it hands control to the browser and returns at once.
 - `run`: Frames are driven by each redraw requesting the next; on web, Poll would also spin the main thread between frames.
 - `hidden_ticker`: A hidden tab gets no animation frames and its timers slow to once a second, but a worker's timer keeps going: its messages wake the loop for a frame whenever the page is hidden.
+- `can_fullscreen`: Whether the platform can put the game full-screen: false on iOS/Android native and on web when the browser exposes no Fullscreen API (iPhone Safari); `Shell::sync_fullscreen` gates the fullscreen button on it.
 - `safe_area`: The part of the window (x, y, w, h in pixels) that notches, rounded corners and system bars leave usable; all zeros means no limit is known.
 - `set_soft_keyboard`: Shows or hides the phone's on-screen keyboard (Android only; elsewhere keys come from hardware).
 

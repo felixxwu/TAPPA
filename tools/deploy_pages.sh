@@ -50,11 +50,13 @@ put() {
 
 rm -rf build/pages-levels && tools/ship_levels.sh build/pages-levels
 python3 tools/web_manifest.py build/viewer/preload.json build/viewer build/neutral build/pages-levels
-while IFS= read -r f; do put "$f" "rust/${f#build/viewer/}"; done < <(find build/viewer -type f ! -name index.html ! -name hafren.rec)
+while IFS= read -r f; do put "$f" "rust/${f#build/viewer/}"; done < <(find build/viewer -type f ! -name index.html ! -name hafren.rec ! -name manifest.webmanifest ! -name icon.png)
 while IFS= read -r f; do put "$f" "rust/neutral/${f#build/neutral/}"; done < <(find build/neutral -type f)
 for f in build/pages-levels/*; do put "$f" "rust/levels/$(basename "$f")"; done
 # The game fetches these relative to the page, so they sit beside it (small enough for Pages).
 for f in hafren.rec; do [[ -e build/viewer/$f ]] && cp -R "build/viewer/$f" "$OUT/"; done
+cp web/game/manifest.webmanifest icons/icon_192.png "$OUT/"
+mv "$OUT/icon_192.png" "$OUT/icon.png"
 V="/b/$BUILD_ID/rust"
 sed -e "s|from './viewer.js'|from '$V/viewer.js'|" \
     -e "s|from './loader.js'|from '$V/loader.js'|" \

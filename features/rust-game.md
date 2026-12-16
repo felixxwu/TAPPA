@@ -405,7 +405,9 @@ through `ui::DrawList`. The whole map shows from the start.
 - The page is `web/game/index.html`: with no `?replay`/`?check` it plays the game
   (`web.rs` `run_game` -> `play::run`). `portraitGate` covers the page with a "rotate your
   phone" overlay while the window is portrait; a tap requests fullscreen and a landscape
-  lock. An inline `#boot` loading screen shows before the wasm loads; it fetches
+  lock. iPhone Safari tabs are gated behind an install prompt (see
+  [mobile-controls.md](mobile-controls.md)), and the page links `manifest.webmanifest`
+  (`display: standalone`) and `icon.png` for Add to Home Screen. An inline `#boot` loading screen shows before the wasm loads; it fetches
   `preload.json` (`tools/web_manifest.py`) and `web/game/loader.js` `preload` downloads the
   files with one progress bar; `serveFromCache` hands the held bytes to the game's own
   fetches so nothing downloads twice. `platform::signal_ready()` (after the first presented

@@ -114,11 +114,22 @@ gravity:
 a "TAP TO PLAY / Turn your phone sideways" prompt (Enter or Space also work). The tap
 requests fullscreen (browsers only allow it from a gesture) and then locks landscape on
 `fullscreenchange`. The gate follows the window size, so it comes back whenever the page
-falls back to portrait. iPhone Safari supports neither fullscreen nor orientation lock;
-there the fallback is rotating the phone.
+falls back to portrait. iPhone Safari supports neither fullscreen nor orientation lock
+(WebKit bug 206854); there the gate says "TURN SIDEWAYS / Rotate your phone to play" and
+the fallback is rotating the phone.
 
-In game, the fullscreen button and the Display → Fullscreen toggle are offered everywhere
-but iOS/Android (`SettingsModel::can_fullscreen`).
+On iPhone/iPod Safari a tab can be neither fullscreen nor locked, so the play page is
+gated: `iphoneInstallGate` (`web/game/index.html`) covers it with an "INSTALL TO PLAY"
+prompt (Share → Add to Home Screen) and never boots the game; only an installed web app
+(`navigator.standalone` or `display-mode: standalone`) plays, in a chrome-free window.
+`web/game/manifest.webmanifest` (`display: standalone`, `orientation: landscape`, icon
+`icon.png` from `icons/icon_192.png`) is copied beside the page by `tools/build_viewer_web.sh`
+and to the site root by `tools/deploy_pages.sh`.
+
+In game, the fullscreen button and the Display → Fullscreen toggle are offered only where
+fullscreen works: `SettingsModel::can_fullscreen` comes from `platform::window::can_fullscreen`,
+which on web checks `document.fullscreenEnabled` (or `webkitFullscreenEnabled`), so iPhone
+Safari hides the button; iOS and Android native builds always hide it.
 
 ## Related config
 
