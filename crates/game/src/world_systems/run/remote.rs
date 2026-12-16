@@ -2,9 +2,9 @@
 
 use super::lobby::Pose;
 
-const DELAY: f64 = 0.1;
+const DELAY: f64 = 0.2;
 const TIMEOUT: f64 = 0.5;
-const KEEP: usize = 4;
+const KEEP: usize = 10;
 
 #[derive(Clone, Debug, Default)]
 pub struct Track {
@@ -93,13 +93,23 @@ mod tests {
     const ID: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
     #[test]
-    fn a_track_draws_a_tenth_of_a_second_behind() {
+    fn a_track_draws_two_tenths_of_a_second_behind() {
         let mut t = Track::default();
         t.push(pose(0.0, ID), 1.0);
         t.push(pose(10.0, ID), 1.2);
-        let p = t.at(1.2).unwrap();
+        let p = t.at(1.3).unwrap();
         assert!((p.pos[0] - 5.0).abs() < 1e-4, "{:?}", p.pos);
         assert!((p.speed - 5.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_late_packet_does_not_hold_the_car_still() {
+        let mut t = Track::default();
+        t.push(pose(0.0, ID), 1.0);
+        t.push(pose(10.0, ID), 1.0 + 1.0 / 15.0);
+        t.push(pose(20.0, ID), 1.0 + 0.25);
+        let p = t.at(1.25).unwrap();
+        assert!(p.pos[0] > 5.0 && p.pos[0] < 20.0, "held then jumped: {:?}", p.pos);
     }
 
     #[test]
@@ -140,7 +150,7 @@ mod tests {
         b.nitrous = true;
         t.push(a, 1.0);
         t.push(b, 1.2);
-        let p = t.at(1.2).unwrap();
+        let p = t.at(1.3).unwrap();
         assert!((p.brake - 0.5).abs() < 1e-4, "brake {}", p.brake);
         assert!((p.t - 10.2).abs() < 1e-6, "the stage clock is interpolated too: {}", p.t);
         assert_eq!((p.misfires, p.limiter_cuts, p.nitrous), (5, 9, true), "counters stay at the newest pose");

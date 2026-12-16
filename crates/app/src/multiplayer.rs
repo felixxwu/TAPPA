@@ -12,7 +12,7 @@ use render::car::CarSource;
 use std::collections::BTreeMap;
 use std::sync::mpsc::Receiver;
 
-const POSE_EVERY_S: f64 = 1.0 / 15.0;
+const POSE_EVERY_S: f64 = 1.0 / 30.0;
 
 #[derive(Default)]
 pub struct Mp {

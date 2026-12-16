@@ -25,7 +25,7 @@ Up to 8 players (`lobby::MAX_PLAYERS`) drive the same rally run together, on web
 - Costs: every seat loads the level again (memory and draw calls scale with players); on native the load blocks the frame for a moment. Not offered on iOS/Android (`can_split`).
 
 ## Network
-- **Topology:** a star. Only the host connects to each guest, and the host relays poses (`Msg::Pose`, 15 Hz, unreliable channel). Everything else goes on the reliable channel as JSON `lobby::Msg`.
+- **Topology:** a star. Only the host connects to each guest, and the host relays poses (`Msg::Pose`, 30 Hz, unreliable channel). Everything else goes on the reliable channel as JSON `lobby::Msg`.
 - **WebRTC** through `matchbox_socket`: browser WebRTC on web, the `webrtc` crate on native. It is vendored in `third_party/matchbox_socket` with two changes for the threaded web build (a bound relaxed so it compiles, and each packet copied out of shared memory before `RTCDataChannel.send`, which throws on shared buffers and so dropped every message), and `ws_stream_wasm` is vendored as rlib-only; see each folder's `VENDORED.md`. STUN only (Google's public server), no relay, so roughly 1 in 10 network pairs can't connect.
 - **Signalling through Firestore** (`signaller.rs`):
   - `rooms/{CODE}` holds `host` (peer id), `host_uid`, `open` and `expireAt`.
