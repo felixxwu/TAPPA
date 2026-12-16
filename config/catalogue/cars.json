@@ -221,7 +221,7 @@
   {
     "name": "Surger R/T",
     "id": "charger",
-    "tuning": {"grip_balance": -0.05, "brake_bias": 0.0, "aero_balance": 0.0},
+    "tuning": {"grip_balance": -0.1, "brake_bias": 0.0, "aero_balance": 0.0},
     "ghost_effort": 0.95,
     "price": 197000,
     "level": 12,
@@ -245,7 +245,7 @@
     "static_camber_deg_front": -0.3,
     "camber_gain_deg_per_m_front": -16.0,
     "caster_gain_deg_per_m_front": 4.0,
-    "static_toe_deg_front": -0.1,
+    "static_toe_deg_front": 0.1,
     "bump_steer_deg_per_m_front": -1.5,
     "static_camber_deg_rear": 0.0,
     "camber_gain_deg_per_m_rear": 0.0,
