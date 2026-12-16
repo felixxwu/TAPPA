@@ -148,7 +148,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "settings_schemes" => settings::build(tree, SettingsPage::Schemes, &SettingsModel::default()),
         "wreck" => wreck::build(tree),
         "multiplayer" => game::pages::run::build(tree, &game::world_systems::run::game::mp_menu::multiplayer_page(Some(LOBBY), &game::world_systems::run::game::mp_menu::Seats { can_add: true, slots: vec!["Keyboard".into(), "Controller 1".into()], joining: false })),
-        "join_code" => game::pages::run::build(tree, &game::pages::join_code::page("K7Q ", 3)),
+        "join_code" => game::pages::run::build(tree, &game::pages::join_code::page("QWS ", 3)),
         "main_in_lobby" => {
             use game::pages::common::Entry;
             let entries = vec![Entry::new("start", "Race").icon("race").desc("Pick an opponent, win their car"), Entry::new("garage", "Garage").icon("garage").desc("Buy and fit parts"), Entry::new("mp", "Multiplayer").icon("multiplayer").desc("Race a rally with friends"), Entry::new("settings", "Settings").icon("settings")];

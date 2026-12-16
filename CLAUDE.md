@@ -235,17 +235,21 @@ HUD alike. The overlay is `Perf` in `crates/app/src/shell.rs`, fed by
   (`cargo check`, `cargo build`) are fine and often wise. Land your code change, write any
   tests it needs, then report back which tests you think cover the change and what you
   expect them to show. Why: parallel agents share ONE working tree; while siblings are still
-  editing, any result you get measures a half-finished state, and concurrent runs fight over
-  `target/`. The PARENT, once every subagent has reported, works out the combined blast
-  radius and does one targeted run covering all of it.
+  editing, any result you get measures a half-finished state. The PARENT, once every
+  subagent has reported, works out the combined blast radius and does one targeted run
+  covering all of it.
 - After any change, run the tests relevant to the work before declaring it complete
   (`cargo test --release -p <crate>` for each crate touched and the crates that depend on
   it). Be GENEROUS about the blast radius: a change in `config` or `physics` reaches `game`
   and `app`. When in doubt, pull a crate in. Run the whole workspace
   (`cargo test --release --workspace --no-fail-fast`) once at the end of a large change, not
   as a mid-task checkpoint.
-- Don't start a test run while another is already in progress — wait for it and use its
-  result.
+- **Parallel test runs are safe** — tests key temp files by process id, bind port 0 and
+  write nothing shared, so concurrent runs don't interfere. Cargo itself still serializes
+  separate `cargo test` invocations on the `target/` lock; for real parallelism use
+  `cargo nextest run --release --workspace --no-fail-fast`, or `cargo test --no-run` first
+  and run the binaries from `target/release/deps/` directly. Parallel runs only give
+  misleading answers while other agents are still editing the tree (see above).
 - Don't spawn polling shells (`until grep -q ...; do sleep; done`) to babysit work started
   with `run_in_background: true` — the harness sends a completion notification on its own.
 - **Fix every failing test you see, including ones that were already failing before your

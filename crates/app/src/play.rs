@@ -901,7 +901,7 @@ impl App for Player {
             g.shell.sync_fullscreen(w.fullscreen().is_some());
             g.shell.set_safe_area(platform::window::safe_area(w));
             g.shell.poll_paste();
-            let want = g.shell.wants_keyboard(self.play.as_ref().map(|p| &p.game));
+            let want = g.shell.wants_keyboard();
             if std::mem::replace(&mut self.keyboard_up, want) != want {
                 platform::window::set_soft_keyboard(want);
             }

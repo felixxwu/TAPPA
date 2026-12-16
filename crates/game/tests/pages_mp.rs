@@ -62,31 +62,23 @@ fn the_join_code_page_is_navigable_by_keys_and_pad() {
     assert_eq!(g.systems.run_screen, Screen::JoinCode);
     let mut m = Menus::default();
     show(&mut m, &g, &font);
-    for a in [Nav::Up, Nav::Right, Nav::Up, Nav::Up, Nav::Right, Nav::Down, Nav::Accept] {
+    for a in [Nav::Down, Nav::Accept, Nav::Right, Nav::Accept, Nav::Down, Nav::Accept, Nav::Down, Nav::Accept] {
         press(&mut m, &mut g, &font, a);
     }
-    assert_eq!(g.systems.net_cmd, None, "three letters can't join");
-    for a in [Nav::Right, Nav::Up, Nav::Accept] {
+    assert_eq!(g.systems.join_code, "QWSX", "the pad moves over the keypad and accepting a key types it");
+    assert_eq!(g.systems.net_cmd, None, "typing the code does not join until Join is pressed");
+    for a in [Nav::Left, Nav::Down, Nav::Accept] {
         press(&mut m, &mut g, &font, a);
     }
-    assert_eq!(g.systems.net_cmd, Some(NetCmd::Join("AB9A".into())));
+    assert_eq!(g.systems.net_cmd, Some(NetCmd::Join("QWSX".into())));
     let page = g.run_page().unwrap();
-    assert_eq!(page.header, ["Joining lobby AB9A..."], "a join shows it is under way");
+    assert_eq!(page.header, ["Joining lobby QWSX..."], "a join shows it is under way");
     assert_eq!(page.footer.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Cancel"]);
     g.run_key("type:x");
-    assert_eq!(g.systems.join_code, "AB9A", "the code can't change while it is being joined");
+    assert_eq!(g.systems.join_code, "QWSX", "the code can't change while it is being joined");
     press(&mut m, &mut g, &font, Nav::Back);
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Leave), "Cancel abandons the join");
     assert_eq!(g.systems.run_screen, Screen::JoinCode);
-    g.systems.net_cmd = None;
-    for a in [Nav::Left, Nav::Left] {
-        press(&mut m, &mut g, &font, a);
-    }
-    g.run_key("type:c");
-    show(&mut m, &g, &font);
-    press(&mut m, &mut g, &font, Nav::Accept);
-    assert_eq!(g.systems.net_cmd, Some(NetCmd::Join("AC9A".into())));
-    press(&mut m, &mut g, &font, Nav::Back);
     press(&mut m, &mut g, &font, Nav::Back);
     assert_eq!(g.systems.run_screen, Screen::Multiplayer);
 }
@@ -236,4 +228,39 @@ fn the_damage_report_buttons_work_by_keyboard_and_pad_and_repair_skips_the_draft
     press(&mut m, &mut g, &font, Nav::Accept);
     assert_ne!(g.systems.run_screen, Screen::Draft, "Repair skips the draft");
     assert_eq!(g.car.damage.hp, g.car.damage.max_hp, "Repair mends the car");
+}
+
+fn tap(m: &mut Menus, g: &mut Game, font: &FontMetrics, key: &str) {
+    let n = m.page.as_ref().and_then(|p| p.node(key)).unwrap_or_else(|| panic!("the join page has a {key} control"));
+    let at = m.tree.n(n).rect.center();
+    let mut fx = m.pointer_down(at);
+    fx.extend(m.pointer_up(at));
+    for e in fx {
+        if let Effect::RunKey(k) = e {
+            g.run_key(&k);
+        }
+    }
+    show(m, g, font);
+}
+
+#[test]
+fn a_touch_player_can_type_the_room_code_on_the_on_screen_keypad() {
+    let (Some(mut g), Some(font)) = (game(), font()) else { return };
+    g.systems.run_screen = Screen::Main;
+    g.run_key("mp");
+    g.run_key("join");
+    g.systems.net_cmd = None;
+    let mut m = Menus::default();
+    show(&mut m, &g, &font);
+    for key in ["type:a", "type:b", "type:z", "type:a"] {
+        tap(&mut m, &mut g, &font, key);
+    }
+    assert_eq!(g.systems.join_code, "ABZA");
+    tap(&mut m, &mut g, &font, "type:back");
+    assert_eq!(g.systems.join_code, "ABZ ", "Delete clears the letter behind the cursor");
+    tap(&mut m, &mut g, &font, "type:j");
+    assert_eq!(g.systems.join_code, "ABZJ");
+    tap(&mut m, &mut g, &font, "join");
+    assert_eq!(g.systems.net_cmd, Some(NetCmd::Join("ABZJ".into())));
+    assert!(m.page.as_ref().unwrap().node("type:a").is_none(), "the keypad goes away while the join is under way");
 }

@@ -12,7 +12,6 @@ pub struct Page {
     pub carousel: Option<NodeId>,
     pub rows: Vec<NodeId>,
     pub steps: Vec<NodeId>,
-    pub codes: Vec<NodeId>,
     pub area: Option<NodeId>,
 }
 
@@ -26,7 +25,7 @@ pub enum Intent {
 
 impl Page {
     pub fn new(root: NodeId) -> Page {
-        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], codes: vec![], area: None }
+        Page { root, keys: vec![], back_key: None, carousel: None, rows: vec![], steps: vec![], area: None }
     }
 
     pub fn key(&mut self, id: NodeId, key: &str) {
@@ -227,7 +226,6 @@ pub enum Row {
     #[default]
     Press,
     Step,
-    Code,
     Info,
 }
 
@@ -405,6 +403,7 @@ pub struct ListSpec {
     pub title: String,
     pub header: Vec<(String, Role)>,
     pub rows: Vec<Entry>,
+    pub keypad: Vec<Vec<Entry>>,
     pub selected: usize,
     pub footer: Vec<Entry>,
     pub back_key: Option<String>,
@@ -415,6 +414,7 @@ const LIST_W: f32 = 620.0;
 const LIST_MARGIN: f32 = 24.0;
 const ROW_PAD: i32 = 6;
 const ROW_SIDE_PAD: f32 = 18.0;
+const KEYPAD_KEY_PAD: f32 = 6.0;
 
 pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     let root = tree.add(None, Kind::Control);
@@ -493,17 +493,36 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
         tree.m(b).focus_style = Some(BoxStyle::EMPTY);
         page.key(b, &e.key);
         page.rows.push(b);
-        if matches!(e.row, Row::Step | Row::Code) {
+        if e.row == Row::Step {
             page.steps.push(b);
-        }
-        if e.row == Row::Code {
-            page.codes.push(b);
         }
         if !e.greyed {
             buttons.push((i, b));
         }
     }
     let mut order: Vec<Vec<NodeId>> = buttons.iter().map(|b| vec![b.1]).collect();
+    if !spec.keypad.is_empty() {
+        let pad = tree.add(Some(list), Kind::VBox { sep: theme::GAP_TIGHT as f32 });
+        for row in &spec.keypad {
+            let line = tree.add(Some(pad), Kind::HBox { sep: theme::GAP_TIGHT as f32 });
+            let mut keys = Vec::new();
+            for e in row {
+                let b = tree.row_button(line, &theme::caps(&e.title));
+                tree.m(b).min[1] = theme::MENU_ROW_H as f32;
+                tree.m(b).h_expand = true;
+                let key_box = |focused| {
+                    let mut s = theme::default_button_box(focused, false);
+                    s.margin = [KEYPAD_KEY_PAD, 6.0, KEYPAD_KEY_PAD, 6.0];
+                    s
+                };
+                tree.m(b).style = Some(key_box(false));
+                tree.m(b).focus_style = Some(key_box(true));
+                page.key(b, &e.key);
+                keys.push(b);
+            }
+            order.push(keys);
+        }
+    }
     let bar = tree.add(Some(col), Kind::HBox { sep: theme::GAP as f32 });
     tree.m(bar).h_align = Align::Center;
     let footer: Vec<NodeId> = spec

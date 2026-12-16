@@ -3,11 +3,18 @@
 use game::cloud::codec::{document, fields_of, int_field, string_field, Config, Field, PROJECT_ID};
 use serde_json::{json, Value};
 
-pub const ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+pub const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const EXPIRE_S: f64 = 6.0 * 3600.0;
 
 pub fn new_code(rand: u64) -> String {
-    (0..4).map(|i| ALPHABET[(rand >> (i * 5)) as usize & 31] as char).collect()
+    let mut r = rand;
+    (0..4)
+        .map(|_| {
+            let c = ALPHABET[(r % ALPHABET.len() as u64) as usize] as char;
+            r /= ALPHABET.len() as u64;
+            c
+        })
+        .collect()
 }
 
 pub fn normalise_code(code: &str) -> String {
@@ -99,14 +106,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codes_use_only_the_unambiguous_alphabet() {
+    fn codes_are_four_letters() {
         for r in [0, 1, u64::MAX, 0x1234_5678_9abc_def0, 31 << 15] {
             let code = new_code(r);
             assert!(valid_code(&code), "{code}");
-            assert!(!code.contains(['0', 'O', '1', 'I']));
+            assert!(code.chars().all(|c| c.is_ascii_uppercase()), "{code}");
         }
-        assert_eq!(normalise_code(" k7q2 "), "K7Q2");
-        assert!(!valid_code("K0Q2") && !valid_code("K7Q") && !valid_code("K7Q2/"));
+        assert_eq!(normalise_code(" abcd "), "ABCD");
+        assert!(!valid_code("ABC1") && !valid_code("ABC") && !valid_code("ABCD/"));
     }
 
     #[test]

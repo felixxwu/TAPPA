@@ -65,6 +65,7 @@ impl Game {
         if let Some(p) = s.lobby_pending.as_ref().filter(|_| s.lobby.is_none() && s.lobby_error.is_none()) {
             page.header = vec![p.clone()];
             page.entries.retain(|e| e.key == "code");
+            page.keypad.clear();
             page.footer = vec![Entry::new("back", "Cancel")];
         }
         if let Some(e) = &s.lobby_error {
@@ -119,7 +120,7 @@ impl Game {
                 self.systems.net_cmd = Some(NetCmd::Leave);
                 self.run_bump();
             }
-            (Screen::JoinCode, "join" | "code:ok") => {
+            (Screen::JoinCode, "join" | "code") => {
                 if let Some(code) = join_code::complete(&self.systems.join_code) {
                     self.systems.lobby_pending = Some(format!("Joining lobby {code}..."));
                     self.systems.net_cmd = Some(NetCmd::Join(code));
@@ -128,15 +129,6 @@ impl Game {
             }
             (Screen::JoinCode, k) if k.starts_with("type:") => {
                 (self.systems.join_code, self.systems.join_cursor) = join_code::typed(&self.systems.join_code, self.systems.join_cursor, &k["type:".len()..]);
-                self.run_bump();
-            }
-            (Screen::JoinCode, "code:-" | "code:+") => {
-                let c = &mut self.systems.join_cursor;
-                *c = if key == "code:-" { c.saturating_sub(1) } else { (*c + 1).min(join_code::LEN - 1) };
-                self.run_bump();
-            }
-            (Screen::JoinCode, "code:up" | "code:down") => {
-                self.systems.join_code = join_code::step(&self.systems.join_code, self.systems.join_cursor, key == "code:up");
                 self.run_bump();
             }
             _ => return false,

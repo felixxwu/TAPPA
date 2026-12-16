@@ -80,7 +80,7 @@ in free roam; Back returns to the pause list. An extra row closes the menu and i
 ## Text input
 
 `ui::layout::Kind::TextField` is the only free-text input (the account page's email and
-code fields; the multiplayer room code uses its own stepper page, `join_code.rs`). Typing coexists
+code fields; the multiplayer room code uses its own page with an on-screen QWERTY keypad, `join_code.rs`). Typing coexists
 with a menu driven by letter keys like this:
 
 - A text field is focusable like any button. **Accept starts typing** (`Tree::editing`);

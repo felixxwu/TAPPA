@@ -1,11 +1,11 @@
-//! The room-code page: one code row typed on a keyboard, or on a pad moved along with left and right and changed with up and down.
+//! The room-code page: the code typed on a keyboard, a controller or an on-screen QWERTY keypad.
 
-use super::common::{Entry, Row};
+use super::common::Entry;
 use super::run::RunPage;
 use ui::theme::Role;
 use ui::{NodeId, Tree};
 
-pub const ALPHABET: &str = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+pub const ALPHABET: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 pub const LEN: usize = 4;
 
 pub fn slots(code: &str) -> [Option<char>; LEN] {
@@ -14,22 +14,6 @@ pub fn slots(code: &str) -> [Option<char>; LEN] {
         *o = (c != ' ').then_some(c);
     }
     out
-}
-
-pub fn step(code: &str, i: usize, forward: bool) -> String {
-    let abc: Vec<char> = ALPHABET.chars().collect();
-    let mut s = slots(code);
-    let Some(slot) = s.get_mut(i) else { return code.into() };
-    let n = abc.len();
-    let at = slot.and_then(|c| abc.iter().position(|&a| a == c));
-    let next = match (at, forward) {
-        (None, true) => 0,
-        (None, false) => n - 1,
-        (Some(a), true) => (a + 1) % n,
-        (Some(a), false) => (a + n - 1) % n,
-    };
-    *slot = Some(abc[next]);
-    s.iter().map(|c| c.unwrap_or(' ')).collect()
 }
 
 pub fn typed(code: &str, cursor: usize, key: &str) -> (String, usize) {
@@ -60,12 +44,24 @@ pub fn shown(code: &str, cursor: usize) -> String {
     s.iter().enumerate().map(|(i, c)| cell(i, *c)).collect::<Vec<_>>().join(" ")
 }
 
+pub fn keypad() -> Vec<Vec<Entry>> {
+    let mut rows: Vec<Vec<Entry>> = ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"]
+        .iter()
+        .map(|row| row.chars().map(|c| Entry::new(&format!("type:{}", c.to_ascii_lowercase()), &c.to_string())).collect())
+        .collect();
+    if let Some(bottom) = rows.last_mut() {
+        bottom.push(Entry::new("type:back", "Delete"));
+    }
+    rows
+}
+
 pub fn page(code: &str, cursor: usize) -> RunPage {
     RunPage {
         id: "JoinCode".into(),
         title: "Join a lobby".into(),
         header: vec!["Type the room code your friend sees".into()],
-        entries: vec![Entry::new("code", "Room code").value(&shown(code, cursor), Role::Gold).kind(Row::Code)],
+        entries: vec![Entry::new("code", "Room code").value(&shown(code, cursor), Role::Gold)],
+        keypad: keypad(),
         list: true,
         footer: vec![Entry::new("join", "Join"), Entry::new("back", "Back")],
         back_key: Some("back".into()),
@@ -74,7 +70,7 @@ pub fn page(code: &str, cursor: usize) -> RunPage {
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {
-    super::run::build(tree, &page("K7", 2)).root
+    super::run::build(tree, &page("QW", 2)).root
 }
 
 #[cfg(test)]
@@ -84,18 +80,31 @@ mod tests {
     #[test]
     fn typing_fills_at_the_cursor_and_backspace_clears_behind_it() {
         let (mut code, mut cursor) = (String::new(), 0);
-        for k in ["k", "7", "O", "q", "2", "x"] {
+        for k in ["k", "a", "o", "q", "m", "x"] {
             (code, cursor) = typed(&code, cursor, k);
         }
-        assert_eq!(complete(&code).as_deref(), Some("K7QX"), "a full code overtypes its last slot");
+        assert_eq!(complete(&code).as_deref(), Some("KAOX"), "a full code overtypes its last slot");
         (code, cursor) = typed(&code, cursor, "back");
-        assert_eq!((code.as_str(), cursor), ("K7Q ", 3));
+        assert_eq!((code.as_str(), cursor), ("KAO ", 3));
         (code, cursor) = typed(&code, cursor, "back");
-        assert_eq!((code.as_str(), cursor), ("K7  ", 2));
+        assert_eq!((code.as_str(), cursor), ("KA  ", 2));
+        assert_eq!(typed("KA  ", 2, "9").0, "KA  ", "digits are not code letters");
     }
 
     #[test]
     fn the_cursor_slot_is_marked() {
-        assert_eq!(shown("K7  ", 2), "K 7 [_] _");
+        assert_eq!(shown("KA  ", 2), "K A [_] _");
+    }
+
+    #[test]
+    fn the_keypad_puts_the_alphabet_in_qwerty_rows_with_delete_on_the_bottom_row() {
+        let keys: String = keypad().iter().flatten().filter(|e| e.title.len() == 1).map(|e| e.title.clone()).collect();
+        assert_eq!(keys, "QWERTYUIOPASDFGHJKLZXCVBNM");
+        let mut shown: Vec<char> = keys.chars().collect();
+        let mut alphabet: Vec<char> = ALPHABET.chars().collect();
+        shown.sort();
+        alphabet.sort();
+        assert_eq!(shown, alphabet, "every code letter appears once");
+        assert_eq!(keypad().last().and_then(|r| r.last()).map(|e| (e.key.as_str(), e.title.as_str())), Some(("type:back", "Delete")));
     }
 }

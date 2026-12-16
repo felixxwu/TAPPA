@@ -11,6 +11,7 @@ pub struct RunPage {
     pub title: String,
     pub header: Vec<String>,
     pub entries: Vec<Entry>,
+    pub keypad: Vec<Vec<Entry>>,
     pub selected: usize,
     pub back_key: Option<String>,
     pub results: Option<super::results::Results>,
@@ -32,7 +33,7 @@ pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
     let selected = p.selected.min(p.entries.len().saturating_sub(1));
     if p.list {
         let header = p.header.iter().enumerate().map(|(i, h)| (h.clone(), p.header_roles.get(i).copied().unwrap_or(theme::Role::Ink))).collect();
-        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), backdrop: true });
+        return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), keypad: p.keypad.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), backdrop: true });
     }
     card_page(tree, &CardSpec { title: p.title.clone(), header: p.header.clone(), header_roles: p.header_roles.clone(), entries: p.entries.clone(), selected, back: p.back_key.as_ref().map(|_| "< Back".into()), back_key: p.back_key.clone(), backdrop: true, actions: p.actions.clone() })
 }

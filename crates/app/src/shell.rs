@@ -982,9 +982,8 @@ impl Shell {
         self.fullscreen_request.take()
     }
 
-    pub fn wants_keyboard(&self, game: Option<&Game>) -> bool {
-        let code = game.is_some_and(|g| g.systems.run_screen == game::world_systems::run::game::Screen::JoinCode && g.systems.lobby_pending.is_none());
-        self.menus.is_typing() || code
+    pub fn wants_keyboard(&self) -> bool {
+        self.menus.is_typing()
     }
 
     pub fn poll_paste(&mut self) {

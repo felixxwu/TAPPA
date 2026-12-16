@@ -189,7 +189,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_safe_area`: Sets the OS safe area in window pixels (x, y, w, h); menus and the HUD keep inside it while the 3D picture stays edge to edge.
 - `pedal_click`: Whether a mouse click at `p` falls on the drive screen itself, clear of menus and buttons.
 - `take_fullscreen_request`: The fullscreen state the settings button asked for since the last call.
-- `wants_keyboard`: Whether a text field has focus, so the phone's on-screen keyboard should be up. Whether a phone's on-screen keyboard should be up: a text field has focus, or the room code is being typed.
+- `wants_keyboard`: Whether a text field has focus, so the phone's on-screen keyboard should be up.
 - `poll_paste`: Types in text the browser's async clipboard read delivered since the last call.
 - `sync_fullscreen`: Tells the Display page whether the window is fullscreen right now (F11 and Esc change it behind the menu's back).
 - `set_window`: The real window's pixel size, which pointer positions are in.

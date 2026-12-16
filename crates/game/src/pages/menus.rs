@@ -232,13 +232,9 @@ impl Menus {
     fn step_press(&mut self, a: Action) -> Option<Vec<Effect>> {
         let page = self.top()?;
         let f = self.tree.focus.filter(|f| page.steps.contains(f))?;
-        let code = page.codes.contains(&f);
         let way = match a {
             Action::Left => "-",
             Action::Right => "+",
-            Action::Up if code => "up",
-            Action::Down if code => "down",
-            Action::Accept if code => "ok",
             Action::Accept => return Some(vec![]),
             _ => return None,
         };

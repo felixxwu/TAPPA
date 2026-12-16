@@ -558,13 +558,13 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/pages/join_code.rs`
 
-- `ALPHABET`: The letters a room code is made of (no 0/O or 1/I, which read alike).
+- `ALPHABET`: The letters a room code is made of (`A`–`Z`).
 - `slots`: The code's slots; a blank slot is a space in the stored code.
-- `step`: `code` with slot `i` moved one letter along the alphabet; a blank slot starts at the end it is stepped from.
 - `typed`: `code` and the cursor after a typed key: a code letter fills the cursor's slot and moves on, `back` clears the one before.
 - `typed`: On a filled last slot, Backspace clears it where it stands.
 - `complete`: The code once every slot is filled.
 - `shown`: The code as shown: blanks as `_`, the cursor's slot in brackets.
+- `keypad`: The on-screen letter keys as `type:<letter>` entries laid out in three QWERTY rows, with Delete (`type:back`) at the end of the bottom row.
 
 ## `crates/game/src/pages/loading.rs`
 
