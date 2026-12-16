@@ -13,6 +13,69 @@ Godot project, deleted in December 2026; git history has it.
 single source of truth for the pitch and the checklist of every surface that has to be
 kept in sync.
 
+## Install
+
+Both platforms need Rust (through rustup, which installs the version pinned in
+`rust-toolchain.toml`), Python 3, a C compiler and linker, and the GitHub CLI (`gh`). The
+scripts use `gh` to download the game's data, so sign in once with `gh auth login`.
+
+### Linux
+
+Debian or Ubuntu:
+
+```bash
+sudo apt-get install -y build-essential python3 git curl libasound2-dev libudev-dev
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+Fedora: `sudo dnf install gcc make python3 git curl alsa-lib-devel systemd-devel`.
+Arch: `sudo pacman -S --needed base-devel python git curl alsa-lib systemd-libs`.
+
+Install the GitHub CLI from [cli.github.com](https://cli.github.com), then run `gh auth login`.
+If the game window fails to open, install your GPU's Vulkan driver (for example
+`mesa-vulkan-drivers` on Debian and Ubuntu).
+
+Then get the game and start it:
+
+```bash
+git clone https://github.com/felixxwu/tappa.git
+cd tappa
+./rust_start.sh
+```
+
+For the web build, add the nightly toolchain it uses (the date is the `NIGHTLY` pin in
+`tools/build_viewer_web.sh`) and then run `./web_start.sh`:
+
+```bash
+rustup toolchain install nightly-2026-11-10 --component rust-src --target wasm32-unknown-unknown
+./web_start.sh
+```
+
+### Windows
+
+Open PowerShell and install the tools with winget:
+
+```powershell
+winget install --id Git.Git -e
+winget install --id Rustlang.Rustup -e
+winget install --id Python.Python.3.12 -e
+winget install --id GitHub.cli -e
+winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+The Visual Studio Build Tools step provides the MSVC linker that Rust needs. Open a new
+terminal, run `gh auth login`, and then do the rest in **Git Bash** (installed with Git for
+Windows), since the scripts are bash:
+
+```bash
+git clone https://github.com/felixxwu/tappa.git
+cd tappa
+./rust_start.sh
+```
+
+For the web build, run the same `rustup toolchain install` line from the Linux section in Git
+Bash, then `./web_start.sh`.
+
 ## Running
 
 ```bash
