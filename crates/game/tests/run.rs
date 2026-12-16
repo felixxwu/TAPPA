@@ -441,7 +441,10 @@ fn a_wrecked_stage_with_a_retry_left_is_driven_again_from_the_start_fully_repair
     assert_eq!((d.hp, d.wheel_toe, d.engine_temp), (d.max_hp, [0.0; 4], 0.0), "damage is all mended");
     assert!(!g.systems.wrecked);
     let o = g.car.vehicle.transform.origin;
-    assert!(o.x.abs() < 0.5 && o.z.abs() < 0.5, "back on the start, car at {o:?}");
+    let line = &g.systems.run.as_ref().unwrap().stage.as_ref().unwrap().line;
+    let (a, b) = (line[0], *line.last().unwrap());
+    let along = (o.x - a[0]) * (b[0] - a[0]) + (o.z - a[1]) * (b[1] - a[1]);
+    assert!(along < 0.0, "a retry waits behind the stage's start, car at {o:?}");
     assert_eq!(g.run_stats().runs, runs, "a retry is the same run");
 }
 

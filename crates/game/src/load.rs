@@ -79,7 +79,7 @@ impl Surface for TerrainSurface {
 
 const SAPLING_RADIUS_M: f64 = 1.0;
 
-fn hull_half(body: &Value, k: usize) -> f32 {
+pub(crate) fn hull_half(body: &Value, k: usize) -> f32 {
     let at: Vec<f64> = body["shapes"].as_array().into_iter().flatten().flat_map(|s| s["points"].as_array().into_iter().flatten()).filter_map(|p| p[k].as_f64()).collect();
     let (lo, hi) = at.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
     if at.is_empty() { 0.0 } else { ((hi - lo) * 0.5) as f32 }

@@ -1140,7 +1140,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_damage_repair`: The damage report's Repair button: mends the car and the next stage's turn, skipping the draft.
 - `run_after_stage`: After a cleared stage's pay (and the lobby leaderboard): the last stage wins the run, else the damage report opens.
 - `hp_fraction`: The car's current HP as a 0..1 share, for the damage report when there is no tape.
-- `behind_ghost`: Drives the failed stage again from its start, on a free retry: the same route, ghost and coins, the car's damage all mended. Where the car waits: `run_start_behind_ghost_cars` of its own lengths behind the ghost's start, so the race reads at the green light.
+- `behind_ghost`: Drives the failed stage again from its start, on a free retry: the same route, ghost and coins, the car's damage all mended. Where the car waits: `run_start_behind_ghost_cars` of the run car's lengths (`run_car_half_length`) behind the ghost's start, so the race reads at the green light.
 - `run_retry`: The replay shows the attempt that cleared the stage, not the one that failed.
 - `run_give_up`: Turns down the retry: the run is over.
 - `run_quit`: The pause menu's Quit run: the run is lost, the money earned stays.

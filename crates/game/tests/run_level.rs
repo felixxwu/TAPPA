@@ -12,13 +12,17 @@ fn read(p: &str) -> Option<Vec<u8>> {
 }
 
 fn load() -> Option<Game> {
+    load_with_car(0)
+}
+
+fn load_with_car(index: usize) -> Option<Game> {
     let (bake, level, buildings) = (read("tools/levels/hafren_5km.bake.bin")?, read("tools/levels/hafren_5km.json")?, read("tools/levels/hafren_5km.buildings.bin")?);
     let rec = read("benchmark/runs/hafren.rec")?;
     let rec = Recording::parse(&rec).unwrap();
     let catalogue = config::Catalogue::authored();
     let authored = config::Config::defaults();
     let mut cfg = authored.clone();
-    let car = catalogue.apply_car(&mut cfg, &authored, 0);
+    let car = catalogue.apply_car(&mut cfg, &authored, index);
     let first = rec.pose(0).unwrap();
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
     Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).ok()
@@ -123,6 +127,29 @@ fn a_fixed_run_seed_gives_the_same_first_stage() {
     };
     let (Some(a), Some(b)) = (first_line(), first_line()) else { return };
     assert_eq!(a, b);
+}
+
+#[test]
+fn lobby_members_start_from_the_same_spot_whatever_car_they_loaded() {
+    let catalogue = config::Catalogue::authored();
+    let Some(probe) = load() else { return };
+    let car = probe.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    let mut starts = Vec::new();
+    for index in 0..catalogue.cars.len() {
+        let Some(mut game) = load_with_car(index) else { return };
+        game.systems.run_seed = Some(7);
+        game.profile.cars = vec![json!(car)];
+        game.run_menu_boot();
+        let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).expect("an opponent is open at the first level");
+        assert!(game.run_start(&car, &opponent));
+        let o = game.car.vehicle.transform.origin;
+        starts.push([o.x, o.y, o.z]);
+    }
+    for start in &starts {
+        for axis in 0..3 {
+            assert!((start[axis] - starts[0][axis]).abs() < 1e-3, "every member starts on the same spot, got {starts:?}");
+        }
+    }
 }
 
 #[test]

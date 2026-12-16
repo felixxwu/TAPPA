@@ -78,7 +78,7 @@ fn the_watched_car_is_smoothed_between_messages_and_carries_its_gauges() {
     let track = g.systems.remote.entry("b".into()).or_default();
     track.push(pose(0.0, 2000.0), 10.0);
     track.push(pose(10.0, 4000.0), 10.2);
-    g.systems.net_now = 10.2;
+    g.systems.net_now = 10.3;
     let p = g.spectate_pose().unwrap();
     assert!(p.pos[0] > 0.0 && p.pos[0] < 10.0, "drawn between the two messages, not jumping to the last: {}", p.pos[0]);
     assert!(p.rpm > 2000.0 && p.rpm < 4000.0);

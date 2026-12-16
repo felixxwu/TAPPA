@@ -500,7 +500,7 @@ impl Game {
         let dir = [b[0] - a[0], b[1] - a[1]];
         let back = self.config.f64("run_start_back_m") as f32 / dir[0].hypot(dir[1]).max(1e-6);
         let start = [a[0] - dir[0] * back, a[1] - dir[1] * back];
-        let mine = self.behind_ghost(start, dir);
+        let mine = self.behind_ghost(start, dir, &run.car);
         self.place_car_facing([mine[0] as f64, mine[1] as f64], dir);
         self.systems.stunt_base = self.systems.stunts.earned;
         self.car.damage.reset_wheel_toe();
@@ -1222,8 +1222,12 @@ impl Game {
         self.run_bump();
     }
 
-    fn behind_ghost(&self, ghost: [f32; 2], dir: [f32; 2]) -> [f32; 2] {
-        let back = self.config.f64("run_start_behind_ghost_cars") as f32 * self.half_length * 2.0 / dir[0].hypot(dir[1]).max(1e-6);
+    fn run_car_half_length(&self, car: &str) -> f32 {
+        fitting::field(&self.catalogue, &self.authored, &self.config, &fitting::record(car, &[])).map_or(self.half_length, |f| crate::load::hull_half(&f.setup.body, 2))
+    }
+
+    fn behind_ghost(&self, ghost: [f32; 2], dir: [f32; 2], car: &str) -> [f32; 2] {
+        let back = self.config.f64("run_start_behind_ghost_cars") as f32 * self.run_car_half_length(car) * 2.0 / dir[0].hypot(dir[1]).max(1e-6);
         [ghost[0] - dir[0] * back, ghost[1] - dir[1] * back]
     }
 
@@ -1236,7 +1240,7 @@ impl Game {
         if let Some(line) = run.stage.as_ref().map(|s| s.line.clone()) {
             let (a, b) = (line[0], line[HEADING_LOOKAHEAD.min(line.len() - 1)]);
             let dir = [b[0] - a[0], b[1] - a[1]];
-            let start = self.behind_ghost(run.ghost_line.first().copied().unwrap_or(a), dir);
+            let start = self.behind_ghost(run.ghost_line.first().copied().unwrap_or(a), dir, &run.car);
             self.place_car_facing([start[0] as f64, start[1] as f64], dir);
         }
         self.respawn_mend();
