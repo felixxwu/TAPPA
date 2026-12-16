@@ -4,41 +4,24 @@ use crate::{Mesh, Rng};
 use std::f64::consts::PI;
 
 const SKIN: [&str; 6] = ["#f3d2b8", "#e8b896", "#d29a72", "#b07650", "#87573a", "#5c3a26"];
-const HAIR: [&str; 7] = ["#1c1714", "#3b2a1e", "#6b4a2e", "#c9a35e", "#a3502a", "#9a9a9a", "#d8d4cc"];
-const JACKET: [&str; 12] = ["#24345a", "#a8262c", "#2f5a3a", "#d9b42a", "#1e1e22", "#6c7078", "#2d7f86", "#5b3a78", "#8a7a52", "#c8c4bc", "#3f6fb0", "#7a2f2f"];
-const TROUSERS: [&str; 6] = ["#3a4f73", "#29405e", "#1f2024", "#7a6e55", "#4d5156", "#38452f"];
-const ACCENT: [&str; 6] = ["#e8e2d0", "#c22", "#f0c419", "#1a8a4a", "#2a62c8", "#111"];
+const HAIR: [&str; 8] = ["#1c1714", "#3b2a1e", "#6b4a2e", "#7d6650", "#a8956f", "#7a5548", "#9a9a9a", "#cfcbc3"];
+const JACKET: [&str; 18] = ["#24345a", "#24345a", "#1e1e22", "#1e1e22", "#4a4d55", "#7d8187", "#4f5a32", "#7f7456", "#a3906a", "#2f5a3a", "#44607e", "#5e3a3c", "#7a4a40", "#3e5578", "#7a3a3a", "#cfccc4", "#a8924a", "#4a6b6b"];
+const TROUSERS: [&str; 11] = ["#44526a", "#44526a", "#29405e", "#6a7d96", "#1f2024", "#4d5156", "#24304a", "#7a6e55", "#38452f", "#5a4632", "#9c9580"];
+const ACCENT: [&str; 6] = ["#d6d0bc", "#7a3a3a", "#b5a04e", "#4a6a4c", "#4a6080", "#111"];
+const WIDTH: f64 = 1.265;
 const MARSHAL: &str = "#ee6a12";
 const STRIPE: &str = "#e6e8ea";
 
-pub const POSE_NAMES: [&str; 7] = ["stand", "pockets", "folded", "wave", "cheer", "camera", "umbrella"];
+pub const POSE_NAMES: [&str; 3] = ["stand", "camera", "umbrella"];
 
 type V3 = [f64; 3];
-
-struct Pose {
-    upper: V3,
-    fore: V3,
-    right: Option<(V3, V3)>,
-}
-
-fn pose(name: &str) -> Pose {
-    let (upper, fore, right) = match name {
-        "pockets" => ([0.25, -1.0, -0.15], [-0.45, -0.55, 0.55], None),
-        "folded" => ([0.08, -1.0, 0.2], [-1.0, 0.25, 0.35], None),
-        "wave" => ([0.12, -1.0, 0.0], [0.05, -1.0, 0.12], Some(([0.7, 0.5, 0.0], [0.15, 1.0, 0.1]))),
-        "cheer" => ([0.45, 0.9, 0.1], [0.1, 1.0, 0.0], None),
-        "camera" => ([0.03, -0.17, 0.18], [-0.15, 0.32, 0.1], None),
-        "umbrella" => ([0.12, -1.0, 0.0], [0.05, -1.0, 0.12], Some(([0.1, -0.8, 0.5], [-0.2, 0.7, 0.6]))),
-        _ => ([0.12, -1.0, 0.0], [0.05, -1.0, 0.12], None),
-    };
-    Pose { upper, fore, right }
-}
 
 pub struct Opts {
     pub marshals: bool,
     pub rain: bool,
-    pub limbless: bool,
     pub pose: String,
+    pub hair: String,
+    pub jacket: String,
 }
 
 fn expand(vertices: &[V3], indices: &[usize]) -> Vec<V3> {
@@ -127,6 +110,38 @@ fn icosahedron(radius: f64) -> Vec<V3> {
             let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
             out.push([v[0] / l * radius, v[1] / l * radius, v[2] / l * radius]);
         }
+    }
+    out
+}
+
+fn hair_back(radius_top: f64, radius_bottom: f64, top_y: f64, bottom_y: f64, segs: usize) -> Vec<V3> {
+    let at = |r: f64, y: f64, t: f64| [r * t.sin(), y, r * t.cos()];
+    let mut out = vec![];
+    for x in 0..segs {
+        let a = PI / 2.0 + x as f64 / segs as f64 * PI;
+        let b = PI / 2.0 + (x + 1) as f64 / segs as f64 * PI;
+        out.extend([at(radius_top, top_y, a), at(radius_bottom, bottom_y, a), at(radius_top, top_y, b), at(radius_top, top_y, b), at(radius_bottom, bottom_y, a), at(radius_bottom, bottom_y, b)]);
+    }
+    out
+}
+
+fn wears_backpack(marshal: bool, roll: f64) -> bool {
+    !marshal && roll < 0.25
+}
+
+fn jacket_front_gap(neck_to_hem: f64) -> f64 {
+    0.35 + 0.6 * neck_to_hem
+}
+
+fn jacket_shell(radius_top: f64, radius_bottom: f64, top_y: f64, bottom_y: f64, depth: f64, segs: usize) -> Vec<V3> {
+    let point = |r: f64, y: f64, t: f64| [r * t.sin(), y, r * t.cos() * depth];
+    let (gap_top, gap_bottom) = (jacket_front_gap(1.0), jacket_front_gap(0.0));
+    let span = |gap: f64, i: usize| gap + (2.0 * PI - 2.0 * gap) * i as f64 / segs as f64;
+    let mut out = vec![];
+    for i in 0..segs {
+        let (ta, tb) = (span(gap_top, i), span(gap_top, i + 1));
+        let (ba, bb) = (span(gap_bottom, i), span(gap_bottom, i + 1));
+        out.extend([point(radius_top, top_y, ta), point(radius_bottom, bottom_y, ba), point(radius_top, top_y, tb), point(radius_top, top_y, tb), point(radius_bottom, bottom_y, ba), point(radius_bottom, bottom_y, bb)]);
     }
     out
 }
@@ -226,6 +241,18 @@ fn unit(v: V3) -> V3 {
     [v[0] / l, v[1] / l, v[2] / l]
 }
 
+fn hair_style(u: f64) -> &'static str {
+    if u < 0.25 {
+        "long"
+    } else if u < 0.4 {
+        "helmet"
+    } else if u < 0.5 {
+        "bun"
+    } else {
+        "short"
+    }
+}
+
 pub fn spectator(out: &mut Mesh, root: &[f64; 16], seed: u32, opts: &Opts) {
     let mut r = Rng::new(seed);
     let at = |x: f64, y: f64, z: f64, rx: f64, sx: f64, sy: f64, sz: f64| multiply(root, &compose([x, y, z], quat_x(rx), [sx, sy, sz]));
@@ -243,34 +270,39 @@ pub fn spectator(out: &mut Mesh, root: &[f64; 16], seed: u32, opts: &Opts) {
     let jacket = if marshal { MARSHAL } else { pick(&mut r, &JACKET) };
     let trousers = pick(&mut r, &TROUSERS);
     let accent = pick(&mut r, &ACCENT);
-    let bw = 0.85 + r.next() * 0.35;
+    let bw = (0.85 + r.next() * 0.35) * WIDTH;
     let belly = if r.next() < 0.25 { 1.15 + r.next() * 0.15 } else { 1.0 };
+    let depth = 0.55 + r.next() * 0.25;
     let coat = r.next() < 0.3;
-    let tshirt = !opts.rain && !coat && r.next() < 0.15;
+    let open_front = match opts.jacket.as_str() {
+        "open" => true,
+        "closed" => false,
+        _ => r.next() < 0.3,
+    } && !marshal;
     let random = opts.pose == "random";
-    let mut pose_name = if random { pick(&mut r, &["stand", "stand", "pockets", "pockets", "folded", "wave", "cheer", "camera", "camera"]) } else { opts.pose.as_str() };
+    let mut pose_name = if random { pick(&mut r, &["stand", "stand", "stand", "stand", "stand", "stand", "stand", "camera", "camera"]) } else { opts.pose.as_str() };
     if random && opts.rain && r.next() < 0.35 {
         pose_name = "umbrella";
     }
     let hat = if opts.rain && r.next() < 0.4 { "hood" } else { pick(&mut r, &["none", "none", "none", "beanie", "cap", "bucket", "beanie"]) };
 
-    let hip_x = 0.085 * bw;
-    if opts.limbless {
-        add(out, cylinder(0.15 * bw * belly, 0.12 * bw, 0.84, 6, false), trousers, &at(0.0, 0.42, 0.0, 0.0, 1.0, 1.0, 0.65));
-    } else {
-        for s in [-1.0, 1.0] {
-            limb(out, [s * hip_x, 0.86, 0.0], [s * (hip_x + 0.01), 0.0, 0.0], 0.075 * bw, 0.05 * bw, trousers, 4);
-        }
-    }
+    add(out, cylinder(0.15 * bw * belly, 0.12 * bw, 0.84, 6, false), trousers, &at(0.0, 0.42, 0.0, 0.0, 1.0, 1.0, 0.65));
 
     let torso_bottom = if coat { 0.62 } else { 0.8 };
     let torso_top = 1.42;
-    let bottom_r = (if coat { 0.19 } else { 0.15 }) * bw * belly;
-    add(out, cylinder(0.2 * bw, bottom_r, torso_top - torso_bottom, 6, false), jacket, &at(0.0, (torso_top + torso_bottom) / 2.0, 0.0, 0.0, 1.0, 1.0, 0.65));
-    if marshal {
-        add(out, cylinder(0.192 * bw, 0.18 * bw * belly, 0.07, 6, false), STRIPE, &at(0.0, 1.08, 0.0, 0.0, 1.03, 1.0, 0.68));
+    let bottom_r = if coat { 0.19 * bw } else { 0.15 * bw * belly };
+    let torso_colour = if open_front { accent } else { jacket };
+    add(out, cylinder(0.2 * bw, bottom_r, torso_top - torso_bottom, 6, false), torso_colour, &at(0.0, (torso_top + torso_bottom) / 2.0, 0.0, 0.0, 1.0, 1.0, depth));
+    if open_front {
+        add(out, jacket_shell(0.2 * bw + 0.012, bottom_r + 0.012, torso_top, torso_bottom, depth, 8), jacket, &at0(0.0, 0.0, 0.0));
     }
-    if r.next() < 0.25 {
+    if marshal {
+        let torso_r = |y: f64| bottom_r + (0.2 * bw - bottom_r) * ((y - torso_bottom) / (torso_top - torso_bottom)).clamp(0.0, 1.0);
+        for y in [1.0, 1.12] {
+            add(out, cylinder(torso_r(y + 0.025) + 0.006, torso_r(y - 0.025) + 0.006, 0.05, 6, false), STRIPE, &at(0.0, y, 0.0, 0.0, 1.0, 1.0, depth));
+        }
+    }
+    if wears_backpack(marshal, r.next()) {
         let other = pick(&mut r, &JACKET);
         let col = pick(&mut r, &[accent, other]);
         add(out, box_geo(0.26 * bw, 0.32, 0.14), col, &at0(0.0, 1.13, -0.13 * bw * belly - 0.06));
@@ -279,36 +311,12 @@ pub fn spectator(out: &mut Mesh, root: &[f64; 16], seed: u32, opts: &Opts) {
         add(out, box_geo(0.14, 0.09, 0.07), "#1a1a1a", &at0(0.0, y, z));
         add(out, cylinder(0.03, 0.03, 0.06, 6, false), "#3a3a3e", &at(0.0, y, z + 0.06, PI / 2.0, 1.0, 1.0, 1.0));
     };
-    if opts.limbless && pose_name == "camera" {
+    if pose_name == "camera" {
         camera(out, 1.53, 0.26);
     }
-
-    let p = pose(pose_name);
-    if opts.limbless && pose_name == "umbrella" {
+    if pose_name == "umbrella" {
         limb(out, [0.12, 1.1, 0.14], [0.12, 2.05, 0.14], 0.012, 0.012, "#222", 3);
         add(out, cylinder(0.0, 0.55, 0.22, 6, true), accent, &at0(0.12, 2.01, 0.14));
-    }
-    if !opts.limbless {
-        for s in [-1.0, 1.0] {
-            let (upper, fore) = match (s > 0.0, p.right) {
-                (true, Some(r)) => r,
-                _ => (p.upper, p.fore),
-            };
-            let mirror = |d: V3| unit([d[0] * s, d[1], d[2]]);
-            let shoulder = [s * 0.2 * bw, 1.36, 0.0];
-            let (u, f) = (mirror(upper), mirror(fore));
-            let elbow = [shoulder[0] + u[0] * 0.28, shoulder[1] + u[1] * 0.28, shoulder[2] + u[2] * 0.28];
-            let hand = [elbow[0] + f[0] * 0.3, elbow[1] + f[1] * 0.3, elbow[2] + f[2] * 0.3];
-            limb(out, shoulder, elbow, 0.06 * bw, 0.05 * bw, jacket, 4);
-            limb(out, elbow, hand, 0.05 * bw, 0.035 * bw, if tshirt { skin } else { jacket }, 4);
-            if pose_name == "umbrella" && s > 0.0 {
-                limb(out, hand, [hand[0], 2.05, hand[2]], 0.012, 0.012, "#222", 3);
-                add(out, cylinder(0.0, 0.55, 0.22, 6, true), accent, &at0(hand[0], 2.01, hand[2]));
-            }
-            if pose_name == "camera" && s > 0.0 {
-                camera(out, hand[1], hand[2] + 0.02);
-            }
-        }
     }
 
     let (head_y, head_r) = (1.56, 0.14);
@@ -317,9 +325,21 @@ pub fn spectator(out: &mut Mesh, root: &[f64; 16], seed: u32, opts: &Opts) {
     let bald = r.next() < 0.15;
     let other = pick(&mut r, &JACKET);
     let hat_color = pick(&mut r, &[accent, jacket, other]);
+    let hair_roll = r.next();
+    let style = if opts.hair == "random" { hair_style(hair_roll) } else { opts.hair.as_str() };
+    let styled = !bald && hat != "hood";
     let dome = |out: &mut Mesh, scale: f64, color: &str, tilt: f64, cover: f64| add(out, sphere(head_r * scale, 6, 3, cover), color, &at(0.0, head_y, 0.0, tilt, 1.0, 1.0, 1.0));
     if hat == "none" && !bald {
         dome(out, 1.25, hair, -0.35, 0.55);
+    }
+    if styled && style == "long" {
+        add(out, hair_back(0.13, 0.2, 1.56, 1.36, 8), hair, &at0(0.0, 0.0, 0.0));
+    }
+    if styled && style == "helmet" {
+        add(out, hair_back(0.13, 0.185, 1.56, 1.44, 8), hair, &at0(0.0, 0.0, 0.0));
+    }
+    if styled && hat == "none" && style == "bun" {
+        add(out, icosahedron(0.075), hair, &at0(0.0, 1.58, -0.14));
     }
     match hat {
         "beanie" => {
@@ -349,30 +369,162 @@ pub fn scale_root(scale: f64) -> [f64; 16] {
 mod tests {
     use super::*;
 
-    fn opts(pose: &str, limbless: bool) -> Opts {
-        Opts { marshals: true, rain: false, limbless, pose: pose.into() }
+    fn opts(pose: &str) -> Opts {
+        Opts { marshals: true, rain: false, pose: pose.into(), hair: "random".into(), jacket: "random".into() }
+    }
+
+    #[test]
+    fn torsos_differ_in_depth_from_person_to_person() {
+        let root = scale_root(1.0);
+        let mut ratios = std::collections::BTreeSet::new();
+        for seed in 1..=20 {
+            let mut m = Mesh::default();
+            spectator(&mut m, &root, seed, &opts("stand"));
+            let (mut x, mut z) = (0.0f32, 0.0f32);
+            for p in m.pos.chunks(3) {
+                if p[1] > 1.41 && p[1] < 1.43 {
+                    x = x.max(p[0].abs());
+                    z = z.max(p[2].abs());
+                }
+            }
+            ratios.insert((z / x * 100.0).round() as i32);
+        }
+        assert!(ratios.len() >= 5);
+    }
+
+    fn stripe_rings(m: &Mesh) -> Vec<(f32, f32)> {
+        let stripe = hex_linear(STRIPE);
+        let mut rings = std::collections::BTreeMap::new();
+        for (p, c) in m.pos.chunks(3).zip(m.col.chunks(3)) {
+            if c[0] == stripe[0] && c[1] == stripe[1] && c[2] == stripe[2] {
+                let ring = rings.entry((p[1] * 1e4).round() as i64).or_insert((p[1], 0.0f32));
+                ring.1 = ring.1.max(p[0].abs());
+            }
+        }
+        rings.values().copied().collect()
+    }
+
+    #[test]
+    fn marshal_stripes_are_two_bands_that_follow_the_torso_taper() {
+        let root = scale_root(1.0);
+        let mut checked = 0;
+        for seed in 1..=200 {
+            let mut m = Mesh::default();
+            spectator(&mut m, &root, seed, &opts("stand"));
+            let rings = stripe_rings(&m);
+            if rings.is_empty() {
+                continue;
+            }
+            checked += 1;
+            assert!(rings.len() >= 4, "seed {seed}: marshal stripe has {} rings, want two bands", rings.len());
+            for w in rings.windows(2) {
+                assert!(w[1].1 >= w[0].1, "seed {seed}: marshal stripe flares out going down");
+            }
+        }
+        assert!(checked >= 5);
+    }
+
+    #[test]
+    fn an_open_jacket_opening_is_wider_at_the_neck_than_at_the_hem() {
+        let hem = jacket_front_gap(0.0);
+        let neck = jacket_front_gap(1.0);
+        assert!(hem > 0.0, "the hem opening has no width");
+        assert!(neck > hem, "the neck opening is not wider than the hem");
+        assert!(neck < PI, "the opening wraps past the back");
+    }
+
+    #[test]
+    fn a_marshal_never_wears_a_backpack() {
+        for step in 0..=10 {
+            assert!(!wears_backpack(true, step as f64 / 10.0));
+        }
+    }
+
+    #[test]
+    fn an_open_jacket_shows_a_shirt_under_the_front_opening() {
+        let root = scale_root(1.0);
+        let tris = |seed: u32, jacket: &str| {
+            let mut m = Mesh::default();
+            spectator(&mut m, &root, seed, &Opts { jacket: jacket.into(), ..opts("stand") });
+            m.tris()
+        };
+        for seed in 1..=10 {
+            let mut m = Mesh::default();
+            spectator(&mut m, &root, seed, &opts("stand"));
+            if !stripe_rings(&m).is_empty() {
+                continue;
+            }
+            assert!(tris(seed, "open") > tris(seed, "closed"), "seed {seed} has no shirt under an open jacket");
+        }
+    }
+
+    #[test]
+    fn a_bun_shows_only_on_a_bare_head() {
+        let root = scale_root(1.0);
+        let verts = |seed: u32, hair: &str| {
+            let mut m = Mesh::default();
+            let o = Opts { hair: hair.into(), ..opts("stand") };
+            spectator(&mut m, &root, seed, &o);
+            m.pos.chunks(3).map(|p| [p[0], p[1], p[2]]).collect::<Vec<[f32; 3]>>()
+        };
+        let mut buns = 0;
+        for seed in 1..=40 {
+            let base = verts(seed, "short");
+            let bun: Vec<[f32; 3]> = verts(seed, "bun").into_iter().filter(|v| !base.contains(v)).collect();
+            if bun.is_empty() {
+                continue;
+            }
+            buns += 1;
+            let bare = base.iter().any(|v| ((v[0] * v[0] + (v[1] - 1.56) * (v[1] - 1.56) + v[2] * v[2]).sqrt() - 0.175).abs() < 1e-3);
+            assert!(bare, "bun on seed {seed} sits on a hat");
+        }
+        assert!(buns >= 5);
+    }
+
+    #[test]
+    fn hair_styles_grow_out_of_the_skull() {
+        let root = scale_root(1.0);
+        let verts = |seed: u32, hair: &str| {
+            let mut m = Mesh::default();
+            let o = Opts { hair: hair.into(), ..opts("stand") };
+            spectator(&mut m, &root, seed, &o);
+            m.pos.chunks(3).map(|p| [p[0], p[1], p[2]]).collect::<Vec<[f32; 3]>>()
+        };
+        for style in ["long", "helmet", "bun"] {
+            let mut styled = 0;
+            for seed in 1..=20 {
+                let base = verts(seed, "short");
+                let added: Vec<[f32; 3]> = verts(seed, style).into_iter().filter(|v| !base.contains(v)).collect();
+                if added.is_empty() {
+                    continue;
+                }
+                styled += 1;
+                let touches = added.iter().any(|v| (v[0] * v[0] + (v[1] - 1.56) * (v[1] - 1.56) + v[2] * v[2]).sqrt() <= 0.145);
+                assert!(touches, "{style} hair on seed {seed} floats off the head");
+            }
+            let needed = if style == "bun" { 5 } else { 10 };
+            assert!(styled >= needed, "{style} hair shows on only {styled} of 20 seeds");
+        }
     }
 
     #[test]
     fn same_seed_same_person_and_every_pose_builds() {
         let root = scale_root(1.0);
-        for limbless in [true, false] {
-            for pose in POSE_NAMES.iter().chain(&["random"]) {
-                let (mut a, mut b) = (Mesh::default(), Mesh::default());
-                spectator(&mut a, &root, 4, &opts(pose, limbless));
-                spectator(&mut b, &root, 4, &opts(pose, limbless));
-                assert_eq!(a.pos, b.pos);
-                assert!(a.tris() > 0);
-                assert_eq!(a.pos.len(), a.col.len());
-            }
+        for pose in POSE_NAMES.iter().chain(&["random"]) {
+            let (mut a, mut b) = (Mesh::default(), Mesh::default());
+            spectator(&mut a, &root, 4, &opts(pose));
+            spectator(&mut b, &root, 4, &opts(pose));
+            assert_eq!(a.pos, b.pos);
+            assert!(a.tris() > 0);
+            assert_eq!(a.pos.len(), a.col.len());
         }
     }
 
     #[test]
     fn root_scales_the_person() {
         let (mut a, mut b) = (Mesh::default(), Mesh::default());
-        spectator(&mut a, &scale_root(1.0), 9, &opts("stand", true));
-        spectator(&mut b, &scale_root(2.0), 9, &opts("stand", true));
+        spectator(&mut a, &scale_root(1.0), 9, &opts("stand"));
+        spectator(&mut b, &scale_root(2.0), 9, &opts("stand"));
         let top = |m: &Mesh| m.pos.chunks(3).map(|p| p[1]).fold(f32::MIN, f32::max);
         assert!((top(&b) / top(&a) - 2.0).abs() < 1e-4);
     }

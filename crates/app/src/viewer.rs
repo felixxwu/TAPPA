@@ -353,7 +353,7 @@ fn arrow_mesh() -> Vec<props::PropVertex> {
 }
 
 fn crowd_rows(spectators: &game::spectators::Spectators, ground: &dyn Fn(f64, f64) -> f64, gw: &physics::world::GameWorld) -> Vec<Vec<f32>> {
-    let mut rows = vec![Vec::new(); game::spectators::MODEL_COUNT];
+    let mut rows = vec![Vec::new(); spectators.models.foot.len()];
     for f in spectators.figures(ground) {
         let (s, c) = f.yaw.sin_cos();
         rows[f.model].extend([c, 0.0, s, f.pos[0], 0.0, 1.0, 0.0, f.pos[1], -s, 0.0, c, f.pos[2]]);

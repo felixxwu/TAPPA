@@ -73,6 +73,7 @@ pub struct Shell {
     pub wheel_config: Option<String>,
     fullscreen_request: Option<bool>,
     safe_px: [i32; 4],
+    menu_safe_px: [i32; 4],
     inset: [[f32; 2]; 2],
     font: FontMetrics,
     pass: UiPass,
@@ -94,7 +95,7 @@ pub struct Shell {
     perf: Perf,
     photo: Option<Photo>,
     eye_set: bool,
-    signs_key: Option<(usize, Vec<game::world::LinePose>, Option<i64>)>,
+    signs_key: Option<(usize, Vec<game::world::LinePose>, Option<String>)>,
     intro_cam: Option<IntroCam>,
     idle: IdleOrbit,
     previews: Option<render::CarPreview>,
@@ -335,7 +336,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -962,8 +963,8 @@ impl Shell {
         [(self.screen[0] - self.inset[0][0] - self.inset[1][0]).max(1.0), (self.screen[1] - self.inset[0][1] - self.inset[1][1]).max(1.0)]
     }
 
-    pub fn set_safe_area(&mut self, safe: [i32; 4]) {
-        self.safe_px = safe;
+    pub fn set_safe_areas(&mut self, safe: platform::window::SafeAreas) {
+        (self.safe_px, self.menu_safe_px) = (safe.hud, safe.menu);
     }
 
     pub fn pause_button_hit(&self, p: [f32; 2]) -> bool {
@@ -1039,7 +1040,8 @@ impl Shell {
         self.frame_stretch = ui::stretch::frame_stretch(screen, [size.0 as f32, size.1 as f32]);
         self.inset = ui::stretch::safe_insets([self.window.0 as i32, self.window.1 as i32], self.safe_px, [screen[0] as i32, screen[1] as i32]);
         let (start, safe) = (self.inset[0], self.safe_size());
-        let area = Rect::new(start[0], start[1], safe[0], safe[1]);
+        let [lo, hi] = ui::stretch::safe_insets([self.window.0 as i32, self.window.1 as i32], self.menu_safe_px, [screen[0] as i32, screen[1] as i32]);
+        let area = Rect::new(lo[0], lo[1], (screen[0] - lo[0] - hi[0]).max(1.0), (screen[1] - lo[1] - hi[1]).max(1.0));
         self.list.quads.clear();
         self.list.preview_cells.clear();
         self.list.preview_ready = self.previews.as_ref().map_or_else(Vec::new, |p| p.ids());
@@ -1208,8 +1210,8 @@ impl Shell {
 
     pub fn sync_signs(&mut self, game: &Game, world: &mut crate::viewer::World) {
         let Some(level) = &game.level else { return };
-        let countdown = game.run_countdown();
-        let key = (level.shop_labels.len(), level.active.clone(), countdown);
+        let clock = game.start_clock_text();
+        let key = (level.shop_labels.len(), level.active.clone(), clock.clone());
         if self.signs_key.as_ref() == Some(&key) {
             return;
         }
@@ -1219,9 +1221,9 @@ impl Shell {
         for (i, pose) in level.active.iter().enumerate() {
             let Some(terrain) = game.streamer.as_ref().map(|s| &s.terrain) else { continue };
             let mut lines = game::world::line_signs(pose, &|x, z| terrain.bake.height(x, z));
-            if let (Some(n), Some(true)) = (countdown, nearest.map(|j| j == i)) {
+            if let (Some(face), Some(true)) = (&clock, nearest.map(|j| j == i)) {
                 for l in lines.iter_mut().filter(|l| l.text == models::start_lines::START_CLOCK_TEXT) {
-                    l.text = format!("00:{n:02}");
+                    l.text = face.clone();
                 }
             }
             labels.extend(lines);

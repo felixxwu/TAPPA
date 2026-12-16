@@ -238,17 +238,13 @@ HUD alike. The overlay is `Perf` in `crates/app/src/shell.rs`, fed by
   editing, any result you get measures a half-finished state. The PARENT, once every
   subagent has reported, works out the combined blast radius and does one targeted run
   covering all of it.
-- After any change, run the tests relevant to the work before declaring it complete
-  (`cargo test --release -p <crate>` for each crate touched and the crates that depend on
-  it). Be GENEROUS about the blast radius: a change in `config` or `physics` reaches `game`
-  and `app`. When in doubt, pull a crate in. Run the whole workspace
-  (`cargo test --release --workspace --no-fail-fast`) once at the end of a large change, not
-  as a mid-task checkpoint.
+- **Never run the full test suite unless the user asks for it.** That means no
+  `--workspace` run and no whole-crate run. After a change, run only the specific tests
+  relevant to it (`cargo test --release -p <crate> --test <file> <name>`) and leave it there.
 - **Parallel test runs are safe** — tests key temp files by process id, bind port 0 and
   write nothing shared, so concurrent runs don't interfere. Cargo itself still serializes
-  separate `cargo test` invocations on the `target/` lock; for real parallelism use
-  `cargo nextest run --release --workspace --no-fail-fast`, or `cargo test --no-run` first
-  and run the binaries from `target/release/deps/` directly. Parallel runs only give
+  separate `cargo test` invocations on the `target/` lock; for real parallelism,
+  `cargo test --no-run` first and run the binaries from `target/release/deps/` directly. Parallel runs only give
   misleading answers while other agents are still editing the tree (see above).
 - Don't spawn polling shells (`until grep -q ...; do sleep; done`) to babysit work started
   with `run_in_background: true` — the harness sends a completion notification on its own.

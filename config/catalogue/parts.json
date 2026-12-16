@@ -79,9 +79,7 @@
    "id": "turbo",
    "label": "Turbo",
    "blurb": "Boost once it spools up.",
-   "drawback": "Lag",
    "price": 9000,
-   "mass_kg": 25,
    "enable": "turbo_enabled",
    "levelled": {
     "turbo_boost_gain": "run_boost_turbo_boost_gain"
@@ -100,9 +98,7 @@
    "id": "supercharger",
    "label": "Supercharger",
    "blurb": "Boost with no lag.",
-   "drawback": "Weight, engine drag",
    "price": 9000,
-   "mass_kg": 30,
    "enable": "supercharger_enabled",
    "levelled": {
     "supercharger_boost_gain": "run_boost_supercharger_boost_gain"
@@ -127,13 +123,9 @@
    "id": "lightweight",
    "label": "Lightweight panels",
    "blurb": "Sheds weight.",
-   "drawback": "Less HP",
    "price": 7000,
    "levelled": {
     "mass_saved": "run_boost_mass_saved"
-   },
-   "mult": {
-    "max_hp_mult": "run_boost_lightweight_hp_mult"
    },
    "follows": "weight"
   },
@@ -141,30 +133,22 @@
    "id": "aero",
    "label": "Aero kit",
    "blurb": "Grip at high speed.",
-   "drawback": "Drag",
    "price": 5000,
-   "mass_kg": 15,
    "levelled": {
     "downforce": "run_boost_downforce_n"
-   },
-   "mult": {
-    "drag_coefficient": "run_boost_aero_drag_mult"
    },
    "follows": "downforce"
   }
  ],
  "kits": [
   {
-   "mode": 0,
-   "mass_kg": 30
+   "mode": 0
   },
   {
-   "mode": 1,
-   "mass_kg": 90
+   "mode": 1
   },
   {
-   "mode": 2,
-   "mass_kg": 0
+   "mode": 2
   }
  ],
  "kit_price": 8000

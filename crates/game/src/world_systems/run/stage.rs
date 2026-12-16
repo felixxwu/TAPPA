@@ -170,6 +170,18 @@ pub fn build(g: &Graph, start: usize, heading: Option<V>, target_m: f32, clear_m
 
 const JUNCTION_STEPS: usize = 4;
 
+pub fn mostly_downhill(g: &Graph, route: &[usize]) -> bool {
+    let (mut down, mut total) = (0.0, 0.0);
+    for w in route.windows(2) {
+        let d = dist(g.pos[w[0]], g.pos[w[1]]);
+        total += d;
+        if g.height[w[1]] < g.height[w[0]] {
+            down += d;
+        }
+    }
+    down > total * 0.5
+}
+
 pub fn road_of<'a>(g: &'a Graph, route: &'a [usize]) -> impl Iterator<Item = usize> + 'a {
     fn near_junction(g: &Graph, n: usize, from: usize, steps: usize) -> bool {
         g.adj[n].len() > 2 || (steps > 0 && g.adj[n].iter().any(|&m| m != from && near_junction(g, m, n, steps - 1)))

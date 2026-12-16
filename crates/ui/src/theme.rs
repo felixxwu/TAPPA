@@ -25,6 +25,7 @@ pub const BUTTON_MIN_W: i32 = (180.0 * UI_SCALE + 0.5) as i32;
 pub const PANEL_PAD: i32 = (14.0 * UI_SCALE + 0.5) as i32;
 pub const GAP_TIGHT: i32 = (6.0 * UI_SCALE + 0.5) as i32;
 pub const GAP: i32 = (10.0 * UI_SCALE + 0.5) as i32;
+pub const PAGE_BOTTOM_MARGIN: f32 = 48.0;
 pub const SHADOW_OFFSET: i32 = (2.0 * UI_SCALE + 0.5) as i32;
 const CARD_SHADOW_AUTHORED: f32 = 5.0;
 

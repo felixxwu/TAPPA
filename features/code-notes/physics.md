@@ -102,7 +102,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `hp_loss_for_speed`: HP a shed velocity (m/s) costs: a square law reaching `impact_ref_hp_loss` at `impact_ref_speed_kmh`.
 - `register_deceleration`: The unified entry point: HP lost for the velocity shed in one tick, free below the braking-proof g threshold and capped per hit. Returns the HP lost.
 - `apply_loss`: Drains HP down to 0; with `thermal` on, reaching 0 counts one `gave_up` until a repair or a heal re-arms it.
-- `thermal_step`: One tick of the thermal chain; `rpm_frac` is rpm over redline and `speed_mps` the air through the radiator. Returns the HP the overheat drained.
+- `thermal_step`: One tick of the thermal chain; `rpm_frac` is rpm over redline, `speed_mps` the air through the radiator, `working_mult` scales working cooling (snow) and `ambient_retain` is the per-second retain a broken radiator gets (1.0 in dry weather). Returns the HP the overheat drained.
 - `repair`: The Repair upgrade's fix: full HP, cooling fixed, wheels straight, `gave_up` re-armed.
 - `heal`: Gives back HP, shrinking wheel toe by the same share of the remaining damage. Returns the HP regained.
 - `regen`: The self-heal tick. Returns the HP regained.

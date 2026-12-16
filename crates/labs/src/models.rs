@@ -70,8 +70,9 @@ pub fn spectator_crowd(roots: &[f64], seeds: &[u32], opts_json: &str) -> LabMode
     let opts = spectators::Opts {
         marshals: o["marshals"].as_bool().unwrap_or(false),
         rain: o["rain"].as_bool().unwrap_or(false),
-        limbless: o["limbless"].as_bool().unwrap_or(false),
         pose: o["pose"].as_str().unwrap_or("random").to_string(),
+        hair: o["hair"].as_str().unwrap_or("random").to_string(),
+        jacket: o["jacket"].as_str().unwrap_or("random").to_string(),
     };
     let mut mesh = Mesh::default();
     for (root, seed) in roots.chunks_exact(16).zip(seeds) {

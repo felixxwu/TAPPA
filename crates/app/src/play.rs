@@ -899,7 +899,7 @@ impl App for Player {
         self.sync_bindings();
         if let (Some(g), Some(w)) = (&mut self.gfx, &self.window) {
             g.shell.sync_fullscreen(w.fullscreen().is_some());
-            g.shell.set_safe_area(platform::window::safe_area(w));
+            g.shell.set_safe_areas(platform::window::current_safe_areas(w));
             g.shell.poll_paste();
             let want = g.shell.wants_keyboard();
             if std::mem::replace(&mut self.keyboard_up, want) != want {
@@ -1059,6 +1059,7 @@ impl App for Player {
                 centre_fade_kmh: c.f64("ffb_centre_fade_kmh"),
                 damper: game::persist::saved_ffb_damper(&play.game),
                 smoothing_s: c.f64("ffb_smoothing_s"),
+                finishing: play.game.run_finishing(),
             });
             ffb_sent = out.force;
             ffb_spring = out.spring;

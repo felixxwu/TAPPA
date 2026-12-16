@@ -19,6 +19,17 @@ const LEVEL_ASSIST_DAMPING: f32 = 0.35;
 const SPIN_ASSIST_DAMPING: f64 = 0.35;
 const YAW_CLOSE_S: f64 = 0.25;
 
+pub const SNOW_WEATHER: &str = "snow";
+pub const STORM_WEATHER: &str = "storm";
+
+pub fn ambient_cooling_retain(weather: &str, cfg: &DamageConfig) -> f64 {
+    match weather {
+        SNOW_WEATHER => cfg.snow_ambient_cooling_retain_per_s,
+        STORM_WEATHER => cfg.storm_ambient_cooling_retain_per_s,
+        _ => 1.0,
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct YawReadout {
     pub wants: f64,
@@ -195,6 +206,9 @@ pub fn damage_config_from_json(c: &Value) -> DamageConfig {
         engine_cooling_retain_per_s: num(c, "engine_cooling_retain_per_s"),
         engine_cooling_still_share: c["engine_cooling_still_share"].as_f64().unwrap_or(1.0),
         engine_cooling_ref_mps: c["engine_cooling_ref_mps"].as_f64().unwrap_or(1.0),
+        snow_cooling_mult: num(c, "snow_cooling_mult"),
+        snow_ambient_cooling_retain_per_s: num(c, "snow_ambient_cooling_retain_per_s"),
+        storm_ambient_cooling_retain_per_s: num(c, "storm_ambient_cooling_retain_per_s"),
         overheat_hp_drain_per_s: num(c, "overheat_hp_drain_per_s"),
         damage_regen_hp_per_s: num(c, "damage_regen_hp_per_s"),
         damage_misfire_health_threshold: num(c, "damage_misfire_health_threshold"),
@@ -875,7 +889,9 @@ impl Car {
             if self.drivetrain.engine.nitrous_delivering {
                 self.damage.engine_temp += self.dcfg.engine_heat_nitrous_c_per_s * step;
             }
-            self.damage.thermal_step(step, self.drivetrain.engine.rpm() / red, self.vehicle.linear_velocity.length() as f64, &self.dcfg);
+            let working_mult = if self.weather == SNOW_WEATHER { self.dcfg.snow_cooling_mult } else { 1.0 };
+            let ambient_retain = ambient_cooling_retain(&self.weather, &self.dcfg);
+            self.damage.thermal_step(step, self.drivetrain.engine.rpm() / red, self.vehicle.linear_velocity.length() as f64, working_mult, ambient_retain, &self.dcfg);
         }
         self.vehicle.sync(gw);
         self.update_wheel_roll();

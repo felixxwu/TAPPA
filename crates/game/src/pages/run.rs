@@ -46,7 +46,7 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
         tree.full_rect(dim);
         tree.m(dim).color = theme::PANEL_DIM;
     }
-    let margin = tree.add(Some(root), Kind::Margin([24.0; 4]));
+    let margin = tree.add(Some(root), Kind::Margin([24.0, 24.0, 24.0, theme::PAGE_BOTTOM_MARGIN]));
     tree.full_rect(margin);
     let col = tree.add(Some(margin), Kind::VBox { sep: 12.0 });
     for h in &p.header {

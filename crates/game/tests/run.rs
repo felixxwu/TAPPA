@@ -191,7 +191,7 @@ fn a_draft_offers_only_upgrades_below_the_top_level_whatever_is_fitted() {
 }
 
 #[test]
-fn a_level_never_makes_the_car_worse_and_a_parts_drawback_stays() {
+fn a_level_never_makes_the_car_worse() {
     let Some(g) = game() else { return };
     let car = first_car(&g);
     let field = |parts: &[(String, i64)]| game::fitting::field(&g.catalogue, &g.authored, &g.config, &game::fitting::record(&car, parts)).unwrap();
@@ -212,10 +212,6 @@ fn a_level_never_makes_the_car_worse_and_a_parts_drawback_stays() {
             }
         }
     }
-    let stock = field(&[]);
-    assert!(field(&[("lightweight".into(), 1)]).max_hp < stock.max_hp);
-    assert!(field(&[("aero".into(), 1)]).cfg.f64("drag_coefficient") > stock.cfg.f64("drag_coefficient"));
-    assert!(field(&[("supercharger".into(), 1)]).cfg.f64("mass") > stock.cfg.f64("mass"));
 }
 
 #[test]
@@ -689,6 +685,21 @@ fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
 }
 
 #[test]
+fn the_start_clock_counts_down_and_says_go_at_zero() {
+    let Some(mut g) = game() else { return };
+    assert_eq!(g.start_clock_text(), None, "the baked face stays with no run on");
+    let mut run = Run::new("car", "o", 1.0, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.countdown_s = 2.5;
+    g.systems.run = Some(run);
+    assert_eq!(g.start_clock_text().as_deref(), Some("00:03"));
+    let run = g.systems.run.as_mut().unwrap();
+    let left = run.countdown_s;
+    run.tick(left, [0.0; 2], false, 0);
+    assert_eq!(g.start_clock_text().as_deref(), Some("GO"));
+}
+
+#[test]
 fn a_card_over_repair_with_the_radiator_broken_asks_first() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
@@ -1147,4 +1158,41 @@ fn a_saved_run_survives_a_profile_round_trip() {
     g.run_key("save_quit");
     let doc = g.profile.progress_settings();
     assert!(doc.contains_key("run_saved"), "it counts as progress so it syncs");
+}
+
+#[test]
+fn the_stage_pause_menu_drops_the_map_and_restart_stage_spends_a_retry() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.retries_left = 1;
+    run.countdown_s = 0.0;
+    run.tick(1.0, [0.0; 2], false, 0);
+    run.elapsed_s = 7.0;
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Stage;
+    let rows = |g: &Game| game::pages::pause::entries(&g.pause_model()).into_iter().map(|e| e.key).collect::<Vec<_>>();
+    assert!(!rows(&g).contains(&"Map".to_string()));
+    assert!(rows(&g).contains(&"Restart stage".to_string()));
+    g.run_key("Restart stage");
+    let r = g.systems.run.as_ref().unwrap();
+    assert_eq!((r.phase, r.retries_left, r.elapsed_s), (Phase::Countdown, 0, 0.0));
+    assert!(!rows(&g).contains(&"Restart stage".to_string()), "no retries left, no button");
+    g.run_key("Restart stage");
+    assert_eq!(g.systems.run.as_ref().unwrap().retries_left, 0);
+}
+
+#[test]
+fn an_upgrade_adds_no_weight_horsepower_loss_or_drag() {
+    let Some(g) = game() else { return };
+    let car = first_car(&g);
+    let field = |parts: &[(String, i64)]| game::fitting::field(&g.catalogue, &g.authored, &g.config, &game::fitting::record(&car, parts)).unwrap();
+    let stock = field(&[]);
+    for part in game::fitting::shop_parts(&g.catalogue, &car) {
+        let with = field(&[(part.clone(), 1)]);
+        assert!(with.cfg.f64("mass") <= stock.cfg.f64("mass"), "{part} adds no weight");
+        assert!(with.max_hp >= stock.max_hp, "{part} costs no HP");
+        assert!(with.cfg.f64("drag_coefficient") <= stock.cfg.f64("drag_coefficient"), "{part} adds no drag");
+    }
 }

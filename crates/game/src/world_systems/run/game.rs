@@ -25,6 +25,7 @@ const DT: f64 = 1.0 / 60.0;
 pub(crate) const STATS_KEY: &str = "run_stats";
 pub(crate) const XP_KEY: &str = "run_xp";
 const START_TRIES: usize = 400;
+pub const RESTART_STAGE: &str = "Restart stage";
 const HEADING_LOOKAHEAD: usize = 4;
 
 pub const FIT_PARTS: &str = "fit";
@@ -312,7 +313,7 @@ impl Game {
         self.systems.run_screen == Screen::Stage && self.systems.run.as_ref().is_some_and(|r| r.phase == Phase::Driving)
     }
 
-    pub(crate) fn run_finishing(&self) -> bool {
+    pub fn run_finishing(&self) -> bool {
         matches!(self.systems.run_screen, Screen::Finish | Screen::Waiting)
     }
 
@@ -479,18 +480,21 @@ impl Game {
         let (clear, tail) = (run.params.clear_m, run.params.tail_m);
         let height: Vec<f32> = pos.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
         let g = Graph { pos: &pos, adj: &adj, height: &height };
-        let mut found = None;
+        let (mut found, mut fallback) = (None, None);
         let spent = std::mem::take(&mut run.spent);
         let mut rng = run.stage_rng();
         for _ in 0..START_TRIES {
             let from = rng.below(pos.len());
             if let Some(st) = stage::build(&g, from, None, target + models::start_lines::LEN as f32, clear, tail, &spent, &mut rng).and_then(|st| stage::start_on_straight(&g, st)) {
-                found = Some(st);
-                break;
+                if run.params.rally != 0 || stage::mostly_downhill(&g, &st.ids) {
+                    found = Some(st);
+                    break;
+                }
+                fallback.get_or_insert(st);
             }
         }
         run.spent = spent;
-        let Some(stage) = found else {
+        let Some(stage) = found.or(fallback) else {
             eprintln!("rally run: no {target} m stage found in {START_TRIES} tries");
             return false;
         };
@@ -1000,6 +1004,7 @@ impl Game {
             }
             (Screen::Draft, k) => self.run_pick(k),
             (Screen::Failed, "retry") => self.run_retry(),
+            (Screen::Stage, RESTART_STAGE) if self.systems.lobby.is_none() => self.run_again(Run::restart_stage),
             (Screen::Failed, "give_up") => self.run_give_up(),
             (Screen::Over | Screen::Victory, "menu") => self.run_leave(),
             (Screen::Victory, "garage") if self.systems.run_gift.is_some() => {
@@ -1066,7 +1071,8 @@ impl Game {
             .iter()
             .map(|p| {
                 let (label, blurb) = fitting::part_label(&self.catalogue, p);
-                let desc = if fitting::is_system(&self.catalogue, p) { blurb } else { format!("Drawback: {}", fitting::drawback(&self.catalogue, p)) };
+                let drawback = fitting::drawback(&self.catalogue, p);
+                let desc = if fitting::is_system(&self.catalogue, p) || drawback.is_empty() { blurb } else { format!("Drawback: {drawback}") };
                 let e = Entry::new(&format!("part:{p}"), &label).desc(&desc);
                 if fitted.contains(p) {
                     e.value("Fitted", Role::Green)
@@ -1232,8 +1238,12 @@ impl Game {
     }
 
     fn run_retry(&mut self) {
+        self.run_again(Run::retry);
+    }
+
+    fn run_again(&mut self, spend: fn(&mut Run) -> bool) {
         let Some(mut run) = self.systems.run.take() else { return };
-        if !run.retry() {
+        if !spend(&mut run) {
             self.systems.run = Some(run);
             return;
         }
@@ -1304,6 +1314,13 @@ impl Game {
     pub fn run_countdown(&self) -> Option<i64> {
         let r = self.systems.run.as_ref()?;
         (r.phase == Phase::Countdown).then(|| r.countdown_s.ceil() as i64)
+    }
+
+    pub fn start_clock_text(&self) -> Option<String> {
+        match self.systems.run.as_ref()?.phase {
+            Phase::Driving => Some("GO".into()),
+            _ => self.run_countdown().map(|n| format!("00:{n:02}")),
+        }
     }
 }
 

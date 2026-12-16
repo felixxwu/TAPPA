@@ -28,9 +28,13 @@ impl Game {
 
     pub fn pause_model(&self) -> PauseModel {
         if self.roaming() {
-            PauseModel { extras: [CHANGE_CAR, UPGRADES, LEAVE].map(String::from).to_vec() }
-        } else if self.systems.run.is_some() {
+            PauseModel { extras: [CHANGE_CAR, UPGRADES, LEAVE].map(String::from).to_vec(), on_stage: false }
+        } else if let Some(run) = &self.systems.run {
             let mut m = PauseModel::run();
+            m.on_stage = self.systems.run_screen == super::Screen::Stage;
+            if m.on_stage && self.systems.lobby.is_none() && run.can_restart() {
+                m.extras.insert(0, super::RESTART_STAGE.into());
+            }
             if self.systems.lobby.as_ref().is_some_and(|l| !l.is_host()) {
                 m.extras.clear();
             }

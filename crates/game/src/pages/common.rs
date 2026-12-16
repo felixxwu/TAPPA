@@ -426,7 +426,7 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     }
     let col = tree.add(Some(root), Kind::VBox { sep: theme::GAP as f32 });
     tree.m(col).anchors = [0.0, 0.0, 1.0, 1.0];
-    tree.m(col).offsets = [LIST_MARGIN, LIST_MARGIN, -LIST_MARGIN, -LIST_MARGIN];
+    tree.m(col).offsets = [LIST_MARGIN, LIST_MARGIN, -LIST_MARGIN, -theme::PAGE_BOTTOM_MARGIN];
     tree.m(col).max_w = LIST_W;
     let centre = |tree: &mut Tree, l: NodeId| {
         if let Kind::Label { center, .. } = &mut tree.m(l).kind {

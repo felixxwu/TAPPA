@@ -43,7 +43,7 @@ pub fn build(tree: &mut Tree, values: [f32; 4], split: Split) -> Page {
     let dim = tree.add(Some(root), Kind::ColorRect);
     tree.full_rect(dim);
     tree.m(dim).color = theme::PANEL_DIM;
-    let margin = tree.add(Some(root), Kind::Margin([24.0; 4]));
+    let margin = tree.add(Some(root), Kind::Margin([24.0, 24.0, 24.0, theme::PAGE_BOTTOM_MARGIN]));
     tree.full_rect(margin);
     let col = tree.add(Some(margin), Kind::VBox { sep: 12.0 });
     let title = tree.title(col, "Tune car");

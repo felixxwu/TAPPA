@@ -210,6 +210,45 @@ pub fn safe_area(window: &Window) -> [i32; 4] {
     [0; 4]
 }
 
+pub struct SafeAreas {
+    pub hud: [i32; 4],
+    pub menu: [i32; 4],
+}
+
+pub fn safe_areas(os: [i32; 4], web: Option<[i32; 4]>) -> SafeAreas {
+    SafeAreas { hud: os, menu: web.unwrap_or(os) }
+}
+
+pub fn current_safe_areas(window: &Window) -> SafeAreas {
+    #[cfg(target_arch = "wasm32")]
+    let web = web_safe_insets_css().map(|insets| {
+        let size = window.inner_size();
+        safe_from_css_insets([size.width, size.height], window.scale_factor(), insets)
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    let web = None;
+    safe_areas(safe_area(window), web)
+}
+
+pub fn safe_from_css_insets(size_px: [u32; 2], scale: f64, top_right_bottom_left: [f64; 4]) -> [i32; 4] {
+    let [t, r, b, l] = top_right_bottom_left.map(|v| (v * scale).round() as i32);
+    [l, t, size_px[0] as i32 - l - r, size_px[1] as i32 - t - b]
+}
+
+#[cfg(target_arch = "wasm32")]
+fn web_safe_insets_css() -> Option<[f64; 4]> {
+    let read = js_sys::Function::new_no_args(
+        "let e = document.getElementById('safe-probe');\
+         if (!e) { e = document.createElement('div'); e.id = 'safe-probe';\
+           e.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';\
+           document.body.appendChild(e); }\
+         const s = getComputedStyle(e);\
+         return [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map((v) => parseFloat(v) || 0);",
+    );
+    let v = js_sys::Array::from(&read.call0(&wasm_bindgen::JsValue::NULL).ok()?);
+    Some(std::array::from_fn(|i| v.get(i as u32).as_f64().unwrap_or(0.0)))
+}
+
 #[cfg(target_os = "ios")]
 fn ios_safe_area(window: &Window) -> Option<[i32; 4]> {
     use objc2::encode::{Encode, Encoding};

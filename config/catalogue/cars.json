@@ -178,7 +178,7 @@
   {
     "name": "Honcho Actus",
     "id": "acty",
-    "tuning": {"grip_balance": 0.0, "brake_bias": 0.0, "aero_balance": 0.0},
+    "tuning": {"grip_balance": -0.05, "brake_bias": 0.0, "aero_balance": 0.0},
     "price": 0,
     "level": 1,
     "max_hp": 950.0,

@@ -22,10 +22,10 @@
   <div class="row"><input id="seed" type="number" value="1"><button id="rnd" style="width:auto;margin:0">🎲</button></div>
   <label>Count</label>
   <input id="count" type="number" value="24" min="1" max="200">
-  <label>Style</label>
-  <select id="style"><option>peg</option><option>limbless</option></select>
   <label>Pose</label>
   <select id="pose"></select>
+  <label>Jacket</label>
+  <select id="jacket"><option value="random">random</option><option value="open">open (shirt showing)</option><option value="closed">closed</option></select>
   <label>Height range (m)</label>
   <div class="row"><input id="hMin" type="number" value="1.2" step="0.05"><input id="hMax" type="number" value="1.95" step="0.05"></div>
   <label><input type="checkbox" id="rain"> Rain (umbrellas, hoods)</label>
@@ -62,7 +62,7 @@ $("pose").innerHTML = ["random", ...LABS.spectator_poses()].map(p => `<option>${
 let crowd = null;
 function regen() {
   if (crowd) { scene.remove(crowd); crowd.geometry.dispose(); }
-  const opts = { limbless: $("style").value === "limbless", pose: $("pose").value, hMin: +$("hMin").value, hMax: +$("hMax").value, rain: $("rain").checked, marshals: $("marshals").checked };
+  const opts = { pose: $("pose").value, jacket: $("jacket").value, hMin: +$("hMin").value, hMax: +$("hMax").value, rain: $("rain").checked, marshals: $("marshals").checked };
   const seed = +$("seed").value, n = Math.max(1, Math.min(200, +$("count").value | 0));
   const perRow = Math.ceil(Math.sqrt(n * 3)), rows = Math.ceil(n / perRow), roots = [], seeds = [];
   const place = new LABS.LabRng(seed * 7919), next = () => place.next();
@@ -82,7 +82,7 @@ function regen() {
   $("stats").textContent = `spectators  ${n}\ntriangles   ${tris}\nper person  ${Math.round(tris / n)}\ndraw calls  1\nrows        ${rows}`;
 }
 ["seed", "count", "hMin", "hMax"].forEach(id => $(id).oninput = regen);
-["style", "pose", "rain", "marshals"].forEach(id => $(id).onchange = regen);
+["pose", "jacket", "rain", "marshals"].forEach(id => $(id).onchange = regen);
 $("rnd").onclick = () => { $("seed").value = Math.floor(Math.random() * 100000); regen(); };
 $("glb").onclick = () => new THREE.GLTFExporter().parse(crowd, buf => {
   const a = document.createElement("a");

@@ -81,3 +81,5 @@ Not done: other wheel buttons (lights, horn) and web.
 A shift press reaches the car as a just-pressed bit of the tick input (`TICK_SHIFT_UP` / `TICK_SHIFT_DOWN` in `crates/game/src/tick.rs`, set by `drive_input` from the controls' tick edges; `CarInput::down` reads only those bits, not the strength slots). Until December 14 `drive_input` set only the reset bit, so no shift button ever changed gear; test `in_manual_mode_a_shift_press_changes_gear_…` in `crates/game/tests/fitting.rs`.
 
 Tests: `wheel.rs` (`a_pedal_pressed_at_the_clutch_step_…`, `nothing_pressed_at_the_clutch_step_skips_it`), `engine.rs` (`a_pressed_clutch_pedal_cuts_the_drive_…`), `crates/game/tests/pages.rs` (`the_gearbox_toggle_on_the_controls_page_…`).
+
+Past a stage's finish line (`Game::run_finishing`, while the game brakes the car itself) the force and rumble fade to zero over `Feel::FADE_OUT_S`; the centring spring and damper stay on. The finish page is a replay-style page, so the `menu_up` gate alone does not cover it.

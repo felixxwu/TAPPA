@@ -207,8 +207,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/models/src/spectators.rs`
 
 - `(module)`: Procedural low-poly spectators: abstract faceless peg figures built from a handful of primitives, modelled once at 1.75 m and scaled per person, with random clothes, hats, body shape and pose. A port of the old `tools/spectators.js`. The primitives follow three.js (r128) vertex for vertex, so a seed gives the same people as before.
-- `pose`: Upper-arm and forearm directions for the right arm; the left arm mirrors x. `right` overrides the right arm only.
-- `pose`: A name from `POSE_NAMES`, or "random".
 - `expand`: --- three.js primitives, non-indexed, in three's vertex order ---------------------------------
 - `box_geo`: (u, v, w axes), u direction, v direction, plane width, height, depth
 - `sphere`: A dome: the top `cover` of a sphere, `w` segments around and `h` rings.
@@ -216,6 +214,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `quat_from_y`: Rotation taking +Y onto `to` (a unit vector).
 - `spectator`: Appends one person into `out`, placed by `root` (a column-major 4x4: the person's transform, 16 numbers).
 - `spectator`: Hats and hair are low-poly domes around the gem-shaped head; sized well past it so no head corner pokes through their flat faces.
+- `POSE_NAMES`: The poses a person can be given. Only `camera` (a phone at chest height) and `umbrella` (a rain umbrella) change the limbless figure, since it has no arms; the others stand as `stand` does.
 - `scale_root`: `scale` uniformly (the baked people are modelled at 1.75 m and scaled to their height).
 
 ## `crates/models/src/start_lines.rs`
@@ -236,7 +235,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `arch`: Tilted so both ends of the tube sit on their own ground.
 - `arch`: At most as many rungs as on the longest post of a flat line, so the vertex count has a ceiling.
 - `board`: A post-mounted square board; time-control boards are plain colour, others carry text.
-- `START_CLOCK_TEXT`: The start clock and start lights stand at the roadside facing the arriving car (+z). What the start clock's face says when baked; the game swaps it for the countdown while one runs.
+- `START_CLOCK_TEXT`: The start clock and start lights stand at the roadside facing the arriving car (+z). What the start clock's face says when baked; the game swaps it for the countdown while one runs and for GO while the stage is driven (`Game::start_clock_text`).
 - `flag`: A feather flag: pole plus a tall banner curving off it.
 - `tape`: Red and white tape strung between stakes along the crowd line, from z0 to z1 at x.
 - `tape`: The tape runs straight from stake to stake.

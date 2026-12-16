@@ -256,3 +256,27 @@ fn a_map_teleport_faces_along_the_road_it_lands_on() {
     let dist = (bake.raw.sx[near] - p.x).hypot(bake.raw.sz[near] - p.z);
     assert!(dist < 5.0, "the car is on the road near the target: {dist} m off");
 }
+
+#[test]
+fn rally_one_only_picks_mostly_downhill_stages() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents()[0].clone();
+    for attempt in 0..8 {
+        assert!(game.run_start(&car, &opponent), "a stage fits on the level's roads");
+        let line = game.systems.run.as_ref().unwrap().stage.as_ref().unwrap().line.clone();
+        let terrain = game.streamer.as_ref().unwrap().terrain.clone();
+        let (mut down, mut total) = (0.0, 0.0);
+        for w in line.windows(2) {
+            let h = |p: [f32; 2]| terrain.bake.height(p[0] as f64, p[1] as f64);
+            let d = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) as f64;
+            total += d;
+            if h(w[1]) < h(w[0]) {
+                down += d;
+            }
+        }
+        assert!(down > total * 0.5, "attempt {attempt}: only {:.0}% of the stage goes down", down / total * 100.0);
+    }
+}

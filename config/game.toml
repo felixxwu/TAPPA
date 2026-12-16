@@ -265,6 +265,12 @@ engine_cooling_retain_per_s = 0.95
 # Cooling grows with airflow: this share of it standing still, all of it at the reference speed (a stage's average), more above.
 engine_cooling_still_share = 0.4
 engine_cooling_ref_mps = 21.0
+# Working cooling is this many times faster in snow.
+snow_cooling_mult = 1.3
+# A broken radiator sheds heat only through the air in snow, at this rate (retained per second), so under load the engine levels off above the overheat threshold. Dry weather gives it none.
+snow_ambient_cooling_retain_per_s = 0.9896
+# The same for a storm (rain): slightly stronger than snow.
+storm_ambient_cooling_retain_per_s = 0.985
 overheat_hp_drain_per_s = 8.0
 wreck_page_delay_s = 0.0
 damage_regen_hp_per_s = 0.0

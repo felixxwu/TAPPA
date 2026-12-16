@@ -26,13 +26,11 @@ fn every_page_has_a_focus_order_and_a_back_handler() {
 fn pause_opens_on_resume_and_back_resumes() {
     let Some(font) = font() else { return };
     let mut tree = Tree::new();
-    let page = pause::build(&mut tree, &PauseModel { extras: vec!["Quit run".into()] }, "Resume");
+    let page = pause::build(&mut tree, &PauseModel::run(), "Resume");
     tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
     let nav = N::of(&tree, page.root).unwrap();
     N::update(&mut tree, nav);
     assert_eq!(tree.focus, page.node("Resume"));
-    let o = N::handle(&mut tree, nav, Nav::Down);
-    assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node("Map")));
     let o = N::handle(&mut tree, nav, Nav::Down);
     assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node("Reset to road")));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("Reset to road".into()));
@@ -526,7 +524,7 @@ mod menus {
         use game::pages::menus::Effect;
         let Some(font) = font() else { return };
         let mut m = Menus::default();
-        m.pause_model = PauseModel { extras: ["Change car", "Upgrades", "Leave free roam"].map(String::from).to_vec() };
+        m.pause_model = PauseModel { extras: ["Change car", "Upgrades", "Leave free roam"].map(String::from).to_vec(), ..Default::default() };
         m.open();
         laid_out(&mut m, &font);
         let page = m.page.as_ref().unwrap();
@@ -1702,4 +1700,28 @@ fn the_selected_card_sits_mid_screen_in_any_window_width() {
             assert!((tree.n(card).rect.center()[0] - w / 2.0).abs() <= 1.0, "card {selected} at width {w}");
         }
     }
+}
+
+#[test]
+fn bottom_buttons_are_raised_further_than_the_side_margin() {
+    let Some(font) = font() else { return };
+    let side = 24.0;
+    let mut tree = Tree::new();
+    let roadmap = game::pages::roadmap::Roadmap { stages: 6, done: 0, retries: 3, opponent: "Rival".into() };
+    let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 1")], roadmap: Some(roadmap), ..Default::default() });
+    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    let r = tree.n(page.node("go").unwrap()).rect;
+    assert!(720.0 - (r.y + r.h) > side, "Start stage");
+    let mut tree = Tree::new();
+    let page = game::pages::tune::build(&mut tree, [0.0; 4], game::pages::tune::Split::Hidden);
+    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    let r = tree.n(page.node("back").unwrap()).rect;
+    assert!(720.0 - (r.y + r.h) > side, "Back");
+}
+
+#[test]
+fn pause_rows_go_from_the_stage_to_the_car_to_settings_with_leaving_last() {
+    let keys = |extras: &[&str], on_stage: bool| pause::entries(&PauseModel { extras: extras.iter().map(|e| e.to_string()).collect(), on_stage }).into_iter().map(|e| e.key).collect::<Vec<_>>();
+    assert_eq!(keys(&["Restart stage", "Quit run"], true), ["Resume", "Restart stage", "Reset to road", "Car", "Photo Mode", "Settings", "Quit run"]);
+    assert_eq!(keys(&["Change car", "Upgrades", "Leave free roam"], false), ["Resume", "Reset to road", "Map", "Car", "Photo Mode", "Settings", "Leave free roam"]);
 }

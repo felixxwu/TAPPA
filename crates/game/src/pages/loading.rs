@@ -10,7 +10,7 @@ pub const TIP_CYCLE_S: f32 = 7.0;
 pub const DOT_STEP_S: f32 = 0.4;
 pub const MAX_DOTS: usize = 3;
 
-pub const TIPS: [&str; 29] = [
+pub const TIPS: [&str; 28] = [
     "Free roam lets you drive any car with any upgrade, anywhere. It pays nothing.",
     "Press M or the pad's Select button for the map and pick a road to teleport to.",
     "A rally run is a chain of timed stages: beat the target time on each to go on.",
@@ -29,7 +29,6 @@ pub const TIPS: [&str; 29] = [
     "Money buys parts. Each car has room for three, and keeps what you buy for it.",
     "Every pound a stage pays is also XP. Level up to open faster opponents.",
     "Pick the same upgrade again to take it to the next level, for this run.",
-    "A part's drawback stays the same however far you level it.",
     "All-wheel drive gives the most grip and the least drama.",
     "A turbo hits hard but takes a moment to spool up.",
     "Superchargers deliver full power instantly, with no spool-up lag.",

@@ -1,11 +1,18 @@
-//! Bakes 10 limbless spectators into models/spectators/spectators.glb (one node + mesh each, real metres).
+//! Bakes 40 limbless spectators into models/spectators/spectators.glb: 20 random, 20 with umbrellas (one node + mesh each, real metres).
 
 use models::spectators::{scale_root, spectator, Opts};
 use models::Mesh;
 use serde_json::json;
 use std::path::PathBuf;
 
-const PEOPLE: [(u32, f64); 10] = [(1, 1.75), (2, 1.62), (3, 1.88), (4, 1.35), (5, 1.95), (6, 1.7), (7, 1.55), (8, 1.82), (9, 1.45), (10, 1.68)];
+fn roster() -> Vec<(u32, f64, &'static str)> {
+    (0..40)
+        .map(|i| {
+            let height = 1.35 + 0.6 * ((i as f64 * 0.618_034) % 1.0);
+            (i as u32 + 1, height, if i < 20 { "random" } else { "umbrella" })
+        })
+        .collect()
+}
 
 fn glb(people: &[Mesh]) -> Vec<u8> {
     let (mut bin, mut views, mut accessors, mut meshes, mut nodes) = (Vec::<u8>::new(), vec![], vec![], vec![], vec![]);
@@ -65,12 +72,25 @@ fn glb(people: &[Mesh]) -> Vec<u8> {
     out
 }
 
+#[cfg(test)]
+mod tests {
+    use super::roster;
+
+    #[test]
+    fn roster_bakes_twenty_random_and_twenty_umbrella_spectators() {
+        let r = roster();
+        assert_eq!(r.len(), 40);
+        assert_eq!(r.iter().filter(|p| p.2 == "random").count(), 20);
+        assert_eq!(r.iter().filter(|p| p.2 == "umbrella").count(), 20);
+    }
+}
+
 fn main() {
     let out_path = std::env::args().nth(1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models/spectators/spectators.glb"));
-    let opts = Opts { marshals: true, rain: false, limbless: true, pose: "random".into() };
-    let people: Vec<Mesh> = PEOPLE
-        .iter()
-        .map(|&(seed, height)| {
+    let people: Vec<Mesh> = roster()
+        .into_iter()
+        .map(|(seed, height, pose)| {
+            let opts = Opts { marshals: true, rain: false, pose: pose.into(), hair: "random".into(), jacket: "random".into() };
             let mut m = Mesh::default();
             spectator(&mut m, &scale_root(height / 1.75), seed, &opts);
             println!("Spectator seed {seed} {height} m {} tris", m.tris());

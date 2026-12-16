@@ -264,10 +264,22 @@ impl Run {
         matches!(self.phase, Phase::Over(Reason::Wrecked | Reason::TooSlow)) && self.retries_left > 0 && self.stage.is_some()
     }
 
+    pub fn can_restart(&self) -> bool {
+        matches!(self.phase, Phase::Countdown | Phase::Driving) && self.retries_left > 0 && self.stage.is_some()
+    }
+
     pub fn retry(&mut self) -> bool {
         if !self.can_retry() {
             return false;
         }
+        self.spend_retry()
+    }
+
+    pub fn restart_stage(&mut self) -> bool {
+        self.can_restart() && self.spend_retry()
+    }
+
+    fn spend_retry(&mut self) -> bool {
         self.retries_left -= 1;
         self.coins = self.start_coins.clone();
         self.restart();

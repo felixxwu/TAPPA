@@ -1,16 +1,18 @@
 //! The in-run pause menu: its list of rows, and the open/close/settings state machine behind Esc, Start and Back.
 
 use super::common::{list_page, Entry, ListSpec, Page};
+use crate::world_systems::run::game::RESTART_STAGE;
 use ui::{NodeId, Tree};
 
 #[derive(Clone, Debug, Default)]
 pub struct PauseModel {
     pub extras: Vec<String>,
+    pub on_stage: bool,
 }
 
 impl PauseModel {
     pub fn run() -> PauseModel {
-        PauseModel { extras: vec!["Quit run".into()] }
+        PauseModel { extras: vec!["Quit run".into()], on_stage: false }
     }
 }
 
@@ -18,11 +20,19 @@ pub const CAR_MENU: &str = "Car";
 const CAR_ITEMS: [&str; 3] = ["Tune car", "Change car", "Upgrades"];
 
 pub fn entries(m: &PauseModel) -> Vec<Entry> {
-    let host = |l: &String| Entry::new(l, l);
-    let mut e: Vec<Entry> = ["Resume", "Map", "Reset to road", "Photo Mode"].map(|l| Entry::new(l, l)).into();
+    let row = |l: &str| Entry::new(l, l);
+    let extras = m.extras.iter().map(String::as_str).filter(|l| !CAR_ITEMS.contains(l));
+    let (restart, leaving): (Vec<&str>, Vec<&str>) = extras.partition(|l| *l == RESTART_STAGE);
+    let mut e = vec![row("Resume")];
+    e.extend(restart.into_iter().map(row));
+    e.push(row("Reset to road"));
+    if !m.on_stage {
+        e.push(row("Map"));
+    }
     e.push(Entry::new(CAR_MENU, "Car  >"));
-    e.extend(m.extras.iter().filter(|l| !CAR_ITEMS.contains(&l.as_str())).map(host));
-    e.push(Entry::new("Settings", "Settings"));
+    e.push(row("Photo Mode"));
+    e.push(row("Settings"));
+    e.extend(leaving.into_iter().map(row));
     e
 }
 

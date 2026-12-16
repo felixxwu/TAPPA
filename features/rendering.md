@@ -37,7 +37,13 @@ everything is gamma space) is in [renderer.md](renderer.md).
 - **Safe area** (notch, rounded corners, home indicator): the window reports it
   (`platform::window` → `safe_area`), `Shell` converts it to insets with
   `ui::stretch::safe_insets`, and the UI lays out inside it. The 3D frame still fills the
-  whole screen.
+  whole screen. On web the insets are CSS `env(safe-area-inset-*)` and apply to menus only (the HUD and
+  touch driving controls stay edge to edge), read by
+  `platform::window::current_safe_areas` through a hidden probe element; iOS only reports them
+  because `web/game/index.html` sets `viewport-fit=cover`. Guarded by
+  `crates/app/tests/home_bar.rs`. Separately, on every platform, full-screen menu pages keep
+  their bottom buttons `ui::theme::PAGE_BOTTOM_MARGIN` off the bottom edge (touch driving
+  controls are not affected).
 
 ## Texture filtering
 

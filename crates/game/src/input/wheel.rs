@@ -401,6 +401,7 @@ pub struct FeelIn {
     pub centre_fade_kmh: f64,
     pub damper: f64,
     pub smoothing_s: f64,
+    pub finishing: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -432,6 +433,7 @@ pub struct Feel {
 
 impl Feel {
     pub const FADE_IN_S: f32 = 1.0;
+    pub const FADE_OUT_S: f32 = 0.5;
 
     pub fn fade(&self) -> f32 {
         self.fade
@@ -442,7 +444,11 @@ impl Feel {
     }
 
     pub fn step(&mut self, i: FeelIn) -> FeelOut {
-        self.fade = if i.live { (self.fade + i.dt_s / Self::FADE_IN_S).min(1.0) } else { 0.0 };
+        self.fade = match (i.live, i.finishing) {
+            (false, _) => 0.0,
+            (true, true) => (self.fade - i.dt_s / Self::FADE_OUT_S).max(0.0),
+            (true, false) => (self.fade + i.dt_s / Self::FADE_IN_S).min(1.0),
+        };
         let target = if i.full_nm > 0.0 && i.live { -(i.rack_nm / i.full_nm * i.gain) as f32 } else { 0.0 };
         let alpha = if i.smoothing_s > 0.0 { 1.0 - (-(i.dt_s as f64) / i.smoothing_s).exp() as f32 } else { 1.0 };
         self.smooth += (target - self.smooth) * alpha;
@@ -803,6 +809,18 @@ mod tests {
         let settled = f.step(input(-3.0, true, 10.0)).force.abs();
         assert!(first > 0.0 && first < settled, "the first step is a fraction of the settled force ({first} vs {settled})");
         assert_eq!(f.step(input(-3.0, false, 0.016)).force, 0.0);
+    }
+
+    #[test]
+    fn feel_fades_out_after_the_finish_line_and_stays_out() {
+        let mut f = Feel::default();
+        let full = f.step(input(-3.0, true, 10.0)).force;
+        let finishing = |f: &mut Feel, dt_s: f32| f.step(FeelIn { finishing: true, ..input(-3.0, true, dt_s) }).force;
+        let half = finishing(&mut f, Feel::FADE_OUT_S / 2.0);
+        assert!(half > 0.0 && half < full, "partway through it is weaker but not gone ({half} of {full})");
+        assert_eq!(finishing(&mut f, Feel::FADE_OUT_S), 0.0);
+        assert_eq!(finishing(&mut f, 10.0), 0.0);
+        assert_eq!(f.step(FeelIn { finishing: true, ..input(-3.0, false, 0.016) }).force, 0.0);
     }
 
     #[test]

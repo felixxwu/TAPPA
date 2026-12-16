@@ -14,7 +14,8 @@ car hits them. The level authors where each group stands (see "Level spectator g
 `combine`'s priorities, the speed clamp, knocking, the static-field cache, the launch
 scaling), `crates/game/tests/world_systems.rs` (`mod spectators`: spawn/despawn
 hysteresis, seeded placement off the road, edge homes, model assignment),
-`crates/physics/src/ragdoll.rs`, `crates/game/tests/stunts.rs` (spectator stunt pay).
+`crates/physics/src/ragdoll.rs`, `crates/game/tests/stunts.rs` (spectator stunt pay),
+`crates/models/src/spectators.rs` (`#[cfg(test)]`: the same seed gives the same person, root scaling, long hair).
 
 ## How it works
 
@@ -130,11 +131,14 @@ overlay row is "spectators".
 ## The figures
 
 `cargo run -p models --release --bin bake_spectators [out.glb]` runs
-`crates/models/src/spectators.rs` and writes `models/spectators/spectators.glb`: 10
-limbless people (`Spectator0`..`Spectator9`, one mesh each, flat normals, `COLOR_0`
+`crates/models/src/spectators.rs` and writes `models/spectators/spectators.glb`: 40
+limbless people (`Spectator0`..`Spectator39`, one mesh each, flat normals, `COLOR_0`
 linear vertex colours, one shared material, feet at y = 0, facing +Z, real metres). The
-people are the `PEOPLE` list (seed, height) in `crates/models/src/bin/bake_spectators.rs`;
-it prints triangle counts per seed to help pick. Re-run the importer
+first 20 are random (seeds 1..20) and the last 20 carry umbrellas (seeds 21..40, pose
+`umbrella`). The roster (seed, height, pose) is `roster()` in
+`crates/models/src/bin/bake_spectators.rs`; it prints triangle counts per seed to help pick.
+The game takes its model count from the file, so the viewer sizes its rows from the loaded
+models, not from a constant. Re-run the importer
 ([asset-importer.md](asset-importer.md)) after changing it. `game_loop.rs` loads the
 imported scene into `Models::from_neutral`; `viewer.rs` `spectator_meshes` builds the
 render meshes from it.
@@ -143,12 +147,19 @@ render meshes from it.
 
 `tools/spectator_lab.html` previews the generator through `crates/labs`
 (`spectator_crowd`, `spectator_poses`; run `tools/build_labs.sh` first). It builds a
-crowd from a seed: each person from a handful of primitives (prisms for limbs, a 6-sided
-torso, an icosahedron head, partial spheres for hair and hats; no hands, feet or neck),
-modelled at 1.75 m and scaled to a height from the height range. Random per person: skin,
-hair, clothes colours, body width and belly, coat / t-shirt, hat, backpack, marshal
-tabard, and a pose (`POSE_NAMES`). No textures, colours are per-vertex, and the crowd is
-one mesh with one material. "Download .glb" exports the current crowd for inspection.
+crowd from a seed: each person from a handful of primitives (a cylinder for the body's
+legs, a 6-sided torso, an icosahedron head, partial spheres for hair and hats, a curved
+hair shell for the long and helmet styles, an icosahedron bun; no arms, hands, feet or neck), modelled at 1.75 m and scaled to a height
+from the height range. Random per person: skin, hair (`hair` "random" / "short" / "long" / "helmet" / "bun";
+"random" draws long 25%, helmet 15%, bun 10%, short 50%; short is the coloured dome alone; the
+shell grows out of the skull and falls behind and beside the head; the bun only on a bare
+head), clothes colours, body width and belly, coat, jacket (`jacket` "random" / "open" / "closed"; an
+open jacket shows a shirt-coloured panel down the front of the torso, random draws open 30%),
+hat, backpack (a box behind the torso, at chest height), marshal tabard with its reflective band
+at waist height, and a pose (`POSE_NAMES`: stand, camera, umbrella; only
+camera and umbrella change the figure). Clothes colours are muted, desaturated tones
+(navy, black, grey, olive, khaki, denim, and dusty fleece), with the marshal's orange kept. No textures, colours are per-vertex, and the
+crowd is one mesh with one material. "Download .glb" exports the current crowd for inspection.
 
 ## Future
 

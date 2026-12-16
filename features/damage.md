@@ -135,8 +135,11 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
    (plus `engine_heat_nitrous_c_per_s` while nitrous delivers, in `Car::after_step`); working
    cooling multiplies it by `engine_cooling_retain_per_s ^ (dt × air)`, where `air` runs from
    `engine_cooling_still_share` standing still to 1 at `engine_cooling_ref_mps` and upwards,
-   so it settles where heat in matches heat out. Broken cooling skips that, so it only climbs.
-   Capped at `engine_temp_max_c`.
+   so it settles where heat in matches heat out. In snow (`car.weather == SNOW_WEATHER`) that
+   `air` is multiplied by `snow_cooling_mult`. A broken radiator gets no airflow cooling at all: it
+   multiplies by `ambient_cooling_retain(weather) ^ dt`, a fixed rate per weather
+   (`snow_ambient_cooling_retain_per_s` in snow, `storm_ambient_cooling_retain_per_s` in a storm,
+   1 otherwise), so in dry weather it only climbs. Capped at `engine_temp_max_c`.
 3. **Drain:** above `overheat_temp_threshold_c`, HP drains at `overheat_hp_drain_per_s`, and
    the overheat ramp feeds the misfire / rev cap.
 4. **Giving up:** reaching 0 HP sets `gave_up` and bumps `gave_up_count` once (re-armed when HP
@@ -211,7 +214,8 @@ navigation).
 `damage_misfire_duration_min` / `_max`, `damage_wheel_toe_gain` / `_max`,
 `damage_damper_wear_gain` / `_max`; the thermal chain's `cooling_failure_hp_fraction`,
 `engine_heat_c_per_s`, `engine_heat_nitrous_c_per_s`, `engine_cooling_retain_per_s`,
-`engine_cooling_still_share`, `engine_cooling_ref_mps`, `overheat_temp_threshold_c`,
+`engine_cooling_still_share`, `engine_cooling_ref_mps`, `snow_cooling_mult`,
+`snow_ambient_cooling_retain_per_s`, `storm_ambient_cooling_retain_per_s`, `overheat_temp_threshold_c`,
 `engine_temp_max_c`, `overheat_hp_drain_per_s`; soft contacts `bush_drag_strength`,
 `bush_drag_torque`, `bush_min_speed_kmh`, `bush_hit_radius_frac`, `spectator_drag_strength`;
 HUD `hud_hp_enabled`, `hud_low_hp_warn_frac`. Per-car `max_hp` is catalogue data.
