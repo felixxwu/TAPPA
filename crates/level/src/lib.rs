@@ -1,5 +1,6 @@
 //! The level's runtime terrain queries over the bake: height, road frame, surface and poses.
 
+pub mod key;
 mod ao;
 mod bake;
 mod roads;

@@ -38,17 +38,19 @@ pub struct SharedLevel {
     pub shop_labels: Vec<crate::world_systems::rallies::Label>,
     pub footprints: Vec<crate::crowd::V2>,
     pub chunks: Arc<terrain::cache::ChunkCache>,
+    pub stale_bake: bool,
 }
 
 impl SharedLevel {
     pub fn build(files: &LevelFiles) -> Result<SharedLevel, String> {
         let raw = LevelBake::load(files.bake).map_err(|e| format!("bake: {e}"))?;
+        let stale_bake = raw.neutral_key != level::key::neutral_key(files.level)?;
         let json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
         let bake = Arc::new(Bake::new(raw));
         let scenery = crate::world::scenery(&bake, &json, files.buildings)?;
         let shop_labels = crate::world::shop_labels(&|x, z| bake.height(x, z), files.buildings)?;
         let footprints = crate::spectators::footprint_points(files.buildings)?;
-        Ok(SharedLevel { bake, json, scenery, shop_labels, footprints, chunks: Default::default() })
+        Ok(SharedLevel { bake, json, scenery, shop_labels, footprints, chunks: Default::default(), stale_bake })
     }
 }
 
@@ -64,6 +66,7 @@ pub struct LevelState {
     pub ground: BTreeMap<Coord, (u32, f64)>,
     pub active: Vec<crate::world::LinePose>,
     pub shop_labels: Vec<crate::world_systems::rallies::Label>,
+    pub stale_bake: bool,
 }
 
 struct TerrainSurface(Arc<Terrain>);
@@ -103,7 +106,7 @@ impl Game {
         });
         let json_spectators = json.clone();
         let mut game = Game::new(gw, car);
-        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new(), active: Vec::new(), shop_labels: shared.shop_labels.clone() });
+        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, ground: BTreeMap::new(), active: Vec::new(), shop_labels: shared.shop_labels.clone(), stale_bake: shared.stale_bake });
         game.surface = Some(Box::new(TerrainSurface(terrain.clone())));
         game.trees = Some(trees);
         game.fences = Some(fences);

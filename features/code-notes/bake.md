@@ -30,7 +30,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/bake/src/ground.rs`
 
-- `FLAT_MARGIN`: Metres of ground past a road or gravel patch edge kept flat at its height.
 - `chains`: a save's road chains; an older save's single `road` is one chain.
 - `parse_yards`: The save's `gravelYards`: gravel polygons that leave the terrain under them as it is (a farm's courtyard).
 - `seg` (field of `Ground` and its samples): Index of the spline segment (node i to i+1 of its chain) each road sample lies on.
@@ -42,7 +41,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/bake/src/key.rs`
 
-- `keys`: (source key, neutral key) for a level save's bytes; the neutral key is the name the `.bake.bin` is published under.
+- `(module)`: Re-exports `level::key::keys`, which computes the key (see `features/code-notes/level.md`).
 
 ## `crates/bake/src/main.rs`
 

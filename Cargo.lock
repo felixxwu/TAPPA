@@ -2147,6 +2147,8 @@ name = "level"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "config",
+ "serde_json",
 ]
 
 [[package]]

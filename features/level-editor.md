@@ -135,10 +135,15 @@ height and satellite colour.
 (chains, junctions, bend flattening, gravel patches and yards, ground height, road frame);
 `build.rs` (`bake`, `set_visibility`, `to_neutral`) bakes heights, frame, road samples and trees
 and writes the container (`assets::container`, read back by `assets::bake::LevelBake`).
-`key.rs` computes the key: a hash of the save minus `KEY_IGNORES` (cover, fences, log piles,
-spectators, teleports, plots and other keys that aren't baked) plus `level_road_flat_margin`,
-then `-v<BAKE_VERSION>`. Bump `BAKE_VERSION` when the bake's maths changes. `--key <save>`
-prints the key; `--compare A B` diffs two bakes.
+`crates/level/src/key.rs` computes the key (`bake/src/key.rs` re-exports it, and `BAKE_VERSION`
+and `FLAT_MARGIN` / `MAX_BEND_DEG` come from there too): a hash of the save minus `KEY_IGNORES`
+(cover, fences, log piles, spectators, teleports, plots and other keys that aren't baked) plus
+`level_road_flat_margin`, then `-v<BAKE_VERSION>`. Bump `BAKE_VERSION` when the bake's maths
+changes. `--key <save>` prints the key; `--compare A B` diffs two bakes. The game computes the
+same key at load: `SharedLevel::build` compares it with the bake's `neutral_key` header and
+flags a mismatch, which puts a red warning on the home screen (see [rally-runs.md](rally-runs.md)).
+Parity with the real bake is tested by `crates/game/tests/stale_bake.rs`. Serde's `float_roundtrip`
+feature must match the bake's, or the key changes; `level` and `bake` both pin it.
 
 What the bake holds: final ground heights on a 1.5 m grid (uint16 over `height_base`;
 `level::Bake::height` clamps into the square so the edge repeats outwards), the road frame as

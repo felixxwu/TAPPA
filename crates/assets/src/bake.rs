@@ -13,6 +13,7 @@ pub const BLOBS: [&str; 11] = [
 #[derive(Default, Debug, Clone)]
 pub struct LevelBake {
     pub source_key: String,
+    pub neutral_key: String,
     pub size: f64,
     pub step: f64,
     pub n: i64,
@@ -59,6 +60,7 @@ impl LevelBake {
         }
         let mut b = LevelBake {
             source_key: h["source_key"].as_str().unwrap_or("").to_string(),
+            neutral_key: h["neutral_key"].as_str().unwrap_or("").to_string(),
             size: num(&h, "size")?,
             step: num(&h, "step")?,
             n: num(&h, "n")? as i64,

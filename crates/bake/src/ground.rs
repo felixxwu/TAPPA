@@ -17,8 +17,7 @@ const BEND_START_RADIUS: f64 = 80.0;
 const BEND_FLAT_RADIUS: f64 = 25.0;
 const BEND_GRADE_KEEP: f64 = 0.15;
 const BEND_SPREAD: f64 = 50.0;
-pub static FLAT_MARGIN: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| config::Config::defaults().f64("level_road_flat_margin"));
-pub static MAX_BEND_DEG: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| config::Config::defaults().f64("level_road_max_bend_deg"));
+pub use level::key::{FLAT_MARGIN, MAX_BEND_DEG};
 
 pub struct Node {
     pub x: f64,

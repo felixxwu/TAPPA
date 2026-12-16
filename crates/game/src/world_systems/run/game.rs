@@ -13,6 +13,8 @@ use config::Value as Cv;
 use serde_json::{json, Value};
 use ui::theme::Role;
 
+pub const LEVEL_STALE_NOTICE: &str = "Level data is out of date. Roads and ground may be wrong.";
+
 pub mod lobby_flow;
 pub mod mp_menu;
 pub mod roam;
@@ -671,6 +673,10 @@ impl Game {
                 ]);
                 if self.systems.can_quit {
                     page.entries.push(Entry::new("quit_game", "Quit game").icon("quit"));
+                }
+                if self.level.as_ref().is_some_and(|l| l.stale_bake) {
+                    page.header = vec![LEVEL_STALE_NOTICE.into()];
+                    page.header_roles = vec![Role::Red];
                 }
             }
             Screen::Opponents => {
