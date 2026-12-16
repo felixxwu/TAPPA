@@ -62,6 +62,11 @@ pub type SourceLoad = Option<(String, Receiver<Result<CarSource, String>>)>;
 
 pub fn pane_rects(count: usize, window: (u32, u32)) -> Vec<[u32; 4]> {
     let (w, h) = window;
+    if count == 3 {
+        let cw = w / 2;
+        let ch = h / 2;
+        return vec![[0, 0, cw, h], [cw, 0, w - cw, ch], [cw, ch, w - cw, h - ch]];
+    }
     let (cols, rows) = match count {
         0 | 1 => (1, 1),
         2 => (2, 1),
@@ -320,10 +325,38 @@ mod tests {
     }
 
     #[test]
-    fn three_and_four_players_get_quadrants() {
-        let r = pane_rects(4, (1280, 720));
-        assert_eq!(r, [[0, 0, 640, 360], [640, 0, 640, 360], [0, 360, 640, 360], [640, 360, 640, 360]]);
-        assert_eq!(pane_rects(3, (1280, 720)), r[..3]);
+    fn four_players_get_quadrants() {
+        assert_eq!(pane_rects(4, (1280, 720)), [[0, 0, 640, 360], [640, 0, 640, 360], [0, 360, 640, 360], [640, 360, 640, 360]]);
+    }
+
+    #[test]
+    fn three_players_give_player_one_the_full_left_half() {
+        assert_eq!(pane_rects(3, (1280, 720)), [[0, 0, 640, 720], [640, 0, 640, 360], [640, 360, 640, 360]]);
+    }
+
+    #[test]
+    fn three_player_panes_cover_the_window_without_overlap() {
+        for (w, h) in [(1280, 720), (1001, 563), (641, 481), (1920, 1080)] {
+            let r = pane_rects(3, (w, h));
+            assert_eq!(r[0], [0, 0, w / 2, h], "player 1 gets the full-height left half at {w}x{h}");
+            assert_eq!(r[1][0], r[0][2]);
+            assert_eq!(r[1][1], 0);
+            assert_eq!(r[2][0], r[0][2]);
+            assert_eq!(r[2][1] + r[2][3], h);
+            assert_eq!(r[1][1] + r[1][3], r[2][1]);
+            assert_eq!(r[1][0] + r[1][2], w);
+            assert_eq!(r[2][0] + r[2][2], w);
+            let area: u64 = r.iter().map(|p| p[2] as u64 * p[3] as u64).sum();
+            assert_eq!(area, w as u64 * h as u64, "the three panes cover {w}x{h}");
+            for i in 0..r.len() {
+                assert!(r[i][0] + r[i][2] <= w && r[i][1] + r[i][3] <= h);
+                for j in i + 1..r.len() {
+                    let overlap_w = (r[i][0] + r[i][2]).min(r[j][0] + r[j][2]).saturating_sub(r[i][0].max(r[j][0]));
+                    let overlap_h = (r[i][1] + r[i][3]).min(r[j][1] + r[j][3]).saturating_sub(r[i][1].max(r[j][1]));
+                    assert_eq!(overlap_w * overlap_h, 0, "panes {i} and {j} overlap at {w}x{h}");
+                }
+            }
+        }
     }
 
     #[test]

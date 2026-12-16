@@ -129,6 +129,7 @@ impl Game {
 
     fn step_spectators(&mut self) {
         let (Some(s), Some(streamer)) = (self.spectators.as_mut(), self.streamer.as_ref()) else { return };
+        s.set_weather(&self.systems.shown);
         let pose = crate::spectators::CarPose::of(&self.car);
         let knocks = s.tick(1.0 / 60.0, &pose, &self.config, &streamer.terrain.bake, &mut self.world);
         self.systems.knocked += knocks;

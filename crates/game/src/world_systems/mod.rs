@@ -305,6 +305,9 @@ impl Game {
         self.systems.shown = id.to_string();
         self.trace_state.weather = id.to_string();
         self.trace_state.weather_setting = id.to_string();
+        if let Some(s) = self.spectators.as_mut() {
+            s.set_weather(id);
+        }
     }
 
     pub fn headlight_amount(&self) -> f32 {

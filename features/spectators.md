@@ -15,7 +15,8 @@ car hits them. The level authors where each group stands (see "Level spectator g
 scaling), `crates/game/tests/world_systems.rs` (`mod spectators`: spawn/despawn
 hysteresis, seeded placement off the road, edge homes, model assignment),
 `crates/physics/src/ragdoll.rs`, `crates/game/tests/stunts.rs` (spectator stunt pay),
-`crates/models/src/spectators.rs` (`#[cfg(test)]`: the same seed gives the same person, root scaling, long hair).
+`crates/models/src/spectators.rs` (`#[cfg(test)]`: the same seed gives the same person, root scaling, long hair),
+`crates/game/src/spectators.rs` (`#[cfg(test)]`: changing the weather swaps a live group between the dry and umbrella model sets).
 
 ## How it works
 
@@ -135,7 +136,16 @@ overlay row is "spectators".
 limbless people (`Spectator0`..`Spectator39`, one mesh each, flat normals, `COLOR_0`
 linear vertex colours, one shared material, feet at y = 0, facing +Z, real metres). The
 first 20 are random (seeds 1..20) and the last 20 carry umbrellas (seeds 21..40, pose
-`umbrella`). The roster (seed, height, pose) is `roster()` in
+`umbrella`). Which half a crowd draws from is the weather: `assign_models` (in
+`crates/game/src/spectators.rs`) picks within the first half, or within the umbrella
+half when `umbrella_weather` is true — only the `storm` weather (`STORM_WEATHER` in
+`crates/physics/src/car.rs`, the one with rain particles in `weather.json`), in free
+roam from the level weather pool and in a rally from the stage's forced weather, both
+reaching `Spectators::set_weather` through `systems.shown` (`show_weather` on the
+world systems, and again at the top of `step_spectators` each tick). `set_weather`
+reassigns every live group when the set changes, so a crowd already standing swaps
+umbrellas in or out with the weather instead of keeping the set it spawned under.
+The roster (seed, height, pose) is `roster()` in
 `crates/models/src/bin/bake_spectators.rs`; it prints triangle counts per seed to help pick.
 The game takes its model count from the file, so the viewer sizes its rows from the loaded
 models, not from a constant. Re-run the importer

@@ -798,7 +798,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wants_alive`: A group appears inside `spawn_m` and stays until the car is past `despawn_m`.
 - `place`: Up to `count` seeded standing spots inside the disc, off the road, clear of obstacles and `separation` apart.
 - `edge_homes`: Each member's spot just off the road's edge when there is room, else where it stands. `cells` is the road in the order it was rasterised.
-- `assign_models`: A model index per member, seeded so a respawned group looks the same.
+- `assign_models`: A model index per member, seeded so a respawned group looks the same; `umbrella` picks within the second half of the baked models (the umbrella set) instead of the first.
+- `umbrella_weather`: Whether the weather id carries umbrellas: only `storm`.
+- `set_weather`: Records the weather's model set and reassigns every live group's models when it changes.
 - `road_cells_near`: The road cells in the box round `centre`, in raster order, where `surface` gives the road weight.
 - `tree_points_near`: Baked tree positions within `reach` of `centre`.
 - `footprint_points`: Points round each plain building's footprint, for crowds to steer clear of.

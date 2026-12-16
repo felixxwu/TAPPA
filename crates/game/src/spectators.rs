@@ -4,7 +4,7 @@ use config::Config;
 use gdcompat::streams::hash01;
 use gdcompat::{smoothstep, Rng, Vec3};
 use level::Bake;
-use physics::car::Car;
+use physics::car::{Car, STORM_WEATHER};
 use physics::ragdoll::{RagdollPose, RagdollSpec, Ragdolls};
 use physics::world::GameWorld;
 use serde_json::Value;
@@ -108,6 +108,7 @@ pub struct Spectators {
     since: f64,
     footprint: Vec<V2>,
     ragdolls: Ragdolls,
+    umbrella: bool,
 }
 
 pub fn wants_alive(alive: bool, dist: f64, spawn_m: f64, despawn_m: f64) -> bool {
@@ -207,11 +208,17 @@ pub fn edge_homes(members: &[V2], cells: &[(i32, i32)], road: &RoadCells, gap: f
     homes
 }
 
-pub fn assign_models(n: usize, models: usize, seed: i64) -> Vec<usize> {
+pub fn umbrella_weather(weather: &str) -> bool {
+    weather == STORM_WEATHER
+}
+
+pub fn assign_models(n: usize, models: usize, seed: i64, umbrella: bool) -> Vec<usize> {
     if models <= 1 {
         return vec![0; n];
     }
-    (0..n).map(|i| (hash01(i as i64, 0, seed, 73) * models as f64) as usize % models).collect()
+    let half = models / 2;
+    let (start, count) = if umbrella { (half, models - half) } else { (0, half) };
+    (0..n).map(|i| start + ((hash01(i as i64, 0, seed, 73) * count as f64) as usize % count)).collect()
 }
 
 pub fn road_cells_near(centre: V2, reach: f64, surface: &dyn Fn(f64, f64) -> f32) -> (Vec<(i32, i32)>, RoadCells) {
@@ -328,7 +335,21 @@ pub fn params_from(cfg: &Config) -> Params {
 impl Spectators {
     pub fn new(defs: Vec<GroupDef>, footprint: Vec<V2>, models: Models, cfg: &Config) -> Spectators {
         let ragdolls = Spectators::capsule(&models, cfg);
-        Spectators { defs, live: Vec::new(), models, own: None, since: 0.0, footprint, ragdolls }
+        Spectators { defs, live: Vec::new(), models, own: None, since: 0.0, footprint, ragdolls, umbrella: false }
+    }
+
+    pub fn set_weather(&mut self, weather: &str) {
+        let umbrella = umbrella_weather(weather);
+        if umbrella == self.umbrella {
+            return;
+        }
+        self.umbrella = umbrella;
+        let total = self.models.foot.len().max(1);
+        for (_, l) in &mut self.live {
+            if let Some(l) = l {
+                l.model = assign_models(l.group.pos.len(), total, l.params.seed, umbrella);
+            }
+        }
     }
 
     fn capsule(models: &Models, cfg: &Config) -> Ragdolls {
@@ -436,7 +457,7 @@ impl Spectators {
         p.road_probe_m = cfg.f64("level_spectator_road_probe_m");
         p.w_anchor = cfg.f64("level_spectator_walk_mps");
         p.seed = seed;
-        let model = assign_models(members.len(), self.models.foot.len().max(1), seed);
+        let model = assign_models(members.len(), self.models.foot.len().max(1), seed, self.umbrella);
         let mut group = Group::new(members, Some(homes), p.clone(), road, grid);
         group.face_car = true;
         for k in 0..group.pos.len() {
@@ -483,6 +504,32 @@ fn step_group(l: &mut Live, ragdolls: &Ragdolls, dt: f64, car: &CarPose, bake: &
     }
     age_ragdolls(l, ragdolls, car, gw);
     knocked.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changing_the_weather_swaps_a_live_group_between_the_model_sets() {
+        let cfg = Config::defaults();
+        let models = Models { foot: vec![0.0; 40], height: 1.6, radius: 0.3 };
+        let mut s = Spectators::new(Vec::new(), Vec::new(), models, &cfg);
+        let mut p = params_from(&cfg);
+        p.seed = 77;
+        let members: Vec<V2> = (0..8).map(|i| V2::new(i as f32 * 2.0, 0.0)).collect();
+        let group = Group::new(members.clone(), Some(members), p.clone(), RoadCells::new(), PointGrid::default());
+        let dry = assign_models(8, 40, 77, false);
+        s.live.push((0, Some(Live { group, model: dry.clone(), bodies: Vec::new(), params: p })));
+        s.set_weather("dry");
+        assert_eq!(s.live[0].1.as_ref().unwrap().model, dry);
+        s.set_weather("storm");
+        let wet = s.live[0].1.as_ref().unwrap().model.clone();
+        assert!(wet.iter().all(|m| (20..40).contains(m)), "{wet:?}");
+        assert_eq!(wet, assign_models(8, 40, 77, true));
+        s.set_weather("snow");
+        assert_eq!(s.live[0].1.as_ref().unwrap().model, dry);
+    }
 }
 
 fn age_ragdolls(l: &mut Live, ragdolls: &Ragdolls, car: &CarPose, gw: &mut GameWorld) {

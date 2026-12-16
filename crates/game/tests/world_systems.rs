@@ -47,7 +47,7 @@ fn variant_pick_is_stable_and_from_the_seeds() {
 
 mod spectators {
     use game::crowd::{point_grid, RoadCells, V2};
-    use game::spectators::{assign_models, edge_homes, place, wants_alive};
+    use game::spectators::{assign_models, edge_homes, place, umbrella_weather, wants_alive};
 
     fn strip() -> (Vec<(i32, i32)>, RoadCells) {
         let cells: Vec<(i32, i32)> = (-40..40).flat_map(|x| (-4..4).map(move |z| (x, z))).collect();
@@ -93,10 +93,23 @@ mod spectators {
 
     #[test]
     fn models_are_in_range_and_stable() {
-        let a = assign_models(30, 10, 77);
-        assert_eq!(a, assign_models(30, 10, 77));
+        let a = assign_models(30, 10, 77, false);
+        assert_eq!(a, assign_models(30, 10, 77, false));
         assert!(a.iter().all(|m| *m < 10));
-        assert_eq!(assign_models(5, 1, 77), vec![0; 5]);
+        assert_eq!(assign_models(5, 1, 77, false), vec![0; 5]);
+        assert_eq!(assign_models(5, 1, 77, true), vec![0; 5]);
+    }
+
+    #[test]
+    fn umbrellas_come_from_the_storm_weather_only() {
+        assert!(umbrella_weather("storm"));
+        for weather in ["", "dry", "fog", "snow", "night", "sandstorm"] {
+            assert!(!umbrella_weather(weather), "{weather}");
+            let dry = assign_models(40, 40, 77, umbrella_weather(weather));
+            assert!(dry.iter().all(|m| *m < 20), "{weather}: {dry:?}");
+        }
+        let wet = assign_models(40, 40, 77, umbrella_weather("storm"));
+        assert!(wet.iter().all(|m| (20..40).contains(m)), "{wet:?}");
     }
 }
 
