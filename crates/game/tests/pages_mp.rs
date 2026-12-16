@@ -175,7 +175,7 @@ fn the_leaderboard_shows_everyone_and_continue_is_reachable_by_keyboard_and_pad(
     let (Some(mut g), Some(font)) = (game(), font()) else { return };
     let car = g.catalogue_ids()[0].clone();
     let mut l = Lobby::host("K7Q2", "me", 1);
-    l.receive("p", Msg::Hello { level: 1, version: PROTOCOL }, 0.0);
+    l.receive("p", Msg::Hello { level: 1, version: PROTOCOL, bake: String::new() }, 0.0);
     l.propose("rival", 1);
     l.accept("car");
     l.receive("p", Msg::Accept { car: "car".into() }, 0.0);

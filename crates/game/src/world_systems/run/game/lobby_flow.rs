@@ -157,6 +157,7 @@ impl Game {
     pub fn lobby_receive(&mut self, from: &str, msg: Msg) {
         let now = self.lobby_now();
         let pose = matches!(msg, Msg::Pose(_));
+        self.lobby_key_bake();
         let Some(lobby) = self.systems.lobby.as_mut() else { return };
         let out = lobby.receive(from, msg, now);
         if !pose {
@@ -168,6 +169,7 @@ impl Game {
     }
 
     pub fn lobby_joined(&mut self, peer: &str) {
+        self.lobby_key_bake();
         self.lobby_do(|l| l.joined(peer));
         self.run_bump();
     }
@@ -177,6 +179,12 @@ impl Game {
         let now = self.lobby_now();
         self.lobby_do(|l| l.left(peer, now));
         self.run_bump();
+    }
+
+    fn lobby_key_bake(&mut self) {
+        if let (Some(lobby), Some(level)) = (self.systems.lobby.as_mut(), self.level.as_ref()) {
+            lobby.set_bake(&level.bake_key);
+        }
     }
 
     pub(crate) fn lobby_do(&mut self, f: impl FnOnce(&mut super::super::lobby::Lobby) -> Vec<Out>) {

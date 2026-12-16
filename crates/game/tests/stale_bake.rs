@@ -56,3 +56,14 @@ fn a_save_that_no_longer_matches_its_bake_shows_the_warning_on_the_home_screen()
     let Some(header) = home_header(&level) else { return };
     assert!(header.iter().any(|line| line == LEVEL_STALE_NOTICE));
 }
+
+#[test]
+fn a_guest_greets_the_host_with_the_key_of_the_bake_it_loaded() {
+    use game::world_systems::run::lobby::{Lobby, Msg, Out};
+    let Some(text) = read("tools/levels/hafren_5km.json") else { return };
+    let Some(mut game) = load(&text) else { return };
+    game.systems.lobby = Some(Lobby::guest("K7Q2", "g", "h", 1));
+    game.lobby_joined("h");
+    let key = level::key::neutral_key(&text).unwrap();
+    assert!(game.systems.net_out.iter().any(|o| matches!(o, Out::Send { msg: Msg::Hello { bake, .. }, .. } if *bake == key)));
+}

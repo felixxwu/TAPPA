@@ -29,7 +29,7 @@ impl Rng {
         if n == 0 {
             0
         } else {
-            (self.next_u64() >> 11) as usize % n
+            ((self.next_u64() >> 11) % n as u64) as usize
         }
     }
 
@@ -37,5 +37,16 @@ impl Rng {
         for i in (1..v.len()).rev() {
             v.swap(i, self.below(i + 1));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rng;
+
+    #[test]
+    fn below_draws_the_same_numbers_whatever_the_width_of_usize() {
+        let mut rng = Rng::new(1);
+        assert_eq!([(); 4].map(|_| rng.below(50_000)), [21881, 19523, 10897, 15848]);
     }
 }

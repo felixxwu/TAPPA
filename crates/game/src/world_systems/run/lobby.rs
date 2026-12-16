@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 pub const MAX_PLAYERS: usize = 8;
 pub const MAX_LOCAL_PLAYERS: usize = 4;
 pub const WAIT_S: f64 = 30.0;
@@ -17,7 +17,12 @@ pub struct Standing {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Msg {
-    Hello { level: i64, version: u32 },
+    Hello {
+        level: i64,
+        version: u32,
+        #[serde(default)]
+        bake: String,
+    },
     Members(Vec<(String, i64)>),
     Refused(String),
     Propose { opponent: String, seed: u64 },
@@ -91,6 +96,7 @@ pub struct Lobby {
     me: String,
     host: String,
     level: i64,
+    bake: String,
     members: Vec<(String, i64)>,
     offer: Option<(String, u64)>,
     accepted: BTreeSet<String>,
@@ -107,6 +113,10 @@ pub struct Lobby {
     draft: Option<(usize, Vec<String>)>,
     draft_wait: Option<usize>,
     notice: Option<(String, f64)>,
+}
+
+fn short_key(key: &str) -> &str {
+    key.get(..8).unwrap_or(key)
 }
 
 fn send(to: Option<&str>, msg: Msg) -> Out {
@@ -127,6 +137,10 @@ impl Lobby {
             members: vec![(me.to_string(), level)],
             ..Lobby::default()
         }
+    }
+
+    pub fn set_bake(&mut self, key: &str) {
+        self.bake = key.to_string();
     }
 
     pub fn is_host(&self) -> bool {
@@ -151,7 +165,7 @@ impl Lobby {
 
     pub fn joined(&mut self, peer: &str) -> Vec<Out> {
         if !self.is_host() && peer == self.host {
-            return vec![send(Some(peer), Msg::Hello { level: self.level, version: PROTOCOL })];
+            return vec![send(Some(peer), Msg::Hello { level: self.level, version: PROTOCOL, bake: self.bake.clone() })];
         }
         vec![]
     }
@@ -186,9 +200,12 @@ impl Lobby {
 
     fn host_receive(&mut self, from: &str, msg: Msg, now: f64) -> Vec<Out> {
         match msg {
-            Msg::Hello { level, version } => {
+            Msg::Hello { level, version, bake } => {
                 if version != PROTOCOL {
                     return vec![send(Some(from), Msg::Refused("Update the game to join".into()))];
+                }
+                if bake != self.bake {
+                    return vec![send(Some(from), Msg::Refused(format!("Different map data (yours {}, host {})", short_key(&bake), short_key(&self.bake))))];
                 }
                 match self.members.iter().position(|m| m.0 == from) {
                     Some(i) => self.members[i].1 = level,
@@ -722,7 +739,7 @@ mod tests {
         assert_eq!(room.events(&format!("g{MAX_PLAYERS}")), vec![Event::Ended("Lobby is full".into())]);
         assert_eq!(room.lobby("h").count(), MAX_PLAYERS);
         assert_eq!(room.lobby("h").player_number(&format!("g{}", MAX_PLAYERS - 1)), MAX_PLAYERS);
-        let out = room.lobby("h").receive("old", Msg::Hello { level: 1, version: PROTOCOL + 1 }, 0.0);
+        let out = room.lobby("h").receive("old", Msg::Hello { level: 1, version: PROTOCOL + 1, bake: String::new() }, 0.0);
         assert_eq!(out, vec![send(Some("old"), Msg::Refused("Update the game to join".into()))]);
     }
 
@@ -859,6 +876,25 @@ mod tests {
         assert_eq!(room.events("g1"), vec![Event::Ended("The host left".into())]);
         assert_eq!(room.events("g2"), vec![Event::Ended("The host left".into())]);
         assert_eq!(room.lobby("g1").left("h", 0.0), vec![Out::Event(Event::Ended("The host left".into()))]);
+    }
+
+    fn hello_from(bake: &str) -> Vec<Out> {
+        let mut host = Lobby::host("K7Q2", "h", 1);
+        host.set_bake("aaaa1111-v14-n1");
+        let mut guest = Lobby::guest("K7Q2", "g", "h", 1);
+        guest.set_bake(bake);
+        let Some(Out::Send { msg, .. }) = guest.joined("h").pop() else { panic!("a guest greets the host") };
+        host.receive("g", msg, 0.0)
+    }
+
+    #[test]
+    fn a_guest_on_a_different_bake_is_refused_and_told_both_keys() {
+        assert_eq!(hello_from("bbbb2222-v14-n1"), vec![send(Some("g"), Msg::Refused("Different map data (yours bbbb2222, host aaaa1111)".into()))]);
+    }
+
+    #[test]
+    fn a_guest_on_the_same_bake_joins() {
+        assert_eq!(hello_from("aaaa1111-v14-n1"), vec![send(None, Msg::Members(vec![("h".into(), 1), ("g".into(), 1)]))]);
     }
 
     #[test]

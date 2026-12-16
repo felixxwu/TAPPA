@@ -1501,7 +1501,7 @@ fn an_eight_member_lobby_leaderboard_fits_narrow_windows_without_overlap() {
     let guests: Vec<String> = (1..8).map(|n| format!("p{n}")).collect();
     let mut l = Lobby::host("K7Q2", "me", 1);
     for id in &guests {
-        l.receive(id, Msg::Hello { level: 1, version: PROTOCOL }, 0.0);
+        l.receive(id, Msg::Hello { level: 1, version: PROTOCOL, bake: String::new() }, 0.0);
     }
     l.propose("rival", 1);
     l.accept("car");
@@ -1565,7 +1565,7 @@ fn runtime_menu_pages_fit_narrow_windows() {
     g.systems.can_split = true;
     g.systems.lobby = Some(Lobby::host("K7Q2", "me", 1));
     if let Some(l) = g.systems.lobby.as_mut() {
-        l.receive("p", Msg::Hello { level: 1, version: PROTOCOL }, 0.0);
+        l.receive("p", Msg::Hello { level: 1, version: PROTOCOL, bake: String::new() }, 0.0);
         l.propose("rival", 1);
         l.accept("car");
         l.receive("p", Msg::Accept { car: "car".into() }, 0.0);
