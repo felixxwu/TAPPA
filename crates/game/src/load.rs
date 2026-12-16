@@ -44,7 +44,7 @@ pub struct SharedLevel {
 impl SharedLevel {
     pub fn build(files: &LevelFiles) -> Result<SharedLevel, String> {
         let raw = LevelBake::load(files.bake).map_err(|e| format!("bake: {e}"))?;
-        let stale_bake = raw.neutral_key != level::key::neutral_key(files.level)?;
+        let stale_bake = raw.neutral_key != level::key::level_key(files.level)?;
         let json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
         let bake = Arc::new(Bake::new(raw));
         let scenery = crate::world::scenery(&bake, &json, files.buildings)?;

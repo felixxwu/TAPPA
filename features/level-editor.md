@@ -140,7 +140,7 @@ and `FLAT_MARGIN` / `MAX_BEND_DEG` come from there too): a hash of the save minu
 (cover, fences, log piles, spectators, teleports, plots and other keys that aren't baked) plus
 `level_road_flat_margin`, then `-v<BAKE_VERSION>`. Bump `BAKE_VERSION` when the bake's maths
 changes. `--key <save>` prints the key; `--compare A B` diffs two bakes. The game computes the
-same key at load: `SharedLevel::build` compares it with the bake's `neutral_key` header and
+same key at load: `SharedLevel::build` compares `level::key::level_key` (the save's `neutralKey` stamp when shipped, else its own key) with the bake's `neutral_key` header and
 flags a mismatch, which puts a red warning on the home screen (see [rally-runs.md](rally-runs.md)).
 Parity with the real bake is tested by `crates/game/tests/stale_bake.rs`. Serde's `float_roundtrip`
 feature must match the bake's, or the key changes; `level` and `bake` both pin it.

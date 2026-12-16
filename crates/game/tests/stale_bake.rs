@@ -34,6 +34,20 @@ fn the_bake_for_the_shipped_save_shows_no_warning() {
 }
 
 #[test]
+fn a_shipped_save_stamped_with_its_key_shows_no_warning() {
+    let Some(text) = read("tools/levels/hafren_5km.json") else { return };
+    let mut shipped: Value = serde_json::from_slice(&text).unwrap();
+    let key = level::key::neutral_key(&text).unwrap();
+    let object = shipped.as_object_mut().unwrap();
+    object.remove("heightWebp");
+    object.remove("treesBin");
+    object.insert("neutralKey".into(), json!(key));
+    let level = serde_json::to_vec(&shipped).unwrap();
+    let Some(header) = home_header(&level) else { return };
+    assert!(!header.iter().any(|line| line == LEVEL_STALE_NOTICE));
+}
+
+#[test]
 fn a_save_that_no_longer_matches_its_bake_shows_the_warning_on_the_home_screen() {
     let Some(text) = read("tools/levels/hafren_5km.json") else { return };
     let mut save: Value = serde_json::from_slice(&text).unwrap();

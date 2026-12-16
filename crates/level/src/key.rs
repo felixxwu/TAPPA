@@ -9,7 +9,7 @@ pub const BAKE_VERSION: i64 = 14;
 pub static FLAT_MARGIN: LazyLock<f64> = LazyLock::new(|| Config::defaults().f64("level_road_flat_margin"));
 pub static MAX_BEND_DEG: LazyLock<f64> = LazyLock::new(|| Config::defaults().f64("level_road_max_bend_deg"));
 
-const KEY_IGNORES: [&str; 13] = ["coverWebp", "coverKinds", "logPiles", "fences", "spectators", "teleports", "shops", "rallies", "biomeRle", "farms", "farmSites", "plots", "farmCameras"];
+const KEY_IGNORES: [&str; 14] = ["coverWebp", "coverKinds", "logPiles", "fences", "spectators", "teleports", "shops", "rallies", "biomeRle", "farms", "farmSites", "plots", "farmCameras", "neutralKey"];
 
 pub fn keys(save: &[u8]) -> Result<(String, String), String> {
     let mut d: Value = serde_json::from_slice(save).map_err(|e| format!("save isn't JSON: {e}"))?;
@@ -26,4 +26,12 @@ pub fn keys(save: &[u8]) -> Result<(String, String), String> {
 
 pub fn neutral_key(save: &[u8]) -> Result<String, String> {
     keys(save).map(|(_, neutral)| neutral)
+}
+
+pub fn level_key(save: &[u8]) -> Result<String, String> {
+    let d: Value = serde_json::from_slice(save).map_err(|e| format!("save isn't JSON: {e}"))?;
+    match d.get("neutralKey").and_then(Value::as_str) {
+        Some(stamped) => Ok(stamped.to_string()),
+        None => neutral_key(save),
+    }
 }
