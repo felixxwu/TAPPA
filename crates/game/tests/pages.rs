@@ -1362,6 +1362,9 @@ fn no_menu_elements_overlap_on_any_page() {
     let mut tree = Tree::new();
     let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { id: "Damage".into(), damage: Some(game::pages::damage::DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: game::pages::damage::Grade::Ok, tyres: [game::pages::damage::Grade::Ok; 4], dampers: [game::pages::damage::Grade::Light; 4] }), entries: vec![Entry::new("damage:upgrade", "Upgrade car"), Entry::new("damage:repair", "Repair")], ..Default::default() });
     pages.push(("damage".into(), tree, page.root));
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, &grid_run_page(14));
+    pages.push(("parts grid".into(), tree, page.root));
     for (w, h) in [(1280.0, 720.0), (500.0, 625.0), (960.0, 540.0)] {
         for (name, tree, root) in &mut pages {
             if let Some(msg) = overlap_in(tree, *root, &font, w, h) {
@@ -1718,4 +1721,77 @@ fn a_performance_index_is_drawn_blue_on_cards_and_in_the_compare_table() {
     let stats = vec![game::world_systems::run::compare::Stat { name: "Performance".into(), before: "PI 250".into(), after: "PI 260".into(), better: Some(true) }];
     confirm::open(&mut tree, &ConfirmSpec { title: "t".into(), body: "b".into(), stats, actions: vec![Action::new("Ok", "ok")], default_index: 0, back_index: -1 }, true);
     assert!(blue(&tree), "compare before value");
+}
+
+
+fn grid_run_page(n: usize) -> game::pages::run::RunPage {
+    use game::pages::common::Entry;
+    use ui::theme::Role;
+    let entries = (0..n).map(|i| Entry::new(&format!("part:{i}"), &format!("Part {i}")).icon("tire").desc("Near-instant gear changes and a limited-slip diff.").value("$4,200", Role::Money)).collect();
+    let slots = vec![Entry::new("", "Part 0").icon("tire"), Entry::new("", "Part 1").icon("nitrous"), Entry::new("", "Empty")];
+    game::pages::run::RunPage { id: "Parts".into(), title: "Hatch parts".into(), grid: true, slots, entries, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() }
+}
+
+#[test]
+fn the_parts_grid_moves_by_row_and_column_with_the_pad_and_ends_on_back() {
+    let Some(font) = font() else { return };
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, &grid_run_page(14));
+    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    let nav = N::of(&tree, page.root).unwrap();
+    N::update(&mut tree, nav);
+    assert_eq!(tree.focus, page.node("part:0"));
+    let go = |tree: &mut Tree, a: Nav, key: &str| {
+        let o = N::handle(tree, nav, a);
+        assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node(key)), "{a:?} should land on {key}, got {o:?}");
+    };
+    go(&mut tree, Nav::Right, "part:1");
+    go(&mut tree, Nav::Down, "part:5");
+    go(&mut tree, Nav::Down, "part:9");
+    go(&mut tree, Nav::Down, "part:13");
+    go(&mut tree, Nav::Down, "back");
+    go(&mut tree, Nav::Up, "part:12");
+    go(&mut tree, Nav::Right, "part:13");
+    assert_eq!(N::handle(&mut tree, nav, Nav::Right), Outcome::Ignored, "a short last row stops at its end");
+    go(&mut tree, Nav::Left, "part:12");
+    assert_eq!(N::handle(&mut tree, nav, Nav::Left), Outcome::Ignored, "the row's left end stops");
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("part:12".into()));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
+}
+
+#[test]
+fn the_parts_grid_scrolls_to_keep_the_focused_card_in_view() {
+    use ui::layout::Kind;
+    let Some(font) = font() else { return };
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, &grid_run_page(40));
+    let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+    tree.layout(page.root, area, &font);
+    let nav = N::of(&tree, page.root).unwrap();
+    N::update(&mut tree, nav);
+    let scroll = tree.descendants(page.root).into_iter().find(|&i| matches!(tree.n(i).kind, Kind::Scroll { .. })).unwrap();
+    for _ in 0..9 {
+        N::handle(&mut tree, nav, Nav::Down);
+    }
+    for _ in 0..4 {
+        tree.layout(page.root, area, &font);
+    }
+    let card = tree.n(page.node("part:36").unwrap()).rect;
+    let view = tree.n(scroll).rect;
+    assert!(card.y >= view.y && card.y + card.h <= view.y + view.h + 1.0, "card {card:?} outside {view:?}");
+}
+
+#[test]
+fn the_parts_grid_has_four_cards_to_a_row_and_its_slot_tiles_are_not_buttons() {
+    use ui::layout::Kind;
+    let Some(font) = font() else { return };
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, &grid_run_page(14));
+    for _ in 0..4 {
+        tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    }
+    let ys: Vec<i32> = (0..8).map(|i| tree.n(page.node(&format!("part:{i}")).unwrap()).rect.y.round() as i32).collect();
+    assert!(ys[..4].iter().all(|y| *y == ys[0]) && ys[4..].iter().all(|y| *y == ys[4]) && ys[4] > ys[0], "{ys:?}");
+    let buttons = tree.descendants(page.root).into_iter().filter(|&i| matches!(tree.n(i).kind, Kind::Button { .. })).count();
+    assert_eq!(buttons, 14 + 1, "only the cards and Back take focus");
 }

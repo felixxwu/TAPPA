@@ -1,6 +1,6 @@
 //! The rally-run screens (main, car pick, garage, stage cleared, draft, result): cards or a list, whose content the game supplies.
 
-use super::common::{back_button, card_page, list_page, CardSpec, Entry, ListSpec, Page};
+use super::common::{back_button, card_page, grid_page, list_page, CardSpec, Entry, GridSpec, ListSpec, Page};
 use ui::layout::Kind;
 use ui::nav::{Nav, Opts};
 use ui::{theme, NodeId, Tree};
@@ -21,6 +21,8 @@ pub struct RunPage {
     pub damage: Option<super::damage::DamageReport>,
     pub replay: bool,
     pub list: bool,
+    pub grid: bool,
+    pub slots: Vec<Entry>,
     pub header_roles: Vec<theme::Role>,
     pub footer: Vec<Entry>,
     pub actions: Vec<Entry>,
@@ -31,6 +33,9 @@ pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
         return button_page(tree, p);
     }
     let selected = p.selected.min(p.entries.len().saturating_sub(1));
+    if p.grid {
+        return grid_page(tree, &GridSpec { title: p.title.clone(), slots: p.slots.clone(), cards: p.entries.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), backdrop: true });
+    }
     if p.list {
         let header = p.header.iter().enumerate().map(|(i, h)| (h.clone(), p.header_roles.get(i).copied().unwrap_or(theme::Role::Ink))).collect();
         return list_page(tree, &ListSpec { title: p.title.clone(), header, rows: p.entries.clone(), keypad: p.keypad.clone(), selected, footer: p.footer.clone(), back_key: p.back_key.clone(), backdrop: true });

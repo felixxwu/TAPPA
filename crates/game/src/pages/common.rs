@@ -544,6 +544,130 @@ pub fn list_page(tree: &mut Tree, spec: &ListSpec) -> Page {
     page
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct GridSpec {
+    pub title: String,
+    pub slots: Vec<Entry>,
+    pub cards: Vec<Entry>,
+    pub selected: usize,
+    pub footer: Vec<Entry>,
+    pub back_key: Option<String>,
+    pub backdrop: bool,
+}
+
+pub const GRID_COLUMNS: usize = 4;
+const GRID_CARD_W_MAX: f32 = 240.0;
+const GRID_GAP: f32 = 8.0;
+const GRID_CARD_H: f32 = 156.0;
+const GRID_ICON: f32 = 56.0;
+const GRID_SLOT_ICON: f32 = 36.0;
+const GRID_CARD_PAD: i32 = 6;
+
+fn centred_label(tree: &mut Tree, parent: NodeId, text: &str, role: Role, wrap: bool) -> NodeId {
+    let l = tree.label(parent, text, role);
+    if let Kind::Label { center, wrap: w, .. } = &mut tree.m(l).kind {
+        (*center, *w) = (true, wrap);
+    }
+    l
+}
+
+pub fn grid_page(tree: &mut Tree, spec: &GridSpec) -> Page {
+    let root = tree.add(None, Kind::Control);
+    tree.full_rect(root);
+    if spec.backdrop {
+        let d = tree.add(Some(root), Kind::ColorRect);
+        tree.full_rect(d);
+        tree.m(d).color = theme::PANEL_DIM;
+    }
+    let col = tree.add(Some(root), Kind::VBox { sep: theme::GAP as f32 });
+    tree.m(col).anchors = [0.0, 0.0, 1.0, 1.0];
+    tree.m(col).offsets = [LIST_MARGIN, LIST_MARGIN, -LIST_MARGIN, -theme::PAGE_BOTTOM_MARGIN];
+    tree.m(col).max_w = GRID_CARD_W_MAX * GRID_COLUMNS as f32 + GRID_GAP * (GRID_COLUMNS as f32 - 1.0) + 2.0 * theme::shadow_offset() as f32;
+    if !spec.title.is_empty() {
+        let t = tree.title(col, &spec.title);
+        if let Kind::Label { center, wrap, .. } = &mut tree.m(t).kind {
+            (*center, *wrap) = (true, true);
+        }
+    }
+    if !spec.slots.is_empty() {
+        let bar = tree.add(Some(col), Kind::HBox { sep: theme::GAP as f32 });
+        tree.m(bar).h_align = Align::Center;
+        for e in &spec.slots {
+            let tile = tree.add(Some(bar), Kind::Panel);
+            tree.m(tile).style = Some(theme::mark_panel_focused(false, GRID_CARD_PAD));
+            let line = tree.add(Some(tile), Kind::HBox { sep: theme::GAP_TIGHT as f32 });
+            if !e.icon.is_empty() {
+                let icon = tree.add(Some(line), Kind::Icon { name: e.icon.clone() });
+                tree.m(icon).min = [GRID_SLOT_ICON, GRID_SLOT_ICON];
+            }
+            let name = tree.label(line, &e.title, if e.icon.is_empty() { Role::Muted } else { Role::Ink });
+            tree.m(name).v_align = Align::Center;
+        }
+    }
+    let scroll = tree.add(Some(col), Kind::Scroll { follow_focus: true, scroll_y: 0.0 });
+    tree.m(scroll).v_expand = true;
+    let s = theme::shadow_offset();
+    let inset = tree.add(Some(scroll), Kind::Margin([s, s, s, s]));
+    let grid = tree.add(Some(inset), Kind::VBox { sep: GRID_GAP });
+    let mut page = Page::new(root);
+    let mut order: Vec<Vec<NodeId>> = vec![];
+    let mut first: Option<NodeId> = None;
+    for (r, chunk) in spec.cards.chunks(GRID_COLUMNS).enumerate() {
+        let line = tree.add(Some(grid), Kind::HBox { sep: GRID_GAP });
+        let mut row = vec![];
+        for (c, e) in chunk.iter().enumerate() {
+            let panel = tree.add(Some(line), Kind::Panel);
+            tree.m(panel).h_expand = true;
+            tree.m(panel).min = [theme::px(40.0) as f32, GRID_CARD_H];
+            let padded = |focused| BoxStyle { margin: [ROW_SIDE_PAD * 0.5, GRID_CARD_PAD as f32, ROW_SIDE_PAD * 0.5, GRID_CARD_PAD as f32], ..theme::mark_panel_focused(focused, GRID_CARD_PAD) };
+            tree.m(panel).style = Some(padded(false));
+            tree.m(panel).focus_style = Some(padded(true));
+            let body = tree.add(Some(panel), Kind::VBox { sep: 2.0 });
+            let icon = tree.add(Some(body), Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } });
+            tree.m(icon).min = [GRID_ICON, GRID_ICON];
+            tree.m(icon).h_align = Align::Center;
+            let ink = if e.greyed { Role::Muted } else { Role::Ink };
+            centred_label(tree, body, &e.title, ink, true);
+            if !e.desc.is_empty() {
+                centred_label(tree, body, &e.desc, if e.greyed { Role::Muted } else { Role::Dim }, true);
+            }
+            let fill = tree.add(Some(body), Kind::Control);
+            tree.m(fill).v_expand = true;
+            if !e.extra.is_empty() {
+                centred_label(tree, body, &e.extra, if e.greyed { Role::Muted } else { e.role.unwrap_or(Role::Gold) }, false);
+            }
+            let b = tree.add(Some(panel), Kind::Button { text: String::new(), disabled: e.greyed, mult: theme::BODY });
+            tree.m(b).style = Some(BoxStyle::EMPTY);
+            tree.m(b).focus_style = Some(BoxStyle::EMPTY);
+            page.key(b, &e.key);
+            page.rows.push(b);
+            row.push(b);
+            if !e.greyed && first.is_none() && r * GRID_COLUMNS + c >= spec.selected {
+                first = Some(b);
+            }
+        }
+        order.push(row);
+    }
+    let bar = tree.add(Some(col), Kind::HBox { sep: theme::GAP as f32 });
+    tree.m(bar).h_align = Align::Center;
+    let footer: Vec<NodeId> = spec
+        .footer
+        .iter()
+        .map(|e| {
+            let b = back_button(tree, bar, &e.title);
+            page.key(b, &e.key);
+            b
+        })
+        .collect();
+    if !footer.is_empty() {
+        order.push(footer.clone());
+    }
+    let first = first.or_else(|| order.iter().flatten().copied().find(|b| !matches!(tree.n(*b).kind, Kind::Button { disabled: true, .. })));
+    page.back_key = spec.back_key.clone();
+    Nav::attach(tree, root, Opts { first, has_back: spec.back_key.is_some(), no_grab: false, order });
+    page
+}
+
 pub fn sample_list() -> ListSpec {
     let rows = (0..14).map(|i| Entry::new(&format!("row:{i}"), &format!("Part {}", i + 1)).value("£1,800", Role::Money).desc("Weight, engine drag").section(if i < 3 { "Fitted" } else { "For sale" }));
     ListSpec { title: "Car parts".into(), header: vec![("Slots 2 of 3".into(), Role::Ink), ("£4,200".into(), Role::Money)], rows: rows.collect(), footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), backdrop: true, ..Default::default() }

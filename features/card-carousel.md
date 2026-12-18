@@ -16,7 +16,7 @@ A horizontal row of big cards, one choice each, with the selected card in the mi
 at full opacity and the others faded. It is how the run screens offer choices: the main screen, the
 opponent and car picks, the garage, the upgrade draft, free roam's Change car, and the Wrecked page
 (`pages/wreck.rs`). Run screens that set `RunPage::list` (parts, free-roam upgrades, stats, pause and
-the like) use `list_page` instead; see [rally-runs.md](rally-runs.md).
+the like) use `list_page` instead, and the garage Parts page uses `grid_page`; see [rally-runs.md](rally-runs.md).
 
 ## A card
 

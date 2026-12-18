@@ -1044,10 +1044,14 @@ impl Game {
     fn parts_page(&self, page: &mut RunPage) {
         let car = &self.systems.parts_car;
         let (bought, fitted) = (self.bought_parts(car), self.fitted_parts(car));
-        page.list = true;
+        page.grid = true;
         page.title = format!("{} parts", self.car_name(car));
-        page.header = vec![format!("Slots {} of {}", fitted.len(), self.part_slots()), money(self.profile.money)];
-        page.header_roles = vec![Role::Ink, Role::Money];
+        page.slots = (0..self.part_slots())
+            .map(|i| match fitted.get(i) {
+                Some(p) => Entry::new("", &fitting::shop_label(&self.catalogue, p).0).icon(&fitting::part_icon(&self.catalogue, p)),
+                None => Entry::new("", "Empty"),
+            })
+            .collect();
         let parts = fitting::shop_items(&self.catalogue, car);
         page.entries = parts
             .iter()
@@ -1055,7 +1059,7 @@ impl Game {
                 let (label, blurb) = fitting::shop_label(&self.catalogue, p);
                 let drawback = fitting::drawback(&self.catalogue, p);
                 let desc = if fitting::is_system(&self.catalogue, p) || drawback.is_empty() { blurb } else { format!("Drawback: {drawback}") };
-                let e = Entry::new(&format!("part:{p}"), &label).desc(&desc);
+                let e = Entry::new(&format!("part:{p}"), &label).icon(&fitting::part_icon(&self.catalogue, p)).desc(&desc);
                 if fitted.contains(p) {
                     e.value("Fitted", Role::Green)
                 } else if bought.contains(p) {
