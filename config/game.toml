@@ -712,8 +712,8 @@ run_sim_power_frac = 0.9
 run_sim_grip = 1.0
 # A car's score is perf_offset + perf_scale * 1000 * perf_ref_time_s / its benchmark time, held to 100-999.
 perf_ref_time_s = 175.0
-perf_scale = 0.7472
-perf_offset = -357.7
+perf_scale = 2.2831
+perf_offset = -1292.7
 run_ghost_spring_hz = 2.0
 run_ghost_damping = 0.35
 run_ghost_roll_deg_per_g = 5.0
@@ -782,7 +782,7 @@ run_part_slots = 3
 run_price_floor = 3000.0
 run_pay_price_exponent = 0.7
 # A rally's entry band is its opponent's stock performance score minus `below` to plus `above`; any owned car scoring inside it can enter.
-run_entry_below = 60.0
+run_entry_below = 135.0
 run_entry_above = 40.0
 # Stage weather is drawn per run from this pool, easiest first: stage 1 gets the first, later stages lean harder, and the last `run_weather_hard_last` never get the first.
 run_stage_weather = "dry,fog,night,storm,snow"

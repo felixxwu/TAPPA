@@ -317,6 +317,23 @@ fn whatever_rallies_you_win_in_whatever_order_you_are_never_stuck() {
 
 #[test]
 #[ignore]
+fn measure_stock_perf_range() {
+    let Some(mut g) = load_car(0, false) else { return };
+    for (k, v) in [("perf_ref_time_s", 175.0), ("perf_scale", 1.0), ("perf_offset", 0.0)] {
+        let _ = g.config.set(k, config::Value::Float(v));
+    }
+    g.run_menu_boot();
+    let scores: Vec<(f64, String)> = g.catalogue_ids().into_iter().map(|id| (g.perf_of(&game::fitting::record(&id, &[])).unwrap() as f64, id)).collect();
+    let lo = scores.iter().cloned().fold((f64::INFINITY, String::new()), |a, b| if b.0 < a.0 { b } else { a });
+    let hi = scores.iter().cloned().fold((0.0, String::new()), |a, b| if b.0 > a.0 { b } else { a });
+    let target_hi = std::env::var("STOCK_TOP").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(600.0);
+    let scale = (target_hi - 100.0) / (hi.0 - lo.0);
+    let offset = 100.0 - scale * lo.0;
+    eprintln!("MEASURE stock slowest {lo:?} fastest {hi:?}; for fastest stock {target_hi}: perf_scale = {scale:.4}, perf_offset = {offset:.1}");
+}
+
+#[test]
+#[ignore]
 fn measure_perf_extremes() {
     let Some(mut g) = load_car(0, false) else { return };
     for (k, v) in [("perf_ref_time_s", 40.0), ("perf_scale", 1.0), ("perf_offset", 0.0)] {
