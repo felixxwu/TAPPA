@@ -506,6 +506,7 @@ impl Game {
         let start = [a[0] - dir[0] * back, a[1] - dir[1] * back];
         let mine = self.behind_ghost(start, dir, &run.car);
         self.place_car_facing([mine[0] as f64, mine[1] as f64], dir);
+        self.end_wreck();
         self.systems.stunt_base = self.systems.stunts.earned;
         self.car.damage.reset_wheel_toe();
         self.car.damage.damper_wear = [0.0; 4];

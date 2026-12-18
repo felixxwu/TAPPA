@@ -426,3 +426,37 @@ fn a_lobby_stage_shows_the_leaderboard_before_the_draft_for_everyone() {
         assert_eq!(x.systems.run_screen, Screen::Draft);
     }
 }
+
+#[test]
+fn a_player_wrecked_in_one_stage_drives_the_next_one() {
+    let (Some(mut h), Some(mut g)) = (level_game(), level_game()) else { return };
+    link(&mut h, &mut g, (1, 1));
+    pick_rally(&mut h, &mut g);
+    press(&mut h, "go");
+    press(&mut g, "go");
+    pump(&mut h, &mut g);
+    for x in [&mut h, &mut g] {
+        x.systems.run.as_mut().unwrap().countdown_s = 0.0;
+        x.tick(&TickInput::default());
+    }
+    wreck(&mut g);
+    finish(&mut h);
+    pump(&mut h, &mut g);
+    for x in [&mut h, &mut g] {
+        to_draft(x);
+        press(x, "back");
+        press(x, "damage:repair");
+    }
+    for x in [&mut h, &mut g] {
+        assert_eq!(x.systems.run_screen, Screen::Roadmap);
+    }
+    press(&mut h, "go");
+    press(&mut g, "go");
+    pump(&mut h, &mut g);
+    for x in [&mut h, &mut g] {
+        x.systems.run.as_mut().unwrap().countdown_s = 0.0;
+        x.tick(&TickInput::default());
+    }
+    assert_eq!(g.systems.run.as_ref().unwrap().phase, Phase::Driving, "the wrecked player is not wrecked again as the stage starts");
+    assert!(!g.systems.wrecked);
+}
