@@ -13,7 +13,13 @@ export function manualInstallHint(ua, standalone, maxTouchPoints) {
   return ipad ? 'ios' : null;
 }
 
-export function watchInstall({ win, storage, now, standalone, workerReady, onChange }) {
+async function keepStorage(persistence) {
+  try {
+    if (persistence && !(await persistence.persisted())) await persistence.persist();
+  } catch (e) {}
+}
+
+export function watchInstall({ win, storage, now, standalone, workerReady, persistence, onChange }) {
   let deferred = null;
   let ready = false;
   let installed = false;
@@ -24,8 +30,8 @@ export function watchInstall({ win, storage, now, standalone, workerReady, onCha
     deferred = e;
     onChange(offer());
   });
-  win.addEventListener('appinstalled', () => { installed = true; onChange(false); });
-  Promise.resolve(workerReady).then(() => { ready = true; onChange(offer()); }, () => {});
+  win.addEventListener('appinstalled', () => { installed = true; onChange(false); keepStorage(persistence); });
+  Promise.resolve(workerReady).then(() => { ready = true; onChange(offer()); keepStorage(persistence); }, () => {});
   return {
     offer,
     async install() {

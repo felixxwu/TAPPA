@@ -92,7 +92,7 @@ installEl.querySelector('.yes').onclick = () => installWatch && installWatch.ins
 installEl.querySelector('.no').onclick = () => { if (installWatch) installWatch.dismiss(); installEl.classList.remove('show'); };
 if (ROOT !== './' && 'serviceWorker' in navigator) {
   const registered = navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready);
-  installWatch = watchInstall({ win: window, storage: localStorage, now: Date.now, standalone: standaloneNow(), workerReady: registered, onChange: showInstall });
+  installWatch = watchInstall({ win: window, storage: localStorage, now: Date.now, standalone: standaloneNow(), workerReady: registered, persistence: navigator.storage, onChange: showInstall });
 }
 
 const RealWorker = Worker;

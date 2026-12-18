@@ -28,6 +28,6 @@ The chip is page DOM, not a game menu: it is mouse/touch only, and keyboard focu
 
 ## Limits
 
-- Cache Storage is evictable; the worker doesn't call `navigator.storage.persist()` yet.
+- Cache Storage is evictable under disk pressure. `watchInstall` asks `navigator.storage.persist()` (skipped when `persisted()` is already true, failures ignored) when the worker is ready and on `appinstalled`. Chrome decides silently (installed apps are normally granted), Firefox shows a permission prompt, Safari's answer is unpredictable, so a `false` is not handled.
 - Cloud save, multiplayer and sign-in still need the network; local saves work offline.
 - Cache API ignores `Range` requests; the game decodes audio from whole-file fetches, so this hasn't mattered.

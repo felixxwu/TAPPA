@@ -54,6 +54,33 @@ const watch = (win, now) => watchInstall({ win, storage, now: () => now, standal
   assert.equal(w3.offer(), false);
 }
 
+{
+  const asks = [];
+  const persistent = (already) => ({ persisted: async () => already, persist: async () => { asks.push(1); return true; } });
+  const win = new EventTarget();
+  watchInstall({ win, storage, now: () => 10 * DAY, standalone: false, workerReady: Promise.resolve(), persistence: persistent(false), onChange() {} });
+  await tick();
+  assert.equal(asks.length, 1);
+  win.dispatchEvent(new Event('appinstalled'));
+  await tick();
+  assert.equal(asks.length, 2);
+
+  asks.length = 0;
+  watchInstall({ win: new EventTarget(), storage, now: () => 0, standalone: false, workerReady: Promise.resolve(), persistence: persistent(true), onChange() {} });
+  await tick();
+  assert.equal(asks.length, 0);
+
+  const refusing = { persisted: async () => false, persist: async () => { throw new Error('no'); } };
+  const w = watchInstall({ win: new EventTarget(), storage, now: () => 0, standalone: false, workerReady: Promise.resolve(), persistence: refusing, onChange() {} });
+  await tick();
+  assert.equal(w.offer(), false);
+
+  const neverReady = [];
+  watchInstall({ win: new EventTarget(), storage, now: () => 0, standalone: false, workerReady: Promise.reject(new Error('x')), persistence: { persisted: async () => false, persist: async () => neverReady.push(1) }, onChange() {} });
+  await tick();
+  assert.equal(neverReady.length, 0);
+}
+
 function loadWorker(files, existing = {}) {
   const listeners = {};
   const stores = new Map(Object.entries(existing).map(([k, v]) => [k, new Map(Object.entries(v))]));
