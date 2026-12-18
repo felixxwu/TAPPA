@@ -476,6 +476,10 @@ impl Shell {
         self.loading = Some((l, p));
     }
 
+    pub fn quads(&self) -> &[ui::draw::Quad] {
+        &self.list.quads
+    }
+
     pub fn is_loading(&self) -> bool {
         self.loading.is_some()
     }
@@ -1056,7 +1060,9 @@ impl Shell {
             l.tick(dt, &mut pick);
             loading::sync(&mut self.tree, p, l);
             let root = p.page.root;
-            self.paint_tree(root, area);
+            self.tree.layout(root, area, &self.font);
+            self.tree.bleed_backdrops(root, Rect::new(0.0, 0.0, screen[0], screen[1]));
+            paint(&self.tree, root, &self.font, &mut self.list);
         } else {
             self.menus.glide_tick(dt);
             if let (Some(g), None, false) = (game, &self.photo, self.menus.replay_up()) {

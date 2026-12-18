@@ -50,3 +50,21 @@ fn the_main_menu_opens_behind_the_loading_screen() {
     assert!(game.systems.run_booted, "the game boots its main menu while the loading screen is up");
     assert!(shell.menu_open(), "the menu is already open when the loading screen lifts");
 }
+
+#[test]
+fn the_loading_screen_covers_the_whole_window_even_with_safe_area_insets() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let assets = format!("{root}/build/neutral");
+    let Ok(gpu) = pollster::block_on(render::Gpu::new(false)) else { return };
+    let (w, h) = (640.0_f32, 360.0_f32);
+    for inset in [[0, 0, 0, 0], [30, 0, 0, 0], [0, 30, 0, 0], [0, 0, 30, 0], [0, 0, 0, 30], [24, 24, 24, 24]] {
+        let Ok(font) = pollster::block_on(shell::load_font(&assets)) else { return };
+        let mut shell = Shell::with_font(&gpu, font);
+        shell.set_window((640, 360));
+        shell.set_safe_areas(platform::window::SafeAreas { hud: inset, menu: inset });
+        shell.begin_loading();
+        shell.prepare(&gpu, None, (640, 360), 1.0 / 60.0, 0.0);
+        let covers = shell.quads().iter().any(|q| q.rect[0] <= 0.0 && q.rect[1] <= 0.0 && q.rect[0] + q.rect[2] >= w && q.rect[1] + q.rect[3] >= h);
+        assert!(covers, "with safe-area insets {inset:?} no quad of the loading screen reaches every window edge");
+    }
+}
