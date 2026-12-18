@@ -63,11 +63,12 @@ mv "$OUT/icon_192.png" "$OUT/icon.png"
 V="/b/$BUILD_ID/rust"
 sed -e "s|from './viewer.js'|from '$V/viewer.js'|" \
     -e "s|from './loader.js'|from '$V/loader.js'|" \
+    -e "s|from './pwa.js'|from '$V/pwa.js'|" \
     -e "s|const ROOT = './'|const ROOT = '$V/'|" \
     -e "s|query.get('assets') \|\| 'neutral'|query.get('assets') \|\| '$V/neutral'|" \
     -e "s|query.get('levels') \|\| 'levels'|query.get('levels') \|\| '$V/levels'|" \
     build/viewer/index.html > "$OUT/index.html"
-for want in "from '$V/viewer.js'" "from '$V/loader.js'" "const ROOT = '$V/'" "|| '$V/neutral'" "|| '$V/levels'"; do
+for want in "from '$V/viewer.js'" "from '$V/loader.js'" "from '$V/pwa.js'" "const ROOT = '$V/'" "|| '$V/neutral'" "|| '$V/levels'"; do
   grep -qF -- "$want" "$OUT/index.html" || { echo "error: viewer index.html rewrite missed $want" >&2; exit 1; }
 done
 
