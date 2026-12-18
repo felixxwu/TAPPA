@@ -97,48 +97,34 @@ impl Game {
         if let Some(b) = self.systems.perf_route.get() {
             return b;
         }
-        match self.build_perf_route() {
+        let line = match self.systems.perf_job.lock().unwrap().take() {
+            Some(job) => job.join().ok().flatten(),
+            None => self.streamer.as_ref().and_then(|s| perf_line(&s.terrain, &self.config)),
+        };
+        match line.and_then(|l| self.finish_perf_route(l)) {
             Some(b) => self.systems.perf_route.get_or_init(|| b),
             None => super::perf::fallback(),
         }
     }
 
-    fn build_perf_route(&self) -> Option<super::perf::Benchmark> {
-        use super::stage::{self, Graph};
-        let terrain = self.streamer.as_ref()?.terrain.clone();
-        let roads = &terrain.bake.roads;
-        let pos: Vec<[f32; 2]> = roads.sx.iter().zip(&roads.sz).map(|(x, z)| [*x, *z]).collect();
-        if pos.len() < 2 {
-            return None;
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn perf_warm(&self) {
+        let mut job = self.systems.perf_job.lock().unwrap();
+        if job.is_some() || self.systems.perf_route.get().is_some() {
+            return;
         }
-        let adj = crate::world_systems::roads::graph(roads);
-        let height: Vec<f32> = pos.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
-        let g = Graph { pos: &pos, adj: &adj, height: &height };
-        let params = super::Params::from_config(&self.config);
-        let mut rng = super::rng::Rng::new(super::perf::SEED);
-        let spent = std::collections::HashSet::new();
-        let mut best: Option<(usize, stage::Stage)> = None;
-        let mut found = 0;
-        for _ in 0..super::perf::CANDIDATES * 40 {
-            if let Some(st) = stage::build(&g, rng.below(pos.len()), None, super::perf::STAGE_M, params.clear_m, params.tail_m, &spent, &mut rng).and_then(|st| stage::start_on_straight(&g, st)) {
-                let v = super::perf::variety(&st.line);
-                if best.as_ref().is_none_or(|b| v > b.0) {
-                    best = Some((v, st));
-                }
-                found += 1;
-                if found >= super::perf::CANDIDATES {
-                    break;
-                }
-            }
+        if let Some(s) = &self.streamer {
+            let (terrain, config) = (s.terrain.clone(), self.config.clone());
+            *job = Some(std::thread::spawn(move || perf_line(&terrain, &config)));
         }
-        let stage = best?.1;
-        let c = &self.config;
-        let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 };
-        let widths: Vec<f32> = stage.ids.iter().map(|&i| roads.sw.get(i).copied().unwrap_or(0.0)).collect();
-        let raced = super::target::racing_line(&stage.line, &widths, line);
-        let heights = raced.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
-        let local = raced.iter().map(|&p| super::game::road_grip(self, p)).collect();
-        Some(super::perf::Benchmark { line: raced, height: heights, local })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn perf_warm(&self) {}
+
+    fn finish_perf_route(&self, raced: PerfLine) -> Option<super::perf::Benchmark> {
+        let local = raced.line.iter().map(|&p| super::game::road_grip(self, p)).collect();
+        Some(super::perf::Benchmark { line: raced.line, height: raced.height, local })
     }
 
     pub fn perf_of_car(&self, car: &str) -> Option<i64> {
@@ -155,4 +141,44 @@ impl Game {
     pub fn perf_text(&self, car: &str) -> String {
         self.perf_of_car(car).map_or(String::new(), |p| format!("PI {p}"))
     }
+}
+
+pub(crate) struct PerfLine {
+    line: Vec<[f32; 2]>,
+    height: Vec<f32>,
+}
+
+fn perf_line(terrain: &terrain::Terrain, c: &config::Config) -> Option<PerfLine> {
+    use super::stage::{self, Graph};
+    let roads = &terrain.bake.roads;
+    let pos: Vec<[f32; 2]> = roads.sx.iter().zip(&roads.sz).map(|(x, z)| [*x, *z]).collect();
+    if pos.len() < 2 {
+        return None;
+    }
+    let adj = crate::world_systems::roads::graph(roads);
+    let height: Vec<f32> = pos.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
+    let g = Graph { pos: &pos, adj: &adj, height: &height };
+    let params = super::Params::from_config(c);
+    let mut rng = super::rng::Rng::new(super::perf::SEED);
+    let spent = std::collections::HashSet::new();
+    let mut best: Option<(usize, stage::Stage)> = None;
+    let mut found = 0;
+    for _ in 0..super::perf::CANDIDATES * 40 {
+        if let Some(st) = stage::build(&g, rng.below(pos.len()), None, super::perf::STAGE_M, params.clear_m, params.tail_m, &spent, &mut rng).and_then(|st| stage::start_on_straight(&g, st)) {
+            let v = super::perf::variety(&st.line);
+            if best.as_ref().is_none_or(|b| v > b.0) {
+                best = Some((v, st));
+            }
+            found += 1;
+            if found >= super::perf::CANDIDATES {
+                break;
+            }
+        }
+    }
+    let stage = best?.1;
+    let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 };
+    let widths: Vec<f32> = stage.ids.iter().map(|&i| roads.sw.get(i).copied().unwrap_or(0.0)).collect();
+    let line = super::target::racing_line(&stage.line, &widths, line);
+    let height = line.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
+    Some(PerfLine { line, height })
 }

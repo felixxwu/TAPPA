@@ -68,6 +68,10 @@ const GRAVEL_TILE_M = 6.4;
 const TARMAC_TILE_M = 3.2;
 const ROCK_START_DEG = 30.0;
 const ROCK_FULL_DEG = 45.0;
+const ICE_EDGE_WIDTH = 0.05;
+const ICE_DEEP = vec3<f32>(0.5, 0.7, 0.88);
+const ICE_PALE = vec3<f32>(0.7, 0.85, 0.97);
+const ICE_TINT = 0.7;
 const FRAME_RANGE = 16.0;
 const ALONG_PERIOD = 64.0;
 
@@ -110,6 +114,51 @@ fn vs(@builtin(vertex_index) vi: u32, iin: InstanceIn) -> Out {
 
 var<private> gdx: vec2<f32>;
 var<private> gdy: vec2<f32>;
+
+fn ice_hash(ix: i32, iz: i32) -> f32 {
+    var h = (bitcast<u32>(ix) * 0x9E3779B1u) ^ (bitcast<u32>(iz) * 0x85EBCA77u);
+    h = h ^ (h >> 15u);
+    h = h * 0x2C1B3C6Du;
+    h = h ^ (h >> 12u);
+    h = h * 0x297A2D39u;
+    h = h ^ (h >> 15u);
+    return f32(h >> 8u) / 16777216.0;
+}
+
+fn ice_fade(t: f32) -> f32 {
+    return t * t * (3.0 - 2.0 * t);
+}
+
+fn ice_at(xz: vec2<f32>) -> f32 {
+    let cutoff = P[5].w;
+    if (cutoff >= 1.0) {
+        return 0.0;
+    }
+    let p = xz * P[8].w;
+    let c = floor(p);
+    let ix = i32(c.x);
+    let iz = i32(c.y);
+    let t = vec2<f32>(ice_fade(p.x - c.x), ice_fade(p.y - c.y));
+    let top = mix(ice_hash(ix, iz), ice_hash(ix + 1, iz), t.x);
+    let bottom = mix(ice_hash(ix, iz + 1), ice_hash(ix + 1, iz + 1), t.x);
+    return ice_fade(clamp((mix(top, bottom, t.y) - cutoff) / ICE_EDGE_WIDTH, 0.0, 1.0));
+}
+
+fn ice_vnoise(p: vec2<f32>) -> f32 {
+    let c = floor(p);
+    let ix = i32(c.x);
+    let iz = i32(c.y);
+    let t = vec2<f32>(ice_fade(p.x - c.x), ice_fade(p.y - c.y));
+    let top = mix(ice_hash(ix, iz), ice_hash(ix + 1, iz), t.x);
+    let bottom = mix(ice_hash(ix, iz + 1), ice_hash(ix + 1, iz + 1), t.x);
+    return mix(top, bottom, t.y);
+}
+
+fn ice_colour(xz: vec2<f32>) -> vec3<f32> {
+    let tone = ice_vnoise(xz * 0.35) * 0.6 + ice_vnoise(xz * 1.7 + vec2<f32>(31.0, 17.0)) * 0.4;
+    let crack = smoothstep(0.9, 1.0, 1.0 - abs(2.0 * ice_vnoise(xz * 0.8 + vec2<f32>(7.0, 53.0)) - 1.0));
+    return mix(mix(ICE_DEEP, ICE_PALE, tone), vec3<f32>(1.0), crack * 0.3);
+}
 
 fn gh(p0: vec2<f32>) -> f32 {
     var p = fract(p0 * vec2<f32>(123.34, 456.21));
@@ -312,7 +361,10 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
         if (tarmac_w > 0.0) {
             road = mix(road, tarmac(world.xz, lat, half_w, along, junc, in.snow), tarmac_w);
         }
-        surface = mix(surface, mix(road, vec3<f32>(1.0), P[0].w * in.snow), road_t);
+        var road_top = mix(road, vec3<f32>(1.0), P[0].w * in.snow);
+        let under = dot(road_top, vec3<f32>(0.299, 0.587, 0.114));
+        road_top = mix(road_top, ice_colour(world.xz) * (0.5 + under), ice_at(world.xz) * ICE_TINT * in.snow);
+        surface = mix(surface, road_top, road_t);
     }
     surface = surface * tree_ao(world.xz, u, frame_n, cell_m) * ao_at(u, hi);
     let beam = lamps(world);

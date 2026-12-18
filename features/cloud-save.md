@@ -127,12 +127,12 @@ Device clocks disagree, so ordering uses two profile fields (declared in `save::
 | `schema_version < SCHEMA_VERSION` | any | Overwrite with local at `revision + 1` (an older profile would be reset anyway) |
 | blob unreadable | any | Report; never overwrite it (same hold) |
 
-"Blank" is `!has_progress`: more than one owned car, any run XP or any bought part counts as
+"Blank" is `!has_progress`: more than one owned car, any bought part counts as
 progress. A blank profile is never offered as an equal choice against a real one; the second row
 covers a wipe made while signed out, which keeps the old `cloud_revision`.
 
 The conflict popup (`pages/conflict.rs`, opened by `Menus::show_conflict` as soon as
-`Event::ConflictDetected` arrives) shows `describe_profile` summaries ("2 cars, 1,200 XP") and offers:
+`Event::ConflictDetected` arrives) shows `describe_profile` summaries ("2 cars") and offers:
 
 - **Decide later** (default and Back): `Sync::resolve_later`; sync stays paused and the Account page
   shows "Resolve sync conflict".

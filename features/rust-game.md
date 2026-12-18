@@ -332,7 +332,7 @@ through `ui::DrawList`. The whole map shows from the start.
   `run_rev`). See [cloud-save.md](cloud-save.md). Test: `pages.rs`
   `wipe_progress_asks_first_and_only_the_second_button_wipes`, `persist.rs`.
 - Dev page (Settings > Dev, offered by `Shell::offer_dev`): Add £`DEV_MONEY_GRANT`
-  (`Game::dev_add_money`), Level up (`Game::dev_level_up`), Weather
+  (`Game::dev_add_money`), Weather
   (`Game::dev_force_weather` sets `systems.forced_weather` until the next stage sets its
   own) and Dev mode (the `dev_mode` setting; on adds every catalogue car to the collection).
   With Dev mode on, F during a stage puts the car on the finish (`Game::dev_finish_stage`).

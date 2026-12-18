@@ -201,8 +201,6 @@ fn dev_page_buttons_are_reachable_in_order_and_back_leaves() {
     let Some((mut tree, page, nav)) = settings_page(SettingsPage::Dev) else { return };
     assert_eq!(tree.focus, page.node("dev_money"));
     N::handle(&mut tree, nav, Nav::Down);
-    assert_eq!(tree.focus, page.node("dev_level"));
-    N::handle(&mut tree, nav, Nav::Down);
     assert_eq!(tree.focus, page.node("dev_weather"));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("dev_weather".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
@@ -260,7 +258,7 @@ fn the_display_toggles_are_reachable_by_nav() {
 fn the_stage_pay_counts_in_and_the_coins_burst_then_go() {
     use game::pages::results::{paint, Results};
     let Some(font) = font() else { return };
-    let r = Results { title: "Stage 1 cleared".into(), time: "t".into(), lines: vec![("a", 100), ("b", 50)], purse: 400, xp: None };
+    let r = Results { title: "Stage 1 cleared".into(), time: "t".into(), lines: vec![("a", 100), ("b", 50)], purse: 400 };
     assert_eq!(r.total(), 150);
     let quads = |t| {
         let mut out = ui::DrawList::default();
@@ -270,26 +268,6 @@ fn the_stage_pay_counts_in_and_the_coins_burst_then_go() {
     let (early, settled, burst) = (quads(0.1), quads(10.0), quads(2.5));
     assert!(early < settled, "lines arrive over time");
     assert!(burst > settled, "coins fly once the total lands, then go");
-}
-
-#[test]
-fn the_xp_bar_fills_after_the_money_and_a_level_up_bursts_then_settles() {
-    use game::pages::results::{paint, Results, XpGain};
-    use game::world_systems::run::levels::Curve;
-    let Some(font) = font() else { return };
-    let with = |gained| Results { title: "t".into(), time: "t".into(), lines: vec![("a", 100)], purse: 400, xp: Some(XpGain { from: 0, gained, curve: Curve { base: 100.0, growth: 1.0 }, opens: String::new() }) };
-    let quads = |r: &Results, t| {
-        let mut out = ui::DrawList::default();
-        paint(r, t, Rect::new(0.0, 0.0, 1280.0, 720.0), &font, &mut out);
-        out.quads.len()
-    };
-    let (none, up) = (with(50), with(150));
-    assert!(quads(&none, 10.0) > quads(&Results { xp: None, ..none.clone() }, 10.0), "the level panel shows");
-    assert!(quads(&up, 10.0) > quads(&none, 10.0), "a level gained says so");
-    let ups = up.xp.as_ref().unwrap().level_ups();
-    assert_eq!(ups.len(), 1);
-    let peak = (1..60).map(|i| quads(&up, 2.0 + i as f32 * 0.1)).max().unwrap();
-    assert!(peak > quads(&up, 10.0), "rays burst out, then go");
 }
 
 mod menus {
@@ -954,9 +932,6 @@ mod menus {
         laid_out(&mut m, &font);
         focus(&mut m, "dev_money");
         assert_eq!(m.press(Nav::Accept), vec![Effect::DevMoney]);
-        laid_out(&mut m, &font);
-        focus(&mut m, "dev_level");
-        assert_eq!(m.press(Nav::Accept), vec![Effect::DevLevelUp]);
         let mut seen = vec![];
         for _ in 0..3 {
             laid_out(&mut m, &font);
@@ -1497,9 +1472,9 @@ fn an_eight_member_lobby_leaderboard_fits_narrow_windows_without_overlap() {
     let mut g = Game::new(gw, body);
     let car = g.catalogue_ids()[0].clone();
     let guests: Vec<String> = (1..8).map(|n| format!("p{n}")).collect();
-    let mut l = Lobby::host("K7Q2", "me", 1);
+    let mut l = Lobby::host("K7Q2", "me");
     for id in &guests {
-        l.receive(id, Msg::Hello { level: 1, version: PROTOCOL, bake: String::new() }, 0.0);
+        l.receive(id, Msg::Hello { version: PROTOCOL, bake: String::new() }, 0.0);
     }
     l.propose("rival", 1);
     l.accept("car");
@@ -1561,9 +1536,9 @@ fn runtime_menu_pages_fit_narrow_windows() {
     let car_id = g.catalogue.cars[0].get("id").and_then(|v| v.as_str()).unwrap().to_string();
     let other_id = g.catalogue.cars.get(1).and_then(|c| c.get("id")).and_then(|v| v.as_str()).unwrap_or(&car_id).to_string();
     g.systems.can_split = true;
-    g.systems.lobby = Some(Lobby::host("K7Q2", "me", 1));
+    g.systems.lobby = Some(Lobby::host("K7Q2", "me"));
     if let Some(l) = g.systems.lobby.as_mut() {
-        l.receive("p", Msg::Hello { level: 1, version: PROTOCOL, bake: String::new() }, 0.0);
+        l.receive("p", Msg::Hello { version: PROTOCOL, bake: String::new() }, 0.0);
         l.propose("rival", 1);
         l.accept("car");
         l.receive("p", Msg::Accept { car: "car".into() }, 0.0);
@@ -1724,4 +1699,23 @@ fn pause_rows_go_from_the_stage_to_the_car_to_settings_with_leaving_last() {
     let keys = |extras: &[&str], on_stage: bool| pause::entries(&PauseModel { extras: extras.iter().map(|e| e.to_string()).collect(), on_stage }).into_iter().map(|e| e.key).collect::<Vec<_>>();
     assert_eq!(keys(&["Restart stage", "Quit run"], true), ["Resume", "Restart stage", "Reset to road", "Car", "Photo Mode", "Settings", "Quit run"]);
     assert_eq!(keys(&["Change car", "Upgrades", "Leave free roam"], false), ["Resume", "Reset to road", "Map", "Car", "Photo Mode", "Settings", "Leave free roam"]);
+}
+
+#[test]
+fn a_performance_index_is_drawn_blue_on_cards_and_in_the_compare_table() {
+    use game::pages::common::{card_page, CardSpec, Entry};
+    use ui::layout::Kind;
+    let blue = |tree: &Tree| {
+        let pis: Vec<_> = tree.nodes.iter().filter(|n| matches!(&n.kind, Kind::Label { text, .. } if text.to_uppercase().starts_with("PI "))).collect();
+        assert!(!pis.is_empty());
+        pis[0].color == ui::theme::role_color(ui::theme::Role::Accent)
+    };
+    let mut tree = Tree::new();
+    let spec = CardSpec { title: "Cars".into(), entries: vec![Entry::new("car:a", "A").car("x1").perf("PI 250")], ..Default::default() };
+    card_page(&mut tree, &spec);
+    assert!(blue(&tree), "card");
+    let mut tree = Tree::new();
+    let stats = vec![game::world_systems::run::compare::Stat { name: "Performance".into(), before: "PI 250".into(), after: "PI 260".into(), better: Some(true) }];
+    confirm::open(&mut tree, &ConfirmSpec { title: "t".into(), body: "b".into(), stats, actions: vec![Action::new("Ok", "ok")], default_index: 0, back_index: -1 }, true);
+    assert!(blue(&tree), "compare before value");
 }

@@ -118,6 +118,12 @@ tire_fall_span = 3.0
 grass_fall_span = 3.0
 gravel_fall_span = 3.0
 tarmac_fall_span = 2.5
+ice_grip = 0.35
+ice_slip_peak = 0.08
+ice_slide_ratio = 0.6
+ice_fall_span = 2.0
+ice_noise_freq_per_m = 0.045
+ice_noise_cutoff = 0.78
 parking_hold_grip = 1.0
 parking_hold_stiffness = 300.0
 parking_hold_damping = 20.0
@@ -706,8 +712,8 @@ run_sim_power_frac = 0.9
 run_sim_grip = 1.0
 # A car's score is perf_offset + perf_scale * 1000 * perf_ref_time_s / its benchmark time, held to 100-999.
 perf_ref_time_s = 175.0
-perf_scale = 0.737
-perf_offset = -202.0
+perf_scale = 0.7472
+perf_offset = -357.7
 run_ghost_spring_hz = 2.0
 run_ghost_damping = 0.35
 run_ghost_roll_deg_per_g = 5.0
@@ -775,9 +781,9 @@ run_part_slots = 3
 # A car's price (never below the floor) over the floor, to this power, scales its stage pay as an opponent and its part prices.
 run_price_floor = 3000.0
 run_pay_price_exponent = 0.7
-# XP (one per pound a stage pays): level 1 to 2 needs the base, each later level `growth` times the one before.
-run_level_xp_base = 3000.0
-run_level_xp_growth = 1.3
+# A rally's entry band is its opponent's stock performance score minus `below` to plus `above`; any owned car scoring inside it can enter.
+run_entry_below = 60.0
+run_entry_above = 40.0
 # Stage weather is drawn per run from this pool, easiest first: stage 1 gets the first, later stages lean harder, and the last `run_weather_hard_last` never get the first.
 run_stage_weather = "dry,fog,night,storm,snow"
 run_weather_hard_last = 2.0

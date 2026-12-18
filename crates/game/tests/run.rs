@@ -31,7 +31,6 @@ fn cleared_run(g: &mut Game, car: &str) {
     let mut run = Run::new(car, "o", 1.0, 3, Params::from_config(&g.config));
     run.begin_stage(straight(), (0..11).map(f64::from).collect());
     run.phase = Phase::Cleared;
-    run.xp_from = g.run_xp();
     g.systems.run = Some(run);
     g.systems.run_screen = Screen::Cleared;
 }
@@ -69,7 +68,34 @@ fn the_main_screen_leads_to_the_opponents_garage_and_stats_and_back() {
 }
 
 #[test]
-fn a_new_player_owns_the_starter_and_can_only_race_opponents_at_their_level() {
+fn a_rally_opens_when_a_car_you_own_scores_inside_its_entry_band() {
+    let Some(mut g) = game() else { return };
+    let starter = new_player(&mut g);
+    let mine = g.perf_of_car(&starter).unwrap();
+    for id in g.opponents() {
+        let (lo, hi) = g.entry_band(&id);
+        assert!(lo <= hi, "{id}");
+        assert_eq!(g.opponent_open(&id), (lo..=hi).contains(&mine), "{id}");
+    }
+    for k in ["run_entry_below", "run_entry_above"] {
+        let _ = g.config.set(k, config::Value::Float(10_000.0));
+    }
+    assert!(g.opponents().iter().all(|id| g.opponent_open(id)), "a wide band lets every car in");
+    for k in ["run_entry_below", "run_entry_above"] {
+        let _ = g.config.set(k, config::Value::Float(0.0));
+    }
+    for id in g.opponents() {
+        let (lo, hi) = g.entry_band(&id);
+        let score = g.perf_of(&game::fitting::record(&id, &[])).unwrap();
+        assert!(lo <= score && score <= hi, "the band always holds the opponent's own score");
+        assert_eq!(lo % 10, 0, "{id}");
+        assert!(hi % 10 == 0 || hi == 999, "{id}");
+        assert!(score - lo < 10 && (hi - score < 10 || hi == 999), "no margin rounds only to the neighbouring tens");
+    }
+}
+
+#[test]
+fn a_rally_card_shows_its_opponent_and_its_entry_band_and_nothing_else() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);
     g.run_menu_boot();
@@ -79,18 +105,26 @@ fn a_new_player_owns_the_starter_and_can_only_race_opponents_at_their_level() {
     assert!(!g.opponents().contains(&starter), "the starter car is nobody's prize");
     for e in &page.entries {
         let id = e.key.trim_start_matches("opp:");
-        assert_eq!(e.greyed, g.car_level(id) > 1, "{id}");
-        assert!(e.title.starts_with("Rally ") && e.desc.starts_with("Opponent: "), "the car on a card is never taken for the player's");
+        let (lo, hi) = g.entry_band(id);
+        assert!(e.title.starts_with("Rally "));
+        assert!(e.desc.starts_with("Opponent: "), "the car on a card is never taken for the player's");
+        assert!(e.perf.is_empty() && e.subtitle.is_empty(), "{id}");
+        assert_eq!(e.note, if g.opponent_open(id) { "" } else { "No car of yours in this range" }, "{id}");
+        assert_eq!(e.extra, format!("Entry {lo}-{hi}"), "{id}");
+        let want = if g.opponent_open(id) { ui::theme::Role::Green } else { ui::theme::Role::Muted };
+        assert_eq!(e.role, Some(want), "the requirement is green when you can enter and grey when you can't");
+        assert_eq!(e.greyed, !g.opponent_open(id), "{id}");
     }
-    if let Some(locked) = g.opponents().into_iter().find(|id| g.car_level(id) > 1) {
+    if let Some(locked) = g.opponents().into_iter().find(|id| !g.opponent_open(id)) {
         g.run_key(&format!("opp:{locked}"));
-        assert_eq!(g.systems.run_screen, Screen::Opponents, "a locked opponent can't be raced");
+        assert_eq!(g.systems.run_screen, Screen::Opponents, "a closed rally can't be raced");
     }
-    let open = g.opponents().into_iter().find(|id| g.opponent_open(id)).expect("someone to race at level 1");
+    let open = g.opponents().into_iter().find(|id| g.opponent_open(id)).expect("someone to race");
     g.run_key(&format!("opp:{open}"));
     assert_eq!(g.systems.run_screen, Screen::Cars);
     assert_eq!(keys(&g), vec![format!("car:{starter}")]);
     assert_eq!(g.run_page().unwrap().entries[0].extra, "Stock");
+    assert!(g.run_page().unwrap().entries[0].dim_extra, "the parts line is grey, not gold");
     g.run_key(&format!("fit:car:{starter}"));
     assert_eq!(g.systems.run_screen, Screen::Parts);
     g.run_key("back");
@@ -163,6 +197,22 @@ fn buying_a_part_asks_first_and_needs_the_money() {
     g.run_key("run:buy");
     assert_eq!(g.bought_parts(&car).len(), 1);
     assert!(g.profile.money < i64::MAX / 4);
+}
+
+#[test]
+fn the_buy_confirmation_shows_how_the_part_changes_the_performance_index() {
+    let Some(mut g) = game() else { return };
+    let car = new_player(&mut g);
+    g.profile.money = i64::MAX / 4;
+    g.run_menu_boot();
+    g.run_key("garage");
+    g.run_key(&format!("car:{car}"));
+    let key = keys(&g)[0].clone();
+    g.run_key(&key);
+    let page = g.run_page().unwrap();
+    let stats = page.confirm.unwrap().stats;
+    let pi = stats.iter().find(|s| s.name == "Performance").expect("a PI row");
+    assert!(pi.before.starts_with("PI ") && pi.after.starts_with("PI "));
 }
 
 #[test]
@@ -475,36 +525,6 @@ fn a_reset_during_a_stage_goes_back_to_the_last_checkpoint() {
 }
 
 #[test]
-fn clearing_a_stage_gives_its_pay_as_xp() {
-    let Some(mut g) = game() else { return };
-    let _ = g.config.set("run_level_xp_base", config::Value::Float(1.0));
-    let _ = g.config.set("run_level_xp_growth", config::Value::Float(1.0));
-    let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
-    game::fitting::switch_to(&mut g, &car);
-    let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
-    run.begin_stage(straight(), (0..11).map(|i| i as f64 * 100.0).collect());
-    run.phase = Phase::Driving;
-    g.systems.run = Some(run);
-    g.systems.run_screen = Screen::Stage;
-    g.dev_finish_stage();
-    for _ in 0..3 {
-        g.tick(&TickInput::default());
-    }
-    assert_eq!(g.systems.run_screen, Screen::Finish);
-    g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Replay);
-    g.run_key("continue");
-    assert_eq!(g.systems.run_screen, Screen::Cleared);
-    let pay = g.systems.run.as_ref().unwrap().pay.total();
-    assert!(pay > 0);
-    assert_eq!(g.run_xp(), pay);
-    assert_eq!(g.run_level().level, 1 + pay);
-    let r = g.run_page().and_then(|p| p.results).unwrap();
-    let xp = r.xp.unwrap();
-    assert_eq!((xp.from, xp.gained), (0, pay));
-}
-
-#[test]
 fn the_main_screen_offers_quit_game_only_where_the_host_can_close() {
     let Some(mut g) = game() else { return };
     g.run_menu_boot();
@@ -745,6 +765,16 @@ fn a_coin_picked_up_shows_what_it_pays() {
 }
 
 #[test]
+fn the_dev_weather_menu_offers_every_weather_including_snow() {
+    let Some(mut g) = game() else { return };
+    assert!(g.dev_weather_ids().iter().any(|id| id == game::world_systems::weather::SNOW));
+    g.dev_force_weather(game::world_systems::weather::SNOW);
+    g.systems.roam = None;
+    g.tick_weather();
+    assert_eq!(g.systems.shown, game::world_systems::weather::SNOW);
+}
+
+#[test]
 fn weather_fades_in_slowly_in_free_roam_and_at_once_on_a_stage() {
     let Some(mut g) = game() else { return };
     let ticks = (g.config.f64("level_weather_fade_s") * 60.0).ceil() as usize;
@@ -956,11 +986,10 @@ fn the_opponent_screen_says_what_a_stage_pays() {
 }
 
 #[test]
-fn a_new_level_goes_to_the_damage_report_before_the_draft() {
+fn a_cleared_stage_goes_to_the_damage_report_before_the_draft() {
     let Some(mut g) = game() else { return };
     let car = new_player(&mut g);
     cleared_run(&mut g, &car);
-    g.add_xp(1_000_000_000);
     g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Damage);
     g.run_key("damage:upgrade");
@@ -1034,13 +1063,13 @@ fn the_pickers_open_on_the_next_rally_and_the_best_car() {
     let starter = new_player(&mut g);
     let prize = g.opponents()[0].clone();
     g.profile.cars.push(json!({"model_id": prize}));
-    g.add_xp(1_000_000_000);
+    for k in ["run_entry_below", "run_entry_above"] {
+        let _ = g.config.set(k, config::Value::Float(10_000.0));
+    }
     g.run_menu_boot();
     g.run_key("start");
     let page = g.run_page().unwrap();
     assert_eq!(page.entries[page.selected].key, format!("opp:{}", g.opponents()[1]), "the first rally not won yet");
-    assert!(page.entries[page.selected].extra.len() > 0 && !page.entries[page.selected].dim_extra);
-    assert!(page.entries[0].dim_extra, "a won rally is not highlighted");
     g.run_key(&page.entries[page.selected].key);
     let cars = g.run_page().unwrap();
     assert_eq!(cars.entries[cars.selected].key, format!("car:{prize}"), "the dearer car, on the right");
@@ -1184,15 +1213,52 @@ fn the_stage_pause_menu_drops_the_map_and_restart_stage_spends_a_retry() {
 }
 
 #[test]
-fn an_upgrade_adds_no_weight_horsepower_loss_or_drag() {
+fn an_upgrade_costs_no_horsepower_or_drag() {
     let Some(g) = game() else { return };
     let car = first_car(&g);
     let field = |parts: &[(String, i64)]| game::fitting::field(&g.catalogue, &g.authored, &g.config, &game::fitting::record(&car, parts)).unwrap();
     let stock = field(&[]);
     for part in game::fitting::shop_parts(&g.catalogue, &car) {
         let with = field(&[(part.clone(), 1)]);
-        assert!(with.cfg.f64("mass") <= stock.cfg.f64("mass"), "{part} adds no weight");
         assert!(with.max_hp >= stock.max_hp, "{part} costs no HP");
         assert!(with.cfg.f64("drag_coefficient") <= stock.cfg.f64("drag_coefficient"), "{part} adds no drag");
     }
+}
+
+#[test]
+fn starting_the_stage_puts_the_engine_back_at_idle_even_if_it_was_revved_on_the_roadmap() {
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    cleared_run(&mut g, &car);
+    g.place_car_facing([0.0, 0.0], [1.0, 0.0]);
+    let idle = g.car.drivetrain.engine.rpm();
+    g.systems.run_screen = Screen::Roadmap;
+    let gas = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    for _ in 0..60 {
+        g.tick(&gas);
+    }
+    assert!(g.car.drivetrain.engine.rpm() > idle * 1.5, "the roadmap ticks rev the engine");
+    g.run_key("go");
+    assert_eq!(g.car.drivetrain.engine.rpm(), idle);
+}
+
+#[test]
+fn driving_a_road_off_the_stage_route_is_wrong_way() {
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.phase = Phase::Driving;
+    run.tick(0.1, [30.0, 0.0], false, 0);
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Stage;
+    g.place_car_on([30.0, 0.0]);
+    g.tick(&TickInput::default());
+    assert!(!g.wrong_way(), "on the route");
+    g.place_car_on([30.0, 60.0]);
+    g.tick(&TickInput::default());
+    assert!(g.wrong_way(), "off the route on a road");
+    g.surface = None;
+    g.systems.run.as_mut().unwrap().phase = Phase::Countdown;
+    assert!(!g.wrong_way(), "only while driving the stage");
 }

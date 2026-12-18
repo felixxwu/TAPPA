@@ -78,11 +78,11 @@ pause menu opens (`Shell::open_pause`, and the per-frame sync in `Shell::prepare
   [mobile-controls.md](mobile-controls.md).
 - **Account:** cloud sign-in, sync, delete account ([cloud-save.md](cloud-save.md)).
 - **Reset progress:** a confirm popup (`confirm::wipe_progress`), then `Persist::new_game`
-  erases the world's keys (money, cars, car, pose, rally, run stats, XP, garage), resets the
+  erases the world's keys (money, cars, car, pose, rally, run stats, garage), resets the
   profile, gives the starter car, respawns and, when signed in, clears the cloud save. Once
   done, `Shell::reboot` reloads the game behind the loading cover ([loading.md](loading.md)).
-- **Dev** (always shown): Add money (`DEV_MONEY_GRANT`), Level up, Weather (cycles
-  `Game::dev_force_weather` through Auto and the pool, not saved; see [weather.md](weather.md)),
+- **Dev** (always shown): Add money (`DEV_MONEY_GRANT`), Weather (cycles
+  `Game::dev_force_weather` through Auto and every weather in the catalogue (snow included, which turns the whole map snowy), not saved; see [weather.md](weather.md)),
   Dev mode (saved; with it on, F jumps to the stage finish), Teleport anywhere (`dev_teleport_anywhere`,
   saved; the full-screen map then lands under the pointer instead of snapping to the nearest road).
 

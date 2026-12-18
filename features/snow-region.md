@@ -24,7 +24,17 @@ It changes the look, the grip and, off the road, makes the car bog down.
   `deep_snow_depth_m > 0` and then applies the tyre compound's `tire_snow_grip_mult`
   instead of its tarmac multiplier (`engine_sim::tire::surface_mult`; the two are
   exclusive). See [drivetrain-and-tires.md](drivetrain-and-tires.md) for compounds.
-- There is no snow surface type: road, tarmac and grass keep their usual grip blend.
+- **Ice patches:** while snowy, the road (gravel, tarmac and road pads, never the verge) is icy where
+  `level::ice_at` (`crates/level/src/ice.rs`) is high: integer-hash value noise at
+  `ice_noise_freq_per_m`, cut at `ice_noise_cutoff`. It depends only on x and z, so every snow stage
+  has the same icy spots. `engine_sim::surface::surface_tire_params` blends grip, slip peak, slide
+  ratio and fall span toward `ice_grip`, `ice_slip_peak`, `ice_slide_ratio`, `ice_fall_span`
+  (`ice_weight` in the result); `road_grip` (tyre marks) uses the same blend. Snow tyres scale ice
+  grip by `tire_snow_grip_mult`.
+- **Drawn:** `terrain.wgsl` `ice_at` is a port of the Rust noise (freq in `P[8].w`, cutoff in `P[5].w`,
+  both set by `render::params::set_weather`), tinting the road `ICE_COLOUR`. The level editor's snow
+  preview (`tools/level_editor_lab.html`, `ice_at` in `SNOW_GLSL`) has a third copy with the two
+  values hard-coded; change all three together.
 
 ## Seating it
 

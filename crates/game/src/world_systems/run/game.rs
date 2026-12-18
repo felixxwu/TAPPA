@@ -1,6 +1,5 @@
 //! Ties a `Run` to the game: starting it against an opponent, building each stage on the roads, the per-tick clock, pay, the draft and the screens.
 
-use super::levels::{Curve, Progress};
 use super::stage::{self, Graph};
 use super::{Params, Phase, Reason, Run, REPAIR};
 use crate::fitting;
@@ -13,6 +12,7 @@ use config::Value as Cv;
 use serde_json::{json, Value};
 use ui::theme::Role;
 
+const WRONG_WAY_ROAD_MIN: f32 = 0.5;
 pub const LEVEL_STALE_NOTICE: &str = "Level data is out of date. Roads and ground may be wrong.";
 
 pub mod lobby_flow;
@@ -23,7 +23,6 @@ pub mod spectate;
 
 const DT: f64 = 1.0 / 60.0;
 pub(crate) const STATS_KEY: &str = "run_stats";
-pub(crate) const XP_KEY: &str = "run_xp";
 const START_TRIES: usize = 400;
 pub const RESTART_STAGE: &str = "Restart stage";
 const HEADING_LOOKAHEAD: usize = 4;
@@ -150,7 +149,8 @@ pub fn ghost_car(g: &Game) -> Option<&str> {
 pub(crate) fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
     let surface = g.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(p[0] as f64, p[1] as f64));
     let c = &g.config;
-    engine_sim::tire::surface_blend(c.f64("grass_grip"), c.f64("gravel_grip"), c.f64("tarmac_grip"), surface) as f32
+    let ice = engine_sim::surface::ice_weight(c.f64("deep_snow_depth_m") > 0.0, surface.road, p[0] as f64, p[1] as f64, c.f64("ice_noise_freq_per_m"), c.f64("ice_noise_cutoff"));
+    level::lerpf(engine_sim::tire::surface_blend(c.f64("grass_grip"), c.f64("gravel_grip"), c.f64("tarmac_grip"), surface), c.f64("ice_grip"), ice) as f32
 }
 
 fn weather_mult(cat: &config::Catalogue, c: &config::Config, weather: &str) -> f64 {
@@ -266,24 +266,6 @@ pub fn ghost_tune(g: &Game) -> super::ghost::Tune {
 }
 
 impl Game {
-    pub fn xp_curve(&self) -> Curve {
-        Curve { base: self.config.f64("run_level_xp_base"), growth: self.config.f64("run_level_xp_growth") }
-    }
-
-    pub fn run_xp(&self) -> i64 {
-        self.profile.get_setting(XP_KEY).and_then(Value::as_i64).unwrap_or(0)
-    }
-
-    pub fn run_level(&self) -> Progress {
-        self.xp_curve().progress(self.run_xp())
-    }
-
-    pub fn add_xp(&mut self, xp: i64) -> i64 {
-        let before = self.run_level().level;
-        self.profile.set_setting(XP_KEY, json!(self.run_xp() + xp.max(0)), 0.0);
-        self.run_level().level - before
-    }
-
     pub(crate) fn level_max(&self) -> i64 {
         self.config.f64("run_level_max") as i64
     }
@@ -325,19 +307,26 @@ impl Game {
         config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("price")).and_then(Cv::as_i64).unwrap_or(0)
     }
 
-    pub fn car_level(&self, id: &str) -> i64 {
-        config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("level")).and_then(Cv::as_i64).unwrap_or(1)
+    fn is_starter(&self, id: &str) -> bool {
+        self.authored.get("level_car_id").and_then(Cv::as_str) == Some(id)
     }
 
     pub fn opponents(&self) -> Vec<String> {
-        let starter = self.authored.get("level_car_id").and_then(Cv::as_str).unwrap_or("");
-        let mut ids: Vec<String> = self.catalogue_ids().into_iter().filter(|id| id != starter).collect();
-        ids.sort_by_key(|id| self.car_price(id));
+        let mut ids: Vec<String> = self.catalogue_ids().into_iter().filter(|id| !self.is_starter(id)).collect();
+        ids.sort_by_key(|id| (self.perf_of(&fitting::record(id, &[])), self.car_price(id)));
         ids
     }
 
+    pub fn entry_band(&self, id: &str) -> (i64, i64) {
+        let score = self.perf_of(&fitting::record(id, &[])).unwrap_or(super::perf::MIN_SCORE);
+        let (below, above) = (self.config.f64("run_entry_below").round() as i64, self.config.f64("run_entry_above").round() as i64);
+        let (lo, hi) = (score - below, score + above);
+        ((lo.div_euclid(10) * 10).max(super::perf::MIN_SCORE), ((hi + 9).div_euclid(10) * 10).min(super::perf::MAX_SCORE))
+    }
+
     pub fn opponent_open(&self, id: &str) -> bool {
-        self.car_level(id) <= self.run_level().level && self.opponents().iter().any(|o| o == id)
+        let (lo, hi) = self.entry_band(id);
+        self.catalogue_ids().iter().any(|o| o == id) && !self.is_starter(id) && self.owned_ids().iter().any(|car| self.perf_of_car(car).is_some_and(|p| (lo..=hi).contains(&p)))
     }
 
     pub fn owns(&self, id: &str) -> bool {
@@ -381,7 +370,7 @@ impl Game {
             return;
         }
         self.systems.run_booted = true;
-        let _ = self.perf_benchmark();
+        self.perf_warm();
         self.run_strip_parts();
         self.run_go_main();
         self.roam_resume_on_boot();
@@ -623,8 +612,6 @@ impl Game {
                 let margin = run.target_s - run.total_s();
                 self.stat(|s| s.best("best_margin_s", margin));
                 self.profile.money += run.pay.stage + run.pay.fast + run.pay.coins;
-                run.xp_from = self.run_xp();
-                self.add_xp(run.pay.total());
                 self.systems.run_screen = Screen::Finish;
                 self.run_bump();
             }
@@ -693,16 +680,13 @@ impl Game {
                     .iter()
                     .enumerate()
                     .map(|(n, id)| {
+                        let (lo, hi) = self.entry_band(id);
                         let mut e = Entry::new(&format!("opp:{id}"), &format!("Rally {}", n + 1)).car(id).desc(&format!("Opponent: {}", self.car_name(id)));
-                        e.subtitle = self.car_figures(id);
-                        if self.opponent_open(id) {
-                            let pay = stage_pay_text(&params, self.price_scale(id));
-                            e.dim_extra = owned.contains(id);
-                            e.extra = if e.dim_extra { format!("Won, {pay}") } else { pay };
-                        } else {
-                            (e.greyed, e.dim_extra) = (true, true);
-                            e.extra = format!("Level {}", self.car_level(id));
-                            e.role = Some(Role::Level);
+                        e.extra = format!("Entry {lo}-{hi}");
+                        e.greyed = !self.opponent_open(id);
+                        e.role = Some(if e.greyed { Role::Muted } else { Role::Green });
+                        if e.greyed {
+                            e.note = "No car of yours in this range".into();
                         }
                         e
                     })
@@ -716,7 +700,7 @@ impl Game {
             Screen::Cars => {
                 page.title = format!("vs {}: pick your car", self.car_name(&self.systems.run_opponent));
                 page.header = vec!["Your cars with the parts fitted".into()];
-                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.car_figures(id)).perf(&self.perf_text(id)).extra(&self.slots_text(id), false)).collect();
+                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.car_figures(id)).perf(&self.perf_text(id)).extra(&self.slots_text(id), true)).collect();
                 page.selected = owned.iter().position(|id| *id == self.systems.parts_car).unwrap_or(0);
                 page.actions = vec![Entry::new(FIT_PARTS, "Fit parts")];
                 page.back_key = Some("back".into());
@@ -815,7 +799,6 @@ impl Game {
                     },
                     lines: vec![("Stage pay", run.pay.stage), ("Speed bonus", run.pay.fast), ("Coins", run.pay.coins), ("Stunts", run.pay.stunts)],
                     purse: self.profile.money,
-                    xp: Some(crate::pages::results::XpGain { from: run.xp_from, gained: run.pay.total(), curve: self.xp_curve(), opens: self.opened_since(run.xp_from).iter().map(|id| self.car_name(id)).collect::<Vec<_>>().join(", ") }),
                 });
                 page.entries = vec![Entry::new("continue", "Continue").icon("resume_run")];
             }
@@ -839,7 +822,7 @@ impl Game {
                         let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&format!("{}{delta}", self.part_change(k, owned, &after)));
                         let top = fitting::max_level(&self.catalogue, k, run.params.level_max);
                         e.extra = format!("Level {at} -> {}", if at + 1 >= top { "Max".to_string() } else { (at + 1).to_string() });
-                        e.role = Some(Role::Level);
+                        e.role = Some(Role::Accent);
                         let too: Vec<String> = self.fitted_parts(&run.car).iter().filter(|p| fitting::follows(&self.catalogue, p) == Some(k.as_str())).map(|p| fitting::part_label(&self.catalogue, p).0).collect();
                         if !too.is_empty() {
                             e.subtitle = format!("{} too", too.join(", "));
@@ -959,7 +942,10 @@ impl Game {
                 }
             }
             (Screen::Parts, k) => self.parts_key(k),
-            (Screen::Roadmap, "go") => self.run_goto(Screen::Stage),
+            (Screen::Roadmap, "go") => {
+                self.car.drivetrain.engine.reset();
+                self.run_goto(Screen::Stage)
+            }
             (Screen::Finish, "continue") => {
                 let next = if self.start_stage_replay() { Screen::Replay } else { Screen::Cleared };
                 self.run_goto(next);
@@ -1021,11 +1007,6 @@ impl Game {
         self.systems.run_gift_last = self.systems.run_gift.take().unwrap_or_default();
         self.run_restore_car();
         self.run_go_main();
-    }
-
-    fn opened_since(&self, xp: i64) -> Vec<String> {
-        let (from, to) = (self.xp_curve().progress(xp).level, self.run_level().level);
-        self.opponents().into_iter().filter(|id| (from + 1..=to).contains(&self.car_level(id))).collect()
     }
 
     fn open_parts(&mut self, car: &str, from: Screen) {
@@ -1099,7 +1080,9 @@ impl Game {
             } else {
                 format!("{} for the {}, {}. {blurb} Drawback: {}.", label, self.car_name(car), money(self.part_price(car, p)), drawback.to_lowercase())
             };
-            page.confirm = Some(ConfirmSpec { title: format!("Buy {}?", label.to_lowercase()), body, stats: Vec::new(), actions: vec![Action::new("Back", "run:cancel"), Action::new("Buy", "run:buy")], default_index: 1, back_index: 0 });
+            let level = if fitting::is_system(&self.catalogue, p) { 2 } else { 1 };
+            let stats = super::compare::sheet(self, &self.run_record(car), &fitting::with_part(&self.run_record(car), p, level));
+            page.confirm = Some(ConfirmSpec { title: format!("Buy {}?", label.to_lowercase()), body, stats, actions: vec![Action::new("Back", "run:cancel"), Action::new("Buy", "run:buy")], default_index: 1, back_index: 0 });
         }
     }
 
@@ -1315,6 +1298,15 @@ impl Game {
     pub fn run_countdown(&self) -> Option<i64> {
         let r = self.systems.run.as_ref()?;
         (r.phase == Phase::Countdown).then(|| r.countdown_s.ceil() as i64)
+    }
+
+    pub fn wrong_way(&self) -> bool {
+        if !self.systems.run.as_ref().is_some_and(|r| r.off_route()) {
+            return false;
+        }
+        let t = self.car.vehicle.transform.origin;
+        let surface = self.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(t.x as f64, t.z as f64));
+        surface.road > WRONG_WAY_ROAD_MIN
     }
 
     pub fn start_clock_text(&self) -> Option<String> {

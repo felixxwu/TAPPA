@@ -58,15 +58,18 @@ fn pump(h: &mut Game, g: &mut Game) {
     }
 }
 
-fn link(h: &mut Game, g: &mut Game, levels: (i64, i64)) {
+fn link(h: &mut Game, g: &mut Game) {
     for x in [&mut *h, &mut *g] {
+        for k in ["run_entry_below", "run_entry_above"] {
+            let _ = x.config.set(k, config::Value::Float(10_000.0));
+        }
         let car = x.catalogue_ids()[0].clone();
         x.profile.cars = vec![json!(car)];
         game::fitting::switch_to(x, &car);
         x.run_menu_boot();
     }
-    h.systems.lobby = Some(Lobby::host("K7Q2", "h", levels.0));
-    g.systems.lobby = Some(Lobby::guest("K7Q2", "g", "h", levels.1));
+    h.systems.lobby = Some(Lobby::host("K7Q2", "h"));
+    g.systems.lobby = Some(Lobby::guest("K7Q2", "g", "h"));
     h.lobby_joined("g");
     g.lobby_joined("h");
     pump(h, g);
@@ -78,7 +81,7 @@ fn press(x: &mut Game, key: &str) {
 
 fn pick_rally(h: &mut Game, g: &mut Game) {
     press(h, "start");
-    let opponent = h.opponents().into_iter().find(|o| h.opponent_open(o)).expect("a rally open at level 1");
+    let opponent = h.opponents().into_iter().find(|o| h.opponent_open(o)).expect("a rally open");
     press(h, &format!("opp:{opponent}"));
     pump(h, g);
     assert_eq!(h.systems.run_screen, Screen::Cars);
@@ -96,13 +99,13 @@ fn pick_rally(h: &mut Game, g: &mut Game) {
 #[test]
 fn a_local_seat_picks_its_car_before_the_host_starts() {
     let (Some(mut h), Some(mut g)) = (game(), game()) else { return };
-    link(&mut h, &mut g, (1, 1));
+    link(&mut h, &mut g);
     g.systems.local_seat = true;
     let car = g.catalogue_ids().last().unwrap().clone();
     g.profile.cars.push(json!(car));
     game::fitting::switch_to(&mut g, &car);
     press(&mut h, "start");
-    let opponent = h.opponents().into_iter().find(|o| h.opponent_open(o)).expect("a rally open at level 1");
+    let opponent = h.opponents().into_iter().find(|o| h.opponent_open(o)).expect("a rally open");
     press(&mut h, &format!("opp:{opponent}"));
     pump(&mut h, &mut g);
     assert_eq!(g.systems.run_screen, Screen::Cars, "a local seat goes straight to its car page");
@@ -122,7 +125,7 @@ fn straight() -> Stage {
 
 fn racing() -> Option<(Game, Game)> {
     let (mut h, mut g) = (game()?, game()?);
-    link(&mut h, &mut g, (1, 1));
+    link(&mut h, &mut g);
     pick_rally(&mut h, &mut g);
     for x in [&mut h, &mut g] {
         let mut p = Params::from_config(&x.config);
@@ -179,7 +182,7 @@ fn line(x: &Game) -> Vec<[f32; 2]> {
 #[test]
 fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
     let (Some(mut h), Some(mut g)) = (level_game(), level_game()) else { return };
-    link(&mut h, &mut g, (1, 1));
+    link(&mut h, &mut g);
     pick_rally(&mut h, &mut g);
     for x in [&h, &g] {
         assert_eq!(x.systems.run_screen, Screen::Roadmap, "the rally started for both");
@@ -288,32 +291,6 @@ fn a_partner_wreck_shows_a_notice_but_giving_up_does_not() {
 }
 
 #[test]
-fn the_rally_list_opens_by_the_hosts_own_level_not_a_guests() {
-    let (Some(mut h), Some(mut g)) = (game(), game()) else { return };
-    let Some(locked) = h.opponents().into_iter().find(|o| h.car_level(o) > 1) else { return };
-    let need = h.car_level(&locked);
-    for k in ["run_level_xp_base", "run_level_xp_growth"] {
-        let _ = h.config.set(k, config::Value::Float(1.0));
-    }
-    h.add_xp(need - 1);
-    assert_eq!(h.run_level().level, need, "the host is exactly high enough to race it");
-    link(&mut h, &mut g, (need, 1));
-    assert!(h.opponent_open(&locked), "a level 1 guest does not shut the host's rally");
-    press(&mut h, "start");
-    let entry = h.run_page().unwrap().entries.into_iter().find(|e| e.key == format!("opp:{locked}")).unwrap();
-    assert!(!entry.greyed);
-    press(&mut h, &format!("opp:{locked}"));
-    pump(&mut h, &mut g);
-    assert_eq!(h.systems.run_screen, Screen::Cars, "the host can propose it");
-    assert_eq!(g.systems.run_screen, Screen::Invite, "the guest is invited");
-
-    let (Some(mut h), Some(mut g)) = (game(), game()) else { return };
-    let Some(locked) = h.opponents().into_iter().find(|o| h.car_level(o) > 1) else { return };
-    link(&mut h, &mut g, (1, 99));
-    assert!(!h.opponent_open(&locked), "a high-level guest does not open a rally for a low-level host");
-}
-
-#[test]
 fn only_the_host_decides_a_retry() {
     let Some((mut h, mut g)) = racing() else { return };
     wreck(&mut g);
@@ -374,7 +351,7 @@ fn quitting_a_rally_stops_the_seat_and_makes_it_pick_a_car_again() {
     press(&mut h, "menu");
     assert_eq!(h.systems.run_screen, Screen::Main);
     press(&mut h, "start");
-    let opponent = h.opponents().into_iter().find(|o| h.opponent_open(o)).expect("a rally open at level 1");
+    let opponent = h.opponents().into_iter().find(|o| h.opponent_open(o)).expect("a rally open");
     press(&mut h, &format!("opp:{opponent}"));
     pump(&mut h, &mut g);
     assert_eq!(g.systems.run_screen, Screen::Cars, "the seat picks a car for the new rally");
@@ -430,7 +407,7 @@ fn a_lobby_stage_shows_the_leaderboard_before_the_draft_for_everyone() {
 #[test]
 fn a_player_wrecked_in_one_stage_drives_the_next_one() {
     let (Some(mut h), Some(mut g)) = (level_game(), level_game()) else { return };
-    link(&mut h, &mut g, (1, 1));
+    link(&mut h, &mut g);
     pick_rally(&mut h, &mut g);
     press(&mut h, "go");
     press(&mut g, "go");
@@ -446,6 +423,9 @@ fn a_player_wrecked_in_one_stage_drives_the_next_one() {
         to_draft(x);
         press(x, "back");
         press(x, "damage:repair");
+        if x.systems.run_screen == Screen::Damage {
+            press(x, "damage:repair");
+        }
     }
     for x in [&mut h, &mut g] {
         assert_eq!(x.systems.run_screen, Screen::Roadmap);

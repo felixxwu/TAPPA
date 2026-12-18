@@ -20,7 +20,6 @@ pub struct SavedRun {
     pub rally: usize,
     pub k: usize,
     pub earned: i64,
-    pub xp_from: i64,
     pub retries_left: i64,
     pub offer: Vec<String>,
     pub taken: Vec<(String, i64)>,
@@ -43,7 +42,6 @@ impl SavedRun {
             rally: run.params.rally,
             k: run.k,
             earned: run.earned,
-            xp_from: run.xp_from,
             retries_left: run.retries_left,
             offer: run.offer.clone(),
             taken: run.taken.clone(),
@@ -60,7 +58,6 @@ impl SavedRun {
         run.rng = Rng::from_state(self.rng_state);
         run.k = self.k;
         run.earned = self.earned;
-        run.xp_from = self.xp_from;
         run.retries_left = self.retries_left;
         run.offer = self.offer;
         run.taken = self.taken;

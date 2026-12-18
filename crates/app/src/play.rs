@@ -61,7 +61,7 @@ impl Play {
 }
 
 const LOG_TICKS: usize = 36_000;
-const SETTLED_FRAMES: u32 = 30;
+const SETTLED_FRAMES: u32 = 3;
 
 fn neutral_while_paused(paused: bool, input: TickInput) -> TickInput {
     if paused { TickInput::default() } else { input }
@@ -170,7 +170,7 @@ struct Gfx {
 }
 
 struct Player {
-    settling: Option<(u32, u32)>,
+    settling: Option<u32>,
     opts: PlayOptions,
     window: Option<Arc<Window>>,
     gfx_rx: Option<Receiver<Result<(Gfx, Option<Sound>), String>>>,
@@ -400,8 +400,7 @@ impl Player {
                 Ok(mut seat) => {
                     if let Some(l) = play.game.systems.lobby.as_ref() {
                         let (code, host_id) = (l.code().to_string(), l.me().to_string());
-                        let level = seat.play.game.run_level().level;
-                        seat.play.game.systems.lobby = Some(game::world_systems::run::lobby::Lobby::guest(&code, &id, &host_id, level));
+                        seat.play.game.systems.lobby = Some(game::world_systems::run::lobby::Lobby::guest(&code, &id, &host_id));
                         seat.play.game.lobby_joined(&host_id);
                         self.seats.push(seat);
                         changed = true;
@@ -468,7 +467,7 @@ impl Player {
         let gfx = self.gfx.as_mut().unwrap();
         game.set_yard(gfx.world.yard().to_vec());
         gfx.world.settle_game(&gfx.gpu, &game);
-        self.settling = Some((0, 0));
+        self.settling = Some(0);
         game.systems.can_quit = !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android"));
         game.systems.can_multiplayer = true;
         let query = Some(platform::storage::take_page_query()).filter(|q| !q.is_empty()).or_else(platform::storage::take_launch_link).unwrap_or_default();
@@ -587,11 +586,9 @@ impl Player {
     }
 
     fn lift_loading_when_settled(&mut self) {
-        let (Some((quiet, cover_rev)), Some(play), Some(gfx)) = (self.settling, &self.play, &mut self.gfx) else { return };
-        let rev = play.game.cover.rev();
-        let busy = !self.jobs.is_empty() || play.game.streamer.as_ref().is_some_and(|s| !s.planner.queue.is_empty()) || rev != cover_rev;
-        let quiet = if busy { 0 } else { quiet + 1 };
-        self.settling = (quiet < SETTLED_FRAMES).then_some((quiet, rev));
+        let (Some(quiet), Some(_), Some(gfx)) = (self.settling, &self.play, &mut self.gfx) else { return };
+        let quiet = if gfx.shell.menu_open() { quiet + 1 } else { 0 };
+        self.settling = (quiet < SETTLED_FRAMES).then_some(quiet);
         if self.settling.is_none() {
             gfx.shell.end_loading();
         }

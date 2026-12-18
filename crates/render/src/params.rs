@@ -38,7 +38,8 @@ pub fn set_weather(table: &mut [[f32; 4]], fog: [f32; 3], fog_end: f32, light: f
     let (sin, cos) = (c.f64("foliage_wind_dir_deg") as f32).to_radians().sin_cos();
     (table[0][2], table[0][3]) = (c.f64("snow_visual_depth_m") as f32, c.f64("level_snow_road_lighten") as f32);
     (table[4][2], table[4][3]) = (sway, c.f64("foliage_wind_speed") as f32);
-    table[5] = [cos, 0.0, sin, 0.0];
+    table[5] = [cos, 0.0, sin, c.f64("ice_noise_cutoff") as f32];
+    table[8][3] = c.f64("ice_noise_freq_per_m") as f32;
     table[6] = [light, light, light, 0.0];
     table[7] = [fog[0], fog[1], fog[2], fog_end];
 }

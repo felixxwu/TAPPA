@@ -11,7 +11,7 @@ pub const INK_DIM: Color = [0.9643, 0.9752, 0.8862, 0.55];
 pub const GREEN: Color = [0.3645, 0.8660, 0.3681, 1.0];
 pub const GOLD: Color = [0.9981, 0.8160, 0.1639, 1.0];
 pub const MONEY: Color = GOLD;
-pub const LEVEL: Color = [0.45, 0.78, 1.0, 1.0];
+pub const ACCENT: Color = [0.45, 0.78, 1.0, 1.0];
 pub const RED: Color = [0.8824, 0.2685, 0.2101, 1.0];
 pub const MUTED: Color = [0.6016, 0.6664, 0.5261, 0.55];
 pub const SHADOW: Color = [0.0, 0.0, 0.0, 0.95];
@@ -49,7 +49,7 @@ pub enum Role {
     Green,
     Gold,
     Money,
-    Level,
+    Accent,
     Red,
     Muted,
 }
@@ -61,7 +61,7 @@ pub fn role_color(role: Role) -> Color {
         Role::Green => GREEN,
         Role::Gold => GOLD,
         Role::Money => MONEY,
-        Role::Level => LEVEL,
+        Role::Accent => ACCENT,
         Role::Red => RED,
         Role::Muted => MUTED,
     }

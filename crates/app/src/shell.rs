@@ -87,6 +87,7 @@ pub struct Shell {
     stick: [i8; 2],
     mods: [bool; 2],
     pub banner: Banner,
+    wrong_way: bool,
     hud: Hud,
     live: Option<LiveHud>,
     mouse: [f32; 2],
@@ -336,7 +337,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -693,8 +694,12 @@ impl Shell {
         self.wreck_step(game);
     }
 
-    pub(crate) fn run_step(&mut self, game: &mut Game) {
-        if self.loading.is_some() || self.photo.is_some() {
+    pub fn menu_open(&self) -> bool {
+        self.menus.is_open()
+    }
+
+    pub fn run_step(&mut self, game: &mut Game) {
+        if self.photo.is_some() {
             return;
         }
         game.run_menu_boot();
@@ -783,7 +788,6 @@ impl Shell {
                     }
                 }
                 Effect::DevMoney => game.dev_add_money(game::pages::settings::DEV_MONEY_GRANT),
-                Effect::DevLevelUp => game.dev_level_up(),
                 Effect::DevWeather(id) => game.dev_force_weather(&id),
                 Effect::OpenMap => {
                     let screen = self.safe_size();
@@ -1294,7 +1298,7 @@ impl Shell {
             chrome::paint_fullscreen_button(fullscreen_rect(true, screen), &mut self.list);
         }
         let lobby = game.systems.lobby.as_ref().map(|l| (l.code(), l.count()));
-        chrome::paint_money(screen, game.profile.money, game.run_level().level, lobby, &self.font, &mut self.list);
+        chrome::paint_money(screen, game.profile.money, lobby, &self.font, &mut self.list);
         for q in &mut self.list.quads[from..] {
             q.rect[0] += start[0];
             q.rect[1] += start[1];
@@ -1348,6 +1352,11 @@ impl Shell {
             let w = self.font.width(&self.hud.cooling_text, 1);
             self.list.shadowed_text(&self.font, &self.hud.cooling_text, (r[0] + r[2] - w).round(), r[1] - self.font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
         }
+        let wrong = game.wrong_way();
+        if wrong && !self.wrong_way {
+            self.banner.show("Wrong way", "This road is closed");
+        }
+        self.wrong_way = wrong;
         self.banner.tick(dt);
         self.banner.paint(screen, &self.font, &mut self.list);
         let mirror_bottom = (game::hud::live::mirror_shown(game) && !self.eye_set && self.photo.is_none() && self.loading.is_none()).then(|| {

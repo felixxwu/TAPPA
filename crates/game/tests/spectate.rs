@@ -19,9 +19,9 @@ fn game() -> Option<Game> {
 }
 
 fn lobby() -> Lobby {
-    let mut l = Lobby::host("ABCD", "me", 1);
+    let mut l = Lobby::host("ABCD", "me");
     for p in ["b", "c", "d"] {
-        l.receive(p, Msg::Hello { level: 1, version: game::world_systems::run::lobby::PROTOCOL, bake: String::new() }, 0.0);
+        l.receive(p, Msg::Hello { version: game::world_systems::run::lobby::PROTOCOL, bake: String::new() }, 0.0);
     }
     l.propose("rival", 7);
     l.accept("car");

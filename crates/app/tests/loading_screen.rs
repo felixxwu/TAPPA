@@ -35,3 +35,18 @@ fn after_the_loading_screen_the_game_is_visible_and_not_black() {
     let lit = px.chunks_exact(4).filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 30).count();
     assert!(lit > total / 10, "after the loading screen the game should be visible, but only {lit}/{total} pixels are lit");
 }
+
+#[test]
+fn the_main_menu_opens_behind_the_loading_screen() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
+    let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), assets: paths.assets.clone(), levels: paths.levels.clone(), car: None };
+    let Ok(gpu) = pollster::block_on(render::Gpu::new(false)) else { return };
+    let Ok(mut game) = pollster::block_on(game_loop::load_game(&files)) else { return };
+    let Ok(font) = pollster::block_on(shell::load_font(&paths.assets)) else { return };
+    let mut shell = Shell::with_font(&gpu, font);
+    shell.begin_loading();
+    shell.run_step(&mut game);
+    assert!(game.systems.run_booted, "the game boots its main menu while the loading screen is up");
+    assert!(shell.menu_open(), "the menu is already open when the loading screen lifts");
+}

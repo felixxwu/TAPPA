@@ -172,6 +172,11 @@ HUD alike. The overlay is `Perf` in `crates/app/src/shell.rs`, fed by
   text shorter; never shrink the font. Also keep text positions on whole pixels (no
   fractional offsets from centring maths).
 
+## Plans (medium and large work)
+
+- Before starting any medium or large piece of work, write a short high-level plan (concept, decisions, rough steps; it need not be detailed) as a Markdown file in `plan/` at the repo root, named after the work (`plan/<topic>.md`). Keep it updated with decisions and progress as you go.
+- `plan/` is git-ignored: it is scratch for agents, never committed. Lasting specs still go in `todo/`.
+
 ## Todo / specs folder
 
 - The `todo/` folder holds planning specs for work to be implemented later. Read the

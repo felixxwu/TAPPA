@@ -16,6 +16,10 @@ fn load() -> Option<Game> {
 }
 
 fn load_with_car(index: usize) -> Option<Game> {
+    load_car(index, true)
+}
+
+fn load_car(index: usize, wide_entry: bool) -> Option<Game> {
     let (bake, level, buildings) = (read("tools/levels/hafren_5km.bake.bin")?, read("tools/levels/hafren_5km.json")?, read("tools/levels/hafren_5km.buildings.bin")?);
     let rec = read("benchmark/runs/hafren.rec")?;
     let rec = Recording::parse(&rec).unwrap();
@@ -23,6 +27,9 @@ fn load_with_car(index: usize) -> Option<Game> {
     let authored = config::Config::defaults();
     let mut cfg = authored.clone();
     let car = catalogue.apply_car(&mut cfg, &authored, index);
+    for k in ["run_entry_below", "run_entry_above"].into_iter().filter(|_| wide_entry) {
+        let _ = cfg.set(k, config::Value::Float(10_000.0));
+    }
     let first = rec.pose(0).unwrap();
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
     Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).ok()
@@ -278,5 +285,94 @@ fn rally_one_only_picks_mostly_downhill_stages() {
             }
         }
         assert!(down > total * 0.5, "attempt {attempt}: only {:.0}% of the stage goes down", down / total * 100.0);
+    }
+}
+
+#[test]
+fn whatever_rallies_you_win_in_whatever_order_you_are_never_stuck() {
+    let Some(mut g) = load_car(0, false) else { return };
+    let starter = g.authored.get("level_car_id").and_then(config::Value::as_str).unwrap().to_string();
+    g.profile.cars = vec![json!(starter)];
+    g.run_menu_boot();
+    let opponents = g.opponents();
+    assert!(opponents.len() < 20, "the search is over subsets of the prizes");
+    let score = |id: &str| g.perf_of(&game::fitting::record(id, &[])).unwrap();
+    let mine = g.perf_of_car(&starter).unwrap();
+    let prizes: Vec<i64> = opponents.iter().map(|id| score(id)).collect();
+    let bands: Vec<(i64, i64)> = opponents.iter().map(|id| g.entry_band(id)).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut stack = vec![0u32];
+    while let Some(won) = stack.pop() {
+        if !seen.insert(won) {
+            continue;
+        }
+        let owned = |i: usize| won >> i & 1 == 1;
+        let fits = |i: usize| (bands[i].0..=bands[i].1).contains(&mine) || (0..opponents.len()).any(|j| owned(j) && (bands[i].0..=bands[i].1).contains(&prizes[j]));
+        let next: Vec<usize> = (0..opponents.len()).filter(|&i| !owned(i) && fits(i)).collect();
+        let owned_names: Vec<&String> = (0..opponents.len()).filter(|&i| owned(i)).map(|i| &opponents[i]).collect();
+        assert!(next.len() > 0 || owned_names.len() == opponents.len(), "stuck owning {owned_names:?} after starting on {starter}");
+        stack.extend(next.into_iter().map(|i| won | 1 << i));
+    }
+}
+
+#[test]
+#[ignore]
+fn measure_perf_extremes() {
+    let Some(mut g) = load_car(0, false) else { return };
+    for (k, v) in [("perf_ref_time_s", 40.0), ("perf_scale", 1.0), ("perf_offset", 0.0)] {
+        let _ = g.config.set(k, config::Value::Float(v));
+    }
+    if std::env::var("PERF_CURRENT").is_ok() {
+        g.config = config::Config::defaults();
+    }
+    g.run_menu_boot();
+    let lvl = g.config.f64("run_level_max") as i64;
+    let mut lo = (f64::INFINITY, String::new());
+    let mut hi = (0.0f64, String::new());
+    for id in g.catalogue_ids() {
+        let stock = g.perf_of(&game::fitting::record(&id, &[])).unwrap() as f64;
+        if stock < lo.0 {
+            lo = (stock, id.clone());
+        }
+        let items = game::fitting::shop_items(&g.catalogue, &id);
+        let (kits, plain): (Vec<_>, Vec<_>) = items.into_iter().partition(|p| game::fitting::part_type(p) == "drivetrain");
+        let base: Vec<(String, i64)> = plain.iter().map(|p| (p.clone(), game::fitting::max_level(&g.catalogue, p, lvl))).collect();
+        let mut options = vec![base.clone()];
+        options.extend(kits.iter().map(|k| base.iter().cloned().chain([(k.clone(), 2)]).collect()));
+        for parts in options {
+            let p = g.perf_of(&game::fitting::record(&id, &parts)).unwrap() as f64;
+            if p > hi.0 {
+                hi = (p, id.clone());
+            }
+        }
+    }
+    let ref_s = g.config.f64("perf_ref_time_s");
+    let scale = 899.0 * ref_s / (175.0 * (hi.0 - lo.0));
+    let offset = 100.0 - scale * 175.0 * lo.0 / ref_s;
+    eprintln!("MEASURE slowest stock {lo:?} fastest maxed {hi:?}; set perf_scale = {scale:.4}, perf_offset = {offset:.1} (perf_ref_time_s = 175)");
+}
+
+#[test]
+fn rallies_are_listed_from_the_lowest_performance_index_to_the_highest() {
+    let Some(g) = load_car(0, false) else { return };
+    let scores: Vec<i64> = g.opponents().iter().map(|id| g.perf_of(&game::fitting::record(id, &[])).unwrap()).collect();
+    assert!(scores.windows(2).all(|w| w[0] <= w[1]), "{scores:?}");
+}
+
+#[test]
+#[ignore]
+fn compare_two_cars() {
+    let Some(g) = load_car(0, false) else { return };
+    let r = |id: &str| game::fitting::record(id, &[]);
+    for s in game::world_systems::run::compare::sheet(&g, &r("charger"), &r("viper")) {
+        println!("{:16} charger {:>10}  viper {:>10}", s.name, s.before, s.after);
+    }
+    for id in ["charger", "viper"] {
+        let car = game::world_systems::run::game::stock_car(&g.catalogue, &g.authored, &g.config, id, "").unwrap();
+        println!("{id}: mass {} power {} grip {} driven {} loadsens {} shift {} top {}", car.mass_kg, car.power_w, car.grip, car.driven, car.load_sens, car.shift_s, car.top_mps);
+        for v in [2, 5, 10, 15, 20, 25, 30, 40] {
+            let p = car.pull[v];
+            println!("  v={v} gear {} force {:.0} tyre_push {:.0}", p.gear, p.force_n, car.tyre_accel(v as f64, 1.0) * car.mass_kg * car.driven);
+        }
     }
 }

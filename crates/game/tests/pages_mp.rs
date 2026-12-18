@@ -94,7 +94,7 @@ fn the_multiplayer_page_offers_create_and_join_then_leave_in_a_lobby() {
     assert_eq!(g.run_page().unwrap().header, ["Creating a lobby..."]);
     g.systems.lobby_pending = None;
     g.systems.net_cmd = None;
-    g.systems.lobby = Some(Lobby::host("K7Q2", "me", 1));
+    g.systems.lobby = Some(Lobby::host("K7Q2", "me"));
     assert_eq!(keys(&g), ["leave", "back"]);
     assert!(g.run_page().unwrap().header[0].starts_with("Lobby K7Q2"));
     g.run_key("leave");
@@ -125,7 +125,7 @@ fn split_screen_needs_a_lobby_then_shows_four_slots_that_fill_as_players_join() 
     g.systems.run_screen = Screen::Main;
     g.run_key("mp");
     assert_eq!(keys(&g), ["create", "join", "back"]);
-    g.systems.lobby = Some(Lobby::host("K7Q2", "me", 1));
+    g.systems.lobby = Some(Lobby::host("K7Q2", "me"));
     assert_eq!(keys(&g), ["local", "leave", "back"]);
     g.run_key("local");
     assert!(g.systems.local_join);
@@ -155,7 +155,7 @@ fn creating_a_lobby_focuses_the_first_entry() {
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Create));
     g.systems.lobby_pending = None;
     g.systems.net_cmd = None;
-    g.systems.lobby = Some(Lobby::host("K7Q2", "me", 1));
+    g.systems.lobby = Some(Lobby::host("K7Q2", "me"));
     show(&mut m, &g, &font);
     press(&mut m, &mut g, &font, Nav::Accept);
     assert!(g.systems.local_join, "Accept picks Local split screen, not Back");
@@ -166,7 +166,7 @@ fn a_guest_cannot_add_local_players() {
     let Some(mut g) = game() else { return };
     g.systems.can_split = true;
     g.systems.run_screen = Screen::Multiplayer;
-    g.systems.lobby = Some(Lobby::guest("K7Q2", "me", "host", 1));
+    g.systems.lobby = Some(Lobby::guest("K7Q2", "me", "host"));
     assert_eq!(keys(&g), ["leave", "back"]);
 }
 
@@ -174,8 +174,8 @@ fn a_guest_cannot_add_local_players() {
 fn the_leaderboard_shows_everyone_and_continue_is_reachable_by_keyboard_and_pad() {
     let (Some(mut g), Some(font)) = (game(), font()) else { return };
     let car = g.catalogue_ids()[0].clone();
-    let mut l = Lobby::host("K7Q2", "me", 1);
-    l.receive("p", Msg::Hello { level: 1, version: PROTOCOL, bake: String::new() }, 0.0);
+    let mut l = Lobby::host("K7Q2", "me");
+    l.receive("p", Msg::Hello { version: PROTOCOL, bake: String::new() }, 0.0);
     l.propose("rival", 1);
     l.accept("car");
     l.receive("p", Msg::Accept { car: "car".into() }, 0.0);

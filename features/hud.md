@@ -105,5 +105,5 @@ bottom-right; on touch screens it shares that corner with the gas pedal of
 
 Every number the player reads that can reach four digits goes through `crates/ui/src/number.rs`: `grouped` ("12,500"),
 `signed` ("+1,200", for change lines and gains) and `money` ("£12,500", "-£300"). Money (purse, prices, pay, coins, stunts,
-results count-up), XP, the upgrade change lines (hp, kg, downforce), engine-swap torque, the debug rpm and the cloud
+results count-up), the upgrade change lines (hp, kg, downforce), engine-swap torque, the debug rpm and the cloud
 profile's minutes all use it. Don't write `format!("£{n}")` or `{n:+}` for a player-facing number.

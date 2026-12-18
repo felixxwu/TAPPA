@@ -37,7 +37,7 @@
   <button id="undo" title="Ctrl/⌘ Z">Undo</button><button id="redo" title="Ctrl/⌘ Shift Z, Ctrl Y">Redo</button>
   <label>Tool <select id="tool"><option value="pan">Pan</option><option value="tree">Trees</option><option value="road">Roads</option><option value="cover">Ground cover</option><option value="spec">Spectators (P)</option><option value="tele">Teleport (T)</option><option value="shop">Shop (H)</option><option value="fcam">Farm camera (V)</option><option value="fence">Fences (F)</option><option value="patch">Gravel patch (G)</option></select></label>
   <span id="fenceBar" hidden><label>Kind <select id="fenceKind"><option>fence</option><option>hedge</option></select></label> click to add points, Enter or Esc to finish</span>
-  <span id="steepBar"><label>Steep roads over <input id="steepGrade" type="number" min="0" step="0.1" value="10"> % grade</label><span class="val" id="steepCount"></span></span>
+  <span id="steepBar"><label>Steep roads over <input id="steepGrade" type="number" min="0" step="0.1" value="30"> % grade</label><span class="val" id="steepCount"></span></span>
   <span id="bendBar"><label>Road bends over <input id="bendDeg" type="number" min="0" step="0.1" value="1"> °</label><span class="val" id="bendCount"></span></span>
   <label title="The game's snow weather turns the whole map snowy">Snow preview <input id="snowPreview" type="checkbox"></label>
   <span id="coverBar" hidden>
@@ -64,9 +64,9 @@ if (typeof LABS === "undefined") { document.body.textContent = "build/labs/labs.
 // A hand-editable patch of world: a 2D top-down editor (left) and the same patch rendered in 3D the way the game draws it (right).
 const $ = id => document.getElementById(id);
 
-const WIN_M = 600, WIN_MOVE = 100, CONTOUR_M = 2;
+const WIN_M = 600, WIN_VIEW_M = 300, WIN_MOVE = 50, CONTOUR_M = 2;
 // A level is a square of `size` metres (default 600) centred on the origin. N is the saved heightmap's grid (~3 m cells). The 3D ground is rebuilt on a
-// 1.5 m grid like the game's, fine enough to show the 1 m road-edge blend: G cells over the whole square, or over a WIN_M window following the view centre when the square is bigger.
+// 1.5 m grid like the game's, fine enough to show the 1 m road-edge blend: G cells over the whole square, or over a WIN_VIEW_M window following the view centre when the square is bigger.
 let SIZE = 600, N = 200, CELL = 3, G = 400, GCELL = 1.5, viewSize = 600;
 const T = { x0: -300, z0: -300, full: true };
 const big = () => SIZE > WIN_M, WW = () => G * GCELL;
@@ -74,7 +74,7 @@ function setSize(l) {
   SIZE = l.size ?? 600;
   N = l.heightmap?.length ? Math.round(Math.sqrt(l.heightmap.length)) - 1 : Math.round(SIZE / 3);
   CELL = SIZE / N; T.full = SIZE <= WIN_M;
-  G = Math.round((T.full ? SIZE : WIN_M) / 1.5); GCELL = T.full ? SIZE / G : 1.5;
+  G = Math.round((T.full ? SIZE : WIN_VIEW_M) / 1.5); GCELL = T.full ? SIZE / G : 1.5;
   T.x0 = T.z0 = -SIZE / 2;
   heights = new Float32Array((G + 1) ** 2); roadD = new Float32Array((G + 1) ** 2);
   coverOverlay.width = coverOverlay.height = SIZE;
@@ -459,7 +459,7 @@ const polygonDistance = (poly, x, z) => LABS.polygon_distance(Float32Array.from(
 let patchH = [];
 let samples = [], juncs = [], roadPath = new Path2D(), heights = new Float32Array(1), roadD = new Float32Array(1); // roadD: metres beyond the road's edge
 let steepFlags = [], steepPath = new Path2D(), steepDirty = true;
-const steepGrade = () => { const raw = $("steepGrade").value.trim(), v = raw === "" ? NaN : +raw; return Number.isFinite(v) && v >= 0 ? v : 10; };
+const steepGrade = () => { const raw = $("steepGrade").value.trim(), v = raw === "" ? NaN : +raw; return Number.isFinite(v) && v >= 0 ? v : 30; };
 let bendFlags = [], bendPath = new Path2D(), bendDirty = true;
 const bendDeg = () => { const raw = $("bendDeg").value.trim(), v = raw === "" ? NaN : +raw; return Number.isFinite(v) && v >= 0 ? v : 1; };
 const inWin = (x, z, m = 0) => T.full || x > T.x0 - m && x < T.x0 + WW() + m && z > T.z0 - m && z < T.z0 + WW() + m;
@@ -1223,9 +1223,34 @@ const grassTex = served ? tex("grass.jpg", 1) : null;
 const SNOW_ROAD_LIGHTEN = 0.45; // config level_snow_road_lighten
 const snowTex = served ? tex("snow-ground.jpg") : new THREE.DataTexture(new Uint8Array([235, 238, 242, 255]), 1, 1, THREE.RGBAFormat);
 const snowUni = { snowOn: { value: 0 }, snow_texture: { value: snowTex } };
+const ICE_FREQ_PER_M = 0.045, ICE_CUTOFF = 0.78, ICE_COLOUR = "ice_colour(vW)"; // config ice_noise_freq_per_m, ice_noise_cutoff; ice_colour as terrain.wgsl
 const SNOW_GLSL = `
 uniform float snowOn; uniform sampler2D snow_texture;
 float snow_at(vec2 w) { return snowOn; }
+float ice_hash(ivec2 c) {
+	uint h = (uint(c.x) * 0x9E3779B1u) ^ (uint(c.y) * 0x85EBCA77u);
+	h ^= h >> 15u; h *= 0x2C1B3C6Du; h ^= h >> 12u; h *= 0x297A2D39u; h ^= h >> 15u;
+	return float(h >> 8u) / 16777216.0;
+}
+float ice_vnoise(vec2 p) {
+	vec2 c = floor(p), f = p - c;
+	f = f * f * (3.0 - 2.0 * f);
+	ivec2 i = ivec2(c);
+	return mix(mix(ice_hash(i), ice_hash(i + ivec2(1, 0)), f.x), mix(ice_hash(i + ivec2(0, 1)), ice_hash(i + ivec2(1, 1)), f.x), f.y);
+}
+vec3 ice_colour(vec2 w) {
+	float tone = ice_vnoise(w * 0.35) * 0.6 + ice_vnoise(w * 1.7 + vec2(31., 17.)) * 0.4;
+	float crack = smoothstep(0.9, 1.0, 1.0 - abs(2.0 * ice_vnoise(w * 0.8 + vec2(7., 53.)) - 1.0));
+	return mix(mix(vec3(0.5, 0.7, 0.88), vec3(0.7, 0.85, 0.97), tone), vec3(1.), crack * 0.3);
+}
+float ice_at(vec2 w) {
+	vec2 p = w * ${ICE_FREQ_PER_M.toFixed(4)}, c = floor(p), f = p - c;
+	f = f * f * (3.0 - 2.0 * f);
+	ivec2 i = ivec2(c);
+	float n = mix(mix(ice_hash(i), ice_hash(i + ivec2(1, 0)), f.x), mix(ice_hash(i + ivec2(0, 1)), ice_hash(i + ivec2(1, 1)), f.x), f.y);
+	float t = clamp((n - ${ICE_CUTOFF.toFixed(4)}) / 0.05, 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t);
+}
 `;
 const terrainMat = new THREE.MeshBasicMaterial(served ? { vertexColors: true, map: grassTex } : { vertexColors: true, color: 0x5f7a45 });
 terrainMat.onBeforeCompile = sh => {
@@ -1347,7 +1372,7 @@ roadMat.onBeforeCompile = sh => {
   sh.uniforms.gravel_texture = { value: gravelTex }; sh.uniforms.tarmac_texture = { value: tarmacTex }; sh.uniforms.uJT = juncTex; sh.uniforms.uJN = juncCount; Object.assign(sh.uniforms, snowUni);
   sh.vertexShader = "attribute vec3 rd; attribute float rt;\nvarying vec3 vRd; varying vec2 vW; varying float vT;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRd = rd; vT = rt; vW = (modelMatrix * vec4(position, 1.)).xz;");
   sh.fragmentShader = SNOW_GLSL + GRAVEL_GLSL + JUNC_GLSL + sh.fragmentShader.replace("#include <map_fragment>",
-    "if (abs(vRd.x) > mix(gravel_edge(vW, vRd.z), tarmac_edge(vW, vRd.z), vT)) discard;\nfloat sn = snow_at(vW), jn = junc_at(vW);\ndiffuseColor.rgb = pow(mix(mix(gravel(vW, vRd.x, vRd.z, vRd.y, jn, sn), tarmac(vW, vRd.x, vRd.z, vRd.y, jn, sn), vT), vec3(1.), " + SNOW_ROAD_LIGHTEN.toFixed(3) + " * sn), vec3(1. / 2.2));");
+    "if (abs(vRd.x) > mix(gravel_edge(vW, vRd.z), tarmac_edge(vW, vRd.z), vT)) discard;\nfloat sn = snow_at(vW), jn = junc_at(vW);\nvec3 roadCol = mix(mix(gravel(vW, vRd.x, vRd.z, vRd.y, jn, sn), tarmac(vW, vRd.x, vRd.z, vRd.y, jn, sn), vT), vec3(1.), " + SNOW_ROAD_LIGHTEN.toFixed(3) + " * sn);\ndiffuseColor.rgb = pow(mix(roadCol, pow(" + ICE_COLOUR + ", vec3(2.2)) * (0.5 + dot(roadCol, vec3(0.299, 0.587, 0.114))), ice_at(vW) * 0.7 * sn), vec3(1. / 2.2));");
 };
 const road = new THREE.Mesh(new THREE.BufferGeometry(), roadMat);
 scene.add(road);
@@ -1357,7 +1382,7 @@ patchMat.onBeforeCompile = sh => {
   sh.uniforms.gravel_texture = { value: gravelTex }; sh.uniforms.tarmac_texture = { value: tarmacTex }; Object.assign(sh.uniforms, snowUni);
   sh.vertexShader = "varying vec3 vRd; varying vec2 vW; varying float vT;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.)).xz;");
   sh.fragmentShader = SNOW_GLSL + GRAVEL_GLSL + sh.fragmentShader.replace("#include <map_fragment>",
-    "float sn = snow_at(vW);\ndiffuseColor.rgb = pow(mix(gravel(vW, 0., 8., 0., 1., sn), vec3(1.), " + SNOW_ROAD_LIGHTEN.toFixed(3) + " * sn), vec3(1. / 2.2));");
+    "float sn = snow_at(vW);\nvec3 padCol = mix(gravel(vW, 0., 8., 0., 1., sn), vec3(1.), " + SNOW_ROAD_LIGHTEN.toFixed(3) + " * sn);\ndiffuseColor.rgb = pow(mix(padCol, pow(" + ICE_COLOUR + ", vec3(2.2)) * (0.5 + dot(padCol, vec3(0.299, 0.587, 0.114))), ice_at(vW) * 0.7 * sn), vec3(1. / 2.2));");
 };
 const patchMesh = new THREE.Mesh(new THREE.BufferGeometry(), patchMat);
 scene.add(patchMesh);
@@ -1787,7 +1812,9 @@ $("only2d").checked = localStorage.getItem("levelEditorLab2dOnly") === "1";
 function apply2dOnly() { wrap.hidden = $("only2d").checked; localStorage.setItem("levelEditorLab2dOnly", wrap.hidden ? "1" : "0"); resize(); }
 $("only2d").onchange = apply2dOnly; wrap.hidden = $("only2d").checked;
 let lastT = performance.now();
+const PROP_ITEMS = ["tree", "spec", "specr", "tele", "fcam", "shop", "fnode", "plot"];
 function frame() {
+  const draggingGround = !!(drag?.moved && drag.item && !drag.paint && !PROP_ITEMS.includes(drag.item.type));
   const now = performance.now(); walk(Math.min(0.1, (now - lastT) / 1000)); lastT = now;
   if (terrainDirty) { rebuildRoads(); terrainDirty = false; windowDirty = true; }
   if (!wrap.hidden && !T.full && Math.hypot(view.x - (T.x0 + WW() / 2), view.z - (T.z0 + WW() / 2)) > WIN_MOVE) windowDirty = true;
@@ -1801,7 +1828,7 @@ function frame() {
     if (bendDirty) { rebuildBends3D(); bendDirty = false; }
     steepMesh.visible = show.steep;
     bendMesh.visible = show.bends;
-    if (treesDirty) { rebuild3DTrees(); rebuild3DBuildings(); rebuild3DLogPiles(); rebuild3DSpectators(); rebuild3DTeleports(); rebuild3DFences(); treesDirty = false; }
+    if (treesDirty && !draggingGround) { rebuild3DTrees(); rebuild3DBuildings(); rebuild3DLogPiles(); rebuild3DSpectators(); rebuild3DTeleports(); rebuild3DFences(); treesDirty = false; }
     animateTeleports(now / 1000);
     U.uCenter.value.set(view.x, 0, view.z); U.uTime.value = now / 1000;
     if (!coverAt || cover3DDirty && now - coverGenAt > 150 || Math.hypot(view.x - coverAt[0], view.z - coverAt[1]) > 10) rebuild3DCover();

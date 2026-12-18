@@ -369,7 +369,6 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             let anywhere = format!("Teleport anywhere: {}", if m.dev_teleport_anywhere { "on" } else { "off" });
             for (key, text) in [
                 ("dev_money", format!("Add {}", ui::number::money(DEV_MONEY_GRANT))),
-                ("dev_level", "Level up".to_string()),
                 ("dev_weather", format!("Weather: {}", m.dev_weather)),
                 ("dev_mode", dev_mode),
                 ("dev_teleport", anywhere),

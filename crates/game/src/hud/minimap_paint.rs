@@ -364,7 +364,7 @@ pub fn warp(pic: &[[f32; 3]], cfg: &MinimapCfg, frame: &Frame, d: usize, arrow: 
 }
 
 pub fn paint_players(out: &mut [u8], cfg: &MinimapCfg, frame: &Frame, d: usize, players: &[(V, V)]) {
-    let color = ui::theme::LEVEL.map(|c| (c * 255.0 + 0.5) as u8);
+    let color = ui::theme::ACCENT.map(|c| (c * 255.0 + 0.5) as u8);
     for &(offset, dir) in players {
         rim_arrow(out, cfg, frame, d, offset, dir, color);
     }

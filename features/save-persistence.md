@@ -61,7 +61,7 @@ multiplayer guest's in `guest_auth.json`), never uploaded ([cloud-save.md](cloud
 | `level_pose` | where the car was parked (`level`, `x`, `z`, `yaw`), written every `POSE_EVERY_S` |
 | `roam_saved` | free roam's car, parts, engine swap and spot (`owned`, `level`, `x`, `z`, `yaw`, `active`); `Game::roam_save`, device-local like `level_pose` |
 | `level_rally` | the rally shown |
-| `XP_KEY`, `STATS_KEY`, `GARAGE_KEY` | run XP, stats and bought parts (`crates/game/src/world_systems/run/`) |
+| `STATS_KEY`, `GARAGE_KEY` | run stats and bought parts (`crates/game/src/world_systems/run/`) |
 
 `Persist::frame` writes money, cars and the driven car when they differ from what it last wrote
 (`record`), the pose every few seconds, and the rally when it changes. `Persist::start` loads the

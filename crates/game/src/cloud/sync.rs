@@ -87,18 +87,14 @@ fn owned_cars(p: &Doc) -> usize {
     listed(p.get(KEY_CARS)).max(listed(p.get("settings").and_then(|s| s.get("level_cars"))))
 }
 
-fn run_xp(p: &Doc) -> i64 {
-    p.get("settings").and_then(|s| s.get("run_xp")).and_then(Value::as_f64).unwrap_or(0.0) as i64
-}
-
 pub fn has_progress(p: &Doc) -> bool {
     let garage = p.get("settings").and_then(|s| s.get("garage")).and_then(Value::as_object).is_some_and(|g| !g.is_empty());
-    owned_cars(p) > 1 || run_xp(p) > 0 || garage
+    owned_cars(p) > 1 || garage
 }
 
 pub fn describe_profile(p: &Doc) -> String {
     let cars = owned_cars(p);
-    format!("{cars} {}, {} XP", if cars == 1 { "car" } else { "cars" }, ui::number::grouped(run_xp(p)))
+    format!("{cars} {}", if cars == 1 { "car" } else { "cars" })
 }
 
 fn parse_profile(blob: &str) -> Option<Doc> {

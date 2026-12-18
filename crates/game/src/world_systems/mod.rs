@@ -35,6 +35,7 @@ pub struct WorldSystems {
     weather_rows: Vec<Cv>,
     pub(crate) graph: Option<Vec<Vec<usize>>>,
     pub(crate) perf_route: std::sync::OnceLock<run::perf::Benchmark>,
+    pub(crate) perf_job: std::sync::Mutex<Option<std::thread::JoinHandle<Option<run::garage::PerfLine>>>>,
     pub yard: crate::yard::Yard,
     pub stunts: stunts::Stunts,
     pub(crate) knocked: usize,
@@ -113,6 +114,7 @@ impl WorldSystems {
             weather_rows: Vec::new(),
             graph: None,
             perf_route: std::sync::OnceLock::new(),
+            perf_job: Default::default(),
             yard: Default::default(),
             stunts: Default::default(),
             knocked: 0,
@@ -242,11 +244,6 @@ impl Game {
         self.profile.money += amount;
     }
 
-    pub fn dev_level_up(&mut self) {
-        let p = self.run_level();
-        self.add_xp(p.need - p.into);
-    }
-
     pub fn dev_own_all_cars(&mut self) {
         for id in self.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str)) {
             if !self.profile.cars.contains(&json!(id)) {
@@ -256,8 +253,7 @@ impl Game {
     }
 
     pub fn dev_weather_ids(&self) -> Vec<String> {
-        let known = |id: &str| Catalogue::by_id(&self.systems.weather_rows, id).is_some();
-        weather::parse_pool(&self.cfg_str("level_weather_pool"), &known).into_iter().map(|e| e.0).collect()
+        self.catalogue.weather.iter().filter_map(|w| w.get("id").and_then(Cv::as_str)).map(String::from).collect()
     }
 
     pub fn dev_force_weather(&mut self, id: &str) {

@@ -80,6 +80,7 @@
    "label": "Turbo",
    "blurb": "Boost once it spools up.",
    "price": 9000,
+   "mass_kg": 25,
    "enable": "turbo_enabled",
    "levelled": {
     "turbo_boost_gain": "run_boost_turbo_boost_gain"
@@ -99,6 +100,7 @@
    "label": "Supercharger",
    "blurb": "Boost with no lag.",
    "price": 9000,
+   "mass_kg": 30,
    "enable": "supercharger_enabled",
    "levelled": {
     "supercharger_boost_gain": "run_boost_supercharger_boost_gain"
@@ -134,6 +136,7 @@
    "label": "Aero kit",
    "blurb": "Grip at high speed.",
    "price": 5000,
+   "mass_kg": 15,
    "levelled": {
     "downforce": "run_boost_downforce_n"
    },
@@ -142,13 +145,16 @@
  ],
  "kits": [
   {
-   "mode": 0
+   "mode": 0,
+   "mass_kg": 30
   },
   {
-   "mode": 1
+   "mode": 1,
+   "mass_kg": 90
   },
   {
-   "mode": 2
+   "mode": 2,
+   "mass_kg": 0
   }
  ],
  "kit_price": 8000

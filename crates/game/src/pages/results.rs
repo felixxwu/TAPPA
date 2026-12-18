@@ -1,6 +1,5 @@
-//! The stage-cleared screen's picture: the pay counting in, the coin burst, then the XP bar.
+//! The stage-cleared screen's picture: the pay counting in, the coin burst.
 
-use crate::world_systems::run::levels::Curve;
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
 
@@ -10,31 +9,6 @@ pub struct Results {
     pub time: String,
     pub lines: Vec<(&'static str, i64)>,
     pub purse: i64,
-    pub xp: Option<XpGain>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct XpGain {
-    pub from: i64,
-    pub gained: i64,
-    pub curve: Curve,
-    pub opens: String,
-}
-
-impl XpGain {
-    pub fn level_ups(&self) -> Vec<f32> {
-        let start = self.curve.progress(self.from);
-        let mut out = vec![];
-        let (mut at, mut level) = (self.from - start.into, start.level);
-        loop {
-            at += self.curve.need(level);
-            level += 1;
-            if at > self.from + self.gained || self.gained <= 0 || out.len() > 99 {
-                return out;
-            }
-            out.push((at - self.from) as f32 / self.gained as f32);
-        }
-    }
 }
 
 impl Results {
@@ -50,12 +24,6 @@ const TOTAL_COUNT_S: f32 = 0.9;
 const BURST_S: f32 = 1.1;
 const COINS: usize = 60;
 const WIDTH: f32 = 520.0;
-const XP_DELAY_S: f32 = 0.35;
-const XP_FILL_S: f32 = 1.6;
-const BAR_H: f32 = 18.0;
-const RAYS_S: f32 = 0.9;
-const RAYS: usize = 24;
-const POP_S: f32 = 0.35;
 
 fn ease(t: f32, start: f32, length: f32) -> f32 {
     let x = ((t - start) / length).clamp(0.0, 1.0);
@@ -64,14 +32,6 @@ fn ease(t: f32, start: f32, length: f32) -> f32 {
 
 fn fade(c: Color, a: f32) -> Color {
     [c[0], c[1], c[2], c[3] * a]
-}
-
-fn fill_ease(x: f32) -> f32 {
-    1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3)
-}
-
-fn fill_time(k: f32) -> f32 {
-    1.0 - (1.0 - k.clamp(0.0, 1.0)).cbrt()
 }
 
 fn counted(v: i64, k: f32) -> String {
@@ -130,80 +90,4 @@ pub fn paint(r: &Results, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     let before = r.purse - r.total();
     let purse = before as f64 + r.total() as f64 * ease(t, done, COUNT_S) as f64;
     centred(out, &format!("Money {}", ui::number::money(purse.round() as i64)), y, theme::BODY, fade(theme::MONEY, k));
-    if let Some(xp) = &r.xp {
-        paint_xp(xp, t - done - COUNT_S - XP_DELAY_S, [mid, y + line_h + 2.0], font, out);
-    }
-}
-
-fn paint_xp(xp: &XpGain, t: f32, at: [f32; 2], font: &FontMetrics, out: &mut DrawList) {
-    let k = ease(t, 0.0, 0.25);
-    if k <= 0.0 {
-        return;
-    }
-    let [mid, top] = at;
-    let left = (mid - WIDTH * 0.5).round();
-    let slide = ((1.0 - k) * 40.0).round();
-    let body_h = font.height(theme::BODY);
-    let panel_h = body_h * 2.0 + BAR_H + 26.0;
-    let y = top + slide;
-    out.solid(Rect::new(left, y, WIDTH, panel_h), fade(theme::PANEL_DIM, k));
-    let fill = fill_ease((t - 0.2) / XP_FILL_S);
-    let shown = xp.from + (xp.gained as f64 * fill as f64).round() as i64;
-    let p = xp.curve.progress(shown);
-    let ups = xp.level_ups();
-    let since = ups.iter().map(|&u| t - 0.2 - fill_time(u) * XP_FILL_S).filter(|&s| s >= 0.0).fold(None, |a: Option<f32>, s| Some(a.map_or(s, |a| a.min(s))));
-    let pop = since.map_or(0.0, |s| if s < POP_S { (s / POP_S * std::f32::consts::PI).sin() * 6.0 } else { 0.0 });
-    let level = format!("Level {}", p.level);
-        out.shadowed_text(font, &level, left + 12.0, (y + 8.0 - pop).round(), theme::BODY, fade(theme::LEVEL, k));
-    let gained = format!("{} XP", ui::number::signed((xp.gained as f64 * fill as f64).round() as i64));
-    out.shadowed_text(font, &gained, (left + WIDTH - 12.0 - font.width(&gained, theme::BODY)).round(), (y + 8.0).round(), theme::BODY, fade(theme::GREEN, k));
-    let bar = Rect::new(left + 12.0, (y + 14.0 + body_h).round(), WIDTH - 24.0, BAR_H);
-    out.solid(bar, fade(theme::BLACK, k * 0.7));
-    let flash = since.map_or(0.0, |s| (1.0 - s / RAYS_S).max(0.0));
-    let colour = [theme::GREEN[0] + (theme::GOLD[0] - theme::GREEN[0]) * flash, theme::GREEN[1] + (theme::GOLD[1] - theme::GREEN[1]) * flash, theme::GREEN[2] + (theme::GOLD[2] - theme::GREEN[2]) * flash, 1.0];
-    out.solid(Rect::new(bar.x, bar.y, (bar.w * p.fraction()).round(), bar.h), fade(colour, k));
-    out.solid(Rect::new(bar.x, bar.y, (bar.w * p.fraction()).round(), 4.0), fade([1.0, 1.0, 1.0, 0.25], k));
-    let need = format!("{} / {} XP", ui::number::grouped(p.into as i64), ui::number::grouped(p.need as i64));
-    let need_y = (bar.y + BAR_H + 6.0).round();
-    out.shadowed_text(font, &need, left + 12.0, need_y, theme::BODY, fade(theme::INK_DIM, k));
-    let Some(s) = since else { return };
-    let gotten = ups.iter().filter(|&&u| t - 0.2 - fill_time(u) * XP_FILL_S >= 0.0).count() as i64;
-    if s < RAYS_S {
-        let c = [left + 12.0 + font.width(&level, theme::BODY) * 0.5, y + 8.0 + body_h * 0.5];
-        for i in 0..RAYS {
-            let a = i as f32 / RAYS as f32 * std::f32::consts::TAU + s * 1.5;
-            let r = 18.0 + s * 160.0 + (i % 3) as f32 * 10.0;
-            let size = (8.0 - s * 6.0).max(2.0);
-            out.solid(Rect::new((c[0] + a.cos() * r - size * 0.5).round(), (c[1] + a.sin() * r - size * 0.5).round(), size.round(), size.round()), fade(theme::GOLD, (1.0 - s / RAYS_S) * k));
-        }
-    }
-    let up_k = ease(s, 0.0, 0.2);
-    let text = if gotten > 1 { format!("Level up x{gotten}!") } else { "Level up!".to_string() };
-    let hop = if s < POP_S { (s / POP_S * std::f32::consts::PI).sin() * 12.0 } else { 0.0 };
-    let text = if xp.opens.is_empty() { text } else { format!("{text}  Opens {}", xp.opens) };
-    out.shadowed_text(font, &text, (left + WIDTH - 12.0 - font.width(&text, theme::BODY)).round(), (need_y - hop).round(), theme::BODY, fade(theme::LEVEL, up_k));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn gain(from: i64, gained: i64) -> XpGain {
-        XpGain { from, gained, curve: Curve { base: 100.0, growth: 2.0 }, opens: String::new() }
-    }
-
-    #[test]
-    fn level_ups_fall_where_the_fill_crosses_each_level() {
-        assert!(gain(0, 50).level_ups().is_empty());
-        assert_eq!(gain(50, 100).level_ups(), vec![0.5]);
-        assert_eq!(gain(0, 300).level_ups(), vec![1.0 / 3.0, 1.0]);
-        assert!(gain(0, 0).level_ups().is_empty());
-    }
-
-    #[test]
-    fn the_fill_time_undoes_the_ease() {
-        for k in [0.0, 0.2, 0.5, 0.9, 1.0] {
-            assert!((fill_ease(fill_time(k)) - k).abs() < 1e-4);
-        }
-    }
 }

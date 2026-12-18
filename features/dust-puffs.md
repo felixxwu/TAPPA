@@ -2,13 +2,13 @@
 
 `Dust` (`crates/render/src/emitters.rs`) leaves a trail of **opaque, flat-shaded
 low-poly clouds** behind every wheel while the car drives on a road: gravel-coloured on
-gravel, near-white on tarmac. `Effects` (`crates/render/src/effects.rs`) turns the live
+gravel, near-white on tarmac, none on an ice patch (`WheelIn::ice_weight` above `ICE_WEIGHT_MAX`, set by `wheel_ice` in `crates/app/src/viewer.rs`; [snow-region.md](snow-region.md)). `Effects` (`crates/render/src/effects.rs`) turns the live
 puffs into triangles each frame. The other wheel effect, [wheel debris](wheel-dust.md),
 throws grass and clods off-road.
 
 **Tests:** `crates/render/src/effects.rs`
 (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`,
-`wet_roads_raise_no_dust`, `ghost_cars_keep_their_own_dust_smoke_and_flames`). **Look check:** `viewer --game-shot=<tick>` on a gravel
+`wet_roads_raise_no_dust`, `icy_ground_raises_no_dust_but_snowy_gravel_does`, `ghost_cars_keep_their_own_dust_smoke_and_flames`). **Look check:** `viewer --game-shot=<tick>` on a gravel
 stretch of the replay (CLAUDE.md, "Looking at the game").
 
 ## Why opaque meshes

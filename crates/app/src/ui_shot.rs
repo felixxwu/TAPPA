@@ -25,7 +25,6 @@ const PAGES: [&str; 29] = [
     "multiplayer", "join_code", "main_in_lobby",
 ];
 const MONEY: i64 = 3000;
-const LEVEL: i64 = 4;
 const LOBBY: (&str, usize) = ("K7Q2", 3);
 const HUD_STATES: &str = include_str!("../../../benchmark/flows/hud_states.json");
 
@@ -256,12 +255,12 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             list.quads.clear();
             paint(&tree, page.root, &font, &mut list);
             chrome::paint_fullscreen_button(chrome::pause_button(FRAME), &mut list);
-            chrome::paint_money(FRAME, MONEY, LEVEL, None, &font, &mut list);
+            chrome::paint_money(FRAME, MONEY, None, &font, &mut list);
             paint(&tree, c.root, &font, &mut list);
         }
         if has_money(name) && name != "confirm" {
             chrome::paint_fullscreen_button(chrome::pause_button(FRAME), &mut list);
-            chrome::paint_money(FRAME, MONEY, LEVEL, (name == "main_in_lobby").then_some(LOBBY), &font, &mut list);
+            chrome::paint_money(FRAME, MONEY, (name == "main_in_lobby").then_some(LOBBY), &font, &mut list);
         }
         if let Some(strip) = preview_strip.as_mut() {
             let c = config::Config::defaults();
@@ -341,8 +340,7 @@ fn sample_standings() -> Vec<game::pages::common::Entry> {
 }
 
 fn sample_results() -> game::pages::results::Results {
-    game::pages::results::Results { title: "Stage 3 cleared".into(), time: "Time 1:52.4   Target 1:58.0".into(), lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200,
-        xp: Some(game::pages::results::XpGain { from: 2500, gained: 3000, curve: game::world_systems::run::levels::Curve { base: 3000.0, growth: 1.3 }, opens: "Fjord Focal".into() }) }
+    game::pages::results::Results { title: "Stage 3 cleared".into(), time: "Time 1:52.4   Target 1:58.0".into(), lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200 }
 }
 
 fn sample_roadmap() -> game::pages::roadmap::Roadmap {

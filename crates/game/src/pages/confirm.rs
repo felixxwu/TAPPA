@@ -69,7 +69,7 @@ pub fn build(tree: &mut Tree, spec: &ConfirmSpec) -> Page {
             let line = tree.add(Some(table), Kind::HBox { sep: theme::GAP as f32 });
             let name = tree.label(line, &s.name, Role::Dim);
             tree.m(name).h_expand = true;
-            let before = tree.label(line, &s.before, Role::Ink);
+            let before = tree.label(line, &s.before, if s.before.starts_with("PI ") { Role::Accent } else { Role::Ink });
             tree.m(before).min[0] = VALUE_W;
             let role = match s.better {
                 Some(true) => Role::Green,

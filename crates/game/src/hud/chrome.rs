@@ -65,10 +65,9 @@ pub fn money_text(money: i64) -> String {
     ui::number::money(money)
 }
 
-pub fn paint_money(screen: [f32; 2], money: i64, level: i64, lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) {
+pub fn paint_money(screen: [f32; 2], money: i64, lobby: Option<(&str, usize)>, font: &FontMetrics, out: &mut DrawList) {
     let corner = pause_button(screen);
     let right = money_box(corner.x - 8.0, corner, &money_text(money), theme::MONEY, font, out);
-    let right = money_box(right, corner, &format!("Level {level}"), theme::LEVEL, font, out);
     if let Some((code, n)) = lobby {
         money_box(right, corner, &format!("Lobby {code} · {n}"), theme::INK, font, out);
     }

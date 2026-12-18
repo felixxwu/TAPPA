@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 const TAU: f32 = std::f32::consts::TAU;
 const ROAD_WEIGHT_MIN: f32 = 0.5;
 const TARMAC_WEIGHT_MAX: f32 = 0.5;
+const ICE_WEIGHT_MAX: f32 = 0.5;
 const MARK_ROAD_MIN: f32 = 0.05;
 
 fn num(c: &Config, name: &str) -> f64 {
@@ -215,6 +216,7 @@ pub struct WheelIn {
     pub front: bool,
     pub road_weight: f32,
     pub tarmac_weight: f32,
+    pub ice_weight: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -328,7 +330,7 @@ impl Dust {
                 rate = rate.max(scrub.length() as f64);
             }
             let mut tint = None;
-            if rate > 0.0 && !p.wet {
+            if rate > 0.0 && !p.wet && w.ice_weight < ICE_WEIGHT_MAX {
                 tint = self.colour_for(p, w.road_weight, w.tarmac_weight);
                 if w.tarmac_weight > TARMAC_WEIGHT_MAX && !sliding {
                     tint = None;

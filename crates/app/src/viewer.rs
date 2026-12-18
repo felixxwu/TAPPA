@@ -654,6 +654,11 @@ fn ghost_lamps(game: &Game, vis: &CarVisual, brake: f32) -> render::Lamps {
     render::Lamps { head: vis.head.clone(), tail: vis.tail.clone(), head_level: levels.head, tail_level: levels.tail, look: render::LampLook::from_config(&game.config) }
 }
 
+fn wheel_ice(game: &Game, x: f32, z: f32, road: f32) -> f32 {
+    let c = &game.config;
+    engine_sim::surface::ice_weight(c.f64("deep_snow_depth_m") > 0.0, road, x as f64, z as f64, c.f64("ice_noise_freq_per_m"), c.f64("ice_noise_cutoff")) as f32
+}
+
 fn ghost_wheel_inputs(game: &Game, basis: Mat3, origin: Vec3, mounts: &[render::car::WheelMount], speed: f32) -> Vec<render::emitters::WheelIn> {
     let fwd = (-basis.z_axis).normalize_or_zero();
     let vel = fwd * speed;
@@ -675,6 +680,7 @@ fn ghost_wheel_inputs(game: &Game, basis: Mat3, origin: Vec3, mounts: &[render::
                 front: m.front,
                 road_weight: surf.road,
                 tarmac_weight: surf.tarmac,
+                ice_weight: wheel_ice(game, pos.x, pos.z, surf.road),
             }
         })
         .collect()
@@ -709,6 +715,7 @@ fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::e
                 front: dt.specs[i].use_as_steering,
                 road_weight: surf.road,
                 tarmac_weight: surf.tarmac,
+                ice_weight: wheel_ice(game, pos.x as f32, pos.z as f32, surf.road),
             }
         })
         .collect();

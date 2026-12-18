@@ -209,6 +209,7 @@ pub struct Entry {
     pub key: String,
     pub title: String,
     pub subtitle: String,
+    pub note: String,
     pub perf: String,
     pub desc: String,
     pub extra: String,
@@ -338,7 +339,7 @@ pub fn card_page(tree: &mut Tree, spec: &CardSpec) -> Page {
         if e.greyed {
             tree.m(b).color = theme::MUTED;
         }
-        for (t, role, wraps) in [(&e.desc, Role::Dim, true), (&e.subtitle, Role::Dim, true), (&e.perf, Role::Dim, false), (&e.extra, e.role.unwrap_or(if e.dim_extra { Role::Dim } else { Role::Money }), false)] {
+        for (t, role, wraps) in [(&e.desc, Role::Dim, true), (&e.subtitle, Role::Dim, true), (&e.perf, Role::Accent, false), (&e.extra, e.role.unwrap_or(if e.dim_extra { Role::Dim } else { Role::Money }), false), (&e.note, Role::Dim, true)] {
             if !t.is_empty() {
                 let l = tree.label(col, t, role);
                 if let Kind::Label { center, wrap, .. } = &mut tree.m(l).kind {

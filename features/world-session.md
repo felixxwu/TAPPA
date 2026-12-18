@@ -23,7 +23,7 @@ level's spawn.
 The settings page's Wipe (`pages/settings.rs`), once confirmed (`pages/confirm.rs`, "Wipe
 everything"), queues `Cmd::Wipe` (`pages/menus.rs` `popup_key`), which `pages/account.rs` runs as
 `Persist::new_game`: it
-erases the level's settings (money, cars, car, pose, rally, run stats, XP, garage and the retired keys
+erases the level's settings (money, cars, car, pose, rally, run stats, garage and the retired keys
 in `RETIRED`), resets the profile to `save::default_profile` keeping only `cloud_revision`,
 `cloud_uid` and `settings` (`Profile::reset_new_game`), restores `level_start_money` and the authored
 `level_car_id`, gives the starter car, respawns at the spawn and publishes the wipe to the cloud

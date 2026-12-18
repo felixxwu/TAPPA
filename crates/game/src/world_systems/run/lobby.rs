@@ -18,12 +18,11 @@ pub struct Standing {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Msg {
     Hello {
-        level: i64,
         version: u32,
         #[serde(default)]
         bake: String,
     },
-    Members(Vec<(String, i64)>),
+    Members(Vec<String>),
     Refused(String),
     Propose { opponent: String, seed: u64 },
     Accept { car: String },
@@ -95,9 +94,8 @@ pub struct Lobby {
     code: String,
     me: String,
     host: String,
-    level: i64,
     bake: String,
-    members: Vec<(String, i64)>,
+    members: Vec<String>,
     offer: Option<(String, u64)>,
     accepted: BTreeSet<String>,
     racers: Vec<String>,
@@ -124,17 +122,16 @@ fn send(to: Option<&str>, msg: Msg) -> Out {
 }
 
 impl Lobby {
-    pub fn host(code: &str, me: &str, level: i64) -> Lobby {
-        Lobby::guest(code, me, me, level)
+    pub fn host(code: &str, me: &str) -> Lobby {
+        Lobby::guest(code, me, me)
     }
 
-    pub fn guest(code: &str, me: &str, host: &str, level: i64) -> Lobby {
+    pub fn guest(code: &str, me: &str, host: &str) -> Lobby {
         Lobby {
             code: code.to_string(),
             me: me.to_string(),
             host: host.to_string(),
-            level,
-            members: vec![(me.to_string(), level)],
+            members: vec![me.to_string()],
             ..Lobby::default()
         }
     }
@@ -165,7 +162,7 @@ impl Lobby {
 
     pub fn joined(&mut self, peer: &str) -> Vec<Out> {
         if !self.is_host() && peer == self.host {
-            return vec![send(Some(peer), Msg::Hello { level: self.level, version: PROTOCOL, bake: self.bake.clone() })];
+            return vec![send(Some(peer), Msg::Hello { version: PROTOCOL, bake: self.bake.clone() })];
         }
         vec![]
     }
@@ -174,10 +171,10 @@ impl Lobby {
         if !self.is_host() {
             return if peer == self.host { vec![Out::Event(Event::Ended("The host left".into()))] } else { vec![] };
         }
-        if !self.members.iter().any(|m| m.0 == peer) {
+        if !self.members.iter().any(|m| *m == peer) {
             return vec![];
         }
-        self.members.retain(|m| m.0 != peer);
+        self.members.retain(|m| *m != peer);
         self.racers.retain(|r| r != peer);
         self.accepted.remove(peer);
         self.ready.remove(peer);
@@ -200,19 +197,19 @@ impl Lobby {
 
     fn host_receive(&mut self, from: &str, msg: Msg, now: f64) -> Vec<Out> {
         match msg {
-            Msg::Hello { level, version, bake } => {
+            Msg::Hello { version, bake } => {
                 if version != PROTOCOL {
                     return vec![send(Some(from), Msg::Refused("Update the game to join".into()))];
                 }
                 if bake != self.bake {
                     return vec![send(Some(from), Msg::Refused(format!("Different map data (yours {}, host {})", short_key(&bake), short_key(&self.bake))))];
                 }
-                match self.members.iter().position(|m| m.0 == from) {
-                    Some(i) => self.members[i].1 = level,
+                match self.members.iter().position(|m| *m == from) {
+                    Some(_) => {}
                     None if self.members.len() >= MAX_PLAYERS => {
                         return vec![send(Some(from), Msg::Refused("Lobby is full".into()))];
                     }
-                    None => self.members.push((from.to_string(), level)),
+                    None => self.members.push(from.to_string()),
                 }
                 vec![send(None, Msg::Members(self.members.clone()))]
             }
@@ -240,8 +237,8 @@ impl Lobby {
                 let out = self
                     .members
                     .iter()
-                    .filter(|m| m.0 != self.me && m.0 != from)
-                    .map(|m| send(Some(&m.0), Msg::Pose(pose.clone())))
+                    .filter(|m| **m != self.me && **m != from)
+                    .map(|m| send(Some(m), Msg::Pose(pose.clone())))
                     .collect();
                 self.poses.insert(pose.id.clone(), pose);
                 out
@@ -269,7 +266,7 @@ impl Lobby {
             }
             Msg::Start => {
                 let Some((opponent, seed)) = self.offer.take() else { return vec![] };
-                self.racers = self.members.iter().map(|m| m.0.clone()).collect();
+                self.racers = self.members.iter().map(|m| m.clone()).collect();
                 Event::Start { opponent, seed }
             }
             Msg::Go { stage } => {
@@ -495,7 +492,7 @@ impl Lobby {
     }
 
     pub fn player_number(&self, id: &str) -> usize {
-        self.members.iter().position(|m| m.0 == id).map_or(0, |i| i + 1)
+        self.members.iter().position(|m| m == id).map_or(0, |i| i + 1)
     }
 
     fn broadcast(&self, msg: Msg, event: Event) -> Vec<Out> {
@@ -510,12 +507,12 @@ impl Lobby {
     }
 
     fn check_start(&mut self) -> Vec<Out> {
-        if self.offer.is_none() || !self.members.iter().all(|m| self.accepted.contains(&m.0)) {
+        if self.offer.is_none() || !self.members.iter().all(|m| self.accepted.contains(m)) {
             return vec![];
         }
         let (opponent, seed) = self.offer.take().unwrap();
         self.accepted.clear();
-        self.racers = self.members.iter().map(|m| m.0.clone()).collect();
+        self.racers = self.members.iter().map(|m| m.clone()).collect();
         self.broadcast(Msg::Start, Event::Start { opponent, seed })
     }
 
@@ -632,17 +629,17 @@ mod tests {
     }
 
     impl Room {
-        fn new(levels: &[i64]) -> Room {
-            let mut room = Room { lobbies: vec![Lobby::host("K7Q2", "h", levels[0])], queue: VecDeque::new(), events: BTreeMap::new() };
-            for &level in &levels[1..] {
-                room.add(level);
+        fn new(players: usize) -> Room {
+            let mut room = Room { lobbies: vec![Lobby::host("K7Q2", "h")], queue: VecDeque::new(), events: BTreeMap::new() };
+            for _ in 1..players {
+                room.add();
             }
             room
         }
 
-        fn add(&mut self, level: i64) {
+        fn add(&mut self) {
             let g = id(self.lobbies.len());
-            self.lobbies.push(Lobby::guest("K7Q2", &g, "h", level));
+            self.lobbies.push(Lobby::guest("K7Q2", &g, "h"));
             self.act("h", |l| l.joined(&g));
             self.act(&g, |l| l.joined("h"));
             self.pump(0.0);
@@ -724,7 +721,7 @@ mod tests {
 
     #[test]
     fn members_reach_everyone() {
-        let mut room = Room::new(&[3, 1, 5]);
+        let mut room = Room::new(3);
         for w in room.everyone() {
             assert_eq!(room.lobby(&w).count(), 3);
             assert_eq!(room.lobby(&w).player_number("h"), 1);
@@ -733,19 +730,19 @@ mod tests {
 
     #[test]
     fn eight_players_fit_and_a_ninth_and_an_old_version_are_refused() {
-        let mut room = Room::new(&[1; MAX_PLAYERS]);
+        let mut room = Room::new(MAX_PLAYERS);
         assert_eq!(room.lobby("h").count(), MAX_PLAYERS);
-        room.add(1);
+        room.add();
         assert_eq!(room.events(&format!("g{MAX_PLAYERS}")), vec![Event::Ended("Lobby is full".into())]);
         assert_eq!(room.lobby("h").count(), MAX_PLAYERS);
         assert_eq!(room.lobby("h").player_number(&format!("g{}", MAX_PLAYERS - 1)), MAX_PLAYERS);
-        let out = room.lobby("h").receive("old", Msg::Hello { level: 1, version: PROTOCOL + 1, bake: String::new() }, 0.0);
+        let out = room.lobby("h").receive("old", Msg::Hello { version: PROTOCOL + 1, bake: String::new() }, 0.0);
         assert_eq!(out, vec![send(Some("old"), Msg::Refused("Update the game to join".into()))]);
     }
 
     #[test]
     fn one_decline_cancels_the_rally_for_everyone() {
-        let mut room = Room::new(&[1, 1, 1]);
+        let mut room = Room::new(3);
         room.act("h", |l| l.propose("rival", 42));
         room.pump(0.0);
         assert!(room.all_got(&Event::Proposed { opponent: "rival".into(), seed: 42 }));
@@ -761,7 +758,7 @@ mod tests {
 
     #[test]
     fn start_waits_for_every_accept() {
-        let mut room = Room::new(&[1, 1, 1]);
+        let mut room = Room::new(3);
         room.act("h", |l| l.propose("rival", 42));
         room.pump(0.0);
         let start = Event::Start { opponent: "rival".into(), seed: 42 };
@@ -777,7 +774,7 @@ mod tests {
 
     #[test]
     fn go_waits_for_every_ready() {
-        let mut room = Room::new(&[1, 1]);
+        let mut room = Room::new(2);
         room.act("h", |l| l.propose("rival", 42));
         room.pump(0.0);
         for w in ["h", "g1"] {
@@ -794,7 +791,7 @@ mod tests {
 
     #[test]
     fn a_draft_offer_reaches_every_guest() {
-        let mut room = Room::new(&[1, 1]);
+        let mut room = Room::new(2);
         room.race();
         room.act("h", |l| l.send_draft(0, vec!["engine".into(), "tyres".into()]));
         room.pump(0.0);
@@ -805,7 +802,7 @@ mod tests {
 
     #[test]
     fn a_guest_waiting_for_the_offer_is_told_when_it_arrives() {
-        let mut room = Room::new(&[1, 1]);
+        let mut room = Room::new(2);
         room.race();
         room.act("g1", |l| l.await_draft(0));
         room.pump(0.0);
@@ -819,7 +816,7 @@ mod tests {
     #[test]
     fn any_beat_clears_the_stage() {
         for (beats, cleared) in [([false, true, false], true), ([false, false, false], false)] {
-            let mut room = Room::new(&[1, 1, 1]);
+            let mut room = Room::new(3);
             room.race();
             for (w, beat) in ["h", "g1", "g2"].into_iter().zip(beats) {
                 room.act(w, |l| l.finished(0, beat, 12.0, 5.0));
@@ -831,7 +828,7 @@ mod tests {
 
     #[test]
     fn the_wait_ends_thirty_seconds_after_the_first_finish() {
-        let mut room = Room::new(&[1, 1]);
+        let mut room = Room::new(2);
         room.race();
         room.act("g1", |l| l.finished(0, true, 12.0, 10.0));
         room.pump(10.0);
@@ -845,7 +842,7 @@ mod tests {
 
     #[test]
     fn a_dropped_guest_counts_as_gave_up() {
-        let mut room = Room::new(&[1, 1, 1]);
+        let mut room = Room::new(3);
         room.race();
         room.act("h", |l| l.finished(0, false, 12.0, 5.0));
         room.act("g1", |l| l.finished(0, true, 11.0, 5.0));
@@ -857,7 +854,7 @@ mod tests {
 
     #[test]
     fn only_the_host_can_quit_the_rally() {
-        let mut room = Room::new(&[1, 1, 1]);
+        let mut room = Room::new(3);
         room.race();
         let queued = room.queue.len();
         room.act("g2", |l| l.quit_rally(0));
@@ -870,7 +867,7 @@ mod tests {
 
     #[test]
     fn the_host_leaving_ends_the_lobby() {
-        let mut room = Room::new(&[1, 1, 1]);
+        let mut room = Room::new(3);
         room.act("h", |l| l.leave());
         room.pump(0.0);
         assert_eq!(room.events("g1"), vec![Event::Ended("The host left".into())]);
@@ -879,9 +876,9 @@ mod tests {
     }
 
     fn hello_from(bake: &str) -> Vec<Out> {
-        let mut host = Lobby::host("K7Q2", "h", 1);
+        let mut host = Lobby::host("K7Q2", "h");
         host.set_bake("aaaa1111-v14-n1");
-        let mut guest = Lobby::guest("K7Q2", "g", "h", 1);
+        let mut guest = Lobby::guest("K7Q2", "g", "h");
         guest.set_bake(bake);
         let Some(Out::Send { msg, .. }) = guest.joined("h").pop() else { panic!("a guest greets the host") };
         host.receive("g", msg, 0.0)
@@ -894,12 +891,12 @@ mod tests {
 
     #[test]
     fn a_guest_on_the_same_bake_joins() {
-        assert_eq!(hello_from("aaaa1111-v14-n1"), vec![send(None, Msg::Members(vec![("h".into(), 1), ("g".into(), 1)]))]);
+        assert_eq!(hello_from("aaaa1111-v14-n1"), vec![send(None, Msg::Members(vec!["h".into(), "g".into()]))]);
     }
 
     #[test]
     fn guest_poses_are_relayed_to_the_other_guests() {
-        let mut room = Room::new(&[1, 1, 1]);
+        let mut room = Room::new(3);
         room.race();
         room.act("g1", |_| vec![send(None, Msg::Pose(pose("g1")))]);
         room.pump(1.0);
@@ -911,7 +908,7 @@ mod tests {
 
     #[test]
     fn still_driving_lists_who_has_not_finished() {
-        let mut room = Room::new(&[1, 1, 1]);
+        let mut room = Room::new(3);
         room.race();
         assert_eq!(room.lobby("h").still_driving(), vec!["h", "g1", "g2"]);
         room.act("g1", |l| l.finished(0, false, 13.0, 5.0));
@@ -922,7 +919,7 @@ mod tests {
 
     #[test]
     fn still_driving_is_exact_on_guests_too() {
-        let mut room = Room::new(&[1, 1, 1]);
+        let mut room = Room::new(3);
         room.race();
         room.act("g1", |l| l.finished(0, false, 13.0, 5.0));
         room.act("h", |l| l.gave_up(0, 5.0));
@@ -934,7 +931,7 @@ mod tests {
 
     #[test]
     fn wait_left_counts_down_from_the_first_finish() {
-        let mut room = Room::new(&[1, 1, 1]);
+        let mut room = Room::new(3);
         room.race();
         assert_eq!(room.lobby("h").wait_left(5.0), None);
         room.act("g1", |l| l.finished(0, true, 12.0, 10.0));
@@ -947,7 +944,7 @@ mod tests {
 
     #[test]
     fn a_wreck_notifies_the_other_players_but_giving_up_does_not() {
-        let mut room = Room::new(&[1, 1]);
+        let mut room = Room::new(2);
         room.race();
         room.act("g1", |l| l.wrecked(0, 1.0));
         room.pump(1.0);
@@ -957,14 +954,14 @@ mod tests {
         assert!(room.lobby("h").still_driving().contains(&"h".to_string()));
         assert!(!room.lobby("h").still_driving().contains(&"g1".to_string()));
 
-        let mut room = Room::new(&[1, 1]);
+        let mut room = Room::new(2);
         room.race();
         room.act("h", |l| l.wrecked(0, 2.0));
         room.pump(2.0);
         assert_eq!(room.lobby("g1").wreck_notice(2.0).as_deref(), Some("Player 1 wrecked"));
         assert!(room.lobby("h").wreck_notice(2.0).is_none());
 
-        let mut room = Room::new(&[1, 1]);
+        let mut room = Room::new(2);
         room.race();
         room.act("g1", |l| l.gave_up(0, 3.0));
         room.pump(3.0);
@@ -973,7 +970,7 @@ mod tests {
 
     #[test]
     fn standings_order_finishers_by_time_with_gave_up_and_timeouts_last_and_reach_everyone() {
-        let mut room = Room::new(&[1, 1, 1]);
+        let mut room = Room::new(3);
         room.race();
         room.act("g1", |l| l.finished(0, true, 12.5, 5.0));
         room.pump(5.0);
@@ -987,7 +984,7 @@ mod tests {
             assert_eq!(room.lobby(&w).standings(), want, "{w}");
         }
 
-        let mut room = Room::new(&[1, 1]);
+        let mut room = Room::new(2);
         room.race();
         room.act("g1", |l| l.finished(0, true, 11.0, 5.0));
         room.pump(5.0);

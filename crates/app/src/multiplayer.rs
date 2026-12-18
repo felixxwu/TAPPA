@@ -54,8 +54,7 @@ impl Mp {
             }
             match ev {
                 NetEvent::Ready { code, me, host } => {
-                    let level = game.run_level().level;
-                    game.systems.lobby = Some(if me == host { Lobby::host(&code, &me, level) } else { Lobby::guest(&code, &me, &host, level) });
+                    game.systems.lobby = Some(if me == host { Lobby::host(&code, &me) } else { Lobby::guest(&code, &me, &host) });
                     game.systems.lobby_pending = None;
                     self.me = me;
                 }

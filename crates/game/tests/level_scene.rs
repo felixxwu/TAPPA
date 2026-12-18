@@ -155,3 +155,22 @@ fn snow_under_the_car_seats_the_bog_drag_and_leaving_it_clears_it() {
     game.set_snow(0.0);
     assert_eq!((game.car.tuning.deep_snow_drag, game.car.drivetrain.cfg.deep_snow_depth_m), (0.0, 0.0));
 }
+
+#[test]
+fn snow_ices_patches_of_the_road_and_leaves_the_rest_alone() {
+    let Some(mut game) = load() else { return };
+    let Some(rec) = read("benchmark/runs/hafren.rec").and_then(|r| Recording::parse(&r).ok()) else { return };
+    let points: Vec<_> = (0..).map_while(|i| rec.pose(i * 25)).map(|p| p.origin()).collect();
+    let grip = |game: &Game, at: &gdcompat::Vec3| {
+        engine_sim::surface::surface_tire_params(&game.car.drivetrain.cfg, 1.0, game.surface.as_deref(), *at)
+    };
+    let dry: Vec<_> = points.iter().map(|p| grip(&game, p)).collect();
+    assert!(dry.iter().all(|s| s.ice_weight == 0.0), "no ice without snow");
+    game.set_snow(1.0);
+    let snowy: Vec<_> = points.iter().map(|p| grip(&game, p)).collect();
+    assert!(snowy.iter().any(|s| s.ice_weight > 0.5), "some road is icy");
+    assert!(snowy.iter().any(|s| s.ice_weight == 0.0 && s.road_weight > 0.9), "some road is bare");
+    for (d, s) in dry.iter().zip(&snowy) {
+        if s.ice_weight > 0.5 { assert!(s.mu_mult < d.mu_mult, "ice is slipperier"); }
+    }
+}

@@ -420,15 +420,18 @@ mod tests {
         let Ok(parts) = load_parts(paths.clone(), files.clone(), car.clone(), host.shared.clone()).try_recv() else { return };
         let Ok(parts) = parts else { return };
         let mut seat = Seat::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, parts, "local2".into(), Device::Pad(0), &car, [640, 0, 640, 720]).unwrap();
-        host.systems.lobby = Some(Lobby::host("K7Q2", "host", 1));
-        seat.play.game.systems.lobby = Some(Lobby::guest("K7Q2", "local2", "host", 1));
+        host.systems.lobby = Some(Lobby::host("K7Q2", "host"));
+        seat.play.game.systems.lobby = Some(Lobby::guest("K7Q2", "local2", "host"));
         seat.play.game.lobby_joined("host");
         pump(&mut host, &mut seat.play.game);
         let mut host_shell = Shell::with_font(&gpu, font);
         host_shell.prepare(&gpu, Some(&host), (1280, 720), 1.0 / 60.0, 1.0);
         host_shell.run_step(&mut host);
+        for k in ["run_entry_below", "run_entry_above"] {
+            let _ = host.config.set(k, config::Value::Float(10_000.0));
+        }
         host.run_key("start");
-        let opponent = host.opponents().into_iter().find(|o| host.opponent_open(o)).expect("a rally open at level 1");
+        let opponent = host.opponents().into_iter().find(|o| host.opponent_open(o)).expect("a rally open");
         host.run_key(&format!("opp:{opponent}"));
         pump(&mut host, &mut seat.play.game);
         assert_eq!(seat.play.game.systems.run_screen, Screen::Cars);

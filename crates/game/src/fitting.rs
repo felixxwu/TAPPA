@@ -28,6 +28,10 @@ fn text<'a>(row: Option<&'a C>, key: &str) -> Option<&'a str> {
     row.and_then(|r| r.get(key)).and_then(C::as_str)
 }
 
+fn kit_mass(cat: &Catalogue, mode: i64) -> f64 {
+    rows(cat, "kits").iter().find(|k| k.get("mode").and_then(C::as_i64) == Some(mode)).and_then(|k| k.get("mass_kg")).and_then(C::as_f64).unwrap_or(0.0)
+}
+
 pub fn kit_mode(id: &str) -> Option<i64> {
     id.strip_prefix("drivetrain:")?.parse().ok()
 }
@@ -263,13 +267,16 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     }
     let stock_mode = stock_mode(cat, model);
     let mut mode = None;
+    let mut added = 0.0;
     put(&mut cfg, "max_hp_mult", authored.f64("max_hp_mult"));
     let mut flat = cfg.clone();
     for p in owned["parts"].as_array().into_iter().flatten() {
         let id = id_of(p);
         if let Some(m) = kit_mode(id) {
             mode = Some(m);
+            added += kit_mass(cat, m) - kit_mass(cat, stock_mode);
         } else if let Some(row) = boost(cat, id) {
+            added += num(row.get("mass_kg"));
             let level = match text(Some(row), "follows") {
                 Some(system) => level_on(owned, system).unwrap_or(1),
                 None => p.get("level").and_then(Value::as_i64).unwrap_or(1),
@@ -287,6 +294,8 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     }
     let size = (cfg.f64("peak_torque") / base.f64("run_boost_supercharger_torque_ref")).min(1.0);
     scale(&mut cfg, "supercharger_parasitic_coef", size);
+    let mass = cfg.f64("mass") + added;
+    put(&mut cfg, "mass", mass);
     let max_hp = spec.get("max_hp").and_then(C::as_f64).unwrap_or(1000.0) * cfg.f64("max_hp_mult");
     let (g, b, a) = (tune_axis(Some(spec), owned, "grip_balance"), tune_axis(Some(spec), owned, "brake_bias"), tune_axis(Some(spec), owned, "aero_balance"));
     let (gs, aspan) = (cfg.f64("tuning_grip_authority"), cfg.f64("tuning_aero_authority"));

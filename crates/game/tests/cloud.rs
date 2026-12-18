@@ -156,12 +156,12 @@ fn remote_profile(server: &Rc<RefCell<Server>>, uid: &str) -> Value {
 fn first_sign_in_uploads_progress_settings_but_not_device_settings() {
     let (server, mut d) = setup();
     d.profile.set_setting("volume", json!(0.5), d.now);
-    d.profile.set_setting("run_xp", json!(40), d.now);
+    d.profile.set_setting("run_stats", json!(40), d.now);
     d.sign_in("a@b.co");
     assert_eq!(d.cloud.sync_status(), Status::Synced);
     let blob = remote_profile(&server, "uid-a@b.co");
     assert!(blob["settings"].get("volume").is_none());
-    assert_eq!(blob["settings"]["run_xp"], 40);
+    assert_eq!(blob["settings"]["run_stats"], 40);
     assert_eq!(d.revision(), 1);
     assert_eq!(d.profile.get_setting("volume"), Some(&json!(0.5)));
 }
@@ -198,13 +198,13 @@ fn progress_kept_in_settings_reaches_another_device() {
     let (server, mut a) = setup();
     a.sign_in("a@b.co");
     a.profile.set_setting("level_money", json!(900), a.now);
-    a.profile.set_setting("run_xp", json!(55), a.now);
+    a.profile.set_setting("run_stats", json!(55), a.now);
     assert!(a.profile.has_unsynced());
     a.run(12.0);
     let mut b = Device::new(&server, Config::new(false, "linux", false));
     b.sign_in("a@b.co");
     assert_eq!(b.profile.get_setting("level_money"), Some(&json!(900)));
-    assert_eq!(b.profile.get_setting("run_xp"), Some(&json!(55)));
+    assert_eq!(b.profile.get_setting("run_stats"), Some(&json!(55)));
 }
 
 #[test]
