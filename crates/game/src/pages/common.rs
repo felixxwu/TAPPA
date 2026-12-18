@@ -600,10 +600,14 @@ pub fn grid_page(tree: &mut Tree, spec: &GridSpec) -> Page {
             tree.m(tile).h_expand = true;
             tree.m(tile).style = Some(theme::mark_panel_focused(false, GRID_CARD_PAD));
             let stack = tree.add(Some(tile), Kind::VBox { sep: 2.0 });
+            let above = tree.add(Some(stack), Kind::Control);
+            tree.m(above).v_expand = true;
             let icon = tree.add(Some(stack), if e.icon.is_empty() { Kind::Control } else { Kind::Icon { name: e.icon.clone() } });
             tree.m(icon).min = [GRID_SLOT_ICON, GRID_SLOT_ICON];
             tree.m(icon).h_align = Align::Center;
             centred_label(tree, stack, &e.title, if e.icon.is_empty() { Role::Muted } else { Role::Ink }, true);
+            let below = tree.add(Some(stack), Kind::Control);
+            tree.m(below).v_expand = true;
         }
     }
     let scroll = tree.add(Some(col), Kind::Scroll { follow_focus: true, scroll_y: 0.0 });

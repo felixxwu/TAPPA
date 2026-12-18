@@ -1816,3 +1816,25 @@ fn the_parts_grid_slot_tiles_share_one_width_with_the_icon_above_the_name() {
     let icon = tree.descendants(tyres).into_iter().find(|&i| matches!(tree.n(i).kind, Kind::Icon { .. })).unwrap();
     assert!(tree.n(icon).rect.y + tree.n(icon).rect.h <= tree.n(label(&tree, "Fitted tyres")).rect.y + 1.0, "icon above the name");
 }
+
+#[test]
+fn the_parts_grid_slot_tile_contents_are_centred_in_the_tile() {
+    use ui::layout::Kind;
+    let Some(font) = font() else { return };
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, &grid_run_page(14));
+    for _ in 0..4 {
+        tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    }
+    let find = |tree: &Tree, root: ui::NodeId, f: &dyn Fn(&Kind) -> bool| tree.descendants(root).into_iter().find(|&i| f(&tree.n(i).kind)).unwrap();
+    let name = find(&tree, page.root, &|k| matches!(k, Kind::Label { text, .. } if text.eq_ignore_ascii_case("Fitted tyres")));
+    let tile = tree.ancestors(name).into_iter().find(|&a| matches!(tree.n(a).kind, Kind::Panel)).unwrap();
+    let icon = find(&tree, tile, &|k| matches!(k, Kind::Icon { .. }));
+    let (t, i, n) = (tree.n(tile).rect, tree.n(icon).rect, tree.n(name).rect);
+    let (above, below) = (i.y - t.y, t.y + t.h - (n.y + n.h));
+    assert!((above - below).abs() <= 2.0, "space above {above}, below {below}");
+    let (left, right) = (n.x - t.x, t.x + t.w - (n.x + n.w));
+    assert!((left - right).abs() <= 2.0, "label offset left {left}, right {right}");
+    let (il, ir) = (i.x - t.x, t.x + t.w - (i.x + i.w));
+    assert!((il - ir).abs() <= 2.0, "icon offset left {il}, right {ir}");
+}
