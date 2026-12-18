@@ -5,15 +5,28 @@ use super::lobby::Pose;
 const DELAY: f64 = 0.2;
 const TIMEOUT: f64 = 0.5;
 const KEEP: usize = 10;
+const OFFSET_DRIFT: f64 = 0.02;
+const OFFSET_CATCH_UP: f64 = 0.1;
 
 #[derive(Clone, Debug, Default)]
 pub struct Track {
     poses: Vec<(f64, Pose)>,
+    offset_s: f64,
 }
 
 impl Track {
     pub fn push(&mut self, pose: Pose, now: f64) {
-        self.poses.push((now, pose));
+        let sample_s = now - pose.t;
+        let restarted = self.poses.last().is_none_or(|(_, last)| pose.stage != last.stage || pose.t < last.t);
+        if restarted {
+            self.poses.clear();
+            self.offset_s = sample_s;
+        } else {
+            let rate = if sample_s < self.offset_s { OFFSET_CATCH_UP } else { OFFSET_DRIFT };
+            self.offset_s += (sample_s - self.offset_s) * rate;
+        }
+        let key = (pose.t + self.offset_s).max(self.poses.last().map_or(f64::MIN, |(k, _)| *k));
+        self.poses.push((key, pose));
         if self.poses.len() > KEEP {
             self.poses.remove(0);
         }
@@ -93,13 +106,18 @@ mod tests {
         }
     }
 
+    fn timed(mut p: Pose, t: f64) -> Pose {
+        p.t = t;
+        p
+    }
+
     const ID: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
     #[test]
     fn a_track_draws_two_tenths_of_a_second_behind() {
         let mut t = Track::default();
-        t.push(pose(0.0, ID), 1.0);
-        t.push(pose(10.0, ID), 1.2);
+        t.push(timed(pose(0.0, ID), 1.0), 1.0);
+        t.push(timed(pose(10.0, ID), 1.2), 1.2);
         let p = t.at(1.3).unwrap();
         assert!((p.pos[0] - 5.0).abs() < 1e-4, "{:?}", p.pos);
         assert!((p.speed - 5.0).abs() < 1e-4);
@@ -108,9 +126,9 @@ mod tests {
     #[test]
     fn a_late_packet_does_not_hold_the_car_still() {
         let mut t = Track::default();
-        t.push(pose(0.0, ID), 1.0);
-        t.push(pose(10.0, ID), 1.0 + 1.0 / 15.0);
-        t.push(pose(20.0, ID), 1.0 + 0.25);
+        t.push(timed(pose(0.0, ID), 1.0), 1.0);
+        t.push(timed(pose(10.0, ID), 1.0 + 1.0 / 15.0), 1.0 + 1.0 / 15.0);
+        t.push(timed(pose(20.0, ID), 1.0 + 0.25), 1.0 + 0.25);
         let p = t.at(1.25).unwrap();
         assert!(p.pos[0] > 5.0 && p.pos[0] < 20.0, "held then jumped: {:?}", p.pos);
     }
@@ -119,7 +137,7 @@ mod tests {
     fn a_track_goes_quiet_after_half_a_second_without_poses() {
         let mut t = Track::default();
         assert!(t.at(0.0).is_none());
-        t.push(pose(3.0, ID), 1.0);
+        t.push(timed(pose(3.0, ID), 1.0), 1.0);
         assert_eq!(t.at(1.4).unwrap().pos[0], 3.0);
         assert!(t.at(1.6).is_none());
     }
@@ -128,8 +146,8 @@ mod tests {
     fn rotation_stays_unit_length_between_poses() {
         let h = std::f32::consts::FRAC_1_SQRT_2;
         let mut t = Track::default();
-        t.push(pose(0.0, ID), 0.0);
-        t.push(pose(0.0, [0.0, -h, 0.0, -h]), 0.2);
+        t.push(timed(pose(0.0, ID), 0.0), 0.0);
+        t.push(timed(pose(0.0, [0.0, -h, 0.0, -h]), 0.2), 0.2);
         for i in 0..10 {
             let r = t.at(0.1 + 0.02 * i as f64).unwrap().rot;
             assert!((dot(r, r) - 1.0).abs() < 1e-4, "{r:?}");
@@ -152,8 +170,8 @@ mod tests {
         b.limiter_cuts = 9;
         b.nitrous = true;
         t.push(a, 1.0);
-        t.push(b, 1.2);
-        let p = t.at(1.3).unwrap();
+        t.push(b, 1.4);
+        let p = t.at(1.4).unwrap();
         assert!((p.brake - 0.5).abs() < 1e-4, "brake {}", p.brake);
         assert!((p.t - 10.2).abs() < 1e-6, "the stage clock is interpolated too: {}", p.t);
         assert_eq!((p.misfires, p.limiter_cuts, p.nitrous), (5, 9, true), "counters stay at the newest pose");
@@ -163,21 +181,42 @@ mod tests {
     fn velocity_follows_the_last_two_poses() {
         let mut t = Track::default();
         assert_eq!(t.velocity(), [0.0; 3]);
-        t.push(pose(0.0, ID), 0.0);
-        t.push(pose(100.0, ID), 0.5);
-        t.push(pose(102.0, ID), 1.0);
+        t.push(timed(pose(0.0, ID), 0.0), 0.0);
+        t.push(timed(pose(100.0, ID), 0.5), 0.5);
+        t.push(timed(pose(102.0, ID), 1.0), 1.0);
         assert!((t.velocity()[0] - 4.0).abs() < 1e-4);
     }
 
     #[test]
     fn poses_that_arrive_in_the_same_frame_never_give_a_non_finite_pose() {
         let mut t = Track::default();
-        t.push(pose(0.0, ID), 1.0);
-        t.push(pose(10.0, ID), 1.0);
-        t.push(pose(20.0, ID), 1.0);
+        t.push(timed(pose(0.0, ID), 1.0), 1.0);
+        t.push(timed(pose(10.0, ID), 1.0), 1.0);
+        t.push(timed(pose(20.0, ID), 1.0), 1.0);
         for now in [1.0, 1.1, 1.2, 1.3] {
             let p = t.at(now).unwrap();
             assert!(p.pos.iter().chain(p.rot.iter()).all(|c| c.is_finite()), "{now}: {p:?}");
+        }
+    }
+
+    #[test]
+    fn arrival_jitter_does_not_make_the_car_stutter() {
+        let mut t = Track::default();
+        let arrivals = [0.000, 0.041, 0.062, 0.105, 0.121, 0.170, 0.190, 0.239, 0.251, 0.300];
+        for (i, a) in arrivals.iter().enumerate() {
+            let sent_s = i as f64 / 30.0;
+            let mut p = pose(sent_s as f32 * 30.0, ID);
+            p.t = sent_s;
+            t.push(p, 1.0 + a);
+        }
+        let mut last = None;
+        for k in 0..20 {
+            let x = t.at(1.25 + k as f64 / 120.0).map(|p| p.pos[0]);
+            if let (Some(a), Some(b)) = (last, x) {
+                let step: f32 = b - a;
+                assert!((step - 0.25).abs() < 0.08, "step {step}");
+            }
+            last = x;
         }
     }
 }

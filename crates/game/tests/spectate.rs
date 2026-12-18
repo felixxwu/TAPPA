@@ -74,10 +74,10 @@ fn the_watched_car_is_smoothed_between_messages_and_carries_its_gauges() {
     let Some(mut g) = game() else { return };
     g.systems.lobby = Some(lobby());
     g.systems.spectate = Some("b".into());
-    let pose = |x: f32, rpm: f32| Pose { id: "b".into(), pos: [x, 0.0, 0.0], rot: [0.0, 0.0, 0.0, 1.0], rpm, gear: 3, hp: 0.5, ..Default::default() };
+    let pose = |x: f32, rpm: f32, t: f64| Pose { id: "b".into(), t, pos: [x, 0.0, 0.0], rot: [0.0, 0.0, 0.0, 1.0], rpm, gear: 3, hp: 0.5, ..Default::default() };
     let track = g.systems.remote.entry("b".into()).or_default();
-    track.push(pose(0.0, 2000.0), 10.0);
-    track.push(pose(10.0, 4000.0), 10.2);
+    track.push(pose(0.0, 2000.0, 10.0), 10.0);
+    track.push(pose(10.0, 4000.0, 10.2), 10.2);
     g.systems.net_now = 10.3;
     let p = g.spectate_pose().unwrap();
     assert!(p.pos[0] > 0.0 && p.pos[0] < 10.0, "drawn between the two messages, not jumping to the last: {}", p.pos[0]);
