@@ -32,6 +32,9 @@ impl Track {
         };
         let (t0, a) = &self.poses[i - 1];
         let (t1, b) = &self.poses[i];
+        if t1 <= t0 {
+            return Some(b.clone());
+        }
         let kf = (draw - t0) / (t1 - t0);
         let k = kf as f32;
         let lerp = |x: f32, y: f32| x + (y - x) * k;
@@ -164,5 +167,17 @@ mod tests {
         t.push(pose(100.0, ID), 0.5);
         t.push(pose(102.0, ID), 1.0);
         assert!((t.velocity()[0] - 4.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn poses_that_arrive_in_the_same_frame_never_give_a_non_finite_pose() {
+        let mut t = Track::default();
+        t.push(pose(0.0, ID), 1.0);
+        t.push(pose(10.0, ID), 1.0);
+        t.push(pose(20.0, ID), 1.0);
+        for now in [1.0, 1.1, 1.2, 1.3] {
+            let p = t.at(now).unwrap();
+            assert!(p.pos.iter().chain(p.rot.iter()).all(|c| c.is_finite()), "{now}: {p:?}");
+        }
     }
 }
