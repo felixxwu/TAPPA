@@ -264,3 +264,18 @@ fn free_roam_comes_back_after_a_restart_with_its_car_parts_and_spot() {
     c.run_key("roam");
     check(&c);
 }
+
+#[test]
+fn a_game_resumed_into_free_roam_boots_with_no_menu_open() {
+    let (Some(mut a), Some(mut b)) = (game(), game()) else { return };
+    let store = Rc::new(MemStore::default());
+    let mut p = persist(&store);
+    p.start(&mut a, "");
+    a.run_menu_boot();
+    a.run_key("roam");
+    p.flush(&mut a, 10.0);
+    persist(&store).start(&mut b, "");
+    b.run_menu_boot();
+    assert!(b.roaming());
+    assert!(!b.menu_up, "the app's loading page waits for a menu that this boot never opens");
+}
