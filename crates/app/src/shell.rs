@@ -1214,11 +1214,6 @@ impl Shell {
         self.list.solid(Rect::new(x.round(), y, 2.0, self.font.height(1)), n.color);
     }
 
-    fn paint_tree(&mut self, root: ui::NodeId, area: Rect) {
-        self.tree.layout(root, area, &self.font);
-        paint(&self.tree, root, &self.font, &mut self.list);
-    }
-
     pub fn sync_signs(&mut self, game: &Game, world: &mut crate::viewer::World) {
         let Some(level) = &game.level else { return };
         let clock = game.start_clock_text();

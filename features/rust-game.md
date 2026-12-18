@@ -415,7 +415,7 @@ through `ui::DrawList`. The whole map shows from the start.
 - Web play: `platform::window` makes `<canvas id="view">` the window; `setup` and
   `game_loop::load_game` go through `later` (`pollster::block_on` natively, `spawn_local` on
   web). The loading page stays up until no chunk is queued and the ground cover has settled
-  (`Player::lift_loading_when_settled`). The page starts a 2 to 4 thread `initThreadPool`;
+  (`Player::lift_loading_when_settled`; it also lifts after `SETTLE_GIVE_UP_FRAMES` when no menu opens, as when free roam resumes). The loading page's backdrop is stretched over the whole window past the safe-area insets (`Tree::bleed_backdrops` in `Shell::prepare`), so a camera cutout never shows the world past it (test in `crates/app/tests/loading_screen.rs`). The page starts a 2 to 4 thread `initThreadPool`;
   sound is silent until the first key press, click or touch. `platform::window::run` uses
   `ControlFlow::Wait` on web.
 - `mobile.rs` is compile-only.
