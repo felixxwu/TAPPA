@@ -73,7 +73,7 @@ mod native {
         let d = Paths::default();
         let paths = Paths { assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels) };
         let d = GameFiles::default();
-        let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), levels: args.value("levels").unwrap_or(d.levels), car: None };
+        let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels), car: None };
         let size = args.value("size").and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((0, 0));
         let gpu = render::Gpu::new(args.flag("software")).await?;
         let (mut world, game) = app::state::load(&gpu, &paths, &files, path, size).await?;
@@ -102,7 +102,7 @@ mod native {
         std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
         if let Some(ticks) = args.value("game-shot") {
             let d = GameFiles::default();
-            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
+            let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
             let mut game = game_loop::load_game(&files).await?;
             let seat = match world.cam.as_deref() {
                 Some("cockpit") => Some(game::camera::manager::Mode::Cockpit),
@@ -162,7 +162,7 @@ mod native {
         }
         let opts = Options { fixed: args.flag("fixed"), ticks: args.value("ticks").and_then(|t| t.parse().ok()).unwrap_or(0) };
         let d = GameFiles::default();
-        let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
+        let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec), assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
         let perf = game_loop::replay_game(&gpu, &mut world, &files, None, &opts).await?;
         let label = args.value("label").unwrap_or_else(|| "rust-game".into());
         let stamp = platform::iso_now();
