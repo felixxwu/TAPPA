@@ -33,7 +33,7 @@ mod native {
             let (d, f) = (Paths::default(), GameFiles::default());
             return app::play::run(app::play::PlayOptions {
                 paths: Paths { assets: args.value("assets").unwrap_or(d.assets), levels: args.value("levels").unwrap_or(d.levels) },
-                files: GameFiles { rec: args.value("rec").unwrap_or(f.rec), levels: args.value("levels").unwrap_or(f.levels), car: args.value("car") },
+                files: GameFiles { rec: args.value("rec").unwrap_or(f.rec), assets: args.value("assets").unwrap_or(f.assets), levels: args.value("levels").unwrap_or(f.levels), car: args.value("car") },
                 frames: args.value("frames").and_then(|n| n.parse().ok()).unwrap_or(0),
                 screenshot: args.value("screenshot"),
                 autodrive: args.flag("autodrive"),

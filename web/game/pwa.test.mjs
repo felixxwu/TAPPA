@@ -19,6 +19,11 @@ assert.equal(manualInstallHint('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)'
 assert.equal(manualInstallHint('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)', true, 5), null);
 assert.equal(manualInstallHint('Mozilla/5.0 (Linux; Android 14)', false, 5), null);
 
+const manifest = JSON.parse(fs.readFileSync(new URL('./manifest.webmanifest', import.meta.url), 'utf8'));
+assert.equal(manifest.display_override[0], 'fullscreen');
+assert.ok(manifest.display_override.includes('standalone'));
+assert.equal(manifest.display, 'standalone');
+
 const tick = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 const installEvent = (choice) => Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: choice });
 const store = new Map();

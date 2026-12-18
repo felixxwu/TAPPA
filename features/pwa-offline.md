@@ -26,6 +26,10 @@ Related: [release-pipeline.md](release-pipeline.md) (the deploy layout), [loadin
 
 The chip is page DOM, not a game menu: it is mouse/touch only, and keyboard focus stays on the canvas.
 
+## Fullscreen
+
+The manifest asks for `display_override: ["fullscreen", "standalone"]` (`display` stays `standalone` for browsers that ignore the override). Android Chrome opens the installed app with no status or navigation bar; desktop Chrome and ChromeOS fall back to a standalone window. iOS has no fullscreen display mode, so a home-screen app there keeps the status bar. Chrome applies a changed manifest to an installed app only after its next manifest check (about a day) or after reinstalling.
+
 ## Limits
 
 - Cache Storage is evictable under disk pressure. `watchInstall` asks `navigator.storage.persist()` (skipped when `persisted()` is already true, failures ignored) when the worker is ready and on `appinstalled`. Chrome decides silently (installed apps are normally granted), Firefox shows a permission prompt, Safari's answer is unpredictable, so a `false` is not handled.

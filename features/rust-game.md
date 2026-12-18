@@ -141,7 +141,7 @@ removed by `physics::Trees::fell`); `crowd.rs` is a spectator group's steering
   `step_group`, knocks to `Ragdolls::spawn` with `knock_launch`, `soft_drag` per knock,
   ragdolls retired behind the car), `figures(ground)` and `fallen(gw)` for the renderer.
   `Models::from_neutral` reads the capsule size from the figure meshes
-  (`models/spectators/spectators.glb.tapn`, loaded in `game_loop::load_game`). See
+  (`models/spectators/spectators.glb.tapn`, loaded in `game_loop::load_game` from `GameFiles::spectators_path`, under the page's `assets` folder). See
   [spectators.md](spectators.md).
 
 ### Start lines

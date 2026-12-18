@@ -410,7 +410,7 @@ mod tests {
         use game::world_systems::run::lobby::Lobby;
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
         let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
-        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
+        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), assets: paths.assets.clone(), levels: paths.levels.clone(), car: None };
         let Ok(gpu) = pollster::block_on(Gpu::new(false)) else { return };
         let Ok(mut host) = pollster::block_on(game_loop::load_game(&files)) else { return };
         let Ok(font) = pollster::block_on(crate::shell::load_font(&paths.assets)) else { return };
