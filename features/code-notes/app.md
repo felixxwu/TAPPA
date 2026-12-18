@@ -83,7 +83,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `windowed`: Open in a window instead of fullscreen (desktop starts fullscreen otherwise, unless `frames` caps the run).
 - `SETTLED_FRAMES`: How many frames in a row nothing new must be built before the loading page lifts.
 - `neutral_while_paused`: A game behind a menu gets no driver input, so nothing held before the menu opened lingers in it.
-- `settling`: While the loading page waits on streaming: quiet frames so far and the ground cover's last revision.
+- `settling`: While the loading page waits on streaming: quiet frames (menu open) and frames waited so far. It lifts after `SETTLED_FRAMES` quiet frames, or after `SETTLE_GIVE_UP_FRAMES` regardless, because a game resumed straight into free roam never opens a menu and the page used to stay up forever (`settle_step`).
 - `car_id`: The car model the physics and the renderer currently have, by catalogue id.
 - `preview_rx`: The car picture being loaded for a menu card, and the ids that failed so they are not asked for again.
 - `ghost_id`: The pace ghost's car: the id shown, and a model still loading.

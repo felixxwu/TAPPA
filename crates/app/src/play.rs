@@ -62,9 +62,42 @@ impl Play {
 
 const LOG_TICKS: usize = 36_000;
 const SETTLED_FRAMES: u32 = 3;
+const SETTLE_GIVE_UP_FRAMES: u32 = 120;
+
+fn settle_step(quiet: u32, waited: u32, menu_open: bool) -> Option<(u32, u32)> {
+    let quiet = if menu_open { quiet + 1 } else { 0 };
+    let waited = waited + 1;
+    (quiet < SETTLED_FRAMES && waited < SETTLE_GIVE_UP_FRAMES).then_some((quiet, waited))
+}
 
 fn neutral_while_paused(paused: bool, input: TickInput) -> TickInput {
     if paused { TickInput::default() } else { input }
+}
+
+#[cfg(test)]
+mod settle_tests {
+    use super::*;
+
+    fn frames_until_lifted(menu_open: bool) -> u32 {
+        let mut state = Some((0, 0));
+        let mut n = 0;
+        while let Some((quiet, waited)) = state {
+            state = settle_step(quiet, waited, menu_open);
+            n += 1;
+            assert!(n < 100_000, "the loading page never lifts");
+        }
+        n
+    }
+
+    #[test]
+    fn the_loading_page_lifts_once_the_menu_has_been_open_for_a_few_frames() {
+        assert_eq!(frames_until_lifted(true), SETTLED_FRAMES);
+    }
+
+    #[test]
+    fn the_loading_page_still_lifts_when_the_game_resumes_without_opening_a_menu() {
+        assert_eq!(frames_until_lifted(false), SETTLE_GIVE_UP_FRAMES);
+    }
 }
 
 #[cfg(test)]
@@ -170,7 +203,7 @@ struct Gfx {
 }
 
 struct Player {
-    settling: Option<u32>,
+    settling: Option<(u32, u32)>,
     opts: PlayOptions,
     window: Option<Arc<Window>>,
     gfx_rx: Option<Receiver<Result<(Gfx, Option<Sound>), String>>>,
@@ -467,7 +500,7 @@ impl Player {
         let gfx = self.gfx.as_mut().unwrap();
         game.set_yard(gfx.world.yard().to_vec());
         gfx.world.settle_game(&gfx.gpu, &game);
-        self.settling = Some(0);
+        self.settling = Some((0, 0));
         game.systems.can_quit = !cfg!(any(target_arch = "wasm32", target_os = "ios", target_os = "android"));
         game.systems.can_multiplayer = true;
         let query = Some(platform::storage::take_page_query()).filter(|q| !q.is_empty()).or_else(platform::storage::take_launch_link).unwrap_or_default();
@@ -586,9 +619,8 @@ impl Player {
     }
 
     fn lift_loading_when_settled(&mut self) {
-        let (Some(quiet), Some(_), Some(gfx)) = (self.settling, &self.play, &mut self.gfx) else { return };
-        let quiet = if gfx.shell.menu_open() { quiet + 1 } else { 0 };
-        self.settling = (quiet < SETTLED_FRAMES).then_some(quiet);
+        let (Some((quiet, waited)), Some(_), Some(gfx)) = (self.settling, &self.play, &mut self.gfx) else { return };
+        self.settling = settle_step(quiet, waited, gfx.shell.menu_open());
         if self.settling.is_none() {
             gfx.shell.end_loading();
         }
