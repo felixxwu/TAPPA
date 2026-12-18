@@ -102,6 +102,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [testing.md](testing.md) | `cargo test`: where tests live, synthetic cars, tests that need the level bake |
 | [determinism.md](determinism.md) | Seeded random streams (`gdcompat::streams`) — every random draw from a named stream off one seed, so replays repeat exactly |
 | [release-pipeline.md](release-pipeline.md) | The `Release` workflow — cache gate, Cloudflare Pages (web), itch/Play/GitHub Pages/Firestore jobs, the `install-butler` composite action, secrets |
+| [pwa-offline.md](pwa-offline.md) | Web build as an installable, offline-capable app: the service worker (`web/game/sw.js`), the install chip (`web/game/pwa.js`), what the deploy script precaches |
 | [update-check.md](update-check.md) | Launch-time "a newer build is out" prompt for every native build (Play included) — the Pages-published `version.json`, per-store destinations, why web is excluded |
 
 ## Crate map

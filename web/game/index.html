@@ -30,6 +30,10 @@ body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;whi
 #boot .file{min-height:18px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(235,242,230,.55)}
 #boot .err{color:#e34538;max-width:min(540px,100%);word-break:break-word}
 #boot button{font:inherit;color:#ebf2e6;background:#1c241c;border:2px solid #54db5c;padding:9px 18px;cursor:pointer}
+#install{position:fixed;left:16px;bottom:16px;z-index:15;display:none;align-items:center;gap:12px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:10px 14px;background:#1c241c;border:2px solid #54db5c;color:#ebf2e6;font:18px/1 "Jersey 10",monospace}
+#install.show{display:flex}
+#install button{font:inherit;color:#ebf2e6;background:#1c241c;border:2px solid #54db5c;padding:6px 12px;cursor:pointer}
+#install button:hover,#install button:focus-visible{background:#54db5c;color:#000;outline:none}
 #boot button:hover,#boot button:focus-visible{background:#54db5c;color:#000;outline:none}
 </style>
 </head>
@@ -42,11 +46,13 @@ body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;whi
   <div class="err" hidden></div>
   <button type="button" hidden>Retry</button>
 </div>
+<div id="install" role="dialog" aria-label="Install TAPPA"><span class="msg">Install TAPPA to play offline</span><button type="button" class="yes">Install</button><button type="button" class="no">Not now</button></div>
 <canvas id="view" style="display:block;margin:16px;image-rendering:pixelated"></canvas>
 <pre id="out">loading</pre>
 <script type="module">
 import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe, run_replay, run_game, run_state } from './viewer.js';
 import { preload, serveFromCache } from './loader.js';
+import { watchInstall, manualInstallHint } from './pwa.js';
 
 // Where the built files live; the deploy script points this at the build-unique folder.
 const ROOT = './';
@@ -71,7 +77,23 @@ function bootFail(message, retry) {
   b.onclick = () => { b.hidden = true; bootEl('.err').hidden = true; retry(); };
 }
 // The game calls this once its first frame is ready.
-window.__gameReady = () => { boot.hidden = true; };
+let gameReady = false;
+const installEl = document.getElementById('install');
+let installWatch = null;
+function showInstall(offer) {
+  const hint = manualInstallHint(navigator.userAgent, standaloneNow(), navigator.maxTouchPoints);
+  installEl.classList.toggle('show', gameReady && (offer || hint !== null));
+  installEl.querySelector('.msg').textContent = offer ? 'Install TAPPA to play offline' : 'To play offline, tap Share, then Add to Home Screen';
+  installEl.querySelector('.yes').hidden = !offer;
+}
+const standaloneNow = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+window.__gameReady = () => { boot.hidden = true; gameReady = true; showInstall(installWatch ? installWatch.offer() : false); };
+installEl.querySelector('.yes').onclick = () => installWatch && installWatch.install();
+installEl.querySelector('.no').onclick = () => { if (installWatch) installWatch.dismiss(); installEl.classList.remove('show'); };
+if (ROOT !== './' && 'serviceWorker' in navigator) {
+  const registered = navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready);
+  installWatch = watchInstall({ win: window, storage: localStorage, now: Date.now, standalone: standaloneNow(), workerReady: registered, onChange: showInstall });
+}
 
 const RealWorker = Worker;
 self.Worker = class extends RealWorker {

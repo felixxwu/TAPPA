@@ -28,6 +28,7 @@ page, font, out = sys.argv[1:4]
 open(out, "w").write(open(page).read().replace("__JERSEY10_B64__", base64.b64encode(open(font, "rb").read()).decode()))
 PY
 cp web/game/loader.js "$OUT/loader.js"
+cp web/game/pwa.js "$OUT/pwa.js"
 cp web/game/manifest.webmanifest "$OUT/manifest.webmanifest"
 cp icons/icon_192.png "$OUT/icon.png"
 # The whole-game replay reads its recording and car setup next to the page, and fails without them.

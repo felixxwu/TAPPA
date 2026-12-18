@@ -1,0 +1,122 @@
+// Run with `node web/game/pwa.test.mjs`: checks the install offer and the offline service worker with synthetic events and caches.
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import fs from 'node:fs';
+import { shouldOffer, manualInstallHint, watchInstall } from './pwa.js';
+
+const DAY = 86400000;
+const base = { standalone: false, canPrompt: true, workerReady: true, dismissedAt: 0, now: 10 * DAY };
+assert.equal(shouldOffer(base), true);
+assert.equal(shouldOffer({ ...base, standalone: true }), false);
+assert.equal(shouldOffer({ ...base, canPrompt: false }), false);
+assert.equal(shouldOffer({ ...base, workerReady: false }), false);
+assert.equal(shouldOffer({ ...base, dismissedAt: 9 * DAY }), false);
+assert.equal(shouldOffer({ ...base, dismissedAt: 2 * DAY }), true);
+
+assert.equal(manualInstallHint('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)', false, 5), 'ios');
+assert.equal(manualInstallHint('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', false, 5), 'ios');
+assert.equal(manualInstallHint('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', false, 0), null);
+assert.equal(manualInstallHint('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)', true, 5), null);
+assert.equal(manualInstallHint('Mozilla/5.0 (Linux; Android 14)', false, 5), null);
+
+const tick = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+const installEvent = (choice) => Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: choice });
+const store = new Map();
+const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+const watch = (win, now) => watchInstall({ win, storage, now: () => now, standalone: false, workerReady: Promise.resolve(), onChange() {} });
+{
+  const win = new EventTarget();
+  const w = watch(win, 10 * DAY);
+  const ev = installEvent(Promise.resolve({ outcome: 'accepted' }));
+  let asked = false;
+  ev.prompt = async () => { asked = true; };
+  win.dispatchEvent(ev);
+  await tick();
+  assert.equal(w.offer(), true);
+  assert.equal(ev.defaultPrevented, true);
+  await w.install();
+  assert.equal(asked, true);
+  assert.equal(w.offer(), false);
+
+  const win2 = new EventTarget();
+  const w2 = watch(win2, 10 * DAY);
+  win2.dispatchEvent(installEvent(new Promise(() => {})));
+  await tick();
+  assert.equal(w2.offer(), true);
+  w2.dismiss();
+  assert.equal(w2.offer(), false);
+  assert.equal(store.get('tappa.installPrompt.dismissedAt'), String(10 * DAY));
+
+  const win3 = new EventTarget();
+  const w3 = watch(win3, 11 * DAY);
+  win3.dispatchEvent(installEvent(new Promise(() => {})));
+  await tick();
+  assert.equal(w3.offer(), false);
+}
+
+function loadWorker(files, existing = {}) {
+  const listeners = {};
+  const stores = new Map(Object.entries(existing).map(([k, v]) => [k, new Map(Object.entries(v))]));
+  const network = new Map();
+  let online = true;
+  const fetched = [];
+  const path = (req) => (typeof req === 'string' ? req : new URL(req.url).pathname);
+  const fakeFetch = async (req) => {
+    const p = path(req);
+    fetched.push(p);
+    if (!online || !network.has(p)) throw new TypeError('offline');
+    return { ok: true, status: 200, body: network.get(p), clone() { return this; } };
+  };
+  const caches = {
+    async open(name) {
+      if (!stores.has(name)) stores.set(name, new Map());
+      const s = stores.get(name);
+      return {
+        async put(req, res) { s.set(path(req), res); },
+        async add(u) { const r = await fakeFetch(u); if (!r.ok) throw new Error('bad ' + u); s.set(path(u), r); },
+        async match(req) { return s.get(path(req)); },
+      };
+    },
+    async keys() { return [...stores.keys()]; },
+    async delete(k) { return stores.delete(k); },
+    async match(req) { for (const s of stores.values()) if (s.has(path(req))) return s.get(path(req)); return undefined; },
+  };
+  const self = { addEventListener: (t, f) => { listeners[t] = f; }, skipWaiting() {}, clients: { claim: async () => {} }, location: { origin: 'https://x.test' } };
+  const source = fs.readFileSync(new URL('./sw.js', import.meta.url), 'utf8').replace('__BUILD_ID__', 'B2').replace('__FILES__', JSON.stringify(files));
+  vm.runInNewContext(source, { self, caches, fetch: fakeFetch, URL, Promise });
+  const run = (type, ev) => { let p; listeners[type]({ ...ev, waitUntil: (x) => { p = x; }, respondWith: (x) => { p = x; } }); return p; };
+  return { run, stores, network, fetched, setOnline: (v) => { online = v; } };
+}
+
+const req = (path, mode = 'cors', method = 'GET') => ({ url: 'https://x.test' + path, method, mode });
+{
+  const w = loadWorker(['/b/B2/a.bin', '/'], { 'tappa-B1': { '/b/B1/old.bin': 1 }, other: {} });
+  for (const f of ['/b/B2/a.bin', '/', '/b/B2/late.bin']) w.network.set(f, f);
+  await w.run('install', {});
+  assert.ok(w.stores.get('tappa-B2').has('/b/B2/a.bin'));
+  assert.ok(w.stores.get('tappa-B2').has('/'));
+  await w.run('activate', {});
+  assert.deepEqual([...w.stores.keys()].sort(), ['other', 'tappa-B2']);
+
+  w.setOnline(false);
+  assert.equal((await w.run('fetch', { request: req('/b/B2/a.bin') })).body, '/b/B2/a.bin');
+  assert.equal((await w.run('fetch', { request: req('/', 'navigate') })).body, '/');
+  assert.equal((await w.run('fetch', { request: req('/?replay=1', 'navigate') })).body, '/');
+  w.setOnline(true);
+  const before = w.fetched.length;
+  await w.run('fetch', { request: req('/b/B2/a.bin') });
+  assert.equal(w.fetched.length, before);
+  assert.equal((await w.run('fetch', { request: req('/b/B2/late.bin') })).body, '/b/B2/late.bin');
+  assert.ok(w.stores.get('tappa-B2').has('/b/B2/late.bin'));
+  w.network.set('/', 'new');
+  assert.equal((await w.run('fetch', { request: req('/', 'navigate') })).body, 'new');
+  assert.equal(w.stores.get('tappa-B2').get('/').body, 'new');
+  assert.equal(w.run('fetch', { request: req('/b/B2/a.bin', 'cors', 'POST') }), undefined);
+  assert.equal(w.run('fetch', { request: { url: 'https://other.test/b/x', method: 'GET', mode: 'cors' } }), undefined);
+}
+{
+  const w = loadWorker(['/b/B2/a.bin', '/b/B2/missing.bin']);
+  w.network.set('/b/B2/a.bin', 'a');
+  await assert.rejects(w.run('install', {}));
+}
+console.log('pwa ok');

@@ -61,7 +61,7 @@ root), `wrangler.toml` (project name and the R2 binding) and `functions/b/[[path
   misses. Under `/b/<build-id>/rust/` go everything in `build/viewer` (`viewer.js`,
   `viewer_bg.wasm`, `loader.js`, ...), `neutral/` (all of `build/neutral`) and `levels/`
   (from `tools/ship_levels.sh`). `hafren.rec` sits beside the page, since the game
-  fetches it relative to it.
+  fetches it relative to it. `/sw.js` (generated, lists every `/b/<id>/` file) and `icon_512.png` sit at the root too ([pwa-offline.md](pwa-offline.md)).
 - **Cross-origin isolation.** The threaded web build needs `SharedArrayBuffer`, so
   `cloudflare/_headers` sends `Cross-Origin-Opener-Policy: same-origin` and
   `Cross-Origin-Embedder-Policy: require-corp` on every path. Pages doesn't apply

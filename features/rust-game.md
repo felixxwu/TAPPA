@@ -411,7 +411,7 @@ through `ui::DrawList`. The whole map shows from the start.
   `preload.json` (`tools/web_manifest.py`) and `web/game/loader.js` `preload` downloads the
   files with one progress bar; `serveFromCache` hands the held bytes to the game's own
   fetches so nothing downloads twice. `platform::signal_ready()` (after the first presented
-  frame) calls `window.__gameReady`, which hides it. Test: `node web/game/loader.test.mjs`.
+  frame) calls `window.__gameReady`, which hides it. Test: `node web/game/loader.test.mjs`. Offline play and the install chip: [pwa-offline.md](pwa-offline.md).
 - Web play: `platform::window` makes `<canvas id="view">` the window; `setup` and
   `game_loop::load_game` go through `later` (`pollster::block_on` natively, `spawn_local` on
   web). The loading page stays up until no chunk is queued and the ground cover has settled

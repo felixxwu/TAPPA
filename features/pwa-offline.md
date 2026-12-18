@@ -1,0 +1,33 @@
+# Web: offline play and the install prompt
+
+The deployed web build (https://tappa.felixwu.me) installs as an app and plays with no network. Dev builds from `web_start.sh` do neither: the page only registers the worker when `ROOT` is not `./`, i.e. after `tools/deploy_pages.sh` rewrote it.
+
+Related: [release-pipeline.md](release-pipeline.md) (the deploy layout), [loading.md](loading.md) (the first-visit download).
+
+**Tests:** `node web/game/pwa.test.mjs` (install offer rules, and the worker run in a fake `self` with fake caches).
+
+| Piece | Where |
+|---|---|
+| The worker | `web/game/sw.js`; `tools/deploy_pages.sh` writes it to `/sw.js` with `__BUILD_ID__` and `__FILES__` filled in |
+| The install offer | `web/game/pwa.js` (`shouldOffer`, `watchInstall`, `manualInstallHint`), wired in `web/game/index.html` (`#install`, `showInstall`) |
+| Manifest and icons | `web/game/manifest.webmanifest`; `icons/icon_192.png`, `icons/icon_512.png` (a smooth upscale of the 192 one, replace it with real art) |
+| `/sw.js` never cached | `cloudflare/_headers` |
+
+## How it works
+
+- **Precache.** `FILES` is `/`, `/hafren.rec`, the icons, the manifest, and every `/b/<build-id>/...` file `deploy_pages.sh` uploaded (the list is collected in `put`, so it includes the music and the R2 files the preload skips). `install` adds them to the cache `tappa-<build-id>`; if one fails, the install fails and the old worker stays.
+- **Fetching.** `/b/*` is cache-first, filled from the network on a miss (the paths never change content). Everything else same-origin is network-first with the cache as fallback; a navigation is always fetched and stored as `/`, so `/?replay=1` and `/` share one entry and an offline launch gets the last good page. (Not `/index.html`: Pages redirects it, and a redirected response can't answer a navigation.)
+- **Updates.** The new page is fetched on launch, the new worker `skipWaiting`s and `activate` deletes other `tappa-*` caches. Cross-origin isolation survives offline because a cached `Response` keeps its COOP/COEP headers.
+- **First visit.** The page's own `preload` already downloads everything into memory for that visit; the worker's install fetches the same URLs (HTTP cache hits for the immutable ones) plus the music, so the first visit ends fully offline-capable.
+
+## The install prompt
+
+`watchInstall` keeps the browser's `beforeinstallprompt` event, and `showInstall` shows the `#install` chip (bottom left) once all of these hold: the game is up (`__gameReady`), the worker is `ready`, the event arrived, the app isn't already standalone, and "Not now" wasn't pressed in the last 7 days (`tappa.installPrompt.dismissedAt` in `localStorage`). "Install" calls `prompt()` from that click; a declined native dialog counts as "Not now". iPhone is already gated behind Add to Home Screen; iPad Safari and touch Macs have no install event, so the chip shows the Share → Add to Home Screen hint instead (`manualInstallHint`). Firefox desktop has no install event and gets no chip.
+
+The chip is page DOM, not a game menu: it is mouse/touch only, and keyboard focus stays on the canvas.
+
+## Limits
+
+- Cache Storage is evictable; the worker doesn't call `navigator.storage.persist()` yet.
+- Cloud save, multiplayer and sign-in still need the network; local saves work offline.
+- Cache API ignores `Range` requests; the game decodes audio from whole-file fetches, so this hasn't mattered.

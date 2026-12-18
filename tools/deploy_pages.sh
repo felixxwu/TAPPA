@@ -29,7 +29,9 @@ BUILD_ID="$(date -u +%Y%m%d%H%M%S)-$(git rev-parse --short HEAD 2>/dev/null || e
 run() { if $DRY_RUN; then echo "+ $*"; else "$@"; fi; }
 
 GZ="build/pages-r2"
-rm -rf "$OUT" "$GZ"
+LIST="build/pages-files.txt"
+rm -rf "$OUT" "$GZ" "$LIST"
+: > "$LIST"
 mkdir -p "$OUT/b/$BUILD_ID" "$GZ"
 cp cloudflare/_headers cloudflare/_redirects docs/sign-in.html docs/privacy-policy.html "$OUT/"
 # Without a 404.html, Pages answers unknown paths with index.html, which would be cached forever under /b/.
@@ -38,6 +40,7 @@ echo "Not found" > "$OUT/404.html"
 # Copies one file under /b/<id>/<rel>, or gzips it to R2 when Pages would refuse it.
 put() {
   local src="$1" rel="$2" name
+  echo "/b/$BUILD_ID/$rel" >> "$LIST"
   if (( $(wc -c < "$src") > LIMIT )); then
     name="$(echo "$rel" | tr / _)"
     gzip -9 -c "$src" > "$GZ/$name"
@@ -55,7 +58,7 @@ while IFS= read -r f; do put "$f" "rust/neutral/${f#build/neutral/}"; done < <(f
 for f in build/pages-levels/*; do put "$f" "rust/levels/$(basename "$f")"; done
 # The game fetches these relative to the page, so they sit beside it (small enough for Pages).
 for f in hafren.rec; do [[ -e build/viewer/$f ]] && cp -R "build/viewer/$f" "$OUT/"; done
-cp web/game/manifest.webmanifest icons/icon_192.png "$OUT/"
+cp web/game/manifest.webmanifest icons/icon_192.png icons/icon_512.png "$OUT/"
 mv "$OUT/icon_192.png" "$OUT/icon.png"
 V="/b/$BUILD_ID/rust"
 sed -e "s|from './viewer.js'|from '$V/viewer.js'|" \
@@ -67,6 +70,13 @@ sed -e "s|from './viewer.js'|from '$V/viewer.js'|" \
 for want in "from '$V/viewer.js'" "from '$V/loader.js'" "const ROOT = '$V/'" "|| '$V/neutral'" "|| '$V/levels'"; do
   grep -qF -- "$want" "$OUT/index.html" || { echo "error: viewer index.html rewrite missed $want" >&2; exit 1; }
 done
+
+python3 - web/game/sw.js "$OUT/sw.js" "$BUILD_ID" "$LIST" <<'PY'
+import json, sys
+src, out, build, listing = sys.argv[1:]
+files = ["/", "/hafren.rec", "/icon.png", "/icon_512.png", "/manifest.webmanifest"] + [l.strip() for l in open(listing) if l.strip()]
+open(out, "w").write(open(src).read().replace("__BUILD_ID__", build).replace("__FILES__", json.dumps(files)))
+PY
 
 echo "=== staged $OUT as build $BUILD_ID ==="
 ( cd cloudflare && run "${WRANGLER[@]}" pages deploy --project-name tappa --branch main --commit-dirty=true )
