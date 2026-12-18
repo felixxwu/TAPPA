@@ -560,7 +560,9 @@ const GRID_CARD_W_MAX: f32 = 240.0;
 const GRID_GAP: f32 = 8.0;
 const GRID_CARD_H: f32 = 156.0;
 const GRID_ICON: f32 = 56.0;
-const GRID_SLOT_ICON: f32 = 36.0;
+const GRID_SLOT_ICON: f32 = 44.0;
+const GRID_SLOT_W: f32 = 150.0;
+const GRID_SLOT_H: f32 = 96.0;
 const GRID_CARD_PAD: i32 = 6;
 
 fn centred_label(tree: &mut Tree, parent: NodeId, text: &str, role: Role, wrap: bool) -> NodeId {
@@ -591,17 +593,17 @@ pub fn grid_page(tree: &mut Tree, spec: &GridSpec) -> Page {
     }
     if !spec.slots.is_empty() {
         let bar = tree.add(Some(col), Kind::HBox { sep: theme::GAP as f32 });
-        tree.m(bar).h_align = Align::Center;
+        tree.m(bar).max_w = GRID_SLOT_W * spec.slots.len() as f32 + theme::GAP as f32 * (spec.slots.len() as f32 - 1.0);
         for e in &spec.slots {
             let tile = tree.add(Some(bar), Kind::Panel);
+            tree.m(tile).min = [theme::px(40.0) as f32, GRID_SLOT_H];
+            tree.m(tile).h_expand = true;
             tree.m(tile).style = Some(theme::mark_panel_focused(false, GRID_CARD_PAD));
-            let line = tree.add(Some(tile), Kind::HBox { sep: theme::GAP_TIGHT as f32 });
-            if !e.icon.is_empty() {
-                let icon = tree.add(Some(line), Kind::Icon { name: e.icon.clone() });
-                tree.m(icon).min = [GRID_SLOT_ICON, GRID_SLOT_ICON];
-            }
-            let name = tree.label(line, &e.title, if e.icon.is_empty() { Role::Muted } else { Role::Ink });
-            tree.m(name).v_align = Align::Center;
+            let stack = tree.add(Some(tile), Kind::VBox { sep: 2.0 });
+            let icon = tree.add(Some(stack), if e.icon.is_empty() { Kind::Control } else { Kind::Icon { name: e.icon.clone() } });
+            tree.m(icon).min = [GRID_SLOT_ICON, GRID_SLOT_ICON];
+            tree.m(icon).h_align = Align::Center;
+            centred_label(tree, stack, &e.title, if e.icon.is_empty() { Role::Muted } else { Role::Ink }, true);
         }
     }
     let scroll = tree.add(Some(col), Kind::Scroll { follow_focus: true, scroll_y: 0.0 });

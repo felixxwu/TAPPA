@@ -1728,7 +1728,7 @@ fn grid_run_page(n: usize) -> game::pages::run::RunPage {
     use game::pages::common::Entry;
     use ui::theme::Role;
     let entries = (0..n).map(|i| Entry::new(&format!("part:{i}"), &format!("Part {i}")).icon("tire").desc("Near-instant gear changes and a limited-slip diff.").value("$4,200", Role::Money)).collect();
-    let slots = vec![Entry::new("", "Part 0").icon("tire"), Entry::new("", "Part 1").icon("nitrous"), Entry::new("", "Empty")];
+    let slots = vec![Entry::new("", "Fitted tyres").icon("tire"), Entry::new("", "Nitrous bottle").icon("nitrous"), Entry::new("", "Empty")];
     game::pages::run::RunPage { id: "Parts".into(), title: "Hatch parts".into(), grid: true, slots, entries, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() }
 }
 
@@ -1794,4 +1794,25 @@ fn the_parts_grid_has_four_cards_to_a_row_and_its_slot_tiles_are_not_buttons() {
     assert!(ys[..4].iter().all(|y| *y == ys[0]) && ys[4..].iter().all(|y| *y == ys[4]) && ys[4] > ys[0], "{ys:?}");
     let buttons = tree.descendants(page.root).into_iter().filter(|&i| matches!(tree.n(i).kind, Kind::Button { .. })).count();
     assert_eq!(buttons, 14 + 1, "only the cards and Back take focus");
+}
+
+#[test]
+fn the_parts_grid_slot_tiles_share_one_width_with_the_icon_above_the_name() {
+    use ui::layout::Kind;
+    let Some(font) = font() else { return };
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, &grid_run_page(14));
+    for _ in 0..4 {
+        tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    }
+    let label = |tree: &Tree, text: &str| tree.descendants(page.root).into_iter().find(|&i| matches!(&tree.n(i).kind, Kind::Label { text: t, .. } if t.eq_ignore_ascii_case(text))).unwrap();
+    let tile = |tree: &Tree, text: &str| {
+        let l = label(tree, text);
+        tree.ancestors(l).into_iter().find(|&a| matches!(tree.n(a).kind, Kind::Panel)).unwrap()
+    };
+    let widths: Vec<i32> = ["Fitted tyres", "Nitrous bottle", "Empty"].iter().map(|t| tree.n(tile(&tree, t)).rect.w.round() as i32).collect();
+    assert!(widths.iter().all(|w| *w == widths[0]), "{widths:?}");
+    let tyres = tile(&tree, "Fitted tyres");
+    let icon = tree.descendants(tyres).into_iter().find(|&i| matches!(tree.n(i).kind, Kind::Icon { .. })).unwrap();
+    assert!(tree.n(icon).rect.y + tree.n(icon).rect.h <= tree.n(label(&tree, "Fitted tyres")).rect.y + 1.0, "icon above the name");
 }
