@@ -79,7 +79,8 @@ pub fn shop_parts(cat: &Catalogue, car_id: &str) -> Vec<String> {
 }
 
 pub fn shop_items(cat: &Catalogue, car_id: &str) -> Vec<String> {
-    systems(cat).into_iter().chain(shop_parts(cat, car_id)).collect()
+    let sold = |id: &String| boost(cat, id).and_then(|b| b.get("sold")).and_then(C::as_bool).unwrap_or(true);
+    systems(cat).into_iter().filter(sold).chain(shop_parts(cat, car_id)).collect()
 }
 
 pub fn starting_taken(cat: &Catalogue, owned: &Value) -> Vec<(String, i64)> {
@@ -105,6 +106,12 @@ pub fn part_label(cat: &Catalogue, id: &str) -> (String, String) {
     }
     let row = boost(cat, id);
     (text(row, "label").unwrap_or(id).to_string(), text(row, "blurb").unwrap_or_default().to_string())
+}
+
+pub fn shop_label(cat: &Catalogue, id: &str) -> (String, String) {
+    let (label, blurb) = part_label(cat, id);
+    let row = boost(cat, id);
+    (text(row, "shop_label").map_or(label, String::from), text(row, "shop_blurb").map_or(blurb, String::from))
 }
 
 pub fn drawback(cat: &Catalogue, id: &str) -> String {

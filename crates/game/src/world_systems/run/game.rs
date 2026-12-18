@@ -1052,7 +1052,7 @@ impl Game {
         page.entries = parts
             .iter()
             .map(|p| {
-                let (label, blurb) = fitting::part_label(&self.catalogue, p);
+                let (label, blurb) = fitting::shop_label(&self.catalogue, p);
                 let drawback = fitting::drawback(&self.catalogue, p);
                 let desc = if fitting::is_system(&self.catalogue, p) || drawback.is_empty() { blurb } else { format!("Drawback: {drawback}") };
                 let e = Entry::new(&format!("part:{p}"), &label).desc(&desc);
@@ -1073,7 +1073,7 @@ impl Game {
         page.footer = vec![Entry::new("back", "Back")];
         page.back_key = Some("back".into());
         if let Some(p) = &self.systems.part_confirm {
-            let (label, blurb) = fitting::part_label(&self.catalogue, p);
+            let (label, blurb) = fitting::shop_label(&self.catalogue, p);
             let drawback = fitting::drawback(&self.catalogue, p);
             let body = if drawback.is_empty() {
                 format!("{} for the {}, {}. {blurb}", label, self.car_name(car), money(self.part_price(car, p)))

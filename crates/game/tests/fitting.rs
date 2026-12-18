@@ -397,3 +397,36 @@ fn the_torque_split_tuning_moves_an_all_wheel_drive_cars_centre_split_and_leaves
         }
     }
 }
+
+fn with_rows(g: &mut Game, rows: serde_json::Value) {
+    g.catalogue.parts = config::Value::from_json(&json!({"boosts": rows, "kits": [{"mode": 0, "mass_kg": 0}, {"mode": 1, "mass_kg": 0}]}));
+}
+
+#[test]
+fn the_shop_names_a_part_by_its_shop_label_while_the_draft_keeps_the_card_label() {
+    let Some(mut g) = game() else { return };
+    with_rows(&mut g, json!([
+        {"id": "tyres", "label": "Tyres", "blurb": "More grip.", "shop_label": "Rally tyres", "shop_blurb": "Stickier rubber.", "system": "grip", "step": "run_tyre_level_step", "price": 1},
+        {"id": "brakes", "label": "Brakes", "blurb": "Stronger braking.", "system": "brake", "step": "run_brake_level_step", "price": 1}
+    ]));
+    assert_eq!(fitting::part_label(&g.catalogue, "tyres"), ("Tyres".to_string(), "More grip.".to_string()));
+    assert_eq!(fitting::shop_label(&g.catalogue, "tyres"), ("Rally tyres".to_string(), "Stickier rubber.".to_string()));
+    assert_eq!(fitting::shop_label(&g.catalogue, "brakes"), ("Brakes".to_string(), "Stronger braking.".to_string()), "no shop name falls back to the card's");
+}
+
+#[test]
+fn a_system_not_sold_is_still_a_draft_card_but_is_not_in_the_garage() {
+    let Some(mut g) = game() else { return };
+    with_rows(&mut g, json!([
+        {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step", "price": 3000, "sold": false},
+        {"id": "tyres", "label": "Tyres", "system": "grip", "step": "run_tyre_level_step", "price": 1000}
+    ]));
+    let id = fitting::car_id(&g);
+    assert!(fitting::systems(&g.catalogue).contains(&"eng".to_string()), "still levelled in a run");
+    let items = fitting::shop_items(&g.catalogue, &id);
+    assert!(!items.contains(&"eng".to_string()) && items.contains(&"tyres".to_string()));
+    g.profile.money = i64::MAX / 4;
+    g.profile.cars = vec![json!(id)];
+    assert!(!g.buy_part(&id, "eng"), "it cannot be bought");
+    assert!(g.buy_part(&id, "tyres"));
+}

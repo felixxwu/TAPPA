@@ -24,7 +24,7 @@ levels from those (`fitting::starting_taken`), so the draft can still raise it t
 
 ## `parts.json`
 
-- **`boosts`**: one row per part or upgrade, looked up by `id`. Shown with `label`, `blurb`, `icon`;
+- **`boosts`**: one row per part or upgrade, looked up by `id`. Shown with `label`, `blurb`, `icon` on draft cards; the garage, part confirm and sandbox use `shop_label` / `shop_blurb` when set (`fitting::shop_label`); `sold: false` on a system keeps it out of the garage (`fitting::shop_items`) while the draft still offers it;
   bought for `price`; `max` caps its level (default `run_level_max`).
   - A row with a **`system`** is a stock upgrade every car has (a draft card) and is also sold in
     the Garage at its first upgrade level, using a part slot like a bought part (`fitting::shop_items`

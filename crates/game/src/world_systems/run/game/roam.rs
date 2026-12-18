@@ -231,7 +231,7 @@ impl Game {
                     .roam_parts()
                     .iter()
                     .map(|id| {
-                        let (label, blurb) = fitting::part_label(&self.catalogue, id);
+                        let (label, blurb) = fitting::shop_label(&self.catalogue, id);
                         let level = self.roam_level(id);
                         let value = match level {
                             0 => "Off".to_string(),
