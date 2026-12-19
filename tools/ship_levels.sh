@@ -13,7 +13,7 @@ cp ./*.bake.bin ./*.buildings.bin "$OUT/"
 import json, os, subprocess, sys
 out, root = sys.argv[1], sys.argv[2]
 for save in sys.argv[3:]:
-    key = subprocess.run(["cargo", "run", "-q", "-p", "bake", "--release", "--", "--key", os.path.abspath(save)], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+    key = subprocess.run(["cargo", "run", "-q", "-p", "bake", "--release", "--", "--key", os.path.abspath(save)], cwd=root, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
     with open(save, encoding="utf-8") as f:
         d = json.load(f)
     for k in ("heightWebp", "treesBin"):

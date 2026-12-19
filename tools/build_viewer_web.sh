@@ -31,6 +31,7 @@ cp web/game/loader.js "$OUT/loader.js"
 cp web/game/pwa.js "$OUT/pwa.js"
 cp web/game/manifest.webmanifest "$OUT/manifest.webmanifest"
 cp icons/icon_192.png "$OUT/icon.png"
+cp icons/icon_512.png "$OUT/icon_512.png"
 # The whole-game replay reads its recording and car setup next to the page, and fails without them.
 cp benchmark/runs/hafren.rec "$OUT/" 2>/dev/null || true
 echo "built $OUT"

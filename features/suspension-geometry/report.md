@@ -74,13 +74,13 @@ Toe-in of 3° is visible but subtle; bump steer turns the wheel as it moves thro
 ## Reproducing
 
 ```
-mkdir -p build/parity && cp web/game/data/car_setup.json build/parity/       # for the parity tests
+mkdir -p build/parity && cp ios/data/car_setup.json build/parity/       # for the parity tests
 cargo build --release -p app --bin viewer
 # GPU-less container: apt-get install mesa-vulkan-drivers, then
 export XDG_RUNTIME_DIR=/tmp/xdg VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
-./target/release/viewer --game-shot=0 --car-setup=web/game/data/car_setup.json --size=480x360 --out=out \
+./target/release/viewer --game-shot=0 --car-setup=ios/data/car_setup.json --size=480x360 --out=out \
     --wheel-rig="-200,-100,0,100,250;0,25,-25"
-./target/release/viewer --game-shot=0 --car-setup=web/game/data/car_setup.json --size=640x480 --out=out --wheel-scene=corner
+./target/release/viewer --game-shot=0 --car-setup=ios/data/car_setup.json --size=640x480 --out=out --wheel-scene=corner
 ```
 
 The data the viewer needs (`build/neutral`, the level bake, `camera_path.tapn`) comes from `cargo run --release -p import --bin import -- --out build/neutral` and the `bakes` release (`tools/fetch_bakes.sh`; its `gh release` calls are blocked in Claude sessions, so use `gh api repos/.../releases/assets/<id>`).

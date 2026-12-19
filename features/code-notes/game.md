@@ -1234,18 +1234,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `step`: The plane through the ground under the wheels: mean height, and its slope fore-aft and across.
 - `step`: Ry(yaw) · Rx(pitch) · Rz(roll)
 
-## `crates/game/src/world_systems/run/levels.rs`
-
-- `(module)`: The player's level: XP comes in with every stage cleared (as much as the stage paid) and each level needs a little more than the one before (`run_level_xp_base × run_level_xp_growth^(level - 1)`). The level decides which opponents can be raced.
-- `Curve`: The XP curve.
-- `base`: XP from level 1 to level 2.
-- `growth`: How much more each later level needs than the one before.
-- `Progress`: Where a total of XP stands: the level reached, the XP into it and the XP the next level needs.
-- `fraction`: How far through the level, 0 to 1.
-- `MAX_LEVEL`: Levels past this stop the count (a guard against a broken curve, never reached in play).
-- `need`: XP needed to go from `level` to the next (never under 1).
-- `progress`: The level a total of `xp` reaches, starting from level 1.
-
 ## `crates/game/src/world_systems/run/lobby.rs`
 
 - `(module)`: A multiplayer lobby's shared state: who is in it, the rally they race, and when each stage starts and ends. Pure and network-free: messages come in, messages to send and events for the game go out. The host decides.
