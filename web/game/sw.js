@@ -28,7 +28,7 @@ async function buildFile(request) {
 
 async function page(request) {
   const cache = await caches.open(CACHE);
-  const name = request.mode === 'navigate' ? '/' : key(request);
+  const name = key(request);
   try {
     const response = await fetch(name);
     if (response.ok && response.status === 200) cache.put(name, response.clone());
@@ -46,6 +46,8 @@ self.addEventListener('fetch', (e) => {
   const request = e.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // Other pages (sign-in, privacy policy) are left to the browser, which follows the host's redirects.
+  if (request.mode === 'navigate' && url.pathname !== '/') return;
   if (url.pathname.startsWith('/b/')) e.respondWith(buildFile(request));
   else e.respondWith(page(request));
 });

@@ -143,6 +143,8 @@ const req = (path, mode = 'cors', method = 'GET') => ({ url: 'https://x.test' + 
   w.network.set('/', 'new');
   assert.equal((await w.run('fetch', { request: req('/', 'navigate') })).body, 'new');
   assert.equal(w.stores.get('tappa-B2').get('/').body, 'new');
+  assert.equal(w.run('fetch', { request: req('/privacy-policy', 'navigate') }), undefined, 'other pages are left to the browser');
+  assert.equal(w.run('fetch', { request: req('/sign-in?code=1', 'navigate') }), undefined);
   assert.equal(w.run('fetch', { request: req('/b/B2/a.bin', 'cors', 'POST') }), undefined);
   assert.equal(w.run('fetch', { request: { url: 'https://other.test/b/x', method: 'GET', mode: 'cors' } }), undefined);
 }
