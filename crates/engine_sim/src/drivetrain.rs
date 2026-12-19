@@ -407,8 +407,7 @@ impl Drivetrain {
                 self.update_abs_active(i);
                 react[i] = f.0 as f64 * r;
             }
-            let rear_abs_scale = self.abs_release_scale(AbsGroup::Rear);
-            let front_abs_scale = self.abs_release_scale(AbsGroup::Front);
+            let (rear_abs_scale, front_abs_scale) = self.abs_release_scales(centre_coupled);
             let drive_torque = self.engine.step(h, ctl.throttle, self.driveline_omega(), ctl.declutch);
             let (t_front, t_rear) = (drive_torque * front_share, drive_torque * (1.0 - front_share));
             for &i in &rears {
@@ -573,6 +572,15 @@ impl Drivetrain {
             c.abs_active = true;
         } else if usage < 1.0 - cfg.abs_slip_margin {
             c.abs_active = false;
+        }
+    }
+
+    fn abs_release_scales(&self, centre_coupled: bool) -> (f64, f64) {
+        if centre_coupled {
+            let all = self.abs_release_scale(AbsGroup::All);
+            (all, all)
+        } else {
+            (self.abs_release_scale(AbsGroup::Rear), self.abs_release_scale(AbsGroup::Front))
         }
     }
 
@@ -873,5 +881,33 @@ mod abs_tests {
         let controls = Controls { throttle: 0.0, brake: 1.0, handbrake: false, declutch: false };
         d.step(&chassis, &[WheelIn::default()], None, 1.0 / 60.0, &controls);
         assert_eq!(d.abs_light(), Some(false));
+    }
+
+    #[test]
+    fn an_awd_car_without_handbrake_releases_both_axles_when_one_latches() {
+        let wheel = |name: &str, traction: bool| WheelSpec {
+            name: name.into(),
+            use_as_traction: traction,
+            use_as_steering: !traction,
+            hardpoint: Vec3::ZERO,
+            wheel_radius: 0.3,
+            rest_length: 0.2,
+            suspension_stiffness: 30.0,
+            damping_compression: 2.0,
+            damping_relaxation: 2.0,
+        };
+        let cfg = DrivetrainConfig { abs_enabled: true, abs_release_ratio: 0.4, wheel_radius: 0.3, axle_inertia: 1.3, ..Default::default() };
+        let specs = vec![wheel("fl", false), wheel("fr", false), wheel("rl", true), wheel("rr", true)];
+        let mut d = Drivetrain::new(cfg, EngineConfig::default(), DriveMode::Awd, specs);
+        d.live = vec![0, 1, 2, 3];
+        d.contacts[0].abs_active = true;
+
+        let (rear, front) = d.abs_release_scales(true);
+        assert_eq!(rear, front, "one locked driveline releases both axles together");
+        assert!(rear < 1.0);
+
+        let (rear_with_handbrake, front_with_handbrake) = d.abs_release_scales(false);
+        assert_eq!(rear_with_handbrake, 1.0, "with the handbrake on, the rear axle keeps its own brake");
+        assert!(front_with_handbrake < 1.0);
     }
 }

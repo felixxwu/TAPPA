@@ -49,6 +49,9 @@ const WORDS: usize = 7;
 impl PartialEq for Inputs {
     fn eq(&self, o: &Inputs) -> bool {
         self.to_words() == o.to_words()
+            && self.bov == o.bov
+            && self.nitrous_trigger == o.nitrous_trigger
+            && self.nitrous_empty == o.nitrous_empty
     }
 }
 
@@ -361,11 +364,11 @@ impl Mixer {
         let (master, music, engine, sfx) = (self.gain(Bus::Master), self.gain(Bus::Music), self.gain(Bus::Engine), self.gain(Bus::Sfx));
         for v in 0..ENGINES {
             let frame = self.frames[v];
+            let bov = std::mem::take(&mut self.cues[v][Cue::BlowOff as usize]);
+            let nitrous_trigger = std::mem::take(&mut self.cues[v][Cue::NitrousTrigger as usize]);
+            let nitrous_empty = std::mem::take(&mut self.cues[v][Cue::NitrousEmpty as usize]);
             if let (Some(synth), false) = (self.synths[v].as_mut(), frame.silent) {
-                let mut inp = frame.inputs;
-                inp.bov = std::mem::take(&mut self.cues[v][Cue::BlowOff as usize]);
-                inp.nitrous_trigger = std::mem::take(&mut self.cues[v][Cue::NitrousTrigger as usize]);
-                inp.nitrous_empty = std::mem::take(&mut self.cues[v][Cue::NitrousEmpty as usize]);
+                let inp = Inputs { bov, nitrous_trigger, nitrous_empty, ..frame.inputs };
                 synth.fill(&mut self.scratch, n, &inp);
                 let g = engine * db_to_linear(frame.volume_db) as f32;
                 for (o, s) in out.iter_mut().zip(&self.scratch) {
@@ -406,9 +409,17 @@ impl Mixer {
             }
         }
         for o in out.iter_mut() {
-            o[0] = (o[0] * master).clamp(-1.0, 1.0);
-            o[1] = (o[1] * master).clamp(-1.0, 1.0);
+            o[0] = to_sample(o[0] * master);
+            o[1] = to_sample(o[1] * master);
         }
+    }
+}
+
+fn to_sample(x: f32) -> f32 {
+    if x.is_nan() {
+        0.0
+    } else {
+        x.clamp(-1.0, 1.0)
     }
 }
 
@@ -425,6 +436,14 @@ mod tests {
 
     fn peak(out: &[[f32; 2]]) -> f32 {
         out.iter().map(|f| f[0].abs()).fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn inputs_differing_only_in_a_cue_are_not_equal() {
+        let base = Inputs { rpm: 3000.0, ..Default::default() };
+        assert_ne!(base, Inputs { bov: true, ..base });
+        assert_ne!(base, Inputs { nitrous_trigger: true, ..base });
+        assert_ne!(base, Inputs { nitrous_empty: true, ..base });
     }
 
     #[test]
@@ -597,6 +616,16 @@ mod tests {
     }
 
     #[test]
+    fn a_nan_bus_level_never_reaches_the_device_as_nan() {
+        let (mut tx, _slot, mut m) = mixer();
+        tx.push(Command::BusDb { bus: Bus::Master, db: f32::NAN }).ok();
+        tx.push(Command::Beep { hz: 880.0, sec: 0.05, amp: 1.0, decay: 0.0 }).ok();
+        let mut out = vec![[0.0; 2]; 512];
+        m.render(&mut out);
+        assert!(out.iter().all(|f| f[0].is_finite() && f[1].is_finite()));
+    }
+
+    #[test]
     fn engine_is_silent_until_a_synth_and_a_live_frame_arrive() {
         let (mut tx, slot, mut m) = mixer();
         let mut out = vec![[0.0; 2]; 2048];
@@ -696,5 +725,27 @@ mod tests {
         };
         let (first, second) = (render(0), render(1));
         assert_ne!(first, second, "the cue belongs to the voice that asked for it");
+    }
+
+    #[test]
+    fn a_cue_raised_while_the_engine_is_silent_is_dropped_not_held() {
+        let cfg = SynthConfig { engine_turbo_bov_gain: 1.0, engine_noise_level: 0.0, ..Default::default() };
+        let render_live_after_silence = |cue: bool| {
+            let (mut tx, slot, mut m) = mixer();
+            tx.push(Command::Engine { voice: 0, synth: Box::new(Synth::new(&cfg, 22050.0)) }).ok();
+            slot.write(&silent_frames());
+            if cue {
+                tx.push(Command::Cue { voice: 0, cue: Cue::BlowOff }).ok();
+            }
+            let mut out = vec![[0.0; 2]; 512];
+            m.render(&mut out);
+            assert_eq!(peak(&out), 0.0);
+            let mut frames = silent_frames();
+            frames[0] = EngineFrame { inputs: Inputs { rpm: 3000.0, boost: 1.0, ..Default::default() }, ..Default::default() };
+            slot.write(&frames);
+            m.render(&mut out);
+            out
+        };
+        assert_eq!(render_live_after_silence(true), render_live_after_silence(false), "a blow-off raised while silent does not fire when the engine comes back");
     }
 }

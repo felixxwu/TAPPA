@@ -111,8 +111,13 @@ pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, wheel_texture: Op
             let vcolor = scene.floats(m, s, "color").unwrap_or_default();
             let part = &mut parts[at];
             let base = part.vertices.len() as u32;
-            let (radial, height) = tyre_size(&pos);
-            let (rs, hs) = (spec.radius / radial, wheel_index.map_or(1.0, |w| wheels[w].width / height));
+            let (rs, hs) = match wheel_index {
+                Some(w) => {
+                    let (radial, height) = tyre_size(&pos);
+                    (spec.radius / radial, wheels[w].width / height)
+                }
+                None => (1.0, 1.0),
+            };
             for i in 0..pos.len() / 3 {
                 let n = if normal.len() >= pos.len() { [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]] } else { [0.0, 1.0, 0.0] };
                 let (sx, sy, sz) = if wheel { (rs, hs, rs) } else { (1.0, 1.0, 1.0) };
@@ -369,7 +374,7 @@ impl Shadow {
     pub fn drape(pose: &[f32; 12], footprint: [f32; 2], soft: f32, alpha: f32, fade_height: f32, height_at: impl Fn(f32, f32) -> f32) -> Option<Shadow> {
         let car = Vec3::new(pose[9], pose[10], pose[11]);
         let fade = 1.0 - (car.y - height_at(car.x, car.z)).abs() / fade_height;
-        if footprint[0] <= 0.0 || fade <= 0.0 {
+        if footprint[0] <= 0.0 || fade.is_nan() || fade <= 0.0 {
             return None;
         }
         let back = Vec3::new(pose[6], 0.0, pose[8]);
@@ -810,10 +815,6 @@ impl Car {
         if p.wheel.is_some() { !self.wheels_hidden } else { !self.body_hidden }
     }
 
-    pub fn draw_calls(&self) -> usize {
-        self.parts.len() * (1 + self.ghost_depth.is_some() as usize) + self.shadow.is_some() as usize + (self.flare_count.get() > 0) as usize
-    }
-
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if !self.visible {
             return;
@@ -873,6 +874,11 @@ mod tests {
         assert!(higher.alpha > 0.0 && higher.alpha < s.alpha);
         assert!(drape(-6.0, 1.8).is_none());
         assert!(drape(0.0, 0.0).is_none());
+    }
+
+    #[test]
+    fn a_zero_fade_height_draws_no_shadow_instead_of_a_nan_one() {
+        assert!(Shadow::drape(&IDENTITY, [1.8, 4.0], 0.3, 0.5, 0.0, |_, _| 0.0).is_none());
     }
 
     #[test]

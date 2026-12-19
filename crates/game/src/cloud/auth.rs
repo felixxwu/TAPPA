@@ -84,6 +84,7 @@ impl Auth {
     }
 
     pub async fn send_sign_in_link(&self, address: &str, for_paste: bool) -> Out {
+        let address = address.trim();
         if !looks_like_email(address) {
             return Out::fail("That doesn't look like an email address.");
         }
@@ -101,6 +102,7 @@ impl Auth {
         if oob.is_empty() {
             return Out::fail("Paste the code from the sign-in page.");
         }
+        let address = address.trim();
         let address = if address.is_empty() { self.s.borrow().pending_email.clone() } else { address.to_string() };
         if !looks_like_email(&address) {
             return Out::fail("Enter the email address the link was sent to.");

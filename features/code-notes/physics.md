@@ -189,7 +189,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/physics/src/testing.rs`
 
-- `FlatGround`: An infinite flat floor at height `y`, with only what a test reads.
 - `CarConfig`: The per-car fields the fixture roster authors; tests copy one and override what they exercise.
 - `wheel_hardpoints`: Wheel hardpoints (x, z) in the order FL, FR, RL, RR, with the origin on the body centre.
 - `fixture_cars`: Four synthetic cars: light RWD, FWD hatch, heavy RWD coupe, AWD.

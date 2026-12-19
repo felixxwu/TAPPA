@@ -121,7 +121,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `soil`: The soil sheet over the polygon as rings of triangles from its middle outwards, so it can follow the ground.
 - `soil`: Every triangle lays the texture the same way round, or the rings show up as circles in it.
 - `span`: The parameter range along direction `d` where the line `n.x = o` lies inside the convex polygon.
-- `build`: One plot of `crop` over the convex polygon `pts` (metres, x east, z south), rows running along compass `rows_deg` (0 north, 90 east). The mesh is centred on the polygon's middle, so it sits at the plot's centroid; `ground(x, z)` is the terrain height there (centred coordinates) relative to the middle, and the mesh follows it.
+- `build`: One plot of `crop` over the convex polygon `pts` (metres, x east, z south), rows running along compass `rows_deg` (0 north, 90 east). The mesh is centred on the polygon's middle, so it sits at the plot's centroid; `ground(x, z)` is the terrain height there (centred coordinates) relative to the middle, and the mesh follows it. `None` for an unknown crop, fewer than 3 points, or a polygon with no area (collinear points).
 - `build`: Close up, wheat and rape are tufts of stalks over a lower solid strip.
 - `build_with_lods`: The mesh the game draws: full detail with the coarser levels appended, and each of those as (first vertex, vertex count, error in metres).
 - `seed_drills_sample_only_below_the_cut_outs`: The detail strip lies above the soil strip in the atlas, so a larger v than soil's whole strip.
@@ -161,7 +161,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `(module)`: The three.js pieces the shop and start-line generators were written with (boxes, cylinders, extruded outlines, group transforms), and the flattening the old bake did to them: sun shading, atlas UVs, text markers. Shared by every generator that builds from parts.
 - `parse`: A colour string as three.js reads it: `#rgb` or `#rrggbb`, channels 0..1.
-- `shade`: three.js `Color.multiplyScalar(k).getHexString()`, which truncates each channel rather than rounding.
+- `shade`: three.js `Color.multiplyScalar(k).getHexString()`, which truncates each channel rather than rounding. Channels are clamped to 0–255 first, so a brightened light colour stops at white instead of wrapping to dark.
 - `shuf`: Fisher-Yates in the same order as the old `shuf`.
 - `mul`: --- transforms (column-major, as three.js) -------------------------------------------------
 - `compose`: Position, Euler XYZ rotation and uniform scale as one matrix.
@@ -238,7 +238,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `START_CLOCK_TEXT`: The start clock and start lights stand at the roadside facing the arriving car (+z). What the start clock's face says when baked; the game swaps it for the countdown while one runs and for GO while the stage is driven (`Game::start_clock_text`).
 - `flag`: A feather flag: pole plus a tall banner curving off it.
 - `tape`: Red and white tape strung between stakes along the crowd line, from z0 to z1 at x.
-- `tape`: The tape runs straight from stake to stake.
+- `tape`: The tape runs straight from stake to stake. A run whose z1 is not past z0 (a short zone where a gap is larger than the road) draws nothing, so no stakes stand outside the zone.
 - `banner`: A wire-mesh site fence panel with a sponsor banner on its face.
 - `portaloo`: Blocks under the low side.
 - `arch`: "truss", "inflatable", "none", or empty to pick from the seed.

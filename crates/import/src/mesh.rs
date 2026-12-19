@@ -43,7 +43,7 @@ pub fn normalized(a: V3) -> V3 {
 
 impl Surface {
     pub fn aabb(&self) -> [f32; 6] {
-        let mut lo = self.vertex[0];
+        let mut lo = self.vertex.first().copied().unwrap_or([0.0; 3]);
         let mut hi = lo;
         for v in &self.vertex {
             for k in 0..3 {
@@ -277,6 +277,11 @@ mod tests {
     #[test]
     fn aabb_is_the_origin_and_size() {
         assert_eq!(grid(2).aabb(), [0.0, 0.0, 0.0, 2.0, 2.0, 1e-5]);
+    }
+
+    #[test]
+    fn aabb_of_a_surface_with_no_vertices_is_a_point_at_the_origin() {
+        assert_eq!(Surface::default().aabb(), [0.0, 0.0, 0.0, 1e-5, 1e-5, 1e-5]);
     }
 
     #[test]

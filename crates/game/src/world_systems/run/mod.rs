@@ -76,7 +76,7 @@ impl Params {
             clear_m: c.f64("run_route_clear_m") as f32,
             tail_m: c.f64("run_route_tail_m") as f32,
             countdown_s: c.f64("run_countdown_s"),
-            efforts: c.get("run_effort").and_then(config::Value::as_list).into_iter().flatten().filter_map(config::Value::as_f64).collect(),
+            efforts: c.get("run_effort").and_then(config::Value::as_list).into_iter().flatten().map(|v| v.as_f64().expect("run_effort entries must be numbers")).collect(),
             effort_mult: c.get("run_effort_scale").and_then(config::Value::as_f64).unwrap_or(1.0),
             pay_base: c.f64("run_stage_pay_base"),
             pay_growth: c.f64("run_stage_pay_growth"),
@@ -162,6 +162,9 @@ fn draft_slot_rng(seed: u64, stage: usize, slot: usize, host_card: &str) -> Rng 
 }
 
 const PACE_SPAN: usize = 10;
+
+const SHOWN_MIN_SHARE: f32 = 0.8;
+const SHOWN_SLACK_M: f32 = 50.0;
 
 pub struct Run {
     pub car: String,
@@ -309,16 +312,32 @@ impl Run {
     }
 
     pub fn checkpoint(&self) -> usize {
+        let Some(last) = self.cum.len().checked_sub(1) else { return 0 };
         let step = self.params.checkpoint_m.max(1.0) as f32;
         let at = self.cum.get(self.progress).copied().unwrap_or(0.0);
         let mark = (at / step).floor() * step;
-        self.cum[..=self.progress.min(self.cum.len().saturating_sub(1))].iter().rposition(|c| *c <= mark).unwrap_or(0)
+        self.cum[..=self.progress.min(last)].iter().rposition(|c| *c <= mark).unwrap_or(0)
     }
 
     pub fn back_to_checkpoint(&mut self) -> usize {
         self.progress = self.checkpoint();
         self.left_route = None;
         self.progress
+    }
+
+    pub fn shown_here_m(&self) -> f32 {
+        let road = self.cum.get(self.progress).copied().unwrap_or(0.0);
+        let Some(&p) = self.stage.as_ref().and_then(|s| s.line.get(self.progress)) else { return 0.0 };
+        let (mut s, mut last, mut best) = (0.0, self.shown_line.first().copied().unwrap_or(p), (f32::MAX, 0.0));
+        for &q in &self.shown_line {
+            s += (q[0] - last[0]).hypot(q[1] - last[1]);
+            last = q;
+            let off = (q[0] - p[0]).hypot(q[1] - p[1]);
+            if off < best.0 && s >= road * SHOWN_MIN_SHARE - SHOWN_SLACK_M && s <= road + SHOWN_SLACK_M {
+                best = (off, s);
+            }
+        }
+        best.1
     }
 
     pub fn left_m(&self) -> f64 {
@@ -633,6 +652,15 @@ mod tests {
     }
 
     #[test]
+    fn the_distance_along_the_drawn_line_follows_that_line_not_the_road() {
+        let mut r = Run::new("x", "o", 1.0, 1, params());
+        r.begin_stage(straight(11), steady(11));
+        r.shown_line = (0..=50).map(|i| [i as f32 * 2.0, 0.0]).collect();
+        r.progress = 5;
+        assert_eq!(r.shown_here_m(), 50.0);
+    }
+
+    #[test]
     fn checkpoints_are_the_last_mark_passed() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
         r.begin_stage(straight(11), steady(11));
@@ -641,6 +669,12 @@ mod tests {
         assert_eq!(r.checkpoint(), 3);
         assert_eq!(r.back_to_checkpoint(), 3);
         assert_eq!(r.progress, 3);
+    }
+
+    #[test]
+    fn a_checkpoint_with_no_stage_loaded_is_the_start_not_a_panic() {
+        let r = Run::new("x", "o", 1.0, 1, params());
+        assert_eq!(r.checkpoint(), 0);
     }
 
     #[test]
@@ -836,6 +870,14 @@ mod tests {
         assert_eq!((p.effort(0), p.effort(1), p.effort(7)), (0.5, 0.6, 0.6));
         p.effort_mult = 0.5;
         assert_eq!(p.effort(1), 0.3, "the global scale multiplies every entry");
+    }
+
+    #[test]
+    #[should_panic(expected = "run_effort")]
+    fn a_non_number_in_the_effort_table_is_refused_rather_than_shifting_the_stages() {
+        let mut c = Config::defaults();
+        c.set("run_effort", config::Value::List(vec![config::Value::Float(0.5), config::Value::Str("x".into()), config::Value::Float(0.7)])).unwrap();
+        Params::from_config(&c);
     }
 
     #[test]

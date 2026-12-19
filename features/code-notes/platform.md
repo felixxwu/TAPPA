@@ -21,6 +21,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/platform/src/http.rs`
 
 - `Pending`: Transport failures (no connection, bad URL) are `Err`; any HTTP status, even 4xx/5xx, is `Ok`.
+- `Pending::try_take`: `None` means the reply is still coming; a worker that ends without replying (a panic) is an `Err`, so callers polling it don't wait forever.
 
 ## `crates/platform/src/input.rs`
 
@@ -36,7 +37,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/platform/src/lib.rs`
 
-- `join`: Polls instead of blocking: the web main thread may not wait on a worker.
+- `join`: Polls instead of blocking: the web main thread may not wait on a worker. A worker that panicked never sends, so `join` panics rather than polling forever.
 - `load_many`: Loads every path at once (on web all fetches are in flight together, started in list order) and returns the results in the same order.
 - `join2`: Runs two futures together so their fetches overlap; both results come back once both finish.
 - `signal_ready`: Tells the web page the game has drawn its first frame, so it can drop its loading screen (calls `window.__gameReady`); does nothing natively or when the page has no such hook.

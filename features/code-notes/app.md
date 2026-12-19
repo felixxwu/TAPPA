@@ -269,6 +269,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `spectator_meshes`: Darkened toward the feet like CrowdPool's _with_base_shade (`level_ao_spectator_base` over `level_ao_spectator_base_height_m`).
 - `arrow_mesh`: The sat-nav arrow: `ARROW_MESH` in the route colour (vertex colours are decoded from sRGB by the Plain surface, so encode them first).
 - `crowd_rows`: The crowd's per-model instance rows: standing people turned to their yaw, fallen ones at their ragdoll's pose.
+- `live_crowd`: The crowd rows for the running game's spectators on the current streamer's terrain; none until both exist. Used by the frame and by `capture`.
 - `body_node`: The body node for a car id: the `...Body` top-level node whose name holds the id (beast -> TheBeastBody).
 - `wheel_spec`: The wheel numbers of catalogue car `id`: where `Car._relocate_wheels` puts the wheels and how far each axle's hub rests below its mount.
 - `fit_aero`: Adds car `id`'s aero kit to its drawn model, as one more untextured part.

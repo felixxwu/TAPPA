@@ -7,7 +7,7 @@ pub mod planner;
 mod mesh;
 
 pub use mesh::{
-    covered, edge_cell, indices_for, mesh_height, perimeter, stitch_mask, tile_samples, Arrays, Mesh, STITCH_BLEND_M,
+    covered, indices_for, mesh_height, perimeter, stitch_mask, tile_samples, Arrays, Mesh, STITCH_BLEND_M,
 };
 
 use gdcompat::{lerpf, smoothstep, Color, Vec3};
@@ -287,7 +287,8 @@ impl Terrain {
             for j in 0..n {
                 let j0 = j / r * r;
                 let j1 = (j0 + r).min(n - 1);
-                let delta = lerpf(edge[j0] as f64, edge[j1] as f64, (j - j0) as f64 / r as f64) - edge[j] as f64;
+                let span = (j1 - j0).max(1);
+                let delta = lerpf(edge[j0] as f64, edge[j1] as f64, (j - j0) as f64 / span as f64) - edge[j] as f64;
                 if delta == 0.0 {
                     continue;
                 }

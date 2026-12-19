@@ -46,12 +46,16 @@ pub struct MapData {
     road_pts: Vec<V>,
 }
 
+fn pair(a: &Value, b: &Value) -> Option<V> {
+    Some([a.as_f64()? as f32, b.as_f64()? as f32])
+}
+
 fn pts_of(v: &Value) -> Vec<V> {
-    v.as_array().map(|a| a.iter().map(|p| [p[0].as_f64().unwrap_or(0.0) as f32, p[1].as_f64().unwrap_or(0.0) as f32]).collect()).unwrap_or_default()
+    v.as_array().map(|a| a.iter().filter_map(|p| pair(&p[0], &p[1])).collect()).unwrap_or_default()
 }
 
 fn spots(json: &Value, key: &str) -> Vec<V> {
-    json[key].as_array().map(|a| a.iter().map(|t| [t["x"].as_f64().unwrap_or(0.0) as f32, t["z"].as_f64().unwrap_or(0.0) as f32]).collect()).unwrap_or_default()
+    json[key].as_array().map(|a| a.iter().filter_map(|t| pair(&t["x"], &t["z"])).collect()).unwrap_or_default()
 }
 
 fn footprint_corners(b: &level::Footprint) -> [V; 4] {
@@ -145,7 +149,9 @@ impl MapData {
         let (cx, cz) = (((x + half) * k).floor(), ((z + half) * k).floor());
         let mut col = GROUND;
         if cx >= 0.0 && cz >= 0.0 && (cx as usize) < c && (cz as usize) < c {
-            col = self.palette[self.cover[cz as usize * c + cx as usize] as usize];
+            if let Some(&id) = self.cover.get(cz as usize * c + cx as usize) {
+                col = self.palette[id as usize];
+            }
         }
         if self.snow(x, z) {
             col = SNOW;
@@ -381,7 +387,7 @@ fn map_uv(cfg: &MinimapCfg, frame: &Frame, offset: V) -> V {
     let (s, c) = frame.turn.sin_cos();
     let local = [c * offset[0] + s * offset[1], c * offset[1] - s * offset[0]];
     let near = cfg.tilt;
-    let gy = (local[1] / cfg.view_m + frame.car_depth).min(1.5);
+    let gy = (local[1] / cfg.view_m + frame.car_depth).min(1.5).min(0.99 / (1.0 - near));
     let y = gy * near / (1.0 - (1.0 - near) * gy);
     [0.5 + local[0] / cfg.view_m * (near + (1.0 - near) * y) / WIDEN, y]
 }
@@ -440,6 +446,16 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_marker_far_behind_stays_on_the_bottom_rim_at_any_tilt() {
+        for tilt in [0.1, 0.2, 0.5] {
+            let cfg = MinimapCfg { tilt, ..MinimapCfg::default() };
+            let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
+            let uv = map_uv(&cfg, &frame, [0.0, 5000.0]);
+            assert!(uv[1] > 0.5, "tilt {tilt}: a marker 5 km behind landed at {uv:?}");
+        }
+    }
+
+    #[test]
     fn the_car_arrow_points_where_the_car_faces() {
         use crate::hud::minimap::on_map;
         let turn = Minimap::default().refresh(&MinimapCfg::default(), [0.0, 0.0], [1.0, 0.0], false).turn;
@@ -469,6 +485,20 @@ pub(super) mod tests {
             assert!(on_box, "corner {px}, {pz} is not a corner of the box");
         }
     }
+    #[test]
+    fn a_map_point_missing_a_number_is_skipped_not_drawn_at_the_origin() {
+        use serde_json::json;
+        assert_eq!(pts_of(&json!([[1.0, 2.0], ["x", 3.0], [4.0]])), vec![[1.0, 2.0]]);
+        assert_eq!(spots(&json!({"logPiles": [{"x": 5.0, "z": 6.0}, {"x": 7.0}]}), "logPiles"), vec![[5.0, 6.0]]);
+    }
+
+    #[test]
+    fn ground_off_a_short_cover_grid_is_bare_ground_not_a_panic() {
+        let d = MapData { cover: vec![0; 8], cover_grid: 3, palette: vec![[0.1; 3]; 256], ..blank() };
+        assert_eq!(d.ground(-400.0, -400.0), [0.1; 3], "the first cell is covered");
+        assert_eq!(d.ground(400.0, 400.0), GROUND, "the last cell is missing from the cover");
+    }
+
     #[test]
     fn snap_road_picks_the_nearest_road_sample() {
         let mut d = blank();

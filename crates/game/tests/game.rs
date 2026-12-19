@@ -333,6 +333,20 @@ fn the_chase_camera_steps_each_tick_and_the_view_follows_it() {
     assert!((bonnet.transform.origin - car).length() < 5.0, "the bonnet view sits on the car");
 }
 
+#[test]
+fn a_menu_opening_frees_a_held_look_finger_so_the_next_one_can_look() {
+    let Some(mut game) = quiet_game() else { return };
+    let cfg = config::Config::defaults();
+    game.chase = Some(game::camera::ChaseCamera::new(game::camera::ChaseParams::from_config(&cfg, 9.8)));
+    game.cameras = Some(game::camera::CameraManager::new(&cfg, None));
+    game.look_touch_pressed(7, false);
+    game.hold_for_menu(true);
+    game.hold_for_menu(false);
+    game.look_touch_pressed(8, false);
+    game.look_touch_drag(8, 10.0);
+    assert!(game.chase.as_ref().unwrap().look_yaw() != 0.0);
+}
+
 fn parked(car: &str, x: f32) -> game::yard::YardCar {
     let size = game::yard::CarSize { lo: [-1.0, 0.0, -2.0], hi: [1.0, 1.5, 2.0] };
     game::yard::YardCar { shop: 0, car: car.into(), pos: [x, 0.0, 0.0], yaw: 0.0, size }

@@ -297,10 +297,10 @@ pub fn raised_floor(hull: &[[f32; 3]], wheels: &[Value], clearance: f32) -> Vec<
             let f = |k: &str| p[k].as_f64().map(|v| v as f32);
             Some(h.y - (f("wheel_rest_length")? - f("suspension_travel")?).max(0.0) - f("wheel_radius")?)
         })
-        .fold(f32::MIN, f32::max);
-    if clearance <= 0.0 || bumped == f32::MIN {
+        .reduce(f32::max);
+    let Some(bumped) = bumped.filter(|_| clearance > 0.0) else {
         return hull.to_vec();
-    }
+    };
     let top = hull.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
     let floor = (bumped + clearance).min(top - HULL_MIN_THICKNESS_M);
     hull.iter().map(|p| [p[0], p[1].max(floor), p[2]]).collect()

@@ -84,8 +84,8 @@ def rot(x, z, phi):
 def corners(cx, cz, yaw, l, w):
     out = []
     for sx, sz in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
-        lx, lz = sx * l / 2, sz * w / 2
-        out.append((cx + lx * math.cos(yaw) + lz * math.sin(yaw), cz - lx * math.sin(yaw) + lz * math.cos(yaw)))
+        dx, dz = rot(sx * l / 2, sz * w / 2, yaw)
+        out.append((cx + dx, cz + dz))
     return out
 
 

@@ -125,6 +125,6 @@ pub fn crop_types() -> Vec<String> {
 
 #[wasm_bindgen]
 pub fn build_crop(crop: &str, seed: u32, pts: &[f64], rows: f64, detail: u8) -> Option<LabModel> {
-    let pts: Vec<(f64, f64)> = pts.chunks(2).map(|p| (p[0], p[1])).collect();
+    let pts: Vec<(f64, f64)> = pts.chunks_exact(2).map(|p| (p[0], p[1])).collect();
     crops::build(crop, seed, &pts, rows, detail, &|_, _| 0.0).map(LabModel)
 }

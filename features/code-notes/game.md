@@ -182,7 +182,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(module)`: Roadside spectator crowds: each group steers its members away from the car, the road, trees and each other, and knocks over whoever the car reaches. Scalars keep the precision the recorded crowd behaviour was made with: 2D vector parts are f32, every plain number is f64, and a vector times a float rounds the float to f32 first.
 - `Params`: The crowd tuning from the config, as far as the crowd reads it.
 - `combine`: Fleeing and separation share the top tier; road and tree avoidance get the speed left over, then the anchor pull.
-- `knock_launch_velocity`: Launch speed `speed x factor` clamped to the allowed band, aimed along `dir` tilted up by `lift_ratio`.
+- `knock_launch_velocity`: Launch speed `speed x factor` clamped to the allowed band, aimed along `dir` tilted up by `lift_ratio`. Zero launch when the tilted direction cancels to nothing.
 - `knock_launch`: What the car's motion does to a knocked body: its launch velocity and tumble spin. `forward` is the car's -Z axis, used when it is nearly stopped.
 - `Knocked`: A member the car reached this tick; the caller turns it into a ragdoll and applies the drag.
 - `live_avoid_force`: The road and tree push at `pos`, sampled live: what the per-member cache approximates.
@@ -759,7 +759,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `default_cap`: Config's cap for this platform: web gives touch its own cap, native mobile has one, else desktop.
 - `budget_ms`: Milliseconds one frame may take under `cap` (0 means a 60 fps budget).
-- `cost_of`: Main-thread cost of a frame once its loading work is taken out.
 
 ## `crates/game/src/shell/orbit.rs`
 
@@ -1295,6 +1294,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `at`: Where the car was last tick.
 - `ghost_line`: The ghost's racing line, one point abreast of each route sample.
 - `shown_line`: The racing line drawn on the road: like the ghost's, but staying further from the edges.
+- `shown_here_m`: How far along `shown_line` the player is: its point nearest the road node reached, looked for only around the road distance so a looping stage cannot jump.
 - `brake_limit`: The speed the player's car may carry at each sample of `shown_line` and still make the bends ahead.
 - `earned`: Money the run has earned: stage pay, fast bonuses, stunts and the victory bonus.
 - `xp_from`: The player's XP before this stage's pay went in (the cleared screen fills the bar from there).
@@ -1426,7 +1426,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `MIN_LONG_SHARE`: Tyres busy cornering still give at least this share of their grip to braking or drive.
 - `ease`: The car as driven at `effort`: grip, power and braking all scaled.
 - `sprint_s`: Seconds from rest to speed `to` on a dry flat straight; `None` if the car never gets there.
-- `stopping_m`: Metres to stop from speed `from` on a dry flat straight.
+- `stopping_m`: Metres to stop from speed `from` on a dry flat straight; `None` if the car never stops.
 - `spare_accel`: What the tyres have left along the car (m/s²) while holding a bend of `radius` at speed `v`.
 - `tyre_accel`: The most the tyres can push the car (m/s²) at speed `v` on a surface of grip `local`, downforce included.
 - `corner_speed`: Downforce grows with speed, so the speed the bend allows is settled by repeating.

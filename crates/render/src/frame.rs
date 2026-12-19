@@ -10,6 +10,7 @@ use crate::props::{Props, PropsSource};
 use crate::sky::Sky;
 use crate::material::Materials;
 use crate::probe::{read_back, staging};
+use crate::target::read_texture;
 use crate::stats::{add, tally, FrameStats, Readback, Row};
 use crate::stream::{InstanceChange, Stream};
 use crate::texture::upload_rgba8;
@@ -543,25 +544,18 @@ impl Renderer {
     }
 
     pub async fn read_color(&self) -> Vec<u8> {
-        let (w, h) = (self.color.width() as usize, self.color.height() as usize);
-        let row = (w * 4).next_multiple_of(256);
-        let read = staging(&self.device, (row * h) as u64);
-        let mut enc = self.device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &self.color, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &read,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row as u32), rows_per_image: Some(h as u32) },
-            },
-            wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
-        );
-        self.queue.submit([enc.finish()]);
-        let bytes = read_back(&self.device, &read).await;
-        (0..h).flat_map(|y| bytes[y * row..y * row + w * 4].iter().copied()).collect()
+        read_texture(&self.device, &self.queue, &self.color).await
     }
 
     pub fn batch_count(&self) -> u32 {
         self.batches.list.len() as u32
+    }
+
+    fn with_counts(&self, camera: &Camera) -> Camera {
+        let mut cam = *camera;
+        cam.info[0] = self.buffers.capacity;
+        cam.info[1] = self.batch_count();
+        cam
     }
 
     pub fn instance_capacity(&self) -> u32 {
@@ -659,9 +653,7 @@ impl Renderer {
     }
 
     fn upload_scene(&mut self, camera: &Camera, enc: &mut wgpu::CommandEncoder) {
-        let mut cam = *camera;
-        cam.info[0] = self.buffers.capacity;
-        cam.info[1] = self.batch_count();
+        let cam = self.with_counts(camera);
         self.queue.write_buffer(&self.buffers.camera, 0, cast_slice(&[cam]));
         let mut args = self.args_for(&cam);
         if self.gl {
@@ -827,10 +819,7 @@ impl Renderer {
             self.mirror_pass.composite(&self.queue, enc, &self.color_view, [self.color.width(), self.color.height()]);
         }
         if self.stats_on {
-            let mut cam = *camera;
-            cam.info[0] = self.buffers.capacity;
-            cam.info[1] = self.batch_count();
-            self.stats_camera = Some(cam);
+            self.stats_camera = Some(self.with_counts(camera));
             if !self.gl {
                 let size = (self.args_template.len() as u64 * 4).max(4);
                 let rb = self.stats.get_or_insert_with(|| Readback::new(staging(&self.device, size)));

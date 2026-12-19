@@ -42,10 +42,14 @@ impl Game {
         (fitting::base_price(&self.catalogue, part) * self.price_scale(car) / 100.0).round() as i64 * 100
     }
 
-    pub fn can_fit(&self, car: &str, part: &str) -> bool {
+    pub fn has_free_slot(&self, car: &str, part: &str) -> bool {
         let fitted = self.fitted_parts(car);
         let swaps = fitted.iter().any(|f| fitting::part_type(f) == fitting::part_type(part));
-        self.bought_parts(car).iter().any(|b| b == part) && !fitted.iter().any(|f| f == part) && (swaps || fitted.len() < self.part_slots())
+        swaps || fitted.len() < self.part_slots()
+    }
+
+    pub fn can_fit(&self, car: &str, part: &str) -> bool {
+        self.bought_parts(car).iter().any(|b| b == part) && !self.fitted_parts(car).iter().any(|f| f == part) && self.has_free_slot(car, part)
     }
 
     pub fn toggle_part(&mut self, car: &str, part: &str) -> bool {

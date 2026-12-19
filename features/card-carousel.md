@@ -56,6 +56,8 @@ between 0.5 and full opacity by how near the centre it is. At rest, `Menus::glid
 **Pointer and touch** (`Menus::pointer_*`): a press anywhere on the page except another control
 starts a drag; past 4 px the row follows the finger. On release, `Page::end_drag` moves to the card the
 row was dragged towards once it has gone `card_carousel_drag_step_fraction` of a card step, then glides there.
+With focus on a button under the cards there is no selected card, so the drag is measured from the card nearest the row
+(`Page::nearest_card`).
 A tap without a drag selects the tapped card, or presses it if it was already selected.
 
 **Buttons under the cards** act on the card last looked at: `Menus::note_card` keeps

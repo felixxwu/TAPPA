@@ -249,6 +249,10 @@ pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u
     if pts.len() < 3 {
         return None;
     }
+    let twice_area: f64 = pts.iter().zip(pts.iter().cycle().skip(1)).map(|(p, q)| p.0 * q.1 - q.0 * p.1).sum();
+    if twice_area.abs() < 1e-6 {
+        return None;
+    }
     let mut rng = Rng::new(seed ^ 0x5eed);
     let (cx, cz) = (pts.iter().map(|p| p.0).sum::<f64>() / pts.len() as f64, pts.iter().map(|p| p.1).sum::<f64>() / pts.len() as f64);
     let pts: Vec<(f64, f64)> = pts.iter().map(|p| (p.0 - cx, p.1 - cz)).collect();
@@ -369,6 +373,12 @@ mod tests {
             assert!(lo[1] >= -1e-6, "{c}");
         }
         assert!(build("Turnips", 1, &SQUARE, 0.0, 0, &FLAT).is_none());
+    }
+
+    #[test]
+    fn a_polygon_with_no_area_builds_nothing() {
+        let line = [(0.0, 0.0), (10.0, 0.0), (20.0, 0.0)];
+        assert!(build("Wheat", 1, &line, 0.0, 0, &FLAT).is_none());
     }
 
     #[test]

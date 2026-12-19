@@ -52,6 +52,7 @@ fn kind_ids(kinds: &Value) -> Vec<&String> {
 pub fn tints(kinds: &Value) -> HashMap<i64, Color> {
     let mut out = HashMap::new();
     for id in kind_ids(kinds) {
+        let Ok(key) = id.parse::<i64>() else { continue };
         let (mut sum, mut w) = ([0.0f32; 3], 0.0f64);
         for layer in layers(kinds, id) {
             let recipe = &layer[0];
@@ -66,7 +67,7 @@ pub fn tints(kinds: &Value) -> HashMap<i64, Color> {
         }
         if w > 0.0 {
             let c = |v: f32| (v as f64 / w) as f32;
-            out.insert(id.parse().unwrap_or(0), Color { r: c(sum[0]), g: c(sum[1]), b: c(sum[2]), a: 1.0 });
+            out.insert(key, Color { r: c(sum[0]), g: c(sum[1]), b: c(sum[2]), a: 1.0 });
         }
     }
     out
@@ -75,8 +76,9 @@ pub fn tints(kinds: &Value) -> HashMap<i64, Color> {
 pub fn bush_ids(kinds: &Value) -> HashSet<i64> {
     let mut out = HashSet::new();
     for id in kind_ids(kinds) {
+        let Ok(key) = id.parse::<i64>() else { continue };
         if layers(kinds, id).iter().any(|l| l[0].get("bushRadius").is_some()) {
-            out.insert(id.parse().unwrap_or(0));
+            out.insert(key);
         }
     }
     out
@@ -223,6 +225,16 @@ mod tests {
         assert_eq!(t[&1].g, 0.0);
         assert!(!t.contains_key(&2));
         assert_eq!(bush_ids(&kinds), HashSet::from([1]));
+    }
+
+    #[test]
+    fn a_kind_key_that_is_not_a_number_is_skipped_rather_than_read_as_no_cover() {
+        let kinds: Value = serde_json::from_str(
+            r##"{"oops":[[{"base":"#ff0000","tip":"#ff0000","bushRadius":0.5},1]]}"##,
+        )
+        .unwrap();
+        assert!(tints(&kinds).is_empty());
+        assert!(bush_ids(&kinds).is_empty());
     }
 
     #[test]

@@ -86,7 +86,9 @@ the player picks up a keyboard or controller. With `mobile_controls_force` a lef
 acts as a finger, for desktop testing.
 
 While a menu or photo mode is up, `paint_hud` clears every held finger and doesn't draw the
-controls, so a finger lifted under a menu can't leave a button stuck.
+controls, so a finger lifted under a menu can't leave a button stuck. `Game::hold_for_menu(true)`
+also drops the chase camera's look finger (`ChaseCamera::paused`), so a look finger held when the
+pause button was tapped doesn't keep free look blocked after the menu closes.
 
 Touch positions are converted from window pixels to the logical HUD frame by
 `shell::window_to_logical` (per-axis scale).

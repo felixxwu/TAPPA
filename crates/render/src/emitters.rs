@@ -253,6 +253,14 @@ impl<T: Copy + Default> Ring<T> {
     }
 }
 
+fn cuts_since(last: i64, now: i64) -> i64 {
+    if now < last {
+        now
+    } else {
+        now - last
+    }
+}
+
 fn age_life(life: &mut f32, dt: f64) -> bool {
     *life = (*life as f64 - dt) as f32;
     *life > 0.0
@@ -277,6 +285,14 @@ impl Puff {
     pub fn age(&self) -> f64 {
         1.0 - self.life as f64 / self.max_life as f64
     }
+}
+
+fn ground_contact(p: &Params, w: &WheelIn) -> Vec3 {
+    Vec3::new(w.pos.x, (w.pos.y as f64 - p.wheel_radius) as f32, w.pos.z)
+}
+
+fn scrub_velocity(p: &Params, w: &WheelIn) -> Vec3 {
+    w.vel - w.forward * (w.omega * p.wheel_radius) as f32
 }
 
 pub struct Dust {
@@ -319,8 +335,8 @@ impl Dust {
         }
         let mut born = Vec::new();
         for (k, w) in wheels.iter().enumerate().filter(|(_, w)| w.contact) {
-            let cp = Vec3::new(w.pos.x, (w.pos.y as f64 - p.wheel_radius) as f32, w.pos.z);
-            let scrub = w.vel - w.forward * (w.omega * p.wheel_radius) as f32;
+            let cp = ground_contact(p, w);
+            let scrub = scrub_velocity(p, w);
             let sliding = w.grip_usage >= p.dust_tarmac_min_grip;
             let mut rate = Vec2::new(w.vel.x, w.vel.z).length() as f64;
             if rate < p.dust_min_speed {
@@ -397,11 +413,11 @@ impl Ribbon {
         self.points.iter().skip(1).filter(|p| p.connected).count()
     }
 
-    pub fn lay(&mut self, p: &Params, wheel: Vec3, car: &CarIn, width: f32, alpha: f32) -> Option<Point> {
+    pub fn lay(&mut self, p: &Params, wheel: Vec3, car: &CarIn, width: f32, alpha: f32) {
         let wxz = Vec2::new(wheel.x, wheel.z);
         if let Some(l) = self.last {
             if (wxz.distance(l) as f64) < p.mark_step {
-                return None;
+                return;
             }
         }
         let across = self.across(wxz, car);
@@ -413,7 +429,6 @@ impl Ribbon {
             self.points.pop_front();
         }
         self.last = Some(wxz);
-        Some(point)
     }
 
     fn across(&self, wxz: Vec2, car: &CarIn) -> Vec2 {
@@ -450,15 +465,14 @@ impl Marks {
         self.ribbons.iter_mut().for_each(Ribbon::cut);
     }
 
-    pub fn tick(&mut self, p: &Params, car: &CarIn, wheels: &[WheelIn]) -> Vec<(usize, Point)> {
+    pub fn tick(&mut self, p: &Params, car: &CarIn, wheels: &[WheelIn]) {
         self.ribbons.resize_with(wheels.len(), Ribbon::default);
-        let mut laid = Vec::new();
         if !p.marks_enabled {
-            return laid;
+            return;
         }
         if (car.vel.length() as f64) < p.mark_min_speed {
             self.cut();
-            return laid;
+            return;
         }
         for (k, w) in wheels.iter().enumerate() {
             if !w.contact {
@@ -487,11 +501,8 @@ impl Marks {
             let alpha = if p.mark_alpha_enabled { (colour[3] as f64 * strength) as f32 } else { colour[3] };
             let tyre = if w.front { p.wheel_width_front } else { p.wheel_width_rear };
             let width = if tyre <= 0.0 { p.mark_width } else { tyre };
-            if let Some(pt) = self.ribbons[k].lay(p, w.pos, car, width as f32, alpha) {
-                laid.push((k, pt));
-            }
+            self.ribbons[k].lay(p, w.pos, car, width as f32, alpha);
         }
-        laid
     }
 }
 
@@ -547,9 +558,9 @@ impl WheelDebris {
     }
 
     fn spray(&mut self, p: &Params, w: &WheelIn, born: &mut Vec<usize>) {
-        let cp = Vec3::new(w.pos.x, (w.pos.y as f64 - p.wheel_radius) as f32, w.pos.z);
+        let cp = ground_contact(p, w);
         let surface_speed = (w.omega * p.wheel_radius) as f32;
-        let scrub = w.vel - w.forward * surface_speed;
+        let scrub = scrub_velocity(p, w);
         let dir = if scrub.length() > 0.01 { scrub.normalize() } else { -w.forward };
         let throw = (surface_speed.abs() as f64 * p.debris_speed_scale) as f32;
         let base = dir * throw + Vec3::Y * p.debris_up_speed as f32;
@@ -614,7 +625,7 @@ impl EngineSmoke {
                 s.pos += s.vel * dt as f32;
             }
         }
-        let new_cuts = car.misfires - self.last_misfires;
+        let new_cuts = cuts_since(self.last_misfires, car.misfires);
         self.last_misfires = car.misfires;
         let mut born = Vec::new();
         if new_cuts <= 0 {
@@ -713,7 +724,7 @@ impl Flames {
             self.lit = false;
             return;
         }
-        let fresh = car.limiter_cuts > self.last_cuts;
+        let fresh = cuts_since(self.last_cuts, car.limiter_cuts) > 0;
         self.last_cuts = car.limiter_cuts;
         if fresh {
             self.burn = p.flame_pop_seconds;
@@ -755,5 +766,29 @@ mod tests {
         assert_eq!(g, 2);
         assert!(rpm > rd, "top gear over the redline stays in top gear and shows the limiter");
         assert_eq!(gear_rpm(20.0, &[], 2.0, 0.4, rd), (0, 0.0));
+    }
+
+    #[test]
+    fn a_cut_counter_that_restarts_still_emits_its_new_cuts() {
+        let mut p = Params::defaults();
+        p.smoke_enabled = true;
+        p.smoke_max_per_tick = 4;
+        p.smoke_per_cut = 1;
+        let mut smoke = EngineSmoke::new(&p, 1, 40);
+        let mut car = CarIn::at_rest(Vec3::ZERO);
+        car.misfires = 2;
+        assert!(!smoke.tick(&p, 1.0 / 60.0, &car, Vec3::ZERO).is_empty());
+    }
+
+    #[test]
+    fn a_limiter_counter_that_restarts_still_lights_the_flame() {
+        let mut p = Params::defaults();
+        p.flames_enabled = true;
+        p.flame_pop_seconds = 0.5;
+        let mut flames = Flames::new(1, Vec::new(), 40);
+        let mut car = CarIn::at_rest(Vec3::ZERO);
+        car.limiter_cuts = 2;
+        flames.tick(&p, 1.0 / 60.0, &car);
+        assert!(flames.lit);
     }
 }

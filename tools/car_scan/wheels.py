@@ -86,6 +86,8 @@ json.dump({n: {k: (v.tolist() if hasattr(v, 'tolist') else v) for k, v in f.item
     open(os.path.join(args.out, 'fits.json'), 'w'), indent=1)
 
 include = [n for n in values.get('include', list(unwraps)) if n in unwraps]
+if not include:
+    raise SystemExit('wheel_scan.json include names no scanned wheel (scanned: %s)' % list(unwraps))
 suggested = [wheel_math.suggest_spokes(unwraps[n]['face_rgb'], unwraps[n]['face_seen']) for n in include]
 spokes = values.get('spokes') or max(set(suggested), key=suggested.count)
 print('SPOKES suggested %s, using %d, from wheels %s' % (suggested, spokes, include))

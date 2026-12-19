@@ -116,7 +116,9 @@ def colour_from_scan(points, scan, reach=0.05):
     tl = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('loops', tl); tl = tl.reshape(-1, 3)
     uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
     tree = BVHTree.FromPolygons(co.tolist(), tv.tolist())
-    bsdf = next(n for n in me.materials[0].node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    bsdf = next((n for n in me.materials[0].node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if bsdf is None or not bsdf.inputs['Base Color'].links:
+        raise ValueError('the scan has no image on its Base Color, so there is no colour to take from it: use a paint video instead')
     img = bsdf.inputs['Base Color'].links[0].from_node.image
     w, h = img.size
     px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(h, w, 4)

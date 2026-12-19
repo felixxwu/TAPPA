@@ -113,6 +113,10 @@ impl Net {
         if let (false, true, Some(me), Some(host)) = (self.ready, self.hosting, &me, host) {
             ready(&mut out, me, host);
             self.ready = true;
+            if !self.open.load(Ordering::Relaxed) {
+                let (url, body) = open_patch(&format!("{}/rooms/{}", room::documents_url(&self.auth.cfg), code), false);
+                signaller::fire("PATCH", &url, &self.auth.id_token, Some(body));
+            }
         }
         for (peer, state) in socket.try_update_peers().unwrap_or_default() {
             let peer = peer.to_string();
@@ -146,10 +150,8 @@ impl Net {
         if self.open.swap(open, Ordering::Relaxed) == open || !self.hosting || !self.ready {
             return;
         }
-        let mut doc = serde_json::json!({"fields": {}});
-        doc["fields"]["open"] = serde_json::json!({"booleanValue": open});
-        let url = format!("{}{}", self.room_url(), game::cloud::codec::update_mask(&["open"]));
-        signaller::fire("PATCH", &url, &self.auth.id_token, Some(doc));
+        let (url, body) = open_patch(&self.room_url(), open);
+        signaller::fire("PATCH", &url, &self.auth.id_token, Some(body));
     }
 
     pub fn leave(mut self) {
@@ -163,5 +165,22 @@ impl Net {
 
     fn room_url(&self) -> String {
         format!("{}/rooms/{}", room::documents_url(&self.auth.cfg), self.shared.lock().unwrap().code)
+    }
+}
+
+fn open_patch(room_url: &str, open: bool) -> (String, serde_json::Value) {
+    let body = serde_json::json!({"fields": {"open": {"booleanValue": open}}});
+    (format!("{room_url}{}", game::cloud::codec::update_mask(&["open"])), body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_patch_writes_only_the_open_field() {
+        let (url, body) = open_patch("https://db/rooms/ABCD", false);
+        assert_eq!(url, "https://db/rooms/ABCD?updateMask.fieldPaths=open");
+        assert_eq!(body, serde_json::json!({"fields": {"open": {"booleanValue": false}}}));
     }
 }

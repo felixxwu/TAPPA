@@ -72,17 +72,23 @@ pub struct Tree {
 }
 
 impl Tree {
+    fn points(&self) -> impl Iterator<Item = V> + '_ {
+        [&self.bark, &self.leaves, &self.snow]
+            .into_iter()
+            .flat_map(|p| p.pos.chunks_exact(3))
+            .map(|v| [v[0] as f64, v[1] as f64, v[2] as f64])
+    }
+
     pub fn reach(&self) -> (f64, f64) {
-        let all = [&self.bark, &self.leaves, &self.snow].into_iter().flat_map(|p| p.pos.chunks_exact(3));
-        all.fold((0.1, 0.0), |(r, top): (f64, f64), v| (r.max((v[0] as f64).hypot(v[2] as f64)), top.max(v[1] as f64)))
+        self.points().fold((0.1, 0.0), |(r, top): (f64, f64), v| (r.max(v[0].hypot(v[2])), top.max(v[1])))
     }
 
     pub fn size(&self) -> V {
         let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
-        for v in [&self.bark, &self.leaves, &self.snow].into_iter().flat_map(|p| p.pos.chunks_exact(3)) {
+        for v in self.points() {
             for k in 0..3 {
-                lo[k] = lo[k].min(v[k] as f64);
-                hi[k] = hi[k].max(v[k] as f64);
+                lo[k] = lo[k].min(v[k]);
+                hi[k] = hi[k].max(v[k]);
             }
         }
         sub(hi, lo)

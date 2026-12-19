@@ -98,6 +98,11 @@ impl Batches {
             if m.lods.is_empty() || m.lods.len() > 256 {
                 return Err(format!("mesh {i}: needs 1..=256 levels of detail"));
             }
+            let vertex_count = m.vertices.len();
+            let in_range = m.lods.iter().chain(m.coarse.iter().map(|(_, lod)| lod)).all(|lod| lod.iter().all(|&v| (v as usize) < vertex_count));
+            if !in_range {
+                return Err(format!("mesh {i}: an index points past its {vertex_count} vertices"));
+            }
             out.mesh_first.push(out.list.len() as u32);
             out.mesh_lods.push(m.lods.len() as u32);
             let limit = assets.instance_limits.iter().find(|l| l.0 == i).map_or(u32::MAX, |l| l.1);
@@ -191,5 +196,19 @@ mod tests {
         let assets = Assets { meshes: vec![mesh(), mesh()], terrain: vec![terrain], instance_limits: vec![(1, 2)], ..Default::default() };
         let (batches, ..) = Batches::build(&assets, false).unwrap();
         assert_eq!(batches.visible_bases(100), (vec![0, 100, 200, 202, 204], 209));
+    }
+
+    #[test]
+    fn an_index_past_the_mesh_vertices_is_rejected() {
+        let mesh = MeshSource { vertices: vec![Vertex::default(); 3], lods: vec![vec![0, 1, 3]], ..Default::default() };
+        let assets = Assets { meshes: vec![mesh], ..Default::default() };
+        assert!(Batches::build(&assets, false).is_err());
+    }
+
+    #[test]
+    fn a_coarse_index_past_the_mesh_vertices_is_rejected() {
+        let mesh = MeshSource { vertices: vec![Vertex::default(); 3], lods: vec![vec![0, 1, 2]], coarse: vec![(0.5, vec![0, 3, 2])], ..Default::default() };
+        let assets = Assets { meshes: vec![mesh], ..Default::default() };
+        assert!(Batches::build(&assets, false).is_err());
     }
 }

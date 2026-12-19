@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::{f32::consts::TAU, fs, path::Path};
 
 fn placement(rows: &Value) -> Result<Mat4, String> {
-    let v: Vec<f32> = rows.as_array().ok_or("xf is not an array")?.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
+    let v: Vec<f32> = rows.as_array().ok_or("xf is not an array")?.iter().map(|x| x.as_f64().map(|n| n as f32).ok_or("xf has a value that is not a number")).collect::<Result<_, _>>()?;
     if v.len() != 12 {
         return Err("xf needs 12 numbers".into());
     }
@@ -208,5 +208,10 @@ mod tests {
         let m = placement(&serde_json::json!([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])).unwrap();
         assert_eq!(m, [1.0, 4.0, 7.0, 2.0, 5.0, 8.0, 3.0, 6.0, 9.0, 10.0, 11.0, 12.0]);
         assert!(placement(&serde_json::json!([1, 2])).is_err());
+    }
+
+    #[test]
+    fn a_placement_entry_that_is_not_a_number_is_an_error() {
+        assert!(placement(&serde_json::json!([1, 0, 0, 0, 1, 0, 0, 0, 1, "0", 0, 0])).is_err());
     }
 }

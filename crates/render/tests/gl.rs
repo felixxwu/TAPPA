@@ -1,5 +1,12 @@
 use render::gl::{variant, Culled};
-use render::{cull_cpu, Probe};
+use render::{cull_cpu, Camera, Instance, Probe};
+
+#[test]
+fn cull_cpu_drops_instances_whose_batch_is_past_the_camera_batch_count() {
+    let camera = Camera { planes: [[0.0; 4]; 6], pos_radius: [0.0; 4], view_proj: [[0.0; 4]; 4], info: [1, 1, 0, 0] };
+    let record = Instance { rows: [[0.0; 4]; 3], mesh_id: 3, draw_distance: 100.0, lod_range: 0.0, custom: 0.0 };
+    assert_eq!(cull_cpu(&[record], &camera), vec![0]);
+}
 
 #[test]
 fn cpu_cull_groups_each_batch_into_one_run_and_counts_like_cull_cpu() {

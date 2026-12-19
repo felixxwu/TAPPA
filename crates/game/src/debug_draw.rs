@@ -24,6 +24,15 @@ fn vertex(p: Vec3, c: [f32; 4]) -> Vertex {
     [p.x, p.y, p.z, c[0], c[1], c[2], c[3]]
 }
 
+fn tile_side(s: &terrain::Settings, level: u8) -> f64 {
+    if level == 0 { s.near_tile_m } else { s.chunk_m }
+}
+
+fn beyond_reach(here: Vec3, x: f64, z: f64, side: f64) -> bool {
+    let (dx, dz) = (here.x as f64 - (x + side / 2.0), here.z as f64 - (z + side / 2.0));
+    dx.hypot(dz) > BORDER_REACH_M
+}
+
 fn arrow(out: &mut Vec<Vertex>, from: Vec3, delta: Vec3, color: [f32; 4]) {
     let length = delta.length();
     if length < 0.01 {
@@ -63,10 +72,9 @@ pub fn tile_borders(car: &Car, streamer: &Streamer) -> Vec<Vertex> {
     let mut out = Vec::new();
     for &(level, coord) in streamer.chunks.keys() {
         let Some(&color) = BORDERS.get(level as usize) else { continue };
-        let side = if level == 0 { s.near_tile_m } else { s.chunk_m };
+        let side = tile_side(s, level);
         let (x, z) = (coord[0] as f64 * side, coord[1] as f64 * side);
-        let (dx, dz) = (here.x as f64 - (x + side / 2.0), here.z as f64 - (z + side / 2.0));
-        if dx.hypot(dz) > BORDER_REACH_M {
+        if beyond_reach(here, x, z, side) {
             continue;
         }
         let corners = [[x, z], [x + side, z], [x + side, z + side], [x, z + side]];
@@ -94,9 +102,9 @@ pub fn tile_fills(car: &Car, streamer: &Streamer) -> Vec<Vertex> {
         if level == 2 && streamer.chunks.contains_key(&(1, coord)) {
             continue;
         }
-        let side = if level == 0 { s.near_tile_m } else { s.chunk_m };
+        let side = tile_side(s, level);
         let (x, z) = (coord[0] as f64 * side, coord[1] as f64 * side);
-        if (here.x as f64 - (x + side / 2.0)).hypot(here.z as f64 - (z + side / 2.0)) > BORDER_REACH_M {
+        if beyond_reach(here, x, z, side) {
             continue;
         }
         let mask = if level == 0 { 0 } else { streamer.holes.get(&coord).copied().unwrap_or(0) };

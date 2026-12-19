@@ -29,10 +29,11 @@ pub struct Params {
 
 impl Params {
     pub fn from_config(c: &Config) -> Params {
-        let backoff_s = match c.get("adaptive_backoff_s") {
+        let backoff_s: Vec<f64> = match c.get("adaptive_backoff_s") {
             Some(Value::List(l)) => l.iter().filter_map(Value::as_f64).collect(),
-            _ => vec![30.0],
+            _ => Vec::new(),
         };
+        let backoff_s = if backoff_s.is_empty() { vec![30.0] } else { backoff_s };
         Params {
             margin: c.f64("adaptive_margin"),
             window_s: c.f64("adaptive_window_s"),

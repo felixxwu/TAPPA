@@ -76,6 +76,10 @@ pub fn pane_rects(count: usize, window: (u32, u32)) -> Vec<[u32; 4]> {
     (0..count.max(1) as u32).map(|i| [i % cols * cw, i / cols * ch, cw, ch]).collect()
 }
 
+fn pane_window(rect: [u32; 4]) -> (u32, u32) {
+    (rect[2].max(1), rect[3].max(1))
+}
+
 pub struct SeatParts {
     inputs: Inputs,
     game: Game,
@@ -114,7 +118,7 @@ impl Seat {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, parts: SeatParts, id: String, device: Device, car: &str, rect: [u32; 4]) -> Result<Seat, String> {
         let SeatParts { inputs, mut game, font } = parts;
         let mut world = World::new(gpu, inputs, 0, 0)?;
-        let window = (rect[2], rect[3]);
+        let window = pane_window(rect);
         world.fit_window(window);
         let present = Present::new(&gpu.device, world.renderer.color_view(), format);
         let mut shell = Shell::with_font(gpu, font);
@@ -154,7 +158,7 @@ impl Seat {
     }
 
     pub fn resize(&mut self, gpu: &Gpu, rect: [u32; 4]) {
-        let window = (rect[2].max(1), rect[3].max(1));
+        let window = pane_window(rect);
         self.world.fit_window(window);
         self.present.set_source(&gpu.device, self.world.renderer.color_view());
         self.shell.set_window(window);
@@ -357,6 +361,12 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_collapsed_pane_still_gets_a_one_pixel_window() {
+        assert_eq!(pane_window([0, 0, 0, 0]), (1, 1));
+        assert_eq!(pane_window([640, 0, 640, 720]), (640, 720));
     }
 
     #[test]

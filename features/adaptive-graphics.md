@@ -42,7 +42,7 @@ There is no Graphics page either. What follows is how the controller decides, fo
   `adaptive_experiment_s` (starting `adaptive_settle_s` after it) against the mean before gives the
   step's cost, blended with a running fit of ms per draw call and per thousand primitives
   (`fit_add`). A resolution cut that saves nothing backs off. Failed raises back a knob off along
-  `adaptive_backoff_s`; failures shrink after `adaptive_backoff_shrink_s` and estimates drift back to
+  `adaptive_backoff_s`; an empty or non-numeric `adaptive_backoff_s` falls back to a single 30 s step (`Params::from_config`); failures shrink after `adaptive_backoff_shrink_s` and estimates drift back to
   their prior over `adaptive_estimate_decay_s` (`decay`), so nothing stays low for good.
 - **Pauses.** A frame gap over `adaptive_pause_ms`, or a call to `disturbed` (meant for a teleport,
   reload or weather swap), clears the window and waits `adaptive_settle_s`.

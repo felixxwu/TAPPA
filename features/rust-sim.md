@@ -127,7 +127,7 @@ The road graph and sat-nav routes live in `game::world_systems::roads`.
 - `damage.rs` → `Damage` / `DamageConfig`: HP, impacts, thermal and attrition; returns the HP
   lost instead of emitting signals ([damage.md](damage.md)). `tree_fall.rs`: felling and
   ploughing maths (`should_fell_sized`, `plough_keep`, `plough_restore_velocity`).
-- `testing.rs`: a flat ground and synthetic cars (`fixture_cars`, `baseline_car`,
+- `testing.rs`: synthetic cars (`fixture_cars`, `baseline_car`,
   `synthetic_setup` on `template()`) for `tests/car_behaviour.rs`.
 
 ### The level's bodies

@@ -22,7 +22,9 @@ smoke adds no draw call of its own (P overlay rows "fx solid" / "fx blended", fr
   its own `limiter_cut_count`). Each tick `EngineSmoke::tick` compares it with the last
   count it saw and emits one burst (`engine_smoke_per_cut` puffs) per new cut, capped at
   `engine_smoke_max_puffs_per_tick` bursts, so a run of cuts can't flood the pool. Using
-  the counter difference means no cut is missed whatever the frame timing.
+  the counter difference means no cut is missed whatever the frame timing. A count that
+  drops (a new engine or a replay seek back) is read as a restart from zero, so its cuts
+  still puff (`cuts_since` in `crates/render/src/emitters.rs`, shared with the flames).
   `Effects::tick` creates the pool on first use with the engine's current count, so a
   fresh pool doesn't puff a backlog.
 - **Emit point.** `car_visual::smoke_local`: a car-local point where the engine sits.

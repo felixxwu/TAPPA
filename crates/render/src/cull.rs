@@ -69,7 +69,8 @@ pub fn batch_of(r: &Instance, camera: &Camera) -> Option<u32> {
 
 pub fn cull_cpu(records: &[Instance], camera: &Camera) -> Vec<u32> {
     let mut counts = vec![0u32; camera.info[1] as usize];
-    for b in records.iter().filter_map(|r| batch_of(r, camera)) {
+    let batches = counts.len();
+    for b in records.iter().filter_map(|r| batch_of(r, camera)).filter(|&b| (b as usize) < batches) {
         counts[b as usize] += 1;
     }
     counts

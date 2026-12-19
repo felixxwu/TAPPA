@@ -330,6 +330,8 @@ impl Engine {
         self.omega_turbo = 0.0;
         self.antilag_active = false;
         self.nitrous_delivering = false;
+        self.nitrous_event = false;
+        self.nitrous_emptied = false;
         let c = &self.config;
         let friction = c.engine_friction_base + c.engine_friction_slope * self.rpm() / 1000.0;
         self.omega = (self.omega - friction.max(0.0) / c.engine_inertia * h).max(0.0);
@@ -909,6 +911,21 @@ mod tests {
         e.reset();
         assert_eq!(e.nitrous_charge, 2.0);
         assert!(e.nitrous_fraction() > 0.99);
+    }
+
+    #[test]
+    fn a_killed_engine_reports_no_nitrous_event_or_empty_tank() {
+        let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 2.0, ..cfg() });
+        e.gear = 0;
+        e.nitrous_active = true;
+        e.omega = e.idle_omega() + 10.0;
+        e.step(0.1, 1.0, 0.0, false);
+        assert!(e.nitrous_event);
+        e.killed = true;
+        e.step(0.1, 1.0, 0.0, false);
+        assert!(!e.nitrous_event);
+        assert!(!e.nitrous_emptied);
+        assert!(!e.nitrous_delivering);
     }
 
     #[test]

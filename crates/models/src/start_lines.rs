@@ -222,6 +222,9 @@ fn flag(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, col: &st
 }
 
 fn tape(s: &mut Scene, g: &M4, ground: Ground, x: f64, z0: f64, z1: f64) {
+    if z1 <= z0 {
+        return;
+    }
     let n = (1.0f64).max(js_round((z1 - z0) / 3.0)) as usize;
     let step = (z1 - z0) / n as f64;
     let stake = |i: usize| under(ground, g, x, z0 + i as f64 * step);
@@ -457,5 +460,12 @@ mod tests {
             let sign = b.texts.iter().find(|t| t.text == b.event).unwrap();
             assert!(contrast(&sign.color, &b.canopy) >= 3.0, "seed {seed}: {} on {}", sign.color, b.canopy);
         }
+    }
+
+    #[test]
+    fn a_tape_run_that_ends_before_it_starts_draws_nothing() {
+        let mut s = Scene::default();
+        tape(&mut s, &IDENTITY, &|_, _| 0.0, 1.0, 5.0, 2.0);
+        assert!(s.mesh.pos.is_empty());
     }
 }

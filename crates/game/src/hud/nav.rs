@@ -11,7 +11,6 @@ pub struct Nav {
     pts: Vec<V>,
     junction: Vec<bool>,
     pub to: String,
-    from: Option<V>,
     t: f32,
     pub line: Vec<V>,
     pub left_m: Option<f32>,
@@ -46,7 +45,6 @@ impl Nav {
                 self.line = self.pts.clone();
                 self.beam = st.line.last().map(|d| [d[0], game.ground_height(d[0] as f64, d[1] as f64) as f32, d[1]]);
                 self.to = key;
-                self.from = Some(p);
             }
             self.follow(game, p);
             return;

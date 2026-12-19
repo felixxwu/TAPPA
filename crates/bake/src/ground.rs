@@ -76,8 +76,25 @@ fn polygons(v: &Value) -> Vec<Vec<[f32; 2]>> {
     list.iter()
         .filter_map(|p| p.as_array())
         .filter(|p| p.len() >= 3)
-        .map(|p| p.iter().map(|q| [q["x"].as_f64().unwrap_or(0.0) as f32, q["z"].as_f64().unwrap_or(0.0) as f32]).collect())
+        .filter_map(|p| p.iter().map(|q| Some([q["x"].as_f64()? as f32, q["z"].as_f64()? as f32])).collect::<Option<Vec<_>>>())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_patch_with_a_vertex_missing_a_coordinate_is_dropped() {
+        let d = json!({"gravelPatches": [
+            [{"x": 0.0, "z": 0.0}, {"x": 4.0, "z": 0.0}, {"x": 4.0}],
+            [{"x": 0.0, "z": 0.0}, {"x": 4.0, "z": 0.0}, {"x": 4.0, "z": 4.0}]
+        ]});
+        let patches = parse_patches(&d);
+        assert_eq!(patches.len(), 1);
+        assert_eq!(patches[0], vec![[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]]);
+    }
 }
 
 pub fn v2len(x: f64, y: f64) -> f64 {

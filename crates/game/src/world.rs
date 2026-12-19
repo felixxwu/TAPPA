@@ -4,6 +4,13 @@ use models::start_lines;
 use physics::statics::{self, StaticBody};
 use serde_json::Value;
 
+pub fn shop_body(h: &Value, height: &dyn Fn(f64, f64) -> f64) -> Result<StaticBody, String> {
+    let f = |k: &str| h[k].as_f64().ok_or_else(|| format!("shop has no {k}"));
+    let raw = h["box"].as_array().filter(|a| a.len() == 5).ok_or("shop has no 5-value box")?;
+    let bx: [f32; 5] = std::array::from_fn(|k| raw[k].as_f64().unwrap_or(0.0) as f32);
+    Ok(statics::shop(f("x")?, f("z")?, f("yaw")?, bx, height))
+}
+
 pub fn scenery(bake: &Bake, level: &Value, buildings_bin: &[u8]) -> Result<Vec<StaticBody>, String> {
     let height = |x: f64, z: f64| bake.height(x, z);
     let mut out = Vec::new();
@@ -11,10 +18,7 @@ pub fn scenery(bake: &Bake, level: &Value, buildings_bin: &[u8]) -> Result<Vec<S
         let h = &b.head;
         let f = |k: &str| h[k].as_f64().ok_or_else(|| format!("building has no {k}"));
         match h["kind"].as_str().unwrap_or("") {
-            "shop" => {
-                let bx: Vec<f32> = h["box"].as_array().ok_or("shop has no box")?.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect();
-                out.push(statics::shop(f("x")?, f("z")?, f("yaw")?, [bx[0], bx[1], bx[2], bx[3], bx[4]], &height));
-            }
+            "shop" => out.push(shop_body(h, &height)?),
             "plot" => {}
             "farm" => {
                 for foot in assets::buildings::footprints(h) {

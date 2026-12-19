@@ -37,11 +37,13 @@ struct Uniform {
     highlight_tint: [f32; 4],
 }
 
+const CORNER_DIST: f32 = 1.4142136;
+
 fn uniform(virtual_resolution: [f32; 2], g: &Grade) -> Uniform {
     let t = |c: [f32; 3]| [c[0], c[1], c[2], 1.0];
     Uniform {
         a: [virtual_resolution[0], virtual_resolution[1], g.amount, g.saturation],
-        b: [g.contrast, g.vignette_strength, g.vignette_radius, 0.0],
+        b: [g.contrast, g.vignette_strength, g.vignette_radius.min(CORNER_DIST - 0.001), 0.0],
         shadow_tint: t(g.shadow_tint),
         highlight_tint: t(g.highlight_tint),
     }
@@ -203,6 +205,12 @@ mod tests {
         assert_eq!(value("grade_highlight_tint")[..3], g.highlight_tint);
         assert_eq!(value("grade_vignette_strength"), [g.vignette_strength]);
         assert_eq!(value("grade_vignette_radius"), [g.vignette_radius]);
+    }
+
+    #[test]
+    fn vignette_radius_stays_below_the_corner_distance() {
+        let u = uniform([480.0, 360.0], &Grade { vignette_radius: 2.0, ..Default::default() });
+        assert!(u.b[2] < CORNER_DIST);
     }
 
     #[test]

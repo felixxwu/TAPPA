@@ -143,6 +143,7 @@ impl Canvas {
 
     fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, col: &str) {
         let p = Paint::Solid(parse_hex(col));
+        let x = x.rem_euclid(STRIP_W as f64);
         self.fill(x, y, w, h, &p);
         if x + w > STRIP_W as f64 {
             self.fill(x - STRIP_W as f64, y, w, h, &p);
@@ -459,7 +460,7 @@ fn clip(pts: &[V3], axis: V3, min: f64) -> Vec<V3> {
     out
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Builder {
     p: Vec<f64>,
     n: Vec<f64>,
@@ -796,5 +797,14 @@ mod tests {
         assert_eq!(alpha(5, 5), 255);
         let chain = strip_index("chain") * STRIP_PX;
         assert!((0..8).any(|x| alpha(chain, x) == 0));
+    }
+
+    #[test]
+    fn a_paint_rect_starting_left_of_the_strip_wraps_onto_its_right_edge() {
+        let mut g = Canvas { px: vec![0; ATLAS_W * ATLAS_H * 4], alpha: 1.0, clip: None, path: vec![], r: Rng::new(7) };
+        g.rect(-4.0, 0.0, 2.0, 1.0, "#ff0000");
+        let red = |x: usize| g.px[x * 4] == 255 && g.px[x * 4 + 3] == 255;
+        assert!(red(STRIP_W - 4) && red(STRIP_W - 3), "the part left of x = 0 should paint the strip's right edge");
+        assert!(!red(STRIP_W - 2));
     }
 }

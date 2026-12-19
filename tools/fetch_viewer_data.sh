@@ -22,6 +22,7 @@ TMP=$(mktemp -d build/viewer-data.XXXXXX 2>/dev/null || { mkdir -p build && mkte
 trap 'rm -rf "$TMP"' EXIT
 gh run download "$RUN" -n viewer-data -D "$TMP"
 # The artifact keeps the repo-relative paths: build/neutral/... and tools/levels/<level>.bake.bin.
+[ -d "$TMP/build/neutral" ] || { echo "fetch_viewer_data: viewer-data artifact has no build/neutral; local data left as it was" >&2; exit 1; }
 rm -rf build/neutral && mv "$TMP/build/neutral" build/neutral
 cp "$TMP"/tools/levels/*.bake.bin tools/levels/
 echo "fetched build/neutral and $(cd "$TMP/tools/levels" && ls *.bake.bin)"

@@ -17,8 +17,8 @@ pub fn read(bytes: &[u8]) -> Result<(Value, Vec<(String, Vec<u8>)>), String> {
     let mut sections = Vec::new();
     for s in header["sections"].as_array().ok_or("header has no sections")? {
         let name = s["name"].as_str().ok_or("a section has no name")?.to_string();
-        let len = s["bytes"].as_f64().ok_or_else(|| format!("section {name} has no size"))? as usize;
-        let z = bytes.get(at..at + len).ok_or_else(|| format!("section {name} runs past the end of the file"))?;
+        let len = s["bytes"].as_u64().ok_or_else(|| format!("section {name} has no size"))? as usize;
+        let z = bytes.get(at..).and_then(|rest| rest.get(..len)).ok_or_else(|| format!("section {name} runs past the end of the file"))?;
         sections.push((name.clone(), unzip(z).map_err(|e| format!("section {name}: {e}"))?));
         at += len;
     }
@@ -58,7 +58,7 @@ pub fn write(mut header: serde_json::Map<String, Value>, sections: &[(&str, Vec<
 }
 
 pub fn unzip(z: &[u8]) -> Result<Vec<u8>, String> {
-    let raw_size = if z.len() >= 4 { u32_at(z, 0)? as usize } else { 0 };
+    let raw_size = u32_at(z, 0)? as usize;
     if raw_size == 0 {
         return Ok(Vec::new());
     }
@@ -119,8 +119,32 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn refuses_a_section_too_short_for_its_size_prefix() {
+        let bytes = container(&[("a", vec![1, 2])]);
+        assert!(read(&bytes).is_err());
+    }
+
+    #[test]
     fn refuses_a_truncated_file() {
         let bytes = container(&[("a", zip(b"hello"))]);
         assert!(read(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn refuses_a_section_size_too_large_to_address() {
+        let head = r#"{"format":1,"kind":"test","sections":[{"bytes":18446744073709551615,"name":"a"}]}"#;
+        let mut bytes = (head.len() as u32).to_le_bytes().to_vec();
+        bytes.extend(head.as_bytes());
+        bytes.extend(zip(b"hello"));
+        assert!(read(&bytes).is_err());
+    }
+
+    #[test]
+    fn refuses_a_fractional_section_size() {
+        let head = r#"{"format":1,"kind":"test","sections":[{"bytes":2.5,"name":"a"}]}"#;
+        let mut bytes = (head.len() as u32).to_le_bytes().to_vec();
+        bytes.extend(head.as_bytes());
+        bytes.extend(zip(b"hello"));
+        assert!(read(&bytes).is_err());
     }
 }

@@ -289,7 +289,7 @@ impl Wizard {
             _ => return Ok(None),
         };
         if let Some(used) = self.config.buttons.iter().find(|x| x.code == code) {
-            return Err(format!("That button is already {}: press a different one.", used.button.label()));
+            return Err(format!("That button is already used for {}: press a different one.", used.button.label()));
         }
         self.config.buttons.push(ButtonBind { button, code: code.to_string() });
         self.step = next;
@@ -751,7 +751,8 @@ mod tests {
         let mut z = wizard_at_buttons();
         z.press("x").unwrap();
         let before = z.step();
-        assert!(z.press("x").is_err(), "one physical button cannot be two actions");
+        let err = z.press("x").unwrap_err();
+        assert!(err.contains("gear up"), "the refusal names the action the button already has: {err}");
         assert_eq!(z.step(), before);
         z.advance().unwrap();
         assert_ne!(z.step(), before, "skipping moves on");

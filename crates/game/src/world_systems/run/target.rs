@@ -216,6 +216,7 @@ pub struct Pull {
 }
 
 const MIN_LONG_SHARE: f64 = 0.25;
+const MAX_RUN_S: f64 = 120.0;
 
 impl Car {
     pub fn ease(&mut self, effort: f64) {
@@ -233,7 +234,7 @@ impl Car {
             let p = self.pull_at(v);
             let push = p.force_n.min(self.tyre_accel(v, 1.0) * self.mass_kg * self.driven);
             let a = (push - self.drag * v * v - self.mass_kg * G * self.roll) / p.mass_kg;
-            if a <= 0.0 || t > 120.0 {
+            if a <= 0.0 || t > MAX_RUN_S {
                 return None;
             }
             v += a * dt;
@@ -245,13 +246,17 @@ impl Car {
         Some(t)
     }
 
-    pub fn stopping_m(&self, from: f64) -> f64 {
-        let (mut v, mut d, dt) = (from, 0.0, 0.01);
+    pub fn stopping_m(&self, from: f64) -> Option<f64> {
+        let (mut v, mut d, mut t, dt) = (from, 0.0, 0.0, 0.01);
         while v > 0.0 {
+            if t > MAX_RUN_S {
+                return None;
+            }
             d += v * dt;
             v -= ((self.tyre_accel(v, 1.0) * self.brake_grip).min(self.brake_n / self.mass_kg) + self.drag * v * v / self.mass_kg + G * self.roll) * dt;
+            t += dt;
         }
-        d
+        Some(d)
     }
 
     fn pull_at(&self, v: f64) -> Pull {
@@ -436,6 +441,13 @@ mod tests {
         assert!(t.last() > q.last());
         let steps: Vec<f64> = t.windows(2).map(|w| w[1] - w[0]).collect();
         assert!(steps.windows(2).skip(1).all(|w| w[1] <= w[0] + 1e-9), "the car never slows on a straight");
+    }
+
+    #[test]
+    fn a_car_that_cannot_slow_down_has_no_stopping_distance() {
+        assert!(car().stopping_m(10.0).is_some());
+        let stuck = Car { drag: 0.0, roll: 0.0, brake_n: 0.0, ..car() };
+        assert_eq!(stuck.stopping_m(10.0), None);
     }
 
     fn hairpins(n: usize) -> Vec<V> {

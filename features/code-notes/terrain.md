@@ -21,7 +21,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/terrain/src/mesh.rs`
 
 - `perimeter`: Grid indices of an n x n vertex chunk walking its border: the skirt vertices come after the n * n grid in this order.
-- `edge_cell`: The grid cell the border skirt segment t0 -> t1 hangs from.
 - `indices_for`: Two triangles per cell, then a double-sided skirt strip along the border.
 - `covered`: Whether grid cell (cx, cz) of a chunk lies in a tile set in `mask`.
 - `tile_samples`: The n x n collision samples of one tile, cut out of an m x m height grid that carries a one-sample border.
@@ -58,5 +57,5 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `collide_tile`: Tile `t`'s collision from the finest grid there; `None` when it already has one at least as fine or no grid exists.
 - `horizon_cut`: The horizon cells whose chunk draws its own far or mid mesh (1 at `cz * blocks + cx`), or empty.
 - `run_due`: Recuts everything the planner and finished jobs marked: holes first, then horizon blocks.
-- `complete`: A finished build is attached: its square's state gains the mesh, and its collision is built if the job carried it.
+- `complete`: A finished build is attached once: its square's state gains the mesh, and its collision is built if the job carried it. A second result for the same job is ignored.
 - `settle`: Finishes every queued job in queue order and recuts what that touched, so a test sees the finished state at once.

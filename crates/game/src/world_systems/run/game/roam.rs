@@ -222,6 +222,7 @@ impl Game {
                     })
                     .collect();
                 page.selected = cars.iter().position(|id| *id == now).unwrap_or(0);
+                page.footer = vec![Entry::new("back", "Back")];
             }
             Screen::RoamParts => {
                 page.title = "Upgrades".into();

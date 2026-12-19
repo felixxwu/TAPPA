@@ -42,17 +42,21 @@ impl TextureTarget {
     }
 
     pub async fn read(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Vec<u8> {
-        let (w, h) = (self.texture.width() as usize, self.texture.height() as usize);
-        let row = (w * 4).next_multiple_of(256);
-        let buf = staging(device, (row * h) as u64);
-        let mut enc = device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo { texture: &self.texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row as u32), rows_per_image: Some(h as u32) } },
-            wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
-        );
-        queue.submit([enc.finish()]);
-        let bytes = read_back(device, &buf).await;
-        (0..h).flat_map(|y| bytes[y * row..y * row + w * 4].iter().copied()).collect()
+        read_texture(device, queue, &self.texture).await
     }
+}
+
+pub(crate) async fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
+    let (w, h) = (texture.width() as usize, texture.height() as usize);
+    let row = (w * 4).next_multiple_of(256);
+    let buf = staging(device, (row * h) as u64);
+    let mut enc = device.create_command_encoder(&Default::default());
+    enc.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        wgpu::TexelCopyBufferInfo { buffer: &buf, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row as u32), rows_per_image: Some(h as u32) } },
+        wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
+    );
+    queue.submit([enc.finish()]);
+    let bytes = read_back(device, &buf).await;
+    (0..h).flat_map(|y| bytes[y * row..y * row + w * 4].iter().copied()).collect()
 }

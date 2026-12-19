@@ -124,7 +124,7 @@ impl FontMetrics {
             let mut line = String::new();
             for word in para.split(' ') {
                 let tried = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
-                if !line.is_empty() && self.width(&tried, mult) > wrap_width {
+                if !line.is_empty() && self.width(tried.trim_end(), mult) > wrap_width {
                     out.push(std::mem::replace(&mut line, word.to_string()));
                 } else {
                     line = tried;

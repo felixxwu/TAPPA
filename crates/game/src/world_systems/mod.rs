@@ -257,7 +257,9 @@ impl Game {
     }
 
     pub fn dev_force_weather(&mut self, id: &str) {
-        self.systems.forced_weather = id.to_string();
+        if id.is_empty() || self.dev_weather_ids().iter().any(|known| known == id) {
+            self.systems.forced_weather = id.to_string();
+        }
     }
 
     fn look_of(&self, id: &str) -> weather::Look {

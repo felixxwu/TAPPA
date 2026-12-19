@@ -50,10 +50,6 @@ pub fn budget_ms(cap: i64) -> f64 {
     1000.0 / if cap > 0 { cap as f64 } else { 60.0 }
 }
 
-pub fn cost_of(busy_ms: f64, load_ms: f64) -> f64 {
-    (busy_ms - load_ms).max(0.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

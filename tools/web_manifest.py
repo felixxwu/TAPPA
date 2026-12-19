@@ -33,6 +33,8 @@ def build(viewer, neutral, levels):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 5:
+        sys.exit("usage: web_manifest.py OUT.json VIEWER_DIR NEUTRAL_DIR LEVELS_DIR")
     out, viewer, neutral, levels = sys.argv[1:5]
     m = build(viewer, neutral, levels)
     with open(out, "w") as f:

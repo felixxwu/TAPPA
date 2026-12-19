@@ -32,5 +32,36 @@ pub fn compare(a: &[u8], b: &[u8]) -> Result<bool, String> {
             }
         }
     }
+    for (name, _) in &sb {
+        if !sa.iter().any(|(n, _)| n == name) {
+            println!("{name}: missing in A");
+            same = false;
+        }
+    }
     Ok(same)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Map, Value};
+
+    fn bake(sections: &[(&str, &[u8])]) -> Vec<u8> {
+        let zipped: Vec<(&str, Vec<u8>, Value)> = sections.iter().map(|(n, d)| (*n, container::zip(d), Value::Null)).collect();
+        container::write(Map::new(), &zipped)
+    }
+
+    #[test]
+    fn a_section_only_in_b_makes_the_bakes_differ() {
+        let a = bake(&[("ground", b"abc")]);
+        let b = bake(&[("ground", b"abc"), ("extra", b"xyz")]);
+        assert!(!compare(&a, &b).unwrap());
+        assert!(!compare(&b, &a).unwrap());
+    }
+
+    #[test]
+    fn identical_sections_compare_equal() {
+        let a = bake(&[("ground", b"abc")]);
+        assert!(compare(&a, &a).unwrap());
+    }
 }

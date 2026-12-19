@@ -190,7 +190,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `info`: x: instance capacity, y: batch count. Each batch's run in the visible list starts at `bases[b]` (`Batches::visible_bases`).
 - `px_per_m`: Pixels a one-metre object covers at one metre, in a 720 px tall frame.
 - `batch_of`: The batch `r` draws into, or `None` when it is unused or culled: the single source of the test in `shaders/cull.wgsl`.
-- `cull_cpu`: Visible instance count per batch (a batch is a `mesh_id`).
+- `cull_cpu`: Visible instance count per batch (a batch is a `mesh_id`); instances whose batch is past `info.y` are dropped, as `gl::Culled::run` does.
 
 ## `crates/render/src/debug.rs`
 

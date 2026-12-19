@@ -368,6 +368,11 @@ fn crowd_rows(spectators: &game::spectators::Spectators, ground: &dyn Fn(f64, f6
     rows
 }
 
+fn live_crowd(game: &Game) -> Option<Vec<Vec<f32>>> {
+    let (sp, streamer) = (game.spectators.as_ref()?, game.streamer.as_ref()?);
+    Some(crowd_rows(sp, &|x, z| streamer.terrain.bake.height(x, z) as f64, &game.world))
+}
+
 fn points(list: &Value) -> Vec<[f32; 2]> {
     list.as_array().map_or_else(Vec::new, |a| a.iter().map(|p| [p[0].as_f64().unwrap_or(0.0) as f32, p[1].as_f64().unwrap_or(0.0) as f32]).collect())
 }
@@ -753,18 +758,7 @@ fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::e
 }
 
 fn ground(b: &LevelBake, x: f32, z: f32) -> f32 {
-    let (n, size) = (b.n as usize, b.size as f32);
-    let cell = size / (n - 1) as f32;
-    let at = |ix: usize, iz: usize| {
-        let o = (iz * n + ix) * 2;
-        b.height_base as f32 + u16::from_le_bytes([b.heights[o], b.heights[o + 1]]) as f32 / 100.0
-    };
-    let fc = ((x + size / 2.0) / cell).clamp(0.0, n as f32 - 1.0);
-    let fr = ((z + size / 2.0) / cell).clamp(0.0, n as f32 - 1.0);
-    let (c, r) = ((fc as usize).min(n - 2), (fr as usize).min(n - 2));
-    let (u, v) = (fc - c as f32, fr - r as f32);
-    let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    lerp(lerp(at(c, r), at(c + 1, r), u), lerp(at(c, r + 1), at(c + 1, r + 1), u), v)
+    b.height(x as f64, z as f64) as f32
 }
 
 type Chunks = HashMap<(u8, [i64; 2]), terrain::Chunk>;
@@ -1478,8 +1472,7 @@ impl World {
         self.pose_ghost(game);
         self.pose_players(game);
         self.run_game_effects(game);
-        if let (Some(sp), Some(streamer)) = (&game.spectators, &game.streamer) {
-            let rows = crowd_rows(sp, &|x, z| streamer.terrain.bake.height(x, z) as f64, &game.world);
+        if let Some(rows) = live_crowd(game) {
             self.renderer.set_crowd(&rows);
         }
         self.renderer.set_stock_hidden(&game.systems.yard.hidden());
@@ -1516,10 +1509,7 @@ impl World {
 
     pub fn capture(&self, game: &Game, seconds: f32) -> Value {
         let wheels: Vec<[f32; 6]> = self.renderer.car().map_or_else(Vec::new, |c| c.wheels.iter().map(|w| [w.hub[0], w.hub[1], w.hub[2], w.steer, w.spin, w.lean]).collect());
-        let crowd = match (&game.spectators, &game.streamer) {
-            (Some(sp), Some(st)) => crowd_rows(sp, &|x, z| st.terrain.bake.height(x, z) as f64, &game.world),
-            _ => Vec::new(),
-        };
+        let crowd = live_crowd(game).unwrap_or_default();
         let felled: Vec<(u32, [f32; 12])> = game.felled.poses().map(|(id, t)| (id, crate::state::xf_to_list(t))).collect();
         serde_json::json!({
             "car": game::fitting::car_id(game),

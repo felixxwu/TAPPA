@@ -110,7 +110,7 @@ const kinds = {
 const counts = {};
 for (const [kind, K] of Object.entries(kinds)) {
   counts[kind] = { groups: 0, people: 0 };
-  const anchors = K.anchors.map((a) => [rnd(), a]).sort((p, q) => (p[1].sharp || 0) * 0 + p[0] - q[0]).map((p) => p[1]);
+  const anchors = K.anchors.map((a) => [rnd(), a]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
   if (kind === "corner") anchors.sort((a, b) => b.sharp - a.sharp + (rnd() - 0.5) * 0.6);
   const todo = [...Array(K.hot).fill("hot"), ...Array(K.small).fill("small")];
   for (const type of todo) {

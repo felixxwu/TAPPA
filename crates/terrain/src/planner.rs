@@ -68,7 +68,6 @@ pub struct PlanJob {
     pub with_collision: bool,
     pub collide_only: bool,
     pub priority: f64,
-    pub dist: f64,
     pub eta_s: f64,
     pub cancelled: bool,
     pub done: bool,
@@ -295,7 +294,6 @@ impl Planner {
             with_collision,
             collide_only: false,
             priority: 0.0,
-            dist: 0.0,
             eta_s: f64::INFINITY,
             cancelled: false,
             done: false,
@@ -375,8 +373,8 @@ impl Planner {
         for t in self.tiles_of_chunk(c) {
             self.drop_near_tile(t);
         }
-        self.drop_mid(c);
         self.drop_collision(c);
+        self.drop_mid(c);
         for t in self.tiles_of_chunk(c) {
             self.tiles.remove(&t);
         }
@@ -453,7 +451,6 @@ impl Planner {
             let nj = self.tiles[&t].near_job;
             let d = dist([(t[0] as f64 + 0.5) * tm, (t[1] as f64 + 0.5) * tm], here) / cm;
             if let Some(j) = self.job(nj) {
-                j.dist = d;
                 j.eta_s = eta;
                 j.priority = if eta <= lead { NEAR_AHEAD_PRIORITY + eta } else { d - 200.0 };
             }
@@ -500,7 +497,6 @@ impl Planner {
                     self.chunks.get_mut(&coord).unwrap().far_job = None;
                 } else if let Some(j) = self.job(fj) {
                     j.priority = d;
-                    j.dist = d;
                 }
             }
             return;
@@ -522,17 +518,14 @@ impl Planner {
             if let Some(j) = self.job(mj) {
                 j.with_collision |= want_col;
                 j.priority = d - if want_col { 1000.0 } else { 100.0 };
-                j.dist = d;
             }
         } else if let Some(j) = self.job(st.mid_job) {
             j.priority = d - 100.0;
-            j.dist = d;
         }
         let st = self.chunks[&coord].clone();
         let prio = self.far_priority(&st, d);
         if let Some(j) = self.job(st.far_job) {
             j.priority = prio;
-            j.dist = d;
         }
         if want_col && st.mid_mesh {
             for t in self.tiles_of_chunk(coord) {
@@ -584,8 +577,7 @@ impl Planner {
                 }
                 let hj = self.horizon[&b].job;
                 if let Some(j) = self.job(hj) {
-                    j.dist = dist([pos[0] + bm / 2.0, pos[1] + bm / 2.0], here) / cm;
-                    j.priority = j.dist;
+                    j.priority = dist([pos[0] + bm / 2.0, pos[1] + bm / 2.0], here) / cm;
                 }
             }
         }
@@ -627,17 +619,19 @@ impl Planner {
             self.cancel(col);
             return Rush::Built(level);
         }
-        let mut id = st.mid_job;
-        if id.is_none() {
-            let n = self.new_job(c, Level::Mid, true);
-            self.chunks.get_mut(&c).unwrap().mid_job = Some(n);
-            id = Some(n);
-        }
-        let j = self.job(id).unwrap();
+        let id = match st.mid_job {
+            Some(id) => id,
+            None => {
+                let n = self.new_job(c, Level::Mid, true);
+                self.chunks.get_mut(&c).unwrap().mid_job = Some(n);
+                n
+            }
+        };
+        let j = self.jobs.get_mut(&id).unwrap();
         j.with_collision = true;
         j.priority = COLLISION_RUSH_PRIORITY;
         self.sort_queue();
-        Rush::Needs(id.unwrap())
+        Rush::Needs(id)
     }
 
     pub fn guard_collision(&mut self, here: [f64; 2], vel: [f64; 2]) -> Vec<(Coord, Rush)> {
@@ -737,7 +731,7 @@ impl Planner {
 
     pub fn complete(&mut self, id: JobId) -> Completed {
         let mut out = Completed::default();
-        let Some(job) = self.jobs.get(&id).cloned() else { return out };
+        let Some(job) = self.jobs.get(&id).filter(|j| !j.done).cloned() else { return out };
         self.queue.retain(|q| *q != id);
         self.jobs.get_mut(&id).unwrap().done = true;
         if job.cancelled {

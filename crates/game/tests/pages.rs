@@ -1287,6 +1287,23 @@ mod car_cards {
         assert!((middle - 640.0).abs() < 0.5, "selected card centred at {middle}");
     }
 
+    #[test]
+    fn a_drag_released_with_focus_under_the_cards_settles_on_the_card_nearest_the_row() {
+        use ui::layout::Rect;
+        let font = ui::text::test_font(8.0);
+        let mut tree = Tree::default();
+        let spec = CardSpec { title: "T".into(), entries: vec![Entry::new("a", "A"), Entry::new("b", "B"), Entry::new("c", "C")], back: Some("Back".into()), ..Default::default() };
+        let page = card_page(&mut tree, &spec);
+        let screen = Rect::new(0.0, 0.0, 1280.0, 720.0);
+        tree.layout(page.root, screen, &font);
+        page.select_card(&mut tree, 1);
+        page.sync_carousel(&mut tree);
+        let settled_on_card_one = page.row_x(&tree);
+        tree.focus = page.node("back");
+        page.end_drag(&mut tree, None, settled_on_card_one);
+        assert_eq!(page.selected_card(&tree), Some(1), "a release that did not move keeps the nearest card");
+    }
+
 }
 
 #[test]
@@ -1757,6 +1774,20 @@ fn the_parts_grid_moves_by_row_and_column_with_the_pad_and_ends_on_back() {
     assert_eq!(N::handle(&mut tree, nav, Nav::Left), Outcome::Ignored, "the row's left end stops");
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("part:12".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
+}
+
+#[test]
+fn the_parts_grid_opens_on_the_last_enabled_card_when_the_selected_one_is_greyed() {
+    let Some(font) = font() else { return };
+    let mut tree = Tree::new();
+    let mut run = grid_run_page(14);
+    run.entries[13].greyed = true;
+    run.selected = 13;
+    let page = game::pages::run::build(&mut tree, &run);
+    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    let nav = N::of(&tree, page.root).unwrap();
+    N::update(&mut tree, nav);
+    assert_eq!(tree.focus, page.node("part:12"));
 }
 
 #[test]

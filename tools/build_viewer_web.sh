@@ -25,7 +25,9 @@ rm -f "$OUT"/snippets/wasm-bindgen-rayon-*/src/workerHelpers.js.bak
 python3 - web/game/index.html fonts/Jersey10.ttf "$OUT/index.html" <<'PY'
 import base64, sys
 page, font, out = sys.argv[1:4]
-open(out, "w").write(open(page).read().replace("__JERSEY10_B64__", base64.b64encode(open(font, "rb").read()).decode()))
+html = open(page).read()
+if "__JERSEY10_B64__" not in html: sys.exit(f"{page}: no __JERSEY10_B64__ placeholder to fill")
+open(out, "w").write(html.replace("__JERSEY10_B64__", base64.b64encode(open(font, "rb").read()).decode()))
 PY
 cp web/game/loader.js "$OUT/loader.js"
 cp web/game/pwa.js "$OUT/pwa.js"

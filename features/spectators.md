@@ -52,7 +52,7 @@ eased by `spectator_accel_mps2`. Each preference is a pure function:
 |-------|-----------|-------|
 | `flee_force` | move away from the car within `spectator_flee_radius_m` | squared near-field falloff: the crowd parts hard as the car arrives |
 | `road_force` | avoid the carriageway | 8-direction probe of the rasterised road cells, each stepped out to `road_probe_m` and **distance-graded** (nearer road, stronger push, fading to zero at the probe). The grading stops verge spectators jiggling: a full-or-nothing push meets the anchor pull at a hard switching line that a member chatters across; the gradient meets it at one resting point |
-| `obstacle_force` | avoid trees and building walls | probes a grid of obstacle points (`point_grid`) |
+| `obstacle_force` | avoid trees and building walls | probes a grid of obstacle points (`point_grid`); the scan covers `tree_avoid_m` whatever the cell size |
 | `separation_force` | keep ~`spectator_separation_m` apart | within the group only; a per-step grid (`build_separation_grid`, cell = radius) bounds it to a 3×3 neighbour scan |
 | `anchor_force` | walk home when idle | dead-zoned so settled members don't jitter |
 

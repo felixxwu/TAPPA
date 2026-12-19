@@ -8,8 +8,8 @@ pub struct DebugLog {
     out: Option<std::io::BufWriter<std::fs::File>>,
 }
 
-pub fn file_name(iso: &str) -> String {
-    format!("run-{}.log", iso.replace([':', 'T'], "-"))
+pub fn file_name(iso: &str, ms: u32) -> String {
+    format!("run-{}-{ms:03}.log", iso.replace([':', 'T'], "-"))
 }
 
 impl DebugLog {
@@ -17,7 +17,8 @@ impl DebugLog {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let dir = std::path::Path::new("build").join("debug");
-            let out = std::fs::create_dir_all(&dir).ok().and_then(|_| std::fs::File::create(dir.join(file_name(&platform::iso_now()))).ok());
+            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_millis());
+            let out = std::fs::create_dir_all(&dir).ok().and_then(|_| std::fs::File::create(dir.join(file_name(&platform::iso_now(), ms))).ok());
             DebugLog { out: out.map(std::io::BufWriter::new) }
         }
         #[cfg(target_arch = "wasm32")]
@@ -48,9 +49,14 @@ mod tests {
     use super::file_name;
 
     #[test]
+    fn two_runs_in_the_same_second_get_different_log_names() {
+        assert_ne!(file_name("2026-12-11T09:05:03", 1), file_name("2026-12-11T09:05:03", 2));
+    }
+
+    #[test]
     fn a_log_name_has_no_characters_windows_refuses() {
-        let n = file_name("2026-12-11T09:05:03");
-        assert_eq!(n, "run-2026-12-11-09-05-03.log");
+        let n = file_name("2026-12-11T09:05:03", 42);
+        assert_eq!(n, "run-2026-12-11-09-05-03-042.log");
         assert!(!n.contains(':'));
     }
 }

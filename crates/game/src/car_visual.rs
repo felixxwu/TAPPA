@@ -58,7 +58,7 @@ pub fn exhaust_locals(config: &config::Config, id: &str, wheelbase: f64) -> Vec<
     if !authored.is_empty() {
         return authored;
     }
-    let f = config.get("exhaust_offset_fallback").and_then(vec_f32).unwrap_or_else(|| vec![0.35, 0.28, 0.0]);
+    let f = config.get("exhaust_offset_fallback").and_then(vec_f32).filter(|v| v.len() >= 3).unwrap_or_else(|| vec![0.35, 0.28, 0.0]);
     let z = (wheelbase * 0.5) as f32;
     vec![[f[0].abs(), f[1], z, 0.0], [-f[0].abs(), f[1], z, 0.0]]
 }
@@ -135,6 +135,14 @@ mod tests {
         assert_eq!(headlight_amount(&cfg, &rows, "dry"), 0.0);
         assert!(headlight_amount(&cfg, &rows, "night") > 0.0);
         assert_eq!(headlight_amount(&cfg, &rows, "no_such_weather"), 0.0);
+    }
+
+    #[test]
+    fn a_fallback_pipe_with_too_few_numbers_is_ignored_rather_than_read_out_of_bounds() {
+        let cfg = config::Config::parse("exhaust_offset_fallback = [0.35]").unwrap();
+        let pipes = exhaust_locals(&cfg, "no_such_car", 2.5);
+        assert_eq!(pipes.len(), 2);
+        assert!(pipes.iter().all(|p| p[2] > 0.0));
     }
 
     #[test]

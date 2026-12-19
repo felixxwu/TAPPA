@@ -66,7 +66,13 @@ fn main() {
     if cam.exists() {
         check(cam.to_string_lossy().to_string(), fs::read(&cam).map_err(|e| e.to_string()).and_then(|x| CameraPath::load(&x).map(drop)));
     }
-    let entries = fs::read_dir(levels).map(|d| d.flatten().map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default();
+    let entries = match fs::read_dir(levels) {
+        Ok(d) => d.flatten().map(|e| e.path()).collect::<Vec<_>>(),
+        Err(e) => {
+            check(levels.to_string(), Err(e.to_string()));
+            Vec::new()
+        }
+    };
     for bin in entries.iter().filter(|p| p.to_string_lossy().ends_with(".bake.bin")) {
         let base = bin.to_string_lossy().trim_end_matches(".bake.bin").to_string();
         let b = bin.to_string_lossy().to_string();

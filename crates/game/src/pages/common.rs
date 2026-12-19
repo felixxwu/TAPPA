@@ -81,13 +81,19 @@ impl Page {
         ((to - from).abs() > 0.01).then_some(Glide { from, to, t: 0.0 })
     }
 
-    pub fn end_drag(&self, tree: &mut Tree, selected: usize, row_x: f32) {
+    pub fn end_drag(&self, tree: &mut Tree, selected: Option<usize>, row_x: f32) {
         let Some(row) = self.carousel else { return };
         let n = tree.n(row).children.len();
-        let from = (carousel_x(tree, row, selected) - row_x) / CAROUSEL.step;
+        let base = selected.unwrap_or_else(|| self.nearest_card(tree, row_x));
+        let from = (carousel_x(tree, row, base) - row_x) / CAROUSEL.step;
         let moved = if from > CAROUSEL.drag_step { from.ceil() } else if from < -CAROUSEL.drag_step { from.floor() } else { 0.0 };
-        let to = (selected as f32 + moved).clamp(0.0, n.saturating_sub(1) as f32) as usize;
+        let to = (base as f32 + moved).clamp(0.0, n.saturating_sub(1) as f32) as usize;
         self.select_card(tree, to);
+    }
+
+    fn nearest_card(&self, tree: &Tree, x: f32) -> usize {
+        let Some(row) = self.carousel else { return 0 };
+        (0..tree.n(row).children.len()).min_by(|&a, &b| (carousel_x(tree, row, a) - x).abs().total_cmp(&(carousel_x(tree, row, b) - x).abs())).unwrap_or(0)
     }
 
     pub fn selected_card(&self, tree: &Tree) -> Option<usize> {
@@ -618,6 +624,7 @@ pub fn grid_page(tree: &mut Tree, spec: &GridSpec) -> Page {
     let mut page = Page::new(root);
     let mut order: Vec<Vec<NodeId>> = vec![];
     let mut first: Option<NodeId> = None;
+    let mut last_enabled: Option<NodeId> = None;
     for (r, chunk) in spec.cards.chunks(GRID_COLUMNS).enumerate() {
         let line = tree.add(Some(grid), Kind::HBox { sep: GRID_GAP });
         let mut row = vec![];
@@ -648,8 +655,11 @@ pub fn grid_page(tree: &mut Tree, spec: &GridSpec) -> Page {
             page.key(b, &e.key);
             page.rows.push(b);
             row.push(b);
-            if !e.greyed && first.is_none() && r * GRID_COLUMNS + c >= spec.selected {
-                first = Some(b);
+            if !e.greyed {
+                last_enabled = Some(b);
+                if first.is_none() && r * GRID_COLUMNS + c >= spec.selected {
+                    first = Some(b);
+                }
             }
         }
         order.push(row);
@@ -668,7 +678,7 @@ pub fn grid_page(tree: &mut Tree, spec: &GridSpec) -> Page {
     if !footer.is_empty() {
         order.push(footer.clone());
     }
-    let first = first.or_else(|| order.iter().flatten().copied().find(|b| !matches!(tree.n(*b).kind, Kind::Button { disabled: true, .. })));
+    let first = first.or(last_enabled).or_else(|| order.iter().flatten().copied().find(|b| !matches!(tree.n(*b).kind, Kind::Button { disabled: true, .. })));
     page.back_key = spec.back_key.clone();
     Nav::attach(tree, root, Opts { first, has_back: spec.back_key.is_some(), no_grab: false, order });
     page

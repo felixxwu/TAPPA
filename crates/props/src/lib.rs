@@ -394,9 +394,10 @@ pub fn log_pile(seed: i64, tapered: bool, rows: i32, base: i32, length: f32, r: 
     for s in 0..sections {
         stack(&mut rng, &mut logs, tapered, rows, base, length, r, (s as f32 - (sections - 1) as f32 * 0.5) * width);
     }
+    let level = LOG_DETAIL[detail.min(LOG_DETAIL.len() - 1)];
     let mut out = Vec::new();
     for l in &logs {
-        add_log(&mut out, &mut rng, l, (LOG_DETAIL[detail].sides, LOG_DETAIL[detail].segments));
+        add_log(&mut out, &mut rng, l, (level.sides, level.segments));
     }
     for v in &mut out {
         let p = [v.pos[0], v.pos[1], v.pos[2], 1.0];
@@ -475,6 +476,14 @@ mod tests {
         let b = log_pile(3, false, 4, 7, 4.0, 0.16, 1, &IDENTITY, 0);
         assert_eq!(bytemuck::cast_slice::<_, u8>(&a), bytemuck::cast_slice::<_, u8>(&b));
         assert!(a.iter().all(|v| v.pos[1] > -0.05 && v.extra[2] == v.pos[1]));
+    }
+
+    #[test]
+    fn a_log_pile_detail_past_the_coarsest_level_uses_the_coarsest() {
+        let coarsest = LOG_DETAIL.len() - 1;
+        let a = log_pile(2, false, 3, 5, 4.0, 0.16, 1, &IDENTITY, coarsest);
+        let b = log_pile(2, false, 3, 5, 4.0, 0.16, 1, &IDENTITY, usize::MAX);
+        assert_eq!(bytemuck::cast_slice::<_, u8>(&a), bytemuck::cast_slice::<_, u8>(&b));
     }
 
     #[test]

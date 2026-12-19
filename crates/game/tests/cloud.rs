@@ -270,6 +270,20 @@ fn a_wrong_code_fails_with_a_readable_message() {
 }
 
 #[test]
+fn a_pasted_address_with_surrounding_space_is_sent_trimmed() {
+    let (server, mut d) = setup();
+    let sent = d.cloud.send_sign_in_link("  a@b.co \n");
+    assert!(d.finish(sent).ok);
+    let op = d.cloud.sign_in_with_link("code", " a@b.co ");
+    assert!(d.finish(op).ok);
+    let log = server.borrow();
+    let body = log.log.iter().find(|(_, u, _)| u.contains("sendOobCode")).and_then(|(_, _, b)| b.as_ref()).expect("sendOobCode was sent");
+    assert_eq!(body["email"], "a@b.co");
+    let body = log.log.iter().find(|(_, u, _)| u.contains("signInWithEmailLink")).and_then(|(_, _, b)| b.as_ref()).expect("signInWithEmailLink was sent");
+    assert_eq!(body["email"], "a@b.co");
+}
+
+#[test]
 fn a_session_survives_a_restart() {
     let (server, mut d) = setup();
     d.sign_in("a@b.co");

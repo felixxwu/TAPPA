@@ -10,6 +10,7 @@ use crate::world_systems::roads;
 use crate::Game;
 use config::Value as Cv;
 use serde_json::{json, Value};
+use ui::number::money;
 use ui::theme::Role;
 
 const WRONG_WAY_ROAD_MIN: f32 = 0.5;
@@ -65,10 +66,6 @@ pub enum Screen {
 
 pub use super::stats::Stats;
 
-fn money(n: i64) -> String {
-    ui::number::money(n)
-}
-
 fn time_text(s: f64) -> String {
     let s = s.max(0.0);
     format!("{}:{:04.1}", (s / 60.0) as i64, s % 60.0)
@@ -111,7 +108,7 @@ pub fn racing_line_chevrons(g: &Game) -> Vec<Chevron> {
     let v = g.car.vehicle.linear_velocity;
     let speed = v.x.hypot(v.z) as f64;
     let ground = |p: [f32; 2]| g.ground_height(p[0] as f64, p[1] as f64) as f32 + LINE_LIFT_M;
-    let here: f32 = r.shown_line.windows(2).take(r.progress).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+    let here = r.shown_here_m();
     let (mut out, mut from) = (Vec::new(), 0.0);
     for (i, w) in r.shown_line.windows(2).enumerate() {
         let d = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
@@ -1079,11 +1076,14 @@ impl Game {
         if let Some(p) = &self.systems.part_confirm {
             let (label, blurb) = fitting::shop_label(&self.catalogue, p);
             let drawback = fitting::drawback(&self.catalogue, p);
-            let body = if drawback.is_empty() {
+            let mut body = if drawback.is_empty() {
                 format!("{} for the {}, {}. {blurb}", label, self.car_name(car), money(self.part_price(car, p)))
             } else {
                 format!("{} for the {}, {}. {blurb} Drawback: {}.", label, self.car_name(car), money(self.part_price(car, p)), drawback.to_lowercase())
             };
+            if !self.has_free_slot(car, p) {
+                body.push_str(" No free slot: it stays unfitted until you take a part off.");
+            }
             let stats = super::compare::sheet(self, &self.run_record(car), &fitting::with_part(&self.run_record(car), p, self.part_level(p)));
             page.confirm = Some(ConfirmSpec { title: format!("Buy {}?", label.to_lowercase()), body, stats, actions: vec![Action::new("Back", "run:cancel"), Action::new("Buy", "run:buy")], default_index: 1, back_index: 0 });
         }
@@ -1290,8 +1290,8 @@ impl Game {
 
     pub(crate) fn run_reset_to_checkpoint(&mut self) -> bool {
         let Some(run) = self.systems.run.as_mut().filter(|r| r.phase == Phase::Driving) else { return false };
-        let i = run.back_to_checkpoint();
         let Some(line) = run.stage.as_ref().map(|s| s.line.clone()) else { return false };
+        let i = run.back_to_checkpoint();
         let (a, b) = (line[i], line[(i + HEADING_LOOKAHEAD).min(line.len() - 1)]);
         let charge = self.car.drivetrain.engine.nitrous_charge;
         self.place_car_facing([a[0] as f64, a[1] as f64], [b[0] - a[0], b[1] - a[1]]);

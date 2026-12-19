@@ -146,6 +146,10 @@ pub struct Pane<'a> {
     pub ui: &'a dyn Fn(&mut wgpu::RenderPass<'_>),
 }
 
+pub fn pane_has_area(rect: [u32; 4]) -> bool {
+    rect[2] > 0 && rect[3] > 0
+}
+
 pub fn draw_panes(enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, panes: &[Pane<'_>]) {
     let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("present panes"),
@@ -158,7 +162,7 @@ pub fn draw_panes(enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, pa
         timestamp_writes: None,
         occlusion_query_set: None,
     });
-    for p in panes.iter() {
+    for p in panes.iter().filter(|p| pane_has_area(p.rect)) {
         let [x, y, w, h] = p.rect;
         pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         pass.set_scissor_rect(x, y, w, h);
@@ -185,5 +189,12 @@ mod tests {
     fn a_mode_the_display_lacks_falls_back_to_vsync() {
         assert_eq!(resolve_present(Mailbox, &[Fifo]), Fifo);
         assert_eq!(resolve_present(Mailbox, &[Fifo, Mailbox]), Mailbox);
+    }
+
+    #[test]
+    fn a_pane_with_no_width_or_no_height_is_skipped() {
+        assert!(!pane_has_area([0, 0, 0, 720]));
+        assert!(!pane_has_area([640, 0, 640, 0]));
+        assert!(pane_has_area([0, 0, 1, 1]));
     }
 }

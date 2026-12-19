@@ -131,17 +131,16 @@ pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: O
         let t_s = sim.tick_no() as f64 / world.hz();
         let mut present_ms = 0.0;
         let mut draw_ms = 0.0;
-        let stepped = if warm > 0 {
+        let mut draw = |game: Option<&Game>| {
             let at = platform::now_ms();
-            draw_ms = present::frame(gpu, world, sim.game(), target, t_s as f32, &mut |_| {}).draw_ms;
+            draw_ms = present::frame(gpu, world, game, target, t_s as f32, &mut |_| {}).draw_ms;
             present_ms = platform::now_ms() - at;
+        };
+        let stepped = if warm > 0 {
+            draw(sim.game());
             Frame { ticks: 0, ended: false }
         } else {
-            run_frame(&mut clock, dt, sim, &mut |s| {
-                let at = platform::now_ms();
-                draw_ms = present::frame(gpu, world, s.game(), target, t_s as f32, &mut |_| {}).draw_ms;
-                present_ms = platform::now_ms() - at;
-            })
+            run_frame(&mut clock, dt, sim, &mut |s| draw(s.game()))
         };
         let busy = platform::now_ms() - start;
         #[cfg(not(target_arch = "wasm32"))]
@@ -202,9 +201,13 @@ impl GameFiles {
 
 const LEVEL: &str = "hafren_5km";
 
+fn car_index(catalogue: &Catalogue, id: &str) -> Result<usize, String> {
+    catalogue.cars.iter().position(|c| c.get("id").and_then(Value::as_str) == Some(id)).ok_or_else(|| format!("no car '{id}' in the catalogue"))
+}
+
 pub fn load_setup(id: &str) -> Result<config::CarSetup, String> {
     let catalogue = Catalogue::authored();
-    let index = catalogue.cars.iter().position(|c| c.get("id").and_then(Value::as_str) == Some(id)).ok_or_else(|| format!("no car '{id}' in the catalogue"))?;
+    let index = car_index(&catalogue, id)?;
     let authored = Config::defaults();
     Ok(catalogue.apply_car(&mut authored.clone(), &authored, index))
 }
@@ -228,7 +231,7 @@ pub async fn load_game_with(files: &GameFiles, shared: Option<std::sync::Arc<gam
     let rec = game::replay::Recording::parse(&rec_bytes)?;
     let id = rec_car.unwrap_or_else(|| rec.car.clone());
     let catalogue = Catalogue::authored();
-    let index = catalogue.cars.iter().position(|c| c.get("id").and_then(Value::as_str) == Some(id.as_str())).ok_or_else(|| format!("no car '{id}' in the catalogue"))?;
+    let index = car_index(&catalogue, &id)?;
     let authored = Config::defaults();
     let mut cfg = authored.clone();
     let setup = catalogue.apply_car(&mut cfg, &authored, index);

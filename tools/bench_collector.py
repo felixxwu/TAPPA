@@ -172,6 +172,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError) as e:
             self.send_error(400, f"bad JSON: {e}")
             return
+        if not isinstance(report, dict):
+            self.send_error(400, "report must be a JSON object")
+            return
         RESULTS_DIR.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         label = _safe(str(report.get("label", "run")))

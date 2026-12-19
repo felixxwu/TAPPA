@@ -323,12 +323,7 @@ impl Basis {
     }
 
     pub fn xform_inv(&self, v: Vec3) -> Vec3 {
-        let r = &self.rows;
-        Vec3::new(
-            r[0][0] * v.x + r[1][0] * v.y + r[2][0] * v.z,
-            r[0][1] * v.x + r[1][1] * v.y + r[2][1] * v.z,
-            r[0][2] * v.x + r[1][2] * v.y + r[2][2] * v.z,
-        )
+        Vec3::new(self.tdot(0, v), self.tdot(1, v), self.tdot(2, v))
     }
 
     pub fn transposed(&self) -> Basis {
@@ -451,7 +446,10 @@ impl Color {
                 _ => -1,
             }
         };
-        let col8 = |ofs: usize| col4(ofs) * 16 + col4(ofs + 1);
+        let col8 = |ofs: usize| match (col4(ofs), col4(ofs + 1)) {
+            (hi, lo) if hi >= 0 && lo >= 0 => hi * 16 + lo,
+            _ => -1,
+        };
         let (r, g, b, mut a);
         a = 1.0f32;
         match digits {
@@ -533,6 +531,19 @@ mod tests {
         assert_eq!(Color::html("#fff"), Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 });
         assert_eq!(Color::html("ff000080").a, 128.0 / 255.0);
         assert_eq!(Color::html("#zzz"), Color::BLACK);
+    }
+
+    #[test]
+    fn color_html_rejects_a_non_hex_digit_in_any_pair() {
+        assert_eq!(Color::html("#ff001z"), Color::BLACK);
+        assert_eq!(Color::html("#z01200"), Color::BLACK);
+    }
+
+    #[test]
+    fn basis_xform_inv_is_transposed_xform() {
+        let b = Basis::axis_angle(Vec3::new(1.0, 2.0, 3.0).normalized(), 0.4);
+        let v = Vec3::new(4.0, -5.0, 6.0);
+        assert!(b.xform_inv(v).distance_to(b.transposed().xform(v)) < 1e-5);
     }
 
     #[test]

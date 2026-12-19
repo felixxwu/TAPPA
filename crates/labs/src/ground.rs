@@ -40,6 +40,15 @@ impl LabGround {
         let dist = (x - ax - abx * t).hypot(z - az - abz * t);
         Some(NearRoad { dist, half_width: r.sw[i] as f64 + (r.sw[i + 1] as f64 - r.sw[i] as f64) * t, sample: i, t })
     }
+
+    fn slope(&self, i: usize) -> Option<f64> {
+        let r = &self.ground.roads;
+        if r.sc[i] != r.sc[i + 1] {
+            return None;
+        }
+        let run = ((r.sx[i + 1] - r.sx[i]) as f64).hypot((r.sz[i + 1] - r.sz[i]) as f64);
+        (run > 1e-6).then(|| (r.sh[i + 1] - r.sh[i]) as f64 / run)
+    }
 }
 
 #[wasm_bindgen]
@@ -67,19 +76,10 @@ impl LabGround {
     }
 
     pub fn steep_samples(&self, max_grade_percent: f64) -> Vec<f32> {
-        let r = &self.ground.roads;
-        let n = r.sx.len();
+        let n = self.ground.roads.sx.len();
         let mut out = vec![0.0f32; n];
         for i in 0..n.saturating_sub(1) {
-            if r.sc[i] != r.sc[i + 1] {
-                continue;
-            }
-            let run = ((r.sx[i + 1] - r.sx[i]) as f64).hypot((r.sz[i + 1] - r.sz[i]) as f64);
-            if run <= 1e-6 {
-                continue;
-            }
-            let grade = ((r.sh[i + 1] - r.sh[i]) as f64).abs() / run * 100.0;
-            out[i] = (grade > max_grade_percent) as u8 as f32;
+            out[i] = self.slope(i).is_some_and(|s| s.abs() * 100.0 > max_grade_percent) as u8 as f32;
         }
         out
     }
@@ -89,14 +89,7 @@ impl LabGround {
         let n = r.sx.len();
         let mut pitch = vec![f32::NAN; n];
         for i in 0..n.saturating_sub(1) {
-            if r.sc[i] != r.sc[i + 1] {
-                continue;
-            }
-            let run = ((r.sx[i + 1] - r.sx[i]) as f64).hypot((r.sz[i + 1] - r.sz[i]) as f64);
-            if run <= 1e-6 {
-                continue;
-            }
-            pitch[i] = ((r.sh[i + 1] - r.sh[i]) as f64 / run).atan().to_degrees() as f32;
+            pitch[i] = self.slope(i).map_or(f32::NAN, |s| s.atan().to_degrees() as f32);
         }
         let mut out = vec![0.0f32; n];
         for i in 1..n.saturating_sub(1) {

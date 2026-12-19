@@ -25,21 +25,6 @@ pub fn perimeter(n: usize) -> Vec<i32> {
     out
 }
 
-pub fn edge_cell(n: usize, t0: i32, t1: i32) -> (usize, usize) {
-    let n = n as i32;
-    let (x0, z0, x1, z1) = (t0 % n, t0 / n, t1 % n, t1 / n);
-    let cell = if z0 == 0 && z1 == 0 {
-        (x0.min(x1), 0)
-    } else if z0 == n - 1 && z1 == n - 1 {
-        (x0.min(x1), n - 2)
-    } else if x0 == 0 && x1 == 0 {
-        (0, z0.min(z1))
-    } else {
-        (n - 2, z0.min(z1))
-    };
-    (cell.0 as usize, cell.1 as usize)
-}
-
 pub fn indices_for(n: usize) -> Vec<i32> {
     let ni = n as i32;
     let mut idx = Vec::new();

@@ -567,6 +567,20 @@ fn free_roam_offers_any_car_and_its_own_pause_rows_and_leaving_gives_the_car_bac
 }
 
 #[test]
+fn free_roam_change_car_page_has_a_back_row() {
+    use game::world_systems::run::game::roam::CHANGE_CAR;
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    game::fitting::switch_to(&mut g, &car);
+    g.run_menu_boot();
+    g.run_key("roam");
+    g.run_key(CHANGE_CAR);
+    assert!(keys(&g).contains(&"back".to_string()), "touch and pad users need a visible way back");
+    g.run_key("back");
+    assert_eq!(g.systems.run_screen, Screen::Roam);
+}
+
+#[test]
 fn free_roam_upgrades_step_systems_through_levels_and_parts_on_and_off() {
     use game::world_systems::run::game::roam::UPGRADES;
     let Some(mut g) = game() else { return };
@@ -772,6 +786,13 @@ fn the_dev_weather_menu_offers_every_weather_including_snow() {
     g.systems.roam = None;
     g.tick_weather();
     assert_eq!(g.systems.shown, game::world_systems::weather::SNOW);
+}
+
+#[test]
+fn a_dev_weather_id_the_catalogue_does_not_know_is_ignored() {
+    let Some(mut g) = game() else { return };
+    g.dev_force_weather("no-such-weather");
+    assert_eq!(g.systems.forced_weather, "");
 }
 
 #[test]
@@ -1149,6 +1170,18 @@ fn race_with_a_saved_run_asks_to_continue_or_start_new() {
     g.run_key("back");
     g.run_key("start");
     assert_eq!(g.systems.run_screen, Screen::Opponents, "nothing saved: Race goes straight to the opponents");
+}
+
+#[test]
+fn the_continue_row_counts_the_stages_already_cleared() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    g.systems.run.as_mut().unwrap().k = 2;
+    g.run_key("save_quit");
+    g.run_key("start");
+    let page = g.run_page().unwrap();
+    let cont = page.entries.iter().find(|e| e.key == "continue").expect("a continue row");
+    assert!(cont.desc.starts_with("3 stages cleared of "), "a run saved on the draft has cleared stage k too: {}", cont.desc);
 }
 
 #[test]

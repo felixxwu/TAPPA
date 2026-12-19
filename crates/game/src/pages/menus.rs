@@ -758,11 +758,6 @@ impl Menus {
         self.busy.is_some()
     }
 
-    fn notice(&mut self, body: &str) -> Vec<Effect> {
-        self.open_popup(notice(body));
-        vec![]
-    }
-
     fn settings_key(&mut self, key: &str) -> Vec<Effect> {
         if key == "back" {
             return self.back();
@@ -890,7 +885,7 @@ impl Menus {
                 vec![Effect::Bindings(bindings_to_json(&self.remap.bindings))]
             }
             k if self.settings.page == SettingsPage::Bindings && self.start_capture(k) => vec![],
-            _ => self.notice("The dev actions are not built yet."),
+            _ => vec![],
         }
     }
 
@@ -1051,7 +1046,7 @@ impl Menus {
             let selected = page.selected_card(&self.tree);
             if d.moved {
                 let x = page.row_x(&self.tree);
-                page.end_drag(&mut self.tree, selected.unwrap_or(0), x);
+                page.end_drag(&mut self.tree, selected, x);
                 self.glide = page.glide_from(&self.tree);
                 return vec![];
             }

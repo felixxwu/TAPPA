@@ -1271,6 +1271,15 @@ pub fn pad_button_of(b: game::input::wheel::WheelButton) -> Option<PadButton> {
     })
 }
 
+fn saved_wheel() -> game::input::wheel::WheelConfig {
+    use game::input::wheel::{WheelConfig, WHEEL_FILE};
+    let Some(text) = Storage::new(platform::storage::save_dir()).get(WHEEL_FILE) else { return WheelConfig::default() };
+    WheelConfig::from_json(&text).unwrap_or_else(|| {
+        eprintln!("{WHEEL_FILE} in the save folder does not parse, so the wheel is not set up: run viewer --setup-wheel to set it up again");
+        WheelConfig::default()
+    })
+}
+
 pub fn run(opts: PlayOptions) -> Result<(), String> {
     let fullscreen = opts.fullscreen || (!opts.windowed && opts.frames == 0);
     let player = Player {
@@ -1294,7 +1303,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         sound: None,
         clock: Clock::default(),
         controls: Input::new(&Remap::default()),
-        wheel: game::input::wheel::Wheel::new(Storage::new(platform::storage::save_dir()).get(game::input::wheel::WHEEL_FILE).and_then(|s| game::input::wheel::WheelConfig::from_json(&s)).unwrap_or_default()),
+        wheel: game::input::wheel::Wheel::new(saved_wheel()),
         ffb: None,
         ffb_next_try_ms: 0.0,
         ffb_warned: false,

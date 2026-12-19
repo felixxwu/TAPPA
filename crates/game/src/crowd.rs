@@ -240,9 +240,10 @@ pub fn obstacle_force(pos: V2, grid: &PointGrid, cell: f64, radius: f64) -> V2 {
     if grid.is_empty() || cell <= 0.0 || radius <= 0.0 {
         return force;
     }
+    let reach = (radius / cell).ceil() as i32;
     let base = cell_key(pos, cell);
-    for ox in -1..2 {
-        for oz in -1..2 {
+    for ox in -reach..=reach {
+        for oz in -reach..=reach {
             if let Some(arr) = grid.get(&(base.0 + ox, base.1 + oz)) {
                 for &q in arr {
                     let d = pos.distance_to(q) as f64;
@@ -301,6 +302,9 @@ pub fn knock_launch_velocity(dir: [f32; 3], speed: f64, factor: f64, speed_min: 
     let l = lift_ratio as f32;
     let v = [dir[0], dir[1] + l, dir[2]];
     let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if len == 0.0 {
+        return [0.0; 3];
+    }
     let k = launch as f32;
     [v[0] / len * k, v[1] / len * k, v[2] / len * k]
 }
@@ -554,6 +558,12 @@ mod tests {
     }
 
     #[test]
+    fn obstacle_force_reaches_its_full_radius_beyond_one_grid_cell() {
+        let grid = point_grid(&[V2::new(1.2, 0.0)], 0.5);
+        assert!(obstacle_force(V2::ZERO, &grid, 0.5, 1.5).x < 0.0);
+    }
+
+    #[test]
     fn anchor_pulls_home_outside_its_dead_zone() {
         assert!(anchor_force(V2::new(5.0, 0.0), V2::ZERO, 0.5).x < 0.0);
         assert_eq!(anchor_force(V2::new(0.2, 0.0), V2::ZERO, 0.5), V2::ZERO);
@@ -651,6 +661,12 @@ mod tests {
         let (crawl, _) = knock_launch([0.0, 0.0, 0.0], [0.0, 0.0, -1.0], &p, &mut rng);
         assert!(len(crawl) > 0.0 && crawl[2] < 0.0, "a stopped car still tips them over along its forward axis");
         assert!(slow[1] > 0.0, "launched upward");
+    }
+
+    #[test]
+    fn a_launch_whose_tilted_direction_cancels_to_zero_stays_finite() {
+        let v = knock_launch_velocity([0.0, -1.0, 0.0], 10.0, 0.8, 1.0, 22.0, 1.0);
+        assert!(v.iter().all(|c| c.is_finite()), "{v:?}");
     }
 
     #[test]

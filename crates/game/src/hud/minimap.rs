@@ -1,6 +1,7 @@
 //! The round heading-up minimap's bookkeeping: where it sits, when its picture is redrawn and what the shader is told each frame.
 
 use super::map::V;
+use std::sync::OnceLock;
 
 pub const REACH: f32 = 1.1;
 
@@ -17,9 +18,12 @@ pub struct MinimapCfg {
 
 impl Default for MinimapCfg {
     fn default() -> Self {
-        let c = config::Config::defaults();
-        let f = |k: &str| c.f64(k) as f32;
-        MinimapCfg { size_frac: f("level_minimap_size_frac"), view_m: f("level_minimap_view_m"), tilt: f("level_minimap_tilt"), car_y: f("level_minimap_car_y"), texture_px: c.i64("level_minimap_texture_px") as i32, redraw_move_m: f("level_minimap_redraw_move_m"), route_move_m: f("level_minimap_route_move_m") }
+        static DEFAULT: OnceLock<MinimapCfg> = OnceLock::new();
+        *DEFAULT.get_or_init(|| {
+            let c = config::Config::defaults();
+            let f = |k: &str| c.f64(k) as f32;
+            MinimapCfg { size_frac: f("level_minimap_size_frac"), view_m: f("level_minimap_view_m"), tilt: f("level_minimap_tilt"), car_y: f("level_minimap_car_y"), texture_px: c.i64("level_minimap_texture_px") as i32, redraw_move_m: f("level_minimap_redraw_move_m"), route_move_m: f("level_minimap_route_move_m") }
+        })
     }
 }
 

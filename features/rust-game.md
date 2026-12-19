@@ -213,7 +213,7 @@ reads the `adaptive_*` keys; `level_knobs::build(&Config, &LevelInputs)` builds 
 knobs; `to_dict`/`from_dict` keep the saved JSON shape. Tests: `crates/game/tests/adaptive.rs`.
 See [adaptive-graphics.md](adaptive-graphics.md).
 
-`crates/game/src/shell/`: `fps.rs` (default cap, `FrameSampler.budget_ms` / `cost_of`),
+`crates/game/src/shell/`: `fps.rs` (default cap, `resolve_auto` and `wait_ms` for the frame budget),
 `update_check.rs` (`Check::start(&dyn Transport, build)`, over the same
 `cloud::net::Transport`), `photo.rs` (`PhotoCamera`: look, zoom, flight, range clamp) and
 `orbit.rs` (`Orbit`, the orbit camera).

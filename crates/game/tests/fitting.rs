@@ -430,3 +430,27 @@ fn a_system_not_sold_is_still_a_draft_card_but_is_not_in_the_garage() {
     assert!(!g.buy_part(&id, "eng"), "it cannot be bought");
     assert!(g.buy_part(&id, "tyres"));
 }
+
+fn parts_confirm_body(g: &mut Game, id: &str, part: &str) -> String {
+    use game::world_systems::run::game::Screen;
+    g.systems.parts_car = id.to_string();
+    g.systems.run_screen = Screen::Parts;
+    g.run_key(&format!("part:{part}"));
+    g.run_page().unwrap().confirm.unwrap().body
+}
+
+#[test]
+fn the_buy_confirm_warns_when_the_part_will_not_be_fitted() {
+    let Some(mut g) = game() else { return };
+    let id = fitting::car_id(&g);
+    g.profile.cars.push(json!(id));
+    fitting::switch_to(&mut g, &id);
+    g.profile.money = 1_000_000;
+    let free = parts_confirm_body(&mut g, &id, "eng");
+    assert!(!free.contains("No free slot"), "a car with a free slot says nothing: {free}");
+    for p in ["gearbox", "t", "lw"] {
+        assert!(g.buy_part(&id, p), "{p}");
+    }
+    let full = parts_confirm_body(&mut g, &id, "eng");
+    assert!(full.contains("No free slot"), "a full car warns the part stays unfitted: {full}");
+}

@@ -12,6 +12,7 @@ pub const ACTIONS: [&str; 10] =
 pub const TICK_SHIFT_UP: usize = 5;
 pub const TICK_SHIFT_DOWN: usize = 6;
 pub const TICK_RESET: usize = 8;
+pub const TICK_DT: f64 = 1.0 / 60.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TickInput(pub [f32; 11]);
@@ -49,7 +50,7 @@ impl Game {
         self.step_snow();
         self.step_flyover();
         self.stream_world();
-        self.felled.step(1.0 / 60.0);
+        self.felled.step(TICK_DT);
         self.step_spectators();
         if self.replaying() {
             self.tick_playback();
@@ -131,7 +132,7 @@ impl Game {
         let (Some(s), Some(streamer)) = (self.spectators.as_mut(), self.streamer.as_ref()) else { return };
         s.set_weather(&self.systems.shown);
         let pose = crate::spectators::CarPose::of(&self.car);
-        let knocks = s.tick(1.0 / 60.0, &pose, &self.config, &streamer.terrain.bake, &mut self.world);
+        let knocks = s.tick(TICK_DT, &pose, &self.config, &streamer.terrain.bake, &mut self.world);
         self.systems.knocked += knocks;
         let strength = self.config.f64("spectator_drag_strength");
         for _ in 0..knocks {
@@ -168,7 +169,7 @@ impl Game {
             nitrous_delivering: car.drivetrain.engine.nitrous_delivering,
             wheelspin_excess: Some(car.drivetrain.drive_wheelspin_excess()),
         };
-        chase.tick(&target, LookInput { stick: self.look_stick as f64, current: cameras.mode() == Mode::Chase }, 1.0 / 60.0);
+        chase.tick(&target, LookInput { stick: self.look_stick as f64, current: cameras.mode() == Mode::Chase }, TICK_DT);
     }
 
     pub fn look_mouse(&mut self, dx: f64, may_look: bool) {
@@ -205,6 +206,11 @@ impl Game {
 
     pub fn hold_for_menu(&mut self, up: bool) {
         self.menu_up = up;
+        if up {
+            if let Some(chase) = self.chase.as_mut() {
+                chase.paused();
+            }
+        }
         let on_stage = self.systems.run.is_some() && self.systems.run_screen == crate::world_systems::run::game::Screen::Stage;
         self.paused = up && (on_stage || self.systems.roam.is_some()) && self.systems.lobby.is_none();
     }

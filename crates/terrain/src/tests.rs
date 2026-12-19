@@ -54,6 +54,18 @@ fn a_stitched_edge_follows_the_mid_line_and_other_edges_are_untouched() {
 }
 
 #[test]
+fn a_stitched_edge_still_ends_on_the_coarse_corner_when_its_length_is_not_a_multiple_of_the_mid_stride() {
+    let t = terrain();
+    let (n, hl, stride) = (18usize, 1usize, 1.5);
+    let m = n + 2;
+    let heights: Vec<f32> = (0..m * m).map(|i| (i as f32 * 0.7).sin() * 3.0).collect();
+    let mut verts: Vec<[f32; 3]> = (0..n * n).map(|i| [0.0, heights[(i / n + 1) * m + i % n + 1], 0.0]).collect();
+    t.stitch(&mut verts, &heights, n, hl, stride, 0b0001);
+    let corner = heights[n * m + 1];
+    assert!((verts[(n - 1) * n][1] - corner).abs() < 1e-4, "stitched corner left the coarse line");
+}
+
+#[test]
 fn an_edge_is_stitched_only_where_no_near_neighbour_is_coming() {
     let t = [5, 5];
     assert_eq!(stitch_mask(t, |_| false), 0b1111);

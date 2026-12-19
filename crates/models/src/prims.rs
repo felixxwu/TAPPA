@@ -24,7 +24,7 @@ pub fn parse(c: &str) -> Rgb {
 
 pub fn shade(c: &str, k: f64) -> String {
     let [r, g, b] = parse(c);
-    let q = |v: f64| (v * k * 255.0) as i32;
+    let q = |v: f64| (v * k * 255.0).clamp(0.0, 255.0) as i32;
     format!("#{:06x}", ((q(r) << 16) ^ (q(g) << 8) ^ q(b)) as u32 & 0xffffff)
 }
 
@@ -602,6 +602,12 @@ mod tests {
     fn shade_darkens_and_truncates() {
         assert_eq!(shade("#808080", 0.5), "#404040");
         assert_eq!(shade("#fff", 1.0), "#ffffff");
+    }
+
+    #[test]
+    fn shade_brightening_stops_at_white_instead_of_wrapping() {
+        assert_eq!(shade("#fff", 1.2), "#ffffff");
+        assert_eq!(shade("#ff0000", 1.2), "#ff0000");
     }
 
     #[test]

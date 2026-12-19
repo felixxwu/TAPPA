@@ -93,7 +93,8 @@ rayon on web) and comes back through `Game::stream_done` into `Streamer::finish`
 `stream_out` (tests, the viewer) jobs build inline on the spot. A job whose inputs changed while it was in
 flight (snow arriving, `Streamer::rebuild_meshes`) is marked stale and rebuilt on finish.
 `Terrain::build` reads the snow switch once, so what that in-flight job leaves in the chunk
-cache still matches its key.
+cache still matches its key. A rush can finish a job that is still on a worker; the worker's
+late result is then ignored, since `Planner::complete` attaches a job only once.
 
 The planner's clock is `tick_no × TICK_US`, not the wall clock, so what is built when
 depends only on the ticks.

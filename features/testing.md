@@ -6,7 +6,7 @@
   `cargo test --release --workspace --no-fail-fast`. Release mode matters: the physics and level
   tests are slow in debug.
 - Synthetic cars: `physics::testing` (`fixture_cars`, `baseline_car`, `synthetic_setup`,
-  `template`, `FlatGround`). `template()` is the default config on the catalogue's first car with
+  `template`). `template()` is the default config on the catalogue's first car with
   its suspension geometry, tyre trail, camber loss and dampers zeroed; tests that need one of those
   set it. Tests never depend on a particular catalogue entry's identity or numbers (CLAUDE.md).
 - Tests on the real Hafren level need `tools/levels/hafren_5km.bake.bin` (`tools/fetch_bakes.sh`)

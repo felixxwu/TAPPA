@@ -130,7 +130,7 @@ fn bake_trees(b: &mut LevelBake, d: &Value, root: &Path) -> Result<(), String> {
     let mut aspect: Vec<f64> = Vec::new();
     let mut groups: std::collections::BTreeMap<i64, Vec<&[f64]>> = Default::default();
     for t in rows.chunks_exact(6) {
-        let kind = names[t[5] as usize];
+        let kind = *names.get(t[5] as usize).ok_or_else(|| format!("tree kind {} is not in the save's kinds", t[5]))?;
         let ki = match b.tree_kinds.iter().position(|k| k == kind) {
             Some(i) => i,
             None => {
@@ -308,4 +308,16 @@ pub fn to_neutral(b: &LevelBake, neutral_key: &str) -> Vec<u8> {
         ("z_vis_rem_start", zip_i32_planes(&b.vis_rem_start), raw("delta_i32_planes")),
     ];
     container::write(header, &sections)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tree_kind_missing_from_the_save_is_an_error() {
+        let d = json!({"size": 200, "kinds": ["a.png"], "treesBin": "6AMAAECWAw=="});
+        let mut b = LevelBake { size: 200.0, ..Default::default() };
+        assert!(bake_trees(&mut b, &d, Path::new("/nonexistent")).is_err());
+    }
 }

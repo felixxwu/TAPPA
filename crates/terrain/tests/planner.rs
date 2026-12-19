@@ -176,6 +176,20 @@ fn the_rush_builds_collision_from_a_grid_already_there_and_queues_the_chunk_othe
 }
 
 #[test]
+fn a_job_completes_once_so_a_late_result_for_it_attaches_nothing() {
+    let mut p = Planner::new(PlanSettings::default());
+    let t = [3, 3];
+    let id = match p.rush_collision(t) {
+        Rush::Needs(id) => id,
+        other => panic!("expected a chunk build, got {other:?}"),
+    };
+    let first = p.complete(id);
+    assert!(first.bodies.iter().any(|(b, _)| *b == t));
+    let late = p.complete(id);
+    assert!(late.attached.is_none() && late.bodies.is_empty());
+}
+
+#[test]
 fn the_guard_covers_the_tile_the_car_reaches_within_the_rush_time() {
     let mut p = Planner::new(PlanSettings::default());
     let vel = [200.0, 0.0];

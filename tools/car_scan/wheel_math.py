@@ -63,6 +63,8 @@ def fit_standing(points, contact, side, max_radius=0.6):
     y = contact[1] + shift
     r = np.hypot(points[:, 1] - y, points[:, 2] - R)
     tread = np.abs(r - R) < 0.02
+    if not tread.any():
+        raise ValueError('no scan points on the tyre at this contact')
     lo, hi = np.percentile(points[tread, 0], [2, 98])
     return {'centre': np.array([(lo + hi) / 2, y, R]), 'axle': np.array([float(side), 0.0, 0.0]),
             'radius': R, 'width': float(hi - lo)}
@@ -266,6 +268,11 @@ if __name__ == '__main__':
     fit = fit_standing(np.r_[standing, lip], np.array([0.8, 1.5, 0.0]), side=1)
     assert abs(fit['radius'] - 0.37) < 0.01 and abs(fit['centre'][2] - 0.37) < 0.01, fit
     assert abs(fit['width'] - 0.24) < 0.02 and abs(fit['centre'][0] - 0.8) < 0.02, fit
+    try:
+        fit_standing(np.array([[0.8, 1.5, 0.5], [0.9, 1.6, 0.6]]), np.array([0.8, 1.5, 0.0]), side=1)
+        raise AssertionError('fit_standing accepted points with none on the tyre')
+    except ValueError as e:
+        assert 'no scan points' in str(e)
     # Four 5-spoke wheels, each lit from a different side and mounted at a different turn, with 20% of cells unseen.
     rings, sectors = 48, 192
     theta = (np.arange(sectors) + 0.5) / sectors * 2 * np.pi

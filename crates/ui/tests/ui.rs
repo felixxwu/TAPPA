@@ -582,6 +582,13 @@ fn a_wrapping_label_has_no_minimum_width_and_grows_taller_as_it_narrows() {
 }
 
 #[test]
+fn a_trailing_space_that_does_not_fit_does_not_add_a_blank_line() {
+    let f = font();
+    let fits = f.width("hello", theme::BODY);
+    assert_eq!(f.wrap("hello ", theme::BODY, fits), vec!["hello ".to_string()]);
+}
+
+#[test]
 fn a_scroll_reserves_its_scrollbar_only_when_the_content_overflows() {
     let f = font();
     let build = |rows: usize| {

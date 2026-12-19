@@ -19,7 +19,11 @@ fn texts(t: &[Text]) -> Value {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let level_path = PathBuf::from(&args[1]);
+    let Some(level_arg) = args.get(1) else {
+        eprintln!("usage: bake_buildings <level.json> [out_dir]");
+        std::process::exit(2);
+    };
+    let level_path = PathBuf::from(level_arg);
     let out_dir = args.get(2).map(PathBuf::from);
     let level: Value = serde_json::from_slice(&std::fs::read(&level_path).unwrap()).unwrap();
 

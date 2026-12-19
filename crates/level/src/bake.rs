@@ -1,7 +1,7 @@
 //! The level bake read back at run time: its height grid, quantised road frame and spawn poses.
 
 use crate::roads::{PatchHit, RoadFrame, RoadPoint, Roads, SurfaceMix, POSE_LIFT_M};
-use crate::vec::{lerpf, looking_at, Pose};
+use crate::vec::{looking_at, Pose};
 use assets::bake::LevelBake;
 
 pub const FRAME_RANGE: f64 = 16.0;
@@ -30,19 +30,7 @@ impl Bake {
     }
 
     pub fn height(&self, x: f64, z: f64) -> f64 {
-        let n = self.raw.n;
-        let half = self.raw.size / 2.0;
-        let fc = ((x + half) / self.cell()).clamp(0.0, n as f64 - 1.0);
-        let fr = ((z + half) / self.cell()).clamp(0.0, n as f64 - 1.0);
-        let c = (fc as i64).min(n - 2);
-        let r = (fr as i64).min(n - 2);
-        let u = fc - c as f64;
-        let v = fr - r as f64;
-        lerpf(
-            lerpf(self.grid_height(c, r), self.grid_height(c + 1, r), u),
-            lerpf(self.grid_height(c, r + 1), self.grid_height(c + 1, r + 1), u),
-            v,
-        )
+        self.raw.height(x, z)
     }
 
     fn frame_offset(&self, ix: i64, iz: i64) -> usize {

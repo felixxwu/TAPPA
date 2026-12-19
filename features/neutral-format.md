@@ -14,7 +14,7 @@ The game's data in files it can read with no engine: the importer turns source a
 files under `build/neutral/` ([asset-importer.md](asset-importer.md)), and the level bake writes
 `.bake.bin`. `asset_check <neutral dir> [levels dir]` loads every file it knows (the neutral dir's
 `index.json` and `camera_path.tapn`, the levels dir's bakes) and exits non-zero naming any it can't
-read; CI runs it after importing (`.github/workflows/deploy.yml`).
+read, including a levels dir that doesn't exist; CI runs it after importing (`.github/workflows/deploy.yml`).
 
 ## Container (every `.tapn` and `.bake.bin`)
 
@@ -23,7 +23,7 @@ u32 LE   header length H
 H bytes  header: UTF-8 JSON
 per entry of header.sections, in order:
 u32 LE   raw size
-...      one zstd frame of the raw bytes   (sections[i].bytes = 4 + frame size; raw size 0 = no frame)
+...      one zstd frame of the raw bytes   (sections[i].bytes = 4 + frame size; raw size 0 = no frame; shorter than 4 bytes is refused; `bytes` must be a whole number that stays inside the file)
 ```
 
 The header always has `format` (1), `kind` and `sections: [{name, bytes, ...}]`. Numbers inside a
@@ -56,7 +56,8 @@ Writer: `container::write` (zstd frames from ruzstd's `Fastest` level).
   `zip_i32_planes`), else `raw`. `neutral_key` is `<sha256(save minus KEY_IGNORES)[..32]>-v<bake_version>-n1`
   (`crates/bake/src/key.rs` `keys`; `cargo run -p bake -- --key <save>`), the name the bake is
   published under (`tools/fetch_bakes.sh`); `source_key` is the same hash with `/v<bake_version>`.
-  `LevelBake::decoded_row` rebuilds one visibility row.
+  `LevelBake::decoded_row` rebuilds one visibility row. `LevelBake::load` rejects a bake whose
+  visibility offset tables differ in length or point past their data, so `decoded_row` can't index out of range; it also rejects a road frame that isn't `frame_n` × `frame_n` RGBA texels (`frame_n` ≥ 2), so `level::Bake::frame_texel` can't index out of range. The `z_road` section must be whole 28-byte samples (seven 4-byte planes per road sample); `LevelBake::_set` rejects any other length rather than dropping the tail. The same holds for the plane sections: a `z_heights` section must be whole 2-byte values and each `z_tree_first` / `z_vis_*` section whole 4-byte values.
 - `build/neutral/index.json`: `{files: [{path, kind, source}]}` of everything the importer wrote
   (`Out::finish`).
 - **Texture** `<res path>.tapn` (kind `texture`, every `importer: "texture"` in `assets.json`):

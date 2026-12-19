@@ -69,5 +69,6 @@ lamp offsets (`car_visual::lamp_locals`) with `lamp_levels` at the current night
 and the ghost's brake level (poses carry `brake`; the pace ghost derives it from its target
 acceleration). `pose_ghost`/`pose_players` set `Car::lamps` and `Frame` calls `draw_flares`
 for the pace ghost and each player ghost as well as the player's car — each ghost's flare
-pass adds one draw call, counted under "ghost car"/"player ghosts" in the P overlay. The
+pass adds one draw call. The pace ghost's flares count under "lamp flares" in the P overlay; each
+player ghost's flares count inside its "player ghosts" row. The
 headlight cone stays player-only (the material/prop passes bind one cone).

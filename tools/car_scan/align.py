@@ -5,7 +5,9 @@ import numpy as np
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import cameras
 from mathutils import Matrix, Vector
-argv = sys.argv[sys.argv.index('--') + 1:]
+argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+if len(argv) < 3 or ('--masks' in argv and argv.index('--masks') + 1 >= len(argv)):
+    sys.exit('Error: usage: blender -b --python align.py -- <model.usdz> <out.blend> <length_m> [--flip] [--masks <masksDir>]')
 src, dst, LENGTH = argv[0], argv[1], float(argv[2])
 FLIP = '--flip' in argv
 MASKS = argv[argv.index('--masks') + 1] if '--masks' in argv else None

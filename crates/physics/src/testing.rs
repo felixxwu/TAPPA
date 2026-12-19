@@ -1,30 +1,8 @@
-//! Plain data the car's behaviour tests build on: a flat ground plane and synthetic cars.
+//! Plain data the car's behaviour tests build on: synthetic cars.
 
 pub const RWD: u8 = 0;
 pub const AWD: u8 = 1;
 pub const FWD: u8 = 2;
-
-#[derive(Clone, Copy, Debug)]
-pub struct FlatGround {
-    pub y: f32,
-    pub friction: f32,
-}
-
-impl FlatGround {
-    pub fn new() -> Self {
-        FlatGround { y: 0.0, friction: 1.0 }
-    }
-
-    pub fn height_at(&self, _x: f32, _z: f32) -> f32 {
-        self.y
-    }
-}
-
-impl Default for FlatGround {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct CarConfig {
@@ -138,11 +116,5 @@ mod tests {
             assert_eq!(hp[0][0], -hp[1][0]);
             assert!(hp[0][1] < hp[2][1], "front wheels are ahead of the rear (-z is forward)");
         }
-    }
-
-    #[test]
-    fn flat_ground_is_level_everywhere() {
-        let g = FlatGround::new();
-        assert_eq!(g.height_at(-50.0, 3.0), g.height_at(80.0, -9.0));
     }
 }

@@ -4,7 +4,7 @@ pub mod audio;
 pub mod http;
 pub mod storage;
 
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 pub mod clipboard;
 pub mod dinput;
@@ -41,10 +41,11 @@ impl<T> Job<T> {
 
     pub async fn join(self) -> T {
         loop {
-            if let Ok(v) = self.0.try_recv() {
-                return v;
+            match self.0.try_recv() {
+                Ok(v) => return v,
+                Err(TryRecvError::Disconnected) => panic!("worker ended without a result"),
+                Err(TryRecvError::Empty) => sleep_ms(1).await,
             }
-            sleep_ms(1).await;
         }
     }
 }
@@ -208,10 +209,15 @@ pub async fn post(url: &str, body: String) -> Result<(), String> {
     }
     let init: web_sys::RequestInit = init.unchecked_into();
     let window = web_sys::window().ok_or("no window")?;
-    wasm_bindgen_futures::JsFuture::from(window.fetch_with_str_and_init(url, &init))
+    let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str_and_init(url, &init))
         .await
-        .map(|_| ())
-        .map_err(|e| format!("{url}: {e:?}"))
+        .map_err(|e| format!("{url}: {e:?}"))?
+        .dyn_into::<web_sys::Response>()
+        .map_err(|_| "not a Response".to_string())?;
+    if !resp.ok() {
+        return Err(format!("{url}: HTTP {}", resp.status()));
+    }
+    Ok(())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -269,5 +275,24 @@ mod share_tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(block_on(load_many(&p))[0].as_ref().unwrap(), b"abc");
         assert!(block_on(load_many(&["definitely/missing/file.bin".to_string()]))[0].is_err());
+    }
+}
+
+#[cfg(test)]
+mod join_tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "worker ended without a result")]
+    fn joining_a_worker_that_panicked_fails_instead_of_waiting_forever() {
+        use std::future::Future;
+        let job: Job<u32> = Workers::spawn(|| panic!("worker failed"));
+        let mut f = std::pin::pin!(job.join());
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        loop {
+            if let std::task::Poll::Ready(_) = f.as_mut().poll(&mut cx) {
+                unreachable!("join returned a value for a worker that panicked");
+            }
+        }
     }
 }

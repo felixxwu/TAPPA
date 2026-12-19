@@ -77,6 +77,8 @@ What is load-bearing:
   split-tone crossfade, so retuning contrast doesn't move the shadow/highlight boundary.
 - **The vignette sits inside the graded branch**, before the `grade_amount` blend, so
   amount 0 really is untouched. It is in UV space, so its ellipse follows the frame aspect.
+- **The vignette radius is clamped just under the frame corner** (`uniform` in
+  `crates/render/src/post.rs`), because WGSL's `smoothstep` is undefined when its two edges meet.
 - **The maths is in gamma space**, like the rest of the pipeline. Don't "correct" it.
 
 The UI is not graded. Instead its palette is graded offline by

@@ -1,6 +1,6 @@
 //! Adaptive controller and shell maths on synthetic input.
 
-use config::Config;
+use config::{Config, Value};
 use game::adaptive::{level_knobs, Controller, Knob, Params, Sample};
 use game::camera::manager::View;
 use game::shell::{orbit::{IdleOrbit, Orbit}, photo::{pad_move, zoom_look_scale, PhotoCamera, PhotoParams}, update_check as uc};
@@ -54,6 +54,22 @@ fn spare_time_raises_a_knob_after_the_hold() {
     c.knobs[1].level = 0;
     run(&mut c, 0.0, 12.0, BUDGET * 0.3);
     assert!(c.knobs.iter().any(|k| k.level > 0));
+}
+
+#[test]
+fn an_empty_backoff_schedule_still_reverts_a_failed_raise() {
+    let mut cfg = Config::defaults();
+    cfg.set("adaptive_backoff_s", Value::List(Vec::new())).unwrap();
+    let mut c = Controller::new(two_knobs().knobs, Params::from_config(&cfg));
+    for k in &mut c.knobs {
+        k.level = 0;
+    }
+    let mut t = 0.0;
+    while c.knobs.iter().all(|k| k.level == 0) && t < 30.0 {
+        t = run(&mut c, t, 0.1, BUDGET * 0.3);
+    }
+    run(&mut c, t, 3.0, BUDGET * 1.5);
+    assert!(c.knobs.iter().any(|k| k.fails > 0));
 }
 
 #[test]

@@ -23,7 +23,7 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
     let hp = fitting::power_w(&f.cfg) / fitting::W_PER_HP;
     let top = car.top_mps / MPH;
     let sprint = car.sprint_s(60.0 * MPH).unwrap_or(f64::INFINITY);
-    let stop = car.stopping_m(60.0 * MPH);
+    let stop = car.stopping_m(60.0 * MPH).unwrap_or(f64::INFINITY);
     let grip = |mph: f64| car.tyre_accel(mph * MPH, 1.0) / 9.81;
     let dcfg = &g.car.dcfg;
     let crash = if f.invulnerable { 0.0 } else { 100.0 } * Damage::hp_loss_for_speed(CRASH_MPH * MPH, dcfg).min(dcfg.impact_max_loss) / f.max_hp;
@@ -36,7 +36,7 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
         ("Weight", car.mass_kg, format!("{:.0} kg", car.mass_kg), false),
         ("Top speed", top, format!("{top:.0} mph"), true),
         ("0-60 mph", sprint, if sprint.is_finite() { format!("{sprint:.1} s") } else { "-".into() }, false),
-        ("60-0 braking", stop, format!("{stop:.0} m"), false),
+        ("60-0 braking", stop, if stop.is_finite() { format!("{stop:.0} m") } else { "-".into() }, false),
         g_at("Grip at 30 mph", 30.0),
         g_at("Grip at 90 mph", 90.0),
         if f.invulnerable { ("Health", f64::INFINITY, "Indestructible".into(), true) } else { ("Health", f.max_hp, format!("{:.0}", f.max_hp), true) },

@@ -85,7 +85,6 @@ pub fn footprint(kind: &str) -> Option<(f64, f64)> {
     })
 }
 
-#[cfg(test)]
 fn is_prop(kind: &str) -> bool {
     matches!(kind, "Haystack" | "Hay bales" | "Trough" | "Tractor" | "Trailer")
 }
@@ -223,12 +222,11 @@ pub fn build_farmstead(parts: &[Part]) -> (Mesh, Vec<f32>) {
     let mut m = Builder::default();
     let mut tops = vec![];
     for p in parts {
+        footprint(&p.kind).unwrap_or_else(|| panic!("unknown farm part type {}", p.kind));
         let mut b = Builder::default();
         building(&mut b, &p.kind, p.seed, 0);
-        let one = b.finish();
+        let one = b.clone().finish();
         tops.push(one.pos.chunks(3).map(|v| v[1]).fold(0.0f32, f32::max));
-        let mut b = Builder::default();
-        building(&mut b, &p.kind, p.seed, 0);
         m.append(b, p.x, p.dy, p.z, -p.rot);
     }
     (m.finish(), tops)
@@ -352,7 +350,7 @@ fn skirt(m: &mut Builder, kind: &str, l: f64, w: f64, segs: usize) {
     m.tint = Some([0.45; 3]);
     if kind == "Silo" {
         ring(m, w / 2.0 - 0.2, -SKIRT_M, 0.0, segs, "stone");
-    } else if !matches!(kind, "Haystack" | "Hay bales" | "Trough" | "Tractor" | "Trailer") {
+    } else if !is_prop(kind) {
         m.boxed(V3(0.0, -SKIRT_M, 0.0), l - 0.1, SKIRT_M, w - 0.1, "stone", "stone");
     }
     m.tint = None;
@@ -771,6 +769,13 @@ mod tests {
         let top = |lo: f32, hi: f32| m.pos.chunks(3).filter(|p| p[0] > lo && p[0] < hi).map(|p| p[1]).fold(f32::MIN, f32::max);
         assert!((top(0.0, 20.0) - top(-20.0, 0.0) - 2.5).abs() < 1e-3);
         assert!(m.pos.chunks(3).any(|p| p[1] < 0.0), "walls reach below the base");
+    }
+
+    #[test]
+    #[should_panic(expected = "unknown farm part type Castle")]
+    fn a_farmstead_part_of_unknown_type_panics_naming_it() {
+        let part = Part { kind: "Castle".into(), seed: 1, x: 0.0, z: 0.0, rot: 0.0, dy: 0.0 };
+        build_farmstead(&[part]);
     }
 
     #[test]

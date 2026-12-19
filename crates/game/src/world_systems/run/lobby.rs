@@ -252,6 +252,7 @@ impl Lobby {
     fn guest_receive(&mut self, msg: Msg, now: f64) -> Vec<Out> {
         let event = match msg {
             Msg::Members(members) => {
+                self.poses.retain(|id, _| members.contains(id));
                 self.members = members;
                 return vec![];
             }
@@ -274,25 +275,17 @@ impl Lobby {
                 Event::Go { stage }
             }
             Msg::Finished { id, stage, beat, time } => {
-                if self.driving && stage == self.stage {
-                    self.done.insert(id.clone(), beat);
-                    self.times.insert(id, Some(time));
-                    self.first_finish.get_or_insert(now);
-                }
+                self.mark_done(&id, stage, beat, Some(time), now);
                 return vec![];
             }
             Msg::GaveUp { id, stage } => {
-                if self.driving && stage == self.stage {
-                    self.done.insert(id.clone(), false);
-                    self.times.insert(id, None);
-                }
+                self.mark_done(&id, stage, false, None, now);
                 return vec![];
             }
             Msg::Wrecked { id, stage } => {
                 if id != self.me && self.driving && stage == self.stage {
                     self.notice = Some((id.clone(), now));
-                    self.done.insert(id.clone(), false);
-                    self.times.insert(id, None);
+                    self.mark_done(&id, stage, false, None, now);
                 }
                 return vec![];
             }
@@ -303,8 +296,11 @@ impl Lobby {
             }
             Msg::Draft { stage, cards } => {
                 self.draft = Some((stage, cards));
-                let ready = self.draft_wait.take() == Some(stage);
-                return if ready { vec![Out::Event(Event::Draft { stage })] } else { vec![] };
+                if self.draft_wait != Some(stage) {
+                    return vec![];
+                }
+                self.draft_wait = None;
+                return vec![Out::Event(Event::Draft { stage })];
             }
             Msg::Retry => {
                 self.driving = false;
@@ -379,11 +375,7 @@ impl Lobby {
         if self.is_host() {
             return self.record(&me, stage, beat, Some(time), now);
         }
-        if self.driving && stage == self.stage {
-            self.done.insert(me.clone(), beat);
-            self.times.insert(me, Some(time));
-            self.first_finish.get_or_insert(now);
-        }
+        self.mark_done(&me, stage, beat, Some(time), now);
         vec![send(Some(&self.host), Msg::Finished { id: self.me.clone(), stage, beat, time })]
     }
 
@@ -392,10 +384,7 @@ impl Lobby {
         if self.is_host() {
             return self.record(&me, stage, false, None, now);
         }
-        if self.driving && stage == self.stage {
-            self.done.insert(me.clone(), false);
-            self.times.insert(me, None);
-        }
+        self.mark_done(&me, stage, false, None, now);
         vec![send(Some(&self.host), Msg::GaveUp { id: self.me.clone(), stage })]
     }
 
@@ -409,10 +398,7 @@ impl Lobby {
             out.extend(self.record(&me, stage, false, None, now));
             return out;
         }
-        if self.driving && stage == self.stage {
-            self.done.insert(me.clone(), false);
-            self.times.insert(me.clone(), None);
-        }
+        self.mark_done(&me, stage, false, None, now);
         vec![send(Some(&self.host), Msg::Wrecked { id: me, stage })]
     }
 
@@ -569,6 +555,17 @@ impl Lobby {
         out.extend(self.check_go());
         out.extend(self.settle(now));
         out
+    }
+
+    fn mark_done(&mut self, id: &str, stage: usize, beat: bool, time: Option<f64>, now: f64) {
+        if !self.driving || stage != self.stage {
+            return;
+        }
+        self.done.insert(id.to_string(), beat);
+        self.times.insert(id.to_string(), time);
+        if time.is_some() {
+            self.first_finish.get_or_insert(now);
+        }
     }
 
     fn record(&mut self, id: &str, stage: usize, beat: bool, time: Option<f64>, now: f64) -> Vec<Out> {
@@ -814,6 +811,20 @@ mod tests {
     }
 
     #[test]
+    fn a_draft_for_another_stage_does_not_cancel_a_guest_wait() {
+        let mut room = Room::new(2);
+        room.race();
+        room.act("g1", |l| l.await_draft(0));
+        room.pump(0.0);
+        room.act("h", |l| l.send_draft(1, vec!["tyres".into()]));
+        room.pump(0.0);
+        assert!(!room.events("g1").iter().any(|e| matches!(e, Event::Draft { .. })));
+        room.act("h", |l| l.send_draft(0, vec!["engine".into(), "tyres".into()]));
+        room.pump(0.0);
+        assert!(room.events("g1").contains(&Event::Draft { stage: 0 }));
+    }
+
+    #[test]
     fn any_beat_clears_the_stage() {
         for (beats, cleared) in [([false, true, false], true), ([false, false, false], false)] {
             let mut room = Room::new(3);
@@ -904,6 +915,17 @@ mod tests {
             assert_eq!(room.lobby(w).poses(), vec![&pose("g1")]);
         }
         assert!(room.lobby("g1").poses().is_empty());
+    }
+
+    #[test]
+    fn a_guest_forgets_the_pose_of_a_player_who_left() {
+        let mut room = Room::new(3);
+        room.race();
+        room.act("g2", |_| vec![send(None, Msg::Pose(pose("g2")))]);
+        room.pump(1.0);
+        assert_eq!(room.lobby("g1").poses(), vec![&pose("g2")]);
+        room.drop_guest("g2", 2.0);
+        assert!(room.lobby("g1").poses().is_empty(), "the departed player's car is no longer shown");
     }
 
     #[test]

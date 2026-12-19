@@ -1,6 +1,6 @@
 //! Fire-and-poll HTTP: `request` returns at once and the reply is picked up with `try_take` each frame.
 
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 pub struct Reply {
     pub status: u16,
@@ -11,7 +11,11 @@ pub struct Pending(Receiver<Result<Reply, String>>);
 
 impl Pending {
     pub fn try_take(&self) -> Option<Result<Reply, String>> {
-        self.0.try_recv().ok()
+        match self.0.try_recv() {
+            Ok(reply) => Some(reply),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err("request ended without a reply".into())),
+        }
     }
 }
 
@@ -123,6 +127,13 @@ mod tests {
         assert!(echoed.starts_with("POST /"));
         assert!(echoed.to_lowercase().contains("x-test: 1"));
         assert!(echoed.ends_with("hello"));
+    }
+
+    #[test]
+    fn a_worker_that_dies_without_replying_is_an_error_not_pending_forever() {
+        let (tx, rx) = channel::<Result<Reply, String>>();
+        drop(tx);
+        assert!(Pending(rx).try_take().is_some_and(|r| r.is_err()));
     }
 
     #[test]

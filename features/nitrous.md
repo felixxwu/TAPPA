@@ -53,6 +53,8 @@ the tank as extra torque spread over `run_sim_nitrous_full_s` of a stage (`sim_f
 | `nitrous_emptied` | the tank ran dry on this substep (the cutoff cue) |
 | `nitrous_fraction()` | `charge / tank_seconds`, clamped; 0 when not fitted |
 
+The three event and delivery flags are cleared while the engine is `killed` (`Engine::step_killed`), so a dead engine reports no nitrous.
+
 `step_nitrous(h, combusting)` runs once per substep: it delivers only when the button is held **and**
 the engine is combusting (throttle open, not mid-shift, no fuel cut) **and** there is charge, so the
 tank can't be emptied off-throttle. A delivering substep drains `h` seconds and multiplies crank torque

@@ -79,14 +79,42 @@ impl LevelBake {
             let raw = sections.iter().find(|(s, _)| s == name).ok_or_else(|| format!("missing section {name}"))?;
             b._set(name, &raw.1)?;
         }
+        if b.n < 2 {
+            return Err(format!("grid is {} wide, need at least 2", b.n));
+        }
+        let want = (b.n * b.n * 2) as usize;
+        if b.heights.len() != want {
+            return Err(format!("heights hold {} bytes, a {n}x{n} grid needs {want}", b.heights.len(), n = b.n));
+        }
+        let frame_want = (b.frame_n * b.frame_n * 4) as usize;
+        if b.frame_n < 2 || b.frame.len() != frame_want {
+            return Err(format!("frame holds {} bytes, a {n}x{n} frame needs {frame_want}", b.frame.len(), n = b.frame_n));
+        }
+        if b.vis_add_start.len() != b.vis_rem_start.len()
+            || !offsets_fit(&b.vis_add_start, b.vis_add.len())
+            || !offsets_fit(&b.vis_rem_start, b.vis_rem.len())
+        {
+            return Err("visibility row offsets don't match their data".into());
+        }
         Ok(b)
     }
 
     fn _set(&mut self, property: &str, raw: &[u8]) -> Result<(), String> {
+        let width = match property {
+            "z_heights" => 2,
+            "z_tree_first" | "z_vis_add" | "z_vis_rem" | "z_vis_add_start" | "z_vis_rem_start" => 4,
+            _ => 1,
+        };
+        if raw.len() % width != 0 {
+            return Err(format!("section {property} holds {} bytes, not whole {width}-byte values", raw.len()));
+        }
         match property {
             "z_heights" => self.heights = _unzip_heights(raw),
             "z_frame" => self.frame = raw.to_vec(),
             "z_road" => {
+                if raw.len() % 28 != 0 {
+                    return Err(format!("road section holds {} bytes, not whole 28-byte samples", raw.len()));
+                }
                 let c = raw.len() / 28 * 4;
                 self.sx = f32s(&raw[0..c]);
                 self.sz = f32s(&raw[c..c * 2]);
@@ -153,6 +181,32 @@ impl LevelBake {
         out
     }
 
+    pub fn height(&self, x: f64, z: f64) -> f64 {
+        let cell = self.size / (self.n - 1) as f64;
+        let max = (self.n - 1) as f64;
+        let fc = ((x + self.size / 2.0) / cell).clamp(0.0, max);
+        let fr = ((z + self.size / 2.0) / cell).clamp(0.0, max);
+        let c = (fc as i64).min(self.n - 2);
+        let r = (fr as i64).min(self.n - 2);
+        let (u, v) = (fc - c as f64, fr - r as f64);
+        let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
+        lerp(
+            lerp(self.grid_height(c, r), self.grid_height(c + 1, r), u),
+            lerp(self.grid_height(c, r + 1), self.grid_height(c + 1, r + 1), u),
+            v,
+        )
+    }
+
+    fn grid_height(&self, ix: i64, iz: i64) -> f64 {
+        let o = ((iz * self.n + ix) * 2) as usize;
+        self.height_base + u16::from_le_bytes([self.heights[o], self.heights[o + 1]]) as f64 / 100.0
+    }
+}
+
+fn offsets_fit(starts: &[i32], data_len: usize) -> bool {
+    starts.iter().all(|&s| s >= 0)
+        && starts.windows(2).all(|w| w[0] <= w[1])
+        && starts.last().is_none_or(|&end| end as usize <= data_len)
 }
 
 pub fn _unzip_ints(raw: &[u8]) -> Vec<i32> {
@@ -206,6 +260,23 @@ mod tests {
         assert_eq!(_unzip_heights(&raw), [0, 0, 0xFF, 0xFF, 1, 0, 0x2C, 0x01]);
     }
 
+    #[test]
+    fn height_is_linear_between_grid_samples_and_clamps_outside_the_grid() {
+        let n = 3i64;
+        let mut heights = Vec::new();
+        for iz in 0..n {
+            for ix in 0..n {
+                heights.extend_from_slice(&((100 * ix + 1000 * iz) as u16).to_le_bytes());
+            }
+        }
+        let b = LevelBake { n, size: 2.0, height_base: 10.0, heights, ..Default::default() };
+        assert!((b.height(-1.0, -1.0) - 10.0).abs() < 1e-9);
+        assert!((b.height(-0.5, -1.0) - 10.5).abs() < 1e-9);
+        assert!((b.height(-0.5, 0.0) - 20.5).abs() < 1e-9);
+        assert!((b.height(-9.0, -9.0) - 10.0).abs() < 1e-9);
+        assert!((b.height(9.0, 9.0) - 32.0).abs() < 1e-9);
+    }
+
     fn with_rows(rows: &[Vec<i32>]) -> LevelBake {
         let mut b = LevelBake { vis_every: 1, vis_add_start: vec![0], vis_rem_start: vec![0], ..Default::default() };
         let mut prev: Vec<i32> = Vec::new();
@@ -228,5 +299,86 @@ mod tests {
             assert_eq!(b.decoded_row(r as i64), rows[r], "row {r}");
         }
         assert!(b.decoded_row(70).is_empty());
+    }
+
+    fn i32_planes(values: &[i32]) -> Vec<u8> {
+        let count = values.len();
+        let mut planes = vec![0u8; count * 4];
+        let mut prev = 0i32;
+        for (i, &v) in values.iter().enumerate() {
+            let d = v.wrapping_sub(prev) as u32;
+            prev = v;
+            for p in 0..4 {
+                planes[count * p + i] = (d >> (8 * p)) as u8;
+            }
+        }
+        planes
+    }
+
+    fn bake_file(n: i64, heights: Vec<u8>, vis: &[(&str, Vec<i32>)]) -> Vec<u8> {
+        bake_file_with_frame(n, heights, vis, vec![0; 16])
+    }
+
+    fn bake_file_with_frame(n: i64, heights: Vec<u8>, vis: &[(&str, Vec<i32>)], frame: Vec<u8>) -> Vec<u8> {
+        let header = serde_json::json!({
+            "kind": "level_bake", "VIS_KEY": VIS_KEY, "size": 2.0, "step": 1.0, "n": n,
+            "height_base": 10.0, "frame_n": 2, "tree_tile_n": 0, "vis_every": 1,
+            "tree_kinds": [], "spawn_nodes": [],
+        });
+        let sections: Vec<(&str, Vec<u8>, Value)> = BLOBS
+            .iter()
+            .map(|&name| {
+                let raw = if name == "z_heights" {
+                    heights.clone()
+                } else if name == "z_frame" {
+                    frame.clone()
+                } else if let Some((_, values)) = vis.iter().find(|(s, _)| *s == name) {
+                    i32_planes(values)
+                } else {
+                    Vec::new()
+                };
+                (name, container::zip(&raw), serde_json::json!({}))
+            })
+            .collect();
+        container::write(header.as_object().unwrap().clone(), &sections)
+    }
+
+    #[test]
+    fn load_needs_a_grid_of_at_least_two_by_two_with_every_height() {
+        assert!(LevelBake::load(&bake_file(3, vec![0; 18], &[])).is_ok());
+        assert!(LevelBake::load(&bake_file(3, vec![0; 17], &[])).is_err());
+        assert!(LevelBake::load(&bake_file(1, vec![0; 2], &[])).is_err());
+    }
+
+    #[test]
+    fn load_needs_a_road_frame_of_frame_n_squared_texels() {
+        assert!(LevelBake::load(&bake_file_with_frame(3, vec![0; 18], &[], vec![0; 16])).is_ok());
+        assert!(LevelBake::load(&bake_file_with_frame(3, vec![0; 18], &[], vec![0; 15])).is_err());
+        assert!(LevelBake::load(&bake_file_with_frame(3, vec![0; 18], &[], Vec::new())).is_err());
+    }
+
+    #[test]
+    fn load_rejects_visibility_offsets_that_do_not_fit_their_data() {
+        let ok = [("z_vis_add_start", vec![0, 0]), ("z_vis_rem_start", vec![0, 0])];
+        assert!(LevelBake::load(&bake_file(3, vec![0; 18], &ok)).is_ok());
+        let uneven = [("z_vis_add_start", vec![0, 0]), ("z_vis_rem_start", vec![0])];
+        assert!(LevelBake::load(&bake_file(3, vec![0; 18], &uneven)).is_err());
+        let past_end = [("z_vis_add_start", vec![0, 2]), ("z_vis_rem_start", vec![0, 0])];
+        assert!(LevelBake::load(&bake_file(3, vec![0; 18], &past_end)).is_err());
+    }
+
+    #[test]
+    fn road_section_holds_whole_28_byte_samples() {
+        assert!(LevelBake::default()._set("z_road", &[0u8; 56]).is_ok());
+        assert!(LevelBake::default()._set("z_road", &[0u8; 27]).is_err());
+        assert!(LevelBake::default()._set("z_road", &[0u8; 29]).is_err());
+    }
+
+    #[test]
+    fn plane_sections_hold_whole_values() {
+        assert!(LevelBake::default()._set("z_heights", &[0u8; 4]).is_ok());
+        assert!(LevelBake::default()._set("z_heights", &[0u8; 3]).is_err());
+        assert!(LevelBake::default()._set("z_vis_add", &[0u8; 8]).is_ok());
+        assert!(LevelBake::default()._set("z_vis_add", &[0u8; 6]).is_err());
     }
 }
