@@ -178,10 +178,11 @@ impl Terrain {
     }
 
     pub fn build(&self, job: &Job, mask: i64) -> Chunk {
-        self.cache().get_or_build(job, mask, self.snow(), || self.build_fresh(job, mask))
+        let snowy = self.snow();
+        self.cache().get_or_build(job, mask, snowy, || self.build_fresh(job, mask, snowy))
     }
 
-    fn build_fresh(&self, job: &Job, mask: i64) -> Chunk {
+    fn build_fresh(&self, job: &Job, mask: i64, snowy: bool) -> Chunk {
         let heights = self.heights(job);
         let n = job.n;
         let count = n * n + 4 * (n - 1);
@@ -192,7 +193,7 @@ impl Terrain {
             uv2s: vec![[0.0; 2]; count],
         };
         for i in 0..n * n {
-            self.pack_at(job, &heights, &mut a, i);
+            self.pack_at(job, &heights, &mut a, i, snowy);
         }
         let stitch = if job.tile { mask } else { 0 };
         if stitch != 0 {
@@ -210,7 +211,7 @@ impl Terrain {
         Chunk { job: job.clone(), heights, arrays: a, stitch }
     }
 
-    fn pack_at(&self, job: &Job, heights: &[f32], a: &mut Arrays, i: usize) {
+    fn pack_at(&self, job: &Job, heights: &[f32], a: &mut Arrays, i: usize, snowy: bool) {
         let (n, hl) = (job.n as i64, job.halo as i64);
         let m = n + 2 * hl;
         let s = job.stride;
@@ -226,14 +227,14 @@ impl Terrain {
         let dhz = (at((zu + hl) * m + gx + hl) - at((zd + hl) * m + gx + hl)) / ((zu - zd) as f64 * s);
         let normal = Vec3::new((-dhx) as f32, 1.0, (-dhz) as f32).normalized();
         a.verts[i] = [(gx as f64 * s) as f32, h, (gz as f64 * s) as f32];
-        self.pack_vertex(a, i, job.origin[0] as f64 + gx as f64 * s, job.origin[1] as f64 + gz as f64 * s, normal);
+        self.pack_vertex(a, i, job.origin[0] as f64 + gx as f64 * s, job.origin[1] as f64 + gz as f64 * s, normal, snowy);
     }
 
-    fn pack_vertex(&self, a: &mut Arrays, i: usize, px: f64, pz: f64, normal: Vec3) {
+    fn pack_vertex(&self, a: &mut Arrays, i: usize, px: f64, pz: f64, normal: Vec3, snowy: bool) {
         let grid = self.bake.raw.size as i64;
         let mut light = 0.55 + 0.45 * (normal.dot(self.sun) as f64).max(0.0);
         let mut tint = cover::ground_multiplier(&self.cover, grid, &self.tints, px, pz);
-        let snow = self.snow_at(px, pz);
+        let snow = f64::from(snowy);
         light *= lerpf(cover::bush_shade(&self.cover, grid, &self.bush_ids, px, pz, self.tuning.ao_bush_ground), 1.0, snow);
         let mut lift = 0.0;
         if snow > 0.0 {

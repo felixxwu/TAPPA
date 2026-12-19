@@ -1084,8 +1084,7 @@ impl Game {
             } else {
                 format!("{} for the {}, {}. {blurb} Drawback: {}.", label, self.car_name(car), money(self.part_price(car, p)), drawback.to_lowercase())
             };
-            let level = if fitting::is_system(&self.catalogue, p) { 2 } else { 1 };
-            let stats = super::compare::sheet(self, &self.run_record(car), &fitting::with_part(&self.run_record(car), p, level));
+            let stats = super::compare::sheet(self, &self.run_record(car), &fitting::with_part(&self.run_record(car), p, self.part_level(p)));
             page.confirm = Some(ConfirmSpec { title: format!("Buy {}?", label.to_lowercase()), body, stats, actions: vec![Action::new("Back", "run:cancel"), Action::new("Buy", "run:buy")], default_index: 1, back_index: 0 });
         }
     }

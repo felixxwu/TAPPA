@@ -74,6 +74,20 @@ fn neutral_while_paused(paused: bool, input: TickInput) -> TickInput {
     if paused { TickInput::default() } else { input }
 }
 
+fn load_replay(path: &str) -> Result<Vec<TickInput>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    Ok(text
+        .lines()
+        .map(|l| {
+            let mut t = TickInput::default();
+            for (slot, v) in t.0.iter_mut().zip(l.split_whitespace()) {
+                *slot = v.parse().unwrap_or(0.0);
+            }
+            t
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod settle_tests {
     use super::*;
@@ -97,6 +111,30 @@ mod settle_tests {
     #[test]
     fn the_loading_page_still_lifts_when_the_game_resumes_without_opening_a_menu() {
         assert_eq!(frames_until_lifted(false), SETTLE_GIVE_UP_FRAMES);
+    }
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_inputs_file_is_reported_by_its_path() {
+        let err = load_replay("no-such-inputs-file.txt").unwrap_err();
+        assert!(err.starts_with("no-such-inputs-file.txt:"), "{err}");
+    }
+
+    #[test]
+    fn each_line_fills_the_input_slots_in_order() {
+        let path = std::env::temp_dir().join(format!("replay-inputs-{}.txt", std::process::id()));
+        std::fs::write(&path, "1 0.5\n0 0.25\n").unwrap();
+        let frames = load_replay(path.to_str().unwrap());
+        std::fs::remove_file(&path).ok();
+        let frames = frames.unwrap();
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].0[0], 1.0);
+        assert_eq!(frames[0].0[1], 0.5);
+        assert_eq!(frames[1].0[1], 0.25);
     }
 }
 
@@ -486,17 +524,14 @@ impl Player {
         if let Some(s) = &mut self.sound {
             s.attach(&mut game, 1);
         }
-        let replay = self.opts.inputs.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(Vec::new, |text| {
-            text.lines()
-                .map(|l| {
-                    let mut t = TickInput::default();
-                    for (slot, v) in t.0.iter_mut().zip(l.split_whitespace()) {
-                        *slot = v.parse().unwrap_or(0.0);
-                    }
-                    t
-                })
-                .collect()
-        });
+        let replay = match self.opts.inputs.as_deref().map(load_replay) {
+            Some(Ok(frames)) => frames,
+            Some(Err(e)) => {
+                eprintln!("inputs: {e}");
+                Vec::new()
+            }
+            None => Vec::new(),
+        };
         let gfx = self.gfx.as_mut().unwrap();
         game.set_yard(gfx.world.yard().to_vec());
         gfx.world.settle_game(&gfx.gpu, &game);

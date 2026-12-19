@@ -283,7 +283,8 @@ through `ui::DrawList`. The whole map shows from the start.
   pinches (`MapPage::pinch_by`), a drag and held WASD / arrows / D-pad / left stick pan at
   600 px/s (`MapTouch::pan_dir` -> `MapPage::pan_held`); the
   bottom-left `< Back` button (`chrome::map_close`) and Esc / East / M / Select close it.
-  The pointer (mouse or tap) is the cursor; the aimed world spot snaps to `MapData::snap_road`
+  The pointer (mouse or tap) is the cursor, dropped back to the screen centre on reopening or
+  on stick or held-key pan and stick zoom; the aimed world spot snaps to `MapData::snap_road`
   and the map draws a ring there, while the Settings → Dev "Teleport anywhere" toggle
   (`dev_teleport_anywhere`, `LiveHud::teleport_anywhere`) makes it land exactly under the
   pointer. A click, tap or Enter / A sends `MapOut::Teleport` and `Game::teleport_to` places

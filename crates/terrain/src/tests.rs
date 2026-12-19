@@ -205,6 +205,16 @@ fn the_cache_tells_snowy_and_bare_chunks_apart() {
 }
 
 #[test]
+fn a_chunk_is_built_in_the_snow_state_it_is_cached_under() {
+    let t = terrain();
+    let job = t.job(Level::Far, [0, 0]);
+    let all = |c: Chunk, snow: f32| c.arrays.uvs.iter().all(|uv| uv[0] == snow);
+    assert!(all(t.build_fresh(&job, 0, true), 1.0));
+    t.set_snow(true);
+    assert!(all(t.build_fresh(&job, 0, false), 0.0));
+}
+
+#[test]
 fn the_cache_stays_within_its_capacity() {
     let a = terrain();
     for i in 0..(cache::CAPACITY as i64 + 20) {
@@ -229,11 +239,11 @@ fn asking_for_a_chunk_another_thread_is_building_never_waits_for_it() {
                 started.send(()).unwrap();
                 let waited = held.recv_timeout(std::time::Duration::from_secs(5));
                 assert!(waited.is_ok(), "the second caller blocked until this build ended");
-                t.build_fresh(job, 0)
+                t.build_fresh(job, 0, false)
             });
         });
         building.recv().unwrap();
-        t.cache().get_or_build(job, 0, false, || t.build_fresh(job, 0));
+        t.cache().get_or_build(job, 0, false, || t.build_fresh(job, 0, false));
         release.send(()).unwrap();
     });
 }

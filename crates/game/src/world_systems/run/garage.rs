@@ -79,9 +79,13 @@ impl Game {
         true
     }
 
+    pub fn part_level(&self, part: &str) -> i64 {
+        if fitting::is_system(&self.catalogue, part) { 2 } else { 1 }
+    }
+
     pub fn run_record(&self, car: &str) -> Value {
         let parts: Vec<(String, i64)> = self.fitted_parts(car).into_iter().map(|p| {
-            let level = if fitting::is_system(&self.catalogue, &p) { 2 } else { 1 };
+            let level = self.part_level(&p);
             (p, level)
         }).collect();
         fitting::record(car, &parts)

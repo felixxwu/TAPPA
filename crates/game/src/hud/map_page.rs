@@ -50,6 +50,7 @@ impl MapPage {
     pub fn open_at(&mut self, car: V, size: V, size_m: f32) {
         self.open = true;
         self.down = None;
+        self.cursor = None;
         self.center = car;
         self.zoom = self.zoom.max(self.view(size, size_m).fit_zoom());
     }
@@ -63,6 +64,7 @@ impl MapPage {
 
     pub fn pan_held(&mut self, dir: V, dt: f32) {
         if self.open && dir != [0.0; 2] {
+            self.cursor = None;
             self.center = [self.center[0] + dir[0] * PAN_SPEED_PX * dt / self.zoom, self.center[1] + dir[1] * PAN_SPEED_PX * dt / self.zoom];
         }
     }
@@ -71,6 +73,7 @@ impl MapPage {
         if !self.open || dir.abs() < STICK_DEAD {
             return;
         }
+        self.cursor = None;
         self.zoom_by((dir * ZOOM_RATE_S * dt).exp(), [size[0] / 2.0, size[1] / 2.0], size, size_m);
     }
 
@@ -151,6 +154,22 @@ mod tests {
         p.open_at([100.0, 200.0], SIZE, SIZE_M);
         p.input(MapInput::Move([300.0, 300.0]), SIZE, SIZE_M);
         assert_eq!(p.center, [100.0, 200.0]);
+    }
+
+    #[test]
+    fn reopening_or_steering_with_stick_or_keys_aims_at_the_centre_again() {
+        let aim_after = |act: fn(&mut MapPage)| {
+            let mut p = open();
+            p.input(MapInput::Move([100.0, 100.0]), SIZE, SIZE_M);
+            act(&mut p);
+            p.aim(SIZE)
+        };
+        let mid = [SIZE[0] / 2.0, SIZE[1] / 2.0];
+        assert_eq!(aim_after(|p| p.open_at([0.0, 0.0], SIZE, SIZE_M)), mid);
+        assert_eq!(aim_after(|p| p.pan_held([1.0, 0.0], 0.1)), mid);
+        assert_eq!(aim_after(|p| p.zoom_held(1.0, 0.1, SIZE, SIZE_M)), mid);
+        assert_eq!(aim_after(|p| p.pan_held([0.0, 0.0], 0.1)), [100.0, 100.0]);
+        assert_eq!(aim_after(|p| p.zoom_held(0.05, 0.1, SIZE, SIZE_M)), [100.0, 100.0]);
     }
 
     #[test]

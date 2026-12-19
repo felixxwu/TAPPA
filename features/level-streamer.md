@@ -92,6 +92,8 @@ each `Work` runs on a worker thread (`Player::pump_streaming`, `platform::Worker
 rayon on web) and comes back through `Game::stream_done` into `Streamer::finish`. With no
 `stream_out` (tests, the viewer) jobs build inline on the spot. A job whose inputs changed while it was in
 flight (snow arriving, `Streamer::rebuild_meshes`) is marked stale and rebuilt on finish.
+`Terrain::build` reads the snow switch once, so what that in-flight job leaves in the chunk
+cache still matches its key.
 
 The planner's clock is `tick_no × TICK_US`, not the wall clock, so what is built when
 depends only on the ticks.

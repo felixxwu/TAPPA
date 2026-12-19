@@ -339,11 +339,9 @@ impl Drivetrain {
             self.contacts[i].live = false;
             self.contacts[i].force_n = 0.0;
             let w = &wheels[i];
-            if !w.in_contact {
-                continue;
-            }
             let n_force = self.wheel_normal_force(ch, i, w);
             if n_force <= 0.0 {
+                self.contacts[i].abs_active = false;
                 continue;
             }
             let cp = w.contact_point;
@@ -848,5 +846,32 @@ mod diff_tests {
         assert!(slip[0] < 30.0 && slip[2] > 10.0 && slip[0] > slip[2]);
         assert_eq!(slip[0], slip[1]);
         assert_eq!(slip[2], slip[3]);
+    }
+}
+
+#[cfg(test)]
+mod abs_tests {
+    use super::*;
+
+    #[test]
+    fn a_wheel_off_the_ground_drops_its_abs_latch() {
+        let cfg = DrivetrainConfig { abs_enabled: true, wheel_radius: 0.3, axle_inertia: 1.3, ..Default::default() };
+        let spec = WheelSpec {
+            name: "wheel".into(),
+            use_as_traction: true,
+            use_as_steering: false,
+            hardpoint: Vec3::ZERO,
+            wheel_radius: 0.3,
+            rest_length: 0.2,
+            suspension_stiffness: 30.0,
+            damping_compression: 2.0,
+            damping_relaxation: 2.0,
+        };
+        let mut d = Drivetrain::new(cfg, EngineConfig::default(), DriveMode::Rwd, vec![spec]);
+        d.contacts[0].abs_active = true;
+        let chassis = Chassis { transform: Transform3D::IDENTITY, linear_velocity: Vec3::ZERO, angular_velocity: Vec3::ZERO, mass: 1000.0, sprung_mass: 1000.0 };
+        let controls = Controls { throttle: 0.0, brake: 1.0, handbrake: false, declutch: false };
+        d.step(&chassis, &[WheelIn::default()], None, 1.0 / 60.0, &controls);
+        assert_eq!(d.abs_light(), Some(false));
     }
 }

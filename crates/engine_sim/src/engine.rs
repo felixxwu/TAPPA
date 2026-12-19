@@ -427,7 +427,7 @@ impl Engine {
         let b = |k: &str| s[k].as_bool().unwrap_or(false);
         let i = |k: &str| s[k].as_i64().unwrap_or(0);
         self.omega = f("omega");
-        self.gear = i("gear") as i32;
+        self.gear = (i("gear") as i32).clamp(-1, self.config.gear_ratios.len() as i32);
         self.auto = b("auto");
         self.shift_timer = f("shift_timer");
         self.throttle = f("throttle");
@@ -927,6 +927,17 @@ mod tests {
         for _ in 0..100 {
             assert_eq!(e.step(0.001, 1.0, 5.0, false), f.step(0.001, 1.0, 5.0, false));
         }
+    }
+
+    #[test]
+    fn restore_clamps_a_gear_the_current_gearbox_does_not_have() {
+        let e = engine();
+        let mut snap = e.snapshot();
+        snap["gear"] = json!(e.config.gear_ratios.len() as i64 + 3);
+        let mut f = Engine::new(cfg());
+        f.restore(&snap);
+        assert_eq!(f.gear, e.config.gear_ratios.len() as i32);
+        assert!(f.ratio().is_finite());
     }
 
     #[test]

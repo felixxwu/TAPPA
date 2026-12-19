@@ -155,4 +155,6 @@ turbo / supercharger fields. So **the gearbox and flywheel live on the engine**,
 baseline before a car is applied.
 
 **Snapshot:** `Engine::snapshot` / `restore` carry every per-tick engine variable plus the misfire
-`rng` state (`snapshot_restore_round_trips_including_rng_state`).
+`rng` state (`snapshot_restore_round_trips_including_rng_state`). A restored gear is clamped to the
+current box's gears (`restore_clamps_a_gear_the_current_gearbox_does_not_have`), since a save can name
+a gear the car's gearbox no longer has and `ratio()` indexes `gear_ratios` with it.

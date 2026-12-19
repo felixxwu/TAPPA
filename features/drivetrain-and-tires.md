@@ -171,7 +171,8 @@ wheels.
 slip, `update_abs_active` runs a hysteresis latch per wheel (`WheelContact::abs_active`): it engages
 when the braking-side slip passes `1 + abs_slip_margin` of the peak and releases below
 `1 - abs_slip_margin`. Without the gap the latch would flip every substep and feel like mush rather
-than a pulse. Below `abs_min_speed` (so ABS doesn't fight the parking hold at a standstill,
+than a pulse. A wheel off the ground drops its latch in `Drivetrain::step`, so the ABS light does
+not stay on through a jump. Below `abs_min_speed` (so ABS doesn't fight the parking hold at a standstill,
 [car-physics.md](car-physics.md)) the latch is off.
 
 `abs_release_scale(group)` turns a latched wheel into a brake torque multiplier of

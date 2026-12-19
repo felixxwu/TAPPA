@@ -1219,6 +1219,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `can_fit`: Whether bought part `part` can go on `car`: a slot is free and no part of its type is on (a conversion swaps for another).
 - `toggle_part`: Fits a bought part, or takes a fitted one off; both are free.
 - `buy_part`: Buys `part` for owned car `car`, fitting it if there is room.
+- `part_level`: The level a fitted part is worth on a run: 2 for a stock system (its first upgrade step), 1 for any other part.
 - `run_record`: `car` as a run starts it: its fitted parts at level 1, and its fitted stock systems at level 2 (their first upgrade step).
 
 ## `crates/game/src/world_systems/run/ghost.rs`
