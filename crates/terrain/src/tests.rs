@@ -216,21 +216,24 @@ fn the_cache_stays_within_its_capacity() {
 }
 
 #[test]
-fn two_threads_asking_for_one_chunk_build_it_once() {
+fn asking_for_a_chunk_another_thread_is_building_never_waits_for_it() {
     let t = terrain();
     let job = t.job(Level::Far, [3, 3]);
-    let built = std::sync::atomic::AtomicUsize::new(0);
+    let (started, building) = std::sync::mpsc::channel();
+    let (release, held) = std::sync::mpsc::channel::<()>();
     std::thread::scope(|sc| {
-        for _ in 0..4 {
-            sc.spawn(|| {
-                t.cache().get_or_build(&job, 0, false, || {
-                    built.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                    t.build_fresh(&job, 0)
-                });
+        let t = &t;
+        let job = &job;
+        sc.spawn(move || {
+            t.cache().get_or_build(job, 0, false, || {
+                started.send(()).unwrap();
+                let waited = held.recv_timeout(std::time::Duration::from_secs(5));
+                assert!(waited.is_ok(), "the second caller blocked until this build ended");
+                t.build_fresh(job, 0)
             });
-        }
+        });
+        building.recv().unwrap();
+        t.cache().get_or_build(job, 0, false, || t.build_fresh(job, 0));
+        release.send(()).unwrap();
     });
-    assert_eq!(built.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert_eq!(t.cache().hits(), 3);
 }

@@ -116,7 +116,7 @@ pub struct Terrain {
     bush_ids: HashSet<i64>,
     snow: std::sync::atomic::AtomicBool,
     sun: Vec3,
-    cache: std::sync::Mutex<std::sync::Arc<cache::ChunkCache>>,
+    cache: std::sync::RwLock<std::sync::Arc<cache::ChunkCache>>,
 }
 
 impl Terrain {
@@ -170,11 +170,11 @@ impl Terrain {
     }
 
     pub fn cache(&self) -> std::sync::Arc<cache::ChunkCache> {
-        self.cache.lock().unwrap().clone()
+        self.cache.read().unwrap().clone()
     }
 
     pub fn use_cache(&self, shared: std::sync::Arc<cache::ChunkCache>) {
-        *self.cache.lock().unwrap() = shared;
+        *self.cache.write().unwrap() = shared;
     }
 
     pub fn build(&self, job: &Job, mask: i64) -> Chunk {
