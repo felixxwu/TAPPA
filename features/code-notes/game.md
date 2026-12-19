@@ -374,6 +374,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `rim_arrow`: An arrow off the map waits on its rim, on the side it is.
 - `map_uv`: Where a ground spot `offset` metres from the car lands on the round image, in 0..1 across it: `warp`'s mapping run backwards.
 - `car_arrow`: The car's arrow on both maps: its tip and two tail corners, at `c` and pointing along `fwd` (a unit vector); `d` is the minimap's side.
+- `fill_triangle`: Sets the pixels of a `d` x `d` RGBA buffer whose centres lie inside a triangle, visiting only the triangle's bounding box.
 
 ## `crates/game/src/hud/nav.rs`
 
@@ -752,7 +753,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `migrate`: Refuses any schema but the current one (`None`) and backfills keys a correctly versioned file lacks; unknown keys stay.
 - `sanitise`: Drops owned cars whose model is gone; `None` keeps them all. Repoints (or drops) a world whose active car was dropped.
 - `load_or_new`: Primary file, then the `.tmp` of a write whose rename failed, then `.bak`, then a fresh default. An unreadable primary is copied to `.corrupt.bak`, and a newer build's profile to `.newer.bak`, since saving replaces them.
-- `write_profile`: Keeps the previous file as `.bak` for one generation; `Store::set` is itself atomic.
+- `write_profile`: Keeps the previous file as `.bak` for one generation, unless that file is unreadable, so `.bak` stays the last good copy; `Store::set` is itself atomic.
 - `iso_utc`: `YYYY-MM-DDTHH:MM:SS` in UTC for a Unix time in seconds.
 
 ## `crates/game/src/shell/fps.rs`
@@ -1345,6 +1346,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/world_systems/run/rng.rs`
 
 - `next_u64`: xorshift64*
+- `from_state`: Resumes from a `state()` value exactly, so a saved run draws the same numbers it would have (a state can be even).
 - `below`: A whole number in `0..n` (0 when `n` is 0).
 
 ## `crates/game/src/world_systems/run/stage.rs`

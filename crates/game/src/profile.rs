@@ -133,7 +133,8 @@ impl Profile {
     }
 
     pub fn grant_car(&mut self, model_id: &str, now: f64) -> Value {
-        let id = self.doc.get("next_instance_id").and_then(int_of).unwrap_or(1);
+        let highest_owned = self.doc.get(KEY_CARS).and_then(Value::as_array).into_iter().flatten().filter_map(|c| c.get("instance_id").and_then(int_of)).max();
+        let id = self.doc.get("next_instance_id").and_then(int_of).unwrap_or(1).max(highest_owned.map_or(1, |h| h + 1));
         let car = json!({"instance_id": id, "model_id": model_id, "tuning": {}});
         self.doc.insert("next_instance_id".into(), json!(id + 1));
         self.cars_mut().push(car.clone());

@@ -1,5 +1,6 @@
 //! Procedural Welsh-valley buildings as single low-poly meshes, plus the one painted atlas every building, shop and start line samples.
 
+use crate::prims::js_round;
 use crate::{Mesh, Rng};
 
 pub const PPM: f64 = 32.0;
@@ -74,10 +75,6 @@ enum Paint {
 fn parse_hex(s: &str) -> [f64; 3] {
     let n = u32::from_str_radix(&s[1..], 16).unwrap();
     [(n >> 16) as f64, (n >> 8 & 255) as f64, (n & 255) as f64]
-}
-
-fn js_round(v: f64) -> f64 {
-    (v + 0.5).floor()
 }
 
 fn clamp8(v: f64) -> u8 {
@@ -345,6 +342,7 @@ pub fn paint_atlas() -> Atlas {
     for (name, base) in [("soil", "#d9d0c6"), ("wheat", "#ece3c4"), ("maize", "#e4ecd6"), ("potatoes", "#e2e8d4"), ("cabbages", "#e8efe0"), ("sunflowers", "#eaecd2"), ("rape", "#f4efc8")] {
         let y0 = top(name);
         g.rect(0.0, y0, aw, sp, base);
+        g.clip = Some(vec![(0.0, y0), (aw, y0), (aw, y0 + sp), (0.0, y0 + sp)]);
         let marks = match name {
             "soil" => 700,
             "wheat" => 900,
@@ -380,6 +378,7 @@ pub fn paint_atlas() -> Atlas {
             }
         }
         g.alpha = 1.0;
+        g.clip = None;
     }
 
     let (y0, free) = (top("detail") + 80.0, sp - 80.0);
@@ -618,13 +617,13 @@ pub fn build(kind: &str, seed: u32, size: Size) -> Option<Mesh> {
     if crate::farms::footprint(kind).is_some() {
         return crate::farms::build_building(kind, seed, 0);
     }
+    let size = Size { l: size.l.filter(|v| *v != 0.0), w: size.w.filter(|v| *v != 0.0), h: size.h.filter(|v| *v != 0.0) };
     let mut r = Rng::new(seed);
     let mut m = Builder::default();
     let rv = |r: &mut Rng, v: Option<f64>, a: f64, b: f64| v.unwrap_or_else(|| a + r.next() * b);
-    let truthy_h = size.h.filter(|h| *h != 0.0);
     match kind {
         "Stone cottage" => {
-            let two = match truthy_h {
+            let two = match size.h {
                 Some(h) => h > 6.0,
                 None => r.next() < 0.4,
             };
@@ -658,11 +657,12 @@ pub fn build(kind: &str, seed: u32, size: Size) -> Option<Mesh> {
             m.decal(V3(-w / 2.0, 0.0, 1.6), Z, Y, "door", None, None);
         }
         "Stone terrace" => {
-            let n = match size.l.filter(|l| *l != 0.0) {
+            let len = size.l;
+            let n = match len {
                 Some(l) => js_round(l / 5.2).max(1.0),
                 None => 2.0 + (r.next() * 3.0).floor(),
             };
-            let w = size.l.unwrap_or(n * 5.2);
+            let w = len.unwrap_or(n * 5.2);
             let unit = w / n;
             let d = size.w.unwrap_or(5.5);
             let (h, rise) = (4.6, 2.0);
@@ -762,6 +762,13 @@ mod tests {
         let m = build("Stone garage", 3, Size { l: Some(10.0), w: Some(6.0), h: None }).unwrap();
         let max_x = m.pos.chunks(3).map(|p| p[0]).fold(f32::MIN, f32::max);
         assert!(max_x >= 5.0);
+    }
+
+    #[test]
+    fn a_zero_length_terrace_is_built_as_if_its_length_were_unset() {
+        let unset = build("Stone terrace", 5, Size { l: None, w: None, h: None }).unwrap();
+        let zero = build("Stone terrace", 5, Size { l: Some(0.0), w: None, h: None }).unwrap();
+        assert_eq!(unset.pos, zero.pos);
     }
 
     #[test]

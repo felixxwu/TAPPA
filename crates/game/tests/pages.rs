@@ -1035,6 +1035,8 @@ mod menus {
         m.backspace();
         m.type_text("c");
         assert_eq!(m.model.account.email, "a@c");
+        m.type_text("\r\nx\ty");
+        assert_eq!(m.model.account.email, "a@c xy");
         m.press(Nav::Accept);
         assert!(!m.is_typing());
     }
@@ -1239,6 +1241,23 @@ mod menus {
         m.tick_busy(1.1);
         assert!(m.busy_visible(), "a fast reply doesn't flash the cover away");
         m.tick_busy(1.0 + game::cloud::busy::MIN_COVER_VISIBLE_SEC + 0.01);
+        assert!(!m.busy_visible());
+    }
+
+    #[test]
+    fn a_request_that_starts_while_the_cover_is_fading_gets_its_own_minimum_time() {
+        let mut m = Menus::default();
+        m.model.account.busy = true;
+        m.tick_busy(1.0);
+        m.model.account.busy = false;
+        m.tick_busy(1.1);
+        m.model.account.busy = true;
+        m.tick_busy(1.2);
+        m.model.account.busy = false;
+        m.tick_busy(1.3);
+        m.tick_busy(1.5);
+        assert!(m.busy_visible(), "the new request's cover stays for its own minimum");
+        m.tick_busy(1.2 + game::cloud::busy::MIN_COVER_VISIBLE_SEC + 0.01);
         assert!(!m.busy_visible());
     }
 
@@ -1868,4 +1887,26 @@ fn the_parts_grid_slot_tile_contents_are_centred_in_the_tile() {
     assert!((left - right).abs() <= 2.0, "label offset left {left}, right {right}");
     let (il, ir) = (i.x - t.x, t.x + t.w - (i.x + i.w));
     assert!((il - ir).abs() <= 2.0, "icon offset left {il}, right {ir}");
+}
+
+#[test]
+fn the_victory_gift_text_stays_above_its_buttons() {
+    let Some(font) = font() else { return };
+    let lines = ["Stages cleared 6 of 6", "Earned £149,350", "Money £201,435"].map(|l| (l.to_string(), ui::theme::INK)).to_vec();
+    let gift = game::pages::gift::Gift { car: "mx5".into(), name: "Miot Roadster".into(), beat: "You beat the Miot Roadster".into(), lines };
+    let entries = vec![game::pages::common::Entry::new("garage", "Garage"), game::pages::common::Entry::new("menu", "Main menu")];
+    let page = game::pages::run::RunPage { gift: Some(gift.clone()), entries, ..Default::default() };
+    for (w, h) in [(1280.0, 720.0), (1204.0, 540.0), (960.0, 480.0)] {
+        let mut tree = Tree::new();
+        let built = game::pages::run::build(&mut tree, &page);
+        let area = Rect::new(0.0, 0.0, w, h);
+        for _ in 0..4 {
+            tree.layout(built.root, area, &font);
+        }
+        let buttons = tree.descendants(built.root).into_iter().filter(|&i| matches!(tree.n(i).kind, ui::layout::Kind::Button { .. })).map(|i| tree.n(i).rect.y).fold(h, f32::min);
+        let mut out = ui::DrawList::default();
+        game::pages::gift::paint(&gift, 10.0, area, &font, &mut out);
+        let text = out.quads.iter().filter(|q| q.uv[0] >= 0.0).map(|q| q.rect[1] + q.rect[3]).fold(0.0, f32::max);
+        assert!(text > 0.0 && text <= buttons, "{w}x{h}: text reaches {text}, buttons start at {buttons}");
+    }
 }

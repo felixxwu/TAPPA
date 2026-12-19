@@ -209,8 +209,8 @@ pub fn paint_tyre_curves(at: [f32; 2], full_scale_n: f64, tyres: &[Option<TyreCu
     let line = font.height(theme::BODY) + theme::LINE_SPACING;
     let [w, h] = TYRE_PLOT;
     for (i, tyre) in tyres.iter().enumerate() {
-        let x = at[0] + (i % 2) as f32 * (w + TYRE_GAP);
-        let y = at[1] + (i / 2) as f32 * (line + h + TYRE_GAP);
+        let x = (at[0] + (i % 2) as f32 * (w + TYRE_GAP)).round();
+        let y = (at[1] + (i / 2) as f32 * (line + h + TYRE_GAP)).round();
         let used = tyre.map_or(-1.0, |t| engine_sim::tire::grip_fraction(t.slip, t.slip_peak) as f32);
         let mut label = crate::hud::hud::grip_text(crate::hud::hud::GRIP_CORNERS[i], used);
         if let Some(t) = tyre {

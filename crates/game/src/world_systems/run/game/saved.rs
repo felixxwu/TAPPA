@@ -110,10 +110,12 @@ impl Game {
     pub(super) fn resume_page(&self, page: &mut RunPage) {
         let Some(saved) = self.saved_run() else { return };
         let stages = Params::from_config(&self.config).stages;
+        let cleared = saved.k + 1;
+        let unit = if cleared == 1 { "stage" } else { "stages" };
         page.title = "Race".into();
         page.header = vec![format!("A run is in progress: Rally {} vs {}", saved.rally + 1, self.car_name(&saved.opponent))];
         page.entries = vec![
-            Entry::new("continue", "Continue run").icon("resume_run").desc(&format!("{} stages cleared of {stages}, in the {}", saved.k + 1, self.car_name(&saved.car))),
+            Entry::new("continue", "Continue run").icon("resume_run").desc(&format!("{cleared} {unit} cleared of {stages}, in the {}", self.car_name(&saved.car))),
             Entry::new("new", "New run").icon("race").desc("Pick an opponent. The saved run is discarded"),
         ];
         page.back_key = Some("back".into());

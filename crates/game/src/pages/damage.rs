@@ -76,7 +76,7 @@ pub struct DamageReport {
 
 impl DamageReport {
     pub fn new(stage: usize, timeline: Vec<f32>, damage: &Damage, grading: &Grading) -> DamageReport {
-        let health = if damage.max_hp > 0.0 { (damage.hp / damage.max_hp).clamp(0.0, 1.0) as f32 } else { 0.0 };
+        let health = damage.health_fraction() as f32;
         DamageReport {
             stage,
             timeline: if timeline.is_empty() { vec![health] } else { timeline },

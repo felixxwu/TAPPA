@@ -25,12 +25,13 @@ pub fn rle_decode(b: &[u8], length: usize) -> Vec<u8> {
         let t = b[i];
         i += 1;
         let (mut n, mut shift, mut v) = (0usize, 0, 128u8);
-        while v & 128 != 0 {
+        while v & 128 != 0 && shift < usize::BITS {
             v = b.get(i).copied().unwrap_or(0);
             i += 1;
             n |= ((v & 127) as usize) << shift;
             shift += 7;
         }
+        let n = n.min(length - o);
         for k in 0..n {
             if let Some(slot) = out.get_mut(o + k) {
                 *slot = t;

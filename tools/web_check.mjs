@@ -28,14 +28,16 @@ async function loadPlaywright() {
 
 setTimeout(() => { console.log(JSON.stringify({ ok: false, detail: 'hard timeout' })); process.exit(1); }, 240000).unref();
 const server = spawn('python3', ['tools/bench_collector.py', 'build/viewer', String(port), 'build/bench-results'], { stdio: 'ignore' });
+server.on('error', (e) => console.error(`[server] ${e.message}`));
 let result = { ok: false, detail: 'did not finish' };
 let exitCode = 1;
+let browser;
 try {
   const { chromium } = await loadPlaywright();
   for (let i = 0; ; i++) {
     try { await fetch(`http://localhost:${port}/`); break; } catch { if (i > 50) throw new Error('server did not start'); await new Promise((r) => setTimeout(r, 100)); }
   }
-  const browser = await chromium.launch({
+  browser = await chromium.launch({
     args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'],
   });
   const page = await browser.newPage();
@@ -47,7 +49,6 @@ try {
   await page.goto(`http://localhost:${port}/?check=${check}`);
   await page.waitForFunction(() => window.__check, null, { timeout: 120000 });
   result = await page.evaluate(() => window.__check);
-  await browser.close();
   if (result.ok && expectFile) {
     const want = JSON.parse(readFileSync(expectFile, 'utf8'));
     if (want.detail !== result.detail) result = { ok: false, detail: `differs from ${expectFile}\n${result.detail}` };
@@ -56,6 +57,7 @@ try {
 } catch (e) {
   result = { ok: false, detail: String(e) };
 } finally {
+  await browser?.close().catch(() => {});
   server.kill();
 }
 console.log(JSON.stringify(result));

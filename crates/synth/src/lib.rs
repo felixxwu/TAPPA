@@ -489,8 +489,9 @@ impl Synth {
         self.voice_bank = (0..VOICE_LOAD_TABLES)
             .map(|k| {
                 let load = k as f64 / (VOICE_LOAD_TABLES - 1) as f64;
+                let weights = harmonic_weights(load, harmonics);
                 (0..VOICE_TABLE_SIZE)
-                    .map(|i| voice(i as f64 / VOICE_TABLE_SIZE as f64, load, firing_phases, harmonics) as f32)
+                    .map(|i| voice(i as f64 / VOICE_TABLE_SIZE as f64, &weights, firing_phases) as f32)
                     .collect()
             })
             .collect();
@@ -533,17 +534,20 @@ fn decay_factor(decay_ms: f64, mix_rate: f64) -> f64 {
     libm::exp(-1.0 / tau_samples)
 }
 
-fn voice(phase: f64, load_factor: f64, firing_phases: &[f64], harmonics: usize) -> f64 {
+fn harmonic_weights(load_factor: f64, harmonics: usize) -> Vec<f64> {
     let base = 0.6 + 0.4 * load_factor;
-    let weights: Vec<f64> = (1..=harmonics).map(|h| libm::pow(base, h as f64) / h as f64).collect();
+    (1..=harmonics).map(|h| libm::pow(base, h as f64) / h as f64).collect()
+}
+
+fn voice(phase: f64, weights: &[f64], firing_phases: &[f64]) -> f64 {
     let mut out = 0.0;
     for fp in firing_phases {
         let d = fposmod(phase - fp, 1.0);
         let window = libm::exp(-d * 18.0);
         let local = d * TAU;
         let mut pulse = 0.0;
-        for h in 1..=harmonics {
-            pulse += libm::sin(local * h as f64) * weights[h - 1];
+        for (h, w) in weights.iter().enumerate() {
+            pulse += libm::sin(local * (h + 1) as f64) * w;
         }
         out += pulse * window;
     }

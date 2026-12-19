@@ -97,7 +97,7 @@ mod tests {
                 let n = s.read(&mut buf).unwrap();
                 raw.extend_from_slice(&buf[..n]);
                 let text = String::from_utf8_lossy(&raw).to_lowercase();
-                let Some(head) = text.find("\r\n\r\n") else { continue };
+                let Some(head) = text.find("\r\n\r\n") else { if n == 0 { break } continue };
                 let want = text.split("content-length: ").nth(1).and_then(|r| r.split("\r\n").next()).and_then(|v| v.trim().parse::<usize>().ok()).unwrap_or(0);
                 if raw.len() >= head + 4 + want || n == 0 {
                     break;

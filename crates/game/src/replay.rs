@@ -161,6 +161,9 @@ impl Recording {
                     _ => return Err("bad input row".into()),
                 }
             }
+            if inputs.len() > ticks.len() / STRIDE {
+                return Err("format 2 recording has more input rows than pose rows".into());
+            }
         }
         Ok(Recording {
             format,

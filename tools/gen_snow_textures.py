@@ -38,7 +38,6 @@ from PIL import Image
 SEED = 20260816
 
 GROUND_SIZE = 64
-SKY_W, SKY_H = 1024, 512
 
 
 # --- tiling value noise ------------------------------------------------------

@@ -451,7 +451,8 @@ impl Menus {
     }
 
     pub fn type_text(&mut self, text: &str) {
-        self.edit_text(|s| s.push_str(text));
+        let flat = text.replace("\r\n", " ").replace(['\r', '\n'], " ");
+        self.edit_text(|s| s.extend(flat.chars().filter(|c| !c.is_control())));
     }
 
     pub fn backspace(&mut self) {
@@ -717,6 +718,7 @@ impl Menus {
     pub fn tick_busy(&mut self, now: f64) {
         match (&mut self.busy, self.model.account.busy) {
             (None, true) => self.busy = Some(Busy::cover(now)),
+            (Some(b), true) if !b.showing() => self.busy = Some(Busy::cover(now)),
             (Some(b), false) if b.showing() => self.busy_until = now + b.end(now),
             _ => {}
         }

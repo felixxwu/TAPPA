@@ -15,7 +15,7 @@ modules in `car.rs`, `post.rs`, `props.rs`, `emitters.rs`, `mirror.rs`.
 
 | File | Role |
 |---|---|
-| `src/batches.rs` | `Assets` (meshes with LOD index lists, terrain levels, textures) and `Batches::build`: one batch per mesh LOD / terrain level, merged vertex and index data, the indirect-args template; it rejects a mesh whose LOD or coarse index points past its vertices. `mesh_id(mesh)` / `terrain_id(level)` give the `Instance::mesh_id` to use. |
+| `src/batches.rs` | `Assets` (meshes with LOD index lists, terrain levels, textures) and `Batches::build`: one batch per mesh LOD / terrain level, merged vertex and index data, the indirect-args template; it rejects a mesh whose LOD or coarse index, or a terrain level's index, points past its vertices. `mesh_id(mesh)` / `terrain_id(level)` give the `Instance::mesh_id` to use. |
 | `src/buffers.rs` | Long-lived buffers (camera, instances, visible list, indirect args, per-batch base uniform, static vertices, indices) and one terrain storage buffer plus `SlotPool` per terrain level. Each batch gets a run of the visible list sized by `Batches::visible_bases`: the whole instance capacity unless `Assets::instance_limits` (or a terrain level's slot count) bounds it, so one-off meshes don't reserve 262k slots; a limit below what is really placed would overrun the next batch. `cull.wgsl` reads the run starts from binding 4. Errors if instances or the visible list exceed the 128 MiB binding limit. |
 | `src/stream.rs` | `InstanceChange` (`Set`, `Clear`, `TerrainVertices`) and `Stream`: a FIFO released per frame under a byte budget (the first item always goes). Push a chunk's `TerrainVertices` before the `Set` that shows it. |
 | `src/frame.rs` | `Renderer::new` / `with_config`: builds the pipelines and warms each with one offscreen draw. `frame(&Camera, &[InstanceChange], &mut Encoder)`: uploads, cull dispatch, optional rear-view mirror pass, main pass, post, mirror inset composite. `set_mirror(&mut self, Option<Camera>, mirror::Config)` arms/disarms the second view. `read_counts()` / `poll_stats()` read visible-per-batch back. |
@@ -170,10 +170,31 @@ normals loaded, colours darkened toward the feet); each is one instanced `Surfac
 draw (up to `CROWD_CAPACITY` people per model), its rows set each frame by
 `Renderer::set_crowd` (`viewer.rs` `crowd_rows`). See [spectators.md](spectators.md).
 
+## Draw-call budget
+
+Web is draw-call bound: each draw costs main-thread time and WebGL issues them only from the main
+thread, so draw count, not game logic, sets the web frame rate. In November 2026 the Hafren replay hit
+3,100 draws and 70 ms frames from parts that each looked harmless (shops of 300 meshes, a 3-mesh
+teleport beacon, one batch per crowd group). So: merge static parts into one mesh with one material
+(vertex colours for colour, the shared atlas for textures); draw repeats as instances of one batch; give
+far things a draw distance; turn shadows off for anything flat, floating, tiny or self-shadowing. Never
+ship a draw-per-instance or mesh-per-part design for something that repeats. Check peak-draw changes
+with the web replay benchmark ([benchmark.md](benchmark.md)).
+
 ## Level of detail
 
 A level is used once its error covers under a pixel (`props::level_for`, `Camera::px_per_m`,
-`crates/props/src/lod.rs`). No level adds a draw call:
+`crates/props/src/lod.rs`). Every world object has levels except cars, which are exempt (the player's
+car and the for-sale cars on shop yards alike). Generated objects get their levels from the same
+generator, with the same seed so silhouette and colours match.
+
+Switch distances come from maths. At vertical FOV `f`, a 720 px tall frame and distance `d`, something
+`s` metres big covers `s × 360 / (d × tan(f/2))` px; at 65° that is `565 × s / d`. A mesh level whose
+largest error against full detail is `e` metres (the biggest part dropped or surface moved) may be used
+once `d ≥ 565 × e`: 5 cm → 28 m, 25 cm → 141 m, 1 m → 565 m. Image LOD for trees is in
+[trees.md](trees.md), "Sheet swapping by distance".
+
+No level adds a draw call:
 - Buildings, shops, start lines: `MeshSource::coarse` index ranges share the mesh's batch;
   `Renderer::set_places` says where each stands and the frame rewrites that batch's index range
   (`rewrite_mesh`). Levels drop parts thinner than `PART_ERRORS_M` (`big_parts`).

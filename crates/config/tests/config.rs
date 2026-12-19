@@ -105,3 +105,10 @@ fn derive_gets_and_sets_fields_by_name() {
     assert!(s.set("nope", Value::Int(0)).is_err());
     assert_eq!(s.get("nope"), None);
 }
+
+#[test]
+fn a_line_with_no_key_is_an_error_not_an_empty_key() {
+    assert!(Config::parse("a = { b = 5 }").is_ok());
+    assert!(Config::parse("= 5").is_err());
+    assert!(Config::parse("a = { = 5 }").is_err());
+}

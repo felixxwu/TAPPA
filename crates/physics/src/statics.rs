@@ -87,7 +87,8 @@ pub fn log_pile(index: usize, at: [f32; 2], road_basis: [[f32; 3]; 3], road_xz: 
     let sections = 1 + (index % 2) as i64;
     let away = [at[0] - road_xz[0], at[1] - road_xz[1]];
     let len = (away[0] * away[0] + away[1] * away[1]).sqrt();
-    let at = if len < LOG_CLEAR_M { [road_xz[0] + away[0] / len * LOG_CLEAR_M, road_xz[1] + away[1] / len * LOG_CLEAR_M] } else { at };
+    let dir = if len > 0.0 { [away[0] / len, away[1] / len] } else { [1.0, 0.0] };
+    let at = if len < LOG_CLEAR_M { [road_xz[0] + dir[0] * LOG_CLEAR_M, road_xz[1] + dir[1] * LOG_CLEAR_M] } else { at };
     let size = [sections as f32 * log_section_width(base, LOG_RADIUS_M), LOG_RADIUS_M * (2.0 + (rows - 1) as f32 * 1.75), 4.15];
     let o = orthonormalized(road_basis);
     let (s, c) = (std::f32::consts::PI / 2.0).sin_cos();
@@ -209,6 +210,15 @@ mod tests {
         assert!((p.center[0] - 10.0).abs() < 1e-5 && (p.center[2] - 18.0).abs() < 1e-5, "{:?}", p.center);
         assert!((p.center[1] - 11.5).abs() < 1e-5);
         assert_eq!(p.half, [2.0, 1.5, 1.0]);
+    }
+
+    #[test]
+    fn a_log_pile_on_the_road_centre_is_pushed_out_to_a_finite_spot() {
+        let basis = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let (body, at) = log_pile(1, [0.0, 0.0], basis, [0.0, 0.0], FLAT);
+        assert!(at.iter().all(|v| v.is_finite()), "{at:?}");
+        assert!((at[0] - LOG_CLEAR_M).abs() < 1e-5 && at[1].abs() < 1e-5, "{at:?}");
+        assert!(body.boxes[0].center.iter().all(|v| v.is_finite()));
     }
 
     #[test]

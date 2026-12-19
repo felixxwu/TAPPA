@@ -18,7 +18,6 @@ pub enum MapInput {
     Move(V),
     Up(V),
     Zoom(f32),
-    Pan(V),
     Pinch { from: [V; 2], to: [V; 2] },
 }
 
@@ -105,9 +104,6 @@ impl MapPage {
             }
             MapInput::Zoom(f) => self.zoom_by(f, mid, size, size_m),
             MapInput::Pinch { from, to } => self.pinch_by(from, to, size, size_m),
-            MapInput::Pan(d) => {
-                self.center = [self.center[0] + d[0] / self.zoom, self.center[1] + d[1] / self.zoom];
-            }
             MapInput::Down(p) if super::chrome::map_close(size).contains(p) => self.open = false,
             MapInput::Down(p) => {
                 self.down = Some(p);

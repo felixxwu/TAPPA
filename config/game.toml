@@ -802,3 +802,6 @@ run_tape_crowd_behind_m = 4.0
 # Window presenting: "fifo" is strict vsync (a late frame waits a whole refresh), "mailbox" keeps only the newest finished frame and never blocks (falls back to fifo where the display lacks it), "immediate" may tear. present_frame_latency (1-3) is how many frames may queue. Read once at start.
 present_mode = "fifo"
 present_frame_latency = 1
+
+# Shipped textures (`pack_textures`): WebP quality (0-100) of each texture's base level, with lossless alpha.
+webp_quality = 90.0

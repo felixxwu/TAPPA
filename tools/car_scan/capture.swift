@@ -11,8 +11,10 @@ let output = URL(fileURLWithPath: args[2])
 let details: [String: PhotogrammetrySession.Request.Detail] = [
     "preview": .preview, "reduced": .reduced, "medium": .medium, "full": .full, "raw": .raw,
 ]
-let detail = details[args.count > 3 ? args[3] : "full"] ?? .full
-let posesOnly = args.count > 3 && args[3] == "poses"
+let detailName = args.count > 3 ? args[3] : "full"
+guard detailName == "poses" || details[detailName] != nil else { print("unknown detail '\(detailName)': use preview, reduced, medium, full, raw or poses"); exit(1) }
+let detail = details[detailName] ?? .full
+let posesOnly = detailName == "poses"
 
 var config = PhotogrammetrySession.Configuration()
 config.sampleOrdering = ProcessInfo.processInfo.environment["UNORDERED"] == nil ? .sequential : .unordered

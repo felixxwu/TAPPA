@@ -62,7 +62,8 @@ pub fn build(tree: &mut Tree, values: [f32; 4], split: Split) -> Page {
         *wrap = true;
     }
     for (i, (((key, name, lo, hi), v), (reach, step))) in AXES.into_iter().zip(values).zip(RANGES).enumerate() {
-        let mut text = shown(v.clamp(-reach, reach));
+        let v = v.clamp(-reach, reach);
+        let mut text = shown(v);
         if i == SPLIT_AXIS {
             match split {
                 Split::Hidden => continue,
@@ -73,10 +74,9 @@ pub fn build(tree: &mut Tree, values: [f32; 4], split: Split) -> Page {
                     }
                     continue;
                 }
-                Split::Open(base) => text = split_shown(base, v.clamp(-reach, reach)),
+                Split::Open(base) => text = split_shown(base, v),
             }
         }
-        let v = v.clamp(-reach, reach);
         let (s, _) = slider_row(tree, page_box, name, v, -reach, reach, step, &text, (lo, hi));
         page.key(s, key);
         order.push(vec![s]);

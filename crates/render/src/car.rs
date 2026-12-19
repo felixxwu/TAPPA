@@ -374,7 +374,7 @@ impl Shadow {
     pub fn drape(pose: &[f32; 12], footprint: [f32; 2], soft: f32, alpha: f32, fade_height: f32, height_at: impl Fn(f32, f32) -> f32) -> Option<Shadow> {
         let car = Vec3::new(pose[9], pose[10], pose[11]);
         let fade = 1.0 - (car.y - height_at(car.x, car.z)).abs() / fade_height;
-        if footprint[0] <= 0.0 || fade.is_nan() || fade <= 0.0 {
+        if footprint[0] <= 0.0 || footprint[1] <= 0.0 || fade.is_nan() || fade <= 0.0 {
             return None;
         }
         let back = Vec3::new(pose[6], 0.0, pose[8]);
@@ -879,6 +879,11 @@ mod tests {
     #[test]
     fn a_zero_fade_height_draws_no_shadow_instead_of_a_nan_one() {
         assert!(Shadow::drape(&IDENTITY, [1.8, 4.0], 0.3, 0.5, 0.0, |_, _| 0.0).is_none());
+    }
+
+    #[test]
+    fn a_car_with_no_length_draws_no_shadow() {
+        assert!(Shadow::drape(&IDENTITY, [1.8, 0.0], 0.3, 0.5, 6.0, |_, _| 0.0).is_none());
     }
 
     #[test]

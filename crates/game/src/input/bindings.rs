@@ -128,19 +128,19 @@ pub type Dict = BTreeMap<String, DictVal>;
 
 pub type Bindings = BTreeMap<String, BTreeMap<String, Dict>>;
 
-fn num(d: &Dict, k: &str) -> f64 {
+fn num(d: &Dict, k: &str) -> Option<f64> {
     match d.get(k) {
-        Some(DictVal::Num(n)) => *n,
-        _ => 0.0,
+        Some(DictVal::Num(n)) => Some(*n),
+        _ => None,
     }
 }
 
 pub fn dict_to_event(d: &Dict) -> Option<Ev> {
     match d.get("type") {
-        Some(DictVal::Str(t)) if t == "key" => Some(Ev::Key(num(d, "keycode") as u32)),
-        Some(DictVal::Str(t)) if t == "button" => Some(Ev::Button(num(d, "button_index") as i32)),
+        Some(DictVal::Str(t)) if t == "key" => Some(Ev::Key(num(d, "keycode")? as u32)),
+        Some(DictVal::Str(t)) if t == "button" => Some(Ev::Button(num(d, "button_index")? as i32)),
         Some(DictVal::Str(t)) if t == "motion" => {
-            Some(Ev::Motion { axis: num(d, "axis") as i32, value: num(d, "axis_value") as f32 })
+            Some(Ev::Motion { axis: num(d, "axis")? as i32, value: num(d, "axis_value")? as f32 })
         }
         _ => None,
     }
@@ -242,6 +242,16 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_slot_missing_its_value_is_left_empty_not_read_as_zero() {
+        let mut saved = Bindings::new();
+        saved.entry("accelerate".into()).or_default().insert("keyboard".into(), d(&[("type", s("key"))]));
+        saved.entry("handbrake".into()).or_default().insert("controller".into(), d(&[("type", s("motion")), ("axis", n(5.0))]));
+        let r = Remap::new(saved);
+        assert_eq!(r.current_event(ACCELERATE, SLOT_KEYBOARD), None);
+        assert_eq!(r.current_event(HANDBRAKE, SLOT_CONTROLLER), None);
+    }
+
+    #[test]
     fn describe_gives_human_labels() {
         assert_eq!(describe(Some(Ev::Key(87))), "W");
         assert_eq!(describe(Some(Ev::Key(4194305))), "Escape");
@@ -273,5 +283,18 @@ mod tests {
         assert!(i.pressed(ACCELERATE));
         i.pad_button("South", true);
         assert!(i.pressed(MENU_SELECT) && i.pressed(HANDBRAKE));
+    }
+
+    #[test]
+    fn releasing_all_held_inputs_ends_every_action_they_hold() {
+        let mut i = Input::new(&Remap::default());
+        i.key("KeyW", true);
+        i.pad_axis("RightTrigger", 1.0);
+        assert!(i.pressed(ACCELERATE));
+        i.take_frame_edges();
+        i.release_all();
+        assert!(!i.pressed(ACCELERATE));
+        assert_eq!(i.strength(ACCELERATE), 0.0);
+        assert!(i.take_frame_edges().just_released(ACCELERATE));
     }
 }

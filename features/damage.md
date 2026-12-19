@@ -221,4 +221,5 @@ navigation).
 HUD `hud_hp_enabled`, `hud_low_hp_warn_frac`. Per-car `max_hp` is catalogue data.
 
 **Snapshot:** `Damage::snapshot` / `restore` carry HP, toe, damper wear, the thermal chain
-and the RNG state (`snapshot_restore_round_trips_including_the_rng`).
+and both RNG streams, `rng_state` for wheel bend and `wear_rng_state` for dampers
+(`snapshot_restore_round_trips_including_the_rng`).

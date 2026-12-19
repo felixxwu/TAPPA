@@ -25,18 +25,17 @@ impl EngineAudio {
     pub fn frame(&mut self, engine: &mut Engine, cfg: &Config, wheel_speed: f64, dist_sq: Option<f64>) -> (EngineFrame, Vec<Cue>) {
         let floor = cfg.f64("engine_audio_max_attenuation_db");
         let volume_db = dist_sq.map_or(0.0, |d| attenuation_db(d, cfg.f64("engine_audio_ref_distance_m"), floor));
-        if engine.killed || volume_db <= floor + 0.001 {
-            engine.bov_event = false;
-            return (EngineFrame { volume_db, silent: true, ..Default::default() }, Vec::new());
-        }
-        let ref_omega = cfg.f64("turbo_omega_ref");
-        let turbo_spin = if ref_omega > 0.0 { engine.omega_turbo / ref_omega } else { 0.0 };
         let bov = std::mem::take(&mut engine.bov_event);
         let on = engine.nitrous_delivering;
         let trigger = engine.nitrous_event || (on && !self.prev_nitrous_on);
         let empty = engine.nitrous_emptied || (self.prev_nitrous_on && !self.prev_nitrous_empty && engine.nitrous_fraction() <= 0.0);
         self.prev_nitrous_empty = empty;
         self.prev_nitrous_on = on;
+        if engine.killed || volume_db <= floor + 0.001 {
+            return (EngineFrame { volume_db, silent: true, ..Default::default() }, Vec::new());
+        }
+        let ref_omega = cfg.f64("turbo_omega_ref");
+        let turbo_spin = if ref_omega > 0.0 { engine.omega_turbo / ref_omega } else { 0.0 };
         let inputs = Inputs {
             rpm: engine.rpm(),
             throttle: engine.throttle,

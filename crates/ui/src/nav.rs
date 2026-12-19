@@ -168,7 +168,9 @@ fn adjust(tree: &mut Tree, f: NodeId, up: bool) -> Outcome {
 }
 
 fn step(rows: &[Vec<NodeId>], from: NodeId, action: Action) -> Option<NodeId> {
-    let (r, c) = rows.iter().enumerate().find_map(|(r, row)| row.iter().position(|&i| i == from).map(|c| (r, c)))?;
+    let Some((r, c)) = rows.iter().enumerate().find_map(|(r, row)| row.iter().position(|&i| i == from).map(|c| (r, c))) else {
+        return rows.first().and_then(|row| row.first()).copied();
+    };
     match action {
         Action::Up if r > 0 => Some(rows[r - 1][c.min(rows[r - 1].len() - 1)]),
         Action::Down if r + 1 < rows.len() => Some(rows[r + 1][c.min(rows[r + 1].len() - 1)]),

@@ -21,6 +21,9 @@ pub fn parse_bin(bytes: &[u8]) -> Result<Vec<Building>, String> {
     let mut out = Vec::new();
     for b in list.as_array().ok_or("building bake isn't a list")? {
         let np = b["np"].as_f64().ok_or("building has no np")? as usize;
+        if np % 3 != 0 {
+            return Err(format!("building np {np} isn't a whole number of vertices"));
+        }
         let nuv = np / 3 * 2;
         let part = |from: usize, to: usize| floats.get(at + from..at + to).map(<[f32]>::to_vec).ok_or("floats end early");
         out.push(Building { head: b.clone(), p: part(0, np)?, n: part(np, np * 2)?, uv: part(np * 2, np * 2 + nuv)?, c: part(np * 2 + nuv, np * 3 + nuv)? });
@@ -75,5 +78,13 @@ mod tests {
         assert_eq!(list[0].uv, [6.0, 7.0]);
         assert_eq!(list[1].p, [11.0, 12.0, 13.0]);
         assert_eq!(list[1].c, [19.0, 20.0, 21.0]);
+    }
+
+    #[test]
+    fn rejects_an_entry_whose_position_count_is_not_whole_vertices() {
+        let head = br#"[{"np":4}]"#;
+        let mut bytes = (head.len() as u32).to_le_bytes().to_vec();
+        bytes.extend(head);
+        assert!(parse_bin(&bytes).is_err());
     }
 }

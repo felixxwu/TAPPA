@@ -59,11 +59,12 @@ pub fn park_stock(level: &Value, buildings: &[Building], sizes: &BTreeMap<String
         let bx = h["box"].as_array().filter(|a| a.len() == 5).map(|a| std::array::from_fn(|k| a[k].as_f64().unwrap_or(0.0) as f32));
         let ids: Vec<&str> = level["shops"][i]["stock"].as_array().into_iter().flatten().filter_map(|s| s["car"].as_str()).filter(|id| sizes.contains_key(*id)).collect();
         let spots = yard_layout(&ids.iter().map(|id| [sizes[*id].width(), sizes[*id].length()]).collect::<Vec<_>>(), bx);
-        let y0 = ground(sx, sz) as f32;
         let (s, c) = yaw.sin_cos();
         for (id, at) in ids.iter().zip(spots) {
             let size = sizes[*id];
-            let pos = [sx as f32 + c * at[0] + s * at[1], y0 - size.lo[1], sz as f32 - s * at[0] + c * at[1]];
+            let (x, z) = (sx as f32 + c * at[0] + s * at[1], sz as f32 - s * at[0] + c * at[1]);
+            let y0 = ground(x as f64, z as f64) as f32;
+            let pos = [x, y0 - size.lo[1], z];
             out.push(YardCar { shop: i, car: id.to_string(), pos, yaw: yaw + std::f32::consts::PI, size });
         }
     }
@@ -97,7 +98,7 @@ impl Yard {
 
 impl Game {
     fn owns_car(&self, id: &str) -> bool {
-        self.profile.cars.iter().any(|c| c.as_str() == Some(id))
+        self.profile.cars.iter().any(|c| c.as_str().or_else(|| c.get("model_id").and_then(Value::as_str)) == Some(id))
     }
 
     pub fn set_yard(&mut self, cars: Vec<YardCar>) {

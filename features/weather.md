@@ -60,8 +60,8 @@ No consumer changes unless the condition needs a new kind of feature.
   `level_weather_hold_s` slots. Slot 0 is `level_weather`; each later slot is a seeded
   (`weather_seed`, from the game seed's `"weather"` stream) weighted pick from
   `level_weather_pool` (`weather::draw`, parsed by `parse_pool`, which drops unknown ids and
-  zero weights) that never repeats the slot before. The default pool has no `sandstorm` or
-  `snow`.
+  zero weights) that never repeats the slot before. An empty or unusable pool holds
+  `level_weather` for the whole drive. The default pool has no `sandstorm` or `snow`.
 - **Rally runs** pick each stage's weather up front: `run::draw_weather` walks the
   `run_stage_weather` list so stage 1 gets its first entry and later stages lean towards the
   later entries. The run sets it as `forced_weather` when it places a stage

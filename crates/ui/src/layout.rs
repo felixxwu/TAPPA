@@ -454,7 +454,12 @@ impl Tree {
         let (mut x, mut w) = axis(r.x, r.w, s[0], n.h_align);
         let (y, h) = axis(r.y, r.h, s[1], n.v_align);
         if w > n.max_w {
-            x += (w - n.max_w) / 2.0;
+            let slack = w - n.max_w;
+            x += match n.h_align {
+                Align::Begin => 0.0,
+                Align::End => slack,
+                Align::Fill | Align::Center => slack / 2.0,
+            };
             w = n.max_w;
         }
         Rect::new(x, y, w, h)

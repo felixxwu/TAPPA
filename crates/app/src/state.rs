@@ -49,7 +49,8 @@ pub fn apply(world: &mut World, game: &mut Game, state: &Value) -> Result<(), St
     game.car.brake_lamp = state["brake"].as_f64().unwrap_or(0.0);
     let mut felled = Vec::new();
     for tree in state["felled"].as_array().into_iter().flatten() {
-        felled.push((tree[0].as_u64().unwrap_or(0) as u32, xf_from_list(&floats(&tree[1])?)));
+        let id = tree[0].as_u64().ok_or_else(|| format!("state felled: bad tree id {}", tree[0]))?;
+        felled.push((id as u32, xf_from_list(&floats(&tree[1])?)));
     }
     game.felled.restore(felled);
 

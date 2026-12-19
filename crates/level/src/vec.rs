@@ -11,6 +11,9 @@ pub fn lerpf(a: f64, b: f64, w: f64) -> f64 {
 }
 
 pub fn smoothstep(from: f64, to: f64, s: f64) -> f64 {
+    if from == to {
+        return if s <= from { 0.0 } else { 1.0 };
+    }
     let t = ((s - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -73,5 +76,12 @@ mod tests {
     fn looking_at_a_zero_or_vertical_target_gives_the_identity() {
         assert_eq!(looking_at([0.0; 3], [0.0, 1.0, 0.0]), IDENTITY);
         assert_eq!(looking_at([0.0, 5.0, 0.0], [0.0, 1.0, 0.0]), IDENTITY);
+    }
+
+    #[test]
+    fn smoothstep_with_equal_bounds_is_a_step_and_never_nan() {
+        assert_eq!(smoothstep(2.0, 2.0, 1.0), 0.0);
+        assert_eq!(smoothstep(2.0, 2.0, 2.0), 0.0);
+        assert_eq!(smoothstep(2.0, 2.0, 2.5), 1.0);
     }
 }

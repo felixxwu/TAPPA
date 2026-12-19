@@ -152,7 +152,7 @@ No part sets them today, so both stay 1.
 | **AWD** | both axles through their diffs, joined by a centre diff | none | most grip, least drama |
 
 Each car has a stock `drive_mode` in `cars.json`. A drivetrain conversion kit (part
-`drivetrain:<mode>`) replaces it when the car is fitted (`fitting::field`,
+`drivetrain:<mode>`, mode 0–2; other values are not kits, see `fitting::kit_mode`) replaces it when the car is fitted (`fitting::field`,
 [upgrade-catalogue.md](upgrade-catalogue.md)).
 
 **Differentials** (`Drivetrain::step`, `couple_axle`, `couple_centre`, config `diff_*` in `game.toml`). Every wheel has its own speed (`Drivetrain::wheel_w`; `rear_omega` is the rear average, kept for the gear-select standstill test). The drive torque is shared equally between the two wheels of a driven axle (AWD: between the axles by `diff_center_split_front` first), and a coupling then pulls the two speeds together: the torque it moves is capped at `lock × (torque through the diff + diff_preload_nm)`, and `lock` 0 is an open diff, 1 locks the two solid (the old spool behaviour). The engine sees the mean speed of the driven wheels (`driveline_omega`). Stock cars are open (`diff_lock_axle` and `diff_lock_center` 0). The Gearbox upgrade (level 2) sets them in `fitting::field` from `diff_lock_rwd`, `diff_lock_fwd` or `diff_lock_awd` (+ `diff_lock_awd_centre` for the centre diff), one value per drivetrain, none per car. Snapshots save `wheel_omega` per wheel (older saves with `front_omega` still load). Tests: `drivetrain.rs` `diff_tests`, `car_behaviour.rs` (`a_locked_rear_diff_…`), `fitting.rs` (`stock_cars_have_open_diffs_…`).

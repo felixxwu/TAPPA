@@ -20,6 +20,8 @@ ap.add_argument('--glass-min-z', type=float, default=0.8)
 ap.add_argument('--tex-size', type=int, default=1024)
 ap.add_argument('--paint-poses'); ap.add_argument('--paint-frames')
 args = ap.parse_args(sys.argv[sys.argv.index('--') + 1:])
+if bool(args.paint_poses) != bool(args.paint_frames):
+    ap.error('--paint-poses and --paint-frames must be given together')
 os.makedirs(args.out, exist_ok=True)
 
 high = bpy.data.objects[args.scan] if args.scan else next(o for o in bpy.data.objects if 'usd_to_aligned' in o)

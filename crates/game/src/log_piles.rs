@@ -9,10 +9,10 @@ pub fn bodies(bake: &Bake, level: &Value) -> Vec<StaticBody> {
     piles
         .iter()
         .enumerate()
-        .map(|(i, p)| {
-            let at = [p["x"].as_f64().unwrap() as f32, p["z"].as_f64().unwrap() as f32];
+        .filter_map(|(i, p)| {
+            let at = [p["x"].as_f64()? as f32, p["z"].as_f64()? as f32];
             let pose = bake.road_pose(at, [0.0, 0.0, -1.0], &height);
-            log_pile(i, at, pose.basis, [pose.origin[0], pose.origin[2]], &height).0
+            Some(log_pile(i, at, pose.basis, [pose.origin[0], pose.origin[2]], &height).0)
         })
         .collect()
 }

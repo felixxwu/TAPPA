@@ -118,7 +118,6 @@ pub struct HoleCut {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct HorizonCut {
-    pub visible: bool,
     pub cut: Vec<u8>,
 }
 
@@ -686,7 +685,7 @@ impl Planner {
             return None;
         }
         hs.cut = cut.clone();
-        Some(HorizonCut { visible: cut.is_empty() || cut.contains(&0), cut })
+        Some(HorizonCut { cut })
     }
 
     pub fn cut_holes(&mut self, c: Coord) -> Option<HoleCut> {

@@ -109,6 +109,8 @@ $BLENDER -b <scan.blend> --python tools/car_scan/wheels.py -- <outDir> --poses <
 $BLENDER -b <scan.blend> --python tools/car_scan/wheel_inspect.py -- <outDir> [<scan object>]
 ```
 
+`wheel_inspect.py` reads its arguments after `--` and prints its usage and exits when there are none.
+
 With no `--poses`/`--frames` the colour comes from the scan's own texture (`texturing.colour_from_scan`), for a scan
 made in the car's real paint; `--scan <object>` names the scan when it carries no camera link (the MX-5's didn't).
 

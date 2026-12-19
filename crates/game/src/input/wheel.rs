@@ -181,18 +181,25 @@ impl Wheel {
     }
 
     pub fn steer(&self) -> f32 {
+        if self.disabled {
+            return 0.0;
+        }
         let Some(s) = &self.config.steer else { return 0.0 };
         let Some(&raw) = self.raw.get(&s.code) else { return 0.0 };
         let c = &self.config;
+        let dz = c.deadzone.clamp(0.0, 0.99);
         let p = (s.position(raw) / c.lock_share.clamp(0.1, 1.0)).clamp(-1.0, 1.0);
-        if p.abs() <= c.deadzone {
+        if p.abs() <= dz {
             return 0.0;
         }
-        let live = (p.abs() - c.deadzone) / (1.0 - c.deadzone);
+        let live = (p.abs() - dz) / (1.0 - dz);
         p.signum() * live.powf(c.linearity.max(0.1))
     }
 
     fn pedal(&self, cal: &Option<PedalCal>) -> f32 {
+        if self.disabled {
+            return 0.0;
+        }
         cal.as_ref().and_then(|p| self.raw.get(&p.code).map(|&r| p.value(r))).unwrap_or(0.0)
     }
 
@@ -209,7 +216,7 @@ impl Wheel {
     }
 
     pub fn clutch(&self) -> f32 {
-        if self.disabled { 0.0 } else { self.pedal(&self.config.clutch) }
+        self.pedal(&self.config.clutch)
     }
 
     pub fn throttle(&self) -> f32 {
@@ -290,6 +297,9 @@ impl Wizard {
         };
         if let Some(used) = self.config.buttons.iter().find(|x| x.code == code) {
             return Err(format!("That button is already used for {}: press a different one.", used.button.label()));
+        }
+        if self.driving_codes().contains(&code) {
+            return Err("That input is the wheel or a pedal: press a button instead.".into());
         }
         self.config.buttons.push(ButtonBind { button, code: code.to_string() });
         self.step = next;
@@ -597,6 +607,17 @@ mod tests {
     }
 
     #[test]
+    fn a_disabled_wheel_gives_no_steering_or_pedals() {
+        let mut w = Wheel::new(cal());
+        w.feed("s", 1.0);
+        w.feed("t", -1.0);
+        w.feed("b", 1.0);
+        assert_eq!((w.steer(), w.throttle(), w.brake()), (1.0, 1.0, 1.0));
+        w.disabled = true;
+        assert_eq!((w.steer(), w.throttle(), w.brake()), (0.0, 0.0, 0.0));
+    }
+
+    #[test]
     fn a_config_round_trips_through_json_and_a_bad_file_is_ignored() {
         let c = cal();
         assert_eq!(WheelConfig::from_json(&c.to_json()), Some(c));
@@ -744,6 +765,15 @@ mod tests {
             assert_eq!(w.button_for(&format!("btn{i}")), Some(*b));
         }
         assert_eq!(w.button_for("other"), None);
+    }
+
+    #[test]
+    fn the_wheel_or_a_pedal_is_refused_as_a_button() {
+        let mut z = wizard_at_buttons();
+        let before = z.step();
+        assert!(z.press("s").is_err(), "the steering axis is not a button");
+        assert!(z.press("t").is_err(), "the throttle is not a button");
+        assert_eq!(z.step(), before);
     }
 
     #[test]

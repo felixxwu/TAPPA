@@ -393,8 +393,15 @@ fn map_uv(cfg: &MinimapCfg, frame: &Frame, offset: V) -> V {
 }
 
 fn fill_triangle(out: &mut [u8], d: usize, tri: [V; 3], color: [u8; 4]) {
-    for y in 0..d {
-        for x in 0..d {
+    let span = |axis: usize| {
+        let lo = tri.iter().map(|p| p[axis]).fold(f32::INFINITY, f32::min);
+        let hi = tri.iter().map(|p| p[axis]).fold(f32::NEG_INFINITY, f32::max);
+        let (first, end) = (lo.floor().max(0.0) as usize, (hi.ceil() + 1.0).max(0.0) as usize);
+        (first.min(d), end.min(d))
+    };
+    let ((x0, x1), (y0, y1)) = (span(0), span(1));
+    for y in y0..y1 {
+        for x in x0..x1 {
             let q = [x as f32 + 0.5, y as f32 + 0.5];
             let edge = |a: V, b: V| (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
             let (e0, e1, e2) = (edge(tri[0], tri[1]), edge(tri[1], tri[2]), edge(tri[2], tri[0]));
@@ -468,6 +475,24 @@ pub(super) mod tests {
             let way = [tip[0] - tail[0], tip[1] - tail[1]];
             let len = way[0].hypot(way[1]);
             assert!((way[0] / len - fwd[0]).abs() < 1e-4 && (way[1] / len - fwd[1]).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn a_filled_triangle_covers_exactly_the_pixels_whose_centres_are_inside_it() {
+        let d = 12;
+        for tri in [[[1.5, 2.0], [9.2, 3.7], [4.0, 11.6]], [[-3.0, -2.0], [5.5, 0.5], [0.0, 4.0]], [[10.0, 10.0], [14.0, 9.0], [11.0, 16.0]]] {
+            let mut out = vec![0u8; d * d * 4];
+            fill_triangle(&mut out, d, tri, [255; 4]);
+            for y in 0..d {
+                for x in 0..d {
+                    let q = [x as f32 + 0.5, y as f32 + 0.5];
+                    let edge = |a: V, b: V| (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
+                    let (e0, e1, e2) = (edge(tri[0], tri[1]), edge(tri[1], tri[2]), edge(tri[2], tri[0]));
+                    let inside = (e0 >= 0.0 && e1 >= 0.0 && e2 >= 0.0) || (e0 <= 0.0 && e1 <= 0.0 && e2 <= 0.0);
+                    assert_eq!(out[(y * d + x) * 4 + 3] == 255, inside, "pixel {x},{y} of {tri:?}");
+                }
+            }
         }
     }
 

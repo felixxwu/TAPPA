@@ -185,7 +185,7 @@ fn perf_line(terrain: &terrain::Terrain, c: &config::Config) -> Option<PerfLine>
     }
     let stage = best?.1;
     let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 };
-    let widths: Vec<f32> = stage.ids.iter().map(|&i| roads.sw.get(i).copied().unwrap_or(0.0)).collect();
+    let widths = stage::widths(&roads.sw, &stage.ids);
     let line = super::target::racing_line(&stage.line, &widths, line);
     let height = line.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
     Some(PerfLine { line, height })

@@ -144,7 +144,7 @@ pub struct Effects {
     time: f32,
     car_pose: Option<(Mat3, Vec3)>,
     frames: Vec<Vec<[u8; 4]>>,
-    blob: Vec<[Vec3; 3]>,
+    blob: Vec<Facet>,
     pub opaque: Vec<Vert>,
     pub blend: Vec<Vert>,
 }
@@ -161,7 +161,9 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn blob() -> Vec<[Vec3; 3]> {
+type Facet = ([Vec3; 3], Vec3);
+
+fn blob() -> Vec<Facet> {
     let t = (1.0 + 5.0f32.sqrt()) * 0.5;
     let mut rng = Hash(0x2C1B_3C6D);
     let corners: Vec<Vec3> = [
@@ -175,7 +177,15 @@ fn blob() -> Vec<[Vec3; 3]> {
         [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
         [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
     ];
-    FACES.iter().map(|f| [corners[f[0]], corners[f[1]], corners[f[2]]]).collect()
+    FACES
+        .iter()
+        .map(|f| {
+            let tri = [corners[f[0]], corners[f[1]], corners[f[2]]];
+            let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
+            let n = if n.dot(tri[0] + tri[1] + tri[2]) < 0.0 { -n } else { n };
+            (tri, n)
+        })
+        .collect()
 }
 
 impl Effects {
@@ -367,7 +377,7 @@ impl Effects {
 
 }
 
-fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[[Vec3; 3]], eye: Vec3, l: &Light) {
+fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], eye: Vec3, l: &Light) {
     let (sun, sky, ground) = (Vec3::from(l.sun), Vec3::from(l.sky), Vec3::from(l.ground));
     let to_sun = Vec3::from(l.dir).normalize_or_zero();
     let world = Vec3::from(l.world);
@@ -378,26 +388,24 @@ fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[[Vec3; 3]]
             continue;
         }
         let normal_m = puff.shape.inverse().transpose();
-        for tri in blob {
-            let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
-            let n = if n.dot(tri[0] + tri[1] + tri[2]) < 0.0 { -n } else { n };
+        for &(tri, n) in blob {
             let wn = (normal_m * n).normalize_or_zero();
             let ambient = ground.lerp(sky, wn.y * 0.5 + 0.5);
             let lit = Vec3::ONE.lerp(ambient + sun * wn.dot(to_sun).max(0.0), l.amount) * world;
             let rgb = (puff.color * lit).min(Vec3::ONE);
             for c in tri {
-                opaque.push(Vert { pos: (puff.pos + puff.shape * (*c * scale)).to_array(), color: [rgb.x, rgb.y, rgb.z, age as f32] });
+                opaque.push(Vert { pos: (puff.pos + puff.shape * (c * scale)).to_array(), color: [rgb.x, rgb.y, rgb.z, age as f32] });
             }
         }
     }
 }
 
-fn push_smoke(blend: &mut Vec<Vert>, p: &Params, smoke: &EngineSmoke, blob: &[[Vec3; 3]]) {
+fn push_smoke(blend: &mut Vec<Vert>, p: &Params, smoke: &EngineSmoke, blob: &[Facet]) {
     let (rgb, size) = (p.lit(p.smoke_color), p.smoke_size);
     for s in smoke.pool.items.iter().filter(|s| s.life > 0.0) {
         let (a, r) = (s.alpha(p), size * s.scale(p));
         let color = [rgb[0] * a, rgb[1] * a, rgb[2] * a, a];
-        for tri in blob {
+        for (tri, _) in blob {
             for c in tri {
                 blend.push(Vert { pos: (s.pos + *c * r).to_array(), color });
             }

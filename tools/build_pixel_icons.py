@@ -724,10 +724,14 @@ OLD = {
 SHEET_SCALE = {"card": 4}
 
 
+ICON_SIZE = 20
+
+
 def parse(name, art):
     rows = art.strip("\n").split("\n")
     width = len(rows[0])
     assert all(len(r) == width for r in rows), f"{name}: ragged rows"
+    assert width == ICON_SIZE and len(rows) == ICON_SIZE, f"{name}: icons are {ICON_SIZE}x{ICON_SIZE}"
     assert set("".join(rows)) <= {"#", "."}, f"{name}: only '#' and '.' allowed"
     return rows
 

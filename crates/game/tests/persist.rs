@@ -223,6 +223,16 @@ fn saved_volumes_and_camera_come_back_after_a_restart() {
 }
 
 #[test]
+fn saved_volumes_are_clamped_to_the_slider_range() {
+    let Some(mut g) = game() else { return };
+    let store = Rc::new(MemStore::default());
+    let settings = json!({game::audio::MASTER_VOLUME_KEY: 1.5, game::audio::MUSIC_VOLUME_KEY: -0.3});
+    store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": settings}).to_string()).unwrap();
+    persist(&store).start(&mut g, "");
+    assert_eq!(game::persist::saved_volumes(&g), (1.0, 0.0));
+}
+
+#[test]
 fn free_roam_comes_back_after_a_restart_with_its_car_parts_and_spot() {
     use game::world_systems::run::game::roam::{CHANGE_CAR, LEAVE, UPGRADES};
     let (Some(mut a), Some(mut b), Some(mut c)) = (game(), game(), game()) else { return };

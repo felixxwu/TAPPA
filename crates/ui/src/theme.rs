@@ -111,8 +111,8 @@ pub fn panel_box(alpha: f32, pad: i32) -> BoxStyle {
 pub fn mark_selected(selected: bool) -> (BoxStyle, Color) {
     let b = BoxStyle {
         bg: if selected { SURFACE_HOVER } else { BLACK },
-        underline: selected.then_some((3.0, GREEN)),
-        margin: [10.0; 4],
+        underline: selected.then_some((px(3.0) as f32, GREEN)),
+        margin: [px(10.0) as f32; 4],
         shadow: false,
     };
     (shadowed(b), if selected { GREEN } else { INK })

@@ -377,7 +377,7 @@ through `ui::DrawList`. The whole map shows from the start.
   viewer's `--state=` input), `state.txt` (tick, car transform, velocities, wheels),
   `inputs.txt` (recent `TickInput`s, one line per tick) and `screenshot.png`.
   `--play --inputs=<snapshot>/inputs.txt [--cam=side]` replays a snapshot's inputs from a
-  fresh start (menus are not in the log, so it is not exact); `--spikes` prints every frame
+  fresh start (menus are not in the log, so it is not exact); an unreadable file stops with an error naming its path (`start_play`); `--spikes` prints every frame
   over 25 ms (or whose gap since the last frame is over 25 ms) with the whole period split into the fps-cap sleep, the input section, time outside the frame (event loop / the OS) and the force feedback send, then the frame's own sim split and the draw+present time broken into encode, surface acquire (vsync wait), queue submit and present (`present::Timing`). The per-frame debug log (`build/debug/run-*.log`) carries the same `slept_ms`, `pre_ms`, `ffb_ms` and `outside_ms`. See [debug-tools.md](debug-tools.md).
 - Replay benchmark: `viewer --replay [--rec=] [--ticks=N] [--fixed] [--software] [--out=]
   [--label=]`; web `?replay=1&full=1` ([benchmark.md](benchmark.md)). `replay_game` loads

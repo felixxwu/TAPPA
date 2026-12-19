@@ -129,7 +129,6 @@ for (const [kind, K] of Object.entries(kinds)) {
     }
     if (!best) continue;
     best.n = type === "hot" ? Math.round(between(30, 60)) : Math.round(between(6, 16));
-    best.kind = kind;
     placed.push(best);
     counts[kind].groups++;
     counts[kind].people += best.n;

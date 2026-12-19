@@ -311,7 +311,7 @@ def generate(seed):
     # Sit it alongside the photographic sources: desaturate a touch, vignette, grain.
     g = arr.mean(axis=2, keepdims=True)
     arr = g + (arr - g) * 0.92
-    gu, gv = np.mgrid[0:SIZE, 0:SIZE][1] / SIZE, np.mgrid[0:SIZE, 0:SIZE][0] / SIZE
+    gv, gu = np.mgrid[0:SIZE, 0:SIZE] / SIZE
     arr *= (1 - 0.13 * smoothstep(0.38, 0.80, np.hypot(gu - 0.5, gv - 0.5)))[..., None]
     arr += rng.normal(0, 2.2, arr.shape)
 

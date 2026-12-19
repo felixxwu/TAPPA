@@ -22,6 +22,12 @@ fn color(c: &Config, name: &str) -> [f32; 4] {
     [at(0), at(1), at(2), at(3)]
 }
 
+fn vec3(c: &Config, name: &str) -> [f32; 3] {
+    let list = c.get(name).and_then(Value::as_list).unwrap_or_else(|| panic!("config field {name} is not a vector"));
+    let at = |i: usize| list.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    [at(0), at(1), at(2)]
+}
+
 #[derive(Clone, Debug)]
 pub struct Params {
     pub wheel_radius: f64,
@@ -170,10 +176,7 @@ impl Params {
             smoke_max_per_tick: c.i64("engine_smoke_max_puffs_per_tick"),
             smoke_color: color(c, "engine_smoke_color"),
             smoke_size: f("engine_smoke_size_m"),
-            smoke_local: {
-                let v = color(c, "engine_smoke_offset");
-                [v[0], v[1], v[2]]
-            },
+            smoke_local: vec3(c, "engine_smoke_offset"),
             smoke_growth: n("engine_smoke_growth"),
             smoke_lifetime: n("engine_smoke_lifetime_s"),
             smoke_rise: f("engine_smoke_rise_mps"),

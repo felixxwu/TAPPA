@@ -27,7 +27,6 @@ const CULL_SLACK_M: f32 = 120.0;
 const COVER_CELL_M: f32 = 8.0;
 const COVER_CULL_SLACK_M: f64 = COVER_CELL_M as f64 * 1.5;
 const TERRAIN_DROP_M: [f32; 4] = [0.0, 0.4, 1.2, 4.0];
-const HORIZON_CELLS: usize = 12;
 const HORIZON_REACH_M: f32 = 820.0;
 const HORIZON_SINK_M: f32 = 30.0;
 const STAR_CARDS: usize = 6;
@@ -394,7 +393,7 @@ fn build_props(data: &Value, bake: &level::Bake) -> PropsSource {
         let mut at = glam::Vec2::new(x, z);
         let from_road = at - glam::Vec2::new(road.origin[0], road.origin[2]);
         if from_road.length() < LOG_CLEAR_M {
-            at = glam::Vec2::new(road.origin[0], road.origin[2]) + from_road.normalize_or_zero() * LOG_CLEAR_M;
+            at = glam::Vec2::new(road.origin[0], road.origin[2]) + from_road.try_normalize().unwrap_or(glam::Vec2::X) * LOG_CLEAR_M;
         }
         let basis = glam::Mat3::from_cols_array_2d(&road.basis);
         let turned = glam::Mat3::from_rotation_y(std::f32::consts::FRAC_PI_2) * orthonormal(basis);
@@ -1072,11 +1071,9 @@ fn render_size(path: &CameraPath) -> (u32, u32) {
 impl World {
     fn show_season(&mut self, snow: bool) {
         let picked = &self.inp.season_layers[snow as usize];
-        let mut scales = Vec::new();
-        for (layer, &i) in picked.iter().enumerate() {
-            let (sheet, scale) = padded_sheets(&self.inp.sheets, &[i]);
-            self.renderer.set_tree_sheet(layer as u32, &sheet[0]);
-            scales.extend(scale);
+        let (sheets, scales) = padded_sheets(&self.inp.sheets, picked);
+        for (layer, sheet) in sheets.iter().enumerate() {
+            self.renderer.set_tree_sheet(layer as u32, sheet);
         }
         for (dst, (tint, scale)) in self.params.iter_mut().skip(params::TREE_TINTS).zip(tree_looks(&self.inp.tree_layers, picked, &scales)) {
             *dst = [tint[0], tint[1], tint[2], scale];
@@ -1306,10 +1303,15 @@ fn cut_tag(cut: &[u8]) -> u64 {
     if cut.is_empty() { 0 } else { h.finish() & 0xFF }
 }
 
+fn horizon_cells() -> usize {
+    terrain::Settings::default().horizon_blocks() as usize
+}
+
 fn sunk_vertices(cut: Option<&Vec<u8>>) -> Vec<bool> {
     let Some(cut) = cut.filter(|c| !c.is_empty()) else { return Vec::new() };
-    let n = HORIZON_CELLS + 1;
-    let cell = |x: i64, z: i64| x < 0 || z < 0 || x >= HORIZON_CELLS as i64 || z >= HORIZON_CELLS as i64 || cut[z as usize * HORIZON_CELLS + x as usize] == 1;
+    let h = horizon_cells();
+    let n = h + 1;
+    let cell = |x: i64, z: i64| x < 0 || z < 0 || x >= h as i64 || z >= h as i64 || cut[z as usize * h + x as usize] == 1;
     (0..n * n).map(|i| { let (x, z) = ((i % n) as i64, (i / n) as i64); cell(x - 1, z - 1) && cell(x, z - 1) && cell(x - 1, z) && cell(x, z) }).collect()
 }
 
@@ -1952,13 +1954,14 @@ mod tests {
 
     #[test]
     fn horizon_sinks_only_inside_covered_cells() {
-        let mut cut = vec![0u8; HORIZON_CELLS * HORIZON_CELLS];
+        let h = horizon_cells();
+        let mut cut = vec![0u8; h * h];
         for (x, z) in [(5, 5), (6, 5), (5, 6), (6, 6)] {
-            cut[z * HORIZON_CELLS + x] = 1;
+            cut[z * h + x] = 1;
         }
         let sunk = sunk_vertices(Some(&cut));
         assert_eq!(sunk.iter().filter(|s| **s).count(), 1);
-        assert!(sunk[6 * (HORIZON_CELLS + 1) + 6]);
+        assert!(sunk[6 * (h + 1) + 6]);
         assert!(sunk_vertices(None).is_empty());
     }
 

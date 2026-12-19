@@ -134,14 +134,8 @@ fn ice_at(xz: vec2<f32>) -> f32 {
     if (cutoff >= 1.0) {
         return 0.0;
     }
-    let p = xz * P[8].w;
-    let c = floor(p);
-    let ix = i32(c.x);
-    let iz = i32(c.y);
-    let t = vec2<f32>(ice_fade(p.x - c.x), ice_fade(p.y - c.y));
-    let top = mix(ice_hash(ix, iz), ice_hash(ix + 1, iz), t.x);
-    let bottom = mix(ice_hash(ix, iz + 1), ice_hash(ix + 1, iz + 1), t.x);
-    return ice_fade(clamp((mix(top, bottom, t.y) - cutoff) / ICE_EDGE_WIDTH, 0.0, 1.0));
+    let n = ice_vnoise(xz * P[8].w);
+    return ice_fade(clamp((n - cutoff) / ICE_EDGE_WIDTH, 0.0, 1.0));
 }
 
 fn ice_vnoise(p: vec2<f32>) -> f32 {

@@ -16,27 +16,29 @@ fn project_root(save: &Path) -> PathBuf {
 }
 
 
-fn tree_alpha(root: &Path, kind: &str) -> Option<visibility::AlphaMask> {
+fn tree_alpha(root: &Path, kind: &str) -> Result<visibility::AlphaMask, String> {
     let path = root.join(if kind.contains('/') { format!("tools/{kind}") } else { format!("textures/{kind}") });
+    let shown = path.display().to_string();
+    let bytes = std::fs::read(&path).map_err(|e| format!("{shown}: {e}"))?;
     if kind.ends_with(".webp") {
-        let mut dec = image_webp::WebPDecoder::new(std::io::Cursor::new(std::fs::read(path).ok()?)).ok()?;
+        let mut dec = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| format!("{shown}: {e}"))?;
         let (width, height) = dec.dimensions();
-        let mut buf = vec![0; dec.output_buffer_size()?];
-        dec.read_image(&mut buf).ok()?;
+        let mut buf = vec![0; dec.output_buffer_size().ok_or_else(|| format!("{shown}: no output buffer"))?];
+        dec.read_image(&mut buf).map_err(|e| format!("{shown}: {e}"))?;
         let alpha = if dec.has_alpha() { buf.chunks(4).map(|p| p[3]).collect() } else { vec![255; (width * height) as usize] };
-        return Some(visibility::AlphaMask { width: width as usize, height: height as usize, alpha });
+        return Ok(visibility::AlphaMask { width: width as usize, height: height as usize, alpha });
     }
-    let mut dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).ok()?));
+    let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
     dec.set_transformations(png::Transformations::EXPAND);
-    let mut r = dec.read_info().ok()?;
-    let mut buf = vec![0; r.output_buffer_size()?];
-    let info = r.next_frame(&mut buf).ok()?;
+    let mut r = dec.read_info().map_err(|e| format!("{shown}: {e}"))?;
+    let mut buf = vec![0; r.output_buffer_size().ok_or_else(|| format!("{shown}: no output buffer"))?];
+    let info = r.next_frame(&mut buf).map_err(|e| format!("{shown}: {e}"))?;
     let alpha = match info.color_type.samples() {
         4 => buf.chunks(4).map(|p| p[3]).collect(),
         2 => buf.chunks(2).map(|p| p[1]).collect(),
         _ => vec![255; info.width as usize * info.height as usize],
     };
-    Some(visibility::AlphaMask { width: info.width as usize, height: info.height as usize, alpha })
+    Ok(visibility::AlphaMask { width: info.width as usize, height: info.height as usize, alpha })
 }
 
 fn run(args: &[String]) -> Result<(), String> {
@@ -77,5 +79,16 @@ fn main() {
     if let Err(e) = run(&args) {
         eprintln!("bake: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tree_alpha_tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_tree_texture_is_an_error_not_an_opaque_card() {
+        assert!(tree_alpha(Path::new("/nonexistent-bake-root"), "missing.webp").is_err());
+        assert!(tree_alpha(Path::new("/nonexistent-bake-root"), "missing.png").is_err());
     }
 }

@@ -1,6 +1,7 @@
 # Screenshots each named tree-lab preset with headless Chrome, then tiles them into one line-up image.
 # Serve the repo first (python3 -m http.server 8941 from the repo root), then: tools/tree_lab_lineup.sh "Sitka spruce" "Alder" ...
 # Writes tools/render_out/tree_lineup/; needs Pillow (pip install -r tools/geo/requirements.txt).
+[ $# -gt 0 ] || { echo "usage: tools/tree_lab_lineup.sh \"<preset>\" ..." >&2; exit 1; }
 cd "$(dirname "$0")" && mkdir -p render_out/tree_lineup && cd render_out
 C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ../build_labs.sh || exit 1

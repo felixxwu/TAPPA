@@ -11,8 +11,15 @@ pub static MAX_BEND_DEG: LazyLock<f64> = LazyLock::new(|| Config::defaults().f64
 
 const KEY_IGNORES: [&str; 14] = ["coverWebp", "coverKinds", "logPiles", "fences", "spectators", "teleports", "shops", "rallies", "biomeRle", "farms", "farmSites", "plots", "farmCameras", "neutralKey"];
 
+fn parse(save: &[u8]) -> Result<Value, String> {
+    serde_json::from_slice(save).map_err(|e| format!("save isn't JSON: {e}"))
+}
+
 pub fn keys(save: &[u8]) -> Result<(String, String), String> {
-    let mut d: Value = serde_json::from_slice(save).map_err(|e| format!("save isn't JSON: {e}"))?;
+    keys_of(parse(save)?)
+}
+
+fn keys_of(mut d: Value) -> Result<(String, String), String> {
     if let Some(o) = d.as_object_mut() {
         for k in KEY_IGNORES {
             o.remove(k);
@@ -29,9 +36,9 @@ pub fn neutral_key(save: &[u8]) -> Result<String, String> {
 }
 
 pub fn level_key(save: &[u8]) -> Result<String, String> {
-    let d: Value = serde_json::from_slice(save).map_err(|e| format!("save isn't JSON: {e}"))?;
-    match d.get("neutralKey").and_then(Value::as_str) {
-        Some(stamped) => Ok(stamped.to_string()),
-        None => neutral_key(save),
+    let d = parse(save)?;
+    if let Some(stamped) = d.get("neutralKey").and_then(Value::as_str) {
+        return Ok(stamped.to_string());
     }
+    keys_of(d).map(|(_, neutral)| neutral)
 }

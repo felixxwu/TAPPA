@@ -73,7 +73,14 @@ pub fn pane_rects(count: usize, window: (u32, u32)) -> Vec<[u32; 4]> {
         _ => (2, 2),
     };
     let (cw, ch) = (w / cols, h / rows);
-    (0..count.max(1) as u32).map(|i| [i % cols * cw, i / cols * ch, cw, ch]).collect()
+    (0..count.max(1) as u32)
+        .map(|i| {
+            let (c, r) = (i % cols, i / cols);
+            let pw = if c == cols - 1 { w - c * cw } else { cw };
+            let ph = if r == rows - 1 { h - r * ch } else { ch };
+            [c * cw, r * ch, pw, ph]
+        })
+        .collect()
 }
 
 fn pane_window(rect: [u32; 4]) -> (u32, u32) {
@@ -306,8 +313,12 @@ pub fn pump_streaming(game: &mut Game, jobs: &mut Vec<Job<(JobId, Chunk)>>) {
     }
     let done = &mut game.stream_done;
     jobs.retain(|j| match j.try_take() {
-        Some(r) => {
+        Some(Ok(r)) => {
             done.push(r);
+            false
+        }
+        Some(Err(e)) => {
+            eprintln!("terrain chunk: {e}");
             false
         }
         None => true,
@@ -336,6 +347,17 @@ mod tests {
     #[test]
     fn three_players_give_player_one_the_full_left_half() {
         assert_eq!(pane_rects(3, (1280, 720)), [[0, 0, 640, 720], [640, 0, 640, 360], [640, 360, 640, 360]]);
+    }
+
+    #[test]
+    fn two_and_four_panes_cover_an_odd_sized_window() {
+        for count in [2, 4] {
+            for (w, h) in [(1001, 563), (641, 481)] {
+                let r = pane_rects(count, (w, h));
+                let area: u64 = r.iter().map(|p| p[2] as u64 * p[3] as u64).sum();
+                assert_eq!(area, w as u64 * h as u64, "{count} panes cover {w}x{h}");
+            }
+        }
     }
 
     #[test]

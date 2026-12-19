@@ -96,7 +96,7 @@ def paint_from_video(points, normals, scan_me, to_usd, poses_path, frames_dir):
             capture_output=True, check=True).stdout, np.uint8).reshape(H, W, 3) / 255
         u, v, z, ok = cameras.project(sc, pose, (W, H))
         depth = np.full((H, W), np.inf); np.minimum.at(depth, (v[ok], u[ok]), z[ok])
-        depth = np.minimum.reduce([np.roll(np.roll(depth, a, 0), b, 1) for a in (-1, 0, 1) for b in (-1, 0, 1)])   # close the gaps between scan points
+        depth = np.minimum.reduce([np.pad(depth, 1, constant_values=np.inf)[1 + a:1 + a + H, 1 + b:1 + b + W] for a in (-1, 0, 1) for b in (-1, 0, 1)])   # close the gaps between scan points
         u, v, z, ok = cameras.project(P, pose, (W, H))
         u, v = u.clip(0, W - 1), v.clip(0, H - 1)
         visible = ok & (z <= depth[v, u] + 0.05 * metre)

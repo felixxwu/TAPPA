@@ -26,7 +26,13 @@ impl LabTuft {
 }
 
 fn recipe(json: &str) -> Result<serde_json::Value, JsError> {
-    serde_json::from_str(json).map_err(|e| JsError::new(&format!("bad tuft recipe: {e}")))
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| JsError::new(&format!("bad tuft recipe: {e}")))?;
+    if value.is_object() {
+        Ok(value)
+    } else {
+        Err(JsError::new("bad tuft recipe: expected a JSON object"))
+    }
 }
 
 #[wasm_bindgen]

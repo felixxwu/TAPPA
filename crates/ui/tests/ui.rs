@@ -114,6 +114,20 @@ fn panel_margin_center_and_alignment() {
 }
 
 #[test]
+fn a_capped_width_keeps_its_alignment_edge() {
+    for (align, x) in [(Align::Begin, 0.0), (Align::Center, 45.0), (Align::End, 90.0)] {
+        let mut t = Tree::new();
+        let v = t.add(None, Kind::VBox { sep: 0.0 });
+        let kid = t.add(Some(v), Kind::Control);
+        t.m(kid).min = [20.0, 10.0];
+        t.m(kid).max_w = 10.0;
+        t.m(kid).h_align = align;
+        t.layout(v, Rect::new(0.0, 0.0, 100.0, 50.0), &font());
+        assert_eq!(t.n(kid).rect, Rect::new(x, 0.0, 10.0, 10.0), "{align:?}");
+    }
+}
+
+#[test]
 fn scroll_container_clips_and_clamps() {
     let mut t = Tree::new();
     let root = page(&mut t);
@@ -183,7 +197,7 @@ fn theme_helpers_follow_the_house_rules() {
 #[test]
 fn box_styles() {
     let (sel, color) = theme::mark_selected(true);
-    assert_eq!(sel.underline, Some((3.0, theme::GREEN)));
+    assert_eq!(sel.underline, Some((theme::px(3.0) as f32, theme::GREEN)));
     assert_eq!(color, theme::GREEN);
     assert_eq!(theme::mark_selected(false).0.underline, None);
     let p = theme::panel_box(0.9, 18);

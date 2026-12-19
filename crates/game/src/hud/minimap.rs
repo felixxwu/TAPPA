@@ -53,7 +53,6 @@ pub struct Minimap {
     pic_m: f32,
     route_at: Option<V>,
     route_to: String,
-    pub route_stale: bool,
 }
 
 fn dist(a: V, b: V) -> f32 {

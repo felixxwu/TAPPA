@@ -135,6 +135,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `load_font`: The Jersey 10 metrics with the card icons packed under the glyph atlas, ready for `UiPass::new`.
 - `safe_px`: The OS safe area in window pixels (x, y, w, h); empty means the whole window is safe.
 - `inset`: Logical-pixel gaps at the left/top and right/bottom that notches and system bars cover.
+- `shift_quads`: Moves the quads from a given index on by an offset, so a layer laid out for the safe area lands inside the window.
 - `touch`: The on-screen touch controls; the app feeds them fingers and reads what they hold.
 - `run_rev`: The rally-run screen revision last shown.
 - `results_t`: Seconds the stage-cleared picture has been up.

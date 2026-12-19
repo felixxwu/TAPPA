@@ -1185,6 +1185,18 @@ fn the_continue_row_counts_the_stages_already_cleared() {
 }
 
 #[test]
+fn the_continue_row_uses_the_singular_after_one_stage() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    g.systems.run.as_mut().unwrap().k = 0;
+    g.run_key("save_quit");
+    g.run_key("start");
+    let page = g.run_page().unwrap();
+    let cont = page.entries.iter().find(|e| e.key == "continue").expect("a continue row");
+    assert!(cont.desc.starts_with("1 stage cleared of "), "one cleared stage reads singular: {}", cont.desc);
+}
+
+#[test]
 fn continuing_a_saved_run_puts_the_same_draft_back_up() {
     let Some(mut g) = game() else { return };
     let car = drafting(&mut g);

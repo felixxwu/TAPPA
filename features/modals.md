@@ -25,8 +25,8 @@ better, red when worse) and one button per action. `ConfirmSpec` holds:
 - `actions`: `Action { label, key, disabled }`; disabled buttons are greyed and skipped
   by the cursor. Pressing a button reports its `key`.
 - `default_index`: the button focused on open; if it is disabled, the first enabled one.
-- `back_index`: the action Back / cancel picks. The house order puts the leaving action
-  leftmost, so every caller passes 0; a negative index also means 0.
+- `back_index`: the action Back / cancel picks. Most prompts put the leaving action leftmost
+  (0); the wheel-step and FFB-failed prompts pass 1. A negative index also means 0.
 
 `confirm::build` puts the popup in its own `Kind::Layer` root, registers it in
 `Tree::modals` and attaches a `Nav` to it. `confirm::dismiss` takes it out of

@@ -46,8 +46,8 @@ shadow. The helpers:
 - `panel_box(alpha, pad)`: black panel; `Node::panel_style` defaults to a shadowed one.
 - `btn_box` / `default_button_box(focused, disabled)`: the button faces. Focused is
   `SURFACE_HOVER` with a green underline.
-- `mark_selected` / `mark_panel_focused`: the selected-row treatment, a green underline and
-  green text.
+- `mark_selected` / `mark_panel_focused`: the selected-row treatment, a green underline (3 px via `px()`) and
+  green text, with a 10 px margin.
 - `shadowed(box)`: turns the shadow on.
 
 The shadow is hard and zero-blur, offset `shadow_offset()` (5 authored px) down-right in

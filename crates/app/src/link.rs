@@ -148,7 +148,11 @@ impl Sound {
     pub fn frame(&mut self, game: &mut Game, seat_games: &mut [&mut Game], seat_ids: &[String], ctx: Context) {
         self.decoding.retain(|(id, job)| match job.try_take() {
             None => true,
-            Some(done) => {
+            Some(Err(e)) => {
+                eprintln!("track decode: {e}");
+                false
+            }
+            Some(Ok(done)) => {
                 if let Ok(track) = done {
                     self.handle.send(Command::Track { id: *id, track: Arc::new(track) });
                 }

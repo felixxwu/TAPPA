@@ -82,12 +82,13 @@ profile.
 - For the cloud layer: `has_unsynced`, `mark_synced`, `adopt_profile` (a downloaded profile through
   the same `migrate` + `sanitise` as a file, keeping this device's settings) and
   `write_conflict_backup` (`profile.json.conflict.bak`).
-- `grant_car` adds to the `cars` list.
+- `grant_car` adds to the `cars` list, with an id above every id already listed even if `next_instance_id` lags behind.
 
 ## Durability
 
 - **Backup:** `save::write_profile` copies the current file to `profile.json.bak` before writing, so
-  one generation is kept.
+  one generation is kept. An unreadable current file is not copied: `.bak` keeps the last readable
+  copy (the unreadable one is already in `profile.json.corrupt.bak`).
 - **Debounced:** `save` arms a `SAVE_DEBOUNCE_SEC` (1 s) max-wait, so a burst of changes is one write.
 - **Load fallback chain** (`save::load_or_new`): primary → `.tmp` (a write whose rename failed) →
   `.bak` → fresh default. An unreadable primary is first copied to `profile.json.corrupt.bak`, which

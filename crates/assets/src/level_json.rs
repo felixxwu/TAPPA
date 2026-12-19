@@ -46,6 +46,9 @@ fn load_webp(b64: &str) -> Result<(Vec<u8>, usize), String> {
 pub fn decode_height(d: &Value) -> Result<Vec<f32>, String> {
     let Some(s) = d["heightWebp"].as_str() else { return Ok(Vec::new()) };
     let (px, ch) = load_webp(s)?;
+    if ch < 2 {
+        return Err(format!("height webp has {ch} channel(s), needs R and G"));
+    }
     Ok(px.chunks_exact(ch).map(|p| ((((p[0] as i32) << 8 | p[1] as i32) - 32768) as f64 / 10.0) as f32).collect())
 }
 
@@ -73,9 +76,6 @@ pub fn decode_trees(d: &Value) -> Result<Vec<f64>, String> {
 pub fn load(bytes: &[u8]) -> Result<LevelJson, String> {
     let d: Value = serde_json::from_slice(bytes).map_err(|e| format!("not JSON: {e}"))?;
     Ok(LevelJson { trees: decode_trees(&d)?, height: decode_height(&d)?, cover: decode_cover(&d)? })
-}
-
-impl LevelJson {
 }
 
 #[cfg(test)]

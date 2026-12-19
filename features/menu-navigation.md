@@ -44,7 +44,8 @@ Each page is a `ui::Tree` subtree. After building it, the page calls
    falls back to one widget per row in tree order. Disabled and hidden widgets are
    skipped.
 3. **Grab** — the cursor is seated on `first` (or the first focusable widget) on the next
-   `Nav::update`, and again whenever the page goes from hidden to shown.
+   `Nav::update`, and again whenever the page goes from hidden to shown. If the focused
+   widget has left the rows, focus moves to the first row item.
 4. **Back** — with `has_back`, Back is reported as `Outcome::Back`; the page maps it to
    its `back_key` (`Page::intent` in `crates/game/src/pages/common.rs`).
 5. **Scroll-follow** — every `Kind::Scroll` under the root gets `follow_focus`, so moving

@@ -13,7 +13,7 @@ impl Rng {
     }
 
     pub fn from_state(state: u64) -> Rng {
-        Rng(state | 1)
+        Rng(state.max(1))
     }
 
     pub fn next_u64(&mut self) -> u64 {
@@ -48,5 +48,17 @@ mod tests {
     fn below_draws_the_same_numbers_whatever_the_width_of_usize() {
         let mut rng = Rng::new(1);
         assert_eq!([(); 4].map(|_| rng.below(50_000)), [21881, 19523, 10897, 15848]);
+    }
+
+    #[test]
+    fn a_restored_state_continues_the_same_draws() {
+        let mut saved = Rng::new(1);
+        while saved.state() % 2 == 1 {
+            saved.next_u64();
+        }
+        let mut restored = Rng::from_state(saved.state());
+        let from_saved: Vec<u64> = (0..8).map(|_| saved.next_u64()).collect();
+        let from_restored: Vec<u64> = (0..8).map(|_| restored.next_u64()).collect();
+        assert_eq!(from_saved, from_restored);
     }
 }

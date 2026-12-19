@@ -189,6 +189,10 @@ pub fn road_of<'a>(g: &'a Graph, route: &'a [usize]) -> impl Iterator<Item = usi
     route.iter().copied().filter(|&n| !near_junction(g, n, n, JUNCTION_STEPS))
 }
 
+pub fn widths(sw: &[f32], route: &[usize]) -> Vec<f32> {
+    route.iter().map(|&i| sw.get(i).copied().unwrap_or(0.0)).collect()
+}
+
 pub fn start_on_straight(g: &Graph, s: Stage) -> Option<Stage> {
     let mut cum = vec![0.0];
     for w in s.ids.windows(2) {

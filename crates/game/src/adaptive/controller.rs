@@ -442,6 +442,7 @@ impl Controller {
             self.fail(i, now);
             self.at_floor = true;
             self.knobs[i].set_level(from);
+            self.changes.push(Change { knob: i, level: self.knobs[i].level, at_s: now });
             self.exp = None;
             self.last_decision_s = now;
             return;

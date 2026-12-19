@@ -168,9 +168,10 @@ pub fn separation_force(i: usize, pos: &[V2], upright: &[bool], radius: f64, gri
         }
         return force;
     }
+    let reach = (radius / cell).ceil() as i32;
     let base = cell_key(here, cell);
-    for ox in -1..2 {
-        for oz in -1..2 {
+    for ox in -reach..=reach {
+        for oz in -reach..=reach {
             if let Some(idxs) = grid.get(&(base.0 + ox, base.1 + oz)) {
                 for &j in idxs {
                     push(j, &mut force);

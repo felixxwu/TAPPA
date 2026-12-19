@@ -218,7 +218,7 @@ impl Run {
 
     pub fn group_clear(&mut self) {
         let stage = self.params.stage_pay(self.pay_mult, self.k);
-        self.pay = Payout { stage, fast: 0, coins: (self.coins_got as f64 * self.params.coin_pay * self.pay_mult).round() as i64, stunts: self.pay.stunts };
+        self.pay = Payout { stage, fast: 0, coins: self.coins_pay(), stunts: self.pay.stunts };
         self.earned += self.pay.total();
         self.phase = Phase::Cleared;
     }
@@ -397,6 +397,10 @@ impl Run {
         (self.params.coin_pay * self.pay_mult).round() as i64
     }
 
+    fn coins_pay(&self) -> i64 {
+        self.coins_got * self.coin_value()
+    }
+
     fn cut_penalty(&self, left: usize, off_s: f64) -> f64 {
         let at = |i: usize| self.pace.get(i).copied().unwrap_or(0.0);
         let p = self.params.cut_mult * (at(self.progress) - at(left)) - off_s;
@@ -414,7 +418,7 @@ impl Run {
         self.pay = Payout {
             stage,
             fast: ((spare * self.params.fast_per_s * mult).round() as i64).min(stage),
-            coins: (self.coins_got as f64 * self.params.coin_pay * mult).round() as i64,
+            coins: self.coins_pay(),
             stunts,
         };
         self.earned += self.pay.total();
@@ -518,6 +522,14 @@ impl Run {
     }
 
     pub fn quit(&mut self) {
+        if matches!(self.phase, Phase::Cleared | Phase::Draft) {
+            self.k += 1;
+            self.offer.clear();
+        }
+        self.halt();
+    }
+
+    pub fn halt(&mut self) {
         if !matches!(self.phase, Phase::Over(_) | Phase::Victory) {
             self.phase = Phase::Over(Reason::Quit);
         }
@@ -837,6 +849,30 @@ mod tests {
     }
 
     #[test]
+    fn quitting_after_a_stage_is_cleared_counts_that_stage() {
+        for advanced in [false, true] {
+            let mut r = Run::new("x", "o", 1.0, 1, params());
+            r.begin_stage(straight(11), steady(11));
+            drive(&mut r, 30.0);
+            assert_eq!(r.phase, Phase::Cleared);
+            if advanced {
+                r.advance(&[]);
+                assert_eq!(r.phase, Phase::Draft);
+            }
+            r.quit();
+            assert_eq!((r.k, r.phase), (1, Phase::Over(Reason::Quit)), "advanced: {advanced}");
+        }
+    }
+
+    #[test]
+    fn quitting_during_a_stage_counts_only_the_stages_before_it() {
+        let mut r = Run::new("x", "o", 1.0, 1, params());
+        r.begin_stage(straight(11), steady(11));
+        r.quit();
+        assert_eq!(r.k, 0);
+    }
+
+    #[test]
     fn last_stage_wins_with_a_bonus_and_a_dearer_opponent_pays_more() {
         let mut a = Run::new("x", "o", 1.0, 1, params());
         let mut b = Run::new("x", "o", 2.0, 1, params());
@@ -892,6 +928,17 @@ mod tests {
         assert_eq!(r.pay.fast, 0);
         assert!(r.pay.coins > 0);
         assert_eq!(r.earned, r.pay.total());
+    }
+
+    #[test]
+    fn coins_pay_what_each_pickup_showed_even_with_a_fractional_multiplier() {
+        let mut r = Run::new("x", "o", 1.25, 1, params());
+        r.params.coin_pay = 10.0;
+        r.begin_stage(straight(11), steady(11));
+        r.coins_got = 2;
+        r.phase = Phase::Over(Reason::Wrecked);
+        r.group_clear();
+        assert_eq!(r.pay.coins, 2 * r.coin_value());
     }
 
     #[test]

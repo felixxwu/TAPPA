@@ -3,7 +3,6 @@
 use gdcompat::streams::hash01;
 
 pub const SNOW: &str = "snow";
-pub const DEFAULT_ID: &str = "dry";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Look {
@@ -57,7 +56,7 @@ fn pick(pool: &[(String, f64)], seed: i64, slot: i64) -> String {
 pub fn draw(pool_text: &str, known: &dyn Fn(&str) -> bool, seed: i64, slot: i64, first: &str) -> String {
     let pool = parse_pool(pool_text, known);
     if pool.is_empty() {
-        return DEFAULT_ID.to_string();
+        return first.to_string();
     }
     let mut id = first.to_string();
     for s in 1..=slot {

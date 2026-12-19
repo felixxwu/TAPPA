@@ -55,7 +55,7 @@ its peak moves sideways with surface and with load per width (`peak_slip_scale`)
 upright and level lines show the slip the tyre is at and the force the curve gives there.
 The curve leaves out camber loss, low-speed boost, the traction ellipse and the force caps.
 The label reads grip used and slip angle, e.g. `FL 62% 4 deg`; `--` and an empty plot mean
-no contact. A sample render is `--ui-shot=hud_yaw`.
+no contact. A sample render is `--ui-shot=hud_yaw`. An unknown `--ui` page is an error.
 
 The percentage is how far up its grip curve the tyre is: its combined slip over the slip it
 peaks at (`engine_sim::tire::grip_fraction`, stored per contact as `slip_use`, read with

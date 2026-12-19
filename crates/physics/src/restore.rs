@@ -56,5 +56,6 @@ pub fn restore_car(car: &mut Car, gw: &mut GameWorld, s: &Value) {
         engine_temp: d["engine_temp"].as_f64().unwrap(),
         gave_up: d["_gave_up"].as_bool().unwrap(),
         rng_state: d["rng_state"].as_i64().unwrap() as u64,
+        wear_rng_state: d["wear_rng_state"].as_i64().unwrap() as u64,
     });
 }

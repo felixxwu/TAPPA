@@ -278,6 +278,10 @@ impl Car {
     }
 }
 
+fn segment_lengths(line: &[V]) -> Vec<f64> {
+    line.windows(2).map(|w| ((w[0][0] - w[1][0]) as f64).hypot((w[0][1] - w[1][1]) as f64).max(1e-3)).collect()
+}
+
 fn radii(line: &[V]) -> Vec<f64> {
     let n = line.len();
     (0..n).map(|i| radius(line[i.saturating_sub(BEND_SPAN)], line[i], line[(i + BEND_SPAN).min(n - 1)])).collect()
@@ -288,8 +292,7 @@ pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     if n < 2 {
         return vec![0.0; n];
     }
-    let d = |a: V, b: V| ((a[0] - b[0]) as f64).hypot((a[1] - b[1]) as f64);
-    let ds: Vec<f64> = line.windows(2).map(|w| d(w[0], w[1]).max(1e-3)).collect();
+    let ds = segment_lengths(line);
     let grip = |i: usize| local.get(i).copied().unwrap_or(1.0) as f64;
     let height = |i: usize| h.get(i).copied().unwrap_or(0.0) as f64;
     let mut v = limits(line, h, local, car);
@@ -318,7 +321,7 @@ pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
 
 pub fn limits(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     let n = line.len();
-    let ds: Vec<f64> = line.windows(2).map(|w| ((w[0][0] - w[1][0]) as f64).hypot((w[0][1] - w[1][1]) as f64).max(1e-3)).collect();
+    let ds = segment_lengths(line);
     let grip = |i: usize| local.get(i).copied().unwrap_or(1.0) as f64;
     let height = |i: usize| h.get(i).copied().unwrap_or(0.0) as f64;
     let bend = radii(line);

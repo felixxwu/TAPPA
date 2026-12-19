@@ -507,6 +507,7 @@ impl Scene {
         let inv = [[e * i - f * h, c * h - b * i, b * f - c * e], [f * g - d * i, a * i - c * g, c * d - a * f], [d * h - e * g, b * g - a * h, a * e - b * d]];
         let white = detail_uv("white");
         let cols: Vec<Rgb> = mats.iter().map(|c| parse(c)).collect();
+        let sun_len = (SUN[0] * SUN[0] + SUN[1] * SUN[1] + SUN[2] * SUN[2]).sqrt();
         for v in geo {
             let p = [
                 m[0] * v.p[0] + m[4] * v.p[1] + m[8] * v.p[2] + m[12],
@@ -525,7 +526,6 @@ impl Scene {
                 }
                 None => [white[0] as f64, white[1] as f64],
             };
-            let sun_len = (SUN[0] * SUN[0] + SUN[1] * SUN[1] + SUN[2] * SUN[2]).sqrt();
             let k = 0.65 + 0.35 * ((n[0] * SUN[0] + n[1] * SUN[1] + n[2] * SUN[2]) / sun_len).max(0.0);
             let col = cols[if cols.len() == 1 { 0 } else { v.mat }];
             self.mesh.pos.extend(p.map(|x| r3(x) as f32));

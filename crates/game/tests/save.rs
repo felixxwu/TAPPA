@@ -17,6 +17,18 @@ fn a_corrupt_primary_falls_back_to_the_backup_and_keeps_a_copy() {
 }
 
 #[test]
+fn a_save_after_a_corrupt_primary_keeps_the_good_backup() {
+    let store = MemStore::default();
+    store.set(KEY, "{not json").unwrap();
+    store.set("profile.json.bak", &json!({"schema_version": SCHEMA_VERSION, "next_instance_id": 9}).to_string()).unwrap();
+    let mut p = Profile::default();
+    p.load_or_new(&store);
+    p.save_now(&store);
+    let bak: serde_json::Value = serde_json::from_str(&store.get("profile.json.bak").unwrap()).unwrap();
+    assert_eq!(bak["next_instance_id"], 9);
+}
+
+#[test]
 fn a_newer_file_starts_fresh_but_is_kept_aside() {
     let store = MemStore::default();
     let newer = json!({"schema_version": SCHEMA_VERSION + 1, "next_instance_id": 9}).to_string();
@@ -56,6 +68,19 @@ fn saving_twice_leaves_the_previous_file_as_the_backup() {
     p.save_now(&store);
     let bak: serde_json::Value = serde_json::from_str(&store.get("profile.json.bak").unwrap()).unwrap();
     assert_eq!(bak["cars"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn a_granted_car_never_reuses_an_instance_id_already_owned() {
+    let store = MemStore::default();
+    let mut p = Profile::default();
+    p.load_or_new(&store);
+    p.doc.insert("next_instance_id".into(), json!(1));
+    p.doc.insert("cars".into(), json!([{"instance_id": 5, "model_id": "x", "tuning": {}}]));
+    let car = p.grant_car("y", 1.0);
+    assert_eq!(car["instance_id"], 6);
+    let ids: Vec<_> = p.doc["cars"].as_array().unwrap().iter().map(|c| c["instance_id"].clone()).collect();
+    assert_eq!(ids, vec![json!(5), json!(6)]);
 }
 
 #[test]

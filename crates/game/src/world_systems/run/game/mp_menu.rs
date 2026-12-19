@@ -120,13 +120,19 @@ impl Game {
                 self.systems.net_cmd = Some(NetCmd::Leave);
                 self.run_bump();
             }
-            (Screen::JoinCode, "join" | "code") => {
-                if let Some(code) = join_code::complete(&self.systems.join_code) {
+            (Screen::JoinCode, "join" | "code") => match join_code::complete(&self.systems.join_code) {
+                Some(code) => {
                     self.systems.lobby_pending = Some(format!("Joining lobby {code}..."));
                     self.systems.net_cmd = Some(NetCmd::Join(code));
                     self.run_bump();
                 }
-            }
+                None => {
+                    if let Some(gap) = join_code::first_gap(&self.systems.join_code) {
+                        self.systems.join_cursor = gap;
+                        self.run_bump();
+                    }
+                }
+            },
             (Screen::JoinCode, k) if k.starts_with("type:") => {
                 (self.systems.join_code, self.systems.join_cursor) = join_code::typed(&self.systems.join_code, self.systems.join_cursor, &k["type:".len()..]);
                 self.run_bump();

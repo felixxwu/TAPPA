@@ -504,7 +504,7 @@ impl Game {
         car.ease(effort);
         let c = &self.config;
         let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 };
-        let widths: Vec<f32> = stage.ids.iter().map(|&i| roads.sw.get(i).copied().unwrap_or(0.0)).collect();
+        let widths = stage::widths(&roads.sw, &stage.ids);
         let raced: Vec<[f32; 2]> = std::iter::once(start).chain(super::target::racing_line(&stage.line, &widths, line)).collect();
         run.shown_line = super::target::racing_line(&stage.line, &widths, super::target::Line { margin_m: c.f64("run_draw_line_margin_m") as f32, ..line });
         let grip: Vec<f32> = raced.iter().map(|&p| road_grip(self, p)).collect();
@@ -729,7 +729,7 @@ impl Game {
                     ink("Rallies started", s.runs.to_string(), "Racing"),
                     ink("Rallies won", s.wins.to_string(), "Racing"),
                     ink("Stages cleared", s.stages.to_string(), "Racing"),
-                    ink("Best run", format!("{} stages", s.best_stage), "Racing"),
+                    ink("Best run", format!("{} {}", s.best_stage, if s.best_stage == 1 { "stage" } else { "stages" }), "Racing"),
                     ink("Biggest margin over the ghost", secs(s.get("best_margin_s")), "Racing"),
                     ink("Cars won", format!("{} of {}", owned.len(), self.catalogue.cars.len()), "Racing"),
                     ink("Coins collected", n("coins"), "Racing"),
@@ -1154,12 +1154,7 @@ impl Game {
     }
 
     fn hp_fraction(&self) -> f32 {
-        let d = &self.car.damage;
-        if d.max_hp > 0.0 {
-            (d.hp / d.max_hp).clamp(0.0, 1.0) as f32
-        } else {
-            0.0
-        }
+        self.car.damage.health_fraction() as f32
     }
 
     fn run_damage_repair(&mut self) {
@@ -1209,7 +1204,7 @@ impl Game {
         if self.run_build_stage() {
             self.systems.run_screen = Screen::Roadmap;
         } else if let Some(r) = self.systems.run.as_mut() {
-            r.quit();
+            r.halt();
             self.systems.run_screen = Screen::Over;
         }
         self.run_bump();

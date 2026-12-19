@@ -17,7 +17,12 @@ fn draw_is_deterministic_never_repeats_and_starts_at_first() {
     let seq: Vec<String> = (0..40).map(|s| weather::draw("a,b,c", &known, 7, s, "a")).collect();
     assert_eq!(seq, (0..40).map(|s| weather::draw("a,b,c", &known, 7, s, "a")).collect::<Vec<_>>());
     assert!(seq.windows(2).all(|w| w[0] != w[1]));
-    assert_eq!(weather::draw("", &known, 7, 3, "a"), weather::DEFAULT_ID);
+}
+
+#[test]
+fn a_pool_with_no_usable_ids_holds_the_level_weather() {
+    assert_eq!(weather::draw("", &known, 7, 3, "b"), "b");
+    assert_eq!(weather::draw("x:1", &known, 7, 3, "b"), "b");
 }
 
 

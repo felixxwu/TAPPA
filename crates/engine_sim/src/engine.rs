@@ -2,33 +2,13 @@
 
 use crate::config::EngineConfig;
 use serde_json::{json, Value};
-use gdcompat::Rng;
+use gdcompat::{is_equal_approx, lerpf, move_toward, Rng};
 use std::f64::consts::TAU;
 
 pub const BOV_BOOST_THRESHOLD: f64 = 0.3;
 pub const THROTTLE_DEADBAND: f64 = 0.001;
 pub const TORQUE_RAMP_TIME: f64 = 0.1;
 pub const MIN_REDLINE_IDLE_RATIO: f64 = 1.5;
-
-fn lerpf(a: f64, b: f64, t: f64) -> f64 {
-    a + (b - a) * t
-}
-
-fn move_toward(from: f64, to: f64, delta: f64) -> f64 {
-    if (to - from).abs() <= delta {
-        to
-    } else {
-        from + (to - from).signum() * delta
-    }
-}
-
-fn is_equal_approx(a: f64, b: f64) -> bool {
-    if a == b {
-        return true;
-    }
-    let tol = (1e-5 * a.abs()).max(1e-5);
-    (a - b).abs() < tol
-}
 
 pub const CLUTCH_OPEN_PEDAL: f64 = 0.95;
 pub const CLUTCH_HOLD_PEAK_TORQUES: f64 = 1.5;

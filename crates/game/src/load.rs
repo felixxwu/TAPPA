@@ -117,14 +117,10 @@ impl Game {
         game.chase = Some(ChaseCamera::new(ChaseParams::from_config(&config, GRAVITY)));
         game.cameras = Some(CameraManager::new(&config, None));
         game.spectators = Some(crate::spectators::Spectators::new(crate::spectators::defs_from_json(&json_spectators), shared.footprints.clone(), Default::default(), &config));
-        game.half_length = hull_half(&setup.body, 2);
-        game.half_width = hull_half(&setup.body, 0);
-        game.exhaust = crate::car_visual::exhaust_locals(&config, &setup.id, setup.wheelbase);
-        game.smoke_local = crate::car_visual::smoke_local(&config, setup.wheelbase, setup.engine_pos);
-        game.lamps = crate::car_visual::lamp_locals(&config, &setup.id);
         game.fitted = config.clone();
         game.body_layout = Some((setup.id.clone(), setup.config.f64("weight_front")));
         game.config = config;
+        game.set_car_locals(setup);
         let _ = game.config.set("level_car_id", config::Value::Str(setup.id.clone()));
         let mut streamer = Streamer::new(terrain, PlanSettings { near_lead_s: game.config.f64("adaptive_near_lead_s"), ..PlanSettings::default() });
         let (here, vel) = game.focus();
@@ -149,11 +145,7 @@ impl Game {
         self.body_layout = Some((setup.id.clone(), setup.config.f64("weight_front")));
         self.new_car_unwrecked();
         self.world.world.ragdolls_ignore(self.car.id);
-        self.half_length = hull_half(&setup.body, 2);
-        self.half_width = hull_half(&setup.body, 0);
-        self.exhaust = crate::car_visual::exhaust_locals(&self.config, &setup.id, setup.wheelbase);
-        self.smoke_local = crate::car_visual::smoke_local(&self.config, setup.wheelbase, setup.engine_pos);
-        self.lamps = crate::car_visual::lamp_locals(&self.config, &setup.id);
+        self.set_car_locals(setup);
         let weather = self.systems.shown.clone();
         if !weather.is_empty() {
             self.show_weather(&weather);
@@ -163,6 +155,14 @@ impl Game {
             c.retarget();
         }
         self.car_swaps += 1;
+    }
+
+    fn set_car_locals(&mut self, setup: &CarSetup) {
+        self.half_length = hull_half(&setup.body, 2);
+        self.half_width = hull_half(&setup.body, 0);
+        self.exhaust = crate::car_visual::exhaust_locals(&self.config, &setup.id, setup.wheelbase);
+        self.smoke_local = crate::car_visual::smoke_local(&self.config, setup.wheelbase, setup.engine_pos);
+        self.lamps = crate::car_visual::lamp_locals(&self.config, &setup.id);
     }
 
     pub fn place_car_at(&mut self, x: f64, z: f64, yaw: f32) {

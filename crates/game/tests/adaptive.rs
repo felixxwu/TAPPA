@@ -93,6 +93,18 @@ fn a_disabled_controller_ignores_samples() {
 }
 
 #[test]
+fn a_resolution_cut_that_saves_nothing_is_reported_back_to_the_caller() {
+    let mut res = Knob::new("resolution", "Resolution", 4);
+    res.last_resort = true;
+    res.level = res.top();
+    let mut c = Controller::new(vec![res], Params::from_config(&Config::defaults()));
+    run(&mut c, 0.0, 6.0, BUDGET * 1.5);
+    let changes = c.take_changes();
+    assert_eq!(changes.last().map(|ch| ch.level), Some(c.knobs[0].level));
+    assert_eq!(c.knobs[0].level, c.knobs[0].top());
+}
+
+#[test]
 fn every_knob_at_its_floor_sets_at_floor() {
     let mut c = two_knobs();
     for k in &mut c.knobs {

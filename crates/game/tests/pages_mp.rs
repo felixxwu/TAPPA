@@ -205,6 +205,31 @@ fn the_leaderboard_shows_everyone_and_continue_is_reachable_by_keyboard_and_pad(
 }
 
 #[test]
+fn a_leaderboard_row_for_a_player_who_has_left_says_so_instead_of_a_zero_number() {
+    let Some(mut g) = game() else { return };
+    let car = g.catalogue_ids()[0].clone();
+    let mut l = Lobby::host("K7Q2", "me");
+    l.receive("p", Msg::Hello { version: PROTOCOL, bake: String::new() }, 0.0);
+    l.propose("rival", 1);
+    l.accept("car");
+    l.receive("p", Msg::Accept { car: "car".into() }, 0.0);
+    l.ready(0);
+    l.receive("p", Msg::Ready { stage: 0 }, 0.0);
+    l.finished(0, true, 12.5, 5.0);
+    l.receive("p", Msg::Finished { id: "p".into(), stage: 0, beat: false, time: 14.25 }, 5.0);
+    l.left("p", 6.0);
+    g.systems.lobby = Some(l);
+    let mut run = Run::new(&car, "rival", 1.0, 6, Params::from_config(&g.config));
+    run.k = 0;
+    run.phase = Phase::Cleared;
+    run.target_s = 80.0;
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Leaderboard;
+    let page = g.run_page().unwrap();
+    assert_eq!(page.entries.iter().map(|e| (e.title.as_str(), e.extra.as_str())).collect::<Vec<_>>(), [("1. Player 1", "0:12.5"), ("2. Player left", "+1.75s")]);
+}
+
+#[test]
 fn the_damage_report_buttons_work_by_keyboard_and_pad_and_repair_skips_the_draft() {
     let (Some(mut g), Some(font)) = (game(), font()) else { return };
     let car = g.catalogue_ids()[0].clone();
@@ -263,4 +288,20 @@ fn a_touch_player_can_type_the_room_code_on_the_on_screen_keypad() {
     tap(&mut m, &mut g, &font, "join");
     assert_eq!(g.systems.net_cmd, Some(NetCmd::Join("ABZJ".into())));
     assert!(m.page.as_ref().unwrap().node("type:a").is_none(), "the keypad goes away while the join is under way");
+}
+
+#[test]
+fn join_with_a_short_code_moves_the_cursor_to_the_first_empty_slot() {
+    let (Some(mut g), Some(font)) = (game(), font()) else { return };
+    g.systems.run_screen = Screen::Main;
+    g.run_key("mp");
+    g.run_key("join");
+    g.systems.net_cmd = None;
+    let mut m = Menus::default();
+    show(&mut m, &g, &font);
+    tap(&mut m, &mut g, &font, "type:a");
+    tap(&mut m, &mut g, &font, "join");
+    assert_eq!(g.systems.net_cmd, None, "a code with empty slots does not join");
+    assert_eq!(g.systems.run_screen, Screen::JoinCode);
+    assert_eq!(g.systems.join_cursor, 1, "Join points the cursor at the first empty slot");
 }

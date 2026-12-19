@@ -147,8 +147,8 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+        if b[i] == b'%' && i + 2 < b.len() && b[i + 1].is_ascii_hexdigit() && b[i + 2].is_ascii_hexdigit() {
+            if let Ok(v) = u8::from_str_radix(s.get(i + 1..i + 3).unwrap_or(""), 16) {
                 out.push(v);
                 i += 3;
                 continue;
@@ -237,7 +237,7 @@ pub fn load(src: &Path, res_dir: &str) -> Result<Model, String> {
         }
         model.meshes.push(surfaces);
     }
-    for scene in document.scenes().take(1) {
+    if let Some(scene) = document.default_scene().or_else(|| document.scenes().next()) {
         let mut stack: Vec<(gltf::Node, String, Mat4)> = scene.nodes().collect::<Vec<_>>().into_iter().rev().map(|n| (n, String::new(), IDENTITY)).collect();
         while let Some((n, parent, parent_xf)) = stack.pop() {
             let local = match n.transform() {
@@ -346,6 +346,7 @@ mod tests {
     fn percent_escapes_decode_and_stray_percents_stay() {
         assert_eq!(percent_decode("a%20b"), "a b");
         assert_eq!(percent_decode("100%"), "100%");
+        assert_eq!(percent_decode("%aé"), "%aé");
     }
 
     #[test]

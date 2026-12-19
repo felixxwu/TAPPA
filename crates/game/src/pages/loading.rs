@@ -42,13 +42,14 @@ pub const TIPS: [&str; 28] = [
 ];
 
 pub fn random_tip(last: &str, pick: &mut dyn FnMut(usize) -> usize) -> &'static str {
+    let last = theme::caps(last);
     for _ in 0..16 {
         let t = TIPS[pick(TIPS.len()) % TIPS.len()];
-        if t != last {
+        if theme::caps(t) != last {
             return t;
         }
     }
-    TIPS.iter().copied().find(|&t| t != last).unwrap_or(TIPS[0])
+    TIPS.iter().copied().find(|&t| theme::caps(t) != last).unwrap_or(TIPS[0])
 }
 
 pub struct Loading {
@@ -94,9 +95,7 @@ impl Loading {
             self.tip_timer += dt;
             if self.tip_timer >= TIP_CYCLE_S {
                 self.tip_timer -= TIP_CYCLE_S;
-                let last = self.step.clone();
-                let next = TIPS.iter().copied().filter(|t| theme::caps(t) != last).collect::<Vec<_>>();
-                self.step = theme::caps(next[pick(next.len()) % next.len()]);
+                self.step = theme::caps(random_tip(&self.step, pick));
             }
         }
         self.dot_timer += dt;

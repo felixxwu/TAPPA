@@ -35,6 +35,10 @@ pub fn complete(code: &str) -> Option<String> {
     slots(code).into_iter().collect()
 }
 
+pub fn first_gap(code: &str) -> Option<usize> {
+    slots(code).iter().position(Option::is_none)
+}
+
 pub fn shown(code: &str, cursor: usize) -> String {
     let s = slots(code);
     let cell = |i: usize, c: Option<char>| {
@@ -89,6 +93,13 @@ mod tests {
         (code, cursor) = typed(&code, cursor, "back");
         assert_eq!((code.as_str(), cursor), ("KA  ", 2));
         assert_eq!(typed("KA  ", 2, "9").0, "KA  ", "digits are not code letters");
+    }
+
+    #[test]
+    fn a_gap_is_found_only_while_the_code_is_incomplete() {
+        assert_eq!(first_gap("KA  "), Some(2));
+        assert_eq!(first_gap(""), Some(0));
+        assert_eq!(first_gap("KAOX"), None);
     }
 
     #[test]

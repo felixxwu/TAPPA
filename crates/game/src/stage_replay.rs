@@ -85,7 +85,7 @@ impl Tape {
     pub fn hp_timeline(&self) -> Vec<f32> {
         self.keys
             .iter()
-            .map(|k| if k.damage.max_hp > 0.0 { (k.damage.hp / k.damage.max_hp).clamp(0.0, 1.0) as f32 } else { 0.0 })
+            .map(|k| k.damage.health_fraction() as f32)
             .collect()
     }
 }

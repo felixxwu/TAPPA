@@ -44,8 +44,11 @@ impl Game {
                     .iter()
                     .enumerate()
                     .map(|(i, s)| {
-                        let n = lobby.player_number(&s.id);
-                        let e = Entry::new("", &format!("{}. Player {}", i + 1, n)).kind(Row::Info);
+                        let who = match lobby.player_number(&s.id) {
+                            0 => "Player left".to_string(),
+                            n => format!("Player {n}"),
+                        };
+                        let e = Entry::new("", &format!("{}. {who}", i + 1)).kind(Row::Info);
                         match (s.time, winner) {
                             (Some(t), _) if i == 0 => e.value(&super::time_text(t), Role::Gold),
                             (Some(t), Some(w)) => e.value(&format!("+{:.2}s", (t - w).max(0.0)), Role::Ink),

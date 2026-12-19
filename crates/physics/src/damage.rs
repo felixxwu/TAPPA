@@ -78,6 +78,7 @@ pub struct DamageSnapshot {
     pub engine_temp: f64,
     pub gave_up: bool,
     pub rng_state: u64,
+    pub wear_rng_state: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -134,6 +135,7 @@ impl Damage {
             engine_temp: self.engine_temp,
             gave_up: self.gave_up,
             rng_state: self.rng.state(),
+            wear_rng_state: self.wear_rng.state(),
         }
     }
 
@@ -148,6 +150,7 @@ impl Damage {
         self.engine_temp = s.engine_temp;
         self.gave_up = s.gave_up;
         self.rng.set_state(s.rng_state);
+        self.wear_rng.set_state(s.wear_rng_state);
     }
 
     pub fn carry_hp(&mut self, hp: f64) {
@@ -198,6 +201,13 @@ impl Damage {
             return 0.0;
         }
         clampf(1.0 - self.hp / self.max_hp, 0.0, 1.0)
+    }
+
+    pub fn health_fraction(&self) -> f64 {
+        if self.max_hp <= 0.0 {
+            return 0.0;
+        }
+        clampf(self.hp / self.max_hp, 0.0, 1.0)
     }
 
     pub fn damage_ramp(&self, cfg: &DamageConfig) -> f64 {
@@ -472,6 +482,19 @@ mod tests {
     }
 
     #[test]
+    fn health_fraction_is_hp_over_max_clamped_and_zero_without_a_max() {
+        let mut d = model();
+        assert_eq!(d.health_fraction(), 1.0);
+        d.hp = 500.0;
+        assert!((d.health_fraction() - 0.5).abs() < 1e-9);
+        d.hp = -10.0;
+        assert_eq!(d.health_fraction(), 0.0);
+        d.hp = 500.0;
+        d.max_hp = 0.0;
+        assert_eq!(d.health_fraction(), 0.0);
+    }
+
+    #[test]
     fn damage_fraction_tracks_hp() {
         let mut d = model();
         assert_eq!(d.damage_fraction(), 0.0);
@@ -592,11 +615,14 @@ mod tests {
         let cfg = DamageConfig::default();
         let mut a = model();
         a.nudge_wheels(300.0, &cfg);
+        a.wear_dampers(300.0, &cfg);
         let snap = a.snapshot();
         let mut b = Damage::new(99);
         b.restore(&snap);
         a.nudge_wheels(300.0, &cfg);
         b.nudge_wheels(300.0, &cfg);
+        a.wear_dampers(300.0, &cfg);
+        b.wear_dampers(300.0, &cfg);
         assert_eq!(a.snapshot(), b.snapshot());
     }
 

@@ -88,6 +88,13 @@ impl Input {
         }
     }
 
+    pub fn release_all(&mut self) {
+        self.keys.clear();
+        self.buttons.clear();
+        self.axes = [0.0; 6];
+        self.refresh();
+    }
+
     pub fn strength(&self, action: usize) -> f32 {
         let dz = ACTIONS[action].deadzone;
         self.events[action]
@@ -96,7 +103,7 @@ impl Input {
                 Ev::Key(k) => self.keys.contains(&k) as u8 as f32,
                 Ev::Button(b) => self.buttons.contains(&b) as u8 as f32,
                 Ev::Motion { axis, value } => {
-                    let v = self.axes.get(axis as usize).copied().unwrap_or(0.0);
+                    let v = self.axis_value(axis);
                     if v * value > 0.0 && v.abs() >= dz { ((v.abs() - dz) / (1.0 - dz)).min(1.0) } else { 0.0 }
                 }
             })
@@ -134,12 +141,16 @@ impl Input {
         }
     }
 
+    fn axis_value(&self, axis: i32) -> f32 {
+        self.axes.get(axis as usize).copied().unwrap_or(0.0)
+    }
+
     fn active(&self, e: Ev, dz: f32) -> bool {
         match e {
             Ev::Key(k) => self.keys.contains(&k),
             Ev::Button(b) => self.buttons.contains(&b),
             Ev::Motion { axis, value } => {
-                let v = self.axes.get(axis as usize).copied().unwrap_or(0.0);
+                let v = self.axis_value(axis);
                 v * value > 0.0 && v.abs() >= dz
             }
         }

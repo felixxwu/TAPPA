@@ -40,10 +40,10 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     let d = c - camera.pos_radius.xyz;
-    if (d.x * d.x + d.y * d.y + d.z * d.z > inst.draw_distance * inst.draw_distance) {
+    let d2 = d.x * d.x + d.y * d.y + d.z * d.z;
+    if (d2 > inst.draw_distance * inst.draw_distance) {
         return;
     }
-    let d2 = d.x * d.x + d.y * d.y + d.z * d.z;
     let extra = inst.mesh_id >> 24u;
     var b = inst.mesh_id & 0xFFFFFFu;
     if (extra > 0u && inst.lod_range > 0.0) {

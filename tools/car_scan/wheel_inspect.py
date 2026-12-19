@@ -7,7 +7,9 @@ import bpy, sys, os, json, math
 import numpy as np
 from mathutils import Vector
 
-argv = sys.argv[sys.argv.index('--') + 1:]
+argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+if not argv:
+    sys.exit('usage: blender -b <scan.blend> --python wheel_inspect.py -- <wheelsDir> [<scan object>]')
 out = argv[0]
 is_scan = (lambda o: o.name == argv[1]) if len(argv) > 1 else (lambda o: 'usd_to_aligned' in o)
 fits = json.load(open(os.path.join(out, 'fits.json')))
@@ -45,7 +47,7 @@ for name, fit in fits.items():
     path = os.path.join(out, f'check_{name}.png')
     px = render_to_array(path)
     yy, xx = np.mgrid[0:SIZE, 0:SIZE] - SIZE / 2 + 0.5
-    grid = (np.abs((xx % 50) - 25) > 24.5) | (np.abs((yy % 50) - 25) > 24.5)   # every 10 cm
+    grid = (np.abs((xx % 50) - 25) >= 24.5) | (np.abs((yy % 50) - 25) >= 24.5)   # every 10 cm
     px[grid] = px[grid] * 0.6 + np.array([0.6, 0.6, 1.0, 1.0]) * 0.4
     ring = np.abs(np.hypot(xx, yy) - fit['radius'] * PX_PER_M) < 1.2
     cross = ((np.abs(xx) < 1) | (np.abs(yy) < 1)) & (np.hypot(xx, yy) < 15)

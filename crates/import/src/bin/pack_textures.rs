@@ -1,16 +1,16 @@
 //! pack_textures <neutral dir>: rewrites every texture `.tapn` in place so it ships as lossy WebP of its base level (the game rebuilds the mips), leaving the source art untouched.
 
 use assets::{container, texture::mip_count};
+use config::Config;
 use serde_json::json;
 use std::{fs, path::Path};
-
-const WEBP_QUALITY: f32 = 90.0;
 
 fn main() {
     let dir = std::env::args().nth(1).unwrap_or_else(|| {
         eprintln!("usage: pack_textures <neutral dir>");
         std::process::exit(2)
     });
+    let quality = Config::defaults().f64("webp_quality") as f32;
     let (mut files, mut before, mut after) = (0, 0usize, 0usize);
     let mut stack = vec![Path::new(&dir).to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -20,7 +20,7 @@ fn main() {
                 stack.push(path);
             } else if path.to_string_lossy().ends_with(".tapn") {
                 let bytes = fs::read(&path).expect("read");
-                if let Some(packed) = pack(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display())) {
+                if let Some(packed) = pack(&bytes, quality).unwrap_or_else(|e| panic!("{}: {e}", path.display())) {
                     files += 1;
                     before += bytes.len();
                     after += packed.len();
@@ -29,10 +29,10 @@ fn main() {
             }
         }
     }
-    println!("pack_textures: {files} textures, {} KiB -> {} KiB (webp q{WEBP_QUALITY})", before / 1024, after / 1024);
+    println!("pack_textures: {files} textures, {} KiB -> {} KiB (webp q{quality})", before / 1024, after / 1024);
 }
 
-fn pack(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
+fn pack(bytes: &[u8], quality: f32) -> Result<Option<Vec<u8>>, String> {
     let Ok((mut header, sections)) = container::read(bytes) else { return Ok(None) };
     if header["kind"] != "texture" {
         return Ok(None);
@@ -52,7 +52,7 @@ fn pack(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
         _ => return Err(format!("{ch} channels")),
     };
     let mut cfg = webp::WebPConfig::new().map_err(|_| "webp config")?;
-    cfg.quality = WEBP_QUALITY;
+    cfg.quality = quality;
     cfg.alpha_quality = 100;
     cfg.exact = 1;
     let webp = enc.encode_advanced(&cfg).map_err(|e| format!("{e:?}"))?;
@@ -75,11 +75,11 @@ mod tests {
         let header = json!({"kind": "texture", "source": "t.png", "width": w, "height": h, "mipmaps": mip_count(w, h), "format": "rgba8"});
         let raw = container::write(header.as_object().unwrap().clone(), &[("pixels", container::zip(&pixels), json!({"type": "u8"}))]);
         let original = Texture::load(&raw).unwrap();
-        let packed = Texture::load(&pack(&raw).unwrap().expect("a texture is packed")).unwrap();
+        let packed = Texture::load(&pack(&raw, 90.0).unwrap().expect("a texture is packed")).unwrap();
         assert_eq!((packed.width, packed.height, packed.mipmaps), (original.width, original.height, original.mipmaps));
         assert_eq!(packed.pixels.len(), original.pixels.len());
         let alpha = |p: &[u8]| p[..w * h * 4].chunks(4).map(|c| c[3]).collect::<Vec<_>>();
         assert_eq!(alpha(&packed.pixels), alpha(&original.pixels));
-        assert!(pack(&pack(&raw).unwrap().unwrap()).unwrap().is_none(), "packing twice is a no-op");
+        assert!(pack(&pack(&raw, 90.0).unwrap().unwrap(), 90.0).unwrap().is_none(), "packing twice is a no-op");
     }
 }

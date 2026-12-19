@@ -76,16 +76,16 @@ fn neutral_while_paused(paused: bool, input: TickInput) -> TickInput {
 
 fn load_replay(path: &str) -> Result<Vec<TickInput>, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    Ok(text
-        .lines()
-        .map(|l| {
+    text.lines()
+        .enumerate()
+        .map(|(i, l)| {
             let mut t = TickInput::default();
             for (slot, v) in t.0.iter_mut().zip(l.split_whitespace()) {
-                *slot = v.parse().unwrap_or(0.0);
+                *slot = v.parse().map_err(|_| format!("{path}: line {}: not a number: {v}", i + 1))?;
             }
-            t
+            Ok(t)
         })
-        .collect())
+        .collect()
 }
 
 #[cfg(test)]
@@ -135,6 +135,16 @@ mod replay_tests {
         assert_eq!(frames[0].0[0], 1.0);
         assert_eq!(frames[0].0[1], 0.5);
         assert_eq!(frames[1].0[1], 0.25);
+    }
+
+    #[test]
+    fn a_line_with_a_bad_number_fails_the_load_and_names_the_line() {
+        let path = std::env::temp_dir().join(format!("replay-bad-{}.txt", std::process::id()));
+        std::fs::write(&path, "1 0.5\n0 oops\n").unwrap();
+        let err = load_replay(path.to_str().unwrap()).unwrap_err();
+        std::fs::remove_file(&path).ok();
+        assert!(err.contains("line 2"), "{err}");
+        assert!(err.contains("oops"), "{err}");
     }
 }
 
@@ -448,10 +458,13 @@ impl Player {
         play.game.systems.can_split = cfg!(not(any(target_os = "ios", target_os = "android")));
         let host = play.game.systems.lobby.as_ref().is_some_and(|l| l.is_host());
         let mut changed = false;
-        if !host && (!self.seats.is_empty() || self.primary_dev.is_some()) {
-            self.seats.clear();
-            self.primary_dev = None;
-            changed = true;
+        if !host {
+            self.seat_rx = None;
+            if !self.seats.is_empty() || self.primary_dev.is_some() {
+                self.seats.clear();
+                self.primary_dev = None;
+                changed = true;
+            }
         }
         if std::mem::take(&mut play.game.systems.local_remove) {
             if let Some(s) = self.seats.pop() {
@@ -513,7 +526,8 @@ impl Player {
         seats::sync_previews(&gfx.gpu, &mut gfx.shell, &mut self.preview_rx, &mut self.preview_failed, &self.opts.paths);
     }
 
-    fn start_play(&mut self, mut game: Game) {
+    fn start_play(&mut self, mut game: Game) -> Result<(), String> {
+        let replay = self.opts.inputs.as_deref().map(load_replay).transpose().map_err(|e| format!("inputs: {e}"))?.unwrap_or_default();
         if self.car_id.is_empty() {
             self.car_id = game::fitting::car_id(&game);
         }
@@ -524,14 +538,6 @@ impl Player {
         if let Some(s) = &mut self.sound {
             s.attach(&mut game, 1);
         }
-        let replay = match self.opts.inputs.as_deref().map(load_replay) {
-            Some(Ok(frames)) => frames,
-            Some(Err(e)) => {
-                eprintln!("inputs: {e}");
-                Vec::new()
-            }
-            None => Vec::new(),
-        };
         let gfx = self.gfx.as_mut().unwrap();
         game.set_yard(gfx.world.yard().to_vec());
         gfx.world.settle_game(&gfx.gpu, &game);
@@ -546,6 +552,7 @@ impl Player {
         self.persist.cloud.set_suspended(self.opts.inputs.is_some());
         gfx.shell.touch.active = platform::input::touchscreen() || game.config.bool("mobile_controls_force");
         self.play = Some(Play { game, input: TickInput::default(), log: Vec::new(), replay, alpha: 1.0 });
+        Ok(())
     }
 
     fn sync_bindings(&mut self) {
@@ -891,6 +898,12 @@ impl App for Player {
                 self.persist.open_link(&url);
             }
         }
+        if ev == Lifecycle::FocusLost {
+            self.controls.release_all();
+            for seat in &mut self.seats {
+                seat.controls.release_all();
+            }
+        }
         if ev == Lifecycle::FocusLost && self.ffb.take().is_some() {
             self.log.line(format_args!("ffb released (window lost focus)"));
         }
@@ -996,7 +1009,10 @@ impl App for Player {
                 self.game_rx = Some(later(async move { game_loop::load_game(&files).await }));
             }
             match self.game_rx.as_ref().map(|rx| rx.try_recv()) {
-                Some(Ok(Ok(game))) => self.start_play(game),
+                Some(Ok(Ok(game))) => match self.start_play(game) {
+                    Ok(()) => {}
+                    Err(e) => return fail(&e),
+                },
                 Some(Ok(Err(e))) => return fail(&e),
                 _ => {}
             }
@@ -1059,6 +1075,7 @@ impl App for Player {
         }
         if std::mem::take(&mut gfx.shell.wheel_off) {
             self.wheel.disabled = true;
+            self.ffb_error = None;
         }
         if let Some(json) = gfx.shell.wheel_config.take() {
             if let Some(config) = game::input::wheel::WheelConfig::from_json(&json) {
@@ -1090,8 +1107,8 @@ impl App for Player {
                     if !self.ffb_warned {
                         self.log.line(format_args!("ffb not opened (retrying every {:.0} s): {e}", FFB_RETRY_MS / 1000.0));
                         self.ffb_warned = true;
-                        self.ffb_error = Some(e);
                     }
+                    self.ffb_error = Some(e);
                 }
             }
         }

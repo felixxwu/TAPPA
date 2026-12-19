@@ -50,7 +50,10 @@ pub fn paint(g: &Gift, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLis
     let line_h = font.height(theme::BODY) + 4.0;
     let scale = car_scale(Rect::new(area.x, area.y, area.w, (area.h - line_h * g.lines.len() as f32).max(0.0)));
     let size = ui::PREVIEW_PX * scale;
-    let c = [mid, (y + size * 0.5).round()];
+    let below = 8.0 + font.height(theme::TITLE) + 4.0 + line_h + 8.0 + line_h * g.lines.len() as f32;
+    let buttons_top = area.bottom() - theme::PAGE_BOTTOM_MARGIN - theme::MENU_ROW_H as f32;
+    let slot = size.min(buttons_top - y - below).max(0.0);
+    let c = [mid, (y + slot * 0.5).round()];
     let grow = ease(t, POP_AT_S - 0.1, 0.6);
     if grow > 0.0 {
         for i in 0..RAYS {
@@ -80,7 +83,7 @@ pub fn paint(g: &Gift, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLis
             out.solid(Rect::new((x - s * flip * 0.5).round(), py.round(), (s * flip).round(), s.round()), fade(COLOURS[i % COLOURS.len()], 1.0 - age / CONFETTI_S));
         }
     }
-    let ny = c[1] + size * 0.5 + 8.0;
+    let ny = c[1] + slot * 0.5 + 8.0;
     let nk = ease(t, POP_AT_S + 0.3, 0.3);
     centred(out, &g.name, ny + (1.0 - nk) * 20.0, theme::TITLE, fade(theme::INK, nk));
     let mut ly = ny + font.height(theme::TITLE) + 4.0;

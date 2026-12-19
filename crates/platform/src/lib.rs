@@ -35,8 +35,12 @@ impl Workers {
 }
 
 impl<T> Job<T> {
-    pub fn try_take(&self) -> Option<T> {
-        self.0.try_recv().ok()
+    pub fn try_take(&self) -> Option<Result<T, String>> {
+        match self.0.try_recv() {
+            Ok(v) => Some(Ok(v)),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err("worker ended without a result".into())),
+        }
     }
 
     pub async fn join(self) -> T {
@@ -281,6 +285,20 @@ mod share_tests {
 #[cfg(test)]
 mod join_tests {
     use super::*;
+
+    #[test]
+    fn polling_a_worker_that_panicked_reports_an_error_instead_of_pending_forever() {
+        let job: Job<u32> = Workers::spawn(|| panic!("worker failed"));
+        let mut reply = None;
+        for _ in 0..5000 {
+            reply = job.try_take();
+            if reply.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(matches!(&reply, Some(Err(e)) if e.contains("worker ended without a result")), "{reply:?}");
+    }
 
     #[test]
     #[should_panic(expected = "worker ended without a result")]

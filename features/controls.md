@@ -33,6 +33,8 @@ Menus don't use the action table: `crates/app/src/shell.rs` `action` maps arrows
 Enter / Space, Backspace / E and the D-pad, A and B straight to nav actions, and Esc /
 Start toggle the pause menu ([menu-navigation.md](menu-navigation.md)).
 
+When the window loses focus, `App::lifecycle` in `crates/app/src/play.rs` calls `Input::release_all` on the primary controls and every split-screen seat, because key-up events sent while unfocused never arrive and would leave the action held.
+
 All actions use a 0.2 deadzone. Triggers and the stick give proportional throttle,
 brake and steering (`Input::strength`). Steering input is a demand on the front tyres'
 available cornering grip, not a wheel angle ([car-physics.md](car-physics.md)).
@@ -74,7 +76,8 @@ The model is `Remap` (`remap.rs`):
 - Each action has two slots, a keyboard key and a controller button/axis. An override
   replaces only its slot's defaults (`Remap::events`), so rebinding the key leaves the
   controller binding alone and vice versa. A trigger or stick is stored as an axis and
-  sign.
+  sign. A saved slot that is unknown or missing a field is left empty (shown as
+  "Unbound") rather than read as a default value.
 - A rebound pause key is translated into an Esc press, and the stock Esc / Start are
   swallowed while they are no longer bound (`App::shell_event` in `play.rs`), so the
   shell's pause toggle follows the binding.

@@ -2,9 +2,26 @@
 
 **Source:** each crate's `#[cfg(test)]` modules and `crates/*/tests/`. **Tests:** this page.
 
-- Run a crate's tests with `cargo test --release -p <crate>`; the whole workspace with
-  `cargo test --release --workspace --no-fail-fast`. Release mode matters: the physics and level
-  tests are slow in debug.
+- Run a crate's tests with `cargo test --release -p <crate>`; the whole workspace or a whole crate
+  only when the user asks. Release mode matters: the physics and level tests are slow in debug.
+  After a change, run the specific tests: `cargo test --release -p <crate> --test <file> <name>`.
+- Parallel runs are safe (temp files are keyed by process id, ports are bound to 0). Cargo serialises
+  `cargo test` on the `target/` lock, so for real parallelism run `cargo test --no-run` once and then
+  the binaries in `target/release/deps/` directly.
+
+## Rules
+
+- Strict TDD: turn each request into a failing test first, then implement. Test the real scenario the
+  user described, not a mock of it.
+- Never test tuning values (`config/game.toml`, authored catalogue entries): no pinned stats,
+  ordering across entries, or "entry X exists". Test the logic that holds for any reasonable values.
+  Sanity guards such as mass > 0 are fine. Ask: would a designer retuning this break the test?
+- Never depend on a specific catalogue entry. Build synthetic input with the fields the code reads.
+- Subagents write code and tests but never run them (`cargo check` is fine). The parent runs the
+  targeted tests after every subagent reports.
+- Fix every failing test you see, including ones already failing. If a green test breaks, suspect the
+  new change first; change the test only if the user asked for the behaviour to change.
+- Don't poll shells to wait for background work; the harness sends a completion notification.
 - Synthetic cars: `physics::testing` (`fixture_cars`, `baseline_car`, `synthetic_setup`,
   `template`). `template()` is the default config on the catalogue's first car with
   its suspension geometry, tyre trail, camber loss and dampers zeroed; tests that need one of those

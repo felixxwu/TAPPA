@@ -33,7 +33,7 @@ fn kit_mass(cat: &Catalogue, mode: i64) -> f64 {
 }
 
 pub fn kit_mode(id: &str) -> Option<i64> {
-    id.strip_prefix("drivetrain:")?.parse().ok()
+    id.strip_prefix("drivetrain:")?.parse().ok().filter(|m| matches!(m, 0..=2))
 }
 
 fn car_spec<'a>(cat: &'a Catalogue, id: &str) -> Option<&'a C> {

@@ -297,7 +297,7 @@ def clear(distfn, margin_trees, margin_cover, box):
     cr[sub][distfn(CX[sub], CZ[sub]) <= margin_cover] = 0
 
 
-for court, b in zip(new_yards, [None] * len(new_yards)):
+for court in new_yards:
     poly = [(p["x"], p["z"]) for p in court]
     xs, zs = [p[0] for p in poly], [p[1] for p in poly]
     clear(lambda x, z, poly=poly: poly_dist(x, z, poly), 2.0, 1.5, (min(xs), min(zs), max(xs), max(zs)))
@@ -313,7 +313,7 @@ print(f"cleared {int(drop.sum())} trees")
 trees = trees[~drop]
 d["treesBin"] = base64.b64encode(trees.tobytes()).decode()
 buf = io.BytesIO()
-Image.fromarray(cr).save(buf, "WEBP", lossless=True, method=6, exact=True)
+Image.fromarray(cr).save(buf, "WEBP", quality=90, method=6, exact=True)
 d["coverWebp"] = base64.b64encode(buf.getvalue()).decode()
 
 d["roads"] += new_roads

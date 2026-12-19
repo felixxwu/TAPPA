@@ -223,7 +223,7 @@ fn one_piece(surface: &mut Mesh, struts: &mut Mesh, body: &Body, s: &Value, st: 
     solid(surface, loft(&bow), color(s));
     for (side, foot) in [-1.0, 1.0].into_iter().zip(feet) {
         let legs = [ring(side * half, foot - SINK, (tilt.sin(), -side * tilt.cos()), 0.0, 1.0), corner(side, 0)];
-        solid(struts, loft(&legs), color(s));
+        solid(struts, loft(&legs), color(st));
     }
 }
 

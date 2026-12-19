@@ -39,7 +39,7 @@ struct Scene<'a> {
     tile_n: usize,
     tile_sphere: Vec<[f32; 4]>,
     tree_sphere: Vec<[f32; 4]>,
-    masks: Vec<Option<AlphaMask>>,
+    masks: Vec<AlphaMask>,
     gcell: f32,
 }
 
@@ -70,7 +70,7 @@ fn height(b: &LevelBake, x: f32, z: f32) -> f32 {
 }
 
 impl<'a> Scene<'a> {
-    fn new(b: &'a LevelBake, tree_alpha: &dyn Fn(&str) -> Option<AlphaMask>) -> Scene<'a> {
+    fn new(b: &'a LevelBake, tree_alpha: &dyn Fn(&str) -> Result<AlphaMask, String>) -> Result<Scene<'a>, String> {
         let half = (b.size / 2.0) as f32;
         let tile_n = b.tree_tile_n as usize;
         let count = b.tree_kind.len();
@@ -100,8 +100,8 @@ impl<'a> Scene<'a> {
             tile_sphere[t] = [c[0], c[1], c[2], r];
         }
         let gcell = if b.size <= 1000.0 { b.step as f32 } else { 3.0 };
-        let masks = b.tree_kinds.iter().map(|k| tree_alpha(k)).collect();
-        Scene { b, half, tile_n, tile_sphere, tree_sphere, masks, gcell }
+        let masks = b.tree_kinds.iter().map(|k| tree_alpha(k)).collect::<Result<Vec<_>, _>>()?;
+        Ok(Scene { b, half, tile_n, tile_sphere, tree_sphere, masks, gcell })
     }
 }
 
@@ -334,7 +334,7 @@ fn render_view(s: &Scene, gr: &Ground, view: &mut View, eye: &Eye) {
             let col = |k: usize| eye.cam_dir([m[k], m[4 + k], m[8 + k]]);
             let o = eye.cam([m[3], m[7], m[11]]);
             let (c0, c1, c2) = (col(0), col(1), col(2));
-            let mask = s.masks[s.b.tree_kind[id] as usize].as_ref();
+            let mask = Some(&s.masks[s.b.tree_kind[id] as usize]);
             for card in 0..STAR_CARDS {
                 let th = (card as f64 * 60.0).to_radians();
                 let (ct, st) = (th.cos() as f32, th.sin() as f32);
@@ -383,8 +383,8 @@ fn windows(b: &LevelBake) -> Vec<[f32; 2]> {
     out
 }
 
-pub fn render_rows(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Option<AlphaMask>, rows: &[usize]) -> Result<Vec<Vec<i32>>, String> {
-    let scene = Scene::new(b, tree_alpha);
+pub fn render_rows(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Result<AlphaMask, String>, rows: &[usize]) -> Result<Vec<Vec<i32>>, String> {
+    let scene = Scene::new(b, tree_alpha)?;
     let win = windows(b);
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for (k, &r) in rows.iter().enumerate() {
@@ -458,13 +458,12 @@ pub fn render_rows(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Opti
 
 const BLOCK: usize = 64;
 
-fn kind_digest(kind: &str, mask: Option<AlphaMask>) -> String {
-    let mut bytes = kind.as_bytes().to_vec();
-    if let Some(m) = mask {
-        bytes.extend((m.width as u64).to_le_bytes());
-        bytes.extend((m.height as u64).to_le_bytes());
-        bytes.extend(m.alpha);
-    }
+fn kind_digest(kind: &str, mask: &AlphaMask) -> String {
+    let mut bytes = (kind.len() as u64).to_le_bytes().to_vec();
+    bytes.extend(kind.as_bytes());
+    bytes.extend((mask.width as u64).to_le_bytes());
+    bytes.extend((mask.height as u64).to_le_bytes());
+    bytes.extend(&mask.alpha);
     sha256(&bytes)
 }
 
@@ -485,7 +484,7 @@ fn height_blocks(b: &LevelBake) -> (usize, Vec<String>) {
     (nb, out)
 }
 
-pub fn render_cached(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Option<AlphaMask>, dir: &Path) -> Result<Vec<Vec<i32>>, String> {
+pub fn render_cached(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Result<AlphaMask, String>, dir: &Path) -> Result<Vec<Vec<i32>>, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let total = row_count(b);
     let win = windows(b);
@@ -497,7 +496,7 @@ pub fn render_cached(b: &LevelBake, draw_m: f32, tree_alpha: &dyn Fn(&str) -> Op
         }
     }
     let code = sha256(include_str!("visibility.rs").as_bytes());
-    let kinds: Vec<String> = b.tree_kinds.iter().map(|k| kind_digest(k, tree_alpha(k))).collect();
+    let kinds = b.tree_kinds.iter().map(|k| Ok(kind_digest(k, &tree_alpha(k)?))).collect::<Result<Vec<String>, String>>()?;
     let (nb, blocks) = height_blocks(b);
     let n = b.n as usize;
     let half = b.size / 2.0;

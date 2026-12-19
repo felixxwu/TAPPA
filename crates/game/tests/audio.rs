@@ -313,6 +313,16 @@ fn a_killed_or_distant_engine_is_silent() {
 }
 
 #[test]
+fn a_nitrous_press_made_while_silent_is_not_fired_when_the_engine_is_heard() {
+    let cfg = Config::defaults();
+    let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 2.0, ..EngineConfig::default() });
+    let mut ea = EngineAudio::default();
+    e.nitrous_delivering = true;
+    assert!(ea.frame(&mut e, &cfg, 0.0, Some(1.0e12)).1.is_empty());
+    assert!(ea.frame(&mut e, &cfg, 0.0, Some(0.0)).1.is_empty());
+}
+
+#[test]
 fn the_synth_config_builds_from_the_game_config() {
     let c = game::audio::engine_feed::synth_config(&Config::defaults());
     assert!(!c.firing_phases().is_empty());

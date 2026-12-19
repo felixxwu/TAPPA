@@ -19,7 +19,7 @@ use platform::input::{Button, DeviceEvent, PadAxis, PadButton, TouchKind};
 use render::stats::Row;
 use render::{FrameStats, Gpu, Renderer, UiPass};
 use ui::nav::Action;
-use ui::{paint, DrawList, FontMetrics, Rect, Tree};
+use ui::{paint, DrawList, FontMetrics, Quad, Rect, Tree};
 
 const DEV_MODE_KEY: &str = "dev_mode";
 fn probe_devices() -> Vec<game::pages::settings::DeviceReport> {
@@ -1068,10 +1068,7 @@ impl Shell {
             if let (Some(g), None, false) = (game, &self.photo, self.menus.replay_up()) {
                 let from = self.list.quads.len();
                 self.paint_hud(g, safe, dt, seconds);
-                for q in &mut self.list.quads[from..] {
-                    q.rect[0] += start[0];
-                    q.rect[1] += start[1];
-                }
+                shift_quads(&mut self.list.quads[from..], start);
             }
             self.menus.update();
             for root in self.menus.roots() {
@@ -1123,10 +1120,7 @@ impl Shell {
         if self.touch.active && self.photo.as_ref().is_some_and(|p| p.shot == Shot::Idle) {
             let from = self.list.quads.len();
             chrome::paint_photo_buttons(safe, &self.font, &mut self.list);
-            for q in &mut self.list.quads[from..] {
-                q.rect[0] += start[0];
-                q.rect[1] += start[1];
-            }
+            shift_quads(&mut self.list.quads[from..], start);
         }
         if !self.touch.active && self.photo.as_ref().is_some_and(|p| p.legend && p.shot == Shot::Idle) {
             for (i, line) in PHOTO_LEGEND.iter().enumerate() {
@@ -1300,10 +1294,7 @@ impl Shell {
         }
         let lobby = game.systems.lobby.as_ref().map(|l| (l.code(), l.count()));
         chrome::paint_money(screen, game.profile.money, lobby, &self.font, &mut self.list);
-        for q in &mut self.list.quads[from..] {
-            q.rect[0] += start[0];
-            q.rect[1] += start[1];
-        }
+        shift_quads(&mut self.list.quads[from..], start);
     }
 
     fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
@@ -1443,6 +1434,13 @@ fn key_char(code: &str, shift: bool) -> Option<char> {
 
 fn fullscreen_rect(in_menu: bool, screen: [f32; 2]) -> Rect {
     if in_menu { chrome::pause_button(screen) } else { chrome::fullscreen_button(screen) }
+}
+
+fn shift_quads(quads: &mut [Quad], by: [f32; 2]) {
+    for q in quads {
+        q.rect[0] += by[0];
+        q.rect[1] += by[1];
+    }
 }
 
 fn is_toggle(ev: &DeviceEvent) -> bool {

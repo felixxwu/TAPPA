@@ -56,6 +56,9 @@ impl Parser<'_> {
         while self.s.get(self.i).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-') {
             self.i += 1;
         }
+        if self.i == start {
+            return Err(format!("expected a key at column {}", start));
+        }
         Ok(String::from_utf8_lossy(&self.s[start..self.i]).into_owned())
     }
 

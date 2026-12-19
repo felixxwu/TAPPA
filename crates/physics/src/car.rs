@@ -356,26 +356,28 @@ impl Car {
                 }
             })
             .collect();
-        {
-            let (mut zf, mut zr, mut nf, mut nr) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
-            for p in &params {
-                if p.traction {
-                    zr += p.hardpoint.z as f64;
-                    nr += 1.0;
-                } else {
-                    zf += p.hardpoint.z as f64;
-                    nf += 1.0;
-                }
+        let (mut front, mut rear, mut nf, mut nr) = (Vec3::ZERO, Vec3::ZERO, 0.0f32, 0.0f32);
+        for p in &params {
+            if p.traction {
+                nr += 1.0;
+            } else {
+                nf += 1.0;
             }
-            if nf > 0.0 && nr > 0.0 && (zr / nr - zf / nf).abs() > 1e-3 {
-                let (zf, zr) = (zf / nf, zr / nr);
-                let front_share = ((zr - com.z as f64) / (zr - zf)).clamp(0.0, 1.0);
-                for p in params.iter_mut() {
-                    let (axle_share, n) = if p.traction { (1.0 - front_share, nr) } else { (front_share, nf) };
-                    let rate = p.stiffness as f64 * mass as f64;
-                    if rate > 0.0 {
-                        p.ride_compression = (mass as f64 * GRAVITY * axle_share / n / rate) as f32;
-                    }
+        }
+        for p in &params {
+            if p.traction {
+                rear = rear + p.hardpoint / nr;
+            } else {
+                front = front + p.hardpoint / nf;
+            }
+        }
+        if nf > 0.0 && nr > 0.0 && (rear.z - front.z).abs() > 1e-3 {
+            let front_share = ((rear.z as f64 - com.z as f64) / (rear.z as f64 - front.z as f64)).clamp(0.0, 1.0);
+            for p in params.iter_mut() {
+                let (axle_share, n) = if p.traction { (1.0 - front_share, nr as f64) } else { (front_share, nf as f64) };
+                let rate = p.stiffness as f64 * mass as f64;
+                if rate > 0.0 {
+                    p.ride_compression = (mass as f64 * GRAVITY * axle_share / n / rate) as f32;
                 }
             }
         }
@@ -398,21 +400,6 @@ impl Car {
                 }
             })
             .collect();
-        let (mut front, mut rear, mut nf, mut nr) = (Vec3::ZERO, Vec3::ZERO, 0.0f32, 0.0f32);
-        for p in &params {
-            if p.traction {
-                nr += 1.0;
-            } else {
-                nf += 1.0;
-            }
-        }
-        for p in &params {
-            if p.traction {
-                rear = rear + p.hardpoint / nr;
-            } else {
-                front = front + p.hardpoint / nf;
-            }
-        }
 
         let mode = DriveMode::from_index(setup["drive_mode"].as_i64().unwrap());
         let drivetrain = Drivetrain::new(
@@ -994,7 +981,7 @@ impl Car {
             "drivetrain": self.drivetrain.snapshot(),
             "damage": {
                 "_gave_up": d.gave_up, "cooling_broken": d.cooling_broken, "engine_temp": d.engine_temp, "hp": d.hp,
-                "invulnerable": d.invulnerable, "max_hp": d.max_hp, "rng_state": d.rng_state as i64, "thermal": d.thermal,
+                "invulnerable": d.invulnerable, "max_hp": d.max_hp, "rng_state": d.rng_state as i64, "wear_rng_state": d.wear_rng_state as i64, "thermal": d.thermal,
                 "wheel_toe": toe,
                 "damper_wear": d.damper_wear,
             },

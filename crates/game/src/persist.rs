@@ -75,7 +75,7 @@ fn saved_pose(v: Option<&Value>, level: &str) -> Option<(f64, f64, f32)> {
 
 pub fn saved_volumes(game: &Game) -> (f64, f64) {
     use crate::audio::{music_director, MASTER_VOLUME_KEY, MUSIC_VOLUME_KEY};
-    let get = |k: &str, d: f64| game.profile.get_setting(k).and_then(Value::as_f64).unwrap_or(d);
+    let get = |k: &str, d: f64| game.profile.get_setting(k).and_then(Value::as_f64).unwrap_or(d).clamp(0.0, 1.0);
     (get(MASTER_VOLUME_KEY, music_director::DEFAULT_MASTER_VOLUME), get(MUSIC_VOLUME_KEY, music_director::DEFAULT_VOLUME))
 }
 

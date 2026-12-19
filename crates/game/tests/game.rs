@@ -196,6 +196,29 @@ fn a_store_var_recording_decodes() {
 }
 
 #[test]
+fn a_format_2_recording_needs_a_pose_for_every_input_row() {
+    for (poses, ok) in [(2, true), (1, false)] {
+        let mut body = Vec::new();
+        body.extend(27u32.to_le_bytes());
+        body.extend(3u32.to_le_bytes());
+        put_str(&mut body, "format");
+        body.extend(2u32.to_le_bytes());
+        body.extend(2u32.to_le_bytes());
+        put_str(&mut body, "ticks");
+        let ticks: Vec<f32> = (0..STRIDE * poses).map(|i| i as f32).collect();
+        put_f32s(&mut body, &ticks);
+        put_str(&mut body, "inputs");
+        body.extend(28u32.to_le_bytes());
+        body.extend(2u32.to_le_bytes());
+        put_f32s(&mut body, &gas().0);
+        put_f32s(&mut body, &TickInput::default().0);
+        let mut file = (body.len() as u32).to_le_bytes().to_vec();
+        file.extend(body);
+        assert_eq!(Recording::parse(&file).is_ok(), ok, "{poses} pose rows for 2 input rows");
+    }
+}
+
+#[test]
 fn the_recorded_hafren_drive_decodes() {
     let Ok(bytes) = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../benchmark/runs/hafren_free.rec")) else { return };
     let rec = Recording::parse(&bytes).unwrap();
@@ -368,6 +391,15 @@ fn an_owned_model_is_not_parked_when_the_yard_is_set() {
     game.profile.cars.push(serde_json::json!("a"));
     game.set_yard(vec![parked("a", 10_000.0), parked("b", 20_000.0)]);
     assert_eq!(game.systems.yard.hidden(), [true, false]);
+}
+
+#[test]
+fn a_for_sale_car_leaves_when_the_owned_record_is_an_object() {
+    let Some(mut game) = quiet_game() else { return };
+    game.set_yard(vec![parked("a", 10_000.0), parked("b", 20_000.0)]);
+    game.profile.cars.push(serde_json::json!({"model_id": "a", "instance_id": 1, "tuning": {}}));
+    game.sync_yard();
+    assert_eq!(game.systems.yard.hidden(), [true, false], "an owned record counts as owning its model");
 }
 
 fn wreck_game() -> Option<Game> {

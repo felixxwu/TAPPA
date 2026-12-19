@@ -134,6 +134,9 @@ impl Batches {
             if t.vertex_bytes % 4 != 0 {
                 return Err(format!("terrain level {i}: vertex_bytes must be a multiple of 4"));
             }
+            if t.indices.iter().any(|&v| v >= t.vertex_count) {
+                return Err(format!("terrain level {i}: an index points past its {} vertices", t.vertex_count));
+            }
             out.terrain_first.push(out.list.len() as u32);
             out.terrain_vertices.push(t.vertex_count);
             out.limits.push(t.slots);
@@ -202,6 +205,13 @@ mod tests {
     fn an_index_past_the_mesh_vertices_is_rejected() {
         let mesh = MeshSource { vertices: vec![Vertex::default(); 3], lods: vec![vec![0, 1, 3]], ..Default::default() };
         let assets = Assets { meshes: vec![mesh], ..Default::default() };
+        assert!(Batches::build(&assets, false).is_err());
+    }
+
+    #[test]
+    fn a_terrain_index_past_the_level_vertices_is_rejected() {
+        let terrain = TerrainLevel { vertex_count: 3, vertex_bytes: 4, indices: vec![0, 1, 3], slots: 5 };
+        let assets = Assets { terrain: vec![terrain], ..Default::default() };
         assert!(Batches::build(&assets, false).is_err());
     }
 

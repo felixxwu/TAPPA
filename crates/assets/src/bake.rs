@@ -102,7 +102,7 @@ impl LevelBake {
     fn _set(&mut self, property: &str, raw: &[u8]) -> Result<(), String> {
         let width = match property {
             "z_heights" => 2,
-            "z_tree_first" | "z_vis_add" | "z_vis_rem" | "z_vis_add_start" | "z_vis_rem_start" => 4,
+            "z_trees" | "z_patches" | "z_tree_first" | "z_vis_add" | "z_vis_rem" | "z_vis_add_start" | "z_vis_rem_start" => 4,
             _ => 1,
         };
         if raw.len() % width != 0 {
@@ -129,7 +129,10 @@ impl LevelBake {
                 let mut i = 0;
                 while i < flat.len() {
                     let points = flat[i] as usize;
-                    let end = i + 1 + points * 2;
+                    let end = points
+                        .checked_mul(2)
+                        .and_then(|n| n.checked_add(i + 1))
+                        .ok_or("a gravel patch runs past the end")?;
                     let pts = flat.get(i + 1..end).ok_or("a gravel patch runs past the end")?;
                     self.patches.push(pts.chunks_exact(2).map(|q| [q[0], q[1]]).collect());
                     i = end;
@@ -375,10 +378,19 @@ mod tests {
     }
 
     #[test]
+    fn gravel_patch_with_an_impossible_point_count_is_an_error() {
+        assert!(LevelBake::default()._set("z_patches", &1.0e30f32.to_le_bytes()).is_err());
+    }
+
+    #[test]
     fn plane_sections_hold_whole_values() {
         assert!(LevelBake::default()._set("z_heights", &[0u8; 4]).is_ok());
         assert!(LevelBake::default()._set("z_heights", &[0u8; 3]).is_err());
         assert!(LevelBake::default()._set("z_vis_add", &[0u8; 8]).is_ok());
         assert!(LevelBake::default()._set("z_vis_add", &[0u8; 6]).is_err());
+        assert!(LevelBake::default()._set("z_trees", &[0u8; 8]).is_ok());
+        assert!(LevelBake::default()._set("z_trees", &[0u8; 6]).is_err());
+        assert!(LevelBake::default()._set("z_patches", &[0u8; 8]).is_ok());
+        assert!(LevelBake::default()._set("z_patches", &[0u8; 6]).is_err());
     }
 }

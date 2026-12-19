@@ -7,7 +7,7 @@ import Vision
 let args = CommandLine.arguments
 guard args.count >= 3 else { print("usage: mask <framesDir> <masksOut> [every]"); exit(1) }
 let inDir = URL(fileURLWithPath: args[1]), outDir = URL(fileURLWithPath: args[2])
-let every = args.count > 3 ? Int(args[3])! : 1
+guard let every = args.count > 3 ? Int(args[3]) : 1, every >= 1 else { print("usage: mask <framesDir> <masksOut> [every]"); exit(1) }
 try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 let names = try FileManager.default.contentsOfDirectory(atPath: inDir.path).filter { $0.hasSuffix(".jpg") }.sorted()
 let context = CIContext()

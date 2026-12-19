@@ -82,11 +82,15 @@ pub fn sanitise(mut p: Doc, known_models: Option<&HashSet<String>>) -> Doc {
     p
 }
 
-fn read_doc(store: &dyn Store, key: &str) -> Option<Doc> {
-    match serde_json::from_str(&store.get(key)?) {
+fn parse_doc(raw: &str) -> Option<Doc> {
+    match serde_json::from_str(raw) {
         Ok(Value::Object(m)) if !m.is_empty() => Some(m),
         _ => None,
     }
+}
+
+fn read_doc(store: &dyn Store, key: &str) -> Option<Doc> {
+    parse_doc(&store.get(key)?)
 }
 
 pub fn load_or_new(store: &dyn Store, key: &str, known_models: Option<&HashSet<String>>) -> Doc {
@@ -111,7 +115,7 @@ pub fn load_or_new(store: &dyn Store, key: &str, known_models: Option<&HashSet<S
 }
 
 pub fn write_profile(store: &dyn Store, key: &str, p: &Doc) -> Result<(), String> {
-    if let Some(old) = store.get(key) {
+    if let Some(old) = store.get(key).filter(|raw| parse_doc(raw).is_some()) {
         store.set(&format!("{key}.bak"), &old)?;
     }
     store.set(key, &Value::Object(p.clone()).to_string())

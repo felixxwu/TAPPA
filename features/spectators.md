@@ -157,7 +157,7 @@ render meshes from it.
 
 `tools/spectator_lab.html` previews the generator through `crates/labs`
 (`spectator_crowd`, `spectator_poses`; run `tools/build_labs.sh` first). It builds a
-crowd from a seed: each person from a handful of primitives (a cylinder for the body's
+crowd from a seed (the Jacket and Hair selects fix those two choices for the whole crowd): each person from a handful of primitives (a cylinder for the body's
 legs, a 6-sided torso, an icosahedron head, partial spheres for hair and hats, a curved
 hair shell for the long and helmet styles, an icosahedron bun; no arms, hands, feet or neck), modelled at 1.75 m and scaled to a height
 from the height range. Random per person: skin, hair (`hair` "random" / "short" / "long" / "helmet" / "bun";

@@ -2,20 +2,21 @@
 
 use bake::visibility::{self, AlphaMask};
 
-fn alpha(kind: &str) -> Option<AlphaMask> {
+fn alpha(kind: &str) -> Result<AlphaMask, String> {
     let path = if kind.contains('/') { format!("tools/{kind}") } else { format!("textures/{kind}") };
-    let mut dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(path).ok()?));
+    let file = std::fs::File::open(&path).map_err(|e| format!("{path}: {e}"))?;
+    let mut dec = png::Decoder::new(std::io::BufReader::new(file));
     dec.set_transformations(png::Transformations::EXPAND);
-    let mut r = dec.read_info().ok()?;
-    let mut buf = vec![0; r.output_buffer_size()?];
-    let info = r.next_frame(&mut buf).ok()?;
+    let mut r = dec.read_info().map_err(|e| format!("{path}: {e}"))?;
+    let mut buf = vec![0; r.output_buffer_size().ok_or("no output buffer")?];
+    let info = r.next_frame(&mut buf).map_err(|e| format!("{path}: {e}"))?;
     let ch = info.color_type.samples();
     let alpha = match ch {
         4 => buf.chunks(4).map(|p| p[3]).collect(),
         2 => buf.chunks(2).map(|p| p[1]).collect(),
         _ => vec![255; info.width as usize * info.height as usize],
     };
-    Some(AlphaMask { width: info.width as usize, height: info.height as usize, alpha })
+    Ok(AlphaMask { width: info.width as usize, height: info.height as usize, alpha })
 }
 
 fn main() {
