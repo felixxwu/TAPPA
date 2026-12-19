@@ -54,6 +54,7 @@ pub struct Assets {
     pub terrain: Vec<TerrainLevel>,
     pub textures: Vec<assets::texture::Texture>,
     pub material: Material,
+    pub instance_limits: Vec<(usize, u32)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +80,7 @@ pub struct Batches {
     terrain_first: Vec<u32>,
     terrain_vertices: Vec<u32>,
     pub coarse: Vec<Coarse>,
+    limits: Vec<u32>,
 }
 
 pub struct Coarse {
@@ -98,6 +100,8 @@ impl Batches {
             }
             out.mesh_first.push(out.list.len() as u32);
             out.mesh_lods.push(m.lods.len() as u32);
+            let limit = assets.instance_limits.iter().find(|l| l.0 == i).map_or(u32::MAX, |l| l.1);
+            out.limits.resize(out.list.len() + m.lods.len(), limit);
             let base_vertex = vertices.len() as i32;
             let shift = if bake_base { base_vertex as u32 } else { 0 };
             vertices.extend_from_slice(&m.vertices);
@@ -127,6 +131,7 @@ impl Batches {
             }
             out.terrain_first.push(out.list.len() as u32);
             out.terrain_vertices.push(t.vertex_count);
+            out.limits.push(t.slots);
             out.list.push(Batch {
                 kind: Kind::Terrain(i as u32),
                 pipe: Pipe::Terrain,
@@ -153,6 +158,16 @@ impl Batches {
         }
     }
 
+    pub fn visible_bases(&self, capacity: u32) -> (Vec<u32>, u64) {
+        let mut end = 0u64;
+        let bases = self.limits.iter().map(|&limit| {
+            let base = end as u32;
+            end += limit.min(capacity) as u64;
+            base
+        });
+        (bases.collect(), end)
+    }
+
     pub fn terrain_id(&self, level: usize) -> u32 {
         self.terrain_first[level]
     }
@@ -162,5 +177,19 @@ impl Batches {
             .iter()
             .flat_map(|b| [b.index_count, 0, b.first_index, b.base_vertex as u32, 0])
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_limited_mesh_reserves_only_its_limit_in_every_level_of_detail() {
+        let mesh = || MeshSource { vertices: vec![Vertex::default(); 3], lods: vec![vec![0, 1, 2]; 2], pipe: Pipe::Prop, coarse: Vec::new() };
+        let terrain = TerrainLevel { vertex_count: 3, vertex_bytes: 4, indices: vec![0, 1, 2], slots: 5 };
+        let assets = Assets { meshes: vec![mesh(), mesh()], terrain: vec![terrain], instance_limits: vec![(1, 2)], ..Default::default() };
+        let (batches, ..) = Batches::build(&assets, false).unwrap();
+        assert_eq!(batches.visible_bases(100), (vec![0, 100, 200, 202, 204], 209));
     }
 }

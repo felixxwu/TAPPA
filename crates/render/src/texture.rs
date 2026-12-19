@@ -49,6 +49,7 @@ pub fn upload_rgba8(device: &wgpu::Device, queue: &wgpu::Queue, t: &Texture) -> 
             wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
         );
         offset += bytes;
+        queue.submit([]);
     }
     Ok(texture)
 }

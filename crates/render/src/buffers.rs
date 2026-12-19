@@ -44,6 +44,7 @@ pub struct Buffers {
     pub camera: wgpu::Buffer,
     pub instances: wgpu::Buffer,
     pub visible: wgpu::Buffer,
+    pub bases: wgpu::Buffer,
     pub args: wgpu::Buffer,
     pub gl_instances: wgpu::Buffer,
     pub base: wgpu::Buffer,
@@ -75,13 +76,14 @@ impl Buffers {
     ) -> Result<Buffers, String> {
         let count = batches.list.len() as u64;
         let instance_bytes = capacity as u64 * std::mem::size_of::<Instance>() as u64;
-        let visible_bytes = count * capacity as u64 * 4;
+        let (bases, visible) = batches.visible_bases(capacity);
+        let visible_bytes = visible * 4;
         if !gl && (instance_bytes > MAX_BINDING || visible_bytes > MAX_BINDING) {
             return Err(format!("{capacity} instances over {count} batches exceed the 128 MiB binding limit"));
         }
         let mut base = vec![0u32; (count as usize * 64).max(64)];
         for b in 0..count as usize {
-            base[b * 64] = b as u32 * capacity;
+            base[b * 64] = bases[b];
             base[b * 64 + 1] = batches.slot_vertices(b);
         }
         let storage = if gl { wgpu::BufferUsages::COPY_DST } else { wgpu::BufferUsages::STORAGE };
@@ -106,6 +108,7 @@ impl Buffers {
             camera: empty(device, "camera", 192, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST),
             instances: empty(device, "instances", instance_bytes, storage | wgpu::BufferUsages::COPY_DST),
             visible: empty(device, "visible", visible_bytes, storage),
+            bases: init(device, "visible bases", cast_slice(&bases), storage),
             gl_instances: empty(
                 device,
                 "gl instances",

@@ -18,11 +18,12 @@ pub struct Live {
     fresh: Vec<u64>,
     released: Vec<(usize, u32)>,
     pub dropped: u32,
+    stale: bool,
 }
 
 impl Live {
     pub fn new(capacity: u32) -> Live {
-        Live { held: HashMap::default(), free: Vec::new(), next: 0, capacity, fresh: Vec::new(), released: Vec::new(), dropped: 0 }
+        Live { held: HashMap::default(), free: Vec::new(), next: 0, capacity, fresh: Vec::new(), released: Vec::new(), dropped: 0, stale: false }
     }
 
     pub fn len(&self) -> usize {
@@ -46,9 +47,14 @@ impl Live {
         self.fresh.len()
     }
 
+    pub fn restock(&mut self) {
+        self.stale = true;
+    }
+
     pub fn retarget(&mut self, keys: &Keys) -> Vec<InstanceChange> {
         let mut out = Vec::new();
-        let gone: Vec<u64> = self.held.keys().filter(|k| !keys.contains(k)).copied().collect();
+        let stale = std::mem::take(&mut self.stale);
+        let gone: Vec<u64> = self.held.keys().filter(|k| stale || !keys.contains(k)).copied().collect();
         for k in gone {
             let (id, slot) = self.held.remove(&k).unwrap();
             if let Some((level, s)) = slot {
@@ -89,5 +95,22 @@ impl Live {
             self.held.insert(k, (id, slot));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restocking_clears_every_held_instance_in_the_next_retarget() {
+        let mut live = Live::new(4);
+        live.held.insert(7, (0, None));
+        live.next = 1;
+        let keys: Keys = [7].into_iter().collect();
+        live.restock();
+        assert!(matches!(live.retarget(&keys)[..], [InstanceChange::Clear(0)]));
+        assert_eq!(live.backlog(), 1);
+        assert!(live.is_empty());
     }
 }

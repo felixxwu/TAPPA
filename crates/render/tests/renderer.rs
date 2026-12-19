@@ -274,3 +274,27 @@ fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
     let hidden = shot(&mut r, None);
     assert!(at(&hidden, 32, 8).iter().all(|&c| c == 0), "mirror still drawn when hidden");
 }
+
+#[test]
+fn limited_meshes_draw_the_same_picture_as_unlimited_ones() {
+    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
+        eprintln!("TAPPA_GPU != 1, skipping");
+        return;
+    }
+    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let draw = |limits: Vec<(usize, u32)>, place: bool| {
+        let assets = Assets { instance_limits: limits, ..assets() };
+        let cfg = Config { width: 64, height: 64, max_instances: 64, ..Default::default() };
+        let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets, cfg).unwrap();
+        let at = |mesh_id, x: f32| Instance { rows: [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], mesh_id, draw_distance: 100.0, lod_range: 0.0, custom: 0.0 };
+        let changes = if place { vec![InstanceChange::Set(0, at(r.batches.mesh_id(0), 500.0)), InstanceChange::Set(1, at(r.batches.mesh_id(1), 0.0))] } else { vec![] };
+        let cam = camera(Vec3::new(0.0, 3.0, 4.0), Vec3::ZERO, r.batch_count());
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &changes, &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        pollster::block_on(r.read_color())
+    };
+    let full = draw(vec![], true);
+    assert_ne!(full, draw(vec![], false), "the second mesh is not in view");
+    assert_eq!(draw(vec![(0, 1), (1, 1)], true), full);
+}

@@ -88,6 +88,12 @@ impl Probe {
             contents: cast_slice(&bases),
             usage: wgpu::BufferUsages::UNIFORM,
         });
+        let offsets: Vec<u32> = (0..BATCHES).map(|b| b * cap).collect();
+        let offset_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("visible bases"),
+            contents: cast_slice(&offsets),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
         let verts: [[f32; 3]; 8] = [
             [-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5],
             [-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5],
@@ -137,6 +143,7 @@ impl Probe {
                 storage(1, compute, true),
                 storage(2, compute, false),
                 storage(3, compute, false),
+                storage(4, compute, true),
             ],
         });
         let draw_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -156,6 +163,7 @@ impl Probe {
                 wgpu::BindGroupEntry { binding: 1, resource: inst_buf.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: visible_buf.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: args_buf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: offset_buf.as_entire_binding() },
             ],
         });
         let draw_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {

@@ -97,8 +97,10 @@ re-renders the `textures/tree*` sheets in headless Chrome.
 
 Under the snow weather each species draws its snowy twin (`trees::SNOW_TREES`: spruce, young
 spruce, birch, alder, rowan, scrub; `dusted_spruce` turns plain when snow is off, `snow_kind`). The
-swap is per layer in the viewer (`tree_layer_of[snow][kind]`), so the bake is unchanged. The snowy
-sheets come from the "Snowy …" presets in `crates/models/data/tree_lab.json`
+swap is per layer in the viewer (`tree_layer_of[snow][kind]`), so the bake is unchanged. The GPU
+sheet array holds only the current season's sheets (`season_sheets`), rewritten on a snow toggle.
+The snowy sheets
+come from the "Snowy …" presets in `crates/models/data/tree_lab.json`
 (`tools/export_tree_lods.sh`).
 
 ## Tree Lab (procedural tree playground)

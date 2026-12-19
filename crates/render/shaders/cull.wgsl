@@ -19,6 +19,7 @@ struct Camera {
 @group(0) @binding(1) var<storage, read> instances: array<Instance>;
 @group(0) @binding(2) var<storage, read_write> visible: array<u32>;
 @group(0) @binding(3) var<storage, read_write> args: array<atomic<u32>>;
+@group(0) @binding(4) var<storage, read> bases: array<u32>;
 
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -61,5 +62,5 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         b = b + k;
     }
     let slot = atomicAdd(&args[b * 5u + 1u], 1u);
-    visible[b * camera.info.x + slot] = i;
+    visible[bases[b] + slot] = i;
 }

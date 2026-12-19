@@ -1,6 +1,7 @@
 //! The level pipelines' shared inputs (group 2): a table of numbers, seven 2D texture slots, the tree sheets and one sampler.
 
 use crate::batches::{Assets, SHEET_LEVELS};
+use assets::texture::Texture;
 
 pub const PARAM_VEC4S: usize = 32;
 const HEADLIGHT_VEC4S: usize = 5;
@@ -49,6 +50,7 @@ fn write_layer(queue: &wgpu::Queue, t: &wgpu::Texture, layer: u32, level: u32, w
         wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
         wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
+    queue.submit([]);
 }
 
 impl Materials {
@@ -123,6 +125,16 @@ impl Materials {
         let out = Materials { layout, bind_group, params, textures: vec![white, sheet] };
         out.set_params(queue, &m.params);
         Ok(out)
+    }
+
+    pub fn set_sheet(&self, queue: &wgpu::Queue, layer: u32, levels: &[Texture; SHEET_LEVELS]) {
+        let sheets = &self.textures[1];
+        for (level, src) in levels.iter().enumerate() {
+            let (w, h) = (sheets.width() >> level, sheets.height() >> level);
+            if (src.width as u32, src.height as u32) == (w, h) && layer < sheets.depth_or_array_layers() {
+                write_layer(queue, sheets, layer, level as u32, w, h, &src.pixels);
+            }
+        }
     }
 
     pub fn set_headlights(&self, queue: &wgpu::Queue, headlights: &[[f32; 4]; HEADLIGHT_VEC4S]) {

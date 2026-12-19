@@ -145,11 +145,11 @@ impl Renderer {
         let terrain_bgl = if gl { group("draw0 terrain", &[camera_entry, terrain_entry]) } else { draw_bgl.clone() };
         let batch_bgl = group("draw1", &[layout_entry(0, vertex, uniform, true)]);
         let cull = (!gl).then(|| {
-            let bgl = group("cull", &[layout_entry(0, compute, uniform, false), layout_entry(1, compute, ro, false), layout_entry(2, compute, rw, false), layout_entry(3, compute, rw, false)]);
+            let bgl = group("cull", &[layout_entry(0, compute, uniform, false), layout_entry(1, compute, ro, false), layout_entry(2, compute, rw, false), layout_entry(3, compute, rw, false), layout_entry(4, compute, ro, false)]);
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("cull"),
                 layout: &bgl,
-                entries: &[bind(0, &buffers.camera), bind(1, &buffers.instances), bind(2, &buffers.visible), bind(3, &buffers.args)],
+                entries: &[bind(0, &buffers.camera), bind(1, &buffers.instances), bind(2, &buffers.visible), bind(3, &buffers.args), bind(4, &buffers.bases)],
             });
             (bgl, bg)
         });
@@ -366,6 +366,10 @@ impl Renderer {
             timestamp_writes: None,
             occlusion_query_set: None,
         })
+    }
+
+    pub fn set_tree_sheet(&self, layer: u32, levels: &[assets::texture::Texture; crate::batches::SHEET_LEVELS]) {
+        self.materials.set_sheet(&self.queue, layer, levels);
     }
 
     pub fn set_params(&self, params: &[[f32; 4]]) {

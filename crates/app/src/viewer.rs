@@ -112,6 +112,7 @@ pub struct Inputs {
     sheets: Vec<Texture>,
     tree_layers: Vec<String>,
     tree_layer_of: [Vec<f32>; 2],
+    season_layers: [Vec<usize>; 2],
     sky: Texture,
     night_sky: Texture,
     car: CarSource,
@@ -185,8 +186,7 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
             }
         }
     }
-    let layer = |k: &str| tree_layers.iter().position(|l| l == k).unwrap_or(0) as f32;
-    let tree_layer_of = [false, true].map(|snow| bake.tree_kinds.iter().map(|k| layer(&game::trees::snow_kind(k, snow))).collect());
+    let (season_layers, tree_layer_of) = season_sheets(&bake.tree_kinds, &tree_layers);
     let (scene_bytes, tree_raw) = (car_scene?, {
         let tree_paths: Vec<String> = tree_layers.iter().map(|k| format!("{a}/{}.tapn", sheet_source(k))).collect();
         platform::load_many(&tree_paths).await
@@ -207,7 +207,7 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     let level_json: Option<Value> = json.as_ref().ok().and_then(|j| serde_json::from_slice(j).ok());
     let ground_ao = ground_ao(&bake, &buildings, level_json.as_ref());
     let (cover_kinds, plots) = level_json.map(|mut j| (j["coverKinds"].take(), j["plots"].take())).unwrap_or_default();
-    Ok(Inputs { bake, path, buildings, textures, sheets, tree_layers, tree_layer_of, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots })
+    Ok(Inputs { bake, path, buildings, textures, sheets, tree_layers, tree_layer_of, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots, season_layers })
 }
 
 const STOCK_DRAW_M: f32 = 200.0;
@@ -484,12 +484,40 @@ fn tree_tint(kind: &str) -> [f32; 3] {
     }
 }
 
-fn padded_sheets(sheets: &[Texture]) -> (Vec<[Texture; SHEET_LEVELS]>, Vec<f32>) {
+fn tree_looks(layers: &[String], picked: &[usize], scales: &[f32]) -> Vec<([f32; 3], f32)> {
+    picked.iter().zip(scales).map(|(&i, s)| (tree_tint(&layers[i]), *s)).collect()
+}
+
+fn season_sheets(kinds: &[String], layers: &[String]) -> ([Vec<usize>; 2], [Vec<f32>; 2]) {
+    let mut picked: [Vec<usize>; 2] = Default::default();
+    let layer_of = [false, true].map(|snow| {
+        let picked = &mut picked[snow as usize];
+        kinds.iter().map(|k| {
+            let kind = game::trees::snow_kind(k, snow);
+            let i = layers.iter().position(|l| *l == kind).unwrap_or(0);
+            let at = picked.iter().position(|&p| p == i).unwrap_or_else(|| {
+                picked.push(i);
+                picked.len() - 1
+            });
+            at as f32
+        }).collect()
+    });
+    let most = picked[0].len().max(picked[1].len());
+    for p in &mut picked {
+        if let Some(&last) = p.last() {
+            p.resize(most, last);
+        }
+    }
+    (picked, layer_of)
+}
+
+fn padded_sheets(sheets: &[Texture], picked: &[usize]) -> (Vec<[Texture; SHEET_LEVELS]>, Vec<f32>) {
     let size = |t: &Texture| (t.width as usize, t.height as usize);
     let step = 1 << (SHEET_LEVELS - 1);
     let h = sheets.iter().map(|t| size(t).1).max().unwrap_or(step).next_multiple_of(step);
     let w = sheets.iter().map(|t| size(t).0).max().unwrap_or(step).next_multiple_of(step);
-    let out = sheets.iter().map(|t| {
+    let out = picked.iter().map(|&i| {
+        let t = &sheets[i];
         let (tw, th) = size(t);
         let mut px = vec![0u8; w * h * 4];
         for y in 0..h {
@@ -508,7 +536,7 @@ fn padded_sheets(sheets: &[Texture]) -> (Vec<[Texture; SHEET_LEVELS]>, Vec<f32>)
             Texture::rgba8(&t.source, w as _, h as _, px.clone())
         })
     });
-    (out.collect(), sheets.iter().map(|t| size(t).0 as f32 / w as f32).collect())
+    (out.collect(), picked.iter().map(|&i| size(&sheets[i]).0 as f32 / w as f32).collect())
 }
 
 fn halved(src: &[u8], w: usize, h: usize) -> Vec<u8> {
@@ -946,7 +974,7 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
     textures.push(frame);
     textures.push(atlas);
     textures.push(inp.ground_ao.clone());
-    let (sheets, scales) = padded_sheets(&inp.sheets);
+    let (sheets, scales) = padded_sheets(&inp.sheets, &inp.season_layers[0]);
     a.material = Material {
         params: params::table(&Look {
             frame_size_m: inp.bake.size as f32,
@@ -955,7 +983,7 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
             tree_fade_m: TUNED.tree_fade_m,
             fog_end_m: TUNED.fog_end_m,
             fog_curve: TUNED.fog_curve,
-            trees: inp.tree_layers.iter().zip(&scales).map(|(k, s)| (tree_tint(k), *s)).collect(),
+            trees: tree_looks(&inp.tree_layers, &inp.season_layers[0], &scales),
         }),
         slots: [Some(0), Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)],
         layers: sheets,
@@ -966,6 +994,7 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
         let (lo, hi) = a.meshes[m].vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(v.pos.into()), hi.max(v.pos.into())));
         (m, ((lo + hi) / 2.0, (hi - lo).length() / 2.0))
     }).collect();
+    a.instance_limits = placed.iter().map(|p| p.0).chain(lines).map(|m| (m, 1)).collect();
     Ok((a, Layout { spheres, levels, vertex_counts, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed, plots, lines, active: Vec::new(), active_from: Vec::new(), line_rev: 0 }))
 }
 
@@ -1047,6 +1076,19 @@ fn render_size(path: &CameraPath) -> (u32, u32) {
 }
 
 impl World {
+    fn show_season(&mut self, snow: bool) {
+        let picked = &self.inp.season_layers[snow as usize];
+        let mut scales = Vec::new();
+        for (layer, &i) in picked.iter().enumerate() {
+            let (sheet, scale) = padded_sheets(&self.inp.sheets, &[i]);
+            self.renderer.set_tree_sheet(layer as u32, &sheet[0]);
+            scales.extend(scale);
+        }
+        for (dst, (tint, scale)) in self.params.iter_mut().skip(params::TREE_TINTS).zip(tree_looks(&self.inp.tree_layers, picked, &scales)) {
+            *dst = [tint[0], tint[1], tint[2], scale];
+        }
+    }
+
     pub fn new(gpu: &Gpu, mut inp: Inputs, width: u32, height: u32) -> Result<World, String> {
         let (width, height) = if width == 0 || height == 0 { render_size(&inp.path) } else { (width, height) };
         let (assets, mut layout) = assemble(&mut inp)?;
@@ -1212,7 +1254,7 @@ fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), t
             }
             let snow = ground.is_some_and(|t| t.snow()) as usize;
             let kind = bake.tree_kind[id] as usize;
-            let layer = inp.tree_layer_of[snow].get(kind).copied().unwrap_or(kind as f32);
+            let layer = inp.tree_layer_of[snow].get(kind).copied().unwrap_or(0.0);
             Want { instance: inst(rows, mesh(layout.card), TUNED.tree_draw_m, layer), terrain: None }
         }
         LINE => {
@@ -1399,7 +1441,8 @@ impl World {
         let snow = game.world_snow();
         if snow != self.snow {
             self.snow = snow;
-            changes.extend(self.live.retarget(&Keys::default()));
+            self.show_season(snow);
+            self.live.restock();
             self.row = -2;
         }
         let lines_changed = self.layout.sync_lines(&mut self.renderer, &self.inp.bake, game.level.as_ref().map_or(&[], |l| &l.active[..]));
@@ -1933,10 +1976,28 @@ mod tests {
     fn sheets_pad_to_one_size_and_report_their_share() {
         let a = Texture::rgba8("a", 2, 2, vec![255; 16]);
         let b = Texture::rgba8("b", 4, 4, vec![255; 64]);
-        let (out, scales) = padded_sheets(&[a, b]);
+        let (out, scales) = padded_sheets(&[a, b], &[0, 1]);
         assert!(out.iter().all(|t| (0..SHEET_LEVELS).all(|n| (t[n].width, t[n].height) == (32 >> n, 32 >> n))));
         assert_eq!(scales, [2.0 / 32.0, 4.0 / 32.0]);
         assert_eq!(out[0][0].pixels[8..16], [0; 8]);
+    }
+
+    #[test]
+    fn one_picked_sheet_is_still_padded_to_the_widest() {
+        let a = Texture::rgba8("a", 2, 2, vec![255; 16]);
+        let b = Texture::rgba8("b", 64, 4, vec![255; 1024]);
+        let (out, scales) = padded_sheets(&[a, b], &[0]);
+        assert_eq!((out.len(), out[0][0].width), (1, 64));
+        assert_eq!(scales, [2.0 / 64.0]);
+    }
+
+    #[test]
+    fn each_season_holds_only_its_own_tree_sheets() {
+        let layers = ["birch.png", "snow_bowed_birch.png", "tree.png"].map(String::from);
+        let kinds = [layers[0].clone(), layers[2].clone()];
+        let (picked, layer_of) = season_sheets(&kinds, &layers);
+        assert_eq!(picked, [vec![0, 2], vec![1, 2]]);
+        assert_eq!(layer_of, [vec![0.0, 1.0], vec![0.0, 1.0]]);
     }
 
     #[test]

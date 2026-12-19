@@ -227,6 +227,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Keys`: Live-set keys; tens of thousands are rebuilt and diffed as the camera moves, so they use a fast hash.
 - `Want`: One thing to draw; a terrain chunk also carries its level and vertex bytes, and gets its slot here.
 - `backlog`: Whether `fill` still has new things to add.
+- `restock`: Makes the next `retarget` clear and re-queue everything held (the snow weather toggled).
 - `retarget`: Clears what left `keys` now and queues what is new for `fill`, most important first.
 - `retarget`: A full table should lose grass tufts first: ground (tag 1), buildings (4), trees (3), then tufts (2). Popped from the back, so sorted last-first.
 - `fill`: Adds up to `budget` of the queued things, asking `make` for each.
@@ -252,7 +253,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Paths`: Where the neutral files live: `assets` holds what the importer wrote (default `build/neutral`), `levels` the level's bake files (default `tools/levels`).
 - `Inputs`: Everything read from disk (or the network on web), decoded but not yet on the GPU.
 - `tree_layers`: The sheet paths `sheets` holds: the bake's tree kinds, then the other version (snowy or plain) of any that has one.
-- `tree_layer_of`: Per bake tree kind, its layer in `sheets` with the snow weather off (0) and on (1).
+- `tree_layer_of`: Per bake tree kind, its layer among that season's uploaded sheets, with the snow weather off (0) and on (1).
 - `cover_kinds`: The level's `coverKinds`: ground-cover recipes by cover id, each a list of layers.
 - `sheet_source`: The 512 px tall sheet to draw; the Welsh species' originals are half that, so they have a second render.
 - `load_car_source`: Just the drawn car `id`, for swapping into a running `World`.
@@ -272,7 +273,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wheel_spec`: The wheel numbers of catalogue car `id`: where `Car._relocate_wheels` puts the wheels and how far each axle's hub rests below its mount.
 - `fit_aero`: Adds car `id`'s aero kit to its drawn model, as one more untextured part.
 - `load_car`: `model` is a catalogue id, with `+aero` after it to wear the aero kit (`fitting::model_key`).
-- `padded_sheets`: The tree sheets share one array texture, so each is stretched to the tallest, padded clear to the widest, and shrunk to every level.
+- `season_sheets`: Which sheets each season draws, both lists the same length so `World::show_season` can rewrite the array in place.
+- `padded_sheets`: The tree sheets share one array texture, so each picked one is stretched to the tallest, padded clear to the widest, and shrunk to every level.
 - `padded_sheets`: Multiples of the smallest level's shrink, so every level is exactly half the one above.
 - `halved`: Averages 2x2 blocks down to `w` x `h`, weighting colour by alpha so clear texels don't darken the edges.
 - `keep_coverage`: Trees are cut out at half alpha, so a shrunk sheet makes its most opaque texels solid until as much is covered as at full size.

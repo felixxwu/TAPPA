@@ -372,6 +372,7 @@ impl Props {
                 .collect();
             let vb = buffer(device, "props vertices", usage, std::mem::size_of_val(all.as_slice()) as u64);
             queue.write_buffer(&vb, 0, cast_slice(&all));
+            queue.submit([]);
             let n = if crowd { 0 } else { 1 };
             let ib = buffer(device, "props instances", usage, if crowd { CROWD_CAPACITY } else { n } as u64 * 48);
             queue.write_buffer(&ib, 0, cast_slice(&rows_identity));
