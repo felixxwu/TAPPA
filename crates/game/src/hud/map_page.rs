@@ -49,6 +49,7 @@ impl MapPage {
 
     pub fn open_at(&mut self, car: V, size: V, size_m: f32) {
         self.open = true;
+        self.down = None;
         self.center = car;
         self.zoom = self.zoom.max(self.view(size, size_m).fit_zoom());
     }
@@ -140,6 +141,16 @@ mod tests {
         let mut p = MapPage::default();
         p.open_at([100.0, 200.0], SIZE, SIZE_M);
         p
+    }
+
+    #[test]
+    fn reopening_the_map_drops_a_drag_whose_release_was_lost() {
+        let mut p = open();
+        p.input(MapInput::Down([100.0, 100.0]), SIZE, SIZE_M);
+        p.input(MapInput::Toggle, SIZE, SIZE_M);
+        p.open_at([100.0, 200.0], SIZE, SIZE_M);
+        p.input(MapInput::Move([300.0, 300.0]), SIZE, SIZE_M);
+        assert_eq!(p.center, [100.0, 200.0]);
     }
 
     #[test]
