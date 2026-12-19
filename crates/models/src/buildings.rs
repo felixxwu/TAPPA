@@ -444,6 +444,21 @@ pub(crate) const X: V3 = V3(1.0, 0.0, 0.0);
 pub(crate) const Y: V3 = V3(0.0, 1.0, 0.0);
 pub(crate) const Z: V3 = V3(0.0, 0.0, 1.0);
 
+fn clip(pts: &[V3], axis: V3, min: f64) -> Vec<V3> {
+    let mut out = Vec::with_capacity(pts.len() + 1);
+    for (i, &p) in pts.iter().enumerate() {
+        let q = pts[(i + 1) % pts.len()];
+        let (dp, dq) = (p.dot(axis) - min, q.dot(axis) - min);
+        if dp >= 0.0 {
+            out.push(p);
+        }
+        if dp * dq < 0.0 {
+            out.push(p.plus(q.add(p.neg()), dp / (dp - dq)));
+        }
+    }
+    out
+}
+
 #[derive(Default)]
 pub(crate) struct Builder {
     p: Vec<f64>,
@@ -457,14 +472,25 @@ impl Builder {
     pub(crate) fn poly(&mut self, pts: &[V3], a: V3, b: V3, strip: &str) {
         let n = a.cross(b).norm();
         let s = strip_index(strip) as f64;
-        let vs: Vec<f64> = pts.iter().map(|p| p.dot(b)).collect();
-        let v0 = vs.iter().cloned().fold(f64::INFINITY, f64::min);
-        let uvs: Vec<[f64; 2]> = pts
-            .iter()
-            .zip(&vs)
-            .map(|(p, v)| [strip_u(p.dot(a) * PPM), 1.0 - (s * STRIP_M + STRIP_M - STRIP_M.min(v - v0)) * PPM / ATLAS_H as f64])
-            .collect();
-        self.fan(pts, &uvs, n);
+        let v0 = pts.iter().map(|p| p.dot(b)).fold(f64::INFINITY, f64::min);
+        let tile = STRIP_W as f64 / PPM;
+        let u0 = pts.iter().map(|p| p.dot(a)).fold(f64::INFINITY, f64::min);
+        let u1 = pts.iter().map(|p| p.dot(a)).fold(f64::NEG_INFINITY, f64::max);
+        for k in ((u0 / tile + 1e-9).floor() as i64)..((u1 / tile - 1e-9).ceil() as i64) {
+            let left = k as f64 * tile;
+            let piece = clip(&clip(pts, a, left), a.neg(), -(left + tile));
+            if piece.len() < 3 {
+                continue;
+            }
+            let uvs: Vec<[f64; 2]> = piece
+                .iter()
+                .map(|p| {
+                    let px = ((p.dot(a) - left) * PPM).clamp(0.0, STRIP_W as f64 - 0.01);
+                    [px / ATLAS_W as f64, 1.0 - (s * STRIP_M + STRIP_M - STRIP_M.min(p.dot(b) - v0)) * PPM / ATLAS_H as f64]
+                })
+                .collect();
+            self.fan(&piece, &uvs, n);
+        }
     }
 
     pub(crate) fn quad(&mut self, o: V3, a: V3, b: V3, w: f64, h: f64, strip: &str) {
@@ -735,6 +761,20 @@ mod tests {
         let m = build("Stone garage", 3, Size { l: Some(10.0), w: Some(6.0), h: None }).unwrap();
         let max_x = m.pos.chunks(3).map(|p| p[0]).fold(f32::MIN, f32::max);
         assert!(max_x >= 5.0);
+    }
+
+    #[test]
+    fn a_wall_crossing_the_strip_width_is_never_squashed_or_mirrored() {
+        let mut m = Builder::default();
+        m.quad(V3(-5.0, 0.0, 0.0), X, Y, 40.0, 3.0, "stone");
+        let px_per_m = PPM / ATLAS_W as f64;
+        for (p, uv) in m.p.chunks(9).zip(m.uv.chunks(6)) {
+            for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+                let (du, dx) = (uv[j * 2] - uv[i * 2], p[j * 3] - p[i * 3]);
+                assert!((du - dx * px_per_m).abs() < 1e-4, "{dx} m of wall shows {} m of texture", du / px_per_m);
+            }
+            assert!(uv.chunks(2).all(|uv| (0.0..=0.5).contains(&uv[0])));
+        }
     }
 
     #[test]

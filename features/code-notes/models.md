@@ -87,7 +87,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `sash`: Sown soil for seeded crop plots, in the free space below the detail cut-outs: a drill of pale seeds every 0.5 m.
 - `sash`: Fine per-pixel grain so flat colours don't read as plastic.
 - `V3`: --- mesh building -----------------------------------------------------------------------
-- `Builder`: Collects flat-shaded triangles. Faces are UV-mapped by projecting onto their own (a, b) axes in metres.
+- `Builder`: Collects flat-shaded triangles. Faces are UV-mapped by projecting onto their own (a, b) axes in metres. `poly` cuts a face at every 16 m of `a` (where the strip repeats), because one triangle spanning the repeat would show the strip squashed and mirrored.
 - `tint`: Colour multiplied into the faces added next; `None` is white.
 - `poly`: `pts`: convex polygon, counter-clockwise seen from the front; `a` is the surface's right, `b` its up.
 - `decal`: A cut-out from the detail strip (door, window...) laid 2 cm proud of a wall.

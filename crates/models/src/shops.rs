@@ -626,7 +626,13 @@ fn fence(s: &mut Scene, g: &M4, kind: &str, pal: Pal, x0: f64, z0: f64, x1: f64,
             }
         }
         "chain" => {
-            s.emit(&box_geo(0.02, 1.8, l), &mul(g, &compose([mx, 1.0, mz], ry, 1.0)), &["#aab"], Some(([mx, 1.0, mz], th)));
+            let panels = (l / 15.8).ceil().max(1.0);
+            let (dx, dz, len) = (th.sin(), th.cos(), l / panels);
+            for i in 0..panels as usize {
+                let at = |along: f64| [x0 + dx * along, 1.0, z0 + dz * along];
+                let from = i as f64 * len;
+                s.emit(&box_geo(0.02, 1.8, len), &mul(g, &compose(at(from + len / 2.0), ry, 1.0)), &["#aab"], Some((at(from - 0.05), th)));
+            }
             bxr(s, g, 0.05, 0.05, l, mx, 1.95, mz, "#777", ry);
         }
         "stone" => bxr(s, g, 0.45, 0.9, l, mx, 0.45, mz, "#8a8478", ry),
@@ -758,6 +764,28 @@ pub fn build(seed: u32, o: &Options) -> Shop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_chain_fence_is_never_squashed_or_mirrored() {
+        use crate::buildings::{ATLAS_W, PPM};
+        use crate::buildings::detail_uv;
+        let mut s = Scene::default();
+        fence(&mut s, &IDENTITY, "chain", &PALETTES[0].1, -20.0, -3.0, 20.0, 9.0);
+        let white = detail_uv("white");
+        let mut chain = 0;
+        for (p, uv) in s.mesh.pos.chunks(9).zip(s.mesh.uv.chunks(6)) {
+            if uv[..2] == white {
+                continue;
+            }
+            chain += 1;
+            for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+                let du_m = (uv[j * 2] - uv[i * 2]).abs() * (ATLAS_W as f32 / PPM as f32);
+                let run_m = (p[j * 3] - p[i * 3]).hypot(p[j * 3 + 2] - p[i * 3 + 2]);
+                assert!((du_m - run_m).abs() < 0.05, "{run_m} m of fence shows {du_m} m of texture");
+            }
+        }
+        assert!(chain > 0);
+    }
 
     #[test]
     fn every_style_builds_a_closed_mesh_with_one_sign_label() {
