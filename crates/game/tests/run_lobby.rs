@@ -335,6 +335,20 @@ fn a_dropped_host_ends_the_run_with_a_message() {
 }
 
 #[test]
+fn losing_the_host_during_the_replay_ends_the_replay() {
+    let Some((mut h, mut g)) = racing() else { return };
+    finish(&mut g);
+    finish(&mut h);
+    pump(&mut h, &mut g);
+    assert_eq!(g.systems.run_screen, Screen::Finish);
+    press(&mut g, "continue");
+    assert!(g.replaying());
+    g.lobby_left("h");
+    assert_eq!(g.systems.run_screen, Screen::Multiplayer);
+    assert!(!g.replaying(), "a replay left running would drive the next stage's car");
+}
+
+#[test]
 fn quitting_a_rally_stops_the_seat_and_makes_it_pick_a_car_again() {
     let Some((mut h, mut g)) = racing() else { return };
     g.systems.local_seat = true;

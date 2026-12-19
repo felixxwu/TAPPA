@@ -31,6 +31,7 @@ keyframe tick the keyframe is put first. The physics engine keeps state of its o
 caches), so this keeps the drive and replay in step: the test drive matches to about 1e-5 rpm.
 
 - The replay car takes no damage (its damage is reset to the first keyframe's each tick) and fells no trees.
+- A run ended from outside while the replay plays (lobby host quits or drops) stops it in `run_abandon`.
 - At the end it loops: frame 0 again and the camera cut back to its first shot. Each jump bumps `car_swaps`, so the
   renderer starts its dust and tyre marks afresh rather than streaking across the map.
 - `in_cockpit` is false while replaying, so a player who drove from the cockpit sees the whole car and no cockpit.

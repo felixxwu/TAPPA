@@ -1266,6 +1266,7 @@ impl Game {
     }
 
     pub(crate) fn run_abandon(&mut self) {
+        self.stop_stage_replay();
         let Some(mut run) = self.systems.run.take() else { return };
         run.quit();
         self.run_finish_stats(&run, false);
