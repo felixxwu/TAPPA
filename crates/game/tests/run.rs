@@ -454,6 +454,23 @@ fn quitting_ends_the_run_and_the_result_leads_back_to_the_main_screen() {
     assert!(g.systems.run.is_none());
 }
 
+#[test]
+fn quitting_again_on_the_result_screen_does_not_count_the_run_twice() {
+    let Some(mut g) = game() else { return };
+    let car = new_player(&mut g);
+    game::fitting::switch_to(&mut g, &car);
+    cleared_run(&mut g, &car);
+    let run = g.systems.run.as_mut().unwrap();
+    run.phase = Phase::Driving;
+    run.k = 2;
+    run.earned = 300;
+    g.run_quit();
+    let once = g.run_stats();
+    assert_eq!(once.stages, 2);
+    g.run_quit();
+    assert_eq!(g.run_stats(), once);
+}
+
 fn wrecked_on_a_stage(g: &mut Game, car: &str, retries: i64) {
     let mut p = Params::from_config(&g.config);
     p.retries = retries;

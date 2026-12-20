@@ -82,7 +82,7 @@ pub fn bush_ids(kinds: &Value) -> HashSet<i64> {
     let mut out = HashSet::new();
     for id in kind_ids(kinds) {
         let Ok(key) = id.parse::<i64>() else { continue };
-        if layers(kinds, id).iter().any(|l| l[0].get("bushRadius").is_some()) {
+        if layers(kinds, id).iter().any(|l| is_bush(&l[0])) {
             out.insert(key);
         }
     }
@@ -220,15 +220,23 @@ mod tests {
     }
 
     #[test]
-    fn tints_average_the_layers_by_density_and_bush_ids_need_a_radius() {
+    fn tints_average_the_layers_by_density() {
         let kinds: Value = serde_json::from_str(
-            r##"{"1":[[{"base":"#ff0000","tip":"#ff0000","bushRadius":0.5},1]],"2":[[{"base":"#000000","tip":"#000000"},0]]}"##,
+            r##"{"1":[[{"base":"#ff0000","tip":"#ff0000"},1]],"2":[[{"base":"#000000","tip":"#000000"},0]]}"##,
         )
         .unwrap();
         let t = tints(&kinds);
         assert_eq!(t[&1].r, 1.0);
         assert_eq!(t[&1].g, 0.0);
         assert!(!t.contains_key(&2));
+    }
+
+    #[test]
+    fn only_bush_shaped_kinds_are_bush_ids_even_when_blades_carry_a_radius() {
+        let kinds: Value = serde_json::from_str(
+            r##"{"1":[[{"shape":"bush","base":"#ff0000","tip":"#ff0000","bushRadius":0.5},1]],"2":[[{"shape":"blades","base":"#000000","tip":"#000000","bushRadius":0.5},1]]}"##,
+        )
+        .unwrap();
         assert_eq!(bush_ids(&kinds), HashSet::from([1]));
     }
 

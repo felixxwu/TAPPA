@@ -6,7 +6,7 @@ use app::viewer::{self, Paths, World};
 fn after_the_loading_screen_the_game_is_visible_and_not_black() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
-    let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), assets: paths.assets.clone(), levels: paths.levels.clone(), car: None };
+    let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
     let Ok(gpu) = pollster::block_on(render::Gpu::new(false)) else { return };
     let Ok(mut game) = pollster::block_on(game_loop::load_game(&files)) else { return };
     let car = game::fitting::car_id(&game);
@@ -40,7 +40,7 @@ fn after_the_loading_screen_the_game_is_visible_and_not_black() {
 fn the_main_menu_opens_behind_the_loading_screen() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
-    let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), assets: paths.assets.clone(), levels: paths.levels.clone(), car: None };
+    let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
     let Ok(gpu) = pollster::block_on(render::Gpu::new(false)) else { return };
     let Ok(mut game) = pollster::block_on(game_loop::load_game(&files)) else { return };
     let Ok(font) = pollster::block_on(shell::load_font(&paths.assets)) else { return };

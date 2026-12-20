@@ -773,9 +773,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(module)`: The level's roadside crowds: which groups exist near the car, where their members stand, who is knocked into a ragdoll. The steering itself is `crowd::Group`; this file places the groups, spawns and drops them with distance, and turns each knocked member into a Jolt capsule from `physics::ragdoll`.
 - `GroupDef`: One entry of the save's `spectators`: a disc of `n` people.
 - `on_road`: They may stand on the road (a road closed to the car behind tape).
-- `Models`: The ten baked figures: how far each one's feet sit above its origin, and the ragdoll capsule that fits the largest.
+- `Models`: The baked figures, one per `kind: "spectator"` entry of the buildings bin: how far each one's feet sit above its origin, and the ragdoll capsule that fits the largest.
 - `from_aabbs`: From each figure's mesh bounds `[x, y, z, size x, size y, z]` in node order.
-- `from_neutral`: From the neutral `spectators.glb.tapn` scene.
+- `from_bin`: From the buildings bin's spectator entries, in file order; an error when there are none.
 - `CarPose`: Where a car is, as the crowds see it at the start of a tick.
 - `Body`: A knocked-over member: its ragdoll body in the physics world.
 - `Live`: A group that exists because the car is near.

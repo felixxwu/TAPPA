@@ -182,20 +182,13 @@ pub async fn replay<S: Sim>(gpu: &Gpu, world: &mut World, sim: &mut S, target: O
 #[derive(Clone)]
 pub struct GameFiles {
     pub rec: String,
-    pub assets: String,
     pub levels: String,
     pub car: Option<String>,
 }
 
 impl Default for GameFiles {
     fn default() -> GameFiles {
-        GameFiles { rec: "benchmark/runs/hafren.rec".into(), assets: "build/neutral".into(), levels: "tools/levels".into(), car: None }
-    }
-}
-
-impl GameFiles {
-    pub fn spectators_path(&self) -> String {
-        format!("{}/models/spectators/spectators.glb.tapn", self.assets)
+        GameFiles { rec: "benchmark/runs/hafren.rec".into(), levels: "tools/levels".into(), car: None }
     }
 }
 
@@ -218,9 +211,9 @@ pub async fn load_game(files: &GameFiles) -> Result<Game, String> {
 
 pub async fn load_game_with(files: &GameFiles, shared: Option<std::sync::Arc<game::SharedLevel>>) -> Result<Game, String> {
     let level_paths = [format!("{}/{LEVEL}.bake.bin", files.levels), format!("{}/{LEVEL}.json", files.levels), format!("{}/{LEVEL}.buildings.bin", files.levels)];
-    let paths: Vec<String> = [files.rec.clone(), files.spectators_path()].into_iter().chain(level_paths.into_iter().filter(|_| shared.is_none())).collect();
+    let paths: Vec<String> = std::iter::once(files.rec.clone()).chain(level_paths.into_iter().filter(|_| shared.is_none())).collect();
     let (mut got, rec_car) = (platform::load_many(&paths).await.into_iter(), files.car.clone());
-    let (rec_bytes, spectators) = (got.next().unwrap()?, got.next().unwrap());
+    let rec_bytes = got.next().unwrap()?;
     let shared = match shared {
         Some(s) => s,
         None => {
@@ -239,9 +232,6 @@ pub async fn load_game_with(files: &GameFiles, shared: Option<std::sync::Arc<gam
     let at = arr(first.origin());
     let spawn = Spawn { pos: at, rot: quat_from_basis(&first.basis()) };
     let mut game = Game::load_shared(shared, cfg, &setup, spawn, rec.seed)?;
-    if let (Some(sp), Ok(bytes)) = (game.spectators.as_mut(), spectators) {
-        sp.set_models(game::spectators::Models::from_neutral(&bytes)?, &game.config);
-    }
     game.pose_feed = true;
     game.replay = Some(rec);
     Ok(game)
@@ -277,12 +267,6 @@ mod tests {
         fn tick_no(&self) -> usize {
             self.ticks
         }
-    }
-
-    #[test]
-    fn the_spectator_models_are_read_from_the_assets_folder_the_page_was_given() {
-        let files = GameFiles { assets: "/b/1/rust/neutral".into(), ..GameFiles::default() };
-        assert_eq!(files.spectators_path(), "/b/1/rust/neutral/models/spectators/spectators.glb.tapn");
     }
 
     #[test]

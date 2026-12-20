@@ -4,7 +4,7 @@ use game::cloud::net::{Poller, Req, Transport};
 use game::cloud::codec::Config;
 use game::persist::Persist;
 use game::save::{MemStore, Store};
-use game::Game;
+use game::{Game, LevelFiles, Spawn};
 use physics::testing::{baseline_car, synthetic_setup};
 use physics::world::GameWorld;
 use physics::{car::Car, Shape};
@@ -26,6 +26,17 @@ fn game() -> Option<Game> {
     gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
     let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
     Some(Game::new(gw, car))
+}
+
+fn level_game() -> Option<Game> {
+    let read = |p: &str| std::fs::read(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).ok();
+    let (bake, level, buildings) = (read("tools/levels/hafren_5km.bake.bin")?, read("tools/levels/hafren_5km.json")?, read("tools/levels/hafren_5km.buildings.bin")?);
+    let catalogue = config::Catalogue::authored();
+    let authored = config::Config::defaults();
+    let mut cfg = authored.clone();
+    let car = catalogue.apply_car(&mut cfg, &authored, 0);
+    let spawn = Spawn { pos: [0.0, 5.0, 0.0], rot: [0.0, 0.0, 0.0, 1.0] };
+    Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).ok()
 }
 
 fn persist(store: &Rc<MemStore>) -> Persist {
@@ -188,18 +199,18 @@ fn a_signed_out_wipe_asks_for_a_reboot_once_the_cover_is_down() {
 
 #[test]
 fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
-    let (Some(mut a), Some(mut b)) = (game(), game()) else { return };
+    let (Some(mut a), Some(mut b)) = (level_game(), level_game()) else { return };
     let store = Rc::new(MemStore::default());
     let mut p = persist(&store);
     p.start(&mut a, "");
-    a.set_rally("Pen Rhiw");
+    a.set_rally("Pen Rhiw Stages");
     for k in ["run_stats", "garage"] {
         a.profile.set_setting(k, serde_json::json!({"x": 1}), 0.0);
     }
     p.frame(&mut a, 10.0);
     p.frame(&mut a, 12.0);
     persist(&store).start(&mut b, "");
-    assert_eq!(b.trace_state.rally, "Pen Rhiw");
+    assert_eq!(b.trace_state.rally, "Pen Rhiw Stages");
 
     let _ = p.new_game(&mut a);
     assert_eq!(a.trace_state.rally, "");
@@ -207,6 +218,15 @@ fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
     for k in ["level_rally", "run_stats", "garage"] {
         assert!(saved["settings"].get(k).is_none(), "{k}");
     }
+}
+
+#[test]
+fn a_saved_rally_the_level_does_not_have_is_not_restored() {
+    let Some(mut b) = level_game() else { return };
+    let store = Rc::new(MemStore::default());
+    store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": {"level_rally": "Gone Stages"}}).to_string()).unwrap();
+    persist(&store).start(&mut b, "");
+    assert_eq!(b.trace_state.rally, "");
 }
 
 #[test]

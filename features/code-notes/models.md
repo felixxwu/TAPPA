@@ -60,10 +60,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `main`: Each farmstead is one entry (one draw): its parts stand at their own heights in the mesh, and the header lists their footprints for the colliders.
 - `main`: Shops (`shops[i].model`) are baked without their ground pad or sign text, which the game draws itself.
 
-## `crates/models/src/bin/bake_spectators.rs`
-
-- `(module)`: Bakes 10 limbless spectators into models/spectators/spectators.glb (one node + mesh each, real metres). Usage: cargo run -p models --release --bin bake_spectators [out.glb]
-
 ## `crates/models/src/bin/farm_layout.rs`
 
 - `(module)`: Prints a farmstead's layout for a seed as JSON (courtyard polygon, road, buildings with their footprints), for tools/geo/add_farms.py. Usage: cargo run -p models --release --bin farm_layout <seed>

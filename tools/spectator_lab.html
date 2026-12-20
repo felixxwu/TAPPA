@@ -32,7 +32,6 @@
   <div class="row"><input id="hMin" type="number" value="1.2" step="0.05"><input id="hMax" type="number" value="1.95" step="0.05"></div>
   <label><input type="checkbox" id="rain"> Rain (umbrellas, hoods)</label>
   <label><input type="checkbox" id="marshals" checked> Some marshals in orange</label>
-  <button id="glb">Download .glb</button>
   <div id="stats"></div>
   <div class="hint">Drag to orbit, scroll to zoom, right-drag to pan. The whole crowd is one mesh with vertex colours and one material: one draw call.</div>
 </div>
@@ -40,7 +39,6 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
 <script src="../build/labs/labs.js"></script>
 <script>
 // Preview page for crates/models spectators (through build/labs/labs.js; run tools/build_labs.sh first).
@@ -86,11 +84,6 @@ function regen() {
 ["seed", "count", "hMin", "hMax"].forEach(id => $(id).oninput = regen);
 ["pose", "jacket", "hair", "rain", "marshals"].forEach(id => $(id).onchange = regen);
 $("rnd").onclick = () => { $("seed").value = Math.floor(Math.random() * 100000); regen(); };
-$("glb").onclick = () => new THREE.GLTFExporter().parse(crowd, buf => {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([buf], { type: "model/gltf-binary" }));
-  a.download = `spectators_${$("seed").value}.glb`; a.click();
-}, { binary: true });
 
 function resize() {
   const w = $("wrap").clientWidth, h = $("wrap").clientHeight;

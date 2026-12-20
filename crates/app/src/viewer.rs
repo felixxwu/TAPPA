@@ -18,7 +18,6 @@ use std::collections::{BTreeMap, HashMap};
 use game::Game;
 
 const GHOST_ALPHA: f32 = 0.35;
-const SPECTATORS_SCENE: &str = "models/spectators/spectators.glb.tapn";
 const LEVEL: &str = "hafren_5km";
 const LOG_CLEAR_M: f32 = 7.0;
 const NEAR_TILE_M: f32 = 24.0;
@@ -153,7 +152,6 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
         format!("{a}/{}", camera::FILE),
         format!("{l}/{LEVEL}.buildings.bin"),
         format!("{l}/{LEVEL}.json"),
-        format!("{a}/{SPECTATORS_SCENE}"),
         format!("{a}/{CAR_SCENE}"),
         format!("{a}/{SKY}.tapn"),
         format!("{a}/{ATLAS}.tapn"),
@@ -163,7 +161,7 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     .collect::<Vec<_>>();
     let mut got = platform::load_many(&paths).await.into_iter();
     let mut next = || got.next().expect("one result per path");
-    let (bake_raw, path_raw, buildings_raw, json, crowd_raw, car_scene, sky_raw, atlas_raw) = (next(), next(), next(), next(), next(), next(), next(), next());
+    let (bake_raw, path_raw, buildings_raw, json, car_scene, sky_raw, atlas_raw) = (next(), next(), next(), next(), next(), next(), next());
     let ground_raw: Vec<_> = GROUND_TEXTURES.iter().map(|_| next()).collect();
     let path = CameraPath::load(&path_raw?).map_err(|e| format!("camera path: {e}"))?;
     let bake = LevelBake::load(bake_raw.as_ref().map_err(String::clone)?).map_err(|e| format!("bake: {e}"))?;
@@ -195,7 +193,7 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
         sheets.push(tex(&sheet_source(kind), raw)?);
     }
     let car = load_car(a, car_id, &scene_bytes).await?;
-    let mut props = props_from(crowd_raw, &json, &bake_raw);
+    let mut props = props_from(&buildings, &json, &bake_raw);
     props.arrow = arrow_mesh();
     let level_json: Option<Value> = json.as_ref().ok().and_then(|j| serde_json::from_slice(j).ok());
     let yard = match &level_json {
@@ -281,7 +279,7 @@ fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> 
                 }
                 level::Footprint::shop(num(h, "x"), num(h, "z"), num(h, "yaw"), [bx[0], bx[1], bx[2], bx[3], bx[4]])
             }
-            "plot" => continue,
+            "plot" | "spectator" => continue,
             "farm" => {
                 for p in assets::buildings::footprints(h) {
                     let foot = level::Footprint::building(p.x as f32, p.z as f32, p.rot as f32, p.l as f32, p.w as f32);
@@ -309,11 +307,8 @@ fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> 
     Texture::rgba8("ground ao", bake.frame_n, bake.frame_n, ao.rgba())
 }
 
-fn props_from(crowd: Result<Vec<u8>, String>, json: &Result<Vec<u8>, String>, bake: &Result<Vec<u8>, String>) -> PropsSource {
-    let crowd = match crowd {
-        Ok(bytes) => spectator_meshes(&bytes).unwrap_or_default(),
-        Err(_) => Vec::new(),
-    };
+fn props_from(buildings: &[Building], json: &Result<Vec<u8>, String>, bake: &Result<Vec<u8>, String>) -> PropsSource {
+    let crowd = spectator_meshes(buildings);
     let (Ok(json), Ok(bake)) = (json, bake) else {
         return PropsSource { crowd, ..PropsSource::default() };
     };
@@ -323,26 +318,21 @@ fn props_from(crowd: Result<Vec<u8>, String>, json: &Result<Vec<u8>, String>, ba
     PropsSource { crowd, ..build_props(&data, &level::Bake::new(raw)) }
 }
 
-fn spectator_meshes(bytes: &[u8]) -> Result<Vec<Vec<props::PropVertex>>, String> {
-    let scene = Scene::load(bytes)?;
-    let mut out = Vec::new();
-    for node in scene.nodes.iter().filter(|n| n.mesh >= 0) {
-        let m = node.mesh as usize;
-        let mut mesh = Vec::new();
-        for s in 0..scene.meshes[m].len() {
-            let (pos, colour, index) = (scene.floats(m, s, "vertex")?, scene.floats(m, s, "color").unwrap_or_default(), scene.indices(m, s)?);
-            let normal = scene.floats(m, s, "normal").unwrap_or_default();
-            for &i in &index {
-                let i = i as usize;
-                let c = if colour.len() >= (i + 1) * 4 { [colour[i * 4], colour[i * 4 + 1], colour[i * 4 + 2]] } else { [1.0; 3] };
-                let shade = 1.0 - TUNED.ao_spectator_base * (1.0 - smoothstep(0.0, TUNED.ao_spectator_base_height_m, pos[i * 3 + 1]));
-                let n = if normal.len() >= (i + 1) * 3 { [normal[i * 3], normal[i * 3 + 1], normal[i * 3 + 2]] } else { [0.0, 1.0, 0.0] };
-                mesh.push(props::PropVertex { pos: [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], uv: [0.0; 2], color: [c[0] * shade, c[1] * shade, c[2] * shade, 1.0], extra: n });
-            }
-        }
-        out.push(mesh);
-    }
-    Ok(out)
+fn spectator_meshes(buildings: &[Building]) -> Vec<Vec<props::PropVertex>> {
+    buildings
+        .iter()
+        .filter(|b| b.head["kind"] == "spectator")
+        .map(|b| {
+            b.p.chunks_exact(3)
+                .zip(b.n.chunks_exact(3))
+                .zip(b.c.chunks_exact(3))
+                .map(|((p, n), c)| {
+                    let shade = 1.0 - TUNED.ao_spectator_base * (1.0 - smoothstep(0.0, TUNED.ao_spectator_base_height_m, p[1]));
+                    props::PropVertex { pos: [p[0], p[1], p[2]], uv: [0.0; 2], color: [c[0] * shade, c[1] * shade, c[2] * shade, 1.0], extra: [n[0], n[1], n[2]] }
+                })
+                .collect()
+        })
+        .collect()
 }
 
 fn arrow_mesh() -> Vec<props::PropVertex> {
@@ -794,6 +784,7 @@ fn building_rows(head: &Value, bake: &LevelBake) -> Option<[[f32; 4]; 3]> {
     match head["kind"].as_str().unwrap_or("") {
         "shop" => Some(yaw_rows(f("yaw"), [f("x"), h(f("x"), f("z")), f("z")])),
         "farm" | "plot" => Some(yaw_rows(0.0, [f("x"), h(f("x"), f("z")), f("z")])),
+        "spectator" => None,
         _ => {
             let (rot, half_l, half_w) = (f("rot"), f("L") / 2.0, f("W") / 2.0);
             let (s, c) = rot.sin_cos();

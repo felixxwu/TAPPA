@@ -266,7 +266,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stock_vertices`: The car's lit, atlas-textured triangles (`render::car::stock_model`) standing at `at`.
 - `ground_ao`: The terrain shader's AO texture: trees from the bake, building and shop footprints, and log piles from the save when it is shipped.
 - `props_from`: Fences, hedges and log piles from the level's save; none if the save is not shipped beside the bake.
-- `spectator_meshes`: The ten spectator figures as flat-coloured triangle lists, in node order.
+- `spectator_meshes`: One triangle list per spectator entry of the buildings bin, in file order.
 - `spectator_meshes`: Darkened toward the feet like CrowdPool's _with_base_shade (`level_ao_spectator_base` over `level_ao_spectator_base_height_m`).
 - `arrow_mesh`: The sat-nav arrow: `ARROW_MESH` in the route colour (vertex colours are decoded from sRGB by the Plain surface, so encode them first).
 - `crowd_rows`: The crowd's per-model instance rows: standing people turned to their yaw, fallen ones at their ragdoll's pose.

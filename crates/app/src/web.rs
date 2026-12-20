@@ -44,15 +44,15 @@ pub async fn run_gpu_probe() -> String {
     json("gpu").await
 }
 
-fn game_files(assets: &str, levels: &str) -> crate::game_loop::GameFiles {
-    crate::game_loop::GameFiles { rec: "hafren.rec".into(), assets: assets.into(), levels: levels.into(), car: None }
+fn game_files(levels: &str) -> crate::game_loop::GameFiles {
+    crate::game_loop::GameFiles { rec: "hafren.rec".into(), levels: levels.into(), car: None }
 }
 
 #[wasm_bindgen]
 pub fn run_game(assets: String, levels: String) -> Result<(), JsValue> {
     use crate::play::{run, PlayOptions};
     use crate::viewer::Paths;
-    let files = game_files(&assets, &levels);
+    let files = game_files(&levels);
     run(PlayOptions { paths: Paths { assets, levels }, files, frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false, windowed: false, fullscreen: false, wheel_script: false }).map_err(|e| JsValue::from_str(&e))
 }
 
@@ -79,8 +79,8 @@ pub async fn run_replay(assets: String, levels: String, label: String, until: u3
     let present = render::present::Present::new(&gpu.device, world.renderer.color_view(), format);
     let opts = Options { fixed: false, ticks: until as usize };
     let target = Some((&present, &surface));
-    let files = game_files(&assets, &levels);
-    let perf = game_loop::replay_game(&gpu, &mut world, &files, target, &opts).await.map_err(err)?;
+    let files = game_files(&levels);
+    let perf =game_loop::replay_game(&gpu, &mut world, &files, target, &opts).await.map_err(err)?;
     let mut device = viewer::device_info(&gpu, true);
     device["sim"] = "game".into();
     let report = perf.report(&label, &platform::iso_now(), device).to_string();
@@ -94,7 +94,7 @@ pub async fn run_state(assets: String, levels: String, url: String) -> Result<()
     let err = |e: String| JsValue::from_str(&e);
     let canvas = view_canvas()?;
     let (gpu, surface) = render::Gpu::with_surface(wgpu::SurfaceTarget::Canvas(canvas.clone())).await.map_err(err)?;
-    let files = game_files(&assets, &levels);
+    let files = game_files(&levels);
     let (mut world, game) = crate::state::load(&gpu, &Paths { assets, levels }, &files, &url, (0, 0)).await.map_err(err)?;
     canvas.set_width(world.size.0);
     canvas.set_height(world.size.1);

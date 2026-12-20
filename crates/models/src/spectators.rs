@@ -343,6 +343,36 @@ pub fn scale_root(scale: f64) -> [f64; 16] {
     compose([0.0; 3], [0.0, 0.0, 0.0, 1.0], [scale; 3])
 }
 
+pub fn figures() -> Vec<Mesh> {
+    (0..40)
+        .map(|i| {
+            let height = 1.35 + 0.6 * ((i as f64 * 0.618_034) % 1.0);
+            let pose = if i < 20 { "random" } else { "umbrella" };
+            let opts = Opts { marshals: true, rain: false, pose: pose.into(), hair: "random".into(), jacket: "random".into() };
+            let mut m = Mesh::default();
+            spectator(&mut m, &scale_root(height / 1.75), i as u32 + 1, &opts);
+            m.nrm = flat_normals(&m.pos);
+            m.uv = vec![0.0; m.pos.len() / 3 * 2];
+            m
+        })
+        .collect()
+}
+
+fn flat_normals(pos: &[f32]) -> Vec<f32> {
+    let mut out = Vec::with_capacity(pos.len());
+    for t in pos.chunks(9) {
+        let a: Vec<f64> = t.iter().map(|v| *v as f64).collect();
+        let (e1, e2) = ([a[3] - a[0], a[4] - a[1], a[5] - a[2]], [a[6] - a[0], a[7] - a[1], a[8] - a[2]]);
+        let c = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        let l = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
+        let l = if l == 0.0 { 1.0 } else { l };
+        for _ in 0..3 {
+            out.extend([(c[0] / l) as f32, (c[1] / l) as f32, (c[2] / l) as f32]);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -505,5 +535,16 @@ mod tests {
         spectator(&mut b, &scale_root(2.0), 9, &opts("stand"));
         let top = |m: &Mesh| m.pos.chunks(3).map(|p| p[1]).fold(f32::MIN, f32::max);
         assert!((top(&b) / top(&a) - 2.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn figures_carry_one_normal_and_colour_per_vertex() {
+        let figs = figures();
+        assert_eq!(figs.len(), 40);
+        for m in &figs {
+            assert_eq!(m.nrm.len(), m.pos.len());
+            assert_eq!(m.col.len(), m.pos.len());
+            assert_eq!(m.uv.len(), m.pos.len() / 3 * 2);
+        }
     }
 }

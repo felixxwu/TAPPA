@@ -231,7 +231,7 @@ impl Lobby {
                 out
             }
             Msg::Pose(pose) => {
-                if pose.id == self.me || !self.members.iter().any(|m| *m == from) {
+                if pose.id != from || pose.id == self.me || !self.members.iter().any(|m| *m == from) {
                     return vec![];
                 }
                 let out = self
@@ -917,6 +917,16 @@ mod tests {
             assert_eq!(room.lobby(w).poses(), vec![&pose("g1")]);
         }
         assert!(room.lobby("g1").poses().is_empty());
+    }
+
+    #[test]
+    fn a_guest_cannot_send_a_pose_for_another_player() {
+        let mut room = Room::new(3);
+        room.race();
+        room.act("g1", |_| vec![send(None, Msg::Pose(pose("g2")))]);
+        room.pump(1.0);
+        assert!(room.lobby("h").poses().is_empty());
+        assert!(room.lobby("g2").poses().is_empty());
     }
 
     #[test]

@@ -60,7 +60,6 @@
  "icons/cards/trophy.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/cards/turbo.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/icon_192.png": {"importer": "texture", "compress/mode": 1, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
- "models/spectators/spectators.glb": {"importer": "scene", "meshes/generate_lods": true},
  "music/deadlock1.ogg": {"importer": "oggvorbisstr"},
  "music/deadlock2.ogg": {"importer": "oggvorbisstr"},
  "music/deadlock3.ogg": {"importer": "oggvorbisstr"},

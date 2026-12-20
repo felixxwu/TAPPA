@@ -12,7 +12,6 @@ use serde_json::Value;
 const CHECK_S: f64 = 0.5;
 const PLACE_TRIES: usize = 30;
 const TREE_TILE_M: f64 = 100.0;
-pub const MODEL_COUNT: usize = 10;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroupDef {
@@ -30,12 +29,6 @@ pub struct Models {
     pub radius: f32,
 }
 
-impl Default for Models {
-    fn default() -> Models {
-        Models { foot: vec![0.0; MODEL_COUNT], height: 1.6, radius: 0.3 }
-    }
-}
-
 impl Models {
     pub fn from_aabbs(aabbs: &[[f32; 6]]) -> Models {
         let mut m = Models { foot: Vec::new(), height: 1.6, radius: 0.3 };
@@ -48,16 +41,18 @@ impl Models {
         m
     }
 
-    pub fn from_neutral(bytes: &[u8]) -> Result<Models, String> {
-        let (h, _) = assets::neutral::open(bytes, "scene")?;
-        let mut out = Vec::new();
-        for n in h["nodes"].as_array().ok_or("scene has no nodes")? {
-            let mesh = n["mesh"].as_u64().ok_or("node has no mesh")? as usize;
-            let a = h["meshes"][mesh]["surfaces"][0]["aabb"].as_array().ok_or("surface has no aabb")?;
-            let v: Vec<f32> = a.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
-            out.push([v[0], v[1], v[2], v[3], v[4], v[5]]);
+    pub fn from_bin(buildings_bin: &[u8]) -> Result<Models, String> {
+        let mut boxes = Vec::new();
+        for b in assets::buildings::parse_bin(buildings_bin)? {
+            if b.head["kind"] == "spectator" {
+                let v: Vec<f32> = b.head["box"].as_array().ok_or("spectator has no box")?.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect();
+                boxes.push(<[f32; 6]>::try_from(v).map_err(|_| "spectator box isn't six numbers")?);
+            }
         }
-        Ok(Models::from_aabbs(&out))
+        if boxes.is_empty() {
+            return Err("buildings bin has no spectator figures; re-bake it with bake_buildings".into());
+        }
+        Ok(Models::from_aabbs(&boxes))
     }
 }
 
@@ -356,11 +351,6 @@ impl Spectators {
         Ragdolls::new(RagdollSpec::new(models.radius, models.height, cfg.f64("spectator_ragdoll_mass_kg") as f32))
     }
 
-    pub fn set_models(&mut self, models: Models, cfg: &Config) {
-        self.ragdolls = Spectators::capsule(&models, cfg);
-        self.models = models;
-    }
-
     pub fn set_extra(&mut self, extra: Vec<GroupDef>, gw: &mut GameWorld) {
         let own = *self.own.get_or_insert(self.defs.len());
         let mut keep = Vec::new();
@@ -529,6 +519,40 @@ mod tests {
         assert_eq!(wet, assign_models(8, 40, 77, true));
         s.set_weather("snow");
         assert_eq!(s.live[0].1.as_ref().unwrap().model, dry);
+    }
+
+    fn bin_of(entries: &[(Value, usize)]) -> Vec<u8> {
+        let heads: Vec<Value> = entries
+            .iter()
+            .map(|(h, np)| {
+                let mut h = h.clone();
+                h["np"] = serde_json::json!(np);
+                h
+            })
+            .collect();
+        let head = serde_json::to_vec(&heads).unwrap();
+        let mut out = (head.len() as u32).to_le_bytes().to_vec();
+        out.extend(head);
+        for (_, np) in entries {
+            out.extend(vec![0u8; (np * 3 + np / 3 * 2) * 4]);
+        }
+        out
+    }
+
+    #[test]
+    fn spectator_models_are_the_spectator_boxes_of_the_buildings_bin_in_order() {
+        let spectator = |b: [f32; 6]| (serde_json::json!({"kind": "spectator", "box": b}), 9);
+        let bytes = bin_of(&[
+            (serde_json::json!({"kind": "shop"}), 9),
+            spectator([-0.25, -0.1, -0.25, 0.5, 1.9, 0.5]),
+            spectator([-0.2, -0.2, -0.2, 0.4, 1.5, 0.4]),
+        ]);
+        assert!(Models::from_bin(&bin_of(&[(serde_json::json!({"kind": "shop"}), 9)])).is_err());
+        let m = Models::from_bin(&bytes).unwrap();
+        assert_eq!(m.foot.len(), 2);
+        assert!((m.foot[0] - 0.1).abs() < 1e-6 && (m.foot[1] - 0.2).abs() < 1e-6, "{:?}", m.foot);
+        assert!((m.height - 1.9).abs() < 1e-6);
+        assert!((m.radius - 0.25).abs() < 1e-6);
     }
 }
 

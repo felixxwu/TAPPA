@@ -47,7 +47,7 @@ pub struct Foot {
 pub fn footprints(head: &Value) -> Vec<Foot> {
     let f = |h: &Value, k: &str| h[k].as_f64().unwrap_or(0.0);
     match head["kind"].as_str().unwrap_or("") {
-        "shop" | "start_line" | "plot" => vec![],
+        "shop" | "start_line" | "plot" | "spectator" => vec![],
         "farm" => head["parts"].as_array().into_iter().flatten().map(|p| Foot { x: f(p, "x"), z: f(p, "z"), rot: f(p, "rot"), l: f(p, "L"), w: f(p, "W"), h: f(p, "h") }).collect(),
         _ => vec![Foot { x: f(head, "x"), z: f(head, "z"), rot: f(head, "rot"), l: f(head, "L"), w: f(head, "W"), h: 0.0 }],
     }
@@ -64,6 +64,7 @@ mod tests {
         let feet = footprints(&farm);
         assert_eq!((feet.len(), feet[0].l, feet[1].h), (2, 10.0, 3.0));
         assert!(footprints(&serde_json::json!({"kind": "shop"})).is_empty());
+        assert!(footprints(&serde_json::json!({"kind": "spectator"})).is_empty());
         assert_eq!(footprints(&serde_json::json!({"x": 3, "z": 4, "rot": 1, "L": 8, "W": 6}))[0].x, 3.0);
     }
 

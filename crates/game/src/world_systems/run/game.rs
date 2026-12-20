@@ -625,7 +625,10 @@ impl Game {
         }
     }
 
-    fn run_finish_stats(&mut self, run: &Run, won: bool) {
+    fn run_finish_stats(&mut self, run: &mut Run, won: bool) {
+        if std::mem::replace(&mut run.stats_counted, true) {
+            return;
+        }
         self.flush_driving();
         let mut s = self.run_stats();
         let cleared = run.k as i64 + if matches!(run.phase, Phase::Victory) { 1 } else { 0 };
@@ -1131,7 +1134,7 @@ impl Game {
         match run.phase {
             Phase::Victory => {
                 self.profile.money += run.victory_bonus;
-                self.run_finish_stats(&run, true);
+                self.run_finish_stats(&mut run, true);
                 if !self.owns(&run.opponent) {
                     self.profile.cars.push(json!(run.opponent));
                     self.systems.run_gift = Some(run.opponent.clone());
@@ -1205,7 +1208,7 @@ impl Game {
             self.systems.run_screen = Screen::Roadmap;
         } else if let Some(mut r) = self.systems.run.take() {
             r.halt();
-            self.run_finish_stats(&r, false);
+            self.run_finish_stats(&mut r, false);
             self.systems.run = Some(r);
             self.systems.run_screen = Screen::Over;
         }
@@ -1246,8 +1249,8 @@ impl Game {
     }
 
     fn run_give_up(&mut self) {
-        let Some(run) = self.systems.run.take() else { return };
-        self.run_finish_stats(&run, false);
+        let Some(mut run) = self.systems.run.take() else { return };
+        self.run_finish_stats(&mut run, false);
         self.systems.run = Some(run);
         self.systems.run_screen = Screen::Over;
         self.run_bump();
@@ -1265,7 +1268,7 @@ impl Game {
         self.stop_stage_replay();
         let Some(mut run) = self.systems.run.take() else { return };
         run.quit();
-        self.run_finish_stats(&run, false);
+        self.run_finish_stats(&mut run, false);
         self.systems.run = Some(run);
         self.systems.run_screen = Screen::Over;
         self.run_bump();

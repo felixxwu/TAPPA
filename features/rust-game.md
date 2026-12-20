@@ -140,8 +140,8 @@ removed by `physics::Trees::fell`); `crowd.rs` is a spectator group's steering
 - `spectators.rs`: `Spectators::tick` (refresh every 0.5 s with spawn/despawn distances,
   `step_group`, knocks to `Ragdolls::spawn` with `knock_launch`, `soft_drag` per knock,
   ragdolls retired behind the car), `figures(ground)` and `fallen(gw)` for the renderer.
-  `Models::from_neutral` reads the capsule size from the figure meshes
-  (`models/spectators/spectators.glb.tapn`, loaded in `game_loop::load_game` from `GameFiles::spectators_path`, under the page's `assets` folder). See
+  `Models::from_bin` reads the capsule size and foot offsets from the spectator entries of
+  the level's `.buildings.bin` (`SharedLevel::build` in `load.rs`). See
   [spectators.md](spectators.md).
 
 ### Start lines

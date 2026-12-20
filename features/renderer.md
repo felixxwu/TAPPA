@@ -165,8 +165,8 @@ racing line, tapes and coins, and the crowds. One pipeline, world-space vertices
 per-instance 3×4; each mesh carries a bounding sphere and `range_end`, culled on the CPU in
 `Props::upload`. The viewer builds the `PropsSource` in `viewer.rs` `props_from`.
 
-Crowds: `PropsSource::crowd` holds the ten spectator figures (`viewer.rs` `spectator_meshes`,
-normals loaded, colours darkened toward the feet); each is one instanced `Surface::Crowd`
+Crowds: `PropsSource::crowd` holds the 40 spectator figures (`viewer.rs` `spectator_meshes`,
+from the spectator entries of the buildings bin; normals loaded, colours darkened toward the feet); each is one instanced `Surface::Crowd`
 draw (up to `CROWD_CAPACITY` people per model), its rows set each frame by
 `Renderer::set_crowd` (`viewer.rs` `crowd_rows`). See [spectators.md](spectators.md).
 

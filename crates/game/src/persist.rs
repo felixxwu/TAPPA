@@ -264,7 +264,8 @@ impl Persist {
             game.profile.owned = car;
             crate::fitting::start(game);
         }
-        if let Some(r) = game.profile.get_setting(RALLY).and_then(Value::as_str).map(String::from).filter(|r| *r != game.trace_state.rally) {
+        let known = game.level.as_ref().map(|l| crate::world::rally_names(&l.json)).unwrap_or_default();
+        if let Some(r) = game.profile.get_setting(RALLY).and_then(Value::as_str).map(String::from).filter(|r| *r != game.trace_state.rally && known.contains(r)) {
             game.set_rally(&r);
         }
         give_starter_car(game);

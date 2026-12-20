@@ -75,6 +75,15 @@ fn main() {
         entries.push((head.to_string(), s.mesh));
     }
 
+    for m in models::spectators::figures() {
+        let (lo, hi) = m.pos.chunks(3).fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| {
+            (std::array::from_fn(|k| lo[k].min(p[k])), std::array::from_fn(|k| hi[k].max(p[k])))
+        });
+        let bounds = [lo[0], lo[1], lo[2], hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]].map(r3);
+        let head = json!({ "kind": "spectator", "box": bounds, "np": m.pos.len() });
+        entries.push((head.to_string(), m));
+    }
+
     let head = format!("[{}]", entries.iter().map(|e| e.0.as_str()).collect::<Vec<_>>().join(","));
     let pad = (4 - (4 + head.len()) % 4) % 4;
     let mut out = ((head.len() + pad) as u32).to_le_bytes().to_vec();

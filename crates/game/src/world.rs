@@ -19,7 +19,7 @@ pub fn scenery(bake: &Bake, level: &Value, buildings_bin: &[u8]) -> Result<Vec<S
         let f = |k: &str| h[k].as_f64().ok_or_else(|| format!("building has no {k}"));
         match h["kind"].as_str().unwrap_or("") {
             "shop" => out.push(shop_body(h, &height)?),
-            "plot" => {}
+            "plot" | "spectator" => {}
             "farm" => {
                 for foot in assets::buildings::footprints(h) {
                     out.push(statics::building(foot.x, foot.z, foot.rot, foot.l, foot.w, foot.h as f32, &height));
