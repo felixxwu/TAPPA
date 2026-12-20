@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Builds every menu icon PNG from the ASCII pixel art below ('#' = white, '.' = clear).
 
-Edit a grid, then run `python3 tools/build_pixel_icons.py [sheet.png]` from the repo root.
+Edit a grid, then run `python3 tools/build_pixel_icons.py [sheet.png]`.
 The PNGs are written at native size (one texel per art pixel); the game scales them by a
 whole number at draw time (crates/ui/src/draw.rs → icon). Pass a path to also write a review sheet.
 """
 import struct
 import sys
 import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
 
 CARD = {
     "resume_run": """
@@ -764,7 +767,7 @@ FONT = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ_", """
 
 
 def write_sheet(path, groups):
-    cell_w, cell_h, cols, pad = 120, 112, 6, 8
+    cell_w, cell_h, cols, pad = 132, 112, 6, 8
     tiles = [(name, rows, SHEET_SCALE[kind]) for kind, icons in groups for name, rows in icons]
     width = cell_w * cols
     height = cell_h * ((len(tiles) + cols - 1) // cols)
@@ -807,7 +810,7 @@ def write_sheet(path, groups):
 
 def main():
     groups = []
-    for kind, table, folder in (("card", CARD, "icons/cards"),):
+    for kind, table, folder in (("card", CARD, ROOT / "icons/cards"),):
         icons = []
         for name, art in table.items():
             rows = parse(name, art)

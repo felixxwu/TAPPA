@@ -235,10 +235,14 @@ impl LiveHud {
     fn map_picture(&mut self, screen: V) {
         let view = self.view(screen);
         if let Some((shot, rx)) = &self.painting {
-            if let Ok(rgba) = rx.try_recv() {
-                self.image = Some((rgba, shot.side as u32));
-                self.shot = Some(*shot);
-                self.painting = None;
+            match rx.try_recv() {
+                Ok(rgba) => {
+                    self.image = Some((rgba, shot.side as u32));
+                    self.shot = Some(*shot);
+                    self.painting = None;
+                }
+                Err(TryRecvError::Disconnected) => self.painting = None,
+                Err(TryRecvError::Empty) => {}
             }
         }
         let now = (view.center, view.zoom);

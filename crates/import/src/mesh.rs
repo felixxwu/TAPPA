@@ -143,7 +143,7 @@ impl Surface {
                 Some((m, o)) => {
                     remap.push(m);
                     for k in 0..3 {
-                        merged_normals[m][k] += normals[o][k];
+                        merged_normals[m][k] += nn[k];
                     }
                     counts[m] += 1.0;
                 }

@@ -335,16 +335,12 @@ pub fn limits(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
 }
 
 pub fn bend_coins(line: &[V], half_w: &[f32], raced: &[V], max_radius_m: f64, gap_m: f32, edge_m: f32, clear_m: f32) -> Vec<V> {
-    let kept = cleaned(line);
+    let (kept, along_all) = forward_samples(line);
     let m = kept.len();
     if m < 2 * BEND_SPAN + 1 {
         return Vec::new();
     }
-    let mut along = vec![0.0f32; m];
-    for k in 1..m {
-        let (a, b) = (line[kept[k - 1]], line[kept[k]]);
-        along[k] = along[k - 1] + (b[0] - a[0]).hypot(b[1] - a[1]);
-    }
+    let along: Vec<f32> = kept.iter().map(|&i| along_all[i]).collect();
     let end = along[m - 1];
     let r: Vec<f64> = (0..m).map(|k| if k < BEND_SPAN || k + BEND_SPAN >= m { 1e6 } else { radius(line[kept[k - BEND_SPAN]], line[kept[k]], line[kept[k + BEND_SPAN]]) }).collect();
     let mut coins = Vec::new();

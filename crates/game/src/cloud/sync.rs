@@ -208,7 +208,10 @@ impl Sync {
     }
 
     pub async fn pull(&self) -> Out {
-        while self.st.borrow().busy {
+        while {
+            let st = self.st.borrow();
+            st.busy || st.pulling
+        } {
             yield_now().await;
         }
         self.st.borrow_mut().pulling = true;

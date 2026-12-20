@@ -138,6 +138,9 @@ impl MusicDirector {
     }
 
     pub fn play_song(&mut self, id: &str) {
+        if self.library.song(id).is_none() {
+            return;
+        }
         self.requested_song = id.into();
         if self.current_song.is_empty() {
             self.seed_grid(self.now, id);
@@ -169,6 +172,7 @@ impl MusicDirector {
     fn stop_voices(&mut self) {
         self.current_song.clear();
         self.requested_song.clear();
+        self.outgoing = Default::default();
         if self.audible {
             self.actions.push(MusicAction::StopAll);
         }

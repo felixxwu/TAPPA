@@ -31,7 +31,7 @@ fn main() {
     for b in level["buildings"].as_array().into_iter().flatten() {
         let num = |k: &str| b[k].as_f64();
         let size = Size { l: num("L"), w: num("W"), h: num("h") };
-        let mesh = build(b["type"].as_str().unwrap(), b["seed"].as_u64().unwrap() as u32, size).expect("unknown building type");
+        let mesh = build(b["type"].as_str().unwrap(), b["seed"].as_u64().unwrap() as u32, size).unwrap_or_else(|| panic!("unknown building type {}", b["type"]));
         let mut head: Vec<String> = META.iter().filter(|k| !b[**k].is_null()).map(|k| format!("\"{k}\":{}", b[*k])).collect();
         head.push(format!("\"h\":{}", if b["h"].is_null() { "0".to_string() } else { b["h"].to_string() }));
         head.push(format!("\"np\":{}", mesh.pos.len()));

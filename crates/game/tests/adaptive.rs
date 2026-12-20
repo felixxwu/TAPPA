@@ -224,6 +224,7 @@ fn photo_enter_keeps_the_heading_and_drops_roll() {
     let t = p.transform();
     let q = PhotoCamera::enter(PhotoParams::from_config(&Config::defaults()), &t, 60.0);
     assert!((q.yaw() - p.yaw()).abs() < 1e-5);
+    assert!((q.pitch() - p.pitch()).abs() < 1e-5);
     assert!(q.basis().column(0).y.abs() < 1e-5);
 }
 

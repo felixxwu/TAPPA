@@ -606,7 +606,7 @@ fn decode_rows(bytes: &[u8], want: usize, candidates: &[usize]) -> Option<Vec<Ve
     let mut rows = Vec::with_capacity(want);
     for _ in 0..want {
         let len = next()?;
-        let mut row = Vec::with_capacity(len);
+        let mut row = Vec::new();
         for _ in 0..len {
             row.push(*candidates.get(next()?)? as i32);
         }

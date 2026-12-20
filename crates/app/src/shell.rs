@@ -105,7 +105,7 @@ pub struct Shell {
     roadmap_t: f32,
     gift_t: f32,
     damage_t: f32,
-    map_touch: crate::map_input::MapTouch,
+    pub map_touch: crate::map_input::MapTouch,
 }
 
 const IDLE_SPEED_MPS: f32 = 0.5;
@@ -1419,12 +1419,15 @@ fn key_char(code: &str, shift: bool) -> Option<char> {
     } else {
         match (code, shift) {
             ("Period", false) => '.',
+            ("Period", true) => '>',
             ("Comma", false) => ',',
+            ("Comma", true) => '<',
             ("Minus", false) => '-',
             ("Minus", true) => '_',
             ("Equal", false) => '=',
             ("Equal", true) => '+',
             ("Slash", false) => '/',
+            ("Slash", true) => '?',
             ("Space", _) => ' ',
             _ => return None,
         }

@@ -435,7 +435,7 @@ impl Engine {
         self.misfire_count = i("misfire_count");
         self.limiter_cut_count = i("limiter_cut_count");
         self.rng.set_state(i("rng_state") as u64);
-        self.set_rev_limit_scale(f("rev_limit_scale"));
+        self.set_rev_limit_scale(s["rev_limit_scale"].as_f64().unwrap_or(1.0));
     }
 }
 

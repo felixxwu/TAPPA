@@ -68,7 +68,8 @@ pub fn paint(g: &Gift, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLis
     }
     let pop = spring(t, POP_AT_S, POP_S);
     if t >= POP_AT_S {
-        let k = (scale * pop).round().max(1.0);
+        let fit = (slot / ui::PREVIEW_PX * 2.0).floor() / 2.0;
+        let k = ((scale * pop * 2.0).round() / 2.0).min(fit).max(1.0);
         out.car_preview_big(&g.car, c, k, [1.0, 1.0, 1.0, ease(t, POP_AT_S, 0.2)]);
     }
     let age = t - POP_AT_S;

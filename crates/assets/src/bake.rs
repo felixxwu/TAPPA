@@ -96,6 +96,9 @@ impl LevelBake {
         {
             return Err("visibility row offsets don't match their data".into());
         }
+        if b.tree_xf.len() != b.tree_kind.len() * 12 {
+            return Err(format!("{} tree kinds need {} transform values, found {}", b.tree_kind.len(), b.tree_kind.len() * 12, b.tree_xf.len()));
+        }
         Ok(b)
     }
 

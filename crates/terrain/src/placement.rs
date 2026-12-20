@@ -1,6 +1,6 @@
 //! Ground-cover placement and tuft meshes (`placements`, `build_tuft`, `build_far_bush`): where every tuft stands and what one looks like.
 
-use crate::cover::hash2;
+use crate::cover::{hash2, is_bush};
 use gdcompat::{Color, Rng, Vec3};
 use serde_json::Value;
 
@@ -26,10 +26,6 @@ fn slot<'a>(lists: &'a mut Layers, key: &str) -> &'a mut Vec<f32> {
         }
     };
     &mut lists[at].1
-}
-
-fn is_bush(recipe: &Value) -> bool {
-    recipe.get("shape").and_then(|v| v.as_str()).unwrap_or("blades") == "bush"
 }
 
 pub fn sunk_height(height: &dyn Fn(f64, f64) -> f64, x: f64, z: f64, radius: f64) -> f64 {

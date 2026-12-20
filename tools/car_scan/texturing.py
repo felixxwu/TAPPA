@@ -221,8 +221,9 @@ def texture(low, high, out, wheels, wheel_radius, cut_radius, cut_inner, glass_m
     for _ in range(tex_size // 4):
         if not todo.any(): break
         total = np.zeros_like(rgb); count = np.zeros(known.shape)
+        pad_rgb, pad_known = np.pad(rgb, ((1, 1), (1, 1), (0, 0))), np.pad(known, 1)
         for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            total += np.roll(np.roll(rgb, a, 0), b, 1); count += np.roll(np.roll(known, a, 0), b, 1)
+            total += pad_rgb[1 + a:1 + a + tex_size, 1 + b:1 + b + tex_size]; count += pad_known[1 + a:1 + a + tex_size, 1 + b:1 + b + tex_size]
         grow = todo & (count > 0)
         rgb[grow] = total[grow] / count[grow, None]; known |= grow; todo &= ~grow
     col[:, :3] = np.where(gap[:, None], rgb.reshape(-1, 3), col[:, :3])

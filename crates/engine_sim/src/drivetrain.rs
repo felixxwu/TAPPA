@@ -318,16 +318,16 @@ impl Drivetrain {
     }
 
     pub fn restore(&mut self, s: &Value) {
-        self.rear_omega = s["rear_omega"].as_f64().unwrap();
+        self.rear_omega = s["rear_omega"].as_f64().unwrap_or(0.0);
         for i in 0..self.specs.len() {
             let name = &self.specs[i].name;
             self.wheel_w[i] = s["wheel_omega"][name].as_f64().or_else(|| s["front_omega"][name].as_f64()).unwrap_or(self.rear_omega);
-            self.spin_angle[i] = s["spin_angle"][name].as_f64().unwrap();
-            self.contacts[i].abs_active = s["abs_active"][name].as_bool().unwrap();
+            self.spin_angle[i] = s["spin_angle"][name].as_f64().unwrap_or(0.0);
+            self.contacts[i].abs_active = s["abs_active"][name].as_bool().unwrap_or(false);
         }
-        self.weather_mu = s["_weather_mu"].as_f64().unwrap();
-        self.weather_mu_id = s["_weather_mu_id"].as_str().unwrap().to_string();
-        self.weather_mu_global = s["_weather_mu_global"].as_f64().unwrap();
+        self.weather_mu = s["_weather_mu"].as_f64().unwrap_or(1.0);
+        self.weather_mu_id = s["_weather_mu_id"].as_str().unwrap_or("").to_string();
+        self.weather_mu_global = s["_weather_mu_global"].as_f64().unwrap_or(1.0);
         self.engine.restore(&s["engine"]);
     }
 
@@ -746,7 +746,10 @@ pub fn engine_config_from_json(config: &Value) -> EngineConfig {
     num("damage_misfire_duration_min", &mut e.damage_misfire_duration_min);
     num("damage_misfire_duration_max", &mut e.damage_misfire_duration_max);
     if let Some(a) = config["gear_ratios"].as_array() {
-        e.gear_ratios = a.iter().filter_map(Value::as_f64).collect();
+        let gears: Vec<f64> = a.iter().filter_map(Value::as_f64).collect();
+        if !gears.is_empty() {
+            e.gear_ratios = gears;
+        }
     }
     e
 }

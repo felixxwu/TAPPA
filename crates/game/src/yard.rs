@@ -101,6 +101,12 @@ impl Game {
         self.profile.cars.iter().any(|c| c.as_str().or_else(|| c.get("model_id").and_then(Value::as_str)) == Some(id))
     }
 
+    fn add_static_body(&mut self, body: &StaticBody) -> u32 {
+        let id = self.world.add_static(&physics::Shape::compound_boxes(&body.boxes), [0.0; 3], 1, 1);
+        self.world.set_name(id, &body.name);
+        id
+    }
+
     pub fn set_yard(&mut self, cars: Vec<YardCar>) {
         for id in self.systems.yard.bodies.drain(..).flatten() {
             self.world.remove(id);
@@ -111,10 +117,7 @@ impl Game {
                 if self.owns_car(&c.car) {
                     return None;
                 }
-                let body = c.body();
-                let id = self.world.add_static(&physics::Shape::compound_boxes(&body.boxes), [0.0; 3], 1, 1);
-                self.world.set_name(id, &body.name);
-                Some(id)
+                Some(self.add_static_body(&c.body()))
             })
             .collect();
         self.systems.yard = Yard { cars, bodies };
@@ -122,11 +125,18 @@ impl Game {
 
     pub fn sync_yard(&mut self) {
         for i in 0..self.systems.yard.cars.len() {
-            if let Some(id) = self.systems.yard.bodies[i] {
-                if self.owns_car(&self.systems.yard.cars[i].car) {
+            let owned = self.owns_car(&self.systems.yard.cars[i].car);
+            match (owned, self.systems.yard.bodies[i]) {
+                (true, Some(id)) => {
                     self.world.remove(id);
                     self.systems.yard.bodies[i] = None;
                 }
+                (false, None) => {
+                    let body = self.systems.yard.cars[i].body();
+                    let id = self.add_static_body(&body);
+                    self.systems.yard.bodies[i] = Some(id);
+                }
+                _ => {}
             }
         }
     }

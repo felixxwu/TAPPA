@@ -197,13 +197,13 @@ pub async fn load_car_as(paths: &Paths, car: Option<&str>) -> Result<Inputs, Str
     let car = load_car(a, car_id, &scene_bytes).await?;
     let mut props = props_from(crowd_raw, &json, &bake_raw);
     props.arrow = arrow_mesh();
-    let yard = match json.as_ref().ok().and_then(|j| serde_json::from_slice::<Value>(j).ok()) {
-        Some(level_json) => park_yard(a, &scene_bytes, &level_json, &buildings, &level::Bake::new(bake.clone())).await,
+    let level_json: Option<Value> = json.as_ref().ok().and_then(|j| serde_json::from_slice(j).ok());
+    let yard = match &level_json {
+        Some(level_json) => park_yard(a, &scene_bytes, level_json, &buildings, &level::Bake::new(bake.clone())).await,
         None => (Vec::new(), Vec::new(), Vec::new()),
     };
     props.stock = yard.1;
     props.atlases = yard.2;
-    let level_json: Option<Value> = json.as_ref().ok().and_then(|j| serde_json::from_slice(j).ok());
     let ground_ao = ground_ao(&bake, &buildings, level_json.as_ref());
     let (cover_kinds, plots) = level_json.map(|mut j| (j["coverKinds"].take(), j["plots"].take())).unwrap_or_default();
     Ok(Inputs { bake, path, buildings, textures, sheets, tree_layers, tree_layer_of, sky, night_sky, car, props, ground_ao, yard: yard.0, cover_kinds, plots, season_layers })
@@ -218,12 +218,13 @@ async fn park_yard(root: &str, scene_bytes: &[u8], level_json: &Value, buildings
     let (mut models, mut atlases, mut sizes) = (BTreeMap::new(), Vec::new(), BTreeMap::new());
     for id in ids {
         match load_car(root, &id, scene_bytes).await {
-            Ok(src) => {
+            Ok(src) if src.parts.iter().any(|p| !p.vertices.is_empty()) => {
                 sizes.insert(id.clone(), stock_size(&src));
                 let (atlas, tris) = render::car::stock_model(&src);
                 atlases.push(atlas);
                 models.insert(id, (atlases.len() - 1, tris));
             }
+            Ok(_) => eprintln!("yard car {id}: no geometry"),
             Err(e) => eprintln!("yard car {id}: {e}"),
         }
     }

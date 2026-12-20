@@ -18,11 +18,12 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 30] = [
+const PAGES: [&str; 33] = [
     "stats", "leaderboard", "damage",
     "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "gift", "opponents", "list",
     "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "join_code", "main_in_lobby", "parts",
+    "settings_bindings", "settings_wheel", "settings_devices",
 ];
 const MONEY: i64 = 3000;
 const LOBBY: (&str, usize) = ("K7Q2", 3);

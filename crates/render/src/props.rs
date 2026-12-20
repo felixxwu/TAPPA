@@ -273,9 +273,9 @@ impl Props {
         let pictures = [
             with_mips("fence leaf", 32, 32, leaf_pixels()),
             white.clone(),
-            white,
+            white.clone(),
             with_mips("fence net", 16, 128, net_pixels()),
-            Texture::rgba8("props white", 1, 1, vec![255; 4]),
+            white,
         ];
         let c = config::Config::defaults();
         let log_base = [c.f64("level_ao_log_base") as f32, c.f64("level_ao_log_base_height_m") as f32];
@@ -363,7 +363,8 @@ impl Props {
             make(&m.vertices, m.surface, Some((m.center, m.radius, m.range_end)), false, &m.lods);
         }
         for m in &source.crowd {
-            let coarse: Vec<_> = props::PART_ERRORS_M.iter().map(|&e| (e, props::big_parts(&m.iter().map(|v| v.pos).collect::<Vec<_>>(), e).iter().map(|&i| m[i as usize]).collect())).collect();
+            let pos: Vec<_> = m.iter().map(|v| v.pos).collect();
+            let coarse: Vec<_> = props::PART_ERRORS_M.iter().map(|&e| (e, props::big_parts(&pos, e).iter().map(|&i| m[i as usize]).collect())).collect();
             make(m, Surface::Crowd, None, true, &coarse);
         }
         let arrow = (!source.arrow.is_empty()).then_some(source.meshes.len() + source.crowd.len());

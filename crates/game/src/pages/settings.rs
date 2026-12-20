@@ -301,7 +301,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
                 let mut ids = vec![];
                 for (s, (slot, text)) in ["keyboard", "controller"].into_iter().zip(binds.split('|')).enumerate() {
                     let key = format!("{slot}:{action}");
-                    let text = if m.capturing.as_deref() == Some(&key) { "Press a key..." } else { m.binds.get(i).map_or(text, |b| b[s].as_str()) };
+                    let text = if m.capturing.as_deref() == Some(&key) { if s == 0 { "Press a key..." } else { "Press a button or stick..." } } else { m.binds.get(i).map_or(text, |b| b[s].as_str()) };
                     let b = back_button(tree, row, text);
                     tree.m(b).min[0] = w;
                     tree.m(b).h_expand = true;
@@ -544,7 +544,7 @@ fn scheme_diagram(tree: &mut Tree, row: NodeId, scheme: i64) {
     if matches!(scheme, 0 | 1 | 2 | 3 | 5) {
         boxed(tree, px, brake_y, pw, ph, brake, "BRK");
     }
-    if auto && scheme != 4 {
+    if auto {
         text(tree, h * 0.95, h * 0.12, "AUTO GAS", theme::GREEN, 1);
     }
     if scheme == 4 {
@@ -555,7 +555,6 @@ fn scheme_diagram(tree: &mut Tree, row: NodeId, scheme: i64) {
         text(tree, w * 0.25, top + (h - top) * 0.5, "<", STEER, 2);
         text(tree, w * 0.75, top + (h - top) * 0.5, ">", STEER, 2);
         text(tree, w * 0.5, h * 0.12, "BOTH = BRAKE", theme::RED, 1);
-        text(tree, h * 0.95, h * 0.12 + 0.0, "AUTO GAS", theme::GREEN, 1);
     }
     if scheme == 5 {
         rect(tree, w * 0.14, h * 0.33, w * 0.26, h * 0.44, SHADE);

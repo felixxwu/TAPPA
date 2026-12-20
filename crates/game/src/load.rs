@@ -206,7 +206,7 @@ impl Game {
         for (id, built) in std::mem::take(&mut self.stream_done) {
             streamer.finish(id, built);
         }
-        for work in streamer.tick(here, vel, 1.0 / 60.0, now_us, JOBS_PER_TICK) {
+        for work in streamer.tick(here, vel, crate::tick::TICK_DT, now_us, JOBS_PER_TICK) {
             match self.stream_out.as_mut() {
                 Some(out) => out.push(work),
                 None => {

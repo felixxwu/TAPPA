@@ -329,19 +329,9 @@ impl Menus {
     }
 
     pub fn wheel_press(&mut self, code: &str) -> Vec<Effect> {
-        let Some((w, error)) = &mut self.wheel else { return vec![] };
-        match w.press(code) {
-            Ok(Some(step)) => {
-                error.clear();
-                self.wheel_settle(step)
-            }
-            Ok(None) => vec![],
-            Err(why) => {
-                *error = why;
-                self.wheel_refresh();
-                vec![]
-            }
-        }
+        let Some((w, _)) = &mut self.wheel else { return vec![] };
+        let result = w.press(code);
+        self.wheel_outcome(result)
     }
 
     pub fn wheel_key(&mut self, key: &str) -> Vec<Effect> {
@@ -351,12 +341,19 @@ impl Menus {
             self.show(None);
             return vec![];
         }
-        let Some((w, error)) = &mut self.wheel else { return vec![] };
-        match w.advance() {
-            Ok(step) => {
+        let Some((w, _)) = &mut self.wheel else { return vec![] };
+        let result = w.advance().map(Some);
+        self.wheel_outcome(result)
+    }
+
+    fn wheel_outcome(&mut self, result: Result<Option<Step>, String>) -> Vec<Effect> {
+        let Some((_, error)) = &mut self.wheel else { return vec![] };
+        match result {
+            Ok(Some(step)) => {
                 error.clear();
                 self.wheel_settle(step)
             }
+            Ok(None) => vec![],
             Err(why) => {
                 *error = why;
                 self.wheel_refresh();

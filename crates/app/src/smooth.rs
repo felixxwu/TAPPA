@@ -1,6 +1,7 @@
 //! Draws the car, camera and wheels part-way between the last two physics steps so motion stays smooth when frames and 60 Hz steps drift apart.
 
 use glam::{Mat3, Quat, Vec3};
+use std::f32::consts::{PI, TAU};
 
 pub const SNAP_JUMP_M: f32 = 4.0;
 
@@ -36,7 +37,16 @@ fn blend_wheels(a: &[[f32; 6]], b: &[[f32; 6]], t: f32) -> Vec<[f32; 6]> {
     if a.len() != b.len() {
         return b.to_vec();
     }
-    a.iter().zip(b).map(|(x, y)| std::array::from_fn(|i| x[i] + (y[i] - x[i]) * t)).collect()
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| {
+            std::array::from_fn(|i| {
+                let d = y[i] - x[i];
+                let d = if i == 5 { (d + PI).rem_euclid(TAU) - PI } else { d };
+                x[i] + d * t
+            })
+        })
+        .collect()
 }
 
 impl Smooth {
@@ -125,6 +135,13 @@ mod tests {
         s.push(20, at(3.0), at(3.0));
         s.set_wheels(vec![[3.0; 6]]);
         assert!((s.car(0.5)[9] - 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_wheel_spin_that_wraps_past_a_full_turn_blends_the_short_way() {
+        let spin = |s: f32| [[0.0, 0.0, 0.0, 0.0, 0.0, s]];
+        let m = blend_wheels(&spin(6.2), &spin(0.1), 0.5)[0][5];
+        assert!((m - (6.2 + (0.1 + TAU - 6.2) / 2.0)).abs() < 1e-4);
     }
 
     #[test]

@@ -341,7 +341,7 @@ impl Effects {
         let color = [rgb.x, rgb.y, rgb.z, a];
         let full = w.half_box * 2.0;
         let t = self.time;
-        for i in 0..w.amount.min((BLEND_CAP - self.blend.len()) / 6) {
+        for i in 0..w.amount.min(BLEND_CAP.saturating_sub(self.blend.len()) / 6) {
             let mut h = Hash((i as u32 + 1).wrapping_mul(2_246_822_519));
             let speed = h.range(w.vmin, w.vmax);
             let tilt = w.spread_deg.to_radians();
@@ -404,6 +404,9 @@ fn push_smoke(blend: &mut Vec<Vert>, p: &Params, smoke: &EngineSmoke, blob: &[Fa
     let (rgb, size) = (p.lit(p.smoke_color), p.smoke_size);
     for s in smoke.pool.items.iter().filter(|s| s.life > 0.0) {
         let (a, r) = (s.alpha(p), size * s.scale(p));
+        if a <= 0.0 {
+            continue;
+        }
         let color = [rgb[0] * a, rgb[1] * a, rgb[2] * a, a];
         for (tri, _) in blob {
             for c in tri {

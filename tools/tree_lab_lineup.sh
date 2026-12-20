@@ -3,6 +3,12 @@
 # Writes tools/render_out/tree_lineup/; needs Pillow (pip install -r tools/geo/requirements.txt).
 [ $# -gt 0 ] || { echo "usage: tools/tree_lab_lineup.sh \"<preset>\" ..." >&2; exit 1; }
 cd "$(dirname "$0")" && mkdir -p render_out/tree_lineup && cd render_out
+python3 - "$@" <<'PY' || exit 1
+import json,sys
+known=json.load(open("../../crates/models/data/tree_lab.json"))["presets"]
+bad=[p for p in sys.argv[1:] if p not in known]
+if bad: sys.exit("unknown preset: " + ", ".join(bad) + "\nknown presets: " + ", ".join(known))
+PY
 C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ../build_labs.sh || exit 1
 for p in "$@"; do

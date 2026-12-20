@@ -82,7 +82,7 @@ if [ "$WATCH" = 1 ]; then
       sleep 1
       echo "[watch] code changed, rebuilding..."
       echo building > "$ID"
-      if tools/build_viewer_web.sh >/dev/null 2>&1; then stage; echo "[watch] rebuilt."; else echo failed > "$ID"; echo "[watch] rebuild FAILED (run tools/build_viewer_web.sh to see why)."; fi
+      if tools/build_viewer_web.sh >/dev/null 2>&1 && tools/build_labs.sh >/dev/null 2>&1; then stage; echo "[watch] rebuilt."; else echo failed > "$ID"; echo "[watch] rebuild FAILED (run tools/build_viewer_web.sh or tools/build_labs.sh to see why)."; fi
       last="$(source_stamp)"
     done
   ) &

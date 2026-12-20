@@ -32,9 +32,8 @@ Read `features/README.md` first: it indexes every feature area and says where th
 
 ## Comments (enforced by `crates/config/tests/no_comments.rs`)
 
-- In `crates/`, the only comments allowed are `// SAFETY:` directly above `unsafe` code and one `//!` line at the top of a module. No other `//`, `///`, `/* */`, `#[doc]` or `reason = "..."`. No comments in `.wgsl` shaders; `//#if` directives are code.
-- Put knowledge elsewhere: a test for a rule, a name or type for a unit or meaning, `features/code-notes/<crate>.md` for notes on a file (read it before changing the file), or `features/` for outside constraints. Otherwise delete it.
-- Deliberate shortcuts (`ponytail:` notes) go in `todo/`.
+- In `crates/`, only `// SAFETY:` above `unsafe` and one `//!` module line are allowed. No other `//`, `///`, `/* */`, `#[doc]` or `reason = "..."`. No comments in `.wgsl` (`//#if` is code).
+- Put knowledge in a test, a name or type, `features/code-notes/<crate>.md` (read it before changing the file), or `features/`. Otherwise delete it. `ponytail:` shortcuts go in `todo/`.
 
 ## Draw calls and LOD
 
@@ -44,7 +43,7 @@ Read `features/README.md` first: it indexes every feature area and says where th
 
 ## P overlay
 
-- Everything drawn on screen has a stats entry in the P overlay (count, per-LOD count, tris, draw calls). A new drawn object isn't finished without one. The overlay is `Perf` in `crates/app/src/shell.rs`; `features/rust-game.md`.
+- Everything drawn on screen has a stats entry in the P overlay (`Perf` in `crates/app/src/shell.rs`; `features/rust-game.md`). A new drawn object isn't finished without one.
 
 ## Labs and generated models
 
@@ -65,13 +64,7 @@ Read `features/README.md` first: it indexes every feature area and says where th
 
 ## Testing
 
-Rules and commands are in `features/testing.md`. The essentials:
-
-- Strict TDD: a request becomes a failing test before any code.
-- Never test tuning values or depend on a specific catalogue entry. Test logic with synthetic input (`physics::testing`).
-- Subagents never run tests. The parent runs targeted tests after all subagents report.
-- Run only targeted tests. The full workspace or a whole crate only when the user asks.
-- Fix every failing test you see, including ones that were already failing.
+Rules and commands are in `features/testing.md`: strict TDD, no tests of tuning values or catalogue entries (use synthetic input, `physics::testing`), subagents never run tests, targeted tests only, and fix every failing test you see, including ones already failing.
 
 ## Models and subagents
 
@@ -88,7 +81,6 @@ Rules and commands are in `features/testing.md`. The essentials:
 
 ## Environment
 
-- Rust comes from rustup (`~/.cargo/bin`); the toolchain is pinned in `rust-toolchain.toml`.
 - Work directly in this checkout: no worktrees, and no new branch without the user's consent.
 - After every push, watch CI with `gh run watch <id> --exit-status` in the background, and fix any failure the push caused.
 - Only in a remote environment (`CLAUDE_CODE_REMOTE` is `true`): develop on the harness-assigned branch, then merge it into `main` and push `main` as the last step. Locally, never merge to `main`.

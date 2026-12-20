@@ -53,7 +53,7 @@ pub fn wipe_failed() -> ConfirmSpec {
 pub fn delete_confirm() -> ConfirmSpec {
     ConfirmSpec {
         title: "Delete account?".into(),
-        body: "This removes your cloud save and sign-in for good. We will email you a code to confirm.".into(),
+        body: "This removes your cloud save and sign-in for good. We may email you a code to confirm.".into(),
         stats: Vec::new(),        actions: vec![Action::new("Cancel", "delete_no"), Action::new("Delete", "delete_yes")],
         default_index: 0,
         back_index: 0,

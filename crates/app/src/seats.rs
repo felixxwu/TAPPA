@@ -199,7 +199,11 @@ impl Seat {
     pub fn frame(&mut self, gpu: &Gpu, dt_s: f64, seconds: f32) {
         let input = self.drive_input();
         let play = &mut self.play;
+        let carried = play.input.0[10] as u32;
         play.input = if play.game.menu_up { TickInput::default() } else { input };
+        if !play.game.menu_up {
+            play.input.0[10] = (carried | input.0[10] as u32) as f32;
+        }
         play.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
         let edges = self.controls.take_frame_edges();
         if let (true, false, Some(c)) = (edges.just_pressed(CYCLE_CAMERA), play.game.menu_up, play.game.cameras.as_mut()) {

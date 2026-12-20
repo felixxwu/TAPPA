@@ -97,7 +97,7 @@ def _grid_noise(rng, res, n):
     t = np.linspace(0, res, n, endpoint=False)
     i0 = np.floor(t).astype(int)
     f = t - i0
-    s = f * f * (3 - 2 * f)
+    s = smoothstep(0, 1, f)
     g00, g01 = g[np.ix_(i0, i0)], g[np.ix_(i0, i0 + 1)]
     g10, g11 = g[np.ix_(i0 + 1, i0)], g[np.ix_(i0 + 1, i0 + 1)]
     top = g00 + (g01 - g00) * s[None, :]

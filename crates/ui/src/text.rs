@@ -58,7 +58,8 @@ impl FontMetrics {
             return Err("18 px atlas is smaller than its size".into());
         }
         let mut coverage = Vec::new();
-        let atlas_w = tex.width.max(512) as usize;
+        let big_w = font.sizes.get(&36).and_then(|b| b.textures.first()).map_or(0, |t| t.width);
+        let atlas_w = tex.width.max(big_w).max(512) as usize;
         let mut push = |raw: &[u8], w: usize, bpp: usize| {
             for row in raw.chunks(w * bpp) {
                 let mut line: Vec<u8> = row.chunks(bpp).map(|p| p[bpp - 1]).collect();
@@ -72,6 +73,9 @@ impl FontMetrics {
             if let Some(t) = big.textures.first() {
                 let (bw, bh) = (t.width as usize, t.height as usize);
                 let bbpp = raw36.len() / (bw * bh).max(1);
+                if bbpp == 0 {
+                    return Err("36 px atlas is smaller than its size".into());
+                }
                 big_glyphs = big.glyphs.iter().map(|g| (g[0] as u32, { let mut g = *g; g[8] += h as f64; g })).collect();
                 push(&raw36, bw, bbpp);
             }

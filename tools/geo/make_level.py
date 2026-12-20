@@ -12,6 +12,7 @@ CE, CN = args.centre or META["centre"]               # square centre, British Na
 SIZE = args.size; N = round(SIZE / 3); CELL = SIZE / N
 E0, N0 = META["mosaic_origin"]                       # the mosaic's north-west corner: row 0 = N0, col 0 = E0, 1 m per cell
 dtm, dsm = np.load(DIR + "/lidar/dtm_mosaic.npy"), np.load(DIR + "/lidar/dsm_mosaic.npy")
+if CE - SIZE / 2 < E0 or CE + SIZE / 2 > E0 + dtm.shape[1] or CN + SIZE / 2 > N0 or CN - SIZE / 2 < N0 - dtm.shape[0]: sys.exit("the square runs off the LiDAR mosaic; move --centre inwards")
 pix = lambda E, Nn: (E - E0, N0 - Nn)                # (col, row)
 def sample(a, E, Nn):
     return float(nd.map_coordinates(a, [[N0 - Nn], [E - E0]], order=1)[0])

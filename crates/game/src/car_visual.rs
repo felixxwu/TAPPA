@@ -64,7 +64,7 @@ pub fn exhaust_locals(config: &config::Config, id: &str, wheelbase: f64) -> Vec<
 }
 
 pub fn smoke_local(config: &config::Config, wheelbase: f64, engine_pos: f64) -> [f32; 3] {
-    let base = config.get("engine_smoke_offset").and_then(vec_f32).unwrap_or_else(|| vec![0.0, 0.4, -1.2]);
+    let base = config.get("engine_smoke_offset").and_then(vec_f32).filter(|v| v.len() >= 3).unwrap_or_else(|| vec![0.0, 0.4, -1.2]);
     [base[0], base[1], (wheelbase * (0.5 - engine_pos)) as f32]
 }
 

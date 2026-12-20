@@ -1203,8 +1203,10 @@ impl Game {
     fn run_next_stage(&mut self) {
         if self.run_build_stage() {
             self.systems.run_screen = Screen::Roadmap;
-        } else if let Some(r) = self.systems.run.as_mut() {
+        } else if let Some(mut r) = self.systems.run.take() {
             r.halt();
+            self.run_finish_stats(&r, false);
+            self.systems.run = Some(r);
             self.systems.run_screen = Screen::Over;
         }
         self.run_bump();

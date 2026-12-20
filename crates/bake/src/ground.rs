@@ -40,16 +40,16 @@ fn truthy(v: &Value) -> bool {
     }
 }
 
-fn node(v: &Value) -> Node {
+fn node(v: &Value) -> Option<Node> {
     let m = v["m"].as_object().map(|m| [m["x"].as_f64().unwrap_or(0.0) as f32, m["z"].as_f64().unwrap_or(0.0) as f32]);
-    Node {
-        x: v["x"].as_f64().unwrap_or(0.0),
-        z: v["z"].as_f64().unwrap_or(0.0),
+    Some(Node {
+        x: v["x"].as_f64()?,
+        z: v["z"].as_f64()?,
         w: v["w"].as_f64().unwrap_or(0.0),
         m,
         tension: v["tension"].as_f64().unwrap_or(1.0),
         tarmac: truthy(&v["tarmac"]),
-    }
+    })
 }
 
 pub fn chains(d: &Value) -> Vec<Chain> {
@@ -60,7 +60,7 @@ pub fn chains(d: &Value) -> Vec<Chain> {
     } else {
         Vec::new()
     };
-    list.iter().map(|c| c.as_array().map_or_else(Vec::new, |a| a.iter().map(node).collect())).collect()
+    list.iter().map(|c| c.as_array().map_or_else(Vec::new, |a| a.iter().filter_map(node).collect())).collect()
 }
 
 pub fn parse_patches(d: &Value) -> Vec<Vec<[f32; 2]>> {

@@ -269,6 +269,10 @@ fn age_life(life: &mut f32, dt: f64) -> bool {
     *life > 0.0
 }
 
+fn life_used(life: f32, max_life: f32) -> f64 {
+    1.0 - life as f64 / (max_life as f64).max(1e-6)
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct Puff {
     pub pos: Vec3,
@@ -286,7 +290,7 @@ pub fn puff_size(p: &Params, t: f64) -> f32 {
 
 impl Puff {
     pub fn age(&self) -> f64 {
-        1.0 - self.life as f64 / self.max_life as f64
+        life_used(self.life, self.max_life)
     }
 }
 
@@ -471,6 +475,7 @@ impl Marks {
     pub fn tick(&mut self, p: &Params, car: &CarIn, wheels: &[WheelIn]) {
         self.ribbons.resize_with(wheels.len(), Ribbon::default);
         if !p.marks_enabled {
+            self.cut();
             return;
         }
         if (car.vel.length() as f64) < p.mark_min_speed {
@@ -592,7 +597,7 @@ pub struct Smoke {
 
 impl Smoke {
     pub fn fraction(&self) -> f64 {
-        1.0 - self.life as f64 / (self.max_life as f64).max(1e-6)
+        life_used(self.life, self.max_life)
     }
 
     pub fn scale(&self, p: &Params) -> f32 {

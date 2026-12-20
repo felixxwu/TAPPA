@@ -80,7 +80,11 @@ fn load_replay(path: &str) -> Result<Vec<TickInput>, String> {
         .enumerate()
         .map(|(i, l)| {
             let mut t = TickInput::default();
-            for (slot, v) in t.0.iter_mut().zip(l.split_whitespace()) {
+            let values: Vec<&str> = l.split_whitespace().collect();
+            if values.len() != t.0.len() {
+                return Err(format!("{path}: line {}: expected {} numbers, found {}", i + 1, t.0.len(), values.len()));
+            }
+            for (slot, v) in t.0.iter_mut().zip(values) {
                 *slot = v.parse().map_err(|_| format!("{path}: line {}: not a number: {v}", i + 1))?;
             }
             Ok(t)
@@ -127,7 +131,7 @@ mod replay_tests {
     #[test]
     fn each_line_fills_the_input_slots_in_order() {
         let path = std::env::temp_dir().join(format!("replay-inputs-{}.txt", std::process::id()));
-        std::fs::write(&path, "1 0.5\n0 0.25\n").unwrap();
+        std::fs::write(&path, "1 0.5 0 0 0 0 0 0 0 0 0\n0 0.25 0 0 0 0 0 0 0 0 0\n").unwrap();
         let frames = load_replay(path.to_str().unwrap());
         std::fs::remove_file(&path).ok();
         let frames = frames.unwrap();
@@ -140,11 +144,21 @@ mod replay_tests {
     #[test]
     fn a_line_with_a_bad_number_fails_the_load_and_names_the_line() {
         let path = std::env::temp_dir().join(format!("replay-bad-{}.txt", std::process::id()));
-        std::fs::write(&path, "1 0.5\n0 oops\n").unwrap();
+        std::fs::write(&path, "1 0.5 0 0 0 0 0 0 0 0 0\n0 oops 0 0 0 0 0 0 0 0 0\n").unwrap();
         let err = load_replay(path.to_str().unwrap()).unwrap_err();
         std::fs::remove_file(&path).ok();
         assert!(err.contains("line 2"), "{err}");
         assert!(err.contains("oops"), "{err}");
+    }
+
+    #[test]
+    fn a_line_with_the_wrong_count_of_numbers_fails_the_load() {
+        let path = std::env::temp_dir().join(format!("replay-short-{}.txt", std::process::id()));
+        std::fs::write(&path, "1 0.5\n").unwrap();
+        let err = load_replay(path.to_str().unwrap()).unwrap_err();
+        std::fs::remove_file(&path).ok();
+        assert!(err.contains("line 1"), "{err}");
+        assert!(err.contains("expected 11 numbers"), "{err}");
     }
 }
 
@@ -291,6 +305,7 @@ struct Player {
     last_mouse_x: Option<f32>,
     mouse_pos: [f32; 2],
     mouse_down: bool,
+    mouse_pedal_held: [bool; 2],
     look_touch: Option<(u64, f32)>,
     jobs: Vec<Job<(JobId, Chunk)>>,
     frame_no: usize,
@@ -777,9 +792,15 @@ impl Player {
 
 impl Player {
     fn mouse_pedal(&mut self, trigger: &str, pressed: bool) {
-        let driving = !self.mouse_forced() && self.gfx.as_ref().is_some_and(|g| g.shell.pedal_click(self.mouse_pos));
-        if driving || !pressed {
-            self.controls.pad_axis(trigger, pressed as u8 as f32);
+        let slot = (trigger == "RightTrigger") as usize;
+        if pressed {
+            let driving = !self.mouse_forced() && self.gfx.as_ref().is_some_and(|g| g.shell.pedal_click(self.mouse_pos));
+            if driving {
+                self.mouse_pedal_held[slot] = true;
+                self.controls.pad_axis(trigger, 1.0);
+            }
+        } else if std::mem::take(&mut self.mouse_pedal_held[slot]) {
+            self.controls.pad_axis(trigger, 0.0);
         }
     }
 }
@@ -912,6 +933,7 @@ impl App for Player {
         }
         if let (true, Some(g)) = (ev.should_flush(), &mut self.gfx) {
             g.shell.touch.clear();
+            g.shell.map_touch = Default::default();
         }
         if let (true, Some(p)) = (ev.should_flush(), &mut self.play) {
             self.persist.flush(&mut p.game, platform::now_ms() / 1000.0);
@@ -948,6 +970,7 @@ impl App for Player {
                     }
                 }
                 Some(Ok(Err(e))) => return fail(&e),
+                Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => return fail("graphics setup stopped without a result"),
                 _ => return true,
             }
         }
@@ -1020,8 +1043,10 @@ impl App for Player {
         }
 
         let play = self.play.as_mut().unwrap();
+        let carried = play.input.0[10] as u32;
         play.input = neutral_while_paused(play.game.menu_up, input);
         if !play.game.menu_up {
+            play.input.0[10] = (carried | input.0[10] as u32) as f32;
             if let (true, Some(c)) = (edges.just_pressed(CYCLE_CAMERA), play.game.cameras.as_mut()) {
                 let mode = c.cycle() as i64;
                 play.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), now / 1000.0);
@@ -1081,7 +1106,9 @@ impl App for Player {
             if let Some(config) = game::input::wheel::WheelConfig::from_json(&json) {
                 self.wheel.config = config;
                 self.wheel.disabled = false;
-                let _ = Storage::new(platform::storage::save_dir()).set(game::input::wheel::WHEEL_FILE, &json);
+                if let Err(e) = Storage::new(platform::storage::save_dir()).set(game::input::wheel::WHEEL_FILE, &json) {
+                    self.log.line(format_args!("wheel calibration not saved, it will be lost on restart: {e}"));
+                }
             }
         }
         for (key, field) in [
@@ -1339,6 +1366,7 @@ pub fn run(opts: PlayOptions) -> Result<(), String> {
         mouse_pos: [0.0; 2],
         last_mouse_x: None,
         mouse_down: false,
+        mouse_pedal_held: [false; 2],
         look_touch: None,
         jobs: Vec::new(),
         frame_no: 0,

@@ -72,29 +72,7 @@ fn cylinder(radius_top: f64, radius_bottom: f64, height: f64, segs: usize, open:
 }
 
 fn box_geo(w: f64, h: f64, d: f64) -> Vec<V3> {
-    let planes: [([usize; 3], f64, f64, f64, f64, f64); 6] = [
-        ([2, 1, 0], -1.0, -1.0, d, h, w),
-        ([2, 1, 0], 1.0, -1.0, d, h, -w),
-        ([0, 2, 1], 1.0, 1.0, w, d, h),
-        ([0, 2, 1], 1.0, -1.0, w, d, -h),
-        ([0, 1, 2], 1.0, -1.0, w, h, d),
-        ([0, 1, 2], -1.0, -1.0, w, h, -d),
-    ];
-    let mut out = vec![];
-    for ([u, v, wa], udir, vdir, width, height, depth) in planes {
-        let mut vs = vec![];
-        for iy in 0..2 {
-            for ix in 0..2 {
-                let mut p = [0.0; 3];
-                p[u] = (ix as f64 * width - width / 2.0) * udir;
-                p[v] = (iy as f64 * height - height / 2.0) * vdir;
-                p[wa] = depth / 2.0;
-                vs.push(p);
-            }
-        }
-        out.extend(expand(&vs, &[0, 2, 1, 2, 3, 1]));
-    }
-    out
+    crate::prims::box_geo(w, h, d).into_iter().map(|v| v.p).collect()
 }
 
 fn icosahedron(radius: f64) -> Vec<V3> {

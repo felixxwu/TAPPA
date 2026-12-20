@@ -519,7 +519,7 @@ fn building(m: &mut Builder, kind: &str, seed: u32, detail: u8) {
                 }
             }
             if full {
-                m.boxed(V3(0.0, 0.0, w / 2.0 - 0.1), 1.0, 0.35, 0.5, "stone", "stone");
+                m.boxed(V3(0.0, 0.0, w / 2.0 - 0.1), 1.0, lift, 0.5, "stone", "stone");
             }
         }
         "Greenhouse" => {
@@ -585,7 +585,7 @@ fn building(m: &mut Builder, kind: &str, seed: u32, detail: u8) {
             gabled(&mut hut, Gable { ox: 0.0, w: 3.0, d: 2.0, h: 1.3, rise: 0.7, over: 0.2, wall: "stone", gable: "stone" });
             m.append(hut, 0.0, 0.0, -1.5, 0.0);
             m.tint = None;
-            let (hx, hz) = (w - 3.0, w / 2.0 - 0.3);
+            let (hx, hz) = (l / 2.0 - 0.3, w / 2.0 - 0.3);
             for (i, (x, z, sx, sz)) in [(0.0, hz, 6.0, 0.25), (-hx, 0.0, 0.25, 4.0), (hx, 0.0, 0.25, 4.0)].into_iter().enumerate() {
                 if i == 0 || fine {
                     m.boxed(V3(x, 0.0, z), sx, 0.9, sz, "stone", "stone");

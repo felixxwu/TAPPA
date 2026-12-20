@@ -36,7 +36,7 @@ pub struct Auth {
 }
 
 pub fn looks_like_email(a: &str) -> bool {
-    a.find('@').is_some_and(|at| at > 0 && a[at..].find('.').is_some_and(|d| d > 1) && !a.ends_with('.'))
+    a.find('@').is_some_and(|at| at > 0 && a[at..].find('.').is_some_and(|d| d > 1) && !a.ends_with('.') && !a.contains(char::is_whitespace))
 }
 
 pub fn code_from(text: &str) -> String {

@@ -70,7 +70,7 @@ impl SavedRun {
 impl Game {
     pub fn saved_run(&self) -> Option<SavedRun> {
         let saved: SavedRun = serde_json::from_value(self.profile.get_setting(SAVED_KEY)?.clone()).ok()?;
-        (self.owns(&saved.car) && !saved.offer.is_empty()).then_some(saved)
+        (self.owns(&saved.car) && config::Catalogue::by_id(&self.catalogue.cars, &saved.opponent).is_some() && !saved.offer.is_empty()).then_some(saved)
     }
 
     pub(crate) fn clear_saved_run(&mut self) {

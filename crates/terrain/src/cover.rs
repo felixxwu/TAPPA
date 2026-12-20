@@ -74,6 +74,10 @@ pub fn tints(kinds: &Value) -> HashMap<i64, Color> {
     out
 }
 
+pub fn is_bush(recipe: &Value) -> bool {
+    recipe.get("shape").and_then(|v| v.as_str()).unwrap_or("blades") == "bush"
+}
+
 pub fn bush_ids(kinds: &Value) -> HashSet<i64> {
     let mut out = HashSet::new();
     for id in kind_ids(kinds) {
@@ -110,7 +114,7 @@ pub fn bush_spots(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2]) -> Vec<(
             let Some(layers) = (id != 0).then(|| kinds.get(id.to_string())).flatten().and_then(|v| v.as_array()) else { continue };
             for (li, layer) in layers.iter().enumerate() {
                 let recipe = &layer[0];
-                if recipe.get("shape").and_then(|v| v.as_str()).unwrap_or("blades") != "bush" {
+                if !is_bush(recipe) {
                     continue;
                 }
                 let salt = (id * 8 + li as i64 + 1) * 64;

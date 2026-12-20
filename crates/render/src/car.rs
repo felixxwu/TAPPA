@@ -78,6 +78,9 @@ pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, wheel_texture: Op
         if !(wheel || node.path == body || node.path.starts_with(&prefix)) || node.mesh < 0 || wing {
             continue;
         }
+        if node.transform.len() < 12 {
+            return Err(format!("car scene node {} has no full transform", node.path));
+        }
         let m = node.mesh as usize;
         let wheel_index = wheel.then(|| {
             let (front, right) = (node.transform[11] < 0.0, node.transform[9] > 0.0);

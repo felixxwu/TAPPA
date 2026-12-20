@@ -205,7 +205,7 @@ pub fn render(text: &str, scale: f64) -> Result<Image, String> {
     let tags = tags(text);
     let root = tags.iter().find(|t| t.name == "svg").ok_or("no <svg> element")?;
     let view: Vec<f32> = root.attr("viewBox").map(numbers).unwrap_or_default();
-    let (w, h) = if root.attr("width").is_some() { (root.num("width"), root.num("height")) } else { (view[2], view[3]) };
+    let (w, h) = if root.attr("width").is_some() { (root.num("width"), root.num("height")) } else { (view.get(2).copied().unwrap_or(0.0), view.get(3).copied().unwrap_or(0.0)) };
     let (pw, ph) = ((w as f64 * scale).ceil() as u32, (h as f64 * scale).ceil() as u32);
     let mut pixmap = Pixmap::new(pw, ph).ok_or("empty svg")?;
     let (vw, vh) = if view.len() == 4 { (view[2], view[3]) } else { (w, h) };

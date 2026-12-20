@@ -174,13 +174,13 @@ impl Lobby {
         if !self.members.iter().any(|m| *m == peer) {
             return vec![];
         }
+        let mut out = self.record(peer, self.stage, false, None, now);
         self.members.retain(|m| *m != peer);
         self.racers.retain(|r| r != peer);
         self.accepted.remove(peer);
         self.ready.remove(peer);
         self.poses.remove(peer);
-        self.times.remove(peer);
-        let mut out = vec![send(None, Msg::Members(self.members.clone()))];
+        out.push(send(None, Msg::Members(self.members.clone())));
         out.extend(self.check_start());
         out.extend(self.check_go());
         out.extend(self.settle(now));
@@ -231,7 +231,7 @@ impl Lobby {
                 out
             }
             Msg::Pose(pose) => {
-                if pose.id == self.me {
+                if pose.id == self.me || !self.members.iter().any(|m| *m == from) {
                     return vec![];
                 }
                 let out = self
@@ -569,7 +569,7 @@ impl Lobby {
     }
 
     fn record(&mut self, id: &str, stage: usize, beat: bool, time: Option<f64>, now: f64) -> Vec<Out> {
-        if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == id) {
+        if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == id) || self.done.contains_key(id) {
             return vec![];
         }
         self.done.insert(id.to_string(), beat);
@@ -598,7 +598,9 @@ impl Lobby {
         self.driving = false;
         let stage = self.stage;
         let cleared = self.done.values().any(|b| *b);
-        let mut standings: Vec<Standing> = self.racers.iter().map(|id| Standing { id: id.clone(), time: self.times.get(id).copied().flatten() }).collect();
+        let mut ids = self.racers.clone();
+        ids.extend(self.times.keys().filter(|id| !self.racers.contains(*id)).cloned());
+        let mut standings: Vec<Standing> = ids.iter().map(|id| Standing { id: id.clone(), time: self.times.get(id).copied().flatten() }).collect();
         standings.sort_by(|a, b| match (a.time, b.time) {
             (Some(x), Some(y)) => x.total_cmp(&y),
             (Some(_), None) => std::cmp::Ordering::Less,
@@ -1016,6 +1018,21 @@ mod tests {
             room.lobby("h").standings(),
             [Standing { id: "g1".into(), time: Some(11.0) }, Standing { id: "h".into(), time: None }],
             "a racer still driving when the wait ends is a DNF"
+        );
+    }
+
+    #[test]
+    fn a_racer_who_leaves_mid_stage_stays_on_the_standings_as_a_dnf() {
+        let mut room = Room::new(3);
+        room.race();
+        room.drop_guest("g2", 3.0);
+        room.act("g1", |l| l.finished(0, true, 12.5, 5.0));
+        room.pump(5.0);
+        room.act("h", |l| l.finished(0, true, 10.2, 6.0));
+        room.pump(6.0);
+        assert_eq!(
+            room.lobby("h").standings(),
+            [Standing { id: "h".into(), time: Some(10.2) }, Standing { id: "g1".into(), time: Some(12.5) }, Standing { id: "g2".into(), time: None }]
         );
     }
 }

@@ -31,7 +31,6 @@ impl Game {
         let shake = std::mem::replace(&mut chase.params.shake_max, 0.0);
         chase.tick(&target, look, 1.0 / 60.0);
         chase.params.shake_max = shake;
-        self.systems.net_now += 1.0 / 60.0;
         true
     }
 

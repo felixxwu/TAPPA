@@ -63,7 +63,7 @@ impl PhotoCamera {
             max_range_m: 0.0,
             boost: false,
             yaw: (z.x as f64).atan2(z.z as f64),
-            pitch: (z.y.clamp(-1.0, 1.0) as f64).asin().clamp(-limit, limit),
+            pitch: (-z.y.clamp(-1.0, 1.0) as f64).asin().clamp(-limit, limit),
             origin: from.origin,
             entry_fov: fov,
         }

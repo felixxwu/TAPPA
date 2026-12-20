@@ -10,7 +10,7 @@ pub fn fall_angle(elapsed: f64, duration: f64) -> f32 {
     }
     let t = (elapsed / duration).clamp(0.0, 1.0);
     let eased = 1.0 - (1.0 - t).powf(3.0);
-    (eased * std::f64::consts::PI * 0.55) as f32
+    eased as f32 * FLAT_ANGLE
 }
 
 pub fn topple_axis(dir: Vec3) -> Vec3 {

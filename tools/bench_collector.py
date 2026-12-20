@@ -41,7 +41,7 @@ LAB_FILES = ("/tools/", "/build/labs/", "/models/", "/build/neutral/", "/texture
 
 def _lab_page(name: str):
     """/buildings -> /tools/building_lab.html (name or name minus a trailing s)."""
-    for n in (name, name.rstrip("s")):
+    for n in (name, name.removesuffix("s")):
         if n and (REPO / "tools" / f"{n}_lab.html").is_file():
             return f"/tools/{n}_lab.html"
     return None

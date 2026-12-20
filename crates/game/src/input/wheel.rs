@@ -187,13 +187,8 @@ impl Wheel {
         let Some(s) = &self.config.steer else { return 0.0 };
         let Some(&raw) = self.raw.get(&s.code) else { return 0.0 };
         let c = &self.config;
-        let dz = c.deadzone.clamp(0.0, 0.99);
         let p = (s.position(raw) / c.lock_share.clamp(0.1, 1.0)).clamp(-1.0, 1.0);
-        if p.abs() <= dz {
-            return 0.0;
-        }
-        let live = (p.abs() - dz) / (1.0 - dz);
-        p.signum() * live.powf(c.linearity.max(0.1))
+        p.signum() * apply_pedal_deadzone(p.abs(), c.deadzone).powf(c.linearity.max(0.1))
     }
 
     fn pedal(&self, cal: &Option<PedalCal>) -> f32 {
@@ -262,7 +257,6 @@ pub struct Wizard {
     latest: HashMap<String, f32>,
     rest: HashMap<String, f32>,
     config: WheelConfig,
-    left: Option<(String, f32)>,
 }
 
 impl Default for Wizard {
@@ -273,7 +267,7 @@ impl Default for Wizard {
 
 impl Wizard {
     pub fn new() -> Self {
-        Wizard { step: Step::Rest, latest: HashMap::new(), rest: HashMap::new(), config: WheelConfig::default(), left: None }
+        Wizard { step: Step::Rest, latest: HashMap::new(), rest: HashMap::new(), config: WheelConfig::default() }
     }
 
     pub fn step(&self) -> Step {
@@ -331,8 +325,7 @@ impl Wizard {
             }
             Step::Left => {
                 let (code, rest, now) = self.moved(&[]).ok_or("No axis moved: turn the wheel further.")?;
-                self.config.steer = Some(SteerCal { code: code.clone(), left: now, centre: rest, right: rest });
-                self.left = Some((code, now));
+                self.config.steer = Some(SteerCal { code, left: now, centre: rest, right: rest });
                 self.step = Step::Right;
             }
             Step::Right => {

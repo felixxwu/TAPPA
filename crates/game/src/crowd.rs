@@ -140,7 +140,7 @@ impl Params {
             knock_lift_ratio: f("knock_lift_ratio"),
             knock_spin: f("knock_spin"),
             ragdoll_mass_kg: f("ragdoll_mass_kg"),
-            despawn_behind_m: v["despawn_behind_m"].as_f64().unwrap_or(60.0),
+            despawn_behind_m: f("despawn_behind_m"),
             drag_strength: v["drag_strength"].as_f64().unwrap_or(0.0),
             seed: v["seed"].as_i64().unwrap_or(0),
         }
@@ -301,13 +301,9 @@ pub fn combine(flee: V2, avoid: V2, separation: V2, anchor: V2, max_speed: f64) 
 pub fn knock_launch_velocity(dir: [f32; 3], speed: f64, factor: f64, speed_min: f64, speed_max: f64, lift_ratio: f64) -> [f32; 3] {
     let launch = (speed * factor).clamp(speed_min, speed_max);
     let l = lift_ratio as f32;
-    let v = [dir[0], dir[1] + l, dir[2]];
-    let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if len == 0.0 {
-        return [0.0; 3];
-    }
+    let u = level::normalized([dir[0], dir[1] + l, dir[2]]);
     let k = launch as f32;
-    [v[0] / len * k, v[1] / len * k, v[2] / len * k]
+    [u[0] * k, u[1] * k, u[2] * k]
 }
 
 pub fn knock_spin_scale(speed: f64, factor: f64, speed_max: f64) -> f64 {
@@ -320,9 +316,9 @@ pub fn knock_launch(car_velocity: [f32; 3], forward: [f32; 3], p: &Params, rng: 
     let dir = if speed > 0.1 { [v[0] / speed as f32, v[1] / speed as f32, v[2] / speed as f32] } else { forward };
     let lin = knock_launch_velocity(dir, speed, p.knock_speed_factor, p.knock_speed_min, p.knock_speed_max, p.knock_lift_ratio);
     let r = [rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)];
-    let len = (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt();
     let k = (p.knock_spin * knock_spin_scale(speed, p.knock_speed_factor, p.knock_speed_max)) as f32;
-    let ang = if len == 0.0 { [0.0; 3] } else { [r[0] / len * k, r[1] / len * k, r[2] / len * k] };
+    let u = level::normalized(r);
+    let ang = [u[0] * k, u[1] * k, u[2] * k];
     (lin, ang)
 }
 

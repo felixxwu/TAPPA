@@ -14,6 +14,8 @@ ap.add_argument('--poses'); ap.add_argument('--frames')
 ap.add_argument('--scan', help='the scan object (default: the one carrying the camera link)')
 ap.add_argument('--values', help='per-car judgement calls (blender/<car>/wheel_scan.json)')
 args = ap.parse_args(sys.argv[sys.argv.index('--') + 1:])
+if bool(args.poses) != bool(args.frames):
+    ap.error('--poses and --frames must be given together')
 os.makedirs(args.out, exist_ok=True)
 values = json.load(open(args.values)) if args.values and os.path.exists(args.values) else {}
 

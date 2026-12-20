@@ -77,6 +77,7 @@ impl MapPage {
     }
 
     pub fn pinch_by(&mut self, from: [V; 2], to: [V; 2], size: V, size_m: f32) {
+        self.down = None;
         let gap = |p: [V; 2]| (p[0][0] - p[1][0]).hypot(p[0][1] - p[1][1]);
         let mid = |p: [V; 2]| [(p[0][0] + p[1][0]) / 2.0, (p[0][1] + p[1][1]) / 2.0];
         if gap(from) < 1.0 {
@@ -87,7 +88,6 @@ impl MapPage {
         let at = mid(to);
         self.zoom = (self.zoom * gap(to) / gap(from)).clamp(v.fit_zoom() * 0.5, ZOOM_MAX);
         self.center = [w[0] - (at[0] - size[0] / 2.0) / self.zoom, w[1] - (at[1] - size[1] / 2.0) / self.zoom];
-        self.down = None;
     }
 
     pub fn aim(&self, size: V) -> V {

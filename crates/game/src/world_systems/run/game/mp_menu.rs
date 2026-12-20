@@ -81,7 +81,7 @@ impl Game {
                 self.systems.local_join = false;
                 self.run_bump();
             }
-            (Screen::Multiplayer, "local") if in_lobby && self.systems.can_split => {
+            (Screen::Multiplayer, "local") if in_lobby && self.systems.can_split && self.systems.lobby.as_ref().is_some_and(|l| l.is_host()) => {
                 self.systems.local_join = true;
                 self.run_bump();
             }
