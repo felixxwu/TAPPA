@@ -52,7 +52,7 @@ game's textures; `?level=levels/<name>.json` opens a save. `tools/open_level_edi
   sample has `first: true` and segments never span it (`nearestRoad`, terrain, drawing skip them).
   Junctions are derived, never stored (`junctions`): chain ends within 0.75 m of each other or of another
   chain's node, centre = mean, half-width = widest member. Road height is smoothed per chain, then eased to the
-  junction's level over `JUNC_BLEND_M` (25 m); that level is the mean of each member chain's smoothed height at its
+  junction's level over `JUNCTION_BLEND` (40 m); that level is the mean of each member chain's smoothed height at its
   sample nearest the centre (`crates/bake/src/ground.rs`), so a road ending on a slope meets the others halfway
   instead of dropping to the bare ground in a few metres. In 3D each junction's weight (1 − smoothstep(1.5·w, 3·w, d))
   is computed per pixel (`junc_at`, `uJ`) and passed as the fifth argument of `gravel`; roads overlapping at a
@@ -220,7 +220,7 @@ the game reads the result from the bake (`level::Roads::patch_at`, `level::polyg
   The ground inside is that level (5 cm under it, like a road) and blends back over `PATCH_FALLOFF` (4 m) past its edge plus the
   road flat margin.
 - **Roads onto it:** only a road that enters a patch is eased to its level, by distance *along the road network*
-  (`_network_distances`, crossing junctions through `_junction_links`, so every road at a nearby junction moves together and
+  (`network_distances`, crossing junctions through `junction_links`, so every road at a nearby junction moves together and
   meets level; a hairpin or a road merely passing beside the patch is untouched), over `JUNCTION_BLEND` m, longer when it has more height to make up (`PATCH_RAMP`,
   capped at `PATCH_BLEND_MAX`). Two patches joined by a road are first pulled toward each other's level until the road
   between them climbs no more than it did before (so the pads' height gap doesn't become a ramp); between them the levels are

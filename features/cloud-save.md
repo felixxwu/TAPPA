@@ -38,7 +38,7 @@ asks for a push, `flushes` (bumped by `Profile::flush_and_sync`) asks for an imm
 
 The uploaded blob is the profile document with only the progress part of `settings`
 (`profile::PROGRESS_SETTINGS`: `level_money`, `level_cars`, `level_car`, `level_rally`, `run_stats`,
-`run_xp`, `garage`; `Sync::push_inner`). Everything else in `settings` is a device preference and
+`garage`, `run_saved`; `Sync::push_inner`). Everything else in `settings` is a device preference and
 never travels; the car's pose stays on the device too. Writing a progress key marks the profile unsynced
 (`Profile::set_setting`), and a downloaded profile takes the cloud's progress keys while keeping this
 device's other settings (`Profile::adopt_profile`).

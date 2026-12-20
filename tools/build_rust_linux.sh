@@ -27,8 +27,10 @@ cat > "$APP/install.sh" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/tappa"
+SRC="$(dirname "$(readlink -f "$0")")"
+[ "$SRC" != "$DEST" ] || { echo "Run install.sh from the unpacked download, not from $DEST" >&2; exit 1; }
 rm -rf "$DEST" && mkdir -p "$DEST" "$HOME/.local/bin" "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-cp -R "$(dirname "$(readlink -f "$0")")/." "$DEST/"
+cp -R "$SRC/." "$DEST/"
 ln -sf "$DEST/tappa" "$HOME/.local/bin/tappa"
 cat > "${XDG_DATA_HOME:-$HOME/.local/share}/applications/tappa.desktop" <<EOF
 [Desktop Entry]

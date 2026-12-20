@@ -202,7 +202,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(module)`: Driving effects drawn from the pure emitters in `emitters.rs`: dust and smoke blobs, debris, tyre marks, exhaust flames and weather, rebuilt as two vertex lists each frame (one opaque draw, one blended draw). Blended colours are premultiplied, so alpha 0 with a colour adds light (flames) and alpha with a colour covers (smoke, rain).
 - `Wheel`: What the effects need to know about one wheel this tick, for callers that only track motion.
 - `to_input`: The wheel as a rolling tyre: no scrub beyond what `grip_usage` says.
-- `Weather`: Falling weather around the camera (`WeatherField`): a box of streaks or flakes that wraps as the camera moves.
+- `Weather`: Falling weather around the camera: a box of streaks or flakes that wraps as the camera moves.
 - `spawn`: `kind` is "rain", "snow" or "sand"; `wind_deg` turns 0 toward +X and 90 toward +Z; `speed` 0 means the kind's own.
 - `weather_id`: The condition `weather` was built for.
 - `blob`: A lumpy icosahedron, one triangle per face, built from a fixed seed so every run has the same shape.

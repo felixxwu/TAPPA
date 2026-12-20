@@ -92,8 +92,8 @@ fn texture_aspect(root: &Path, kind: &str) -> f64 {
     dims.map_or(1.0, |(w, h)| w as f64 / 6.0 / h as f64)
 }
 
-fn tree_height(kind: &str) -> f64 {
-    TREE_HEIGHT.iter().find(|(k, _)| *k == kind).map_or(8.0, |t| t.1)
+fn tree_height(kind: &str) -> Result<f64, String> {
+    TREE_HEIGHT.iter().find(|(k, _)| *k == kind).map(|t| t.1).ok_or_else(|| format!("no height for tree kind {kind}"))
 }
 
 fn grid_height(b: &LevelBake, x: f64, z: f64) -> f64 {
@@ -147,7 +147,7 @@ fn bake_trees(b: &mut LevelBake, d: &Value, root: &Path) -> Result<(), String> {
     let mut counts = vec![0i32; (tn * tn) as usize];
     for (key, list) in &groups {
         let ki = (key & 255) as usize;
-        let h0 = tree_height(&b.tree_kinds[ki]);
+        let h0 = tree_height(&b.tree_kinds[ki])?;
         for t in list {
             let h = h0 * t[4];
             let w = h0 * aspect[ki] * t[3];

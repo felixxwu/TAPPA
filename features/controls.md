@@ -26,8 +26,8 @@ menu navigation in `crates/game/tests/pages.rs` and `crates/ui/tests/ui.rs`.
 | `look_left` / `look_right` | — | Right stick X | Chase cam free look ([camera.md](camera.md)); not rebindable |
 | `pause` | Esc | Start | Open / close the pause menu |
 | `shift_up` / `shift_down` | X / Q | Right / left bumper | Manual shifts; only act when the gearbox is manual (see below) |
-| `toggle_map` | M | Back | Translated to an M key press, but nothing handles M |
-| `menu_*`, `ui_accept`, `ui_cancel` | — | — | In the table but read by nothing |
+| `toggle_map` | M | Back | Opens and closes the map (`crates/app/src/map_input.rs`) |
+| `menu_*`, `ui_accept`, `ui_cancel` | — | — | In the table; no game code reads them |
 
 Menus don't use the action table: `crates/app/src/shell.rs` `action` maps arrows / WASD,
 Enter / Space, Backspace / E and the D-pad, A and B straight to nav actions, and Esc /

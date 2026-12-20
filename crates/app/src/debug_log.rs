@@ -18,8 +18,14 @@ impl DebugLog {
         {
             let dir = std::path::Path::new("build").join("debug");
             let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_millis());
-            let out = std::fs::create_dir_all(&dir).ok().and_then(|_| std::fs::File::create(dir.join(file_name(&platform::iso_now(), ms))).ok());
-            DebugLog { out: out.map(std::io::BufWriter::new) }
+            let path = dir.join(file_name(&platform::iso_now(), ms));
+            match std::fs::create_dir_all(&dir).and_then(|_| std::fs::File::create(&path)) {
+                Ok(file) => DebugLog { out: Some(std::io::BufWriter::new(file)) },
+                Err(e) => {
+                    eprintln!("debug log {}: {e}", path.display());
+                    DebugLog::default()
+                }
+            }
         }
         #[cfg(target_arch = "wasm32")]
         DebugLog::default()

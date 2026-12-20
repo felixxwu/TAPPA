@@ -197,6 +197,7 @@ impl Persist {
     }
 
     pub fn flush(&mut self, game: &mut Game, now: f64) {
+        game.flush_driving();
         self.record(game, now);
         self.record_pose(game, now);
         game.roam_save();

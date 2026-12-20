@@ -118,8 +118,8 @@ root), `wrangler.toml` (project name and the R2 binding) and `functions/b/[[path
 - **Linux:** `export-linux` (ubuntu-22.04, so the binary runs on glibc 2.35 and newer) runs
   `tools/build_rust_linux.sh` and uploads a tarball of the viewer, its data, a `tappa`
   launcher and `install.sh` (copies the game to `~/.local/share/tappa`, adds a menu entry
-  and a `tappa` command in `~/.local/bin`). x86_64 only, unsigned; needs ALSA and Vulkan
-  or OpenGL drivers at runtime.
+  and a `tappa` command in `~/.local/bin`). It refuses to run from the installed copy, so run it from the unpacked
+  download. x86_64 only, unsigned; needs ALSA and Vulkan or OpenGL drivers at runtime.
 
 ### One-off Cloudflare setup (by hand, once)
 

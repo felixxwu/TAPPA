@@ -15,13 +15,17 @@ Run from `tools/geo/`, in order (`cover_mask.py` before `pack_level.js` so the c
    OpenStreetMap API; an Esri World Imagery `satellite.jpg` in Web Mercator. `meta.json` records the square centre,
    the mosaic's north-west corner (`mosaic_origin`) and the satellite's lon/lat box (`sat_bbox`), which the other
    scripts read. LiDAR only exists for Wales (2020-23 survey); the script stops if a tile is missing.
-2. `python make_level.py <name>` → `level.json` (unpacked): LiDAR ground as the heightmap, the longest drivable OSM
-   track/unclassified road (not under full canopy, no hairpins over 100°) as the road, and a tree at each canopy peak
-   with its species picked from canopy height and satellite brightness.
+2. `python make_level.py <name>` → `level.json` (unpacked): LiDAR ground as the heightmap; the OSM track and
+   unclassified ways (or only the ways listed in `data/<name>/roads_keep_*.json`, when those files exist) as road
+   chains, longest first, dropping segments under dense canopy (only when there is no keep file) and short dead-end
+   spurs (under 20 m with both ends dead, or under 8 m with one end dead); and a tree at each canopy peak with its
+   species picked from canopy height and satellite brightness.
 3. `node pack_level.js ../level_editor_lab.html data/<name>/level.json ../levels/<name>.json` — packs it with the
    lab's own `pack`/`unpack`/`bakeKey` (sliced out of the HTML, so the format can't drift) and checks the round trip.
-   It also removes every tree within 2 m of the road's edge and every cover cell within 0.5 m, measured against the
-   lab's own spline (`roadSamples`/`nearestRoad`). Run on a packed save alone (`node pack_level.js ../level_editor_lab.html
+   It also removes every tree closer to the road's edge than its clearance (0.5 m plus the tree kind's low-branch
+   spread) and every cover cell within 0.5 m, measured against the lab's own spline (`roadSamples`/`nearestRoad`).
+   Trees keep the same clearance from buildings and fences, and cover is cleared along fences. A save with no
+   `gravelPatches` gets one at every dead end (a turning area) and every building's yard. Run on a packed save alone (`node pack_level.js ../level_editor_lab.html
    ../levels/<name>.json`) it just clears the road again in place, and gives any building standing in no gravel patch its yard out to the nearest road (the game levels a yard's ground to the road through it, so a building without one can sit well above or below the road); that drops a stale visibility bake, so re-bake after.
 4. `python cover_mask.py <name>` → `cover_index.png` (pixel = ground-cover type: 0 none, 1 verge grass, 2 molinia,
    3 heather, 4 bilberry/scrub; 1 m per pixel, row 0 = north edge) plus `cover_mask.png` (coloured) and `sat_crop.png`

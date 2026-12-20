@@ -33,7 +33,7 @@ Wheels use the catalogue's `wheel_texture` instead ([wheel-customization.md](whe
 The keys keep their Godot import-setting names; only these change what the game gets
 (`crates/import/src/texture.rs` → `import`):
 
-- `process/size_limit`: downscales the longest side to this many pixels (0 = keep). The
+- `process/size_limit`: halves the image until its longest side is at most this many pixels (0 = keep), so any size works, not only powers of two. The
   live car bodies use 512, which is invisible at the game's low internal resolution with
   nearest filtering.
 - `mipmaps/generate`: writes mips. Leave it on for anything drawn in 3D: ground, foliage

@@ -80,7 +80,7 @@ fn pack(glyphs: &mut [Placed], start: usize) -> usize {
             if x + w + 1 > side {
                 (x, y, shelf) = (1, y + shelf + 1, 0);
             }
-            if y + h + 1 > side {
+            if y + h + 1 > side || w + 2 > side {
                 fits = false;
                 break;
             }

@@ -71,7 +71,7 @@ impl Reader<'_> {
             4 | 21 => Var::Str(self.string()?),
             32 => {
                 let n = self.u32()? as usize;
-                let raw = self.take(n * 4)?;
+                let raw = self.take(n.checked_mul(4).ok_or("recording is truncated")?)?;
                 Var::F32s(raw.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect())
             }
             28 => {

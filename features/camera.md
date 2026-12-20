@@ -114,7 +114,7 @@ never arrive.
 own `bonnet_cam_offset` from `config/catalogue/cars.json` (`manager::per_car_offset`, zero when absent),
 with `bonnet_fov`. Check an offset by eye with `viewer --game-shot=300 --car=<id> --cam=bonnet`: the
 bonnet should fill at most a third of the frame. Too low a camera sits inside the body and shows the
-inside of the bonnet as a flat dark block. The Actus has no bonnet and is exempt.
+inside of the bonnet as a flat dark block.
 
 ## Cockpit camera
 

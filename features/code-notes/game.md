@@ -464,7 +464,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Spawn`: Where the car starts: position and orientation quaternion.
 - `LevelState`: The level-side state `Game` streams: the level JSON, the bush cover grid, the static scenery and the ground collision bodies in the physics world.
 - `ground`: Each tile's body and the sample stride it was built at, so a finer rebuild replaces a coarse one.
-- `line_bodies`: The bodies of the start lines now in the world.
 - `active`: Where the shown start lines stand (what the renderer draws).
 - `shop_labels`: Every shop's sign text in world space.
 - `SAPLING_RADIUS_M`: How wide a tree too small for a hitbox is to the car, as a bush radius.
@@ -485,7 +484,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Page`: A built page: its root (the nav is attached there) and what each pressable widget means.
 - `rows`: A list page's focusable rows, which take a tap to select and another to press.
 - `steps`: The rows among them whose value left and right change.
-- `codes`: The code-entry rows among them, whose up and down change the character under the cursor.
 - `Intent`: What a nav outcome asks the host to do.
 - `card_at`: The card under logical point `p`, if the page has a carousel.
 - `select_card`: Puts the cursor on card `i`'s button; `glide_from` then slides the row to it.
@@ -637,27 +635,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/pages/results.rs`
 
-- `(module)`: The stage-cleared screen's picture: the pay counts in line by line over the run menu, then bursts into coins; then the XP bar fills by as much, with a burst at each level gained. The page itself only has Continue.
+- `(module)`: The stage-cleared screen's picture: the pay counts in line by line over the run menu, then bursts into coins. The page itself only has Continue.
 - `Results`: What the screen shows.
 - `lines`: Each source of pay and what it earned.
 - `purse`: The purse with this stage's pay already in it.
-- `XpGain`: The XP the stage gave: the bar fills from `from` by `gained` along `curve`.
-- `opens`: The names of the opponents the new levels open, empty when none.
-- `level_ups`: How far through the fill (0 to 1) each level is reached, in order.
-- `XP_DELAY_S`: The XP bar: when it starts after the money lands, how long it takes to fill, and its height.
-- `RAYS_S`: A level-up: its rays' life, how many, and the "Level up" text's pop.
 - `ease`: 0 before `start`, easing out to 1 `length` seconds later.
-- `fill_ease`: The fill's progress at `x` (0 to 1) of its time: eased out, as the pay counts.
-- `fill_time`: The time fraction at which `fill_ease` reaches `k`.
 - `paint`: Paints the screen `t` seconds after it opened, centred in `area`'s upper part.
 - `paint`: The pay lines sit two to a row, to leave room for the button on short screens.
 - `paint`: Scattered but repeatable: a different multiple of an irrational step for each quality.
 - `paint`: A short bounce as the count lands.
-- `paint_xp`: The level panel `t` seconds after it starts: the level, the bar filling with the stage's XP, and a burst at each level gained.
-- `paint_xp`: Seconds since the latest level reached so far.
-- `paint_xp`: A light band along the top edge, so the bar reads as a lit tube.
-- `paint_xp`: Rays out from the level number, fading as they go.
-- `level_ups_fall_where_the_fill_crosses_each_level`: 100 to level 2, then 200 more to level 3.
 
 ## `crates/game/src/pages/roadmap.rs`
 
@@ -937,7 +923,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `scenery`: Everything solid that isn't trees, fences or bushes, in a fixed order (buildings and shops, then piles, then the edge wall). `buildings_bin` is the level's `.buildings.bin`.
 - `scenery`: crops have no collider
-- `place_start_line`: Adds a start line's collider standing at `(x, ground, z)` with its -z turned to `yaw`; returns the body id.
 - `rally_lines`: Where each end of rally `name` (the level JSON's `rallies`) stands and which baked variant it draws: `(seed, x, z, yaw)`, start then finish. Empty for an unknown name or no variants.
 - `rally_names`: The names of the level JSON's `rallies`, in order.
 - `LinePose`: One end of the shown rally: which baked variant stands at `(x, y, z)` (y is the ground) with its -z turned to `yaw`.
@@ -1043,7 +1028,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/run/game.rs`
 
-- `XP_KEY`: Profile setting: the XP earned in all (the player's level follows from it).
 - `START_TRIES`: Tries at finding a start whose roads allow a route of the asked length.
 - `HEADING_LOOKAHEAD`: Route samples ahead of the start the car's heading is read from.
 - `FIT_PARTS`: The key of the car pick's button that opens the parts of the car the cards are on.
@@ -1058,7 +1042,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(top level)`: A stage is on: no screen.
 - `(top level)`: Just past the finish line: the car brakes to a stop while the margin over the ghost shows; Continue starts the replay.
 - `(top level)`: The stage just driven, replayed on a loop under the director camera, before its results.
-- `(top level)`: The stage's XP reached a new level: what it gave and which opponents it opened.
 - `(top level)`: A stage was lost (wrecked or too slow) with a free retry left: retry it or give up.
 - `(top level)`: The run is won; if it handed over the opponent's car, the car spins on show (`pages::gift`).
 - `(top level)`: Free roam is on and the car is being driven: no screen.
@@ -1092,17 +1075,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `GHOST_SAMPLE_S`: Half the time either side the pace's speed and turn are measured over.
 - `ghost_motion`: What the target pace's ghost car is doing, and the stage clock it is read at; `None` outside a stage.
 - `ghost_tune`: The ghost's suspension and lean tuning (`run_ghost_*`).
-- `xp_curve`: The XP curve (`run_level_xp_*`).
-- `run_xp`: All the XP earned so far.
-- `run_level`: The player's level and how far into it they are.
-- `add_xp`: Adds `xp`; returns the levels gained.
 - `level_max`: The most a system or part can be levelled to.
 - `part_change`: What changing the driven car from record `before` to `after` does, as one line ("+50 hp"); part `id`'s blurb when the change reads as nothing.
 - `run_active`: A run is being driven (any stage phase).
 - `run_driving`: A stage is being driven past the green light, so the replay records it.
 - `run_finishing`: Just past the finish: the car is braked to a stop on its own while the finish screen shows, or while a lobby waits for the others.
 - `run_held`: The car is held on the line (countdown, or a screen between stages).
-- `car_level`: The player level at which the car can be raced.
 - `opponents`: Every car that can ever be raced, cheapest first: all but the one a new player starts with.
 - `owned_ids`: The player's cars, cheapest first, which puts the fastest last.
 - `catalogue_ids`: Every catalogue car id, in catalogue order.
@@ -1127,7 +1105,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `tick_run`: One game tick of the run: clock, progress, and the end of a stage.
 - `tick_run`: Shown like a stunt's pay, though it is paid with the stage at the finish.
 - `run_settle`: A stage's end, alone or once the lobby has settled it: pay, or the failed / over screen; a cleared stage also saves the tape's HP keyframes into `Run::hp_history` for the damage report.
-- `run_settle`: XP is the stage's whole pay; the screen shows the bar filling from where it stood before.
 - `run_page`: The current screen's model; `None` while a stage is on.
 - `run_page`: Only a rally still to be won stands out.
 - `run_page`: The way out is on the left, going ahead on the right.
@@ -1135,7 +1112,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_key`: A card on a run screen was pressed.
 - `run_key`: A card is only taken once its figures are confirmed.
 - `run_leave`: From a finished run back to the main screen.
-- `opened_since`: The cars the player's level opened since they had `xp` XP.
 - `run_continue`: From the damage report's Upgrade car button (and the last stage): the victory screen, or the draft.
 - `leaderboard_continue`: The leaderboard's Continue: a cleared stage goes on to the damage report (or victory on the last stage), a failed one settles into the Failed or Over screen.
 - `run_pick`: Refitting the car would mend it; a picked upgrade carries the lost HP over and only Repair mends.
@@ -1266,7 +1242,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `growth`: Each stage of a rally is this many times as long as the one before.
 - `rally`: Which rally this is (opponents cheapest first, from 0); each one's first stage is `rally_step_m` longer than the last one's.
 - `efforts`: The ghost's effort per stage.
-- `level_max`: The most a system or part can be levelled to.
 - `checkpoint_m`: Route metres between checkpoints, where a reset puts the car back.
 - `coin_gap_m`: The least route metres between coins, what each pays (before the opponent's multiplier) and how near the car must pass to take one.
 - `weather`: A weather id per stage; the last one holds for any later stage. From config it is the pool, easiest first, that `Run::new` draws from.
@@ -1298,7 +1273,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `shown_here_m`: How far along `shown_line` the player is: its point nearest the road node reached, looked for only around the road distance so a looping stage cannot jump.
 - `brake_limit`: The speed the player's car may carry at each sample of `shown_line` and still make the bends ahead.
 - `earned`: Money the run has earned: stage pay, fast bonuses, stunts and the victory bonus.
-- `xp_from`: The player's XP before this stage's pay went in (the cleared screen fills the bar from there).
 - `offer`: Upgrade card keys on offer (no Repair card).
 - `hp_history`: The cleared stage's HP fractions over time, from the tape's keyframes, for the damage report.
 - `repair_advance`: Repair chosen on the damage report: skips any open draft and moves to the next stage; the last stage wins the run instead.
@@ -1471,7 +1445,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Look`: What the sky and light look like under one condition, or part-way between two.
 - `sky_affect`: How far the sky is tinted toward the fog colour, 0..1.
 - `sway`: How far trees sway, as a fraction of their height.
-- `SWAP_FOG_SWELL`: The fog closes in this much while the sky is swapped, to hide the jump.
 - `LIGHTS_AT`: How far through a fade the driver switches the headlights to suit the new weather.
 - `blend`: The look `t` (0..1) of the way from one condition to the next.
 - `parse_pool`: A pool string ("dry:4,fog:1") as (id, weight) pairs, dropping unknown ids and empty weights.
@@ -1489,15 +1462,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Yard`: The yard's cars, each solid in the world until the player owns that model.
 - `hidden`: Which cars are gone (owned) and so no longer drawn.
 - `set_yard`: Fills the yards with `cars`, leaving out the models the player already owns.
-- `sync_yard`: A bought model's car leaves every yard; it stays gone until `set_yard` runs again.
+- `sync_yard`: A bought model's car leaves every yard; its body comes back if the car is no longer owned (a cloud profile swapped in mid-play).
 
 ## `crates/game/tests/hud.rs`
 
 - `the_yaw_readout_draws_left_turns_right_of_the_middle_and_right_turns_left_of_it`: The tyres row's bar: the only quad in the tyres colour wider than a glyph pixel and shorter than a text line.
-
-## `crates/game/tests/pages.rs`
-
-- `the_xp_bar_fills_after_the_money_and_a_level_up_bursts_then_settles`: Just past the crossing the rays are out; later only the words stay.
 
 ## `crates/game/tests/pages_mp.rs`
 
@@ -1508,9 +1477,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/tests/run.rs`
 
-- `new_player`: A new player: only the starter car, no XP.
-- `clearing_a_stage_gives_its_pay_as_xp`: The finish screen comes first, then the stage's replay.
-- `clearing_a_stage_gives_its_pay_as_xp`: One XP a level here, so every pound is a level.
+- `new_player`: A new player: only the starter car.
 - `drive_stage`: Drives `ticks` of a stage on full throttle, returning the car's position and engine speed on each tick.
 - `drive_stage_with`: The same, on `input` every tick and with a racing wheel steering directly or not.
 - `drive_stage_with`: Settled on its wheels first, as on a start line.

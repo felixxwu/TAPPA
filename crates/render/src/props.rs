@@ -3,7 +3,7 @@
 use crate::cull::Camera;
 use crate::frame::{COLOR, DEPTH};
 use crate::texture::upload_rgba8;
-use assets::texture::Texture;
+use assets::texture::{mip_chain, mip_count, Texture};
 use bytemuck::{cast_slice, Pod, Zeroable};
 use glam::Vec3;
 use std::cell::Cell;
@@ -172,27 +172,8 @@ fn coin_mesh(coins: &[[f32; 3]], angle: f32, room: usize) -> Vec<PropVertex> {
 }
 
 fn with_mips(name: &str, w: usize, h: usize, base: Vec<u8>) -> Texture {
-    let mut all = base.clone();
-    let (mut cur, mut cw, mut ch, mut levels) = (base, w, h, 0);
-    while cw > 1 || ch > 1 {
-        let (nw, nh) = ((cw / 2).max(1), (ch / 2).max(1));
-        let mut next = vec![0u8; nw * nh * 4];
-        for y in 0..nh {
-            for x in 0..nw {
-                for c in 0..4 {
-                    let mut sum = 0u32;
-                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                        sum += cur[((y * 2 + dy).min(ch - 1) * cw + (x * 2 + dx).min(cw - 1)) * 4 + c] as u32;
-                    }
-                    next[(y * nw + x) * 4 + c] = ((sum + 2) / 4) as u8;
-                }
-            }
-        }
-        all.extend(&next);
-        (cur, cw, ch, levels) = (next, nw, nh, levels + 1);
-    }
-    let mut t = Texture::rgba8(name, w as i64, h as i64, all);
-    t.mipmaps = levels + 1;
+    let mut t = Texture::rgba8(name, w as i64, h as i64, mip_chain(&base, w, h, 4));
+    t.mipmaps = mip_count(w, h) as i64;
     t
 }
 
@@ -586,7 +567,7 @@ mod tests {
     #[test]
     fn mip_chain_ends_at_one_texel() {
         let t = with_mips("t", 16, 4, vec![255; 16 * 4 * 4]);
-        assert_eq!(t.mipmaps, 5);
+        assert_eq!(t.mipmaps, 4);
         assert_eq!(t.pixels.len(), (64 + 16 + 4 + 2 + 1) * 4);
     }
 

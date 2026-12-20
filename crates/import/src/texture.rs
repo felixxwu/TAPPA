@@ -124,8 +124,11 @@ pub fn import(ext: &str, bytes: &[u8], opts: &Settings) -> Result<(Map<String, V
     let stored = if mode == 2 { "VRAM" } else { "RGBA8" };
     let limit = opts.int("process/size_limit").unwrap_or(0) as usize;
     if limit > 0 && (img.w > limit || img.h > limit) {
-        let (nw, nh) = if img.w >= img.h { (limit, (img.h * limit / img.w).max(1)) } else { ((img.w * limit / img.h).max(1), limit) };
-        img = img.downscale(nw, nh)?;
+        let mut level = 0;
+        while img.w.max(img.h) >> level > limit {
+            level += 1;
+        }
+        img = img.downscale((img.w >> level).max(1), (img.h >> level).max(1))?;
     }
     if opts.bool("process/fix_alpha_border").unwrap_or(true) {
         img.fix_alpha_edges();
@@ -225,5 +228,20 @@ mod tests {
         let out = decode("png", &bytes, 1.0).unwrap();
         assert_eq!((out.w, out.h, out.ch), (2, 1, 4));
         assert_eq!(out.data, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn size_limit_halves_until_the_longest_side_fits() {
+        let mut bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut bytes, 600, 300);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(&vec![255; 600 * 300 * 4]).unwrap();
+        }
+        let mut opts = Settings::default();
+        opts.0.insert("process/size_limit".into(), 512.into());
+        let (header, _) = import("png", &bytes, &opts).unwrap();
+        assert_eq!((header["width"].as_u64(), header["height"].as_u64()), (Some(300), Some(150)));
     }
 }

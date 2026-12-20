@@ -318,7 +318,7 @@ pub fn add_model(b: &mut Builder, model: &Model, lods: bool, prefix: &str, base:
 }
 
 pub fn import(src: &Path, root: &Path, opts: &Settings) -> Result<(Map<String, Value>, Vec<Section>), String> {
-    let rel = src.parent().unwrap().strip_prefix(root).unwrap().to_string_lossy().to_string();
+    let rel = src.parent().and_then(|dir| dir.strip_prefix(root).ok()).ok_or_else(|| format!("{} is outside {}", src.display(), root.display()))?.to_string_lossy().to_string();
     let model = load(src, &format!("res://{rel}"))?;
     let mut b = Builder::default();
     add_model(&mut b, &model, opts.bool("meshes/generate_lods").unwrap_or(true), "", &IDENTITY, true);

@@ -135,6 +135,9 @@ impl UiPass {
     }
 
     pub fn set_image(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
+        if width == 0 || height == 0 {
+            return;
+        }
         self.image = image_texture(device, queue, width, height, rgba);
         self.bind_group = make_bind_group(device, &self.layout, &self.screen, &self.atlas_view, &self.image, &self.portrait, &self.preview);
     }

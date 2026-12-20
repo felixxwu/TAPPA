@@ -80,6 +80,7 @@ impl Streamer {
                 Rush::Built(level) => {
                     self.bodies.insert(t, self.terrain.collision_tile(t, level));
                 }
+                Rush::Needs(id) if self.planner.jobs[&id].done => {}
                 Rush::Needs(id) => {
                     let (id, built) = self.work(id).run(&self.terrain);
                     self.finish(id, built);

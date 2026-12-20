@@ -2,7 +2,7 @@
 
 use crate::camera::manager::View;
 use config::Config;
-use gdcompat::{Basis, Transform3D, Vec3};
+use gdcompat::{smoothstep, Basis, Transform3D, Vec3};
 
 const HEIGHT_RATIO: f32 = 0.4;
 
@@ -76,8 +76,7 @@ impl IdleOrbit {
         let from = view.transform;
         let orbit = self.orbit.get_or_insert_with(|| Orbit { radius_m: c.f64("level_idle_orbit_m"), rad_s: c.f64("level_idle_orbit_rad_s"), ..Orbit::start(c, car, from.origin, now_s) });
         let to = orbit.transform(now_s);
-        let w = (t / c.f64("level_idle_orbit_blend_s")).clamp(0.0, 1.0) as f32;
-        let w = w * w * (3.0 - 2.0 * w);
+        let w = smoothstep(0.0, c.f64("level_idle_orbit_blend_s"), t) as f32;
         let z = from.basis.column(2).lerp(to.basis.column(2), w).normalized();
         let x = Vec3::UP.cross(z).normalized();
         Some(Transform3D::new(Basis::from_columns(x, z.cross(x), z), from.origin.lerp(to.origin, w)))

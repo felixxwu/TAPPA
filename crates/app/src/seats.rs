@@ -6,7 +6,7 @@ use crate::play::{later, Play};
 use crate::shell::Shell;
 use crate::viewer::{self, Inputs, Paths, World};
 use game::input::actions::Input;
-use game::input::remap::Remap;
+use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
 use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, LOOK_LEFT, LOOK_RIGHT, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
 use game::tick::TickInput;
 use game::Game;
@@ -119,6 +119,7 @@ pub struct Seat {
     preview_rx: SourceLoad,
     preview_failed: Vec<String>,
     jobs: Vec<Job<(JobId, Chunk)>>,
+    bound: Option<serde_json::Value>,
 }
 
 impl Seat {
@@ -161,6 +162,7 @@ impl Seat {
             preview_rx: None,
             preview_failed: Vec::new(),
             jobs: Vec::new(),
+            bound: None,
         })
     }
 
@@ -223,11 +225,20 @@ impl Seat {
 
     pub fn sync(&mut self, gpu: &Gpu, paths: &Paths, now_s: f64) {
         self.play.game.systems.net_now = now_s;
+        self.sync_bindings();
         self.mp.sync_players(&self.play.game, &mut self.world, paths);
         sync_car(&mut self.play.game, &mut self.world, &mut self.car_id, &mut self.car_rx, paths);
         sync_ghost(&self.play.game, &mut self.world, &mut self.ghost_id, &mut self.ghost_rx, paths);
         sync_previews(gpu, &mut self.shell, &mut self.preview_rx, &mut self.preview_failed, paths);
         pump_streaming(&mut self.play.game, &mut self.jobs);
+    }
+
+    fn sync_bindings(&mut self) {
+        let saved = self.play.game.profile.get_setting(BINDINGS_KEY);
+        if saved != self.bound.as_ref() {
+            self.bound = saved.cloned();
+            self.controls.set_bindings(&Remap::new(saved.map(bindings_from_json).unwrap_or_default()));
+        }
     }
 }
 
@@ -278,6 +289,7 @@ pub fn sync_ghost(game: &Game, world: &mut World, ghost_id: &mut String, ghost_r
         *ghost_rx = None;
         if let Err(e) = done.and_then(|src| world.set_ghost_source(Some(&src))) {
             eprintln!("ghost car {id}: {e}");
+            let _ = world.set_ghost_source(None);
         }
         *ghost_id = id;
     } else if !want.is_empty() && want != *ghost_id {

@@ -74,7 +74,7 @@ changing scheme drops every held finger.
   steering cluster so it never covers it; below `MIN_NITROUS_W` it is dropped.
   `Layout::region_at` tests `Nitrous` first, since in the simple scheme it sits inside a
   steering half. The layout is recomputed when nitrous comes or goes with a car change.
-- **HUD clearance.** `bottom_band_lift` moves the minimap and dial up just enough to clear
+- **HUD clearance.** `bottom_band_lift` moves the minimap, its readout and the stunt text up just enough to clear
   the buttons (`LiveHud.lift`).
 
 ## When it shows
@@ -137,5 +137,4 @@ Safari hides the button; iOS and Android native builds always hide it.
 
 `mobile_controls_force`, `mobile_pedal_band_frac`, `mobile_steer_width_frac`,
 `mobile_steer_max_px`, `tilt_sensitivity`, `tilt_deadzone`, `tilt_invert`
-(`touch::Params::from_config`). `mobile_controls_debug` is in `config/game.toml` but no code
-reads it. See [configuration.md](configuration.md).
+(`touch::Params::from_config`). See [configuration.md](configuration.md).

@@ -29,6 +29,9 @@ pub fn parse_bin(bytes: &[u8]) -> Result<Vec<Building>, String> {
         out.push(Building { head: b.clone(), p: part(0, np)?, n: part(np, np * 2)?, uv: part(np * 2, np * 2 + nuv)?, c: part(np * 2 + nuv, np * 3 + nuv)? });
         at += np * 3 + nuv;
     }
+    if head_end + at * 4 != bytes.len() {
+        return Err("building bake has bytes after its last entry".into());
+    }
     Ok(out)
 }
 

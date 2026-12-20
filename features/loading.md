@@ -43,9 +43,8 @@ While the cover is up `Shell::input` ignores input and the HUD is not drawn.
 
 ## Frame rate during the load
 
-There is no separate loading cap: the player's frame cap (`crates/game/src/shell/fps.rs`)
-applies throughout. `loading_max_fps` and `loading_touch_max_fps` in `config/game.toml` are
-not read by any code.
+There is no separate loading cap: the player's frame cap (`crates/game/src/shell/fps.rs`, the
+`target_fps*` keys in `config/game.toml`) applies throughout.
 
 > When measuring load time in a browser, **keep the tab foregrounded**: Chrome suspends
 > `requestAnimationFrame` in a background tab, which stalls the game loop.

@@ -24,6 +24,7 @@ BUCKET="tappa-builds"
 LIMIT=$((25 * 1024 * 1024))
 WRANGLER=(npx --yes wrangler@4)
 [[ -f build/viewer/viewer.js && -d build/neutral/textures ]] || { echo "error: run tools/build_viewer_web.sh and the importer (cargo run -p import --bin import -- --out build/neutral) first" >&2; exit 1; }
+[[ -f build/viewer/hafren.rec ]] || { echo "error: build/viewer/hafren.rec is missing: put the recording at benchmark/runs/hafren.rec, then run tools/build_viewer_web.sh" >&2; exit 1; }
 
 BUILD_ID="$(date -u +%Y%m%d%H%M%S)-$(git rev-parse --short HEAD 2>/dev/null || echo nogit)"
 run() { if $DRY_RUN; then echo "+ $*"; else "$@"; fi; }
@@ -57,7 +58,7 @@ while IFS= read -r f; do put "$f" "rust/${f#build/viewer/}"; done < <(find build
 while IFS= read -r f; do put "$f" "rust/neutral/${f#build/neutral/}"; done < <(find build/neutral -type f)
 for f in build/pages-levels/*; do put "$f" "rust/levels/$(basename "$f")"; done
 # The game fetches these relative to the page, so they sit beside it (small enough for Pages).
-for f in hafren.rec; do [[ -e build/viewer/$f ]] && cp -R "build/viewer/$f" "$OUT/"; done
+for f in hafren.rec; do cp -R "build/viewer/$f" "$OUT/"; done
 cp web/game/manifest.webmanifest icons/icon_192.png icons/icon_512.png "$OUT/"
 mv "$OUT/icon_192.png" "$OUT/icon.png"
 V="/b/$BUILD_ID/rust"

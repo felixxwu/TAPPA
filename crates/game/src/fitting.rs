@@ -405,7 +405,7 @@ fn push(game: &mut Game, f: &Fielded) {
     car.drivetrain.cfg = cfg;
     let old = std::mem::replace(&mut car.drivetrain.engine, Engine::new(engine_config_from_json(&j)));
     let e = &mut car.drivetrain.engine;
-    (e.omega, e.gear) = (old.omega, old.gear.min(e.config.gear_ratios.len() as i32).max(1));
+    (e.omega, e.gear) = (old.omega, old.gear.clamp(-1, e.config.gear_ratios.len() as i32));
     car.drivetrain.drive_mode = DriveMode::from_index(f.drive_mode);
     car.tuning = physics::car::Tuning::from_json(&j);
     car.dcfg = physics::car::damage_config_from_json(&j);

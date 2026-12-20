@@ -173,7 +173,7 @@ impl Game {
     }
 
     pub fn look_mouse(&mut self, dx: f64, may_look: bool) {
-        let current = self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Chase);
+        let current = self.chase_current();
         if let Some(chase) = self.chase.as_mut() {
             chase.mouse_motion(dx, may_look && !self.menu_up, current);
         }
@@ -231,7 +231,7 @@ impl Game {
     }
 
     pub fn in_cockpit(&self) -> bool {
-        !self.replaying() && self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Cockpit)
+        !self.replaying() && self.spectate_view().is_none() && self.flyover_view().is_none() && self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Cockpit)
     }
 
     fn step_weather(&mut self) {

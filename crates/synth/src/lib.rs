@@ -59,11 +59,15 @@ fn lerpf(a: f64, b: f64, t: f64) -> f64 {
 }
 
 fn fposmod(x: f64, y: f64) -> f64 {
-    let mut v = x % y;
-    if (v < 0.0 && y > 0.0) || (v > 0.0 && y < 0.0) {
-        v += y;
+    x.rem_euclid(y)
+}
+
+fn finite_or_zero(x: f64) -> f64 {
+    if x.is_finite() {
+        x
+    } else {
+        0.0
     }
-    v + 0.0
 }
 
 fn db_to_linear(db: f64) -> f64 {
@@ -325,6 +329,14 @@ impl Synth {
     }
 
     pub fn fill(&mut self, buffer: &mut [[f32; 2]], n_frames: usize, inp: &Inputs) {
+        let inp = Inputs {
+            rpm: finite_or_zero(inp.rpm),
+            throttle: finite_or_zero(inp.throttle),
+            boost: finite_or_zero(inp.boost),
+            turbo_spin: finite_or_zero(inp.turbo_spin),
+            wheel_speed: finite_or_zero(inp.wheel_speed),
+            ..*inp
+        };
         let dt = 1.0 / self.mix_rate;
         let smooth = clampf(self.smooth_rate * dt, 0.0, 1.0);
         let target_throttle = if inp.shift_cut { 0.0 } else { clampf(inp.throttle, 0.0, 1.0) };

@@ -194,7 +194,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `poll_paste`: Types in text the browser's async clipboard read delivered since the last call.
 - `sync_fullscreen`: Tells the Display page whether the window is fullscreen right now (F11 and Esc change it behind the menu's back).
 - `set_window`: The real window's pixel size, which pointer positions are in.
-- `prepare`: Lays out and paints this frame's UI and uploads it; `ui_draw` then draws it inside `Renderer::draw_over`.
+- `prepare`: Lays out and paints this frame's UI and uploads it; `Shell::draw` then draws it inside `Renderer::draw_over`.
 - `prepare`: The replay shows only the car and its Continue button.
 - `prepare`: The interface is one draw of two triangles a quad, counted before this list adds its own.
 - `prepare`: Starts under the frame text, which can reach this far across a narrow window.
@@ -239,12 +239,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `names`: Every name `render` accepts: the idle HUD, the HUD states of `benchmark/flows/hud_states.json` and the pages.
 - `has_money`: The money box shows on the pause menu's pages (which includes settings), not on the garage, tune or wreck pages.
 - `level_map_data`: The minimap as the game shows it on the level's first frame: the car at the spawn point, ground shown within the reveal radius.
-- `spawn_minimap`: The benchmark's start (`level_spawn` = road 31, node 4, facing node 3).
+- `spawn_minimap`: The UI shots' minimap start: the car on road 31 at node 4, facing node 3 (or at the first teleport when `at_teleport`).
 - `render`: `assets` holds `fonts/Jersey10.ttf.tapn`, `levels` the level files; returns `FRAME` RGBA pixels.
 - `render`: The H overlay's turning readout mid-corner: the input asks for more than the eased request, the tyres lag it, the assist catches a slide.
 - `render`: Wrapped text takes its height from the width the pass before gave it.
 - `render`: The whole level, then zoomed in on a corner of it, with the cursor away from the car.
-- `render`: Mid coin burst, or just after the XP bar crosses a level.
+- `render`: Mid coin burst.
 
 ## `crates/app/src/viewer.rs`
 
@@ -260,11 +260,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `load_car_source`: Just the drawn car `id`, for swapping into a running `World`.
 - `load_car_as`: `load` drawing the car `car` (a catalogue id) instead of the one the camera path was recorded with.
 - `load_car_as`: Every tree kind in both versions, so the snow weather swaps species by layer, with no load.
-- `STOCK_DRAW_M`: Far-cull distance of a for-sale car (`visibility_range_end`).
+- `STOCK_DRAW_M`: Far-cull distance of a for-sale car.
 - `park_yard`: The for-sale cars at every shop (each shop's `stock` in the level JSON): loads each stocked model once, stands them on their yards and merges each car into one world-space mesh, so a car is a single draw.
 - `posed`: A car part's vertices in car space: wheels sit at their hub.
 - `stock_vertices`: The car's lit, atlas-textured triangles (`render::car::stock_model`) standing at `at`.
-- `ground_ao`: The terrain shader's AO texture (`LevelAO`): trees from the bake, building and shop footprints, and log piles from the save when it is shipped.
+- `ground_ao`: The terrain shader's AO texture: trees from the bake, building and shop footprints, and log piles from the save when it is shipped.
 - `props_from`: Fences, hedges and log piles from the level's save; none if the save is not shipped beside the bake.
 - `spectator_meshes`: The ten spectator figures as flat-coloured triangle lists, in node order.
 - `spectator_meshes`: Darkened toward the feet like CrowdPool's _with_base_shade (`level_ao_spectator_base` over `level_ao_spectator_base_height_m`).
