@@ -302,13 +302,14 @@ impl Run {
     fn pace_here(&self) -> f64 {
         let (l, t, p) = (&self.ghost_line, &self.pace, self.at);
         let n = l.len().min(t.len());
-        let near = (self.progress.saturating_sub(PACE_SPAN)..(self.progress + PACE_SPAN).min(n.saturating_sub(1))).map(|i| {
+        let here = self.progress + 1;
+        let near = (here.saturating_sub(PACE_SPAN)..(here + PACE_SPAN).min(n.saturating_sub(1))).map(|i| {
             let (a, b) = (l[i], l[i + 1]);
             let (ux, uz) = (b[0] - a[0], b[1] - a[1]);
             let f = (((p[0] - a[0]) * ux + (p[1] - a[1]) * uz) / (ux * ux + uz * uz).max(1e-9)).clamp(0.0, 1.0);
             ((p[0] - a[0] - ux * f).hypot(p[1] - a[1] - uz * f), t[i] + (t[i + 1] - t[i]) * f as f64)
         });
-        near.min_by(|a, b| a.0.total_cmp(&b.0)).map_or_else(|| t.get(self.progress).copied().unwrap_or(0.0), |x| x.1)
+        near.min_by(|a, b| a.0.total_cmp(&b.0)).map_or_else(|| t.get(here).copied().unwrap_or(0.0), |x| x.1)
     }
 
     pub fn checkpoint(&self) -> usize {
@@ -402,7 +403,7 @@ impl Run {
     }
 
     fn cut_penalty(&self, left: usize, off_s: f64) -> f64 {
-        let at = |i: usize| self.pace.get(i).copied().unwrap_or(0.0);
+        let at = |i: usize| self.pace.get(i + 1).copied().unwrap_or(0.0);
         let p = self.params.cut_mult * (at(self.progress) - at(left)) - off_s;
         if p > self.params.cut_grace_s { p } else { 0.0 }
     }
@@ -588,7 +589,7 @@ mod tests {
     #[test]
     fn fast_clear_pays_then_drafts_then_next_stage() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         drive(&mut r, 30.0);
         assert_eq!(r.phase, Phase::Cleared);
         assert!(r.pay.total() > 0);
@@ -606,7 +607,7 @@ mod tests {
     #[test]
     fn repair_advance_skips_the_draft_and_clears_an_open_offer() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         drive(&mut r, 30.0);
         assert_eq!(r.phase, Phase::Cleared);
         assert!(r.repair_advance(), "from cleared it goes straight to the next stage");
@@ -618,7 +619,7 @@ mod tests {
         assert!(r.offer.is_empty());
         let mut last = Run::new("x", "o", 1.0, 1, params());
         last.k = last.params.stages - 1;
-        last.begin_stage(straight(11), steady(11));
+        last.begin_stage(straight(11), steady(12));
         drive(&mut last, 30.0);
         assert!(!last.repair_advance(), "the last stage finishes the run instead");
         assert_eq!(last.phase, Phase::Victory);
@@ -641,7 +642,7 @@ mod tests {
     #[test]
     fn a_shared_offer_opens_the_draft_with_the_hosts_cards() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         drive(&mut r, 30.0);
         assert_eq!(r.phase, Phase::Cleared);
         r.advance_with(&["b".into(), "a".into()]);
@@ -656,7 +657,7 @@ mod tests {
         let mut p = params();
         p.fast_per_s = 1e9;
         let mut r = Run::new("x", "o", 1.0, 1, p);
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         drive(&mut r, 30.0);
         assert_eq!(r.phase, Phase::Cleared);
         assert!(r.pay.fast > 0);
@@ -666,7 +667,7 @@ mod tests {
     #[test]
     fn the_distance_along_the_drawn_line_follows_that_line_not_the_road() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         r.shown_line = (0..=50).map(|i| [i as f32 * 2.0, 0.0]).collect();
         r.progress = 5;
         assert_eq!(r.shown_here_m(), 50.0);
@@ -675,7 +676,7 @@ mod tests {
     #[test]
     fn checkpoints_are_the_last_mark_passed() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         assert_eq!(r.checkpoint(), 0);
         r.progress = 5;
         assert_eq!(r.checkpoint(), 3);
@@ -692,7 +693,7 @@ mod tests {
     #[test]
     fn driving_through_coins_takes_and_pays_them() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         r.coins = vec![[30.0, 0.0], [70.0, 0.0]];
         let n = r.coins.len();
         r.countdown_s = 0.0;
@@ -702,7 +703,7 @@ mod tests {
         assert!(r.coins.is_empty());
         assert!(r.pay.coins > 0);
         let mut miss = Run::new("x", "o", 1.0, 1, params());
-        miss.begin_stage(straight(11), steady(11));
+        miss.begin_stage(straight(11), steady(12));
         miss.coins = vec![[30.0, 0.0]];
         miss.countdown_s = 0.0;
         miss.tick(0.1, [0.0, 50.0], false, 0);
@@ -756,7 +757,7 @@ mod tests {
     #[test]
     fn cutting_off_the_road_adds_a_penalty_that_can_lose_the_stage() {
         let mut r = Run::new("x", "o", 1.0, 1, cut_params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         drive_through(&mut r, &[[10.0, 0.0], [20.0, 0.0], [40.0, 30.0], [100.0, 0.0]]);
         assert!(r.penalty_s > 0.0);
         assert!(r.elapsed_s < r.target_s, "the clock alone beat the target");
@@ -767,7 +768,7 @@ mod tests {
     #[test]
     fn an_off_that_gains_nothing_or_little_costs_nothing() {
         let mut r = Run::new("x", "o", 1.0, 1, cut_params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         let mut path = vec![[10.0, 0.0], [20.0, 0.0]];
         path.extend(std::iter::repeat_n([25.0, 30.0], 30));
         path.push([30.0, 0.0]);
@@ -796,7 +797,7 @@ mod tests {
     #[test]
     fn too_slow_ends_the_run() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         drive(&mut r, 2.0);
         assert_eq!(r.phase, Phase::Over(Reason::TooSlow));
     }
@@ -804,7 +805,7 @@ mod tests {
     #[test]
     fn wreck_and_quit_end_the_run() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         r.countdown_s = 0.0;
         r.tick(0.1, [0.0, 0.0], false, 0);
         assert_eq!(r.phase, Phase::Driving);
@@ -820,7 +821,7 @@ mod tests {
         let mut p = params();
         p.retries = 2;
         let mut r = Run::new("x", "o", 1.0, 1, p);
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         r.set_coins(vec![[30.0, 0.0], [70.0, 0.0]]);
         for left in [1, 0] {
             drive(&mut r, 2.0);
@@ -841,7 +842,7 @@ mod tests {
     #[test]
     fn quitting_is_not_retried() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         r.retries_left = 1;
         r.quit();
         assert!(!r.retry());
@@ -852,7 +853,7 @@ mod tests {
     fn quitting_after_a_stage_is_cleared_counts_that_stage() {
         for advanced in [false, true] {
             let mut r = Run::new("x", "o", 1.0, 1, params());
-            r.begin_stage(straight(11), steady(11));
+            r.begin_stage(straight(11), steady(12));
             drive(&mut r, 30.0);
             assert_eq!(r.phase, Phase::Cleared);
             if advanced {
@@ -867,7 +868,7 @@ mod tests {
     #[test]
     fn quitting_during_a_stage_counts_only_the_stages_before_it() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         r.quit();
         assert_eq!(r.k, 0);
     }
@@ -879,7 +880,7 @@ mod tests {
         for r in [&mut a, &mut b] {
             for k in 0..r.params.stages {
                 r.k = k;
-                r.begin_stage(straight(11), steady(11));
+                r.begin_stage(straight(11), steady(12));
                 drive(r, 30.0);
                 r.advance(&[]);
                 if k + 1 < r.params.stages { r.repair_advance(); }
@@ -919,7 +920,7 @@ mod tests {
     #[test]
     fn a_group_clear_pays_the_stage_and_coins_but_no_speed_bonus() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         r.coins_got = 2;
         r.phase = Phase::Over(Reason::Wrecked);
         r.group_clear();
@@ -934,7 +935,7 @@ mod tests {
     fn coins_pay_what_each_pickup_showed_even_with_a_fractional_multiplier() {
         let mut r = Run::new("x", "o", 1.25, 1, params());
         r.params.coin_pay = 10.0;
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         r.coins_got = 2;
         r.phase = Phase::Over(Reason::Wrecked);
         r.group_clear();
@@ -944,7 +945,7 @@ mod tests {
     #[test]
     fn stopping_ends_the_stage_without_spending_a_retry() {
         let mut r = Run::new("x", "o", 1.0, 1, params());
-        r.begin_stage(straight(11), steady(11));
+        r.begin_stage(straight(11), steady(12));
         let left = r.retries_left;
         r.stop();
         assert!(matches!(r.phase, Phase::Over(_)));

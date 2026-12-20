@@ -28,8 +28,9 @@ fn straight() -> Stage {
 }
 
 fn cleared_run(g: &mut Game, car: &str) {
-    let mut run = Run::new(car, "o", 1.0, 3, Params::from_config(&g.config));
-    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    let opponent = first_car(g);
+    let mut run = Run::new(car, &opponent, 1.0, 3, Params::from_config(&g.config));
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
     run.phase = Phase::Cleared;
     g.systems.run = Some(run);
     g.systems.run_screen = Screen::Cleared;
@@ -393,7 +394,7 @@ fn moving_to_the_next_stage_after_a_repair_or_pick_without_a_repair_report_captu
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     game::fitting::switch_to(&mut g, &car);
     let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
-    run.begin_stage(straight(), (0..11).map(|i| i as f64 * 100.0).collect());
+    run.begin_stage(straight(), (0..12).map(|i| i as f64 * 100.0).collect());
     run.phase = Phase::Driving;
     g.systems.run = Some(run);
     g.systems.run_screen = Screen::Stage;
@@ -457,7 +458,7 @@ fn wrecked_on_a_stage(g: &mut Game, car: &str, retries: i64) {
     let mut p = Params::from_config(&g.config);
     p.retries = retries;
     let mut run = Run::new(car, "o", 1.0, 3, p);
-    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
     run.ghost_line = run.stage.as_ref().unwrap().line.clone();
     run.phase = Phase::Driving;
     run.progress = 5;
@@ -514,7 +515,7 @@ fn a_reset_during_a_stage_goes_back_to_the_last_checkpoint() {
     let mut p = Params::from_config(&g.config);
     p.checkpoint_m = 30.0;
     let mut run = Run::new(&car, "o", 1.0, 3, p);
-    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
     run.phase = Phase::Driving;
     run.progress = 8;
     g.systems.run = Some(run);
@@ -700,7 +701,7 @@ fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
-    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
     run.k = 2;
     g.systems.run = Some(run);
     g.systems.run_screen = Screen::Roadmap;
@@ -723,7 +724,7 @@ fn the_start_clock_counts_down_and_says_go_at_zero() {
     let Some(mut g) = game() else { return };
     assert_eq!(g.start_clock_text(), None, "the baked face stays with no run on");
     let mut run = Run::new("car", "o", 1.0, 3, Params::from_config(&g.config));
-    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
     run.countdown_s = 2.5;
     g.systems.run = Some(run);
     assert_eq!(g.start_clock_text().as_deref(), Some("00:03"));
@@ -766,7 +767,7 @@ fn a_coin_picked_up_shows_what_it_pays() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
-    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
     let at = g.car.vehicle.transform.origin;
     run.set_coins(vec![[at.x as f32, at.z as f32]]);
     run.phase = Phase::Driving;
@@ -839,7 +840,7 @@ fn drive_stage_with(g: &mut Game, ticks: usize, input: &TickInput, wheel: bool) 
         g.tick(&TickInput::default());
     }
     let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
-    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
     run.phase = Phase::Driving;
     g.systems.run = Some(run);
     g.systems.run_screen = Screen::Stage;
@@ -1239,7 +1240,7 @@ fn the_stage_pause_menu_drops_the_map_and_restart_stage_spends_a_retry() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
     let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
-    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
     run.retries_left = 1;
     run.countdown_s = 0.0;
     run.tick(1.0, [0.0; 2], false, 0);
@@ -1292,7 +1293,7 @@ fn driving_a_road_off_the_stage_route_is_wrong_way() {
     let Some(mut g) = game() else { return };
     let car = first_car(&g);
     let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
-    run.begin_stage(straight(), (0..11).map(f64::from).collect());
+    run.begin_stage(straight(), (0..12).map(f64::from).collect());
     run.phase = Phase::Driving;
     run.tick(0.1, [30.0, 0.0], false, 0);
     g.systems.run = Some(run);
