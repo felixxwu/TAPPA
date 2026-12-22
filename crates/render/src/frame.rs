@@ -436,13 +436,19 @@ impl Renderer {
     }
 
     pub fn set_car(&mut self, source: &CarSource) -> Result<(), String> {
-        self.car = Some(Car::new(&self.device, &self.queue, source)?);
+        self.car = Some(Car::bendable(&self.device, &self.queue, source)?);
         self.warm();
         Ok(())
     }
 
+    pub fn set_car_dents(&mut self, wheels: &[(crate::car::WheelMount, glam::Vec3)], push: Option<&dyn Fn(glam::Vec3) -> glam::Vec3>) {
+        if let Some(car) = &mut self.car {
+            car.set_dents(&self.queue, wheels, push);
+        }
+    }
+
     pub fn set_ghost(&mut self, source: Option<&CarSource>, alpha: f32) -> Result<(), String> {
-        self.ghost = source.map(|s| Car::ghost(&self.device, &self.queue, s, alpha)).transpose()?;
+        self.ghost = source.map(|s| Car::ghost(&self.device, &self.queue, s, alpha, false)).transpose()?;
         Ok(())
     }
 
@@ -464,9 +470,15 @@ impl Renderer {
     pub fn set_player_ghost(&mut self, id: &str, source: Option<&CarSource>, alpha: f32) -> Result<(), String> {
         self.players.retain(|(i, _)| i != id);
         if let Some(s) = source {
-            self.players.push((id.to_string(), Car::ghost(&self.device, &self.queue, s, alpha)?));
+            self.players.push((id.to_string(), Car::ghost(&self.device, &self.queue, s, alpha, true)?));
         }
         Ok(())
+    }
+
+    pub fn set_player_dents(&mut self, id: &str, wheels: &[(crate::car::WheelMount, glam::Vec3)], push: Option<&dyn Fn(glam::Vec3) -> glam::Vec3>) {
+        if let Some((_, car)) = self.players.iter_mut().find(|(i, _)| i == id) {
+            car.set_dents(&self.queue, wheels, push);
+        }
     }
 
     pub fn player_ghost_mut(&mut self, id: &str) -> Option<&mut Car> {

@@ -135,8 +135,16 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `bytes`: Bytes of all the slots together.
 - `gl_instances`: GL path only: the frame's visible instances, one run per batch (`gl::Culled`), read as vertex attributes. `instances`, `visible` and `args` are placeholders there.
 
+## `crates/render/src/crumple.rs`
+
+- `split`: Cuts triangles until no edge is over the limit. The choice depends only on an edge's length, so neighbours cut a shared edge at the same point and no cracks open.
+- `dent`: The crease noise depends only on position, so vertices in the same place, and both layers of a double panel, move together. Bent triangles get flat normals, which is why `split` returns unshared vertices.
+- `beside_wheel`: 1 at a wheel and 0 a radius outside it: how much the body follows the wheel instead of the dent.
+
 ## `crates/render/src/car.rs`
 
+- `bendable`: The player's car: its body is split so it can dent. Other players' cars are split too (`ghost` with `bends`); the pace ghost keeps the authored triangles.
+- `set_dents`: Rewrites the body vertices from the undented copy; `None` puts it back.
 - `CarPart`: One draw: every triangle of the car that shares a texture, colour and kind, already posed in car space. A wheel part keeps its pre-pose normal's y in `Vertex::color[3]`, which is how the shader finds the flat caps.
 - `wheel_index`: Which `CarSource::wheels` entry a wheel part belongs to; its vertices sit around that wheel's hub.
 - `points`: Every vertex in car space, with each wheel's moved out to its hub (a wheel part's own vertices sit around the hub, so reading them raw puts the tyres too high).
@@ -161,6 +169,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `body_hidden`: Draws only the wheels, so the debug view can show the collision hull.
 - `wheels_hidden`: Leaves the wheels out too, keeping the lamps and shadow: the cockpit view sits inside the car.
 - `width`: Car width in metres; the headlight pair is spaced by a fraction of it.
+- `sides`: How much of the left and right headlight still works, 0 to 1.
 - `cone`: The headlight cone for this frame, set by the game side before `upload`.
 - `ghost`: A see-through copy (the stage's pace ghost) at this opacity; `None` for the player's solid car.
 - `min_y`: The model's lowest point in car space, so a ghost can be stood on the ground.

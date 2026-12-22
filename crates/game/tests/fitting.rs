@@ -286,12 +286,25 @@ fn an_engine_swap_rebuilds_the_body_with_the_new_weight_split() {
     }
     drive(&mut g, &[]);
     g.body_layout = Some((fitting::car_id(&g), g.fitted.f64("weight_front")));
+    let struck = physics::dents::Hit { at: gdcompat::Vec3::new(-0.9, 0.0, -1.6), push: gdcompat::Vec3::new(1.0, 0.0, 0.0) };
+    let dcfg = g.car.dcfg.clone();
+    g.car.damage.dent(struck, dcfg.impact_max_loss, &dcfg);
+    let dents = g.car.damage.dents.clone();
     let body = g.car.id;
     g.profile.owned = fitting::with_part(&g.profile.owned, &fitting::swap_part(&donor_id), 1);
     fitting::apply(&mut g);
     assert_ne!(g.car.id, body);
+    assert!(dents.any());
+    assert_eq!(g.car.damage.dents.to_flat(), dents.to_flat(), "new parts don't knock the dents out");
     assert!(g.fitted.f64("weight_front") > 0.5);
     assert_eq!(g.body_layout.as_ref().map(|l| l.1), Some(g.fitted.f64("weight_front")));
+    let stock_setup = g.catalogue.apply_car(&mut g.authored.clone(), &g.authored, 0);
+    let stands = gdcompat::Transform3D { origin: gdcompat::Vec3::new(120.0, 0.8, -40.0), ..g.car.vehicle.transform };
+    g.car.reset_to(&mut g.world, stands);
+    g.swap_car(&stock_setup);
+    assert_eq!(g.body_layout.as_ref().map(|l| l.1), Some(g.fitted.f64("weight_front")));
+    let at = g.car.vehicle.transform.origin;
+    assert!((at.x - 120.0).abs() < 0.01 && (at.z + 40.0).abs() < 0.01, "loading a car with another engine leaves it where the last one stood, not at {at:?}");
 }
 
 #[test]

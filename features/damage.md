@@ -69,17 +69,50 @@ hp_loss = min(impact_ref_hp_loss · v² / impact_ref_speed_kmh², impact_max_los
 - **Behind a menu** the car is parked and its damage state is restored after the tick
   (`Game::step_car`), so it takes none.
 
-A loss also **bends the wheels** (`nudge_wheels`) and **wears the dampers**
-(`wear_dampers`, its own RNG stream), both scaled by `hp_loss / max_hp`.
+A loss also **dents the body**, which bends the wheels (`Damage::dent`), and **wears the dampers**
+(`wear_dampers`, its own RNG stream, scaled by `hp_loss / max_hp` and by how far this hit pushed that wheel's
+corner in, reaching full wear at `damage_wheel_move_max_m`; an untouched corner loses nothing). A jolt with no
+contact point wears all four.
+
+## Body dents
+
+`physics::dents::Dents` is a 5×3×9 grid of offsets over the body box in car space: how far each point
+of the body has been pushed. It is the one record of the car's shape; the wheels and the drawn body
+both follow it.
+
+- **Where:** `Car::body_hit` averages the tick's contact points by impulse, and pushes along their
+  normals into the car. A loss with no contact point dents nothing.
+- **How deep:** `dent_depth_m × hp_loss / max_hp`, so every car takes the same total denting by 0 HP whatever its max HP, fading to nothing `dent_radius_m` from the
+  hit. Repeated hits add up to at most `dent_deepest_m`.
+- **Drawn:** `World::show_dents` (`crates/app/src/viewer.rs`) hands the grid to `render::Car::set_dents`
+  when it changes. `crates/render/src/crumple.rs` splits long body triangles when the car loads, then
+  moves the vertices, creases and scuffs them. The arch around a wheel moves with the wheel so they stay
+  together. Lamp flares move too. No extra draw calls. The collision hull keeps its shape.
+- **Lamps break.** A head or tail lamp whose spot on the body is pushed `lamp_breaks_at_m` goes out
+  (`car_visual::working_lamps`), and a dead headlight takes its side of the beam with it (`beam_sides`).
+  A repair brings them back.
+- **Other players' cars** show the same dents, bent wheels and dead lamps (`Msg::Dents`, see
+  [multiplayer.md](multiplayer.md)). The pace ghost never dents, glass doesn't break and no parts fall off.
+- **How long:** dents and bent wheels stay until a repair, a respawn or a new run. They carry over between
+  stages, through a saved run (`SavedRun::dents`), an upgrade that rebuilds the car (`Damage::take_wear`) and
+  F9 states.
+- **Look check:** `viewer --game-shot=0 --car=<id> --wheel-scene=crash-corner` ([debug-tools.md](debug-tools.md)).
 
 ## Wheel misalignment
 
-`nudge_wheels`: for each wheel, `toe += random sign · (hp_loss/max_hp) ·
-damage_wheel_toe_gain · rand(0.5..1)`, clamped to `±damage_wheel_toe_max`. The sign is
-rolled per wheel, so repeated hits can partly cancel. The RNG is seeded from the game seed
-(`"<seed>/damage/0"`) so replays bend the same way ([determinism.md](determinism.md)).
+Each wheel goes where the body around it went (`Dents::bend`). Nothing about it is random:
 
-`Car::apply_wheel_steering` adds each wheel's toe to its steer angle (steered wheels get the
+- **Toe** (`wheel_toe`): how far the dent turns the hub's front relative to its back, up to `±damage_wheel_toe_max`.
+- **Mount** (`Mount::moved`): the suspension's top moves with the body, up to `damage_wheel_move_max_m`. A raised
+  mount makes that corner sit lower.
+- **Direction** (`Mount::down`): the suspension points along the bent body, which also leans the wheel
+  (`Mount::lean`, added to its camber).
+
+The suspension ray starts at the moved mount and follows the bent direction
+(`crates/physics/src/vehicle.rs`), so the handling comes from the geometry. A head-on hit
+barely turns the wheels; one ahead of a wheel turns it hard.
+
+`Car::pose_wheels` adds each wheel's toe to its steer angle (steered wheels get the
 steering plus toe, the others just toe), and the tyre model reads that angle, so the pull
 and crab come from the physics alone, and the bent wheels are visible. The steering assist
 aims from the front wheels' measured slip, so it corrects part of a front bend the way a
@@ -145,10 +178,13 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
    the overheat ramp feeds the misfire / rev cap.
 4. **Giving up:** reaching 0 HP sets `gave_up` and bumps `gave_up_count` once (re-armed when HP
    is back above 0). `Game` sees the count change, marks the car wrecked and kills the engine.
-   Off a stage the Wrecked page offers Respawn (`Game::respawn`: back to the level spawn,
+   For `wreck_page_delay_s` the car crashes on, still steerable but with a dead engine, and nothing
+   else happens (on a stage the clock and ghost run on, and rolling over the finish in time still clears it;
+   a car then upgraded instead of repaired starts the next stage on 1 HP, so its next hit wrecks it). Then:
+   off a stage the Wrecked page offers Respawn (`Game::respawn`: back to the level spawn,
    repaired, engine cold); on a stage the run's retry/over rules apply
    ([rally-runs.md](rally-runs.md)); in a multiplayer lobby the player spectates.
-5. **`repair()`** restores HP, fixes the cooling, straightens the wheels, clears damper wear
+5. **`repair()`** restores HP, fixes the cooling, straightens the body and wheels, clears damper wear
    and re-arms `gave_up`; it leaves the temperature for the fixed cooling to bring down. The
    respawn, the damage report's Repair and a new stage's mend (`respawn_mend`) also zero the
    temperature.
@@ -161,7 +197,7 @@ keeps driving at the worst misfire and rev cap.
 ## The self-heal trickle (`Damage::regen`)
 
 `regen` adds `damage_regen_hp_per_s × dt` (capped at `max_hp`) every tick, outside the
-reset suppression. `heal` scales each wheel's toe and damper wear by missing-HP-after over
+reset suppression. `heal` scales the dents, each wheel's bend and damper wear by missing-HP-after over
 missing-HP-before, so they are straight exactly when HP is full. A given-up car doesn't heal.
 The authored rate is 0, so this is a no-op unless retuned.
 
@@ -212,7 +248,8 @@ navigation).
 `impact_threshold_g`, `impact_ref_speed_kmh`, `impact_ref_hp_loss`, `impact_max_loss`,
 `damage_regen_hp_per_s`, `damage_misfire_health_threshold`, `damage_misfire_level_max`,
 `damage_rev_limit_min_fraction`, `damage_misfire_rate_max`, `damage_misfire_load_bias`,
-`damage_misfire_duration_min` / `_max`, `damage_wheel_toe_gain` / `_max`,
+`damage_misfire_duration_min` / `_max`, `dent_depth_m`, `dent_radius_m`,
+`dent_deepest_m`, `damage_wheel_toe_max`, `damage_wheel_move_max_m`,
 `damage_damper_wear_gain` / `_max`; the thermal chain's `cooling_failure_hp_fraction`,
 `engine_heat_c_per_s`, `engine_heat_nitrous_c_per_s`, `engine_cooling_retain_per_s`,
 `engine_cooling_still_share`, `engine_cooling_ref_mps`, `snow_cooling_mult`,
@@ -221,6 +258,6 @@ navigation).
 `bush_drag_torque`, `bush_min_speed_kmh`, `bush_hit_radius_frac`, `spectator_drag_strength`;
 HUD `hud_hp_enabled`, `hud_low_hp_warn_frac`. Per-car `max_hp` is catalogue data.
 
-**Snapshot:** `Damage::snapshot` / `restore` carry HP, toe, damper wear, the thermal chain
-and both RNG streams, `rng_state` for wheel bend and `wear_rng_state` for dampers
+**Snapshot:** `Damage::snapshot` / `restore` carry HP, dents, toe, mounts, damper wear, the thermal chain
+and the damper RNG stream, `wear_rng_state`
 (`snapshot_restore_round_trips_including_the_rng`).

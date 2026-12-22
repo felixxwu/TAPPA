@@ -2,7 +2,7 @@
 
 use crate::viewer::{self, Paths, World};
 use game::persist::Persist;
-use game::world_systems::run::lobby::{Lobby, Msg, Out, Pose};
+use game::world_systems::run::lobby::{CarDents, Lobby, Msg, Out, Pose};
 use game::world_systems::NetCmd;
 use crate::play::later;
 use crate::seats::Seat;
@@ -13,6 +13,14 @@ use std::collections::BTreeMap;
 use std::sync::mpsc::Receiver;
 
 const POSE_EVERY_S: f64 = 1.0 / 30.0;
+const DENTS_EVERY_S: f64 = 0.25;
+
+#[derive(PartialEq)]
+struct SentDents {
+    dents: CarDents,
+    to: Vec<String>,
+    stage: usize,
+}
 
 #[derive(Default)]
 pub struct Mp {
@@ -20,6 +28,8 @@ pub struct Mp {
     me: String,
     peers: Vec<String>,
     last_pose_s: f64,
+    last_dents_s: f64,
+    sent_dents: Option<SentDents>,
     pub(crate) now_s: f64,
     shown: BTreeMap<String, String>,
     loading: Option<(String, String, Receiver<Result<CarSource, String>>)>,
@@ -90,6 +100,21 @@ impl Mp {
             self.last_pose_s = now_s;
             let pose = own_pose(game, &self.me);
             game.systems.net_out.push(Out::Send { to: None, msg: Msg::Pose(pose) });
+            self.emit_dents(game, now_s);
+        }
+    }
+
+    fn emit_dents(&mut self, game: &mut Game, now_s: f64) {
+        let Some(lobby) = &game.systems.lobby else { return };
+        if self.sent_dents.is_some() && now_s - self.last_dents_s < DENTS_EVERY_S {
+            return;
+        }
+        let (bounds, cm) = game.car.damage.dents.pack();
+        let news = SentDents { dents: CarDents { id: self.me.clone(), bounds, cm }, to: lobby.members().to_vec(), stage: game.systems.run.as_ref().map_or(0, |r| r.k) };
+        if self.sent_dents.as_ref() != Some(&news) {
+            game.systems.net_out.push(Out::Send { to: None, msg: Msg::Dents(news.dents.clone()) });
+            self.last_dents_s = now_s;
+            self.sent_dents = Some(news);
         }
     }
 
@@ -145,6 +170,7 @@ impl Mp {
 
     fn drop_lobby(&mut self, game: &mut Game) {
         self.peers.clear();
+        self.sent_dents = None;
         game.systems.lobby = None;
         game.systems.remote.clear();
     }
@@ -185,6 +211,12 @@ fn deliver(game: &mut Game, me: &str, from: &str, msg: Msg, now_s: f64) {
             game.systems.remote.entry(pose.id.clone()).or_default().push(pose.clone(), now_s);
         }
     }
+    if let Msg::Dents(d) = &msg {
+        let from_owner = d.id == from || game.systems.lobby.as_ref().is_some_and(|l| l.host_id() == from);
+        if let Some(dents) = physics::dents::Dents::unpack(d.bounds, &d.cm).filter(|_| from_owner && d.id != me) {
+            game.systems.remote.entry(d.id.clone()).or_default().dents = dents;
+        }
+    }
     game.lobby_receive(from, msg);
 }
 
@@ -200,7 +232,7 @@ fn own_pose(game: &Game, me: &str) -> Pose {
         pos: [o.x, o.y, o.z],
         rot: physics::vehicle::quat_from_basis(&v.transform.basis),
         speed: v.linear_velocity.length(),
-        steer: v.params.iter().zip(&v.wheels).find(|(p, _)| p.steers).map_or(0.0, |(_, w)| w.steering),
+        steer: v.params.iter().zip(&v.wheels).find(|(p, _)| p.steers).map_or(0.0, |(p, w)| w.steering - game.car.damage.toe_of(&p.name) as f32),
         rpm: game.car.drivetrain.engine.rpm() as f32,
         redline: game.car.drivetrain.engine.config.redline_rpm as f32,
         throttle: game.car.drivetrain.engine.throttle as f32,
@@ -220,6 +252,68 @@ mod tests {
     use physics::testing::{baseline_car, synthetic_setup};
     use physics::world::GameWorld;
     use physics::Shape;
+
+    fn game() -> Game {
+        let setup = synthetic_setup(&baseline_car(), &physics::testing::template());
+        let mut gw = GameWorld::new();
+        gw.add_static(&Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
+        let car = Car::spawn(&mut gw, &setup, [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
+        Game::new(gw, car)
+    }
+
+    fn crumple(g: &mut Game) {
+        let v = gdcompat::Vec3::new;
+        let dcfg = g.car.dcfg.clone();
+        g.car.damage.dent(physics::dents::Hit { at: v(-0.9, 0.0, -1.6), push: v(1.0, 0.0, 0.0) }, dcfg.impact_max_loss, &dcfg);
+    }
+
+    fn sent(g: &mut Game) -> Vec<Msg> {
+        std::mem::take(&mut g.systems.net_out).into_iter().filter_map(|o| if let Out::Send { msg: msg @ Msg::Dents(_), .. } = o { Some(msg) } else { None }).collect()
+    }
+
+    #[test]
+    fn dents_are_sent_once_per_change_and_again_when_someone_joins() {
+        let (mut g, mut mp) = (game(), Mp::local("h"));
+        g.systems.lobby = Some(Lobby::host("K7Q2", "h"));
+        mp.emit_dents(&mut g, 0.0);
+        assert_eq!(sent(&mut g).len(), 1);
+        mp.emit_dents(&mut g, 1.0);
+        assert!(sent(&mut g).is_empty());
+        crumple(&mut g);
+        mp.emit_dents(&mut g, 2.0);
+        assert_eq!(sent(&mut g).len(), 1);
+        g.lobby_receive("g1", Msg::Hello { version: game::world_systems::run::lobby::PROTOCOL, bake: String::new() });
+        mp.emit_dents(&mut g, 3.0);
+        assert_eq!(sent(&mut g).len(), 1, "the newcomer hasn't seen them");
+        g.car.damage.repair();
+        mp.emit_dents(&mut g, 4.0);
+        assert!(matches!(&sent(&mut g)[..], [Msg::Dents(d)] if d.cm.is_empty()), "a repair is sent too");
+    }
+
+    #[test]
+    fn a_players_dents_reach_the_other_games_copy_of_their_car() {
+        let (mut a, mut b, mut mp) = (game(), game(), Mp::local("g1"));
+        a.systems.lobby = Some(Lobby::guest("K7Q2", "g1", "h"));
+        b.systems.lobby = Some(Lobby::host("K7Q2", "h"));
+        let hello = Msg::Hello { version: game::world_systems::run::lobby::PROTOCOL, bake: String::new() };
+        deliver(&mut b, "h", "g1", hello, 0.0);
+        crumple(&mut a);
+        mp.emit_dents(&mut a, 0.0);
+        let msg: Msg = serde_json::from_slice(&serde_json::to_vec(&sent(&mut a)[0]).unwrap()).unwrap();
+        deliver(&mut b, "h", "stranger", msg.clone(), 0.0);
+        assert!(b.systems.remote.get("g1").is_none(), "only the player or the host may dent their car");
+        deliver(&mut b, "h", "g1", msg, 0.0);
+        let at = gdcompat::Vec3::new(-0.7, 0.0, -1.5);
+        assert!(b.systems.remote["g1"].dents.sample(at).distance_to(a.car.damage.dents.sample(at)) < 0.01);
+    }
+
+    #[test]
+    fn a_sent_steering_angle_leaves_out_the_bend_the_receiver_adds_itself() {
+        let mut g = game();
+        g.car.damage.wheel_toe = [0.2; 4];
+        g.tick(&Default::default());
+        assert!(own_pose(&g, "me").steer.abs() < 0.05, "{}", own_pose(&g, "me").steer);
+    }
 
     #[test]
     fn a_pose_carries_the_engine_signals_ghost_effects_need() {

@@ -31,6 +31,8 @@ pub struct SavedRun {
     #[serde(default)]
     pub wheel_toe: [f64; 4],
     #[serde(default)]
+    pub dents: Vec<f32>,
+    #[serde(default)]
     pub damper_wear: [f64; 4],
     #[serde(default)]
     pub hp_history: Vec<f32>,
@@ -57,6 +59,7 @@ impl SavedRun {
             hp: damage.hp,
             cooling_broken: damage.cooling_broken,
             wheel_toe: damage.wheel_toe,
+            dents: damage.dents.to_flat(),
             damper_wear: damage.damper_wear,
             hp_history: run.hp_history.clone(),
         }
@@ -119,7 +122,8 @@ impl Game {
         self.profile.owned = saved.owned.clone();
         fitting::apply(self);
         self.respawn_mend();
-        let d = &mut self.car.damage;
+        let physics::car::Car { damage: d, dcfg, .. } = &mut self.car;
+        d.load_dents(&saved.dents, dcfg);
         d.cooling_broken = saved.cooling_broken;
         d.wheel_toe = saved.wheel_toe;
         d.damper_wear = saved.damper_wear;

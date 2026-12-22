@@ -3,6 +3,7 @@ pub mod bushes;
 pub mod car;
 pub mod contacts;
 pub mod damage;
+pub mod dents;
 pub mod ragdoll;
 pub mod restore;
 pub mod drop_check;

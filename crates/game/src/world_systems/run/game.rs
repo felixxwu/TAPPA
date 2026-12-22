@@ -22,6 +22,7 @@ pub mod roam;
 pub mod saved;
 pub mod spectate;
 
+const LIMPING_HP: f64 = 1.0;
 const DT: f64 = 1.0 / 60.0;
 pub(crate) const STATS_KEY: &str = "run_stats";
 const START_TRIES: usize = 400;
@@ -506,8 +507,8 @@ impl Game {
         let mine = self.behind_ghost(start, dir, &run.car);
         self.place_car_facing([mine[0] as f64, mine[1] as f64], dir);
         self.end_wreck();
+        self.car.damage.hp = self.car.damage.hp.max(LIMPING_HP);
         self.systems.stunt_base = self.systems.stunts.earned;
-        self.car.damage.reset_wheel_toe();
         self.car.damage.damper_wear = [0.0; 4];
         self.car.damage.engine_temp = 0.0;
         let h: Vec<f32> = stage.ids.iter().map(|&i| height[i]).collect();
@@ -579,9 +580,9 @@ impl Game {
             return;
         }
         let Some(mut run) = self.systems.run.take() else { return };
+        let wrecked = self.driverless();
         let t = self.car.vehicle.transform.origin;
         let stunts = self.systems.stunts.earned - self.systems.stunt_base;
-        let wrecked = self.systems.wrecked;
         let was = run.phase;
         let had = run.coins_got;
         let changed = run.tick(DT, [t.x, t.z], wrecked, stunts);
@@ -593,6 +594,9 @@ impl Game {
             self.audio.play_beep(self.config.f64("stunt_sfx_freq_hz"), self.config.f64("stunt_sfx_duration_s"), 0.0);
         }
         if changed && run.phase != was {
+            if run.phase == Phase::Cleared {
+                self.end_wreck();
+            }
             self.run_phase_changed(&mut run);
         }
         self.systems.run = Some(run);

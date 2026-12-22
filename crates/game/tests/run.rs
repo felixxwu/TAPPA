@@ -541,7 +541,46 @@ fn wrecked_on_a_stage(g: &mut Game, car: &str, retries: i64) {
     g.car.damage.wheel_toe = [0.1; 4];
     g.car.damage.engine_temp = 100.0;
     g.systems.wrecked = true;
+    g.systems.wrecked_s = g.config.f64("wreck_page_delay_s");
     g.tick(&TickInput::default());
+}
+
+#[test]
+fn a_wreck_is_watched_for_a_while_before_the_stage_is_lost_unless_it_rolls_over_the_line() {
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    game::fitting::switch_to(&mut g, &car);
+    g.config.set_num("wreck_page_delay_s", 0.5).unwrap();
+    wrecked_on_a_stage(&mut g, &car, 1);
+    g.run_key("retry");
+    g.systems.run.as_mut().unwrap().phase = Phase::Driving;
+    g.systems.wrecked = true;
+    g.systems.wrecked_s = 0.0;
+    for _ in 0..20 {
+        g.tick(&TickInput::default());
+    }
+    let run = g.systems.run.as_ref().unwrap();
+    assert_eq!((run.phase, g.systems.run_screen), (Phase::Driving, Screen::Stage));
+    assert!(run.elapsed_s > 0.0, "the clock and the ghost keep going");
+    for _ in 0..20 {
+        g.tick(&TickInput::default());
+    }
+    assert_eq!(g.systems.run.as_ref().unwrap().phase, Phase::Over(game::world_systems::run::Reason::Wrecked));
+
+    wrecked_on_a_stage(&mut g, &car, 1);
+    g.run_key("retry");
+    let run = g.systems.run.as_mut().unwrap();
+    run.phase = Phase::Driving;
+    run.progress = run.stage.as_ref().unwrap().line.len() - 2;
+    let finish = *run.stage.as_ref().unwrap().line.last().unwrap();
+    g.place_car_facing([finish[0] as f64, finish[1] as f64], [1.0, 0.0]);
+    g.systems.wrecked = true;
+    g.systems.wrecked_s = 0.0;
+    for _ in 0..40 {
+        g.tick(&TickInput::default());
+    }
+    assert_eq!((g.systems.run.as_ref().unwrap().phase, g.systems.run_screen), (Phase::Cleared, Screen::Finish));
+    assert!(!g.systems.wrecked, "no wreck screen over a cleared stage");
 }
 
 #[test]
@@ -1055,7 +1094,10 @@ fn a_car_damaged_on_the_stage_replays_with_the_same_damage() {
         .map(|i| {
             if i == hurt_at {
                 g.car.damage.hp *= 0.5;
-                g.car.damage.wheel_toe = [0.1, -0.05, 0.08, -0.1];
+                let struck = physics::dents::Hit { at: gdcompat::Vec3::new(-0.9, 0.0, -1.6), push: gdcompat::Vec3::new(1.0, 0.0, 0.0) };
+                let dcfg = g.car.dcfg.clone();
+                g.car.damage.dent(struck, dcfg.impact_max_loss, &dcfg);
+                assert!(g.car.damage.wheel_toe[0].abs() > 0.02);
             }
             g.tick(&throttle);
             g.car.vehicle.wheels.iter().map(|w| w.steering).collect()
@@ -1070,6 +1112,7 @@ fn a_car_damaged_on_the_stage_replays_with_the_same_damage() {
                 assert!((w.steering - drove).abs() < 0.01, "lap {lap} tick {i}: a wheel at {} vs the {drove} of the drive", w.steering);
             }
             assert_eq!(g.car.damage.hp, if i < hurt_at { hp * 2.0 } else { hp }, "lap {lap} tick {i}");
+            assert_eq!(g.car.damage.dents.any(), i >= hurt_at, "lap {lap} tick {i}");
         }
     }
 }
@@ -1607,4 +1650,21 @@ fn driving_a_road_off_the_stage_route_is_wrong_way() {
     g.surface = None;
     g.systems.run.as_mut().unwrap().phase = Phase::Countdown;
     assert!(!g.wrong_way(), "only while driving the stage");
+}
+
+#[test]
+fn a_saved_run_comes_back_with_the_same_dents_and_bent_wheels() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    let struck = physics::dents::Hit { at: gdcompat::Vec3::new(-0.9, 0.0, -1.6), push: gdcompat::Vec3::new(1.0, 0.0, 0.0) };
+    let dcfg = g.car.dcfg.clone();
+    g.car.damage.dent(struck, dcfg.impact_max_loss, &dcfg);
+    let d = &g.car.damage;
+    let before = (d.dents.clone(), d.mounts, d.wheel_toe);
+    assert!(before.0.any());
+    for key in ["save_quit", "start", "continue"] {
+        g.run_key(key);
+    }
+    let d = &g.car.damage;
+    assert_eq!((d.dents.clone(), d.mounts, d.wheel_toe), before);
 }

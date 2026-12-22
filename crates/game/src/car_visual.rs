@@ -19,14 +19,14 @@ pub fn wheel_poses(car: &Car, hidden_bump_travel: f64) -> Vec<WheelPose> {
         .zip(&car.drivetrain.spin_angle)
         .zip(car.wheel_roll.iter().copied().chain(std::iter::repeat(0.0)))
         .map(|(((state, params), &spin), roll)| {
-            let visible_top = params.hardpoint.y - hidden_bump_travel as f32;
+            let visible_top = params.hardpoint.y + state.mount.moved.y - hidden_bump_travel as f32;
             let rise = (state.position.y - visible_top).max(0.0);
             let shown = spin - roll as f64;
             let frame = wheel_frame(&params.geometry, params.side, params.travel_from_ride(state.suspension_length), state.steering, params.radius as f64, params.steers);
             WheelPose {
                 hub: [state.position.x + frame.hub_offset.x, state.position.y - rise + frame.hub_offset.y, state.position.z + frame.hub_offset.z],
                 steer: frame.yaw,
-                lean: lean_for(params.side, frame.camber),
+                lean: lean_for(params.side, frame.camber) - state.mount.lean(),
                 spin: -(shown as f32),
             }
         })
@@ -99,6 +99,24 @@ pub fn lamp_locals(config: &config::Config, id: &str) -> (Vec<[f32; 3]>, Vec<[f3
     (list("head"), list("tail"))
 }
 
+pub fn working_lamps(lamps: &[[f32; 3]], dents: &physics::dents::Dents, breaks_at_m: f32) -> Vec<[f32; 3]> {
+    lamps
+        .iter()
+        .filter_map(|&[x, y, z]| {
+            let at = gdcompat::Vec3::new(x, y, z);
+            let pushed = dents.sample(at);
+            (pushed.length() < breaks_at_m).then(|| physics::vehicle::arr(at + pushed))
+        })
+        .collect()
+}
+
+pub fn beam_sides(head: &[[f32; 3]], dents: &physics::dents::Dents, breaks_at_m: f32) -> [f32; 2] {
+    [-1.0, 1.0].map(|side: f32| {
+        let here: Vec<[f32; 3]> = head.iter().copied().filter(|p| p[0] * side > 0.0).collect();
+        if here.is_empty() { 1.0 } else { working_lamps(&here, dents, breaks_at_m).len() as f32 / here.len() as f32 }
+    })
+}
+
 impl crate::Game {
     pub fn lamp_levels(&self) -> LampLevels {
         lamp_levels(self.headlight_amount(), self.car.brake_lamp as f32, self.config.f64("lamp_tail_running") as f32)
@@ -118,6 +136,36 @@ mod tests {
         assert!(top_x(1.0, -0.1) < -0.05 && top_x(-1.0, -0.1) > 0.05);
         assert!(top_x(1.0, 0.1) > 0.05 && top_x(-1.0, 0.1) < -0.05);
         assert_eq!(top_x(1.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn a_lamp_goes_out_when_its_corner_is_crushed_and_takes_its_side_of_the_beam_with_it() {
+        let v = gdcompat::Vec3::new;
+        let head = [[-0.6, 0.0, -1.9], [0.6, 0.0, -1.9]];
+        let mut dents = physics::dents::Dents::new(v(-0.8, -0.4, -2.0), v(0.8, 0.4, 2.0));
+        assert_eq!((working_lamps(&head, &dents, 0.1), beam_sides(&head, &dents, 0.1)), (head.to_vec(), [1.0, 1.0]));
+        let hit = physics::dents::Hit { at: v(-0.8, 0.0, -2.0), push: v(0.0, 0.0, 1.0) };
+        dents.push(hit, 0.05, 0.9, 1.0);
+        let nudged = working_lamps(&head, &dents, 0.1);
+        assert!(nudged.len() == 2 && nudged[0][2] > head[0][2], "a light knock moves the lamp but leaves it lit");
+        dents.push(hit, 0.5, 0.9, 1.0);
+        assert_eq!(working_lamps(&head, &dents, 0.1), vec![head[1]]);
+        assert_eq!(beam_sides(&head, &dents, 0.1), [0.0, 1.0]);
+        assert_eq!(beam_sides(&[], &dents, 0.1), [1.0, 1.0]);
+    }
+
+    #[test]
+    fn a_bent_wheel_is_drawn_at_its_moved_mount_and_tipped_with_it() {
+        let mut world = physics::world::GameWorld::new();
+        let mut car = Car::spawn(&mut world, &physics::testing::synthetic_setup(&physics::testing::baseline_car(), &physics::testing::template()), [0.0; 3], [0.0, 0.0, 0.0, 1.0], 0);
+        let straight = wheel_poses(&car, 0.0)[0];
+        let angle = 0.2f32;
+        let w = &mut car.vehicle.wheels[0];
+        w.mount = physics::dents::Mount { moved: gdcompat::Vec3::new(0.1, 0.05, 0.0), down: gdcompat::Vec3::new(-angle.sin(), -angle.cos(), 0.0) };
+        w.position = w.position + w.mount.moved;
+        let bent = wheel_poses(&car, 0.0)[0];
+        assert!((bent.hub[0] - straight.hub[0] - 0.1).abs() < 1e-5 && (bent.hub[1] - straight.hub[1] - 0.05).abs() < 1e-5);
+        assert!((straight.lean - bent.lean - angle).abs() < 1e-5, "{} {}", straight.lean, bent.lean);
     }
 
     #[test]

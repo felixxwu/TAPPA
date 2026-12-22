@@ -31,7 +31,7 @@ changes, suspension, wheel spin, dust, tyre marks, exhaust flames and smoke all 
 keyframe tick the keyframe is put first. The physics engine keeps state of its own that can't be copied (contact
 caches), so this keeps the drive and replay in step: the test drive matches to about 1e-5 rpm.
 
-- The replay car takes no damage of its own: it wears the last keyframe's, so bent wheels and a hurt engine show from
+- The replay car takes no damage of its own: it wears the last keyframe's, so dents, bent wheels and a hurt engine show from
   within half a second of the hit (`a_car_damaged_on_the_stage_replays_with_the_same_damage`). It fells no trees: `Car::tick` isn't
   given the level's `Trees`, so a tree it touches keeps its hitbox.
 - A run ended from outside while the replay plays (lobby host quits or drops) stops it in `run_abandon`.

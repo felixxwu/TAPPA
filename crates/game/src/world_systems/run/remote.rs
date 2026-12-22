@@ -17,6 +17,7 @@ const OFFSET_CATCH_UP: f64 = 0.1;
 
 #[derive(Clone, Debug, Default)]
 pub struct Track {
+    pub dents: physics::dents::Dents,
     poses: Vec<(f64, Pose)>,
     offset_s: f64,
     delay_s: Option<f64>,

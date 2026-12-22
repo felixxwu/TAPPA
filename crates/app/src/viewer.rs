@@ -672,9 +672,11 @@ fn car_visual(game: &Game, model: &str) -> CarVisual {
     CarVisual { head, tail, pipes, smoke_local, ratios, final_drive: engine_f("final_drive"), wheel_radius: engine_f("wheel_radius"), redline_rpm: engine_f("redline_rpm") }
 }
 
-fn ghost_lamps(game: &Game, vis: &CarVisual, brake: f32) -> render::Lamps {
+fn ghost_lamps(game: &Game, vis: &CarVisual, brake: f32, dents: &physics::dents::Dents) -> render::Lamps {
+    let breaks_at = game.config.f64("lamp_breaks_at_m") as f32;
+    let working = |lamps: &[[f32; 3]]| game::car_visual::working_lamps(lamps, dents, breaks_at);
     let levels = game::car_visual::lamp_levels(game.headlight_amount(), brake, game.config.f64("lamp_tail_running") as f32);
-    render::Lamps { head: vis.head.clone(), tail: vis.tail.clone(), head_level: levels.head, tail_level: levels.tail, look: render::LampLook::from_config(&game.config) }
+    render::Lamps { head: working(&vis.head), tail: working(&vis.tail), head_level: levels.head, tail_level: levels.tail, look: render::LampLook::from_config(&game.config) }
 }
 
 fn snowy(game: &Game) -> bool {
@@ -1010,6 +1012,8 @@ pub struct World {
     pace_fx: Option<render::effects::OtherCar>,
     player_fx: Vec<render::effects::OtherCar>,
     player_spin: std::collections::HashMap<String, (f64, f32)>,
+    shown_dents: Option<physics::dents::Dents>,
+    shown_player_dents: std::collections::HashMap<String, physics::dents::Dents>,
     felled_rev: u32,
     snow: bool,
     cover_rev: u32,
@@ -1060,11 +1064,12 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
+        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, shown_player_dents: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
     }
 
     pub fn set_car_source(&mut self, car: CarSource) -> Result<(), String> {
         self.renderer.set_car(&car)?;
+        self.shown_dents = None;
         self.footprint = car_footprint(&car);
         self.wheels = render::effects::wheel_layout(&car);
         self.inp.car = car;
@@ -1417,6 +1422,7 @@ impl World {
         let chunks = game.streamer.as_ref().map(|s| &s.chunks);
         self.set_car_pose(pose, chunks);
         self.pose_wheels(game);
+        self.show_dents(game);
         if let Some(car) = self.renderer.car_mut() {
             self.smooth.set_wheels(car.wheels.iter().map(|w| [w.hub[0], w.hub[1], w.hub[2], w.steer, w.lean, w.spin]).collect());
             if blend {
@@ -1471,6 +1477,7 @@ impl World {
         serde_json::json!({
             "car": game::fitting::car_id(game),
             "model": game::fitting::drawn_car(game),
+            "dents": game.car.damage.dents.to_flat(),
             "car_pose": crate::state::xf_to_list(&game.car.vehicle.transform),
             "wheels": wheels,
             "camera": self.last_camera,
@@ -1523,16 +1530,35 @@ impl World {
     fn set_lamps(&mut self, game: &Game) {
         let levels = game.lamp_levels();
         let width = self.footprint[0];
+        let dents = &game.car.damage.dents;
+        let breaks_at = game.config.f64("lamp_breaks_at_m") as f32;
+        let working = |lamps: &[[f32; 3]]| game::car_visual::working_lamps(lamps, dents, breaks_at);
+        let sides = game::car_visual::beam_sides(&game.lamps.0, dents, breaks_at);
         let Some(car) = self.renderer.car_mut() else { return };
         car.lamps = render::Lamps {
-            head: game.lamps.0.clone(),
-            tail: game.lamps.1.clone(),
+            head: working(&game.lamps.0),
+            tail: working(&game.lamps.1),
             head_level: levels.head,
             tail_level: levels.tail,
             look: render::LampLook::from_config(&game.config),
         };
         car.width = width;
-        car.cone = render::Cone::new(&game.config, &game_pose(&game.car.vehicle.transform), width, game.headlight_amount());
+        car.cone = render::Cone::new(&game.config, &game_pose(&game.car.vehicle.transform), width, game.headlight_amount()).map(|c| render::Cone { sides, ..c });
+    }
+
+    fn show_dents(&mut self, game: &Game) {
+        let dents = &game.car.damage.dents;
+        let same = self.shown_dents.as_ref().map_or(!dents.any(), |shown| shown == dents);
+        if same {
+            return;
+        }
+        let hardpoints: Vec<[f32; 3]> = game.car.vehicle.params.iter().map(|p| physics::vehicle::arr(p.hardpoint)).collect();
+        let hubs: Vec<[f32; 3]> = self.inp.car.wheels.iter().map(|m| m.hub).collect();
+        let moved = |w: Option<usize>| w.and_then(|w| physics::damage::WHEEL_NAMES.iter().position(|n| *n == game.car.vehicle.params[w].name)).map_or(Vec3::ZERO, |i| physics::vehicle::arr(game.car.damage.mounts[i].moved).into());
+        let wheels: Vec<_> = self.inp.car.wheels.iter().copied().zip(match_wheels(&hubs, &hardpoints).into_iter().map(moved)).collect();
+        let push = |p: Vec3| dent_at(dents, p);
+        self.renderer.set_car_dents(&wheels, dents.any().then_some(&push as &dyn Fn(Vec3) -> Vec3));
+        self.shown_dents = Some(dents.clone());
     }
 
     fn pose_wheels(&mut self, game: &Game) {
@@ -1656,7 +1682,7 @@ impl World {
         let model = ghost_car(game).unwrap_or("");
         let vis = self.pace_visual_for(game, model);
         let brake = (-motion.accel * 0.2).clamp(0.0, 1.0);
-        let lamps = ghost_lamps(game, &vis, brake);
+        let lamps = ghost_lamps(game, &vis, brake, &Default::default());
         let mut pose = drawn.pose;
         pose[10] -= min_y;
         if let Some(ghost) = self.renderer.ghost_mut() {
@@ -1708,8 +1734,16 @@ impl World {
             };
             let model = p.car.split('+').next().unwrap_or(&p.car).to_string();
             let vis = self.player_visual_for(game, &id, &model);
-            let lamps = ghost_lamps(game, &vis, p.brake);
+            let dents = &game.systems.remote[&id].dents;
+            let lamps = ghost_lamps(game, &vis, p.brake, dents);
             let mounts = self.player_mounts.get(&id).cloned().unwrap_or_default();
+            let bent: Vec<_> = mounts.iter().map(|m| bend_wheel(dents, m, &game.car.dcfg)).collect();
+            if self.shown_player_dents.get(&id).map_or(dents.any(), |shown| shown != dents) {
+                let wheels: Vec<_> = mounts.iter().copied().zip(bent.iter().map(|(_, m)| physics::vehicle::arr(m.moved).into())).collect();
+                let push = |p: Vec3| dent_at(dents, p);
+                self.renderer.set_player_dents(&id, &wheels, dents.any().then_some(&push as &dyn Fn(Vec3) -> Vec3));
+                self.shown_player_dents.insert(id.clone(), dents.clone());
+            }
             let r = Mat3::from_quat(Quat::from_xyzw(p.rot[0], p.rot[1], p.rot[2], p.rot[3]).normalize());
             let (x, y, z) = (r.x_axis, r.y_axis, r.z_axis);
             if let Some(car) = self.renderer.player_ghost_mut(&id) {
@@ -1721,8 +1755,10 @@ impl World {
                 let radius = mounts.first().map_or(0.3, |m| m.radius).max(0.1);
                 let dt = (now - spin.0).clamp(0.0, 0.5) as f32;
                 *spin = (now, (spin.1 - p.speed * dt / radius) % std::f32::consts::TAU);
-                for w in &mut car.wheels {
-                    w.steer = if w.hub[2] < 0.0 { p.steer } else { 0.0 };
+                for ((w, m), (toe, mount)) in car.wheels.iter_mut().zip(&mounts).zip(&bent) {
+                    w.hub = (Vec3::from(m.hub) + Vec3::from(physics::vehicle::arr(mount.moved))).to_array();
+                    w.steer = if m.front { p.steer } else { 0.0 } + *toe as f32;
+                    w.lean = -mount.lean();
                     w.spin = spin.1;
                 }
             }
@@ -1741,6 +1777,7 @@ impl World {
     }
 
     pub fn set_player_ghost_source(&mut self, id: &str, car: Option<&CarSource>) -> Result<(), String> {
+        self.shown_player_dents.remove(id);
         match car {
             Some(c) => {
                 self.player_mounts.insert(id.to_string(), c.wheels.clone());
@@ -1751,6 +1788,11 @@ impl World {
             }
         }
         self.renderer.set_player_ghost(id, car, GHOST_ALPHA)
+    }
+
+    pub fn show_own_car_as_player(&mut self, id: &str) -> Result<(), String> {
+        self.player_mounts.insert(id.to_string(), self.inp.car.wheels.clone());
+        self.renderer.set_player_ghost(id, Some(&self.inp.car), GHOST_ALPHA)
     }
 
     pub fn player_ghost_ids(&self) -> Vec<String> {
@@ -1812,6 +1854,15 @@ pub struct Options {
 
 pub fn device_info(gpu: &Gpu, web: bool) -> Value {
     json!({ "os": if web { "web" } else { std::env::consts::OS }, "model": gpu.adapter_name, "web": web, "gl": gpu.gl })
+}
+
+fn dent_at(dents: &physics::dents::Dents, p: Vec3) -> Vec3 {
+    physics::vehicle::arr(dents.sample(gdcompat::Vec3::new(p.x, p.y, p.z))).into()
+}
+
+fn bend_wheel(dents: &physics::dents::Dents, m: &render::car::WheelMount, cfg: &physics::damage::DamageConfig) -> (f64, physics::dents::Mount) {
+    let hub = physics::dents::Hub { at: gdcompat::Vec3::new(m.hub[0], m.hub[1], m.hub[2]), radius: m.radius };
+    dents.bend(hub, cfg.damage_wheel_toe_max as f32, cfg.damage_wheel_move_max_m as f32)
 }
 
 fn match_wheels(mounts: &[[f32; 3]], hardpoints: &[[f32; 3]]) -> Vec<Option<usize>> {

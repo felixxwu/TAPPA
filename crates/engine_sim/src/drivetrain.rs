@@ -170,6 +170,7 @@ pub struct WheelSpec {
     pub use_as_traction: bool,
     pub use_as_steering: bool,
     pub hardpoint: Vec3,
+    pub down: Vec3,
     pub wheel_radius: f64,
     pub rest_length: f64,
     pub suspension_stiffness: f64,
@@ -651,7 +652,7 @@ impl Drivetrain {
         }
         let spec = &self.specs[i];
         let cp = w.contact_point;
-        let down = -ch.transform.basis.column(1);
+        let down = ch.transform.basis.xform(spec.down);
         let hardpoint = ch.transform.xform(spec.hardpoint);
         let length = (cp - hardpoint).dot(down) as f64 - spec.wheel_radius;
         let compression = spec.rest_length - length;
@@ -871,6 +872,7 @@ mod abs_tests {
             use_as_traction: traction,
             use_as_steering: !traction,
             hardpoint: Vec3::ZERO,
+            down: Vec3::new(0.0, -1.0, 0.0),
             wheel_radius: 0.3,
             rest_length: 0.2,
             suspension_stiffness: 30.0,
@@ -933,6 +935,7 @@ mod abs_tests {
             use_as_traction: true,
             use_as_steering: false,
             hardpoint: Vec3::ZERO,
+            down: Vec3::new(0.0, -1.0, 0.0),
             wheel_radius: 0.3,
             rest_length: 0.2,
             suspension_stiffness: 30.0,

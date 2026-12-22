@@ -278,7 +278,8 @@ snow_ambient_cooling_retain_per_s = 0.9896
 # The same for a storm (rain): slightly stronger than snow.
 storm_ambient_cooling_retain_per_s = 0.985
 overheat_hp_drain_per_s = 8.0
-wreck_page_delay_s = 0.0
+# How long after a wreck the player watches the car crash before the wreck screen or the stage's result.
+wreck_page_delay_s = 2.0
 damage_regen_hp_per_s = 0.0
 damage_misfire_health_threshold = 0.5
 damage_misfire_level_max = 0.9
@@ -287,8 +288,13 @@ damage_misfire_rate_max = 6.0
 damage_misfire_load_bias = 0.35
 damage_misfire_duration_min = 0.04
 damage_misfire_duration_max = 0.16
-damage_wheel_toe_gain = 0.15
+# Body dents: metres of denting a car takes over losing all its HP (each hit gets its share), how far around it the body moves, and the deepest any spot can go.
+dent_depth_m = 2.0
+dent_radius_m = 1.1
+dent_deepest_m = 0.6
+# The most a dent can turn or tilt a wheel (radians), and move the point it hangs from.
 damage_wheel_toe_max = 0.28
+damage_wheel_move_max_m = 0.15
 # Share of damper strength a crash removes (scaled by its share of max HP), and the most it can lose.
 damage_damper_wear_gain = 1.6
 damage_damper_wear_max = 0.9
@@ -525,6 +531,8 @@ lamp_core_radius = 0.12
 lamp_halo = 0.35
 lamp_streak = 0.4
 lamp_depth_bias_m = 0.3
+# How far a lamp can be pushed in by a dent before it stops working.
+lamp_breaks_at_m = 0.12
 tree_collision_radius_m = 0.1
 tree_collision_height_m = 4.0
 tree_fell_speed_kmh = 30.0

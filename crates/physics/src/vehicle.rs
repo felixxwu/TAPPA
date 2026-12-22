@@ -1,5 +1,6 @@
 //! Raycast suspension (ray casts, springs, dampers, impulses) on the Jolt shim; the sync reads nothing from last tick except each wheel's old suspension length, so a restore re-runs it once.
 
+use crate::dents::Mount;
 use crate::world::GameWorld;
 use gdcompat::{Basis, Transform3D, Vec3};
 
@@ -42,6 +43,7 @@ impl WheelParams {
 #[derive(Clone, Debug, Default)]
 pub struct WheelState {
     pub damper_wear: f32,
+    pub mount: Mount,
     pub in_contact: bool,
     pub contact_point: Vec3,
     pub contact_normal: Vec3,
@@ -134,11 +136,10 @@ impl Vehicle {
         self.linear_velocity = lv;
         self.angular_velocity = av;
         let inverse = chassis.inverse();
-        let dir_cs = Vec3::new(0.0, -1.0, 0.0);
 
         for (p, w) in self.params.iter().zip(self.wheels.iter_mut()) {
-            let hard_point = chassis.xform(p.hardpoint);
-            let dir = chassis.basis.xform(dir_cs).normalized();
+            let hard_point = chassis.xform(p.hardpoint + w.mount.moved);
+            let dir = chassis.basis.xform(w.mount.down).normalized();
             w.direction_ws = dir;
             let old_origin = hard_point + dir * w.suspension_length;
             w.position = (inverse * Transform3D::new(Basis::IDENTITY, old_origin)).origin;

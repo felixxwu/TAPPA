@@ -143,6 +143,7 @@ impl Game {
         let t = self.car.vehicle.transform;
         self.world.remove(self.car.id);
         self.car = Car::spawn_from(&mut self.world, setup, [t.origin.x, t.origin.y, t.origin.z], physics::vehicle::quat_from_basis(&t.basis), self.config.i64("track_seed"));
+        self.car.vehicle.sync(&mut self.world);
         self.car.damage.thermal = true;
         self.body_layout = Some((setup.id.clone(), setup.config.f64("weight_front")));
         self.new_car_unwrecked();

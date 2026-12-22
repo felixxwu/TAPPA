@@ -92,11 +92,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `engine_cooling_still_share`: The share of that cooling a standing car gets; the rest comes with airflow, all of it by `engine_cooling_ref_mps`.
 - `DamageSnapshot`: The per-tick damage state `Damage::snapshot` writes and `restore` reads back.
 - `impact_loss_total`: HP lost to impacts so far; the game reads the difference per tick.
-- `wear_rng`: Its own stream, so damper rolls leave the wheel-bend sequence alone.
-- `new`: A fresh model whose RNG streams are seeded from `game_seed` the way `gdcompat` names streams (`<seed>/damage/0`, `<seed>/dampers/0`).
+- `wear_rng`: The damper rolls' own stream.
+- `new`: A fresh model whose damper RNG stream is seeded from `game_seed` the way `gdcompat` names streams (`<seed>/dampers/0`).
 - `set_toe_from_slice`: Loads toe in `WHEEL_NAMES` order; a short slice leaves the remaining wheels straight.
-- `nudge_wheels`: Bends each wheel by a random amount and direction, scaled by the hit's share of max HP and clamped to the toe limit.
-- `wear_dampers`: Weakens each damper by a small random amount, scaled like the wheel bend.
+- `fit_body`: Tells the model the body box and where the hubs are; without it (unit tests) hits dent nothing.
+- `dent`: Pushes the body in where it was hit, then bends the wheels to match.
+- `take_wear`: Copies dents and damper wear from the car this one replaces, for a refit.
+- `load_dents`: Dents from a saved list; an empty or malformed one is an undamaged body.
+- `corners_hurt`: How far this hit pushed each wheel's corner in, 0 to 1; 1 for a car with no known body.
+- `wear_dampers`: Weakens each damper by a small random amount, scaled by the crash and by `corners_hurt`.
 - `damage_fraction`: 0 at full HP, 1 at 0 HP.
 - `damage_ramp`: How far past the "damage starts costing power" point the car is, in [0, 1]; the one ramp behind misfire and the rev cap.
 - `misfire_level`: The damage ramp scaled by the misfire cap, so even a 0 HP engine still makes progress.
@@ -106,8 +110,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `apply_loss`: Drains HP down to 0; with `thermal` on, reaching 0 counts one `gave_up` until a repair or a heal re-arms it.
 - `thermal_step`: One tick of the thermal chain; `rpm_frac` is rpm over redline, `speed_mps` the air through the radiator, `working_mult` scales working cooling (snow) and `ambient_retain` is the per-second retain a broken radiator gets (1.0 in dry weather). Returns the HP the overheat drained.
 - `repair`: The Repair upgrade's fix: full HP, cooling fixed, wheels straight, `gave_up` re-armed.
-- `heal`: Gives back HP, shrinking wheel toe by the same share of the remaining damage. Returns the HP regained.
+- `heal`: Gives back HP, shrinking the dents and wheel bends by the same share of the remaining damage. Returns the HP regained.
 - `regen`: The self-heal tick. Returns the HP regained.
+
+## `crates/physics/src/dents.rs`
+
+- `Dents`: Offsets on a grid over the body box; `sample` blends between grid points, so the shape is smooth.
+- `Mount`: A wheel's bent suspension: how far its top moved and which way it now points. `STRAIGHT` is exact, so an undamaged car drives bit for bit as before.
+- `bend`: Reads the grid around a hub to get its toe and mount.
 
 ## `crates/physics/src/lib.rs`
 

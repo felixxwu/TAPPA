@@ -337,6 +337,7 @@ pub struct Cone {
     pub cos_inner: f32,
     pub cos_outer: f32,
     pub amount: f32,
+    pub sides: [f32; 2],
 }
 
 impl Cone {
@@ -366,6 +367,7 @@ impl Cone {
             cos_inner: inner.to_radians().cos() as f32,
             cos_outer: outer.to_radians().cos() as f32,
             amount,
+            sides: [1.0; 2],
         })
     }
 }
@@ -507,6 +509,9 @@ pub struct Car {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     parts: Vec<Drawn>,
+    rest: Vec<Vertex>,
+    bendable: Vec<std::ops::Range<usize>>,
+    dented: bool,
     _textures: Vec<wgpu::Texture>,
 }
 
@@ -530,14 +535,18 @@ fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buff
 
 impl Car {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource) -> Result<Car, String> {
-        Car::build(device, queue, source, None)
+        Car::build(device, queue, source, None, false)
     }
 
-    pub fn ghost(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource, alpha: f32) -> Result<Car, String> {
-        Car::build(device, queue, source, Some(alpha))
+    pub fn bendable(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource) -> Result<Car, String> {
+        Car::build(device, queue, source, None, true)
     }
 
-    fn build(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource, ghost: Option<f32>) -> Result<Car, String> {
+    pub fn ghost(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource, alpha: f32, bends: bool) -> Result<Car, String> {
+        Car::build(device, queue, source, Some(alpha), bends)
+    }
+
+    fn build(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource, ghost: Option<f32>, bends: bool) -> Result<Car, String> {
         let opacity = ghost.unwrap_or(1.0);
         let vs_fs = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("car frame"), entries: &[uniform_entry(0, vs_fs)] });
@@ -589,6 +598,7 @@ impl Car {
         let mut vertices: Vec<Vertex> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
         let mut parts = Vec::new();
+        let mut bendable = Vec::new();
         for p in &source.parts {
             let slot = match &p.texture {
                 Some(t) => {
@@ -612,9 +622,17 @@ impl Car {
                 ],
             });
             let base = vertices.len() as u32;
-            parts.push(Drawn { first_index: indices.len() as u32, index_count: p.indices.len() as u32, bind_group, buffer, color: p.color, wheel });
-            vertices.extend_from_slice(&p.vertices);
-            indices.extend(p.indices.iter().map(|i| base + i));
+            let first_index = indices.len() as u32;
+            if bends && !p.wheel {
+                let body = crate::crumple::split(p.indices.chunks_exact(3).map(|t| [0, 1, 2].map(|k| p.vertices[t[k] as usize])));
+                bendable.push(vertices.len()..vertices.len() + body.len());
+                indices.extend(base..base + body.len() as u32);
+                vertices.extend(body);
+            } else {
+                vertices.extend_from_slice(&p.vertices);
+                indices.extend(p.indices.iter().map(|i| base + i));
+            }
+            parts.push(Drawn { first_index, index_count: indices.len() as u32 - first_index, bind_group, buffer, color: p.color, wheel });
         }
         let buffer = |label: &str, usage, bytes: &[u8]| {
             let b = device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: bytes.len().max(4) as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -757,8 +775,26 @@ impl Car {
             indices: index_buffer,
             parts,
             wheels: source.wheels.iter().map(|m| WheelPose { hub: m.hub, steer: 0.0, spin: 0.0, lean: 0.0 }).collect(),
+            rest: vertices,
+            bendable,
+            dented: false,
             _textures: textures,
         })
+    }
+
+    pub fn set_dents(&mut self, queue: &wgpu::Queue, wheels: &[(WheelMount, Vec3)], push: Option<&dyn Fn(Vec3) -> Vec3>) {
+        if push.is_none() && !self.dented {
+            return;
+        }
+        self.dented = push.is_some();
+        for r in &self.bendable {
+            let rest = &self.rest[r.clone()];
+            let at = (r.start * std::mem::size_of::<Vertex>()) as u64;
+            match push {
+                Some(push) => queue.write_buffer(&self.vertices, at, cast_slice(&crate::crumple::dent(rest, wheels, push))),
+                None => queue.write_buffer(&self.vertices, at, cast_slice(rest)),
+            }
+        }
     }
 
     pub fn upload(&self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3]) {
@@ -805,7 +841,7 @@ impl Car {
     }
 
     pub fn headlights(&self) -> [[f32; 4]; 5] {
-        self.cone.filter(|_| self.visible).map_or_else(Default::default, |c| [pad(c.apex, c.amount), pad(c.dir, c.range), pad(c.right, c.separation), pad(c.color, c.cos_inner), [c.cos_outer, 0.0, 0.0, 0.0]])
+        self.cone.filter(|_| self.visible).map_or_else(Default::default, |c| [pad(c.apex, c.amount), pad(c.dir, c.range), pad(c.right, c.separation), pad(c.color, c.cos_inner), [c.cos_outer, c.sides[0], c.sides[1], 0.0]])
     }
 
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {

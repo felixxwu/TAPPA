@@ -1,5 +1,6 @@
 //! Per-car HP and attrition state plus the maths that degrade a damaged car; `car.rs` owns it the way it owns the drivetrain.
 
+use crate::dents::{Dents, Hit, Hub, Mount};
 use gdcompat::{clampf, fnv1a32, lerpf, Rng, Vec3};
 
 pub const WHEEL_NAMES: [&str; 4] = ["WheelFL", "WheelFR", "WheelRL", "WheelRR"];
@@ -28,8 +29,11 @@ pub struct DamageConfig {
     pub damage_misfire_health_threshold: f64,
     pub damage_misfire_level_max: f64,
     pub damage_rev_limit_min_fraction: f64,
-    pub damage_wheel_toe_gain: f64,
+    pub dent_depth_m: f64,
+    pub dent_radius_m: f64,
+    pub dent_deepest_m: f64,
     pub damage_wheel_toe_max: f64,
+    pub damage_wheel_move_max_m: f64,
     pub damage_damper_wear_gain: f64,
     pub damage_damper_wear_max: f64,
 }
@@ -58,8 +62,11 @@ impl Default for DamageConfig {
             damage_misfire_health_threshold: 0.6,
             damage_misfire_level_max: 0.9,
             damage_rev_limit_min_fraction: 0.6,
-            damage_wheel_toe_gain: 0.25,
+            dent_depth_m: 0.5,
+            dent_radius_m: 1.1,
+            dent_deepest_m: 0.6,
             damage_wheel_toe_max: 0.48,
+            damage_wheel_move_max_m: 0.15,
             damage_damper_wear_gain: 0.15,
             damage_damper_wear_max: 0.35,
         }
@@ -70,6 +77,8 @@ impl Default for DamageConfig {
 pub struct DamageSnapshot {
     pub max_hp: f64,
     pub hp: f64,
+    pub dents: Dents,
+    pub mounts: [Mount; 4],
     pub wheel_toe: [f64; 4],
     pub damper_wear: [f64; 4],
     pub thermal: bool,
@@ -77,7 +86,6 @@ pub struct DamageSnapshot {
     pub cooling_broken: bool,
     pub engine_temp: f64,
     pub gave_up: bool,
-    pub rng_state: u64,
     pub wear_rng_state: u64,
 }
 
@@ -85,6 +93,8 @@ pub struct DamageSnapshot {
 pub struct Damage {
     pub max_hp: f64,
     pub hp: f64,
+    pub dents: Dents,
+    pub mounts: [Mount; 4],
     pub wheel_toe: [f64; 4],
     pub damper_wear: [f64; 4],
     pub thermal: bool,
@@ -94,7 +104,7 @@ pub struct Damage {
     pub gave_up: bool,
     pub gave_up_count: u32,
     pub impact_loss_total: f64,
-    rng: Rng,
+    hubs: [Option<Hub>; 4],
     wear_rng: Rng,
 }
 
@@ -103,6 +113,8 @@ impl Damage {
         Damage {
             max_hp: 1000.0,
             hp: 1000.0,
+            dents: Dents::default(),
+            mounts: [Mount::STRAIGHT; 4],
             wheel_toe: [0.0; 4],
             damper_wear: [0.0; 4],
             thermal: false,
@@ -112,7 +124,7 @@ impl Damage {
             gave_up: false,
             gave_up_count: 0,
             impact_loss_total: 0.0,
-            rng: Rng::new(fnv1a32(&format!("{}/damage/0", game_seed)) as u64),
+            hubs: [None; 4],
             wear_rng: Rng::new(fnv1a32(&format!("{}/dampers/0", game_seed)) as u64),
         }
     }
@@ -127,6 +139,8 @@ impl Damage {
         DamageSnapshot {
             max_hp: self.max_hp,
             hp: self.hp,
+            dents: self.dents.clone(),
+            mounts: self.mounts,
             wheel_toe: self.wheel_toe,
             damper_wear: self.damper_wear,
             thermal: self.thermal,
@@ -134,7 +148,6 @@ impl Damage {
             cooling_broken: self.cooling_broken,
             engine_temp: self.engine_temp,
             gave_up: self.gave_up,
-            rng_state: self.rng.state(),
             wear_rng_state: self.wear_rng.state(),
         }
     }
@@ -142,6 +155,8 @@ impl Damage {
     pub fn restore(&mut self, s: &DamageSnapshot) {
         self.max_hp = s.max_hp;
         self.hp = s.hp;
+        self.dents = s.dents.clone();
+        self.mounts = s.mounts;
         self.wheel_toe = s.wheel_toe;
         self.damper_wear = s.damper_wear;
         self.thermal = s.thermal;
@@ -149,7 +164,6 @@ impl Damage {
         self.cooling_broken = s.cooling_broken;
         self.engine_temp = s.engine_temp;
         self.gave_up = s.gave_up;
-        self.rng.set_state(s.rng_state);
         self.wear_rng.set_state(s.wear_rng_state);
     }
 
@@ -162,6 +176,10 @@ impl Damage {
         }
     }
 
+    pub fn toe_of(&self, wheel: &str) -> f64 {
+        WHEEL_NAMES.iter().position(|n| *n == wheel).map_or(0.0, |i| self.wheel_toe[i])
+    }
+
     pub fn set_toe_from_slice(&mut self, toe: &[f64]) {
         self.wheel_toe = [0.0; 4];
         for (i, t) in toe.iter().take(4).enumerate() {
@@ -169,30 +187,64 @@ impl Damage {
         }
     }
 
-    pub fn reset_wheel_toe(&mut self) {
+    pub fn fit_body(&mut self, lo: Vec3, hi: Vec3, hubs: [Option<Hub>; 4]) {
+        self.dents = Dents::new(lo, hi);
+        self.hubs = hubs;
+        self.straighten();
+    }
+
+    fn straighten(&mut self) {
+        self.dents.clear();
+        self.mounts = [Mount::STRAIGHT; 4];
         self.wheel_toe = [0.0; 4];
     }
 
-    pub fn nudge_wheels(&mut self, hp_loss: f64, cfg: &DamageConfig) {
-        if hp_loss <= 0.0 || self.max_hp <= 0.0 {
+    fn corner_pushes(&self) -> [Vec3; 4] {
+        std::array::from_fn(|i| self.hubs[i].map_or(Vec3::ZERO, |hub| self.dents.sample(hub.at)))
+    }
+
+    fn corners_hurt(&self, before: &[Vec3; 4], cfg: &DamageConfig) -> [f64; 4] {
+        let now = self.corner_pushes();
+        std::array::from_fn(|i| match self.hubs[i] {
+            Some(_) => clampf((now[i] - before[i]).length() as f64 / cfg.damage_wheel_move_max_m.max(1e-6), 0.0, 1.0),
+            None => 1.0,
+        })
+    }
+
+    pub fn dent(&mut self, hit: Hit, hp_loss: f64, cfg: &DamageConfig) {
+        if hp_loss <= 0.0 {
             return;
         }
-        let strength = clampf(hp_loss / self.max_hp, 0.0, 1.0);
-        let base = strength * cfg.damage_wheel_toe_gain;
-        for t in self.wheel_toe.iter_mut() {
-            let dir = if self.rng.randf() < 0.5 { 1.0 } else { -1.0 };
-            let delta = dir * base * self.rng.randf_range(0.5, 1.0) as f64;
-            *t = clampf(*t + delta, -cfg.damage_wheel_toe_max, cfg.damage_wheel_toe_max);
+        let depth = cfg.dent_depth_m * clampf(hp_loss / self.max_hp.max(1.0), 0.0, 1.0);
+        self.dents.push(hit, depth as f32, cfg.dent_radius_m as f32, cfg.dent_deepest_m as f32);
+        self.bend_wheels(cfg);
+    }
+
+    fn bend_wheels(&mut self, cfg: &DamageConfig) {
+        for (i, hub) in self.hubs.iter().enumerate() {
+            if let Some(hub) = hub {
+                (self.wheel_toe[i], self.mounts[i]) = self.dents.bend(*hub, cfg.damage_wheel_toe_max as f32, cfg.damage_wheel_move_max_m as f32);
+            }
         }
     }
 
-    pub fn wear_dampers(&mut self, hp_loss: f64, cfg: &DamageConfig) {
+    pub fn load_dents(&mut self, flat: &[f32], cfg: &DamageConfig) {
+        self.dents.load_flat(flat);
+        self.bend_wheels(cfg);
+    }
+
+    pub fn take_wear(&mut self, from: &Damage, cfg: &DamageConfig) {
+        self.damper_wear = from.damper_wear;
+        self.load_dents(&from.dents.to_flat(), cfg);
+    }
+
+    pub fn wear_dampers(&mut self, hp_loss: f64, corners_hurt: [f64; 4], cfg: &DamageConfig) {
         if hp_loss <= 0.0 || self.max_hp <= 0.0 {
             return;
         }
         let base = clampf(hp_loss / self.max_hp, 0.0, 1.0) * cfg.damage_damper_wear_gain;
-        for w in self.damper_wear.iter_mut() {
-            *w = (*w + base * self.wear_rng.randf_range(0.25, 1.0) as f64).min(cfg.damage_damper_wear_max);
+        for (w, hurt) in self.damper_wear.iter_mut().zip(corners_hurt) {
+            *w = (*w + base * hurt * self.wear_rng.randf_range(0.25, 1.0) as f64).min(cfg.damage_damper_wear_max);
         }
     }
 
@@ -249,7 +301,7 @@ impl Damage {
         cfg.impact_ref_hp_loss * v * v / (r * r).max(1e-6)
     }
 
-    pub fn register_deceleration(&mut self, dv_mps: f64, dt: f64, _contact_point: Vec3, cfg: &DamageConfig) -> f64 {
+    pub fn register_deceleration(&mut self, dv_mps: f64, dt: f64, hit: Option<Hit>, cfg: &DamageConfig) -> f64 {
         if dt <= 0.0 || self.invulnerable {
             return 0.0;
         }
@@ -262,8 +314,12 @@ impl Damage {
             return 0.0;
         }
         let loss = loss.min(cfg.impact_max_loss);
-        self.nudge_wheels(loss, cfg);
-        self.wear_dampers(loss, cfg);
+        let before = self.corner_pushes();
+        let corners_hurt = hit.map_or([1.0; 4], |hit| {
+            self.dent(hit, loss, cfg);
+            self.corners_hurt(&before, cfg)
+        });
+        self.wear_dampers(loss, corners_hurt, cfg);
         self.apply_loss(loss);
         self.impact_loss_total += loss;
         loss
@@ -318,7 +374,7 @@ impl Damage {
         self.hp = self.max_hp;
         self.cooling_broken = false;
         self.gave_up = false;
-        self.reset_wheel_toe();
+        self.straighten();
         self.damper_wear = [0.0; 4];
     }
 
@@ -330,6 +386,10 @@ impl Damage {
             let keep = (self.max_hp - self.hp) / missing_before;
             for t in self.wheel_toe.iter_mut().chain(self.damper_wear.iter_mut()) {
                 *t *= keep;
+            }
+            self.dents.ease(keep as f32);
+            for m in self.mounts.iter_mut() {
+                *m = m.eased(keep as f32);
             }
         }
         self.hp - before
@@ -409,7 +469,7 @@ mod tests {
     fn below_the_threshold_g_costs_nothing() {
         let cfg = DamageConfig::default();
         let mut d = model();
-        assert_eq!(d.register_deceleration(dv_at_g(1.0, &cfg), DT, Vec3::ZERO, &cfg), 0.0);
+        assert_eq!(d.register_deceleration(dv_at_g(1.0, &cfg), DT, None, &cfg), 0.0);
         assert_eq!(d.hp, 1000.0);
     }
 
@@ -419,7 +479,7 @@ mod tests {
         let mut d = model();
         let dv = mps(cfg.impact_ref_speed_kmh);
         let expected = Damage::hp_loss_for_speed(dv, &cfg).min(cfg.impact_max_loss);
-        let loss = d.register_deceleration(dv, DT, Vec3::ZERO, &cfg);
+        let loss = d.register_deceleration(dv, DT, None, &cfg);
         assert!((loss - expected).abs() < 1e-3);
         assert!((d.hp - (1000.0 - expected)).abs() < 1e-3);
     }
@@ -428,7 +488,7 @@ mod tests {
     fn a_single_spike_is_capped_and_cannot_empty_the_pool() {
         let cfg = DamageConfig::default();
         let mut d = model();
-        let loss = d.register_deceleration(1.0e6, DT, Vec3::ZERO, &cfg);
+        let loss = d.register_deceleration(1.0e6, DT, None, &cfg);
         assert!((loss - cfg.impact_max_loss).abs() < 1e-3);
         assert!(d.hp > 0.0);
     }
@@ -437,10 +497,10 @@ mod tests {
     fn a_stopped_car_takes_no_further_damage() {
         let cfg = DamageConfig::default();
         let mut d = model();
-        d.register_deceleration(1.0e6, DT, Vec3::ZERO, &cfg);
+        d.register_deceleration(1.0e6, DT, None, &cfg);
         let after_one = d.hp;
         for _ in 0..200 {
-            d.register_deceleration(0.0, DT, Vec3::ZERO, &cfg);
+            d.register_deceleration(0.0, DT, None, &cfg);
         }
         assert_eq!(d.hp, after_one);
     }
@@ -451,11 +511,11 @@ mod tests {
         let mut d = model();
         let mut hits = 0;
         while d.hp > 0.0 && hits < 20 {
-            d.register_deceleration(1.0e6, DT, Vec3::ZERO, &cfg);
+            d.register_deceleration(1.0e6, DT, None, &cfg);
             hits += 1;
         }
         assert!(hits < 20);
-        d.register_deceleration(1.0e6, DT, Vec3::ZERO, &cfg);
+        d.register_deceleration(1.0e6, DT, None, &cfg);
         assert_eq!(d.hp, 0.0);
     }
 
@@ -463,7 +523,7 @@ mod tests {
     fn a_soft_graze_costs_a_little_but_less_than_a_crash() {
         let cfg = DamageConfig::default();
         let mut d = model();
-        let loss = d.register_deceleration(0.9, DT, Vec3::ZERO, &cfg);
+        let loss = d.register_deceleration(0.9, DT, None, &cfg);
         assert!(loss > 0.0 && loss < cfg.impact_ref_hp_loss * 0.25);
     }
 
@@ -473,7 +533,7 @@ mod tests {
         let mut d = thermal_model();
         d.invulnerable = true;
         let toe = d.wheel_toe;
-        d.register_deceleration(1.0e6, DT, Vec3::ZERO, &cfg);
+        d.register_deceleration(1.0e6, DT, None, &cfg);
         for _ in 0..6000 {
             d.thermal_step(DT, 1.0, 0.0, 1.0, 1.0, &cfg);
         }
@@ -561,18 +621,64 @@ mod tests {
         assert_eq!(d.wheel_toe, [0.1, 0.0, 0.0, 0.0]);
     }
 
-    #[test]
-    fn nudging_bends_within_the_clamp_and_zero_strength_is_a_no_op() {
-        let cfg = DamageConfig::default();
+    fn bodied() -> Damage {
         let mut d = model();
-        d.nudge_wheels(0.0, &cfg);
-        assert_eq!(d.wheel_toe, [0.0; 4]);
-        d.nudge_wheels(cfg.impact_max_loss, &cfg);
-        assert!(d.wheel_toe.iter().any(|t| t.abs() > 1e-9));
-        for _ in 0..50 {
-            d.nudge_wheels(cfg.impact_max_loss, &cfg);
+        let hub = |x: f32, z: f32| Some(Hub { at: Vec3::new(x, -0.1, z), radius: 0.3 });
+        d.fit_body(Vec3::new(-0.9, -0.4, -2.0), Vec3::new(0.9, 0.7, 2.0), [hub(-0.7, -1.2), hub(0.7, -1.2), hub(-0.7, 1.2), hub(0.7, 1.2)]);
+        d
+    }
+
+    const LEFT_WING: Hit = Hit { at: Vec3::new(-0.9, 0.0, -1.6), push: Vec3::new(1.0, 0.0, 0.0) };
+
+    #[test]
+    fn a_harder_hit_dents_deeper_and_a_hit_with_no_contact_leaves_no_dent() {
+        let cfg = DamageConfig::default();
+        let depth = |kmh: f64, hit: Option<Hit>| {
+            let mut d = bodied();
+            assert!(d.register_deceleration(mps(kmh), DT, hit, &cfg) > 0.0);
+            d.dents.sample(LEFT_WING.at).length()
+        };
+        assert!(depth(20.0, Some(LEFT_WING)) > depth(10.0, Some(LEFT_WING)));
+        assert_eq!(depth(20.0, None), 0.0);
+    }
+
+    #[test]
+    fn a_fragile_car_is_as_battered_as_a_tough_one_when_its_health_runs_out() {
+        let cfg = DamageConfig { dent_deepest_m: 100.0, ..Default::default() };
+        let wrecked = |max_hp: f64, hits: usize| {
+            let mut d = bodied();
+            (d.max_hp, d.hp) = (max_hp, max_hp);
+            (0..hits).for_each(|_| d.dent(LEFT_WING, max_hp / hits as f64, &cfg));
+            d.dents.sample(LEFT_WING.at).length()
+        };
+        let tough = wrecked(1700.0, 1);
+        for (max_hp, hits) in [(600.0, 1), (600.0, 12), (1700.0, 12)] {
+            assert!((wrecked(max_hp, hits) - tough).abs() < 1e-3);
         }
-        assert!(d.wheel_toe.iter().all(|t| t.abs() <= cfg.damage_wheel_toe_max + 1e-9));
+    }
+
+    #[test]
+    fn dampers_wear_by_how_far_the_hit_pushed_their_own_corner() {
+        let cfg = DamageConfig { damage_damper_wear_max: 100.0, ..Default::default() };
+        let worn = |speed: f64, hit: Option<Hit>| {
+            let mut d = bodied();
+            d.register_deceleration(speed, DT, hit, &cfg);
+            d.damper_wear
+        };
+        let hard = worn(8.0, Some(LEFT_WING));
+        assert!(hard[0] > 0.0 && hard[1..] == [0.0; 3], "{hard:?}");
+        assert!(worn(5.0, Some(LEFT_WING))[0] < hard[0]);
+        let anywhere = worn(8.0, None);
+        assert!(anywhere.iter().all(|w| *w > 0.0) && hard[0] <= anywhere[0], "a jolt with no contact shakes every corner");
+    }
+
+    #[test]
+    fn a_refitted_body_keeps_its_dents_and_bent_wheels() {
+        let cfg = DamageConfig::default();
+        let (mut old, mut new) = (bodied(), bodied());
+        old.register_deceleration(30.0, DT, Some(LEFT_WING), &cfg);
+        new.take_wear(&old, &cfg);
+        assert_eq!((&new.dents, new.mounts, new.wheel_toe, new.damper_wear), (&old.dents, old.mounts, old.wheel_toe, old.damper_wear));
     }
 
     #[test]
@@ -580,7 +686,7 @@ mod tests {
         let mut d = Damage::new(1);
         d.hp = 500.0;
         d.wheel_toe = [0.2; 4];
-        d.wear_dampers(500.0, &DamageConfig::default());
+        d.wear_dampers(500.0, [1.0; 4], &DamageConfig::default());
         let worn = d.damper_wear;
         assert!(worn.iter().all(|w| *w > 0.0));
         d.heal(250.0);
@@ -593,36 +699,25 @@ mod tests {
     #[test]
     fn a_deceleration_bends_wheels_and_a_repair_straightens_them() {
         let cfg = DamageConfig::default();
-        let mut d = model();
-        assert!(d.register_deceleration(30.0, DT, Vec3::ZERO, &cfg) > 0.0);
-        assert!(d.wheel_toe.iter().any(|t| t.abs() > 1e-9));
+        let mut d = bodied();
+        assert!(d.register_deceleration(30.0, DT, Some(LEFT_WING), &cfg) > 0.0);
+        assert!(d.wheel_toe[0] != 0.0 && d.wheel_toe[1..] == [0.0; 3]);
         d.repair();
-        assert_eq!(d.wheel_toe, [0.0; 4]);
+        assert_eq!((d.wheel_toe, d.mounts, d.dents.any()), ([0.0; 4], [Mount::STRAIGHT; 4], false));
         assert_eq!(d.hp, d.max_hp);
-    }
-
-    #[test]
-    fn the_same_seed_bends_the_wheels_the_same_way() {
-        let cfg = DamageConfig::default();
-        let (mut a, mut b) = (model(), model());
-        a.nudge_wheels(300.0, &cfg);
-        b.nudge_wheels(300.0, &cfg);
-        assert_eq!(a.wheel_toe, b.wheel_toe);
     }
 
     #[test]
     fn snapshot_restore_round_trips_including_the_rng() {
         let cfg = DamageConfig::default();
         let mut a = model();
-        a.nudge_wheels(300.0, &cfg);
-        a.wear_dampers(300.0, &cfg);
+        a.dent(LEFT_WING, 300.0, &cfg);
+        a.wear_dampers(300.0, [1.0; 4], &cfg);
         let snap = a.snapshot();
         let mut b = Damage::new(99);
         b.restore(&snap);
-        a.nudge_wheels(300.0, &cfg);
-        b.nudge_wheels(300.0, &cfg);
-        a.wear_dampers(300.0, &cfg);
-        b.wear_dampers(300.0, &cfg);
+        a.wear_dampers(300.0, [1.0; 4], &cfg);
+        b.wear_dampers(300.0, [1.0; 4], &cfg);
         assert_eq!(a.snapshot(), b.snapshot());
     }
 
@@ -641,7 +736,7 @@ mod tests {
         let cfg = DamageConfig::default();
         let mut d = Damage::new(1);
         d.field(800.0, 800.0, &[]);
-        assert!(d.register_deceleration(100000.0, DT, Vec3::ZERO, &cfg) > 0.0);
+        assert!(d.register_deceleration(100000.0, DT, None, &cfg) > 0.0);
         d.apply_loss(100000.0);
         assert_eq!(d.hp, 0.0);
         assert_eq!(d.damage_fraction(), 1.0);

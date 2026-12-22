@@ -1273,7 +1273,7 @@ impl Shell {
         let dm = &game.car.damage;
         y += (step + chrome::TYRE_PLOT[1] + 8.0) * 2.0;
         for (i, corner) in ["FL", "FR", "RL", "RR"].iter().enumerate() {
-            let line = format!("{corner} wheel {:+.1} deg, damper -{:.1}%", dm.wheel_toe[i].to_degrees(), dm.damper_wear[i] * 100.0);
+            let line = format!("{corner} wheel {:+.1} deg {:.0} cm, damper -{:.1}%", dm.wheel_toe[i].to_degrees(), dm.mounts[i].moved.length() * 100.0, dm.damper_wear[i] * 100.0);
             self.list.shadowed_text(&self.font, &line, 8.0, y, 1, ui::theme::INK);
             y += step;
         }

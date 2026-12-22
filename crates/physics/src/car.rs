@@ -1,6 +1,7 @@
 //! The player car as a whole: the per-tick driving logic on top of the drivetrain, damage model and `vehicle.rs` suspension, driving one Jolt body.
 
 use crate::damage::{Damage, DamageConfig, WHEEL_NAMES};
+use crate::dents::{Hit, Hub};
 use crate::bushes::Bushes;
 use crate::static_world::Trees;
 use crate::tree_fall::{plough_keep, plough_restore_velocity, should_fell_sized, TreeFallConfig};
@@ -214,8 +215,11 @@ pub fn damage_config_from_json(c: &Value) -> DamageConfig {
         damage_misfire_health_threshold: num(c, "damage_misfire_health_threshold"),
         damage_misfire_level_max: num(c, "damage_misfire_level_max"),
         damage_rev_limit_min_fraction: num(c, "damage_rev_limit_min_fraction"),
-        damage_wheel_toe_gain: num(c, "damage_wheel_toe_gain"),
+        dent_depth_m: num(c, "dent_depth_m"),
+        dent_radius_m: num(c, "dent_radius_m"),
+        dent_deepest_m: num(c, "dent_deepest_m"),
         damage_wheel_toe_max: num(c, "damage_wheel_toe_max"),
+        damage_wheel_move_max_m: num(c, "damage_wheel_move_max_m"),
         damage_damper_wear_gain: c["damage_damper_wear_gain"].as_f64().unwrap_or(0.0),
         damage_damper_wear_max: c["damage_damper_wear_max"].as_f64().unwrap_or(0.0),
     }
@@ -223,6 +227,10 @@ pub fn damage_config_from_json(c: &Value) -> DamageConfig {
 
 fn vec3_of(v: &Value) -> Vec3 {
     Vec3::new(v[0].as_f64().unwrap() as f32, v[1].as_f64().unwrap() as f32, v[2].as_f64().unwrap() as f32)
+}
+
+fn vec3_from(v: [f32; 3]) -> Vec3 {
+    Vec3::new(v[0], v[1], v[2])
 }
 
 fn signf(x: f64) -> f64 {
@@ -320,6 +328,8 @@ impl Car {
         let hull: Vec<[f32; 3]> = body["shapes"][0]["points"].as_array().expect("car setup has no hull points").iter().map(|p| [0, 1, 2].map(|i| p[i].as_f64().unwrap() as f32)).collect();
         let extent = |h: &[[f32; 3]]| (0..3).map(|k| h.iter().map(|p| p[k]).fold(f32::MIN, f32::max) - h.iter().map(|p| p[k]).fold(f32::MAX, f32::min)).fold(f32::MAX, f32::min);
         let authored = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
+        let corner = |pick: fn(f32, f32) -> f32| vec3_from(hull.iter().copied().reduce(|a, b| [0, 1, 2].map(|k| pick(a[k], b[k]))).unwrap_or_default());
+        let (body_lo, body_hi) = (corner(f32::min), corner(f32::max));
         let hull = raised_floor(&hull, setup["wheels"].as_array().map_or(&[][..], Vec::as_slice), config["hull_floor_clearance_m"].as_f64().unwrap_or(0.0) as f32);
         let shape = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
         let id = gw.add_dynamic(&shape, pos, rot, BodySpec { mass, ..BodySpec::default() }, DynamicRules { angular_damp: ANGULAR_DAMP, ..DynamicRules::default() });
@@ -392,6 +402,7 @@ impl Car {
                     use_as_traction: p.traction,
                     use_as_steering: p.steers,
                     hardpoint: p.hardpoint,
+                    down: Vec3::new(0.0, -1.0, 0.0),
                     wheel_radius: f("wheel_radius"),
                     rest_length: f("wheel_rest_length"),
                     suspension_stiffness: f("suspension_stiffness"),
@@ -408,11 +419,17 @@ impl Car {
             mode,
             specs,
         );
+        let hubs = WHEEL_NAMES.map(|n| {
+            let p = params.iter().find(|p| p.name == n)?;
+            Some(Hub { at: p.hardpoint - Vec3::UP * (p.rest_length - p.ride_compression), radius: p.radius })
+        });
+        let mut damage = Damage::new(game_seed);
+        damage.fit_body(body_lo, body_hi, hubs);
         let mut car = Car {
             id,
             vehicle: Vehicle::new(id, mass, params),
             drivetrain,
-            damage: Damage::new(game_seed),
+            damage,
             dcfg: damage_config_from_json(config),
             tuning: Tuning::from_json(config),
             steering: 0.0,
@@ -505,7 +522,7 @@ impl Car {
                 let frame = wheel_frame(&p.geometry, p.side, p.travel_from_ride(w.suspension_length), w.steering, p.radius as f64, p.steers);
                 let lean = if cambered && w.in_contact {
                     let n = self.vehicle.transform.basis.transposed().xform(w.contact_normal);
-                    p.side * ground_camber(frame.camber, p.side, n)
+                    p.side * ground_camber(frame.camber + p.side * w.mount.lean(), p.side, n)
                 } else {
                     0.0
                 };
@@ -754,7 +771,7 @@ impl Car {
         if self.direct_steering {
             self.steer_request = steer_input;
             self.steering = clampf(steer_input * t.steer_limit, -t.steer_limit, t.steer_limit);
-            self.apply_wheel_steering();
+            self.pose_wheels();
             return;
         }
         let given = if steer_demand <= t.steer_deadzone { 0.0 } else { steer_input };
@@ -795,15 +812,19 @@ impl Car {
         let rate = if counter_steering { self.counter_steer_speed() } else { t.steer_speed };
         self.steering = clampf(move_toward(self.steering, target, rate * delta), -t.steer_limit, t.steer_limit);
         let _ = &mut target;
-        self.apply_wheel_steering();
+        self.pose_wheels();
     }
 
-    fn apply_wheel_steering(&mut self) {
-        for (p, w) in self.vehicle.params.iter().zip(self.vehicle.wheels.iter_mut()) {
-            let toe = WHEEL_NAMES.iter().position(|n| *n == p.name).map_or(0.0, |i| self.damage.wheel_toe[i]);
+    pub fn pose_wheels(&mut self) {
+        for ((p, w), spec) in self.vehicle.params.iter().zip(self.vehicle.wheels.iter_mut()).zip(self.drivetrain.specs.iter_mut()) {
+            let corner = WHEEL_NAMES.iter().position(|n| *n == p.name);
+            let toe = corner.map_or(0.0, |i| self.damage.wheel_toe[i]);
+            w.mount = corner.map(|i| self.damage.mounts[i]).unwrap_or_default();
+            spec.hardpoint = p.hardpoint + w.mount.moved;
+            spec.down = w.mount.down;
             let base = if p.traction { 0.0 } else { self.steering };
             w.steering = (base + toe) as f32;
-            w.damper_wear = WHEEL_NAMES.iter().position(|n| *n == p.name).map_or(0.0, |i| self.damage.damper_wear[i]) as f32;
+            w.damper_wear = corner.map_or(0.0, |i| self.damage.damper_wear[i]) as f32;
         }
     }
 
@@ -853,8 +874,31 @@ impl Car {
         gw.world.add_torque(self.id, arr(torque));
     }
 
+    fn body_hit(&self, gw: &GameWorld) -> Option<Hit> {
+        let (mut at, mut push, mut total) = (Vec3::ZERO, Vec3::ZERO, 0.0f32);
+        for p in gw.world.contact_points() {
+            let (sign, point) = match self.id {
+                id if id == p.a => (-1.0, p.point_a),
+                id if id == p.b => (1.0, p.point_b),
+                _ => continue,
+            };
+            let normal = vec3_from(p.normal);
+            let strength = vec3_from(p.impulse_on_b).dot(normal);
+            if strength > 0.0 {
+                at = at + vec3_from(point) * strength;
+                push = push + normal * (sign * strength);
+                total += strength;
+            }
+        }
+        if total <= 0.0 || push.length() < 1e-3 * total {
+            return None;
+        }
+        let inverse = self.vehicle.transform.inverse();
+        Some(Hit { at: inverse.xform(at / total), push: inverse.basis.xform(push).normalized() })
+    }
+
     pub fn after_step(&mut self, gw: &mut GameWorld, mut trees: Option<&mut Trees>) {
-        let mut s = gw.world.body_state(self.id);
+        let s = gw.world.body_state(self.id);
         if let Some(x) = self.pending_reset.take() {
             gw.world.set_body_state(self.id, arr(x.origin), quat_from_basis(&x.basis), [s[7], s[8], s[9]], [s[10], s[11], s[12]]);
             self.suppress_impact_frames = 2;
@@ -865,7 +909,6 @@ impl Car {
         if let Some(trees) = trees.as_deref_mut() {
             if let Some(v) = self.react_to_trees(gw, trees, state_lv) {
                 gw.world.set_body_state(self.id, [s[0], s[1], s[2]], [s[3], s[4], s[5], s[6]], arr(v), [s[10], s[11], s[12]]);
-                s = gw.world.body_state(self.id);
                 state_lv = v;
             }
         }
@@ -874,7 +917,8 @@ impl Car {
             self.suppress_impact_frames -= 1;
         } else {
             let dv = (self.approach_velocity - state_lv).length() as f64;
-            self.damage.register_deceleration(dv, step, Vec3::new(s[0], s[1], s[2]), &self.dcfg);
+            let hit = self.body_hit(gw);
+            self.damage.register_deceleration(dv, step, hit, &self.dcfg);
         }
         self.damage.regen(step, &self.dcfg);
         if self.damage.thermal {
@@ -987,9 +1031,10 @@ impl Car {
             "drivetrain": self.drivetrain.snapshot(),
             "damage": {
                 "_gave_up": d.gave_up, "cooling_broken": d.cooling_broken, "engine_temp": d.engine_temp, "hp": d.hp,
-                "invulnerable": d.invulnerable, "max_hp": d.max_hp, "rng_state": d.rng_state as i64, "wear_rng_state": d.wear_rng_state as i64, "thermal": d.thermal,
+                "invulnerable": d.invulnerable, "max_hp": d.max_hp, "wear_rng_state": d.wear_rng_state as i64, "thermal": d.thermal,
                 "wheel_toe": toe,
                 "damper_wear": d.damper_wear,
+                "dents": d.dents.to_flat(),
             },
         })
     }

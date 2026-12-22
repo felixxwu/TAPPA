@@ -47,6 +47,9 @@ pub fn apply(world: &mut World, game: &mut Game, state: &Value) -> Result<(), St
     game.car.vehicle.transform = pose;
     game.car.vehicle.linear_velocity = Vec3::ZERO;
     game.car.brake_lamp = state["brake"].as_f64().unwrap_or(0.0);
+    let dents: Vec<f32> = state["dents"].as_array().into_iter().flatten().filter_map(|v| v.as_f64().map(|v| v as f32)).collect();
+    let physics::car::Car { damage, dcfg, .. } = &mut game.car;
+    damage.load_dents(&dents, dcfg);
     let mut felled = Vec::new();
     for tree in state["felled"].as_array().into_iter().flatten() {
         let id = tree[0].as_u64().ok_or_else(|| format!("state felled: bad tree id {}", tree[0]))?;

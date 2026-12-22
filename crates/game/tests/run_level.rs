@@ -93,7 +93,11 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     game.run_key("continue");
     assert_eq!(game.systems.run_screen, Screen::Cleared);
     assert!(game.profile.money > 0);
-    game.car.damage.wheel_toe = [0.2; 4];
+    let struck = physics::dents::Hit { at: gdcompat::Vec3::new(-0.9, 0.0, -1.6), push: gdcompat::Vec3::new(1.0, 0.0, 0.0) };
+    let dcfg = game.car.dcfg.clone();
+    game.car.damage.dent(struck, dcfg.impact_max_loss, &dcfg);
+    let (dents, toe) = (game.car.damage.dents.clone(), game.car.damage.wheel_toe);
+    assert!(dents.any());
     game.car.damage.damper_wear = [0.2; 4];
     game.car.damage.engine_temp = 100.0;
     game.run_key("continue");
@@ -106,7 +110,9 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     game.run_key(&card);
     game.run_key("run:take");
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown, "the next stage is on");
-    assert_eq!((game.car.damage.wheel_toe, game.car.damage.damper_wear, game.car.damage.engine_temp), ([0.0; 4], [0.0; 4], 0.0), "a new stage starts with straight wheels, fresh dampers and a cool engine");
+    assert_eq!((game.car.damage.damper_wear, game.car.damage.engine_temp), ([0.0; 4], 0.0), "a new stage starts with fresh dampers and a cool engine");
+    let bend_kept = game.car.damage.wheel_toe.iter().zip(toe).all(|(now, was)| (now - was).abs() < 1e-6);
+    assert!(game.car.damage.dents == dents && bend_kept, "an unrepaired car starts the next stage as dented and bent as it finished the last");
     game.dev_finish_stage();
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown, "nothing to skip before the stage is under way");
     game.run_key("go");

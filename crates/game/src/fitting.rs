@@ -439,7 +439,10 @@ fn push(game: &mut Game, f: &Fielded) {
     let j = f.cfg.to_json();
     game.fitted = f.cfg.clone();
     if game.body_layout.as_ref().is_some_and(|(id, w)| *id == f.setup.id && *w != f.setup.config.f64("weight_front")) {
+        let worn = game.car.damage.clone();
         game.swap_car(&f.setup);
+        let physics::car::Car { damage, dcfg, .. } = &mut game.car;
+        damage.take_wear(&worn, dcfg);
         return;
     }
     let weather = f.setup.to_json()["weather_grip"].clone();

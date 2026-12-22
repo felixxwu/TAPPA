@@ -172,6 +172,7 @@ fn to_draft(x: &mut Game) {
 fn wreck(x: &mut Game) {
     x.car.damage.hp = 0.0;
     x.systems.wrecked = true;
+    x.systems.wrecked_s = x.config.f64("wreck_page_delay_s");
     x.tick(&TickInput::default());
 }
 
@@ -209,6 +210,7 @@ fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
     press(&mut h, "damage:repair");
     let card = keys(&g).into_iter().find(|k| k != REPAIR).expect("a card on offer");
     press(&mut g, &card);
+    press(&mut g, "run:take");
     press(&mut g, "run:take");
     for x in [&h, &g] {
         assert_eq!(x.systems.run_screen, Screen::Roadmap);
@@ -416,6 +418,34 @@ fn a_lobby_stage_shows_the_leaderboard_before_the_draft_for_everyone() {
     for x in [&h, &g] {
         assert_eq!(x.systems.run_screen, Screen::Draft);
     }
+}
+
+#[test]
+fn a_wrecked_car_upgraded_instead_of_repaired_starts_the_next_stage_ready_to_wreck_again() {
+    let (Some(mut h), Some(mut g)) = (level_game(), level_game()) else { return };
+    link(&mut h, &mut g);
+    pick_rally(&mut h, &mut g);
+    press(&mut h, "go");
+    press(&mut g, "go");
+    pump(&mut h, &mut g);
+    for x in [&mut h, &mut g] {
+        x.systems.run.as_mut().unwrap().countdown_s = 0.0;
+        x.tick(&TickInput::default());
+    }
+    wreck(&mut g);
+    finish(&mut h);
+    pump(&mut h, &mut g);
+    to_draft(&mut g);
+    let card = g.run_page().unwrap().entries[0].key.clone();
+    press(&mut g, &card);
+    press(&mut g, "run:take");
+    assert_eq!(g.systems.run_screen, Screen::Roadmap);
+    let d = &mut g.car.damage;
+    assert!(d.hp > 0.0 && d.hp < d.max_hp * 0.05, "it limps on, unrepaired: {}", d.hp);
+    let wrecks = d.gave_up_count;
+    d.thermal = true;
+    d.apply_loss(50.0);
+    assert_eq!(d.gave_up_count, wrecks + 1);
 }
 
 #[test]

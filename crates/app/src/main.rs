@@ -64,7 +64,7 @@ mod native {
             return pollster::block_on(state_shot(&args, &path));
         }
         if !args.flag("replay") && args.value("game-shot").is_none() {
-            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
+            return Err("usage: viewer --pads[=seconds] | --setup-wheel | --play [--windowed] [--frames=N] [--screenshot=file] [--autodrive] [--wheel-script] [--inputs=file] [--spikes] [--fullscreen] | --check=<jolt|jolt_worker|gpu> | --replay [--rec=file] | --game-shot=<tick>,... [--rec=file] [--out=dir] [--assets=dir] [--levels=dir] [--fixed] [--size=WxH] [--ticks=N] [--car=id] [--cam=side|front|rear|three_quarter|cockpit|bonnet] [--drive=lock_brake] [--wheel-rig=<mm list>;<deg list> [--rig-geometry=key=value,...]] [--wheel-scene=rest|dive|corner|slide|air|landing|flipped|crash-front|crash-corner|crash-side|crash-rear] [--label=name] [--software] [--ui=hud|pause|loading] | --ui-shot=<name|all> [--out=dir] | --state=state.json [--out=dir] [--size=WxH]".into());
         }
         pollster::block_on(drive(&args))
     }
@@ -315,9 +315,103 @@ mod native {
                 snap(gpu, world, game, out, scene, "upside-down", fl).await?;
                 snap(gpu, world, game, out, scene, "upside-down-right", fr).await?;
             }
-            other => return Err(format!("--wheel-scene: unknown scene {other} (rest, dive, corner, slide, air, landing, flipped)")),
+            "crash-front" | "crash-corner" | "crash-side" | "crash-rear" | "crash-wreck" => {
+                game.car.damage.invulnerable = false;
+                let wreck = scene == "crash-wreck";
+                let car = config::Catalogue::by_id(&game.catalogue.cars, &game::fitting::car_id(game));
+                if let Some(hp) = car.and_then(|c| c.get("max_hp")).and_then(config::Value::as_f64) {
+                    (game.car.damage.max_hp, game.car.damage.hp) = (hp, hp);
+                }
+                let speed = std::env::var("CRASH_KMH").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(50.0) / 3.6;
+                lift(game, 0.02, None);
+                let t = game.car.vehicle.transform;
+                let (nose, side) = (game.half_length, game.half_width);
+                let v = gdcompat::Vec3::new;
+                let (post, half, heading) = match scene {
+                    "crash-front" => (v(0.0, 0.3, -nose - 0.5), [2.0, 2.0, 0.2], v(0.0, 0.0, -1.0)),
+                    "crash-corner" => (v(-side, 0.3, -nose - 0.5), [0.4, 2.0, 0.2], v(0.0, 0.0, -1.0)),
+                    "crash-rear" => (v(-side, 0.3, nose + 0.5), [0.6, 2.0, 0.2], v(0.0, 0.0, 1.0)),
+                    _ => (v(-side - 0.4, 0.3, game.car.vehicle.params[fl].hardpoint.z - 0.4), [0.2, 2.0, 0.2], v(-1.0, 0.0, 0.0)),
+                };
+                let s = game.world.world.body_state(game.car.id);
+                let rot = [s[3], s[4], s[5], s[6]];
+                if !wreck {
+                    game.world.world.add_body_ex(&physics::Shape::boxed(half), physics::vehicle::arr(t.xform(post)), rot, physics::Motion::Static, physics::BodySpec { layer: 1, mask: 1, ..Default::default() });
+                    game.world.world.set_body_state(game.car.id, [s[0], s[1], s[2]], rot, physics::vehicle::arr(t.basis.xform(heading) * speed), [0.0; 3]);
+                    game.car.vehicle.sync(&mut game.world);
+                }
+                for _ in 0..400 {
+                    game.tick(&idle);
+                }
+                if wreck {
+                    knock_to_zero(game, nose, side);
+                }
+                if let Ok(weather) = std::env::var("CRASH_WEATHER") {
+                    game.systems.forced_weather = weather.clone();
+                    game.show_weather(&weather);
+                }
+                if std::env::var("CRASH_FRIEND").is_ok() {
+                    world.show_own_car_as_player("friend")?;
+                    let t = game.car.vehicle.transform;
+                    let mut track = game::world_systems::run::remote::Track::default();
+                    track.dents = game.car.damage.dents.clone();
+                    let beside = game::world_systems::run::lobby::Pose { id: "friend".into(), car: game::fitting::car_id(game), pos: physics::vehicle::arr(t.xform(gdcompat::Vec3::new(2.6, 0.0, 0.0))), rot: physics::vehicle::quat_from_basis(&t.basis), ..Default::default() };
+                    track.push(beside, platform::now_ms() / 1000.0 + 3600.0);
+                    game.systems.remote.insert("friend".into(), track);
+                }
+                let d = &game.car.damage;
+                println!("CRASH {scene} hp={:.0}/{:.0} toe_deg={:?} dampers_lost={:.2?} mounts={:?}", d.hp, d.max_hp, d.wheel_toe.map(|t| (t.to_degrees() * 10.0).round() / 10.0), d.damper_wear, d.mounts);
+                snap(gpu, world, game, out, scene, "wheel", fl).await?;
+                for (view, eye) in [("left", [-3.4, 1.3, -4.2]), ("right", [3.4, 1.3, -4.2]), ("nose", [0.0, 0.8, -6.0]), ("tail", [-3.4, 1.3, 4.6]), ("above", [0.0, 6.5, 0.1])] {
+                    world.eye = Some(car_cam(game, eye));
+                    world.settle_game(gpu, game);
+                    let rgba = world.renderer.read_color().await;
+                    let file = out.join(format!("scene-{scene}-{view}.png"));
+                    std::fs::write(&file, app::shot::encode_png(world.size.0, world.size.1, &rgba)).map_err(|e| format!("{}: {e}", file.display()))?;
+                    if view == "left" {
+                        let state = out.join(format!("state-{scene}.json"));
+                        std::fs::write(&state, world.capture(game, 0.0).to_string()).map_err(|e| format!("{}: {e}", state.display()))?;
+                    }
+                }
+            }
+            other => return Err(format!("--wheel-scene: unknown scene {other} (rest, dive, corner, slide, air, landing, flipped, crash-front, crash-corner, crash-side, crash-rear, crash-wreck)")),
         }
         Ok(())
+    }
+
+    fn knock_to_zero(game: &mut game::Game, nose: f32, side: f32) {
+        let v = gdcompat::Vec3::new;
+        let hits: usize = std::env::var("CRASH_HITS").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+        let around = [(v(-0.8, 0.1, -1.0), v(0.4, 0.0, 1.0)), (v(1.0, 0.1, -0.5), v(-1.0, 0.0, 0.1)), (v(0.6, 0.1, 1.0), v(-0.2, 0.0, -1.0)), (v(0.5, 0.0, -1.0), v(0.0, 0.0, 1.0)), (v(-1.0, 0.1, 0.4), v(1.0, 0.0, 0.0)), (v(1.0, 0.2, -0.95), v(-1.0, 0.0, 0.5)), (v(-0.7, 0.1, 1.0), v(0.3, 0.0, -1.0)), (v(1.0, 0.0, 0.3), v(-1.0, 0.0, 0.0))];
+        let cfg = game.car.dcfg.clone();
+        let loss = game.car.damage.max_hp / hits as f64;
+        for (at, push) in around.iter().cycle().take(hits) {
+            let hit = physics::dents::Hit { at: v(at.x * side, at.y, at.z * nose), push: *push };
+            game.car.damage.dent(hit, loss, &cfg);
+            game.car.damage.apply_loss(loss);
+        }
+        let around_body: Vec<f32> = (0..200).map(|i| {
+            let (along, k) = (i as f32 / 100.0 % 1.0 * 2.0 - 1.0, if i < 100 { 1.0 } else { -1.0 });
+            let at = if i % 4 == 0 { v(along * side, 0.1, k * nose) } else { v(k * side, 0.1, along * nose) };
+            game.car.damage.dents.sample(at).length()
+        }).collect();
+        let deep = around_body.iter().copied().fold(0.0, f32::max);
+        println!("WRECK hits={hits} deepest={:.0}cm average={:.0}cm", deep * 100.0, around_body.iter().sum::<f32>() / 2.0);
+    }
+
+    fn car_cam(game: &game::Game, from: [f32; 3]) -> [f32; 15] {
+        use glam::Vec3;
+        let t = &game.car.vehicle.transform;
+        let at = |p: [f32; 3]| Vec3::from(physics::vehicle::arr(t.xform(gdcompat::Vec3::new(p[0], p[1], p[2]))));
+        let eye = at(from);
+        let back = (eye - at([0.0, 0.1, 0.0])).normalize();
+        let nose = at([0.0, 0.0, -1.0]) - at([0.0; 3]);
+        let right = if back.y > 0.9 { nose.cross(back) } else { Vec3::Y.cross(back) }.normalize();
+        let mut f = [0.0; 15];
+        f[..9].copy_from_slice(&[right, back.cross(right), back].map(|c| c.to_array()).concat());
+        f[9..12].copy_from_slice(&eye.to_array());
+        (f[12], f[13], f[14]) = (45.0, 0.05, 4000.0);
+        f
     }
 
     fn wheel_cam(game: &game::Game, wheel: usize, view: &str, hidden: f64) -> [f32; 15] {

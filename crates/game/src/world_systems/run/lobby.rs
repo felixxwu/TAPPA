@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 pub const MAX_PLAYERS: usize = 8;
 pub const MAX_LOCAL_PLAYERS: usize = 4;
 pub const WAIT_S: f64 = 30.0;
@@ -31,6 +31,7 @@ pub enum Msg {
     Ready { stage: usize },
     Go { stage: usize },
     Pose(Pose),
+    Dents(CarDents),
     Finished { id: String, stage: usize, beat: bool, time: f64 },
     GaveUp { id: String, stage: usize },
     Wrecked { id: String, stage: usize },
@@ -70,6 +71,13 @@ pub struct Pose {
     pub limiter_cuts: i64,
     #[serde(default)]
     pub nitrous: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct CarDents {
+    pub id: String,
+    pub bounds: [[f32; 3]; 2],
+    pub cm: Vec<i8>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,6 +156,10 @@ impl Lobby {
 
     pub fn count(&self) -> usize {
         self.members.len()
+    }
+
+    pub fn members(&self) -> &[String] {
+        &self.members
     }
 
     pub fn code(&self) -> &str {
@@ -245,6 +257,12 @@ impl Lobby {
                     .collect();
                 self.poses.insert(pose.id.clone(), pose);
                 out
+            }
+            Msg::Dents(dents) => {
+                if dents.id != from || dents.id == self.me || !self.members.iter().any(|m| *m == from) {
+                    return vec![];
+                }
+                self.members.iter().filter(|m| **m != self.me && **m != from).map(|m| send(Some(m), Msg::Dents(dents.clone()))).collect()
             }
             Msg::QuitRally { stage, .. } => self.drop_racer(from, stage, now),
             Msg::Leave => self.left(from, now),
@@ -946,6 +964,18 @@ mod tests {
         room.pump(1.0);
         assert!(room.lobby("h").poses().is_empty());
         assert!(room.lobby("g2").poses().is_empty());
+    }
+
+    #[test]
+    fn a_guests_dents_go_to_the_other_guests_and_only_under_its_own_name() {
+        let mut lobby = Lobby::host("K7Q2", "h");
+        for g in ["g1", "g2", "g3"] {
+            lobby.receive(g, Msg::Hello { version: PROTOCOL, bake: String::new() }, 0.0);
+        }
+        let dents = CarDents { id: "g1".into(), bounds: [[-1.0; 3], [2.0; 3]], cm: vec![1, 2, 3] };
+        let out = lobby.receive("g1", Msg::Dents(dents.clone()), 1.0);
+        assert_eq!(out, vec![send(Some("g2"), Msg::Dents(dents.clone())), send(Some("g3"), Msg::Dents(dents.clone()))]);
+        assert!(lobby.receive("g2", Msg::Dents(dents), 1.0).is_empty());
     }
 
     #[test]

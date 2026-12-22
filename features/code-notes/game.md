@@ -472,7 +472,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `SAPLING_RADIUS_M`: How wide a tree too small for a hitbox is to the car, as a bush radius.
 - `hull_half`: Half the hull's size along axis `k` (0 across, 2 along the car).
 - `load`: `config` is the live tunables; `setup` is the car from `config::apply_car` with its geometry. The ground around `spawn` is built before this returns.
-- `swap_car`: Puts a different car model (`setup`, geometry included) in the driven car's place, where it stands, then fields it from the profile.
+- `swap_car`: Puts a different car model (`setup`, geometry included) in the driven car's place, where it stands, then fields it from the profile. Fielding a car with a swapped engine calls `swap_car` again, so the new body's pose is synced first; without that the second swap would read an unset pose and put the car at the map's centre.
 - `put_car`: Every move of the driven car to a new spot (reset, respawn, teleport, stage start) goes through here: it stops the car dead, so the chase camera drops its velocity history too.
 - `place_car_at`: The car upright on the ground at (`x`, `z`), turned `yaw` radians about the vertical.
 - `focus`: Where the world is built around: the camera, moving with whatever it follows (the car, or a player being watched).
@@ -1007,7 +1007,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `tick_stunts`: The car was just placed somewhere, so nothing under way counts.
 - `tick_stunts`: Free roam pays nothing, stunts included.
 - `tick_stunts`: ponytail: the car counts as a circle, so a tree off a corner reads a little far; use the hull if that shows.
-- `driverless`: True once the wreck page would be up (the delay after the engine gave up): the car then gets no driver input.
+- `driverless`: True once the wreck page would be up (the delay after the engine gave up): the car then gets no driver input, and a stage counts as lost.
 - `new_car_unwrecked`: A car put in the old one's place starts its give-up and impact counts at zero.
 - `place_car_facing`: On `p`, facing along `dir` (x, z), the ground around built first.
 - `place_car_on`: The ground around `p` is built before the car lands there.

@@ -992,3 +992,61 @@ fn a_locked_rear_diff_keeps_the_rear_wheels_on_one_speed_in_a_corner_and_an_open
     assert!(locked < 1e-6, "a locked axle turns both wheels at one speed: {locked}");
     assert!(open > locked, "an open axle lets the inside wheel turn slower: {open}");
 }
+
+fn crash(at: [f32; 3], half: [f32; 3], speed: [f32; 3]) -> Option<Sim> {
+    let mut sim = Sim::new(&baseline_car(), |c| {
+        c["damage_wheel_toe_max"] = json!(0.3);
+        c["dent_depth_m"] = json!(0.5);
+        c["dent_radius_m"] = json!(1.0);
+    })?;
+    let o = sim.pos();
+    sim.gw.add_static(&Shape::boxed(half), [o.x + at[0], o.y + at[1], o.z + at[2]], 1, 1);
+    sim.set_velocity(speed);
+    sim.run(&CarInput::default(), 30);
+    assert!(sim.car.damage.hp < sim.car.damage.max_hp, "the car hit it");
+    Some(sim)
+}
+
+#[test]
+fn driving_into_a_wall_dents_the_nose_and_not_the_tail() {
+    let Some(sim) = crash([0.0, 0.0, -2.6], [3.0, 2.0, 0.2], [0.0, 0.0, -12.0]) else { return };
+    let d = &sim.car.damage.dents;
+    assert!(d.sample(Vec3::new(0.0, 0.0, -1.9)).z > 0.05, "{:?}", d.sample(Vec3::new(0.0, 0.0, -1.9)));
+    assert_eq!(d.sample(Vec3::new(0.0, 0.0, 1.9)), Vec3::ZERO);
+}
+
+#[test]
+fn sliding_into_a_post_ahead_of_a_wheel_bends_that_wheel_and_moves_its_suspension() {
+    let hp = baseline_car().wheel_hardpoints();
+    let Some(mut sim) = crash([-1.1, 0.0, hp[0][1] - 0.35], [0.15, 2.0, 0.15], [-9.0, 0.0, 0.0]) else { return };
+    let d = &sim.car.damage;
+    let bent = |i: usize| d.wheel_toe[i].abs();
+    assert!(bent(0) > 0.02 && bent(0) > 4.0 * bent(3), "{:?}", d.wheel_toe);
+    assert!(d.mounts[0].moved.x > 0.02, "{:?}", d.mounts);
+    assert!(sim.car.vehicle.wheels[0].position.x > sim.car.vehicle.params[0].hardpoint.x + 0.02, "the wheel hangs from the moved mount");
+    sim.car.damage.repair();
+    sim.run(&CarInput::default(), 3);
+    assert!((sim.car.vehicle.wheels[0].position.x - sim.car.vehicle.params[0].hardpoint.x).abs() < 1e-3);
+}
+
+#[test]
+fn a_raised_mount_lets_its_corner_of_the_body_sit_lower() {
+    let Some(mut sim) = Sim::new(&baseline_car(), |_| {}) else { return };
+    let corner = |s: &Sim| s.car.vehicle.transform.xform(s.car.vehicle.params[0].hardpoint).y;
+    let before = corner(&sim);
+    sim.car.damage.mounts[0].moved.y = 0.1;
+    sim.run(&CarInput::default(), 240);
+    assert!(sim.car.vehicle.wheels[0].in_contact);
+    assert!(corner(&sim) < before - 0.02, "{before} -> {}", corner(&sim));
+}
+
+#[test]
+fn a_dented_car_survives_a_snapshot_and_restore() {
+    let hp = baseline_car().wheel_hardpoints();
+    let Some(a) = crash([-1.1, 0.0, hp[0][1] - 0.35], [0.15, 2.0, 0.15], [-9.0, 0.0, 0.0]) else { return };
+    let snap = a.car.snapshot(&a.gw);
+    let mut b = Sim::new(&baseline_car(), |_| {}).unwrap();
+    b.car.dcfg = a.car.dcfg.clone();
+    restore_car(&mut b.car, &mut b.gw, &snap);
+    assert_eq!(b.car.damage.snapshot(), a.car.damage.snapshot());
+}

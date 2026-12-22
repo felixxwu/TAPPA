@@ -3085,6 +3085,7 @@ dependencies = [
  "config",
  "engine_sim",
  "gdcompat",
+ "libm",
  "serde_json",
  "sha2",
 ]

@@ -18,5 +18,5 @@ fn headlight(h: Headlights, world: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let off = h.right.xyz * (h.right.w * 0.5);
-    return h.color.rgb * (max(one_lamp(h, world, h.apex.xyz - off), one_lamp(h, world, h.apex.xyz + off)) * h.apex.w);
+    return h.color.rgb * (max(one_lamp(h, world, h.apex.xyz - off) * h.extra.y, one_lamp(h, world, h.apex.xyz + off) * h.extra.z) * h.apex.w);
 }

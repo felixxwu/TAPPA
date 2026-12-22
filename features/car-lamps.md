@@ -14,6 +14,13 @@ one camera-facing quad at the lamp's centre, drawing a hot core, a soft halo and
 horizontal lens streak. Matching every car's real lamp shape isn't attempted: the flare
 hides that it is only a point.
 
+## When they break
+
+A lamp pushed `lamp_breaks_at_m` or further by a dent goes out; a lighter dent only moves it
+(`working_lamps`). `beam_sides` gives the share of working headlights on each side, which
+`Cone::sides` passes to `headlight.wgsl` to dim that half of the beam. Test:
+`a_lamp_goes_out_when_its_corner_is_crushed_and_takes_its_side_of_the_beam_with_it`.
+
 ## When they glow
 
 `lamp_levels(night, brake, tail_running)` gives the two brightnesses:

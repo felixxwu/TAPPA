@@ -159,11 +159,11 @@ impl Game {
 
     pub fn lobby_receive(&mut self, from: &str, msg: Msg) {
         let now = self.lobby_now();
-        let pose = matches!(msg, Msg::Pose(_));
+        let drawing_only = matches!(msg, Msg::Pose(_) | Msg::Dents(_));
         self.lobby_key_bake();
         let Some(lobby) = self.systems.lobby.as_mut() else { return };
         let out = lobby.receive(from, msg, now);
-        if !pose {
+        if !drawing_only {
             let lobby = &*lobby;
             self.systems.remote.retain(|id, _| lobby.player_number(id) > 0);
             self.run_bump();
