@@ -749,7 +749,7 @@ replay_wheel_cam_clearance_m = 0.2
 run_checkpoint_m = 25.0
 # Cutting off the road: the penalty is this many times the ghost's time for the road skipped, less the time spent off it; penalties up to the grace are let off.
 run_cut_penalty_mult = 1.2
-run_cut_penalty_grace_s = 2.0
+run_cut_penalty_grace_s = 5.0
 run_coin_gap_m = 60.0
 run_coin_bend_radius_m = 35.0
 run_coin_edge_m = 1.0
