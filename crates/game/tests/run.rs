@@ -160,7 +160,7 @@ fn a_car_holds_three_parts_one_of_each_type_and_keeps_them_to_itself() {
     let (a, b) = (g.catalogue_ids()[0].clone(), g.catalogue_ids()[1].clone());
     g.profile.cars = vec![json!(a), json!(b)];
     g.profile.money = i64::MAX / 4;
-    let parts = game::fitting::shop_parts(&g.catalogue, &a);
+    let parts: Vec<String> = game::fitting::shop_items(&g.catalogue, &a).into_iter().filter(|p| p != game::fitting::SWAP).collect();
     for p in &parts {
         assert!(g.buy_part(&a, p));
         assert!(!g.buy_part(&a, p), "a part is bought once");
@@ -646,18 +646,19 @@ fn free_roam_upgrades_swap_in_another_cars_engine_and_take_it_back_out() {
     assert_ne!(swap, format!("engine:{}", cars[0]), "no row for the engine already in");
     let stock = g.fitted.to_json();
     g.run_key(&swap);
-    assert_eq!(g.profile.owned["engine_from"].as_str(), swap.strip_prefix("engine:"));
+    let donor = |g: &Game| game::fitting::swap_donor(&g.profile.owned).map(String::from);
+    assert_eq!(donor(&g).as_deref(), swap.strip_prefix("engine:"));
     assert_ne!(g.fitted.to_json(), stock, "the swapped engine is on the driven car");
     g.run_key(&swap);
-    assert!(g.profile.owned["engine_from"].is_null(), "a second press takes it out");
+    assert!(donor(&g).is_none(), "a second press takes it out");
     g.run_key(&swap);
     g.run_key("clear");
-    assert!(g.profile.owned["engine_from"].is_null(), "Take all off takes the engine out too");
+    assert!(donor(&g).is_none(), "Take all off takes the engine out too");
     g.run_key(&swap);
     g.run_key("back");
     g.run_key(CHANGE_CAR);
     g.run_key(&format!("car:{}", cars[1]));
-    assert!(g.profile.owned["engine_from"].is_null(), "a new car comes with its own engine");
+    assert!(donor(&g).is_none(), "a new car comes with its own engine");
 }
 
 #[test]

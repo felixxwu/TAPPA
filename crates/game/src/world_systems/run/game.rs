@@ -28,6 +28,7 @@ const START_TRIES: usize = 400;
 pub const RESTART_STAGE: &str = "Restart stage";
 const HEADING_LOOKAHEAD: usize = 4;
 
+const ENGINE_KEY: &str = "engine:";
 pub const FIT_PARTS: &str = "fit";
 const CROWD_SPREAD: f64 = 0.7;
 const COIN_LIFT_M: f32 = 1.0;
@@ -41,6 +42,7 @@ pub enum Screen {
     Cars,
     Garage,
     Parts,
+    Engines,
     Stats,
     Resume,
     Roadmap,
@@ -334,7 +336,7 @@ impl Game {
         config::Catalogue::by_id(&self.catalogue.cars, id).and_then(|c| c.get("name")).and_then(Cv::as_str).unwrap_or(id).to_string()
     }
 
-    fn owned_ids(&self) -> Vec<String> {
+    pub(crate) fn owned_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.profile.cars.iter().filter_map(|c| c.as_str().or_else(|| c.get("model_id").and_then(Value::as_str)).map(String::from)).collect();
         ids.sort_by_key(|id| self.car_price(id));
         ids
@@ -714,6 +716,7 @@ impl Game {
                 page.back_key = Some("back".into());
             }
             Screen::Parts => self.parts_page(&mut page),
+            Screen::Engines => self.engines_page(&mut page),
             Screen::Stats => {
                 let s = self.run_stats_live();
                 page.title = "Stats".into();
@@ -938,6 +941,14 @@ impl Game {
                 }
             }
             (Screen::Parts, k) => self.parts_key(k),
+            (Screen::Engines, "back") => self.run_goto(Screen::Parts),
+            (Screen::Engines, k) => {
+                if let Some(donor) = k.strip_prefix(ENGINE_KEY) {
+                    let car = self.systems.parts_car.clone();
+                    self.fit_engine(&car, donor);
+                    self.run_goto(Screen::Parts);
+                }
+            }
             (Screen::Roadmap, "go") => {
                 self.car.drivetrain.engine.reset();
                 self.run_goto(Screen::Stage)
@@ -1020,14 +1031,21 @@ impl Game {
         let car = self.systems.parts_car.clone();
         if let Some(part) = key.strip_prefix("part:") {
             self.systems.part_cursor = part.to_string();
-            if self.bought_parts(&car).iter().any(|b| b == part) {
+            let bought = self.bought_parts(&car).iter().any(|b| b == part);
+            if bought && part == fitting::SWAP {
+                self.open_engines();
+            } else if bought {
                 self.toggle_part(&car, part);
+            } else if part == fitting::SWAP && self.swap_donors(&car).is_empty() {
+                return;
             } else if self.profile.money >= self.part_price(&car, part) {
                 self.systems.part_confirm = Some(part.to_string());
             }
         } else if key == "run:buy" {
             if let Some(part) = self.systems.part_confirm.take() {
-                self.buy_part(&car, &part);
+                if self.buy_part(&car, &part) && part == fitting::SWAP {
+                    self.open_engines();
+                }
             }
         } else if key == "run:cancel" || key == "back" {
             self.systems.part_confirm = None;
@@ -1035,6 +1053,37 @@ impl Game {
             return;
         }
         self.run_bump();
+    }
+
+    fn open_engines(&mut self) {
+        if self.has_free_slot(&self.systems.parts_car, fitting::SWAP) {
+            self.run_goto(Screen::Engines);
+        }
+    }
+
+    fn engines_page(&self, page: &mut RunPage) {
+        let car = &self.systems.parts_car;
+        let now = self.run_record(car);
+        let fitted = fitting::swap_donor(&now).unwrap_or(car).to_string();
+        let cars: Vec<String> = std::iter::once(car.clone()).chain(self.swap_donors(car)).collect();
+        page.title = format!("{} engine", self.car_name(car));
+        page.header = vec!["Engines from your cars, which keep theirs".into()];
+        page.selected = cars.iter().position(|id| *id == fitted).unwrap_or(0);
+        page.entries = cars
+            .iter()
+            .map(|id| {
+                let after = if id == car { fitting::without_part(&now, &fitting::swap_part(&fitted)) } else { fitting::with_part(&now, &fitting::swap_part(id), 1) };
+                let title = if id == car { "Own engine".into() } else { self.car_name(id) };
+                let mut e = Entry::new(&format!("{ENGINE_KEY}{id}"), &title).car(&self.garage_model(id)).sub(&fitting::engine_text(&self.catalogue, id));
+                e.perf = self.perf_of(&after).map_or(String::new(), |p| format!("PI {p}"));
+                if *id == fitted {
+                    e.value("Fitted", Role::Green)
+                } else {
+                    e.desc(&fitting::change_line(&self.catalogue, &self.authored, &self.config, &now, &after))
+                }
+            })
+            .collect();
+        page.back_key = Some("back".into());
     }
 
     fn parts_page(&self, page: &mut RunPage) {
@@ -1056,10 +1105,12 @@ impl Game {
                 let drawback = fitting::drawback(&self.catalogue, p);
                 let desc = if fitting::is_system(&self.catalogue, p) || drawback.is_empty() { blurb } else { format!("Drawback: {drawback}") };
                 let e = Entry::new(&format!("part:{p}"), &label).icon(&fitting::part_icon(&self.catalogue, p)).desc(&desc);
-                if fitted.contains(p) {
+                if fitted.iter().any(|f| f == p || *p == fitting::SWAP && fitting::part_type(f) == fitting::SWAP) {
                     e.value("Fitted", Role::Green)
+                } else if *p == fitting::SWAP && self.swap_donors(car).is_empty() {
+                    e.value("Win another car first", Role::Muted).greyed()
                 } else if bought.contains(p) {
-                    let full = !self.can_fit(car, p);
+                    let full = !self.has_free_slot(car, p);
                     let e = e.value(if full { "Owned, no free slot" } else { "Owned" }, Role::Ink);
                     if full { e.greyed() } else { e }
                 } else {
@@ -1083,7 +1134,7 @@ impl Game {
             if !self.has_free_slot(car, p) {
                 body.push_str(" No free slot: it stays unfitted until you take a part off.");
             }
-            let stats = super::compare::sheet(self, &self.run_record(car), &fitting::with_part(&self.run_record(car), p, self.part_level(p)));
+            let stats = if p == fitting::SWAP { vec![] } else { super::compare::sheet(self, &self.run_record(car), &fitting::with_part(&self.run_record(car), p, self.part_level(p))) };
             page.confirm = Some(ConfirmSpec { title: format!("Buy {}?", label.to_lowercase()), body, stats, actions: vec![Action::new("Back", "run:cancel"), Action::new("Buy", "run:buy")], default_index: 1, back_index: 0 });
         }
     }

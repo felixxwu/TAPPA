@@ -18,11 +18,11 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 33] = [
+const PAGES: [&str; 34] = [
     "stats", "leaderboard", "damage",
     "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "gift", "opponents", "list",
     "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
-    "multiplayer", "join_code", "main_in_lobby", "parts",
+    "multiplayer", "join_code", "main_in_lobby", "parts", "engines",
     "settings_bindings", "settings_wheel", "settings_devices",
 ];
 const MONEY: i64 = 3000;
@@ -140,8 +140,19 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
                 let (v, role) = state(i);
                 Entry::new(&format!("part:{id}"), &label).icon(&game::fitting::part_icon(&cat, id)).desc(&blurb).value(&v, role)
             }).collect();
-            let slots = vec![Entry::new("", "Rally tyres").icon("tire"), Entry::new("", "Nitrous bottle").icon("nitrous"), Entry::new("", "Empty")];
+            let slots = vec![Entry::new("", "2.0 Skyactiv-G i4").icon("engine_swap"), Entry::new("", "Nitrous bottle").icon("nitrous"), Entry::new("", "Empty")];
             game::pages::run::build(tree, &game::pages::run::RunPage { id: "Parts".into(), title: "Rally Hatch parts".into(), grid: true, slots, entries, selected: 5, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() })
+        }
+        "engines" => {
+            use game::pages::common::Entry;
+            let cat = config::Catalogue::authored();
+            let name = |id: &str| config::Catalogue::by_id(&cat.cars, id).and_then(|c| c.get("name")).and_then(|n| n.as_str()).unwrap_or(id).to_string();
+            let card = |id: &str, title: &str, change: &str, pi: i64| {
+                let e = Entry::new(&format!("engine:{id}"), title).car(id).sub(&game::fitting::engine_text(&cat, id)).perf(&format!("PI {pi}"));
+                if change.is_empty() { e.value("Fitted", ui::theme::Role::Green) } else { e.desc(change) }
+            };
+            let entries = vec![card("acty", "Own engine", "-250 hp, -165 kg", 100), card("xjs", &name("xjs"), "", 480), card("beast", &name("beast"), "+420 hp, +510 kg", 640)];
+            game::pages::run::build(tree, &game::pages::run::RunPage { id: "Engines".into(), title: format!("{} engine", name("acty")), header: vec!["Engines from your cars, which keep theirs".into()], entries, selected: 1, back_key: Some("back".into()), ..Default::default() })
         }
         "list" => game::pages::common::list_page(tree, &game::pages::common::sample_list()),
         "finish" => game::pages::run::build(tree, &game::pages::run::RunPage { header: vec!["Beat the ghost by 3.42 s".into()], entries: vec![game::pages::common::Entry::new("continue", "Continue")], replay: true, ..Default::default() }),

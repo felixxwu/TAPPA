@@ -29,6 +29,18 @@ impl Game {
         self.profile.set_setting(GARAGE_KEY, all, 0.0);
     }
 
+    pub(crate) fn refund_off_sale_parts(&mut self) {
+        for car in self.owned_ids() {
+            let (gone, kept): (Vec<_>, Vec<_>) = self.bought_parts(&car).into_iter().partition(|p| fitting::off_sale(&self.catalogue, p));
+            if gone.is_empty() {
+                continue;
+            }
+            self.profile.money += gone.iter().map(|p| self.part_price(&car, p)).sum::<i64>();
+            let fitted = self.fitted_parts(&car).into_iter().filter(|p| !gone.contains(p)).collect();
+            self.save_parts(&car, kept, fitted);
+        }
+    }
+
     pub fn part_slots(&self) -> usize {
         self.config.f64("run_part_slots") as usize
     }
@@ -49,7 +61,7 @@ impl Game {
     }
 
     pub fn can_fit(&self, car: &str, part: &str) -> bool {
-        self.bought_parts(car).iter().any(|b| b == part) && !self.fitted_parts(car).iter().any(|f| f == part) && self.has_free_slot(car, part)
+        part != fitting::SWAP && self.bought_parts(car).iter().any(|b| b == part) && !self.fitted_parts(car).iter().any(|f| f == part) && self.has_free_slot(car, part)
     }
 
     pub fn toggle_part(&mut self, car: &str, part: &str) -> bool {
@@ -70,7 +82,8 @@ impl Game {
         let price = self.part_price(car, part);
         let mut bought = self.bought_parts(car);
         let sold = fitting::shop_items(&self.catalogue, car).iter().any(|p| p == part);
-        if !sold || !self.owns(car) || bought.iter().any(|b| b == part) || self.profile.money < price {
+        let no_engine = part == fitting::SWAP && self.swap_donors(car).is_empty();
+        if !sold || no_engine || !self.owns(car) || bought.iter().any(|b| b == part) || self.profile.money < price {
             return false;
         }
         self.profile.money -= price;
@@ -80,6 +93,25 @@ impl Game {
         if self.can_fit(car, part) {
             self.toggle_part(car, part);
         }
+        true
+    }
+
+    pub fn swap_donors(&self, car: &str) -> Vec<String> {
+        let engine = |id: &str| fitting::engine_of(&self.catalogue, id).and_then(|e| e.get("id")).and_then(config::Value::as_str);
+        self.owned_ids().into_iter().filter(|id| engine(id).is_some() && engine(id) != engine(car)).collect()
+    }
+
+    pub fn fit_engine(&mut self, car: &str, donor: &str) -> bool {
+        let (bought, mut fitted) = (self.bought_parts(car), self.fitted_parts(car));
+        let own = donor == car;
+        if !bought.iter().any(|b| b == fitting::SWAP) || !own && !(self.has_free_slot(car, fitting::SWAP) && self.swap_donors(car).iter().any(|d| d == donor)) {
+            return false;
+        }
+        fitted.retain(|f| fitting::part_type(f) != fitting::SWAP);
+        if !own {
+            fitted.push(fitting::swap_part(donor));
+        }
+        self.save_parts(car, bought, fitted);
         true
     }
 

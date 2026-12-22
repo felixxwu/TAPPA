@@ -270,5 +270,6 @@ impl Persist {
         }
         give_starter_car(game);
         self.written = progress(game);
+        game.refund_off_sale_parts();
     }
 }

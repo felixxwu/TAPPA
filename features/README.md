@@ -41,7 +41,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [aero-parts.md](aero-parts.md) | The rear wing and splitter a car shows when it wears the aero kit |
 | [aero-lab.md](aero-lab.md) | `tools/aero_lab.html` + `crates/models/src/aero.rs` — design each car's rear wing (surface, struts, end caps) and front splitter, fitted to the body |
 | [wheel-customization.md](wheel-customization.md) | How a car's wheels look: one shared tyre mesh sized and skinned per car |
-| [engine-swap.md](engine-swap.md) | Engine swaps (free roam's Upgrades engine rows, `owned.engine_from`) and the swap mass maths |
+| [engine-swap.md](engine-swap.md) | Engine swaps (a Garage part with a card page of your cars' engines, free roam's engine rows, the `swap:<car>` part) and the swap mass maths |
 | [damage.md](damage.md) | `physics::damage::Damage` — per-car HP, impact attrition, bent wheels, misfire + rev cap as HP falls, the thermal chain and the wreck at 0 HP |
 | [car-physics.md](car-physics.md) | Chassis, suspension, steering, braking, reset |
 | [drivetrain-and-tires.md](drivetrain-and-tires.md) | Custom tire model, wheel spin, RWD/AWD/FWD |

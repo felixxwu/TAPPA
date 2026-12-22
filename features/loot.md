@@ -18,7 +18,7 @@ draft use parts is in [rally-runs.md](rally-runs.md); this page is the part math
 - **`boosts`**: one row per upgrade. A row with a `system` (engine `power`, tyres `grip`, brakes,
   `chassis` (`hp`), weight, downforce, gearbox, streamline (`drag`), nitrous) is a stock system every
   car has, levelled by draft cards (`fitting::systems`). A row without one is a bought part (turbo,
-  supercharger, lightweight panels, aero kit) with a `price`, `mass_kg`, and the config fields it
+  supercharger, aero kit; lightweight panels is no longer sold) with a `price`, `mass_kg`, and the config fields it
   changes: `levelled` (grows with the part's level by `run_part_level_step`), `set` (set once,
   when the part switches a feature on through `enable`) and `mult`. Its `follows` names the system
   it levels with. `max` caps a system's level.
@@ -31,11 +31,11 @@ replaces it (`fitting::with_part`, `Game::toggle_part`).
 
 ## Fielding a car (`fitting::field`)
 
-A car's record is `{model_id, parts: [{id, level}], tuning, engine_from}` (`fitting::record`;
+A car's record is `{model_id, parts: [{id, level}], tuning}` (`fitting::record`;
 the run builds it from the garage's fitted parts at level 1, `Game::run_record`). `field` turns it
 into a `Fielded` config:
 
-1. `Catalogue::apply_car` for the model, then an engine swap if `engine_from` names another car's
+1. `Catalogue::apply_car` for the model, then an engine swap if a `swap:<car>` part names another car's
    engine (mass and weight balance through `world_systems/loot.rs` `recompute_mass` /
    `recompute_weight_front`, see [engine-swap.md](engine-swap.md)).
 2. Each part in turn (`apply_part`): systems scale their fields by their `step` key per level; parts

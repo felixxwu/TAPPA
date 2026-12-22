@@ -1660,7 +1660,7 @@ fn runtime_menu_pages_fit_narrow_windows() {
         l.receive("p", Msg::Finished { id: "p".into(), stage: 0, beat: false, time: 14.25 }, 5.0);
     }
     g.systems.local_slots = vec!["Keyboard".into(), "Controller 2".into()];
-    for screen in [Screen::Multiplayer, Screen::JoinCode, Screen::Invite, Screen::Parts, Screen::Stats, Screen::RoamParts] {
+    for screen in [Screen::Multiplayer, Screen::JoinCode, Screen::Invite, Screen::Parts, Screen::Engines, Screen::Stats, Screen::RoamParts] {
         g.systems.run_screen = screen;
         g.systems.parts_car = car_id.clone();
         if let Some(page) = g.run_page() {
@@ -1688,7 +1688,7 @@ fn runtime_menu_pages_fit_narrow_windows() {
     g.systems.run_screen = Screen::Victory;
     g.systems.run_gift = Some(other_id);
     cases.push(("Victory gift".into(), g.run_page().unwrap()));
-    assert_eq!(cases.len(), 17, "covered {} runtime screens", cases.len());
+    assert_eq!(cases.len(), 18, "covered {} runtime screens", cases.len());
     for (w, h) in [(400.0, 640.0), (500.0, 625.0)] {
         for (name, page) in &cases {
             let mut tree = Tree::new();
@@ -1982,4 +1982,23 @@ fn the_victory_gift_text_stays_above_its_buttons() {
         let text = out.quads.iter().filter(|q| q.uv[0] >= 0.0).map(|q| q.rect[1] + q.rect[3]).fold(0.0, f32::max);
         assert!(text > 0.0 && text <= buttons, "{w}x{h}: text reaches {text}, buttons start at {buttons}");
     }
+}
+
+#[test]
+fn the_engine_cards_open_on_the_fitted_engine_and_move_with_the_pad() {
+    let Some(font) = font() else { return };
+    let card = |id: &str| game::pages::common::Entry::new(&format!("engine:{id}"), id).car(id);
+    let run = game::pages::run::RunPage { id: "Engines".into(), entries: ["own", "big", "blown"].map(card).into(), selected: 1, back_key: Some("back".into()), ..Default::default() };
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, &run);
+    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    let nav = N::of(&tree, page.root).unwrap();
+    N::update(&mut tree, nav);
+    assert_eq!(tree.focus, page.node("engine:big"));
+    for (a, key) in [(Nav::Right, "engine:blown"), (Nav::Left, "engine:big"), (Nav::Left, "engine:own"), (Nav::Down, "back"), (Nav::Up, "engine:own")] {
+        let o = N::handle(&mut tree, nav, a);
+        assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node(key)), "{a:?} should land on {key}, got {o:?}");
+    }
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("engine:own".into()));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
 }

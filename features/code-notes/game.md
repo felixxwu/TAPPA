@@ -214,7 +214,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `max_level`: The highest level `id` goes to: its own `max`, or `usual` when it has none.
 - `AWD_KIT`: The one conversion a run's draft can offer, to a car not already driving all its wheels.
 - `shop_parts`: Every part that can be bought for car `car_id`: the catalogue's, and a conversion to each layout it doesn't have.
-- `shop_items`: Everything the Garage sells for `car_id`: every stock system plus `shop_parts`.
+- `shop_items`: Everything the Garage sells for `car_id`: every stock system, `shop_parts` and the engine swap, less rows marked `sold: false`.
+- `swap_part`: The fitted id of an engine swap, `swap:<donor car>`. The bought id is plain `swap`, which never fits by itself because it names no engine.
 - `starting_taken`: A run's starting taken levels from an owned record's fitted systems above stock, so the draft starts at their bought level.
 - `part_type`: A car holds one part of each type: every conversion is the same type.
 - `base_price`: What part `id` costs before the car's own price scale.
@@ -1197,6 +1198,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `price_scale`: How much a car's price scales its stage pay as an opponent and the price of its parts.
 - `part_price`: To the nearest £100.
 - `can_fit`: Whether bought part `part` can go on `car`: a slot is free and no part of its type is on (a conversion swaps for another).
+- `refund_off_sale_parts`: Runs at the end of `Persist::apply`, after `written` is noted, so the next frame sees the new money and saves it with the garage.
+- `fit_engine`: Fits the engine of `donor`, a car the player owns; naming the car itself puts its own engine back.
 - `toggle_part`: Fits a bought part, or takes a fitted one off; both are free.
 - `buy_part`: Buys `part` for owned car `car`, fitting it if there is room.
 - `part_level`: The level a fitted part is worth on a run: 2 for a stock system (its first upgrade step), 1 for any other part.

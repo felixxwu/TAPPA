@@ -4,7 +4,7 @@ use super::{Entry, Row, RunPage, Screen};
 use crate::fitting;
 use crate::pages::pause::PauseModel;
 use crate::Game;
-use serde_json::{json, Value};
+use serde_json::json;
 use ui::theme::Role;
 
 pub const CHANGE_CAR: &str = "Change car";
@@ -136,15 +136,15 @@ impl Game {
                 }
             }
             (Screen::RoamParts, CLEAR) => {
-                self.profile.owned["engine_from"] = Value::Null;
                 self.run_strip_parts();
                 self.run_bump();
             }
             (Screen::RoamParts, k) if k.starts_with(ENGINE) => {
                 let from = &k[ENGINE.len()..];
                 if self.roam_engines().iter().any(|(car, _)| car == from) {
-                    let on = self.profile.owned["engine_from"].as_str() == Some(from);
-                    self.profile.owned["engine_from"] = if on { Value::Null } else { json!(from) };
+                    let (owned, part) = (&self.profile.owned, fitting::swap_part(from));
+                    let on = fitting::swap_donor(owned) == Some(from);
+                    self.profile.owned = if on { fitting::without_part(owned, &part) } else { fitting::with_part(owned, &part, 1) };
                     fitting::apply(self);
                     self.run_bump();
                 }
@@ -244,7 +244,7 @@ impl Game {
                     .chain(self.roam_engines().into_iter().map(|(car, row)| {
                         let text = |k: &str| row.get(k).and_then(config::Value::as_str).unwrap_or("").to_string();
                         let torque = row.get("peak_torque").and_then(config::Value::as_f64).unwrap_or(0.0);
-                        let on = self.profile.owned["engine_from"].as_str() == Some(car.as_str());
+                        let on = fitting::swap_donor(&self.profile.owned) == Some(car.as_str());
                         Entry::new(&format!("{ENGINE}{car}"), &format!("{} engine", text("name")))
                             .desc(&format!("From the {}, {} Nm", self.car_name(&car), ui::number::grouped(torque.round() as i64)))
                             .value(if on { "On" } else { "Off" }, if on { Role::Gold } else { Role::Dim })

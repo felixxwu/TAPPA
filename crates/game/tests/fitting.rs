@@ -273,7 +273,7 @@ fn an_engine_swap_rebuilds_the_body_with_the_new_weight_split() {
     drive(&mut g, &[]);
     g.body_layout = Some((fitting::car_id(&g), g.fitted.f64("weight_front")));
     let body = g.car.id;
-    g.profile.owned["engine_from"] = json!(donor_id);
+    g.profile.owned = fitting::with_part(&g.profile.owned, &fitting::swap_part(&donor_id), 1);
     fitting::apply(&mut g);
     assert_ne!(g.car.id, body);
     assert!(g.fitted.f64("weight_front") > 0.5);
@@ -492,4 +492,196 @@ fn the_buy_confirm_warns_when_the_part_will_not_be_fitted() {
     }
     let full = parts_confirm_body(&mut g, &id, "eng");
     assert!(full.contains("No free slot"), "a full car warns the part stays unfitted: {full}");
+}
+
+const SWAP_CARS: [&str; 4] = ["own", "twin", "big", "blown"];
+
+fn swap_game() -> Option<Game> {
+    let mut g = game()?;
+    let (car, engine) = (g.catalogue.cars[0].clone(), g.catalogue.engines[0].clone());
+    let named = |row: &config::Value, fields: &[(&str, config::Value)]| {
+        let config::Value::Map(mut m) = row.clone() else { panic!("catalogue row is not a map") };
+        for (k, v) in fields {
+            m.retain(|(have, _)| have != k);
+            m.push((k.to_string(), v.clone()));
+        }
+        config::Value::Map(m)
+    };
+    let text = |s: &str| config::Value::Str(s.into());
+    let num = config::Value::Float;
+    let engines = [("small", 100.0, false), ("large", 400.0, false), ("turboed", 150.0, true)];
+    g.catalogue.engines = engines.iter().map(|(id, torque, turbo)| named(&engine, &[("id", text(id)), ("name", text(&format!("The {id}"))), ("peak_torque", num(*torque)), ("mass", num(*torque)), ("turbo_enabled", config::Value::Bool(*turbo)), ("turbo_boost_gain", num(if *turbo { 0.5 } else { 0.0 })), ("supercharger_enabled", config::Value::Bool(false))])).collect();
+    g.catalogue.cars = SWAP_CARS.iter().zip(["small", "small", "large", "turboed"]).map(|(id, e)| named(&car, &[("id", text(id)), ("name", text(&format!("Car {id}"))), ("engine", text(e)), ("mass", num(1000.0))])).collect();
+    let config::Value::Map(mut parts) = g.catalogue.parts.clone() else { panic!("parts is not a map") };
+    parts.push(("swap".into(), config::Value::from_json(&json!({"label": "Engine swap", "blurb": "Another car's engine.", "icon": "engine_swap", "price": 1000}))));
+    g.catalogue.parts = config::Value::Map(parts);
+    let _ = g.config.set("level_car_id", text("own"));
+    g.profile.cars = SWAP_CARS.iter().map(|c| json!(c)).collect();
+    g.profile.money = 1_000_000;
+    fitting::switch_to(&mut g, "own");
+    Some(g)
+}
+
+fn fielded(g: &Game, owned: &serde_json::Value) -> fitting::Fielded {
+    fitting::field(&g.catalogue, &g.authored, &g.config, owned).unwrap()
+}
+
+#[test]
+fn a_swapped_engine_is_a_part_that_changes_power_and_weight_and_takes_other_parts_on_top() {
+    let Some(g) = swap_game() else { return };
+    let with = |parts: &[&str]| fielded(&g, &fitting::record("own", &parts.iter().map(|p| (p.to_string(), 1)).collect::<Vec<_>>()));
+    let (stock, big) = (with(&[]), with(&["swap:big"]));
+    assert_eq!((stock.engine.as_str(), big.engine.as_str()), ("small", "large"));
+    assert!(fitting::power_w(&big.cfg) > fitting::power_w(&stock.cfg) && big.cfg.f64("mass") > stock.cfg.f64("mass"));
+    assert_eq!(big.drive_mode, stock.drive_mode, "the driven wheels stay the car's own");
+    assert!(fitting::power_w(&with(&["swap:big", "t"]).cfg) > fitting::power_w(&big.cfg), "a bought turbo boosts the swapped engine");
+    assert!(fitting::power_w(&with(&["t", "swap:blown"]).cfg) > fitting::power_w(&with(&["swap:blown"]).cfg), "and adds to a factory one, in any order");
+    assert_eq!(with(&["swap:nobody"]).engine, "small", "an unknown donor leaves the car's own engine");
+    let two = fitting::with_part(&fitting::record("own", &[("swap:big".into(), 1)]), "swap:blown", 1);
+    assert_eq!(two["parts"].as_array().unwrap().len(), 1, "one engine at a time");
+    assert_eq!(fielded(&g, &two).engine, "turboed");
+}
+
+#[test]
+fn an_engine_swap_is_bought_once_and_then_changes_engine_for_free() {
+    let Some(mut g) = swap_game() else { return };
+    assert_eq!(g.swap_donors("own"), ["big", "blown"], "a car with the same engine is no donor");
+    assert!(!g.fit_engine("own", "big"), "not before it is bought");
+    assert!(g.buy_part("own", "swap") && !g.buy_part("own", "swap"));
+    let paid = g.profile.money;
+    assert!(g.fitted_parts("own").is_empty(), "nothing is fitted until an engine is picked");
+    assert!(!g.toggle_part("own", "swap") && g.fitted_parts("own").is_empty(), "a swap needs a donor");
+    assert!(g.fit_engine("own", "big") && g.fit_engine("own", "blown"));
+    assert_eq!(g.fitted_parts("own"), ["swap:blown"]);
+    assert_eq!(fielded(&g, &g.run_record("own")).engine, "turboed", "a run gets the engine");
+    assert_eq!(fielded(&g, &g.run_record("blown")).engine, "turboed", "the donor keeps its engine");
+    assert!(!g.fit_engine("own", "twin") && !g.fit_engine("own", "nobody"));
+    g.profile.cars.retain(|c| c != "big");
+    assert!(!g.fit_engine("own", "big"), "only a car you own gives its engine");
+    assert!(g.fit_engine("own", "own") && g.fitted_parts("own").is_empty(), "its own engine frees the slot");
+    assert_eq!(g.profile.money, paid);
+}
+
+#[test]
+fn an_engine_swap_takes_one_of_the_shared_slots() {
+    let Some(mut g) = swap_game() else { return };
+    for p in ["t", "lw", "gearbox", "swap"] {
+        assert!(g.buy_part("own", p), "{p}");
+    }
+    assert_eq!(g.fitted_parts("own").len(), g.part_slots());
+    assert!(!g.fit_engine("own", "big"), "no free slot");
+    assert!(g.toggle_part("own", "t") && g.fit_engine("own", "big"));
+    assert!(!g.toggle_part("own", "t"), "the engine fills the slot");
+    assert!(g.fit_engine("own", "blown"), "changing engine needs no spare slot");
+    assert_eq!(g.fitted_parts("own").len(), g.part_slots());
+}
+
+fn open_parts(g: &mut Game) {
+    use game::world_systems::run::game::Screen;
+    g.systems.parts_car = "own".into();
+    g.systems.run_screen = Screen::Parts;
+}
+
+fn swap_card(g: &Game) -> game::pages::common::Entry {
+    g.run_page().unwrap().entries.into_iter().find(|e| e.key == "part:swap").unwrap()
+}
+
+#[test]
+fn buying_a_swap_opens_the_engine_cards_and_picking_one_fits_it() {
+    use game::world_systems::run::game::Screen;
+    let Some(mut g) = swap_game() else { return };
+    open_parts(&mut g);
+    g.run_key("part:swap");
+    assert!(g.run_page().unwrap().confirm.is_some());
+    g.run_key("run:buy");
+    assert_eq!(g.systems.run_screen, Screen::Engines);
+    let page = g.run_page().unwrap();
+    assert!(!page.list && !page.grid, "a side-scrolling card page");
+    assert_eq!(page.entries.iter().map(|e| e.car.as_str()).collect::<Vec<_>>(), ["own", "big", "blown"], "each card previews its car");
+    assert_eq!((page.entries[0].title.as_str(), page.entries[0].extra.as_str(), page.selected), ("Own engine", "Fitted", 0));
+    assert!(page.entries[1].subtitle.contains("The large") && page.entries[1].desc.contains("hp") && page.entries[1].perf.starts_with("PI "));
+    g.run_key("back");
+    assert_eq!(g.systems.run_screen, Screen::Parts);
+    assert!(g.fitted_parts("own").is_empty(), "back changes nothing");
+    g.run_key("part:swap");
+    g.run_key("engine:big");
+    assert_eq!((g.systems.run_screen, g.fitted_parts("own")), (Screen::Parts, vec!["swap:big".to_string()]));
+    let parts = g.run_page().unwrap();
+    assert_eq!(parts.entries[parts.selected].key, "part:swap", "focus returns to the swap card");
+    assert_eq!((parts.slots[0].title.as_str(), swap_card(&g).extra.as_str()), ("The large", "Fitted"));
+    g.run_key("part:swap");
+    let page = g.run_page().unwrap();
+    assert_eq!((page.selected, page.entries[1].extra.as_str(), page.entries[0].extra.as_str()), (1, "Fitted", ""));
+    g.run_key("engine:own");
+    assert!(g.fitted_parts("own").is_empty());
+}
+
+#[test]
+fn the_swap_card_is_shut_without_a_donor_or_a_free_slot() {
+    use game::world_systems::run::game::Screen;
+    let Some(mut g) = swap_game() else { return };
+    let all = std::mem::replace(&mut g.profile.cars, vec![json!("own"), json!("twin")]);
+    open_parts(&mut g);
+    let card = swap_card(&g);
+    assert!(card.greyed && card.extra == "Win another car first");
+    g.run_key("part:swap");
+    assert!(g.run_page().unwrap().confirm.is_none() && !g.buy_part("own", "swap"));
+    g.profile.cars = all;
+    for p in ["t", "lw", "gearbox"] {
+        assert!(g.buy_part("own", p), "{p}");
+    }
+    g.run_key("part:swap");
+    g.run_key("run:buy");
+    assert_eq!(g.systems.run_screen, Screen::Parts, "nothing to pick while the slots are full");
+    assert!(swap_card(&g).greyed);
+    g.run_key("part:swap");
+    assert_eq!(g.systems.run_screen, Screen::Parts);
+}
+
+#[test]
+fn a_part_the_garage_stopped_selling_is_taken_off_and_refunded_when_the_save_loads() {
+    let rows = |sold: bool| json!([
+        {"id": "eng", "label": "Engine", "system": "power", "step": "run_engine_level_step", "price": 3000, "sold": sold},
+        {"id": "tyres", "label": "Tyres", "system": "grip", "step": "run_tyre_level_step", "price": 1000}
+    ]);
+    let store = Rc::new(MemStore::default());
+    let persist = || Persist::new(store.clone(), Rc::new(Offline), CloudConfig::new(false, "linux", false));
+    let mut old = game().unwrap();
+    with_rows(&mut old, rows(true));
+    let mut p = persist();
+    p.start(&mut old, "");
+    let id = fitting::car_id(&old);
+    old.profile.cars = vec![json!(id)];
+    old.profile.money = 1_000_000;
+    let price = old.part_price(&id, "eng");
+    assert!(price > 0 && old.buy_part(&id, "eng") && old.buy_part(&id, "tyres"));
+    let mut garage = old.profile.get_setting("garage").unwrap().clone();
+    garage[&id]["bought"].as_array_mut().unwrap().push(json!("from_a_newer_build"));
+    old.profile.set_setting("garage", garage, 0.0);
+    let before = old.profile.money;
+    p.flush(&mut old, 10.0);
+    for load in ["the first load refunds", "a second load has nothing left to refund"] {
+        let mut g = game().unwrap();
+        with_rows(&mut g, rows(false));
+        let mut p = persist();
+        p.start(&mut g, "");
+        assert_eq!(g.profile.money, before + price, "{load}");
+        assert_eq!(g.fitted_parts(&id), ["tyres"], "{load}");
+        assert_eq!(g.bought_parts(&id), ["tyres", "from_a_newer_build"], "only a part known to be off sale goes");
+        p.frame(&mut g, 20.0);
+        p.frame(&mut g, 40.0);
+    }
+}
+
+#[test]
+fn a_plain_part_can_be_off_sale_too() {
+    let mut g = game().unwrap();
+    with_rows(&mut g, json!([
+        {"id": "gone", "label": "Gone", "levelled": {"mass_saved": "run_boost_mass_saved"}, "price": 1000, "sold": false},
+        {"id": "kept", "label": "Kept", "levelled": {"mass_saved": "run_boost_mass_saved"}, "price": 1000}
+    ]));
+    let id = fitting::car_id(&g);
+    for list in [fitting::shop_parts(&g.catalogue, &id), fitting::shop_items(&g.catalogue, &id)] {
+        assert!(!list.contains(&"gone".to_string()) && list.contains(&"kept".to_string()), "{list:?}");
+    }
 }

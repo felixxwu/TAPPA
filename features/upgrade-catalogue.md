@@ -16,7 +16,7 @@ the player meets, and when, is in [rally-runs.md](rally-runs.md) (draft cards, g
 ## The car record
 
 The driven car is `Profile::owned` ([save-persistence.md](save-persistence.md)):
-`{"model_id", "parts": [{"id", "level"}], "tuning": {…}, "engine_from"?}`. Every part and upgrade is
+`{"model_id", "parts": [{"id", "level"}], "tuning": {…}}`. Every part and upgrade is
 one entry in `parts` with a level (missing means 1). A run's draft picks and the garage's bought parts
 both end up there (`Game::run_record`); `fitting::record` builds a fresh one. A bought system in the
 garage starts at its first upgrade step (level 2, one above stock); `run_start` seeds the run's taken
@@ -24,7 +24,7 @@ levels from those (`fitting::starting_taken`), so the draft can still raise it t
 
 ## `parts.json`
 
-- **`boosts`**: one row per part or upgrade, looked up by `id`. Shown with `label`, `blurb`, `icon` on draft cards; the garage, part confirm and sandbox use `shop_label` / `shop_blurb` when set (`fitting::shop_label`); `sold: false` on a system keeps it out of the garage (`fitting::shop_items`) while the draft still offers it;
+- **`boosts`**: one row per part or upgrade, looked up by `id`. Shown with `label`, `blurb`, `icon` on draft cards; the garage, part confirm and sandbox use `shop_label` / `shop_blurb` when set (`fitting::shop_label`); `sold: false` keeps a row out of the garage and, for a plain part, out of free roam (`fitting::off_sale`), while the draft still offers a system, and a car that already bought it has it taken off and refunded at today's price when the save loads (`Game::refund_off_sale_parts`);
   bought for `price`; `max` caps its level (default `run_level_max`).
   - A row with a **`system`** is a stock upgrade every car has (a draft card) and is also sold in
     the Garage at its first upgrade level, using a part slot like a bought part (`fitting::shop_items`
@@ -50,13 +50,15 @@ A part row names its config fields as data, and nothing checks them: an unknown 
 `levelled` is dropped without a word (`put` ignores the error), while an unknown key in `mult`, or
 an unknown `step`/value key, panics when the part is fitted.
 
+- **`swap`**: the engine swap's label, blurb, icon and price. It is one part to buy; the fitted id `swap:<donor car>` says which engine ([engine-swap.md](engine-swap.md)).
+
 ## The order (`fitting::field`)
 
 `field(catalogue, authored, base, owned)` builds the fitted config from scratch every time, so effects
 never stack across calls:
 
 1. The car's catalogue baseline (`Catalogue::apply_car`, `crates/config/src/car.rs`).
-2. The engine swap, if `engine_from` is set ([engine-swap.md](engine-swap.md)).
+2. The engine swap, if a `swap:<car>` part is fitted ([engine-swap.md](engine-swap.md)).
 3. Every part in `parts`: kits set the drive mode, rows go through `apply_part` at their level
    (a `follows` row at its system's level). A turbo or supercharger grows with engine levels, and
    `field` then takes base torque back so an engine level adds the same share of power with or

@@ -57,7 +57,7 @@ multiplayer guest's in `guest_auth.json`), never uploaded ([cloud-save.md](cloud
 |---|---|
 | `level_money` | `Profile::money` |
 | `level_cars` | `Profile::cars`, the owned car ids |
-| `level_car` | `Profile::owned`, the driven car's record (`model_id`, `parts`, `tuning`, `engine_from`; see [upgrade-catalogue.md](upgrade-catalogue.md)) |
+| `level_car` | `Profile::owned`, the driven car's record (`model_id`, `parts`, `tuning`; see [upgrade-catalogue.md](upgrade-catalogue.md)) |
 | `level_pose` | where the car was parked (`level`, `x`, `z`, `yaw`), written every `POSE_EVERY_S` |
 | `roam_saved` | free roam's car, parts, engine swap and spot (`owned`, `level`, `x`, `z`, `yaw`, `active`); `Game::roam_save`, device-local like `level_pose` |
 | `level_rally` | the rally shown |

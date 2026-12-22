@@ -21,7 +21,7 @@ fn rows<'a>(cat: &'a Catalogue, key: &str) -> &'a [C] {
 }
 
 fn boost<'a>(cat: &'a Catalogue, id: &str) -> Option<&'a C> {
-    Catalogue::by_id(rows(cat, "boosts"), id)
+    if part_type(id) == SWAP { cat.parts.get(SWAP) } else { Catalogue::by_id(rows(cat, "boosts"), id) }
 }
 
 fn text<'a>(row: Option<&'a C>, key: &str) -> Option<&'a str> {
@@ -67,6 +67,29 @@ pub fn max_level(cat: &Catalogue, id: &str, usual: i64) -> i64 {
     boost(cat, id).and_then(|b| b.get("max")).and_then(C::as_i64).unwrap_or(usual)
 }
 
+pub const SWAP: &str = "swap";
+
+pub fn swap_part(donor: &str) -> String {
+    format!("{SWAP}:{donor}")
+}
+
+fn donor_in(id: &str) -> Option<&str> {
+    id.strip_prefix(SWAP)?.strip_prefix(':')
+}
+
+pub fn swap_donor(owned: &Value) -> Option<&str> {
+    owned["parts"].as_array()?.iter().find_map(|p| donor_in(id_of(p)))
+}
+
+pub fn engine_of<'a>(cat: &'a Catalogue, car: &str) -> Option<&'a C> {
+    Catalogue::by_id(&cat.engines, text(car_spec(cat, car), "engine")?)
+}
+
+pub fn engine_text(cat: &Catalogue, car: &str) -> String {
+    let row = engine_of(cat, car);
+    format!("{}, {} Nm", text(row, "name").unwrap_or_default(), ui::number::grouped(num(row.and_then(|r| r.get("peak_torque"))).round() as i64))
+}
+
 pub const AWD_KIT: &str = "drivetrain:1";
 
 pub fn systems(cat: &Catalogue) -> Vec<String> {
@@ -75,12 +98,15 @@ pub fn systems(cat: &Catalogue) -> Vec<String> {
 
 pub fn shop_parts(cat: &Catalogue, car_id: &str) -> Vec<String> {
     let kits = rows(cat, "kits").iter().filter_map(|k| k.get("mode").and_then(C::as_i64)).filter(|m| *m != stock_mode(cat, car_id));
-    boost_ids(cat, false).chain(kits.map(|m| format!("drivetrain:{m}"))).collect()
+    boost_ids(cat, false).filter(|id| !off_sale(cat, id)).chain(kits.map(|m| format!("drivetrain:{m}"))).collect()
+}
+
+pub fn off_sale(cat: &Catalogue, id: &str) -> bool {
+    boost(cat, id).and_then(|b| b.get("sold")).and_then(C::as_bool) == Some(false)
 }
 
 pub fn shop_items(cat: &Catalogue, car_id: &str) -> Vec<String> {
-    let sold = |id: &String| boost(cat, id).and_then(|b| b.get("sold")).and_then(C::as_bool).unwrap_or(true);
-    systems(cat).into_iter().filter(sold).chain(shop_parts(cat, car_id)).collect()
+    systems(cat).into_iter().filter(|id| !off_sale(cat, id)).chain(shop_parts(cat, car_id)).chain(cat.parts.get(SWAP).map(|_| SWAP.to_string())).collect()
 }
 
 pub fn starting_taken(cat: &Catalogue, owned: &Value) -> Vec<(String, i64)> {
@@ -92,7 +118,13 @@ pub fn starting_taken(cat: &Catalogue, owned: &Value) -> Vec<(String, i64)> {
 }
 
 pub fn part_type(id: &str) -> &str {
-    if kit_mode(id).is_some() { "drivetrain" } else { id }
+    if kit_mode(id).is_some() {
+        "drivetrain"
+    } else if donor_in(id).is_some() {
+        SWAP
+    } else {
+        id
+    }
 }
 
 pub fn base_price(cat: &Catalogue, id: &str) -> f64 {
@@ -110,6 +142,9 @@ pub fn part_label(cat: &Catalogue, id: &str) -> (String, String) {
 
 pub fn shop_label(cat: &Catalogue, id: &str) -> (String, String) {
     let (label, blurb) = part_label(cat, id);
+    if let Some(name) = donor_in(id).and_then(|car| text(engine_of(cat, car), "name")) {
+        return (name.into(), blurb);
+    }
     let row = boost(cat, id);
     (text(row, "shop_label").map_or(label, String::from), text(row, "shop_blurb").map_or(blurb, String::from))
 }
@@ -263,9 +298,9 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
     let spec = &cat.cars[index];
     let mut cfg = base.clone();
     let mut setup = cat.apply_car(&mut cfg, authored, index);
-    let engine_of = |id: &str| car_spec(cat, id).and_then(|s| s.get("engine")).and_then(C::as_str).map(String::from);
-    let stock = engine_of(model).unwrap_or_default();
-    let engine = owned.get("engine_from").and_then(Value::as_str).and_then(engine_of).unwrap_or_else(|| stock.clone());
+    let engine_id = |car: &str| text(engine_of(cat, car), "id").map(String::from);
+    let stock = engine_id(model).unwrap_or_default();
+    let engine = swap_donor(owned).and_then(engine_id).unwrap_or_else(|| stock.clone());
     if engine != stock {
         if let Some(new) = Catalogue::by_id(&cat.engines, &engine) {
             cat.apply_engine(&mut cfg, authored, new);
