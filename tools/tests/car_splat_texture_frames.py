@@ -155,12 +155,11 @@ class FakeMesh:
 class SurfaceSamples(unittest.TestCase):
     def test_samples_lie_on_the_triangle(self):
         co = np.array([(0, 0, 0), (1, 0, 0), (0, 1, 0)], np.float32)
-        pts = texturing.surface_points(FakeMesh(co, np.array([[0, 1, 2]])))
-        self.assertEqual(len(pts), 3 + 7)
+        pts = tf.dense_surface(FakeMesh(co, np.array([[0, 1, 2]])), spacing=0.1)
         self.assertTrue(np.allclose(pts[:, 2], 0))
         self.assertTrue((pts[:, 0] >= -1e-6).all() and (pts[:, 1] >= -1e-6).all() and (pts[:, 0] + pts[:, 1] <= 1 + 1e-6).all())
-        self.assertTrue(np.allclose(pts[3], (1 / 3, 1 / 3, 0), atol=1e-6))
-        self.assertTrue(np.allclose(pts[4], (0.5, 0, 0), atol=1e-6))
+        for corner in co:
+            self.assertTrue(np.isclose(pts, corner, atol=1e-6).all(1).any())
 
 class CarSpacePoints(unittest.TestCase):
     def test_translation_moves_points(self):

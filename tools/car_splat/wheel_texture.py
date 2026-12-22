@@ -1,10 +1,10 @@
-# Makes a game wheel texture from a car scan's posed photos: picks a head-on frame, rectifies the wheel, centres it and makes it rotationally symmetric.
+# Makes a game wheel texture from a car video's posed frames: picks a head-on frame, rectifies the wheel, centres it and makes it rotationally symmetric.
 import argparse, json, os, sys
 import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.append(os.path.join(HERE, '..', 'car_scan'))
+sys.path.append(HERE)
 import cameras
 
 TEX = 128

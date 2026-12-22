@@ -7,7 +7,7 @@ description: Walk the user through making a game car body from a video of the re
 
 Video → frames → camera poses → Gaussian splat (a Blender guide, no mesh extracted) → user models a low-poly body over it → texture from the source frames → game glb.
 
-Details, gotchas and the reasons for each step: [features/car-scanning.md](../../../features/car-scanning.md) (Splat route). `<work>` is the work dir, e.g. `/tmp/splat-<car>`; skip any stage whose output exists. `$BLENDER` is `/Applications/Blender.app/Contents/MacOS/Blender`; set it in each shell.
+Details, gotchas and the reasons for each step: [features/car-scanning.md](../../../features/car-scanning.md). `<work>` is the work dir, e.g. `/tmp/splat-<car>`; skip any stage whose output exists. `$BLENDER` is `/Applications/Blender.app/Contents/MacOS/Blender`; set it in each shell.
 
 ## Rules
 
@@ -43,8 +43,8 @@ Details, gotchas and the reasons for each step: [features/car-scanning.md](../..
 ## Phase 4: texturing and export (Claude)
 
 16. Wheel: `python3 tools/car_splat/wheel_texture.py --poses <work>/poses.json --frames <work>/colmap/undist/images --hub=<x,y,z> --template blender/mx5/wheel.png -o blender/<car>/wheel.png`; count the spokes by eye and pass `--spokes`.
-17. Texture: `$BLENDER -b <work>/model.blend --python tools/car_splat/texture_frames.py -- <work>/tex --body <object> --poses <work>/poses.json --frames <work>/colmap/undist/images --masks <work>/colmap/mask_undist/images --skip-frames 660-720 --no-cut --wheelbase <m> --track <m> --wheel-radius <m>`
+17. Texture: `$BLENDER -b <work>/model.blend --python tools/car_splat/texture_frames.py -- <work>/tex --body <object> --poses <work>/poses.json --frames <work>/colmap/undist/images --masks <work>/colmap/mask_undist/images --skip-frames 660-720 --wheelbase <m> --track <m> --wheel-radius <m>`
 18. Read the `COVERAGE` line and the preview renders; fix by options first, touch up the roof, bonnet and boot by hand in the texture file, and log what changed.
-19. Export: `$BLENDER -b <work>/tex/car_body.blend --python tools/car_scan/export.py -- <work>/tex blender/<car> <car>`; check in game with `cargo run --release -p app --bin viewer -- --game-shot=300 --car=<id> --cam=side`.
+19. Export: `$BLENDER -b <work>/tex/car_body.blend --python tools/car_splat/export.py -- <work>/tex blender/<car> <car>`; check in game with `cargo run --release -p app --bin viewer -- --game-shot=300 --car=<id> --cam=side`.
 20. Lamps and exhaust: add the car's `lamp_offsets` and `exhaust_offsets` in `config/game.toml` and a kit in `config/catalogue/aero_kits.json`, or it drives without lamps; check them with `--game-shot=300 --car=<id> --cam=three_quarter`.
 21. Update [features/car-scanning.md](../../../features/car-scanning.md) with anything new. Re-read this file and cut any step that no longer matches what was done.

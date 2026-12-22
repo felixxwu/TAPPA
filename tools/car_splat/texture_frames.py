@@ -1,8 +1,8 @@
-# Bakes a hand-modelled low-poly car body's colour from its posed video frames, for cars with no scan to take colour from.
+# Bakes a hand-modelled low-poly car body's colour from its posed video frames.
 import sys, os, re, json, argparse, subprocess, collections, glob
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.append(os.path.join(HERE, '..', 'car_scan'))
+sys.path.append(HERE)
 import cameras
 
 W, H = 640, 360
@@ -154,9 +154,6 @@ def main():
     ap.add_argument('--combine', choices=('median', 'mean'), default='median')
     ap.add_argument('--poor-weight', type=float, default=0.5, help='texels seen with less total weight than this take their mirror image')
     ap.add_argument('--no-mirror', action='store_true')
-    ap.add_argument('--wheel-values', help='fits.json (wheels.py format) with the wheel centres and radius')
-    ap.add_argument('--cut-inner', type=float, default=0.55)
-    ap.add_argument('--no-cut', action='store_true', help='the body already has its wheel arches modelled')
     ap.add_argument('--wheelbase', type=float, help='car-space wheelbase in metres; with --track and --wheel-radius, warns about faces inside the tyres')
     ap.add_argument('--track', type=float)
     ap.add_argument('--wheel-radius', type=float)
@@ -167,8 +164,6 @@ def main():
     if '--' not in sys.argv:
         ap.error('run inside Blender after "--", e.g. blender -b --python texture_frames.py -- OUT --body ... --poses ... --frames ...')
     args = ap.parse_args(sys.argv[sys.argv.index('--') + 1:])
-    if not args.no_cut and not args.wheel_values:
-        ap.error('give --wheel-values (a fits.json) or --no-cut')
     tyre_args = [args.wheelbase, args.track, args.wheel_radius]
     if any(v is not None for v in tyre_args) and any(v is None for v in tyre_args):
         ap.error('--wheelbase, --track and --wheel-radius must be given together')
@@ -194,12 +189,6 @@ def main():
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.remove_doubles(threshold=0.001)
     bpy.ops.mesh.quads_convert_to_tris(); bpy.ops.object.mode_set(mode='OBJECT')
 
-    wheels, wheel_radius, cut_radius = {}, 0.0, 0.0
-    if args.wheel_values:
-        wheels, wheel_radius = texturing.wheels_from_fits(args.wheel_values)
-        cut_radius = wheel_radius + 0.05
-    print('WHEELS', {k: tuple(round(x, 3) for x in v) for k, v in wheels.items()})
-    if not args.no_cut: texturing.cut_wheels(low, wheels, wheel_radius, cut_radius, args.cut_inner)
     texturing.outward(low)
     print('LOW tris', texturing.tris(low))
     centre = [p for p in low.data.polygons if all(abs(low.data.vertices[i].co.x) < 1e-4 for i in p.vertices)]
@@ -219,8 +208,8 @@ def main():
         return sample_frames(points, normals, surface, frames, args.combine)
     names = [s.material.name if s.material else '' for s in low.material_slots] or ['']
     print('MATERIALS', dict(collections.Counter(names[min(p.material_index, len(names) - 1)] for p in low.data.polygons)))
-    texturing.texture(low, None, args.out, wheels, wheel_radius, cut_radius, args.cut_inner, args.glass_min_z,
-        tex_size=args.tex_size, paint=paint, mirror_below=None if args.no_mirror else args.poor_weight, rules=paint_rules)
+    texturing.texture(low, args.out, args.glass_min_z, paint, paint_rules,
+        mirror_below=None if args.no_mirror else args.poor_weight, tex_size=args.tex_size)
 
 if __name__ == '__main__':
     main()

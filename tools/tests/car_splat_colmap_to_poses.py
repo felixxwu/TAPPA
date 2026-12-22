@@ -2,7 +2,7 @@
 import os, struct, sys, tempfile, unittest
 import numpy as np
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-sys.path[:0] = [os.path.join(TOOLS, 'car_splat'), os.path.join(TOOLS, 'car_scan')]
+sys.path.insert(0, os.path.join(TOOLS, 'car_splat'))
 import cameras
 import colmap_to_poses as cp
 
