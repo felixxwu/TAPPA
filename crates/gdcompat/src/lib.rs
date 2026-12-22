@@ -322,10 +322,6 @@ impl Basis {
         Vec3::new(self.row(0).dot(v), self.row(1).dot(v), self.row(2).dot(v))
     }
 
-    pub fn xform_inv(&self, v: Vec3) -> Vec3 {
-        Vec3::new(self.tdot(0, v), self.tdot(1, v), self.tdot(2, v))
-    }
-
     pub fn transposed(&self) -> Basis {
         let r = &self.rows;
         Basis { rows: [[r[0][0], r[1][0], r[2][0]], [r[0][1], r[1][1], r[2][1]], [r[0][2], r[1][2], r[2][2]]] }
@@ -396,15 +392,6 @@ impl Transform3D {
     pub fn xform(&self, v: Vec3) -> Vec3 {
         let b = &self.basis;
         Vec3::new(b.row(0).dot(v) + self.origin.x, b.row(1).dot(v) + self.origin.y, b.row(2).dot(v) + self.origin.z)
-    }
-
-    pub fn xform_inv(&self, v: Vec3) -> Vec3 {
-        self.basis.xform_inv(v - self.origin)
-    }
-
-    pub fn affine_inverse(&self) -> Transform3D {
-        let basis = self.basis.inverse();
-        Transform3D { basis, origin: basis.xform(-self.origin) }
     }
 
     pub fn inverse(&self) -> Transform3D {
@@ -540,17 +527,17 @@ mod tests {
     }
 
     #[test]
-    fn basis_xform_inv_is_transposed_xform() {
-        let b = Basis::axis_angle(Vec3::new(1.0, 2.0, 3.0).normalized(), 0.4);
+    fn basis_inverse_undoes_a_scaled_rotation() {
+        let b = Basis::axis_angle(Vec3::new(1.0, 2.0, 3.0).normalized(), 0.4).scaled(Vec3::new(2.0, 0.5, 3.0));
         let v = Vec3::new(4.0, -5.0, 6.0);
-        assert!(b.xform_inv(v).distance_to(b.transposed().xform(v)) < 1e-5);
+        assert!(b.inverse().xform(b.xform(v)).distance_to(v) < 1e-4);
     }
 
     #[test]
     fn transform_inverse_round_trips() {
         let t = Transform3D::new(Basis::axis_angle(Vec3::UP, 0.7), Vec3::new(1.0, 2.0, 3.0));
         let p = Vec3::new(4.0, -5.0, 6.0);
-        let q = t.affine_inverse().xform(t.xform(p));
+        let q = t.inverse().xform(t.xform(p));
         assert!(q.distance_to(p) < 1e-4);
     }
 }

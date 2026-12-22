@@ -66,12 +66,6 @@ Read `features/README.md` first: it indexes every feature area and says where th
 
 Rules and commands are in `features/testing.md`: strict TDD, no tests of tuning values or catalogue entries (use synthetic input, `physics::testing`), subagents never run tests, targeted tests only, and fix every failing test you see, including ones already failing.
 
-## Models and subagents
-
-- Sonnet drives by default. Opus plans up front only for architectural work: a new system, an unsettled design, or a broad change to shared physics, config or core setup.
-- Escalate to Opus only when the same test fails twice after real fixes, or a result can't be diagnosed. Hand it the failure: what was tried, what broke, the symptom.
-- After two wrong attempts at the same problem, stop and replan rather than trying a third variation.
-
 ## Shared checkout
 
 - Assume other agents are editing this tree. Never `git stash`, `git checkout -- <file>`, `git restore` or `git reset --hard` to isolate a failure. Report the failure, with output, and leave the changes in place.

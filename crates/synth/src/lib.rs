@@ -2,6 +2,7 @@
 
 pub mod mix;
 
+use gdcompat::{fposmod, lerpf};
 use std::f64::consts::{PI, TAU};
 
 const RPM_TO_REV_PER_SEC: f64 = 1.0 / 60.0;
@@ -52,14 +53,6 @@ fn minf(a: f64, b: f64) -> f64 {
     } else {
         b
     }
-}
-
-fn lerpf(a: f64, b: f64, t: f64) -> f64 {
-    a + (b - a) * t
-}
-
-fn fposmod(x: f64, y: f64) -> f64 {
-    x.rem_euclid(y)
 }
 
 fn finite_or_zero(x: f64) -> f64 {
