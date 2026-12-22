@@ -806,7 +806,6 @@ struct Layout {
     tufts: HashMap<(String, bool), usize>,
     card: usize,
     buildings: Vec<(usize, [[f32; 4]; 3])>,
-    plots: Vec<PlotSlot>,
     lines: [usize; 2],
     active: Vec<(usize, [[f32; 4]; 3])>,
     active_from: Vec<game::world::LinePose>,
@@ -876,19 +875,9 @@ fn plot_building(plot: &Value, seed: u32, bake: &LevelBake) -> Option<Building> 
     Some(Building { head: json!({ "kind": "plot", "x": cx, "z": cz, "lods": lods }), p: m.pos, n: m.nrm, uv: m.uv, c: m.col })
 }
 
-struct PlotSlot {
-    mesh: usize,
-}
-
-fn show_plot(renderer: &mut Renderer, inp: &Inputs, i: usize, mesh: usize, look: Option<&str>) {
-    let mut plot = inp.plots[i].clone();
-    if let Some(crop) = look {
-        plot["crop"] = json!(crop);
-    }
-    let Some(b) = plot_building(&plot, i as u32 + 1, &inp.bake) else { return };
-    let m = building_mesh(&b);
-    let coarse: Vec<(f32, u32, u32)> = b.head["lods"].as_array().into_iter().flatten().map(|l| (l[2].as_f64().unwrap_or(0.0) as f32, l[0].as_u64().unwrap_or(0) as u32, l[1].as_u64().unwrap_or(0) as u32)).collect();
-    renderer.rewrite_mesh(mesh, &m.vertices, m.lods[0].len() as u32, &coarse);
+fn placed_buildings(buildings: &[Building], plots: &Value, bake: &LevelBake) -> Result<Vec<(MeshSource, [[f32; 4]; 3])>, String> {
+    let plots = plots.as_array().into_iter().flatten().enumerate().map(|(i, p)| plot_building(p, i as u32 + 1, bake).ok_or("bad crop plot")).collect::<Result<Vec<_>, _>>()?;
+    Ok(buildings.iter().chain(&plots).filter_map(|b| building_rows(&b.head, bake).map(|rows| (building_mesh(b), rows))).collect())
 }
 
 const TERRAIN_SLOTS: [u32; 4] = [210, 85, 309, 90];
@@ -915,43 +904,14 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
     a.meshes.push(star_card());
     let card = a.meshes.len() - 1;
     let mut placed = Vec::new();
-    for b in &inp.buildings {
-        if let Some(rows) = building_rows(&b.head, &inp.bake) {
-            a.meshes.push(building_mesh(b));
-            placed.push((a.meshes.len() - 1, rows));
-        }
+    for (mesh, rows) in placed_buildings(&inp.buildings, &inp.plots, &inp.bake)? {
+        placed.push((a.meshes.len(), rows));
+        a.meshes.push(mesh);
     }
     let lines = [0, 1].map(|_| {
         a.meshes.push(line_slot());
         a.meshes.len() - 1
     });
-
-    let mut plots = Vec::new();
-    for (i, p) in inp.plots.as_array().into_iter().flatten().enumerate() {
-        let mut room: Vec<Vertex> = Vec::new();
-        let mut rows = None;
-        let mut corners = Vec::new();
-        for crop in std::iter::once(None).chain(models::crops::CROPS.map(Some)) {
-            let mut state = p.clone();
-            if let Some(crop) = crop {
-                state["crop"] = json!(crop);
-            }
-            let b = plot_building(&state, i as u32 + 1, &inp.bake).ok_or("bad crop plot")?;
-            rows = building_rows(&b.head, &inp.bake);
-            let m = building_mesh(&b);
-            let (lo, hi) = m.vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(v.pos.into()), hi.max(v.pos.into())));
-            corners.extend([lo, hi]);
-            room.resize(room.len().max(m.vertices.len()), Vertex::default());
-        }
-        for (v, c) in room.iter_mut().zip(corners) {
-            v.pos = c.into();
-        }
-        let n = room.len() as u32;
-        plots.push(PlotSlot { mesh: a.meshes.len() });
-        placed.push((a.meshes.len(), rows.ok_or("bad crop plot")?));
-        let coarse = models::crops::LOD_ERRORS_M.iter().map(|&e| (e as f32, Vec::new())).collect();
-        a.meshes.push(MeshSource { vertices: room, lods: vec![(0..n).collect()], pipe: Pipe::Prop, coarse });
-    }
 
     let frame = Texture::rgba8("road frame", inp.bake.frame_n, inp.bake.frame_n, inp.bake.frame.clone());
     let mut textures = std::mem::take(&mut inp.textures);
@@ -980,7 +940,7 @@ fn assemble(inp: &mut Inputs) -> Result<(Assets, Layout), String> {
         (m, ((lo + hi) / 2.0, (hi - lo).length() / 2.0))
     }).collect();
     a.instance_limits = placed.iter().map(|p| p.0).chain(lines).map(|m| (m, 1)).collect();
-    Ok((a, Layout { spheres, levels, vertex_counts, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed, plots, lines, active: Vec::new(), active_from: Vec::new(), line_rev: 0 }))
+    Ok((a, Layout { spheres, levels, vertex_counts, terrain_ids: Vec::new(), mesh_ids: Vec::new(), tufts, card, buildings: placed, lines, active: Vec::new(), active_from: Vec::new(), line_rev: 0 }))
 }
 
 fn camera_at(f: &[f32], aspect: f32, batches: u32) -> (Camera, [f32; 3]) {
@@ -1083,9 +1043,6 @@ impl World {
         renderer.set_night_sky(&inp.night_sky)?;
         renderer.set_props(&inp.props)?;
         renderer.set_places(layout.places());
-        for (i, p) in layout.plots.iter().enumerate() {
-            show_plot(&mut renderer, &inp, i, p.mesh, None);
-        }
         renderer.set_car(&inp.car)?;
         renderer.set_cockpit()?;
         let vr = &inp.path.config["virtual_resolution"];
@@ -1826,20 +1783,20 @@ impl World {
 
     pub async fn breakdown(&self, t_s: f64) -> Value {
         let counts = self.renderer.read_counts().await;
-        let mut by_owner = serde_json::Map::new();
-        let mut draws = 0;
-        for (b, n) in counts.iter().enumerate().filter(|(_, n)| **n > 0) {
-            let batch = &self.renderer.batches.list[b];
-            let name = match batch.kind {
-                render::batches::Kind::Terrain(l) => format!("Terrain.{l}"),
-                render::batches::Kind::Mesh => format!("{:?}", batch.pipe),
-            };
-            let cur = by_owner.get(&name).and_then(Value::as_u64).unwrap_or(0);
-            by_owner.insert(name, json!(cur + *n as u64));
-            draws += 1;
-        }
-        json!({ "draws": draws, "t_s": t_s, "by_owner": by_owner })
+        draws_by_owner(&self.renderer.batches.list, &counts, t_s)
     }
+}
+
+fn draws_by_owner(batches: &[render::batches::Batch], visible: &[u32], t_s: f64) -> Value {
+    let mut by_owner = BTreeMap::<String, u64>::new();
+    for (batch, _) in batches.iter().zip(visible).filter(|(_, n)| **n > 0) {
+        let name = match batch.kind {
+            render::batches::Kind::Terrain(l) => format!("Terrain.{l}"),
+            render::batches::Kind::Mesh => format!("{:?}", batch.pipe),
+        };
+        *by_owner.entry(name).or_default() += 1;
+    }
+    json!({ "draws": by_owner.values().sum::<u64>(), "t_s": t_s, "by_owner": by_owner })
 }
 
 pub struct Options {
@@ -1876,6 +1833,27 @@ mod tests {
         let err = number_list::<f32>("--eye", "10,2o,30,40,5").unwrap_err();
         assert!(err.contains("--eye") && err.contains("2o"), "{err}");
         assert!(number_list::<usize>("--game-shot", "").is_err());
+    }
+
+    #[test]
+    fn the_breakdown_counts_draw_calls_not_the_instances_in_them() {
+        use render::batches::{Batch, Kind};
+        let batch = |kind, pipe| Batch { kind, pipe, first_index: 0, index_count: 3, base_vertex: 0 };
+        let batches = [batch(Kind::Mesh, Pipe::Tree), batch(Kind::Mesh, Pipe::Tree), batch(Kind::Mesh, Pipe::Cover), batch(Kind::Terrain(2), Pipe::Terrain)];
+        let got = draws_by_owner(&batches, &[4000, 250, 0, 9], 1.5);
+        assert_eq!(got, json!({ "draws": 3, "t_s": 1.5, "by_owner": { "Tree": 2, "Terrain.2": 1 } }));
+    }
+
+    #[test]
+    fn a_crop_plot_takes_only_the_room_its_own_crop_needs() {
+        let bake = LevelBake { size: 100.0, step: 100.0, n: 2, heights: vec![0; 8], ..Default::default() };
+        let plot = |crop: &str| json!({ "crop": crop, "rows": 0, "pts": [{ "x": 10, "z": 5 }, { "x": 30, "z": 5 }, { "x": 30, "z": 25 }, { "x": 10, "z": 25 }] });
+        let placed = placed_buildings(&[], &json!([plot("Empty"), plot("Maize")]), &bake).unwrap();
+        let [(bare, at), (grown, _)] = &placed[..] else { panic!("two plots, two meshes") };
+        assert!(bare.vertices.len() * 2 < grown.vertices.len(), "bare soil holds no room for plants: {} {}", bare.vertices.len(), grown.vertices.len());
+        assert!(!grown.coarse.is_empty() && grown.coarse.iter().all(|(_, ids)| !ids.is_empty()));
+        assert_eq!([at[0][3], at[2][3]], [20.0, 15.0]);
+        assert!(placed_buildings(&[], &json!([plot("Turnips")]), &bake).is_err());
     }
 
     #[test]

@@ -301,12 +301,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `line_slot`: Room for any start line on any ground: no slope adds vertices to a flat one, and each coarser level is a part of it.
 - `line_slot`: Two corners give the slot a bounding sphere that holds any line.
 - `plot_building`: A level plot growing its `crop` as a building mesh: soil and plants following the ground, with its coarser levels.
-- `PlotSlot`: A crop plot's one mesh, with room for any crop state, and the state it holds (`None` is the level's own).
-- `show_plot`: Puts plot `i` in crop state `look` into its mesh.
+- `placed_buildings`: The mesh and place of every baked building that stands in the world, then of every crop plot.
 - `TERRAIN_SLOTS`: How many chunks of each ground level (near to horizon) fit on the GPU at once.
 - `ground_n`: Vertices along one side of a ground chunk of `level`.
 - `assemble`: Batches draw in this order: near ground first, so the coarser levels underneath fail the depth test before shading.
-- `assemble`: Built in every state once, to reserve room for the biggest and a sphere holding them all.
 - `car_footprint`: Width and length of the car's parts in car space, which is what the shadow quad covers.
 - `cam`: Fixed camera for shots (`--cam=side|front|three_quarter`), looking at the car instead of using the game camera.
 - `eye`: Free camera for shots (`--eye`): 15 floats (transform, fov, near, far) used instead of the game's.
@@ -350,7 +348,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `player_ghost_ids`: Peer ids of the other players' ghost cars now loaded.
 - `set_ghost_source`: Shows `car` as the see-through pace ghost (`None` removes it).
 - `settle_game`: `settle` for a live game: frames of its current state until every queued upload has landed.
-- `breakdown`: The batches that drew anything in the last frame, by owner (terrain level, else pipeline).
+- `breakdown`: How many batches drew anything in the last frame, by owner (terrain level, else pipeline). Each is one draw call, however many instances it holds.
 - `match_wheels`: For each drawn wheel mount, the physics wheel it shows: the nearest hardpoint (top view) not already taken, so no two drawn wheels ever share one. Reads only authored positions, never a pose that is rewritten each frame.
 - `shrunk_sheets_keep_their_coverage`: Every other column solid: a plain average would be half-clear everywhere.
 - `every_near_tile_the_planner_keeps_has_a_gpu_slot`: The car at a few spots inside one tile; a tile counts if its nearest point is in reach.

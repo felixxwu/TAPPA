@@ -345,7 +345,7 @@ impl Game {
     }
 
     fn car_figures(&self, id: &str) -> String {
-        let Some(f) = fitting::field(&self.catalogue, &self.authored, &self.config, &fitting::record(id, &[])) else { return String::new() };
+        let Some(f) = fitting::field(&self.catalogue, &self.authored, &self.config, &self.run_record(id)) else { return String::new() };
         let n = |x: f64| ui::number::grouped(x.round() as i64);
         format!("{} hp, {} kg, {}", n(fitting::power_w(&f.cfg) / fitting::W_PER_HP), n(f.cfg.f64("mass")), fitting::drive_text(f.drive_mode))
     }
@@ -551,10 +551,7 @@ impl Game {
 
     fn clear_tapes(&mut self) {
         self.systems.run_tapes.clear();
-        self.show_lines(&[]);
-        if let Some(s) = self.spectators.as_mut() {
-            s.set_extra(vec![], &mut self.world);
-        }
+        self.show_rally();
     }
 
     pub fn run_pool(&self, run: &Run) -> Vec<String> {

@@ -11,7 +11,8 @@ falling animation, `Felled`, and the snowy species `SNOW_TREES`), `crates/app/sr
 
 **Tests:** `crates/physics/src/tree_fall.rs` unit tests, `crates/physics/tests/trees.rs`,
 `crates/game/src/trees.rs` unit tests, `crates/app/src/viewer.rs` unit tests
-(`star_card_is_six_quads_across_the_sheet`, the sheet padding).
+(`star_card_is_six_quads_across_the_sheet`, the sheet padding), `crates/terrain/src/placement.rs`
+unit tests (bushes on slopes).
 
 How the level bakes its trees (`crates/bake`, `LevelBake::tree_xf`, the per-row visibility lists)
 is in [level-editor.md](level-editor.md). This file covers felling, wind sway, sheet swapping, the
@@ -144,8 +145,9 @@ editor lab) designs grass, heather and rush tufts. The geometry is the game's ow
   triangles near, a smaller dome with no spikes far (`build_far_bush`). Its leaf clumps are drawn
   by the fragment shader (`cover.wgsl` `cells`: nearest of one random point per cell over the 8
   nearest cells). `?bushcompare=1&view=near|far` shows old and leafy bushes side by side.
-- Bushes stand at the lowest ground under their rim (`placement.rs` `sunk_height`), so on slopes
-  they sink in instead of showing their underside.
+- In the game every bush, leafy or not, stands at the lowest ground under its rim (`placement.rs`
+  `sunk_height`), so on slopes they sink in instead of showing their underside, but never by
+  more than a third of their height (`BUSH_SINK_LIMIT`), so steep banks still look full.
 - "Flowers per tuft" perches small flat triangles on blade tips (`addFlowers`).
 
 The game builds one mesh per ground-cover layer from the level's `coverKinds` recipes

@@ -28,8 +28,12 @@ fn slot<'a>(lists: &'a mut Layers, key: &str) -> &'a mut Vec<f32> {
     &mut lists[at].1
 }
 
-pub fn sunk_height(height: &dyn Fn(f64, f64) -> f64, x: f64, z: f64, radius: f64) -> f64 {
-    (0..8).map(|i| i as f64 * TAU / 8.0).map(|a| height(x + a.cos() * radius, z + a.sin() * radius)).fold(height(x, z), f64::min)
+const BUSH_SINK_LIMIT: f64 = 1.0 / 3.0;
+
+pub fn sunk_height(height: &dyn Fn(f64, f64) -> f64, x: f64, z: f64, radius: f64, deepest: f64) -> f64 {
+    let centre = height(x, z);
+    let lowest = (0..8).map(|i| i as f64 * TAU / 8.0).map(|a| height(x + a.cos() * radius, z + a.sin() * radius)).fold(centre, f64::min);
+    lowest.max(centre - deepest)
 }
 
 pub fn placements(
@@ -79,7 +83,7 @@ pub fn placements(
                     continue;
                 }
                 let key = format!("{id}:{li}");
-                let sink_r = (is_bush(&layer[0]) && layer[0]["leafy"].as_bool() == Some(true)).then(|| num(&layer[0], "bushRadius"));
+                let sink = is_bush(&layer[0]).then(|| (num(&layer[0], "bushRadius"), num(&layer[0], "bushHeight") * BUSH_SINK_LIMIT));
                 let near = cell_d <= reach;
                 let far = far_reach > 0.0 && cell_d <= far_reach && is_bush(&layer[0]);
                 if !near && !far {
@@ -95,7 +99,7 @@ pub fn placements(
                     let yaw = hash2(cc, rr, salt + k * 4 + 2) * TAU;
                     let sc = 0.7 + 0.6 * hash2(cc, rr, salt + k * 4 + 3);
                     let (cy, sy) = (yaw.cos() * sc, yaw.sin() * sc);
-                    let y = sink_r.map_or_else(|| height(x, z), |r| sunk_height(height, x, z, r * sc));
+                    let y = sink.map_or_else(|| height(x, z), |(r, deepest)| sunk_height(height, x, z, r * sc, deepest * sc));
                     let t = [cy, 0.0, sy, x, 0.0, sc, 0.0, y, -sy, 0.0, cy, z].map(|v| v as f32);
                     if near {
                         slot(&mut lists, &key).extend(t);
@@ -333,12 +337,42 @@ fn add_flowers(g: &mut Tuft, rng: &mut Rng, s: &Value) {
 
 #[cfg(test)]
 mod sink_tests {
-    use super::sunk_height;
+    use super::{placements, sunk_height};
 
     #[test]
     fn a_bush_on_a_slope_sits_at_the_lowest_ground_under_its_rim() {
         let slope = |x: f64, _z: f64| x * 0.5;
-        assert!((sunk_height(&slope, 10.0, 0.0, 1.0) - 4.5).abs() < 1e-9);
-        assert_eq!(sunk_height(&|_, _| 3.0, 0.0, 0.0, 1.0), 3.0, "flat ground: no sinking");
+        assert!((sunk_height(&slope, 10.0, 0.0, 1.0, 9.0) - 4.5).abs() < 1e-9);
+        assert_eq!(sunk_height(&|_, _| 3.0, 0.0, 0.0, 1.0, 9.0), 3.0, "flat ground: no sinking");
+    }
+
+    #[test]
+    fn a_bush_on_a_steep_bank_keeps_two_thirds_of_its_height_above_ground() {
+        let kinds = serde_json::json!({"1": [[{"shape": "bush", "bushRadius": 0.8, "bushHeight": 0.6}, 1.0]]});
+        let placed = placements(&[1u8; 64], 8, &kinds, [0.0, 0.0], 3.0, &|x, _| x * 2.0, 0.0, None);
+        assert!(!placed.near[0].1.is_empty());
+        for t in placed.near[0].1.chunks_exact(12) {
+            let (x, y, scale) = (t[3], t[7], t[5]);
+            assert!((x * 2.0 - y - 0.2 * scale).abs() < 1e-4, "{y} at {x}");
+        }
+    }
+
+    #[test]
+    fn every_bush_sinks_into_a_slope_and_grass_stands_on_it() {
+        let kinds = serde_json::json!({"1": [[{"shape": "blades"}, 1.0], [{"shape": "bush", "bushRadius": 0.8, "bushHeight": 1.5}, 1.0], [{"shape": "bush", "leafy": true, "bushRadius": 0.8, "bushHeight": 1.5}, 1.0]]});
+        let placed = placements(&[1u8; 64], 8, &kinds, [0.0, 0.0], 3.0, &|x, _| x * 0.5, 3.0, None);
+        let checked = |layers: &super::Layers, key: &str, radius: f32| {
+            let tufts = &layers.iter().find(|(k, _)| k == key).unwrap().1;
+            assert!(!tufts.is_empty());
+            for t in tufts.chunks_exact(12) {
+                let (x, y, scale) = (t[3], t[7], t[5]);
+                assert!((y - (x - radius * scale) * 0.5).abs() < 1e-4, "{key}: {y} at {x}");
+            }
+        };
+        checked(&placed.near, "1:0", 0.0);
+        for bush in ["1:1", "1:2"] {
+            checked(&placed.near, bush, 0.8);
+            checked(&placed.far, bush, 0.8);
+        }
     }
 }

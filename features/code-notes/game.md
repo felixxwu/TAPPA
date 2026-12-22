@@ -935,9 +935,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `line_signs`: The sign text of the line at `pose`, in world space.
 - `line_seeds`: The seeds of the start-line variants there are to draw from.
 - `shop_labels`: Every shop's sign text in world space, standing on the ground at the shop's origin.
-- `set_rally`: Picks the rally whose lines show and stand solid and whose crowds line the road; "" or an unknown name leaves none.
-- `show_rally`: Rebuilds the active rally's line colliders, poses (for drawing) and spectator crowds from `trace_state.rally`.
-- `show_lines`: Stands start lines `(seed, x, z, yaw)` in the world, solid and drawn, in place of any shown before; returns the crowds that line them.
+- `set_rally`: Picks the rally whose lines show and whose crowds line the road; "" or an unknown name leaves none.
+- `show_rally`: Rebuilds the active rally's line poses (for drawing) and spectator crowds from `trace_state.rally`.
+- `show_lines`: Stands start lines `(seed, x, z, yaw)` in the world, drawn but not solid, in place of any shown before; returns the crowds that line them.
 
 ## `crates/game/src/world_systems/loot.rs`
 
@@ -1104,7 +1104,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_tapes`: Tape across every road the route leaves untaken, with a crowd behind each; the crowd is the level's extra spectator groups.
 - `stage_lines`: A start line where the stage starts and one where it finishes, each facing along the route.
 - `stage_lines`: Each line is turned to the road over its own half length, not just its first few samples.
-- `clear_tapes`: The tape, lines and crowds of the stage are gone.
+- `clear_tapes`: The tape, lines and crowds of the stage are gone, and the active rally's stand again.
 - `run_pool`: The upgrades a draft deals from: the systems and an AWD conversion. Bought parts have no cards of their own, they level up with a system.
 - `tick_run`: One game tick of the run: clock, progress, and the end of a stage.
 - `tick_run`: Shown like a stunt's pay, though it is paid with the stage at the finish.

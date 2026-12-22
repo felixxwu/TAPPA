@@ -30,7 +30,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/terrain/src/placement.rs`
 
 - `Layers`: instance buffers (12 floats per tuft, a 3x4 transform) per "<id>:<layer>" key, in the order the keys were first met.
-- `sunk_height`: Ground height a bush of base `radius` stands at: the lowest point under its rim, so on a slope it sinks in rather than showing its underside.
+- `sunk_height`: Ground height a bush of base `radius` stands at: the lowest point under its rim, so on a slope it sinks in rather than showing its underside, but at most `deepest` below its centre so a steep bank doesn't swallow it.
 - `placements`: `placements`: tufts for every cover cell within `reach` of `centre`, or for the cells of `tile` (position, end in metres) when given. With `far_reach > 0`, bush layers out to that distance also go to `far`, at the same transforms.
 - `Tuft`: A tuft's mesh arrays; empty `idx` means the recipe has no geometry.
 - `vert`: Vertex colours are rounded to 8 bits per channel, the precision a stored vertex colour has.

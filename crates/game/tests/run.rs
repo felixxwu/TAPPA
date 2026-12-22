@@ -730,6 +730,28 @@ fn a_car_over_a_tonne_has_its_weight_written_with_a_comma() {
 }
 
 #[test]
+fn the_car_pick_shows_each_cars_figures_with_its_fitted_parts_on() {
+    let Some(mut g) = game() else { return };
+    let car = new_player(&mut g);
+    for spec in &mut g.catalogue.cars {
+        let config::Value::Map(fields) = spec else { continue };
+        for (_, mode) in fields.iter_mut().filter(|(key, _)| key == "drive_mode") {
+            *mode = config::Value::Int(0);
+        }
+    }
+    g.systems.run_screen = Screen::Cars;
+    let desc = |g: &Game| g.run_page().unwrap().entries[0].desc.clone();
+    let stock = desc(&g);
+    assert!(stock.ends_with("RWD"), "{stock}");
+    g.profile.money = i64::MAX / 2;
+    assert!(g.buy_part(&car, game::fitting::AWD_KIT));
+    let fitted = desc(&g);
+    assert!(fitted.ends_with("AWD"), "{fitted}");
+    assert!(g.toggle_part(&car, game::fitting::AWD_KIT));
+    assert_eq!(desc(&g), stock, "a part taken off no longer counts");
+}
+
+#[test]
 fn a_change_line_reads_the_difference_between_two_fieldings() {
     let Some(mut g) = game() else { return };
     let car = first_car(&g);

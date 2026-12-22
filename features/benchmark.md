@@ -8,6 +8,7 @@ flags), `crates/game/src/replay.rs` (`Recording`, the `.rec` format), the collec
 device targets table).
 
 **Tests:** `crates/app/src/perf.rs` (`report_has_the_keys_the_benchmark_tools_read`),
+`crates/app/src/viewer.rs` (`the_breakdown_counts_draw_calls_not_the_instances_in_them`),
 `crates/app/src/game_loop.rs` (`a_long_frame_runs_at_most_eight_ticks`,
 `short_frames_add_up_to_whole_ticks`, `pause_stops_ticks_but_not_present`),
 `crates/game/tests/game.rs` (`the_recorded_hafren_drive_decodes` and the `.rec` parser
@@ -48,7 +49,7 @@ runs the replay instead of the game when a `replay` file sits in its external da
 count, duration, `fps_avg`, `fps_1pct_low` (inverse p99 frame), frame avg/p95/p99/max,
 `spikes` at or over `SPIKE_MS` (28 ms), and `busy_*` / `draw_phase_*` avg/p95/p99/max,
 nearest-rank percentiles), `scripts` (mean ms of `game.tick`, `present`, `draw`),
-`draw_breakdown` (the renderer's per-batch draw counts at the draw-call peak, sampled
+`draw_breakdown` (the renderer's draw calls by owner at the draw-call peak, sampled
 every 30th frame, `World::breakdown`) and `frames` (per-frame `frame_ms`, `busy_ms`,
 `draw_phase_ms`, `t_s`, `physics_ms`, `scripts_ms`).
 
@@ -99,7 +100,8 @@ No reports from the Rust game have been tabled yet.
 ## Draw calls
 
 Web is draw-call bound (CLAUDE.md, "Draw calls"). The report's `draw_breakdown` gives the
-peak frame's draws per batch; the in-game P overlay lists every drawn object's count, tris
+peak frame's instanced draw calls: `draws` in total and `by_owner` split by terrain level or
+pipeline (`Tree`, `Cover`, `Plain`, …), not counting the car, props pass, effects or UI; the in-game P overlay lists every drawn object's count, tris
 and draws live (`Perf` in `crates/app/src/shell.rs`, fed by `crates/render/src/stats.rs`).
 
 ## Game-state event log

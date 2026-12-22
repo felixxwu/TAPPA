@@ -221,6 +221,24 @@ fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
 }
 
 #[test]
+fn a_saved_rallys_lines_and_crowds_still_stand_once_the_menu_opens() {
+    let Some(mut g) = level_game() else { return };
+    let name = game::world::rally_names(&g.level.as_ref().unwrap().json).remove(0);
+    let store = Rc::new(MemStore::default());
+    store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "settings": {"level_rally": name}}).to_string()).unwrap();
+    let crowds = |g: &Game| g.spectators.as_ref().unwrap().defs.len();
+    let level_crowds = crowds(&g);
+    persist(&store).start(&mut g, "");
+    g.run_menu_boot();
+    assert_eq!(g.level.as_ref().unwrap().active.len(), 2);
+    assert!(crowds(&g) > level_crowds);
+
+    g.set_rally("");
+    assert!(g.level.as_ref().unwrap().active.is_empty());
+    assert_eq!(crowds(&g), level_crowds);
+}
+
+#[test]
 fn a_saved_rally_the_level_does_not_have_is_not_restored() {
     let Some(mut b) = level_game() else { return };
     let store = Rc::new(MemStore::default());
