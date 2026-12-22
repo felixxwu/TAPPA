@@ -85,6 +85,52 @@ fn the_watched_car_is_smoothed_between_messages_and_carries_its_gauges() {
     assert_eq!((p.gear, p.hp), (3, 0.5));
 }
 
+#[test]
+fn a_wrecked_player_sees_the_watched_cars_health_not_their_own_damage() {
+    use game::hud::hud::{gauge_color, Hud, HP_HUE_FULL};
+    let Some(mut g) = game() else { return };
+    g.config.set("hud_hp_enabled", config::Value::Bool(true)).unwrap();
+    g.car.damage.thermal = true;
+    g.car.damage.cooling_broken = true;
+    let mut hud = Hud::default();
+    hud.update_health(&g, 0.016);
+    assert_eq!(hud.cooling_text, "RADIATOR DAMAGED");
+    g.car.damage.hp = 0.0;
+    hud.update_health(&g, 10.0);
+    g.systems.lobby = Some(lobby());
+    g.systems.spectate = Some("b".into());
+    g.systems.remote.entry("b".into()).or_default().push(Pose { hp: 1.0, ..friend("b", 4.0, 40.0) }, 10.0);
+    g.systems.net_now = 10.0;
+    hud.update_health(&g, 0.016);
+    assert_eq!(hud.dial.hp, 1.0);
+    assert_eq!(hud.dial.hp_color, gauge_color(HP_HUE_FULL), "an undamaged car's rim is green and steady");
+    assert_eq!(hud.cooling_text, "", "the radiator warning belongs to the parked car");
+    assert!(hud.dial.temp < 0.0 && !hud.dial.overheating);
+    assert_eq!(hud.impact_flash, 0.0);
+}
+
+#[test]
+fn the_rev_counter_is_marked_for_the_watched_cars_engine() {
+    use game::hud::{dial::scale_for, hud::Hud};
+    let Some(mut g) = game() else { return };
+    let own = g.car.drivetrain.engine.config.redline_rpm as f32;
+    let watched = own + 3000.0;
+    let mut hud = Hud::default();
+    hud.update_revs(&g);
+    assert_eq!((hud.dial.redline_rpm, hud.dial.scale_rpm), (own, scale_for(own)));
+    g.systems.lobby = Some(lobby());
+    g.systems.spectate = Some("b".into());
+    g.systems.remote.entry("b".into()).or_default().push(Pose { rpm: watched - 100.0, redline: watched, gear: 3, ..friend("b", 4.0, 40.0) }, 10.0);
+    g.systems.net_now = 10.0;
+    hud.update_revs(&g);
+    assert_eq!((hud.dial.rpm, hud.dial.gear_text.as_str()), (watched - 100.0, "3"));
+    assert_eq!((hud.dial.redline_rpm, hud.dial.scale_rpm), (watched, scale_for(watched)));
+    g.systems.remote.insert("b".into(), Default::default());
+    g.systems.remote.get_mut("b").unwrap().push(Pose { rpm: 2000.0, ..friend("b", 4.0, 40.0) }, 10.0);
+    hud.update_revs(&g);
+    assert_eq!(hud.dial.redline_rpm, own, "a player on an older build sends no redline");
+}
+
 fn paced_run(g: &mut Game, phase: Phase, elapsed_s: f64) {
     let mut run = Run::new("car", "rival", 1.0, 7, Params::from_config(&g.config));
     run.phase = phase;
@@ -147,6 +193,21 @@ fn spectating_shows_the_watched_delta_not_your_own() {
     assert_eq!(text, delta_text(-0.5), "50 m is 5.0 s on the pace; the watched clock is 4.5 s");
     assert!(ahead);
     assert_eq!(g.spectate_hud().unwrap().0, "Spectating · Player 2");
+}
+
+#[test]
+fn the_off_road_countdown_is_only_shown_to_a_player_driving_their_own_car() {
+    let Some(mut g) = game() else { return };
+    g.config.set_num("off_road_warning_after_s", 1.0).unwrap();
+    g.config.set_num("off_road_reset_timeout_s", 5.0).unwrap();
+    g.systems.off_road_s = 2.0;
+    assert!(g.off_road_hud().unwrap().ends_with("3.0"));
+    g.systems.wrecked = true;
+    assert_eq!(g.off_road_hud(), None, "a wreck is never put back on the road, so its countdown would stay up frozen");
+    g.systems.wrecked = false;
+    g.systems.lobby = Some(lobby());
+    g.systems.spectate = Some("b".into());
+    assert_eq!(g.off_road_hud(), None, "the countdown belongs to the parked car, not the watched one");
 }
 
 #[test]

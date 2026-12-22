@@ -28,6 +28,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `PlatformStore`: The save and cloud blobs, kept in `platform::Storage`.
 - `start_update_check`: The "newer build" check: none where it does not apply; `poll` each frame until it yields the latest build.
+- `EngineMix::slot_voices`: The engine sound each mixer slot was last given. Slots are handed out in order every frame, so a car can move to another slot when a player joins or leaves.
 - `Sound`: The open audio device, the music still decoding on workers, and the game's side of the command ring.
 - `load_music`: Reads every song segment under `assets` and decodes it on a worker; tracks reach the mixer as they finish.
 - `attach`: Gives `game` real (non-headless) audio; the engine's voice follows with the next `frame`.

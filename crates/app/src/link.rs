@@ -1,7 +1,7 @@
 //! Glue between the game's seams and the platform: cloud transport and save store over `platform`, and the audio thread fed from the game each frame.
 
 use config::Config;
-use game::audio::engine_feed::{remote_frame, EngineAudio};
+use game::audio::engine_feed::{remote_frame, synth_config};
 use game::audio::library::authored_files;
 use game::audio::Context;
 use game::cloud::net::{Poller, Raw, Req, Transport};
@@ -50,18 +50,25 @@ pub struct EngineUpdate {
     pub frames: [EngineFrame; ENGINES],
 }
 
-struct RemoteVoice {
+struct RemoteCar {
     car: String,
     config: Config,
-    audio: EngineAudio,
 }
 
 #[derive(Default)]
 pub struct EngineMix {
-    remotes: BTreeMap<String, RemoteVoice>,
+    remotes: BTreeMap<String, RemoteCar>,
+    slot_voices: [Option<SynthConfig>; ENGINES],
 }
 
 impl EngineMix {
+    fn play_in_slot(&mut self, slot: usize, voice: SynthConfig, update: &mut EngineUpdate) {
+        if self.slot_voices[slot].as_ref() != Some(&voice) {
+            self.slot_voices[slot] = Some(voice.clone());
+            update.voices.push((slot, voice));
+        }
+    }
+
     pub fn frame(&mut self, games: &mut [&mut Game], seat_ids: &[String], host_menu_open: bool, now_s: f64) -> EngineUpdate {
         let mut update = EngineUpdate { voices: Vec::new(), cues: Vec::new(), frames: silent_frames() };
         let mut cameras = Vec::new();
@@ -70,9 +77,7 @@ impl EngineMix {
             if let Some(c) = camera {
                 cameras.push(c);
             }
-            if let Some(voice) = game.audio.engine.new_voice(&game.fitted) {
-                update.voices.push((i, voice));
-            }
+            self.play_in_slot(i, synth_config(&game.fitted), &mut update);
             game.update_engine_audio(if i == 0 { camera } else { None });
             if let Some(mut f) = game.audio.take_engine_frame() {
                 f.silent |= if i == 0 { host_menu_open } else { game.menu_up };
@@ -104,13 +109,11 @@ impl EngineMix {
             let same_car = self.remotes.get(id).is_some_and(|v| v.car == pose.car);
             if !same_car {
                 let Some(config) = host.engine_config_for_model(&pose.car) else { continue };
-                self.remotes.insert(id.clone(), RemoteVoice { car: pose.car.clone(), config, audio: EngineAudio::default() });
+                self.remotes.insert(id.clone(), RemoteCar { car: pose.car.clone(), config });
             }
-            let voice = self.remotes.get_mut(id).unwrap();
-            if let Some(cfg) = voice.audio.new_voice(&voice.config) {
-                update.voices.push((slot, cfg));
-            }
-            update.frames[slot] = remote_frame(pose, &voice.config, &cameras);
+            let config = &self.remotes[id].config;
+            update.frames[slot] = remote_frame(pose, config, &cameras);
+            self.play_in_slot(slot, synth_config(config), &mut update);
         }
         update
     }
@@ -248,6 +251,18 @@ mod tests {
     }
 
     #[test]
+    fn a_car_gets_a_new_voice_when_its_engine_changes_and_only_then() {
+        let mut host = game();
+        let mut mix = EngineMix::default();
+        assert_eq!(mix.frame(&mut [&mut host], &[], false, 1.0).voices.len(), 1, "the first voice");
+        let cylinders = host.fitted.i64("engine_cylinders") + 1;
+        host.fitted.set_num("engine_cylinders", cylinders as f64).unwrap();
+        let voices = mix.frame(&mut [&mut host], &[], false, 1.0).voices;
+        assert_eq!(voices.iter().map(|(slot, v)| (*slot, v.engine_cylinders)).collect::<Vec<_>>(), [(0, cylinders)]);
+        assert!(mix.frame(&mut [&mut host], &[], false, 1.0).voices.is_empty());
+    }
+
+    #[test]
     fn a_seat_keeps_sounding_while_the_host_menu_is_open() {
         let (mut host, mut seat) = (game(), game());
         let mut mix = EngineMix::default();
@@ -255,6 +270,29 @@ mod tests {
         let up = mix.frame(&mut games, &[], true, 1.0);
         assert!(up.frames[0].silent, "the host's menu silences the host's car");
         assert!(!up.frames[1].silent, "but not the seat's car");
+    }
+
+    #[test]
+    fn a_peer_keeps_its_own_engine_when_the_players_before_it_change() {
+        let (mut host, mut seat) = (game(), game());
+        host.systems.lobby = Some(Lobby::host("CODE", "host"));
+        let sound_of = |g: &Game, car: &str| synth_config(&g.engine_config_for_model(car).unwrap());
+        let first = car_id(&host, 0);
+        let other = (1..host.catalogue.cars.len()).map(|i| car_id(&host, i)).find(|c| sound_of(&host, c) != sound_of(&host, &first)).expect("two cars that sound different");
+        let theirs = sound_of(&host, &other);
+        for (id, car) in [("peer_a", &first), ("peer_b", &other)] {
+            host.systems.remote.entry(id.into()).or_default().push(Pose { id: id.into(), car: car.clone(), rpm: 3200.0, ..Default::default() }, 1.0);
+        }
+        let mut mix = EngineMix::default();
+        let mut playing: [Option<SynthConfig>; ENGINES] = Default::default();
+        let mut hear = |up: EngineUpdate| {
+            up.voices.into_iter().for_each(|(slot, voice)| playing[slot] = Some(voice));
+            playing.clone()
+        };
+        assert_eq!(hear(mix.frame(&mut [&mut host], &[], false, 1.0))[2], Some(theirs.clone()));
+        host.systems.remote.remove("peer_a");
+        assert_eq!(hear(mix.frame(&mut [&mut host], &[], false, 1.0))[1], Some(theirs.clone()), "after the player ahead of it leaves");
+        assert_eq!(hear(mix.frame(&mut [&mut host, &mut seat], &[], false, 1.0))[2], Some(theirs), "after a second local player joins");
     }
 
     #[test]

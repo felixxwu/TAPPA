@@ -26,6 +26,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/platform/src/input.rs`
 
 - `DeviceEvent`: `code` is the physical key position named like the DOM `KeyboardEvent.code` ("KeyW", "ArrowUp", "Space").
+- `key_code`: winit's names are the DOM's except for the Cmd/Windows keys, which it calls `SuperLeft`/`SuperRight`.
 - `(top level)`: Printable text a key produced (Android's soft keyboard), which `Key` codes alone cannot spell.
 - `(top level)`: Scroll in mouse-wheel notches; a touchpad sends fractions of one.
 - `(top level)`: Every axis reading with the code `gilrs` gives it, mapped or not: a racing wheel's axes arrive here.

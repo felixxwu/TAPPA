@@ -31,14 +31,16 @@ them together with the minimap, as one band, so the two always stay level
 | `rpm`, `scale_rpm`, `redline_rpm` | 270° scale, needle, red zone | `engine.rpm()`; `dial::scale_for(redline_rpm)` (the next whole thousand at least 1000 rpm past the redline); the engine config's `redline_rpm` |
 | `gear_text` | big digit in the centre | `hud::gear_text(engine.gear)`: `R`, `N` or the number |
 | `speed_mph` | small `N mph` under the gear; the number is right-aligned to a fixed edge so `mph` never moves | car velocity length × 2.237 |
-| `hp`, `hp_color` | the segmented **rim**; segments go dark as HP drops | `Hud::update_damage`: `hp / max_hp`, hue-graded green → red via `gauge_color`, alpha-pulsed below `hud_low_hp_warn_frac`. `-1` when `hud_hp_enabled` is off |
+| `hp`, `hp_color` | the segmented **rim**; segments go dark as HP drops | `Hud::update_health` → `Hud::update_damage`: `hp / max_hp`, hue-graded green → red via `gauge_color`, alpha-pulsed below `hud_low_hp_warn_frac`. `-1` when `hud_hp_enabled` is off |
 | `temp`, `overheating` | the **face** glows red from the rim inward above half temperature; "x1000" becomes a blinking **HOT** while overheating | `Hud::update_temp`: `Damage::temp_fraction` / `is_overheating`. `-1` when the damage model has no `thermal` |
 | `boost` | arc in the empty bottom quarter, labelled BOOST | `engine.boost_reading()` (the larger of turbo and supercharger, see [forced-induction.md](forced-induction.md)); `-1` unless `has_forced_induction()` |
 | `nitrous`, `nitrous_on` | ring of 10 violet pips round the gear; lit pips grow while firing | `engine.nitrous_fraction()`, `engine.nitrous_delivering`; `-1` unless `has_nitrous()` |
 | `abs` | small ABS icon (ringed dot between two brackets, the standard dashboard symbol) at the dial's lower right: amber while any wheel's ABS is releasing, dark otherwise; hidden when `abs_enabled` is off | `Drivetrain::abs_light()` (`None` without ABS) |
 
-While spectating another player (`Game::spectate_pose`), rpm, gear, speed and HP come from
-that player's pose and boost / nitrous / ABS light are hidden. The pace ghost target and the
+While spectating another player (`Game::spectate_pose`), rpm, redline (so the scale and red zone
+too, `Hud::update_revs`), gear, speed and HP come from that player's pose and boost / nitrous / ABS light are hidden. The rim's colour and low-health pulse
+follow the watched HP, and your own car's heat glow, **HOT** and cooling text are hidden
+(`Hud::update_health`). The pace ghost target and the
 watched player's target delta are drawn on that player's stage clock.
 
 Boost and nitrous colours are fixed hues from the same `gauge_color` family as the health
@@ -60,7 +62,8 @@ Any HP drop since the previous frame bumps `Hud::impact_flash` (sized to the los
 green ahead, red behind), the lobby wreck notice (`Game::lobby_wreck_hud`, red, "Player N wrecked"),
 the lobby wait, the run's delta to the target (green ahead, red behind)
 and penalty, and the start countdown. While spectating, the own run's delta is hidden
-(`Game::run_hud` returns `None`). The pause and fullscreen
+(`Game::run_hud` returns `None`), and so is the own car's off-road countdown, which a wreck
+hides too (`Game::off_road_hud`). The pause and fullscreen
 buttons sit top-right (`chrome::paint_pause_button`, `fullscreen_button`).
 
 The minimap (bottom-left) turns with the camera (`LiveHud::paint_minimap_image`) and only its

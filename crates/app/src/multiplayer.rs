@@ -202,6 +202,7 @@ fn own_pose(game: &Game, me: &str) -> Pose {
         speed: v.linear_velocity.length(),
         steer: v.params.iter().zip(&v.wheels).find(|(p, _)| p.steers).map_or(0.0, |(_, w)| w.steering),
         rpm: game.car.drivetrain.engine.rpm() as f32,
+        redline: game.car.drivetrain.engine.config.redline_rpm as f32,
         throttle: game.car.drivetrain.engine.throttle as f32,
         gear: game.car.drivetrain.engine.gear,
         hp: (game.car.damage.hp / game.car.damage.max_hp.max(1.0)) as f32,
@@ -231,6 +232,7 @@ mod tests {
         g.tick(&Default::default());
         let p = own_pose(&g, "me");
         assert_eq!(p.brake, g.car.brake_lamp as f32);
+        assert_eq!(p.redline, g.car.drivetrain.engine.config.redline_rpm as f32);
         assert_eq!(p.misfires, g.car.drivetrain.engine.misfire_count);
         assert_eq!(p.limiter_cuts, g.car.drivetrain.engine.limiter_cut_count);
         assert_eq!(p.nitrous, g.car.drivetrain.engine.nitrous_delivering);

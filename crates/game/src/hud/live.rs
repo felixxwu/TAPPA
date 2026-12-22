@@ -327,9 +327,7 @@ impl LiveHud {
             return;
         }
         let mut y = top_label_start(self.mirror_bottom);
-        let c = &game.config;
-        let warning = chrome::off_road_text(game.systems.off_road_s, c.f64("off_road_warning_after_s"), c.f64("off_road_reset_timeout_s"));
-        if let Some(text) = warning {
+        if let Some(text) = game.off_road_hud() {
             y = chrome::paint_top_label(screen, y, &text, font, out) + TOP_LABEL_GAP;
         }
         if let Some((label, wait)) = game.spectate_hud() {

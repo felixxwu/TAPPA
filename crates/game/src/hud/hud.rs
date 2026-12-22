@@ -1,6 +1,7 @@
 //! The drive HUD's readout logic: gear and debug texts, grip cells, gauge tints, the health pulse and impact flash.
 
-use super::dial::Dial;
+use super::dial::{scale_for, Dial};
+use crate::Game;
 use ui::theme;
 
 pub const GRIP_CORNERS: [&str; 4] = ["FL", "FR", "RL", "RR"];
@@ -105,20 +106,51 @@ impl Default for Hud {
 }
 
 impl Hud {
+    pub fn update_health(&mut self, game: &Game, dt: f32) {
+        let (enabled, low) = (game.config.bool("hud_hp_enabled"), game.config.f64("hud_low_hp_warn_frac") as f32);
+        if let Some(watched) = game.spectate_pose() {
+            self.update_damage(None, enabled, low, dt);
+            if enabled {
+                self.show_hp(watched.hp.clamp(0.0, 1.0), low, dt);
+            }
+            return;
+        }
+        let (dm, dc) = (&game.car.damage, &game.car.dcfg);
+        let own = Damage { hp: dm.hp as f32, max_hp: dm.max_hp as f32, thermal: dm.thermal, cooling_broken: dm.cooling_broken, temp_fraction: dm.temp_fraction(dc) as f32, overheating: dm.is_overheating(dc) };
+        self.update_damage(Some(own), enabled, low, dt);
+    }
+
+    pub fn update_revs(&mut self, game: &Game) {
+        let e = &game.car.drivetrain.engine;
+        let own_redline = e.config.redline_rpm as f32;
+        let (rpm, redline, gear) = match game.spectate_pose() {
+            Some(watched) => (watched.rpm, if watched.redline > 0.0 { watched.redline } else { own_redline }, watched.gear),
+            None => (e.rpm() as f32, own_redline, e.gear),
+        };
+        self.dial.rpm = rpm;
+        self.dial.redline_rpm = redline;
+        self.dial.scale_rpm = scale_for(redline);
+        self.dial.gear_text = gear_text(gear);
+    }
+
+    fn show_hp(&mut self, frac: f32, low_hp_warn_frac: f32, dt: f32) {
+        self.dial.hp = frac;
+        let mut col = gauge_color(frac * HP_HUE_FULL);
+        if frac < low_hp_warn_frac {
+            self.hp_pulse_t += dt * HP_PULSE_SPEED;
+            col[3] = 0.35 + (1.0 - 0.35) * (0.5 + 0.5 * self.hp_pulse_t.sin());
+        } else {
+            self.hp_pulse_t = 0.0;
+        }
+        self.dial.hp_color = col;
+    }
+
     pub fn update_damage(&mut self, dmg: Option<Damage>, hp_enabled: bool, low_hp_warn_frac: f32, dt: f32) {
         self.dial.hp = -1.0;
         match dmg.filter(|_| hp_enabled) {
             Some(d) => {
                 let frac = if d.max_hp > 0.0 { (d.hp / d.max_hp).clamp(0.0, 1.0) } else { 0.0 };
-                self.dial.hp = frac;
-                let mut col = gauge_color(frac * HP_HUE_FULL);
-                if frac < low_hp_warn_frac {
-                    self.hp_pulse_t += dt * HP_PULSE_SPEED;
-                    col[3] = 0.35 + (1.0 - 0.35) * (0.5 + 0.5 * self.hp_pulse_t.sin());
-                } else {
-                    self.hp_pulse_t = 0.0;
-                }
-                self.dial.hp_color = col;
+                self.show_hp(frac, low_hp_warn_frac, dt);
                 if self.last_hp >= 0.0 && d.hp < self.last_hp {
                     let bump = (self.last_hp - d.hp) / d.max_hp * IMPACT_FLASH_GAIN;
                     self.impact_flash = (self.impact_flash + bump).min(IMPACT_FLASH_MAX);

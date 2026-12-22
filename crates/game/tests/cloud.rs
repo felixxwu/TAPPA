@@ -70,7 +70,7 @@ impl Server {
                 return reply(400, json!({"error": {"message": "TOKEN_EXPIRED"}}));
             }
             let form = String::from_utf8(req.body.clone().unwrap()).unwrap();
-            let token = form.split("refresh_token=").nth(1).unwrap().to_string();
+            let token = game::cloud::net::uri_decode(form.split("refresh_token=").nth(1).unwrap());
             return reply(200, json!({"id_token": "id2", "refresh_token": token, "user_id": token.trim_start_matches("r-"), "expires_in": "3600"}));
         }
         let uid = url.split("/users/").nth(1).unwrap().split('?').next().unwrap().to_string();
@@ -105,6 +105,14 @@ impl Device {
         profile.load_or_new(&*store);
         let cloud = Cloud::new(Rc::new(Fake(server.clone())), store.clone(), config);
         Device { cloud, profile, store, now: 1000.0 }
+    }
+
+    fn relaunch(&mut self, server: &Rc<RefCell<Server>>) {
+        self.profile.save_now(&*self.store);
+        self.profile = Profile::default();
+        self.profile.load_or_new(&*self.store);
+        self.cloud = Cloud::new(Rc::new(Fake(server.clone())), self.store.clone(), Config::new(false, "linux", false));
+        self.cloud.boot(None);
     }
 
     fn run(&mut self, seconds: f64) {
@@ -248,6 +256,43 @@ fn going_offline_retries_with_backoff_until_it_lands() {
     d.run(90.0);
     assert_eq!(d.cloud.sync_status(), Status::Synced);
     assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_launch_without_a_connection_catches_up_once_it_returns() {
+    let (server, mut a) = setup();
+    a.sign_in("a@b.co");
+    let mut b = Device::new(&server, Config::new(false, "linux", false));
+    b.sign_in("a@b.co");
+    a.earn(2);
+    a.run(12.0);
+
+    server.borrow_mut().offline = true;
+    b.relaunch(&server);
+    b.run(30.0);
+    assert_eq!(b.cloud.sync_status(), Status::Offline);
+    server.borrow_mut().offline = false;
+    b.run(90.0);
+    assert_eq!(b.cloud.sync_status(), Status::Synced);
+    assert_eq!(b.profile.doc["cars"].as_array().unwrap().len(), 2, "the newer cloud copy arrives without the player changing anything");
+    let settled = server.borrow().log.len();
+    b.run(90.0);
+    assert_eq!(server.borrow().log.len(), settled, "the retries stop once it is in step");
+}
+
+#[test]
+fn offline_progress_uploads_after_a_relaunch_that_was_also_offline() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    server.borrow_mut().offline = true;
+    d.earn(2);
+    d.run(12.0);
+    d.relaunch(&server);
+    d.run(30.0);
+    server.borrow_mut().offline = false;
+    d.run(90.0);
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 2);
+    assert!(!d.profile.has_unsynced());
 }
 
 #[test]

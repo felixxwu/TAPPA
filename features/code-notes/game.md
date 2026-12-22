@@ -31,7 +31,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/audio/engine_feed.rs`
 
 - `EngineAudio`: Edge memory for the nitrous cues, so each fires once.
-- `new_voice`: The engine's sound settings when they differ from the last ones returned: at the start, and after a new car, engine or part.
 - `frame`: Reads and clears the engine's one-shot flags. `dist_sq` is camera to car, `None` when there is no camera.
 - `synth_config`: The `config::Config` fields the engine synth (`synth::SynthConfig`) reads.
 
@@ -165,7 +164,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `suspended`: Held while something else (a benchmark's throwaway world) owns the profile.
 - `from_document`: `None` when the document has no `profile` field (unreadable).
 - `has_progress`: Real progress is more than the starting garage and a couple of checkpoints; used to avoid overwriting a career with a blank world.
-- `due`: True when the debounce or retry timer has fired and a background upload should start now.
+- `due`: True when a background sync should start now: the debounce timer fired with something to upload, or a retry timer fired (a retry runs with nothing to upload too, to look for a newer cloud copy).
 - `flush`: The last chance to upload (app closing); true when a pull should start now.
 - `stop`: Turns sync off and waits out any round trip already under way.
 - `push_wipe`: Uploads a freshly wiped profile above the old cloud copy, discarding any waiting conflict.
@@ -304,6 +303,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `grip_text`: One grip cell's text; `fraction` is not clamped (over 1 means sliding) and negative means no reading.
 - `from_hsv`: HSV to RGBA.
 - `Damage`: The car's damage readings this frame; `None` for a car with no damage model.
+- `update_health`: Feeds the health and heat gauges from the player's car, or from the watched player's pose while spectating; a pose carries no heat, so those readouts go blank.
+- `update_revs`: Feeds the rev counter from the player's car, or from the watched player's pose while spectating; a pose from an older build has no redline, so the player's own is used.
 - `update_damage`: Drives the dial's health rim, impact flash and heat gauge off the damage model.
 
 ## `crates/game/src/hud/live.rs`
@@ -591,6 +592,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `open_at`: Opens the pause menu with the cursor on card `card`.
 - `top`: The page that takes presses: the popup if one is up, else the main page.
 - `show`: Rebuilds the tree for the current view; the cursor lands on `focus` (a page key) when it still exists.
+- `refresh`: Rebuilds the page that is already up after a value on it changed, keeping its scroll; `show` starts a page at the top.
 - `toggle`: Esc or Start: opens the menu from the drive screen, else steps back like Back does.
 - `press`: One direction, accept or back press.
 - `step_press`: Left and right on a list's step row change its value, and Accept does nothing there (a code row also takes up, down and Accept); `None` for any other press.
@@ -1011,6 +1013,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `place_car_on_road`: Places the car on the nearest road point to `p`, facing along the road the way nearest its current heading (`level::Bake::road_pose`); falls back to `place_car_on` with no streamer.
 - `respawn`: A wreck goes back to the spawn, mended and cold.
 - `reset_to_road`: Onto the nearest road point, facing along it the way the car pointed; the nitrous charge is kept.
+- `off_road_hud`: The off-road countdown for the top of the screen. The clock stops where it was in a wreck and keeps running on the parked car while spectating, so both hide it.
 - `tick_road_recovery`: A stuck, off-road or fallen car goes back on the road; `throttling` is the driver's pedal.
 
 ## `crates/game/src/world_systems/rallies.rs`
@@ -1302,7 +1305,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `total_s`: The time the stage is judged on: the clock plus any cut penalty.
 - `lost_to_penalty`: Too slow only because of the cut penalty: the clock alone beat the target.
 - `pace_here`: When the ghost passes where the car is. Read off the ghost's own line, whose samples sit up to a few metres along from the road centre's.
-- `checkpoint`: The route sample of the last checkpoint passed (the start counts as one).
+- `checkpoint`: The route sample of the last checkpoint passed (the start counts as one). While the car is off the route it is the last one before it left: `progress` keeps creeping along beside the car, so counting from there would let a reset skip the road cut with no penalty.
 - `back_to_checkpoint`: The car was put back at the last checkpoint: progress goes back with it.
 - `left_m`: Metres of route left.
 - `tick`: One tick of `dt` seconds with the car at `p`; `stunts` the stunt money earned on the stage so far. Returns true when the phase changed.

@@ -72,7 +72,7 @@ default 1) that scales the fitted engine's torque. No screen sets it; `fitting::
 
 `fitting::apply` then pushes the result onto the live car (`push`): a new `Engine` from the config
 (keeping the current revs and a valid gear), the drivetrain config, mass and damage. The engine
-sound follows on its own: `EngineAudio::new_voice` (`crates/game/src/audio/engine_feed.rs`) sends the
+sound follows on its own: `EngineMix` (`crates/app/src/link.rs`) sends the
 audio thread a new voice whenever the fitted config's synth settings change
 ([engine-audio.md](engine-audio.md)).
 

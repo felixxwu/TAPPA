@@ -531,6 +531,14 @@ impl Game {
         self.car.drivetrain.engine.nitrous_charge = charge;
     }
 
+    pub fn off_road_hud(&self) -> Option<String> {
+        if self.systems.wrecked || self.systems.spectate.is_some() {
+            return None;
+        }
+        let c = &self.config;
+        crate::hud::chrome::off_road_text(self.systems.off_road_s, c.f64("off_road_warning_after_s"), c.f64("off_road_reset_timeout_s"))
+    }
+
     pub(crate) fn tick_road_recovery(&mut self, throttling: bool) {
         if self.car.damage.thermal && self.car.damage.hp <= 0.0 {
             self.systems.stuck_s = 0.0;

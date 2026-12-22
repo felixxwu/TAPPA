@@ -206,6 +206,12 @@ impl Menus {
         self.page = Some(page);
     }
 
+    fn refresh(&mut self, key: &str) {
+        let y = self.scroll_y();
+        self.show(Some(key));
+        self.restore_scroll(y);
+    }
+
     pub fn toggle(&mut self) -> Vec<Effect> {
         if self.is_open() {
             self.press(Action::Back)
@@ -528,7 +534,7 @@ impl Menus {
         let same = self.view == View::Run && self.is_open() && self.run_page.as_ref().is_some_and(|p| p.id == page.id);
         let keep = if same { self.page.as_ref().and_then(|p| p.selected_card(&self.tree)) } else { None };
         let keep_key = if same { self.focused_key() } else { None };
-        let keep_scroll = if same && page.list { self.scroll_node().map(|n| n.1) } else { None };
+        let keep_scroll = if same && page.list { self.scroll_y() } else { None };
         if !same {
             self.last_card = page.selected;
         }
@@ -546,7 +552,15 @@ impl Menus {
         }
         self.view = View::Run;
         self.show(keep_key.as_deref());
-        if let (Some(y), Some((n, _))) = (keep_scroll, self.scroll_node()) {
+        self.restore_scroll(keep_scroll);
+    }
+
+    fn scroll_y(&self) -> Option<f32> {
+        self.scroll_node().map(|n| n.1)
+    }
+
+    fn restore_scroll(&mut self, y: Option<f32>) {
+        if let (Some(y), Some((n, _))) = (y, self.scroll_node()) {
             self.set_scroll(n, y);
         }
     }
@@ -648,7 +662,7 @@ impl Menus {
         let Some(s) = [SLOT_KEYBOARD, SLOT_CONTROLLER].iter().position(|x| *x == slot) else { return false };
         self.capture = Some((i, s));
         self.model.capturing = Some(key.into());
-        self.show(Some(key));
+        self.refresh(key);
         true
     }
 
@@ -659,7 +673,7 @@ impl Menus {
     pub fn cancel_capture(&mut self) {
         if let Some((i, s)) = self.capture.take() {
             self.model.capturing = None;
-            self.show(Some(&format!("{}:{}", [SLOT_KEYBOARD, SLOT_CONTROLLER][s], settings::BINDINGS[i].0)));
+            self.refresh(&format!("{}:{}", [SLOT_KEYBOARD, SLOT_CONTROLLER][s], settings::BINDINGS[i].0));
         }
     }
 
@@ -672,7 +686,7 @@ impl Menus {
         self.capture = None;
         self.model.capturing = None;
         self.refresh_binds();
-        self.show(Some(&format!("{slot}:{}", settings::BINDINGS[i].0)));
+        self.refresh(&format!("{slot}:{}", settings::BINDINGS[i].0));
         vec![Effect::Bindings(bindings_to_json(&self.remap.bindings))]
     }
 
@@ -790,7 +804,7 @@ impl Menus {
                     Effect::Scheme(v)
                 }
             };
-            self.show(Some(key));
+            self.refresh(key);
             return vec![fx];
         }
         match key {
@@ -800,37 +814,37 @@ impl Menus {
             }
             "fullscreen" => {
                 self.model.fullscreen = !self.model.fullscreen;
-                self.show(Some(key));
+                self.refresh(key);
                 vec![Effect::Fullscreen(self.model.fullscreen)]
             }
             "racing_line" => {
                 self.model.racing_line = !self.model.racing_line;
-                self.show(Some(key));
+                self.refresh(key);
                 vec![Effect::RacingLine(self.model.racing_line)]
             }
             "mirror" => {
                 self.model.mirror = !self.model.mirror;
-                self.show(Some(key));
+                self.refresh(key);
                 vec![Effect::Mirror(self.model.mirror)]
             }
             "ffb_invert" if self.settings.page == SettingsPage::Wheel => {
                 self.model.ffb_invert = !self.model.ffb_invert;
-                self.show(Some(key));
+                self.refresh(key);
                 vec![Effect::FfbInvert(self.model.ffb_invert)]
             }
             "steer_assist" => {
                 self.model.steer_assist = !self.model.steer_assist;
-                self.show(Some(key));
+                self.refresh(key);
                 vec![Effect::SteerAssist(self.model.steer_assist)]
             }
             "manual_gearbox" if self.settings.page == SettingsPage::Controls => {
                 self.model.manual_gearbox = !self.model.manual_gearbox;
-                self.show(Some(key));
+                self.refresh(key);
                 vec![Effect::ManualGearbox(self.model.manual_gearbox)]
             }
             "dev_money" => {
                 self.model.dev_status = format!("Added {}.", ui::number::money(settings::DEV_MONEY_GRANT));
-                self.show(Some(key));
+                self.refresh(key);
                 vec![Effect::DevMoney]
             }
             "dev_weather" => {
@@ -839,17 +853,17 @@ impl Menus {
                 let at = ids.iter().position(|w| *w == now).unwrap_or(0);
                 let next = ids[(at + 1) % ids.len()].to_string();
                 self.model.dev_weather = if next.is_empty() { "Auto".into() } else { next.clone() };
-                self.show(Some(key));
+                self.refresh(key);
                 vec![Effect::DevWeather(next)]
             }
             "dev_mode" => {
                 self.model.dev_mode = !self.model.dev_mode;
-                self.show(Some(key));
+                self.refresh(key);
                 vec![Effect::DevMode(self.model.dev_mode)]
             }
             "dev_teleport" => {
                 self.model.dev_teleport_anywhere = !self.model.dev_teleport_anywhere;
-                self.show(Some(key));
+                self.refresh(key);
                 vec![Effect::DevTeleportAnywhere(self.model.dev_teleport_anywhere)]
             }
             "controls" if self.settings.page == SettingsPage::List => {
@@ -872,7 +886,7 @@ impl Menus {
             }
             "refresh_devices" if self.settings.page == SettingsPage::Devices => {
                 self.refresh_devices();
-                self.show(Some(key));
+                self.refresh(key);
                 vec![]
             }
             "info" => vec![],
@@ -894,7 +908,7 @@ impl Menus {
             "reset_bindings" if self.settings.page == SettingsPage::Bindings => {
                 self.remap.reset_defaults();
                 self.refresh_binds();
-                self.show(Some(key));
+                self.refresh(key);
                 vec![Effect::Bindings(bindings_to_json(&self.remap.bindings))]
             }
             k if self.settings.page == SettingsPage::Bindings && self.start_capture(k) => vec![],
@@ -907,7 +921,7 @@ impl Menus {
             "back" => self.back(),
             tune::RESET => {
                 self.tune = self.tune_default;
-                self.show(Some(key));
+                self.refresh(key);
                 tune::AXES.iter().zip(self.tune_default).map(|(a, v)| Effect::Tune(a.0.into(), v)).collect()
             }
             _ => vec![],
@@ -917,7 +931,7 @@ impl Menus {
     fn set(&mut self, key: &str, v: f32) -> Vec<Effect> {
         if let (View::Tune, Some(i)) = (self.view, tune::AXES.iter().position(|a| a.0 == key)) {
             self.tune[i] = v;
-            self.show(Some(key));
+            self.refresh(key);
             return vec![Effect::Tune(key.into(), v)];
         }
         let fx = match (self.view, key) {
@@ -959,7 +973,7 @@ impl Menus {
             }
             _ => return vec![],
         };
-        self.show(Some(key));
+        self.refresh(key);
         vec![fx]
     }
 

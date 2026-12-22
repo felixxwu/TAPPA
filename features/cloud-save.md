@@ -163,8 +163,10 @@ A replaced profile raises `Event::ProfileReplaced` and bumps `Profile::replaceme
 - **Nothing syncs while playing back recorded input** (`--play --inputs=file`): `Cloud::set_suspended`
   in `crates/app/src/play.rs`.
 - Failures (network, 429, 5xx) back off from `BACKOFF_START_SEC` (2 s) doubling to `BACKOFF_MAX_SEC`
-  (60 s), jittered by `gdcompat`'s `cloud_sync` stream. The retry queue is one "pending" bit: the
-  payload is always the whole current profile, so a retry never sends stale data.
+  (60 s), jittered by `gdcompat`'s `cloud_sync` stream, until a sync succeeds (`Sync::go_offline`). A
+  failed check is retried even with nothing to upload, so a game started offline still picks up a newer
+  cloud copy, or uploads the last session's progress, once the connection is back. The upload queue is one
+  "pending" bit: the payload is always the whole current profile, so a retry never sends stale data.
 
 ## The progress wipe clears the cloud too
 

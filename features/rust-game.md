@@ -193,7 +193,8 @@ within `REACH_M`); no shadow. Fence banners and gazebo valances with a designed 
 - `step_weather` (`tick_weather`, `show_weather`: config, tyres, crosswind), `step_road_recovery`
   (`tick_road_recovery`: stuck / off-road / void timers, `reset_to_road`; throttle held at a standstill
   counts as stuck, but not with the brake also held, which is a burnout). `LiveHud::paint`
-  shows `chrome::off_road_text` once `systems.off_road_s` passes `off_road_warning_after_s`.
+  shows `chrome::off_road_text` once `systems.off_road_s` passes `off_road_warning_after_s`
+  (`Game::off_road_hud`; nothing while wrecked or spectating).
 - `Game::respawn_at_spawn` puts the car on the bake's spawn pose (`level::Bake::spawn_pose`:
   the first spawn node, facing the second).
 
@@ -222,7 +223,7 @@ See [adaptive-graphics.md](adaptive-graphics.md).
 
 `crates/game/src/audio/`: `Audio` (beeps, bus volumes, queued commands, the trace `audio`
 row), `music_director.rs`, `schedule.rs`, `library.rs` (song table), `buses.rs`,
-`engine_feed.rs` (`EngineAudio::frame`, `synth_config`, `EngineAudio::new_voice`: the app's
+`engine_feed.rs` (`EngineAudio::frame`, `synth_config`: the app's
 `Sound::frame` sends a fresh `Synth` whenever the car, engine or parts change the sound
 settings, read from `Game::fitted`). Pure state: no threads, no device. `trace_tick` moves
 `Audio::take_beeps` into the trace as `beep` events. The app calls `Audio::update(now,

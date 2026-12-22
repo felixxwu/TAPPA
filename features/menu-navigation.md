@@ -80,7 +80,8 @@ field starts typing (`Outcome::StartedTyping`, `tree.editing`); while typing, Ba
 typing and leaves the cursor on the field instead of leaving the page, and Accept ends the
 edit (`Menus::press`). `Shell::typed` turns keys into text only while a field is being
 edited (US layout, Shift, Ctrl/Cmd+V paste, Backspace), so W/A/S/D type letters there
-rather than move the cursor. `Menus::caret_visible` blinks the caret.
+rather than move the cursor. A held Shift, Ctrl or Cmd counts as let go when the window loses
+focus (`Shell::set_away`), as its key-up goes to the other app. `Menus::caret_visible` blinks the caret.
 
 ## Pointer and touch
 
@@ -112,7 +113,7 @@ Two page shapes live in `common.rs`: `card_page` (a carousel, with optional acti
 buttons under it that act on the card last highlighted) and `list_page` (scrolling rows
 over a fixed footer; the pause menu uses it). List rows are `Press`, `Step`, `Code` or
 `Info`; greyed and info rows are skipped by the cursor. A rebuild keeps the focused key
-and the scroll.
+and the scroll, as does changing a value on a settings page (`Menus::refresh`).
 
 Other flows through `Menus`:
 - **Photo Mode** closes the menu and returns `Effect::PhotoMode`; the shell runs the

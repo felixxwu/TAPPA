@@ -1152,6 +1152,33 @@ mod menus {
     }
 
     #[test]
+    fn changing_a_setting_down_a_scrolled_page_leaves_the_page_where_it_was() {
+        let Some(font) = font() else { return };
+        for (sub, row) in [("wheel", "wheel_linearity"), ("bindings", "reset_bindings"), ("bindings", "controller:pause")] {
+            let mut m = Menus::default();
+            open_settings(&mut m, &font);
+            for key in ["controls", sub] {
+                focus(&mut m, key);
+                m.press(Nav::Accept);
+                laid_out(&mut m, &font);
+            }
+            while at(&m).as_deref() != Some("back") {
+                m.press(Nav::Down);
+                laid_out(&mut m, &font);
+            }
+            let top = |m: &Menus| m.tree.n(m.page.as_ref().unwrap().node(row).unwrap()).rect.y;
+            focus(&mut m, row);
+            let before = top(&m);
+            assert!(in_view(&m, row));
+            m.press(Nav::Accept);
+            m.press(Nav::Right);
+            laid_out(&mut m, &font);
+            assert_eq!(top(&m), before, "{row} on {sub}");
+            assert!(in_view(&m, row));
+        }
+    }
+
+    #[test]
     fn closing_the_menu_with_a_row_held_down_forgets_the_press() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();

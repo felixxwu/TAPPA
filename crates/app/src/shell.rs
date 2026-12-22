@@ -7,7 +7,7 @@ use game::hud::dial;
 use game::hud::live::{teleport_anywhere, LiveHud, MapOut};
 use game::hud::map_page::MapInput;
 use game::DebugOverlay;
-use game::hud::hud::{boost_text, corner_index, gear_text, seed_text, Damage as HudDamage, Hud};
+use game::hud::hud::{boost_text, corner_index, gear_text, seed_text, Hud};
 use game::input::remap::SETTING_KEY as BINDINGS_KEY;
 use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::menus::{caret_visible, Effect, Menus};
@@ -923,6 +923,14 @@ impl Shell {
 
     pub fn set_away(&mut self, away: bool) {
         self.idle.set_away(away);
+        if away {
+            self.mods = [false; 2];
+            if let Some(p) = &mut self.photo {
+                p.held.clear();
+                p.drag = None;
+                p.cam.boost = false;
+            }
+        }
     }
 
     pub fn photo_eye(&mut self, game: &Game, clip: [f32; 2]) -> Option<Option<[f32; 15]>> {
@@ -1299,27 +1307,16 @@ impl Shell {
 
     fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
         let e = &game.car.drivetrain.engine;
-        let redline = e.config.redline_rpm as f32;
-        let (dm, dc) = (&game.car.damage, &game.car.dcfg);
-        let dmg = HudDamage { hp: dm.hp as f32, max_hp: dm.max_hp as f32, thermal: dm.thermal, cooling_broken: dm.cooling_broken, temp_fraction: dm.temp_fraction(dc) as f32, overheating: dm.is_overheating(dc) };
-        self.hud.update_damage(Some(dmg), game.config.bool("hud_hp_enabled"), game.config.f64("hud_low_hp_warn_frac") as f32, dt);
+        self.hud.update_health(game, dt);
+        self.hud.update_revs(game);
         let d = &mut self.hud.dial;
-        d.rpm = e.rpm() as f32;
-        d.scale_rpm = dial::scale_for(redline);
-        d.redline_rpm = redline;
-        d.gear_text = gear_text(e.gear);
         d.speed_mph = game.car.vehicle.linear_velocity.length() * 2.236_936;
         d.boost = if e.config.has_forced_induction() { e.boost_reading().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous = if e.config.has_nitrous() { e.nitrous_fraction().clamp(0.0, 1.0) as f32 } else { -1.0 };
         d.nitrous_on = e.nitrous_delivering;
         d.abs = game.car.drivetrain.abs_light();
         if let Some(p) = game.spectate_pose() {
-            d.rpm = p.rpm;
-            d.gear_text = gear_text(p.gear);
             d.speed_mph = p.speed * 2.236_936;
-            if d.hp >= 0.0 {
-                d.hp = p.hp;
-            }
             (d.boost, d.nitrous, d.nitrous_on, d.abs) = (-1.0, -1.0, false, None);
         }
         let covered = self.menus.is_open() || self.photo.is_some() || self.live.as_ref().is_some_and(|l| l.page.open);
@@ -1496,6 +1493,41 @@ mod tests {
         assert_eq!(key_char("Digit2", true), Some('@'));
         assert_eq!(key_char("Digit7", false), Some('7'));
         assert_eq!(key_char("Enter", false), None);
+    }
+
+    #[test]
+    fn a_modifier_held_while_the_window_loses_focus_is_let_go() {
+        let Ok(font) = pollster::block_on(load_font(concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral"))) else { return };
+        let Ok(gpu) = pollster::block_on(Gpu::new(false)) else { return };
+        let mut shell = Shell::with_font(&gpu, font);
+        for code in ["MetaLeft", "ShiftLeft"] {
+            shell.typed(&DeviceEvent::Key { code: code.into(), pressed: true });
+        }
+        assert_eq!(shell.mods, [true, true]);
+        shell.set_away(true);
+        assert_eq!(shell.mods, [false, false]);
+    }
+
+    #[test]
+    fn the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held() {
+        let Ok(font) = pollster::block_on(load_font(concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral"))) else { return };
+        let Ok(gpu) = pollster::block_on(Gpu::new(false)) else { return };
+        let mut shell = Shell::with_font(&gpu, font);
+        let params = PhotoParams { move_speed: 10.0, boost_multiplier: 3.0, fov_min: 10.0, fov_max: 90.0, wheel_zoom_step: 5.0, look_stick_speed_deg: 90.0 };
+        let cam = PhotoCamera::enter(params, &gdcompat::Transform3D::IDENTITY, 60.0);
+        shell.photo = Some(Photo { cam, held: Default::default(), pad: [0.0; 6], drag: None, look: [0.01; 2], legend: true, shot: Shot::Idle });
+        for code in ["KeyW", "KeyB"] {
+            shell.photo_input(&DeviceEvent::Key { code: code.into(), pressed: true });
+        }
+        shell.photo_input(&DeviceEvent::MouseButton { button: Button::Left, pressed: true });
+        shell.photo_step(0.1);
+        let pose = |s: &Shell| s.photo.as_ref().map(|p| (p.cam.position, p.cam.yaw(), p.cam.boost)).unwrap();
+        let before = pose(&shell);
+        assert!(before.0.length() > 0.0 && before.2);
+        shell.set_away(true);
+        shell.photo_step(0.1);
+        shell.photo_input(&DeviceEvent::MouseMove { x: 300.0, y: 0.0 });
+        assert_eq!(pose(&shell), (before.0, before.1, false));
     }
 
     #[test]

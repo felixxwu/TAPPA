@@ -55,6 +55,8 @@ pub struct Pose {
     #[serde(default)]
     pub rpm: f32,
     #[serde(default)]
+    pub redline: f32,
+    #[serde(default)]
     pub throttle: f32,
     #[serde(default)]
     pub gear: i32,
@@ -204,14 +206,15 @@ impl Lobby {
                 if bake != self.bake {
                     return vec![send(Some(from), Msg::Refused(format!("Different map data (yours {}, host {})", short_key(&bake), short_key(&self.bake))))];
                 }
-                match self.members.iter().position(|m| *m == from) {
-                    Some(_) => {}
-                    None if self.members.len() >= MAX_PLAYERS => {
-                        return vec![send(Some(from), Msg::Refused("Lobby is full".into()))];
-                    }
-                    None => self.members.push(from.to_string()),
+                if self.members.iter().any(|m| *m == from) {
+                    return vec![send(None, Msg::Members(self.members.clone()))];
                 }
-                vec![send(None, Msg::Members(self.members.clone()))]
+                if self.members.len() >= MAX_PLAYERS {
+                    return vec![send(Some(from), Msg::Refused("Lobby is full".into()))];
+                }
+                self.members.push(from.to_string());
+                let invite = self.offer.clone().map(|(opponent, seed)| send(Some(from), Msg::Propose { opponent, seed }));
+                std::iter::once(send(None, Msg::Members(self.members.clone()))).chain(invite).collect()
             }
             Msg::Accept { .. } => self.take_accept(from),
             Msg::Decline => self.decline(),
@@ -769,6 +772,22 @@ mod tests {
         room.act("g2", |l| l.accept("car"));
         room.pump(0.0);
         assert!(room.all_got(&start));
+    }
+
+    #[test]
+    fn a_player_who_joins_while_cars_are_being_picked_is_invited_too() {
+        let mut room = Room::new(2);
+        room.act("h", |l| l.propose("rival", 42));
+        room.act("h", |l| l.accept("car"));
+        room.pump(0.0);
+        room.add();
+        assert_eq!(room.events("g2"), vec![Event::Proposed { opponent: "rival".into(), seed: 42 }]);
+        assert_eq!(room.events("g1").len(), 1, "players already asked are not asked again");
+        for w in ["g1", "g2"] {
+            room.act(w, |l| l.accept("car"));
+            room.pump(0.0);
+        }
+        assert!(room.all_got(&Event::Start { opponent: "rival".into(), seed: 42 }));
     }
 
     #[test]

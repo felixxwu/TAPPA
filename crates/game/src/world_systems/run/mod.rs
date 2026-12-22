@@ -316,9 +316,9 @@ impl Run {
     pub fn checkpoint(&self) -> usize {
         let Some(last) = self.cum.len().checked_sub(1) else { return 0 };
         let step = self.params.checkpoint_m.max(1.0) as f32;
-        let at = self.cum.get(self.progress).copied().unwrap_or(0.0);
-        let mark = (at / step).floor() * step;
-        self.cum[..=self.progress.min(last)].iter().rposition(|c| *c <= mark).unwrap_or(0)
+        let reached = self.left_route.map_or(self.progress, |(left, _)| left).min(last);
+        let mark = (self.cum[reached] / step).floor() * step;
+        self.cum[..=reached].iter().rposition(|c| *c <= mark).unwrap_or(0)
     }
 
     pub fn back_to_checkpoint(&mut self) -> usize {
@@ -683,6 +683,17 @@ mod tests {
         assert_eq!(r.checkpoint(), 3);
         assert_eq!(r.back_to_checkpoint(), 3);
         assert_eq!(r.progress, 3);
+    }
+
+    #[test]
+    fn a_reset_off_the_route_goes_back_to_before_it_was_left_not_past_the_road_cut() {
+        let mut r = Run::new("x", "o", 1.0, 1, params());
+        r.begin_stage(straight(31), steady(32));
+        drive_through(&mut r, &[[20.0, 0.0], [40.0, 0.0], [90.0, 30.0], [170.0, 30.0]]);
+        assert!(r.off_route());
+        assert_eq!(r.back_to_checkpoint(), 3);
+        r.tick(0.1, [30.0, 0.0], false, 0);
+        assert_eq!((r.progress, r.off_route(), r.penalty_s), (3, false, 0.0));
     }
 
     #[test]

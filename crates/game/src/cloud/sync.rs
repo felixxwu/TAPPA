@@ -129,13 +129,15 @@ impl Sync {
     pub fn due(&self) -> bool {
         let now = self.clock.get();
         let mut st = self.st.borrow_mut();
-        let fired = st.debounce_due.is_some_and(|d| now >= d) | st.retry_due.is_some_and(|d| now >= d);
+        let retry = st.retry_due.is_some_and(|d| now >= d);
+        let fired = retry || st.debounce_due.is_some_and(|d| now >= d);
+        let wanted = retry || (fired && st.pending);
         if fired {
             st.debounce_due = None;
             st.retry_due = None;
         }
         drop(st);
-        fired && self.should_upload()
+        wanted && self.may_start()
     }
 
     pub fn flush(&self) -> bool {
@@ -143,16 +145,16 @@ impl Sync {
             return false;
         }
         self.st.borrow_mut().debounce_due = None;
-        self.should_upload()
+        self.may_start()
     }
 
-    fn should_upload(&self) -> bool {
+    fn may_start(&self) -> bool {
         let now = self.clock.get();
-        let (pending, blocked, refused, busy) = {
+        let (blocked, refused, busy) = {
             let st = self.st.borrow();
-            (st.pending, st.blocked_by_conflict, st.remote_refused, st.busy || st.pulling)
+            (st.blocked_by_conflict, st.remote_refused, st.busy || st.pulling)
         };
-        if !pending || blocked || refused || !self.can_sync() {
+        if blocked || refused || !self.can_sync() {
             return false;
         }
         if busy {
@@ -375,11 +377,7 @@ impl Sync {
         } else {
             self.st.borrow_mut().debounce_due = Some(self.clock.get() + PUSH_DEBOUNCE_SEC);
         }
-        {
-            let mut st = self.st.borrow_mut();
-            st.last_sync_utc = stamp;
-            st.backoff = BACKOFF_START_SEC;
-        }
+        self.st.borrow_mut().last_sync_utc = stamp;
         self.set_status(Status::Synced, "Up to date");
         Out::ok()
     }
@@ -527,17 +525,19 @@ impl Sync {
         self.set_status(Status::Offline, message);
         let now = self.clock.get();
         let mut st = self.st.borrow_mut();
-        if st.pending {
-            let jitter = st.rng.randf_range(0.8, 1.2) as f64;
-            st.retry_due = Some(now + st.backoff * jitter);
-            st.backoff = (st.backoff * 2.0).min(BACKOFF_MAX_SEC);
-        }
+        let jitter = st.rng.randf_range(0.8, 1.2) as f64;
+        st.retry_due = Some(now + st.backoff * jitter);
+        st.backoff = (st.backoff * 2.0).min(BACKOFF_MAX_SEC);
     }
 
     fn set_status(&self, status: Status, message: &str) {
         let mut st = self.st.borrow_mut();
         st.status = status;
         st.status_message = message.to_string();
+        if status == Status::Synced {
+            st.retry_due = None;
+            st.backoff = BACKOFF_START_SEC;
+        }
         drop(st);
         self.events.borrow_mut().push(Event::StateChanged);
     }

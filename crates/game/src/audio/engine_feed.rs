@@ -9,19 +9,9 @@ use synth::{attenuation_db, Inputs, SynthConfig};
 pub struct EngineAudio {
     prev_nitrous_on: bool,
     prev_nitrous_empty: bool,
-    voice: Option<SynthConfig>,
 }
 
 impl EngineAudio {
-    pub fn new_voice(&mut self, cfg: &Config) -> Option<SynthConfig> {
-        let voice = Some(synth_config(cfg));
-        if voice == self.voice {
-            return None;
-        }
-        self.voice = voice;
-        self.voice.clone()
-    }
-
     pub fn frame(&mut self, engine: &mut Engine, cfg: &Config, wheel_speed: f64, dist_sq: Option<f64>) -> (EngineFrame, Vec<Cue>) {
         let floor = cfg.f64("engine_audio_max_attenuation_db");
         let volume_db = dist_sq.map_or(0.0, |d| attenuation_db(d, cfg.f64("engine_audio_ref_distance_m"), floor));

@@ -18,7 +18,8 @@
 (`the_inset_is_centred_at_the_top_and_keeps_its_aspect`) and `crates/render/tests/renderer.rs`
 (`the_rear_mirror_draws_a_second_view_and_insets_it_top_centre`), and `crates/app/tests/mirror_frames.rs`
 (`the_label_box_matches_the_drawn_inset_in_the_window_and_in_screenshots`), and `crates/render/src/cockpit.rs`
-(`faces_of_different_colours_never_share_a_plane_where_they_overlap`).
+(`faces_of_different_colours_never_share_a_plane_where_they_overlap`), and
+`crates/app/src/shell.rs` (`the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held`).
 
 The driving camera has three modes, `ORDER = [Chase, Bonnet, Cockpit]` (chase is the default),
 cycled with the `cycle_camera` action (C, or gamepad Y / North; `crates/game/src/input/table.rs`) or
@@ -177,6 +178,8 @@ reopens the pause menu at "Photo Mode".
   Shift / Ctrl go up and down on world Y, a left-button drag looks (yaw and pitch, pitch clamped to
   ±`PITCH_LIMIT_DEG`, no roll), the wheel zooms by `photo_wheel_zoom_step` a notch, B (held) boosts by
   `photo_boost_multiplier`, P takes a photo, H hides the controls legend, Esc leaves.
+- Held keys, the boost and a look drag count as let go when the window loses focus (`Shell::set_away`),
+  as their release goes to the other app.
 - **Gamepad:** left stick flies, right stick looks at `chase_look_stick_speed` degrees per second,
   triggers go down / up, L3 boosts, X takes a photo, Start leaves. Sticks have a `STICK_DEADZONE`.
 - **Touch:** a drag looks (`photo_touch_look_sensitivity`, separate from the mouse's

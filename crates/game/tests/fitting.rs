@@ -149,10 +149,11 @@ fn swapping_the_car_keeps_it_in_place_and_replaces_the_body() {
 
 #[test]
 fn fitting_another_engine_gives_the_audio_its_voice() {
+    use game::audio::engine_feed::synth_config;
     let Some(mut g) = game() else { return };
     fitting::start(&mut g);
     assert!(fitting::apply(&mut g));
-    let first = g.audio.engine.new_voice(&g.fitted).unwrap();
+    let first = synth_config(&g.fitted);
     let mix = first.engine_low_octave_mix + 0.25;
     for e in &mut g.catalogue.engines {
         let config::Value::Map(fields) = e else { panic!() };
@@ -160,7 +161,7 @@ fn fitting_another_engine_gives_the_audio_its_voice() {
         fields.push(("low_octave_mix".into(), config::Value::Float(mix)));
     }
     assert!(fitting::apply(&mut g));
-    assert_eq!(g.audio.engine.new_voice(&g.fitted).map(|v| v.engine_low_octave_mix), Some(mix));
+    assert_eq!(synth_config(&g.fitted).engine_low_octave_mix, mix);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Raw device events (keys, mouse, touch, gamepad) in engine-independent form; the app maps them to actions.
 
 use winit::event::{ElementState, MouseButton, TouchPhase, WindowEvent};
-use winit::keyboard::PhysicalKey;
+use winit::keyboard::{KeyCode, PhysicalKey};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PadButton {
@@ -68,6 +68,8 @@ pub enum DeviceEvent {
 
 pub fn key_code(key: PhysicalKey) -> Option<String> {
     match key {
+        PhysicalKey::Code(KeyCode::SuperLeft) => Some("MetaLeft".into()),
+        PhysicalKey::Code(KeyCode::SuperRight) => Some("MetaRight".into()),
         PhysicalKey::Code(c) => Some(format!("{c:?}")),
         PhysicalKey::Unidentified(_) => None,
     }
@@ -264,12 +266,14 @@ pub fn touchscreen() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winit::keyboard::{KeyCode, NativeKeyCode};
+    use winit::keyboard::NativeKeyCode;
 
     #[test]
     fn keys_use_dom_code_names() {
         assert_eq!(key_code(PhysicalKey::Code(KeyCode::KeyW)).as_deref(), Some("KeyW"));
         assert_eq!(key_code(PhysicalKey::Code(KeyCode::ArrowUp)).as_deref(), Some("ArrowUp"));
+        assert_eq!(key_code(PhysicalKey::Code(KeyCode::SuperLeft)).as_deref(), Some("MetaLeft"));
+        assert_eq!(key_code(PhysicalKey::Code(KeyCode::SuperRight)).as_deref(), Some("MetaRight"));
         assert_eq!(key_code(PhysicalKey::Unidentified(NativeKeyCode::Unidentified)), None);
     }
 
