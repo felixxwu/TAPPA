@@ -1103,6 +1103,69 @@ mod menus {
     }
 
     #[test]
+    fn a_trackpad_scrolls_a_list_by_how_far_the_fingers_moved() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        open_settings(&mut m, &font);
+        let root = m.roots()[0];
+        let y = |m: &Menus| m.tree.descendants(root).into_iter().find_map(|i| match m.tree.n(i).kind {
+            ui::layout::Kind::Scroll { scroll_y, .. } => Some(scroll_y),
+            _ => None,
+        }).unwrap();
+        m.wheel(1.0);
+        let notch = y(&m);
+        assert!(notch > 0.0);
+        m.wheel(0.0);
+        m.wheel(-0.0);
+        assert_eq!(y(&m), notch, "a sideways swipe leaves the list alone");
+        for _ in 0..4 {
+            m.wheel(0.25);
+        }
+        assert!((y(&m) - 2.0 * notch).abs() < 0.01, "four quarter notches add up to one");
+        m.wheel(-0.5);
+        assert!((y(&m) - 1.5 * notch).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_slider_follows_the_pointer_until_release() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.model.master = 0.0;
+        open_settings(&mut m, &font);
+        focus(&mut m, "audio");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        let track = m.tree.n(m.page.as_ref().unwrap().node("master").unwrap()).rect;
+        let at = |part: f32| [track.x + track.w * part, track.center()[1]];
+        let near = |m: &Menus, part: f32| (m.model.master - part).abs() < 0.03;
+        m.pointer_down(at(0.25));
+        assert!(near(&m, 0.25));
+        assert!(matches!(m.pointer_move(at(0.5))[..], [Effect::Master(_)]), "a second move before the next layout still counts");
+        assert!(near(&m, 0.5));
+        laid_out(&mut m, &font);
+        m.pointer_move(at(0.75));
+        assert!(near(&m, 0.75));
+        assert_eq!(m.pointer_move(at(0.75)), vec![], "holding still changes nothing");
+        m.pointer_up(at(0.75));
+        m.pointer_move(at(0.25));
+        assert!(near(&m, 0.75), "released");
+    }
+
+    #[test]
+    fn closing_the_menu_with_a_row_held_down_forgets_the_press() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open();
+        laid_out(&mut m, &font);
+        let p = m.tree.n(m.page.as_ref().unwrap().node("Map").unwrap()).rect.center();
+        m.pointer_down(p);
+        m.toggle();
+        assert!(!m.is_open());
+        assert_eq!(m.pointer_move([p[0], p[1] - 200.0]), vec![]);
+        assert_eq!(m.pointer_up(p), vec![]);
+    }
+
+    #[test]
     fn key_bindings_entry_is_hidden_on_touch() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();

@@ -6,6 +6,8 @@ use gdcompat::{is_equal_approx, lerpf, move_toward, Rng};
 use std::f64::consts::TAU;
 
 pub const BOV_BOOST_THRESHOLD: f64 = 0.3;
+pub const BOV_OPEN_THROTTLE: f64 = 0.1;
+pub const BOV_CLOSED_THROTTLE: f64 = 0.05;
 pub const THROTTLE_DEADBAND: f64 = 0.001;
 pub const TORQUE_RAMP_TIME: f64 = 0.1;
 pub const MIN_REDLINE_IDLE_RATIO: f64 = 1.5;
@@ -38,7 +40,7 @@ pub struct Engine {
     pub nitrous_emptied: bool,
     pub prev_nitrous: bool,
     has_nitrous: bool,
-    pub prev_throttle: f64,
+    bov_armed: bool,
     pub prev_shifting: bool,
     pub misfire_level: f64,
     pub misfire_timer: f64,
@@ -75,7 +77,7 @@ impl Engine {
             nitrous_emptied: false,
             prev_nitrous: false,
             has_nitrous,
-            prev_throttle: 0.0,
+            bov_armed: false,
             prev_shifting: false,
             misfire_level: 0.0,
             misfire_timer: 0.0,
@@ -236,7 +238,7 @@ impl Engine {
         self.nitrous_event = false;
         self.nitrous_emptied = false;
         self.prev_nitrous = false;
-        self.prev_throttle = 0.0;
+        self.bov_armed = false;
         self.prev_shifting = false;
     }
 
@@ -363,7 +365,7 @@ impl Engine {
             self.omega_turbo = 0.0;
             self.boost = 0.0;
             self.antilag_active = false;
-            self.prev_throttle = throttle_in;
+            self.bov_armed = false;
             return;
         }
         let exhaust_throttle = if self.shift_timer > 0.0 { 0.0 } else { throttle_in };
@@ -372,14 +374,14 @@ impl Engine {
         self.boost = boost_fraction(self.omega_turbo, c.turbo_omega_ref);
         let shifting = self.shift_timer > 0.0;
         if self.boost > BOV_BOOST_THRESHOLD {
-            if self.prev_throttle > 0.1 && throttle_in <= 0.05 {
+            if self.bov_armed && throttle_in <= BOV_CLOSED_THROTTLE {
                 self.bov_event = true;
             } else if shifting && !self.prev_shifting {
                 self.bov_event = true;
             }
         }
         self.antilag_active = c.turbo_antilag && throttle_in <= 0.05 && self.boost > 0.05;
-        self.prev_throttle = throttle_in;
+        self.bov_armed = throttle_in > BOV_OPEN_THROTTLE || (self.bov_armed && throttle_in > BOV_CLOSED_THROTTLE);
         self.prev_shifting = shifting;
     }
 
@@ -396,7 +398,7 @@ impl Engine {
             "sc_boost": self.sc_boost, "nitrous_charge": self.nitrous_charge,
             "nitrous_active": self.nitrous_active, "nitrous_delivering": self.nitrous_delivering,
             "nitrous_event": self.nitrous_event, "nitrous_emptied": self.nitrous_emptied,
-            "_prev_nitrous": self.prev_nitrous, "_prev_throttle": self.prev_throttle,
+            "_prev_nitrous": self.prev_nitrous, "_bov_armed": self.bov_armed,
             "_prev_shifting": self.prev_shifting, "misfire_level": self.misfire_level,
             "_misfire_timer": self.misfire_timer, "rev_limit_scale": self.rev_limit_scale,
             "misfire_count": self.misfire_count, "limiter_cut_count": self.limiter_cut_count,
@@ -428,7 +430,7 @@ impl Engine {
         self.nitrous_event = b("nitrous_event");
         self.nitrous_emptied = b("nitrous_emptied");
         self.prev_nitrous = b("_prev_nitrous");
-        self.prev_throttle = f("_prev_throttle");
+        self.bov_armed = b("_bov_armed");
         self.prev_shifting = b("_prev_shifting");
         self.misfire_level = f("misfire_level");
         self.misfire_timer = f("_misfire_timer");
@@ -875,6 +877,26 @@ mod tests {
         }
         assert!(e.omega_turbo < spooled);
         assert!(e.bov_event);
+    }
+
+    #[test]
+    fn a_trigger_eased_shut_blows_off_once_like_a_snapped_one() {
+        let blow_offs = |pedal: &[f64]| {
+            let mut e = Engine::new(EngineConfig { turbo_enabled: true, turbo_boost_gain: 0.5, ..cfg() });
+            e.gear = 0;
+            e.omega_turbo = e.config.turbo_omega_ref;
+            pedal
+                .iter()
+                .filter(|&&throttle| {
+                    e.step(1.0 / 60.0, throttle, 0.0, false);
+                    std::mem::take(&mut e.bov_event)
+                })
+                .count()
+        };
+        assert_eq!(blow_offs(&[1.0, 0.0, 0.0]), 1);
+        assert_eq!(blow_offs(&[1.0, 0.5, 0.08, 0.0, 0.0]), 1);
+        assert_eq!(blow_offs(&[1.0, 0.08, 0.07, 0.08]), 0);
+        assert_eq!(blow_offs(&[0.0, 0.08, 0.0]), 0);
     }
 
     #[test]

@@ -10,7 +10,8 @@
 part), `crates/game/src/audio/engine_feed.rs` and `crates/synth/src/lib.rs` (whistle / BOV /
 anti-lag / whine audio).
 
-**Tests:** `crates/engine_sim/src/engine.rs` (`turbo_spools_with_throttle_and_bleeds_without_it`),
+**Tests:** `crates/engine_sim/src/engine.rs` (`turbo_spools_with_throttle_and_bleeds_without_it`,
+`a_trigger_eased_shut_blows_off_once_like_a_snapped_one`),
 `crates/game/tests/fitting.rs` (`a_supercharger_adds_pull_to_every_car`,
 `an_engine_level_adds_the_same_share_of_power_with_or_without_a_turbo`),
 `crates/synth/src/lib.rs` (`blow_off_adds_sound_after_lift`),
@@ -88,7 +89,9 @@ extra torque, fuel cost or wear.
 ## Blow-off valve (BOV)
 
 `bov_event` is set when boost is above `BOV_BOOST_THRESHOLD` (0.3) and either the throttle
-snaps shut (previous > 0.1, now ≤ 0.05) or a gear shift starts. It stays set until the audio
+closes or a gear shift starts. Closing means falling to `BOV_CLOSED_THROTTLE` (0.05) after being
+above `BOV_OPEN_THROTTLE` (0.1), however many ticks a trigger or pedal spends in between
+(`bov_armed` remembers it was open). It stays set until the audio
 feed takes it (`EngineFeed::frame`, `std::mem::take`), so a blow-off is never missed between
 audio frames. No effect on the physics.
 

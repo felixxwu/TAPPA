@@ -14,7 +14,7 @@ use super::conflict;
 use super::settings::{self, AccountModel, DeviceReport, Settings, SettingsModel, SettingsPage};
 use super::tune;
 use super::wreck;
-use ui::layout::{Kind, NodeId};
+use ui::layout::{Kind, NodeId, Rect};
 use ui::nav::{self, Action, Nav};
 use ui::Tree;
 
@@ -66,7 +66,7 @@ enum View {
     Run,
 }
 
-const WHEEL_STEP: f32 = 60.0;
+const WHEEL_NOTCH_SCROLL: f32 = 100.0;
 const SCROLL_DRAG_THRESHOLD: f32 = 8.0;
 
 struct ScrollDrag {
@@ -74,6 +74,11 @@ struct ScrollDrag {
     start: f32,
     from: f32,
     moved: bool,
+}
+
+struct SliderDrag {
+    key: String,
+    track: Rect,
 }
 
 struct Drag {
@@ -107,6 +112,7 @@ pub struct Menus {
     view: View,
     drag: Option<Drag>,
     scroll: Option<ScrollDrag>,
+    slider: Option<SliderDrag>,
     pressed: Option<NodeId>,
     pressed_again: bool,
     last_card: usize,
@@ -116,7 +122,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, pressed: None, pressed_again: false, last_card: 0 };
+        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0 };
         m.refresh_binds();
         m
     }
@@ -156,9 +162,16 @@ impl Menus {
         self.pause.resume();
         self.popup = None;
         self.page = None;
+        self.release_pointer();
+        self.tree = Tree::new();
+    }
+
+    fn release_pointer(&mut self) {
         self.glide = None;
         self.drag = None;
-        self.tree = Tree::new();
+        self.scroll = None;
+        self.slider = None;
+        self.pressed = None;
     }
 
     fn top(&self) -> Option<&Page> {
@@ -167,10 +180,7 @@ impl Menus {
 
     fn show(&mut self, focus: Option<&str>) {
         self.tree = Tree::new();
-        self.glide = None;
-        self.drag = None;
-        self.scroll = None;
-        self.pressed = None;
+        self.release_pointer();
         let page = match self.view {
             View::Pause => pause::build(&mut self.tree, &self.pause_model, &self.pause.return_card),
             View::PauseCar => pause::build_car(&mut self.tree, &self.pause_model, &self.pause.return_card),
@@ -962,10 +972,7 @@ impl Menus {
 
     pub fn pointer_down(&mut self, p: [f32; 2]) -> Vec<Effect> {
         self.cancel_capture();
-        self.drag = None;
-        self.scroll = None;
-        self.glide = None;
-        self.pressed = None;
+        self.release_pointer();
         self.note_card();
         if self.popup.is_none() {
             let off_cards = self.hit(p).is_some() && self.page.as_ref().is_some_and(|pg| pg.card_at(&self.tree, p).is_none());
@@ -975,15 +982,20 @@ impl Menus {
             }
         }
         let hit = self.hit(p);
-        if !hit.is_some_and(|n| matches!(self.tree.n(n).kind, Kind::Slider { .. })) {
+        let on_slider = hit.is_some_and(|n| matches!(self.tree.n(n).kind, Kind::Slider { .. }));
+        if !on_slider {
             self.scroll = self.scroll_at(p);
         }
         let Some(n) = hit else { return vec![] };
         self.pressed_again = self.tree.focus == Some(n);
         self.tree.focus = Some(n);
         self.tree.editing = false;
+        if on_slider {
+            self.slider = self.focused_key().map(|key| SliderDrag { key, track: self.tree.n(n).rect });
+            return self.slide_to(p);
+        }
         self.pressed = Some(n);
-        self.slide_to(n, p)
+        vec![]
     }
 
     fn scroll_at(&self, p: [f32; 2]) -> Option<ScrollDrag> {
@@ -1000,23 +1012,25 @@ impl Menus {
         self.tree.dirty_layout = true;
     }
 
-    pub fn wheel(&mut self, dy: f32) {
+    pub fn wheel(&mut self, notches: f32) {
         let Some(root) = self.top().map(|p| p.root) else { return };
         let Some(node) = self.tree.descendants(root).into_iter().find(|&i| matches!(self.tree.n(i).kind, Kind::Scroll { .. })) else { return };
         let Kind::Scroll { scroll_y, .. } = self.tree.n(node).kind else { return };
-        self.set_scroll(node, scroll_y + dy.signum() * WHEEL_STEP);
+        self.set_scroll(node, scroll_y + notches * WHEEL_NOTCH_SCROLL);
     }
 
-    fn slide_to(&mut self, n: NodeId, p: [f32; 2]) -> Vec<Effect> {
-        let rect = self.tree.n(n).rect;
-        let Kind::Slider { min, max, step, editable: true, .. } = self.tree.n(n).kind else { return vec![] };
-        let t = ((p[0] - rect.x) / rect.w.max(1.0)).clamp(0.0, 1.0);
+    fn slide_to(&mut self, p: [f32; 2]) -> Vec<Effect> {
+        let Some(SliderDrag { key, track }) = self.slider.take() else { return vec![] };
+        let Some(n) = self.page.as_ref().and_then(|pg| pg.node(&key)) else { return vec![] };
+        let Kind::Slider { value, min, max, step, editable: true } = self.tree.n(n).kind else { return vec![] };
+        let t = ((p[0] - track.x) / track.w.max(1.0)).clamp(0.0, 1.0);
         let mut v = min + (max - min) * t;
         if step > 0.0 {
             v = (min + ((v - min) / step).round() * step).clamp(min, max);
         }
-        let Some(key) = self.top().and_then(|pg| pg.keys.iter().find(|(i, _)| *i == n).map(|(_, k)| k.clone())) else { return vec![] };
-        self.set(&key, v)
+        let fx = if v == value { vec![] } else { self.set(&key, v) };
+        self.slider = Some(SliderDrag { key, track });
+        fx
     }
 
     pub fn pointer_move(&mut self, p: [f32; 2]) -> Vec<Effect> {
@@ -1037,10 +1051,7 @@ impl Menus {
                 self.set_scroll(node, y);
             }
         }
-        match self.pressed {
-            Some(n) if matches!(self.tree.n(n).kind, Kind::Slider { .. }) && self.tree.focus == Some(n) => self.slide_to(n, p),
-            _ => vec![],
-        }
+        self.slide_to(p)
     }
 
     pub fn pointer_up(&mut self, p: [f32; 2]) -> Vec<Effect> {
@@ -1062,6 +1073,7 @@ impl Menus {
             return vec![];
         }
         self.scroll = None;
+        self.slider = None;
         let Some(n) = self.pressed.take() else { return vec![] };
         if self.hit(p) == Some(n) && matches!(self.tree.n(n).kind, Kind::Button { .. } | Kind::TextField { .. }) {
             let page = self.top();

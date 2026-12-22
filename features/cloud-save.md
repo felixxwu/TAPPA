@@ -81,7 +81,8 @@ uid for its Firestore rooms; it never syncs a profile.
 Tokens live in **`auth.json`** (`AUTH_KEY`) in the save store, never in the profile. `auth.json` holds
 the refresh token, uid, email and pending address; the short-lived id token is kept in memory only.
 A refresh rejected with a 4xx signs out and reports `Event::AuthLost`; a 429, 5xx or network failure
-keeps the session.
+keeps the session. A refresh answered after the player signed out or changed account is dropped, so it
+can't sign the old account back in.
 
 ## The Firestore document
 

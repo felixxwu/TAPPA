@@ -17,7 +17,8 @@
 (`top_labels_clear_the_mirror_and_the_inset_is_centred_at_the_top`), `crates/render/src/mirror.rs`
 (`the_inset_is_centred_at_the_top_and_keeps_its_aspect`) and `crates/render/tests/renderer.rs`
 (`the_rear_mirror_draws_a_second_view_and_insets_it_top_centre`), and `crates/app/tests/mirror_frames.rs`
-(`the_label_box_matches_the_drawn_inset_in_the_window_and_in_screenshots`).
+(`the_label_box_matches_the_drawn_inset_in_the_window_and_in_screenshots`), and `crates/render/src/cockpit.rs`
+(`faces_of_different_colours_never_share_a_plane_where_they_overlap`).
 
 The driving camera has three modes, `ORDER = [Chase, Bonnet, Cockpit]` (chase is the default),
 cycled with the `cycle_camera` action (C, or gamepad Y / North; `crates/game/src/input/table.rs`) or

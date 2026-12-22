@@ -16,6 +16,7 @@ struct Server {
     users: Vec<String>,
     offline: bool,
     refuse_refresh: bool,
+    hold_replies: bool,
     log: Vec<(String, String, Option<Value>)>,
 }
 
@@ -32,7 +33,8 @@ impl Transport for Fake {
         s.log.push((req.method.clone(), req.url.clone(), body.clone()));
         let out = if s.offline { Err("down".to_string()) } else { s.route(&req, body) };
         let mut out = Some(out);
-        Box::new(move || out.take())
+        let server = self.0.clone();
+        Box::new(move || if server.borrow().hold_replies { None } else { out.take() })
     }
 }
 
@@ -259,6 +261,22 @@ fn a_refused_refresh_signs_out_and_says_why() {
     d.run(12.0);
     assert!(!d.cloud.is_signed_in());
     assert!(d.cloud.take_events().iter().any(|e| matches!(e, Event::AuthLost(_))));
+}
+
+#[test]
+fn signing_out_during_a_token_refresh_stays_signed_out() {
+    let (server, mut d) = setup();
+    d.sign_in("a@b.co");
+    d.run(4000.0);
+    server.borrow_mut().hold_replies = true;
+    d.cloud.resume();
+    d.run(0.5);
+    assert!(server.borrow().log.last().unwrap().1.contains("securetoken"));
+    d.cloud.sign_out();
+    server.borrow_mut().hold_replies = false;
+    d.run(1.0);
+    assert!(!d.cloud.is_signed_in());
+    assert!(d.store.get("auth.json").is_none());
 }
 
 #[test]

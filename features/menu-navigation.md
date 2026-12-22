@@ -86,11 +86,13 @@ rather than move the cursor. `Menus::caret_visible` blinks the caret.
 
 `Menus::pointer_down` / `pointer_move` / `pointer_up` focus the topmost widget under the
 pointer, jump sliders, press a button on release over the same widget, and keep the
-carousel drag and tap. In a list, a tap selects a row and a second tap presses it; a drag
+carousel drag and tap. A held slider follows the pointer until release (`SliderDrag`), though each
+step rebuilds the page. Closing the menu drops whatever was held (`Menus::release_pointer`). In a list, a tap selects a row and a second tap presses it; a drag
 scrolls without pressing. `Shell::logical` maps window pixels to UI pixels per axis
 (the 3D target can be narrower than the window, so x and y scales differ). `Menus::hit`
 only searches the topmost page (the popup if one is up) and skips nodes hidden by a
-`Layer` (`Tree::on_screen`) or scrolled out of their `Scroll`.
+`Layer` (`Tree::on_screen`) or scrolled out of their `Scroll`. `Menus::wheel` scrolls the list in
+proportion to the wheel or touchpad movement, so a slow two-finger swipe moves it slowly.
 
 On the drive screen the pause button (top right, `crates/game/src/hud/chrome.rs`
 `pause_button`, `Shell::pause_button_hit`) opens the pause menu on click or touch; the

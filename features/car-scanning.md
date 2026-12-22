@@ -129,7 +129,7 @@ wheels: `python3 tools/car_scan/wheel_math.py`):
    scan has ~800 points per wheel against 9 216 cells.
 3. **Average** (`symmetrise`) — the face folded over its spoke repeat and averaged across the wheels (lined up
    by turn first), the tread averaged all the way round. The light's direction is fixed while the pattern
-   repeats, so its baked highlight cancels.
+   repeats, so its baked highlight cancels. Face rings and tread rows no wheel showed copy the nearest seen one.
 4. **Rebuild** — a lathe: the dished outer face, the tread, and a flat inside face in plain tyre colour, 16
    sides, ~580 tris; texture = the face as a disc beside the tread strip. Writes `wheel.glb`,
    `wheel_texture.png` and `fits.json`, and prints `MEASURED wheel_radius … wheel_width …`.

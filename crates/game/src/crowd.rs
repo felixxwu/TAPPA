@@ -419,14 +419,14 @@ impl Group {
         f
     }
 
-    pub fn step(&mut self, delta: f64, car: V2) -> Vec<Knocked> {
+    pub fn step(&mut self, delta: f64, car: V2, overhead: bool) -> Vec<Knocked> {
         let mut knocked = Vec::new();
         if self.pos.is_empty() || self.center.distance_to(car) as f64 > self.p.active_radius_m {
             return knocked;
         }
         let r2 = self.p.knock_radius_m * self.p.knock_radius_m;
         for i in 0..self.pos.len() {
-            if self.upright[i] && (car.distance_squared_to(self.pos[i]) as f64) < r2 {
+            if !overhead && self.upright[i] && (car.distance_squared_to(self.pos[i]) as f64) < r2 {
                 knocked.push(Knocked { member: i, at: self.pos[i] });
             }
         }
@@ -592,7 +592,7 @@ mod tests {
         let car = V2::new(5.0, 0.0);
         let before = g.pos[0].distance_to(car);
         for _ in 0..30 {
-            assert!(g.step(1.0 / 60.0, car).is_empty());
+            assert!(g.step(1.0 / 60.0, car, false).is_empty());
         }
         assert!(g.pos[0].distance_to(car) > before, "moved from {before} to {}", g.pos[0].distance_to(car));
         assert!(g.vel[0].x > 0.0);
@@ -601,18 +601,18 @@ mod tests {
     #[test]
     fn a_member_the_car_reaches_is_knocked_once_and_stops_steering() {
         let mut g = group(&[(0.5, 0.0), (6.0, 0.0)]);
-        let hit = g.step(1.0 / 60.0, V2::ZERO);
+        let hit = g.step(1.0 / 60.0, V2::ZERO, false);
         assert_eq!(hit.iter().map(|k| k.member).collect::<Vec<_>>(), [0]);
         assert_eq!(g.upright_count(), 1);
         let at = g.pos[0];
-        assert!(g.step(1.0 / 60.0, V2::ZERO).is_empty());
+        assert!(g.step(1.0 / 60.0, V2::ZERO, false).is_empty());
         assert_eq!(g.pos[0], at);
     }
 
     #[test]
     fn a_group_far_from_the_car_does_not_move() {
         let mut g = group(&[(0.0, 0.0), (1.0, 0.0)]);
-        assert!(g.step(1.0 / 60.0, V2::new(500.0, 0.0)).is_empty());
+        assert!(g.step(1.0 / 60.0, V2::new(500.0, 0.0), false).is_empty());
         assert!(g.vel.iter().all(|v| *v == V2::ZERO));
     }
 
@@ -621,7 +621,7 @@ mod tests {
         let road: RoadCells = (-40..40).flat_map(|x| (-1..1).map(move |z| (x, z))).collect();
         let mut g = Group::new(vec![V2::new(0.0, 6.0)], None, params(), road, PointGrid::new());
         for _ in 0..60 {
-            g.step(1.0 / 60.0, V2::new(60.0, 0.0));
+            g.step(1.0 / 60.0, V2::new(60.0, 0.0), false);
         }
         assert!(g.avoid_samples <= 2, "{}", g.avoid_samples);
     }
@@ -630,7 +630,7 @@ mod tests {
     fn a_cached_push_equals_the_live_probe_where_it_was_taken() {
         let road: RoadCells = (-40..40).flat_map(|x| (-1..1).map(move |z| (x, z))).collect();
         let mut g = Group::new(vec![V2::new(0.0, 2.0)], None, params(), road, PointGrid::new());
-        g.step(1.0 / 60.0, V2::new(20.0, 0.0));
+        g.step(1.0 / 60.0, V2::new(20.0, 0.0), false);
         let at = g.avoid_at[0];
         assert_eq!(g.cached_avoid(0), g.live_avoid_force(at));
     }
@@ -641,8 +641,8 @@ mod tests {
         let (mut a, mut b) = (group(&spots), group(&spots));
         b.wide = true;
         for _ in 0..20 {
-            a.step(1.0 / 60.0, V2::new(5.0, 3.0));
-            b.step(1.0 / 60.0, V2::new(5.0, 3.0));
+            a.step(1.0 / 60.0, V2::new(5.0, 3.0), false);
+            b.step(1.0 / 60.0, V2::new(5.0, 3.0), false);
         }
         assert_eq!(a.pos, b.pos);
     }
@@ -676,7 +676,7 @@ mod tests {
     fn faces_the_car_when_asked_and_the_way_it_moves_otherwise() {
         let mut g = group(&[(10.0, 0.0)]);
         g.face_car = true;
-        g.step(1.0 / 60.0, V2::new(0.0, 0.0));
+        g.step(1.0 / 60.0, V2::new(0.0, 0.0), false);
         assert!((g.yaw[0] as f64 - face_yaw(g.pos[0], V2::ZERO)).abs() < 1e-5);
     }
 }

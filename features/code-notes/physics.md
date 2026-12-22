@@ -142,6 +142,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Ragdolls`: Owns the shared capsule shape and creates, reads and removes ragdoll bodies in a `GameWorld`.
 - `RULES`: Godot's default rigid-body damping (0.1 linear and angular), which the spectators were tuned with.
 - `body_y`: Body origin height for a capsule standing on `ground`: the origin is the capsule centre.
+- `head_y`: Top of a figure standing on `ground`; a car above it passes over the crowd.
 - `spawn`: Adds an upright body at `pos` (origin = capsule centre), turned to `yaw` like the standing figure, with the given velocities and returns its id.
 
 ## `crates/physics/src/restore.rs`

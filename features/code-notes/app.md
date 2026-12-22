@@ -325,7 +325,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `game_cover_keys`: Adds the tufts of the game's cover tiles that lie within draw range of `eye`.
 - `ground_key`: `tag` is what makes a changed chunk a new key: a near tile's stitch, a horizon cut's hash, or a coarse chunk's covered tiles.
 - `ground_keys`: The streamer's near, mid and far chunks as live-set keys; a far chunk under a mid one at the same coord is left out. A mid or far chunk wholly under near tiles is left out; one partly under them carries which tiles in its key.
-- `cut_tag`: A byte that changes with the cut, so a re-cut block gets a new live-set key and is uploaded again.
+- `cut_tag`: A hash of the cut filling all 16 tag bits of `ground_key`, so a re-cut block gets a new live-set key and is uploaded again. Two cuts with the same tag would leave the old one on screen, so keep every bit.
 - `sunk_vertices`: Grid vertices of a horizon block whose four cells are all drawn finer: sunk under that finer ground instead of cutting a hole.
 - `terrain_reach`: Extra culling radius of a terrain instance: a horizon block is far wider than the slack the others get.
 - `covered_vertices`: Vertices of a coarse chunk whose surrounding cells all lie under near tiles (`mask`, a bit per tile), skirts following their grid vertex. Cells past the chunk's edge count as covered, so a covered edge hangs no skirt wall up through the near tiles.

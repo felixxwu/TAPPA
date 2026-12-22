@@ -10,7 +10,7 @@ at run time), `crates/game/src/load.rs` (`Game::load`, which builds the game fro
 files).
 
 **Tests:** `crates/labs/src/ground.rs`, `crates/level/src/bake.rs`, `crates/assets/src/bake.rs`
-and `crates/assets/src/level_json.rs` unit tests; lab node checks `node tools/tests/lab_history.js`,
+and `crates/assets/src/level_json.rs` unit tests; `crates/bake/tests/visibility.rs`; lab node checks `node tools/tests/lab_history.js`,
 `lab_join.js`, `lab_clear.js`.
 
 ## The lab
@@ -139,7 +139,7 @@ and writes the container (`assets::container`, read back by `assets::bake::Level
 `crates/level/src/key.rs` computes the key (`bake/src/key.rs` re-exports it, and `BAKE_VERSION`
 and `FLAT_MARGIN` / `MAX_BEND_DEG` come from there too): a hash of the save minus `KEY_IGNORES`
 (cover, fences, log piles, spectators, teleports, plots and other keys that aren't baked) plus
-`level_road_flat_margin`, then `-v<BAKE_VERSION>`. Bump `BAKE_VERSION` when the bake's maths
+`level_road_flat_margin` and `level_road_max_bend_deg`, then `-v<BAKE_VERSION>`. Bump `BAKE_VERSION` when the bake's maths
 changes. `--key <save>` prints the key; `--compare A B` diffs two bakes. The game computes the
 same key at load: `SharedLevel::build` compares `level::key::level_key` (the save's `neutralKey` stamp when shipped, else its own key) with the bake's `neutral_key` header and
 flags a mismatch, which puts a red warning on the home screen (see [rally-runs.md](rally-runs.md)).
@@ -210,6 +210,8 @@ exact ID buffer. The ground is the height field (lowered by `GROUND_SLACK_M` so 
 just covers still counts), rebuilt per `WINDOW_M` window; each tree is its six star cards with
 the sheet's alpha below 128 discarded. A sheet that can't be read fails the bake rather than drawing as an opaque card. Rows run on all cores and are cached under
 `target/bake-cache/<name>`. `cargo run -p bake --example vis_check` checks a bake's rows.
+The bake key doesn't cover `level_tree_draw_m`: after raising it, rebake by hand, or trees past the
+old distance stay missing with no stale warning.
 
 ### Gravel patches
 

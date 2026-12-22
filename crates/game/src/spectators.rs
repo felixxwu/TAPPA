@@ -493,7 +493,8 @@ impl Spectators {
 }
 
 fn step_group(l: &mut Live, ragdolls: &Ragdolls, dt: f64, car: &CarPose, bake: &Bake, gw: &mut GameWorld) -> usize {
-    let knocked = l.group.step(dt, car.xz());
+    let overhead = car.origin.y > ragdolls.head_y(bake.height(car.origin.x as f64, car.origin.z as f64) as f32);
+    let knocked = l.group.step(dt, car.xz(), overhead);
     let forward = [car.forward.x, car.forward.y, car.forward.z];
     for k in &knocked {
         let (lin, ang) = crowd::knock_launch([car.velocity.x, car.velocity.y, car.velocity.z], forward, &l.params, &mut l.group.rng);
@@ -547,6 +548,24 @@ mod tests {
         let [x, y, z, w] = ragdolls.pose(&gw, l.bodies[0].id).rot;
         let facing = [2.0 * (x * z + w * y), 1.0 - 2.0 * (x * x + y * y)];
         assert!((facing[0] - yaw.sin()).abs() < 1e-4 && (facing[1] - yaw.cos()).abs() < 1e-4, "{facing:?}");
+    }
+
+    #[test]
+    fn a_car_flying_over_a_crowd_knocks_nobody_until_it_comes_down_on_them() {
+        let n = 11usize;
+        let ground = 50.0f32;
+        let raw = LevelBake { size: 100.0, step: 10.0, n: n as i64, heights: vec![0; n * n * 2], height_base: ground as f64, ..Default::default() };
+        let bake = Bake::new(raw);
+        assert_eq!(bake.height(0.0, 0.0) as f32, ground);
+        let mut gw = GameWorld::new();
+        let p = params_from(&Config::defaults());
+        let group = Group::new(vec![V2::ZERO], None, p.clone(), RoadCells::new(), PointGrid::default());
+        let mut l = Live { group, model: vec![0], bodies: Vec::new(), params: p };
+        let ragdolls = Ragdolls::new(RagdollSpec::new(0.3, 1.6, 65.0));
+        let car = |above: f32| CarPose { id: 0, origin: Vec3::new(0.0, ground + above, 0.0), forward: Vec3::new(0.0, 0.0, -1.0), velocity: Vec3::new(0.0, 0.0, -20.0) };
+        assert_eq!(step_group(&mut l, &ragdolls, 1.0 / 60.0, &car(4.0), &bake, &mut gw), 0);
+        assert!(l.group.upright[0] && l.bodies.is_empty());
+        assert_eq!(step_group(&mut l, &ragdolls, 1.0 / 60.0, &car(0.5), &bake, &mut gw), 1);
     }
 
     fn bin_of(entries: &[(Value, usize)]) -> Vec<u8> {

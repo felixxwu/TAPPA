@@ -42,6 +42,10 @@ impl Ragdolls {
         ground + self.spec.height * 0.5
     }
 
+    pub fn head_y(&self, ground: f32) -> f32 {
+        ground + self.spec.height
+    }
+
     pub fn spawn(&self, gw: &mut GameWorld, pos: [f32; 3], yaw: f32, linear_velocity: [f32; 3], angular_velocity: [f32; 3]) -> u32 {
         let spec = BodySpec { layer: self.spec.layer, mask: self.spec.mask, mass: self.spec.mass, ..BodySpec::default() };
         let (s, c) = (yaw * 0.5).sin_cos();

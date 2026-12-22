@@ -77,9 +77,9 @@ fn interior() -> Mesh {
     let mut m = Mesh::default();
     let c = |x: f32, y: f32, z: f32| [x, y, z];
     m.prism([c(-1.0, -0.75, -1.15), c(1.0, -0.75, -1.15), c(1.0, -0.75, -0.62), c(-1.0, -0.75, -0.62), c(-1.0, -0.30, -1.15), c(1.0, -0.30, -1.15), c(1.0, -0.36, -0.62), c(-1.0, -0.36, -0.62)], DASH);
-    m.block([-0.2, -0.37, -0.78], [0.2, -0.27, -0.62], TRIM);
+    m.block([-0.2, -0.37, -0.78], [0.2, -0.27, -0.615], TRIM);
     for x in [-0.09, 0.09] {
-        let (y0, y1, z) = (-0.355, -0.285, -0.618);
+        let (y0, y1, z) = (-0.355, -0.285, -0.613);
         m.quad([c(x - 0.06, y0, z), c(x + 0.06, y0, z), c(x + 0.06, y1, z), c(x - 0.06, y1, z)], [0.0, 0.0, 1.0], GAUGE);
     }
     m.bar([0.0, -0.39, -0.48], [0.0, -0.47, -0.7], 0.06, TRIM);
@@ -153,6 +153,31 @@ mod tests {
         for p in source().parts {
             assert_eq!(p.indices.len() % 3, 0);
             assert!(p.indices.iter().all(|&i| (i as usize) < p.vertices.len()));
+        }
+    }
+
+    #[test]
+    fn faces_of_different_colours_never_share_a_plane_where_they_overlap() {
+        let overlap = |a: &[Vec3], b: &[Vec3]| {
+            let normal = (a[1] - a[0]).cross(a[3] - a[0]).normalize();
+            let same_plane = b.iter().all(|p| (*p - a[0]).dot(normal).abs() < 1e-3);
+            let span = |q: &[Vec3], axis: Vec3| q.iter().map(|p| p.dot(axis)).fold((f32::MAX, f32::MIN), |s, d| (s.0.min(d), s.1.max(d)));
+            same_plane
+                && [a, b].iter().all(|q| {
+                    (0..4).all(|k| {
+                        let axis = (q[(k + 1) % 4] - q[k]).cross(normal).normalize();
+                        let (x, y) = (span(a, axis), span(b, axis));
+                        x.1.min(y.1) - x.0.max(y.0) > 1e-3
+                    })
+                })
+        };
+        for mesh in [interior(), steering_wheel()] {
+            let quads: Vec<(Vec<Vec3>, [f32; 4])> = mesh.vertices.chunks_exact(4).map(|q| (q.iter().map(|v| Vec3::from(v.pos)).collect(), q[0].color)).collect();
+            for (i, (a, color)) in quads.iter().enumerate() {
+                for (b, other) in &quads[..i] {
+                    assert!(color == other || !overlap(a, b), "these two faces flicker through each other: {a:?} and {b:?}");
+                }
+            }
         }
     }
 }

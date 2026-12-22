@@ -16,7 +16,7 @@ scaling), `crates/game/tests/world_systems.rs` (`mod spectators`: spawn/despawn
 hysteresis, seeded placement off the road, edge homes, model assignment),
 `crates/physics/src/ragdoll.rs`, `crates/game/tests/stunts.rs` (spectator stunt pay),
 `crates/models/src/spectators.rs` (`#[cfg(test)]`: the same seed gives the same person, root scaling, long hair),
-`crates/game/src/spectators.rs` (`#[cfg(test)]`: changing the weather swaps a live group between the dry and umbrella model sets, a knocked member keeps its facing).
+`crates/game/src/spectators.rs` (`#[cfg(test)]`: changing the weather swaps a live group between the dry and umbrella model sets, a knocked member keeps its facing, a car flying over knocks nobody).
 
 ## How it works
 
@@ -31,8 +31,9 @@ that tick (a bit more than a bush, see [damage.md](damage.md) → "Soft contacts
 resulting deceleration feeds the damage rule for a light HP chip; a slowing car sheds
 little more per member, so mowing a dense line doesn't wildly over-count.
 
-When the car comes within `spectator_knock_radius_m` of a member (`Group::step`), that
-member flips to a **ragdoll**: one dynamic capsule (the model has no skeleton), spawned by
+When the car comes within `spectator_knock_radius_m` of a member (`Group::step`) and isn't
+jumping over their heads (`step_group` compares its height above the ground with
+`Ragdolls::head_y`), that member flips to a **ragdoll**: one dynamic capsule (the model has no skeleton), spawned by
 `Ragdolls::spawn` facing the way the member stood, with the velocity from `crowd::knock_launch`. The **whole impulse scales
 with car speed**: launch speed is `speed × spectator_knock_speed_factor` (clamped between
 `spectator_knock_speed_min` and `_max`), the upward kick is a fraction of that

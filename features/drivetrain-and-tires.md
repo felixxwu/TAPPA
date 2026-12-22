@@ -169,9 +169,11 @@ wheels.
 
 `abs_enabled` is in `config/game.toml`, for every car. Each substep, after `tire_force` updates the
 slip, `update_abs_active` runs a hysteresis latch per wheel (`WheelContact::abs_active`): it engages
-when the braking-side slip passes `1 + abs_slip_margin` of the peak and releases below
-`1 - abs_slip_margin`. Without the gap the latch would flip every substep and feel like mush rather
-than a pulse. A wheel off the ground drops its latch in `Drivetrain::step`, so the ABS light does
+when the slip against the wheel's travel (forwards or in reverse) passes `1 + abs_slip_margin` of the
+peak and releases below `1 - abs_slip_margin`. Without the gap the latch would flip every substep and
+feel like mush rather than a pulse. Only the foot brake can engage it, so a handbrake slide or
+wheelspin in reverse doesn't light the ABS lamp or shake the wheel (tests: `drivetrain.rs`
+`abs_tests`). A wheel off the ground drops its latch in `Drivetrain::step`, so the ABS light does
 not stay on through a jump. Below `abs_min_speed` (so ABS doesn't fight the parking hold at a standstill,
 [car-physics.md](car-physics.md)) the latch is off.
 

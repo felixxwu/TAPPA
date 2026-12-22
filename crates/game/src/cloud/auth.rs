@@ -146,6 +146,10 @@ impl Auth {
         }
         let body = form_encode(&[("grant_type", "refresh_token"), ("refresh_token", &token)]);
         let r = self.rest.request_json("POST", &self.cfg.token_url(), form_headers(), Some(body)).await;
+        let session_changed = self.s.borrow().refresh_token != token;
+        if session_changed {
+            return if self.token_fresh() { Out::ok() } else { Out::fail("Not signed in.") };
+        }
         if r.ok {
             let text = |k: &str, d: &str| r.json.get(k).and_then(Value::as_str).unwrap_or(d).to_string();
             let mut s = self.s.borrow_mut();

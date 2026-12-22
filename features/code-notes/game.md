@@ -186,7 +186,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `knock_launch`: What the car's motion does to a knocked body: its launch velocity and tumble spin. `forward` is the car's -Z axis, used when it is nearly stopped.
 - `Knocked`: A member the car reached this tick; the caller turns it into a ragdoll and applies the drag.
 - `live_avoid_force`: The road and tree push at `pos`, sampled live: what the per-member cache approximates.
-- `step`: One `_physics_process`: knock whoever the car reached, then (every `sim_interval`th tick) steer the rest. Returns the members knocked.
+- `step`: One `_physics_process`: knock whoever the car reached (nobody while it is `overhead`, flying above their heads), then (every `sim_interval`th tick) steer the rest. Returns the members knocked.
 
 ## `crates/game/src/debug_draw.rs`
 
@@ -581,6 +581,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(top level)`: The pause menu's Quit run.
 - `(top level)`: The pause menu's Map row raised the full-screen map.
 - `ScrollDrag`: A finger dragging a settings list up or down; `moved` once it passed the tap threshold.
+- `SliderDrag`: A held slider, by page key and the track rect it had when pressed: every change rebuilds the tree, so node ids and rects don't last.
 - `pause_model`: The pause menu's own rows for what is on (a run, free roam); the host sets it before opening the menu.
 - `pressed_again`: The press landed on a list row that already had the cursor, so releasing there presses it.
 - `last_card`: The card the cursor was last on, which a button under the cards acts on.
@@ -612,7 +613,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `busy_text`: Headline and detail for the cover: the wipe has its own words, other cloud calls a generic one.
 - `hit`: The widget under `p` (logical pixels) that can take the cursor, topmost first.
 - `pointer_down`: A press: starts a card drag on a card page (unless it lands on a button outside the cards, like Back), else puts the cursor on the widget under `p` (a slider also jumps to `p`).
-- `wheel`: A mouse wheel notch (positive `dy` scrolls down) over the page's scroll list.
+- `wheel`: Scrolls the page's list by mouse wheel notches (positive is down); a touchpad sends many small fractions of one.
 - `pointer_up`: A release: ends a card drag (snapping to a card), presses the card or button that was tapped.
 - `pointer_up`: A finger has no left and right, so a second tap steps a value up.
 - `glide_tick`: Steps the card row's slide.

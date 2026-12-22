@@ -1292,7 +1292,7 @@ fn cut_tag(cut: &[u8]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     cut.hash(&mut h);
-    if cut.is_empty() { 0 } else { h.finish() & 0xFF }
+    if cut.is_empty() { 0 } else { h.finish() & 0xFFFF }
 }
 
 fn horizon_cells() -> usize {
@@ -1884,6 +1884,17 @@ mod tests {
         assert_eq!(ground_of(k & !KIND_MASK), (2, [-7, 12]));
         assert_eq!(ground_tag(k & !KIND_MASK), 0xBEEF);
         assert_eq!(k & KIND_MASK, TERRAIN);
+    }
+
+    #[test]
+    fn horizon_blocks_cut_at_different_cells_get_different_keys() {
+        let cells = horizon_cells() * horizon_cells();
+        let key = |cut: &[u8]| ground_key(3, [0, 0], cut_tag(cut) as i64);
+        let mut keys: Vec<u64> = (0..cells).map(|i| key(&(0..cells).map(|c| (c == i) as u8).collect::<Vec<_>>())).collect();
+        keys.push(key(&[]));
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), cells + 1);
     }
 
     #[test]

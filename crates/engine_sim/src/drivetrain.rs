@@ -563,11 +563,12 @@ impl Drivetrain {
     fn update_abs_active(&mut self, i: usize) {
         let cfg = &self.cfg;
         let c = &mut self.contacts[i];
-        if !cfg.abs_enabled || c.v_ref < cfg.abs_min_speed || c.slip_long_norm >= 0.0 {
+        let braking_slip = -c.slip_long_norm * c.v_long.signum();
+        if !cfg.abs_enabled || !self.braking || c.v_ref < cfg.abs_min_speed || braking_slip <= 0.0 {
             c.abs_active = false;
             return;
         }
-        let usage = grip_fraction(-c.slip_long_norm, c.slip_peak);
+        let usage = grip_fraction(braking_slip, c.slip_peak);
         if usage > 1.0 + cfg.abs_slip_margin {
             c.abs_active = true;
         } else if usage < 1.0 - cfg.abs_slip_margin {
@@ -864,6 +865,66 @@ mod diff_tests {
 mod abs_tests {
     use super::*;
 
+    fn wheel(name: &str, traction: bool) -> WheelSpec {
+        WheelSpec {
+            name: name.into(),
+            use_as_traction: traction,
+            use_as_steering: !traction,
+            hardpoint: Vec3::ZERO,
+            wheel_radius: 0.3,
+            rest_length: 0.2,
+            suspension_stiffness: 30.0,
+            damping_compression: 2.0,
+            damping_relaxation: 2.0,
+        }
+    }
+
+    fn abs_light_after_a_tick(forward_speed: f32, wheel_surface_speed: f64, brake: f64, handbrake: bool) -> bool {
+        let cfg = DrivetrainConfig {
+            abs_enabled: true,
+            abs_min_speed: 2.0,
+            abs_slip_margin: 0.15,
+            wheel_radius: 0.3,
+            axle_inertia: 1.3,
+            brake_torque: 2000.0,
+            handbrake_torque: 4000.0,
+            brake_grip_mult: 1.0,
+            wheel_friction_slip_rear: 1.0,
+            global_grip_mult: 1.0,
+            traction_ellipse_ratio: 1.0,
+            tire_norm_floor: 1.0,
+            tire_slip_peak: 0.1,
+            sliding_grip_ratio: 0.7,
+            tire_fall_span: 1.0,
+            ..Default::default()
+        };
+        let mut d = Drivetrain::new(cfg, EngineConfig::default(), DriveMode::Fwd, vec![wheel("rear", true)]);
+        d.wheel_w[0] = wheel_surface_speed / 0.3;
+        let chassis = Chassis {
+            transform: Transform3D::IDENTITY,
+            linear_velocity: Vec3::new(0.0, 0.0, -forward_speed),
+            angular_velocity: Vec3::ZERO,
+            mass: 1000.0,
+            sprung_mass: 1000.0,
+        };
+        let ground = WheelIn { in_contact: true, contact_point: Vec3::new(0.0, -0.4, 0.0), contact_normal: Vec3::new(0.0, 1.0, 0.0), ..Default::default() };
+        d.step(&chassis, &[ground], None, 1.0 / 60.0, &Controls { throttle: 0.0, brake, handbrake, declutch: handbrake });
+        assert_eq!(d.live_contacts(), &[0], "the wheel carries load");
+        d.abs_light().unwrap()
+    }
+
+    #[test]
+    fn abs_works_on_a_wheel_the_foot_brake_locks_in_either_direction() {
+        assert!(abs_light_after_a_tick(10.0, 0.0, 1.0, false), "rolling forwards");
+        assert!(abs_light_after_a_tick(-10.0, 0.0, 1.0, false), "rolling backwards");
+    }
+
+    #[test]
+    fn abs_stays_off_when_the_foot_brake_is_up() {
+        assert!(!abs_light_after_a_tick(10.0, 0.0, 0.0, true), "a handbrake slide");
+        assert!(!abs_light_after_a_tick(-10.0, -20.0, 0.0, false), "wheelspin in reverse");
+    }
+
     #[test]
     fn a_wheel_off_the_ground_drops_its_abs_latch() {
         let cfg = DrivetrainConfig { abs_enabled: true, wheel_radius: 0.3, axle_inertia: 1.3, ..Default::default() };
@@ -888,17 +949,6 @@ mod abs_tests {
 
     #[test]
     fn an_awd_car_without_handbrake_releases_both_axles_when_one_latches() {
-        let wheel = |name: &str, traction: bool| WheelSpec {
-            name: name.into(),
-            use_as_traction: traction,
-            use_as_steering: !traction,
-            hardpoint: Vec3::ZERO,
-            wheel_radius: 0.3,
-            rest_length: 0.2,
-            suspension_stiffness: 30.0,
-            damping_compression: 2.0,
-            damping_relaxation: 2.0,
-        };
         let cfg = DrivetrainConfig { abs_enabled: true, abs_release_ratio: 0.4, wheel_radius: 0.3, axle_inertia: 1.3, ..Default::default() };
         let specs = vec![wheel("fl", false), wheel("fr", false), wheel("rl", true), wheel("rr", true)];
         let mut d = Drivetrain::new(cfg, EngineConfig::default(), DriveMode::Awd, specs);

@@ -154,6 +154,12 @@ def suggest_spokes(face_rgb, seen, max_n=12):
     return best
 
 
+def _nearest_seen_row(seen):
+    # For each image row, the closest row some wheel showed (itself if seen): what fills the parts no camera reached.
+    known = np.flatnonzero(seen)
+    return known[np.abs(np.arange(len(seen))[:, None] - known).argmin(1)]
+
+
 def symmetrise(unwraps, spokes):
     """One wheel from several: the face averaged over each spoke's turn and across wheels (which cancels baked light,
     since the light's direction is fixed while the spokes repeat), the tread averaged all the way round."""
@@ -181,14 +187,15 @@ def symmetrise(unwraps, spokes):
         rgb, w, depth = np.roll(rgb, k, 1), np.roll(w, k, 1), np.roll(depth, k, 1)
         rgb_sum += rgb * w[..., None]; depth_sum += depth * w; weight += w
     face_rgb = rgb_sum / np.maximum(weight, 1e-9)[..., None]; face_depth = depth_sum / np.maximum(weight, 1e-9)
-    # Rings no wheel showed take the nearest ring that some wheel did.
-    seen_rows = np.flatnonzero(weight.sum(1) > 0)
-    for i in np.flatnonzero(weight.sum(1) == 0):
-        j = seen_rows[np.argmin(np.abs(seen_rows - i))]; face_rgb[i], face_depth[i] = face_rgb[j], face_depth[j]
+    nearest = _nearest_seen_row(weight.sum(1) > 0)
+    face_rgb, face_depth = face_rgb[nearest], face_depth[nearest]
     back = lambda img: _resample(np.tile(img, (1, spokes) + (1,) * (img.ndim - 2)), np.ones((img.shape[0], cols), bool), sectors)[0]
     tread_w = sum(u['tread_seen'].sum(1) for u in unwraps)
     tread_rgb = sum((u['tread_rgb'] * u['tread_seen'][..., None]).sum(1) for u in unwraps) / np.maximum(tread_w, 1)[:, None]
     tread_radius = sum((u['tread_radius'] * u['tread_seen']).sum(1) for u in unwraps) / np.maximum(tread_w, 1)
+    if tread_w.any():
+        nearest = _nearest_seen_row(tread_w > 0)
+        tread_rgb, tread_radius = tread_rgb[nearest], tread_radius[nearest]
     across = tread_rgb.shape[0]
     return {'face_rgb': back(face_rgb), 'face_depth': back(face_depth), 'face_seen': np.ones((rings, sectors), bool),
             'tread_rgb': np.repeat(tread_rgb[:, None], sectors, 1), 'tread_radius': np.repeat(tread_radius[:, None], sectors, 1),
@@ -293,6 +300,13 @@ if __name__ == '__main__':
     assert harmonic[1] < 0.03, harmonic[1]   # the light's once-per-turn swing is gone
     assert harmonic[5] > 0.1, harmonic[5]    # the spokes are still there
     assert np.ptp(avg['tread_rgb'][..., 0]) < 0.01   # the tread is the same all the way round
+    # Tread rows and face rings hidden on every wheel copy their nearest seen neighbour instead of coming out black.
+    hidden = [{**w, 'face_seen': w['face_seen'] & (np.arange(rings) >= 3)[:, None],
+               'tread_seen': w['tread_seen'] & (np.arange(16) >= 4)[:, None]} for w in wheels]
+    filled = symmetrise(hidden, 5)
+    assert np.allclose(filled['face_rgb'][:3], filled['face_rgb'][3]) and np.allclose(filled['face_depth'], 0.1)
+    assert np.allclose(filled['tread_rgb'], avg['tread_rgb']), filled['tread_rgb'][:, 0, 0]
+    assert np.allclose(filled['tread_radius'], 0.37), filled['tread_radius'][:, 0]
     try:
         symmetrise([], 5); raise AssertionError('symmetrise accepted no wheels')
     except ValueError as e:
