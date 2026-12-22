@@ -30,6 +30,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `start_update_check`: The "newer build" check: none where it does not apply; `poll` each frame until it yields the latest build.
 - `EngineMix::slot_voices`: The engine sound each mixer slot was last given. Slots are handed out in order every frame, so a car can move to another slot when a player joins or leaves.
 - `Sound`: The open audio device, the music still decoding on workers, and the game's side of the command ring.
+- `attach_seat`: Gives a split-screen player's game non-headless audio so its beeps are queued; its music director is never ticked.
+- `EngineUpdate::seat_beeps`: The beeps from split-screen players' games. Their other commands (bus volumes) are dropped, because there is one mix and the host owns it.
 - `load_music`: Reads every song segment under `assets` and decodes it on a worker; tracks reach the mixer as they finish.
 - `attach`: Gives `game` real (non-headless) audio; the engine's voice follows with the next `frame`.
 - `attach`: A restart (e.g. after wiping progress) gets a fresh director that knows nothing of the song still playing.

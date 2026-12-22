@@ -283,6 +283,7 @@ pub struct Car {
     yaw_rates: Option<(f64, f64)>,
     pub felled_trees: Vec<u32>,
     pending_reset: Option<Transform3D>,
+    mass_shape: Shape,
     front_axle: Vec3,
     rear_axle: Vec3,
 }
@@ -322,7 +323,6 @@ impl Car {
         let hull = raised_floor(&hull, setup["wheels"].as_array().map_or(&[][..], Vec::as_slice), config["hull_floor_clearance_m"].as_f64().unwrap_or(0.0) as f32);
         let shape = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
         let id = gw.add_dynamic(&shape, pos, rot, BodySpec { mass, ..BodySpec::default() }, DynamicRules { angular_damp: ANGULAR_DAMP, ..DynamicRules::default() });
-        gw.world.set_mass_from(id, &authored, mass);
 
         let wheels = setup["wheels"].as_array().unwrap();
         let ratio = config["damping_ratio"].as_f64().unwrap_or(0.0);
@@ -408,7 +408,7 @@ impl Car {
             mode,
             specs,
         );
-        Car {
+        let mut car = Car {
             id,
             vehicle: Vehicle::new(id, mass, params),
             drivetrain,
@@ -440,9 +440,17 @@ impl Car {
             yaw_rates: None,
             felled_trees: Vec::new(),
             pending_reset: None,
+            mass_shape: authored,
             front_axle: front,
             rear_axle: rear,
-        }
+        };
+        car.set_mass(gw, mass);
+        car
+    }
+
+    pub fn set_mass(&mut self, gw: &mut GameWorld, mass: f32) {
+        self.vehicle.mass = mass;
+        gw.world.set_mass_from(self.id, &self.mass_shape, mass);
     }
 
     pub fn mass(&self) -> f64 {
@@ -542,13 +550,11 @@ impl Car {
                 } else {
                     brake_input = 1.0;
                 }
-            } else if rev_pedal > 0.0 && moving_forward {
-                brake_input = 1.0;
             } else if rev_pedal > 0.0 {
-                if engine.select_reverse(rear_omega) {
+                if !moving_forward && engine.select_reverse(rear_omega) {
                     drive = rev_pedal;
                 } else {
-                    brake_input = 1.0;
+                    brake_input = rev_pedal;
                 }
             } else if fwd_pedal > 0.0 {
                 if engine.select_forward(rear_omega) {

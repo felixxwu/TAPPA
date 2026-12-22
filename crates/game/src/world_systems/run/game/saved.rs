@@ -5,6 +5,7 @@ use crate::fitting;
 use crate::world_systems::run::rng::Rng;
 use crate::world_systems::run::{Params, Phase, Run};
 use crate::Game;
+use physics::damage::Damage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -27,10 +28,16 @@ pub struct SavedRun {
     pub owned: Value,
     pub hp: f64,
     pub cooling_broken: bool,
+    #[serde(default)]
+    pub wheel_toe: [f64; 4],
+    #[serde(default)]
+    pub damper_wear: [f64; 4],
+    #[serde(default)]
+    pub hp_history: Vec<f32>,
 }
 
 impl SavedRun {
-    pub fn of(run: &Run, owned: &Value, hp: f64, cooling_broken: bool) -> SavedRun {
+    pub fn of(run: &Run, owned: &Value, damage: &Damage) -> SavedRun {
         let mut spent: Vec<usize> = run.spent.iter().copied().collect();
         spent.sort_unstable();
         SavedRun {
@@ -47,8 +54,11 @@ impl SavedRun {
             taken: run.taken.clone(),
             spent,
             owned: owned.clone(),
-            hp,
-            cooling_broken,
+            hp: damage.hp,
+            cooling_broken: damage.cooling_broken,
+            wheel_toe: damage.wheel_toe,
+            damper_wear: damage.damper_wear,
+            hp_history: run.hp_history.clone(),
         }
     }
 
@@ -62,6 +72,7 @@ impl SavedRun {
         run.offer = self.offer;
         run.taken = self.taken;
         run.spent = self.spent.into_iter().collect();
+        run.hp_history = self.hp_history;
         run.phase = Phase::Draft;
         run
     }
@@ -93,7 +104,7 @@ impl Game {
             return;
         }
         let Some(run) = self.systems.run.as_ref().filter(|r| r.phase == Phase::Draft) else { return };
-        let saved = SavedRun::of(run, &self.profile.owned, self.car.damage.hp, self.car.damage.cooling_broken);
+        let saved = SavedRun::of(run, &self.profile.owned, &self.car.damage);
         let Ok(value) = serde_json::to_value(saved) else { return };
         self.profile.set_setting(SAVED_KEY, value, 0.0);
         self.systems.run_confirm = None;
@@ -103,14 +114,16 @@ impl Game {
 
     pub(crate) fn run_resume(&mut self) {
         let Some(saved) = self.saved_run() else { return self.run_goto(Screen::Main) };
-        let (car, owned, hp, cooling_broken) = (saved.car.clone(), saved.owned.clone(), saved.hp, saved.cooling_broken);
         self.clear_saved_run();
-        fitting::switch_to(self, &car);
-        self.profile.owned = owned;
+        fitting::switch_to(self, &saved.car);
+        self.profile.owned = saved.owned.clone();
         fitting::apply(self);
         self.respawn_mend();
-        self.car.damage.cooling_broken = cooling_broken;
-        self.car.damage.carry_hp(hp);
+        let d = &mut self.car.damage;
+        d.cooling_broken = saved.cooling_broken;
+        d.wheel_toe = saved.wheel_toe;
+        d.damper_wear = saved.damper_wear;
+        d.carry_hp(saved.hp);
         self.systems.run_confirm = None;
         self.systems.run = Some(saved.into_run(Params::from_config(&self.config)));
         self.run_goto(Screen::Draft);

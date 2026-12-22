@@ -74,6 +74,6 @@ Damage is not part of the config: `push` hands `max_hp` and `invulnerable` to th
 
 `fitting::apply(game)` runs `field` on `game.profile.owned` and `push`es the result onto the live
 car: `game.fitted`, the drivetrain config, a new `Engine` (keeping revs and gear), tuning, damage
-config, drive mode and body mass.
+config, drive mode and body mass (`Car::set_mass`, which also rescales the inertia).
 
 Per CLAUDE.md, the tests author their own rows and never pin a shipped strength.

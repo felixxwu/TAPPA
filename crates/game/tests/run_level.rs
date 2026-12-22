@@ -121,6 +121,33 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
 }
 
 #[test]
+fn holding_the_throttle_past_the_finish_line_leaves_the_stopped_car_where_it_is() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.systems.run_seed = Some(7);
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    game.run_key("go");
+    while game.systems.run.as_ref().unwrap().phase == Phase::Countdown {
+        game.tick(&TickInput::default());
+    }
+    game.dev_finish_stage();
+    let gas = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    for _ in 0..120 {
+        game.tick(&gas);
+    }
+    assert_eq!(game.systems.run_screen, Screen::Finish);
+    let stopped = game.car.vehicle.transform.origin;
+    for tick in 0..(game.config.f64("recovery_timeout_s") * 120.0) as usize {
+        game.tick(&gas);
+        let moved = (game.car.vehicle.transform.origin - stopped).length();
+        assert!(moved < 0.2, "tick {tick}: the car jumped {moved} m");
+    }
+}
+
+#[test]
 fn a_fixed_run_seed_gives_the_same_first_stage() {
     let first_line = || {
         let mut game = load()?;

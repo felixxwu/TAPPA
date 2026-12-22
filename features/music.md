@@ -62,9 +62,10 @@ skips into the new lead-in when the request came late, or holds it silent for th
 frames when it came early. That cancels the device's buffer jitter, the drift between the wall
 clock and the audio clock, and the stretch on web where sound is held back until the first key
 press. `from_sec` is used only when nothing is playing. A request more than a whole loop away from
-the playing segment's seam can't be lined up: the old segment fades out over `FADE_FRAMES` and the
-new one starts from the estimate. At most two voices exist (the segment and the previous one's
-tail). `Sound::attach` sends `StopMusic` so a restarted game never plays over the previous song.
+the playing segment's seam can't be lined up: the old segments fade out over `FADE_FRAMES` and the
+new one starts from the estimate. At most three voices exist (`VOICES`): when sound runs behind the
+wall clock, the next segment is already waiting while the current one and the previous one's tail
+still play. A segment stopped while it waits is dropped, so it never sounds. `Sound::attach` sends `StopMusic` so a restarted game never plays over the previous song.
 
 ## Stall recovery
 

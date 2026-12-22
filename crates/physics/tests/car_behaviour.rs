@@ -158,6 +158,24 @@ fn throttle_drives_on_when_a_car_in_reverse_already_rolls_forwards_but_stops_it_
 }
 
 #[test]
+fn a_light_brake_slows_a_moving_car_less_than_a_full_one_in_either_gearbox() {
+    for auto in [true, false] {
+        let speed_after = |pedal: f32| {
+            let mut sim = Sim::new(&baseline_car(), |c| c["auto_gearbox"] = json!(auto)).unwrap();
+            sim.set_velocity([0.0, 0.0, -20.0]);
+            let omega = 20.0 / sim.car.drivetrain.cfg.wheel_radius;
+            sim.car.drivetrain.wheel_w.iter_mut().for_each(|w| *w = omega);
+            let mut a = [0.0f32; 11];
+            a[BRAKE] = pedal;
+            sim.run(&CarInput(a), 30);
+            sim.car.vehicle.linear_velocity.length()
+        };
+        let (off, light, full) = (speed_after(0.0), speed_after(0.2), speed_after(1.0));
+        assert!(off > light + 0.2 && light > full + 1.0, "automatic {auto}: {off} m/s with no brake, {light} with a light one, {full} with a full one");
+    }
+}
+
+#[test]
 fn holding_brake_with_accelerate_still_drives_the_wheels() {
     let mut sim = sim!(baseline_car(), |c: &mut Value| c["brake_torque"] = json!(1.0));
     let (start, nose) = (sim.pos(), sim.nose());

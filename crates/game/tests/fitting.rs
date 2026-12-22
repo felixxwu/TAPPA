@@ -136,6 +136,19 @@ fn parts_change_the_driven_car() {
 }
 
 #[test]
+fn a_part_that_sheds_weight_makes_the_simulated_body_lighter() {
+    let Some(mut g) = game() else { return };
+    let share_of_fitted = |g: &Game| 1.0 / g.world.world.mass_state(g.car.id).inv_mass as f64 / g.fitted.f64("mass");
+    let spin = |g: &Game| g.world.world.mass_state(g.car.id).inv_inertia_local[1];
+    drive(&mut g, &[]);
+    let (stock_kg, stock_spin) = (g.fitted.f64("mass"), spin(&g));
+    drive(&mut g, &["lw"]);
+    assert!(g.fitted.f64("mass") < stock_kg);
+    assert!((share_of_fitted(&g) - 1.0).abs() < 1e-3, "the body weighs {} of the fitted mass", share_of_fitted(&g));
+    assert!(spin(&g) > stock_spin, "a lighter car turns more easily");
+}
+
+#[test]
 fn swapping_the_car_keeps_it_in_place_and_replaces_the_body() {
     let Some(mut g) = game() else { return };
     let template = physics::testing::template();

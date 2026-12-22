@@ -4,7 +4,7 @@ use crate::game_loop::{self, Clock, GameFiles, Sim};
 use crate::present;
 use crate::seats::{self, Seat};
 use crate::shell::Shell;
-use crate::link::{HttpTransport, PlatformStore, Sound};
+use crate::link::{attach_seat, HttpTransport, PlatformStore, Sound};
 use game::persist::Persist;
 use platform::storage::Storage;
 use std::rc::Rc;
@@ -501,6 +501,9 @@ impl Player {
                         let (code, host_id) = (l.code().to_string(), l.me().to_string());
                         seat.play.game.systems.lobby = Some(game::world_systems::run::lobby::Lobby::guest(&code, &id, &host_id));
                         seat.play.game.lobby_joined(&host_id);
+                        if self.sound.is_some() {
+                            attach_seat(&mut seat.play.game);
+                        }
                         self.seats.push(seat);
                         changed = true;
                     }

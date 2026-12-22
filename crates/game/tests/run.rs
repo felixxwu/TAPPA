@@ -787,6 +787,23 @@ fn a_car_over_a_tonne_has_its_weight_written_with_a_comma() {
 }
 
 #[test]
+fn the_comparison_shows_nitrous_when_either_side_has_it_and_only_then() {
+    let Some(mut g) = game() else { return };
+    let car = new_player(&mut g);
+    g.catalogue.parts = config::Value::from_json(&json!({"boosts": [{"id": "nitrous", "label": "Nitrous", "blurb": "B", "system": "nitrous", "max": 4}]}));
+    g.config.set_num("run_nitrous_gain", 0.5).unwrap();
+    g.config.set_num("run_nitrous_level_tank_s", 7.0).unwrap();
+    let at = |level: i64| game::fitting::record(&car, &[("nitrous".into(), level)]);
+    let row = |before: i64, after: i64| game::world_systems::run::compare::sheet(&g, &at(before), &at(after)).into_iter().find(|s| s.name == "Nitrous");
+    let first = row(1, 2).expect("the first pick shows the power it adds");
+    assert_eq!((first.before.as_str(), first.better), ("-", Some(true)));
+    assert!(first.after.starts_with('+') && first.after.ends_with(" hp"), "{}", first.after);
+    let removed = row(2, 1).expect("losing it shows too");
+    assert_eq!((removed.after.as_str(), removed.better), ("-", Some(false)));
+    assert!(row(1, 1).is_none(), "a car with no nitrous before or after has no row for it");
+}
+
+#[test]
 fn the_car_pick_shows_each_cars_figures_with_its_fitted_parts_on() {
     let Some(mut g) = game() else { return };
     let car = new_player(&mut g);
@@ -844,6 +861,33 @@ fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
     assert_eq!(g.systems.run_screen, Screen::Stage);
     g.tick(&TickInput::default());
     assert!(g.systems.run.as_ref().unwrap().countdown_s < left);
+}
+
+#[test]
+fn revving_through_the_countdown_does_not_reset_the_car_at_the_green_light() {
+    let throttle = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    for pressed_after in 0..6 {
+        let Some(mut g) = game() else { return };
+        g.place_car_at(0.0, 20.0, 0.0);
+        for _ in 0..120 {
+            g.tick(&TickInput::default());
+        }
+        let mut run = Run::new("car", "o", 1.0, 3, Params::from_config(&g.config));
+        run.begin_stage(straight(), (0..12).map(f64::from).collect());
+        run.countdown_s = g.config.f64("recovery_timeout_s");
+        g.systems.run = Some(run);
+        g.systems.run_screen = Screen::Stage;
+        for _ in 0..pressed_after {
+            g.tick(&TickInput::default());
+        }
+        let mut driving = 0;
+        while driving < 30 {
+            g.tick(&throttle);
+            driving += (g.systems.run.as_ref().unwrap().phase == Phase::Driving) as i32;
+            let z = g.car.vehicle.transform.origin.z;
+            assert!((z - 20.0).abs() < 5.0, "throttle from tick {pressed_after}: the car jumped to z {z}, {driving} ticks after the green light");
+        }
+    }
 }
 
 #[test]
@@ -999,6 +1043,35 @@ fn the_replay_drives_the_stage_again_on_a_loop_and_puts_the_car_back_after() {
     g.stop_stage_replay();
     assert!(!g.replaying());
     assert!((g.car.vehicle.transform.origin - end).length() < 0.01, "the car is back where it finished");
+}
+
+#[test]
+fn a_car_damaged_on_the_stage_replays_with_the_same_damage() {
+    let Some(mut g) = game() else { return };
+    drive_stage(&mut g, 0);
+    let throttle = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    let hurt_at = game::stage_replay::KEY_EVERY;
+    let driven: Vec<Vec<f32>> = (0..4 * hurt_at)
+        .map(|i| {
+            if i == hurt_at {
+                g.car.damage.hp *= 0.5;
+                g.car.damage.wheel_toe = [0.1, -0.05, 0.08, -0.1];
+            }
+            g.tick(&throttle);
+            g.car.vehicle.wheels.iter().map(|w| w.steering).collect()
+        })
+        .collect();
+    let hp = g.car.damage.hp;
+    assert!(g.start_stage_replay());
+    for lap in 0..2 {
+        for (i, wheels) in driven.iter().enumerate() {
+            g.tick(&TickInput::default());
+            for (w, drove) in g.car.vehicle.wheels.iter().zip(wheels) {
+                assert!((w.steering - drove).abs() < 0.01, "lap {lap} tick {i}: a wheel at {} vs the {drove} of the drive", w.steering);
+            }
+            assert_eq!(g.car.damage.hp, if i < hurt_at { hp * 2.0 } else { hp }, "lap {lap} tick {i}");
+        }
+    }
 }
 
 #[test]
@@ -1413,6 +1486,44 @@ fn continuing_a_saved_run_puts_the_same_draft_back_up() {
     assert_eq!(r.offer, vec![card]);
     assert_eq!(r.spent, [4usize, 9].into_iter().collect());
     assert_eq!(g.car.damage.hp, hp);
+}
+
+#[test]
+fn a_continued_run_shows_the_same_damage_report_as_before_it_was_saved() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    g.systems.run.as_mut().unwrap().hp_history = vec![1.0, 0.75, 0.5];
+    let d = &mut g.car.damage;
+    d.hp = d.max_hp * 0.5;
+    d.cooling_broken = true;
+    d.wheel_toe = [0.0, 0.0, 0.0, -g.config.f64("damage_wheel_toe_max")];
+    d.damper_wear = [0.0, g.config.f64("damage_damper_wear_max"), 0.0, 0.0];
+    let report = |g: &mut Game| {
+        g.run_key("back");
+        assert_eq!(g.systems.run_screen, Screen::Damage);
+        g.run_page().unwrap().damage.expect("a damage report")
+    };
+    let before = report(&mut g);
+    g.run_key("damage:upgrade");
+    g.run_key("save_quit");
+    g.run_key("start");
+    g.run_key("continue");
+    assert_eq!(report(&mut g), before);
+}
+
+#[test]
+fn a_run_saved_before_its_corners_were_kept_can_still_be_continued() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    g.run_key("save_quit");
+    let mut old = g.profile.get_setting("run_saved").unwrap().clone();
+    for key in ["wheel_toe", "damper_wear", "hp_history"] {
+        old.as_object_mut().unwrap().remove(key);
+    }
+    g.profile.set_setting("run_saved", old, 0.0);
+    g.run_key("start");
+    g.run_key("continue");
+    assert_eq!(g.systems.run_screen, Screen::Draft);
 }
 
 #[test]

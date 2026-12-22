@@ -48,9 +48,9 @@ Two keys are handled by the shell directly, not through the action table
 **P** cycles the perf overlay (`Perf::cycle`). **F9** saves a state snapshot
 (`crates/app/src/play.rs`, see [debug-tools.md](debug-tools.md)).
 
-**Gearbox.** The transmission is automatic: `config/game.toml` `auto_gearbox` is on and
-no setting changes it. `Car::physics_process` only calls `Engine::request_shift` from
-the shift actions when the engine is not automatic, so they do nothing in play and are
+**Gearbox.** The transmission is automatic unless Settings → Controls → `Gearbox` is set to
+manual ([wheel-input.md](wheel-input.md)). `Car::physics_process` only calls
+`Engine::request_shift` from the shift actions when the engine is not automatic. They are
 not offered for rebinding.
 
 **Reset.** R / right stick click and the pause menu's "Reset to road"

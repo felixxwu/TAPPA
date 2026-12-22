@@ -18,7 +18,8 @@ The Hafren level's ground is streamed around the car in three layers:
 ground surface through `TerrainSurface` (`load.rs`, `Bake::surface_at`).
 
 **Tests:** `crates/terrain/tests/planner.rs`, `crates/terrain/src/tests.rs`,
-`crates/game/src/streamer.rs` (`the_snow_coming_rebuilds_every_built_chunk_snowy`).
+`crates/game/src/streamer.rs` (`the_snow_coming_rebuilds_every_built_chunk_snowy`,
+`a_near_tile_whose_neighbours_changed_while_it_was_building_gets_its_new_edges`).
 
 `Terrain::build` goes through `terrain::cache::ChunkCache` (`crates/terrain/src/cache.rs`); several terrains can share one cache, as split-screen seats do ([multiplayer.md](multiplayer.md)).
 
@@ -57,7 +58,8 @@ are all covered and a far chunk that has a mid mesh (`ground_keys` in
 `crates/app/src/viewer.rs`). **Stitching:** a near tile edge that meets coarser ground
 (`mesh::stitch_mask`) is blended onto the coarse line over `STITCH_BLEND_M`
 (`Terrain::stitch`); a neighbour change on any drawn near tile
-(`Change::Restitch`) rebuilds it with the new edges.
+(`Change::Restitch`) rebuilds it with the new edges. A tile whose neighbours changed while
+its job was in flight is rebuilt when it comes back (`Streamer::finish`).
 Collision keeps the true heights. **Skirts** hang below every edge
 (`Level::skirt_drop`); `terrain.wgsl` draws them flat.
 

@@ -451,7 +451,7 @@ fn push(game: &mut Game, f: &Fielded) {
     car.drivetrain.drive_mode = DriveMode::from_index(f.drive_mode);
     car.tuning = physics::car::Tuning::from_json(&j);
     car.dcfg = physics::car::damage_config_from_json(&j);
-    car.vehicle.mass = f.cfg.f64("mass") as f32;
+    car.set_mass(&mut game.world, f.cfg.f64("mass") as f32);
     let toe = car.damage.wheel_toe;
     car.damage.field(f.max_hp, f.max_hp, &toe);
     car.damage.invulnerable = f.invulnerable;

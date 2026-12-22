@@ -206,7 +206,7 @@ impl<T> Receiver<T> {
 }
 
 const BEEPS: usize = 8;
-const VOICES: usize = 2;
+const VOICES: usize = 3;
 const FADE_FRAMES: usize = 256;
 const TRACKS: usize = 64;
 const BLOCK: usize = 512;
@@ -250,7 +250,9 @@ fn seam_start(old: &MusicVoice, lead: usize, body: usize, len: usize) -> Option<
 
 impl MusicVoice {
     fn fade_out(&mut self) {
-        if self.track.is_some() && self.fade_left.is_none() {
+        if self.wait_frames > 0 {
+            *self = MusicVoice::default();
+        } else if self.track.is_some() && self.fade_left.is_none() {
             self.fade_left = Some(FADE_FRAMES);
         }
     }
@@ -313,12 +315,11 @@ impl Mixer {
                 let Some(Some(track)) = self.tracks.get(id as usize) else { return };
                 let frames = |sec: f32| (sec.max(0.0) as f64 * self.rate).round() as usize;
                 let (lead, body) = (frames(lead_in_sec), frames(body_sec));
-                let mut old = std::mem::take(&mut self.voices[0]);
-                let Seam { wait_frames, start_frame: pos } = seam_start(&old, lead, body, track.frames.len()).unwrap_or_else(|| {
-                    old.fade_out();
+                let Seam { wait_frames, start_frame: pos } = seam_start(&self.voices[0], lead, body, track.frames.len()).unwrap_or_else(|| {
+                    self.voices.iter_mut().for_each(MusicVoice::fade_out);
                     Seam { wait_frames: 0, start_frame: frames(from_sec) }
                 });
-                self.voices[1] = old;
+                self.voices.rotate_right(1);
                 self.voices[0] = MusicVoice { track: Some(track.clone()), pos, fade_left: None, wait_frames, body_end_frame: lead + body };
             }
             Command::StopMusic => self.voices.iter_mut().for_each(MusicVoice::fade_out),
@@ -569,6 +570,40 @@ mod tests {
         assert_eq!(seam_after(R / 2), vec![(R * 5 / 2, 0.75)]);
     }
 
+    fn steady_music_mixer() -> (Sender<Command>, Mixer) {
+        let (mut tx, _slot, m) = mixer();
+        for (id, v) in [(0, 0.25), (1, 0.5)] {
+            tx.push(Command::Track { id, track: Arc::new(Track { frames: vec![[v; 2]; 4 * R] }) }).ok();
+        }
+        (tx, m)
+    }
+
+    #[test]
+    fn a_tail_plays_to_its_end_when_sound_runs_behind_the_games_clock() {
+        let (mut tx, mut m) = steady_music_mixer();
+        tx.push(play(0, 0.0)).ok();
+        m.render(&mut vec![[0.0; 2]; R / 2]);
+        tx.push(play(1, 0.0)).ok();
+        m.render(&mut vec![[0.0; 2]; 2 * R]);
+        tx.push(play(1, 0.0)).ok();
+        let mut out = vec![[0.0; 2]; 2 * R];
+        m.render(&mut out);
+        assert_eq!(out[3 * R / 2 - 1][0], 0.75, "the first segment's tail still sounds under the second");
+        assert_eq!(out[3 * R / 2][0], 1.0, "the third takes over from the tail on the sample");
+    }
+
+    #[test]
+    fn a_segment_still_waiting_for_its_seam_never_sounds_once_music_stops() {
+        let (mut tx, mut m) = steady_music_mixer();
+        tx.push(play(0, 0.0)).ok();
+        m.render(&mut vec![[0.0; 2]; R / 2]);
+        tx.push(play(1, 0.0)).ok();
+        tx.push(Command::StopMusic).ok();
+        let mut out = vec![[0.0; 2]; 4 * R];
+        m.render(&mut out);
+        assert_eq!(peak(&out[FADE_FRAMES..]), 0.0);
+    }
+
     #[test]
     fn a_segment_asked_for_after_the_handoff_starts_inside_its_loop_still_in_step() {
         let old = |pos| MusicVoice { track: Some(Arc::new(Track { frames: vec![] })), pos, body_end_frame: 3 * R, ..Default::default() };
@@ -589,7 +624,7 @@ mod tests {
         tx.push(play(1, 0.0)).ok();
         tx.push(play(0, 0.0)).ok();
         m.render(&mut out);
-        assert!(out.iter().all(|f| f[0] <= 0.5), "never more than two segments");
+        assert!(out.iter().all(|f| f[0] <= 0.5), "the segments it replaces are gone");
     }
 
     #[test]

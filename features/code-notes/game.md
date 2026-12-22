@@ -826,8 +826,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stop_stage_replay`: Ends the replay and puts the car back as it finished the stage.
 - `restart_playback`: The car jumps back to the start line: the renderer starts its dust and tyre marks afresh rather than streaking.
 - `tick_playback`: One tick of the replay in place of the driven tick: the recorded pose, then the car's own tick on the recorded input.
-- `tick_playback`: The car takes no damage in the replay: it stays as it was at the green light.
-- `tick_playback`: The replayed car is a ghost of the run: it takes no further damage and fells nothing.
+- `tick_playback`: The replayed car is a ghost of the run: it shows the damage the last keyframe recorded, takes none of its own and fells nothing.
 - `replay_view`: The replay camera's view, while a replay is on.
 - `Shot`: The shots the replay cuts between, in turn.
 - `replay_view`: Circles the car.
@@ -850,7 +849,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `holes`: Per mid/far chunk, a bit per near tile that has a detailed mesh over it (bit = z * tiles_per_chunk + x).
 - `stale`: Builds handed out before the snow changed: built again here when they come back.
 - `tick`: Replans when the focus changed chunk or the timer ran out, then returns up to `max` queued jobs not yet handed out (the head of the queue first).
-- `finish`: Takes a finished build at a tick boundary: attaches the mesh, builds collision, recuts holes.
+- `finish`: Takes a finished build at a tick boundary: attaches the mesh, builds collision, recuts holes. A near tile whose neighbours changed while it was building is built again here with its new edges, because the planner already counts those edges as drawn.
 - `guard_collision`: Builds the collision under the car at once if it has none (the safety net under a fast car or a teleport).
 - `rebuild_meshes`: The ground's look changed (the snow came or went): every mesh already built is built again, here, and builds still out on workers are built again when they come back. Collision and the plan are untouched.
 - `settle`: Replay mode: plan from here and build everything on this thread before returning.
@@ -877,7 +876,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `view`: The camera the player sees through, after this tick; `None` for a game made without cameras.
 - `in_cockpit`: Whether the player is looking from the driver's seat, so the renderer draws the cockpit and hides the body. Never during a stage replay, whose director camera films the whole car from outside.
 - `step_weather`: The weather clock (`tick_weather`) and the shop yard, only on a level.
-- `step_road_recovery`: A car left standing behind a menu is not put back on the road under the player's feet.
+- `step_road_recovery`: A car left standing behind a menu is not put back on the road under the player's feet. Revving through the countdown is not being stuck, or the car would be reset to the start line at the green light. Nor is holding the throttle past the finish line, where the game keeps the car stopped.
 - `STEER_ASSIST_KEY`: The profile setting that turns the steering assist off when false.
 - `steer_assist_on`: Whether steering chases a turn rate and catches slides (on unless switched off).
 
@@ -1034,7 +1033,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/world_systems/run/compare.rs`
 
 - `Stat`: One figure before and after; `better` is `None` when it doesn't change.
-- `figures`: Each figure's name, value, shown text and whether more of it is good.
+- `figures`: Each figure's name, value, shown text and whether more of it is good. Every car gives the same rows in the same order, because `sheet` pairs them by position.
 
 ## `crates/game/src/world_systems/run/game.rs`
 

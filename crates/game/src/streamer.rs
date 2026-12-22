@@ -65,6 +65,7 @@ impl Streamer {
         let built = if self.stale.remove(&id) && self.planner.jobs.contains_key(&id) { self.work(id).run(&self.terrain).1 } else { built };
         let done = self.planner.complete(id);
         if let Some((level, coord)) = done.attached {
+            let built = if built.stitch == done.stitch { built } else { self.terrain.build(&built.job, done.stitch) };
             self.chunks.insert((level as u8, coord), built);
         }
         for (t, level) in done.bodies {
@@ -178,5 +179,24 @@ mod tests {
         s.rebuild_meshes();
         assert!(snowy(&s), "every chunk is built again in snow");
         assert_eq!(s.chunks.keys().copied().collect::<Vec<_>>().len(), keys.len(), "the same chunks, rebuilt");
+    }
+
+    #[test]
+    fn a_near_tile_whose_neighbours_changed_while_it_was_building_gets_its_new_edges() {
+        let mut s = Streamer::new(terrain(), PlanSettings::default());
+        let slow = s.tick([0.0, 0.0], [0.0, 0.0], 0.25, 0, usize::MAX);
+        let sent: HashMap<Coord, i64> = slow.iter().filter(|w| w.job.level == Level::Near).map(|w| (w.job.coord, w.mask)).collect();
+        let next = s.tick([48.0, 0.0], [0.0, 0.0], 0.25, 250_000, usize::MAX);
+        assert!(sent.iter().any(|(t, mask)| s.planner.stitch_mask_of(*t) != *mask), "driving on changed no tile's edges");
+        for work in slow.into_iter().chain(next) {
+            let (id, built) = work.run(&s.terrain);
+            s.finish(id, built);
+        }
+        s.settle([48.0, 0.0], [0.0, 0.0], 500_000);
+        for (&(level, t), chunk) in &s.chunks {
+            if level == Level::Near as u8 {
+                assert_eq!(chunk.stitch, s.planner.stitch_mask_of(t), "tile {t:?} is stitched to neighbours it no longer has");
+            }
+        }
     }
 }

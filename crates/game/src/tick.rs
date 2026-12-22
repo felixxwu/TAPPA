@@ -248,7 +248,7 @@ impl Game {
         if self.menu_up {
             return;
         }
-        let locked = self.car.controls_locked || self.car.handbrake_locked;
+        let locked = self.car.controls_locked || self.car.handbrake_locked || self.run_held() || self.run_finishing();
         let burnout = input.0[1] > 0.0;
         self.tick_road_recovery(input.0[0] > 0.5 && !burnout && !locked);
     }

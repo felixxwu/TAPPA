@@ -4,7 +4,8 @@
 the voice that plays it is `crates/synth/src/mix.rs` (`Command::Beep`, `BeepVoice`).
 **Tests:** `crates/game/tests/audio.rs` (`a_beep_is_logged_…`, `a_beep_with_defaults_…`,
 `a_disabled_sfx_config_…`, `a_headless_game_has_only_master_and_sfx_buses`) and
-`crates/synth/src/mix.rs` → `a_beep_sounds_then_ends_and_the_sfx_bus_scales_it`.
+`crates/synth/src/mix.rs` → `a_beep_sounds_then_ends_and_the_sfx_bus_scales_it`; split screen in
+`crates/app/src/link.rs` → `a_seats_coin_and_stunt_beeps_are_heard_but_its_volumes_leave_the_mix_alone`.
 
 **If you want to play a sound when something happens, this is the whole page you
 need.** The answer is one line at the call site, inside `Game`:
@@ -29,6 +30,10 @@ in `crates/platform/src/audio.rs` mixes them, so the game and its tests need no 
    `sfx_beep_volume_db`; with `sfx_enabled = false` it returns `None` and nothing plays.
 4. It queues `Command::Beep { hz, sec, amp, decay }`; the mixer plays it as a decaying
    sine on the **SFX** bus (`BeepVoice`; when all `BEEPS` slots are busy the first is overwritten).
+
+In split screen every local player's beeps are heard. `attach_seat` (`crates/app/src/link.rs`) gives
+a joining player's game audible audio, and `EngineMix::frame` passes on only its `Command::Beep`s: the
+music and the bus volumes stay the host's.
 
 ## Buses
 

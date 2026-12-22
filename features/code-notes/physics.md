@@ -49,7 +49,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `steer_request`: The steering input as the handling model asks for it: eased toward the real input at `steer_request_rate`.
 - `yaw_rates`: This tick's wanted and requested turn rates about the car's up axis (rad/s), for `yaw`.
 - `felled_trees`: Tree indices the car felled since the game last drained this.
-- `front_axle`: The body without cargo, and the car and cargo mass it was last given.
+- `mass_shape`: The authored hull, which `set_mass` works the inertia out from (the body collides with the raised one).
+- `set_mass`: The only way to change a spawned car's mass: the suspension and the Jolt body each hold it, and parts change it after the spawn.
 - `HULL_MIN_THICKNESS_M`: The least height the collision hull keeps between its raised floor and its top.
 - `raised_floor`: `hull` with every point below the floor lifted onto it: the floor is `clearance` above where the ground is when the highest wheel's suspension is fully compressed (hardpoint, less the compressed spring, less the tyre). Never past `HULL_MIN_THICKNESS_M` under the top.
 - `spawn_from`: `spawn` for a `CarSetup` built by the `config` crate.

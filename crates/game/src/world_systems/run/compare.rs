@@ -8,6 +8,8 @@ use serde_json::Value;
 
 const MPH: f64 = 0.44704;
 const CRASH_MPH: f64 = 15.0;
+const NITROUS: &str = "Nitrous";
+const NOT_FITTED: &str = "-";
 
 #[derive(Clone, Debug)]
 pub struct Stat {
@@ -31,7 +33,8 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
     let g_at = |name, mph| (name, grip(mph), format!("{:.2} g", grip(mph)), true);
     let pi = super::perf::score(&car, g.perf_benchmark(), super::perf::Scale::from_config(&g.config)) as f64;
     let n = |x: f64| ui::number::grouped(x.round() as i64);
-    let mut out = vec![
+    let nos = if f.cfg.f64("nitrous_tank_seconds") > 0.0 { hp * f.cfg.f64("nitrous_boost_gain") } else { 0.0 };
+    vec![
         ("Performance", pi, format!("PI {pi:.0}"), true),
         ("Power", hp, format!("{} hp", n(hp)), true),
         ("Weight", car.mass_kg, format!("{} kg", n(car.mass_kg)), false),
@@ -43,12 +46,8 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
         if f.invulnerable { ("Health", f64::INFINITY, "Indestructible".into(), true) } else { ("Health", f.max_hp, n(f.max_hp), true) },
         ("15 mph crash damage", crash, format!("{crash:.0}%"), false),
         ("Gear change", shift, format!("{shift:.0} ms"), false),
-    ];
-    if f.cfg.f64("nitrous_tank_seconds") > 0.0 {
-        let nos = hp * f.cfg.f64("nitrous_boost_gain");
-        out.push(("Nitrous", nos, format!("+{} hp", n(nos)), true));
-    }
-    out
+        (NITROUS, nos, if nos > 0.0 { format!("+{} hp", n(nos)) } else { NOT_FITTED.into() }, true),
+    ]
 }
 
 pub fn sheet(g: &Game, before: &Value, after: &Value) -> Vec<Stat> {
@@ -56,5 +55,6 @@ pub fn sheet(g: &Game, before: &Value, after: &Value) -> Vec<Stat> {
         .into_iter()
         .zip(figures(g, after))
         .map(|((name, a, before, more_is_good), (_, b, after, _))| Stat { name: name.into(), better: (before != after).then_some((b > a) == more_is_good), before, after })
+        .filter(|s| s.name != NITROUS || s.before != NOT_FITTED || s.after != NOT_FITTED)
         .collect()
 }

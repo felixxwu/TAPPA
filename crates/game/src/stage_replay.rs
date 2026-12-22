@@ -146,12 +146,12 @@ impl Game {
         }
         let Some(p) = self.systems.playback.as_ref() else { return };
         let frame = p.tape.frames[p.at];
-        let damage = p.tape.keys[0].damage.clone();
         if p.at % KEY_EVERY == 0 {
             if let Some(key) = p.tape.keys.get(p.at / KEY_EVERY).cloned() {
                 key.put(self);
             }
         }
+        let damage = self.car.damage.clone();
         set_body(self, &frame.body, &frame.vehicle);
         self.car.steer_assist = frame.steer_assist;
         self.car.direct_steering = frame.direct_steering;
