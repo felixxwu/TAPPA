@@ -144,6 +144,27 @@
    "visible": false
   },
   {
+   "path": "A6Body",
+   "glb": "blender/a6/a6.glb",
+   "xf": [
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0,
+     1.0,
+     0.0,
+     -1.0,
+     0.0,
+     0.0,
+     0.0,
+     -0.555,
+     0.0
+    ]
+   ],
+   "visible": false
+  },
+  {
    "path": "ActyBody",
    "glb": "blender/acty/acty.glb",
    "xf": [

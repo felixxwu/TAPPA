@@ -13,14 +13,22 @@ The MX-5 and F-150 bodies came from an older Apple Object Capture pipeline, `too
 **COLMAP 4.2.1** (Homebrew, CPU only). Use one OPENCV camera for the whole clip.
 
 ```
-colmap feature_extractor --image_path <work>/frames --database_path <work>/colmap/database.db --ImageReader.camera_model OPENCV --ImageReader.single_camera 1 --SiftExtraction.max_image_size 1920 --SiftExtraction.max_num_features 4096
+colmap feature_extractor --image_path <work>/frames --database_path <work>/colmap/database.db --ImageReader.camera_model OPENCV --ImageReader.single_camera 1 --FeatureExtraction.max_image_size 1920 --SiftExtraction.max_num_features 4096
 colmap matches_importer --database_path <work>/colmap/database.db --match_list_path <work>/pairs.txt --match_type pairs --SiftMatching.cpu_brute_force_matcher 1
 colmap mapper --image_path <work>/frames --database_path <work>/colmap/database.db --output_path <work>/colmap/sparse
 colmap image_undistorter --image_path <work>/frames --input_path <work>/colmap/sparse/0 --output_path <work>/colmap/undist --output_type COLMAP
 ```
 
 - `pairs.txt` pairs each frame with the next 10 (one `name_a name_b` per line). `sequential_matcher` and `matches_importer` without the brute-force flag abort in faiss on this build.
-- Extra loop-closure pairs changed nothing. The extraction settings above took about 1 h 45 min for this clip.
+- Extra loop-closure pairs changed nothing on the Yaris's single shot. The extraction settings above took about 1 h 45 min for its 720 frames; 200–300 frames take about 10 min.
+- COLMAP 4.2.1 names the size option `--FeatureExtraction.max_image_size`; older versions had it under `SiftExtraction`.
+
+**Checking the cameras.** A car looks alike from both ends and its wheels are identical, so COLMAP can match the wrong ones and still report every frame registered and a low error (0.64 px on an A6 solve whose rear sat a wheelbase out of place). Plot the points and cameras from above before training.
+
+- Between shots, pair only frames that show the same side of the car, and drop wheel close-ups from those pairs.
+- If the model splits, join the parts on something fixed to the ground. The A6's halves were aligned on a yellow triangle painted on the car park: level both to their ground planes, match the triangle's corners, then refine on its points. Write the joined poses as a text model and run `colmap point_triangulator` on it. Do not follow with `bundle_adjuster` when few points link the parts: it moved the A6's rear by 12 cm.
+- Draw spec-sized wheels over a few frames from every side with the final poses. They should cover the real ones.
+
 - No script makes the masks: write one image per frame, with the frame's own file name, black over the overlays and white elsewhere.
 - Undistort the masks the same way into `colmap/mask_undist/`. Masks must be the undistorted size; the full-size originals don't line up.
 - A mask generator that flags stray green pixels over-masks. Mask only the overlays.
@@ -31,7 +39,7 @@ colmap image_undistorter --image_path <work>/frames --input_path <work>/colmap/s
 brush_app <work>/colmap/undist --max-resolution 2560 --total-steps 30000 --export-every 5000
 ```
 
-This peaked at about 6 GB and took about 75 min. Splat growth stops at 15k steps by default. Wrap long script runs in `timeout` (see the LOG for an SVD that ran for hours).
+This peaked at about 6 GB and took about 75 min. Splat growth stops at 15k steps by default. The splat is only a modelling guide, so `--max-resolution 1280 --total-steps 7000 --growth-stop-iter 4500 --export-every 7000` is enough: 4 min for the A6's 297 frames.
 
 **Car space.** `car_space.py` straightens and scales the trained splat into car space and writes `car_space.json`:
 
@@ -45,6 +53,7 @@ python3 tools/car_splat/car_space.py <splat.ply> <work>/colmap/sparse/0 --length
 - Car space is metres, +Z up, +Y nose, x = 0 at the centre, ground at z = 0, origin mid-axle.
 - The scale matches `--length` to the car's 0.1–99.9% extent. The Yaris was modelled when this was 1–99%, which cut off real bodywork and made the car too big: it measured a 2.62 m wheelbase and 1.727 m width against 2.51 m and 1.695 m. The same splat now gives 2.535 m and 1.700 m. The Yaris keeps its first `car_space.json`, because the body was modelled over it.
 - On that first fit the wheelbase was 2.6–2.64 m, so the length was not forced to the published one. The user chose the splat's own axles (`wheelbase` 2.64 in `cars.json`); the length is recorded in `notes`.
+- The straightening can leave the car turned by a degree or two (1.7° on the A6), which shows as left and right wheel centres that disagree. Turn and recentre `colmap_to_car` on the four wheel centres before the user models, or the mirrored body fits only one side.
 - Convert the poses: `python3 tools/car_splat/colmap_to_poses.py <work>/colmap/undist/sparse <work>/car_space.json <work>/poses.json`. It needs the undistorted model and refuses the OPENCV one in `sparse/0`.
 
 **Crop the splat.** `crop_splat.py` keeps a box around the car, `--margin` metres (default 0.1), with ground discs under each tyre (`--disc-radius`, default 0.35 m) and opacity ≥ `--min-opacity` (0.05). It transforms positions, rotations, scales and SH degrees 1–3 with the car:
@@ -71,7 +80,7 @@ python3 tools/car_splat/crop_splat.py <splat.ply> <work>/car_space.json -o <work
 **Modelling the body** (the user's part):
 
 - No faces on x = 0. `texture_frames.py` warns when there are some (`faces lie on the x=0 centre plane`); a cap face there doubles and leaves a seam. Model one half, arches included, then use Mirror with Clipping and Merge.
-- Model the arches into the side panel outline around the `Arch_*` guide circles, and don't cut them afterwards: cutting left slivers and flaps on the Yaris. The opening is the tyre radius + 35 mm, with no lining or inner wall; the tyres show through it.
+- Model the arches into the side panel outline around the `Arch_*` guide circles, and don't cut them afterwards: cutting left slivers and flaps on the Yaris. The opening is the tyre radius + 35 mm, with no lining or inner wall; the tyres show through it. A lined arch works too (the A6 has one), but the bake paints the real wheels onto the lining, so darken it afterwards.
 - `texture_frames.py` warns, `N faces inside the FL tyre`, for body faces in each tyre's space (tyre radius + 15 mm, `--wheel-width` 0.2 m wide). Pass the same `--wheelbase`, `--track` and `--wheel-radius` to get it.
 - Keep the object transform at identity; normals outward; no UVs needed.
 - Put the body in the `Body` collection. Don't model wheels.
@@ -82,11 +91,15 @@ python3 tools/car_splat/crop_splat.py <splat.ply> <work>/car_space.json -o <work
 $BLENDER -b <work>/model.blend --python tools/car_splat/texture_frames.py -- <work>/tex --body <object> --poses <work>/poses.json --frames <work>/colmap/undist/images --masks <work>/colmap/mask_undist/images --skip-frames 660-720 --wheelbase <m> --track <m> --wheel-radius <m>
 ```
 
-- Defaults: weighted median across views (`--combine median`), blur drop 15% (`--blur-drop`), mirror fill for poorly seen texels (`--poor-weight 0.5`).
-- Material names set the treatment, matched by lower-case prefix: `Glass` (dark glass), `Paint` (flat paint).
+- Every panel is coloured from the video; nothing is painted flat, and what the video shows badly is left for the user to edit by hand.
+- Sides: weighted median across views (`--combine median`), blur drop 15% (`--blur-drop`), mirror fill for poorly seen texels (`--poor-weight 0.5`).
+- Bonnet, roof, glass and boot (`top_panels`: up-facing faces joined without a sharp crease) mirror the sky, and the reflections move with the camera. `sample_panels` treats them in two ways. Paint takes the median of every frame that sees the whole flat part, which averages the reflections away. Glass would ghost that way, so it takes the best frame (sees most, most squarely, least white glare) and the median of those shot within `--top-spread` (0.15 m) of it.
+- Glass is told from paint by its grey colour (`glass_saturation`), so a silver, white or black car's paint is treated like glass: check it by eye.
+- The `TOP PANEL` lines give the share treated as paint and the best frames: pass a bad one to `--skip-frames` to get the next best.
+- Faces whose material name starts with `Glass` become dark glass.
 - The arches must already be modelled; nothing cuts them.
 - The bake prints one `COVERAGE` line with exclusive buckets (each texel counted once; empty atlas is left out). The Yaris video saw about 42% of the body; the rest is filler.
-- The roof, bonnet and boot are seen only at shallow angles from an eye-level orbit. Touch them up by hand in the texture file and re-import it. Painting in Blender only changes the image packed in that `.blend` until it is saved with Image > Save; the export must use the `.blend` or PNG that holds the edit (on the Yaris, the edit lived in the image packed in `yaris_with_wheels2.blend`).
+- The roof, bonnet and boot are seen only at shallow angles from an eye-level orbit. The roof is the weakest: a camera no higher than the roof smears it (the A6's front half shows a stretched windscreen edge). Leave it as the video shows it and tell the user which panels need hand editing. Blank the number plates and darken lined arches, which only ever show the wheels in front of them. Painting in Blender only changes the image packed in that `.blend` until it is saved with Image > Save; the export must use the `.blend` or PNG that holds the edit (on the Yaris, the edit lived in the image packed in `yaris_with_wheels2.blend`).
 - A posed frame that isn't in `--frames` is left out with a `WARNING: N of M posed frames are missing`: extract the frames again before trusting the colour.
 - Tests: `python3 -m unittest -v tools/tests/car_splat_texture_frames.py`.
 

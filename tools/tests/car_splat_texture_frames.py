@@ -83,37 +83,57 @@ class SampleFrames(unittest.TestCase):
         self.assertTrue((total[seen] > 0).all())
         self.assertTrue(np.allclose(colour[seen], 100 / 255, atol=1 / 255))
 
-class PaintRules(unittest.TestCase):
-    def setUp(self):
-        self.normal = np.array([[0, 0, 1], [0, 0, 1], [1, 0, 0], [1, 0, 0], [1, 0, 0], [0, 0, 1]], np.float32)
-        self.covered = np.ones(6, bool)
-        self.quality = np.array([1, 1, 5, 5, 5, 1], np.float32)
-        self.col = np.tile(np.array([0.9, 0.9, 0.4, 0.4, 0.1, 0.9], np.float32)[:, None], (1, 3))
-        self.slot = np.array([0, 0, 0, 0, 1, 2])
-        self.names = ['Body', 'Glass_Windscreen', 'Paint_Bonnet']
+class TopPanels(unittest.TestCase):
+    def test_faces_split_at_a_crease_and_sides_are_left_out(self):
+        faces = np.array([[0, 1, 2], [1, 2, 3], [2, 3, 4], [3, 4, 5]])
+        tilt = lambda deg: [np.sin(np.radians(deg)), 0, np.cos(np.radians(deg))]
+        group = tf.top_panels(faces, np.array([tilt(0), tilt(5), tilt(35), tilt(90)]))
+        self.assertEqual(group[0], group[1])
+        self.assertNotEqual(group[1], group[2])
+        self.assertEqual(group[3], -1)
 
-    def test_paint_material_is_painted_and_glass_material_is_glass(self):
-        paint, glass_mat, paint_rgb = tf.paint_rules(self.normal, self.covered, self.quality, self.col, self.slot,
-            self.names, np.zeros(6, bool))
-        self.assertEqual(list(paint), [False, False, False, False, False, True])
-        self.assertEqual(list(glass_mat), [False, False, False, False, True, False])
-        self.assertTrue(np.allclose(paint_rgb, 0.4))
+    def top(self, frames, **kw):
+        body = plane(0.2, 0.0, 41)
+        one = np.zeros(len(body), int)
+        return body, *tf.sample_panels(body, np.tile([0.0, 0.0, 1.0], (len(body), 1)), one, one, body, frames, **kw)
 
-    def test_falls_back_to_all_body_texels_when_none_face_sideways(self):
-        up = np.tile([0.0, 0.0, 1.0], (6, 1)).astype(np.float32)
-        paint, glass_mat, paint_rgb = tf.paint_rules(up, self.covered, self.quality, self.col, self.slot,
-            self.names, np.zeros(6, bool))
-        self.assertTrue(np.allclose(paint_rgb, 0.4))
+    def test_glass_comes_from_its_least_washed_out_frame(self):
+        def shot(grey, x):
+            pose, rgb, keep = frame(grey)
+            return {**pose, 'translation': [x, 0.0, 5.0]}, rgb, keep
+        _, colour, total, choice, painted = self.top([shot(200, -1), shot(60, 0), shot(200, 1)])
+        self.assertTrue(np.allclose(colour, 60 / 255, atol=1 / 255))
+        self.assertTrue((choice == 1).all() and (total == 1).all() and not painted.any())
 
-    def test_unseen_texels_do_not_darken_the_paint(self):
-        quality = np.array([0, 0, 5, 0, 0, 0], np.float32)
-        col = np.where(quality[:, None] > 0, self.col, 0)
-        _, _, paint_rgb = tf.paint_rules(self.normal, self.covered, quality, col, np.zeros(6, int), ['Body'], np.zeros(6, bool))
-        self.assertTrue(np.allclose(paint_rgb, 0.4))
+    def test_glass_averages_only_frames_shot_from_nearby(self):
+        def shot(grey, x):
+            pose, rgb, keep = frame(grey)
+            return {**pose, 'translation': [x, 0.0, 5.0]}, rgb, keep
+        _, colour, _, _, _ = self.top([shot(60, 0), shot(70, 0.1), shot(80, -0.1), shot(200, 1), shot(200, 1.1)], spread=0.2)
+        self.assertTrue(np.allclose(colour, 70 / 255, atol=1 / 255))
 
-    def test_errors_when_no_body_texels_are_left(self):
-        with self.assertRaises(SystemExit):
-            tf.paint_rules(self.normal, np.zeros(6, bool), self.quality, self.col, self.slot, self.names, np.zeros(6, bool))
+    def test_paint_takes_the_median_of_every_frame(self):
+        reds = [frame((red, 20, 40)) for red in (150, 170, 190, 200, 210)]
+        _, colour, _, _, painted = self.top(reds)
+        self.assertTrue(painted.all())
+        self.assertTrue(np.allclose(colour[:, 0], 190 / 255, atol=1 / 255))
+
+    def test_paint_leaves_out_frames_that_see_only_part_of_a_face(self):
+        half = np.ones((H, W), bool); half[:, :320] = False
+        whole = frame((190, 20, 40))
+        _, colour, _, _, _ = self.top([whole] + [frame((150, 20, 40), half)] * 3)
+        self.assertTrue(np.allclose(colour[:, 0], 190 / 255, atol=1 / 255))
+
+    def test_what_the_best_frame_missed_comes_from_the_next(self):
+        keep = np.ones((H, W), bool); keep[:, :310] = False
+        body, _, _, choice, _ = self.top([frame((150, 20, 40), keep), frame((240, 150, 170))])
+        self.assertTrue((choice[body[:, 0] < -0.1] == 1).all())
+        self.assertTrue((choice[body[:, 0] > 0] == 0).all())
+
+class GlassFaces(unittest.TestCase):
+    def test_only_the_glass_material_is_glass(self):
+        glass = tf.glass_faces(np.ones(3, bool), np.array([0, 1, 2]), ['Body', 'Glass_Windscreen', 'Paint_Bonnet'])
+        self.assertEqual(glass.tolist(), [False, True, False])
 
 class ParseSkip(unittest.TestCase):
     def test_no_skip_ranges_reads_no_frame_numbers(self):

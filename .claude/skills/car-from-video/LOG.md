@@ -51,3 +51,18 @@ Run OK: Brush 30k steps, about 75 min on Metal, peak about 6 GB. COLMAP run abou
 - Car space: the 1–99% length made the car too big and the axle search stopped too early; together they caused most of the long wheelbase in the first run. Fix: 0.1–99.9%, and axles centred over a full tyre radius; the Yaris now measures 2.535 m (spec 2.51). Its model keeps the old scale.
 - Poses: the documented command used the distorted model, which the script refuses. Fix: `colmap/undist/sparse`.
 - `check_colmap_to_poses.py` is now `tools/tests/car_splat_colmap_to_poses.py`.
+
+## 2026-12-22 · 2018 Audi A6 (C8) · all phases
+Source: YouTube dealer video lTvC6RTiehA, 4K, 453 s, four exterior shots with cabin footage between them; 297 frames used. Result: run OK. Solve about 11 min, splat 4 min (1280 px, 7000 steps), bake 70 s. The video saw 64% of the body.
+
+- Solve 1: pairing all shots with each other folded the rear onto the front. Solve 2: front-wheel close-ups matched the rear wheel and slid the rear by about a wheelbase, with every frame registered and 0.64 px error, so a splat was trained on it for nothing. Solve 3: without those matches the model split in two. Fix: joined the halves on a painted triangle on the ground. Skill and features updated (pairs, top-down check).
+- Bundle adjustment after the join moved the rear 12 cm, because 3 points linked the halves. Fix: triangulate only.
+- `car_space.py` left the car turned 1.7°. Fix: one-off turn of `car_space.json` on the four wheel centres. Its own wheelbase figure was 2.84 m; the wheel rims measured 2.97 m (spec 2.924).
+- `model_scene.py` refuses to overwrite, so a rebuilt scene was silently the old one until the exit code was checked.
+- COLMAP option renamed and `timeout` missing on macOS. Fix: SKILL step 7 and rule 4.
+- The user modelled without `Glass`/`Paint` materials; the windows from the video looked good, so none were added.
+- User correction: I had painted the roof, bonnet and boot flat red because the bake left them pink and patchy. All colour must come from the video, and the user edits what isn't good enough. Cause of the patches: shallow views got almost no weight, so those panels were blended, mirrored and grown. Fix: top panels are sampled on their own (`sample_panels`, next entry), colour is read at 1920 px instead of 640, and the flat `Paint` material is gone.
+- The user asked for averaging instead of single frames. Every frame suits the paint (the aerial streak and tarmac specks went), but ghosts the glass; frames within 15 cm suit the glass. Keeping only the darkest views added streaks. Fix: `sample_panels` does paint and glass separately.
+- Tried and dropped: avoiding pixels near the car's outline (worse roof), and judging paint per triangle (seams on the roof). Left for hand editing: the stretched windscreen edge on the front half of the roof, which no frame sees well.
+- Touch-up (one-off): near-black arch linings, plates blanked.
+- Wheel: `--spokes 5` for five twin spokes; the front wheel's close-up gave a cleaner result than the rear's.

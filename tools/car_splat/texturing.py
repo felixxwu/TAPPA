@@ -34,10 +34,10 @@ def coverage_split(covered, normal, seen, mirrored, forced):
     mirror = covered & mirrored & ~underside & ~material
     video = covered & seen & ~underside & ~material & ~mirror
     filled = covered & ~(underside | material | mirror | video)
-    return {'seen by video': video, 'mirrored': mirror, 'material (Glass/Paint)': material, 'filled/grown': filled,
+    return {'seen by video': video, 'mirrored': mirror, 'Glass material': material, 'filled/grown': filled,
             'underside (normal z < -0.5)': underside}
 
-def texture(low, out, glass_min_z, paint, rules, mirror_below=None, plate_size=(0.34, 0.17), tex_size=1024):
+def texture(low, out, glass_min_z, from_video, glass_faces, mirror_below=None, plate_size=(0.34, 0.17), tex_size=1024):
     slot_names = [s.material.name if s.material else '' for s in low.material_slots] or ['']
     face_slots = [float(p.material_index) for p in low.data.polygons]   # clearing the materials below resets these to 0
     img = bpy.data.images.new('car_body_texture', tex_size, tex_size)
@@ -89,9 +89,8 @@ def texture(low, out, glass_min_z, paint, rules, mirror_below=None, plate_size=(
     slot_index = np.clip(np.round(slot), 0, len(slot_names) - 1).astype(int)
     covered = own[:, 2] < 50
 
-    colour, weight = paint(own[covered], normal[covered])
+    colour, weight = from_video(own[covered], normal[covered])
     col[covered, :3] = colour
-    quality = np.zeros(len(own), np.float32); quality[covered] = weight
     seen = np.zeros(len(own), bool); seen[covered] = weight >= 1e-3
     filled = covered & ~seen
     mirrored = np.zeros(len(own), bool)
@@ -99,15 +98,13 @@ def texture(low, out, glass_min_z, paint, rules, mirror_below=None, plate_size=(
         mirrored = mirror_fill(own, covered, weight, mirror_below, col)
         filled &= ~mirrored
         print('MIRRORED %.0f%% of the body from its other side' % (100 * mirrored.sum() / covered.sum()))
-    print('PAINT VIDEO saw %.0f%% of the body' % (100 * seen.sum() / covered.sum()))
+    print('VIDEO saw %.0f%% of the body' % (100 * seen.sum() / covered.sum()))
 
     # Where no frame saw the body, glass above the beltline goes flat dark, as does the underside; other gaps take the
     # colour of the real surface around them.
     glass = filled & (own[:, 2] > glass_min_z) & (normal[:, 2] < 0.7)
-    paint_mask, glass_mask, paint_rgb = rules(normal, covered, quality, col[:, :3], slot_index, slot_names, glass)
-    col[paint_mask, :3] = paint_rgb
-    col[glass_mask, :3] = GLASS
-    forced = paint_mask | glass_mask
+    forced = glass_faces(covered, slot_index, slot_names)
+    col[forced, :3] = GLASS
     filled &= ~forced; glass &= ~forced
     dark = filled & (normal[:, 2] < -0.7)
     gap = filled & ~glass & ~dark
