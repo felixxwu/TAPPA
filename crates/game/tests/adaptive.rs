@@ -274,6 +274,20 @@ fn the_idle_orbit_waits_then_fades_in_from_the_driving_camera_and_reset_starts_o
 }
 
 #[test]
+fn the_idle_orbit_pulls_back_from_the_bonnet_without_turning_the_view_round() {
+    let c = Config::defaults();
+    let (after, blend) = (c.f64("level_idle_orbit_after_s"), c.f64("level_idle_orbit_blend_s"));
+    let view = View { transform: Transform3D::new(Basis::IDENTITY, Vec3::new(0.0, 0.7, -0.6)), fov: 70.0 };
+    let mut idle = IdleOrbit::default();
+    idle.step(&c, Vec3::ZERO, &view, 0.0);
+    for i in 0..=20 {
+        let t = idle.step(&c, Vec3::ZERO, &view, after + blend * i as f64 / 20.0).unwrap();
+        let facing = t.basis.column(2).dot(view.transform.basis.column(2));
+        assert!(facing > 0.0, "step {i}: the view turned away from where the driver was looking: {facing}");
+    }
+}
+
+#[test]
 fn update_check_parses_builds_and_decides() {
     assert_eq!(uc::build_number("0.61 (b154d5c)"), 61);
     assert_eq!(uc::build_number("0.0-dev"), -1);

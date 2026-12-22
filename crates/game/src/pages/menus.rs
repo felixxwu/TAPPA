@@ -306,6 +306,10 @@ impl Menus {
         self.wheel.is_some()
     }
 
+    pub fn wheel_setup_takes_button(&self, pressed: bool) -> bool {
+        pressed && self.wheel_setup_active()
+    }
+
     pub fn wheel_axis(&mut self, code: &str, value: f32) {
         if let Some((w, _)) = &mut self.wheel {
             w.feed(code, value);

@@ -4,7 +4,7 @@ use crate::vec::{dot3, len2, lerpf, looking_at, normalized, smoothstep, Pose};
 use std::collections::HashMap;
 
 const BUCKET: f64 = 20.0;
-const FALLOFF: f64 = 1.0;
+const REACH: f64 = 15.0;
 const PATCH_CELL: f64 = 32.0;
 
 fn key(gx: i64, gz: i64) -> i64 {
@@ -105,15 +105,14 @@ impl Roads {
     }
 
     fn bucket_samples(&mut self) {
-        let reach = FALLOFF + 14.0;
         for i in 0..self.sx.len().saturating_sub(1) {
             if self.sc[i] != self.sc[i + 1] {
                 continue;
             }
             let (ax, bx) = (self.sx[i] as f64, self.sx[i + 1] as f64);
             let (az, bz) = (self.sz[i] as f64, self.sz[i + 1] as f64);
-            for gx in cell(ax.min(bx) - reach, BUCKET)..=cell(ax.max(bx) + reach, BUCKET) {
-                for gz in cell(az.min(bz) - reach, BUCKET)..=cell(az.max(bz) + reach, BUCKET) {
+            for gx in cell(ax.min(bx) - REACH, BUCKET)..=cell(ax.max(bx) + REACH, BUCKET) {
+                for gz in cell(az.min(bz) - REACH, BUCKET)..=cell(az.max(bz) + REACH, BUCKET) {
                     self.buckets.entry(key(gx, gz)).or_default().push(i);
                 }
             }
@@ -132,26 +131,25 @@ impl Roads {
         SegmentHit { dx: (x - ax - abx * t) as f32, dz: (z - az - abz * t) as f32, t, abx, abz }
     }
 
-    pub fn nearest_sample(&self, x: f64, z: f64) -> usize {
-        let found = self.segments(x, z);
-        let all: Vec<usize>;
-        let segs = if found.is_empty() {
-            all = (0..self.sx.len().saturating_sub(1)).filter(|&i| self.sc[i] == self.sc[i + 1]).collect();
-            &all
-        } else {
-            found
-        };
-        let mut best = f64::INFINITY;
-        let mut best_i = 0;
-        for &i in segs {
+    fn closest(&self, segs: impl Iterator<Item = usize>, x: f64, z: f64) -> (f64, usize) {
+        let mut best = (f64::INFINITY, 0);
+        for i in segs {
             let h = self.project(i, x, z);
             let d = (h.dx * h.dx + h.dz * h.dz) as f64;
-            if d < best {
-                best = d;
-                best_i = i;
+            if d < best.0 {
+                best = (d, i);
             }
         }
-        best_i
+        best
+    }
+
+    pub fn nearest_sample(&self, x: f64, z: f64) -> usize {
+        let (d, i) = self.closest(self.segments(x, z).iter().copied(), x, z);
+        if d <= REACH * REACH {
+            return i;
+        }
+        let all = (0..self.sx.len().saturating_sub(1)).filter(|&i| self.sc[i] == self.sc[i + 1]);
+        self.closest(all, x, z).1
     }
 
     pub fn road_frame(&self, x: f64, z: f64) -> RoadFrame {

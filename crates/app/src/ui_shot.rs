@@ -36,6 +36,17 @@ pub fn names() -> Vec<String> {
     v
 }
 
+pub fn names_for(arg: &str) -> Result<Vec<String>, String> {
+    let all = names();
+    if arg == "all" {
+        return Ok(all);
+    }
+    if !all.iter().any(|n| n == arg) {
+        return Err(format!("unknown --ui-shot={arg}, try all or one of {all:?}"));
+    }
+    Ok(vec![arg.to_string()])
+}
+
 fn has_money(name: &str) -> bool {
     name.starts_with("pause_") || name.starts_with("settings_") || name == "confirm" || name == "main_in_lobby" || name == "parts"
 }
@@ -229,7 +240,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             let r = dial::home_rect(FRAME, HUD_GAP);
             d.paint([r[0], r[1]], r[2], &font, 0.0, &mut list);
         }
-        let page = page_for(name, &mut tree).ok_or_else(|| format!("unknown --ui-shot={name}, try {:?}", names()))?;
+        let page = page_for(name, &mut tree).ok_or_else(|| format!("--ui-shot={name} has no page builder"))?;
         if let Some(n) = Nav::of(&tree, page.root) {
             Nav::update(&mut tree, n);
         }

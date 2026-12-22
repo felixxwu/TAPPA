@@ -213,8 +213,8 @@ impl Wheel {
         !self.disabled && (button || self.pedal(&self.config.handbrake) > HANDBRAKE_ON)
     }
 
-    pub fn button_for(&self, code: &str) -> Option<WheelButton> {
-        if self.disabled {
+    pub fn button_for(&self, code: &str, pressed: bool) -> Option<WheelButton> {
+        if self.disabled && pressed {
             return None;
         }
         self.config.buttons.iter().find(|b| b.code == code).map(|b| b.button)
@@ -780,9 +780,9 @@ mod tests {
         }
         let w = Wheel::new(z.config().clone());
         for (i, b) in WheelButton::ALL.iter().enumerate() {
-            assert_eq!(w.button_for(&format!("btn{i}")), Some(*b));
+            assert_eq!(w.button_for(&format!("btn{i}"), true), Some(*b));
         }
-        assert_eq!(w.button_for("other"), None);
+        assert_eq!(w.button_for("other", true), None);
     }
 
     #[test]
@@ -815,12 +815,22 @@ mod tests {
     }
 
     #[test]
+    fn a_button_held_when_the_wheel_is_turned_off_is_still_released() {
+        let c = WheelConfig { buttons: vec![ButtonBind { button: WheelButton::Back, code: "b".into() }], ..WheelConfig::default() };
+        let mut w = Wheel::new(c);
+        assert_eq!(w.button_for("b", true), Some(WheelButton::Back));
+        w.disabled = true;
+        assert_eq!(w.button_for("b", false), Some(WheelButton::Back), "or the car keeps the handbrake on");
+        assert_eq!(w.button_for("b", true), None);
+    }
+
+    #[test]
     fn a_disabled_wheel_gives_no_buttons_and_an_old_config_without_buttons_still_loads() {
         let c = WheelConfig { buttons: vec![ButtonBind { button: WheelButton::Accept, code: "a".into() }], ..WheelConfig::default() };
         let mut w = Wheel::new(c);
-        assert_eq!(w.button_for("a"), Some(WheelButton::Accept));
+        assert_eq!(w.button_for("a", true), Some(WheelButton::Accept));
         w.disabled = true;
-        assert_eq!(w.button_for("a"), None);
+        assert_eq!(w.button_for("a", true), None);
         assert!(WheelConfig::from_json(r#"{"steer":null}"#).is_some_and(|c| c.buttons.is_empty()));
     }
 

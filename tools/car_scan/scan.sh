@@ -11,6 +11,7 @@ VIDEO=$1; WORK=$2; LENGTH=$3; shift 3
 HERE=$(cd "$(dirname "$0")" && pwd)
 BLENDER=${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}
 BLENDER_PY=$(ls "$(dirname "$BLENDER")"/../Resources/*/python/bin/python3.* | head -1)   # has numpy
+PY_FAILS=(--python-exit-code 1)   # without this Blender reports success when a script crashes, and the next stage reuses an old file
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd)
 
 [ -x "$WORK/capture" ] || swiftc -O "$HERE/capture.swift" -o "$WORK/capture"
@@ -24,7 +25,8 @@ fi
 echo "frames: $(ls "$WORK/frames" | wc -l)"
 
 if [ ! -d "$WORK/masks" ]; then
-  "$WORK/mask" "$WORK/frames" "$WORK/masks.tmp" && mv "$WORK/masks.tmp" "$WORK/masks"
+  "$WORK/mask" "$WORK/frames" "$WORK/masks.tmp"
+  mv "$WORK/masks.tmp" "$WORK/masks"
 fi
 
 if [ ! -f "$WORK/model.usdz" ]; then
@@ -35,7 +37,7 @@ if [ ! -f "$WORK/model.usdz" ]; then
   echo "skipped frames: $(grep -c skipped "$WORK/capture.log" || true)"
 fi
 
-"$BLENDER" -b --python "$HERE/align.py" -- "$WORK/model.usdz" "$WORK/car_aligned.blend" "$LENGTH" --masks "$WORK/masks" ${FLIP:+--flip} 2>&1 | grep -E 'CROPPED|ALIGNED|Error|Traceback' -A3
+"$BLENDER" -b "${PY_FAILS[@]}" --python "$HERE/align.py" -- "$WORK/model.usdz" "$WORK/car_aligned.blend" "$LENGTH" --masks "$WORK/masks" ${FLIP:+--flip} 2>&1 | grep -E 'CROPPED|ALIGNED|Error|Traceback' -A3
 
 mkdir -p "$WORK/body"
 PAINT_ARGS=()
@@ -56,9 +58,10 @@ if [ -n "${PAINT:-}" ]; then
   PAINT_ARGS=(--paint-poses "$WORK/paint.poses.json" --paint-frames "$WORK/paint_frames")
 fi
 
-"$BLENDER" -b "$WORK/car_aligned.blend" --python "$HERE/process.py" -- "$WORK/body" ${PAINT_ARGS[@]+"${PAINT_ARGS[@]}"} "$@" 2>&1 | grep -E 'WHEELS|SHELL|PAINT|FILLED|PLATE|LOW|DONE|Error|Traceback|usage' -A3
+"$BLENDER" -b "$WORK/car_aligned.blend" "${PY_FAILS[@]}" --python "$HERE/process.py" -- "$WORK/body" ${PAINT_ARGS[@]+"${PAINT_ARGS[@]}"} "$@" 2>&1 | grep -E 'WHEELS|SHELL|PAINT|FILLED|PLATE|LOW|DONE|Error|Traceback|usage' -A3
 
-"$BLENDER" -b --python "$HERE/preview.py" -- "$WORK/body/car_body.glb" "$WORK/preview" >/dev/null 2>&1
+"$BLENDER" -b "${PY_FAILS[@]}" --python "$HERE/preview.py" -- "$WORK/body/car_body.glb" "$WORK/preview" >"$WORK/preview.log" 2>&1 \
+  || { echo "Preview failed, see $WORK/preview.log"; exit 1; }
 ffmpeg -v error -y -i "$WORK/preview_0.png" -i "$WORK/preview_1.png" -i "$WORK/preview_2.png" -i "$WORK/preview_3.png" \
   -filter_complex "[0][1][2][3]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0" "$WORK/preview.png"
 echo "preview: $WORK/preview.png  (side view: $WORK/preview_2.png)"

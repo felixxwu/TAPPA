@@ -167,13 +167,20 @@ impl Game {
         self.lamps = crate::car_visual::lamp_locals(&self.config, &setup.id);
     }
 
+    pub(crate) fn put_car(&mut self, pose: Transform3D) {
+        self.car.reset_to(&mut self.world, pose);
+        if let Some(c) = self.chase.as_mut() {
+            c.retarget();
+        }
+    }
+
     pub fn place_car_at(&mut self, x: f64, z: f64, yaw: f32) {
         if let Some(s) = self.streamer.as_mut() {
             s.settle([x, z], [0.0, 0.0], self.tick_no * TICK_US);
         }
         self.stream_world_at([x, z], [0.0, 0.0]);
         let pose = Transform3D::new(Basis::axis_angle(Vec3::new(0.0, 1.0, 0.0), yaw), Vec3::new(x as f32, (self.ground_height(x, z) + 1.0) as f32, z as f32));
-        self.car.reset_to(&mut self.world, pose);
+        self.put_car(pose);
         let facing = self.car.vehicle.transform.basis.column(2);
         if let Some(c) = self.chase.as_mut() {
             c.set_travel_dir(Vec3::new(-facing.x, -facing.y, -facing.z));

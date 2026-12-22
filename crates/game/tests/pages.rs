@@ -629,6 +629,16 @@ mod menus {
     }
 
     #[test]
+    fn the_wheel_wizard_takes_presses_but_lets_go_of_a_button_held_since_before_it_opened() {
+        let mut m = Menus::default();
+        m.open();
+        assert!(!m.wheel_setup_takes_button(true), "without the wizard a press drives the menus");
+        m.start_wheel_setup();
+        assert!(m.wheel_setup_takes_button(true));
+        assert!(!m.wheel_setup_takes_button(false), "the button that opened the wizard must still be released, or it stays held in the car");
+    }
+
+    #[test]
     fn the_wheel_wizard_popup_is_keyboard_navigable_next_is_first_and_back_cancels() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();

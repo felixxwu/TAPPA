@@ -4,11 +4,11 @@
 Per site it adds a `farms` entry whose `parts` are the buildings (each with `dy`, its base's height above the farm origin's ground, since the bake merges them into one mesh), a `gravelYards`
 polygon (the courtyard: gravel look, terrain left as it is) and a road chain from the farm's own track to the nearest
 road node, then clears trees and ground cover off all of it. Safe to re-run: it first removes what an earlier run added
-(buildings with a "farm" key, gravelYards, the road chains listed in `farms`); cleared trees stay cleared.
+(buildings with a "farm" key, gravelYards, the farm-width road nodes leading out of a yard); cleared trees stay cleared.
 
 Usage: python3 tools/geo/add_farms.py [tools/levels/hafren_5km.json]   then bake: cargo run -p models --release --bin bake_buildings <json>; cargo run -p bake --release -- <json>
 """
-import base64, heapq, io, json, math, subprocess, sys
+import base64, heapq, io, itertools, json, math, subprocess, sys
 import numpy as np
 from PIL import Image
 
@@ -20,11 +20,36 @@ path = sys.argv[1] if len(sys.argv) > 1 else "tools/levels/hafren_5km.json"
 d = json.load(open(path))
 size, half = d["size"], d["size"] / 2
 
+
+def seg_dist(px, pz, a, b):
+    abx, abz = b[0] - a[0], b[1] - a[1]
+    t = np.clip(((px - a[0]) * abx + (pz - a[1]) * abz) / (abx * abx + abz * abz or 1), 0, 1)
+    return np.hypot(px - a[0] - abx * t, pz - a[1] - abz * t)
+
+
+def poly_dist(px, pz, poly):
+    """Distance to a convex-ish polygon, 0 inside."""
+    inside = np.zeros(px.shape, bool)
+    dist = np.full(px.shape, 1e9)
+    for a, b in zip(poly, poly[1:] + poly[:1]):
+        dist = np.minimum(dist, seg_dist(px, pz, a, b))
+        inside ^= ((a[1] > pz) != (b[1] > pz)) & (px < (b[0] - a[0]) * (pz - a[1]) / ((b[1] - a[1]) or 1e-9) + a[0])
+    return np.where(inside, 0.0, dist)
+
+
+def without_farm_track(road, yards):
+    """The road minus the farm-width nodes leading out of a yard, so a road joined on in the level editor is kept."""
+    for _ in range(2):
+        if any(poly_dist(np.float64(road[0]["x"]), np.float64(road[0]["z"]), yard) == 0 for yard in yards):
+            road = list(itertools.dropwhile(lambda n: n["w"] == ROAD_HALF, road)) or road[:1]
+        road = road[::-1]
+    return road
+
+
 # --- strip an earlier run (farm buildings now live in `farms[].parts`, one baked mesh and draw each)
-if "farms" in d:
-    n = sum(f["roadChains"] for f in d["farms"])
-    if n:
-        d["roads"] = d["roads"][:-n]
+old_yards = [[(p["x"], p["z"]) for p in yard] for yard in d.get("gravelYards", [])]
+stripped = [(road, without_farm_track(road, old_yards)) for road in d["roads"]]
+d["roads"] = [kept for road, kept in stripped if len(kept) > 1 or len(kept) == len(road)]
 d["buildings"] = [b for b in d["buildings"] if "farm" not in b]
 d.pop("gravelYards", None)
 d.pop("farms", None)
@@ -242,7 +267,7 @@ for i, site in enumerate(SITES):
     base = float(ground(site[0], site[1]))
     parts = [{"type": q["kind"], "x": round(q["wx"], 2), "z": round(q["wz"], 2), "rot": round(-q["wyaw"], 4), "L": q["l"], "W": q["w"], "seed": (seed + q["j"] * 7919) & 0xFFFFFFFF, "dy": round(q["five"] - base - 0.1, 2)} for q in keep]
     new_buildings += [{**p, "x": p["x"], "z": p["z"]} for p in parts]
-    farms.append({"id": i + 1, "x": site[0], "z": site[1], "seed": seed, "style": lay["style"], "turn": round(phi, 4), "roadChains": 1, "parts": parts})
+    farms.append({"id": i + 1, "x": site[0], "z": site[1], "seed": seed, "style": lay["style"], "turn": round(phi, 4), "parts": parts})
     placed.append(site)
     for s in keep:
         r, c = cell_of((s["wx"], s["wz"]))
@@ -262,22 +287,6 @@ drop = np.zeros(len(trees), bool)
 cr = np.array(Image.open(io.BytesIO(base64.b64decode(d["coverWebp"]))).convert("RGB"))[..., 0].copy()
 cc = (np.arange(size) + 0.5 - half).astype(np.float32)
 CX, CZ = np.meshgrid(cc, cc)
-
-
-def seg_dist(px, pz, a, b):
-    abx, abz = b[0] - a[0], b[1] - a[1]
-    t = np.clip(((px - a[0]) * abx + (pz - a[1]) * abz) / (abx * abx + abz * abz or 1), 0, 1)
-    return np.hypot(px - a[0] - abx * t, pz - a[1] - abz * t)
-
-
-def poly_dist(px, pz, poly):
-    """Distance to a convex-ish polygon, 0 inside."""
-    inside = np.zeros(px.shape, bool)
-    dist = np.full(px.shape, 1e9)
-    for a, b in zip(poly, poly[1:] + poly[:1]):
-        dist = np.minimum(dist, seg_dist(px, pz, a, b))
-        inside ^= ((a[1] > pz) != (b[1] > pz)) & (px < (b[0] - a[0]) * (pz - a[1]) / ((b[1] - a[1]) or 1e-9) + a[0])
-    return np.where(inside, 0.0, dist)
 
 
 def rect_dist(px, pz, b):

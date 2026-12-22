@@ -16,7 +16,7 @@ scaling), `crates/game/tests/world_systems.rs` (`mod spectators`: spawn/despawn
 hysteresis, seeded placement off the road, edge homes, model assignment),
 `crates/physics/src/ragdoll.rs`, `crates/game/tests/stunts.rs` (spectator stunt pay),
 `crates/models/src/spectators.rs` (`#[cfg(test)]`: the same seed gives the same person, root scaling, long hair),
-`crates/game/src/spectators.rs` (`#[cfg(test)]`: changing the weather swaps a live group between the dry and umbrella model sets).
+`crates/game/src/spectators.rs` (`#[cfg(test)]`: changing the weather swaps a live group between the dry and umbrella model sets, a knocked member keeps its facing).
 
 ## How it works
 
@@ -33,7 +33,7 @@ little more per member, so mowing a dense line doesn't wildly over-count.
 
 When the car comes within `spectator_knock_radius_m` of a member (`Group::step`), that
 member flips to a **ragdoll**: one dynamic capsule (the model has no skeleton), spawned by
-`Ragdolls::spawn` with the velocity from `crowd::knock_launch`. The **whole impulse scales
+`Ragdolls::spawn` facing the way the member stood, with the velocity from `crowd::knock_launch`. The **whole impulse scales
 with car speed**: launch speed is `speed × spectator_knock_speed_factor` (clamped between
 `spectator_knock_speed_min` and `_max`), the upward kick is a fraction of that
 (`spectator_knock_lift_ratio`, a fixed angle), and the tumble spin

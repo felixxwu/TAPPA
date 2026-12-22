@@ -75,7 +75,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `look_by`: Swivel the view by `yaw` radians and count it as look input.
 - `mouse_motion`: Mouse motion; the caller decides `may_look` (always on desktop, a drag or captured pointer on web).
 - `paused`: The game paused: a finger lifted meanwhile sends no release.
-- `retarget`: The camera now follows a different car: drop the velocity history so the first tick reads no acceleration spike.
+- `retarget`: The camera now follows a different car, or the same one put somewhere else at a standstill: drop the velocity history so the first tick reads no acceleration spike.
 - `tick`: One physics tick (`_timed_physics_process`).
 - `update_shake`: Rotation-only shake: one intensity from impacts (a decaying envelope) and continuous sources, as three layered sines.
 
@@ -471,6 +471,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `hull_half`: Half the hull's size along axis `k` (0 across, 2 along the car).
 - `load`: `config` is the live tunables; `setup` is the car from `config::apply_car` with its geometry. The ground around `spawn` is built before this returns.
 - `swap_car`: Puts a different car model (`setup`, geometry included) in the driven car's place, where it stands, then fields it from the profile.
+- `put_car`: Every move of the driven car to a new spot (reset, respawn, teleport, stage start) goes through here: it stops the car dead, so the chase camera drops its velocity history too.
 - `place_car_at`: The car upright on the ground at (`x`, `z`), turned `yaw` radians about the vertical.
 - `focus`: Where the world is built around: the camera, moving with whatever it follows (the car, or a player being watched).
 - `stream_world`: Keeps terrain, trees, fences and bush fields built around the camera, and the ground under the car wherever that is; does nothing for a game made with `Game::new`.
@@ -807,6 +808,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Frame`: One recorded tick: the body's state (position, rotation xyzw, linear and angular velocity) and the car's input.
 - `vehicle`: The car's own pose and velocities, which can differ from the body's (`Vehicle::transform` and its velocities).
 - `direct_steering`: Whether a racing wheel was steering the car directly, with none of the steering assists: the same input steers differently otherwise.
+- `steer_assist`: Whether the steering assist was on for this tick, whatever the setting says now.
 - `CarState`: Everything about the car a replay changes, so it can be put back.
 - `set_body`: Not `Vehicle::sync`: that re-casts the suspension and would step the springs a second time in the tick.
 - `KEY_EVERY`: Ticks between full car keyframes. The physics engine keeps state of its own that can't be copied (contact caches), so a replayed tick can differ a hair from the driven one; snapping to a keyframe this often keeps the engine and wheels in step with the drive (a gear change lands within this many ticks of where it was).

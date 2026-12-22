@@ -24,13 +24,9 @@ pub struct CarPreview {
 
 fn bounds(source: &CarSource) -> (Vec3, f32) {
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-    for part in &source.parts {
-        let offset = if part.wheel { source.wheels.get(part.wheel_index).map_or(Vec3::ZERO, |w| Vec3::from(w.hub)) } else { Vec3::ZERO };
-        for v in &part.vertices {
-            let p = Vec3::from(v.pos) + offset;
-            lo = lo.min(p);
-            hi = hi.max(p);
-        }
+    for p in source.points() {
+        lo = lo.min(p);
+        hi = hi.max(p);
     }
     if lo.x > hi.x {
         return (Vec3::ZERO, 1.0);

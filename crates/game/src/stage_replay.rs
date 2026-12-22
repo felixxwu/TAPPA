@@ -14,6 +14,7 @@ pub struct Frame {
     pub vehicle: (Transform3D, Vec3, Vec3),
     pub input: TickInput,
     pub direct_steering: bool,
+    pub steer_assist: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -24,6 +25,7 @@ pub struct CarState {
     drivetrain: Drivetrain,
     damage: Damage,
     steering: f64,
+    steer_request: f64,
     hold: (Vec3, bool, f64),
     suppress_impact_frames: i64,
     approach_velocity: Vec3,
@@ -35,7 +37,7 @@ pub struct CarState {
 impl CarState {
     pub fn of(game: &Game) -> CarState {
         let c = &game.car;
-        CarState { body: game.world.world.body_state(c.id), vehicle: vehicle_of(game), wheels: c.vehicle.wheels.clone(), drivetrain: c.drivetrain.clone(), damage: c.damage.clone(), steering: c.steering, hold: (c.hold_anchor, c.hold_anchor_set, c.hold_anchor_yaw), suppress_impact_frames: c.suppress_impact_frames, approach_velocity: c.approach_velocity, wheel_roll: c.wheel_roll.clone(), brake_lamp: c.brake_lamp, wind_odometer: c.wind_odometer }
+        CarState { body: game.world.world.body_state(c.id), vehicle: vehicle_of(game), wheels: c.vehicle.wheels.clone(), drivetrain: c.drivetrain.clone(), damage: c.damage.clone(), steering: c.steering, steer_request: c.steer_request, hold: (c.hold_anchor, c.hold_anchor_set, c.hold_anchor_yaw), suppress_impact_frames: c.suppress_impact_frames, approach_velocity: c.approach_velocity, wheel_roll: c.wheel_roll.clone(), brake_lamp: c.brake_lamp, wind_odometer: c.wind_odometer }
     }
 
     pub fn put(&self, game: &mut Game) {
@@ -45,6 +47,7 @@ impl CarState {
         c.drivetrain = self.drivetrain.clone();
         c.damage = self.damage.clone();
         c.steering = self.steering;
+        c.steer_request = self.steer_request;
         (c.hold_anchor, c.hold_anchor_set, c.hold_anchor_yaw) = self.hold;
         c.suppress_impact_frames = self.suppress_impact_frames;
         c.approach_velocity = self.approach_velocity;
@@ -101,7 +104,7 @@ impl Game {
         }
         let body = self.world.world.body_state(self.car.id);
         let vehicle = vehicle_of(self);
-        self.systems.tape.frames.push(Frame { body, vehicle, input: *input, direct_steering: self.car.direct_steering });
+        self.systems.tape.frames.push(Frame { body, vehicle, input: *input, direct_steering: self.car.direct_steering, steer_assist: self.car.steer_assist });
     }
 
     pub fn start_stage_replay(&mut self) -> bool {
@@ -150,7 +153,7 @@ impl Game {
             }
         }
         set_body(self, &frame.body, &frame.vehicle);
-        self.car.steer_assist = crate::tick::steer_assist_on(self);
+        self.car.steer_assist = frame.steer_assist;
         self.car.direct_steering = frame.direct_steering;
         self.car.tick(&mut self.world, &frame.input.car(), self.surface.as_deref(), None, self.bushes.as_mut());
         self.car.damage = damage;

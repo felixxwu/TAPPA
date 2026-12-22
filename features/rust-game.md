@@ -348,7 +348,8 @@ through `ui::DrawList`. The whole map shows from the start.
 
 - `viewer --ui-shot=<name|all> [--out=<dir>] [--software]` (`crates/app/src/ui_shot.rs`,
   `names()`) renders the real page builders and HUD headlessly at 1280x720 over a flat
-  colour; `hud_states` poses the dials (`paint_hud`).
+  colour; `hud_states` poses the dials (`paint_hud`). A name not in `names()` is an error that
+  lists the valid ones (`names_for`, tested in `crates/app/tests/ui_shot.rs`).
 - Card icons: `ui::Kind::Icon`, packed under the glyph atlas by `FontMetrics::add_icon`
   (loaded in `app::shell::load_font` from `icons/cards/*.png.tapn`; the names are
   `game::pages::common::CARD_ICONS` and must list every `icons/cards/*.png`, guarded by a

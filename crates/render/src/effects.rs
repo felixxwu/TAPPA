@@ -304,9 +304,9 @@ impl Effects {
             self.frames = (0..self.params.flame_frames).map(|i| flame_frame(&self.params, i)).collect();
         }
         push_dust(&mut self.opaque, &self.params, &self.dust, &self.blob, eye, light);
-        self.build_debris(eye);
+        self.build_debris(eye, light);
         if let Some(smoke) = &self.smoke {
-            push_smoke(&mut self.blend, &self.params, smoke, &self.blob);
+            push_smoke(&mut self.blend, &self.params, smoke, &self.blob, light);
         }
         if let (Some(flames), Some(pose)) = (&self.flames, self.car_pose) {
             push_flames(&mut self.blend, &self.params, &self.frames, flames, pose);
@@ -315,7 +315,7 @@ impl Effects {
             let o = self.opaque.len();
             push_dust(&mut self.opaque, &self.params, &g.dust, &self.blob, eye, light);
             let b = self.blend.len();
-            push_smoke(&mut self.blend, &self.params, &g.smoke, &self.blob);
+            push_smoke(&mut self.blend, &self.params, &g.smoke, &self.blob, light);
             push_flames(&mut self.blend, &self.params, &self.frames, &g.flames, g.car_pose);
             self.ghost_opaque += self.opaque.len() - o;
             self.ghost_blend += self.blend.len() - b;
@@ -360,7 +360,8 @@ impl Effects {
         }
     }
 
-    fn build_debris(&mut self, eye: Vec3) {
+    fn build_debris(&mut self, eye: Vec3, l: &Light) {
+        let world = Vec3::from(l.world);
         let right_of = |p: Vec3| Vec3::Y.cross(eye - p).normalize_or_zero();
         for d in self.debris.pool.items.iter().filter(|d| d.life > 0.0) {
             let right = right_of(d.pos);
@@ -368,8 +369,8 @@ impl Effects {
             let (c, s) = (d.roll.cos(), d.roll.sin());
             let col0 = (right * c + up * s) * d.half[0];
             let col1 = (up * c - right * s) * d.half[1];
-            let rgb = [d.color[0], d.color[1], d.color[2], 0.0];
-            let v = |q: Vec3| Vert { pos: q.to_array(), color: rgb };
+            let color = (Vec3::from_slice(&d.color[..3]) * world).extend(0.0).to_array();
+            let v = |q: Vec3| Vert { pos: q.to_array(), color };
             let (a, b, e, f) = (d.pos - col0 - col1, d.pos + col0 - col1, d.pos + col0 + col1, d.pos - col0 + col1);
             self.opaque.extend([v(a), v(b), v(e), v(a), v(e), v(f)]);
         }
@@ -400,14 +401,14 @@ fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], ey
     }
 }
 
-fn push_smoke(blend: &mut Vec<Vert>, p: &Params, smoke: &EngineSmoke, blob: &[Facet]) {
-    let (rgb, size) = (p.lit(p.smoke_color), p.smoke_size);
+fn push_smoke(blend: &mut Vec<Vert>, p: &Params, smoke: &EngineSmoke, blob: &[Facet], l: &Light) {
+    let (rgb, size) = (Vec3::from_slice(&p.smoke_color[..3]) * Vec3::from(l.world), p.smoke_size);
     for s in smoke.pool.items.iter().filter(|s| s.life > 0.0) {
         let (a, r) = (s.alpha(p), size * s.scale(p));
         if a <= 0.0 {
             continue;
         }
-        let color = [rgb[0] * a, rgb[1] * a, rgb[2] * a, a];
+        let color = (rgb * a).extend(a).to_array();
         for (tri, _) in blob {
             for c in tri {
                 blend.push(Vert { pos: (s.pos + *c * r).to_array(), color });
@@ -652,6 +653,26 @@ mod tests {
         assert!(g.flames.lit, "a limiter cut lights the exhaust flame");
         fx.build(Vec3::new(0.0, 2.0, 4.0), &Light::default());
         assert!(fx.ghost_opaque > 0 && fx.ghost_blend > 0, "ghost particles join the shared vertex lists");
+    }
+
+    #[test]
+    fn engine_smoke_and_flung_grass_darken_with_the_world_light() {
+        let mut fx = Effects::new();
+        fx.params.smoke_color = [0.4, 0.4, 0.4, 0.5];
+        let mut smoke = EngineSmoke::new(&fx.params, 0, 0);
+        smoke.pool.emit(crate::emitters::Smoke { pos: Vec3::ZERO, vel: Vec3::ZERO, life: 1.0, max_life: 1.0 });
+        fx.smoke = Some(smoke);
+        fx.debris.pool.emit(crate::emitters::Debris { pos: Vec3::ZERO, vel: Vec3::ZERO, life: 1.0, roll: 0.0, half: [0.1; 2], color: [0.2, 0.6, 0.1, 1.0] });
+        let mut colors = |world: f32| {
+            fx.build(Vec3::new(0.0, 2.0, 10.0), &Light { world: [world; 3], ..Light::default() });
+            [fx.blend[0].color, fx.opaque[0].color]
+        };
+        let (day, night) = (colors(1.0), colors(0.25));
+        for (name, day, night) in [("smoke", day[0], night[0]), ("grass", day[1], night[1])] {
+            assert!(day[1] > 0.0, "{name} has a colour by day");
+            assert!((night[1] - day[1] * 0.25).abs() < 1e-6, "{name} glows in the dark: {night:?} against {day:?}");
+            assert_eq!(night[3], day[3], "{name} is as solid at night as by day");
+        }
     }
 
     #[test]

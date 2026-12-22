@@ -159,6 +159,21 @@ mod tests {
     }
 
     #[test]
+    fn nearest_sample_off_the_road_ignores_a_farther_road_that_shares_the_bucket() {
+        let mut raw = LevelBake { size: 100.0, n: 2, heights: vec![0; 8], frame_n: 1, ..Default::default() };
+        raw.sx = vec![34.0, 34.0, -16.0, -16.0];
+        raw.sz = vec![-40.0, 40.0, -40.0, 40.0];
+        raw.sw = vec![3.0; 4];
+        raw.sh = vec![0.0; 4];
+        raw.sa = vec![0.0, 80.0, 0.0, 80.0];
+        raw.sc = vec![0, 0, 1, 1];
+        raw.st = vec![0.0; 4];
+        let b = Bake::new(raw);
+        assert_eq!(b.nearest_sample(0.5, 5.0), 2);
+        assert_eq!(b.road_pose([0.5, 5.0], [0.0, 0.0, 1.0], &|_, _| 0.0).origin, [-16.0, 1.0, 5.0]);
+    }
+
+    #[test]
     fn surface_is_road_on_the_road_and_gravel_off_it() {
         let b = bake();
         assert_eq!(b.surface_at(0.0, 0.0), SurfaceMix { road: 1.0, tarmac: 1.0 });

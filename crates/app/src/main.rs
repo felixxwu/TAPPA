@@ -46,12 +46,12 @@ mod native {
             });
         }
         if let Some(name) = args.value("ui-shot") {
+            let names = app::ui_shot::names_for(&name)?;
             let assets = args.value("assets").unwrap_or(Paths::default().assets);
             let out = PathBuf::from(args.value("out").unwrap_or_else(|| "build/visual_diff/ui/rust".into()));
             std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
             let levels = args.value("levels").unwrap_or(Paths::default().levels);
             let gpu = pollster::block_on(render::Gpu::new(args.flag("software")))?;
-            let names: Vec<String> = if name == "all" { app::ui_shot::names() } else { vec![name] };
             for n in names {
                 let rgba = pollster::block_on(app::ui_shot::render(&gpu, &assets, &levels, &n))?;
                 let file = out.join(format!("{n}.png"));
@@ -101,6 +101,7 @@ mod native {
         let out = PathBuf::from(args.value("out").unwrap_or_else(|| "build/bench-results".into()));
         std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
         if let Some(ticks) = args.value("game-shot") {
+            let ticks: Vec<usize> = viewer::number_list("--game-shot", &ticks)?;
             let d = GameFiles::default();
             let files = GameFiles { rec: args.value("rec").unwrap_or(d.rec),levels: args.value("levels").unwrap_or(d.levels), car: args.value("car") };
             let mut game = game_loop::load_game(&files).await?;
@@ -138,7 +139,7 @@ mod native {
                     game.tick(&if t < 60 { game::TickInput::default() } else { held });
                 }
             }
-            for tick in ticks.split(',').filter_map(|t| t.trim().parse::<usize>().ok()) {
+            for tick in ticks {
                 while args.value("drive").is_none() && (game.tick_no as usize) < tick && game.tick_replay() {}
                 world.settle_game(&gpu, &game);
                 if let Some(shell) = &mut shell {
@@ -177,9 +178,8 @@ mod native {
     }
 
     async fn wheel_rig(gpu: &render::Gpu, world: &mut World, game: &mut game::Game, spec: &str, out: &std::path::Path) -> Result<(), String> {
-        let list = |s: &str| -> Vec<f64> { s.split(',').filter_map(|v| v.trim().parse().ok()).collect() };
         let (cs, ss) = spec.split_once(';').unwrap_or((spec, "0"));
-        let (compressions, steers) = (list(cs), list(ss));
+        let (compressions, steers): (Vec<f64>, Vec<f64>) = (viewer::number_list("--wheel-rig", cs)?, viewer::number_list("--wheel-rig", ss)?);
         if let Some(over) = std::env::args().find_map(|a| a.strip_prefix("--rig-geometry=").map(str::to_string)) {
             for kv in over.split(',') {
                 let (k, v) = kv.split_once('=').ok_or("--rig-geometry wants key=value,...")?;

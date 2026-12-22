@@ -455,7 +455,7 @@ impl Game {
         let len = dir[0].hypot(dir[1]).max(1e-6);
         let m = level::looking_at([dir[0] / len, 0.0, dir[1] / len], [0.0, 1.0, 0.0]);
         let y = self.ground_height(p[0], p[1]) + 1.0;
-        self.car.reset_to(&mut self.world, Transform3D::new(basis_of(m), Vec3::new(p[0] as f32, y as f32, p[1] as f32)));
+        self.put_car(Transform3D::new(basis_of(m), Vec3::new(p[0] as f32, y as f32, p[1] as f32)));
         if let Some(c) = self.chase.as_mut() {
             c.set_travel_dir(Vec3::new(dir[0] / len, 0.0, dir[1] / len));
         }
@@ -469,7 +469,7 @@ impl Game {
         let f = self.car_facing();
         let m = level::looking_at([f.x, f.y, f.z], [0.0, 1.0, 0.0]);
         let y = self.ground_height(p[0], p[1]) + 1.0;
-        self.car.reset_to(&mut self.world, Transform3D::new(basis_of(m), Vec3::new(p[0] as f32, y as f32, p[1] as f32)));
+        self.put_car(Transform3D::new(basis_of(m), Vec3::new(p[0] as f32, y as f32, p[1] as f32)));
     }
 
     pub fn place_car_on_road(&mut self, p: [f32; 2]) {
@@ -484,7 +484,7 @@ impl Game {
             s.settle(at, [0.0, 0.0], self.tick_no * crate::load::TICK_US);
         }
         self.stream_world_at(at, [0.0, 0.0]);
-        self.car.reset_to(&mut self.world, Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
+        self.put_car(Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
     }
 
     pub fn respawn(&mut self) {
@@ -504,7 +504,7 @@ impl Game {
             s.settle(at, [0.0, 0.0], self.tick_no * crate::load::TICK_US);
         }
         self.stream_world_at(at, [0.0, 0.0]);
-        self.car.reset_to(&mut self.world, Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
+        self.put_car(Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
     }
 
     fn is_off_road(&self, x: f64, z: f64) -> bool {
@@ -527,7 +527,7 @@ impl Game {
         let (p, f) = (self.car_pos(), self.car_facing());
         let pose = terrain.bake.road_pose([p.x, p.z], [f.x, f.y, f.z], &|x, z| terrain.bake.height(x, z));
         let charge = self.car.drivetrain.engine.nitrous_charge;
-        self.car.reset_to(&mut self.world, Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
+        self.put_car(Transform3D::new(basis_of(pose.basis), v3(pose.origin)));
         self.car.drivetrain.engine.nitrous_charge = charge;
     }
 

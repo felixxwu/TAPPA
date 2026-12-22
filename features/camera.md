@@ -6,9 +6,11 @@
 (photo mode input, the idle and menu orbits), `crates/render/src/cockpit.rs`.
 
 **Tests:** unit tests in `camera/manager.rs` and `camera/chase.rs`; `crates/game/tests/game.rs`
-(`the_chase_camera_steps_each_tick_and_the_view_follows_it`); `crates/game/tests/adaptive.rs` (`photo_*`,
+(`the_chase_camera_steps_each_tick_and_the_view_follows_it`,
+`putting_a_moving_car_somewhere_else_does_not_jolt_the_chase_camera`); `crates/game/tests/adaptive.rs` (`photo_*`,
 `orbit_holds_its_radius_turns_with_time_and_recognises_its_centre`,
-`the_idle_orbit_waits_then_fades_in_from_the_driving_camera_and_reset_starts_over`);
+`the_idle_orbit_waits_then_fades_in_from_the_driving_camera_and_reset_starts_over`,
+`the_idle_orbit_pulls_back_from_the_bonnet_without_turning_the_view_round`);
 `crates/game/tests/pages.rs` (`the_camera_settings_offer_every_camera_mode`,
 `photo_mode_row_closes_the_menu_and_asks_the_host`); `crates/game/tests/run.rs`
 (`the_replay_shows_the_whole_car_even_from_the_cockpit`), `crates/game/src/hud/live.rs`
@@ -32,7 +34,9 @@ on run pages, or the idle orbit.
 
 With the car standing (under `IDLE_SPEED_MPS`, `shell.rs`), no menu or loading screen up and nothing
 pressed, the view fades into a slow circle round it after `level_idle_orbit_after_s`
-(`IdleOrbit::step`; `level_idle_orbit_m`, `_rad_s`, `_blend_s`). Any key, button, click, touch or stick
+(`IdleOrbit::step`; `level_idle_orbit_m`, `_rad_s`, `_blend_s`). The circle starts on the side the view looks
+from, not where the camera sits, so the bonnet camera (ahead of the car's centre) pulls back instead of
+swinging round to face the car. Any key, button, click, touch or stick
 push snaps straight back (`shell.rs` `is_press`); a mouse move alone doesn't. While the window is
 unfocused (`Shell::set_away`) there is no wait, and regaining focus snaps back.
 
@@ -79,7 +83,8 @@ aim        = car + UP * chase_look_height + facing * half_length * chase_look_ah
 - **G-force lean.** The frame-to-frame change in the car's velocity, projected on its axes, rolls
   (lateral) and pitches (longitudinal) the view by `chase_tilt_roll_gain` / `chase_tilt_pitch_gain`
   degrees per m/s², clamped to `chase_tilt_max_deg` and eased at `chase_tilt_smoothing`. Skipped on the
-  first tick after `retarget` (a car swap), so the swap doesn't spike it.
+  first tick after `retarget` (a car swap, or `Game::put_car` moving the car: a reset, respawn, teleport
+  or stage start), so losing all its speed at once spikes neither the lean nor the shake.
 - **Shake** (`update_shake`), rotation only, never position (a positional shake fights the dolly zoom).
   Every source adds to one intensity clamped to 1 and scaled by `shake_max_deg` (0 turns it off).
   The impulsive source is the 3D acceleration in g (gravity not subtracted) above `shake_g_threshold`,

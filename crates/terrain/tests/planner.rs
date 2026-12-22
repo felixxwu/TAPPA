@@ -146,6 +146,22 @@ fn a_tile_that_stops_being_wanted_is_held_for_a_moment_before_it_goes() {
 }
 
 #[test]
+fn a_tile_wanted_by_a_single_plan_is_held_after_the_car_turns_away() {
+    let mut p = Planner::new(PlanSettings::default());
+    let (here, start) = ([0.0, 0.0], 60_000_000);
+    let speed = 2.0 * p.settings.near_reach() / p.settings.near_lead_s;
+    p.plan(here, [speed, 0.0], start);
+    let turned = p.wanted_near_tiles(here, [0.0, speed]);
+    let left: Vec<Coord> = p.wanted_near_tiles(here, [speed, 0.0]).into_keys().filter(|t| !turned.contains_key(t)).collect();
+    let coming = |p: &Planner| left.iter().filter(|t| p.tiles.get(*t).is_some_and(|s| s.near_job.is_some())).count();
+    assert!(!left.is_empty());
+    p.plan(here, [0.0, speed], start + 250_000);
+    assert_eq!(coming(&p), left.len());
+    p.plan(here, [0.0, speed], start + 10_000_000);
+    assert!(coming(&p) < left.len());
+}
+
+#[test]
 fn stopping_a_job_that_was_dropped_while_building_leaves_nothing_behind() {
     let mut p = Planner::new(PlanSettings::default());
     p.plan([0.0, 0.0], [0.0, 0.0], 1);

@@ -34,7 +34,6 @@ pub struct Params {
     pub wheel_width_front: f64,
     pub wheel_width_rear: f64,
     pub deep_snow_drag: f64,
-    pub sun_mult: f32,
     pub wet: bool,
 
     pub dust_enabled: bool,
@@ -121,7 +120,6 @@ impl Params {
             wheel_width_front: n("wheel_width_front"),
             wheel_width_rear: n("wheel_width_rear"),
             deep_snow_drag: n("deep_snow_drag"),
-            sun_mult: 1.0,
             wet: false,
             dust_enabled: c.bool("dust_puffs_enabled"),
             dust_max: c.i64("dust_puff_max").max(1) as usize,
@@ -198,10 +196,6 @@ impl Params {
 
     pub fn defaults() -> Params {
         Params::from_config(&Config::defaults())
-    }
-
-    pub fn lit(&self, c: [f32; 4]) -> [f32; 4] {
-        [c[0] * self.sun_mult, c[1] * self.sun_mult, c[2] * self.sun_mult, c[3]]
     }
 }
 
@@ -581,7 +575,7 @@ impl WheelDebris {
             let roll = r.randf_range(0.0, TAU);
             let f = if p.debris_jitter > 0.0 { 1.0 + r.randf_range(-p.debris_jitter as f32, p.debris_jitter as f32) } else { 1.0 };
             let g = p.debris_grass_color;
-            let color = p.lit([g[0] * f, g[1] * f, g[2] * f, g[3]]);
+            let color = [g[0] * f, g[1] * f, g[2] * f, g[3]];
             born.push(self.pool.emit(Debris { pos, vel: base + jitter, life: p.debris_lifetime as f32, roll, half, color }));
         }
     }

@@ -31,6 +31,19 @@ pub struct CarSource {
     pub wheels: Vec<WheelMount>,
 }
 
+impl CarSource {
+    pub fn points(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.parts.iter().flat_map(move |p| {
+            let hub = self.wheels.get(p.wheel_index).filter(|_| p.wheel).map_or(Vec3::ZERO, |w| Vec3::from(w.hub));
+            p.vertices.iter().map(move |v| Vec3::from(v.pos) + hub)
+        })
+    }
+
+    fn lowest(&self) -> f32 {
+        self.points().map(|p| p.y).reduce(f32::min).unwrap_or(0.0)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WheelSpec {
     pub track: f32,
@@ -715,10 +728,9 @@ impl Car {
             multiview: None,
             cache: None,
         });
-        let min_y = source.parts.iter().flat_map(|p| p.vertices.iter()).map(|v| v.pos[1]).fold(f32::MAX, f32::min);
         Ok(Car {
             ghost,
-            min_y: if min_y.is_finite() { min_y } else { 0.0 },
+            min_y: source.lowest(),
             label: None,
             wheels_hidden: false,
             lamps: Lamps::default(),
@@ -865,6 +877,15 @@ mod tests {
         assert_eq!(tris.len(), 3);
         assert_eq!(atlas.pixels.len() as i64, atlas.width * atlas.height * 4);
         assert!(tris.iter().all(|t| t.uv.iter().all(|c| (0.0..=1.0).contains(c)) && t.extra == [0.0, 1.0, 0.0] && t.color[0] == 0.5));
+    }
+
+    #[test]
+    fn the_lowest_point_of_a_car_is_the_bottom_of_its_hung_tyres() {
+        let part = |y: f32, wheel: bool| CarPart { vertices: vec![Vertex { pos: [0.0, y, 0.0], ..Default::default() }], indices: vec![], texture: None, color: [1.0; 4], wheel, wheel_index: 0 };
+        let mount = WheelMount { hub: [0.7, -0.25, -1.2], radius: 0.3, width: 0.2, front: true };
+        let car = CarSource { parts: vec![part(-0.4, false), part(-0.3, true)], wheels: vec![mount] };
+        assert!((car.lowest() + 0.55).abs() < 1e-6, "{}", car.lowest());
+        assert_eq!(CarSource { parts: vec![], wheels: vec![] }.lowest(), 0.0);
     }
 
     #[test]

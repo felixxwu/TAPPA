@@ -498,7 +498,7 @@ fn step_group(l: &mut Live, ragdolls: &Ragdolls, dt: f64, car: &CarPose, bake: &
     for k in &knocked {
         let (lin, ang) = crowd::knock_launch([car.velocity.x, car.velocity.y, car.velocity.z], forward, &l.params, &mut l.group.rng);
         let ground = bake.height(k.at.x as f64, k.at.y as f64) as f32;
-        let id = ragdolls.spawn(gw, [k.at.x, ragdolls.body_y(ground), k.at.y], lin, ang);
+        let id = ragdolls.spawn(gw, [k.at.x, ragdolls.body_y(ground), k.at.y], l.group.yaw[k.member], lin, ang);
         l.bodies.push(Body { member: k.member, id });
     }
     age_ragdolls(l, ragdolls, car, gw);
@@ -508,6 +508,7 @@ fn step_group(l: &mut Live, ragdolls: &Ragdolls, dt: f64, car: &CarPose, bake: &
 #[cfg(test)]
 mod tests {
     use super::*;
+    use assets::bake::LevelBake;
 
     #[test]
     fn changing_the_weather_swaps_a_live_group_between_the_model_sets() {
@@ -528,6 +529,24 @@ mod tests {
         assert_eq!(wet, assign_models(8, 40, 77, true));
         s.set_weather("snow");
         assert_eq!(s.live[0].1.as_ref().unwrap().model, dry);
+    }
+
+    #[test]
+    fn a_knocked_member_starts_its_fall_facing_the_way_it_stood() {
+        let n = 11usize;
+        let raw = LevelBake { size: 100.0, step: 10.0, n: n as i64, heights: vec![0; n * n * 2], ..Default::default() };
+        let mut gw = GameWorld::new();
+        let p = params_from(&Config::defaults());
+        let mut group = Group::new(vec![V2::ZERO], None, p.clone(), RoadCells::new(), PointGrid::default());
+        let yaw = 2.0f32;
+        group.yaw[0] = yaw;
+        let mut l = Live { group, model: vec![0], bodies: Vec::new(), params: p };
+        let ragdolls = Ragdolls::new(RagdollSpec::new(0.3, 1.6, 65.0));
+        let car = CarPose { id: 0, origin: Vec3::new(0.0, 0.0, 0.0), forward: Vec3::new(0.0, 0.0, -1.0), velocity: Vec3::new(0.0, 0.0, -10.0) };
+        assert_eq!(step_group(&mut l, &ragdolls, 1.0 / 60.0, &car, &Bake::new(raw), &mut gw), 1);
+        let [x, y, z, w] = ragdolls.pose(&gw, l.bodies[0].id).rot;
+        let facing = [2.0 * (x * z + w * y), 1.0 - 2.0 * (x * x + y * y)];
+        assert!((facing[0] - yaw.sin()).abs() < 1e-4 && (facing[1] - yaw.cos()).abs() < 1e-4, "{facing:?}");
     }
 
     fn bin_of(entries: &[(Value, usize)]) -> Vec<u8> {

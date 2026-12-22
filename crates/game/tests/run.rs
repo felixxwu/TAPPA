@@ -712,6 +712,24 @@ fn every_card_on_offer_says_what_it_changes_on_the_car() {
 }
 
 #[test]
+fn a_car_over_a_tonne_has_its_weight_written_with_a_comma() {
+    let Some(mut g) = game() else { return };
+    let car = new_player(&mut g);
+    for spec in &mut g.catalogue.cars {
+        let config::Value::Map(fields) = spec else { continue };
+        for (_, mass) in fields.iter_mut().filter(|(key, _)| key == "mass") {
+            *mass = config::Value::Float(1234.0);
+        }
+    }
+    g.systems.run_screen = Screen::Cars;
+    let desc = g.run_page().unwrap().entries[0].desc.clone();
+    assert!(desc.contains(" 1,234 kg"), "{desc}");
+    let owned = game::fitting::record(&car, &[]);
+    let sheet = game::world_systems::run::compare::sheet(&g, &owned, &owned);
+    assert_eq!(sheet.iter().find(|s| s.name == "Weight").unwrap().before, "1,234 kg");
+}
+
+#[test]
 fn a_change_line_reads_the_difference_between_two_fieldings() {
     let Some(mut g) = game() else { return };
     let car = first_car(&g);
@@ -933,6 +951,25 @@ fn a_replay_of_a_wheel_drive_steers_directly_like_the_drive_did() {
     for i in 0..driven.len() {
         g.tick(&TickInput::default());
         assert!((g.car.steering.abs() - held).abs() < 1e-6, "tick {i}: steering {} vs the {held} the wheel held", g.car.steering);
+    }
+}
+
+#[test]
+fn a_replay_steers_like_the_drive_even_after_the_steering_assist_is_switched() {
+    let Some(mut g) = game() else { return };
+    drive_stage(&mut g, 0);
+    let driven: Vec<f64> = (0..120)
+        .map(|i| {
+            let (left, right) = if i / 30 % 2 == 0 { (0.5, 0.0) } else { (0.0, 0.5) };
+            g.tick(&TickInput::pack(&[1.0, 0.0, left, right, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]));
+            g.car.steering
+        })
+        .collect();
+    assert!(g.start_stage_replay());
+    g.profile.set_setting(game::tick::STEER_ASSIST_KEY, json!(false), 0.0);
+    for (i, steering) in driven.iter().enumerate() {
+        g.tick(&TickInput::default());
+        assert!((g.car.steering - steering).abs() < 0.01, "tick {i}: steering {} vs the {steering} of the drive", g.car.steering);
     }
 }
 

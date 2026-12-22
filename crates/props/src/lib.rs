@@ -221,8 +221,9 @@ impl Fences<'_> {
                 (Vec3::new(p.x + o.x, y + offs[j][1], p.y + o.y), shade(col, 1.0 + (h - 0.5) * 0.16), offs[j][1] - 0.1)
             }));
         }
+        let drawn: Vec<bool> = line.windows(2).map(|w| self.span_clear(w[0], w[1])).collect();
         for i in 0..last {
-            if !self.span_clear(line[i], line[i + 1]) {
+            if !drawn[i] {
                 continue;
             }
             let out = self.solid.entry(cell((line[i] + line[i + 1]) / 2.0, FENCE_CHUNK_M)).or_default();
@@ -240,12 +241,15 @@ impl Fences<'_> {
                 }
             }
         }
-        for end in [0, last] {
-            if !self.clear(line[end]) {
+        for end in 0..line.len() {
+            let before = end > 0 && drawn[end - 1];
+            let after = end < last && drawn[end];
+            if before == after {
                 continue;
             }
             let r = &rings[end];
-            let out = self.solid.entry(cell(line[end], FENCE_CHUNK_M)).or_default();
+            let span = if after { end } else { end - 1 };
+            let out = self.solid.entry(cell((line[span] + line[span + 1]) / 2.0, FENCE_CHUNK_M)).or_default();
             for j in [[0, 1, 5, 6], [1, 2, 4, 5], [2, 3, 3, 4]] {
                 let uv = [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]];
                 for k in [0, 1, 2, 0, 2, 3] {
@@ -462,6 +466,18 @@ mod tests {
         assert_eq!(meshes.len(), 1);
         assert_eq!(meshes[0].vertices.len() % 6, 0);
         assert!(meshes[0].vertices.iter().all(|v| v.pos[1] > -0.2));
+    }
+
+    #[test]
+    fn a_hedge_is_closed_wherever_it_stops_and_nowhere_else() {
+        let caps = |clear: &dyn Fn(f32, f32) -> bool| -> Vec<i32> {
+            let meshes = fences(&[(true, vec![[0.0, 0.0], [20.0, 0.0]])], &flat, clear, 500.0);
+            let flat_across = meshes[0].vertices.chunks(3).filter(|t| t.iter().all(|v| v.pos[0] == t[0].pos[0]));
+            flat_across.map(|t| t[0].pos[0].round() as i32).collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+        };
+        assert_eq!(caps(&|_, _| true), [0, 20]);
+        assert_eq!(caps(&|x, _| (x - 10.0).abs() > 3.5), [0, 6, 14, 20], "both sides of a road crossing");
+        assert_eq!(caps(&|x, _| (x - 0.5).abs() > 0.4), [1, 20], "no cap left standing beside an undrawn first span");
     }
 
     #[test]

@@ -372,8 +372,8 @@ impl Shell {
         self.perf.page == PerfPage::Stats
     }
 
-    pub fn wheel_setup_active(&self) -> bool {
-        self.menus.wheel_setup_active()
+    pub fn wheel_setup_takes_button(&self, pressed: bool) -> bool {
+        self.menus.wheel_setup_takes_button(pressed)
     }
 
     pub fn wheel_axis(&mut self, code: &str, value: f32) {

@@ -23,7 +23,8 @@ fn import_one(root: &Path, rel: &str, opts: &Settings, out: &mut Out) -> Result<
             out.tapn(&res, "font", header, sections).map_err(io)
         }
         Some("oggvorbisstr") => out.copy(&res, "ogg", &bytes).map_err(io),
-        _ => Ok(()),
+        Some(other) => Err(format!("unknown importer \"{other}\" in {}", settings::MANIFEST)),
+        None => Err(format!("no \"importer\" in {}", settings::MANIFEST)),
     }
 }
 
@@ -38,4 +39,22 @@ pub fn run(root: &Path, out_dir: &Path) -> Result<Vec<String>, String> {
     failures.extend(car::import(root, &mut out).err());
     out.finish().map_err(|e| e.to_string())?;
     Ok(failures)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listed_file_with_a_misspelt_or_missing_importer_is_a_failure() {
+        let root = std::env::temp_dir().join(format!("import_run_test_{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("bare.png"), []).unwrap();
+        fs::write(root.join("typo.png"), []).unwrap();
+        fs::write(root.join(settings::MANIFEST), r#"{"bare.png": {}, "typo.png": {"importer": "textures"}}"#).unwrap();
+        let failures = run(&root, &root.join("out")).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        assert!(failures.iter().any(|f| f.starts_with("bare.png: no \"importer\"")), "{failures:?}");
+        assert!(failures.iter().any(|f| f.starts_with("typo.png: unknown importer \"textures\"")), "{failures:?}");
+    }
 }

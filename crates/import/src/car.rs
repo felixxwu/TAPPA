@@ -145,6 +145,20 @@ pub fn cylinder_surface(top: f32, bottom: f32, height: f32) -> Surface {
     s
 }
 
+fn primitive(node: &Value) -> Result<Surface, String> {
+    if let Some(size) = node.get("box") {
+        let f = |k: usize| size.get(k).and_then(Value::as_f64).map(|n| n as f32).ok_or("box needs 3 numbers");
+        return Ok(box_surface([f(0)?, f(1)?, f(2)?]));
+    }
+    let c = node.get("cylinder").ok_or("node has no glb, box or cylinder")?;
+    let f = |k: &str| c[k].as_f64().map(|n| n as f32).ok_or(format!("cylinder {k} is not a number"));
+    let height = f("height")?;
+    if height <= 0.0 {
+        return Err("cylinder height must be above 0".into());
+    }
+    Ok(cylinder_surface(f("top_radius")?, f("bottom_radius")?, height))
+}
+
 pub fn import(root: &Path, out: &mut Out) -> Result<(), String> {
     let doc: Value = serde_json::from_slice(&fs::read(root.join("car.json")).map_err(|e| format!("car.json: {e}"))?).map_err(|e| format!("car.json: {e}"))?;
     let mut b = Builder::default();
@@ -167,14 +181,7 @@ pub fn import(root: &Path, out: &mut Out) -> Result<(), String> {
             add_model(&mut b, &load(&src, &format!("res://{dir}"))?, lods, &format!("{path}/"), &xf, visible);
             continue;
         }
-        let surface = if let Some(size) = node["box"].as_array() {
-            let f = |k: usize| size[k].as_f64().unwrap_or(0.0) as f32;
-            box_surface([f(0), f(1), f(2)])
-        } else {
-            let c = &node["cylinder"];
-            let f = |k: &str| c[k].as_f64().unwrap_or(0.0) as f32;
-            cylinder_surface(f("top_radius"), f("bottom_radius"), f("height"))
-        };
+        let surface = primitive(node).map_err(|e| format!("car.json: {path}: {e}"))?;
         let material = materials.get(node["material"].as_str().unwrap_or("")).ok_or("node names an unknown material")?.clone();
         let name = node["material"].as_str().unwrap_or("").to_string();
         let id = *material_ids.entry(name).or_insert_with(|| b.material(material));
@@ -213,5 +220,21 @@ mod tests {
     #[test]
     fn a_placement_entry_that_is_not_a_number_is_an_error() {
         assert!(placement(&serde_json::json!([1, 0, 0, 0, 1, 0, 0, 0, 1, "0", 0, 0])).is_err());
+    }
+
+    #[test]
+    fn a_part_with_a_missing_or_malformed_shape_is_an_error() {
+        use serde_json::json;
+        assert!(primitive(&json!({"box": [1, 2, 3]})).is_ok());
+        assert!(primitive(&json!({"cylinder": {"top_radius": 0, "bottom_radius": 1, "height": 1}})).is_ok());
+        for bad in [
+            json!({"cylindr": {"top_radius": 1, "bottom_radius": 1, "height": 1}}),
+            json!({"box": [1, 2]}),
+            json!({"box": [1, "2", 3]}),
+            json!({"cylinder": {"radius": 1, "height": 1}}),
+            json!({"cylinder": {"top_radius": 1, "bottom_radius": 1, "height": 0}}),
+        ] {
+            assert!(primitive(&bad).is_err(), "{bad}");
+        }
     }
 }

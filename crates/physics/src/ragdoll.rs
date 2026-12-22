@@ -42,9 +42,10 @@ impl Ragdolls {
         ground + self.spec.height * 0.5
     }
 
-    pub fn spawn(&self, gw: &mut GameWorld, pos: [f32; 3], linear_velocity: [f32; 3], angular_velocity: [f32; 3]) -> u32 {
+    pub fn spawn(&self, gw: &mut GameWorld, pos: [f32; 3], yaw: f32, linear_velocity: [f32; 3], angular_velocity: [f32; 3]) -> u32 {
         let spec = BodySpec { layer: self.spec.layer, mask: self.spec.mask, mass: self.spec.mass, ..BodySpec::default() };
-        let rot = [0.0, 0.0, 0.0, 1.0];
+        let (s, c) = (yaw * 0.5).sin_cos();
+        let rot = [0.0, s, 0.0, c];
         let id = gw.add_dynamic(&self.shape, pos, rot, spec, RULES);
         gw.world.set_body_state(id, pos, rot, linear_velocity, angular_velocity);
         id
@@ -76,7 +77,7 @@ mod tests {
         let mut gw = GameWorld::new();
         ground(&mut gw);
         let r = Ragdolls::new(RagdollSpec::new(0.3, 1.6, 65.0));
-        let id = r.spawn(&mut gw, [0.0, 3.0, 0.0], [0.0; 3], [0.0; 3]);
+        let id = r.spawn(&mut gw, [0.0, 3.0, 0.0], 0.0, [0.0; 3], [0.0; 3]);
         for _ in 0..300 {
             gw.step(DT);
         }
@@ -92,7 +93,7 @@ mod tests {
         ground(&mut gw);
         let r = Ragdolls::new(RagdollSpec::new(0.3, 1.6, 65.0));
         let v = [0.0, 5.75, -19.16];
-        let id = r.spawn(&mut gw, [0.0, r.body_y(0.0), 0.0], v, [0.0; 3]);
+        let id = r.spawn(&mut gw, [0.0, r.body_y(0.0), 0.0], 0.0, v, [0.0; 3]);
         let mut peak = 0.0f32;
         for _ in 0..30 {
             gw.step(DT);

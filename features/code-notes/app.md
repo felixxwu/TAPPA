@@ -236,6 +236,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/app/src/ui_shot.rs`
 
 - `BACKGROUND`: The flat colour a UI shot clears to behind the page, as 8-bit RGB.
+- `names_for`: The shots a `--ui-shot` value asks for. It must reject unknown names, because `paint_hud` draws a default dial for a HUD state it can't find.
 - `names`: Every name `render` accepts: the idle HUD, the HUD states of `benchmark/flows/hud_states.json` and the pages.
 - `has_money`: The money box shows on the pause menu's pages (which includes settings), not on the garage, tune or wreck pages.
 - `level_map_data`: The minimap as the game shows it on the level's first frame: the car at the spawn point, ground shown within the reveal radius.
@@ -345,7 +346,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pose_ghost`: A clock that went back or leapt is a new stage: the body starts again at rest.
 - `pose_ghost`: The model's lowest point sits on the ground.
 - `pose_players`: Places the other players' ghost cars where their latest poses put them.
-- `pose_players`: The tyre reaches the model's lowest point, so that gap is its radius.
 - `set_player_ghost_source`: Shows another player's car as a see-through ghost under their peer id (`None` removes it).
 - `player_ghost_ids`: Peer ids of the other players' ghost cars now loaded.
 - `set_ghost_source`: Shows `car` as the see-through pace ghost (`None` removes it).

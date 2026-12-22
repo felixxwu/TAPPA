@@ -30,22 +30,23 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
     let shift = car.shift_s * 1000.0;
     let g_at = |name, mph| (name, grip(mph), format!("{:.2} g", grip(mph)), true);
     let pi = super::perf::score(&car, g.perf_benchmark(), super::perf::Scale::from_config(&g.config)) as f64;
+    let n = |x: f64| ui::number::grouped(x.round() as i64);
     let mut out = vec![
         ("Performance", pi, format!("PI {pi:.0}"), true),
-        ("Power", hp, format!("{hp:.0} hp"), true),
-        ("Weight", car.mass_kg, format!("{:.0} kg", car.mass_kg), false),
+        ("Power", hp, format!("{} hp", n(hp)), true),
+        ("Weight", car.mass_kg, format!("{} kg", n(car.mass_kg)), false),
         ("Top speed", top, format!("{top:.0} mph"), true),
         ("0-60 mph", sprint, if sprint.is_finite() { format!("{sprint:.1} s") } else { "-".into() }, false),
         ("60-0 braking", stop, if stop.is_finite() { format!("{stop:.0} m") } else { "-".into() }, false),
         g_at("Grip at 30 mph", 30.0),
         g_at("Grip at 90 mph", 90.0),
-        if f.invulnerable { ("Health", f64::INFINITY, "Indestructible".into(), true) } else { ("Health", f.max_hp, format!("{:.0}", f.max_hp), true) },
+        if f.invulnerable { ("Health", f64::INFINITY, "Indestructible".into(), true) } else { ("Health", f.max_hp, n(f.max_hp), true) },
         ("15 mph crash damage", crash, format!("{crash:.0}%"), false),
         ("Gear change", shift, format!("{shift:.0} ms"), false),
     ];
     if f.cfg.f64("nitrous_tank_seconds") > 0.0 {
         let nos = hp * f.cfg.f64("nitrous_boost_gain");
-        out.push(("Nitrous", nos, format!("+{nos:.0} hp"), true));
+        out.push(("Nitrous", nos, format!("+{} hp", n(nos)), true));
     }
     out
 }

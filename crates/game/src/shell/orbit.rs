@@ -74,7 +74,7 @@ impl IdleOrbit {
             return None;
         }
         let from = view.transform;
-        let orbit = self.orbit.get_or_insert_with(|| Orbit { radius_m: c.f64("level_idle_orbit_m"), rad_s: c.f64("level_idle_orbit_rad_s"), ..Orbit::start(c, car, from.origin, now_s) });
+        let orbit = self.orbit.get_or_insert_with(|| Orbit { radius_m: c.f64("level_idle_orbit_m"), rad_s: c.f64("level_idle_orbit_rad_s"), ..Orbit::start(c, car, car + from.basis.column(2), now_s) });
         let to = orbit.transform(now_s);
         let w = smoothstep(0.0, c.f64("level_idle_orbit_blend_s"), t) as f32;
         let z = from.basis.column(2).lerp(to.basis.column(2), w).normalized();

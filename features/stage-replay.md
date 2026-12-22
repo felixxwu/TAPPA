@@ -16,9 +16,10 @@ gold, centred at the top) and Continue. The run-off isn't recorded and does no d
 
 `record_stage_tick` runs in `step_car` while `run_driving` (screen `Stage`, phase `Driving`: from the green light to the
 finish). Each tick it stores a `Frame`: the physics body's state (`body_state`), the car's own transform and velocities
-(`Vehicle::transform` / `linear_velocity` / `angular_velocity`, which can differ from the body's), and the input the car
-is given. Every `KEY_EVERY` (30) ticks, from the first, it also stores a `CarState` keyframe: body, vehicle pose, wheel
-states, drivetrain, damage, steering, the parking hold and the other per-tick car fields. `run_place_stage` and `run_retry` clear the
+(`Vehicle::transform` / `linear_velocity` / `angular_velocity`, which can differ from the body's), the input the car
+is given, and how it was steered (`direct_steering`, `steer_assist`), so changing the setting later doesn't change the
+replay. Every `KEY_EVERY` (30) ticks, from the first, it also stores a `CarState` keyframe: body, vehicle pose, wheel
+states, drivetrain, damage, steering and its eased request, the parking hold and the other per-tick car fields. `run_place_stage` and `run_retry` clear the
 tape, so a retry records afresh. About 100 bytes a tick plus a keyframe each half second.
 
 ## Playback
@@ -55,5 +56,6 @@ rotation). Tracking shots hold `SHOT_DWELL_S` (4 s). Roadside and HighWide use t
 `crates/game/tests/run.rs`: `the_replay_drives_the_stage_again_on_a_loop_and_puts_the_car_back_after` (pose and rpm
 match the drive tick for tick, two laps, car restored), `the_replay_screen_comes_before_the_results_and_continue_leads_to_them`,
 `past_the_line_the_car_brakes_to_a_stop_under_the_margin_and_continue_starts_the_replay`, `the_finish_line_reads_ahead_or_behind`,
+`a_replay_steers_like_the_drive_even_after_the_steering_assist_is_switched`,
 `the_director_cuts_through_every_shot_and_frames_far_cars_with_a_longer_lens`; `clearing_a_stage_gives_its_pay_…` and
 `run_level.rs` go through the replay. `pages.rs`: `the_replay_page_continues_from_the_keyboard_or_pad`.

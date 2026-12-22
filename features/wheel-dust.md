@@ -10,8 +10,8 @@ nothing; the road's dust is the separate [dust puffs](dust-puffs.md) pool (`Dust
 `crates/app/src/viewer.rs` (`game_effect_inputs`, which fills a `WheelIn` per wheel from
 the drivetrain and the surface under it).
 
-**Tests:** none target the debris directly; `crates/render/src/effects.rs` tests cover
-the shared effect pipeline (dust and marks).
+**Tests:** `crates/render/src/effects.rs` (`engine_smoke_and_flung_grass_darken_with_the_world_light`);
+nothing covers when blades are thrown.
 
 ## Pool and drawing
 
@@ -25,7 +25,8 @@ Each blade's colour, half-extents (`wheel_particle_grass_width_m` ×
 `wheel_particle_grass_length_m`) and roll are picked at emit time and frozen for its
 life; only its position moves. The colour is `wheel_particle_grass_color`, its
 brightness varied by ±`wheel_particle_color_jitter` per blade so a burst reads as many
-bits rather than one smear, and dimmed by the light (`Params::lit`).
+bits rather than one smear; `build_debris` dims it by the weather's world light (`Light::world`)
+as it is drawn.
 
 ## Per-tick logic
 

@@ -426,9 +426,7 @@ impl Planner {
         let held_gap = reach + len(vel) * lead + tm * 2.0;
         let known: Vec<Coord> = self.tiles.keys().copied().collect();
         for t in known {
-            if wanted.contains_key(&t) {
-                self.tiles.get_mut(&t).unwrap().wanted_us = now_us;
-            } else {
+            if !wanted.contains_key(&t) {
                 let gap = self.tile_gap(t, here);
                 let held = now_us - self.tiles[&t].wanted_us <= NEAR_WANT_HOLD_US && gap <= held_gap;
                 if gap > reach + NEAR_KEEP_MARGIN_M && !held {
@@ -442,6 +440,7 @@ impl Planner {
         }
         for (&t, &eta) in &wanted {
             let ts = self.tiles.entry(t).or_default();
+            ts.wanted_us = now_us;
             let need = !ts.near_mesh && ts.near_job.is_none();
             if need {
                 let id = self.new_job(t, Level::Near, false);

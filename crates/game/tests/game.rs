@@ -357,6 +357,26 @@ fn the_chase_camera_steps_each_tick_and_the_view_follows_it() {
 }
 
 #[test]
+fn putting_a_moving_car_somewhere_else_does_not_jolt_the_chase_camera() {
+    let Some(mut game) = quiet_game() else { return };
+    let cfg = config::Config::defaults();
+    let mut params = game::camera::ChaseParams::from_config(&cfg, 9.8);
+    params.shake_max = 0.0;
+    params.tilt_roll_gain = 1.0;
+    params.tilt_max = 0.5;
+    params.tilt_smoothing = 1000.0;
+    game.chase = Some(game::camera::ChaseCamera::new(params));
+    game.cameras = Some(game::camera::CameraManager::new(&cfg, None));
+    game.world.world.set_body_state(game.car.id, [0.0, 3.0, 0.0], [0.0, 0.0, 0.0, 1.0], [20.0, 0.0, 0.0], [0.0; 3]);
+    game.tick(&TickInput::default());
+    assert!(game.car.vehicle.linear_velocity.x > 10.0, "the car is sliding sideways");
+    game.place_car_on([50.0, 0.0]);
+    game.tick(&TickInput::default());
+    let roll = game.chase.as_ref().unwrap().transform.basis.column(0).y;
+    assert!(roll.abs() < 1e-3, "the sudden stop leaned the camera: {roll}");
+}
+
+#[test]
 fn a_menu_opening_frees_a_held_look_finger_so_the_next_one_can_look() {
     let Some(mut game) = quiet_game() else { return };
     let cfg = config::Config::defaults();

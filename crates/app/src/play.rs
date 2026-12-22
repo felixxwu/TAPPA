@@ -835,15 +835,13 @@ impl App for Player {
         }
         if let DeviceEvent::PadRawButton { pad, code, pressed } = &ev {
             if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.play) {
-                if g.shell.wheel_setup_active() {
-                    if *pressed {
-                        g.shell.wheel_press(code, &mut p.game);
-                    }
+                if g.shell.wheel_setup_takes_button(*pressed) {
+                    g.shell.wheel_press(code, &mut p.game);
                     return;
                 }
             }
             self.wheel.feed_from(*pad, code, if *pressed { 1.0 } else { 0.0 });
-            if let Some(button) = self.wheel.button_for(code).and_then(pad_button_of).filter(|_| !self.opts.wheel_script) {
+            if let Some(button) = self.wheel.button_for(code, *pressed).and_then(pad_button_of).filter(|_| !self.opts.wheel_script) {
                 self.input(DeviceEvent::PadButton { pad: *pad, button, pressed: *pressed });
             }
             return;

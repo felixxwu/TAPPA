@@ -1522,7 +1522,7 @@ impl World {
     }
 
     pub fn aim_at_crowd(&mut self, game: &mut Game, spec: &str) -> Result<(), String> {
-        let v: Vec<f32> = spec.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+        let v: Vec<f32> = number_list("--eye", spec)?;
         if v.len() < 4 {
             return Err("--eye wants ex,ez,tx,tz[,h,fov[,ty]]".into());
         }
@@ -1755,7 +1755,7 @@ impl World {
                 car.light = light;
                 car.lamps = lamps;
                 let spin = self.player_spin.entry(id.clone()).or_insert((now, 0.0));
-                let radius = car.wheels.first().map_or(0.3, |w| w.hub[1] - car.min_y).max(0.1);
+                let radius = mounts.first().map_or(0.3, |m| m.radius).max(0.1);
                 let dt = (now - spin.0).clamp(0.0, 0.5) as f32;
                 *spin = (now, (spin.1 - p.speed * dt / radius) % std::f32::consts::TAU);
                 for w in &mut car.wheels {
@@ -1864,8 +1864,20 @@ fn match_wheels(mounts: &[[f32; 3]], hardpoints: &[[f32; 3]]) -> Vec<Option<usiz
         .collect()
 }
 
+pub fn number_list<T: std::str::FromStr>(option: &str, list: &str) -> Result<Vec<T>, String> {
+    list.split(',').map(|n| n.trim().parse().map_err(|_| format!("{option}: \"{n}\" is not a valid number"))).collect()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_mistyped_number_in_a_list_is_an_error_and_does_not_shift_the_rest() {
+        assert_eq!(number_list::<f32>("--eye", "10, 20,-30.5"), Ok(vec![10.0, 20.0, -30.5]));
+        let err = number_list::<f32>("--eye", "10,2o,30,40,5").unwrap_err();
+        assert!(err.contains("--eye") && err.contains("2o"), "{err}");
+        assert!(number_list::<usize>("--game-shot", "").is_err());
+    }
+
     #[test]
     fn ground_keys_round_trip_level_coord_and_a_16_bit_tag() {
         let k = ground_key(2, [-7, 12], 0xBEEF);

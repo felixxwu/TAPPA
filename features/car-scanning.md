@@ -2,7 +2,7 @@
 
 **Source:** `tools/car_scan/scan.sh` (driver), `tools/car_scan/mask.swift`, `tools/car_scan/cameras.py`, `tools/car_scan/register.py`, `tools/car_scan/capture.swift`, `tools/car_scan/align.py`, `tools/car_scan/process.py`, `tools/car_scan/texturing.py`, `tools/car_scan/texture.py`, `tools/car_scan/wheels.py`, `tools/car_scan/wheel_math.py`, `tools/car_scan/wheel_inspect.py`, `tools/car_scan/preview.py`, `tools/car_scan/export.py`, `tools/car_scan/open.py`
 
-**Tests:** the splat route's scripts have `tools/tests/car_splat_*.py` (run each with `python3`; needs numpy and Pillow). The Object Capture route has none: it is an offline art tool, checked by eye from its preview renders.
+**Tests:** the splat route's scripts have `tools/tests/car_splat_*.py` (run each with `python3`; needs numpy and Pillow). For the Object Capture route, `tools/tests/car_scan_failures.py` checks with stub tools that `scan.sh` stops at a failed stage; the bodies themselves are checked by eye from the preview renders.
 
 Turns a walk-around video of a car (a Forza garage orbit, the setup the F-150 was filmed in) into a ~1000-triangle textured
 body glb like `blender/mx5/mx5.glb`. Runs on macOS only: the reconstruction is Apple's Object
@@ -19,6 +19,8 @@ The third argument is the car's real length in metres (the scan has no scale of 
 files stay in the work dir; each stage is skipped when its output already exists, so after the
 slow Object Capture step (~5–10 min) you can rerun with different `process.py` options in under a
 minute. Check `<work>/preview.png`; if the car faces backwards rerun with `FLIP=1`.
+A stage that fails stops the run, so `preview.png` never shows an earlier run's body as the new one;
+the preview stage's output is in `<work>/preview.log`.
 
 Stages:
 
