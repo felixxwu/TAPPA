@@ -723,9 +723,7 @@ impl Shell {
                 self.menus.open_run(page);
             }
             None => {
-                if self.menus.run_up() {
-                    self.menus.close();
-                }
+                self.menus.close_run();
                 self.intro_cam = None;
             }
         }

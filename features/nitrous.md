@@ -29,6 +29,9 @@ Both are 0 in `config/game.toml` (no stock car has nitrous), and `Catalogue::app
 them, so only the upgrade writes them. `EngineConfig::has_nitrous()` is true only when **both** are
 positive; it is the one "is nitrous fitted" test, used by the sim, the dial and the touch layout.
 
+The first pick's card reads "+N hp for N s"; later picks only lengthen the tank, so theirs read
+"+N s of nitrous" (`fitting::change_line`).
+
 Unlike forced induction it is not part of the car's torque curve. It does show in a car's comparison
 lines (`crates/game/src/world_systems/run/compare.rs`, "+N hp"), and the stage target-time sim counts
 the tank as extra torque spread over `run_sim_nitrous_full_s` of a stage (`sim_fielded` in

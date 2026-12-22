@@ -142,11 +142,22 @@ const req = (path, mode = 'cors', method = 'GET') => ({ url: 'https://x.test' + 
   assert.ok(w.stores.get('tappa-B2').has('/b/B2/late.bin'));
   w.network.set('/', 'new');
   assert.equal((await w.run('fetch', { request: req('/', 'navigate') })).body, 'new');
-  assert.equal(w.stores.get('tappa-B2').get('/').body, 'new');
   assert.equal(w.run('fetch', { request: req('/privacy-policy', 'navigate') }), undefined, 'other pages are left to the browser');
   assert.equal(w.run('fetch', { request: req('/sign-in?code=1', 'navigate') }), undefined);
   assert.equal(w.run('fetch', { request: req('/b/B2/a.bin', 'cors', 'POST') }), undefined);
   assert.equal(w.run('fetch', { request: { url: 'https://other.test/b/x', method: 'GET', mode: 'cors' } }), undefined);
+}
+{
+  const w = loadWorker(['/', '/b/B2/a.bin']);
+  w.network.set('/', 'page of B2');
+  w.network.set('/b/B2/a.bin', 'a');
+  await w.run('install', {});
+  await w.run('activate', {});
+  w.network.set('/', 'page of B3');
+  assert.equal((await w.run('fetch', { request: req('/', 'navigate') })).body, 'page of B3');
+  await tick();
+  w.setOnline(false);
+  assert.equal((await w.run('fetch', { request: req('/', 'navigate') })).body, 'page of B2', 'until the next build is fully stored, an offline launch opens the page whose files are');
 }
 {
   const w = loadWorker(['/b/B2/a.bin', '/b/B2/missing.bin']);

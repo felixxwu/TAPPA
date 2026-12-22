@@ -166,14 +166,49 @@ pub fn translate_pad_event(id: usize, ev: gilrs::EventType) -> Option<DeviceEven
     })
 }
 
-pub struct Gamepads(Option<gilrs::Gilrs>, crate::dinput::Reader);
+fn release_of(ev: &DeviceEvent) -> Option<(usize, DeviceEvent)> {
+    Some(match ev {
+        DeviceEvent::PadButton { pad, button, .. } => (*pad, DeviceEvent::PadButton { pad: *pad, button: *button, pressed: false }),
+        DeviceEvent::PadAxis { pad, axis, .. } => (*pad, DeviceEvent::PadAxis { pad: *pad, axis: *axis, value: 0.0 }),
+        DeviceEvent::PadRawButton { pad, code, .. } => (*pad, DeviceEvent::PadRawButton { pad: *pad, code: code.clone(), pressed: false }),
+        _ => return None,
+    })
+}
+
+#[derive(Default)]
+struct PadReleases(Vec<(usize, DeviceEvent)>);
+
+impl PadReleases {
+    fn forward(&mut self, events: Vec<DeviceEvent>, out: &mut Vec<DeviceEvent>) {
+        for ev in events {
+            if let DeviceEvent::PadConnected { pad, connected: false } = ev {
+                out.extend(self.0.extract_if(.., |(p, _)| *p == pad).map(|(_, release)| release));
+            } else if let Some(release) = release_of(&ev) {
+                let held = release.1 != ev;
+                self.0.retain(|r| *r != release);
+                if held {
+                    self.0.push(release);
+                }
+            }
+            out.push(ev);
+        }
+    }
+}
+
+pub struct Gamepads(Option<gilrs::Gilrs>, crate::dinput::Reader, PadReleases);
 
 impl Gamepads {
     pub fn new() -> Self {
-        Self(gilrs::Gilrs::new().ok(), Default::default())
+        Self(gilrs::Gilrs::new().ok(), Default::default(), Default::default())
     }
 
     pub fn poll(&mut self, out: &mut Vec<DeviceEvent>) {
+        let mut events = Vec::new();
+        self.read(&mut events);
+        self.2.forward(events, out);
+    }
+
+    fn read(&mut self, out: &mut Vec<DeviceEvent>) {
         let (mut wheel, mut wheel_buttons) = (Vec::new(), Vec::new());
         let had_wheel = self.1.has_wheel();
         self.1.poll(&mut wheel, &mut wheel_buttons);
@@ -283,6 +318,26 @@ mod tests {
         assert_eq!(translate_pad_button(gilrs::Button::South), Some(PadButton::South));
         assert_eq!(translate_pad_button(gilrs::Button::C), None);
         assert_eq!(translate_pad_axis(gilrs::Axis::LeftStickX), Some(PadAxis::LeftX));
+    }
+
+    #[test]
+    fn unplugging_a_pad_lets_go_of_what_it_held_and_leaves_the_other_pad_alone() {
+        let button = |pad, button, pressed| DeviceEvent::PadButton { pad, button, pressed };
+        let stick = |pad, value| DeviceEvent::PadAxis { pad, axis: PadAxis::LeftX, value };
+        let raw = |pressed| DeviceEvent::PadRawButton { pad: 0, code: "gp:1".into(), pressed };
+        let unplugged = DeviceEvent::PadConnected { pad: 0, connected: false };
+        let mut pads = PadReleases::default();
+        let mut out = Vec::new();
+        pads.forward(vec![button(0, PadButton::RightTrigger, true), button(0, PadButton::South, true), button(0, PadButton::South, false), stick(0, 0.4), stick(0, 0.9), raw(true), button(1, PadButton::RightTrigger, true)], &mut out);
+        assert_eq!(out.len(), 7, "a connected pad's events pass through unchanged");
+
+        out.clear();
+        pads.forward(vec![unplugged.clone()], &mut out);
+        assert_eq!(out, [button(0, PadButton::RightTrigger, false), stick(0, 0.0), raw(false), unplugged.clone()]);
+
+        out.clear();
+        pads.forward(vec![unplugged.clone()], &mut out);
+        assert_eq!(out, [unplugged], "nothing is released twice");
     }
 
     #[test]

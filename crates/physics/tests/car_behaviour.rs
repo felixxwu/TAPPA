@@ -3,6 +3,7 @@
 use engine_sim::drivetrain::DriveMode;
 use engine_sim::surface::Surface;
 use gdcompat::{Transform3D, Vec3};
+use physics::bushes::{BushField, BushParams, Bushes};
 use physics::car::{peak_grip_angle, wind_magnitude, Car, CarInput, Wind};
 use physics::restore::restore_car;
 use physics::testing::{baseline_car, fixture_cars, synthetic_setup, CarConfig};
@@ -129,6 +130,31 @@ fn manual_reverse_gear_drives_on_the_throttle_pedal_alone() {
     let (start, nose) = (sim.pos(), sim.nose());
     sim.run(&input(&[FWD_PEDAL]), 90);
     assert!((sim.pos() - start).dot(nose) < -1.0, "in reverse gear the throttle drives backwards");
+}
+
+fn slowest_on_throttle_from_reverse(cfg: &CarConfig, forward_speed: f32) -> (f32, i32) {
+    let mut sim = Sim::new(cfg, |_| {}).unwrap();
+    sim.set_velocity([0.0, 0.0, -forward_speed]);
+    sim.car.drivetrain.engine.gear = -1;
+    let omega = forward_speed as f64 / sim.car.drivetrain.cfg.wheel_radius;
+    sim.car.drivetrain.wheel_w.iter_mut().for_each(|w| *w = omega);
+    sim.car.drivetrain.rear_omega = omega;
+    let mut slowest = f32::MAX;
+    for _ in 0..90 {
+        sim.run(&input(&[FWD_PEDAL]), 1);
+        slowest = slowest.min(sim.car.vehicle.linear_velocity.length());
+    }
+    (slowest, sim.car.drivetrain.engine.gear)
+}
+
+#[test]
+fn throttle_drives_on_when_a_car_in_reverse_already_rolls_forwards_but_stops_it_rolling_backwards_first() {
+    for cfg in fixture_cars() {
+        let (slowest, gear) = slowest_on_throttle_from_reverse(&cfg, 6.0);
+        assert!(gear >= 1 && slowest > 5.0, "{} braked to {slowest} m/s in gear {gear}", cfg.id);
+        let (slowest, _) = slowest_on_throttle_from_reverse(&cfg, -6.0);
+        assert!(slowest < 1.0, "{} never stopped rolling backwards: {slowest}", cfg.id);
+    }
 }
 
 #[test]
@@ -311,6 +337,30 @@ fn a_gentle_drive_costs_no_hp() {
     let max = sim.car.damage.snapshot().hp;
     sim.run(&input(&[FWD_PEDAL]), 120);
     assert_eq!(sim.car.damage.snapshot().hp, max);
+}
+
+fn speed_lost_over_a_bush(lift: f32, height: f32) -> f32 {
+    let mut sim = Sim::new(&baseline_car(), |_| {}).unwrap();
+    let s = sim.gw.world.body_state(sim.car.id);
+    sim.gw.world.set_body_state(sim.car.id, [s[0], s[1] + lift, s[2]], [s[3], s[4], s[5], s[6]], [0.0, 0.0, -20.0], [0.0; 3]);
+    sim.car.vehicle.sync(&mut sim.gw);
+    let params = BushParams { hit_radius_frac: 1.0, drag_strength: 0.2, drag_torque: 0.0, min_speed_mps: 1.0 };
+    let mut bushes = Bushes::new(params);
+    bushes.tiles.insert([0, 0], vec![BushField::new(vec![[0.0, height, sim.pos().z - 1.5]], 1.0, &params)]);
+    for _ in 0..12 {
+        sim.car.tick(&mut sim.gw, &CarInput::default(), None, None, Some(&mut bushes));
+    }
+    20.0 + sim.car.vehicle.linear_velocity.z
+}
+
+#[test]
+fn a_car_jumping_clear_over_a_bush_is_not_slowed_by_it() {
+    let driven = speed_lost_over_a_bush(0.0, 0.6);
+    assert!(driven > 3.0, "driving through it sheds speed: {driven}");
+    let brushed = speed_lost_over_a_bush(2.0, 4.0);
+    assert!(brushed > 3.0, "a jump lower than its top still hits it: {brushed}");
+    let cleared = speed_lost_over_a_bush(2.0, 0.6);
+    assert!(cleared < 1.0, "a jump over its top misses it: {cleared}");
 }
 
 fn drifted_along_x(wind: Option<Wind>) -> Option<f32> {

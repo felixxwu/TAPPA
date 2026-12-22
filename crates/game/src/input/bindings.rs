@@ -5,6 +5,17 @@ use std::collections::BTreeMap;
 
 const SPECIAL_KEYS: &[(u32, &str, &str)] = &[
     (32, "Space", "Space"),
+    (39, "Quote", "Apostrophe"),
+    (44, "Comma", "Comma"),
+    (45, "Minus", "Minus"),
+    (46, "Period", "Period"),
+    (47, "Slash", "Slash"),
+    (59, "Semicolon", "Semicolon"),
+    (61, "Equal", "Equal"),
+    (91, "BracketLeft", "Left Bracket"),
+    (92, "Backslash", "Backslash"),
+    (93, "BracketRight", "Right Bracket"),
+    (96, "Backquote", "Backquote"),
     (4194305, "Escape", "Escape"),
     (4194306, "Tab", "Tab"),
     (4194308, "Backspace", "BackSpace"),
@@ -25,6 +36,21 @@ const SPECIAL_KEYS: &[(u32, &str, &str)] = &[
     (4194327, "MetaLeft", "Meta"),
     (4194328, "AltLeft", "Alt"),
     (4194329, "CapsLock", "CapsLock"),
+    (4194433, "NumpadMultiply", "Kp Multiply"),
+    (4194434, "NumpadDivide", "Kp Divide"),
+    (4194435, "NumpadSubtract", "Kp Subtract"),
+    (4194436, "NumpadDecimal", "Kp Period"),
+    (4194437, "NumpadAdd", "Kp Add"),
+    (4194438, "Numpad0", "Kp 0"),
+    (4194439, "Numpad1", "Kp 1"),
+    (4194440, "Numpad2", "Kp 2"),
+    (4194441, "Numpad3", "Kp 3"),
+    (4194442, "Numpad4", "Kp 4"),
+    (4194443, "Numpad5", "Kp 5"),
+    (4194444, "Numpad6", "Kp 6"),
+    (4194445, "Numpad7", "Kp 7"),
+    (4194446, "Numpad8", "Kp 8"),
+    (4194447, "Numpad9", "Kp 9"),
 ];
 
 const RIGHT_MODIFIERS: &[(&str, u32)] =
@@ -192,6 +218,27 @@ mod tests {
             }
         }
         assert_eq!(code_to_godot_key("ShiftRight"), code_to_godot_key("ShiftLeft"));
+    }
+
+    #[test]
+    fn a_punctuation_or_numpad_key_can_be_bound_and_drives_its_action() {
+        let codes = [
+            "Comma", "Period", "Slash", "Semicolon", "Quote", "BracketLeft", "BracketRight", "Backslash", "Minus", "Equal", "Backquote", "Numpad0", "Numpad8", "Numpad9",
+            "NumpadAdd", "NumpadSubtract", "NumpadMultiply", "NumpadDivide", "NumpadDecimal",
+        ];
+        let mut seen = std::collections::HashSet::new();
+        for code in codes {
+            let k = code_to_godot_key(code).unwrap_or_else(|| panic!("{code} can't be bound"));
+            assert!(seen.insert(k), "{code} shares a number with another key");
+            assert_eq!(godot_key_to_code(k).as_deref(), Some(code));
+            let label = describe(Some(Ev::Key(k)));
+            assert!(!label.starts_with("Key "), "{code} shows as {label}");
+            let mut r = Remap::default();
+            assert!(r.rebind(ACCELERATE, SLOT_KEYBOARD, Ev::Key(k)));
+            let mut i = Input::new(&r);
+            i.key(code, true);
+            assert!(i.pressed(ACCELERATE), "{code}");
+        }
     }
 
     #[test]

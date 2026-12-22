@@ -39,6 +39,10 @@ All actions use a 0.2 deadzone. Triggers and the stick give proportional throttl
 brake and steering (`Input::strength`). Steering input is a demand on the front tyres'
 available cornering grip, not a wheel angle ([car-physics.md](car-physics.md)).
 
+When a controller disconnects (flat battery, pulled cable), everything it held is released
+(`PadReleases` in `crates/platform/src/input.rs`), so the throttle or steering does not stay on.
+Test: `unplugging_a_pad_lets_go_of_what_it_held_and_leaves_the_other_pad_alone`.
+
 Two keys are handled by the shell directly, not through the action table
 (`crates/app/src/shell.rs`): **H** cycles the debug overlay (`game.debug_overlay`) and
 **P** cycles the perf overlay (`Perf::cycle`). **F9** saves a state snapshot
@@ -65,7 +69,9 @@ The **Key bindings** page (`SettingsPage::Bindings`, opened from the Controls me
 pause menu. Each action has a **keyboard** button and a **controller** button showing
 its current binding; pick one and press the new key or pad input
 (`Menus::start_capture` / `Menus::capture` in `crates/game/src/pages/menus.rs`; Esc
-cancels). **Reset to defaults** clears all overrides (`Remap::reset_defaults`).
+cancels). Letters, digits, punctuation, the numpad, F1-F12 and the `SPECIAL_KEYS` in
+`crates/game/src/input/bindings.rs` can be bound; any other key is ignored and the button
+keeps waiting. **Reset to defaults** clears all overrides (`Remap::reset_defaults`).
 
 The model is `Remap` (`remap.rs`):
 

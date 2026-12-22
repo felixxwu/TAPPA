@@ -1003,6 +1003,61 @@ mod menus {
         assert!(m.page.as_ref().unwrap().node("Resume").is_some());
     }
 
+    fn diverged_saves() -> game::pages::conflict::Summary {
+        game::pages::conflict::Summary { local: "1 car".into(), cloud: "2 cars".into(), cloud_device: "web".into() }
+    }
+
+    #[test]
+    fn deciding_a_cloud_conflict_later_goes_back_to_the_run_screen_it_popped_up_over() {
+        use game::pages::{common::Entry, run::RunPage};
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        m.open_run(RunPage { id: "Main".into(), title: "Rally".into(), entries: vec![Entry::new("race", "Race")], ..Default::default() });
+        laid_out(&mut m, &font);
+        m.show_conflict(&diverged_saves());
+        laid_out(&mut m, &font);
+        assert_eq!(m.roots().len(), 2, "the prompt is up");
+        m.press(Nav::Back);
+        laid_out(&mut m, &font);
+        assert!(m.run_up(), "the run screen is back, not the pause menu");
+        assert!(m.page.as_ref().unwrap().node("race").is_some());
+    }
+
+    #[test]
+    fn deciding_a_cloud_conflict_later_goes_back_to_the_account_page_it_was_opened_from() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        open_settings(&mut m, &font);
+        focus(&mut m, "account");
+        m.press(Nav::Accept);
+        laid_out(&mut m, &font);
+        m.show_conflict(&diverged_saves());
+        laid_out(&mut m, &font);
+        m.press(Nav::Back);
+        assert!(m.page.as_ref().unwrap().node("email").is_some());
+    }
+
+    #[test]
+    fn a_cloud_conflict_opens_the_menu_when_nothing_is_up() {
+        let mut m = Menus::default();
+        m.show_conflict(&diverged_saves());
+        assert!(m.is_open());
+        assert_eq!(m.roots().len(), 2);
+    }
+
+    #[test]
+    fn a_run_screen_that_ends_under_a_popup_closes_with_it() {
+        use game::pages::{common::Entry, run::RunPage};
+        let mut m = Menus::default();
+        m.open_run(RunPage { id: "Lobby".into(), title: "Lobby".into(), entries: vec![Entry::new("ready", "Ready")], ..Default::default() });
+        m.show_conflict(&diverged_saves());
+        m.close_run();
+        assert!(!m.is_open());
+        m.open();
+        m.close_run();
+        assert!(m.is_open(), "the pause menu is not a run screen");
+    }
+
     #[test]
     fn a_click_lands_on_the_popup_button_and_never_on_the_page_under_it() {
         let Some(font) = font() else { return };

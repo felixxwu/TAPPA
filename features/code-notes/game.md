@@ -342,7 +342,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/hud/map_page.rs`
 
 - `(module)`: The full-screen map's state: open, view (centre and zoom in pixels per metre), pointer aim and drag, and the input it handles.
-- `CLICK_PX`: A press and release closer than this is a click; farther is a pan drag.
+- `CLICK_PX`: A press that never strays this far before its release is a click; once it has, it stays a pan drag, even let go where it began.
 - `ZOOM_MAX`: Zoom limit in pixels per metre; the minimum is half fit zoom.
 - `MapInput`: Device event the map reacts to; positions are screen pixels.
 - `wheel_factor`: Zoom for `dy` wheel notches, clamped to three.
@@ -599,13 +599,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `show_conflict`: Puts the cloud's two diverged saves in front of the player, opening the menu if it is closed.
 - `set_account`: Takes the cloud's current state for the account page, rebuilding it only when something shown changed.
 - `type_if_editing`: Types `text` if a field is being edited; false means nothing was listening and the caller should treat it as an ordinary input.
+- `raise_popup`: A popup the game brings up by itself: it goes over the page that is up, or over a freshly opened pause menu when none is.
 - `open_popup`: The page is rebuilt under the popup and again when it closes; both keep the cursor on the card it was on.
 - `open_run`: Shows a rally-run screen over the game; the cursor stays on the card it was on when the same screen is refreshed.
 - `open_run`: A list keeps its cursor by key and its scroll.
 - `scroll_node`: The top page's scroll list and how far down it is.
 - `results`: The stage-cleared picture to paint, when that screen is up.
 - `replay_up`: Whether the stage replay is up: the game keeps running behind it.
-- `run_up`: Whether a rally-run screen is up.
+- `close_run`: Closes a rally-run screen that has ended, along with any popup over it.
+- `run_up`: Whether a rally-run screen is up with no popup over it.
 - `start_capture`: Starts waiting for the key or pad press to bind to a `slot:action` button; false if `key` isn't one.
 - `capture`: The press the player made while a binding button waited; a press from the other kind of device keeps waiting.
 - `set_bindings`: Takes the saved `input_bindings` setting.

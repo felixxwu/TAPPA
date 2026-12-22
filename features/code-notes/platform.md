@@ -33,6 +33,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `WHEEL_NOTCH_PX`: Pixels of touchpad scroll that count as one notch of a mouse wheel.
 - `translate_window_event`: Window input events become `DeviceEvent`s; everything else (resize, focus, close) is not input.
 - `Gamepads`: Gamepads, polled at every event-loop pass (`new_events`) as well as at redraw, so a button press does not wait for the next rendered frame. Missing backends (iOS, Android) leave it empty rather than failing.
+- `PadReleases`: `gilrs` reports a disconnect without releasing what the pad held, so the matching releases are sent first, ahead of `PadConnected { connected: false }`. Raw axes are left out: 0 is half a pedal on a wheel, so `Wheel::unplugged` drops those readings instead.
 - `tilt`: Device tilt as (beta, gamma, screen angle) in degrees, from the browser's `deviceorientation` (installed on first call, and the iOS permission asked on the next tap). Native builds have no sensor wired yet.
 - `touchscreen`: Whether the device has a touchscreen: phones and tablets always, a browser when it reports touch points.
 

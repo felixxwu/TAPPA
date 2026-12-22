@@ -556,6 +556,10 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
     if nos != 0 {
         out.push(format!("{} hp for {:.0} s", ui::number::signed(nos), y.f64("nitrous_tank_seconds")));
     }
+    let tank = (y.f64("nitrous_tank_seconds") - x.f64("nitrous_tank_seconds")).round() as i64;
+    if tank != 0 && burst(x) > 0.0 && burst(y) > 0.0 {
+        out.push(format!("{} s of nitrous", ui::number::signed(tank)));
+    }
     let df = |c: &Config| (c.f64("downforce_front") + c.f64("downforce_rear")) * AERO_QUOTE_MPS * AERO_QUOTE_MPS / G;
     let aero = (df(y) - df(x)).round() as i64;
     if aero != 0 {

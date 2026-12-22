@@ -189,7 +189,7 @@ impl Engine {
     }
 
     pub fn select_forward(&mut self, rear_omega: f64) -> bool {
-        if self.gear < 1 && rear_omega.abs() * self.config.wheel_radius < 1.0 {
+        if self.gear < 1 && rear_omega * self.config.wheel_radius > -1.0 {
             self.gear = 1;
         }
         self.gear >= 1
@@ -754,12 +754,14 @@ mod tests {
     }
 
     #[test]
-    fn gear_direction_changes_only_near_standstill() {
+    fn reverse_needs_a_near_standstill_and_first_needs_the_car_not_rolling_backwards() {
         let mut e = engine();
         assert!(!e.select_reverse(100.0));
         assert!(e.select_reverse(0.0));
-        assert!(!e.select_forward(100.0));
+        assert!(!e.select_forward(-100.0));
         assert!(e.select_forward(0.0));
+        e.gear = -1;
+        assert!(e.select_forward(100.0));
     }
 
     #[test]

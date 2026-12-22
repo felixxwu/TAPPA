@@ -65,7 +65,7 @@ Snow also lifts the bush shade off the ground (`Terrain::pack_vertex`, `cover::b
 the ground cover (`cover.wgsl`, snow packed into the instance value in
 `app::viewer`), swaps each tree to its snowy species (`game::trees::snow_kind`,
 `viewer` `tree_layer_of[snow]`), paints the minimap white (`hud::minimap_paint`,
-`MapData.snow`), and turns off-road wheel dust white (`render::emitters`, `colour_for`,
+`MapData.snow`), and turns road-edge wheel dust white (`render::emitters`, `colour_for`,
 `dust_puff_snow_color`).
 
 ### The bog

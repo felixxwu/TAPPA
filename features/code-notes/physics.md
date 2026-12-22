@@ -11,7 +11,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/physics/src/bushes.rs`
 
-- `BushField`: One bush layer of one cover tile, with the bushes the car was inside last tick (a bush fires once per entry).
+- `BushField`: One bush layer of one cover tile, with the bushes the car was inside last tick (a bush fires once per entry). Each bush is `[x, height, z]`, the height above the ground it stands on.
+- `flies_over`: Whether the car's lowest point is higher above the ground than the bush is tall. A bush flown over isn't entered, so coming down into it still counts.
 - `drag_torque`: Signed yaw torque for a bush at `to_bush` from a car facing `forward`, turning the nose toward the bush.
 - `step`: Runs after the car's own physics process, before the world step.
 - `soft_drag`: A central impulse shedding `strength` of the car's horizontal velocity as of the last body sync.
@@ -161,7 +162,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `margin`: The convex radius for a shape, as Godot's Jolt build picks it: the default margin, shrunk for thin shapes.
 - `ids`: Tree index of each box currently in the compound, in compound order.
 - `Trees`: Tree hitboxes near the car, one static compound body per 100 m tile, built near the car and dropped far from it (`update`).
-- `saplings`: Spots of the trees too short for a hitbox inside the square at `min`: the car drags through them like bushes.
+- `saplings`: Spots and heights (`[x, height, z]`) of the trees too short for a hitbox inside the square at `min`: the car drags through them like bushes.
 - `update`: Builds the tiles within `collision_m` of the car and drops those past twice that.
 - `hit`: The tree a contact with static body `body`'s box number `sub` touched, and its size factor (1 at `full_height` and above).
 - `standing_near`: Every standing tree with a hitbox within `reach` of a spot, and how far its trunk is.

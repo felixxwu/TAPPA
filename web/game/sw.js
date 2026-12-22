@@ -26,15 +26,13 @@ async function buildFile(request) {
   return response;
 }
 
+// Never stores what it fetched: after a deploy that is the next build's page, whose files may not be here yet.
 async function page(request) {
-  const cache = await caches.open(CACHE);
   const name = key(request);
   try {
-    const response = await fetch(name);
-    if (response.ok && response.status === 200) cache.put(name, response.clone());
-    return response;
+    return await fetch(name);
   } catch (e) {
-    const hit = await cache.match(name);
+    const hit = await (await caches.open(CACHE)).match(name);
     if (hit) return hit;
     throw e;
   }

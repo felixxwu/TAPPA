@@ -2,6 +2,7 @@
 
 use crate::car::Car;
 use crate::world::GameWorld;
+use gdcompat::Vec3;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
@@ -21,7 +22,7 @@ impl BushParams {
 }
 
 pub struct BushField {
-    points: Vec<[f32; 2]>,
+    bushes: Vec<[f32; 3]>,
     hit_radius: f64,
     inside: HashSet<usize>,
 }
@@ -37,8 +38,8 @@ pub fn drag_torque(forward: [f32; 2], to_bush: [f32; 2], magnitude: f64) -> f64 
 }
 
 impl BushField {
-    pub fn new(points: Vec<[f32; 2]>, bush_radius: f64, p: &BushParams) -> BushField {
-        BushField { points, hit_radius: (bush_radius * p.hit_radius_frac).max(0.01), inside: HashSet::new() }
+    pub fn new(bushes: Vec<[f32; 3]>, bush_radius: f64, p: &BushParams) -> BushField {
+        BushField { bushes, hit_radius: (bush_radius * p.hit_radius_frac).max(0.01), inside: HashSet::new() }
     }
 
     pub fn step(&mut self, car: &Car, gw: &mut GameWorld, p: &BushParams) {
@@ -49,13 +50,17 @@ impl BushField {
         let lv = car.vehicle.linear_velocity;
         let speed = lv.length() as f64;
         let mut now = HashSet::new();
-        for (idx, b) in self.points.iter().enumerate() {
-            let d = [b[0] - car_xz[0], b[1] - car_xz[1]];
+        for (idx, &[x, height, z]) in self.bushes.iter().enumerate() {
+            let d = [x - car_xz[0], z - car_xz[1]];
             if ((d[0] * d[0] + d[1] * d[1]).sqrt() as f64) >= self.hit_radius {
                 continue;
             }
+            let entered = !self.inside.contains(&idx);
+            if entered && flies_over(car, gw, height) {
+                continue;
+            }
             now.insert(idx);
-            if self.inside.contains(&idx) || speed < p.min_speed_mps {
+            if !entered || speed < p.min_speed_mps {
                 continue;
             }
             soft_drag(car, gw, p.drag_strength);
@@ -64,6 +69,15 @@ impl BushField {
         }
         self.inside = now;
     }
+}
+
+fn flies_over(car: &Car, gw: &GameWorld, height: f32) -> bool {
+    let v = &car.vehicle;
+    let hull = car.hull_points.iter().map(|p| v.transform.xform(Vec3::new(p[0], p[1], p[2])).y);
+    let tyres = v.params.iter().zip(&v.wheels).map(|(p, w)| v.transform.xform(w.position).y - p.radius);
+    let lowest = hull.chain(tyres).fold(v.transform.origin.y, f32::min);
+    let o = v.transform.origin;
+    gw.world.cast_ray([o.x, o.y, o.z], [o.x, lowest - height, o.z], 1, Some(car.id)).is_none()
 }
 
 pub fn soft_drag(car: &Car, gw: &mut GameWorld, strength: f64) {

@@ -99,7 +99,7 @@ pub fn hash2(x: i64, y: i64, s: i64) -> f64 {
 pub const COVER_TILE: f64 = 32.0;
 const MAX_PER_LAYER: f64 = 15.0;
 
-pub fn bush_spots(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2]) -> Vec<(Vec<[f32; 2]>, f64)> {
+pub fn bush_spots(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2]) -> Vec<(Vec<[f32; 3]>, f64)> {
     let half = grid as f64 / 2.0;
     let (x0, z0) = (tile[0] as f64 * COVER_TILE, tile[1] as f64 * COVER_TILE);
     let c0 = ((x0 + half).floor() as i64).max(0);
@@ -107,7 +107,7 @@ pub fn bush_spots(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2]) -> Vec<(
     let r0 = ((z0 + half).floor() as i64).max(0);
     let r1 = ((z0 + COVER_TILE + half).ceil() as i64 - 1).min(grid - 1);
     let mut keys: Vec<(i64, usize)> = Vec::new();
-    let mut lists: Vec<(Vec<[f32; 2]>, f64)> = Vec::new();
+    let mut lists: Vec<(Vec<[f32; 3]>, f64)> = Vec::new();
     for rr in r0..=r1 {
         for cc in c0..=c1 {
             let id = cov.get((rr * grid + cc) as usize).copied().unwrap_or(0) as i64;
@@ -130,10 +130,11 @@ pub fn bush_spots(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2]) -> Vec<(
                         lists.len() - 1
                     }
                 };
+                let height = recipe["bushHeight"].as_f64().unwrap_or(0.0) as f32;
                 for k in 0..n {
                     let x = cc as f64 - half + hash2(cc, rr, salt + k * 4);
                     let z = rr as f64 - half + hash2(cc, rr, salt + k * 4 + 1);
-                    lists[at].0.push([x as f32, z as f32]);
+                    lists[at].0.push([x as f32, height, z as f32]);
                 }
             }
         }
@@ -181,13 +182,14 @@ mod tests {
     fn bush_spots_scatter_only_bush_layers_inside_the_tile() {
         let grid = 128;
         let cov = vec![1u8; (grid * grid) as usize];
-        let kinds = serde_json::json!({"1": [[{"shape": "blades"}, 3.0], [{"shape": "bush", "bushRadius": 0.7}, 2.0]]});
+        let kinds = serde_json::json!({"1": [[{"shape": "blades"}, 3.0], [{"shape": "bush", "bushRadius": 0.7, "bushHeight": 0.6}, 2.0]]});
         let spots = bush_spots(&cov, grid, &kinds, [1, -1]);
         assert_eq!(spots.len(), 1);
         let (pts, r) = &spots[0];
         assert_eq!(*r, 0.7);
         assert!(pts.len() >= 2 * 32 * 32);
-        assert!(pts.iter().all(|p| (32.0..=64.0).contains(&p[0]) && (-32.0..=0.0).contains(&p[1])), "a bush left its tile");
+        assert!(pts.iter().all(|p| (32.0..=64.0).contains(&p[0]) && (-32.0..=0.0).contains(&p[2])), "a bush left its tile");
+        assert!(pts.iter().all(|p| p[1] == 0.6));
     }
 
     #[test]

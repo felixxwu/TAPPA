@@ -37,7 +37,9 @@ bouncing rev limiter.
 - `update_auto(throttle, airspeed)`: upshift past the gear's `shift_up_speeds` entry with throttle above
   0.1, downshift below the previous gear's upshift speed × (1 − `shift_hysteresis`). Driven by **ground
   speed**, not revs, so wheelspin doesn't trigger false upshifts.
-- `select_reverse` / `select_forward`: engage R / 1st only below 1 m/s at the wheels.
+- `select_reverse`: engages R only below 1 m/s at the wheels. `select_forward`: engages 1st unless the wheels
+  roll backwards faster than 1 m/s, so a car left in reverse that already rolls forwards (down a hill, or after
+  a reverse spin) drives on instead of braking.
 - `reset()`: back to idle and 1st gear, nitrous tank refilled.
 - `step(h, throttle, driveline_omega, declutch)`: integrate the flywheel and return the clutch torque
   at the axle. `declutch` (the handbrake) opens the clutch, so the engine revs freely and sends no torque.
@@ -50,7 +52,7 @@ bouncing rev limiter.
 
 ## Gears and pedals (`Car::physics_process`)
 
-With `auto` on (`config/game.toml` `auto_gearbox`; there is no in-game toggle), the brake pedal at a
+With `auto` on (the default; Settings → Controls → `Gearbox`, see [wheel-input.md](wheel-input.md)), the brake pedal at a
 standstill selects reverse and the throttle selects 1st (`select_reverse` / `select_forward`; while the car
 still rolls the other way they brake instead), and below 2 m/s with neither pedal the car holds on the
 brakes. With `auto` off, `shift_up` / `shift_down` (`crates/game/src/input/table.rs`) call `request_shift`;

@@ -411,6 +411,20 @@ fn the_gearbox_card_promises_a_limited_slip_diff_only_to_a_car_without_one() {
 }
 
 #[test]
+fn a_repeat_nitrous_pick_says_how_much_longer_the_tank_lasts() {
+    let Some(mut g) = game() else { return };
+    g.catalogue.parts = config::Value::from_json(&json!({"boosts": [{"id": "nitrous", "label": "Nitrous", "blurb": "B", "system": "nitrous", "max": 4}]}));
+    g.config.set_num("run_nitrous_gain", 0.5).unwrap();
+    g.config.set_num("run_nitrous_level_tank_s", 7.0).unwrap();
+    let id = fitting::car_id(&g);
+    let at = |level: i64| fitting::record(&id, &[("nitrous".into(), level)]);
+    let first = g.part_change("nitrous", &at(1), &at(2));
+    assert!(first.ends_with(" hp for 7 s"), "{first}");
+    assert_eq!(g.part_change("nitrous", &at(2), &at(3)), "+7 s of nitrous");
+    assert_eq!(g.part_change("nitrous", &at(3), &at(2)), "-7 s of nitrous");
+}
+
+#[test]
 fn the_torque_split_tuning_moves_an_all_wheel_drive_cars_centre_split_and_leaves_other_cars_alone() {
     for (mode, moves) in [(1, true), (0, false)] {
         let Some(mut g) = game() else { return };

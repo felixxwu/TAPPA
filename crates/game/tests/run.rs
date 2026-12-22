@@ -1347,6 +1347,22 @@ fn race_with_a_saved_run_asks_to_continue_or_start_new() {
 }
 
 #[test]
+fn a_saved_run_dropped_for_a_new_one_still_counts_in_the_stats() {
+    let Some(mut g) = game() else { return };
+    drafting(&mut g);
+    let run = g.systems.run.as_mut().unwrap();
+    run.k = 2;
+    run.earned = 1234;
+    let before = g.run_stats();
+    g.run_key("save_quit");
+    assert_eq!(g.run_stats(), before, "a saved run has not ended");
+    g.run_key("start");
+    g.run_key("new");
+    let after = g.run_stats();
+    assert_eq!((after.stages - before.stages, after.best_stage, after.earned - before.earned, after.wins), (3, 3, 1234, before.wins));
+}
+
+#[test]
 fn the_continue_row_counts_the_stages_already_cleared() {
     let Some(mut g) = game() else { return };
     drafting(&mut g);

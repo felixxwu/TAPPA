@@ -25,13 +25,24 @@ pub fn wheel_factor(dy: f32) -> f32 {
     1.2f32.powf(dy.clamp(-3.0, 3.0))
 }
 
+struct Press {
+    at: V,
+    dragged: bool,
+}
+
+impl Press {
+    fn moved_to(&mut self, p: V) {
+        self.dragged |= (self.at[0] - p[0]).hypot(self.at[1] - p[1]) >= CLICK_PX;
+    }
+}
+
 pub struct MapPage {
     pub open: bool,
     pub center: V,
     pub zoom: f32,
     pub cursor: Option<V>,
     pub anywhere: bool,
-    down: Option<V>,
+    down: Option<Press>,
     last: V,
 }
 
@@ -106,20 +117,21 @@ impl MapPage {
             MapInput::Pinch { from, to } => self.pinch_by(from, to, size, size_m),
             MapInput::Down(p) if super::chrome::map_close(size).contains(p) => self.open = false,
             MapInput::Down(p) => {
-                self.down = Some(p);
+                self.down = Some(Press { at: p, dragged: false });
                 self.last = p;
             }
             MapInput::Move(p) => {
                 self.cursor = Some(p);
-                if self.down.is_some() {
+                if let Some(press) = &mut self.down {
+                    press.moved_to(p);
                     self.center = [self.center[0] - (p[0] - self.last[0]) / self.zoom, self.center[1] - (p[1] - self.last[1]) / self.zoom];
                 }
                 self.last = p;
             }
             MapInput::Up(p) => {
-                if self.down.take().is_some_and(|d| (d[0] - p[0]).hypot(d[1] - p[1]) < CLICK_PX) {
-                    return Some(self.view(size, size_m).to_world(p));
-                }
+                let mut press = self.down.take()?;
+                press.moved_to(p);
+                return (!press.dragged).then(|| self.view(size, size_m).to_world(p));
             }
             MapInput::Accept => {
                 return Some(self.view(size, size_m).to_world(self.aim(size)));
@@ -261,6 +273,18 @@ mod tests {
         let c = super::super::chrome::map_close(SIZE);
         p.input(MapInput::Down([c.x + 5.0, c.y + 5.0]), SIZE, SIZE_M);
         assert!(!p.open);
+    }
+
+    #[test]
+    fn a_drag_let_go_where_it_began_does_not_teleport() {
+        let mut p = open();
+        p.input(MapInput::Down([400.0, 300.0]), SIZE, SIZE_M);
+        p.input(MapInput::Move([700.0, 300.0]), SIZE, SIZE_M);
+        p.input(MapInput::Move([401.0, 300.0]), SIZE, SIZE_M);
+        assert_eq!(p.input(MapInput::Up([401.0, 300.0]), SIZE, SIZE_M), None);
+        p.input(MapInput::Down([400.0, 300.0]), SIZE, SIZE_M);
+        p.input(MapInput::Move([402.0, 300.0]), SIZE, SIZE_M);
+        assert!(p.input(MapInput::Up([402.0, 300.0]), SIZE, SIZE_M).is_some(), "a slightly shaky click still counts");
     }
 
     #[test]

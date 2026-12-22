@@ -677,9 +677,13 @@ fn ghost_lamps(game: &Game, vis: &CarVisual, brake: f32) -> render::Lamps {
     render::Lamps { head: vis.head.clone(), tail: vis.tail.clone(), head_level: levels.head, tail_level: levels.tail, look: render::LampLook::from_config(&game.config) }
 }
 
+fn snowy(game: &Game) -> bool {
+    game.config.f64("deep_snow_depth_m") > 0.0
+}
+
 fn wheel_ice(game: &Game, x: f32, z: f32, road: f32) -> f32 {
     let c = &game.config;
-    engine_sim::surface::ice_weight(c.f64("deep_snow_depth_m") > 0.0, road, x as f64, z as f64, c.f64("ice_noise_freq_per_m"), c.f64("ice_noise_cutoff")) as f32
+    engine_sim::surface::ice_weight(snowy(game), road, x as f64, z as f64, c.f64("ice_noise_freq_per_m"), c.f64("ice_noise_cutoff")) as f32
 }
 
 fn ghost_wheel_inputs(game: &Game, basis: Mat3, origin: Vec3, mounts: &[render::car::WheelMount], speed: f32) -> Vec<render::emitters::WheelIn> {
@@ -704,6 +708,7 @@ fn ghost_wheel_inputs(game: &Game, basis: Mat3, origin: Vec3, mounts: &[render::
                 road_weight: surf.road,
                 tarmac_weight: surf.tarmac,
                 ice_weight: wheel_ice(game, pos.x, pos.z, surf.road),
+                snowy: snowy(game),
             }
         })
         .collect()
@@ -739,6 +744,7 @@ fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::e
                 road_weight: surf.road,
                 tarmac_weight: surf.tarmac,
                 ice_weight: wheel_ice(game, pos.x as f32, pos.z as f32, surf.road),
+                snowy: snowy(game),
             }
         })
         .collect();
@@ -2011,6 +2017,39 @@ mod tests {
         assert_eq!(eye, [0.0; 3]);
         let front = cam.planes.iter().map(|p| p[2] * -10.0 + p[3]).fold(f32::MAX, f32::min);
         assert!(front >= 0.0);
+    }
+
+    struct RoadEdge;
+
+    impl engine_sim::surface::Surface for RoadEdge {
+        fn surface_at(&self, _: f64, _: f64) -> level::SurfaceMix {
+            level::SurfaceMix { road: 0.7, tarmac: 0.0 }
+        }
+    }
+
+    #[test]
+    fn road_edge_dust_turns_white_when_snow_falls_and_brown_again_when_it_goes() {
+        use physics::testing::{baseline_car, synthetic_setup, template};
+        let mut gw = physics::world::GameWorld::new();
+        gw.add_static(&physics::Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
+        let car = physics::car::Car::spawn(&mut gw, &synthetic_setup(&baseline_car(), &template()), [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
+        let mut game = Game::new(gw, car);
+        game.surface = Some(Box::new(RoadEdge));
+        let _ = game.config.set_num("ice_noise_cutoff", 2.0);
+        let mut params = render::emitters::Params::from_config(&game.fitted);
+        (params.dust_color, params.dust_snow_color, params.dust_jitter) = ([0.5, 0.25, 0.0, 1.0], [1.0; 4], 0.0);
+        let mut dust = render::emitters::Dust::new(&params, 0);
+        let mut colour = |snow: f64| {
+            game.set_snow(snow);
+            let (mut wheels, _) = game_effect_inputs(&game);
+            for w in &mut wheels {
+                (w.contact, w.vel) = (true, Vec3::new(0.0, 0.0, -20.0));
+            }
+            let born = dust.tick(&params, 0.5, &wheels);
+            dust.pool.items[*born.last().expect("a moving wheel on the road raises dust")].color
+        };
+        let brown = Vec3::new(0.5, 0.25, 0.0);
+        assert_eq!([colour(0.0), colour(1.0), colour(0.0)], [brown, Vec3::ONE, brown]);
     }
 }
 

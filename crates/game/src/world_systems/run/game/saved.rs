@@ -79,6 +79,15 @@ impl Game {
         }
     }
 
+    pub(crate) fn discard_saved_run(&mut self) {
+        if let Some(saved) = self.saved_run() {
+            let mut run = saved.into_run(Params::from_config(&self.config));
+            run.quit();
+            self.run_finish_stats(&mut run, false);
+        }
+        self.clear_saved_run();
+    }
+
     pub(crate) fn run_save_quit(&mut self) {
         if self.systems.lobby.is_some() {
             return;

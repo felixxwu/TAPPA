@@ -33,7 +33,6 @@ pub struct Params {
     pub wheel_radius: f64,
     pub wheel_width_front: f64,
     pub wheel_width_rear: f64,
-    pub deep_snow_drag: f64,
     pub wet: bool,
 
     pub dust_enabled: bool,
@@ -119,7 +118,6 @@ impl Params {
             wheel_radius: n("wheel_radius"),
             wheel_width_front: n("wheel_width_front"),
             wheel_width_rear: n("wheel_width_rear"),
-            deep_snow_drag: n("deep_snow_drag"),
             wet: false,
             dust_enabled: c.bool("dust_puffs_enabled"),
             dust_max: c.i64("dust_puff_max").max(1) as usize,
@@ -214,6 +212,7 @@ pub struct WheelIn {
     pub road_weight: f32,
     pub tarmac_weight: f32,
     pub ice_weight: f32,
+    pub snowy: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -348,7 +347,7 @@ impl Dust {
             }
             let mut tint = None;
             if rate > 0.0 && !p.wet && w.ice_weight < ICE_WEIGHT_MAX {
-                tint = self.colour_for(p, w.road_weight, w.tarmac_weight);
+                tint = self.colour_for(p, w);
                 if w.tarmac_weight > TARMAC_WEIGHT_MAX && !sliding {
                     tint = None;
                 }
@@ -366,14 +365,14 @@ impl Dust {
         born
     }
 
-    fn colour_for(&self, p: &Params, road_weight: f32, tarmac_weight: f32) -> Option<[f32; 4]> {
-        if road_weight < ROAD_WEIGHT_MIN {
+    fn colour_for(&self, p: &Params, w: &WheelIn) -> Option<[f32; 4]> {
+        if w.road_weight < ROAD_WEIGHT_MIN {
             return None;
         }
-        if p.deep_snow_drag > 0.0 && road_weight < 1.0 {
+        if w.snowy && w.road_weight < 1.0 {
             return Some(p.dust_snow_color);
         }
-        Some(if tarmac_weight > TARMAC_WEIGHT_MAX { p.dust_tarmac_color } else { p.dust_color })
+        Some(if w.tarmac_weight > TARMAC_WEIGHT_MAX { p.dust_tarmac_color } else { p.dust_color })
     }
 
     fn puff(&mut self, p: &Params, cp: Vec3, base_vel: Vec3, c: [f32; 4]) -> usize {

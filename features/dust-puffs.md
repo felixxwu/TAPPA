@@ -8,7 +8,8 @@ throws grass and clods off-road.
 
 **Tests:** `crates/render/src/effects.rs`
 (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`,
-`wet_roads_raise_no_dust`, `icy_ground_raises_no_dust_but_snowy_gravel_does`, `ghost_cars_keep_their_own_dust_smoke_and_flames`). **Look check:** `viewer --game-shot=<tick>` on a gravel
+`wet_roads_raise_no_dust`, `icy_ground_raises_no_dust_but_snowy_gravel_does`, `ghost_cars_keep_their_own_dust_smoke_and_flames`),
+`crates/app/src/viewer.rs` (`road_edge_dust_turns_white_when_snow_falls_and_brown_again_when_it_goes`). **Look check:** `viewer --game-shot=<tick>` on a gravel
 stretch of the replay (CLAUDE.md, "Looking at the game").
 
 ## Why opaque meshes
@@ -95,9 +96,10 @@ the contact patch lifted by its own size and scattered 25 cm, then slows under
 ## Colour
 
 Gravel dust is `dust_puff_color`, tarmac dust `dust_puff_tarmac_color` (near-white).
-While `deep_snow_drag` is above 0, a wheel on the road edge (road weight below 1, where
-the deep-snow drag bogs it, `crates/physics/src/car.rs` `apply_deep_snow_drag`) puffs
-`dust_puff_snow_color` instead.
+While the ground is snowy (`WheelIn::snowy`, read each tick from the game's live
+`deep_snow_depth_m` by `snowy` in `crates/app/src/viewer.rs`, so it follows the weather mid-drive), a
+wheel on the road edge (road weight below 1, where the deep-snow drag bogs it,
+`crates/physics/src/car.rs` `apply_deep_snow_drag`) puffs `dust_puff_snow_color` instead.
 
 ## Configuration
 

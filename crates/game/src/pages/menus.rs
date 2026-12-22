@@ -417,13 +417,11 @@ impl Menus {
     }
 
     pub fn show_conflict(&mut self, s: &conflict::Summary) {
-        self.open();
-        self.open_popup(conflict::spec(s));
+        self.raise_popup(conflict::spec(s));
     }
 
     pub fn show_notice(&mut self, body: &str) {
-        self.open();
-        self.open_popup(notice(body));
+        self.raise_popup(notice(body));
     }
 
     pub fn set_account(&mut self, a: AccountModel) {
@@ -496,6 +494,13 @@ impl Menus {
         };
         self.account.cmds.push(cmd);
         vec![]
+    }
+
+    fn raise_popup(&mut self, spec: ConfirmSpec) {
+        if !self.is_open() {
+            self.open();
+        }
+        self.open_popup(spec);
     }
 
     fn open_popup(&mut self, spec: ConfirmSpec) {
@@ -591,6 +596,12 @@ impl Menus {
 
     pub fn replay_up(&self) -> bool {
         self.run_up() && self.run_page.as_ref().is_some_and(|p| p.replay)
+    }
+
+    pub fn close_run(&mut self) {
+        if self.is_open() && self.view == View::Run {
+            self.close();
+        }
     }
 
     pub fn run_up(&self) -> bool {
@@ -763,8 +774,7 @@ impl Menus {
         if self.popup.is_some() {
             return false;
         }
-        self.open();
-        self.open_popup(confirm::ffb_failed(error));
+        self.raise_popup(confirm::ffb_failed(error));
         true
     }
 
@@ -772,8 +782,7 @@ impl Menus {
         if self.popup.is_some() {
             return false;
         }
-        self.open();
-        self.open_popup(super::account::wipe_failed());
+        self.raise_popup(super::account::wipe_failed());
         true
     }
 

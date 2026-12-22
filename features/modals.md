@@ -50,7 +50,9 @@ past invents an ordering nobody asked for. `modal_open` skips popups already bei
 so a popup's own dismissal never blocks its replacement.
 
 The menus hold at most one popup in `Menus::popup`; `Menus::open_popup` replaces it, and
-`Menus::show` rebuilds it over whichever page is up. A key pressed on the popup goes to
+`Menus::show` rebuilds it over whichever page is up. A popup the game brings up by itself (the
+cloud conflict, force feedback failed) goes through `Menus::raise_popup`, which opens the pause
+menu only if no page is up, so answering it returns to the page underneath. A key pressed on the popup goes to
 `Menus::popup_key`, which closes it first and then acts.
 
 **Commit after you have the screen.** Because `open` can refuse, an irreversible change

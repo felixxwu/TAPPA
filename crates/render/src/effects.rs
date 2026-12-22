@@ -68,6 +68,7 @@ impl Wheel {
             road_weight: self.road,
             tarmac_weight: self.tarmac,
             ice_weight: 0.0,
+            snowy: false,
         }
     }
 }
@@ -616,7 +617,7 @@ mod tests {
 
     #[test]
     fn icy_ground_raises_no_dust_but_snowy_gravel_does() {
-        let wheel = |ice_weight| WheelIn { contact: true, pos: Vec3::new(0.0, 0.35, 0.0), vel: Vec3::new(0.0, 0.0, 20.0), forward: Vec3::new(0.0, 0.0, -1.0), omega: -20.0 / 0.35, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 0.0, driven: true, front: true, road_weight: 1.0, tarmac_weight: 0.0, ice_weight };
+        let wheel = |ice_weight| WheelIn { contact: true, pos: Vec3::new(0.0, 0.35, 0.0), vel: Vec3::new(0.0, 0.0, 20.0), forward: Vec3::new(0.0, 0.0, -1.0), omega: -20.0 / 0.35, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 0.0, driven: true, front: true, road_weight: 1.0, tarmac_weight: 0.0, ice_weight, snowy: true };
         let live = |ice| {
             let mut fx = Effects::new();
             let car = CarIn { basis: Mat3::IDENTITY, origin: Vec3::ZERO, vel: Vec3::new(0.0, 0.0, -20.0), misfires: 0, limiter_cuts: 0, nitrous: false };
@@ -633,7 +634,7 @@ mod tests {
     #[test]
     fn ghost_cars_keep_their_own_dust_smoke_and_flames() {
         let mut fx = Effects::new();
-        let wheel = WheelIn { contact: true, pos: Vec3::new(0.0, 0.35, 0.0), vel: Vec3::new(0.0, 0.0, 20.0), forward: Vec3::new(0.0, 0.0, -1.0), omega: -20.0 / 0.35, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 0.0, driven: true, front: true, road_weight: 1.0, tarmac_weight: 0.0, ice_weight: 0.0 };
+        let wheel = WheelIn { contact: true, pos: Vec3::new(0.0, 0.35, 0.0), vel: Vec3::new(0.0, 0.0, 20.0), forward: Vec3::new(0.0, 0.0, -1.0), omega: -20.0 / 0.35, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 0.0, driven: true, front: true, road_weight: 1.0, tarmac_weight: 0.0, ice_weight: 0.0, snowy: false };
         let car = |limiter, misfires| CarIn { basis: Mat3::IDENTITY, origin: Vec3::ZERO, vel: Vec3::new(0.0, 0.0, -20.0), misfires, limiter_cuts: limiter, nitrous: false };
         let pipes = vec![Vec4::new(0.35, 0.28, 2.5, 0.0)];
         let mut a = OtherCar { id: "a".into(), wheels: vec![wheel], car: car(0, 0), pipes: pipes.clone(), smoke_local: Vec3::new(0.0, 0.4, -1.2) };

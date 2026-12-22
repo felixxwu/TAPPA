@@ -928,7 +928,7 @@ impl Game {
             }
             (Screen::Resume, "continue") => self.run_resume(),
             (Screen::Resume, "new") => {
-                self.clear_saved_run();
+                self.discard_saved_run();
                 self.systems.run_opponent.clear();
                 self.run_goto(Screen::Opponents);
             }

@@ -222,6 +222,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `WheelIn`: What one wheel is doing this tick, as the drivetrain reports it.
 - `pos`: The hub, in world space.
 - `vel`: The car's velocity at the contact patch.
+- `snowy`: Whether the ground is snowy now; it sits here and not in `Params` because the weather changes mid-drive.
 - `forward`: The direction the tread rolls.
 - `CarIn`: The car as the engine effects see it.
 - `Ring`: A fixed ring of particles: when it is full the oldest one is overwritten.

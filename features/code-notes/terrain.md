@@ -4,7 +4,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/terrain/src/cover.rs`
 
-- `bush_spots`: for one 32 m (`COVER_TILE`) cover tile, each bush layer's XZ points and bush radius, in the order the cover kinds list their layers.
+- `bush_spots`: for one 32 m (`COVER_TILE`) cover tile, each bush layer's points (`[x, bush height, z]`) and bush radius, in the order the cover kinds list their layers.
 
 ## `crates/terrain/src/lib.rs`
 
