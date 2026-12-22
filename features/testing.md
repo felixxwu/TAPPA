@@ -31,5 +31,7 @@
   turns a missing file into a failure.
 - Browser-lab logic that is still JavaScript has node checks in `tools/tests/`
   (`node tools/tests/<name>.js`).
+- The car splat tools have Python checks there too (`python3 tools/tests/car_splat_<name>.py`; needs
+  numpy and Pillow).
 - `tools/dep_guard.sh` keeps the headless crates (`config`, `ui`, `game`) free of GPU, window,
   audio and browser dependencies.

@@ -6,6 +6,8 @@ import numpy as np
 from mathutils import Vector
 import cameras
 
+GLASS = (0.03, 0.035, 0.04)
+
 def tris(o): return sum(len(p.vertices) - 2 for p in o.data.polygons)
 
 def outward(o):
@@ -76,7 +78,7 @@ def surface_points(me):
     me.calc_loop_triangles()
     tri = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('vertices', tri); tri = co[tri.reshape(-1, 3)]
     weights = ((1/3, 1/3, 1/3), (.5, .5, 0), (0, .5, .5), (.5, 0, .5), (2/3, 1/6, 1/6), (1/6, 2/3, 1/6), (1/6, 1/6, 2/3))
-    return np.concatenate([co] + [tri @ np.array(w) for w in weights])
+    return np.concatenate([co] + [np.array(w) @ tri for w in weights])
 
 def paint_from_video(points, normals, scan_me, to_usd, poses_path, frames_dir):
     # Colours each point from the paint video: a blend of the frames that see it most squarely, skipping frames where
@@ -133,9 +135,36 @@ def colour_from_scan(points, scan, reach=0.05):
         seen[i] = 1
     return rgb, seen
 
+def mirror_fill(own, covered, weight, below, col, tol=0.02):
+    from mathutils.kdtree import KDTree
+    cidx = np.flatnonzero(covered)
+    good = weight >= below
+    mirrored = np.zeros(len(col), bool)
+    if not good.any(): return mirrored
+    tree = KDTree(int(good.sum()))
+    for i in cidx[good]: tree.insert(Vector(own[i]), int(i))
+    tree.balance()
+    for k in np.flatnonzero(~good):
+        mirror = own[cidx[k]] * np.array([-1, 1, 1])
+        _, j, dist = tree.find(Vector(mirror))
+        if j is not None and dist < tol:
+            col[cidx[k], :3] = col[j, :3]; mirrored[cidx[k]] = True
+    return mirrored
+
+def coverage_split(covered, normal, seen, mirrored, forced):
+    underside = covered & (normal[:, 2] < -0.5)
+    material = covered & forced & ~underside
+    mirror = covered & mirrored & ~underside & ~material
+    video = covered & seen & ~underside & ~material & ~mirror
+    filled = covered & ~(underside | material | mirror | video)
+    return {'seen by video': video, 'mirrored': mirror, 'material (Glass/Paint)': material, 'filled/grown': filled,
+            'underside (normal z < -0.5)': underside}
+
 def texture(low, high, out, wheels, wheel_radius, cut_radius, cut_inner, glass_min_z, plate_size=(0.34, 0.17), tex_size=1024,
-            to_usd=None, paint_poses=None, paint_frames=None):
-    me = high.data
+            to_usd=None, paint_poses=None, paint_frames=None, paint=None, mirror_below=None, rules=None):
+    me = high.data if high is not None else None
+    slot_names = [s.material.name if s.material else '' for s in low.material_slots] or ['']
+    face_slots = [float(p.material_index) for p in low.data.polygons]   # clearing the materials below resets these to 0
     img = bpy.data.images.new('car_body_texture', tex_size, tex_size)
     img.generated_color = (0.02, 0.02, 0.02, 1)
     mat = bpy.data.materials.new('car_body')
@@ -158,65 +187,97 @@ def texture(low, high, out, wheels, wheel_radius, cut_radius, cut_inner, glass_m
     sc.render.engine = 'CYCLES'
     sc.cycles.samples = 4
     sc.cycles.device = 'GPU'
-    high.hide_set(False); high.hide_render = False
-    high.select_set(True); low.select_set(True); bpy.context.view_layer.objects.active = low
-    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, use_selected_to_active=True,
-        cage_extrusion=0.12, max_ray_distance=0.3, margin=8)   # a low-poly body has flat faces well inside the scan
-
-    # Bake where on the scan each texel landed, to tell real surface from filled-in glass and holes, and to find the plate.
-    posmat = bpy.data.materials.new('position'); posmat.use_nodes = True
-    nt = posmat.node_tree; emit = nt.nodes.new('ShaderNodeEmission')
-    nt.links.new(nt.nodes.new('ShaderNodeNewGeometry').outputs['Position'], emit.inputs['Color'])
-    nt.links.new(emit.outputs['Emission'], nt.nodes['Material Output'].inputs['Surface'])
-    scan_mats = list(me.materials)
-    for i in range(len(me.materials)): me.materials[i] = posmat
-    pos_img = bpy.data.images.new('position', tex_size, tex_size, float_buffer=True)
-    pos_img.generated_color = (0, 0, 100, 1)   # texels no face covers sit far above the car, out of any test below
-    tex.image = pos_img
-    bpy.ops.object.bake(type='EMIT', use_selected_to_active=True, cage_extrusion=0.12, max_ray_distance=0.3, margin=0)
-    tex.image = img
-    for i, m in enumerate(scan_mats): me.materials[i] = m
-    pos = np.empty(tex_size * tex_size * 4, np.float32); pos_img.pixels.foreach_get(pos); pos = pos.reshape(-1, 4)[:, :3]
+    if high is not None:
+        high.hide_set(False); high.hide_render = False
+        high.select_set(True); low.select_set(True); bpy.context.view_layer.objects.active = low
+        bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, use_selected_to_active=True,
+            cage_extrusion=0.12, max_ray_distance=0.3, margin=8)
+        posmat = bpy.data.materials.new('position'); posmat.use_nodes = True
+        nt = posmat.node_tree; emit = nt.nodes.new('ShaderNodeEmission')
+        nt.links.new(nt.nodes.new('ShaderNodeNewGeometry').outputs['Position'], emit.inputs['Color'])
+        nt.links.new(emit.outputs['Emission'], nt.nodes['Material Output'].inputs['Surface'])
+        scan_mats = list(me.materials)
+        for i in range(len(me.materials)): me.materials[i] = posmat
+        pos_img = bpy.data.images.new('position', tex_size, tex_size, float_buffer=True)
+        pos_img.generated_color = (0, 0, 100, 1)
+        tex.image = pos_img
+        bpy.ops.object.bake(type='EMIT', use_selected_to_active=True, cage_extrusion=0.12, max_ray_distance=0.3, margin=0, use_clear=False)
+        tex.image = img
+        for i, m in enumerate(scan_mats): me.materials[i] = m
+        pos = np.empty(tex_size * tex_size * 4, np.float32); pos_img.pixels.foreach_get(pos); pos = pos.reshape(-1, 4)[:, :3]
     col = np.empty(tex_size * tex_size * 4, np.float32); img.pixels.foreach_get(col); col = col.reshape(-1, 4)
 
-    def bake_own(output):
+    def bake_own(output, face_attribute=None):
         # Bakes a property of the low-poly body itself (where each texel is, or which way it faces), not of the scan.
         m = bpy.data.materials.new(output); m.use_nodes = True; nt = m.node_tree
         e = nt.nodes.new('ShaderNodeEmission')
-        nt.links.new(nt.nodes.new('ShaderNodeNewGeometry').outputs[output], e.inputs['Color'])
+        if face_attribute:
+            src = nt.nodes.new('ShaderNodeAttribute'); src.attribute_type = 'GEOMETRY'; src.attribute_name = face_attribute
+            nt.links.new(src.outputs['Fac'], e.inputs['Color'])
+        else:
+            nt.links.new(nt.nodes.new('ShaderNodeNewGeometry').outputs[output], e.inputs['Color'])
         nt.links.new(e.outputs['Emission'], nt.nodes['Material Output'].inputs['Surface'])
         t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.new(output, tex_size, tex_size, float_buffer=True)
         t.image.generated_color = (0, 0, 100, 1); nt.nodes.active = t
-        low.data.materials[0] = m; high.select_set(False)
-        bpy.ops.object.bake(type='EMIT', use_selected_to_active=False, margin=0)
-        low.data.materials[0] = mat; high.select_set(True)
+        low.data.materials[0] = m
+        if high is not None: high.select_set(False)
+        bpy.ops.object.bake(type='EMIT', use_selected_to_active=False, margin=0, use_clear=False)
+        low.data.materials[0] = mat
+        if high is not None: high.select_set(True)
         px = np.empty(tex_size * tex_size * 4, np.float32); t.image.pixels.foreach_get(px)
         return px.reshape(-1, 4)[:, :3]
     own, normal = bake_own('Position'), bake_own('Normal')
+    if rules is not None:
+        slot_attr = low.data.attributes.new('slot', 'FLOAT', 'FACE')
+        slot_attr.data.foreach_set('value', face_slots)
+        slot = bake_own('slot', face_attribute='slot')[:, 0]
+        low.data.attributes.remove(slot_attr)
+        slot_index = np.clip(np.round(slot), 0, len(slot_names) - 1).astype(int)
+    if high is None: pos = own
     covered = own[:, 2] < 50
     near_scan = (pos[:, 2] < 50) & (np.linalg.norm(pos - own, axis=1) < 0.12)   # a low-poly body sits up to ~10 cm off the scan; that's still real surface
     filled = covered & ~near_scan
 
-    if paint_poses:
-        colour, weight = paint_from_video(np.where(near_scan[:, None], pos, own)[covered], normal[covered], me, to_usd, paint_poses, paint_frames)
+    quality = covered.astype(np.float32)
+    mirrored = np.zeros(len(own), bool)
+    seen = np.zeros(len(own), bool)
+    if paint is not None or paint_poses:
+        points = np.where(near_scan[:, None], pos, own)[covered]
+        if paint is not None:
+            colour, weight = paint(points, normal[covered])
+        else:
+            colour, weight = paint_from_video(points, normal[covered], me, to_usd, paint_poses, paint_frames)
         col[covered, :3] = colour
+        quality[covered] = weight
         unseen = np.zeros(len(col), bool); unseen[np.flatnonzero(covered)[weight < 1e-3]] = True
+        seen = covered & ~unseen
         filled |= unseen
+        if mirror_below is not None:
+            mirrored = mirror_fill(own, covered, weight, mirror_below, col)
+            filled &= ~mirrored
+            print('MIRRORED %.0f%% of the body from its other side' % (100 * mirrored.sum() / covered.sum()))
         print('PAINT VIDEO saw %.0f%% of the body' % (100 * (1 - unseen.sum() / covered.sum())))
 
     # Where the body fills in for the scan (windows, holes) the bake found nothing, or the interior behind. Glass above the
     # beltline goes flat dark, as do the arches and underside; other gaps take the colour of the real surface around them.
     glass = filled & (own[:, 2] > glass_min_z) & (normal[:, 2] < 0.7)
+    paint_mask = np.zeros(len(own), bool); glass_mask = paint_mask.copy()
+    if rules is not None:
+        paint_mask, glass_mask, paint_rgb = rules(normal, covered, quality, col[:, :3], slot_index, slot_names, glass)
+        col[paint_mask, :3] = paint_rgb
+        col[glass_mask, :3] = GLASS
+    forced = paint_mask | glass_mask
+    filled &= ~forced; glass &= ~forced
     in_arch = np.zeros(len(own), bool)
     for (sx, sy), wp in wheels.items():
         in_arch |= (np.hypot(own[:, 1] - wp.y, own[:, 2] - wheel_radius) < cut_radius + 0.03) & (np.abs(own[:, 0]) > cut_inner - 0.03)
-    dark = covered & (in_arch | (filled & (normal[:, 2] < -0.7)))
+    dark = covered & ~forced & (in_arch | (filled & (normal[:, 2] < -0.7)))
     gap = filled & ~glass & ~dark
-    col[glass, :3] = (0.03, 0.035, 0.04)
+    col[glass, :3] = GLASS
     col[dark, :3] = (0.02, 0.02, 0.02)
     known = (covered & ~gap).reshape(tex_size, tex_size)
     rgb = np.where(known[..., None], col[:, :3].reshape(tex_size, tex_size, 3), 0)
-    todo = gap.reshape(tex_size, tex_size)
+    todo = gap.reshape(tex_size, tex_size).copy()
     # Grow the known colours into the gaps a texel at a time; neighbouring texels are almost always on the same face.
     for _ in range(tex_size // 4):
         if not todo.any(): break
@@ -229,6 +290,10 @@ def texture(low, high, out, wheels, wheel_radius, cut_radius, cut_inner, glass_m
     col[:, :3] = np.where(gap[:, None], rgb.reshape(-1, 3), col[:, :3])
     print('FILLED %.0f%% of the body: %.0f%% glass, %.0f%% from the surrounding surface' % (
         100 * filled.sum() / covered.sum(), 100 * glass.sum() / covered.sum(), 100 * gap.sum() / covered.sum()))
+    if rules is not None:
+        split = coverage_split(covered, normal, seen, mirrored, forced)
+        print('COVERAGE of %d body texels: ' % covered.sum() + ', '.join(
+            '%s %.0f%%' % (name, 100 * mask.sum() / covered.sum()) for name, mask in split.items()))
 
     # Blank the rear number plate: every car wears the same plate, so slide a plate-sized rectangle over the rear
     # (1 cm grid, x by height) and take the spot that is most white; badges and lights are bright but not plate-shaped.

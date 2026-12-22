@@ -12,3 +12,42 @@ The skill was written from the existing Object Capture pipeline (`tools/car_scan
 - how to get wheel positions with no scan (`wheels.py` needs one).
 
 2026-12-13 correction: the first draft extracted a reference mesh from the splat. The user wants to model over the splat itself, so that step is gone.
+
+## 2026-12-21/22 · 2013 Toyota Yaris 5-door · first run, all phases
+Source: YouTube dealer walkaround UbLZpPWNIjE, 12–36 s used. 24 s, 30 fps, 4K; all 720 frames registered (720/720). Result: run OK; texturing ran; roof and underside coverage still being improved. Skill and `features/car-scanning.md` changed.
+
+Untested assumptions from 2026-12-13:
+- Splat trainer: **held**. Brush 0.3.0 worked. OpenSplat and Nerfstudio were not tried.
+- Show the splat in Blender: **held**, with KIRI 3DGS Render 5.1.0 in Render mode. No point-cloud fallback was needed.
+- `colmap_to_poses.py` and its axis conventions: **held**. The script now exists and its output drove texturing. `check_colmap_to_poses.py` was not re-run for this entry.
+- `paint_from_video` with the body as its own occluder: **partly held**. The low-poly body works as occluder via `texturing.surface_points`, but `texture_frames.py` does not call `paint_from_video`; it has its own frame sampler. Skill now says so.
+- Wheel positions with no scan: **failed as planned**. `wheels.py` needs a scan. Hub positions measured on the splat worked (front y 1.33–1.34, rear y −1.32, z ≈ 0.30, track ≈ 1.49), but the wheel texture needs a new step: rectify a head-on wheel from a frame by homography, then symmetrise it.
+
+New findings:
+- `sequential_matcher` and `matches_importer` abort in faiss on COLMAP 4.2.1 (Homebrew, CPU). Fix: explicit overlap-10 pair list with `--SiftMatching.cpu_brute_force_matcher 1`. Skill and features updated.
+- Masks must match the undistorted image size. Fix: undistort the masks into `colmap/mask_undist/`.
+- A mask generator that flags stray green pixels over-masks. Fix: mask only the overlays.
+- Eye-level-only orbit leaves the roof untexturable. Fix: prefer a video with a higher pass.
+- Scaling to the published length left the wheelbase 3–5% long (2.6–2.64 m against 2.51 m spec). The user chose the splat's own axles.
+- KIRI: Edit mode shows points only; background renders are blank; Faces mode fails (missing node group `KIRI_3DGS_Render_To_Faces_GN`); no opacity slider, so use the Multiply input of "3DGS Shader"; never use "Rotate Active To Blender Axes".
+- Modelling: a centre cap face doubles and leaves a seam; use Mirror with Clipping and Merge.
+- Wheel: the rectified wheel was not rotationally symmetric and wobbled when spun. Fix: centre the rim at (64, 64), symmetrise N-fold, check rotation by 360/N. Method provisional.
+- Skill: the phase 4 step said to call `paint_from_video`, which the script does not do. Corrected.
+- Roof rule dropped (`--flat-up`, `--flat-min-z`, Photo material name): the roof is touched up by hand in the texture file.
+- Long run: an SVD with full matrices on 1.17M points ran for hours. Fix: SKILL rule 4 (cap long script runs with `timeout`).
+- Wheelbase: a guess of the axles at 12% of the length gave the wrong wheelbase. Fix: `car_space.py` finds the axles from the low side splats (`find_axles`).
+- Coverage: the bake's coverage figure misled (the shared `texturing.surface_points` mixed up corners and xyz, so occlusion samples were off the surface). Fix: `surface_points` samples loop triangles; the bake prints one `COVERAGE` line with exclusive buckets. The Yaris video saw about 42% of the body; the rest is filler.
+- Preview script: a false tyre clash came from fan-triangulating concave faces, which put triangles outside their face. Fix: use `loop_triangles`.
+- Arches: plain holes at the hubs (radius about tyre radius + 35 mm), with no lining or inner wall; the tyres show through.
+- Arches cut afterwards left slivers (rear flaps, then a hook inside a larger side-panel face), so arches are now modelled in, around the `Arch_*` guide circles.
+- Skill: the phase 4 steps now name the real scripts (`car_space.py`, `crop_splat.py`, `model_scene.py`, `wheel_texture.py`); `wheel_texture.py` takes `--hub=x,y,z` and `--spokes`.
+
+Run OK: Brush 30k steps, about 75 min on Metal, peak about 6 GB. COLMAP run about 1 h 45 min.
+
+## 2026-12-22 · Yaris · review of the scripts, re-run on the Yaris files
+- Bake: far-side faces took the colour of near ones, because the body's large triangles left holes in the depth image. Fix: `dense_surface`. The shipped Yaris texture was baked before this.
+- Bake: `Glass`/`Paint` material names were ignored (clearing the materials reset every face to slot 0), gaps were never filled, and `COVERAGE` counted empty atlas. All fixed in `texturing.py`.
+- Crop: colour that changes with the view was scrambled, because Brush lists `f_rest_*` alphabetically. Fix: columns are found by name.
+- Car space: the 1–99% length made the car too big and the axle search stopped too early; together they caused most of the long wheelbase in the first run. Fix: 0.1–99.9%, and axles centred over a full tyre radius; the Yaris now measures 2.535 m (spec 2.51). Its model keeps the old scale.
+- Poses: the documented command used the distorted model, which the script refuses. Fix: `colmap/undist/sparse`.
+- `check_colmap_to_poses.py` is now `tools/tests/car_splat_colmap_to_poses.py`.

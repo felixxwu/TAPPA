@@ -134,13 +134,13 @@ impl Surface {
                         && dot(normals[o], nn) > threshold
                         && (self.color.is_empty() || (0..4).all(|k| approx(self.color[j][k], self.color[o][k])));
                     if ok {
-                        found = Some((m, o));
+                        found = Some(m);
                         break;
                     }
                 }
             }
             match found {
-                Some((m, o)) => {
+                Some(m) => {
                     remap.push(m);
                     for k in 0..3 {
                         merged_normals[m][k] += nn[k];

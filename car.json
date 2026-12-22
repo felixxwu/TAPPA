@@ -123,6 +123,27 @@
    "visible": false
   },
   {
+   "path": "YarisBody",
+   "glb": "blender/yaris/yaris.glb",
+   "xf": [
+    [
+     0.0,
+     0.0,
+     1.0,
+     0.0,
+     1.0,
+     0.0,
+     -1.0,
+     0.0,
+     0.0,
+     0.0,
+     -0.48,
+     0.0
+    ]
+   ],
+   "visible": false
+  },
+  {
    "path": "ActyBody",
    "glb": "blender/acty/acty.glb",
    "xf": [
