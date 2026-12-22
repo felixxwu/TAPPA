@@ -176,7 +176,7 @@ reopens the pause menu at "Photo Mode".
 
 - **Keyboard and mouse** (raw keys, since WASD are rebindable driving keys): W/A/S/D fly horizontally,
   Shift / Ctrl go up and down on world Y, a left-button drag looks (yaw and pitch, pitch clamped to
-  ±`PITCH_LIMIT_DEG`, no roll), the wheel zooms by `photo_wheel_zoom_step` a notch, B (held) boosts by
+  ±`PITCH_LIMIT_DEG`, no roll), the wheel zooms by `photo_wheel_zoom_step` a notch (a trackpad scroll by its fraction of one), B (held) boosts by
   `photo_boost_multiplier`, P takes a photo, H hides the controls legend, Esc leaves.
 - Held keys, the boost and a look drag count as let go when the window loses focus (`Shell::set_away`),
   as their release goes to the other app.

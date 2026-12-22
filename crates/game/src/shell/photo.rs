@@ -104,9 +104,8 @@ impl PhotoCamera {
         }
     }
 
-    pub fn wheel(&mut self, up: bool) {
-        let step = self.params.wheel_zoom_step;
-        self.zoom_by(if up { step } else { 1.0 / step });
+    pub fn wheel(&mut self, notches: f32) {
+        self.zoom_by(self.params.wheel_zoom_step.powf(notches as f64));
     }
 
     pub fn apply_move(&mut self, axis: Vec3, dt: f64) {

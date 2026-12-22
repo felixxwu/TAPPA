@@ -289,7 +289,10 @@ pub fn set_tuning(game: &mut Game, key: &str, v: f64) {
         game.profile.owned["tuning"] = json!({});
     }
     game.profile.owned["tuning"][key] = json!(v.clamp(-1.0, 1.0));
+    let (damage, engine) = (game.car.damage.clone(), game.car.drivetrain.engine.clone());
     apply(game);
+    game.car.damage = damage;
+    game.car.drivetrain.engine = engine;
 }
 
 pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -> Option<Fielded> {

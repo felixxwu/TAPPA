@@ -34,7 +34,7 @@ HP, the engine overheats and drains HP, and at 0 HP the car gives up and is wrec
 | `invulnerable` | the Indestructible run upgrade: no damage at all, and the car is always fully mended (`Damage::carry_hp`, which every place that carries HP over goes through) |
 
 `Damage::field(max_hp, hp, toe)` configures it; `fitting::field` re-fields every car change
-at full HP, keeping the current toe. HP is not saved: a reload starts at full HP.
+at full HP, keeping the current toe (a tuning slider, `fitting::set_tuning`, keeps the HP too). HP is not saved: a reload starts at full HP.
 
 ## Damage → HP loss (one deceleration rule)
 

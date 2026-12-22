@@ -320,6 +320,23 @@ fn tuning_a_driven_car_changes_its_handling_and_is_kept_on_the_record() {
 }
 
 #[test]
+fn tuning_mid_stage_neither_mends_the_car_nor_refills_its_nitrous() {
+    let Some(mut g) = game() else { return };
+    drive(&mut g, &["t"]);
+    let hurt = g.car.damage.max_hp * 0.4;
+    g.car.damage.hp = hurt;
+    g.car.damage.engine_temp = 90.0;
+    let engine = &mut g.car.drivetrain.engine;
+    (engine.nitrous_charge, engine.boost) = (0.25, 0.5);
+    let grip = g.car.drivetrain.cfg.wheel_friction_slip_front;
+    fitting::set_tuning(&mut g, "grip_balance", 0.2);
+    assert!(g.car.drivetrain.cfg.wheel_friction_slip_front > grip, "the slider still reaches the car");
+    assert_eq!((g.car.damage.hp, g.car.damage.engine_temp), (hurt, 90.0));
+    let engine = &g.car.drivetrain.engine;
+    assert_eq!((engine.nitrous_charge, engine.boost), (0.25, 0.5));
+}
+
+#[test]
 fn tuning_is_clamped_and_unknown_axes_are_ignored() {
     let Some(mut g) = game() else { return };
     drive(&mut g, &[]);

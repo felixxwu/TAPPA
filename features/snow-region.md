@@ -47,6 +47,9 @@ It changes the look, the grip and, off the road, makes the car bog down.
 
 Leaving the snow sets both back to 0.
 
+`set_snow` runs each tick and at once when the snow comes or goes (`set_world_snow`), so a stage built in the
+same tick is timed on its own ice, not the last weather's.
+
 ## Deep snow
 
 Low grip makes the car **slide**; drag makes it **bog**. Neither alone reads as deep snow.
@@ -93,6 +96,7 @@ their motion (streaking is what makes cheap snow look like rain).
   `snowy_ground_is_drawn_white_in_uv_and_forest_is_not`
 - `crates/game/src/streamer.rs` → `the_snow_coming_rebuilds_every_built_chunk_snowy`
 - `crates/game/tests/level_scene.rs` → `snow_under_the_car_seats_the_bog_drag_and_leaving_it_clears_it`
+- `crates/game/tests/run_level.rs` → `a_stages_target_time_is_for_its_own_weather_not_the_one_before_it`
 - `crates/physics/tests/car_behaviour.rs` → `deep_snow_bogs_a_car_off_the_road`
 - `crates/engine_sim/src/tire.rs` → `snow_and_tarmac_are_exclusive`
 - `crates/game/src/trees.rs` → `every_species_swaps_to_its_snowy_version_and_back`

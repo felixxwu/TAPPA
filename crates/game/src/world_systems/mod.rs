@@ -238,6 +238,7 @@ impl Game {
         let Some(s) = self.streamer.as_mut().filter(|s| s.terrain.snow() != on) else { return };
         s.terrain.set_snow(on);
         s.rebuild_meshes();
+        self.tick_snow();
     }
 
     pub fn dev_add_money(&mut self, amount: i64) {

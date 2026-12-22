@@ -187,6 +187,22 @@ fn photo_zoom_stays_in_the_configured_range_and_slows_the_look() {
 }
 
 #[test]
+fn photo_wheel_zooms_by_the_notches_turned_so_a_trackpad_scroll_is_smooth_and_a_sideways_one_does_nothing() {
+    let zoomed = |turns: &[f32]| {
+        let mut p = photo();
+        p.params.wheel_zoom_step = 1.2;
+        turns.iter().for_each(|&n| p.wheel(n));
+        p.fov
+    };
+    let still = zoomed(&[]);
+    assert_eq!(zoomed(&[0.0, -0.0]), still, "a sideways scroll or the end of a swipe");
+    let notch = zoomed(&[1.0]);
+    assert!((notch - still / 1.2).abs() < 1e-9, "one notch up is one step in");
+    assert!((zoomed(&[0.05; 20]) - notch).abs() < 1e-4, "twenty small scrolls add up to one notch");
+    assert!((zoomed(&[1.0, -1.0]) - still).abs() < 1e-9);
+}
+
+#[test]
 fn photo_flight_stays_horizontal_normalised_and_inside_the_range() {
     let mut p = photo();
     p.look_by(0.0, 1.2);

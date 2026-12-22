@@ -884,7 +884,7 @@ impl Shell {
                 _ => {}
             },
             DeviceEvent::PadAxis { axis, value, .. } => p.pad[*axis as usize] = *value,
-            DeviceEvent::Wheel { dy, .. } => p.cam.wheel(*dy > 0.0),
+            DeviceEvent::Wheel { dy, .. } => p.cam.wheel(*dy),
             DeviceEvent::MouseButton { button: Button::Left, pressed } if !*pressed => p.drag = None,
             DeviceEvent::MouseButton { button: Button::Left, .. } => p.drag = Some(self.mouse),
             DeviceEvent::MouseMove { x, y } => {

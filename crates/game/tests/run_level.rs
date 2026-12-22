@@ -164,6 +164,32 @@ fn a_fixed_run_seed_gives_the_same_first_stage() {
 }
 
 #[test]
+fn a_stages_target_time_is_for_its_own_weather_not_the_one_before_it() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    game.systems.run_seed = Some(7);
+    let mut target_after_a_tick = |weather: &str| {
+        game.config.set("run_stage_weather", config::Value::Str(weather.into())).unwrap();
+        assert!(game.run_start(&car, &opponent));
+        let run = game.systems.run.as_ref().unwrap();
+        let built = (run.target_s, run.brake_limit.clone());
+        game.tick(&TickInput::default());
+        built
+    };
+    let from_dry = target_after_a_tick("snow");
+    let from_snow = target_after_a_tick("snow");
+    assert_eq!(from_dry.0, from_snow.0, "the ghost of a snow stage is slowed by the ice whatever came before");
+    assert_eq!(from_dry.1, from_snow.1, "and so are the line's braking points");
+    let thawed = target_after_a_tick("dry");
+    let dry = target_after_a_tick("dry");
+    assert_eq!(thawed.0, dry.0, "a dry stage after a snow one has no ice in its target");
+    assert!(from_dry.0 > dry.0);
+}
+
+#[test]
 fn lobby_members_start_from_the_same_spot_whatever_car_they_loaded() {
     let catalogue = config::Catalogue::authored();
     let Some(probe) = load() else { return };

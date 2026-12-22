@@ -773,7 +773,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `look_by`: Turns by a yaw/pitch delta in radians, slowed as the lens zooms in.
 - `look_stick`: A right stick's look for one frame of `dt` seconds.
 - `zoom_by`: Pinching apart (factor above 1) narrows the lens; the result stays inside the configured range.
-- `wheel`: One mouse wheel click: up zooms in.
+- `wheel`: Mouse wheel notches turned, up (positive) zooms in; a trackpad sends many small fractions of a notch, and 0 for a sideways scroll.
 - `apply_move`: Flies for `dt` seconds along a camera-local axis; forward and right are flattened to horizontal and up is world up.
 
 ## `crates/game/src/spectators.rs`
