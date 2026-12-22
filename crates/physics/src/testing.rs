@@ -76,7 +76,7 @@ pub fn template() -> serde_json::Value {
             s.config.set_num(&format!("{key}_{axle}"), 0.0).unwrap();
         }
     }
-    for key in ["damping_ratio", "tire_pneumatic_trail_m", "tire_camber_grip_loss"] {
+    for key in ["damping_ratio", "tire_pneumatic_trail_m", "tire_camber_grip_loss", "diff_lock_axle", "diff_lock_center"] {
         s.config.set_num(key, 0.0).unwrap();
     }
     s.to_json()

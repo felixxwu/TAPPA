@@ -14,7 +14,7 @@ abs_min_speed = 2.0
 engine_friction_base = 20.0
 engine_friction_slope = 1.0
 axle_inertia = 2.645
-# Differentials. Stock cars are open (lock 0). A lock is the share of the torque going through a diff (plus diff_preload_nm) that it can move between the two sides: 0 open, 1 locked solid. The Gearbox upgrade swaps in the diff_lock_* values for the car's drivetrain: the axle diffs (rear, front or both) and, in all-wheel drive, the centre diff. diff_center_split_front is the front share of the drive torque through an open centre diff.
+# Differentials. A stock car is open (lock 0) unless its cars.json entry sets diff_lock_axle or diff_lock_center. A lock is the share of the torque going through a diff (plus diff_preload_nm) that it can move between the two sides: 0 open, 1 locked solid. The Gearbox upgrade raises the locks to the diff_lock_* values for the car's drivetrain, never lowering a stock one: the axle diffs (rear, front or both) and, in all-wheel drive, the centre diff. diff_center_split_front is the front share of the drive torque through an open centre diff.
 diff_lock_axle = 0.0
 diff_lock_center = 0.0
 diff_preload_nm = 50.0
@@ -799,9 +799,9 @@ run_start_behind_ghost_cars = 1.5
 run_tape_half_m = 5.0
 run_tape_crowd_behind_m = 4.0
 
-# Window presenting: "fifo" is strict vsync (a late frame waits a whole refresh), "mailbox" keeps only the newest finished frame and never blocks (falls back to fifo where the display lacks it), "immediate" may tear. present_frame_latency (1-3) is how many frames may queue. Read once at start.
+# Window presenting: "fifo" is strict vsync (a late frame waits a whole refresh), "mailbox" keeps only the newest finished frame and never blocks (falls back to fifo where the display lacks it, as on macOS), "immediate" may tear. present_frame_latency (1-3) is how many frames may queue. Read once at start.
 present_mode = "fifo"
-present_frame_latency = 1
+present_frame_latency = 2
 
 # Shipped textures (`pack_textures`): WebP quality (0-100) of each texture's base level, with lossless alpha.
 webp_quality = 90.0

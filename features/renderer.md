@@ -118,7 +118,7 @@ tufts last, and counts the rest in `dropped`.
 - The frame is `render_height` tall and as wide as the window's stretch allows
   (`viewer.rs` `World::fit_window` → `Renderer::resize`, `Present::set_source`);
   `present.rs` / `blit.wgsl` scale it to the window nearest-neighbour.
-- The surface's present mode and frame latency come from `present_mode` / `present_frame_latency` in `config/game.toml` (`render::present::Mode`, read once; a mode the display lacks falls back to Fifo). A stall in the `--spikes` "acquire" figure is the window waiting for a swap-chain image; `mailbox` avoids that wait.
+- The surface's present mode and frame latency come from `present_mode` / `present_frame_latency` in `config/game.toml` (`render::present::Mode`, read once; a mode the display lacks falls back to Fifo). A stall in the `--spikes` "acquire" figure is the window waiting for a swap-chain image; `mailbox` avoids that wait, but wgpu offers only `fifo` and `immediate` on macOS. `present_frame_latency` is 2 because at 1 a Mac has no spare image: any small compositor delay (such as a menu bar redraw) stalled the game for 25-40 ms, though it draws a frame in about 4 ms.
 - `Renderer::draw_over(enc, |pass| ..)` opens a pass over the finished frame for the UI.
   `target.rs` `TextureTarget` is an offscreen colour texture (map, minimap).
 

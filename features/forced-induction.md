@@ -153,9 +153,9 @@ See [engine-audio.md](engine-audio.md) for the rest of the synth.
 
 ## Stock wiring
 
-`porsche_30_flat6` in `config/catalogue/engines.json` carries `turbo_enabled` plus its own
-gain, inertia, shaft reference, parasitic friction and whistle / BOV gains, so a stock car
-has a turbo without any part.
+`porsche_30_flat6` and `audi_20t_i4` in `config/catalogue/engines.json` carry `turbo_enabled`
+plus their own gain, inertia, shaft reference, parasitic friction and whistle / BOV gains, so a
+stock car has a turbo without any part. `peak_torque` is the torque before boost.
 
 ## Related config
 

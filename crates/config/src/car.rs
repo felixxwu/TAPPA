@@ -129,6 +129,9 @@ impl Catalogue {
             let x = spec.get(field).and_then(Value::as_f64).unwrap_or_else(|| cfg.f64(field));
             cfg.set_num(field, x).unwrap();
         }
+        for field in ["diff_lock_axle", "diff_lock_center"] {
+            cfg.set_num(field, spec.get(field).and_then(Value::as_f64).unwrap_or_else(|| authored.f64(field))).unwrap();
+        }
         for key in GEOMETRY_KEYS {
             for axle in ["front", "rear"] {
                 cfg.set_num(&format!("{key}_{axle}"), or_zero(&format!("{key}_{axle}"))).unwrap();

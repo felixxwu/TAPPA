@@ -146,6 +146,10 @@ fn scale(cfg: &mut Config, f: &str, k: f64) {
     put(cfg, f, cfg.f64(f) * k);
 }
 
+fn raise(cfg: &mut Config, f: &str, floor: f64) {
+    put(cfg, f, cfg.f64(f).max(floor));
+}
+
 fn pairs<'a>(row: &'a C, table: &str) -> Vec<(&'a str, &'a str)> {
     match row.get(table) {
         Some(C::Map(m)) => m.iter().filter_map(|(k, v)| Some((k.as_str(), v.as_str()?))).collect(),
@@ -325,9 +329,9 @@ pub fn field(cat: &Catalogue, authored: &Config, base: &Config, owned: &Value) -
             2 => ("diff_lock_fwd", ""),
             _ => ("diff_lock_rwd", ""),
         };
-        put(&mut cfg, "diff_lock_axle", base.f64(axle));
+        raise(&mut cfg, "diff_lock_axle", base.f64(axle));
         if !centre.is_empty() {
-            put(&mut cfg, "diff_lock_center", base.f64(centre));
+            raise(&mut cfg, "diff_lock_center", base.f64(centre));
         }
     }
     gear_for_top_speed(&mut cfg, streamlined(cat, base, owned));
@@ -538,7 +542,7 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
         out.push("near-instant shifts".into());
     }
     if y.f64("diff_lock_axle") > x.f64("diff_lock_axle") {
-        out.push("limited-slip diff".into());
+        out.push(if x.f64("diff_lock_axle") > 0.0 { "tighter limited-slip diff" } else { "limited-slip diff" }.into());
     }
     let drag = pct(x.f64("drag_coefficient"), y.f64("drag_coefficient"));
     if drag != 0 {

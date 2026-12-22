@@ -24,7 +24,7 @@
 - Don't poll shells to wait for background work; the harness sends a completion notification.
 - Synthetic cars: `physics::testing` (`fixture_cars`, `baseline_car`, `synthetic_setup`,
   `template`). `template()` is the default config on the catalogue's first car with
-  its suspension geometry, tyre trail, camber loss and dampers zeroed; tests that need one of those
+  its suspension geometry, tyre trail, camber loss, dampers and diff locks zeroed; tests that need one of those
   set it. Tests never depend on a particular catalogue entry's identity or numbers (CLAUDE.md).
 - Tests on the real Hafren level need `tools/levels/hafren_5km.bake.bin` (`tools/fetch_bakes.sh`)
   and `benchmark/runs/hafren.rec`; without them they return early. `TAPPA_PARITY_REQUIRED=1`

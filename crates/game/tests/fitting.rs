@@ -348,25 +348,56 @@ fn in_manual_mode_a_shift_press_changes_gear_and_in_automatic_it_does_not() {
     assert_eq!(g.car.drivetrain.engine.gear, start);
 }
 
+fn set_diffs(g: &mut Game, mode: i64, axle: Option<f64>, centre: Option<f64>) {
+    let mut spec = g.catalogue.cars[0].to_json();
+    spec["drive_mode"] = json!(mode);
+    for (key, lock) in [("diff_lock_axle", axle), ("diff_lock_center", centre)] {
+        spec.as_object_mut().unwrap().remove(key);
+        if let Some(lock) = lock {
+            spec[key] = json!(lock);
+        }
+    }
+    g.catalogue.cars[0] = config::Value::from_json(&spec);
+}
+
+fn diff_locks(g: &Game) -> (f64, f64) {
+    (g.car.drivetrain.cfg.diff_lock_axle, g.car.drivetrain.cfg.diff_lock_center)
+}
+
 #[test]
-fn stock_cars_have_open_diffs_and_the_gearbox_upgrade_locks_them_by_drivetrain() {
-    let Some(mut stock) = game() else { return };
-    drive(&mut stock, &[]);
-    assert_eq!(stock.car.drivetrain.cfg.diff_lock_axle, 0.0);
-    assert_eq!(stock.car.drivetrain.cfg.diff_lock_center, 0.0);
-    let base = stock.config.clone();
+fn a_car_without_stock_diffs_is_open_and_the_gearbox_upgrade_locks_them_by_drivetrain() {
     for (mode, axle, centre) in [(0, "diff_lock_rwd", None), (2, "diff_lock_fwd", None), (1, "diff_lock_awd", Some("diff_lock_awd_centre"))] {
         let Some(mut g) = game() else { return };
+        set_diffs(&mut g, mode, None, None);
         drive(&mut g, &[]);
-        let id = fitting::car_id(&g);
-        let mut spec = g.catalogue.cars[0].to_json();
-        spec["drive_mode"] = json!(mode);
-        g.catalogue.cars[0] = config::Value::from_json(&spec);
+        assert_eq!(diff_locks(&g), (0.0, 0.0), "mode {mode}");
         g.profile.owned = fitting::with_part(&g.profile.owned, "gearbox", 2);
-        assert_eq!(g.profile.owned["model_id"].as_str(), Some(id.as_str()));
         fitting::apply(&mut g);
-        assert_eq!(g.car.drivetrain.cfg.diff_lock_axle, base.f64(axle), "mode {mode}");
-        assert_eq!(g.car.drivetrain.cfg.diff_lock_center, centre.map_or(0.0, |k| base.f64(k)), "mode {mode}");
+        assert_eq!(diff_locks(&g), (g.config.f64(axle), centre.map_or(0.0, |k| g.config.f64(k))), "mode {mode}");
+    }
+}
+
+#[test]
+fn a_car_keeps_its_own_stock_diffs_and_the_gearbox_upgrade_only_ever_tightens_them() {
+    for stock in [0.01, 0.99] {
+        let Some(mut g) = game() else { return };
+        set_diffs(&mut g, 1, Some(stock), Some(stock));
+        drive(&mut g, &[]);
+        assert_eq!(diff_locks(&g), (stock, stock));
+        g.profile.owned = fitting::with_part(&g.profile.owned, "gearbox", 2);
+        fitting::apply(&mut g);
+        assert_eq!(diff_locks(&g), (stock.max(g.config.f64("diff_lock_awd")), stock.max(g.config.f64("diff_lock_awd_centre"))));
+    }
+}
+
+#[test]
+fn the_gearbox_card_promises_a_limited_slip_diff_only_to_a_car_without_one() {
+    for (stock, says) in [(None, "limited-slip diff"), (Some(0.01), "tighter limited-slip diff")] {
+        let Some(mut g) = game() else { return };
+        set_diffs(&mut g, 0, stock, None);
+        let id = fitting::car_id(&g);
+        let line = fitting::change_line(&g.catalogue, &g.authored, &g.config, &fitting::record(&id, &[]), &fitting::record(&id, &[("gearbox".into(), 2)]));
+        assert!(line.to_lowercase().split(", ").any(|part| part == says), "{line}");
     }
 }
 
