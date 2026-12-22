@@ -237,3 +237,19 @@ fn near_tile_edges_stitch_only_toward_neighbours_that_are_not_coming() {
     let inner = p.tile_of([0.0, 0.0]);
     assert_eq!(p.stitch_mask_of(inner), 0);
 }
+
+#[test]
+fn every_drawn_near_tile_is_stitched_to_its_neighbours_as_the_car_drives_and_turns() {
+    let mut p = Planner::new(PlanSettings::default());
+    let mut here = [0.0, 0.0];
+    let mut stale = 0;
+    for i in 0..200i64 {
+        let angle = i as f64 * 0.03;
+        let vel = [30.0 * angle.cos(), 30.0 * angle.sin()];
+        here = [here[0] + vel[0] * 0.25, here[1] + vel[1] * 0.25];
+        p.settle();
+        p.plan(here, vel, i * 250_000);
+        stale += p.tiles.iter().filter(|(t, s)| s.near_mesh && s.near_job.is_none() && s.stitch != p.stitch_mask_of(**t)).count();
+    }
+    assert_eq!(stale, 0);
+}

@@ -138,7 +138,7 @@ pub fn drive(menus: &mut Menus, game: &mut Game, persist: &mut Persist) {
                 menus.show_conflict(&s);
                 menus.account.conflict = Some(s);
             }
-            Event::AuthLost(m) => menus.account.message = m,
+            Event::AuthLost(m) | Event::AccountMessage(m) => menus.account.message = m,
             _ => {}
         }
     }

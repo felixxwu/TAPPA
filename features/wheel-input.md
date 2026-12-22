@@ -25,6 +25,8 @@ Notes for reading it:
 
 While a calibrated wheel has reported (`Wheel::active`), `Player::drive_input` takes steering only from the wheel (keys and sticks would add to its angle), takes the larger of wheel and keyboard/pad for throttle and brake, and sets `Game::wheel_driving`, which `Game::step_car` (`crates/game/src/tick.rs`) copies to `Car::direct_steering`. In that mode `Car::update_steering` skips the turn-rate request, counter-steer, yaw hold, drift pull and eased steering rate: the road-wheel angle is `input × steer_limit` at once. Full lock is `steer_limit` at every speed, by decision: a real car points its wheels by the wheel angle and nothing else, so there is no speed-based lock reduction.
 
+When a device is unplugged (`DeviceEvent::PadConnected { connected: false }`, which `Gamepads::poll` also sends when the DirectInput reader loses its wheel), `Wheel::unplugged` drops the readings that came from it: the pedals read released and the keyboard and pad steer again. Separate pedals on another device keep working. Test: `unplugging_a_device_drops_its_readings_and_leaves_the_others`.
+
 The post-stage replay (`crates/game/src/stage_replay.rs`) records `Car::direct_steering` per frame (`Frame::direct_steering`) and replays with it, so a wheel run's replay steers as the drive did.
 
 Not done: a calibration menu page with keyboard/pad navigation (the wizard is console-only), wheel buttons/paddles/clutch, a setting to turn direct steering on without a wheel, web (the Gamepad API route).

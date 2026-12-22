@@ -253,19 +253,20 @@ pub fn build(seed: u32, state: &Value, with_leaves: bool) -> Tree {
 
     let mut leaves = Vec::new();
     let per_twig = s.n("leafCount") as usize;
-    if with_leaves {
-        for i in 0..g.twigs.len() {
-            let twig = g.twigs[i];
-            for _ in 0..per_twig {
-                let t = if per_twig == 1 { s.n("leafStart") } else { s.n("leafStart") + (1.0 - s.n("leafStart")) * g.rnd.next() };
-                let f = g.branches[twig].at(t.min(0.999));
-                let side = rotate(f.n, f.t, g.rnd.next() * TAU);
-                let dir = norm(add(add(mul(f.t, 0.6), side), mul(UP, -s.n("leafTilt"))));
-                let spin = g.rs() * PI;
-                let shade = g.rs();
-                leaves.push(Leaf { p: add(f.p, mul(side, f.r)), dir, spin, shade });
-            }
+    for i in 0..g.twigs.len() {
+        let twig = g.twigs[i];
+        for _ in 0..per_twig {
+            let t = if per_twig == 1 { s.n("leafStart") } else { s.n("leafStart") + (1.0 - s.n("leafStart")) * g.rnd.next() };
+            let f = g.branches[twig].at(t.min(0.999));
+            let side = rotate(f.n, f.t, g.rnd.next() * TAU);
+            let dir = norm(add(add(mul(f.t, 0.6), side), mul(UP, -s.n("leafTilt"))));
+            let spin = g.rs() * PI;
+            let shade = g.rs();
+            leaves.push(Leaf { p: add(f.p, mul(side, f.r)), dir, spin, shade });
         }
+    }
+    if !with_leaves {
+        leaves.clear();
     }
     let mut pads = Vec::new();
     for i in 0..g.twigs.len() {
@@ -535,5 +536,13 @@ mod tests {
         let bare = build(3, preset, false);
         assert_eq!(bare.leaf_count, 0);
         assert_eq!(bare.bark.pos, build(3, preset, true).bark.pos);
+    }
+
+    #[test]
+    fn hiding_leaves_keeps_the_snow_clumps_where_they_were() {
+        let preset = &data()["presets"]["Snow-laden spruce"];
+        let bare = build(3, preset, false);
+        assert!(bare.pad_count > 0 && bare.leaves.pos.is_empty());
+        assert!(bare.snow.pos == build(3, preset, true).snow.pos);
     }
 }

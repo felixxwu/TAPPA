@@ -27,6 +27,24 @@ done
 
 OUT=build/viewer
 tools/fetch_viewer_data.sh
+
+# A hash of every watched file's path, size and mtime (python, so it reads the same on every OS).
+source_stamp() {
+  "$PY" - crates third_party config web/game fonts Cargo.toml Cargo.lock tools/build_viewer_web.sh tools/levels <<'PY'
+import hashlib, os, sys
+h = hashlib.md5()
+for root in sys.argv[1:]:
+    paths = [root] if os.path.isfile(root) else sorted(os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs)
+    for p in paths:
+        try: st = os.stat(p)
+        except OSError: continue
+        h.update(f"{p} {st.st_size} {st.st_mtime_ns}\n".encode())
+print(h.hexdigest())
+PY
+}
+
+# Taken before each build, so an edit saved while one runs starts another.
+BUILT="$(source_stamp)"
 if [ "$BUILD" = 1 ]; then
   tools/wasm_bindgen.sh
   tools/build_viewer_web.sh
@@ -59,31 +77,15 @@ PY
 }
 stage
 
-# A hash of every watched file's path, size and mtime (python, so it reads the same on every OS).
-source_stamp() {
-  "$PY" - crates third_party config web/game fonts Cargo.toml Cargo.lock tools/build_viewer_web.sh tools/levels <<'PY'
-import hashlib, os, sys
-h = hashlib.md5()
-for root in sys.argv[1:]:
-    paths = [root] if os.path.isfile(root) else sorted(os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs)
-    for p in paths:
-        try: st = os.stat(p)
-        except OSError: continue
-        h.update(f"{p} {st.st_size} {st.st_mtime_ns}\n".encode())
-print(h.hexdigest())
-PY
-}
-
 if [ "$WATCH" = 1 ]; then
   (
-    last="$(source_stamp)"
     while sleep 2; do
-      [ "$(source_stamp)" = "$last" ] && continue
+      [ "$(source_stamp)" = "$BUILT" ] && continue
       sleep 1
+      BUILT="$(source_stamp)"
       echo "[watch] code changed, rebuilding..."
       echo building > "$ID"
       if tools/build_viewer_web.sh >/dev/null 2>&1 && tools/build_labs.sh >/dev/null 2>&1; then stage; echo "[watch] rebuilt."; else echo failed > "$ID"; echo "[watch] rebuild FAILED (run tools/build_viewer_web.sh or tools/build_labs.sh to see why)."; fi
-      last="$(source_stamp)"
     done
   ) &
   WATCHER=$!

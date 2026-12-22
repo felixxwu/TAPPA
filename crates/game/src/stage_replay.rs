@@ -152,9 +152,8 @@ impl Game {
         set_body(self, &frame.body, &frame.vehicle);
         self.car.steer_assist = crate::tick::steer_assist_on(self);
         self.car.direct_steering = frame.direct_steering;
-        self.car.tick(&mut self.world, &frame.input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
+        self.car.tick(&mut self.world, &frame.input.car(), self.surface.as_deref(), None, self.bushes.as_mut());
         self.car.damage = damage;
-        self.car.felled_trees.clear();
         let car = self.car.vehicle.transform;
         let streamer = self.streamer.as_ref();
         let ground = |x: f64, z: f64| streamer.map(|s| s.terrain.bake.height(x, z));

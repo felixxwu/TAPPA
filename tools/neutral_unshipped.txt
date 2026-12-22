@@ -15,5 +15,8 @@ textures/grass-greece.jpg.tapn
 textures/gravel-greece.jpg.tapn
 textures/snow-road.jpg.tapn
 
+# Small Welsh tree sheets: the game draws the 512 px ones in tools/levels/trees/512
+tools/levels/trees/*.png.tapn
+
 # App icons the game never loads
 icons/icon_*.png.tapn

@@ -849,7 +849,7 @@ impl Renderer {
             let n = l.draw_calls() as u32;
             add(&mut rows, "sign text", (0, 0), n as u64, l.tris(), n);
         }
-        for c in self.car.iter().chain(&self.ghost).chain(&self.cockpit).filter(|c| c.visible) {
+        for c in self.car.iter().chain(&self.ghost).filter(|c| c.visible) {
             c.stats(&mut rows);
         }
         for (_, c) in self.players.iter().filter(|(_, c)| c.visible) {
@@ -860,10 +860,13 @@ impl Renderer {
         if let Some(f) = &self.effects {
             f.stats(&mut rows);
         }
+        let mirror = self.mirror_drawn.then(|| (rows.iter().map(|r| r.tris).sum::<u64>() + 2, rows.iter().map(|r| r.draws).sum::<u32>() + 1));
+        if let Some(c) = self.cockpit.as_ref().filter(|c| c.visible) {
+            c.stats(&mut rows);
+        }
         if let Some(d) = &self.debug {
             d.stats(&mut rows);
         }
-        let mirror = self.mirror_drawn.then(|| (rows.iter().map(|r| r.tris).sum::<u64>() + 2, rows.iter().map(|r| r.draws).sum::<u32>() + 1));
         if self.post.is_some() {
             add(&mut rows, "post process", (0, 0), 1, 1, 1);
         }

@@ -616,6 +616,24 @@ fn snapshot_is_stable_and_round_trips_through_restore() {
 }
 
 #[test]
+fn a_restore_runs_the_suspension_on_the_recorded_worn_dampers() {
+    let Some(mut a) = Sim::new(&baseline_car(), |_| {}) else { return };
+    a.car.damage.damper_wear = [0.5; 4];
+    a.set_velocity([0.0, -1.0, 0.0]);
+    a.run(&CarInput::default(), 1);
+    let snap = a.car.snapshot(&a.gw);
+    let body_after = |wear_before: f32| {
+        let mut b = Sim::new(&baseline_car(), |_| {}).unwrap();
+        for w in &mut b.car.vehicle.wheels {
+            w.damper_wear = wear_before;
+        }
+        restore_car(&mut b.car, &mut b.gw, &snap);
+        b.gw.world.body_state(b.car.id)
+    };
+    assert_eq!(body_after(0.0), body_after(0.5));
+}
+
+#[test]
 fn a_grippy_car_dropped_on_the_ground_comes_to_rest() {
     let Some(mut sim) = Sim::new(&baseline_car(), |c| {
         c["low_speed_grip_boost_max"] = json!(30.0);

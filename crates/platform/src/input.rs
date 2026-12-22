@@ -173,7 +173,11 @@ impl Gamepads {
 
     pub fn poll(&mut self, out: &mut Vec<DeviceEvent>) {
         let (mut wheel, mut wheel_buttons) = (Vec::new(), Vec::new());
+        let had_wheel = self.1.has_wheel();
         self.1.poll(&mut wheel, &mut wheel_buttons);
+        if had_wheel && !self.1.has_wheel() {
+            out.push(DeviceEvent::PadConnected { pad: crate::dinput::READER_PAD, connected: false });
+        }
         out.extend(wheel.into_iter().map(|(code, value)| DeviceEvent::PadRawAxis { pad: crate::dinput::READER_PAD, code, value }));
         out.extend(wheel_buttons.into_iter().map(|(code, pressed)| DeviceEvent::PadRawButton { pad: crate::dinput::READER_PAD, code, pressed }));
         let wheel_vendor = self.1.wheel_vendor();

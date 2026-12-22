@@ -95,6 +95,19 @@ mod tests {
         assert_eq!(patches.len(), 1);
         assert_eq!(patches[0], vec![[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]]);
     }
+
+    #[test]
+    fn a_road_node_placed_twice_on_one_spot_still_builds_a_road_with_heights() {
+        let at = |x: f64| json!({"x": x, "z": 0.0, "w": 3.0});
+        for nodes in [vec![at(-20.0), at(0.0), at(0.0), at(20.0)], vec![at(5.0), at(5.0)]] {
+            let g = Ground::build(Terrain::new(100.0, vec![2.0; 121]), &chains(&json!({"roads": [nodes]})), vec![], vec![]);
+            let r = &g.roads;
+            assert!(!r.sh.is_empty() && r.sh.iter().all(|h| (h - 2.0).abs() < 1e-3), "{:?}", r.sh);
+            assert!(r.sa.windows(2).all(|w| w[1] > w[0]), "{:?}", r.sa);
+            assert_eq!(g.seg.len(), r.sx.len());
+            assert!(g.ground(5.0, 0.0).is_finite());
+        }
+    }
 }
 
 pub fn v2len(x: f64, y: f64) -> f64 {
@@ -513,6 +526,9 @@ impl Ground {
                     } else {
                         *s.sa.last().unwrap() as f64 + v2len(x - *s.sx.last().unwrap() as f64, z - *s.sz.last().unwrap() as f64)
                     };
+                    if s.sx.len() > first && a as f32 <= *s.sa.last().unwrap() {
+                        continue;
+                    }
                     s.sa.push(a as f32);
                     s.sx.push(x as f32);
                     s.sz.push(z as f32);

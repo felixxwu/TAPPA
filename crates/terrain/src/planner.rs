@@ -454,13 +454,13 @@ impl Planner {
                 j.priority = if eta <= lead { NEAR_AHEAD_PRIORITY + eta } else { d - 200.0 };
             }
         }
-        for t in self.near_tiles_of(here) {
+        let drawn: Vec<Coord> = self.tiles.iter().filter(|(_, s)| s.near_mesh).map(|(t, _)| *t).collect();
+        for t in drawn {
             let mask = self.stitch_mask_of(t);
-            if let Some(ts) = self.tiles.get_mut(&t) {
-                if ts.near_mesh && ts.near_job.is_none() && ts.stitch != mask {
-                    ts.stitch = mask;
-                    self.changes.push(Change::Restitch(t, mask));
-                }
+            let ts = self.tiles.get_mut(&t).unwrap();
+            if ts.stitch != mask {
+                ts.stitch = mask;
+                self.changes.push(Change::Restitch(t, mask));
             }
         }
         self.plan_horizon(here);

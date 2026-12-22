@@ -18,9 +18,11 @@ import html
 import re
 import http.server
 import json
+import os
 import socketserver
 import ssl
 import sys
+import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -89,8 +91,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def translate_path(self, path):
         found = super().translate_path(path)
         url = path.split("?", 1)[0]
-        if not Path(found).exists() and url.startswith(LAB_FILES):
-            return str(REPO / url.lstrip("/"))
+        lab = Path(os.path.normpath(REPO / urllib.parse.unquote(url).lstrip("/")))
+        if not Path(found).exists() and any(lab.is_relative_to(REPO / d.strip("/")) for d in LAB_FILES):
+            return str(lab)
         return found
 
     def do_GET(self):

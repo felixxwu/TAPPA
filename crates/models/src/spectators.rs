@@ -242,7 +242,7 @@ pub fn spectator(out: &mut Mesh, root: &[f64; 16], seed: u32, opts: &Opts) {
         add(out, cylinder(r1, r0, len, sides, true), color, &m);
     };
 
-    let marshal = opts.marshals && r.next() < 0.08;
+    let marshal = r.next() < 0.08 && opts.marshals;
     let skin = pick(&mut r, &SKIN);
     let hair = pick(&mut r, &HAIR);
     let jacket = if marshal { MARSHAL } else { pick(&mut r, &JACKET) };
@@ -252,10 +252,11 @@ pub fn spectator(out: &mut Mesh, root: &[f64; 16], seed: u32, opts: &Opts) {
     let belly = if r.next() < 0.25 { 1.15 + r.next() * 0.15 } else { 1.0 };
     let depth = 0.55 + r.next() * 0.25;
     let coat = r.next() < 0.3;
+    let jacket_roll = r.next();
     let open_front = match opts.jacket.as_str() {
         "open" => true,
         "closed" => false,
-        _ => r.next() < 0.3,
+        _ => jacket_roll < 0.3,
     } && !marshal;
     let random = opts.pose == "random";
     let mut pose_name = if random { pick(&mut r, &["stand", "stand", "stand", "stand", "stand", "stand", "stand", "camera", "camera"]) } else { opts.pose.as_str() };
@@ -463,6 +464,22 @@ mod tests {
                 continue;
             }
             assert!(tris(seed, "open") > tris(seed, "closed"), "seed {seed} has no shirt under an open jacket");
+        }
+    }
+
+    #[test]
+    fn fixing_the_jacket_or_turning_marshals_off_leaves_the_rest_of_each_person_alone() {
+        let build = |seed: u32, jacket: &str, marshals: bool| {
+            let mut m = Mesh::default();
+            spectator(&mut m, &scale_root(1.0), seed, &Opts { jacket: jacket.into(), marshals, ..opts("random") });
+            m
+        };
+        for seed in 1..=40 {
+            let person = build(seed, "random", true);
+            assert!([build(seed, "open", true), build(seed, "closed", true)].iter().any(|m| m.pos == person.pos && m.col == person.col), "seed {seed}: fixing the jacket made someone else");
+            if stripe_rings(&person).is_empty() {
+                assert_eq!(build(seed, "random", false).pos, person.pos, "seed {seed}: turning marshals off made someone else");
+            }
         }
     }
 

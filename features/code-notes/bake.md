@@ -35,7 +35,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `seg` (field of `Ground` and its samples): Index of the spline segment (node i to i+1 of its chain) each road sample lies on.
 - `junctions`: Where roads meet: (x, z, half-width).
 - `junction_at`: (weight, junction half-width).
-- `Ground::build`: each chain's Hermite spline, smoothed level, bend flattening, junction and patch levelling.
+- `Ground::build`: each chain's Hermite spline, smoothed level, bend flattening, junction and patch levelling. A sample no further along than the one before it (two nodes on one spot) is skipped, since a zero-length step has no slope.
 - `ease_yard_ends`: A road that ends inside a gravel yard comes down to the terrain's own height there over `YARD_EASE_SLOPE` of climb, since the ground past the road's end keeps its natural height and would otherwise stop at a ledge.
 - `level_patches`: each patch's level, and the roads easing onto it.
 

@@ -102,8 +102,9 @@ the verge.
 `Spectators::spawn` builds a group:
 - road cells (`road_cells_near`) from `road_weight_ignoring_gravel_pads` (the road edge from
   `Bake::road_nearest`), so the gravel pads round buildings count as ground they can stand on;
-- obstacles: baked trees (`tree_points_near`) and building walls (`footprint_points`, from
-  the level's buildings bin);
+- obstacles: baked trees (`tree_points_near`) and buildings (`footprint_points`, from
+  the level's buildings bin: points along the walls, and a grid inside so nobody is placed
+  indoors, kept far enough in not to add to the walls' push on people outside);
 - `place` scatters `n` seeded spots in the disc, off the road, clear of obstacles,
   `spectator_separation_m` apart;
 - `edge_homes` sets each member's home: nearest-road members take spots
@@ -149,7 +150,7 @@ umbrellas in or out with the weather instead of keeping the set it spawned under
 
 `tools/spectator_lab.html` previews the generator through `crates/labs`
 (`spectator_crowd`, `spectator_poses`; run `tools/build_labs.sh` first). It builds a
-crowd from a seed (the Jacket and Hair selects fix those two choices for the whole crowd): each person from a handful of primitives (a cylinder for the body's
+crowd from a seed (the Jacket and Hair selects fix those two choices for the whole crowd, and like the marshals tick box they leave the rest of each person as it was): each person from a handful of primitives (a cylinder for the body's
 legs, a 6-sided torso, an icosahedron head, partial spheres for hair and hats, a curved
 hair shell for the long and helmet styles, an icosahedron bun; no arms, hands, feet or neck), modelled at 1.75 m and scaled to a height
 from the height range. Random per person: skin, hair (`hair` "random" / "short" / "long" / "helmet" / "bun";

@@ -251,7 +251,10 @@ mod win {
             };
             if !ok {
                 // SAFETY: plain call on a live interface; a lost device is re-acquired and read on the next frame.
-                let _ = unsafe { o.device.Acquire() };
+                let acquired = unsafe { o.device.Acquire() };
+                if acquired.is_err_and(|e| e.code().0 == DIERR_UNPLUGGED) {
+                    self.0 = None;
+                }
                 return None;
             }
             let axes = o.names.len();

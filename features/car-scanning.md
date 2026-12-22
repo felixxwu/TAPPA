@@ -263,6 +263,7 @@ $BLENDER -b <work>/model.blend --python tools/car_splat/texture_frames.py -- <wo
 - `--no-cut` only when the arches are modelled; otherwise pass `--wheel-values` (a `fits.json`).
 - The bake prints one `COVERAGE` line with exclusive buckets (each texel counted once; empty atlas is left out). The Yaris video saw about 42% of the body; the rest is filler.
 - The roof, bonnet and boot are seen only at shallow angles from an eye-level orbit. Touch them up by hand in the texture file and re-import it. Painting in Blender only changes the image packed in that `.blend` until it is saved with Image > Save; the export must use the `.blend` or PNG that holds the edit (on the Yaris, the edit lived in the image packed in `yaris_with_wheels2.blend`).
+- A posed frame that isn't in `--frames` is left out with a `WARNING: N of M posed frames are missing`: extract the frames again before trusting the colour.
 - Tests: `python3 -m unittest -v tools/tests/car_splat_texture_frames.py`.
 
 **Wheels.** Every car shares one tyre mesh. Each car needs its `cars.json` fields (`wheel_radius`, `wheel_width_front`, `wheel_width_rear`, `track`, `wheelbase`, `body`, `wheel_texture`) and `blender/<car>/wheel.png`, 128×128 like the MX-5's (rim radius 49 px, near-black rubber outside). `wheels.py` needs a scan, so it can't be used here. Yaris hubs measured on the splat: front y 1.33–1.34, rear y −1.32, z ≈ 0.30, track ≈ 1.49.

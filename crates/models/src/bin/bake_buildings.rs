@@ -1,4 +1,4 @@
-//! Bakes a level's `buildings`, `shops` and start lines into <level>.buildings.bin (one triangle mesh each) and tools/levels/buildings_atlas.png.
+//! Bakes a level's `buildings`, `farms`, `shops` and the spectator figures into <level>.buildings.bin (one triangle mesh each) and tools/levels/buildings_atlas.png.
 
 use models::buildings::{build, paint_atlas, Size};
 use models::prims::Text;
@@ -17,6 +17,23 @@ fn texts(t: &[Text]) -> Value {
     json!(t.iter().map(|t| json!({ "text": t.text, "color": t.color, "w": t.w, "h": t.h, "p": t.p, "q": t.q })).collect::<Vec<_>>())
 }
 
+fn check_placed(entry: &Value, keys: &[&str], what: &str) -> Result<(), String> {
+    for &k in keys {
+        let v = entry[k].as_f64().ok_or_else(|| format!("{what} has no number for {k}"))?;
+        if matches!(k, "L" | "W") && v <= 0.0 {
+            return Err(format!("{what} needs {k} above 0, not {v}"));
+        }
+    }
+    Ok(())
+}
+
+fn or_exit(r: Result<(), String>) {
+    if let Err(why) = r {
+        eprintln!("bake_buildings: {why}");
+        std::process::exit(1);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let Some(level_arg) = args.get(1) else {
@@ -28,11 +45,12 @@ fn main() {
     let level: Value = serde_json::from_slice(&std::fs::read(&level_path).unwrap()).unwrap();
 
     let mut entries: Vec<(String, Mesh)> = vec![];
-    for b in level["buildings"].as_array().into_iter().flatten() {
+    for (i, b) in level["buildings"].as_array().into_iter().flatten().enumerate() {
+        or_exit(check_placed(b, &META, &format!("buildings[{i}]")));
         let num = |k: &str| b[k].as_f64();
         let size = Size { l: num("L"), w: num("W"), h: num("h") };
         let mesh = build(b["type"].as_str().unwrap(), b["seed"].as_u64().unwrap() as u32, size).unwrap_or_else(|| panic!("unknown building type {}", b["type"]));
-        let mut head: Vec<String> = META.iter().filter(|k| !b[**k].is_null()).map(|k| format!("\"{k}\":{}", b[*k])).collect();
+        let mut head: Vec<String> = META.iter().map(|k| format!("\"{k}\":{}", b[*k])).collect();
         head.push(format!("\"h\":{}", if b["h"].is_null() { "0".to_string() } else { b["h"].to_string() }));
         head.push(format!("\"np\":{}", mesh.pos.len()));
         entries.push((format!("{{{}}}", head.join(",")), mesh));
@@ -61,6 +79,7 @@ fn main() {
     for (i, sh) in level["shops"].as_array().into_iter().flatten().enumerate() {
         let m = &sh["model"];
         let Some(seed) = m["seed"].as_u64() else { continue };
+        or_exit(check_placed(m, &["x", "z"], &format!("shops[{i}].model")));
         let d = shops::Options::default();
         let o = shops::Options {
             pal: m["pal"].as_str().map_or(d.pal, str::to_string),
@@ -115,4 +134,21 @@ fn main() {
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header().unwrap().write_image_data(&atlas.rgba).unwrap();
     println!("{} buildings, {} triangles", entries.len(), entries.iter().map(|e| e.1.tris()).sum::<usize>());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_building_the_game_could_not_place_is_refused_by_name() {
+        let whole = json!({ "x": -1.0, "z": 0, "rot": 0, "L": 8, "W": 6 });
+        assert_eq!(check_placed(&whole, &META, "buildings[0]"), Ok(()));
+        for (key, bad) in [("x", json!(null)), ("rot", json!("north")), ("L", json!(null)), ("W", json!(0))] {
+            let mut b = whole.clone();
+            b[key] = bad;
+            let why = check_placed(&b, &META, "buildings[7]").unwrap_err();
+            assert!(why.contains("buildings[7]") && why.contains(key), "{why}");
+        }
+    }
 }

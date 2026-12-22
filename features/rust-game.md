@@ -402,7 +402,8 @@ through `ui::DrawList`. The whole map shows from the start.
   distrobox, re-runs the script inside the `tappa-build` distrobox). `web_start.sh` builds
   (`tools/build_viewer_web.sh`, `tools/wasm_bindgen.sh`), runs `tools/build_labs.sh`, and
   serves with `tools/bench_collector.py`, which also serves every `tools/<name>_lab.html` at
-  `/<name>` and lists them at `/labs`.
+  `/<name>` and lists them at `/labs`. From the repo it hands out only the folders in
+  `LAB_FILES`, since it listens on the whole network (`python3 tools/tests/bench_collector.py`).
 - The page is `web/game/index.html`: with no `?replay`/`?check` it plays the game
   (`web.rs` `run_game` -> `play::run`). `portraitGate` covers the page with a "rotate your
   phone" overlay while the window is portrait; a tap requests fullscreen and a landscape
@@ -436,9 +437,10 @@ instances.
 A table down the right edge has one row per kind of thing drawn (`FrameStats::rows`, built
 by `Renderer::poll_stats` and each pass's `stats`, via `stats::add`; the HUD row is added in
 `Shell`): count, count per level of detail, triangles, draw calls. A newly drawn thing needs
-a row. Under the text: a histogram of the last 240 frames (`Perf::bars`, busy time per
-frame), memory over time (`platform/src/memory.rs` `used_bytes`) and one histogram per
-worker. The adaptive page says `adaptive graphics: not running`: the adaptive controller is
+a row. Under the text: two histograms of the last 240 frames (`Perf::bars`: whole frame
+time, then busy time without the waits), memory over time (`platform/src/memory.rs` `used_bytes`) and one histogram per
+worker. All of them record while the overlay is off, so opening it shows the latest
+frames. The adaptive page says `adaptive graphics: not running`: the adaptive controller is
 not wired into the app. Tests: `shell.rs` (`p_cycles_off_perf_adaptive_off`,
 `perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands`),
 `render/src/stats.rs` (`counts_every_issued_draw_but_only_visible_instances`).

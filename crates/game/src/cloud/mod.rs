@@ -44,6 +44,7 @@ pub enum Event {
     SignedIn(String),
     SignedOut,
     AuthLost(String),
+    AccountMessage(String),
 }
 
 pub type Events = Rc<RefCell<Vec<Event>>>;
@@ -259,7 +260,8 @@ impl Cloud {
 impl Core {
     async fn sign_in_with_link(&self, code: &str, address: &str) -> Out {
         let before = self.auth.uid();
-        let result = self.auth.sign_in_with_link(code, address).await;
+        let waiting = self.m.borrow().link_code.clone();
+        let result = self.auth.sign_in_with_link(if code.trim().is_empty() { &waiting } else { code }, address).await;
         if !result.ok {
             return result;
         }
@@ -274,10 +276,14 @@ impl Core {
     async fn finish_link_from_page(&self, code: String) {
         if self.auth.s.borrow().pending_email.is_empty() {
             self.m.borrow_mut().link_code = code;
-            self.events.borrow_mut().push(Event::StateChanged);
+            self.events.borrow_mut().push(Event::AccountMessage("Enter the email address your link was sent to, then press Sign in.".into()));
             return;
         }
-        self.sign_in_with_link(&code, "").await;
+        let result = self.sign_in_with_link(&code, "").await;
+        if result.network {
+            self.m.borrow_mut().link_code = code;
+        }
+        self.events.borrow_mut().push(Event::AccountMessage(result.error));
     }
 
     async fn start_account_deletion(&self) -> Out {

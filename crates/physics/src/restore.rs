@@ -16,8 +16,11 @@ pub fn restore_car(car: &mut Car, gw: &mut GameWorld, s: &Value) {
     let col = |i: usize| Vec3::new(b[3 * i].as_f64().unwrap() as f32, b[3 * i + 1].as_f64().unwrap() as f32, b[3 * i + 2].as_f64().unwrap() as f32);
     let basis = Basis::from_columns(col(0), col(1), col(2));
     gw.world.set_body_state(car.id, arr(v3(&s["origin"])), quat_from_basis(&basis), arr(v3(&s["linear_velocity"])), arr(v3(&s["angular_velocity"])));
+    let d = &s["damage"];
+    let damper_wear: [f64; 4] = std::array::from_fn(|i| d["damper_wear"][i].as_f64().unwrap_or(0.0));
     for (p, w) in car.vehicle.params.iter().zip(car.vehicle.wheels.iter_mut()) {
         let rec = &s["wheels"][&p.name];
+        w.damper_wear = WHEEL_NAMES.iter().position(|n| *n == p.name).map_or(0.0, |i| damper_wear[i]) as f32;
         w.suspension_length = p.hardpoint.y - rec["position"][1].as_f64().unwrap() as f32;
         w.steering = rec["steering"].as_f64().unwrap() as f32;
     }
@@ -40,7 +43,6 @@ pub fn restore_car(car: &mut Car, gw: &mut GameWorld, s: &Value) {
     car.controls_locked = s["controls_locked"].as_bool().unwrap();
     car.handbrake_locked = s["handbrake_locked"].as_bool().unwrap();
     car.drivetrain.restore(&s["drivetrain"]);
-    let d = &s["damage"];
     let mut toe = [0.0; 4];
     for (i, n) in WHEEL_NAMES.iter().enumerate() {
         toe[i] = d["wheel_toe"][n].as_f64().unwrap_or(0.0);
@@ -49,7 +51,7 @@ pub fn restore_car(car: &mut Car, gw: &mut GameWorld, s: &Value) {
         max_hp: d["max_hp"].as_f64().unwrap(),
         hp: d["hp"].as_f64().unwrap(),
         wheel_toe: toe,
-        damper_wear: std::array::from_fn(|i| d["damper_wear"][i].as_f64().unwrap_or(0.0)),
+        damper_wear,
         thermal: d["thermal"].as_bool().unwrap(),
         invulnerable: d["invulnerable"].as_bool().unwrap(),
         cooling_broken: d["cooling_broken"].as_bool().unwrap(),

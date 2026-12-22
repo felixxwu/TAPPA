@@ -489,6 +489,19 @@ fn wrecked_on_a_stage(g: &mut Game, car: &str, retries: i64) {
 }
 
 #[test]
+fn a_run_with_no_stage_to_drive_is_not_counted_as_started() {
+    let Some(mut g) = game() else { return };
+    g.config.set_num("run_entry_below", 1e6).unwrap();
+    g.config.set_num("run_entry_above", 1e6).unwrap();
+    let car = first_car(&g);
+    g.profile.cars = vec![json!(car)];
+    let opponent = g.opponents().into_iter().find(|id| g.opponent_open(id)).expect("someone to race");
+    let runs = g.run_stats().runs;
+    assert!(!g.run_start(&car, &opponent), "there is no level to build a stage on");
+    assert_eq!(g.run_stats().runs, runs);
+}
+
+#[test]
 fn a_wrecked_stage_with_a_retry_left_is_driven_again_from_the_start_fully_repaired() {
     let Some(mut g) = game() else { return };
     let car = g.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
@@ -892,6 +905,24 @@ fn the_replay_drives_the_stage_again_on_a_loop_and_puts_the_car_back_after() {
 }
 
 #[test]
+fn a_tree_the_replayed_car_runs_into_keeps_its_hitbox() {
+    use physics::static_world::{TreeParams, Trees};
+    let Some(mut g) = game() else { return };
+    let driven = drive_stage(&mut g, 120);
+    let at = driven[100].0;
+    let xf = vec![1.0, 0.0, 0.0, at.x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, at.z];
+    let params = TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 0.5, full_height: 100.0, collision_m: 50.0 };
+    let mut trees = Trees::new(xf, vec![0, 1], 1, 100.0, params);
+    trees.update(&mut g.world, at.x, at.z);
+    g.trees = Some(trees);
+    assert!(g.start_stage_replay());
+    for _ in 0..driven.len() {
+        g.tick(&TickInput::default());
+    }
+    assert_eq!(g.trees.as_ref().unwrap().standing_near(at.x, at.z, 1.0).len(), 1);
+}
+
+#[test]
 fn a_replay_of_a_wheel_drive_steers_directly_like_the_drive_did() {
     let Some(mut g) = game() else { return };
     let input = TickInput::pack(&[1.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
@@ -986,6 +1017,15 @@ fn past_the_line_the_car_brakes_to_a_stop_under_the_margin_and_continue_starts_t
     g.run_key("continue");
     assert_eq!(g.systems.run_screen, Screen::Replay);
     assert!(g.replaying());
+}
+
+#[test]
+fn a_time_that_rounds_up_to_a_whole_minute_reads_as_the_next_minute() {
+    use game::world_systems::run::game::time_text;
+    assert_eq!(time_text(59.94), "0:59.9");
+    assert_eq!(time_text(59.96), "1:00.0");
+    assert_eq!(time_text(125.3), "2:05.3");
+    assert_eq!(time_text(-1.0), "0:00.0");
 }
 
 #[test]

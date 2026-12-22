@@ -12,6 +12,7 @@ use serde_json::Value;
 const CHECK_S: f64 = 0.5;
 const PLACE_TRIES: usize = 30;
 const TREE_TILE_M: f64 = 100.0;
+const INTERIOR_STEP_M: f32 = 1.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroupDef {
@@ -286,6 +287,14 @@ pub fn footprint_points(buildings_bin: &[u8]) -> Result<Vec<V2>, String> {
                     out.push(centre.add(turn(V2::new(sx, k as f32))));
                 }
             }
+            let across = |half: f32| {
+                let inner = (half - INTERIOR_STEP_M).max(0.0);
+                let steps = (2.0 * inner / INTERIOR_STEP_M).ceil().max(1.0) as i32;
+                (0..=steps).map(move |i| inner * (2.0 * i as f32 / steps as f32 - 1.0))
+            };
+            if half.x > INTERIOR_STEP_M && half.y > INTERIOR_STEP_M {
+                out.extend(across(half.x).flat_map(|x| across(half.y).map(move |y| V2::new(x, y))).map(|v| centre.add(turn(v))));
+            }
         }
     }
     Ok(out)
@@ -537,6 +546,20 @@ mod tests {
             out.extend(vec![0u8; (np * 3 + np / 3 * 2) * 4]);
         }
         out
+    }
+
+    #[test]
+    fn nobody_is_placed_inside_a_building_however_large() {
+        let (rot, l, w) = (0.5f64, 30.0, 14.0);
+        let walls = footprint_points(&bin_of(&[(serde_json::json!({"x": 100, "z": -40, "rot": rot, "L": l, "W": w}), 9)])).unwrap();
+        let inside = |p: &V2| {
+            let (dx, dz) = (p.x as f64 - 100.0, p.y as f64 + 40.0);
+            let (s, c) = rot.sin_cos();
+            (dx * c + dz * s).abs() < l / 2.0 && (dz * c - dx * s).abs() < w / 2.0
+        };
+        let people = place(V2::new(100.0, -40.0), 25.0, 60, 0.5, &RoadCells::new(), &point_grid(&walls, 1.5), 1.5, 1.5, 7);
+        assert_eq!(people.len(), 60);
+        assert_eq!(people.iter().filter(|p| inside(p)).count(), 0);
     }
 
     #[test]

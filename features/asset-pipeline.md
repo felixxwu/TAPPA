@@ -12,7 +12,8 @@ How the importer works is [asset-importer.md](asset-importer.md); how it looks i
 2. `tools/prune_neutral.sh`, run on a staged copy (and in CI after `asset_check`), deletes
    the files the game never loads, listed as globs in `tools/neutral_unshipped.txt`: the
    `.glb.tapn` car models (the car is built from the `.glb`s into `car.tscn.tapn` via `car.json`), texture
-   duplicates the car scene never names, unused skies, other biomes' trees and ground, and
+   duplicates the car scene never names, unused skies, other biomes' trees and ground, the small Welsh tree sheets (the game
+   draws the ones in `tools/levels/trees/512`), and
    icons the UI draws itself. Add a path there only after checking no code builds it; a miss
    shows up as a missing-file error in a native `viewer --play` run.
 3. It then runs `pack_textures`, which turns every texture's pixels into lossy WebP at

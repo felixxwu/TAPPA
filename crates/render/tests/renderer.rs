@@ -276,6 +276,27 @@ fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
 }
 
 #[test]
+fn the_mirror_row_counts_only_what_the_mirror_draws() {
+    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
+        return;
+    }
+    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), Config { width: 64, height: 64, gl: true, ..Default::default() }).unwrap();
+    r.set_cockpit().unwrap();
+    let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
+    r.set_mirror(Some(cam), render::mirror::Config::from_config(&config::Config::defaults()));
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    r.frame(&cam, &[], &mut enc);
+    gpu.queue.submit([enc.finish()]);
+    let row = |r: &Renderer, name: &str| r.poll_stats().unwrap().rows.iter().find(|w| w.name == name).map(|w| (w.tris, w.draws));
+    let without = row(&r, "mirror").unwrap();
+    r.cockpit_mut().unwrap().visible = true;
+    r.set_debug(Some((&[[0.0; 7]; 3], &[])));
+    assert!(row(&r, "cockpit").is_some() && row(&r, "debug shapes").is_some());
+    assert_eq!(row(&r, "mirror").unwrap(), without);
+}
+
+#[test]
 fn limited_meshes_draw_the_same_picture_as_unlimited_ones() {
     if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
         eprintln!("TAPPA_GPU != 1, skipping");

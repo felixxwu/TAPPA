@@ -71,7 +71,9 @@ edit code → ./web_start.sh → open http://localhost:8080/?replay=1&full=1 →
   fourth argument it serves HTTPS, which a phone on the LAN needs (WebGPU and threaded
   WebAssembly need a secure context).
 - **Rebuild on save.** While serving, `web_start.sh` fingerprints the sources every 2 s
-  and rebuilds when they change (`--no-watch` turns it off). It writes `building` /
+  and rebuilds when they change (`--no-watch` turns it off). An edit saved while a build
+  is running, the first one included, starts another build after it
+  (`tools/tests/web_start_watch.py`). It writes `building` /
   `failed` / a fresh id to `build/rust-web/web-build-id`, served as `GET /build-id`; the
   poller injected into the served `index.html` retitles the tab "Rebuilding…" or "Build
   failed", and reloads it once a new build is ready.

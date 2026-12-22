@@ -146,7 +146,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/physics/src/restore.rs`
 
-- `restore_car`: The body is set to the recorded pose and cached velocity, then the suspension sync runs once so the impulses it applies and each wheel's old suspension length match the recording.
+- `restore_car`: The body is set to the recorded pose and cached velocity, then the suspension sync runs once so the impulses it applies and each wheel's old suspension length match the recording. Each wheel's damper wear is set before that sync, because the damper force depends on it.
 
 ## `crates/physics/src/drop_check.rs`
 

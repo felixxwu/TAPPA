@@ -436,7 +436,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `deadzone`: Steering within this much of the centre reads as straight.
 - `linearity`: Exponent applied to the steering position: 1 is linear, above 1 softens the middle.
 - `Wheel`: Live readings run through a `WheelConfig`.
-- `active`: Whether the wheel has reported since it was calibrated, so a configured but unplugged wheel leaves keyboard and pad in charge.
+- `active`: Whether the wheel has reported since it was calibrated and is still plugged in, so a configured but unplugged wheel leaves keyboard and pad in charge.
+- `unplugged`: Forgets the readings that came from this device, so a pedal held as the wheel is pulled out does not stay down.
 - `steer`: -1 (left) to +1 (right).
 - `Step`: The set-up steps, in order.
 - `Wizard`: Learns a `WheelConfig` from what the player does at each step: the axis that moved furthest from its resting value is the one meant.
@@ -789,7 +790,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_weather`: Records the weather's model set and reassigns every live group's models when it changes.
 - `road_cells_near`: The road cells in the box round `centre`, in raster order, where `surface` gives the road weight.
 - `tree_points_near`: Baked tree positions within `reach` of `centre`.
-- `footprint_points`: Points round each plain building's footprint, for crowds to steer clear of.
+- `footprint_points`: Points round and inside each building's footprint, for crowds to stand and steer clear of. The inside points start 1.5 m in, past the reach of people outside, so they only stop placement indoors.
 - `defs_from_json`: The save's `spectators` list: each `{x, z, r, n}`.
 - `params_from`: The crowd's `config/game.toml` tuning as `Params`.
 - `set_extra`: Replaces the groups added on top of the save's own, dropping any of the old ones alive.

@@ -109,8 +109,12 @@ def in_ranges(name, ranges):
     return any(a <= number <= b for a, b in map(parse_skip, ranges))
 
 def load_frames(poses, frames_dir, masks_dir, skip, blur_drop):
-    names = [n for n in sorted(poses) if os.path.exists(os.path.join(frames_dir, n)) and not in_ranges(n, skip)]
+    wanted = [n for n in sorted(poses) if not in_ranges(n, skip)]
+    names = [n for n in wanted if os.path.exists(os.path.join(frames_dir, n))]
     if not names: raise SystemExit(f'none of the {len(poses)} posed frames are left to use in {frames_dir}')
+    if len(names) < len(wanted):
+        print('WARNING: %d of %d posed frames are missing from %s, e.g. %s' % (len(wanted) - len(names), len(poses), frames_dir,
+            next(n for n in wanted if n not in names)))
     unmasked = [n for n in names if masks_dir and not os.path.exists(os.path.join(masks_dir, n))]
     if unmasked: raise SystemExit(f'{len(unmasked)} frames have no mask in {masks_dir}, e.g. {unmasked[0]}')
     rgb = [decode(os.path.join(frames_dir, n), 'rgb24', (H, W, 3)) for n in names]
@@ -118,7 +122,7 @@ def load_frames(poses, frames_dir, masks_dir, skip, blur_drop):
     sharp = np.array([sharpness(r.astype(np.float32) @ LUMA) for r in rgb])
     sharp_enough = np.ones(len(names), bool) if blur_drop <= 0 else sharp >= np.quantile(sharp, blur_drop)
     print('FRAMES %d used of %d posed (%d skipped, %d blurry dropped)' % (sharp_enough.sum(), len(poses),
-        len(poses) - len(names), (~sharp_enough).sum()))
+        len(poses) - len(wanted), (~sharp_enough).sum()))
     return [(poses[n], r, k) for n, r, k, ok in zip(names, rgb, keep, sharp_enough) if ok]
 
 def paint_rules(normal, covered, quality, col, slot_index, names, glass):

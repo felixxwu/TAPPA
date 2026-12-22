@@ -842,7 +842,7 @@ impl App for Player {
                     return;
                 }
             }
-            self.wheel.feed(code, if *pressed { 1.0 } else { 0.0 });
+            self.wheel.feed_from(*pad, code, if *pressed { 1.0 } else { 0.0 });
             if let Some(button) = self.wheel.button_for(code).and_then(pad_button_of).filter(|_| !self.opts.wheel_script) {
                 self.input(DeviceEvent::PadButton { pad: *pad, button, pressed: *pressed });
             }
@@ -892,8 +892,9 @@ impl App for Player {
                 self.log.line(format_args!("pad_axis {axis:?} {value:+.3}"));
                 self.controls.pad_axis(&format!("{axis:?}"), *value)
             }
-            DeviceEvent::PadRawAxis { code, value, .. } if !self.opts.wheel_script => {
-                self.wheel.feed(code, *value);
+            DeviceEvent::PadConnected { pad, connected: false } => self.wheel.unplugged(*pad),
+            DeviceEvent::PadRawAxis { pad, code, value } if !self.opts.wheel_script => {
+                self.wheel.feed_from(*pad, code, *value);
                 if let Some(g) = &mut self.gfx {
                     g.shell.wheel_axis(code, *value);
                 }

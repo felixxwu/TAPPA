@@ -165,15 +165,25 @@ pub struct Wheel {
     pub config: WheelConfig,
     pub disabled: bool,
     raw: HashMap<String, f32>,
+    sources: HashMap<String, usize>,
 }
 
 impl Wheel {
     pub fn new(config: WheelConfig) -> Self {
-        Wheel { config, disabled: false, raw: HashMap::new() }
+        Wheel { config, disabled: false, raw: HashMap::new(), sources: HashMap::new() }
     }
 
     pub fn feed(&mut self, code: &str, value: f32) {
         self.raw.insert(code.to_string(), value);
+    }
+
+    pub fn feed_from(&mut self, pad: usize, code: &str, value: f32) {
+        self.feed(code, value);
+        self.sources.insert(code.to_string(), pad);
+    }
+
+    pub fn unplugged(&mut self, pad: usize) {
+        self.raw.retain(|code, _| self.sources.get(code) != Some(&pad));
     }
 
     pub fn active(&self) -> bool {
@@ -566,6 +576,21 @@ mod tests {
         w.feed("s", 0.0);
         assert!(w.active());
         assert!(!Wheel::default().active(), "no calibration, never active");
+    }
+
+    #[test]
+    fn unplugging_a_device_drops_its_readings_and_leaves_the_others() {
+        let mut w = Wheel::new(cal());
+        w.feed_from(1, "s", 1.0);
+        w.feed_from(1, "t", -1.0);
+        w.feed_from(2, "b", 1.0);
+        w.unplugged(7);
+        assert_eq!((w.active(), w.throttle()), (true, 1.0), "another controller going away changes nothing");
+        w.unplugged(1);
+        assert!(!w.active(), "the keyboard and pad steer again");
+        assert_eq!((w.steer(), w.throttle(), w.brake()), (0.0, 0.0, 1.0), "separate pedals keep working");
+        w.feed_from(1, "s", 1.0);
+        assert!(w.active(), "plugged back in");
     }
 
     fn grip_scale_with(edit: impl Fn(&mut config::Config)) -> f64 {

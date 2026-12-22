@@ -227,6 +227,7 @@ impl Perf {
 
     fn tick(&mut self, dt: f32) {
         self.sample_memory(dt);
+        Self::push(&mut self.frame, dt * 1000.0);
         let (ms, count) = platform::worker_load::take();
         for i in 0..count {
             Self::push(&mut self.workers[i], ms[i]);
@@ -237,7 +238,6 @@ impl Perf {
             self.worker_ms = Default::default();
             return;
         }
-        Self::push(&mut self.frame, dt * 1000.0);
         self.accum += dt;
         self.count += 1;
         self.worst = self.worst.max(dt);
@@ -1550,6 +1550,14 @@ mod tests {
         assert_eq!(Perf::bars(&p.busy, 1.0, 0.0, 0.0, Perf::BAR_MAX_PX).last().unwrap().h, Perf::BAR_MAX_PX);
         p.cycle();
         assert_eq!(p.busy.len(), Perf::BARS, "changing page keeps the history");
+    }
+
+    #[test]
+    fn frame_times_are_kept_while_the_overlay_is_off_so_opening_it_shows_the_latest_frames() {
+        let mut p = Perf::default();
+        p.tick(0.016);
+        p.tick(0.032);
+        assert_eq!(p.frame, [16.0, 32.0]);
     }
 
     #[test]

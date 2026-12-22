@@ -1,5 +1,5 @@
 # Checks how texture_frames.py picks each body point's colour from posed frames: median, visibility and masks, on synthetic cameras.
-import os, sys, types, importlib.util, unittest
+import contextlib, io, os, sys, tempfile, types, importlib.util, unittest, unittest.mock
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'car_splat'))
 if importlib.util.find_spec('bpy') is None:
@@ -186,6 +186,25 @@ class CoverageSplit(unittest.TestCase):
         self.assertTrue((np.sum(list(split.values()), axis=0) == 1).all())
         self.assertEqual(split['seen by video'].tolist(), [1, 0, 0, 0, 0, 0])
         self.assertEqual(split['filled/grown'].tolist(), [0, 0, 0, 0, 0, 1])
+
+class LoadFrames(unittest.TestCase):
+    def load(self, on_disk, posed, skip=()):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(out), \
+                unittest.mock.patch.object(tf, 'decode', lambda path, fmt, shape: np.zeros(shape, np.uint8)):
+            for name in on_disk:
+                open(os.path.join(folder, name), 'w').close()
+            frames = tf.load_frames(dict.fromkeys(posed, {}), folder, None, skip, 0)
+        return len(frames), out.getvalue()
+
+    def test_posed_frames_missing_from_the_folder_are_reported_apart_from_skipped_ones(self):
+        used, said = self.load(['1.jpg', '2.jpg'], ['1.jpg', '2.jpg', '3.jpg', '4.jpg', '5.jpg'], ['2'])
+        self.assertEqual(used, 1)
+        self.assertIn('1 skipped', said)
+        self.assertRegex(said, r'WARNING: 3 of 5 posed frames are missing from .*3\.jpg')
+
+    def test_a_missing_frame_that_is_skipped_anyway_is_no_warning(self):
+        self.assertNotIn('WARNING', self.load(['1.jpg'], ['1.jpg', '2.jpg'], ['2'])[1])
 
 class TyreSpace(unittest.TestCase):
     def test_flags_a_face_inside_a_tyre_and_ignores_one_outside(self):

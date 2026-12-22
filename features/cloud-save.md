@@ -62,7 +62,9 @@ device's other settings (`Profile::adopt_profile`).
      `auth::code_from` also accepts a whole pasted link.
 3. `Auth::sign_in_with_link` posts `accounts:signInWithEmailLink` and adopts the session
    (`identity_call`). The address falls back to `pending_email`; if that's missing (link opened on
-   another device) the page asks for it, and the code waits in `Cloud::link_code`. A sign-in to a
+   another device) the page asks for it, and the code waits in `Cloud::link_code`. It also waits there when the
+   link is opened offline. Pressing "Sign in" with an empty code field uses the waiting code. How an
+   opened link went reaches the page as `Event::AccountMessage` (empty on success). A sign-in to a
    different account than before resets the sync state (`Sync::reset_for_account`), then pulls.
 
 Both continue URLs are constants in `codec.rs` and nowhere else. They point at the Cloudflare Pages

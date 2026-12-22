@@ -99,6 +99,10 @@ impl LevelBake {
         if b.tree_xf.len() != b.tree_kind.len() * 12 {
             return Err(format!("{} tree kinds need {} transform values, found {}", b.tree_kind.len(), b.tree_kind.len() * 12, b.tree_xf.len()));
         }
+        let offsets_want = (b.tree_tile_n * b.tree_tile_n + 1) as usize;
+        if b.tree_tile_n < 1 || b.tree_tile_first.len() != offsets_want || !offsets_fit(&b.tree_tile_first, b.tree_kind.len()) {
+            return Err(format!("{} tree offsets don't match {n}x{n} tiles of {} trees", b.tree_tile_first.len(), b.tree_kind.len(), n = b.tree_tile_n));
+        }
         Ok(b)
     }
 
@@ -328,7 +332,7 @@ mod tests {
     fn bake_file_with_frame(n: i64, heights: Vec<u8>, vis: &[(&str, Vec<i32>)], frame: Vec<u8>) -> Vec<u8> {
         let header = serde_json::json!({
             "kind": "level_bake", "VIS_KEY": VIS_KEY, "size": 2.0, "step": 1.0, "n": n,
-            "height_base": 10.0, "frame_n": 2, "tree_tile_n": 0, "vis_every": 1,
+            "height_base": 10.0, "frame_n": 2, "tree_tile_n": 1, "vis_every": 1,
             "tree_kinds": [], "spawn_nodes": [],
         });
         let sections: Vec<(&str, Vec<u8>, Value)> = BLOBS
@@ -340,6 +344,8 @@ mod tests {
                     frame.clone()
                 } else if let Some((_, values)) = vis.iter().find(|(s, _)| *s == name) {
                     i32_planes(values)
+                } else if name == "z_tree_first" {
+                    i32_planes(&[0, 0])
                 } else {
                     Vec::new()
                 };
@@ -371,6 +377,17 @@ mod tests {
         assert!(LevelBake::load(&bake_file(3, vec![0; 18], &uneven)).is_err());
         let past_end = [("z_vis_add_start", vec![0, 2]), ("z_vis_rem_start", vec![0, 0])];
         assert!(LevelBake::load(&bake_file(3, vec![0; 18], &past_end)).is_err());
+    }
+
+    #[test]
+    fn load_needs_a_tree_offset_for_every_tile_that_fits_the_trees() {
+        let load = |first: Vec<i32>| LevelBake::load(&bake_file(3, vec![0; 18], &[("z_tree_first", first)]));
+        assert!(load(vec![0, 0]).is_ok());
+        assert!(load(vec![]).is_err());
+        assert!(load(vec![0]).is_err());
+        assert!(load(vec![0, 0, 0]).is_err());
+        assert!(load(vec![0, 1]).is_err());
+        assert!(load(vec![-1, 0]).is_err());
     }
 
     #[test]

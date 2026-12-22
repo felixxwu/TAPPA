@@ -253,7 +253,7 @@ pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u
     if twice_area.abs() < 1e-6 {
         return None;
     }
-    let mut rng = Rng::new(seed ^ 0x5eed);
+    let (mut rng, mut rows, mut places) = (Rng::new(seed ^ 0x5eed), Rng::new(seed ^ 0x2085), Rng::new(seed ^ 0x9ace));
     let (cx, cz) = (pts.iter().map(|p| p.0).sum::<f64>() / pts.len() as f64, pts.iter().map(|p| p.1).sum::<f64>() / pts.len() as f64);
     let pts: Vec<(f64, f64)> = pts.iter().map(|p| (p.0 - cx, p.1 - cz)).collect();
     let h = rows_deg.to_radians();
@@ -280,7 +280,7 @@ pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u
             let (t0, t1) = (t0 + HEADLAND_M, t1 - HEADLAND_M);
             if t1 > t0 {
                 let at = |t: f64| (n.0 * o + d.0 * t, n.1 * o + d.1 * t);
-                let shade = 0.88 + rng.next() * 0.24;
+                let shade = 0.88 + rows.next() * 0.24;
                 let tint = [sp.colour[0] * shade, sp.colour[1] * shade, sp.colour[2] * shade];
                 m.tint = Some(RIDGE);
                 row_strip(&mut m, at(t0 - 0.4), at(t1 + 0.4), sp.gap * 0.85, 0.15, SOIL_LIFT, ground, "soil");
@@ -301,10 +301,10 @@ pub fn build(crop: &str, seed: u32, pts: &[(f64, f64)], rows_deg: f64, detail: u
                     let mut t = t0;
                     while t <= t1 {
                         let (x, z) = at(t);
-                        let (x, z) = (x + (rng.next() - 0.5) * 0.1, z + (rng.next() - 0.5) * 0.1);
+                        let (x, z) = (x + (places.next() - 0.5) * 0.1, z + (places.next() - 0.5) * 0.1);
                         let g = ground(x, z) + SOIL_LIFT + 0.12;
                         let p = V3(x, g, z);
-                        let k = 0.85 + rng.next() * 0.3;
+                        let k = 0.85 + places.next() * 0.3;
                         if detail == 0 {
                             plant(&mut m, crop, p, sp.height * k, tint, &mut rng, tex);
                         } else {
@@ -417,6 +417,34 @@ mod tests {
             let tris = |detail| build(c, 1, &SQUARE, 10.0, detail, &FLAT).unwrap().tris();
             assert!(tris(2) <= tris(1) && tris(1) < tris(0), "{c}");
         }
+    }
+
+    #[test]
+    fn each_row_keeps_its_shade_and_each_plant_its_place_at_every_level_of_detail() {
+        let sun = V3(0.4, 0.8, 0.45).norm();
+        let shades = |m: &Mesh| {
+            let unlit = |(c, n): (&[f32], &[f32])| {
+                let light = 0.65 + 0.35 * V3(n[0] as f64, n[1] as f64, n[2] as f64).dot(sun).max(0.0);
+                [c[0], c[1], c[2]].map(|v| (v as f64 / light * 1e4).round() as i64)
+            };
+            m.col.chunks(3).zip(m.nrm.chunks(3)).map(unlit).collect::<std::collections::HashSet<_>>()
+        };
+        for c in &CROPS[..6] {
+            let at = |detail| shades(&build(c, 1, &SQUARE, 0.0, detail, &FLAT).unwrap());
+            let (near, mid, far) = (at(0), at(1), at(2));
+            assert!(far.len() > 5 && far.is_subset(&mid) && far.is_subset(&near), "{c}");
+        }
+        let tips = |detail| {
+            let m = build("Cabbages", 1, &SQUARE, 0.0, detail, &FLAT).unwrap();
+            let mut uses = std::collections::HashMap::new();
+            for p in m.pos.chunks(3).filter(|p| p[1] > 0.43) {
+                *uses.entry([p[0], p[1], p[2]].map(|v| (v * 1e3).round() as i32)).or_insert(0) += 1;
+            }
+            let cone_sides = 6;
+            uses.into_iter().filter(|&(_, n)| n >= cone_sides).map(|(p, _)| p).collect::<std::collections::HashSet<_>>()
+        };
+        assert!(tips(1).len() > 100);
+        assert_eq!(tips(1), tips(0));
     }
 
     #[test]

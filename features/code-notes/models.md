@@ -54,8 +54,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/models/src/bin/bake_buildings.rs`
 
-- `(module)`: Bakes a level's `buildings`, `shops` and start lines into <level>.buildings.bin (one triangle mesh each) and tools/levels/buildings_atlas.png. Usage: cargo run -p models --release --bin bake_buildings tools/levels/hafren_5km.json [out_dir] With out_dir, both files go there instead of beside the level and into tools/levels.
+- `(module)`: Bakes a level's `buildings`, `farms`, `shops` and the spectator figures into <level>.buildings.bin (one triangle mesh each) and tools/levels/buildings_atlas.png. Usage: cargo run -p models --release --bin bake_buildings tools/levels/hafren_5km.json [out_dir] With out_dir, both files go there instead of beside the level and into tools/levels.
 - `META`: Header JSON keys copied from a level building, in this order.
+- `check_placed`: The game refuses to load a level whose building has no position or size, so the bake stops here and names the entry, before writing anything.
 - `main`: UVs are written as they are, unlike positions, which are rounded to 3 decimals: that rounding would move an advert's edge by up to four texels.
 - `main`: Each farmstead is one entry (one draw): its parts stand at their own heights in the mesh, and the header lists their footprints for the colliders.
 - `main`: Shops (`shops[i].model`) are baked without their ground pad or sign text, which the game draws itself.
@@ -118,7 +119,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `soil`: Every triangle lays the texture the same way round, or the rings show up as circles in it.
 - `span`: The parameter range along direction `d` where the line `n.x = o` lies inside the convex polygon.
 - `build`: One plot of `crop` over the convex polygon `pts` (metres, x east, z south), rows running along compass `rows_deg` (0 north, 90 east). The mesh is centred on the polygon's middle, so it sits at the plot's centroid; `ground(x, z)` is the terrain height there (centred coordinates) relative to the middle, and the mesh follows it. `None` for an unknown crop, fewer than 3 points, or a polygon with no area (collinear points).
+- `build`: Row shades, plant places with their heights, and plant shapes each have their own random sequence, so a field doesn't change colour or shuffle its plants when its level of detail switches.
 - `build`: Close up, wheat and rape are tufts of stalks over a lower solid strip.
+- `each_row_keeps_its_shade_and_each_plant_its_place_at_every_level_of_detail`: A cabbage's tip is the only high point shared by all six sides of its cone; outer leaf tips, and the points `Builder::poly` adds where it cuts a triangle at a texture repeat, are used fewer times.
 - `build_with_lods`: The mesh the game draws: full detail with the coarser levels appended, and each of those as (first vertex, vertex count, error in metres).
 - `seed_drills_sample_only_below_the_cut_outs`: The detail strip lies above the soil strip in the atlas, so a larger v than soil's whole strip.
 
@@ -255,6 +258,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Settings`: The lab's slider values; anything missing takes the slider's default.
 - `rs`: A random number in [-1, 1).
 - `build`: The tree `seed` grows with the lab's settings (`state` uses the slider keys).
+- `build`: Leaves are always grown, then dropped when hidden, so the random numbers after them, and the snow clumps, stay the same.
 - `build`: Snow lies in flat clumps on top of the twigs, which is what makes a laden tree read white from the side.
 - `offset_hsl`: three.js `Color.offsetHSL`.
 - `paint_snow`: Snow settles on upward-facing leaves, so flatter leaf cards are more likely to be painted white.

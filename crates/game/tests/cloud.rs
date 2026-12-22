@@ -366,6 +366,45 @@ fn an_opened_link_signs_in_with_the_code_it_carries() {
     assert!(!d.cloud.is_signed_in());
 }
 
+fn last_message(d: &Device) -> Option<String> {
+    d.cloud.take_events().into_iter().rev().find_map(|e| if let Event::AccountMessage(m) = e { Some(m) } else { None })
+}
+
+#[test]
+fn an_opened_link_that_is_spent_says_so() {
+    let (_server, mut d) = setup();
+    let sent = d.cloud.send_sign_in_link("a@b.co");
+    assert!(d.finish(sent).ok);
+    d.cloud.open_link("https://tappa.felixwu.me/sign-in?oobCode=bad");
+    d.run(3.0);
+    assert!(!d.cloud.is_signed_in());
+    assert!(last_message(&d).unwrap().contains("expired or was already used"));
+}
+
+#[test]
+fn a_link_opened_offline_keeps_its_code_for_the_next_sign_in() {
+    let (server, mut d) = setup();
+    let sent = d.cloud.send_sign_in_link("a@b.co");
+    assert!(d.finish(sent).ok);
+    server.borrow_mut().offline = true;
+    d.cloud.open_link("https://tappa.felixwu.me/sign-in?oobCode=abc123");
+    d.run(3.0);
+    assert!(last_message(&d).unwrap().contains("No connection"));
+    server.borrow_mut().offline = false;
+    let op = d.cloud.sign_in_with_link("", "");
+    assert!(d.finish(op).ok && d.cloud.is_signed_in());
+}
+
+#[test]
+fn a_link_opened_on_another_device_asks_for_the_email_then_signs_in() {
+    let (_server, mut d) = setup();
+    d.cloud.open_link("https://tappa.felixwu.me/sign-in?oobCode=abc123");
+    d.run(1.0);
+    assert!(last_message(&d).unwrap().contains("email"));
+    let op = d.cloud.sign_in_with_link("", "a@b.co");
+    assert!(d.finish(op).ok && d.cloud.is_signed_in());
+}
+
 #[test]
 fn anonymous_sign_in_stores_a_uid_and_token() {
     use game::cloud::{auth::Auth, net::{Rest, Tasks}};

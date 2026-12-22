@@ -56,7 +56,8 @@ isn't wired into the game ([adaptive-graphics.md](adaptive-graphics.md)).
 are all covered and a far chunk that has a mid mesh (`ground_keys` in
 `crates/app/src/viewer.rs`). **Stitching:** a near tile edge that meets coarser ground
 (`mesh::stitch_mask`) is blended onto the coarse line over `STITCH_BLEND_M`
-(`Terrain::stitch`); a neighbour change patches it in place (`Change::Restitch`).
+(`Terrain::stitch`); a neighbour change on any drawn near tile
+(`Change::Restitch`) rebuilds it with the new edges.
 Collision keeps the true heights. **Skirts** hang below every edge
 (`Level::skirt_drop`); `terrain.wgsl` draws them flat.
 

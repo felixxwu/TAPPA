@@ -66,9 +66,9 @@ pub enum Screen {
 
 pub use super::stats::Stats;
 
-fn time_text(s: f64) -> String {
-    let s = s.max(0.0);
-    format!("{}:{:04.1}", (s / 60.0) as i64, s % 60.0)
+pub fn time_text(s: f64) -> String {
+    let tenths = (s.max(0.0) * 10.0).round() as i64;
+    format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
 }
 
 pub fn delta_text(delta_s: f64) -> String {
@@ -418,9 +418,6 @@ impl Game {
         }
         let mut params = Params::from_config(&self.config);
         params.rally = self.opponents().iter().position(|o| o == opponent).unwrap_or(0);
-        let mut stats = self.run_stats();
-        stats.runs += 1;
-        self.save_stats(&stats);
         self.systems.run_confirm = None;
         self.systems.repair_confirm = false;
         fitting::switch_to(self, id);
@@ -435,6 +432,7 @@ impl Game {
             self.run_restore_car();
             return false;
         }
+        self.stat(|s| s.runs += 1);
         self.systems.run_screen = Screen::Roadmap;
         self.run_bump();
         true
