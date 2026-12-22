@@ -1455,7 +1455,7 @@ fn no_menu_elements_overlap_on_any_page() {
     use ui::layout::NodeId;
     let Some(font) = font() else { return };
     let car = |id: &str, name: &str| Entry::new(id, name).car("x1").desc("42 hp, 780 kg, AWD").perf("PI 250").extra("Stock", false);
-    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), car("car:b", "Fjord P1")], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], backdrop: true, ..Default::default() };
+    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), Entry { greyed: true, note: "Entry is PI 300-480".into(), ..car("car:b", "Fjord P1") }], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], backdrop: true, ..Default::default() };
     let mut pages: Vec<(String, Tree, NodeId)> = registry().into_iter().map(|d| {
         let mut tree = Tree::new();
         let root = (d.build)(&mut tree);
@@ -1744,7 +1744,7 @@ fn the_car_picker_fits_a_short_window_below_the_hud_corner() {
     use game::pages::common::{card_page, CardSpec, Entry};
     let Some(font) = font() else { return };
     let car = |id: &str, name: &str| Entry::new(id, name).car("x1").desc("42 hp, 780 kg, AWD").perf("PI 250").extra("Stock", false);
-    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), car("car:b", "Fjord P1")], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], backdrop: true, ..Default::default() };
+    let spec = CardSpec { title: "vs Us Fjord: pick your car".into(), header: vec!["Your cars with the parts fitted".into()], entries: vec![car("car:a", "Honcho Actus"), Entry { greyed: true, note: "Entry is PI 300-480".into(), ..car("car:b", "Fjord P1") }], back: Some("< Back".into()), back_key: Some("back".into()), actions: vec![Entry::new("fit", "Fit parts")], backdrop: true, ..Default::default() };
     for (w, h) in [(500.0, 625.0), (960.0, 540.0)] {
         let mut tree = Tree::new();
         let page = card_page(&mut tree, &spec);

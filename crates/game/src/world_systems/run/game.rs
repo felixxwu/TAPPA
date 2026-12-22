@@ -324,8 +324,20 @@ impl Game {
     }
 
     pub fn opponent_open(&self, id: &str) -> bool {
-        let (lo, hi) = self.entry_band(id);
-        self.catalogue_ids().iter().any(|o| o == id) && !self.is_starter(id) && self.owned_ids().iter().any(|car| self.perf_of_car(car).is_some_and(|p| (lo..=hi).contains(&p)))
+        self.is_opponent(id) && self.owned_ids().iter().any(|car| self.in_entry_band(car, id))
+    }
+
+    fn is_opponent(&self, id: &str) -> bool {
+        self.catalogue_ids().iter().any(|o| o == id) && !self.is_starter(id)
+    }
+
+    fn in_entry_band(&self, car: &str, opponent: &str) -> bool {
+        let (lo, hi) = self.entry_band(opponent);
+        self.perf_of_car(car).is_some_and(|p| (lo..=hi).contains(&p))
+    }
+
+    pub fn can_enter(&self, car: &str, opponent: &str) -> bool {
+        self.owns(car) && self.is_opponent(opponent) && (self.systems.lobby.is_some() || self.in_entry_band(car, opponent))
     }
 
     pub fn owns(&self, id: &str) -> bool {
@@ -416,7 +428,7 @@ impl Game {
     }
 
     pub fn run_start(&mut self, id: &str, opponent: &str) -> bool {
-        if !self.owns(id) || !self.opponent_open(opponent) {
+        if !self.can_enter(id, opponent) {
             return false;
         }
         let mut params = Params::from_config(&self.config);
@@ -698,7 +710,18 @@ impl Game {
             Screen::Cars => {
                 page.title = format!("vs {}: pick your car", self.car_name(&self.systems.run_opponent));
                 page.header = vec!["Your cars with the parts fitted".into()];
-                page.entries = owned.iter().map(|id| Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.car_figures(id)).perf(&self.perf_text(id)).extra(&self.slots_text(id), true)).collect();
+                let (lo, hi) = self.entry_band(&self.systems.run_opponent);
+                page.entries = owned
+                    .iter()
+                    .map(|id| {
+                        let mut e = Entry::new(&format!("car:{id}"), &self.car_name(id)).car(&self.garage_model(id)).desc(&self.car_figures(id)).perf(&self.perf_text(id)).extra(&self.slots_text(id), true);
+                        if !self.can_enter(id, &self.systems.run_opponent) {
+                            e.greyed = true;
+                            e.note = format!("Entry is PI {lo}-{hi}");
+                        }
+                        e
+                    })
+                    .collect();
                 page.selected = owned.iter().position(|id| *id == self.systems.parts_car).unwrap_or(0);
                 page.actions = vec![Entry::new(FIT_PARTS, "Fit parts")];
                 page.back_key = Some("back".into());
@@ -923,7 +946,7 @@ impl Game {
             (Screen::Opponents, k) => {
                 if let Some(id) = k.strip_prefix("opp:").filter(|id| self.opponent_open(id)) {
                     self.systems.run_opponent = id.to_string();
-                    self.systems.parts_car = self.owned_ids().pop().unwrap_or_default();
+                    self.systems.parts_car = self.owned_ids().into_iter().rfind(|car| self.can_enter(car, id)).unwrap_or_default();
                     self.run_goto(Screen::Cars);
                 }
             }

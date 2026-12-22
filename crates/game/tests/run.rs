@@ -132,6 +132,62 @@ fn a_rally_card_shows_its_opponent_and_its_entry_band_and_nothing_else() {
     assert_eq!(g.systems.run_screen, Screen::Cars, "back to where the parts were opened from");
 }
 
+fn band_with_a_slow_car_outside(g: &mut Game) -> (String, String) {
+    for k in ["run_entry_below", "run_entry_above"] {
+        g.config.set_num(k, 0.0).unwrap();
+    }
+    let opponent = g.opponents().pop().unwrap();
+    let slow = g.catalogue_ids().into_iter().find(|id| *id != opponent).unwrap();
+    for spec in &mut g.catalogue.cars {
+        if spec.get("id").and_then(config::Value::as_str) != Some(slow.as_str()) {
+            continue;
+        }
+        let config::Value::Map(fields) = spec else { continue };
+        for (_, mass) in fields.iter_mut().filter(|(key, _)| key == "mass") {
+            *mass = config::Value::Float(100_000.0);
+        }
+    }
+    assert!(g.perf_of_car(&slow).unwrap() < g.entry_band(&opponent).0, "the slow car is below the band");
+    (slow, opponent)
+}
+
+#[test]
+fn the_car_pick_greys_out_cars_outside_the_entry_band_and_wont_start_with_them() {
+    let Some(mut g) = game() else { return };
+    let (outside, opponent) = band_with_a_slow_car_outside(&mut g);
+    g.profile.cars = g.catalogue_ids().into_iter().map(|id| json!(id)).collect();
+    let (lo, hi) = g.entry_band(&opponent);
+    let fits = |g: &Game, id: &str| g.perf_of_car(id).is_some_and(|p| (lo..=hi).contains(&p));
+    g.run_menu_boot();
+    g.run_key("start");
+    g.run_key(&format!("opp:{opponent}"));
+    let page = g.run_page().unwrap();
+    for e in &page.entries {
+        let ok = fits(&g, e.key.trim_start_matches("car:"));
+        assert_eq!(e.greyed, !ok, "{}", e.key);
+        assert_eq!(e.note, if ok { String::new() } else { format!("Entry is PI {lo}-{hi}") }, "{}", e.key);
+    }
+    assert!(!page.entries[page.selected].greyed, "the pick opens on a car that can enter");
+    assert!(!g.can_enter(&outside, &opponent));
+    g.run_key(&format!("car:{outside}"));
+    assert_eq!(g.systems.run_screen, Screen::Cars);
+    assert!(g.systems.run.is_none());
+    g.run_key(&format!("fit:car:{outside}"));
+    assert_eq!(g.systems.run_screen, Screen::Parts, "parts can still bring the car into range");
+}
+
+#[test]
+fn a_lobby_lets_every_player_bring_any_car() {
+    let Some(mut g) = game() else { return };
+    let (outside, opponent) = band_with_a_slow_car_outside(&mut g);
+    g.profile.cars = vec![json!(outside)];
+    g.systems.lobby = Some(game::world_systems::run::lobby::Lobby::guest("K7Q2", "g", "h"));
+    g.systems.run_opponent = opponent.clone();
+    g.systems.run_screen = Screen::Cars;
+    assert!(g.run_page().unwrap().entries.iter().all(|e| !e.greyed));
+    assert!(g.can_enter(&outside, &opponent), "a guest who has no car in the band still starts with everyone else");
+}
+
 #[test]
 fn winning_a_run_hands_over_the_opponents_car_once_and_losing_doesnt() {
     let Some(mut g) = game() else { return };
