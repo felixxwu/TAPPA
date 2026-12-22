@@ -232,8 +232,7 @@ impl Car {
         let (mut v, mut t, dt) = (0.0, 0.0, 0.01);
         while v < to {
             let p = self.pull_at(v);
-            let push = p.force_n.min(self.tyre_accel(v, 1.0) * self.mass_kg * self.driven);
-            let a = (push - self.drag * v * v - self.mass_kg * G * self.roll) / p.mass_kg;
+            let a = self.accel(p, v, self.tyre_accel(v, 1.0), 0.0);
             if a <= 0.0 || t > MAX_RUN_S {
                 return None;
             }
@@ -261,6 +260,13 @@ impl Car {
 
     fn pull_at(&self, v: f64) -> Pull {
         self.pull.get((v.round() as usize).min(self.pull.len().saturating_sub(1))).copied().unwrap_or(Pull { gear: 0, force_n: self.power_w / v.max(MIN_SPEED), mass_kg: self.mass_kg })
+    }
+
+    fn accel(&self, pull: Pull, v: f64, tyres: f64, slope: f64) -> f64 {
+        let resist = self.drag * v * v + self.mass_kg * G * (slope + self.roll);
+        let engine_limited = (pull.force_n - resist) / pull.mass_kg;
+        let grip_limited = tyres * self.driven - resist / self.mass_kg;
+        engine_limited.min(grip_limited)
     }
 
     fn spare_accel(&self, v: f64, local: f64, radius: f64) -> f64 {
@@ -302,8 +308,7 @@ pub fn times(line: &[V], h: &[f32], local: &[f32], car: &Car) -> Vec<f64> {
     for i in 0..n - 1 {
         let slope = (height(i + 1) - height(i)) / ds[i];
         let pull = car.pull_at(v[i]);
-        let push = pull.force_n.min(car.spare_accel(v[i], grip(i), bend[i]) * car.mass_kg * car.driven);
-        let a = (push - car.drag * v[i] * v[i] - car.mass_kg * G * (slope + car.roll)) / pull.mass_kg;
+        let a = car.accel(pull, v[i], car.spare_accel(v[i], grip(i), bend[i]), slope);
         let a = if a > 0.0 { a * (1.0 - shifting.max(0.0) * v[i].max(MIN_SPEED) / ds[i]).clamp(0.0, 1.0) } else { a };
         v[i + 1] = v[i + 1].min((v[i] * v[i] + 2.0 * a * ds[i]).max(0.0).sqrt());
         shifting -= ds[i] / ((v[i] + v[i + 1]) * 0.5).max(MIN_SPEED);
@@ -440,6 +445,16 @@ mod tests {
         assert!(t.last() > q.last());
         let steps: Vec<f64> = t.windows(2).map(|w| w[1] - w[0]).collect();
         assert!(steps.windows(2).skip(1).all(|w| w[1] <= w[0] + 1e-9), "the car never slows on a straight");
+    }
+
+    #[test]
+    fn a_heavy_spinning_engine_slows_the_car_only_when_the_tyres_have_grip_to_spare() {
+        let with = |force_n: f64, mass_kg: f64| Car { pull: vec![Pull { gear: 1, force_n, mass_kg }; 61], ..car() };
+        let line = straight(200);
+        let both = |c: &Car| (*times(&line, &[], &[], c).last().unwrap(), c.sprint_s(20.0).unwrap());
+        assert_eq!(both(&with(50_000.0, 1200.0)), both(&with(50_000.0, 2400.0)), "wheelspin: the spare torque spins the engine up");
+        let (light, heavy) = (both(&with(3000.0, 1200.0)), both(&with(3000.0, 2400.0)));
+        assert!(heavy.0 > light.0 && heavy.1 > light.1, "short of torque, the engine's inertia costs time");
     }
 
     #[test]

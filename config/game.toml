@@ -712,8 +712,8 @@ run_sim_power_frac = 0.9
 run_sim_grip = 1.0
 # A car's score is perf_offset + perf_scale * 1000 * perf_ref_time_s / its benchmark time, held to 100-999.
 perf_ref_time_s = 175.0
-perf_scale = 2.2831
-perf_offset = -1292.7
+perf_scale = 2.2124
+perf_offset = -1251.8
 run_ghost_spring_hz = 2.0
 run_ghost_damping = 0.35
 run_ghost_roll_deg_per_g = 5.0
@@ -770,6 +770,9 @@ run_downforce_level_step = 2.0
 run_drag_level_step = 0.84
 # Brakes and gearbox have a single level (`max` in parts.json). The gearbox one is a straight-cut box: this shift time, and its whine.
 run_gearbox_shift_s = 0.02
+# It has one more gear than stock, spaced afresh: first gear tops out at this share of the car's top speed (or stays as stock if that is shorter), and each gap up the box is this share of the one before.
+run_gearbox_first_share = 0.22
+run_gearbox_step_shrink = 0.8
 run_boost_gear_whine_gain = 0.02
 # A bought part levels up with one system; each level above 1 adds this share of its level 1.
 run_part_level_step = 0.60

@@ -232,7 +232,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `gear_for_top_speed`: Sets the final drive so top gear reaches the redline at the car's top speed, whatever has been done to the engine. Streamlining (`drag_mult`, the share of drag it leaves) is left out, so it never lengthens the gears it should be helping.
 - `streamlined`: The share of drag the Streamlining upgrade leaves on this car (1 without it).
 - `drag_left`: The share of drag Streamlining leaves after `steps` picks: each takes its `step` share of what is left, so drag never reaches zero.
-- `close_ratios`: A close-ratio box: one more gear, set in the widest gap between two neighbours, so first and top gear stay the same.
+- `close_ratios`: A close-ratio box: one more gear than stock, all spaced afresh. Top gear keeps its ratio, first tops out at `first_share` of top speed or stays as stock if that is shorter, and each gap (as a ratio) is a power `shrink` of the one before, so the revs drop less with every upshift.
 - `model_key`: Which model to draw for car `id`: its id, marked `+aero` when it wears its aero kit.
 - `drawn_car`: The model of the car being driven: the kit shows with the bought part or any downforce upgrade.
 - `apply`: Works the owned car's config out afresh and puts it on the driven car; false when the car isn't in the catalogue.
@@ -1402,6 +1402,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `brake_n`: The most force the brakes themselves can make, however good the tyres.
 - `brake_grip`: How much harder the tyres grip under braking than when cornering or driving (the Brakes upgrade).
 - `pull`: What the engine and gearbox give at each whole m/s; empty for a car that is only its `power_w`.
+- `Car::accel`: The spinning engine's inertia counts only while the engine is the limit; when the tyres are, its spare torque spins it up and all the grip pushes the car.
 - `Pull`: The best gear at one speed: the force at the wheels, and the mass it moves, which counts the spinning engine.
 - `MIN_LONG_SHARE`: Tyres busy cornering still give at least this share of their grip to braking or drive.
 - `ease`: The car as driven at `effort`: grip, power and braking all scaled.

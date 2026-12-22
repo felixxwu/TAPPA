@@ -173,7 +173,7 @@ fn apply_part(cfg: &mut Config, base: &Config, row: &C, level: f64) {
             "gearbox" if steps > 0.0 => {
                 let quick = text(Some(row), "step").map_or(0.0, |s| base.f64(s));
                 put(cfg, "shift_time", cfg.f64("shift_time").min(quick));
-                close_ratios(cfg);
+                close_ratios(cfg, base.f64("run_gearbox_first_share"), base.f64("run_gearbox_step_shrink"));
                 put(cfg, "engine_gear_whine_gain", base.f64("run_boost_gear_whine_gain"));
             }
             "nitrous" if steps > 0.0 => {
@@ -387,11 +387,14 @@ fn drag_left(base: &Config, row: &C, steps: f64) -> f64 {
     (1.0 - text(Some(row), "step").map_or(0.0, |s| base.f64(s))).powf(steps)
 }
 
-fn close_ratios(cfg: &mut Config) {
-    let mut g: Vec<f64> = cfg.get("gear_ratios").and_then(C::as_list).into_iter().flatten().filter_map(C::as_f64).collect();
-    let Some(widest) = (0..g.len().saturating_sub(1)).max_by(|&a, &b| (g[a] / g[a + 1]).total_cmp(&(g[b] / g[b + 1]))) else { return };
-    g.insert(widest + 1, (g[widest] * g[widest + 1]).sqrt());
-    let _ = cfg.set("gear_ratios", C::List(g.into_iter().map(C::Float).collect()));
+fn close_ratios(cfg: &mut Config, first_share: f64, shrink: f64) {
+    let g: Vec<f64> = cfg.get("gear_ratios").and_then(C::as_list).into_iter().flatten().filter_map(C::as_f64).collect();
+    let (Some(&first), Some(&top)) = (g.first(), g.last()) else { return };
+    let first_share = first_share.min(top / first);
+    let gaps: Vec<f64> = (0..g.len()).map(|i| shrink.powi(i as i32)).collect();
+    let total: f64 = gaps.iter().sum();
+    let spaced = (0..=gaps.len()).map(|i| C::Float(top * first_share.powf(-gaps[i..].iter().sum::<f64>() / total))).collect();
+    let _ = cfg.set("gear_ratios", C::List(spaced));
 }
 
 fn push(game: &mut Game, f: &Fielded) {

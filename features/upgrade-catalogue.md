@@ -6,7 +6,7 @@
 **Tests:** `crates/game/tests/fitting.rs` (synthetic `parts.json` rows: `parts_change_the_driven_car`,
 `a_supercharger_adds_pull_to_every_car`, `an_engine_level_adds_the_same_share_of_power_with_or_without_a_turbo`,
 `the_indestructible_upgrade_stops_all_damage`,
-`the_gearbox_adds_a_gear_inside_the_same_first_and_top_and_streamlining_keeps_the_gearing`,
+`the_gearbox_adds_a_gear_and_spaces_them_closer_towards_top_and_streamlining_keeps_the_gearing`,
 `stock_systems_are_sold_in_the_garage_and_take_a_part_slot`,
 `a_bought_system_enters_a_run_at_its_first_upgrade_and_the_draft_still_levels_it`).
 
@@ -32,8 +32,8 @@ levels from those (`fitting::starting_taken`), so the draft can still raise it t
     `config/game.toml` key for its per-level strength. `apply_part` knows each system:
     `power` (scales `peak_torque`), `grip` (both `wheel_friction_slip_*`), `brake` (`brake_torque`,
     and `brake_grip_mult` from level 2), `weight` (`mass`), `drag` (`drag_coefficient`),
-    `downforce` (adds to both `downforce_*`), `gearbox` (quicker `shift_time`, one extra gear via
-    `close_ratios`, gear whine, and the limited-slip diffs: `fitting::field` raises the stock diff locks to the `diff_lock_*` values of the car's drivetrain, [drivetrain-and-tires.md](drivetrain-and-tires.md)), `nitrous` (gain and tank seconds, [nitrous.md](nitrous.md)) and
+    `downforce` (adds to both `downforce_*`), `gearbox` (quicker `shift_time`, one extra gear and new spacing via
+    `close_ratios`, [rally-runs.md](rally-runs.md) "Gearing", gear whine, and the limited-slip diffs: `fitting::field` raises the stock diff locks to the `diff_lock_*` values of the car's drivetrain, [drivetrain-and-tires.md](drivetrain-and-tires.md)), `nitrous` (gain and tank seconds, [nitrous.md](nitrous.md)) and
     `hp` (makes the car take no damage, `Fielded::invulnerable`).
   - A row without one is a bought part. `mass_kg` is added to the car; `enable` names the config
     flag it switches on (`turbo_enabled`, `supercharger_enabled`); `set` writes fields once when it

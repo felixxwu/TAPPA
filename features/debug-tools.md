@@ -98,6 +98,10 @@ Reproduces one frame (`crates/app/src/state.rs`): car, wheels, camera, spectator
 - **Wheel close-ups** (`--game-shot=0` plus one of these, optionally `--car=<id>`; needs a GPU: in a container without one install `mesa-vulkan-drivers` and set `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`, `XDG_RUNTIME_DIR` to a private dir): `--wheel-rig="<travel mm from ride height list>;<rack degree list>"` overwrites the front-left wheel's suspension length and steering (nothing is ticked) and writes `rig-c<mm>-s<deg>-{front,side,quarter}.png`; add `--rig-geometry=key=value,...` to try geometry numbers (any field name `geometry::AxleGeometry::set` accepts, e.g. `caster_deg`, on both axles) without touching a car. `--wheel-scene=rest|dive|corner|slide|air|landing|flipped` drives the real physics into a situation and writes `scene-<name>-<label>-{front,side,quarter}.png`, printing a `STAT` line per shot (travel of all four wheels, rack angle, camber, trail, rack torque). The driving scenes start from the recorded run (`WHEEL_REPLAY_TICK`), the others settle in the yard (`WHEEL_SETTLE` ticks).
 - Draw on web: `http://localhost:8080/?state=state.json` (any URL the server serves works).
 
+## Gear graph
+
+`cargo run --release -p game --example gear_graph -- [car ids]` (`crates/game/examples/gear_graph.rs`) draws rpm against speed in each gear, stock and with the Gearbox upgrade, for the named cars or all of them. It reads the config as `fitting::field` fits it, writes `build/gear_graph.html` (open it in a browser) and prints each gear's top speed. The dashed line is where the automatic gearbox changes up (`upshift_redline_fraction`).
+
 ## Controller inspector
 
 `viewer --pads[=seconds]` lists connected controllers and their raw axes/buttons; see [wheel-input.md](wheel-input.md).

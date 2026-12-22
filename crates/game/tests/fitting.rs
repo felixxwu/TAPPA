@@ -221,13 +221,15 @@ fn the_indestructible_upgrade_stops_all_damage() {
 }
 
 #[test]
-fn the_gearbox_adds_a_gear_inside_the_same_first_and_top_and_streamlining_keeps_the_gearing() {
+fn the_gearbox_adds_a_gear_and_spaces_them_closer_towards_top_and_streamlining_keeps_the_gearing() {
     let Some(mut g) = game() else { return };
     let parts = json!({"boosts": [
         {"id": "gearbox", "label": "G", "system": "gearbox", "step": "run_gearbox_shift_s", "max": 2},
         {"id": "streamline", "label": "S", "system": "drag", "step": "run_drag_level_step"}
     ]});
     g.catalogue.parts = config::Value::from_json(&parts);
+    g.config.set_num("run_gearbox_first_share", 0.1).unwrap();
+    g.config.set_num("run_gearbox_step_shrink", 0.75).unwrap();
     let id = fitting::car_id(&g);
     let cfg = |parts: &[(&str, i64)]| {
         let parts: Vec<(String, i64)> = parts.iter().map(|(p, l)| (p.to_string(), *l)).collect();
@@ -236,11 +238,17 @@ fn the_gearbox_adds_a_gear_inside_the_same_first_and_top_and_streamlining_keeps_
     let ratios = |c: &config::Config| c.get("gear_ratios").and_then(config::Value::as_list).unwrap().iter().filter_map(config::Value::as_f64).collect::<Vec<_>>();
     let (stock, close) = (ratios(&cfg(&[])), ratios(&cfg(&[("gearbox", 2)])));
     assert_eq!(close.len(), stock.len() + 1);
-    assert_eq!((close[0], close[close.len() - 1]), (stock[0], stock[stock.len() - 1]));
-    assert!(close.windows(2).all(|w| w[0] > w[1]));
+    let top = stock[stock.len() - 1];
+    assert!((close[close.len() - 1] - top).abs() < 1e-9);
+    assert!((top / close[0] - 0.1).abs() < 1e-9, "first gear tops out at its share of top speed");
+    let steps: Vec<f64> = close.windows(2).map(|w| (w[0] / w[1]).ln()).collect();
+    assert!(steps.windows(2).all(|s| (s[1] / s[0] - 0.75).abs() < 1e-9), "each gap is the same share of the one before: {steps:?}");
     let slick = cfg(&[("streamline", 2)]);
     assert!(slick.f64("drag_coefficient") < cfg(&[]).f64("drag_coefficient"));
     assert_eq!(slick.f64("final_drive"), cfg(&[]).f64("final_drive"));
+    g.config.set_num("run_gearbox_first_share", 0.9).unwrap();
+    let long = fitting::field(&g.catalogue, &g.authored, &g.config, &fitting::record(&id, &[("gearbox".into(), 2)])).unwrap().cfg;
+    assert!((ratios(&long)[0] - stock[0]).abs() < 1e-9, "first gear never gets longer than stock");
 }
 
 fn set_field(row: &mut config::Value, key: &str, v: f64) {

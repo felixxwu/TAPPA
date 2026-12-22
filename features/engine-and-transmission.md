@@ -143,7 +143,7 @@ turbo / supercharger fields. So **the gearbox and flywheel live on the engine**,
   `peak_power_share` (the curve's best torque × rpm over the band) × the boost multipliers, so retuning
   torque moves the stats and the physics together.
 - The `gearbox` part (`fitting.rs` `apply_part`, system `"gearbox"`) caps `shift_time` at the part's
-  figure (`min`, so an already quicker box is unchanged) and inserts a gear into the widest ratio gap
+  figure (`min`, so an already quicker box is unchanged) and adds a gear and spaces them all afresh
   (`close_ratios`). See [upgrade-catalogue.md](upgrade-catalogue.md).
 
 ## Related config
