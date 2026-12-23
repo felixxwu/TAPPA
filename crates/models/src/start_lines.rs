@@ -393,6 +393,7 @@ pub fn build_on(seed: u32, o: &Options, ground: Ground) -> StartLine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prims::testing::contrast;
 
     fn opts() -> Options {
         Options { width: WIDTH, len: LEN, ..Options::default() }
@@ -440,17 +441,6 @@ mod tests {
     fn a_chosen_arch_and_event_are_kept() {
         let b = build(5, &Options { arch: "inflatable".into(), event: "my rally".into(), ..opts() });
         assert_eq!((b.arch.as_str(), b.event.as_str()), ("inflatable", "MY RALLY"));
-    }
-
-    fn luminance(hex: &str) -> f64 {
-        let lin = |c: f64| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
-        let [r, g, b] = parse(hex).map(lin);
-        0.2126 * r + 0.7152 * g + 0.0722 * b
-    }
-
-    fn contrast(a: &str, b: &str) -> f64 {
-        let (x, y) = (luminance(a), luminance(b));
-        (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
 
     #[test]

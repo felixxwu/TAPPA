@@ -203,6 +203,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `farm_gate`: A galvanised five-bar farm gate hung on a post, swung open by `open` radians.
 - `bunting`: A sagging line of pennants between two points.
 - `board`: The fascia or pole board: a trim-coloured box with an accent face, plus a marker for the sign text.
+- `ink_on`: The lettering colour for a sign on `paint`: dark on light, cream on dark. The palette trim is not used because it vanishes on some accents (cream on yellow).
 - `fence`: One run of yard fence between two points; `kind` picks the construction.
 - `build`: Builds a shop from `seed` at the origin, front towards +z.
 

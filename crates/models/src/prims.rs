@@ -579,6 +579,22 @@ fn m_x(m: &M4) -> f64 {
 }
 
 #[cfg(test)]
+pub mod testing {
+    use super::parse;
+
+    fn luminance(hex: &str) -> f64 {
+        let lin = |c: f64| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+        let [r, g, b] = parse(hex).map(lin);
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    pub fn contrast(a: &str, b: &str) -> f64 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

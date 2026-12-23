@@ -591,11 +591,15 @@ fn tyre_stack(s: &mut Scene, g: &M4, x: f64, z: f64, n: usize) {
     }
 }
 
+fn ink_on(paint: &str) -> &'static str {
+    if lum(paint) > 0.5 { "#222222" } else { "#f2ead6" }
+}
+
 fn board(s: &mut Scene, g: &M4, w: f64, x: f64, y: f64, z: f64, pal: Pal, text: &str) {
     let m = mul(g, &compose([x, y, z], [0.0; 3], 1.0));
     s.emit(&box_geo(w, w / 4.0, 0.15), &m, &[pal.trim, pal.trim, pal.trim, pal.trim, pal.accent, pal.trim], None);
     let tm = mul(g, &compose([x, y, z + 0.08], [0.0; 3], 1.0));
-    s.mark(&tm, text, pal.trim, w * 0.9, w / 4.0 * 0.55);
+    s.mark(&tm, text, ink_on(pal.accent), w * 0.9, w / 4.0 * 0.55);
 }
 
 fn fence(s: &mut Scene, g: &M4, kind: &str, pal: Pal, x0: f64, z0: f64, x1: f64, z1: f64) {
@@ -688,9 +692,8 @@ pub fn build(seed: u32, o: &Options) -> Shop {
             }
         }
     } else if sstyle == "painted" {
-        let pc = if lum(&a.wall_c) > 0.5 { "#222222" } else { "#f2ead6" };
         let m = mul(&g, &compose([0.0, a.py, a.pz.unwrap_or(a.bd / 2.0 + 0.08) + 0.003], [0.0; 3], 1.0));
-        s.mark(&m, &sign, pc, a.sw * 0.9, a.sw / 5.0 * 0.6);
+        s.mark(&m, &sign, ink_on(&a.wall_c), a.sw * 0.9, a.sw / 5.0 * 0.6);
     } else {
         let sx = sign_of(&mut r) * (pad_w / 2.0 - 1.2);
         cy(&mut s, &g, 0.12, 6.0, sx, 3.0, z_front - 1.2, "#444", 8);
@@ -765,6 +768,7 @@ pub fn build(seed: u32, o: &Options) -> Shop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prims::testing::contrast;
 
     #[test]
     fn a_long_chain_fence_is_never_squashed_or_mirrored() {
@@ -797,6 +801,22 @@ mod tests {
             assert_eq!(shop.mesh.pos.len(), shop.mesh.col.len());
             assert_eq!(shop.texts.len(), 1);
             assert_eq!(shop.texts[0].text, shop.sign);
+        }
+    }
+
+    #[test]
+    fn a_sign_board_stays_readable_in_every_style_and_palette() {
+        for (style, _) in STYLES {
+            for (name, pal) in &PALETTES {
+                for seed in 0..32 {
+                    let shop = build(seed, &Options { style: style.into(), pal: name.to_string(), ..Options::default() });
+                    if shop.info.sign_style == "painted" {
+                        continue;
+                    }
+                    let ink = &shop.texts[0].color;
+                    assert!(contrast(ink, pal.accent) >= 3.0, "{style}, {name}, seed {seed}: {ink} on {}", pal.accent);
+                }
+            }
         }
     }
 
