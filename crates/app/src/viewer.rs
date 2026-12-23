@@ -1559,7 +1559,7 @@ impl World {
             look: render::LampLook::from_config(&game.config),
         };
         car.width = width;
-        car.cone = render::Cone::new(&game.config, &game_pose(&game.car.vehicle.transform), width, game.headlight_amount()).map(|c| render::Cone { sides, ..c });
+        car.cone = render::Cone::new(&game.config, &car.pose, width, game.headlight_amount()).map(|c| render::Cone { sides, ..c });
     }
 
     fn show_dents(&mut self, game: &Game) {

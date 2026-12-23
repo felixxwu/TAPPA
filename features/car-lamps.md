@@ -67,7 +67,8 @@ The flare shape is procedural (no texture). `LampLook::from_config` reads `lamp_
 ## Wiring
 
 Each frame `viewer.rs` `set_lamps` copies `Game::lamps`, `Game::lamp_levels` and the
-`LampLook` onto the renderer's `Car::lamps`, and sets the headlight `Cone`. `Car` writes the
+`LampLook` onto the renderer's `Car::lamps`, and sets the headlight `Cone` from the drawn (blended) `Car::pose`,
+so the beam doesn't step ahead of the car between physics steps (`crates/app/tests/headlight_beam.rs`). `Car` writes the
 instances in its per-frame update and skips the draw when none glow. The P overlay row is
 "lamp flares".
 
