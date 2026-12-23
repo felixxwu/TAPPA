@@ -62,3 +62,7 @@ config_changes = "orientation|keyboardHidden|screenSize"
 [package.metadata.android.signing.release]
 path = "../../build/viewer.keystore"
 keystore_password = "android"
+
+[lints.clippy]
+# The wall-clock ban in clippy.toml protects the sim, which this crate is not part of.
+disallowed_methods = "allow"

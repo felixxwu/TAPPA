@@ -37,7 +37,7 @@ struct Uniform {
     highlight_tint: [f32; 4],
 }
 
-const CORNER_DIST: f32 = 1.4142136;
+const CORNER_DIST: f32 = std::f32::consts::SQRT_2;
 
 fn uniform(virtual_resolution: [f32; 2], g: &Grade) -> Uniform {
     let t = |c: [f32; 3]| [c[0], c[1], c[2], 1.0];

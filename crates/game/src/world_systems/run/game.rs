@@ -620,9 +620,7 @@ impl Game {
             Phase::Cleared => {
                 let mut history = self.systems.tape.hp_timeline();
                 let end = self.hp_fraction();
-                if history.is_empty() {
-                    history.push(end);
-                } else if (history.last().copied().unwrap_or(end) - end).abs() > 1e-4 {
+                if history.last().is_none_or(|last| (last - end).abs() > 1e-4) {
                     history.push(end);
                 }
                 run.hp_history = history;

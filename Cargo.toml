@@ -2,6 +2,9 @@
 members = ["crates/assets", "crates/physics", "crates/render", "crates/platform", "crates/app", "crates/gdcompat", "crates/synth", "crates/level", "crates/terrain", "crates/engine_sim", "crates/config", "crates/config_derive", "crates/ui", "crates/game", "crates/bake", "crates/import", "crates/labs", "crates/models", "crates/props", "crates/net"]
 resolver = "2"
 
+[workspace.lints.clippy]
+disallowed_methods = "deny"
+
 [patch.crates-io]
 # Upstream also builds itself as a standalone wasm module, which the threaded web build cannot link; matchbox only needs the library.
 ws_stream_wasm = { path = "third_party/ws_stream_wasm" }

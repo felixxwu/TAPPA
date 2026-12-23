@@ -8,3 +8,6 @@ publish = false
 proc-macro = true
 
 [dependencies]
+
+[lints]
+workspace = true

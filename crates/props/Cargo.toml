@@ -8,3 +8,6 @@ publish = false
 bytemuck = { version = "=1.22.0", features = ["derive"] }
 glam = "=0.30.0"
 gdcompat = { path = "../gdcompat" }
+
+[lints]
+workspace = true

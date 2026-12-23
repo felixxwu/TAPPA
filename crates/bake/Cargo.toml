@@ -14,3 +14,7 @@ png = "=0.18.1"
 
 [dev-dependencies]
 game = { path = "../game" }
+
+[lints.clippy]
+# The wall-clock ban in clippy.toml protects the sim, which this crate is not part of.
+disallowed_methods = "allow"

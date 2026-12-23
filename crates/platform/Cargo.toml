@@ -36,3 +36,7 @@ rayon = "=1.10.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = "=2.12.1"
+
+[lints.clippy]
+# The wall-clock ban in clippy.toml protects the sim, which this crate is not part of.
+disallowed_methods = "allow"

@@ -7,3 +7,6 @@ publish = false
 [dependencies]
 assets = { path = "../assets" }
 bytemuck = { version = "=1.22.0", features = ["derive"] }
+
+[lints]
+workspace = true

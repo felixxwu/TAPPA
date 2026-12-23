@@ -6,3 +6,6 @@ publish = false
 
 [dependencies]
 libm = "=0.2.16"
+
+[lints]
+workspace = true

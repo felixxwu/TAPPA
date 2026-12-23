@@ -8,3 +8,6 @@ publish = false
 config_derive = { path = "../config_derive" }
 libm = "=0.2.16"
 serde_json = "=1.0.157"
+
+[lints]
+workspace = true

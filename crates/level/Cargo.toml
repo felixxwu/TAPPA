@@ -8,3 +8,6 @@ publish = false
 assets = { path = "../assets" }
 config = { path = "../config" }
 serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

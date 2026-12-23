@@ -374,11 +374,9 @@ impl Engine {
         self.boost = boost_fraction(self.omega_turbo, c.turbo_omega_ref);
         let shifting = self.shift_timer > 0.0;
         if self.boost > BOV_BOOST_THRESHOLD {
-            if self.bov_armed && throttle_in <= BOV_CLOSED_THROTTLE {
-                self.bov_event = true;
-            } else if shifting && !self.prev_shifting {
-                self.bov_event = true;
-            }
+            let lifted = self.bov_armed && throttle_in <= BOV_CLOSED_THROTTLE;
+            let shift_began = shifting && !self.prev_shifting;
+            self.bov_event |= lifted || shift_began;
         }
         self.antilag_active = c.turbo_antilag && throttle_in <= 0.05 && self.boost > 0.05;
         self.bov_armed = throttle_in > BOV_OPEN_THROTTLE || (self.bov_armed && throttle_in > BOV_CLOSED_THROTTLE);

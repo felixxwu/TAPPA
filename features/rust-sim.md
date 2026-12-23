@@ -12,7 +12,8 @@ physics world. None of it touches a GPU, window or audio device. Tests sit besid
 ## Guards
 
 - `clippy.toml` bans `Instant::now`, `SystemTime::now` and `thread::sleep`: the sim is driven by
-  ticks, never the wall clock. Run clippy with `-D clippy::disallowed_methods` to check it.
+  ticks, never the wall clock. `cargo clippy` fails on them in every crate with
+  `[lints] workspace = true`; `app`, `platform` and `bake` are exempt in their `Cargo.toml`.
 - `tools/dep_guard.sh` fails if a headless crate (`assets`, the sim crates, `config`, `ui`,
   `game`) pulls in `wgpu`, `winit`, `cpal` or `web-sys`.
 

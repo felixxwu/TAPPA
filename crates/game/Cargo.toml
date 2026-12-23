@@ -18,3 +18,5 @@ level = { path = "../level" }
 assets = { path = "../assets" }
 ui = { path = "../ui" }
 
+[lints]
+workspace = true

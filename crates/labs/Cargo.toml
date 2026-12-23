@@ -16,3 +16,6 @@ props = { path = "../props" }
 serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 terrain = { path = "../terrain" }
 wasm-bindgen = "=0.2.104"
+
+[lints]
+workspace = true
