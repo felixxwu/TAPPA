@@ -614,7 +614,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `step_press`: Left and right on a list's step row change its value, and Accept does nothing there (a code row also takes up, down and Accept); `None` for any other press.
 - `show_conflict`: Puts the cloud's two diverged saves in front of the player, opening the menu if it is closed.
 - `set_account`: Takes the cloud's current state for the account page, rebuilding it only when something shown changed.
-- `type_if_editing`: Types `text` if a field is being edited; false means nothing was listening and the caller should treat it as an ordinary input.
+- `type_if_editing`: Types `text` if a field is being edited; false means nothing was listening.
 - `raise_popup`: A popup the game brings up by itself: it goes over the page that is up, or over a freshly opened pause menu when none is.
 - `open_popup`: The page is rebuilt under the popup and again when it closes; both keep the cursor on the card it was on.
 - `open_run`: Shows a rally-run screen over the game; the cursor stays on the card it was on when the same screen is refreshed.

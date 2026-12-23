@@ -34,7 +34,7 @@ pub enum Device {
 impl Device {
     pub fn of(ev: &DeviceEvent) -> Option<Device> {
         match ev {
-            DeviceEvent::Key { .. } => Some(Device::Keyboard),
+            DeviceEvent::Key { .. } | DeviceEvent::Text(_) => Some(Device::Keyboard),
             DeviceEvent::PadButton { pad, .. } | DeviceEvent::PadAxis { pad, .. } | DeviceEvent::PadRawButton { pad, .. } | DeviceEvent::PadRawAxis { pad, .. } => Some(Device::Pad(*pad)),
             _ => None,
         }
@@ -493,6 +493,11 @@ mod tests {
         host_shell.input(&DeviceEvent::Key { code: "Enter".into(), pressed: true }, &mut host);
         pump(&mut host, &mut seat.play.game);
         assert!(host.systems.lobby_offer.is_none() && seat.play.game.systems.lobby_offer.is_none(), "picking both cars starts the rally");
+    }
+
+    #[test]
+    fn typed_text_belongs_to_the_player_on_the_keyboard() {
+        assert_eq!(Device::of(&DeviceEvent::Text("a".into())), Some(Device::Keyboard));
     }
 
     #[test]

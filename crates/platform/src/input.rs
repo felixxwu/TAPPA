@@ -93,6 +93,17 @@ pub fn translate_touch(phase: TouchPhase) -> TouchKind {
     }
 }
 
+pub fn typed_text(ev: &WindowEvent) -> Option<DeviceEvent> {
+    match ev {
+        WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => printable(event.text.as_deref()?),
+        _ => None,
+    }
+}
+
+fn printable(text: &str) -> Option<DeviceEvent> {
+    (!text.is_empty() && !text.chars().any(char::is_control)).then(|| DeviceEvent::Text(text.into()))
+}
+
 const WHEEL_NOTCH_PX: f32 = 200.0;
 
 pub fn translate_window_event(ev: &WindowEvent) -> Option<DeviceEvent> {
@@ -326,6 +337,14 @@ mod tests {
         assert_eq!(key_code(PhysicalKey::Code(KeyCode::SuperLeft)).as_deref(), Some("MetaLeft"));
         assert_eq!(key_code(PhysicalKey::Code(KeyCode::SuperRight)).as_deref(), Some("MetaRight"));
         assert_eq!(key_code(PhysicalKey::Unidentified(NativeKeyCode::Unidentified)), None);
+    }
+
+    #[test]
+    fn only_printable_text_is_typed() {
+        assert_eq!(printable("é"), Some(DeviceEvent::Text("é".into())));
+        for control in ["", "\r", "\u{8}", "\u{7f}", "\u{16}"] {
+            assert_eq!(printable(control), None);
+        }
     }
 
     #[test]

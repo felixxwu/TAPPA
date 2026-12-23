@@ -162,9 +162,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `reboot`: The restarted game counts its screen changes from zero again.
 - `input`: Esc, Start and Backspace/E/East go back or open the menu; arrows, WASD, D-pad, stick, Enter, Space and A move and press; the mouse and touch click, drag and tap.
 - `input`: The spectating screen has no menu, so left and right switch the player being watched here.
-- `input`: Android also sends the letters as text (handled above), so here only Backspace counts there.
+- `input`: On the room-code page the letters arrive as `DeviceEvent::Text`; the matching letter `Key` is dropped so it does not also move, go back or toggle an overlay.
 - `input`: While the full map is up (or M / Select is pressed to open it) the map consumes the event: the mouse/touch aim, drag and pinch, held pans, zoom keys/shoulders and Accept. A teleport goes to `Game::teleport_to`; the map pauses the game through `holds_input`.
-- `typed`: Feeds keys to the text field being edited; Enter and Esc fall through so they end the edit.
+- `typed`: Feeds the text field being edited: characters from `DeviceEvent::Text`, so every keyboard layout works, Backspace and paste from `Key`. Enter and Esc fall through so they end the edit.
+- `shortcut`: Ctrl or Cmd is held, so a letter is a shortcut, not typing. Not with Alt: Windows reports AltGr (`@` on a German keyboard) as Ctrl+Alt.
 - `drive_cloud`: Runs the account page's cloud requests; call once a frame with the game's save and cloud. It then sets the pause again with `hold`, which counts photo mode and the full map as well as the menus.
 - `run_step`: Shows the rally-run screen the game asks for, over an orbit of the car (the main screen flies along the roads instead); away when a stage is on.
 - `start_car_orbit`: The camera circles the car while a run screen is up.

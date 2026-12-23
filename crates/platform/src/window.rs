@@ -100,12 +100,8 @@ impl<A: App> ApplicationHandler for Runner<A> {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
-        #[cfg(target_os = "android")]
-        if let WindowEvent::KeyboardInput { event, .. } = &ev {
-            let text = event.text.as_ref().filter(|t| event.state == winit::event::ElementState::Pressed && !t.is_empty() && t.chars().all(|c| !c.is_control()));
-            if let Some(t) = text {
-                self.app.input(DeviceEvent::Text(t.to_string()));
-            }
+        if let Some(t) = input::typed_text(&ev) {
+            self.app.input(t);
         }
         if let Some(d) = input::translate_window_event(&ev) {
             self.app.input(d);

@@ -1,4 +1,4 @@
-//! What a raw key, pad button or stick push means to the shell: a menu action, a typed letter or a binding.
+//! What a raw key, pad button or stick push means to the shell: a menu action or a binding.
 
 use game::shell::photo::STICK_DEADZONE;
 use platform::input::{DeviceEvent, PadAxis, PadButton};
@@ -34,32 +34,6 @@ pub(super) fn event_from_device(ev: &DeviceEvent) -> Option<game::input::actions
     }
 }
 
-pub(super) fn key_char(code: &str, shift: bool) -> Option<char> {
-    let c = if let Some(l) = code.strip_prefix("Key") {
-        let l = l.chars().next()?.to_ascii_lowercase();
-        if shift { l.to_ascii_uppercase() } else { l }
-    } else if let Some(d) = code.strip_prefix("Digit") {
-        let d = d.chars().next()?;
-        if shift { ")!@#$%^&*(".chars().nth(d.to_digit(10)? as usize)? } else { d }
-    } else {
-        match (code, shift) {
-            ("Period", false) => '.',
-            ("Period", true) => '>',
-            ("Comma", false) => ',',
-            ("Comma", true) => '<',
-            ("Minus", false) => '-',
-            ("Minus", true) => '_',
-            ("Equal", false) => '=',
-            ("Equal", true) => '+',
-            ("Slash", false) => '/',
-            ("Slash", true) => '?',
-            ("Space", _) => ' ',
-            _ => return None,
-        }
-    };
-    Some(c)
-}
-
 pub(super) fn is_toggle(ev: &DeviceEvent) -> bool {
     matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Escape") || matches!(ev, DeviceEvent::PadButton { button: PadButton::Start, pressed: true, .. })
 }
@@ -91,15 +65,6 @@ pub(super) fn action(ev: &DeviceEvent) -> Option<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn keys_type_letters_digits_and_the_at_sign() {
-        assert_eq!(key_char("KeyA", false), Some('a'));
-        assert_eq!(key_char("KeyA", true), Some('A'));
-        assert_eq!(key_char("Digit2", true), Some('@'));
-        assert_eq!(key_char("Digit7", false), Some('7'));
-        assert_eq!(key_char("Enter", false), None);
-    }
 
     #[test]
     fn escape_and_start_toggle_but_enter_does_not() {

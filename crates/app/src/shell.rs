@@ -22,7 +22,7 @@ use render::{FrameStats, Gpu, Renderer, UiPass};
 use ui::nav::Action;
 use ui::{paint, DrawList, FontMetrics, Quad, Rect, Tree};
 
-use keys::{action, event_from_device, is_press, is_toggle, key_char, stick_push};
+use keys::{action, event_from_device, is_press, is_toggle, stick_push};
 use perf_overlay::Perf;
 use photo::Photo;
 
@@ -79,7 +79,8 @@ pub struct Shell {
     menus: Menus,
     pub touch: game::touch::Controls,
     stick: [i8; 2],
-    mods: [bool; 2],
+    command: bool,
+    alt: bool,
     pub banner: Banner,
     wrong_way: bool,
     hud: Hud,
@@ -129,7 +130,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, ready_t: 0.0, map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], command: false, alt: false, banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, ready_t: 0.0, map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -337,17 +338,18 @@ impl Shell {
             }
         }
         if let (DeviceEvent::Text(t), game::world_systems::run::game::Screen::JoinCode) = (ev, game.systems.run_screen) {
-            for c in t.chars().filter(char::is_ascii_alphanumeric) {
+            for c in t.chars().filter(|c| c.is_ascii_alphabetic() && !self.shortcut()) {
                 game.run_key(&format!("type:{}", c.to_ascii_lowercase()));
             }
             return;
         }
         if let DeviceEvent::Key { code, pressed: true } = ev {
             if game.systems.run_screen == game::world_systems::run::game::Screen::JoinCode {
-                let letters = !cfg!(target_os = "android");
-                let key = if code == "Backspace" { Some("back".to_string()) } else { key_char(code, false).filter(|_| letters).map(String::from) };
-                if let Some(k) = key {
-                    game.run_key(&format!("type:{k}"));
+                if code == "Backspace" {
+                    game.run_key("type:back");
+                    return;
+                }
+                if code.starts_with("Key") || code == "Space" {
                     return;
                 }
             }
@@ -454,14 +456,21 @@ impl Shell {
         self.apply(fx, game);
     }
 
+    fn shortcut(&self) -> bool {
+        self.command && !self.alt
+    }
+
     fn typed(&mut self, ev: &DeviceEvent) -> bool {
         if let DeviceEvent::Text(t) = ev {
-            return self.menus.type_if_editing(t);
+            if !self.shortcut() {
+                self.menus.type_if_editing(t);
+            }
+            return true;
         }
         let DeviceEvent::Key { code, pressed } = ev else { return false };
         match code.as_str() {
-            "ShiftLeft" | "ShiftRight" => self.mods[0] = *pressed,
-            "ControlLeft" | "ControlRight" | "MetaLeft" | "MetaRight" => self.mods[1] = *pressed,
+            "AltLeft" | "AltRight" => self.alt = *pressed,
+            "ControlLeft" | "ControlRight" | "MetaLeft" | "MetaRight" => self.command = *pressed,
             _ => {}
         }
         if !self.menus.is_typing() || code == "Enter" || code == "Escape" {
@@ -470,19 +479,12 @@ impl Shell {
         if *pressed {
             match code.as_str() {
                 "Backspace" => self.menus.backspace(),
-                "KeyV" if self.mods[1] => {
+                "KeyV" if self.shortcut() => {
                     if let Some(t) = platform::clipboard::get_text() {
                         self.menus.type_text(t.trim());
                     }
                 }
-                c if cfg!(target_os = "android") => {
-                    let _ = c;
-                }
-                c => {
-                    if let Some(ch) = key_char(c, self.mods[0]) {
-                        self.menus.type_text(&ch.to_string());
-                    }
-                }
+                _ => {}
             }
         }
         true
@@ -578,7 +580,7 @@ impl Shell {
     pub fn set_away(&mut self, away: bool) {
         self.idle.set_away(away);
         if away {
-            self.mods = [false; 2];
+            (self.command, self.alt) = (false, false);
             if let Some(p) = &mut self.photo {
                 p.let_go();
             }
@@ -889,12 +891,61 @@ mod tests {
     #[test]
     fn a_modifier_held_while_the_window_loses_focus_is_let_go() {
         let Some((_gpu, mut shell)) = shell() else { return };
-        for code in ["MetaLeft", "ShiftLeft"] {
+        for code in ["MetaLeft", "AltLeft"] {
             shell.typed(&DeviceEvent::Key { code: code.into(), pressed: true });
         }
-        assert_eq!(shell.mods, [true, true]);
+        assert!(shell.command && shell.alt);
         shell.set_away(true);
-        assert_eq!(shell.mods, [false, false]);
+        assert!(!shell.command && !shell.alt);
+    }
+
+    fn press(shell: &mut Shell, game: &mut Game, code: &str, text: &str) {
+        shell.input(&DeviceEvent::Text(text.into()), game);
+        shell.input(&DeviceEvent::Key { code: code.into(), pressed: true }, game);
+        shell.input(&DeviceEvent::Key { code: code.into(), pressed: false }, game);
+    }
+
+    fn hold(shell: &mut Shell, game: &mut Game, code: &str, pressed: bool) {
+        shell.input(&DeviceEvent::Key { code: code.into(), pressed }, game);
+    }
+
+    #[test]
+    fn an_email_is_typed_as_the_players_keyboard_layout_spells_it() {
+        let Some((_gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        shell.loading = None;
+        shell.menus.open_at("Settings");
+        for card in ["Settings", "account", "email"] {
+            if let Some(n) = shell.menus.page.as_ref().unwrap().node(card) {
+                shell.menus.tree.focus = Some(n);
+                shell.menus.press(Action::Accept);
+            }
+        }
+        assert!(shell.menus.is_typing());
+        press(&mut shell, &mut game, "KeyQ", "a");
+        press(&mut shell, &mut game, "Quote", "'");
+        hold(&mut shell, &mut game, "ControlLeft", true);
+        hold(&mut shell, &mut game, "AltRight", true);
+        press(&mut shell, &mut game, "KeyQ", "@");
+        hold(&mut shell, &mut game, "AltRight", false);
+        press(&mut shell, &mut game, "KeyC", "c");
+        hold(&mut shell, &mut game, "ControlLeft", false);
+        press(&mut shell, &mut game, "Numpad1", "1");
+        assert_eq!(shell.menus.model.account.email, "a'@1");
+    }
+
+    #[test]
+    fn a_room_code_takes_the_typed_letter_and_the_key_does_nothing_else() {
+        let Some((_gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        shell.loading = None;
+        game.systems.run_screen = game::world_systems::run::game::Screen::JoinCode;
+        let debug = game.debug_overlay;
+        press(&mut shell, &mut game, "KeyQ", "a");
+        press(&mut shell, &mut game, "KeyH", "h");
+        press(&mut shell, &mut game, "KeyE", "e");
+        assert_eq!(game.systems.join_code, "AHE ");
+        assert!(game.debug_overlay == debug && game.systems.run_screen == game::world_systems::run::game::Screen::JoinCode);
     }
 
     #[test]
