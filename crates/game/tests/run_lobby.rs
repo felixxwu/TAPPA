@@ -3,7 +3,7 @@
 use assets::testing::repo_file as read;
 use game::replay::Recording;
 use game::world_systems::run::game::Screen;
-use game::world_systems::run::lobby::{Lobby, Out};
+use game::world_systems::run::lobby::{Lobby, Out, WAIT_S};
 use game::world_systems::run::{stage::Stage, Params, Phase, Run, REPAIR};
 use game::world_systems::NetCmd;
 use game::{Game, LevelFiles, Spawn, TickInput};
@@ -287,6 +287,30 @@ fn a_partner_wreck_shows_a_notice_but_giving_up_does_not() {
     finish(&mut g);
     pump(&mut h, &mut g);
     assert!(h.lobby_wreck_hud().is_none(), "a too-slow finish is not a wreck notice");
+}
+
+#[test]
+fn a_player_still_inside_the_target_when_the_wait_ends_is_told_the_time_ran_out() {
+    let Some((mut h, mut g)) = racing() else { return };
+    h.systems.run.as_mut().unwrap().penalty_s = 100.0;
+    finish(&mut h);
+    pump(&mut h, &mut g);
+    assert_eq!(g.systems.run_screen, Screen::Stage, "the guest drives on");
+    h.tick_no += (WAIT_S * 60.0) as i64;
+    h.tick(&TickInput::default());
+    pump(&mut h, &mut g);
+    let run = g.systems.run.as_ref().unwrap();
+    assert!(run.total_s() < run.target_s && run.penalty_s == 0.0);
+    press(&mut g, "continue");
+    assert_eq!(g.systems.run_screen, Screen::Failed);
+    let header = g.run_page().unwrap().header.join("\n");
+    assert!(header.contains("Out of time"), "{header}");
+    assert!(!header.contains("Too slow") && !header.contains("penalty"), "{header}");
+    press(&mut h, "continue");
+    assert!(h.run_page().unwrap().header.join("\n").contains("penalty"), "the host really did lose to its penalty");
+    press(&mut h, "give_up");
+    pump(&mut h, &mut g);
+    assert_eq!(g.run_page().unwrap().header[0], "Out of time");
 }
 
 #[test]

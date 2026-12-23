@@ -19,6 +19,7 @@ use stage::Stage;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Reason {
     TooSlow,
+    OutOfTime,
     Wrecked,
     Quit,
 }
@@ -226,7 +227,7 @@ impl Run {
 
     pub fn stop(&mut self) {
         if matches!(self.phase, Phase::Countdown | Phase::Driving) {
-            self.phase = Phase::Over(Reason::TooSlow);
+            self.phase = Phase::Over(Reason::OutOfTime);
         }
     }
 
@@ -263,7 +264,7 @@ impl Run {
     }
 
     pub fn can_retry(&self) -> bool {
-        matches!(self.phase, Phase::Over(Reason::Wrecked | Reason::TooSlow)) && self.retries_left > 0 && self.stage.is_some()
+        matches!(self.phase, Phase::Over(Reason::Wrecked | Reason::TooSlow | Reason::OutOfTime)) && self.retries_left > 0 && self.stage.is_some()
     }
 
     pub fn can_restart(&self) -> bool {

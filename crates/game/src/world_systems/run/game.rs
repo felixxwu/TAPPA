@@ -880,7 +880,11 @@ impl Game {
                 let run = self.systems.run.as_ref()?;
                 page.list = true;
                 page.title = format!("Stage {} failed", run.k + 1);
-                let mut header = vec![if run.phase == Phase::Over(Reason::Wrecked) { "Wrecked".to_string() } else { format!("Too slow: {}   Target {}", time_text(run.total_s()), time_text(run.target_s)) }];
+                let mut header = vec![match run.phase {
+                    Phase::Over(Reason::Wrecked) => "Wrecked".to_string(),
+                    Phase::Over(Reason::OutOfTime) => format!("Out of time: the stage ends {} s after the first finish", super::lobby::WAIT_S),
+                    _ => format!("Too slow: {}   Target {}", time_text(run.total_s()), time_text(run.target_s)),
+                }];
                 if run.lost_to_penalty() {
                     header.push(format!("You beat the target on the clock, but the {:.2} s cut penalty lost the stage", run.penalty_s));
                 } else if run.phase == Phase::Over(Reason::TooSlow) && run.penalty_s > 0.0 {
@@ -898,6 +902,7 @@ impl Game {
                 let why = match run.phase {
                     Phase::Over(Reason::TooSlow) if run.lost_to_penalty() => "Too slow after the cut penalty".to_string(),
                     Phase::Over(Reason::TooSlow) => "Too slow".to_string(),
+                    Phase::Over(Reason::OutOfTime) => "Out of time".to_string(),
                     Phase::Over(Reason::Wrecked) => "Wrecked".to_string(),
                     Phase::Over(Reason::Quit) => "You quit".to_string(),
                     _ => format!("You beat the {}", self.car_name(&run.opponent)),
