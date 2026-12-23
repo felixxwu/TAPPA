@@ -192,17 +192,23 @@ impl Slot {
     }
 }
 
-fn front(s: &mut Scene, g: &M4, pal: Pal, bw: f64, slots: &[Slot], z: f64, cx: f64) {
+fn front(s: &mut Scene, g: &M4, pal: Pal, bw: f64, slots: &[Slot], z: f64, cx: f64) -> Option<f64> {
     let gap = 0.5;
     let mut tot = slots.iter().map(Slot::w).sum::<f64>() + gap * (slots.len() as f64 - 1.0);
     let k = (1.0f64).min((bw - 1.2) / tot);
     tot *= k;
     let mut x = -tot / 2.0;
+    let mut door_x = None;
     for sl in slots {
         let w = sl.w() * k;
-        sl.draw(s, g, pal, cx + x + w / 2.0, w, z);
+        let mid = cx + x + w / 2.0;
+        sl.draw(s, g, pal, mid, w, z);
+        if matches!(sl, Slot::Door(_)) {
+            door_x = Some(mid);
+        }
         x += w + gap * k;
     }
+    door_x
 }
 
 fn win(s: &mut Scene, g: &M4, x: f64, y: f64, z: f64, w: f64, h: f64, tc: &str) {
@@ -413,8 +419,9 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             roof(s, &cg, "mono", cw, bd, 0.25, ch, &shade(cc, 0.8), cc, 1.0);
             let mut slots = vec![Slot::Door("#3a3a3a"), Slot::Win(1.8), Slot::Win(1.2)];
             shuf(r, &mut slots);
-            front(s, &cg, pal, cw, &slots, bd / 2.0, 0.0);
-            bx(s, &cg, 1.4, 0.3, 0.9, 0.0, 0.15, bd / 2.0 + 0.5, "#777");
+            if let Some(door_x) = front(s, &cg, pal, cw, &slots, bd / 2.0, 0.0) {
+                bx(s, &cg, 1.4, 0.3, 0.9, door_x, 0.15, bd / 2.0 + 0.5, "#777");
+            }
             flue(s, &cg, cw / 2.0 - 0.8, ch + 0.2, -bd / 4.0, "#444");
             let top = 3.6;
             let za = bd / 2.0 + clear - 0.6;
@@ -842,6 +849,21 @@ mod tests {
         let area: f32 = w.iter().sum();
         let inside = w.iter().all(|v| *v >= 0.0) || w.iter().all(|v| *v <= 0.0);
         (inside && area.abs() > 1e-6).then(|| (w[0] * t[2] + w[1] * t[5] + w[2] * t[8]) / area)
+    }
+
+    #[test]
+    fn a_cabin_doorstep_lies_in_front_of_the_door() {
+        for seed in 0..32 {
+            let shop = build(seed, &Options { style: "cabin".into(), ..Options::default() });
+            let wall = shop.info.bd / 2.0;
+            let middle = |y: f64, z: std::ops::Range<f64>| {
+                let xs: Vec<f32> = shop.mesh.pos.chunks(3).filter(|p| (p[1] as f64 - y).abs() < 1e-3 && z.contains(&(p[2] as f64 - wall))).map(|p| p[0]).collect();
+                assert!(!xs.is_empty(), "seed {seed}: nothing {y} m high");
+                (xs.iter().copied().fold(f32::MAX, f32::min) + xs.iter().copied().fold(f32::MIN, f32::max)) / 2.0
+            };
+            let (door, step) = (middle(2.0, 0.0..0.1), middle(0.3, 0.94..0.96));
+            assert!((door - step).abs() < 0.01, "seed {seed}: door at {door}, step at {step}");
+        }
     }
 
     #[test]
