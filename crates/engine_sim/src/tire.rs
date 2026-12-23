@@ -120,6 +120,27 @@ mod tests {
     }
 
     #[test]
+    fn the_fall_past_the_peak_is_spread_over_the_fall_span() {
+        let (peak, plateau, span) = (0.1, 0.6, 2.0);
+        let quarter_way = grip_curve(peak, plateau, span, peak + 0.25 * span * peak);
+        assert!((quarter_way - (1.0 - 0.4 * 0.15625)).abs() < 1e-9, "{quarter_way}");
+    }
+
+    #[test]
+    fn a_tyre_loses_grip_per_newton_as_the_pressure_on_it_rises() {
+        assert_eq!(load_factor(10_000.0, 0.5, 8_000.0, 0.2), 0.5);
+        assert_eq!(load_factor(10_000.0, 0.5, 2_000.0, 0.2), 1.0);
+        assert_eq!(load_factor(10_000.0, 0.5, 0.0, 0.2), 1.0);
+        assert_eq!(load_factor(10_000.0, 0.5, 8_000.0, 0.0), 1.0);
+    }
+
+    #[test]
+    fn the_peak_slip_follows_the_pressure_against_the_reference() {
+        assert!((peak_slip_scale(10_000.0, 0.5, 2_880.0, 0.2) - 1.2).abs() < 1e-9);
+        assert_eq!(peak_slip_scale(0.0, 0.5, 2_880.0, 0.2), 1.0);
+    }
+
+    #[test]
     fn low_speed_boost_fades_out_at_the_limit() {
         assert_eq!(low_speed_grip_boost(36.0, 2.0, 0.0, 1.0, 0.0), 2.0);
         assert_eq!(low_speed_grip_boost(36.0, 2.0, 0.0, 0.4, 0.5), 1.0);

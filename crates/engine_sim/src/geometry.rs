@@ -231,6 +231,93 @@ mod tests {
         assert_eq!(ground_camber(0.0, 1.0, Vec3::new(0.0, -1.0, 0.0)), 0.0, "a flat roof-down contact is not a tilt");
     }
 
+    fn close(a: f32, b: f64) {
+        assert!((a as f64 - b).abs() < 1e-6, "{a} is not {b}");
+    }
+
+    #[test]
+    fn a_quarter_turn_of_the_rack_swings_the_hub_a_quarter_turn_round_the_steering_axis() {
+        let g = AxleGeometry { scrub_radius_m: 0.05, mech_trail_m: 0.03, ..AxleGeometry::default() };
+        for side in [-1.0f32, 1.0] {
+            let f = wheel_frame(&g, side, 0.0, std::f32::consts::FRAC_PI_2, 0.3, true);
+            let (x, z) = (side as f64 * 0.05, 0.03);
+            close(f.axis_ground.x, -x);
+            close(f.axis_ground.z, -z);
+            close(f.hub_offset.x - f.axis_ground.x, z);
+            close(f.hub_offset.z - f.axis_ground.z, -x);
+        }
+    }
+
+    #[test]
+    fn steering_never_changes_how_far_the_hub_is_from_the_steering_axis() {
+        let g = AxleGeometry { scrub_radius_m: 0.05, mech_trail_m: 0.03, ..AxleGeometry::default() };
+        for rack in [-0.6f32, -0.2, 0.3, 0.7] {
+            let f = wheel_frame(&g, 1.0, 0.0, rack, 0.3, true);
+            close((f.hub_offset - f.axis_ground).length(), 0.05f64.hypot(0.03));
+        }
+    }
+
+    #[test]
+    fn the_steering_axis_leans_back_by_the_caster_and_inward_by_the_kingpin_angle() {
+        let g = AxleGeometry { caster_deg: 20.0, kingpin_deg: 10.0, ..AxleGeometry::default() };
+        for side in [-1.0f32, 1.0] {
+            let a = wheel_frame(&g, side, 0.0, 0.0, 0.3, true).axis_dir;
+            close(a.length(), 1.0);
+            close(a.z / a.y, 20f64.to_radians().tan());
+            close(a.x / a.y, -side as f64 * 10f64.to_radians().tan());
+        }
+        assert_eq!(wheel_frame(&AxleGeometry::default(), 1.0, 0.0, 0.2, 0.3, true).axis_dir, Vec3::new(0.0, 1.0, 0.0));
+    }
+
+    #[test]
+    fn travel_adds_its_curve_to_the_static_toe_camber_and_caster() {
+        let g = AxleGeometry {
+            caster_deg: 4.0,
+            mech_trail_m: 0.02,
+            static_camber_deg: 1.0,
+            static_toe_deg: 0.5,
+            bump_steer_deg: [2.0, 10.0],
+            camber_gain_deg: [3.0, 20.0],
+            caster_gain_deg: [10.0, 0.0],
+            ..AxleGeometry::default()
+        };
+        let f = wheel_frame(&g, 1.0, 0.1, 0.0, 0.3, true);
+        close(f.yaw, (0.5f64 + 0.2 + 0.1).to_radians());
+        close(f.camber, (1.0f64 + 0.3 + 0.2).to_radians());
+        close(f.trail_m, 0.02 + 0.3 * (5f64.to_radians().tan() - 4f64.to_radians().tan()));
+        let steered = wheel_frame(&g, 1.0, 0.1, 0.3, 0.3, true);
+        close(steered.camber - f.camber, -0.3 * 5f64.to_radians().sin());
+    }
+
+    #[test]
+    fn every_authored_number_reaches_its_own_field_on_its_own_axle() {
+        let keys = [
+            "caster_deg", "kingpin_deg", "scrub_radius_m", "mech_trail_m", "static_camber_deg", "static_toe_deg", "bump_steer_deg_per_m",
+            "bump_steer_deg_per_m2", "camber_gain_deg_per_m", "camber_gain_deg_per_m2", "caster_gain_deg_per_m", "caster_gain_deg_per_m2",
+        ];
+        let mut seen = vec![AxleGeometry::default()];
+        for key in keys {
+            let mut set = AxleGeometry::default();
+            assert!(set.set(key, 1.5), "{key}");
+            let mut config = serde_json::json!({});
+            config[format!("{key}_front")] = 1.5.into();
+            assert_eq!(AxleGeometry::from_json(&config, true), set, "{key}");
+            assert!(AxleGeometry::from_json(&config, false).is_neutral(), "{key} leaked to the rear axle");
+            assert!(!seen.contains(&set), "{key} shares a field");
+            seen.push(set);
+        }
+        assert!(!AxleGeometry::default().set("no_such_key", 1.0));
+    }
+
+    #[test]
+    fn either_camber_effect_turns_camber_on_in_the_tyre() {
+        for key in ["tire_camber_grip_loss", "tire_camber_thrust"] {
+            assert!(CamberTyre::from_json(&serde_json::json!({ key: 0.2 })).uses_camber(), "{key}");
+        }
+        let trail_only = CamberTyre::from_json(&serde_json::json!({ "tire_pneumatic_trail_m": 0.03 }));
+        assert_eq!((trail_only.pneumatic_trail_m, trail_only.uses_camber()), (0.03, false));
+    }
+
     #[test]
     fn camber_in_the_tyre_is_off_by_default() {
         assert!(!CamberTyre::default().uses_camber());
