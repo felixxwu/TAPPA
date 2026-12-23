@@ -98,7 +98,7 @@ let browser;
 try {
   const { chromium } = await loadPlaywright();
   for (let i = 0; ; i++) {
-    try { await fetch(`http://localhost:${port}/`); break; } catch { if (i > 50) throw new Error('server did not start'); await new Promise((r) => setTimeout(r, 100)); }
+    try { await (await fetch(`http://localhost:${port}/`)).arrayBuffer(); break; } catch { if (i > 50) throw new Error('server did not start'); await new Promise((r) => setTimeout(r, 100)); }
   }
   browser = await chromium.launch(wholeGame
     ? { channel: 'chromium', args: ['--enable-unsafe-webgpu', '--enable-gpu', '--autoplay-policy=no-user-gesture-required'] }
