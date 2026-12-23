@@ -280,38 +280,47 @@ fn apply_part(cfg: &mut Config, base: &Config, row: &C, level: f64) {
     }
 }
 
+fn within_reach(key: &str, v: f64) -> f64 {
+    let reach = tune_reach(key).unwrap_or(0.0);
+    v.clamp(-reach, reach)
+}
+
 fn car_default_axis(spec: Option<&C>, key: &str) -> f64 {
-    spec.and_then(|s| s.get("tuning")).and_then(|t| t.get(key)).and_then(C::as_f64).unwrap_or(0.0)
+    within_reach(key, spec.and_then(|s| s.get("tuning")).and_then(|t| t.get(key)).and_then(C::as_f64).unwrap_or(0.0))
 }
 
 fn tune_axis(spec: Option<&C>, owned: &Value, key: &str) -> f64 {
-    owned["tuning"].get(key).and_then(Value::as_f64).unwrap_or_else(|| car_default_axis(spec, key)).clamp(-1.0, 1.0)
+    owned["tuning"].get(key).and_then(Value::as_f64).map_or_else(|| car_default_axis(spec, key), |v| within_reach(key, v))
 }
 
 pub fn gearbox_upgraded(owned: &Value) -> bool {
     level_on(owned, "gearbox").is_some_and(|l| l > 1)
 }
 
-pub const TUNE_KEYS: [&str; 4] = ["grip_balance", "brake_bias", "aero_balance", "torque_split"];
+pub const TUNE_AXES: [(&str, f64); 4] = [("grip_balance", 0.2), ("brake_bias", 1.0), ("aero_balance", 1.0), ("torque_split", 0.3)];
+
+pub fn tune_reach(key: &str) -> Option<f64> {
+    TUNE_AXES.iter().find(|(k, _)| *k == key).map(|(_, reach)| *reach)
+}
 
 pub fn tuning_of(cat: &Catalogue, owned: &Value) -> [f32; 4] {
     let spec = owned["model_id"].as_str().and_then(|id| car_spec(cat, id));
-    TUNE_KEYS.map(|k| tune_axis(spec, owned, k) as f32)
+    TUNE_AXES.map(|(k, _)| tune_axis(spec, owned, k) as f32)
 }
 
 pub fn tuning_default_of(cat: &Catalogue, owned: &Value) -> [f32; 4] {
     let spec = owned["model_id"].as_str().and_then(|id| car_spec(cat, id));
-    TUNE_KEYS.map(|k| car_default_axis(spec, k).clamp(-1.0, 1.0) as f32)
+    TUNE_AXES.map(|(k, _)| car_default_axis(spec, k) as f32)
 }
 
 pub fn set_tuning(game: &mut Game, key: &str, v: f64) {
-    if !TUNE_KEYS.contains(&key) || !game.profile.owned["model_id"].is_string() {
+    if tune_reach(key).is_none() || !game.profile.owned["model_id"].is_string() {
         return;
     }
     if !game.profile.owned["tuning"].is_object() {
         game.profile.owned["tuning"] = json!({});
     }
-    game.profile.owned["tuning"][key] = json!(v.clamp(-1.0, 1.0));
+    game.profile.owned["tuning"][key] = json!(within_reach(key, v));
     let (damage, engine) = (game.car.damage.clone(), game.car.drivetrain.engine.clone());
     apply(game);
     game.car.damage = damage;

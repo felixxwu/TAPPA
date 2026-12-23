@@ -13,6 +13,7 @@ use super::account::{self, Cmd, Driver};
 use super::conflict;
 use super::settings::{self, AccountModel, DeviceReport, Settings, SettingsModel, SettingsPage};
 use super::tune;
+use crate::fitting::TUNE_AXES;
 use super::wreck;
 use ui::layout::{Kind, NodeId, Rect};
 use ui::nav::{self, Action, Nav};
@@ -931,14 +932,14 @@ impl Menus {
             tune::RESET => {
                 self.tune = self.tune_default;
                 self.refresh(key);
-                tune::AXES.iter().zip(self.tune_default).map(|(a, v)| Effect::Tune(a.0.into(), v)).collect()
+                TUNE_AXES.iter().zip(self.tune_default).map(|(a, v)| Effect::Tune(a.0.into(), v)).collect()
             }
             _ => vec![],
         }
     }
 
     fn set(&mut self, key: &str, v: f32) -> Vec<Effect> {
-        if let (View::Tune, Some(i)) = (self.view, tune::AXES.iter().position(|a| a.0 == key)) {
+        if let (View::Tune, Some(i)) = (self.view, TUNE_AXES.iter().position(|a| a.0 == key)) {
             self.tune[i] = v;
             self.refresh(key);
             return vec![Effect::Tune(key.into(), v)];

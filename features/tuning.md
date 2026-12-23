@@ -7,14 +7,14 @@ helper `tune_axis`); the brake-bias split in `engine_sim::drivetrain::Drivetrain
 
 **UI:** `crates/game/src/pages/tune.rs` (the page), opened by the pause menu's Car submenu "Tune car" row (`View::Tune` in `crates/game/src/pages/menus.rs`); the slider effect `Effect::Tune` is applied in `crates/app/src/shell/effects.rs` through `fitting::set_tuning`.
 
-**Tests:** `crates/game/tests/pages.rs` (tune page keyboard nav), `crates/game/tests/fitting.rs` (`set_tuning`, `tuning_mid_stage_neither_mends_the_car_nor_refills_its_nitrous`).
+**Tests:** `crates/game/tests/pages.rs` (tune page keyboard nav), `crates/game/tests/fitting.rs` (`set_tuning`, `tuning_mid_stage_neither_mends_the_car_nor_refills_its_nitrous`, `a_saved_tuning_past_the_end_of_its_slider_drives_like_the_end_of_the_slider`).
 
 Tuning is a free, reversible per-car handling nudge, stored as a `tuning` object on each
 owned car record and applied when the car is fitted. It is never written back to the
 authored config.
 
-**The pause menu sets it.** Car → "Tune car" opens a page with three sliders (handling, brake
-balance, aero grip) and a "Reset to car default" row. Each move calls `fitting::set_tuning`,
+**The pause menu sets it.** Car → "Tune car" opens a page with sliders for handling, brake
+balance and aero grip (and torque split on an all-wheel drive car with the Gearbox upgrade) and a "Reset to car default" row. Each move calls `fitting::set_tuning`,
 which writes the value onto the driven car's record (`profile.owned`, so it is saved with
 the car) and re-fits the live car through `fitting::apply`. The page is open mid-stage too, so
 `set_tuning` puts the car's damage and engine state back after the re-fit: a slider never mends
@@ -24,17 +24,17 @@ with left/right. `engine_detune` has no slider (removed on purpose); a record th
 
 ## Per-car defaults
 
-Each car in `config/catalogue/cars.json` has a `tuning` object (`grip_balance`, `brake_bias`, `aero_balance`, each -1..+1, 0 = neutral) giving where its sliders start. `fitting::tune_axis` uses the car's saved value if the record has one and the car's default otherwise; `fitting::tuning_default_of` is what "Reset to car default" returns to. Today every car is neutral except the Focus (`focus`, +0.05 grip balance, a little towards oversteer) and the MX-5 (`mx5`) and Charger (`charger`), both -0.05, a little towards understeer. A saved value (including one set back to the default) always wins.
+Each car in `config/catalogue/cars.json` has a `tuning` object (`grip_balance`, `brake_bias`, `aero_balance`, within the slider's reach, 0 = neutral) giving where its sliders start. `fitting::tune_axis` uses the car's saved value if the record has one and the car's default otherwise; `fitting::tuning_default_of` is what "Reset to car default" returns to. Today every car is neutral except the Focus (`focus`, +0.05 grip balance, a little towards oversteer) and the MX-5 (`mx5`) and Charger (`charger`), both -0.05, a little towards understeer. A saved value (including one set back to the default) always wins.
 
 ## The axes
 
 `tuning = { grip_balance, brake_bias, aero_balance, torque_split, engine_detune }`. The first four are
-sliders stored in `[-1, +1]` (clamped by `tune_axis`), default `0` = neutral. The Tune page limits how far each reaches (`tune::RANGES`): handling ±20% in 1% steps, brake and aero ±100% in 5% steps, torque split ±30% in 1% steps.
+sliders, default `0` = neutral. `fitting::TUNE_AXES` says how far each one reaches, and both the Tune page and the car use it, so a saved value past the end of its slider (saves from when every slider reached ±100%) drives like the end the slider shows: handling ±20% in 1% steps, brake and aero ±100% in 5% steps, torque split ±30% in 1% steps.
 `engine_detune` is a direct `[0, 1]` torque scale, default `1` (full power).
 
 | Axis | Range | Maps to |
 |------|-------|---------|
-| `grip_balance` | −1 understeer ↔ +1 oversteer | `wheel_friction_slip_front × (1 + t·tuning_grip_authority)`, `_rear × (1 − t·tuning_grip_authority)` |
+| `grip_balance` | −0.2 understeer ↔ +0.2 oversteer | `wheel_friction_slip_front × (1 + t·tuning_grip_authority)`, `_rear × (1 − t·tuning_grip_authority)` |
 | `brake_bias` | −1 rearward ↔ +1 forward | `brake_bias_front + t·tuning_brake_authority` |
 | `aero_balance` | −1 front ↔ +1 rear | `downforce_front × (1 − t·tuning_aero_authority)`, `downforce_rear × (1 + t·tuning_aero_authority)` |
 | `torque_split` | −0.3 rear ↔ +0.3 front (all-wheel drive only) | `diff_center_split_front + t` (clamped 0..1; the base 0.4 = 60% rear, for stock and upgraded AWD alike), only with the Gearbox upgrade (`fitting::gearbox_upgraded`); `tune::Split` decides the row: hidden on non-AWD cars, a "unlock it with the Gearbox upgrade" hint on AWD cars without it, otherwise the slider reading "n% front" |

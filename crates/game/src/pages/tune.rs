@@ -1,6 +1,7 @@
 //! The car tuning page opened from the pause menu: grip, brake and aero balance sliders.
 
 use super::common::{back_button, slider_row, Page};
+use crate::fitting::TUNE_AXES;
 use ui::layout::Kind;
 use ui::nav::{Nav, Opts};
 use ui::theme::{self, Role};
@@ -8,16 +9,16 @@ use ui::{NodeId, Tree};
 
 pub const RESET: &str = "reset";
 
-pub const AXES: [(&str, &str, &str, &str); 4] = [
-    ("grip_balance", "Handling", "Understeer", "Oversteer"),
-    ("brake_bias", "Brake balance", "Rear", "Front"),
-    ("aero_balance", "Aero grip", "Front", "Rear"),
-    ("torque_split", "Torque split", "Rear", "Front"),
+const LABELS: [(&str, &str, &str); 4] = [
+    ("Handling", "Understeer", "Oversteer"),
+    ("Brake balance", "Rear", "Front"),
+    ("Aero grip", "Front", "Rear"),
+    ("Torque split", "Rear", "Front"),
 ];
 
-pub const SPLIT_AXIS: usize = 3;
+const SPLIT_AXIS: usize = 3;
 
-pub const RANGES: [(f32, f32); 4] = [(0.2, 0.01), (1.0, 0.05), (1.0, 0.05), (0.3, 0.01)];
+const STEPS: [f32; 4] = [0.01, 0.05, 0.05, 0.01];
 
 pub fn shown(v: f32) -> String {
     let p = (v * 100.0).round() as i32;
@@ -61,8 +62,8 @@ pub fn build(tree: &mut Tree, values: [f32; 4], split: Split) -> Page {
     if let Kind::Label { wrap, .. } = &mut tree.m(note).kind {
         *wrap = true;
     }
-    for (i, (((key, name, lo, hi), v), (reach, step))) in AXES.into_iter().zip(values).zip(RANGES).enumerate() {
-        let v = v.clamp(-reach, reach);
+    for (i, (key, reach)) in TUNE_AXES.into_iter().enumerate() {
+        let ((name, lo, hi), step, v, reach) = (LABELS[i], STEPS[i], values[i], reach as f32);
         let mut text = shown(v);
         if i == SPLIT_AXIS {
             match split {

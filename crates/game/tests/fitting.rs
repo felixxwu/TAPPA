@@ -354,23 +354,46 @@ fn tuning_is_clamped_and_unknown_axes_are_ignored() {
     let Some(mut g) = game() else { return };
     drive(&mut g, &[]);
     fitting::set_tuning(&mut g, "grip_balance", 5.0);
-    assert_eq!(fitting::tuning_of(&g.catalogue, &g.profile.owned)[0], 1.0);
+    assert_eq!(fitting::tuning_of(&g.catalogue, &g.profile.owned)[0], fitting::tune_reach("grip_balance").unwrap() as f32);
     let before = g.profile.owned.clone();
     fitting::set_tuning(&mut g, "engine_detune", 0.2);
     assert_eq!(g.profile.owned, before);
 }
 
 #[test]
+fn a_saved_tuning_past_the_end_of_its_slider_drives_like_the_end_of_the_slider() {
+    let Some(mut g) = game() else { return };
+    drive(&mut g, &[]);
+    let axes = ["grip_balance", "brake_bias", "aero_balance"];
+    let handling = |g: &Game| {
+        let c = &g.car.drivetrain.cfg;
+        (c.wheel_friction_slip_front, c.wheel_friction_slip_rear, c.brake_bias_front, g.fitted.f64("downforce_front"), g.fitted.f64("downforce_rear"))
+    };
+    for side in [-1.0, 1.0] {
+        for key in axes {
+            g.profile.owned["tuning"][key] = json!(side * fitting::tune_reach(key).unwrap());
+        }
+        fitting::apply(&mut g);
+        let at_the_end = handling(&g);
+        for key in axes {
+            g.profile.owned["tuning"][key] = json!(side * 5.0);
+        }
+        fitting::apply(&mut g);
+        assert_eq!(handling(&g), at_the_end);
+    }
+}
+
+#[test]
 fn a_car_without_saved_tuning_starts_from_its_own_default_and_a_saved_value_wins() {
     let (Some(mut plain), Some(mut g)) = (game(), game()) else { return };
     let mut spec = g.catalogue.cars[0].to_json();
-    spec["tuning"] = json!({"grip_balance": 0.25});
+    spec["tuning"] = json!({"grip_balance": 0.125});
     g.catalogue.cars[0] = config::Value::from_json(&spec);
     drive(&mut plain, &[]);
     fitting::set_tuning(&mut plain, "grip_balance", 0.0);
     drive(&mut g, &[]);
-    assert_eq!(fitting::tuning_default_of(&g.catalogue, &g.profile.owned), [0.25, 0.0, 0.0, 0.0]);
-    assert_eq!(fitting::tuning_of(&g.catalogue, &g.profile.owned), [0.25, 0.0, 0.0, 0.0]);
+    assert_eq!(fitting::tuning_default_of(&g.catalogue, &g.profile.owned), [0.125, 0.0, 0.0, 0.0]);
+    assert_eq!(fitting::tuning_of(&g.catalogue, &g.profile.owned), [0.125, 0.0, 0.0, 0.0]);
     let front = |gm: &Game| gm.car.drivetrain.cfg.wheel_friction_slip_front;
     assert!(front(&g) > front(&plain), "a default towards oversteer gives the front more grip than neutral");
     fitting::set_tuning(&mut g, "grip_balance", 0.0);
