@@ -170,7 +170,9 @@ geometry (`caster_deg`, `kingpin_deg`, `scrub_radius_m`, `mech_trail_m`, `static
 defaults in `config/game.toml`). All 0 is neutral: the wheel heading is exactly the rack angle. One
 pure function, `engine_sim::geometry::wheel_frame`, turns (travel from ride height, rack angle)
 into heading, camber, hub offset and steering axis, and both the physics and the drawn wheel
-(`game::car_visual::wheel_poses`) call it. Travel is measured from ride height
+(`game::car_visual::wheel_poses`) call it. An axle with mounting points
+(`suspension_mounts_front/rear`) takes its camber, caster and bump steer from the solved arms instead
+of the curves (`engine_sim::linkage`), and a `leaf_axle` leans both wheels with the axle. Travel is measured from ride height
 (`WheelParams::travel_from_ride`; the static compression is worked out in `Car::spawn`), so
 authored static values hold standing still. The strut stays a straight line: geometry changes the
 wheel's angles and the drawn hub, not where the ray casts from.

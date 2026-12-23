@@ -1,5 +1,6 @@
 //! Suspension geometry: where a wheel points and sits for a given suspension travel and rack angle.
 
+use crate::linkage::{Mounts, TravelTable, Turn, Upright};
 use gdcompat::Vec3;
 use serde_json::Value;
 
@@ -14,6 +15,8 @@ pub struct AxleGeometry {
     pub bump_steer_deg: [f64; 2],
     pub camber_gain_deg: [f64; 2],
     pub caster_gain_deg: [f64; 2],
+    pub solved: Option<TravelTable>,
+    pub solid_axle: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -58,7 +61,32 @@ impl AxleGeometry {
             bump_steer_deg: [f("bump_steer_deg_per_m"), f("bump_steer_deg_per_m2")],
             camber_gain_deg: [f("camber_gain_deg_per_m"), f("camber_gain_deg_per_m2")],
             caster_gain_deg: [f("caster_gain_deg_per_m"), f("caster_gain_deg_per_m2")],
+            ..AxleGeometry::default()
         }
+    }
+
+    pub fn mounted(mut self, mounts: Option<Mounts>, half_track: f64, wheel_radius: f64, bump_stop: f64, steered: bool) -> Self {
+        let Some(mounts) = mounts else { return self };
+        let upright = if steered {
+            Upright::steered(wheel_radius, self.caster_deg.to_radians(), self.kingpin_deg.to_radians(), self.scrub_radius_m, self.mech_trail_m)
+        } else {
+            Upright::unsteered(wheel_radius)
+        };
+        self.solved = Some(TravelTable::solve(upright, mounts, half_track, bump_stop));
+        self
+    }
+
+    pub fn on_solid_axle(mut self, half_track: f64) -> Self {
+        self.solid_axle = true;
+        self.camber_gain_deg = [-(1.0 / half_track).to_degrees(), 0.0];
+        self
+    }
+
+    fn turned_by(&self, travel: f64) -> Turn {
+        self.solved.map_or_else(
+            || Turn { toe: curve(self.bump_steer_deg, travel).to_radians(), camber: curve(self.camber_gain_deg, travel).to_radians(), caster: curve(self.caster_gain_deg, travel).to_radians() },
+            |table| table.at(travel),
+        )
     }
 
     pub fn set(&mut self, key: &str, v: f64) -> bool {
@@ -76,6 +104,9 @@ impl AxleGeometry {
             "caster_gain_deg_per_m" => self.caster_gain_deg[0] = v,
             "caster_gain_deg_per_m2" => self.caster_gain_deg[1] = v,
             _ => return false,
+        }
+        if key.contains("_per_m") {
+            self.solved = None;
         }
         true
     }
@@ -95,12 +126,13 @@ pub fn wheel_frame(g: &AxleGeometry, side: f32, compression: f64, rack: f32, whe
     }
     let s = side as f64;
     let rad = |deg: f64| deg.to_radians();
-    let toe = rad(g.static_toe_deg + curve(g.bump_steer_deg, compression));
+    let moved = g.turned_by(compression);
+    let toe = rad(g.static_toe_deg) + moved.toe;
     let yaw = rack as f64 + s * toe;
-    let caster = rad(g.caster_deg + curve(g.caster_gain_deg, compression));
+    let caster = rad(g.caster_deg) + moved.caster;
     let kingpin = rad(g.kingpin_deg);
     let steer_camber = if steered { -s * rack as f64 * libm::sin(caster) } else { 0.0 };
-    let camber = rad(g.static_camber_deg + curve(g.camber_gain_deg, compression)) + steer_camber;
+    let camber = rad(g.static_camber_deg) + moved.camber + steer_camber;
     let (sc, ck) = (libm::sin(caster), libm::cos(caster));
     let (sk, ckp) = (libm::sin(kingpin), libm::cos(kingpin));
     let axis_dir = Vec3::new((-s * sk * ck) as f32, (ck * ckp) as f32, (sc * ckp) as f32).normalized();
@@ -145,6 +177,7 @@ mod tests {
             bump_steer_deg: [0.5, 0.0],
             camber_gain_deg: [-8.0, 0.0],
             caster_gain_deg: [0.0, 0.0],
+            ..AxleGeometry::default()
         }
     }
 
@@ -307,6 +340,27 @@ mod tests {
             seen.push(set);
         }
         assert!(!AxleGeometry::default().set("no_such_key", 1.0));
+    }
+
+    #[test]
+    fn mounting_points_replace_the_curves_and_keep_the_static_angles() {
+        let mounts = Mounts::Swing { pivots: [[0.6, 0.0, -0.45], [0.2, 0.0, -0.35]] };
+        let g = geo().mounted(Some(mounts), 0.75, 0.3, 0.2, false);
+        let (rest, up, plain) = (wheel_frame(&g, 1.0, 0.0, 0.0, 0.3, false), wheel_frame(&g, 1.0, 0.1, 0.0, 0.3, false), wheel_frame(&geo(), 1.0, 0.1, 0.0, 0.3, false));
+        close(rest.camber, (-1.5f64).to_radians());
+        assert!((up.camber - plain.camber).abs() > 0.005 && up.camber < rest.camber);
+        assert_eq!(geo().mounted(None, 0.75, 0.3, 0.2, false), geo());
+        let mut tried = g;
+        assert!(tried.set("camber_gain_deg_per_m", 0.0) && tried.solved.is_none(), "a curve typed in by hand takes over");
+    }
+
+    #[test]
+    fn a_solid_axle_leans_both_wheels_by_its_own_tilt() {
+        let g = AxleGeometry::default().on_solid_axle(0.8);
+        let half_gap = 0.08;
+        let (r, l) = (wheel_frame(&g, 1.0, half_gap, 0.0, 0.3, false), wheel_frame(&g, -1.0, -half_gap, 0.0, 0.3, false));
+        let tilt = (half_gap / 0.8).atan();
+        assert!((r.camber as f64 + tilt).abs() < 1e-3 && (l.camber as f64 - tilt).abs() < 1e-3, "{} {}", r.camber, l.camber);
     }
 
     #[test]

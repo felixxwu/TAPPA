@@ -34,6 +34,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/engine_sim/src/geometry.rs`
 
 - `(module)`: Suspension geometry: where a wheel points and sits for a given suspension travel and rack angle. One pure function, [`wheel_frame`], is used by BOTH the physics (the tyre's heading) and the renderer (the drawn wheel pose), so what is drawn can never disagree with what the tyre does. Every number defaults to 0; an all-zero [`AxleGeometry`] is *neutral* and gives back exactly the rack angle with no camber and no hub offset, so a car without authored geometry steers by the plain rack angle. Conventions (the car's own frame, as the physics and the renderer use it): +X right, +Y up, -Z forward. `side` is +1 for a right wheel and -1 for a left one. A positive rack angle turns the nose to the left (rotation about +Y). Toe is positive when toed *in*; camber is positive when the top of the tyre leans *out*; caster is positive when the steering axis leans back at the top; kingpin is positive when it leans in at the top; scrub radius is positive when the axis meets the ground inboard of the tyre centre. Compression `x` is `rest_length - suspension_length` in metres (positive = bumped).
+- `mounted`: Solves the axle's mounting points, after which the table replaces the three curves. `set` on a `_per_m` key drops the table, so `--rig-geometry` can still try a curve.
 - `AxleGeometry`: One axle's authored geometry. Angles in degrees as authored; the curves are `a·x + b·x²` of compression `x` in metres.
 - `CamberTyre`: Tyre-side numbers that read the camber (global, not per axle).
 - `grip_loss`: Grip lost per radian² of camber off the ground.
@@ -57,6 +58,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `MAX_LEAN`: The most a tyre is ever treated as leaning off the ground, radians (about 34 degrees). A tyre on its side wall or a car on its roof is no longer a cambered tyre, and an unbounded angle would let `tire_camber_grip_loss` take all of its grip.
 - `ground_camber`: The lean of a tyre off the ground, radians, positive = top out: its lean on the car, minus how far the ground tilts under the car. `normal_local` is the contact normal in the car's frame. Always within `±MAX_LEAN`, and finite for a car upside down.
 - `ground_camber`: The tilt is measured against the car's up axis whichever way up it is, so a roof-down car reads as a steep tilt, not as ±180 degrees.
+
+## `crates/engine_sim/src/linkage.rs`
+
+- `Mounts`: Body-side points. `TravelTable::solve` takes x from the car's middle and shifts it to the hub.
+- `Upright`: Wheel-side ball joints, relative to the hub. For a strut the upper one is replaced by the strut top, because the strut is the steering axis.
+- `Solver::gaps`: Six numbers that are all zero when every arm has its own length and the hub is at the wanted height. A strut swaps the two upper arms for "the strut top stays on the upright's line".
+- `Solver::settle`: Newton's method from the last solved height, so each step starts close. It gives up when the arms cannot reach, and the table then holds the last good angle.
+- `TravelTable::reach`: The travel the arms cover, cut at the bump stop.
 
 ## `crates/engine_sim/src/tire.rs`
 

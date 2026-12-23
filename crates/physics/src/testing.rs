@@ -79,7 +79,12 @@ pub fn template() -> serde_json::Value {
     for key in ["damping_ratio", "tire_pneumatic_trail_m", "tire_camber_grip_loss", "diff_lock_axle", "diff_lock_center"] {
         s.config.set_num(key, 0.0).unwrap();
     }
-    s.to_json()
+    let mut setup = s.to_json();
+    for w in setup["wheels"].as_array_mut().into_iter().flatten() {
+        w["props"]["mounts"] = serde_json::Value::Null;
+        w["props"]["solid_axle"] = false.into();
+    }
+    setup
 }
 
 pub fn synthetic_setup(car: &CarConfig, template: &serde_json::Value) -> serde_json::Value {

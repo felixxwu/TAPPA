@@ -219,6 +219,8 @@ fn wheels(spec: &Value, cfg: &Config) -> Json {
                     "wheel_roll_influence": 0.1,
                     "use_as_steering": front,
                     "use_as_traction": !front,
+                    "mounts": spec.get(if front { "suspension_mounts_front" } else { "suspension_mounts_rear" }).map(Value::to_json),
+                    "solid_axle": spec.get(if front { "suspension_front" } else { "suspension_rear" }).and_then(Value::as_str) == Some("leaf_axle"),
                 },
             })
         })

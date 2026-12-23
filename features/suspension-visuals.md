@@ -3,7 +3,7 @@
 **Source:** `crates/models/src/suspension.rs` (`Rig`, `Kind`), `crates/app/src/suspension.rs` (`rig`), `crates/render/src/car.rs` (`Rig`, `Car::pose_rig`), `config/catalogue/cars.json` (`suspension_front`, `suspension_rear`)
 **Tests:** `crates/models/src/suspension.rs` (unit), `crates/app/src/viewer.rs` (`every_catalogue_car_has_a_body_and_four_wheels_in_the_imported_car_scene`), `crates/game/tests/run.rs` (`a_drivetrain_conversion_changes_the_drawn_car_so_its_driveshafts_follow_the_driven_wheels`)
 
-The arms, springs, brakes, axles and driveshafts between a car's wheels and its body. It is looks only: physics never reads it, and it never shows from the chase camera. Low cameras, replays, jumps and crashes show it, most of all on cars with open undersides (f150, acty).
+The arms, springs, brakes, axles and driveshafts between a car's wheels and its body. It is looks only: physics has its own mounting points ([suspension-geometry.md](suspension-geometry.md)), and it never shows from the chase camera. Low cameras, replays, jumps and crashes show it, most of all on cars with open undersides (f150, acty).
 
 ## Types
 
@@ -25,7 +25,7 @@ A new type is a `Kind`, its name in `Kind::parse`, and a method on `Side`.
 
 ## How it moves
 
-`Rig::build` makes the whole mesh again from the four wheel poses. The triangle list never changes, only the points, so `Car::upload` rewrites one range of the car's vertex buffer, and only when a wheel has moved. Parts between body and wheel simply stretch; only damper sleeves keep their length. `Rig::settle` first leans both wheels of a solid axle with the axle, in the drawing only.
+`Rig::build` makes the whole mesh again from the four wheel poses. The triangle list never changes, only the points, so `Car::upload` rewrites one range of the car's vertex buffer, and only when a wheel has moved. Parts between body and wheel simply stretch; only damper sleeves keep their length. `Rig::settle` first leans both wheels of a solid axle with the axle, the same tilt physics uses.
 
 `Rig::new` measures the body's underside round each axle (`Underside`), so inner mounts stay above the floor and springs stop under the bodywork. When a corner is crushed, its mounts move by the same amount as its wheel.
 

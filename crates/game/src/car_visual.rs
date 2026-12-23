@@ -18,11 +18,12 @@ pub fn wheel_poses(car: &Car, hidden_bump_travel: f64) -> Vec<WheelPose> {
         .zip(&v.params)
         .zip(&car.drivetrain.spin_angle)
         .zip(car.wheel_roll.iter().copied().chain(std::iter::repeat(0.0)))
-        .map(|(((state, params), &spin), roll)| {
+        .enumerate()
+        .map(|(i, (((state, params), &spin), roll))| {
             let visible_top = params.hardpoint.y + state.mount.moved.y - hidden_bump_travel as f32;
             let rise = (state.position.y - visible_top).max(0.0);
             let shown = spin - roll as f64;
-            let frame = wheel_frame(&params.geometry, params.side, params.travel_from_ride(state.suspension_length), state.steering, params.radius as f64, params.steers);
+            let frame = wheel_frame(&params.geometry, params.side, v.geometry_travel(i), state.steering, params.radius as f64, params.steers);
             WheelPose {
                 hub: [state.position.x + frame.hub_offset.x, state.position.y - rise + frame.hub_offset.y, state.position.z + frame.hub_offset.z],
                 steer: frame.yaw,

@@ -123,6 +123,13 @@ impl Vehicle {
         Vehicle { id, mass, params, wheels, transform: Transform3D::IDENTITY, linear_velocity: Vec3::ZERO, angular_velocity: Vec3::ZERO }
     }
 
+    pub fn geometry_travel(&self, wheel: usize) -> f64 {
+        let travel = |i: usize| self.params[i].travel_from_ride(self.wheels[i].suspension_length);
+        let p = &self.params[wheel];
+        let partner = self.params.iter().position(|o| p.geometry.solid_axle && o.steers == p.steers && o.side != p.side);
+        partner.map_or_else(|| travel(wheel), |o| (travel(wheel) - travel(o)) * 0.5)
+    }
+
     pub fn wheels_in_contact(&self) -> usize {
         self.wheels.iter().filter(|w| w.in_contact).count()
     }

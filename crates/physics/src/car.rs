@@ -9,6 +9,7 @@ use crate::vehicle::{arr, quat_from_basis, Vehicle, WheelParams, STEP};
 use crate::world::{DynamicRules, GameWorld};
 use crate::{BodySpec, Shape};
 use engine_sim::geometry::{ground_camber, wheel_frame, AxleGeometry};
+use engine_sim::linkage::Mounts;
 use engine_sim::drivetrain::{
     engine_config_from_json, Chassis, Controls, DriveMode, Drivetrain, DrivetrainConfig, WheelIn, WheelSpec,
 };
@@ -399,6 +400,14 @@ impl Car {
                 }
             }
         }
+        let hidden_travel = config["hidden_bump_travel"].as_f64().unwrap_or(0.0);
+        for (p, w) in params.iter_mut().zip(wheels) {
+            let bump_stop = (p.rest_length - p.ride_compression) as f64 - hidden_travel;
+            p.geometry = p.geometry.mounted(Mounts::from_json(&w["props"]["mounts"]), p.hardpoint.x.abs() as f64, p.radius as f64, bump_stop, p.steers);
+            if w["props"]["solid_axle"] == true {
+                p.geometry = p.geometry.on_solid_axle(p.hardpoint.x.abs() as f64);
+            }
+        }
         let specs: Vec<WheelSpec> = params
             .iter()
             .zip(wheels)
@@ -526,8 +535,9 @@ impl Car {
             .wheels
             .iter()
             .zip(&self.vehicle.params)
-            .map(|(w, p)| {
-                let frame = wheel_frame(&p.geometry, p.side, p.travel_from_ride(w.suspension_length), w.steering, p.radius as f64, p.steers);
+            .enumerate()
+            .map(|(i, (w, p))| {
+                let frame = wheel_frame(&p.geometry, p.side, self.vehicle.geometry_travel(i), w.steering, p.radius as f64, p.steers);
                 let lean = if cambered && w.in_contact {
                     let n = self.vehicle.transform.basis.transposed().xform(w.contact_normal);
                     p.side * ground_camber(frame.camber + p.side * w.mount.lean(), p.side, n)
@@ -707,7 +717,7 @@ impl Car {
             if !p.steers || !c.live || i >= rack.wheels.len() {
                 continue;
             }
-            let frame = wheel_frame(&p.geometry, p.side, p.travel_from_ride(w.suspension_length), w.steering, p.radius as f64, true);
+            let frame = wheel_frame(&p.geometry, p.side, self.vehicle.geometry_travel(i), w.steering, p.radius as f64, true);
             let trail = frame.trail_m as f64 + pneumatic * (1.0 - c.slip_use).max(0.0);
             let arm = basis.xform(Vec3::new(-frame.axis_ground.x, 0.0, trail as f32));
             let force = c.fwd * (c.impulse_long / delta) as f32 + c.side * (c.impulse_lat / delta) as f32;

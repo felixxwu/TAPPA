@@ -133,7 +133,7 @@ fn racing() -> Option<(Game, Game)> {
         x.systems.run = Some(run);
         x.systems.run_screen = Screen::Roadmap;
     }
-    let start_title = |x: &Game| x.run_page().map(|p| p.entries[1].title.clone()).unwrap_or_default();
+    let start_title = |x: &Game| x.run_page().and_then(|p| p.entries.iter().find(|e| e.key == "go").map(|e| e.title.clone())).unwrap_or_default();
     press(&mut h, "go");
     press(&mut g, "go");
     press(&mut h, "go");

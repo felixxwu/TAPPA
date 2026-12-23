@@ -226,7 +226,7 @@ mod native {
         let hidden = game.config.f64("hidden_bump_travel");
         let v = &game.car.vehicle;
         let (p, w) = (&v.params[wheel], &v.wheels[wheel]);
-        let x = p.travel_from_ride(w.suspension_length);
+        let x = v.geometry_travel(wheel);
         let frame = engine_sim::geometry::wheel_frame(&p.geometry, p.side, x, w.steering, p.radius as f64, p.steers);
         let comps: Vec<String> = v.params.iter().zip(&v.wheels).map(|(p, w)| format!("{:+.0}", p.travel_from_ride(w.suspension_length) * 1000.0)).collect();
         println!(
