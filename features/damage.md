@@ -87,7 +87,7 @@ both follow it.
 - **Drawn:** `World::show_dents` (`crates/app/src/viewer.rs`) hands the grid to `render::Car::set_dents`
   when it changes. `crates/render/src/crumple.rs` splits long body triangles when the car loads, then
   moves the vertices, creases and scuffs them. The arch around a wheel moves with the wheel so they stay
-  together. Lamp flares move too. No extra draw calls. The collision hull keeps its shape.
+  together. Lamp flares and exhaust flames move too. No extra draw calls. The collision hull keeps its shape.
 - **Lamps break.** A head or tail lamp whose spot on the body is pushed `lamp_breaks_at_m` goes out
   (`car_visual::working_lamps`), and a dead headlight takes its side of the beam with it (`beam_sides`).
   A repair brings them back.

@@ -2,7 +2,7 @@
 
 **Source:** `crates/render/src/emitters.rs` (`Flames`, `flame_frame`, `gear_rpm`, `Params::from_config`),
 `crates/render/src/effects.rs` (`Effects::build`, `push_flames`, `tick_others`),
-`crates/game/src/car_visual.rs` (`exhaust_locals`), `crates/app/src/viewer.rs`
+`crates/game/src/car_visual.rs` (`exhaust_locals`, `dented_pipes`), `crates/app/src/viewer.rs`
 (copies `Game::exhaust` into `Effects::pipes`; builds each ghost's pipes and `CarIn`).
 
 **Tests:** `crates/engine_sim/src/engine.rs` (`limiter_cut_count_counts_onsets_not_ticks_and_survives_reset`),
@@ -71,6 +71,10 @@ points, one per exit, stored in `Game::exhaust` when the car loads or is swapped
 - **Fallback** for a car with no entry (or an empty / malformed one): a mirrored pair from
   `exhaust_offset_fallback`: its X mirrored to both sides, its Y as-is, and its **Z
   replaced** by `wheelbase × 0.5` (the rear axle), so it lands near the tail of any car.
+
+A dent moves the pipes with the body around them (`dented_pipes`), on the player's car and on
+other players' cars, so a crushed tail doesn't leave the flame hanging in the air behind it.
+Test: `a_crushed_tail_carries_the_exhaust_pipe_in_with_it_and_leaves_the_far_one`.
 
 ### Gotcha: a pipe inside the bodywork is invisible
 

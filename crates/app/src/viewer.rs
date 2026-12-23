@@ -1613,7 +1613,7 @@ impl World {
                 let mut others: Vec<render::effects::OtherCar> = self.pace_fx.iter().cloned().collect();
                 others.extend(self.player_fx.iter().cloned());
                 if let Some(fx) = self.renderer.effects_mut() {
-                    fx.fx.pipes = game.exhaust.iter().map(|p| glam::Vec4::from(*p)).collect();
+                    fx.fx.pipes = game::car_visual::dented_pipes(&game.exhaust, &game.car.damage.dents).into_iter().map(Vec4::from).collect();
                     fx.fx.smoke_local = Vec3::from(game.smoke_local);
                     let wet = game.weather_is_wet();
                     let dt = (tick - t0) as f64 / 60.0;
@@ -1774,7 +1774,7 @@ impl World {
                 id: id.clone(),
                 wheels,
                 car,
-                pipes: vis.pipes.iter().map(|v| Vec4::from(*v)).collect(),
+                pipes: game::car_visual::dented_pipes(&vis.pipes, dents).into_iter().map(Vec4::from).collect(),
                 smoke_local: Vec3::from(vis.smoke_local),
             });
         }

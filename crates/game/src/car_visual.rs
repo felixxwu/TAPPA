@@ -63,6 +63,17 @@ pub fn exhaust_locals(config: &config::Config, id: &str, wheelbase: f64) -> Vec<
     vec![[f[0].abs(), f[1], z, 0.0], [-f[0].abs(), f[1], z, 0.0]]
 }
 
+pub fn dented_pipes(pipes: &[[f32; 4]], dents: &physics::dents::Dents) -> Vec<[f32; 4]> {
+    pipes
+        .iter()
+        .map(|&[x, y, z, yaw]| {
+            let at = gdcompat::Vec3::new(x, y, z);
+            let [x, y, z] = physics::vehicle::arr(at + dents.sample(at));
+            [x, y, z, yaw]
+        })
+        .collect()
+}
+
 pub fn smoke_local(config: &config::Config, wheelbase: f64, engine_pos: f64) -> [f32; 3] {
     let base = config.get("engine_smoke_offset").and_then(vec_f32).filter(|v| v.len() >= 3).unwrap_or_else(|| vec![0.0, 0.4, -1.2]);
     [base[0], base[1], (wheelbase * (0.5 - engine_pos)) as f32]
@@ -152,6 +163,19 @@ mod tests {
         assert_eq!(working_lamps(&head, &dents, 0.1), vec![head[1]]);
         assert_eq!(beam_sides(&head, &dents, 0.1), [0.0, 1.0]);
         assert_eq!(beam_sides(&[], &dents, 0.1), [1.0, 1.0]);
+    }
+
+    #[test]
+    fn a_crushed_tail_carries_the_exhaust_pipe_in_with_it_and_leaves_the_far_one() {
+        let v = gdcompat::Vec3::new;
+        let pipes = [[-0.7, -0.2, 2.1, 30.0], [0.7, -0.2, 2.1, -30.0]];
+        let mut dents = physics::dents::Dents::new(v(-0.8, -0.4, -2.0), v(0.8, 0.4, 2.0));
+        assert_eq!(dented_pipes(&pipes, &dents), pipes);
+        dents.push(physics::dents::Hit { at: v(-0.8, -0.2, 2.0), push: v(0.0, 0.0, -1.0) }, 0.5, 0.9, 1.0);
+        let moved = dented_pipes(&pipes, &dents);
+        assert!(moved[0][2] < pipes[0][2] - 0.2, "{moved:?}");
+        assert_eq!(moved[0][3], pipes[0][3]);
+        assert_eq!(moved[1], pipes[1]);
     }
 
     #[test]

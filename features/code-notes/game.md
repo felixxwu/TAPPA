@@ -101,6 +101,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wheel_poses`: The same frame the tyre's heading comes from, so the drawn wheel and the simulated one agree.
 - `lean_for`: The drawn lean (rotation about the car's forward axis) for a camber: negative camber (top in) tips a right wheel's top towards -x and a left wheel's towards +x.
 - `exhaust_locals`: Tail pipes as (x, y, z, yaw degrees) in car space: the car's authored `exhaust_offsets`, else two straight-back pipes at the rear axle.
+- `dented_pipes`: The same pipes after the body's dents have carried them along; the yaw stays as authored.
 - `smoke_local`: Where engine smoke leaves the car: lateral and height from `engine_smoke_offset`, length from the engine's place along the wheelbase.
 - `LampLevels`: How bright the head and tail lamps glow, each 0..1: headlights follow the night cone strength; tail lamps run dim with it and light fully under the foot brake.
 - `headlight_amount`: The headlight cone's strength for weather `id`, 0..1: the weather row's `headlights` field.
