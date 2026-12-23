@@ -8,7 +8,7 @@ publish = false
 assets = { path = "../assets" }
 config = { path = "../config" }
 level = { path = "../level" }
-serde_json = { version = "=1.0.149", features = ["float_roundtrip"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 image-webp = "=0.2.4"
 png = "=0.18.1"
 

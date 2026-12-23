@@ -9,7 +9,7 @@ matchbox_socket = { version = "=0.15.0", default-features = false, features = ["
 async-trait = "0.1"
 futures = "0.3"
 futures-timer = "3"
-serde_json = "=1.0.149"
+serde_json = "=1.0.157"
 platform = { path = "../platform" }
 game = { path = "../game" }
 
