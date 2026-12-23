@@ -4,7 +4,7 @@ use crate::damage::{Damage, DamageConfig, WHEEL_NAMES};
 use crate::dents::{Hit, Hub};
 use crate::bushes::Bushes;
 use crate::static_world::Trees;
-use crate::tree_fall::{plough_keep, plough_restore_velocity, should_fell_sized, TreeFallConfig};
+use crate::tree_fall::{plough_keep, plough_restore_velocity, should_fell_sized, stopped_by, TreeFallConfig};
 use crate::vehicle::{arr, quat_from_basis, Vehicle, WheelParams, STEP};
 use crate::world::{DynamicRules, GameWorld};
 use crate::{BodySpec, Shape};
@@ -1003,9 +1003,13 @@ impl Car {
         let mut any_felled = false;
         let mut solid = false;
         let mut felled = Vec::new();
+        let mut others = Vec::new();
         for c in gw.world.contacts() {
-            let (other, sub) = if c.a == self.id { (c.b, c.sub_b) } else if c.b == self.id { (c.a, c.sub_a) } else { continue };
-            let Some((idx, size)) = trees.hit(other, sub) else { continue };
+            let (other, sub, away) = if c.a == self.id { (c.b, c.sub_b, -1.0) } else if c.b == self.id { (c.a, c.sub_a, 1.0) } else { continue };
+            let Some((idx, size)) = trees.hit(other, sub) else {
+                others.push(vec3_from(c.normal) * away);
+                continue;
+            };
             if should_fell_sized(speed, size, &self.fall) {
                 felled.push(idx);
                 keep = keep.min(plough_keep(size, &self.fall));
@@ -1018,7 +1022,7 @@ impl Car {
             trees.fell(gw, idx);
             self.felled_trees.push(idx as u32);
         }
-        (any_felled && !solid).then(|| plough_restore_velocity(approach, state_lv, keep, speed))
+        (any_felled && !solid).then(|| others.iter().fold(plough_restore_velocity(approach, state_lv, keep, speed), |v, &away| stopped_by(v, state_lv, away)))
     }
 
     pub fn tick(&mut self, gw: &mut GameWorld, input: &CarInput, surface: Option<&dyn Surface>, trees: Option<&mut Trees>, bushes: Option<&mut Bushes>) {

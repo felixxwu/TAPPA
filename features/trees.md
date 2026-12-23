@@ -46,7 +46,9 @@ on through where it stood. Hit one slowly and it stays a solid obstacle.
   `plough_restore_velocity` changes linear velocity only, so clipping a tree with a rear corner
   still spins the car, and never past the approach speed. It only applies when every tree touched
   that tick was felled; a standing one stops the car. Across several felled trees the largest one
-  governs. `tree_plough_keep_max = 0` turns it off.
+  governs. Anything else the car touches that tick (a wall, a fence, the ground) keeps what it
+  stopped: `stopped_by` takes back the restored speed going into it. `tree_plough_keep_max = 0`
+  turns it off.
 - **The fall.** `Game::after_car` (`world_systems/mod.rs`) takes `felled_trees` and calls
   `Felled::knock_down(id, standing transform, travel direction, tree_fell_duration_s)`. Each frame
   the pose is the standing basis turned about `topple_axis(dir)` (horizontal, across the travel)

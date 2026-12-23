@@ -48,6 +48,11 @@ pub fn plough_restore_velocity(approach_vel: Vec3, post_vel: Vec3, keep: f64, ap
     v
 }
 
+pub fn stopped_by(v: Vec3, post_vel: Vec3, away: Vec3) -> Vec3 {
+    let allowed = post_vel.dot(away).min(0.0);
+    v + away * (allowed - v.dot(away)).max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,6 +88,16 @@ mod tests {
     fn no_keep_leaves_the_solver_velocity() {
         let post = Vec3::new(0.0, 1.0, 2.0);
         assert_eq!(plough_restore_velocity(Vec3::new(0.0, 0.0, 20.0), post, 0.0, 20.0), post);
+    }
+
+    #[test]
+    fn an_obstacle_takes_back_only_the_speed_going_into_it() {
+        let away = Vec3::new(0.0, 0.0, -1.0);
+        let post = Vec3::new(3.0, 0.0, 0.0);
+        assert_eq!(stopped_by(Vec3::new(5.0, 0.0, 12.0), post, away), Vec3::new(5.0, 0.0, 0.0));
+        assert_eq!(stopped_by(Vec3::new(5.0, 0.0, -2.0), post, away), Vec3::new(5.0, 0.0, -2.0), "leaving it");
+        let closing = Vec3::new(0.0, 0.0, 1.0);
+        assert_eq!(stopped_by(Vec3::new(0.0, 0.0, 12.0), closing, away), closing, "the solver let it close this gap");
     }
 
     #[test]

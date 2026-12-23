@@ -6,6 +6,7 @@ use gdcompat::{Transform3D, Vec3};
 use physics::bushes::{BushField, BushParams, Bushes};
 use physics::car::{peak_grip_angle, wind_magnitude, Car, CarInput, Wind};
 use physics::restore::restore_car;
+use physics::static_world::{TreeParams, Trees};
 use physics::testing::{baseline_car, fixture_cars, synthetic_setup, CarConfig};
 use physics::vehicle::arr;
 use physics::world::GameWorld;
@@ -379,6 +380,36 @@ fn head_on_collision_costs_hp() {
     sim.set_velocity([0.0, 0.0, -25.0]);
     sim.run(&CarInput::default(), 90);
     assert!(sim.car.damage.snapshot().hp < max);
+}
+
+fn speed_after_felling_a_small_tree(wall: Option<([f32; 3], [f32; 3])>) -> f32 {
+    let mut sim = Sim::new(&baseline_car(), |_| {}).unwrap();
+    let xf = vec![1.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 1.0, -8.0];
+    let params = TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 2.0, full_height: 16.0, collision_m: 50.0 };
+    let mut trees = Trees::new(xf, vec![0, 1], 1, 100.0, params);
+    trees.update(&mut sim.gw, 0.0, 0.0);
+    if let Some((half, at)) = wall {
+        sim.gw.add_static(&Shape::boxed(half), at, 1, 1);
+    }
+    sim.set_velocity([0.0, 0.0, -20.0]);
+    for _ in 0..60 {
+        sim.car.tick(&mut sim.gw, &CarInput::default(), None, Some(&mut trees), None);
+        if !sim.car.felled_trees.is_empty() {
+            return -sim.car.vehicle.linear_velocity.z;
+        }
+    }
+    panic!("the car never felled the tree");
+}
+
+#[test]
+fn felling_a_tree_against_a_wall_does_not_push_the_car_on_into_the_wall() {
+    let open = speed_after_felling_a_small_tree(None);
+    assert!(open > 10.0, "a small tree alone barely slows the car: {open}");
+    let against_wall = speed_after_felling_a_small_tree(Some(([10.0, 3.0, 0.5], [0.0, 2.0, -8.0])));
+    assert!(against_wall < 2.0, "the wall behind the tree stops the car: {against_wall}");
+    let half_width = baseline_car().body[0] * 0.5;
+    let beside_wall = speed_after_felling_a_small_tree(Some(([0.5, 3.0, 20.0], [half_width + 0.5, 2.0, 0.0])));
+    assert!(beside_wall > 10.0, "a wall the car only slides along takes nothing back: {beside_wall}");
 }
 
 #[test]

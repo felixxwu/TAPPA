@@ -214,6 +214,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `should_fell_sized`: True when a crash at `speed_mps` fells a tree of visual `size`; a non-positive threshold never fells.
 - `plough_keep`: Fraction of the shed forward momentum a felled tree of `size` gives back to the car, in [0, 1].
 - `plough_restore_velocity`: The linear velocity after ploughing through felled trees: returns `keep` of the horizontal shed velocity, never above `approach_speed`.
+- `stopped_by`: `v` without the speed going into an obstacle that was touched in the same tick; `away` points from the obstacle to the car. It never slows the car more than the solver did (`post_vel`).
 
 ## `crates/physics/src/vehicle.rs`
 
