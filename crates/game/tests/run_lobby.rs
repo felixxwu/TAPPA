@@ -350,6 +350,25 @@ fn only_the_host_decides_a_retry() {
 }
 
 #[test]
+fn the_hosts_call_reaches_a_guest_still_reading_the_results() {
+    for (call, screen) in [("retry", Screen::Roadmap), ("give_up", Screen::Over)] {
+        let Some((mut h, mut g)) = racing() else { return };
+        wreck(&mut g);
+        wreck(&mut h);
+        pump(&mut h, &mut g);
+        press(&mut h, "continue");
+        press(&mut h, call);
+        assert_eq!(g.systems.run_screen, Screen::Leaderboard, "the guest has not pressed Continue");
+        pump(&mut h, &mut g);
+        for x in [&h, &g] {
+            assert_eq!(x.systems.run_screen, screen, "{call}");
+        }
+        assert_eq!(g.run_page().unwrap().header, h.run_page().unwrap().header, "{call}");
+        assert_eq!(g.systems.run.as_ref().unwrap().phase, h.systems.run.as_ref().unwrap().phase, "{call}");
+    }
+}
+
+#[test]
 fn a_dropped_host_ends_the_run_with_a_message() {
     let Some((_h, mut g)) = racing() else { return };
     g.lobby_left("h");

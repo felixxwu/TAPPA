@@ -209,6 +209,7 @@ impl Game {
     fn lobby_event(&mut self, e: Event) {
         let host = self.systems.lobby.as_ref().is_some_and(|l| l.is_host());
         let in_run = self.systems.run.as_ref().is_some_and(|r| !matches!(r.phase, Phase::Over(_) | Phase::Victory));
+        let stage_failed = matches!(self.systems.run_screen, Screen::Leaderboard | Screen::Failed) && !in_run;
         match e {
             Event::Proposed { opponent, seed } if !in_run => {
                 if self.systems.run.take().is_some() {
@@ -255,13 +256,13 @@ impl Game {
                     self.run_continue();
                 }
             }
-            Event::Retry if self.systems.run_screen == Screen::Failed => {
+            Event::Retry if stage_failed => {
                 self.run_retry();
                 if self.systems.run_screen == Screen::Stage {
                     self.run_goto(Screen::Roadmap);
                 }
             }
-            Event::Over if self.systems.run_screen == Screen::Failed => self.run_give_up(),
+            Event::Over if stage_failed => self.run_give_up(),
             Event::Over if self.systems.run.is_some() && !matches!(self.systems.run_screen, Screen::Over | Screen::Victory) => self.run_abandon(),
             Event::Ended(reason) => {
                 self.systems.lobby = None;
