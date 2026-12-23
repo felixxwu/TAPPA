@@ -56,10 +56,11 @@ impl Wheel {
         let forward = flat.normalize_or_zero();
         WheelIn {
             contact: self.in_contact,
+            radius: self.radius as f64,
             pos: Vec3::from(self.centre),
             vel,
             forward,
-            omega: vel.length() as f64 / p.wheel_radius,
+            omega: vel.length() as f64 / self.radius as f64,
             grip_usage: self.grip_usage as f64,
             long_grip_usage: 0.0,
             force_n: self.gravel_force as f64 * p.mark_gravel_full_force,
@@ -617,7 +618,7 @@ mod tests {
 
     #[test]
     fn icy_ground_raises_no_dust_but_snowy_gravel_does() {
-        let wheel = |ice_weight| WheelIn { contact: true, pos: Vec3::new(0.0, 0.35, 0.0), vel: Vec3::new(0.0, 0.0, 20.0), forward: Vec3::new(0.0, 0.0, -1.0), omega: -20.0 / 0.35, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 0.0, driven: true, front: true, road_weight: 1.0, tarmac_weight: 0.0, ice_weight, snowy: true };
+        let wheel = |ice_weight| WheelIn { contact: true, radius: 0.35, pos: Vec3::new(0.0, 0.35, 0.0), vel: Vec3::new(0.0, 0.0, 20.0), forward: Vec3::new(0.0, 0.0, -1.0), omega: -20.0 / 0.35, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 0.0, driven: true, front: true, road_weight: 1.0, tarmac_weight: 0.0, ice_weight, snowy: true };
         let live = |ice| {
             let mut fx = Effects::new();
             let car = CarIn { basis: Mat3::IDENTITY, origin: Vec3::ZERO, vel: Vec3::new(0.0, 0.0, -20.0), misfires: 0, limiter_cuts: 0, nitrous: false };
@@ -634,7 +635,7 @@ mod tests {
     #[test]
     fn ghost_cars_keep_their_own_dust_smoke_and_flames() {
         let mut fx = Effects::new();
-        let wheel = WheelIn { contact: true, pos: Vec3::new(0.0, 0.35, 0.0), vel: Vec3::new(0.0, 0.0, 20.0), forward: Vec3::new(0.0, 0.0, -1.0), omega: -20.0 / 0.35, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 0.0, driven: true, front: true, road_weight: 1.0, tarmac_weight: 0.0, ice_weight: 0.0, snowy: false };
+        let wheel = WheelIn { contact: true, radius: 0.35, pos: Vec3::new(0.0, 0.35, 0.0), vel: Vec3::new(0.0, 0.0, 20.0), forward: Vec3::new(0.0, 0.0, -1.0), omega: -20.0 / 0.35, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 0.0, driven: true, front: true, road_weight: 1.0, tarmac_weight: 0.0, ice_weight: 0.0, snowy: false };
         let car = |limiter, misfires| CarIn { basis: Mat3::IDENTITY, origin: Vec3::ZERO, vel: Vec3::new(0.0, 0.0, -20.0), misfires, limiter_cuts: limiter, nitrous: false };
         let pipes = vec![Vec4::new(0.35, 0.28, 2.5, 0.0)];
         let mut a = OtherCar { id: "a".into(), wheels: vec![wheel], car: car(0, 0), pipes: pipes.clone(), smoke_local: Vec3::new(0.0, 0.4, -1.2) };
@@ -654,6 +655,25 @@ mod tests {
         assert!(g.flames.lit, "a limiter cut lights the exhaust flame");
         fx.build(Vec3::new(0.0, 2.0, 4.0), &Light::default());
         assert!(fx.ghost_opaque > 0 && fx.ghost_blend > 0, "ghost particles join the shared vertex lists");
+    }
+
+    #[test]
+    fn a_rolling_cars_dust_drifts_the_same_whatever_its_wheel_size() {
+        let drift = |radius: f64| {
+            let speed = 20.0;
+            let forward = Vec3::Z;
+            let wheel = WheelIn { contact: true, radius, pos: Vec3::new(0.0, radius as f32, 0.0), vel: forward * speed, forward, omega: speed as f64 / radius, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 0.0, driven: false, front: false, road_weight: 1.0, tarmac_weight: 0.0, ice_weight: 0.0, snowy: false };
+            let car = OtherCar { id: "a".into(), wheels: vec![wheel], car: CarIn::at_rest(Vec3::ZERO), pipes: Vec::new(), smoke_local: Vec3::ZERO };
+            let mut fx = Effects::new();
+            for _ in 0..10 {
+                fx.tick_others(1.0 / 60.0, &[car.clone()], false);
+            }
+            let puff = fx.ghosts[0].dust.pool.items.iter().find(|p| p.life > 0.0).copied().expect("a rolling car raises dust");
+            (puff.pos, puff.vel)
+        };
+        let (small, large) = (drift(0.25), drift(0.45));
+        assert!(small.0.distance(large.0) < 1e-3, "dust starts at the ground: {small:?} {large:?}");
+        assert!(small.1.distance(large.1) < 1e-3, "a rolling tyre throws no dust: {small:?} {large:?}");
     }
 
     #[test]

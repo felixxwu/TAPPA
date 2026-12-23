@@ -49,7 +49,7 @@ as it is drawn.
 ## Throw direction and speed
 
 The tread at the contact patch slides over the ground at
-`scrub = vel − forward × surface_speed` (`surface_speed = omega × wheel_radius`), and
+`scrub = vel − forward × surface_speed` (`surface_speed = omega × radius`), and
 blades are thrown along `scrub` (straight back, `−forward`, when it is near zero). A
 standing burnout throws straight back; a spinning slide tilts the spray sideways.
 

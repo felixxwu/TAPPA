@@ -82,7 +82,8 @@ still raises dust.
 ### Throw: slip vs wake
 
 At the contact patch the tread slides over the ground at
-`scrub = wheel velocity - forward × omega × wheel_radius`. A puff starts at
+`scrub = wheel velocity - forward × omega × radius`, with the
+wheel's own `WheelIn::radius`, so a ghost on a different tyre size rolls without scrub. A puff starts at
 `velocity × dust_puff_inherit + scrub × dust_puff_slip_throw`:
 - **standing burnout**: scrub points straight back, so puffs shoot backwards;
 - **rolling cleanly at speed**: scrub is about 0, so puffs only drift after the car;

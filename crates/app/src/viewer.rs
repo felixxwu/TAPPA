@@ -695,13 +695,15 @@ fn ghost_wheel_inputs(game: &Game, basis: Mat3, origin: Vec3, mounts: &[render::
         .iter()
         .map(|m| {
             let pos = origin + basis * Vec3::from(m.hub);
+            let radius = m.radius.max(0.05) as f64;
             let surf = game.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(pos.x as f64, pos.z as f64));
             render::emitters::WheelIn {
                 contact: true,
+                radius,
                 pos,
                 vel,
                 forward: fwd,
-                omega: (speed / m.radius.max(0.05)) as f64,
+                omega: speed as f64 / radius,
                 grip_usage: 0.0,
                 long_grip_usage: 0.0,
                 force_n: 0.0,
@@ -720,7 +722,8 @@ fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::e
     let car = &game.car;
     let (v, dt) = (&car.vehicle, &car.drivetrain);
     let g = |p: gdcompat::Vec3| Vec3::new(p.x, p.y, p.z);
-    let r = game.config.f64("wheel_radius") as f32;
+    let radius = game.fitted.f64("wheel_radius");
+    let r = radius as f32;
     let xf = v.transform;
     let wheels = (0..v.wheels.len())
         .map(|i| {
@@ -734,6 +737,7 @@ fn game_effect_inputs(game: &Game) -> (Vec<render::emitters::WheelIn>, render::e
             let surf = game.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(pos.x as f64, pos.z as f64));
             render::emitters::WheelIn {
                 contact: c.live,
+                radius,
                 pos: g(pos),
                 vel: g(vel),
                 forward: g(c.fwd),
@@ -2073,6 +2077,24 @@ mod tests {
     impl engine_sim::surface::Surface for RoadEdge {
         fn surface_at(&self, _: f64, _: f64) -> level::SurfaceMix {
             level::SurfaceMix { road: 0.7, tarmac: 0.0 }
+        }
+    }
+
+    #[test]
+    fn wheel_effects_start_at_the_contact_point_of_the_fitted_tyre() {
+        use physics::testing::{baseline_car, synthetic_setup, template};
+        let mut gw = physics::world::GameWorld::new();
+        let car = physics::car::Car::spawn(&mut gw, &synthetic_setup(&baseline_car(), &template()), [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
+        let mut game = Game::new(gw, car);
+        game.config.set_num("wheel_radius", 0.35).unwrap();
+        game.fitted.set_num("wheel_radius", 0.25).unwrap();
+        for w in &mut game.car.vehicle.wheels {
+            w.in_contact = true;
+            w.contact_point.y = 2.0;
+        }
+        for w in game_effect_inputs(&game).0 {
+            assert_eq!(w.radius, 0.25);
+            assert!((w.pos.y as f64 - w.radius - 2.0).abs() < 1e-6, "{w:?}");
         }
     }
 

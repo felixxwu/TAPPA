@@ -30,7 +30,6 @@ fn vec3(c: &Config, name: &str) -> [f32; 3] {
 
 #[derive(Clone, Debug)]
 pub struct Params {
-    pub wheel_radius: f64,
     pub wheel_width_front: f64,
     pub wheel_width_rear: f64,
     pub wet: bool,
@@ -115,7 +114,6 @@ impl Params {
     pub fn from_config(c: &Config) -> Params {
         let (n, f) = (|k: &str| num(c, k), |k: &str| num(c, k) as f32);
         Params {
-            wheel_radius: n("wheel_radius"),
             wheel_width_front: n("wheel_width_front"),
             wheel_width_rear: n("wheel_width_rear"),
             wet: false,
@@ -200,6 +198,7 @@ impl Params {
 #[derive(Clone, Copy, Debug)]
 pub struct WheelIn {
     pub contact: bool,
+    pub radius: f64,
     pub pos: Vec3,
     pub vel: Vec3,
     pub forward: Vec3,
@@ -287,12 +286,12 @@ impl Puff {
     }
 }
 
-fn ground_contact(p: &Params, w: &WheelIn) -> Vec3 {
-    Vec3::new(w.pos.x, (w.pos.y as f64 - p.wheel_radius) as f32, w.pos.z)
+fn ground_contact(w: &WheelIn) -> Vec3 {
+    Vec3::new(w.pos.x, (w.pos.y as f64 - w.radius) as f32, w.pos.z)
 }
 
-fn scrub_velocity(p: &Params, w: &WheelIn) -> Vec3 {
-    w.vel - w.forward * (w.omega * p.wheel_radius) as f32
+fn scrub_velocity(w: &WheelIn) -> Vec3 {
+    w.vel - w.forward * (w.omega * w.radius) as f32
 }
 
 pub struct Dust {
@@ -335,8 +334,8 @@ impl Dust {
         }
         let mut born = Vec::new();
         for (k, w) in wheels.iter().enumerate().filter(|(_, w)| w.contact) {
-            let cp = ground_contact(p, w);
-            let scrub = scrub_velocity(p, w);
+            let cp = ground_contact(w);
+            let scrub = scrub_velocity(w);
             let sliding = w.grip_usage >= p.dust_tarmac_min_grip;
             let mut rate = Vec2::new(w.vel.x, w.vel.z).length() as f64;
             if rate < p.dust_min_speed {
@@ -413,16 +412,16 @@ impl Ribbon {
         self.points.iter().skip(1).filter(|p| p.connected).count()
     }
 
-    pub fn lay(&mut self, p: &Params, wheel: Vec3, car: &CarIn, width: f32, alpha: f32) {
-        let wxz = Vec2::new(wheel.x, wheel.z);
+    pub fn lay(&mut self, p: &Params, wheel: &WheelIn, car: &CarIn, width: f32, alpha: f32) {
+        let wxz = Vec2::new(wheel.pos.x, wheel.pos.z);
         if let Some(l) = self.last {
             if (wxz.distance(l) as f64) < p.mark_step {
                 return;
             }
         }
         let across = self.across(wxz, car);
-        let y = (wheel.y as f64 - p.wheel_radius + p.mark_ground_offset) as f32;
-        let (centre, half) = (Vec3::new(wheel.x, y, wheel.z), Vec3::new(across.x, 0.0, across.y) * (width * 0.5));
+        let y = (wheel.pos.y as f64 - wheel.radius + p.mark_ground_offset) as f32;
+        let (centre, half) = (Vec3::new(wheel.pos.x, y, wheel.pos.z), Vec3::new(across.x, 0.0, across.y) * (width * 0.5));
         let point = Point { left: centre + half, right: centre - half, connected: self.last.is_some(), alpha };
         self.points.push_back(point);
         while self.points.len() > p.mark_max_segments {
@@ -502,7 +501,7 @@ impl Marks {
             let alpha = if p.mark_alpha_enabled { (colour[3] as f64 * strength) as f32 } else { colour[3] };
             let tyre = if w.front { p.wheel_width_front } else { p.wheel_width_rear };
             let width = if tyre <= 0.0 { p.mark_width } else { tyre };
-            self.ribbons[k].lay(p, w.pos, car, width as f32, alpha);
+            self.ribbons[k].lay(p, w, car, width as f32, alpha);
         }
     }
 }
@@ -559,9 +558,9 @@ impl WheelDebris {
     }
 
     fn spray(&mut self, p: &Params, w: &WheelIn, born: &mut Vec<usize>) {
-        let cp = ground_contact(p, w);
-        let surface_speed = (w.omega * p.wheel_radius) as f32;
-        let scrub = scrub_velocity(p, w);
+        let cp = ground_contact(w);
+        let surface_speed = (w.omega * w.radius) as f32;
+        let scrub = scrub_velocity(w);
         let dir = if scrub.length() > 0.01 { scrub.normalize() } else { -w.forward };
         let throw = (surface_speed.abs() as f64 * p.debris_speed_scale) as f32;
         let base = dir * throw + Vec3::Y * p.debris_up_speed as f32;

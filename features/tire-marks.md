@@ -50,7 +50,7 @@ A point is the tyre's contact centre, spread half the mark's width either side (
 - **The width is the tyre's width**: `wheel_width_front` for steering wheels, `wheel_width_rear` for the
   rest, so a staggered car leaves wider rear marks. `tire_mark_width_m` is the fallback when a width is 0.
   The effects take them from the fitted car's config (`viewer.rs` `run_game_effects`).
-- **Height** is the contact patch, `wheel.y - wheel_radius + tire_mark_ground_offset_m`, not the ground
+- **Height** is the contact patch, `wheel.pos.y - wheel.radius + tire_mark_ground_offset_m`, not the ground
   height, which can sit under the road surface the car rides on.
 
 ## Per-tick logic (`Marks::tick`)
