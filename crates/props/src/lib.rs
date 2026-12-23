@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
 mod lod;
+mod log_pile;
 pub use lod::{big_parts, level_for, PART_ERRORS_M};
+pub use log_pile::{LogPile, RoadPoint};
 
 const FENCE_CHUNK_M: f32 = 250.0;
 const POST_STEP: f32 = 2.5;
@@ -309,7 +311,23 @@ fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-fn stack(rng: &mut Rng, logs: &mut Vec<Log>, tapered: bool, rows: i32, base: i32, length: f32, r: f32, x0: f32) {
+struct Stacks {
+    tapered: bool,
+    rows: i32,
+    base: i32,
+    sections: i32,
+    length: f32,
+    r: f32,
+}
+
+impl Stacks {
+    fn section_width(&self) -> f32 {
+        self.base as f32 * self.r * 2.05 + 0.3
+    }
+}
+
+fn stack(rng: &mut Rng, logs: &mut Vec<Log>, s: &Stacks, x0: f32) {
+    let &Stacks { tapered, rows, base, length, r, .. } = s;
     let pitch = r * 2.05;
     let mut count = base;
     for row in 0..rows {
@@ -391,12 +409,11 @@ fn add_log(out: &mut Vec<PropVertex>, rng: &mut Rng, l: &Log, (sides, segments):
     }
 }
 
-pub fn log_pile(seed: i64, tapered: bool, rows: i32, base: i32, length: f32, r: f32, sections: i32, place_3x4_rows: &[[f32; 4]; 3], detail: usize) -> Vec<PropVertex> {
+fn stacked_logs(seed: i64, stacks: &Stacks, place_3x4_rows: &[[f32; 4]; 3], detail: usize) -> Vec<PropVertex> {
     let mut rng = Rng::new(seed as u64);
     let mut logs = Vec::new();
-    let width = base as f32 * r * 2.05 + 0.3;
-    for s in 0..sections {
-        stack(&mut rng, &mut logs, tapered, rows, base, length, r, (s as f32 - (sections - 1) as f32 * 0.5) * width);
+    for s in 0..stacks.sections {
+        stack(&mut rng, &mut logs, stacks, (s as f32 - (stacks.sections - 1) as f32 * 0.5) * stacks.section_width());
     }
     let level = LOG_DETAIL[detail.min(LOG_DETAIL.len() - 1)];
     let mut out = Vec::new();
@@ -445,6 +462,10 @@ mod tests {
         0.0
     }
 
+    fn stacks(tapered: bool, rows: i32, base: i32, sections: i32) -> Stacks {
+        Stacks { tapered, rows, base, sections, length: 4.0, r: 0.16 }
+    }
+
     #[test]
     fn a_fence_makes_one_solid_and_one_net_mesh_however_many_spans() {
         let line = (false, vec![[0.0, 0.0], [30.0, 0.0], [30.0, 30.0]]);
@@ -488,8 +509,8 @@ mod tests {
 
     #[test]
     fn log_pile_is_deterministic_and_stands_on_the_ground() {
-        let a = log_pile(3, false, 4, 7, 4.0, 0.16, 1, &IDENTITY, 0);
-        let b = log_pile(3, false, 4, 7, 4.0, 0.16, 1, &IDENTITY, 0);
+        let a = stacked_logs(3, &stacks(false, 4, 7, 1), &IDENTITY, 0);
+        let b = stacked_logs(3, &stacks(false, 4, 7, 1), &IDENTITY, 0);
         assert_eq!(bytemuck::cast_slice::<_, u8>(&a), bytemuck::cast_slice::<_, u8>(&b));
         assert!(a.iter().all(|v| v.pos[1] > -0.05 && v.extra[2] == v.pos[1]));
     }
@@ -497,16 +518,16 @@ mod tests {
     #[test]
     fn a_log_pile_detail_past_the_coarsest_level_uses_the_coarsest() {
         let coarsest = LOG_DETAIL.len() - 1;
-        let a = log_pile(2, false, 3, 5, 4.0, 0.16, 1, &IDENTITY, coarsest);
-        let b = log_pile(2, false, 3, 5, 4.0, 0.16, 1, &IDENTITY, usize::MAX);
+        let a = stacked_logs(2, &stacks(false, 3, 5, 1), &IDENTITY, coarsest);
+        let b = stacked_logs(2, &stacks(false, 3, 5, 1), &IDENTITY, usize::MAX);
         assert_eq!(bytemuck::cast_slice::<_, u8>(&a), bytemuck::cast_slice::<_, u8>(&b));
     }
 
     #[test]
     fn log_pile_follows_its_placement() {
         let up = [[1.0, 0.0, 0.0, 10.0], [0.0, 1.0, 0.0, 5.0], [0.0, 0.0, 1.0, -2.0]];
-        let a = log_pile(1, true, 3, 5, 4.0, 0.16, 2, &IDENTITY, 0);
-        let b = log_pile(1, true, 3, 5, 4.0, 0.16, 2, &up, 0);
+        let a = stacked_logs(1, &stacks(true, 3, 5, 2), &IDENTITY, 0);
+        let b = stacked_logs(1, &stacks(true, 3, 5, 2), &up, 0);
         assert!((b[0].pos[0] - a[0].pos[0] - 10.0).abs() < 1e-4 && (b[0].extra[2] - a[0].extra[2]).abs() < 1e-6);
     }
 }

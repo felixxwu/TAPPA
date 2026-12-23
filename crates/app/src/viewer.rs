@@ -20,7 +20,6 @@ use game::Game;
 
 const GHOST_ALPHA: f32 = 0.35;
 const LEVEL: &str = "hafren_5km";
-const LOG_CLEAR_M: f32 = 7.0;
 const NEAR_TILE_M: f32 = 24.0;
 const CHUNK_M: f32 = 96.0;
 const CULL_SLACK_M: f32 = 120.0;
@@ -297,14 +296,9 @@ fn ground_ao(bake: &LevelBake, buildings: &[Building], save: Option<&Value>) -> 
     }
     if let Some(save) = save {
         let level = level::Bake::new(bake.clone());
-        let height = |x: f64, z: f64| level.height(x, z);
-        for (i, (x, z)) in xz(&save["logPiles"]).into_iter().enumerate() {
-            let pose = level.road_pose([x, z], [0.0, 0.0, -1.0], &height);
-            let (body, at) = physics::statics::log_pile(i, [x, z], pose.basis, [pose.origin[0], pose.origin[2]], &height);
-            let (half, q) = (body.boxes[0].half, body.boxes[0].rot);
-            let axis = [1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2]), 2.0 * (q[0] * q[2] - q[3] * q[1])];
-            let len = (axis[0] * axis[0] + axis[1] * axis[1]).sqrt().max(1e-6);
-            let foot = level::Footprint { centre: at, length_dir: [axis[0] / len, axis[1] / len], half_length_width: [half[0], half[2]] };
+        for pile in game::log_piles::piles(&level, save) {
+            let ([width, _, length], [across, ..]) = (pile.size(), pile.columns);
+            let foot = level::Footprint { centre: [pile.foot[0], pile.foot[2]], length_dir: [across[0], across[2]], half_length_width: [width / 2.0, length / 2.0] };
             ao.stamp_box(&foot, TUNED.ao_log_reach_m, TUNED.ao_log_ground);
         }
     }
@@ -371,41 +365,18 @@ fn points(list: &Value) -> Vec<[f32; 2]> {
     list.as_array().map_or_else(Vec::new, |a| a.iter().map(|p| [p[0].as_f64().unwrap_or(0.0) as f32, p[1].as_f64().unwrap_or(0.0) as f32]).collect())
 }
 
-fn xz(list: &Value) -> Vec<(f32, f32)> {
-    list.as_array().map_or_else(Vec::new, |a| a.iter().map(|p| (p["x"].as_f64().unwrap_or(0.0) as f32, p["z"].as_f64().unwrap_or(0.0) as f32)).collect())
-}
-
 fn build_props(data: &Value, bake: &level::Bake) -> PropsSource {
     let height = |x: f32, z: f32| bake.height(x as f64, z as f64) as f32;
     let clear = |x: f32, z: f32| bake.road_nearest(x as f64, z as f64).is_none_or(|n| props::clear_of_road(n.dist_m, n.half_width_m));
     let lines: Vec<(bool, Vec<[f32; 2]>)> =
         data["fences"].as_array().map_or_else(Vec::new, |a| a.iter().map(|f| (f["kind"] == "hedge", points(&f["pts"]))).collect());
     let mut meshes = props::fences(&lines, &height, &clear, TUNED.tree_draw_m);
-    for (i, (x, z)) in xz(&data["logPiles"]).into_iter().enumerate() {
-        let i = i as i64;
-        let (rows, base, sections) = (4 + i % 3, 7 + i % 4, 1 + i % 2);
-        let road = bake.road_pose([x, z], [0.0, 0.0, -1.0], &|x, z| bake.height(x, z));
-        let mut at = glam::Vec2::new(x, z);
-        let from_road = at - glam::Vec2::new(road.origin[0], road.origin[2]);
-        if from_road.length() < LOG_CLEAR_M {
-            at = glam::Vec2::new(road.origin[0], road.origin[2]) + from_road.try_normalize().unwrap_or(glam::Vec2::X) * LOG_CLEAR_M;
-        }
-        let basis = glam::Mat3::from_cols_array_2d(&road.basis);
-        let turned = glam::Mat3::from_rotation_y(std::f32::consts::FRAC_PI_2) * orthonormal(basis);
-        let y = height(at.x, at.y) - 0.1;
-        let rows3 = [0, 1, 2].map(|r| [turned.col(0)[r], turned.col(1)[r], turned.col(2)[r], [at.x, y, at.y][r]]);
-        let pile = |detail| props::log_pile(i + 1, i % 2 == 1, rows as i32, base as i32, 4.0, 0.16, sections as i32, &rows3, detail);
-        let mut mesh = props::PropMesh::new(props::Surface::Bark, pile(0), TUNED.tree_draw_m);
-        mesh.lods = (1..props::LOG_DETAIL.len()).map(|d| (props::LOG_DETAIL[d].error_m, pile(d))).collect();
+    for pile in game::log_piles::piles(bake, data) {
+        let mut mesh = props::PropMesh::new(props::Surface::Bark, pile.mesh(0), TUNED.tree_draw_m);
+        mesh.lods = (1..props::LOG_DETAIL.len()).map(|d| (props::LOG_DETAIL[d].error_m, pile.mesh(d))).collect();
         meshes.push(mesh);
     }
     PropsSource { meshes, ..PropsSource::default() }
-}
-
-fn orthonormal(m: glam::Mat3) -> glam::Mat3 {
-    let x = m.x_axis.normalize_or_zero();
-    let y = (m.y_axis - x * m.y_axis.dot(x)).normalize_or_zero();
-    glam::Mat3::from_cols(x, y, x.cross(y))
 }
 
 fn body_node<'a>(scene: &'a Scene, id: &str) -> Option<&'a str> {

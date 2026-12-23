@@ -2,6 +2,7 @@
 use crate::static_world::margin;
 use crate::world::GameWorld;
 use crate::{BoxPart, Shape};
+use props::LogPile;
 
 pub const WALL_THICKNESS_M: f32 = 10.0;
 pub const WALL_HEIGHT_M: f32 = 400.0;
@@ -74,51 +75,11 @@ pub fn parked_car(center: [f32; 3], half: [f32; 3], yaw: f32) -> StaticBody {
     StaticBody { kind: Kind::ParkedCar, name: "ParkedCar".into(), boxes: vec![part(half, center, yaw_quat(yaw), 0)] }
 }
 
-pub const LOG_RADIUS_M: f32 = 0.16;
-pub const LOG_CLEAR_M: f32 = 7.0;
-
-pub fn log_section_width(base_count: i64, radius: f32) -> f32 {
-    base_count as f32 * radius * 2.05 + 0.3
-}
-
-pub fn log_pile(index: usize, at: [f32; 2], road_basis: [[f32; 3]; 3], road_xz: [f32; 2], height_at: &dyn Fn(f64, f64) -> f64) -> (StaticBody, [f32; 2]) {
-    let rows = 4 + (index % 3) as i64;
-    let base = 7 + (index % 4) as i64;
-    let sections = 1 + (index % 2) as i64;
-    let away = [at[0] - road_xz[0], at[1] - road_xz[1]];
-    let len = (away[0] * away[0] + away[1] * away[1]).sqrt();
-    let dir = if len > 0.0 { [away[0] / len, away[1] / len] } else { [1.0, 0.0] };
-    let at = if len < LOG_CLEAR_M { [road_xz[0] + dir[0] * LOG_CLEAR_M, road_xz[1] + dir[1] * LOG_CLEAR_M] } else { at };
-    let size = [sections as f32 * log_section_width(base, LOG_RADIUS_M), LOG_RADIUS_M * (2.0 + (rows - 1) as f32 * 1.75), 4.15];
-    let o = orthonormalized(road_basis);
-    let (s, c) = (std::f32::consts::PI / 2.0).sin_cos();
-    let turn = |v: [f32; 3]| [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]];
-    let cols = [turn(o[0]), turn(o[1]), turn(o[2])];
-    let origin = [at[0], height_at(at[0] as f64, at[1] as f64) as f32 - 0.1, at[1]];
+pub fn log_pile(pile: &LogPile) -> StaticBody {
+    let (size, up) = (pile.size(), pile.columns[1]);
     let h = size[1] / 2.0;
-    let center = [origin[0] + cols[1][0] * h, origin[1] + cols[1][1] * h, origin[2] + cols[1][2] * h];
-    let body = StaticBody { kind: Kind::LogPile, name: format!("LogPile{index}"), boxes: vec![part([size[0] / 2.0, h, size[2] / 2.0], center, quat_from_columns(cols), 0)] };
-    (body, at)
-}
-
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn norm(a: [f32; 3]) -> [f32; 3] {
-    let l = dot(a, a).sqrt();
-    [a[0] / l, a[1] / l, a[2] / l]
-}
-
-fn sub_scaled(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
-    [a[0] - b[0] * k, a[1] - b[1] * k, a[2] - b[2] * k]
-}
-
-fn orthonormalized(c: [[f32; 3]; 3]) -> [[f32; 3]; 3] {
-    let x = norm(c[0]);
-    let y = norm(sub_scaled(c[1], x, dot(x, c[1])));
-    let z = norm(sub_scaled(sub_scaled(c[2], x, dot(x, c[2])), y, dot(y, c[2])));
-    [x, y, z]
+    let center = [0, 1, 2].map(|k| pile.foot[k] + up[k] * h);
+    StaticBody { kind: Kind::LogPile, name: format!("LogPile{}", pile.index), boxes: vec![part([size[0] / 2.0, h, size[2] / 2.0], center, quat_from_columns(pile.columns), 0)] }
 }
 
 fn quat_from_columns(c: [[f32; 3]; 3]) -> [f32; 4] {
@@ -213,23 +174,15 @@ mod tests {
     }
 
     #[test]
-    fn a_log_pile_on_the_road_centre_is_pushed_out_to_a_finite_spot() {
-        let basis = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-        let (body, at) = log_pile(1, [0.0, 0.0], basis, [0.0, 0.0], FLAT);
-        assert!(at.iter().all(|v| v.is_finite()), "{at:?}");
-        assert!((at[0] - LOG_CLEAR_M).abs() < 1e-5 && at[1].abs() < 1e-5, "{at:?}");
-        assert!(body.boxes[0].center.iter().all(|v| v.is_finite()));
-    }
-
-    #[test]
-    fn a_log_pile_near_the_road_is_pushed_out_and_kept_upright() {
-        let basis = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-        let (body, at) = log_pile(1, [2.0, 0.0], basis, [0.0, 0.0], FLAT);
-        assert!((at[0] - LOG_CLEAR_M).abs() < 1e-5);
-        let q = body.boxes[0].rot;
-        assert!(q[0].abs() < 1e-6 && q[2].abs() < 1e-6, "still a pure yaw: {q:?}");
+    fn a_log_pile_box_stands_upright_on_the_piles_foot() {
+        let road = props::RoadPoint { xz: [0.0, 0.0], basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] };
+        let pile = LogPile::beside_road(1, [2.0, 0.0], &road, FLAT);
+        let body = log_pile(&pile);
+        let b = body.boxes[0];
+        assert!(b.rot[0].abs() < 1e-6 && b.rot[2].abs() < 1e-6, "a pure yaw: {:?}", b.rot);
         assert_eq!(body.name, "LogPile1");
-        assert!(body.boxes[0].center[1] > 10.0 - 0.1);
+        assert_eq!([b.center[0], b.center[2]], [pile.foot[0], pile.foot[2]]);
+        assert!((b.center[1] - b.half[1] - pile.foot[1]).abs() < 1e-5);
     }
 
     #[test]

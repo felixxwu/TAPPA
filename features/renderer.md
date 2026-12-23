@@ -158,7 +158,7 @@ renderer through `viewer.rs` `apply_weather`.
 
 ## Props and crowds
 
-The CPU side of props (`PropVertex`, `PropMesh`, `Surface`, `fences`, `log_pile`, leaf and net
+The CPU side of props (`PropVertex`, `PropMesh`, `Surface`, `fences`, `LogPile`, leaf and net
 pixels) lives in the wgpu-free `crates/props`, shared with the labs. `props.rs` + `props.wgsl`
 draw fences and hedges (merged per 250 m), netting, roadside log piles, for-sale cars, the sat-nav route arrow and finish beam, the
 racing line, tapes and coins, and the crowds. One pipeline, world-space vertices plus a
@@ -201,7 +201,7 @@ No level adds a draw call:
 - `PropMesh::lods` is a list of `(error in metres against full detail, triangles)`, finest first.
 - Fences and hedges: one far level without posts and with a coarser hedge
   (`FENCE_COARSE_ERROR_M` is the size of the dropped hedge bulges and posts).
-- Log piles: levels from `log_pile`'s `detail` (`LOG_DETAIL`: fewer sides and segments; each
+- Log piles: levels from `LogPile::mesh`'s `detail` (`LOG_DETAIL`: fewer sides and segments; each
   level's error is the flat side's sag plus the lost bow along the log).
 - Spectators: `big_parts` levels; a model's one draw follows its nearest person.
 - None: cars (exempt), grass tufts (bushes have a far mesh); trees and

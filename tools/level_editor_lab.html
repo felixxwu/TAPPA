@@ -358,23 +358,12 @@ function roadSamples(roads) {
   l.free();
   return out;
 }
-// Each log pile's footprint as the game lays it (crates/physics/src/statics.rs → log_pile): sawn ends facing the nearest road, its near end kept off it.
+// Each log pile's footprint as the game lays it: sawn ends facing the nearest road, its near end kept off it.
 let pileCache = null;
-const pileSectionW = base => base * 0.16 * 2.05 + 0.3; // crates/physics/src/statics.rs → log_section_width
 function pileFootprints() {
   const piles = level.logPiles ?? [];
   if (pileCache?.samples === samples && pileCache.piles === piles) return pileCache.out;
-  const out = piles.map((p, i) => {
-    let x = p.x, z = p.z, rot = 0;
-    if (samples.length > 1) {
-      const n = nearestRoad(x, z, samples), a = samples[n.i], b = samples[n.i + 1], abx = b.x - a.x, abz = b.z - a.z;
-      const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / (abx * abx + abz * abz || 1)));
-      const ox = a.x + abx * t, oz = a.z + abz * t, d = Math.hypot(x - ox, z - oz);
-      if (d < 7 && d > 0) { x = ox + (x - ox) / d * 7; z = oz + (z - oz) / d * 7; }
-      rot = Math.atan2(abz, abx) + Math.PI / 2;
-    }
-    return { x, z, rot, L: 4.15, W: (1 + i % 2) * pileSectionW(7 + i % 4) };
-  });
+  const out = piles.map((p, i) => { const [x, z, rot, L, W] = LABS.log_pile_footprint(labGround ??= makeLab(), i, p.x, p.z); return { x, z, rot, L, W }; });
   pileCache = { samples, piles, out };
   return out;
 }
@@ -1571,9 +1560,9 @@ let pileMeshes = [];
 function rebuild3DLogPiles() {
   for (const m of pileMeshes) { scene.remove(m); m.geometry.dispose(); }
   pileMeshes = [];
-  pileFootprints().forEach((p, i) => {
+  (level.logPiles ?? []).forEach((p, i) => {
     if (!inWin(p.x, p.z, 30)) return;
-    const mesh = LABS.log_pile_mesh(labGround, i, p.x, p.z, p.rot), g = new THREE.BufferGeometry();
+    const mesh = LABS.log_pile_mesh(labGround, i, p.x, p.z), g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(mesh.positions, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(mesh.colors, 3));
     const m = new THREE.Mesh(g, logMat);

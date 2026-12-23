@@ -43,7 +43,7 @@ game's textures; `?level=levels/<name>.json` opens a save. `tools/open_level_edi
     data texture (`setJuncTex`, `uJT` / `uJN`), not a fixed array.
   - Off: the localStorage autosave is skipped. Ground cover works at any size.
 - **Steep roads:** the **Steep roads** map legend layer highlights every road segment whose **grade %** (|Δheight| / horizontal run × 100 between adjacent samples' smoothed road heights `sh`) is **greater than** the toolbar's editable threshold (default 30%) in solid red in both the 2D map and the 3D view; while the layer is on the toolbar shows how many road segments are over the threshold. The classification is `LabGround::steep_samples` (`crates/labs/src/ground.rs`, returning a 0/1 flag per sample for the segment to the next sample; a segment crossing a chain boundary is never flagged); the lab only draws the mask (`steepPath` in 2D, `steepMesh` in 3D).
-- **Road bends:** the **Road bends** map legend layer highlights every road segment whose pitch angle (atan of the height change per horizontal run) differs from the previous segment of the same chain by more than the toolbar's editable threshold (default 2°), in orange in the 2D map and 3D view; `LabGround::bend_samples` (`crates/labs/src/ground.rs`) returns the 0/1 flag per segment, and the toolbar shows how many segments are over the threshold while the layer is on.
+- **Road bends:** the **Road bends** map legend layer highlights every road segment whose pitch angle (atan of the height change per horizontal run) differs from the previous segment of the same chain by more than the toolbar's editable threshold (default 1°), in orange in the 2D map and 3D view; `LabGround::bend_samples` (`crates/labs/src/ground.rs`) returns the 0/1 flag per segment, and the toolbar shows how many segments are over the threshold while the layer is on.
 - **Terrain:** seeded noise, or a real height grid (`heightmap`) carried in the save. Near the road the
   ground is pulled to the road's own level, smoothed along it, and stays flat for `level_road_flat_margin` in `config/game.toml` past the road edge (`bake::ground::FLAT_MARGIN`, which the lab's Rust ground uses too), then blends back to the LiDAR height over `FALLOFF` (1 m). The lab rebuilds the ground on a 1.5 m grid (`G`), the same as the game, so that blend shows.
 - **Road network:** `level.roads` is an array of chains, each a Hermite spline through nodes with a
@@ -77,9 +77,9 @@ game's textures; `?level=levels/<name>.json` opens a save. `tools/open_level_edi
 - **WASD** (`walk`) moves the view centre, the sight-line eye and the 3D camera's target, relative to the
   3D camera's facing (40 m/s, 400 with shift), kept inside the square.
 - **Map legend** (top-right of the 2D view, `LAYERS` / `show` in `draw2D`): checkboxes hide trees, buildings,
-  log piles (`level.logPiles`, drawn as their real footprint — `pileFootprints` mirrors `physics::statics::log_pile`, used by `crates/game/src/log_piles.rs`), roads, ground cover and contours. Hidden trees and roads
+  log piles (`level.logPiles`, drawn as their real footprint — `pileFootprints` asks `LABS.log_pile_footprint`, the game's `props::LogPile`), roads, ground cover and contours. Hidden trees and roads
   can't be clicked or selected. 2D map only; the 3D view always shows everything.
-  The 3D view draws log piles too (`rebuild3DLogPiles`: one mesh per pile from `LABS.log_pile_mesh`, the game's `props::log_pile` with the same seed, rows, logs and sections per pile index, random jitter included).
+  The 3D view draws log piles too (`rebuild3DLogPiles`: one mesh per pile from `LABS.log_pile_mesh`, the game's `props::LogPile`, random jitter included).
 - **Ground cover** (`level.cover`, `level.coverTypes`): a 1 m grid of type ids over the square, `SIZE * SIZE`
   bytes, row 0 = north edge (z = -SIZE/2), col 0 = west edge, 0 = none. `coverTypes` is `[{id, name, col}]`
   (defaults 1 verge grass, 2 molinia, 3 heather, 4 bilberry/scrub). The **Ground cover** tool (toolbar select, or

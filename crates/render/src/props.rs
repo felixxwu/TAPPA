@@ -9,7 +9,7 @@ use glam::Vec3;
 use std::cell::Cell;
 use std::f32::consts::TAU;
 
-pub use props::{big_parts, clear_of_road, fences, log_pile, PropMesh, PropVertex, Surface, LOG_DETAIL, PART_ERRORS_M};
+pub use props::{big_parts, clear_of_road, fences, PropMesh, PropVertex, Surface, LOG_DETAIL, PART_ERRORS_M};
 use props::{leaf_pixels, net_pixels, vertex};
 
 const BEAM_TINT: [f32; 3] = [1.0, 0.95, 0.7];

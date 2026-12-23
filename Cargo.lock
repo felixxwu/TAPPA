@@ -1510,6 +1510,7 @@ dependencies = [
  "level",
  "models",
  "physics",
+ "props",
  "serde",
  "serde_json",
  "synth",
@@ -3088,6 +3089,7 @@ dependencies = [
  "engine_sim",
  "gdcompat",
  "libm",
+ "props",
  "serde_json",
  "sha2",
 ]

@@ -75,17 +75,17 @@ pub fn fence_meshes(ground: &LabGround, lines_json: &str) -> LabProps {
 }
 
 #[wasm_bindgen]
-pub fn log_pile_mesh(ground: &LabGround, index: i32, x: f32, z: f32, rot: f32) -> LabProps {
-    let i = index as i64;
-    let (rows, base, sections) = (4 + i % 3, 7 + i % 4, 1 + i % 2);
-    let y = ground.height(x as f64, z as f64) as f32 - 0.1;
-    let phi = std::f32::consts::FRAC_PI_2 - rot;
-    let (s, c) = phi.sin_cos();
-    let place = [[c, 0.0, s, x], [0.0, 1.0, 0.0, y], [-s, 0.0, c, z]];
-    let vertices = props::log_pile(i + 1, i % 2 == 1, rows as i32, base as i32, 4.0, 0.16, sections as i32, &place, 0);
+pub fn log_pile_mesh(ground: &LabGround, index: usize, x: f32, z: f32) -> LabProps {
     let mut out = LabProps::default();
-    out.add(&props::PropMesh::new(Surface::Bark, vertices, 0.0));
+    out.add(&props::PropMesh::new(Surface::Bark, ground.log_pile(index, x, z).mesh(0), 0.0));
     out
+}
+
+#[wasm_bindgen]
+pub fn log_pile_footprint(ground: &LabGround, index: usize, x: f32, z: f32) -> Vec<f32> {
+    let pile = ground.log_pile(index, x, z);
+    let ([width, _, length], [.., along]) = (pile.size(), pile.columns);
+    vec![pile.foot[0], pile.foot[2], along[2].atan2(along[0]), length, width]
 }
 
 #[wasm_bindgen]
@@ -96,4 +96,26 @@ pub fn leaf_texture() -> Vec<u8> {
 #[wasm_bindgen]
 pub fn net_texture() -> Vec<u8> {
     net_pixels()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_log_pile_is_drawn_where_its_footprint_says() {
+        let road = r#"{"roads": [[{"x":-60,"z":0,"w":3,"tension":1},{"x":60,"z":0,"w":3,"tension":1}]]}"#;
+        for json in [road, "{}"] {
+            let ground = LabGround::from_json(json, Vec::new(), 200.0);
+            let [x, z, rot, length, width] = log_pile_footprint(&ground, 3, 10.0, 12.0)[..] else { panic!("five numbers") };
+            assert_eq!([x, z], [10.0, 12.0]);
+            let mesh = log_pile_mesh(&ground, 3, 10.0, 12.0);
+            for p in mesh.positions().chunks_exact(3) {
+                let d = [p[0] - x, p[2] - z];
+                let along = d[0] * rot.cos() + d[1] * rot.sin();
+                let across = d[1] * rot.cos() - d[0] * rot.sin();
+                assert!(along.abs() < length / 2.0 + 0.4 && across.abs() < width / 2.0 + 0.2, "{along} {across} outside {length} x {width}");
+            }
+        }
+    }
 }

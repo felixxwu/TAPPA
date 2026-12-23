@@ -15,6 +15,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `samples`: Road samples, 8 numbers each: x, z, half-width, height, tarmac, chain, segment, metres along the chain.
 - `junctions`: Junctions, 3 numbers each: x, z, half-width.
 - `grid`: A (n+1) x (n+1) window of vertices, row by row from (x0, z0): the heights, then how far each is beyond the road's edge (1000 with no road near).
+- `NO_ROAD_M`: How far off a level with no roads pretends its road is, so a log pile stays where it was placed.
 - `polygon_distance`: Signed metres from (x, z) to a polygon's edge, negative inside; `xz` is x, z pairs.
 
 ## `crates/labs/src/models.rs`
@@ -33,7 +34,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `LabProps`: Triangle lists as flat arrays: solid parts carry colours, netting does not (the page tints it).
 - `fence_meshes`: Every fence and hedge in `lines_json` (`[{kind, pts: [[x, z], ..]}, ..]`), standing on the ground and skipping spans near a road.
-- `log_pile_mesh`: The `index`th roadside pile of the level as the game builds it, standing at (x, z) with its logs along `rot` (the road heading plus a quarter turn).
+- `log_pile_mesh`: The `index`th roadside pile of the level as the game builds it, for the save's (x, z).
+- `log_pile_footprint`: The same pile from above: `[x, z, rot, length, width]`, `rot` being the logs' direction and x, z where it stands after being kept off the road.
 - `leaf_texture`: The leaf noise as 32x32 RGBA8 pixels.
 - `net_texture`: The stock netting as 16x128 RGBA8 pixels (row 0 is the top).
 

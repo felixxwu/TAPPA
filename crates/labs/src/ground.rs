@@ -1,7 +1,10 @@
 //! The level's ground and roads for the editor: one `LabGround` runs the game's own road build and ground height (crates/bake `ground`) and hands JS flat arrays.
 
 use bake::ground::{chains, parse_patches, parse_yards, Ground, Terrain};
+use props::{LogPile, RoadPoint};
 use wasm_bindgen::prelude::*;
+
+const NO_ROAD_M: f32 = 1000.0;
 
 pub struct NearRoad {
     pub dist: f64,
@@ -39,6 +42,17 @@ impl LabGround {
         let t = (((x - ax) * abx + (z - az) * abz) / (abx * abx + abz * abz).max(1e-9)).clamp(0.0, 1.0);
         let dist = (x - ax - abx * t).hypot(z - az - abz * t);
         Some(NearRoad { dist, half_width: r.sw[i] as f64 + (r.sw[i + 1] as f64 - r.sw[i] as f64) * t, sample: i, t })
+    }
+
+    pub fn log_pile(&self, index: usize, x: f32, z: f32) -> LogPile {
+        let height = |x: f64, z: f64| self.height(x, z);
+        let road = if self.ground.roads.sx.len() < 2 {
+            RoadPoint { xz: [x, z - NO_ROAD_M], basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]] }
+        } else {
+            let pose = self.ground.roads.road_pose([x, z], [0.0, 0.0, -1.0], &height);
+            RoadPoint { xz: [pose.origin[0], pose.origin[2]], basis: pose.basis }
+        };
+        LogPile::beside_road(index, [x, z], &road, &height)
     }
 
     fn slope(&self, i: usize) -> Option<f64> {

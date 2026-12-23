@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 physics = { path = "../physics" }
 models = { path = "../models" }
+props = { path = "../props" }
 engine_sim = { path = "../engine_sim" }
 gdcompat = { path = "../gdcompat" }
 synth = { path = "../synth" }

@@ -189,8 +189,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `building`: A building's baked footprint: `height` is the tallest vertex of its mesh. `height_at` is the ground.
 - `shop`: A shop's box: `bx` is the baked `[x0, x1, z0, z1, height]` in the shop's own frame, turned by `yaw` about its origin on the ground.
 - `parked_car`: A for-sale car's box on a shop yard: `half` extents about `center`, turned `yaw` about y.
-- `log_pile`: Where a log pile stands, given the road pose under it: the pile is pushed out to `LOG_CLEAR_M` from the road, and its box turned a quarter turn off the road's heading. `road_basis` holds the pose's columns x, y, z; `road_xz` is the pose origin on the ground plane.
-- `orthonormalized`: Gram-Schmidt on the basis columns, in Godot's `Basis.orthonormalized` order.
+- `log_pile`: The solid box round a `props::LogPile`, which decides the size and place.
 - `edge_wall`: The four slabs round the level, `size` metres on a side and centred on the origin.
 - `upright_boxes`: Ground points to the centres of boxes standing on them.
 - `obstacle_parts`: An obstacle body of one shared box size standing on every point.

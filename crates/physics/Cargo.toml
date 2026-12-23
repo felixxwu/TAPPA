@@ -12,6 +12,7 @@ deterministic = []
 gdcompat = { path = "../gdcompat" }
 config = { path = "../config" }
 engine_sim = { path = "../engine_sim" }
+props = { path = "../props" }
 libm = "=0.2.16"
 serde_json = "=1.0.157"
 sha2 = "=0.10.9"
