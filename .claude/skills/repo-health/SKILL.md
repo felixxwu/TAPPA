@@ -1,6 +1,6 @@
 ---
 name: repo-health
-description: Use when the user invokes /repo-health, optionally with a job name (full, mutants, errors, deps, bench, hotspots, functions, recurring, docs) or `loop` to keep improving the repo unattended, or asks for a health check of the TAPPA repo. Runs one whole-repo check that /random-improve cannot reach from a single line, fixes what it finds and commits the result without pushing. Fits in a loop next to /random-improve.
+description: Use when the user invokes /repo-health, optionally with a job name (full, mutants, errors, deps, bench, hotspots, functions, recurring, docs) or `loop` (optionally with a model) to keep improving the repo unattended, or asks for a health check of the TAPPA repo. Runs one whole-repo check that /random-improve cannot reach from a single line, fixes what it finds and commits the result without pushing. Fits in a loop next to /random-improve.
 ---
 
 # Repo Health
@@ -9,16 +9,21 @@ One job per run. `<dir>` is this skill's folder. The repo's CLAUDE.md and `featu
 
 ## Loop mode
 
-`/repo-health loop` keeps improving the repo until the user stops it. Call the `loop` skill with no interval and this prompt: `/repo-health pass`.
+`/repo-health loop` keeps improving the repo until the user stops it. Every pass runs in its own new subagent, so the main context stays small however long the loop runs.
 
-`/repo-health pass` is one pass of that loop:
+**Starting it:** ask the user once, with AskUserQuestion, which model the subagents should use: Opus (recommended), Sonnet or Haiku. Skip the question if they named one, as in `/repo-health loop sonnet`. Then call the `loop` skill with no interval and the prompt `/repo-health pass <model>`, so the choice survives a context summary.
+
+**`/repo-health pass <model>`** is one pass. The main agent only hands out work and does not read code, diffs or test output:
 
 1. Run `<dir>/job.sh turn`. It prints `improve` four times out of five, and otherwise the health job that is due: `full` every other time, so a break is never far from its cause.
-2. For a health job, do it with the steps below.
-3. For `improve`, run `/random-improve` in a new Opus subagent, and tell it not to commit. Read its diff yourself, run the tests for the crates it touched, and commit it by the Commits rules below. Then run `<dir>/job.sh done improve "<one-line result>"`, also when it found nothing worth changing.
-4. If the tests fail and you cannot fix the change, undo only the lines that pass added, by editing them back, and record that.
+2. Note `git rev-parse HEAD`, then start one new subagent on `<model>` and wait for it to finish. Never run two at once: they would edit the same files. Its prompt:
+   - For a health job: "Run `/repo-health <job>` in this repo. You may run tests. Do the work yourself, without further subagents. Reply in at most five lines: result, commit hash, anything left."
+   - For `improve`: "Run `/random-improve` in this repo. You may run tests. Do the work yourself, without further subagents. Then follow the Commits section of `<dir>/SKILL.md`, and run `<dir>/job.sh done improve "<one-line result>"` even if nothing was worth changing. Reply in at most five lines: result, commit hash, anything left."
+   - Add to both: "If tests fail and you cannot fix your change, undo only the lines you added, by editing them back, and record that. Never push."
+3. Check it with `git log --oneline <old HEAD>..HEAD` and `git status --short`. If the pass left changes of its own uncommitted, send the same subagent back to finish or undo them.
+4. Tell the user the result in one or two lines.
 
-A usage limit is not a reason to stop: wait for it to reset and carry on. Stop only when the user says so, or when `full` fails in a way you cannot fix; then say what is broken.
+A usage limit is not a reason to stop: wait for it to reset and carry on. Stop only when the user says so, or when `full` fails in a way the subagent could not fix; then say what is broken.
 
 ## Steps
 

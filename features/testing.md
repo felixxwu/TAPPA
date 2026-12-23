@@ -18,7 +18,8 @@
   Sanity guards such as mass > 0 are fine. Ask: would a designer retuning this break the test?
 - Never depend on a specific catalogue entry. Build synthetic input with the fields the code reads.
 - Subagents write code and tests but never run them (`cargo check` is fine). The parent runs the
-  targeted tests after every subagent reports.
+  targeted tests after every subagent reports. Exception: a `/repo-health` loop pass runs its own tests, because
+  only one subagent works at a time there.
 - Fix every failing test you see, including ones already failing. If a green test breaks, suspect the
   new change first; change the test only if the user asked for the behaviour to change.
 - Don't poll shells to wait for background work; the harness sends a completion notification.
