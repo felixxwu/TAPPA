@@ -3,10 +3,7 @@ use ui::Quad;
 
 #[test]
 fn solid_and_glyph_quads_land_on_the_right_pixels() {
-    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
-        return;
-    }
-    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let target = TextureTarget::new(&gpu.device, (8, 4));
     let mut pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, 2, 1, &[255, 0]);
     let quads = [
@@ -32,10 +29,7 @@ fn solid_and_glyph_quads_land_on_the_right_pixels() {
 
 #[test]
 fn a_scaled_image_shows_the_same_texels_stretched() {
-    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
-        return;
-    }
-    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let target = TextureTarget::new(&gpu.device, (8, 4));
     let mut pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, 1, 1, &[255]);
     pass.set_image(&gpu.device, &gpu.queue, 2, 2, &[255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255]);

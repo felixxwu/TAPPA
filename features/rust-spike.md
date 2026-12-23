@@ -27,8 +27,10 @@ The crates every other part of the game stands on:
 `tools/web_check.mjs <check> [--expect=<native.json>]` drives headless Chromium through it. What each
 check proves: [determinism.md](determinism.md) → "Physics determinism checks".
 
-The GPU tests in `crates/render/tests` run only with `TAPPA_GPU=1`; `TAPPA_GPU_FALLBACK=1` asks for a
-software adapter and `TAPPA_GPU_ADAPTER=<name>` (e.g. `llvmpipe`) requires a particular one.
+The GPU tests in `crates/render/tests` run wherever there is a GPU and skip without one, or fail with
+`TAPPA_PARITY_REQUIRED=1` ([testing.md](testing.md)). For the culling tests (`probe.rs`, and the count tests in
+`renderer.rs`), `TAPPA_GPU_FALLBACK=1` asks for a software adapter; `TAPPA_GPU_ADAPTER=<name>` (e.g. `llvmpipe`)
+makes `probe.rs` require a particular one.
 
 ## Web build (`tools/build_viewer_web.sh`)
 

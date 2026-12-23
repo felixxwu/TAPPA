@@ -4,11 +4,11 @@ The wgpu renderer: a GPU-culled, batched core for the level (terrain, ground cov
 buildings), plus separate passes for the sky, props and crowds, the car, driving effects, the
 post-process and the UI. `crates/app/src/viewer.rs` feeds it from the game each frame.
 
-**Tests:** `crates/render/tests/renderer.rs` (`TAPPA_GPU=1`: GPU per-batch counts equal
-`cull_cpu` at several cameras, GL counts too; slot pool and stream budget run everywhere),
+**Tests:** `crates/render/tests/renderer.rs` (on a GPU: per-batch counts equal
+`cull_cpu` at several cameras, GL counts too, `the_rear_mirror_draws_a_second_view_and_insets_it_top_centre`; slot pool and stream budget run everywhere),
 `tests/wgsl_valid.rs` (naga validates every `.wgsl`, both variants, and translates the GL ones
 to GLSL ES 3.00), `tests/gl.rs`, `tests/probe.rs`, `tests/colour_space.rs`, `tests/ui_pass.rs`
-(`TAPPA_GPU=1`; including `the_rear_mirror_draws_a_second_view_and_insets_it_top_centre`), and `#[cfg(test)]`
+(needs a GPU), and `#[cfg(test)]`
 modules in `car.rs`, `post.rs`, `props.rs`, `emitters.rs`, `mirror.rs`.
 
 ## Core: batches, culling, streaming

@@ -66,12 +66,8 @@ fn gl_path_counts_match_cull_cpu() {
 }
 
 fn counts_match_cull_cpu(gl: bool) {
-    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
-        eprintln!("TAPPA_GPU != 1, skipping");
-        return;
-    }
     let fallback = std::env::var("TAPPA_GPU_FALLBACK").as_deref() == Ok("1");
-    let gpu = pollster::block_on(Gpu::new(fallback)).expect("no adapter");
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(fallback))) else { return };
     let cfg = Config { max_instances: 4096, gl, ..Default::default() };
     let mut renderer = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
     let slot = renderer.alloc_slot(0).unwrap();
@@ -130,10 +126,7 @@ fn stream_releases_in_order_within_budget() {
 
 #[test]
 fn offscreen_target_and_ui_hook_draw_into_their_textures() {
-    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
-        return;
-    }
-    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let target = render::TextureTarget::new(&gpu.device, (4, 2));
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     drop(target.pass(&mut enc, Some(wgpu::Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 })));
@@ -152,10 +145,7 @@ fn offscreen_target_and_ui_hook_draw_into_their_textures() {
 
 #[test]
 fn smoke_between_the_camera_and_the_car_covers_the_car() {
-    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
-        return;
-    }
-    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };
     let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
     let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
@@ -196,10 +186,7 @@ fn smoke_between_the_camera_and_the_car_covers_the_car() {
 
 #[test]
 fn the_draped_shadow_darkens_the_ground_under_the_car_and_not_beyond_it() {
-    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
-        return;
-    }
-    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };
     let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
     let corner = |x: f32, z: f32| Vertex { pos: [x, 0.0, z], normal: [0.0, 1.0, 0.0], color: [1.0; 4], ..Default::default() };
@@ -235,10 +222,7 @@ fn the_draped_shadow_darkens_the_ground_under_the_car_and_not_beyond_it() {
 
 #[test]
 fn the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars() {
-    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
-        return;
-    }
-    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };
     let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
     let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
@@ -278,10 +262,7 @@ fn the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars() {
 
 #[test]
 fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
-    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
-        return;
-    }
-    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };
     let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
     let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
@@ -319,10 +300,7 @@ fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
 
 #[test]
 fn the_mirror_row_counts_only_what_the_mirror_draws() {
-    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
-        return;
-    }
-    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), Config { width: 64, height: 64, gl: true, ..Default::default() }).unwrap();
     r.set_cockpit().unwrap();
     let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
@@ -340,11 +318,7 @@ fn the_mirror_row_counts_only_what_the_mirror_draws() {
 
 #[test]
 fn limited_meshes_draw_the_same_picture_as_unlimited_ones() {
-    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
-        eprintln!("TAPPA_GPU != 1, skipping");
-        return;
-    }
-    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let draw = |limits: Vec<(usize, u32)>, place: bool| {
         let assets = Assets { instance_limits: limits, ..assets() };
         let cfg = Config { width: 64, height: 64, max_instances: 64, ..Default::default() };
