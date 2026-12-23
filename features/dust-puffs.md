@@ -8,7 +8,7 @@ throws grass and clods off-road.
 
 **Tests:** `crates/render/src/effects.rs`
 (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`,
-`wet_roads_raise_no_dust`, `icy_ground_raises_no_dust_but_snowy_gravel_does`, `ghost_cars_keep_their_own_dust_smoke_and_flames`),
+`wet_roads_raise_no_dust`, `a_trail_longer_than_the_pool_dissolves_at_its_end_instead_of_popping`, `icy_ground_raises_no_dust_but_snowy_gravel_does`, `ghost_cars_keep_their_own_dust_smoke_and_flames`),
 `crates/app/src/viewer.rs` (`road_edge_dust_turns_white_when_snow_falls_and_brown_again_when_it_goes`). **Look check:** `viewer --game-shot=<tick>` on a gravel
 stretch of the replay (CLAUDE.md, "Looking at the game").
 
@@ -19,8 +19,13 @@ layer is blended over the same pixels and the pool has to be depth-sorted. Opaqu
 depth-writing puffs are drawn once per pixel with no sorting, and the flat-shaded facets
 fit the low-poly look. The cost is that a puff cannot fade: it dissolves in a 4×4 ordered
 dither instead (`fs_dither` in `crates/render/shaders/effects.wgsl`; the vertex alpha
-carries the puff's life fraction and the dither starts at the shader's `DITHER_START`),
+carries `Dust::dissolve` and the dither starts at the shader's `DITHER_START`),
 and is gone at the end of its life.
+
+At driving speed the pool (`dust_puff_max`) runs out long before `dust_puff_lifetime_s`: on
+four wheels it holds about 32 m of trail, a quarter of that for a ghost. So `Dust::dissolve` takes the
+larger of the puff's life fraction and how close its slot is to being reused, and the end
+of a full trail thins out instead of popping away puff by puff.
 
 ## One mesh, everything else in the transform
 

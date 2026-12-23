@@ -246,6 +246,10 @@ impl<T: Copy + Default> Ring<T> {
         self.next = (self.next + 1) % self.items.len();
         i
     }
+
+    pub fn emits_until_reused(&self, slot: usize) -> usize {
+        (slot + self.items.len() - self.next) % self.items.len()
+    }
 }
 
 fn cuts_since(last: i64, now: i64) -> i64 {
@@ -307,6 +311,12 @@ impl Dust {
 
     pub fn live(&self) -> usize {
         self.pool.items.iter().filter(|p| p.life > 0.0).count()
+    }
+
+    pub fn dissolve(&self, slot: usize) -> f32 {
+        let older_half = self.pool.items.len() as f32 * 0.5;
+        let near_reuse = 1.0 - self.pool.emits_until_reused(slot) as f32 / older_half;
+        near_reuse.max(self.pool.items[slot].age() as f32)
     }
 
     pub fn tick(&mut self, p: &Params, dt: f64, wheels: &[WheelIn]) -> Vec<usize> {

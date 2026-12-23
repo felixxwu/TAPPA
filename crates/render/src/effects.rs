@@ -385,9 +385,9 @@ fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], ey
     let (sun, sky, ground) = (Vec3::from(l.sun), Vec3::from(l.sky), Vec3::from(l.ground));
     let to_sun = Vec3::from(l.dir).normalize_or_zero();
     let world = Vec3::from(l.world);
-    for puff in dust.pool.items.iter().filter(|q| q.life > 0.0) {
-        let age = puff.age();
-        let scale = smoothstep(p.dust_hide_m, p.dust_show_m, puff.pos.distance(eye)) * puff_size(p, age);
+    for (slot, puff) in dust.pool.items.iter().enumerate().filter(|(_, q)| q.life > 0.0) {
+        let dissolve = dust.dissolve(slot);
+        let scale = smoothstep(p.dust_hide_m, p.dust_show_m, puff.pos.distance(eye)) * puff_size(p, puff.age());
         if scale <= 0.0 {
             continue;
         }
@@ -398,7 +398,7 @@ fn push_dust(opaque: &mut Vec<Vert>, p: &Params, dust: &Dust, blob: &[Facet], ey
             let lit = Vec3::ONE.lerp(ambient + sun * wn.dot(to_sun).max(0.0), l.amount) * world;
             let rgb = (puff.color * lit).min(Vec3::ONE);
             for c in tri {
-                opaque.push(Vert { pos: (puff.pos + puff.shape * (c * scale)).to_array(), color: [rgb.x, rgb.y, rgb.z, age as f32] });
+                opaque.push(Vert { pos: (puff.pos + puff.shape * (c * scale)).to_array(), color: [rgb.x, rgb.y, rgb.z, dissolve] });
             }
         }
     }
@@ -614,6 +614,30 @@ mod tests {
         let puffs = p.dust_max + MAX_GHOSTS * ghost_params(&p).dust_max;
         let needed = puffs * BLOB_VERTS + p.debris_max * 6;
         assert!(needed <= OPAQUE_CAP, "{needed} vertices do not fit in {OPAQUE_CAP}");
+    }
+
+    #[test]
+    fn a_trail_longer_than_the_pool_dissolves_at_its_end_instead_of_popping() {
+        let mut p = Params::defaults();
+        (p.dust_max, p.dust_spacing, p.dust_lifetime, p.dust_min_speed) = (64, 0.5, 1000.0, 1.0);
+        let mut fx = Effects::with(p, 0);
+        let mut drive = |ticks: std::ops::Range<usize>| {
+            for t in ticks {
+                let mut w = wheel(0.0, 30.0);
+                w.centre[2] = t as f32 * 0.5;
+                fx.update(1.0 / 60.0, &[w], false);
+            }
+            fx.build(Vec3::new(0.0, 500.0, 0.0), &Light::default());
+            let mut trail: Vec<(f32, f32)> = fx.opaque.chunks(BLOB_VERTS).map(|puff| (puff[0].pos[2], puff[0].color[3])).collect();
+            trail.sort_by(|a, b| a.0.total_cmp(&b.0));
+            trail
+        };
+        let short = drive(0..20);
+        assert!(short.iter().all(|(_, gone)| *gone < 0.1), "a trail with room to grow stays solid: {short:?}");
+        let full = drive(20..200);
+        assert_eq!(full.len(), 64);
+        assert!(full[0].1 > 0.9, "the puff about to be reused has dissolved: {:?}", full[0]);
+        assert!(full[32..].iter().all(|(_, gone)| *gone < 0.1), "the newer half stays solid: {full:?}");
     }
 
     #[test]
