@@ -49,6 +49,7 @@ struct Tuned {
     building_base_height_m: f32,
     shadow_alpha: f32,
     shadow_soft_m: f32,
+    snow_depth_m: f64,
     shadow_fade_m: f32,
     cover_reach_m: [f32; 2],
     ao_tree_radius_scale: f32,
@@ -72,6 +73,7 @@ static TUNED: std::sync::LazyLock<Tuned> = std::sync::LazyLock::new(|| {
     building_base_height_m: f("level_ao_building_base_height_m"),
     shadow_alpha: f("car_shadow_alpha"),
     shadow_soft_m: f("car_shadow_soft_m"),
+    snow_depth_m: f("snow_visual_depth_m") as f64,
     shadow_fade_m: f("car_shadow_fade_height_m"),
         cover_reach_m: [f("ground_cover_reach"), f("ground_cover_far_reach")],
         ao_tree_radius_scale: f("level_ao_tree_radius_scale"),
@@ -777,7 +779,7 @@ fn drawn_height(near: Option<&[&terrain::Chunk]>, bake: &LevelBake, x: f32, z: f
     let at = [x as f64, z as f64];
     let under = |c: &&&terrain::Chunk| (0..2).all(|k| (0.0..c.job.size_m).contains(&(at[k] - c.job.origin[k] as f64)));
     match near.and_then(|n| n.iter().find(under)) {
-        Some(c) => terrain::mesh_height(&c.heights, c.job.stride, c.job.halo, c.job.origin, c.job.size_m, at[0], at[1]) as f32,
+        Some(c) => c.drawn_height(TUNED.snow_depth_m, at[0], at[1]) as f32,
         None => ground(bake, x, z),
     }
 }

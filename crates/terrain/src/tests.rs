@@ -138,6 +138,20 @@ fn snowy_ground_is_drawn_white_in_uv_and_forest_is_not() {
 }
 
 #[test]
+fn a_chunks_drawn_height_rides_on_the_deep_snow_but_not_on_the_road() {
+    let t = terrain();
+    let job = t.job(Level::Near, [0, 0]);
+    let (road, field) = ([12.3, 0.4], [12.3, 15.2]);
+    let height = |c: &Chunk, at: [f64; 2]| c.drawn_height(0.35, at[0], at[1]);
+    let bare = t.build(&job, 0);
+    t.set_snow(true);
+    let snowy = t.build(&job, 0);
+    assert!((height(&bare, field) - t.bake.height(field[0], field[1])).abs() < 1e-3);
+    assert!((height(&snowy, field) - height(&bare, field) - 0.35).abs() < 1e-3, "the snow surface is what gets drawn");
+    assert!((height(&snowy, road) - height(&bare, road)).abs() < 1e-3, "the road is never raised");
+}
+
+#[test]
 fn a_near_tiles_collision_is_the_inner_grid_of_its_heights() {
     let t = terrain();
     let tile = [1, 0];
@@ -176,9 +190,9 @@ fn mesh_height_is_the_grid_at_a_vertex_and_linear_inside_a_triangle() {
     let job = t.job(Level::Mid, [0, 0]);
     let h = t.heights(&job);
     let o = [0.0f32, 0.0];
-    assert_eq!(mesh_height(&h, 6.0, 1, o, 96.0, 12.0, 18.0), h[(3 + 1) * 19 + 2 + 1] as f64);
+    assert_eq!(mesh_height(|k| h[k] as f64, 6.0, 1, o, 96.0, 12.0, 18.0), h[(3 + 1) * 19 + 2 + 1] as f64);
     let (a, b) = (h[(3 + 1) * 19 + 2 + 1] as f64, h[(3 + 1) * 19 + 3 + 1] as f64);
-    assert!((mesh_height(&h, 6.0, 1, o, 96.0, 15.0, 18.0) - (a + b) / 2.0).abs() < 1e-9);
+    assert!((mesh_height(|k| h[k] as f64, 6.0, 1, o, 96.0, 15.0, 18.0) - (a + b) / 2.0).abs() < 1e-9);
 }
 
 #[test]

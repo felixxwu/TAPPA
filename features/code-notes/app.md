@@ -316,7 +316,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `game_effect_inputs`: The effects take the ground to be a radius under the hub, but the drawn hub sits several cm lower than that.
 - `ground`: Bilinear on the baked height grid, as LevelBake.height.
 - `chunks_near`: The ground chunks within `reach` metres of `at`, finest first.
-- `drawn_height`: Height of the surface the streamer draws (LevelStreamer.height_at): the finest built chunk under the point, else the baked grid. `near` is `chunks_near`.
+- `drawn_height`: Height of the surface the streamer draws (LevelStreamer.height_at): the finest built chunk under the point with its deep snow on top (`Chunk::drawn_height`), else the baked grid. `near` is `chunks_near`.
 - `building_rows`: Where a baked building or shop stands: its rows in the world.
 - `lines`: A rewritable mesh for each end's start line, the shown lines as (mesh, rows), and the poses they were made from.
 - `spheres`: Each building-like mesh's bounding sphere in its own space, for picking its level of detail.

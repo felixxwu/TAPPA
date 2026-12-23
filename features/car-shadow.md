@@ -11,7 +11,7 @@ one: a soft-edged rectangle the size of the car's body (a rounded-box distance b
 of the outline) on the ground under it.
 
 - It is a grid draped over the drawn ground (`viewer.rs` `drawn_height`), so it follows bumps instead of lying on
-  one tilted quad, and turns with the car's heading.
+  one tilted quad, lies on top of deep snow rather than buried in it, and turns with the car's heading.
 - Its outline is the car's body footprint, scaled along the car's own axes, so it matches the body's width, length
   and heading; a car change resizes it.
 - It darkens to the alpha and fades linearly with the car's height above the ground, vanishing at the fade height,

@@ -25,6 +25,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `covered`: Whether grid cell (cx, cz) of a chunk lies in a tile set in `mask`.
 - `tile_samples`: The n x n collision samples of one tile, cut out of an m x m height grid that carries a one-sample border.
 - `stitch_mask`: Bit per tile edge (west, east, south, north) set where the neighbouring tile has no near mesh coming.
+- `Chunk::drawn_height`: Height of the ground as the shader draws it: the stitched vertices plus the snow raised by `snow_visual_depth_m` off the road (`terrain.wgsl` does the same sum).
 - `mesh_height`: Height on a square's grid (corner `origin`, side `size`), interpolated across the same two triangles per cell the mesh uses.
 
 ## `crates/terrain/src/placement.rs`

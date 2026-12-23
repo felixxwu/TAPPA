@@ -99,6 +99,13 @@ pub struct Chunk {
     pub stitch: i64,
 }
 
+impl Chunk {
+    pub fn drawn_height(&self, snow_depth_m: f64, x: f64, z: f64) -> f64 {
+        let vertex = |k: usize| self.arrays.verts[k][1] as f64 + snow_depth_m * self.arrays.uvs[k][1] as f64;
+        mesh_height(vertex, self.job.stride, 0, self.job.origin, self.job.size_m, x, z)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct TileCollision {
     pub samples: Vec<f32>,
