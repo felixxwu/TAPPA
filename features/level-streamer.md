@@ -99,6 +99,10 @@ Dropping: near tiles past their keep distance, mid meshes past `mid_radius + 1.5
 collision past `NEAR_KEEP_CHUNKS`, far jobs past `far_radius + 1.5`, whole chunks past
 `far_radius + 2`. Cancelled and finished jobs leave the queue at each plan.
 
+Each drawn mesh needs a slot in its level's GPU buffer (`TERRAIN_SLOTS` in `crates/app/src/viewer.rs`);
+one that finds none is not drawn. Chunks stay out to the corners of the `far_radius + 2` square after the
+car turns, so the far level has a slot for every chunk in that square, not just for the ring.
+
 ## Pacing and threads
 
 `Streamer::tick` hands out at most `JOBS_PER_TICK` (2, `load.rs`) new jobs per tick, in

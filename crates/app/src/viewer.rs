@@ -870,7 +870,7 @@ fn placed_buildings(buildings: &[Building], plots: &Value, bake: &LevelBake) -> 
     Ok(buildings.iter().chain(&plots).filter_map(|b| building_rows(&b.head, bake).map(|rows| (building_mesh(b), rows))).collect())
 }
 
-const TERRAIN_SLOTS: [u32; 4] = [210, 85, 309, 90];
+const TERRAIN_SLOTS: [u32; 4] = [210, 85, 441, 90];
 
 fn ground_n(level: usize) -> usize {
     let s = terrain::Settings::default();
@@ -2172,5 +2172,11 @@ mod slot_tests {
             let kept = (-span..span).flat_map(|x| (-span..span).map(move |z| (x, z))).filter(|&(x, z)| gap(x, here[0]).hypot(gap(z, here[1])) <= reach).count();
             assert!(kept <= super::TERRAIN_SLOTS[0] as usize, "{kept} tiles");
         }
+    }
+
+    #[test]
+    fn every_far_chunk_the_planner_keeps_has_a_gpu_slot() {
+        let kept = (2 * (terrain::planner::PlanSettings::default().far_radius + 2) + 1).pow(2);
+        assert!(kept <= super::TERRAIN_SLOTS[2] as i64, "{kept} chunks");
     }
 }
