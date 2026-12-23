@@ -668,18 +668,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/pages/roadmap.rs`
 
-- `(module)`: The run's roadmap, shown full screen before each stage: the stages as numbered stops on a grid three wide, starting top left and snaking down row by row, joined by a road. Cleared stops are green, the one about to be driven is gold and pulses, the rest wait dim; the last one carries the finish flag. The page itself only has the start button.
-- `Roadmap`: What the roadmap shows.
-- `stages`: Stages in the run.
+- `(module)`: The briefing before each stage. The page itself only has the start button; everything else is painted here. Cleared stages in the strip fill green one after another, the next one has the green underline, the rest wait dim.
 - `done`: Stages cleared so far; the stage about to be driven is `done + 1`.
-- `retries`: Free retries left, for the line under the title.
-- `opponent`: The name of the car being raced.
-- `DRAW_S`: How long the road takes to draw up to the current stop.
-- `cell`: Grid cell (column, row) of stop `i` (0-based): row 0 runs left to right, row 1 right to left, and so on.
-- `paint`: Paints the roadmap `t` seconds after it opened, inside `area` above the start button.
-- `paint`: The grid fills what is left above the button, square cells.
-- `paint`: The road: each leg is straight (along a row, or down at its end); legs up to the current stop draw in.
-- `paint_flag`: A small chequered flag on a pole, its bottom-left corner at `at`.
+- `length_m`, `target`: Those of the stage already built behind the screen, not the planned length. Later stages have no route yet, so the strip shows only their numbers.
+- `layout`: The block is centred between the top and the start button. On a narrow screen, or with a very long name, the car column goes and the opponent becomes a row of the details.
+- `CAR_SCALE`: The car fills only the middle of its preview cell, so the doubled cell runs past the column (and even a narrow screen's edge) while the car itself stays inside. What spills over is transparent.
+- `faded_box`: The box's hard shadow has a fixed strength, so it only appears once the box has faded in.
 
 ## `crates/game/src/pages/run.rs`
 

@@ -925,7 +925,10 @@ fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
     g.systems.run = Some(run);
     g.systems.run_screen = Screen::Roadmap;
     let m = g.run_page().unwrap().roadmap.expect("the roadmap is painted");
-    assert_eq!((m.done, m.stages), (2, g.systems.run.as_ref().unwrap().params.stages));
+    let run = g.systems.run.as_ref().unwrap();
+    assert_eq!((m.done, m.stages), (2, run.params.stages));
+    assert_eq!((m.target.as_str(), m.length_m), ("0:11.0", run.stage.as_ref().unwrap().length_m));
+    assert_eq!((m.car.as_str(), m.weather.as_str(), m.pay), ("o", run.params.weather_for(2), run.params.stage_pay(1.0, 2)));
     assert_eq!(keys(&g), vec!["go".to_string()]);
     let left = g.systems.run.as_ref().unwrap().countdown_s;
     for _ in 0..5 {

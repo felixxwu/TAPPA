@@ -791,7 +791,17 @@ impl Game {
             }
             Screen::Roadmap => {
                 let run = self.systems.run.as_ref()?;
-                page.roadmap = Some(crate::pages::roadmap::Roadmap { stages: run.params.stages, done: run.k, retries: run.retries_left, opponent: self.car_name(&run.opponent) });
+                page.roadmap = Some(crate::pages::roadmap::Roadmap {
+                    stages: run.params.stages,
+                    done: run.k,
+                    retries: run.retries_left,
+                    car: run.opponent.clone(),
+                    opponent: self.car_name(&run.opponent),
+                    target: time_text(run.target_s),
+                    length_m: run.stage.as_ref().map_or(0.0, |s| s.length_m),
+                    weather: run.params.weather_for(run.k).into(),
+                    pay: run.params.stage_pay(run.pay_mult, run.k),
+                });
                 page.entries = vec![Entry::new("go", &format!("Start stage {}", run.k + 1)).icon("resume_run")];
             }
             Screen::Finish => {

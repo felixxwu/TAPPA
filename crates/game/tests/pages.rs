@@ -1914,12 +1914,47 @@ fn the_selected_card_sits_mid_screen_in_any_window_width() {
     }
 }
 
+fn sample_roadmap(opponent: &str) -> game::pages::roadmap::Roadmap {
+    game::pages::roadmap::Roadmap { stages: 6, done: 0, retries: 3, car: "rival".into(), opponent: opponent.into(), target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
+}
+
+#[test]
+fn the_stage_briefing_fits_between_the_title_and_the_start_button() {
+    use game::pages::roadmap;
+    let Some(font) = font() else { return };
+    let mut car_shown = Vec::new();
+    for (w, h) in [(400.0, 640.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (1280.0, 720.0)] {
+        for name in ["Rival", "A Rival With A Long Name"] {
+            let m = sample_roadmap(name);
+            let area = Rect::new(0.0, 0.0, w, h);
+            let mut tree = Tree::new();
+            let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 1")], roadmap: Some(m.clone()), ..Default::default() });
+            tree.layout(page.root, area, &font);
+            let button = tree.n(page.node("go").unwrap()).rect;
+            let lay = roadmap::layout(&m, area, &font);
+            assert!(lay.title_y >= 0.0 && lay.panel.bottom() < button.y, "{name} at {w}x{h}: {:?} meets {button:?}", lay.panel);
+            assert!(lay.car.is_none_or(|c| c.right() < lay.details.x), "{name} at {w}x{h}");
+            car_shown.push((w, name, lay.car.is_some()));
+            let mut out = ui::DrawList::default();
+            out.preview_ready = vec![m.car.clone()];
+            roadmap::paint(&m, 10.0, area, &font, &mut out);
+            assert_eq!(out.preview_cells.len(), lay.car.is_some() as usize);
+            let shadow = ui::theme::shadow_offset();
+            for q in out.quads.iter().filter(|q| q.uv[0] != -4.0) {
+                let [x, y, qw, qh] = q.rect;
+                assert!(x >= 0.0 && x + qw <= w && y >= 0.0 && y + qh <= lay.panel.bottom() + shadow, "{name} at {w}x{h}: {:?}", q.rect);
+            }
+        }
+    }
+    assert!(car_shown.contains(&(640.0, "Rival", true)) && car_shown.contains(&(400.0, "Rival", false)), "{car_shown:?}");
+}
+
 #[test]
 fn bottom_buttons_are_raised_further_than_the_side_margin() {
     let Some(font) = font() else { return };
     let side = 24.0;
     let mut tree = Tree::new();
-    let roadmap = game::pages::roadmap::Roadmap { stages: 6, done: 0, retries: 3, opponent: "Rival".into() };
+    let roadmap = sample_roadmap("Rival");
     let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 1")], roadmap: Some(roadmap), ..Default::default() });
     tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
     let r = tree.n(page.node("go").unwrap()).rect;

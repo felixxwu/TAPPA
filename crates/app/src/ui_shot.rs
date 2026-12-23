@@ -266,6 +266,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         }
         let cars: Vec<String> = match name {
             "gift" => vec![sample_gift().car],
+            "roadmap" => vec![sample_roadmap().car],
             "opponents" => ["beast", "twingo", "viper"].map(String::from).to_vec(),
             _ => vec![],
         };
@@ -391,7 +392,7 @@ fn sample_results() -> game::pages::results::Results {
 }
 
 fn sample_roadmap() -> game::pages::roadmap::Roadmap {
-    game::pages::roadmap::Roadmap { stages: 6, done: 2, retries: 3, opponent: "Rondel Twist".into() }
+    game::pages::roadmap::Roadmap { stages: 6, done: 2, retries: 3, car: "twingo".into(), opponent: "Rondel Twist".into(), target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
 }
 
 fn sample_gift() -> game::pages::gift::Gift {
