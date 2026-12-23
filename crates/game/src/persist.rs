@@ -1,10 +1,10 @@
 //! Keeps the playing game's progress on disk and in the cloud: loads the save at start, writes changes as they happen, flushes on the way out and runs cloud sync.
 
 use crate::cloud::{codec::Config, net::Transport, Cloud, Event};
+use crate::profile::PROGRESS_SETTINGS;
 use crate::save::Store;
 use crate::world_systems::run::game::roam::ROAM_KEY;
-use crate::world_systems::run::game::STATS_KEY;
-use crate::world_systems::run::garage::GARAGE_KEY;
+use crate::world_systems::run::game::saved::SAVED_KEY;
 use crate::Game;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -205,7 +205,7 @@ impl Persist {
     }
 
     pub fn new_game(&mut self, game: &mut Game) -> crate::cloud::net::Op<crate::cloud::Out> {
-        for k in RETIRED.into_iter().chain([MONEY, CARS, CAR, POSE, RALLY, STATS_KEY, GARAGE_KEY, ROAM_KEY, crate::fitting::TUNING_KEY]) {
+        for k in RETIRED.into_iter().chain(PROGRESS_SETTINGS).chain([POSE, ROAM_KEY]) {
             game.profile.erase_setting(k, 0.0);
         }
         game.profile.reset_new_game(&*self.store);
@@ -251,6 +251,9 @@ impl Persist {
 
     fn apply(&mut self, game: &mut Game) {
         let p = &mut game.profile;
+        let nested = |k: &str| p.get_setting(k).map_or(Value::Null, |s| s["owned"].clone());
+        let records = [p.get_setting(CAR).cloned().unwrap_or_default(), nested(ROAM_KEY), nested(SAVED_KEY)];
+        crate::fitting::keep_tuning_of_old_records(p, &records);
         if let Some(m) = p.get_setting(MONEY).and_then(Value::as_f64) {
             p.money = m as i64;
         }

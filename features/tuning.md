@@ -22,7 +22,8 @@ the car or refills its nitrous. Getting into a car (`fitting::drive`: a run, a c
 roam, back to the menus) gives it its kept tuning, so it lasts until the player changes it. The
 performance index and the garage's comparisons leave tuning out. Keyboard and pad step the sliders
 with left/right. `engine_detune` has no slider (removed on purpose); a record that carries it
-(old save) still has it applied.
+(old save) still has it applied, but `car_tuning` keeps only the sliders' values. A save from before
+`car_tuning` has its cars' tuning copied there when it loads (`fitting::keep_tuning_of_old_records`).
 
 ## Per-car defaults
 

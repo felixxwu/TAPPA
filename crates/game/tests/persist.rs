@@ -246,7 +246,7 @@ fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
     let mut p = persist(&store);
     p.start(&mut a, "");
     a.set_rally("Pen Rhiw Stages");
-    for k in ["run_stats", "garage", "car_tuning"] {
+    for k in ["run_stats", "garage", "car_tuning", "run_saved", "roam_saved"] {
         a.profile.set_setting(k, serde_json::json!({"x": 1}), 0.0);
     }
     p.frame(&mut a, 10.0);
@@ -257,7 +257,7 @@ fn the_shown_rally_comes_back_after_a_restart_and_a_wipe_clears_it() {
     let _ = p.new_game(&mut a);
     assert_eq!(a.trace_state.rally, "");
     let saved: Value = serde_json::from_str(&store.get("profile.json").unwrap()).unwrap();
-    for k in ["level_rally", "run_stats", "garage", "car_tuning"] {
+    for k in ["level_rally", "run_stats", "garage", "car_tuning", "run_saved", "roam_saved"] {
         assert!(saved["settings"].get(k).is_none(), "{k}");
     }
 }
@@ -353,6 +353,29 @@ fn free_roam_comes_back_after_a_restart_with_its_car_parts_and_spot() {
     assert!(!c.roaming(), "left free roam, so the game starts at the menu");
     c.run_key("roam");
     check(&c);
+}
+
+#[test]
+fn tuning_in_a_save_from_before_it_was_kept_per_car_is_not_lost() {
+    use game::fitting::{switch_to, tuning_of};
+    let Some(mut g) = game() else { return };
+    let cars: Vec<String> = g.catalogue.cars.iter().take(3).filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
+    let record = |car: usize, brakes: f64| json!({"model_id": cars[car], "parts": [], "tuning": {"brake_bias": brakes, "engine_detune": 0.5}});
+    let settings = json!({
+        "level_car": record(0, 0.5),
+        "roam_saved": {"active": false, "owned": record(1, -0.5)},
+        "run_saved": {"owned": record(2, 0.25)},
+        "car_tuning": {&cars[1]: {"brake_bias": 0.75}},
+    });
+    let store = Rc::new(MemStore::default());
+    store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "unsynced": false, "settings": settings}).to_string()).unwrap();
+    persist(&store).start(&mut g, "");
+    assert!(!g.profile.has_unsynced(), "reading an old save is not progress, so it cannot raise a cloud conflict");
+    for (car, brakes) in [(1, 0.75), (2, 0.25), (0, 0.5)] {
+        switch_to(&mut g, &cars[car]);
+        assert_eq!(tuning_of(&g.catalogue, &g.profile.owned)[1], brakes, "car {car}");
+        assert!(g.profile.owned["tuning"].get("engine_detune").is_none(), "a setting with no slider is not carried on");
+    }
 }
 
 #[test]

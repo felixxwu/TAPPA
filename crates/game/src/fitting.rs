@@ -1,5 +1,6 @@
 //! Parts and the engine on the car being driven: works out its config from its record (`model_id` and levelled `parts`) and pushes it into the running physics car.
 
+use crate::profile::Profile;
 use crate::world_systems::loot;
 use crate::Game;
 use config::{CarSetup, Catalogue, Config, Value as C};
@@ -315,12 +316,34 @@ pub fn tuning_default_of(cat: &Catalogue, owned: &Value) -> [f32; 4] {
 
 pub const TUNING_KEY: &str = "car_tuning";
 
+fn all_kept_tuning(profile: &Profile) -> Value {
+    profile.get_setting(TUNING_KEY).cloned().filter(Value::is_object).unwrap_or_else(|| json!({}))
+}
+
+fn slider_values(owned: &Value) -> Value {
+    TUNE_AXES.iter().filter_map(|(k, _)| Some((k.to_string(), owned["tuning"].get(k)?.clone()))).collect::<serde_json::Map<_, _>>().into()
+}
+
 fn keep_tuning(game: &mut Game) {
     let owned = &game.profile.owned;
     let Some(id) = owned["model_id"].as_str() else { return };
-    let mut all = game.profile.get_setting(TUNING_KEY).cloned().filter(Value::is_object).unwrap_or_else(|| json!({}));
-    all[id] = owned["tuning"].clone();
+    let mut all = all_kept_tuning(&game.profile);
+    all[id] = slider_values(owned);
     game.profile.set_setting(TUNING_KEY, all, 0.0);
+}
+
+pub fn keep_tuning_of_old_records(profile: &mut Profile, records: &[Value]) {
+    let before = all_kept_tuning(profile);
+    let mut all = before.clone();
+    for owned in records {
+        let (Some(id), tuning) = (owned["model_id"].as_str(), slider_values(owned)) else { continue };
+        if all[id].is_null() && tuning != json!({}) {
+            all[id] = tuning;
+        }
+    }
+    if all != before {
+        profile.fill_setting(TUNING_KEY, all, 0.0);
+    }
 }
 
 pub fn drive(game: &mut Game, mut owned: Value) {

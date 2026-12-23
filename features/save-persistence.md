@@ -61,6 +61,7 @@ multiplayer guest's in `guest_auth.json`), never uploaded ([cloud-save.md](cloud
 | `level_pose` | where the car was parked (`level`, `x`, `z`, `yaw`), written every `POSE_EVERY_S` |
 | `roam_saved` | free roam's car, parts, engine swap and spot (`owned`, `level`, `x`, `z`, `yaw`, `active`); `Game::roam_save`, device-local like `level_pose` |
 | `car_tuning` | each car's Tune sliders, `{car id: tuning}` (`fitting::TUNING_KEY`; see [tuning.md](tuning.md)) |
+| `run_saved` | a run left with "Save & quit" (`saved::SAVED_KEY`) |
 | `level_rally` | the rally shown |
 | `STATS_KEY`, `GARAGE_KEY` | run stats and bought parts (`crates/game/src/world_systems/run/`) |
 
@@ -69,8 +70,10 @@ multiplayer guest's in `guest_auth.json`), never uploaded ([cloud-save.md](cloud
 profile and applies those keys to the game (`apply`): a saved car whose model is still in the
 catalogue becomes the driven car and is fitted. `place_saved` puts the car back at its pose if it was
 saved on the same level, else at the spawn. A new player gets the starter car (`give_starter_car`).
-`Persist::new_game` erases these keys and the `RETIRED` ones (left by older versions) and resets the
-profile.
+`apply` also fills `car_tuning` from the records in `level_car`, `roam_saved` and `run_saved` for cars
+that have no entry yet, because saves from before that key kept tuning only there.
+`Persist::new_game` erases every `PROGRESS_SETTINGS` key, the pose, `roam_saved` and the `RETIRED` keys
+(left by older versions) and resets the profile.
 
 ## API (`Profile`)
 

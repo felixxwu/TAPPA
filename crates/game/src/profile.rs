@@ -156,6 +156,11 @@ impl Profile {
         self.save(PROGRESS_SETTINGS.contains(&key), now);
     }
 
+    pub fn fill_setting(&mut self, key: &str, value: Value, now: f64) {
+        self.settings_mut().insert(key.into(), value);
+        self.save(false, now);
+    }
+
     pub fn erase_setting(&mut self, key: &str, now: f64) {
         self.settings_mut().remove(key);
         self.save(PROGRESS_SETTINGS.contains(&key), now);

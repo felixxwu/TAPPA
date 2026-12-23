@@ -243,6 +243,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `record`: A car record: model `id` with `parts` as (part id, level).
 - `start`: Fields the driven car: keeps the saved record if it is this car's, else starts it bare; then applies it.
 - `TUNING_KEY`: Profile setting: `{car id: tuning}`, every car's sliders. Written by `keep_tuning` on each slider move.
+- `keep_tuning_of_old_records`: Saves from before `TUNING_KEY` hold tuning only in car records, which getting into a car replaces. Copied without asking for a cloud push: reading an old save is not progress and must not raise a conflict.
 - `drive`: Makes `owned` the driven car's record and applies it, with the car's kept tuning in place of the record's (a saved run or free roam may hold an older one). A new way of getting into a car goes through this.
 - `switch_to`: Makes `id` the driven car, with no parts and its kept tuning.
 - `with_part`: `owned` with part `id` at `level`, in place of any of its type it had.
