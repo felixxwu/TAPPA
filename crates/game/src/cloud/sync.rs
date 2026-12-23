@@ -58,7 +58,7 @@ pub struct State {
     busy: bool,
     pulling: bool,
     changes: u64,
-    conflict: Option<Remote>,
+    pub conflict: Option<Remote>,
     rng: Rng,
 }
 
@@ -414,11 +414,11 @@ impl Sync {
         let Some(conflict) = self.st.borrow().conflict.clone() else { return Out::fail("No conflict to resolve.") };
         let fresh = self.auth.ensure_fresh_token().await;
         if !fresh.ok {
-            return unresolved(self.fail_from_auth(fresh));
+            return self.unresolved(self.fail_from_auth(fresh));
         }
         let r = self.rest.request_json("GET", &self.cfg.user_doc(&self.auth.uid()), json_headers(&self.auth.id_token()), None).await;
         if !r.ok && r.status != 404 {
-            return unresolved(self.fail_from_response(r.status, r.network, &r.error));
+            return self.unresolved(self.fail_from_response(r.status, r.network, &r.error));
         }
         if r.ok {
             let latest = from_document(&r.json);
@@ -461,6 +461,9 @@ impl Sync {
     }
 
     pub fn resolve_later(&self) {
+        if self.st.borrow().conflict.is_none() {
+            return;
+        }
         self.st.borrow_mut().blocked_by_conflict = true;
         self.set_status(Status::Conflict, "Sync paused — your progress differs from the cloud.");
     }
@@ -521,6 +524,14 @@ impl Sync {
         Out::state(false, "error", &m)
     }
 
+    fn unresolved(&self, mut failure: Out) -> Out {
+        if failure.state == "offline" {
+            self.st.borrow_mut().blocked_by_conflict = false;
+            failure.error = "No connection. Nothing changed; you'll be asked again.".into();
+        }
+        failure
+    }
+
     fn go_offline(&self, message: &str) {
         self.set_status(Status::Offline, message);
         let now = self.clock.get();
@@ -545,11 +556,4 @@ impl Sync {
 
 fn remote_has_progress(remote: &Remote) -> bool {
     parse_profile(&remote.profile).is_some_and(|p| has_progress(&p))
-}
-
-fn unresolved(mut failure: Out) -> Out {
-    if failure.state == "offline" {
-        failure.error = "No connection. Nothing changed; you'll be asked again.".into();
-    }
-    failure
 }

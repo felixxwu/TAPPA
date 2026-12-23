@@ -138,11 +138,12 @@ The conflict popup (`pages/conflict.rs`, opened by `Menus::show_conflict` as soo
 `Event::ConflictDetected` arrives) shows `describe_profile` summaries ("2 cars") and offers:
 
 - **Decide later** (default and Back): `Sync::resolve_later`; sync stays paused and the Account page
-  shows "Resolve sync conflict".
+  shows "Resolve sync conflict", which opens the popup again, for as long as `Cloud::has_conflict`.
 - **Use cloud**: `resolve_use_cloud`, local only: writes `profile.json.conflict.bak`, then applies the
   already-downloaded copy.
 - **Keep this device**: `resolve_keep_local` first re-reads the cloud copy; if it moved, the player
-  is asked again, and if it's unreadable or newer, nothing is uploaded. Otherwise it backs the cloud
+  is asked again, and if it's unreadable or newer, nothing is uploaded. Offline, nothing changes and the
+  prompt comes back with the connection. Otherwise it backs the cloud
   copy up to `.conflict.bak` and pushes at `remote.revision + 1`, seating `cloud_uid`.
 
 `.conflict.bak` is separate from the rolling `.bak`, which the next ordinary write consumes.
@@ -206,7 +207,7 @@ profile is never touched.
 
 **Settings → Account** (`account_page`) is the only host. Signed out: a line about the account, an
 email field, "Email me a sign-in link", a code field and "Sign in". Signed in: the email, sync
-status, "Resolve sync conflict" while one is pending, Sync now, Sign out, Delete account. While a
+status, "Resolve sync conflict" until one is settled, Sync now, Sign out, Delete account. While a
 deletion waits for its link: a code field, Delete account, Cancel. While a call is in flight the page
 shows "Working..." and the busy cover (`Menus::tick_busy`) blocks input; failures show as the
 server's own words or `busy::GENERIC_FAILURE` (`busy::failure_text`). Signing out never touches the

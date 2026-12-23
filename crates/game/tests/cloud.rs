@@ -245,6 +245,29 @@ fn both_sides_moving_raises_a_conflict_that_either_choice_resolves() {
 }
 
 #[test]
+fn keeping_this_device_without_a_connection_asks_again_once_it_returns() {
+    let (server, mut a) = setup();
+    a.sign_in("a@b.co");
+    let mut b = Device::new(&server, Config::new(false, "linux", false));
+    b.sign_in("a@b.co");
+    a.earn(2);
+    a.run(12.0);
+    b.earn(3);
+    b.run(12.0);
+    b.cloud.take_events();
+
+    server.borrow_mut().offline = true;
+    let keep = b.cloud.resolve_keep_local();
+    assert!(!b.finish(keep).ok);
+    b.run(30.0);
+    assert!(b.cloud.conflict().is_some(), "the choice is still open");
+    server.borrow_mut().offline = false;
+    b.run(90.0);
+    assert!(b.cloud.take_events().iter().any(|e| matches!(e, Event::ConflictDetected(_))));
+    assert_eq!(remote_profile(&server, "uid-a@b.co")["cars"].as_array().unwrap().len(), 2, "nothing is uploaded before the player chooses");
+}
+
+#[test]
 fn going_offline_retries_with_backoff_until_it_lands() {
     let (server, mut d) = setup();
     d.sign_in("a@b.co");

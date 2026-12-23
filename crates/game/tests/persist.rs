@@ -1,6 +1,6 @@
 //! Progress survives a restart through the profile file, and a save written by the Godot version is picked up.
 
-use game::cloud::net::{Poller, Req, Transport};
+use game::cloud::net::{Poller, Raw, Req, Transport};
 use game::cloud::codec::Config;
 use game::persist::Persist;
 use game::save::{MemStore, Store};
@@ -195,6 +195,48 @@ fn a_signed_out_wipe_asks_for_a_reboot_once_the_cover_is_down() {
         account::drive(&mut m, &mut g, &mut p);
     }
     assert!(p.reboot);
+}
+
+struct OtherDeviceAhead;
+
+impl Transport for OtherDeviceAhead {
+    fn start(&self, req: Req) -> Poller {
+        let body = if req.url.contains("securetoken") {
+            json!({"id_token": "id", "expires_in": "3600"})
+        } else {
+            let theirs = json!({"schema_version": game::save::SCHEMA_VERSION, "settings": {"level_cars": ["a", "b", "c"]}});
+            game::cloud::sync::to_document(&theirs.to_string(), game::save::SCHEMA_VERSION, 5, "", "web")
+        };
+        let mut reply = Some(Ok(Raw { status: 200, body: body.to_string().into_bytes() }));
+        Box::new(move || reply.take())
+    }
+}
+
+#[test]
+fn a_cloud_conflict_put_off_for_later_can_be_opened_again_from_the_account_page() {
+    use game::pages::{account, menus::Menus};
+    let mut g = game().unwrap();
+    let store = Rc::new(MemStore::default());
+    store.set("auth.json", &json!({"uid": "u", "refresh_token": "r", "email": "a@b.co"}).to_string()).unwrap();
+    store.set("profile.json", &json!({"schema_version": game::save::SCHEMA_VERSION, "unsynced": true, "settings": {"level_cars": ["a", "b"]}}).to_string()).unwrap();
+    let mut p = Persist::new(store, Rc::new(OtherDeviceAhead), Config::new(false, "linux", false));
+    p.start(&mut g, "");
+    let mut m = Menus::default();
+    let mut step = |m: &mut Menus| {
+        for _ in 0..10 {
+            p.frame(&mut g, 1.0);
+            account::drive(m, &mut g, &mut p);
+        }
+    };
+    step(&mut m);
+    assert_eq!(m.roots().len(), 2, "the prompt comes up by itself");
+    m.press(ui::nav::Action::Back);
+    step(&mut m);
+    assert_eq!(m.roots().len(), 1);
+    assert!(m.model.account.conflict, "the account page still offers the choice");
+    m.account.cmds.push(account::Cmd::ShowConflict);
+    step(&mut m);
+    assert_eq!(m.roots().len(), 2, "the prompt is back");
 }
 
 #[test]

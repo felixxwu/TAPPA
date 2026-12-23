@@ -1,11 +1,18 @@
 //! The cloud-conflict prompt: which of two diverged saves to keep, as a confirm popup.
 
 use super::confirm::{Action, ConfirmSpec};
+use crate::cloud::sync::ConflictSummary;
 
 pub struct Summary {
     pub local: String,
     pub cloud: String,
     pub cloud_device: String,
+}
+
+impl From<ConflictSummary> for Summary {
+    fn from(s: ConflictSummary) -> Summary {
+        Summary { local: s.local, cloud: s.cloud, cloud_device: s.cloud_device }
+    }
 }
 
 pub fn spec(s: &Summary) -> ConfirmSpec {

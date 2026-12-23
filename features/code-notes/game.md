@@ -166,6 +166,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `from_document`: `None` when the document has no `profile` field (unreadable).
 - `has_progress`: Real progress is more than the starting garage and a couple of checkpoints; used to avoid overwriting a career with a blank world.
 - `due`: True when a background sync should start now: the debounce timer fired with something to upload, or a retry timer fired (a retry runs with nothing to upload too, to look for a newer cloud copy).
+- `conflict`: The cloud copy the player still has to choose about. The account page reads it from here, so the choice stays open until it is made.
+- `unresolved`: "Keep this device" failed; without a connection, sync is let go again so the next check asks the player once more.
 - `flush`: The last chance to upload (app closing); true when a pull should start now.
 - `stop`: Turns sync off and waits out any round trip already under way.
 - `push_wipe`: Uploads a freshly wiped profile above the old cloud copy, discarding any waiting conflict.

@@ -1,10 +1,9 @@
 //! The account page's link to the cloud: runs what the page asks for and shows back what the cloud says.
 
 use super::confirm::{Action, ConfirmSpec};
-use super::conflict;
 use super::menus::Menus;
 use super::settings::AccountModel;
-use crate::cloud::{busy, net::Op, sync::Status, Event, Out};
+use crate::cloud::{busy, net::Op, Event, Out};
 use crate::persist::Persist;
 use crate::Game;
 
@@ -36,7 +35,6 @@ pub struct Driver {
     pub cmds: Vec<Cmd>,
     ops: Vec<(Tag, Op<Out>)>,
     message: String,
-    conflict: Option<conflict::Summary>,
     wipe_done: Option<bool>,
 }
 
@@ -87,13 +85,11 @@ pub fn drive(menus: &mut Menus, game: &mut Game, persist: &mut Persist) {
             }
             Cmd::Later => {
                 cloud.resolve_later();
-                menus.account.conflict = None;
                 continue;
             }
             Cmd::ShowConflict => {
-                if let Some(s) = menus.account.conflict.take() {
-                    menus.show_conflict(&s);
-                    menus.account.conflict = Some(s);
+                if let Some(s) = cloud.conflict() {
+                    menus.show_conflict(&s.into());
                 }
                 continue;
             }
@@ -133,26 +129,18 @@ pub fn drive(menus: &mut Menus, game: &mut Game, persist: &mut Persist) {
     events.extend(persist.cloud.take_events());
     for e in events {
         match e {
-            Event::ConflictDetected(s) => {
-                let s = conflict::Summary { local: s.local, cloud: s.cloud, cloud_device: s.cloud_device };
-                menus.show_conflict(&s);
-                menus.account.conflict = Some(s);
-            }
+            Event::ConflictDetected(s) => menus.show_conflict(&s.into()),
             Event::AuthLost(m) | Event::AccountMessage(m) => menus.account.message = m,
             _ => {}
         }
     }
 
     let cloud = &persist.cloud;
-    let conflict = cloud.sync_status() == Status::Conflict;
-    if !conflict {
-        menus.account.conflict = None;
-    }
     menus.set_account(AccountModel {
         signed_in: cloud.is_signed_in(),
         label: cloud.account_label(),
         status: cloud.status_message(),
-        conflict: conflict && menus.account.conflict.is_some(),
+        conflict: cloud.has_conflict(),
         deleting: cloud.is_deleting_account(),
         needs_code: cloud.deletion_needs_link(),
         message: menus.account.message.clone(),

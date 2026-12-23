@@ -188,6 +188,10 @@ impl Cloud {
         self.core.sync.st.borrow().status
     }
 
+    pub fn has_conflict(&self) -> bool {
+        self.core.sync.st.borrow().conflict.is_some()
+    }
+
     pub fn link_code(&self) -> String {
         self.core.m.borrow().link_code.clone()
     }
@@ -206,6 +210,10 @@ impl Cloud {
 
     pub fn sign_out(&mut self) {
         self.core.auth.sign_out();
+    }
+
+    pub fn conflict(&self) -> Option<ConflictSummary> {
+        self.core.sync.conflict_summary()
     }
 
     pub fn resolve_later(&self) {
