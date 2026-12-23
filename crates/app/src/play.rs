@@ -879,19 +879,63 @@ impl Player {
 }
 
 struct FrameTimes {
-    dt_s: f64,
+    period_ms: f64,
+    prev_body_ms: f64,
     slept_ms: f64,
     pre_ms: f64,
-    outside_ms: f64,
     frame_ms: f64,
     draw_ms: f64,
     present: present::Timing,
+}
+
+impl FrameTimes {
+    fn outside_ms(&self) -> f64 {
+        self.period_ms - self.prev_body_ms - self.slept_ms - self.pre_ms
+    }
+
+    fn is_spike(&self) -> bool {
+        self.frame_ms > 25.0 || self.period_ms > 25.0
+    }
 }
 
 struct SentForce {
     force: f32,
     spring: f32,
     send_ms: f64,
+}
+
+fn spike_line(tick: i64, t: &FrameTimes, ffb: &SentForce) -> String {
+    format!(
+        "spike tick {} period {:.1} ms (slept {:.1}, input {:.1}, outside the frame {:.1}, force feedback send {:.1}) frame {:.1} ms (sim and prepare {:.1}, draw+present {:.1} = encode {:.1} + acquire {:.1} + submit {:.1} + present {:.1} + other {:.1})",
+        tick,
+        t.period_ms,
+        t.slept_ms,
+        t.pre_ms,
+        t.outside_ms(),
+        ffb.send_ms,
+        t.frame_ms,
+        t.frame_ms - t.draw_ms,
+        t.draw_ms,
+        t.present.draw_ms,
+        t.present.wait_ms,
+        t.present.submit_ms,
+        t.present.present_ms,
+        t.draw_ms - t.present.draw_ms - t.present.wait_ms - t.present.submit_ms - t.present.present_ms
+    )
+}
+
+#[cfg(test)]
+mod spike_tests {
+    use super::*;
+
+    #[test]
+    fn a_long_stall_is_reported_at_its_full_length_with_the_time_outside_the_frame() {
+        let t = FrameTimes { period_ms: 2000.0, prev_body_ms: 400.0, slept_ms: 5.0, pre_ms: 1.0, frame_ms: 8.0, draw_ms: 3.0, present: Default::default() };
+        assert!(t.is_spike());
+        let line = spike_line(7, &t, &SentForce { force: 0.0, spring: 0.0, send_ms: 0.0 });
+        assert!(line.contains("period 2000.0 ms"), "{line}");
+        assert!(line.contains("outside the frame 1594.0"), "{line}");
+    }
 }
 
 fn feel_in(game: &Game, live: bool, dt_s: f32) -> game::input::wheel::FeelIn {
@@ -1105,9 +1149,9 @@ impl Player {
         let look_yaw = play.game.chase.as_ref().map_or(0.0, |c| c.look_yaw());
         let speed_kmh = play.game.car.vehicle.linear_velocity.length() * 3.6;
         self.log.line(format_args!(
-            "frame tick={} dt_ms={:.1} speed_kmh={:.1} menu={} wheel={} steer={:+.3} thr={:.2} brk={:.2} car_steer_deg={:+.1} rack_nm={:+.2} fade={:.2} smoothed={:+.3} ffb={:+.3} spring={:.2} look_yaw={:+.3} look_stick={:+.2} mouse=({:.0},{:.0}) mouse_dx={:+.1} mouse_moves={} slept_ms={:.1} pre_ms={:.1} ffb_ms={:.1} outside_ms={:.1} alpha={:.2}",
+            "frame tick={} period_ms={:.1} speed_kmh={:.1} menu={} wheel={} steer={:+.3} thr={:.2} brk={:.2} car_steer_deg={:+.1} rack_nm={:+.2} fade={:.2} smoothed={:+.3} ffb={:+.3} spring={:.2} look_yaw={:+.3} look_stick={:+.2} mouse=({:.0},{:.0}) mouse_dx={:+.1} mouse_moves={} slept_ms={:.1} pre_ms={:.1} ffb_ms={:.1} outside_ms={:.1} alpha={:.2}",
             play.game.tick_no,
-            t.dt_s * 1000.0,
+            t.period_ms,
             speed_kmh,
             play.game.menu_up,
             self.wheel.active(),
@@ -1129,7 +1173,7 @@ impl Player {
             t.slept_ms,
             t.pre_ms,
             ffb.send_ms,
-            t.outside_ms,
+            t.outside_ms(),
             play.alpha,
         ));
         self.log.flush();
@@ -1137,23 +1181,7 @@ impl Player {
 
     fn print_spike(&self, t: &FrameTimes, ffb: &SentForce) {
         let Some(play) = &self.play else { return };
-        eprintln!(
-            "spike tick {} period {:.1} ms (slept {:.1}, input {:.1}, outside the frame {:.1}, force feedback send {:.1}) frame {:.1} ms (sim and prepare {:.1}, draw+present {:.1} = encode {:.1} + acquire {:.1} + submit {:.1} + present {:.1} + other {:.1})",
-            play.game.tick_no,
-            t.dt_s * 1000.0,
-            t.slept_ms,
-            t.pre_ms,
-            t.outside_ms,
-            ffb.send_ms,
-            t.frame_ms,
-            t.frame_ms - t.draw_ms,
-            t.draw_ms,
-            t.present.draw_ms,
-            t.present.wait_ms,
-            t.present.submit_ms,
-            t.present.present_ms,
-            t.draw_ms - t.present.draw_ms - t.present.wait_ms - t.present.submit_ms - t.present.present_ms
-        );
+        eprintln!("{}", spike_line(play.game.tick_no, t, ffb));
     }
 
     fn play_sound(&mut self) {
@@ -1380,11 +1408,11 @@ impl App for Player {
         self.apply_wheel_settings();
         self.open_force_feedback();
         let ffb = self.send_force_feedback(dt);
-        let mut times = FrameTimes { dt_s: dt, slept_ms, pre_ms, outside_ms: dt * 1000.0 - self.prev_body_ms - slept_ms - pre_ms, frame_ms: 0.0, draw_ms, present: timing };
+        let mut times = FrameTimes { period_ms: period_s * 1000.0, prev_body_ms: self.prev_body_ms, slept_ms, pre_ms, frame_ms: 0.0, draw_ms, present: timing };
         self.log_frame(&times, &ffb);
         times.frame_ms = platform::now_ms() - started;
         self.prev_body_ms = times.frame_ms;
-        if self.opts.spikes && (times.frame_ms > 25.0 || dt * 1000.0 > 25.0) {
+        if self.opts.spikes && times.is_spike() {
             self.print_spike(&times, &ffb);
         }
         let (Some(gfx), Some(play)) = (&mut self.gfx, &mut self.play) else { return true };
