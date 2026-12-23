@@ -352,6 +352,7 @@ impl Run {
         match self.phase {
             Phase::Countdown => {
                 self.countdown_s -= dt;
+                self.at = p;
                 if self.countdown_s <= 0.0 {
                     self.phase = Phase::Driving;
                     return true;
@@ -911,6 +912,17 @@ mod tests {
         r.pace = (0..50).map(|i| i as f64 * 0.5).collect();
         (r.progress, r.at, r.elapsed_s) = (11, [56.5, -1.0], 5.25);
         assert!(r.delta_s().abs() < 1e-6, "{}", r.delta_s());
+    }
+
+    #[test]
+    fn the_first_delta_at_the_green_light_is_measured_from_the_start_not_where_the_car_was_before() {
+        let mut r = Run::new("a", "o", 1.0, 1, params());
+        r.begin_stage(straight(11), steady(12));
+        r.ghost_line = (0..12).map(|i| [i as f32 * 10.0 - 10.0, 0.0]).collect();
+        r.at = [50.0, 0.0];
+        r.countdown_s = 0.0;
+        r.tick(0.1, [-10.0, 0.0], false, 0);
+        assert_eq!((r.phase, r.delta_s()), (Phase::Driving, 0.0));
     }
 
     #[test]
