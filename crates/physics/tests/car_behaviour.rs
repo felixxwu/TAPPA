@@ -235,6 +235,19 @@ fn reset_returns_to_start_and_stops_the_car() {
 }
 
 #[test]
+fn a_reset_mid_corner_leaves_the_front_wheels_straight() {
+    let mut sim = sim!(baseline_car(), |c: &mut Value| c["steer_request_rate"] = json!(5.0));
+    let start = Transform3D::new(sim.car.vehicle.transform.basis, sim.pos());
+    sim.run(&input(&[FWD_PEDAL, STEER_LEFT]), 120);
+    assert!(sim.car.steering > 0.0, "precondition: the car was steering left");
+    sim.car.reset_to(&mut sim.gw, start);
+    for tick in 0..30 {
+        sim.run(&CarInput::default(), 1);
+        assert!(sim.car.steering.abs() < 0.01, "tick {tick}: nobody is steering, yet the wheels turned to {}", sim.car.steering);
+    }
+}
+
+#[test]
 fn a_reset_is_not_read_as_a_crash() {
     let mut sim = sim!(baseline_car());
     sim.set_velocity([0.0, 0.0, -30.0]);

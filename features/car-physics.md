@@ -221,8 +221,8 @@ whose determinant is around 1e-9).
 
 ## Reset (`reset_to`)
 
-Moves the body at once and again after the next step (`pending_reset`), zeroes motion, wheel spin
-and the engine, drops the parking anchor, and sets `suppress_impact_frames` so the move doesn't read
+Moves the body at once and again after the next step (`pending_reset`), zeroes motion, wheel spin,
+the steering (angle and eased request) and the engine, drops the parking anchor, and sets `suppress_impact_frames` so the move doesn't read
 as a crash.
 
 ## Braking summary
