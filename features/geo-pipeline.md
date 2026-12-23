@@ -15,7 +15,8 @@ Run from `tools/geo/`, in order (`cover_mask.py` before `pack_level.js` so the c
    OpenStreetMap API; an Esri World Imagery `satellite.jpg` in Web Mercator. `meta.json` records the square centre,
    the mosaic's north-west corner (`mosaic_origin`) and the satellite's lon/lat box (`sat_bbox`), which the other
    scripts read. LiDAR only exists for Wales (2020-23 survey); the script stops if a tile is missing.
-2. `python make_level.py <name>` → `level.json` (unpacked): LiDAR ground as the heightmap; the OSM track and
+2. `python make_level.py <name> [--size metres] [--centre E N]` → `level.json` (unpacked), covering the fetched square unless
+   told otherwise; steps 4 and 5 read the square from `level.json`: LiDAR ground as the heightmap; the OSM track and
    unclassified ways (or only the ways listed in `data/<name>/roads_keep_*.json`, when those files exist) as road
    chains, longest first, dropping segments under dense canopy (only when there is no keep file) and short dead-end
    spurs (under 20 m with both ends dead, or under 8 m with one end dead); and a tree at each canopy peak with its
@@ -31,7 +32,10 @@ Run from `tools/geo/`, in order (`cover_mask.py` before `pack_level.js` so the c
    3 heather, 4 bilberry/scrub; 1 m per pixel, row 0 = north edge) plus `cover_mask.png` (coloured) and `sat_crop.png`
    to compare by eye, and writes the cover into `level.json` as the editor's packed `cover` (base64, one byte per cell). A rough estimate to paint over in the level editor: heather and bilberry are hard to tell
    apart from 1 m satellite pixels, and gaps inside plantation come out as grass.
-5. `python preview.py <name>` → `level_preview.png`, a top-down hillshade with trees and road.
+5. `python preview.py <name>` → `level_preview.png`, a top-down hillshade with trees and roads.
+
+**Tests:** `python3 tools/tests/geo_square.py` runs steps 2, 4 and 5 on synthetic ground and checks they agree on the square.
+It needs `tools/geo/requirements.txt` installed and skips itself without it.
 
 `tools/tree_lab_lineup.sh "<preset>" …` screenshots tree lab presets with headless Chrome into one line-up image
 (serve the repo on port 8941 first), used to compare species against roadside photos.

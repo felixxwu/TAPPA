@@ -43,5 +43,6 @@
   (`node tools/tests/<name>.js`).
 - The car splat tools have Python checks there too (`python3 tools/tests/car_splat_<name>.py`; needs
   numpy and Pillow), and so does the farm placer (`python3 tools/tests/add_farms.py`, same needs).
+  `python3 tools/tests/geo_square.py` also needs `tools/geo/requirements.txt` and skips itself without it.
 - `tools/dep_guard.sh` keeps the headless crates (`config`, `ui`, `game`) free of GPU, window,
   audio and browser dependencies.

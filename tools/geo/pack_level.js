@@ -20,6 +20,7 @@ const code = coverCode + src.slice(src.indexOf("const r1 ="), src.indexOf("try {
 const { pack, unpack, sampleObjects, polygonDistance } = new Function("btoa", "atob", "LABS", code + "return { pack, unpack, sampleObjects, polygonDistance };")(s => Buffer.from(s, "binary").toString("base64"), s => Buffer.from(s, "base64").toString("binary"), LABS);
 const roadSamples = roads => { const l = new LABS.LabGround(JSON.stringify({ roads }), new Float32Array(0), SIZE), out = sampleObjects(l.samples()); l.free(); return out; };
 const raw = JSON.parse(fs.readFileSync(process.argv[3], "utf8")), lvl = unpack(raw);
+delete lvl.centre; // only cover_mask.py needs to know where in Britain the square is
 if (typeof lvl.cover === "string") lvl.cover = Uint8Array.from(Buffer.from(lvl.cover, "base64")); // cover_mask.py writes it already encoded
 // A lab download keeps cover as a lossless WebP (red = type id); node can't decode it, so libwebp's dwebp / cwebp do the round trip.
 const { execFileSync } = require("child_process"), os = require("os"), path = require("path");

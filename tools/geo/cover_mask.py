@@ -8,7 +8,8 @@ from pyproj import Transformer
 from scipy import ndimage as nd
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", sys.argv[1])
 META = json.load(open(DIR + "/meta.json"))
-(CE, CN), SIZE, (E0, N0) = META["centre"], int(META["size"]), META["mosaic_origin"]
+level = json.load(open(DIR + "/level.json"))
+(CE, CN), SIZE, (E0, N0) = level.get("centre", META["centre"]), level.get("size", 600), META["mosaic_origin"]
 dtm, dsm = np.load(DIR + "/lidar/dtm_mosaic.npy"), np.load(DIR + "/lidar/dsm_mosaic.npy")
 c0, r0 = int(CE - SIZE // 2 - E0), int(N0 - (CN + SIZE // 2))
 chm = nd.gaussian_filter(np.nan_to_num(dsm - dtm), 1)[r0:r0 + SIZE, c0:c0 + SIZE]
@@ -28,7 +29,6 @@ lum = 0.3 * r + 0.59 * g + 0.11 * b
 straw = (r / np.maximum(g, 1) > 0.88) & (lum > 80)          # tan/beige: dead moor grass
 dark = lum < 70                                             # heather reads dark from above...
 shadowed = nd.maximum_filter(chm > 6, 9)                   # ...but so does the shadow a spruce wall casts, so skip near tall trees
-level = json.load(open(DIR + "/level.json"))
 m = Image.new("L", (SIZE, SIZE), 0)
 for road in level.get("roads") or [level["road"]]:
     ImageDraw.Draw(m).line([(n["x"] + SIZE / 2, n["z"] + SIZE / 2) for n in road], fill=255, width=4)

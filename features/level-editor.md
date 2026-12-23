@@ -27,7 +27,7 @@ game's textures; `?level=levels/<name>.json` opens a save. `tools/open_level_edi
 - **Size:** a save's `size` (metres, square centred on the origin; missing = 600, and a save of 600 omits it) sets `SIZE`; the
   height grid is `N` cells a side (read from the heightmap's length, ~3 m; `make_level.py` uses `round(size / 3)`), the cover grid
   is `size * size` bytes. Up to `WIN_M` (600) everything is as described below. Above it (`big()`, e.g. `tools/levels/hafren_5km.json`,
-  5 km, ~185k trees, from `make_level.py <name> --size 5000` then `pack_level.js`; OSM there has no width tags, so
+  5 km, ~185k trees, from `make_level.py <name>` on a 5 km fetch then `pack_level.js`; OSM there has no width tags, so
   `make_level.py` → `half_width` guesses each road's half-width from its `highway` class and `tracktype` grade; Hafren's were then
   replaced (2026-11-24) by `tools/geo/measure_road_widths.py`, which measures the bright gravel strip across each road in the 0.5 m
   satellite image, skipping samples under canopy and near junctions, and gives roads it can't see or that were edited by hand a typical

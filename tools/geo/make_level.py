@@ -1,15 +1,15 @@
 # Builds a level-editor-lab save from fetch.py's data: LiDAR ground as the heightmap, the OSM road network as chains, and a tree at every LiDAR canopy peak with its species guessed from height and satellite colour.
-# Usage: python make_level.py <name> [--size 600; any square, the level's `size`] [--centre E N]   -> data/<name>/level.json (unpacked; pack_level.js packs it for tools/levels/)
+# Usage: python make_level.py <name> [--size metres] [--centre E N] (default: the square fetch.py was given)   -> data/<name>/level.json (unpacked; pack_level.js packs it for tools/levels/)
 from collections import Counter
 import argparse, json, math, sys, os, numpy as np, xml.etree.ElementTree as ET
 from pyproj import Transformer
 from scipy import ndimage as nd
-ap = argparse.ArgumentParser(); ap.add_argument("name"); ap.add_argument("--size", type=int, default=600)
+ap = argparse.ArgumentParser(); ap.add_argument("name"); ap.add_argument("--size", type=int)
 ap.add_argument("--centre", type=float, nargs=2, metavar=("E", "N")); args = ap.parse_args()
 DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", args.name)
 META = json.load(open(DIR + "/meta.json"))
 CE, CN = args.centre or META["centre"]               # square centre, British National Grid metres
-SIZE = args.size; N = round(SIZE / 3); CELL = SIZE / N
+SIZE = args.size or int(META["size"]); N = round(SIZE / 3); CELL = SIZE / N
 E0, N0 = META["mosaic_origin"]                       # the mosaic's north-west corner: row 0 = N0, col 0 = E0, 1 m per cell
 dtm, dsm = np.load(DIR + "/lidar/dtm_mosaic.npy"), np.load(DIR + "/lidar/dsm_mosaic.npy")
 if CE - SIZE / 2 < E0 or CE + SIZE / 2 > E0 + dtm.shape[1] or CN + SIZE / 2 > N0 or CN - SIZE / 2 < N0 - dtm.shape[0]: sys.exit("the square runs off the LiDAR mosaic; move --centre inwards")
@@ -156,5 +156,5 @@ for r, c in zip(sr, sc):
 vr, vc = np.nonzero((road_d > 4.5) & (road_d < 14) & (win < 3))
 for k in rng.choice(len(vr), size=min(len(vr), int(300 * (SIZE / 600) ** 2)), replace=False): add(vr[k], vc[k], "scrub", rng.uniform(0.8, 1.8))
 print("species", dict(Counter(t["kind"].split("/")[-1][:-4] for t in trees)))
-json.dump({"size": SIZE, "seed": 1, "relief": 0, "roads": roads, "trees": trees, "heightmap": hm}, open(DIR + "/level.json", "w"), separators=(",", ":"))
+json.dump({"size": SIZE, "centre": [CE, CN], "seed": 1, "relief": 0, "roads": roads, "trees": trees, "heightmap": hm}, open(DIR + "/level.json", "w"), separators=(",", ":"))
 print(f"{len(roads)} chains, {sum(1 for n in ends.values() if n >= 3)} junctions, {total / 1000:.2f} km; {peaks.sum()} canopy peaks -> {len(trees)} trees; height range {min(hm):.0f}..{max(hm):.0f} m")
