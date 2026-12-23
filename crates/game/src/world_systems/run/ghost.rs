@@ -63,7 +63,9 @@ pub struct Drawn {
 impl GhostBody {
     pub fn step(&mut self, dt: f32, m: Motion, wheels: &[[f32; 3]], radius: f32, ground: impl Fn(f32, f32) -> f32, t: Tune) -> Drawn {
         let moving = m.speed > MIN_SPEED;
-        let usage = if moving { (m.speed * m.yaw_rate / (m.grip.max(0.1) * G)).clamp(-1.0, 1.0) } else { 0.0 };
+        let tyres = m.grip.max(0.1) * G;
+        let (sideways, forward) = ((m.speed * m.yaw_rate).clamp(-tyres, tyres), m.accel.clamp(-tyres, tyres));
+        let usage = if moving { sideways / tyres } else { 0.0 };
         self.drift += (usage * m.max_drift - self.drift) * (1.0 - (-dt / DRIFT_EASE_S).exp());
         let yaw = m.yaw + self.drift;
         let (s, c) = yaw.sin_cos();
@@ -74,8 +76,8 @@ impl GhostBody {
             let (num, den) = wheels.iter().zip(&under).fold((0.0, 0.0), |(a, b), (w, h)| (a + w[axis] * (h - mean), b + w[axis] * w[axis]));
             if den > 1e-6 { (num / den).clamp(-0.7, 0.7) } else { 0.0 }
         };
-        let pitch = (-slope(2)).atan() + t.pitch_per_g * m.accel / G;
-        let roll = slope(0).atan() - t.roll_per_g * m.speed * m.yaw_rate / G;
+        let pitch = (-slope(2)).atan() + t.pitch_per_g * forward / G;
+        let roll = slope(0).atan() - t.roll_per_g * sideways / G;
         if !self.started {
             let at = |x| Spring { x, v: 0.0, target: x };
             (self.height, self.pitch, self.roll, self.started) = (at(mean), at(pitch), at(roll), true);
@@ -137,5 +139,17 @@ mod tests {
         let heights: Vec<f32> = (0..300).map(|_| body.step(STEP_S, m, &WHEELS, 0.3, |_, _| 0.1, T).pose[10]).collect();
         assert!(heights.iter().any(|&h| h > 0.101), "overshoots");
         assert!((heights[299] - 0.1).abs() < 0.005);
+    }
+
+    #[test]
+    fn a_ghost_that_stops_dead_on_the_finish_line_dips_no_more_than_full_braking() {
+        let deepest = |accel: f32| {
+            let mut body = GhostBody::default();
+            let driving = Motion { speed: 35.0, grip: 1.0, ..Default::default() };
+            body.step(0.0, driving, &WHEELS, 0.3, |_, _| 0.0, T);
+            (0..60).map(|i| body.step(STEP_S, Motion { accel: if i < 15 { accel } else { 0.0 }, ..driving }, &WHEELS, 0.3, |_, _| 0.0, T)).map(|d| (-d.pose[7]).asin().abs()).fold(0.0, f32::max)
+        };
+        let (braking, stopped) = (deepest(-G), deepest(-35.0 / 0.25));
+        assert!(stopped <= braking + 1e-4, "{stopped} rad against {braking}");
     }
 }
