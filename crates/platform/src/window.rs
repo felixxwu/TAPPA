@@ -99,6 +99,11 @@ impl<A: App> ApplicationHandler for Runner<A> {
         self.app.lifecycle(Lifecycle::Paused);
     }
 
+    #[cfg(target_arch = "wasm32")]
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.app.lifecycle(Lifecycle::Closing);
+    }
+
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
         if let Some(t) = input::typed_text(&ev) {
             self.app.input(t);

@@ -106,5 +106,7 @@ that have no entry yet, because saves from before that key kept tuning only ther
   catalogue are dropped and `world.car` is repointed.
 - **Flush on the way out:** the platform turns window and app events into `Lifecycle`; focus lost,
   hidden, paused and closing all flush (`Lifecycle::should_flush` → `Persist::flush` in
-  `crates/app/src/play.rs`), as do quitting and the post-wipe reboot.
+  `crates/app/src/play.rs`), as do quitting and the post-wipe reboot. Reloading or closing the web page
+  counts as closing (`Runner::exiting` in `crates/platform/src/window.rs`; `tools/web_check.mjs play`
+  leaves the page mid-drive and checks the save changed).
 - A failed write is printed (`Save: could not write the profile`), never fatal.

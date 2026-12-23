@@ -83,9 +83,12 @@ async function runWholeGame(page) {
   await page.waitForTimeout(1000);
   await shoot('play-8-driving');
   await page.keyboard.up('KeyA');
-  await page.keyboard.up('KeyW');
   const why = await failed();
   if (why) throw new Error(why);
+  const saved = () => page.evaluate(() => localStorage.getItem('profile.json'));
+  const whileDriving = await saved();
+  await page.goto(`http://localhost:${port}/manifest.webmanifest`);
+  if (await saved() === whileDriving) throw new Error('leaving the page did not save the game');
   return `first frame after ${loadS} s`;
 }
 

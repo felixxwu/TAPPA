@@ -82,6 +82,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `ANDROID_APP`: Android's event loop needs the `AndroidApp` that `android_main` receives; it is stored here before `run`.
 - `active`: False between the OS taking the surface away (`suspended`) and handing it back; no frames are drawn meanwhile.
 - `resumed`: On web the page's `<canvas id="view">` is the window and its CSS sets the size.
+- `exiting`: Reloading or closing a browser tab sends no window event, only this, so it is the last chance to save there. Natively `CloseRequested` or `Destroyed` always comes first.
 - `run`: Blocks until the window closes (natively); on web it hands control to the browser and returns at once.
 - `run`: Frames are driven by each redraw requesting the next; on web, Poll would also spin the main thread between frames.
 - `hidden_ticker`: A hidden tab gets no animation frames and its timers slow to once a second, but a worker's timer keeps going: its messages wake the loop for a frame whenever the page is hidden.
