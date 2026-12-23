@@ -9,5 +9,8 @@ serde_json = "=1.0.157"
 png = "=0.18.1"
 glam = "=0.30.0"
 
+[dev-dependencies]
+assets = { path = "../assets" }
+
 [lints]
 workspace = true
