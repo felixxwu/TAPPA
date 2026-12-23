@@ -155,6 +155,7 @@ pub struct Planner {
     pub plan_coord: Option<Coord>,
     pub plan_timer: f64,
     pub plan_us: i64,
+    guarded: BTreeSet<Coord>,
     next_id: JobId,
 }
 
@@ -185,6 +186,7 @@ impl Planner {
             plan_coord: None,
             plan_timer: 0.0,
             plan_us: 0,
+            guarded: BTreeSet::new(),
             next_id: 1,
         }
     }
@@ -361,7 +363,7 @@ impl Planner {
         for t in self.tiles_of_chunk(c) {
             let Some(ts) = self.tiles.get_mut(&t) else { continue };
             let col = ts.col_job.take();
-            let body = ts.body.take();
+            let body = if self.guarded.contains(&t) { None } else { ts.body.take() };
             self.cancel(col);
             if body.is_some() {
                 self.changes.push(Change::DropBody(t));
@@ -376,7 +378,9 @@ impl Planner {
         self.drop_collision(c);
         self.drop_mid(c);
         for t in self.tiles_of_chunk(c) {
-            self.tiles.remove(&t);
+            if !self.guarded.contains(&t) {
+                self.tiles.remove(&t);
+            }
         }
         if let Some(st) = self.chunks.remove(&c) {
             self.cancel(st.far_job);
@@ -434,6 +438,10 @@ impl Planner {
                     self.drop_near_tile(t);
                 }
             }
+            if self.tiles[&t].body.is_some() && !self.guarded.contains(&t) && !self.chunks.contains_key(&self.settings.base.chunk_of_tile(t)) {
+                self.tiles.get_mut(&t).unwrap().body = None;
+                self.changes.push(Change::DropBody(t));
+            }
             let ts = &self.tiles[&t];
             if !ts.near_mesh && ts.near_job.is_none() && ts.body.is_none() && ts.col_job.is_none() {
                 self.tiles.remove(&t);
@@ -463,6 +471,7 @@ impl Planner {
                 self.changes.push(Change::Restitch(t, mask));
             }
         }
+        self.guarded.clear();
         self.plan_horizon(here);
         self.queue.retain(|id| self.jobs.get(id).is_some_and(|j| !j.cancelled && !j.done));
         self.jobs.retain(|_, j| !j.cancelled && !j.done);
@@ -638,6 +647,7 @@ impl Planner {
         let mut out = Vec::new();
         for p in [here, [here[0] + vel[0] * s, here[1] + vel[1] * s]] {
             for t in self.tiles_round(p, CAR_REACH_M) {
+                self.guarded.insert(t);
                 out.push((t, self.rush_collision(t)));
             }
         }

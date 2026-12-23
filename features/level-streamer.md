@@ -77,8 +77,9 @@ that attaches.
 **Safety net:** every tick `Streamer::guard_collision` runs for both the focus and the
 car. A tile within `CAR_REACH_M` of it, or of where it will be in `collision_rush_s`, that has
 no collision is built at once (`Planner::rush_collision`), synchronously if the job is not already
-done. A parked car depends on this alone while the camera is far away (menu flyover, spectating),
-because `Planner::plan` drops collision that is far from the focus.
+done. `Planner::plan` drops collision that is far from the focus, except the tiles guarded since the
+last plan: a parked car keeps the fine ground it stands on while the camera is far away (menu flyover,
+spectating). Rebuilt from the coarser mid grid, that ground would lift or sink the car by up to 17 cm.
 
 ## Queue order and dropping
 

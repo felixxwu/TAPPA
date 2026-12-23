@@ -51,7 +51,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `squashed_distance`: Distance as the mid band measures it: true ahead of the car, stretched to the sides and behind as the car speeds up.
 - `near_tiles_of`: The near tiles drawn at full detail: those whose closest point is within `near_reach` of `p`.
 - `wanted_near_tiles`: The near tiles wanted now with the seconds until the car reaches each (infinity for tiles it isn't heading onto).
-- `drop_collision`: The chunk's collision and any queued collision build go (it left the collision block).
+- `guarded`: The tiles `guard_collision` covered since the last plan; `plan` leaves their collision alone, even when their chunk goes.
+- `drop_collision`: The chunk's collision and any queued collision build go (it left the collision block), but for guarded tiles.
 - `plan`: Decides what should exist around `here` (measured from it and from where it will be in 1.5 s) and queues jobs for what is missing.
 - `plan_horizon`: Every block whose nearest point is within `horizon_radius_m` of `here` gets a horizon mesh; one goes again a block further out.
 - `apply_rings`: Changes the mid and far rings live; a shrink frees what now lies outside them at once.

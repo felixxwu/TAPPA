@@ -224,6 +224,30 @@ fn the_guard_covers_every_tile_a_car_standing_across_an_edge_touches() {
 }
 
 #[test]
+fn a_parked_car_keeps_its_ground_while_the_camera_is_far_away_until_it_leaves() {
+    let home = [30.0, 30.0];
+    for away in [[250.0, 30.0], [600.0, 30.0], [5_000.0, 30.0]] {
+        let mut p = settled(home);
+        let under: Vec<(Coord, Option<Level>)> = p.guard_collision(home, [0.0, 0.0]).into_iter().map(|(t, _)| (t, p.tiles[&t].body)).collect();
+        for i in 1..=8 {
+            p.changes.clear();
+            p.plan(away, [0.0, 0.0], i * 250_000);
+            for (t, body) in &under {
+                assert!(!p.changes.contains(&Change::DropBody(*t)), "camera at {away:?}: plan {i} took the ground from under the car");
+                assert_eq!(p.tiles[t].body, *body);
+            }
+            assert!(p.guard_collision(home, [0.0, 0.0]).iter().all(|(_, r)| *r == Rush::Have));
+        }
+        let kept: Set = p.tiles.iter().filter(|(_, s)| s.body.is_some()).map(|(t, _)| *t).collect();
+        assert_eq!(kept, under.iter().map(|u| u.0).collect(), "camera at {away:?}: only the tiles under the car stay");
+        p.plan(away, [0.0, 0.0], 3_000_000);
+        p.changes.clear();
+        p.plan(away, [0.0, 0.0], 3_250_000);
+        assert!(under.iter().all(|(t, _)| p.tiles.get(t).is_none_or(|s| s.body.is_none())), "camera at {away:?}: ground nobody stands on stays");
+    }
+}
+
+#[test]
 fn shrinking_the_rings_frees_what_falls_outside_at_once() {
     let mut p = settled([0.0, 0.0]);
     let before = p.chunks.len();
