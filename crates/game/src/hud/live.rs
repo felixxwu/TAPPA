@@ -53,25 +53,24 @@ pub fn top_label_start(mirror_bottom: Option<f32>) -> f32 {
 
 pub enum TopItem {
     Gap(f64),
-    Label(String, theme::Color),
+    Note(String),
+    Warning(String),
 }
 
 fn top_items(game: &Game) -> Vec<TopItem> {
-    let ink = |t: String| TopItem::Label(t, theme::INK);
-    let red = |t: String| TopItem::Label(t, theme::RED);
     let mut items = vec![];
     if let Some((label, wait)) = game.spectate_hud() {
-        items.push(ink(label));
+        items.push(TopItem::Note(label));
         items.extend(game.spectate_delta().map(TopItem::Gap));
-        items.extend(wait.map(ink));
+        items.extend(wait.map(TopItem::Note));
     }
     if let Some((delta, _, penalty)) = game.run_hud() {
         items.push(TopItem::Gap(delta));
-        items.extend(penalty.map(red));
+        items.extend(penalty.map(TopItem::Warning));
     }
-    items.extend(game.off_road_hud().map(ink));
-    items.extend(game.lobby_wreck_hud().map(red));
-    items.extend(game.lobby_wait_hud().map(ink));
+    items.extend(game.off_road_hud().map(TopItem::Note));
+    items.extend(game.lobby_wreck_hud().map(TopItem::Warning));
+    items.extend(game.lobby_wait_hud().map(TopItem::Note));
     items
 }
 
@@ -80,7 +79,8 @@ pub fn paint_top_stack(screen: V, start: f32, items: &[TopItem], font: &FontMetr
         TOP_LABEL_GAP
             + match item {
                 TopItem::Gap(delta) => gap::paint(screen, y, *delta, font, out),
-                TopItem::Label(text, color) => chrome::paint_top_label_in(screen, y, text, *color, font, out),
+                TopItem::Note(text) => chrome::paint_top_label_in(screen, y, text, theme::INK, font, out),
+                TopItem::Warning(text) => chrome::paint_top_label_in(screen, y, text, theme::RED, font, out),
             }
     })
 }

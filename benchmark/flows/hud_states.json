@@ -7,15 +7,15 @@
 		"hud_neutral": {"rpm": 900, "gear": 0, "hp": 1.0},
 		"hud_boost": {"rpm": 5200, "gear": 4, "hp": 1.0, "boost": 0.7},
 		"hud_nitrous": {"rpm": 6100, "gear": 4, "hp": 1.0, "boost": 0.3, "nitrous": 0.6, "nitrous_on": true},
-		"hud_warm": {"rpm": 3000, "gear": 3, "hp": 0.9, "temp": 0.7, "cooling": "RADIATOR DAMAGED"},
-		"hud_hot": {"rpm": 4000, "gear": 3, "hp": 0.5, "temp": 0.95, "overheating": true, "cooling": "OVERHEATING — REACH A CHECKPOINT"},
+		"hud_warm": {"rpm": 3000, "gear": 3, "hp": 0.9, "temp": 0.7, "cooling_broken": true},
+		"hud_hot": {"rpm": 4000, "gear": 3, "hp": 0.5, "temp": 0.95, "cooling_broken": true, "overheating": true},
 		"hud_ahead": {"rpm": 4200, "gear": 3, "hp": 1.0, "gap": -2.38},
 		"hud_behind": {"rpm": 4200, "gear": 3, "hp": 1.0, "gap": 11.47},
-		"hud_top_full": {"rpm": 4200, "gear": 3, "hp": 1.0, "gap": 1.47, "mirror_bottom": 152, "top": ["Cut penalty: +1.20s", "OFF ROAD - RESET IN 6.2", "Player 2 wrecked", "A player finished · 0:42 left"], "banner": ["Wrong way", "This road is closed"]},
+		"hud_top_full": {"rpm": 4200, "gear": 3, "hp": 1.0, "gap": 1.47, "mirror_bottom": 152, "top": [{"warning": "Cut penalty: +1.20s"}, {"note": "OFF ROAD - RESET IN 6.2"}, {"warning": "Player 2 wrecked"}, {"note": "A player finished · 0:42 left"}], "banner": ["Wrong way", "This road is closed"]},
 		"hud_damaged": {"rpm": 2500, "gear": 2, "hp": 0.2},
 		"hud_flash": {"rpm": 3500, "gear": 3, "hp": 0.6, "flash": 0.5},
-		"hud_delivery": {"rpm": 3000, "gear": 3, "hp": 1.0, "banner": ["Delivery started", "Take the cargo to Clywedog"]},
-		"hud_route": {"rpm": 3000, "gear": 3, "hp": 1.0, "route_to": "Clywedog Car Park"},
-		"hud_wrecked": {"rpm": 0, "gear": 1, "hp": 0.0, "banner": ["Cargo destroyed", "The cargo didn't make it"]}
+		"hud_banner": {"rpm": 3000, "gear": 3, "hp": 1.0, "banner": ["Wrong way", "This road is closed"]},
+		"hud_route": {"rpm": 3000, "gear": 3, "hp": 1.0, "route": true},
+		"hud_wrecked": {"rpm": 0, "gear": 1, "hp": 0.0}
 	}
 }

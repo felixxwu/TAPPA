@@ -165,6 +165,7 @@ dependencies = [
  "platform",
  "pollster",
  "render",
+ "serde",
  "serde_json",
  "synth",
  "terrain",

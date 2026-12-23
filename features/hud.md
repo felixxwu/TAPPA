@@ -8,8 +8,9 @@ game state in and paints it each frame).
 **Tests:** `crates/game/tests/hud.rs` (dial scale and gauges, grip cells, damage rim / flash /
 cooling warning, minimap redraws, route arrow, banner, off-road warning, distance left, yaw
 readout), `crates/game/src/hud/live.rs` (`#[cfg(test)]`). `viewer --ui-shot=<name|all>`
-(`crates/app/src/ui_shot.rs`, states in `benchmark/flows/hud_states.json`) renders the dial in set states for
-a visual check.
+(`crates/app/src/ui_shot.rs`, states in `benchmark/flows/hud_states.json`) renders the HUD in set states for
+a visual check, with the game's own painting (`Hud::paint_flash`, `Hud::paint_dial`, `paint_top_stack`). A field
+`HudState` doesn't know is an error, so a state can't ask for something the shot silently leaves out.
 
 The drive screen's readouts, painted as quads over the 3D view. `paint_hud` runs while a game
 is up and no photo mode or replay is showing; the dial, cooling text and touch controls are also

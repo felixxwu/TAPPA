@@ -2,7 +2,7 @@
 
 use super::dial::{scale_for, Dial};
 use crate::Game;
-use ui::theme;
+use ui::{theme, DrawList, FontMetrics, Rect};
 
 pub const GRIP_CORNERS: [&str; 4] = ["FL", "FR", "RL", "RR"];
 pub const GRIP_WARN_FRAC: f32 = 0.9;
@@ -106,6 +106,18 @@ impl Default for Hud {
 }
 
 impl Hud {
+    pub fn paint_flash(&self, screen: [f32; 2], out: &mut DrawList) {
+        if self.impact_flash > 0.0 {
+            out.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [1.0, 0.15, 0.1, self.impact_flash]);
+        }
+    }
+
+    pub fn paint_dial(&self, r: [f32; 4], font: &FontMetrics, seconds: f32, out: &mut DrawList) {
+        self.dial.paint([r[0], r[1]], r[2], font, seconds, out);
+        let w = font.width(&self.cooling_text, 1);
+        out.shadowed_text(font, &self.cooling_text, (r[0] + r[2] - w).round(), r[1] - font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
+    }
+
     pub fn update_health(&mut self, game: &Game, dt: f32) {
         let (enabled, low) = (game.config.bool("hud_hp_enabled"), game.config.f64("hud_low_hp_warn_frac") as f32);
         if let Some(watched) = game.spectate_pose() {

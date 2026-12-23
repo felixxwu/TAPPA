@@ -35,9 +35,7 @@ impl Shell {
         let lift = if self.touch.active && !covered { game::touch::bottom_band_lift(&self.touch.layout().button_rects(), screen, HUD_GAP) } else { 0.0 };
         let mut r = dial::home_rect(screen, HUD_GAP);
         r[1] += lift;
-        if self.hud.impact_flash > 0.0 {
-            self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [1.0, 0.15, 0.1, self.hud.impact_flash]);
-        }
+        self.hud.paint_flash(screen, &mut self.list);
         if game.debug_overlay != DebugOverlay::Off {
             self.paint_debug(game);
             chrome::paint_yaw(screen, lift, &game.car.yaw, &self.font, &mut self.list);
@@ -66,11 +64,7 @@ impl Shell {
         }
         self.banner.paint(screen, top_bottom, &self.font, &mut self.list);
         if !covered {
-            self.hud.dial.paint([r[0], r[1]], r[2], &self.font, seconds, &mut self.list);
-        }
-        if !covered && !self.hud.cooling_text.is_empty() {
-            let w = self.font.width(&self.hud.cooling_text, 1);
-            self.list.shadowed_text(&self.font, &self.hud.cooling_text, (r[0] + r[2] - w).round(), r[1] - self.font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
+            self.hud.paint_dial(r, &self.font, seconds, &mut self.list);
         }
         let (pan, zoom) = (self.map_touch.pan_dir(), self.map_touch.zoom_dir());
         let Some(live) = &mut self.live else { return };

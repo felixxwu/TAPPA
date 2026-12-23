@@ -265,11 +265,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/app/src/ui_shot.rs`
 
 - `BACKGROUND`: The flat colour a UI shot clears to behind the page, as 8-bit RGB.
-- `names_for`: The shots a `--ui-shot` value asks for. It must reject unknown names, because `paint_hud` draws a default dial for a HUD state it can't find.
+- `names_for`: The shots a `--ui-shot` value asks for.
 - `names`: Every name `render` accepts: the idle HUD, the HUD states of `benchmark/flows/hud_states.json` and the pages.
 - `has_money`: The money box shows on the pause menu's pages (which includes settings), not on the garage, tune or wreck pages.
 - `level_map_data`: The minimap as the game shows it on the level's first frame: the car at the spawn point, ground shown within the reveal radius.
-- `spawn_minimap`: The UI shots' minimap start: the car on road 31 at node 4, facing node 3 (or at the first teleport when `at_teleport`).
+- `spawn_minimap`: The UI shots' minimap start: the car on road 31 at node 4, facing node 3 (or at the first teleport when `at_teleport`). `with_route` draws a route from there along the road to node 0.
 - `render`: `assets` holds `fonts/Jersey10.ttf.tapn`, `levels` the level files; returns `FRAME` RGBA pixels.
 - `render`: The H overlay's turning readout mid-corner: the input asks for more than the eased request, the tyres lag it, the assist catches a slide.
 - `render`: Wrapped text takes its height from the width the pass before gave it.

@@ -6,12 +6,15 @@ use game::hud::live::{self, TopItem};
 use game::hud::minimap::{self, Minimap, MinimapCfg};
 use game::hud::minimap_paint::{self, MapData};
 use game::hud::dial::{self, Dial};
-use game::hud::hud::{gauge_color, gear_text, Hud, HP_HUE_FULL};
+use game::hud::hud::{gauge_color, gear_text, Damage, Hud, HP_HUE_FULL};
+use game::hud::nav::route_left;
 use game::pages::common::Page;
 use game::pages::pause::{self, PauseModel};
 use game::pages::settings::{self, SettingsModel, SettingsPage};
 use game::pages::wreck;
-use render::{Gpu, UiPass};
+use render::{Gpu, TextureTarget, UiPass};
+use serde::Deserialize;
+use std::collections::BTreeMap;
 use ui::nav::Nav;
 use ui::{paint, DrawList, Rect, Tree};
 
@@ -31,8 +34,7 @@ const LOBBY: (&str, usize) = ("K7Q2", 3);
 const HUD_STATES: &str = include_str!("../../../benchmark/flows/hud_states.json");
 
 pub fn names() -> Vec<String> {
-    let mut v = vec!["hud".to_string(), "hud_yaw".to_string()];
-    v.extend(hud_states().into_iter().map(|(n, _)| n));
+    let mut v: Vec<String> = hud_spec().states.into_keys().collect();
     v.extend(PAGES.map(String::from));
     v
 }
@@ -52,56 +54,86 @@ fn has_money(name: &str) -> bool {
     name.starts_with("pause_") || name.starts_with("settings_") || name == "confirm" || name == "main_in_lobby" || name.starts_with("parts")
 }
 
-fn hud_states() -> Vec<(String, serde_json::Value)> {
-    let spec: serde_json::Value = serde_json::from_str(HUD_STATES).expect("hud_states.json");
-    spec["states"].as_object().expect("states").iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HudSpec {
+    redline: f32,
+    states: BTreeMap<String, HudState>,
 }
 
-fn paint_hud(name: &str, font: &ui::FontMetrics, list: &mut DrawList) {
-    let spec: serde_json::Value = serde_json::from_str(HUD_STATES).expect("hud_states.json");
-    let redline = spec["redline"].as_f64().unwrap() as f32;
-    let st = if name == "hud" || name == "hud_yaw" { serde_json::json!({"rpm": 1000, "gear": 1, "hp": 1.0}) } else { spec["states"][name].clone() };
-    let f = |k: &str, d: f64| st.get(k).and_then(|v| v.as_f64()).unwrap_or(d) as f32;
-    let gear = f("gear", 0.0) as i32;
-    let hp = f("hp", 1.0);
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HudState {
+    rpm: f32,
+    gear: i32,
+    hp: f32,
+    temp: Option<f32>,
+    #[serde(default)]
+    cooling_broken: bool,
+    #[serde(default)]
+    overheating: bool,
+    boost: Option<f32>,
+    nitrous: Option<f32>,
+    #[serde(default)]
+    nitrous_on: bool,
+    #[serde(default)]
+    flash: f32,
+    gap: Option<f64>,
+    #[serde(default)]
+    top: Vec<TopText>,
+    mirror_bottom: Option<f32>,
+    banner: Option<[String; 2]>,
+    #[serde(default)]
+    route: bool,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TopText {
+    Note(String),
+    Warning(String),
+}
+
+const IDLE: &str = r#"{"rpm": 1000, "gear": 1, "hp": 1.0}"#;
+
+fn hud_spec() -> HudSpec {
+    let mut spec: HudSpec = serde_json::from_str(HUD_STATES).expect("hud_states.json");
+    for name in ["hud", "hud_yaw"] {
+        spec.states.insert(name.into(), serde_json::from_str(IDLE).expect("idle state"));
+    }
+    spec
+}
+
+fn paint_hud(redline: f32, st: &HudState, font: &ui::FontMetrics, list: &mut DrawList) {
     let mut hud = Hud::default();
+    let damage = Damage { hp: st.hp, max_hp: 1.0, thermal: st.temp.is_some(), cooling_broken: st.cooling_broken, temp_fraction: st.temp.unwrap_or(0.0), overheating: st.overheating };
+    hud.update_damage(Some(damage), true, config::Config::defaults().f64("hud_low_hp_warn_frac") as f32, 0.0);
     hud.dial = Dial {
-        rpm: f("rpm", 0.0),
+        rpm: st.rpm,
         scale_rpm: dial::scale_for(redline),
         redline_rpm: redline,
-        gear_text: gear_text(gear),
-        hp,
-        hp_color: gauge_color(hp * HP_HUE_FULL),
-        temp: f("temp", -1.0),
-        overheating: st["overheating"].as_bool().unwrap_or(false),
-        boost: f("boost", -1.0),
-        nitrous: f("nitrous", -1.0),
-        nitrous_on: st["nitrous_on"].as_bool().unwrap_or(false),
+        gear_text: gear_text(st.gear),
+        boost: st.boost.unwrap_or(-1.0),
+        nitrous: st.nitrous.unwrap_or(-1.0),
+        nitrous_on: st.nitrous_on,
         abs: Some(false),
         ..hud.dial
     };
-    hud.impact_flash = f("flash", 0.0);
-    if let Some(t) = st["cooling"].as_str() {
-        hud.cooling_text = t.to_string();
-    }
+    hud.impact_flash = st.flash;
+    hud.paint_flash(FRAME, list);
     let mut banner = Banner::default();
-    if let Some([t, s]) = st["banner"].as_array().map(|a| [a[0].as_str().unwrap_or(""), a[1].as_str().unwrap_or("")]) {
-        banner.show(t, s);
+    if let Some([title, sub]) = &st.banner {
+        banner.show(title, sub);
         banner.tick(1.0);
     }
-    let labels = st["top"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).map(|t| TopItem::Label(t.into(), ui::theme::INK));
-    let items: Vec<TopItem> = st["gap"].as_f64().map(TopItem::Gap).into_iter().chain(labels).collect();
-    let top = live::paint_top_stack(FRAME, live::top_label_start(st["mirror_bottom"].as_f64().map(|b| b as f32)), &items, font, list);
+    let labels = st.top.iter().cloned().map(|t| match t {
+        TopText::Note(t) => TopItem::Note(t),
+        TopText::Warning(t) => TopItem::Warning(t),
+    });
+    let items: Vec<TopItem> = st.gap.map(TopItem::Gap).into_iter().chain(labels).collect();
+    let top = live::paint_top_stack(FRAME, live::top_label_start(st.mirror_bottom), &items, font, list);
     banner.paint(FRAME, top, font, list);
-    let r = dial::home_rect(FRAME, HUD_GAP);
-    hud.dial.paint([r[0], r[1]], r[2], font, 0.0, list);
-    if hud.impact_flash > 0.0 {
-        list.solid(Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), [1.0, 0.15, 0.1, hud.impact_flash]);
-    }
-    if !hud.cooling_text.is_empty() {
-        let w = font.width(&hud.cooling_text, 1);
-        list.shadowed_text(font, &hud.cooling_text, (r[0] + r[2] - w).round(), r[1] - font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
-    }
+    hud.paint_dial(dial::home_rect(FRAME, HUD_GAP), font, 0.0, list);
 }
 
 fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
@@ -213,7 +245,13 @@ async fn level_map_data(levels: &str) -> Result<(MapData, serde_json::Value), St
     Ok((MapData::new(&raw, &json, &cover), json))
 }
 
-async fn spawn_minimap(levels: &str, at_teleport: bool) -> Result<(Vec<u8>, usize), String> {
+struct MinimapShot {
+    rgba: Vec<u8>,
+    side: usize,
+    left_m: Option<f32>,
+}
+
+async fn spawn_minimap(levels: &str, at_teleport: bool, with_route: bool) -> Result<MinimapShot, String> {
     let (data, json) = level_map_data(levels).await?;
     let node = |i: usize| [json["roads"][31][i]["x"].as_f64().unwrap_or(0.0) as f32, json["roads"][31][i]["z"].as_f64().unwrap_or(0.0) as f32];
     let (mut pos, to) = (node(4), node(3));
@@ -228,18 +266,22 @@ async fn spawn_minimap(levels: &str, at_teleport: bool) -> Result<(Vec<u8>, usiz
     let cfg = MinimapCfg::default();
     let d = minimap::home_rect(FRAME, cfg.size_frac, HUD_GAP)[2] as usize;
     let frame = Minimap::default().refresh(&cfg, pos, fwd, false);
-    let pic = minimap_paint::paint_picture(&data, &cfg, &frame, pos, d as f32, &[]);
-    Ok((minimap_paint::warp(&pic, &cfg, &frame, d, [0.0, -1.0], None), d))
+    let route: Vec<[f32; 2]> = if with_route { (0..=4).rev().map(node).collect() } else { vec![] };
+    let pic = minimap_paint::paint_picture(&data, &cfg, &frame, pos, d as f32, &route);
+    let left_m = route.last().map(|&end| route_left(pos, &route, end));
+    Ok(MinimapShot { rgba: minimap_paint::warp(&pic, &cfg, &frame, d, [0.0, -1.0], None), side: d, left_m })
 }
 
 pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result<Vec<u8>, String> {
     let font = crate::shell::load_font(assets).await?;
     let mut list = DrawList::default();
     let mut tree = Tree::new();
-    let mut minimap_rgba = None;
+    let mut minimap = None;
     let mut preview_strip: Option<render::CarPreview> = None;
     if name.starts_with("hud") {
-        paint_hud(name, &font, &mut list);
+        let spec = hud_spec();
+        let st = spec.states.get(name).ok_or_else(|| format!("--ui-shot={name} has no HUD state"))?;
+        paint_hud(spec.redline, st, &font, &mut list);
         if name == "hud_yaw" {
             let y = physics::car::YawReadout { wants: 9_000.0, requested: 6_500.0, tyres: 4_200.0, assist: -1_100.0, scale: 12_000.0 };
             chrome::paint_yaw(FRAME, 0.0, &y, &font, &mut list);
@@ -247,13 +289,17 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
             let tyres = [tyre(2600.0, 0.13, 0.06), tyre(5200.0, 0.16, 0.155), tyre(2000.0, 0.14, 0.34), None];
             chrome::paint_tyre_curves([8.0, 130.0], 8000.0, &tyres, &font, &mut list);
         }
-        minimap_rgba = Some(spawn_minimap(levels, false).await?);
-        chrome::paint_minimap(FRAME, &mut list);
+        let shot = spawn_minimap(levels, false, st.route).await?;
         chrome::paint_pause_button(FRAME, &mut list);
+        chrome::paint_minimap(FRAME, &mut list);
+        if let Some(left) = shot.left_m {
+            chrome::paint_minimap_readout(FRAME, 0.0, &chrome::distance_text(left), ui::theme::INK, &font, &mut list);
+        }
+        minimap = Some(shot);
     } else {
         if name == "wreck" {
             let d = Dial { rpm: 1000.0, scale_rpm: 8000.0, redline_rpm: 7000.0, gear_text: "1".into(), hp: 1.0, hp_color: gauge_color(HP_HUE_FULL), abs: Some(true), ..Dial::default() };
-            minimap_rgba = Some(spawn_minimap(levels, true).await?);
+            minimap = Some(spawn_minimap(levels, true, false).await?);
             chrome::paint_minimap(FRAME, &mut list);
             let r = dial::home_rect(FRAME, HUD_GAP);
             d.paint([r[0], r[1]], r[2], &font, 0.0, &mut list);
@@ -324,52 +370,19 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
     let (w, h) = (FRAME[0] as u32, FRAME[1] as u32);
     let a = &font.atlas;
     let mut pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-    if let Some((rgba, d)) = &minimap_rgba {
-        pass.set_image(&gpu.device, &gpu.queue, *d as u32, *d as u32, rgba);
+    if let Some(m) = &minimap {
+        pass.set_image(&gpu.device, &gpu.queue, m.side as u32, m.side as u32, &m.rgba);
     }
     if let Some(strip) = &preview_strip {
         pass.set_preview(&gpu.device, strip.view());
     }
     pass.prepare(&gpu.device, &gpu.queue, &list.quads, FRAME);
-    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("ui shot"),
-        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let view = tex.create_view(&Default::default());
+    let target = TextureTarget::new(&gpu.device, (w, h));
     let mut enc = gpu.device.create_command_encoder(&Default::default());
-    {
-        let [r, g, b] = BACKGROUND.map(|c| c as f64 / 255.0);
-        let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("ui shot"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &view, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }), store: wgpu::StoreOp::Store } })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-        pass.draw(&mut p);
-    }
-    let row = (w * 4).next_multiple_of(256);
-    let read = gpu.device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (row * h) as u64, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
-    enc.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-        wgpu::TexelCopyBufferInfo { buffer: &read, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) } },
-        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-    );
+    let [r, g, b] = BACKGROUND.map(|c| c as f64 / 255.0);
+    pass.draw(&mut target.pass(&mut enc, Some(wgpu::Color { r, g, b, a: 1.0 })));
     gpu.queue.submit([enc.finish()]);
-    let (tx, rx) = std::sync::mpsc::channel();
-    read.slice(..).map_async(wgpu::MapMode::Read, move |r| {
-        let _ = tx.send(r);
-    });
-    gpu.device.poll(wgpu::PollType::Wait).map_err(|e| format!("{e:?}"))?;
-    rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
-    let data = read.slice(..).get_mapped_range();
-    Ok((0..h as usize).flat_map(|y| data[y * row as usize..y * row as usize + w as usize * 4].iter().copied()).collect())
+    Ok(target.read(&gpu.device, &gpu.queue).await)
 }
 
 pub fn damage_page() -> game::pages::run::RunPage {

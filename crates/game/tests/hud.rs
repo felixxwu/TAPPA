@@ -242,11 +242,24 @@ fn the_target_gap_reads_without_a_sign_and_says_which_way_it_goes() {
 }
 
 #[test]
+fn a_top_warning_is_red_and_a_note_is_not() {
+    use game::hud::live::{paint_top_stack, TopItem};
+    let font = ui::text::test_font(8.0);
+    let is_red = |item: TopItem| {
+        let mut out = DrawList::default();
+        paint_top_stack([1280.0, 720.0], 0.0, &[item], &font, &mut out);
+        out.quads.iter().any(|q| q.color == theme::RED)
+    };
+    assert!(is_red(TopItem::Warning("Player 2 wrecked".into())));
+    assert!(!is_red(TopItem::Note("A player finished".into())));
+}
+
+#[test]
 fn everything_at_the_top_of_the_screen_stacks_without_covering_anything_else() {
     use game::hud::chrome::{fullscreen_button, pause_button};
     use game::hud::live::{paint_top_stack, TopItem, TOP_LABEL_MARGIN};
     let font = ui::text::test_font(8.0);
-    let label = |t: &str| TopItem::Label(t.into(), theme::INK);
+    let label = |t: &str| TopItem::Note(t.into());
     let overlap = |a: [f32; 4], b: [f32; 4]| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
     for screen in [[1280.0, 720.0], [640.0, 720.0]] {
         for delta in [-2.38, 11.47, -123.45] {
