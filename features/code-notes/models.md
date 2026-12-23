@@ -240,6 +240,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `board`: A post-mounted square board; time-control boards are plain colour, others carry text.
 - `START_CLOCK_TEXT`: The start clock and start lights stand at the roadside facing the arriving car (+z). What the start clock's face says when baked; the game swaps it for the countdown while one runs and for GO while the stage is driven (`Game::start_clock_text`).
 - `flag`: A feather flag: pole plus a tall banner curving off it.
+- `FLAG_REACH_M`: The room a flag needs round its pole: its banner can point any way.
+- `nearest_clear`: The spot along the road edge nearest `z` that is in none of the `taken` stretches; `z` itself when it is free. It draws nothing from the seed, so moving a flag never changes the rest of the line.
 - `tape`: Red and white tape strung between stakes along the crowd line, from z0 to z1 at x.
 - `tape`: The tape runs straight from stake to stake. A run whose z1 is not past z0 (a short zone where a gap is larger than the road) draws nothing, so no stakes stand outside the zone.
 - `banner`: A wire-mesh site fence panel with a sponsor banner on its face.

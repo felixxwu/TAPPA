@@ -210,9 +210,22 @@ fn cone(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64) {
     cy(s, g, 0.11, 0.1, x, 0.4, z, "#eee", 8);
 }
 
+const FLAG_POLE_M: f64 = 3.4;
+const FLAG_REACH_M: f64 = 0.8;
+
+fn around(from: f64, to: f64) -> (f64, f64) {
+    (from - FLAG_REACH_M, to + FLAG_REACH_M)
+}
+
+fn nearest_clear(z: f64, taken: &[(f64, f64)]) -> f64 {
+    let clear = |z: &f64| taken.iter().all(|t| *z <= t.0 || *z >= t.1);
+    let edges = taken.iter().flat_map(|t| [t.0, t.1]);
+    std::iter::once(z).chain(edges).filter(clear).min_by(|a, b| (a - z).abs().total_cmp(&(b - z).abs())).unwrap_or(z)
+}
+
 fn flag(s: &mut Scene, g: &M4, ground: Ground, x: f64, z: f64, ry: f64, col: &str) {
     let t = group(g, x, under(ground, g, x, z), z, ry);
-    cy(s, &t, 0.025, 3.4, 0.0, 1.7, 0.0, "#ccc", 5);
+    cy(s, &t, 0.025, FLAG_POLE_M, 0.0, FLAG_POLE_M / 2.0, 0.0, "#ccc", 5);
     let mut o = Outline::default();
     o.line_to(0.0, 0.6);
     o.line_to(0.6, 0.7);
@@ -339,10 +352,15 @@ pub fn build_on(seed: u32, o: &Options, ground: Ground) -> StartLine {
         tape(&mut s, &g, ground, x, -l / 2.0, skip[0]);
         tape(&mut s, &g, ground, x, skip[1], l / 2.0);
     }
+    let on_control_side = vec![around(-0.55, 0.55), around(1.8, 2.0), around(3.5, 6.5), around(7.0, 7.0), around(l * 0.35, l * 0.35), around(-l * 0.3, -l * 0.3)];
+    let opposite = vec![around(-0.55, 0.55), around(6.0, 6.0)];
+    let mut taken = if cs < 0.0 { [on_control_side, opposite] } else { [opposite, on_control_side] };
     let mut i = 0.0;
     while i < 2.0 + r.next() * 3.0 {
         let sd = if r.next() < 0.5 { -1.0 } else { 1.0 };
-        let fz = (r.next() - 0.3) * l * 0.4;
+        let taken = &mut taken[(sd > 0.0) as usize];
+        let fz = nearest_clear((r.next() - 0.3) * l * 0.4, taken);
+        taken.push((fz - 2.0 * FLAG_REACH_M, fz + 2.0 * FLAG_REACH_M));
         let ry = r.next() * 6.0;
         let col = *pick(&mut r, &CANOPY);
         flag(&mut s, &g, ground, sd * (edge + tape_off - 0.3), fz, ry, col);
@@ -450,6 +468,38 @@ mod tests {
             let sign = b.texts.iter().find(|t| t.text == b.event).unwrap();
             assert!(contrast(&sign.color, &b.canopy) >= 3.0, "seed {seed}: {} on {}", sign.color, b.canopy);
         }
+    }
+
+    fn flag_poles(line: &StartLine) -> Vec<(f64, f64)> {
+        let mut out: Vec<(f64, f64)> = Vec::new();
+        for v in line.mesh.pos.chunks(3).filter(|v| (v[1] - FLAG_POLE_M as f32).abs() < 1e-4) {
+            let p = (v[0] as f64, v[2] as f64);
+            if !out.iter().any(|o| (o.0 - p.0).hypot(o.1 - p.1) < 0.06) {
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn flags_stand_clear_of_the_arch_the_start_control_the_boards_and_each_other() {
+        let mut seen = 0;
+        for seed in 0..64 {
+            for arch in ["truss", "inflatable"] {
+                let line = build(seed, &Options { arch: arch.into(), ..opts() });
+                let poles = flag_poles(&line);
+                assert!(poles.len() >= 2, "seed {seed}: {poles:?}");
+                seen += poles.len();
+                for (i, &(x, z)) in poles.iter().enumerate() {
+                    let solid: &[(f64, f64)] = if (x < 0.0) == line.control_left { &[(-0.55, 0.55), (1.8, 2.0), (3.5, 6.5), (7.0, 7.0)] } else { &[(-0.55, 0.55), (6.0, 6.0)] };
+                    for &(a, b) in solid {
+                        assert!(z < a - 0.7 || z > b + 0.7, "seed {seed}: a flag at {z} in what stands from {a} to {b}");
+                    }
+                    assert!(poles[i + 1..].iter().all(|o| o.0 * x < 0.0 || (o.1 - z).abs() > 1.4), "seed {seed}: flags cross {poles:?}");
+                }
+            }
+        }
+        assert!(seen > 256);
     }
 
     #[test]
