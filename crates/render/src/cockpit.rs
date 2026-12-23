@@ -85,6 +85,8 @@ fn interior() -> Mesh {
     m.bar([0.0, -0.39, -0.48], [0.0, -0.47, -0.7], 0.06, TRIM);
     for s in [-1.0, 1.0] {
         m.bar([s * 0.95, -0.32, -1.1], [s * 0.78, 0.40, -0.5], 0.07, TRIM);
+        let (inner, outer) = (s * 0.95, s * 1.05);
+        m.block([inner.min(outer), -0.8, -1.12], [inner.max(outer), -0.25, 0.3], TRIM);
     }
     m.block([-0.82, 0.40, -0.55], [0.82, 0.48, -0.2], TRIM);
     m.bar([0.0, 0.41, -0.5], [0.0, 0.30, -0.56], 0.02, TRIM);
@@ -153,6 +155,27 @@ mod tests {
         for p in source().parts {
             assert_eq!(p.indices.len() % 3, 0);
             assert!(p.indices.iter().all(|&i| (i as usize) < p.vertices.len()));
+        }
+    }
+
+    #[test]
+    fn the_ground_beside_the_car_is_hidden_below_the_side_windows() {
+        let mesh = interior();
+        let at = |i: u32| Vec3::from(mesh.vertices[i as usize].pos);
+        let hit = |ray: Vec3| {
+            mesh.indices.chunks_exact(3).any(|t| {
+                let m = glam::Mat3::from_cols(at(t[0]), at(t[1]), at(t[2]));
+                let w = m.inverse() * ray;
+                m.determinant().abs() > 1e-9 && w.min_element() >= -1e-4
+            })
+        };
+        for side in [-1.0, 1.0] {
+            for back in 0..=10 {
+                for y in [-0.3, -0.5, -0.7] {
+                    let to = Vec3::new(side, y, back as f32 * 0.1 - 1.0);
+                    assert!(hit(to), "the driver sees through the car's side towards {to}");
+                }
+            }
         }
     }
 

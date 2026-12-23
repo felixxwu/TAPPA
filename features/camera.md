@@ -18,7 +18,8 @@
 (`the_inset_is_centred_at_the_top_and_keeps_its_aspect`) and `crates/render/tests/renderer.rs`
 (`the_rear_mirror_draws_a_second_view_and_insets_it_top_centre`), and `crates/app/tests/mirror_frames.rs`
 (`the_label_box_matches_the_drawn_inset_in_the_window_and_in_screenshots`), and `crates/render/src/cockpit.rs`
-(`faces_of_different_colours_never_share_a_plane_where_they_overlap`), and
+(`faces_of_different_colours_never_share_a_plane_where_they_overlap`,
+`the_ground_beside_the_car_is_hidden_below_the_side_windows`), and
 `crates/app/src/shell/photo.rs` (`the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held`).
 
 The driving camera has three modes, `ORDER = [Chase, Bonnet, Cockpit]` (chase is the default),
@@ -126,7 +127,7 @@ inside of the bonnet as a flat dark block.
 ## Cockpit camera
 
 `CameraManager::cockpit_view`: the eye at `cockpit_offset` in car space, the same in every car, with
-`cockpit_fov`. The interior is `render::cockpit::source()`: a dash with two gauge faces, a windscreen
+`cockpit_fov`. The interior is `render::cockpit::source()`: a dash with two gauge faces, a door each side, a windscreen
 frame, a rear-view mirror and a steering wheel, in eye space and vertex-coloured. The renderer draws it
 as a second `render::Car` (`Renderer::set_cockpit`), posed at the camera each frame by
 `World::pose_cockpit` (`crates/app/src/viewer.rs`): two draw calls, the interior plus the steering wheel

@@ -187,7 +187,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `WHEEL_FACING`: The steering wheel is modelled facing along x and turned to face the driver, so its rim spins about its own column.
 - `prism`: Six flat-shaded faces between a bottom ring `c[0..4]` and a top ring `c[4..8]`, each lit as facing out of the shape.
 - `bar`: A square bar `w` thick from `a` to `b`.
-- `interior`: The dash: its top slopes down towards the driver. The gauge housing stands 5 mm proud of the dash's front face, because two colours in one plane flicker as the car moves.
+- `interior`: The dash: its top slopes down towards the driver. The gauge housing stands 5 mm proud of the dash's front face, because two colours in one plane flicker as the car moves. A door each side runs from the dash to behind the eye, so its ends stay out of view on any screen width.
 - `steering_wheel`: The steering wheel around its hub, rim in the y-z plane so it spins about x.
 - `steering_wheel`: A coloured band at the top of the rim shows how far the wheel is turned.
 - `source`: The cockpit as a car model in eye space: the still interior, and the steering wheel as wheel 0 for the renderer to turn.
