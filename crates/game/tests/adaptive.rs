@@ -120,7 +120,7 @@ fn saved_state_round_trips_and_tolerates_junk() {
     c.knobs[0].level = 2;
     c.knobs[0].cost_ms = 1.25;
     c.knobs[0].samples = 3;
-    let saved = c.to_dict();
+    let saved = c.to_dict(0.0);
     let mut d = two_knobs();
     d.from_dict(&saved, 0.0);
     assert_eq!((d.knobs[0].level, d.knobs[0].cost_ms, d.knobs[0].samples), (2, 1.25, 3));
@@ -129,6 +129,25 @@ fn saved_state_round_trips_and_tolerates_junk() {
     assert_eq!(e.knobs[0].level, e.knobs[0].top());
     assert_eq!(e.knobs[0].fails, 0);
     e.from_dict(&serde_json::json!(5), 0.0);
+}
+
+#[test]
+fn a_saved_back_off_keeps_only_the_time_it_had_left_when_the_clock_restarts() {
+    let mut c = two_knobs();
+    let saved_at = 5000.0;
+    c.knobs[0].backoff_until_s = saved_at - 1000.0;
+    c.knobs[1].backoff_until_s = saved_at + 20.0;
+    c.knobs[1].fails = 2;
+    let saved = c.to_dict(saved_at);
+    for restart in [0.0, 9000.0] {
+        let mut d = two_knobs();
+        d.from_dict(&saved, restart);
+        assert_eq!(d.knobs[0].backoff_until_s, restart, "a back-off that was over stays over");
+        assert_eq!(d.knobs[1].backoff_until_s, restart + 20.0);
+        d.feed(&sample(restart, 1.0));
+        d.feed(&sample(restart + 1.1, 1.0));
+        assert_eq!(d.knobs[1].fails, 2, "failures only fade after time spent in this session");
+    }
 }
 
 #[test]

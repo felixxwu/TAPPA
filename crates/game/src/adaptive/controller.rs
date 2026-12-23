@@ -237,12 +237,12 @@ impl Controller {
         if self.fit_ok { self.per_kprim.max(0.0) } else { 0.0 }
     }
 
-    pub fn to_dict(&self) -> serde_json::Value {
+    pub fn to_dict(&self, now_s: f64) -> serde_json::Value {
         let knobs: serde_json::Map<String, serde_json::Value> = self
             .knobs
             .iter()
             .map(|k| {
-                let e = serde_json::json!({"level": k.level, "cost_ms": k.cost_ms, "samples": k.samples, "fails": k.fails, "backoff_until_s": k.backoff_until_s});
+                let e = serde_json::json!({"level": k.level, "cost_ms": k.cost_ms, "samples": k.samples, "fails": k.fails, "backoff_left_s": (k.backoff_until_s - now_s).max(0.0)});
                 (k.id.clone(), e)
             })
             .collect();
@@ -251,14 +251,15 @@ impl Controller {
 
     pub fn from_dict(&mut self, d: &serde_json::Value, now_s: f64) {
         let Some(saved) = d.get("knobs").and_then(|v| v.as_object()) else { return };
-        let max_backoff = now_s + self.params.backoff_s.last().copied().unwrap_or(0.0);
+        let max_backoff = self.params.backoff_s.last().copied().unwrap_or(0.0);
         for k in &mut self.knobs {
             let Some(e) = saved.get(&k.id).filter(|e| e.is_object()) else { continue };
             k.level = (num(&e["level"], k.level as f64) as i64).clamp(0, k.top());
             k.cost_ms = num(&e["cost_ms"], k.prior_ms).clamp(0.0, MAX_COST_MS);
             k.samples = (num(&e["samples"], 0.0) as i64).max(0);
             k.fails = (num(&e["fails"], 0.0) as i64).clamp(0, 8);
-            k.backoff_until_s = num(&e["backoff_until_s"], 0.0).clamp(0.0, max_backoff);
+            k.last_fail_s = now_s;
+            k.backoff_until_s = now_s + num(&e["backoff_left_s"], 0.0).clamp(0.0, max_backoff);
         }
     }
 

@@ -46,8 +46,8 @@ There is no Graphics page either. What follows is how the controller decides, fo
   their prior over `adaptive_estimate_decay_s` (`decay`), so nothing stays low for good.
 - **Pauses.** A frame gap over `adaptive_pause_ms`, or a call to `disturbed` (meant for a teleport,
   reload or weather swap), clears the window and waits `adaptive_settle_s`.
-- **Memory.** `to_dict` / `from_dict(d, now_s)` save and restore each knob's level, cost, samples,
-  fails and back-off, clamping junk.
+- **Memory.** `to_dict(now_s)` / `from_dict(d, now_s)` save and restore each knob's level, cost,
+  samples, fails and the back-off time it has left (the clock starts over each session), clamping junk.
 
 ## Full detail on the car's path
 
