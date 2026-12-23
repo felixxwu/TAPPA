@@ -274,6 +274,7 @@ impl Lobby {
         let event = match msg {
             Msg::Members(members) => {
                 self.poses.retain(|id, _| members.contains(id));
+                self.racers.retain(|id| members.contains(id));
                 self.members = members;
                 return vec![];
             }
@@ -1009,6 +1010,24 @@ mod tests {
         room.pump(5.0);
         for w in ["h", "g1", "g2"] {
             assert_eq!(room.lobby(w).still_driving(), vec!["g2"]);
+        }
+    }
+
+    #[test]
+    fn a_player_who_left_is_not_still_driving_in_later_stages() {
+        let mut room = Room::new(4);
+        room.race();
+        room.drop_guest("g1", 3.0);
+        for w in room.everyone() {
+            room.act(&w, |l| l.finished(0, true, 12.0, 5.0));
+            room.pump(5.0);
+        }
+        for w in room.everyone() {
+            room.act(&w, |l| l.ready(1));
+            room.pump(6.0);
+        }
+        for w in ["h", "g2", "g3"] {
+            assert_eq!(room.lobby(w).still_driving(), ["h", "g2", "g3"], "{w}");
         }
     }
 
