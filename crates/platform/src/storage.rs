@@ -10,7 +10,14 @@ impl Storage {
     }
 
     pub fn get(&self, key: &str) -> Option<String> {
-        std::fs::read_to_string(self.0.join(key)).ok()
+        match std::fs::read_to_string(self.0.join(key)) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => {
+                eprintln!("could not read {key}: {e}");
+                None
+            }
+        }
     }
 
     pub fn set(&self, key: &str, value: &str) -> Result<(), String> {
@@ -18,11 +25,19 @@ impl Storage {
         std::fs::create_dir_all(&self.0).map_err(err)?;
         let tmp = self.0.join(format!("{key}.tmp"));
         std::fs::write(&tmp, value).map_err(err)?;
-        std::fs::rename(&tmp, self.0.join(key)).map_err(err)
+        let target = self.0.join(key);
+        if target.exists() && self.get(key).is_none() {
+            std::fs::rename(&target, self.0.join(format!("{key}.unreadable.bak"))).map_err(err)?;
+        }
+        std::fs::rename(&tmp, target).map_err(err)
     }
 
     pub fn remove(&self, key: &str) {
-        let _ = std::fs::remove_file(self.0.join(key));
+        if let Err(e) = std::fs::remove_file(self.0.join(key)) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("could not remove {key}: {e}");
+            }
+        }
     }
 }
 
@@ -128,6 +143,19 @@ mod tests {
         assert!(save_dir().ends_with("app_userdata/TAPPA"));
         assert_eq!(take_page_query(), "");
         assert_eq!(take_launch_link(), None);
+    }
+
+    #[test]
+    fn a_save_that_cannot_be_read_is_kept_when_a_new_one_replaces_it() {
+        let dir = std::env::temp_dir().join(format!("platform_storage_unreadable_{}", std::process::id()));
+        let s = Storage::new(&dir);
+        s.set("profile.json", "old").unwrap();
+        std::fs::write(dir.join("profile.json"), [0xff, 0xfe, 1]).unwrap();
+        assert_eq!(s.get("profile.json"), None);
+        s.set("profile.json", "new").unwrap();
+        assert_eq!(s.get("profile.json").as_deref(), Some("new"));
+        assert_eq!(std::fs::read(dir.join("profile.json.unreadable.bak")).unwrap(), [0xff, 0xfe, 1]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

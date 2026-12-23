@@ -67,7 +67,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/platform/src/storage.rs`
 
-- `set`: Writes a temp file then renames it, so a crash never leaves a half-written key.
+- `set`: Writes a temp file then renames it, so a crash never leaves a half-written key. A file already there that cannot be read as text is moved to `<key>.unreadable.bak` first, so a damaged save is never lost for good.
 - `save_dir`: The save folder sits where Godot's `user://` folder for this game was, so saves from before the Rust port still load. Mobile builds pass their own app folder instead.
 - `take_page_query`: The page URL's query string (`?oobCode=...` after an emailed sign-in link opened the web game), removed from the address bar once read. Empty off the web.
 - `take_launch_link`: The sign-in link that opened the Android app (the launch intent's data), cleared once read so it is handled once; `None` elsewhere or when the app was not opened by a link.
