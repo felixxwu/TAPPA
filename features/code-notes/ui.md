@@ -25,6 +25,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `bleed_backdrops`: After a menu root is laid out inside the safe area, stretches its full-anchored `ColorRect` children (the dim backdrops) to the whole screen so the notch/home-bar strips are dimmed too; content stays inside the safe area. Called per menu root in `Shell` (`crates/app/src/shell.rs`).
 - `alpha`: Opacity of this node and everything under it (a dimmed card).
 - `box_name`: How `boxes` names a node: the text for a label or button, else a container class name (`VBoxContainer`, `LineEdit`, …). The names are kept from the Godot menu-flow traces so pinned box lists (`map_action_row_lays_out_to_the_pinned_boxes`) still compare.
+- `button_lines`: A button's text broken to fit between its margins; `min_size` and `draw::paint` both use it, so a wrapped button is drawn on as many lines as it was sized for.
 - `Tree`: Every node of the UI, pages and modals alike, plus what the viewport owns: the focused node and whether it is being typed into.
 - `button`: A menu button: uppercased, the fixed row height and minimum width, not yet focusable until a nav attaches.
 - `modal_open`: Modals that are up (not freed, not hidden), the oldest first.

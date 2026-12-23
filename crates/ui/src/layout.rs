@@ -173,6 +173,19 @@ impl Node {
         }
     }
 
+    fn button_margins(&self) -> Vec2 {
+        self.style.unwrap_or_else(|| theme::btn_box(theme::BLACK, false)).min_size()
+    }
+
+    pub(crate) fn button_lines(&self, text: &str, mult: u32, font: &FontMetrics) -> Vec<String> {
+        let w = self.rect.w - self.button_margins()[0];
+        if self.wrap_text && w > 0.0 {
+            font.wrap(text, mult, w)
+        } else {
+            vec![text.to_string()]
+        }
+    }
+
     pub fn panel_style(&self) -> BoxStyle {
         self.style.unwrap_or_else(|| theme::shadowed(theme::panel_box(1.0, theme::PANEL_PAD)))
     }
@@ -360,11 +373,9 @@ impl Tree {
                 }
             }
             Kind::Button { text, mult, .. } => {
-                let m = n.style.unwrap_or_else(|| theme::btn_box(theme::BLACK, false)).min_size();
+                let m = n.button_margins();
                 if n.wrap_text {
-                    let w = n.rect.w - m[0];
-                    let lines = if w > 0.0 { font.wrap(text, *mult, w).len() } else { 1 };
-                    [m[0], font.height(*mult) * lines as f32 + m[1]]
+                    [m[0], font.height(*mult) * n.button_lines(text, *mult, font).len() as f32 + m[1]]
                 } else {
                     [font.width(text, *mult) + m[0], font.height(*mult) + m[1]]
                 }

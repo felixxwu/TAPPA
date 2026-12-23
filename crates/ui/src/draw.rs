@@ -203,7 +203,7 @@ pub fn paint(tree: &Tree, root: NodeId, font: &FontMetrics, out: &mut DrawList) 
             let c = r.center();
             let color = if *disabled { theme::MUTED } else { n.color };
             let th = font.height(*mult);
-            let lines = if n.wrap_text { font.wrap(text, *mult, r.w) } else { vec![text.clone()] };
+            let lines = n.button_lines(text, *mult, font);
             let top = c[1] - th * lines.len() as f32 / 2.0;
             for (i, l) in lines.iter().enumerate() {
                 let tw = font.width(l, *mult);

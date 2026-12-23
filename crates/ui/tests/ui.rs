@@ -573,6 +573,30 @@ fn a_button_is_its_text_plus_the_button_boxs_margins_unless_its_min_is_larger() 
 }
 
 #[test]
+fn a_wrapped_button_draws_the_lines_it_was_sized_for_inside_its_margins() {
+    let f = font();
+    let m = theme::btn_box(theme::BLACK, false);
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let v = t.add(Some(root), Kind::VBox { sep: 0.0 });
+    t.full_rect(v);
+    let b = t.row_button(v, "PRESS A KEY");
+    t.m(b).wrap_text = true;
+    let area = Rect::new(0.0, 0.0, f.width("PRESS A KEY", theme::BODY) + 2.0, 300.0);
+    t.layout(root, area, &f);
+    t.layout(root, area, &f);
+    let r = t.n(b).rect;
+    assert_eq!(r.h, 2.0 * f.height(theme::BODY) + m.min_size()[1], "the text only fits beside the margins on two lines");
+    let mut list = DrawList::default();
+    paint(&t, b, &f, &mut list);
+    let text: Vec<_> = list.quads.iter().filter(|q| q.uv[0] >= 0.0 && q.color == theme::INK).collect();
+    assert!(!text.is_empty());
+    for q in &text {
+        assert!(q.rect[0] >= r.x + m.margin[0] && q.rect[0] + q.rect[2] <= r.right() - m.margin[2], "{:?} runs into the margins of {r:?}", q.rect);
+    }
+}
+
+#[test]
 fn a_wrapping_label_has_no_minimum_width_and_grows_taller_as_it_narrows() {
     let mut t = Tree::new();
     let root = page(&mut t);
