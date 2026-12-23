@@ -11,7 +11,8 @@ const MAX_GHOSTS: usize = 8;
 const GHOST_DUST_SHARE: usize = 4;
 const GHOST_SMOKE_SHARE: usize = 2;
 const BLEND_CAP: usize = 65536;
-const OPAQUE_CAP: usize = (256 + MAX_GHOSTS * (256 / GHOST_DUST_SHARE)) * BLOB_VERTS + 256 * 6;
+const DUST_CAP: usize = 768;
+const OPAQUE_CAP: usize = (DUST_CAP + MAX_GHOSTS * (DUST_CAP / GHOST_DUST_SHARE)) * BLOB_VERTS + 256 * 6;
 const FLAME_GRID: usize = 12;
 
 #[repr(C)]
@@ -605,6 +606,14 @@ mod tests {
         }
         assert_eq!(still.dust.live(), 0);
         assert!(still.marks.ribbons.iter().all(|r| r.quads() == 0));
+    }
+
+    #[test]
+    fn the_opaque_buffer_holds_the_dust_of_a_full_lobby() {
+        let p = Params::defaults();
+        let puffs = p.dust_max + MAX_GHOSTS * ghost_params(&p).dust_max;
+        let needed = puffs * BLOB_VERTS + p.debris_max * 6;
+        assert!(needed <= OPAQUE_CAP, "{needed} vertices do not fit in {OPAQUE_CAP}");
     }
 
     #[test]

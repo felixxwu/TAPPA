@@ -44,6 +44,11 @@ contact assumed and no tyre-slip input, so ghosts raise gravel/snow dust by surf
 speed and only smoke tarmac if a slip signal exists; their puffs merge into the same
 opaque list and "ghost effects" P row (no extra draw call).
 
+The opaque vertex buffer has a fixed size, `OPAQUE_CAP` in `effects.rs`, sized from `DUST_CAP`
+puffs for the player plus a quarter each for `MAX_GHOSTS` ghosts. Raise `DUST_CAP` with
+`dust_puff_max`, or the last puffs written (the ghosts') are cut off;
+`the_opaque_buffer_holds_the_dust_of_a_full_lobby` checks it.
+
 ## Lighting and near-camera hiding
 
 `push_dust` lights each face on the CPU: a sky/ground blend by the face normal's height
