@@ -400,8 +400,9 @@ TappaShape *shape_compound_boxes(const float *half, const float *radii, const fl
 	init_jolt();
 	StaticCompoundShapeSettings s;
 	for (uint32_t i = 0; i < n; i++) {
-		ShapeRefC box = new BoxShape(Vec3(half[i * 3], half[i * 3 + 1], half[i * 3 + 2]), radii[i]);
-		s.AddShape(Vec3(centers[i * 3], centers[i * 3 + 1], centers[i * 3 + 2]), Quat(rots[i * 4], rots[i * 4 + 1], rots[i * 4 + 2], rots[i * 4 + 3]), box, ids[i]);
+		Ref<Shape> box = new BoxShape(Vec3(half[i * 3], half[i * 3 + 1], half[i * 3 + 2]), radii[i]);
+		box->SetUserData(ids[i]); // Contacts read the number from the box itself, not from the compound's entry for it.
+		s.AddShape(Vec3(centers[i * 3], centers[i * 3 + 1], centers[i * 3 + 2]), Quat(rots[i * 4], rots[i * 4 + 1], rots[i * 4 + 2], rots[i * 4 + 3]), box);
 	}
 	ShapeSettings::ShapeResult r = s.Create();
 	return r.HasError() ? nullptr : own(r.Get());

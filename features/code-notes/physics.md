@@ -134,7 +134,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `contact_points`: Every manifold point of the last `step`, with Godot's impulse estimate (what `get_contact_impulse` reports).
 - `body_state`: Position(3), rotation xyzw(4), linear velocity(3), angular velocity(3).
 - `BoxPart`: One box of a compound shape.
-- `sub_a`: The user data of the sub shape each body touched: a felled-tree box's tree index, 0 for plain shapes.
+- `sub_a`: Which box of a compound shape was touched (its `BoxPart::id`), 0 for plain shapes. `Trees::hit` turns it into a tree.
 - `ContactPoint`: One point of a contact manifold. The impulse acts on body `b`; body `a` feels the negative.
 - `normal`: World-space normal pointing from `a` toward `b`.
 - `capsule`: Godot's `CapsuleShape3D`: `height` is the full length including both caps.

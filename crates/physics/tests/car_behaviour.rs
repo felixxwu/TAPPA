@@ -413,6 +413,21 @@ fn felling_a_tree_against_a_wall_does_not_push_the_car_on_into_the_wall() {
 }
 
 #[test]
+fn the_tree_the_car_hits_is_the_one_that_falls() {
+    let tree = |x: f32, z: f32| [1.0, 0.0, 0.0, x, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 1.0, z];
+    let xf = [tree(-20.0, 20.0), tree(20.0, 20.0), tree(0.0, -8.0), tree(-20.0, -20.0)].concat();
+    let params = TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 2.0, full_height: 16.0, collision_m: 50.0 };
+    let mut trees = Trees::new(xf, vec![0, 4], 1, 100.0, params);
+    let mut sim = Sim::new(&baseline_car(), |_| {}).unwrap();
+    trees.update(&mut sim.gw, 0.0, 0.0);
+    sim.set_velocity([0.0, 0.0, -20.0]);
+    for _ in 0..60 {
+        sim.car.tick(&mut sim.gw, &CarInput::default(), None, Some(&mut trees), None);
+    }
+    assert_eq!(sim.car.felled_trees, [2]);
+}
+
+#[test]
 fn a_gentle_drive_costs_no_hp() {
     let mut sim = sim!(baseline_car());
     let max = sim.car.damage.snapshot().hp;
