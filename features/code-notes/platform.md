@@ -22,6 +22,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `Pending`: Transport failures (no connection, bad URL) are `Err`; any HTTP status, even 4xx/5xx, is `Ok`.
 - `Pending::try_take`: `None` means the reply is still coming; a worker that ends without replying (a panic) is an `Err`, so callers polling it don't wait forever.
+- `TIMEOUT_MS`: After this long without a reply the request is an `Err`. The multiplayer signaller sends and polls one request at a time, so one that hung would leave a host deaf to new joiners. `Pending` keeps the time itself because the browser's `fetch` has no limit and `ureq`'s leaves out the DNS lookup; `ureq` gets the limit too so its thread ends.
 
 ## `crates/platform/src/input.rs`
 

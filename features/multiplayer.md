@@ -32,7 +32,7 @@ Up to 8 players (`lobby::MAX_PLAYERS`) drive the same rally run together, on web
   - `rooms/{CODE}` holds `host` (peer id), `host_uid`, `open` and `expireAt`.
   - `rooms/{CODE}/signals/*` hold `from`, `to`, `author`, `kind`, `payload`, `seq` and `expireAt`.
   - Each side polls `to == me` and deletes what it read, queueing a batch before deleting it (`take_batch`): matchbox drops a pending `next_message` whenever it sends, and a delete is a send. `seen` keeps a doc whose delete was lost from being handled twice.
-  - A failed signal write or poll is dropped and retried on the next poll (offline, or the token expired after an hour); a guest that never connects is reported by `Net`'s connect timeout.
+  - A failed signal write is dropped and a failed poll is tried again on the next one (offline, no reply within `http::TIMEOUT_MS`, or the token expired after an hour); a guest that never connects is reported by `Net`'s connect timeout.
 - **`Net`:** a guest offers the connection, and its `NetEvent::Ready` waits until the host has answered, so its first message arrives. A socket that closes reports why (`end_reason`) on a later frame. While `set_open(false)` (a rally is on) the host stops polling for joiners and the room turns them away. A close requested before the room is ready is written to the room when it becomes ready (`Net::poll`).
   - Polling runs every 0.5 s during a handshake, then 2 s on the host only while the lobby is open (not during a run). A connected guest stops polling.
 - **Identity:** a signed-in player uses their account. Anyone else gets an anonymous Firebase account kept under `guest_auth.json` (`Auth::guest`), separate from cloud save, so a guest never syncs a save.

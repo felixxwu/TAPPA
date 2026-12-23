@@ -2,17 +2,23 @@
 
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
+const TIMEOUT_MS: f64 = 20_000.0;
+
 pub struct Reply {
     pub status: u16,
     pub body: Vec<u8>,
 }
 
-pub struct Pending(Receiver<Result<Reply, String>>);
+pub struct Pending {
+    reply: Receiver<Result<Reply, String>>,
+    give_up_ms: f64,
+}
 
 impl Pending {
     pub fn try_take(&self) -> Option<Result<Reply, String>> {
-        match self.0.try_recv() {
+        match self.reply.try_recv() {
             Ok(reply) => Some(reply),
+            Err(TryRecvError::Empty) if crate::now_ms() > self.give_up_ms => Some(Err("no reply in time".into())),
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some(Err("request ended without a reply".into())),
         }
@@ -20,24 +26,28 @@ impl Pending {
 }
 
 pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<Vec<u8>>) -> Pending {
+    request_within(TIMEOUT_MS, method, url, headers, body)
+}
+
+fn request_within(timeout_ms: f64, method: &str, url: &str, headers: &[(&str, &str)], body: Option<Vec<u8>>) -> Pending {
     let (tx, rx) = channel();
     let (method, url) = (method.to_string(), url.to_string());
     let headers: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     #[cfg(not(target_arch = "wasm32"))]
     std::thread::spawn(move || {
-        let _ = tx.send(native(&method, &url, &headers, body));
+        let _ = tx.send(native(timeout_ms, &method, &url, &headers, body));
     });
     #[cfg(target_arch = "wasm32")]
     wasm_bindgen_futures::spawn_local(async move {
         let _ = tx.send(web(&method, &url, &headers, body).await);
     });
-    Pending(rx)
+    Pending { reply: rx, give_up_ms: crate::now_ms() + timeout_ms }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn native(method: &str, url: &str, headers: &[(String, String)], body: Option<Vec<u8>>) -> Result<Reply, String> {
+fn native(timeout_ms: f64, method: &str, url: &str, headers: &[(String, String)], body: Option<Vec<u8>>) -> Result<Reply, String> {
     use std::io::Read;
-    let mut req = ureq::request(method, url);
+    let mut req = ureq::request(method, url).timeout(std::time::Duration::from_secs_f64(timeout_ms / 1000.0));
     for (k, v) in headers {
         req = req.set(k, v);
     }
@@ -133,7 +143,31 @@ mod tests {
     fn a_worker_that_dies_without_replying_is_an_error_not_pending_forever() {
         let (tx, rx) = channel::<Result<Reply, String>>();
         drop(tx);
-        assert!(Pending(rx).try_take().is_some_and(|r| r.is_err()));
+        assert!(Pending { reply: rx, give_up_ms: f64::INFINITY }.try_take().is_some_and(|r| r.is_err()));
+    }
+
+    #[test]
+    fn a_server_that_accepts_but_never_answers_is_an_error_not_pending_forever() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", silent.local_addr().unwrap());
+        let p = request_within(200.0, "GET", &url, &[], None);
+        let asked = std::time::Instant::now();
+        while asked.elapsed().as_secs() < 5 {
+            if let Some(r) = p.try_take() {
+                return assert!(r.is_err());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("still pending after 5 s");
+    }
+
+    #[test]
+    fn a_reply_that_never_comes_is_given_up_on_but_one_that_came_late_is_still_read() {
+        let (tx, rx) = channel();
+        let p = Pending { reply: rx, give_up_ms: crate::now_ms() - 1.0 };
+        assert!(p.try_take().is_some_and(|r| r.is_err()));
+        tx.send(Ok(Reply { status: 200, body: Vec::new() })).unwrap();
+        assert!(p.try_take().is_some_and(|r| r.is_ok()));
     }
 
     #[test]
