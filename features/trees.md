@@ -25,6 +25,11 @@ visibility row with `row_of`: a row is seen from its first sample, so a road's f
 block starts on the previous road) use the next row, else the trees near the car vanish for a few
 frames.
 
+The rows only know what is seen from the road, so away from it they miss trees that are solid.
+`drawn_trees` therefore adds every tree within `TREES_ALWAYS_DRAWN_M` of the camera
+(`LevelBake::trees_near`), refreshed each `COVER_CELL_M` the camera moves. They are more instances
+of the same tree mesh, not more draw calls. A hidden tree further off still appears only as you come near it.
+
 ## Felling: crash a tree over at speed
 
 Crash into a tree carrying real speed and it topples over and loses its hitbox, so you can drive

@@ -33,6 +33,7 @@ const GROUND_TEXTURES: [&str; 4] = ["textures/grass.jpg", "textures/gravel-fores
 const RENDER_HEIGHT: f64 = 720.0;
 
 const LIVE_PER_FRAME: usize = 4000;
+const TREES_ALWAYS_DRAWN_M: f64 = 100.0;
 const SKY: &str = "textures/sky_overcast.png";
 const NIGHT_SKY: &str = "textures/sky-night.jpg";
 const CAR_SCENE: &str = "car.tscn.tapn";
@@ -1141,11 +1142,22 @@ fn tuft_of(layout: &Layout, layer: &str, far: bool) -> Option<usize> {
     layout.tufts.get(&(layer.to_string(), far)).copied()
 }
 
+fn drawn_trees(bake: &LevelBake, row: i64, eye: [f32; 2]) -> Vec<i32> {
+    let mut trees = bake.decoded_row(row);
+    let seen_from_road = trees.len();
+    for id in bake.trees_near(eye[0], eye[1], TREES_ALWAYS_DRAWN_M) {
+        if trees[..seen_from_road].binary_search(&id).is_err() {
+            trees.push(id);
+        }
+    }
+    trees
+}
+
 fn wanted(inp: &Inputs, layout: &Layout, row: i64, ground: Option<&Keys>, game: &Game, eye: [f32; 2], size: usize) -> (Keys, usize) {
     let mut keys = Keys::with_capacity_and_hasher(size, Default::default());
     keys.extend(ground.into_iter().flatten());
     game_cover_keys(layout, &game.cover, eye, &mut keys);
-    let trees = inp.bake.decoded_row(row);
+    let trees = drawn_trees(&inp.bake, row, eye);
     keys.extend(trees.iter().map(|&id| match game.felled.is_fallen(id as u32) {
         true => TREE | (game.felled.rev() as u64 & 0xFFFF) << 24 | id as u64,
         false => TREE | id as u64,
@@ -1915,6 +1927,18 @@ mod tests {
         assert!(!grown.coarse.is_empty() && grown.coarse.iter().all(|(_, ids)| !ids.is_empty()));
         assert_eq!([at[0][3], at[2][3]], [20.0, 15.0]);
         assert!(placed_buildings(&[], &json!([plot("Turnips")]), &bake).is_err());
+    }
+
+    #[test]
+    fn a_tree_beside_the_camera_is_drawn_even_if_the_road_never_sees_it() {
+        let mut bake = LevelBake { size: 1000.0, tree_tile_n: 10, vis_every: 1, vis_add_start: vec![0, 1], vis_add: vec![0], vis_rem_start: vec![0, 0], ..Default::default() };
+        for [x, z] in [[-450.0f32, -450.0], [450.0, 450.0]] {
+            bake.tree_xf.extend([1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z]);
+        }
+        bake.tree_tile_first = std::iter::once(0).chain(std::iter::repeat_n(1, 99)).chain([2]).collect();
+        assert_eq!(drawn_trees(&bake, 0, [0.0, 0.0]), [0], "only what the road sees");
+        assert_eq!(drawn_trees(&bake, 0, [440.0, 450.0]), [0, 1], "the hidden tree beside the camera too");
+        assert_eq!(drawn_trees(&bake, 0, [-440.0, -450.0]), [0], "a tree in both lists once");
     }
 
     #[test]

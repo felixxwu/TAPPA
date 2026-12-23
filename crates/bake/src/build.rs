@@ -1,7 +1,7 @@
 //! Builds a LevelBake from a level save (ground, scatter and trees), then writes it as a `.bake.bin`.
 
 use crate::ground::{chains, parse_patches, parse_yards, Ground, Terrain};
-use assets::bake::{LevelBake, VIS_KEY};
+use assets::bake::{LevelBake, TREE_TILE_M, VIS_KEY};
 use assets::container;
 use assets::level_json;
 use level::lerpf;
@@ -14,7 +14,6 @@ pub const FRAME_RANGE: f64 = 16.0;
 pub const FRAME_CELL: f64 = 2.0;
 pub const PATCH_HALF: f64 = 8.0;
 pub const ALONG_PERIOD: f64 = 64.0;
-pub const TREE_TILE_M: f64 = 100.0;
 const STEP: f64 = 1.5;
 
 const TREE_HEIGHT: [(&str, f64); 15] = [

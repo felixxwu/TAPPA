@@ -201,7 +201,8 @@ a tile, as `tree_xf` (12 floats each), `tree_kind` and `tree_tile_first`. The vi
 list, for every `EVERY` (4) road samples, which trees can be seen from there, kept as diffs
 against the previous row (`vis_add` / `vis_rem`) and decoded by `LevelBake::decoded_row`
 (`crates/assets/src/bake.rs`). The renderer draws the rows for the camera's nearest road sample
-(`tree_row` in `crates/app/src/viewer.rs`); a bake with no rows draws every tree.
+(`tree_row` in `crates/app/src/viewer.rs`) plus every tree near the camera (`drawn_trees`, see
+[trees.md](trees.md)); a bake with no rows draws only those near ones.
 
 `crates/bake/src/visibility.rs` computes the rows on the CPU: from each row's sample it
 renders three lateral offsets (−1, 0, +1 of half-width + 3 m), two eye heights (1.2 and 3 m) and

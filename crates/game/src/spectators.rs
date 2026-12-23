@@ -11,7 +11,6 @@ use serde_json::Value;
 
 const CHECK_S: f64 = 0.5;
 const PLACE_TRIES: usize = 30;
-const TREE_TILE_M: f64 = 100.0;
 const INTERIOR_STEP_M: f32 = 1.5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -241,31 +240,8 @@ pub fn road_weight_ignoring_gravel_pads(bake: &Bake, x: f64, z: f64) -> f32 {
 }
 
 pub fn tree_points_near(bake: &Bake, centre: V2, reach: f64) -> Vec<V2> {
-    let raw = &bake.raw;
-    let n = raw.tree_tile_n;
-    let mut out = Vec::new();
-    if n <= 0 {
-        return out;
-    }
-    let tile = |x: f64, z: f64| {
-        let t = |v: f64| (((v + raw.size / 2.0) / TREE_TILE_M).floor() as i64).clamp(0, n - 1);
-        t(z) * n + t(x)
-    };
-    let a = tile(centre.x as f64 - reach, centre.y as f64 - reach);
-    let b = tile(centre.x as f64 + reach, centre.y as f64 + reach);
-    for tz in (a as f64 / n as f64).floor() as i64..=(b as f64 / n as f64).floor() as i64 {
-        for tx in a % n..=b % n {
-            let t = (tz * n + tx) as usize;
-            let (Some(first), Some(end)) = (raw.tree_tile_first.get(t), raw.tree_tile_first.get(t + 1)) else { continue };
-            for k in *first as usize..*end as usize {
-                let at = V2::new(raw.tree_xf[k * 12 + 3], raw.tree_xf[k * 12 + 11]);
-                if at.distance_to(centre) as f64 <= reach {
-                    out.push(at);
-                }
-            }
-        }
-    }
-    out
+    let at = |id| bake.raw.tree_at(id);
+    bake.raw.trees_near(centre.x, centre.y, reach).into_iter().map(|id| V2::new(at(id)[0], at(id)[1])).collect()
 }
 
 pub fn footprint_points(buildings_bin: &[u8]) -> Result<Vec<V2>, String> {

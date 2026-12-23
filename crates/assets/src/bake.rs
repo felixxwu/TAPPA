@@ -5,6 +5,7 @@ use crate::bytes::f32s;
 use serde_json::Value;
 
 pub const VIS_KEY: i64 = 64;
+pub const TREE_TILE_M: f64 = 100.0;
 pub const BLOBS: [&str; 11] = [
     "z_heights", "z_frame", "z_road", "z_patches", "z_trees", "z_tree_first", "z_tree_kind",
     "z_vis_add", "z_vis_rem", "z_vis_add_start", "z_vis_rem_start",
@@ -191,6 +192,33 @@ impl LevelBake {
         out
     }
 
+    pub fn trees_near(&self, x: f32, z: f32, reach: f64) -> Vec<i32> {
+        let n = self.tree_tile_n;
+        let mut out = Vec::new();
+        if n <= 0 {
+            return out;
+        }
+        let tile = |v: f64| (((v + self.size / 2.0) / TREE_TILE_M).floor() as i64).clamp(0, n - 1);
+        let (cx, cz) = (x as f64, z as f64);
+        for tz in tile(cz - reach)..=tile(cz + reach) {
+            for tx in tile(cx - reach)..=tile(cx + reach) {
+                let t = (tz * n + tx) as usize;
+                let (Some(&first), Some(&end)) = (self.tree_tile_first.get(t), self.tree_tile_first.get(t + 1)) else { continue };
+                out.extend((first..end).filter(|&id| {
+                    let [tree_x, tree_z] = self.tree_at(id);
+                    let (dx, dz) = (tree_x - x, tree_z - z);
+                    (dx * dx + dz * dz).sqrt() as f64 <= reach
+                }));
+            }
+        }
+        out
+    }
+
+    pub fn tree_at(&self, id: i32) -> [f32; 2] {
+        let at = id as usize * 12;
+        [self.tree_xf[at + 3], self.tree_xf[at + 11]]
+    }
+
     pub fn height(&self, x: f64, z: f64) -> f64 {
         let cell = self.size / (self.n - 1) as f64;
         let max = (self.n - 1) as f64;
@@ -309,6 +337,20 @@ mod tests {
             assert_eq!(b.decoded_row(r as i64), rows[r], "row {r}");
         }
         assert!(b.decoded_row(70).is_empty());
+    }
+
+    #[test]
+    fn trees_near_finds_them_across_tile_edges_and_past_the_level_edge() {
+        let at = [[-90.0f32, -90.0], [-2.0, -50.0], [3.0, -50.0], [60.0, 60.0]];
+        let mut b = LevelBake { size: 200.0, tree_tile_n: 2, tree_tile_first: vec![0, 2, 3, 3, 4], ..Default::default() };
+        for [x, z] in at {
+            b.tree_xf.extend([1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z]);
+        }
+        assert_eq!(b.trees_near(0.0, -50.0, 5.0), [1, 2]);
+        assert_eq!(b.trees_near(0.0, -50.0, 2.5), [1]);
+        assert_eq!(b.trees_near(-105.0, -90.0, 20.0), [0]);
+        assert_eq!(b.trees_near(0.0, 0.0, 500.0), [0, 1, 2, 3]);
+        assert!(LevelBake::default().trees_near(0.0, 0.0, 500.0).is_empty());
     }
 
     fn i32_planes(values: &[i32]) -> Vec<u8> {
