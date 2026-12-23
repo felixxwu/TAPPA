@@ -189,6 +189,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `paint_caret`: A blinking caret at the end of the text field being edited.
 - `sync_signs`: Hands the renderer the sign text of every shop and of the shown rally's start lines as real text on the signs, whenever that set changes.
 - `sync_signs`: The start clock beside the car counts down with the on-screen countdown.
+- `LineSigns`: The shown start lines' sign text, kept so that a new clock face does not build both lines again.
 - `overlay`: For stills: prepares and draws the UI straight onto the renderer's last frame.
 - `fullscreen_rect`: In menus there is no pause button, so fullscreen takes its corner.
 - `window_to_logical`: Scales a window-pixel point into the UI's logical space; each axis has its own ratio because the window need not match the logical aspect.

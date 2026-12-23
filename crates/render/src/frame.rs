@@ -498,7 +498,7 @@ impl Renderer {
     }
 
     pub fn set_signs(&mut self, font: &ui::FontMetrics, signs: &[crate::labels::Sign]) {
-        self.labels = (!signs.is_empty()).then(|| crate::labels::LabelPass::new(&self.device, &self.queue, font, signs));
+        self.labels.get_or_insert_with(|| crate::labels::LabelPass::new(&self.device, &self.queue, font)).set_signs(&self.device, font, signs);
     }
 
     pub fn set_debug(&mut self, shapes: Option<(&[crate::debug::DebugVertex], &[crate::debug::DebugVertex])>) {

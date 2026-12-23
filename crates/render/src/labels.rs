@@ -62,6 +62,14 @@ pub fn glyph_quads(font: &FontMetrics, s: &Sign) -> Vec<Vert> {
     out
 }
 
+fn mesh_bytes(verts: usize) -> u64 {
+    (verts * std::mem::size_of::<Vert>()) as u64
+}
+
+fn mesh_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor { label: Some("labels mesh"), size, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })
+}
+
 pub struct LabelPass {
     pipeline: wgpu::RenderPipeline,
     bind_group: wgpu::BindGroup,
@@ -72,7 +80,7 @@ pub struct LabelPass {
 }
 
 impl LabelPass {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, font: &FontMetrics, signs: &[Sign]) -> LabelPass {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, font: &FontMetrics) -> LabelPass {
         let a = &font.atlas;
         let atlas = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("label atlas"),
@@ -92,9 +100,6 @@ impl LabelPass {
         );
         let atlas_view = atlas.create_view(&Default::default());
         let uniform = device.create_buffer(&wgpu::BufferDescriptor { label: Some("labels"), size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let signs: Vec<(Sign, Vec<Vert>)> = signs.iter().map(|s| (s.clone(), glyph_quads(font, s))).collect();
-        let verts: usize = signs.iter().map(|s| s.1.len()).sum();
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor { label: Some("labels mesh"), size: (verts.max(1) * std::mem::size_of::<Vert>()) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("labels"),
             entries: &[
@@ -136,7 +141,16 @@ impl LabelPass {
             multiview: None,
             cache: None,
         });
-        LabelPass { pipeline, bind_group, uniform, buffer, signs, count: 0 }
+        LabelPass { pipeline, bind_group, uniform, buffer: mesh_buffer(device, mesh_bytes(1)), signs: Vec::new(), count: 0 }
+    }
+
+    pub fn set_signs(&mut self, device: &wgpu::Device, font: &FontMetrics, signs: &[Sign]) {
+        self.signs = signs.iter().map(|s| (s.clone(), glyph_quads(font, s))).collect();
+        self.count = 0;
+        let needed = mesh_bytes(self.signs.iter().map(|s| s.1.len()).sum());
+        if needed > self.buffer.size() {
+            self.buffer = mesh_buffer(device, needed);
+        }
     }
 
     pub fn upload(&mut self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3]) {
@@ -215,5 +229,21 @@ mod tests {
         assert!(!visible(&s, [10.0, 3.0, -14.0]), "behind the sign");
         assert!(!visible(&s, [10.0, 3.0, -4.0 + REACH_M + 10.0]), "too far");
         assert!(glyph_quads(&ui::text::test_font(10.0), &Sign { text: String::new(), ..s }).is_empty());
+    }
+
+    #[test]
+    fn changing_the_signs_keeps_the_pipeline_and_makes_room_for_longer_text() {
+        let Some(gpu) = assets::testing::or_skip(pollster::block_on(crate::Gpu::new(false))) else { return };
+        let font = ui::text::test_font(10.0);
+        let mut pass = LabelPass::new(&gpu.device, &gpu.queue, &font);
+        let pipeline = pass.pipeline.clone();
+        let mut show = |signs: &[Sign]| {
+            pass.set_signs(&gpu.device, &font, signs);
+            pass.upload(&gpu.queue, &[[0.0; 4]; 4], [10.0, 3.0, 6.0]);
+            (pass.draw_calls(), pass.tris(), pass.pipeline == pipeline)
+        };
+        assert_eq!(show(&[sign()]), (1, 10, true));
+        assert_eq!(show(&[sign(), Sign { text: "HELLOHELLO".into(), ..sign() }]), (1, 30, true));
+        assert_eq!(show(&[]), (0, 0, true));
     }
 }

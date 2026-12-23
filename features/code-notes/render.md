@@ -321,7 +321,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Sign`: One piece of sign text: `pos` is its centre, `normal` the way it faces, `w` x `h` metres the room it fits in.
 - `visible`: Whether the camera at `eye` should see `s`: in front of the sign's face and within reach.
 - `glyph_quads`: Two triangles per glyph, laid out on the sign's plane at the 18 px font scaled to fit `w` x `h` and centred on `pos`; the sign's right-hand side is `cross(up, normal)`.
-- `LabelPass`: The signs' mesh and its one draw: built once per set of signs, and each frame only the visible signs' vertices are copied up.
+- `LabelPass`: The signs' mesh and its one draw. The pipeline and font atlas are made once; `set_signs` only replaces the glyph quads, because the start clock changes its text every second of the countdown. Each frame only the visible signs' vertices are copied up.
 - `upload`: Copies up the camera and the vertices of the signs `eye` can see.
 
 ## `crates/render/src/material.rs`

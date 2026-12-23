@@ -91,6 +91,7 @@ pub struct Shell {
     photo: Option<Photo>,
     eye_set: bool,
     signs_key: Option<(usize, Vec<game::world::LinePose>, Option<String>)>,
+    line_signs: LineSigns,
     intro_cam: Option<IntroCam>,
     idle: IdleOrbit,
     previews: Option<render::CarPreview>,
@@ -121,7 +122,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -767,18 +768,7 @@ impl Shell {
             return;
         }
         let car = game.car.vehicle.transform.origin;
-        let nearest = level.active.iter().map(|p| (p.x - car.x as f64).hypot(p.z - car.z as f64)).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i);
-        let mut labels = Vec::new();
-        for (i, pose) in level.active.iter().enumerate() {
-            let Some(terrain) = game.streamer.as_ref().map(|s| &s.terrain) else { continue };
-            let mut lines = game::world::line_signs(pose, &|x, z| terrain.bake.height(x, z));
-            if let (Some(face), Some(true)) = (&clock, nearest.map(|j| j == i)) {
-                for l in lines.iter_mut().filter(|l| l.text == models::start_lines::START_CLOCK_TEXT) {
-                    l.text = face.clone();
-                }
-            }
-            labels.extend(lines);
-        }
+        let labels = game.streamer.as_ref().map_or(Vec::new(), |s| self.line_signs.labels(&level.active, &|x, z| s.terrain.bake.height(x, z), [car.x as f64, car.z as f64], clock.as_deref()));
         let signs: Vec<render::Sign> = labels.iter().chain(&level.shop_labels).map(|l| render::Sign { text: l.text.clone(), color: l.color, pos: l.pos, normal: l.normal, w: l.w, h: l.h }).collect();
         world.set_signs(&self.font, &signs);
         self.signs_key = Some(key);
@@ -793,6 +783,32 @@ impl Shell {
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         renderer.draw_over(&mut enc, &mut |p| self.draw(p));
         gpu.queue.submit([enc.finish()]);
+    }
+}
+
+#[derive(Default)]
+struct LineSigns {
+    built: Vec<(game::world::LinePose, Vec<game::world_systems::rallies::Label>)>,
+}
+
+impl LineSigns {
+    fn labels(&mut self, active: &[game::world::LinePose], height: &dyn Fn(f64, f64) -> f64, car: [f64; 2], clock: Option<&str>) -> Vec<game::world_systems::rallies::Label> {
+        if !self.built.iter().map(|b| &b.0).eq(active) {
+            self.built = active.iter().map(|p| (p.clone(), game::world::line_signs(p, height))).collect();
+        }
+        let away = |p: &game::world::LinePose| (p.x - car[0]).hypot(p.z - car[1]);
+        let nearest = (0..self.built.len()).min_by(|&a, &b| away(&self.built[a].0).total_cmp(&away(&self.built[b].0)));
+        let mut out = Vec::new();
+        for (i, (_, labels)) in self.built.iter().enumerate() {
+            let face = clock.filter(|_| nearest == Some(i));
+            out.extend(labels.iter().cloned().map(|mut l| {
+                if let (Some(face), true) = (face, l.text == models::start_lines::START_CLOCK_TEXT) {
+                    l.text = face.into();
+                }
+                l
+            }));
+        }
+        out
     }
 }
 
@@ -851,6 +867,27 @@ mod tests {
         assert_eq!(shell.mods, [true, true]);
         shell.set_away(true);
         assert_eq!(shell.mods, [false, false]);
+    }
+
+    #[test]
+    fn the_start_clock_counts_on_the_nearest_line_without_building_the_lines_again() {
+        let pose = |x: f64| game::world::LinePose { seed: models::start_lines::SEEDS[0] as i64, x, y: 0.0, z: 0.0, yaw: 0.0 };
+        let (near, far) = (pose(0.0), pose(900.0));
+        let asked = std::cell::Cell::new(0);
+        let height = |_: f64, _: f64| { asked.set(asked.get() + 1); 0.0 };
+        let mut signs = LineSigns::default();
+        let faces = |labels: &[game::world_systems::rallies::Label], text: &str| labels.iter().filter(|l| l.text == text).map(|l| l.pos[0] > 450.0).collect::<Vec<_>>();
+        let baked = signs.labels(&[near.clone(), far.clone()], &height, [1.0, 0.0], None);
+        assert_eq!(faces(&baked, models::start_lines::START_CLOCK_TEXT), [false, true]);
+        let built = asked.get();
+        for face in ["00:03", "00:02", "GO"] {
+            let shown = signs.labels(&[near.clone(), far.clone()], &height, [1.0, 0.0], Some(face));
+            assert_eq!(faces(&shown, face), [false]);
+            assert_eq!(faces(&shown, models::start_lines::START_CLOCK_TEXT), [true]);
+        }
+        assert_eq!(asked.get(), built, "a new clock face reads no ground");
+        assert!(faces(&signs.labels(&[far], &height, [1.0, 0.0], None), models::start_lines::START_CLOCK_TEXT) == [true]);
+        assert!(asked.get() > built, "another set of lines is built");
     }
 
 }
