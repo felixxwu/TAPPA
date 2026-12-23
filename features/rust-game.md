@@ -414,7 +414,8 @@ through `ui::DrawList`. The whole map shows from the start.
   [mobile-controls.md](mobile-controls.md)), and the page links `manifest.webmanifest`
   (`display: standalone`) and `icon.png` for Add to Home Screen. An inline `#boot` loading screen shows before the wasm loads; it fetches
   `preload.json` (`tools/web_manifest.py`) and `web/game/loader.js` `preload` downloads the
-  files with one progress bar; `serveFromCache` hands the held bytes to the game's own
+  files with one progress bar (after 30 s with no bytes from any file it stops with an error and a
+  Retry that keeps the finished files); `serveFromCache` hands the held bytes to the game's own
   fetches so nothing downloads twice. `platform::signal_ready()` (after the first presented
   frame) calls `window.__gameReady`, which hides it. Test: `node web/game/loader.test.mjs`. Offline play and the install chip: [pwa-offline.md](pwa-offline.md).
 - Web play: `platform::window` makes `<canvas id="view">` the window; `setup` and

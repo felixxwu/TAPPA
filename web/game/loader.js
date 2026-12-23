@@ -21,8 +21,8 @@ export function createProgress(files) {
 }
 
 // Fetches one file, streaming it so progress is live; resolves to its bytes.
-async function fetchBytes(url, progress) {
-  const resp = await fetch(url);
+async function fetchBytes(url, progress, signal) {
+  const resp = await fetch(url, { signal });
   if (!resp.ok) throw new Error(`${url}: HTTP ${resp.status}`);
   const chunks = [];
   let length = 0;
@@ -42,23 +42,31 @@ async function fetchBytes(url, progress) {
 }
 
 // Downloads `files` ({url, size}) a few at a time into `cache` (Map of absolute URL -> bytes), skipping what `cache` already holds.
-// `onProgress(snapshot, currentUrl)` fires as bytes arrive. Rejects with the first failure; call again to resume.
-export async function preload(files, cache, onProgress, concurrency = 6) {
+// `onProgress(snapshot, currentUrl)` fires as bytes arrive. Rejects with the first failure, or when nothing at all arrives for `stallMs`; call again to resume.
+export async function preload(files, cache, onProgress, stallMs = 30000) {
   const progress = createProgress(files);
   for (const f of files) if (cache.has(f.url)) { progress.add(f.url, f.size); progress.finish(f.url); }
   const queue = files.filter((f) => !cache.has(f.url));
   let failure = null;
+  const stall = new AbortController();
+  let timer;
+  const alive = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stall.abort(new Error('The download stopped. Check your connection and try again.')), stallMs);
+  };
   const worker = async () => {
     while (queue.length && !failure) {
       const f = queue.shift();
       try {
-        const tick = { add: (u, n) => { progress.add(u, n); onProgress(progress.snapshot(), f.url); }, finish: (u) => progress.finish(u) };
-        cache.set(f.url, await fetchBytes(f.url, tick));
+        const tick = { add: (u, n) => { alive(); progress.add(u, n); onProgress(progress.snapshot(), f.url); }, finish: (u) => progress.finish(u) };
+        cache.set(f.url, await fetchBytes(f.url, tick, stall.signal));
         onProgress(progress.snapshot(), f.url);
       } catch (e) { failure = failure || e; }
     }
   };
-  await Promise.all(Array.from({ length: concurrency }, worker));
+  alive();
+  await Promise.all(Array.from({ length: 6 }, worker));
+  clearTimeout(timer);
   if (failure) throw failure;
 }
 

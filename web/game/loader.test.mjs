@@ -1,5 +1,6 @@
 // Run with `node web/game/loader.test.mjs`: checks the progress aggregator and the preload cache with synthetic data.
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { createProgress, preload } from './loader.js';
 
 const p = createProgress([{ url: 'a', size: 100 }, { url: 'b', size: 300 }]);
@@ -22,6 +23,7 @@ const r = createProgress([{ url: 'z', size: 10 }]);
 r.add('z', 50);
 assert.equal(r.snapshot().fraction, 1);
 
+const realFetch = globalThis.fetch;
 const body = (n) => new Response(new Blob([new Uint8Array(n)])).body;
 const fails = new Set(['bad']);
 globalThis.fetch = async (url) => fails.has(url) ? new Response('', { status: 404 }) : { ok: true, status: 200, body: body(url === 'big' ? 200 : 10) };
@@ -33,4 +35,37 @@ await preload([{ url: 'big', size: 200 }, { url: 'bad', size: 5 }], cache, (s) =
 assert.equal(cache.get('big').length, 200);
 assert.equal(cache.get('bad').length, 10);
 assert.equal(seen.at(-1), 1);
+// A connection that goes silent partway through a file fails instead of freezing the bar, and a retry fetches only what is missing.
+globalThis.fetch = realFetch;
+let silent = true;
+const asked = [];
+const server = http.createServer((req, res) => {
+  asked.push(req.url);
+  res.writeHead(200, { 'Content-Length': 10 });
+  if (req.url === '/stuck' && silent) res.write('12345');
+  else res.end('1234567890');
+});
+await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+const files = ['/stuck', '/fine'].map((u) => ({ url: `http://127.0.0.1:${server.address().port}${u}`, size: 10 }));
+const kept = new Map();
+const frozen = new Promise((_, no) => setTimeout(no, 3000, new Error('preload never gave up on a silent connection')).unref());
+await assert.rejects(Promise.race([preload(files, kept, () => {}, 100), frozen]), /download stopped/);
+assert.deepEqual([...kept.keys()], [files[1].url]);
+silent = false;
+asked.length = 0;
+await preload(files, kept, () => {}, 100);
+assert.deepEqual(asked, ['/stuck']);
+assert.equal(kept.get(files[0].url).length, 10);
+
+// A slow download that keeps moving is left alone, however long it takes.
+server.removeAllListeners('request');
+server.on('request', (req, res) => {
+  let sent = 0;
+  const drip = setInterval(() => { res.write('1'); if (++sent === 10) { clearInterval(drip); res.end(); } }, 50);
+});
+const slow = new Map();
+await preload([files[0]], slow, () => {}, 300);
+assert.equal(slow.get(files[0].url).length, 10);
+server.closeAllConnections();
+server.close();
 console.log('loader ok');
