@@ -12,7 +12,7 @@ use crate::viewer::{self, Paths, World};
 use game::audio::Context;
 use game::input::actions::{Ev, Input};
 use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
-use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, LOOK_LEFT, LOOK_RIGHT, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT, TOGGLE_MAP};
+use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, LOOK_LEFT, LOOK_RIGHT, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT, TOGGLE_DEBUG_ARROWS, TOGGLE_MAP, TOGGLE_PERF_OVERLAY};
 use game::tick::TickInput;
 use game::Game;
 use platform::input::{Button, DeviceEvent, PadButton, TouchKind};
@@ -275,6 +275,26 @@ mod trigger_tests {
     use super::*;
 
     #[test]
+    fn a_key_bound_to_driving_no_longer_opens_the_map_or_an_overlay() {
+        let key = |c: &str| DeviceEvent::Key { code: c.into(), pressed: true };
+        let start = DeviceEvent::PadButton { pad: 0, button: PadButton::Start, pressed: true };
+        let mut remap = Remap::default();
+        let stock = Input::new(&remap);
+        for ev in [key("KeyM"), key("KeyH"), key("KeyP"), key("Escape"), key("KeyL"), start.clone()] {
+            assert_eq!(follow_bindings(&stock, &ev), Some(ev));
+        }
+        for (action, code) in [(ACCELERATE, "KeyM"), (NITROUS, "KeyH"), (HANDBRAKE, "KeyP"), (PAUSE, "KeyL")] {
+            assert!(remap.rebind(action, "keyboard", raw_binding(&key(code)).unwrap()));
+        }
+        let c = Input::new(&remap);
+        for code in ["KeyM", "KeyH", "KeyP", "Escape"] {
+            assert_eq!(follow_bindings(&c, &key(code)), None, "{code}");
+        }
+        assert_eq!(follow_bindings(&c, &key("KeyL")), Some(key("Escape")));
+        assert_eq!(follow_bindings(&c, &start), Some(start));
+    }
+
+    #[test]
     fn pause_on_a_trigger_fires_once_per_pull() {
         let mut remap = Remap::default();
         assert!(remap.rebind(PAUSE, "controller", Ev::Motion { axis: 5, value: 1.0 }));
@@ -420,6 +440,26 @@ fn raw_binding(ev: &DeviceEvent) -> Option<Ev> {
         DeviceEvent::Key { code, pressed: true } => code_to_godot_key(code).map(Ev::Key),
         DeviceEvent::PadButton { button, pressed: true, .. } => pad_button_to_godot(&format!("{button:?}")).map(Ev::Button),
         _ => None,
+    }
+}
+
+fn follow_bindings(controls: &Input, ev: &DeviceEvent) -> Option<DeviceEvent> {
+    let Some(raw) = raw_binding(ev) else { return Some(ev.clone()) };
+    let shell_keys = [
+        (PAUSE, "Escape", Some(PadButton::Start)),
+        (TOGGLE_MAP, "KeyM", Some(PadButton::Select)),
+        (TOGGLE_DEBUG_ARROWS, "KeyH", None),
+        (TOGGLE_PERF_OVERLAY, "KeyP", None),
+    ];
+    let is_default = |code: &str, button: Option<PadButton>| match ev {
+        DeviceEvent::Key { code: c, .. } => c == code,
+        DeviceEvent::PadButton { button: b, .. } => Some(*b) == button,
+        _ => false,
+    };
+    match shell_keys.into_iter().find(|k| controls.binds(k.0, raw)) {
+        Some((_, code, button)) if !is_default(code, button) => Some(DeviceEvent::Key { code: code.into(), pressed: true }),
+        None if shell_keys.into_iter().any(|(_, code, button)| is_default(code, button)) => None,
+        _ => Some(ev.clone()),
     }
 }
 
@@ -682,16 +722,7 @@ impl Player {
 
     fn shell_event(&self, ev: &DeviceEvent) -> Option<DeviceEvent> {
         let paused = self.play.as_ref().is_none_or(|p| p.game.menu_up);
-        let Some(raw) = raw_binding(ev).filter(|_| !paused) else { return Some(ev.clone()) };
-        for (action, code, button) in [(PAUSE, "Escape", PadButton::Start), (TOGGLE_MAP, "KeyM", PadButton::Select)] {
-            let stock = matches!(ev, DeviceEvent::Key { code: c, .. } if c == code) || matches!(ev, DeviceEvent::PadButton { button: b, .. } if *b == button);
-            match (self.controls.binds(action, raw), stock) {
-                (true, false) => return Some(DeviceEvent::Key { code: code.into(), pressed: true }),
-                (false, true) => return None,
-                _ => {}
-            }
-        }
-        Some(ev.clone())
+        if paused { Some(ev.clone()) } else { follow_bindings(&self.controls, ev) }
     }
 
     fn touch(&mut self, id: u64, kind: TouchKind, window_pos: [f32; 2]) {

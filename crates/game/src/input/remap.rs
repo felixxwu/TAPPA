@@ -20,6 +20,15 @@ pub const REBINDABLE: [(usize, &str); 9] = [
     (PAUSE, "Pause"),
 ];
 
+const YIELD_TO_REBINDS: [usize; 7] = [TOGGLE_DEBUG_ARROWS, TOGGLE_PERF_OVERLAY, TOGGLE_MAP, SHIFT_UP, SHIFT_DOWN, LOOK_LEFT, LOOK_RIGHT];
+
+fn same_input(a: Ev, b: Ev) -> bool {
+    match (a, b) {
+        (Ev::Motion { axis: a, value: x }, Ev::Motion { axis: b, value: y }) => a == b && x * y > 0.0,
+        _ => a == b,
+    }
+}
+
 pub fn slot_for_event(ev: Ev) -> &'static str {
     match ev {
         Ev::Key(_) => SLOT_KEYBOARD,
@@ -73,15 +82,40 @@ impl Remap {
                 None => out.extend(def.events.iter().copied().filter(|e| slot_for_event(*e) == slot)),
             }
         }
+        if YIELD_TO_REBINDS.contains(&action) {
+            out.retain(|e| !self.chosen_by_player(*e));
+        }
         out
+    }
+
+    fn chosen_by_player(&self, ev: Ev) -> bool {
+        REBINDABLE
+            .iter()
+            .filter_map(|(a, _)| self.bindings.get(ACTIONS[*a].name)?.get(slot_for_event(ev)))
+            .filter_map(dict_to_event)
+            .any(|e| same_input(e, ev))
     }
 
     pub fn rebind(&mut self, action: usize, slot: &str, ev: Ev) -> bool {
         if slot_for_event(ev) != slot {
             return false;
         }
-        self.bindings.entry(ACTIONS[action].name.into()).or_default().insert(slot.into(), event_to_dict(ev));
+        let given_up = self.current_event(action, slot);
+        let already_had_it = given_up.is_some_and(|e| same_input(e, ev));
+        for (other, _) in REBINDABLE.into_iter().filter(|r| r.0 != action && !already_had_it) {
+            let (taken, kept): (Vec<Ev>, Vec<Ev>) =
+                self.events(other).into_iter().filter(|e| slot_for_event(*e) == slot).partition(|e| same_input(*e, ev));
+            if !taken.is_empty() {
+                self.set_slot(other, slot, kept.first().copied().or(given_up));
+            }
+        }
+        self.set_slot(action, slot, Some(ev));
         true
+    }
+
+    fn set_slot(&mut self, action: usize, slot: &str, ev: Option<Ev>) {
+        let saved = ev.map(event_to_dict).unwrap_or_default();
+        self.bindings.entry(ACTIONS[action].name.into()).or_default().insert(slot.into(), saved);
     }
 
     pub fn reset_defaults(&mut self) {
@@ -127,6 +161,56 @@ mod tests {
         assert!(!i.pressed(CYCLE_CAMERA));
         i.key("KeyV", true);
         assert!(i.pressed(CYCLE_CAMERA));
+    }
+
+    #[test]
+    fn taking_another_actions_only_key_swaps_the_two() {
+        let mut r = Remap::default();
+        r.rebind(NITROUS, SLOT_KEYBOARD, Ev::Key(67));
+        assert_eq!(r.events(NITROUS)[0], Ev::Key(67));
+        assert_eq!(r.current_event(CYCLE_CAMERA, SLOT_KEYBOARD), Some(Ev::Key(4194325)));
+        let mut i = Input::new(&Remap::new(bindings_from_json(&bindings_to_json(&r.bindings))));
+        i.key("KeyC", true);
+        assert!(i.pressed(NITROUS) && !i.pressed(CYCLE_CAMERA));
+
+        r.rebind(BRAKE_REVERSE, SLOT_CONTROLLER, Ev::Motion { axis: 5, value: 1.0 });
+        assert_eq!(r.current_event(ACCELERATE, SLOT_CONTROLLER), Some(Ev::Motion { axis: 4, value: 1.0 }));
+        assert_eq!(r.current_event(CYCLE_CAMERA, SLOT_CONTROLLER), Some(Ev::Button(3)), "only the taken slot changes");
+    }
+
+    #[test]
+    fn an_action_with_a_second_key_keeps_that_one_when_the_first_is_taken() {
+        let mut r = Remap::default();
+        r.rebind(ACCELERATE, SLOT_KEYBOARD, Ev::Key(32));
+        let mut i = Input::new(&r);
+        i.key("Space", true);
+        assert!(i.pressed(ACCELERATE) && !i.pressed(HANDBRAKE));
+        i.key("KeyE", true);
+        assert!(i.pressed(HANDBRAKE));
+    }
+
+    #[test]
+    fn opposite_stick_directions_do_not_clash() {
+        let mut r = Remap::default();
+        r.rebind(STEER_LEFT, SLOT_CONTROLLER, Ev::Motion { axis: 0, value: -1.0 });
+        assert_eq!(r.current_event(STEER_RIGHT, SLOT_CONTROLLER), Some(Ev::Motion { axis: 0, value: 1.0 }));
+    }
+
+    #[test]
+    fn a_fixed_action_gives_up_a_key_the_player_binds_and_gets_it_back() {
+        let mut r = Remap::default();
+        r.rebind(ACCELERATE, SLOT_KEYBOARD, Ev::Key(77));
+        r.rebind(NITROUS, SLOT_CONTROLLER, Ev::Button(10));
+        let mut i = Input::new(&r);
+        i.key("KeyM", true);
+        i.pad_button("RightShoulder", true);
+        assert!(i.pressed(ACCELERATE) && !i.pressed(TOGGLE_MAP));
+        assert!(i.pressed(NITROUS) && !i.pressed(SHIFT_UP));
+        i.key("KeyX", true);
+        assert!(i.pressed(SHIFT_UP), "the other shift key still works");
+        r.reset_defaults();
+        i.set_bindings(&r);
+        assert!(i.pressed(TOGGLE_MAP));
     }
 
     #[test]

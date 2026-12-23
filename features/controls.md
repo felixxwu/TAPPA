@@ -90,9 +90,15 @@ The model is `Remap` (`remap.rs`):
   controller binding alone and vice versa. A trigger or stick is stored as an axis and
   sign. A saved slot that is unknown or missing a field is left empty (shown as
   "Unbound") rather than read as a default value.
+- One key or button does one driving job. `Remap::rebind` takes it from the rebindable action that
+  had it: that action keeps its other default key if it has one, otherwise it gets the key just given
+  up (a swap). Saves from before this rule can hold a shared key; picking the key an action already
+  shows leaves the others alone, so no action ends up without one. The actions that can't be rebound but share the controls (`YIELD_TO_REBINDS`: map,
+  manual shifts, `look_*`, the H and P overlays) stop reacting to a key the player has bound, until
+  it is bound elsewhere or reset.
 - A rebound pause key is translated into an Esc press, and the stock Esc / Start are
-  swallowed while they are no longer bound (`App::shell_event` in `play.rs`), so the
-  shell's pause toggle follows the binding. Pause on a trigger or stick fires once per pull
+  swallowed while they are no longer bound (`follow_bindings` in `play.rs`), so the
+  shell's pause toggle follows the binding. M / Back, H and P are swallowed the same way when bound to driving. Pause on a trigger or stick fires once per pull
   (`axis_starts`).
 
 The camera can also be **picked directly** on the Settings → Camera page (see

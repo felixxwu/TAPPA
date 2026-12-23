@@ -441,7 +441,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `bindings_to_json`: The saved `input_bindings` setting as JSON: `{action: {slot: {"type": "key", "keycode": 75}}}`.
 - `bindings_from_json`: Reads the saved setting back; anything that isn't an action, slot and event object is skipped.
 - `events`: The events an action responds to now: defaults, with each overridden slot replaced.
-- `rebind`: Binds `ev` to the slot it belongs to; false (a no-op) if `slot` is not that slot.
+- `rebind`: Binds `ev` to the slot it belongs to and takes it from any other rebindable action; false (a no-op) if `slot` is not that slot.
+- `YIELD_TO_REBINDS`: Actions that can't be rebound and give up a key while the player has it bound to something else. Worked out in `events`, not saved, so they get the key back by themselves.
 
 ## `crates/game/src/input/wheel.rs`
 
