@@ -723,6 +723,8 @@ run_rally_first_step_m = 150.0
 run_route_clear_m = 14.0
 run_route_tail_m = 80.0
 run_countdown_s = 3.0
+# How long the camera takes to fly from circling the car to the driving view once a stage is started.
+run_fly_in_s = 2.5
 # The share of the engine's drive the target pace gets to the road, set so its acceleration matches the driven car's.
 run_sim_power_frac = 0.9
 run_sim_grip = 1.0

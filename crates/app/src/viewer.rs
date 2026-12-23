@@ -1008,6 +1008,7 @@ pub struct World {
     footprint: [f32; 2],
     pub cam: Option<String>,
     pub eye: Option<[f32; 15]>,
+    pub eye_seated: bool,
     pub frozen: Option<crate::state::Frozen>,
     last_camera: [f32; 15],
     wheels: Vec<([f32; 3], f32, f32)>,
@@ -1078,7 +1079,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
+        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, eye_seated: false, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
     }
 
     pub fn set_car_source(&mut self, car: CarSource) -> Result<(), String> {
@@ -1468,7 +1469,7 @@ impl World {
             self.renderer.set_crowd(&frozen.crowd);
             self.renderer.set_stock_hidden(&frozen.yard_hidden);
         }
-        let cockpit = game.in_cockpit() && self.eye.is_none() && self.cam.is_none();
+        let cockpit = game.in_cockpit() && (self.eye.is_none() || self.eye_seated) && self.cam.is_none();
         if let Some(car) = self.renderer.car_mut() {
             car.body_hidden = game.debug_overlay != game::DebugOverlay::Off || cockpit;
             car.wheels_hidden = cockpit;

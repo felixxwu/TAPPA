@@ -3,7 +3,7 @@
 use config::{Config, Value};
 use game::adaptive::{level_knobs, Controller, Knob, Params, Sample};
 use game::camera::manager::View;
-use game::shell::{orbit::{IdleOrbit, Orbit}, photo::{pad_move, zoom_look_scale, PhotoCamera, PhotoParams}, update_check as uc};
+use game::shell::{orbit::{FlyIn, IdleOrbit, Orbit}, photo::{pad_move, zoom_look_scale, PhotoCamera, PhotoParams}, update_check as uc};
 use gdcompat::{Basis, Transform3D, Vec3};
 
 const BUDGET: f64 = 1000.0 / 60.0;
@@ -301,6 +301,50 @@ fn the_idle_orbit_pulls_back_from_the_bonnet_without_turning_the_view_round() {
         let facing = t.basis.column(2).dot(view.transform.basis.column(2));
         assert!(facing > 0.0, "step {i}: the view turned away from where the driver was looking: {facing}");
     }
+}
+
+#[test]
+fn the_start_flies_from_the_orbit_into_any_driving_camera_without_a_jump() {
+    let c = Config::defaults();
+    let length = FlyIn::length_s(&c);
+    let slope = Basis::axis_angle(Vec3::new(0.0, 0.0, 1.0), 0.1);
+    let view = |basis, y, z| View { transform: Transform3D::new(basis, Vec3::new(0.0, y, z)), fov: 70.0 };
+    for (name, view) in [("chase", view(Basis::IDENTITY, 2.0, 6.0)), ("bonnet", view(slope, 0.7, -0.6)), ("cockpit", view(slope, 0.8, 0.2))] {
+        for side in 0..12 {
+            let a = side as f32 * std::f32::consts::TAU / 12.0;
+            let orbit = || Orbit::start_at(&c, Vec3::UP, Vec3::new(a.sin(), 1.0, a.cos()), 0.0, 18.0);
+            let mut fly = FlyIn::new(&c, orbit(), 50.0, 5.0);
+            let mut last = View { transform: orbit().transform(5.0), fov: 50.0 };
+            assert!(!fly.seated());
+            let steps = (length * 60.0).ceil() as usize;
+            for i in 0..steps {
+                let now = fly.step(&view, 5.0 + i as f64 / 60.0).expect("still flying");
+                let moved = (now.transform.origin - last.transform.origin).length();
+                assert!(moved < 1.0, "{name} from side {side}, step {i}: jumped {moved} m");
+                for k in 0..3 {
+                    let turned = now.transform.basis.column(k).dot(last.transform.basis.column(k));
+                    assert!(turned > 0.99, "{name} from side {side}, step {i}: the picture snapped round, {turned}");
+                }
+                if name == "chase" {
+                    assert!(now.transform.origin.length() > 4.0, "from side {side}, step {i}: flew through the car");
+                }
+                let near = (now.transform.origin - view.transform.origin).length() < 0.3;
+                assert!(!near || fly.seated(), "{name}: the seat counts as taken before the eye is well inside the car");
+                last = now;
+            }
+            assert!((last.transform.origin - view.transform.origin).length() < 0.1 && (last.fov - view.fov).abs() < 0.1, "{name} from side {side} arrives");
+            assert!(last.transform.basis.column(1).dot(view.transform.basis.column(1)) > 0.999, "{name} from side {side} arrives with the car's lean");
+            assert!(fly.step(&view, 5.0 + length).is_none(), "the driving camera takes over");
+        }
+    }
+}
+
+#[test]
+fn the_flight_to_the_driving_camera_is_over_by_the_green_light() {
+    let mut c = Config::defaults();
+    let _ = c.set("run_fly_in_s", Value::Float(9.0));
+    let _ = c.set("run_countdown_s", Value::Float(1.5));
+    assert_eq!(FlyIn::length_s(&c), 1.5);
 }
 
 #[test]

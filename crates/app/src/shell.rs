@@ -14,7 +14,7 @@ use game::hud::hud::Hud;
 use game::input::remap::SETTING_KEY as BINDINGS_KEY;
 use game::pages::loading::{self, Loading, LoadingPage};
 use game::pages::menus::{caret_visible, Menus};
-use game::shell::orbit::{IdleOrbit, Orbit};
+use game::shell::orbit::{FlyIn, IdleOrbit, Orbit};
 use game::Game;
 use gdcompat::Vec3;
 use platform::input::{Button, DeviceEvent, PadAxis, PadButton, TouchKind};
@@ -93,6 +93,7 @@ pub struct Shell {
     signs_key: Option<(usize, Vec<game::world::LinePose>, Option<String>)>,
     line_signs: LineSigns,
     intro_cam: Option<IntroCam>,
+    fly_in: Option<FlyIn>,
     idle: IdleOrbit,
     previews: Option<render::CarPreview>,
     run_rev: u64,
@@ -105,10 +106,15 @@ pub struct Shell {
 }
 
 const IDLE_SPEED_MPS: f32 = 0.5;
+const FLY_IN_REACH_M: f32 = 3.0;
 
 struct IntroCam {
     orbit: Orbit,
     fov: f32,
+}
+
+fn car_centre(game: &Game) -> gdcompat::Vec3 {
+    game.car.vehicle.transform.origin + gdcompat::Vec3::UP
 }
 
 fn pick(len: usize) -> usize {
@@ -123,7 +129,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, ready_t: 0.0, map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, fly_in: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, ready_t: 0.0, map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -507,6 +513,7 @@ impl Shell {
         self.run_rev = game.systems.run_rev;
         match game.run_page() {
             Some(page) => {
+                self.fly_in = None;
                 if page.replay || game.flyover_wanted() {
                     self.intro_cam = None;
                 } else {
@@ -519,7 +526,8 @@ impl Shell {
             }
             None => {
                 self.menus.close_run();
-                self.intro_cam = None;
+                let beside = |c: &IntroCam| (c.orbit.centre - car_centre(game)).length() < FLY_IN_REACH_M;
+                self.fly_in = self.intro_cam.take().filter(|c| game.run_countdown().is_some() && beside(c)).map(|c| FlyIn::new(&game.config, c.orbit, c.fov, platform::now_ms() / 1000.0));
             }
         }
         self.hold(game);
@@ -527,7 +535,7 @@ impl Shell {
 
     fn start_car_orbit(&mut self, game: &Game, radius_key: &str) {
         let Some(v) = game.view() else { return };
-        let centre = game.car.vehicle.transform.origin + gdcompat::Vec3::new(0.0, 1.0, 0.0);
+        let centre = car_centre(game);
         let radius_m = game.config.f64(radius_key);
         if self.intro_cam.as_ref().is_some_and(|c| c.orbit.is_for(centre) && c.orbit.radius_m() == radius_m) {
             return;
@@ -577,11 +585,15 @@ impl Shell {
         }
     }
 
+    pub fn taking_the_seat(&self) -> bool {
+        self.photo.is_none() && self.fly_in.as_ref().is_some_and(FlyIn::seated)
+    }
+
     pub fn photo_eye(&mut self, game: &Game, clip: [f32; 2]) -> Option<Option<[f32; 15]>> {
         let Some(p) = &self.photo else {
             let now = platform::now_ms() / 1000.0;
             let car = &game.car.vehicle;
-            let parked = self.loading.is_none() && !game.menu_up && self.intro_cam.is_none() && game.spectate_pose().is_none() && car.linear_velocity.length() < IDLE_SPEED_MPS;
+            let parked = self.loading.is_none() && !game.menu_up && self.intro_cam.is_none() && self.fly_in.is_none() && game.spectate_pose().is_none() && car.linear_velocity.length() < IDLE_SPEED_MPS;
             let idle = match game.view().filter(|_| parked) {
                 Some(v) => self.idle.step(&game.config, car.transform.origin, &v, now).map(|t| (t, v.fov as f32)),
                 None => {
@@ -589,7 +601,11 @@ impl Shell {
                     None
                 }
             };
-            let Some((t, fov)) = self.intro_cam.as_ref().map(|c| (c.orbit.transform(now), c.fov)).or(idle) else { return std::mem::take(&mut self.eye_set).then_some(None) };
+            let flying = self.fly_in.as_mut().and_then(|f| f.step(&game.view()?, now)).map(|v| (v.transform, v.fov));
+            if flying.is_none() {
+                self.fly_in = None;
+            }
+            let Some((t, fov)) = self.intro_cam.as_ref().map(|c| (c.orbit.transform(now), c.fov)).or(flying).or(idle) else { return std::mem::take(&mut self.eye_set).then_some(None) };
             self.eye_set = true;
             return Some(Some(eye_row(&t.basis, t.origin, fov, clip)));
         };

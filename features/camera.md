@@ -2,7 +2,7 @@
 
 **Source:** `crates/game/src/camera/manager.rs` (`CameraManager`, `Mode`), `crates/game/src/camera/chase.rs`
 (`ChaseCamera`), `crates/game/src/shell/photo.rs` (`PhotoCamera`), `crates/game/src/shell/orbit.rs`
-(`Orbit`, `IdleOrbit`), `crates/game/src/tick.rs` (`Game::view`, `step_chase_camera`), `crates/app/src/shell/photo.rs`
+(`Orbit`, `FlyIn`, `IdleOrbit`), `crates/game/src/tick.rs` (`Game::view`, `step_chase_camera`), `crates/app/src/shell/photo.rs`
 (photo mode input), `crates/app/src/shell.rs` (the idle and menu orbits), `crates/render/src/cockpit.rs`.
 
 **Tests:** unit tests in `camera/manager.rs` and `camera/chase.rs`; `crates/game/tests/game.rs`
@@ -10,7 +10,9 @@
 `putting_a_moving_car_somewhere_else_does_not_jolt_the_chase_camera`); `crates/game/tests/adaptive.rs` (`photo_*`,
 `orbit_holds_its_radius_turns_with_time_and_recognises_its_centre`,
 `the_idle_orbit_waits_then_fades_in_from_the_driving_camera_and_reset_starts_over`,
-`the_idle_orbit_pulls_back_from_the_bonnet_without_turning_the_view_round`);
+`the_idle_orbit_pulls_back_from_the_bonnet_without_turning_the_view_round`,
+`the_start_flies_from_the_orbit_into_any_driving_camera_without_a_jump`,
+`the_flight_to_the_driving_camera_is_over_by_the_green_light`); `crates/app/tests/fly_in.rs`;
 `crates/game/tests/pages.rs` (`the_camera_settings_offer_every_camera_mode`,
 `photo_mode_row_closes_the_menu_and_asks_the_host`); `crates/game/tests/run.rs`
 (`the_replay_shows_the_whole_car_even_from_the_cockpit`), `crates/game/src/hud/live.rs`
@@ -50,6 +52,16 @@ point 1 m above the car at `level_shop_orbit_m` (28 m). The damage report and th
 `level_damage_orbit_m` (18 m) so the car fills more of the screen between the two cards.
 `Shell::start_car_orbit(game, radius_key)` builds it with `Orbit::start_at` and restarts it when the
 radius changes. Both use `level_shop_orbit_rad_s` and start from the bearing the camera had.
+
+## Flying in to the driving camera
+
+Pressing Start on the ready screen flies the camera from that orbit into the chosen driving mode while the
+countdown runs (`FlyIn`, started by `Shell::run_step`, stepped by `Shell::photo_eye`). It takes
+`run_fly_in_s`, or the whole countdown if that is shorter, so the driver always has the wheel view by the green
+light. It swings round to behind the car as it closes in, so it never passes through the car or arrives
+facing backwards, and comes down last, over the roof. In the cockpit mode the interior replaces the car's
+body once the eye is inside (`FlyIn::seated`, `World::eye_seated`). A retry has no flight, as the car has been
+moved away from where the camera was circling.
 
 ## Chase camera
 

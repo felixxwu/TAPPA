@@ -1,10 +1,12 @@
-//! The orbit camera that circles the car while a run page is open, and the idle orbit after the player stops touching the controls, as pure state. Time is passed in.
+//! The orbit camera that circles the car while a run page is open, the flight from it to the driving camera, and the idle orbit after the player stops touching the controls, as pure state. Time is passed in.
 
 use crate::camera::manager::View;
 use config::Config;
-use gdcompat::{smoothstep, Basis, Transform3D, Vec3};
+use gdcompat::{lerpf, smoothstep, wrapf, Basis, Transform3D, Vec3};
+use std::f64::consts::PI;
 
 const HEIGHT_RATIO: f32 = 0.4;
+const SEAT_REACH_M: f32 = 0.6;
 
 pub struct Orbit {
     pub centre: Vec3,
@@ -39,11 +41,62 @@ impl Orbit {
     }
 
     pub fn transform(&self, now_s: f64) -> Transform3D {
-        let a = self.a0 + (now_s - self.t0_s) * self.rad_s;
+        self.at_angle(self.angle(now_s))
+    }
+
+    fn angle(&self, now_s: f64) -> f64 {
+        self.a0 + (now_s - self.t0_s) * self.rad_s
+    }
+
+    fn at_angle(&self, a: f64) -> Transform3D {
         let pos = self.centre + Vec3::new(a.sin() as f32, HEIGHT_RATIO, a.cos() as f32) * self.radius_m as f32;
         let z = (pos - self.centre).normalized();
         let x = Vec3::UP.cross(z).normalized();
         Transform3D::new(Basis::from_columns(x, z.cross(x), z), pos)
+    }
+}
+
+pub struct FlyIn {
+    orbit: Orbit,
+    fov: f32,
+    t0_s: f64,
+    length_s: f64,
+    turn: f64,
+    seated: bool,
+}
+
+impl FlyIn {
+    pub fn length_s(c: &Config) -> f64 {
+        c.f64("run_fly_in_s").min(c.f64("run_countdown_s"))
+    }
+
+    pub fn new(c: &Config, orbit: Orbit, fov: f32, now_s: f64) -> FlyIn {
+        FlyIn { orbit, fov, t0_s: now_s, length_s: FlyIn::length_s(c), turn: 0.0, seated: false }
+    }
+
+    pub fn seated(&self) -> bool {
+        self.seated
+    }
+
+    pub fn step(&mut self, view: &View, now_s: f64) -> Option<View> {
+        let t = now_s - self.t0_s;
+        if t >= self.length_s {
+            return None;
+        }
+        let to = view.transform;
+        let back = to.basis.column(2);
+        let angle = self.orbit.angle(now_s);
+        let left = (back.x as f64).atan2(back.z as f64) - angle;
+        self.turn += wrapf(left - self.turn, -PI, PI);
+        let w = smoothstep(0.0, self.length_s, t);
+        let from = self.orbit.at_angle(angle + self.turn * w);
+        let mut origin = from.origin.lerp(to.origin, w as f32);
+        origin.y = lerpf(from.origin.y as f64, to.origin.y as f64, w * w * w) as f32;
+        self.seated = (origin - to.origin).length() < SEAT_REACH_M;
+        let w = w as f32;
+        let z = from.basis.column(2).lerp(back, w).normalized();
+        let x = Vec3::UP.lerp(to.basis.column(1), w).cross(z).normalized();
+        Some(View { transform: Transform3D::new(Basis::from_columns(x, z.cross(x), z), origin), fov: self.fov + (view.fov - self.fov) * w })
     }
 }
 

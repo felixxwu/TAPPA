@@ -172,7 +172,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `holds_input`: Whether anything on screen takes the input from the car: a menu or photo mode.
 - `hold`: Tells the game whether a menu has the input; photo mode also freezes the world so the shot holds still.
 - `stick_action`: The left stick as a direction press when it crosses the half-way mark (once per push).
-- `photo_eye`: The renderer's eye while photo mode is up (`Some(Some)`), or an orbit is running, and one `Some(None)` when it ends so the game camera returns.
+- `FLY_IN_REACH_M`: The flight to the driving camera only starts if the car is still where the camera was circling, give or take its drop onto its wheels.
+- `taking_the_seat`: Whether the flight to the driving camera has got inside the car, so the cockpit shows instead of the body.
+- `photo_eye`: The renderer's eye while photo mode is up (`Some(Some)`), or an orbit or the flight in is running, and one `Some(None)` when it ends so the game camera returns.
 - `take_photo_shot`: True once after a photo was asked for and a legend-free frame was drawn; the app then saves the picture.
 - `logical`: A window-pixel point in the UI's logical space, scaling each axis by its own ratio.
 - `hud_logical`: Like `logical`, but measured from the safe area's corner, the space the HUD and touch controls are laid out in.
