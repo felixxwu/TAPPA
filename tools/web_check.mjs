@@ -2,19 +2,27 @@
 // Runs one viewer check (jolt | jolt_worker | gpu | play | replay) in headless Chromium and prints {ok, detail}.
 // `play` starts the game, presses keys and steers; `replay` drives the recorded stage. Both use the real GPU, fail on
 // any page error, and save screenshots to build/web-check/ for a person or agent to look at.
-// usage: node tools/web_check.mjs <check> [--expect=<native-output.json>] [--port=8765]
+// usage: node tools/web_check.mjs <check> [--expect=<native-output.json>] [--port=<n>, default any free one]
 // Needs `playwright` resolvable (npm i -g playwright@<pin>, or PLAYWRIGHT_MODULE=<path to its index.mjs>).
 import { spawn, execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
+import { createServer } from 'node:net';
 
 const check = process.argv[2];
 const opt = (k, d) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || d;
-const port = Number(opt('port', '8765'));
 const expectFile = opt('expect', '');
 if (!check || check.startsWith('--')) {
   console.error('usage: web_check.mjs <check> [--expect=file] [--port=n]');
   process.exit(2);
 }
+
+const freePort = () => new Promise((resolve, reject) => {
+  const probe = createServer().on('error', reject).listen(0, () => {
+    const { port } = probe.address();
+    probe.close(() => resolve(port));
+  });
+});
+const port = Number(opt('port', '')) || await freePort();
 
 async function loadPlaywright() {
   const path = process.env.PLAYWRIGHT_MODULE;
