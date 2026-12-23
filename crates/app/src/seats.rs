@@ -1,6 +1,6 @@
 //! Split screen: every extra local player is a full game of their own (world, HUD, menus) joined to the host's lobby in-process, and the window shows them side by side.
 
-use crate::game_loop::{self, Clock, GameFiles, Sim};
+use crate::game_loop::{self, Clock, GameFiles};
 use crate::multiplayer::Mp;
 use crate::play::{later, Play};
 use crate::shell::Shell;
@@ -122,6 +122,18 @@ pub struct Seat {
     bound: Option<serde_json::Value>,
 }
 
+pub(crate) fn prepare_scene(gpu: &Gpu, shell: &mut Shell, world: &mut World, play: &Play, dt_s: f32, seconds: f32) {
+    let game = &play.game;
+    shell.prepare(gpu, Some(game), world.size, dt_s, seconds);
+    world.alpha = play.alpha as f32;
+    world.set_beam(shell.beam());
+    world.set_arrow(shell.arrow_rows(game));
+    shell.sync_signs(game, world);
+    world.set_tape(&game::world_systems::run::game::tape_points(game), &game::world_systems::run::game::coin_points(game), seconds);
+    let chevrons: Vec<_> = game::world_systems::run::game::racing_line_chevrons(game).into_iter().map(|c| render::props::Chevron { at: c.at, dir: c.dir, brake: c.brake }).collect();
+    world.set_racing_line(&chevrons);
+}
+
 impl Seat {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, parts: SeatParts, id: String, device: Device, car: &str, rect: [u32; 4]) -> Result<Seat, String> {
         let SeatParts { inputs, mut game, font } = parts;
@@ -199,31 +211,13 @@ impl Seat {
     pub fn frame(&mut self, gpu: &Gpu, dt_s: f64, seconds: f32) {
         let input = self.drive_input();
         let play = &mut self.play;
-        let carried = play.input.0[10] as u32;
-        play.input = if play.game.menu_up { TickInput::default() } else { input };
-        if !play.game.menu_up {
-            play.input.0[10] = (carried | input.0[10] as u32) as f32;
-        }
+        play.take_input(input);
         play.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
-        let edges = self.controls.take_frame_edges();
-        if let (true, false, Some(c)) = (edges.just_pressed(CYCLE_CAMERA), play.game.menu_up, play.game.cameras.as_mut()) {
-            let mode = c.cycle() as i64;
-            play.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), platform::now_ms() / 1000.0);
+        if self.controls.take_frame_edges().just_pressed(CYCLE_CAMERA) {
+            play.cycle_camera(platform::now_ms() / 1000.0);
         }
         let (world, shell) = (&mut self.world, &mut self.shell);
-        let size = world.size;
-        game_loop::run_frame(&mut self.clock, dt_s, play, &mut |s| {
-            shell.prepare(gpu, s.game(), size, dt_s as f32, seconds);
-            world.alpha = s.alpha as f32;
-            world.set_beam(shell.beam());
-            world.set_arrow(s.game().and_then(|g| shell.arrow_rows(g)));
-            if let Some(g) = s.game() {
-                shell.sync_signs(g, world);
-                world.set_tape(&game::world_systems::run::game::tape_points(g), &game::world_systems::run::game::coin_points(g), seconds);
-                let chevrons: Vec<_> = game::world_systems::run::game::racing_line_chevrons(g).into_iter().map(|c| render::props::Chevron { at: c.at, dir: c.dir, brake: c.brake }).collect();
-                world.set_racing_line(&chevrons);
-            }
-        });
+        game_loop::run_frame(&mut self.clock, dt_s, play, &mut |s| prepare_scene(gpu, shell, world, s, dt_s as f32, seconds));
         self.shell.run_step(&mut self.play.game);
     }
 

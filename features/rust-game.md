@@ -30,7 +30,7 @@ tests need `tools/levels/hafren_5km.bake.bin` and skip without it.
   becomes empty.
 - `actions.rs` (`Input`): feed `key` / `pad_button` / `pad_axis`; read `pressed`,
   `strength`; two edge latches, `take_tick_edges` (sim tick) and `take_frame_edges`
-  (menus), so a tap shorter than a tick is still seen. Reset and shift bits carry in `TickInput` slot 10 until a tick reads them (`Player::frame`, `Seat::frame`).
+  (menus), so a tap shorter than a tick is still seen. Reset and shift bits carry in `TickInput` slot 10 until a tick reads them (`Play::take_input`).
 
 ## game: `Game` and its tick
 

@@ -58,6 +58,21 @@ impl Play {
     pub(crate) fn new(game: Game) -> Play {
         Play { game, input: TickInput::default(), log: Vec::new(), replay: Vec::new(), alpha: 1.0 }
     }
+
+    pub(crate) fn take_input(&mut self, input: TickInput) {
+        let unread_taps = self.input.0[10] as u32;
+        self.input = neutral_while_paused(self.game.menu_up, input);
+        if !self.game.menu_up {
+            self.input.0[10] = (unread_taps | input.0[10] as u32) as f32;
+        }
+    }
+
+    pub(crate) fn cycle_camera(&mut self, now_s: f64) {
+        if let (false, Some(c)) = (self.game.menu_up, self.game.cameras.as_mut()) {
+            let mode = c.cycle() as i64;
+            self.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), now_s);
+        }
+    }
 }
 
 const LOG_TICKS: usize = 36_000;
@@ -175,19 +190,74 @@ mod pause_tests {
 }
 
 #[cfg(test)]
+fn test_game() -> Game {
+    let setup = physics::testing::synthetic_setup(&physics::testing::baseline_car(), &physics::testing::template());
+    let mut world = physics::world::GameWorld::new();
+    let car = physics::car::Car::spawn(&mut world, &setup, [0.0; 3], [0.0, 0.0, 0.0, 1.0], 1);
+    Game::new(world, car)
+}
+
+#[cfg(test)]
+mod frame_input_tests {
+    use super::*;
+    use game::tick::{TICK_RESET, TICK_SHIFT_UP};
+
+    fn tapped(bits: &[usize]) -> TickInput {
+        TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], bits)
+    }
+
+    #[test]
+    fn a_tap_waits_for_the_next_tick_when_a_frame_runs_none() {
+        let mut play = Play::new(test_game());
+        play.game.menu_up = false;
+        play.take_input(tapped(&[TICK_RESET]));
+        play.take_input(tapped(&[TICK_SHIFT_UP]));
+        assert_eq!(play.input, tapped(&[TICK_RESET, TICK_SHIFT_UP]));
+    }
+
+    #[test]
+    fn opening_a_menu_drops_held_input_and_waiting_taps() {
+        let mut play = Play::new(test_game());
+        play.game.menu_up = false;
+        play.take_input(tapped(&[TICK_RESET]));
+        play.game.menu_up = true;
+        play.take_input(tapped(&[TICK_SHIFT_UP]));
+        assert_eq!(play.input, TickInput::default());
+    }
+}
+
+#[cfg(test)]
+mod force_feedback_tests {
+    use super::*;
+
+    #[test]
+    fn inverting_force_feedback_flips_the_gain_and_nothing_else() {
+        let mut game = test_game();
+        game.profile.set_setting(game::persist::FFB_SCALE_KEY, 1.0.into(), 0.0);
+        game.profile.set_setting(game::persist::FFB_INVERT_KEY, false.into(), 0.0);
+        let normal = feel_in(&game, true, 0.01);
+        game.profile.set_setting(game::persist::FFB_INVERT_KEY, true.into(), 0.0);
+        let inverted = feel_in(&game, true, 0.01);
+        assert_eq!(inverted.gain, -normal.gain);
+        assert_eq!((inverted.damper, inverted.centre_spring), (normal.damper, normal.centre_spring));
+    }
+
+    #[test]
+    fn the_wheel_gets_speed_in_kmh_and_the_rumble_in_metres_per_second() {
+        let mut game = test_game();
+        game.car.vehicle.linear_velocity.x = 10.0;
+        assert!((feel_in(&game, true, 0.01).speed_kmh - 36.0).abs() < 1e-3);
+        assert!((rumble_in(&game, true, 1.0).speed_ms - 10.0).abs() < 1e-3);
+    }
+}
+
+#[cfg(test)]
 mod local_slot_tests {
     use super::*;
-    use physics::car::Car;
-    use physics::testing::{baseline_car, synthetic_setup};
-    use physics::world::GameWorld;
 
     #[test]
     fn the_first_slot_marks_the_menu_changed() {
-        let template = physics::testing::template();
-        let setup = synthetic_setup(&baseline_car(), &template);
-        let mut world = GameWorld::new();
-        let car = Car::spawn(&mut world, &setup, [0.0; 3], [0.0, 0.0, 0.0, 1.0], 1);
-        let mut game = Game::new(world, car);
+        let mut game = test_game();
         assert!(update_local_slots(&mut game, vec!["Keyboard".into()]));
         assert_eq!(game.systems.local_slots, ["Keyboard"]);
         assert!(!update_local_slots(&mut game, vec!["Keyboard".into()]));
@@ -808,6 +878,296 @@ impl Player {
     }
 }
 
+struct FrameTimes {
+    dt_s: f64,
+    slept_ms: f64,
+    pre_ms: f64,
+    outside_ms: f64,
+    frame_ms: f64,
+    draw_ms: f64,
+    present: present::Timing,
+}
+
+struct SentForce {
+    force: f32,
+    spring: f32,
+    send_ms: f64,
+}
+
+fn feel_in(game: &Game, live: bool, dt_s: f32) -> game::input::wheel::FeelIn {
+    let c = &game.config;
+    let direction = if game::persist::saved_ffb_invert(game) { -1.0 } else { 1.0 };
+    game::input::wheel::FeelIn {
+        rack_nm: game.car.rack.torque,
+        full_nm: c.f64("ffb_full_torque_nm"),
+        gain: c.f64("ffb_gain") * game::input::wheel::fitted_grip_scale(game) * game::persist::saved_ffb_scale(game) * direction,
+        live,
+        dt_s,
+        speed_kmh: game.car.vehicle.linear_velocity.length() as f64 * 3.6,
+        centre_spring: c.f64("ffb_centre_spring"),
+        centre_fade_kmh: c.f64("ffb_centre_fade_kmh"),
+        damper: game::persist::saved_ffb_damper(game),
+        smoothing_s: c.f64("ffb_smoothing_s"),
+        finishing: game.run_finishing(),
+    }
+}
+
+fn rumble_in(game: &Game, live: bool, fade: f64) -> game::input::rumble::RumbleIn {
+    let axle = game.car.drivetrain.front_axle_state();
+    game::input::rumble::RumbleIn {
+        live,
+        in_contact: axle.in_contact,
+        speed_ms: game.car.vehicle.linear_velocity.length() as f64,
+        road_weight: axle.road_weight,
+        tarmac_weight: axle.tarmac_weight,
+        lat_used: axle.lat_used,
+        abs_active: axle.abs_active,
+        strength: game::persist::saved_ffb_rumble(game),
+        fade,
+    }
+}
+
+impl Player {
+    fn graphics_ready(&mut self) -> Result<bool, String> {
+        if let (None, None, Some(window)) = (&self.gfx, &self.gfx_rx, self.window.clone()) {
+            match startup_pending() {
+                Some(Ok(false)) => return Ok(false),
+                Some(Err(e)) => return Err(e),
+                _ => self.gfx_rx = Some(later(setup(window, self.opts.paths.clone(), self.opts.cam.clone(), self.start_car()))),
+            }
+        }
+        if self.gfx.is_none() {
+            match self.gfx_rx.as_ref().map(|rx| rx.try_recv()) {
+                Some(Ok(Ok((g, sound)))) => {
+                    self.log.line(format_args!("adapter {}", g.gpu.adapter_name));
+                    self.gfx = Some(g);
+                    self.sound = sound;
+                    if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
+                        self.resized(size.width, size.height);
+                    }
+                }
+                Some(Ok(Err(e))) => return Err(e),
+                Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => return Err("graphics setup stopped without a result".into()),
+                _ => return Ok(false),
+            }
+        }
+        Ok(true)
+    }
+
+    fn frame_cap_wait_ms(&mut self) -> f64 {
+        let Some(p) = &self.play else { return 0.0 };
+        let now = platform::now_ms();
+        if now - self.monitor_checked_ms > MONITOR_RECHECK_MS {
+            self.monitor_checked_ms = now;
+            self.monitor_mhz = self.window.as_deref().and_then(|w| w.current_monitor()).and_then(|m| m.refresh_rate_millihertz());
+        }
+        let cap = game::shell::fps::resolve_auto(game::shell::fps::saved_or_default(&p.game.profile, &p.game.config, platform::input::touchscreen()), self.monitor_mhz);
+        game::shell::fps::wait_ms(cap, platform::now_ms() - self.last_ms)
+    }
+
+    fn sync_window(&mut self) {
+        if let (Some(g), Some(w)) = (&mut self.gfx, &self.window) {
+            g.shell.sync_fullscreen(w.fullscreen().is_some());
+            g.shell.set_safe_areas(platform::window::current_safe_areas(w));
+            g.shell.poll_paste();
+            let want = g.shell.wants_keyboard();
+            if std::mem::replace(&mut self.keyboard_up, want) != want {
+                platform::window::set_soft_keyboard(want);
+            }
+        }
+    }
+
+    fn loading_frame(&mut self, dt: f64, seconds: f32) -> Result<(), String> {
+        let Some(gfx) = &mut self.gfx else { return Ok(()) };
+        gfx.shell.prepare(&gfx.gpu, None, gfx.world.size, dt as f32, seconds);
+        let shell = &gfx.shell;
+        present::frame(&gfx.gpu, &mut gfx.world, None, Some((&gfx.present, &gfx.surface)), seconds, &mut |p| shell.draw(p));
+        platform::signal_ready();
+        self.frame_no += 1;
+        if self.frame_no >= 2 && self.game_rx.is_none() {
+            let mut files = self.opts.files.clone();
+            files.car = self.start_car();
+            self.game_rx = Some(later(async move { game_loop::load_game(&files).await }));
+        }
+        match self.game_rx.as_ref().map(|rx| rx.try_recv()) {
+            Some(Ok(game)) => self.start_play(game?),
+            _ => Ok(()),
+        }
+    }
+
+    fn draw_split_screen(&mut self, period_s: f64, dt: f64, seconds: f32) {
+        let rects = seats::pane_rects(1 + self.seats.len(), self.window_size());
+        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.play) else { return };
+        for s in &mut self.seats {
+            s.shell.feed_period(period_s as f32);
+            s.frame(&gfx.gpu, dt, seconds);
+        }
+        let mut enc = gfx.gpu.device.create_command_encoder(&Default::default());
+        gfx.world.draw_game(&play.game, seconds, &mut enc);
+        for s in &mut self.seats {
+            s.world.draw_game(&s.play.game, seconds, &mut enc);
+        }
+        let primary_ui = |p: &mut wgpu::RenderPass<'_>| gfx.shell.draw(p);
+        let seat_uis: Vec<_> = self.seats.iter().map(|s| move |p: &mut wgpu::RenderPass<'_>| s.shell.draw(p)).collect();
+        let mut panes = vec![present::Pane { present: &gfx.present, rect: rects[0], ui: &primary_ui }];
+        for ((s, ui), r) in self.seats.iter().zip(&seat_uis).zip(&rects[1..]) {
+            panes.push(present::Pane { present: &s.present, rect: *r, ui });
+        }
+        present::finish_panes(&gfx.gpu, enc, &gfx.surface, &panes);
+    }
+
+    fn apply_wheel_settings(&mut self) {
+        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.play) else { return };
+        if std::mem::take(&mut gfx.shell.ffb_retry) {
+            self.ffb_next_try_ms = 0.0;
+        }
+        if std::mem::take(&mut gfx.shell.wheel_off) {
+            self.wheel.disabled = true;
+            self.ffb_error = None;
+        }
+        if let Some(json) = gfx.shell.wheel_config.take() {
+            if let Some(config) = game::input::wheel::WheelConfig::from_json(&json) {
+                self.wheel.config = config;
+                self.wheel.disabled = false;
+                if let Err(e) = Storage::new(platform::storage::save_dir()).set(game::input::wheel::WHEEL_FILE, &json) {
+                    self.log.line(format_args!("wheel calibration not saved, it will be lost on restart: {e}"));
+                }
+            }
+        }
+        for (key, field) in [
+            (game::persist::WHEEL_LOCK_KEY, &mut self.wheel.config.lock_share),
+            (game::persist::WHEEL_DEADZONE_KEY, &mut self.wheel.config.deadzone),
+            (game::persist::WHEEL_LINEARITY_KEY, &mut self.wheel.config.linearity),
+        ] {
+            if let Some(v) = game::persist::saved_wheel_feel(&play.game, key) {
+                *field = v;
+            }
+        }
+    }
+
+    fn open_force_feedback(&mut self) {
+        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.play) else { return };
+        let now_ms = platform::now_ms();
+        if self.ffb.is_none() && self.wheel.active() && !self.opts.wheel_script && now_ms >= self.ffb_next_try_ms && self.window.as_deref().is_some_and(|w| w.has_focus()) {
+            match self.window.as_deref().map_or(Err("no window".to_string()), platform::ffb::Ffb::open) {
+                Ok(f) => {
+                    self.log.line(format_args!("ffb opened on {}", f.name));
+                    self.ffb = Some(f);
+                    self.ffb_error = None;
+                    gfx.shell.dismiss_ffb_failed();
+                }
+                Err(e) => {
+                    self.ffb_next_try_ms = now_ms + FFB_RETRY_MS;
+                    if !self.ffb_warned {
+                        self.log.line(format_args!("ffb not opened (retrying every {:.0} s): {e}", FFB_RETRY_MS / 1000.0));
+                        self.ffb_warned = true;
+                    }
+                    self.ffb_error = Some(e);
+                }
+            }
+        }
+        if !gfx.shell.is_loading() && !play.game.menu_up {
+            let _ = self.ffb_error.take_if(|e| gfx.shell.show_ffb_failed(e));
+        }
+    }
+
+    fn send_force_feedback(&mut self, dt: f64) -> SentForce {
+        let mut sent = SentForce { force: f32::NAN, spring: f32::NAN, send_ms: 0.0 };
+        let (Some(gfx), Some(play)) = (&mut self.gfx, &self.play) else { return sent };
+        if self.ffb.is_none() && !self.opts.wheel_script {
+            return sent;
+        }
+        let game = &play.game;
+        let live = game::input::wheel::ffb_live(game::input::wheel::FfbGates {
+            wheel_active: self.wheel.active(),
+            menu_up: game.menu_up,
+            paused: game.paused,
+            replaying: game.systems.playback.is_some(),
+            spectating: game.systems.spectate.is_some(),
+            loading: gfx.shell.is_loading(),
+        });
+        let out = self.feel.step(feel_in(game, live, dt as f32));
+        (sent.force, sent.spring) = (out.force, out.spring);
+        gfx.shell.feed_ffb(out.force);
+        if let Some(ffb) = &mut self.ffb {
+            let at = platform::now_ms();
+            ffb.set(out.force, out.spring, out.damper);
+            let params = game::input::rumble::RumbleParams::from_config(&game.config);
+            let rumble = game::input::rumble::rumble(&params, &rumble_in(game, live, self.feel.fade() as f64));
+            ffb.set_rumble(rumble.amp, rumble.hz);
+            sent.send_ms = platform::now_ms() - at;
+        }
+        sent
+    }
+
+    fn log_frame(&mut self, t: &FrameTimes, ffb: &SentForce) {
+        let Some(play) = &self.play else { return };
+        let look_yaw = play.game.chase.as_ref().map_or(0.0, |c| c.look_yaw());
+        let speed_kmh = play.game.car.vehicle.linear_velocity.length() * 3.6;
+        self.log.line(format_args!(
+            "frame tick={} dt_ms={:.1} speed_kmh={:.1} menu={} wheel={} steer={:+.3} thr={:.2} brk={:.2} car_steer_deg={:+.1} rack_nm={:+.2} fade={:.2} smoothed={:+.3} ffb={:+.3} spring={:.2} look_yaw={:+.3} look_stick={:+.2} mouse=({:.0},{:.0}) mouse_dx={:+.1} mouse_moves={} slept_ms={:.1} pre_ms={:.1} ffb_ms={:.1} outside_ms={:.1} alpha={:.2}",
+            play.game.tick_no,
+            t.dt_s * 1000.0,
+            speed_kmh,
+            play.game.menu_up,
+            self.wheel.active(),
+            self.wheel.steer(),
+            self.wheel.throttle(),
+            self.wheel.brake(),
+            play.game.car.vehicle.params.iter().zip(&play.game.car.vehicle.wheels).find(|(p, _)| p.steers).map_or(0.0, |(_, w)| w.steering.to_degrees()),
+            play.game.car.rack.torque,
+            self.feel.fade(),
+            self.feel.smoothed(),
+            ffb.force,
+            ffb.spring,
+            look_yaw,
+            play.game.look_stick,
+            self.mouse_pos[0],
+            self.mouse_pos[1],
+            std::mem::take(&mut self.mouse_dx_sum),
+            std::mem::take(&mut self.mouse_moves),
+            t.slept_ms,
+            t.pre_ms,
+            ffb.send_ms,
+            t.outside_ms,
+            play.alpha,
+        ));
+        self.log.flush();
+    }
+
+    fn print_spike(&self, t: &FrameTimes, ffb: &SentForce) {
+        let Some(play) = &self.play else { return };
+        eprintln!(
+            "spike tick {} period {:.1} ms (slept {:.1}, input {:.1}, outside the frame {:.1}, force feedback send {:.1}) frame {:.1} ms (sim and prepare {:.1}, draw+present {:.1} = encode {:.1} + acquire {:.1} + submit {:.1} + present {:.1} + other {:.1})",
+            play.game.tick_no,
+            t.dt_s * 1000.0,
+            t.slept_ms,
+            t.pre_ms,
+            t.outside_ms,
+            ffb.send_ms,
+            t.frame_ms,
+            t.frame_ms - t.draw_ms,
+            t.draw_ms,
+            t.present.draw_ms,
+            t.present.wait_ms,
+            t.present.submit_ms,
+            t.present.present_ms,
+            t.draw_ms - t.present.draw_ms - t.present.wait_ms - t.present.submit_ms - t.present.present_ms
+        );
+    }
+
+    fn play_sound(&mut self) {
+        let (Some(gfx), Some(play)) = (&mut self.gfx, &mut self.play) else { return };
+        if let Some(sound) = &mut self.sound {
+            let loading = gfx.shell.is_loading();
+            let menu_open = play.game.menu_up || loading;
+            let seat_ids: Vec<String> = self.seats.iter().map(|s| s.id.clone()).collect();
+            let mut seat_games: Vec<&mut Game> = self.seats.iter_mut().map(|s| &mut s.play.game).collect();
+            sound.frame(&mut play.game, &mut seat_games, &seat_ids, Context { in_scene: true, menu_open, loading });
+        }
+    }
+}
+
 impl App for Player {
     fn window_ready(&mut self, window: Arc<Window>) {
         if self.window.is_some() {
@@ -954,60 +1314,27 @@ impl App for Player {
     }
 
     fn frame(&mut self) -> bool {
-        if let (None, None, Some(window)) = (&self.gfx, &self.gfx_rx, self.window.clone()) {
-            match startup_pending() {
-                Some(Ok(false)) => return true,
-                Some(Err(e)) => return fail(&e),
-                _ => self.gfx_rx = Some(later(setup(window, self.opts.paths.clone(), self.opts.cam.clone(), self.start_car()))),
-            }
-        }
-        if self.gfx.is_none() {
-            match self.gfx_rx.as_ref().map(|rx| rx.try_recv()) {
-                Some(Ok(Ok((g, sound)))) => {
-                    self.log.line(format_args!("adapter {}", g.gpu.adapter_name));
-                    self.gfx = Some(g);
-                    self.sound = sound;
-                    if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
-                        self.resized(size.width, size.height);
-                    }
-                }
-                Some(Ok(Err(e))) => return fail(&e),
-                Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => return fail("graphics setup stopped without a result"),
-                _ => return true,
-            }
+        match self.graphics_ready() {
+            Ok(true) => {}
+            Ok(false) => return true,
+            Err(e) => return fail(&e),
         }
         let entered_ms = platform::now_ms();
         let mut slept_ms = 0.0;
-        if let Some(p) = &self.play {
-            let now = platform::now_ms();
-            if now - self.monitor_checked_ms > MONITOR_RECHECK_MS {
-                self.monitor_checked_ms = now;
-                self.monitor_mhz = self.window.as_deref().and_then(|w| w.current_monitor()).and_then(|m| m.refresh_rate_millihertz());
+        let left = self.frame_cap_wait_ms();
+        if left > 0.0 {
+            if cfg!(target_arch = "wasm32") {
+                return true;
             }
-            let cap = game::shell::fps::resolve_auto(game::shell::fps::saved_or_default(&p.game.profile, &p.game.config, platform::input::touchscreen()), self.monitor_mhz);
-            let left = game::shell::fps::wait_ms(cap, platform::now_ms() - self.last_ms);
-            if left > 0.0 {
-                if cfg!(target_arch = "wasm32") {
-                    return true;
-                }
-                std::thread::sleep(std::time::Duration::from_secs_f64(left / 1000.0));
-                slept_ms = platform::now_ms() - entered_ms;
-            }
+            std::thread::sleep(std::time::Duration::from_secs_f64(left / 1000.0));
+            slept_ms = platform::now_ms() - entered_ms;
         }
         if self.opts.autodrive && self.frame_no % 20 == 0 && self.play.as_ref().is_some_and(|p| p.game.menu_up) {
             self.input(DeviceEvent::Key { code: "Enter".into(), pressed: true });
             self.input(DeviceEvent::Key { code: "Enter".into(), pressed: false });
         }
         self.sync_bindings();
-        if let (Some(g), Some(w)) = (&mut self.gfx, &self.window) {
-            g.shell.sync_fullscreen(w.fullscreen().is_some());
-            g.shell.set_safe_areas(platform::window::current_safe_areas(w));
-            g.shell.poll_paste();
-            let want = g.shell.wants_keyboard();
-            if std::mem::replace(&mut self.keyboard_up, want) != want {
-                platform::window::set_soft_keyboard(want);
-            }
-        }
+        self.sync_window();
         let input = Some(self.drive_input()).filter(|_| self.settling.is_none()).unwrap_or_default();
         if let Some(p) = &mut self.play {
             p.game.look_stick = self.controls.strength(LOOK_RIGHT) - self.controls.strength(LOOK_LEFT);
@@ -1022,236 +1349,45 @@ impl App for Player {
         self.last_ms = now;
         let seconds = ((now - self.start_ms) / 1000.0) as f32;
         let pre_ms = now - entered_ms - slept_ms;
-        let target = Some((&gfx.present, &gfx.surface));
 
-        if self.play.is_none() {
-            gfx.shell.prepare(&gfx.gpu, None, gfx.world.size, dt as f32, seconds);
-            let shell = &gfx.shell;
-            present::frame(&gfx.gpu, &mut gfx.world, None, target, seconds, &mut |p| shell.draw(p));
-            platform::signal_ready();
-            self.frame_no += 1;
-            if self.frame_no >= 2 && self.game_rx.is_none() {
-                let mut files = self.opts.files.clone();
-                files.car = self.start_car();
-                self.game_rx = Some(later(async move { game_loop::load_game(&files).await }));
-            }
-            match self.game_rx.as_ref().map(|rx| rx.try_recv()) {
-                Some(Ok(Ok(game))) => match self.start_play(game) {
-                    Ok(()) => {}
-                    Err(e) => return fail(&e),
-                },
-                Some(Ok(Err(e))) => return fail(&e),
-                _ => {}
-            }
-            return true;
-        }
-
-        let play = self.play.as_mut().unwrap();
-        let carried = play.input.0[10] as u32;
-        play.input = neutral_while_paused(play.game.menu_up, input);
-        if !play.game.menu_up {
-            play.input.0[10] = (carried | input.0[10] as u32) as f32;
-            if let (true, Some(c)) = (edges.just_pressed(CYCLE_CAMERA), play.game.cameras.as_mut()) {
-                let mode = c.cycle() as i64;
-                play.game.profile.set_setting(game::camera::manager::SETTING_KEY, mode.into(), now / 1000.0);
-            }
+        let Some(play) = self.play.as_mut() else {
+            return match self.loading_frame(dt, seconds) {
+                Ok(()) => true,
+                Err(e) => fail(&e),
+            };
+        };
+        play.take_input(input);
+        if edges.just_pressed(CYCLE_CAMERA) {
+            play.cycle_camera(now / 1000.0);
         }
         if let Some(eye) = gfx.shell.photo_eye(&play.game, gfx.world.clip) {
             gfx.world.eye = eye;
         }
-        let size = gfx.world.size;
         let started = platform::now_ms();
         let (mut draw_ms, mut timing) = (0.0, present::Timing::default());
         game_loop::run_frame(&mut self.clock, self.pacer.smooth(dt), play, &mut |s| {
-            gfx.shell.prepare(&gfx.gpu, s.game(), size, dt as f32, seconds);
-            gfx.world.alpha = s.alpha as f32;
-            gfx.world.set_beam(gfx.shell.beam());
-            gfx.world.set_arrow(s.game().and_then(|g| gfx.shell.arrow_rows(g)));
-            if let Some(g) = s.game() {
-                gfx.shell.sync_signs(g, &mut gfx.world);
-                gfx.world.set_tape(&game::world_systems::run::game::tape_points(g), &game::world_systems::run::game::coin_points(g), seconds);
-                let chevrons: Vec<_> = game::world_systems::run::game::racing_line_chevrons(g).into_iter().map(|c| render::props::Chevron { at: c.at, dir: c.dir, brake: c.brake }).collect();
-                gfx.world.set_racing_line(&chevrons);
-            }
+            seats::prepare_scene(&gfx.gpu, &mut gfx.shell, &mut gfx.world, s, dt as f32, seconds);
             let shell = &gfx.shell;
             let at = platform::now_ms();
             if !split {
-                timing.add(present::frame(&gfx.gpu, &mut gfx.world, s.game(), target, seconds, &mut |p| shell.draw(p)));
+                timing.add(present::frame(&gfx.gpu, &mut gfx.world, Some(&s.game), Some((&gfx.present, &gfx.surface)), seconds, &mut |p| shell.draw(p)));
             }
             draw_ms += platform::now_ms() - at;
         });
         if split {
-            for s in &mut self.seats {
-                s.shell.feed_period(period_s as f32);
-                s.frame(&gfx.gpu, dt, seconds);
-            }
-            let window = self.window.as_ref().map_or((1, 1), |w| (w.inner_size().width.max(1), w.inner_size().height.max(1)));
-            let rects = seats::pane_rects(1 + self.seats.len(), window);
-            let mut enc = gfx.gpu.device.create_command_encoder(&Default::default());
-            gfx.world.draw_game(&play.game, seconds, &mut enc);
-            for s in &mut self.seats {
-                s.world.draw_game(&s.play.game, seconds, &mut enc);
-            }
-            let primary_ui = |p: &mut wgpu::RenderPass<'_>| gfx.shell.draw(p);
-            let seat_uis: Vec<_> = self.seats.iter().map(|s| move |p: &mut wgpu::RenderPass<'_>| s.shell.draw(p)).collect();
-            let mut panes = vec![present::Pane { present: &gfx.present, rect: rects[0], ui: &primary_ui }];
-            for ((s, ui), r) in self.seats.iter().zip(&seat_uis).zip(&rects[1..]) {
-                panes.push(present::Pane { present: &s.present, rect: *r, ui });
-            }
-            present::finish_panes(&gfx.gpu, enc, &gfx.surface, &panes);
+            self.draw_split_screen(period_s, dt, seconds);
         }
-        if std::mem::take(&mut gfx.shell.ffb_retry) {
-            self.ffb_next_try_ms = 0.0;
+        self.apply_wheel_settings();
+        self.open_force_feedback();
+        let ffb = self.send_force_feedback(dt);
+        let mut times = FrameTimes { dt_s: dt, slept_ms, pre_ms, outside_ms: dt * 1000.0 - self.prev_body_ms - slept_ms - pre_ms, frame_ms: 0.0, draw_ms, present: timing };
+        self.log_frame(&times, &ffb);
+        times.frame_ms = platform::now_ms() - started;
+        self.prev_body_ms = times.frame_ms;
+        if self.opts.spikes && (times.frame_ms > 25.0 || dt * 1000.0 > 25.0) {
+            self.print_spike(&times, &ffb);
         }
-        if std::mem::take(&mut gfx.shell.wheel_off) {
-            self.wheel.disabled = true;
-            self.ffb_error = None;
-        }
-        if let Some(json) = gfx.shell.wheel_config.take() {
-            if let Some(config) = game::input::wheel::WheelConfig::from_json(&json) {
-                self.wheel.config = config;
-                self.wheel.disabled = false;
-                if let Err(e) = Storage::new(platform::storage::save_dir()).set(game::input::wheel::WHEEL_FILE, &json) {
-                    self.log.line(format_args!("wheel calibration not saved, it will be lost on restart: {e}"));
-                }
-            }
-        }
-        for (key, field) in [
-            (game::persist::WHEEL_LOCK_KEY, &mut self.wheel.config.lock_share),
-            (game::persist::WHEEL_DEADZONE_KEY, &mut self.wheel.config.deadzone),
-            (game::persist::WHEEL_LINEARITY_KEY, &mut self.wheel.config.linearity),
-        ] {
-            if let Some(v) = game::persist::saved_wheel_feel(&play.game, key) {
-                *field = v;
-            }
-        }
-        let now_ms = platform::now_ms();
-        if self.ffb.is_none() && self.wheel.active() && !self.opts.wheel_script && now_ms >= self.ffb_next_try_ms && self.window.as_deref().is_some_and(|w| w.has_focus()) {
-            match self.window.as_deref().map_or(Err("no window".to_string()), platform::ffb::Ffb::open) {
-                Ok(f) => {
-                    self.log.line(format_args!("ffb opened on {}", f.name));
-                    self.ffb = Some(f);
-                    self.ffb_error = None;
-                    gfx.shell.dismiss_ffb_failed();
-                }
-                Err(e) => {
-                    self.ffb_next_try_ms = now_ms + FFB_RETRY_MS;
-                    if !self.ffb_warned {
-                        self.log.line(format_args!("ffb not opened (retrying every {:.0} s): {e}", FFB_RETRY_MS / 1000.0));
-                        self.ffb_warned = true;
-                    }
-                    self.ffb_error = Some(e);
-                }
-            }
-        }
-        if !gfx.shell.is_loading() && !play.game.menu_up {
-            let _ = self.ffb_error.take_if(|e| gfx.shell.show_ffb_failed(e));
-        }
-        let mut ffb_sent = f32::NAN;
-        let mut ffb_ms = 0.0;
-        let mut ffb_spring = f32::NAN;
-        if self.ffb.is_some() || self.opts.wheel_script {
-            let live = game::input::wheel::ffb_live(game::input::wheel::FfbGates {
-                wheel_active: self.wheel.active(),
-                menu_up: play.game.menu_up,
-                paused: play.game.paused,
-                replaying: play.game.systems.playback.is_some(),
-                spectating: play.game.systems.spectate.is_some(),
-                loading: gfx.shell.is_loading(),
-            });
-            let c = &play.game.config;
-            let speed_kmh = play.game.car.vehicle.linear_velocity.length() as f64 * 3.6;
-            let out = self.feel.step(game::input::wheel::FeelIn {
-                rack_nm: play.game.car.rack.torque,
-                full_nm: c.f64("ffb_full_torque_nm"),
-                gain: c.f64("ffb_gain") * game::input::wheel::fitted_grip_scale(&play.game) * game::persist::saved_ffb_scale(&play.game) * if game::persist::saved_ffb_invert(&play.game) { -1.0 } else { 1.0 },
-                live,
-                dt_s: dt as f32,
-                speed_kmh,
-                centre_spring: c.f64("ffb_centre_spring"),
-                centre_fade_kmh: c.f64("ffb_centre_fade_kmh"),
-                damper: game::persist::saved_ffb_damper(&play.game),
-                smoothing_s: c.f64("ffb_smoothing_s"),
-                finishing: play.game.run_finishing(),
-            });
-            ffb_sent = out.force;
-            ffb_spring = out.spring;
-            gfx.shell.feed_ffb(out.force);
-            if let Some(ffb) = &mut self.ffb {
-                let at = platform::now_ms();
-                ffb.set(out.force, out.spring, out.damper);
-                let axle = play.game.car.drivetrain.front_axle_state();
-                let rumble = game::input::rumble::rumble(
-                    &game::input::rumble::RumbleParams::from_config(c),
-                    &game::input::rumble::RumbleIn {
-                        live,
-                        in_contact: axle.in_contact,
-                        speed_ms: speed_kmh / 3.6,
-                        road_weight: axle.road_weight,
-                        tarmac_weight: axle.tarmac_weight,
-                        lat_used: axle.lat_used,
-                        abs_active: axle.abs_active,
-                        strength: game::persist::saved_ffb_rumble(&play.game),
-                        fade: self.feel.fade() as f64,
-                    },
-                );
-                ffb.set_rumble(rumble.amp, rumble.hz);
-                ffb_ms = platform::now_ms() - at;
-            }
-        }
-        let outside_ms = dt * 1000.0 - self.prev_body_ms - slept_ms - pre_ms;
-        let look_yaw = play.game.chase.as_ref().map_or(0.0, |c| c.look_yaw());
-        let speed_kmh = play.game.car.vehicle.linear_velocity.length() * 3.6;
-        self.log.line(format_args!(
-            "frame tick={} dt_ms={:.1} speed_kmh={:.1} menu={} wheel={} steer={:+.3} thr={:.2} brk={:.2} car_steer_deg={:+.1} rack_nm={:+.2} fade={:.2} smoothed={:+.3} ffb={:+.3} spring={:.2} look_yaw={:+.3} look_stick={:+.2} mouse=({:.0},{:.0}) mouse_dx={:+.1} mouse_moves={} slept_ms={:.1} pre_ms={:.1} ffb_ms={:.1} outside_ms={:.1} alpha={:.2}",
-            play.game.tick_no,
-            dt * 1000.0,
-            speed_kmh,
-            play.game.menu_up,
-            self.wheel.active(),
-            self.wheel.steer(),
-            self.wheel.throttle(),
-            self.wheel.brake(),
-            play.game.car.vehicle.params.iter().zip(&play.game.car.vehicle.wheels).find(|(p, _)| p.steers).map_or(0.0, |(_, w)| w.steering.to_degrees()),
-            play.game.car.rack.torque,
-            self.feel.fade(),
-            self.feel.smoothed(),
-            ffb_sent,
-            ffb_spring,
-            look_yaw,
-            play.game.look_stick,
-            self.mouse_pos[0],
-            self.mouse_pos[1],
-            std::mem::take(&mut self.mouse_dx_sum),
-            std::mem::take(&mut self.mouse_moves),
-            slept_ms,
-            pre_ms,
-            ffb_ms,
-            outside_ms,
-            play.alpha,
-        ));
-        self.log.flush();
-        let frame_ms = platform::now_ms() - started;
-        self.prev_body_ms = frame_ms;
-        if self.opts.spikes && (frame_ms > 25.0 || dt * 1000.0 > 25.0) {
-            eprintln!(
-                "spike tick {} period {:.1} ms (slept {:.1}, input {:.1}, outside the frame {:.1}, force feedback send {:.1}) frame {:.1} ms (sim and prepare {:.1}, draw+present {:.1} = encode {:.1} + acquire {:.1} + submit {:.1} + present {:.1} + other {:.1})",
-                play.game.tick_no,
-                dt * 1000.0,
-                slept_ms,
-                pre_ms,
-                outside_ms,
-                ffb_ms,
-                frame_ms,
-                frame_ms - draw_ms,
-                draw_ms,
-                timing.draw_ms,
-                timing.wait_ms,
-                timing.submit_ms,
-                timing.present_ms,
-                draw_ms - timing.draw_ms - timing.wait_ms - timing.submit_ms - timing.present_ms
-            );
-        }
+        let (Some(gfx), Some(play)) = (&mut self.gfx, &mut self.play) else { return true };
         gfx.world.renderer.stats_on = gfx.shell.perf_wants_stats();
         if gfx.world.renderer.stats_on {
             let building = play.game.stream_out.is_some().then_some(self.jobs.len());
@@ -1259,13 +1395,8 @@ impl App for Player {
         }
         self.persist.frame(&mut play.game, now / 1000.0);
         gfx.shell.drive_cloud(&mut play.game, &mut self.persist);
-        if let Some(sound) = &mut self.sound {
-            let loading = gfx.shell.is_loading();
-            let menu_open = play.game.menu_up || loading;
-            let seat_ids: Vec<String> = self.seats.iter().map(|s| s.id.clone()).collect();
-            let mut seat_games: Vec<&mut Game> = self.seats.iter_mut().map(|s| &mut s.play.game).collect();
-            sound.frame(&mut play.game, &mut seat_games, &seat_ids, Context { in_scene: true, menu_open, loading });
-        }
+        self.play_sound();
+        let (Some(gfx), Some(play)) = (&mut self.gfx, &mut self.play) else { return true };
         if std::mem::take(&mut play.game.systems.quit) {
             self.persist.flush(&mut play.game, now / 1000.0);
             return false;
@@ -1286,7 +1417,7 @@ impl App for Player {
         self.pump_streaming();
         self.lift_loading_when_settled();
         if let Some(gfx) = &mut self.gfx {
-            gfx.shell.feed_busy((platform::now_ms() - now - timing.wait_ms) as f32);
+            gfx.shell.feed_busy((platform::now_ms() - now - times.present.wait_ms) as f32);
         }
         if std::mem::take(&mut self.snapshot) {
             self.save_snapshot();

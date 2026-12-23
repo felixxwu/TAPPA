@@ -116,9 +116,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `recreate_surface`: Android takes the window's native surface away while the app is in the background, so a resume needs a fresh wgpu surface on it.
 - `mouse_forced`: `mobile_controls_force`: a left-click drag stands in for a finger, so the overlay can be tried on a desktop.
 - `mouse_pedal`: Left click is gas and right click brake while driving (a Steam Deck's triggers in its desktop layouts); they act as the pad triggers, so remapping applies.
-- `frame`: The driver can't see the road behind the loading page.
-- `frame`: The loading page gets two frames on screen before the (natively blocking) load starts.
-- `frame`: After drive_cloud, so the main screen is already open when the loading page lifts; both count as menus.
+- `frame`: The driver can't see the road behind the loading page, so input is dropped while `settling`.
+- `loading_frame`: The loading page gets two frames on screen before the (natively blocking) load starts.
+- `play_sound`: Called after `drive_cloud`, so the main screen is already open when the loading page lifts; both count as menus.
+- `take_input`: Hands a frame's input to the game, for the host and split-screen seats alike. Reset and shift taps wait in slot 10 until a tick reads them, because a frame can run no tick at all.
+- `feel_in`, `rumble_in`: What the force feedback and the road rumble read off the game each frame.
 - `run`: Opens the window and plays until it is closed (or `opts.frames` frames have run).
 
 ## `crates/app/src/present.rs`
