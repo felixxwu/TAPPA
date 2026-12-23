@@ -2415,6 +2415,7 @@ dependencies = [
 name = "models"
 version = "0.1.0"
 dependencies = [
+ "glam 0.30.0",
  "png 0.18.1",
  "serde_json",
 ]

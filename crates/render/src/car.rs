@@ -26,9 +26,19 @@ pub struct WheelMount {
     pub front: bool,
 }
 
+pub type PoseRig = dyn Fn(&mut [WheelPose], &[Vec3]) -> Vec<Vertex> + Send + Sync;
+
+#[derive(Clone)]
+pub struct Rig {
+    pub indices: Vec<u32>,
+    pub pose: std::sync::Arc<PoseRig>,
+}
+
+#[derive(Default)]
 pub struct CarSource {
     pub parts: Vec<CarPart>,
     pub wheels: Vec<WheelMount>,
+    pub rig: Option<Rig>,
 }
 
 impl CarSource {
@@ -153,7 +163,7 @@ pub fn from_scene(scene: &Scene, body: &str, spec: &WheelSpec, wheel_texture: Op
             part.indices.extend(scene.indices(m, s)?.iter().map(|&i| base + i as u32));
         }
     }
-    Ok(CarSource { parts, wheels })
+    Ok(CarSource { parts, wheels, rig: None })
 }
 
 const CELL: usize = 256;
@@ -475,6 +485,14 @@ struct Drawn {
     buffer: wgpu::Buffer,
     color: [f32; 4],
     wheel: Option<usize>,
+    rig: bool,
+}
+
+struct Rigged {
+    pose: std::sync::Arc<PoseRig>,
+    first_vertex: usize,
+    moved: Vec<Vec3>,
+    shown: std::cell::RefCell<(Vec<WheelPose>, Vec<WheelPose>)>,
 }
 
 pub struct Car {
@@ -509,6 +527,7 @@ pub struct Car {
     rest: Vec<Vertex>,
     bendable: Vec<std::ops::Range<usize>>,
     dented: bool,
+    rigged: Option<Rigged>,
     _textures: Vec<wgpu::Texture>,
 }
 
@@ -596,7 +615,11 @@ impl Car {
         let mut indices: Vec<u32> = Vec::new();
         let mut parts = Vec::new();
         let mut bendable = Vec::new();
-        for p in &source.parts {
+        let mut mounts: Vec<WheelPose> = source.wheels.iter().map(|m| WheelPose { hub: m.hub, ..Default::default() }).collect();
+        let rig_part = source.rig.as_ref().map(|r| CarPart { vertices: (r.pose)(&mut mounts, &vec![Vec3::ZERO; source.wheels.len()]), indices: r.indices.clone(), texture: None, color: [1.0; 4], wheel: false, wheel_index: 0 });
+        let mut rig_vertex = 0;
+        for (n, p) in source.parts.iter().chain(&rig_part).enumerate() {
+            let rig = n == source.parts.len();
             let slot = match &p.texture {
                 Some(t) => {
                     textures.push(upload_rgba8(device, queue, t)?);
@@ -620,7 +643,10 @@ impl Car {
             });
             let base = vertices.len() as u32;
             let first_index = indices.len() as u32;
-            if bends && !p.wheel {
+            if rig {
+                rig_vertex = vertices.len();
+            }
+            if bends && !p.wheel && !rig {
                 let body = crate::crumple::split(p.indices.chunks_exact(3).map(|t| [0, 1, 2].map(|k| p.vertices[t[k] as usize])));
                 bendable.push(vertices.len()..vertices.len() + body.len());
                 indices.extend(base..base + body.len() as u32);
@@ -629,7 +655,7 @@ impl Car {
                 vertices.extend_from_slice(&p.vertices);
                 indices.extend(p.indices.iter().map(|i| base + i));
             }
-            parts.push(Drawn { first_index, index_count: indices.len() as u32 - first_index, bind_group, buffer, color: p.color, wheel });
+            parts.push(Drawn { first_index, index_count: indices.len() as u32 - first_index, bind_group, buffer, color: p.color, wheel, rig });
         }
         let buffer = |label: &str, usage, bytes: &[u8]| {
             let b = device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: bytes.len().max(4) as u64, usage: usage | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
@@ -775,6 +801,7 @@ impl Car {
             rest: vertices,
             bendable,
             dented: false,
+            rigged: source.rig.as_ref().map(|r| Rigged { pose: r.pose.clone(), first_vertex: rig_vertex, moved: vec![Vec3::ZERO; source.wheels.len()], shown: Default::default() }),
             _textures: textures,
         })
     }
@@ -784,6 +811,12 @@ impl Car {
             return;
         }
         self.dented = push.is_some();
+        if let Some(rig) = &mut self.rigged {
+            for (i, moved) in rig.moved.iter_mut().enumerate() {
+                *moved = push.and(wheels.get(i)).map_or(Vec3::ZERO, |w| w.1);
+            }
+            rig.shown.take();
+        }
         for r in &self.bendable {
             let rest = &self.rest[r.clone()];
             let at = (r.start * std::mem::size_of::<Vertex>()) as u64;
@@ -807,8 +840,10 @@ impl Car {
             headlights: self.headlights(),
         };
         queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
+        let settled = self.pose_rig(queue);
+        let wheels = settled.as_ref().unwrap_or(&self.wheels);
         for d in self.parts.iter().filter(|d| d.wheel.is_some()) {
-            let local = d.wheel.and_then(|w| self.wheels.get(w)).map_or(Mat4::IDENTITY, wheel_matrix);
+            let local = d.wheel.and_then(|w| wheels.get(w)).map_or(Mat4::IDENTITY, wheel_matrix);
             queue.write_buffer(&d.buffer, 0, cast_slice(&[PartUniform { color: d.color, flags: [1.0, self.ghost.unwrap_or(1.0), 0.0, 0.0], local: local.to_cols_array_2d() }]));
         }
         if let Some(s) = &self.shadow {
@@ -837,6 +872,18 @@ impl Car {
         }
     }
 
+    fn pose_rig(&self, queue: &wgpu::Queue) -> Option<Vec<WheelPose>> {
+        let rig = self.rigged.as_ref()?;
+        let mut shown = rig.shown.borrow_mut();
+        if shown.0 != self.wheels {
+            let mut settled = self.wheels.clone();
+            let vertices = (rig.pose)(&mut settled, &rig.moved);
+            queue.write_buffer(&self.vertices, (rig.first_vertex * std::mem::size_of::<Vertex>()) as u64, cast_slice(&vertices));
+            *shown = (self.wheels.clone(), settled);
+        }
+        Some(shown.1.clone())
+    }
+
     pub fn headlights(&self) -> [[f32; 4]; 5] {
         self.cone.filter(|_| self.visible).map_or_else(Default::default, |c| [pad(c.apex, c.amount), pad(c.dir, c.range), pad(c.right, c.separation), pad(c.color, c.cos_inner), [c.cos_outer, c.sides[0], c.sides[1], 0.0]])
     }
@@ -844,10 +891,11 @@ impl Car {
     pub fn stats(&self, rows: &mut Vec<crate::stats::Row>) {
         use crate::stats::add;
         for p in self.parts.iter().filter(|p| self.shows(p)) {
-            let name = self.label.unwrap_or(match (self.ghost.is_some(), p.wheel.is_some()) {
-                (true, _) => "ghost car",
-                (false, true) => "car wheels",
-                (false, false) => "car body",
+            let name = self.label.unwrap_or(match (self.ghost.is_some(), p.wheel.is_some(), p.rig) {
+                (true, ..) => "ghost car",
+                (_, _, true) => "car suspension",
+                (_, true, _) => "car wheels",
+                _ => "car body",
             });
             let passes = 1 + self.ghost_depth.is_some() as u32;
             add(rows, name, (0, 0), 1, p.index_count as u64 / 3 * passes as u64, passes);
@@ -906,7 +954,7 @@ mod tests {
         let tex = Texture::rgba8("body", 4, 4, vec![200; 64]);
         let v = |x: f32, u: f32| Vertex { pos: [x, 0.0, 0.0], u, normal: [0.0, 1.0, 0.0], v: 0.5, color: [1.0; 4] };
         let part = CarPart { vertices: vec![v(0.0, 0.0), v(1.0, 1.0), v(2.0, 0.5)], indices: vec![0, 1, 2], texture: Some(tex), color: [0.5, 0.5, 0.5, 1.0], wheel: false, wheel_index: 0 };
-        let (atlas, tris) = stock_model(&CarSource { parts: vec![part], wheels: vec![] });
+        let (atlas, tris) = stock_model(&CarSource { parts: vec![part], ..Default::default() });
         assert_eq!(tris.len(), 3);
         assert_eq!(atlas.pixels.len() as i64, atlas.width * atlas.height * 4);
         assert!(tris.iter().all(|t| t.uv.iter().all(|c| (0.0..=1.0).contains(c)) && t.extra == [0.0, 1.0, 0.0] && t.color[0] == 0.5));
@@ -916,9 +964,9 @@ mod tests {
     fn the_lowest_point_of_a_car_is_the_bottom_of_its_hung_tyres() {
         let part = |y: f32, wheel: bool| CarPart { vertices: vec![Vertex { pos: [0.0, y, 0.0], ..Default::default() }], indices: vec![], texture: None, color: [1.0; 4], wheel, wheel_index: 0 };
         let mount = WheelMount { hub: [0.7, -0.25, -1.2], radius: 0.3, width: 0.2, front: true };
-        let car = CarSource { parts: vec![part(-0.4, false), part(-0.3, true)], wheels: vec![mount] };
+        let car = CarSource { parts: vec![part(-0.4, false), part(-0.3, true)], wheels: vec![mount], rig: None };
         assert!((car.lowest() + 0.55).abs() < 1e-6, "{}", car.lowest());
-        assert_eq!(CarSource { parts: vec![], wheels: vec![] }.lowest(), 0.0);
+        assert_eq!(CarSource::default().lowest(), 0.0);
     }
 
     #[test]

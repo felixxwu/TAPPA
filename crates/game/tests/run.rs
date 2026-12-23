@@ -1521,6 +1521,17 @@ fn a_draft_offers_awd_only_to_a_car_without_it_and_only_once() {
 }
 
 #[test]
+fn a_drivetrain_conversion_changes_the_drawn_car_so_its_driveshafts_follow_the_driven_wheels() {
+    let Some(mut g) = game() else { return };
+    let car = new_player(&mut g);
+    game::fitting::switch_to(&mut g, &car);
+    let stock = game::fitting::drawn_car(&g);
+    g.profile.owned = game::fitting::with_part(&g.profile.owned, game::fitting::AWD_KIT, 1);
+    assert_eq!(game::fitting::drawn_car(&g), game::fitting::model_key(&car, false, Some(1)));
+    assert_ne!(game::fitting::drawn_car(&g), stock);
+}
+
+#[test]
 fn the_aero_kit_shows_on_a_car_that_has_an_aero_upgrade_and_never_on_an_opponent() {
     let Some(mut g) = game() else { return };
     let car = new_player(&mut g);
@@ -1530,7 +1541,7 @@ fn the_aero_kit_shows_on_a_car_that_has_an_aero_upgrade_and_never_on_an_opponent
     g.profile.owned = game::fitting::with_part(&g.profile.owned, "downforce", 2);
     assert_ne!(game::fitting::drawn_car(&g), car, "a downforce upgrade");
     assert!(g.buy_part(&car, "aero"));
-    let kitted = game::fitting::model_key(&car, true);
+    let kitted = game::fitting::model_key(&car, true, None);
     assert_eq!(g.garage_model(&car), kitted);
     g.run_menu_boot();
     g.run_key("start");

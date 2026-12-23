@@ -15,27 +15,28 @@ const LIP_DROP: f64 = 0.15;
 pub struct Body<'a>(pub &'a [f32]);
 
 impl Body<'_> {
-    fn cast(&self, axis: usize, sign: f64, at: P) -> Option<f64> {
+    fn crossings(&self, axis: usize, at: P) -> impl Iterator<Item = f64> + '_ {
         let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
-        let mut best: Option<f64> = None;
-        for t in self.0.chunks_exact(9) {
+        self.0.chunks_exact(9).filter_map(move |t| {
             let v = |i: usize, k: usize| t[i * 3 + k] as f64;
             let det = (v(1, b) - v(2, b)) * (v(0, a) - v(2, a)) + (v(2, a) - v(1, a)) * (v(0, b) - v(2, b));
             if det.abs() < 1e-12 {
-                continue;
+                return None;
             }
             let l0 = ((v(1, b) - v(2, b)) * (at[a] - v(2, a)) + (v(2, a) - v(1, a)) * (at[b] - v(2, b))) / det;
             let l1 = ((v(2, b) - v(0, b)) * (at[a] - v(2, a)) + (v(0, a) - v(2, a)) * (at[b] - v(2, b))) / det;
             let l2 = 1.0 - l0 - l1;
-            if l0 < -1e-9 || l1 < -1e-9 || l2 < -1e-9 {
-                continue;
-            }
-            let h = l0 * v(0, axis) + l1 * v(1, axis) + l2 * v(2, axis);
-            if best.map_or(true, |m| h * sign > m * sign) {
-                best = Some(h);
-            }
-        }
-        best
+            let inside = l0 >= -1e-9 && l1 >= -1e-9 && l2 >= -1e-9;
+            inside.then(|| l0 * v(0, axis) + l1 * v(1, axis) + l2 * v(2, axis))
+        })
+    }
+
+    fn cast(&self, axis: usize, sign: f64, at: P) -> Option<f64> {
+        self.crossings(axis, at).reduce(|m, h| if h * sign > m * sign { h } else { m })
+    }
+
+    pub fn column(&self, x: f64, z: f64) -> Vec<f64> {
+        self.crossings(1, [x, 0.0, z]).collect()
     }
 
     pub fn top(&self, x: f64, z: f64) -> Option<f64> {

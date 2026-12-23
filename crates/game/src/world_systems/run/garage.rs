@@ -20,7 +20,8 @@ impl Game {
     }
 
     pub fn garage_model(&self, car: &str) -> String {
-        fitting::model_key(car, self.fitted_parts(car).iter().any(|p| p == "aero"))
+        let parts = self.fitted_parts(car);
+        fitting::model_key(car, parts.iter().any(|p| p == "aero"), parts.iter().filter_map(|p| fitting::kit_mode(p)).last())
     }
 
     fn save_parts(&mut self, car: &str, bought: Vec<String>, fitted: Vec<String>) {

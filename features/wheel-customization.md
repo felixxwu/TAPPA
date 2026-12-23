@@ -6,6 +6,8 @@ tyre mesh reused for all cars, sized and skinned per car from its catalogue entr
 (`config/catalogue/cars.json`). So any wheel texture fits any body: there is no rigging or
 wheel-well fitment.
 
+What joins the wheels to the body is in [suspension-visuals.md](suspension-visuals.md).
+
 There is no wheel-swap screen: a car always wears its own wheels.
 
 ## Where it lives

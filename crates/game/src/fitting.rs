@@ -550,13 +550,15 @@ pub fn car_id(game: &Game) -> String {
     game.config.get("level_car_id").and_then(C::as_str).unwrap_or("").to_string()
 }
 
-pub fn model_key(id: &str, aero: bool) -> String {
-    if aero { format!("{id}+aero") } else { id.to_string() }
+pub fn model_key(id: &str, aero: bool, drive_kit: Option<i64>) -> String {
+    let aero = if aero { "+aero" } else { "" };
+    format!("{id}{aero}{}", drive_kit.map_or(String::new(), |mode| format!("+drive{mode}")))
 }
 
 pub fn drawn_car(game: &Game) -> String {
     let owned = &game.profile.owned;
-    model_key(&car_id(game), level_on(owned, "aero").is_some() || level_on(owned, "downforce").is_some_and(|l| l > 1))
+    let kit = owned["parts"].as_array().into_iter().flatten().filter_map(|p| kit_mode(id_of(p))).last();
+    model_key(&car_id(game), level_on(owned, "aero").is_some() || level_on(owned, "downforce").is_some_and(|l| l > 1), kit)
 }
 
 pub fn apply(game: &mut Game) -> bool {

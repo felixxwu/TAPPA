@@ -148,6 +148,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `CarPart`: One draw: every triangle of the car that shares a texture, colour and kind, already posed in car space. A wheel part keeps its pre-pose normal's y in `Vertex::color[3]`, which is how the shader finds the flat caps.
 - `wheel_index`: Which `CarSource::wheels` entry a wheel part belongs to; its vertices sit around that wheel's hub.
 - `points`: Every vertex in car space, with each wheel's moved out to its hub (a wheel part's own vertices sit around the hub, so reading them raw puts the tyres too high).
+- `Rig`, `PoseRig`: Parts that follow the wheels (the suspension). `pose` takes the wheels, which it may lean, and how far each corner's mounts were pushed in a crash, both in `CarSource::wheels` order; it must return the same number of vertices every time.
+- `pose_rig`: Runs the rig only when a wheel has moved, and returns the wheels as the rig left them.
 - `WheelMount`: Where one wheel's hub rests in car space and how big its tyre is.
 - `WheelSpec`: The car spec's wheel numbers: each wheel goes to (+-track/2, scene hub y + drop, +-wheelbase/2). `drop_*` is how far the hub rests below the scene's mount (spring travel less the static sag), per axle.
 - `from_scene`: Builds the car for the body node `body` (e.g. `TheBeastBody`) and the four wheels sized and placed by `spec` with `wheel_texture` (the catalogue's) on their faces; `load` fetches a texture by its path under the asset root.

@@ -25,6 +25,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `SINK`: How far a foot sinks into the panel under it, so no gap shows on a curved surface.
 - `LIP_DROP`: The furthest a lip's underside reaches down for the body, so it overhangs a tailgate or pickup bed without walling it off.
 - `Body`: The car body as bare triangles, nine numbers each.
+- `crossings`: Every place the body meets the line through `at` parallel to `axis`, in no order.
+- `column`: Every height the body crosses at (x, z).
 - `cast`: The furthest along `axis` (towards `sign`) the body reaches on the line through `at` parallel to that axis.
 - `top`: The height of the body's upper surface at (x, z).
 - `nose`: The foremost point of the body at (x, y): the lowest z.
@@ -267,3 +269,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `bark_streaks`: The bark texture's streaks on its 128 x 256 canvas: x, y, grey, width, height for each.
 - `leaf_art`: A leaf card's art on a 256 px canvas, origin at the leaf's base, as SVG paths to fill and to stroke. Drawn in light greys so each leaf's own colour tints it.
 - `leaf_art`: Everything but needles gets a midrib, darker on the filled leaves.
+
+## `crates/models/src/suspension.rs`
+
+- `Spec::engine_z`: Where the engine's middle sits along the car; decides whether an axle gets a propshaft or a transaxle.
+- `Corners`: Front then rear, each left then right.
+- `Corner::mount_moved`: How far a crash has pushed this corner's mounts.
+- `Skin`: The point count and `indices` depend only on the `Spec`, never on the pose. The renderer relies on it to rewrite points in place, so a piece must not be skipped or resized by a pose.
+- `Underside`: The lowest body surface, and the lowest one well above the hub, on a 5 cm grid round an axle. Bodies are symmetric, so only the right half is measured.
+- `low`, `high`: A body mount kept above the car's floor, or below its bodywork.
+- `hub`: A point on the upright: `inboard` metres in from the tyre's inner face. It steers and leans but doesn't spin.
+- `twin_i_beam`: Each beam pivots past the car's middle, and the two are offset along the car so they cross without touching.
+- `Side::spring`: One colour for a car's springs and calipers.

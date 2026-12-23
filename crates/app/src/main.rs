@@ -208,7 +208,7 @@ mod native {
                     w.position.z = p.hardpoint.z;
                     w.steering = if p.steers { deg.to_radians() as f32 } else { 0.0 };
                 }
-                for view in ["front", "side", "quarter"] {
+                for view in ["front", "side", "quarter", "front_axle", "rear_axle", "low_side"] {
                     world.eye = Some(wheel_cam(game, wheel, view, hidden));
                     world.settle_game(gpu, game);
                     let rgba = world.renderer.read_color().await;
@@ -423,9 +423,21 @@ mod native {
         let col = |i: usize| { let c = t.basis.column(i); Vec3::new(c.x, c.y, c.z) };
         let (x, y, z) = (col(0), col(1), col(2));
         let target = Vec3::new(target.x, target.y, target.z);
+        let axle_end = match view {
+            "front_axle" => Some(-1.0),
+            "rear_axle" => Some(1.0),
+            "low_side" => Some(0.0),
+            _ => None,
+        };
+        let target = axle_end.map_or(target, |end| {
+            let mid = t.xform(gdcompat::Vec3::new(-0.2, hub[1], p.hardpoint.z.abs() * end));
+            Vec3::new(mid.x, mid.y, mid.z)
+        });
         let (right, up, back) = match view {
+            "front_axle" => (-x, y, -z),
+            "rear_axle" => (x, y, z),
             "front" => (-x, y, -z),
-            "side" => (-z * p.side, y, x * p.side),
+            "side" | "low_side" => (-z * p.side, y, x * p.side),
             _ => {
                 let back = (x * p.side - z).normalize();
                 (y.cross(back).normalize(), y, back)

@@ -47,6 +47,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [drivetrain-and-tires.md](drivetrain-and-tires.md) | Custom tire model, wheel spin, RWD/AWD/FWD |
 | [wheel-input.md](wheel-input.md) | Racing wheel / force feedback plan status and the `viewer --pads` controller debug tool (`Pads.bat` in the Windows zip) |
 | [suspension-geometry.md](suspension-geometry.md) | Per-axle caster/kingpin/scrub/trail/camber/toe curves vs travel, camber in the tyre, rack torque, wheel close-up tooling and the screenshot report |
+| [suspension-visuals.md](suspension-visuals.md) | The visible arms, springs, axles and driveshafts: seven generated types, how they follow the wheels |
 | [engine-and-transmission.md](engine-and-transmission.md) | Torque curve, gearbox, clutch, rev limiter, auto-shift (`crates/engine_sim`); the engine catalogue cars reference by id |
 | [engine-audio.md](engine-audio.md) | Procedural engine sound synthesis |
 | [sfx.md](sfx.md) | **One-shot sound effects — `Audio::play_beep(...)` and the SFX bus. Read this before playing ANY sound; never open an audio stream at a call site.** |

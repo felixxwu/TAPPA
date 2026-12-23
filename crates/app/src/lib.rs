@@ -15,6 +15,7 @@ pub mod smooth;
 pub mod shot;
 pub mod state;
 pub mod stream;
+pub mod suspension;
 pub mod ui_shot;
 pub mod viewer;
 #[cfg(not(target_arch = "wasm32"))]

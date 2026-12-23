@@ -446,7 +446,10 @@ fn fit_aero(car: &mut CarSource, id: &str) {
 }
 
 async fn load_car(root: &str, model: &str, scene_bytes: &[u8]) -> Result<CarSource, String> {
-    let (id, aero) = model.split_once('+').map_or((model, false), |(id, _)| (id, true));
+    let mut extras = model.split('+');
+    let id = extras.next().unwrap_or(model);
+    let extras: Vec<&str> = extras.collect();
+    let aero = extras.contains(&"aero");
     let spec = wheel_spec(id)?;
     let scene = Scene::load(scene_bytes).map_err(|e| format!("car scene: {e}"))?;
     let catalogue = config::Catalogue::authored();
@@ -466,6 +469,7 @@ async fn load_car(root: &str, model: &str, scene_bytes: &[u8]) -> Result<CarSour
         }
     }
     let mut car = render::car::from_scene(&scene, &body, &spec, wheel_texture, |t| loaded.get(t).cloned())?;
+    car.rig = config::Catalogue::by_id(&catalogue.cars, id).and_then(|spec| crate::suspension::rig(&car, spec, extras.iter().find_map(|e| e.strip_prefix("drive")?.parse().ok())));
     if aero {
         fit_aero(&mut car, id);
     }
@@ -2033,6 +2037,7 @@ mod tests {
             assert_eq!(source.wheels.len(), 4, "car {id}");
             assert!(source.parts.iter().any(|p| !p.wheel && !p.vertices.is_empty()), "car {id} has no body mesh");
         }
+            assert!(source.rig.is_some(), "car {id} has no visible suspension");
     }
 
     #[test]

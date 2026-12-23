@@ -167,7 +167,7 @@ fn smoke_between_the_camera_and_the_car_covers_the_car() {
         wheel: false,
         wheel_index: 0,
     };
-    r.set_car(&render::CarSource { parts: vec![wall], wheels: vec![] }).unwrap();
+    r.set_car(&render::CarSource { parts: vec![wall], ..Default::default() }).unwrap();
     r.set_effects();
     let car = r.car_mut().unwrap();
     car.pose = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
@@ -211,7 +211,7 @@ fn the_draped_shadow_darkens_the_ground_under_the_car_and_not_beyond_it() {
         wheel: false,
         wheel_index: 0,
     };
-    r.set_car(&render::CarSource { parts: vec![floor], wheels: vec![] }).unwrap();
+    r.set_car(&render::CarSource { parts: vec![floor], ..Default::default() }).unwrap();
     let pose = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
     let cam = camera(Vec3::new(0.0, 10.0, 0.1), Vec3::ZERO, r.batch_count());
     let mut shot = |shadow: Option<render::Shadow>| {
@@ -251,7 +251,7 @@ fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
         wheel: false,
         wheel_index: 0,
     };
-    r.set_car(&render::CarSource { parts: vec![wall], wheels: vec![] }).unwrap();
+    r.set_car(&render::CarSource { parts: vec![wall], ..Default::default() }).unwrap();
     let car = r.car_mut().unwrap();
     car.pose = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
     car.visible = true;

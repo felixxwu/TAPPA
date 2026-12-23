@@ -9,6 +9,7 @@ pub mod prims;
 pub mod shops;
 pub mod spectators;
 pub mod start_lines;
+pub mod suspension;
 pub mod trees;
 
 #[derive(Default, Clone, Debug)]
