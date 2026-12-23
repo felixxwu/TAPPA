@@ -698,12 +698,15 @@ impl Game {
                     .enumerate()
                     .map(|(n, id)| {
                         let (lo, hi) = self.entry_band(id);
-                        let mut e = Entry::new(&format!("opp:{id}"), &format!("Rally {}", n + 1)).car(id).desc(&format!("Opponent: {}", self.car_name(id)));
+                        let mut e = Entry::new(&format!("opp:{id}"), &format!("Rally {}", n + 1)).desc(&format!("Opponent: {}", self.car_name(id)));
                         e.extra = format!("Entry {lo}-{hi}");
                         e.greyed = !self.opponent_open(id);
                         e.role = Some(if e.greyed { Role::Muted } else { Role::Green });
                         if e.greyed {
                             e.note = "No car of yours in this range".into();
+                            e.icon = "lock".into();
+                        } else {
+                            e.car = id.clone();
                         }
                         e
                     })

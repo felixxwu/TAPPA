@@ -150,8 +150,8 @@ fn card_alpha(selected: bool) -> f32 {
     }
 }
 
-pub const CARD_ICONS: [&str; 29] = [
-    "aero", "brakes", "car", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "multiplayer", "nitrous", "quit", "race", "repair", "reset_road", "rest_stop", "resume_run", "roam", "settings", "shield", "shop", "stats", "streamline", "supercharger", "tire", "trophy", "turbo",
+pub const CARD_ICONS: [&str; 30] = [
+    "aero", "brakes", "car", "drive_awd", "drive_fwd", "drive_rwd", "engine_swap", "garage", "gearbox", "generic", "lightweight", "lock", "multiplayer", "nitrous", "quit", "race", "repair", "reset_road", "rest_stop", "resume_run", "roam", "settings", "shield", "shop", "stats", "streamline", "supercharger", "tire", "trophy", "turbo",
 ];
 
 const CARD_VIEW_PAD: f32 = 4.0;

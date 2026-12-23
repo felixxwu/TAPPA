@@ -47,6 +47,7 @@
  "icons/cards/gearbox.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/cards/generic.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/cards/lightweight.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
+ "icons/cards/lock.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/cards/multiplayer.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/cards/nitrous.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},
  "icons/cards/quit.png": {"importer": "texture", "compress/mode": 0, "compress/lossy_quality": 0.7, "mipmaps/generate": false, "process/size_limit": 0, "process/fix_alpha_border": true},

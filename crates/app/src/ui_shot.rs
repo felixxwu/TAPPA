@@ -113,7 +113,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
             let entry = |n: u32, id: &str, name: &str, open: bool| {
                 let mut e = game::pages::common::Entry::new(&format!("opp:{id}"), &format!("Rally {n}")).car(id).desc(&format!("Opponent: {name}"));
                 e.subtitle = "95 hp, 950 kg, FWD".into();
-                e.dim_extra = n != 2; if n == 3 { e.greyed = true; e.extra = "Level 4".into() } else { e.extra = if open { "Won, £2,000 a stage" } else { "£3,500 a stage" }.into() }
+                e.dim_extra = n != 2; if n == 3 { e.greyed = true; e.car.clear(); e.icon = "lock".into(); e.extra = "Level 4".into() } else { e.extra = if open { "Won, £2,000 a stage" } else { "£3,500 a stage" }.into() }
                 e
             };
             game::pages::run::build(tree, &game::pages::run::RunPage { title: "Pick a rally".into(), header: vec!["Beat all 6 stages to win their car".into()], entries: vec![entry(1, "beast", "The Beast", true), entry(2, "twingo", "Rondel Twist", false), entry(3, "viper", "Serpent RT/10", false)], back_key: Some("back".into()), ..Default::default() })

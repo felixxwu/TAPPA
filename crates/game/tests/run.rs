@@ -96,6 +96,25 @@ fn a_rally_opens_when_a_car_you_own_scores_inside_its_entry_band() {
 }
 
 #[test]
+fn a_closed_rally_shows_a_lock_where_an_open_one_shows_its_car() {
+    let Some(mut g) = game() else { return };
+    new_player(&mut g);
+    g.run_menu_boot();
+    g.run_key("start");
+    for (band, open) in [(10_000.0, true), (-10_000.0, false)] {
+        for k in ["run_entry_below", "run_entry_above"] {
+            let _ = g.config.set(k, config::Value::Float(band));
+        }
+        for e in g.run_page().unwrap().entries {
+            let id = e.key.trim_start_matches("opp:");
+            assert_eq!(g.opponent_open(id), open, "{id}");
+            let art = if open { (id, "") } else { ("", "lock") };
+            assert_eq!((e.car.as_str(), e.icon.as_str()), art);
+        }
+    }
+}
+
+#[test]
 fn a_rally_card_shows_its_opponent_and_its_entry_band_and_nothing_else() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);
