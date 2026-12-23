@@ -175,11 +175,11 @@ There is no pixel-diff golden test. Check a look change yourself with the viewer
 Physics steps at a fixed 60 Hz (`game_loop::Clock`, `TICK_S`) but frames come at the monitor's rate, so without blending
 4-6 % of frames drew the same state twice (0 steps) or jumped two steps, a visible hitch a few times a second.
 `Clock::alpha` is the leftover fraction of a tick; `run_frame` hands it to `Sim::set_alpha` and `play.rs` copies it to
-`World::alpha`. `World::draw_game` keeps the last two drawn steps' car pose, camera view and wheel poses in `app/src/smooth.rs`
+`World::alpha`. `World::draw_game` keeps the last two drawn steps' car pose, camera view, steering angle and wheel poses in `app/src/smooth.rs`
 (`Smooth`) and draws the car (its headlight beam included), camera and wheels at `alpha` between them (`blend_pose`: slerp for rotation,
 lerp for position; a jump over `SNAP_JUMP_M`, a gap of more than `MAX_TICKS_PER_FRAME` steps or a free camera / `--eye`
 draws the new state with no blend). A frame that ran several steps, as every other one does at 40 fps, blends at the same
-moment inside its last step (`Smooth::share`), so the car stays one step behind at any frame rate. The cockpit moves with the blended camera, but its steering wheel shows the latest steering value. Cost: the picture is one step (16.7 ms) behind the physics. Ghosts, other players, felled trees, particles and
+moment inside its last step (`Smooth::share`), so the car stays one step behind at any frame rate. The cockpit moves with the blended camera and its steering wheel turns with the blended steering angle (`crates/app/tests/cockpit_wheel.rs`). Cost: the picture is one step (16.7 ms) behind the physics. Ghosts, other players, felled trees, particles and
 the crowd are not blended. The replay benchmark and screenshots leave `alpha` at 1.0, so they draw exactly as before.
 
 Frame pacing: under vsync the frame times the CPU measures repeat in uneven groups (15.7, 15.7, 19 ms) while the display

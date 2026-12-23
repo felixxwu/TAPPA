@@ -1,4 +1,4 @@
-//! Draws the car, camera and wheels part-way between the last two drawn physics steps so motion stays smooth when frames and 60 Hz steps drift apart.
+//! Draws the car, camera, wheels and steering part-way between the last two drawn physics steps so motion stays smooth when frames and 60 Hz steps drift apart.
 
 use crate::game_loop::MAX_TICKS_PER_FRAME;
 use glam::{Mat3, Quat, Vec3};
@@ -18,6 +18,7 @@ pub struct Smooth {
 struct Snap {
     car: [f32; 12],
     view: [f32; 12],
+    steering: f32,
     wheels: Vec<[f32; 6]>,
 }
 
@@ -52,11 +53,11 @@ fn blend_wheels(a: &[[f32; 6]], b: &[[f32; 6]], t: f32) -> Vec<[f32; 6]> {
 }
 
 impl Smooth {
-    pub fn push(&mut self, tick: u64, car: [f32; 12], view: [f32; 12]) {
+    pub fn push(&mut self, tick: u64, car: [f32; 12], view: [f32; 12], steering: f32) {
         if self.tick == Some(tick) {
             return;
         }
-        let next = Snap { car, view, wheels: Vec::new() };
+        let next = Snap { car, view, steering, wheels: Vec::new() };
         let steps = self.tick.and_then(|t| tick.checked_sub(t)).filter(|n| *n <= MAX_TICKS_PER_FRAME as u64);
         if let Some(steps) = steps {
             self.prev = std::mem::replace(&mut self.cur, next);
@@ -87,6 +88,10 @@ impl Smooth {
 
     pub fn view(&self, alpha: f32) -> [f32; 12] {
         blend_pose(&self.prev.view, &self.cur.view, self.share(alpha))
+    }
+
+    pub fn steering(&self, alpha: f32) -> f32 {
+        self.prev.steering + (self.cur.steering - self.prev.steering) * self.share(alpha)
     }
 
     pub fn wheels(&self, alpha: f32) -> Vec<[f32; 6]> {
@@ -134,14 +139,14 @@ mod tests {
     #[test]
     fn the_first_tick_and_a_long_gap_draw_the_new_state_without_blending() {
         let mut s = Smooth::default();
-        s.push(10, at(0.0), at(0.0));
+        s.push(10, at(0.0), at(0.0), 0.0);
         s.set_wheels(vec![[0.0; 6]]);
         assert!((s.car(0.5)[9]).abs() < 1e-5);
-        s.push(11, at(1.0), at(1.0));
+        s.push(11, at(1.0), at(1.0), 0.0);
         s.set_wheels(vec![[1.0; 6]]);
         assert!((s.car(0.5)[9] - 0.5).abs() < 1e-5);
         assert!((s.wheels(0.5)[0][0] - 0.5).abs() < 1e-5);
-        s.push(20, at(3.0), at(3.0));
+        s.push(20, at(3.0), at(3.0), 0.0);
         s.set_wheels(vec![[3.0; 6]]);
         assert!((s.car(0.5)[9] - 3.0).abs() < 1e-5);
     }
@@ -149,11 +154,11 @@ mod tests {
     #[test]
     fn a_steady_car_is_drawn_one_step_behind_the_clock_however_many_steps_each_frame_ran() {
         let mut s = Smooth::default();
-        s.push(10, at(10.0), at(10.0));
+        s.push(10, at(10.0), at(10.0), 0.0);
         s.set_wheels(vec![[10.0, 0.0, 0.0, 0.0, 0.0, 0.0]]);
         for (tick, alpha) in [(11u64, 0.2f32), (13, 0.4), (14, 0.6), (17, 0.0), (19, 1.0)] {
             let x = tick as f32;
-            s.push(tick, at(x), at(x));
+            s.push(tick, at(x), at(x), 0.0);
             s.set_wheels(vec![[x, 0.0, 0.0, 0.0, 0.0, 0.0]]);
             let want = x - 1.0 + alpha;
             for got in [s.car(alpha)[9], s.view(alpha)[9], s.wheels(alpha)[0][0]] {
@@ -172,9 +177,9 @@ mod tests {
     #[test]
     fn drawing_twice_in_one_tick_keeps_the_same_blend_start() {
         let mut s = Smooth::default();
-        s.push(1, at(0.0), at(0.0));
-        s.push(2, at(1.0), at(1.0));
-        s.push(2, at(1.0), at(1.0));
+        s.push(1, at(0.0), at(0.0), 0.0);
+        s.push(2, at(1.0), at(1.0), 0.0);
+        s.push(2, at(1.0), at(1.0), 0.0);
         assert!((s.car(0.5)[9] - 0.5).abs() < 1e-5);
     }
 }

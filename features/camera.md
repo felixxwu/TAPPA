@@ -19,7 +19,7 @@
 (`top_labels_clear_the_mirror_and_the_inset_is_centred_at_the_top`), `crates/render/src/mirror.rs`
 (`the_inset_is_centred_at_the_top_and_keeps_its_aspect`) and `crates/render/tests/renderer.rs`
 (`the_rear_mirror_draws_a_second_view_and_insets_it_top_centre`), and `crates/app/tests/mirror_frames.rs`
-(`the_label_box_matches_the_drawn_inset_in_the_window_and_in_screenshots`), and `crates/render/src/cockpit.rs`
+(`the_label_box_matches_the_drawn_inset_in_the_window_and_in_screenshots`), `crates/app/tests/cockpit_wheel.rs`, and `crates/render/src/cockpit.rs`
 (`faces_of_different_colours_never_share_a_plane_where_they_overlap`,
 `the_ground_beside_the_car_is_hidden_below_the_side_windows`), and
 `crates/app/src/shell/photo.rs` (`the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held`).
@@ -145,7 +145,7 @@ as a second `render::Car` (`Renderer::set_cockpit`), posed at the camera each fr
 `World::pose_cockpit` (`crates/app/src/viewer.rs`): two draw calls, the interior plus the steering wheel
 as the model's one "wheel" so it can turn. It shows in the P overlay as "cockpit" and needs no LODs,
 since it always sits at the eye. The wheel follows `Car::steering` (the front wheels' real angle after
-the rate limit and steering assist) times `cockpit_steer_ratio` (`cockpit::wheel_pose`); an orange band
+the rate limit and steering assist) times `cockpit_steer_ratio` (`cockpit::wheel_pose`), blended between physics steps like the car; an orange band
 at the top of the rim shows how far it is turned. While it is shown the player's car body and wheels
 are hidden (`body_hidden`, `wheels_hidden`) but its lamps and shadow stay. Render it with
 `viewer --game-shot=<tick> --cam=cockpit`.

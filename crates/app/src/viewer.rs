@@ -1408,7 +1408,7 @@ impl World {
             f[..12].copy_from_slice(&car_cam(&game_pose(&game.car.vehicle.transform), mode));
         }
         let car_raw = game_pose(&game.car.vehicle.transform);
-        self.smooth.push(game.tick_no as u64, car_raw, std::array::from_fn(|i| f[i]));
+        self.smooth.push(game.tick_no as u64, car_raw, std::array::from_fn(|i| f[i]), game.car.steering as f32);
         let blend = self.alpha < 1.0 && self.eye.is_none() && self.cam.is_none();
         let view12 = if blend { self.smooth.view(self.alpha) } else { std::array::from_fn(|i| f[i]) };
         f[..12].copy_from_slice(&view12);
@@ -1486,7 +1486,8 @@ impl World {
         });
         self.renderer.set_debug(shapes.as_ref().map(|(t, l)| (&t[..], &l[..])));
         self.apply_weather(game);
-        self.pose_cockpit(game, view12, cockpit);
+        let steering = if blend { self.smooth.steering(self.alpha) } else { game.car.steering as f32 };
+        self.pose_cockpit(game, view12, steering, cockpit);
         params::set_time(&mut self.params, self.frozen.as_ref().map_or(seconds, |f| f.seconds));
         self.renderer.set_params(&self.params);
         let mirror_cfg = render::mirror::Config::from_config(&game.config);
@@ -1653,7 +1654,7 @@ impl World {
         }
     }
 
-    fn pose_cockpit(&mut self, game: &Game, eye: [f32; 12], shown: bool) {
+    fn pose_cockpit(&mut self, game: &Game, eye: [f32; 12], steering: f32, shown: bool) {
         let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
         let Some(c) = self.renderer.cockpit_mut() else { return };
         c.visible = shown;
@@ -1662,7 +1663,7 @@ impl World {
         }
         c.pose = eye;
         c.light = light;
-        c.wheels[0] = render::cockpit::wheel_pose(game.car.steering as f32, game.config.f64("cockpit_steer_ratio") as f32);
+        c.wheels[0] = render::cockpit::wheel_pose(steering, game.config.f64("cockpit_steer_ratio") as f32);
     }
 
     fn pace_visual_for(&mut self, game: &Game, model: &str) -> CarVisual {
