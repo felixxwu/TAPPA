@@ -637,8 +637,11 @@ pub fn change_line(cat: &Catalogue, authored: &Config, base: &Config, before: &V
     if b.invulnerable && !a.invulnerable {
         out.push("no damage".into());
     }
-    if y.f64("shift_time") < x.f64("shift_time") {
-        out.push("near-instant shifts".into());
+    let (was, now) = (x.f64("shift_time"), y.f64("shift_time"));
+    if now < was {
+        out.push(if now <= base.f64("run_gearbox_shift_s") { "near-instant shifts" } else { "quicker shifts" }.into());
+    } else if now > was {
+        out.push("slower shifts".into());
     }
     if y.f64("diff_lock_axle") > x.f64("diff_lock_axle") {
         out.push(if x.f64("diff_lock_axle") > 0.0 { "tighter limited-slip diff" } else { "limited-slip diff" }.into());

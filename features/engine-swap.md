@@ -15,7 +15,7 @@ in `roam_key`), `crates/game/src/fitting.rs` (`SWAP`, `swap_part`, `swap_donor`,
 **In the Garage, an engine swap is a part.** It is bought once per car (the `swap` row in
 `config/catalogue/parts.json`) and takes any one of the car's part slots. Buying it, or pressing its card
 later, opens **the engine cards** (`Screen::Engines`): a side-scrolling page with a 3D preview of each car,
-showing its engine, the change in power and weight, and the resulting PI. The first card is the car's own
+showing its engine, the change in power, weight and shift speed, and the resulting PI. The first card is the car's own
 engine, which takes the swap out and frees the slot. The rest are the player's other cars, leaving out any
 with the same engine as this car. Picking one fits it at no cost and returns to the parts. The donor car
 keeps its engine. The card on the parts page is greyed when no owned car has a different engine, or when the

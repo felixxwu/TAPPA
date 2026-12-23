@@ -658,6 +658,24 @@ fn a_swapped_engine_is_a_part_that_changes_power_and_weight_and_takes_other_part
 }
 
 #[test]
+fn only_the_gearbox_upgrade_promises_near_instant_shifts_and_a_swap_says_which_way_its_gearbox_goes() {
+    let Some(mut g) = swap_game() else { return };
+    let quick = g.config.f64("run_gearbox_shift_s");
+    for (engine, times) in g.catalogue.engines.iter_mut().zip([20.0, 10.0, 30.0]) {
+        set_field(engine, "shift_time", quick * times);
+    }
+    let shifts = |from: &[(&str, i64)], to: &[(&str, i64)]| {
+        let car = |parts: &[(&str, i64)]| fitting::record("own", &parts.iter().map(|(p, l)| (p.to_string(), *l)).collect::<Vec<_>>());
+        let line = fitting::change_line(&g.catalogue, &g.authored, &g.config, &car(from), &car(to)).to_lowercase();
+        line.split(", ").find(|part| part.ends_with("shifts")).map(String::from)
+    };
+    assert_eq!(shifts(&[], &[("swap:big", 1)]).as_deref(), Some("quicker shifts"));
+    assert_eq!(shifts(&[], &[("swap:blown", 1)]).as_deref(), Some("slower shifts"));
+    assert_eq!(shifts(&[], &[("gearbox", 2)]).as_deref(), Some("near-instant shifts"));
+    assert_eq!(shifts(&[("gearbox", 2)], &[("gearbox", 2), ("swap:blown", 1)]), None, "the upgrade shifts as fast on any engine");
+}
+
+#[test]
 fn an_engine_swap_is_bought_once_and_then_changes_engine_for_free() {
     let Some(mut g) = swap_game() else { return };
     assert_eq!(g.swap_donors("own"), ["big", "blown"], "a car with the same engine is no donor");

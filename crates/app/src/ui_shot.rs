@@ -153,7 +153,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
                 let e = Entry::new(&format!("engine:{id}"), title).car(id).sub(&game::fitting::engine_text(&cat, id)).perf(&format!("PI {pi}"));
                 if change.is_empty() { e.value("Fitted", ui::theme::Role::Green) } else { e.desc(change) }
             };
-            let entries = vec![card("acty", "Own engine", "-250 hp, -165 kg", 100), card("xjs", &name("xjs"), "", 480), card("beast", &name("beast"), "+420 hp, +510 kg", 640)];
+            let entries = vec![card("acty", "Own engine", "-250 hp, slower shifts, -165 kg", 100), card("xjs", &name("xjs"), "", 480), card("beast", &name("beast"), "+420 hp, +510 kg", 640)];
             game::pages::run::build(tree, &game::pages::run::RunPage { id: "Engines".into(), title: format!("{} engine", name("acty")), header: vec!["Engines from your cars, which keep theirs".into()], entries, selected: 1, back_key: Some("back".into()), ..Default::default() })
         }
         "list" => game::pages::common::list_page(tree, &game::pages::common::sample_list()),
