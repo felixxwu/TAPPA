@@ -157,7 +157,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Light`: The fake car lighting (colours as authored, sRGB); `Default` is `Config::defaults()`'s.
 - `from_config`: `car_light_amount`, `sun_direction`, `sun_color`, `sky_color` and `ground_color` of a `config::Config`.
 - `LampLook`: How the lamp flares look and what colour they are (the `lamp_*` config keys).
-- `Lamps`: The lamps for this frame: where each sits in car space and how brightly it glows (0 is off).
+- `Lamps`: The lamps for this frame: where each sits in car space and its own glow 0..1 (a broken lamp's flicker), times the level for its end of the car (0 is off).
 - `instances`: One instance per glowing lamp: (x, y, z, size), (colour, facing along car z), (level, 0, 0, 0).
 - `Cone`: The fake headlight cone as the shaders read it, all in world space.
 - `new`: `None` when `amount` is 0 (lights off). `pose` is the car's pose, `car_width` its body width in metres.

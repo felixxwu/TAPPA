@@ -538,6 +538,9 @@ lamp_streak = 0.4
 lamp_depth_bias_m = 0.3
 # How far a lamp can be pushed in by a dent before it stops working.
 lamp_breaks_at_m = 0.12
+# How long a broken lamp takes to flicker out, and how long each on or off blink holds (s).
+lamp_fade_s = 10.0
+lamp_flicker_step_s = 0.08
 tree_collision_radius_m = 0.1
 tree_collision_height_m = 4.0
 tree_fell_speed_kmh = 30.0

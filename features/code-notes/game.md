@@ -107,6 +107,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `headlight_amount`: The headlight cone's strength for weather `id`, 0..1: the weather row's `headlights` field.
 - `lamp_locals`: Where a car's head and tail lamps sit in car space; a car with no authored entry has none.
 - `lamp_levels`: The lamp brightness this tick: the shown weather's headlight strength and the car's brake lamp.
+- `LampWear`: When each lamp of one drawn car broke (infinity while it works), so a broken one can flicker out. Lamps already broken at the first look are dead at once.
 - `top_x`: A rotation about the car's forward axis by `lean` takes the point straight above the hub to (-sin, cos).
 - `negative_camber_tips_the_top_of_either_wheel_towards_the_car_and_positive_away`: +x is the car's right: a right wheel's top going to -x is inwards, a left wheel's going to +x is inwards.
 

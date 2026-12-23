@@ -15,6 +15,7 @@ use render::{props, PropsSource};
 use render::{Assets, Camera, Config, Gpu, Instance, Material, MeshSource, Pipe, Renderer, TerrainLevel, Vertex};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
+use game::car_visual::{LampBreaking, LampWear};
 use game::Game;
 
 const GHOST_ALPHA: f32 = 0.35;
@@ -675,11 +676,10 @@ fn car_visual(game: &Game, model: &str) -> CarVisual {
     CarVisual { head, tail, pipes, smoke_local, ratios, final_drive: engine_f("final_drive"), wheel_radius: engine_f("wheel_radius"), redline_rpm: engine_f("redline_rpm") }
 }
 
-fn ghost_lamps(game: &Game, vis: &CarVisual, brake: f32, dents: &physics::dents::Dents) -> render::Lamps {
-    let breaks_at = game.config.f64("lamp_breaks_at_m") as f32;
-    let working = |lamps: &[[f32; 3]]| game::car_visual::working_lamps(lamps, dents, breaks_at);
+fn ghost_lamps(game: &Game, vis: &CarVisual, brake: f32, dents: &physics::dents::Dents, wear: &mut LampWear, now_s: f64) -> render::Lamps {
+    let shown = wear.show((&vis.head, &vis.tail), dents, &LampBreaking::from_config(&game.config), now_s);
     let levels = game::car_visual::lamp_levels(game.headlight_amount(), brake, game.config.f64("lamp_tail_running") as f32);
-    render::Lamps { head: working(&vis.head), tail: working(&vis.tail), head_level: levels.head, tail_level: levels.tail, look: render::LampLook::from_config(&game.config) }
+    render::Lamps { head: shown.head, tail: shown.tail, head_level: levels.head, tail_level: levels.tail, look: render::LampLook::from_config(&game.config) }
 }
 
 fn snowy(game: &Game) -> bool {
@@ -1020,6 +1020,9 @@ pub struct World {
     player_fx: Vec<render::effects::OtherCar>,
     player_spin: std::collections::HashMap<String, (f64, f32)>,
     shown_dents: Option<physics::dents::Dents>,
+    lamp_wear: LampWear,
+    lamp_swaps: u32,
+    player_lamp_wear: HashMap<String, LampWear>,
     shown_player_dents: std::collections::HashMap<String, physics::dents::Dents>,
     felled_rev: u32,
     snow: bool,
@@ -1071,7 +1074,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, shown_player_dents: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
+        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
     }
 
     pub fn set_car_source(&mut self, car: CarSource) -> Result<(), String> {
@@ -1549,19 +1552,20 @@ impl World {
         let levels = game.lamp_levels();
         let width = self.footprint[0];
         let dents = &game.car.damage.dents;
-        let breaks_at = game.config.f64("lamp_breaks_at_m") as f32;
-        let working = |lamps: &[[f32; 3]]| game::car_visual::working_lamps(lamps, dents, breaks_at);
-        let sides = game::car_visual::beam_sides(&game.lamps.0, dents, breaks_at);
+        if std::mem::replace(&mut self.lamp_swaps, game.car_swaps) != game.car_swaps {
+            self.lamp_wear = Default::default();
+        }
+        let shown = self.lamp_wear.show((&game.lamps.0, &game.lamps.1), dents, &LampBreaking::from_config(&game.config), game.tick_no as f64 / 60.0);
         let Some(car) = self.renderer.car_mut() else { return };
         car.lamps = render::Lamps {
-            head: working(&game.lamps.0),
-            tail: working(&game.lamps.1),
+            head: shown.head,
+            tail: shown.tail,
             head_level: levels.head,
             tail_level: levels.tail,
             look: render::LampLook::from_config(&game.config),
         };
         car.width = width;
-        car.cone = render::Cone::new(&game.config, &car.pose, width, game.headlight_amount()).map(|c| render::Cone { sides, ..c });
+        car.cone = render::Cone::new(&game.config, &car.pose, width, game.headlight_amount()).map(|c| render::Cone { sides: shown.beam_sides, ..c });
     }
 
     fn show_dents(&mut self, game: &Game) {
@@ -1700,7 +1704,7 @@ impl World {
         let model = ghost_car(game).unwrap_or("");
         let vis = self.pace_visual_for(game, model);
         let brake = (-motion.accel * 0.2).clamp(0.0, 1.0);
-        let lamps = ghost_lamps(game, &vis, brake, &Default::default());
+        let lamps = ghost_lamps(game, &vis, brake, &Default::default(), &mut Default::default(), clock);
         let mut pose = drawn.pose;
         pose[10] -= min_y;
         if let Some(ghost) = self.renderer.ghost_mut() {
@@ -1753,7 +1757,7 @@ impl World {
             let model = p.car.split('+').next().unwrap_or(&p.car).to_string();
             let vis = self.player_visual_for(game, &id, &model);
             let dents = &game.systems.remote[&id].dents;
-            let lamps = ghost_lamps(game, &vis, p.brake, dents);
+            let lamps = ghost_lamps(game, &vis, p.brake, dents, self.player_lamp_wear.entry(id.clone()).or_default(), now);
             let mounts = self.player_mounts.get(&id).cloned().unwrap_or_default();
             let bent: Vec<_> = mounts.iter().map(|m| bend_wheel(dents, m, &game.car.dcfg)).collect();
             if self.shown_player_dents.get(&id).map_or(dents.any(), |shown| shown != dents) {
@@ -1796,6 +1800,7 @@ impl World {
 
     pub fn set_player_ghost_source(&mut self, id: &str, car: Option<&CarSource>) -> Result<(), String> {
         self.shown_player_dents.remove(id);
+        self.player_lamp_wear.remove(id);
         match car {
             Some(c) => {
                 self.player_mounts.insert(id.to_string(), c.wheels.clone());

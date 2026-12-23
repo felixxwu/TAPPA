@@ -301,8 +301,8 @@ impl LampLook {
 
 #[derive(Clone, Debug, Default)]
 pub struct Lamps {
-    pub head: Vec<[f32; 3]>,
-    pub tail: Vec<[f32; 3]>,
+    pub head: Vec<[f32; 4]>,
+    pub tail: Vec<[f32; 4]>,
     pub head_level: f32,
     pub tail_level: f32,
     pub look: LampLook,
@@ -313,11 +313,8 @@ const MAX_LAMPS: usize = 16;
 impl Lamps {
     fn instances(&self) -> Vec<[[f32; 4]; 3]> {
         let l = &self.look;
-        let one = |kind: &[[f32; 3]], color: [f32; 3], facing: f32, level: f32| -> Vec<[[f32; 4]; 3]> {
-            if level <= 0.0 {
-                return vec![];
-            }
-            kind.iter().map(|p| [[p[0], p[1], p[2], l.size], [color[0], color[1], color[2], facing], [level, 0.0, 0.0, 0.0]]).collect()
+        let one = |kind: &[[f32; 4]], color: [f32; 3], facing: f32, level: f32| -> Vec<[[f32; 4]; 3]> {
+            kind.iter().filter(|p| level * p[3] > 0.0).map(|p| [[p[0], p[1], p[2], l.size], [color[0], color[1], color[2], facing], [level * p[3], 0.0, 0.0, 0.0]]).collect()
         };
         let mut out = one(&self.head, l.head_color, -1.0, self.head_level);
         out.extend(one(&self.tail, l.tail_color, 1.0, self.tail_level));
@@ -967,7 +964,7 @@ mod tests {
 
     #[test]
     fn only_glowing_lamps_are_drawn_and_tail_lamps_face_backwards() {
-        let mut l = Lamps { head: vec![[-0.5, 0.2, -1.7], [0.5, 0.2, -1.7]], tail: vec![[0.0, 0.2, 1.8]], ..Default::default() };
+        let mut l = Lamps { head: vec![[-0.5, 0.2, -1.7, 1.0], [0.5, 0.2, -1.7, 1.0]], tail: vec![[0.0, 0.2, 1.8, 1.0]], ..Default::default() };
         assert!(l.instances().is_empty());
         l.tail_level = 0.5;
         let on = l.instances();
@@ -975,6 +972,8 @@ mod tests {
         l.head_level = 1.0;
         let on = l.instances();
         assert_eq!((on.len(), on[0][1][3], on[2][1][3]), (3, -1.0, 1.0));
+        l.head[0][3] = 0.0;
+        assert_eq!(l.instances().len(), 2);
     }
 
     #[test]

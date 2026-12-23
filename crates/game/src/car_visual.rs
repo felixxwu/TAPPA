@@ -110,22 +110,72 @@ pub fn lamp_locals(config: &config::Config, id: &str) -> (Vec<[f32; 3]>, Vec<[f3
     (list("head"), list("tail"))
 }
 
-pub fn working_lamps(lamps: &[[f32; 3]], dents: &physics::dents::Dents, breaks_at_m: f32) -> Vec<[f32; 3]> {
-    lamps
-        .iter()
-        .filter_map(|&[x, y, z]| {
-            let at = gdcompat::Vec3::new(x, y, z);
-            let pushed = dents.sample(at);
-            (pushed.length() < breaks_at_m).then(|| physics::vehicle::arr(at + pushed))
-        })
-        .collect()
+#[derive(Clone, Copy, Debug)]
+pub struct LampBreaking {
+    pub at_m: f32,
+    pub fade_s: f64,
+    pub flicker_step_s: f64,
 }
 
-pub fn beam_sides(head: &[[f32; 3]], dents: &physics::dents::Dents, breaks_at_m: f32) -> [f32; 2] {
-    [-1.0, 1.0].map(|side: f32| {
-        let here: Vec<[f32; 3]> = head.iter().copied().filter(|p| p[0] * side > 0.0).collect();
-        if here.is_empty() { 1.0 } else { working_lamps(&here, dents, breaks_at_m).len() as f32 / here.len() as f32 }
-    })
+impl LampBreaking {
+    pub fn from_config(c: &config::Config) -> LampBreaking {
+        LampBreaking { at_m: c.f64("lamp_breaks_at_m") as f32, fade_s: c.f64("lamp_fade_s"), flicker_step_s: c.f64("lamp_flicker_step_s") }
+    }
+
+    fn glow(&self, broken_for_s: f64, lamp: usize) -> f32 {
+        let faded = broken_for_s / self.fade_s.max(1e-6);
+        if faded <= 0.0 {
+            return 1.0;
+        }
+        if faded >= 1.0 {
+            return 0.0;
+        }
+        let step = (broken_for_s / self.flicker_step_s.max(1e-3)) as i64;
+        if gdcompat::streams::hash01(step, lamp as i64, 0, 0) >= faded { 1.0 } else { 0.0 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShownLamps {
+    pub head: Vec<[f32; 4]>,
+    pub tail: Vec<[f32; 4]>,
+    pub beam_sides: [f32; 2],
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct LampWear {
+    broke_at_s: Vec<f64>,
+}
+
+impl LampWear {
+    pub fn show(&mut self, (head, tail): (&[[f32; 3]], &[[f32; 3]]), dents: &physics::dents::Dents, breaking: &LampBreaking, now_s: f64) -> ShownLamps {
+        let count = head.len() + tail.len();
+        let first_look = self.broke_at_s.len() != count;
+        self.broke_at_s.resize(count, f64::INFINITY);
+        let mut lamps: Vec<[f32; 4]> = head
+            .iter()
+            .chain(tail)
+            .zip(&mut self.broke_at_s)
+            .enumerate()
+            .map(|(i, (&[x, y, z], broke_at_s))| {
+                let at = gdcompat::Vec3::new(x, y, z);
+                let pushed = dents.sample(at);
+                *broke_at_s = match pushed.length() >= breaking.at_m {
+                    false => f64::INFINITY,
+                    true if first_look => f64::NEG_INFINITY,
+                    true => broke_at_s.min(now_s),
+                };
+                let [x, y, z] = physics::vehicle::arr(at + pushed);
+                [x, y, z, breaking.glow(now_s - *broke_at_s, i)]
+            })
+            .collect();
+        let tail = lamps.split_off(head.len());
+        let beam_sides = [-1.0, 1.0].map(|side: f32| {
+            let here: Vec<f32> = head.iter().zip(&lamps).filter(|(p, _)| p[0] * side > 0.0).map(|(_, l)| l[3]).collect();
+            if here.is_empty() { 1.0 } else { here.iter().sum::<f32>() / here.len() as f32 }
+        });
+        ShownLamps { head: lamps, tail, beam_sides }
+    }
 }
 
 impl crate::Game {
@@ -149,20 +199,54 @@ mod tests {
         assert_eq!(top_x(1.0, 0.0), 0.0);
     }
 
-    #[test]
-    fn a_lamp_goes_out_when_its_corner_is_crushed_and_takes_its_side_of_the_beam_with_it() {
+    const HEAD: [[f32; 3]; 2] = [[-0.6, 0.0, -1.9], [0.6, 0.0, -1.9]];
+    const BREAKING: LampBreaking = LampBreaking { at_m: 0.1, fade_s: 10.0, flicker_step_s: 0.1 };
+
+    fn dented(depth_m: f32) -> physics::dents::Dents {
         let v = gdcompat::Vec3::new;
-        let head = [[-0.6, 0.0, -1.9], [0.6, 0.0, -1.9]];
         let mut dents = physics::dents::Dents::new(v(-0.8, -0.4, -2.0), v(0.8, 0.4, 2.0));
-        assert_eq!((working_lamps(&head, &dents, 0.1), beam_sides(&head, &dents, 0.1)), (head.to_vec(), [1.0, 1.0]));
-        let hit = physics::dents::Hit { at: v(-0.8, 0.0, -2.0), push: v(0.0, 0.0, 1.0) };
-        dents.push(hit, 0.05, 0.9, 1.0);
-        let nudged = working_lamps(&head, &dents, 0.1);
-        assert!(nudged.len() == 2 && nudged[0][2] > head[0][2], "a light knock moves the lamp but leaves it lit");
-        dents.push(hit, 0.5, 0.9, 1.0);
-        assert_eq!(working_lamps(&head, &dents, 0.1), vec![head[1]]);
-        assert_eq!(beam_sides(&head, &dents, 0.1), [0.0, 1.0]);
-        assert_eq!(beam_sides(&[], &dents, 0.1), [1.0, 1.0]);
+        if depth_m > 0.0 {
+            dents.push(physics::dents::Hit { at: v(-0.8, 0.0, -2.0), push: v(0.0, 0.0, 1.0) }, depth_m, 0.9, 1.0);
+        }
+        dents
+    }
+
+    #[test]
+    fn a_light_knock_moves_a_lamp_but_leaves_it_lit() {
+        let mut wear = LampWear::default();
+        let clean = wear.show((&HEAD, &[]), &dented(0.0), &BREAKING, 0.0);
+        let nudged = wear.show((&HEAD, &[]), &dented(0.05), &BREAKING, 60.0);
+        assert!(nudged.head[0][2] > clean.head[0][2]);
+        assert_eq!((nudged.head[0][3], nudged.beam_sides), (1.0, [1.0, 1.0]));
+    }
+
+    #[test]
+    fn a_crushed_lamp_flickers_off_more_and_more_until_it_is_dead_and_so_does_its_side_of_the_beam() {
+        let mut wear = LampWear::default();
+        wear.show((&HEAD, &[]), &dented(0.0), &BREAKING, 5.0);
+        let crushed = dented(0.5);
+        let glows: Vec<f32> = (0..=1200)
+            .map(|tick| {
+                let shown = wear.show((&HEAD, &[]), &crushed, &BREAKING, 5.0 + tick as f64 / 60.0);
+                assert_eq!((shown.head[1][3], shown.beam_sides), (1.0, [shown.head[0][3], 1.0]));
+                shown.head[0][3]
+            })
+            .collect();
+        assert_eq!(glows[0], 1.0, "still on the moment it breaks");
+        let lit = |from: usize| glows[from..from + 200].iter().sum::<f32>() / 200.0;
+        let (early, middle, late) = (lit(0), lit(200), lit(400));
+        assert!(early > middle && middle > late && early < 1.0 && late > 0.0, "{early} {middle} {late}");
+        assert!(glows[601..].iter().all(|g| *g == 0.0));
+        let mended = wear.show((&HEAD, &[]), &dented(0.0), &BREAKING, 30.0);
+        assert_eq!(mended.head[0][3], 1.0);
+        assert_eq!(wear.show((&HEAD, &[]), &crushed, &BREAKING, 31.0).head[0][3], 1.0, "a mended lamp fades afresh");
+    }
+
+    #[test]
+    fn a_lamp_already_broken_when_first_seen_is_dead_at_once() {
+        let shown = LampWear::default().show((&HEAD, &HEAD), &dented(0.5), &BREAKING, 0.0);
+        assert_eq!((shown.head[0][3], shown.head[1][3], shown.tail[0][3]), (0.0, 1.0, 0.0));
+        assert_eq!(LampWear::default().show((&[], &[]), &dented(0.5), &BREAKING, 0.0).beam_sides, [1.0, 1.0]);
     }
 
     #[test]

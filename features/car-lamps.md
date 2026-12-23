@@ -1,6 +1,6 @@
 # Car Lamps
 
-**Source:** `crates/game/src/car_visual.rs` (`lamp_locals`, `lamp_levels`, `headlight_amount`,
+**Source:** `crates/game/src/car_visual.rs` (`lamp_locals`, `lamp_levels`, `headlight_amount`, `LampWear`,
 `Game::lamp_levels`), `crates/render/src/car.rs` (`Lamps`, `LampLook`, the `car flare`
 pipeline), `crates/render/shaders/car_lamps.wgsl` (`flare_vs`, `flare_fs`),
 `crates/app/src/viewer.rs` (`set_lamps`, `ghost_lamps`, `pose_ghost`, `pose_players`).
@@ -16,10 +16,17 @@ hides that it is only a point.
 
 ## When they break
 
-A lamp pushed `lamp_breaks_at_m` or further by a dent goes out; a lighter dent only moves it
-(`working_lamps`). `beam_sides` gives the share of working headlights on each side, which
-`Cone::sides` passes to `headlight.wgsl` to dim that half of the beam. Test:
-`a_lamp_goes_out_when_its_corner_is_crushed_and_takes_its_side_of_the_beam_with_it`.
+A lamp pushed `lamp_breaks_at_m` or further by a dent breaks; a lighter dent only moves it. A broken
+lamp flickers out over `lamp_fade_s`: each `lamp_flicker_step_s` it is fully on or off, and the chance
+of off climbs steadily from 0 to 1 (`LampBreaking::glow`). A repair resets it.
+
+`LampWear::show` keeps when each lamp of one car broke and returns `ShownLamps`: each lamp's place and
+glow, plus `beam_sides`, the average glow of the headlights on each side, which `Cone::sides` passes to
+`headlight.wgsl` so that half of the beam flickers too. `World` holds one `LampWear` for the player's
+car, timed by `Game::tick_no` so a pause holds it, and one per remote player. A lamp already broken
+when a car is first seen is dead at once; `Game::car_swaps` starts the player's car afresh, so a
+resumed run or a stage replay doesn't fade old damage again. Tests: `a_crushed_lamp_flickers_off_more_and_more_until_it_is_dead_and_so_does_its_side_of_the_beam`,
+`a_lamp_already_broken_when_first_seen_is_dead_at_once`.
 
 ## When they glow
 
