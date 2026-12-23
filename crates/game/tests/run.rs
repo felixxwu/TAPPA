@@ -746,6 +746,18 @@ fn free_roam_upgrades_step_systems_through_levels_and_parts_on_and_off() {
     assert_eq!(level(&g, "turbo"), None, "a part is off or on");
     g.run_key("part:engine:-");
     assert_eq!(level(&g, "engine"), Some(top), "a system starts at 1 and wraps");
+    let groups = g.run_page().unwrap().entries;
+    let shown = |g: &mut Game| {
+        groups.iter().find_map(|group| {
+            g.run_key(&group.key);
+            let row = g.run_page().unwrap().entries.into_iter().find(|e| e.key == "part:engine");
+            g.run_key("back");
+            row.map(|e| e.extra)
+        })
+    };
+    assert_eq!(shown(&mut g).as_deref(), Some("Max"));
+    g.run_key("part:engine:-");
+    assert_eq!(shown(&mut g), Some(format!("Level {}", top - 1)));
     g.run_key("clear");
     assert_eq!(g.profile.owned["parts"], json!([]));
     assert_eq!(g.systems.run_screen, Screen::RoamParts, "the page stays up while fitting");
