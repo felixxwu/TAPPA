@@ -18,11 +18,11 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 34] = [
+const PAGES: [&str; 35] = [
     "stats", "leaderboard", "damage",
     "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "gift", "opponents", "list",
     "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
-    "multiplayer", "join_code", "main_in_lobby", "parts", "engines",
+    "multiplayer", "join_code", "main_in_lobby", "parts", "parts_group", "engines",
     "settings_bindings", "settings_wheel", "settings_devices",
 ];
 const MONEY: i64 = 3000;
@@ -48,7 +48,7 @@ pub fn names_for(arg: &str) -> Result<Vec<String>, String> {
 }
 
 fn has_money(name: &str) -> bool {
-    name.starts_with("pause_") || name.starts_with("settings_") || name == "confirm" || name == "main_in_lobby" || name == "parts"
+    name.starts_with("pause_") || name.starts_with("settings_") || name == "confirm" || name == "main_in_lobby" || name.starts_with("parts")
 }
 
 fn hud_states() -> Vec<(String, serde_json::Value)> {
@@ -125,23 +125,25 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
             let entries = rows.iter().map(|(sec, name, v, role)| Entry::new("", name).value(v, *role).section(sec).kind(Row::Press)).collect();
             game::pages::run::build(tree, &game::pages::run::RunPage { title: "Stats".into(), list: true, entries, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() })
         }
-        "parts" => {
+        "parts" | "parts_group" => {
             use game::pages::common::Entry;
             use ui::theme::Role;
             let cat = config::Catalogue::authored();
-            let items = game::fitting::shop_items(&cat, "");
+            let groups = game::fitting::groups(&cat, &game::fitting::shop_items(&cat, ""));
             let state = |i: usize| match i {
-                0 | 6 => ("Fitted".to_string(), Role::Green),
+                0 | 3 => ("Fitted".to_string(), Role::Green),
                 1 => ("Owned".to_string(), Role::Ink),
                 _ => (ui::number::money(3000 + 840 * i as i64), Role::Money),
             };
-            let entries = items.iter().enumerate().map(|(i, id)| {
+            let cards = || groups.iter().map(game::world_systems::run::game::group_entry).enumerate().map(|(i, e)| if i == 0 { e.value("2 fitted", Role::Green) } else { e }).collect();
+            let parts = || groups[0].parts.iter().enumerate().map(|(i, id)| {
                 let (label, blurb) = game::fitting::shop_label(&cat, id);
                 let (v, role) = state(i);
                 Entry::new(&format!("part:{id}"), &label).icon(&game::fitting::part_icon(&cat, id)).desc(&blurb).value(&v, role)
             }).collect();
+            let (title, entries) = if name == "parts" { ("Rally Hatch parts", cards()) } else { ("Rally Hatch engine parts", parts()) };
             let slots = vec![Entry::new("", "2.0 Skyactiv-G i4").icon("engine_swap"), Entry::new("", "Nitrous bottle").icon("nitrous"), Entry::new("", "Empty")];
-            game::pages::run::build(tree, &game::pages::run::RunPage { id: "Parts".into(), title: "Rally Hatch parts".into(), grid: true, slots, entries, selected: 5, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() })
+            game::pages::run::build(tree, &game::pages::run::RunPage { id: "Parts".into(), title: title.into(), grid: true, slots, entries, selected: 1, footer: vec![Entry::new("back", "Back")], back_key: Some("back".into()), ..Default::default() })
         }
         "engines" => {
             use game::pages::common::Entry;

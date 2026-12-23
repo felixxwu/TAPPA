@@ -591,6 +591,7 @@ pub fn grid_page(tree: &mut Tree, spec: &GridSpec) -> Page {
     tree.m(col).anchors = [0.0, 0.0, 1.0, 1.0];
     tree.m(col).offsets = [LIST_MARGIN, LIST_MARGIN, -LIST_MARGIN, -theme::PAGE_BOTTOM_MARGIN];
     tree.m(col).max_w = GRID_CARD_W_MAX * GRID_COLUMNS as f32 + GRID_GAP * (GRID_COLUMNS as f32 - 1.0) + 2.0 * theme::shadow_offset() as f32;
+    tree.m(col).centre_spare_h = true;
     if !spec.title.is_empty() {
         let t = tree.title(col, &spec.title);
         if let Kind::Label { center, wrap, .. } = &mut tree.m(t).kind {
@@ -627,6 +628,7 @@ pub fn grid_page(tree: &mut Tree, spec: &GridSpec) -> Page {
     let mut last_enabled: Option<NodeId> = None;
     for (r, chunk) in spec.cards.chunks(GRID_COLUMNS).enumerate() {
         let line = tree.add(Some(grid), Kind::HBox { sep: GRID_GAP });
+        tree.m(line).max_w = GRID_CARD_W_MAX * chunk.len() as f32 + GRID_GAP * (chunk.len() as f32 - 1.0);
         let mut row = vec![];
         for (c, e) in chunk.iter().enumerate() {
             let panel = tree.add(Some(line), Kind::Panel);
@@ -636,6 +638,8 @@ pub fn grid_page(tree: &mut Tree, spec: &GridSpec) -> Page {
             tree.m(panel).style = Some(padded(false));
             tree.m(panel).focus_style = Some(padded(true));
             let body = tree.add(Some(panel), Kind::VBox { sep: 2.0 });
+            let above = tree.add(Some(body), Kind::Control);
+            tree.m(above).v_expand = true;
             let icon = tree.add(Some(body), Kind::Icon { name: if e.icon.is_empty() { "generic".into() } else { e.icon.clone() } });
             tree.m(icon).min = [GRID_ICON, GRID_ICON];
             tree.m(icon).h_align = Align::Center;
@@ -644,11 +648,11 @@ pub fn grid_page(tree: &mut Tree, spec: &GridSpec) -> Page {
             if !e.desc.is_empty() {
                 centred_label(tree, body, &e.desc, if e.greyed { Role::Muted } else { Role::Dim }, true);
             }
-            let fill = tree.add(Some(body), Kind::Control);
-            tree.m(fill).v_expand = true;
             if !e.extra.is_empty() {
-                centred_label(tree, body, &e.extra, if e.greyed { Role::Muted } else { e.role.unwrap_or(Role::Gold) }, false);
+                centred_label(tree, body, &e.extra, if e.greyed { Role::Muted } else { e.role.unwrap_or(Role::Gold) }, true);
             }
+            let below = tree.add(Some(body), Kind::Control);
+            tree.m(below).v_expand = true;
             let b = tree.add(Some(panel), Kind::Button { text: String::new(), disabled: e.greyed, mult: theme::BODY });
             tree.m(b).style = Some(BoxStyle::EMPTY);
             tree.m(b).focus_style = Some(BoxStyle::EMPTY);

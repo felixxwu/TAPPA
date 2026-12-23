@@ -216,6 +216,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `shop_items`: Everything the Garage sells for `car_id`: every stock system, `shop_parts` and the engine swap, less rows marked `sold: false`.
 - `swap_part`: The fitted id of an engine swap, `swap:<donor car>`. The bought id is plain `swap`, which never fits by itself because it names no engine.
 - `starting_taken`: A run's starting taken levels from an owned record's fitted systems above stock, so the draft starts at their bought level.
+- `groups`: The parts sorted into the upgrade menus' groups; empty groups are left out.
 - `part_type`: A car holds one part of each type: every conversion is the same type.
 - `base_price`: What part `id` costs before the car's own price scale.
 - `drawback`: The fixed cost of having part `id` fitted, in a few words.
@@ -1162,14 +1163,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/run/game/roam.rs`
 
-- `(module)`: Free roam: the main menu's sandbox. The player drives anywhere with no stage, and its pause menu swaps to any catalogue car, sets every system to any level, fits any part, fits any car's engine and teleports to any spot on the map. The car takes no damage and its nitrous (fitted at the start) never runs out. Nothing in it pays money or XP.
+- `(module)`: Free roam: the main menu's sandbox. The player drives anywhere with no stage, and its pause menu swaps to any catalogue car, sets every system to any level, fits any part, fits any car's engine and teleports to any spot on the map. The car mends itself and never wrecks, and its nitrous (fitted at the start) never runs out. Nothing in it pays money or XP.
 - `CHANGE_CAR`: The pause menu's free-roam rows; each is also the key its press sends to `Game::run_key`.
 - `CLEAR`: The Upgrades page's row that takes every part off.
 - `ENGINE`: The Upgrades page's engine rows: `engine:<car id>` fits that car's engine.
 - `teleport_to`: Places the car on the road at a world spot picked on the full-screen map (`place_car_on_road`), mending it when in free roam.
 - `roaming`: Whether free roam is on (driving, or one of its pages up).
 - `pause_model`: The pause menu's own rows: free roam's, a run's Quit run, or none.
-- `roam_tick`: Every tick of free roam: the car takes no damage (whatever a hit took is given back before it can wreck the car) and the nitrous tank stays full.
+- `roam_tick`: Every tick of free roam: the car mends a little (`free_roam_heal_hp_per_s`, dents and wear with it) and the nitrous tank stays full.
 - `roam_save` / `roam_restore`: Free roam's car, parts and spot live in the `roam_saved` setting, apart from `level_car`, which is not written while roaming so the menus keep their own car. `active` means the game was closed mid free roam, and `run_menu_boot` goes straight back in. Saved on change of parts, every few seconds, on flush and on leaving.
 - `roam_fresh_car`: The car bare, mended.
 - `roam_start`: From the main menu: the car the player last drove, bare, where the menu had it parked.

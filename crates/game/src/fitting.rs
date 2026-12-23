@@ -132,6 +132,29 @@ pub fn base_price(cat: &Catalogue, id: &str) -> f64 {
     row.and_then(C::as_f64).unwrap_or(0.0)
 }
 
+const CATEGORIES: [(&str, &str); 4] = [("Engine", "engine_swap"), ("Transmission", "gearbox"), ("Handling", "tire"), ("Body", "shield")];
+const NO_CATEGORY: (&str, &str) = ("Other", "generic");
+
+pub struct Group {
+    pub name: String,
+    pub icon: String,
+    pub parts: Vec<String>,
+}
+
+fn category<'a>(cat: &'a Catalogue, id: &str) -> &'a str {
+    let named = if kit_mode(id).is_some() { cat.parts.get("kit_category") } else { boost(cat, id).and_then(|b| b.get("category")) };
+    named.and_then(C::as_str).filter(|n| CATEGORIES.iter().any(|c| c.0 == *n)).unwrap_or(NO_CATEGORY.0)
+}
+
+pub fn groups(cat: &Catalogue, ids: &[String]) -> Vec<Group> {
+    CATEGORIES
+        .iter()
+        .chain([&NO_CATEGORY])
+        .map(|(name, icon)| Group { name: name.to_string(), icon: icon.to_string(), parts: ids.iter().filter(|id| category(cat, id) == *name).cloned().collect() })
+        .filter(|g| !g.parts.is_empty())
+        .collect()
+}
+
 pub fn part_label(cat: &Catalogue, id: &str) -> (String, String) {
     if let Some(mode) = kit_mode(id) {
         return (format!("{} conversion", drive_text(mode)), "Changes driven wheels.".into());

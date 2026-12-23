@@ -99,6 +99,7 @@ pub struct Damage {
     pub damper_wear: [f64; 4],
     pub thermal: bool,
     pub invulnerable: bool,
+    pub min_hp: f64,
     pub cooling_broken: bool,
     pub engine_temp: f64,
     pub gave_up: bool,
@@ -119,6 +120,7 @@ impl Damage {
             damper_wear: [0.0; 4],
             thermal: false,
             invulnerable: false,
+            min_hp: 0.0,
             cooling_broken: false,
             engine_temp: 0.0,
             gave_up: false,
@@ -332,7 +334,7 @@ impl Damage {
         if self.hp > 0.0 {
             self.gave_up = false;
         }
-        self.hp = if self.hp > 0.0 { (self.hp - amount).max(0.0) } else { self.hp };
+        self.hp = if self.hp > 0.0 { (self.hp - amount).max(self.min_hp.min(self.hp)) } else { self.hp };
         if self.thermal && self.hp <= 0.0 && !self.gave_up {
             self.gave_up = true;
             self.gave_up_count += 1;
@@ -525,6 +527,17 @@ mod tests {
         let mut d = model();
         let loss = d.register_deceleration(0.9, DT, None, &cfg);
         assert!(loss > 0.0 && loss < cfg.impact_ref_hp_loss * 0.25);
+    }
+
+    #[test]
+    fn damage_never_takes_a_car_below_its_floor_or_wrecks_it() {
+        let cfg = DamageConfig::default();
+        let mut d = thermal_model();
+        d.min_hp = 1.0;
+        for _ in 0..20 {
+            d.register_deceleration(1.0e6, DT, None, &cfg);
+        }
+        assert_eq!((d.hp, d.gave_up, d.gave_up_count), (1.0, false, 0));
     }
 
     #[test]

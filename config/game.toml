@@ -281,6 +281,8 @@ overheat_hp_drain_per_s = 8.0
 # How long after a wreck the player watches the car crash before the wreck screen or the stage's result.
 wreck_page_delay_s = 2.0
 damage_regen_hp_per_s = 0.0
+# Free roam mends the car this fast all the time, easing its dents, bent wheels and damper wear with it.
+free_roam_heal_hp_per_s = 30.0
 damage_misfire_health_threshold = 0.5
 damage_misfire_level_max = 0.9
 damage_rev_limit_min_fraction = 0.6

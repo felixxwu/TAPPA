@@ -90,6 +90,7 @@ pub struct Node {
     pub min: Vec2,
     pub max_w: f32,
     pub shrink_w: bool,
+    pub centre_spare_h: bool,
     pub h_align: Align,
     pub v_align: Align,
     pub h_expand: bool,
@@ -124,6 +125,7 @@ impl Node {
             min: [0.0; 2],
             max_w: f32::INFINITY,
             shrink_w: false,
+            centre_spare_h: false,
             h_align: Align::Fill,
             v_align: Align::Fill,
             h_expand: false,
@@ -465,6 +467,11 @@ impl Tree {
         Rect::new(x, y, w, h)
     }
 
+    fn unscrolled_h(&self, id: NodeId, font: &FontMetrics) -> f32 {
+        let scrolled: f32 = self.visible_children(id).into_iter().filter(|&k| matches!(self.n(k).kind, Kind::Scroll { .. })).map(|k| self.largest_child(&self.visible_children(k), font)[1]).sum();
+        self.min_size(id, font)[1] + scrolled
+    }
+
     fn anchored(&self, k: NodeId, parent: Rect, font: &FontMetrics) -> Rect {
         let n = self.n(k);
         let s = self.min_size(k, font);
@@ -482,7 +489,14 @@ impl Tree {
             }
         };
         let (mut x, mut w) = if n.shrink_w { (l, (rr - l).max(0.0)) } else { span(l, rr, s[0], n.grow[0]) };
-        let (y, h) = span(t, b, s[1], n.grow[1]);
+        let (mut y, mut h) = span(t, b, s[1], n.grow[1]);
+        if n.centre_spare_h {
+            let need = self.unscrolled_h(k, font).ceil();
+            if need < h {
+                y = (parent.y + (parent.h - need) / 2.0).floor().clamp(y, y + h - need);
+                h = need;
+            }
+        }
         if w > n.max_w {
             x += (w - n.max_w) / 2.0;
             w = n.max_w;

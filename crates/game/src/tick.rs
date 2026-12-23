@@ -2,6 +2,7 @@
 
 use crate::camera::{LookInput, Mode, Target, View};
 use crate::trace::{self, ActHost, CarTrace};
+use crate::world_systems::run::game::roam::ROAM_MIN_HP;
 use crate::Game;
 use physics::car::CarInput;
 use physics::vehicle::{arr, quat_from_basis};
@@ -151,6 +152,7 @@ impl Game {
         self.car.drivetrain.engine.auto = !manual_gearbox_on(self);
         self.car.direct_steering = self.wheel_driving;
         self.record_stage_tick(input);
+        self.car.damage.min_hp = if self.roaming() { ROAM_MIN_HP } else { 0.0 };
         let finished = parked.then(|| self.car.damage.clone());
         self.car.tick(&mut self.world, &input.car(), self.surface.as_deref(), self.trees.as_mut(), self.bushes.as_mut());
         if let Some(d) = finished {

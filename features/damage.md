@@ -13,7 +13,7 @@
 (`a_car_at_zero_hp_wrecks_then_respawns_mended`), `level_scene.rs`
 (`a_loaded_cars_engine_gives_up_at_zero_hp_and_a_swapped_in_car_is_not_wrecked`),
 `run_level.rs` (`behind_a_menu_the_car_stays_braked_and_takes_no_damage`), `run.rs`
-(wrecks and retries, `free_roam_takes_no_damage_and_its_nitrous_never_runs_out`,
+(wrecks and retries, `free_roam_mends_the_car_steadily_and_its_nitrous_never_runs_out`,
 `firing_nitrous_heats_the_engine`), `fitting.rs` (`the_indestructible_upgrade_stops_all_damage`),
 `hud.rs` (`damage_drives_the_rim_flash_and_cooling_warning`).
 
@@ -189,7 +189,11 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
    respawn, the damage report's Repair and a new stage's mend (`respawn_mend`) also zero the
    temperature.
 
-Free roam mends the car every tick (`Game::roam_tick`), so it never wrecks there.
+In free roam damage lands but never takes HP below `ROAM_MIN_HP` (1, `Damage::min_hp`, set in
+`Game::step_car`), so the car never wrecks there, and `Game::roam_tick` mends it at
+`free_roam_heal_hp_per_s` through `Damage::heal`: dents, bent wheels and damper wear ease with the
+HP, and the cooling works again once HP is back above `cooling_failure_hp_fraction`. The engine
+heats and overheats as usual. Teleporting or changing car still mends it outright.
 
 With `thermal` off (unit tests), HP bottoms out at 0 without signalling anything and the car
 keeps driving at the worst misfire and rev cap.
@@ -246,7 +250,7 @@ navigation).
 ## Config knobs (`config/game.toml`, read by `damage_config_from_json`)
 
 `impact_threshold_g`, `impact_ref_speed_kmh`, `impact_ref_hp_loss`, `impact_max_loss`,
-`damage_regen_hp_per_s`, `damage_misfire_health_threshold`, `damage_misfire_level_max`,
+`damage_regen_hp_per_s`, `free_roam_heal_hp_per_s`, `damage_misfire_health_threshold`, `damage_misfire_level_max`,
 `damage_rev_limit_min_fraction`, `damage_misfire_rate_max`, `damage_misfire_load_bias`,
 `damage_misfire_duration_min` / `_max`, `dent_depth_m`, `dent_radius_m`,
 `dent_deepest_m`, `damage_wheel_toe_max`, `damage_wheel_move_max_m`,

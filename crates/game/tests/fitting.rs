@@ -512,6 +512,40 @@ fn the_shop_names_a_part_by_its_shop_label_while_the_draft_keeps_the_card_label(
 }
 
 #[test]
+fn parts_are_grouped_by_category_and_strays_go_last() {
+    let Some(mut g) = game() else { return };
+    with_rows(&mut g, json!([
+        {"id": "a", "category": "Body"},
+        {"id": "b"},
+        {"id": "c", "category": "Engine"},
+        {"id": "d", "category": "Body"}
+    ]));
+    let ids = ["a", "b", "c", "d"].map(String::from);
+    let groups: Vec<_> = fitting::groups(&g.catalogue, &ids).into_iter().map(|g| (g.name, g.parts.join(" "))).collect();
+    assert_eq!(groups, [("Engine", "c"), ("Body", "a d"), ("Other", "b")].map(|(n, p)| (n.to_string(), p.to_string())));
+}
+
+#[test]
+fn the_garage_opens_a_group_to_show_its_parts_and_back_returns_to_that_group() {
+    use game::world_systems::run::game::Screen;
+    let Some(mut g) = swap_game() else { return };
+    g.systems.parts_car = "own".into();
+    g.systems.run_screen = Screen::Parts;
+    let top = g.run_page().unwrap();
+    assert!(top.entries.iter().all(|e| e.key.starts_with("group:")), "only groups at first");
+    let last = top.entries.last().unwrap().key.clone();
+    g.run_key(&last);
+    let inside = g.run_page().unwrap();
+    assert!(!inside.entries.is_empty() && inside.entries.iter().all(|e| e.key.starts_with("part:")));
+    assert_ne!(inside.id, top.id, "a new page, so focus starts afresh");
+    g.run_key("back");
+    let page = g.run_page().unwrap();
+    assert_eq!((g.systems.run_screen, page.entries[page.selected].key.as_str()), (Screen::Parts, last.as_str()));
+    g.run_key("back");
+    assert_ne!(g.systems.run_screen, Screen::Parts);
+}
+
+#[test]
 fn a_system_not_sold_is_still_a_draft_card_but_is_not_in_the_garage() {
     let Some(mut g) = game() else { return };
     with_rows(&mut g, json!([
@@ -638,6 +672,9 @@ fn open_parts(g: &mut Game) {
     use game::world_systems::run::game::Screen;
     g.systems.parts_car = "own".into();
     g.systems.run_screen = Screen::Parts;
+    let ids = fitting::shop_items(&g.catalogue, "own");
+    let group = fitting::groups(&g.catalogue, &ids).into_iter().find(|g| g.parts.iter().any(|p| p == "swap")).unwrap();
+    g.run_key(&format!("group:{}", group.name));
 }
 
 fn swap_card(g: &Game) -> game::pages::common::Entry {

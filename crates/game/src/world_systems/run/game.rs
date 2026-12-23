@@ -69,6 +69,12 @@ pub enum Screen {
 
 pub use super::stats::Stats;
 
+pub const GROUP_KEY: &str = "group:";
+
+pub fn group_entry(g: &fitting::Group) -> Entry {
+    Entry::new(&format!("{GROUP_KEY}{}", g.name), &g.name).icon(&g.icon)
+}
+
 pub fn time_text(s: f64) -> String {
     let tenths = (s.max(0.0) * 10.0).round() as i64;
     format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
@@ -946,7 +952,11 @@ impl Game {
             (Screen::Main, "quit_game") => self.systems.quit = self.systems.can_quit,
             (Screen::Opponents | Screen::Garage | Screen::Stats, "back") => self.run_goto(Screen::Main),
             (Screen::Cars, "back") => self.run_goto(Screen::Opponents),
-            (Screen::Parts, "back") if self.systems.part_confirm.is_none() => self.run_goto(self.systems.parts_from),
+            (Screen::Parts, "back") if self.systems.part_confirm.is_none() => {
+                if !self.close_part_group() {
+                    self.run_goto(self.systems.parts_from);
+                }
+            }
             (Screen::Opponents, k) => {
                 if let Some(id) = k.strip_prefix("opp:").filter(|id| self.opponent_open(id)) {
                     self.systems.run_opponent = id.to_string();
@@ -1049,7 +1059,7 @@ impl Game {
         }
         self.systems.parts_car = car.to_string();
         self.systems.parts_from = from;
-        self.systems.part_cursor.clear();
+        self.reset_part_group();
         self.systems.part_confirm = None;
         self.run_goto(Screen::Parts);
     }
@@ -1057,7 +1067,7 @@ impl Game {
     fn parts_key(&mut self, key: &str) {
         let car = self.systems.parts_car.clone();
         if let Some(part) = key.strip_prefix("part:") {
-            self.systems.part_cursor = part.to_string();
+            self.systems.part_cursor = key.to_string();
             let bought = self.bought_parts(&car).iter().any(|b| b == part);
             if bought && part == fitting::SWAP {
                 self.open_engines();
@@ -1068,6 +1078,8 @@ impl Game {
             } else if self.profile.money >= self.part_price(&car, part) {
                 self.systems.part_confirm = Some(part.to_string());
             }
+        } else if let Some(name) = key.strip_prefix(GROUP_KEY) {
+            self.systems.part_group = Some(name.to_string());
         } else if key == "run:buy" {
             if let Some(part) = self.systems.part_confirm.take() {
                 if self.buy_part(&car, &part) && part == fitting::SWAP {
@@ -1080,6 +1092,18 @@ impl Game {
             return;
         }
         self.run_bump();
+    }
+
+    fn reset_part_group(&mut self) {
+        self.systems.part_group = None;
+        self.systems.part_cursor.clear();
+    }
+
+    fn close_part_group(&mut self) -> bool {
+        let Some(name) = self.systems.part_group.take() else { return false };
+        self.systems.part_cursor = format!("{GROUP_KEY}{name}");
+        self.run_bump();
+        true
     }
 
     fn open_engines(&mut self) {
@@ -1117,22 +1141,32 @@ impl Game {
         let car = &self.systems.parts_car;
         let (bought, fitted) = (self.bought_parts(car), self.fitted_parts(car));
         page.grid = true;
-        page.title = format!("{} parts", self.car_name(car));
         page.slots = (0..self.part_slots())
             .map(|i| match fitted.get(i) {
                 Some(p) => Entry::new("", &fitting::shop_label(&self.catalogue, p).0).icon(&fitting::part_icon(&self.catalogue, p)),
                 None => Entry::new("", "Empty"),
             })
             .collect();
-        let parts = fitting::shop_items(&self.catalogue, car);
-        page.entries = parts
+        let on_car = |p: &String| fitted.iter().any(|f| f == p || *p == fitting::SWAP && fitting::part_type(f) == fitting::SWAP);
+        let groups = fitting::groups(&self.catalogue, &fitting::shop_items(&self.catalogue, car));
+        let open = groups.iter().find(|g| Some(&g.name) == self.systems.part_group.as_ref());
+        page.title = format!("{} {}parts", self.car_name(car), open.map_or(String::new(), |g| format!("{} ", g.name.to_lowercase())));
+        if let Some(g) = open {
+            page.id = format!("{}:{}", page.id, g.name);
+        }
+        let cards = groups.iter().filter(|_| open.is_none()).map(|g| match g.parts.iter().filter(|p| on_car(p)).count() {
+            0 => group_entry(g),
+            n => group_entry(g).value(&format!("{n} fitted"), Role::Green),
+        });
+        page.entries = open
+            .map_or(&[][..], |g| &g.parts)
             .iter()
             .map(|p| {
                 let (label, blurb) = fitting::shop_label(&self.catalogue, p);
                 let drawback = fitting::drawback(&self.catalogue, p);
                 let desc = if fitting::is_system(&self.catalogue, p) || drawback.is_empty() { blurb } else { format!("Drawback: {drawback}") };
                 let e = Entry::new(&format!("part:{p}"), &label).icon(&fitting::part_icon(&self.catalogue, p)).desc(&desc);
-                if fitted.iter().any(|f| f == p || *p == fitting::SWAP && fitting::part_type(f) == fitting::SWAP) {
+                if on_car(p) {
                     e.value("Fitted", Role::Green)
                 } else if *p == fitting::SWAP && self.swap_donors(car).is_empty() {
                     e.value("Win another car first", Role::Muted).greyed()
@@ -1146,8 +1180,9 @@ impl Game {
                     if price > self.profile.money { e.greyed() } else { e }
                 }
             })
+            .chain(cards)
             .collect();
-        page.selected = parts.iter().position(|p| *p == self.systems.part_cursor).unwrap_or(0);
+        page.selected = page.entries.iter().position(|e| e.key == self.systems.part_cursor).unwrap_or(0);
         page.footer = vec![Entry::new("back", "Back")];
         page.back_key = Some("back".into());
         if let Some(p) = &self.systems.part_confirm {

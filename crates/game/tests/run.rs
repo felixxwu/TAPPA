@@ -241,6 +241,8 @@ fn buying_a_part_asks_first_and_needs_the_money() {
     g.run_menu_boot();
     g.run_key("garage");
     g.run_key(&format!("car:{car}"));
+    let group = keys(&g)[0].clone();
+    g.run_key(&group);
     assert!(g.run_page().unwrap().entries.iter().all(|e| e.greyed), "nothing is affordable");
     let key = keys(&g)[0].clone();
     g.run_key(&key);
@@ -264,6 +266,8 @@ fn the_buy_confirmation_shows_how_the_part_changes_the_performance_index() {
     g.run_menu_boot();
     g.run_key("garage");
     g.run_key(&format!("car:{car}"));
+    let group = keys(&g)[0].clone();
+    g.run_key(&group);
     let key = keys(&g)[0].clone();
     g.run_key(&key);
     let page = g.run_page().unwrap();
@@ -737,6 +741,7 @@ fn free_roam_upgrades_swap_in_another_cars_engine_and_take_it_back_out() {
     g.run_menu_boot();
     g.run_key("roam");
     g.run_key(UPGRADES);
+    g.run_key("group:Engine swaps");
     let Some(swap) = keys(&g).into_iter().find(|k| k.starts_with("engine:")) else { return };
     assert_ne!(swap, format!("engine:{}", cars[0]), "no row for the engine already in");
     let stock = g.fitted.to_json();
@@ -751,6 +756,9 @@ fn free_roam_upgrades_swap_in_another_cars_engine_and_take_it_back_out() {
     assert!(donor(&g).is_none(), "Take all off takes the engine out too");
     g.run_key(&swap);
     g.run_key("back");
+    assert_eq!(g.systems.run_screen, Screen::RoamParts, "back shows the groups first");
+    g.run_key("back");
+    assert_eq!(g.systems.run_screen, Screen::Roam);
     g.run_key(CHANGE_CAR);
     g.run_key(&format!("car:{}", cars[1]));
     assert!(donor(&g).is_none(), "a new car comes with its own engine");
@@ -770,7 +778,7 @@ fn free_roam_teleports_the_car_to_the_picked_spot() {
 }
 
 #[test]
-fn free_roam_takes_no_damage_and_its_nitrous_never_runs_out() {
+fn free_roam_mends_the_car_steadily_and_its_nitrous_never_runs_out() {
     let Some(mut g) = game() else { return };
     g.run_menu_boot();
     g.run_key("roam");
@@ -780,10 +788,19 @@ fn free_roam_takes_no_damage_and_its_nitrous_never_runs_out() {
     g.run_key("back");
     let full = g.car.drivetrain.engine.config.nitrous_tank_seconds;
     assert!(g.car.drivetrain.engine.config.has_nitrous());
-    g.car.damage.hp = 0.0;
+    g.car.damage.hp = 1.0;
+    g.car.damage.damper_wear = [0.5; 4];
+    g.car.damage.cooling_broken = true;
     g.car.drivetrain.engine.nitrous_charge = 0.0;
     g.tick(&TickInput::default());
-    assert_eq!(g.car.damage.hp, g.car.damage.max_hp);
+    let (hp, max) = (g.car.damage.hp, g.car.damage.max_hp);
+    assert!(hp > 1.0 && hp < max, "mending takes time: {hp}");
+    assert!(g.car.damage.damper_wear[0] < 0.5);
+    g.car.damage.apply_loss(max * 2.0);
+    assert_eq!(g.car.damage.hp, 1.0);
+    g.car.damage.hp = max * 0.9;
+    g.tick(&TickInput::default());
+    assert!(!g.car.damage.cooling_broken);
     assert_eq!(g.car.drivetrain.engine.nitrous_charge, full);
     assert!(!g.systems.wrecked);
     g.run_key(game::world_systems::run::game::roam::LEAVE);

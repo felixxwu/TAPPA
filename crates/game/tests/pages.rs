@@ -1726,6 +1726,7 @@ fn runtime_menu_pages_fit_narrow_windows() {
         Game::new(gw, car)
     };
     let mut cases: Vec<(String, RunPage)> = vec![];
+    let mut group_cases: Vec<(String, RunPage)> = vec![];
     let mut g = game();
     let car_id = g.catalogue.cars[0].get("id").and_then(|v| v.as_str()).unwrap().to_string();
     let other_id = g.catalogue.cars.get(1).and_then(|c| c.get("id")).and_then(|v| v.as_str()).unwrap_or(&car_id).to_string();
@@ -1746,7 +1747,13 @@ fn runtime_menu_pages_fit_narrow_windows() {
         g.systems.run_screen = screen;
         g.systems.parts_car = car_id.clone();
         if let Some(page) = g.run_page() {
+            let groups: Vec<String> = page.entries.iter().filter(|e| e.key.starts_with("group:")).map(|e| e.key.clone()).collect();
             cases.push((format!("{screen:?}"), page));
+            for key in groups {
+                g.run_key(&key);
+                group_cases.push((format!("{screen:?} {key}"), g.run_page().unwrap()));
+                g.run_key("back");
+            }
         }
     }
     g.systems.lobby_offer = Some((other_id.clone(), 1));
@@ -1771,6 +1778,8 @@ fn runtime_menu_pages_fit_narrow_windows() {
     g.systems.run_gift = Some(other_id);
     cases.push(("Victory gift".into(), g.run_page().unwrap()));
     assert_eq!(cases.len(), 18, "covered {} runtime screens", cases.len());
+    assert!(group_cases.len() >= 2, "both parts screens open their groups");
+    cases.extend(group_cases);
     for (w, h) in [(400.0, 640.0), (500.0, 625.0)] {
         for (name, page) in &cases {
             let mut tree = Tree::new();
@@ -1948,6 +1957,49 @@ fn the_parts_grid_moves_by_row_and_column_with_the_pad_and_ends_on_back() {
     assert_eq!(N::handle(&mut tree, nav, Nav::Left), Outcome::Ignored, "the row's left end stops");
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("part:12".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
+}
+
+#[test]
+fn the_garage_groups_move_with_the_pad_and_open_on_accept() {
+    let Some(font) = font() else { return };
+    let mut run = grid_run_page(4);
+    for (i, e) in run.entries.iter_mut().enumerate() {
+        e.key = format!("group:{i}");
+    }
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, &run);
+    tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+    let nav = N::of(&tree, page.root).unwrap();
+    N::update(&mut tree, nav);
+    for (key, to) in [(Nav::Right, "group:1"), (Nav::Down, "back"), (Nav::Up, "group:0"), (Nav::Right, "group:1")] {
+        let o = N::handle(&mut tree, nav, key);
+        assert!(matches!(o, Outcome::Moved(n) if Some(n) == page.node(to)), "{key:?} should land on {to}, got {o:?}");
+    }
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("group:1".into()));
+    assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
+}
+
+#[test]
+fn a_parts_grid_with_room_to_spare_is_centred_and_so_is_each_card() {
+    use ui::layout::Kind;
+    let Some(font) = font() else { return };
+    let area = Rect::new(0.0, 0.0, 1280.0, 900.0);
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, &grid_run_page(3));
+    for _ in 0..4 {
+        tree.layout(page.root, area, &font);
+    }
+    let even = |what: &str, before: f32, after: f32| assert!((before - after).abs() <= 2.0, "{what}: {before} before, {after} after");
+    let label = |text: &str| tree.descendants(page.root).into_iter().find(|&i| matches!(&tree.n(i).kind, Kind::Label { text: t, .. } if t.eq_ignore_ascii_case(text))).unwrap();
+    even("page", tree.n(label("Hatch parts")).rect.y, area.h - tree.n(page.node("back").unwrap()).rect.bottom());
+    let card = |key: &str| tree.ancestors(page.node(key).unwrap()).into_iter().find(|&a| matches!(tree.n(a).kind, Kind::Panel)).unwrap();
+    let (first, last) = (tree.n(card("part:0")).rect, tree.n(card("part:2")).rect);
+    even("row", first.x, area.w - (last.x + last.w));
+    let inside = |f: &dyn Fn(&Kind) -> bool| tree.n(tree.descendants(card("part:0")).into_iter().find(|&i| f(&tree.n(i).kind)).unwrap()).rect;
+    let (icon, price) = (inside(&|k| matches!(k, Kind::Icon { .. })), inside(&|k| matches!(k, Kind::Label { text, .. } if text == "$4,200")));
+    even("card", icon.y - first.y, first.bottom() - price.bottom());
+    let scroll = tree.descendants(page.root).into_iter().find(|&i| matches!(tree.n(i).kind, Kind::Scroll { .. })).unwrap();
+    assert!(tree.n(scroll).rect.bottom() >= first.bottom(), "nothing is cut off");
 }
 
 #[test]

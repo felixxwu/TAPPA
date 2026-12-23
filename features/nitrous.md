@@ -8,7 +8,7 @@ reshaping the car.
 (`apply_part`, system `nitrous`), `crates/physics/src/car.rs` (`Car::physics_process` reads the button).
 
 **Tests:** `crates/engine_sim/src/engine.rs` (`nitrous_drains_only_while_combusting_and_refills_on_reset`),
-`crates/game/tests/run.rs` (`free_roam_takes_no_damage_and_its_nitrous_never_runs_out`,
+`crates/game/tests/run.rs` (`free_roam_mends_the_car_steadily_and_its_nitrous_never_runs_out`,
 `firing_nitrous_heats_the_engine`), `crates/game/tests/touch.rs`
 (`nitrous_counts_as_gas_when_there_is_a_gas_button`, `nitrous_sits_beside_the_gas_button_on_its_row_at_its_height`),
 `crates/game/tests/hud.rs` (`dial_scale_and_gauges`), `crates/game/tests/audio.rs` (the trigger cue),

@@ -1,8 +1,9 @@
 //! Free roam: the main menu's sandbox, where the player drives anywhere with no stage.
 
-use super::{Entry, Row, RunPage, Screen};
+use super::{group_entry, Entry, Row, RunPage, Screen, GROUP_KEY};
 use crate::fitting;
 use crate::pages::pause::PauseModel;
+use crate::tick::TICK_DT;
 use crate::Game;
 use serde_json::json;
 use ui::theme::Role;
@@ -10,8 +11,10 @@ use ui::theme::Role;
 pub const CHANGE_CAR: &str = "Change car";
 pub const UPGRADES: &str = "Upgrades";
 pub const LEAVE: &str = "Leave free roam";
+pub const ROAM_MIN_HP: f64 = 1.0;
 const CLEAR: &str = "clear";
 const ENGINE: &str = "engine:";
+const ENGINE_SWAPS: &str = "Engine swaps";
 pub const ROAM_KEY: &str = "roam_saved";
 
 impl Game {
@@ -45,10 +48,13 @@ impl Game {
     }
 
     pub(crate) fn roam_tick(&mut self) {
+        let heal = self.config.f64("free_roam_heal_hp_per_s") * TICK_DT;
+        let cooling_fails_at = self.car.dcfg.cooling_failure_hp_fraction;
         let d = &mut self.car.damage;
-        d.repair();
-        d.engine_temp = 0.0;
-        self.systems.gave_up_seen = d.gave_up_count;
+        d.heal(heal);
+        if d.health_fraction() > cooling_fails_at {
+            d.cooling_broken = false;
+        }
         let e = &mut self.car.drivetrain.engine;
         if e.config.has_nitrous() {
             e.nitrous_charge = e.config.nitrous_tank_seconds;
@@ -123,8 +129,12 @@ impl Game {
     pub(super) fn roam_key(&mut self, key: &str) {
         match (self.systems.run_screen, key) {
             (_, CHANGE_CAR) => self.run_goto(Screen::RoamCars),
-            (_, UPGRADES) => self.run_goto(Screen::RoamParts),
+            (_, UPGRADES) => {
+                self.reset_part_group();
+                self.run_goto(Screen::RoamParts);
+            }
             (_, LEAVE) => self.roam_leave(),
+            (Screen::RoamParts, "back") if self.close_part_group() => {}
             (Screen::RoamCars | Screen::RoamParts, "back") => self.run_goto(Screen::Roam),
             (Screen::RoamCars, k) => {
                 if let Some(id) = k.strip_prefix("car:").filter(|id| self.catalogue_ids().iter().any(|c| c == id)) {
@@ -137,6 +147,10 @@ impl Game {
             }
             (Screen::RoamParts, CLEAR) => {
                 self.run_strip_parts();
+                self.run_bump();
+            }
+            (Screen::RoamParts, k) if k.starts_with(GROUP_KEY) => {
+                self.systems.part_group = Some(k[GROUP_KEY.len()..].to_string());
                 self.run_bump();
             }
             (Screen::RoamParts, k) if k.starts_with(ENGINE) => {
@@ -202,6 +216,30 @@ impl Game {
         fitting::apply(self);
     }
 
+    fn roam_part_row(&self, id: &str) -> Entry {
+        let (label, blurb) = fitting::shop_label(&self.catalogue, id);
+        let (value, role) = match self.roam_level(id) {
+            0 => ("Off".to_string(), Role::Dim),
+            _ if !fitting::is_system(&self.catalogue, id) => ("On".to_string(), Role::Gold),
+            l => (format!("Level {l}"), Role::Accent),
+        };
+        Entry::new(&format!("part:{id}"), &label).desc(&blurb).value(&value, role).kind(Row::Step)
+    }
+
+    fn roam_engine_rows(&self) -> Vec<Entry> {
+        self.roam_engines()
+            .into_iter()
+            .map(|(car, row)| {
+                let name = row.get("name").and_then(config::Value::as_str).unwrap_or("");
+                let torque = row.get("peak_torque").and_then(config::Value::as_f64).unwrap_or(0.0);
+                let on = fitting::swap_donor(&self.profile.owned) == Some(car.as_str());
+                Entry::new(&format!("{ENGINE}{car}"), &format!("{name} engine"))
+                    .desc(&format!("From the {}, {} Nm", self.car_name(&car), ui::number::grouped(torque.round() as i64)))
+                    .value(if on { "On" } else { "Off" }, if on { Role::Gold } else { Role::Dim })
+            })
+            .collect()
+    }
+
     pub(super) fn roam_page(&self, page: &mut RunPage) -> Option<()> {
         match self.systems.run_screen {
             Screen::Roam => return None,
@@ -225,33 +263,30 @@ impl Game {
                 page.footer = vec![Entry::new("back", "Back")];
             }
             Screen::RoamParts => {
-                page.title = "Upgrades".into();
-                page.header = vec!["Sandbox: any part, any level".into()];
                 page.list = true;
-                page.entries = self
-                    .roam_parts()
-                    .iter()
-                    .map(|id| {
-                        let (label, blurb) = fitting::shop_label(&self.catalogue, id);
-                        let level = self.roam_level(id);
-                        let value = match level {
-                            0 => "Off".to_string(),
-                            _ if !fitting::is_system(&self.catalogue, id) => "On".to_string(),
-                            l => format!("Level {l}"),
-                        };
-                        Entry::new(&format!("part:{id}"), &label).desc(&blurb).value(&value, if level == 0 { Role::Dim } else if value.starts_with("Level") { Role::Accent } else { Role::Gold }).kind(Row::Step)
-                    })
-                    .chain(self.roam_engines().into_iter().map(|(car, row)| {
-                        let text = |k: &str| row.get(k).and_then(config::Value::as_str).unwrap_or("").to_string();
-                        let torque = row.get("peak_torque").and_then(config::Value::as_f64).unwrap_or(0.0);
-                        let on = fitting::swap_donor(&self.profile.owned) == Some(car.as_str());
-                        Entry::new(&format!("{ENGINE}{car}"), &format!("{} engine", text("name")))
-                            .desc(&format!("From the {}, {} Nm", self.car_name(&car), ui::number::grouped(torque.round() as i64)))
-                            .value(if on { "On" } else { "Off" }, if on { Role::Gold } else { Role::Dim })
-                    }))
-                    .chain(std::iter::once(Entry::new(CLEAR, "Take all off")))
-                    .collect();
                 page.footer = vec![Entry::new("back", "Back")];
+                let groups = fitting::groups(&self.catalogue, &self.roam_parts());
+                if let Some(name) = &self.systems.part_group {
+                    page.id = format!("{}:{name}", page.id);
+                    page.title = if name == ENGINE_SWAPS { name.clone() } else { format!("{name} upgrades") };
+                    page.entries = if name == ENGINE_SWAPS { self.roam_engine_rows() } else { groups.iter().filter(|g| g.name == *name).flat_map(|g| &g.parts).map(|id| self.roam_part_row(id)).collect() };
+                } else {
+                    page.title = "Upgrades".into();
+                    page.header = vec!["Sandbox: any part, any level".into()];
+                    page.entries = groups
+                        .iter()
+                        .map(|g| match g.parts.iter().filter(|id| self.roam_level(id) > *self.roam_levels(id).start()).count() {
+                            0 => group_entry(g),
+                            n => group_entry(g).value(&format!("{n} fitted"), Role::Gold),
+                        })
+                        .collect();
+                    if !self.roam_engines().is_empty() {
+                        let e = Entry::new(&format!("{GROUP_KEY}{ENGINE_SWAPS}"), ENGINE_SWAPS);
+                        page.entries.push(if fitting::swap_donor(&self.profile.owned).is_some() { e.value("1 fitted", Role::Gold) } else { e });
+                    }
+                    page.entries.push(Entry::new(CLEAR, "Take all off"));
+                    page.selected = page.entries.iter().position(|e| e.key == self.systems.part_cursor).unwrap_or(0);
+                }
             }
             _ => return None,
         }

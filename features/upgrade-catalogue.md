@@ -42,6 +42,7 @@ levels from those (`fitting::starting_taken`), so the draft can still raise it t
     `mult` multiplies fields. Every value is the NAME of a `config/game.toml` key, never a number,
     so all strengths are tuned in one place. `follows` names the system whose level the part takes
     (turbo with engine, and so on), so it has no card of its own.
+- **`category`** (on every `boosts` row and `swap`; **`kit_category`** for the kits): the group the part sits in on the garage and free-roam upgrade menus, in the order of `CATEGORIES` in `fitting.rs`, which also gives each group its icon (`fitting::groups`); a row without a known one goes in a last group, Other.
 - **`kits`**: the drivetrain conversions, one per `mode` (0 RWD, 1 AWD, 2 FWD) with its `mass_kg`.
   In a record a kit is the part id `drivetrain:<mode>` (`kit_mode`); its mass counts against the
   stock layout's kit. **`kit_price`** is their shared price.
