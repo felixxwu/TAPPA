@@ -64,9 +64,9 @@ impl Game {
     }
 
     pub(crate) fn lobby_dress(&self, page: &mut RunPage) {
-        let on_roadmap = self.systems.run_screen == Screen::Roadmap && self.systems.run.as_ref().map(|r| r.k) == self.systems.lobby_ready;
-        if on_roadmap && self.systems.lobby.is_some() {
-            if let Some(start) = page.entries.first_mut() {
+        let on_ready = self.systems.run_screen == Screen::Ready && self.systems.run.as_ref().map(|r| r.k) == self.systems.lobby_ready;
+        if on_ready && self.systems.lobby.is_some() {
+            if let Some(start) = page.entries.iter_mut().find(|e| e.key == "go") {
                 start.title = "Waiting for others".into();
             }
         }
@@ -106,7 +106,7 @@ impl Game {
                     self.lobby_do(|l| l.accept(id));
                 }
             }
-            (Screen::Roadmap, "go") => {
+            (Screen::Ready, "go") => {
                 let Some(k) = self.systems.run.as_ref().map(|r| r.k) else { return false };
                 self.systems.lobby_ready = Some(k);
                 self.lobby_do(|l| l.ready(k));
@@ -241,7 +241,7 @@ impl Game {
             }
             Event::Go { stage } => {
                 self.systems.lobby_ready = None;
-                if self.systems.run_screen == Screen::Roadmap && self.systems.run.as_ref().is_some_and(|r| r.k == stage) {
+                if self.systems.run_screen == Screen::Ready && self.systems.run.as_ref().is_some_and(|r| r.k == stage) {
                     self.run_goto(Screen::Stage);
                 }
             }

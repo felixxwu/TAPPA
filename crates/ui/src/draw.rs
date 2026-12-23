@@ -67,7 +67,7 @@ impl DrawList {
         }
     }
 
-    fn icon(&mut self, font: &FontMetrics, name: &str, r: Rect, color: Color) {
+    pub fn icon(&mut self, font: &FontMetrics, name: &str, r: Rect, color: Color) {
         if let Some(uv) = font.icon(name) {
             let k = (r.w / uv[2]).min(r.h / uv[3]).floor().max(1.0);
             let (w, h) = (uv[2] * k, uv[3] * k);

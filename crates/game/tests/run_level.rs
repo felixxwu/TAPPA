@@ -56,6 +56,7 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     assert_eq!(game.systems.run_screen, Screen::Roadmap, "the roadmap shows before the stage");
     assert_eq!(game.systems.run.as_ref().unwrap().opponent, opponent);
     game.run_key("go");
+    game.run_key("go");
     let gas = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[0]);
     for _ in 0..60 {
         game.tick(&gas);
@@ -113,6 +114,7 @@ fn a_run_builds_a_stage_holds_the_countdown_and_clears_when_the_route_is_driven(
     game.dev_finish_stage();
     assert_eq!(game.systems.run.as_ref().unwrap().phase, Phase::Countdown, "nothing to skip before the stage is under way");
     game.run_key("go");
+    game.run_key("go");
     for _ in 0..300 {
         game.tick(&TickInput::default());
     }
@@ -132,6 +134,7 @@ fn holding_the_throttle_past_the_finish_line_leaves_the_stopped_car_where_it_is(
     game.run_menu_boot();
     let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
     assert!(game.run_start(&car, &opponent));
+    game.run_key("go");
     game.run_key("go");
     while game.systems.run.as_ref().unwrap().phase == Phase::Countdown {
         game.tick(&TickInput::default());
@@ -250,6 +253,7 @@ fn only_a_menu_over_a_stage_freezes_the_world() {
     assert!(game.run_start(&car, &opponent));
     game.hold_for_menu(true);
     assert!((game.menu_up, game.paused) == (true, false), "the roadmap takes the input but the world moves");
+    game.run_key("go");
     game.run_key("go");
     game.hold_for_menu(false);
     assert!(!game.menu_up && !game.paused);

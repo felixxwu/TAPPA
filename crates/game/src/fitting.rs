@@ -594,6 +594,14 @@ pub fn without_part(owned: &Value, id: &str) -> Value {
     out
 }
 
+pub fn with_part_from(owned: &Value, start: &Value, id: &str) -> Value {
+    let parts = start["parts"].as_array();
+    match parts.into_iter().flatten().find(|p| part_type(id_of(p)) == part_type(id)) {
+        Some(p) => with_part(owned, id_of(p), level_on(start, id_of(p)).unwrap_or(1)),
+        None => without_part(owned, id),
+    }
+}
+
 pub fn level_on(owned: &Value, id: &str) -> Option<i64> {
     let p = owned["parts"].as_array()?.iter().find(|p| id_of(p) == id)?;
     Some(p["level"].as_f64().unwrap_or(1.0) as i64)

@@ -100,6 +100,7 @@ pub struct Shell {
     roadmap_t: f32,
     gift_t: f32,
     damage_t: f32,
+    ready_t: f32,
     pub map_touch: crate::map_input::MapTouch,
 }
 
@@ -122,7 +123,7 @@ impl Shell {
     pub fn with_font(gpu: &Gpu, font: FontMetrics) -> Shell {
         let a = &font.atlas;
         let pass = UiPass::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8Unorm, a.width, a.height, &a.coverage);
-        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, map_touch: Default::default() }
+        Shell { ffb_retry: false, wheel_off: false, wheel_config: None, fullscreen_request: None, safe_px: [0; 4], menu_safe_px: [0; 4], inset: [[0.0; 2]; 2], font, pass, on_surface: false, frame_stretch: 1.0, list: DrawList::default(), tree: Tree::new(), loading: None, menus: { let mut m = Menus::default(); m.probe = Some(probe_devices); m }, touch: game::touch::Controls::new(game::touch::Params::from_config(&config::Config::defaults())), stick: [0; 2], mods: [false; 2], banner: Banner::default(), wrong_way: false, hud: Hud::default(), live: None, mouse: [-1.0, -1.0], window: (1, 1), screen: [1.0, 1.0], perf: Perf::default(), photo: None, eye_set: false, signs_key: None, line_signs: LineSigns::default(), intro_cam: None, idle: Default::default(), previews: None, run_rev: 0, results_t: 0.0, roadmap_t: 0.0, gift_t: 0.0, damage_t: 0.0, ready_t: 0.0, map_touch: Default::default() }
     }
 
     pub fn missing_previews(&self) -> Vec<String> {
@@ -223,6 +224,7 @@ impl Shell {
 
     pub fn preview_run_page(&mut self, page: game::pages::run::RunPage) {
         self.damage_t = 10.0;
+        self.ready_t = 10.0;
         self.menus.open_run(page);
     }
 
@@ -508,10 +510,11 @@ impl Shell {
                 if page.replay || game.flyover_wanted() {
                     self.intro_cam = None;
                 } else {
-                    let radius_key = if page.damage.is_some() { "level_damage_orbit_m" } else { "level_shop_orbit_m" };
+                    let radius_key = if page.damage.is_some() || page.ready.is_some() { "level_damage_orbit_m" } else { "level_shop_orbit_m" };
                     self.start_car_orbit(game, radius_key);
                 }
                 self.offer_dev(game);
+                self.load_tuning(game);
                 self.menus.open_run(page);
             }
             None => {
@@ -719,6 +722,11 @@ impl Shell {
             self.damage_t = if damage.is_some() { self.damage_t + dt } else { 0.0 };
             if let Some(p) = damage {
                 game::pages::damage::paint(p, self.damage_t, area, &self.font, &mut self.list);
+            }
+            let ready = self.menus.ready();
+            self.ready_t = if ready.is_some() { self.ready_t + dt } else { 0.0 };
+            if let Some(p) = ready {
+                game::pages::ready::paint(p, self.ready_t, area, &self.font, &mut self.list);
             }
         }
         self.paint_caret(seconds);

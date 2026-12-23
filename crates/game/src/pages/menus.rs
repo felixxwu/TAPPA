@@ -102,7 +102,7 @@ pub struct Menus {
     pub account: Driver,
     pub remap: Remap,
     run_page: Option<super::run::RunPage>,
-    settings_from_run: bool,
+    from_run: bool,
     pub probe: Option<fn() -> Vec<DeviceReport>>,
     weathers: Vec<String>,
     capture: Option<(usize, usize)>,
@@ -123,7 +123,7 @@ impl Default for Menus {
     fn default() -> Self {
         let mut pause = Pause::default();
         pause.set_armed(true);
-        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, settings_from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0 };
+        let mut m = Menus { pause_model: PauseModel::run(), run_page: None, from_run: false, probe: None, remap: Remap::default(), weathers: vec![], capture: None, wheel: None, busy: None, busy_until: 0.0, tree: Tree::new(), page: None, pause, settings: Settings::new(), model: SettingsModel::default(), tune: [0.0; 4], tune_default: [0.0; 4], tune_split: tune::Split::Hidden, glide: None, account: Driver::default(), popup: None, view: View::Pause, drag: None, scroll: None, slider: None, pressed: None, pressed_again: false, last_card: 0 };
         m.refresh_binds();
         m
     }
@@ -161,6 +161,7 @@ impl Menus {
 
     pub fn close(&mut self) {
         self.pause.resume();
+        self.from_run = false;
         self.popup = None;
         self.page = None;
         self.release_pointer();
@@ -286,13 +287,19 @@ impl Menus {
             View::Settings => {
                 if !self.settings.go_back() {
                     self.pause.leave_settings();
-                    self.view = if self.settings_from_run { View::Run } else { View::Pause };
-                    self.settings_from_run = false;
+                    self.view = if self.from_run { View::Run } else { View::Pause };
+                    self.from_run = false;
                     if self.view == View::Run {
                         self.pause.in_settings = false;
                     }
                 }
                 self.show(None);
+                vec![]
+            }
+            View::Tune if self.from_run => {
+                self.from_run = false;
+                self.view = View::Run;
+                self.show(Some(super::ready::TUNE));
                 vec![]
             }
             View::Tune => {
@@ -522,9 +529,15 @@ impl Menus {
 
     fn run_key(&mut self, key: &str) -> Vec<Effect> {
         if key == "settings" {
-            self.settings_from_run = true;
+            self.from_run = true;
             self.settings.page = SettingsPage::List;
             self.view = View::Settings;
+            self.show(None);
+            return vec![];
+        }
+        if key == super::ready::TUNE {
+            self.from_run = true;
+            self.view = View::Tune;
             self.show(None);
             return vec![];
         }
@@ -548,7 +561,7 @@ impl Menus {
         self.pause.open = true;
         self.pause.in_settings = false;
         self.popup = None;
-        self.settings_from_run = false;
+        self.from_run = false;
         if let Some(spec) = page.confirm.clone() {
             self.popup = Some((Page::new(0), spec));
         }
@@ -596,12 +609,16 @@ impl Menus {
         self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.damage.as_ref())
     }
 
+    pub fn ready(&self) -> Option<&super::ready::Ready> {
+        self.run_page.as_ref().filter(|_| self.run_up()).and_then(|p| p.ready.as_ref())
+    }
+
     pub fn replay_up(&self) -> bool {
         self.run_up() && self.run_page.as_ref().is_some_and(|p| p.replay)
     }
 
     pub fn close_run(&mut self) {
-        if self.is_open() && self.view == View::Run {
+        if self.is_open() && (self.view == View::Run || self.from_run) {
             self.close();
         }
     }

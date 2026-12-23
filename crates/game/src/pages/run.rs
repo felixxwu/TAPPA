@@ -19,6 +19,7 @@ pub struct RunPage {
     pub gift: Option<super::gift::Gift>,
     pub roadmap: Option<super::roadmap::Roadmap>,
     pub damage: Option<super::damage::DamageReport>,
+    pub ready: Option<super::ready::Ready>,
     pub replay: bool,
     pub list: bool,
     pub grid: bool,
@@ -29,7 +30,7 @@ pub struct RunPage {
 }
 
 pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
-    if p.results.is_some() || p.roadmap.is_some() || p.gift.is_some() || p.damage.is_some() || p.replay {
+    if p.results.is_some() || p.roadmap.is_some() || p.gift.is_some() || p.damage.is_some() || p.ready.is_some() || p.replay {
         return button_page(tree, p);
     }
     let selected = p.selected.min(p.entries.len().saturating_sub(1));
@@ -46,7 +47,7 @@ pub fn build(tree: &mut Tree, p: &RunPage) -> Page {
 fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let root = tree.add(None, Kind::Control);
     tree.full_rect(root);
-    if !p.replay && p.damage.is_none() {
+    if !p.replay && p.damage.is_none() && p.ready.is_none() {
         let dim = tree.add(Some(root), Kind::ColorRect);
         tree.full_rect(dim);
         tree.m(dim).color = theme::PANEL_DIM;
@@ -73,7 +74,7 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
             b
         })
         .collect();
-    Nav::attach(tree, root, Opts { first: None, has_back: false, no_grab: false, order: vec![buttons] });
+    Nav::attach(tree, root, Opts { first: buttons.get(p.selected).copied(), has_back: false, no_grab: false, order: vec![buttons] });
     page
 }
 

@@ -72,7 +72,7 @@ async function runWholeGame(page) {
   const loadS = ((Date.now() - started) / 1000).toFixed(1);
   await page.waitForTimeout(3000);
   await shoot('play-1-start');
-  for (let i = 2; i <= 6; i++) {
+  for (let i = 2; i <= 7; i++) {
     await page.keyboard.press('Enter');
     await page.waitForTimeout(3000);
     await shoot(`play-${i}-enter`);
@@ -81,7 +81,7 @@ async function runWholeGame(page) {
   await page.waitForTimeout(4000);
   await page.keyboard.down('KeyA');
   await page.waitForTimeout(1000);
-  await shoot('play-7-driving');
+  await shoot('play-8-driving');
   await page.keyboard.up('KeyA');
   await page.keyboard.up('KeyW');
   const why = await failed();

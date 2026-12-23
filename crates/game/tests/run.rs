@@ -936,9 +936,39 @@ fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
     }
     assert_eq!(g.systems.run.as_ref().unwrap().countdown_s, left, "no countdown behind the roadmap");
     g.run_key("go");
+    assert_eq!(g.systems.run_screen, Screen::Ready);
+    assert_eq!(keys(&g), ["tune", "go"]);
+    g.tick(&TickInput::default());
+    assert_eq!(g.systems.run.as_ref().unwrap().countdown_s, left, "no countdown behind the last screen either");
+    g.run_key("go");
     assert_eq!(g.systems.run_screen, Screen::Stage);
     g.tick(&TickInput::default());
     assert!(g.systems.run.as_ref().unwrap().countdown_s < left);
+}
+
+#[test]
+fn the_ready_screen_lists_the_garage_slots_and_only_what_this_run_added() {
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    let systems = game::fitting::systems(&g.catalogue);
+    let (bought, drafted) = (systems[0].clone(), systems[1].clone());
+    g.profile.set_setting("garage", json!({ car.as_str(): { "bought": [bought], "fitted": [bought] } }), 0.0);
+    g.profile.owned = g.run_record(&car);
+    let mut run = Run::new(&car, "o", 1.0, 3, Params::from_config(&g.config));
+    run.taken = game::fitting::starting_taken(&g.catalogue, &g.profile.owned);
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Ready;
+    let sheet = |g: &Game| g.run_page().unwrap().ready.expect("the ready screen is painted");
+    let m = sheet(&g);
+    assert_eq!(m.slots.len(), g.part_slots());
+    assert_eq!(m.slots.iter().flatten().count(), 1, "one part fitted, the rest empty");
+    assert!(m.upgrades.is_empty(), "a garage part is not an upgrade of this run");
+    g.systems.run.as_mut().unwrap().taken.push((drafted.clone(), 1));
+    g.profile.owned = game::fitting::with_part(&g.profile.owned, &drafted, 2);
+    let m = sheet(&g);
+    assert_eq!(m.upgrades.len(), 1);
+    assert_eq!((m.upgrades[0].name.clone(), m.upgrades[0].level), (game::fitting::part_label(&g.catalogue, &drafted).0, 2));
+    assert!(!m.upgrades[0].change.is_empty());
 }
 
 #[test]
@@ -1666,6 +1696,7 @@ fn starting_the_stage_puts_the_engine_back_at_idle_even_if_it_was_revved_on_the_
         g.tick(&gas);
     }
     assert!(g.car.drivetrain.engine.rpm() > idle * 1.5, "the roadmap ticks rev the engine");
+    g.run_key("go");
     g.run_key("go");
     assert_eq!(g.car.drivetrain.engine.rpm(), idle);
 }

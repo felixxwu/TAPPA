@@ -247,6 +247,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `drive`: Makes `owned` the driven car's record and applies it, with the car's kept tuning in place of the record's (a saved run or free roam may hold an older one). A new way of getting into a car goes through this.
 - `switch_to`: Makes `id` the driven car, with no parts and its kept tuning.
 - `with_part`: `owned` with part `id` at `level`, in place of any of its type it had.
+- `with_part_from`: `owned` with part `id` put back as `start` had it (its level, another part of its type, or none), to measure what a run added.
 - `without_part`: `owned` without part `id`.
 - `level_on`: The level part `id` is at on record `owned`; `None` when it isn't on it.
 - `power_w`: The car's peak power in watts as fielded, with full boost: the most torque × engine speed on the engine's torque curve.
@@ -666,6 +667,15 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `paint`: Scattered but repeatable: a different multiple of an irrational step for each quality.
 - `paint`: A short bounce as the count lands.
 
+## `crates/game/src/pages/ready.rs`
+
+- `(module)`: The page itself only has the two buttons; both panels are painted here, over the undimmed world.
+- `TUNE`: The run key the menus catch themselves to open the tune page; it never reaches the game.
+- `Upgrade::level`, `top`: The level the car is on and the highest it can reach, drawn as filled and empty squares. A system nothing was added to counts as level 1.
+- `Upgrade::change`: What this run's levels changed, against the car as it left the garage.
+- `layout`: Panels sit either side of the car; on a narrow screen they stack. `roomy` rows have an icon and the change under the name; when they don't fit, every row is one line of text.
+- `fit_change`: Drops whole pieces from the end of a long change rather than cutting one short.
+
 ## `crates/game/src/pages/roadmap.rs`
 
 - `(module)`: The briefing before each stage. The page itself only has the start button; everything else is painted here. Cleared stages in the strip fill green one after another, the next one has the green underline, the rest wait dim.
@@ -684,6 +694,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `confirm`: A popup over the page (the draft's before-and-after figures); its keys come back as run keys.
 - `gift`: Set on the gift screen after a won run, painted by `gift::paint` over a lone button.
 - `roadmap`: Set on the roadmap before a stage, painted by `roadmap::paint` over a lone button.
+- `ready`: Set on the last screen before a stage, painted by `ready::paint` over two buttons, with no dimming.
 - `replay`: The stage replay: the game plays on behind a lone button, with no dimming.
 - `list`: Drawn as a list (`entries` are its rows) instead of cards.
 - `header_roles`: A list's header colours, in `header`'s order; plain where it has none.
@@ -1055,7 +1066,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(top level)`: Pick which owned car to drive against it.
 - `(top level)`: The owned cars and what is fitted to each.
 - `(top level)`: One car's parts: buy them, fit them, take them off.
-- `(top level)`: The roadmap before a stage: where the run stands, and the button that starts the countdown.
+- `(top level)`: The roadmap before a stage: where the run stands, and the button to the ready screen.
+- `(top level)`: The last screen before a stage: what is on the car, a way to tune it, and the button that starts the countdown.
 - `(top level)`: A stage is on: no screen.
 - `(top level)`: Just past the finish line: the car brakes to a stop while the margin over the ghost shows; Continue starts the replay.
 - `(top level)`: The stage just driven, replayed on a loop under the director camera, before its results.

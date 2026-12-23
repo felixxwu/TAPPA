@@ -19,9 +19,9 @@ pub const BACKGROUND: [u8; 3] = [64, 77, 89];
 const FRAME: [f32; 2] = [1280.0, 720.0];
 const HUD_GAP: f32 = 18.0;
 
-const PAGES: [&str; 35] = [
+const PAGES: [&str; 36] = [
     "stats", "leaderboard", "damage",
-    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "gift", "opponents", "list",
+    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "ready", "gift", "opponents", "list",
     "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "join_code", "main_in_lobby", "parts", "parts_group", "engines",
     "settings_bindings", "settings_wheel", "settings_devices",
@@ -177,7 +177,8 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
             let actions = ["Cancel", "Repair", "Take engine"].map(|a| game::pages::confirm::Action::new(a, a)).to_vec();
             game::pages::confirm::build(tree, &game::pages::confirm::ConfirmSpec { title: "Take engine?".into(), body: "Radiator damaged: without a repair the engine may overheat before the end of the next stage.".into(), stats, actions, default_index: 1, back_index: 0 })
         }
-        "roadmap" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 3")], roadmap: Some(sample_roadmap()), ..Default::default() }),
+        "roadmap" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Continue")], roadmap: Some(sample_roadmap()), ..Default::default() }),
+        "ready" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new(game::pages::ready::TUNE, "Tune car"), game::pages::common::Entry::new("go", "Start stage 4")], selected: 1, ready: Some(sample_ready()), ..Default::default() }),
         "leaderboard" => game::pages::run::build(tree, &game::pages::run::RunPage { id: "Leaderboard".into(), title: "Stage 3 results".into(), header: vec!["Target 1:58.0".into()], list: true, entries: sample_standings(), footer: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() }),
         "damage" => game::pages::run::build(tree, &game::pages::run::RunPage { id: "Damage".into(), damage: Some(sample_damage()), entries: vec![game::pages::common::Entry::new("damage:upgrade", "Upgrade car"), game::pages::common::Entry::new("damage:repair", "Repair")], ..Default::default() }),
         "results" | "results_level_up" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }),
@@ -293,6 +294,9 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         if name == "roadmap" {
             game::pages::roadmap::paint(&sample_roadmap(), 2.0, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
         }
+        if name == "ready" {
+            game::pages::ready::paint(&sample_ready(), 2.0, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
+        }
         if name == "confirm" {
             let c = game::pages::confirm::build(&mut tree, &game::pages::confirm::wipe_progress(game::pages::settings::RESET_WARNING));
             tree.layout(c.root, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font);
@@ -389,6 +393,13 @@ fn sample_standings() -> Vec<game::pages::common::Entry> {
 
 fn sample_results() -> game::pages::results::Results {
     game::pages::results::Results { title: "Stage 3 cleared".into(), time: "Time 1:52.4   Target 1:58.0".into(), lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200 }
+}
+
+fn sample_ready() -> game::pages::ready::Ready {
+    use game::pages::ready::{Part, Ready, Upgrade};
+    let part = |icon: &str, name: &str| Some(Part { icon: icon.into(), name: name.into() });
+    let up = |icon: &str, name: &str, level, change: &str| Upgrade { icon: icon.into(), name: name.into(), level, top: 3, change: change.into() };
+    Ready { stage: 4, stages: 6, slots: vec![part("turbo", "Turbo"), part("gearbox", "Sequential gearbox"), None], upgrades: vec![up("engine_swap", "Engine", 3, "+68 hp"), up("tire", "Tyres", 2, "+12% grip")] }
 }
 
 fn sample_roadmap() -> game::pages::roadmap::Roadmap {

@@ -46,8 +46,8 @@ unfocused (`Shell::set_away`) there is no wait, and regaining focus snaps back.
 ## Run page orbit
 
 While a run page that isn't a replay or the flyover is open (roadmap, results), the camera circles a
-point 1 m above the car at `level_shop_orbit_m` (28 m). The damage report circles at
-`level_damage_orbit_m` (18 m) so the car fills more of the screen between its two cards.
+point 1 m above the car at `level_shop_orbit_m` (28 m). The damage report and the ready screen circle at
+`level_damage_orbit_m` (18 m) so the car fills more of the screen between the two cards.
 `Shell::start_car_orbit(game, radius_key)` builds it with `Orbit::start_at` and restarts it when the
 radius changes. Both use `level_shop_orbit_rad_s` and start from the bearing the camera had.
 

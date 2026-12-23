@@ -5,6 +5,7 @@ use super::{Params, Phase, Reason, Run, REPAIR};
 use crate::fitting;
 use crate::pages::common::{Entry, Row};
 use crate::pages::confirm::{Action, ConfirmSpec};
+use crate::pages::ready::{self, Ready};
 use crate::pages::run::RunPage;
 use crate::world_systems::roads;
 use crate::Game;
@@ -47,6 +48,7 @@ pub enum Screen {
     Stats,
     Resume,
     Roadmap,
+    Ready,
     Stage,
     Finish,
     Replay,
@@ -275,6 +277,23 @@ impl Game {
     pub fn part_change(&self, id: &str, before: &Value, after: &Value) -> String {
         let line = fitting::change_line(&self.catalogue, &self.authored, &self.config, before, after);
         if line.is_empty() { fitting::part_label(&self.catalogue, id).1 } else { line }
+    }
+
+    fn ready_sheet(&self, run: &Run) -> Ready {
+        let (cat, owned, start) = (&self.catalogue, &self.profile.owned, self.run_record(&run.car));
+        let fitted = self.fitted_parts(&run.car);
+        let slots = (0..self.part_slots()).map(|i| fitted.get(i).map(|p| ready::Part { icon: fitting::part_icon(cat, p), name: fitting::shop_label(cat, p).0 })).collect();
+        let upgrades = run
+            .taken
+            .iter()
+            .map(|(id, _)| (id, run.level(id)))
+            .filter(|(id, level)| *level > fitting::level_on(&start, id).unwrap_or(1))
+            .map(|(id, level)| {
+                let before = fitting::with_part_from(owned, &start, id);
+                ready::Upgrade { icon: fitting::part_icon(cat, id), name: fitting::part_label(cat, id).0, level, top: fitting::max_level(cat, id, run.params.level_max), change: self.part_change(id, &before, owned) }
+            })
+            .collect();
+        Ready { stage: run.k + 1, stages: run.params.stages, slots, upgrades }
     }
 
     pub(crate) fn run_bump(&mut self) {
@@ -577,7 +596,7 @@ impl Game {
     }
 
     pub(crate) fn tick_run(&mut self) {
-        if self.systems.run_screen == Screen::Roadmap {
+        if matches!(self.systems.run_screen, Screen::Roadmap | Screen::Ready) {
             return;
         }
         let Some(mut run) = self.systems.run.take() else { return };
@@ -802,7 +821,13 @@ impl Game {
                     weather: run.params.weather_for(run.k).into(),
                     pay: run.params.stage_pay(run.pay_mult, run.k),
                 });
-                page.entries = vec![Entry::new("go", &format!("Start stage {}", run.k + 1)).icon("resume_run")];
+                page.entries = vec![Entry::new("go", "Continue").icon("resume_run")];
+            }
+            Screen::Ready => {
+                let run = self.systems.run.as_ref()?;
+                page.ready = Some(self.ready_sheet(run));
+                page.entries = vec![Entry::new(crate::pages::ready::TUNE, "Tune car"), Entry::new("go", &format!("Start stage {}", run.k + 1))];
+                page.selected = 1;
             }
             Screen::Finish => {
                 let run = self.systems.run.as_ref()?;
@@ -997,7 +1022,8 @@ impl Game {
                     self.run_goto(Screen::Parts);
                 }
             }
-            (Screen::Roadmap, "go") => {
+            (Screen::Roadmap, "go") => self.run_goto(Screen::Ready),
+            (Screen::Ready, "go") => {
                 self.car.drivetrain.engine.reset();
                 self.run_goto(Screen::Stage)
             }

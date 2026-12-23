@@ -133,10 +133,12 @@ fn racing() -> Option<(Game, Game)> {
         x.systems.run = Some(run);
         x.systems.run_screen = Screen::Roadmap;
     }
-    let start_title = |x: &Game| x.run_page().map(|p| p.entries[0].title.clone()).unwrap_or_default();
+    let start_title = |x: &Game| x.run_page().map(|p| p.entries[1].title.clone()).unwrap_or_default();
+    press(&mut h, "go");
+    press(&mut g, "go");
     press(&mut h, "go");
     pump(&mut h, &mut g);
-    assert_eq!(h.systems.run_screen, Screen::Roadmap, "Go waits for everyone");
+    assert_eq!(h.systems.run_screen, Screen::Ready, "Go waits for everyone");
     assert_eq!(start_title(&h), "Waiting for others");
     assert_ne!(start_title(&g), "Waiting for others");
     press(&mut g, "go");
@@ -186,8 +188,10 @@ fn lobby_players_drive_the_same_stage_after_different_draft_picks() {
         assert_eq!(x.systems.run_screen, Screen::Roadmap, "the rally started for both");
     }
     assert_eq!(line(&h), line(&g), "the first stage is the same road");
-    press(&mut h, "go");
-    press(&mut g, "go");
+    for x in [&mut h, &mut g] {
+        press(x, "go");
+        press(x, "go");
+    }
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
         x.systems.run.as_mut().unwrap().countdown_s = 0.0;
@@ -446,8 +450,10 @@ fn a_wrecked_car_upgraded_instead_of_repaired_starts_the_next_stage_ready_to_wre
     let (Some(mut h), Some(mut g)) = (level_game(), level_game()) else { return };
     link(&mut h, &mut g);
     pick_rally(&mut h, &mut g);
-    press(&mut h, "go");
-    press(&mut g, "go");
+    for x in [&mut h, &mut g] {
+        press(x, "go");
+        press(x, "go");
+    }
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
         x.systems.run.as_mut().unwrap().countdown_s = 0.0;
@@ -474,8 +480,10 @@ fn a_player_wrecked_in_one_stage_drives_the_next_one() {
     let (Some(mut h), Some(mut g)) = (level_game(), level_game()) else { return };
     link(&mut h, &mut g);
     pick_rally(&mut h, &mut g);
-    press(&mut h, "go");
-    press(&mut g, "go");
+    for x in [&mut h, &mut g] {
+        press(x, "go");
+        press(x, "go");
+    }
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
         x.systems.run.as_mut().unwrap().countdown_s = 0.0;
@@ -495,8 +503,10 @@ fn a_player_wrecked_in_one_stage_drives_the_next_one() {
     for x in [&mut h, &mut g] {
         assert_eq!(x.systems.run_screen, Screen::Roadmap);
     }
-    press(&mut h, "go");
-    press(&mut g, "go");
+    for x in [&mut h, &mut g] {
+        press(x, "go");
+        press(x, "go");
+    }
     pump(&mut h, &mut g);
     for x in [&mut h, &mut g] {
         x.systems.run.as_mut().unwrap().countdown_s = 0.0;

@@ -497,6 +497,28 @@ mod menus {
     }
 
     #[test]
+    fn tuning_from_the_ready_screen_comes_back_to_it_and_closes_when_the_stage_starts() {
+        let mut m = Menus::default();
+        let open = |m: &mut Menus| {
+            m.open_run(super::ready_page(&super::sample_ready(1)));
+            m.press(Nav::Left);
+            assert_eq!(m.press(Nav::Accept), vec![]);
+            assert!(m.page.as_ref().unwrap().node("grip_balance").is_some(), "the tune page is up");
+            assert!(m.ready().is_none(), "the panels are not drawn over it");
+        };
+        open(&mut m);
+        assert_eq!(m.press(Nav::Back), vec![]);
+        assert!(m.ready().is_some());
+        assert_eq!(m.tree.focus, m.page.as_ref().unwrap().node("tune"));
+        open(&mut m);
+        m.close_run();
+        assert!(!m.is_open(), "the stage started, so the menu goes");
+        m.open();
+        m.press(Nav::Back);
+        assert!(!m.is_open(), "the pause menu is not left thinking it came from the run");
+    }
+
+    #[test]
     fn the_car_submenu_holds_tune_change_and_upgrades_and_back_returns_to_pause() {
         use game::pages::menus::Effect;
         let Some(font) = font() else { return };
@@ -1794,7 +1816,7 @@ fn runtime_menu_pages_fit_narrow_windows() {
     if let Some(page) = g.run_page() {
         cases.push(("Invite offer".into(), page));
     }
-    for screen in [Screen::Roadmap, Screen::Finish, Screen::Replay, Screen::Cleared, Screen::Leaderboard, Screen::Damage, Screen::Failed, Screen::Over, Screen::Victory] {
+    for screen in [Screen::Roadmap, Screen::Ready, Screen::Finish, Screen::Replay, Screen::Cleared, Screen::Leaderboard, Screen::Damage, Screen::Failed, Screen::Over, Screen::Victory] {
         let mut run = Run::new(&car_id, &other_id, 1.0, 3, Params::from_config(&g.config));
         run.k = 0;
         run.phase = Phase::Over(Reason::TooSlow);
@@ -1811,7 +1833,7 @@ fn runtime_menu_pages_fit_narrow_windows() {
     g.systems.run_screen = Screen::Victory;
     g.systems.run_gift = Some(other_id);
     cases.push(("Victory gift".into(), g.run_page().unwrap()));
-    assert_eq!(cases.len(), 18, "covered {} runtime screens", cases.len());
+    assert_eq!(cases.len(), 19, "covered {} runtime screens", cases.len());
     assert!(group_cases.len() >= 2, "both parts screens open their groups");
     cases.extend(group_cases);
     for (w, h) in [(400.0, 640.0), (500.0, 625.0)] {
@@ -1947,6 +1969,62 @@ fn the_stage_briefing_fits_between_the_title_and_the_start_button() {
         }
     }
     assert!(car_shown.contains(&(640.0, "Rival", true)) && car_shown.contains(&(400.0, "Rival", false)), "{car_shown:?}");
+}
+
+fn sample_ready(upgrades: usize) -> game::pages::ready::Ready {
+    use game::pages::ready::{Part, Ready, Upgrade};
+    let up = Upgrade { icon: "aero".into(), name: "Downforce".into(), level: 2, top: 4, change: "+157 kg downforce at 100 km/h, +15 kg".into() };
+    Ready { stage: 6, stages: 6, slots: vec![Some(Part { icon: "gearbox".into(), name: "Sequential gearbox".into() }), None, None], upgrades: vec![up; upgrades] }
+}
+
+fn ready_page(m: &game::pages::ready::Ready) -> game::pages::run::RunPage {
+    use game::pages::common::Entry;
+    game::pages::run::RunPage { entries: vec![Entry::new("tune", "Tune car"), Entry::new("go", "Start stage 6")], selected: 1, ready: Some(m.clone()), ..Default::default() }
+}
+
+#[test]
+fn the_ready_panels_fit_between_the_title_and_the_buttons_without_touching() {
+    use game::pages::ready;
+    let Some(font) = font() else { return };
+    for (w, h) in [(400.0, 640.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (1280.0, 720.0)] {
+        for n in 0..=5 {
+            let m = sample_ready(n);
+            let area = Rect::new(0.0, 0.0, w, h);
+            let mut tree = Tree::new();
+            let page = game::pages::run::build(&mut tree, &ready_page(&m));
+            tree.layout(page.root, area, &font);
+            let button = tree.n(page.node("go").unwrap()).rect;
+            let lay = ready::layout(&m, area, &font);
+            assert!(lay.parts.right() <= lay.upgrades.x || lay.parts.bottom() <= lay.upgrades.y, "{n} at {w}x{h}");
+            let mut out = ui::DrawList::default();
+            ready::paint(&m, 10.0, area, &font, &mut out);
+            for q in &out.quads {
+                let [x, y, qw, qh] = q.rect;
+                assert!(x >= 0.0 && x + qw <= w && y >= 0.0 && y + qh <= button.y, "{n} at {w}x{h}: {:?} meets {button:?}", q.rect);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_long_change_keeps_only_the_whole_pieces_that_fit() {
+    let Some(font) = font() else { return };
+    let fit = |w| game::pages::ready::fit_change("+34 hp, +21 hp for 60 s", w, &font);
+    assert_eq!(fit(1e6), "+34 hp, +21 hp for 60 s");
+    assert_eq!(fit(font.width("+34 HP,", 1) + 4.0), "+34 hp");
+    assert_eq!(fit(1.0), "");
+}
+
+#[test]
+fn the_ready_screen_does_not_dim_the_world_and_starts_on_the_start_button() {
+    let mut tree = Tree::new();
+    let page = game::pages::run::build(&mut tree, &ready_page(&sample_ready(1)));
+    assert!(!tree.descendants(page.root).into_iter().any(|n| matches!(tree.n(n).kind, ui::layout::Kind::ColorRect)));
+    let nav = ui::nav::Nav::of(&tree, page.root).unwrap();
+    ui::nav::Nav::update(&mut tree, nav);
+    assert_eq!(tree.focus, page.node("go"));
+    ui::nav::Nav::handle(&mut tree, nav, ui::nav::Action::Left);
+    assert_eq!(tree.focus, page.node("tune"));
 }
 
 #[test]
