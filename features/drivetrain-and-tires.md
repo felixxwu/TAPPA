@@ -124,13 +124,10 @@ surface and on flat test ground. `slip_peak` and `slide_ratio` don't change with
 ([weather.md](weather.md)). The weather id is set live by `Game` when the weather changes
 (`crates/game/src/world_systems/mod.rs`).
 
-**Regions** may replace `grass_grip` / `gravel_grip` / `tarmac_grip` for snow; the drivetrain just
-reads the live config ([snow-region.md](snow-region.md)).
-
 ### Surface-specialised compounds
 
 `tire_snow_grip_mult` and `tire_tarmac_grip_mult` let a compound be worth more on snow and less on
-tarmac than on gravel (`tire::surface_mult`): the snow bonus applies in full whenever the region has
+tarmac than on gravel (`tire::surface_mult`): the snow bonus applies in full whenever the ground has
 deep snow (`deep_snow_depth_m > 0`); the tarmac factor is feathered by how much tarmac the contact is
 on (`SurfaceMix::tarmac`); on snow the tarmac factor is skipped. The axes are listed in
 `config/catalogue/tables.json` → `tire_axes`, and `apply_car` resets each to 1 when a car is fielded.

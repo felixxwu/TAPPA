@@ -17,7 +17,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 - Skim this README for the big picture and the crate map at the bottom.
 - Open the feature file that matches what you're working on.
 - Every gameplay/look value lives in `config/game.toml`, and the catalogues (cars, engines,
-  parts, regions, weather) in `config/catalogue/*.json`, both read by `crates/config`. See
+  parts, weather) in `config/catalogue/*.json`, both read by `crates/config`. See
   [configuration.md](configuration.md).
 - Area docs open with a `**Source:**` line and a `**Tests:**` line. Keep both current when you
   change an area (pointing at Rust files), and give any new doc both plus an entry in the index
@@ -35,7 +35,6 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [cloud-save.md](cloud-save.md) | Optional Firebase account — sign-in, Firestore profile sync, conflict resolution |
 | [weather.md](weather.md) | Weather (dry / sandstorm / fog / storm / snow / night) — the `config/catalogue/weather.json` table, how the level drifts and fades between conditions, grip and headlights |
 | [snow-region.md](snow-region.md) | Snow as a whole-map weather: the snowy look, per-surface grip, deep snow you bog down in |
-| [regions.md](regions.md) | `config/catalogue/regions.json` — region look overrides; the level reads only `home`'s look, for its wheel particles and dust |
 | [upgrade-catalogue.md](upgrade-catalogue.md) | Parts and upgrades in `config/catalogue/parts.json` and how `fitting::field` writes them onto a car's config, plus the drive-mode resolver |
 | [tuning.md](tuning.md) | Per-car handling tuning, the last step of `fitting::field` |
 | [aero-parts.md](aero-parts.md) | The rear wing and splitter a car shows when it wears the aero kit |

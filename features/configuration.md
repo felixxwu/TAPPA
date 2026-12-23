@@ -1,7 +1,7 @@
 # Configuration (`config::Config`)
 
 Every gameplay and look tunable is a `key = value` line in `config/game.toml`. The authored
-tables (cars, engines, parts, weather, regions, firing orders) are JSON in
+tables (cars, engines, parts, weather, firing orders) are JSON in
 `config/catalogue/*.json`. Both are compiled into the binary, so changing a value means
 editing the file and rebuilding.
 

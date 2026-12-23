@@ -80,7 +80,7 @@ function setSize(l) {
   coverOverlay.width = coverOverlay.height = SIZE;
   remakeTerrainGeo();
 }
-// Height follows the tree_mix sizes in config/catalogue/regions.json; width is height x the atlas frame's aspect.
+// Height matches TREE_HEIGHT in crates/bake/src/build.rs; width is height x the atlas frame's aspect.
 // `low` is how far the leaves spread from the trunk in the lowest 3 m (tools/tree_low_reach.py), so clearing the road keeps them off it.
 const KINDS = {
   "tree.png": { low: 1.2, h: 9.375, col: "#4f7a2c" },
