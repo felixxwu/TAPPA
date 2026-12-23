@@ -361,6 +361,7 @@ impl Run {
             Phase::Driving => {
                 self.elapsed_s += dt;
                 self.at = p;
+                self.pay.stunts = stunts;
                 let reach = self.params.coin_reach_m;
                 let before = self.coins.len();
                 self.coins.retain(|c| (c[0] - p[0]).hypot(c[1] - p[1]) > reach);
@@ -383,7 +384,7 @@ impl Run {
                         _ => {}
                     }
                     if done {
-                        return self.finish(stunts);
+                        return self.finish();
                     }
                 }
                 false
@@ -410,7 +411,7 @@ impl Run {
         if p > self.params.cut_grace_s { p } else { 0.0 }
     }
 
-    fn finish(&mut self, stunts: i64) -> bool {
+    fn finish(&mut self) -> bool {
         let mult = self.pay_mult;
         let spare = self.target_s - self.total_s();
         if spare < 0.0 {
@@ -422,7 +423,7 @@ impl Run {
             stage,
             fast: ((spare * self.params.fast_per_s * mult).round() as i64).min(stage),
             coins: self.coins_pay(),
-            stunts,
+            stunts: self.pay.stunts,
         };
         self.earned += self.pay.total();
         self.phase = Phase::Cleared;
@@ -942,6 +943,20 @@ mod tests {
         assert_eq!(r.pay.fast, 0);
         assert!(r.pay.coins > 0);
         assert_eq!(r.earned, r.pay.total());
+    }
+
+    #[test]
+    fn a_group_clear_counts_the_stunts_of_a_player_who_wrecked_or_was_too_slow() {
+        for wrecked in [true, false] {
+            let mut r = Run::new("x", "o", 1.0, 1, params());
+            r.begin_stage(straight(11), steady(12));
+            drive_through(&mut r, &[[10.0, 0.0]]);
+            r.elapsed_s = r.target_s + 1.0;
+            r.tick(0.1, if wrecked { [20.0, 0.0] } else { [100.0, 0.0] }, wrecked, 300);
+            assert!(matches!(r.phase, Phase::Over(_)), "wrecked: {wrecked}");
+            r.group_clear();
+            assert_eq!((r.pay.stunts, r.earned), (300, r.pay.stage + r.pay.coins + 300), "wrecked: {wrecked}");
+        }
     }
 
     #[test]

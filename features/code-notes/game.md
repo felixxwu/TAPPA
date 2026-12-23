@@ -1273,7 +1273,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `WEATHER_FLOOR`: The least chance weight any weather keeps, so every one stays possible where allowed.
 - `draw_weather`: A run's weather per stage from the pool (easiest first): the first stage gets the easiest, later stages lean towards harder weather the further in they are, and the last `weather_hard_last` never get the easiest.
 - `Payout`: What a cleared stage paid.
-- `stunts`: Stunt money earned on the stage (already in the purse).
+- `stunts`: Stunt money earned on the stage (already in the purse). Kept up to date while driving, so a player who wrecks or is too slow still has it counted when the lobby clears the stage.
 - `REPAIR`: The old Repair card key, still accepted by `Run::pick` for old saves; repair is chosen on the damage report now.
 - `PACE_SPAN`: Route samples either side of the car's progress the ghost's line is searched over.
 - `opponent`: The car raced against, which a win hands over.
