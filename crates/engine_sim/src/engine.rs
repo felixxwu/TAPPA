@@ -26,6 +26,7 @@ pub struct Engine {
     pub throttle: f64,
     pub torque_ramp: f64,
     pub limiting: bool,
+    limiter_timer: f64,
     pub fuel_cut: bool,
     pub killed: bool,
     pub omega_turbo: f64,
@@ -63,6 +64,7 @@ impl Engine {
             throttle: 0.0,
             torque_ramp: 1.0,
             limiting: false,
+            limiter_timer: 0.0,
             fuel_cut: false,
             killed: false,
             omega_turbo: 0.0,
@@ -230,6 +232,7 @@ impl Engine {
             throttle,
             torque_ramp,
             limiting,
+            limiter_timer,
             fuel_cut,
             killed,
             omega_turbo,
@@ -260,7 +263,7 @@ impl Engine {
         *gear = 1;
         *has_nitrous = config.has_nitrous();
         *nitrous_charge = if *has_nitrous { config.nitrous_tank_seconds } else { 0.0 };
-        for level in [clutch_pedal, shift_timer, throttle, torque_ramp, omega_turbo, boost, sc_boost, misfire_timer] {
+        for level in [clutch_pedal, shift_timer, throttle, torque_ramp, omega_turbo, boost, sc_boost, misfire_timer, limiter_timer] {
             *level = 0.0;
         }
         for flag in [limiting, fuel_cut, killed, bov_event, antilag_active, nitrous_active, nitrous_delivering, nitrous_event, nitrous_emptied, prev_nitrous, bov_armed, prev_shifting] {
@@ -274,7 +277,7 @@ impl Engine {
         }
         self.throttle = throttle_in;
         self.shift_timer = (self.shift_timer - h).max(0.0);
-        let limited = self.update_limiter();
+        let limited = self.update_limiter(h);
         self.fuel_cut = limited || self.update_misfire(h);
         let r = self.rpm();
         let c = &self.config;
@@ -346,16 +349,15 @@ impl Engine {
         0.0
     }
 
-    pub fn update_limiter(&mut self) -> bool {
-        let band_omega = self.config.rev_limiter_band * TAU / 60.0;
-        let redline = self.redline_omega();
-        if self.omega >= redline {
-            if !self.limiting {
-                self.limiter_cut_count += 1;
-            }
+    pub fn update_limiter(&mut self, h: f64) -> bool {
+        let over = self.omega >= self.redline_omega();
+        if self.limiting {
+            self.limiter_timer = (self.limiter_timer - h).max(0.0);
+            self.limiting = over || self.limiter_timer > 0.0;
+        } else if over {
             self.limiting = true;
-        } else if self.omega <= redline - band_omega {
-            self.limiting = false;
+            self.limiter_timer = self.config.rev_limiter_cut_time;
+            self.limiter_cut_count += 1;
         }
         self.limiting
     }
@@ -417,6 +419,7 @@ impl Engine {
         json!({
             "omega": self.omega, "gear": self.gear, "auto": self.auto, "shift_timer": self.shift_timer,
             "throttle": self.throttle, "_torque_ramp": self.torque_ramp, "limiting": self.limiting,
+            "_limiter_timer": self.limiter_timer,
             "fuel_cut": self.fuel_cut, "killed": self.killed, "omega_turbo": self.omega_turbo,
             "boost": self.boost, "bov_event": self.bov_event, "antilag_active": self.antilag_active,
             "sc_boost": self.sc_boost, "nitrous_charge": self.nitrous_charge,
@@ -441,6 +444,7 @@ impl Engine {
         self.throttle = f("throttle");
         self.torque_ramp = f("_torque_ramp");
         self.limiting = b("limiting");
+        self.limiter_timer = f("_limiter_timer");
         self.fuel_cut = b("fuel_cut");
         self.killed = b("killed");
         self.omega_turbo = f("omega_turbo");
@@ -548,7 +552,7 @@ mod tests {
             axle_inertia: 2.0,
             engine_friction_base: 15.0,
             engine_friction_slope: 2.0,
-            rev_limiter_band: 400.0,
+            rev_limiter_cut_time: 0.07,
             damage_misfire_rate_max: 8.0,
             damage_misfire_load_bias: 0.4,
             ..EngineConfig::default()
@@ -598,22 +602,55 @@ mod tests {
     }
 
     #[test]
-    fn rev_limiter_bounces_within_a_band() {
+    fn rev_limiter_bounces_just_under_the_redline_in_neutral() {
         let mut e = engine();
-        let c = cfg();
         e.gear = 0;
         e.omega = e.redline_omega() - 5.0;
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         for i in 0..3000 {
             e.step(0.001, 1.0, 0.0, false);
             if i > 200 {
-                lo = lo.min(e.rpm());
-                hi = hi.max(e.rpm());
+                lo = lo.min(e.omega);
+                hi = hi.max(e.omega);
             }
         }
-        assert!(hi < c.redline_rpm * 1.03);
-        assert!(lo < c.redline_rpm - 30.0);
-        assert!(lo > c.redline_rpm - c.rev_limiter_band - 60.0);
+        assert!(hi < e.redline_omega() * 1.03);
+        assert!(lo < e.redline_omega());
+        assert!(lo > e.redline_omega() * 0.8);
+        assert!(e.limiter_cut_count > 3);
+    }
+
+    #[test]
+    fn a_limiter_cut_lasts_its_set_time_however_slowly_the_revs_fall() {
+        let mut e = engine();
+        e.omega = e.redline_omega();
+        assert!(e.update_limiter(0.001));
+        e.omega = e.redline_omega() - 0.001;
+        let ticks = (0..5000).take_while(|_| e.update_limiter(0.001)).count() as f64;
+        assert!((ticks * 0.001 - e.config.rev_limiter_cut_time).abs() < 0.003);
+    }
+
+    #[test]
+    fn a_limiter_cut_holds_while_the_wheels_keep_the_engine_past_the_redline() {
+        let mut e = engine();
+        e.omega = e.redline_omega() * 1.01;
+        assert!((0..5000).all(|_| e.update_limiter(0.001)));
+        assert_eq!(e.limiter_cut_count, 1);
+        e.omega = e.redline_omega() * 0.99;
+        assert!(!e.update_limiter(0.001));
+    }
+
+    #[test]
+    fn a_limiter_cut_resumes_from_a_snapshot_with_the_same_time_left() {
+        let mut a = engine();
+        a.omega = a.redline_omega();
+        a.update_limiter(0.001);
+        a.omega *= 0.99;
+        (0..10).for_each(|_| assert!(a.update_limiter(0.001)));
+        let mut b = engine();
+        b.restore(&a.snapshot());
+        let left = |e: &mut Engine| (0..5000).take_while(|_| e.update_limiter(0.001)).count();
+        assert_eq!(left(&mut a), left(&mut b));
     }
 
     #[test]

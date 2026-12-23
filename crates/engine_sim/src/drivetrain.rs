@@ -751,7 +751,7 @@ pub fn engine_config_from_json(config: &Value) -> EngineConfig {
     num("clutch_engage_speed", &mut e.clutch_engage_speed);
     num("engine_friction_base", &mut e.engine_friction_base);
     num("engine_friction_slope", &mut e.engine_friction_slope);
-    num("rev_limiter_band", &mut e.rev_limiter_band);
+    num("rev_limiter_cut_time", &mut e.rev_limiter_cut_time);
     num("global_torque_scale", &mut e.global_torque_scale);
     flag("turbo_enabled", &mut e.turbo_enabled);
     num("turbo_inertia", &mut e.turbo_inertia);

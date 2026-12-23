@@ -43,8 +43,10 @@ bouncing rev limiter.
 - `reset()`: back to idle and 1st gear, nitrous tank refilled.
 - `step(h, throttle, driveline_omega, declutch)`: integrate the flywheel and return the clutch torque
   at the axle. `declutch` (the handbrake) opens the clutch, so the engine revs freely and sends no torque.
-- `update_limiter()`: latch fuel cut on at `redline_omega()`, off below it minus `rev_limiter_band`
-  (the bounce); `limiter_cut_count` counts onsets (exhaust flames read it).
+- `update_limiter(h)`: cut fuel at `redline_omega()` for `rev_limiter_cut_time` seconds, and for as long as
+  the revs stay at or over it (a downhill pushing the car). Timed rather than waiting for a set rpm drop,
+  so it stutters in every gear: in top gear the whole car has to slow before the revs fall.
+  `limiter_cut_count` counts onsets (exhaust flames read it).
 - `update_misfire(h)`: damage misfires, drawn from the engine's seeded `rng` (see
   [damage.md](damage.md), [determinism.md](determinism.md)).
 - `compute_shift_speeds()`: upshift speed per gear = speed at `redline_omega()` ×
@@ -121,7 +123,7 @@ only the cut is smoothed. A lift-off isn't ramped, since the term is scaled by t
 feel must gate on `is_lifting_off`, never on `!combusting`, or it retunes gearchanges and the limiter too.
 
 The friction term has two customers: it is both the coasting engine braking and the only thing that pulls
-the revs back down through the limiter's band. Scaling it changes limiter bounce too, so a lift-off-only
+the revs back down off the limiter. Scaling it changes limiter bounce too, so a lift-off-only
 change belongs behind `is_lifting_off`, where it cannot reach the cut path. Tests:
 `limiter_releases_through_friction_under_a_sustained_cut`,
 `a_fuel_cut_at_wide_open_throttle_still_drags_the_revs_down`, `lifting_off_is_throttle_position_only`,
@@ -150,7 +152,7 @@ turbo / supercharger fields. So **the gearbox and flywheel live on the engine**,
 
 ## Related config
 
-`config/game.toml`: `idle_rpm`, `rev_limiter_band`, `engine_friction_base`, `engine_friction_slope`,
+`config/game.toml`: `idle_rpm`, `rev_limiter_cut_time`, `engine_friction_base`, `engine_friction_slope`,
 `global_torque_scale`, `gear_ratios`, `reverse_ratio`, `final_drive`, `clutch_max_torque`,
 `clutch_engage_speed`, `shift_time`, `auto_gearbox`, `upshift_redline_fraction`, `shift_hysteresis`,
 `damage_rev_limit_min_fraction` (the damage rev cap's floor). The engine-owned values are only the

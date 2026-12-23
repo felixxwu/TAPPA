@@ -182,7 +182,8 @@ tuning_brake_authority = 0.3
 tuning_aero_authority = 0.5
 global_torque_scale = 1.0
 idle_rpm = 900.0
-rev_limiter_band = 300.0
+# Seconds the rev limiter cuts fuel for each time the engine reaches the redline.
+rev_limiter_cut_time = 0.07
 engine_inertia = 0.15
 gear_ratios = [6.0, 4.0, 2.9, 2.4, 2.0]
 reverse_ratio = 6.0
