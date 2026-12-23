@@ -1,5 +1,5 @@
-# Checks how crop_splat.py moves and keeps splats, and how car_space.py finds the axles, the up rotation and the length, on synthetic input.
-import os, sys, unittest
+# Checks how crop_splat.py moves and keeps splats, and how car_space.py finds the axles, the up rotation and the whole fit, on synthetic input.
+import contextlib, io, json, os, struct, sys, tempfile, unittest
 from unittest import mock
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'car_splat'))
@@ -134,6 +134,54 @@ class UpRotation(unittest.TestCase):
             R = car_space.rot_from_to(a, z)
             np.testing.assert_allclose(R @ a / np.linalg.norm(a), z, atol=1e-6)
             self.assertAlmostEqual(np.linalg.det(R), 1)
+
+
+class CarSpaceFit(unittest.TestCase):
+    LENGTH = 4.4
+
+    def lopsided_car(self, rng):
+        # A tapered car whose front right and rear left were scanned more densely than the other two corners.
+        def shell(n):
+            sides, y, z = rng.choice([-1, 1], n), rng.uniform(-2.2, 2.2, n), rng.uniform(0.3, 0.9, n)
+            return np.column_stack([sides * (0.9 - 0.04 * y ** 2), y, z])
+        body = shell(12000)
+        extra = shell(4000)
+        roof = np.column_stack([rng.uniform(-0.6, 0.6, 6000), rng.uniform(-1.4, 0.8, 6000), rng.uniform(1.35, 1.4, 6000)])
+        pillars = np.column_stack([rng.choice([-0.65, 0.65], 6000), rng.uniform(-1.4, 0.8, 6000), rng.uniform(0.9, 1.4, 6000)])
+        wheels = []
+        for x in (-0.82, 0.82):
+            for y in (-1.3, 1.3):
+                r, a = 0.3 * np.sqrt(rng.random(3000)), rng.uniform(0, 2 * np.pi, 3000)
+                wheels.append(np.column_stack([x + rng.normal(0, 0.01, 3000), y + r * np.cos(a), 0.3 + r * np.sin(a)]))
+        return np.vstack([body, extra[extra[:, 0] * extra[:, 1] > 0], roof, pillars, *wheels])
+
+    def test_puts_a_lopsided_scan_straight_and_to_scale(self):
+        rng = np.random.default_rng(11)
+        car = self.lopsided_car(rng)
+        floor = np.column_stack([rng.uniform(-6, 6, (60000, 2)), rng.normal(0, 0.003, 60000)])
+        R, scale, shift = random_rotation(rng), 0.7, np.array([1.0, -2.0, 0.5])
+        to_colmap = lambda p: (p @ R.T) / scale + shift
+        points = to_colmap(np.vstack([car, floor]))
+
+        with tempfile.TemporaryDirectory() as work:
+            splat, out = os.path.join(work, 'scan.ply'), os.path.join(work, 'car_space.json')
+            header = 'ply\nformat binary_little_endian 1.0\nelement vertex 0\n' + ''.join(
+                f'property float {p}\n' for p in ('x', 'y', 'z', 'opacity')) + 'end_header\n'
+            car_space.write_ply(splat, header.encode(), np.column_stack([points, np.full(len(points), 4.0)]))
+            with open(os.path.join(work, 'images.bin'), 'wb') as f:
+                f.write(struct.pack('<Q', 24))
+                for i in range(24):
+                    a = 2 * np.pi * i / 24
+                    centre = to_colmap(np.array([5 * np.sin(a), 5 * np.cos(a), 1.5]))
+                    f.write(struct.pack('<I7dI', i, 1, 0, 0, 0, *-centre, 1) + f'{i:05}.jpg'.encode() + b'\0' + struct.pack('<Q', 0))
+            argv = ['car_space.py', splat, work, '--length', str(self.LENGTH), '--front-frame', '00000', '-o', out]
+            with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(io.StringIO()):
+                car_space.main()
+            with open(out) as f:
+                M = np.array(json.load(f)['colmap_to_car']).reshape(4, 4)
+
+        corners = np.array([[x, y, z] for x in (-0.9, 0.9) for y in (-2.2, 2.2) for z in (0.0, 1.4)])
+        np.testing.assert_allclose(to_colmap(corners) @ M[:3, :3].T + M[:3, 3], corners, atol=0.03)
 
 
 if __name__ == '__main__':

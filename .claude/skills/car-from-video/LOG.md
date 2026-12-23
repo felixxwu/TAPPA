@@ -57,7 +57,7 @@ Source: YouTube dealer video lTvC6RTiehA, 4K, 453 s, four exterior shots with ca
 
 - Solve 1: pairing all shots with each other folded the rear onto the front. Solve 2: front-wheel close-ups matched the rear wheel and slid the rear by about a wheelbase, with every frame registered and 0.64 px error, so a splat was trained on it for nothing. Solve 3: without those matches the model split in two. Fix: joined the halves on a painted triangle on the ground. Skill and features updated (pairs, top-down check).
 - Bundle adjustment after the join moved the rear 12 cm, because 3 points linked the halves. Fix: triangulate only.
-- `car_space.py` left the car turned 1.7°. Fix: one-off turn of `car_space.json` on the four wheel centres. Its own wheelbase figure was 2.84 m; the wheel rims measured 2.97 m (spec 2.924).
+- `car_space.py` left the car turned 1.7°. Fix: one-off turn of `car_space.json` on the four wheel centres. Its own wheelbase figure was 2.84 m; the wheel rims measured 2.97 m (spec 2.924). Since fixed in the script: `straighten` turns the car until its sides mirror each other, and the same files now give 2.921 m.
 - `model_scene.py` refuses to overwrite, so a rebuilt scene was silently the old one until the exit code was checked.
 - COLMAP option renamed and `timeout` missing on macOS. Fix: SKILL step 7 and rule 4.
 - The user modelled without `Glass`/`Paint` materials; the windows from the video looked good, so none were added.

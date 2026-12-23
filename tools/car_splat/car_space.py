@@ -9,6 +9,7 @@ from colmap_to_poses import quat_matrix, read_images
 
 TYRE_RADIUS = 0.3
 LENGTH_PERCENTILES = [0.1, 99.9]
+MAX_TURN_DEG = 6
 
 
 def read_ply(path):
@@ -139,6 +140,38 @@ def find_axles(Yp, Xp, Zp, s):
     return axles[0], axles[1]
 
 
+def mirror_overlap(across, along, up, cell):
+    # Share of occupied cells whose left-right mirror image is occupied too, at the best centre line.
+    y, z = (np.floor((v - v.min()) / cell).astype(np.int64) for v in (along, up))
+    x = np.floor((across - np.median(across)) / cell).astype(np.int64)
+    width = 4 * np.abs(x).max() + 100
+    row = (y * (z.max() + 1) + z) * width + width // 2
+    cells = np.unique(row + x)
+    mirrored = np.unique(row - x)
+    return max(np.intersect1d(cells, mirrored + shift, assume_unique=True).size for shift in range(-12, 13)) / cells.size
+
+
+def straighten(P, d):
+    # Turns the nose direction d until the car's left and right sides mirror each other, because a side with more splats pulls the long axis off.
+    cell = np.ptp(np.percentile(P[:, :2] @ d, LENGTH_PERCENTILES)) / 100
+
+    def turned(deg):
+        c, s = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+        return np.array([c * d[0] - s * d[1], s * d[0] + c * d[1]])
+
+    def score(deg):
+        y = turned(deg)
+        return mirror_overlap(P[:, :2] @ [y[1], -y[0]], P[:, :2] @ y, P[:, 2], cell)
+
+    degs = np.linspace(-MAX_TURN_DEG, MAX_TURN_DEG, 8 * MAX_TURN_DEG + 1)
+    scores = np.array([score(deg) for deg in degs])
+    best = degs[scores.argmax()]
+    near = np.abs(degs - best) <= 1
+    a, b, _ = np.polyfit(degs[near] - best, scores[near], 2)
+    turn = best + np.clip(-b / (2 * a), -1, 1) if a < 0 else best
+    return turned(turn), turn
+
+
 def camera_centres(images):
     return np.array([-quat_matrix(q).T @ t for _, _, q, t in images])
 
@@ -190,6 +223,7 @@ def main():
         raise SystemExit(f'frame {frame} is beside the car, not in front of or behind it; pick a frame from an end')
     if cos < 0:
         d = -d
+    d, turn = straighten(P, d)
     Yrow = d
     Xrow = np.array([d[1], -d[0]])
 
@@ -220,7 +254,7 @@ def main():
         print(f'warning: wheelbase {wheelbase:.3f} m is more than 5% from --wheelbase {args.wheelbase:.3f} m', file=sys.stderr)
 
     notes = (f'Floor fit ({n_floor} splats, {tilt:.1f} deg from the camera orbit plane), up points from the floor to the cameras. '
-             f'Nose points at frame {frame}. Mid-axle origin, centre plane x=0. '
+             f'Nose points at frame {frame}, turned {turn:.1f} deg from the long axis so left and right mirror each other. Mid-axle origin, centre plane x=0. '
              f'Scale {s:.5f} m per COLMAP unit from the 0.1-99.9% length of the car cluster ({len(car_idx)} splats). '
              f'Measured: width {width:.3f}, height {height:.3f}, wheelbase {wheelbase:.3f}.')
     out = {'colmap_to_car': M.reshape(-1).tolist(), 'units': 'm', 'length_m': args.length, 'notes': notes}
