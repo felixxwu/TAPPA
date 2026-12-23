@@ -619,9 +619,9 @@ fn building_mesh_on(b: &Building, ground: &dyn Fn(f32, f32) -> f32) -> MeshSourc
 fn weather_particles(game: &Game, id: &str) -> Option<render::effects::Weather> {
     let rows = config::Catalogue::authored().weather;
     let row = config::Catalogue::by_id(&rows, id)?;
-    let num = |key: &str| row.get(key).and_then(config::Value::as_str).and_then(|f| game.config.get(f)).and_then(config::Value::as_f64).unwrap_or(0.0);
+    let num = |key: &str| row.get(key).and_then(config::Value::as_str).and_then(|f| game.config.get(f)).and_then(config::Value::as_f64);
     let kind = row.get("particles").and_then(config::Value::as_str)?;
-    render::effects::Weather::spawn(kind, num("particle_count") as usize, num("wind_dir") as f32, num("particle_speed") as f32)
+    render::effects::Weather::spawn(kind, num("particle_count").unwrap_or(0.0) as usize, num("wind_dir").map(|deg| deg as f32), num("particle_speed").unwrap_or(0.0) as f32)
 }
 
 #[derive(Clone)]

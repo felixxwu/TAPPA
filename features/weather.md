@@ -29,7 +29,7 @@ features it has, never the numbers. Every key but `id` is optional, and an omitt
 | `particles` | particle kind (`"rain"` / `"sand"` / `"snow"`). Omitted ⇒ none | `viewer.rs` `weather_particles` → `render::effects::Weather::spawn` |
 | `particle_count` | key for the particle count | `weather_particles` |
 | `particle_speed` | key for particle speed (m/s). Omitted ⇒ the kind's own speed | `weather_particles` |
-| `wind_dir` | key for the particle heading in degrees | `weather_particles` |
+| `wind_dir` | key for the heading the particles blow towards, in degrees (0 = +X, 90 = +Z): rain leans, snow drifts, sand flies along it. Omitted ⇒ no wind, rain and snow fall straight down | `weather_particles` |
 | `look` | `background_color`, `sun_energy_mult`, `fog_density_mult`, `fog_sky_affect` keys | `Game::look_of` |
 | `sky_panorama` | present only on `night`: fades the night sky in | `Game::look_of` (`Look::night_sky`) |
 | `wind` | crosswind body force: `strength` / `gust` / `dir_deg` keys | `Game::show_weather` → `Car::wind` ([car-physics.md](car-physics.md)) |

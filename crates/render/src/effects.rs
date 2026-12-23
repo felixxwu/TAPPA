@@ -90,12 +90,12 @@ pub struct Weather {
 }
 
 impl Weather {
-    pub fn spawn(kind: &str, count: usize, wind_deg: f32, speed: f32) -> Option<Weather> {
-        let wind = Vec3::new(wind_deg.to_radians().cos(), 0.0, wind_deg.to_radians().sin());
+    pub fn spawn(kind: &str, count: usize, wind_deg: Option<f32>, speed: f32) -> Option<Weather> {
+        let wind = wind_deg.map_or(Vec3::ZERO, |deg| Vec3::new(deg.to_radians().cos(), 0.0, deg.to_radians().sin()));
         let half_box = Vec3::new(20.0, 10.0, 20.0);
         let amount = count.max(1);
         Some(match kind {
-            "rain" => Weather { amount, lifetime: 1.6, half_box, dir: Vec3::NEG_Y, spread_deg: 2.0, vmin: 18.0, vmax: 18.0 * 1.15, quad: [0.02, 0.45], color: [0.85, 0.87, 0.92, 0.5], streak: true },
+            "rain" => Weather { amount, lifetime: 1.6, half_box, dir: (Vec3::NEG_Y + wind * 0.25).normalize(), spread_deg: 2.0, vmin: 18.0, vmax: 18.0 * 1.15, quad: [0.02, 0.45], color: [0.85, 0.87, 0.92, 0.5], streak: true },
             "snow" => {
                 let s = if speed > 0.0 { speed } else { 2.4 };
                 Weather { amount, lifetime: 7.0, half_box, dir: (Vec3::NEG_Y + wind * 0.55).normalize(), spread_deg: 25.0, vmin: s * 0.7, vmax: s * 1.3, quad: [0.07, 0.07], color: [0.97, 0.98, 1.0, 0.85], streak: false }
@@ -732,10 +732,25 @@ mod tests {
     #[test]
     fn weather_wraps_into_a_box_around_the_camera() {
         let mut fx = Effects::new();
-        fx.set_weather(Weather::spawn("snow", 50, 90.0, 2.4));
+        fx.set_weather(Weather::spawn("snow", 50, Some(90.0), 2.4));
         fx.build(Vec3::new(100.0, 5.0, -40.0), &Light::default());
         let eye = Vec3::new(100.0, 5.0, -40.0);
         assert!(!fx.blend.is_empty());
         assert!(fx.blend.iter().all(|v| (Vec3::from(v.pos) - eye).abs().max_element() < 21.0));
+    }
+
+    #[test]
+    fn rain_streaks_lean_the_way_the_wind_blows_and_hang_straight_without_wind() {
+        let lean = |wind_deg: Option<f32>| {
+            let mut fx = Effects::new();
+            fx.set_weather(Weather::spawn("rain", 200, wind_deg, 0.0));
+            fx.build(Vec3::ZERO, &Light::default());
+            let streaks = fx.blend.chunks(6).map(|q| (Vec3::from(q[2].pos) - Vec3::from(q[1].pos)).normalize());
+            streaks.sum::<Vec3>() / 200.0
+        };
+        let (calm, east, south) = (lean(None), lean(Some(0.0)), lean(Some(90.0)));
+        assert!(calm.y < -0.99 && calm.x.abs() < 0.01 && calm.z.abs() < 0.01, "{calm:?}");
+        assert!(east.x > 0.1 && east.z.abs() < 0.01 && east.y < -0.5, "{east:?}");
+        assert!(south.z > 0.1 && south.x.abs() < 0.01 && south.y < -0.5, "{south:?}");
     }
 }
