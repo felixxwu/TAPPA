@@ -205,7 +205,7 @@ impl Persist {
     }
 
     pub fn new_game(&mut self, game: &mut Game) -> crate::cloud::net::Op<crate::cloud::Out> {
-        for k in RETIRED.into_iter().chain([MONEY, CARS, CAR, POSE, RALLY, STATS_KEY, GARAGE_KEY, ROAM_KEY]) {
+        for k in RETIRED.into_iter().chain([MONEY, CARS, CAR, POSE, RALLY, STATS_KEY, GARAGE_KEY, ROAM_KEY, crate::fitting::TUNING_KEY]) {
             game.profile.erase_setting(k, 0.0);
         }
         game.profile.reset_new_game(&*self.store);

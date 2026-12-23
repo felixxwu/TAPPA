@@ -313,6 +313,25 @@ pub fn tuning_default_of(cat: &Catalogue, owned: &Value) -> [f32; 4] {
     TUNE_AXES.map(|(k, _)| car_default_axis(spec, k) as f32)
 }
 
+pub const TUNING_KEY: &str = "car_tuning";
+
+fn keep_tuning(game: &mut Game) {
+    let owned = &game.profile.owned;
+    let Some(id) = owned["model_id"].as_str() else { return };
+    let mut all = game.profile.get_setting(TUNING_KEY).cloned().filter(Value::is_object).unwrap_or_else(|| json!({}));
+    all[id] = owned["tuning"].clone();
+    game.profile.set_setting(TUNING_KEY, all, 0.0);
+}
+
+pub fn drive(game: &mut Game, mut owned: Value) {
+    let kept = owned["model_id"].as_str().and_then(|id| game.profile.get_setting(TUNING_KEY)?.get(id));
+    if let Some(tuning) = kept.filter(|t| t.is_object()) {
+        owned["tuning"] = tuning.clone();
+    }
+    game.profile.owned = owned;
+    apply(game);
+}
+
 pub fn set_tuning(game: &mut Game, key: &str, v: f64) {
     if tune_reach(key).is_none() || !game.profile.owned["model_id"].is_string() {
         return;
@@ -321,6 +340,7 @@ pub fn set_tuning(game: &mut Game, key: &str, v: f64) {
         game.profile.owned["tuning"] = json!({});
     }
     game.profile.owned["tuning"][key] = json!(within_reach(key, v));
+    keep_tuning(game);
     let (damage, engine) = (game.car.damage.clone(), game.car.drivetrain.engine.clone());
     apply(game);
     game.car.damage = damage;
@@ -530,8 +550,7 @@ pub fn start(game: &mut Game) {
 
 pub fn switch_to(game: &mut Game, id: &str) {
     let _ = game.config.set("level_car_id", C::Str(id.into()));
-    game.profile.owned = Value::Null;
-    start(game);
+    drive(game, record(id, &[]));
     game.car.damage.engine_temp = 0.0;
 }
 

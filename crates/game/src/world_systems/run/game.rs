@@ -443,8 +443,7 @@ impl Game {
         self.systems.run_confirm = None;
         self.systems.repair_confirm = false;
         fitting::switch_to(self, id);
-        self.profile.owned = self.run_record(id);
-        fitting::apply(self);
+        fitting::drive(self, self.run_record(id));
         self.respawn_mend();
         let mut run = Run::new(id, opponent, self.price_scale(opponent), self.run_seed(), params);
         run.taken = fitting::starting_taken(&self.catalogue, &self.profile.owned);

@@ -96,8 +96,7 @@ impl Game {
         let owned = saved["owned"].clone();
         let Some(car) = owned["model_id"].as_str().filter(|m| self.catalogue_ids().iter().any(|c| c == m)).map(String::from) else { return };
         fitting::switch_to(self, &car);
-        self.profile.owned = owned;
-        fitting::apply(self);
+        fitting::drive(self, owned);
         let level = self.config.get("level_path").and_then(config::Value::as_str).unwrap_or("");
         if let (true, Some(x), Some(z), Some(yaw)) = (saved["level"] == level, saved["x"].as_f64(), saved["z"].as_f64(), saved["yaw"].as_f64()) {
             self.place_car_at(x, z, yaw as f32);

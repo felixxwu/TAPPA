@@ -1685,3 +1685,38 @@ fn a_saved_run_comes_back_with_the_same_dents_and_bent_wheels() {
     let d = &g.car.damage;
     assert_eq!((d.dents.clone(), d.mounts, d.wheel_toe), before);
 }
+
+#[test]
+fn a_cars_tuning_is_kept_through_runs_free_roam_and_other_cars() {
+    use game::fitting::{set_tuning, switch_to, tuning_default_of, tuning_of};
+    use game::world_systems::run::game::roam::{CHANGE_CAR, LEAVE};
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    let other = g.catalogue_ids().into_iter().find(|id| *id != car).unwrap();
+    switch_to(&mut g, &car);
+    g.run_menu_boot();
+    let brakes = |g: &Game| tuning_of(&g.catalogue, &g.profile.owned)[1];
+    g.run_key("roam");
+    set_tuning(&mut g, "brake_bias", 0.5);
+    g.run_key(CHANGE_CAR);
+    g.run_key(&format!("car:{other}"));
+    assert_eq!(brakes(&g), tuning_default_of(&g.catalogue, &g.profile.owned)[1], "another car has its own tuning");
+    g.run_key(CHANGE_CAR);
+    g.run_key(&format!("car:{car}"));
+    assert_eq!(brakes(&g), 0.5, "back in the tuned car");
+    let tuned = g.car.drivetrain.cfg.brake_bias_front;
+    g.run_key(LEAVE);
+    assert_eq!(brakes(&g), 0.5, "after leaving free roam");
+    set_tuning(&mut g, "brake_bias", -0.5);
+    assert!(g.car.drivetrain.cfg.brake_bias_front < tuned);
+    g.run_key("roam");
+    assert_eq!(brakes(&g), -0.5, "free roam's saved car has the newest tuning");
+    g.run_key(LEAVE);
+    drafting(&mut g);
+    g.run_key("save_quit");
+    assert_eq!(brakes(&g), -0.5, "after a run");
+    set_tuning(&mut g, "brake_bias", 0.25);
+    g.run_key("start");
+    g.run_key("continue");
+    assert_eq!(brakes(&g), 0.25, "a continued run has the newest tuning");
+}

@@ -60,6 +60,7 @@ multiplayer guest's in `guest_auth.json`), never uploaded ([cloud-save.md](cloud
 | `level_car` | `Profile::owned`, the driven car's record (`model_id`, `parts`, `tuning`; see [upgrade-catalogue.md](upgrade-catalogue.md)) |
 | `level_pose` | where the car was parked (`level`, `x`, `z`, `yaw`), written every `POSE_EVERY_S` |
 | `roam_saved` | free roam's car, parts, engine swap and spot (`owned`, `level`, `x`, `z`, `yaw`, `active`); `Game::roam_save`, device-local like `level_pose` |
+| `car_tuning` | each car's Tune sliders, `{car id: tuning}` (`fitting::TUNING_KEY`; see [tuning.md](tuning.md)) |
 | `level_rally` | the rally shown |
 | `STATS_KEY`, `GARAGE_KEY` | run stats and bought parts (`crates/game/src/world_systems/run/`) |
 

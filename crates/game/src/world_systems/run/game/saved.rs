@@ -119,8 +119,7 @@ impl Game {
         let Some(saved) = self.saved_run() else { return self.run_goto(Screen::Main) };
         self.clear_saved_run();
         fitting::switch_to(self, &saved.car);
-        self.profile.owned = saved.owned.clone();
-        fitting::apply(self);
+        fitting::drive(self, saved.owned.clone());
         self.respawn_mend();
         let physics::car::Car { damage: d, dcfg, .. } = &mut self.car;
         d.load_dents(&saved.dents, dcfg);

@@ -488,3 +488,15 @@ fn a_car_parked_across_a_ground_tile_edge_stands_still_while_the_menu_camera_fli
     let (low, high) = heights.iter().fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(*y), hi.max(*y)));
     assert!(high - low < 0.02, "the ground under one side came and went: the car rocked by {} m", high - low);
 }
+
+#[test]
+fn a_run_starts_with_the_tuning_its_car_was_given_before() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue_ids()[0].clone();
+    game.profile.cars = vec![json!(car)];
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    game::fitting::switch_to(&mut game, &car);
+    game::fitting::set_tuning(&mut game, "brake_bias", 0.5);
+    assert!(game.run_start(&car, &opponent));
+    assert_eq!(game::fitting::tuning_of(&game.catalogue, &game.profile.owned)[1], 0.5);
+}
