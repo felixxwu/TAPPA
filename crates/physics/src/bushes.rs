@@ -93,6 +93,9 @@ pub fn soft_drag(car: &Car, gw: &mut GameWorld, strength: f64) {
     gw.world.add_impulse(car.vehicle.id, [-lv.x * s * m, 0.0, -lv.z * s * m]);
 }
 
+const BUILD_RING: i64 = 1;
+const KEEP_RING: i64 = 2;
+
 pub struct Bushes {
     pub params: BushParams,
     pub tiles: BTreeMap<[i64; 2], Vec<BushField>>,
@@ -101,6 +104,17 @@ pub struct Bushes {
 impl Bushes {
     pub fn new(params: BushParams) -> Bushes {
         Bushes { params, tiles: BTreeMap::new() }
+    }
+
+    pub fn stream(&mut self, car: [f64; 2], tile_m: f64, build: impl Fn([i64; 2], &BushParams) -> Vec<BushField>) {
+        let under = car.map(|v| (v / tile_m).floor() as i64);
+        self.tiles.retain(|t, _| (t[0] - under[0]).abs().max((t[1] - under[1]).abs()) <= KEEP_RING);
+        for dx in -BUILD_RING..=BUILD_RING {
+            for dz in -BUILD_RING..=BUILD_RING {
+                let t = [under[0] + dx, under[1] + dz];
+                self.tiles.entry(t).or_insert_with(|| build(t, &self.params));
+            }
+        }
     }
 
     pub fn step(&mut self, car: &Car, gw: &mut GameWorld) {
@@ -114,7 +128,33 @@ impl Bushes {
 
 #[cfg(test)]
 mod tests {
-    use super::drag_torque;
+    use super::{drag_torque, BushParams, Bushes};
+    use std::cell::Cell;
+
+    #[test]
+    fn a_long_drive_keeps_only_the_bush_tiles_round_the_car() {
+        let mut bushes = Bushes::new(BushParams { hit_radius_frac: 1.0, drag_strength: 0.1, drag_torque: 0.0, min_speed_mps: 1.0 });
+        let built = Cell::new(0);
+        let mut stream = |x: f64| {
+            bushes.stream([x, -5.0], 10.0, |_, _| {
+                built.set(built.get() + 1);
+                Vec::new()
+            });
+            bushes.tiles.keys().copied().collect::<Vec<_>>()
+        };
+        for x in 0..1000 {
+            let tiles = stream(x as f64);
+            assert!(tiles.len() <= 15, "{} tiles at {x} m", tiles.len());
+            for near in [[x / 10 - 1, -2], [x / 10, -1], [x / 10 + 1, 0]] {
+                assert!(tiles.contains(&near), "{near:?} missing at {x} m");
+            }
+        }
+        let before = built.get();
+        for x in [1000.0, 999.0, 1000.0, 999.0] {
+            stream(x);
+        }
+        assert_eq!(built.get(), before + 3, "crossing back and forth over a tile edge rebuilt tiles");
+    }
 
     #[test]
     fn drag_torque_turns_the_nose_toward_the_side_the_bush_is_on() {

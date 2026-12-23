@@ -130,7 +130,8 @@ Bushes and spectators are pass-through, so they can't arrest the car; instead th
 speed-scaled drag impulse (`physics::bushes::soft_drag`), shedding a fraction of horizontal
 speed, and the resulting deceleration feeds the rule above for a light chip.
 
-- **Bushes** (`Bushes`, `BushField`, built per cover tile in `Game::stream_world_at`,
+- **Bushes** (`Bushes`, `BushField`, kept for the cover tiles round the car by
+  `Bushes::stream`, called from `Game::stream_world_at`,
   `crates/game/src/load.rs`; small trees under `level_tree_min_hitbox_height_m` join as
   saplings via `Trees::saplings`). Entering a bush above `bush_min_speed_kmh` (one-shot,
   re-arms on leaving) applies `bush_drag_strength` and a yaw torque from `drag_torque` that

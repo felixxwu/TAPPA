@@ -494,7 +494,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `put_car`: Every move of the driven car to a new spot (reset, respawn, teleport, stage start) goes through here: it stops the car dead, so the chase camera drops its velocity history too.
 - `place_car_at`: The car upright on the ground at (`x`, `z`), turned `yaw` radians about the vertical.
 - `focus`: Where the world is built around: the camera, moving with whatever it follows (the car, or a player being watched).
-- `stream_world`: Keeps terrain, trees, fences and bush fields built around the camera, and the ground under the car wherever that is; does nothing for a game made with `Game::new`.
+- `stream_world`: Keeps terrain, trees and fences built around the camera, and the ground and bush fields around the car wherever that is; does nothing for a game made with `Game::new`.
 
 ## `crates/game/src/pages/account.rs`
 

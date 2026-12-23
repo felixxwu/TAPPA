@@ -16,7 +16,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `drag_torque`: Signed yaw torque for a bush at `to_bush` from a car facing `forward`, turning the nose toward the bush.
 - `step`: Runs after the car's own physics process, before the world step.
 - `soft_drag`: A central impulse shedding `strength` of the car's horizontal velocity as of the last body sync.
-- `Bushes`: The bush fields of the cover tiles built so far, keyed by tile.
+- `Bushes`: The bush fields of the cover tiles round the car, keyed by tile.
+- `Bushes::stream`: Builds the tiles next to the car (not the camera, which can be far away) and drops the ones it has left. They are kept one tile further than they are built, so driving along a tile edge doesn't rebuild them.
 
 ## `crates/physics/src/car.rs`
 

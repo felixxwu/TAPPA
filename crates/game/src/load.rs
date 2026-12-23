@@ -252,19 +252,14 @@ impl Game {
         self.cover.stream(here, far_reach, bake.raw.size as i64, &level.cover, &level.json["coverKinds"], &|x, z| bake.height(x, z) as f64);
         if let Some(bushes) = self.bushes.as_mut() {
             let size = streamer.terrain.bake.raw.size as i64;
-            for dx in -1..=1 {
-                for dz in -1..=1 {
-                    let t = [(here[0] / COVER_TILE).floor() as i64 + dx, (here[1] / COVER_TILE).floor() as i64 + dz];
-                    if !bushes.tiles.contains_key(&t) {
-                        let mut fields: Vec<BushField> = bush_spots(&level.cover, size, &level.json["coverKinds"], t).into_iter().map(|(pts, r)| BushField::new(pts, r, &bushes.params)).collect();
-                        if let Some(trees) = &self.trees {
-                            let min = [(t[0] as f64 * COVER_TILE) as f32, (t[1] as f64 * COVER_TILE) as f32];
-                            fields.push(BushField::new(trees.saplings(min, COVER_TILE as f32), SAPLING_RADIUS_M, &bushes.params));
-                        }
-                        bushes.tiles.insert(t, fields);
-                    }
+            bushes.stream([car.x as f64, car.z as f64], COVER_TILE, |t, params| {
+                let mut fields: Vec<BushField> = bush_spots(&level.cover, size, &level.json["coverKinds"], t).into_iter().map(|(pts, r)| BushField::new(pts, r, params)).collect();
+                if let Some(trees) = &self.trees {
+                    let min = [(t[0] as f64 * COVER_TILE) as f32, (t[1] as f64 * COVER_TILE) as f32];
+                    fields.push(BushField::new(trees.saplings(min, COVER_TILE as f32), SAPLING_RADIUS_M, params));
                 }
-            }
+                fields
+            });
         }
     }
 }
