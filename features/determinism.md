@@ -3,7 +3,8 @@
 **Source:** `crates/gdcompat/src/lib.rs` (`Rng`, `fnv1a32`), `crates/gdcompat/src/streams.rs`
 (`make_stream`), `crates/physics/src/drop_check.rs` and `crates/app/src/checks.rs` (the physics checks).
 
-**Tests:** `crates/gdcompat/tests/world_stream.rs`, `crates/game/tests/world_systems.rs`
+**Tests:** `crates/gdcompat/tests/world_stream.rs` (also pins the exact numbers `Rng` and `hash()` give,
+worked out separately from Godot's algorithms), `crates/game/tests/world_systems.rs`
 (`draw_is_deterministic_never_repeats_and_starts_at_first`), the `#[cfg(test)]` module in
 `crates/gdcompat/src/lib.rs` (`rng_state_round_trip_reproduces`, `fnv_of_empty_is_offset_basis`),
 `crates/engine_sim/src/engine.rs` (`snapshot_restore_round_trips_including_rng_state`),
@@ -20,7 +21,7 @@ generator (below).
   `render::emitters` (`dust_puffs`, `wheel_particles`, `engine_smoke`, `exhaust_flames`; the game's effects
   are seeded with `track_seed` in `viewer.rs` `run_game_effects`), `game::audio::Audio::new` (`music`),
   `start_world_systems` (`weather`, seeded from the game seed), `cloud::sync` (`cloud_sync`, backoff
-  jitter, seed 0). `physics::damage::Damage::new` builds its `damage` and `dampers` streams the same
+  jitter, seed 0). `physics::damage::Damage::new` builds its `dampers` stream the same
   way from the game seed.
 - **The game seed** given to `Game::load` is the recording's `seed` (`game::replay::Recording`);
   a car swapped in later (`Game::swap_car`) uses `config/game.toml` `track_seed`.
