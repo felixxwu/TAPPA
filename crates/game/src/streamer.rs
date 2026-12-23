@@ -237,4 +237,30 @@ mod tests {
         assert_eq!(drawn, handed, "some builds added no mesh");
         assert!(ahead.iter().all(|t| s.bodies.contains_key(t)), "the chunk driven into has no collision");
     }
+
+    #[test]
+    fn ground_left_half_built_has_no_old_gaps_in_it_when_it_is_built_again() {
+        let mut s = Streamer::new(terrain(), PlanSettings::default());
+        let (home, away, beside) = ([0.0, 0.0], [5000.0, 0.0], [5000.0, 400.0]);
+        s.settle(home, [0.0, 0.0], 0);
+        let left = s.planner.chunk_of(away);
+        let mut us = 0;
+        while s.holes.get(&left).is_none_or(|m| *m == 0) || !s.chunks.contains_key(&(Level::Mid as u8, left)) {
+            us += 16_667;
+            for work in s.tick(away, [0.0, 0.0], 1.0 / 60.0, us, 2) {
+                let (id, built) = work.run(&s.terrain);
+                s.finish(id, built);
+            }
+        }
+        assert!(!s.chunks.contains_key(&(Level::Far as u8, left)), "the coarse ground came before the fine");
+        s.settle(home, [0.0, 0.0], us);
+        s.settle(beside, [0.0, 0.0], us);
+        let drawn = |c: &Coord| [Level::Mid, Level::Far].iter().any(|l| s.chunks.contains_key(&(*l as u8, *c)));
+        assert!(drawn(&left));
+        for (c, mask) in s.holes.iter().filter(|(c, _)| drawn(c)) {
+            let near = |t: &Coord| s.chunks.contains_key(&(Level::Near as u8, *t));
+            let covered = s.planner.tiles_of_chunk(*c).iter().enumerate().filter(|(_, t)| near(t)).fold(0, |m, (i, _)| m | 1 << i);
+            assert_eq!(*mask, covered, "chunk {c:?} leaves out ground that no near tile draws");
+        }
+    }
 }

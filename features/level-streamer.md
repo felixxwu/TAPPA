@@ -20,7 +20,8 @@ ground surface through `TerrainSurface` (`load.rs`, `Bake::surface_at`).
 **Tests:** `crates/terrain/tests/planner.rs`, `crates/terrain/src/tests.rs`,
 `crates/game/src/streamer.rs` (`the_snow_coming_rebuilds_every_built_chunk_snowy`,
 `a_near_tile_whose_neighbours_changed_while_it_was_building_gets_its_new_edges`,
-`a_driving_car_hands_out_only_builds_that_come_back_as_meshes`).
+`a_driving_car_hands_out_only_builds_that_come_back_as_meshes`,
+`ground_left_half_built_has_no_old_gaps_in_it_when_it_is_built_again`).
 
 `Terrain::build` goes through `terrain::cache::ChunkCache` (`crates/terrain/src/cache.rs`); several terrains can share one cache, as split-screen seats do ([multiplayer.md](multiplayer.md)).
 
@@ -56,7 +57,9 @@ isn't wired into the game ([adaptive-graphics.md](adaptive-graphics.md)).
 **Holes, not overlap:** a chunk's coarse mesh leaves out the cells its near tiles cover;
 `Planner::cut_holes` computes the mask, and the renderer skips a coarse chunk whose tiles
 are all covered and a far chunk that has a mid mesh (`ground_keys` in
-`crates/app/src/viewer.rs`). **Stitching:** a near tile edge that meets coarser ground
+`crates/app/src/viewer.rs`). A coarse mesh that has just been built always gets its mask sent
+again (`Planner::complete` clears `ChunkState::hole_mid`): `Streamer::holes` can still hold the one from
+the last time the camera was there. **Stitching:** a near tile edge that meets coarser ground
 (`mesh::stitch_mask`) is blended onto the coarse line over `STITCH_BLEND_M`
 (`Terrain::stitch`); a neighbour change on any drawn near tile
 (`Change::Restitch`) rebuilds it with the new edges. A tile whose neighbours changed while

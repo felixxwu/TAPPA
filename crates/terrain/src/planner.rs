@@ -773,8 +773,7 @@ impl Planner {
                         st.far_job = None;
                     }
                     if lvl == Level::Mid || !st.mid_mesh {
-                        st.hole_mid = Some(lvl == Level::Mid);
-                        st.hole_mask = 0;
+                        st.hole_mid = None;
                     }
                     out.attached = Some((lvl, job.coord));
                     self.holes_due.insert(job.coord);
