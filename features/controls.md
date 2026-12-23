@@ -20,7 +20,7 @@ menu navigation in `crates/game/tests/pages.rs` and `crates/ui/tests/ui.rs`.
 | `brake_reverse` | S, ↓ | Left trigger | Brake / reverse |
 | `steer_left` / `steer_right` | A / D, ← / → | Left stick X | Steer |
 | `handbrake` | Space, E | A / Cross, B / Circle | Rear-axle handbrake |
-| `nitrous` | Left Shift | X / Square | Held: spray nitrous while on throttle ([nitrous.md](nitrous.md)) |
+| `nitrous` | Left Shift | X / Square | Held: full throttle plus nitrous; does nothing when nitrous is not fitted ([nitrous.md](nitrous.md)) |
 | `cycle_camera` | C | Y / Triangle | Cycle cameras; the choice is saved |
 | `reset_to_road` | R | Right stick click | Put the car back on the nearest road |
 | `look_left` / `look_right` | — | Right stick X | Chase cam free look ([camera.md](camera.md)); not rebindable |

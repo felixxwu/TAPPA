@@ -26,6 +26,13 @@ impl TickInput {
         TickInput(row)
     }
 
+    pub fn with_nitrous_throttle(mut self, fitted: bool) -> TickInput {
+        if fitted && self.strength(CarInput::NITROUS) > 0.0 {
+            self.0[CarInput::ACCELERATE] = 1.0;
+        }
+        self
+    }
+
     pub fn strength(&self, action: usize) -> f32 {
         self.0[action]
     }
@@ -304,6 +311,15 @@ mod tests {
             game.tick(&held);
         }
         game.systems.stuck_s
+    }
+
+    #[test]
+    fn the_nitrous_button_alone_opens_the_throttle_only_when_nitrous_is_fitted() {
+        let row = |gas: f32, nitrous: f32| TickInput::pack(&[gas, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, nitrous, 0.0, 0.0], &[8]);
+        assert_eq!(row(0.0, 1.0).with_nitrous_throttle(true), row(1.0, 1.0));
+        assert_eq!(row(0.3, 1.0).with_nitrous_throttle(true), row(1.0, 1.0));
+        assert_eq!(row(0.0, 1.0).with_nitrous_throttle(false), row(0.0, 1.0));
+        assert_eq!(row(0.3, 0.0).with_nitrous_throttle(true), row(0.3, 0.0));
     }
 
     #[test]

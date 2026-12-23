@@ -51,14 +51,14 @@ const ANGULAR_DAMP: f32 = 0.1;
 pub struct CarInput(pub [f32; 11]);
 
 impl CarInput {
-    const ACCELERATE: usize = 0;
+    pub const ACCELERATE: usize = 0;
     const BRAKE_REVERSE: usize = 1;
     const STEER_LEFT: usize = 2;
     const STEER_RIGHT: usize = 3;
     const HANDBRAKE: usize = 4;
     const SHIFT_UP: usize = 5;
     const SHIFT_DOWN: usize = 6;
-    const NITROUS: usize = 7;
+    pub const NITROUS: usize = 7;
     const CLUTCH: usize = 9;
 
     fn down(&self, i: usize) -> bool {

@@ -204,7 +204,7 @@ impl Seat {
         let s = [c.strength(ACCELERATE), c.strength(BRAKE_REVERSE), c.strength(STEER_LEFT), c.strength(STEER_RIGHT), c.strength(HANDBRAKE), c.strength(SHIFT_UP), c.strength(SHIFT_DOWN), c.strength(NITROUS), 0.0, 0.0];
         let edges = self.controls.take_tick_edges();
         let pressed: Vec<usize> = [(RESET_TO_ROAD, game::tick::TICK_RESET), (SHIFT_UP, game::tick::TICK_SHIFT_UP), (SHIFT_DOWN, game::tick::TICK_SHIFT_DOWN)].into_iter().filter(|(a, _)| edges.just_pressed(*a)).map(|(_, bit)| bit).collect();
-        TickInput::pack(&s, &pressed)
+        TickInput::pack(&s, &pressed).with_nitrous_throttle(self.play.game.car.drivetrain.engine.config.has_nitrous())
     }
 
     pub fn frame(&mut self, gpu: &Gpu, dt_s: f64, seconds: f32) {
