@@ -1,5 +1,6 @@
-//! Draws the car, camera and wheels part-way between the last two physics steps so motion stays smooth when frames and 60 Hz steps drift apart.
+//! Draws the car, camera and wheels part-way between the last two drawn physics steps so motion stays smooth when frames and 60 Hz steps drift apart.
 
+use crate::game_loop::MAX_TICKS_PER_FRAME;
 use glam::{Mat3, Quat, Vec3};
 use std::f32::consts::{PI, TAU};
 
@@ -8,6 +9,7 @@ pub const SNAP_JUMP_M: f32 = 4.0;
 #[derive(Default)]
 pub struct Smooth {
     tick: Option<u64>,
+    steps: u64,
     prev: Snap,
     cur: Snap,
 }
@@ -55,12 +57,14 @@ impl Smooth {
             return;
         }
         let next = Snap { car, view, wheels: Vec::new() };
-        let consecutive = self.tick.is_some_and(|t| t + 1 == tick);
-        if consecutive {
+        let steps = self.tick.and_then(|t| tick.checked_sub(t)).filter(|n| *n <= MAX_TICKS_PER_FRAME as u64);
+        if let Some(steps) = steps {
             self.prev = std::mem::replace(&mut self.cur, next);
+            self.steps = steps;
         } else {
             self.prev = next.clone();
             self.cur = next;
+            self.steps = 1;
         }
         self.tick = Some(tick);
     }
@@ -72,16 +76,21 @@ impl Smooth {
         }
     }
 
+    fn share(&self, alpha: f32) -> f32 {
+        let steps = self.steps.max(1) as f32;
+        (steps - 1.0 + alpha) / steps
+    }
+
     pub fn car(&self, alpha: f32) -> [f32; 12] {
-        blend_pose(&self.prev.car, &self.cur.car, alpha)
+        blend_pose(&self.prev.car, &self.cur.car, self.share(alpha))
     }
 
     pub fn view(&self, alpha: f32) -> [f32; 12] {
-        blend_pose(&self.prev.view, &self.cur.view, alpha)
+        blend_pose(&self.prev.view, &self.cur.view, self.share(alpha))
     }
 
     pub fn wheels(&self, alpha: f32) -> Vec<[f32; 6]> {
-        blend_wheels(&self.prev.wheels, &self.cur.wheels, alpha)
+        blend_wheels(&self.prev.wheels, &self.cur.wheels, self.share(alpha))
     }
 }
 
@@ -123,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_tick_and_a_skipped_tick_draw_the_new_state_without_blending() {
+    fn the_first_tick_and_a_long_gap_draw_the_new_state_without_blending() {
         let mut s = Smooth::default();
         s.push(10, at(0.0), at(0.0));
         s.set_wheels(vec![[0.0; 6]]);
@@ -135,6 +144,22 @@ mod tests {
         s.push(20, at(3.0), at(3.0));
         s.set_wheels(vec![[3.0; 6]]);
         assert!((s.car(0.5)[9] - 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_steady_car_is_drawn_one_step_behind_the_clock_however_many_steps_each_frame_ran() {
+        let mut s = Smooth::default();
+        s.push(10, at(10.0), at(10.0));
+        s.set_wheels(vec![[10.0, 0.0, 0.0, 0.0, 0.0, 0.0]]);
+        for (tick, alpha) in [(11u64, 0.2f32), (13, 0.4), (14, 0.6), (17, 0.0), (19, 1.0)] {
+            let x = tick as f32;
+            s.push(tick, at(x), at(x));
+            s.set_wheels(vec![[x, 0.0, 0.0, 0.0, 0.0, 0.0]]);
+            let want = x - 1.0 + alpha;
+            for got in [s.car(alpha)[9], s.view(alpha)[9], s.wheels(alpha)[0][0]] {
+                assert!((got - want).abs() < 1e-4, "tick {tick}: drew {got}, want {want}");
+            }
+        }
     }
 
     #[test]
