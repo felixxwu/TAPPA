@@ -7,7 +7,8 @@
 
 **Tests:** unit tests in `crates/physics/src/damage.rs`;
 `crates/physics/tests/car_behaviour.rs` (`head_on_collision_costs_hp`,
-`a_gentle_drive_costs_no_hp`, `a_car_jumping_clear_over_a_bush_is_not_slowed_by_it`); `crates/engine_sim/src/engine.rs`
+`a_gentle_drive_costs_no_hp`, `a_car_jumping_clear_over_a_bush_is_not_slowed_by_it`,
+`a_bush_drags_on_the_nose_and_tail_as_it_does_on_the_middle`); `crates/engine_sim/src/engine.rs`
 (`misfire_rate_zero_when_healthy_and_rises_with_load`, `misfire_kills_crank_torque`,
 `rev_limit_scale_lowers_redline_and_shift_points_and_is_clamped`); `crates/game/tests/game.rs`
 (`a_car_at_zero_hp_wrecks_then_respawns_mended`), `level_scene.rs`
@@ -136,7 +137,8 @@ speed, and the resulting deceleration feeds the rule above for a light chip.
   saplings via `Trees::saplings`). Entering a bush above `bush_min_speed_kmh` (one-shot,
   re-arms on leaving) applies `bush_drag_strength` and a yaw torque from `drag_torque` that
   swings the nose toward the bush (zero head-on, strongest side-on). The hit radius is
-  `bush_hit_radius_frac` of the drawn radius, so clipping the edge is forgiven. A car
+  `bush_hit_radius_frac` of the drawn radius, so clipping the edge is forgiven, and is measured
+  from the line down the middle of the car (`CarSpine`), so the nose and tail count too. A car
   jumping clear over a bush (`flies_over`: its lowest point is above the bush's top) isn't touched.
 - **Spectators**: each one knocked over applies `spectator_drag_strength`
   (`Game::step_spectators`, `crates/game/src/tick.rs`). No torque.

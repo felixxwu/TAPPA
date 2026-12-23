@@ -459,6 +459,34 @@ fn a_car_jumping_clear_over_a_bush_is_not_slowed_by_it() {
     assert!(cleared < 1.0, "a jump over its top misses it: {cleared}");
 }
 
+fn speed_lost_sliding_beside_a_bush(from_centre: impl Fn(f32, f32) -> [f32; 2]) -> f32 {
+    let mut sim = Sim::new(&baseline_car(), |_| {}).unwrap();
+    sim.set_velocity([10.0, 0.0, 0.0]);
+    let nose = sim.car.hull_points.iter().map(|p| p[2]).fold(f32::MAX, f32::min);
+    let tail = sim.car.hull_points.iter().map(|p| p[2]).fold(f32::MIN, f32::max);
+    let [x, z] = from_centre(nose, tail);
+    let params = BushParams { hit_radius_frac: 1.0, drag_strength: 0.2, drag_torque: 0.0, min_speed_mps: 1.0 };
+    let mut bushes = Bushes::new(params);
+    let at = sim.pos();
+    bushes.tiles.insert([0, 0], vec![BushField::new(vec![[at.x + x, 4.0, at.z + z]], 1.0, &params)]);
+    sim.car.tick(&mut sim.gw, &CarInput::default(), None, None, Some(&mut bushes));
+    10.0 - sim.car.vehicle.linear_velocity.x
+}
+
+#[test]
+fn a_bush_drags_on_the_nose_and_tail_as_it_does_on_the_middle() {
+    let hits: [(&str, fn(f32, f32) -> [f32; 2]); 3] = [("middle", |_, _| [0.8, 0.0]), ("nose", |nose, _| [0.4, nose - 0.4]), ("tail", |_, tail| [0.4, tail + 0.4])];
+    for (part, at) in hits {
+        let lost = speed_lost_sliding_beside_a_bush(at);
+        assert!(lost > 1.5, "{part}: {lost}");
+    }
+    let misses: [(&str, fn(f32, f32) -> [f32; 2]); 3] = [("side", |_, _| [1.3, 0.0]), ("nose", |nose, _| [0.0, nose - 1.3]), ("tail", |_, tail| [0.0, tail + 1.3])];
+    for (part, at) in misses {
+        let lost = speed_lost_sliding_beside_a_bush(at);
+        assert!(lost < 1.0, "clear of the {part}: {lost}");
+    }
+}
+
 fn drifted_along_x(wind: Option<Wind>) -> Option<f32> {
     let mut sim = Sim::new(&baseline_car(), |_| {})?;
     sim.car.wind = wind;

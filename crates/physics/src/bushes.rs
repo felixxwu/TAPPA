@@ -37,12 +37,35 @@ pub fn drag_torque(forward: [f32; 2], to_bush: [f32; 2], magnitude: f64) -> f64 
     -magnitude * (f[0] * b[1] - f[1] * b[0]) as f64
 }
 
+struct CarSpine {
+    nose: Vec3,
+    tail: Vec3,
+}
+
+impl CarSpine {
+    fn of(car: &Car) -> CarSpine {
+        let (front, back) = car.hull_points.iter().fold((0.0f32, 0.0f32), |(f, b), p| (f.min(p[2]), b.max(p[2])));
+        let at = |z| car.vehicle.transform.xform(Vec3::new(0.0, 0.0, z));
+        CarSpine { nose: at(front), tail: at(back) }
+    }
+
+    fn nearest(&self, x: f32, z: f32) -> Vec3 {
+        let along = self.tail - self.nose;
+        let len2 = along.x * along.x + along.z * along.z;
+        if len2 < 1e-6 {
+            return self.nose;
+        }
+        let t = ((x - self.nose.x) * along.x + (z - self.nose.z) * along.z) / len2;
+        self.nose + along * t.clamp(0.0, 1.0)
+    }
+}
+
 impl BushField {
     pub fn new(bushes: Vec<[f32; 3]>, bush_radius: f64, p: &BushParams) -> BushField {
         BushField { bushes, hit_radius: (bush_radius * p.hit_radius_frac).max(0.01), inside: HashSet::new() }
     }
 
-    pub fn step(&mut self, car: &Car, gw: &mut GameWorld, p: &BushParams) {
+    fn step(&mut self, car: &Car, spine: &CarSpine, gw: &mut GameWorld, p: &BushParams) {
         let xf = &car.vehicle.transform;
         let car_xz = [xf.origin.x, xf.origin.z];
         let z = xf.basis.column(2);
@@ -51,12 +74,12 @@ impl BushField {
         let speed = lv.length() as f64;
         let mut now = HashSet::new();
         for (idx, &[x, height, z]) in self.bushes.iter().enumerate() {
-            let d = [x - car_xz[0], z - car_xz[1]];
-            if ((d[0] * d[0] + d[1] * d[1]).sqrt() as f64) >= self.hit_radius {
+            let touch = spine.nearest(x, z);
+            if (x - touch.x).hypot(z - touch.z) as f64 >= self.hit_radius {
                 continue;
             }
             let entered = !self.inside.contains(&idx);
-            if entered && flies_over(car, gw, height) {
+            if entered && flies_over(car, touch, gw, height) {
                 continue;
             }
             now.insert(idx);
@@ -64,20 +87,19 @@ impl BushField {
                 continue;
             }
             soft_drag(car, gw, p.drag_strength);
-            let tq = drag_torque(forward, d, p.drag_torque) * speed;
+            let tq = drag_torque(forward, [x - car_xz[0], z - car_xz[1]], p.drag_torque) * speed;
             gw.world.add_torque_impulse(car.vehicle.id, [0.0, tq as f32, 0.0]);
         }
         self.inside = now;
     }
 }
 
-fn flies_over(car: &Car, gw: &GameWorld, height: f32) -> bool {
+fn flies_over(car: &Car, touch: Vec3, gw: &GameWorld, height: f32) -> bool {
     let v = &car.vehicle;
     let hull = car.hull_points.iter().map(|p| v.transform.xform(Vec3::new(p[0], p[1], p[2])).y);
     let tyres = v.params.iter().zip(&v.wheels).map(|(p, w)| v.transform.xform(w.position).y - p.radius);
     let lowest = hull.chain(tyres).fold(v.transform.origin.y, f32::min);
-    let o = v.transform.origin;
-    gw.world.cast_ray([o.x, o.y, o.z], [o.x, lowest - height, o.z], 1, Some(car.id)).is_none()
+    gw.world.cast_ray([touch.x, touch.y, touch.z], [touch.x, lowest - height, touch.z], 1, Some(car.id)).is_none()
 }
 
 pub fn soft_drag(car: &Car, gw: &mut GameWorld, strength: f64) {
@@ -118,9 +140,10 @@ impl Bushes {
     }
 
     pub fn step(&mut self, car: &Car, gw: &mut GameWorld) {
+        let spine = CarSpine::of(car);
         for fields in self.tiles.values_mut() {
             for f in fields {
-                f.step(car, gw, &self.params);
+                f.step(car, &spine, gw, &self.params);
             }
         }
     }

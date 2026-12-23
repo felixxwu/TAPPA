@@ -12,7 +12,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/physics/src/bushes.rs`
 
 - `BushField`: One bush layer of one cover tile, with the bushes the car was inside last tick (a bush fires once per entry). Each bush is `[x, height, z]`, the height above the ground it stands on.
-- `flies_over`: Whether the car's lowest point is higher above the ground than the bush is tall. A bush flown over isn't entered, so coming down into it still counts.
+- `CarSpine`: The line down the middle of the car from bumper to bumper. A bush is hit within its radius of the nearest point on it, so the nose and tail count as much as the middle.
+- `flies_over`: Whether the car's lowest point is higher above the ground than the bush is tall, with the ground taken under the part of the car the bush touches. A bush flown over isn't entered, so coming down into it still counts.
 - `drag_torque`: Signed yaw torque for a bush at `to_bush` from a car facing `forward`, turning the nose toward the bush.
 - `step`: Runs after the car's own physics process, before the world step.
 - `soft_drag`: A central impulse shedding `strength` of the car's horizontal velocity as of the last body sync.
