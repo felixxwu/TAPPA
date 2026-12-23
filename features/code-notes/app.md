@@ -346,6 +346,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `scenery_counts`: For the P overlay: the trees packed into the live set and the ground-cover tiles around the camera.
 - `tree_row`: The tree visibility row for a camera at `at`; with the game's level bake it uses that bake's indexed road lookup (`level::Bake::nearest_sample`), else a scan of every road sample.
 - `row_of`: The row for road sample `n`. A row is seen from its first sample, which for a road's first few samples sits on the previous road, so those use the next row.
+- `RoadTrees`: The trees the nearest road sample sees, kept until the row changes: the set of things to draw is rebuilt on most frames, for new grass or ground, and decoding a row can replay up to 63 earlier ones.
 - `wanted`: The keys to draw from `eye`, and how many of them are trees.
 - `game_cover_key`: A key for tuft `k` of layer `li` in game cover tile `t`; the flag bit tells it from a key into the level files' cover.
 - `game_cover_keys`: Adds the tufts of the game's cover tiles that lie within draw range of `eye`.

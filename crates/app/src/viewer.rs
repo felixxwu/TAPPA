@@ -1037,6 +1037,7 @@ pub struct World {
     game_terrain: Keys,
     pub clip: [f32; 2],
     row: i64,
+    road_trees: RoadTrees,
     trees: usize,
 }
 
@@ -1079,7 +1080,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, eye_seated: false, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, trees: 0 })
+        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, eye_seated: false, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
     }
 
     pub fn set_car_source(&mut self, car: CarSource) -> Result<(), String> {
@@ -1152,22 +1153,37 @@ fn tuft_of(layout: &Layout, layer: &str, far: bool) -> Option<usize> {
     layout.tufts.get(&(layer.to_string(), far)).copied()
 }
 
-fn drawn_trees(bake: &LevelBake, row: i64, eye: [f32; 2]) -> Vec<i32> {
-    let mut trees = bake.decoded_row(row);
-    let seen_from_road = trees.len();
+#[derive(Default)]
+struct RoadTrees {
+    row: Option<i64>,
+    ids: Vec<i32>,
+}
+
+impl RoadTrees {
+    fn seen_from(&mut self, bake: &LevelBake, row: i64) -> &[i32] {
+        if self.row != Some(row) {
+            self.ids = bake.decoded_row(row);
+            self.row = Some(row);
+        }
+        &self.ids
+    }
+}
+
+fn drawn_trees(bake: &LevelBake, from_road: &[i32], eye: [f32; 2]) -> Vec<i32> {
+    let mut trees = from_road.to_vec();
     for id in bake.trees_near(eye[0], eye[1], TREES_ALWAYS_DRAWN_M) {
-        if trees[..seen_from_road].binary_search(&id).is_err() {
+        if from_road.binary_search(&id).is_err() {
             trees.push(id);
         }
     }
     trees
 }
 
-fn wanted(inp: &Inputs, layout: &Layout, row: i64, ground: Option<&Keys>, game: &Game, eye: [f32; 2], size: usize) -> (Keys, usize) {
+fn wanted(inp: &Inputs, layout: &Layout, from_road: &[i32], ground: Option<&Keys>, game: &Game, eye: [f32; 2], size: usize) -> (Keys, usize) {
     let mut keys = Keys::with_capacity_and_hasher(size, Default::default());
     keys.extend(ground.into_iter().flatten());
     game_cover_keys(layout, &game.cover, eye, &mut keys);
-    let trees = drawn_trees(&inp.bake, row, eye);
+    let trees = drawn_trees(&inp.bake, from_road, eye);
     keys.extend(trees.iter().map(|&id| match game.felled.is_fallen(id as u32) {
         true => TREE | (game.felled.rev() as u64 & 0xFFFF) << 24 | id as u64,
         false => TREE | id as u64,
@@ -1434,7 +1450,8 @@ impl World {
         if lines_changed || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) || game.felled.rev() != self.felled_rev || game.cover.rev() != self.cover_rev || cell != self.cover_cell {
             (self.felled_rev, self.cover_rev, self.cover_cell, self.cover_tiles) = (game.felled.rev(), game.cover.rev(), cell, game.cover.tiles.len());
             let mut keys;
-            (keys, self.trees) = wanted(&self.inp, &self.layout, row, ground.as_ref(), game, [eye[0], eye[2]], self.live.len());
+            let from_road = self.road_trees.seen_from(&self.inp.bake, row);
+            (keys, self.trees) = wanted(&self.inp, &self.layout, from_road, ground.as_ref(), game, [eye[0], eye[2]], self.live.len());
             keys.extend((0..self.layout.active.len() as u64).map(|i| LINE | self.layout.line_rev << 16 | i));
             changes = self.live.retarget(&keys);
             self.row = row;
@@ -1949,9 +1966,19 @@ mod tests {
             bake.tree_xf.extend([1.0, 0.0, 0.0, x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z]);
         }
         bake.tree_tile_first = std::iter::once(0).chain(std::iter::repeat_n(1, 99)).chain([2]).collect();
-        assert_eq!(drawn_trees(&bake, 0, [0.0, 0.0]), [0], "only what the road sees");
-        assert_eq!(drawn_trees(&bake, 0, [440.0, 450.0]), [0, 1], "the hidden tree beside the camera too");
-        assert_eq!(drawn_trees(&bake, 0, [-440.0, -450.0]), [0], "a tree in both lists once");
+        assert_eq!(drawn_trees(&bake, &bake.decoded_row(0), [0.0, 0.0]), [0], "only what the road sees");
+        assert_eq!(drawn_trees(&bake, &bake.decoded_row(0), [440.0, 450.0]), [0, 1], "the hidden tree beside the camera too");
+        assert_eq!(drawn_trees(&bake, &bake.decoded_row(0), [-440.0, -450.0]), [0], "a tree in both lists once");
+    }
+
+    #[test]
+    fn the_trees_seen_from_the_road_are_decoded_again_only_on_a_new_row() {
+        let two_rows = LevelBake { vis_add: vec![4, 9], vis_add_start: vec![0, 1, 2], vis_rem_start: vec![0, 0, 0], ..Default::default() };
+        let mut road = RoadTrees::default();
+        assert_eq!(road.seen_from(&two_rows, 0), [4]);
+        assert_eq!(road.seen_from(&LevelBake::default(), 0), [4], "the same row is kept, not decoded");
+        assert_eq!(road.seen_from(&two_rows, 1), [4, 9]);
+        assert!(road.seen_from(&two_rows, -1).is_empty(), "off the road's rows");
     }
 
     #[test]
