@@ -710,7 +710,7 @@ adaptive_near_lead_s = 2.5
 
 # Rally runs
 run_stages = 6
-run_stage_first_m = 1000.0
+run_stage_first_m = 750.0
 run_stage_length_growth = 1.2
 # Each rally (opponents cheapest first) starts this much longer than the one before.
 run_rally_first_step_m = 150.0
