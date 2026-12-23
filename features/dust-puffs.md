@@ -73,7 +73,7 @@ puffs near the lens shrink to nothing.
 wheel raises dust when it is in contact, its horizontal ground speed is at least
 `dust_puff_min_speed_mps` **or the tyre is sliding**, and `Dust::colour_for` gives a
 colour: nothing where the road weight is under `ROAD_WEIGHT_MIN` (grass), the tarmac
-colour where the tarmac weight is over `TARMAC_WEIGHT_MAX`, otherwise the gravel colour.
+colour where the road under the wheel is mostly tarmac (`WheelIn::on_tarmac`), otherwise the gravel colour.
 
 **Tarmac only smokes while a tyre slides.** A wheel is sliding when its grip usage (the
 drivetrain's `wheel_grip_usage`, the combined figure the H overlay's tyre curves show) is at least

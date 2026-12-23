@@ -4,7 +4,8 @@
 (`Effects::build_marks`, `EffectsPass`), `crates/app/src/viewer.rs` (`game_effect_inputs`,
 `run_game_effects`).
 
-**Tests:** `crates/render/src/effects.rs` (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`).
+**Tests:** `crates/render/src/effects.rs` (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`),
+`crates/render/src/emitters.rs` (`a_clean_wheel_on_the_grassy_edge_of_a_tarmac_road_leaves_no_gravel_rut`).
 
 `Marks` lays tyre marks behind the player's car's wheels while it drives on the road, one `Ribbon` per
 wheel. The mark depends on the surface under each wheel:
@@ -36,8 +37,9 @@ Every ribbon point carries its own alpha, so a mark deepens through a corner.
 ## Surface
 
 `game_effect_inputs` reads each wheel's surface mix from `Game::surface` (`surface_at`). A wheel marks
-only where the road weight is above `MARK_ROAD_MIN`; the tarmac weight, split at `TARMAC_WEIGHT_MAX`
-(0.5, the same midpoint the road colour and grip feather across), picks tarmac or gravel.
+only where the road weight is above `MARK_ROAD_MIN`; tarmac or gravel is
+whichever makes up more of the road under it (`WheelIn::on_tarmac`), so the grassy edge of a tarmac road
+still counts as tarmac.
 
 ## Width and direction
 

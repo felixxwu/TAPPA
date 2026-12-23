@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 
 const TAU: f32 = std::f32::consts::TAU;
 const ROAD_WEIGHT_MIN: f32 = 0.5;
-const TARMAC_WEIGHT_MAX: f32 = 0.5;
+const TARMAC_SHARE_MIN: f32 = 0.5;
 const ICE_WEIGHT_MAX: f32 = 0.5;
 const MARK_ROAD_MIN: f32 = 0.05;
 
@@ -214,6 +214,12 @@ pub struct WheelIn {
     pub snowy: bool,
 }
 
+impl WheelIn {
+    fn on_tarmac(&self) -> bool {
+        self.tarmac_weight > self.road_weight * TARMAC_SHARE_MIN
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct CarIn {
     pub basis: Mat3,
@@ -357,7 +363,7 @@ impl Dust {
             let mut tint = None;
             if rate > 0.0 && !p.wet && w.ice_weight < ICE_WEIGHT_MAX {
                 tint = self.colour_for(p, w);
-                if w.tarmac_weight > TARMAC_WEIGHT_MAX && !sliding {
+                if w.on_tarmac() && !sliding {
                     tint = None;
                 }
             }
@@ -381,7 +387,7 @@ impl Dust {
         if w.snowy && w.road_weight < 1.0 {
             return Some(p.dust_snow_color);
         }
-        Some(if w.tarmac_weight > TARMAC_WEIGHT_MAX { p.dust_tarmac_color } else { p.dust_color })
+        Some(if w.on_tarmac() { p.dust_tarmac_color } else { p.dust_color })
     }
 
     fn puff(&mut self, p: &Params, cp: Vec3, base_vel: Vec3, c: [f32; 4]) -> usize {
@@ -495,7 +501,7 @@ impl Marks {
                 self.ribbons[k].cut();
                 continue;
             }
-            if w.tarmac_weight > TARMAC_WEIGHT_MAX {
+            if w.on_tarmac() {
                 colour = p.mark_tarmac_color;
                 let usage = w.grip_usage;
                 strength = if p.mark_grip_max <= p.mark_grip_min {
@@ -800,5 +806,23 @@ mod tests {
         car.limiter_cuts = 2;
         flames.tick(&p, 1.0 / 60.0, &car);
         assert!(flames.lit);
+    }
+
+    #[test]
+    fn a_clean_wheel_on_the_grassy_edge_of_a_tarmac_road_leaves_no_gravel_rut() {
+        let mut p = Params::defaults();
+        p.marks_enabled = true;
+        let marked = |road_weight: f32, tarmac_weight: f32| {
+            let mut marks = Marks::default();
+            for i in 0..10 {
+                let vel = Vec3::new(0.0, 0.0, 20.0);
+                let pos = Vec3::new(0.0, 0.35, i as f32);
+                let wheel = WheelIn { contact: true, radius: 0.35, pos, vel, forward: Vec3::Z, omega: 0.0, grip_usage: 0.0, long_grip_usage: 0.0, force_n: 1e6, driven: true, front: false, road_weight, tarmac_weight, ice_weight: 0.0, snowy: false };
+                marks.tick(&p, &CarIn { vel, ..CarIn::at_rest(pos) }, &[wheel]);
+            }
+            marks.ribbons[0].points.len() > 1
+        };
+        assert!(marked(1.0, 0.0) && marked(0.4, 0.0), "gravel takes a rut, at its edge too");
+        assert!(!marked(1.0, 1.0) && !marked(0.4, 0.4), "tarmac takes none, at its edge either");
     }
 }

@@ -32,7 +32,8 @@ ground surface through `TerrainSurface` (`load.rs`, `Bake::surface_at`).
 `horizon_block_chunks`. `PlanSettings` adds the rings and policy: `mid_radius` (in
 chunks), `far_radius`, `horizon_radius_m` (0 turns the horizon off), the mid band's squash
 (`mid_side_frac`, `mid_back_frac`, `mid_squash_speed_mps`), `collision_rush_s`,
-`far_lead_chunks`, `near_lead_s` and `full_detail`. The game uses `PlanSettings::default()`.
+`far_lead_chunks`, `near_lead_s` and `full_detail`. The game uses `PlanSettings::default()` with
+`near_lead_s` from the config.
 `Planner::apply_rings` can change the mid and far rings live and frees what falls outside
 at once, but only tests call it.
 
