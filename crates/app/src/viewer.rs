@@ -2036,8 +2036,8 @@ mod tests {
             let source = pollster::block_on(load_car_source(&paths, id)).unwrap_or_else(|e| panic!("car {id}: {e}"));
             assert_eq!(source.wheels.len(), 4, "car {id}");
             assert!(source.parts.iter().any(|p| !p.wheel && !p.vertices.is_empty()), "car {id} has no body mesh");
-        }
             assert!(source.rig.is_some(), "car {id} has no visible suspension");
+        }
     }
 
     #[test]
