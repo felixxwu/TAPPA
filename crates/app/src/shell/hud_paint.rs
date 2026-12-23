@@ -38,16 +38,9 @@ impl Shell {
         if self.hud.impact_flash > 0.0 {
             self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [1.0, 0.15, 0.1, self.hud.impact_flash]);
         }
-        if !covered {
-            self.hud.dial.paint([r[0], r[1]], r[2], &self.font, seconds, &mut self.list);
-        }
         if game.debug_overlay != DebugOverlay::Off {
             self.paint_debug(game);
             chrome::paint_yaw(screen, lift, &game.car.yaw, &self.font, &mut self.list);
-        }
-        if !covered && !self.hud.cooling_text.is_empty() {
-            let w = self.font.width(&self.hud.cooling_text, 1);
-            self.list.shadowed_text(&self.font, &self.hud.cooling_text, (r[0] + r[2] - w).round(), r[1] - self.font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
         }
         let wrong = game.wrong_way();
         if wrong && !self.wrong_way {
@@ -55,7 +48,6 @@ impl Shell {
         }
         self.wrong_way = wrong;
         self.banner.tick(dt);
-        self.banner.paint(screen, &self.font, &mut self.list);
         let mirror_bottom = (game::hud::live::mirror_shown(game) && !self.eye_set && self.photo.is_none() && self.loading.is_none()).then(|| {
             let r = game::hud::live::mirror_rect(self.screen, &game.config, self.frame_stretch);
             r[1] + r[3] - self.inset[0][1]
@@ -63,12 +55,26 @@ impl Shell {
         if self.live.is_none() {
             self.live = LiveHud::new(game);
         }
+        let mut top_bottom = 0.0;
+        if let Some(live) = &mut self.live {
+            live.lift = lift;
+            live.mirror_bottom = mirror_bottom;
+            live.update(game, dt);
+            if !self.menus.is_open() {
+                top_bottom = live.paint_top(game, screen, &self.font, &mut self.list);
+            }
+        }
+        self.banner.paint(screen, top_bottom, &self.font, &mut self.list);
+        if !covered {
+            self.hud.dial.paint([r[0], r[1]], r[2], &self.font, seconds, &mut self.list);
+        }
+        if !covered && !self.hud.cooling_text.is_empty() {
+            let w = self.font.width(&self.hud.cooling_text, 1);
+            self.list.shadowed_text(&self.font, &self.hud.cooling_text, (r[0] + r[2] - w).round(), r[1] - self.font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
+        }
         let (pan, zoom) = (self.map_touch.pan_dir(), self.map_touch.zoom_dir());
         let Some(live) = &mut self.live else { return };
         let map_open = live.page.open;
-        live.lift = lift;
-        live.mirror_bottom = mirror_bottom;
-        live.update(game, dt);
         if !self.menus.is_open() {
             live.map_tick(pan, zoom, dt, screen);
         }

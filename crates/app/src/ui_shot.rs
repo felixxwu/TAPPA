@@ -2,6 +2,7 @@
 
 use game::hud::banner::Banner;
 use game::hud::chrome;
+use game::hud::live::{self, TopItem};
 use game::hud::minimap::{self, Minimap, MinimapCfg};
 use game::hud::minimap_paint::{self, MapData};
 use game::hud::dial::{self, Dial};
@@ -88,6 +89,10 @@ fn paint_hud(name: &str, font: &ui::FontMetrics, list: &mut DrawList) {
         banner.show(t, s);
         banner.tick(1.0);
     }
+    let labels = st["top"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).map(|t| TopItem::Label(t.into(), ui::theme::INK));
+    let items: Vec<TopItem> = st["gap"].as_f64().map(TopItem::Gap).into_iter().chain(labels).collect();
+    let top = live::paint_top_stack(FRAME, live::top_label_start(st["mirror_bottom"].as_f64().map(|b| b as f32)), &items, font, list);
+    banner.paint(FRAME, top, font, list);
     let r = dial::home_rect(FRAME, HUD_GAP);
     hud.dial.paint([r[0], r[1]], r[2], font, 0.0, list);
     if hud.impact_flash > 0.0 {
@@ -97,7 +102,6 @@ fn paint_hud(name: &str, font: &ui::FontMetrics, list: &mut DrawList) {
         let w = font.width(&hud.cooling_text, 1);
         list.shadowed_text(font, &hud.cooling_text, (r[0] + r[2] - w).round(), r[1] - font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
     }
-    banner.paint(FRAME, font, list);
 }
 
 fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {

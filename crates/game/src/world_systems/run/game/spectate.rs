@@ -41,13 +41,12 @@ impl Game {
         Some((label, wait))
     }
 
-    pub fn spectate_delta(&self) -> Option<(String, bool)> {
+    pub fn spectate_delta(&self) -> Option<f64> {
         let pose = self.spectate_pose()?;
         let run = self.systems.run.as_ref().filter(|r| pose.stage == r.k)?;
         let facing = physics::vehicle::basis_from_quat(pose.rot).column(2);
         let pace = pace_at(&run.ghost_line, &run.pace, [pose.pos[0], pose.pos[2]], [-facing.x, -facing.z])?;
-        let delta = pose.t - pace;
-        Some((super::delta_text(delta), delta <= 0.0))
+        Some(pose.t - pace)
     }
 
     pub fn lobby_wait_hud(&self) -> Option<String> {

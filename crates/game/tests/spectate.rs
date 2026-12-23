@@ -1,6 +1,6 @@
 //! Spectating in a lobby: which player the camera watches once this player's stage is over.
 
-use game::world_systems::run::game::{delta_text, ghost_car, ghost_motion};
+use game::world_systems::run::game::{ghost_car, ghost_motion};
 use game::world_systems::run::lobby::{Lobby, Msg, Pose};
 use game::world_systems::run::{Params, Phase, Reason, Run};
 use game::Game;
@@ -170,14 +170,12 @@ fn each_watched_player_gets_their_own_target_ghost_and_delta() {
     g.systems.spectate = Some("b".into());
     assert_eq!(ghost_motion(&g).unwrap().0, 2.0);
     assert!(g.spectate_pose().is_some(), "the watched friend's car is there alongside the target ghost");
-    assert_eq!(g.spectate_delta().unwrap(), (delta_text(0.0), true));
+    assert!(g.spectate_delta().unwrap().abs() < 1e-3);
     g.spectate_step(1);
     assert_eq!(g.systems.spectate.as_deref(), Some("c"));
     assert_eq!(ghost_motion(&g).unwrap().0, 6.5);
     assert!(g.spectate_pose().is_some());
-    let (text, ahead) = g.spectate_delta().unwrap();
-    assert_eq!(text, delta_text(0.5), "60 m is 6.0 s on the pace; the watched clock is 6.5 s");
-    assert!(!ahead);
+    assert!((g.spectate_delta().unwrap() - 0.5).abs() < 1e-3, "60 m is 6.0 s on the pace; the watched clock is 6.5 s");
 }
 
 #[test]
@@ -189,9 +187,7 @@ fn spectating_shows_the_watched_delta_not_your_own() {
     g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.5, 50.0), 10.0);
     g.systems.net_now = 10.0;
     assert!(g.run_hud().is_none(), "your own delta is hidden while spectating");
-    let (text, ahead) = g.spectate_delta().unwrap();
-    assert_eq!(text, delta_text(-0.5), "50 m is 5.0 s on the pace; the watched clock is 4.5 s");
-    assert!(ahead);
+    assert!((g.spectate_delta().unwrap() + 0.5).abs() < 1e-3, "50 m is 5.0 s on the pace; the watched clock is 4.5 s");
     assert_eq!(g.spectate_hud().unwrap().0, "Spectating · Player 2");
 }
 

@@ -57,13 +57,17 @@ Any HP drop since the previous frame bumps `Hud::impact_flash` (sized to the los
 
 ## Top of the screen and the minimap
 
-`LiveHud::paint` stacks centred labels at the top: the off-road warning and reset countdown
-(`chrome::off_road_text`), the spectating label and that player's delta (`Game::spectate_delta`,
-green ahead, red behind), the lobby wreck notice (`Game::lobby_wreck_hud`, red, "Player N wrecked"),
-the lobby wait, the run's delta to the target (green ahead, red behind)
-and penalty, and the start countdown. While spectating, the own run's delta is hidden
+`LiveHud::paint_top` stacks everything centred at the top, one item per row (`top_items`, `paint_top_stack`),
+starting below the rear-view mirror when it is on: the spectating label, that player's gap to the ghost
+(`Game::spectate_delta`) and the wait; or your own gap and cut penalty; then the off-road warning and reset
+countdown (`chrome::off_road_text`), the lobby wreck notice (`Game::lobby_wreck_hud`, red, "Player N wrecked")
+and the lobby wait. The gap comes first so it doesn't jump when a warning appears. A banner ("Wrong way")
+moves down below the stack when the two would meet (look check `--ui-shot=hud_top_full`). While spectating, the own run's delta is hidden
 (`Game::run_hud` returns `None`), and so is the own car's off-road countdown, which a wreck
-hides too (`Game::off_road_hud`). The pause and fullscreen
+hides too (`Game::off_road_hud`). The gap
+(`hud/gap.rs` `paint`; look check `--ui-shot=hud_ahead` / `hud_behind`) is the seconds in a black box with a
+bar out of each side: green to the right when ahead, red to the left when behind, full at `gap::FULL_S`,
+over an "Ahead of the ghost" / "Behind the ghost" caption. The pause and fullscreen
 buttons sit top-right (`chrome::paint_pause_button`, `fullscreen_button`).
 
 The minimap (bottom-left) turns with the camera (`LiveHud::paint_minimap_image`) and only its

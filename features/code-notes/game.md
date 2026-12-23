@@ -304,6 +304,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `paint`: Paints the dial with its top-left at `origin`; `seconds` drives the overheat blink.
 - `paint`: The number ends at a fixed edge so "mph" stays still as the digits change.
 
+## `crates/game/src/hud/gap.rs`
+
+- `FULL_S`: The gap in seconds that fills a side of the bar.
+- `paint`: The gap display from `y` down; returns the y just below its caption. Every digit sits in a slot as wide as a 0, so the number doesn't shift as the hundredths tick.
+- `BUTTON_CLEAR`: The bar shortens to stay this far from the fullscreen button in a narrow split-screen seat.
+
 ## `crates/game/src/hud/hud.rs`
 
 - `corner_index`: The grid cell for a wheel: front axle on the top row, left wheel in the left column.
@@ -1067,7 +1073,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(top level)`: The host picked a rally: join it or not.
 - `(top level)`: This player picked a car; the others haven't yet.
 - `(top level)`: This player's stage is over (finished or wrecked): watching the others until everyone is done.
-- `delta_text`: The delta readout: "-1.2" ahead of the target pace, "+3.4" behind.
 - `penalty_text`: The cut penalty's line, under the target time.
 - `tape_points`: The stage's tapes as pairs of 3D ground points.
 - `RACING_LINE_KEY`: The profile setting that hides the racing line when false.

@@ -18,7 +18,7 @@ pub const TIPS: [&str; 28] = [
     "Finish slower than the target time and the run is over.",
     "Wreck the car and the run ends, but the money you earned stays.",
     "The see-through ghost drives the target pace. Stay ahead of it.",
-    "The delta at the top of the screen reads green when you're ahead of the target.",
+    "The bar at the top of the screen grows green to the right when you're ahead of the ghost.",
     "Racing line chevrons turn red where you're going too fast for the bend ahead.",
     "Coins sit on the outside of sharp bends. Grab them for extra pay.",
     "Finishing under the target time pays a speed bonus, up to the stage pay itself.",

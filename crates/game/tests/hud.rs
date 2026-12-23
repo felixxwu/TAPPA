@@ -49,12 +49,12 @@ fn banner_fades_in_holds_and_ends() {
     b.tick(1.0);
     assert_eq!(b.alpha(), 1.0);
     let mut out = DrawList::default();
-    b.paint([1280.0, 720.0], &font, &mut out);
+    b.paint([1280.0, 720.0], 0.0, &font, &mut out);
     assert!(out.quads.len() > 1);
     b.tick(3.0);
     assert!(!b.is_showing());
     let mut out = DrawList::default();
-    b.paint([1280.0, 720.0], &font, &mut out);
+    b.paint([1280.0, 720.0], 0.0, &font, &mut out);
     assert!(out.quads.is_empty());
 }
 
@@ -212,4 +212,63 @@ fn a_tyre_curve_marks_where_the_tyre_is_along_its_slip_axis() {
 fn h_steps_through_readouts_then_tiles_then_off() {
     use game::DebugOverlay::{Off, Readouts, ReadoutsAndTiles};
     assert_eq!([Off.next(), Readouts.next(), ReadoutsAndTiles.next()], [Readouts, ReadoutsAndTiles, Off]);
+}
+
+#[test]
+fn the_target_gap_bar_grows_right_in_green_when_ahead_and_left_in_red_when_behind() {
+    use game::hud::gap::{paint, FULL_S};
+    let font = ui::text::test_font(8.0);
+    let screen = [1280.0, 720.0];
+    let filled = |delta: f64, color: theme::Color| {
+        let mut out = DrawList::default();
+        paint(screen, 18.0, delta, &font, &mut out);
+        out.quads.iter().find(|q| q.color == color && q.uv[0] == -1.0).map(|q| q.rect)
+    };
+    let ahead = filled(-FULL_S / 2.0, theme::GREEN).expect("a green fill");
+    let behind = filled(FULL_S / 2.0, theme::RED).expect("a red fill");
+    assert!(ahead[0] > screen[0] / 2.0 && behind[0] + behind[2] < screen[0] / 2.0);
+    assert_eq!(ahead[2], behind[2]);
+    let full = filled(-FULL_S, theme::GREEN).unwrap()[2];
+    assert_eq!(full, ahead[2] * 2.0);
+    assert_eq!(filled(-FULL_S * 10.0, theme::GREEN).unwrap()[2], full, "a huge gap stops at the end of the bar");
+}
+
+#[test]
+fn the_target_gap_reads_without_a_sign_and_says_which_way_it_goes() {
+    use game::hud::gap::{caption, number};
+    assert_eq!((number(-2.384).as_str(), caption(-2.384)), ("2.38", "Ahead of the ghost"));
+    assert_eq!((number(1.47).as_str(), caption(1.47)), ("1.47", "Behind the ghost"));
+    assert_eq!(caption(0.0), "Ahead of the ghost");
+}
+
+#[test]
+fn everything_at_the_top_of_the_screen_stacks_without_covering_anything_else() {
+    use game::hud::chrome::{fullscreen_button, pause_button};
+    use game::hud::live::{paint_top_stack, TopItem, TOP_LABEL_MARGIN};
+    let font = ui::text::test_font(8.0);
+    let label = |t: &str| TopItem::Label(t.into(), theme::INK);
+    let overlap = |a: [f32; 4], b: [f32; 4]| a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+    for screen in [[1280.0, 720.0], [640.0, 720.0]] {
+        for delta in [-2.38, 11.47, -123.45] {
+            let mut last_bottom = TOP_LABEL_MARGIN;
+            let items = [TopItem::Gap(delta), label("Cut penalty: +1.20s"), label("OFF ROAD - RESET IN 6.2"), label("Player 2 wrecked"), label("A player finished, 0:42 left")];
+            for item in &items {
+                let mut out = DrawList::default();
+                let next = paint_top_stack(screen, last_bottom, std::slice::from_ref(item), &font, &mut out);
+                for q in out.quads.iter().filter(|q| q.uv[0] == -1.0) {
+                    assert!(q.rect[1] >= last_bottom && q.rect[1] + q.rect[3] < next, "an item keeps to its own row");
+                    for b in [pause_button(screen), fullscreen_button(screen)] {
+                        assert!(!overlap(q.rect, [b.x, b.y, b.w, b.h]), "{screen:?} {delta}: over a corner button");
+                    }
+                }
+                last_bottom = next;
+            }
+            let mut banner = Banner::default();
+            banner.show("Wrong way", "This road is closed");
+            banner.tick(1.0);
+            let mut out = DrawList::default();
+            banner.paint(screen, last_bottom, &font, &mut out);
+            assert!(out.quads.iter().all(|q| q.rect[1] >= last_bottom), "the banner moves down below a tall stack");
+        }
+    }
 }

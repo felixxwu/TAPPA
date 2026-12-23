@@ -3,6 +3,7 @@
 pub mod banner;
 pub mod chrome;
 pub mod dial;
+pub mod gap;
 pub mod hud;
 pub mod map;
 pub mod map_page;

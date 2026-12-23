@@ -80,10 +80,6 @@ pub fn time_text(s: f64) -> String {
     format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
 }
 
-pub fn delta_text(delta_s: f64) -> String {
-    format!("Target time: {}{:.2}s", if delta_s <= 0.0 { "-" } else { "+" }, delta_s.abs())
-}
-
 pub fn penalty_text(penalty_s: f64) -> String {
     format!("Cut penalty: +{penalty_s:.2}s")
 }
@@ -1388,9 +1384,9 @@ impl Game {
         self.run_bump();
     }
 
-    pub fn run_hud(&self) -> Option<(String, bool, f64, Option<String>)> {
+    pub fn run_hud(&self) -> Option<(f64, f64, Option<String>)> {
         let r = self.systems.run.as_ref()?;
-        (r.phase == Phase::Driving && self.systems.spectate.is_none()).then(|| (delta_text(r.delta_s()), r.delta_s() <= 0.0, r.left_m(), (r.penalty_s > 0.0).then(|| penalty_text(r.penalty_s))))
+        (r.phase == Phase::Driving && self.systems.spectate.is_none()).then(|| (r.delta_s(), r.left_m(), (r.penalty_s > 0.0).then(|| penalty_text(r.penalty_s))))
     }
 
     pub fn dev_finish_stage(&mut self) {

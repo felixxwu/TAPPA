@@ -5,7 +5,7 @@ use super::map_page::{MapInput, MapPage};
 use super::minimap::{self, Frame, Minimap, MinimapCfg};
 use super::minimap_paint::{self, MapData};
 use super::nav::Nav;
-use super::chrome;
+use super::{chrome, gap};
 use crate::Game;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -49,6 +49,40 @@ pub fn mirror_rect(screen: [f32; 2], c: &config::Config, presented_stretch: f32)
 
 pub fn top_label_start(mirror_bottom: Option<f32>) -> f32 {
     mirror_bottom.map_or(TOP_LABEL_MARGIN, |b| (b + TOP_LABEL_GAP).max(TOP_LABEL_MARGIN))
+}
+
+pub enum TopItem {
+    Gap(f64),
+    Label(String, theme::Color),
+}
+
+fn top_items(game: &Game) -> Vec<TopItem> {
+    let ink = |t: String| TopItem::Label(t, theme::INK);
+    let red = |t: String| TopItem::Label(t, theme::RED);
+    let mut items = vec![];
+    if let Some((label, wait)) = game.spectate_hud() {
+        items.push(ink(label));
+        items.extend(game.spectate_delta().map(TopItem::Gap));
+        items.extend(wait.map(ink));
+    }
+    if let Some((delta, _, penalty)) = game.run_hud() {
+        items.push(TopItem::Gap(delta));
+        items.extend(penalty.map(red));
+    }
+    items.extend(game.off_road_hud().map(ink));
+    items.extend(game.lobby_wreck_hud().map(red));
+    items.extend(game.lobby_wait_hud().map(ink));
+    items
+}
+
+pub fn paint_top_stack(screen: V, start: f32, items: &[TopItem], font: &FontMetrics, out: &mut DrawList) -> f32 {
+    items.iter().fold(start, |y, item| {
+        TOP_LABEL_GAP
+            + match item {
+                TopItem::Gap(delta) => gap::paint(screen, y, *delta, font, out),
+                TopItem::Label(text, color) => chrome::paint_top_label_in(screen, y, text, *color, font, out),
+            }
+    })
 }
 
 const MAP_MARGIN: f32 = 128.0;
@@ -321,37 +355,16 @@ impl LiveHud {
         chrome::paint_map_close(screen, font, out);
     }
 
+    pub fn paint_top(&self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) -> f32 {
+        if self.page.open { 0.0 } else { paint_top_stack(screen, top_label_start(self.mirror_bottom), &top_items(game), font, out) }
+    }
+
     pub fn paint(&mut self, game: &Game, screen: V, font: &FontMetrics, out: &mut DrawList) {
         if self.page.open {
             self.paint_map(game, screen, font, out);
             return;
         }
-        let mut y = top_label_start(self.mirror_bottom);
-        if let Some(text) = game.off_road_hud() {
-            y = chrome::paint_top_label(screen, y, &text, font, out) + TOP_LABEL_GAP;
-        }
-        if let Some((label, wait)) = game.spectate_hud() {
-            y = chrome::paint_top_label(screen, y, &label, font, out) + TOP_LABEL_GAP;
-            if let Some((delta, ahead)) = game.spectate_delta() {
-                y = chrome::paint_top_label_in(screen, y, &delta, if ahead { theme::GREEN } else { theme::RED }, font, out) + TOP_LABEL_GAP;
-            }
-            if let Some(wait) = wait {
-                y = chrome::paint_top_label(screen, y, &wait, font, out) + TOP_LABEL_GAP;
-            }
-        }
-        if let Some(text) = game.lobby_wreck_hud() {
-            y = chrome::paint_top_label_in(screen, y, &text, theme::RED, font, out) + TOP_LABEL_GAP;
-        }
-        if let Some(text) = game.lobby_wait_hud() {
-            y = chrome::paint_top_label(screen, y, &text, font, out) + TOP_LABEL_GAP;
-        }
         let run = game.run_hud();
-        if let Some((delta, ahead, _, penalty)) = &run {
-            let below = chrome::paint_top_label_in(screen, y, delta, if *ahead { theme::GREEN } else { theme::RED }, font, out);
-            if let Some(text) = penalty {
-                chrome::paint_top_label_in(screen, below, text, theme::RED, font, out);
-            }
-        }
         if let Some(n) = game.run_countdown().filter(|_| run.is_none()) {
             let (text, size) = (n.max(1).to_string(), theme::BODY * COUNTDOWN_SCALE);
             let (w, h) = (font.width(&text, size), font.height(size));
@@ -359,7 +372,7 @@ impl LiveHud {
         }
         self.paint_minimap_image(game, screen);
         chrome::paint_minimap_lifted(screen, self.lift, out);
-        if let Some((_, _, left, _)) = run {
+        if let Some((_, left, _)) = run {
             chrome::paint_minimap_readout(screen, self.lift, &chrome::distance_text(left as f32), theme::INK, font, out);
         }
         if let Some(text) = game.systems.stunts.message() {

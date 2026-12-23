@@ -41,13 +41,13 @@ impl Banner {
         }
     }
 
-    pub fn paint(&self, screen: [f32; 2], font: &FontMetrics, out: &mut DrawList) {
+    pub fn paint(&self, screen: [f32; 2], clear_y: f32, font: &FontMetrics, out: &mut DrawList) {
         let a = self.alpha();
         if a <= 0.0 {
             return;
         }
         let h = theme::px(110.0) as f32;
-        let y = (screen[1] - h) / 2.0;
+        let y = ((screen[1] - h) / 2.0).max(clear_y);
         let mut dim = theme::PANEL_DIM;
         dim[3] *= a;
         out.solid(Rect::new(0.0, y, screen[0], h), dim);
