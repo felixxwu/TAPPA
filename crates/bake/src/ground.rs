@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 pub const FALLOFF: f64 = 1.0;
 const JUNCTION_TOL: f64 = 0.75;
+const JUNCTION_REACH: f64 = 3.0;
 const JUNCTION_BLEND: f64 = 40.0;
 const PATCH_FALLOFF: f64 = 4.0;
 const PATCH_CELL: f64 = 32.0;
@@ -108,6 +109,24 @@ mod tests {
             assert!(g.ground(5.0, 0.0).is_finite());
         }
     }
+
+    #[test]
+    fn a_road_that_ends_on_an_earlier_part_of_itself_meets_it_level() {
+        let at = |x: f64, z: f64| json!({"x": x, "z": z, "w": 3.0});
+        let slope: Vec<f32> = (0..121).map(|i| (i / 11) as f32 * 4.0).collect();
+        let stem_and_loop = vec![at(-150.0, 0.0), at(-80.0, 0.0), at(0.0, 0.0), at(60.0, 50.0), at(0.0, 110.0), at(-60.0, 60.0), at(0.0, 0.0)];
+        let reversed: Vec<_> = stem_and_loop.iter().rev().cloned().collect();
+        for nodes in [stem_and_loop, reversed] {
+            let g = Ground::build(Terrain::new(400.0, slope.clone()), &chains(&json!({"roads": [nodes]})), vec![], vec![]);
+            let r = &g.roads;
+            let here: Vec<f32> = (0..r.sx.len()).filter(|&i| v2len(r.sx[i] as f64, r.sz[i] as f64) < 0.01).map(|i| r.sh[i]).collect();
+            assert_eq!(here.len(), 2, "the road passes the meeting point twice");
+            assert!((here[0] - here[1]).abs() < 0.01, "{here:?}");
+            assert_eq!(g.junctions().len(), 1);
+            let worst = (1..r.sh.len() - 1).map(|i| pitch_delta(&r.sh, &r.sa, i).abs().to_degrees()).fold(0.0, f64::max);
+            assert!(worst <= *MAX_BEND_DEG + 0.01, "bend {worst}");
+        }
+    }
 }
 
 pub fn v2len(x: f64, y: f64) -> f64 {
@@ -178,6 +197,15 @@ fn node_dist(cs: &[&Chain], a: (usize, usize), b: (usize, usize)) -> f64 {
     v2len(na.x - nb.x, na.z - nb.z)
 }
 
+fn returns_to_end(cs: &[&Chain], end: (usize, usize)) -> Vec<usize> {
+    let mut nodes: Vec<usize> = (0..cs[end.0].len()).collect();
+    if end.1 != 0 {
+        nodes.reverse();
+    }
+    let near = |n: &usize| node_dist(cs, end, (end.0, *n)) <= JUNCTION_TOL;
+    nodes.into_iter().skip_while(near).filter(near).collect()
+}
+
 fn find_junctions(cs: &[&Chain]) -> Vec<[f32; 3]> {
     let mut ends = Vec::new();
     for (ci, c) in cs.iter().enumerate() {
@@ -210,6 +238,9 @@ fn find_junctions(cs: &[&Chain]) -> Vec<[f32; 3]> {
             }
         };
         add(ends[a]);
+        for ni in returns_to_end(cs, ends[a]) {
+            add((ends[a].0, ni));
+        }
         for (ci, c) in cs.iter().enumerate() {
             if ci == ends[a].0 {
                 continue;
@@ -239,10 +270,25 @@ fn find_junctions(cs: &[&Chain]) -> Vec<[f32; 3]> {
     out
 }
 
+#[derive(Clone)]
+struct Visit {
+    chain: i32,
+    sample: usize,
+    dist: f64,
+    last: usize,
+    passes_through: bool,
+}
+
 struct JunctionBlend {
     level: f64,
-    through: Vec<i32>,
-    pins: Vec<usize>,
+    visits: Vec<Visit>,
+}
+
+impl JunctionBlend {
+    fn takes_level_from(&self, chain: i32) -> bool {
+        let mut through = self.visits.iter().filter(|v| v.passes_through);
+        through.next().is_some_and(|v| v.chain == chain) && through.next().is_none()
+    }
 }
 
 fn pitch_delta(sh: &[f32], sa: &[f32], i: usize) -> f64 {
@@ -334,28 +380,6 @@ fn limit_bends(sh: &mut [f32], first: usize, end: usize, sa: &[f32], pinned: &[b
             break;
         }
     }
-}
-
-fn chain_ends(s: &Samples) -> Vec<(f32, f32, f32, f32)> {
-    let n = s.sc.iter().copied().max().map_or(0, |m| m as usize + 1);
-    let mut out = vec![(0f32, 0f32, 0f32, 0f32); n];
-    let mut seen = vec![false; n];
-    for i in 0..s.sx.len() {
-        let c = s.sc[i] as usize;
-        if !seen[c] {
-            out[c].0 = s.sx[i];
-            out[c].1 = s.sz[i];
-            seen[c] = true;
-        }
-        out[c].2 = s.sx[i];
-        out[c].3 = s.sz[i];
-    }
-    out
-}
-
-fn chain_passes_through(ends: &[(f32, f32, f32, f32)], c: i32, jn: [f32; 3]) -> bool {
-    let (x0, z0, x1, z1) = ends[c as usize];
-    v2len(x0 as f64 - jn[0] as f64, z0 as f64 - jn[1] as f64) > 3.0 && v2len(x1 as f64 - jn[0] as f64, z1 as f64 - jn[1] as f64) > 3.0
 }
 
 struct Samples {
@@ -564,8 +588,7 @@ impl Ground {
             let mut shares: Vec<(usize, f64)> = Vec::new();
             for ji in g.near_junctions(s.sx[i] as f64, s.sz[i] as f64) {
                 let d = v2len(s.sx[i] as f64 - g.junctions[ji][0] as f64, s.sz[i] as f64 - g.junctions[ji][1] as f64);
-                let sole_through = blends[ji].through.len() == 1 && blends[ji].through[0] == s.sc[i];
-                if d < JUNCTION_BLEND && !sole_through {
+                if d < JUNCTION_BLEND && !blends[ji].takes_level_from(s.sc[i]) {
                     shares.push((ji, 1.0 - smoothstep(0.0, JUNCTION_BLEND, d)));
                 }
             }
@@ -590,9 +613,9 @@ impl Ground {
         }
         let mut pinned = vec![false; s.sx.len()];
         for b in &blends {
-            for &i in &b.pins {
-                s.sh[i] = b.level as f32;
-                pinned[i] = true;
+            for v in &b.visits {
+                s.sh[v.sample] = b.level as f32;
+                pinned[v.sample] = true;
             }
         }
         g.level_patches(&mut s, &patches, &mut pinned);
@@ -616,69 +639,64 @@ impl Ground {
         g
     }
 
-    fn junction_levels(&self, s: &Samples) -> Vec<JunctionBlend> {
-        let ends = chain_ends(s);
-        let mut closest: Vec<Vec<(i32, f32, f32, usize)>> = vec![Vec::new(); self.junctions.len()];
+    fn junction_visits(&self, s: &Samples) -> Vec<Vec<Visit>> {
+        let mut visits: Vec<Vec<Visit>> = vec![Vec::new(); self.junctions.len()];
+        let mut ending: Vec<Vec<i32>> = vec![Vec::new(); self.junctions.len()];
         for i in 0..s.sx.len() {
+            let is_end = i == 0 || i + 1 == s.sx.len() || s.sc[i - 1] != s.sc[i] || s.sc[i + 1] != s.sc[i];
             for ji in self.near_junctions(s.sx[i] as f64, s.sz[i] as f64) {
                 let jn = self.junctions[ji];
-                let d = v2len(s.sx[i] as f64 - jn[0] as f64, s.sz[i] as f64 - jn[1] as f64);
-                if d < 3.0 {
-                    match closest[ji].iter_mut().find(|e| e.0 == s.sc[i]) {
-                        Some(e) => {
-                            if d < e.1 as f64 {
-                                *e = (s.sc[i], d as f32, s.sh[i], i);
-                            }
+                let dist = v2len(s.sx[i] as f64 - jn[0] as f64, s.sz[i] as f64 - jn[1] as f64);
+                if dist >= JUNCTION_REACH {
+                    continue;
+                }
+                if is_end {
+                    ending[ji].push(s.sc[i]);
+                }
+                match visits[ji].last_mut().filter(|v| v.last + 1 == i && v.chain == s.sc[i]) {
+                    Some(v) => {
+                        if dist < v.dist {
+                            (v.sample, v.dist) = (i, dist);
                         }
-                        None => closest[ji].push((s.sc[i], d as f32, s.sh[i], i)),
+                        v.last = i;
                     }
+                    None => visits[ji].push(Visit { chain: s.sc[i], sample: i, dist, last: i, passes_through: true }),
                 }
             }
         }
-        (0..self.junctions.len())
-            .map(|ji| {
-                let jn = self.junctions[ji];
-                let through: Vec<i32> = closest[ji].iter().filter(|e| chain_passes_through(&ends, e.0, jn)).map(|e| e.0).collect();
-                let drivers: Vec<f64> = if through.is_empty() {
-                    closest[ji].iter().map(|e| e.2 as f64).collect()
-                } else {
-                    closest[ji].iter().filter(|e| through.contains(&e.0)).map(|e| e.2 as f64).collect()
-                };
+        for (visits, ending) in visits.iter_mut().zip(&ending) {
+            for v in visits {
+                v.passes_through = !ending.contains(&v.chain);
+            }
+        }
+        visits
+    }
+
+    fn junction_levels(&self, s: &Samples) -> Vec<JunctionBlend> {
+        self.junction_visits(s)
+            .into_iter()
+            .zip(&self.junctions)
+            .map(|(visits, jn)| {
+                let any_through = visits.iter().any(|v| v.passes_through);
+                let drivers: Vec<f64> = visits.iter().filter(|v| v.passes_through || !any_through).map(|v| s.sh[v.sample] as f64).collect();
                 let level = if drivers.is_empty() {
                     self.terrain.natural(jn[0] as f64, jn[1] as f64)
                 } else {
                     drivers.iter().sum::<f64>() / drivers.len() as f64
                 };
-                JunctionBlend { level, through, pins: closest[ji].iter().map(|e| e.3).collect() }
+                JunctionBlend { level, visits }
             })
             .collect()
     }
 
     fn junction_links(&self, s: &Samples) -> HashMap<usize, Vec<(usize, f64)>> {
-        let mut closest: Vec<Vec<(i32, f32, usize)>> = vec![Vec::new(); self.junctions.len()];
-        for i in 0..s.sx.len() {
-            for ji in self.near_junctions(s.sx[i] as f64, s.sz[i] as f64) {
-                let jn = self.junctions[ji];
-                let d = v2len(s.sx[i] as f64 - jn[0] as f64, s.sz[i] as f64 - jn[1] as f64);
-                if d < 3.0 {
-                    match closest[ji].iter_mut().find(|e| e.0 == s.sc[i]) {
-                        Some(e) => {
-                            if d < e.1 as f64 {
-                                *e = (s.sc[i], d as f32, i);
-                            }
-                        }
-                        None => closest[ji].push((s.sc[i], d as f32, i)),
-                    }
-                }
-            }
-        }
         let mut links: HashMap<usize, Vec<(usize, f64)>> = HashMap::new();
-        for m in &closest {
-            for a in m {
-                for b in m {
-                    if a.2 != b.2 {
-                        let d = v2len(s.sx[a.2] as f64 - s.sx[b.2] as f64, s.sz[a.2] as f64 - s.sz[b.2] as f64);
-                        links.entry(a.2).or_default().push((b.2, d));
+        for m in &self.junction_visits(s) {
+            for a in m.iter().map(|v| v.sample) {
+                for b in m.iter().map(|v| v.sample) {
+                    if a != b {
+                        let d = v2len(s.sx[a] as f64 - s.sx[b] as f64, s.sz[a] as f64 - s.sz[b] as f64);
+                        links.entry(a).or_default().push((b, d));
                     }
                 }
             }

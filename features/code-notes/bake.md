@@ -34,6 +34,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `parse_yards`: The save's `gravelYards`: gravel polygons that leave the terrain under them as it is (a farm's courtyard).
 - `seg` (field of `Ground` and its samples): Index of the spline segment (node i to i+1 of its chain) each road sample lies on.
 - `junctions`: Where roads meet: (x, z, half-width).
+- `returns_to_end`: a chain's own nodes that come back to one of its ends after leaving it; the nodes still beside the end don't count.
+- `Visit`: one pass of a chain within `JUNCTION_REACH` of a junction. A chain that loops back has several, and each must be brought to the junction's level, or the road has a step where it meets itself.
 - `junction_at`: (weight, junction half-width).
 - `Ground::build`: each chain's Hermite spline, smoothed level, bend flattening, junction and patch levelling. A sample no further along than the one before it (two nodes on one spot) is skipped, since a zero-length step has no slope.
 - `ease_yard_ends`: A road that ends inside a gravel yard comes down to the terrain's own height there over `YARD_EASE_SLOPE` of climb, since the ground past the road's end keeps its natural height and would otherwise stop at a ledge.

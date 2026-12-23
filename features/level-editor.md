@@ -165,12 +165,13 @@ The save's `roads` is an array of chains (each an array of the lab's node dicts)
 save's single `road` loads as one chain (`bake::ground::chains`). Each chain's Hermite spline is
 sampled and the chains concatenated, a segment being a sample pair in the same chain. Junctions
 are not saved: chain ends within `JUNCTION_TOL` (0.75 m) of each other, or of another chain's
-node, cluster into one; the centre is the mean, the half-width the widest node. Each chain's
+node, or of an earlier or later node of the same chain (a loop closing on its own road), cluster into one; the centre is the mean, the half-width the widest node. Each chain's
 height is smoothed on its own (a moving average, then bend flattening: bends tighter than
 `BEND_START_RADIUS`, down to `BEND_GRADE_KEEP` of their grade at `BEND_FLAT_RADIUS`, hand their
 climb to straighter road within `BEND_SPREAD`), then eased over `JUNCTION_BLEND` (40 m) to the
 junction's level, the mean of the smoothed heights of the chains that pass through it (chains
-that only end there never set it; with no through chain, all members count); junctions within
+that end there never set it; with no through chain, all members count, and a chain that passes the
+junction twice counts and is pinned at each pass, `Ground::junction_visits`); junctions within
 that distance of a sample share it (each contributes `1 − smoothstep`, the rest stays the
 chain's own height), and a through chain that alone sets the level is not eased at all.
 `limit_bends` then caps how fast the road's pitch may change between adjacent samples: every

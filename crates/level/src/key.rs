@@ -5,7 +5,7 @@ use config::Config;
 use serde_json::Value;
 use std::sync::LazyLock;
 
-pub const BAKE_VERSION: i64 = 14;
+pub const BAKE_VERSION: i64 = 15;
 pub static FLAT_MARGIN: LazyLock<f64> = LazyLock::new(|| Config::defaults().f64("level_road_flat_margin"));
 pub static MAX_BEND_DEG: LazyLock<f64> = LazyLock::new(|| Config::defaults().f64("level_road_max_bend_deg"));
 
