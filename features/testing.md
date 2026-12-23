@@ -32,6 +32,9 @@
 - A test that can lack such an input reads it with `assets::testing::repo_file` or wraps the result in
   `assets::testing::or_skip` (`crates/assets/src/testing.rs`), never a bare `else { return }`. Anything
   that is always there (committed files, a level that must load) gets `unwrap`.
+- `/repo-health` (`.claude/skills/repo-health/SKILL.md`) runs the whole-repo checks: clippy and every test, mutation
+  tests, discarded errors, dependency audits, the replay, splitting big files, long functions, recurring bugs and stale docs. It
+  commits each finished job on its own, never pushes, and logs each run in `plan/repo-health.tsv`.
 - Browser-lab logic that is still JavaScript has node checks in `tools/tests/`
   (`node tools/tests/<name>.js`).
 - The car splat tools have Python checks there too (`python3 tools/tests/car_splat_<name>.py`; needs

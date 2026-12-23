@@ -1,0 +1,58 @@
+---
+name: repo-health
+description: Use when the user invokes /repo-health, optionally with a job name (full, mutants, errors, deps, bench, hotspots, functions, recurring, docs) or `loop` to keep improving the repo unattended, or asks for a health check of the TAPPA repo. Runs one whole-repo check that /random-improve cannot reach from a single line, fixes what it finds and commits the result without pushing. Fits in a loop next to /random-improve.
+---
+
+# Repo Health
+
+One job per run. `<dir>` is this skill's folder. The repo's CLAUDE.md and `features/testing.md` win where they differ from this skill.
+
+## Loop mode
+
+`/repo-health loop` keeps improving the repo until the user stops it. Call the `loop` skill with no interval and this prompt: `/repo-health pass`.
+
+`/repo-health pass` is one pass of that loop:
+
+1. Run `<dir>/job.sh turn`. It prints `improve` four times out of five, and otherwise the health job that is due: `full` every other time, so a break is never far from its cause.
+2. For a health job, do it with the steps below.
+3. For `improve`, run `/random-improve` in a new Opus subagent, and tell it not to commit. Read its diff yourself, run the tests for the crates it touched, and commit it by the Commits rules below. Then run `<dir>/job.sh done improve "<one-line result>"`, also when it found nothing worth changing.
+4. If the tests fail and you cannot fix the change, undo only the lines that pass added, by editing them back, and record that.
+
+A usage limit is not a reason to stop: wait for it to reset and carry on. Stop only when the user says so, or when `full` fails in a way you cannot fix; then say what is broken.
+
+## Steps
+
+1. **Pick the job.** Use the one the user named. Otherwise run `<dir>/job.sh next` from inside the repo: it prints the job done longest ago, `full` first.
+2. **Announce it.** Follow the repo's shared-checkout rules: say which files you are taking, and leave alone files that already have uncommitted changes from someone else.
+3. **Do the job** as described below. Run long commands in the background with their output in a scratch file, and read only the failures.
+4. **Fix at the root cause**, with a test for each behaviour change, then run the tests for the crates you touched.
+5. **Record it:** `<dir>/job.sh done <job> "<one-line result>"`. Record only a job that ran to the end, whether or not it found anything.
+6. **Commit it** as one commit for the job, following the Commits section.
+7. **Report** in a few lines: what was checked, what failed, what you fixed, what is left. Say plainly what you could not run.
+
+## Jobs
+
+- **full**: The check to run before a push. `cargo clippy --release --workspace --all-targets`, then `TAPPA_PARITY_REQUIRED=1 cargo test --release --workspace --no-fail-fast`. The variable makes a test with missing files or no GPU fail instead of passing. If files are missing, run `tools/fetch_bakes.sh` or the import command in CLAUDE.md. Also run `tools/dep_guard.sh` and the checks in `tools/tests/`. Fix clippy errors and the warnings that point at a real problem. Never silence one with `#[allow]` to get to zero.
+- **mutants**: Find code that can break without a test noticing. Pick one file with real logic in `physics`, `engine_sim` or `game` (see `job.sh log` for those already done) and run `cargo mutants -p <crate> -f <file> --profile release -o <scratch>`. Add tests for the surviving mutants that would matter to a player and ignore the rest. Never pass `--in-place`: it edits the shared checkout. Its copy leaves out git-ignored files, so tests that need the level bake skip there; check a survivor in level code by hand before you call it untested.
+- **errors**: Pick one crate and read each `let _ =` and `.ok();` in its `src`. Handle or log the ones that hide a failure the player or a developer needs to know about. Leave the deliberate ones.
+- **deps**: `cargo audit` and `cargo machete`. Grep before you remove a dependency: machete misses ones used only by macros or by another platform. Take security updates that stay within the current version range; report the rest. Check whether the forks in `third_party/` are still needed.
+- **bench**: `cargo run --release -p app --bin viewer -- --replay --fixed --label=health`, then read the report it writes to `build/bench-results` for what stands out on its own; no baseline needed. Look at: the owners with the most draws in `draw_breakdown` against the draw-call budget in `features/renderer.md`; which of `scripts` (tick, present, draw) takes most of the frame; and the slowest `frames`, whether they cluster at one moment of the drive and whether physics, scripts or drawing causes them. Trace the worst one to its code and fix it, then replay to show it helped. If nothing stands out, say so and change nothing. Replay twice (about 30 s each) and believe only a slow frame that shows up at the same index in both: other work on the machine causes random spikes. `frames` holds one array per field, not one object per frame. This is the native build: it says nothing about browser-only slowdowns.
+- **hotspots**: Split one big file that changes often (`git log --since='30 days ago' --name-only --format= -- 'crates/*.rs'`, against `wc -l`). Take the worst one nobody else is editing. Write `plan/<file>-split.md` first: its responsibilities, the proposed modules, the order of moves, and the tests that protect each. Then carry it out: add the missing tests against the old code, move one responsibility at a time, and keep behaviour the same. For drawing or simulation code, run old and new on the same input and compare the output; if they differ, also run old against old to see whether the difference was already there. Update the `features/` paths that named the old file. If the split needs a behaviour or design change, stop at the plan and say why.
+- **functions**: Split one long function. Take the longest in `crates/*/src` that nobody else is editing and that does several separate things; leave a long flat `match` or table alone, since splitting it only adds jumping around. Before moving anything, make sure tests cover what it must keep doing, and add them if not. Extract pieces that have a name a newcomer would understand, and keep behaviour the same. For drawing or simulation code, also compare the old and new output on the same input.
+- **recurring**: Find why the same kind of bug keeps coming back. Read the last 30 days of fixes (`git log -p` on the commits whose message says fix), group them by cause rather than by file, and take the largest group not yet in `job.sh log`. Name the design that allows it, with at least three fixes as evidence. If one contained change makes that kind of bug impossible or caught by a test, make it. If it needs a wider redesign, write `plan/<cause>.md` and stop there. With no group of three, say so.
+- **docs**: Check one file in `features/` against the code: the one changed longest ago that is not yet in `job.sh log`. Verify every path, symbol, flag, command, default and described behaviour. Fix the doc where it is wrong. Where the doc is right and the code is wrong, that is a bug: fix it with a test. Cut what the code already says plainly.
+
+## Commits
+
+- One commit per finished job, on the current branch. Never push: every push to `main` ships to players.
+- Stage only the paths this job changed, by name. Never `git add -A` or `git commit -a`.
+- If a file you changed also holds someone else's uncommitted work, leave that file out of the commit and say so in the report. If the commit would not build without it, commit nothing and say why.
+- Commit only when the tests the job calls for pass. A job that changed no tracked files makes no commit.
+- The message says what was wrong and what changed, for this one thing. No AI attribution.
+
+## Limits
+
+- No branch, worktree or push.
+- Never `git stash`, `git checkout -- <file>`, `git restore` or `git reset`.
+- Never weaken, ignore or delete a test to get green.
+- Delete scratch output and any extra build folder at the end.
