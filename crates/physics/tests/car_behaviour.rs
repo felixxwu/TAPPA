@@ -248,6 +248,25 @@ fn a_reset_mid_corner_leaves_the_front_wheels_straight() {
 }
 
 #[test]
+fn a_reset_mid_slide_leaves_nothing_of_the_drive_behind() {
+    let mut sim = sim!(baseline_car());
+    let start = Transform3D::new(sim.car.vehicle.transform.basis, sim.pos());
+    sim.run(&input(&[FWD_PEDAL, STEER_LEFT]), 120);
+    sim.run(&input(&[BRAKE, STEER_LEFT]), 5);
+    let grip_use = |sim: &Sim| (0..4).map(|i| sim.car.drivetrain.wheel_grip_usage(i)).fold(0.0, f64::max);
+    let turned = |sim: &Sim| sim.car.vehicle.wheels.iter().map(|w| w.steering.abs()).fold(0.0, f32::max);
+    let rolled = |sim: &Sim| sim.car.wheel_roll.iter().map(|r| r.abs()).fold(0.0, f32::max);
+    assert!(grip_use(&sim) > 0.0 && turned(&sim) > 0.0 && rolled(&sim) > 0.0 && sim.car.brake_lamp > 0.0, "precondition: braking in a corner");
+    sim.car.reset_to(&mut sim.gw, start);
+    assert_eq!(grip_use(&sim), 0.0, "the tyres no longer slide");
+    assert_eq!(turned(&sim), 0.0, "the drawn wheels point ahead");
+    assert_eq!(rolled(&sim), 0.0, "the drawn wheels stand still");
+    assert_eq!(sim.car.brake_lamp, 0.0);
+    assert_eq!(sim.car.rack.torque, 0.0, "a force feedback wheel is let go");
+    assert_eq!(sim.car.drivetrain.engine.throttle, 0.0);
+}
+
+#[test]
 fn a_reset_is_not_read_as_a_crash() {
     let mut sim = sim!(baseline_car());
     sim.set_velocity([0.0, 0.0, -30.0]);

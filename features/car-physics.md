@@ -221,9 +221,13 @@ whose determinant is around 1e-9).
 
 ## Reset (`reset_to`)
 
-Moves the body at once and again after the next step (`pending_reset`), zeroes motion, wheel spin,
-the steering (angle and eased request) and the engine, drops the parking anchor, and sets `suppress_impact_frames` so the move doesn't read
-as a crash.
+Moves the body at once and again after the next step (`pending_reset`), and sets
+`suppress_impact_frames` so the move doesn't read as a crash. Everything left over from the drive is
+cleared: steering, parking anchor, tyre slip, wheel spin, brake lamp, readouts and the engine.
+
+`Car::stop_driving`, `Drivetrain::reset` and `Engine::reset` name every field of their struct, either
+to clear it or as `field: _` to keep it. A new field therefore doesn't compile until someone decides
+which it is; don't shorten the list with `..`.
 
 ## Braking summary
 

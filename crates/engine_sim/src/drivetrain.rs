@@ -332,6 +332,31 @@ impl Drivetrain {
         self.engine.restore(&s["engine"]);
     }
 
+    pub fn reset(&mut self) {
+        let Drivetrain {
+            engine,
+            rear_omega,
+            wheel_w,
+            contacts,
+            live,
+            braking,
+            burnout,
+            cfg: _,
+            drive_mode: _,
+            specs: _,
+            spin_angle: _,
+            weather_mu: _,
+            weather_mu_id: _,
+            weather_mu_global: _,
+        } = self;
+        engine.reset();
+        *rear_omega = 0.0;
+        wheel_w.fill(0.0);
+        contacts.fill(WheelContact::default());
+        live.clear();
+        (*braking, *burnout) = (false, false);
+    }
+
     pub fn step(&mut self, ch: &Chassis, wheels: &[WheelIn], surface: Option<&dyn Surface>, delta: f64, ctl: &Controls) -> DriveOut {
         let r = self.cfg.wheel_radius;
         let n = self.specs.len();

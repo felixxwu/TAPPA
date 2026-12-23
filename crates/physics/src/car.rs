@@ -744,15 +744,60 @@ impl Car {
     pub fn reset_to(&mut self, gw: &mut GameWorld, xform: Transform3D) {
         gw.world.set_active(self.id, true);
         gw.world.set_body_state(self.id, arr(xform.origin), quat_from_basis(&xform.basis), [0.0; 3], [0.0; 3]);
+        self.stop_driving();
         self.pending_reset = Some(xform);
         self.suppress_impact_frames = 2;
-        self.steering = 0.0;
-        self.steer_request = 0.0;
-        self.hold_anchor_set = false;
-        self.drivetrain.rear_omega = 0.0;
-        self.drivetrain.wheel_w.iter_mut().for_each(|o| *o = 0.0);
-        self.drivetrain.engine.reset();
+        self.pose_wheels();
         self.vehicle.sync(gw);
+    }
+
+    fn stop_driving(&mut self) {
+        let Car {
+            steering,
+            steer_request,
+            hold_anchor_set,
+            approach_velocity,
+            wheel_roll,
+            brake_lamp,
+            steer_assist_readout,
+            yaw,
+            rack,
+            yaw_rates,
+            drivetrain,
+            id: _,
+            vehicle: _,
+            damage: _,
+            dcfg: _,
+            tuning: _,
+            hold_anchor: _,
+            hold_anchor_yaw: _,
+            record_contacts: _,
+            suppress_impact_frames: _,
+            controls_locked: _,
+            steer_assist: _,
+            direct_steering: _,
+            handbrake_locked: _,
+            fall: _,
+            weather: _,
+            wind: _,
+            wind_odometer: _,
+            hull_points: _,
+            felled_trees: _,
+            pending_reset: _,
+            mass_shape: _,
+            front_axle: _,
+            rear_axle: _,
+        } = self;
+        (*steering, *steer_request) = (0.0, 0.0);
+        *hold_anchor_set = false;
+        *approach_velocity = Vec3::ZERO;
+        wheel_roll.fill(0.0);
+        *brake_lamp = 0.0;
+        *steer_assist_readout = 0.0;
+        *yaw = YawReadout::default();
+        *rack = RackReadout::default();
+        *yaw_rates = None;
+        drivetrain.reset();
     }
 
     fn counter_steer_speed(&self) -> f64 {

@@ -66,7 +66,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `read_rack`: The tyres' twist on each steered wheel about its steering axis: the patch's force times its lever arm from where the axis meets the ground, projected on the axis. The lever is the mechanical trail and scrub (from the geometry, which moves with suspension travel) plus the tyre's own pneumatic trail, which fades as the tyre reaches its grip limit.
 - `read_rack`: From the axis's foot on the ground to the contact patch, in the car's frame (+z is behind the car).
 - `apply_crosswind`: The storm's lateral push: fixed world heading, stronger the more broadside the car is.
-- `reset_to`: Queue a teleport applied after the next step, zero motion and release the parking hold.
+- `reset_to`: Queue a teleport applied after the next step, and clear what the drive left behind (`stop_driving`).
 - `update_steering`: The hands do the driving: the wheel's angle is the road wheels' angle, at once (the wheel itself has the inertia).
 - `update_steering`: The handling model asks for an eased copy of the input, so a key's full lock comes in over a moment rather than a tick.
 - `update_steering`: The input asks for a turn rate, as a share of the fastest turn grip allows, on top of turning the nose back toward the direction of travel; the wheels aim to close the gap.

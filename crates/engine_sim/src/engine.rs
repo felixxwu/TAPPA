@@ -218,28 +218,51 @@ impl Engine {
     }
 
     pub fn reset(&mut self) {
-        self.omega = self.idle_omega();
-        self.gear = 1;
-        self.shift_timer = 0.0;
-        self.limiting = false;
-        self.fuel_cut = false;
-        self.killed = false;
-        self.torque_ramp = 0.0;
-        self.misfire_timer = 0.0;
-        self.omega_turbo = 0.0;
-        self.boost = 0.0;
-        self.sc_boost = 0.0;
-        self.bov_event = false;
-        self.antilag_active = false;
-        self.has_nitrous = self.config.has_nitrous();
-        self.nitrous_charge = if self.has_nitrous { self.config.nitrous_tank_seconds } else { 0.0 };
-        self.nitrous_active = false;
-        self.nitrous_delivering = false;
-        self.nitrous_event = false;
-        self.nitrous_emptied = false;
-        self.prev_nitrous = false;
-        self.bov_armed = false;
-        self.prev_shifting = false;
+        let idle = self.idle_omega();
+        let Engine {
+            omega,
+            gear,
+            clutch_pedal,
+            shift_timer,
+            throttle,
+            torque_ramp,
+            limiting,
+            fuel_cut,
+            killed,
+            omega_turbo,
+            boost,
+            bov_event,
+            antilag_active,
+            sc_boost,
+            nitrous_charge,
+            nitrous_active,
+            nitrous_delivering,
+            nitrous_event,
+            nitrous_emptied,
+            prev_nitrous,
+            has_nitrous,
+            bov_armed,
+            prev_shifting,
+            misfire_timer,
+            config,
+            auto: _,
+            misfire_level: _,
+            rev_limit_scale: _,
+            misfire_count: _,
+            limiter_cut_count: _,
+            rng: _,
+            shift_up_speeds: _,
+        } = self;
+        *omega = idle;
+        *gear = 1;
+        *has_nitrous = config.has_nitrous();
+        *nitrous_charge = if *has_nitrous { config.nitrous_tank_seconds } else { 0.0 };
+        for level in [clutch_pedal, shift_timer, throttle, torque_ramp, omega_turbo, boost, sc_boost, misfire_timer] {
+            *level = 0.0;
+        }
+        for flag in [limiting, fuel_cut, killed, bov_event, antilag_active, nitrous_active, nitrous_delivering, nitrous_event, nitrous_emptied, prev_nitrous, bov_armed, prev_shifting] {
+            *flag = false;
+        }
     }
 
     pub fn step(&mut self, h: f64, throttle_in: f64, driveline_omega: f64, declutch: bool) -> f64 {
