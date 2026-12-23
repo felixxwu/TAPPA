@@ -540,7 +540,7 @@ impl Menus {
         let same = self.view == View::Run && self.is_open() && self.run_page.as_ref().is_some_and(|p| p.id == page.id);
         let keep = if same { self.page.as_ref().and_then(|p| p.selected_card(&self.tree)) } else { None };
         let keep_key = if same { self.focused_key() } else { None };
-        let keep_scroll = if same && page.list { self.scroll_y() } else { None };
+        let keep_scroll = if same { self.scroll_y() } else { None };
         if !same {
             self.last_card = page.selected;
         }
@@ -562,12 +562,13 @@ impl Menus {
     }
 
     fn scroll_y(&self) -> Option<f32> {
-        self.scroll_node().map(|n| n.1)
+        self.scroll_node().filter(|_| !self.tree.reveal_due).map(|n| n.1)
     }
 
     fn restore_scroll(&mut self, y: Option<f32>) {
         if let (Some(y), Some((n, _))) = (y, self.scroll_node()) {
             self.set_scroll(n, y);
+            self.tree.reveal_due = false;
         }
     }
 

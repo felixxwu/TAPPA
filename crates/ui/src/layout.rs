@@ -199,6 +199,7 @@ pub struct Tree {
     pub modals: Vec<NodeId>,
     pub navs: Vec<crate::nav::Nav>,
     pub dirty_layout: bool,
+    pub reveal_due: bool,
 }
 
 impl Tree {
@@ -393,6 +394,14 @@ impl Tree {
 
     pub fn layout(&mut self, root: NodeId, area: Rect, font: &FontMetrics) {
         self.place(root, area, font);
+        let Some(f) = self.focus.filter(|&f| self.reveal_due && self.is_ancestor_of(root, f)) else { return };
+        self.reveal_due = false;
+        for _ in 0..WRAP_SETTLE_PASSES {
+            self.place(root, area, font);
+        }
+        if self.reveal(f) {
+            self.place(root, area, font);
+        }
     }
 
     pub fn bleed_backdrops(&mut self, root: NodeId, screen: Rect) {
@@ -596,3 +605,4 @@ fn add(a: Vec2, b: Vec2) -> Vec2 {
 }
 
 pub const SCROLLBAR_W: f32 = 8.0;
+const WRAP_SETTLE_PASSES: usize = 3;

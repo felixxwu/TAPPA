@@ -49,7 +49,8 @@ Each page is a `ui::Tree` subtree. After building it, the page calls
 4. **Back** — with `has_back`, Back is reported as `Outcome::Back`; the page maps it to
    its `back_key` (`Page::intent` in `crates/game/src/pages/common.rs`).
 5. **Scroll-follow** — every `Kind::Scroll` under the root gets `follow_focus`, so moving
-   onto a row scrolled out of view scrolls it in (`Tree::reveal`).
+   onto a row scrolled out of view scrolls it in (`Tree::reveal`). A page that opens with
+   its cursor further down opens scrolled to it (`Tree::reveal_due`).
 
 `Nav::handle(tree, nav, action)` returns an `Outcome` (`Moved`, `Activated`, `Adjusted`,
 `StartedTyping`, `StoppedTyping`, `Back`, `Ignored`); the host turns it into an intent.

@@ -35,6 +35,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `boxes`: Every visible node under `root` as `(name, rect)`, in tree order; tests pin layouts with it.
 - `fit`: Fill or shrink-and-align the child inside `r`, never below its minimum size.
 - `place_box`: Lays out a `VBox` / `HBox`: minimums first, the leftover shared among expanding children by ratio (children that would end below their minimum keep it).
+- `reveal_due`: The cursor was just seated on a page, so the next `layout` of that page scrolls it into view (rows have no position before then). Restoring a kept scroll clears it.
+- `WRAP_SETTLE_PASSES`: Wrapped text takes its height from the width of the layout before, so row positions are only final after a few passes.
 - `reveal`: Scrolls the nearest following `Scroll` ancestors just far enough to show `id`, then relays out is the caller's job.
 - `SCROLLBAR_W`: Width of the vertical scrollbar a `Scroll` reserves when its content is taller than it.
 
@@ -48,7 +50,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `attach`: Makes `root`'s buttons, sliders and fields focusable (unless `skip_nav`), turns on scroll follow, and queues the opening grab. Attaching twice to one root reconfigures the same nav.
 - `update`: Once per frame: carries out the opening grab, and re-grabs when the page is shown again.
 - `adjust`: Left/right on a slider change its value (one step, or a twentieth of its range) instead of moving the cursor.
-- `focus_grab`: Gives `id` the cursor if it is in the control chain and can take focus. A hidden layer above it does not stop this.
+- `focus_grab`: Gives `id` the cursor if it is in the control chain and can take focus, and has the next layout scroll it into view. A hidden layer above it does not stop this.
 - `input_blocked`: Should `node` ignore menu input right now: a modal is up and `node` is outside it, or the player is typing. A node inside the open modal is never blocked by it, so the modal keeps its own Back and cursor.
 - `check_navigable`: Every focusable widget under `root` can be reached from the opening cursor with direction presses alone, and a page with a Back handler reports it. Returns what is wrong, empty when the page is navigable.
 - `PageDef`: A page in the registry: how to build it into a tree and attach its nav; the root it returns has the nav on it.

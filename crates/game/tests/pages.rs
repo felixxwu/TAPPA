@@ -735,6 +735,41 @@ mod menus {
     }
 
     #[test]
+    fn a_page_opens_scrolled_to_its_cursor_even_after_a_popup_and_a_rebuild_keeps_the_scroll() {
+        use game::pages::confirm::{Action, ConfirmSpec};
+        let Some(font) = font() else { return };
+        let grid = || {
+            let mut p = super::grid_run_page(40);
+            p.selected = 25;
+            p
+        };
+        let mut m = Menus::default();
+        let mut page = list(rows(30));
+        page.selected = 25;
+        m.open_run(page);
+        laid_out(&mut m, &font);
+        assert!(in_view(&m, "r25"), "a list");
+        m.close();
+        m.open_run(grid());
+        laid_out(&mut m, &font);
+        assert!(in_view(&m, "part:25"), "a grid");
+        let mut asking = grid();
+        asking.confirm = Some(ConfirmSpec { title: "Buy?".into(), body: String::new(), stats: vec![], actions: vec![Action::new("Cancel", "run:cancel")], default_index: 0, back_index: 0 });
+        m.open_run(asking);
+        laid_out(&mut m, &font);
+        assert_eq!(m.press(Nav::Accept), vec![Effect::RunKey("run:cancel".into())]);
+        m.open_run(grid());
+        laid_out(&mut m, &font);
+        assert!(at(&m).as_deref() == Some("part:25") && in_view(&m, "part:25"), "back from the popup");
+        m.wheel(-100.0);
+        laid_out(&mut m, &font);
+        assert!(!in_view(&m, "part:25"), "the wheel can leave the cursor behind");
+        m.open_run(grid());
+        laid_out(&mut m, &font);
+        assert!(in_view(&m, "part:0") && !in_view(&m, "part:25"), "a rebuild stays where the player scrolled");
+    }
+
+    #[test]
     fn a_list_skips_greyed_and_info_rows_and_steps_values_sideways() {
         use game::pages::common::{Entry, Row};
         let Some(font) = font() else { return };

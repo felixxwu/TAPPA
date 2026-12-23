@@ -193,6 +193,7 @@ pub fn focus_grab(tree: &mut Tree, id: NodeId) {
     if id < tree.nodes.len() && tree.control_visible(id) && tree.n(id).focus != Focus::None {
         tree.focus = Some(id);
         tree.editing = false;
+        tree.reveal_due = true;
     }
 }
 
