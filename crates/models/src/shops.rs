@@ -251,6 +251,7 @@ struct A {
     desc: String,
     no_posts: bool,
     body_x: Option<[f64; 2]>,
+    bunting_at: Option<[f64; 2]>,
 }
 
 fn sign_of(r: &mut Rng) -> f64 {
@@ -300,7 +301,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
                 if sd < 0.0 { ext_l += lw } else { ext_r += lw }
                 lean = " + lean-to";
             }
-            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.5 } else { wh - 0.5 }, pz: None, sw: (bw * 0.55).min(5.6), wall_c: pal.wall.into(), signs: &["fascia", "fascia", "pole", "painted"], desc: format!("{kind} roof, {}m roller doors{lean}", fixed1(rh2)), no_posts: false, body_x: None }
+            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.5 } else { wh - 0.5 }, pz: None, sw: (bw * 0.55).min(5.6), wall_c: pal.wall.into(), signs: &["fascia", "fascia", "pole", "painted"], desc: format!("{kind} roof, {}m roller doors{lean}", fixed1(rh2)), no_posts: false, body_x: None, bunting_at: None }
         }
         "barn" => {
             let bw = (9.5 + r.next() * 3.0) * sz;
@@ -338,7 +339,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
                 if sd < 0.0 { ext_l += lw } else { ext_r += lw }
                 lean = " + stone lean-to";
             }
-            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.55 } else { wh - 0.4 }, pz: None, sw: (bw * 0.5).min(5.0), wall_c: stone.into(), signs: &["painted", "painted", "fascia", "pole"], desc: format!("{kind} slate roof, stone chimney{lean}"), no_posts: false, body_x: None }
+            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.55 } else { wh - 0.4 }, pz: None, sw: (bw * 0.5).min(5.0), wall_c: stone.into(), signs: &["painted", "painted", "fascia", "pole"], desc: format!("{kind} slate roof, stone chimney{lean}"), no_posts: false, body_x: None, bunting_at: None }
         }
         "nissen" => {
             let bw = (8.0 + r.next() * 2.0) * sz;
@@ -362,7 +363,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             front(s, g, pal, bw * 0.75, &slots, bd / 2.0 + 0.06, 0.0);
             let fx = sign_of(r) * 1.5;
             flue(s, g, fx, h * 0.9, -bd / 4.0, "#444");
-            A { bw, bd, wh: h, ext_l: bw / 2.0, ext_r: bw / 2.0, fz: bd / 2.0, fy: h, py: (h - 0.7).min(2.4 * sz + 0.6), pz: Some(bd / 2.0 + 0.12), sw: 3.6 * sz, wall_c: end_c.into(), signs: &["painted", "painted", "pole"], desc: format!("curved corrugated vault, {} end wall", if end_c == "#8a4a3a" { "brick" } else { "plain" }), no_posts: false, body_x: None }
+            A { bw, bd, wh: h, ext_l: bw / 2.0, ext_r: bw / 2.0, fz: bd / 2.0, fy: h, py: (h - 0.7).min(2.4 * sz + 0.6), pz: Some(bd / 2.0 + 0.12), sw: 3.6 * sz, wall_c: end_c.into(), signs: &["painted", "painted", "pole"], desc: format!("curved corrugated vault, {} end wall", if end_c == "#8a4a3a" { "brick" } else { "plain" }), no_posts: false, body_x: None, bunting_at: Some([0.7 * bw / 2.0, 0.7 * h]) }
         }
         "showroom" => {
             let bw = (14.0f64).min(9.0 + n * 0.8 + r.next() * 2.0) * sz;
@@ -396,7 +397,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             front(s, g, pal, aw, &[Slot::Roller(aw - 1.2, 2.4 * sz)], az, sd * (bw / 2.0 + aw / 2.0));
             if sd < 0.0 { ext_l += aw } else { ext_r += aw }
             let sw = (bw * 0.5).min(5.5);
-            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0 - 0.1, fy: wh + 0.55 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: wall_c.into(), signs: &["fascia", "fascia", "pole"], desc: "flat roof with parapet, glass front, side service bay".into(), no_posts: true, body_x: None }
+            A { bw, bd, wh, ext_l, ext_r, fz: bd / 2.0 - 0.1, fy: wh + 0.55 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: wall_c.into(), signs: &["fascia", "fascia", "pole"], desc: "flat roof with parapet, glass front, side service bay".into(), no_posts: true, body_x: None, bunting_at: None }
         }
         "cabin" => {
             let cw = (5.4 + r.next() * 1.6) * sz;
@@ -430,7 +431,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             }
             bx(s, g, w + 0.6, 0.4, 0.15, 0.0, top - 0.1, bd / 2.0 + cd + 0.1, pal.accent);
             let sw = (w * 0.6).min(5.2);
-            A { bw: w, bd, wh: ch, ext_l: w / 2.0, ext_r: w / 2.0, fz: bd / 2.0 + cd, fy: top + 0.2 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: String::new(), signs: &["fascia", "fascia", "pole"], desc: "cabin office, open steel canopy over the bays".into(), no_posts: true, body_x: Some([cx - cw / 2.0, cx + cw / 2.0]) }
+            A { bw: w, bd, wh: ch, ext_l: w / 2.0, ext_r: w / 2.0, fz: bd / 2.0 + cd, fy: top + 0.2 + sw / 8.0, py: 0.0, pz: None, sw, wall_c: String::new(), signs: &["fascia", "fascia", "pole"], desc: "cabin office, open steel canopy over the bays".into(), no_posts: true, body_x: Some([cx - cw / 2.0, cx + cw / 2.0]), bunting_at: None }
         }
         _ => {
             let bw = (8.5 + r.next() * 3.0) * sz;
@@ -461,7 +462,7 @@ fn arch_fn(style: &str, s: &mut Scene, g: &M4, r: &mut Rng, pal: Pal, sz: f64, c
             }
             cy(s, g, 0.1, wh + 0.8, -sd * (bw / 2.0 + 0.1), (wh + 0.8) / 2.0, -bd / 4.0, "#444", 6);
             cy(s, g, 0.16, 0.1, -sd * (bw / 2.0 + 0.1), wh + 0.85, -bd / 4.0, "#333", 8);
-            A { bw, bd, wh, ext_l: bw / 2.0 + if sd < 0.0 { lw } else { 0.0 }, ext_r: bw / 2.0 + if sd > 0.0 { lw } else { 0.0 }, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.45 } else { wh - 0.4 }, pz: None, sw: (bw * 0.5).min(5.0), wall_c: tc.into(), signs: &["fascia", "painted", "painted", "pole"], desc: format!("{kind} roof, battened timber, open lean-to"), no_posts: false, body_x: None }
+            A { bw, bd, wh, ext_l: bw / 2.0 + if sd < 0.0 { lw } else { 0.0 }, ext_r: bw / 2.0 + if sd > 0.0 { lw } else { 0.0 }, fz: bd / 2.0, fy: wh + 0.9, py: if kind == "gable" { wh + 0.45 } else { wh - 0.4 }, pz: None, sw: (bw * 0.5).min(5.0), wall_c: tc.into(), signs: &["fascia", "painted", "painted", "pole"], desc: format!("{kind} roof, battened timber, open lean-to"), no_posts: false, body_x: None, bunting_at: None }
         }
     }
 }
@@ -743,8 +744,8 @@ pub fn build(seed: u32, o: &Options) -> Shop {
             cy(&mut s, &g, 0.06, ph, x, ph / 2.0, z, "#ccc", 6);
             bx(&mut s, &g, 1.1, 0.65, 0.03, x + if x < 0.0 { 0.55 } else { -0.55 }, ph - 0.4, z, pal.accent);
         }
-        let ay = (a.wh - 0.1).min(3.6);
-        let ax = (a.bw / 2.0 - 0.3).min(x1);
+        let [ax, ay] = a.bunting_at.unwrap_or([a.bw / 2.0 - 0.3, (a.wh - 0.1).min(3.6)]);
+        let ax = ax.min(x1);
         let az = (if a.no_posts { a.fz } else { a.bd / 2.0 }) + 0.05;
         bunting(&mut s, &g, [-ax, ay, az], [x0, ph - 0.05, z], &cols, 0.5);
         bunting(&mut s, &g, [ax, ay, az], [x1, ph - 0.05, z], &cols, 0.5);
@@ -797,6 +798,30 @@ mod tests {
             assert_eq!(shop.texts.len(), 1);
             assert_eq!(shop.texts[0].text, shop.sign);
         }
+    }
+
+    #[test]
+    fn bunting_is_tied_to_the_building_and_not_to_thin_air() {
+        for (id, _) in STYLES {
+            for seed in 0..12 {
+                let shop = |bunting| build(seed, &Options { style: id.into(), bunting, ..Options::default() }).mesh.pos;
+                let bare = shop(false);
+                let dressed = shop(true);
+                for side in [-1.0f32, 1.0] {
+                    let end = dressed[bare.len()..].chunks(3).filter(|p| p[0] * side > 0.0).min_by(|a, b| a[2].total_cmp(&b[2])).unwrap();
+                    let held = bare.chunks(9).any(|t| [-0.1, 0.0, 0.1].iter().any(|dx| z_at(t, end[0] + dx, end[1]).is_some_and(|z| (z - end[2]).abs() < 0.3)));
+                    assert!(held, "{id} seed {seed}: a string ends at {end:?} with nothing behind it");
+                }
+            }
+        }
+    }
+
+    fn z_at(t: &[f32], x: f32, y: f32) -> Option<f32> {
+        let edge = |i: usize, j: usize| (t[j * 3] - t[i * 3]) * (y - t[i * 3 + 1]) - (t[j * 3 + 1] - t[i * 3 + 1]) * (x - t[i * 3]);
+        let w = [edge(1, 2), edge(2, 0), edge(0, 1)];
+        let area: f32 = w.iter().sum();
+        let inside = w.iter().all(|v| *v >= 0.0) || w.iter().all(|v| *v <= 0.0);
+        (inside && area.abs() > 1e-6).then(|| (w[0] * t[2] + w[1] * t[5] + w[2] * t[8]) / area)
     }
 
     #[test]

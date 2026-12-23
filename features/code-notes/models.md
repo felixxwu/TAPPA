@@ -196,6 +196,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Slot`: A front-wall element, laid out left to right and squeezed to fit.
 - `lean_to`: A sloping lean-to against one side wall: falls from `high_y` at the wall to `low_y` at the outer posts.
 - `A`: What a style reports back for the signs, pad and yard.
+- `A::bunting_at`: Half-spacing and height where the bunting is tied to the front, for a front that is not a full rectangle; unset means just inside the top corners. A Nissen hut's corners are open air, so its strings hang on the curve at 0.7 of its half width and height (0.7² + 0.7² < 1, so inside the ellipse).
 - `part`: A part on show: a pallet, crate or frame as `makePart` drew it, in the shop's yard.
 - `farm_gate`: A galvanised five-bar farm gate hung on a post, swung open by `open` radians.
 - `bunting`: A sagging line of pennants between two points.
