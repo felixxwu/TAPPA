@@ -1534,7 +1534,7 @@ impl World {
         for _ in 0..180 {
             game.tick(&game::TickInput::default());
         }
-        let pose = game::spectators::CarPose::of(&game.car);
+        let pose = game::spectators::CarPose::of(&game.car, game.half_length, game.half_width);
         let streamer = game.streamer.as_ref().ok_or("no streamer")?;
         if let Some(s) = game.spectators.as_mut() {
             s.restart(&pose, &game.config, &streamer.terrain.bake, &mut game.world);

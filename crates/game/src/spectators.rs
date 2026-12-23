@@ -1,5 +1,5 @@
 //! The level's roadside crowds: which groups exist near the car, where their members stand, who is knocked into a ragdoll.
-use crate::crowd::{self, cell_key, point_grid, Group, Params, PointGrid, RoadCells, V2};
+use crate::crowd::{self, cell_key, point_grid, CarSpine, Group, Params, PointGrid, RoadCells, V2};
 use config::Config;
 use gdcompat::streams::hash01;
 use gdcompat::{smoothstep, Rng, Vec3};
@@ -62,16 +62,21 @@ pub struct CarPose {
     pub origin: Vec3,
     pub forward: Vec3,
     pub velocity: Vec3,
+    pub spine_half_m: f32,
 }
 
 impl CarPose {
-    pub fn of(car: &Car) -> CarPose {
+    pub fn of(car: &Car, half_length: f32, half_width: f32) -> CarPose {
         let f = car.vehicle.transform.basis.column(2);
-        CarPose { id: car.id, origin: car.vehicle.transform.origin, forward: Vec3::new(-f.x, -f.y, -f.z), velocity: car.vehicle.linear_velocity }
+        CarPose { id: car.id, origin: car.vehicle.transform.origin, forward: Vec3::new(-f.x, -f.y, -f.z), velocity: car.vehicle.linear_velocity, spine_half_m: (half_length - half_width).max(0.0) }
     }
 
     fn xz(&self) -> V2 {
         V2::new(self.origin.x, self.origin.z)
+    }
+
+    fn spine(&self) -> CarSpine {
+        CarSpine { centre: self.xz(), to_nose: V2::new(self.forward.x, self.forward.z).mul(self.spine_half_m as f64) }
     }
 }
 
@@ -470,7 +475,7 @@ impl Spectators {
 
 fn step_group(l: &mut Live, ragdolls: &Ragdolls, dt: f64, car: &CarPose, bake: &Bake, gw: &mut GameWorld) -> usize {
     let overhead = car.origin.y > ragdolls.head_y(bake.height(car.origin.x as f64, car.origin.z as f64) as f32);
-    let knocked = l.group.step(dt, car.xz(), overhead);
+    let knocked = l.group.step(dt, car.spine(), overhead);
     let forward = [car.forward.x, car.forward.y, car.forward.z];
     for k in &knocked {
         let (lin, ang) = crowd::knock_launch([car.velocity.x, car.velocity.y, car.velocity.z], forward, &l.params, &mut l.group.rng);
@@ -519,7 +524,7 @@ mod tests {
         group.yaw[0] = yaw;
         let mut l = Live { group, model: vec![0], bodies: Vec::new(), params: p };
         let ragdolls = Ragdolls::new(RagdollSpec::new(0.3, 1.6, 65.0));
-        let car = CarPose { id: 0, origin: Vec3::new(0.0, 0.0, 0.0), forward: Vec3::new(0.0, 0.0, -1.0), velocity: Vec3::new(0.0, 0.0, -10.0) };
+        let car = CarPose { id: 0, origin: Vec3::new(0.0, 0.0, 0.0), forward: Vec3::new(0.0, 0.0, -1.0), velocity: Vec3::new(0.0, 0.0, -10.0), spine_half_m: 0.0 };
         assert_eq!(step_group(&mut l, &ragdolls, 1.0 / 60.0, &car, &Bake::new(raw), &mut gw), 1);
         let [x, y, z, w] = ragdolls.pose(&gw, l.bodies[0].id).rot;
         let facing = [2.0 * (x * z + w * y), 1.0 - 2.0 * (x * x + y * y)];
@@ -538,7 +543,7 @@ mod tests {
         let group = Group::new(vec![V2::ZERO], None, p.clone(), RoadCells::new(), PointGrid::default());
         let mut l = Live { group, model: vec![0], bodies: Vec::new(), params: p };
         let ragdolls = Ragdolls::new(RagdollSpec::new(0.3, 1.6, 65.0));
-        let car = |above: f32| CarPose { id: 0, origin: Vec3::new(0.0, ground + above, 0.0), forward: Vec3::new(0.0, 0.0, -1.0), velocity: Vec3::new(0.0, 0.0, -20.0) };
+        let car = |above: f32| CarPose { id: 0, origin: Vec3::new(0.0, ground + above, 0.0), forward: Vec3::new(0.0, 0.0, -1.0), velocity: Vec3::new(0.0, 0.0, -20.0), spine_half_m: 1.5 };
         assert_eq!(step_group(&mut l, &ragdolls, 1.0 / 60.0, &car(4.0), &bake, &mut gw), 0);
         assert!(l.group.upright[0] && l.bodies.is_empty());
         assert_eq!(step_group(&mut l, &ragdolls, 1.0 / 60.0, &car(0.5), &bake, &mut gw), 1);

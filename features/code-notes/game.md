@@ -184,6 +184,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `(module)`: Roadside spectator crowds: each group steers its members away from the car, the road, trees and each other, and knocks over whoever the car reaches. Scalars keep the precision the recorded crowd behaviour was made with: 2D vector parts are f32, every plain number is f64, and a vector times a float rounds the float to f32 first.
 - `Params`: The crowd tuning from the config, as far as the crowd reads it.
+- `CarSpine`: The line down the middle of the car that people are knocked by and flee from; `to_nose` runs from the centre to its front end, and it ends as far behind the centre. A zero `to_nose` is a point.
 - `combine`: Fleeing and separation share the top tier; road and tree avoidance get the speed left over, then the anchor pull.
 - `knock_launch_velocity`: Launch speed `speed x factor` clamped to the allowed band, aimed along `dir` tilted up by `lift_ratio`. Zero launch when the tilted direction cancels to nothing.
 - `knock_launch`: What the car's motion does to a knocked body: its launch velocity and tumble spin. `forward` is the car's -Z axis, used when it is nearly stopped.
@@ -811,6 +812,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `from_aabbs`: From each figure's mesh bounds `[x, y, z, size x, size y, z]` in node order.
 - `from_bin`: From the buildings bin's spectator entries, in file order; an error when there are none.
 - `CarPose`: Where a car is, as the crowds see it at the start of a tick.
+- `spine_half_m`: Half the car's length less half its width, so a circle of the car's half width run along the spine touches the bumpers.
 - `Body`: A knocked-over member: its ragdoll body in the physics world.
 - `Live`: A group that exists because the car is near.
 - `Figure`: A standing person to draw.

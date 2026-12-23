@@ -31,7 +31,8 @@ that tick (a bit more than a bush, see [damage.md](damage.md) → "Soft contacts
 resulting deceleration feeds the damage rule for a light HP chip; a slowing car sheds
 little more per member, so mowing a dense line doesn't wildly over-count.
 
-When the car comes within `spectator_knock_radius_m` of a member (`Group::step`) and isn't
+When the car comes within `spectator_knock_radius_m` of a member (`Group::step`), measured from the line down its
+middle (`CarSpine`: half a car's width short of each bumper, so nose, tail and doors all reach equally far), and isn't
 jumping over their heads (`step_group` compares its height above the ground with
 `Ragdolls::head_y`), that member flips to a **ragdoll**: one dynamic capsule (the model has no skeleton), spawned by
 `Ragdolls::spawn` facing the way the member stood, with the velocity from `crowd::knock_launch`. The **whole impulse scales
@@ -51,7 +52,7 @@ eased by `spectator_accel_mps2`. Each preference is a pure function:
 
 | Force | Preference | Notes |
 |-------|-----------|-------|
-| `flee_force` | move away from the car within `spectator_flee_radius_m` | squared near-field falloff: the crowd parts hard as the car arrives |
+| `flee_force` | move away from the nearest point of the car's `CarSpine` within `spectator_flee_radius_m` | squared near-field falloff: the crowd parts hard as the car arrives |
 | `road_force` | avoid the carriageway | 8-direction probe of the rasterised road cells, each stepped out to `road_probe_m` and **distance-graded** (nearer road, stronger push, fading to zero at the probe). The grading stops verge spectators jiggling: a full-or-nothing push meets the anchor pull at a hard switching line that a member chatters across; the gradient meets it at one resting point |
 | `obstacle_force` | avoid trees and building walls | probes a grid of obstacle points (`point_grid`); the scan covers `tree_avoid_m` whatever the cell size |
 | `separation_force` | keep ~`spectator_separation_m` apart | within the group only; a per-step grid (`build_separation_grid`, cell = radius) bounds it to a 3×3 neighbour scan |
