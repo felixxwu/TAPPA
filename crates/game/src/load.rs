@@ -124,7 +124,7 @@ impl Game {
         game.config = config;
         game.set_car_locals(setup);
         let _ = game.config.set("level_car_id", config::Value::Str(setup.id.clone()));
-        let mut streamer = Streamer::new(terrain, PlanSettings { near_lead_s: game.config.f64("adaptive_near_lead_s"), ..PlanSettings::default() });
+        let mut streamer = Streamer::new(terrain, PlanSettings { near_lead_s: game.config.f64("terrain_near_lead_s"), ..PlanSettings::default() });
         let (here, vel) = game.focus();
         streamer.settle(here, vel, 0);
         game.streamer = Some(streamer);

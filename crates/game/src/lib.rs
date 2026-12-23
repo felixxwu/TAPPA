@@ -1,6 +1,5 @@
 //! The game: tick, events, profile and actions. `Game` owns the simulated state and `Game::tick` advances it one physics step.
 
-pub mod adaptive;
 pub mod audio;
 pub mod camera;
 pub mod car_visual;

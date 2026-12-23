@@ -43,7 +43,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/terrain/src/planner.rs`
 
 - `CAR_REACH_M`: How far from its centre a car can touch the ground, so a car across a tile edge has ground under every wheel.
-- `PlanSettings`: the terrain `Settings` plus the planner's ring and lead values (`near_lead_s` = `adaptive_near_lead_s`) and `full_detail`.
+- `PlanSettings`: the terrain `Settings` plus the planner's ring and lead values (`near_lead_s` = `terrain_near_lead_s`) and `full_detail`.
 - `Change`: What the streamer must do to its stored meshes because the planner dropped them.
 - `HoleCut`: A coarse mesh to recut: the chunk's finest mesh (mid or far) with the near tiles in `mask` left out.
 - `Completed`: What finishing a job changed: the level of mesh now attached (none when its square was dropped meanwhile) and the collision bodies built.

@@ -7,7 +7,7 @@ use ui::{DrawList, FontMetrics, Rect};
 
 #[derive(Default)]
 pub(super) struct Perf {
-    page: PerfPage,
+    on: bool,
     accum: f32,
     count: u32,
     worst: f32,
@@ -20,14 +20,6 @@ pub(super) struct Perf {
     memory_s: f32,
     workers: [VecDeque<f32>; platform::worker_load::MAX],
     worker_ms: [f32; platform::worker_load::MAX],
-}
-
-#[derive(Default, Clone, Copy, PartialEq, Debug)]
-enum PerfPage {
-    #[default]
-    Off,
-    Stats,
-    Adaptive,
 }
 
 #[derive(Default, Clone)]
@@ -97,7 +89,7 @@ impl Perf {
             self.worker_ms[i] += ms[i];
         }
         self.feed.workers.1 = count;
-        if self.page == PerfPage::Off {
+        if !self.on {
             self.worker_ms = Default::default();
             return;
         }
@@ -108,20 +100,15 @@ impl Perf {
             let frame = (self.accum / self.count as f32, self.worst);
             self.feed.low_fps = Self::low_fps(&self.frame);
             self.feed.workers.0 = std::mem::take(&mut self.worker_ms).map(|ms| ms / (self.accum * 1000.0));
-            self.text = if self.page == PerfPage::Adaptive { adaptive_text() } else { perf_text(frame, &self.feed) };
+            self.text = perf_text(frame, &self.feed);
             self.accum = 0.0;
             self.count = 0;
             self.worst = 0.0;
         }
     }
 
-    pub(super) fn cycle(&mut self) {
-        let page = match self.page {
-            PerfPage::Off => PerfPage::Stats,
-            PerfPage::Stats => PerfPage::Adaptive,
-            PerfPage::Adaptive => PerfPage::Off,
-        };
-        *self = Perf { page, busy: std::mem::take(&mut self.busy), frame: std::mem::take(&mut self.frame), memory: std::mem::take(&mut self.memory), ffb: std::mem::take(&mut self.ffb), memory_s: self.memory_s, workers: std::mem::take(&mut self.workers), ..Perf::default() };
+    pub(super) fn toggle(&mut self) {
+        *self = Perf { on: !self.on, busy: std::mem::take(&mut self.busy), frame: std::mem::take(&mut self.frame), memory: std::mem::take(&mut self.memory), ffb: std::mem::take(&mut self.ffb), memory_s: self.memory_s, workers: std::mem::take(&mut self.workers), ..Perf::default() };
     }
 
     pub(super) fn push_ffb(&mut self, force: f32) {
@@ -129,7 +116,7 @@ impl Perf {
     }
 
     pub(super) fn wants_stats(&self) -> bool {
-        self.page == PerfPage::Stats
+        self.on
     }
 
     pub(super) fn feed(&mut self, gpu: Option<FrameStats>, building: Option<usize>, (trees_packed, cover_tiles): (usize, usize)) {
@@ -138,7 +125,7 @@ impl Perf {
     }
 
     pub(super) fn paint(&self, screen_w: f32, font: &FontMetrics, list: &mut DrawList) {
-        if self.page == PerfPage::Stats {
+        if self.on {
             if let Some(g) = &self.feed.gpu {
                 let quads = list.quads.len() as u64;
                 let hud = Row { name: "HUD + menus", count: quads, lods: Vec::new(), tris: quads * 2, draws: 1 };
@@ -156,7 +143,7 @@ impl Perf {
                 }
             }
         }
-        if self.page != PerfPage::Off {
+        if self.on {
             let step = font.height(1) + ui::theme::LINE_SPACING;
             for (i, line) in self.text.lines().enumerate() {
                 steady_text(list, font, line, 4.0, 4.0 + i as f32 * step);
@@ -251,23 +238,18 @@ fn steady_text(list: &mut DrawList, font: &FontMetrics, text: &str, mut x: f32, 
     }
 }
 
-fn adaptive_text() -> String {
-    "adaptive graphics: not running".into()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn p_cycles_off_perf_adaptive_off() {
+    fn p_turns_the_overlay_on_and_off() {
         let mut p = Perf::default();
-        let mut seen = vec![];
-        for _ in 0..4 {
-            p.cycle();
-            seen.push(p.page);
-        }
-        assert_eq!(seen, [PerfPage::Stats, PerfPage::Adaptive, PerfPage::Off, PerfPage::Stats]);
+        assert!(!p.on);
+        p.toggle();
+        assert!(p.on);
+        p.toggle();
+        assert!(!p.on);
     }
 
     #[test]
@@ -282,8 +264,8 @@ mod tests {
         assert!(bars[Perf::BARS - 1].h > bars[0].h);
         p.push_busy(1e6);
         assert_eq!(Perf::bars(&p.busy, 1.0, 0.0, 0.0, Perf::BAR_MAX_PX).last().unwrap().h, Perf::BAR_MAX_PX);
-        p.cycle();
-        assert_eq!(p.busy.len(), Perf::BARS, "changing page keeps the history");
+        p.toggle();
+        assert_eq!(p.busy.len(), Perf::BARS, "turning it on keeps the history");
     }
 
     #[test]
@@ -297,7 +279,7 @@ mod tests {
     #[test]
     fn a_long_stall_shows_its_full_length_though_the_simulation_step_is_capped() {
         let Some((gpu, mut shell)) = super::super::tests::shell() else { return };
-        shell.perf.cycle();
+        shell.perf.toggle();
         shell.feed_period(2.0);
         shell.prepare(&gpu, None, (640, 360), 0.25, 0.0);
         assert_eq!(shell.perf.frame, [2000.0]);

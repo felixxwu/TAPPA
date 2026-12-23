@@ -247,7 +247,7 @@ stage (`Systems::repair_confirm`, Cancel / Repair);
 **Upgrade car** opens the draft with Back returning to the report, so the damage carries into the next
 stage unless repaired. The last stage goes straight to Victory. Tests: `crates/game/tests/run.rs`
 (damage report flow, timeline, final percentage and per-corner grades), `crates/game/tests/damage_report.rs`
-(the two cards fit the frame and every word fits its column), `crates/game/tests/adaptive.rs` (the orbit
+(the two cards fit the frame and every word fits its column), `crates/game/tests/shell.rs` (the orbit
 keeps its radius), `run_level.rs`, `run_lobby.rs`, `pages.rs` (layout) and `pages_mp.rs` (keyboard/pad
 navigation).
 

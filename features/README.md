@@ -96,7 +96,6 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 | [asset-pipeline.md](asset-pipeline.md) | Source art → shipped bytes: import settings, texture sizing, the sky-panorama format, what is left out of a build |
 | [car-scanning.md](car-scanning.md) | `tools/car_splat/` — walk-around video of a car → Gaussian splat → hand-modelled low-poly body → textured from the frames → game glb. Run it with the [car-from-video skill](../.claude/skills/car-from-video/SKILL.md) |
 | [debug-tools.md](debug-tools.md) | The H debug view (force arrows, grip readouts) and other in-game debug aids |
-| [adaptive-graphics.md](adaptive-graphics.md) | The level tunes its own draw distances, effects and resolution live to hold the frame rate; full-detail terrain kept under the car; the P overlay's adaptive page |
 | [benchmark.md](benchmark.md) | The Hafren replay benchmark (`viewer --replay`, `?replay=1`): record a drive, replay it and measure every frame; the report and the phone profiling loop |
 | [controls.md](controls.md) | Full input map / key bindings |
 | [testing.md](testing.md) | `cargo test`: where tests live, synthetic cars, tests that need the level bake |

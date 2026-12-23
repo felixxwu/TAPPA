@@ -385,7 +385,7 @@ impl Shell {
                 vec![]
             }
             DeviceEvent::Key { code, pressed: true } if code == "KeyP" => {
-                self.perf.cycle();
+                self.perf.toggle();
                 vec![]
             }
             DeviceEvent::MouseMove { .. } => {

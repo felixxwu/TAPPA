@@ -217,7 +217,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/app/src/shell/perf_overlay.rs`
 
-- `Perf`: The P overlay, cycled off, perf page, adaptive page: frame times, what the renderer drew and how the terrain streams. The adaptive page only says adaptive graphics is not running (`adaptive_text`, see features/adaptive-graphics.md).
+- `Perf`: The P overlay, turned on and off with P: frame times, what the renderer drew and how the terrain streams.
 - `busy`: Each recent frame's working time in ms, oldest first, for the histogram.
 - `memory`: Memory in use in MB, one value a second, oldest first.
 - `workers`: Each worker's working time in ms, one value a frame, and its total since the last text refresh.
@@ -228,7 +228,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `perf_text`: The perf page from one refresh's mean and worst frame time (seconds) and the latest feed.
 - `CELL_PX`: The right-hand list: the name, then numbers (count, each level of detail in use, triangles, draw calls).
 - `steady_text`: Draws `text` with every digit and space as wide as the widest digit, so a changing number doesn't shift what follows it.
-- `adaptive_text`: `LevelStats.adaptive_text` with no controller: the app does not run adaptive graphics yet.
 - `paint`: The interface is one draw of two triangles a quad, counted before this list adds its own.
 - `paint`: Starts under the frame text, which can reach this far across a narrow window.
 - `paint`: Under the memory graph and its label, clear of the right-hand list.

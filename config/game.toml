@@ -692,27 +692,8 @@ ground_cover_far_reach = 200.0
 ground_cover_far_fade_start = 160.0
 ground_cover_far_fade_end = 200.0
 
-# Adaptive graphics (features/adaptive-graphics.md)
-adaptive_margin = 0.85
-adaptive_window_s = 1.5
-adaptive_over_hold_s = 0.5
-adaptive_raise_hold_s = 5.0
-adaptive_fast_climb_factor = 3.0
-adaptive_drop_cooldown_s = 1.0
-adaptive_settle_s = 0.75
-adaptive_experiment_s = 2.0
-adaptive_revert_window_s = 4.0
-adaptive_backoff_s = [30.0, 60.0, 120.0, 300.0]
-adaptive_backoff_shrink_s = 120.0
-adaptive_estimate_decay_s = 300.0
-adaptive_pause_ms = 250.0
-adaptive_miss_factor = 1.5
-adaptive_miss_count = 3
-adaptive_weights = { "trees" = 3.0, "cover_near" = 2.0, "cover_far" = 1.0, "terrain" = 2.5, "surface_fx" = 1.0, "smoke" = 0.8, "flames" = 0.5, "spectators" = 1.0, "weather" = 0.8, "resolution" = 10.0 }
-adaptive_priors_ms = { "trees" = 0.4, "cover_near" = 0.5, "cover_far" = 0.2, "terrain" = 0.6, "surface_fx" = 0.3, "smoke" = 0.2, "flames" = 0.1, "spectators" = 0.3, "weather" = 0.3, "resolution" = 1.0 }
-adaptive_distance_levels = 12
-adaptive_distance_floor = 0.15
-adaptive_near_lead_s = 2.5
+# Seconds of travel ahead of the car whose ground is built in full detail (features/level-streamer.md)
+terrain_near_lead_s = 2.5
 
 # Rally runs
 run_stages = 6

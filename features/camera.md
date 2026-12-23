@@ -7,7 +7,7 @@
 
 **Tests:** unit tests in `camera/manager.rs` and `camera/chase.rs`; `crates/game/tests/game.rs`
 (`the_chase_camera_steps_each_tick_and_the_view_follows_it`,
-`putting_a_moving_car_somewhere_else_does_not_jolt_the_chase_camera`); `crates/game/tests/adaptive.rs` (`photo_*`,
+`putting_a_moving_car_somewhere_else_does_not_jolt_the_chase_camera`); `crates/game/tests/shell.rs` (`photo_*`,
 `orbit_holds_its_radius_turns_with_time_and_recognises_its_centre`,
 `the_idle_orbit_waits_then_fades_in_from_the_driving_camera_and_reset_starts_over`,
 `the_idle_orbit_pulls_back_from_the_bonnet_without_turning_the_view_round`,

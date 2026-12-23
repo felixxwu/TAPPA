@@ -15,7 +15,7 @@ reads as "no newer build".
 | The policy (parsing, the decision, the fetch, the destination) | `crates/game/src/shell/update_check.rs` |
 | Starting the fetch on a real HTTP transport | `crates/app/src/link.rs` `start_update_check` |
 | The published document | `.github/workflows/deploy.yml` → `deploy-pages` → *Generate docs/version.json* |
-| Tests | `crates/game/tests/adaptive.rs` `update_check_parses_builds_and_decides` |
+| Tests | `crates/game/tests/shell.rs` `update_check_parses_builds_and_decides` |
 
 ## Which builds would check, and where each is sent
 

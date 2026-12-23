@@ -207,13 +207,7 @@ car is driverless (`wreck_page_delay_s`), `Shell::wreck_step` opens `Menus::open
 (`pages/wreck.rs`); it closes the page when the car is no longer wrecked. That page does not
 pause the game. See [damage.md](damage.md).
 
-## Adaptive graphics and shell logic
-
-`crates/game/src/adaptive/`: `Controller::feed(&Sample)` cuts or raises `Knob`s and the
-caller applies each move from `take_changes()`. Time is `Sample.now_s`. `Params::from_config`
-reads the `adaptive_*` keys; `level_knobs::build(&Config, &LevelInputs)` builds the level's
-knobs; `to_dict`/`from_dict` keep the saved JSON shape. Tests: `crates/game/tests/adaptive.rs`.
-See [adaptive-graphics.md](adaptive-graphics.md).
+## Shell logic
 
 `crates/game/src/shell/`: `fps.rs` (default cap, `resolve_auto` and `wait_ms` for the frame budget),
 `update_check.rs` (`Check::start(&dyn Transport, build)`, over the same
@@ -428,8 +422,8 @@ through `ui::DrawList`. The whole map shows from the start.
 
 ## P overlay
 
-`Shell` (`shell/perf_overlay.rs`, `Perf`): P (`TOGGLE_PERF_OVERLAY`) cycles off, perf page, adaptive page.
-The perf page, refreshed every 0.25 s: fps, average and worst frame, and `1% low` fps (the rate of the slow tail of the last 240 frames, `Perf::low_fps`: an average of 60 fps made of alternating 2 ms and 31 ms frames still reads about 32 low); two bar graphs: `frame time` (the real period between frames, waits included, so a vsync or swap-chain stall shows at its full length; `Shell::feed_period`) and `cpu busy` (the work without the swap-chain wait); tris, draws (drew),
+`Shell` (`shell/perf_overlay.rs`, `Perf`): P (`TOGGLE_PERF_OVERLAY`) turns it on and off.
+It shows, refreshed every 0.25 s: fps, average and worst frame, and `1% low` fps (the rate of the slow tail of the last 240 frames, `Perf::low_fps`: an average of 60 fps made of alternating 2 ms and 31 ms frames still reads about 32 low); two bar graphs: `frame time` (the real period between frames, waits included, so a vsync or swap-chain stall shows at its full length; `Shell::feed_period`) and `cpu busy` (the work without the swap-chain wait); tris, draws (drew),
 objects; the threads line (terrain `Workers` jobs in flight); trees and cover counts;
 per-worker load (`platform::worker_load`). The draw numbers come from
 `Renderer::poll_stats` (`render/src/stats.rs`): while `Renderer::stats_on` is set,
@@ -444,8 +438,7 @@ by `Renderer::poll_stats` and each pass's `stats`, via `stats::add`; the HUD row
 a row. Under the text: two histograms of the last 240 frames (`Perf::bars`: whole frame
 time, then busy time without the waits), memory over time (`platform/src/memory.rs` `used_bytes`) and one histogram per
 worker. All of them record while the overlay is off, so opening it shows the latest
-frames. The adaptive page says `adaptive graphics: not running`: the adaptive controller is
-not wired into the app. Tests: `shell/perf_overlay.rs` (`p_cycles_off_perf_adaptive_off`,
+frames. Tests: `shell/perf_overlay.rs` (`p_turns_the_overlay_on_and_off`,
 `perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands`),
 `render/src/stats.rs` (`counts_every_issued_draw_but_only_visible_instances`).
 

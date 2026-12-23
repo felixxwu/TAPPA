@@ -34,9 +34,15 @@ chunks), `far_radius`, `horizon_radius_m` (0 turns the horizon off), the mid ban
 (`mid_side_frac`, `mid_back_frac`, `mid_squash_speed_mps`), `collision_rush_s`,
 `far_lead_chunks`, `near_lead_s` and `full_detail`. The game uses `PlanSettings::default()`.
 `Planner::apply_rings` can change the mid and far rings live and frees what falls outside
-at once, but only tests call it: the adaptive level settings
-(`crates/game/src/adaptive/level_knobs.rs`) are built only in tests, since adaptive graphics
-isn't wired into the game ([adaptive-graphics.md](adaptive-graphics.md)).
+at once, but only tests call it.
+
+## Full detail on the car's path
+
+`Planner::wanted_near_tiles` wants near (full-detail) tiles round the car and
+along its velocity for `PlanSettings::near_lead_s` (`terrain_near_lead_s` in `config/game.toml`) of travel, each ranked by seconds until the car
+reaches it (`NEAR_AHEAD_PRIORITY + eta`), above everything but collision. The strip narrows from a
+tile each side to half a tile by `NARROW_AT_MPS`. A tile the path stopped wanting stays built for
+`NEAR_WANT_HOLD_US` so steering doesn't churn it.
 
 ## Levels of detail
 

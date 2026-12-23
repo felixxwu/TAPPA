@@ -2,26 +2,6 @@
 
 What the code itself does not say: meanings of values, reasons and constraints, by file and symbol. Moved out of code comments (see CLAUDE.md, "Comments"); keep each note next to its symbol's file when the code moves.
 
-## `crates/game/src/adaptive/controller.rs`
-
-- `Sample`: One drawn frame. `near_misses` is -1 when there is no streamer.
-- `Change`: A knob moved to `level`; the caller puts it into effect.
-- `take_changes`: The knob moves made since the last call, oldest first.
-- `disturbed`: Something unrelated to the knobs changed what a frame costs (teleport, weather, menus).
-- `from_dict`: Restores what `to_dict` saved, tolerating missing, unknown or out-of-range entries.
-- `mean_since`: Mean (cost, draws, prims) in f32; `None` with fewer than 10 frames.
-- `fit_add`: Least-squares fit of frame cost against draw calls and thousands of primitives, slowly forgetting old frames.
-
-## `crates/game/src/adaptive/knob.rs`
-
-- `weights`: What the look loses going from level `at` to `at - 1`, indexed by `at`; levels past the end weigh 1.
-
-## `crates/game/src/adaptive/level_knobs.rs`
-
-- `LevelInputs`: The authored values and scene facts the knobs are shaped by.
-- `share`: Share of the authored distance a distance knob draws at `level`.
-- `distance`: A step that only adds what lies beyond the fog is worth nothing to the look.
-
 ## `crates/game/src/audio/buses.rs`
 
 - `slider_to_amplitude`: Raises a slider position to the 1.66 power so that each +10 dB doubles perceived loudness and the slider tracks it.

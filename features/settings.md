@@ -86,5 +86,4 @@ pause menu opens (`Shell::open_pause`, and the per-frame sync in `Shell::prepare
   Dev mode (saved; with it on, F jumps to the stage finish), Teleport anywhere (`dev_teleport_anywhere`,
   saved; the full-screen map then lands under the pointer instead of snapping to the nearest road).
 
-There is no Graphics page: the level tunes its draw distances live — see
-[adaptive-graphics.md](adaptive-graphics.md).
+There is no Graphics page: the game always draws at its authored settings.
