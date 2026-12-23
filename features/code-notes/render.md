@@ -178,7 +178,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `label`: What the P overlay calls every part of this model, instead of car body / car wheels.
 - `ghost`: The same model drawn see-through at `alpha`, with no shadow or lamps: the stage's pace ghost.
 - `build`: A ghost first lays down depth alone, then colours only its nearest surface: see-through as one shape, not part by part.
-- `upload`: Writes this frame's pose, light and shadow; call before `draw`.
+- `upload`: Writes this frame's pose, light and shadow, lit by the given headlights (the player's, whichever car this is); call before `draw`.
 - `headlights`: This frame's cone as `Headlights` in headlight.wgsl; all zero (off) without one.
 - `stats`: A row for each part of the car that `draw` and `draw_flares` issue.
 - `draw_flares`: The lamp glows, drawn after the effects so tyre marks behind a lit lamp don't cut through its glow.

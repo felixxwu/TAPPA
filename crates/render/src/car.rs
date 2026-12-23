@@ -827,7 +827,7 @@ impl Car {
         }
     }
 
-    pub fn upload(&self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3]) {
+    pub fn upload(&self, queue: &wgpu::Queue, view_proj: &[[f32; 4]; 4], eye: [f32; 3], headlights: &[[f32; 4]; 5]) {
         let l = &self.light;
         let u = FrameUniform {
             view_proj: *view_proj,
@@ -837,7 +837,7 @@ impl Car {
             sky: pad(l.sky, 0.0),
             ground: pad(l.ground, 0.0),
             world_light: pad(l.world, 0.0),
-            headlights: self.headlights(),
+            headlights: *headlights,
         };
         queue.write_buffer(&self.frame, 0, cast_slice(&[u]));
         let settled = self.pose_rig(queue);

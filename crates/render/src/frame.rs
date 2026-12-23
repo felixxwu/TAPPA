@@ -694,8 +694,12 @@ impl Renderer {
         if let Some(props) = &mut self.props {
             props.upload(&self.queue, &cam, headlights);
         }
-        for car in self.car.iter().chain(&self.ghost).chain(self.players.iter().map(|(_, c)| c).filter(|c| c.visible)).chain(self.cockpit.iter().filter(|c| c.visible)) {
-            car.upload(&self.queue, &cam.view_proj, [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]]);
+        let eye = [cam.pos_radius[0], cam.pos_radius[1], cam.pos_radius[2]];
+        for car in self.car.iter().chain(&self.ghost).chain(self.players.iter().map(|(_, c)| c).filter(|c| c.visible)) {
+            car.upload(&self.queue, &cam.view_proj, eye, &headlights);
+        }
+        if let Some(cockpit) = self.cockpit.as_ref().filter(|c| c.visible) {
+            cockpit.upload(&self.queue, &cam.view_proj, eye, &Default::default());
         }
         if let Some(fx) = &mut self.effects {
             let light = self.car.as_ref().map(|c| c.light).unwrap_or_default();

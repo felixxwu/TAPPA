@@ -86,4 +86,6 @@ acceleration). `pose_ghost`/`pose_players` set `Car::lamps` and `Frame` calls `d
 for the pace ghost and each player ghost as well as the player's car — each ghost's flare
 pass adds one draw call. The pace ghost's flares count under "lamp flares" in the P overlay; each
 player ghost's flares count inside its "player ghosts" row. The
-headlight cone stays player-only (the material/prop passes bind one cone).
+headlight cone stays player-only (the material/prop passes bind one cone), but it lights the pace ghost and
+the other players' cars like the rest of the scene (`crates/render/tests/renderer.rs`,
+`the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars`).

@@ -92,7 +92,7 @@ Body and wheels share one shader with cheap per-vertex (Gouraud) light, computed
 space in the vertex stage: a hemisphere ambient (`mix(ground, sky, N.y·0.5+0.5)`) plus one
 directional sun (`max(dot(N, light_dir), 0) × sun`). `car_light_amount` blends it in
 (0 = flat, 1 = full), the result is multiplied by the world light, and the headlight cone
-is added. Wheel caps take the wheel texture by the tyre's local normal y. The values come
+is added: `Renderer::upload_scene` gives the player's cone to every car, and none to the cockpit. Wheel caps take the wheel texture by the tyre's local normal y. The values come
 from `render::car::Light::from_config` (`sun_direction`, `sun_color`, `sky_color`,
 `ground_color`, `car_light_amount`). The crowd uses the same lighting in `props.wgsl`.
 

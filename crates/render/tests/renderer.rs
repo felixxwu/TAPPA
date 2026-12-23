@@ -233,6 +233,48 @@ fn the_draped_shadow_darkens_the_ground_under_the_car_and_not_beyond_it() {
     }
 }
 
+#[test]
+fn the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars() {
+    if std::env::var("TAPPA_GPU").as_deref() != Ok("1") {
+        return;
+    }
+    let gpu = pollster::block_on(Gpu::new(false)).expect("no adapter");
+    let cfg = Config { width: 64, height: 64, ..Default::default() };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
+    let wall = render::car::CarPart {
+        vertices: vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(1.0, 1.0), corner(-1.0, 1.0)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        texture: None,
+        color: [0.8; 4],
+        wheel: false,
+        wheel_index: 0,
+    };
+    let source = render::CarSource { parts: vec![wall], ..Default::default() };
+    let at_z = |z: f32| [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, z];
+    r.set_car(&source).unwrap();
+    r.set_ghost(Some(&source), 1.0).unwrap();
+    r.set_player_ghost("p", Some(&source), 1.0).unwrap();
+    let cone = render::Cone { apex: [0.0, 0.0, 10.0], dir: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], separation: 1.0, color: [1.0; 3], range: 100.0, cos_inner: 0.95, cos_outer: 0.8, amount: 1.0, sides: [1.0; 2] };
+    let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
+    let dark = render::Light { world: [0.0; 3], ..Default::default() };
+    let mut brightness = |player: bool, cone: Option<render::Cone>| {
+        let car = r.car_mut().unwrap();
+        (car.pose, car.visible, car.cone) = (at_z(12.0), true, cone);
+        let ghost = r.ghost_mut().unwrap();
+        (ghost.pose, ghost.visible, ghost.light) = (at_z(0.0), !player, dark);
+        let other = r.player_ghost_mut("p").unwrap();
+        (other.pose, other.visible, other.light) = (at_z(0.0), player, dark);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        pollster::block_on(r.read_color())[(32 * 64 + 32) * 4]
+    };
+    for player in [false, true] {
+        let (off, on) = (brightness(player, None), brightness(player, Some(cone)));
+        assert!(on > off + 50, "player car: {player}, lights off {off}, on {on}");
+    }
+}
 
 #[test]
 fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
