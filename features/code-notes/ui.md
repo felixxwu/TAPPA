@@ -37,7 +37,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `place_box`: Lays out a `VBox` / `HBox`: minimums first, the leftover shared among expanding children by ratio (children that would end below their minimum keep it). A child's `max_w` no longer caps it inside an `HBox` or `VBox`: put the cap on the parent, which sizes the row (the damage and ready tile bar does this).
 - `reveal_due`: The cursor was just seated on a page, so the next `layout` of that page scrolls it into view (rows have no position before then). Restoring a kept scroll clears it.
 - `WRAP_SETTLE_PASSES`: Wrapped text takes its height from the width of the layout before, so row positions are only final after a few passes.
-- `reveal`: Scrolls the nearest following `Scroll` ancestors just far enough to show `id`, then relays out is the caller's job.
+- `reveal`: Scrolls the following `Scroll` ancestors just far enough to show `id` and its `surroundings`; laying out again is the caller's job. When they do not all fit, `id` itself comes first, then what is above it.
+- `surroundings`: How far up and down from a row there is nothing else the cursor can rest on: its panel's edge, a heading, a disabled row. Only the cursor scrolls the page on keys or a pad, so these are shown along with the row next to them.
 - `SCROLLBAR_W`: Width of the vertical scrollbar a `Scroll` reserves when its content is taller than it.
 
 ## `crates/ui/src/nav.rs`

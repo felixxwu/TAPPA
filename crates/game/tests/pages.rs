@@ -1292,6 +1292,31 @@ mod menus {
     }
 
     #[test]
+    fn walking_back_up_a_long_settings_page_ends_at_its_heading() {
+        let Some(font) = font() else { return };
+        let mut m = Menus::default();
+        open_settings(&mut m, &font);
+        for key in ["controls", "bindings"] {
+            focus(&mut m, key);
+            m.press(Nav::Accept);
+            laid_out(&mut m, &font);
+        }
+        let scrolled = |m: &Menus| m.tree.descendants(m.roots()[0]).into_iter().find_map(|i| match m.tree.n(i).kind {
+            ui::layout::Kind::Scroll { scroll_y, .. } => Some(scroll_y),
+            _ => None,
+        }).unwrap();
+        let mut walk = |way: Nav| {
+            for _ in 0..60 {
+                m.press(way);
+                laid_out(&mut m, &font);
+            }
+            scrolled(&m)
+        };
+        assert!(walk(Nav::Down) > 0.0, "the page is longer than the screen");
+        assert_eq!(walk(Nav::Up), 0.0);
+    }
+
+    #[test]
     fn closing_the_menu_with_a_row_held_down_forgets_the_press() {
         let Some(font) = font() else { return };
         let mut m = Menus::default();

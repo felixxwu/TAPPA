@@ -591,13 +591,21 @@ impl Tree {
         while let Some(s) = cur {
             if let Kind::Scroll { follow_focus: true, scroll_y } = self.n(s).kind {
                 let view = self.n(s).rect;
-                let delta = if target.y < view.y {
-                    target.y - view.y
-                } else if target.bottom() > view.bottom() {
-                    target.bottom() - view.bottom()
-                } else {
-                    0.0
-                };
+                let (above, below) = self.surroundings(s, target);
+                let mut delta = 0.0;
+                for (top, bottom) in [
+                    (target.y, below.min(target.y + view.h)),
+                    (above.max(target.bottom() - view.h), target.bottom()),
+                    (target.y, target.bottom()),
+                ] {
+                    delta = if top - delta < view.y {
+                        top - view.y
+                    } else if bottom - delta > view.bottom() {
+                        bottom - view.bottom()
+                    } else {
+                        delta
+                    };
+                }
                 if delta != 0.0 {
                     if let Kind::Scroll { scroll_y: sy, .. } = &mut self.m(s).kind {
                         *sy = (scroll_y + delta).max(0.0);
@@ -608,6 +616,15 @@ impl Tree {
             cur = self.n(s).parent;
         }
         moved
+    }
+
+    fn surroundings(&self, scroll: NodeId, target: Rect) -> (f32, f32) {
+        let content = self.visible_children(scroll).into_iter().map(|k| self.n(k).rect);
+        let (top, bottom) = content.fold((target.y, target.bottom()), |(t, b), r| (t.min(r.y), b.max(r.bottom())));
+        let stops = self.descendants(scroll).into_iter().filter(|&i| crate::nav::is_focusable(self, i)).map(|i| self.n(i).rect);
+        stops.fold((top, bottom), |(above, below), r| {
+            (if r.bottom() <= target.y { above.max(r.bottom()) } else { above }, if r.y >= target.bottom() { below.min(r.y) } else { below })
+        })
     }
 }
 

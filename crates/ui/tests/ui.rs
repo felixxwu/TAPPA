@@ -451,6 +451,73 @@ fn moving_onto_a_row_below_the_fold_scrolls_it_into_view() {
 }
 
 #[test]
+fn walking_a_scrolled_page_shows_what_the_cursor_cannot_rest_on() {
+    let area = Rect::new(0.0, 0.0, 200.0, 100.0);
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let s = t.add(Some(root), Kind::Scroll { follow_focus: false, scroll_y: 0.0 });
+    t.full_rect(s);
+    let v = t.add(Some(s), Kind::VBox { sep: 0.0 });
+    let heading = t.label(v, "heading", Role::Ink);
+    let mut panels = vec![];
+    for i in 0..8 {
+        let panel = t.add(Some(v), Kind::Panel);
+        t.m(panel).style = Some(theme::panel_box(1.0, 6));
+        let b = t.row_button(panel, "X");
+        t.m(b).min = [10.0, 24.0];
+        if let Kind::Button { disabled, .. } = &mut t.m(b).kind {
+            *disabled = i == 7;
+        }
+        panels.push(panel);
+    }
+    let nav = Nav::attach(&mut t, root, Opts::default());
+    t.layout(root, area, &font());
+    Nav::update(&mut t, nav);
+    t.layout(root, area, &font());
+    let shown = |t: &Tree, id: NodeId| t.n(id).rect.y >= 0.0 && t.n(id).rect.bottom() <= area.h;
+    assert!(shown(&t, heading), "a page opens with its heading in view");
+    for (i, &panel) in panels[..7].iter().enumerate() {
+        assert!(shown(&t, panel), "the whole row {i} is in view, not only its button: {:?}", t.n(panel).rect);
+        Nav::handle(&mut t, nav, Action::Down);
+        t.layout(root, area, &font());
+    }
+    assert!(shown(&t, panels[7]), "the last row shows, though it is disabled");
+    for _ in 0..7 {
+        Nav::handle(&mut t, nav, Action::Up);
+        t.layout(root, area, &font());
+    }
+    assert!(shown(&t, heading), "going back to the first row brings the heading back");
+}
+
+#[test]
+fn the_focused_row_stays_in_view_when_the_text_round_it_is_taller_than_the_page() {
+    let area = Rect::new(0.0, 0.0, 200.0, 100.0);
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let s = t.add(Some(root), Kind::Scroll { follow_focus: false, scroll_y: 0.0 });
+    t.full_rect(s);
+    let v = t.add(Some(s), Kind::VBox { sep: 0.0 });
+    let mut rows = vec![];
+    for _ in 0..3 {
+        let gap = t.add(Some(v), Kind::Control);
+        t.m(gap).min = [10.0, 250.0];
+        let b = t.row_button(v, "X");
+        t.m(b).min = [10.0, 30.0];
+        rows.push(b);
+    }
+    let nav = Nav::attach(&mut t, root, Opts::default());
+    t.layout(root, area, &font());
+    Nav::update(&mut t, nav);
+    t.layout(root, area, &font());
+    for (at, action) in [(0, Action::Down), (1, Action::Down), (2, Action::Up), (1, Action::Up), (0, Action::Up)] {
+        let r = t.n(rows[at]).rect;
+        assert!(r.y >= 0.0 && r.bottom() <= area.h, "row {at}: {r:?}");
+        Nav::handle(&mut t, nav, action);
+        t.layout(root, area, &font());
+    }
+}
+
+#[test]
 fn anchors_grow_and_full_rect() {
     let mut t = Tree::new();
     let root = page(&mut t);
