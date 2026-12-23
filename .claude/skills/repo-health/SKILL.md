@@ -11,19 +11,27 @@ One job per run. `<dir>` is this skill's folder. The repo's CLAUDE.md and `featu
 
 `/repo-health loop` keeps improving the repo until the user stops it. Every pass runs in its own new subagent, so the main context stays small however long the loop runs.
 
-**Starting it:** ask the user once, with AskUserQuestion, which model the subagents should use: Opus (recommended), Sonnet or Haiku. Skip the question if they named one, as in `/repo-health loop sonnet`. Then call the `loop` skill with no interval and the prompt `/repo-health pass <model>`, so the choice survives a context summary.
+**Starting it:** ask the user once, with AskUserQuestion, which model the subagents should use: Opus (recommended), Sonnet or Haiku. Skip the question if they named one, as in `/repo-health loop sonnet`. Then call the `loop` skill with no interval and the prompt `/repo-health pass <model>`, so the choice survives a context summary. Also start the safety net with CronCreate: recurring, once an hour at an odd minute (such as `17 * * * *`), prompt `/repo-health pass <model>`. A single wakeup that fires during a usage limit is lost; an hourly one tries again.
 
-**`/repo-health pass <model>`** is one pass. The main agent only hands out work and does not read code, diffs or test output:
+**`/repo-health pass <model>`** is one pass. The main agent only hands out work and does not read code, diffs or test output. If a subagent from an earlier pass is still running (`ListAgents`), do nothing this time. If one was cut off by a usage limit, follow "Usage limits" first. Otherwise:
 
 1. Run `<dir>/job.sh turn`. It prints four `improve` passes, then the health job that is due. `full` comes every other time with `web` straight after it, so a break is never far from its cause, and `review` once 16 improvements have piled up.
-2. Note `git rev-parse HEAD`, then start one new subagent on `<model>` and wait for it to finish. Never run two at once: they would edit the same files. Its prompt:
+2. Note `git rev-parse HEAD` and `git status --short`, then start one new subagent on `<model>` and wait for it to finish. Never run two at once: they would edit the same files. Its prompt:
    - For a health job: "Run `/repo-health <job>` in this repo. You may run tests. Do the work yourself, without further subagents. Reply in at most five lines: result, commit hash, anything left."
    - For `improve`: "Run `/random-improve` in this repo. You may run tests. Do the work yourself, without further subagents. Then follow the Commits section of `<dir>/SKILL.md`, and run `<dir>/job.sh done improve "<one-line result>"` even if nothing was worth changing. Reply in at most five lines: result, commit hash, anything left."
    - Add to both: "If tests fail and you cannot fix your change, undo only the lines you added, by editing them back, and record that. Never push."
 3. Check it with `git log --oneline <old HEAD>..HEAD` and `git status --short`. If the pass left changes of its own uncommitted, send the same subagent back to finish or undo them.
 4. Tell the user the result in one or two lines.
 
-A usage limit is not a reason to stop: wait for it to reset and carry on. Stop only when the user says so, or when `full` or `web` fails in a way the subagent could not fix; then say what is broken.
+**Usage limits.** A limit is a pause, never a reason to stop, ask the user or switch to another model. It shows as a subagent that ends with a limit message instead of its report, or as a turn of your own that was cut off.
+
+1. Start nothing new. Take the reset time from the message and check the clock with `date`, minding the time zone.
+2. Call ScheduleWakeup for two minutes after the reset, with the loop's own prompt. It waits an hour at most, so for a later reset wake hourly and only check the clock. With no reset time given, try again every 30 minutes. For a weekly limit do the same, however long it takes.
+3. Tell the user once when the loop will carry on. Say nothing more on later wakeups until it does.
+4. After the reset, send the same subagent a message to pick up where it stopped, so its half-done edits are finished and not left behind. If it can't be reached, compare `git status --short` with the one noted in step 2 of the pass, and give a new subagent the same job plus the list of files the old one left changed, to finish or undo by editing back.
+5. If the limit hits again straight away, go back to 1. A pass cut off by a limit is not a failed pass: record nothing for it until it ends.
+
+**Stopping.** Stop only when the user says so, or when `full` or `web` fails in a way the subagent could not fix; then say what is broken. To stop, call ScheduleWakeup with `stop: true` and delete the hourly job with CronDelete (`CronList` shows its id); otherwise it starts the loop again.
 
 ## Steps
 
