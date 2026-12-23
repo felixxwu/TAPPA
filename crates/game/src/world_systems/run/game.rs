@@ -904,7 +904,7 @@ impl Game {
                         actions.insert(1, Action::new("Repair", "run:repair"));
                         body = "Radiator damaged: without a repair the engine may overheat before the end of the next stage.".into();
                     }
-                    page.confirm = Some(ConfirmSpec { title: format!("Take {}?", label.to_lowercase().replace("awd", "AWD")), body, stats, actions, default_index: 1, back_index: 0 });
+                    page.confirm = Some(ConfirmSpec { title: format!("Take {}?", fitting::mid_sentence(&label)), body, stats, actions, default_index: 1, back_index: 0 });
                 }
             }
             Screen::Failed => {
@@ -1226,13 +1226,13 @@ impl Game {
             let mut body = if drawback.is_empty() {
                 format!("{} for the {}, {}. {blurb}", label, self.car_name(car), money(self.part_price(car, p)))
             } else {
-                format!("{} for the {}, {}. {blurb} Drawback: {}.", label, self.car_name(car), money(self.part_price(car, p)), drawback.to_lowercase())
+                format!("{} for the {}, {}. {blurb} Drawback: {}.", label, self.car_name(car), money(self.part_price(car, p)), fitting::mid_sentence(&drawback))
             };
             if !self.has_free_slot(car, p) {
                 body.push_str(" No free slot: it stays unfitted until you take a part off.");
             }
             let stats = if p == fitting::SWAP { vec![] } else { super::compare::sheet(self, &self.run_record(car), &fitting::with_part(&self.run_record(car), p, self.part_level(p))) };
-            page.confirm = Some(ConfirmSpec { title: format!("Buy {}?", label.to_lowercase()), body, stats, actions: vec![Action::new("Back", "run:cancel"), Action::new("Buy", "run:buy")], default_index: 1, back_index: 0 });
+            page.confirm = Some(ConfirmSpec { title: format!("Buy {}?", fitting::mid_sentence(&label)), body, stats, actions: vec![Action::new("Back", "run:cancel"), Action::new("Buy", "run:buy")], default_index: 1, back_index: 0 });
         }
     }
 

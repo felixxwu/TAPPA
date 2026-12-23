@@ -173,6 +173,10 @@ pub fn shop_label(cat: &Catalogue, id: &str) -> (String, String) {
     (text(row, "shop_label").map_or(label, String::from), text(row, "shop_blurb").map_or(blurb, String::from))
 }
 
+pub fn mid_sentence(label: &str) -> String {
+    label.split(' ').map(|word| if word == word.to_uppercase() { word.to_string() } else { word.to_lowercase() }).collect::<Vec<_>>().join(" ")
+}
+
 pub fn drawback(cat: &Catalogue, id: &str) -> String {
     text(boost(cat, id), "drawback").unwrap_or_default().to_string()
 }

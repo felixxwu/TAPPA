@@ -223,6 +223,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `groups`: The parts sorted into the upgrade menus' groups; empty groups are left out.
 - `part_type`: A car holds one part of each type: every conversion is the same type.
 - `base_price`: What part `id` costs before the car's own price scale.
+- `mid_sentence`: A part label in lower case for the middle of a sentence, with AWD, RWD and FWD left in capitals.
 - `drawback`: The fixed cost of having part `id` fitted, in a few words.
 - `invulnerable`: The car takes no damage at all (the Indestructible upgrade).
 - `pairs`: `(field, config key)` pairs of a part row's `table`.

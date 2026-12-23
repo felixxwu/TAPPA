@@ -647,6 +647,33 @@ fn the_buy_confirm_warns_when_the_part_will_not_be_fitted() {
     assert!(full.contains("No free slot"), "a full car warns the part stays unfitted: {full}");
 }
 
+#[test]
+fn the_buy_and_draft_popups_keep_the_capitals_of_awd_rwd_and_fwd() {
+    use game::world_systems::run::{game::Screen, Params, Phase, Run};
+    let Some(mut g) = game() else { return };
+    let id = fitting::car_id(&g);
+    g.profile.cars = vec![json!(id)];
+    g.profile.money = 1_000_000;
+    fitting::switch_to(&mut g, &id);
+    let kits: Vec<String> = fitting::shop_parts(&g.catalogue, &id).into_iter().filter(|p| fitting::kit_mode(p).is_some()).collect();
+    assert!(!kits.is_empty());
+    for kit in &kits {
+        let drive = fitting::drive_text(fitting::kit_mode(kit).unwrap());
+        parts_confirm_body(&mut g, &id, kit);
+        assert_eq!(g.run_page().unwrap().confirm.unwrap().title, format!("Buy {drive} conversion?"));
+        g.run_key("run:cancel");
+    }
+    parts_confirm_body(&mut g, &id, "eng");
+    assert_eq!(g.run_page().unwrap().confirm.unwrap().title, "Buy engine?");
+    let mut run = Run::new(&id, "o", 1.0, 3, Params::from_config(&g.config));
+    (run.phase, run.offer) = (Phase::Draft, vec![kits[0].clone()]);
+    g.systems.run = Some(run);
+    g.systems.run_screen = Screen::Draft;
+    g.run_key(&kits[0]);
+    let drive = fitting::drive_text(fitting::kit_mode(&kits[0]).unwrap());
+    assert_eq!(g.run_page().unwrap().confirm.unwrap().title, format!("Take {drive} conversion?"));
+}
+
 const SWAP_CARS: [&str; 4] = ["own", "twin", "big", "blown"];
 
 fn swap_game() -> Option<Game> {
