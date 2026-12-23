@@ -1,5 +1,6 @@
 //! The last screen before a stage: the car's garage parts on the left and this run's upgrades on the right, drawn either side of the orbiting car.
 
+use super::common::TILE_H;
 use super::roadmap::{ease, fade, faded_box};
 use ui::theme::{self, Color};
 use ui::{DrawList, FontMetrics, Rect};
@@ -50,7 +51,7 @@ pub fn layout(m: &Ready, area: Rect, font: &FontMetrics) -> Layout {
     let (pad, gap, line) = (theme::PANEL_PAD as f32, theme::GAP as f32, font.height(theme::BODY));
     let title_y = (area.y + area.h * 0.05).round();
     let top = title_y + font.height(theme::TITLE) + gap;
-    let bottom = area.bottom() - theme::PAGE_BOTTOM_MARGIN - theme::MENU_ROW_H as f32 - 2.0 * gap;
+    let bottom = area.bottom() - theme::PAGE_BOTTOM_MARGIN - TILE_H - 2.0 * gap;
     let (parts_n, upgrades_n) = (m.slots.len().max(1), m.upgrades.len().max(1));
     let height = |rows: usize, row_h: f32| (2.0 * pad + line + rows as f32 * row_h).round();
     let side_w = ((area.w - 2.0 * SIDE - CAR_GAP) * 0.5).floor().min(PANEL_W);

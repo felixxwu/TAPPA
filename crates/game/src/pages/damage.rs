@@ -1,5 +1,6 @@
 //! The stage damage report: health over the stage on the left and a car check on the right, drawn either side of the orbiting car.
 
+use super::common::TILE_H;
 use crate::hud::hud::{gauge_color, HP_HUE_FULL};
 use config::Config;
 use physics::damage::Damage;
@@ -116,7 +117,8 @@ pub fn layout(area: Rect, font: &FontMetrics) -> Layout {
     let card_w = (2.0 * pad + label_w + gap + tyre_w + gap + damper_w).round();
     let card_h = check_height(font).round();
     let margin = (area.w * 0.03).round();
-    let top = (area.y + (area.h - card_h) * 0.5).round();
+    let bottom = area.bottom() - theme::PAGE_BOTTOM_MARGIN - TILE_H - gap;
+    let top = (area.y + (bottom - area.y - card_h) * 0.5).round();
     let health = Rect::new((area.x + margin).round(), top, card_w, card_h);
     let check = Rect::new((area.x + area.w - margin - card_w).round(), top, card_w, card_h);
     let x0 = check.x + pad;

@@ -18,6 +18,8 @@ themselves are in [menus.md](menus.md).
 > existing one, wire its navigation in the SAME piece of work and add or update a nav test.
 > Don't ship a menu reachable only by pointer.
 
+A button row's default (the button focused on open, which Enter or the pad's accept reaches first) is its leftmost enabled button; the ready screen and the damage report follow this, and `button_page` in `crates/game/src/pages/run.rs` falls back to the first enabled one when the selected button is disabled.
+
 ## Device events → actions
 
 `shell/keys.rs` `action` maps a device event to a `ui::nav::Action`; the menu keys are fixed

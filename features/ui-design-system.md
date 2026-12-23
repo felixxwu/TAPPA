@@ -84,7 +84,7 @@ the width on offer instead of its minimum, `Node::max_w` caps a stretched column
 it (the list page's `LIST_W`), and long labels set `wrap`. `menu_pages_fit_narrow_windows` and
 `runtime_menu_pages_fit_narrow_windows` in `crates/game/tests/pages.rs` lay out every registry
 page and every non-carousel run screen (multiplayer, parts, stats, results/roadmap/gift and the
-failed/over/victory lists) at 400×640 and 500×625 and check nothing leaves the frame.
+failed/over/victory lists) at 400×640 and 500×625, and the ready panels at 400 and 500 wide, 720 tall, and check nothing leaves the frame.
 
 ## The palette is grade-baked
 
@@ -118,6 +118,8 @@ page's own actions follow (`back_button`, the `spec.back` / `spec.actions` loop 
 purchase) is a disabled button, which navigation steps over
 (`crates/ui/src/nav.rs`), never a differently-coloured live row.
 Navigation itself: [menu-navigation.md](menu-navigation.md).
+
+The damage report and the ready screen use **action tiles** instead (`common::action_tile`, `TILE_W` x `TILE_H`, 300 x 128 frame px): a shadowed Button whose children are an icon (40 px, from the card icons) above the label at TITLE, which wraps to a second line in a narrow tile, with no subtext. `button_page` sets the row's `max_w` to n x `TILE_W` plus the gaps, so the tiles form a centred group of exactly `TILE_W` each at 1280 px and share the row's width when it is narrower. The leftmost enabled tile is the default (focused on open), as for every button row ([menu-navigation.md](menu-navigation.md)). The whole tile is the hit area, and `ui::layout` places a Button's children inside its margins. Other `button_page` screens (results, roadmap, gift, replay) and `back_button` callers are unchanged.
 
 ## Fonts
 

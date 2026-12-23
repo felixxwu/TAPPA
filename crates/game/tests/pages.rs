@@ -501,7 +501,7 @@ mod menus {
         let mut m = Menus::default();
         let open = |m: &mut Menus| {
             m.open_run(super::ready_page(&super::sample_ready(1)));
-            m.press(Nav::Left);
+            m.press(Nav::Right);
             assert_eq!(m.press(Nav::Accept), vec![]);
             assert!(m.page.as_ref().unwrap().node("grip_balance").is_some(), "the tune page is up");
             assert!(m.ready().is_none(), "the panels are not drawn over it");
@@ -1979,14 +1979,14 @@ fn sample_ready(upgrades: usize) -> game::pages::ready::Ready {
 
 fn ready_page(m: &game::pages::ready::Ready) -> game::pages::run::RunPage {
     use game::pages::common::Entry;
-    game::pages::run::RunPage { entries: vec![Entry::new("tune", "Tune car"), Entry::new("go", "Start stage 6")], selected: 1, ready: Some(m.clone()), ..Default::default() }
+    game::pages::run::RunPage { entries: vec![Entry::new("go", "Start stage 6"), Entry::new("tune", "Tune car")], selected: 0, ready: Some(m.clone()), ..Default::default() }
 }
 
 #[test]
 fn the_ready_panels_fit_between_the_title_and_the_buttons_without_touching() {
     use game::pages::ready;
     let Some(font) = font() else { return };
-    for (w, h) in [(400.0, 640.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (1280.0, 720.0)] {
+    for (w, h) in [(400.0, 720.0), (500.0, 720.0), (640.0, 720.0), (800.0, 720.0), (1280.0, 720.0)] {
         for n in 0..=5 {
             let m = sample_ready(n);
             let area = Rect::new(0.0, 0.0, w, h);
@@ -2023,7 +2023,8 @@ fn the_ready_screen_does_not_dim_the_world_and_starts_on_the_start_button() {
     let nav = ui::nav::Nav::of(&tree, page.root).unwrap();
     ui::nav::Nav::update(&mut tree, nav);
     assert_eq!(tree.focus, page.node("go"));
-    ui::nav::Nav::handle(&mut tree, nav, ui::nav::Action::Left);
+    assert_eq!(ui::nav::Nav::handle(&mut tree, nav, ui::nav::Action::Left), Outcome::Ignored);
+    ui::nav::Nav::handle(&mut tree, nav, ui::nav::Action::Right);
     assert_eq!(tree.focus, page.node("tune"));
 }
 
@@ -2282,4 +2283,171 @@ fn the_engine_cards_open_on_the_fitted_engine_and_move_with_the_pad() {
     }
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press("engine:own".into()));
     assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Back)), Intent::Press("back".into()));
+}
+
+fn damage_run_page() -> game::pages::run::RunPage {
+    use game::pages::common::Entry;
+    use game::pages::damage::{DamageReport, Grade};
+    let report = DamageReport { stage: 1, timeline: vec![1.0, 0.5], health: 0.5, radiator: Grade::Ok, tyres: [Grade::Ok; 4], dampers: [Grade::Light; 4] };
+    game::pages::run::RunPage { id: "Damage".into(), damage: Some(report), entries: vec![Entry::new("damage:upgrade", "Upgrade car").icon("turbo"), Entry::new("damage:repair", "Repair").icon("repair")], ..Default::default() }
+}
+
+#[test]
+fn the_damage_and_ready_buttons_are_tiles_that_take_keys_and_pointer() {
+    use game::pages::common::{TILE_H, TILE_W};
+    let Some(font) = font() else { return };
+    let screens = [("damage", damage_run_page(), ["damage:upgrade", "damage:repair"], 0), ("ready", ready_page(&sample_ready(1)), ["go", "tune"], 0)];
+    for (name, run, keys, start) in screens {
+        for (w, h) in [(1280.0, 720.0), (960.0, 540.0)] {
+            let mut tree = Tree::new();
+            let page = game::pages::run::build(&mut tree, &run);
+            tree.layout(page.root, Rect::new(0.0, 0.0, w, h), &font);
+            let tiles: Vec<ui::layout::Rect> = keys.iter().map(|k| tree.n(page.node(k).unwrap()).rect).collect();
+            for r in &tiles {
+                assert_eq!((r.w, r.h), (TILE_W, TILE_H), "{name} at {w}x{h}");
+                assert!(r.x >= 0.0 && r.right() <= w && r.bottom() <= h, "{name} at {w}x{h}: {r:?}");
+            }
+            assert!(tiles.iter().all(|r| r.y == tiles[0].y), "{name} at {w}x{h}: tiles are not one row");
+            for (k, r) in keys.iter().zip(&tiles) {
+                let hit = tree.descendants(page.root).into_iter().rev().find(|&i| ui::nav::is_focusable(&tree, i) && tree.n(i).rect.contains(r.center()));
+                assert_eq!(hit, page.node(k), "{name} at {w}x{h}: pointer at the centre of {k}");
+            }
+            let nav = N::of(&tree, page.root).unwrap();
+            N::update(&mut tree, nav);
+            assert_eq!(tree.focus, page.node(keys[start]), "{name} starts on {}", keys[start]);
+            let other = 1 - start;
+            let moved = if start == 0 { Nav::Right } else { Nav::Left };
+            assert_eq!(N::handle(&mut tree, nav, moved), Outcome::Moved(page.node(keys[other]).unwrap()), "{name}");
+            assert_eq!(N::handle(&mut tree, nav, if start == 0 { Nav::Left } else { Nav::Right }), Outcome::Moved(page.node(keys[start]).unwrap()), "{name}");
+            assert_eq!(N::handle(&mut tree, nav, Nav::Accept), Outcome::Activated(page.node(keys[start]).unwrap()), "{name}");
+        }
+    }
+}
+
+fn tile_label(tree: &Tree, tile: ui::layout::NodeId) -> ui::layout::NodeId {
+    tree.descendants(tile).into_iter().find(|&d| matches!(tree.n(d).kind, ui::layout::Kind::Label { .. })).unwrap()
+}
+
+fn tile_screens() -> [(&'static str, game::pages::run::RunPage, [&'static str; 2]); 2] {
+    [("damage", damage_run_page(), ["damage:upgrade", "damage:repair"]), ("ready", ready_page(&sample_ready(1)), ["go", "tune"])]
+}
+
+#[test]
+fn the_damage_and_ready_tile_pair_is_centred_and_its_labels_stay_on_one_line_at_720p() {
+    use game::pages::common::TILE_W;
+    let Some(font) = font() else { return };
+    for (name, run, keys) in tile_screens() {
+        let mut tree = Tree::new();
+        let page = game::pages::run::build(&mut tree, &run);
+        tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+        let tiles: Vec<Rect> = keys.iter().map(|k| tree.n(page.node(k).unwrap()).rect).collect();
+        assert!(tiles.iter().all(|r| r.w == TILE_W), "{name}: {tiles:?}");
+        assert_eq!(tiles[1].x - tiles[0].right(), ui::theme::GAP as f32, "{name} gap");
+        assert!((tiles[0].x - (1280.0 - tiles[1].right())).abs() <= 1.0, "{name} centred: {tiles:?}");
+        for k in keys {
+            let label = tree.n(tile_label(&tree, page.node(k).unwrap()));
+            let ui::layout::Kind::Label { text, mult, .. } = &label.kind else { unreachable!() };
+            assert_eq!(*mult, ui::theme::TITLE, "{name} {k} label size");
+            assert_eq!(font.wrap(text, *mult, label.rect.w).len(), 1, "{name} {k} label wraps at 1280");
+        }
+    }
+}
+
+#[test]
+fn the_damage_and_ready_tile_labels_fit_their_tiles_at_narrow_widths() {
+    let Some(font) = font() else { return };
+    for (name, run, keys) in tile_screens() {
+        for w in [400.0, 500.0] {
+            let mut tree = Tree::new();
+            let page = game::pages::run::build(&mut tree, &run);
+            tree.layout(page.root, Rect::new(0.0, 0.0, w, 720.0), &font);
+            tree.layout(page.root, Rect::new(0.0, 0.0, w, 720.0), &font);
+            let tiles: Vec<Rect> = keys.iter().map(|k| tree.n(page.node(k).unwrap()).rect).collect();
+            assert!(tiles[0].right() <= tiles[1].x, "{name} at {w}: tiles overlap {tiles:?}");
+            for (k, tile) in keys.iter().zip(&tiles) {
+                assert!(tile.x >= 0.0 && tile.right() <= w && tile.bottom() <= 720.0, "{name} at {w}: {k} {tile:?}");
+                let label_id = tile_label(&tree, page.node(k).unwrap());
+                let label = tree.n(label_id);
+                let ui::layout::Kind::Label { text, mult, .. } = &label.kind else { unreachable!() };
+                assert!(label.rect.x >= tile.x && label.rect.right() <= tile.right() && label.rect.y >= tile.y && label.rect.bottom() <= tile.bottom(), "{name} at {w}: {k} label {:?} leaves {tile:?}", label.rect);
+                for word in text.split_whitespace() {
+                    assert!(font.width(word, *mult) <= label.rect.w, "{name} at {w}: {word} overflows {:?}", label.rect);
+                }
+                let lines = font.wrap(text, *mult, label.rect.w).len();
+                let used = lines as f32 * font.height(*mult) + lines.saturating_sub(1) as f32 * ui::theme::LINE_SPACING;
+                assert!(used <= label.rect.h, "{name} at {w}: {k} wraps to {lines} lines ({used}) in {:?}", label.rect);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_damage_and_ready_open_on_the_leftmost_enabled_tile() {
+    for (name, run, keys) in tile_screens() {
+        let mut tree = Tree::new();
+        let page = game::pages::run::build(&mut tree, &run);
+        let nav = N::of(&tree, page.root).unwrap();
+        N::update(&mut tree, nav);
+        assert_eq!(tree.focus, page.node(keys[0]), "{name} opens on the left tile");
+        assert_eq!(N::handle(&mut tree, nav, Nav::Accept), Outcome::Activated(page.node(keys[0]).unwrap()), "{name}");
+    }
+    for (name, mut run, keys) in tile_screens() {
+        run.entries[0].greyed = true;
+        let mut tree = Tree::new();
+        let page = game::pages::run::build(&mut tree, &run);
+        let nav = N::of(&tree, page.root).unwrap();
+        N::update(&mut tree, nav);
+        assert_eq!(tree.focus, page.node(keys[1]), "{name} skips the disabled left tile");
+    }
+}
+
+#[test]
+fn the_damage_and_ready_cards_stay_above_the_tiles_at_every_test_size() {
+    let Some(font) = font() else { return };
+    for (w, h) in [(400.0, 720.0), (500.0, 720.0), (400.0, 640.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (1280.0, 720.0), (960.0, 540.0)] {
+        let area = Rect::new(0.0, 0.0, w, h);
+        let ready = sample_ready(3);
+        for (name, run, key) in [("damage", damage_run_page(), "damage:upgrade"), ("ready", ready_page(&ready), "go")] {
+            let mut out = ui::DrawList::default();
+            match &run.damage {
+                Some(report) => game::pages::damage::paint(report, 10.0, area, &font, &mut out),
+                None => game::pages::ready::paint(&ready, 10.0, area, &font, &mut out),
+            }
+            let mut tree = Tree::new();
+            let page = game::pages::run::build(&mut tree, &run);
+            tree.layout(page.root, area, &font);
+            let tile_top = tree.n(page.node(key).unwrap()).rect.y;
+            for q in &out.quads {
+                let [x, y, qw, qh] = q.rect;
+                assert!(x >= 0.0 && x + qw <= w && y >= 0.0 && y + qh <= tile_top, "{name} at {w}x{h}: {:?} meets tiles at {tile_top}", q.rect);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_damage_and_ready_tiles_share_one_row_inside_the_frame_at_narrow_widths() {
+    use game::pages::common::TILE_H;
+    let Some(font) = font() else { return };
+    let screens = [("damage", damage_run_page(), ["damage:upgrade", "damage:repair"]), ("ready", ready_page(&sample_ready(1)), ["go", "tune"])];
+    for (name, run, keys) in screens {
+        for w in [400.0, 500.0, 1280.0] {
+            let mut tree = Tree::new();
+            let page = game::pages::run::build(&mut tree, &run);
+            tree.layout(page.root, Rect::new(0.0, 0.0, w, 720.0), &font);
+            let tiles: Vec<ui::layout::Rect> = keys.iter().map(|k| tree.n(page.node(k).unwrap()).rect).collect();
+            for (k, r) in keys.iter().zip(&tiles) {
+                assert!(r.w <= game::pages::common::TILE_W && r.h == TILE_H, "{name} at {w}: {k} is {r:?}");
+                assert!(r.x >= 0.0 && r.right() <= w && r.bottom() <= 720.0, "{name} at {w}: {k} leaves the frame: {r:?}");
+                let page_node = page.node(k).unwrap();
+                for d in tree.descendants(page_node) {
+                    if matches!(tree.n(d).kind, ui::layout::Kind::Label { .. } | ui::layout::Kind::Icon { .. }) {
+                        let c = tree.n(d).rect;
+                        assert!(c.w > 0.0 && c.x >= r.x && c.right() <= r.right() && c.y >= r.y && c.bottom() <= r.bottom(), "{name} at {w}: {k} child {c:?} leaves {r:?}");
+                    }
+                }
+            }
+            assert!(tiles[0].right() <= tiles[1].x && tiles.iter().all(|r| r.y == tiles[0].y), "{name} at {w}: tiles overlap or split: {tiles:?}");
+        }
+    }
 }

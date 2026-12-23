@@ -937,7 +937,7 @@ fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
     assert_eq!(g.systems.run.as_ref().unwrap().countdown_s, left, "no countdown behind the roadmap");
     g.run_key("go");
     assert_eq!(g.systems.run_screen, Screen::Ready);
-    assert_eq!(keys(&g), ["tune", "go"]);
+    assert_eq!(keys(&g), ["go", "tune"]);
     g.tick(&TickInput::default());
     assert_eq!(g.systems.run.as_ref().unwrap().countdown_s, left, "no countdown behind the last screen either");
     g.run_key("go");

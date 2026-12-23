@@ -768,3 +768,40 @@ fn a_backdrop_bleeds_to_the_screen_edges_while_content_stays_in_the_safe_area() 
     assert_eq!((d.x, d.y, d.w, d.h), (0.0, 0.0, 1280.0, 720.0));
     assert_eq!((c.x, c.w), (50.0, 1180.0));
 }
+
+#[test]
+fn a_button_lays_its_children_inside_its_margins() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let v = t.add(Some(root), Kind::VBox { sep: 0.0 });
+    let b = t.add(Some(v), Kind::Button { text: String::new(), disabled: false, mult: theme::BODY });
+    t.m(b).min = [300.0, 128.0];
+    let col = t.add(Some(b), Kind::VBox { sep: 4.0 });
+    let icon = t.add(Some(col), Kind::Control);
+    t.m(icon).min = [40.0, 40.0];
+    let label = t.title(col, "REPAIR");
+    t.layout(root, Rect::new(0.0, 0.0, 400.0, 300.0), &font());
+    let m = theme::btn_box(theme::BLACK, false).margin;
+    let br = t.n(b).rect;
+    let inner = Rect::new(br.x + m[0], br.y + m[1], br.w - m[0] - m[2], br.h - m[1] - m[3]);
+    for k in [col, icon, label] {
+        let r = t.n(k).rect;
+        assert!(r.w > 0.0 && r.h > 0.0, "child {k:?} was not laid out");
+        assert!(r.x >= inner.x && r.right() <= inner.right() && r.y >= inner.y && r.bottom() <= inner.bottom(), "child {k:?} {r:?} leaves {inner:?}");
+    }
+    assert_eq!(t.n(icon).rect.h, 40.0);
+}
+
+#[test]
+fn a_button_is_never_narrower_than_the_children_it_holds() {
+    let mut t = Tree::new();
+    let root = page(&mut t);
+    let h = t.add(Some(root), Kind::HBox { sep: 0.0 });
+    let b = t.add(Some(h), Kind::Button { text: String::new(), disabled: false, mult: theme::BODY });
+    let label = t.title(b, "START STAGE 4 NOW");
+    t.layout(root, Rect::new(0.0, 0.0, 400.0, 300.0), &font());
+    let m = theme::btn_box(theme::BLACK, false).margin;
+    let lw = t.n(label).rect.w;
+    assert!(t.n(b).rect.w >= lw + m[0] + m[2], "button {:?} is narrower than its label {lw}", t.n(b).rect);
+}
+

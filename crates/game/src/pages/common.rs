@@ -210,6 +210,31 @@ pub fn back_button(tree: &mut Tree, parent: NodeId, label: &str) -> NodeId {
     b
 }
 
+pub const TILE_W: f32 = 300.0;
+pub const TILE_H: f32 = 128.0;
+const TILE_ICON: f32 = 40.0;
+
+pub fn action_tile(tree: &mut Tree, parent: NodeId, label: &str, icon: &str, disabled: bool) -> NodeId {
+    let b = tree.add(Some(parent), Kind::Button { text: String::new(), disabled, mult: theme::BODY });
+    tree.m(b).min[1] = TILE_H;
+    tree.m(b).h_expand = true;
+    let col = tree.add(Some(b), Kind::VBox { sep: theme::GAP as f32 });
+    tree.m(col).v_align = ui::layout::Align::Center;
+    let ic = tree.add(Some(col), Kind::Icon { name: icon.into() });
+    tree.m(ic).min = [TILE_ICON, TILE_ICON];
+    tree.m(ic).h_align = ui::layout::Align::Center;
+    let l = centred_label(tree, col, label, theme::Role::Ink, true);
+    if let Kind::Label { mult, .. } = &mut tree.m(l).kind {
+        *mult = theme::TITLE;
+    }
+    if disabled {
+        for n in [ic, l] {
+            tree.m(n).color = theme::MUTED;
+        }
+    }
+    b
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Entry {
     pub key: String,

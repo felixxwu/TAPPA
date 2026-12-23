@@ -826,8 +826,7 @@ impl Game {
             Screen::Ready => {
                 let run = self.systems.run.as_ref()?;
                 page.ready = Some(self.ready_sheet(run));
-                page.entries = vec![Entry::new(crate::pages::ready::TUNE, "Tune car"), Entry::new("go", &format!("Start stage {}", run.k + 1))];
-                page.selected = 1;
+                page.entries = vec![Entry::new("go", &format!("Start stage {}", run.k + 1)), Entry::new(crate::pages::ready::TUNE, "Tune car")];
             }
             Screen::Finish => {
                 let run = self.systems.run.as_ref()?;

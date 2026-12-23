@@ -1,6 +1,6 @@
 //! The rally-run screens (main, car pick, garage, stage cleared, draft, result): cards or a list, whose content the game supplies.
 
-use super::common::{back_button, card_page, grid_page, list_page, CardSpec, Entry, GridSpec, ListSpec, Page};
+use super::common::{action_tile, back_button, card_page, grid_page, list_page, CardSpec, Entry, GridSpec, ListSpec, Page, TILE_W};
 use ui::layout::Kind;
 use ui::nav::{Nav, Opts};
 use ui::{theme, NodeId, Tree};
@@ -63,19 +63,37 @@ fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let spacer = tree.add(Some(col), Kind::Control);
     tree.m(spacer).v_expand = true;
     let mut page = Page::new(root);
+    let tiles = p.damage.is_some() || p.ready.is_some();
     let bar = tree.add(Some(col), Kind::HBox { sep: theme::GAP as f32 });
-    tree.m(bar).h_align = ui::layout::Align::Center;
+    if tiles {
+        let n = p.entries.len() as f32;
+        tree.m(bar).max_w = TILE_W * n + theme::GAP as f32 * (n - 1.0);
+    } else {
+        tree.m(bar).h_align = ui::layout::Align::Center;
+    }
     let buttons: Vec<NodeId> = p
         .entries
         .iter()
         .map(|e| {
-            let b = back_button(tree, bar, &e.title);
+            let b = if tiles { action_tile(tree, bar, &e.title, tile_icon(&e.key), e.greyed) } else { back_button(tree, bar, &e.title) };
             page.key(b, &e.key);
             b
         })
         .collect();
-    Nav::attach(tree, root, Opts { first: buttons.get(p.selected).copied(), has_back: false, no_grab: false, order: vec![buttons] });
+    let enabled = |i: &usize| p.entries.get(*i).is_some_and(|e| !e.greyed);
+    let first = Some(p.selected).filter(enabled).or_else(|| (0..buttons.len()).find(enabled)).map(|i| buttons[i]);
+    Nav::attach(tree, root, Opts { first, has_back: false, no_grab: false, order: vec![buttons] });
     page
+}
+
+fn tile_icon(key: &str) -> &'static str {
+    match key {
+        "damage:upgrade" => "turbo",
+        "damage:repair" => "repair",
+        "go" => "race",
+        crate::pages::ready::TUNE => "repair",
+        _ => "generic",
+    }
 }
 
 pub fn default_build(tree: &mut Tree) -> NodeId {

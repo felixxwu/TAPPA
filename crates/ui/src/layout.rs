@@ -173,8 +173,12 @@ impl Node {
         }
     }
 
+    fn button_box(&self) -> BoxStyle {
+        self.style.unwrap_or_else(|| theme::btn_box(theme::BLACK, false))
+    }
+
     fn button_margins(&self) -> Vec2 {
-        self.style.unwrap_or_else(|| theme::btn_box(theme::BLACK, false)).min_size()
+        self.button_box().min_size()
     }
 
     pub(crate) fn button_lines(&self, text: &str, mult: u32, font: &FontMetrics) -> Vec<String> {
@@ -375,7 +379,10 @@ impl Tree {
             }
             Kind::Button { text, mult, .. } => {
                 let m = n.button_margins();
-                if n.wrap_text {
+                if !kids.is_empty() {
+                    let c = self.largest_child(&kids, font);
+                    [c[0] + m[0], c[1] + m[1]]
+                } else if n.wrap_text {
                     [m[0], font.height(*mult) * n.button_lines(text, *mult, font).len() as f32 + m[1]]
                 } else {
                     [font.width(text, *mult) + m[0], font.height(*mult) + m[1]]
@@ -426,6 +433,10 @@ impl Tree {
             Kind::VBox { sep } => self.place_box(&kids, r, sep, true, font),
             Kind::HBox { sep } => self.place_box(&kids, r, sep, false, font),
             Kind::Margin(m) => self.fit_all(&kids, r.inset(m), font),
+            Kind::Button { .. } => {
+                let m = self.n(id).button_box().margin;
+                self.fit_all(&kids, r.inset(m), font)
+            }
             Kind::Panel => {
                 let m = self.n(id).panel_style().margin;
                 self.fit_all(&kids, r.inset(m), font)

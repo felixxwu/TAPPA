@@ -34,7 +34,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `on_screen`: Visible by every ancestor, layers included: actually on screen.
 - `boxes`: Every visible node under `root` as `(name, rect)`, in tree order; tests pin layouts with it.
 - `fit`: Fill or shrink-and-align the child inside `r`, never below its minimum size.
-- `place_box`: Lays out a `VBox` / `HBox`: minimums first, the leftover shared among expanding children by ratio (children that would end below their minimum keep it).
+- `place_box`: Lays out a `VBox` / `HBox`: minimums first, the leftover shared among expanding children by ratio (children that would end below their minimum keep it). A child's `max_w` no longer caps it inside an `HBox` or `VBox`: put the cap on the parent, which sizes the row (the damage and ready tile bar does this).
 - `reveal_due`: The cursor was just seated on a page, so the next `layout` of that page scrolls it into view (rows have no position before then). Restoring a kept scroll clears it.
 - `WRAP_SETTLE_PASSES`: Wrapped text takes its height from the width of the layout before, so row positions are only final after a few passes.
 - `reveal`: Scrolls the nearest following `Scroll` ancestors just far enough to show `id`, then relays out is the caller's job.
