@@ -183,6 +183,23 @@ mod tests {
     }
 
     #[test]
+    fn the_car_stays_frozen_every_frame_of_photo_mode() {
+        let Some((_gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        let cloud = game::cloud::codec::Config::new(false, "linux", false);
+        let mut persist = game::persist::Persist::new(std::rc::Rc::new(game::save::MemStore::default()), std::rc::Rc::new(crate::link::HttpTransport), cloud);
+        shell.photo = Some(photo());
+        shell.hold(&mut game);
+        let start = game.car.vehicle.transform.origin;
+        for _ in 0..10 {
+            shell.drive_cloud(&mut game, &mut persist);
+            game.tick(&Default::default());
+        }
+        assert!(game.paused && game.menu_up);
+        assert_eq!(game.car.vehicle.transform.origin, start);
+    }
+
+    #[test]
     fn photo_mode_ends_on_escape_or_start_and_p_or_x_takes_one_picture() {
         let Some((gpu, mut shell)) = shell() else { return };
         let mut game = game();

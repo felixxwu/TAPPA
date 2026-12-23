@@ -165,7 +165,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `input`: Android also sends the letters as text (handled above), so here only Backspace counts there.
 - `input`: While the full map is up (or M / Select is pressed to open it) the map consumes the event: the mouse/touch aim, drag and pinch, held pans, zoom keys/shoulders and Accept. A teleport goes to `Game::teleport_to`; the map pauses the game through `holds_input`.
 - `typed`: Feeds keys to the text field being edited; Enter and Esc fall through so they end the edit.
-- `drive_cloud`: Runs the account page's cloud requests; call once a frame with the game's save and cloud.
+- `drive_cloud`: Runs the account page's cloud requests; call once a frame with the game's save and cloud. It then sets the pause again with `hold`, which counts photo mode and the full map as well as the menus.
 - `run_step`: Shows the rally-run screen the game asks for, over an orbit of the car (the main screen flies along the roads instead); away when a stage is on.
 - `start_car_orbit`: The camera circles the car while a run screen is up.
 - `wreck_step`: Puts the Wrecked page up once the wreck has had its moment, and away if the wreck rolls onto a point that mends it.

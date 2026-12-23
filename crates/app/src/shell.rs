@@ -486,8 +486,8 @@ impl Shell {
         game::pages::account::drive(&mut self.menus, game, persist);
         if std::mem::take(&mut persist.wiped) {
             self.live = None;
-            game.hold_for_menu(false);
         }
+        self.hold(game);
         self.run_step(game);
         self.wreck_step(game);
     }
