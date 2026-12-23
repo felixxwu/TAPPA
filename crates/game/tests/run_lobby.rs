@@ -376,6 +376,45 @@ fn losing_the_host_during_the_replay_ends_the_replay() {
 }
 
 #[test]
+fn losing_the_host_after_clearing_the_last_stage_still_wins_the_car() {
+    for shared in [true, false] {
+        let Some((mut h, mut g)) = racing() else { return };
+        let opponent = g.opponents()[0].clone();
+        assert!(!g.owns(&opponent));
+        for x in [&mut h, &mut g] {
+            let run = x.systems.run.as_mut().unwrap();
+            run.opponent = opponent.clone();
+            run.params.stages = 1;
+        }
+        let money = g.profile.money;
+        finish(&mut g);
+        if shared {
+            finish(&mut h);
+            pump(&mut h, &mut g);
+        }
+        assert_eq!(g.systems.run_screen, if shared { Screen::Finish } else { Screen::Waiting });
+        let run = g.systems.run.as_ref().unwrap();
+        let bonus = (run.params.victory_bonus * run.pay_mult).round() as i64;
+        let due = run.pay.stage + run.pay.fast + run.pay.coins + bonus;
+        g.lobby_left("h");
+        assert!(g.owns(&opponent), "shared result: {shared}");
+        assert_eq!(g.profile.money - money, due, "the stage and the win are paid once, shared result: {shared}");
+        assert_eq!(g.systems.run_screen, Screen::Multiplayer);
+    }
+}
+
+#[test]
+fn losing_the_host_while_waiting_for_the_others_still_pays_the_cleared_stage() {
+    let Some((_h, mut g)) = racing() else { return };
+    let money = g.profile.money;
+    finish(&mut g);
+    assert_eq!(g.systems.run_screen, Screen::Waiting);
+    let pay = g.systems.run.as_ref().unwrap().pay.clone();
+    g.lobby_left("h");
+    assert_eq!(g.profile.money - money, pay.stage + pay.fast + pay.coins);
+}
+
+#[test]
 fn quitting_a_rally_stops_the_seat_and_makes_it_pick_a_car_again() {
     let Some((mut h, mut g)) = racing() else { return };
     g.systems.local_seat = true;

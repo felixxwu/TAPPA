@@ -1410,7 +1410,17 @@ impl Game {
 
     pub(crate) fn run_abandon(&mut self) {
         self.stop_stage_replay();
+        let unsettled = self.systems.run_screen == Screen::Waiting;
         let Some(mut run) = self.systems.run.take() else { return };
+        if run.phase == Phase::Cleared {
+            if unsettled {
+                self.run_settle(&mut run);
+            }
+            if run.k + 1 >= run.params.stages {
+                self.systems.run = Some(run);
+                return self.run_continue();
+            }
+        }
         run.quit();
         self.run_finish_stats(&mut run, false);
         self.systems.run = Some(run);
