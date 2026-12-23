@@ -26,9 +26,8 @@ fn game() -> Option<Game> {
 }
 
 fn font() -> Option<FontMetrics> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral/fonts/Jersey10.ttf.tapn");
-    let bytes = std::fs::read(path).ok()?;
-    FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).ok()
+    let bytes = assets::testing::repo_file("build/neutral/fonts/Jersey10.ttf.tapn")?;
+    Some(FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap())
 }
 
 fn keys(g: &Game) -> Vec<String> {

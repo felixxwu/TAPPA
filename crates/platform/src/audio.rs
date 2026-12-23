@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn a_real_music_file_decodes_to_stereo_at_the_asked_rate() {
-        let Ok(bytes) = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../music/skillz1.ogg")) else { return };
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../music/skillz1.ogg")).unwrap();
         let t = decode_ogg(&bytes, 22050.0).unwrap();
         assert!(t.frames.len() > 22050);
         assert!(t.frames.iter().any(|f| f[0] != 0.0));

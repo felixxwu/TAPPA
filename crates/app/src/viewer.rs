@@ -1949,7 +1949,7 @@ mod tests {
     #[test]
     fn every_car_with_a_wheel_texture_gets_it_on_all_its_wheels() {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral");
-        let Ok(scene) = std::fs::read(format!("{root}/car.tscn.tapn")) else { return };
+        let Some(scene) = assets::testing::repo_file("build/neutral/car.tscn.tapn") else { return };
         for car in &config::Catalogue::authored().cars {
             let text = |k: &str| car.get(k).and_then(config::Value::as_str);
             let (Some(id), Some(_)) = (text("id"), text("wheel_texture")) else { continue };
@@ -1961,7 +1961,7 @@ mod tests {
     #[test]
     fn a_car_wearing_its_aero_kit_has_one_more_part() {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral");
-        let Ok(scene) = std::fs::read(format!("{root}/car.tscn.tapn")) else { return };
+        let Some(scene) = assets::testing::repo_file("build/neutral/car.tscn.tapn") else { return };
         for car in &config::Catalogue::authored().cars {
             let id = car.get("id").and_then(config::Value::as_str).unwrap();
             let parts = |model: &str| pollster::block_on(load_car(root, model, &scene)).unwrap().parts.len();
@@ -1991,9 +1991,7 @@ mod tests {
     #[test]
     fn every_catalogue_car_has_a_body_and_four_wheels_in_the_imported_car_scene() {
         let paths = Paths { assets: format!("{}/../../build/neutral", env!("CARGO_MANIFEST_DIR")), levels: String::new() };
-        if !std::path::Path::new(&paths.assets).join(CAR_SCENE).exists() {
-            return;
-        }
+        let Some(_) = assets::testing::or_skip(std::fs::metadata(format!("{}/{CAR_SCENE}", paths.assets))) else { return };
         for car in &config::Catalogue::authored().cars {
             let id = car.get("id").and_then(config::Value::as_str).unwrap();
             let source = pollster::block_on(load_car_source(&paths, id)).unwrap_or_else(|e| panic!("car {id}: {e}"));

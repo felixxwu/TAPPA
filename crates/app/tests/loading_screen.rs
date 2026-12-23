@@ -7,11 +7,11 @@ fn after_the_loading_screen_the_game_is_visible_and_not_black() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
     let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
-    let Ok(gpu) = pollster::block_on(render::Gpu::new(false)) else { return };
-    let Ok(mut game) = pollster::block_on(game_loop::load_game(&files)) else { return };
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(render::Gpu::new(false))) else { return };
+    let Some(mut game) = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files))) else { return };
     let car = game::fitting::car_id(&game);
-    let Ok(inputs) = pollster::block_on(viewer::load_car_as(&paths, Some(&car))) else { return };
-    let Ok(font) = pollster::block_on(shell::load_font(&paths.assets)) else { return };
+    let Some(inputs) = assets::testing::or_skip(pollster::block_on(viewer::load_car_as(&paths, Some(&car)))) else { return };
+    let Some(font) = assets::testing::or_skip(pollster::block_on(shell::load_font(&paths.assets))) else { return };
     let mut world = World::new(&gpu, inputs, 640, 360).expect("a world");
     let mut shell = Shell::with_font(&gpu, font);
     shell.set_window((640, 360));
@@ -41,9 +41,9 @@ fn the_main_menu_opens_behind_the_loading_screen() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
     let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
-    let Ok(gpu) = pollster::block_on(render::Gpu::new(false)) else { return };
-    let Ok(mut game) = pollster::block_on(game_loop::load_game(&files)) else { return };
-    let Ok(font) = pollster::block_on(shell::load_font(&paths.assets)) else { return };
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(render::Gpu::new(false))) else { return };
+    let Some(mut game) = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files))) else { return };
+    let Some(font) = assets::testing::or_skip(pollster::block_on(shell::load_font(&paths.assets))) else { return };
     let mut shell = Shell::with_font(&gpu, font);
     shell.begin_loading();
     shell.run_step(&mut game);
@@ -55,10 +55,10 @@ fn the_main_menu_opens_behind_the_loading_screen() {
 fn the_loading_screen_covers_the_whole_window_even_with_safe_area_insets() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let assets = format!("{root}/build/neutral");
-    let Ok(gpu) = pollster::block_on(render::Gpu::new(false)) else { return };
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(render::Gpu::new(false))) else { return };
     let (w, h) = (640.0_f32, 360.0_f32);
     for inset in [[0, 0, 0, 0], [30, 0, 0, 0], [0, 30, 0, 0], [0, 0, 30, 0], [0, 0, 0, 30], [24, 24, 24, 24]] {
-        let Ok(font) = pollster::block_on(shell::load_font(&assets)) else { return };
+        let Some(font) = assets::testing::or_skip(pollster::block_on(shell::load_font(&assets))) else { return };
         let mut shell = Shell::with_font(&gpu, font);
         shell.set_window((640, 360));
         shell.set_safe_areas(platform::window::SafeAreas { hud: inset, menu: inset });

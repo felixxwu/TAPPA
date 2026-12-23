@@ -164,8 +164,7 @@ fn the_whole_page_is_one_quad_list_and_text_uses_whole_multiples() {
 
 #[test]
 fn real_font_metrics_keep_the_pinned_line_heights() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral/fonts/Jersey10.ttf.tapn");
-    let Ok(bytes) = std::fs::read(path) else { return };
+    let Some(bytes) = assets::testing::repo_file("build/neutral/fonts/Jersey10.ttf.tapn") else { return };
     let f = ui::FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap();
     assert_eq!(f.height(1), 20.0);
     assert_eq!(f.height(2), 39.0, "the 36 px label height in the menus golden");

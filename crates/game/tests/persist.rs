@@ -29,14 +29,14 @@ fn game() -> Option<Game> {
 }
 
 fn level_game() -> Option<Game> {
-    let read = |p: &str| std::fs::read(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).ok();
+    use assets::testing::repo_file as read;
     let (bake, level, buildings) = (read("tools/levels/hafren_5km.bake.bin")?, read("tools/levels/hafren_5km.json")?, read("tools/levels/hafren_5km.buildings.bin")?);
     let catalogue = config::Catalogue::authored();
     let authored = config::Config::defaults();
     let mut cfg = authored.clone();
     let car = catalogue.apply_car(&mut cfg, &authored, 0);
     let spawn = Spawn { pos: [0.0, 5.0, 0.0], rot: [0.0, 0.0, 0.0, 1.0] };
-    Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).ok()
+    Some(Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).unwrap())
 }
 
 fn persist(store: &Rc<MemStore>) -> Persist {

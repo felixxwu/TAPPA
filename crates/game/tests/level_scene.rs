@@ -1,14 +1,11 @@
 //! What the Hafren level stands up (building, shop and start-line boxes, rallies) counted from its data files, and the loaded car through wrecks, jumps and snow.
 
 use assets::bake::LevelBake;
+use assets::testing::repo_file as read;
 use game::replay::Recording;
 use game::{Game, LevelFiles, Spawn, TickInput};
 use level::Bake;
 use serde_json::Value;
-
-fn read(p: &str) -> Option<Vec<u8>> {
-    std::fs::read(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).ok()
-}
 
 struct Files {
     bake: Vec<u8>,

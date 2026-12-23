@@ -9,4 +9,5 @@ pub mod level_json;
 pub mod bytes;
 pub mod neutral;
 pub mod scene;
+pub mod testing;
 pub mod texture;

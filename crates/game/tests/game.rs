@@ -220,7 +220,7 @@ fn a_format_2_recording_needs_a_pose_for_every_input_row() {
 
 #[test]
 fn the_recorded_hafren_drive_decodes() {
-    let Ok(bytes) = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../benchmark/runs/hafren_free.rec")) else { return };
+    let Some(bytes) = assets::testing::repo_file("benchmark/runs/hafren_free.rec") else { return };
     let rec = Recording::parse(&bytes).unwrap();
     assert!(!rec.is_empty());
     assert_eq!(rec.ticks.len() % STRIDE, 0);
@@ -279,8 +279,7 @@ fn loading_garbage_level_files_is_an_error_not_a_panic() {
 
 #[test]
 fn the_loaded_level_holds_the_car_up_and_builds_its_own_ground() {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let read = |p: &str| std::fs::read(format!("{root}/{p}")).ok();
+    use assets::testing::repo_file as read;
     let (Some(bake), Some(level), Some(buildings), Some(rec)) = (
         read("tools/levels/hafren_5km.bake.bin"),
         read("tools/levels/hafren_5km.json"),
@@ -308,8 +307,7 @@ fn the_loaded_level_holds_the_car_up_and_builds_its_own_ground() {
 
 #[test]
 fn a_new_player_starts_at_the_spawn_with_its_near_ground_built() {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let read = |p: &str| std::fs::read(format!("{root}/{p}")).ok();
+    use assets::testing::repo_file as read;
     let (Some(bake), Some(level), Some(buildings), Some(rec)) = (
         read("tools/levels/hafren_5km.bake.bin"),
         read("tools/levels/hafren_5km.json"),

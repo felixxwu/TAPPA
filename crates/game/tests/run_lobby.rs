@@ -1,5 +1,6 @@
 //! Two games joined in one lobby, their messages carried between them: shared stages, group results, spectating and the host's calls.
 
+use assets::testing::repo_file as read;
 use game::replay::Recording;
 use game::world_systems::run::game::Screen;
 use game::world_systems::run::lobby::{Lobby, Out};
@@ -21,10 +22,6 @@ fn game() -> Option<Game> {
     Some(Game::new(gw, car))
 }
 
-fn read(p: &str) -> Option<Vec<u8>> {
-    std::fs::read(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).ok()
-}
-
 fn level_game() -> Option<Game> {
     let (bake, level, buildings) = (read("tools/levels/hafren_5km.bake.bin")?, read("tools/levels/hafren_5km.json")?, read("tools/levels/hafren_5km.buildings.bin")?);
     let catalogue = config::Catalogue::authored();
@@ -34,7 +31,7 @@ fn level_game() -> Option<Game> {
     let rec = Recording::parse(&read("benchmark/runs/hafren.rec")?).unwrap();
     let first = rec.pose(0).unwrap();
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
-    Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).ok()
+    Some(Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).unwrap())
 }
 
 fn keys(g: &Game) -> Vec<String> {

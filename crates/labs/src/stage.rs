@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn a_stage_on_the_level_gives_a_centre_and_a_line_of_the_same_length() {
-        let Ok(json) = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/levels/hafren_5km.json")) else { return };
+        let json = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/levels/hafren_5km.json")).unwrap();
         let mut lab = StageLab::new(&json);
         assert!(!lab.roads().is_empty());
         assert!((1..20).any(|seed| lab.build(seed, 2000.0)), "some seed gives a stage");

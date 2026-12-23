@@ -27,8 +27,11 @@
   its suspension geometry, tyre trail, camber loss, dampers and diff locks zeroed; tests that need one of those
   set it. Tests never depend on a particular catalogue entry's identity or numbers (CLAUDE.md).
 - Tests on the real Hafren level need `tools/levels/hafren_5km.bake.bin` (`tools/fetch_bakes.sh`)
-  and `benchmark/runs/hafren.rec`; without them they return early. `TAPPA_PARITY_REQUIRED=1`
-  turns a missing file into a failure.
+  and `benchmark/runs/hafren.rec`; tests that draw need `build/neutral` and a GPU. Without them they
+  return early. `TAPPA_PARITY_REQUIRED=1` turns that into a failure, so set it for a full check.
+- A test that can lack such an input reads it with `assets::testing::repo_file` or wraps the result in
+  `assets::testing::or_skip` (`crates/assets/src/testing.rs`), never a bare `else { return }`. Anything
+  that is always there (committed files, a level that must load) gets `unwrap`.
 - Browser-lab logic that is still JavaScript has node checks in `tools/tests/`
   (`node tools/tests/<name>.js`).
 - The car splat tools have Python checks there too (`python3 tools/tests/car_splat_<name>.py`; needs

@@ -181,8 +181,7 @@ fn distance_left_follows_the_route_and_reads_in_km() {
 
 #[test]
 fn the_yaw_readout_draws_left_turns_right_of_the_middle_and_right_turns_left_of_it() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral/fonts/Jersey10.ttf.tapn");
-    let Ok(bytes) = std::fs::read(path) else { return };
+    let Some(bytes) = assets::testing::repo_file("build/neutral/fonts/Jersey10.ttf.tapn") else { return };
     let font = ui::FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap();
     let screen = [1280.0, 720.0];
     let bar = |tyres: f64| {

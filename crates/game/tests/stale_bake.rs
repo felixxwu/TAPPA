@@ -1,11 +1,8 @@
+use assets::testing::repo_file as read;
 use game::replay::Recording;
 use game::world_systems::run::game::{Screen, LEVEL_STALE_NOTICE};
 use game::{Game, LevelFiles, Spawn};
 use serde_json::{json, Value};
-
-fn read(p: &str) -> Option<Vec<u8>> {
-    std::fs::read(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).ok()
-}
 
 fn load(level: &[u8]) -> Option<Game> {
     let (bake, buildings) = (read("tools/levels/hafren_5km.bake.bin")?, read("tools/levels/hafren_5km.buildings.bin")?);
@@ -16,7 +13,7 @@ fn load(level: &[u8]) -> Option<Game> {
     let car = catalogue.apply_car(&mut cfg, &authored, 0);
     let first = rec.pose(0).unwrap();
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
-    Game::load(&LevelFiles { bake: &bake, level, buildings: &buildings }, cfg, &car, spawn, 1).ok()
+    Some(Game::load(&LevelFiles { bake: &bake, level, buildings: &buildings }, cfg, &car, spawn, 1).unwrap())
 }
 
 fn home_header(level: &[u8]) -> Option<Vec<String>> {

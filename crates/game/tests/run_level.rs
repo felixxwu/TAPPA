@@ -1,15 +1,12 @@
 //! A rally run on the real Hafren level: the stage is built on its roads, the car is held for the countdown, and driving the route to its end clears the stage.
 
+use assets::testing::repo_file as read;
 use game::replay::Recording;
 use game::world_systems::run::game::Screen;
 use game::world_systems::run::Phase;
 use game::{Game, LevelFiles, Spawn, TickInput};
 use gdcompat::{Basis, Transform3D, Vec3};
 use serde_json::json;
-
-fn read(p: &str) -> Option<Vec<u8>> {
-    std::fs::read(format!("{}/../../{p}", env!("CARGO_MANIFEST_DIR"))).ok()
-}
 
 fn load() -> Option<Game> {
     load_with_car(0)
@@ -32,7 +29,7 @@ fn load_car(index: usize, wide_entry: bool) -> Option<Game> {
     }
     let first = rec.pose(0).unwrap();
     let spawn = Spawn { pos: physics::vehicle::arr(first.origin()), rot: physics::vehicle::quat_from_basis(&first.basis()) };
-    Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).ok()
+    Some(Game::load(&LevelFiles { bake: &bake, level: &level, buildings: &buildings }, cfg, &car, spawn, 1).unwrap())
 }
 
 #[test]
