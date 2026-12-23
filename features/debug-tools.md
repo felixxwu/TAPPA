@@ -79,7 +79,7 @@ changing `grip_fraction` changes how the car steers.
 
 ## Performance numbers
 
-The **P** key cycles the per-object stats overlay (`Perf` in `crates/app/src/shell.rs`,
+The **P** key cycles the per-object stats overlay (`Perf` in `crates/app/src/shell/perf_overlay.rs`,
 see [rust-game.md](rust-game.md)). Replay timing reports for the benchmark come from
 `crates/app/src/perf.rs` ([benchmark.md](benchmark.md)).
 

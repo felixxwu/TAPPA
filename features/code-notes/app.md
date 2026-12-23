@@ -144,22 +144,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `results_t`: Seconds the stage-cleared picture has been up.
 - `map_touch`: Fingers on the map for drag/pinch and the keys, D-pad and stick held to pan it; `track` sees every event, `feed` turns touches into map input.
 - `IDLE_SPEED_MPS`: Slower than this the car counts as left standing.
-- `is_press`: A key, button, click, touch or pushed stick; a resting mouse or drifting stick doesn't count.
 - `IntroCam`: The camera circling the car while a run screen is up.
-- `Photo`: Photo mode's free camera (`game::shell::photo::PhotoCamera`) and the keys, sticks and drag that steer it.
-- `Shot`: A photo asked for, then the frame drawn without the legend, then handed to the app to save.
-- `Perf`: The P overlay, cycled off, perf page, adaptive page: frame times, what the renderer drew and how the terrain streams. The adaptive page only says adaptive graphics is not running (`adaptive_text`, see features/adaptive-graphics.md).
-- `busy`: Each recent frame's working time in ms, oldest first, for the histogram.
-- `memory`: Memory in use in MB, one value a second, oldest first.
-- `workers`: Each worker's working time in ms, one value a frame, and its total since the last text refresh.
-- `PerfFeed`: What the perf page shows besides frame times: the last GPU read-back, terrain jobs in flight (`None` when terrain builds on the frame thread) and the trees packed and cover tiles around the camera.
-- `workers`: Share of the last refresh each worker spent working, and how many there are.
-- `memory_scale`: Pixels per MB: the history's peak reaches the top of its box.
-- `bars`: One pixel-wide bar per value, standing on the bottom of the box whose top-left corner is `(x, y)`.
-- `perf_text`: The perf page from one refresh's mean and worst frame time (seconds) and the latest feed.
-- `CELL_PX`: The right-hand list: the name, then numbers (count, each level of detail in use, triangles, draw calls).
-- `steady_text`: Draws `text` with every digit and space as wide as the widest digit, so a changing number doesn't shift what follows it.
-- `adaptive_text`: `LevelStats.adaptive_text` with no controller: the app does not run adaptive graphics yet.
 - `missing_previews`: The car pictures the page on screen asks for that are not drawable yet, for the host to load and hand to `add_preview`.
 - `add_preview`: Makes car `id` (its loaded mesh) drawable on the cards that show it.
 - `render_previews`: Draws this frame's car cards into the strip: one pass, only while a page asks for a car.
@@ -183,8 +168,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wreck_step`: Puts the Wrecked page up once the wreck has had its moment, and away if the wreck rolls onto a point that mends it.
 - `holds_input`: Whether anything on screen takes the input from the car: a menu or photo mode.
 - `hold`: Tells the game whether a menu has the input; photo mode also freezes the world so the shot holds still.
-- `stick_action`: The left stick as a direction press when it crosses the half-way mark (once per push); `stick_push` negates `LeftY` (the pad reports up as positive) so up is Up.
-- `photo_input`: One photo-mode event; true when the player left photo mode.
+- `stick_action`: The left stick as a direction press when it crosses the half-way mark (once per push).
 - `photo_eye`: The renderer's eye while photo mode is up (`Some(Some)`), or an orbit is running, and one `Some(None)` when it ends so the game camera returns.
 - `take_photo_shot`: True once after a photo was asked for and a legend-free frame was drawn; the app then saves the picture.
 - `logical`: A window-pixel point in the UI's logical space, scaling each axis by its own ratio.
@@ -199,18 +183,52 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `set_window`: The real window's pixel size, which pointer positions are in.
 - `prepare`: Lays out and paints this frame's UI and uploads it; `Shell::draw` then draws it inside `Renderer::draw_over`.
 - `prepare`: The replay shows only the car and its Continue button.
-- `prepare`: The interface is one draw of two triangles a quad, counted before this list adds its own.
-- `prepare`: Starts under the frame text, which can reach this far across a narrow window.
-- `prepare`: Under the memory graph and its label, clear of the right-hand list.
 - `paint_caret`: A blinking caret at the end of the text field being edited.
 - `sync_signs`: Hands the renderer the sign text of every shop and of the shown rally's start lines as real text on the signs, whenever that set changes.
 - `sync_signs`: The start clock beside the car counts down with the on-screen countdown.
-- `paint_debug`: The debug view's numbers, top left: car readouts, then each tyre's curve and where it is on it, in the car's plan view.
-- `paint_menu_corner`: The money, level and fullscreen boxes in the top-right corner, drawn over an open menu's darkening.
 - `overlay`: For stills: prepares and draws the UI straight onto the renderer's last frame.
-- `event_from_device`: The binding a raw key, pad button or pushed stick or trigger stands for, in the saved Godot numbering.
 - `fullscreen_rect`: In menus there is no pause button, so fullscreen takes its corner.
 - `window_to_logical`: Scales a window-pixel point into the UI's logical space; each axis has its own ratio because the window need not match the logical aspect.
+
+## `crates/app/src/shell/effects.rs`
+
+- `apply`: Every `Effect` a menu can return is handled here, so a new one fails to compile until it is.
+- `show_saved_settings`: Read back from the save every frame, so the menu always shows what is stored.
+
+## `crates/app/src/shell/hud_paint.rs`
+
+- `paint_debug`: The debug view's numbers, top left: car readouts, then each tyre's curve and where it is on it, in the car's plan view.
+- `paint_menu_corner`: The money, level and fullscreen boxes in the top-right corner, drawn over an open menu's darkening.
+
+## `crates/app/src/shell/keys.rs`
+
+- `is_press`: A key, button, click, touch or pushed stick; a resting mouse or drifting stick doesn't count.
+- `stick_push`: Negates `LeftY` (the pad reports up as positive) so up is Up.
+- `event_from_device`: The binding a raw key, pad button or pushed stick or trigger stands for, in the saved Godot numbering.
+
+## `crates/app/src/shell/perf_overlay.rs`
+
+- `Perf`: The P overlay, cycled off, perf page, adaptive page: frame times, what the renderer drew and how the terrain streams. The adaptive page only says adaptive graphics is not running (`adaptive_text`, see features/adaptive-graphics.md).
+- `busy`: Each recent frame's working time in ms, oldest first, for the histogram.
+- `memory`: Memory in use in MB, one value a second, oldest first.
+- `workers`: Each worker's working time in ms, one value a frame, and its total since the last text refresh.
+- `PerfFeed`: What the perf page shows besides frame times: the last GPU read-back, terrain jobs in flight (`None` when terrain builds on the frame thread) and the trees packed and cover tiles around the camera.
+- `workers`: Share of the last refresh each worker spent working, and how many there are.
+- `memory_scale`: Pixels per MB: the history's peak reaches the top of its box.
+- `bars`: One pixel-wide bar per value, standing on the bottom of the box whose top-left corner is `(x, y)`.
+- `perf_text`: The perf page from one refresh's mean and worst frame time (seconds) and the latest feed.
+- `CELL_PX`: The right-hand list: the name, then numbers (count, each level of detail in use, triangles, draw calls).
+- `steady_text`: Draws `text` with every digit and space as wide as the widest digit, so a changing number doesn't shift what follows it.
+- `adaptive_text`: `LevelStats.adaptive_text` with no controller: the app does not run adaptive graphics yet.
+- `paint`: The interface is one draw of two triangles a quad, counted before this list adds its own.
+- `paint`: Starts under the frame text, which can reach this far across a narrow window.
+- `paint`: Under the memory graph and its label, clear of the right-hand list.
+
+## `crates/app/src/shell/photo.rs`
+
+- `Photo`: Photo mode's free camera (`game::shell::photo::PhotoCamera`) and the keys, sticks and drag that steer it.
+- `Shot`: A photo asked for, then the frame drawn without the legend, then handed to the app to save.
+- `photo_input`: One photo-mode event; true when the player left photo mode.
 
 ## `crates/app/src/shot.rs`
 

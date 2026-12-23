@@ -3,11 +3,11 @@
 **Sources:** `crates/ui/src/nav.rs` (`Nav` — the flat-menu framework: `attach`,
 `update`, `handle`, `input_blocked`, `focus_grab`, `first_focusable`,
 `check_navigable`, `verify_pages`), `crates/game/src/pages/menus.rs` (`Menus`, the one
-menu controller the shell drives) and `crates/app/src/shell.rs` (device events → nav
+menu controller the shell drives) and `crates/app/src/shell/keys.rs` (device events → nav
 actions).
 
 **Tests:** `crates/ui/tests/ui.rs`; `crates/game/tests/pages.rs`
-(`every_page_has_a_focus_order_and_a_back_handler` and `mod menus`); `crates/app/src/shell.rs`
+(`every_page_has_a_focus_order_and_a_back_handler` and `mod menus`); `crates/app/src/shell/keys.rs`
 `#[cfg(test)]` (`keys_and_pad_map_to_the_same_actions`, `escape_and_start_toggle_but_enter_does_not`).
 
 Every menu in the game is navigable with **up / down / left / right / enter / back**, on
@@ -20,7 +20,7 @@ themselves are in [menus.md](menus.md).
 
 ## Device events → actions
 
-`shell.rs` `action` maps a device event to a `ui::nav::Action`; the menu keys are fixed
+`shell/keys.rs` `action` maps a device event to a `ui::nav::Action`; the menu keys are fixed
 here, not read from the rebindable action table:
 
 | Action | Keyboard | Gamepad |

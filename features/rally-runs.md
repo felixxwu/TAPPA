@@ -80,6 +80,6 @@ AI-simulated targets (phase 7, needs its own plan).
 
 ## Wrong way and engine reset
 
-- `Game::wrong_way` (`world_systems/run/game.rs`) is true while the run is Driving, the car is off the stage route (`Run::off_route`) and on a road; the shell (`Shell` in `crates/app/src/shell.rs`) shows a "Wrong way" banner on the rising edge.
+- `Game::wrong_way` (`world_systems/run/game.rs`) is true while the run is Driving, the car is off the stage route (`Run::off_route`) and on a road; the shell (`Shell::paint_hud` in `crates/app/src/shell/hud_paint.rs`) shows a "Wrong way" banner on the rising edge.
 - Pressing "go" on the roadmap resets the engine to idle (`run_key`, `(Screen::Roadmap, "go")`), because the car ticks with the player's throttle behind the roadmap when `menu_up` is false.
 - `Shell::run_step` runs while the loading screen is up, so the main menu is already open when it lifts.

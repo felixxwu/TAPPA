@@ -12,8 +12,8 @@ machinery they share, the pause menu, popups and text input. The navigation fram
 `crates/game/src/pages/` (one file per page: `pause.rs`, `settings.rs`, `run.rs`,
 `confirm.rs`, `conflict.rs`, `account.rs`, `wreck.rs`, `join_code.rs`, …),
 `crates/game/src/pages/menus.rs` (`Menus`: which page is up and what a press does, as
-`Effect`s), and `crates/app/src/shell.rs` (`Shell` routes input to `Menus`, paints the tree
-and applies the `Effect`s to the `Game`).
+`Effect`s), and `crates/app/src/shell.rs` (`Shell` routes input to `Menus` and paints the tree;
+`shell/effects.rs` applies the `Effect`s to the `Game`).
 
 **Tests:** `crates/game/tests/pages.rs` (`every_page_has_a_focus_order_and_a_back_handler`,
 `pause_opens_on_resume_and_back_resumes`, `pause_state_machine_steps_through_its_pages`,

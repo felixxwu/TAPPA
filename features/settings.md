@@ -2,8 +2,8 @@
 
 **Sources:** `crates/game/src/pages/settings.rs` (the page builder: `SettingsPage`,
 `CATEGORIES`, the option tables, `SettingsModel`), `crates/game/src/pages/menus.rs` →
-`Menus::settings_key` / `Menus::set` (turns a press into an `Effect`), `crates/app/src/shell.rs`
-→ the `Effect` match in `Shell` (applies and saves it), and `game::profile::Profile`
+`Menus::settings_key` / `Menus::set` (turns a press into an `Effect`), `crates/app/src/shell/effects.rs`
+→ `Shell::apply` (applies and saves it) and `show_saved_settings` (reads it back), and `game::profile::Profile`
 `get_setting` / `set_setting` / `erase_setting` (`crates/game/src/profile.rs`).
 
 **Tests:** `crates/game/tests/pages.rs` (`settings_back_steps_out_of_a_sub_page_then_the_menu`,

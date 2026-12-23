@@ -1,0 +1,154 @@
+//! Paints the driving screen: dial, banner, sat nav, buttons and the debug readouts.
+
+use super::perf_overlay::Perf;
+use super::{fullscreen_rect, shift_quads, Shell};
+use game::hud::chrome;
+use game::hud::dial;
+use game::hud::hud::{boost_text, corner_index, gear_text, seed_text};
+use game::hud::live::LiveHud;
+use game::{DebugOverlay, Game};
+use ui::Rect;
+
+const HUD_GAP: f32 = 18.0;
+const TYRE_PLOT_FULL_SCALE_N_PER_KG: f64 = 7.5;
+
+impl Shell {
+    pub(super) fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
+        let e = &game.car.drivetrain.engine;
+        self.hud.update_health(game, dt);
+        self.hud.update_revs(game);
+        let d = &mut self.hud.dial;
+        d.speed_mph = game.car.vehicle.linear_velocity.length() * 2.236_936;
+        d.boost = if e.config.has_forced_induction() { e.boost_reading().clamp(0.0, 1.0) as f32 } else { -1.0 };
+        d.nitrous = if e.config.has_nitrous() { e.nitrous_fraction().clamp(0.0, 1.0) as f32 } else { -1.0 };
+        d.nitrous_on = e.nitrous_delivering;
+        d.abs = game.car.drivetrain.abs_light();
+        if let Some(p) = game.spectate_pose() {
+            d.speed_mph = p.speed * 2.236_936;
+            (d.boost, d.nitrous, d.nitrous_on, d.abs) = (-1.0, -1.0, false, None);
+        }
+        let covered = self.menus.is_open() || self.photo.is_some() || self.live.as_ref().is_some_and(|l| l.page.open);
+        self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, e.config.has_nitrous(), game::touch::Params::from_config(&game.config));
+        if covered {
+            self.touch.clear();
+        }
+        let lift = if self.touch.active && !covered { game::touch::bottom_band_lift(&self.touch.layout().button_rects(), screen, HUD_GAP) } else { 0.0 };
+        let mut r = dial::home_rect(screen, HUD_GAP);
+        r[1] += lift;
+        if self.hud.impact_flash > 0.0 {
+            self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [1.0, 0.15, 0.1, self.hud.impact_flash]);
+        }
+        if !covered {
+            self.hud.dial.paint([r[0], r[1]], r[2], &self.font, seconds, &mut self.list);
+        }
+        if game.debug_overlay != DebugOverlay::Off {
+            self.paint_debug(game);
+            chrome::paint_yaw(screen, lift, &game.car.yaw, &self.font, &mut self.list);
+        }
+        if !covered && !self.hud.cooling_text.is_empty() {
+            let w = self.font.width(&self.hud.cooling_text, 1);
+            self.list.shadowed_text(&self.font, &self.hud.cooling_text, (r[0] + r[2] - w).round(), r[1] - self.font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
+        }
+        let wrong = game.wrong_way();
+        if wrong && !self.wrong_way {
+            self.banner.show("Wrong way", "This road is closed");
+        }
+        self.wrong_way = wrong;
+        self.banner.tick(dt);
+        self.banner.paint(screen, &self.font, &mut self.list);
+        let mirror_bottom = (game::hud::live::mirror_shown(game) && !self.eye_set && self.photo.is_none() && self.loading.is_none()).then(|| {
+            let r = game::hud::live::mirror_rect(self.screen, &game.config, self.frame_stretch);
+            r[1] + r[3] - self.inset[0][1]
+        });
+        if self.live.is_none() {
+            self.live = LiveHud::new(game);
+        }
+        let (pan, zoom) = (self.map_touch.pan_dir(), self.map_touch.zoom_dir());
+        let Some(live) = &mut self.live else { return };
+        let map_open = live.page.open;
+        live.lift = lift;
+        live.mirror_bottom = mirror_bottom;
+        live.update(game, dt);
+        if !self.menus.is_open() {
+            live.map_tick(pan, zoom, dt, screen);
+        }
+        if !game.systems.wrecked {
+            if !self.menus.is_open() && !map_open {
+                chrome::paint_pause_button(screen, &mut self.list);
+            }
+            if self.menus.model.can_fullscreen && !self.menus.is_open() && !map_open {
+                chrome::paint_fullscreen_button(chrome::fullscreen_button(screen), &mut self.list);
+            }
+        }
+        if !self.menus.is_open() {
+            live.paint(game, screen, &self.font, &mut self.list);
+        }
+        if !covered {
+            self.touch.paint(&self.font, &mut self.list);
+        }
+    }
+
+    pub(super) fn paint_menu_corner(&mut self, game: &Game, screen: [f32; 2], start: [f32; 2]) {
+        let from = self.list.quads.len();
+        if self.menus.model.can_fullscreen && !game.systems.wrecked {
+            chrome::paint_fullscreen_button(fullscreen_rect(true, screen), &mut self.list);
+        }
+        let lobby = game.systems.lobby.as_ref().map(|l| (l.code(), l.count()));
+        chrome::paint_money(screen, game.profile.money, lobby, &self.font, &mut self.list);
+        shift_quads(&mut self.list.quads[from..], start);
+    }
+
+    fn paint_debug(&mut self, game: &Game) {
+        let (d, e) = (&game.car.drivetrain, &game.car.drivetrain.engine);
+        let step = self.font.height(1) + ui::theme::LINE_SPACING;
+        let lines = [
+            format!("{} km/h", (game.car.vehicle.linear_velocity.length() * 3.6).round()),
+            gear_text(e.gear),
+            format!("{} rpm", ui::number::grouped(e.rpm().round() as i64)),
+            boost_text(e.config.has_forced_induction(), e.boost_reading() as f32),
+            seed_text(game.config.f64("track_seed") as i64),
+        ];
+        let mut y = 8.0;
+        for line in &lines {
+            self.list.shadowed_text(&self.font, line, 8.0, y, 1, ui::theme::INK);
+            y += step;
+        }
+        let mut tyres = [None; 4];
+        let t = &game.car.vehicle.transform;
+        for &i in d.live_contacts() {
+            let local_x = (d.contacts[i].cp - t.origin).dot(t.basis.column(0));
+            let c = &d.contacts[i];
+            tyres[corner_index(d.specs[i].use_as_traction, local_x)] = Some(chrome::TyreCurve {
+                slip_peak: c.slip_peak,
+                slide_ratio: c.slide_ratio,
+                fall_span: c.fall_span,
+                grip_n: c.mu * c.n_force,
+                slip: d.wheel_grip_usage(i) * c.slip_peak,
+                slip_angle_rad: c.slip_angle,
+            });
+        }
+        self.paint_ffb(8.0 + (chrome::TYRE_PLOT[0] + 8.0) * 2.0, y);
+        chrome::paint_tyre_curves([8.0, y], game.car.vehicle.mass as f64 * TYRE_PLOT_FULL_SCALE_N_PER_KG, &tyres, &self.font, &mut self.list);
+        let dm = &game.car.damage;
+        y += (step + chrome::TYRE_PLOT[1] + 8.0) * 2.0;
+        for (i, corner) in ["FL", "FR", "RL", "RR"].iter().enumerate() {
+            let line = format!("{corner} wheel {:+.1} deg {:.0} cm, damper -{:.1}%", dm.wheel_toe[i].to_degrees(), dm.mounts[i].moved.length() * 100.0, dm.damper_wear[i] * 100.0);
+            self.list.shadowed_text(&self.font, &line, 8.0, y, 1, ui::theme::INK);
+            y += step;
+        }
+    }
+
+    fn paint_ffb(&mut self, x: f32, y: f32) {
+        let half = Perf::BAR_MAX_PX / 2.0;
+        self.list.solid(Rect::new(x, y, Perf::BARS as f32, Perf::BAR_MAX_PX), [0.0, 0.0, 0.0, 0.35]);
+        self.list.solid(Rect::new(x, y + half, Perf::BARS as f32, 1.0), [1.0, 1.0, 1.0, 0.3]);
+        let at = |v: f32| (y + half - v.clamp(-1.0, 1.0) * half).round();
+        let mut prev = None;
+        for (i, &v) in self.perf.ffb.iter().enumerate() {
+            let b = at(v);
+            let a = prev.unwrap_or(b);
+            self.list.solid(Rect::new(x + i as f32, a.min(b), 1.0, (a - b).abs().max(1.0)), [0.3, 1.0, 0.4, 1.0]);
+            prev = Some(b);
+        }
+    }
+}

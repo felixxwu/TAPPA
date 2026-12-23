@@ -2,7 +2,7 @@
 
 **Source:** `crates/game/src/touch.rs` (`Controls`, `compute_layout`, `tilt_steer`,
 `gravity_from_orientation`, `bottom_band_lift`), wired by `crates/app/src/play.rs`
-(`Player::touch`, `drive_input`, `touch_mode`) and `crates/app/src/shell.rs`
+(`Player::touch`, `drive_input`, `touch_mode`) and `crates/app/src/shell/hud_paint.rs`
 (`Shell::paint_hud`). Tilt and touchscreen detection: `crates/platform/src/input.rs`
 (`tilt`, `touchscreen`).
 

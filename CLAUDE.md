@@ -43,7 +43,7 @@ Read `features/README.md` first: it indexes every feature area and says where th
 
 ## P overlay
 
-- Everything drawn on screen has a stats entry in the P overlay (`Perf` in `crates/app/src/shell.rs`; `features/rust-game.md`). A new drawn object isn't finished without one.
+- Everything drawn on screen has a stats entry in the P overlay (`Perf` in `crates/app/src/shell/perf_overlay.rs`; `features/rust-game.md`). A new drawn object isn't finished without one.
 
 ## Labs and generated models
 

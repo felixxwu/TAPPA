@@ -5,7 +5,7 @@ helper `tune_axis`); the brake-bias split in `engine_sim::drivetrain::Drivetrain
 (`crates/engine_sim/src/drivetrain.rs`, the foot-brake split in its step); the per-car
 `tuning` object on each owned car in the profile ([save-persistence.md](save-persistence.md)).
 
-**UI:** `crates/game/src/pages/tune.rs` (the page), opened by the pause menu's Car submenu "Tune car" row (`View::Tune` in `crates/game/src/pages/menus.rs`); the slider effect `Effect::Tune` is applied in `crates/app/src/shell.rs` through `fitting::set_tuning`.
+**UI:** `crates/game/src/pages/tune.rs` (the page), opened by the pause menu's Car submenu "Tune car" row (`View::Tune` in `crates/game/src/pages/menus.rs`); the slider effect `Effect::Tune` is applied in `crates/app/src/shell/effects.rs` through `fitting::set_tuning`.
 
 **Tests:** `crates/game/tests/pages.rs` (tune page keyboard nav), `crates/game/tests/fitting.rs` (`set_tuning`, `tuning_mid_stage_neither_mends_the_car_nor_refills_its_nitrous`).
 

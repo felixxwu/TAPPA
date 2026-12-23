@@ -1,25 +1,30 @@
 //! The in-game UI on the native frame: HUD, pause menu and loading page painted as quads over the scene, steered by keyboard and gamepad.
 
-use std::collections::VecDeque;
+mod effects;
+mod hud_paint;
+mod keys;
+mod perf_overlay;
+mod photo;
+
 use game::hud::banner::Banner;
 use game::hud::chrome;
-use game::hud::dial;
 use game::hud::live::{teleport_anywhere, LiveHud, MapOut};
 use game::hud::map_page::MapInput;
-use game::DebugOverlay;
-use game::hud::hud::{boost_text, corner_index, gear_text, seed_text, Hud};
+use game::hud::hud::Hud;
 use game::input::remap::SETTING_KEY as BINDINGS_KEY;
 use game::pages::loading::{self, Loading, LoadingPage};
-use game::pages::menus::{caret_visible, Effect, Menus};
+use game::pages::menus::{caret_visible, Menus};
 use game::shell::orbit::{IdleOrbit, Orbit};
-use game::shell::photo::{pad_move, PhotoCamera, PhotoParams, STICK_DEADZONE};
 use game::Game;
 use gdcompat::Vec3;
 use platform::input::{Button, DeviceEvent, PadAxis, PadButton, TouchKind};
-use render::stats::Row;
 use render::{FrameStats, Gpu, Renderer, UiPass};
 use ui::nav::Action;
 use ui::{paint, DrawList, FontMetrics, Quad, Rect, Tree};
+
+use keys::{action, event_from_device, is_press, is_toggle, key_char, stick_push};
+use perf_overlay::Perf;
+use photo::Photo;
 
 const DEV_MODE_KEY: &str = "dev_mode";
 fn probe_devices() -> Vec<game::pages::settings::DeviceReport> {
@@ -30,17 +35,8 @@ fn dev_mode(game: &Game) -> bool {
     game.profile.get_setting(DEV_MODE_KEY).and_then(serde_json::Value::as_bool).unwrap_or(false)
 }
 
-fn stick_push(axis: PadAxis, value: f32) -> (usize, i8) {
-    let (i, v) = match axis {
-        PadAxis::LeftX => (0, value),
-        _ => (1, -value),
-    };
-    (i, if v > 0.5 { 1 } else if v < -0.5 { -1 } else { 0 })
-}
-
 const FONT: &str = "fonts/Jersey10.ttf.tapn";
 const RENDER_HEIGHT: f32 = 720.0;
-const HUD_GAP: f32 = 18.0;
 
 pub enum Screen {
     Hud,
@@ -64,8 +60,6 @@ pub async fn load_font(assets: &str) -> Result<FontMetrics, String> {
     }
     Ok(font)
 }
-
-const TYRE_PLOT_FULL_SCALE_N_PER_KG: f64 = 7.5;
 
 pub struct Shell {
     pub ffb_retry: bool,
@@ -110,219 +104,9 @@ pub struct Shell {
 
 const IDLE_SPEED_MPS: f32 = 0.5;
 
-fn is_press(ev: &DeviceEvent) -> bool {
-    match ev {
-        DeviceEvent::MouseMove { .. } => false,
-        DeviceEvent::PadAxis { value, .. } => value.abs() >= STICK_DEADZONE,
-        _ => true,
-    }
-}
-
 struct IntroCam {
     orbit: Orbit,
     fov: f32,
-}
-
-struct Photo {
-    cam: PhotoCamera,
-    held: std::collections::HashSet<String>,
-    pad: [f32; 6],
-    drag: Option<[f32; 2]>,
-    look: [f64; 2],
-    legend: bool,
-    shot: Shot,
-}
-
-#[derive(PartialEq)]
-enum Shot {
-    Idle,
-    Asked,
-    Ready,
-}
-
-const PHOTO_LEGEND: [&str; 2] = ["Photo mode   WASD move   Shift / Ctrl up / down   drag look   wheel zoom   B boost", "P photo   H hide this   Esc exit        Pad: sticks move and look, triggers up / down, X photo, Start exit"];
-
-#[derive(Default)]
-struct Perf {
-    page: PerfPage,
-    accum: f32,
-    count: u32,
-    worst: f32,
-    feed: PerfFeed,
-    text: String,
-    busy: VecDeque<f32>,
-    frame: VecDeque<f32>,
-    memory: VecDeque<f32>,
-    ffb: VecDeque<f32>,
-    memory_s: f32,
-    workers: [VecDeque<f32>; platform::worker_load::MAX],
-    worker_ms: [f32; platform::worker_load::MAX],
-}
-
-#[derive(Default, Clone, Copy, PartialEq, Debug)]
-enum PerfPage {
-    #[default]
-    Off,
-    Stats,
-    Adaptive,
-}
-
-#[derive(Default, Clone)]
-struct PerfFeed {
-    gpu: Option<FrameStats>,
-    building: Option<usize>,
-    trees_packed: usize,
-    cover_tiles: usize,
-    low_fps: f32,
-    workers: ([f32; platform::worker_load::MAX], usize),
-}
-
-impl Perf {
-    const REFRESH_S: f32 = 0.25;
-    const BARS: usize = 240;
-    const PX_PER_MS: f32 = 2.0;
-    const BAR_MAX_PX: f32 = 80.0;
-
-    const MEMORY_EVERY_S: f32 = 1.0;
-    const WORKER_BOX_PX: f32 = 40.0;
-
-    fn push(history: &mut VecDeque<f32>, value: f32) {
-        if history.len() == Self::BARS {
-            history.pop_front();
-        }
-        history.push_back(value);
-    }
-
-    fn low_fps(frame_ms: &VecDeque<f32>) -> f32 {
-        let mut sorted: Vec<f32> = frame_ms.iter().copied().collect();
-        sorted.sort_by(|a, b| b.total_cmp(a));
-        sorted.get(sorted.len() / 100).filter(|ms| **ms > 0.0).map_or(0.0, |ms| 1000.0 / ms)
-    }
-
-    fn push_busy(&mut self, ms: f32) {
-        Self::push(&mut self.busy, ms);
-    }
-
-    fn sample_memory(&mut self, dt: f32) {
-        self.memory_s -= dt;
-        if self.memory_s > 0.0 {
-            return;
-        }
-        self.memory_s = Self::MEMORY_EVERY_S;
-        if let Some(bytes) = platform::memory::used_bytes() {
-            Self::push(&mut self.memory, bytes as f32 / 1e6);
-        }
-    }
-
-    fn memory_scale(&self) -> f32 {
-        Self::BAR_MAX_PX / self.memory.iter().fold(1.0, |a: f32, b| a.max(*b))
-    }
-
-    fn bars(history: &VecDeque<f32>, px_per_unit: f32, x: f32, y: f32, height: f32) -> impl Iterator<Item = Rect> + '_ {
-        history.iter().enumerate().map(move |(i, v)| {
-            let h = (v * px_per_unit).round().clamp(1.0, height);
-            Rect::new(x + i as f32, y + height - h, 1.0, h)
-        })
-    }
-
-    fn tick(&mut self, dt: f32) {
-        self.sample_memory(dt);
-        Self::push(&mut self.frame, dt * 1000.0);
-        let (ms, count) = platform::worker_load::take();
-        for i in 0..count {
-            Self::push(&mut self.workers[i], ms[i]);
-            self.worker_ms[i] += ms[i];
-        }
-        self.feed.workers.1 = count;
-        if self.page == PerfPage::Off {
-            self.worker_ms = Default::default();
-            return;
-        }
-        self.accum += dt;
-        self.count += 1;
-        self.worst = self.worst.max(dt);
-        if self.accum >= Self::REFRESH_S {
-            let frame = (self.accum / self.count as f32, self.worst);
-            self.feed.low_fps = Self::low_fps(&self.frame);
-            self.feed.workers.0 = std::mem::take(&mut self.worker_ms).map(|ms| ms / (self.accum * 1000.0));
-            self.text = if self.page == PerfPage::Adaptive { adaptive_text() } else { perf_text(frame, &self.feed) };
-            self.accum = 0.0;
-            self.count = 0;
-            self.worst = 0.0;
-        }
-    }
-
-    fn cycle(&mut self) {
-        let page = match self.page {
-            PerfPage::Off => PerfPage::Stats,
-            PerfPage::Stats => PerfPage::Adaptive,
-            PerfPage::Adaptive => PerfPage::Off,
-        };
-        *self = Perf { page, busy: std::mem::take(&mut self.busy), frame: std::mem::take(&mut self.frame), memory: std::mem::take(&mut self.memory), ffb: std::mem::take(&mut self.ffb), memory_s: self.memory_s, workers: std::mem::take(&mut self.workers), ..Perf::default() };
-    }
-}
-
-fn kilo(n: u64) -> String {
-    if n >= 10_000 {
-        format!("{:.1}k", n as f64 / 1000.0)
-    } else {
-        n.to_string()
-    }
-}
-
-fn perf_text((avg, worst): (f32, f32), f: &PerfFeed) -> String {
-    let low = if f.low_fps > 0.0 { format!("  1% low {:>3} fps", f.low_fps.round()) } else { String::new() };
-    let mut lines = vec![format!("{:>3} fps  avg {:>5.1} ms  worst {:>5.1} ms{low}", (1.0 / avg).round(), avg * 1000.0, worst * 1000.0)];
-    if let Some(g) = &f.gpu {
-        lines.push(format!("tris {:>6}  draws {:>4} ({:>4} drew)  objects {:>6}", kilo(g.tris), g.draws, g.drew, g.objects));
-    }
-    lines.push(match f.building {
-        Some(n) => format!("threads on  {n:>3} chunks building"),
-        None => "threads off".into(),
-    });
-    let (busy, count) = f.workers;
-    if count > 0 {
-        let each: Vec<String> = busy[..count].iter().map(|b| format!("{:>3.0}%", b * 100.0)).collect();
-        lines.push(format!("workers busy {}", each.join("  ")));
-    }
-    if let Some(g) = &f.gpu {
-        lines.push(format!("trees {:>6} drawn ({:>6} packed)  tris {:>6}", g.trees[0], f.trees_packed, kilo(g.trees[1])));
-        lines.push(format!("cover {:>3} tiles  {:>6} tufts drawn  tris {:>6}", f.cover_tiles, g.cover[0], kilo(g.cover[1])));
-    }
-    lines.join("\n")
-}
-
-const CELL_PX: f32 = 44.0;
-
-fn table_head(lods: usize) -> Vec<String> {
-    let mut cells = vec![String::new(), "count".into()];
-    cells.extend((0..lods).map(|i| format!("lod{i}")));
-    cells.extend(["tris".into(), "draws".into()]);
-    cells
-}
-
-fn table_row(r: &Row, lods: usize) -> Vec<String> {
-    let mut cells = vec![r.name.to_string(), kilo(r.count)];
-    cells.extend((0..lods).map(|i| r.lods.get(i).map_or(String::new(), |n| kilo(*n))));
-    cells.extend([kilo(r.tris), r.draws.to_string()]);
-    cells
-}
-
-fn steady_text(list: &mut DrawList, font: &FontMetrics, text: &str, mut x: f32, y: f32) {
-    let digit = ('0'..='9').map(|c| font.advance(c, 1)).fold(0.0, f32::max);
-    for c in text.chars() {
-        let fixed = c.is_ascii_digit() || c == ' ';
-        let own = font.advance(c, 1);
-        if c != ' ' {
-            let centred = if fixed { ((digit - own) / 2.0).round() } else { 0.0 };
-            list.shadowed_text(font, c.encode_utf8(&mut [0; 4]), x + centred, y, 1, ui::theme::GREEN);
-        }
-        x += if fixed { digit } else { own };
-    }
-}
-
-fn adaptive_text() -> String {
-    "adaptive graphics: not running".into()
 }
 
 fn pick(len: usize) -> usize {
@@ -369,7 +153,7 @@ impl Shell {
     }
 
     pub fn perf_wants_stats(&self) -> bool {
-        self.perf.page == PerfPage::Stats
+        self.perf.wants_stats()
     }
 
     pub fn wheel_setup_takes_button(&self, pressed: bool) -> bool {
@@ -394,12 +178,11 @@ impl Shell {
     }
 
     pub fn feed_ffb(&mut self, force: f32) {
-        Perf::push(&mut self.perf.ffb, force);
+        self.perf.push_ffb(force);
     }
 
-    pub fn feed_perf(&mut self, gpu: Option<FrameStats>, building: Option<usize>, (trees_packed, cover_tiles): (usize, usize)) {
-        let gpu = gpu.or(self.perf.feed.gpu.take());
-        self.perf.feed = PerfFeed { gpu, building, trees_packed, cover_tiles, low_fps: self.perf.feed.low_fps, workers: self.perf.feed.workers };
+    pub fn feed_perf(&mut self, gpu: Option<FrameStats>, building: Option<usize>, scenery: (usize, usize)) {
+        self.perf.feed(gpu, building, scenery);
     }
 
     pub fn feed_busy(&mut self, ms: f32) {
@@ -772,161 +555,12 @@ impl Shell {
         }
     }
 
-    fn apply(&mut self, fx: Vec<Effect>, game: &mut Game) {
-        for e in fx {
-            match e {
-                Effect::ResetToRoad => game.reset_to_road(),
-                Effect::Respawn => game.respawn(),
-                Effect::Tune(key, v) => game::fitting::set_tuning(game, &key, v as f64),
-                Effect::FfbRetry => self.ffb_retry = true,
-                Effect::FfbWheelOff => self.wheel_off = true,
-                Effect::WheelConfig(json) => self.wheel_config = Some(json),
-                Effect::RunKey(k) => game.run_key(&k),
-                Effect::QuitRun => game.run_quit(),
-                Effect::DevMode(on) => {
-                    game.profile.set_setting(DEV_MODE_KEY, on.into(), platform::now_ms() / 1000.0);
-                    if on {
-                        game.dev_own_all_cars();
-                    }
-                }
-                Effect::DevMoney => game.dev_add_money(game::pages::settings::DEV_MONEY_GRANT),
-                Effect::DevWeather(id) => game.dev_force_weather(&id),
-                Effect::OpenMap => {
-                    let screen = self.safe_size();
-                    if let Some(l) = &mut self.live {
-                        let t = &game.car.vehicle.transform;
-                        l.page.anywhere = teleport_anywhere(game);
-                        l.open_at([t.origin.x, t.origin.z], screen);
-                    }
-                }
-                Effect::DevTeleportAnywhere(on) => game.profile.set_setting(game::hud::live::TELEPORT_ANYWHERE_KEY, on.into(), platform::now_ms() / 1000.0),
-                Effect::Master(v) => {
-                    game.audio.set_master_volume(v as f64);
-                    game.profile.set_setting(game::audio::MASTER_VOLUME_KEY, (v as f64).into(), platform::now_ms() / 1000.0);
-                }
-                Effect::FfbScale(v) => game.profile.set_setting(game::persist::FFB_SCALE_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
-                Effect::FfbInvert(on) => game.profile.set_setting(game::persist::FFB_INVERT_KEY, on.into(), platform::now_ms() / 1000.0),
-                Effect::WheelLock(v) => game.profile.set_setting(game::persist::WHEEL_LOCK_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
-                Effect::WheelDeadzone(v) => game.profile.set_setting(game::persist::WHEEL_DEADZONE_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
-                Effect::PedalDeadzone(v) => game.profile.set_setting(game::persist::PEDAL_DEADZONE_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
-                Effect::WheelLinearity(v) => game.profile.set_setting(game::persist::WHEEL_LINEARITY_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
-                Effect::FfbRumble(v) => game.profile.set_setting(game::persist::FFB_RUMBLE_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
-                Effect::FfbDamper(v) => game.profile.set_setting(game::persist::FFB_DAMPER_KEY, (v as f64).into(), platform::now_ms() / 1000.0),
-                Effect::Music(v) => {
-                    game.audio.set_music_volume(v as f64);
-                    game.profile.set_setting(game::audio::MUSIC_VOLUME_KEY, (v as f64).into(), platform::now_ms() / 1000.0);
-                }
-                Effect::Camera(m) => {
-                    if game.cameras.as_mut().is_some_and(|c| c.set_mode(m)) {
-                        game.profile.set_setting(game::camera::manager::SETTING_KEY, m.into(), platform::now_ms() / 1000.0);
-                    }
-                }
-                Effect::Fps(v) => game.profile.set_setting(game::shell::fps::SETTING_KEY, v.into(), platform::now_ms() / 1000.0),
-                Effect::Bindings(v) => game.profile.set_setting(BINDINGS_KEY, v, platform::now_ms() / 1000.0),
-                Effect::PhotoMode => {
-                    if let Some(v) = game.view() {
-                        let cam = PhotoCamera::enter(PhotoParams::from_config(&game.config), &v.transform, v.fov as f64);
-                        self.photo = Some(Photo { cam, held: Default::default(), pad: [0.0; 6], drag: None, look: [game.config.f64("photo_look_sensitivity"), game.config.f64("photo_touch_look_sensitivity")], legend: true, shot: Shot::Idle });
-                    }
-                }
-                Effect::Scheme(v) => game.profile.set_setting(game::touch::SETTING_KEY, v.into(), platform::now_ms() / 1000.0),
-                Effect::Fullscreen(on) => self.fullscreen_request = Some(on),
-                Effect::RacingLine(on) => game.profile.set_setting(game::world_systems::run::game::RACING_LINE_KEY, on.into(), platform::now_ms() / 1000.0),
-                Effect::Mirror(on) => game.profile.set_setting(game::hud::live::MIRROR_KEY, on.into(), platform::now_ms() / 1000.0),
-                Effect::SteerAssist(on) => game.profile.set_setting(game::tick::STEER_ASSIST_KEY, on.into(), platform::now_ms() / 1000.0),
-                Effect::ManualGearbox(on) => game.profile.set_setting(game::tick::MANUAL_GEARBOX_KEY, on.into(), platform::now_ms() / 1000.0),
-                Effect::WipeProgress => {}
-            }
-        }
-        self.hold(game);
-    }
-
-    fn photo_input(&mut self, ev: &DeviceEvent) -> bool {
-        if let DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } = ev {
-            if self.touch.active && self.photo.is_some() {
-                let (safe, at) = (self.safe_size(), self.hud_logical([*x, *y]));
-                if chrome::photo_exit(safe).contains(at) {
-                    return true;
-                }
-                if chrome::photo_shoot(safe).contains(at) {
-                    if let Some(p) = &mut self.photo {
-                        p.shot = Shot::Asked;
-                    }
-                    return false;
-                }
-            }
-        }
-        let Some(p) = &mut self.photo else { return false };
-        let look = |p: &mut Photo, to: [f32; 2], k: f64| {
-            if let Some(from) = p.drag.replace(to) {
-                p.cam.look_by(-(to[0] - from[0]) as f64 * k, -(to[1] - from[1]) as f64 * k);
-            }
-        };
-        match ev {
-            DeviceEvent::Key { code, pressed } => {
-                if *pressed {
-                    p.held.insert(code.clone());
-                } else {
-                    p.held.remove(code);
-                }
-                match (code.as_str(), *pressed) {
-                    ("Escape", true) => return true,
-                    ("KeyP", true) => p.shot = Shot::Asked,
-                    ("KeyH", true) => p.legend = !p.legend,
-                    ("KeyB", _) => p.cam.boost = *pressed,
-                    _ => {}
-                }
-            }
-            DeviceEvent::PadButton { button, pressed, .. } => match (button, *pressed) {
-                (PadButton::Start, true) => return true,
-                (PadButton::West, true) => p.shot = Shot::Asked,
-                (PadButton::LeftStick, b) => p.cam.boost = b,
-                _ => {}
-            },
-            DeviceEvent::PadAxis { axis, value, .. } => p.pad[*axis as usize] = *value,
-            DeviceEvent::Wheel { dy, .. } => p.cam.wheel(*dy),
-            DeviceEvent::MouseButton { button: Button::Left, pressed } if !*pressed => p.drag = None,
-            DeviceEvent::MouseButton { button: Button::Left, .. } => p.drag = Some(self.mouse),
-            DeviceEvent::MouseMove { x, y } => {
-                self.mouse = [*x, *y];
-                if p.drag.is_some() {
-                    let k = p.look[0];
-                    look(p, [*x, *y], k);
-                }
-            }
-            DeviceEvent::Touch { kind: TouchKind::Down, x, y, .. } => p.drag = Some([*x, *y]),
-            DeviceEvent::Touch { kind: TouchKind::Move, x, y, .. } => {
-                let k = p.look[1];
-                look(p, [*x, *y], k);
-            }
-            DeviceEvent::Touch { kind: TouchKind::Up | TouchKind::Cancel, .. } => p.drag = None,
-            _ => {}
-        }
-        false
-    }
-
-    fn photo_step(&mut self, dt: f32) {
-        let Some(p) = &mut self.photo else { return };
-        let dead = |v: f32| if v.abs() < STICK_DEADZONE { 0.0 } else { v };
-        let k = |c: &str| p.held.contains(c) as u8 as f32;
-        let held = Vec3::new(k("KeyD") - k("KeyA"), k("ShiftLeft") - k("ControlLeft"), k("KeyW") - k("KeyS"));
-        let [lx, ly, rx, ry, lt, rt] = p.pad;
-        let a = pad_move(dead(lx), -dead(ly), lt, rt);
-        p.cam.apply_move(Vec3::new(a.x + held.x, a.y + held.y, a.z + held.z), dt as f64);
-        p.cam.look_stick(dead(rx), -dead(ry), dt as f64);
-        if p.shot == Shot::Asked {
-            p.shot = Shot::Ready;
-        }
-    }
-
     pub fn set_away(&mut self, away: bool) {
         self.idle.set_away(away);
         if away {
             self.mods = [false; 2];
             if let Some(p) = &mut self.photo {
-                p.held.clear();
-                p.drag = None;
-                p.cam.boost = false;
+                p.let_go();
             }
         }
     }
@@ -945,23 +579,14 @@ impl Shell {
             };
             let Some((t, fov)) = self.intro_cam.as_ref().map(|c| (c.orbit.transform(now), c.fov)).or(idle) else { return std::mem::take(&mut self.eye_set).then_some(None) };
             self.eye_set = true;
-            let (b, o) = (|i| t.basis.column(i), t.origin);
-            return Some(Some([b(0).x, b(0).y, b(0).z, b(1).x, b(1).y, b(1).z, b(2).x, b(2).y, b(2).z, o.x, o.y, o.z, fov, clip[0], clip[1]]));
+            return Some(Some(eye_row(&t.basis, t.origin, fov, clip)));
         };
         self.eye_set = true;
-        let (t, o) = (p.cam.transform(), p.cam.position);
-        let c = |i| t.basis.column(i);
-        Some(Some([c(0).x, c(0).y, c(0).z, c(1).x, c(1).y, c(1).z, c(2).x, c(2).y, c(2).z, o.x, o.y, o.z, p.cam.fov as f32, clip[0], clip[1]]))
+        Some(Some(p.eye(clip)))
     }
 
     pub fn take_photo_shot(&mut self) -> bool {
-        match &mut self.photo {
-            Some(p) if p.shot == Shot::Ready => {
-                p.shot = Shot::Idle;
-                true
-            }
-            _ => false,
-        }
+        self.photo.as_mut().is_some_and(Photo::take_shot)
     }
 
     pub fn logical(&self, p: [f32; 2]) -> [f32; 2] {
@@ -1020,27 +645,7 @@ impl Shell {
 
     pub fn prepare(&mut self, gpu: &Gpu, game: Option<&Game>, size: (u32, u32), dt: f32, seconds: f32) {
         if let Some(game) = game {
-            self.menus.model.racing_line = game::world_systems::run::game::racing_line_on(game);
-            self.menus.model.mirror = game::hud::live::mirror_on(game);
-            self.menus.model.steer_assist = game::tick::steer_assist_on(game);
-            self.menus.model.manual_gearbox = game::tick::manual_gearbox_on(game);
-            let (master, music) = game::persist::saved_volumes(game);
-            self.menus.model.master = master as f32;
-            self.menus.model.music = music as f32;
-            self.menus.model.ffb = game::persist::saved_ffb_slider(game) as f32;
-            self.menus.model.ffb_damper = game::persist::saved_ffb_damper(game) as f32;
-            self.menus.model.ffb_rumble = game::persist::saved_ffb_rumble(game) as f32;
-            self.menus.model.ffb_invert = game::persist::saved_ffb_invert(game);
-            let wheel = &self.menus.model;
-            let (lock, dead, lin) = (wheel.wheel_lock, wheel.wheel_deadzone, wheel.wheel_linearity);
-            self.menus.model.wheel_lock = game::persist::saved_wheel_feel(game, game::persist::WHEEL_LOCK_KEY).unwrap_or(lock);
-            self.menus.model.wheel_deadzone = game::persist::saved_wheel_feel(game, game::persist::WHEEL_DEADZONE_KEY).unwrap_or(dead);
-            self.menus.model.wheel_linearity = game::persist::saved_wheel_feel(game, game::persist::WHEEL_LINEARITY_KEY).unwrap_or(lin);
-            self.menus.model.pedal_deadzone = game::persist::saved_wheel_feel(game, game::persist::PEDAL_DEADZONE_KEY).unwrap_or(self.menus.model.pedal_deadzone);
-            self.menus.model.fps = game::shell::fps::saved_or_default(&game.profile, &game.config, self.touch.active);
-            if let Some(c) = &game.cameras {
-                self.menus.model.camera = c.mode() as i64;
-            }
+            self.show_saved_settings(game);
         }
         let (screen, uniform) = if self.on_surface {
             let (screen, uniform, _) = ui::stretch::pixel_frame([self.window.0, self.window.1], RENDER_HEIGHT);
@@ -1061,7 +666,9 @@ impl Shell {
         self.list.preview_ready = self.previews.as_ref().map_or_else(Vec::new, |p| p.ids());
         self.perf.tick(dt);
         self.menus.tick_busy(seconds as f64);
-        self.photo_step(dt);
+        if let Some(p) = &mut self.photo {
+            p.step(dt);
+        }
         if let Some((l, p)) = &mut self.loading {
             l.tick(dt, &mut pick);
             loading::sync(&mut self.tree, p, l);
@@ -1085,33 +692,25 @@ impl Shell {
             if let (Some(g), None, false, true) = (game, &self.photo, self.menus.replay_up(), self.menus.is_open()) {
                 self.paint_menu_corner(g, safe, start);
             }
-            match self.menus.results() {
-                Some(r) => {
-                    self.results_t += dt;
-                    game::pages::results::paint(r, self.results_t, area, &self.font, &mut self.list);
-                }
-                None => self.results_t = 0.0,
+            let results = self.menus.results();
+            self.results_t = if results.is_some() { self.results_t + dt } else { 0.0 };
+            if let Some(p) = results {
+                game::pages::results::paint(p, self.results_t, area, &self.font, &mut self.list);
             }
-            match self.menus.gift() {
-                Some(m) => {
-                    self.gift_t += dt;
-                    game::pages::gift::paint(m, self.gift_t, area, &self.font, &mut self.list);
-                }
-                None => self.gift_t = 0.0,
+            let gift = self.menus.gift();
+            self.gift_t = if gift.is_some() { self.gift_t + dt } else { 0.0 };
+            if let Some(p) = gift {
+                game::pages::gift::paint(p, self.gift_t, area, &self.font, &mut self.list);
             }
-            match self.menus.roadmap() {
-                Some(m) => {
-                    self.roadmap_t += dt;
-                    game::pages::roadmap::paint(m, self.roadmap_t, area, &self.font, &mut self.list);
-                }
-                None => self.roadmap_t = 0.0,
+            let roadmap = self.menus.roadmap();
+            self.roadmap_t = if roadmap.is_some() { self.roadmap_t + dt } else { 0.0 };
+            if let Some(p) = roadmap {
+                game::pages::roadmap::paint(p, self.roadmap_t, area, &self.font, &mut self.list);
             }
-            match self.menus.damage() {
-                Some(m) => {
-                    self.damage_t += dt;
-                    game::pages::damage::paint(m, self.damage_t, area, &self.font, &mut self.list);
-                }
-                None => self.damage_t = 0.0,
+            let damage = self.menus.damage();
+            self.damage_t = if damage.is_some() { self.damage_t + dt } else { 0.0 };
+            if let Some(p) = damage {
+                game::pages::damage::paint(p, self.damage_t, area, &self.font, &mut self.list);
             }
         }
         self.paint_caret(seconds);
@@ -1123,15 +722,8 @@ impl Shell {
                 self.list.shadowed_text(&self.font, title, (start[0] + (safe[0] - w) / 2.0).round(), y.round(), 1, ui::theme::INK);
             }
         }
-        if self.touch.active && self.photo.as_ref().is_some_and(|p| p.shot == Shot::Idle) {
-            let from = self.list.quads.len();
-            chrome::paint_photo_buttons(safe, &self.font, &mut self.list);
-            shift_quads(&mut self.list.quads[from..], start);
-        }
-        if !self.touch.active && self.photo.as_ref().is_some_and(|p| p.legend && p.shot == Shot::Idle) {
-            for (i, line) in PHOTO_LEGEND.iter().enumerate() {
-                self.list.shadowed_text(&self.font, line, 18.0, 18.0 + i as f32 * (self.font.height(1) + ui::theme::LINE_SPACING), 1, ui::theme::GREEN);
-            }
+        if let Some(p) = &self.photo {
+            p.paint(self.touch.active, safe, start, &self.font, &mut self.list);
         }
         if self.menus.busy_visible() {
             self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [0.0, 0.0, 0.0, 0.6]);
@@ -1142,57 +734,7 @@ impl Shell {
             let w = self.font.width(detail, 1);
             self.list.shadowed_text(&self.font, detail, ((screen[0] - w) / 2.0).round(), y + self.font.height(2) + ui::theme::LINE_SPACING, 1, ui::theme::GREEN);
         }
-        if self.perf.page == PerfPage::Stats {
-            if let Some(g) = &self.perf.feed.gpu {
-                let quads = self.list.quads.len() as u64;
-                let hud = Row { name: "HUD + menus", count: quads, lods: Vec::new(), tris: quads * 2, draws: 1 };
-                let step = self.font.height(1);
-                let lods = g.rows.iter().map(|r| r.lods.len()).max().unwrap_or(0);
-                let name_px = g.rows.iter().chain([&hud]).map(|r| self.font.width(r.name, 1)).fold(0.0, f32::max) + 8.0;
-                let left = (screen[0] - 4.0 - name_px - CELL_PX * (lods + 3) as f32).round();
-                for (i, cells) in std::iter::once(table_head(lods)).chain(g.rows.iter().chain([&hud]).map(|r| table_row(r, lods))).enumerate() {
-                    let y = 4.0 + (i + self.perf.text.lines().count()) as f32 * step;
-                    self.list.shadowed_text(&self.font, &cells[0], left, y, 1, ui::theme::GREEN);
-                    for (k, cell) in cells.iter().enumerate().skip(1) {
-                        let x = (left + name_px + CELL_PX * k as f32 - self.font.width(cell, 1)).round();
-                        self.list.shadowed_text(&self.font, cell, x, y, 1, ui::theme::GREEN);
-                    }
-                }
-            }
-        }
-        if self.perf.page != PerfPage::Off {
-            let step = self.font.height(1) + ui::theme::LINE_SPACING;
-            for (i, line) in self.perf.text.lines().enumerate() {
-                steady_text(&mut self.list, &self.font, line, 4.0, 4.0 + i as f32 * step);
-            }
-            let mut top = (8.0 + self.perf.text.lines().count() as f32 * step).round();
-            let label = self.perf.memory.back().map(|mb| format!("memory {mb:.0} MB"));
-            let graphs = [
-                (&self.perf.frame, Perf::PX_PER_MS, Some("frame time (2 px per ms, all of it)".to_string())),
-                (&self.perf.busy, Perf::PX_PER_MS, Some("cpu busy (without the waits)".to_string())),
-                (&self.perf.memory, self.perf.memory_scale(), label),
-            ];
-            for (history, scale, label) in graphs {
-                self.list.solid(Rect::new(4.0, top, Perf::BARS as f32, Perf::BAR_MAX_PX), [0.0, 0.0, 0.0, 0.6]);
-                for bar in Perf::bars(history, scale, 4.0, top, Perf::BAR_MAX_PX) {
-                    self.list.solid(bar, ui::theme::GREEN);
-                }
-                top += Perf::BAR_MAX_PX + 4.0;
-                if let Some(label) = label {
-                    self.list.shadowed_text(&self.font, &label, 4.0, top, 1, ui::theme::GREEN);
-                    top += step;
-                }
-            }
-            let (x, mut y) = (4.0, (top + step).round());
-            for (i, history) in self.perf.workers[..self.perf.feed.workers.1].iter().enumerate() {
-                self.list.solid(Rect::new(x, y, Perf::BARS as f32, Perf::WORKER_BOX_PX), [0.0, 0.0, 0.0, 0.6]);
-                for bar in Perf::bars(history, Perf::PX_PER_MS, x, y, Perf::WORKER_BOX_PX) {
-                    self.list.solid(bar, ui::theme::GREEN);
-                }
-                self.list.shadowed_text(&self.font, &format!("worker {}", i + 1), x + 2.0, y, 1, ui::theme::GREEN);
-                y += Perf::WORKER_BOX_PX + 4.0;
-            }
-        }
+        self.perf.paint(screen[0], &self.font, &mut self.list);
         if let Some(live) = &mut self.live {
             if let Some((rgba, d)) = live.image.take() {
                 self.pass.set_image(&gpu.device, &gpu.queue, d, d, &rgba);
@@ -1239,145 +781,6 @@ impl Shell {
         self.signs_key = Some(key);
     }
 
-    fn paint_debug(&mut self, game: &Game) {
-        let (d, e) = (&game.car.drivetrain, &game.car.drivetrain.engine);
-        let step = self.font.height(1) + ui::theme::LINE_SPACING;
-        let lines = [
-            format!("{} km/h", (game.car.vehicle.linear_velocity.length() * 3.6).round()),
-            gear_text(e.gear),
-            format!("{} rpm", ui::number::grouped(e.rpm().round() as i64)),
-            boost_text(e.config.has_forced_induction(), e.boost_reading() as f32),
-            seed_text(game.config.f64("track_seed") as i64),
-        ];
-        let mut y = 8.0;
-        for line in &lines {
-            self.list.shadowed_text(&self.font, line, 8.0, y, 1, ui::theme::INK);
-            y += step;
-        }
-        let mut tyres = [None; 4];
-        let t = &game.car.vehicle.transform;
-        for &i in d.live_contacts() {
-            let local_x = (d.contacts[i].cp - t.origin).dot(t.basis.column(0));
-            let c = &d.contacts[i];
-            tyres[corner_index(d.specs[i].use_as_traction, local_x)] = Some(chrome::TyreCurve {
-                slip_peak: c.slip_peak,
-                slide_ratio: c.slide_ratio,
-                fall_span: c.fall_span,
-                grip_n: c.mu * c.n_force,
-                slip: d.wheel_grip_usage(i) * c.slip_peak,
-                slip_angle_rad: c.slip_angle,
-            });
-        }
-        self.paint_ffb(8.0 + (chrome::TYRE_PLOT[0] + 8.0) * 2.0, y);
-        chrome::paint_tyre_curves([8.0, y], game.car.vehicle.mass as f64 * TYRE_PLOT_FULL_SCALE_N_PER_KG, &tyres, &self.font, &mut self.list);
-        let dm = &game.car.damage;
-        y += (step + chrome::TYRE_PLOT[1] + 8.0) * 2.0;
-        for (i, corner) in ["FL", "FR", "RL", "RR"].iter().enumerate() {
-            let line = format!("{corner} wheel {:+.1} deg {:.0} cm, damper -{:.1}%", dm.wheel_toe[i].to_degrees(), dm.mounts[i].moved.length() * 100.0, dm.damper_wear[i] * 100.0);
-            self.list.shadowed_text(&self.font, &line, 8.0, y, 1, ui::theme::INK);
-            y += step;
-        }
-    }
-
-    fn paint_ffb(&mut self, x: f32, y: f32) {
-        let half = Perf::BAR_MAX_PX / 2.0;
-        self.list.solid(Rect::new(x, y, Perf::BARS as f32, Perf::BAR_MAX_PX), [0.0, 0.0, 0.0, 0.35]);
-        self.list.solid(Rect::new(x, y + half, Perf::BARS as f32, 1.0), [1.0, 1.0, 1.0, 0.3]);
-        let at = |v: f32| (y + half - v.clamp(-1.0, 1.0) * half).round();
-        let mut prev = None;
-        for (i, &v) in self.perf.ffb.iter().enumerate() {
-            let b = at(v);
-            let a = prev.unwrap_or(b);
-            self.list.solid(Rect::new(x + i as f32, a.min(b), 1.0, (a - b).abs().max(1.0)), [0.3, 1.0, 0.4, 1.0]);
-            prev = Some(b);
-        }
-    }
-
-    fn paint_menu_corner(&mut self, game: &Game, screen: [f32; 2], start: [f32; 2]) {
-        let from = self.list.quads.len();
-        if self.menus.model.can_fullscreen && !game.systems.wrecked {
-            chrome::paint_fullscreen_button(fullscreen_rect(true, screen), &mut self.list);
-        }
-        let lobby = game.systems.lobby.as_ref().map(|l| (l.code(), l.count()));
-        chrome::paint_money(screen, game.profile.money, lobby, &self.font, &mut self.list);
-        shift_quads(&mut self.list.quads[from..], start);
-    }
-
-    fn paint_hud(&mut self, game: &Game, screen: [f32; 2], dt: f32, seconds: f32) {
-        let e = &game.car.drivetrain.engine;
-        self.hud.update_health(game, dt);
-        self.hud.update_revs(game);
-        let d = &mut self.hud.dial;
-        d.speed_mph = game.car.vehicle.linear_velocity.length() * 2.236_936;
-        d.boost = if e.config.has_forced_induction() { e.boost_reading().clamp(0.0, 1.0) as f32 } else { -1.0 };
-        d.nitrous = if e.config.has_nitrous() { e.nitrous_fraction().clamp(0.0, 1.0) as f32 } else { -1.0 };
-        d.nitrous_on = e.nitrous_delivering;
-        d.abs = game.car.drivetrain.abs_light();
-        if let Some(p) = game.spectate_pose() {
-            d.speed_mph = p.speed * 2.236_936;
-            (d.boost, d.nitrous, d.nitrous_on, d.abs) = (-1.0, -1.0, false, None);
-        }
-        let covered = self.menus.is_open() || self.photo.is_some() || self.live.as_ref().is_some_and(|l| l.page.open);
-        self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, e.config.has_nitrous(), game::touch::Params::from_config(&game.config));
-        if covered {
-            self.touch.clear();
-        }
-        let lift = if self.touch.active && !covered { game::touch::bottom_band_lift(&self.touch.layout().button_rects(), screen, HUD_GAP) } else { 0.0 };
-        let mut r = dial::home_rect(screen, HUD_GAP);
-        r[1] += lift;
-        if self.hud.impact_flash > 0.0 {
-            self.list.solid(Rect::new(0.0, 0.0, screen[0], screen[1]), [1.0, 0.15, 0.1, self.hud.impact_flash]);
-        }
-        if !covered {
-            self.hud.dial.paint([r[0], r[1]], r[2], &self.font, seconds, &mut self.list);
-        }
-        if game.debug_overlay != DebugOverlay::Off {
-            self.paint_debug(game);
-            chrome::paint_yaw(screen, lift, &game.car.yaw, &self.font, &mut self.list);
-        }
-        if !covered && !self.hud.cooling_text.is_empty() {
-            let w = self.font.width(&self.hud.cooling_text, 1);
-            self.list.shadowed_text(&self.font, &self.hud.cooling_text, (r[0] + r[2] - w).round(), r[1] - self.font.height(1), 1, [1.0, 0.35, 0.25, 1.0]);
-        }
-        let wrong = game.wrong_way();
-        if wrong && !self.wrong_way {
-            self.banner.show("Wrong way", "This road is closed");
-        }
-        self.wrong_way = wrong;
-        self.banner.tick(dt);
-        self.banner.paint(screen, &self.font, &mut self.list);
-        let mirror_bottom = (game::hud::live::mirror_shown(game) && !self.eye_set && self.photo.is_none() && self.loading.is_none()).then(|| {
-            let r = game::hud::live::mirror_rect(self.screen, &game.config, self.frame_stretch);
-            r[1] + r[3] - self.inset[0][1]
-        });
-        if self.live.is_none() {
-            self.live = LiveHud::new(game);
-        }
-        let (pan, zoom) = (self.map_touch.pan_dir(), self.map_touch.zoom_dir());
-        let Some(live) = &mut self.live else { return };
-        let map_open = live.page.open;
-        live.lift = lift;
-        live.mirror_bottom = mirror_bottom;
-        live.update(game, dt);
-        if !self.menus.is_open() {
-            live.map_tick(pan, zoom, dt, screen);
-        }
-        if !game.systems.wrecked {
-            if !self.menus.is_open() && !map_open {
-                chrome::paint_pause_button(screen, &mut self.list);
-            }
-            if self.menus.model.can_fullscreen && !self.menus.is_open() && !map_open {
-                chrome::paint_fullscreen_button(chrome::fullscreen_button(screen), &mut self.list);
-            }
-        }
-        if !self.menus.is_open() {
-            live.paint(game, screen, &self.font, &mut self.list);
-        }
-        if !covered {
-            self.touch.paint(&self.font, &mut self.list);
-        }
-    }
-
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.pass.draw(pass);
     }
@@ -1390,82 +793,19 @@ impl Shell {
     }
 }
 
-fn event_from_device(ev: &DeviceEvent) -> Option<game::input::actions::Ev> {
-    use game::input::actions::Ev;
-    use game::input::bindings::{code_to_godot_key, pad_axis_to_godot, pad_button_to_godot};
-    match ev {
-        DeviceEvent::Key { code, pressed: true } => code_to_godot_key(code).map(Ev::Key),
-        DeviceEvent::PadButton { button, pressed: true, .. } => pad_button_to_godot(&format!("{button:?}")).map(Ev::Button),
-        DeviceEvent::PadAxis { axis, value, .. } if value.abs() > 0.6 => {
-            let (axis, sign) = pad_axis_to_godot(&format!("{axis:?}"))?;
-            Some(Ev::Motion { axis, value: value.signum() * sign })
-        }
-        _ => None,
-    }
-}
-
-fn key_char(code: &str, shift: bool) -> Option<char> {
-    let c = if let Some(l) = code.strip_prefix("Key") {
-        let l = l.chars().next()?.to_ascii_lowercase();
-        if shift { l.to_ascii_uppercase() } else { l }
-    } else if let Some(d) = code.strip_prefix("Digit") {
-        let d = d.chars().next()?;
-        if shift { ")!@#$%^&*(".chars().nth(d.to_digit(10)? as usize)? } else { d }
-    } else {
-        match (code, shift) {
-            ("Period", false) => '.',
-            ("Period", true) => '>',
-            ("Comma", false) => ',',
-            ("Comma", true) => '<',
-            ("Minus", false) => '-',
-            ("Minus", true) => '_',
-            ("Equal", false) => '=',
-            ("Equal", true) => '+',
-            ("Slash", false) => '/',
-            ("Slash", true) => '?',
-            ("Space", _) => ' ',
-            _ => return None,
-        }
-    };
-    Some(c)
-}
-
 fn fullscreen_rect(in_menu: bool, screen: [f32; 2]) -> Rect {
     if in_menu { chrome::pause_button(screen) } else { chrome::fullscreen_button(screen) }
+}
+
+fn eye_row(b: &gdcompat::Basis, at: Vec3, fov: f32, clip: [f32; 2]) -> [f32; 15] {
+    let (x, y, z) = (b.column(0), b.column(1), b.column(2));
+    [x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, at.x, at.y, at.z, fov, clip[0], clip[1]]
 }
 
 fn shift_quads(quads: &mut [Quad], by: [f32; 2]) {
     for q in quads {
         q.rect[0] += by[0];
         q.rect[1] += by[1];
-    }
-}
-
-fn is_toggle(ev: &DeviceEvent) -> bool {
-    matches!(ev, DeviceEvent::Key { code, pressed: true } if code == "Escape") || matches!(ev, DeviceEvent::PadButton { button: PadButton::Start, pressed: true, .. })
-}
-
-fn action(ev: &DeviceEvent) -> Option<Action> {
-    match ev {
-        DeviceEvent::Key { code, pressed: true } => Some(match code.as_str() {
-            "ArrowUp" | "KeyW" => Action::Up,
-            "ArrowDown" | "KeyS" => Action::Down,
-            "ArrowLeft" | "KeyA" => Action::Left,
-            "ArrowRight" | "KeyD" => Action::Right,
-            "Enter" | "NumpadEnter" | "Space" => Action::Accept,
-            "Backspace" | "KeyE" => Action::Back,
-            _ => return None,
-        }),
-        DeviceEvent::PadButton { button, pressed: true, .. } => Some(match button {
-            PadButton::DPadUp => Action::Up,
-            PadButton::DPadDown => Action::Down,
-            PadButton::DPadLeft => Action::Left,
-            PadButton::DPadRight => Action::Right,
-            PadButton::South => Action::Accept,
-            PadButton::East => Action::Back,
-            _ => return None,
-        }),
-        _ => None,
     }
 }
 
@@ -1484,20 +824,24 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn keys_type_letters_digits_and_the_at_sign() {
-        assert_eq!(key_char("KeyA", false), Some('a'));
-        assert_eq!(key_char("KeyA", true), Some('A'));
-        assert_eq!(key_char("Digit2", true), Some('@'));
-        assert_eq!(key_char("Digit7", false), Some('7'));
-        assert_eq!(key_char("Enter", false), None);
+    pub(super) fn shell() -> Option<(Gpu, Shell)> {
+        let font = assets::testing::or_skip(pollster::block_on(load_font(concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral"))))?;
+        let gpu = assets::testing::or_skip(pollster::block_on(Gpu::new(false)))?;
+        let shell = Shell::with_font(&gpu, font);
+        Some((gpu, shell))
+    }
+
+    pub(super) fn game() -> Game {
+        use physics::testing::{baseline_car, synthetic_setup, template};
+        let mut world = physics::world::GameWorld::new();
+        world.add_static(&physics::Shape::boxed([500.0, 1.0, 500.0]), [0.0, -1.0, 0.0], 1, 1);
+        let car = physics::car::Car::spawn(&mut world, &synthetic_setup(&baseline_car(), &template()), [0.0, 0.8, 0.0], [0.0, 0.0, 0.0, 1.0], 1);
+        Game::new(world, car)
     }
 
     #[test]
     fn a_modifier_held_while_the_window_loses_focus_is_let_go() {
-        let Ok(font) = pollster::block_on(load_font(concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral"))) else { return };
-        let Ok(gpu) = pollster::block_on(Gpu::new(false)) else { return };
-        let mut shell = Shell::with_font(&gpu, font);
+        let Some((_gpu, mut shell)) = shell() else { return };
         for code in ["MetaLeft", "ShiftLeft"] {
             shell.typed(&DeviceEvent::Key { code: code.into(), pressed: true });
         }
@@ -1506,126 +850,4 @@ mod tests {
         assert_eq!(shell.mods, [false, false]);
     }
 
-    #[test]
-    fn the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held() {
-        let Ok(font) = pollster::block_on(load_font(concat!(env!("CARGO_MANIFEST_DIR"), "/../../build/neutral"))) else { return };
-        let Ok(gpu) = pollster::block_on(Gpu::new(false)) else { return };
-        let mut shell = Shell::with_font(&gpu, font);
-        let params = PhotoParams { move_speed: 10.0, boost_multiplier: 3.0, fov_min: 10.0, fov_max: 90.0, wheel_zoom_step: 5.0, look_stick_speed_deg: 90.0 };
-        let cam = PhotoCamera::enter(params, &gdcompat::Transform3D::IDENTITY, 60.0);
-        shell.photo = Some(Photo { cam, held: Default::default(), pad: [0.0; 6], drag: None, look: [0.01; 2], legend: true, shot: Shot::Idle });
-        for code in ["KeyW", "KeyB"] {
-            shell.photo_input(&DeviceEvent::Key { code: code.into(), pressed: true });
-        }
-        shell.photo_input(&DeviceEvent::MouseButton { button: Button::Left, pressed: true });
-        shell.photo_step(0.1);
-        let pose = |s: &Shell| s.photo.as_ref().map(|p| (p.cam.position, p.cam.yaw(), p.cam.boost)).unwrap();
-        let before = pose(&shell);
-        assert!(before.0.length() > 0.0 && before.2);
-        shell.set_away(true);
-        shell.photo_step(0.1);
-        shell.photo_input(&DeviceEvent::MouseMove { x: 300.0, y: 0.0 });
-        assert_eq!(pose(&shell), (before.0, before.1, false));
-    }
-
-    #[test]
-    fn escape_and_start_toggle_but_enter_does_not() {
-        let key = |c: &str| DeviceEvent::Key { code: c.into(), pressed: true };
-        assert!(is_toggle(&key("Escape")));
-        assert!(is_toggle(&DeviceEvent::PadButton { pad: 0, button: PadButton::Start, pressed: true }));
-        assert!(!is_toggle(&key("Enter")));
-    }
-
-    #[test]
-    fn stick_up_is_up_for_menus_and_left_and_right_keep_their_sign() {
-        assert_eq!(stick_push(PadAxis::LeftY, 1.0), (1, -1), "stick up reads positive from the pad, which is the negative (up) direction");
-        assert_eq!(stick_push(PadAxis::LeftY, -1.0), (1, 1));
-        assert_eq!(stick_push(PadAxis::LeftX, 1.0), (0, 1), "right is positive");
-        assert_eq!(stick_push(PadAxis::LeftX, -1.0), (0, -1));
-    }
-
-    #[test]
-    fn keys_and_pad_map_to_the_same_actions() {
-        let key = |c: &str| DeviceEvent::Key { code: c.into(), pressed: true };
-        let pad = |b| DeviceEvent::PadButton { pad: 0, button: b, pressed: true };
-        assert_eq!(action(&key("ArrowDown")), action(&pad(PadButton::DPadDown)));
-        assert_eq!(action(&key("Enter")), action(&pad(PadButton::South)));
-        assert_eq!(action(&key("KeyQ")), None);
-        assert_eq!(action(&key("KeyE")), Some(Action::Back));
-        assert_eq!(action(&DeviceEvent::Key { code: "Enter".into(), pressed: false }), None);
-    }
-
-    #[test]
-    fn p_cycles_off_perf_adaptive_off() {
-        let mut p = Perf::default();
-        let mut seen = vec![];
-        for _ in 0..4 {
-            p.cycle();
-            seen.push(p.page);
-        }
-        assert_eq!(seen, [PerfPage::Stats, PerfPage::Adaptive, PerfPage::Off, PerfPage::Stats]);
-    }
-
-    #[test]
-    fn busy_bars_hold_one_pixel_per_frame_drop_the_oldest_and_grow_with_the_time() {
-        let mut p = Perf::default();
-        for i in 0..Perf::BARS + 5 {
-            p.push_busy(if i == Perf::BARS + 4 { 10.0 } else { 1.0 });
-        }
-        let bars: Vec<Rect> = Perf::bars(&p.busy, 1.0, 0.0, 0.0, Perf::BAR_MAX_PX).collect();
-        assert_eq!(bars.len(), Perf::BARS);
-        assert!(bars.iter().enumerate().all(|(i, b)| b.x == i as f32 && b.w == 1.0 && b.y + b.h == Perf::BAR_MAX_PX));
-        assert!(bars[Perf::BARS - 1].h > bars[0].h);
-        p.push_busy(1e6);
-        assert_eq!(Perf::bars(&p.busy, 1.0, 0.0, 0.0, Perf::BAR_MAX_PX).last().unwrap().h, Perf::BAR_MAX_PX);
-        p.cycle();
-        assert_eq!(p.busy.len(), Perf::BARS, "changing page keeps the history");
-    }
-
-    #[test]
-    fn frame_times_are_kept_while_the_overlay_is_off_so_opening_it_shows_the_latest_frames() {
-        let mut p = Perf::default();
-        p.tick(0.016);
-        p.tick(0.032);
-        assert_eq!(p.frame, [16.0, 32.0]);
-    }
-
-    #[test]
-    fn memory_is_sampled_once_per_interval_and_its_peak_fills_the_box() {
-        let mut p = Perf::default();
-        p.sample_memory(0.0);
-        p.sample_memory(Perf::MEMORY_EVERY_S * 0.5);
-        assert_eq!(p.memory.len(), 1);
-        p.sample_memory(Perf::MEMORY_EVERY_S);
-        assert_eq!(p.memory.len(), 2);
-        p.memory = [10.0, 40.0].into();
-        let bars: Vec<Rect> = Perf::bars(&p.memory, p.memory_scale(), 0.0, 0.0, Perf::BAR_MAX_PX).collect();
-        assert!(bars[0].h < bars[1].h && bars[1].h == Perf::BAR_MAX_PX);
-    }
-
-    #[test]
-    fn one_percent_low_is_the_frame_rate_of_the_slow_tail_so_uneven_frames_show_even_when_the_average_is_fine() {
-        let steady: VecDeque<f32> = (0..200).map(|_| 16.0).collect();
-        let uneven: VecDeque<f32> = (0..200).map(|i| if i % 2 == 0 { 2.0 } else { 30.0 }).collect();
-        assert!((Perf::low_fps(&steady) - 62.5).abs() < 0.5);
-        assert!(Perf::low_fps(&uneven) < 40.0, "the same average, a much lower tail");
-        assert_eq!(Perf::low_fps(&VecDeque::new()), 0.0);
-        let mut f = PerfFeed::default();
-        f.low_fps = 45.0;
-        assert!(perf_text((0.016, 0.03), &f).contains("1% low  45 fps"));
-    }
-
-    #[test]
-    fn perf_page_shows_draws_threads_and_scenery_once_the_read_back_lands() {
-        let mut f = PerfFeed { gpu: None, building: None, trees_packed: 40, cover_tiles: 6, low_fps: 0.0, workers: Default::default() };
-        let squash = |s: String| s.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
-        let before = squash(perf_text((0.01, 0.02), &f));
-        assert_eq!(before, "100 fps avg 10.0 ms worst 20.0 ms\nthreads off");
-        f.gpu = Some(FrameStats { rows: Vec::new(), draws: 12, drew: 7, tris: 25_000, objects: 300, trees: [30, 900], cover: [200, 2400] });
-        f.building = Some(2);
-        let text = squash(perf_text((0.01, 0.02), &f));
-        for want in ["tris 25.0k draws 12 ( 7 drew) objects 300", "threads on 2 chunks building", "trees 30 drawn ( 40 packed) tris 900", "cover 6 tiles 200 tufts drawn tris 2400"] {
-            assert!(text.contains(want), "{want} in {text}");
-        }
-    }
 }

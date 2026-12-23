@@ -80,7 +80,7 @@ also heats by `engine_heat_nitrous_c_per_s` (`Car::after_step`, [damage.md](dama
 
 `NITROUS_PIPS` (10) violet pips ring the gear digit on the HUD dial (`crates/game/src/hud/dial.rs`,
 `Dial::nitrous`, `pips_lit`), one per tenth of the tank, drawn larger while delivering and hidden when
-not fitted. `Shell` fills `Dial::nitrous` and `nitrous_on` each frame (`crates/app/src/shell.rs`).
+not fitted. `Shell` fills `Dial::nitrous` and `nitrous_on` each frame (`crates/app/src/shell/hud_paint.rs`).
 `NITROUS_HUE` (0.70) differs from `BOOST_HUE` (0.58) in `crates/game/src/hud/hud.rs` so a turbo car
 with nitrous shows two readable gauges. See [hud.md](hud.md).
 

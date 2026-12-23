@@ -29,7 +29,7 @@ menu navigation in `crates/game/tests/pages.rs` and `crates/ui/tests/ui.rs`.
 | `toggle_map` | M | Back | Opens and closes the map (`crates/app/src/map_input.rs`) |
 | `menu_*`, `ui_accept`, `ui_cancel` | — | — | In the table; no game code reads them |
 
-Menus don't use the action table: `crates/app/src/shell.rs` `action` maps arrows / WASD,
+Menus don't use the action table: `crates/app/src/shell/keys.rs` `action` maps arrows / WASD,
 Enter / Space, Backspace / E and the D-pad, A and B straight to nav actions, and Esc /
 Start toggle the pause menu ([menu-navigation.md](menu-navigation.md)).
 

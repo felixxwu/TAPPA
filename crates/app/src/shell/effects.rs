@@ -1,0 +1,142 @@
+//! Carries out what a menu asked for, and shows the menu the settings the player has saved.
+
+use super::photo::Photo;
+use super::{Shell, DEV_MODE_KEY};
+use game::hud::live::teleport_anywhere;
+use game::input::remap::SETTING_KEY as BINDINGS_KEY;
+use game::pages::menus::Effect;
+use game::Game;
+
+impl Shell {
+    pub(super) fn apply(&mut self, fx: Vec<Effect>, game: &mut Game) {
+        let save = |game: &mut Game, key: &str, value: serde_json::Value| game.profile.set_setting(key, value, platform::now_ms() / 1000.0);
+        for e in fx {
+            match e {
+                Effect::ResetToRoad => game.reset_to_road(),
+                Effect::Respawn => game.respawn(),
+                Effect::Tune(key, v) => game::fitting::set_tuning(game, &key, v as f64),
+                Effect::FfbRetry => self.ffb_retry = true,
+                Effect::FfbWheelOff => self.wheel_off = true,
+                Effect::WheelConfig(json) => self.wheel_config = Some(json),
+                Effect::RunKey(k) => game.run_key(&k),
+                Effect::QuitRun => game.run_quit(),
+                Effect::DevMode(on) => {
+                    save(game, DEV_MODE_KEY, on.into());
+                    if on {
+                        game.dev_own_all_cars();
+                    }
+                }
+                Effect::DevMoney => game.dev_add_money(game::pages::settings::DEV_MONEY_GRANT),
+                Effect::DevWeather(id) => game.dev_force_weather(&id),
+                Effect::OpenMap => {
+                    let screen = self.safe_size();
+                    if let Some(l) = &mut self.live {
+                        let t = &game.car.vehicle.transform;
+                        l.page.anywhere = teleport_anywhere(game);
+                        l.open_at([t.origin.x, t.origin.z], screen);
+                    }
+                }
+                Effect::DevTeleportAnywhere(on) => save(game, game::hud::live::TELEPORT_ANYWHERE_KEY, on.into()),
+                Effect::Master(v) => {
+                    game.audio.set_master_volume(v as f64);
+                    save(game, game::audio::MASTER_VOLUME_KEY, (v as f64).into());
+                }
+                Effect::FfbScale(v) => save(game, game::persist::FFB_SCALE_KEY, (v as f64).into()),
+                Effect::FfbInvert(on) => save(game, game::persist::FFB_INVERT_KEY, on.into()),
+                Effect::WheelLock(v) => save(game, game::persist::WHEEL_LOCK_KEY, (v as f64).into()),
+                Effect::WheelDeadzone(v) => save(game, game::persist::WHEEL_DEADZONE_KEY, (v as f64).into()),
+                Effect::PedalDeadzone(v) => save(game, game::persist::PEDAL_DEADZONE_KEY, (v as f64).into()),
+                Effect::WheelLinearity(v) => save(game, game::persist::WHEEL_LINEARITY_KEY, (v as f64).into()),
+                Effect::FfbRumble(v) => save(game, game::persist::FFB_RUMBLE_KEY, (v as f64).into()),
+                Effect::FfbDamper(v) => save(game, game::persist::FFB_DAMPER_KEY, (v as f64).into()),
+                Effect::Music(v) => {
+                    game.audio.set_music_volume(v as f64);
+                    save(game, game::audio::MUSIC_VOLUME_KEY, (v as f64).into());
+                }
+                Effect::Camera(m) => {
+                    if game.cameras.as_mut().is_some_and(|c| c.set_mode(m)) {
+                        save(game, game::camera::manager::SETTING_KEY, m.into());
+                    }
+                }
+                Effect::Fps(v) => save(game, game::shell::fps::SETTING_KEY, v.into()),
+                Effect::Bindings(v) => save(game, BINDINGS_KEY, v),
+                Effect::PhotoMode => {
+                    if let Some(p) = Photo::enter(game) {
+                        self.photo = Some(p);
+                    }
+                }
+                Effect::Scheme(v) => save(game, game::touch::SETTING_KEY, v.into()),
+                Effect::Fullscreen(on) => self.fullscreen_request = Some(on),
+                Effect::RacingLine(on) => save(game, game::world_systems::run::game::RACING_LINE_KEY, on.into()),
+                Effect::Mirror(on) => save(game, game::hud::live::MIRROR_KEY, on.into()),
+                Effect::SteerAssist(on) => save(game, game::tick::STEER_ASSIST_KEY, on.into()),
+                Effect::ManualGearbox(on) => save(game, game::tick::MANUAL_GEARBOX_KEY, on.into()),
+                Effect::WipeProgress => {}
+            }
+        }
+        self.hold(game);
+    }
+
+    pub(super) fn show_saved_settings(&mut self, game: &Game) {
+        let m = &mut self.menus.model;
+        m.racing_line = game::world_systems::run::game::racing_line_on(game);
+        m.mirror = game::hud::live::mirror_on(game);
+        m.steer_assist = game::tick::steer_assist_on(game);
+        m.manual_gearbox = game::tick::manual_gearbox_on(game);
+        let (master, music) = game::persist::saved_volumes(game);
+        m.master = master as f32;
+        m.music = music as f32;
+        m.ffb = game::persist::saved_ffb_slider(game) as f32;
+        m.ffb_damper = game::persist::saved_ffb_damper(game) as f32;
+        m.ffb_rumble = game::persist::saved_ffb_rumble(game) as f32;
+        m.ffb_invert = game::persist::saved_ffb_invert(game);
+        m.wheel_lock = game::persist::saved_wheel_feel(game, game::persist::WHEEL_LOCK_KEY).unwrap_or(m.wheel_lock);
+        m.wheel_deadzone = game::persist::saved_wheel_feel(game, game::persist::WHEEL_DEADZONE_KEY).unwrap_or(m.wheel_deadzone);
+        m.wheel_linearity = game::persist::saved_wheel_feel(game, game::persist::WHEEL_LINEARITY_KEY).unwrap_or(m.wheel_linearity);
+        m.pedal_deadzone = game::persist::saved_wheel_feel(game, game::persist::PEDAL_DEADZONE_KEY).unwrap_or(m.pedal_deadzone);
+        m.fps = game::shell::fps::saved_or_default(&game.profile, &game.config, self.touch.active);
+        if let Some(c) = &game.cameras {
+            m.camera = c.mode() as i64;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{game, shell};
+    use super::*;
+
+    #[test]
+    fn a_setting_changed_in_the_menu_is_what_the_menu_shows_next_frame() {
+        let Some((gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        type Slider = (fn(f32) -> Effect, fn(&Shell) -> f32);
+        type Switch = (fn(bool) -> Effect, fn(&Shell) -> bool);
+        let sliders: [Slider; 9] = [
+            (Effect::Master, |s| s.menus.model.master),
+            (Effect::Music, |s| s.menus.model.music),
+            (Effect::FfbScale, |s| s.menus.model.ffb),
+            (Effect::FfbDamper, |s| s.menus.model.ffb_damper),
+            (Effect::FfbRumble, |s| s.menus.model.ffb_rumble),
+            (Effect::WheelLock, |s| s.menus.model.wheel_lock),
+            (Effect::WheelDeadzone, |s| s.menus.model.wheel_deadzone),
+            (Effect::PedalDeadzone, |s| s.menus.model.pedal_deadzone),
+            (Effect::WheelLinearity, |s| s.menus.model.wheel_linearity),
+        ];
+        let switches: [Switch; 5] = [
+            (Effect::FfbInvert, |s| s.menus.model.ffb_invert),
+            (Effect::RacingLine, |s| s.menus.model.racing_line),
+            (Effect::Mirror, |s| s.menus.model.mirror),
+            (Effect::SteerAssist, |s| s.menus.model.steer_assist),
+            (Effect::ManualGearbox, |s| s.menus.model.manual_gearbox),
+        ];
+        let values: Vec<f32> = (0..sliders.len()).map(|i| 0.125 + i as f32 / 16.0).collect();
+        for on in [true, false] {
+            let fx = sliders.iter().zip(&values).map(|((set, _), v)| set(*v)).chain(switches.iter().map(|(set, _)| set(on))).collect();
+            shell.apply(fx, &mut game);
+            shell.prepare(&gpu, Some(&game), (640, 360), 0.0, 0.0);
+            assert_eq!(sliders.map(|(_, shown)| shown(&shell)).to_vec(), values);
+            assert_eq!(switches.map(|(_, shown)| shown(&shell)), [on; 5]);
+        }
+    }
+}

@@ -9,7 +9,7 @@ also holds unrelated display, update-check and photo-camera tests), `crates/terr
 
 **Status: not running.** The controller is pure logic with its tests, but nothing in the game feeds
 it frame samples or applies its levels: the game draws at its authored settings, and the P overlay's
-second page only says "adaptive graphics: not running" (`crates/app/src/shell.rs` `adaptive_text`).
+second page only says "adaptive graphics: not running" (`crates/app/src/shell/perf_overlay.rs` `adaptive_text`).
 There is no Graphics page either. What follows is how the controller decides, for whoever wires it.
 
 ## How the controller decides

@@ -2,7 +2,7 @@
 
 **Source:** `crates/game/src/hud/` (logic and quad painting: `dial.rs` `Dial`, `hud.rs` `Hud`,
 `live.rs` `LiveHud`, `chrome.rs`, `banner.rs`, the minimap and sat nav files),
-`crates/app/src/shell.rs` (`Shell::paint_hud`, `paint_debug`, `paint_menu_corner`: feeds the
+`crates/app/src/shell/hud_paint.rs` (`Shell::paint_hud`, `paint_debug`, `paint_menu_corner`: feeds the
 game state in and paints it each frame).
 
 **Tests:** `crates/game/tests/hud.rs` (dial scale and gauges, grip cells, damage rim / flash /

@@ -102,7 +102,7 @@ No reports from the Rust game have been tabled yet.
 Web is draw-call bound (CLAUDE.md, "Draw calls"). The report's `draw_breakdown` gives the
 peak frame's instanced draw calls: `draws` in total and `by_owner` split by terrain level or
 pipeline (`Tree`, `Cover`, `Plain`, …), not counting the car, props pass, effects or UI; the in-game P overlay lists every drawn object's count, tris
-and draws live (`Perf` in `crates/app/src/shell.rs`, fed by `crates/render/src/stats.rs`).
+and draws live (`Perf` in `crates/app/src/shell/perf_overlay.rs`, fed by `crates/render/src/stats.rs`).
 
 ## Game-state event log
 

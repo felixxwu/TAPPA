@@ -2,8 +2,8 @@
 
 **Source:** `crates/game/src/camera/manager.rs` (`CameraManager`, `Mode`), `crates/game/src/camera/chase.rs`
 (`ChaseCamera`), `crates/game/src/shell/photo.rs` (`PhotoCamera`), `crates/game/src/shell/orbit.rs`
-(`Orbit`, `IdleOrbit`), `crates/game/src/tick.rs` (`Game::view`, `step_chase_camera`), `crates/app/src/shell.rs`
-(photo mode input, the idle and menu orbits), `crates/render/src/cockpit.rs`.
+(`Orbit`, `IdleOrbit`), `crates/game/src/tick.rs` (`Game::view`, `step_chase_camera`), `crates/app/src/shell/photo.rs`
+(photo mode input), `crates/app/src/shell.rs` (the idle and menu orbits), `crates/render/src/cockpit.rs`.
 
 **Tests:** unit tests in `camera/manager.rs` and `camera/chase.rs`; `crates/game/tests/game.rs`
 (`the_chase_camera_steps_each_tick_and_the_view_follows_it`,
@@ -19,7 +19,7 @@
 (`the_rear_mirror_draws_a_second_view_and_insets_it_top_centre`), and `crates/app/tests/mirror_frames.rs`
 (`the_label_box_matches_the_drawn_inset_in_the_window_and_in_screenshots`), and `crates/render/src/cockpit.rs`
 (`faces_of_different_colours_never_share_a_plane_where_they_overlap`), and
-`crates/app/src/shell.rs` (`the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held`).
+`crates/app/src/shell/photo.rs` (`the_photo_camera_stops_when_the_window_loses_focus_with_keys_and_mouse_held`).
 
 The driving camera has three modes, `ORDER = [Chase, Bonnet, Cockpit]` (chase is the default),
 cycled with the `cycle_camera` action (C, or gamepad Y / North; `crates/game/src/input/table.rs`) or
@@ -39,7 +39,7 @@ pressed, the view fades into a slow circle round it after `level_idle_orbit_afte
 (`IdleOrbit::step`; `level_idle_orbit_m`, `_rad_s`, `_blend_s`). The circle starts on the side the view looks
 from, not where the camera sits, so the bonnet camera (ahead of the car's centre) pulls back instead of
 swinging round to face the car. Any key, button, click, touch or stick
-push snaps straight back (`shell.rs` `is_press`); a mouse move alone doesn't. While the window is
+push snaps straight back (`shell/keys.rs` `is_press`); a mouse move alone doesn't. While the window is
 unfocused (`Shell::set_away`) there is no wait, and regaining focus snaps back.
 
 ## Run page orbit
