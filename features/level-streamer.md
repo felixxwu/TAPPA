@@ -71,9 +71,10 @@ Collision covers the 2×2 chunks round the chunk corner nearest the focus
 that attaches.
 
 **Safety net:** every tick `Streamer::guard_collision` runs for both the focus and the
-car. If the tile under it, or where it will be in `collision_rush_s`, has no collision, it
-is built at once (`Planner::rush_collision`), synchronously if the job is not already
-done.
+car. A tile within `CAR_REACH_M` of it, or of where it will be in `collision_rush_s`, that has
+no collision is built at once (`Planner::rush_collision`), synchronously if the job is not already
+done. A parked car depends on this alone while the camera is far away (menu flyover, spectating),
+because `Planner::plan` drops collision that is far from the focus.
 
 ## Queue order and dropping
 

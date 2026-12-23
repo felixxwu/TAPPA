@@ -40,6 +40,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/terrain/src/planner.rs`
 
+- `CAR_REACH_M`: How far from its centre a car can touch the ground, so a car across a tile edge has ground under every wheel.
 - `PlanSettings`: the terrain `Settings` plus the planner's ring and lead values (`near_lead_s` = `adaptive_near_lead_s`) and `full_detail`.
 - `Change`: What the streamer must do to its stored meshes because the planner dropped them.
 - `HoleCut`: A coarse mesh to recut: the chunk's finest mesh (mid or far) with the near tiles in `mask` left out.
@@ -53,7 +54,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `plan_horizon`: Every block whose nearest point is within `horizon_radius_m` of `here` gets a horizon mesh; one goes again a block further out.
 - `apply_rings`: Changes the mid and far rings live; a shrink frees what now lies outside them at once.
 - `rush_collision`: Collision under `t` built at once from a grid already there, else its chunk's mid build raised to run now.
-- `guard_collision`: The safety net under the car: the tile it is over and the one it reaches in `collision_rush_s` get collision now if they have none.
+- `guard_collision`: The safety net under the car: every tile within `CAR_REACH_M` of it, and of where it will be in `collision_rush_s`, gets collision now if it has none.
 - `collide_tile`: Tile `t`'s collision from the finest grid there; `None` when it already has one at least as fine or no grid exists.
 - `horizon_cut`: The horizon cells whose chunk draws its own far or mid mesh (1 at `cz * blocks + cx`), or empty.
 - `run_due`: Recuts everything the planner and finished jobs marked: holes first, then horizon blocks.

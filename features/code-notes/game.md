@@ -854,7 +854,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stale`: Builds handed out before the snow changed: built again here when they come back.
 - `tick`: Replans when the focus changed chunk or the timer ran out, then returns up to `max` queued jobs not yet handed out (the head of the queue first).
 - `finish`: Takes a finished build at a tick boundary: attaches the mesh, builds collision, recuts holes. A near tile whose neighbours changed while it was building is built again here with its new edges, because the planner already counts those edges as drawn.
-- `guard_collision`: Builds the collision under the car at once if it has none (the safety net under a fast car or a teleport).
+- `guard_collision`: Builds the collision under the car at once if it has none (the safety net under a fast car, a teleport or a car parked far from the camera).
 - `rebuild_meshes`: The ground's look changed (the snow came or went): every mesh already built is built again, here, and builds still out on workers are built again when they come back. Collision and the plan are untouched.
 - `settle`: Replay mode: plan from here and build everything on this thread before returning.
 - `terrain`: A tiny flat-ish level with one road across it.

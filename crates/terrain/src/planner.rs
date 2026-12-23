@@ -15,6 +15,7 @@ pub const NEAR_KEEP_CHUNKS: f64 = 1.6;
 pub const NEAR_REACH_M: f64 = 150.0;
 pub const NEAR_KEEP_MARGIN_M: f64 = 16.0;
 pub const COLLISION_RUSH_PRIORITY: f64 = -3000.0;
+pub const CAR_REACH_M: f64 = 4.0;
 
 #[derive(Clone, Debug)]
 pub struct PlanSettings {
@@ -636,8 +637,9 @@ impl Planner {
         let s = self.settings.collision_rush_s;
         let mut out = Vec::new();
         for p in [here, [here[0] + vel[0] * s, here[1] + vel[1] * s]] {
-            let t = self.tile_of(p);
-            out.push((t, self.rush_collision(t)));
+            for t in self.tiles_round(p, CAR_REACH_M) {
+                out.push((t, self.rush_collision(t)));
+            }
         }
         out
     }

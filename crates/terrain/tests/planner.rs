@@ -208,11 +208,19 @@ fn a_job_completes_once_so_a_late_result_for_it_attaches_nothing() {
 #[test]
 fn the_guard_covers_the_tile_the_car_reaches_within_the_rush_time() {
     let mut p = Planner::new(PlanSettings::default());
-    let vel = [200.0, 0.0];
-    let rushed = p.guard_collision([0.0, 0.0], vel);
-    assert_eq!(rushed.len(), 2);
-    assert_eq!(rushed[0].0, p.tile_of([0.0, 0.0]));
-    assert_eq!(rushed[1].0, p.tile_of([vel[0] * p.settings.collision_rush_s, 0.0]));
+    let tm = p.settings.base.near_tile_m;
+    let middle = [tm * 0.5, tm * 0.5];
+    let vel = [tm * 4.0 / p.settings.collision_rush_s, 0.0];
+    let rushed = p.guard_collision(middle, vel);
+    assert_eq!(rushed.iter().map(|r| r.0).collect::<Vec<_>>(), [[0, 0], [4, 0]]);
+}
+
+#[test]
+fn the_guard_covers_every_tile_a_car_standing_across_an_edge_touches() {
+    let mut p = Planner::new(PlanSettings::default());
+    let tm = p.settings.base.near_tile_m;
+    let rushed: Set = p.guard_collision([tm + 0.1, tm * 0.5], [0.0, 0.0]).into_iter().map(|r| r.0).collect();
+    assert_eq!(rushed, Set::from([[0, 0], [1, 0]]));
 }
 
 #[test]

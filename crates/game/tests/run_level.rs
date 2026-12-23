@@ -463,3 +463,28 @@ fn measure_engine_swaps() {
         eprintln!("MEASURE {car} stock {}\n   swaps: {}\n   parts: {}", score(&[]), swaps.join(", "), parts.join(", "));
     }
 }
+
+#[test]
+fn a_car_parked_across_a_ground_tile_edge_stands_still_while_the_menu_camera_flies_elsewhere() {
+    let Some(mut game) = load() else { return };
+    let terrain = game.streamer.as_ref().unwrap().terrain.clone();
+    let chunk_m = terrain.settings.chunk_m;
+    let roads = &terrain.bake.roads;
+    let across = |x: f64| (x - (x / chunk_m).round() * chunk_m).abs() < 0.2;
+    let spot = roads.sx.iter().zip(&roads.sz).map(|(x, z)| [*x as f64, *z as f64]).find(|p| across(p[0])).unwrap();
+    game.run_menu_boot();
+    game.place_car_on(spot);
+    let handbrake = TickInput::pack(&[0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    for _ in 0..120 {
+        game.tick(&handbrake);
+    }
+    let mut heights = Vec::new();
+    for _ in 0..120 {
+        game.tick(&handbrake);
+        heights.push(game.car.vehicle.transform.origin.y);
+    }
+    let (eye, car) = (game.flyover_view().unwrap().transform.origin, game.car.vehicle.transform.origin);
+    assert!((eye.x - car.x).hypot(eye.z - car.z) > 200.0, "the camera flew somewhere else");
+    let (low, high) = heights.iter().fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(*y), hi.max(*y)));
+    assert!(high - low < 0.02, "the ground under one side came and went: the car rocked by {} m", high - low);
+}
