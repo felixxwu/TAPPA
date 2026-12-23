@@ -191,7 +191,6 @@ impl Seat {
 
     pub fn input(&mut self, ev: &DeviceEvent) {
         match ev {
-            DeviceEvent::PadButton { button: b @ (PadButton::LeftTrigger | PadButton::RightTrigger), pressed, .. } => self.controls.pad_axis(&format!("{b:?}"), *pressed as u8 as f32),
             DeviceEvent::PadButton { button, pressed, .. } => self.controls.pad_button(&format!("{button:?}"), *pressed),
             DeviceEvent::PadAxis { axis, value, .. } => self.controls.pad_axis(&format!("{axis:?}"), *value),
             DeviceEvent::Key { code, pressed } => self.controls.key(code, *pressed),

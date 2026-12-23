@@ -271,6 +271,28 @@ mod local_slot_tests {
 }
 
 #[cfg(test)]
+mod trigger_tests {
+    use super::*;
+
+    #[test]
+    fn pause_on_a_trigger_fires_once_per_pull() {
+        let mut remap = Remap::default();
+        assert!(remap.rebind(PAUSE, "controller", Ev::Motion { axis: 5, value: 1.0 }));
+        let mut c = Input::new(&remap);
+        let starts: Vec<bool> = [0.05, 0.5, 0.9, 1.0, 0.6, 0.0, 0.7].into_iter().map(|v| axis_starts(&mut c, PAUSE, "RightTrigger", v)).collect();
+        assert_eq!(starts, [false, true, false, false, false, false, true]);
+    }
+
+    #[test]
+    fn half_a_trigger_is_part_throttle() {
+        let mut c = Input::new(&Remap::default());
+        axis_starts(&mut c, PAUSE, "RightTrigger", 0.6);
+        let throttle = c.strength(ACCELERATE);
+        assert!(throttle > 0.0 && throttle < 1.0, "{throttle}");
+    }
+}
+
+#[cfg(test)]
 mod wheel_button_tests {
     use super::*;
     use game::input::wheel::WheelButton;
@@ -384,6 +406,12 @@ struct Player {
     snapshot: bool,
     keyboard_up: bool,
     pub persist: Persist,
+}
+
+fn axis_starts(controls: &mut Input, action: usize, axis: &str, value: f32) -> bool {
+    let was = controls.pressed(action);
+    controls.pad_axis(axis, value);
+    !was && controls.pressed(action)
 }
 
 fn raw_binding(ev: &DeviceEvent) -> Option<Ev> {
@@ -1237,6 +1265,7 @@ impl App for Player {
             }
             return;
         }
+        let mut pause_pulled = false;
         match &ev {
             DeviceEvent::Key { code, pressed } => {
                 self.touch_mode(false);
@@ -1270,16 +1299,13 @@ impl App for Player {
                     p.game.look_mouse(dx, !cfg!(target_arch = "wasm32") || self.mouse_down);
                 }
             }
-            DeviceEvent::PadButton { button: b @ (PadButton::LeftTrigger | PadButton::RightTrigger), pressed, .. } => {
-                self.controls.pad_axis(&format!("{b:?}"), *pressed as u8 as f32);
-            }
             DeviceEvent::PadButton { button, pressed, .. } => {
                 self.touch_mode(false);
                 self.controls.pad_button(&format!("{button:?}"), *pressed);
             }
             DeviceEvent::PadAxis { axis, value, .. } => {
                 self.log.line(format_args!("pad_axis {axis:?} {value:+.3}"));
-                self.controls.pad_axis(&format!("{axis:?}"), *value)
+                pause_pulled = axis_starts(&mut self.controls, PAUSE, &format!("{axis:?}"), *value) && self.play.as_ref().is_some_and(|p| !p.game.menu_up);
             }
             DeviceEvent::PadConnected { pad, connected: false } => self.wheel.unplugged(*pad),
             DeviceEvent::PadRawAxis { pad, code, value } if !self.opts.wheel_script => {
@@ -1290,7 +1316,8 @@ impl App for Player {
             }
             _ => {}
         }
-        let Some(ev) = self.shell_event(&ev) else { return };
+        let pause = || DeviceEvent::Key { code: "Escape".into(), pressed: true };
+        let Some(ev) = pause_pulled.then(pause).or_else(|| self.shell_event(&ev)) else { return };
         if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.play) {
             g.shell.input(&ev, &mut p.game);
         }

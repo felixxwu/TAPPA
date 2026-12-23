@@ -11,8 +11,6 @@ pub enum PadButton {
     North,
     LeftShoulder,
     RightShoulder,
-    LeftTrigger,
-    RightTrigger,
     Select,
     Start,
     Mode,
@@ -126,8 +124,6 @@ pub fn translate_pad_button(b: gilrs::Button) -> Option<PadButton> {
         B::North => PadButton::North,
         B::LeftTrigger => PadButton::LeftShoulder,
         B::RightTrigger => PadButton::RightShoulder,
-        B::LeftTrigger2 => PadButton::LeftTrigger,
-        B::RightTrigger2 => PadButton::RightTrigger,
         B::Select => PadButton::Select,
         B::Start => PadButton::Start,
         B::Mode => PadButton::Mode,
@@ -154,8 +150,28 @@ pub fn translate_pad_axis(a: gilrs::Axis) -> Option<PadAxis> {
     })
 }
 
+fn trigger_axis(b: gilrs::Button) -> Option<PadAxis> {
+    match b {
+        gilrs::Button::LeftTrigger2 => Some(PadAxis::LeftTrigger),
+        gilrs::Button::RightTrigger2 => Some(PadAxis::RightTrigger),
+        _ => None,
+    }
+}
+
+fn trigger_pull(ev: &gilrs::EventType) -> Option<(PadAxis, f32)> {
+    use gilrs::EventType as E;
+    match *ev {
+        E::ButtonPressed(b, _) => Some((trigger_axis(b)?, 1.0)),
+        E::ButtonChanged(b, value, _) => Some((trigger_axis(b)?, value)),
+        _ => None,
+    }
+}
+
 pub fn translate_pad_event(id: usize, ev: gilrs::EventType) -> Option<DeviceEvent> {
     use gilrs::EventType as E;
+    if let Some((axis, value)) = trigger_pull(&ev) {
+        return Some(DeviceEvent::PadAxis { pad: id, axis, value });
+    }
     Some(match ev {
         E::ButtonPressed(b, _) => DeviceEvent::PadButton { pad: id, button: translate_pad_button(b)?, pressed: true },
         E::ButtonReleased(b, _) => DeviceEvent::PadButton { pad: id, button: translate_pad_button(b)?, pressed: false },
@@ -222,7 +238,7 @@ impl Gamepads {
         let Some(g) = &mut self.0 else { return };
         while let Some(ev) = g.next_event() {
             let is_wheel = wheel_vendor.is_some() && g.gamepad(ev.id).vendor_id() == wheel_vendor;
-            if is_wheel && matches!(ev.event, gilrs::EventType::AxisChanged(..) | gilrs::EventType::ButtonPressed(..) | gilrs::EventType::ButtonReleased(..)) {
+            if is_wheel && matches!(ev.event, gilrs::EventType::AxisChanged(..) | gilrs::EventType::ButtonChanged(..) | gilrs::EventType::ButtonPressed(..) | gilrs::EventType::ButtonReleased(..)) {
                 continue;
             }
             if let (false, gilrs::EventType::AxisChanged(_, value, code)) = (has_wheel, ev.event) {
@@ -321,6 +337,24 @@ mod tests {
     }
 
     #[test]
+    fn a_trigger_reports_how_far_it_is_pulled_with_no_dip_to_zero_as_it_eases_off() {
+        use gilrs::{Button as B, EventType as E};
+        let (b, code) = (B::RightTrigger2, B::RightTrigger2.to_nec().unwrap());
+        let pull = |value| DeviceEvent::PadAxis { pad: 0, axis: PadAxis::RightTrigger, value };
+        let gilrs_sends = [E::ButtonChanged(b, 0.4, code), E::ButtonPressed(b, code), E::ButtonChanged(b, 0.8, code), E::ButtonReleased(b, code), E::ButtonChanged(b, 0.6, code), E::ButtonChanged(b, 0.0, code)];
+        let got: Vec<_> = gilrs_sends.into_iter().filter_map(|e| translate_pad_event(0, e)).collect();
+        assert_eq!(got, [pull(0.4), pull(1.0), pull(0.8), pull(0.6), pull(0.0)]);
+    }
+
+    #[test]
+    fn a_plain_button_is_pressed_once_and_its_value_is_not_sent_twice() {
+        use gilrs::{Button as B, EventType as E};
+        let code = B::South.to_nec().unwrap();
+        assert_eq!(translate_pad_event(0, E::ButtonPressed(B::South, code)), Some(DeviceEvent::PadButton { pad: 0, button: PadButton::South, pressed: true }));
+        assert_eq!(translate_pad_event(0, E::ButtonChanged(B::South, 1.0, code)), None);
+    }
+
+    #[test]
     fn unplugging_a_pad_lets_go_of_what_it_held_and_leaves_the_other_pad_alone() {
         let button = |pad, button, pressed| DeviceEvent::PadButton { pad, button, pressed };
         let stick = |pad, value| DeviceEvent::PadAxis { pad, axis: PadAxis::LeftX, value };
@@ -328,12 +362,12 @@ mod tests {
         let unplugged = DeviceEvent::PadConnected { pad: 0, connected: false };
         let mut pads = PadReleases::default();
         let mut out = Vec::new();
-        pads.forward(vec![button(0, PadButton::RightTrigger, true), button(0, PadButton::South, true), button(0, PadButton::South, false), stick(0, 0.4), stick(0, 0.9), raw(true), button(1, PadButton::RightTrigger, true)], &mut out);
+        pads.forward(vec![button(0, PadButton::RightShoulder, true), button(0, PadButton::South, true), button(0, PadButton::South, false), stick(0, 0.4), stick(0, 0.9), raw(true), button(1, PadButton::RightShoulder, true)], &mut out);
         assert_eq!(out.len(), 7, "a connected pad's events pass through unchanged");
 
         out.clear();
         pads.forward(vec![unplugged.clone()], &mut out);
-        assert_eq!(out, [button(0, PadButton::RightTrigger, false), stick(0, 0.0), raw(false), unplugged.clone()]);
+        assert_eq!(out, [button(0, PadButton::RightShoulder, false), stick(0, 0.0), raw(false), unplugged.clone()]);
 
         out.clear();
         pads.forward(vec![unplugged.clone()], &mut out);

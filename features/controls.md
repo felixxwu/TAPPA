@@ -39,6 +39,12 @@ All actions use a 0.2 deadzone. Triggers and the stick give proportional throttl
 brake and steering (`Input::strength`). Steering input is a demand on the front tyres'
 available cornering grip, not a wheel angle ([car-physics.md](car-physics.md)).
 
+`gilrs` treats a trigger as a button with a value, so `translate_pad_event` in
+`crates/platform/src/input.rs` turns it into `DeviceEvent::PadAxis`; there is no trigger
+`PadButton`. Its press also counts as a full pull because `gilrs` can drop the value that follows
+the very first press; its release is ignored, since the value that follows says how far the
+trigger still is. Tests: `a_trigger_reports_how_far_it_is_pulled_…` there, `trigger_tests` in `play.rs`.
+
 When a controller disconnects (flat battery, pulled cable), everything it held is released
 (`PadReleases` in `crates/platform/src/input.rs`), so the throttle or steering does not stay on.
 Test: `unplugging_a_pad_lets_go_of_what_it_held_and_leaves_the_other_pad_alone`.
@@ -86,7 +92,8 @@ The model is `Remap` (`remap.rs`):
   "Unbound") rather than read as a default value.
 - A rebound pause key is translated into an Esc press, and the stock Esc / Start are
   swallowed while they are no longer bound (`App::shell_event` in `play.rs`), so the
-  shell's pause toggle follows the binding.
+  shell's pause toggle follows the binding. Pause on a trigger or stick fires once per pull
+  (`axis_starts`).
 
 The camera can also be **picked directly** on the Settings → Camera page (see
 [menus.md](menus.md)).
