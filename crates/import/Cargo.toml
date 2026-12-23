@@ -12,7 +12,6 @@ image-webp = "=0.2.4"
 png = "=0.18.1"
 zune-jpeg = "=0.5.15"
 gltf = { version = "=1.4.1", default-features = false, features = ["utils", "names"] }
-mikktspace = { version = "=0.3.0", default-features = false, features = ["glam"] }
 meshopt = "=0.7.0"
 ab_glyph = "=0.2.32"
 tiny-skia = "=0.11.4"

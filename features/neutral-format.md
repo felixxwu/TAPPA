@@ -69,11 +69,11 @@ Writer: `container::write` (zstd frames from ruzstd's `Fastest` level).
 - **Scene** `<res path>.tapn` (kind `scene`, every `importer: "scene"` GLB, and the car, which
   `import::car` assembles from `car.json`): header `nodes: [{path, transform, mesh, materials,
   visible}]` (`transform` = 12 floats, basis then origin, relative to the root; `materials` is the
-  per-surface index into `materials`, -1 none), `meshes: [{surfaces: [{primitive, arrays, lods,
-  aabb, vertex_count, material}]}]` (each mesh once; `arrays` names the present sections; `lods`
-  are each level's simplifier edge length; `aabb` = position then size), `materials: [dump]`.
-  Sections `m<i>.s<j>.<vertex|normal|tangent|color|uv|uv2|index>` (f32 values, `vertex` xyz,
-  `tangent` xyzw, `color` rgba, `uv` xy; `index` i32) and `m<i>.s<j>.lod<k>` (i32 indices).
+  per-surface index into `materials`, -1 none), `meshes: [{surfaces: [{primitive, arrays,
+  aabb, vertex_count, material}]}]` (each mesh once; `arrays` names the present sections;
+  `aabb` = position then size), `materials: [dump]`.
+  Sections `m<i>.s<j>.<vertex|normal|color|uv|index>` (f32 values, `vertex` xyz,
+  `color` rgba, `uv` xy; `index` i32).
 - **Font** `fonts/Jersey10.ttf.tapn` (kind `font`, `import::font`): header `sizes: {"18":
   {ascent, descent, glyphs, textures}, "36": ...}`; `glyphs` rows as above, for U+0020-U+00FF;
   `textures` is `{width, height, format}` per atlas. Sections `ttf`, `atlas.<size>.<i>`.

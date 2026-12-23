@@ -1,6 +1,6 @@
 //! Builds scene `.tapn` files: a `Builder` that collects meshes, materials and node placements, and the glTF/GLB loader that feeds it.
 
-use crate::{settings::Settings, mesh::Surface, out::Section};
+use crate::{mesh::Surface, out::Section};
 use gltf::{buffer::Source, Gltf};
 use serde_json::{json, Map, Value};
 use std::{fs, path::Path};
@@ -65,15 +65,12 @@ impl Builder {
         self.materials.len() as i64 - 1
     }
 
-    pub fn mesh(&mut self, surfaces: &[(Surface, i64)], lods: bool) -> usize {
+    pub fn mesh(&mut self, surfaces: &[(Surface, i64)]) -> usize {
         let m = self.meshes.len();
         let mut out = Vec::new();
         for (j, (source, material)) in surfaces.iter().enumerate() {
             let mut s = source.clone();
-            let mut lod = if lods { s.lods(20.0) } else { vec![] };
-            if lods {
-                s.optimize(&mut lod);
-            }
+            s.optimize();
             let s = &s;
             let mut present: Vec<&str> = Vec::new();
             let mut add = |name: &'static str, data: Vec<u8>, kind: &'static str| {
@@ -84,25 +81,15 @@ impl Builder {
             if !s.normal.is_empty() {
                 add("normal", bytes_f32(s.normal.iter().flatten().copied()), "f32");
             }
-            if !s.tangent.is_empty() {
-                add("tangent", bytes_f32(s.tangent.iter().flatten().copied()), "f32");
-            }
             if !s.color.is_empty() {
                 add("color", bytes_f32(s.color.iter().flatten().copied()), "f32");
             }
             if !s.uv.is_empty() {
                 add("uv", bytes_f32(s.uv.iter().flatten().copied()), "f32");
             }
-            if !s.uv2.is_empty() {
-                add("uv2", bytes_f32(s.uv2.iter().flatten().copied()), "f32");
-            }
             add("index", bytes_i32(&s.index), "i32");
-            for (k, l) in lod.iter().enumerate() {
-                self.sections.push(Section::new(format!("m{m}.s{j}.lod{k}"), "i32", bytes_i32(&l.index)));
-            }
-            let edges: Vec<f64> = lod.iter().map(|l| l.edge_length as f64).collect();
             let aabb: Vec<f64> = s.aabb().iter().map(|&f| f as f64).collect();
-            out.push(json!({"primitive": 3, "arrays": present, "lods": edges, "aabb": aabb, "vertex_count": s.vertex.len(), "material": material}));
+            out.push(json!({"primitive": 3, "arrays": present, "aabb": aabb, "vertex_count": s.vertex.len(), "material": material}));
         }
         self.meshes.push(json!({"surfaces": out}));
         m
@@ -213,20 +200,13 @@ pub fn load(src: &Path, res_dir: &str) -> Result<Model, String> {
             if let Some(n) = r.read_normals() {
                 raw.normal = n.collect();
             }
-            if let Some(t) = r.read_tangents() {
-                raw.tangent = t.collect();
-            }
             if let Some(c) = r.read_colors(0) {
                 raw.color = c.into_rgba_f32().collect();
             }
             if let Some(u) = r.read_tex_coords(0) {
                 raw.uv = u.into_f32().collect();
             }
-            if let Some(u) = r.read_tex_coords(1) {
-                raw.uv2 = u.into_f32().collect();
-            }
-            let mut s = drop_unused_vertices_and_flip_winding(raw, r.read_indices().map(|i| i.into_u32().collect()))?;
-            s.ensure_tangents();
+            let s = drop_unused_vertices_and_flip_winding(raw, r.read_indices().map(|i| i.into_u32().collect()))?;
             let m = prim.material().index();
             if !s.color.is_empty() {
                 if let Some(m) = m {
@@ -293,15 +273,13 @@ fn drop_unused_vertices_and_flip_winding(raw: Surface, indices: Option<Vec<u32>>
     Ok(Surface {
         vertex: pick(&raw.vertex, &keep),
         normal: pick(&raw.normal, &keep),
-        tangent: pick(&raw.tangent, &keep),
         color: pick(&raw.color, &keep),
         uv: pick(&raw.uv, &keep),
-        uv2: pick(&raw.uv2, &keep),
         index: idx.iter().map(|&i| rev[i as usize]).collect(),
     })
 }
 
-pub fn add_model(b: &mut Builder, model: &Model, lods: bool, prefix: &str, base: &Mat4, visible: bool) {
+pub fn add_model(b: &mut Builder, model: &Model, prefix: &str, base: &Mat4, visible: bool) {
     let mut material_ids = vec![None; model.materials.len()];
     let mut mesh_ids = vec![None; model.meshes.len()];
     for (path, xf, mesh) in &model.nodes {
@@ -310,18 +288,18 @@ pub fn add_model(b: &mut Builder, model: &Model, lods: bool, prefix: &str, base:
                 let id = m.map_or(-1, |m| *material_ids[m].get_or_insert_with(|| b.material(model.materials[m].clone())));
                 (s.clone(), id)
             }).collect();
-            mesh_ids[*mesh] = Some((b.mesh(&surfaces, lods), surfaces.iter().map(|s| s.1).collect::<Vec<_>>()));
+            mesh_ids[*mesh] = Some((b.mesh(&surfaces), surfaces.iter().map(|s| s.1).collect::<Vec<_>>()));
         }
         let (m, mats) = mesh_ids[*mesh].as_ref().unwrap();
         b.node(&format!("{prefix}{path}"), &mul(base, xf), *m, mats, visible);
     }
 }
 
-pub fn import(src: &Path, root: &Path, opts: &Settings) -> Result<(Map<String, Value>, Vec<Section>), String> {
+pub fn import(src: &Path, root: &Path) -> Result<(Map<String, Value>, Vec<Section>), String> {
     let rel = src.parent().and_then(|dir| dir.strip_prefix(root).ok()).ok_or_else(|| format!("{} is outside {}", src.display(), root.display()))?.to_string_lossy().to_string();
     let model = load(src, &format!("res://{rel}"))?;
     let mut b = Builder::default();
-    add_model(&mut b, &model, opts.bool("meshes/generate_lods").unwrap_or(true), "", &IDENTITY, true);
+    add_model(&mut b, &model, "", &IDENTITY, true);
     Ok(b.finish())
 }
 
@@ -335,6 +313,15 @@ mod tests {
         assert_eq!(mul(&IDENTITY, &t), t);
         assert_eq!(mul(&t, &IDENTITY), t);
         assert_eq!(&mul(&t, &t)[9..], &[2.0, 4.0, 6.0]);
+    }
+
+    #[test]
+    fn a_mesh_ships_only_what_the_car_is_drawn_from() {
+        let surface = Surface { vertex: vec![[0.0; 3]; 3], normal: vec![[0.0, 1.0, 0.0]; 3], uv: vec![[0.0; 2]; 3], color: vec![[1.0; 4]; 3], index: vec![0, 1, 2] };
+        let mut b = Builder::default();
+        b.mesh(&[(surface, -1)]);
+        let names: Vec<String> = b.finish().1.into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["m0.s0.vertex", "m0.s0.normal", "m0.s0.color", "m0.s0.uv", "m0.s0.index"]);
     }
 
     #[test]

@@ -36,7 +36,3 @@ pub fn manifest(root: &std::path::Path) -> Result<Vec<(String, Settings)>, Strin
     list.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(list)
 }
-
-pub fn of(root: &std::path::Path, rel: &str) -> Settings {
-    manifest(root).ok().and_then(|m| m.into_iter().find(|(k, _)| k == rel)).map(|(_, s)| s).unwrap_or_default()
-}

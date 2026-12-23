@@ -20,7 +20,6 @@ pub struct Surface {
     pub material: i64,
     pub aabb: Vec<f64>,
     pub arrays: Vec<String>,
-    pub edge_lengths: Vec<f64>,
 }
 
 #[derive(Debug)]
@@ -54,7 +53,6 @@ impl Scene {
                     material: int(s, "material")?,
                     aabb: floats(&s["aabb"])?,
                     arrays: s["arrays"].as_array().ok_or("surface has no arrays")?.iter().filter_map(|a| a.as_str().map(String::from)).collect(),
-                    edge_lengths: floats(&s["lods"])?,
                 });
             }
             meshes.push(surfaces);
@@ -70,9 +68,4 @@ impl Scene {
     pub fn indices(&self, m: usize, s: usize) -> Result<Vec<i32>, String> {
         Ok(i32s(section(&self.sections, &format!("m{m}.s{s}.index"))?))
     }
-
-    pub fn lod(&self, m: usize, s: usize, k: usize) -> Result<Vec<i32>, String> {
-        Ok(i32s(section(&self.sections, &format!("m{m}.s{s}.lod{k}"))?))
-    }
-
 }

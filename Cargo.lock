@@ -156,7 +156,7 @@ dependencies = [
  "foldhash",
  "game",
  "gdcompat",
- "glam 0.30.0",
+ "glam",
  "level",
  "log",
  "models",
@@ -1617,12 +1617,6 @@ dependencies = [
 
 [[package]]
 name = "glam"
-version = "0.15.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3abb554f8ee44336b72d522e0a7fe86a29e09f839a36022fa869a7dfe941a54b"
-
-[[package]]
-name = "glam"
 version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "17fcdf9683c406c2fc4d124afd29c0d595e22210d633cbdb8695ba9935ab1dc6"
@@ -1976,7 +1970,6 @@ dependencies = [
  "gltf",
  "image-webp",
  "meshopt",
- "mikktspace",
  "png 0.18.1",
  "serde_json",
  "tiny-skia",
@@ -2379,15 +2372,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mikktspace"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d0b56b403871a8f992ca626d52cc0a690d4841baea8955dc4af6304ac62f8b0"
-dependencies = [
- "glam 0.15.2",
-]
-
-[[package]]
 name = "minimal-lexical"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2417,7 +2401,7 @@ dependencies = [
 name = "models"
 version = "0.1.0"
 dependencies = [
- "glam 0.30.0",
+ "glam",
  "png 0.18.1",
  "serde_json",
 ]
@@ -3270,7 +3254,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "gdcompat",
- "glam 0.30.0",
+ "glam",
 ]
 
 [[package]]
@@ -3499,7 +3483,7 @@ dependencies = [
  "config",
  "futures-channel",
  "gdcompat",
- "glam 0.30.0",
+ "glam",
  "naga",
  "pollster",
  "props",

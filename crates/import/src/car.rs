@@ -1,7 +1,6 @@
 //! Assembles `car.tscn.tapn` from `car.json`: GLB bodies, box and cylinder parts and their placements.
 
 use crate::{
-    settings,
     mesh::Surface,
     out::Out,
     scene::{add_model, load, mul, Builder, Mat4, IDENTITY},
@@ -31,10 +30,9 @@ fn chain(node: &Value) -> Result<Mat4, String> {
 pub fn box_surface(size: [f32; 3]) -> Surface {
     let mut s = Surface::default();
     let start = [size[0] * -0.5, size[1] * -0.5, size[2] * -0.5];
-    let point = |s: &mut Surface, p: [f32; 3], n: [f32; 3], t: [f32; 3], uv: [f32; 2]| {
+    let point = |s: &mut Surface, p: [f32; 3], n: [f32; 3], uv: [f32; 2]| {
         s.vertex.push(p);
         s.normal.push(n);
-        s.tangent.push([t[0], t[1], t[2], 1.0]);
         s.uv.push(uv);
     };
     let (third, two_thirds) = (1.0f32 / 3.0, 2.0f32 / 3.0);
@@ -50,8 +48,8 @@ pub fn box_surface(size: [f32; 3]) -> Surface {
         let mut x = start[0];
         for i in 0..=1u32 {
             let (u, v) = (i as f32 / 3.0, j as f32 / 2.0);
-            point(&mut s, [x, -y, -start[2]], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [u, v]);
-            point(&mut s, [-x, -y, start[2]], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [two_thirds + u, v]);
+            point(&mut s, [x, -y, -start[2]], [0.0, 0.0, 1.0], [u, v]);
+            point(&mut s, [-x, -y, start[2]], [0.0, 0.0, -1.0], [two_thirds + u, v]);
             if i > 0 && j > 0 {
                 quads(&mut s, i * 2, this, prev);
             }
@@ -68,8 +66,8 @@ pub fn box_surface(size: [f32; 3]) -> Surface {
         let mut z = start[2];
         for i in 0..=1u32 {
             let (u, v) = (i as f32 / 3.0, j as f32 / 2.0);
-            point(&mut s, [-start[0], -y, -z], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [third + u, v]);
-            point(&mut s, [start[0], -y, z], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [u, 0.5 + v]);
+            point(&mut s, [-start[0], -y, -z], [1.0, 0.0, 0.0], [third + u, v]);
+            point(&mut s, [start[0], -y, z], [-1.0, 0.0, 0.0], [u, 0.5 + v]);
             if i > 0 && j > 0 {
                 quads(&mut s, i * 2, this, prev);
             }
@@ -86,8 +84,8 @@ pub fn box_surface(size: [f32; 3]) -> Surface {
         let mut x = start[0];
         for i in 0..=1u32 {
             let (u, v) = (i as f32 / 3.0, j as f32 / 2.0);
-            point(&mut s, [-x, -start[1], -z], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [third + u, 0.5 + v]);
-            point(&mut s, [x, start[1], -z], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [two_thirds + u, 0.5 + v]);
+            point(&mut s, [-x, -start[1], -z], [0.0, 1.0, 0.0], [third + u, 0.5 + v]);
+            point(&mut s, [x, start[1], -z], [0.0, -1.0, 0.0], [two_thirds + u, 0.5 + v]);
             if i > 0 && j > 0 {
                 quads(&mut s, i * 2, this, prev);
             }
@@ -104,10 +102,9 @@ pub fn cylinder_surface(top: f32, bottom: f32, height: f32) -> Surface {
     const SEGMENTS: u32 = 64;
     const RINGS: u32 = 4;
     let mut s = Surface::default();
-    let add = |s: &mut Surface, p: [f32; 3], n: [f32; 3], t: [f32; 3], uv: [f32; 2]| {
+    let add = |s: &mut Surface, p: [f32; 3], n: [f32; 3], uv: [f32; 2]| {
         s.vertex.push(p);
         s.normal.push(n);
-        s.tangent.push([t[0], t[1], t[2], 1.0]);
         s.uv.push(uv);
     };
     let side_y = (bottom - top) / height;
@@ -120,7 +117,7 @@ pub fn cylinder_surface(top: f32, bottom: f32, height: f32) -> Surface {
             let u = i as f32 / SEGMENTS as f32;
             let (x, z) = ((u * TAU).sin(), (u * TAU).cos());
             let n = crate::mesh::normalized([x, side_y, z]);
-            add(&mut s, [x * radius, y, z * radius], n, [z, 0.0, -x], [u, v * 0.5]);
+            add(&mut s, [x * radius, y, z * radius], n, [u, v * 0.5]);
             if i > 0 && j > 0 {
                 s.index.extend([prev + i - 1, prev + i, this + i - 1, prev + i, this + i, this + i - 1]);
             }
@@ -130,12 +127,12 @@ pub fn cylinder_surface(top: f32, bottom: f32, height: f32) -> Surface {
     }
     for (radius, y, normal, centre_uv, flip) in [(top, height * 0.5, 1.0f32, [0.25f32, 0.75f32], false), (bottom, height * -0.5, -1.0, [0.75, 0.75], true)] {
         let centre = s.vertex.len() as u32;
-        add(&mut s, [0.0, y, 0.0], [0.0, normal, 0.0], [1.0, 0.0, 0.0], centre_uv);
+        add(&mut s, [0.0, y, 0.0], [0.0, normal, 0.0], centre_uv);
         for i in 0..=SEGMENTS {
             let r = i as f32 / SEGMENTS as f32;
             let (x, z) = ((r * TAU).sin(), (r * TAU).cos());
             let uv = if flip { [0.5 + (x + 1.0) * 0.25, 1.0 - (z + 1.0) * 0.25] } else { [(x + 1.0) * 0.25, 0.5 + (z + 1.0) * 0.25] };
-            add(&mut s, [x * radius, y, z * radius], [0.0, normal, 0.0], [1.0, 0.0, 0.0], uv);
+            add(&mut s, [x * radius, y, z * radius], [0.0, normal, 0.0], uv);
             if i > 0 {
                 let at = s.vertex.len() as u32;
                 s.index.extend(if flip { [centre, at - 2, at - 1] } else { [centre, at - 1, at - 2] });
@@ -177,8 +174,7 @@ pub fn import(root: &Path, out: &mut Out) -> Result<(), String> {
         if let Some(glb) = node["glb"].as_str() {
             let src = root.join(glb);
             let dir = Path::new(glb).parent().unwrap().to_string_lossy().to_string();
-            let lods = settings::of(root, glb).bool("meshes/generate_lods").unwrap_or(true);
-            add_model(&mut b, &load(&src, &format!("res://{dir}"))?, lods, &format!("{path}/"), &xf, visible);
+            add_model(&mut b, &load(&src, &format!("res://{dir}"))?, &format!("{path}/"), &xf, visible);
             continue;
         }
         let surface = primitive(node).map_err(|e| format!("car.json: {path}: {e}"))?;
@@ -186,7 +182,7 @@ pub fn import(root: &Path, out: &mut Out) -> Result<(), String> {
         let name = node["material"].as_str().unwrap_or("").to_string();
         let id = *material_ids.entry(name).or_insert_with(|| b.material(material));
         let key = format!("{}{}", node["box"], node["cylinder"]);
-        let m = *mesh_ids.entry(key).or_insert_with(|| b.mesh(&[(surface, -1)], false));
+        let m = *mesh_ids.entry(key).or_insert_with(|| b.mesh(&[(surface, -1)]));
         b.node(path, &xf, m, &[id], visible);
     }
     let (header, sections) = b.finish();

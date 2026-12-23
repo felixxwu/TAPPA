@@ -15,7 +15,7 @@ fn import_one(root: &Path, rel: &str, opts: &Settings, out: &mut Out) -> Result<
             out.tapn(&res, "texture", header, sections).map_err(io)
         }
         Some("scene") => {
-            let (header, sections) = scene::import(&src, root, opts)?;
+            let (header, sections) = scene::import(&src, root)?;
             out.tapn(&res, "scene", header, sections).map_err(io)
         }
         Some("font_data_dynamic") => {
