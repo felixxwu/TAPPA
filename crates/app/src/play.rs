@@ -428,7 +428,7 @@ struct Player {
     pub persist: Persist,
 }
 
-fn axis_starts(controls: &mut Input, action: usize, axis: &str, value: f32) -> bool {
+pub(crate) fn axis_starts(controls: &mut Input, action: usize, axis: &str, value: f32) -> bool {
     let was = controls.pressed(action);
     controls.pad_axis(axis, value);
     !was && controls.pressed(action)
@@ -440,6 +440,14 @@ fn raw_binding(ev: &DeviceEvent) -> Option<Ev> {
         DeviceEvent::Key { code, pressed: true } => code_to_godot_key(code).map(Ev::Key),
         DeviceEvent::PadButton { button, pressed: true, .. } => pad_button_to_godot(&format!("{button:?}")).map(Ev::Button),
         _ => None,
+    }
+}
+
+pub(crate) fn shell_event(controls: &Input, menu_up: bool, pause_pulled: bool, ev: &DeviceEvent) -> Option<DeviceEvent> {
+    match (menu_up, pause_pulled) {
+        (true, _) => Some(ev.clone()),
+        (false, true) => Some(DeviceEvent::Key { code: "Escape".into(), pressed: true }),
+        (false, false) => follow_bindings(controls, ev),
     }
 }
 
@@ -718,11 +726,6 @@ impl Player {
             self.bound = saved.cloned();
             self.controls.set_bindings(&Remap::new(saved.map(bindings_from_json).unwrap_or_default()));
         }
-    }
-
-    fn shell_event(&self, ev: &DeviceEvent) -> Option<DeviceEvent> {
-        let paused = self.play.as_ref().is_none_or(|p| p.game.menu_up);
-        if paused { Some(ev.clone()) } else { follow_bindings(&self.controls, ev) }
     }
 
     fn touch(&mut self, id: u64, kind: TouchKind, window_pos: [f32; 2]) {
@@ -1337,7 +1340,7 @@ impl App for Player {
             }
             DeviceEvent::PadAxis { axis, value, .. } => {
                 self.log.line(format_args!("pad_axis {axis:?} {value:+.3}"));
-                pause_pulled = axis_starts(&mut self.controls, PAUSE, &format!("{axis:?}"), *value) && self.play.as_ref().is_some_and(|p| !p.game.menu_up);
+                pause_pulled = axis_starts(&mut self.controls, PAUSE, &format!("{axis:?}"), *value);
             }
             DeviceEvent::PadConnected { pad, connected: false } => self.wheel.unplugged(*pad),
             DeviceEvent::PadRawAxis { pad, code, value } if !self.opts.wheel_script => {
@@ -1348,8 +1351,8 @@ impl App for Player {
             }
             _ => {}
         }
-        let pause = || DeviceEvent::Key { code: "Escape".into(), pressed: true };
-        let Some(ev) = pause_pulled.then(pause).or_else(|| self.shell_event(&ev)) else { return };
+        let menu_up = self.play.as_ref().is_none_or(|p| p.game.menu_up);
+        let Some(ev) = shell_event(&self.controls, menu_up, pause_pulled, &ev) else { return };
         if let (Some(g), Some(p)) = (&mut self.gfx, &mut self.play) {
             g.shell.input(&ev, &mut p.game);
         }

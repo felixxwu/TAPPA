@@ -2,12 +2,12 @@
 
 use crate::game_loop::{self, Clock, GameFiles};
 use crate::multiplayer::Mp;
-use crate::play::{later, Play};
+use crate::play::{axis_starts, later, shell_event, Play};
 use crate::shell::Shell;
 use crate::viewer::{self, Inputs, Paths, World};
 use game::input::actions::Input;
 use game::input::remap::{bindings_from_json, Remap, SETTING_KEY as BINDINGS_KEY};
-use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, LOOK_LEFT, LOOK_RIGHT, NITROUS, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
+use game::input::{ACCELERATE, BRAKE_REVERSE, CYCLE_CAMERA, HANDBRAKE, LOOK_LEFT, LOOK_RIGHT, NITROUS, PAUSE, RESET_TO_ROAD, SHIFT_DOWN, SHIFT_UP, STEER_LEFT, STEER_RIGHT};
 use game::tick::TickInput;
 use game::Game;
 use platform::input::{DeviceEvent, PadButton};
@@ -190,13 +190,16 @@ impl Seat {
     }
 
     pub fn input(&mut self, ev: &DeviceEvent) {
+        let mut pause_pulled = false;
         match ev {
             DeviceEvent::PadButton { button, pressed, .. } => self.controls.pad_button(&format!("{button:?}"), *pressed),
-            DeviceEvent::PadAxis { axis, value, .. } => self.controls.pad_axis(&format!("{axis:?}"), *value),
+            DeviceEvent::PadAxis { axis, value, .. } => pause_pulled = axis_starts(&mut self.controls, PAUSE, &format!("{axis:?}"), *value),
             DeviceEvent::Key { code, pressed } => self.controls.key(code, *pressed),
             _ => {}
         }
-        self.shell.input(ev, &mut self.play.game);
+        if let Some(ev) = shell_event(&self.controls, self.play.game.menu_up, pause_pulled, ev) {
+            self.shell.input(&ev, &mut self.play.game);
+        }
     }
 
     pub fn drive_input(&mut self) -> TickInput {
@@ -493,6 +496,28 @@ mod tests {
         host_shell.input(&DeviceEvent::Key { code: "Enter".into(), pressed: true }, &mut host);
         pump(&mut host, &mut seat.play.game);
         assert!(host.systems.lobby_offer.is_none() && seat.play.game.systems.lobby_offer.is_none(), "picking both cars starts the rally");
+    }
+
+    #[test]
+    fn a_split_screen_guests_own_bindings_reach_the_pause_menu() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let paths = Paths { assets: format!("{root}/build/neutral"), levels: format!("{root}/tools/levels") };
+        let files = GameFiles { rec: format!("{root}/benchmark/runs/hafren.rec"), levels: paths.levels.clone(), car: None };
+        let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+        let Some(host) = assets::testing::or_skip(pollster::block_on(game_loop::load_game(&files))) else { return };
+        let car = game::fitting::car_id(&host);
+        let Ok(parts) = load_parts(paths, files, car.clone(), host.shared.clone()).recv() else { panic!("the loader stopped without an answer") };
+        let Some(parts) = assets::testing::or_skip(parts) else { return };
+        let mut seat = Seat::new(&gpu, wgpu::TextureFormat::Rgba8Unorm, parts, "local2".into(), Device::Pad(0), &car, [640, 0, 640, 720]).unwrap();
+        seat.play.game.menu_up = false;
+        let mut remap = Remap::default();
+        let trigger = game::input::actions::Ev::Motion { axis: 5, value: 1.0 };
+        assert!(remap.rebind(PAUSE, "controller", trigger));
+        seat.controls.set_bindings(&remap);
+        seat.input(&DeviceEvent::PadButton { pad: 0, button: PadButton::Start, pressed: true });
+        assert!(!seat.shell.menu_open(), "Start no longer pauses");
+        seat.input(&DeviceEvent::PadAxis { pad: 0, axis: platform::input::PadAxis::RightTrigger, value: 1.0 });
+        assert!(seat.shell.menu_open(), "the trigger the guest chose pauses");
     }
 
     #[test]

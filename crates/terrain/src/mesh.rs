@@ -69,20 +69,19 @@ pub fn stitch_mask(t: [i64; 2], near_coming: impl Fn([i64; 2]) -> bool) -> i64 {
     mask
 }
 
-pub fn mesh_height(h: impl Fn(usize) -> f64, stride: f64, halo: usize, origin: [f32; 2], size: f64, x: f64, z: f64) -> f64 {
+pub fn mesh_height(h: impl Fn(usize) -> f64, stride: f64, origin: [f32; 2], size: f64, x: f64, z: f64) -> f64 {
     let n = (size / stride) as i64 + 1;
-    let m = n + 2 * halo as i64;
     let lx = (x - origin[0] as f64) / stride;
     let lz = (z - origin[1] as f64) / stride;
     let gx = (lx.floor() as i64).clamp(0, n - 2);
     let gz = (lz.floor() as i64).clamp(0, n - 2);
     let u = (lx - gx as f64).clamp(0.0, 1.0);
     let v = (lz - gz as f64).clamp(0.0, 1.0);
-    let i = ((gz + halo as i64) * m + gx + halo as i64) as usize;
-    let (ha, hb, hc) = (h(i), h(i + 1), h(i + m as usize));
+    let i = (gz * n + gx) as usize;
+    let (ha, hb, hc) = (h(i), h(i + 1), h(i + n as usize));
     if u + v <= 1.0 {
         return ha + (hb - ha) * u + (hc - ha) * v;
     }
-    let hd = h(i + m as usize + 1);
+    let hd = h(i + n as usize + 1);
     hd + (hc - hd) * (1.0 - u) + (hb - hd) * (1.0 - v)
 }

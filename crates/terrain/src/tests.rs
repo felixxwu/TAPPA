@@ -208,11 +208,12 @@ fn a_tiles_collision_from_the_mid_grid_is_the_quarter_of_the_chunk_under_it() {
 fn mesh_height_is_the_grid_at_a_vertex_and_linear_inside_a_triangle() {
     let t = terrain();
     let job = t.job(Level::Mid, [0, 0]);
-    let h = t.heights(&job);
+    let verts = t.build(&job, 0).arrays.verts;
+    let h = |k: usize| verts[k][1] as f64;
     let o = [0.0f32, 0.0];
-    assert_eq!(mesh_height(|k| h[k] as f64, 6.0, 1, o, 96.0, 12.0, 18.0), h[(3 + 1) * 19 + 2 + 1] as f64);
-    let (a, b) = (h[(3 + 1) * 19 + 2 + 1] as f64, h[(3 + 1) * 19 + 3 + 1] as f64);
-    assert!((mesh_height(|k| h[k] as f64, 6.0, 1, o, 96.0, 15.0, 18.0) - (a + b) / 2.0).abs() < 1e-9);
+    let (a, b) = (h(3 * job.n + 2), h(3 * job.n + 3));
+    assert_eq!(mesh_height(h, 6.0, o, 96.0, 12.0, 18.0), a);
+    assert!((mesh_height(h, 6.0, o, 96.0, 15.0, 18.0) - (a + b) / 2.0).abs() < 1e-9);
 }
 
 #[test]

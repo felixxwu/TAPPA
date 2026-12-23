@@ -105,6 +105,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `sync_previews`: Loads, one at a time, the cars the page on screen shows in 3D on its cards, and hands each to the shell.
 - `start_play`: Desktop windows can close themselves; a browser tab or a phone app is closed by the player.
 - `sync_bindings`: Picks up a changed `input_bindings` setting, so a rebind applies at once and saved bindings apply at startup.
+- `shell_event`: What the shell hears of an event, for the first player and every split-screen seat alike: a menu gets it as it is, driving follows the player's bindings.
 - `follow_bindings`: The shell opens pause and the map on Escape / Start and M / Select, and cycles the overlays on H and P; this makes the bound input stand in for them, and drops the default one while it is bound to something else.
 - `touch`: Routes one finger: on a control it drives that control, anywhere else it looks around, and it stays with whichever took it until it lifts.
 - `drive_input`: A wheel steers on its own: the keys and sticks would add to its angle.

@@ -97,7 +97,7 @@ The model is `Remap` (`remap.rs`):
   manual shifts, `look_*`, the H and P overlays) stop reacting to a key the player has bound, until
   it is bound elsewhere or reset.
 - A rebound pause key is translated into an Esc press, and the stock Esc / Start are
-  swallowed while they are no longer bound (`follow_bindings` in `play.rs`), so the
+  swallowed while they are no longer bound (`shell_event` in `play.rs`, used by split-screen seats too), so the
   shell's pause toggle follows the binding. M / Back, H and P are swallowed the same way when bound to driving. Pause on a trigger or stick fires once per pull
   (`axis_starts`).
 
