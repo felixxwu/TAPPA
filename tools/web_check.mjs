@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Runs one viewer check (jolt | jolt_worker | gpu) in headless Chromium and prints {ok, detail}.
+// Runs one viewer check (jolt | jolt_worker | gpu | play | replay) in headless Chromium and prints {ok, detail}.
+// `play` starts the game, presses keys and steers; `replay` drives the recorded stage. Both use the real GPU, fail on
+// any page error, and save screenshots to build/web-check/ for a person or agent to look at.
 // usage: node tools/web_check.mjs <check> [--expect=<native-output.json>] [--port=8765]
 // Needs `playwright` resolvable (npm i -g playwright@<pin>, or PLAYWRIGHT_MODULE=<path to its index.mjs>).
 import { spawn, execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
 
 const check = process.argv[2];
 const opt = (k, d) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || d;
@@ -26,8 +28,61 @@ async function loadPlaywright() {
   }
 }
 
+const SHOTS = 'build/web-check';
+const wholeGame = check === 'play' || check === 'replay';
+if (wholeGame) {
+  for (const [link, target] of [['neutral', '../neutral'], ['levels', '../../tools/levels']]) {
+    if (!existsSync(`build/viewer/${link}`)) symlinkSync(target, `build/viewer/${link}`);
+  }
+  execSync('python3 tools/web_manifest.py build/viewer/preload.json build/viewer build/viewer/neutral build/viewer/levels');
+  mkdirSync(SHOTS, { recursive: true });
+}
+
+async function runWholeGame(page) {
+  const shoot = (name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
+  const failed = () => page.evaluate(() => window.__check?.detail || document.querySelector('#boot .err:not([hidden])')?.textContent || '');
+  const until = async (ready, what) => {
+    for (let i = 0; i < 180; i++) {
+      if (await page.evaluate(ready)) return;
+      const why = await failed();
+      if (why) throw new Error(why);
+      await page.waitForTimeout(1000);
+    }
+    throw new Error(`timed out waiting for ${what}`);
+  };
+  const started = Date.now();
+  if (check === 'replay') {
+    await page.goto(`http://localhost:${port}/?replay=1&until=900&label=web-check`);
+    await page.waitForTimeout(15000);
+    await shoot('replay');
+    await until(() => !!window.__replay, 'the replay to finish');
+    const { stats, draw_breakdown } = await page.evaluate(() => window.__replay);
+    return `${stats.frames} frames, busy p95 ${stats.busy_p95_ms.toFixed(1)} ms, ${stats.spikes} spikes, peak draws ${draw_breakdown?.draws}`;
+  }
+  await page.goto(`http://localhost:${port}/`);
+  await until(() => document.getElementById('boot').hidden, 'the first frame');
+  const loadS = ((Date.now() - started) / 1000).toFixed(1);
+  await page.waitForTimeout(3000);
+  await shoot('play-1-start');
+  for (let i = 2; i <= 6; i++) {
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(3000);
+    await shoot(`play-${i}-enter`);
+  }
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(4000);
+  await page.keyboard.down('KeyA');
+  await page.waitForTimeout(1000);
+  await shoot('play-7-driving');
+  await page.keyboard.up('KeyA');
+  await page.keyboard.up('KeyW');
+  const why = await failed();
+  if (why) throw new Error(why);
+  return `first frame after ${loadS} s`;
+}
+
 setTimeout(() => { console.log(JSON.stringify({ ok: false, detail: 'hard timeout' })); process.exit(1); }, 240000).unref();
-const server = spawn('python3', ['tools/bench_collector.py', 'build/viewer', String(port), 'build/bench-results'], { stdio: 'ignore' });
+const server = spawn('python3', ['tools/bench_collector.py', 'build/viewer', String(port), wholeGame ? `${SHOTS}/reports` : 'build/bench-results'], { stdio: 'ignore' });
 server.on('error', (e) => console.error(`[server] ${e.message}`));
 let result = { ok: false, detail: 'did not finish' };
 let exitCode = 1;
@@ -37,18 +92,28 @@ try {
   for (let i = 0; ; i++) {
     try { await fetch(`http://localhost:${port}/`); break; } catch { if (i > 50) throw new Error('server did not start'); await new Promise((r) => setTimeout(r, 100)); }
   }
-  browser = await chromium.launch({
-    args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'],
-  });
+  browser = await chromium.launch(wholeGame
+    ? { channel: 'chromium', args: ['--enable-unsafe-webgpu', '--enable-gpu', '--autoplay-policy=no-user-gesture-required'] }
+    : { args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'] });
   const page = await browser.newPage();
-  page.on('console', (m) => console.error(`[page] ${m.text()}`));
+  const errors = [];
+  page.on('console', (m) => {
+    console.error(`[page] ${m.text()}`);
+    const at = m.location().url;
+    if ((m.type() === 'error' || /panicked at|worker error/.test(m.text())) && !at.endsWith('/favicon.ico')) errors.push(`${m.text()} (${at})`);
+  });
   page.on('worker', (w) => { console.error(`[worker] start ${w.url()}`); w.on('close', () => console.error('[worker] close')); });
   page.on('requestfailed', (r) => console.error(`[reqfail] ${r.url()} ${r.failure()?.errorText}`));
-  page.on('response', (r) => { if (r.status() >= 400) console.error(`[http ${r.status()}] ${r.url()}`); });
-  page.on('pageerror', (e) => console.error(`[pageerror] ${e}`));
-  await page.goto(`http://localhost:${port}/?check=${check}`);
-  await page.waitForFunction(() => window.__check, null, { timeout: 120000 });
-  result = await page.evaluate(() => window.__check);
+  page.on('response', (r) => { if (r.status() >= 400) { console.error(`[http ${r.status()}] ${r.url()}`); errors.push(`${r.status()} ${r.url()}`); } });
+  page.on('pageerror', (e) => { console.error(`[pageerror] ${e}`); errors.push(String(e)); });
+  if (wholeGame) {
+    const detail = await runWholeGame(page);
+    result = { ok: errors.length === 0, detail: [detail, ...new Set(errors)].join('\n') };
+  } else {
+    await page.goto(`http://localhost:${port}/?check=${check}`);
+    await page.waitForFunction(() => window.__check, null, { timeout: 120000 });
+    result = await page.evaluate(() => window.__check);
+  }
   if (result.ok && expectFile) {
     const want = JSON.parse(readFileSync(expectFile, 'utf8'));
     if (want.detail !== result.detail) result = { ok: false, detail: `differs from ${expectFile}\n${result.detail}` };

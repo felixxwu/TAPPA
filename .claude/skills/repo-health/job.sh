@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 # Remembers when each /repo-health job last ran in this repo, and says what a loop should do next.
 set -euo pipefail
-jobs=(full mutants errors deps bench hotspots functions recurring docs)
+jobs=(full web review mutants errors deps bench hotspots functions recurring docs)
 log="$(git rev-parse --show-toplevel)/plan/repo-health.tsv"
 improvements_per_job=4
+improvements_per_review=16
 known() { for j in "${jobs[@]}" improve; do [ "$j" = "$1" ] && return 0; done; return 1; }
 case "${1:-}" in
   turn)
-    since=0
-    [ -f "$log" ] && since=$(awk -F'\t' '$2 == "improve" { n++; next } { n = 0 } END { print n + 0 }' "$log")
-    last=""
-    [ -f "$log" ] && last=$(awk -F'\t' '$2 != "improve" { j = $2 } END { print j }' "$log")
-    if [ "$since" -lt "$improvements_per_job" ]; then echo improve; elif [ "$last" != full ]; then echo full; else "$0" next; fi ;;
+    [ -f "$log" ] || { echo improve; exit; }
+    newest=$(awk -F'\t' 'END { print $2 }' "$log")
+    since=$(awk -F'\t' '$2 == "improve" { n++; next } { n = 0 } END { print n + 0 }' "$log")
+    unreviewed=$(awk -F'\t' '$2 == "review" { n = 0 } $2 == "improve" { n++ } END { print n + 0 }' "$log")
+    last=$(awk -F'\t' '$2 != "improve" && $2 != "web" { j = $2 } END { print j }' "$log")
+    if [ "$newest" = full ]; then echo web
+    elif [ "$since" -lt "$improvements_per_job" ]; then echo improve
+    elif [ "$unreviewed" -ge "$improvements_per_review" ]; then echo review
+    elif [ "$last" != full ]; then echo full
+    else "$0" next; fi ;;
   next)
     best=""; best_line=""
     for j in "${jobs[@]}"; do
