@@ -57,8 +57,7 @@ pub fn surface_mult(snow_mult: f64, tarmac_mult: f64, tarmac_weight: f64, snowy:
 }
 
 pub fn surface_blend(grass: f64, gravel: f64, tarmac: f64, s: level::SurfaceMix) -> f64 {
-    let road = lerpf(gravel, tarmac, s.tarmac as f64);
-    lerpf(grass, road, s.road as f64)
+    grass * (1.0 - s.road as f64) + gravel * s.gravel() as f64 + tarmac * s.tarmac as f64
 }
 
 #[cfg(test)]
@@ -166,5 +165,11 @@ mod tests {
         assert_eq!(surface_blend(1.0, 2.0, 3.0, mix(0.0, 0.0)), 1.0);
         assert_eq!(surface_blend(1.0, 2.0, 3.0, mix(1.0, 0.0)), 2.0);
         assert_eq!(surface_blend(1.0, 2.0, 3.0, mix(1.0, 1.0)), 3.0);
+    }
+
+    #[test]
+    fn a_tyre_half_off_a_tarmac_road_is_half_on_grass_and_never_on_gravel() {
+        let edge = level::SurfaceMix { road: 0.5, tarmac: 0.5 };
+        assert_eq!(surface_blend(1.0, 100.0, 3.0, edge), 2.0);
     }
 }

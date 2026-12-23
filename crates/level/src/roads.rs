@@ -46,6 +46,10 @@ pub struct SurfaceMix {
 impl SurfaceMix {
     pub const OFF_ROAD: SurfaceMix = SurfaceMix { road: 0.0, tarmac: 0.0 };
     pub const GRAVEL: SurfaceMix = SurfaceMix { road: 1.0, tarmac: 0.0 };
+
+    pub fn gravel(self) -> f32 {
+        self.road - self.tarmac
+    }
 }
 
 pub const POSE_LIFT_M: f64 = 1.0;

@@ -181,6 +181,14 @@ mod tests {
     }
 
     #[test]
+    fn the_edge_of_a_tarmac_road_blends_into_grass_with_no_gravel_between() {
+        let b = bake();
+        let edge = (0..1000).map(|i| b.surface_at(0.0, i as f64 * 0.01)).find(|s| s.road > 0.2 && s.road < 0.8).unwrap();
+        assert_eq!(edge.tarmac, edge.road);
+        assert_eq!(edge.gravel(), 0.0);
+    }
+
+    #[test]
     fn a_gravel_patch_is_road_weight_but_not_tarmac() {
         let b = bake();
         let s = b.surface_at(35.0, 25.0);

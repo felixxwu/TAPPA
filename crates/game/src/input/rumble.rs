@@ -48,7 +48,7 @@ pub struct RumbleOut {
 
 pub fn looseness(road_weight: f64, tarmac_weight: f64, offroad: f64) -> f64 {
     let road = road_weight.clamp(0.0, 1.0);
-    let gravel = road * (1.0 - tarmac_weight.clamp(0.0, 1.0));
+    let gravel = road - tarmac_weight.clamp(0.0, road);
     (gravel + (1.0 - road) * offroad).clamp(0.0, 1.0)
 }
 
@@ -119,6 +119,11 @@ mod tests {
         for i in [RumbleIn { live: false, ..gravel(20.0) }, RumbleIn { in_contact: false, ..gravel(20.0) }, RumbleIn { strength: 0.0, ..gravel(20.0) }, RumbleIn { fade: 0.0, ..gravel(20.0) }] {
             assert_eq!(rumble(&p, &i).amp, 0.0);
         }
+    }
+
+    #[test]
+    fn the_edge_of_a_tarmac_road_rumbles_only_for_its_grass_half() {
+        assert_eq!(looseness(0.5, 0.5, 0.6), 0.3);
     }
 
     #[test]

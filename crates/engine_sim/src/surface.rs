@@ -44,7 +44,7 @@ pub fn surface_tire_params(cfg: &DrivetrainConfig, weather_mu: f64, surface: Opt
         };
     };
     let s = terrain.surface_at(cp.x as f64, cp.z as f64);
-    let tarmac = s.road as f64 * s.tarmac as f64;
+    let tarmac = s.tarmac as f64;
     let ice = ice_weight(snowy, s.road, cp.x as f64, cp.z as f64, cfg.ice_noise_freq_per_m, cfg.ice_noise_cutoff);
     let toward_ice = |base: f64, on_ice: f64| lerpf(base, on_ice, ice);
     SurfaceParams {
@@ -117,9 +117,9 @@ mod tests {
     }
 
     #[test]
-    fn a_patch_is_as_much_tarmac_as_its_road_and_its_paving_together() {
+    fn a_tyre_half_off_a_tarmac_road_is_half_on_tarmac() {
         let patch = Patch(SurfaceMix { road: 0.5, tarmac: 0.5 });
-        close(surface_tire_params(&cfg(0.0), 1.0, Some(&patch), Vec3::ZERO).tarmac_weight, 0.25);
+        close(surface_tire_params(&cfg(0.0), 1.0, Some(&patch), Vec3::ZERO).tarmac_weight, 0.5);
     }
 
     #[test]

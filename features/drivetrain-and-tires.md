@@ -112,7 +112,9 @@ Each wheel's μ is scaled by the surface under its own contact point, so two whe
 on gravel feel the split. `surface_tire_params` asks the `Surface` (the level's bake,
 `level::Bake::surface_at`; none on flat test ground, which means multiplier 1) for the road and
 tarmac weights and blends `grass_grip`, `gravel_grip` and `tarmac_grip` across the same bands the road
-colour uses ([level-streamer.md](level-streamer.md)).
+colour uses ([level-streamer.md](level-streamer.md)). The weights are shares of the ground under the
+tyre: `tarmac` is part of `road`, `SurfaceMix::gravel` is the rest of the road, and what is not road is
+grass. So the edge of a tarmac road goes straight from tarmac to grass.
 
 **Weather and global grip.** The surface μ is multiplied by the weather's grip (`DrivetrainConfig::weather_grip`,
 from each `config/catalogue/weather.json` entry's `grip_mult` config field; 1 when unlisted or dry)
@@ -130,7 +132,7 @@ reads the live config ([snow-region.md](snow-region.md)).
 `tire_snow_grip_mult` and `tire_tarmac_grip_mult` let a compound be worth more on snow and less on
 tarmac than on gravel (`tire::surface_mult`): the snow bonus applies in full whenever the region has
 deep snow (`deep_snow_depth_m > 0`); the tarmac factor is feathered by how much tarmac the contact is
-on (road weight × tarmac weight); on snow the tarmac factor is skipped. The axes are listed in
+on (`SurfaceMix::tarmac`); on snow the tarmac factor is skipped. The axes are listed in
 `config/catalogue/tables.json` → `tire_axes`, and `apply_car` resets each to 1 when a car is fielded.
 No part sets them today, so both stay 1.
 
