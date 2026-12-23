@@ -42,21 +42,36 @@ impl Streamer {
             self.planner.plan(here, vel, now_us);
         }
         self.apply_changes();
+        self.build_waiting_collision(max);
         let mut out = Vec::new();
         for id in self.planner.queue.clone() {
             if out.len() >= max {
                 break;
             }
-            if self.inflight.insert(id) {
+            if !self.planner.jobs[&id].collide_only && self.inflight.insert(id) {
                 out.push(self.work(id));
             }
         }
         out
     }
 
+    fn build_waiting_collision(&mut self, max: usize) {
+        let waiting: Vec<JobId> = self.planner.queue.iter().copied().filter(|id| self.planner.jobs[id].collide_only).take(max).collect();
+        for id in waiting {
+            let done = self.planner.complete(id);
+            self.add_bodies(done.bodies);
+        }
+    }
+
+    fn add_bodies(&mut self, tiles: Vec<(Coord, Level)>) {
+        for (t, level) in tiles {
+            self.bodies.insert(t, self.terrain.collision_tile(t, level));
+        }
+    }
+
     fn work(&self, id: JobId) -> Work {
         let j = &self.planner.jobs[&id];
-        let mask = if j.tile && !j.collide_only { self.planner.stitch_mask_of(j.coord) } else { 0 };
+        let mask = if j.tile { self.planner.stitch_mask_of(j.coord) } else { 0 };
         Work { id, job: self.terrain.job(j.level, j.coord), mask }
     }
 
@@ -68,9 +83,7 @@ impl Streamer {
             let built = if built.stitch == done.stitch { built } else { self.terrain.build(&built.job, done.stitch) };
             self.chunks.insert((level as u8, coord), built);
         }
-        for (t, level) in done.bodies {
-            self.bodies.insert(t, self.terrain.collision_tile(t, level));
-        }
+        self.add_bodies(done.bodies);
         self.apply_changes();
     }
 
@@ -104,6 +117,7 @@ impl Streamer {
     pub fn settle(&mut self, here: [f64; 2], vel: [f64; 2], now_us: i64) {
         self.planner.plan(here, vel, now_us);
         self.apply_changes();
+        self.build_waiting_collision(usize::MAX);
         while let Some(&id) = self.planner.queue.first() {
             let (id, built) = self.work(id).run(&self.terrain);
             self.finish(id, built);
@@ -198,5 +212,29 @@ mod tests {
                 assert_eq!(chunk.stitch, s.planner.stitch_mask_of(t), "tile {t:?} is stitched to neighbours it no longer has");
             }
         }
+    }
+
+    #[test]
+    fn a_driving_car_hands_out_only_builds_that_come_back_as_meshes() {
+        let mut s = Streamer::new(terrain(), PlanSettings::default());
+        s.settle([0.0, 0.0], [0.0, 0.0], 0);
+        let ahead: Vec<Coord> = s.planner.tiles_of_chunk([2, 0]);
+        assert!(ahead.iter().all(|t| !s.bodies.contains_key(t)));
+        let (speed, dt) = (40.0, 1.0 / 60.0);
+        let (mut handed, mut drawn) = (0, 0);
+        for i in 1..=240i64 {
+            let here = [speed * dt * i as f64, 0.0];
+            for work in s.tick(here, [speed, 0.0], dt, i * 16_667, 2) {
+                handed += 1;
+                let key = (work.job.level as u8, work.job.coord);
+                let had = s.chunks.contains_key(&key);
+                let (id, built) = work.run(&s.terrain);
+                s.finish(id, built);
+                drawn += usize::from(!had && s.chunks.contains_key(&key));
+            }
+        }
+        assert!(handed > 0);
+        assert_eq!(drawn, handed, "some builds added no mesh");
+        assert!(ahead.iter().all(|t| s.bodies.contains_key(t)), "the chunk driven into has no collision");
     }
 }

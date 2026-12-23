@@ -19,7 +19,8 @@ ground surface through `TerrainSurface` (`load.rs`, `Bake::surface_at`).
 
 **Tests:** `crates/terrain/tests/planner.rs`, `crates/terrain/src/tests.rs`,
 `crates/game/src/streamer.rs` (`the_snow_coming_rebuilds_every_built_chunk_snowy`,
-`a_near_tile_whose_neighbours_changed_while_it_was_building_gets_its_new_edges`).
+`a_near_tile_whose_neighbours_changed_while_it_was_building_gets_its_new_edges`,
+`a_driving_car_hands_out_only_builds_that_come_back_as_meshes`).
 
 `Terrain::build` goes through `terrain::cache::ChunkCache` (`crates/terrain/src/cache.rs`); several terrains can share one cache, as split-screen seats do ([multiplayer.md](multiplayer.md)).
 
@@ -91,7 +92,8 @@ collision past `NEAR_KEEP_CHUNKS`, far jobs past `far_radius + 1.5`, whole chunk
 ## Pacing and threads
 
 `Streamer::tick` hands out at most `JOBS_PER_TICK` (2, `load.rs`) new jobs per tick, in
-queue order. In play (`crates/app/src/play.rs` `start_play` sets `Game::stream_out`)
+queue order. Jobs that only add collision to a tile (`PlanJob::collide_only`) are never handed
+out: they need no mesh, so `Streamer::build_waiting_collision` does up to as many again in the tick itself. In play (`crates/app/src/play.rs` `start_play` sets `Game::stream_out`)
 each `Work` runs on a worker thread (`Player::pump_streaming`, `platform::Workers::spawn`;
 rayon on web) and comes back through `Game::stream_done` into `Streamer::finish`. With no
 `stream_out` (tests, the viewer) jobs build inline on the spot. A job whose inputs changed while it was in
