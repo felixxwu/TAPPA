@@ -38,7 +38,7 @@ impl Photo {
         Photo { cam, held: Default::default(), pad: [0.0; 6], drag: None, look, legend: true, shot: Shot::Idle }
     }
 
-    fn input(&mut self, ev: &DeviceEvent, mouse: &mut [f32; 2]) -> bool {
+    fn input(&mut self, ev: &DeviceEvent, mouse: [f32; 2]) -> bool {
         let look = |p: &mut Photo, to: [f32; 2], k: f64| {
             if let Some(from) = p.drag.replace(to) {
                 p.cam.look_by(-(to[0] - from[0]) as f64 * k, -(to[1] - from[1]) as f64 * k);
@@ -68,9 +68,8 @@ impl Photo {
             DeviceEvent::PadAxis { axis, value, .. } => self.pad[*axis as usize] = *value,
             DeviceEvent::Wheel { dy, .. } => self.cam.wheel(*dy),
             DeviceEvent::MouseButton { button: Button::Left, pressed } if !*pressed => self.drag = None,
-            DeviceEvent::MouseButton { button: Button::Left, .. } => self.drag = Some(*mouse),
+            DeviceEvent::MouseButton { button: Button::Left, .. } => self.drag = Some(mouse),
             DeviceEvent::MouseMove { x, y } => {
-                *mouse = [*x, *y];
                 if self.drag.is_some() {
                     let k = self.look[0];
                     look(self, [*x, *y], k);
@@ -150,7 +149,7 @@ impl Shell {
                 }
             }
         }
-        self.photo.as_mut().is_some_and(|p| p.input(ev, &mut self.mouse))
+        self.photo.as_mut().is_some_and(|p| p.input(ev, self.mouse))
     }
 }
 
@@ -215,5 +214,47 @@ mod tests {
             shell.input(&leave, &mut game);
             assert!(shell.photo.is_none() && shell.menu_open());
         }
+    }
+
+    fn left_stick_y(shell: &mut Shell, game: &mut Game, value: f32) {
+        shell.input(&DeviceEvent::PadAxis { pad: 0, axis: platform::input::PadAxis::LeftY, value }, game);
+    }
+
+    #[test]
+    fn a_stick_moved_in_photo_mode_presses_once_per_push_back_in_the_menu() {
+        let Some((_gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        shell.loading = None;
+        shell.menus.open_at("Resume");
+        left_stick_y(&mut shell, &mut game, -1.0);
+        assert_eq!(shell.stick, [0, 1]);
+        shell.photo = Some(photo());
+        left_stick_y(&mut shell, &mut game, 0.0);
+        shell.photo = None;
+        let before = shell.menus.tree.focus;
+        left_stick_y(&mut shell, &mut game, -1.0);
+        let moved = shell.menus.tree.focus;
+        assert_ne!(moved, before, "the first push after photo mode moves the focus");
+        left_stick_y(&mut shell, &mut game, 0.0);
+        shell.photo = Some(photo());
+        left_stick_y(&mut shell, &mut game, -0.9);
+        shell.photo = None;
+        left_stick_y(&mut shell, &mut game, -1.0);
+        assert_eq!(shell.menus.tree.focus, moved, "a stick still pushed from flying the camera presses nothing");
+    }
+
+    fn control(shell: &mut Shell, game: &mut Game, pressed: bool) {
+        shell.input(&DeviceEvent::Key { code: "ControlLeft".into(), pressed }, game);
+    }
+
+    #[test]
+    fn a_modifier_let_go_in_photo_mode_does_not_stop_typing_later() {
+        let Some((_gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        shell.loading = None;
+        control(&mut shell, &mut game, true);
+        shell.photo = Some(photo());
+        control(&mut shell, &mut game, false);
+        assert!(!shell.shortcut());
     }
 }

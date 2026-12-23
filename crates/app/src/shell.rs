@@ -295,6 +295,7 @@ impl Shell {
             self.idle.reset();
         }
         self.map_touch.track(ev);
+        let stick_pressed = self.track_held(ev);
         let k = [self.screen[0] / self.window.0.max(1) as f32, self.screen[1] / self.window.1.max(1) as f32];
         let finger = self.map_touch.feed(ev, k, self.inset[0]);
         if self.loading.is_some() {
@@ -357,9 +358,6 @@ impl Shell {
         if self.typed(ev) {
             return;
         }
-        if let DeviceEvent::MouseMove { x, y } = ev {
-            self.mouse = [*x, *y];
-        }
         if !self.menus.is_open() && self.live.as_ref().is_some_and(|l| l.page.open || !game.systems.wrecked) {
             if let Some(m) = finger.or_else(|| crate::map_input::map_input(ev, self.hud_logical(self.mouse))) {
                 let screen = self.safe_size();
@@ -390,8 +388,7 @@ impl Shell {
                 self.perf.cycle();
                 vec![]
             }
-            DeviceEvent::MouseMove { x, y } => {
-                self.mouse = [*x, *y];
+            DeviceEvent::MouseMove { .. } => {
                 let p = self.logical(self.mouse);
                 self.menus.pointer_move(p)
             }
@@ -435,10 +432,7 @@ impl Shell {
                 let p = self.logical([*x, *y]);
                 self.menus.pointer_down(p)
             }
-            DeviceEvent::PadAxis { axis: PadAxis::LeftX | PadAxis::LeftY, .. } => match self.stick_action(ev) {
-                Some(a) => self.menus.press(a),
-                None => vec![],
-            },
+            DeviceEvent::PadAxis { axis: PadAxis::LeftX | PadAxis::LeftY, .. } => stick_pressed.map_or_else(Vec::new, |a| self.menus.press(a)),
             DeviceEvent::Key { code, pressed: true } if code == "KeyF" && !self.menus.is_open() && dev_mode(game) => {
                 game.dev_finish_stage();
                 vec![]
@@ -456,6 +450,20 @@ impl Shell {
         self.apply(fx, game);
     }
 
+    fn track_held(&mut self, ev: &DeviceEvent) -> Option<Action> {
+        match ev {
+            DeviceEvent::MouseMove { x, y } => self.mouse = [*x, *y],
+            DeviceEvent::Key { code, pressed } => match code.as_str() {
+                "AltLeft" | "AltRight" => self.alt = *pressed,
+                "ControlLeft" | "ControlRight" | "MetaLeft" | "MetaRight" => self.command = *pressed,
+                _ => {}
+            },
+            DeviceEvent::PadAxis { axis: PadAxis::LeftX | PadAxis::LeftY, .. } => return self.stick_action(ev),
+            _ => {}
+        }
+        None
+    }
+
     fn shortcut(&self) -> bool {
         self.command && !self.alt
     }
@@ -468,11 +476,6 @@ impl Shell {
             return true;
         }
         let DeviceEvent::Key { code, pressed } = ev else { return false };
-        match code.as_str() {
-            "AltLeft" | "AltRight" => self.alt = *pressed,
-            "ControlLeft" | "ControlRight" | "MetaLeft" | "MetaRight" => self.command = *pressed,
-            _ => {}
-        }
         if !self.menus.is_typing() || code == "Enter" || code == "Escape" {
             return false;
         }
@@ -892,7 +895,7 @@ mod tests {
     fn a_modifier_held_while_the_window_loses_focus_is_let_go() {
         let Some((_gpu, mut shell)) = shell() else { return };
         for code in ["MetaLeft", "AltLeft"] {
-            shell.typed(&DeviceEvent::Key { code: code.into(), pressed: true });
+            shell.track_held(&DeviceEvent::Key { code: code.into(), pressed: true });
         }
         assert!(shell.command && shell.alt);
         shell.set_away(true);

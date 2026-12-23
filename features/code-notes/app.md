@@ -172,6 +172,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wreck_step`: Puts the Wrecked page up once the wreck has had its moment, and away if the wreck rolls onto a point that mends it.
 - `holds_input`: Whether anything on screen takes the input from the car: a menu or photo mode.
 - `hold`: Tells the game whether a menu has the input; photo mode also freezes the world so the shot holds still.
+- `track_held`: Sees every event before a page can keep it to itself (photo mode, the map, key capture, the syncing cover), so the pointer, the modifier keys and the left stick are never remembered as they were before that page.
 - `stick_action`: The left stick as a direction press when it crosses the half-way mark (once per push).
 - `FLY_IN_REACH_M`: The flight to the driving camera only starts if the car is still where the camera was circling, give or take its drop onto its wheels.
 - `taking_the_seat`: Whether the flight to the driving camera has got inside the car, so the cockpit shows instead of the body.
