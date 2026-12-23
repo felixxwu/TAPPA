@@ -387,9 +387,12 @@ fn map_uv(cfg: &MinimapCfg, frame: &Frame, offset: V) -> V {
     let (s, c) = frame.turn.sin_cos();
     let local = [c * offset[0] + s * offset[1], c * offset[1] - s * offset[0]];
     let near = cfg.tilt;
-    let gy = (local[1] / cfg.view_m + frame.car_depth).min(1.5).min(0.99 / (1.0 - near));
+    let deepest = 1.5f32.min(0.99 / (1.0 - near));
+    let behind = local[1] / cfg.view_m;
+    let cut = if behind + frame.car_depth > deepest { (deepest - frame.car_depth) / behind } else { 1.0 };
+    let gy = behind * cut + frame.car_depth;
     let y = gy * near / (1.0 - (1.0 - near) * gy);
-    [0.5 + local[0] / cfg.view_m * (near + (1.0 - near) * y) / WIDEN, y]
+    [0.5 + local[0] * cut / cfg.view_m * (near + (1.0 - near) * y) / WIDEN, y]
 }
 
 fn fill_triangle(out: &mut [u8], d: usize, tri: [V; 3], color: [u8; 4]) {
@@ -459,6 +462,22 @@ pub(super) mod tests {
             let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
             let uv = map_uv(&cfg, &frame, [0.0, 5000.0]);
             assert!(uv[1] > 0.5, "tilt {tilt}: a marker 5 km behind landed at {uv:?}");
+        }
+    }
+
+    #[test]
+    fn a_marker_keeps_its_bearing_from_the_car_however_far_behind_it_is() {
+        for tilt in [0.1, 0.2, 0.5] {
+            let cfg = MinimapCfg { tilt, ..MinimapCfg::default() };
+            let frame = Minimap::default().refresh(&cfg, [0.0, 0.0], [0.0, -1.0], false);
+            let bearing = |offset: V| {
+                let uv = map_uv(&cfg, &frame, offset);
+                (uv[0] - 0.5).atan2(uv[1] - cfg.car_y).to_degrees()
+            };
+            for (x, z) in [(0.2, 1.0), (-0.2, 1.0), (1.0, 1.0)] {
+                let (near, far) = (bearing([x * 10.0, z * 10.0]), bearing([x * 2000.0, z * 2000.0]));
+                assert!((near - far).abs() < 0.5, "tilt {tilt}: {near} degrees from straight behind when near, {far} when far");
+            }
         }
     }
 
