@@ -16,6 +16,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 pub const HORIZON_SKIRT_M: f64 = 30.0;
+pub const HALO: usize = 1;
 const SUN: Vec3 = Vec3::new(-1.0, 1.4, 0.6);
 
 #[derive(Clone, Debug)]
@@ -88,7 +89,6 @@ pub struct Job {
     pub size_m: f64,
     pub stride: f64,
     pub n: usize,
-    pub halo: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -160,13 +160,12 @@ impl Terrain {
             size_m,
             stride,
             n: (size_m / stride) as usize + 1,
-            halo: usize::from(level != Level::Far),
         }
     }
 
     pub fn heights(&self, job: &Job) -> Vec<f32> {
-        let m = job.n + 2 * job.halo;
-        let hl = job.halo as i64;
+        let m = job.n + 2 * HALO;
+        let hl = HALO as i64;
         (0..m * m)
             .map(|k| {
                 let gx = (k % m) as i64 - hl;
@@ -204,7 +203,7 @@ impl Terrain {
         }
         let stitch = if job.tile { mask } else { 0 };
         if stitch != 0 {
-            self.stitch(&mut a.verts, &heights, n, job.halo, job.stride, stitch);
+            self.stitch(&mut a.verts, &heights, n, job.stride, stitch);
         }
         let drop = job.level.skirt_drop();
         for (k, &src) in perimeter(n).iter().enumerate() {
@@ -219,19 +218,15 @@ impl Terrain {
     }
 
     fn pack_at(&self, job: &Job, heights: &[f32], a: &mut Arrays, i: usize, snowy: bool) {
-        let (n, hl) = (job.n as i64, job.halo as i64);
+        let (n, hl) = (job.n as i64, HALO as i64);
         let m = n + 2 * hl;
         let s = job.stride;
         let (gx, gz) = (i as i64 % n, i as i64 / n);
         let row = (gz + hl) * m;
         let at = |k: i64| heights[k as usize] as f64;
         let h = heights[(row + gx + hl) as usize];
-        let xl = (gx - 1).max(-hl);
-        let xr = (gx + 1).min(n - 1 + hl);
-        let zd = (gz - 1).max(-hl);
-        let zu = (gz + 1).min(n - 1 + hl);
-        let dhx = (at(row + xr + hl) - at(row + xl + hl)) / ((xr - xl) as f64 * s);
-        let dhz = (at((zu + hl) * m + gx + hl) - at((zd + hl) * m + gx + hl)) / ((zu - zd) as f64 * s);
+        let dhx = (at(row + gx + 1 + hl) - at(row + gx - 1 + hl)) / (2.0 * s);
+        let dhz = (at(row + m + gx + hl) - at(row - m + gx + hl)) / (2.0 * s);
         let normal = Vec3::new((-dhx) as f32, 1.0, (-dhz) as f32).normalized();
         a.verts[i] = [(gx as f64 * s) as f32, h, (gz as f64 * s) as f32];
         self.pack_vertex(a, i, job.origin[0] as f64 + gx as f64 * s, job.origin[1] as f64 + gz as f64 * s, normal, snowy);
@@ -269,7 +264,8 @@ impl Terrain {
         self.snow.store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub fn stitch(&self, verts: &mut [[f32; 3]], heights: &[f32], n: usize, hl: usize, stride: f64, mask: i64) {
+    pub fn stitch(&self, verts: &mut [[f32; 3]], heights: &[f32], n: usize, stride: f64, mask: i64) {
+        let hl = HALO;
         let m = n + 2 * hl;
         let r = ((self.settings.mid_stride_m / stride).round() as usize).max(1);
         let depth = (STITCH_BLEND_M / stride) as usize;
@@ -325,7 +321,7 @@ impl Terrain {
         let n = (s.near_tile_m / job.stride) as usize + 1;
         let half = s.near_tile_m * 0.5;
         TileCollision {
-            samples: tile_samples(&heights, job.n + 2, n, [off[0] as usize, off[1] as usize]),
+            samples: tile_samples(&heights, job.n + 2 * HALO, n, [off[0] as usize, off[1] as usize]),
             n,
             stride: job.stride,
             position: [(t[0] as f64 * s.near_tile_m + half) as f32, 0.0, (t[1] as f64 * s.near_tile_m + half) as f32],

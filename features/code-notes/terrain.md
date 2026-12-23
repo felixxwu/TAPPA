@@ -11,7 +11,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Job`: One square to build: a near tile, a mid or far chunk, or a horizon block.
 - `snow`: The whole map is snowy (the snow weather) or not: no part of it is snowy on its own.
 - `new`: `level` is the parsed level JSON; only its `coverKinds` and cover grid are read.
-- `heights`: The (n + 2·halo)² height grid of a job, row-major.
+- `HALO`: Every height grid reaches this many samples past its square on each side, so a border vertex gets its slope from the ground on both sides. Without it, neighbouring chunks shade their shared edge differently.
+- `heights`: The (n + 2·`HALO`)² height grid of a job, row-major.
 - `build`: The finished vertex arrays of a job (skirts included); `mask` is the near tile's stitch mask and is ignored for other jobs. The snow switch is read once, so a chunk built while the weather changes still matches the snow state it is cached under.
 - `pack_vertex`: Sun shading and the cover's tint into the colour, uprightness into alpha, snow and its lift into UV.
 - `snow_at`: 1 everywhere while the map is snowy, else 0. Chunks built before a change keep the old look: the streamer rebuilds them.

@@ -63,7 +63,7 @@ mod tests {
     #[test]
     fn a_locked_store_is_built_around_instead_of_waited_for() {
         let cache = ChunkCache::default();
-        let job = Job { coord: [0, 0], level: crate::Level::Far, tile: false, origin: [0.0; 2], size_m: 1.0, stride: 1.0, n: 2, halo: 0 };
+        let job = Job { coord: [0, 0], level: crate::Level::Far, tile: false, origin: [0.0; 2], size_m: 1.0, stride: 1.0, n: 2 };
         let chunk = || Chunk { job: job.clone(), heights: vec![], arrays: crate::Arrays { verts: vec![], colors: vec![], uvs: vec![], uv2s: vec![] }, stitch: 0 };
         let held = cache.store.lock().unwrap();
         cache.get_or_build(&job, 0, false, chunk);

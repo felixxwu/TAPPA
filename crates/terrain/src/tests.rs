@@ -30,12 +30,12 @@ fn terrain() -> Terrain {
 #[test]
 fn a_stitched_edge_follows_the_mid_line_and_other_edges_are_untouched() {
     let t = terrain();
-    let (n, hl, stride) = (17usize, 1usize, 1.5);
+    let (n, stride) = (17usize, 1.5);
     let m = n + 2;
     let heights: Vec<f32> = (0..m * m).map(|i| (i as f32 * 0.7).sin() * 3.0).collect();
     let verts0: Vec<[f32; 3]> = (0..n * n).map(|i| [0.0, heights[(i / n + 1) * m + i % n + 1], 0.0]).collect();
     let mut verts = verts0.clone();
-    t.stitch(&mut verts, &heights, n, hl, stride, 0b0001);
+    t.stitch(&mut verts, &heights, n, stride, 0b0001);
     let r = 4;
     for j in 0..n {
         let j0 = j / r * r;
@@ -56,11 +56,11 @@ fn a_stitched_edge_follows_the_mid_line_and_other_edges_are_untouched() {
 #[test]
 fn a_stitched_edge_still_ends_on_the_coarse_corner_when_its_length_is_not_a_multiple_of_the_mid_stride() {
     let t = terrain();
-    let (n, hl, stride) = (18usize, 1usize, 1.5);
+    let (n, stride) = (18usize, 1.5);
     let m = n + 2;
     let heights: Vec<f32> = (0..m * m).map(|i| (i as f32 * 0.7).sin() * 3.0).collect();
     let mut verts: Vec<[f32; 3]> = (0..n * n).map(|i| [0.0, heights[(i / n + 1) * m + i % n + 1], 0.0]).collect();
-    t.stitch(&mut verts, &heights, n, hl, stride, 0b0001);
+    t.stitch(&mut verts, &heights, n, stride, 0b0001);
     let corner = heights[n * m + 1];
     assert!((verts[(n - 1) * n][1] - corner).abs() < 1e-4, "stitched corner left the coarse line");
 }
@@ -99,13 +99,33 @@ fn a_built_chunk_has_flat_skirts_hanging_below_its_border() {
         let job = t.job(level, [0, 0]);
         let c = t.build(&job, 0);
         let n = job.n;
-        assert_eq!(c.heights.len(), (n + 2 * job.halo).pow(2));
+        assert_eq!(c.heights.len(), (n + 2 * HALO).pow(2));
         assert_eq!(c.arrays.verts.len(), n * n + 4 * (n - 1));
         for (k, &src) in perimeter(n).iter().enumerate() {
             let (s, g) = (c.arrays.verts[n * n + k], c.arrays.verts[src as usize]);
             assert_eq!(s[1], g[1] - level.skirt_drop() as f32);
             assert_eq!(c.arrays.uv2s[n * n + k][0], -1.0);
             assert_eq!(c.arrays.colors[n * n + k], c.arrays.colors[src as usize]);
+        }
+    }
+}
+
+#[test]
+fn neighbouring_chunks_are_shaded_the_same_along_the_edge_they_share() {
+    let n = 41usize;
+    let mut raw = LevelBake { size: 400.0, step: 10.0, n: n as i64, frame_n: 51, frame: vec![0; 51 * 51 * 4], ..Default::default() };
+    for i in 0..n * n {
+        let (x, z) = ((i % n) as f64, (i / n) as f64);
+        raw.heights.extend_from_slice(&((2000.0 + 900.0 * (x * 0.9).sin() + 900.0 * (z * 0.7).cos()) as u16).to_le_bytes());
+    }
+    let t = Terrain::new(Bake::new(raw), &json!({}), Settings::default(), Tuning::default());
+    for level in [Level::Near, Level::Mid, Level::Far] {
+        let build = |coord| t.build(&t.job(level, coord), 0);
+        let (here, east, south) = (build([0, 0]), build([1, 0]), build([0, 1]));
+        let n = here.job.n;
+        for k in 0..n {
+            assert_eq!(here.arrays.colors[k * n + n - 1], east.arrays.colors[k * n], "{level:?} east edge, vertex {k}");
+            assert_eq!(here.arrays.colors[(n - 1) * n + k], south.arrays.colors[k], "{level:?} south edge, vertex {k}");
         }
     }
 }
@@ -199,9 +219,9 @@ fn mesh_height_is_the_grid_at_a_vertex_and_linear_inside_a_triangle() {
 fn chunk_geometry_follows_the_level_settings() {
     let t = terrain();
     let near = t.job(Level::Near, [2, -3]);
-    assert_eq!((near.n, near.halo, near.origin, near.tile), (17, 1, [48.0, -72.0], true));
+    assert_eq!((near.n, near.origin, near.tile), (17, [48.0, -72.0], true));
     let far = t.job(Level::Far, [1, 1]);
-    assert_eq!((far.n, far.halo, far.origin), (9, 0, [96.0, 96.0]));
+    assert_eq!((far.n, far.origin), (9, [96.0, 96.0]));
     let horizon = t.job(Level::Horizon, [1, 0]);
     assert_eq!((horizon.n, horizon.stride, horizon.origin), (13, 96.0, [1152.0, 0.0]));
     assert_eq!(t.settings.chunk_of_tile([-1, 4]), [-1, 1]);
