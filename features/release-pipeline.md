@@ -20,7 +20,7 @@ No tests run in this workflow; run them locally (`features/testing.md`).
 |-----|-------------------------|----------|
 | `export-data` | Import the game's data | The `viewer-data` artifact every build job uses |
 | `export-web` | Build & deploy the web game | Cloudflare Pages, https://tappa.felixwu.me (big files in R2) |
-| `export-ios-viewer` | Build the iOS game & upload to TestFlight | TestFlight (macOS runner; **skipped until the `APPLE_TEAM_ID` variable is set**; `continue-on-error`) |
+| `export-ios-viewer` | Build the iOS game & upload to TestFlight | TestFlight (macOS runner; **switched off with `if: false`** until the App Store setup is done; `continue-on-error`) |
 | `export-android` | Build the Android APK and AAB | workflow artifact `rust-android` |
 | `publish-play` | Upload the AAB to Google Play (closed testing) | Play closed testing (`alpha`) track |
 | `export-windows` | Build the Windows game | workflow artifact `rust-windows` (`viewer.exe`, `Tappa.bat` and its `data/` folder) |
@@ -166,9 +166,8 @@ them too.
 | `APP_STORE_CONNECT_KEY_ID` / `APP_STORE_CONNECT_ISSUER_ID` / `APP_STORE_CONNECT_KEY_P8_B64` | `export-ios-viewer` (an App Store Connect API key, role *App Manager*, for the TestFlight upload) |
 
 Plus one **repository variable** (the *Variables* tab, not *Secrets*): `APPLE_TEAM_ID`,
-the 10-character team ID. It is the on-switch for `export-ios-viewer`: a job's `if:` can't
-read secrets, so the job runs only when this variable is set, and CI stays green
-until the Apple account exists.
+the 10-character team ID, which `export-ios-viewer` signs with. That job is switched off with
+`if: false` in `deploy.yml` for now.
 
 `export-android` falls back to an ephemeral keystore when the secret is absent
 (with a warning — the APK signature then changes every build, forcing an
@@ -218,8 +217,9 @@ Safe areas (notch, home indicator) are handled once for all UI by `ui::stretch::
 4. Users and Access → Integrations → App Store Connect API: create a key with the **App
    Manager** role; download the `.p8` (only offered once) and note the key ID and issuer ID.
 5. GitHub → Settings → Secrets and variables → Actions: add the secrets in the table above
-   (`base64 -i file | pbcopy` for the `_B64` ones), then the `APPLE_TEAM_ID` variable last
-   — that switches the job on.
+   (`base64 -i file | pbcopy` for the `_B64` ones), then the `APPLE_TEAM_ID` variable.
+6. In `.github/workflows/deploy.yml`, change `export-ios-viewer`'s `if: false` to
+   `if: vars.APPLE_TEAM_ID != ''` to switch the job on.
 
 ## Gotchas
 

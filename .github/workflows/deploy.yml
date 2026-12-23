@@ -4,7 +4,7 @@ name: Release
 #   - export-data     -> the game's data (Rust asset importer + fetched level bake), shared by every build
 #   - publish-play    -> the Android AAB -> Google Play closed testing (alpha) track
 #   - export-web      -> Cloudflare Pages (https://tappa.felixwu.me)
-#   - export-ios-viewer -> the Rust .ipa -> TestFlight (skipped until vars.APPLE_TEAM_ID is set)
+#   - export-ios-viewer -> the Rust .ipa -> TestFlight (switched off until the App Store setup is done)
 #   - publish-itch    -> web, Android APK, Windows and Linux -> https://felixxwu.itch.io/tappa (BUTLER_API_KEY)
 #   - deploy-rules    -> Firestore security rules (only when they change)
 #
@@ -19,7 +19,7 @@ name: Release
 #   IOS_DIST_CERT_P12_B64 / IOS_DIST_CERT_PASSWORD, IOS_PROVISIONING_PROFILE_B64,
 #   IOS_VIEWER_PROVISIONING_PROFILE_B64 (export-ios-viewer),
 #   APP_STORE_CONNECT_KEY_ID / _ISSUER_ID / _KEY_P8_B64 - export-ios; plus the
-#                                APPLE_TEAM_ID repository VARIABLE that switches it on.
+#                                APPLE_TEAM_ID repository VARIABLE.
 #                                See features/release-pipeline.md -> iOS and TestFlight.
 #
 on:
@@ -144,7 +144,8 @@ jobs:
     name: Build the iOS game & upload to TestFlight
     runs-on: macos-15
     needs: export-data
-    if: vars.APPLE_TEAM_ID != ''
+    # Off until the App Store setup is finished. To turn it on: if: vars.APPLE_TEAM_ID != ''
+    if: false
     continue-on-error: true
     concurrency:
       group: testflight-upload
