@@ -185,6 +185,10 @@ impl Shell {
         self.perf.feed(gpu, building, scenery);
     }
 
+    pub fn feed_period(&mut self, period_s: f32) {
+        self.perf.tick(period_s);
+    }
+
     pub fn feed_busy(&mut self, ms: f32) {
         self.perf.push_busy(ms);
     }
@@ -664,7 +668,6 @@ impl Shell {
         self.list.quads.clear();
         self.list.preview_cells.clear();
         self.list.preview_ready = self.previews.as_ref().map_or_else(Vec::new, |p| p.ids());
-        self.perf.tick(dt);
         self.menus.tick_busy(seconds as f64);
         if let Some(p) = &mut self.photo {
             p.step(dt);

@@ -151,6 +151,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `attach_surface`: Draws the UI straight onto a window surface of `format` at an integer scale of the window's own pixels, rather than inside the (stretched) scene frame.
 - `perf_wants_stats`: Whether the perf page is up, so the renderer should read back its draw counts.
 - `feed_perf`: Hands the perf page its numbers; a `None` read-back keeps the last one.
+- `feed_period`: Hands the overlay the real time since the last frame. The `dt` given to `prepare` is capped for the simulation, so it would hide the length of a long stall.
 - `feed_busy`: Hands the histogram one frame's working time, not counting the wait for the screen.
 - `arrow_rows`: Instance rows for the 3D sat-nav arrow, seen from the game camera; `None` when there is none to show.
 - `beam`: Where the column of light over the sat nav's destination stands, if there is one.

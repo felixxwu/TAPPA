@@ -88,9 +88,9 @@ impl Perf {
         })
     }
 
-    pub(super) fn tick(&mut self, dt: f32) {
-        self.sample_memory(dt);
-        Self::push(&mut self.frame, dt * 1000.0);
+    pub(super) fn tick(&mut self, period_s: f32) {
+        self.sample_memory(period_s);
+        Self::push(&mut self.frame, period_s * 1000.0);
         let (ms, count) = platform::worker_load::take();
         for i in 0..count {
             Self::push(&mut self.workers[i], ms[i]);
@@ -101,9 +101,9 @@ impl Perf {
             self.worker_ms = Default::default();
             return;
         }
-        self.accum += dt;
+        self.accum += period_s;
         self.count += 1;
-        self.worst = self.worst.max(dt);
+        self.worst = self.worst.max(period_s);
         if self.accum >= Self::REFRESH_S {
             let frame = (self.accum / self.count as f32, self.worst);
             self.feed.low_fps = Self::low_fps(&self.frame);
@@ -292,6 +292,16 @@ mod tests {
         p.tick(0.016);
         p.tick(0.032);
         assert_eq!(p.frame, [16.0, 32.0]);
+    }
+
+    #[test]
+    fn a_long_stall_shows_its_full_length_though_the_simulation_step_is_capped() {
+        let Some((gpu, mut shell)) = super::super::tests::shell() else { return };
+        shell.perf.cycle();
+        shell.feed_period(2.0);
+        shell.prepare(&gpu, None, (640, 360), 0.25, 0.0);
+        assert_eq!(shell.perf.frame, [2000.0]);
+        assert!(shell.perf.text.contains("worst 2000.0 ms"), "{}", shell.perf.text);
     }
 
     #[test]

@@ -1016,7 +1016,9 @@ impl App for Player {
         let split = self.split_active();
         let Some(gfx) = self.gfx.as_mut() else { return true };
         let now = platform::now_ms();
-        let dt = ((now - self.last_ms) / 1000.0).min(0.25);
+        let period_s = (now - self.last_ms) / 1000.0;
+        let dt = period_s.min(0.25);
+        gfx.shell.feed_period(period_s as f32);
         self.last_ms = now;
         let seconds = ((now - self.start_ms) / 1000.0) as f32;
         let pre_ms = now - entered_ms - slept_ms;
@@ -1080,6 +1082,7 @@ impl App for Player {
         });
         if split {
             for s in &mut self.seats {
+                s.shell.feed_period(period_s as f32);
                 s.frame(&gfx.gpu, dt, seconds);
             }
             let window = self.window.as_ref().map_or((1, 1), |w| (w.inner_size().width.max(1), w.inner_size().height.max(1)));
