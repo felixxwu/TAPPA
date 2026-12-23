@@ -23,7 +23,7 @@ for (const ch of lvl.roads) {
     let t = d2 - d1;
     t = Math.atan2(Math.sin(t), Math.cos(t));
     if (Math.abs(t) > 0.5 && Math.hypot(b.x - a.x, b.z - a.z) > 6) {
-      const bx = Math.cos(d2) - Math.cos(d1 + Math.PI), bz = Math.sin(d2) - Math.sin(d1 + Math.PI);
+      const bx = Math.cos(d2) - Math.cos(d1), bz = Math.sin(d2) - Math.sin(d1);
       const m = Math.hypot(bx, bz) || 1;
       corners.push({ x: b.x, z: b.z, w: b.w, ix: bx / m, iz: bz / m, sharp: Math.abs(t) });
     }
@@ -112,7 +112,7 @@ for (const [kind, K] of Object.entries(kinds)) {
   counts[kind] = { groups: 0, people: 0 };
   const anchors = K.anchors.map((a) => [rnd(), a]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
   if (kind === "corner") anchors.sort((a, b) => b.sharp - a.sharp + (rnd() - 0.5) * 0.6);
-  const todo = [...Array(K.hot).fill("hot"), ...Array(K.small).fill("small")];
+  const todo = !anchors.length ? [] : [...Array(K.hot).fill("hot"), ...Array(K.small).fill("small")];
   for (const type of todo) {
     let best = null;
     for (let t = 0; t < 400; t++) {

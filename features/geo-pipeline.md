@@ -36,6 +36,7 @@ Run from `tools/geo/`, in order (`cover_mask.py` before `pack_level.js` so the c
 
 **Tests:** `python3 tools/tests/geo_square.py` runs steps 2, 4 and 5 on synthetic ground and checks they agree on the square.
 It needs `tools/geo/requirements.txt` installed and skips itself without it.
+`node tools/tests/place_spectators.js` checks that `place_spectators.js` ([spectators.md](spectators.md)) stands bend crowds on the inside.
 
 `tools/tree_lab_lineup.sh "<preset>" …` screenshots tree lab presets with headless Chrome into one line-up image
 (serve the repo on port 8941 first), used to compare species against roadside photos.

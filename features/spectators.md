@@ -98,7 +98,9 @@ moving crowds doesn't invalidate the bake.
 Hafren's groups come from `node tools/geo/place_spectators.js` (seeded; rewrites only the
 level's `spectators` key): groups by buildings near a road, on the inside of sharp bends
 and by junctions, each circle snapped to overlap the nearest road edge so people fill up to
-the verge.
+the verge (`node tools/tests/place_spectators.js` checks the bends). The shipped level's groups predate the
+script's bend fix, so most of its bend crowds still stand on the outside; a re-run moves every group and
+drops any edited by hand.
 
 `Spectators::spawn` builds a group:
 - road cells (`road_cells_near`) from `road_weight_ignoring_gravel_pads` (the road edge from
