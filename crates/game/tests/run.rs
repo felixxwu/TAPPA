@@ -1438,6 +1438,44 @@ fn firing_nitrous_heats_the_engine() {
 }
 
 #[test]
+fn unlimited_nitrous_fires_on_its_own_while_the_throttle_is_on() {
+    let fired = |gas: f32| {
+        let Some(mut g) = game() else { return None };
+        let car = first_car(&g);
+        game::fitting::switch_to(&mut g, &car);
+        g.profile.owned = game::fitting::with_part(&g.profile.owned, "nitrous", 4);
+        game::fitting::apply(&mut g);
+        let input = TickInput::pack(&[gas,0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+        let mut delivered = false;
+        for _ in 0..120 {
+            g.tick(&input);
+            delivered |= g.car.drivetrain.engine.nitrous_delivering;
+        }
+        Some(delivered)
+    };
+    if let (Some(on), Some(off)) = (fired(1.0), fired(0.0)) {
+        assert!(on, "unlimited nitrous fires with the throttle on and the button up");
+        assert!(!off, "no throttle, no nitrous");
+    }
+}
+
+#[test]
+fn unlimited_nitrous_does_not_fire_while_reversing_on_the_brake() {
+    let Some(mut g) = game() else { return };
+    let car = first_car(&g);
+    game::fitting::switch_to(&mut g, &car);
+    g.profile.owned = game::fitting::with_part(&g.profile.owned, "nitrous", 4);
+    game::fitting::apply(&mut g);
+    let reverse = TickInput::pack(&[0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], &[]);
+    let mut delivered = false;
+    for _ in 0..120 {
+        g.tick(&reverse);
+        delivered |= g.car.drivetrain.engine.nitrous_delivering;
+    }
+    assert!(!delivered, "unlimited nitrous must not fire off the brake/reverse pedal");
+}
+
+#[test]
 fn the_pickers_open_on_the_next_rally_and_the_best_car() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);

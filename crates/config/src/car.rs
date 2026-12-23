@@ -96,6 +96,9 @@ impl Catalogue {
         for field in ["nitrous_boost_gain", "nitrous_tank_seconds", "engine_gear_whine_gain"] {
             cfg.set_num(field, 0.0).unwrap();
         }
+        for field in ["nitrous_unlimited", "nitrous_heatless"] {
+            cfg.set(field, Value::Bool(false)).unwrap();
+        }
     }
 
     pub fn refit_mass_layout(&self, setup: &mut CarSetup, cfg: &Config, index: usize) {

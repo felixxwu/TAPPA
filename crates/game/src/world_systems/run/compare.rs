@@ -19,6 +19,17 @@ pub struct Stat {
     pub better: Option<bool>,
 }
 
+fn nitrous_figure(cfg: &config::Config, hp: String) -> String {
+    let mut text = format!("+{hp} hp");
+    if cfg.bool("nitrous_heatless") {
+        text.push_str(", no engine heat");
+    }
+    if cfg.bool("nitrous_unlimited") {
+        text.push_str(", unlimited, auto");
+    }
+    text
+}
+
 fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
     let Some(f) = fitting::field(&g.catalogue, &g.authored, &g.config, owned) else { return Vec::new() };
     let car = sim_fielded(&g.config, &f.cfg);
@@ -46,7 +57,7 @@ fn figures(g: &Game, owned: &Value) -> Vec<(&'static str, f64, String, bool)> {
         if f.invulnerable { ("Health", f64::INFINITY, "Indestructible".into(), true) } else { ("Health", f.max_hp, n(f.max_hp), true) },
         ("15 mph crash damage", crash, format!("{crash:.0}%"), false),
         ("Gear change", shift, format!("{shift:.0} ms"), false),
-        (NITROUS, nos, if nos > 0.0 { format!("+{} hp", n(nos)) } else { NOT_FITTED.into() }, true),
+        (NITROUS, nos, if nos > 0.0 { nitrous_figure(&f.cfg, n(nos)) } else { NOT_FITTED.into() }, true),
     ]
 }
 

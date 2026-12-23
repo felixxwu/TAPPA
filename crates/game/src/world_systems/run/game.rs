@@ -176,7 +176,7 @@ pub fn sim_fielded(c: &config::Config, cfg: &config::Config) -> super::target::C
     let boosted;
     let cfg = if cfg.f64("nitrous_tank_seconds") > 0.0 {
         let mut b = cfg.clone();
-        let share = (cfg.f64("nitrous_tank_seconds") / c.f64("run_sim_nitrous_full_s")).min(1.0);
+        let share = if cfg.bool("nitrous_unlimited") { 1.0 } else { (cfg.f64("nitrous_tank_seconds") / c.f64("run_sim_nitrous_full_s")).min(1.0) };
         let _ = b.set_num("peak_torque", cfg.f64("peak_torque") * (1.0 + cfg.f64("nitrous_boost_gain") * share));
         boosted = b;
         &boosted

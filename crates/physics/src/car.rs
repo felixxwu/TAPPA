@@ -298,6 +298,14 @@ pub struct Car {
 
 const HULL_MIN_THICKNESS_M: f32 = 0.1;
 
+fn nitrous_heat(engine: &engine_sim::engine::Engine, dcfg: &DamageConfig, step: f64) -> f64 {
+    if engine.nitrous_delivering && !engine.config.nitrous_heatless {
+        dcfg.engine_heat_nitrous_c_per_s * step
+    } else {
+        0.0
+    }
+}
+
 pub fn raised_floor(hull: &[[f32; 3]], wheels: &[Value], clearance: f32) -> Vec<[f32; 3]> {
     let bumped = wheels
         .iter()
@@ -485,7 +493,7 @@ impl Car {
         let live = !self.controls_locked;
         {
             let engine = &mut self.drivetrain.engine;
-            engine.nitrous_active = live && input.pressed(CarInput::NITROUS);
+            engine.nitrous_active = live && (input.pressed(CarInput::NITROUS) || (engine.config.nitrous_unlimited && input.strength(CarInput::ACCELERATE) > 0.0));
             engine.clutch_pedal = if live && !engine.auto { input.0[CarInput::CLUTCH].clamp(0.0, 1.0) as f64 } else { 0.0 };
             if live && !engine.auto {
                 if input.down(CarInput::SHIFT_UP) {
@@ -969,9 +977,7 @@ impl Car {
         self.damage.regen(step, &self.dcfg);
         if self.damage.thermal {
             let red = self.tuning.redline_rpm.max(1.0);
-            if self.drivetrain.engine.nitrous_delivering {
-                self.damage.engine_temp += self.dcfg.engine_heat_nitrous_c_per_s * step;
-            }
+            self.damage.engine_temp += nitrous_heat(&self.drivetrain.engine, &self.dcfg, step);
             let working_mult = if self.weather == SNOW_WEATHER { self.dcfg.snow_cooling_mult } else { 1.0 };
             let ambient_retain = ambient_cooling_retain(&self.weather, &self.dcfg);
             self.damage.thermal_step(step, self.drivetrain.engine.rpm() / red, self.vehicle.linear_velocity.length() as f64, working_mult, ambient_retain, &self.dcfg);
@@ -1109,5 +1115,33 @@ mod raised_floor_tests {
         assert_eq!(raised_floor(&hull, &wheels, 0.0), hull, "no clearance asked, no change");
         let thin = raised_floor(&hull, &wheels, 10.0);
         assert!(thin.iter().all(|p| p[1] <= 0.2 && p[1] >= 0.2 - HULL_MIN_THICKNESS_M - 1e-6), "never thinner than the least thickness");
+    }
+}
+
+#[cfg(test)]
+mod nitrous_heat_tests {
+    use super::*;
+    use engine_sim::config::EngineConfig;
+    use engine_sim::engine::Engine;
+
+    fn firing(heatless: bool) -> Engine {
+        let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 2.0, nitrous_heatless: heatless, ..Default::default() });
+        e.nitrous_delivering = true;
+        e
+    }
+
+    #[test]
+    fn firing_nitrous_heats_the_engine_until_it_is_heatless() {
+        let dcfg = DamageConfig::default();
+        assert_eq!(nitrous_heat(&firing(false), &dcfg, 0.1), dcfg.engine_heat_nitrous_c_per_s * 0.1);
+        assert_eq!(nitrous_heat(&firing(true), &dcfg, 0.1), 0.0);
+    }
+
+    #[test]
+    fn a_tank_that_is_not_firing_adds_no_nitrous_heat() {
+        let dcfg = DamageConfig::default();
+        let mut e = firing(false);
+        e.nitrous_delivering = false;
+        assert_eq!(nitrous_heat(&e, &dcfg, 0.1), 0.0);
     }
 }

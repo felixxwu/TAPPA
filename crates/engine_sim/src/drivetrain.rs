@@ -768,6 +768,8 @@ pub fn engine_config_from_json(config: &Value) -> EngineConfig {
     num("supercharger_parasitic_coef", &mut e.supercharger_parasitic_coef);
     num("nitrous_boost_gain", &mut e.nitrous_boost_gain);
     num("nitrous_tank_seconds", &mut e.nitrous_tank_seconds);
+    flag("nitrous_unlimited", &mut e.nitrous_unlimited);
+    flag("nitrous_heatless", &mut e.nitrous_heatless);
     num("damage_misfire_rate_max", &mut e.damage_misfire_rate_max);
     num("damage_misfire_load_bias", &mut e.damage_misfire_load_bias);
     num("damage_misfire_duration_min", &mut e.damage_misfire_duration_min);

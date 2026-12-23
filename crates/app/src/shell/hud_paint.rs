@@ -28,7 +28,7 @@ impl Shell {
             (d.boost, d.nitrous, d.nitrous_on, d.abs) = (-1.0, -1.0, false, None);
         }
         let covered = self.menus.is_open() || self.photo.is_some() || self.live.as_ref().is_some_and(|l| l.page.open);
-        self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, e.config.has_nitrous(), game::touch::Params::from_config(&game.config));
+        self.touch.configure(game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY)), screen, e.config.has_nitrous() && !e.config.nitrous_unlimited, game::touch::Params::from_config(&game.config));
         if covered {
             self.touch.clear();
         }

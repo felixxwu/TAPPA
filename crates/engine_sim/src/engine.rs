@@ -198,11 +198,14 @@ impl Engine {
     fn step_nitrous(&mut self, h: f64, combusting: bool) -> bool {
         self.nitrous_event = false;
         self.nitrous_emptied = false;
-        let on = self.nitrous_active && combusting && self.nitrous_charge > 0.0;
+        let unlimited = self.config.nitrous_unlimited;
+        let on = self.nitrous_active && combusting && (unlimited || self.nitrous_charge > 0.0);
         if on {
             self.nitrous_event = !self.prev_nitrous;
-            self.nitrous_charge = (self.nitrous_charge - h).max(0.0);
-            self.nitrous_emptied = self.nitrous_charge <= 0.0;
+            if !unlimited {
+                self.nitrous_charge = (self.nitrous_charge - h).max(0.0);
+                self.nitrous_emptied = self.nitrous_charge <= 0.0;
+            }
         }
         self.prev_nitrous = on;
         self.nitrous_delivering = on;
@@ -936,6 +939,20 @@ mod tests {
         e.reset();
         assert_eq!(e.nitrous_charge, 2.0);
         assert!(e.nitrous_fraction() > 0.99);
+    }
+
+    #[test]
+    fn unlimited_nitrous_never_drains() {
+        let mut e = Engine::new(EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 2.0, nitrous_unlimited: true, ..cfg() });
+        e.gear = 0;
+        e.nitrous_active = true;
+        for _ in 0..50 {
+            e.omega = e.idle_omega() + 10.0;
+            e.step(0.1, 1.0, 0.0, false);
+        }
+        assert!(e.nitrous_delivering);
+        assert_eq!(e.nitrous_charge, 2.0);
+        assert!(!e.nitrous_emptied);
     }
 
     #[test]

@@ -486,8 +486,46 @@ fn a_repeat_nitrous_pick_says_how_much_longer_the_tank_lasts() {
     let at = |level: i64| fitting::record(&id, &[("nitrous".into(), level)]);
     let first = g.part_change("nitrous", &at(1), &at(2));
     assert!(first.ends_with(" hp for 7 s"), "{first}");
-    assert_eq!(g.part_change("nitrous", &at(2), &at(3)), "+7 s of nitrous");
-    assert_eq!(g.part_change("nitrous", &at(3), &at(2)), "-7 s of nitrous");
+    assert_eq!(g.part_change("nitrous", &at(2), &at(3)), "+7 s tank, no engine heat");
+    assert_eq!(g.part_change("nitrous", &at(3), &at(2)), "-7 s tank");
+}
+
+#[test]
+fn nitrous_turns_heatless_at_the_second_pick_and_unlimited_at_the_max() {
+    let Some(mut g) = game() else { return };
+    g.catalogue.parts = config::Value::from_json(&json!({"boosts": [{"id": "nitrous", "label": "Nitrous", "blurb": "B", "system": "nitrous", "max": 4}]}));
+    g.config.set_num("run_nitrous_gain", 0.5).unwrap();
+    g.config.set_num("run_nitrous_level_tank_s", 7.0).unwrap();
+    let id = fitting::car_id(&g);
+    let at = |level: i64| fitting::record(&id, &[("nitrous".into(), level)]);
+    let cfg = |level: i64| fitting::field(&g.catalogue, &g.authored, &g.config, &at(level)).unwrap().cfg;
+    assert!(!cfg(2).bool("nitrous_heatless") && !cfg(2).bool("nitrous_unlimited"));
+    assert!(cfg(3).bool("nitrous_heatless") && !cfg(3).bool("nitrous_unlimited"));
+    assert!(cfg(4).bool("nitrous_heatless") && cfg(4).bool("nitrous_unlimited"));
+    assert_eq!(g.part_change("nitrous", &at(3), &at(4)), "Unlimited, auto, no heat");
+}
+
+fn font() -> Option<ui::FontMetrics> {
+    let bytes = assets::testing::repo_file("build/neutral/fonts/Jersey10.ttf.tapn")?;
+    Some(ui::FontMetrics::from_font(&assets::font::Font::load(&bytes).unwrap()).unwrap())
+}
+
+#[test]
+fn a_nitrous_change_keeps_every_piece_on_the_narrowest_roomy_card() {
+    let (Some(font), Some(mut g)) = (font(), game()) else { return };
+    g.catalogue.parts = config::Value::from_json(&json!({"boosts": [{"id": "nitrous", "label": "Nitrous", "blurb": "B", "system": "nitrous", "max": 4}]}));
+    g.config.set_num("run_nitrous_gain", 0.5).unwrap();
+    g.config.set_num("run_nitrous_level_tank_s", 7.0).unwrap();
+    let id = fitting::car_id(&g);
+    let at = |level: i64| fitting::record(&id, &[("nitrous".into(), level)]);
+    const ICON_W: f32 = 40.0;
+    for (from, to) in [(2, 3), (3, 4)] {
+        let text = g.part_change("nitrous", &at(from), &at(to));
+        for panel in [290.0_f32, 360.0] {
+            let width = panel - 2.0 * ui::theme::PANEL_PAD as f32 - ICON_W - ui::theme::GAP as f32;
+            assert_eq!(game::pages::ready::fit_change(&text, width, &font), text, "{text} at a {width} px card");
+        }
+    }
 }
 
 #[test]

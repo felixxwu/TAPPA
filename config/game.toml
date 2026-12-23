@@ -215,6 +215,8 @@ supercharger_parasitic_coef = 0.0
 # Nitrous
 nitrous_boost_gain = 0.0
 nitrous_tank_seconds = 0.0
+nitrous_unlimited = false
+nitrous_heatless = false
 
 # Engine audio
 engine_volume_db = -6.0

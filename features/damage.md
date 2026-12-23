@@ -166,7 +166,7 @@ together, so "the car is hurt" reads as one state. Each tick `Car` feeds:
 1. **Cooling failure:** the first time HP falls to `cooling_failure_hp_fraction` of max (a quarter in `config/game.toml`),
    `cooling_broken` is set, and stays set until `repair()`.
 2. **Temperature** (`thermal_step`, each tick): adds `engine_heat_c_per_s` × rpm/redline
-   (plus `engine_heat_nitrous_c_per_s` while nitrous delivers, in `Car::after_step`); working
+   (plus `engine_heat_nitrous_c_per_s` while nitrous delivers, in `Car::after_step`, unless `nitrous_heatless`); working
    cooling multiplies it by `engine_cooling_retain_per_s ^ (dt × air)`, where `air` runs from
    `engine_cooling_still_share` standing still to 1 at `engine_cooling_ref_mps` and upwards,
    so it settles where heat in matches heat out. In snow (`car.weather == SNOW_WEATHER`) that
