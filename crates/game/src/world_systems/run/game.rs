@@ -853,12 +853,11 @@ impl Game {
             Screen::Cleared => {
                 let run = self.systems.run.as_ref()?;
                 page.results = Some(crate::pages::results::Results {
-                    title: format!("Stage {} cleared", run.k + 1),
-                    time: if run.penalty_s > 0.0 {
-                        format!("Time {}   Cut penalty +{:.2}s   Target {}", time_text(run.elapsed_s), run.penalty_s, time_text(run.target_s))
-                    } else {
-                        format!("Time {}   Target {}", time_text(run.elapsed_s), time_text(run.target_s))
-                    },
+                    stage: run.k + 1,
+                    stages: run.params.stages,
+                    time_s: run.total_s(),
+                    penalty_s: run.penalty_s,
+                    target_s: run.target_s,
                     lines: vec![("Stage pay", run.pay.stage), ("Speed bonus", run.pay.fast), ("Coins", run.pay.coins), ("Stunts", run.pay.stunts)],
                     purse: self.profile.money,
                 });

@@ -21,7 +21,7 @@ const HUD_GAP: f32 = 18.0;
 
 const PAGES: [&str; 36] = [
     "stats", "leaderboard", "damage",
-    "settings_controls", "settings_dev", "confirm", "results", "results_level_up", "finish", "draft", "draft_confirm", "roadmap", "ready", "gift", "opponents", "list",
+    "settings_controls", "settings_dev", "confirm", "results", "results_settled", "finish", "draft", "draft_confirm", "roadmap", "ready", "gift", "opponents", "list",
     "settings_display", "settings_framerate", "settings_camera", "settings_schemes", "pause_resume", "pause_reset", "pause_photo", "pause_settings", "settings_list", "settings_audio", "wreck",
     "multiplayer", "join_code", "main_in_lobby", "parts", "parts_group", "engines",
     "settings_bindings", "settings_wheel", "settings_devices",
@@ -181,7 +181,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "ready" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("go", "Start stage 4"), game::pages::common::Entry::new(game::pages::ready::TUNE, "Tune car")], ready: Some(sample_ready()), ..Default::default() }),
         "leaderboard" => game::pages::run::build(tree, &game::pages::run::RunPage { id: "Leaderboard".into(), title: "Stage 3 results".into(), header: vec!["Target 1:58.0".into()], list: true, entries: sample_standings(), footer: vec![game::pages::common::Entry::new("continue", "Continue")], ..Default::default() }),
         "damage" => game::pages::run::build(tree, &game::pages::run::RunPage { id: "Damage".into(), damage: Some(sample_damage()), entries: vec![game::pages::common::Entry::new("damage:upgrade", "Upgrade car"), game::pages::common::Entry::new("damage:repair", "Repair")], ..Default::default() }),
-        "results" | "results_level_up" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }),
+        "results" | "results_settled" => game::pages::run::build(tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(sample_results()), ..Default::default() }),
         "settings_audio" => settings::build(tree, SettingsPage::Audio, &SettingsModel { master: 0.5, music: 0.4, ..SettingsModel::default() }),
         "settings_display" => settings::build(tree, SettingsPage::Display, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
         "settings_framerate" => settings::build(tree, SettingsPage::FrameRate, &SettingsModel { fps: game::shell::fps::UNCAPPED, ..SettingsModel::default() }),
@@ -284,8 +284,8 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str) -> Result
         if name == "damage" {
             game::pages::damage::paint(&sample_damage(), 2.0, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
         }
-        if name == "results" || name == "results_level_up" {
-            let t = if name == "results" { 2.7 } else { 5.2 };
+        if name == "results" || name == "results_settled" {
+            let t = if name == "results" { 2.95 } else { 5.2 };
             game::pages::results::paint(&sample_results(), t, Rect::new(0.0, 0.0, FRAME[0], FRAME[1]), &font, &mut list);
         }
         if name == "gift" {
@@ -392,7 +392,7 @@ fn sample_standings() -> Vec<game::pages::common::Entry> {
 }
 
 fn sample_results() -> game::pages::results::Results {
-    game::pages::results::Results { title: "Stage 3 cleared".into(), time: "Time 1:52.4   Target 1:58.0".into(), lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200 }
+    game::pages::results::Results { stage: 3, stages: 6, time_s: 112.4, penalty_s: 2.5, target_s: 118.0, lines: vec![("Stage pay", 2250), ("Speed bonus", 560), ("Coins", 150), ("Stunts", 40)], purse: 8200 }
 }
 
 fn sample_ready() -> game::pages::ready::Ready {

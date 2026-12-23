@@ -18,7 +18,7 @@ pub struct Roadmap {
 
 const PANEL_MAX_W: f32 = 620.0;
 const SIDE: f32 = 24.0;
-const STRIP_H: f32 = 44.0;
+pub(super) const STRIP_H: f32 = 44.0;
 const STRIP_GAP: f32 = 8.0;
 const DETAILS_MIN_W: f32 = 230.0;
 const TARGET: u32 = theme::BODY * 4;
@@ -94,7 +94,8 @@ pub fn paint(m: &Roadmap, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     let k = ease(t, 0.0, 0.25);
     let title = theme::caps(&format!("Stage {} of {}", m.done + 1, m.stages));
     out.shadowed_text(font, &title, (area.x + (area.w - font.width(&title, theme::TITLE)) * 0.5).round(), lay.title_y, theme::TITLE, fade(theme::INK, k));
-    paint_strip(m, t, k, lay.strip, font, out);
+    let filled = |i: usize| if i < m.done { ease(t, 0.2 + i as f32 * CLEAR_S, 0.3) } else { 0.0 };
+    paint_strip(m.stages, Some(m.done), filled, k, lay.strip, font, out);
     faded_box(out, lay.panel, theme::panel_box(1.0, theme::PANEL_PAD), k);
     if let Some(car) = lay.car {
         paint_car(m, k, car, font, out);
@@ -104,14 +105,14 @@ pub fn paint(m: &Roadmap, t: f32, area: Rect, font: &FontMetrics, out: &mut Draw
     paint_details(m, t, k, lay.details, lay.car.is_some(), font, out);
 }
 
-fn paint_strip(m: &Roadmap, t: f32, k: f32, strip: Rect, font: &FontMetrics, out: &mut DrawList) {
-    let step = (strip.w + STRIP_GAP) / m.stages as f32;
-    for i in 0..m.stages {
+pub(super) fn paint_strip(stages: usize, next: Option<usize>, filled: impl Fn(usize) -> f32, k: f32, strip: Rect, font: &FontMetrics, out: &mut DrawList) {
+    let step = (strip.w + STRIP_GAP) / stages as f32;
+    for i in 0..stages {
         let (x, end) = ((strip.x + i as f32 * step).round(), (strip.x + (i + 1) as f32 * step - STRIP_GAP).round());
         let r = Rect::new(x, strip.y, end - x, strip.h);
-        let next = i == m.done;
+        let next = next == Some(i);
         faded_box(out, r, theme::btn_box(if next { theme::SURFACE_HOVER } else { theme::BLACK }, next), k);
-        let fill = if i < m.done { ease(t, 0.2 + i as f32 * CLEAR_S, 0.3) } else { 0.0 };
+        let fill = filled(i);
         out.solid(Rect::new(r.x, r.y, (r.w * fill).round(), r.h), fade(theme::GREEN, k));
         let n = (i + 1).to_string();
         let ink = if fill > 0.5 { theme::BLACK } else if next { theme::INK } else { theme::INK_DIM };

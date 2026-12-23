@@ -658,15 +658,16 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/pages/results.rs`
 
-- `(module)`: The stage-cleared screen's picture: the pay counts in line by line over the run menu, then bursts into coins. The page itself only has Continue.
-- `Results`: What the screen shows.
+- `(module)`: The stage-cleared screen's picture, built like the roadmap: the same stage strip over a panel. The page itself only has Continue.
+- `time_s`: The time the stage is judged on, with `penalty_s` already in it.
 - `lines`: Each source of pay and what it earned.
 - `purse`: The purse with this stage's pay already in it.
-- `ease`: 0 before `start`, easing out to 1 `length` seconds later.
-- `paint`: Paints the screen `t` seconds after it opened, centred in `area`'s upper part.
-- `paint`: The pay lines sit two to a row, to leave room for the button on short screens.
-- `paint`: Scattered but repeatable: a different multiple of an irrational step for each quality.
-- `paint`: A short bounce as the count lands.
+- `SLIDE_PX`: Rows slide in by no more than the panel's padding, so they never cross into the other column.
+- `counted_at`: When the total has finished counting; the total hops, the coins burst and the purse counts from then.
+- `layout`: The block is centred between the top and the Continue button. When the columns get too narrow they stack, with the big figures at title size beside their labels.
+- `time_rows`: In a lobby a player can clear a stage behind the target, because someone else beat it.
+- `paint_column`: Draws the figure at the largest font multiple that fits, and returns its middle, where the coins burst from.
+- `paint_burst`: Scattered but repeatable: a different multiple of an irrational step for each quality.
 
 ## `crates/game/src/pages/ready.rs`
 

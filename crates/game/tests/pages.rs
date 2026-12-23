@@ -257,15 +257,17 @@ fn the_display_toggles_are_reachable_by_nav() {
 fn the_stage_pay_counts_in_and_the_coins_burst_then_go() {
     use game::pages::results::{paint, Results};
     let Some(font) = font() else { return };
-    let r = Results { title: "Stage 1 cleared".into(), time: "t".into(), lines: vec![("a", 100), ("b", 50)], purse: 400 };
+    let r = Results { stage: 1, stages: 3, time_s: 50.0, penalty_s: 0.0, target_s: 55.0, lines: vec![("a", 100), ("b", 50)], purse: 400 };
     assert_eq!(r.total(), 150);
     let quads = |t| {
         let mut out = ui::DrawList::default();
         paint(&r, t, Rect::new(0.0, 0.0, 1280.0, 720.0), &font, &mut out);
-        out.quads.len()
+        out.quads
     };
-    let (early, settled, burst) = (quads(0.1), quads(10.0), quads(2.5));
+    let visible = |t| quads(t).iter().filter(|q| q.color[3] > 0.0).count();
+    let (early, settled, burst) = (visible(0.1), visible(10.0), visible(2.5));
     assert!(early < settled, "lines arrive over time");
+    assert!(quads(0.05)[0].rect[1] < quads(10.0)[0].rect[1], "the title drops in");
     assert!(burst > settled, "coins fly once the total lands, then go");
 }
 
@@ -1938,6 +1940,35 @@ fn the_selected_card_sits_mid_screen_in_any_window_width() {
 
 fn sample_roadmap(opponent: &str) -> game::pages::roadmap::Roadmap {
     game::pages::roadmap::Roadmap { stages: 6, done: 0, retries: 3, car: "rival".into(), opponent: opponent.into(), target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
+}
+
+#[test]
+fn the_stage_results_fit_between_the_title_and_the_continue_button() {
+    use game::pages::results::{self, Results};
+    let Some(font) = font() else { return };
+    let mut stacked = Vec::new();
+    for (w, h) in [(400.0, 640.0), (500.0, 625.0), (640.0, 720.0), (800.0, 720.0), (1280.0, 720.0)] {
+        for (penalty_s, pay) in [(0.0, 40), (12.5, 1_250_000)] {
+            let r = Results { stage: 6, stages: 6, time_s: 612.4, penalty_s, target_s: 618.0, lines: vec![("Stage pay", pay), ("Speed bonus", pay), ("Coins", pay), ("Stunts", 0)], purse: 9 * pay };
+            let area = Rect::new(0.0, 0.0, w, h);
+            let mut tree = Tree::new();
+            let page = game::pages::run::build(&mut tree, &game::pages::run::RunPage { entries: vec![game::pages::common::Entry::new("continue", "Continue")], results: Some(r.clone()), ..Default::default() });
+            tree.layout(page.root, area, &font);
+            let button = tree.n(page.node("continue").unwrap()).rect;
+            let lay = results::layout(&r, area, &font);
+            assert!(lay.title_y >= 0.0 && lay.panel.bottom() < button.y, "{w}x{h}: {:?} meets {button:?}", lay.panel);
+            assert!(if lay.stacked { lay.time.bottom() < lay.pay.y } else { lay.time.right() < lay.pay.x }, "{w}x{h}: the columns meet");
+            stacked.push((w, lay.stacked));
+            let mut out = ui::DrawList::default();
+            results::paint(&r, 10.0, area, &font, &mut out);
+            let shadow = ui::theme::shadow_offset();
+            for q in &out.quads {
+                let [x, y, qw, qh] = q.rect;
+                assert!(x >= 0.0 && x + qw <= w && y >= 0.0 && y + qh <= lay.panel.bottom() + shadow, "{w}x{h}: {:?}", q.rect);
+            }
+        }
+    }
+    assert!(stacked.contains(&(1280.0, false)) && stacked.contains(&(400.0, true)), "{stacked:?}");
 }
 
 #[test]
