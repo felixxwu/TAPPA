@@ -20,7 +20,7 @@ fn blocked(gw: &GameWorld, x: f32) -> Option<u32> {
 #[test]
 fn only_trees_tall_enough_get_a_hitbox_and_a_hit_names_its_tree() {
     let (mut gw, mut trees) = (GameWorld::new(), row());
-    trees.update(&mut gw, 0.0, 0.0);
+    trees.update(&mut gw, &[[0.0, 0.0]]);
     gw.world.step(1.0 / 60.0);
     let tall = blocked(&gw, -10.0).expect("tall tree blocks the ray");
     assert_eq!(blocked(&gw, 0.0), Some(tall), "one body per tile");
@@ -35,7 +35,7 @@ fn only_trees_tall_enough_get_a_hitbox_and_a_hit_names_its_tree() {
 #[test]
 fn felling_removes_that_trees_box_only_and_the_last_one_removes_the_body() {
     let (mut gw, mut trees) = (GameWorld::new(), row());
-    trees.update(&mut gw, 0.0, 0.0);
+    trees.update(&mut gw, &[[0.0, 0.0]]);
     trees.fell(&mut gw, 0);
     gw.world.step(1.0 / 60.0);
     assert_eq!(blocked(&gw, -10.0), None);
@@ -45,7 +45,7 @@ fn felling_removes_that_trees_box_only_and_the_last_one_removes_the_body() {
     trees.fell(&mut gw, 1);
     gw.world.step(1.0 / 60.0);
     assert_eq!(blocked(&gw, 0.0), None);
-    trees.update(&mut gw, 0.0, 0.0);
+    trees.update(&mut gw, &[[0.0, 0.0]]);
     gw.world.step(1.0 / 60.0);
     assert_eq!(blocked(&gw, 0.0), None, "a felled tree stays down when its tile is rebuilt");
 }
@@ -53,11 +53,14 @@ fn felling_removes_that_trees_box_only_and_the_last_one_removes_the_body() {
 #[test]
 fn hitboxes_are_dropped_when_the_car_is_far_and_rebuilt_when_it_returns() {
     let (mut gw, mut trees) = (GameWorld::new(), row());
-    trees.update(&mut gw, 0.0, 0.0);
-    trees.update(&mut gw, 5000.0, 0.0);
+    trees.update(&mut gw, &[[0.0, 0.0]]);
+    trees.update(&mut gw, &[[5000.0, 0.0], [0.0, 0.0]]);
+    gw.world.step(1.0 / 60.0);
+    assert!(blocked(&gw, 0.0).is_some(), "one of the spots is still near");
+    trees.update(&mut gw, &[[5000.0, 0.0]]);
     gw.world.step(1.0 / 60.0);
     assert_eq!(blocked(&gw, 0.0), None);
-    trees.update(&mut gw, 0.0, 0.0);
+    trees.update(&mut gw, &[[0.0, 0.0]]);
     gw.world.step(1.0 / 60.0);
     assert!(blocked(&gw, 0.0).is_some());
 }
@@ -74,10 +77,10 @@ fn trees_near_a_spot_are_the_standing_ones_with_hitboxes_in_reach() {
 #[test]
 fn trees_stood_up_again_get_their_hitboxes_back() {
     let (mut gw, mut trees) = (GameWorld::new(), row());
-    trees.update(&mut gw, 0.0, 0.0);
+    trees.update(&mut gw, &[[0.0, 0.0]]);
     trees.fell(&mut gw, 0);
     trees.stand_all(&mut gw);
-    trees.update(&mut gw, 0.0, 0.0);
+    trees.update(&mut gw, &[[0.0, 0.0]]);
     gw.world.step(1.0 / 60.0);
     let body = blocked(&gw, -10.0).expect("the felled tree blocks the way again");
     assert_eq!(blocked(&gw, 0.0), Some(body), "still one body per tile");

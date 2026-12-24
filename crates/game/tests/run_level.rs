@@ -578,6 +578,25 @@ fn a_car_parked_across_a_ground_tile_edge_stands_still_while_the_menu_camera_fli
 }
 
 #[test]
+fn trees_round_the_car_stay_solid_while_the_camera_is_elsewhere() {
+    let Some(mut game) = load() else { return };
+    game.run_menu_boot();
+    for _ in 0..240 {
+        game.tick(&TickInput::default());
+    }
+    let (eye, car) = (game.flyover_view().unwrap().transform.origin, game.car.vehicle.transform.origin);
+    assert!((eye.x - car.x).hypot(eye.z - car.z) > 200.0, "the camera flew somewhere else");
+    let trees = game.trees.as_ref().unwrap();
+    let near = trees.standing_near(car.x, car.z, trees.params.collision_m);
+    assert!(!near.is_empty(), "trees line the road");
+    for (id, _) in near {
+        let [x, y, z] = trees.center(id);
+        let hit = game.world.world.cast_ray([x - 1.0, y, z], [x + 1.0, y, z], 1, None);
+        assert!(hit.is_some_and(|h| trees.hit(h.body, 0).is_some()), "the car would drive through tree {id}");
+    }
+}
+
+#[test]
 fn a_run_starts_with_the_tuning_its_car_was_given_before() {
     let Some(mut game) = load() else { return };
     let car = game.catalogue_ids()[0].clone();

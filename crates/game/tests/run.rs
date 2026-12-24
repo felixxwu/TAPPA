@@ -1395,7 +1395,7 @@ fn a_tree_the_replayed_car_runs_into_keeps_its_hitbox() {
     let xf = vec![1.0, 0.0, 0.0, at.x, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, at.z];
     let params = TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 0.5, full_height: 100.0, collision_m: 50.0 };
     let mut trees = Trees::new(xf, vec![0, 1], 1, 100.0, params);
-    trees.update(&mut g.world, at.x, at.z);
+    trees.update(&mut g.world, &[[at.x, at.z]]);
     g.trees = Some(trees);
     assert!(g.start_stage_replay());
     for _ in 0..driven.len() {

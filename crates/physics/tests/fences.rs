@@ -1,6 +1,7 @@
 //! The level's fences and hedges as colliders: they stand exactly where the drawn ones do.
 
 use physics::static_world::Fences;
+use physics::world::GameWorld;
 use props::{clear_of_road, Surface};
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -57,4 +58,18 @@ fn a_hedge_is_solid_on_both_sides_of_a_road_and_open_across_it() {
         assert!(!solid.is_empty());
         assert!(solid.iter().all(|&(x, z)| clear_of_road(road_distance(x as f32 / 100.0, z as f32 / 100.0) + 0.02, ROAD_HALF_M)), "{line}");
     }
+}
+
+#[test]
+fn fences_are_solid_round_every_spot_asked_for_and_dropped_far_from_all_of_them() {
+    let line = json!({"kind": "fence", "pts": [[-20.0, 10.0], [20.0, 10.0]]});
+    let mut f = Fences::new(&[line], &|_, _| 0.0, &|_, _| (100.0, ROAD_HALF_M));
+    let mut gw = GameWorld::new();
+    let mut solid = |spots: &[[f32; 2]]| {
+        f.update(&mut gw, spots);
+        gw.world.step(1.0 / 60.0);
+        gw.world.cast_ray([1.0, 0.5, 5.0], [1.0, 0.5, 15.0], 1, None).is_some()
+    };
+    assert!(solid(&[[5000.0, 0.0], [0.0, 0.0]]));
+    assert!(!solid(&[[5000.0, 0.0]]));
 }

@@ -247,12 +247,12 @@ impl Game {
             let shape = Shape::height_map(&c.samples, c.n as u32, c.n as u32).scaled([c.stride as f32, 1.0, c.stride as f32]);
             level.ground.insert(t, (self.world.add_static(&shape, c.position, 1, 1), c.stride));
         }
-        let (x, z) = (here[0] as f32, here[1] as f32);
+        let spots = [[here[0] as f32, here[1] as f32], [car.x, car.z]];
         if let Some(trees) = self.trees.as_mut() {
-            trees.update(&mut self.world, x, z);
+            trees.update(&mut self.world, &spots);
         }
         if let Some(fences) = self.fences.as_mut() {
-            fences.update(&mut self.world, x, z);
+            fences.update(&mut self.world, &spots);
         }
         let far_reach = self.config.f64("ground_cover_far_reach");
         let bake = &streamer.terrain.bake;

@@ -119,25 +119,27 @@ impl Trees {
         out
     }
 
-    pub fn update(&mut self, gw: &mut GameWorld, x: f32, z: f32) {
+    pub fn update(&mut self, gw: &mut GameWorld, spots: &[[f32; 2]]) {
         let near = self.params.collision_m;
-        let mut far: Vec<usize> = self.tiles.keys().copied().filter(|&i| self.distance_to(i, x, z) > near * 2.0).collect();
+        let mut far: Vec<usize> = self.tiles.keys().copied().filter(|&i| spots.iter().all(|&[x, z]| self.distance_to(i, x, z) > near * 2.0)).collect();
         far.sort_unstable();
         for i in far {
             gw.remove(self.tiles.remove(&i).unwrap().body);
         }
-        for i in self.cells_near(x, z, near) {
-            if self.tiles.contains_key(&i) || self.distance_to(i, x, z) > near {
-                continue;
+        for &[x, z] in spots {
+            for i in self.cells_near(x, z, near) {
+                if self.tiles.contains_key(&i) || self.distance_to(i, x, z) > near {
+                    continue;
+                }
+                let (first, end) = (self.tile_first[i] as usize, self.tile_first[i + 1] as usize);
+                let ids = self.boxes(first, end);
+                if ids.is_empty() {
+                    continue;
+                }
+                let body = gw.add_static(&self.shape(&ids), [0.0; 3], 1, 1);
+                gw.set_name(body, "Collision");
+                self.tiles.insert(i, TileBody { body, ids });
             }
-            let (first, end) = (self.tile_first[i] as usize, self.tile_first[i + 1] as usize);
-            let ids = self.boxes(first, end);
-            if ids.is_empty() {
-                continue;
-            }
-            let body = gw.add_static(&self.shape(&ids), [0.0; 3], 1, 1);
-            gw.set_name(body, "Collision");
-            self.tiles.insert(i, TileBody { body, ids });
         }
     }
 
@@ -247,12 +249,15 @@ impl Fences {
         self.chunks.get(&key).map(|v| v.as_slice()).unwrap_or(&[])
     }
 
-    pub fn update(&mut self, gw: &mut GameWorld, x: f32, z: f32) {
+    pub fn update(&mut self, gw: &mut GameWorld, spots: &[[f32; 2]]) {
         let dist = |k: &(i32, i32)| {
             let (ox, oz) = (k.0 as f32 * CHUNK_M, k.1 as f32 * CHUNK_M);
-            let dx = (ox - x).max(x - (ox + CHUNK_M)).max(0.0);
-            let dz = (oz - z).max(z - (oz + CHUNK_M)).max(0.0);
-            (dx * dx + dz * dz).sqrt()
+            let to = |&[x, z]: &[f32; 2]| {
+                let dx = (ox - x).max(x - (ox + CHUNK_M)).max(0.0);
+                let dz = (oz - z).max(z - (oz + CHUNK_M)).max(0.0);
+                (dx * dx + dz * dz).sqrt()
+            };
+            spots.iter().map(to).fold(f32::MAX, f32::min)
         };
         let mut far: Vec<(i32, i32)> = self.live.keys().copied().filter(|k| dist(k) > FENCE_REACH_M * 2.0).collect();
         far.sort_unstable();

@@ -387,7 +387,7 @@ fn speed_after_felling_a_small_tree(wall: Option<([f32; 3], [f32; 3])>) -> f32 {
     let xf = vec![1.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 0.0, 1.0, -8.0];
     let params = TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 2.0, full_height: 16.0, collision_m: 50.0 };
     let mut trees = Trees::new(xf, vec![0, 1], 1, 100.0, params);
-    trees.update(&mut sim.gw, 0.0, 0.0);
+    trees.update(&mut sim.gw, &[[0.0, 0.0]]);
     if let Some((half, at)) = wall {
         sim.gw.add_static(&Shape::boxed(half), at, 1, 1);
     }
@@ -419,7 +419,7 @@ fn the_tree_the_car_hits_is_the_one_that_falls() {
     let params = TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 2.0, full_height: 16.0, collision_m: 50.0 };
     let mut trees = Trees::new(xf, vec![0, 4], 1, 100.0, params);
     let mut sim = Sim::new(&baseline_car(), |_| {}).unwrap();
-    trees.update(&mut sim.gw, 0.0, 0.0);
+    trees.update(&mut sim.gw, &[[0.0, 0.0]]);
     sim.set_velocity([0.0, 0.0, -20.0]);
     for _ in 0..60 {
         sim.car.tick(&mut sim.gw, &CarInput::default(), None, Some(&mut trees), None);
@@ -434,7 +434,7 @@ fn first_felling_between_two_trees(heights: [f32; 2], speed: f32) -> (Vec<u32>, 
     let params = TreeParams { radius: 0.5, height: 6.0, min_hitbox_height: 2.0, full_height: 16.0, collision_m: 50.0 };
     let mut trees = Trees::new(xf, vec![0, 2], 1, 100.0, params);
     let mut sim = Sim::new(&baseline_car(), |_| {}).unwrap();
-    trees.update(&mut sim.gw, 0.0, 0.0);
+    trees.update(&mut sim.gw, &[[0.0, 0.0]]);
     sim.set_velocity([0.0, 0.0, -speed]);
     for _ in 0..120 {
         sim.car.tick(&mut sim.gw, &CarInput::default(), None, Some(&mut trees), None);

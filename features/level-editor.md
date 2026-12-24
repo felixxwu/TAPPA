@@ -117,7 +117,7 @@ height and satellite colour.
   on the nearest road, or at the run's checkpoint during a run (`Game::reset_to_road`,
   `crates/game/src/world_systems/mod.rs`), and so does the off-road timer
   (`off_road_reset_timeout_s`);
-- tree hitboxes near the car (`physics::static_world::Trees`) and felled trees
+- tree hitboxes near the car and the camera's focus (`physics::static_world::Trees`) and felled trees
   (`crates/game/src/trees.rs`), see [trees.md](trees.md);
 - fences and hedges (`physics::static_world::Fences`: box colliders per span, skipping spans
   within road half-width + 0.75 m of a road; meshes from `crates/props` `fences`, the same code
