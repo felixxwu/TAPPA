@@ -28,6 +28,7 @@ impl Shell {
                 }
                 Effect::DevMoney => game.dev_add_money(game::pages::settings::DEV_MONEY_GRANT),
                 Effect::DevWeather(id) => game.dev_force_weather(&id),
+                Effect::OpenMap if !game.can_open_map() => {}
                 Effect::OpenMap => {
                     let screen = self.safe_size();
                     if let Some(l) = &mut self.live {

@@ -78,7 +78,7 @@ the distance left is a small black box at the bottom middle of the minimap
 (`chrome::paint_minimap_readout`, `distance_text`); stunt messages sit just above the
 minimap (`chrome::paint_stunt`). `banner.rs` draws the "State sent" / "Photo saved" band.
 
-M / Select or the pause menu's Map row replaces the HUD with the full-screen map
+Except during a run (`Game::can_open_map`), M / Select or the pause menu's Map row replaces the HUD with the full-screen map
 (`LiveHud::paint_map`; [rust-game.md](rust-game.md)): the level picture at screen resolution
 with margins, the car arrow, the teleport target ring on the nearest road point, a pointer
 dot or centre crosshair, and the bottom-left `< Back` button. The game pauses and touch

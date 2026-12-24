@@ -360,7 +360,7 @@ impl Shell {
                 let was_open = live.page.open;
                 live.page.anywhere = teleport_anywhere(game);
                 if !was_open {
-                    if m == MapInput::Toggle {
+                    if m == MapInput::Toggle && game.can_open_map() {
                         let t = &game.car.vehicle.transform;
                         live.open_at([t.origin.x, t.origin.z], screen);
                     }

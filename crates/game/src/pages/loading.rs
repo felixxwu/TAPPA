@@ -12,7 +12,7 @@ pub const MAX_DOTS: usize = 3;
 
 pub const TIPS: [&str; 28] = [
     "Free roam lets you drive any car with any upgrade, anywhere. It pays nothing.",
-    "Press M or the pad's Select button for the map and pick a road to teleport to.",
+    "In free roam, press M or the pad's Select button for the map and pick a road to teleport to.",
     "A rally run is a chain of timed stages: beat the target time on each to go on.",
     "Every run starts in a stock car. Upgrades picked between stages last for that run.",
     "Finish slower than the target time and the run is over.",

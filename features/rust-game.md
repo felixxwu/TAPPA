@@ -275,7 +275,8 @@ through `ui::DrawList`. The whole map shows from the start.
 - `live.rs` (`LiveHud`): composes the minimap and `Nav`; the minimap picture is repainted on
   a worker through `take_job` (`repaint_minimap`).
 - Full-screen map (`hud/map_page.rs`, `app/src/map_input.rs`, `LiveHud`): opened from play
-  with M / Select or the pause menu's Map row (which closes the menu and raises the map); the
+  with M / Select or the pause menu's Map row (which closes the menu and raises the map), but
+  never during a run, where its teleport would skip road (`Game::can_open_map`); the
   game pauses while it is up (`Shell::holds_input`). `MapPage` stores the view in screen
   pixels per metre: wheel zooms around the pointer, `+`/`-` and shoulder buttons zoom around
   the centre, the right stick zooms (`MapPage::zoom_held`, up zooms in), two-finger touch

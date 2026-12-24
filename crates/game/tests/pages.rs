@@ -2175,7 +2175,7 @@ fn bottom_buttons_are_raised_further_than_the_side_margin() {
 
 #[test]
 fn pause_rows_go_from_the_stage_to_the_car_to_settings_with_leaving_last() {
-    let keys = |extras: &[&str], on_stage: bool| pause::entries(&PauseModel { extras: extras.iter().map(|e| e.to_string()).collect(), on_stage }).into_iter().map(|e| e.key).collect::<Vec<_>>();
+    let keys = |extras: &[&str], no_map: bool| pause::entries(&PauseModel { extras: extras.iter().map(|e| e.to_string()).collect(), no_map }).into_iter().map(|e| e.key).collect::<Vec<_>>();
     assert_eq!(keys(&["Restart stage", "Quit run"], true), ["Resume", "Restart stage", "Reset to road", "Car", "Photo Mode", "Settings", "Quit run"]);
     assert_eq!(keys(&["Change car", "Upgrades", "Leave free roam"], false), ["Resume", "Reset to road", "Map", "Car", "Photo Mode", "Settings", "Leave free roam"]);
 }

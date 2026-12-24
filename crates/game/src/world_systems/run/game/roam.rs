@@ -25,17 +25,21 @@ impl Game {
         self.place_car_on_road(at);
     }
 
+    pub fn can_open_map(&self) -> bool {
+        self.systems.run.is_none()
+    }
+
     pub fn roaming(&self) -> bool {
         self.systems.roam.is_some()
     }
 
     pub fn pause_model(&self) -> PauseModel {
         if self.roaming() {
-            PauseModel { extras: [CHANGE_CAR, UPGRADES, LEAVE].map(String::from).to_vec(), on_stage: false }
+            PauseModel { extras: [CHANGE_CAR, UPGRADES, LEAVE].map(String::from).to_vec(), no_map: !self.can_open_map() }
         } else if let Some(run) = &self.systems.run {
             let mut m = PauseModel::run();
-            m.on_stage = self.systems.run_screen == super::Screen::Stage;
-            if m.on_stage && self.systems.lobby.is_none() && run.can_restart() {
+            m.no_map = !self.can_open_map();
+            if self.systems.run_screen == super::Screen::Stage && self.systems.lobby.is_none() && run.can_restart() {
                 m.extras.insert(0, super::RESTART_STAGE.into());
             }
             if self.systems.lobby.as_ref().is_some_and(|l| !l.is_host()) {

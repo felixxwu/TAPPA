@@ -7,12 +7,12 @@ use ui::{NodeId, Tree};
 #[derive(Clone, Debug, Default)]
 pub struct PauseModel {
     pub extras: Vec<String>,
-    pub on_stage: bool,
+    pub no_map: bool,
 }
 
 impl PauseModel {
     pub fn run() -> PauseModel {
-        PauseModel { extras: vec!["Quit run".into()], on_stage: false }
+        PauseModel { extras: vec!["Quit run".into()], no_map: false }
     }
 }
 
@@ -26,7 +26,7 @@ pub fn entries(m: &PauseModel) -> Vec<Entry> {
     let mut e = vec![row("Resume")];
     e.extend(restart.into_iter().map(row));
     e.push(row("Reset to road"));
-    if !m.on_stage {
+    if !m.no_map {
         e.push(row("Map"));
     }
     e.push(Entry::new(CAR_MENU, "Car  >"));
