@@ -1017,6 +1017,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `fog_end`: Thicker weather pulls the far end of the fog in.
 - `weather_look`: The sky and light to draw this tick.
 - `show_weather`: The condition goes to the config, the tyres and the crosswind, and its look arrives at once.
+- `put_car_in_weather`: The part of a weather the driven car feels (grip, wind, config), so a car swapped in mid-fade gets it without the look jumping to the end.
 - `headlight_amount`: How strongly the shown weather switches the headlights on.
 - `tick_weather`: The drive clock runs and a new hold slot swaps the weather.
 - `tick_weather`: In free roam a new weather fades in over `level_weather_fade_s`; a run stage starts in its own at once.

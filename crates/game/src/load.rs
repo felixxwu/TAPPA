@@ -157,7 +157,7 @@ impl Game {
         self.set_car_locals(setup);
         let weather = self.systems.shown.clone();
         if !weather.is_empty() {
-            self.show_weather(&weather);
+            self.put_car_in_weather(&weather);
         }
         crate::fitting::start(self);
         if worn.hp > 0.0 {

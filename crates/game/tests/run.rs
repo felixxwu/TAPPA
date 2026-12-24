@@ -1215,6 +1215,20 @@ fn weather_fades_in_slowly_in_free_roam_and_at_once_on_a_stage() {
 }
 
 #[test]
+fn changing_car_while_the_weather_fades_in_does_not_finish_the_fade() {
+    let Some(mut g) = game() else { return };
+    g.systems.roam = Some(String::new());
+    g.dev_force_weather("night");
+    g.tick_weather();
+    let fade = g.weather_fade();
+    assert!(fade < 0.5);
+    let setup = g.catalogue.apply_car(&mut g.authored.clone(), &g.authored, 0);
+    g.swap_car(&setup);
+    assert_eq!(g.weather_fade(), fade);
+    assert_eq!((g.car.weather.as_str(), g.car.drivetrain.cfg.weather.as_str()), ("night", "night"), "the new car drives in the new weather");
+}
+
+#[test]
 fn a_drivetrain_conversion_costs_weight_and_leaves_power_and_brakes() {
     let Some(g) = game() else { return };
     let car = first_car(&g);

@@ -76,7 +76,8 @@ No consumer changes unless the condition needs a new kind of feature.
   `level_weather_fade_s` (`weather::blend`, smoothstep). `Look::night_sky` is the night sky's share (0..1) and
   blends the same way, so the sky crossfades between day and night over the whole fade: the renderer draws the day panorama,
   then the night panorama over it with that share as its alpha (a second sky draw, only while the share is between 0 and 1). Outside free roam
-  (runs, menus) the switch is immediate.
+  (runs, menus) the switch is immediate. Changing car or fitting another engine mid-fade (`Game::swap_car`) gives the new car the
+  weather's grip and wind through `Game::put_car_in_weather` and leaves the fade running.
 - **Fog thickness is the fog's far end:** `Look::fog_end = level_fog_end_m / fog_density_mult`.
 - **Brightness** is `Look::light` (the row's `sun_energy_mult`), sent as the world-light
   entry of the shared shader params (`render::params::set_weather`) and the car's

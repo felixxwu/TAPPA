@@ -295,6 +295,14 @@ impl Game {
         self.systems.look = (look, look);
         self.systems.fade = 1.0;
         self.systems.lights = id.to_string();
+        self.put_car_in_weather(id);
+        self.systems.shown = id.to_string();
+        if let Some(s) = self.spectators.as_mut() {
+            s.set_weather(id);
+        }
+    }
+
+    pub(crate) fn put_car_in_weather(&mut self, id: &str) {
         let _ = self.config.set("weather", Cv::Str(id.to_string()));
         self.car.weather = id.to_string();
         self.car.drivetrain.cfg.weather = id.to_string();
@@ -303,10 +311,6 @@ impl Game {
         self.car.wind = Catalogue::by_id(&self.systems.weather_rows, id)
             .and_then(|r| r.get("wind"))
             .map(|b| Wind { strength: field(b, "strength"), gust: field(b, "gust"), dir_deg: field(b, "dir_deg"), seed });
-        self.systems.shown = id.to_string();
-        if let Some(s) = self.spectators.as_mut() {
-            s.set_weather(id);
-        }
     }
 
     pub fn headlight_amount(&self) -> f32 {
