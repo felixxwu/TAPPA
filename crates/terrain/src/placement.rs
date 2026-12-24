@@ -1,10 +1,9 @@
 //! Ground-cover placement and tuft meshes (`placements`, `build_tuft`, `build_far_bush`): where every tuft stands and what one looks like.
 
-use crate::cover::{hash2, is_bush};
+use crate::cover::{self, is_bush, tufts_in_cell};
 use gdcompat::{Color, Rng, Vec3};
 use serde_json::Value;
 
-const MAX_PER_LAYER: f64 = 15.0;
 const DEG: f64 = std::f64::consts::PI / 180.0;
 const TAU: f64 = std::f64::consts::TAU;
 const PI: f64 = std::f64::consts::PI;
@@ -77,9 +76,8 @@ pub fn placements(
                 continue;
             }
             for (li, layer) in layers.iter().enumerate() {
-                let salt = (id * 8 + li as i64 + 1) * 64;
-                let n = MAX_PER_LAYER.min((layer[1].as_f64().unwrap_or(0.0) + hash2(cc, rr, salt + 63)).floor()) as i64;
-                if n <= 0 {
+                let tufts = tufts_in_cell(grid, [cc, rr], id, li, layer[1].as_f64().unwrap_or(0.0));
+                if tufts.len() == 0 {
                     continue;
                 }
                 let key = format!("{id}:{li}");
@@ -93,11 +91,7 @@ pub fn placements(
                 if far {
                     slot(&mut far_lists, &key);
                 }
-                for k in 0..n {
-                    let x = wx + hash2(cc, rr, salt + k * 4);
-                    let z = wz + hash2(cc, rr, salt + k * 4 + 1);
-                    let yaw = hash2(cc, rr, salt + k * 4 + 2) * TAU;
-                    let sc = 0.7 + 0.6 * hash2(cc, rr, salt + k * 4 + 3);
+                for cover::Tuft { x, z, yaw, scale: sc } in tufts {
                     let (cy, sy) = (yaw.cos() * sc, yaw.sin() * sc);
                     let y = sink.map_or_else(|| height(x, z), |(r, deepest)| sunk_height(height, x, z, r * sc, deepest * sc));
                     let t = [cy, 0.0, sy, x, 0.0, sc, 0.0, y, -sy, 0.0, cy, z].map(|v| v as f32);

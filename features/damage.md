@@ -138,7 +138,7 @@ speed, and the resulting deceleration feeds the rule above for a light chip.
   saplings via `Trees::saplings`). Entering a bush above `bush_min_speed_kmh` (one-shot,
   re-arms on leaving) applies `bush_drag_strength` and a yaw torque from `drag_torque` that
   swings the nose toward the bush (zero head-on, strongest side-on). The hit radius is
-  `bush_hit_radius_frac` of the drawn radius, so clipping the edge is forgiven, and is measured
+  `bush_hit_radius_frac` of the radius that bush is drawn at (`terrain::cover::bush_spots`), so clipping the edge is forgiven, and is measured
   from the line down the middle of the car (`CarSpine`), so the nose and tail count too. A car
   jumping clear over a bush (`flies_over`: its lowest point is above the bush's top) isn't touched.
 - **Spectators**: each one knocked over applies `spectator_drag_strength`

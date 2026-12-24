@@ -476,7 +476,7 @@ fn speed_lost_over_a_bush(lift: f32, height: f32) -> f32 {
     sim.car.vehicle.sync(&mut sim.gw);
     let params = BushParams { hit_radius_frac: 1.0, drag_strength: 0.2, drag_torque: 0.0, min_speed_mps: 1.0 };
     let mut bushes = Bushes::new(params);
-    bushes.tiles.insert([0, 0], vec![BushField::new(vec![[0.0, height, sim.pos().z - 1.5]], 1.0, &params)]);
+    bushes.tiles.insert([0, 0], BushField::new(vec![[0.0, height, sim.pos().z - 1.5, 1.0]]));
     for _ in 0..12 {
         sim.car.tick(&mut sim.gw, &CarInput::default(), None, None, Some(&mut bushes));
     }
@@ -502,7 +502,7 @@ fn speed_lost_sliding_beside_a_bush(from_centre: impl Fn(f32, f32) -> [f32; 2]) 
     let params = BushParams { hit_radius_frac: 1.0, drag_strength: 0.2, drag_torque: 0.0, min_speed_mps: 1.0 };
     let mut bushes = Bushes::new(params);
     let at = sim.pos();
-    bushes.tiles.insert([0, 0], vec![BushField::new(vec![[at.x + x, 4.0, at.z + z]], 1.0, &params)]);
+    bushes.tiles.insert([0, 0], BushField::new(vec![[at.x + x, 4.0, at.z + z, 1.0]]));
     sim.car.tick(&mut sim.gw, &CarInput::default(), None, None, Some(&mut bushes));
     10.0 - sim.car.vehicle.linear_velocity.x
 }

@@ -22,8 +22,7 @@ impl BushParams {
 }
 
 pub struct BushField {
-    bushes: Vec<[f32; 3]>,
-    hit_radius: f64,
+    bushes: Vec<[f32; 4]>,
     inside: HashSet<usize>,
 }
 
@@ -61,8 +60,8 @@ impl CarSpine {
 }
 
 impl BushField {
-    pub fn new(bushes: Vec<[f32; 3]>, bush_radius: f64, p: &BushParams) -> BushField {
-        BushField { bushes, hit_radius: (bush_radius * p.hit_radius_frac).max(0.01), inside: HashSet::new() }
+    pub fn new(bushes: Vec<[f32; 4]>) -> BushField {
+        BushField { bushes, inside: HashSet::new() }
     }
 
     fn step(&mut self, car: &Car, spine: &CarSpine, gw: &mut GameWorld, p: &BushParams) {
@@ -73,9 +72,9 @@ impl BushField {
         let lv = car.vehicle.linear_velocity;
         let speed = lv.length() as f64;
         let mut now = HashSet::new();
-        for (idx, &[x, height, z]) in self.bushes.iter().enumerate() {
+        for (idx, &[x, height, z, radius]) in self.bushes.iter().enumerate() {
             let touch = spine.nearest(x, z);
-            if (x - touch.x).hypot(z - touch.z) as f64 >= self.hit_radius {
+            if (x - touch.x).hypot(z - touch.z) as f64 >= radius as f64 * p.hit_radius_frac {
                 continue;
             }
             let entered = !self.inside.contains(&idx);
@@ -120,7 +119,7 @@ const KEEP_RING: i64 = 2;
 
 pub struct Bushes {
     pub params: BushParams,
-    pub tiles: BTreeMap<[i64; 2], Vec<BushField>>,
+    pub tiles: BTreeMap<[i64; 2], BushField>,
 }
 
 impl Bushes {
@@ -128,23 +127,21 @@ impl Bushes {
         Bushes { params, tiles: BTreeMap::new() }
     }
 
-    pub fn stream(&mut self, car: [f64; 2], tile_m: f64, build: impl Fn([i64; 2], &BushParams) -> Vec<BushField>) {
+    pub fn stream(&mut self, car: [f64; 2], tile_m: f64, build: impl Fn([i64; 2]) -> Vec<[f32; 4]>) {
         let under = car.map(|v| (v / tile_m).floor() as i64);
         self.tiles.retain(|t, _| (t[0] - under[0]).abs().max((t[1] - under[1]).abs()) <= KEEP_RING);
         for dx in -BUILD_RING..=BUILD_RING {
             for dz in -BUILD_RING..=BUILD_RING {
                 let t = [under[0] + dx, under[1] + dz];
-                self.tiles.entry(t).or_insert_with(|| build(t, &self.params));
+                self.tiles.entry(t).or_insert_with(|| BushField::new(build(t)));
             }
         }
     }
 
     pub fn step(&mut self, car: &Car, gw: &mut GameWorld) {
         let spine = CarSpine::of(car);
-        for fields in self.tiles.values_mut() {
-            for f in fields {
-                f.step(car, &spine, gw, &self.params);
-            }
+        for field in self.tiles.values_mut() {
+            field.step(car, &spine, gw, &self.params);
         }
     }
 }
@@ -159,7 +156,7 @@ mod tests {
         let mut bushes = Bushes::new(BushParams { hit_radius_frac: 1.0, drag_strength: 0.1, drag_torque: 0.0, min_speed_mps: 1.0 });
         let built = Cell::new(0);
         let mut stream = |x: f64| {
-            bushes.stream([x, -5.0], 10.0, |_, _| {
+            bushes.stream([x, -5.0], 10.0, |_| {
                 built.set(built.get() + 1);
                 Vec::new()
             });

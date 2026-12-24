@@ -99,47 +99,43 @@ pub fn hash2(x: i64, y: i64, s: i64) -> f64 {
 pub const COVER_TILE: f64 = 32.0;
 const MAX_PER_LAYER: f64 = 15.0;
 
-pub fn bush_spots(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2]) -> Vec<(Vec<[f32; 3]>, f64)> {
+pub struct Tuft {
+    pub x: f64,
+    pub z: f64,
+    pub yaw: f64,
+    pub scale: f64,
+}
+
+pub fn tufts_in_cell(grid: i64, [cc, rr]: [i64; 2], id: i64, layer: usize, density: f64) -> impl ExactSizeIterator<Item = Tuft> {
+    let half = grid as f64 / 2.0;
+    let salt = (id * 8 + layer as i64 + 1) * 64;
+    let n = MAX_PER_LAYER.min((density + hash2(cc, rr, salt + 63)).floor()) as u32;
+    (0..n).map(move |k| {
+        let roll = |i: i64| hash2(cc, rr, salt + k as i64 * 4 + i);
+        Tuft { x: cc as f64 - half + roll(0), z: rr as f64 - half + roll(1), yaw: roll(2) * std::f64::consts::TAU, scale: 0.7 + 0.6 * roll(3) }
+    })
+}
+
+pub fn bush_spots(cov: &[u8], grid: i64, kinds: &Value, tile: [i64; 2]) -> Vec<[f32; 4]> {
     let half = grid as f64 / 2.0;
     let (x0, z0) = (tile[0] as f64 * COVER_TILE, tile[1] as f64 * COVER_TILE);
     let c0 = ((x0 + half).floor() as i64).max(0);
     let c1 = ((x0 + COVER_TILE + half).ceil() as i64 - 1).min(grid - 1);
     let r0 = ((z0 + half).floor() as i64).max(0);
     let r1 = ((z0 + COVER_TILE + half).ceil() as i64 - 1).min(grid - 1);
-    let mut keys: Vec<(i64, usize)> = Vec::new();
-    let mut lists: Vec<(Vec<[f32; 3]>, f64)> = Vec::new();
+    let mut spots = Vec::new();
     for rr in r0..=r1 {
         for cc in c0..=c1 {
             let id = cov.get((rr * grid + cc) as usize).copied().unwrap_or(0) as i64;
             let Some(layers) = (id != 0).then(|| kinds.get(id.to_string())).flatten().and_then(|v| v.as_array()) else { continue };
-            for (li, layer) in layers.iter().enumerate() {
-                let recipe = &layer[0];
-                if !is_bush(recipe) {
-                    continue;
-                }
-                let salt = (id * 8 + li as i64 + 1) * 64;
-                let n = MAX_PER_LAYER.min((layer[1].as_f64().unwrap_or(0.0) + hash2(cc, rr, salt + 63)).floor()) as i64;
-                if n <= 0 {
-                    continue;
-                }
-                let at = match keys.iter().position(|k| *k == (id, li)) {
-                    Some(i) => i,
-                    None => {
-                        keys.push((id, li));
-                        lists.push((Vec::new(), recipe["bushRadius"].as_f64().unwrap_or(0.0)));
-                        lists.len() - 1
-                    }
-                };
-                let height = recipe["bushHeight"].as_f64().unwrap_or(0.0) as f32;
-                for k in 0..n {
-                    let x = cc as f64 - half + hash2(cc, rr, salt + k * 4);
-                    let z = rr as f64 - half + hash2(cc, rr, salt + k * 4 + 1);
-                    lists[at].0.push([x as f32, height, z as f32]);
-                }
+            for (li, layer) in layers.iter().enumerate().filter(|(_, l)| is_bush(&l[0])) {
+                let size = |k: &str| layer[0][k].as_f64().unwrap_or(0.0);
+                let (height, radius) = (size("bushHeight"), size("bushRadius"));
+                spots.extend(tufts_in_cell(grid, [cc, rr], id, li, layer[1].as_f64().unwrap_or(0.0)).map(|t| [t.x, height * t.scale, t.z, radius * t.scale].map(|v| v as f32)));
             }
         }
     }
-    lists
+    spots
 }
 
 pub fn cover_id(cov: &[u8], grid: i64, x: f64, z: f64) -> i64 {
@@ -184,12 +180,22 @@ mod tests {
         let cov = vec![1u8; (grid * grid) as usize];
         let kinds = serde_json::json!({"1": [[{"shape": "blades"}, 3.0], [{"shape": "bush", "bushRadius": 0.7, "bushHeight": 0.6}, 2.0]]});
         let spots = bush_spots(&cov, grid, &kinds, [1, -1]);
-        assert_eq!(spots.len(), 1);
-        let (pts, r) = &spots[0];
-        assert_eq!(*r, 0.7);
-        assert!(pts.len() >= 2 * 32 * 32);
-        assert!(pts.iter().all(|p| (32.0..=64.0).contains(&p[0]) && (-32.0..=0.0).contains(&p[2])), "a bush left its tile");
-        assert!(pts.iter().all(|p| p[1] == 0.6));
+        assert!(spots.len() >= 2 * 32 * 32);
+        assert!(spots.iter().all(|p| (32.0..=64.0).contains(&p[0]) && (-32.0..=0.0).contains(&p[2])), "a bush left its tile");
+    }
+
+    #[test]
+    fn the_car_meets_every_bush_where_it_is_drawn_and_at_the_size_it_is_drawn() {
+        let grid = 64;
+        let cov = vec![1u8; (grid * grid) as usize];
+        let kinds = serde_json::json!({"1": [[{"shape": "bush", "bushRadius": 0.5, "bushHeight": 2.0}, 1.5]]});
+        let met = bush_spots(&cov, grid, &kinds, [0, 0]);
+        let drawn = crate::placement::placements(&cov, grid, &kinds, [0.0, 0.0], 1.0, &|_, _| 0.0, 0.0, Some(([0.0, 0.0], [32.0, 32.0])));
+        let drawn: Vec<[f32; 4]> = drawn.near[0].1.chunks_exact(12).map(|t| [t[3], t[5] * 2.0, t[11], t[5] * 0.5]).collect();
+        assert_eq!(met.len(), drawn.len());
+        for (met, drawn) in met.iter().zip(&drawn) {
+            assert!(met.iter().zip(drawn).all(|(a, b)| (a - b).abs() < 1e-5), "met {met:?}, drawn {drawn:?} (x, height, z, radius)");
+        }
     }
 
     #[test]

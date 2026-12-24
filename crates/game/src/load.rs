@@ -8,7 +8,7 @@ use config::{CarSetup, Config};
 use engine_sim::surface::Surface;
 use gdcompat::{Basis, Transform3D, Vec3};
 use level::Bake;
-use physics::bushes::{BushField, BushParams, Bushes};
+use physics::bushes::{BushParams, Bushes};
 use physics::car::Car;
 use physics::static_world::{Fences, TreeParams, Trees};
 use physics::statics::StaticBodies;
@@ -91,7 +91,7 @@ impl Surface for TerrainSurface {
     }
 }
 
-const SAPLING_RADIUS_M: f64 = 1.0;
+const SAPLING_RADIUS_M: f32 = 1.0;
 
 pub(crate) fn hull_half(body: &Value, k: usize) -> f32 {
     let at: Vec<f64> = body["shapes"].as_array().into_iter().flatten().flat_map(|s| s["points"].as_array().into_iter().flatten()).filter_map(|p| p[k].as_f64()).collect();
@@ -259,13 +259,13 @@ impl Game {
         self.cover.stream(here, far_reach, bake.raw.size as i64, &level.cover, &level.json["coverKinds"], &|x, z| bake.height(x, z) as f64);
         if let Some(bushes) = self.bushes.as_mut() {
             let size = streamer.terrain.bake.raw.size as i64;
-            bushes.stream([car.x as f64, car.z as f64], COVER_TILE, |t, params| {
-                let mut fields: Vec<BushField> = bush_spots(&level.cover, size, &level.json["coverKinds"], t).into_iter().map(|(pts, r)| BushField::new(pts, r, params)).collect();
+            bushes.stream([car.x as f64, car.z as f64], COVER_TILE, |t| {
+                let mut spots = bush_spots(&level.cover, size, &level.json["coverKinds"], t);
                 if let Some(trees) = &self.trees {
                     let min = [(t[0] as f64 * COVER_TILE) as f32, (t[1] as f64 * COVER_TILE) as f32];
-                    fields.push(BushField::new(trees.saplings(min, COVER_TILE as f32), SAPLING_RADIUS_M, params));
+                    spots.extend(trees.saplings(min, COVER_TILE as f32).into_iter().map(|[x, height, z]| [x, height, z, SAPLING_RADIUS_M]));
                 }
-                fields
+                spots
             });
         }
     }

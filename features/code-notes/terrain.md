@@ -5,7 +5,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/terrain/src/cover.rs`
 
 - `decode_cover`: a level without cover gives an empty grid; cover that is there but cannot be read is an error.
-- `bush_spots`: for one 32 m (`COVER_TILE`) cover tile, each bush layer's points (`[x, bush height, z]`) and bush radius, in the order the cover kinds list their layers.
+- `tufts_in_cell`: where one cover layer's tufts stand in a 1 m cell, how they are turned and their size (`scale`, 0.7 to 1.3 of the recipe). The drawn tufts (`placement::placements`) and the bushes the car hits (`bush_spots`) both come from it, so they match.
+- `bush_spots`: the bushes of one 32 m (`COVER_TILE`) cover tile as `[x, height, z, radius]`, at the size each is drawn.
 
 ## `crates/terrain/src/lib.rs`
 
