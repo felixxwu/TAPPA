@@ -98,8 +98,12 @@ pub(super) fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-fn building_mesh(b: &Building) -> MeshSource {
-    building_mesh_on(b, &|_, _| 0.0)
+fn building_mesh(b: &Building, rows: &[[f32; 4]; 3], bake: &LevelBake) -> MeshSource {
+    let [fx, fy, fz] = rows.map(|r| r[3]);
+    match b.head["kind"].as_str() {
+        Some("farm") => building_mesh_on(b, &|x, z| ground(bake, fx + x, fz + z) - fy),
+        _ => building_mesh_on(b, &|_, _| 0.0),
+    }
 }
 
 fn building_mesh_on(b: &Building, ground: &dyn Fn(f32, f32) -> f32) -> MeshSource {
@@ -195,7 +199,7 @@ fn plot_building(plot: &Value, seed: u32, bake: &LevelBake) -> Option<(MeshSourc
 
 fn placed_buildings(buildings: &[Building], plots: &Value, bake: &LevelBake) -> Result<Vec<(MeshSource, [[f32; 4]; 3])>, String> {
     let plots = plots.as_array().into_iter().flatten().enumerate().map(|(i, p)| plot_building(p, i as u32 + 1, bake).ok_or("bad crop plot")).collect::<Result<Vec<_>, _>>()?;
-    Ok(buildings.iter().filter_map(|b| building_rows(&b.head, bake).map(|rows| (building_mesh(b), rows))).chain(plots).collect())
+    Ok(buildings.iter().filter_map(|b| building_rows(&b.head, bake).map(|rows| (building_mesh(b, &rows, bake), rows))).chain(plots).collect())
 }
 
 fn ground_n(level: usize) -> usize {
@@ -306,6 +310,26 @@ mod tests {
         let reds = || mesh.vertices.iter().map(|v| v.color[0]);
         let (dark, bright) = (reds().fold(f32::MAX, f32::min), reds().fold(f32::MIN, f32::max));
         assert!(bright - dark < 0.01 * bright, "bare soil on an even slope is one shade: {dark} to {bright}");
+    }
+
+    #[test]
+    fn a_farm_on_a_slope_darkens_each_building_from_its_own_foot() {
+        let bake = LevelBake { size: 100.0, step: 100.0, n: 2, heights: [0u16, 1000, 0, 1000].iter().flat_map(|h| h.to_le_bytes()).collect(), ..Default::default() };
+        let (origin, high, top) = (ground(&bake, 0.0, 0.0), ground(&bake, 20.0, 0.0), TUNED.building_base_height_m);
+        let foot = high - origin;
+        assert!(foot > 1.0);
+        let farm = Building {
+            head: json!({ "kind": "farm", "x": 0, "z": 0 }),
+            p: vec![20.0, foot, 0.0, 20.0, foot + top, 0.0, -20.0, -foot + top, 0.0],
+            n: vec![0.0; 9],
+            uv: vec![0.0; 6],
+            c: vec![1.0; 9],
+        };
+        let (mesh, _) = &placed_buildings(&[farm], &Value::Null, &bake).unwrap()[0];
+        let red = |x: f32, y: f32| mesh.vertices.iter().find(|v| v.pos[0] == x && v.pos[1] == y).unwrap().color[0];
+        assert!((red(20.0, foot) - (1.0 - TUNED.building_base_dark)).abs() < 1e-3, "the uphill wall is darkest at its foot");
+        assert!((red(20.0, foot + top) - 1.0).abs() < 1e-3);
+        assert!((red(-20.0, -foot + top) - 1.0).abs() < 1e-3, "the downhill wall is clear of the shade at the same height above its foot");
     }
 
     #[test]

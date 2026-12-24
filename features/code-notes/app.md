@@ -374,7 +374,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `tuft_meshes`: One mesh per ground-cover layer, plus a simpler far one for bushes, built from the level's recipes; keyed as the cover layers are.
 - `star_card`: Six crossed cards, as Foliage._alpha_card_mesh: card i shows the i-th sixth of a tree sheet.
-- `building_mesh`: A baked building with its triangle winding and texture V flipped (the bake writes them the other way round), darkened toward the ground.
+- `building_mesh`: A baked building with its triangle winding and texture V flipped (the bake writes them the other way round), darkened toward the ground. A farm's buildings stand at different heights in one mesh, so each is darkened from the terrain under it.
 - `building_mesh_on`: `building_mesh` for a model whose ground isn't flat: its base is darkened by height above `ground`.
 - `building_rows`: Where a baked building or shop stands: its rows in the world.
 - `lines`: A rewritable mesh for each end's start line, the shown lines as (mesh, rows), and the poses they were made from.
