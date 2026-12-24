@@ -52,7 +52,7 @@ body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;whi
 <script type="module">
 import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe, run_replay, run_game, run_state } from './viewer.js';
 import { preload, serveFromCache } from './loader.js';
-import { watchInstall, manualInstallHint } from './pwa.js';
+import { watchInstall, installsByShare } from './pwa.js';
 
 // Where the built files live; the deploy script points this at the build-unique folder.
 const ROOT = './';
@@ -81,18 +81,17 @@ let gameReady = false;
 const installEl = document.getElementById('install');
 let installWatch = null;
 function showInstall(offer) {
-  const hint = manualInstallHint(navigator.userAgent, standaloneNow(), navigator.maxTouchPoints);
-  installEl.classList.toggle('show', gameReady && (offer || hint !== null));
-  installEl.querySelector('.msg').textContent = offer ? 'Install TAPPA to play offline' : 'To play offline, tap Share, then Add to Home Screen';
-  installEl.querySelector('.yes').hidden = !offer;
+  installEl.classList.toggle('show', gameReady && offer !== null);
+  installEl.querySelector('.msg').textContent = offer === 'share' ? 'To play offline, tap Share, then Add to Home Screen' : 'Install TAPPA to play offline';
+  installEl.querySelector('.yes').hidden = offer === 'share';
 }
 const standaloneNow = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-window.__gameReady = () => { boot.hidden = true; gameReady = true; showInstall(installWatch ? installWatch.offer() : false); };
+window.__gameReady = () => { boot.hidden = true; gameReady = true; showInstall(installWatch ? installWatch.offer() : null); };
 installEl.querySelector('.yes').onclick = () => installWatch && installWatch.install();
-installEl.querySelector('.no').onclick = () => { if (installWatch) installWatch.dismiss(); installEl.classList.remove('show'); };
+installEl.querySelector('.no').onclick = () => installWatch && installWatch.dismiss();
 if (ROOT !== './' && 'serviceWorker' in navigator) {
   const registered = navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready);
-  installWatch = watchInstall({ win: window, storage: localStorage, now: Date.now, standalone: standaloneNow(), workerReady: registered, persistence: navigator.storage, onChange: showInstall });
+  installWatch = watchInstall({ win: window, now: Date.now, standalone: standaloneNow(), byShare: installsByShare(navigator.userAgent, navigator.maxTouchPoints), workerReady: registered, persistence: navigator.storage, onChange: showInstall });
 }
 
 const RealWorker = Worker;

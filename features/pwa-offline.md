@@ -9,7 +9,7 @@ Related: [release-pipeline.md](release-pipeline.md) (the deploy layout), [loadin
 | Piece | Where |
 |---|---|
 | The worker | `web/game/sw.js`; `tools/deploy_pages.sh` writes it to `/sw.js` with `__BUILD_ID__` and `__FILES__` filled in |
-| The install offer | `web/game/pwa.js` (`shouldOffer`, `watchInstall`, `manualInstallHint`), wired in `web/game/index.html` (`#install`, `showInstall`) |
+| The install offer | `web/game/pwa.js` (`shouldOffer`, `watchInstall`, `installsByShare`), wired in `web/game/index.html` (`#install`, `showInstall`) |
 | Manifest and icons | `web/game/manifest.webmanifest`; `icons/icon_192.png`, `icons/icon_512.png` (a smooth upscale of the 192 one, replace it with real art) |
 | `/sw.js` never cached | `cloudflare/_headers` |
 
@@ -22,7 +22,7 @@ Related: [release-pipeline.md](release-pipeline.md) (the deploy layout), [loadin
 
 ## The install prompt
 
-`watchInstall` keeps the browser's `beforeinstallprompt` event, and `showInstall` shows the `#install` chip (bottom left) once all of these hold: the game is up (`__gameReady`), the worker is `ready`, the event arrived, the app isn't already standalone, and "Not now" wasn't pressed in the last 7 days (`tappa.installPrompt.dismissedAt` in `localStorage`). "Install" calls `prompt()` from that click; a declined native dialog counts as "Not now". iPhone is already gated behind Add to Home Screen; iPad Safari and touch Macs have no install event, so the chip shows the Share → Add to Home Screen hint instead (`manualInstallHint`). Firefox desktop has no install event and gets no chip.
+`watchInstall` keeps the browser's `beforeinstallprompt` event, and `showInstall` shows the `#install` chip (bottom left) once all of these hold: the game is up (`__gameReady`), the worker is `ready`, the event arrived (not needed on an iPad), the app isn't already standalone, and "Not now" wasn't pressed in the last 7 days (`tappa.installPrompt.dismissedAt` in `localStorage`). "Install" calls `prompt()` from that click; a declined native dialog counts as "Not now". iPhone is already gated behind Add to Home Screen; iPad Safari and touch Macs have no install event, so there the chip shows the Share → Add to Home Screen hint instead (`installsByShare`), under the same conditions, "Not now" included. With site data blocked, reading `localStorage` throws: the game still starts, and "Not now" lasts until the page is closed. Firefox desktop has no install event and gets no chip.
 
 The chip is page DOM, not a game menu: it is mouse/touch only, and keyboard focus stays on the canvas.
 

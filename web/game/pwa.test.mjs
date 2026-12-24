@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
-import { shouldOffer, manualInstallHint, watchInstall } from './pwa.js';
+import { shouldOffer, installsByShare, watchInstall } from './pwa.js';
 
 const DAY = 86400000;
 const base = { standalone: false, canPrompt: true, workerReady: true, dismissedAt: 0, now: 10 * DAY };
@@ -13,11 +13,10 @@ assert.equal(shouldOffer({ ...base, workerReady: false }), false);
 assert.equal(shouldOffer({ ...base, dismissedAt: 9 * DAY }), false);
 assert.equal(shouldOffer({ ...base, dismissedAt: 2 * DAY }), true);
 
-assert.equal(manualInstallHint('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)', false, 5), 'ios');
-assert.equal(manualInstallHint('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', false, 5), 'ios');
-assert.equal(manualInstallHint('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', false, 0), null);
-assert.equal(manualInstallHint('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)', true, 5), null);
-assert.equal(manualInstallHint('Mozilla/5.0 (Linux; Android 14)', false, 5), null);
+assert.equal(installsByShare('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)', 5), true);
+assert.equal(installsByShare('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5), true);
+assert.equal(installsByShare('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 0), false);
+assert.equal(installsByShare('Mozilla/5.0 (Linux; Android 14)', 5), false);
 
 const manifest = JSON.parse(fs.readFileSync(new URL('./manifest.webmanifest', import.meta.url), 'utf8'));
 assert.equal(manifest.display_override[0], 'fullscreen');
@@ -27,43 +26,77 @@ assert.equal(manifest.display, 'standalone');
 const tick = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 const installEvent = (choice) => Object.assign(new Event('beforeinstallprompt', { cancelable: true }), { prompt: async () => {}, userChoice: choice });
 const store = new Map();
-const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
-const watch = (win, now) => watchInstall({ win, storage, now: () => now, standalone: false, workerReady: Promise.resolve(), onChange() {} });
+const localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+const page = () => Object.assign(new EventTarget(), { localStorage });
+const watch = (win, now, more = {}) => watchInstall({ win, now: () => now, standalone: false, byShare: false, workerReady: Promise.resolve(), onChange() {}, ...more });
 {
-  const win = new EventTarget();
+  const win = page();
   const w = watch(win, 10 * DAY);
   const ev = installEvent(Promise.resolve({ outcome: 'accepted' }));
   let asked = false;
   ev.prompt = async () => { asked = true; };
   win.dispatchEvent(ev);
   await tick();
-  assert.equal(w.offer(), true);
+  assert.equal(w.offer(), 'prompt');
   assert.equal(ev.defaultPrevented, true);
   await w.install();
   assert.equal(asked, true);
-  assert.equal(w.offer(), false);
+  assert.equal(w.offer(), null);
 
-  const win2 = new EventTarget();
+  const win2 = page();
   const w2 = watch(win2, 10 * DAY);
   win2.dispatchEvent(installEvent(new Promise(() => {})));
   await tick();
-  assert.equal(w2.offer(), true);
+  assert.equal(w2.offer(), 'prompt');
   w2.dismiss();
-  assert.equal(w2.offer(), false);
+  assert.equal(w2.offer(), null);
   assert.equal(store.get('tappa.installPrompt.dismissedAt'), String(10 * DAY));
 
-  const win3 = new EventTarget();
+  const win3 = page();
   const w3 = watch(win3, 11 * DAY);
   win3.dispatchEvent(installEvent(new Promise(() => {})));
   await tick();
-  assert.equal(w3.offer(), false);
+  assert.equal(w3.offer(), null);
+}
+
+{
+  store.clear();
+  const ipad = { byShare: true };
+  const seen = [];
+  let finishDownload;
+  const w = watch(page(), 20 * DAY, { ...ipad, workerReady: new Promise((r) => { finishDownload = r; }), onChange: (o) => seen.push(o) });
+  assert.equal(w.offer(), null, 'the hint waits until the game can really be played offline');
+  finishDownload();
+  await tick();
+  assert.equal(w.offer(), 'share');
+  w.dismiss();
+  assert.deepEqual(seen, ['share', null]);
+
+  const later = watch(page(), 21 * DAY, ipad);
+  const muchLater = watch(page(), 28 * DAY, ipad);
+  const installed = watch(page(), 28 * DAY, { ...ipad, standalone: true });
+  await tick();
+  assert.equal(later.offer(), null, 'Not now also holds for the Share hint');
+  assert.equal(muchLater.offer(), 'share');
+  assert.equal(installed.offer(), null);
+}
+
+{
+  const blocked = Object.defineProperty(new EventTarget(), 'localStorage', { get() { throw new Error('SecurityError'); } });
+  const w = watch(blocked, 10 * DAY);
+  blocked.dispatchEvent(installEvent(new Promise(() => {})));
+  await tick();
+  assert.equal(w.offer(), 'prompt', 'blocked site data does not stop the page');
+  w.dismiss();
+  blocked.dispatchEvent(installEvent(new Promise(() => {})));
+  assert.equal(w.offer(), null, 'Not now holds until the page is closed');
 }
 
 {
   const asks = [];
   const persistent = (already) => ({ persisted: async () => already, persist: async () => { asks.push(1); return true; } });
-  const win = new EventTarget();
-  watchInstall({ win, storage, now: () => 10 * DAY, standalone: false, workerReady: Promise.resolve(), persistence: persistent(false), onChange() {} });
+  const win = page();
+  watchInstall({ win, now: () => 10 * DAY, standalone: false, workerReady: Promise.resolve(), persistence: persistent(false), onChange() {} });
   await tick();
   assert.equal(asks.length, 1);
   win.dispatchEvent(new Event('appinstalled'));
@@ -71,17 +104,17 @@ const watch = (win, now) => watchInstall({ win, storage, now: () => now, standal
   assert.equal(asks.length, 2);
 
   asks.length = 0;
-  watchInstall({ win: new EventTarget(), storage, now: () => 0, standalone: false, workerReady: Promise.resolve(), persistence: persistent(true), onChange() {} });
+  watchInstall({ win: page(), now: () => 0, standalone: false, workerReady: Promise.resolve(), persistence: persistent(true), onChange() {} });
   await tick();
   assert.equal(asks.length, 0);
 
   const refusing = { persisted: async () => false, persist: async () => { throw new Error('no'); } };
-  const w = watchInstall({ win: new EventTarget(), storage, now: () => 0, standalone: false, workerReady: Promise.resolve(), persistence: refusing, onChange() {} });
+  const w = watchInstall({ win: page(), now: () => 0, standalone: false, workerReady: Promise.resolve(), persistence: refusing, onChange() {} });
   await tick();
-  assert.equal(w.offer(), false);
+  assert.equal(w.offer(), null);
 
   const neverReady = [];
-  watchInstall({ win: new EventTarget(), storage, now: () => 0, standalone: false, workerReady: Promise.reject(new Error('x')), persistence: { persisted: async () => false, persist: async () => neverReady.push(1) }, onChange() {} });
+  watchInstall({ win: page(), now: () => 0, standalone: false, workerReady: Promise.reject(new Error('x')), persistence: { persisted: async () => false, persist: async () => neverReady.push(1) }, onChange() {} });
   await tick();
   assert.equal(neverReady.length, 0);
 }

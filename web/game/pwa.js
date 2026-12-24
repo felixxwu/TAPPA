@@ -7,10 +7,9 @@ export function shouldOffer({ standalone, canPrompt, workerReady, dismissedAt, n
   return !dismissedAt || now - dismissedAt >= DISMISS_MS;
 }
 
-export function manualInstallHint(ua, standalone, maxTouchPoints) {
-  if (standalone) return null;
-  const ipad = /iPad/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1);
-  return ipad ? 'ios' : null;
+// Safari on an iPad has no install event: the player has to use its Share menu.
+export function installsByShare(ua, maxTouchPoints) {
+  return /iPad/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1);
 }
 
 async function keepStorage(persistence) {
@@ -19,18 +18,29 @@ async function keepStorage(persistence) {
   } catch (e) {}
 }
 
-export function watchInstall({ win, storage, now, standalone, workerReady, persistence, onChange }) {
+// `offer()` is 'prompt' when the browser can install the game, 'share' when the player has to, and null when nothing should be offered.
+export function watchInstall({ win, now, standalone, byShare, workerReady, persistence, onChange }) {
   let deferred = null;
   let ready = false;
   let installed = false;
-  const dismissedAt = () => Number(storage.getItem(DISMISS_KEY)) || 0;
-  const offer = () => !installed && shouldOffer({ standalone, canPrompt: deferred !== null, workerReady: ready, dismissedAt: dismissedAt(), now: now() });
+  let dismissedAt = 0;
+  // Reading `localStorage` throws when the player blocks site data.
+  try { dismissedAt = Number(win.localStorage.getItem(DISMISS_KEY)) || 0; } catch (e) {}
+  const notNow = () => {
+    dismissedAt = now();
+    try { win.localStorage.setItem(DISMISS_KEY, dismissedAt); } catch (e) {}
+  };
+  const offer = () => {
+    const canPrompt = deferred !== null;
+    if (installed || !shouldOffer({ standalone, canPrompt: canPrompt || byShare, workerReady: ready, dismissedAt, now: now() })) return null;
+    return canPrompt ? 'prompt' : 'share';
+  };
   win.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferred = e;
     onChange(offer());
   });
-  win.addEventListener('appinstalled', () => { installed = true; onChange(false); keepStorage(persistence); });
+  win.addEventListener('appinstalled', () => { installed = true; onChange(null); keepStorage(persistence); });
   Promise.resolve(workerReady).then(() => { ready = true; onChange(offer()); keepStorage(persistence); }, () => {});
   return {
     offer,
@@ -41,11 +51,11 @@ export function watchInstall({ win, storage, now, standalone, workerReady, persi
       await e.prompt();
       const choice = await e.userChoice;
       if (choice.outcome === 'accepted') installed = true;
-      else storage.setItem(DISMISS_KEY, now());
+      else notNow();
       onChange(offer());
     },
     dismiss() {
-      storage.setItem(DISMISS_KEY, now());
+      notNow();
       onChange(offer());
     },
   };
