@@ -166,7 +166,8 @@ Exhaust flames have no light of their own.
   early animation frames on web; the default (`target_fps*` in `game.toml`) is 60 on desktop and uncapped on mobile and web.
 - **Pipelines warm when they are made** (`Renderer::warm` in `render::frame`, called by each setter
   that builds a pass), so no shader compiles mid-drive. A new pass needs a `warm` that draws every
-  one of its pipelines, even with nothing to show.
+  one of its pipelines, even with nothing to show. Cars share one set (`CarPipes` in `render::car`), made
+  and warmed with the renderer, so a car set mid-drive neither compiles nor warms anything.
 - **Render distance:** trees and props share one draw distance (`level_tree_draw_m`, read by
   `app::viewer`, the tree fade in the level table), so things pop in at the same range.
   Fog does not shorten it: a thick-fog weather still draws everything the fog hides.

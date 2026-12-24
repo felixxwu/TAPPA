@@ -176,11 +176,12 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `min_y`: The model's lowest point in car space, so a ghost can be stood on the ground.
 - `label`: What the P overlay calls every part of this model, instead of car body / car wheels.
 - `ghost`: The same model drawn see-through at `alpha`, with no shadow or lamps: the stage's pace ghost.
-- `build`: A ghost first lays down depth alone, then colours only its nearest surface: see-through as one shape, not part by part.
+- `CarPipes`: Every pipeline a car can draw with, made once and shared by all cars, so a ghost, another player or a new look arriving mid-drive compiles nothing. `CarPreview` keeps its own set.
+- `CarPipes::ghost`: A ghost first lays down depth alone, then colours only its nearest surface: see-through as one shape, not part by part.
 - `upload`: Writes this frame's pose, light and shadow, lit by the given headlights (the player's, whichever car this is); call before `draw`.
 - `headlights`: This frame's cone as `Headlights` in headlight.wgsl; all zero (off) without one.
 - `stats`: A row for each part of the car that `draw` and `draw_flares` issue.
-- `warm`: One triangle per pipeline, even for a hidden car: the shadow, lamps and cockpit show nothing at boot.
+- `warm`: One triangle for every shared pipeline, solid and ghost, whichever kind of car it is called on.
 - `draw_flares`: The lamp glows, drawn after the effects so tyre marks behind a lit lamp don't cut through its glow.
 
 ## `crates/render/src/cockpit.rs`
@@ -264,7 +265,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `stats_on`: Set while the P overlay's perf page is up: each frame then copies the draw arguments for `poll_stats` when no read is in flight.
 - `CLUSTER_GAP`: Instance slots closer than this go up in one write, the gap re-sent from the mirror.
 - `size`: WebGL needs uniforms in multiples of 16 bytes
-- `warm`: One tiny offscreen draw, on a target of its own, so no driver compiles a pipeline mid-game. Every setter that builds a pass warms it there and then, whatever order the setters run in; debug shapes are the exception, as they are only made to be drawn at once.
+- `warm`: One tiny offscreen draw, on a target of its own, so no driver compiles a pipeline mid-game. Every setter that builds pipelines warms them there and then, whatever order the setters run in; cars only borrow `CarPipes`, warmed once in `with_config`; debug shapes are the exception, as they are only made to be drawn at once.
 - `warm_level`: The cull, mirror inset and level pipelines, which exist from the start. The GL path links its level pipelines when they are made and has no vertex-less draws to warm them with.
 - `set_params`: Replaces the material numbers (see `params.rs`), e.g. the clock the tree sway reads.
 - `set_sky`: Draws the panorama behind the level; call again to swap it (weather).

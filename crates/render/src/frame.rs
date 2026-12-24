@@ -2,7 +2,7 @@
 
 use crate::batches::{Assets, Batches, Kind, Pipe};
 use crate::buffers::Buffers;
-use crate::car::{Car, CarSource};
+use crate::car::{Car, CarPipes, CarSource};
 use crate::cull::Camera;
 use crate::effects::EffectsPass;
 use crate::post::{Grade, Post};
@@ -61,6 +61,7 @@ pub struct Renderer {
     night_sky: Option<Sky>,
     night_mix: f32,
     sky_fog: [f32; 4],
+    car_pipes: std::sync::Arc<CarPipes>,
     car: Option<Car>,
     ghost: Option<Car>,
     players: Vec<(String, Car)>,
@@ -317,6 +318,7 @@ impl Renderer {
             night_sky: None,
             night_mix: 0.0,
             sky_fog: [0.0; 4],
+            car_pipes: CarPipes::new(device),
             car: None,
             ghost: None,
             players: Vec::new(),
@@ -336,6 +338,8 @@ impl Renderer {
             mirror_drawn: false,
         };
         renderer.warm_level();
+        let any_car = Car::new(device, queue, &renderer.car_pipes, &crate::cockpit::source())?;
+        renderer.warm(|pass| any_car.warm(pass));
         Ok(renderer)
     }
 
@@ -447,8 +451,7 @@ impl Renderer {
     }
 
     pub fn set_car(&mut self, source: &CarSource) -> Result<(), String> {
-        let car = Car::bendable(&self.device, &self.queue, source)?;
-        self.warm(|pass| car.warm(pass));
+        let car = Car::bendable(&self.device, &self.queue, &self.car_pipes, source)?;
         self.car = Some(car);
         Ok(())
     }
@@ -460,17 +463,13 @@ impl Renderer {
     }
 
     pub fn set_ghost(&mut self, source: Option<&CarSource>, alpha: f32) -> Result<(), String> {
-        self.ghost = source.map(|s| Car::ghost(&self.device, &self.queue, s, alpha, false)).transpose()?;
-        if let Some(ghost) = &self.ghost {
-            self.warm(|pass| ghost.warm(pass));
-        }
+        self.ghost = source.map(|s| Car::ghost(&self.device, &self.queue, &self.car_pipes, s, alpha, false)).transpose()?;
         Ok(())
     }
 
     pub fn set_cockpit(&mut self) -> Result<(), String> {
-        let mut c = Car::new(&self.device, &self.queue, &crate::cockpit::source())?;
+        let mut c = Car::new(&self.device, &self.queue, &self.car_pipes, &crate::cockpit::source())?;
         (c.visible, c.label) = (false, Some("cockpit"));
-        self.warm(|pass| c.warm(pass));
         self.cockpit = Some(c);
         Ok(())
     }
@@ -486,8 +485,7 @@ impl Renderer {
     pub fn set_player_ghost(&mut self, id: &str, source: Option<&CarSource>, alpha: f32) -> Result<(), String> {
         self.players.retain(|(i, _)| i != id);
         if let Some(s) = source {
-            let car = Car::ghost(&self.device, &self.queue, s, alpha, true)?;
-            self.warm(|pass| car.warm(pass));
+            let car = Car::ghost(&self.device, &self.queue, &self.car_pipes, s, alpha, true)?;
             self.players.push((id.to_string(), car));
         }
         Ok(())

@@ -1,6 +1,6 @@
 //! The car pictures menus show on their cards: each car turntable-spun in its own cell of one small texture strip, drawn in a single pass.
 
-use crate::car::{Car, CarSource};
+use crate::car::{Car, CarPipes, CarSource};
 use crate::frame::DEPTH;
 use crate::target::TextureTarget;
 use glam::{Mat4, Vec3};
@@ -20,6 +20,7 @@ pub struct CarPreview {
     depth: wgpu::TextureView,
     cell_px: u32,
     cars: Vec<Entry>,
+    pipes: std::sync::Arc<CarPipes>,
 }
 
 fn bounds(source: &CarSource) -> (Vec3, f32) {
@@ -49,7 +50,7 @@ impl CarPreview {
                 view_formats: &[],
             })
             .create_view(&Default::default());
-        CarPreview { target: TextureTarget::new(device, size), depth, cell_px, cars: vec![] }
+        CarPreview { target: TextureTarget::new(device, size), depth, cell_px, cars: vec![], pipes: CarPipes::new(device) }
     }
 
     pub fn view(&self) -> &wgpu::TextureView {
@@ -69,7 +70,7 @@ impl CarPreview {
             return Ok(());
         }
         let (center, radius) = bounds(source);
-        self.cars.push(Entry { id: id.into(), car: Car::new(device, queue, source)?, center, radius });
+        self.cars.push(Entry { id: id.into(), car: Car::new(device, queue, &self.pipes, source)?, center, radius });
         Ok(())
     }
 

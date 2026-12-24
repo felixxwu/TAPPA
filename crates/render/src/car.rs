@@ -8,6 +8,7 @@ use assets::texture::Texture;
 use bytemuck::{cast_slice, Pod, Zeroable};
 use glam::{Mat4, Vec3, Vec4};
 use std::cell::Cell;
+use std::sync::Arc;
 
 pub struct CarPart {
     pub vertices: Vec<Vertex>,
@@ -31,7 +32,7 @@ pub type PoseRig = dyn Fn(&mut [WheelPose], &[Vec3]) -> Vec<Vertex> + Send + Syn
 #[derive(Clone)]
 pub struct Rig {
     pub indices: Vec<u32>,
-    pub pose: std::sync::Arc<PoseRig>,
+    pub pose: Arc<PoseRig>,
 }
 
 #[derive(Default)]
@@ -489,10 +490,21 @@ struct Drawn {
 }
 
 struct Rigged {
-    pose: std::sync::Arc<PoseRig>,
+    pose: Arc<PoseRig>,
     first_vertex: usize,
     moved: Vec<Vec3>,
     shown: std::cell::RefCell<(Vec<WheelPose>, Vec<WheelPose>)>,
+}
+
+pub struct CarPipes {
+    frame_bgl: wgpu::BindGroupLayout,
+    part_bgl: wgpu::BindGroupLayout,
+    shadow_bgl: wgpu::BindGroupLayout,
+    flare_bgl: wgpu::BindGroupLayout,
+    solid: [wgpu::RenderPipeline; 1],
+    ghost: [wgpu::RenderPipeline; 2],
+    shadow: wgpu::RenderPipeline,
+    flare: wgpu::RenderPipeline,
 }
 
 pub struct Car {
@@ -509,14 +521,11 @@ pub struct Car {
     ghost: Option<f32>,
     pub min_y: f32,
     pub label: Option<&'static str>,
-    flare_pipeline: wgpu::RenderPipeline,
+    pipes: Arc<CarPipes>,
     flare_buffer: wgpu::Buffer,
     flare_bg: wgpu::BindGroup,
     flare_instances: wgpu::Buffer,
     flare_count: Cell<u32>,
-    pipeline: wgpu::RenderPipeline,
-    ghost_depth: Option<wgpu::RenderPipeline>,
-    shadow_pipeline: wgpu::RenderPipeline,
     frame: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
     shadow_buffer: wgpu::Buffer,
@@ -549,21 +558,8 @@ fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buff
     })
 }
 
-impl Car {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource) -> Result<Car, String> {
-        Car::build(device, queue, source, None, false)
-    }
-
-    pub fn bendable(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource) -> Result<Car, String> {
-        Car::build(device, queue, source, None, true)
-    }
-
-    pub fn ghost(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource, alpha: f32, bends: bool) -> Result<Car, String> {
-        Car::build(device, queue, source, Some(alpha), bends)
-    }
-
-    fn build(device: &wgpu::Device, queue: &wgpu::Queue, source: &CarSource, ghost: Option<f32>, bends: bool) -> Result<Car, String> {
-        let opacity = ghost.unwrap_or(1.0);
+impl CarPipes {
+    pub fn new(device: &wgpu::Device) -> Arc<CarPipes> {
         let vs_fs = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("car frame"), entries: &[uniform_entry(0, vs_fs)] });
         let part_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -589,17 +585,128 @@ impl Car {
             ],
         });
         let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("car shadow"), entries: &[uniform_entry(0, vs_fs)] });
+        let module = |label: &str, src: &str| device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) });
+        let lit = module("car", concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/ps1_models_lit.wgsl")));
+        let shade = module("car shadow", include_str!("../shaders/car_shadow.wgsl"));
+        let attrs = [
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 1 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 2 },
+        ];
+        let layout = |groups: &[&wgpu::BindGroupLayout]| {
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("car"), bind_group_layouts: groups, push_constant_ranges: &[] })
+        };
+        let depth = |write| {
+            Some(wgpu::DepthStencilState {
+                format: DEPTH,
+                depth_write_enabled: write,
+                depth_compare: wgpu::CompareFunction::Greater,
+                stencil: Default::default(),
+                bias: if write { Default::default() } else { wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 } },
+            })
+        };
+        let body_pipeline = |depth_stencil, blend, write_mask| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("car"),
+            layout: Some(&layout(&[&frame_bgl, &part_bgl])),
+            vertex: wgpu::VertexState {
+                module: &lit,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Vertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs }],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &lit,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend, write_mask })],
+            }),
+            multiview: None,
+            cache: None,
+        });
+        let nearest = depth(false).map(|d| wgpu::DepthStencilState { depth_compare: wgpu::CompareFunction::GreaterEqual, bias: Default::default(), ..d });
+        let see_through = Some(wgpu::BlendState::ALPHA_BLENDING);
+        let solid = [body_pipeline(depth(true), None, wgpu::ColorWrites::ALL)];
+        let ghost = [body_pipeline(depth(true), see_through, wgpu::ColorWrites::empty()), body_pipeline(nearest, see_through, wgpu::ColorWrites::ALL)];
+        let shadow = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("car shadow"),
+            layout: Some(&layout(&[&shadow_bgl])),
+            vertex: wgpu::VertexState { module: &shade, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: depth(false),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shade,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview: None,
+            cache: None,
+        });
+        let lamp_module = module("car lamps", include_str!("../shaders/car_lamps.wgsl"));
+        let flare_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("car flare"), entries: &[uniform_entry(0, vs_fs)] });
+        let flare_attrs = [
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 1 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 2 },
+        ];
+        let additive = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent::OVER,
+        };
+        let flare = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("car flare"),
+            layout: Some(&layout(&[&flare_bgl])),
+            vertex: wgpu::VertexState {
+                module: &lamp_module,
+                entry_point: Some("flare_vs"),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout { array_stride: 48, step_mode: wgpu::VertexStepMode::Instance, attributes: &flare_attrs }],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: depth(false),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &lamp_module,
+                entry_point: Some("flare_fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(additive), write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview: None,
+            cache: None,
+        });
+        Arc::new(CarPipes { frame_bgl, part_bgl, shadow_bgl, flare_bgl, solid, ghost, shadow, flare })
+    }
+}
 
+impl Car {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource) -> Result<Car, String> {
+        Car::build(device, queue, pipes, source, None, false)
+    }
+
+    pub fn bendable(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource) -> Result<Car, String> {
+        Car::build(device, queue, pipes, source, None, true)
+    }
+
+    pub fn ghost(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource, alpha: f32, bends: bool) -> Result<Car, String> {
+        Car::build(device, queue, pipes, source, Some(alpha), bends)
+    }
+
+    fn build(device: &wgpu::Device, queue: &wgpu::Queue, pipes: &Arc<CarPipes>, source: &CarSource, ghost: Option<f32>, bends: bool) -> Result<Car, String> {
+        let opacity = ghost.unwrap_or(1.0);
         let frame = uniform_buffer(device, "car frame", std::mem::size_of::<FrameUniform>());
         let frame_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("car frame"),
-            layout: &frame_bgl,
+            layout: &pipes.frame_bgl,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }],
         });
         let shadow_buffer = uniform_buffer(device, "car shadow", std::mem::size_of::<ShadowUniform>());
         let shadow_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("car shadow"),
-            layout: &shadow_bgl,
+            layout: &pipes.shadow_bgl,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: shadow_buffer.as_entire_binding() }],
         });
 
@@ -634,7 +741,7 @@ impl Car {
             queue.write_buffer(&buffer, 0, cast_slice(&[PartUniform { color: p.color, flags: [p.wheel as u32 as f32, opacity, 0.0, 0.0], local: local.to_cols_array_2d() }]));
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("car part"),
-                layout: &part_bgl,
+                layout: &pipes.part_bgl,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
@@ -665,72 +772,10 @@ impl Car {
         let vertex_buffer = buffer("car vertices", wgpu::BufferUsages::VERTEX, cast_slice(&vertices));
         let index_buffer = buffer("car indices", wgpu::BufferUsages::INDEX, cast_slice(&indices));
 
-        let module = |label: &str, src: &str| device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(src.into()) });
-        let lit = module("car", concat!(include_str!("../shaders/headlight.wgsl"), include_str!("../shaders/ps1_models_lit.wgsl")));
-        let shade = module("car shadow", include_str!("../shaders/car_shadow.wgsl"));
-        let attrs = [
-            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 },
-            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 1 },
-            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 2 },
-        ];
-        let layout = |groups: &[&wgpu::BindGroupLayout]| {
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("car"), bind_group_layouts: groups, push_constant_ranges: &[] })
-        };
-        let depth = |write| {
-            Some(wgpu::DepthStencilState {
-                format: DEPTH,
-                depth_write_enabled: write,
-                depth_compare: wgpu::CompareFunction::Greater,
-                stencil: Default::default(),
-                bias: if write { Default::default() } else { wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 } },
-            })
-        };
-        let body_pipeline = |depth_stencil, write_mask| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("car"),
-            layout: Some(&layout(&[&frame_bgl, &part_bgl])),
-            vertex: wgpu::VertexState {
-                module: &lit,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[wgpu::VertexBufferLayout { array_stride: std::mem::size_of::<Vertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attrs }],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil,
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &lit,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: ghost.map(|_| wgpu::BlendState::ALPHA_BLENDING), write_mask })],
-            }),
-            multiview: None,
-            cache: None,
-        });
-        let ghost_depth = ghost.map(|_| body_pipeline(depth(true), wgpu::ColorWrites::empty()));
-        let nearest = depth(false).map(|d| wgpu::DepthStencilState { depth_compare: wgpu::CompareFunction::GreaterEqual, bias: Default::default(), ..d });
-        let pipeline = body_pipeline(if ghost.is_some() { nearest } else { depth(true) }, wgpu::ColorWrites::ALL);
-        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("car shadow"),
-            layout: Some(&layout(&[&shadow_bgl])),
-            vertex: wgpu::VertexState { module: &shade, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: depth(false),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &shade,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview: None,
-            cache: None,
-        });
-        let lamp_module = module("car lamps", include_str!("../shaders/car_lamps.wgsl"));
-        let flare_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("car flare"), entries: &[uniform_entry(0, vs_fs)] });
         let flare_buffer = uniform_buffer(device, "car flare", std::mem::size_of::<FlareUniform>());
         let flare_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("car flare"),
-            layout: &flare_bgl,
+            layout: &pipes.flare_bgl,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: flare_buffer.as_entire_binding() }],
         });
         let flare_instances = device.create_buffer(&wgpu::BufferDescriptor {
@@ -738,36 +783,6 @@ impl Car {
             size: (MAX_LAMPS * std::mem::size_of::<[[f32; 4]; 3]>()) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
-        let flare_attrs = [
-            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 },
-            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 16, shader_location: 1 },
-            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 32, shader_location: 2 },
-        ];
-        let additive = wgpu::BlendState {
-            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
-            alpha: wgpu::BlendComponent::OVER,
-        };
-        let flare_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("car flare"),
-            layout: Some(&layout(&[&flare_bgl])),
-            vertex: wgpu::VertexState {
-                module: &lamp_module,
-                entry_point: Some("flare_vs"),
-                compilation_options: Default::default(),
-                buffers: &[wgpu::VertexBufferLayout { array_stride: 48, step_mode: wgpu::VertexStepMode::Instance, attributes: &flare_attrs }],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: depth(false),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &lamp_module,
-                entry_point: Some("flare_fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: Some(additive), write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            multiview: None,
-            cache: None,
         });
         Ok(Car {
             ghost,
@@ -777,7 +792,7 @@ impl Car {
             lamps: Lamps::default(),
             width: 0.0,
             cone: None,
-            flare_pipeline,
+            pipes: pipes.clone(),
             flare_buffer,
             flare_bg,
             flare_instances,
@@ -787,9 +802,6 @@ impl Car {
             shadow: None,
             visible: true,
             body_hidden: false,
-            pipeline,
-            ghost_depth,
-            shadow_pipeline,
             frame,
             frame_bg,
             shadow_buffer,
@@ -897,7 +909,7 @@ impl Car {
                 (_, true, _) => "car wheels",
                 _ => "car body",
             });
-            let passes = 1 + self.ghost_depth.is_some() as u32;
+            let passes = self.body_pipes().len() as u32;
             add(rows, name, (0, 0), 1, p.index_count as u64 / 3 * passes as u64, passes);
         }
         if self.shadow.is_some() {
@@ -905,6 +917,10 @@ impl Car {
         }
         let flares = self.flare_count.get() as u64;
         add(rows, "lamp flares", (0, 0), flares, flares * 2, (flares > 0) as u32);
+    }
+
+    fn body_pipes(&self) -> &[wgpu::RenderPipeline] {
+        if self.ghost.is_some() { &self.pipes.ghost } else { &self.pipes.solid }
     }
 
     fn shows(&self, p: &Drawn) -> bool {
@@ -917,15 +933,15 @@ impl Car {
             pass.set_bind_group(1, &p.bind_group, &[]);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for pipeline in self.ghost_depth.iter().chain([&self.pipeline]) {
+            for pipeline in self.pipes.solid.iter().chain(&self.pipes.ghost) {
                 pass.set_pipeline(pipeline);
                 pass.draw_indexed(p.first_index..p.first_index + p.index_count.min(3), 0, 0..1);
             }
         }
-        pass.set_pipeline(&self.shadow_pipeline);
+        pass.set_pipeline(&self.pipes.shadow);
         pass.set_bind_group(0, &self.shadow_bg, &[]);
         pass.draw(0..3, 0..1);
-        pass.set_pipeline(&self.flare_pipeline);
+        pass.set_pipeline(&self.pipes.flare);
         pass.set_bind_group(0, &self.flare_bg, &[]);
         pass.set_vertex_buffer(0, self.flare_instances.slice(..));
         pass.draw(0..3, 0..1);
@@ -935,7 +951,7 @@ impl Car {
         if !self.visible {
             return;
         }
-        for pipeline in self.ghost_depth.iter().chain([&self.pipeline]) {
+        for pipeline in self.body_pipes() {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &self.frame_bg, &[]);
             pass.set_vertex_buffer(0, self.vertices.slice(..));
@@ -946,7 +962,7 @@ impl Car {
             }
         }
         if self.shadow.is_some() {
-            pass.set_pipeline(&self.shadow_pipeline);
+            pass.set_pipeline(&self.pipes.shadow);
             pass.set_bind_group(0, &self.shadow_bg, &[]);
             pass.draw(0..(SHADOW_CELLS[0] * SHADOW_CELLS[1] * 6) as u32, 0..1);
         }
@@ -955,7 +971,7 @@ impl Car {
     pub fn draw_flares(&self, pass: &mut wgpu::RenderPass<'_>) {
         let flares = self.flare_count.get();
         if self.visible && flares > 0 {
-            pass.set_pipeline(&self.flare_pipeline);
+            pass.set_pipeline(&self.pipes.flare);
             pass.set_bind_group(0, &self.flare_bg, &[]);
             pass.set_vertex_buffer(0, self.flare_instances.slice(..));
             pass.draw(0..6, 0..flares);
