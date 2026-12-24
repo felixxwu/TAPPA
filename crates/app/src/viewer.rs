@@ -427,9 +427,9 @@ async fn load_car(root: &str, model: &str, scene_bytes: &[u8]) -> Result<CarSour
     let car = config::Catalogue::by_id(&catalogue.cars, id);
     let wheel_texture = car.and_then(|c| c.get("wheel_texture")).and_then(config::Value::as_str).and_then(|t| t.strip_prefix("res://"));
     let body = body_node(&scene, id).ok_or_else(|| format!("car scene has no body for {id}"))?.to_string();
-    let mut wanted = Vec::new();
+    let mut wanted = std::collections::BTreeSet::new();
     render::car::from_scene(&scene, &body, &spec, wheel_texture, |t| {
-        wanted.push(t.to_string());
+        wanted.insert(t.to_string());
         None
     })?;
     let mut loaded = BTreeMap::new();

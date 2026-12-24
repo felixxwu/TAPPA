@@ -70,14 +70,14 @@ export async function preload(files, cache, onProgress, stallMs = 30000) {
   if (failure) throw failure;
 }
 
-// Makes `fetch` answer from `cache` the first time a URL is asked for, then frees the bytes.
-export function serveFromCache(cache) {
+// Makes `fetch` answer from `cache` the first time a URL is asked for (the first two times for those in `readTwice`), then frees the bytes.
+export function serveFromCache(cache, readTwice = new Set()) {
   const real = window.fetch.bind(window);
   window.fetch = (input, init) => {
     const url = new URL(input.url ?? input, location.href).href;
     const bytes = cache.get(url);
     if (!bytes) return real(input, init);
-    cache.delete(url);
+    if (!readTwice.delete(url)) cache.delete(url);
     const headers = url.endsWith('.wasm') ? { 'Content-Type': 'application/wasm' } : {};
     return Promise.resolve(new Response(bytes, { status: 200, headers }));
   };

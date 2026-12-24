@@ -36,6 +36,8 @@ async function loadPlaywright() {
   }
 }
 
+// The browser asks for an icon, and a running web_start.sh adds a rebuild poller to the page.
+const NOT_THE_GAME = ['/favicon.ico', '/build-id'];
 const SHOTS = 'build/web-check';
 const wholeGame = check === 'play' || check === 'replay';
 if (wholeGame) {
@@ -110,12 +112,22 @@ try {
   const errors = [];
   page.on('console', (m) => {
     console.error(`[page] ${m.text()}`);
-    const at = m.location().url;
-    if ((m.type() === 'error' || /panicked at|worker error/.test(m.text())) && !at.endsWith('/favicon.ico')) errors.push(`${m.text()} (${at})`);
+    const at = new URL(m.location().url || 'about:blank').pathname;
+    if ((m.type() === 'error' || /panicked at|worker error/.test(m.text())) && !NOT_THE_GAME.includes(at)) errors.push(`${m.text()} (${at})`);
   });
   page.on('worker', (w) => { console.error(`[worker] start ${w.url()}`); w.on('close', () => console.error('[worker] close')); });
   page.on('requestfailed', (r) => console.error(`[reqfail] ${r.url()} ${r.failure()?.errorText}`));
-  page.on('response', (r) => { if (r.status() >= 400) { console.error(`[http ${r.status()}] ${r.url()}`); errors.push(`${r.status()} ${r.url()}`); } });
+  page.on('response', (r) => { if (r.status() >= 400) { console.error(`[http ${r.status()}] ${r.url()}`); if (!NOT_THE_GAME.includes(new URL(r.url()).pathname)) errors.push(`${r.status()} ${r.url()}`); } });
+  const asked = new Set();
+  const inFlight = new Set();
+  page.on('request', (r) => {
+    const { pathname } = new URL(r.url());
+    if (inFlight.has(pathname) && pathname.startsWith('/neutral/')) errors.push(`${pathname} was asked for again while it was still loading`);
+    if (check === 'play' && asked.has(pathname) && pathname.startsWith('/levels/')) errors.push(`${pathname} was downloaded twice`);
+    asked.add(pathname);
+    inFlight.add(pathname);
+  });
+  for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => inFlight.delete(new URL(r.url()).pathname));
   page.on('pageerror', (e) => { console.error(`[pageerror] ${e}`); errors.push(String(e)); });
   if (wholeGame) {
     const detail = await runWholeGame(page);

@@ -1,7 +1,7 @@
 // Run with `node web/game/loader.test.mjs`: checks the progress aggregator and the preload cache with synthetic data.
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { createProgress, preload } from './loader.js';
+import { createProgress, preload, serveFromCache } from './loader.js';
 
 const p = createProgress([{ url: 'a', size: 100 }, { url: 'b', size: 300 }]);
 p.add('a', 100);
@@ -68,4 +68,15 @@ await preload([files[0]], slow, () => {}, 300);
 assert.equal(slow.get(files[0].url).length, 10);
 server.closeAllConnections();
 server.close();
+
+// The level is read by the renderer and again by the game, so its bytes answer two reads; everything else is freed after one.
+const network = [];
+globalThis.location = { href: 'http://game.test/' };
+globalThis.window = { fetch: async (url) => { network.push(url); return new Response('net'); } };
+const held = new Map([['http://game.test/level', new Uint8Array([1, 2])], ['http://game.test/tree', new Uint8Array([3])]]);
+serveFromCache(held, new Set(['http://game.test/level']));
+for (let i = 0; i < 3; i++) await window.fetch('level');
+for (let i = 0; i < 2; i++) await window.fetch('tree');
+assert.deepEqual(network, ['level', 'tree']);
+assert.equal(held.size, 0);
 console.log('loader ok');

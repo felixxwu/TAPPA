@@ -169,12 +169,14 @@ try {
     const files = manifest.map((f) => ({
       url: f.path === 'viewer_bg.wasm' ? abs(ROOT + f.path) : abs(f.path.replace(/^neutral\//, assets + '/').replace(/^levels\//, levels + '/')),
       size: f.size,
+      level: f.path.startsWith('levels/'),
     }));
     for (;;) {
       try { await preload(files, cache, bootProgress); break; }
       catch (e) { await new Promise((retry) => bootFail(String(e.message || e), retry)); }
     }
-    serveFromCache(cache);
+    // The renderer and the game each read the level.
+    serveFromCache(cache, new Set(files.filter((f) => f.level).map((f) => f.url)));
   }
   console.log('stage: init');
   await init();
