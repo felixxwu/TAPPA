@@ -1334,7 +1334,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `back_to_checkpoint`: The car was put back at the last checkpoint: progress goes back with it.
 - `left_m`: Metres of route left.
 - `tick`: One tick of `dt` seconds with the car at `p`; `final_stunts` settles the stage's stunt money and is called only if the driving ends on this tick. Returns true when the phase changed.
-- `tick`: The car waits behind the first sample, so the start itself never counts as leaving.
+- `tick`: The car waits behind the first sample, so the start itself never counts as leaving. The stage ends only on the route at its last sample: that sample is also the nearest one to a car far off to the side of the finish.
 - `coin_value`: What one coin pays in this run (paid with the stage's pay at the finish).
 - `cut_penalty`: The penalty for rejoining the route at `progress` after leaving it at sample `left`, `off_s` seconds ago: nothing when the time off cost the player at least `cut_mult` times the ghost's time for the road skipped, or when it is within the grace.
 - `fast`: Never more than the stage itself pays, however far under the target time.

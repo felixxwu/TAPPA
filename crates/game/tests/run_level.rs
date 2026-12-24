@@ -146,8 +146,11 @@ fn a_stunt_under_way_at_the_finish_line_is_in_that_stages_pay_and_nothing_scores
         }
     };
     jump(&mut game);
+    let car_at = game.car.vehicle.transform.origin;
     let run = game.systems.run.as_mut().unwrap();
-    run.progress = run.stage.as_ref().unwrap().line.len() - 1;
+    let line = &mut run.stage.as_mut().unwrap().line;
+    *line.last_mut().unwrap() = [car_at.x, car_at.z];
+    run.progress = line.len() - 1;
     game.tick(&TickInput::default());
     let run = game.systems.run.as_ref().unwrap();
     assert_eq!(run.phase, Phase::Cleared);

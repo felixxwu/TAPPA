@@ -416,11 +416,11 @@ impl Run {
                 if let Some(s) = &self.stage {
                     let from = self.progress;
                     self.progress = stage::progress(&s.line, from, self.params.window, p);
-                    let done = self.progress + 1 >= s.line.len();
                     let on = stage::on_route(&s.line, self.progress, p);
+                    let done = on && self.progress + 1 >= s.line.len();
                     match self.left_route {
-                        None if !on && !done && from > 0 => self.left_route = Some((from, self.elapsed_s)),
-                        Some((left, t)) if on || done => {
+                        None if !on && from > 0 => self.left_route = Some((from, self.elapsed_s)),
+                        Some((left, t)) if on => {
                             self.left_route = None;
                             self.penalty_s += self.cut_penalty(left, self.elapsed_s - t);
                         }
@@ -861,6 +861,17 @@ mod tests {
         }
         assert_eq!(r.penalty_s, 0.0, "a gain under the grace is let off");
         assert_eq!(r.phase, Phase::Driving);
+    }
+
+    #[test]
+    fn passing_far_to_the_side_of_the_finish_does_not_finish_the_stage() {
+        let mut r = Run::new("x", "o", 1.0, 1, cut_params());
+        r.begin_stage(straight(11), steady(12));
+        drive_through(&mut r, &[[20.0, 0.0], [40.0, 0.0], [60.0, 60.0], [100.0, 60.0], [110.0, 60.0]]);
+        assert_eq!((r.phase, r.off_route()), (Phase::Driving, true));
+        r.tick(0.1, [100.0, 0.0], false, || 0);
+        assert_ne!(r.phase, Phase::Driving, "over the line itself");
+        assert!(r.penalty_s > 0.0, "the road cut on the way is still charged");
     }
 
     #[test]
