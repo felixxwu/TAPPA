@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap};
 
 const NEAR_TILE_M: f32 = 24.0;
 const CHUNK_M: f32 = 96.0;
-pub(super) const COVER_CELL_M: f32 = 8.0;
+const COVER_CELL_M: f32 = 8.0;
 const COVER_CULL_SLACK_M: f64 = COVER_CELL_M as f64 * 1.5;
 const TERRAIN_DROP_M: [f32; 4] = [0.0, 0.4, 1.2, 4.0];
 const HORIZON_REACH_M: f32 = 820.0;
@@ -24,6 +24,7 @@ const BUILDING: u64 = 4 << 60;
 pub(super) const LINE: u64 = 5 << 60;
 const KIND_MASK: u64 = 0xF << 60;
 const GAME_COVER: u64 = COVER | 1 << 59;
+pub(super) const ALL_BUT_COVER: u64 = 0;
 const TILE_BIAS: i64 = 2048;
 const COORD_BIAS: i64 = 1 << 19;
 const TILES_PER_CHUNK: usize = (CHUNK_M / NEAR_TILE_M) as usize;
@@ -60,10 +61,8 @@ fn drawn_trees(bake: &LevelBake, from_road: &[i32], eye: [f32; 2]) -> Vec<i32> {
     trees
 }
 
-pub(super) fn wanted(inp: &Inputs, layout: &Layout, from_road: &[i32], ground: Option<&Keys>, game: &Game, eye: [f32; 2], size: usize) -> (Keys, usize) {
-    let mut keys = Keys::with_capacity_and_hasher(size, Default::default());
-    keys.extend(ground.into_iter().flatten());
-    game_cover_keys(layout, &game.cover, eye, &mut keys);
+pub(super) fn wanted_but_cover(inp: &Inputs, layout: &Layout, from_road: &[i32], ground: Option<&Keys>, game: &Game, eye: [f32; 2]) -> (Keys, usize) {
+    let mut keys = ground.cloned().unwrap_or_default();
     let trees = drawn_trees(&inp.bake, from_road, eye);
     keys.extend(trees.iter().map(|&id| match game.felled.is_fallen(id as u32) {
         true => TREE | (game.felled.rev() as u64 & 0xFFFF) << 24 | id as u64,
@@ -84,21 +83,53 @@ fn game_cover_at(cover: &game::cover::Cover, at: u64) -> Option<(&game::cover::L
     Some((cover.tiles.get(&t)?.get((at >> 24 & 0xFF) as usize)?, (at & 0xFF_FFFF) as usize))
 }
 
-fn game_cover_keys(layout: &Layout, cover: &game::cover::Cover, eye: [f32; 2], keys: &mut Keys) {
+pub(super) type CoverShown = BTreeMap<[i64; 2], ([i64; 2], Vec<u64>)>;
+
+pub(super) fn camera_cell(eye: [f32; 2]) -> [i64; 2] {
+    eye.map(|v| (v / COVER_CELL_M).floor() as i64)
+}
+
+fn staggered_cell(t: [i64; 2], eye: [f32; 2]) -> [i64; 2] {
+    let shift = (t[0] + 3 * t[1]).rem_euclid(COVER_CELL_M as i64) as f32;
+    camera_cell(eye.map(|v| v + shift))
+}
+
+fn cover_part(t: [i64; 2]) -> u64 {
+    game_cover_key(t, 0, 0)
+}
+
+pub(super) fn cover_changes(layout: &Layout, cover: &game::cover::Cover, eye: [f32; 2], shown: &mut CoverShown) -> BTreeMap<u64, Keys> {
+    let mut parts: BTreeMap<u64, Keys> = shown.extract_if(.., |t, _| !cover.tiles.contains_key(t)).map(|(t, _)| (cover_part(t), Keys::default())).collect();
     for (&t, layers) in &cover.tiles {
-        for (li, layer) in layers.iter().enumerate() {
-            if tuft_of(layout, &layer.key, layer.far).is_none() {
-                continue;
-            }
-            let reach = (TUNED.cover_reach_m[layer.far as usize] as f64 + COVER_CULL_SLACK_M).powi(2);
-            for (k, at) in layer.data.chunks_exact(12).enumerate() {
-                let (dx, dz) = (at[3] as f64 - eye[0] as f64, at[11] as f64 - eye[1] as f64);
-                if dx * dx + dz * dz <= reach {
-                    keys.insert(game_cover_key(t, li, k));
-                }
+        let cell = staggered_cell(t, eye);
+        let before = shown.get(&t);
+        if before.is_some_and(|(c, _)| *c == cell) {
+            continue;
+        }
+        let keys = tuft_keys(layout, t, layers, eye);
+        if before.is_none_or(|(_, k)| *k != keys) {
+            parts.insert(cover_part(t), keys.iter().copied().collect());
+        }
+        shown.insert(t, (cell, keys));
+    }
+    parts
+}
+
+fn tuft_keys(layout: &Layout, t: [i64; 2], layers: &[game::cover::Layer], eye: [f32; 2]) -> Vec<u64> {
+    let mut keys = Vec::new();
+    for (li, layer) in layers.iter().enumerate() {
+        if tuft_of(layout, &layer.key, layer.far).is_none() {
+            continue;
+        }
+        let reach = (TUNED.cover_reach_m[layer.far as usize] as f64 + COVER_CULL_SLACK_M).powi(2);
+        for (k, at) in layer.data.chunks_exact(12).enumerate() {
+            let (dx, dz) = (at[3] as f64 - eye[0] as f64, at[11] as f64 - eye[1] as f64);
+            if dx * dx + dz * dz <= reach {
+                keys.push(game_cover_key(t, li, k));
             }
         }
     }
+    keys
 }
 
 pub(super) fn want(inp: &Inputs, layout: &Layout, chunks: Option<&HashMap<(u8, [i64; 2]), terrain::Chunk>>, felled: &game::trees::Felled, cover: &game::cover::Cover, ground: Option<&terrain::Terrain>, cuts: &Cuts, key: u64) -> Want {
@@ -257,6 +288,15 @@ mod tests {
         let (found, tuft) = game_cover_at(&cover, key & !KIND_MASK & !(1 << 59)).unwrap();
         assert_eq!((found.key.as_str(), tuft), ("fern:1", 2));
         assert!(game_cover_at(&cover, game_cover_key([3, 7], 1, 2) & !KIND_MASK).is_none(), "no such tile");
+    }
+
+    #[test]
+    fn cover_tiles_are_picked_again_at_different_moments_of_a_drive_but_each_every_cell() {
+        let picks = |t: [i64; 2]| (1..=64).filter(|&m| staggered_cell(t, [m as f32, 0.0]) != staggered_cell(t, [m as f32 - 1.0, 0.0])).collect::<Vec<i32>>();
+        let mut moments: Vec<i32> = (0..8).map(|x| picks([x, 0])[0]).collect();
+        moments.sort();
+        assert_eq!(moments, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert!(picks([3, -5]).windows(2).all(|w| w[1] - w[0] == COVER_CELL_M as i32));
     }
 
     #[test]

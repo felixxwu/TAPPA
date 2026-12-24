@@ -16,7 +16,7 @@ use cars::{car_footprint, CarVisual};
 use game::car_visual::LampWear;
 use game::Game;
 use glam::{Mat4, Vec3};
-use instances::{ground_keys, want, wanted, Cuts, RoadTrees, COVER_CELL_M, LINE};
+use instances::{camera_cell, cover_changes, ground_keys, want, wanted_but_cover, CoverShown, Cuts, RoadTrees, ALL_BUT_COVER, LINE};
 use layout::{assemble, Layout};
 use render::params;
 use render::post::Grade;
@@ -162,9 +162,8 @@ pub struct World {
     shown_player_dents: std::collections::HashMap<String, physics::dents::Dents>,
     felled_rev: u32,
     snow: bool,
-    cover_rev: u32,
-    cover_cell: [i64; 2],
-    cover_tiles: usize,
+    tree_cell: [i64; 2],
+    cover_shown: CoverShown,
     game_terrain: Keys,
     pub clip: [f32; 2],
     row: i64,
@@ -211,7 +210,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, eye_seated: false, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, cover_rev: u32::MAX, cover_cell: [i64::MIN; 2], cover_tiles: 0, game_terrain: Keys::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
+        Ok(World { renderer, alpha: 1.0, smooth: Default::default(), size: (width, height), inp, layout, live, params: assets.material.params, footprint, cam: None, eye: None, eye_seated: false, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), game_terrain: Keys::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
     }
 
     pub fn yard(&self) -> &[game::yard::YardCar] {
@@ -243,7 +242,7 @@ impl World {
     }
 
     pub fn scenery_counts(&self) -> (usize, usize) {
-        (self.trees, self.cover_tiles)
+        (self.trees, self.cover_shown.len())
     }
 
     fn tree_row(&self, at: [f32; 3], indexed: Option<&level::Bake>) -> i64 {
@@ -331,7 +330,7 @@ impl World {
         let aspect = self.size.0 as f32 / self.size.1 as f32;
         let (cam, eye) = camera_at(&f, aspect, self.renderer.batch_count());
         let row = self.tree_row(eye, game.streamer.as_ref().map(|s| &*s.terrain.bake));
-        let cell = [(eye[0] / COVER_CELL_M).floor() as i64, (eye[2] / COVER_CELL_M).floor() as i64];
+        let cell = camera_cell([eye[0], eye[2]]);
         let mut cuts = Cuts::default();
         let ground = game.streamer.as_ref().map(|s| ground_keys(&s.chunks, &s.horizon_cut, &s.holes, &self.layout, &mut cuts));
         let mut changes = Vec::new();
@@ -339,22 +338,24 @@ impl World {
         if snow != self.snow {
             self.snow = snow;
             self.show_season(snow);
-            self.live.restock();
-            self.row = -2;
+            changes = self.live.restock();
         }
         let lines_changed = self.layout.sync_lines(&mut self.renderer, &self.inp.bake, game.level.as_ref().map_or(&[], |l| &l.active[..]));
         if lines_changed {
             self.renderer.set_places(self.layout.places());
         }
-        if lines_changed || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) || game.felled.rev() != self.felled_rev || game.cover.rev() != self.cover_rev || cell != self.cover_cell {
-            (self.felled_rev, self.cover_rev, self.cover_cell, self.cover_tiles) = (game.felled.rev(), game.cover.rev(), cell, game.cover.tiles.len());
+        let mut parts = cover_changes(&self.layout, &game.cover, [eye[0], eye[2]], &mut self.cover_shown);
+        if cell != self.tree_cell || lines_changed || row != self.row || ground.as_ref().is_some_and(|g| *g != self.game_terrain) || game.felled.rev() != self.felled_rev {
             let mut keys;
             let from_road = self.road_trees.seen_from(&self.inp.bake, row);
-            (keys, self.trees) = wanted(&self.inp, &self.layout, from_road, ground.as_ref(), game, [eye[0], eye[2]], self.live.len());
+            (keys, self.trees) = wanted_but_cover(&self.inp, &self.layout, from_road, ground.as_ref(), game, [eye[0], eye[2]]);
             keys.extend((0..self.layout.active.len() as u64).map(|i| LINE | self.layout.line_rev << 16 | i));
-            changes = self.live.retarget(&keys);
-            self.row = row;
+            parts.insert(ALL_BUT_COVER, keys);
+            (self.row, self.tree_cell, self.felled_rev) = (row, cell, game.felled.rev());
             self.game_terrain = ground.unwrap_or_default();
+        }
+        if !parts.is_empty() {
+            changes.extend(self.live.retarget(&parts));
         }
         let (inp, layout) = (&self.inp, &self.layout);
         let chunks = game.streamer.as_ref().map(|s| &s.chunks);

@@ -16,22 +16,15 @@ pub struct Layer {
 #[derive(Default)]
 pub struct Cover {
     pub tiles: BTreeMap<[i64; 2], Vec<Layer>>,
-    rev: u32,
 }
 
 impl Cover {
-    pub fn rev(&self) -> u32 {
-        self.rev
-    }
-
     pub fn stream(&mut self, at: [f64; 2], far_reach: f64, grid: i64, cov: &[u8], kinds: &serde_json::Value, height: &dyn Fn(f64, f64) -> f64) {
         if cov.is_empty() {
             return;
         }
         let reach = far_reach + DIAG;
-        let before = self.tiles.len();
         self.tiles.retain(|t, _| centre_dist(*t, at) <= reach + TILE);
-        let mut dropped = before != self.tiles.len();
         let core = [(at[0] / TILE).floor() as i64, (at[1] / TILE).floor() as i64];
         let limit = grid as f64 * 0.5 + TILE;
         let mut missing = Vec::new();
@@ -59,10 +52,6 @@ impl Cover {
             let near = placed.near.into_iter().map(|(key, data)| Layer { key, far: false, data });
             let far = placed.far.into_iter().map(|(key, data)| Layer { key, far: true, data });
             self.tiles.insert(t, near.chain(far).collect());
-            dropped = true;
-        }
-        if dropped {
-            self.rev = self.rev.wrapping_add(1);
         }
     }
 }

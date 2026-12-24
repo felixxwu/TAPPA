@@ -32,13 +32,10 @@ fn outer_tiles_come_a_few_per_tick_and_far_ones_are_dropped() {
     let first = c.tiles.len();
     stream(&mut c, [0.0, 0.0], 400.0);
     assert!(c.tiles.len() > first && c.tiles.len() <= first + 2);
-    let rev = c.rev();
-    stream(&mut c, [0.0, 0.0], 400.0);
-    assert_ne!(c.rev(), rev);
     c.stream([0.0, 0.0], 400.0, GRID, &vec![1u8; (GRID * GRID) as usize], &kinds(), &|_, _| 0.0);
-    let (full, settled) = (c.tiles.len(), c.rev());
+    let full = c.tiles.len();
     stream(&mut c, [0.0, 0.0], 10.0);
-    assert!(c.tiles.len() < full && c.rev() != settled);
+    assert!(c.tiles.len() < full);
 }
 
 #[test]

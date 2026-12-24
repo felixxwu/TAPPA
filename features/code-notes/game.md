@@ -159,7 +159,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/cover.rs`
 
 - `Layer`: One cover layer's tufts in a tile: key `"<kind>:<layer>"`, whether it is the far (bush dome) set, 12 floats per tuft.
-- `rev`: Changes whenever a tile is built or dropped, so a drawer knows to re-pick what to show.
 - `stream`: Builds the tiles within `far_reach` of `at` (the 3x3 around it always, the rest a couple per tick, nearest first) and drops the far ones.
 
 ## `crates/game/src/crowd.rs`
