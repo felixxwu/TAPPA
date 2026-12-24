@@ -330,6 +330,12 @@ impl App for Player {
         if let (Lifecycle::FocusLost | Lifecycle::FocusGained, Some(g)) = (ev, &mut self.gfx) {
             g.shell.set_away(ev == Lifecycle::FocusLost);
         }
+        if matches!(ev, Lifecycle::FocusLost | Lifecycle::FocusGained) {
+            self.last_mouse_x = None;
+        }
+        if ev.should_flush() {
+            self.let_go_of_look();
+        }
         if let (true, Some(g)) = (ev.should_flush(), &mut self.gfx) {
             g.shell.touch.clear();
             g.shell.map_touch = Default::default();

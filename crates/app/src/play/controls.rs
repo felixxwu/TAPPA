@@ -268,6 +268,14 @@ impl Player {
         }
     }
 
+    pub(super) fn let_go_of_look(&mut self) {
+        self.mouse_down = false;
+        self.look_touch = None;
+        if let Some(chase) = self.play.as_mut().and_then(|p| p.game.chase.as_mut()) {
+            chase.paused();
+        }
+    }
+
     fn mouse_forced(&self) -> bool {
         self.play.as_ref().is_some_and(|p| p.game.config.bool("mobile_controls_force"))
     }
@@ -416,6 +424,56 @@ mod first_player_wheel_tests {
             assert_eq!(steer_throttle_handbrake(&mut player), (-0.5, 1.0, 1.0));
             player.hear(DeviceEvent::PadConnected { pad: WHEEL_PAD, connected: false });
             assert_eq!(steer_throttle_handbrake(&mut player), (0.0, 0.0, 0.0));
+        }
+    }
+}
+
+#[cfg(test)]
+mod look_focus_tests {
+    use super::*;
+    use crate::play::{idle_player, test_game, Play};
+    use game::camera::{CameraManager, ChaseCamera, ChaseParams};
+    use platform::{lifecycle::Lifecycle, window::App};
+
+    fn driving_player() -> Player {
+        let mut game = test_game();
+        game.menu_up = false;
+        game.chase = Some(ChaseCamera::new(ChaseParams::from_config(&game.config, 9.8)));
+        game.cameras = Some(CameraManager::new(&game.config, None));
+        let mut player = idle_player();
+        player.play = Some(Play::new(game));
+        player
+    }
+
+    fn yaw(player: &Player) -> f64 {
+        player.play.as_ref().unwrap().game.chase.as_ref().unwrap().look_yaw()
+    }
+
+    #[test]
+    fn a_pointer_that_comes_back_somewhere_else_does_not_swing_the_camera() {
+        let mut player = driving_player();
+        player.hear(DeviceEvent::MouseMove { x: 10.0, y: 0.0 });
+        player.lifecycle(Lifecycle::FocusLost);
+        player.hear(DeviceEvent::MouseMove { x: 310.0, y: 0.0 });
+        assert_eq!(yaw(&player), 0.0, "the first move after leaving");
+        player.lifecycle(Lifecycle::FocusGained);
+        player.hear(DeviceEvent::MouseMove { x: 110.0, y: 0.0 });
+        assert_eq!(yaw(&player), 0.0, "the first move after returning");
+        player.hear(DeviceEvent::MouseMove { x: 120.0, y: 0.0 });
+        assert_ne!(yaw(&player), 0.0, "the mouse still looks");
+    }
+
+    #[test]
+    fn a_button_or_finger_held_while_the_window_goes_away_stops_looking() {
+        for away in [Lifecycle::FocusLost, Lifecycle::Hidden, Lifecycle::Paused] {
+            let mut player = driving_player();
+            player.hear(DeviceEvent::MouseButton { button: Button::Left, pressed: true });
+            player.play.as_mut().unwrap().game.look_touch_pressed(1, false);
+            player.look_touch = Some((1, 0.0));
+            player.lifecycle(away);
+            assert!(!player.mouse_down && player.look_touch.is_none(), "{away:?}");
+            player.play.as_mut().unwrap().game.look_touch_drag(1, 50.0);
+            assert_eq!(yaw(&player), 0.0, "{away:?}");
         }
     }
 }

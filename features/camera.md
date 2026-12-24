@@ -146,7 +146,9 @@ is ignored and the swivel is held at 0. While a menu or photo mode is up, mouse,
 where the world keeps moving. Spectating always shows the chase camera, so looking round works there
 whatever mode is saved (`Game::chase_current`; `mouse_touch_and_stick_look_round_the_watched_car_whatever_camera_is_saved`
 in `crates/game/tests/spectate.rs`). `ChaseCamera::paused` drops a look drag whose release would
-never arrive.
+never arrive: when a menu opens, and when the window loses focus or is hidden (`Player::let_go_of_look`, which also lets go
+of the mouse button). The first mouse move after the window loses or regains focus only sets where the pointer is, so
+coming back at the other side of the window doesn't swing the view (`look_focus_tests` in `crates/app/src/play/controls.rs`).
 
 ## Bonnet camera
 
