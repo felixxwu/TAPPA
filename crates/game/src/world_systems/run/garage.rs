@@ -1,5 +1,6 @@
 //! Each owned car's bought parts and which of them are fitted, and what money they and a stage against a car come to.
 
+use crate::world_systems::roads::RoadMap;
 use crate::{fitting, Game};
 use serde_json::{json, Value};
 
@@ -140,7 +141,7 @@ impl Game {
         }
         let line = match self.systems.perf_job.lock().unwrap().take() {
             Some(job) => job.join().ok().flatten(),
-            None => self.streamer.as_ref().and_then(|s| perf_line(&s.terrain, &self.config)),
+            None => self.streamer.as_ref().zip(self.road_map()).and_then(|(s, map)| perf_line(&s.terrain, &map, &self.config)),
         };
         match line.and_then(|l| self.finish_perf_route(l)) {
             Some(b) => self.systems.perf_route.get_or_init(|| b),
@@ -154,9 +155,9 @@ impl Game {
         if job.is_some() || self.systems.perf_route.get().is_some() {
             return;
         }
-        if let Some(s) = &self.streamer {
+        if let Some((s, map)) = self.streamer.as_ref().zip(self.road_map()) {
             let (terrain, config) = (s.terrain.clone(), self.config.clone());
-            *job = Some(std::thread::spawn(move || perf_line(&terrain, &config)));
+            *job = Some(std::thread::spawn(move || perf_line(&terrain, &map, &config)));
         }
     }
 
@@ -189,16 +190,14 @@ pub(crate) struct PerfLine {
     height: Vec<f32>,
 }
 
-fn perf_line(terrain: &terrain::Terrain, c: &config::Config) -> Option<PerfLine> {
+fn perf_line(terrain: &terrain::Terrain, map: &RoadMap, c: &config::Config) -> Option<PerfLine> {
     use super::stage::{self, Graph};
-    let roads = &terrain.bake.roads;
-    let pos: Vec<[f32; 2]> = roads.sx.iter().zip(&roads.sz).map(|(x, z)| [*x, *z]).collect();
+    let pos = &map.pos;
     if pos.len() < 2 {
         return None;
     }
-    let adj = crate::world_systems::roads::graph(roads);
     let height: Vec<f32> = pos.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
-    let g = Graph { pos: &pos, adj: &adj, height: &height };
+    let g = Graph { pos, adj: &map.adj, height: &height };
     let params = super::Params::from_config(c);
     let mut rng = super::rng::Rng::new(super::perf::SEED);
     let spent = std::collections::HashSet::new();
@@ -218,7 +217,7 @@ fn perf_line(terrain: &terrain::Terrain, c: &config::Config) -> Option<PerfLine>
     }
     let stage = best?.1;
     let line = super::target::Line { margin_m: c.f64("run_line_margin_m") as f32, iters: c.f64("run_line_iters") as usize, shortness: c.f64("run_line_shortness") as f32 };
-    let widths = stage::widths(&roads.sw, &stage.ids);
+    let widths = stage::widths(&terrain.bake.roads.sw, &stage.ids);
     let line = super::target::racing_line(&stage.line, &widths, line);
     let height = line.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
     Some(PerfLine { line, height })

@@ -4,6 +4,17 @@ use level::Roads;
 
 const JUNCTION_TOL: f32 = 0.75;
 
+pub struct RoadMap {
+    pub pos: Vec<[f32; 2]>,
+    pub adj: Vec<Vec<usize>>,
+}
+
+impl RoadMap {
+    pub fn of(r: &Roads) -> RoadMap {
+        RoadMap { pos: r.sx.iter().zip(&r.sz).map(|(x, z)| [*x, *z]).collect(), adj: graph(r) }
+    }
+}
+
 pub fn graph(r: &Roads) -> Vec<Vec<usize>> {
     let cell = 2.0 * JUNCTION_TOL;
     let mut adj = vec![Vec::new(); r.sx.len()];

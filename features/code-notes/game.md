@@ -1048,6 +1048,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/world_systems/roads.rs`
 
+- `RoadMap`: Every road sample's position and joined samples. `Game::road_map` works it out once per level (about 7 ms) and shares it between the flyover, stage building, sat nav and performance index.
 - `graph`: The road samples joined along their chain and across junctions (another chain's sample within twice the junction tolerance).
 - `is_junction`: Whether road sample `id` is where roads split: joined to more than the samples either side of it.
 

@@ -7,10 +7,11 @@ use crate::pages::common::{Entry, Row};
 use crate::pages::confirm::{Action, ConfirmSpec};
 use crate::pages::ready::{self, Ready};
 use crate::pages::run::RunPage;
-use crate::world_systems::roads;
+use crate::world_systems::roads::RoadMap;
 use crate::Game;
 use config::Value as Cv;
 use serde_json::{json, Value};
+use std::sync::Arc;
 use ui::number::money;
 use ui::theme::Role;
 
@@ -501,20 +502,25 @@ impl Game {
         ok
     }
 
+    pub(crate) fn road_map(&self) -> Option<Arc<RoadMap>> {
+        let roads = &self.streamer.as_ref()?.terrain.bake.roads;
+        Some(self.systems.road_map.get_or_init(|| Arc::new(RoadMap::of(roads))).clone())
+    }
+
     fn run_place_stage(&mut self, run: &mut Run) -> bool {
         self.set_world_snow(run.params.weather_for(run.k) == crate::world_systems::weather::SNOW);
         self.systems.tape = Default::default();
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return false };
         let roads = &terrain.bake.roads;
-        let adj = self.systems.graph.get_or_insert_with(|| roads::graph(roads)).clone();
-        let pos: Vec<[f32; 2]> = roads.sx.iter().zip(&roads.sz).map(|(x, z)| [*x, *z]).collect();
+        let Some(map) = self.road_map() else { return false };
+        let pos = &map.pos;
         if pos.len() < 2 {
             return false;
         }
         let target = run.params.stage_m(run.k) as f32;
         let (clear, tail) = (run.params.clear_m, run.params.tail_m);
         let height: Vec<f32> = pos.iter().map(|p| terrain.bake.height(p[0] as f64, p[1] as f64) as f32).collect();
-        let g = Graph { pos: &pos, adj: &adj, height: &height };
+        let g = Graph { pos, adj: &map.adj, height: &height };
         let (mut found, mut fallback) = (None, None);
         let spent = std::mem::take(&mut run.spent);
         let mut rng = run.stage_rng();

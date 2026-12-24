@@ -7,7 +7,6 @@ use crate::Game;
 
 #[derive(Default)]
 pub struct Nav {
-    graph: Option<Vec<Vec<usize>>>,
     pts: Vec<V>,
     junction: Vec<bool>,
     pub to: String,
@@ -37,11 +36,10 @@ impl Nav {
         if let Some(st) = game.run_active().then(|| game.systems.run.as_ref().and_then(|r| r.stage.as_ref())).flatten() {
             let key = format!("{RUN_ROUTE}{:?}", st.line.first());
             if self.to != key {
-                let Some(streamer) = game.streamer.as_ref() else { return };
-                let adj = self.graph.get_or_insert_with(|| roads::graph(&streamer.terrain.bake.roads));
+                let Some(map) = game.road_map() else { return };
                 let kept = crate::world_systems::run::target::cleaned(&st.line);
                 self.pts = kept.iter().map(|&k| st.line[k]).collect();
-                self.junction = kept.iter().map(|&k| roads::is_junction(adj, st.ids[k])).collect();
+                self.junction = kept.iter().map(|&k| roads::is_junction(&map.adj, st.ids[k])).collect();
                 self.line = self.pts.clone();
                 self.beam = st.line.last().map(|d| [d[0], game.ground_height(d[0] as f64, d[1] as f64) as f32, d[1]]);
                 self.to = key;
@@ -49,7 +47,7 @@ impl Nav {
             self.follow(game, p);
             return;
         }
-        *self = Nav { graph: self.graph.take(), t: self.t, ..Nav::default() };
+        *self = Nav { t: self.t, ..Nav::default() };
     }
 
     fn follow(&mut self, game: &Game, p: V) {

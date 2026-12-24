@@ -1,7 +1,6 @@
 //! The backdrop camera of the menus between runs: it flies along a random road at a steady pace, easing its position and aim so corners stay smooth.
 
 use crate::camera::View;
-use crate::world_systems::roads;
 use crate::world_systems::run::{rng::Rng, stage, stage::Graph};
 use crate::Game;
 use gdcompat::Vec3;
@@ -89,14 +88,13 @@ impl Game {
             return;
         }
         let Some(terrain) = self.streamer.as_ref().map(|s| s.terrain.clone()) else { return };
-        let roads = &terrain.bake.roads;
-        let adj = self.systems.graph.get_or_insert_with(|| roads::graph(roads)).clone();
-        let pos: Vec<[f32; 2]> = roads.sx.iter().zip(&roads.sz).map(|(x, z)| [*x, *z]).collect();
+        let Some(map) = self.road_map() else { return };
+        let pos = &map.pos;
         if pos.len() < 2 {
             return;
         }
         let ground = |x: f32, z: f32| terrain.bake.height(x as f64, z as f64) as f32;
-        let g = Graph { pos: &pos, adj: &adj, height: &[] };
+        let g = Graph { pos, adj: &map.adj, height: &[] };
         let (clear, tail) = (self.config.f64("run_route_clear_m") as f32, self.config.f64("run_route_tail_m") as f32);
         let mut extend = |f: &mut Flyover| {
             let from = f.ids.last().copied();
@@ -105,7 +103,7 @@ impl Game {
                 let start = from.unwrap_or_else(|| f.rng.below(pos.len()));
                 if let Some(leg) = stage::build(&g, start, None, LEG_M, clear, tail, &spent, &mut f.rng) {
                     let skip = usize::from(from.is_some());
-                    f.push(&leg.ids[skip..], &pos, &ground);
+                    f.push(&leg.ids[skip..], pos, &ground);
                     return true;
                 }
                 if from.is_some() {
