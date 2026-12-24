@@ -137,13 +137,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/render/src/crumple.rs`
 
 - `split`: Cuts triangles until no edge is over the limit. The choice depends only on an edge's length, so neighbours cut a shared edge at the same point and no cracks open.
-- `dent`: The crease noise depends only on position, so vertices in the same place, and both layers of a double panel, move together. Bent triangles get flat normals, which is why `split` returns unshared vertices.
+- `Body`: One car part's undented triangles and the distinct places its corners stand. Neighbouring triangles repeat their shared corners, and a car scraping a wall is bent again every frame, so each place is bent once.
+- `Body::dent`: The crease noise depends only on position, so vertices in the same place, and both layers of a double panel, move together. Bent triangles get flat normals, which is why `split` returns unshared vertices.
 - `beside_wheel`: 1 at a wheel and 0 a radius outside it: how much the body follows the wheel instead of the dent.
 
 ## `crates/render/src/car.rs`
 
 - `bendable`: The player's car: its body is split so it can dent. Other players' cars are split too (`ghost` with `bends`); the pace ghost keeps the authored triangles.
-- `set_dents`: Rewrites the body vertices from the undented copy; `None` puts it back.
+- `set_dents`: Rewrites the body vertices from the undented copy (`crumple::Body`); `None` puts it back.
 - `CarPart`: One draw: every triangle of the car that shares a texture, colour and kind, already posed in car space. A wheel part keeps its pre-pose normal's y in `Vertex::color[3]`, which is how the shader finds the flat caps.
 - `wheel_index`: Which `CarSource::wheels` entry a wheel part belongs to; its vertices sit around that wheel's hub.
 - `points`: Every vertex in car space, with each wheel's moved out to its hub (a wheel part's own vertices sit around the hub, so reading them raw puts the tyres too high).

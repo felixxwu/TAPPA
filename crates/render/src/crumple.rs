@@ -3,6 +3,7 @@
 use crate::batches::Vertex;
 use crate::car::WheelMount;
 use glam::Vec3;
+use std::collections::HashMap;
 
 const LONGEST_EDGE_M: f32 = 0.28;
 const CRUMPLE: f32 = 0.35;
@@ -78,41 +79,77 @@ fn beside_wheel(at: Vec3, w: &WheelMount) -> f32 {
     (1.0 - out * out * (3.0 - 2.0 * out)) * (at.x / hub.x).min(1.0)
 }
 
-pub fn dent(rest: &[Vertex], wheels: &[(WheelMount, Vec3)], push: &dyn Fn(Vec3) -> Vec3) -> Vec<Vertex> {
-    let mut out = rest.to_vec();
-    for t in out.chunks_exact_mut(3) {
-        let mut deepest = 0.0f32;
-        for v in t.iter_mut() {
-            let at = Vec3::from(v.pos);
-            let offset = wheels.iter().fold(push(at), |o, (w, moved)| o.lerp(*moved, beside_wheel(at, w)));
-            let depth = offset.length();
-            if depth == 0.0 {
-                continue;
-            }
-            deepest = deepest.max(depth);
-            let crumple = noise(at);
-            v.pos = (at + offset + crumple * depth * CRUMPLE).to_array();
-            let shade = SCUFF[0] + (SCUFF[1] - SCUFF[0]) * (crumple.y * 0.5 + 0.5);
-            let worn = 1.0 + (shade - 1.0) * (depth / SCUFFED_AT_M).min(1.0);
-            v.color[..3].iter_mut().for_each(|c| *c *= worn);
-        }
-        if deepest > FACETED_FROM_M {
-            let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(t[i].pos));
-            let face = (b - a).cross(c - a).normalize_or_zero();
-            let was: Vec3 = t.iter().map(|v| Vec3::from(v.normal)).sum();
-            let face = if face.dot(was) < 0.0 { -face } else { face };
-            if face != Vec3::ZERO {
-                t.iter_mut().for_each(|v| v.normal = face.to_array());
-            }
-        }
+#[derive(Clone, Copy)]
+struct Bent {
+    pos: Vec3,
+    depth: f32,
+    worn: f32,
+}
+
+fn bend(at: Vec3, wheels: &[(WheelMount, Vec3)], push: &dyn Fn(Vec3) -> Vec3) -> Bent {
+    let offset = wheels.iter().fold(push(at), |o, (w, moved)| o.lerp(*moved, beside_wheel(at, w)));
+    let depth = offset.length();
+    if depth == 0.0 {
+        return Bent { pos: at, depth, worn: 1.0 };
     }
-    out
+    let crumple = noise(at);
+    let shade = SCUFF[0] + (SCUFF[1] - SCUFF[0]) * (crumple.y * 0.5 + 0.5);
+    Bent { pos: at + offset + crumple * depth * CRUMPLE, depth, worn: 1.0 + (shade - 1.0) * (depth / SCUFFED_AT_M).min(1.0) }
+}
+
+pub struct Body {
+    rest: Vec<Vertex>,
+    corners: Vec<Vec3>,
+    corner_of: Vec<u32>,
+}
+
+impl Body {
+    pub fn new(rest: Vec<Vertex>) -> Body {
+        let mut corners = Vec::new();
+        let mut seen = HashMap::new();
+        let corner_of = rest
+            .iter()
+            .map(|v| {
+                *seen.entry(v.pos.map(f32::to_bits)).or_insert_with(|| {
+                    corners.push(Vec3::from(v.pos));
+                    corners.len() as u32 - 1
+                })
+            })
+            .collect();
+        Body { rest, corners, corner_of }
+    }
+
+    pub fn rest(&self) -> &[Vertex] {
+        &self.rest
+    }
+
+    pub fn dent(&self, wheels: &[(WheelMount, Vec3)], push: &dyn Fn(Vec3) -> Vec3) -> Vec<Vertex> {
+        let bent: Vec<Bent> = self.corners.iter().map(|&at| bend(at, wheels, push)).collect();
+        let mut out = self.rest.clone();
+        for (t, corner) in out.chunks_exact_mut(3).zip(self.corner_of.chunks_exact(3)) {
+            let [a, b, c] = [0, 1, 2].map(|i| bent[corner[i] as usize]);
+            for (v, to) in t.iter_mut().zip([a, b, c]) {
+                v.pos = to.pos.to_array();
+                v.color[..3].iter_mut().for_each(|c| *c *= to.worn);
+            }
+            if a.depth.max(b.depth).max(c.depth) > FACETED_FROM_M {
+                let face = (b.pos - a.pos).cross(c.pos - a.pos).normalize_or_zero();
+                let was: Vec3 = t.iter().map(|v| Vec3::from(v.normal)).sum();
+                let face = if face.dot(was) < 0.0 { -face } else { face };
+                if face != Vec3::ZERO {
+                    t.iter_mut().for_each(|v| v.normal = face.to_array());
+                }
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use std::cell::Cell;
+    use std::collections::HashSet;
 
     fn at(x: f32, y: f32, z: f32) -> Vertex {
         Vertex { pos: [x, y, z], normal: [0.0, 1.0, 0.0], color: [1.0; 4], ..Default::default() }
@@ -157,7 +194,7 @@ mod tests {
     #[test]
     fn a_dented_panel_moves_in_one_piece() {
         let tris = panel();
-        let bent = dent(&tris, &[], &|p| Vec3::new(0.0, -0.3 * (1.0 - p.x / 3.0).max(0.0), 0.0));
+        let bent = Body::new(tris.clone()).dent(&[], &|p| Vec3::new(0.0, -0.3 * (1.0 - p.x / 3.0).max(0.0), 0.0));
         let mut went: HashMap<[u32; 3], [f32; 3]> = HashMap::new();
         for (a, b) in tris.iter().zip(&bent) {
             assert_eq!(*went.entry(a.pos.map(f32::to_bits)).or_insert(b.pos), b.pos);
@@ -166,9 +203,22 @@ mod tests {
     }
 
     #[test]
+    fn a_corner_several_triangles_share_is_bent_once() {
+        let tris = panel();
+        let places: HashSet<_> = tris.iter().map(|v| v.pos.map(f32::to_bits)).collect();
+        let bends = Cell::new(0);
+        Body::new(tris.clone()).dent(&[], &|_| {
+            bends.set(bends.get() + 1);
+            Vec3::X * 0.1
+        });
+        assert!(places.len() * 2 < tris.len());
+        assert_eq!(bends.get(), places.len());
+    }
+
+    #[test]
     fn no_dents_leaves_the_body_as_it_was() {
         let tris = panel();
-        let same = dent(&tris, &[], &|_| Vec3::ZERO);
+        let same = Body::new(tris.clone()).dent(&[], &|_| Vec3::ZERO);
         assert!(tris.iter().zip(&same).all(|(a, b)| a.pos == b.pos && a.normal == b.normal && a.color == b.color));
     }
 
@@ -176,9 +226,9 @@ mod tests {
     fn the_arch_goes_where_its_wheel_went() {
         let wheel = WheelMount { hub: [0.7, 0.0, 0.0], radius: 0.3, width: 0.2, front: true };
         let moved = Vec3::new(-0.1, 0.0, 0.0);
-        let arch = dent(&[at(0.8, 0.3, 0.0); 3], &[(wheel, moved)], &|_| Vec3::new(-0.5, 0.0, 0.0));
+        let arch = Body::new([at(0.8, 0.3, 0.0); 3].to_vec()).dent(&[(wheel, moved)], &|_| Vec3::new(-0.5, 0.0, 0.0));
         assert!((arch[0].pos[0] - 0.7).abs() < 0.02 + 0.1 * CRUMPLE);
-        let far = dent(&[at(0.8, 0.0, 1.5); 3], &[(wheel, moved)], &|_| Vec3::new(-0.5, 0.0, 0.0));
+        let far = Body::new([at(0.8, 0.0, 1.5); 3].to_vec()).dent(&[(wheel, moved)], &|_| Vec3::new(-0.5, 0.0, 0.0));
         assert!(far[0].pos[0] < 0.4);
     }
 }

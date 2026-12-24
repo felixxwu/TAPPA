@@ -1,6 +1,7 @@
 //! The player's car: body and wheels baked from `car.tscn.tapn` into a few merged parts, plus the soft ground shadow under it.
 
 use crate::batches::Vertex;
+use crate::crumple::{split, Body};
 use crate::frame::{COLOR, DEPTH};
 use crate::texture::upload_rgba8;
 use assets::scene::Scene;
@@ -559,8 +560,7 @@ pub struct Car {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     parts: Vec<Drawn>,
-    rest: Vec<Vertex>,
-    bendable: Vec<std::ops::Range<usize>>,
+    bodies: Vec<(usize, Body)>,
     dented: bool,
     rigged: Option<Rigged>,
     _textures: Vec<wgpu::Texture>,
@@ -747,7 +747,7 @@ impl Car {
         let mut vertices: Vec<Vertex> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
         let mut parts = Vec::new();
-        let mut bendable = Vec::new();
+        let mut bodies = Vec::new();
         let mut mounts: Vec<WheelPose> = source.wheels.iter().map(|m| WheelPose { hub: m.hub, ..Default::default() }).collect();
         let rig_part = source.rig.as_ref().map(|r| CarPart { vertices: (r.pose)(&mut mounts, &vec![Vec3::ZERO; source.wheels.len()]), indices: r.indices.clone(), texture: None, color: [1.0; 4], wheel: false, wheel_index: 0 });
         let mut rig_vertex = 0;
@@ -780,10 +780,10 @@ impl Car {
                 rig_vertex = vertices.len();
             }
             if bends && !p.wheel && !rig {
-                let body = crate::crumple::split(p.indices.chunks_exact(3).map(|t| [0, 1, 2].map(|k| p.vertices[t[k] as usize])));
-                bendable.push(vertices.len()..vertices.len() + body.len());
+                let body = split(p.indices.chunks_exact(3).map(|t| [0, 1, 2].map(|k| p.vertices[t[k] as usize])));
                 indices.extend(base..base + body.len() as u32);
-                vertices.extend(body);
+                vertices.extend_from_slice(&body);
+                bodies.push((base as usize, Body::new(body)));
             } else {
                 vertices.extend_from_slice(&p.vertices);
                 indices.extend(p.indices.iter().map(|i| base + i));
@@ -837,8 +837,7 @@ impl Car {
             indices: index_buffer,
             parts,
             wheels: source.wheels.iter().map(|m| WheelPose { hub: m.hub, steer: 0.0, spin: 0.0, lean: 0.0 }).collect(),
-            rest: vertices,
-            bendable,
+            bodies,
             dented: false,
             rigged: source.rig.as_ref().map(|r| Rigged { pose: r.pose.clone(), first_vertex: rig_vertex, moved: vec![Vec3::ZERO; source.wheels.len()], shown: Default::default() }),
             _textures: textures,
@@ -860,12 +859,11 @@ impl Car {
             }
             rig.shown.take();
         }
-        for r in &self.bendable {
-            let rest = &self.rest[r.clone()];
-            let at = (r.start * std::mem::size_of::<Vertex>()) as u64;
+        for (first_vertex, body) in &self.bodies {
+            let at = (first_vertex * std::mem::size_of::<Vertex>()) as u64;
             match push {
-                Some(push) => queue.write_buffer(&self.vertices, at, cast_slice(&crate::crumple::dent(rest, wheels, push))),
-                None => queue.write_buffer(&self.vertices, at, cast_slice(rest)),
+                Some(push) => queue.write_buffer(&self.vertices, at, cast_slice(&body.dent(wheels, push))),
+                None => queue.write_buffer(&self.vertices, at, cast_slice(body.rest())),
             }
         }
     }
