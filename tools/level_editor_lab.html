@@ -1287,14 +1287,13 @@ vec3 gravel(vec2 w, float lat, float half_w, float along, float junc, float snow
 	float verge = smoothstep(half_w - 1.0, half_w - 0.15, a) * (1.0 - junc);
 	float loose = clamp(1.0 - rut * 0.9 + verge * 0.4, 0.0, 1.0);
 	vec4 t = texture2D(gravel_texture, w / gravel_tile_m);
-	t.rgb = pow(t.rgb, vec3(2.2)); // lab only: the game's texture decodes sRGB, three leaves a custom sampler raw
 	float n = gn(w * 0.07);
 	vec3 col = vec3(0.53, 0.5, 0.45) * (0.88 + 0.24 * n);
 	col = mix(col, t.rgb, smoothstep(t.a - 0.05, t.a + 0.05, 0.15 + loose * 0.75));  // a stone shows where the ground is looser than its rank
 	col *= mix(1.0, 0.86 + 0.16 * gnp(vec2(along * 0.5, lat * 16.0), 32.0), rut * (1.0 - junc));  // tyre-polished streaks
 	col *= 1.0 - 0.3 * rut * (1.0 - junc) * smoothstep(0.6, 0.8, n);  // damp where water sits in the ruts
 	float moss = smoothstep(0.5, 0.78, gn(w * 1.3) * (crown * 0.85 + verge * 1.15) + t.r * 0.15);
-	vec3 moss_col = mix(vec3(0.3, 0.38, 0.2) * (0.8 + 0.4 * t.g), pow(texture2D(snow_texture, w * 0.125).rgb, vec3(2.2)), snow);
+	vec3 moss_col = mix(vec3(0.3, 0.38, 0.2) * (0.8 + 0.4 * t.g), texture2D(snow_texture, w * 0.125).rgb, snow);
 	return mix(col, moss_col, moss * 0.85);
 }
 
@@ -1308,7 +1307,6 @@ vec3 tarmac(vec2 w, float lat, float half_w, float along, float junc, float snow
 	float oil = exp(-pow(lane / 0.35, 2.0)) * (1.0 - junc) * gnp(vec2(along * 0.25, a), 16.0);
 	float verge = smoothstep(half_w - 0.7, half_w - 0.1, a) * (1.0 - 0.6 * junc);
 	vec4 t = texture2D(tarmac_texture, w / tarmac_tile_m);
-	t.rgb = pow(t.rgb, vec3(2.2)); // lab only, as in gravel()
 	float n = gn(w * 0.09);
 	float wear = 0.25 + 0.55 * track + 0.2 * n + 0.25 * junc;
 	vec3 binder = vec3(0.16, 0.16, 0.17) * (0.9 + 0.2 * gn(w * 0.6));
@@ -1321,7 +1319,7 @@ vec3 tarmac(vec2 w, float lat, float half_w, float along, float junc, float snow
 	col = mix(col, mix(binder * 0.8, t.rgb, 0.12 * step(t.a, 0.6)), patched * 0.85);  // fresh repair patches are smoother and darker
 	col = mix(col, vec3(0.42, 0.39, 0.33) * (0.8 + 0.4 * t.r), verge * smoothstep(0.35, 0.75, gn(w * 1.7)));  // crumbled to grit at the edge
 	float moss = smoothstep(0.55, 0.8, gn(w * 1.3) * verge * 1.2 + t.g * 0.1);
-	vec3 moss_col = mix(vec3(0.3, 0.38, 0.2) * (0.8 + 0.4 * t.g), pow(texture2D(snow_texture, w * 0.125).rgb, vec3(2.2)), snow);
+	vec3 moss_col = mix(vec3(0.3, 0.38, 0.2) * (0.8 + 0.4 * t.g), texture2D(snow_texture, w * 0.125).rgb, snow);
 	return mix(col, moss_col, moss * 0.8);
 }
 `;
@@ -1361,7 +1359,7 @@ roadMat.onBeforeCompile = sh => {
   sh.uniforms.gravel_texture = { value: gravelTex }; sh.uniforms.tarmac_texture = { value: tarmacTex }; sh.uniforms.uJT = juncTex; sh.uniforms.uJN = juncCount; Object.assign(sh.uniforms, snowUni);
   sh.vertexShader = "attribute vec3 rd; attribute float rt;\nvarying vec3 vRd; varying vec2 vW; varying float vT;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRd = rd; vT = rt; vW = (modelMatrix * vec4(position, 1.)).xz;");
   sh.fragmentShader = SNOW_GLSL + GRAVEL_GLSL + JUNC_GLSL + sh.fragmentShader.replace("#include <map_fragment>",
-    "if (abs(vRd.x) > mix(gravel_edge(vW, vRd.z), tarmac_edge(vW, vRd.z), vT)) discard;\nfloat sn = snow_at(vW), jn = junc_at(vW);\nvec3 roadCol = mix(mix(gravel(vW, vRd.x, vRd.z, vRd.y, jn, sn), tarmac(vW, vRd.x, vRd.z, vRd.y, jn, sn), vT), vec3(1.), " + SNOW_ROAD_LIGHTEN.toFixed(3) + " * sn);\ndiffuseColor.rgb = pow(mix(roadCol, pow(" + ICE_COLOUR + ", vec3(2.2)) * (0.5 + dot(roadCol, vec3(0.299, 0.587, 0.114))), ice_at(vW) * 0.7 * sn), vec3(1. / 2.2));");
+    "if (abs(vRd.x) > mix(gravel_edge(vW, vRd.z), tarmac_edge(vW, vRd.z), vT)) discard;\nfloat sn = snow_at(vW), jn = junc_at(vW);\nvec3 roadCol = mix(mix(gravel(vW, vRd.x, vRd.z, vRd.y, jn, sn), tarmac(vW, vRd.x, vRd.z, vRd.y, jn, sn), vT), vec3(1.), " + SNOW_ROAD_LIGHTEN.toFixed(3) + " * sn);\ndiffuseColor.rgb = mix(roadCol, " + ICE_COLOUR + " * (0.5 + dot(roadCol, vec3(0.299, 0.587, 0.114))), ice_at(vW) * 0.7 * sn);");
 };
 const road = new THREE.Mesh(new THREE.BufferGeometry(), roadMat);
 scene.add(road);
@@ -1371,7 +1369,7 @@ patchMat.onBeforeCompile = sh => {
   sh.uniforms.gravel_texture = { value: gravelTex }; sh.uniforms.tarmac_texture = { value: tarmacTex }; Object.assign(sh.uniforms, snowUni);
   sh.vertexShader = "varying vec3 vRd; varying vec2 vW; varying float vT;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.)).xz;");
   sh.fragmentShader = SNOW_GLSL + GRAVEL_GLSL + sh.fragmentShader.replace("#include <map_fragment>",
-    "float sn = snow_at(vW);\nvec3 padCol = mix(gravel(vW, 0., 8., 0., 1., sn), vec3(1.), " + SNOW_ROAD_LIGHTEN.toFixed(3) + " * sn);\ndiffuseColor.rgb = pow(mix(padCol, pow(" + ICE_COLOUR + ", vec3(2.2)) * (0.5 + dot(padCol, vec3(0.299, 0.587, 0.114))), ice_at(vW) * 0.7 * sn), vec3(1. / 2.2));");
+    "float sn = snow_at(vW);\nvec3 padCol = mix(gravel(vW, 0., 8., 0., 1., sn), vec3(1.), " + SNOW_ROAD_LIGHTEN.toFixed(3) + " * sn);\ndiffuseColor.rgb = mix(padCol, " + ICE_COLOUR + " * (0.5 + dot(padCol, vec3(0.299, 0.587, 0.114))), ice_at(vW) * 0.7 * sn);");
 };
 const patchMesh = new THREE.Mesh(new THREE.BufferGeometry(), patchMat);
 scene.add(patchMesh);

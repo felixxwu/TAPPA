@@ -20,6 +20,14 @@ fn no_shader_converts_colour_space() {
 }
 
 #[test]
+fn the_level_editor_shades_its_roads_without_converting_colour_space() {
+    let lab = include_str!("../../../tools/level_editor_lab.html");
+    let roads = lab.split_once("const GRAVEL_GLSL").unwrap().1.split_once("const patchMesh").unwrap().0;
+    assert!(roads.contains("vec3 gravel(") && roads.contains("vec3 tarmac("));
+    assert!(!roads.contains("vec3(2.2)") && !roads.contains("/ 2.2"), "the lab's roads would come out paler than the game's");
+}
+
+#[test]
 fn only_prop_vertex_colour_is_decoded() {
     for (name, src) in SHADERS {
         let decodes = src.contains("12.92");

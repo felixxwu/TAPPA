@@ -276,6 +276,6 @@ lab (`GRAVEL_GLSL`, a verbatim copy patched into the road's `MeshBasicMaterial`;
   ragged edge up to 0.45 m inside the half-width (`gravel_edge`).
 - **Inputs:** world xz, signed metres across, half-width, metres along. The game's shader reads them per pixel from the bake's road frame, filtering |across| unsigned so a sign flip between roads can't fake a road. The lab's
   road mesh carries `rd` = (across, along, half-width) and discards past the edge instead of blending into grass.
-- The lab decodes the tile to linear light (its one line that differs from the game) and gamma-encodes the result, so the colours match.
+- The lab shades in gamma space like the game, with no sRGB decode or encode, so the colours match (`crates/render/tests/colour_space.rs`).
 
 - **Ice preview:** with "Snow preview" on, road ribbons and road pads show the game's ice patches (`ice_at` in `SNOW_GLSL`, a copy of `level::ice_at`; see [snow-region.md](snow-region.md)).
