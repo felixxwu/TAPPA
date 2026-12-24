@@ -29,7 +29,9 @@ tape, so a retry records afresh. About 100 bytes a tick plus a keyframe each hal
 that would step the springs twice), then runs the real `Car::tick` on the recorded input. So the engine note, gear
 changes, suspension, wheel spin, dust, tyre marks, exhaust flames and smoke all come out of the live simulation. On a
 keyframe tick the keyframe is put first. The physics engine keeps state of its own that can't be copied (contact
-caches), so this keeps the drive and replay in step: the test drive matches to about 1e-5 rpm.
+caches), so this keeps the drive and replay in step: the test drive matches to about 1e-5 rpm. `CarState::put` leaves the
+engine's unread sound cues (`bov_event`, `nitrous_event`, `nitrous_emptied`) as they are: a keyframe can hold one the
+drive had not yet drawn a frame for, and the tick before it has already played that one.
 
 - The replay car takes no damage of its own: it wears the last keyframe's, so dents, bent wheels and a hurt engine show from
   within half a second of the hit (`a_car_damaged_on_the_stage_replays_with_the_same_damage`). It fells no trees: `Car::tick` isn't

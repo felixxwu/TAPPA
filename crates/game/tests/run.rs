@@ -1235,6 +1235,38 @@ fn the_replay_drives_the_stage_again_on_a_loop_and_puts_the_car_back_after() {
 }
 
 #[test]
+fn a_nitrous_cue_unread_when_a_keyframe_was_recorded_plays_once_a_lap_in_the_replay() {
+    use engine_sim::{config::EngineConfig, engine::Engine};
+    use synth::mix::Cue;
+    let Some(mut g) = game() else { return };
+    let config = EngineConfig { nitrous_boost_gain: 0.3, nitrous_tank_seconds: 60.0, ..g.car.drivetrain.engine.config.clone() };
+    g.car.drivetrain.engine = Engine::new(config);
+    let pressed_at = game::stage_replay::KEY_EVERY - 1;
+    let ticks = 2 * game::stage_replay::KEY_EVERY;
+    drive_stage(&mut g, pressed_at);
+    g.update_engine_audio(None);
+    let nitrous = TickInput::pack(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0], &[]);
+    g.tick(&nitrous);
+    assert!(g.car.drivetrain.engine.nitrous_event, "no frame is drawn before the keyframe tick");
+    for _ in pressed_at + 1..ticks {
+        g.tick(&nitrous);
+    }
+    g.update_engine_audio(None);
+    g.audio.take_engine_cues();
+    assert!(g.start_stage_replay());
+    for lap in 0..2 {
+        let heard: Vec<usize> = (0..ticks)
+            .filter(|_| {
+                g.tick(&TickInput::default());
+                g.update_engine_audio(None);
+                g.audio.take_engine_cues().contains(&Cue::NitrousTrigger)
+            })
+            .collect();
+        assert_eq!(heard, [pressed_at], "lap {lap}");
+    }
+}
+
+#[test]
 fn a_car_damaged_on_the_stage_replays_with_the_same_damage() {
     let Some(mut g) = game() else { return };
     drive_stage(&mut g, 0);
