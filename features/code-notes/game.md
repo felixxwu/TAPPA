@@ -223,7 +223,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `TUNING_KEY`: Profile setting: `{car id: tuning}`, every car's sliders. Written by `keep_tuning` on each slider move.
 - `keep_tuning_of_old_records`: Saves from before `TUNING_KEY` hold tuning only in car records, which getting into a car replaces. Copied without asking for a cloud push: reading an old save is not progress and must not raise a conflict.
 - `drive`: Makes `owned` the driven car's record and applies it, with the car's kept tuning in place of the record's (a saved run or free roam may hold an older one). A new way of getting into a car goes through this.
-- `switch_to`: Makes `id` the driven car, with no parts and its kept tuning.
+- `switch_to`: Makes `id` the driven car, with no parts, its kept tuning and no damage. Mending here matters because the new model loads later and `swap_car` keeps the damage; a model that fails to download also comes back through here (`sync_car` in `crates/app/src/seats.rs`).
 - `with_part`: `owned` with part `id` at `level`, in place of any of its type it had.
 - `with_part_from`: `owned` with part `id` put back as `start` had it (its level, another part of its type, or none), to measure what a run added.
 - `without_part`: `owned` without part `id`.

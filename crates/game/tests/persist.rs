@@ -366,6 +366,40 @@ fn saved_volumes_are_clamped_to_the_slider_range() {
     assert_eq!(game::persist::saved_volumes(&g), (1.0, 0.0));
 }
 
+fn cloud_save_arrives(p: &mut Persist, g: &mut Game, car: &str, now: f64) {
+    p.frame(g, now);
+    let mut incoming = g.profile.doc.clone();
+    incoming["settings"]["level_car"] = json!({"model_id": car, "tuning": {}, "parts": []});
+    assert!(g.profile.adopt_profile(&incoming));
+    p.frame(g, now + 1.0);
+    assert_eq!(game::fitting::car_id(g), car);
+}
+
+#[test]
+fn a_cloud_save_keeps_the_damage_of_the_car_being_driven_and_gives_none_to_another() {
+    let Some(mut g) = game() else { return };
+    let ids: Vec<String> = g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
+    let mut p = persist(&Rc::new(MemStore::default()));
+    p.start(&mut g, "");
+    game::fitting::switch_to(&mut g, &ids[0]);
+    let dcfg = g.car.dcfg.clone();
+    g.car.damage.dent(physics::dents::Hit { at: gdcompat::Vec3::new(-0.9, 0.0, -1.6), push: gdcompat::Vec3::new(1.0, 0.0, 0.0) }, dcfg.impact_max_loss, &dcfg);
+    g.car.damage.hp = g.car.damage.max_hp * 0.25;
+    g.car.damage.cooling_broken = true;
+    let state = |g: &Game| (g.car.damage.health_fraction(), g.car.damage.cooling_broken, g.car.damage.dents.to_flat());
+    let hurt = state(&g);
+    assert!(g.car.damage.dents.any());
+
+    cloud_save_arrives(&mut p, &mut g, &ids[0], 10.0);
+    assert_eq!(state(&g), hurt, "the same car is neither mended nor hurt");
+
+    cloud_save_arrives(&mut p, &mut g, &ids[1], 20.0);
+    assert_eq!(state(&g), (1.0, false, vec![]), "another car arrives whole");
+    let setup = g.catalogue.apply_car(&mut g.authored.clone(), &g.authored, 1);
+    g.swap_car(&setup);
+    assert_eq!(state(&g), (1.0, false, vec![]), "and stays whole once its model loads");
+}
+
 #[test]
 fn free_roam_comes_back_after_a_restart_with_its_car_parts_and_spot() {
     use game::world_systems::run::game::roam::{CHANGE_CAR, LEAVE, UPGRADES};

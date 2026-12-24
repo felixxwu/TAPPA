@@ -161,6 +161,28 @@ fn swapping_the_car_keeps_it_in_place_and_replaces_the_body() {
 }
 
 #[test]
+fn a_car_switched_to_never_takes_the_last_cars_damage() {
+    let Some(mut g) = game() else { return };
+    let ids: Vec<String> = g.catalogue.cars.iter().filter_map(|c| c.get("id").and_then(config::Value::as_str).map(String::from)).collect();
+    fitting::switch_to(&mut g, &ids[0]);
+    let dcfg = g.car.dcfg.clone();
+    g.car.damage.dent(physics::dents::Hit { at: gdcompat::Vec3::new(-0.9, 0.0, -1.6), push: gdcompat::Vec3::new(1.0, 0.0, 0.0) }, dcfg.impact_max_loss, &dcfg);
+    g.car.damage.hp = g.car.damage.max_hp * 0.25;
+    g.car.damage.cooling_broken = true;
+    g.car.damage.damper_wear = [0.3; 4];
+    assert!(g.car.damage.dents.any());
+    fitting::switch_to(&mut g, &ids[1]);
+    let whole = |g: &Game| {
+        let d = &g.car.damage;
+        assert_eq!((d.hp, d.cooling_broken, d.damper_wear, d.wheel_toe, d.dents.any()), (d.max_hp, false, [0.0; 4], [0.0; 4], false));
+    };
+    whole(&g);
+    let setup = g.catalogue.apply_car(&mut g.authored.clone(), &g.authored, 1);
+    g.swap_car(&setup);
+    whole(&g);
+}
+
+#[test]
 fn fitting_another_engine_gives_the_audio_its_voice() {
     use game::audio::engine_feed::synth_config;
     let Some(mut g) = game() else { return };

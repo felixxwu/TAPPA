@@ -586,7 +586,7 @@ pub fn start(game: &mut Game) {
 pub fn switch_to(game: &mut Game, id: &str) {
     let _ = game.config.set("level_car_id", C::Str(id.into()));
     drive(game, record(id, &[]));
-    game.car.damage.engine_temp = 0.0;
+    game.respawn_mend();
 }
 
 pub fn with_part(owned: &Value, id: &str, level: i64) -> Value {

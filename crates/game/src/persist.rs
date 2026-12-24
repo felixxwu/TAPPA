@@ -266,9 +266,12 @@ impl Persist {
             if id != crate::fitting::car_id(game) {
                 game.respawn_mend();
             }
+            let health = game.car.damage.health_fraction();
             let _ = game.config.set("level_car_id", config::Value::Str(id));
             game.profile.owned = car;
             crate::fitting::start(game);
+            let d = &mut game.car.damage;
+            d.carry_hp(d.max_hp * health);
         }
         let known = game.level.as_ref().map(|l| crate::world::rally_names(&l.json)).unwrap_or_default();
         if let Some(r) = game.profile.get_setting(RALLY).and_then(Value::as_str).map(String::from).filter(|r| *r != game.rally && known.contains(r)) {
