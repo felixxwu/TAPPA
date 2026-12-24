@@ -2,6 +2,7 @@
 
 use assets::testing::repo_file as read;
 use game::replay::Recording;
+use game::world_systems::run::game::roam::CHANGE_CAR;
 use game::world_systems::run::game::Screen;
 use game::world_systems::run::lobby::{Lobby, Out, WAIT_S};
 use game::world_systems::run::{stage::Stage, Params, Phase, Run, REPAIR};
@@ -152,6 +153,34 @@ fn a_rally_called_off_leaves_a_guest_in_the_garage_alone() {
     press(&mut h, "back");
     pump(&mut h, &mut g);
     assert_eq!(g.systems.run_screen, Screen::Parts);
+}
+
+#[test]
+fn a_rally_proposed_to_a_guest_in_free_roam_can_be_joined() {
+    let (Some(mut h), Some(mut g)) = (game(), game()) else { return };
+    link(&mut h, &mut g);
+    let (own, other) = (g.catalogue_ids()[0].clone(), g.catalogue_ids()[1].clone());
+    press(&mut g, "roam");
+    press(&mut g, CHANGE_CAR);
+    press(&mut g, &format!("car:{other}"));
+    assert!(g.roaming());
+    pick_rally(&mut h, &mut g);
+    assert!(!g.roaming());
+    assert_eq!(game::fitting::car_id(&g), own, "the borrowed car stays in free roam");
+    assert!(g.systems.lobby_offer.is_none(), "everyone has picked a car, so the rally starts");
+}
+
+#[test]
+fn a_guest_in_free_roam_can_close_the_message_that_the_host_left() {
+    let (Some(mut h), Some(mut g)) = (game(), game()) else { return };
+    link(&mut h, &mut g);
+    press(&mut g, "roam");
+    g.lobby_left("h");
+    assert!(g.run_page().unwrap().confirm.is_some());
+    press(&mut g, "run:mp_ok");
+    assert!(g.run_page().unwrap().confirm.is_none());
+    press(&mut g, "back");
+    assert_eq!(g.systems.run_screen, Screen::Main);
 }
 
 fn straight() -> Stage {

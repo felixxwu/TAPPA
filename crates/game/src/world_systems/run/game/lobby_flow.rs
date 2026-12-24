@@ -211,6 +211,7 @@ impl Game {
         let stage_failed = matches!(self.systems.run_screen, Screen::Leaderboard | Screen::Failed) && !in_run;
         match e {
             Event::Proposed { opponent, seed } if !in_run => {
+                self.roam_leave();
                 if self.systems.run.take().is_some() {
                     self.run_restore_car();
                 }
@@ -270,6 +271,7 @@ impl Game {
             Event::Over if stage_failed => self.run_give_up(),
             Event::Over if self.systems.run.is_some() && !matches!(self.systems.run_screen, Screen::Over | Screen::Victory) => self.run_abandon(),
             Event::Ended(reason) => {
+                self.roam_leave();
                 self.systems.lobby = None;
                 self.systems.lobby_ready = None;
                 if self.systems.run.is_some() {
