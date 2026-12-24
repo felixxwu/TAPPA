@@ -285,6 +285,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `pips_lit`: Nitrous pips lit for a tank fraction.
 - `rim_color`: The face's rim colour: warming to red as the engine heats past half temperature.
 - `arc`: A flat-ended band of `w` centred on radius `r`, from angle `from` to `to` (either order).
+- `ring_spans`: The stretches of one pixel row a ring can touch, a pixel wider at each end; `arc` tests only these, because the dial is painted every frame and most of a ring's box is its empty middle.
 - `line`: A flat-ended line of width `w`.
 - `paint`: Paints the dial with its top-left at `origin`; `seconds` drives the overheat blink.
 - `paint`: The number ends at a fixed edge so "mph" stays still as the digits change.

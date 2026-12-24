@@ -118,11 +118,15 @@ fn arc(out: &mut DrawList, c: [f32; 2], r: f32, from: f32, to: f32, w: f32, colo
         bl = [bl[0].min(p[0] - 1.0), bl[1].min(p[1] - 1.0)];
         bh = [bh[0].max(p[0] + 1.0), bh[1].max(p[1] + 1.0)];
     }
-    fill(out, bl, bh, color, |x, y| {
+    let whole = hi - lo >= TAU;
+    let inside = |x: f32, y: f32| {
         let (dx, dy) = (x - c[0], y - c[1]);
         let d = dx.hypot(dy);
         if (d - r).abs() > w * 0.5 {
             return false;
+        }
+        if whole {
+            return true;
         }
         let mut a = dy.atan2(dx);
         while a < lo {
@@ -132,7 +136,23 @@ fn arc(out: &mut DrawList, c: [f32; 2], r: f32, from: f32, to: f32, w: f32, colo
             a -= TAU;
         }
         a <= hi
-    });
+    };
+    for y in bl[1].floor() as i32..bh[1].ceil() as i32 {
+        let y = y as f32;
+        for [from, to] in ring_spans(c, inner, o, y + 0.5) {
+            let (from, to) = (from.max(bl[0]), to.min(bh[0]));
+            if from < to {
+                fill(out, [from, y], [to, y + 1.0], color, inside);
+            }
+        }
+    }
+}
+
+fn ring_spans(c: [f32; 2], inner: f32, outer: f32, y: f32) -> impl Iterator<Item = [f32; 2]> {
+    let half = |r: f32| (r * r - (y - c[1]).powi(2)).max(0.0).sqrt();
+    let (far, near) = (half(outer) + 1.0, half(inner) - 1.0);
+    let spans = if near > 2.0 { [Some([c[0] - far, c[0] - near]), Some([c[0] + near, c[0] + far])] } else { [Some([c[0] - far, c[0] + far]), None] };
+    spans.into_iter().flatten()
 }
 
 fn abs_icon(out: &mut DrawList, c: [f32; 2], k: f32, color: [f32; 4]) {
@@ -295,6 +315,35 @@ impl Dial {
         let y = (c[1] + 50.0 * k - font.height(label) / 2.0).round();
         for (s, left) in [(speed.as_str(), x + font.width("000", label) - font.width(&speed, label)), ("MPH", x + font.width("000 ", label))] {
             out.text(font, s, left.round(), y, label, theme::INK);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_arc_covers_exactly_the_pixels_in_its_band_and_angle() {
+        let c = [60.3, 58.8];
+        for (r, w) in [(1.5, 3.0), (4.0, 2.0), (6.0, 2.0), (20.0, 7.0), (47.5, 1.0), (50.0, 9.0)] {
+            for (from, to) in [(0.0, TAU), (0.4, 0.5), (2.3, 0.8), (SWEEP_START, SWEEP_START + SWEEP), (PI - 0.8, PI + 0.8), (6.0, 7.5)] {
+                let mut out = DrawList::default();
+                arc(&mut out, c, r, from, to, w, theme::INK);
+                let mut painted = vec![0; 120 * 120];
+                for q in &out.quads {
+                    for x in 0..q.rect[2] as usize {
+                        painted[q.rect[1] as usize * 120 + q.rect[0] as usize + x] += 1;
+                    }
+                }
+                let (lo, hi) = (f32::min(from, to), f32::max(from, to));
+                for (i, &times) in painted.iter().enumerate() {
+                    let (dx, dy) = ((i % 120) as f32 + 0.5 - c[0], (i / 120) as f32 + 0.5 - c[1]);
+                    let in_angle = hi - lo >= TAU || (dy.atan2(dx) - lo).rem_euclid(TAU) <= hi - lo;
+                    let expected = (dx.hypot(dy) - r).abs() <= w * 0.5 && in_angle;
+                    assert_eq!(times, expected as i32, "radius {r}, width {w}, {from} to {to}, pixel {dx} {dy} from the centre");
+                }
+            }
         }
     }
 }
