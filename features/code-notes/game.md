@@ -59,9 +59,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/game/src/camera/manager.rs`
 
-- `ORDER`: Cycle order; the first entry is the default for a fresh profile.
 - `SETTING_KEY`: The `Save` setting key the chosen mode is stored under (the mode's integer).
-- `MODES`: Settings-page rows, in cycle order.
+- `MODES`: Every camera with its settings-page name and text, in cycle order; the first is the default for a fresh profile.
 - `View`: A camera's pose and field of view for the renderer.
 - `per_car_offset`: A car's own `bonnet_cam_offset` (car-local metres) from its catalogue row; zero when it has none.
 - `new`: `saved` is the profile's `camera_mode`, or `None` when unset; an unknown value falls back to the default.

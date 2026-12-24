@@ -185,7 +185,7 @@ fn mouse_touch_and_stick_look_round_the_watched_car_whatever_camera_is_saved() {
 #[test]
 fn the_camera_button_leaves_the_saved_camera_alone_while_watching_another_player() {
     use game::camera::{
-        manager::{ORDER, SETTING_KEY},
+        manager::{MODES, SETTING_KEY},
         CameraManager, ChaseCamera, ChaseParams,
     };
     let Some(mut g) = game() else { return };
@@ -198,16 +198,16 @@ fn the_camera_button_leaves_the_saved_camera_alone_while_watching_another_player
 
     g.systems.spectate = Some("b".into());
     g.cycle_camera(1.0);
-    assert_eq!(picked(&g), (ORDER[0], None), "watching");
+    assert_eq!(picked(&g), (MODES[0].0, None), "watching");
 
     g.systems.spectate = None;
     g.menu_up = true;
     g.cycle_camera(2.0);
-    assert_eq!(picked(&g), (ORDER[0], None), "in a menu");
+    assert_eq!(picked(&g), (MODES[0].0, None), "in a menu");
 
     g.menu_up = false;
     g.cycle_camera(3.0);
-    assert_eq!(picked(&g), (ORDER[1], Some(ORDER[1] as i64)), "driving");
+    assert_eq!(picked(&g), (MODES[1].0, Some(MODES[1].0 as i64)), "driving");
 }
 
 #[test]

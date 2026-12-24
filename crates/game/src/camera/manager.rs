@@ -10,8 +10,6 @@ pub enum Mode {
     Cockpit = 2,
 }
 
-pub const ORDER: [Mode; 3] = [Mode::Chase, Mode::Bonnet, Mode::Cockpit];
-
 pub const SETTING_KEY: &str = "camera_mode";
 
 pub const MODES: [(Mode, &str, &str); 3] = [
@@ -41,6 +39,10 @@ fn vec3(c: &Config, name: &str) -> Vec3 {
     Vec3::new(n(0), n(1), n(2))
 }
 
+fn index_of(mode: i64) -> Option<usize> {
+    MODES.iter().position(|m| m.0 as i64 == mode)
+}
+
 pub fn per_car_offset(row: Option<&config::Value>) -> Vec3 {
     let Some(l) = row.and_then(|r| r.get("bonnet_cam_offset")).and_then(|v| v.as_list()) else { return Vec3::ZERO };
     let n = |i: usize| l.get(i).and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
@@ -56,7 +58,7 @@ impl CameraManager {
     }
 
     pub fn mode(&self) -> Mode {
-        ORDER[self.index]
+        MODES[self.index].0
     }
 
     pub fn index(&self) -> usize {
@@ -64,12 +66,12 @@ impl CameraManager {
     }
 
     pub fn cycle(&mut self) -> Mode {
-        self.index = (self.index + 1) % ORDER.len();
+        self.index = (self.index + 1) % MODES.len();
         self.mode()
     }
 
     pub fn set_mode(&mut self, mode: i64) -> bool {
-        match ORDER.iter().position(|m| *m as i64 == mode) {
+        match index_of(mode) {
             Some(i) => {
                 self.index = i;
                 true
@@ -79,7 +81,7 @@ impl CameraManager {
     }
 
     pub fn activate_current(&mut self, saved: Option<i64>) {
-        self.index = saved.and_then(|s| ORDER.iter().position(|m| *m as i64 == s)).unwrap_or(0);
+        self.index = saved.and_then(index_of).unwrap_or(0);
     }
 
     pub fn refresh_bonnet(&mut self, cfg: &Config) {
@@ -106,10 +108,10 @@ mod tests {
     #[test]
     fn cycle_visits_every_mode_and_wraps() {
         let mut m = CameraManager::new(&Config::defaults(), None);
-        assert_eq!(m.mode(), ORDER[0]);
-        let seen: Vec<Mode> = (0..ORDER.len()).map(|_| m.cycle()).collect();
-        assert_eq!(seen.last(), Some(&ORDER[0]));
-        for mode in ORDER {
+        assert_eq!(m.mode(), MODES[0].0);
+        let seen: Vec<Mode> = (0..MODES.len()).map(|_| m.cycle()).collect();
+        assert_eq!(seen.last(), Some(&MODES[0].0));
+        for (mode, ..) in MODES {
             assert!(seen.contains(&mode));
         }
     }
@@ -123,7 +125,7 @@ mod tests {
         assert!(m.set_mode(Mode::Chase as i64));
         assert_eq!(m.mode(), Mode::Chase);
         m.activate_current(Some(99));
-        assert_eq!(m.mode(), ORDER[0]);
+        assert_eq!(m.mode(), MODES[0].0);
     }
 
     #[test]

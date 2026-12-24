@@ -1882,10 +1882,19 @@ fn every_part_icon_is_packed() {
 #[test]
 fn the_camera_settings_offer_every_camera_mode() {
     use game::camera::manager::MODES;
-    use game::pages::settings::CAMERA_OPTIONS;
-    let offered: Vec<(i64, &str)> = CAMERA_OPTIONS.iter().map(|o| (o.0, o.1)).collect();
-    let modes: Vec<(i64, &str)> = MODES.iter().map(|m| (m.0 as i64, m.1)).collect();
-    assert_eq!(offered, modes);
+    let Some(font) = font() else { return };
+    for (mode, name, _) in MODES {
+        let mut tree = Tree::new();
+        let model = game::pages::settings::SettingsModel { camera: mode as i64, ..Default::default() };
+        let page = game::pages::settings::build(&mut tree, SettingsPage::Camera, &model);
+        tree.layout(page.root, Rect::new(0.0, 0.0, 1280.0, 720.0), &font);
+        for (other, name, _) in MODES {
+            assert!(page.node(&format!("option:{}", other as i64)).is_some(), "{name} is offered");
+        }
+        let nav = N::of(&tree, page.root).unwrap();
+        N::update(&mut tree, nav);
+        assert_eq!(page.intent(N::handle(&mut tree, nav, Nav::Accept)), Intent::Press(format!("option:{}", mode as i64)), "opens on {name} when it is in use");
+    }
 }
 
 #[test]

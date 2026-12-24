@@ -1,6 +1,7 @@
 //! The settings menu: the category list and its sub-pages, plus its back-stepping state.
 
 use super::common::{back_button, cover_button, row_panel, row_room, wrapped, Entry, Page, Rows, PANEL_GAP, ROW_PAD};
+use crate::camera::manager::MODES;
 use ui::layout::{Align, Kind};
 use ui::theme::{self, BoxStyle, Role};
 use ui::{NodeId, Tree};
@@ -87,12 +88,6 @@ pub const FPS_OPTIONS: [(i64, &str, &str); 4] = [
     (30, "30 FPS", "Battery-friendly; easiest on phones."),
     (60, "60 FPS", "The standard cap."),
     (crate::shell::fps::UNCAPPED, "Uncapped", "No limit — as fast as the hardware allows."),
-];
-
-pub const CAMERA_OPTIONS: [(i64, &str, &str); 3] = [
-    (0, "Chase", "Third-person camera that follows behind the car."),
-    (1, "Bonnet", "Hood-mounted view looking straight ahead."),
-    (2, "Cockpit", "From the driver's seat, with dash and steering wheel."),
 ];
 
 pub const SCHEME_OPTIONS: [(i64, &str, &str); 6] = [
@@ -237,7 +232,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
         SettingsPage::Display => {
             let fps = FPS_OPTIONS.iter().find(|o| o.0 == m.fps).map_or("", |o| o.1);
             r.row(Entry::new("frame_rate", "Frame rate").value(fps, Role::Ink).opens());
-            let camera = CAMERA_OPTIONS.iter().find(|o| o.0 == m.camera).map_or("", |o| o.1);
+            let camera = MODES.iter().find(|o| o.0 as i64 == m.camera).map_or("", |o| o.1);
             r.row(Entry::new("camera", "Camera").value(camera, Role::Ink).opens());
             if m.can_fullscreen {
                 r.row(toggle("fullscreen", "Fullscreen", m.fullscreen));
@@ -247,7 +242,7 @@ pub fn build(tree: &mut Tree, which: SettingsPage, m: &SettingsModel) -> Page {
             r.row(toggle("steer_assist", "Steering assist", m.steer_assist));
         }
         SettingsPage::FrameRate => first = options(&mut r, &FPS_OPTIONS, m.fps, false),
-        SettingsPage::Camera => first = options(&mut r, &CAMERA_OPTIONS, m.camera, false),
+        SettingsPage::Camera => first = options(&mut r, &MODES.map(|(mode, name, desc)| (mode as i64, name, desc)), m.camera, false),
         SettingsPage::Schemes => first = options(&mut r, &SCHEME_OPTIONS, m.scheme, true),
         SettingsPage::Reset => {
             r.text(RESET_WARNING, Role::Ink);

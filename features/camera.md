@@ -33,9 +33,9 @@
 `a_second_finger_or_a_thumb_on_shoot_does_not_swing_the_photo_camera`,
 `the_photo_saved_band_shows_in_photo_mode_but_never_in_the_next_picture`).
 
-The driving camera has three modes, `ORDER = [Chase, Bonnet, Cockpit]` (chase is the default),
+The driving camera has three modes, Chase, Bonnet and Cockpit, listed once in `manager::MODES` with their settings-page name and text (the first, chase, is the default),
 cycled with the `cycle_camera` action (C, or gamepad Y / North; `crates/game/src/input/table.rs`) or
-picked on the settings page's Camera list (`pages/settings.rs` `CAMERA_OPTIONS`). The choice is saved
+picked on the settings page's Camera list (`SettingsPage::Camera`), which shows the same table. The choice is saved
 in the profile setting `camera_mode` (`manager::SETTING_KEY`), and
 `CameraManager::activate_current` restores it, falling back to chase for an unknown value.
 `Game::cycle_camera` does nothing while a menu is up or something else has the view (`Game::borrowed_view`:

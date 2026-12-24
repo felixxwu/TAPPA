@@ -117,7 +117,7 @@ the car's transform, velocity, half length, nitrous and wheelspin and leaves `tr
 `fov`. `ChaseParams::from_config` reads the `chase_*`, `shake_*`, `follow_*` and
 `smoothing` keys. Free look: `look_by`, `mouse_motion`, `touch_*` and the stick in
 `LookInput`; a swivelled view stays put while the car is stopped. The shake is deterministic
-sines (no RNG). `manager.rs`: `ORDER`, `cycle`, `set_mode`, `activate_current(saved)`,
+sines (no RNG). `manager.rs`: `MODES`, `cycle`, `set_mode`, `activate_current(saved)`,
 `bonnet_view`; the caller saves `mode() as i64` under `SETTING_KEY`. `Game::view()` is the
 active camera's `View` (replay, spectate or flyover first).
 
