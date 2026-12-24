@@ -35,7 +35,7 @@ pub struct Net {
     shared: Arc<Mutex<Shared>>,
     end_reason: Arc<Mutex<Option<String>>>,
     open: Arc<AtomicBool>,
-    room_open: bool,
+    room_open: Option<bool>,
     open_write: Option<(bool, Pending)>,
     rewrite_ms: Option<f64>,
     ready: bool,
@@ -66,7 +66,7 @@ impl Net {
             shared: Arc::default(),
             end_reason: Arc::default(),
             open: Arc::new(AtomicBool::new(true)),
-            room_open: true,
+            room_open: Some(true),
             open_write: None,
             rewrite_ms: None,
             ready: false,
@@ -171,8 +171,9 @@ impl Net {
                 Err(e) => Some(e),
             };
             match problem {
-                None => (self.room_open, self.rewrite_ms) = (*written, None),
+                None => (self.room_open, self.rewrite_ms) = (Some(*written), None),
                 Some(problem) => {
+                    self.room_open = None;
                     if self.rewrite_ms.replace(platform::now_ms() + REWRITE_WAIT_MS).is_none() {
                         platform::warn(&format!("lobby: could not mark the room open: {written}, still trying: {problem}"));
                     }
@@ -180,7 +181,7 @@ impl Net {
             }
             self.open_write = None;
         }
-        if self.room_open == open || self.rewrite_ms.is_some_and(|at| platform::now_ms() < at) {
+        if self.room_open == Some(open) || self.rewrite_ms.is_some_and(|at| platform::now_ms() < at) {
             return;
         }
         let (url, body) = open_patch(&self.room_url(), open);
@@ -292,16 +293,31 @@ pub(crate) mod tests {
         });
         wait_for("the write is stored", || {
             net.set_open(false);
-            !net.room_open
+            net.room_open == Some(false)
         });
         let stored = writes();
         net.set_open(false);
         assert!(net.open_write.is_none(), "nothing left to write");
         wait_for("opening again is written", || {
             net.set_open(true);
-            net.room_open
+            net.room_open == Some(true)
         });
         assert_eq!(writes(), stored + 1);
+    }
+
+    #[test]
+    fn a_failed_close_may_have_been_stored_so_a_room_open_again_is_written_open() {
+        let (address, requests) = fake_firestore(&[]);
+        let (busy, _) = fake_firestore(&["503 Busy"]);
+        let mut cfg = game::cloud::codec::Config::new(false, "linux", false);
+        cfg.firestore_emulator = Some(address);
+        let mut net = Net::host(FireAuth { cfg, token: Token::new("token"), uid: "uid-a".into() });
+        wait_for("the room is ready", || net.poll().iter().any(|e| matches!(e, NetEvent::Ready { .. })));
+        net.open_write = Some((false, signaller::fire("PATCH", &format!("http://{busy}/"), &net.auth.token, None)));
+        wait_for("the room is written open", || {
+            net.set_open(true);
+            requests.lock().unwrap().iter().any(|r| r.method == "PATCH")
+        });
     }
 
     #[test]
