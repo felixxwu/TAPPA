@@ -832,6 +832,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `Tape`: A stage being recorded: each tick since the green light, and the whole car every `KEY_EVERY` ticks from the first.
 - `Playback`: A replay on screen.
 - `after`: The car as it finished, put back when the replay ends.
+- `felled_after`: The trees lying when the replay started, put back when it ends.
+- `Fell`: A tree knocked over on the stage, so the replay can fell it again; the tape pairs it with the frame it happened in.
 - `record_stage_tick`: Records this tick of a stage being driven; call before the car's tick with the input it is given.
 - `start_stage_replay`: Starts playing the recorded stage, if there is one; false when there is nothing to show.
 - `stop_stage_replay`: Ends the replay and puts the car back as it finished the stage.
@@ -877,6 +879,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `run_script`: `trace::act` for every scripted step due this tick, after the event diff.
 - `step_snow`: Snow under the car (`tick_snow`), only on a level.
 - `course_afresh`: Felled trees and everyone near the car stand in their place again, for a stage starting or starting over.
+- `crowds_afresh`: Everyone near the car stands in their place again, at once.
 - `step_spectators`: The roadside crowds: refresh by distance, steer, knock and ragdoll. Runs before the car, so it sees last tick's pose.
 - `step_car`: The car's own tick (`Car::tick`): input, bushes, the physics step, then `after_car`.
 - `step_car`: On the line the handbrake is held, which declutches, so the throttle only revs the engine. Past the finish line, and behind any menu, the driver stands on the brakes and the handbrake (just the handbrake once stopped, so the brake pedal doesn't select reverse).
@@ -937,6 +940,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `knock_down`: Starts a tree's fall from its standing pose; a tree already down is left alone. Returns whether it was newly felled.
 - `restore`: Replaces every felled tree with these, already at rest.
 - `stand_all`: No tree is down any more.
+- `put_back`: Returns to an earlier copy, with a new `rev` so the renderer notices.
 - `SNOW_TREES`: Each tree species and its snowy version, by sheet name. The snow weather draws every tree as its snowy version, and any other weather draws a snowy tree placed in the level as its plain one; the level's own trees never change.
 - `SNOW_ONLY`: Snowy species with no plain version of their own, and the plain one they are drawn as.
 - `snow_kind`: Tree kind `kind` (a sheet path such as `levels/trees/birch.png`) as drawn with the snow weather on or off: the same path with the species swapped, or `kind` itself when it has no other version.

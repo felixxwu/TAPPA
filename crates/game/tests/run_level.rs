@@ -638,3 +638,65 @@ fn a_tree_felled_on_a_stage_stands_again_when_the_stage_is_restarted() {
     assert!(!game.felled.is_fallen(id), "drawn standing");
     assert_eq!(near(&game), standing, "and solid");
 }
+
+#[test]
+fn the_replay_starts_with_the_trees_and_people_of_the_stage_standing() {
+    let Some(mut game) = load() else { return };
+    let car = game.catalogue.cars[0].get("id").and_then(config::Value::as_str).unwrap().to_string();
+    game.profile.cars = vec![json!(car)];
+    game.run_menu_boot();
+    let opponent = game.opponents().into_iter().find(|o| game.opponent_open(o)).unwrap();
+    assert!(game.run_start(&car, &opponent));
+    game.run_key("go");
+    game.run_key("go");
+    let people_down = |g: &Game| g.spectators.as_ref().unwrap().fallen(&g.world).len();
+    let people_up = |g: &Game| g.spectators.as_ref().unwrap().figures(&|_, _| 0.0);
+    while game.systems.tape.frames.is_empty() {
+        game.tick(&TickInput::default());
+    }
+    let start = game.car.vehicle.transform.origin;
+    let trees = game.trees.as_ref().unwrap().standing_near(start.x, start.z, 150.0);
+    let (on_stage, past_the_line) = (trees[0].0, trees[1].0);
+    let fell = |g: &mut Game, id: u32| {
+        g.trees.as_mut().unwrap().fell(&mut g.world, id);
+        g.car.felled_trees.push(id);
+        g.tick(&TickInput::default());
+    };
+    for _ in 0..20 {
+        game.tick(&TickInput::default());
+    }
+    let felled_at = game.systems.tape.frames.len();
+    fell(&mut game, on_stage);
+    let near = |p: &[f32; 3]| (p[0] - start.x).hypot(p[2] - start.z);
+    let someone = people_up(&game).into_iter().map(|f| f.pos).min_by(|a, b| near(a).total_cmp(&near(b))).expect("a crowd lines the start");
+    game.place_car_on([someone[0] as f64, someone[2] as f64]);
+    for _ in 0..10 {
+        game.tick(&TickInput::default());
+    }
+    assert!(people_down(&game) > 0, "the car lands among the crowd");
+    let ticks = game.systems.tape.frames.len();
+    game.systems.run.as_mut().unwrap().phase = Phase::Cleared;
+    fell(&mut game, past_the_line);
+    let lying = |g: &Game| [on_stage, past_the_line].map(|id| g.felled.pose(id).map(|t| t.basis.rows));
+    let finished = lying(&game);
+    assert!(finished.iter().all(Option::is_some));
+
+    assert!(game.start_stage_replay());
+    for lap in 0..2 {
+        for i in 0..ticks {
+            game.tick(&TickInput::default());
+            assert_eq!(game.felled.is_fallen(on_stage), i >= felled_at, "lap {lap} tick {i}");
+            assert!(!game.felled.is_fallen(past_the_line), "it fell after the replayed part");
+            if i == 0 {
+                assert_eq!(people_down(&game), 0, "lap {lap}");
+                assert!(!people_up(&game).is_empty(), "lap {lap}: the crowd is there at once");
+            }
+        }
+    }
+    let rev = game.felled.rev();
+    game.stop_stage_replay();
+    assert_eq!(lying(&game), finished, "the trees lie as they did at the finish");
+    assert_ne!(game.felled.rev(), rev, "and are redrawn");
+    assert_eq!(people_down(&game), 0);
+    assert!(game.trees.as_ref().unwrap().standing_near(start.x, start.z, 150.0).iter().all(|(id, _)| *id != on_stage), "still not solid");
+}

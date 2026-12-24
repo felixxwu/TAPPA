@@ -21,6 +21,7 @@ pub fn topple_axis(dir: Vec3) -> Vec3 {
     axis.normalized()
 }
 
+#[derive(Clone)]
 struct Falling {
     id: u32,
     up: Transform3D,
@@ -29,7 +30,7 @@ struct Falling {
     dur: f64,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Felled {
     falling: Vec<Falling>,
     pose: HashMap<u32, Transform3D>,
@@ -79,6 +80,10 @@ impl Felled {
         self.pose = poses.into_iter().collect();
         self.falling.clear();
         self.rev += 1;
+    }
+
+    pub fn put_back(&mut self, earlier: Felled) {
+        *self = Felled { rev: self.rev + 1, ..earlier };
     }
 
     pub fn stand_all(&mut self) {

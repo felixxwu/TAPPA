@@ -34,6 +34,10 @@ caches), so this keeps the drive and replay in step: the test drive matches to a
 - The replay car takes no damage of its own: it wears the last keyframe's, so dents, bent wheels and a hurt engine show from
   within half a second of the hit (`a_car_damaged_on_the_stage_replays_with_the_same_damage`). It fells no trees: `Car::tick` isn't
   given the level's `Trees`, so a tree it touches keeps its hitbox.
+- Each lap starts with every felled tree drawn standing and the crowds at the start line on their feet. `Tape` holds the
+  trees felled on the stage (`Fell`, `record_stage_fell`) and each falls again on its tick; only the drawing changes, since
+  the car follows recorded poses. Crowds aren't recorded: the replayed car knocks them over afresh. `stop_stage_replay`
+  puts the felled trees back as they were at the finish and places the crowds there afresh.
 - A run ended from outside while the replay plays (lobby host quits or drops) stops it in `run_abandon`.
 - At the end it loops: frame 0 again and the camera cut back to its first shot. Each jump bumps `car_swaps`, so the
   renderer starts its dust and tyre marks afresh rather than streaking across the map.
@@ -60,4 +64,4 @@ match the drive tick for tick, two laps, car restored), `the_replay_screen_comes
 `run_level.rs` `holding_the_throttle_past_the_finish_line_leaves_the_stopped_car_where_it_is`,
 `a_replay_steers_like_the_drive_even_after_the_steering_assist_is_switched`,
 `the_director_cuts_through_every_shot_and_frames_far_cars_with_a_longer_lens`; `clearing_a_stage_gives_its_pay_…` and
-`run_level.rs` go through the replay. `pages.rs`: `the_replay_page_continues_from_the_keyboard_or_pad`.
+`run_level.rs` go through the replay; `the_replay_starts_with_the_trees_and_people_of_the_stage_standing` there. `pages.rs`: `the_replay_page_continues_from_the_keyboard_or_pad`.

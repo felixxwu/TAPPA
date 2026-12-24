@@ -1,6 +1,7 @@
 //! The stage replay shown before the stage results: the stage just driven, played back on a loop under a director.
 
 use crate::tick::TickInput;
+use crate::trees::Felled;
 use crate::Game;
 use engine_sim::drivetrain::Drivetrain;
 use gdcompat::{Basis, Transform3D, Vec3};
@@ -75,11 +76,21 @@ pub const KEY_EVERY: usize = 30;
 pub struct Tape {
     pub keys: Vec<CarState>,
     pub frames: Vec<Frame>,
+    fells: Vec<(usize, Fell)>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Fell {
+    pub id: u32,
+    pub standing: Transform3D,
+    pub dir: Vec3,
+    pub duration: f64,
 }
 
 pub struct Playback {
     pub tape: Tape,
     after: CarState,
+    felled_after: Felled,
     pub at: usize,
     pub camera: Director,
 }
@@ -107,6 +118,14 @@ impl Game {
         self.systems.tape.frames.push(Frame { body, vehicle, input: *input, direct_steering: self.car.direct_steering, steer_assist: self.car.steer_assist });
     }
 
+    pub(crate) fn record_stage_fell(&mut self, fell: Fell) {
+        if !self.run_driving() {
+            return;
+        }
+        let tape = &mut self.systems.tape;
+        tape.fells.push((tape.frames.len().saturating_sub(1), fell));
+    }
+
     pub fn start_stage_replay(&mut self) -> bool {
         let tape = std::mem::take(&mut self.systems.tape);
         if tape.keys.is_empty() || tape.frames.is_empty() {
@@ -114,7 +133,7 @@ impl Game {
         }
         let after = CarState::of(self);
         let camera = Director::new(&self.config, self.half_width as f64);
-        self.systems.playback = Some(Playback { tape, after, at: 0, camera });
+        self.systems.playback = Some(Playback { tape, after, felled_after: self.felled.clone(), at: 0, camera });
         self.restart_playback();
         true
     }
@@ -122,6 +141,8 @@ impl Game {
     pub fn stop_stage_replay(&mut self) {
         if let Some(p) = self.systems.playback.take() {
             p.after.put(self);
+            self.felled.put_back(p.felled_after);
+            self.crowds_afresh();
             self.car_swaps += 1;
             self.car.felled_trees.clear();
             self.systems.knocked = 0;
@@ -146,6 +167,8 @@ impl Game {
         }
         let Some(p) = self.systems.playback.as_ref() else { return };
         let frame = p.tape.frames[p.at];
+        let at = p.at;
+        let fells: Vec<Fell> = p.tape.fells.iter().filter(|(tick, _)| *tick == at).map(|(_, f)| *f).collect();
         if p.at % KEY_EVERY == 0 {
             if let Some(key) = p.tape.keys.get(p.at / KEY_EVERY).cloned() {
                 key.put(self);
@@ -153,10 +176,17 @@ impl Game {
         }
         let damage = self.car.damage.clone();
         set_body(self, &frame.body, &frame.vehicle);
+        if at == 0 {
+            self.felled.stand_all();
+            self.crowds_afresh();
+        }
         self.car.steer_assist = frame.steer_assist;
         self.car.direct_steering = frame.direct_steering;
         self.car.tick(&mut self.world, &frame.input.car(), self.surface.as_deref(), None, self.bushes.as_mut());
         self.car.damage = damage;
+        for f in fells {
+            self.felled.knock_down(f.id, f.standing, f.dir, f.duration);
+        }
         let car = self.car.vehicle.transform;
         let streamer = self.streamer.as_ref();
         let ground = |x: f64, z: f64| streamer.map(|s| s.terrain.bake.height(x, z));

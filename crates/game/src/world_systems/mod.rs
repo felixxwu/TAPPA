@@ -371,6 +371,7 @@ impl Game {
             let Some(s) = self.streamer.as_ref() else { break };
             let f = &s.terrain.bake.raw.tree_xf[id as usize * 12..id as usize * 12 + 12];
             let standing = Transform3D::new(Basis { rows: [[f[0], f[1], f[2]], [f[4], f[5], f[6]], [f[8], f[9], f[10]]] }, Vec3::new(f[3], f[7], f[11]));
+            self.record_stage_fell(crate::stage_replay::Fell { id, standing, dir, duration });
             self.felled.knock_down(id, standing, dir, duration);
         }
         let total = self.car.damage.impact_loss_total;
