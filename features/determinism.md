@@ -33,7 +33,7 @@ generator (below).
 - **Run randomness** (stage routes, card and weather draws, the flyover camera) comes from
   `world_systems::run::rng::Rng` (xorshift), seeded from `Game::run_seed`: `systems.run_seed` when
   set, else a mix of `systems.launch_seed`, the tick, run stats and money. The playable game sets
-  `launch_seed` from the wall clock (`play.rs` `start_play`), so each launch differs.
+  `launch_seed` from the wall clock (`play/startup.rs` `start_play`), so each launch differs.
 
 ## Physics determinism checks
 

@@ -10,7 +10,7 @@ Related: [level-streamer.md](level-streamer.md) (the tile streaming),
 
 ## The pipeline
 
-`crates/app/src/play.rs` drives it, behind the loading cover:
+`crates/app/src/play/startup.rs` drives it, behind the loading cover:
 
 | step | where | what it does |
 |---|---|---|

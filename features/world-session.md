@@ -1,7 +1,7 @@
 # Boot, new game and the save's world block
 
 **Source:** `crates/game/src/persist.rs` (`Persist`), `crates/game/src/profile.rs` (`Profile`),
-`crates/game/src/save.rs` (`KEY_WORLD`, `sanitise`), `crates/app/src/play.rs` (`Player::start_car`,
+`crates/game/src/save.rs` (`KEY_WORLD`, `sanitise`), `crates/app/src/play/startup.rs` (`Player::start_car`,
 `start_play`).
 
 **Tests:** `crates/game/tests/persist.rs`, `crates/game/tests/save.rs`.

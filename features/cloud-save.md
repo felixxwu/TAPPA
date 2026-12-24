@@ -171,7 +171,7 @@ A replaced profile raises `Event::ProfileReplaced` and bumps `Profile::replaceme
 - A reply that arrives after the player signed out or changed account never touches the new account's save:
   `Sync::still_syncing` drops a check, and an upload is noted under the account it was sent for.
 - **Nothing syncs while playing back recorded input** (`--play --inputs=file`): `Cloud::set_suspended`
-  in `crates/app/src/play.rs`.
+  in `crates/app/src/play/startup.rs`.
 - Failures (network, 429, 5xx) back off from `BACKOFF_START_SEC` (2 s) doubling to `BACKOFF_MAX_SEC`
   (60 s), jittered by `gdcompat`'s `cloud_sync` stream, until a sync succeeds (`Sync::go_offline`). A
   failed check is retried even with nothing to upload, so a game started offline still picks up a newer

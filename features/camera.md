@@ -133,7 +133,7 @@ All the knobs are `config/game.toml` keys read by `ChaseParams::from_config`; se
 
 The player can swivel the chase camera round the car with the mouse (`Game::look_mouse`; on web only
 while the left button is held, because the page never captures the pointer), a touch drag that starts
-off the on-screen controls (`play.rs` `Player::touch` → `Game::look_touch_pressed` / `look_touch_drag`,
+off the on-screen controls (`play/controls.rs` `Player::touch` → `Game::look_touch_pressed` / `look_touch_drag`,
 see [mobile-controls.md](mobile-controls.md)), or the right stick (`chase_look_stick_speed`, degrees per
 second). Sensitivities: `chase_look_mouse_sensitivity`, `chase_look_touch_sensitivity`.
 
@@ -222,7 +222,7 @@ reopens the pause menu at "Photo Mode".
   `photo_move_speed`. Zoom clamps the FOV to `photo_fov_min` / `photo_fov_max`; the opening FOV is not
   clamped, so the shot opens exactly as seen. Looking is slowed by `zoom_look_scale` when zoomed in, so a
   drag moves the picture by the same share of the screen.
-- **Taking a photo** (`play.rs` `save_photo`, `platform::pictures::save`) saves what the window shows as
+- **Taking a photo** (`play/saving.rs` `save_photo`, `platform::pictures::save`) saves what the window shows as
   `~/Pictures/Rally Photos/rally_<unix time in ms>.png`, or downloads it under that name on web, then shows a
   "Photo saved" (or "Photo failed") banner. The legend, buttons and banner are left out of the picture.
   `render::present::picture` draws the frame the way `Present` does, glow included, at the window's own size in device

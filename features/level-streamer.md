@@ -109,7 +109,7 @@ car turns, so the far level has a slot for every chunk in that square, not just 
 
 `Streamer::tick` hands out at most `JOBS_PER_TICK` (2, `load.rs`) new jobs per tick, in
 queue order. Jobs that only add collision to a tile (`PlanJob::collide_only`) are never handed
-out: they need no mesh, so `Streamer::build_waiting_collision` does up to as many again in the tick itself. In play (`crates/app/src/play.rs` `start_play` sets `Game::stream_out`)
+out: they need no mesh, so `Streamer::build_waiting_collision` does up to as many again in the tick itself. In play (`crates/app/src/play/startup.rs` `start_play` sets `Game::stream_out`)
 each `Work` runs on a worker thread (`Player::pump_streaming`, `platform::Workers::spawn`;
 rayon on web) and comes back through `Game::stream_done` into `Streamer::finish`. With no
 `stream_out` (tests, the viewer) jobs build inline on the spot. A job whose inputs changed while it was in

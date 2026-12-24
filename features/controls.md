@@ -3,7 +3,7 @@
 Every action, its deadzone and its default keys and pad buttons live in
 `crates/game/src/input/table.rs` (`ACTIONS`). `crates/game/src/input/actions.rs`
 (`Input`) turns raw device events into action strengths and press edges;
-`crates/app/src/play.rs` (`drive_input`) packs the driving actions into the tick's
+`crates/app/src/play/controls.rs` (`drive_input`) packs the driving actions into the tick's
 `TickInput` for the car (`crates/physics/src/car.rs` `Car::physics_process`).
 
 Keys and pad buttons are stored in Godot's key and button numbering
@@ -43,7 +43,7 @@ available cornering grip, not a wheel angle ([car-physics.md](car-physics.md)).
 `crates/platform/src/input.rs` turns it into `DeviceEvent::PadAxis`; there is no trigger
 `PadButton`. Its press also counts as a full pull because `gilrs` can drop the value that follows
 the very first press; its release is ignored, since the value that follows says how far the
-trigger still is. Tests: `a_trigger_reports_how_far_it_is_pulled_…` there, `trigger_tests` in `play.rs`.
+trigger still is. Tests: `a_trigger_reports_how_far_it_is_pulled_…` there, `trigger_tests` in `play/controls.rs`.
 
 When a controller disconnects (flat battery, pulled cable), everything it held is released
 (`PadReleases` in `crates/platform/src/input.rs`), so the throttle or steering does not stay on.
@@ -52,7 +52,7 @@ Test: `unplugging_a_pad_lets_go_of_what_it_held_and_leaves_the_other_pad_alone`.
 Two keys are handled by the shell directly, not through the action table
 (`crates/app/src/shell.rs`): **H** cycles the debug overlay (`game.debug_overlay`) and
 **P** cycles the perf overlay (`Perf::cycle`). **F9** saves a state snapshot
-(`crates/app/src/play.rs`, see [debug-tools.md](debug-tools.md)).
+(`crates/app/src/play/saving.rs`, see [debug-tools.md](debug-tools.md)).
 
 **Gearbox.** The transmission is automatic unless Settings → Controls → `Gearbox` is set to
 manual ([wheel-input.md](wheel-input.md)). `Car::physics_process` only calls
@@ -84,7 +84,7 @@ The model is `Remap` (`remap.rs`):
 
 - Overrides are saved in the profile under `SETTING_KEY` (`"input_bindings"`) as
   `{ action: { keyboard: <event>, controller: <event> } }` (`bindings_to_json` /
-  `bindings_from_json`). `App::sync_bindings` in `play.rs` reapplies them whenever the
+  `bindings_from_json`). `Player::sync_bindings` in `play/controls.rs` reapplies them whenever the
   saved setting changes.
 - Each action has two slots, a keyboard key and a controller button/axis. An override
   replaces only its slot's defaults (`Remap::events`), so rebinding the key leaves the
@@ -98,7 +98,7 @@ The model is `Remap` (`remap.rs`):
   manual shifts, `look_*`, the H and P overlays) stop reacting to a key the player has bound, until
   it is bound elsewhere or reset.
 - A rebound pause key is translated into an Esc press, and the stock Esc / Start are
-  swallowed while they are no longer bound (`shell_event` in `play.rs`, used by split-screen seats too), so the
+  swallowed while they are no longer bound (`shell_event` in `play/controls.rs`, used by split-screen seats too), so the
   shell's pause toggle follows the binding. M / Back, H and P are swallowed the same way when bound to driving. Pause on a trigger or stick fires once per pull
   (`axis_starts`).
 

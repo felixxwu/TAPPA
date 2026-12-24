@@ -80,14 +80,11 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/app/src/play.rs`
 
-- `MOUSE_FINGER`: The finger id the forced-mouse stand-in uses; real touch ids are small.
 - `frames`: Quit after this many frames (0 = play until the window closes).
 - `autodrive`: Holds the throttle down, for unattended runs.
 - `inputs`: A snapshot's `inputs.txt`: replayed tick by tick in place of the keyboard.
 - `cam`: `side|front|rear|three_quarter`: a fixed camera on the car instead of the game camera.
 - `windowed`: Open in a window instead of fullscreen (desktop starts fullscreen otherwise, unless `frames` caps the run).
-- `SETTLED_FRAMES`: How many frames in a row nothing new must be built before the loading page lifts.
-- `neutral_while_paused`: A game behind a menu gets no driver input, so nothing held before the menu opened lingers in it.
 - `settling`: While the loading page waits on streaming: quiet frames (menu open) and frames waited so far. It lifts after `SETTLED_FRAMES` quiet frames, or after `SETTLE_GIVE_UP_FRAMES` regardless, because a game resumed straight into free roam never opens a menu and the page used to stay up forever (`settle_step`).
 - `car_id`: The car model the physics and the renderer currently have, by catalogue id.
 - `preview_rx`: The car picture being loaded for a menu card, and the ids that failed so they are not asked for again.
@@ -95,37 +92,55 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `wheel`: A racing wheel, once `wheel.json` (from `viewer --setup-wheel`) has calibrated one.
 - `bound`: The `input_bindings` setting last handed to `controls`, to notice a rebind.
 - `persist`: Save and cloud session; the account page reaches the cloud through `persist.cloud`.
-- `raw_binding`: The binding a raw press stands for, in the saved Godot numbering.
 - `later`: Runs `f` to the end: blocking natively, in the background on web (where the result lands on a later frame).
-- `STARTUP_JOB`: Android unpacks the game data on a thread while the window opens; the one job lives here until it ends.
-- `startup_pending`: `None` when nothing is being unpacked, `Ok(false)` while it runs, `Ok(true)` the moment it finishes, `Err` if it failed.
-- `start_car`: The car a session opens in: `--car`, else the saved one or the new-player starter (never the recording's); none when replaying inputs.
 - `sync_car`: Follows the game's chosen car (`level_car_id`): after a wipe, a first purchase or a cloud save with another car, loads that car's model and geometry and swaps both the drawn and the physics car.
 - `sync_car`: A model key (`fitting::model_key`): the kit can come and go on the same car. If a new look for the same car fails to load, the car keeps its old look and its upgrades until its look next changes. If a different car fails to load, the player goes back to the car they had.
 - `sync_car`: Only another car needs new physics geometry; swapping it would also reset the car on the road.
 - `sync_ghost`: Loads the model of the car the stage's pace ghost shows, when it changes.
 - `sync_previews`: Loads, one at a time, the cars the page on screen shows in 3D on its cards, and hands each to the shell.
-- `start_play`: Desktop windows can close themselves; a browser tab or a phone app is closed by the player.
+- `recreate_surface`: Android takes the window's native surface away while the app is in the background, so a resume needs a fresh wgpu surface on it.
+- `frame`: The driver can't see the road behind the loading page, so input is dropped while `settling`.
+- `play_sound`: Called after `drive_cloud`, so the main screen is already open when the loading page lifts; both count as menus.
+- `run`: Opens the window and plays until it is closed (or `opts.frames` frames have run).
+
+## `crates/app/src/play/controls.rs`
+
+- `MOUSE_FINGER`: The finger id the forced-mouse stand-in uses; real touch ids are small.
+- `raw_binding`: The binding a raw press stands for, in the saved Godot numbering.
 - `sync_bindings`: Picks up a changed `input_bindings` setting, so a rebind applies at once and saved bindings apply at startup.
 - `shell_event`: What the shell hears of an event, for the first player and every split-screen seat alike: a menu gets it as it is, driving follows the player's bindings.
 - `follow_bindings`: The shell opens pause and the map on Escape / Start and M / Select, and cycles the overlays on H and P; this makes the bound input stand in for them, and drops the default one while it is bound to something else.
 - `touch`: Routes one finger: on a control it drives that control, anywhere else it looks around, and it stays with whichever took it until it lifts.
 - `drive_input`: A wheel steers on its own: the keys and sticks would add to its angle.
-- `lift_loading_when_settled`: The world streams in behind the loading page, which stays up until the ground and its cover stop arriving.
+- `touch_mode`: Touch controls show while the player is using touch, and give way to keyboard or pad (and drop any held finger).
+- `mouse_forced`: `mobile_controls_force`: a left-click drag stands in for a finger, so the overlay can be tried on a desktop.
+- `mouse_pedal`: Left click is gas and right click brake while driving (a Steam Deck's triggers in its desktop layouts); they act as the pad triggers, so remapping applies.
+
+## `crates/app/src/play/driven_game.rs`
+
+- `neutral_while_paused`: A game behind a menu gets no driver input, so nothing held before the menu opened lingers in it.
+- `take_input`: Hands a frame's input to the game, for the host and split-screen seats alike. Reset and shift taps wait in slot 10 until a tick reads them, because a frame can run no tick at all.
+
+## `crates/app/src/play/saving.rs`
+
 - `save_snapshot`: F9 on web: sends the frame's state to the dev server, which serves it back as `state.json`. The banner waits for the server's answer, so it says "State not sent" where there is no such server.
 - `save_photo`: Photo mode's shot: the last frame, at the window's size, as a PNG through `platform::pictures::save`. The browser hands the pixels over a few frames later, so `report_saved` shows the banner when the save is done.
 - `save_snapshot`: F9: writes `snapshots/<unix seconds>/` with the car's physics state, the recent inputs and a screenshot, for debugging.
-- `touch_mode`: Touch controls show while the player is using touch, and give way to keyboard or pad (and drop any held finger).
-- `recreate_surface`: Android takes the window's native surface away while the app is in the background, so a resume needs a fresh wgpu surface on it.
-- `mouse_forced`: `mobile_controls_force`: a left-click drag stands in for a finger, so the overlay can be tried on a desktop.
-- `mouse_pedal`: Left click is gas and right click brake while driving (a Steam Deck's triggers in its desktop layouts); they act as the pad triggers, so remapping applies.
-- `frame`: The driver can't see the road behind the loading page, so input is dropped while `settling`.
+
+## `crates/app/src/play/startup.rs`
+
+- `SETTLED_FRAMES`: How many frames in a row nothing new must be built before the loading page lifts.
+- `STARTUP_JOB`: Android unpacks the game data on a thread while the window opens; the one job lives here until it ends.
+- `startup_pending`: `None` when nothing is being unpacked, `Ok(false)` while it runs, `Ok(true)` the moment it finishes, `Err` if it failed.
+- `start_car`: The car a session opens in: `--car`, else the saved one or the new-player starter (never the recording's); none when replaying inputs.
+- `start_play`: Desktop windows can close themselves; a browser tab or a phone app is closed by the player.
+- `lift_loading_when_settled`: The world streams in behind the loading page, which stays up until the ground and its cover stop arriving.
 - `loading_frame`: The loading page gets two frames on screen before the (natively blocking) load starts.
-- `play_sound`: Called after `drive_cloud`, so the main screen is already open when the loading page lifts; both count as menus.
-- `take_input`: Hands a frame's input to the game, for the host and split-screen seats alike. Reset and shift taps wait in slot 10 until a tick reads them, because a frame can run no tick at all.
+
+## `crates/app/src/play/wheel.rs`
+
 - `unplug_wheel`: Also drops the open force feedback device, because its spring and damper are gone once the wheel has lost power and are only sent again when their value changes.
 - `feel_in`, `rumble_in`: What the force feedback and the road rumble read off the game each frame.
-- `run`: Opens the window and plays until it is closed (or `opts.frames` frames have run).
 
 ## `crates/app/src/present.rs`
 

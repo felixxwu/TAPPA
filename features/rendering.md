@@ -193,7 +193,7 @@ There is no pixel-diff golden test. Check a look change yourself with the viewer
 
 Physics steps at a fixed 60 Hz (`game_loop::Clock`, `TICK_S`) but frames come at the monitor's rate, so without blending
 4-6 % of frames drew the same state twice (0 steps) or jumped two steps, a visible hitch a few times a second.
-`Clock::alpha` is the leftover fraction of a tick; `run_frame` hands it to `Sim::set_alpha` and `play.rs` copies it to
+`Clock::alpha` is the leftover fraction of a tick; `run_frame` hands it to `Sim::set_alpha` and `play/driven_game.rs` copies it to
 `World::alpha`. `World::draw_game` keeps the last two drawn steps' car pose, camera view, steering angle and wheel poses in `app/src/smooth.rs`
 (`Smooth`) and draws the car (its headlight beam included), camera and wheels at `alpha` between them (`blend_pose`: slerp for rotation,
 lerp for position; a jump over `SNAP_JUMP_M`, a gap of more than `MAX_TICKS_PER_FRAME` steps or a free camera / `--eye`

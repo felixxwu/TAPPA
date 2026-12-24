@@ -122,7 +122,7 @@ sines (no RNG). `manager.rs`: `ORDER`, `cycle`, `set_mode`, `activate_current(sa
 active camera's `View` (replay, spectate or flyover first).
 
 Input: `Game::look_stick` (the `look_left`/`look_right` actions), `Game::look_mouse(dx,
-may_look)` from `play.rs` (on wasm only while the left button is held, `Player.mouse_down`),
+may_look)` from `play/controls.rs` (on wasm only while the left button is held, `Player.mouse_down`),
 and touch look through `Game::look_touch_pressed/drag/released`. The shop orbit camera and
 photo mode are in `shell/` (below).
 
@@ -357,7 +357,7 @@ through `ui::DrawList`. The whole map shows from the start.
 
 ## app: frame loop, play and replay
 
-`crates/app/src/`: `game_loop.rs`, `present.rs`, `viewer.rs` (and `viewer/`), `play.rs`, `shell.rs` (and `shell/`),
+`crates/app/src/`: `game_loop.rs`, `present.rs`, `viewer.rs` (and `viewer/`), `play.rs` (and `play/`), `shell.rs` (and `shell/`),
 `main.rs` (command line, options read by `args.rs`).
 
 - `game_loop::Clock` is the fixed 60 Hz accumulator: whole ticks per frame, at most
@@ -372,7 +372,8 @@ through `ui::DrawList`. The whole map shows from the start.
   saved `input_bindings` (`Player::sync_bindings` re-reads them every frame). Pause and map
   are opened by `Shell` on Escape/Start and M/Select. Each frame: `Clock` + `run_frame`, then
   `Shell::prepare`, `present::frame`, `Sound::frame`. `--frames` quits after N frames and
-  prints ticks, speed and position.
+  prints ticks, speed and position. It reads and writes the real save, so an unattended run needs its own:
+  `HOME=<scratch folder> viewer --play --autodrive ...` (macOS).
 - F9 in play (`save_snapshot`) writes `snapshots/<unix seconds>/`: `state.json` (the
   viewer's `--state=` input), `state.txt` (tick, car transform, velocities, wheels),
   `inputs.txt` (recent `TickInput`s, one line per tick) and `screenshot.png`.
@@ -385,7 +386,7 @@ through `ui::DrawList`. The whole map shows from the start.
   on. The report is `Perf::report` (`perf.rs`).
 - Loading is parallel: `platform::load_many(&paths)` starts every fetch in list order and
   returns the results in order (on web a dropped download is retried in `platform::load`); `platform::join2` overlaps two futures. `viewer::load_car_as`
-  fetches the level and car files in one batch; `play.rs` joins it with `Shell::load`.
+  fetches the level and car files in one batch; `play/startup.rs` joins it with `Shell::load`.
 - Streaming in play: `Player::pump_streaming` runs `Game::stream_out` work on `Workers`;
   `World::settle_game` uploads the first chunks. `Renderer::frame` keeps a CPU mirror of the
   instance table and uploads each frame's changes as one write per cluster of nearby slots

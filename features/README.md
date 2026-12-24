@@ -107,7 +107,7 @@ The game began as a Godot project, deleted in December 2026; old GDScript can be
 
 | Crate | Owns |
 |-------|------|
-| `app` | The game binary (`viewer`): native window, web page, the playing shell (`shell.rs` and `shell/`, `play.rs`), the replay benchmark, screenshot tools, the P overlay (`Perf`) |
+| `app` | The game binary (`viewer`): native window, web page, the playing shell (`shell.rs` and `shell/`, `play.rs` and `play/`), the replay benchmark, screenshot tools, the P overlay (`Perf`) |
 | `game` | The game state and `Game::tick`: car, level, streamer, trees, crowds, camera, pages, HUD, runs, save and cloud (`features/rust-game.md`) |
 | `ui` | Menu pages as plain data: layout, theme (`theme.rs`), focus and keyboard / pad navigation (`nav.rs`) |
 | `config` | Tunables (`config/game.toml`), catalogues, and `Catalogue::apply_car` (a car's config and its physics geometry) |
