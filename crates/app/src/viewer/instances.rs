@@ -40,7 +40,7 @@ pub(super) struct RoadTrees {
 impl RoadTrees {
     pub(super) fn seen_from(&mut self, bake: &LevelBake, row: i64) -> &[i32] {
         if self.row != Some(row) {
-            self.ids = bake.decoded_row(row);
+            self.ids = bake.decoded_row_from(self.row.unwrap_or(-1), &self.ids, row);
             self.row = Some(row);
         }
         &self.ids

@@ -339,7 +339,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/app/src/viewer/instances.rs`
 
-- `RoadTrees`: The trees the nearest road sample sees, kept until the row changes: the set of things to draw is rebuilt often, for new ground or a new camera cell, and decoding a row can replay up to 63 earlier ones.
+- `RoadTrees`: The trees the nearest road sample sees, kept until the row changes: the set of things to draw is rebuilt often, for new ground or a new camera cell, and decoding a row from its keyframe can replay up to 63 earlier ones. A new row further along the same keyframe steps on from the held one.
 - `wanted_but_cover`: The keys to draw from `eye` apart from the game's ground cover, and how many of them are trees.
 - `game_cover_key`: A key for tuft `k` of layer `li` in game cover tile `t`; the flag bit tells it from a key into the level files' cover.
 - `cover_changes`: The cover tiles whose drawn tufts changed: new ones, dropped ones (no keys), and those whose `staggered_cell` the camera left. `shown` remembers each tile's last pick.

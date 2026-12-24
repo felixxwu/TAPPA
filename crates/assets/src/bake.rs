@@ -164,11 +164,16 @@ impl LevelBake {
     }
 
     pub fn decoded_row(&self, row: i64) -> Vec<i32> {
+        self.decoded_row_from(-1, &[], row)
+    }
+
+    pub fn decoded_row_from(&self, held_row: i64, held: &[i32], row: i64) -> Vec<i32> {
         if row < 0 || row >= self.vis_row_count() {
             return Vec::new();
         }
-        let mut cur = Vec::new();
-        for r in row - row % VIS_KEY..=row {
+        let keyframe = row - row % VIS_KEY;
+        let (first, mut cur) = if (keyframe..=row).contains(&held_row) { (held_row + 1, held.to_vec()) } else { (keyframe, Vec::new()) };
+        for r in first..=row {
             cur = self._step_row(r as usize, if r % VIS_KEY != 0 { &cur } else { &[] });
         }
         cur
@@ -338,6 +343,27 @@ mod tests {
             assert_eq!(b.decoded_row(r as i64), rows[r], "row {r}");
         }
         assert!(b.decoded_row(70).is_empty());
+    }
+
+    #[test]
+    fn a_row_decoded_from_any_held_row_is_the_same_as_from_its_keyframe() {
+        let rows: Vec<Vec<i32>> = (0..140).map(|r: i32| (r % 5..r % 5 + 3 + r % 4).collect()).collect();
+        let b = with_rows(&rows);
+        for held in 0..rows.len() {
+            for r in 0..rows.len() {
+                assert_eq!(b.decoded_row_from(held as i64, &rows[held], r as i64), rows[r], "row {r} from {held}");
+            }
+            assert!(b.decoded_row_from(held as i64, &rows[held], 140).is_empty());
+            assert!(b.decoded_row_from(held as i64, &rows[held], -1).is_empty());
+        }
+        assert_eq!(b.decoded_row_from(-1, &[], 3), rows[3], "held off the road's rows");
+    }
+
+    #[test]
+    fn a_row_ahead_of_the_held_one_reads_only_the_steps_between() {
+        let mut b = with_rows(&[vec![1], vec![1, 2], vec![1, 2, 3]]);
+        b.vis_add[0] = 99;
+        assert_eq!(b.decoded_row_from(1, &[1, 2], 2), [1, 2, 3]);
     }
 
     #[test]

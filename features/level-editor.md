@@ -201,7 +201,7 @@ The bake stores the trees tile by tile (`TREE_TILE_M` 100 m squares), species by
 a tile, as `tree_xf` (12 floats each), `tree_kind` and `tree_tile_first`. The visibility rows
 list, for every `EVERY` (4) road samples, which trees can be seen from there, kept as diffs
 against the previous row (`vis_add` / `vis_rem`) and decoded by `LevelBake::decoded_row`
-(`crates/assets/src/bake.rs`). The renderer draws the rows for the camera's nearest road sample
+(`crates/assets/src/bake.rs`), or by `decoded_row_from` when an earlier row is already held. The renderer draws the rows for the camera's nearest road sample
 (`tree_row` in `crates/app/src/viewer.rs`) plus every tree near the camera (`drawn_trees` in `viewer/instances.rs`, see
 [trees.md](trees.md)); a bake with no rows draws only those near ones.
 
