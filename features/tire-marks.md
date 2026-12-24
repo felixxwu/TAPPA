@@ -5,7 +5,8 @@
 `run_game_effects`).
 
 **Tests:** `crates/render/src/effects.rs` (`driving_on_gravel_lays_marks_and_dust_but_standing_still_does_not`),
-`crates/render/src/emitters.rs` (`a_clean_wheel_on_the_grassy_edge_of_a_tarmac_road_leaves_no_gravel_rut`).
+`crates/render/src/emitters.rs` (`a_clean_wheel_on_the_grassy_edge_of_a_tarmac_road_leaves_no_gravel_rut`),
+`crates/render/tests/renderer.rs` (`a_tyre_mark_stays_darker_than_the_ground_in_the_headlight_beam`).
 
 `Marks` lays tyre marks behind the player's car's wheels while it drives on the road, one `Ribbon` per
 wheel. The mark depends on the surface under each wheel:
@@ -80,6 +81,8 @@ Both colours, `tire_mark_color` (gravel) and `tire_mark_tarmac_color` (tarmac), 
 the ceiling, and gravel's is the lower one (a rut is displaced surface, a skid is deposited rubber).
 Black at partial opacity darkens whatever ground is under it, so the mark follows night, fog, snow and
 every region with no per-weather plumbing, where a grey mark would read as paint on top of the world.
+`fs_blend` in `effects.wgsl` gives pure black no headlight light, unlike smoke and weather; with it, marks
+would glow brighter than the road in the beam.
 
 ## Configuration
 

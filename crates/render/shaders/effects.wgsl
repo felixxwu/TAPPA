@@ -40,5 +40,7 @@ fn fs_dither(v: VOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_blend(v: VOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(v.color.rgb + lamp(v) * v.color.a, v.color.a);
+    let reflects = any(v.color.rgb > vec3<f32>(0.0));
+    let lit = select(vec3<f32>(0.0), lamp(v) * v.color.a, reflects);
+    return vec4<f32>(v.color.rgb + lit, v.color.a);
 }

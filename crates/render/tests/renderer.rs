@@ -261,6 +261,42 @@ fn the_headlight_beam_lights_the_pace_ghost_and_the_other_players_cars() {
 }
 
 #[test]
+fn a_tyre_mark_stays_darker_than_the_ground_in_the_headlight_beam() {
+    let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
+    let cfg = Config { width: 64, height: 64, ..Default::default() };
+    let mut r = Renderer::with_config(&gpu.device, &gpu.queue, &assets(), cfg).unwrap();
+    let corner = |x: f32, y: f32| Vertex { pos: [x, y, 0.0], normal: [0.0, 0.0, 1.0], color: [1.0; 4], ..Default::default() };
+    let ground = render::car::CarPart {
+        vertices: vec![corner(-5.0, -5.0), corner(5.0, -5.0), corner(5.0, 5.0), corner(-5.0, 5.0)],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        texture: None,
+        color: [0.2, 0.2, 0.2, 1.0],
+        wheel: false,
+        wheel_index: 0,
+    };
+    let source = render::CarSource { parts: vec![ground], ..Default::default() };
+    r.set_car(&source).unwrap();
+    r.set_effects();
+    let car = r.car_mut().unwrap();
+    (car.pose, car.visible) = ([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], true);
+    car.light.world = [0.1; 3];
+    car.cone = Some(render::Cone { apex: [0.0, 0.0, 10.0], dir: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0], separation: 1.0, color: [1.0; 3], range: 100.0, cos_inner: 0.95, cos_outer: 0.8, amount: 1.0, sides: [1.0; 2] });
+    let cam = camera(Vec3::new(0.0, 0.0, 6.0), Vec3::ZERO, r.batch_count());
+    let mut brightness = |alpha: f32| {
+        let point = |y: f32| render::emitters::Point { left: Vec3::new(-1.0, y, 0.1), right: Vec3::new(1.0, y, 0.1), connected: true, alpha };
+        let mut ribbon = render::emitters::Ribbon::default();
+        ribbon.points.extend([point(-1.0), point(1.0)]);
+        r.effects_mut().unwrap().fx.marks.ribbons = vec![ribbon];
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.frame(&cam, &[], &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        pollster::block_on(r.read_color())[(32 * 64 + 32) * 4]
+    };
+    let (bare, marked) = (brightness(0.0), brightness(0.6));
+    assert!(marked < bare, "the mark glows: {marked} against the ground's {bare}");
+}
+
+#[test]
 fn the_rear_mirror_draws_a_second_view_and_insets_it_top_centre() {
     let Some(gpu) = assets::testing::or_skip(pollster::block_on(Gpu::new(false))) else { return };
     let cfg = Config { width: 64, height: 64, ..Default::default() };

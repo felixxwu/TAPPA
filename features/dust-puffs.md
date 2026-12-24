@@ -60,7 +60,8 @@ puffs for the player plus a quarter each for `MAX_GHOSTS` ghosts. Raise `DUST_CA
 `push_dust` lights each face on the CPU: a sky/ground blend by the face normal's height
 plus the sun by its angle, scaled by the weather's world light. Normals go through the
 inverse-transpose of `shape` because puffs are stretched unevenly. `effects.wgsl` adds
-the night headlight cone (`headlight()`, half strength) in both fragment entry points;
+the night headlight cone (`headlight()`, half strength) in both fragment entry points
+(not to the black tyre marks, see [tire-marks.md](tire-marks.md));
 `EffectsPass::upload` passes the headlights in.
 
 The chase camera drives straight through the trail, and a solid polygon sliding through
