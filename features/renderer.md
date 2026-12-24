@@ -228,7 +228,7 @@ image (`UiPass::set_image`, drawn 1:1 by `DrawList::image`) and the car preview 
 
 `viewer --game-shot=<tick> [--eye=ex,ez,tx,tz,h,fov[,ty]] [--ui=pause|loading|damage] --out=dir`
 (a seventh `--eye` value aims at height `ty` and leaves the replayed car where it is; without it the
-car is parked behind the camera for crowd shots; `--ui=damage` draws the damage report over the frame), `--state=<state.json>`, and
+car is parked behind the camera for crowd shots; `--ui=damage` and `--ui=ready` draw those screens over the frame), `--state=<state.json>`, and
 `--game-shot=0 --drive=lock_brake --cam=side|front|rear|three_quarter|cockpit|bonnet [--car=<id>]`
 render to PNG ([debug-tools.md](debug-tools.md)). A mistyped number in `--game-shot`, `--eye` or
 `--wheel-rig` is an error (`viewer::number_list`). The web replay benchmark

@@ -136,7 +136,7 @@ impl Shell {
 
     pub fn add_preview(&mut self, gpu: &Gpu, id: &str, source: &render::CarSource) -> Result<(), String> {
         let strip = self.previews.get_or_insert_with(|| {
-            let strip = render::CarPreview::new(&gpu.device, ui::PREVIEW_CELLS as u32, ui::PREVIEW_PX as u32);
+            let strip = render::CarPreview::new(&gpu.device, (ui::PREVIEW_SHEET[0] as u32, ui::PREVIEW_SHEET[1] as u32));
             self.pass.set_preview(&gpu.device, strip.view());
             strip
         });
@@ -148,7 +148,7 @@ impl Shell {
         let c = config::Config::defaults();
         let yaw = (c.f64("card_carousel_car_spin_deg_per_s") as f32 * seconds).to_radians();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        strip.render(&gpu.queue, &mut enc, &self.list.preview_cells, yaw, c.f64("card_carousel_car_preview_fov_deg") as f32, c.f64(if self.menus.painted().is_some() { "panel_car_preview_frame_margin" } else { "card_carousel_car_preview_frame_margin" }) as f32);
+        strip.render(&gpu.queue, &mut enc, &self.list.preview_cells, &self.list.preview_spots(), self.list.preview_px, yaw, c.f64("card_carousel_car_preview_fov_deg") as f32, c.f64(if self.menus.painted().is_some() { "panel_car_preview_frame_margin" } else { "card_carousel_car_preview_frame_margin" }) as f32);
         gpu.queue.submit([enc.finish()]);
     }
 
@@ -641,7 +641,7 @@ impl Shell {
     }
 
     pub fn softens_world(&self) -> bool {
-        self.menus.pauses()
+        self.menus.pauses() && !self.menus.shows_world()
     }
 
     pub fn fullscreen_button_hit(&self, p: [f32; 2]) -> bool {
@@ -697,6 +697,7 @@ impl Shell {
         let area = Rect::new(lo[0], lo[1], (screen[0] - lo[0] - hi[0]).max(1.0), (screen[1] - lo[1] - hi[1]).max(1.0));
         self.list.quads.clear();
         self.list.preview_cells.clear();
+        self.list.preview_px = ui::PREVIEW_PX;
         self.list.time = seconds;
         self.list.preview_ready = self.previews.as_ref().map_or_else(Vec::new, |p| p.ids());
         self.menus.tick_busy(seconds as f64);

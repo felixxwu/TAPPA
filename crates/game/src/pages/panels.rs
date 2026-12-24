@@ -95,14 +95,3 @@ pub fn lines(out: &mut DrawList, font: &FontMetrics, r: Rect, rows: &[Line], t: 
 pub fn preview_scale(r: Rect) -> f32 {
     ((((r.w + 2.0 * PAD) / LONGEST_CAR_PX).min(r.h / TALLEST_CAR_PX) * 2.0).floor() / 2.0).max(0.5)
 }
-
-pub fn car(out: &mut DrawList, font: &FontMetrics, r: Rect, id: &str, name: &str, perf: &str, t: f32) {
-    let k = ease(t, 0.1, 0.25);
-    let (line, gap) = (font.height(theme::BODY), 8.0);
-    let foot = 2.0 * line + gap;
-    let pic = Rect::new(r.x, r.y, r.w, r.h - foot - gap);
-    let c = pic.center();
-    out.car_preview_big(id, [c[0].round(), c[1].round()], preview_scale(pic), [1.0, 1.0, 1.0, k]);
-    centred(out, font, name, r, r.bottom() - foot, theme::BODY, fade(theme::INK, k));
-    centred(out, font, perf, r, r.bottom() - line, theme::BODY, fade(theme::ACCENT, k));
-}

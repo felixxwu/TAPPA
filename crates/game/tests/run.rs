@@ -1009,7 +1009,8 @@ fn the_roadmap_holds_the_countdown_until_the_stage_is_started() {
     let run = g.systems.run.as_ref().unwrap();
     assert_eq!((m.done, m.stages), (2, run.params.stages));
     assert_eq!((m.target.as_str(), m.length_m), ("0:11.0", run.stage.as_ref().unwrap().length_m));
-    assert_eq!((m.car.as_str(), m.weather.as_str(), m.pay), ("o", run.params.weather_for(2), run.params.stage_pay(1.0, 2)));
+    assert_eq!(m.you.car, game::fitting::drawn_car(&g), "your car as it looks in the world");
+    assert_eq!((m.opponent.car.as_str(), m.weather.as_str(), m.pay), ("o", run.params.weather_for(2), run.params.stage_pay(1.0, 2)));
     assert_eq!(keys(&g), ["go", "quit"]);
     let left = g.systems.run.as_ref().unwrap().countdown_s;
     for _ in 0..5 {

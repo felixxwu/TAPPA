@@ -877,6 +877,23 @@ mod car_preview {
     }
 
     #[test]
+    fn every_cell_stays_on_the_sheet_and_none_overlap_at_any_size() {
+        for px in [120.0, PREVIEW_PX, 313.0, ui::PREVIEW_SHEET[1]] {
+            let mut out = DrawList::default();
+            out.preview_px = px;
+            for i in 0..PREVIEW_CELLS {
+                out.car_preview_big(&format!("c{i}"), [0.0, 0.0], 1.0, [1.0; 4]);
+            }
+            let spots = out.preview_spots();
+            assert!(spots.len() >= 2);
+            for (i, a) in spots.iter().enumerate() {
+                assert!(a[0] + px <= ui::PREVIEW_SHEET[0] && a[1] + px <= ui::PREVIEW_SHEET[1], "{px}: {a:?}");
+                assert!(spots[..i].iter().all(|b| (a[0] - b[0]).abs() >= px || (a[1] - b[1]).abs() >= px), "{px}: {a:?}");
+            }
+        }
+    }
+
+    #[test]
     fn the_strip_holds_a_fixed_number_of_cars() {
         let ids: Vec<String> = (0..PREVIEW_CELLS + 3).map(|i| format!("c{i}")).collect();
         let ready: Vec<&str> = ids.iter().map(|s| s.as_str()).collect();

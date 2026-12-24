@@ -6,6 +6,7 @@ use crate::fitting;
 use crate::pages::common::{Entry, Row, Strip};
 use crate::pages::confirm::{Action, ConfirmSpec};
 use crate::pages::ready::{self, Ready};
+use crate::pages::roadmap::{Roadmap, Side};
 use crate::pages::run::RunPage;
 use crate::world_systems::roads::RoadMap;
 use crate::Game;
@@ -309,7 +310,7 @@ impl Game {
                 ready::Upgrade { icon: fitting::part_icon(cat, id), name: fitting::part_label(cat, id).0, level, top: fitting::max_level(cat, id, run.params.level_max), change: self.part_change(id, &before, owned) }
             })
             .collect();
-        Ready { stage: run.k + 1, stages: run.params.stages, car: run.car.clone(), name: self.car_name(&run.car), perf: self.perf_of(owned).map_or(String::new(), |p| format!("PI {p}")), slots, upgrades }
+        Ready { stage: run.k + 1, stages: run.params.stages, slots, upgrades }
     }
 
     pub(crate) fn run_bump(&mut self) {
@@ -850,13 +851,12 @@ impl Game {
             }
             Screen::Roadmap => {
                 let run = self.systems.run.as_ref()?;
-                page.roadmap = Some(crate::pages::roadmap::Roadmap {
+                page.roadmap = Some(Roadmap {
                     stages: run.params.stages,
                     done: run.k,
                     retries: run.retries_left,
-                    car: run.opponent.clone(),
-                    opponent: self.car_name(&run.opponent),
-                    perf: self.perf_of_opponent(&run.opponent, run.k).map_or(String::new(), |p| format!("PI {p}")),
+                    you: Side { car: fitting::drawn_car(self), name: self.car_name(&run.car), perf: self.perf_of(&self.profile.owned).map_or(String::new(), |p| format!("PI {p}")) },
+                    opponent: Side { car: run.opponent.clone(), name: self.car_name(&run.opponent), perf: self.perf_of_opponent(&run.opponent, run.k).map_or(String::new(), |p| format!("PI {p}")) },
                     target: time_text(run.target_s),
                     length_m: run.stage.as_ref().map_or(0.0, |s| s.length_m),
                     weather: run.params.weather_for(run.k).into(),

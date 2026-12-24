@@ -1,4 +1,4 @@
-//! The last screen before a stage: the car turning between its garage parts and this run's upgrades.
+//! The last screen before a stage: garage parts and this run's upgrades on either side of the car standing on the road.
 
 use super::common::PANEL_GAP;
 use super::panels::{columns, ease, fade, panel, under_strip, THREE_COLUMNS_MIN_W};
@@ -26,9 +26,6 @@ pub struct Upgrade {
 pub struct Ready {
     pub stage: usize,
     pub stages: usize,
-    pub car: String,
-    pub name: String,
-    pub perf: String,
     pub slots: Vec<Option<Part>>,
     pub upgrades: Vec<Upgrade>,
 }
@@ -38,24 +35,26 @@ const ROW_H: f32 = 72.0;
 const PIP: f32 = 12.0;
 const PIP_STEP: f32 = 16.0;
 const TIGHT_MIN_H: f32 = 22.0;
+const STACKED_ROW_H: f32 = 28.0;
+const STACKED_FRAME_H: f32 = 56.0;
 
 pub struct Layout {
     pub strip: Rect,
     pub parts: Rect,
-    pub car: Option<Rect>,
     pub upgrades: Rect,
 }
 
 pub fn layout(m: &Ready, area: Rect) -> Layout {
     let (strip, body) = under_strip(area);
     if body.w >= THREE_COLUMNS_MIN_W {
-        let [parts, car, upgrades] = columns(body, [1.0; 3]);
-        return Layout { strip, parts, car: Some(car), upgrades };
+        let [parts, _, upgrades] = columns(body, [1.0; 3]);
+        return Layout { strip, parts, upgrades };
     }
     let (a, b) = (m.slots.len().max(1) as f32 + 1.5, m.upgrades.len().max(1) as f32 + 1.5);
     let h = body.h - PANEL_GAP;
-    let parts = Rect::new(body.x, body.y, body.w, (h * a / (a + b)).round());
-    Layout { strip, parts, car: None, upgrades: Rect::new(body.x, parts.bottom() + PANEL_GAP, body.w, h - parts.h) }
+    let share = |rows: f32| (h * rows / (a + b)).round().min(STACKED_FRAME_H + (rows - 1.5) * STACKED_ROW_H);
+    let low = share(b);
+    Layout { strip, parts: Rect::new(body.x, body.y, body.w, share(a)), upgrades: Rect::new(body.x, body.bottom() - low, body.w, low) }
 }
 
 pub fn fit_change(change: &str, width: f32, font: &FontMetrics) -> String {
@@ -75,10 +74,6 @@ pub fn paint(m: &Ready, t: f32, area: Rect, font: &FontMetrics, out: &mut DrawLi
     out.strip(font, lay.strip, |i| if i + 1 < m.stage { 1.0 } else { 0.0 }, m.stages, Some(m.stage.saturating_sub(1)));
     let rows = panel(out, font, lay.parts, "Fitted parts");
     paint_parts(m, t, rows, font, out);
-    if let Some(r) = lay.car {
-        let inner = panel(out, font, r, "Your car");
-        super::panels::car(out, font, inner, &m.car, &m.name, &m.perf, t);
-    }
     let rows = panel(out, font, lay.upgrades, "This run");
     paint_upgrades(m, t, rows, font, out);
 }

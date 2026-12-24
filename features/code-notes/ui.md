@@ -4,8 +4,10 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/ui/src/draw.rs`
 
-- `Quad`: One screen rectangle: `rect` is x, y, w, h in logical pixels; `uv` is x, y, w, h in glyph-atlas texels, or `uv[0] < 0 (solid; <= -2 draws the image, `uv[1]` texels per pixel; <= -3 the portrait; <= -4 a cell of the car preview strip, whose x offset in texels is `uv[1]`)` for a solid fill.
-- `PREVIEW_PX`: Side in pixels of one car picture in the preview strip, and how many fit in it.
+- `Quad`: One screen rectangle: `rect` is x, y, w, h in logical pixels; `uv` is x, y, w, h in glyph-atlas texels, or `uv[0] < 0 (solid; <= -2 draws the image, `uv[1]` texels per pixel; <= -3 the portrait; <= -4 a cell of the car preview strip, whose corner in texels is `uv[1]`, `uv[3]`)` for a solid fill.
+- `PREVIEW_PX`: Side in pixels of one car picture on the preview sheet, unless the page sets `preview_px`.
+- `PREVIEW_SHEET`: Size of the one texture every car picture shares, filled in rows.
+- `preview_px`: Side of this frame's pictures. A page with few cars raises it so they are rendered at the size they are shown instead of being enlarged; set it before the frame's first car, as all cells share it.
 - `preview_cells`: The cars `Kind::CarPreview` nodes asked for this frame, in paint order; each one's index is its cell in the strip.
 - `preview_ready`: The cars whose picture is already in the strip; the host sets it before painting. Others show the `car` icon.
 - `image`: The picture given to `UiPass::set_image`, one texel per pixel from its top-left corner at `r`.

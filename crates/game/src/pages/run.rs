@@ -92,7 +92,7 @@ const CHOICES_STACK_BELOW: f32 = 640.0;
 
 fn button_page(tree: &mut Tree, p: &RunPage) -> Page {
     let (title, notes) = p.heading();
-    let f = frame(tree, &title, &notes, None, !p.replay);
+    let f = frame(tree, &title, &notes, None, !p.replay && p.ready.is_none());
     let mut page = Page::new(f.root);
     let content = f.content(tree);
     let field = tree.add(Some(content), Kind::Control);

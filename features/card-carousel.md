@@ -66,7 +66,7 @@ car was highlighted.
 ## Car previews
 
 `Entry::car(id)` cards draw `Kind::CarPreview`. `render::CarPreview` renders up to `ui::PREVIEW_CELLS`
-cars (off-screen cards count, so it must cover the whole catalogue) into one strip texture in one
+cars (off-screen cards count, so it must cover the whole catalogue) into one shared texture (`ui::PREVIEW_SHEET`, cells of `DrawList::preview_px`) in one
 offscreen pass, only on frames where `DrawList::preview_cells` is non-empty, and the UI shader samples
 its cell. The spin and framing come from `card_carousel_car_spin_deg_per_s`,
 `card_carousel_car_preview_fov_deg` and `card_carousel_car_preview_frame_margin` in `config/game.toml`

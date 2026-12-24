@@ -482,10 +482,11 @@ mod menus {
             assert_eq!(m.press(Nav::Accept), vec![]);
             assert!(m.page.as_ref().unwrap().node("grip_balance").is_some(), "the tune page is up");
             assert!(m.painted().is_none(), "the panels are not drawn over it");
+            assert!(!m.shows_world(), "the tune page is dimmed and blurred like any menu");
         };
         open(&mut m);
         assert_eq!(m.press(Nav::Back), vec![]);
-        assert!(m.painted().is_some());
+        assert!(m.painted().is_some() && m.shows_world());
         assert_eq!(m.tree.focus, m.page.as_ref().unwrap().node("tune"));
         open(&mut m);
         m.close_run();
@@ -2145,13 +2146,13 @@ fn the_selected_card_sits_mid_screen_in_any_window_width() {
 }
 
 fn sample_roadmap(opponent: &str) -> game::pages::roadmap::Roadmap {
-    game::pages::roadmap::Roadmap { stages: 6, done: 0, retries: 3, car: "rival".into(), opponent: opponent.into(), perf: "PI 210".into(), route: vec![[0.0, 0.0], [300.0, 40.0], [420.0, 500.0]], target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
+    game::pages::roadmap::Roadmap { stages: 6, done: 0, retries: 3, you: game::pages::roadmap::Side { car: "mine".into(), name: "Mine".into(), perf: "PI 205".into() }, opponent: game::pages::roadmap::Side { car: "rival".into(), name: opponent.into(), perf: "PI 210".into() }, route: vec![[0.0, 0.0], [300.0, 40.0], [420.0, 500.0]], target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
 }
 
 fn sample_ready(upgrades: usize) -> game::pages::ready::Ready {
     use game::pages::ready::{Part, Ready, Upgrade};
     let up = Upgrade { icon: "aero".into(), name: "Downforce".into(), level: 2, top: 4, change: "+157 kg downforce at 100 km/h, +15 kg".into() };
-    Ready { stage: 6, stages: 6, car: "rival".into(), name: "A Car With A Long Name".into(), perf: "PI 300".into(), slots: vec![Some(Part { icon: "gearbox".into(), name: "Sequential gearbox".into() }), None, None], upgrades: vec![up; upgrades] }
+    Ready { stage: 6, stages: 6, slots: vec![Some(Part { icon: "gearbox".into(), name: "Sequential gearbox".into() }), None, None], upgrades: vec![up; upgrades] }
 }
 
 fn ready_page(m: &game::pages::ready::Ready) -> game::pages::run::RunPage {
@@ -2318,6 +2319,51 @@ fn screens_between_stages_draw_inside_the_room_between_the_bars_at_every_size() 
                 assert!(buttons.iter().all(|b| r.right() <= b.x || r.x >= b.right() || r.bottom() <= b.y || r.y >= b.bottom()), "{name} at {w}x{h}: {r:?} meets a button");
             }
         }
+    }
+}
+
+#[test]
+fn the_briefing_shows_your_car_left_of_the_opponents_at_every_size() {
+    let Some(font) = font() else { return };
+    let run = game::pages::run::RunPage { roadmap: Some(sample_roadmap("Rival")), entries: vec![game::pages::common::Entry::new("go", "Continue")], ..Default::default() };
+    for (w, h) in FRAMES {
+        let (tree, page) = laid(&run, w, h, &font);
+        let mut out = ui::DrawList::default();
+        out.preview_ready = vec!["mine".into(), "rival".into()];
+        run.paint(10.0, tree.n(page.area.unwrap()).rect, &font, &mut out);
+        assert_eq!(out.preview_cells, ["mine", "rival"]);
+        let cars: Vec<_> = out.quads.iter().filter(|q| q.uv[0] == -4.0).collect();
+        assert_eq!(cars.len(), 2, "both cars at {w}x{h}");
+        assert!(cars.iter().all(|q| q.uv[2] == 1.0), "drawn at the size they are shown at {w}x{h}");
+        let middle = |i: usize| cars[i].rect[0] + cars[i].rect[2] * 0.5;
+        assert!(middle(0) < w * 0.5 && middle(0) < middle(1), "yours on the left at {w}x{h}");
+    }
+}
+
+#[test]
+fn the_ready_screen_leaves_the_car_on_the_road_in_clear_view() {
+    let Some(font) = font() else { return };
+    let run = ready_page(&sample_ready(1));
+    for (w, h) in FRAMES {
+        let (tree, page) = laid(&run, w, h, &font);
+        let mut out = ui::DrawList::default();
+        ui::paint(&tree, page.root, &font, &mut out);
+        let area = tree.n(page.area.unwrap()).rect;
+        run.paint(10.0, area, &font, &mut out);
+        let lay = game::pages::ready::layout(run.ready.as_ref().unwrap(), area);
+        let c = if lay.parts.y == lay.upgrades.y { [(lay.parts.right() + lay.upgrades.x) * 0.5, lay.parts.center()[1]] } else { [lay.parts.center()[0], (lay.parts.bottom() + lay.upgrades.y) * 0.5] };
+        let over = out.quads.iter().find(|q| q.color[3] > 0.0 && q.rect[0] <= c[0] && c[0] <= q.rect[0] + q.rect[2] && q.rect[1] <= c[1] && c[1] <= q.rect[1] + q.rect[3]);
+        assert!(over.is_none(), "{w}x{h}: {over:?} covers the road between the panels");
+    }
+}
+
+#[test]
+fn the_route_is_turned_to_fill_its_panel_and_starts_on_the_left() {
+    let r = Rect::new(100.0, 50.0, 400.0, 100.0);
+    for route in [[[0.0, 0.0], [20.0, 500.0], [0.0, 1000.0]], [[0.0, 1000.0], [20.0, 500.0], [0.0, 0.0]]] {
+        let line = game::pages::roadmap::fit_route(&route, r);
+        assert!(line.iter().all(|p| p[0] >= r.x - 0.1 && p[0] <= r.right() + 0.1 && p[1] >= r.y - 0.1 && p[1] <= r.bottom() + 0.1), "{line:?}");
+        assert!(line[2][0] - line[0][0] > 0.9 * r.w, "a route running up the map lies along the panel: {line:?}");
     }
 }
 

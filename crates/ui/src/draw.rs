@@ -14,11 +14,13 @@ pub struct Quad {
 
 pub const PREVIEW_PX: f32 = 240.0;
 pub const PREVIEW_CELLS: usize = 16;
+pub const PREVIEW_SHEET: [f32; 2] = [1920.0, 600.0];
 
 pub struct DrawList {
     pub quads: Vec<Quad>,
     pub preview_cells: Vec<String>,
     pub preview_ready: Vec<String>,
+    pub preview_px: f32,
     pub time: f32,
     lit: bool,
     clip: Vec<Rect>,
@@ -27,7 +29,7 @@ pub struct DrawList {
 
 impl Default for DrawList {
     fn default() -> DrawList {
-        DrawList { quads: vec![], preview_cells: vec![], preview_ready: vec![], time: 0.0, lit: false, clip: vec![], alpha: 1.0 }
+        DrawList { quads: vec![], preview_cells: vec![], preview_ready: vec![], preview_px: PREVIEW_PX, time: 0.0, lit: false, clip: vec![], alpha: 1.0 }
     }
 }
 
@@ -234,16 +236,30 @@ impl DrawList {
         self.push(r, [-2.0, scale, from[0], from[1]], [1.0; 4]);
     }
 
+    pub fn preview_spots(&self) -> Vec<[f32; 2]> {
+        (0..self.preview_cells.len()).map(|i| self.preview_spot(i)).collect()
+    }
+
+    fn preview_spot(&self, cell: usize) -> [f32; 2] {
+        let across = self.preview_across();
+        [(cell % across) as f32 * self.preview_px, (cell / across) as f32 * self.preview_px]
+    }
+
+    fn preview_across(&self) -> usize {
+        (PREVIEW_SHEET[0] / self.preview_px) as usize
+    }
+
     pub fn car_preview_big(&mut self, id: &str, c: [f32; 2], k: f32, color: Color) {
         let cell = self.preview_cells.iter().position(|x| x == id).or_else(|| {
-            (self.preview_cells.len() < PREVIEW_CELLS).then(|| {
+            (self.preview_cells.len() < PREVIEW_CELLS.min(self.preview_across() * (PREVIEW_SHEET[1] / self.preview_px) as usize)).then(|| {
                 self.preview_cells.push(id.to_string());
                 self.preview_cells.len() - 1
             })
         });
         if let Some(cell) = cell.filter(|_| self.preview_ready.iter().any(|x| x == id)) {
             let s = (PREVIEW_PX * k).round();
-            self.push(Rect::new((c[0] - s * 0.5).round(), (c[1] - s * 0.5).round(), s, s), [-4.0, cell as f32 * PREVIEW_PX, 1.0 / k, 0.0], color);
+            let [x, y] = self.preview_spot(cell);
+            self.push(Rect::new((c[0] - s * 0.5).round(), (c[1] - s * 0.5).round(), s, s), [-4.0, x, self.preview_px / s, y], color);
         }
     }
 

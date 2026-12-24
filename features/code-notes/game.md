@@ -667,7 +667,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `(module)`: The briefing before each stage. The page itself only has the start button; everything else is painted here. Cleared stages in the strip fill green one after another, the next one has the green underline, the rest wait dim.
 - `done`: Stages cleared so far; the stage about to be driven is `done + 1`.
 - `length_m`, `target`: Those of the stage already built behind the screen, not the planned length. Later stages have no route yet, so the strip shows only their numbers.
-- `layout`: The block is centred between the top and the start button. On a narrow screen, or with a very long name, the car column goes and the opponent becomes a row of the details.
+- `layout`: Both cars show at every size; on a narrow screen the route goes and its length becomes one of the facts.
+- `paint_split`: The slash is drawn as thin bands, each a few plain quads, so the whole split stays in the UI's one draw call.
+- `paint_side`: The previews are never drawn inside `DrawList::clipped`: a clipped preview keeps its size but its picture shifts, because it is sampled from the quad's corner.
 
 ## `crates/game/src/pages/run.rs`
 

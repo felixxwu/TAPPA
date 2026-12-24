@@ -629,6 +629,10 @@ impl Menus {
         Some((page, self.tree.n(area).rect))
     }
 
+    pub fn shows_world(&self) -> bool {
+        self.run_up() && self.run_page.as_ref().is_some_and(|p| p.ready.is_some())
+    }
+
     pub fn popup_up(&self) -> bool {
         self.popup.is_some()
     }

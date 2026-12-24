@@ -35,7 +35,7 @@ fn vs(v: VIn) -> VOut {
         return VOut(vec4<f32>(ndc, 0.0, 1.0), p, vec4<f32>(v.color.rgb, v.color.a * fade), mode, v.uv.yzw);
     }
     let scale = select(select(1.0, v.uv.y, mode == 2.0), select(1.0, v.uv.z, v.uv.z > 0.0), mode > 3.5);
-    let own = corner * v.rect.zw * scale + select(vec2<f32>(0.0), vec2<f32>(v.uv.y, 0.0), mode > 3.5) + select(vec2<f32>(0.0), v.uv.zw, mode == 2.0);
+    let own = corner * v.rect.zw * scale + select(vec2<f32>(0.0), vec2<f32>(v.uv.y, select(0.0, v.uv.w, mode < 4.5)), mode > 3.5) + select(vec2<f32>(0.0), v.uv.zw, mode == 2.0);
     return VOut(vec4<f32>(ndc, 0.0, 1.0), select(v.uv.xy + corner * v.uv.zw, own, mode > 1.5), v.color, mode, vec3<f32>(0.0));
 }
 

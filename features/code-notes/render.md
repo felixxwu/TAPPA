@@ -107,9 +107,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/render/shaders/ui.wgsl`
 
 - `(top level)`: One quad per instance, drawn as a 4-vertex strip: the whole UI is a single draw.
-- `vs`: mode 0 glyph, 1 solid fill (uv.x == -1), 2 the image (uv.x <= -2, uv.y texels per pixel from texel uv.zw), 3 the portrait (uv.x <= -3) and 4 a car preview cell (uv.x <= -4), whose texels are read at the quad's own pixels (a cell's start x is uv.y).
+- `vs`: mode 0 glyph, 1 solid fill (uv.x == -1), 2 the image (uv.x <= -2, uv.y texels per pixel from texel uv.zw), 3 the portrait (uv.x <= -3) and 4 a car preview cell (uv.x <= -4), whose texels are read at the quad's own pixels (a cell starts at uv.y, uv.w).
 - `vs`: A preview cell may be shown larger: uv.z texels per pixel (0 means 1).
-- `vs`: The image starts at texel uv.zw (zero for the minimap); a preview cell at x = uv.y.
+- `vs`: The image starts at texel uv.zw (zero for the minimap); a preview cell at uv.y, uv.w.
 - `vs`: Glyphs read the 18 px atlas's coverage at the nearest texel, so a scaled glyph stays a crisp pixel font.
 
 ## `crates/render/src/batches.rs`
@@ -372,7 +372,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `EYE_DIRECTION`: Where the camera sits relative to the car's centre; only the direction matters, the distance is derived from the car's size.
 - `FRAME_RADIUS`: The biggest car's radius (m): every car is framed as if this big, so they look their size beside each other.
 - `bounds`: The middle and the half-diagonal of the box around every vertex of `source` (a wheel's vertices sit around its hub).
-- `new`: A strip of `cells` squares of `cell_px` pixels each.
+- `new`: One texture of `size` pixels; `render` puts each car in the `cell_px` square at its spot.
 - `view`: The strip's colour texture, for `UiPass::set_preview`.
 - `ids`: The ids that can be drawn.
 - `add`: Makes car `id` drawable from its loaded mesh; a second call for the same id does nothing.

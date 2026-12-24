@@ -350,15 +350,13 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         }
         let cars: Vec<String> = match name {
             "gift" => vec![sample_gift().car],
-            "roadmap" => vec![sample_roadmap().car],
-            "ready" => vec![sample_ready().car],
-            "lobby_ready" => game_page(name).and_then(|p| p.ready).map(|r| r.car).into_iter().collect(),
+            "roadmap" => vec![sample_roadmap().you.car, sample_roadmap().opponent.car],
             "opponents" => ["beast", "twingo", "viper"].map(String::from).to_vec(),
             _ => vec![],
         };
         if !cars.is_empty() {
             let paths = crate::viewer::Paths { assets: assets.to_string(), levels: levels.to_string() };
-            let mut strip = render::CarPreview::new(&gpu.device, ui::PREVIEW_CELLS as u32, ui::PREVIEW_PX as u32);
+            let mut strip = render::CarPreview::new(&gpu.device, (ui::PREVIEW_SHEET[0] as u32, ui::PREVIEW_SHEET[1] as u32));
             for id in &cars {
                 strip.add(&gpu.device, &gpu.queue, id, &crate::viewer::load_car_source(&paths, id).await?)?;
             }
@@ -391,7 +389,7 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
         if let Some(strip) = preview_strip.as_mut() {
             let c = config::Config::defaults();
             let mut enc = gpu.device.create_command_encoder(&Default::default());
-            strip.render(&gpu.queue, &mut enc, &list.preview_cells, 0.6, c.f64("card_carousel_car_preview_fov_deg") as f32, c.f64(if painted_sample(name).is_some() { "panel_car_preview_frame_margin" } else { "card_carousel_car_preview_frame_margin" }) as f32);
+            strip.render(&gpu.queue, &mut enc, &list.preview_cells, &list.preview_spots(), list.preview_px, 0.6, c.f64("card_carousel_car_preview_fov_deg") as f32, c.f64(if painted_sample(name).is_some() { "panel_car_preview_frame_margin" } else { "card_carousel_car_preview_frame_margin" }) as f32);
             gpu.queue.submit([enc.finish()]);
         }
     }
@@ -412,6 +410,11 @@ pub async fn render(gpu: &Gpu, assets: &str, levels: &str, name: &str, (w, h): (
     present.draw(&mut enc, target.view(), &mut |p| pass.draw(p));
     gpu.queue.submit([enc.finish()]);
     Ok(target.read(&gpu.device, &gpu.queue).await)
+}
+
+pub fn ready_page() -> game::pages::run::RunPage {
+    use game::pages::common::Entry;
+    game::pages::run::RunPage { ready: Some(sample_ready()), entries: vec![Entry::new("go", "Start stage 4"), Entry::new(game::pages::ready::TUNE, "Tune car")], ..Default::default() }
 }
 
 pub fn damage_page() -> game::pages::run::RunPage {
@@ -484,7 +487,7 @@ fn painted_sample(name: &str) -> Option<(game::pages::run::RunPage, f32)> {
         "results_settled" => (done(sample_results()), 5.2),
         "results_dnf" => (done(results(None)), 5.2),
         "roadmap" => (RunPage { roadmap: Some(sample_roadmap()), entries: vec![Entry::new("go", "Continue"), Entry::new("quit", "Quit run")], ..Default::default() }, 2.0),
-        "ready" => (RunPage { ready: Some(sample_ready()), entries: vec![Entry::new("go", "Start stage 4"), Entry::new(game::pages::ready::TUNE, "Tune car")], ..Default::default() }, 2.0),
+        "ready" => (ready_page(), 2.0),
         "gift" => (RunPage { gift: Some(sample_gift()), entries: ["Garage", "Main menu"].map(|l| Entry::new(l, l)).into(), ..Default::default() }, 2.0),
         "finish" => (board(finish(Some(114.58), 0.0, None)), 3.0),
         "finish_behind" => (board(finish(Some(120.4), 2.5, None)), 3.0),
@@ -513,11 +516,11 @@ fn sample_ready() -> game::pages::ready::Ready {
     use game::pages::ready::{Part, Ready, Upgrade};
     let part = |icon: &str, name: &str| Some(Part { icon: icon.into(), name: name.into() });
     let up = |icon: &str, name: &str, level, change: &str| Upgrade { icon: icon.into(), name: name.into(), level, top: 3, change: change.into() };
-    Ready { stage: 4, stages: 6, car: "twingo".into(), name: "Rondel Twist".into(), perf: "PI 148".into(), slots: vec![part("turbo", "Turbo"), part("gearbox", "Sequential gearbox"), None], upgrades: vec![up("engine_swap", "Engine", 3, "+68 hp"), up("tire", "Tyres", 2, "+12% grip")] }
+    Ready { stage: 4, stages: 6, slots: vec![part("turbo", "Turbo"), part("gearbox", "Sequential gearbox"), None], upgrades: vec![up("engine_swap", "Engine", 3, "+68 hp"), up("tire", "Tyres", 2, "+12% grip")] }
 }
 
 fn sample_roadmap() -> game::pages::roadmap::Roadmap {
-    game::pages::roadmap::Roadmap { stages: 6, done: 2, retries: 3, car: "twingo".into(), opponent: "Rondel Twist".into(), perf: "PI 155".into(), route: (0..60).map(|i| { let a = i as f32 * 0.1; [a.sin() * 300.0 + 40.0 * i as f32, (a * 1.7).cos() * 220.0] }).collect(), target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
+    game::pages::roadmap::Roadmap { stages: 6, done: 2, retries: 3, you: game::pages::roadmap::Side { car: "mx5".into(), name: "Miot Roadster".into(), perf: "PI 148".into() }, opponent: game::pages::roadmap::Side { car: "twingo".into(), name: "Rondel Twist".into(), perf: "PI 155".into() }, route: (0..60).map(|i| { let a = i as f32 * 0.1; [a.sin() * 300.0 + 40.0 * i as f32, (a * 1.7).cos() * 220.0] }).collect(), target: "0:48.2".into(), length_m: 1080.0, weather: "fog".into(), pay: 2000 }
 }
 
 fn sample_gift() -> game::pages::gift::Gift {

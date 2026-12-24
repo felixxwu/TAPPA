@@ -18,7 +18,6 @@ struct Entry {
 pub struct CarPreview {
     target: TextureTarget,
     depth: wgpu::TextureView,
-    cell_px: u32,
     cars: Vec<Entry>,
     pipes: std::sync::Arc<CarPipes>,
 }
@@ -36,8 +35,7 @@ fn bounds(source: &CarSource) -> (Vec3, f32) {
 }
 
 impl CarPreview {
-    pub fn new(device: &wgpu::Device, cells: u32, cell_px: u32) -> CarPreview {
-        let size = (cells * cell_px, cell_px);
+    pub fn new(device: &wgpu::Device, size: (u32, u32)) -> CarPreview {
         let depth = device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("car preview depth"),
@@ -50,7 +48,7 @@ impl CarPreview {
                 view_formats: &[],
             })
             .create_view(&Default::default());
-        CarPreview { target: TextureTarget::new(device, size), depth, cell_px, cars: vec![], pipes: CarPipes::new(device) }
+        CarPreview { target: TextureTarget::new(device, size), depth, cars: vec![], pipes: CarPipes::new(device) }
     }
 
     pub fn view(&self) -> &wgpu::TextureView {
@@ -74,7 +72,7 @@ impl CarPreview {
         Ok(())
     }
 
-    pub fn render(&mut self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, cells: &[String], yaw: f32, fov_deg: f32, margin: f32) {
+    pub fn render(&mut self, queue: &wgpu::Queue, enc: &mut wgpu::CommandEncoder, cells: &[String], spots: &[[f32; 2]], cell_px: f32, yaw: f32, fov_deg: f32, margin: f32) {
         if !cells.iter().any(|id| self.has(id)) {
             return;
         }
@@ -107,12 +105,10 @@ impl CarPreview {
             timestamp_writes: None,
             occlusion_query_set: None,
         });
-        let px = self.cell_px;
-        for (cell, id) in cells.iter().enumerate() {
+        for (id, [x, y]) in cells.iter().zip(spots) {
             let Some(e) = self.cars.iter().find(|e| e.id == *id) else { continue };
-            let x = cell as u32 * px;
-            pass.set_viewport(x as f32, 0.0, px as f32, px as f32, 0.0, 1.0);
-            pass.set_scissor_rect(x, 0, px, px);
+            pass.set_viewport(*x, *y, cell_px, cell_px, 0.0, 1.0);
+            pass.set_scissor_rect(*x as u32, *y as u32, cell_px as u32, cell_px as u32);
             e.car.draw(&mut pass);
         }
     }

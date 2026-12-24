@@ -151,6 +151,7 @@ mod native {
                         Some("pause") => shell.open_pause(&mut game),
                         Some("loading") => shell.begin_loading(),
                         Some("damage") => shell.preview_run_page(app::ui_shot::damage_page()),
+                        Some("ready") => shell.preview_run_page(app::ui_shot::ready_page()),
                         Some(other) => return Err(format!("--ui: unknown page {other}")),
                         None => {}
                     }
