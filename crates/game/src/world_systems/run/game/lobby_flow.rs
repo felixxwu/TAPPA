@@ -13,6 +13,13 @@ fn waiting(what: &str) -> Entry {
     Entry::new("", what).kind(Row::Info)
 }
 
+fn dnf_text(why: Reason) -> &'static str {
+    match why {
+        Reason::Quit => "Gave up",
+        why => why.text(),
+    }
+}
+
 impl Game {
     pub(crate) fn lobby_page(&self, screen: Screen) -> Option<RunPage> {
         let mut page = RunPage { id: format!("{screen:?}"), list: true, ..Default::default() };
@@ -56,7 +63,7 @@ impl Game {
                         match (s.time, winner) {
                             (Some(t), _) if i == 0 => e.value(&super::time_text(t), Role::Gold),
                             (Some(t), Some(w)) => e.value(&format!("+{:.2}s", (t - w).max(0.0)), Role::Ink),
-                            _ => e.value("DNF", Role::Red).desc("Gave up"),
+                            _ => e.value("DNF", Role::Red).desc(s.out.map_or("", dnf_text)),
                         }
                     })
                     .collect();

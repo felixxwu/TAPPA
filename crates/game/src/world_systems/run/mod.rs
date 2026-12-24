@@ -14,9 +14,10 @@ pub mod target;
 
 use config::Config;
 use rng::Rng;
+use serde::{Deserialize, Serialize};
 use stage::Stage;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Reason {
     TooSlow,
     OutOfTime,

@@ -1263,9 +1263,9 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `done`: Each player done with the stage, and whether they beat the target.
 - `takes_car_update`: Whether a pose or dents for `id` sent by `from` count: only the player or the host may move a member's car, and never this side's own.
 - `player_number`: 1-based, in the order players joined; the host is 1.
-- `Standing`: One row of the stage leaderboard: a player and their finishing time (`None` when they gave up, wrecked or timed out).
+- `Standing`: One row of the stage leaderboard: a player and their finishing time (`None` when they gave up, wrecked or timed out, with which of these in `out`; a host from an older build sends no `out`, and the row then gives no reason).
 - `drop_racer`: Host only: a player left the rally; the stage and later starts stop waiting for them.
-- `record`: Host only: notes a player done with the stage (with their time, if they finished) and settles it once everyone is in.
+- `record`: Host only: notes a player done with the stage (with their time, or why they have none) and settles it once everyone is in.
 - `standings`: The last settled stage's ordered rows: finishers by time, then DNFs, as broadcast in `Msg::Result`.
 - `record`: Tells the guests who is done, so their wait timer and still-driving list match the host's.
 - `Room`: A host and its guests wired together in memory, with every event each side got.

@@ -391,6 +391,25 @@ fn a_partner_wreck_shows_a_notice_but_giving_up_does_not() {
 }
 
 #[test]
+fn the_leaderboard_says_why_each_player_has_no_time() {
+    for (stop, why) in [(wreck as fn(&mut Game), "Wrecked"), (|_| {}, "Out of time")] {
+        let Some((mut h, mut g)) = racing() else { return };
+        stop(&mut g);
+        pump(&mut h, &mut g);
+        finish(&mut h);
+        pump(&mut h, &mut g);
+        h.tick_no += (WAIT_S * 60.0) as i64;
+        h.tick(&TickInput::default());
+        pump(&mut h, &mut g);
+        for x in [&mut h, &mut g] {
+            x.systems.run_screen = Screen::Leaderboard;
+            let row = x.run_page().unwrap().entries[1].clone();
+            assert_eq!((row.title.as_str(), row.extra.as_str(), row.desc.as_str()), ("2. Player 2", "DNF", why));
+        }
+    }
+}
+
+#[test]
 fn a_player_still_inside_the_target_when_the_wait_ends_is_told_the_time_ran_out() {
     let Some((mut h, mut g)) = racing() else { return };
     h.systems.run.as_mut().unwrap().penalty_s = 100.0;

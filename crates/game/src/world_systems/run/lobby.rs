@@ -1,5 +1,6 @@
 //! A multiplayer lobby's shared state: who is in it, the rally they race, and when each stage starts and ends.
 
+use super::Reason;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,6 +14,8 @@ const WRECK_NOTICE_S: f64 = 3.0;
 pub struct Standing {
     pub id: String,
     pub time: Option<f64>,
+    #[serde(default)]
+    pub out: Option<Reason>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -116,7 +119,7 @@ pub struct Lobby {
     stage: usize,
     driving: bool,
     done: BTreeMap<String, bool>,
-    times: BTreeMap<String, Option<f64>>,
+    times: BTreeMap<String, Result<f64, Reason>>,
     standings: Vec<Standing>,
     first_finish: Option<f64>,
     poses: BTreeMap<String, Pose>,
@@ -186,7 +189,7 @@ impl Lobby {
         if !self.members.iter().any(|m| *m == peer) {
             return vec![];
         }
-        let mut out = self.record(peer, self.stage, false, None, now);
+        let mut out = self.record(peer, self.stage, false, Err(Reason::Quit), now);
         self.members.retain(|m| *m != peer);
         self.racers.retain(|r| r != peer);
         self.accepted.remove(peer);
@@ -238,8 +241,8 @@ impl Lobby {
             Msg::Accept { .. } => self.take_accept(from),
             Msg::Decline => self.decline(),
             Msg::Ready { stage } => self.take_ready(from, stage),
-            Msg::Finished { stage, beat, time, .. } => self.record(from, stage, beat, Some(time), now),
-            Msg::GaveUp { stage, .. } => self.record(from, stage, false, None, now),
+            Msg::Finished { stage, beat, time, .. } => self.record(from, stage, beat, Ok(time), now),
+            Msg::GaveUp { stage, .. } => self.record(from, stage, false, Err(Reason::Quit), now),
             Msg::Wrecked { stage, .. } => {
                 if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == from) {
                     return vec![];
@@ -249,7 +252,7 @@ impl Lobby {
                     self.notice = Some((id.clone(), now));
                 }
                 let mut out = vec![send(None, Msg::Wrecked { id: id.clone(), stage })];
-                out.extend(self.record(&id, stage, false, None, now));
+                out.extend(self.record(&id, stage, false, Err(Reason::Wrecked), now));
                 out
             }
             Msg::Pose(pose) => {
@@ -298,17 +301,17 @@ impl Lobby {
                 Event::Go { stage }
             }
             Msg::Finished { id, stage, beat, time } => {
-                self.mark_done(&id, stage, beat, Some(time), now);
+                self.mark_done(&id, stage, beat, Ok(time), now);
                 return vec![];
             }
             Msg::GaveUp { id, stage } => {
-                self.mark_done(&id, stage, false, None, now);
+                self.mark_done(&id, stage, false, Err(Reason::Quit), now);
                 return vec![];
             }
             Msg::Wrecked { id, stage } => {
                 if id != self.me && self.driving && stage == self.stage {
                     self.notice = Some((id.clone(), now));
-                    self.mark_done(&id, stage, false, None, now);
+                    self.mark_done(&id, stage, false, Err(Reason::Wrecked), now);
                 }
                 return vec![];
             }
@@ -394,18 +397,18 @@ impl Lobby {
     pub fn finished(&mut self, stage: usize, beat: bool, time: f64, now: f64) -> Vec<Out> {
         let me = self.me.clone();
         if self.is_host() {
-            return self.record(&me, stage, beat, Some(time), now);
+            return self.record(&me, stage, beat, Ok(time), now);
         }
-        self.mark_done(&me, stage, beat, Some(time), now);
+        self.mark_done(&me, stage, beat, Ok(time), now);
         vec![send(Some(&self.host), Msg::Finished { id: self.me.clone(), stage, beat, time })]
     }
 
     pub fn gave_up(&mut self, stage: usize, now: f64) -> Vec<Out> {
         let me = self.me.clone();
         if self.is_host() {
-            return self.record(&me, stage, false, None, now);
+            return self.record(&me, stage, false, Err(Reason::Quit), now);
         }
-        self.mark_done(&me, stage, false, None, now);
+        self.mark_done(&me, stage, false, Err(Reason::Quit), now);
         vec![send(Some(&self.host), Msg::GaveUp { id: self.me.clone(), stage })]
     }
 
@@ -416,10 +419,10 @@ impl Lobby {
                 return vec![];
             }
             let mut out = vec![send(None, Msg::Wrecked { id: me.clone(), stage })];
-            out.extend(self.record(&me, stage, false, None, now));
+            out.extend(self.record(&me, stage, false, Err(Reason::Wrecked), now));
             return out;
         }
-        self.mark_done(&me, stage, false, None, now);
+        self.mark_done(&me, stage, false, Err(Reason::Wrecked), now);
         vec![send(Some(&self.host), Msg::Wrecked { id: me, stage })]
     }
 
@@ -563,7 +566,7 @@ impl Lobby {
     }
 
     fn drop_racer(&mut self, id: &str, stage: usize, now: f64) -> Vec<Out> {
-        let mut out = self.record(id, stage, false, None, now);
+        let mut out = self.record(id, stage, false, Err(Reason::Quit), now);
         self.racers.retain(|r| r != id);
         out.push(send(None, Msg::QuitRally { id: id.to_string(), stage }));
         out.extend(self.check_go());
@@ -571,18 +574,18 @@ impl Lobby {
         out
     }
 
-    fn mark_done(&mut self, id: &str, stage: usize, beat: bool, time: Option<f64>, now: f64) {
+    fn mark_done(&mut self, id: &str, stage: usize, beat: bool, time: Result<f64, Reason>, now: f64) {
         if !self.driving || stage != self.stage {
             return;
         }
         self.done.insert(id.to_string(), beat);
         self.times.insert(id.to_string(), time);
-        if time.is_some() {
+        if time.is_ok() {
             self.first_finish.get_or_insert(now);
         }
     }
 
-    fn record(&mut self, id: &str, stage: usize, beat: bool, time: Option<f64>, now: f64) -> Vec<Out> {
+    fn record(&mut self, id: &str, stage: usize, beat: bool, time: Result<f64, Reason>, now: f64) -> Vec<Out> {
         if !self.driving || stage != self.stage || !self.racers.iter().any(|r| r == id) || self.done.contains_key(id) {
             return vec![];
         }
@@ -590,11 +593,11 @@ impl Lobby {
         self.times.insert(id.to_string(), time);
         let id = id.to_string();
         let mut out = vec![match time {
-            Some(time) => {
+            Ok(time) => {
                 self.first_finish.get_or_insert(now);
                 send(None, Msg::Finished { id, stage, beat, time })
             }
-            None => send(None, Msg::GaveUp { id, stage }),
+            Err(_) => send(None, Msg::GaveUp { id, stage }),
         }];
         out.extend(self.settle(now));
         out
@@ -614,7 +617,13 @@ impl Lobby {
         let cleared = self.done.values().any(|b| *b);
         let mut ids = self.racers.clone();
         ids.extend(self.times.keys().filter(|id| !self.racers.contains(*id)).cloned());
-        let mut standings: Vec<Standing> = ids.iter().map(|id| Standing { id: id.clone(), time: self.times.get(id).copied().flatten() }).collect();
+        let mut standings: Vec<Standing> = ids
+            .iter()
+            .map(|id| {
+                let result = self.times.get(id).copied().unwrap_or(Err(Reason::OutOfTime));
+                Standing { id: id.clone(), time: result.ok(), out: result.err() }
+            })
+            .collect();
         standings.sort_by(|a, b| match (a.time, b.time) {
             (Some(x), Some(y)) => x.total_cmp(&y),
             (Some(_), None) => std::cmp::Ordering::Less,
@@ -1073,7 +1082,7 @@ mod tests {
         room.act("g2", |l| l.gave_up(0, 7.0));
         room.pump(7.0);
         assert!(room.all_got(&Event::Result { stage: 0, cleared: true }));
-        let want = [Standing { id: "h".into(), time: Some(10.2) }, Standing { id: "g1".into(), time: Some(12.5) }, Standing { id: "g2".into(), time: None }];
+        let want = [Standing { id: "h".into(), time: Some(10.2), out: None }, Standing { id: "g1".into(), time: Some(12.5), out: None }, Standing { id: "g2".into(), time: None, out: Some(Reason::Quit) }];
         for w in room.everyone() {
             assert_eq!(room.lobby(&w).standings(), want, "{w}");
         }
@@ -1086,7 +1095,7 @@ mod tests {
         room.pump(5.0 + WAIT_S);
         assert_eq!(
             room.lobby("h").standings(),
-            [Standing { id: "g1".into(), time: Some(11.0) }, Standing { id: "h".into(), time: None }],
+            [Standing { id: "g1".into(), time: Some(11.0), out: None }, Standing { id: "h".into(), time: None, out: Some(Reason::OutOfTime) }],
             "a racer still driving when the wait ends is a DNF"
         );
     }
@@ -1102,7 +1111,29 @@ mod tests {
         room.pump(6.0);
         assert_eq!(
             room.lobby("h").standings(),
-            [Standing { id: "h".into(), time: Some(10.2) }, Standing { id: "g1".into(), time: Some(12.5) }, Standing { id: "g2".into(), time: None }]
+            [Standing { id: "h".into(), time: Some(10.2), out: None }, Standing { id: "g1".into(), time: Some(12.5), out: None }, Standing { id: "g2".into(), time: None, out: Some(Reason::Quit) }]
         );
+    }
+
+    #[test]
+    fn a_wreck_is_told_apart_from_giving_up_on_everyones_standings() {
+        for who in ["h", "g1"] {
+            let mut room = Room::new(2);
+            room.race();
+            room.act(who, |l| l.wrecked(0, 3.0));
+            room.pump(3.0);
+            let other = if who == "h" { "g1" } else { "h" };
+            room.act(other, |l| l.finished(0, true, 11.0, 5.0));
+            room.pump(5.0);
+            for w in room.everyone() {
+                assert_eq!(room.lobby(&w).standings()[1], Standing { id: who.into(), time: None, out: Some(Reason::Wrecked) }, "{w}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_standing_from_an_older_host_has_no_reason() {
+        let old: Standing = serde_json::from_str(r#"{"id":"g1","time":null}"#).unwrap();
+        assert_eq!(old, Standing { id: "g1".into(), time: None, out: None });
     }
 }
