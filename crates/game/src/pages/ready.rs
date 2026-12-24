@@ -181,10 +181,11 @@ fn paint_upgrades(m: &Ready, t: f32, area: Rect, font: &FontMetrics, out: &mut D
             }
             out.text(font, &theme::caps(&u.name), x, y, theme::BODY, theme::INK);
             out.text(font, &theme::caps(&change), x, y + line + theme::LINE_SPACING, theme::BODY, theme::GREEN);
-            let left = r.right() - u.top as f32 * PIP_STEP + PIP_STEP - PIP;
-            for p in 0..u.top {
+            let (added, most) = (u.level - 1, u.top - 1);
+            let left = r.right() - most as f32 * PIP_STEP + PIP_STEP - PIP;
+            for p in 0..most {
                 let pip = Rect::new(left + p as f32 * PIP_STEP, (y + (line - PIP) * 0.5).round(), PIP, PIP);
-                if p < u.level {
+                if p < added {
                     out.solid(pip, theme::GREEN);
                 } else {
                     out.outline(pip, 1.0, theme::MUTED);

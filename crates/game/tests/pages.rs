@@ -2199,6 +2199,22 @@ fn ready_page(m: &game::pages::ready::Ready) -> game::pages::run::RunPage {
 }
 
 #[test]
+fn the_ready_boxes_count_upgrades_and_not_the_stock_level() {
+    let Some(font) = font() else { return };
+    let boxes = |level: i64, top: i64| {
+        let mut m = sample_ready(1);
+        (m.upgrades[0].level, m.upgrades[0].top) = (level, top);
+        let mut out = ui::DrawList::default();
+        game::pages::ready::paint(&m, 10.0, Rect::new(0.0, 0.0, 1280.0, 720.0), &font, &mut out);
+        let count = |w: f32, h: f32, c: ui::theme::Color| out.quads.iter().filter(|q| q.uv[0] == -1.0 && q.rect[2..] == [w, h] && q.color == c).count();
+        (count(12.0, 12.0, ui::theme::GREEN), count(12.0, 1.0, ui::theme::MUTED) / 2)
+    };
+    assert_eq!(boxes(2, 4), (1, 2), "the first of three upgrades");
+    assert_eq!(boxes(4, 4), (3, 0));
+    assert_eq!(boxes(2, 2), (1, 0));
+}
+
+#[test]
 fn a_long_change_keeps_only_the_whole_pieces_that_fit() {
     let Some(font) = font() else { return };
     let fit = |w| game::pages::ready::fit_change("+34 hp, +21 hp for 60 s", w, &font);

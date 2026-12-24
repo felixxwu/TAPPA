@@ -935,7 +935,7 @@ impl Game {
                         };
                         let mut e = Entry::new(k, &label).icon(&fitting::part_icon(&self.catalogue, k)).desc(&format!("{}{delta}", self.part_change(k, owned, &after)));
                         let top = fitting::max_level(&self.catalogue, k, run.params.level_max);
-                        e.extra = format!("Level {at} -> {}", if at + 1 >= top { "Max".to_string() } else { (at + 1).to_string() });
+                        e.extra = format!("Level {} -> {}", at - 1, if at + 1 >= top { "Max".to_string() } else { at.to_string() });
                         e.role = Some(Role::Accent);
                         let too: Vec<String> = self.fitted_parts(&run.car).iter().filter(|p| fitting::follows(&self.catalogue, p) == Some(k.as_str())).map(|p| fitting::part_label(&self.catalogue, p).0).collect();
                         if !too.is_empty() {

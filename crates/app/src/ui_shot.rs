@@ -228,7 +228,7 @@ fn page_for(name: &str, tree: &mut Tree) -> Option<Page> {
         "draft" => {
             let card = |id: &str, name: &str, icon: &str, change: &str, too: &str| {
                 let mut e = game::pages::common::Entry::new(id, name).icon(icon).desc(change);
-                (e.subtitle, e.extra) = (too.into(), if id == "gearbox" { "Level 1 -> Max" } else { "Level 1 -> 2" }.into());
+                (e.subtitle, e.extra) = (too.into(), if id == "gearbox" { "Level 0 -> Max" } else { "Level 0 -> 1" }.into());
                 e
             };
             let entries = vec![card("engine", "Engine", "engine_swap", "+34 hp, +21 hp for 60 s", "Turbo, Supercharger, Nitrous too"), card("downforce", "Downforce", "aero", "+157 kg downforce at 100 km/h", "Aero kit too"), card("gearbox", "Gearbox", "gearbox", "Near-instant shifts", "")];

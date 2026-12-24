@@ -659,7 +659,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 - `(module)`: The page itself only has the two buttons; both panels are painted here, over the undimmed world.
 - `TUNE`: The run key the menus catch themselves to open the tune page; it never reaches the game.
-- `Upgrade::level`, `top`: The level the car is on and the highest it can reach, drawn as filled and empty squares. A system nothing was added to counts as level 1.
+- `Upgrade::level`, `top`: The level the car is on and the highest it can reach, both counting stock as level 1. The squares leave stock out: one per upgrade there is, filled for each the car has.
 - `Upgrade::change`: What this run's levels changed, against the car as it left the garage.
 - `layout`: Panels sit either side of the car; on a narrow screen they stack. `roomy` rows have an icon and the change under the name; when they don't fit, every row is one line of text.
 - `Leaving`: The last frame of the page, replayed with each quad moved towards its edge while the countdown runs. Offsets are whole `PATTERN_PERIOD`s, as checkers are fixed to the screen and would flicker between other steps.

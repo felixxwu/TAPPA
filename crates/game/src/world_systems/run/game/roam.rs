@@ -227,7 +227,7 @@ impl Game {
             0 => ("Off".to_string(), Role::Dim),
             _ if !fitting::is_system(&self.catalogue, id) => ("On".to_string(), Role::Gold),
             l if l >= *self.roam_levels(id).end() => ("Max".to_string(), Role::Accent),
-            l => (format!("Level {l}"), Role::Accent),
+            l => (format!("Level {}", l - 1), Role::Accent),
         };
         Entry::new(&format!("part:{id}"), &label).desc(&blurb).value(&value, role).kind(Row::Step)
     }

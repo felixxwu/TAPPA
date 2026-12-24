@@ -17,7 +17,7 @@ the player meets, and when, is in [rally-runs.md](rally-runs.md) (draft cards, g
 
 The driven car is `Profile::owned` ([save-persistence.md](save-persistence.md)):
 `{"model_id", "parts": [{"id", "level"}], "tuning": {…}}`. Every part and upgrade is
-one entry in `parts` with a level (missing means 1). A run's draft picks and the garage's bought parts
+one entry in `parts` with a level (missing means 1). A system's stored level 1 is stock; the screens count upgrades instead, so they show it as level 0. A run's draft picks and the garage's bought parts
 both end up there (`Game::run_record`); `fitting::record` builds a fresh one. A bought system in the
 garage starts at its first upgrade step (level 2, one above stock); `run_start` seeds the run's taken
 levels from those (`fitting::starting_taken`), so the draft can still raise it to its `max`.

@@ -840,7 +840,11 @@ fn free_roam_upgrades_step_systems_through_levels_and_parts_on_and_off() {
     };
     assert_eq!(shown(&mut g).as_deref(), Some("Max"));
     g.run_key("part:engine:-");
-    assert_eq!(shown(&mut g), Some(format!("Level {}", top - 1)));
+    assert_eq!(shown(&mut g), Some(format!("Level {}", top - 2)), "stock is shown as level 0");
+    for _ in 2..top {
+        g.run_key("part:engine:-");
+    }
+    assert_eq!((level(&g, "engine"), shown(&mut g).as_deref()), (Some(1), Some("Level 0")));
     g.run_key("clear");
     assert_eq!(g.profile.owned["parts"], json!([]));
     assert_eq!(g.systems.run_screen, Screen::RoamParts, "the page stays up while fitting");
@@ -1528,7 +1532,7 @@ fn a_one_step_upgrade_goes_straight_to_max_and_is_never_offered_again() {
         g.run_key("continue");
         g.run_key("damage:upgrade");
         g.systems.run.as_mut().unwrap().offer = vec![id.clone()];
-        assert!(g.run_page().unwrap().entries[0].extra.ends_with("-> Max"), "{id}");
+        assert_eq!(g.run_page().unwrap().entries[0].extra, "Level 0 -> Max", "{id}");
         g.systems.run.as_mut().unwrap().taken = vec![(id.clone(), 1)];
         assert!(!g.run_pool(g.systems.run.as_ref().unwrap()).contains(&id), "{id}");
     }
