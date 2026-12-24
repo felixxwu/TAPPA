@@ -54,7 +54,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `look_by`: Swivel the view by `yaw` radians and count it as look input.
 - `mouse_motion`: Mouse motion; the caller decides `may_look` (always on desktop, a drag or captured pointer on web).
 - `paused`: The game paused: a finger lifted meanwhile sends no release.
-- `retarget`: The camera now follows a different car, or the same one put somewhere else at a standstill: drop the velocity history so the first tick reads no acceleration spike.
+- `retarget`: The camera now follows a different car, or the same one put somewhere else at a standstill: drop the velocity history so the first tick reads no acceleration spike, and the eased height so the camera sits at the new spot's height at once.
 - `tick`: One physics tick (`_timed_physics_process`).
 - `update_shake`: Rotation-only shake: one intensity from impacts (a decaying envelope) and continuous sources, as three layered sines.
 

@@ -198,6 +198,7 @@ impl ChaseCamera {
 
     pub fn retarget(&mut self) {
         self.have_prev_vel = false;
+        self.seated_base = f64::NAN;
     }
 
     fn update_look(&mut self, look: LookInput, moving: bool, dt: f64) {

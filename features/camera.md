@@ -7,7 +7,8 @@
 
 **Tests:** unit tests in `camera/manager.rs` and `camera/chase.rs`; `crates/game/tests/game.rs`
 (`the_chase_camera_steps_each_tick_and_the_view_follows_it`,
-`putting_a_moving_car_somewhere_else_does_not_jolt_the_chase_camera`); `crates/game/tests/shell.rs` (`photo_*`,
+`putting_a_moving_car_somewhere_else_does_not_jolt_the_chase_camera`,
+`the_chase_camera_is_at_its_usual_height_at_once_when_the_car_is_put_lower_down`); `crates/game/tests/shell.rs` (`photo_*`,
 `orbit_holds_its_radius_turns_with_time_and_recognises_its_centre`,
 `the_idle_orbit_waits_then_fades_in_from_the_driving_camera_and_reset_starts_over`,
 `the_idle_orbit_pulls_back_from_the_bonnet_without_turning_the_view_round`,
@@ -83,7 +84,9 @@ aim        = car + UP * chase_look_height + facing * half_length * chase_look_ah
 
 - **Height** is a fixed height above the car, never the terrain: the camera can dip into a hillside or
   prop behind the car; there is no collision. The car height it sits on eases at
-  `chase_height_smoothing`, and a jump of more than `SNAP_M` (30 m), such as a reset, snaps.
+  `chase_height_smoothing`. It snaps on the first tick after `retarget` (a car swap or `Game::put_car`),
+  so a retry or reset never shows the camera sinking through a hill, and on any other jump of more than
+  `SNAP_M` (30 m), such as spectating someone else.
 - **Per-car length.** Half the car's length (`Game::half_length`) is added to `follow_distance`, so long
   cars stay in frame and every car is seen at the same angle.
 - **Aim point.** The look-at aims `chase_look_ahead_ratio × half_length` forward along the car's

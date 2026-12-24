@@ -375,6 +375,26 @@ fn putting_a_moving_car_somewhere_else_does_not_jolt_the_chase_camera() {
 }
 
 #[test]
+fn the_chase_camera_is_at_its_usual_height_at_once_when_the_car_is_put_lower_down() {
+    let Some(mut game) = quiet_game() else { return };
+    let cfg = config::Config::defaults();
+    game.chase = Some(game::camera::ChaseCamera::new(game::camera::ChaseParams::from_config(&cfg, 9.8)));
+    game.cameras = Some(game::camera::CameraManager::new(&cfg, None));
+    let above_car = |g: &Game| g.view().unwrap().transform.origin.y - g.car.vehicle.transform.origin.y;
+    game.place_car_on([0.0, 0.0]);
+    game.tick(&TickInput::default());
+    let usual = above_car(&game);
+    game.world.world.set_body_state(game.car.id, [0.0, 25.0, 0.0], [0.0, 0.0, 0.0, 1.0], [0.0; 3], [0.0; 3]);
+    for _ in 0..20 {
+        game.tick(&TickInput::default());
+    }
+    game.place_car_on([50.0, 0.0]);
+    game.tick(&TickInput::default());
+    let now = above_car(&game);
+    assert!((now - usual).abs() < 0.5, "the camera sits {now} m above the car, not {usual} m");
+}
+
+#[test]
 fn a_menu_opening_frees_a_held_look_finger_so_the_next_one_can_look() {
     let Some(mut game) = quiet_game() else { return };
     let cfg = config::Config::defaults();
