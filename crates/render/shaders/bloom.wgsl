@@ -52,7 +52,7 @@ fn fs_soft(v: VOut) -> @location(0) vec4<f32> {
         let r = sqrt(f32(i) / f32(SOFT_TAPS - 1));
         sum += textureSampleLevel(src, samp, v.uv + reach * r * vec2<f32>(cos(a), sin(a)), 0.0).rgb;
     }
-    return vec4<f32>(curve(sum / f32(SOFT_TAPS)), 1.0);
+    return vec4<f32>(sum / f32(SOFT_TAPS), 1.0);
 }
 
 @fragment

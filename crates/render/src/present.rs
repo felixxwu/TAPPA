@@ -144,7 +144,7 @@ impl Present {
 
     pub fn draw(&self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, ui: &mut dyn FnMut(&mut wgpu::RenderPass<'_>)) {
         if let Some(b) = &self.bloom {
-            b.prepare(enc, ui);
+            b.prepare(enc, self.soft, ui);
         }
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("present"),
@@ -187,7 +187,7 @@ pub fn pane_has_area(rect: [u32; 4]) -> bool {
 pub fn draw_panes(enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, panes: &[Pane<'_>]) {
     for p in panes.iter().filter(|p| pane_has_area(p.rect)) {
         if let Some(b) = &p.present.bloom {
-            b.prepare(enc, &mut |pass| (p.ui)(pass));
+            b.prepare(enc, p.present.soft, &mut |pass| (p.ui)(pass));
         }
     }
     let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {

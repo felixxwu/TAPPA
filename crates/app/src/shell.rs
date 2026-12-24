@@ -761,7 +761,7 @@ impl Shell {
             let w = self.font.width(detail, 1);
             self.list.shadowed_text(&self.font, detail, ((screen[0] - w) / 2.0).round(), y + self.font.height(2) + ui::theme::LINE_SPACING, 1, ui::theme::GREEN);
         }
-        self.perf.paint(screen[0], &self.font, &mut self.list);
+        self.perf.paint(screen[0], self.softens_world(), &self.font, &mut self.list);
         if let Some(live) = &mut self.live {
             if let Some((rgba, d)) = live.image.take() {
                 self.pass.set_image(&gpu.device, &gpu.queue, d, d, &rgba);

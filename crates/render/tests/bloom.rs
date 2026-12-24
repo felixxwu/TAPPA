@@ -99,6 +99,7 @@ fn the_glow_is_blurred_at_half_size_and_below_and_never_at_zero() {
 #[test]
 fn the_stats_row_counts_the_glow_only_while_it_is_on() {
     let on = Look { threshold: 0.5, strength: 0.5, darken: 0.0 };
-    assert_eq!(stats_row(on, 10).map(|r| (r.draws, r.tris)), Some((8, 27)));
-    assert!(stats_row(Look { strength: 0.0, ..on }, 10).is_none());
+    assert_eq!(stats_row(on, false, 10).map(|r| (r.draws, r.tris)), Some((8, 27)));
+    assert_eq!(stats_row(on, true, 10).map(|r| (r.draws, r.tris)), Some((9, 28)), "blurring the world behind a menu is one more");
+    assert!(stats_row(Look { strength: 0.0, ..on }, false, 10).is_none());
 }

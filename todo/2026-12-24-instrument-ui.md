@@ -165,7 +165,7 @@ Each step leaves the game playable and has its tests written first.
 3. The screens between stages: strip, briefing with route, ready, cleared, results.
 4. Damage report on the car.
 5. Repaint the map, rev counter and ghost gap.
-6. Background blur: built as 13 reads per pixel in the copy to the window, with no extra pass (`fs_soft` in `bloom.wgsl`).
+6. Background blur: built as 13 reads per pixel into a half-size texture, one pass more while a menu is up (`fs_soft` in `bloom.wgsl`).
 7. Docs: `features/ui-design-system.md`, `features/menu-navigation.md`, `features/hud.md`.
 
 ## What to watch
@@ -183,8 +183,8 @@ Each step leaves the game playable and has its tests written first.
   dotted fills and dotted lines as one patterned quad, not one per dot.
 - **Navigation.** Bottom left and bottom right must be reachable by keyboard and gamepad from any card or row.
   Extend the nav tests, and keep touch targets as large as today's.
-- **Blur cost on phones.** Not measured. The bloom already makes small blurred copies of the picture that could be
-  reused; darkening alone is the fallback. See [2026-12-23-hot-phone-slowdown.md](2026-12-23-hot-phone-slowdown.md).
+- **Blur cost on phones.** Not measured on a phone. On the Mac, at 2400x1080, blurring at half size took it from about
+  0.38 ms to 0.04 ms; darkening alone is the fallback. See [2026-12-23-hot-phone-slowdown.md](2026-12-23-hot-phone-slowdown.md).
 - **Pause menu order.** `tools/web_check.mjs` reaches Photo Mode by counting Down presses in the pause menu (`DOWN_TO_PHOTO_MODE`), so update it if the restyle reorders that menu.
 
 ## Open questions

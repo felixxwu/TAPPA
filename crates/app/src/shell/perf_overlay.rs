@@ -124,12 +124,12 @@ impl Perf {
         self.feed = PerfFeed { gpu, building, trees_packed, cover_tiles, low_fps: self.feed.low_fps, workers: self.feed.workers };
     }
 
-    pub(super) fn paint(&self, screen_w: f32, font: &FontMetrics, list: &mut DrawList) {
+    pub(super) fn paint(&self, screen_w: f32, soft: bool, font: &FontMetrics, list: &mut DrawList) {
         if self.on {
             if let Some(g) = &self.feed.gpu {
                 let quads = list.quads.len() as u64;
                 let hud = Row { name: "HUD + menus", count: quads, lods: Vec::new(), tris: quads * 2, draws: 1 };
-                let bloom = render::bloom::stats_row(render::bloom::Look::from_config(&config::Config::defaults()), quads);
+                let bloom = render::bloom::stats_row(render::bloom::Look::from_config(&config::Config::defaults()), soft, quads);
                 let last = [Some(hud), bloom].into_iter().flatten().collect::<Vec<_>>();
                 let step = font.height(1);
                 let lods = g.rows.iter().map(|r| r.lods.len()).max().unwrap_or(0);

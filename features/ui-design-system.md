@@ -104,9 +104,9 @@ drawn into the UI (car previews) is not a palette entry and stays ungraded.
 There are exactly two backdrop dims: `PANEL_DIM` (every menu page over the world) and `MODAL_DIM` (behind a popup).
 Use one of those for any new dimmer rather than picking a fresh alpha.
 
-**The world behind a menu is also softly blurred.** `Shell::softens_world` sets `Present::soft`, and the copy of the
-frame to the window reads 13 spread-out points instead of one (`fs_soft` in `bloom.wgsl`). It adds no pass, texture or
-draw call. The finish screen and the replay show the world clear, and the wrecked page only darkens it. With `bloom_strength = 0` there is
+**The world behind a menu is also softly blurred.** `Shell::softens_world` sets `Present::soft`: the frame is blurred
+from 13 spread-out points into a half-size texture (`fs_soft` in `bloom.wgsl`), which costs one pass and one draw while a
+menu is up ([rendering.md](rendering.md), "Bloom"). The finish screen and the replay show the world clear, and the wrecked page only darkens it. With `bloom_strength = 0` there is
 only the darkening. The cost on a phone has not been measured.
 
 ## The shared frame

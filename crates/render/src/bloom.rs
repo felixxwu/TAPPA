@@ -26,9 +26,9 @@ pub fn level_sizes((w, h): (u32, u32)) -> [(u32, u32); SIZE_DIVISORS.len()] {
     SIZE_DIVISORS.map(|d| ((w / d).max(1), (h / d).max(1)))
 }
 
-pub fn stats_row(look: Look, ui_quads: u64) -> Option<Row> {
+pub fn stats_row(look: Look, soft: bool, ui_quads: u64) -> Option<Row> {
     let (down, up, copy_and_glow, ui_again) = (SIZE_DIVISORS.len() as u32 - 1, SIZE_DIVISORS.len() as u32 - 2, 2, 1);
-    let fullscreen = down + up + copy_and_glow;
+    let fullscreen = down + up + copy_and_glow + soft as u32;
     look.is_on().then(|| Row { name: "bloom", count: 1, lods: Vec::new(), tris: fullscreen as u64 + ui_quads * 2, draws: fullscreen + ui_again })
 }
 
@@ -51,6 +51,7 @@ pub struct Bloom {
     format: wgpu::TextureFormat,
     scene: wgpu::BindGroup,
     levels: Vec<Level>,
+    softened: Level,
 }
 
 impl Bloom {
@@ -95,7 +96,7 @@ impl Bloom {
         buffer.slice(..).get_mapped_range_mut().copy_from_slice(cast_slice(&[look.threshold, look.strength, look.darken, 0.0]));
         buffer.unmap();
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { label: Some("bloom"), mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
-        let (scene, levels) = targets(device, &layout, &sampler, &buffer, format, source, size);
+        let (scene, levels, softened) = targets(device, &layout, &sampler, &buffer, format, source, size);
         Bloom {
             frame: pipeline("fs_frame", None),
             soft: pipeline("fs_soft", None),
@@ -110,30 +111,34 @@ impl Bloom {
             format,
             scene,
             levels,
+            softened,
         }
     }
 
     pub fn set_source(&mut self, device: &wgpu::Device, source: &wgpu::TextureView, size: (u32, u32)) {
-        (self.scene, self.levels) = targets(device, &self.layout, &self.sampler, &self.look, self.format, source, size);
+        (self.scene, self.levels, self.softened) = targets(device, &self.layout, &self.sampler, &self.look, self.format, source, size);
     }
 
-    pub fn prepare(&self, enc: &mut wgpu::CommandEncoder, ui: &mut dyn FnMut(&mut wgpu::RenderPass<'_>)) {
+    pub fn prepare(&self, enc: &mut wgpu::CommandEncoder, soft: bool, ui: &mut dyn FnMut(&mut wgpu::RenderPass<'_>)) {
         let clear = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
         let last = self.levels.len() - 1;
-        self.pass(enc, 0, clear, &self.copy, &self.scene, ui);
+        if soft {
+            self.pass(enc, &self.softened, clear, &self.soft, &self.scene, &mut |_| {});
+        }
+        self.pass(enc, &self.levels[0], clear, &self.copy, &self.scene, ui);
         for to in 1..=last {
             let pipeline = if to == 1 { &self.bright } else { &self.blur };
-            self.pass(enc, to, clear, pipeline, &self.levels[to - 1].group, &mut |_| {});
+            self.pass(enc, &self.levels[to], clear, pipeline, &self.levels[to - 1].group, &mut |_| {});
         }
         for to in (1..last).rev() {
-            self.pass(enc, to, wgpu::LoadOp::Load, &self.widen, &self.levels[to + 1].group, &mut |_| {});
+            self.pass(enc, &self.levels[to], wgpu::LoadOp::Load, &self.widen, &self.levels[to + 1].group, &mut |_| {});
         }
     }
 
-    fn pass(&self, enc: &mut wgpu::CommandEncoder, to: usize, load: wgpu::LoadOp<wgpu::Color>, pipeline: &wgpu::RenderPipeline, from: &wgpu::BindGroup, over: &mut dyn FnMut(&mut wgpu::RenderPass<'_>)) {
+    fn pass(&self, enc: &mut wgpu::CommandEncoder, to: &Level, load: wgpu::LoadOp<wgpu::Color>, pipeline: &wgpu::RenderPipeline, from: &wgpu::BindGroup, over: &mut dyn FnMut(&mut wgpu::RenderPass<'_>)) {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("bloom"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.levels[to].view, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })],
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &to.view, resolve_target: None, ops: wgpu::Operations { load, store: wgpu::StoreOp::Store } })],
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
@@ -145,8 +150,9 @@ impl Bloom {
     }
 
     pub fn draw_frame(&self, pass: &mut wgpu::RenderPass<'_>, soft: bool) {
-        pass.set_pipeline(if soft { &self.soft } else { &self.frame });
-        pass.set_bind_group(0, &self.scene, &[]);
+        let (pipeline, picture) = if soft { (&self.copy, &self.softened.group) } else { (&self.frame, &self.scene) };
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, picture, &[]);
         pass.draw(0..3, 0..1);
     }
 
@@ -157,7 +163,7 @@ impl Bloom {
     }
 }
 
-fn targets(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, look: &wgpu::Buffer, format: wgpu::TextureFormat, source: &wgpu::TextureView, size: (u32, u32)) -> (wgpu::BindGroup, Vec<Level>) {
+fn targets(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sampler: &wgpu::Sampler, look: &wgpu::Buffer, format: wgpu::TextureFormat, source: &wgpu::TextureView, size: (u32, u32)) -> (wgpu::BindGroup, Vec<Level>, Level) {
     let group = |view: &wgpu::TextureView| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bloom"),
@@ -169,7 +175,7 @@ fn targets(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sampler: &wgpu
             ],
         })
     };
-    let levels = level_sizes(size).into_iter().map(|(width, height)| {
+    let level = |(width, height)| {
         let view = device
             .create_texture(&wgpu::TextureDescriptor {
                 label: Some("bloom"),
@@ -184,6 +190,7 @@ fn targets(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, sampler: &wgpu
             .create_view(&Default::default());
         let group = group(&view);
         Level { view, group }
-    });
-    (group(source), levels.collect())
+    };
+    let sizes = level_sizes(size);
+    (group(source), sizes.map(level).into(), level(sizes[0]))
 }
