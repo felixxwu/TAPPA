@@ -25,7 +25,7 @@ pub(super) struct CarVisual {
 }
 
 fn car_visual(game: &Game, model: &str) -> CarVisual {
-    let base = model.split('+').next().unwrap_or(model);
+    let base = game::fitting::car_in_model_key(model);
     let row = config::Catalogue::by_id(&game.catalogue.cars, base);
     let f = |key: &str| row.and_then(|r| r.get(key)).and_then(config::Value::as_f64);
     let wheelbase = f("wheelbase").unwrap_or(2.5);
@@ -265,7 +265,7 @@ impl World {
                 self.player_spin.remove(&id);
                 continue;
             };
-            let model = p.car.split('+').next().unwrap_or(&p.car).to_string();
+            let model = game::fitting::car_in_model_key(&p.car).to_string();
             let vis = self.player_visual_for(game, &id, &model);
             let dents = &game.systems.remote[&id].dents;
             let lamps = ghost_lamps(game, &vis, p.brake, dents, self.player_lamp_wear.entry(id.clone()).or_default(), now);

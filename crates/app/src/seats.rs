@@ -267,7 +267,7 @@ impl Seat {
 
 pub fn sync_car(game: &mut Game, world: &mut World, car_id: &mut String, car_rx: &mut CarLoad, paths: &Paths) {
     let want = game::fitting::drawn_car(game);
-    let car_of = |model: &str| model.split('+').next().unwrap_or_default().to_string();
+    let car_of = |model: &str| game::fitting::car_in_model_key(model).to_string();
     if let Some((id, rx)) = car_rx.as_ref() {
         let Ok(done) = rx.try_recv() else { return };
         let id = id.clone();

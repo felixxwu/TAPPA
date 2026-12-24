@@ -215,6 +215,7 @@ fn the_camera_keeps_its_distance_from_the_tail_of_a_longer_or_shorter_watched_ca
     };
     let (short, long) = (distance("b", "short"), distance("c", "long"));
     assert!((long - short - 2.0).abs() < 1e-3, "half the 4 m difference in length: {short} then {long}");
+    assert_eq!(distance("d", "long+aero+drive2"), long, "fitted parts in the name do not hide the length");
 }
 
 #[test]

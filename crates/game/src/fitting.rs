@@ -557,6 +557,10 @@ pub fn model_key(id: &str, aero: bool, drive_kit: Option<i64>) -> String {
     format!("{id}{aero}{}", drive_kit.map_or(String::new(), |mode| format!("+drive{mode}")))
 }
 
+pub fn car_in_model_key(model: &str) -> &str {
+    model.split('+').next().unwrap_or(model)
+}
+
 pub fn drawn_car(game: &Game) -> String {
     let owned = &game.profile.owned;
     let kit = owned["parts"].as_array().into_iter().flatten().filter_map(|p| kit_mode(id_of(p))).last();

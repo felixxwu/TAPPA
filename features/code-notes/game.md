@@ -216,6 +216,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `drag_left`: The share of drag Streamlining leaves after `steps` picks: each takes its `step` share of what is left, so drag never reaches zero.
 - `close_ratios`: A close-ratio box: one more gear than stock, all spaced afresh. Top gear keeps its ratio, first tops out at `first_share` of top speed or stays as stock if that is shorter, and each gap (as a ratio) is a power `shrink` of the one before, so the revs drop less with every upshift.
 - `model_key`: Which model to draw for car `id`: its id, marked `+aero` when it wears its aero kit.
+- `car_in_model_key`: The catalogue id in such a key. `Pose::car` is a key too, so look a peer's car up through this.
 - `drawn_car`: The model of the car being driven: the kit shows with the bought part or any downforce upgrade.
 - `apply`: Works the owned car's config out afresh and puts it on the driven car; false when the car isn't in the catalogue.
 - `record`: A car record: model `id` with `parts` as (part id, level).

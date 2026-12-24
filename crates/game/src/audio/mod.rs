@@ -146,7 +146,7 @@ fn db_to_linear(db: f64) -> f64 {
 
 impl Game {
     pub fn engine_config_for_model(&self, car: &str) -> Option<Config> {
-        let model = car.split('+').next().unwrap_or(car);
+        let model = crate::fitting::car_in_model_key(car);
         let index = self.catalogue.cars.iter().position(|c| c.get("id").and_then(config::Value::as_str) == Some(model))?;
         let mut cfg = self.authored.clone();
         self.catalogue.apply_car(&mut cfg, &self.authored, index);

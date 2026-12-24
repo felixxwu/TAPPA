@@ -95,7 +95,7 @@ pub(crate) fn bind(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<
 }
 
 const CLUSTER_GAP: u32 = 64;
-const GHOST_REACH_M: f32 = 3.0;
+const GHOST_REACH_M: f32 = 4.0;
 
 fn frame_targets(device: &wgpu::Device, (width, height): (u32, u32)) -> (wgpu::Texture, wgpu::TextureView, wgpu::TextureView) {
     let target = |label, format| {

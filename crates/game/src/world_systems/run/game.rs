@@ -1415,7 +1415,7 @@ impl Game {
     }
 
     fn run_car_half_length(&self, car: &str) -> f32 {
-        let row = config::Catalogue::by_id(&self.catalogue.cars, car);
+        let row = config::Catalogue::by_id(&self.catalogue.cars, fitting::car_in_model_key(car));
         let length = row.and_then(|r| r.get("body")?.as_list()?.get(2)?.as_f64());
         length.map_or(self.half_length, |l| (l * 0.5) as f32)
     }

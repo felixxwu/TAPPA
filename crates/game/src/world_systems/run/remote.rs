@@ -1,6 +1,7 @@
 //! Another player's car as their pose messages describe it, drawn a little in the past so it moves smoothly between packets.
 
 use super::lobby::Pose;
+use gdcompat::Vec3;
 
 const DELAY: f64 = 0.2;
 const MIN_DELAY_S: f64 = 0.06;
@@ -113,10 +114,10 @@ impl Track {
         let newest = self.poses.len() - 1;
         let next = self.poses.iter().position(|(t, _)| *t > draw).unwrap_or(newest).max(1).min(newest);
         let (from, to) = (&self.poses[next.saturating_sub(1)].1, &self.poses[next].1);
-        let [x, y, z, w] = to.rot;
-        let tail = [2.0 * (x * z + w * y), 2.0 * (y * z - w * x), 1.0 - 2.0 * (x * x + y * y)];
-        let towards_tail: f32 = (0..3).map(|j| (to.pos[j] - from.pos[j]) * tail[j]).sum();
-        Some(if towards_tail > 0.0 { -speed } else { speed })
+        let tail = physics::vehicle::basis_from_quat(to.rot).column(2);
+        let at = |p: &Pose| Vec3::new(p.pos[0], p.pos[1], p.pos[2]);
+        let moved = at(to) - at(from);
+        Some(if moved.dot(tail) > 0.0 { -speed } else { speed })
     }
 
     pub fn velocity(&self) -> [f32; 3] {
