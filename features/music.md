@@ -10,7 +10,8 @@ the next 8-bar handoff, so it lands on the beat.
 `crates/platform/src/audio.rs` (`decode_ogg`), `audio_device.rs` (the audio device).
 
 **Tests:** `crates/game/tests/audio.rs` (scheduling, context, stall recovery, volumes, track ids,
-title), `crates/synth/src/mix.rs` unit tests (playing from an offset, seams, fades).
+title), `crates/synth/src/mix.rs` unit tests (playing from an offset, seams, fades),
+`crates/app/src/link.rs` (a segment that fails to load).
 
 ## File structure contract
 
@@ -25,7 +26,9 @@ Six songs ship (`library.rs` `SONGS`), as Ogg Vorbis. `MENU` is the menu pool (`
 `skillz`), `RALLY` the driving pool (`skillz`, `deadlock`, `nightandday`, `threaded`,
 `whoyouare`). `Library::track_id` numbers each song's segments for the mixer;
 `authored_files` lists the files `Sound::load_music` fetches and decodes on worker threads at
-start-up (`play.rs`). A segment that hasn't finished decoding yet plays nothing.
+start-up (`play.rs`). A segment that hasn't finished decoding yet plays nothing. One that fails to
+download or decode is logged (`platform::warn`), and once the rest are decoded the next loaded segment of
+the same song plays in its place (`MusicLoad`, `same_song_ids`). A song with no loaded segment is silent.
 
 ## Which song
 

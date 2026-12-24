@@ -17,6 +17,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/game/src/audio/library.rs`
 
 - `track_id`: The command-ring track id for a song's segment.
+- `same_song_ids`: The other segments of a segment's song, in playing order from the one after it.
 - `authored_files`: Every segment file the authored songs need, as `(track id, path under the asset root)`.
 
 ## `crates/game/src/audio/mod.rs`

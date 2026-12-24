@@ -2,7 +2,7 @@
 
 use config::Config;
 use game::audio::engine_feed::{remote_frame, synth_config};
-use game::audio::library::authored_files;
+use game::audio::library::{authored_files, same_song_ids};
 use game::audio::Context;
 use game::cloud::net::{Poller, Raw, Req, Transport};
 use game::save::Store;
@@ -127,17 +127,55 @@ pub fn attach_seat(game: &mut Game) {
     game.audio = game::audio::Audio::new(&game.config, 0, false, false);
 }
 
+#[derive(Default)]
+struct MusicLoad {
+    decoding: Vec<(u16, Job<Result<Track, String>>)>,
+    ready: BTreeMap<u16, Arc<Track>>,
+    lost: Vec<u16>,
+}
+
+impl MusicLoad {
+    fn lose(&mut self, id: u16, problem: &str) {
+        platform::warn(&format!("music track {id}: {problem}"));
+        self.lost.push(id);
+    }
+
+    fn poll(&mut self) -> Vec<Command> {
+        let mut commands = Vec::new();
+        for (id, job) in std::mem::take(&mut self.decoding) {
+            match job.try_take().map(|done| done.and_then(|track| track)) {
+                None => self.decoding.push((id, job)),
+                Some(Err(e)) => self.lose(id, &e),
+                Some(Ok(track)) => {
+                    let track = Arc::new(track);
+                    self.ready.insert(id, track.clone());
+                    commands.push(Command::Track { id, track });
+                }
+            }
+        }
+        if self.decoding.is_empty() {
+            let ready = std::mem::take(&mut self.ready);
+            for id in std::mem::take(&mut self.lost) {
+                if let Some(track) = same_song_ids(id).find_map(|other| ready.get(&other)) {
+                    commands.push(Command::Track { id, track: track.clone() });
+                }
+            }
+        }
+        commands
+    }
+}
+
 pub struct Sound {
     out: AudioOut,
     handle: AudioHandle,
-    decoding: Vec<(u16, Job<Result<Track, String>>)>,
+    music: MusicLoad,
     mix: EngineMix,
 }
 
 impl Sound {
     pub fn open() -> Result<Sound, String> {
         let (out, handle) = platform::audio::open()?;
-        Ok(Sound { out, handle, decoding: Vec::new(), mix: EngineMix::default() })
+        Ok(Sound { out, handle, music: MusicLoad::default(), mix: EngineMix::default() })
     }
 
     pub async fn load_music(&mut self, assets: &str) {
@@ -145,8 +183,9 @@ impl Sound {
         let files = authored_files();
         let paths: Vec<String> = files.iter().map(|(_, f)| format!("{assets}/{f}")).collect();
         for ((id, _), bytes) in files.into_iter().zip(platform::load_many(&paths).await) {
-            if let Ok(bytes) = bytes {
-                self.decoding.push((id, Workers::spawn(move || decode_ogg(&bytes, rate))));
+            match bytes {
+                Ok(bytes) => self.music.decoding.push((id, Workers::spawn(move || decode_ogg(&bytes, rate)))),
+                Err(e) => self.music.lose(id, &e),
             }
         }
     }
@@ -157,19 +196,9 @@ impl Sound {
     }
 
     pub fn frame(&mut self, game: &mut Game, seat_games: &mut [&mut Game], seat_ids: &[String], ctx: Context) {
-        self.decoding.retain(|(id, job)| match job.try_take() {
-            None => true,
-            Some(Err(e)) => {
-                platform::warn(&format!("track decode: {e}"));
-                false
-            }
-            Some(Ok(done)) => {
-                if let Ok(track) = done {
-                    self.handle.send(Command::Track { id: *id, track: Arc::new(track) });
-                }
-                false
-            }
-        });
+        for c in self.music.poll() {
+            self.handle.send(c);
+        }
         let now_ms = platform::now_ms();
         self.out.follow_default_device(now_ms);
         let now_s = now_ms / 1000.0;
@@ -211,6 +240,28 @@ mod tests {
 
     fn car_id(g: &Game, i: usize) -> String {
         g.catalogue.cars[i].get("id").and_then(|v| v.as_str()).unwrap().to_string()
+    }
+
+    #[test]
+    fn a_music_segment_that_fails_to_load_plays_another_of_its_song() {
+        let [undecodable, good, undownloaded, other_song] = [0, 1, 2, 4];
+        let mut music = MusicLoad::default();
+        music.lose(undownloaded, "download failed");
+        music.lose(other_song, "download failed");
+        music.decoding.push((undecodable, Workers::spawn(|| decode_ogg(b"not an ogg file", 22050.0))));
+        music.decoding.push((good, Workers::spawn(|| Ok(Track { frames: vec![[0.5; 2]; 8] }))));
+        let mut sent = BTreeMap::new();
+        let started = std::time::Instant::now();
+        while !(music.decoding.is_empty() && music.lost.is_empty()) {
+            assert!(started.elapsed().as_secs() < 20, "the decodes finish");
+            for c in music.poll() {
+                let Command::Track { id, track } = c else { panic!("only tracks") };
+                sent.insert(id, track);
+            }
+            std::thread::yield_now();
+        }
+        assert_eq!(sent.keys().copied().collect::<Vec<_>>(), [undecodable, good, undownloaded], "a song with nothing loaded stays silent");
+        assert!(sent.values().all(|t| Arc::ptr_eq(t, &sent[&good])));
     }
 
     #[test]

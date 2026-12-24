@@ -45,6 +45,11 @@ impl Library {
     }
 }
 
+pub fn same_song_ids(id: u16) -> impl Iterator<Item = u16> {
+    let (song, segment) = (id as usize / SEGMENTS, id as usize % SEGMENTS);
+    (1..SEGMENTS).map(move |k| (song * SEGMENTS + (segment + k) % SEGMENTS) as u16)
+}
+
 pub fn authored_files() -> Vec<(u16, String)> {
     SONGS.iter().enumerate().flat_map(|(i, &(_, _, stem, _))| (0..SEGMENTS).map(move |s| ((i * SEGMENTS + s) as u16, format!("music/{stem}{}.ogg", s + 1)))).collect()
 }

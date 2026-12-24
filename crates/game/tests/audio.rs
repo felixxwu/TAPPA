@@ -287,6 +287,18 @@ fn every_authored_segment_has_a_track_id() {
 }
 
 #[test]
+fn a_segments_same_song_ids_are_the_songs_other_segments_next_first() {
+    let lib = Library::authored();
+    for s in &lib.songs {
+        for seg in 0..s.segments {
+            let others: Vec<u16> = (1..s.segments).map(|k| lib.track_id(&s.id, (seg + k) % s.segments).unwrap()).collect();
+            let id = lib.track_id(&s.id, seg).unwrap();
+            assert_eq!(game::audio::library::same_song_ids(id).collect::<Vec<_>>(), others);
+        }
+    }
+}
+
+#[test]
 fn engine_cues_fire_once_and_the_bov_flag_is_consumed() {
     let cfg = Config::defaults();
     let mut e = Engine::new(EngineConfig::default());
