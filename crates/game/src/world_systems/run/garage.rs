@@ -178,7 +178,7 @@ impl Game {
     pub(crate) fn perf_warm(&self) {}
 
     fn finish_perf_route(&self, raced: PerfLine) -> Option<super::perf::Benchmark> {
-        let local = raced.line.iter().map(|&p| super::game::road_grip(self, p)).collect();
+        let local = raced.line.iter().map(|&p| super::game::snowless_road_grip(self, p)).collect();
         Some(super::perf::Benchmark { line: raced.line, height: raced.height, local })
     }
 

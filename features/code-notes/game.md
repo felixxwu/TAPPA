@@ -1097,6 +1097,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `ghost_car`: The catalogue id of the car the ghost shows, while a stage is on.
 - `on_ground`: One tyre number (`GRIP` or `SLIP_PEAK`) for the ground at a point, blended over grass, gravel, tarmac and ice as `engine_sim::surface::surface_tire_params` does for the player's car.
 - `road_grip`: The tyre grip multiplier of the road at `p` (tarmac or gravel), as the player's car gets it.
+- `snowless_road_grip`: The same without ice patches, whatever the weather: the PI benchmark is built once and kept, so it must not depend on the weather it was built in.
 - `ghost_effort`: How much harder or softer than the stage table this opponent drives, so every rally is as close as the first.
 - `stock_car`: Catalogue car `id`, stock, as the speed profile sees it with `weather`'s grip: what an opponent's ghost drives.
 - `nitrous_share`: How much of a stage the nitrous lasts, 0 to 1; the pace model and the before-and-after table both weigh its power by it.

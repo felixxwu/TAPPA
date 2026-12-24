@@ -161,16 +161,24 @@ struct SurfaceKeys {
 const GRIP: SurfaceKeys = SurfaceKeys { grass: "grass_grip", gravel: "gravel_grip", tarmac: "tarmac_grip", ice: "ice_grip" };
 const SLIP_PEAK: SurfaceKeys = SurfaceKeys { grass: "grass_slip_peak", gravel: "gravel_slip_peak", tarmac: "tarmac_slip_peak", ice: "ice_slip_peak" };
 
-fn on_ground(g: &Game, p: [f32; 2], keys: SurfaceKeys) -> f64 {
+fn on_ground(g: &Game, p: [f32; 2], keys: SurfaceKeys, snowy: bool) -> f64 {
     let (x, z) = (p[0] as f64, p[1] as f64);
     let surface = g.surface.as_ref().map_or(level::SurfaceMix::GRAVEL, |s| s.surface_at(x, z));
     let c = &g.config;
-    let ice = engine_sim::surface::ice_weight(c.f64("deep_snow_depth_m") > 0.0, surface.road, x, z, c.f64("ice_noise_freq_per_m"), c.f64("ice_noise_cutoff"));
+    let ice = engine_sim::surface::ice_weight(snowy, surface.road, x, z, c.f64("ice_noise_freq_per_m"), c.f64("ice_noise_cutoff"));
     level::lerpf(engine_sim::tire::surface_blend(c.f64(keys.grass), c.f64(keys.gravel), c.f64(keys.tarmac), surface), c.f64(keys.ice), ice)
 }
 
-pub(crate) fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
-    on_ground(g, p, GRIP) as f32
+fn snowy(g: &Game) -> bool {
+    g.config.f64("deep_snow_depth_m") > 0.0
+}
+
+fn road_grip(g: &Game, p: [f32; 2]) -> f32 {
+    on_ground(g, p, GRIP, snowy(g)) as f32
+}
+
+pub(super) fn snowless_road_grip(g: &Game, p: [f32; 2]) -> f32 {
+    on_ground(g, p, GRIP, false) as f32
 }
 
 fn weather_mult(cat: &config::Catalogue, c: &config::Config, weather: &str) -> f64 {
@@ -275,7 +283,7 @@ fn ghost_motion_at(g: &Game, r: &Run, t: f64) -> Option<(f64, super::ghost::Moti
         speed: (v0 + v1) * 0.5,
         accel: (v1 - v0) / h,
         grip: r.ghost_grip as f32 * road_grip(g, here),
-        max_drift: physics::car::peak_grip_angle(on_ground(g, here, SLIP_PEAK)) as f32,
+        max_drift: physics::car::peak_grip_angle(on_ground(g, here, SLIP_PEAK, snowy(g))) as f32,
     };
     Some((t, motion))
 }

@@ -381,6 +381,15 @@ fn the_performance_benchmark_is_a_long_varied_real_stage_that_is_built_once() {
 }
 
 #[test]
+fn a_cars_score_is_the_same_whether_it_is_first_worked_out_in_snow_or_not() {
+    let (Some(dry), Some(mut snowy)) = (load(), load()) else { return };
+    snowy.set_world_snow(true);
+    let car = dry.catalogue_ids()[0].clone();
+    assert_eq!(snowy.perf_of_car(&car), dry.perf_of_car(&car));
+    assert_eq!(snowy.perf_benchmark().local, dry.perf_benchmark().local, "no ice patches on the benchmark route");
+}
+
+#[test]
 fn a_map_teleport_faces_along_the_road_it_lands_on() {
     let Some(mut game) = load() else { return };
     let bake = game.streamer.as_ref().unwrap().terrain.bake.clone();
