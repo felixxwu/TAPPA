@@ -71,6 +71,8 @@ pub struct Pose {
     pub limiter_cuts: i64,
     #[serde(default)]
     pub nitrous: bool,
+    #[serde(default)]
+    pub engine_from: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]

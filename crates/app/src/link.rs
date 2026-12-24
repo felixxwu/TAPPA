@@ -53,6 +53,7 @@ pub struct EngineUpdate {
 
 struct RemoteCar {
     car: String,
+    engine_from: String,
     config: Config,
 }
 
@@ -110,10 +111,10 @@ impl EngineMix {
             if slot >= ENGINES {
                 break;
             }
-            let same_car = self.remotes.get(id).is_some_and(|v| v.car == pose.car);
-            if !same_car {
-                let Some(config) = host.engine_config_for_model(&pose.car) else { continue };
-                self.remotes.insert(id.clone(), RemoteCar { car: pose.car.clone(), config });
+            let same_sound = self.remotes.get(id).is_some_and(|v| v.car == pose.car && v.engine_from == pose.engine_from);
+            if !same_sound {
+                let Some(config) = host.engine_config_for_model(&pose.engine_from).or_else(|| host.engine_config_for_model(&pose.car)) else { continue };
+                self.remotes.insert(id.clone(), RemoteCar { car: pose.car.clone(), engine_from: pose.engine_from.clone(), config });
             }
             let config = &self.remotes[id].config;
             update.frames[slot] = remote_frame(pose, config, &cameras);
@@ -367,6 +368,24 @@ mod tests {
         host.systems.remote.remove("peer_a");
         assert_eq!(hear(mix.frame(&mut [&mut host], &[], false, 1.0))[1], Some(theirs.clone()), "after the player ahead of it leaves");
         assert_eq!(hear(mix.frame(&mut [&mut host, &mut seat], &[], false, 1.0))[2], Some(theirs), "after a second local player joins");
+    }
+
+    #[test]
+    fn a_peer_with_a_swapped_engine_sounds_like_the_car_the_engine_came_from() {
+        let mut host = game();
+        host.systems.lobby = Some(Lobby::host("CODE", "host"));
+        let sound_of = |g: &Game, car: &str| synth_config(&g.engine_config_for_model(car).unwrap());
+        let car = car_id(&host, 0);
+        let donor = (1..host.catalogue.cars.len()).map(|i| car_id(&host, i)).find(|c| sound_of(&host, c) != sound_of(&host, &car)).expect("two cars that sound different");
+        let (own, swapped) = (sound_of(&host, &car), sound_of(&host, &donor));
+        let mut mix = EngineMix::default();
+        let mut hear = |t: f64, engine_from: &str| {
+            host.systems.remote.entry("peer".into()).or_default().push(Pose { id: "peer".into(), t, stage: t as usize, car: car.clone(), engine_from: engine_from.into(), rpm: 3200.0, ..Default::default() }, t);
+            mix.frame(&mut [&mut host], &[], false, t).voices.into_iter().find(|(slot, _)| *slot == 1).map(|(_, voice)| voice)
+        };
+        assert_eq!(hear(1.0, ""), Some(own.clone()));
+        assert_eq!(hear(2.0, &donor), Some(swapped), "the engine changed, the car did not");
+        assert_eq!(hear(3.0, "no such car"), Some(own), "an unknown donor means the car's own engine");
     }
 
     #[test]

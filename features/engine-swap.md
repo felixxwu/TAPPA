@@ -74,7 +74,8 @@ default 1) that scales the fitted engine's torque. No screen sets it; `fitting::
 (keeping the current revs and a valid gear), the drivetrain config, mass and damage. The engine
 sound follows on its own: `EngineMix` (`crates/app/src/link.rs`) sends the
 audio thread a new voice whenever the fitted config's synth settings change
-([engine-audio.md](engine-audio.md)).
+([engine-audio.md](engine-audio.md)). Other players hear the swapped engine too: each `Pose` names the
+donor car in `engine_from`.
 
 **The live body takes the new weight balance.** `fitting::field` rebuilds the setup's body and wheels
 from the swapped `weight_front` (`Catalogue::refit_mass_layout`), and `push` respawns the body in place

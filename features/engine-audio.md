@@ -22,7 +22,8 @@ throttle, shift, fuel cut, boost and nitrous state.
   camera (host attenuated, seats with no distance so every local car plays at normal
   volume), and its frame is silent only while that game's menu is open. Network peers in
   the host game's remote tracks get one voice each from their `Pose` (`rpm`, `throttle`,
-  `speed`) with a synth config from that car's catalogue engine (`Game::engine_config_for_model`)
+  `speed`) with a synth config from that car's catalogue engine (`Game::engine_config_for_model`), or from the
+  engine of the car named in `Pose.engine_from` when the peer has swapped engines,
   and attenuation against the nearest of the local games' cameras
   (`engine_feed::remote_frame`); local seats' own ghost poses are skipped so a car is
   never counted twice. Cues are sent as `Command::Cue { voice, cue }`. The array of frames

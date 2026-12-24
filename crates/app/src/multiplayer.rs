@@ -252,6 +252,7 @@ fn own_pose(game: &Game, me: &str) -> Pose {
         misfires: game.car.drivetrain.engine.misfire_count,
         limiter_cuts: game.car.drivetrain.engine.limiter_cut_count,
         nitrous: game.car.drivetrain.engine.nitrous_delivering,
+        engine_from: game::fitting::swap_donor(&game.profile.owned).unwrap_or_default().to_string(),
     }
 }
 
@@ -339,6 +340,15 @@ mod tests {
         deliver(&mut guest, "h", dents(), 0.2);
         assert!(guest.systems.remote.is_empty());
         assert!(guest.systems.lobby.as_ref().unwrap().poses().is_empty(), "nor can it be spectated");
+    }
+
+    #[test]
+    fn a_pose_names_the_car_a_swapped_engine_came_from() {
+        let mut g = game();
+        g.profile.owned = game::fitting::record("own", &[]);
+        assert_eq!(own_pose(&g, "h").engine_from, "");
+        g.profile.owned = game::fitting::record("own", &[(game::fitting::swap_part("donor"), 1)]);
+        assert_eq!(own_pose(&g, "h").engine_from, "donor");
     }
 
     fn crumple(g: &mut Game) {
