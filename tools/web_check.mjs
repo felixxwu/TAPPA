@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Runs one viewer check (jolt | jolt_worker | gpu | play | replay) in headless Chromium and prints {ok, detail}.
-// `play` starts the game, presses keys, steers and takes a photo; `replay` drives the recorded stage. Both use the real GPU, fail on
+// Runs one viewer check (jolt | jolt_worker | gpu | play | replay | lost) in headless Chromium and prints {ok, detail}.
+// `play` starts the game, presses keys, steers and takes a photo; `replay` drives the recorded stage;
+// `lost` takes the graphics away mid-drive (--webgl for the WebGL fallback) and reloads from the message. All three use the real GPU, fail on
 // any page error, and save screenshots to build/web-check/ for a person or agent to look at.
 // usage: node tools/web_check.mjs <check> [--expect=<native-output.json>] [--port=<n>, default any free one]
 // Needs `playwright` resolvable (npm i -g playwright@<pin>, or PLAYWRIGHT_MODULE=<path to its index.mjs>).
@@ -39,7 +40,7 @@ async function loadPlaywright() {
 // The browser asks for an icon, and a running web_start.sh adds a rebuild poller to the page.
 const NOT_THE_GAME = ['/favicon.ico', '/build-id'];
 const SHOTS = 'build/web-check';
-const wholeGame = check === 'play' || check === 'replay';
+const wholeGame = ['play', 'replay', 'lost'].includes(check);
 if (wholeGame) {
   for (const [link, target] of [['neutral', '../neutral'], ['levels', '../../tools/levels']]) {
     if (!existsSync(`build/viewer/${link}`)) symlinkSync(target, `build/viewer/${link}`);
@@ -69,7 +70,84 @@ async function takePhoto(page, shoot) {
   await press('Escape');
 }
 
-async function runWholeGame(page) {
+// Loses the graphics mid-stage, in a menu, while loading and while the page closes. Reload is pressed by key and by tap; closing must show nothing.
+async function loseGraphics(page, shoot, until, errors) {
+  const webgl = process.argv.includes('--webgl');
+  await page.addInitScript((webgl) => {
+    if (webgl) {
+      delete Navigator.prototype.gpu;
+      const { getContext } = HTMLCanvasElement.prototype;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+        const context = getContext.call(this, kind, ...rest);
+        if (kind === 'webgl2' && this.id === 'view') window.__loseGraphics = () => context.getExtension('WEBGL_lose_context').loseContext();
+        return context;
+      };
+      return;
+    }
+    const { requestDevice } = GPUAdapter.prototype;
+    GPUAdapter.prototype.requestDevice = async function (...args) {
+      const device = await requestDevice.apply(this, args);
+      window.__loseGraphics = () => device.destroy();
+      return device;
+    };
+  }, webgl);
+  let loads = 0;
+  page.on('load', () => loads++);
+  const playing = () => document.getElementById('boot').hidden && !!window.__loseGraphics;
+  const stopped = () => document.getElementById('boot').classList.contains('stopped');
+  const saved = () => page.evaluate(() => localStorage.getItem('profile.json'));
+  const lose = async (shot, wanted) => {
+    await page.evaluate(() => window.__loseGraphics());
+    await page.waitForFunction(stopped, null, { timeout: 10000 });
+    await page.waitForTimeout(500);
+    await shoot(shot);
+    const said = await page.innerText('#boot');
+    if (!wanted.test(said)) throw new Error(`the message should match ${wanted}: ${said}`);
+    if (await page.evaluate(() => document.activeElement?.textContent) !== 'Reload') throw new Error('the Reload button does not have the keyboard');
+  };
+  const reload = async (press, times) => {
+    await Promise.all([page.waitForEvent('load'), press()]);
+    await until(playing, 'the game after Reload');
+    await page.waitForTimeout(5000);
+    if (loads !== times || await page.evaluate(stopped)) throw new Error(`after Reload the page loaded ${loads} times, wanted ${times}`);
+  };
+  await page.goto(`http://localhost:${port}/`);
+  await until(playing, 'the first frame');
+  await page.waitForTimeout(3000);
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(3000);
+  }
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(4000);
+  await page.keyboard.up('KeyW');
+  await shoot('lost-1-driving');
+  const whileDriving = await saved();
+  await lose('lost-2-message', /progress is saved.*rally you were in has ended/is);
+  if (await saved() === whileDriving) throw new Error('losing the graphics did not save the game');
+  await reload(() => page.keyboard.press('Enter'), 2);
+  await shoot('lost-3-reloaded');
+  await page.setViewportSize({ width: 740, height: 360 });
+  await lose('lost-4-phone-message', /progress is saved/i);
+  await reload(() => page.tap('#boot button'), 3);
+  await page.reload();
+  await page.waitForFunction(() => !!window.__loseGraphics, null, { timeout: 60000 });
+  const before = errors.length;
+  await lose('lost-5-while-loading', /had to stop(?!.*progress)/is);
+  // Loading carries on behind the message, and wgpu panics when it makes a pipeline on a lost WebGL context.
+  await page.waitForTimeout(3000);
+  if (webgl) errors.splice(before);
+  await reload(() => page.keyboard.press('Enter'), 5);
+  await page.evaluate(() => {
+    new MutationObserver(() => localStorage.setItem('shown-while-closing', '1')).observe(document.getElementById('boot'), { attributes: true });
+    addEventListener('pagehide', () => window.__loseGraphics());
+  });
+  await page.goto(`http://localhost:${port}/manifest.webmanifest`);
+  if (await page.evaluate(() => localStorage.getItem('shown-while-closing'))) throw new Error('the message was shown while the page was closing');
+  return `${webgl ? 'WebGL' : 'WebGPU'}: saved, message shown, reloaded by key and by tap`;
+}
+
+async function runWholeGame(page, errors) {
   const shoot = (name) => page.screenshot({ path: `${SHOTS}/${name}.png` });
   const failed = () => page.evaluate(() => window.__check?.detail || document.querySelector('#boot .err:not([hidden])')?.textContent || '');
   const until = async (ready, what) => {
@@ -86,6 +164,7 @@ async function runWholeGame(page) {
     WebAssembly.Memory = function (limits) { return window.__heap = new Memory(limits); };
     WebAssembly.Memory.prototype = Memory.prototype;
   });
+  if (check === 'lost') return loseGraphics(page, shoot, until, errors);
   const started = Date.now();
   if (check === 'replay') {
     await page.goto(`http://localhost:${port}/?replay=1&until=900&label=web-check`);
@@ -140,7 +219,7 @@ try {
   browser = await chromium.launch(wholeGame
     ? { channel: 'chromium', args: ['--enable-unsafe-webgpu', '--enable-gpu', '--autoplay-policy=no-user-gesture-required'] }
     : { args: ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-features=Vulkan'] });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ hasTouch: check === 'lost' });
   const errors = [];
   page.on('console', (m) => {
     console.error(`[page] ${m.text()}`);
@@ -165,7 +244,7 @@ try {
   for (const over of ['requestfinished', 'requestfailed']) page.on(over, (r) => inFlight.delete(new URL(r.url()).pathname));
   page.on('pageerror', (e) => { console.error(`[pageerror] ${e}`); errors.push(String(e)); });
   if (wholeGame) {
-    const detail = await runWholeGame(page);
+    const detail = await runWholeGame(page, errors);
     result = { ok: errors.length === 0, detail: [detail, ...new Set(errors)].join('\n') };
   } else {
     await page.goto(`http://localhost:${port}/?check=${check}`);

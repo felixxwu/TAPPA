@@ -108,7 +108,8 @@ that have no entry yet, because saves from before that key kept tuning only ther
   hidden, paused and closing all flush (`Lifecycle::should_flush` → `Persist::flush` in
   `crates/app/src/play.rs`), as do quitting and the post-wipe reboot. Reloading or closing the web page
   counts as closing (`Runner::exiting` in `crates/platform/src/window.rs`; `tools/web_check.mjs play`
-  leaves the page mid-drive and checks the save changed).
+  leaves the page mid-drive and checks the save changed). Losing the graphics device on web flushes too
+  ([rust-game.md](rust-game.md), "Lost graphics").
 - **A failed write** (site data blocked in the browser, storage full, a folder that can't be written) is
   never fatal: the game plays on from memory and tries again every `SAVE_RETRY_SEC` (2 s) and on leaving the
   game. The first failure in a row is printed (`Save: could not write the profile`) and sets `Profile::save_failing`.

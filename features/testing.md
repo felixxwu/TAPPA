@@ -39,6 +39,7 @@
 - `node tools/web_check.mjs play` (menus, start a stage, drive, take a photo, save on leaving) and `... replay` run the built web game
   (`tools/build_viewer_web.sh`) in headless Chromium on the real GPU. They fail on any page error and save
   screenshots to `build/web-check/`. `play` also prints the wasm heap after loading and after driving; it never shrinks, so the load's peak is what a phone must give. However a check ends, its server and browser stop with it.
+- `node tools/web_check.mjs lost` takes the graphics device away mid-stage, in a menu, while loading and while the page closes, and checks the save, the message and Reload by key and tap (`--webgl` does the same on the WebGL fallback, where a panic behind the message while loading is expected). Run both after touching the page's error screen or `Player::frame`'s start.
 - **Aborted requests.** `web_check.mjs` ends with a count of `net::ERR_ABORTED` requests, about 100 to 140 a run. They
   are harmless: the local server (`tools/bench_collector.py`) sends `Cache-Control: no-store`, and for such a
   file Chromium cancels the request as soon as the page has read its last byte. Every byte has arrived by then, so

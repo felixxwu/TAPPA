@@ -54,6 +54,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `join2`: Runs two futures together so their fetches overlap; both results come back once both finish.
 - `warn`: Reports a problem the game carries on from: stderr natively, `console.warn` on web, where stderr goes nowhere. Code that runs in the web game uses this, never `eprintln!`, and never passes it tokens, emails or save contents.
 - `signal_ready`: Tells the web page the game has drawn its first frame, so it can drop its loading screen (calls `window.__gameReady`); does nothing natively or when the page has no such hook.
+- `set_graphics_lost`: The page noticed the browser took the WebGPU device or WebGL context away; `graphics_lost` stays true until a reload. The page watches for it because wgpu 25's web backend drops its device-lost callback before it can fire, and reports nothing for WebGL.
+- `show_graphics_lost`: Hands the page the message for its error screen (`window.__graphicsLost`); does nothing natively.
 - `next_frame`: Resolves on the next screen refresh on web; natively frames aren't paced, so it returns at once.
 - `unix_s`: Wall-clock seconds since 1970, for things that carry on while the game is closed.
 - `iso_now`: UTC wall time as `YYYY-MM-DDTHH:MM:SS`, the time stamp on perf reports.

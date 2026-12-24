@@ -219,18 +219,36 @@ pub fn warn(message: &str) {
     web_sys::console::warn_1(&message.into());
 }
 
+pub fn signal_ready() {
+    call_page("__gameReady", "");
+}
+
+pub fn show_graphics_lost(message: &str) {
+    call_page("__graphicsLost", message);
+}
+
 #[cfg(not(target_arch = "wasm32"))]
-pub fn signal_ready() {}
+fn call_page(_hook: &str, _text: &str) {}
 
 #[cfg(target_arch = "wasm32")]
-pub fn signal_ready() {
+fn call_page(hook: &str, text: &str) {
     use wasm_bindgen::JsCast;
     let Some(window) = web_sys::window() else { return };
-    if let Ok(f) = js_sys::Reflect::get(&window, &"__gameReady".into()) {
+    if let Ok(f) = js_sys::Reflect::get(&window, &hook.into()) {
         if let Some(f) = f.dyn_ref::<js_sys::Function>() {
-            let _ = f.call0(&window);
+            let _ = f.call1(&window, &text.into());
         }
     }
+}
+
+static GRAPHICS_LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_graphics_lost() {
+    GRAPHICS_LOST.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn graphics_lost() -> bool {
+    GRAPHICS_LOST.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -57,6 +57,11 @@ pub fn run_game(assets: String, levels: String) -> Result<(), JsValue> {
     run(PlayOptions { paths: Paths { assets, levels }, files, frames: 0, screenshot: None, autodrive: false, inputs: None, cam: None, spikes: false, windowed: false, fullscreen: false, wheel_script: false }).map_err(|e| JsValue::from_str(&e))
 }
 
+#[wasm_bindgen]
+pub fn graphics_lost() {
+    platform::set_graphics_lost();
+}
+
 fn view_canvas() -> Result<web_sys::HtmlCanvasElement, JsValue> {
     let element = web_sys::window()
         .and_then(|w| w.document())

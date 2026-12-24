@@ -30,6 +30,7 @@ body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;whi
 @keyframes boot-slide{from{margin-left:-32%}to{margin-left:100%}}
 @media (prefers-reduced-motion:reduce){#boot.indeterminate .fill{animation:none;width:100%;opacity:.5}}
 #boot .file{min-height:18px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
+#boot.stopped .bar,#boot.stopped .file{display:none}
 #boot .err{color:var(--red);max-width:min(540px,100%);word-break:break-word}
 #install{position:fixed;left:16px;bottom:16px;z-index:15;display:none;align-items:center;gap:12px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:14px;color:var(--ink);font:18px/1 "Jersey 10",monospace;text-transform:uppercase}
 #install.show{display:flex}
@@ -56,7 +57,7 @@ body{margin:0;background:#000;color:#ddd;font:14px monospace}pre{margin:16px;whi
 <canvas id="view" style="display:block;margin:16px;image-rendering:pixelated"></canvas>
 <pre id="out">loading</pre>
 <script type="module">
-import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe, run_replay, run_game, run_state } from './viewer.js';
+import init, { initThreadPool, run_jolt_trace, run_jolt_worker, run_gpu_probe, run_replay, run_game, run_state, graphics_lost } from './viewer.js';
 import { preload, serveFromCache } from './loader.js';
 import { watchInstall, installsByShare } from './pwa.js';
 
@@ -73,13 +74,16 @@ function bootProgress(snap, url) {
   bootEl('.pct').textContent = snap.total ? `${Math.round(snap.fraction * 100)}%  ${fmtMB(snap.loaded)} / ${fmtMB(snap.total)} MB` : 'Downloading files';
   if (url) bootEl('.file').textContent = url.split('/').slice(-2).join('/');
 }
-function bootFail(message, retry) {
+function bootFail(message, retry, title = 'Could not load the game', action = 'Retry') {
+  boot.hidden = false;
   boot.classList.remove('indeterminate');
-  bootEl('.pct').textContent = 'Could not load the game';
+  bootEl('.pct').textContent = title;
   bootEl('.err').textContent = message;
   bootEl('.err').hidden = false;
   const b = bootEl('button');
+  b.textContent = action;
   b.hidden = false;
+  b.focus();
   b.onclick = () => { b.hidden = true; bootEl('.err').hidden = true; retry(); };
 }
 // The game calls this once its first frame is ready.
@@ -93,6 +97,30 @@ function showInstall(offer) {
 }
 const standaloneNow = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 window.__gameReady = () => { boot.hidden = true; gameReady = true; showInstall(installWatch ? installWatch.offer() : null); };
+// The game calls this once it has saved and stopped because the browser took its graphics away; only a reload brings them back.
+window.__graphicsLost = (message) => {
+  boot.classList.add('stopped');
+  for (const el of document.body.children) el.inert = el !== boot;
+  bootFail(message, () => location.reload(), 'The game had to stop', 'Reload');
+};
+// Tells the game when its WebGPU device or, on older browsers, its WebGL context is gone: the canvas stays black from then on.
+function watchGraphics(view) {
+  const gone = () => {
+    graphics_lost();
+    // A game that crashed on the lost graphics can't answer, so the page speaks for it; a hidden tab draws no frames, so this waits until it is seen.
+    requestAnimationFrame(() => setTimeout(() => {
+      if (!boot.classList.contains('stopped')) window.__graphicsLost("The browser stopped the game's graphics. Reload to play again.");
+    }, 1500));
+  };
+  view.addEventListener('webglcontextlost', gone);
+  if (!self.GPUAdapter) return;
+  const { requestDevice } = GPUAdapter.prototype;
+  GPUAdapter.prototype.requestDevice = async function (...args) {
+    const device = await requestDevice.apply(this, args);
+    device.lost.then((info) => { console.warn(`graphics device lost: ${info.reason} ${info.message}`); gone(); });
+    return device;
+  };
+}
 installEl.querySelector('.yes').onclick = () => installWatch && installWatch.install();
 installEl.querySelector('.no').onclick = () => installWatch && installWatch.dismiss();
 if (ROOT !== './' && 'serviceWorker' in navigator) {
@@ -206,6 +234,7 @@ try {
     view.style.cssText = 'display:block;position:fixed;inset:0;width:100vw;height:100vh;outline:none';
     out.style.cssText = 'position:fixed;left:0;top:0;margin:16px';
     out.textContent = '';
+    watchGraphics(view);
     run_game(assets, levels);
     view.focus();
     view.addEventListener('pointerdown', () => view.focus());

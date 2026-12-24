@@ -416,7 +416,12 @@ through `ui::DrawList`. The whole map shows from the start.
   Retry that keeps the finished files); `serveFromCache` hands the held bytes to the game's own
   fetches and frees them after one read, or two for the level's JSON and buildings, which the renderer and the game each load (they share one decoded bake), so
   the level downloads once (`node tools/web_check.mjs play` fails if it doesn't). `platform::signal_ready()` (after the first presented
-  frame) calls `window.__gameReady`, which hides it. Test: `node web/game/loader.test.mjs`. Offline play and the install chip: [pwa-offline.md](pwa-offline.md).
+  frame) calls `window.__gameReady`, which hides it. Test: `node web/game/loader.test.mjs`.
+- **Lost graphics (web).** When the browser takes the WebGPU device or WebGL context away (likeliest on a phone short of memory), the canvas stays black for good. `watchGraphics` in the page notices and calls `web.rs` `graphics_lost`; the next `Player::frame` saves, calls
+  `window.__graphicsLost` with the text from `crates/app/src/graphics_lost.rs`, and ends the game loop, which also stops the sound. The page shows the `#boot` error screen with a focused **Reload** button (key, click or tap; no gamepad) and never reloads by itself. Nothing is shown while the page closes, because
+  the loop has already ended by then. There is no recovery without a reload. A rally in progress is lost, as when the tab is closed (money earned in it stays, and only Save & quit on the Draft screen keeps a run); free roam resumes where it was. A guest leaves the lobby and counts as having given up; a host's lobby
+  ends for everyone. If the game crashed on the loss and can't answer, the page shows a shorter message by itself after 1.5 s, which says nothing about progress. Test: `node tools/web_check.mjs lost`, and again with `--webgl`.
+- Offline play and the install chip: [pwa-offline.md](pwa-offline.md).
 - Web play: `platform::window` makes `<canvas id="view">` the window; `setup` and
   `game_loop::load_game` go through `later` (`pollster::block_on` natively, `spawn_local` on
   web). The loading page stays up until no chunk is queued and the ground cover has settled

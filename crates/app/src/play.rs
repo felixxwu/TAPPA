@@ -190,7 +190,7 @@ mod pause_tests {
 }
 
 #[cfg(test)]
-fn test_game() -> Game {
+pub(crate) fn test_game() -> Game {
     let setup = physics::testing::synthetic_setup(&physics::testing::baseline_car(), &physics::testing::template());
     let mut world = physics::world::GameWorld::new();
     let car = physics::car::Car::spawn(&mut world, &setup, [0.0; 3], [0.0, 0.0, 0.0, 1.0], 1);
@@ -1557,6 +1557,13 @@ impl App for Player {
     }
 
     fn frame(&mut self) -> bool {
+        if platform::graphics_lost() {
+            if let Some(p) = &mut self.play {
+                self.persist.flush(&mut p.game, platform::now_ms() / 1000.0);
+            }
+            platform::show_graphics_lost(&crate::graphics_lost::message(self.play.as_ref().map(|p| &p.game)));
+            return false;
+        }
         match self.graphics_ready() {
             Ok(true) => {}
             Ok(false) => return true,
