@@ -58,6 +58,8 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `mass_shape`: The authored hull, which `set_mass` works the inertia out from (the body collides with the raised one).
 - `set_mass`: The only way to change a spawned car's mass: the suspension and the Jolt body each hold it, and parts change it after the spawn.
 - `HULL_MIN_THICKNESS_M`: The least height the collision hull keeps between its raised floor and its top.
+- `HULL_LANDING_HEIGHT_M`: How tall the hull that collides is at least. Half of it must be more than the car falls in one step, or it passes through a height map; it must stay lower than the drawn roofs.
+- `stretched_up`: `hull` with its top raised until it is `height` tall; the floor stays. Mass and inertia come from the authored hull, so driving doesn't change.
 - `raised_floor`: `hull` with every point below the floor lifted onto it: the floor is `clearance` above where the ground is when the highest wheel's suspension is fully compressed (hardpoint, less the compressed spring, less the tyre). Never past `HULL_MIN_THICKNESS_M` under the top.
 - `spawn_from`: `spawn` for a `CarSetup` built by the `config` crate.
 - `spawn`: Builds the car from its setup (`config::CarSetup::to_json`) and drops its body into `gw` at `pos`/`rot`.

@@ -49,6 +49,13 @@ is fully bumped, never closer than `HULL_MIN_THICKNESS_M` to the top. Mass, cent
 inertia still come from the authored hull (`World::set_mass_from`), so handling is unchanged; a
 landing that bottoms the suspension hits on tyres and bump stops, not the floor.
 
+**Height for landings** (`stretched_up`). That leaves a hull only 0.1 m thick, and Jolt lets a hull
+through a height map once its middle is below the surface, so a car landing on its roof or a corner
+fell out of the world (until `recovery_void_depth_m` put it back). The colliding hull's top is
+therefore raised to `HULL_LANDING_HEIGHT_M` above its floor, still inside the drawn body. On the
+Hafren level every roof, corner, side and wheel landing at up to 10 m/s downward then holds;
+reckless driving there reached about 11 m/s. From 12 m/s up a few still go through.
+
 ## Steering (`update_steering`)
 
 Steering asks for a **turn rate**, not a wheel angle. The input is a share of the fastest turn grip

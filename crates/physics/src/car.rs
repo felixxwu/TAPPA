@@ -298,6 +298,7 @@ pub struct Car {
 }
 
 const HULL_MIN_THICKNESS_M: f32 = 0.1;
+const HULL_LANDING_HEIGHT_M: f32 = 0.6;
 
 fn nitrous_heat(engine: &engine_sim::engine::Engine, dcfg: &DamageConfig, step: f64) -> f64 {
     if engine.nitrous_delivering && !engine.config.nitrous_heatless {
@@ -324,6 +325,12 @@ pub fn raised_floor(hull: &[[f32; 3]], wheels: &[Value], clearance: f32) -> Vec<
     hull.iter().map(|p| [p[0], p[1].max(floor), p[2]]).collect()
 }
 
+fn stretched_up(hull: &[[f32; 3]], height: f32) -> Vec<[f32; 3]> {
+    let (lo, hi) = hull.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p[1]), hi.max(p[1])));
+    let stretch = (height / (hi - lo)).max(1.0);
+    hull.iter().map(|p| [p[0], lo + (p[1] - lo) * stretch, p[2]]).collect()
+}
+
 impl Car {
     pub fn spawn_from(gw: &mut GameWorld, setup: &config::CarSetup, pos: [f32; 3], rot: [f32; 4], game_seed: i64) -> Car {
         Car::spawn(gw, &setup.to_json(), pos, rot, game_seed)
@@ -340,6 +347,7 @@ impl Car {
         let corner = |pick: fn(f32, f32) -> f32| vec3_from(hull.iter().copied().reduce(|a, b| [0, 1, 2].map(|k| pick(a[k], b[k]))).unwrap_or_default());
         let (body_lo, body_hi) = (corner(f32::min), corner(f32::max));
         let hull = raised_floor(&hull, setup["wheels"].as_array().map_or(&[][..], Vec::as_slice), config["hull_floor_clearance_m"].as_f64().unwrap_or(0.0) as f32);
+        let hull = stretched_up(&hull, HULL_LANDING_HEIGHT_M);
         let shape = Shape::convex_hull(&hull, crate::static_world::margin(extent(&hull))).with_center_of_mass(arr(com));
         let id = gw.add_dynamic(&shape, pos, rot, BodySpec { mass, reports_contacts: true, ..BodySpec::default() }, DynamicRules { angular_damp: ANGULAR_DAMP, ..DynamicRules::default() });
 

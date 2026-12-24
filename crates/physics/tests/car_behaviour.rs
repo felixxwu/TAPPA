@@ -1190,3 +1190,25 @@ fn a_dented_car_survives_a_snapshot_and_restore() {
     restore_car(&mut b.car, &mut b.gw, &snap);
     assert_eq!(b.car.damage.snapshot(), a.car.damage.snapshot());
 }
+
+#[test]
+fn a_car_landing_on_its_roof_or_a_corner_stays_on_top_of_the_ground() {
+    const N: u32 = 65;
+    let bumpy: Vec<f32> = (0..N * N).map(|i| 0.4 * ((i % N) as f32 * 0.7).sin() * ((i / N) as f32 * 0.5).cos()).collect();
+    for roll in [std::f32::consts::PI, 2.4] {
+        for drop in 0..8 {
+            let mut gw = GameWorld::new();
+            gw.add_static(&Shape::height_map(&bumpy, N, N), [0.0; 3], 1, 1);
+            let (sin, cos) = (roll * 0.5).sin_cos();
+            let mut car = Car::spawn(&mut gw, &synthetic_setup(&baseline_car(), &physics::testing::template()), [0.0, 2.0 + drop as f32 * 0.03, 0.0], [0.0, 0.0, sin, cos], 1);
+            let s = gw.world.body_state(car.id);
+            gw.world.set_body_state(car.id, [s[0], s[1], s[2]], [s[3], s[4], s[5], s[6]], [0.0, -8.0, -10.0], [0.0; 3]);
+            car.vehicle.sync(&mut gw);
+            for _ in 0..90 {
+                car.tick(&mut gw, &CarInput::default(), None, None, None);
+            }
+            let y = car.vehicle.transform.origin.y;
+            assert!(y > -0.5, "rolled {roll}, drop {drop}: the car fell through the ground to {y}");
+        }
+    }
+}
