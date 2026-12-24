@@ -625,10 +625,6 @@ impl Shell {
         }
     }
 
-    pub fn taking_the_seat(&self) -> bool {
-        self.photo.is_none() && self.fly_in.as_ref().is_some_and(FlyIn::seated)
-    }
-
     pub fn photo_eye(&mut self, game: &Game, clip: [f32; 2]) -> Option<Option<[f32; 15]>> {
         let Some(p) = &self.photo else {
             let now = platform::now_ms() / 1000.0;

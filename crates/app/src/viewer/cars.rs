@@ -159,14 +159,14 @@ impl World {
         }
     }
 
-    pub(super) fn pose_cockpit(&mut self, game: &Game, eye: [f32; 12], steering: f32, shown: bool) {
+    pub(super) fn pose_cockpit(&mut self, game: &Game, seat: [f32; 12], steering: f32, shown: bool) {
         let light = self.renderer.car().map(|c| c.light).unwrap_or_default();
         let Some(c) = self.renderer.cockpit_mut() else { return };
         c.visible = shown;
         if !shown {
             return;
         }
-        c.pose = eye;
+        c.pose = seat;
         c.light = light;
         c.wheels[0] = render::cockpit::wheel_pose(steering, game.config.f64("cockpit_steer_ratio") as f32);
     }

@@ -6,7 +6,6 @@ use gdcompat::{lerpf, smoothstep, wrapf, Basis, Transform3D, Vec3};
 use std::f64::consts::PI;
 
 const HEIGHT_RATIO: f32 = 0.4;
-const SEAT_REACH_M: f32 = 0.6;
 
 pub struct Orbit {
     pub centre: Vec3,
@@ -62,7 +61,6 @@ pub struct FlyIn {
     t0_s: f64,
     length_s: f64,
     turn: f64,
-    seated: bool,
 }
 
 impl FlyIn {
@@ -71,11 +69,7 @@ impl FlyIn {
     }
 
     pub fn new(c: &Config, orbit: Orbit, fov: f32, now_s: f64) -> FlyIn {
-        FlyIn { orbit, fov, t0_s: now_s, length_s: FlyIn::length_s(c), turn: 0.0, seated: false }
-    }
-
-    pub fn seated(&self) -> bool {
-        self.seated
+        FlyIn { orbit, fov, t0_s: now_s, length_s: FlyIn::length_s(c), turn: 0.0 }
     }
 
     pub fn step(&mut self, view: &View, now_s: f64) -> Option<View> {
@@ -92,7 +86,6 @@ impl FlyIn {
         let from = self.orbit.at_angle(angle + self.turn * w);
         let mut origin = from.origin.lerp(to.origin, w as f32);
         origin.y = lerpf(from.origin.y as f64, to.origin.y as f64, w * w * w) as f32;
-        self.seated = (origin - to.origin).length() < SEAT_REACH_M;
         let w = w as f32;
         let z = from.basis.column(2).lerp(back, w).normalized();
         let x = Vec3::UP.lerp(to.basis.column(1), w).cross(z).normalized();

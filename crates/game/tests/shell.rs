@@ -167,7 +167,6 @@ fn the_start_flies_from_the_orbit_into_any_driving_camera_without_a_jump() {
             let orbit = || Orbit::start_at(&c, Vec3::UP, Vec3::new(a.sin(), 1.0, a.cos()), 0.0, 18.0);
             let mut fly = FlyIn::new(&c, orbit(), 50.0, 5.0);
             let mut last = View { transform: orbit().transform(5.0), fov: 50.0 };
-            assert!(!fly.seated());
             let steps = (length * 60.0).ceil() as usize;
             for i in 0..steps {
                 let now = fly.step(&view, 5.0 + i as f64 / 60.0).expect("still flying");
@@ -180,8 +179,6 @@ fn the_start_flies_from_the_orbit_into_any_driving_camera_without_a_jump() {
                 if name == "chase" {
                     assert!(now.transform.origin.length() > 4.0, "from side {side}, step {i}: flew through the car");
                 }
-                let near = (now.transform.origin - view.transform.origin).length() < 0.3;
-                assert!(!near || fly.seated(), "{name}: the seat counts as taken before the eye is well inside the car");
                 last = now;
             }
             assert!((last.transform.origin - view.transform.origin).length() < 0.1 && (last.fov - view.fov).abs() < 0.1, "{name} from side {side} arrives");

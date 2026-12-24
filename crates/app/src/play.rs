@@ -1605,7 +1605,6 @@ impl App for Player {
         if let Some(eye) = gfx.shell.photo_eye(&play.game, gfx.world.clip) {
             gfx.world.eye = eye;
         }
-        gfx.world.eye_seated = gfx.shell.taking_the_seat();
         let started = platform::now_ms();
         let (mut draw_ms, mut timing) = (0.0, present::Timing::default());
         game_loop::run_frame(&mut self.clock, self.pacer.smooth(dt), play, &mut |s| {

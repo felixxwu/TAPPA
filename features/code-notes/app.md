@@ -179,7 +179,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `track_held`: Sees every event before a page can keep it to itself (photo mode, the map, key capture, the syncing cover), so the pointer, the modifier keys and the left stick are never remembered as they were before that page.
 - `stick_action`: The left stick as a direction press when it crosses the half-way mark (once per push).
 - `FLY_IN_REACH_M`: The flight to the driving camera only starts if the car is still where the camera was circling, give or take its drop onto its wheels.
-- `taking_the_seat`: Whether the flight to the driving camera has got inside the car, so the cockpit shows instead of the body.
 - `photo_eye`: The renderer's eye while photo mode is up (`Some(Some)`), or an orbit or the flight in is running, and one `Some(None)` when it ends so the game camera returns.
 - `take_photo_shot`: True once after a photo was asked for and a legend-free frame was drawn; the app then saves the picture.
 - `logical`: A window-pixel point in the UI's logical space, scaling each axis by its own ratio.
@@ -285,6 +284,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/app/src/viewer.rs`
 
 - `LIVE_PER_FRAME`: How many new instances a frame builds; a row crossing queues tens of thousands, spread over the next frames.
+- `SEAT_REACH_M`: A free camera this close to the driver's eye is inside the car, so the cockpit is drawn instead of the body.
 - `crowd_rows`: The crowd's per-model instance rows: standing people turned to their yaw, fallen ones at their ragdoll's pose.
 - `live_crowd`: The crowd rows for the running game's spectators on the current streamer's terrain; none until both exist. Used by the frame and by `capture`.
 - `ground`: Bilinear on the baked height grid, as LevelBake.height.
@@ -318,7 +318,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `drawn_height`: Height of the surface the streamer draws (LevelStreamer.height_at): the finest built chunk under the point with its deep snow on top (`Chunk::drawn_height`), else the baked grid. `near` is `chunks_near`.
 - `car_footprint`: Width and length of the car's parts in car space, which is what the shadow quad covers.
 - `set_car_source`: Draws `car` from now on instead of the car the world was built with.
-- `pose_cockpit`: Puts the cockpit interior at the camera, lit like the car, with its steering wheel following the front wheels' real angle.
+- `pose_cockpit`: Puts the cockpit interior at the driver's eye, where it stays while a free camera moves about inside, lit like the car, with its steering wheel following the front wheels' real angle.
 - `pose_ghost`: Places the pace ghost at its point on the route with its faked suspension, lean and drift, lit like the player's car; hidden outside a stage.
 - `pose_ghost`: A clock that went back or leapt is a new stage: the body starts again at rest.
 - `pose_ghost`: The model's lowest point sits on the ground.

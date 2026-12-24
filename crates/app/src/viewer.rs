@@ -29,6 +29,7 @@ use tree_sheets::{padded_sheets, tree_looks};
 const CULL_SLACK_M: f32 = 120.0;
 const RENDER_HEIGHT: f64 = 720.0;
 const LIVE_PER_FRAME: usize = 4000;
+const SEAT_REACH_M: f32 = 0.6;
 
 struct Tuned {
     tree_draw_m: f32,
@@ -141,7 +142,6 @@ pub struct World {
     footprint: [f32; 2],
     pub cam: Option<String>,
     pub eye: Option<[f32; 15]>,
-    pub eye_seated: bool,
     pub frozen: Option<crate::state::Frozen>,
     last_camera: [f32; 15],
     wheels: Vec<([f32; 3], f32, f32)>,
@@ -218,7 +218,7 @@ impl World {
         let live = Live::new(renderer.instance_capacity());
         let path = &inp.path.camera;
         let clip = [path.get(13).copied().unwrap_or(0.1), path.get(14).copied().unwrap_or(4000.0)];
-        Ok(World { renderer, alpha: 1.0, mirror_away: 0.0, smooth: Default::default(), size: (width, height), inp, layout, live, params, footprint, cam: None, eye: None, eye_seated: false, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), game_terrain: Keys::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
+        Ok(World { renderer, alpha: 1.0, mirror_away: 0.0, smooth: Default::default(), size: (width, height), inp, layout, live, params, footprint, cam: None, eye: None, frozen: None, last_camera: [0.0; 15], wheels, game_fx: None, fx_swaps: 0, ghost_body: Default::default(), ghost_clock: 0.0, ghost_mounts: Vec::new(), pace_visual: None, player_visuals: Default::default(), player_mounts: Default::default(), pace_limiter: 0, pace_fx: None, player_fx: Vec::new(), player_spin: Default::default(), shown_dents: None, lamp_wear: Default::default(), lamp_swaps: 0, player_lamp_wear: Default::default(), shown_player_dents: Default::default(), felled_rev: 0, snow: false, tree_cell: [i64::MIN; 2], cover_shown: CoverShown::new(), game_terrain: Keys::default(), clip, row: -2, road_trees: RoadTrees::default(), trees: 0 })
     }
 
     pub fn bake(&self) -> std::sync::Arc<level::Bake> {
@@ -387,7 +387,9 @@ impl World {
             self.renderer.set_crowd(&frozen.crowd);
             self.renderer.set_stock_hidden(&frozen.yard_hidden);
         }
-        let cockpit = game.in_cockpit() && (self.eye.is_none() || self.eye_seated) && self.cam.is_none();
+        let seat = if self.eye.is_some() { game_pose(&view.transform) } else { view12 };
+        let in_seat = Vec3::from_slice(&view12[9..]).distance(Vec3::from_slice(&seat[9..])) < SEAT_REACH_M;
+        let cockpit = game.in_cockpit() && in_seat && self.cam.is_none();
         if let Some(car) = self.renderer.car_mut() {
             car.body_hidden = game.debug_overlay != game::DebugOverlay::Off || cockpit;
             car.wheels_hidden = cockpit;
@@ -405,7 +407,7 @@ impl World {
         self.renderer.set_debug(shapes.as_ref().map(|(t, l)| (&t[..], &l[..])));
         self.apply_weather(game);
         let steering = if blend { self.smooth.steering(self.alpha) } else { game.car.steering as f32 };
-        self.pose_cockpit(game, view12, steering, cockpit);
+        self.pose_cockpit(game, seat, steering, cockpit);
         params::set_time(&mut self.params, self.frozen.as_ref().map_or(seconds, |f| f.seconds));
         self.renderer.set_params(&self.params);
         let mirror_cfg = render::mirror::Config { away: self.mirror_away, ..render::mirror::Config::from_config(&game.config) };

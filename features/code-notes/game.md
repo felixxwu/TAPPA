@@ -770,7 +770,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `is_for`: Whether a request for `centre` is the orbit already running, so it should carry on rather than restart.
 - `FlyIn`: The flight from the run page orbit to the driving camera once a stage is started.
 - `FlyIn::turn`: How far round the car is still to go. Kept from step to step, so a flight from dead ahead can't change its mind about which way round to go.
-- `FlyIn::seated`: Whether the eye is close enough to the driving view to be inside the car's body.
 - `FlyIn::step`: The height closes in later than the rest, so the eye comes over the roof and not through the boot.
 - `IdleOrbit`: The slow circle round a car left standing: fades in from the driving camera, and any press drops it at once.
 - `set_away`: While the window is unfocused there is no wait.
