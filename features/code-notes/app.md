@@ -202,7 +202,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 ## `crates/app/src/shell/effects.rs`
 
 - `apply`: Every `Effect` a menu can return is handled here, so a new one fails to compile until it is.
-- `show_saved_settings`: Read back from the save every frame, so the menu always shows what is stored.
+- `show_saved_settings`: Read back from the save every frame, so the menu always shows what is stored. Key bindings are parsed only when the saved value changes (`shown_bindings`).
 
 ## `crates/app/src/shell/hud_paint.rs`
 

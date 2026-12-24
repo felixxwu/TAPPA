@@ -98,6 +98,13 @@ impl Shell {
         if let Some(c) = &game.cameras {
             m.camera = c.mode() as i64;
         }
+        m.scheme = game::touch::scheme_from_setting(game.profile.get_setting(game::touch::SETTING_KEY));
+        m.touch = self.touch.active;
+        let bindings = game.profile.get_setting(BINDINGS_KEY);
+        if bindings != self.shown_bindings.as_ref() {
+            self.shown_bindings = bindings.cloned();
+            self.menus.set_bindings(bindings.unwrap_or(&serde_json::Value::Null));
+        }
     }
 }
 
@@ -138,5 +145,43 @@ mod tests {
             assert_eq!(sliders.map(|(_, shown)| shown(&shell)).to_vec(), values);
             assert_eq!(switches.map(|(_, shown)| shown(&shell)), [on; 5]);
         }
+    }
+
+    #[test]
+    fn a_rebind_from_the_main_menus_settings_keeps_the_ones_saved_before() {
+        use game::input::actions::Ev;
+        use game::input::remap::{bindings_from_json, bindings_to_json, Remap, SLOT_KEYBOARD};
+        use game::input::{ACCELERATE, HANDBRAKE};
+        use game::pages::{common::Entry, run::RunPage};
+        use ui::nav::Action;
+        let Some((gpu, mut shell)) = shell() else { return };
+        let mut game = game();
+        let mut saved = Remap::default();
+        saved.rebind(ACCELERATE, SLOT_KEYBOARD, Ev::Key(75));
+        game.profile.set_setting(BINDINGS_KEY, bindings_to_json(&saved.bindings), 0.0);
+        game.profile.set_setting(game::touch::SETTING_KEY, game::touch::SCHEME_TILT_GAS_BRAKE.into(), 0.0);
+        shell.touch.active = true;
+        shell.prepare(&gpu, Some(&game), (640, 360), 0.0, 0.0);
+        assert_eq!((shell.menus.model.scheme, shell.menus.model.touch), (game::touch::SCHEME_TILT_GAS_BRAKE, true));
+
+        shell.touch.active = false;
+        shell.prepare(&gpu, Some(&game), (640, 360), 0.0, 0.0);
+        shell.menus.open_run(RunPage { id: "main".into(), entries: vec![Entry::new("settings", "Settings")], ..Default::default() });
+        for key in ["settings", "controls", "bindings", "keyboard:handbrake"] {
+            if let Some(n) = shell.menus.page.as_ref().unwrap().node(key) {
+                shell.menus.tree.focus = Some(n);
+            }
+            shell.menus.press(Action::Accept);
+        }
+        assert!(shell.menus.is_capturing());
+        let fx = shell.menus.capture(Ev::Key(76));
+        shell.apply(fx, &mut game);
+        let kept = Remap::new(bindings_from_json(game.profile.get_setting(BINDINGS_KEY).unwrap()));
+        assert_eq!(kept.current_event(HANDBRAKE, SLOT_KEYBOARD), Some(Ev::Key(76)));
+        assert_eq!(kept.current_event(ACCELERATE, SLOT_KEYBOARD), Some(Ev::Key(75)));
+
+        game.profile.erase_setting(BINDINGS_KEY, 0.0);
+        shell.prepare(&gpu, Some(&game), (640, 360), 0.0, 0.0);
+        assert!(shell.menus.remap.bindings.is_empty(), "a save without rebinds shows the defaults");
     }
 }

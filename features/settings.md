@@ -13,7 +13,7 @@
 `the_display_toggles_are_reachable_by_nav`, `the_camera_settings_offer_every_camera_mode`),
 `crates/ui/tests/ui.rs` → `every_registered_page_is_navigable`.
 
-The settings page opens from the pause menu ([menus.md](menus.md)). Its categories
+The settings page opens from the pause menu and the main screen ([menus.md](menus.md)). Its categories
 (`CATEGORIES`): Audio, Display, Camera, Controls (hidden on touch), Mobile controls,
 Account, Reset progress, plus Dev.
 
@@ -41,7 +41,7 @@ it, which also owns its default:
 | Racing line | `world_systems::run::game::RACING_LINE_KEY` | `racing_line_on` |
 | Rear-view mirror | `game::hud::live::MIRROR_KEY` | `hud::live::mirror_on` (off unless true) |
 | Steering assist | `game::tick::STEER_ASSIST_KEY` | `steer_assist_on` |
-| Key bindings | `game::input::remap::SETTING_KEY` | `play.rs` `sync_bindings`, `Shell::open_pause` |
+| Key bindings | `game::input::remap::SETTING_KEY` | `play.rs` `sync_bindings`, `Shell::show_saved_settings` |
 | Dev mode | `DEV_MODE_KEY` (`crates/app/src/shell.rs`) | `dev_mode` |
 | Camera mode | `game::camera::manager::SETTING_KEY` | saved when C cycles the camera (`play.rs`) |
 
@@ -52,8 +52,10 @@ Two rules:
 - **Never write the player's choice into `config::Config`.** The config is the authored
   baseline a setting's default comes from; the choice goes in the profile.
 
-The menu's own copy of the values (`SettingsModel`) is refreshed from the profile when the
-pause menu opens (`Shell::open_pause`, and the per-frame sync in `Shell::prepare`).
+The menu's own copy of the values (`SettingsModel`) is refreshed from the profile every
+frame (`Shell::show_saved_settings`, called by `Shell::prepare`), so it is right whether Settings opens
+from the pause menu or the main screen. Test: `a_rebind_from_the_main_menus_settings_…` in
+`crates/app/src/shell/effects.rs`.
 
 ## Pages
 
