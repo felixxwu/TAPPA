@@ -74,14 +74,16 @@ impl Game {
         let params = Params::from_config(&self.config);
         page.title = "Pick a rally".into();
         page.header = vec![format!("Beat all {} stages to win their car", params.stages)];
-        page.entries = self
-            .opponents()
+        let rallies = self.opponents();
+        let best = self.best_owned_perf();
+        page.entries = rallies
             .iter()
             .enumerate()
             .map(|(n, id)| {
+                let min = self.entry_min(id);
                 let mut e = Entry::new(&format!("opp:{id}"), &format!("Rally {}", n + 1)).desc(&format!("Opponent: {}", self.car_name(id)));
-                e.extra = format!("MIN. PI {}", self.entry_min(id));
-                e.greyed = !self.opponent_open(id);
+                e.extra = format!("MIN. PI {min}");
+                e.greyed = best.is_none_or(|b| b < min);
                 e.role = Some(if e.greyed { Role::Muted } else { Role::Green });
                 if e.greyed {
                     e.note = "Your cars are too slow".into();
@@ -92,8 +94,8 @@ impl Game {
                 e
             })
             .collect();
-        let rallies = self.opponents();
-        let next = rallies.iter().position(|id| self.opponent_open(id) && !owned.contains(id)).or_else(|| rallies.iter().rposition(|id| self.opponent_open(id)));
+        let open = |e: &Entry| !e.greyed;
+        let next = page.entries.iter().zip(&rallies).position(|(e, id)| open(e) && !owned.contains(id)).or_else(|| page.entries.iter().rposition(open));
         page.selected = rallies.iter().position(|id| *id == self.systems.run_opponent).or(next).unwrap_or(0);
         page.back_key = Some("back".into());
     }

@@ -1685,6 +1685,22 @@ fn unlimited_nitrous_does_not_fire_while_reversing_on_the_brake() {
 }
 
 #[test]
+fn a_rally_is_open_when_any_owned_car_reaches_its_minimum() {
+    let Some(mut g) = game() else { return };
+    let (slow, _) = field_with_a_slow_car_below_the_minimum(&mut g);
+    let others: Vec<String> = g.catalogue_ids().into_iter().filter(|id| *id != slow).collect();
+    for owned in [vec![], vec![slow.clone()], vec![slow.clone(), others[0].clone()], vec![others[1].clone(), slow.clone(), others[0].clone()]] {
+        g.profile.cars = owned.iter().map(|id| json!(id)).collect();
+        g.systems.run_screen = Screen::Opponents;
+        for e in g.run_page().unwrap().entries {
+            let id = e.key.trim_start_matches("opp:");
+            let reached = owned.iter().any(|car| g.can_enter(car, id));
+            assert_eq!((g.opponent_open(id), e.greyed), (reached, !reached), "{id} with {owned:?}");
+        }
+    }
+}
+
+#[test]
 fn the_pickers_open_on_the_next_rally_and_the_best_car() {
     let Some(mut g) = game() else { return };
     let starter = new_player(&mut g);

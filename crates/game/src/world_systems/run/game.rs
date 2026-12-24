@@ -333,7 +333,7 @@ impl Game {
 
     pub fn opponents(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.catalogue_ids().into_iter().filter(|id| !self.is_starter(id)).collect();
-        ids.sort_by_key(|id| (self.perf_of(&fitting::record(id, &[])), self.car_price(id)));
+        ids.sort_by_cached_key(|id| (self.perf_of(&fitting::record(id, &[])), self.car_price(id)));
         ids
     }
 
@@ -344,7 +344,11 @@ impl Game {
     }
 
     pub fn opponent_open(&self, id: &str) -> bool {
-        self.is_opponent(id) && self.owned_ids().iter().any(|car| self.meets_entry(car, id))
+        self.is_opponent(id) && self.best_owned_perf().is_some_and(|best| best >= self.entry_min(id))
+    }
+
+    pub(crate) fn best_owned_perf(&self) -> Option<i64> {
+        self.owned_ids().iter().filter_map(|car| self.perf_of_car(car)).max()
     }
 
     fn is_opponent(&self, id: &str) -> bool {
