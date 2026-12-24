@@ -146,6 +146,35 @@ fn friend(id: &str, t: f64, x: f32) -> Pose {
 }
 
 #[test]
+fn mouse_and_touch_look_round_the_watched_car_whatever_camera_is_saved() {
+    use game::camera::{manager::Mode, CameraManager, ChaseCamera, ChaseParams};
+    for mode in [Mode::Chase, Mode::Bonnet, Mode::Cockpit] {
+        let Some(mut g) = game() else { return };
+        g.chase = Some(ChaseCamera::new(ChaseParams::from_config(&g.config, 9.8)));
+        g.cameras = Some(CameraManager::new(&g.config, Some(mode as i64)));
+        g.systems.lobby = Some(lobby());
+        g.systems.remote.entry("b".into()).or_default().push(friend("b", 4.0, 40.0), 10.0);
+        g.systems.net_now = 10.0;
+        let yaw = |g: &Game| g.chase.as_ref().unwrap().look_yaw();
+        g.look_mouse(50.0, true);
+        assert_eq!(yaw(&g) != 0.0, mode == Mode::Chase, "{mode:?}: driving, only the chase camera looks round");
+
+        g.systems.spectate = Some("b".into());
+        let before = yaw(&g);
+        g.look_mouse(50.0, true);
+        let moused = yaw(&g);
+        assert_ne!(moused, before, "{mode:?}: mouse");
+        g.look_touch_pressed(7, false);
+        g.look_touch_drag(7, 50.0);
+        let dragged = yaw(&g);
+        assert_ne!(dragged, moused, "{mode:?}: touch");
+        g.look_touch_released(7);
+        g.look_touch_drag(7, 50.0);
+        assert_eq!(yaw(&g), dragged, "{mode:?}: a lifted finger no longer looks");
+    }
+}
+
+#[test]
 fn while_spectating_the_target_ghost_runs_on_the_watched_players_clock() {
     let Some(mut g) = game() else { return };
     paced_run(&mut g, Phase::Over(Reason::Wrecked), 1.0);

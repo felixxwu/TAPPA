@@ -203,7 +203,7 @@ impl Game {
     }
 
     fn chase_current(&self) -> bool {
-        self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Chase)
+        self.spectate_pose().is_some() || self.cameras.as_ref().is_some_and(|c| c.mode() == Mode::Chase)
     }
 
     pub fn look_touch_pressed(&mut self, id: u64, on_controls: bool) {

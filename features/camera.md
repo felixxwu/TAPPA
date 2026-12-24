@@ -129,7 +129,9 @@ second). Sensitivities: `chase_look_mouse_sensitivity`, `chase_look_touch_sensit
 The swivel is added to the follow direction (yaw only), so the camera keeps following the car's travel
 from that side. With no look input for `chase_look_hold_s`, no finger on a look drag and the car moving,
 it eases back to 0 at `chase_look_return_rate`. While another mode is active, or a menu is up, look input
-is ignored and the swivel is held at 0; `ChaseCamera::paused` drops a look drag whose release would
+is ignored and the swivel is held at 0. Spectating always shows the chase camera, so looking round works there
+whatever mode is saved (`Game::chase_current`; `mouse_and_touch_look_round_the_watched_car_whatever_camera_is_saved`
+in `crates/game/tests/spectate.rs`). `ChaseCamera::paused` drops a look drag whose release would
 never arrive.
 
 ## Bonnet camera
