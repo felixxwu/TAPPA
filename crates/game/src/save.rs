@@ -11,6 +11,7 @@ pub const KEY_CARS: &str = "cars";
 pub const KEY_WORLD: &str = "world";
 pub const PROFILE_KEY: &str = "profile.json";
 pub const SAVE_DEBOUNCE_SEC: f64 = 1.0;
+pub const SAVE_RETRY_SEC: f64 = 2.0;
 
 pub trait Store {
     fn get(&self, key: &str) -> Option<String>;
@@ -115,12 +116,12 @@ pub fn load_or_new(store: &dyn Store, key: &str, known_models: Option<&HashSet<S
 }
 
 pub fn write_profile(store: &dyn Store, key: &str, p: &Doc) -> Result<(), String> {
-    if let Some(old) = store.get(key).filter(|raw| parse_doc(raw).is_some()) {
-        if let Err(e) = store.set(&format!("{key}.bak"), &old) {
-            crate::log::warn(&format!("Save: could not keep a backup: {e}"));
-        }
+    let backup = store.get(key).filter(|raw| parse_doc(raw).is_some()).map_or(Ok(()), |old| store.set(&format!("{key}.bak"), &old));
+    store.set(key, &Value::Object(p.clone()).to_string())?;
+    if let Err(e) = backup {
+        crate::log::warn(&format!("Save: could not keep a backup: {e}"));
     }
-    store.set(key, &Value::Object(p.clone()).to_string())
+    Ok(())
 }
 
 pub fn write_copy(store: &dyn Store, key: &str, p: &Doc) {

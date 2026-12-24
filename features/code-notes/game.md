@@ -750,7 +750,7 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `migrate`: Refuses any schema but the current one (`None`) and backfills keys a correctly versioned file lacks; unknown keys stay.
 - `sanitise`: Drops owned cars whose model is gone; `None` keeps them all. Repoints (or drops) a world whose active car was dropped.
 - `load_or_new`: Primary file, then the `.tmp` of a write whose rename failed, then `.bak`, then a fresh default. An unreadable primary is copied to `.corrupt.bak`, and a newer build's profile to `.newer.bak`, since saving replaces them.
-- `write_profile`: Keeps the previous file as `.bak` for one generation, unless that file is unreadable, so `.bak` stays the last good copy; `Store::set` is itself atomic. A failed backup doesn't stop the save.
+- `write_profile`: Keeps the previous file as `.bak` for one generation, unless that file is unreadable, so `.bak` stays the last good copy; `Store::set` is itself atomic. A failed backup doesn't stop the save. It is reported only when the save itself lands, so retries against a full disk don't fill the log.
 - `iso_utc`: `YYYY-MM-DDTHH:MM:SS` in UTC for a Unix time in seconds.
 
 ## `crates/game/src/shell/fps.rs`

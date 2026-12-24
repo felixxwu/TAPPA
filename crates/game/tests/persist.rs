@@ -261,6 +261,27 @@ fn a_save_that_cannot_be_written_is_said_once_the_next_time_a_menu_is_open() {
     assert!(saved["settings"]["level_money"].as_i64().unwrap() > 12, "saving carries on once there is room: {saved}");
 }
 
+#[test]
+fn a_save_that_failed_is_tried_again_even_when_nothing_more_changes() {
+    let mut g = game().unwrap();
+    let store = Rc::new(FullStore::default());
+    let mut p = Persist::new(store.clone(), Rc::new(Offline), Config::new(false, "linux", false));
+    p.start(&mut g, "");
+    p.frame(&mut g, 1.0);
+    store.full.set(true);
+    g.profile.money = 777;
+    p.frame(&mut g, 10.0);
+    p.frame(&mut g, 12.0);
+    assert!(g.profile.save_failing);
+    store.full.set(false);
+    for now in 13..20 {
+        p.frame(&mut g, now as f64);
+    }
+    let saved: Value = serde_json::from_str(&store.get("profile.json").unwrap()).unwrap();
+    assert_eq!(saved["settings"]["level_money"], 777);
+    assert!(!g.profile.save_failing);
+}
+
 struct OtherDeviceAhead;
 
 impl Transport for OtherDeviceAhead {

@@ -1,6 +1,6 @@
 //! The player's saved state; the one place systems write it, and what `trace::read` snapshots. `doc` is the whole save file, unknown keys kept.
 
-use crate::save::{self, default_profile, Doc, Store, KEY_CARS, SAVE_DEBOUNCE_SEC};
+use crate::save::{self, default_profile, Doc, Store, KEY_CARS, SAVE_DEBOUNCE_SEC, SAVE_RETRY_SEC};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
@@ -70,6 +70,9 @@ impl Profile {
     }
 
     pub fn tick_save(&mut self, store: &dyn Store, now: f64) {
+        if self.save_failing && self.save_due.is_none() {
+            self.save_due = Some(now + SAVE_RETRY_SEC);
+        }
         if self.save_due.is_some_and(|due| now >= due) {
             self.save_now(store);
         }
