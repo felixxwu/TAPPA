@@ -24,7 +24,7 @@ fn bake() -> Bake {
 }
 
 fn terrain() -> Terrain {
-    Terrain::new(bake(), &json!({}), Settings::default(), Tuning::default())
+    Terrain::new(bake(), Default::default(), &json!({}), Settings::default(), Tuning::default())
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn neighbouring_chunks_are_shaded_the_same_along_the_edge_they_share() {
         let (x, z) = ((i % n) as f64, (i / n) as f64);
         raw.heights.extend_from_slice(&((2000.0 + 900.0 * (x * 0.9).sin() + 900.0 * (z * 0.7).cos()) as u16).to_le_bytes());
     }
-    let t = Terrain::new(Bake::new(raw), &json!({}), Settings::default(), Tuning::default());
+    let t = Terrain::new(Bake::new(raw), Default::default(), &json!({}), Settings::default(), Tuning::default());
     for level in [Level::Near, Level::Mid, Level::Far] {
         let build = |coord| t.build(&t.job(level, coord), 0);
         let (here, east, south) = (build([0, 0]), build([1, 0]), build([0, 1]));

@@ -34,6 +34,7 @@ pub struct LevelFiles<'a> {
 pub struct SharedLevel {
     pub bake: Arc<Bake>,
     pub json: Value,
+    pub cover: Arc<Vec<u8>>,
     pub scenery: Vec<physics::statics::StaticBody>,
     pub shop_labels: Vec<crate::world_systems::rallies::Label>,
     pub footprints: Vec<crate::crowd::V2>,
@@ -50,13 +51,14 @@ impl SharedLevel {
         let stale_bake = raw.neutral_key != level::key::level_key(files.level)?;
         let bake_key = raw.neutral_key.clone();
         let json: Value = serde_json::from_slice(files.level).map_err(|e| format!("level: {e}"))?;
+        let cover = Arc::new(decode_cover(&json).map_err(|e| format!("level ground cover: {e}"))?);
         let bake = Arc::new(Bake::new(raw));
         let scenery = crate::world::scenery(&bake, &json, files.buildings)?;
         let shop_labels = crate::world::shop_labels(&|x, z| bake.height(x, z), files.buildings)?;
         let building_footprints = crate::world::building_footprints(&assets::buildings::parse_bin(files.buildings)?);
         let footprints = crate::spectators::footprint_points(&building_footprints);
         let spectator_models = crate::spectators::Models::from_bin(files.buildings)?;
-        Ok(SharedLevel { bake, json, scenery, shop_labels, footprints, building_footprints, spectator_models, chunks: Default::default(), stale_bake, bake_key })
+        Ok(SharedLevel { bake, json, cover, scenery, shop_labels, footprints, building_footprints, spectator_models, chunks: Default::default(), stale_bake, bake_key })
     }
 }
 
@@ -67,7 +69,7 @@ pub struct Spawn {
 
 pub struct LevelState {
     pub json: Value,
-    pub cover: Vec<u8>,
+    pub cover: Arc<Vec<u8>>,
     pub statics: StaticBodies,
     pub building_footprints: Vec<level::Footprint>,
     pub ground: BTreeMap<Coord, (u32, f64)>,
@@ -100,7 +102,7 @@ impl Game {
 
     pub fn load_shared(shared: Arc<SharedLevel>, config: Config, setup: &CarSetup, spawn: Spawn, seed: i64) -> Result<Game, String> {
         let json = shared.json.clone();
-        let terrain = Arc::new(Terrain::new(shared.bake.clone(), &json, Settings::default(), Tuning { ao_bush_ground: config.f64("level_ao_bush_ground"), snow_bank_width_m: config.f64("snow_bank_width_m") }));
+        let terrain = Arc::new(Terrain::new(shared.bake.clone(), shared.cover.clone(), &json["coverKinds"], Settings::default(), Tuning { ao_bush_ground: config.f64("level_ao_bush_ground"), snow_bank_width_m: config.f64("snow_bank_width_m") }));
         terrain.use_cache(shared.chunks.clone());
         let car_json = setup.to_json();
         let mut gw = GameWorld::new();
@@ -114,7 +116,7 @@ impl Game {
         });
         let json_spectators = json.clone();
         let mut game = Game::new(gw, car);
-        game.level = Some(LevelState { cover: decode_cover(&json), json, statics, building_footprints: shared.building_footprints.clone(), ground: BTreeMap::new(), active: Vec::new(), shop_labels: shared.shop_labels.clone(), stale_bake: shared.stale_bake, bake_key: shared.bake_key.clone() });
+        game.level = Some(LevelState { cover: shared.cover.clone(), json, statics, building_footprints: shared.building_footprints.clone(), ground: BTreeMap::new(), active: Vec::new(), shop_labels: shared.shop_labels.clone(), stale_bake: shared.stale_bake, bake_key: shared.bake_key.clone() });
         game.surface = Some(Box::new(TerrainSurface(terrain.clone())));
         game.trees = Some(trees);
         game.fences = Some(fences);

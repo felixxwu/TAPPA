@@ -241,7 +241,7 @@ async fn level_map_data(levels: &str) -> Result<(MapData, serde_json::Value), St
     let level = "hafren_5km";
     let raw = assets::bake::LevelBake::load(&platform::load(&format!("{levels}/{level}.bake.bin")).await?)?;
     let json: serde_json::Value = serde_json::from_slice(&platform::load(&format!("{levels}/{level}.json")).await?).map_err(|e| e.to_string())?;
-    let cover = terrain::cover::decode_cover(&json);
+    let cover = terrain::cover::decode_cover(&json)?;
     let buildings = assets::buildings::parse_bin(&platform::load(&format!("{levels}/{level}.buildings.bin")).await?)?;
     Ok((MapData::new(&raw, &json, &cover, &game::world::building_footprints(&buildings)), json))
 }

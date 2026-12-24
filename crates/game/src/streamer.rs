@@ -175,7 +175,7 @@ mod tests {
         (raw.sx, raw.sz, raw.sw, raw.sh, raw.sc, raw.st) = (xs.to_vec(), vec![0.0; 5], vec![3.0; 5], vec![2.0; 5], vec![0; 5], vec![1.0; 5]);
         raw.sa = xs.iter().map(|x| x + 40.0).collect();
         raw.spawn_nodes = vec![[-40.0, 0.0], [40.0, 0.0]];
-        Arc::new(Terrain::new(level::Bake::new(raw), &serde_json::json!({}), Default::default(), Default::default()))
+        Arc::new(Terrain::new(level::Bake::new(raw), Default::default(), &serde_json::json!({}), Default::default(), Default::default()))
     }
 
     #[test]

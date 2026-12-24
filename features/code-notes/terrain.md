@@ -4,13 +4,14 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 
 ## `crates/terrain/src/cover.rs`
 
+- `decode_cover`: a level without cover gives an empty grid; cover that is there but cannot be read is an error.
 - `bush_spots`: for one 32 m (`COVER_TILE`) cover tile, each bush layer's points (`[x, bush height, z]`) and bush radius, in the order the cover kinds list their layers.
 
 ## `crates/terrain/src/lib.rs`
 
 - `Job`: One square to build: a near tile, a mid or far chunk, or a horizon block.
 - `snow`: The whole map is snowy (the snow weather) or not: no part of it is snowy on its own.
-- `new`: `level` is the parsed level JSON; only its `coverKinds` and cover grid are read.
+- `new`: `cover` is the decoded grid (`cover::decode_cover`), empty for bare ground; `kinds` is the level JSON's `coverKinds`.
 - `HALO`: Every height grid reaches this many samples past its square on each side, so a border vertex gets its slope from the ground on both sides. Without it, neighbouring chunks shade their shared edge differently.
 - `heights`: The (n + 2·`HALO`)² height grid of a job, row-major.
 - `build`: The finished vertex arrays of a job (skirts included); `mask` is the near tile's stitch mask and is ignored for other jobs. The snow switch is read once, so a chunk built while the weather changes still matches the snow state it is cached under.

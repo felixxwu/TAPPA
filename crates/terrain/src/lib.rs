@@ -118,7 +118,7 @@ pub struct Terrain {
     pub bake: std::sync::Arc<Bake>,
     pub settings: Settings,
     pub tuning: Tuning,
-    cover: Vec<u8>,
+    cover: std::sync::Arc<Vec<u8>>,
     tints: HashMap<i64, Color>,
     bush_ids: HashSet<i64>,
     snow: std::sync::atomic::AtomicBool,
@@ -127,10 +127,9 @@ pub struct Terrain {
 }
 
 impl Terrain {
-    pub fn new(bake: impl Into<std::sync::Arc<Bake>>, level: &Value, settings: Settings, tuning: Tuning) -> Terrain {
-        let kinds = &level["coverKinds"];
+    pub fn new(bake: impl Into<std::sync::Arc<Bake>>, cover: std::sync::Arc<Vec<u8>>, kinds: &Value, settings: Settings, tuning: Tuning) -> Terrain {
         Terrain {
-            cover: cover::decode_cover(level),
+            cover,
             tints: cover::tints(kinds),
             bush_ids: cover::bush_ids(kinds),
             snow: std::sync::atomic::AtomicBool::new(false),

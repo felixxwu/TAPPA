@@ -7,15 +7,15 @@ use std::collections::{HashMap, HashSet};
 
 pub const TINT_GAIN: f64 = 2.0;
 
-pub fn decode_cover(d: &Value) -> Vec<u8> {
+pub fn decode_cover(d: &Value) -> Result<Vec<u8>, String> {
     if d["coverWebp"].is_string() {
-        return decode_webp(d).unwrap_or_default();
+        return decode_webp(d);
     }
     if let Some(s) = d["coverRle"].as_str() {
         let size = d["size"].as_f64().unwrap_or(600.0) as i64;
-        return rle_decode(&base64_to_raw(s).unwrap_or_default(), (size * size) as usize);
+        return Ok(rle_decode(&base64_to_raw(s)?, (size * size) as usize));
     }
-    d["cover"].as_str().map(|s| base64_to_raw(s).unwrap_or_default()).unwrap_or_default()
+    d["cover"].as_str().map_or(Ok(Vec::new()), base64_to_raw)
 }
 
 pub fn rle_decode(b: &[u8], length: usize) -> Vec<u8> {
@@ -196,6 +196,14 @@ mod tests {
     fn rle_expands_runs_and_ignores_overflow() {
         assert_eq!(rle_decode(&[7, 3, 9, 2], 5), vec![7, 7, 7, 9, 9]);
         assert_eq!(rle_decode(&[7, 5], 3), vec![7, 7, 7]);
+    }
+
+    #[test]
+    fn a_damaged_cover_is_an_error_and_a_missing_one_is_empty() {
+        for key in ["coverWebp", "coverRle", "cover"] {
+            assert!(decode_cover(&serde_json::json!({key: "!not base64!", "size": 4})).is_err(), "{key}");
+        }
+        assert_eq!(decode_cover(&serde_json::json!({"size": 4})), Ok(vec![]));
     }
 
     #[test]

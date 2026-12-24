@@ -196,6 +196,30 @@ fn loading_garbage_level_files_is_an_error_not_a_panic() {
 }
 
 #[test]
+fn every_seat_uses_the_one_cover_grid_and_a_damaged_one_fails_the_load() {
+    use assets::testing::repo_file as read;
+    let (Some(bake), Some(level), Some(buildings)) = (read("tools/levels/hafren_5km.bake.bin"), read("tools/levels/hafren_5km.json"), read("tools/levels/hafren_5km.buildings.bin")) else { return };
+    let files = game::LevelFiles { bake: &bake, level: &level, buildings: &buildings };
+    let shared = std::sync::Arc::new(game::SharedLevel::build(&files).unwrap());
+    let catalogue = config::Catalogue::authored();
+    let authored = config::Config::defaults();
+    let seat = || {
+        let mut cfg = authored.clone();
+        let car = catalogue.apply_car(&mut cfg, &authored, 0);
+        Game::load_shared(shared.clone(), cfg, &car, game::Spawn { pos: [0.0, 100.0, 0.0], rot: [0.0, 0.0, 0.0, 1.0] }, 1).unwrap()
+    };
+    assert!(!shared.cover.is_empty());
+    for game in [seat(), seat()] {
+        assert!(std::sync::Arc::ptr_eq(&game.level.as_ref().unwrap().cover, &shared.cover));
+    }
+    let mut damaged: serde_json::Value = serde_json::from_slice(&level).unwrap();
+    damaged["coverWebp"] = serde_json::json!("AQID");
+    let damaged = serde_json::to_vec(&damaged).unwrap();
+    let error = game::SharedLevel::build(&game::LevelFiles { level: &damaged, ..files }).err().unwrap();
+    assert!(error.contains("ground cover"), "{error}");
+}
+
+#[test]
 fn the_loaded_level_holds_the_car_up_and_builds_its_own_ground() {
     use assets::testing::repo_file as read;
     let (Some(bake), Some(level), Some(buildings), Some(rec)) = (
