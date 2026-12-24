@@ -3,7 +3,7 @@
 **Source:** `crates/physics/src/static_world.rs` (`Trees`: the baked trees as per-tile hitbox
 bodies near the car, `fell`, `standing_near`), `crates/physics/src/tree_fall.rs` (the felling
 maths), `crates/physics/src/car.rs` (`Car::react_to_trees`), `crates/game/src/trees.rs` (the
-falling animation, `Felled`, and the snowy species `SNOW_TREES`), `crates/app/src/viewer.rs` (`row_of`) and
+falling animation, `Felled`, and the snowy species `SNOW_TREES`), `crates/assets/src/bake.rs` (`LevelBake::row_for_sample`) and
 `crates/app/src/viewer/` (`layout.rs` `star_card`; `tree_sheets.rs` `padded_sheets`, `keep_coverage`; `instances.rs` `drawn_trees`),
 `crates/render/shaders/tree.wgsl` (placement, wind sway, sheet level). Ground-cover tufts are
 `crates/terrain/src/placement.rs` and `crates/render/shaders/cover.wgsl`
@@ -21,9 +21,9 @@ star-card layout and the labs the tree art comes from.
 ## Which trees are drawn
 
 The bake stores, for viewpoints along the roads, which trees can be seen. The viewer picks a
-visibility row with `row_of`: a row is seen from its first sample, so a road's first samples (whose
+visibility row with `LevelBake::row_for_sample`: a row is seen from its first sample, so a road's first samples (whose
 block starts on the previous road) use the next row, else the trees near the car vanish for a few
-frames.
+frames. A road too short to have a row of its own uses the nearest row of any road.
 
 The rows only know what is seen from the road, so away from it they miss trees that are solid.
 `drawn_trees` therefore adds every tree within `TREES_ALWAYS_DRAWN_M` of the camera

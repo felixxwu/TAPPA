@@ -163,6 +163,19 @@ impl LevelBake {
         (self.vis_add_start.len() as i64 - 1).max(0)
     }
 
+    pub fn row_for_sample(&self, n: usize) -> i64 {
+        let every = self.vis_every.max(1) as usize;
+        let rows = (self.vis_row_count() as usize).min(self.sx.len().div_ceil(every));
+        let block = n / every;
+        let on_same_road = |r: &usize| *r < rows && self.sc.get(r * every) == self.sc.get(n);
+        if let Some(r) = [block, block + 1].into_iter().find(on_same_road) {
+            return r as i64;
+        }
+        let Some((&x, &z)) = self.sx.get(n).zip(self.sz.get(n)) else { return -1 };
+        let away = |r: usize| (self.sx[r * every] - x).powi(2) + (self.sz[r * every] - z).powi(2);
+        (0..rows).min_by(|&a, &b| away(a).total_cmp(&away(b))).map_or(-1, |r| r as i64)
+    }
+
     pub fn decoded_row(&self, row: i64) -> Vec<i32> {
         self.decoded_row_from(-1, &[], row)
     }
@@ -333,6 +346,18 @@ mod tests {
             prev = ids.clone();
         }
         b
+    }
+
+    #[test]
+    fn a_road_too_short_for_a_row_of_its_own_uses_the_nearest_row_not_the_next_roads() {
+        let mut b = with_rows(&vec![Vec::new(); 4]);
+        b.vis_every = 4;
+        b.sc = vec![0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3];
+        b.sx = vec![0.0, 2.0, 4.0, 6.0, 8.0, 0.0, 0.0, 0.0, 900.0, 902.0, 904.0, 500.0, 502.0, 504.0];
+        b.sz = vec![0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        assert_eq!(b.row_for_sample(3), 0, "the block's own row");
+        assert_eq!(b.row_for_sample(6), 0, "no row on this road: the nearest one");
+        assert_eq!(b.row_for_sample(11), 3, "a road's first samples use its first row");
     }
 
     #[test]

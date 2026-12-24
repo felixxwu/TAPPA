@@ -263,22 +263,11 @@ impl World {
             return -1;
         }
         if let Some(lb) = indexed {
-            return self.row_of(lb.nearest_sample(at[0] as f64, at[2] as f64));
+            return b.row_for_sample(lb.nearest_sample(at[0] as f64, at[2] as f64));
         }
         let d = |i: usize| (b.sx[i] - at[0]).powi(2) + (b.sz[i] - at[2]).powi(2);
         let nearest = (0..b.sx.len()).min_by(|&x, &y| d(x).total_cmp(&d(y))).unwrap_or(0);
-        self.row_of(nearest)
-    }
-
-    fn row_of(&self, n: usize) -> i64 {
-        let b = &self.inp.bake.raw;
-        let every = b.vis_every.max(1) as usize;
-        let start = n / every * every;
-        let row = (n / every) as i64;
-        if b.sc.get(start) != b.sc.get(n) && (row + 1) < b.vis_row_count() {
-            return row + 1;
-        }
-        row
+        b.row_for_sample(nearest)
     }
 }
 

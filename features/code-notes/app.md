@@ -298,7 +298,6 @@ What the code itself does not say: meanings of values, reasons and constraints, 
 - `fit_window`: Re-sizes the frame to what a window of this size shows: `render_height` tall, as wide as its aspect allows after the horizontal stretch.
 - `scenery_counts`: For the P overlay: the trees packed into the live set and the ground-cover tiles around the camera.
 - `tree_row`: The tree visibility row for a camera at `at`; with the game's level bake it uses that bake's indexed road lookup (`level::Bake::nearest_sample`), else a scan of every road sample.
-- `row_of`: The row for road sample `n`. A row is seen from its first sample, which for a road's first few samples sits on the previous road, so those use the next row.
 - `car_cam`: A camera frame (basis columns then origin) beside the car: `side` is level with it, `front` ahead, anything else three-quarter from the front left.
 - `set_signs`: Replaces the sign text standing in the world.
 - `set_beam`: Stands the column of light on the sat nav's destination (`None` hides it).
